@@ -1,0 +1,365 @@
+# HTML widgets
+
+Status: research and plan, 2026-11-16. Nothing of this is in the client.
+It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
+`komarugram-go-plugins` checkout), which was made from a macOS beta before
+Telegram released the feature. Plugins are not part of this plan.
+
+## What Telegram released
+
+[Telegram Widgets](https://core.telegram.org/bots/widgets): a bot sends one
+HTML document with inline CSS and JavaScript (32 KB, 4 KB after zlib), and
+the client runs it inside the message bubble, without a network. In
+production only in the private chat with the bot; groups, inline mode and
+forwards work on the test server.
+
+It is not what the beta showed. The beta's script returned a string of HTML
+from `render()`; a released widget is a page with a DOM:
+
+| | The beta (old plan) | Released (profile 1) |
+|---|---|---|
+| Script's interface | `render()`, `onAction(name, value)` | The DOM (`createElement`, `innerHTML`, `querySelector`, `MutationObserver`), layout reads, `TelegramWidget` |
+| CSS | block, flex | also grid, transitions, `@keyframes`, Web Animations, 2D transforms, radial and conic gradients, `filter`, `backdrop-filter` |
+| Graphics | `data:` images | also inline SVG and canvas 2D |
+| Input | clicks by `data-action` | pointer events, gestures claimed by `touch-action`, text selection |
+| State | none | `chat_data`, `public_data` written by the bot; requests to the bot; Web Storage per message; the wallet |
+| Limits | 50 ms a call, 16 timers | 300 ms of JS a second, 500 ms a task, 8 MB, 64 timers, 2000 nodes, counted caps |
+
+So neither old package does the job as it was: `pkg/quickjs` ran a script
+and passed JSON, and `pkg/litehtml` laid out upstream litehtml v0.10, which
+has no grid, animations, transforms, SVG or canvas.
+
+## What Telegram published
+
+Every official client is built on two repositories, and Telegram Desktop
+takes both as submodules (`Telegram/cmake/lib_widget_sandbox.cmake`,
+`lib_widget_renderer.cmake`, `lib_litehtml.cmake`, `lib_quickjs.cmake`; its
+own part is `SourceFiles/tgw`, 17.7 thousand lines, GPL: read for behavior,
+not copied).
+
+**[widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox)**
+(v0.6.5; protocol 1, profile 1, SDK 1), "the framework every Telegram
+client runs it with":
+
+- Three JavaScript bundles, the same on every platform
+  (`packages/desktop/WidgetJS`). `sandbox-bundle.js` (598 KB) is the DOM
+  the widget sees, over linkedom and parse5, with `TelegramWidget`; it runs
+  with the widget, untrusted. `validator-bundle.js` (273 KB) is the
+  allowlists and the CSS sanitizer (css-tree), run in a second, trusted
+  QuickJS. `renderer-bundle.js` is for WebView renderers, not for us.
+- The engine: [TelegramMessenger/quickjs](https://github.com/TelegramMessenger/quickjs),
+  a fork of QuickJS-ng 0.17 (MIT).
+- The host's glue in four copies (TypeScript, Swift, Kotlin, C++
+  `packages/desktop/sandbox`), each checked against shared JSON fixtures:
+  the CPU budget, the SDK's policy (links, taps, requests, haptics,
+  storage), the gesture policy.
+- The contract in words: `docs/protocol.md` (the script's one way out is
+  `__host(kind, arg)`, with kinds `ops query now timer clearTimer raf log
+  diag listen pd anim bridge storage intl random stat`; ops are `el text
+  attr ins rm style canvas…` on integer node ids), `docs/sdk-v1.md`,
+  `docs/integration.md`, `docs/tgw-format.md` (the payload is a zlib
+  stream, RFC 1950), `docs/profile-v1.md`.
+- Tests to run a client against: `packages/conformance` (68 widgets that
+  check themselves, 21 visual with reference pictures), `packages/stress`,
+  `corpus/attacks` (133 files).
+
+**[twidget](https://github.com/TelegramMessenger/twidget)** (BSD-3-Clause):
+the renderer. A fork of litehtml extended to the profile, and
+**TwidgetCore** over it, portable C++20 without threads: validated ops in,
+layout answers and events out, CSS and Web Animations, the canvas command
+interpreter, compositor layers, the heavy-box count. A platform gives it a
+`Backend` (fonts with metrics, text widths, image sizes, canvas bitmaps)
+and paints its display list: rectangles, borders, text, images, gradients,
+clips, paths, groups, shadows, filters. `platforms/web` builds it to
+WebAssembly already (Emscripten) and paints from the display list as JSON:
+our case, with Gio in the place of a browser's canvas.
+
+Both are cloned into `tdesktop/Telegram/ThirdParty` here, without history.
+
+### The API
+
+Layer 233: `messageMediaWidget` (`payload`, `width`, `height`,
+`public_data` with its hash, `chat_data`, `widget_id`, flags `is_copy`,
+`can_query`, `background_query`), `updateMessageWidgetData`,
+`messages.getBotWidgetQueryAnswer` (the request, with `WidgetQueryType`
+for the wallet), `messages.getWidgetPublicData` (the poll of a shared
+widget, by hash, answering the period). The client has gotd v0.162.0,
+layer 229.
+
+## Security
+
+What has been found since the release, by widget-sandbox's own notes
+(`docs/changes.md`): v0.6.1, a use-after-free in RegExp deletion, a
+reported RCE; v0.6.2 and v0.6.3, writes before an array in the parser when
+an allocation fails under the 8 MB heap; v0.6.4, five more reachable from a
+widget's JavaScript (`FinalizationRegistry.unregister`, `Map.clear` with an
+iterator, `WeakRef` in a `WeakMap`, two 16-bit wraps) and a
+use-after-return reported against Telegram for Android. All in the engine.
+In the official clients the engine, the validator, the renderer and the
+account share a process, so each of these is the user's account.
+
+Here each part that reads what a widget made is a WebAssembly instance of
+its own, and what must hold is decided in Go:
+
+| Part | Runs | Reads | If it is taken over |
+|---|---|---|---|
+| The widget's script and the DOM shim | QuickJS, instance A, one per widget | the widget's HTML | it sends any `__host` call: the same as a hostile script, which the design assumes |
+| The validator | QuickJS, instance B | A's ops | bad ops reach the renderer |
+| The renderer (litehtml fork, TwidgetCore) | instance C, one per widget | validated ops | a bad display list reaches the painter |
+| The policy and the painter | Go | `__host` calls, the display list | — |
+
+Rules that follow:
+
+- **Nothing a module says is trusted in Go.** The display list, sizes,
+  layout answers and every `__host` argument are bounded and checked as
+  input from a stranger: counts, coordinates, image sizes, text lengths.
+- **What leaves the bubble is decided in Go only**: a link, a copy, a
+  request to the bot, the wallet. The tap that unlocks one is the tap Go
+  itself delivered; a link is shown in full and confirmed, a copy shows
+  its text. A module taken over gets what a widget may do anyway.
+- **Time cannot be left to QuickJS's interrupt handler**: a broken engine
+  does not call it. Instance A needs a stop from outside, and wazero's
+  `WithCloseOnContextDone` makes this interpreter five times slower
+  ("What builds to WebAssembly"); a cheaper one is to be built. Until
+  then instance A runs off the window's goroutine, so that a widget hung
+  is a goroutine and a core lost, not a frame.
+  Memory is capped by wazero's pages, as for every module.
+- **Images go the way the client's do.** `data:` PNG, JPEG, GIF and WebP
+  of at most 1024², decoded by what decodes a stranger's picture today.
+- **A switch.** Widgets off in the settings shows the message as
+  unsupported media with its caption, as an old client does.
+
+### The engine: the fork in WebAssembly, or quickjs-rust
+
+[quickjs-rust](https://github.com/Lewin671/quickjs-rust) is not a port of
+QuickJS but an engine of its own in Rust (lexer, parser, bytecode VM),
+written almost wholly by AI agents since 2026-05-27 (3,436 commits, a
+ledger of tasks, `AGENTS.md` for a lead agent and its sub-agents), toward
+"100% Test262 conformance and production-grade performance"; QuickJS-ng is
+the oracle of its tests and gives it the name. MIT, 11 stars, preview tags.
+Embedding and sandboxing are not among its goals.
+
+Tried on 2026-11-16, at commit `9d1a4bb` (built, patched and run; the
+patch and harnesses are kept outside the repository, beside it, in
+`komarugram-widgets-research/quickjs-rust` on the development VM):
+
+| Asked | Found |
+|---|---|
+| Runs Telegram's bundles | No: it does not parse `sandbox-bundle.js`. A regular expression literal that starts with `=`, or follows `)`, is read as a division (`"a==".replace(/=+$/,"")` fails; reproduced). Test262 does not catch it |
+| With the parser patched | It boots the bundles, and 154 widgets of the corpora give ops byte for byte those of QuickJS-ng |
+| An API to embed it | None: `eval` makes a new realm each call. No host functions, no call into a realm kept, no memory limit, no interrupt. A patch of 537 lines added the first two |
+| `unsafe` | None in the engine's crates |
+| What replaces memory errors | Aborts. Recursion through a builtin (`[1].map(f)`, a getter, `JSON.parse` or `eval` nested deep, a nested RegExp) overflows the native stack: a trap in WebAssembly, the instance lost. Out of memory is a trap too. Cycles are never freed (reference counting, no collector) |
+| `wasm32` | Does not compile as it is (constants and layout assertions of 64 bits); patched, it builds for `wasm32-wasip1`: 1.2–1.8 MB gzipped against the fork's 0.27–0.38 |
+| Speed and memory | The sandbox bundle evaluates in 240 ms against 35 natively; a widget's boot up to 657 ms against 36 (Telegram's slice is 500); 45 MB of memory after one widget against a heap capped at 8; `+=` on a string is quadratic |
+| Missing | `Intl`, `Error.prototype.stack`, the stack trace API the shim uses, RegExp `v` sets. Test hooks (`__quickjsRustEvalScript`…) sit in every global object |
+
+Boa (`boa_engine` 0.22.0) did better on the same questions: it builds for
+`wasm32-wasip1` and runs both bundles as they are, registers host
+functions, collects cycles and has limits of recursion; it has no memory
+limit and no interrupt either, some nesting still traps, and it is slower
+than QuickJS.
+
+So quickjs-rust does not suit now, and nothing on its roadmap but the
+recursion limit and a collector moves it toward us. The engine is
+Telegram's fork of QuickJS-ng, at the commit widget-sandbox pins, in
+WebAssembly:
+
+- The sandbox bundle is tested on this engine and leans on it: V8's stack
+  trace API as QuickJS has it, precompiled bytecode, the fork's behavior
+  under the memory cap. The conformance set and the attack corpus mean
+  something only on the engine they were written for.
+- Memory safety of the engine is not what protects the account here: the
+  WebAssembly instance is, and inside instance A nothing is trusted to
+  begin with. Rust would keep a widget from corrupting an engine that has
+  nothing to guard.
+- Security releases come as a bump of one pin.
+
+What a memory-safe engine would still be for is the one thing the
+instance does not give: a runtime that survives a hostile script, where a
+broken C engine is a widget stopped. That is a stopped widget either way.
+
+### quickjs-rust, for later
+
+The maintainer's decision (2026-11-16): the work in quickjs-rust is worth
+keeping in sight, as a second engine, and is taken up only once widgets
+work on the fork, in spare time or spare quota. Not before, and not in
+the way of the plan below. What a fork of it would need, by the trial
+above (estimates, not measured):
+
+| Work | Estimate |
+|---|---|
+| The parser's regular expressions, `wasm32`, the test hooks out of the global object (a patch of 537 lines did the first two) | days |
+| An API to embed it: a context kept, host functions (its builtins are a closed enum of about 592), a call later | 1–2 weeks |
+| An interrupt that script cannot catch, in every tier of the VM, the RegExp engine and the long builtins | 1–2 weeks |
+| A memory limit: a soft one at the interrupt's points, the hard one still a trap (nothing unwinds in WebAssembly here) | 1 week |
+| A recursion limit on every native path, or the trap accepted as a widget stopped | 2–3 weeks, or none |
+| A collector of cycles in place of `Rc` (its authors plan one) | 1–3 months, the riskiest |
+| Speed and memory: a widget's boot of about 1.5 s under wazero against 30–50 ms, 45 MB against 8, no bytecode to load as `.qbc` is | 1–3 months, open |
+
+The first four rows, 3–5 weeks, give an engine to compare with, not to
+ship: slow to start, tens of megabytes a widget, leaking to its cap. The
+rest is 4–8 months. Cheaper than either: send the parser's fix upstream,
+and look again when upstream has a collector and an embedding API. The
+check to rerun then: the ops of the corpora's widgets, byte for byte
+against the fork's (154 matched with the patch).
+
+## What builds to WebAssembly
+
+Tried on 2026-11-16 with wasi-sdk 34 and wazero v1.12.0, as reactor
+modules (the build scripts, shims, patch and Go harnesses are kept
+beside the repository, in `komarugram-widgets-research/wasm-build` on the
+development VM: the start of `pkg/quickjs` and `pkg/litehtml`):
+
+| Part | Builds | Runs under wazero | gzip -9 |
+|---|---|---|---|
+| The QuickJS fork (`b526a817`, v0.6.5's pin) with Telegram's `qjs_shim.c` | without a patch | bundles from source and from `.qbc`, widgets boot, the interrupt and the heap cap hold | 275–381 KB |
+| `validator-bundle.js` in an instance of its own | | validates ops; 23 ms to start from `.qbc`, 1.5 MB | |
+| twidget: the litehtml fork, TwidgetCore, `gesture_policy.cpp` | with `-fno-exceptions` and a patch of 65 lines to two files (`encodings.cpp`, and `renderer.cpp` to say UTF-8 as certain) | ops to a display list, touches to events; Telegram's `core_tests` pass, 392 of 392 | 0.77–1.08 MB |
+| The C++ glue, `packages/desktop/sandbox`, whole | no | no: a thread for each runtime, and `std::thread` aborts under wasip1 | |
+| Its pure parts (`cpu_budget`, `sdk_policy`, `gesture_policy`, `intl`, `json.h`) | yes | not run | |
+
+Measured: an instance of the engine in 1 ms (the module compiles once in
+0.4 s); the sandbox bundle in 16 ms from `.qbc`, 74–86 from source; a
+widget of the compat corpus booted through the script, the validator and
+the renderer in 11–51 ms, all 19 without an error; the trivial document
+laid out in under 1 ms. The `.qbc` files do not depend on the pointer's
+size: compiled inside the wasm32 engine, the validator's is the shipped
+file byte for byte.
+
+What it changes in the plan:
+
+- **`WithCloseOnContextDone` costs five times** on this interpreter (a
+  benchmark of 520–640 ms becomes 2.6–3.0 s): wazero checks at every loop
+  header, and the interpreter's dispatch is a loop. It does stop an engine
+  whose interrupt is off (200 ms asked, 200.6 got). Too dear for every
+  widget. To try instead: a counter in a WebAssembly global, decremented
+  at loop headers by a pass over the module (binaryen), calling the host
+  at zero; a global is out of reach of corrupted memory. Not built.
+- **C++ exceptions are no way**: wazero runs them only after
+  `wasm-opt --translate-to-exnref` with experimental features, 30–60
+  times slower. The patch stays.
+- **An i32 result of wazero's has garbage in its upper half**: decode
+  with `uint32`.
+- **The glue is written in Go**, as planned: nothing else can be had.
+- **Tests without Node**: the JSON fixtures, the conformance set's 68
+  widgets (each publishes its result in `data-conformance` on `<html>`,
+  read from the validated ops, no renderer needed), `manifest.json`, 183
+  reference pictures, the stress kit and every corpus are plain files;
+  twidget's C++ tests run under wazero as WASI commands. Only the
+  Playwright suites and the tools that make pictures need Node.
+
+## The plan
+
+Each step ends in something to run. Dependencies and licenses are
+questions for the maintainer, listed after.
+
+**0. Decisions and the layer.** The open questions below; gotd at layer
+233 (a newer gotd, or its schema regenerated).
+
+**1. `pkg/quickjs`: the engine.** From a clean sheet, with the old
+package's shape (a reactor module built with wasi-sdk, a shim in C, one
+instance per context): the fork at widget-sandbox's pin, a heap limit and
+stack size, `__host` and `__hostBinary` as imports, and the bundles
+loaded from bytecode (16 ms against 74–86 for the sandbox bundle). Tests: the old
+ones, a script that loops, one that exhausts memory, and the stop from
+outside.
+
+**2. `pkg/widget` (the name is open): the sandbox without a renderer.**
+The host's glue in Go, the fifth copy: `SandboxEngine` (tasks, timers,
+frames, the CPU budget, visibility), the validator in its own instance,
+the SDK's policy and the gesture policy. Canned layout answers, as
+widget-sandbox's own harness has. Done when the shared fixtures pass
+(`cpu-budget.json`, `sdk-policy.json`, `gesture-policy.json`,
+`intl-cases.json`), the compat corpus loads, and the attack corpus leaks
+no URL into validated ops. `Intl` from the host: the question of the old
+plan stays, now with fixtures to pass.
+
+**3. `pkg/litehtml`: the renderer.** TwidgetCore and the fork built with
+wasi-sdk behind the `twl_*` C ABI, in place of Emscripten's `wasm.cpp`:
+the backend's calls (fonts, text widths, images) as imports, the display
+list and canvas ops out as JSON. The patch against exceptions is 65 lines
+("What builds to WebAssembly"). Done when a tool turns a message log into
+a display list for the compat corpus, with the script's layout queries
+answered by the renderer, and twidget's own tests pass under wazero.
+
+**4. The painter, in `internal/messenger/ui`.** The display list drawn
+with Gio, text with the client's shaper and emoji, measured by the same
+shaper the backend answers with. A render test (`WIDGET_PNG_DIR`) over
+widgets of our own and the conformance set's visual widgets, looked at
+beside their reference pictures. What Gio lacks is found here: radial and
+conic gradients, blur (shadows, `filter`, `backdrop-filter`); drawn on the
+CPU into a cached image first, in Gio's fork if it shows in frames.
+
+**5. In the history, static.** `model` gets the widget media; `tgstore`
+reads `messageMediaWidget` and inflates the payload; `historycache` keeps
+it and the height a widget settled at; the bubble sizes by the anchors
+(200–600 wide, 50–600 tall, a placeholder before the first render),
+draws the time over the corner with the safe area, the "Widget stopped"
+badge, the theme's 15 colors and tokens per bubble, light and dark.
+`rendererRevision` changes. `mockstore` gets widgets as landmarks for
+`-demo-open`. No script input yet: a widget draws its first state.
+
+**6. Alive.** Input (taps, pointer events, hover, the gesture policy over
+the history's scroll, swipe-to-reply and the menu), frames and timers
+while seen, pause off screen, destroy and re-create by scroll with a
+pool of warm instances, the resize anchor, text selection and copy,
+links and `copyText` with their confirmations, Web Storage per message,
+deleted with the message.
+
+**7. With the bot.** `chat_data` and `public_data` from the message and
+`updateMessageWidgetData`; `request()` through
+`messages.getBotWidgetQueryAnswer` with the gates of the policy;
+background requests in the bot's chat; the poll of a shared widget while
+one watches; forwards (`is_copy`), the viewer. This sends to Telegram: by
+the rule about developers' accounts it is tried on the test server, with
+a bot of the maintainer's.
+
+**8. The rest.** Canvas 2D (a rasterizer for TwidgetCore's `CanvasOp`s),
+compositor layers for animations of transform and opacity, the inline
+results' preview. The wallet is last and may stay `null`: the client has
+no wallet, and the SDK allows that.
+
+**Throughout.** The conformance set's run file and report
+(`packages/conformance/CLIENTS.md`) from step 4 on; memory per widget
+measured from step 2 (Android measures 6.3 MB for QuickJS and the
+validator per bubble: the reason for a shared validator and for dropping
+instances off screen); the stripped binary's size with each module; rows
+in `docs/THIRD_PARTY_LICENSES.md`.
+
+## Open questions for the maintainer
+
+1. **Decided (2026-11-16): the bundles are taken as they are.**
+   widget-sandbox has no license file (twidget is BSD-3-Clause, the
+   engine MIT, the bundles' libraries ISC and MIT), and Telegram's
+   bundles are used all the same, for compatibility, as its Mini App SDK
+   already is (`pkg/miniapp/assets/telegram-web-app.js`). They get rows
+   beside it in `docs/THIRD_PARTY_LICENSES.md`: "© Telegram, no license
+   stated", with the libraries inside them (linkedom, parse5, css-tree).
+2. **Embedded or fetched.** The modules and bundles together are several
+   megabytes before compression. Embedded means a security fix is a
+   release of the client; fetched from a repository of ours at a pinned
+   hash, as `avcdec.wasm` is, means a fix without one, and a widget that
+   does not draw offline until fetched once.
+3. **The engine**: the fork; quickjs-rust was tried and does not suit
+   ("The engine"). To confirm.
+4. **gotd at layer 233**: how the client moves layers is the maintainer's.
+5. **The stop from outside**: the pass over the module that counts loops
+   needs binaryen at build time, a tool for `build.sh` only. Or the cost
+   of five times is paid, or a hung engine is left to hold a core until
+   its widget is dropped.
+6. **On by default?** In production widgets come only from a bot the user
+   talks to.
+
+## Not verified
+
+- The subagents' numbers were not measured again; their artifacts, the
+  display list of the trivial document and quickjs-rust's parse failure
+  were checked.
+- Layout answers from twidget to the script: the full run used canned
+  answers; timers, events and bridge calls were not driven.
+- The counter in a global as a stop from outside.
+- Boa with `Intl` (ICU4X), and its size with it.
+- Whether a gotd release has layer 233.
+- The reports of RCE in Telegram Desktop beyond what widget-sandbox's
+  release notes record.
