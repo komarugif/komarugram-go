@@ -122,6 +122,11 @@ and `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
 modules are not in this repository, and the client fetches them
 (`internal/messenger/wasmmodule`; the client also takes them as `.wasm.zst`,
 the tests as they are).
+`pkg/quickjs`'s test of Telegram's bundles reads them from
+`KOMARUGRAM_WIDGET_JS`, the `packages/desktop/WidgetJS` of
+[widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox), or
+from `tdesktop/Telegram/ThirdParty/widget-sandbox` when the clone in the
+root has it, and is skipped without them (`docs/HTML_WIDGETS.md`).
 
 ## Tests
 

@@ -1,6 +1,8 @@
 # HTML widgets
 
-Status: research and plan, 2026-11-16. Nothing of this is in the client.
+Status: research and plan, 2026-11-16; step 1 of the plan, `pkg/quickjs`,
+is built ("Step 1 as built"). Nothing of this is in the client yet: the
+messenger imports none of it.
 It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
 `komarugram-go-plugins` checkout), which was made from a macOS beta before
 Telegram released the feature. Plugins are not part of this plan.
@@ -117,12 +119,16 @@ Rules that follow:
   request to the bot, the wallet. The tap that unlocks one is the tap Go
   itself delivered; a link is shown in full and confirmed, a copy shows
   its text. A module taken over gets what a widget may do anyway.
-- **Time cannot be left to QuickJS's interrupt handler**: a broken engine
-  does not call it. Instance A needs a stop from outside, and wazero's
+- **Time is the engine's own to keep, and is not relied on.** A broken
+  engine does not call its interrupt handler, and a sound one calls it by
+  a count of the script's loops and calls, not by the clock ("Step 1 as
+  built"). A stop from outside was decided against (2026-11-16), as for
+  every module of the client (`pkg/sandbox`): wazero's
   `WithCloseOnContextDone` makes this interpreter five times slower
-  ("What builds to WebAssembly"); a cheaper one is to be built. Until
-  then instance A runs off the window's goroutine, so that a widget hung
-  is a goroutine and a core lost, not a frame.
+  ("What builds to WebAssembly"). So instance A runs off the window's
+  goroutine: a widget hung is a goroutine and a core lost, not a frame;
+  its context is closed when the call ends, if it took over five
+  seconds; and the glue charges a widget the time its task took in fact.
   Memory is capped by wazero's pages, as for every module.
 - **Images go the way the client's do.** `data:` PNG, JPEG, GIF and WebP
   of at most 1024², decoded by what decodes a stranger's picture today.
@@ -289,7 +295,9 @@ What it changes in the plan:
   whose interrupt is off (200 ms asked, 200.6 got). Too dear for every
   widget. To try instead: a counter in a WebAssembly global, decremented
   at loop headers by a pass over the module (binaryen), calling the host
-  at zero; a global is out of reach of corrupted memory. Not built.
+  at zero; a global is out of reach of corrupted memory. Not built, and
+  decided against (2026-11-16): no stop from outside, here as in the
+  client's other modules.
 - **C++ exceptions are no way**: wazero runs them only after
   `wasm-opt --translate-to-exnref` with experimental features, 30–60
   times slower. The patch stays.
@@ -317,7 +325,8 @@ instance per context): the fork at widget-sandbox's pin, a heap limit and
 stack size, `__host` and `__hostBinary` as imports, and the bundles
 loaded from bytecode (16 ms against 74–86 for the sandbox bundle). Tests: the old
 ones, a script that loops, one that exhausts memory, and the stop from
-outside.
+outside. **Built** (2026-11-16), the stop from outside as an interrupt
+the engine itself takes: "Step 1 as built".
 
 **2. `pkg/widget` (the name is open): the sandbox without a renderer.**
 The host's glue in Go, the fifth copy: `SandboxEngine` (tasks, timers,
@@ -381,6 +390,65 @@ validator per bubble: the reason for a shared validator and for dropping
 instances off screen); the stripped binary's size with each module; rows
 in `docs/THIRD_PARTY_LICENSES.md`.
 
+## Step 1 as built: `pkg/quickjs`
+
+Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
+(i5-12500H, Linux, wazero v1.12.0 compiling the module).
+
+- **The module**: the fork at `b526a817` without a patch, built as the
+  fork builds itself (`QUICKJS_NG_BUILD`, unsigned `char`) behind
+  `build/qjshim.c`, a shim of our own: nothing of widget-sandbox is
+  compiled in. 1.1 MB, 320 KB as zstd, embedded; the same build gives the
+  same bytes. It imports WASI (the clock, random numbers) and three
+  functions of the host: `interrupt`, `call`, `take`.
+- **The API** is what Telegram's glue has over the engine
+  (`QuickJSContext`): `Register` (the host's functions by name, as
+  `__host`, `__hostBinary` and the validator's `__diag` are: arguments as
+  text, answers undefined, null, a string, a number or an ArrayBuffer),
+  `Eval`, `EvalModule`, `EvalBytecode`, `Compile`, `Capture`, `Call`,
+  `RunJob`, `JobPending`, `Memory`. The limits are the clients' own calls,
+  `JS_SetMemoryLimit` and `JS_SetMaxStackSize`: 8 MB, and 1 MB as the web
+  client has (the module's stack is 2 MB).
+- **Bytecode**: the shipped `.qbc` files load as they are, and both
+  bundles compiled in this module are the shipped files byte for byte.
+  The container's hash is FNV-1a from a basis of Telegram's own
+  (`1469598103934665603`, not the standard one).
+- **Measured**: a context in 2.7 ms; the sandbox bundle in 16–27 ms from
+  bytecode against 96 from source, and after it a heap of 1.9 MB in an
+  instance of 5.9 MB (the validator's: 2.1 and 5.2 MB).
+- **Deadlines are decided in Go**: the engine's interrupt handler asks
+  the host, which keeps a deadline for a call or for a task of many
+  (`SetDeadline`), moves it by what the script did not spend (`Extend`),
+  and stops a script from another goroutine (`Interrupt`; `Close` does
+  not wait for a running call either). A loop, a recursion, a promise's
+  executor, a getter, `toJSON`, a sort's comparison and a RegExp that
+  backtracks are stopped at the deadline, cannot catch it, and the
+  context answers after. So is the heap's limit; an instance out of
+  memory below it is the same error, not a trap.
+- **What the interrupt does not bound**: the engine polls every 10,000
+  loops and calls of the script (`JS_INTERRUPT_COUNTER_INIT`, a constant
+  of `quickjs.c`), not by the clock. A loop whose every step is a long
+  builtin (`join` of an array of 300,000, 9 ms a step) ran its 300 steps,
+  2.6 s, under a deadline of 100 ms; by the count its first poll would
+  come after tens of seconds (not run that long). `JSON.stringify` of
+  arrays nested 100,000 deep ran 10 s without a poll. The same engine
+  does the same in Telegram's clients. What holds here: a call that took
+  over `Limits.Slow` (5 s) ends its context, after the fact. Lowering the
+  constant is a patch of one line to the engine, and its cost in a tight
+  loop is not measured: a question for the maintainer.
+- **The stack**: 1 MB is about 3,000 nested calls of the script's
+  functions (2,300 through a builtin); past them the script gets its own
+  error and the context lives. In wazero's interpreter (`sandbox.Interpret`,
+  on while the client profiles on Windows) the interpreter's own ceiling
+  of 2,000 calls comes first: a trap, and the widget's context is closed.
+- **A panic in a host function** is reported (`crash.Guard`) and ends the
+  context, as a trap or an answer that makes no sense does
+  (`ErrCrashed`); the program goes on.
+- **Tests**: `go test ./pkg/quickjs`, 3.5 s; the one of Telegram's
+  bundles reads them from `KOMARUGRAM_WIDGET_JS` or from the clone of
+  `tdesktop` in the root, and is skipped without them: the bundles come
+  into the repository with step 2.
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -390,18 +458,21 @@ in `docs/THIRD_PARTY_LICENSES.md`.
    already is (`pkg/miniapp/assets/telegram-web-app.js`). They get rows
    beside it in `docs/THIRD_PARTY_LICENSES.md`: "© Telegram, no license
    stated", with the libraries inside them (linkedom, parse5, css-tree).
-2. **Embedded or fetched.** The modules and bundles together are several
-   megabytes before compression. Embedded means a security fix is a
-   release of the client; fetched from a repository of ours at a pinned
-   hash, as `avcdec.wasm` is, means a fix without one, and a widget that
-   does not draw offline until fetched once.
+2. **Decided (2026-11-16): embedded.** The new modules are built into
+   this repository and into the client, not fetched: a security fix of
+   the engine is a release of the client. (Fetched from a repository of
+   ours at a pinned hash, as `avcdec.wasm` is, would have been a fix
+   without one, and a widget that does not draw offline until fetched
+   once.)
 3. **The engine**: the fork; quickjs-rust was tried and does not suit
-   ("The engine"). To confirm.
+   ("The engine"). Step 1 is built on it.
 4. **gotd at layer 233**: how the client moves layers is the maintainer's.
-5. **The stop from outside**: the pass over the module that counts loops
-   needs binaryen at build time, a tool for `build.sh` only. Or the cost
-   of five times is paid, or a hung engine is left to hold a core until
-   its widget is dropped.
+5. **Decided (2026-11-16): no stop from outside**, neither wazero's
+   interrupts (five times slower) nor a pass over the module that counts
+   loops: a hung engine holds a core until its call ends, as a hung
+   decoder does. The same decision as for the client's other modules,
+   with the one against C++ exceptions. Open after step 1: whether to
+   lower the engine's poll interval ("Step 1 as built").
 6. **On by default?** In production widgets come only from a bot the user
    talks to.
 
@@ -412,7 +483,12 @@ in `docs/THIRD_PARTY_LICENSES.md`.
   were checked.
 - Layout answers from twidget to the script: the full run used canned
   answers; timers, events and bridge calls were not driven.
-- The counter in a global as a stop from outside.
+- The counter in a global as a stop from outside (decided against).
+- `pkg/quickjs` on Windows, macOS and arm64: it is Go and wazero only,
+  cross-built for them, run on Linux amd64 only. A widget booted through
+  it: the bundles load, the glue that drives them is step 2. The
+  deadline is the wall clock's; Telegram's clients measure the thread's
+  CPU time, with the wall clock as a backstop.
 - Boa: the attack corpus as WebAssembly, `main` (read, not built), a
   build with `Intl`; `wasm2c` for the desktop fork; a snapshot of a
   module's memory.
