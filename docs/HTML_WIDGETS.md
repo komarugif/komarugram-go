@@ -146,7 +146,7 @@ patch and harnesses are kept outside the repository, beside it, in
 | Asked | Found |
 |---|---|
 | Runs Telegram's bundles | No: it does not parse `sandbox-bundle.js`. A regular expression literal that starts with `=`, or follows `)`, is read as a division (`"a==".replace(/=+$/,"")` fails; reproduced). Test262 does not catch it |
-| With the parser patched | It boots the bundles, and 154 widgets of the corpora give ops byte for byte those of QuickJS-ng |
+| With the parser patched | It boots the bundles, and 154 widgets of the corpora give ops byte for byte those of QuickJS-ng. That harness never ran the widgets' scripts (it lacks the `nextScript` loop, found later): what matched is the shim parsing their HTML, and its boot times are without scripts |
 | An API to embed it | None: `eval` makes a new realm each call. No host functions, no call into a realm kept, no memory limit, no interrupt. A patch of 537 lines added the first two |
 | `unsafe` | None in the engine's crates |
 | What replaces memory errors | Aborts. Recursion through a builtin (`[1].map(f)`, a getter, `JSON.parse` or `eval` nested deep, a nested RegExp) overflows the native stack: a trap in WebAssembly, the instance lost. Out of memory is a trap too. Cycles are never freed (reference counting, no collector) |
@@ -154,11 +154,64 @@ patch and harnesses are kept outside the repository, beside it, in
 | Speed and memory | The sandbox bundle evaluates in 240 ms against 35 natively; a widget's boot up to 657 ms against 36 (Telegram's slice is 500); 45 MB of memory after one widget against a heap capped at 8; `+=` on a string is quadratic |
 | Missing | `Intl`, `Error.prototype.stack`, the stack trace API the shim uses, RegExp `v` sets. Test hooks (`__quickjsRustEvalScript`…) sit in every global object |
 
-Boa (`boa_engine` 0.22.0) did better on the same questions: it builds for
-`wasm32-wasip1` and runs both bundles as they are, registers host
-functions, collects cycles and has limits of recursion; it has no memory
-limit and no interrupt either, some nesting still traps, and it is slower
-than QuickJS.
+### Boa
+
+[Boa](https://github.com/boa-dev/boa) is the older Rust engine: since
+2018, MIT, 7.7 thousand stars, "an embeddable Javascript engine" by its
+own word, one core maintainer and many contributors, a release every nine
+or ten months, 96% of test262. Tried the same day, `boa_engine` 0.22.0
+(the harness, a patch and the outputs are in
+`komarugram-widgets-research/boa`), this time with the widgets' scripts
+run, against the fork in WebAssembly:
+
+| Asked | Found |
+|---|---|
+| Runs Telegram's bundles | Yes, as they are. Of 154 widgets booted and ticked, with every batch validated, 143 match the fork byte for byte; 6 differ by the wall clock and 2 by the last digit of a `Math` result (the C library's, not the engine's: as WebAssembly under the same clock they match), 2 by the text of an exception's message. The validator bundle needs `atob`, which QuickJS has and Boa does not: a polyfill of a few lines |
+| The attack corpus | 133 of 133 without a crash, a hang or the memory cap, natively; not run as WebAssembly |
+| An API to embed it | There: host functions, a context kept, a function captured and called later, the job queue run |
+| An interrupt | None upstream (asked since 2023, #3442). A patch of 40 lines made one, polled at loops and calls: script cannot catch it, and the context answers after. It does not reach a RegExp that backtracks (30 s) or one long builtin (`fill` of 5e7: 7.7 s) |
+| A memory limit | None, and none planned. The collector's heap is one for a thread, its threshold only grows. Out of memory aborts: a trap in WebAssembly. A soft limit by a counting allocator stopped one test at a peak of 72 MB and missed others |
+| The stack | Recursion through script and builtins ends cleanly. Ten cases overflow the native stack, a trap here and the process gone natively: literals, parentheses, blocks or `new Function` nested 100 thousand deep, `String`, `join` and `JSON.stringify` of nested arrays, long chains of prototypes and of proxies. Reported upstream, open |
+| Collector | Tracing: cycles are freed |
+| `unsafe` | 277 lines in `boa_engine`, 175 in `boa_gc`, 92 in `boa_string` |
+| Speed, as WebAssembly | The sandbox bundle in 626 ms against 23 from `.qbc`; a widget's boot 232 ms at the median and 1.3 s at worst, against 49 and 241 ms. No bytecode or snapshot to load (asked since 2021) |
+| Memory | 8.7 MB for the sandbox's context and 7.5 for the validator's, against about 1.5: over the cap of 8 before a widget starts |
+| Size | 1.2 MB gzipped against 0.27–0.38 |
+
+So of the two Rust engines Boa is the one whose gaps are cheaper to
+close: an estimate of 6–10 weeks (the interrupt with builtins and
+`regress`, the guards of depth, the collector's settings), most of which
+upstream has open issues for, against 12–20 for quickjs-rust with nobody
+upstream to carry it. What stays out of reach in either is a memory cap a
+runtime survives, and the speed and memory of the C engine. Boa can be a
+second engine to try inside wazero, where its traps stop one widget; it
+cannot be the default.
+
+A snapshot of a module's memory made at build time, with the bundle
+already evaluated (as Wizer makes), would take the bundle's evaluation
+out of every widget's start for any engine, the fork included. Not tried.
+
+### For KomaruGram for Desktop
+
+The fork of Telegram Desktop
+([SvatoshGPT/komarugram](https://github.com/SvatoshGPT/komarugram)) runs
+the engine in its own process, where a memory error in it is the account:
+there a safer engine is worth far more than here. What the trial says for
+it:
+
+- **Boa behind the glue's `QuickJSContext`** is possible: the surface is
+  small (make, register a function, evaluate, capture, call, run jobs,
+  deadlines, memory used), and a Rust static library with that C ABI was
+  built and called from C. It costs a Rust toolchain in the build on three
+  systems, 10–12 MB a platform, bundles evaluated from source (about
+  370 ms a widget against 23), and it turns memory errors into ten known
+  ways to abort the process and no memory cap. For an experiment behind a
+  flag, not the default.
+- **Telegram's own engine inside WebAssembly inside the client** keeps the
+  engine bit for bit, with its bytecode, interrupt and memory cap:
+  `wasm2c` turns the module into C with checked memory (the way Firefox
+  sandboxes libraries), nothing new to link but C. Desk research, not
+  built: the first thing to try there.
 
 So quickjs-rust does not suit now, and nothing on its roadmap but the
 recursion limit and a collector moves it toward us. The engine is
@@ -202,7 +255,8 @@ ship: slow to start, tens of megabytes a widget, leaking to its cap. The
 rest is 4–8 months. Cheaper than either: send the parser's fix upstream,
 and look again when upstream has a collector and an embedding API. The
 check to rerun then: the ops of the corpora's widgets, byte for byte
-against the fork's (154 matched with the patch).
+against the fork's, with their scripts run (`run_boot.sh` of the Boa
+trial; the first trial's harness ran none).
 
 ## What builds to WebAssembly
 
@@ -359,7 +413,10 @@ in `docs/THIRD_PARTY_LICENSES.md`.
 - Layout answers from twidget to the script: the full run used canned
   answers; timers, events and bridge calls were not driven.
 - The counter in a global as a stop from outside.
-- Boa with `Intl` (ICU4X), and its size with it.
+- Boa: the attack corpus as WebAssembly, `main` (read, not built), a
+  build with `Intl`; `wasm2c` for the desktop fork; a snapshot of a
+  module's memory.
+- quickjs-rust with the widgets' scripts run.
 - Whether a gotd release has layer 233.
 - The reports of RCE in Telegram Desktop beyond what widget-sandbox's
   release notes record.
