@@ -362,6 +362,11 @@ func TestRenderSettingsAccounts(t *testing.T) {
 	size := image.Pt(900, 1300)
 	var show settingsSection
 	switch section {
+	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
+		if section == "folder-link-card" {
+			t.Chdir("../../..")
+		}
+		show, size = settingsFolders, image.Pt(640, 800)
 	case "folders", "folders-empty", "folders-hover":
 		show, size.Y = settingsFolders, 700
 	case "folder-create", "folder-edit", "folder-icons", "folder-peers", "folder-save":
@@ -460,6 +465,46 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		h.show(show)
 	}
 	switch section {
+	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
+		f := model.Folder{ID: 8, Title: "Разработка", Included: []int64{3, 4, 8, 2}}
+		must(h.store.SaveFolder(t.Context(), nil, f))
+		_, err := h.store.SaveFolderLink(t.Context(), f, nil, model.FolderLink{Title: "Для команды", Peers: []int64{3, 4}})
+		must(err)
+		f = h.store.Folders()[len(h.store.Folders())-1]
+		_, err = h.store.SaveFolderLink(t.Context(), f, nil, model.FolderLink{Title: "Каналы о дизайне", Peers: []int64{8}})
+		must(err)
+		v := p.folders
+		v.begin(h.context(), p, &f, f)
+		v.manageLinks.click.Click()
+		h.frame(nil)
+		h.until("exported links", func() bool { return len(v.links.items) == 2 })
+		if section != "folder-links" {
+			v.links.items[0].click.Click()
+			h.frame(nil)
+		}
+		if section == "folder-link-card" {
+			var first image.Image
+			h.until("folder sticker playback", func() bool {
+				px := h.context().Dp(folderShareStickerSize)
+				st := h.app.history.media.StatusFit(folderShareSticker, true, image.Pt(px, px), false)
+				if st.Err != nil {
+					t.Fatal(st.Err)
+				}
+				if first == nil {
+					first = st.Frame
+					return false
+				}
+				return st.Frame != nil && st.Frame != first
+			})
+		}
+		if section == "folder-link-edit" || section == "folder-link-revoke" {
+			v.links.editLink.click.Click()
+			h.frame(nil)
+		}
+		if section == "folder-link-revoke" {
+			v.links.revoke.click.Click()
+			h.frame(nil)
+		}
 	case "folders-hover":
 		var router input.Router
 		frame := func() {

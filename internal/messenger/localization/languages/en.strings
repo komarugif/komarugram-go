@@ -846,6 +846,27 @@
 "folder_invite.subscribe_failed" = "Processed: {count}. {chat}: {error}";
 "folder_invite.title" = "Add folder";
 
+"folder_links.confirm" = "Revoke {url}? People who used this link keep their folders and chats.";
+"folder_links.count" = "{count} chats";
+"folder_links.count#one" = "{count} chat";
+"folder_links.create" = "Create link";
+"folder_links.edit" = "Edit invite link";
+"folder_links.limit" = "This folder has reached its invite link limit.";
+"folder_links.migrate" = "Becomes a supergroup when the link is created";
+"folder_links.name" = "Link name (optional)";
+"folder_links.no_right" = "Invite permission required";
+"folder_links.private" = "Only groups and channels can be shared";
+"folder_links.revoke" = "Revoke link";
+"folder_links.rules" = "To share this folder, include individual chats and remove chat types and exclusion rules.";
+"folder_links.save_manage" = "Save folder and manage links";
+"folder_links.sent" = "Link sent.";
+"folder_links.share_title" = "Share folder";
+"folder_links.share_about" = "Use this link to add the {folder} folder with the chats you selected.";
+"folder_links.invite_url" = "Invite link";
+"folder_links.share_to" = "Share link";
+"folder_links.share_confirm" = "Send this link to {chat}?\n{url}";
+"folder_links.title" = "Invite links";
+
 "folders.context_edit" = "Edit";
 "folders.context_read" = "Mark as read";
 "folders.remove_sure" = "Remove “{folder}”? All chats will be kept.";
@@ -1453,6 +1474,7 @@
 "premium.limit.caption_length_limit" = "Media caption length";
 "premium.limit.channels_limit" = "Channels and groups";
 "premium.limit.channels_public_limit" = "Public links";
+"premium.limit.chatlist_invites_limit" = "Invite links per folder";
 "premium.limit.chatlists_joined_limit" = "Shared folders";
 "premium.limit.dialog_filters_chats_limit" = "Chats per folder";
 "premium.limit.dialog_filters_limit" = "Folders";

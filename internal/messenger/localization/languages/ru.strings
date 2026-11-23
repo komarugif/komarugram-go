@@ -895,6 +895,26 @@
 "folder_invite.subscribe_failed" = "Обработано: {count}. {chat}: {error}";
 "folder_invite.title" = "Добавить папку";
 
+"folder_links.confirm" = "Отозвать {url}? У тех, кто уже воспользовался ссылкой, останутся папка и чаты.";
+"folder_links.count" = "Чатов: {count}";
+"folder_links.create" = "Создать ссылку";
+"folder_links.edit" = "Настроить ссылку";
+"folder_links.limit" = "Достигнут лимит пригласительных ссылок для этой папки.";
+"folder_links.migrate" = "При создании ссылки станет супергруппой";
+"folder_links.name" = "Название ссылки (необязательно)";
+"folder_links.no_right" = "Нет права приглашать";
+"folder_links.private" = "Можно поделиться только группой или каналом";
+"folder_links.revoke" = "Отозвать ссылку";
+"folder_links.rules" = "Чтобы поделиться папкой, добавьте отдельные чаты и уберите типы чатов и правила исключения.";
+"folder_links.save_manage" = "Сохранить папку и настроить ссылки";
+"folder_links.sent" = "Ссылка отправлена.";
+"folder_links.share_title" = "Поделиться папкой";
+"folder_links.share_about" = "По этой ссылке можно добавить папку «{folder}» с выбранными вами чатами.";
+"folder_links.invite_url" = "Пригласительная ссылка";
+"folder_links.share_to" = "Поделиться ссылкой";
+"folder_links.share_confirm" = "Отправить ссылку в чат «{chat}»?\n{url}";
+"folder_links.title" = "Пригласительные ссылки";
+
 "folders.context_edit" = "Настроить";
 "folders.context_read" = "Прочитать";
 "folders.remove_sure" = "Удалить папку «{folder}»? Все чаты сохранятся.";
@@ -1524,6 +1544,7 @@
 "premium.limit.caption_length_limit" = "Длина подписи к медиа";
 "premium.limit.channels_limit" = "Каналы и группы";
 "premium.limit.channels_public_limit" = "Публичные ссылки";
+"premium.limit.chatlist_invites_limit" = "Ссылки на одну папку";
 "premium.limit.chatlists_joined_limit" = "Общие папки";
 "premium.limit.dialog_filters_chats_limit" = "Чатов в папке";
 "premium.limit.dialog_filters_limit" = "Папки";

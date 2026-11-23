@@ -25,9 +25,11 @@ import (
 var folderTypeKeys = []string{"folders.contacts", "folders.noncontacts", "folders.groups", "folders.channels", "folders.bots"}
 
 type folderSettings struct {
-	store   model.FolderManager
-	dialogs func() []model.Chat
-	avatar  avatarLayout
+	links       folderLinkDialog
+	manageLinks surface
+	store       model.FolderManager
+	dialogs     func() []model.Chat
+	avatar      avatarLayout
 
 	// Folder list and drag state.
 	reorder            reorderRows
@@ -189,10 +191,22 @@ func (v *folderSettings) updateDraft(gtx layout.Context, p *settingsPage, l loca
 		}
 		return
 	}
-	if v.peers.modal.Shown() || v.iconDialog.Shown() {
+	if v.links.modal.Shown() || v.peers.modal.Shown() || v.iconDialog.Shown() {
 		return
 	}
 	v.updateFields(gtx, l)
+	if v.manageLinks.Clicked(gtx) {
+		f := v.definition()
+		if f.Shareable() {
+			if !model.ValidFolderTitle(f.Title) {
+				v.invalidName = true
+				p.list.Position = layout.Position{}
+				return
+			}
+			v.openLinks(p, f)
+		}
+		return
+	}
 	if v.includePeers.Clicked(gtx) {
 		v.openPeers(true, l)
 		return
@@ -392,6 +406,19 @@ func (v *folderSettings) layoutDraft(gtx layout.Context, l localization.Catalog)
 	cards := []layout.FlexChild{sectionCard(identity), vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, true) })}
 	if !v.working.Shared {
 		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, false) }))
+	}
+	if _, ok := v.store.(model.FolderLinkManager); ok {
+		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions {
+			f := v.definition()
+			if !f.Shareable() {
+				return label(gtx, l.T("folder_links.rules"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 3)
+			}
+			key := "folder_links.title"
+			if v.base == nil || !v.base.SameRules(f) {
+				key = "folder_links.save_manage"
+			}
+			return textButton(gtx, &v.manageLinks, l.T(key))
+		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, cards...)
 }

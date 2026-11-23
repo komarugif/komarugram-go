@@ -21,10 +21,17 @@ import (
 var folderExcludeKeys = []string{"folders.muted", "folders.read", "folders.archived"}
 
 func (v *folderSettings) begin(gtx layout.Context, p *settingsPage, base *model.Folder, f model.Folder) {
+	v.links = folderLinkDialog{}
 	v.reorder.cancel()
 	if base == nil {
 		f.ID = model.NewFolderID(v.store.Folders())
 	}
+	v.setDraft(base, f)
+	p.list.Position = layout.Position{}
+	v.name.Focus(gtx)
+}
+
+func (v *folderSettings) setDraft(base *model.Folder, f model.Folder) {
 	v.base, v.initial, v.working = base, f, f
 	v.draft, v.invalidName, v.invalidTypes = true, false, false
 	v.autoName, v.customName = "", base != nil || f.Title != ""
@@ -45,8 +52,6 @@ func (v *folderSettings) begin(gtx layout.Context, p *settingsPage, base *model.
 		}
 	}
 	v.excludeTypes.SetValues(selected)
-	p.list.Position = layout.Position{}
-	v.name.Focus(gtx)
 }
 
 func (v *folderSettings) definition() model.Folder {
@@ -78,7 +83,7 @@ func (v *folderSettings) finishDraft(gtx layout.Context) {
 }
 
 func (v *folderSettings) leaveDraft(gtx layout.Context, l localization.Catalog, next func(layout.Context)) {
-	if v.pending != nil || v.saveDialog.Shown() {
+	if v.links.modal.Shown() || v.pending != nil || v.saveDialog.Shown() {
 		return
 	}
 	v.afterLeave = next
@@ -188,6 +193,10 @@ func (v *folderSettings) layoutSuggestions(gtx layout.Context, l localization.Ca
 var folderIcons = []string{"🐱", "📕", "💰", "🎮", "💡", "👌", "🎵", "🎨", "✈️", "⚽️", "⭐", "🎓", "🛫", "👤", "👥", "💬", "✅", "🤖", "👑", "🌹", "🏠", "❤", "🎭", "🍸", "📈", "💼", "🔔", "📢", "📁", "📋"}
 
 func (v *folderSettings) overlay(gtx layout.Context, l localization.Catalog) {
+	if v.links.modal.Shown() {
+		v.layoutLinks(gtx, l)
+		return
+	}
 	if v.saveDialog.Shown() {
 		v.saveDialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(380))

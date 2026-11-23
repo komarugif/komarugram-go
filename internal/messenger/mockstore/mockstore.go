@@ -43,6 +43,8 @@ type Store struct {
 	histories   map[int64]model.History
 	chats       []model.Chat
 	folders     []model.Folder
+	folderLinks map[int64][]model.FolderLink
+	linkNumber  int64
 	archiveMute bool
 	forumRead   bool
 	views       map[int64]model.Viewport
@@ -261,6 +263,7 @@ func (s *Store) DeleteFolder(ctx context.Context, folder model.Folder) error {
 		s.mu.Unlock()
 		return model.ErrFolderConflict
 	}
+	delete(s.folderLinks, folder.ID)
 	s.folders = slices.Delete(slices.Clone(s.folders), i, i+1)
 	changed := s.changed
 	s.mu.Unlock()

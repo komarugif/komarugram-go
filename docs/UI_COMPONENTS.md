@@ -1394,6 +1394,13 @@ the selection to be submitted. An invitation with all chats already added opens
 the existing folder. The secondary Only subscribe button joins the selected groups and channels individually. If Telegram refuses a direct join, that chat stays selected for retry. Render the two previews with `COMPOSER_VIEW=folder-invite`
 and `COMPOSER_VIEW=folder-invite-already`, setting `COMPOSER_PNG` to the output path.
 
+An explicit-chat folder has Invite links in its editor. Saving a new or changed
+folder opens the manager. Each link has its own optional name and selection.
+Opening an invitation shows a sharing card with the folder sticker loaded from Telegram’s UtyaDuckFull set and cached per account. Copy takes the complete URL. Share opens the account recipient picker and confirms the chat and link before sending. The pencil opens the link editor. The editor offers public channels and supergroups without join requests, and
+groups or channels where the account can create invite links. Revocation asks
+for confirmation and affects the chosen URL. The folder link renders are
+`settings-folder-links`, `settings-folder-link-edit` and `settings-folder-link-revoke`.
+
 The context menu on a chat row offers Add to folder and Remove from folder.
 The chooser lists eligible folders in account order and shows the chat name.
 In a folder, Pin and Unpin change its pinned list. Unpinning retains explicit
