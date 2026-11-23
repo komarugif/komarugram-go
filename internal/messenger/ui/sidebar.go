@@ -133,7 +133,7 @@ func (s *sidebar) Layout(gtx layout.Context, current section, entries []drawerEn
 				title = l.T("nav.theme_light")
 			}
 		}
-		dims := s.buttons[e.key].Layout(gtx, e.icon, title, !e.key.theme && e.key.section == current.destination(), e.unread)
+		dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, !e.key.theme && e.key.section == current.destination(), e.unread)
 		if !e.key.theme && (e.key.section.kind == sectionAll || e.key.section.kind == sectionFolder) {
 			s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
 		}

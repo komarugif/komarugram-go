@@ -869,6 +869,32 @@
 "filters.reversed" = "Наоборот";
 "filters.title" = "Фильтры сообщений";
 
+"folder_invite.about" = "Добавить папку «{folder}» и вступить в её группы и каналы?";
+"folder_invite.add" = "Добавить «{folder}»";
+"folder_invite.already" = "Вы уже в этом чате";
+"folder_invite.channel_member" = "Уже подписаны, осталось добавить в папку";
+"folder_invite.group_member" = "Уже вступили, осталось добавить в папку";
+"folder_invite.channel_limit" = "Вы достигли лимита каналов и групп.";
+"folder_invite.chats" = "{count} чатов для добавления";
+"folder_invite.chats#one" = "{count} чат для добавления";
+"folder_invite.chats#few" = "{count} чата для добавления";
+"folder_invite.deselect" = "Снять выделение";
+"folder_invite.group" = "Группа";
+"folder_invite.inaccessible" = "Чат недоступен";
+"folder_invite.join" = "Присоединиться к чатам";
+"folder_invite.more" = "Добавить чаты в папку";
+"folder_invite.more_about" = "Присоединиться к выбранным чатам и добавить их в папку «{folder}»?";
+"folder_invite.select" = "Выбрать все";
+"folder_invite.shared_limit" = "Вы достигли лимита общих папок.";
+"folder_invite.skip_add" = "Не добавлять папку";
+"folder_invite.skip_join" = "Не присоединяться к чатам";
+"folder_invite.subscribed" = "Вы уже подписаны на канал";
+"folder_invite.sync_failed" = "Telegram принял приглашение. Откройте ссылку ещё раз, чтобы обновить папку.";
+"folder_invite.subscribe" = "Только подписаться";
+"folder_invite.requests" = "Заявок на вступление отправлено: {count}.";
+"folder_invite.subscribe_failed" = "Обработано: {count}. {chat}: {error}";
+"folder_invite.title" = "Добавить папку";
+
 "folders.context_edit" = "Настроить";
 "folders.context_read" = "Прочитать";
 "folders.remove_sure" = "Удалить папку «{folder}»? Все чаты сохранятся.";

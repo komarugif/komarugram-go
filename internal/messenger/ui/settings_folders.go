@@ -345,7 +345,7 @@ func (v *folderSettings) layoutRow(gtx layout.Context, y, width, height int, f m
 				}),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+					return folderTitleLabel(gtx, title, &f, token.TypestyleTitleMedium, sc.Surface.OnColor)
 				}))
 		}
 		if f.ID == 0 && !movable {

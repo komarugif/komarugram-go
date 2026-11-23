@@ -7,16 +7,27 @@ import (
 	"strings"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 	"gio-mw/widget/scroll"
+	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 )
 
+const pickerRowHeight = 52
+
 // chatPickerList supplies the searchable recipients list for forwarding and folder editing.
+type chatPickerRow struct {
+	surface
+	selection wdk.FloatTween
+}
+
 type chatPickerList struct {
 	filters   []pickerFilter
 	filterID  int64
@@ -25,7 +36,7 @@ type chatPickerList struct {
 	usernames model.UsernameSource
 	search    widget.Editor
 	list      scroll.List
-	rows      map[int64]*surface
+	rows      map[int64]*chatPickerRow
 	selection map[int64]bool // Non-nil for a multiple selection.
 }
 
@@ -33,9 +44,7 @@ func (f *chatPickerList) reset() {
 	f.search.SingleLine = true
 	f.search.SetText("")
 	f.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
-	if f.rows == nil {
-		f.rows = map[int64]*surface{}
-	}
+	f.rows = make(map[int64]*chatPickerRow)
 	f.selection = nil
 	f.filterID = 0
 	f.chips = newFolderBar()
@@ -43,9 +52,10 @@ func (f *chatPickerList) reset() {
 }
 
 type pickerFilter struct {
-	id    int64
-	title string
-	match func(model.Chat) bool
+	folder *model.Folder
+	id     int64
+	title  string
+	match  func(model.Chat) bool
 }
 
 // The selected chip and the query are independent. Neither changes checked peers.
@@ -82,7 +92,7 @@ func (f *chatPickerList) layoutFilters(gtx layout.Context) layout.Dimensions {
 		return f.chips.list.Layout(gtx, len(f.filters), func(gtx layout.Context, i int) layout.Dimensions {
 			filter := f.filters[i]
 			return layout.Inset{Right: folderChipGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return f.chips.chip(filter.id).Layout(gtx, filter.title, filter.id == f.filterID, 0)
+				return f.chips.chip(filter.id).layoutTitle(gtx, filter.title, filter.folder, filter.id == f.filterID, 0)
 			})
 		})
 	})
@@ -116,7 +126,14 @@ func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, 
 		})
 	}
 	return f.list.Layout(gtx, len(targets), func(gtx layout.Context, i int) layout.Dimensions {
-		return f.row(gtx, targets[i], l, avatar)
+		c := targets[i]
+		var detail string
+		if f.usernames != nil && strings.TrimSpace(f.search.Text()) != "" {
+			if name := f.usernames.Username(c.ID); name != "" {
+				detail = "@" + name
+			}
+		}
+		return f.row(gtx, c, l.ChatTitle(c), detail, avatar, f.selection[c.ID], false)
 	})
 }
 
@@ -152,54 +169,89 @@ func (f *chatPickerList) targets(gtx layout.Context, chats []model.Chat, rights 
 	return append(saved, out...)
 }
 
-// row draws a chat of the picker: its avatar and title.
-func (f *chatPickerList) row(gtx layout.Context, c model.Chat, l localization.Catalog, avatarOf avatarLayout) layout.Dimensions {
+// pickerAvatar leaves room for an outline around a selected photo, with the
+// check on its lower right. Existing members use the theme's neutral colors.
+func pickerAvatar(gtx layout.Context, c model.Chat, title string, draw avatarLayout, progress float32, locked bool) layout.Dimensions {
+	if draw == nil {
+		draw = avatar
+	}
+	if progress == 0 {
+		return draw(gtx, c.ID, c.Kind, title, 40)
+	}
+	sc := scheme(gtx)
+	tone, on := sc.Primary.Color, sc.Primary.OnColor
+	if locked {
+		tone, on = sc.SurfaceVariant.OnColor, sc.Surface.Color
+	}
+	d := gtx.Dp(40)
+	background := dialogSurface(gtx)
+	paint.FillShape(gtx.Ops, tone.AsNRGBA(), avatarShape(gtx, image.Pt(d, d)).Op(gtx.Ops))
+	gap := gtx.Dp(1.5)
+	ring := op.Offset(image.Pt(gap, gap)).Push(gtx.Ops)
+	inner := d - 2*gap
+	paint.FillShape(gtx.Ops, background.AsNRGBA(), avatarShape(gtx, image.Pt(inner, inner)).Op(gtx.Ops))
+	ring.Pop()
+	side := unit.Dp(40 - 6*progress)
+	inset := (d - gtx.Dp(side)) / 2
+	photo := op.Offset(image.Pt(inset, inset)).Push(gtx.Ops)
+	draw(gtx, c.ID, c.Kind, title, side)
+	photo.Pop()
+	badge, border := gtx.Dp(18), gtx.Dp(2)
+	corner := d - badge
+	defer op.Offset(image.Pt(corner, corner)).Push(gtx.Ops).Pop()
+	outer := badge + 2*border
+	pivot := float32(outer) / 2
+	defer op.Affine(f32.Affine2D{}.Scale(f32.Pt(pivot, pivot), f32.Pt(progress, progress))).Push(gtx.Ops).Pop()
+	fillRounded(gtx, background, image.Pt(outer, outer), outer/2)
+	defer op.Offset(image.Pt(border, border)).Push(gtx.Ops).Pop()
+	fillRounded(gtx, tone, image.Pt(badge, badge), badge/2)
+	icon := gtx.Dp(13)
+	padding := (badge - icon) / 2
+	defer op.Offset(image.Pt(padding, padding)).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(icon, icon))
+	iconDone(gtx, on)
+	return layout.Dimensions{Size: image.Pt(d, d)}
+}
+
+// row is shared by forwarding, the folder editor and folder invites.
+func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail string, avatarOf avatarLayout, checked, locked bool) layout.Dimensions {
 	r := f.rows[c.ID]
 	if r == nil {
-		r = new(surface)
+		r = new(chatPickerRow)
 		f.rows[c.ID] = r
 	}
 	sc := scheme(gtx)
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(52))
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
 	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
-	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	content := func(gtx layout.Context) layout.Dimensions {
 		avatarPx := gtx.Dp(40)
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
 		offset(gtx, avatarAt, func(gtx layout.Context) layout.Dimensions {
-			if avatarOf != nil {
-				return avatarOf(gtx, c.ID, c.Kind, l.ChatTitle(c), 40)
-			}
-			return avatar(gtx, c.ID, c.Kind, l.ChatTitle(c), 40)
+			r.selection.Duration = token.DurationShort3
+			progress := r.selection.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolFloat(checked))
+			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})
-		if chatOnline(gtx, c, f.presence) {
+		if !checked && chatOnline(gtx, c, f.presence) {
 			drawOnlineDot(gtx, avatarAt, avatarPx, dialogSurface(gtx))
 		}
 		textX := gtx.Dp(6) + avatarPx + gtx.Dp(12)
 		right := gtx.Dp(6)
-		if f.selection != nil {
-			right = gtx.Dp(40)
-			mark := iconChatUnchecked
-			if f.selection[c.ID] {
-				mark = iconChatChecked
-			}
-			at := image.Pt(size.X-right, (size.Y-gtx.Dp(22))/2)
-			offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-				return exact(gtx, image.Pt(gtx.Dp(22), gtx.Dp(22)), func(gtx layout.Context) layout.Dimensions { return mark(gtx, sc.Primary.Color) })
-			})
+		titleColor := sc.Surface.OnColor
+		if locked && !checked {
+			titleColor = sc.SurfaceVariant.OnColor
+		} else if checked && !locked {
+			titleColor = sc.Primary.Color
 		}
 		text := gtx
 		text.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-right, 0), size.Y)}
 		macro := op.Record(gtx.Ops)
 		dims := layout.Flex{Axis: layout.Vertical}.Layout(text, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.ChatTitle(c), token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
+			return label(gtx, title, token.TypestyleBodyLarge, titleColor, 1)
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if f.usernames == nil || strings.TrimSpace(f.search.Text()) == "" {
+			if detail == "" {
 				return layout.Dimensions{}
 			}
-			if name := f.usernames.Username(c.ID); name != "" {
-				return label(gtx, "@"+name, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
-			}
-			return layout.Dimensions{}
+			return label(gtx, detail, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 		}))
 		call := macro.Stop()
 		offset(gtx, image.Pt(textX, (size.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
@@ -207,5 +259,9 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, l localization.Ca
 			return dims
 		})
 		return layout.Dimensions{Size: size}
-	})
+	}
+	if locked {
+		return content(gtx)
+	}
+	return r.Layout(gtx, size, style, content)
 }

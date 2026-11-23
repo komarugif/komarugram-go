@@ -196,20 +196,6 @@ func (p *chatInfo) collectibleOwner(gtx layout.Context, owner model.Chat, l loca
 	return layout.Dimensions{Size: size}
 }
 
-// filledButton draws a button of txt across the width, in the primary
-// color.
-func filledButton(gtx layout.Context, s *surface, txt string) layout.Dimensions {
-	sc := scheme(gtx)
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))
-	style := surfaceStyle{radius: size.Y / 2, background: sc.Primary.Color, content: sc.Primary.OnColor, button: txt}
-	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(size)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, txt, token.TypestyleLabelLarge, sc.Primary.OnColor, 1)
-		})
-	})
-}
-
 // collectiblePrice words what the username cost, as Telegram Desktop:
 // the amount in TON, then in the currency.
 func collectiblePrice(info model.CollectibleUsername, l localization.Catalog) string {

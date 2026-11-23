@@ -151,6 +151,14 @@ func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
 		draw()
 		if frame := frames[f.Index]; frame != nil {
 			drawImage(gtx, r.images, frame, size)
+		} else if styles[f.Index].Box != nil {
+			// Keep the reserved square on the baseline while the document loads.
+			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+			gtx.Constraints = layout.Exact(size)
+			layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = 1 << 20
+				return label(gtx, run.Text, r.style, r.color, 1)
+			})
 		}
 		if run.Underline || run.Strike || run.URL != "" || run.Action != "" {
 			y := size.Y - 1

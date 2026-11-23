@@ -149,12 +149,14 @@ func (f *forwardPicker) result(l localization.Catalog) (err error, done bool) {
 func (f *forwardPicker) recipients(gtx layout.Context, chats []model.Chat, rights model.RightsSource, l localization.Catalog) []model.Chat {
 	f.filters = f.filters[:0]
 	if f.folders != nil {
-		for _, folder := range f.folders() {
+		folders := f.folders()
+		for i := range folders {
+			folder := folders[i]
 			title := folder.Title
 			if folder.ID == 0 {
 				title = l.T("nav.all")
 			}
-			f.filters = append(f.filters, pickerFilter{id: folder.ID, title: title, match: folder.Contains})
+			f.filters = append(f.filters, pickerFilter{folder: &folders[i], id: folder.ID, title: title, match: folder.Contains})
 		}
 	}
 	return f.targets(gtx, chats, rights, l)

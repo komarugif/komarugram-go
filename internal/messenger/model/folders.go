@@ -26,6 +26,33 @@ type Folder struct {
 	exceptions                                 map[int64]bool
 }
 
+// FolderInvite describes the checkChatlistInvite preview. The folder has an
+// ID only when this account has imported it before.
+type FolderInvite struct {
+	Folder Folder
+	Peers  []FolderInvitePeer
+}
+
+type FolderInvitePeer struct {
+	Chat                 Chat
+	Already, Unavailable bool
+	Member               bool // The account belongs to this chat independently of folder membership.
+}
+
+func (p FolderInvitePeer) Selectable() bool { return !p.Already && !p.Unavailable }
+
+type FolderInviteSource interface {
+	JoinChat(context.Context, int64) error
+	CheckFolderInvite(ctx context.Context, slug string) (FolderInvite, error)
+	JoinFolderInvite(ctx context.Context, slug string, folderID int64, selected []int64) (int64, error)
+}
+
+var (
+	ErrSharedFolderLimit  = errors.New("shared folder limit reached")
+	ErrJoinedChannelLimit = errors.New("channel membership limit reached")
+	ErrFolderImportSync   = errors.New("folder imported, refresh failed")
+)
+
 // WithDialogFlags prepares fast membership checks for an immutable account snapshot.
 func (f Folder) WithDialogFlags(flags func(int64) (contact, marked bool)) Folder {
 	f.dialogFlags = flags

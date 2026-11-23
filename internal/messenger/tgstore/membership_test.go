@@ -30,6 +30,23 @@ func membershipStore(t *testing.T, basic, creator, left bool) (*Store, int64, *t
 	s.chats = []model.Chat{{ID: id, Title: "Test"}}
 	return s, id, ch, group
 }
+func TestJoinBasicGroupWithoutFolder(t *testing.T) {
+	s, id, _, group := membershipStore(t, true, false, true)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.MessagesAddChatUserRequest)
+		if !ok || r.ChatID != group.ID {
+			t.Fatalf("unexpected RPC %T", in)
+		}
+		if _, ok := r.UserID.(*tg.InputUserSelf); !ok {
+			t.Fatalf("unexpected user %T", r.UserID)
+		}
+		return &tg.MessagesInvitedUsers{Updates: &tg.Updates{}}, nil
+	})
+	if err := s.JoinChat(t.Context(), id); err != nil || s.Membership(id).Left {
+		t.Fatalf("join: %v", err)
+	}
+}
+
 func TestJoinMembership(t *testing.T) {
 	for _, request := range []bool{false, true} {
 		t.Run(map[bool]string{false: "joined", true: "requested"}[request], func(t *testing.T) {

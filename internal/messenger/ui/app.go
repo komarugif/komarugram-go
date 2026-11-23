@@ -94,9 +94,10 @@ type App struct {
 	// shownChat and shownFocus tell other goroutines the open chat and the
 	// focus (see Showing); openChat is a chat to open (see OpenChat and
 	// OpenMessage).
-	shownChat  atomic.Int64
-	shownFocus atomic.Bool
-	openChat   atomic.Pointer[chatPick]
+	shownChat       atomic.Int64
+	shownFocus      atomic.Bool
+	openChat        atomic.Pointer[chatPick]
+	requestedFolder atomic.Int64 // Folder navigation can originate in an article window.
 	// usernames are the chats the settings asked for by their usernames,
 	// as Telegram resolved them.
 	usernames chan usernameResult
@@ -877,6 +878,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.openFromHere(chatPick{ID: chat.ID, Chat: &chat, Message: post})
 		a.window.Invalidate()
 	}
+	p.openFolder = a.openInviteFolder
 	p.openAudio = func(m model.Message) {
 		a.openFromHere(chatPick{ID: m.Key.ChatID, Message: m.Key.MessageID})
 		a.window.Invalidate()
@@ -1177,6 +1179,9 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
 	a.frozen.Update(gtx)
+	if id := a.requestedFolder.Swap(0); id != 0 {
+		a.openSection(gtx, folderSection(id, false))
+	}
 	if pick := a.openChat.Swap(nil); pick != nil {
 		a.open(*pick)
 	}
@@ -1436,6 +1441,11 @@ func (a *App) open(pick chatPick) {
 	}
 }
 
+func (a *App) openInviteFolder(id int64) {
+	a.requestedFolder.Store(id)
+	a.window.Invalidate()
+}
+
 // openForwarded may be called from another window's goroutine.
 func (a *App) openForwarded(chat model.Chat) {
 	a.openChat.Store(&chatPick{ID: chat.ID, Chat: &chat, End: true})
@@ -1518,6 +1528,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.chats.previews.media)()
 	}
 	if a.history != nil {
+		if gtx.Values != nil {
+			gtx.Values[folderMediaKey] = a.history
+		}
 		configureMedia(a.history.media)
 		defer mediaFrame(gtx, a.history.media)()
 	}
@@ -2226,6 +2239,10 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.setSelectionMode = a.preferences.SetSharedSelection
 	p.columns = func() int { return a.preferences.Global().SharedGridColumns() }
 	p.setColumns = a.preferences.SetSharedColumns
+	p.renderer.openFolder = func(id int64) {
+		p.modal.Close()
+		a.openInviteFolder(id)
+	}
 	// A mention or a link in the info, as its bio has, opens its chat
 	// over the dialog, which closes, with the way back.
 	p.renderer.openChat = func(chat model.Chat, post model.MessageID) {

@@ -821,6 +821,31 @@
 "filters.reversed" = "Reversed";
 "filters.title" = "Message Filters";
 
+"folder_invite.about" = "Add the folder {folder} and join its groups and channels?";
+"folder_invite.add" = "Add {folder}";
+"folder_invite.already" = "Already in this chat";
+"folder_invite.channel_member" = "Already subscribed, ready to add to the folder";
+"folder_invite.group_member" = "Already a member, ready to add to the folder";
+"folder_invite.channel_limit" = "You have joined the maximum number of channels and groups.";
+"folder_invite.chats" = "{count} chats to join";
+"folder_invite.chats#one" = "{count} chat to join";
+"folder_invite.deselect" = "Deselect all";
+"folder_invite.group" = "Group";
+"folder_invite.inaccessible" = "Chat unavailable";
+"folder_invite.join" = "Join selected chats";
+"folder_invite.more" = "Add chats to folder";
+"folder_invite.more_about" = "Join the selected chats and add them to {folder}?";
+"folder_invite.select" = "Select all";
+"folder_invite.shared_limit" = "You have reached your shared folder limit.";
+"folder_invite.skip_add" = "Do not add this folder";
+"folder_invite.skip_join" = "Do not join any chats";
+"folder_invite.subscribed" = "Already subscribed";
+"folder_invite.sync_failed" = "Telegram accepted the invite. Open the link again to refresh the folder.";
+"folder_invite.subscribe" = "Only subscribe";
+"folder_invite.requests" = "Join requests sent: {count}.";
+"folder_invite.subscribe_failed" = "Processed: {count}. {chat}: {error}";
+"folder_invite.title" = "Add folder";
+
 "folders.context_edit" = "Edit";
 "folders.context_read" = "Mark as read";
 "folders.remove_sure" = "Remove “{folder}”? All chats will be kept.";

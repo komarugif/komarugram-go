@@ -48,6 +48,7 @@ type drawerRow struct {
 
 // drawerEntry is a row as shown.
 type drawerEntry struct {
+	folder *model.Folder
 	key    drawerKey
 	icon   wdk.IconWidget
 	title  string
@@ -115,9 +116,10 @@ func navigationEntries(slots []drawerEntry, folders []model.Folder, chats []mode
 			rows = append(rows, slot)
 			continue
 		}
-		for _, f := range folders {
+		for i := range folders {
+			f := folders[i]
 			item := navigationFolder(f, chats, archive, l)
-			row := drawerEntry{key: drawerKey{section: folderSection(f.ID, false)}, icon: folderIcon(f), title: item.title, unread: item.unread}
+			row := drawerEntry{folder: &folders[i], key: drawerKey{section: folderSection(f.ID, false)}, icon: folderIcon(f), title: item.title, unread: item.unread}
 			if f.ID == 0 {
 				row.icon = iconAllChats
 			}
@@ -221,7 +223,7 @@ func (r *drawerRow) Layout(gtx layout.Context, e drawerEntry, active bool) layou
 		textGtx := gtx
 		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(right-textX, 0), size.Y)}
 		offset(textGtx, image.Pt(textX, (size.Y-gtx.Dp(20))/2), func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, e.title, token.TypestyleLabelLargeEmphasized, content, 1)
+			return folderTitleLabel(gtx, e.title, e.folder, token.TypestyleLabelLargeEmphasized, content)
 		})
 		return layout.Dimensions{Size: size}
 	})

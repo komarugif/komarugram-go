@@ -105,7 +105,7 @@ func (b *folderBar) Layout(gtx layout.Context, current section, folders []model.
 		active := current == folderSection(f.id, current.kind == sectionArchive)
 		gap := gtx.Dp(folderChipGap)
 		dims := offset(gtx, image.Pt(gap, (size.Y-gtx.Dp(folderChipHeight))/2), func(gtx layout.Context) layout.Dimensions {
-			dims := b.chip(f.id).Layout(gtx, f.title, active, f.unread)
+			dims := b.chip(f.id).layoutTitle(gtx, f.title, &folders[i], active, f.unread)
 			b.folderMenu.hit(gtx, f.id, dims.Size)
 			return dims
 		})
@@ -114,6 +114,10 @@ func (b *folderBar) Layout(gtx layout.Context, current section, folders []model.
 }
 
 func (c *folderChip) Layout(gtx layout.Context, title string, active bool, unread int) layout.Dimensions {
+	return c.layoutTitle(gtx, title, nil, active, unread)
+}
+
+func (c *folderChip) layoutTitle(gtx layout.Context, title string, folder *model.Folder, active bool, unread int) layout.Dimensions {
 	sc := scheme(gtx)
 	content := sc.SurfaceVariant.OnColor
 	background := sc.SecondaryContainer.Color.SetOpacity(0)
@@ -125,7 +129,7 @@ func (c *folderChip) Layout(gtx layout.Context, title string, active bool, unrea
 	// Measure the title and the counter to size the chip.
 	gtx.Constraints.Min = image.Point{}
 	macro := op.Record(gtx.Ops)
-	titleDims := label(gtx, title, token.TypestyleLabelLarge, content, 1)
+	titleDims := folderTitleLabel(gtx, title, folder, token.TypestyleLabelLarge, content)
 	titleCall := macro.Stop()
 	pad := gtx.Dp(folderChipPadding)
 	height := gtx.Dp(folderChipHeight)

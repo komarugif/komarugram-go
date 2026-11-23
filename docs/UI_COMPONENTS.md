@@ -1379,13 +1379,20 @@ one type suggests a name, and typing a name keeps it across selection changes.
 Click a folder name to edit its rules and icon. Included and excluded chats have
 separate settings cards. Leaving a changed draft through Back, the sidebar or
 the drawer asks whether to save it. A successful save or an explicit discard
-continues to the chosen page. Both peer selectors use the
-forwarding dialog's chat list with checkboxes. It searches known chats by title
+continues to the chosen page. Both peer selectors share the forwarding dialog's
+chat rows. The avatar shrinks and its check scales in over 150 ms, reversing on deselection. The checkbox animation setting controls both. The list searches known chats by title
 and public username, including with a leading @. Applying a selection removes
 the chosen peers from the opposite list. Cancelling keeps the draft. Shared
 folders offer explicit inclusion. Folder selectors filter by chat kind, and the
 forwarding selector filters by account folder. Changing a chip preserves the
 query and the selection. Recommended folders open as editable templates.
+
+Opening a folder invite shows its title and the chats available to import.
+Folder titles render Telegram’s inline custom emoji on the text baseline. Static titles and disabled emoji animations show a still frame. Eligible chats start selected. A second visit shows existing members with a
+neutral check and offers the missing chats. The button count includes only
+the selection to be submitted. An invitation with all chats already added opens
+the existing folder. The secondary Only subscribe button joins the selected groups and channels individually. If Telegram refuses a direct join, that chat stays selected for retry. Render the two previews with `COMPOSER_VIEW=folder-invite`
+and `COMPOSER_VIEW=folder-invite-already`, setting `COMPOSER_PNG` to the output path.
 
 The context menu on a chat row offers Add to folder and Remove from folder.
 The chooser lists eligible folders in account order and shows the chat name.
