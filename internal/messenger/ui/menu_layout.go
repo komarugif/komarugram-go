@@ -48,6 +48,9 @@ func navigationID(e drawerEntry) string {
 	if k.theme {
 		return "theme"
 	}
+	if k.wallet {
+		return "wallet"
+	}
 	switch k.section.kind {
 	case sectionAll, sectionFolder:
 		return preferences.FolderMenuItem

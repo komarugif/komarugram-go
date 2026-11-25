@@ -79,6 +79,7 @@ func newSidebar() *sidebar {
 type sidebarEvents struct {
 	section     *section
 	toggleTheme bool
+	openWallet  bool
 }
 
 func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEvents {
@@ -91,6 +92,9 @@ func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEven
 		}
 		if e.key.theme {
 			return sidebarEvents{toggleTheme: true}
+		}
+		if e.key.wallet {
+			return sidebarEvents{openWallet: true}
 		}
 		sec := e.key.section
 		if sec.kind == sectionFolder && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == sec.folder }) {

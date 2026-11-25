@@ -36,10 +36,11 @@ type drawer struct {
 	badges badgesLayout
 }
 
-// drawerKey identifies a row: a section, or the theme switch.
+// drawerKey identifies a row: a section, the Wallet launch, or the theme switch.
 type drawerKey struct {
 	section section
 	theme   bool
+	wallet  bool
 }
 
 type drawerRow struct {
@@ -92,7 +93,8 @@ func (d *drawer) close() {
 }
 
 // navigationSlots supplies the same catalog to both menus and their settings.
-// Its folder placeholder is expanded only when rendering a particular account.
+// Its folder placeholder is expanded only when rendering a particular account,
+// and its Wallet entry only when the account is offered one (see App).
 func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
 	theme := drawerEntry{key: drawerKey{theme: true}, icon: iconDark, title: l.T("nav.theme_dark_full")}
 	if dark {
@@ -103,6 +105,7 @@ func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
 		{key: drawerKey{section: section{kind: sectionSearch}}, icon: iconSearch, title: l.T("nav.search")},
 		{key: drawerKey{section: section{kind: sectionProfile}}, icon: iconProfile, title: l.T("nav.profile")},
 		{key: drawerKey{section: section{kind: sectionSaved}}, icon: iconSaved, title: l.T("nav.saved")},
+		{key: drawerKey{wallet: true}, icon: iconWallet, title: l.T("nav.wallet")},
 		{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},
 		{key: drawerKey{section: section{kind: sectionSettings}}, icon: iconSettings, title: l.T("nav.settings")},
 		theme,

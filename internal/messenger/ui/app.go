@@ -1269,6 +1269,9 @@ func (a *App) Update(gtx layout.Context) {
 		if ev.toggleTheme {
 			a.toggleTheme()
 		}
+		if ev.openWallet {
+			a.openWallet(gtx)
+		}
 		if ev.section != nil {
 			a.openNavigation(gtx, *ev.section)
 		}
@@ -1321,13 +1324,43 @@ func (a *App) toggleTheme() {
 	}
 }
 
+// withWalletEntry drops the Wallet row when the account is not offered one.
+func (a *App) withWalletEntry(entries []drawerEntry) []drawerEntry {
+	if a.walletConfig().Available {
+		return entries
+	}
+	return slices.DeleteFunc(entries, func(e drawerEntry) bool { return e.key.wallet })
+}
+
+// walletConfig reports whether Telegram Wallet is available for the account.
+func (a *App) walletConfig() model.WalletConfig {	if w, ok := a.store.(model.WalletSource); ok {
+		return w.Wallet()
+	}
+	return model.WalletConfig{}
+}
+
+// openWallet opens the Telegram Wallet Mini App.
+func (a *App) openWallet(gtx layout.Context) {
+	cfg := a.walletConfig()
+	if !cfg.Available {
+		return
+	}
+	a.launchWebApp(gtx, nil, model.WebViewRequest{
+		Kind:        model.WebViewMain,
+		BotUsername: cfg.BotUsername,
+	}, a.catalog().T("nav.wallet"))
+}
+
 // layoutDrawer is the content of the drawer overlay item.
 func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	slots := a.navigationSlots(menuDrawer)
 	entries := navigationEntries(slots, a.store.Folders(), a.folderDialogs(), a.section.kind == sectionArchive, a.catalog())
+	entries = a.withWalletEntry(entries)
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
 			a.toggleTheme()
+		} else if key.wallet {
+			a.openWallet(gtx)
 		} else {
 			a.openNavigation(gtx, key.section)
 		}
@@ -1682,13 +1715,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	x := 0
 	if !a.compact {
 		slots := a.navigationSlots(menuSidebar)
-		rows := len(slots)
-		if slices.ContainsFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionFolder }) {
-			rows += len(folders) - 1
-		}
+		entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
+		entries = a.withWalletEntry(entries)
+		rows := len(entries)
 		a.compact = toDp(size.Y) < sidebarNeededHeight(rows)
 		if !a.compact {
-			entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
 			column(0, 0, sidebarPx, size.Y, func(gtx layout.Context) layout.Dimensions {
 				return a.sidebar.Layout(gtx, a.section, entries, a.dark(), a.catalog())
 			})
