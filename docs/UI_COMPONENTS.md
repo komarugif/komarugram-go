@@ -1394,6 +1394,13 @@ the selection to be submitted. An invitation with all chats already added opens
 the existing folder. The secondary Only subscribe button joins the selected groups and channels individually. If Telegram refuses a direct join, that chat stays selected for retry. Render the two previews with `COMPOSER_VIEW=folder-invite`
 and `COMPOSER_VIEW=folder-invite-already`, setting `COMPOSER_PNG` to the output path.
 
+A visible shared folder polls for new chats at Telegram's configured interval.
+Its banner opens the avatar picker. Closing the preview keeps the offer;
+confirming an empty selection dismisses it. Removing a shared folder opens a
+separate picker with Telegram’s suggested departures preselected. The dedicated
+keep-all action sends an empty leave list regardless of the checked rows.
+Render the banner and both pickers with `cmd/render-all -only shared-folder-flows`.
+
 An explicit-chat folder has Invite links in its editor. Saving a new or changed
 folder opens the manager. Each link has its own optional name and selection.
 Opening an invitation shows a sharing card with the folder sticker loaded from Telegram’s UtyaDuckFull set and cached per account. Copy takes the complete URL. Share opens the account recipient picker and confirms the chat and link before sending. The pencil opens the link editor. The editor offers public channels and supergroups without join requests, and

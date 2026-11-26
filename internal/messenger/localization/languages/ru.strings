@@ -2146,6 +2146,17 @@
 "settings.window_transparency" = "Прозрачность основного окна";
 "settings.window_transparency_hint" = "Фон бокового меню, списка чатов и заголовка чата. Текст и аватарки остаются непрозрачными. Работает на Wayland, Windows и macOS. Размытие на Wayland зависит от композитора, а на Windows 10 и 11 окно с ним рисует свою рамку вместо системной. Размытие собственными силами — это размытые обои рабочего стола, нарисованные самим окном: оно не нагружает композитор и работает на Windows, X11 и Haiku, но не показывает другие окна позади.";
 
+"shared_folder.add" = "Добавить чаты";
+"shared_folder.choose_leave" = "Выберите, из каких чатов выйти при удалении папки «{folder}».";
+"shared_folder.choose_leave_links" = "Пригласительные ссылки папки «{folder}» будут отозваны. Выберите, из каких чатов выйти.";
+"shared_folder.dismiss" = "Скрыть предложение";
+"shared_folder.keep_all" = "Удалить папку и остаться во всех чатах";
+"shared_folder.leave" = "Выйти из {count} чатов и удалить папку";
+"shared_folder.leave#one" = "Выйти из {count} чата и удалить папку";
+"shared_folder.offer" = "Новые чаты в папке: {count}";
+"shared_folder.remove" = "Удалить общую папку";
+"shared_folder.sync_failed" = "Telegram принял изменения. Не удалось обновить локальную копию папки.";
+
 "shared.columns" = "Миниатюр в ряду";
 "shared.count.files" = "{count} · Файлы";
 "shared.count.gifs" = "{count} · GIF";

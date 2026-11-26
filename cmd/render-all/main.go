@@ -94,6 +94,7 @@ func renders() []render {
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
 		render{"tile-fit", "TestRenderTileFit", []string{"TILE_FIT_PNG={out}/tile-fit.png"}},
+		render{"shared-folder-flows", "TestSharedFolderFlows", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"folder-menu", "TestFolderContextMenu", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-row-folders", "TestChatRowFolderActions", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-archive", "TestChatArchive", []string{"FOLDER_MENU_PNG_DIR={out}"}},

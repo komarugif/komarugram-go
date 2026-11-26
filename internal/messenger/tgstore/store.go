@@ -38,9 +38,11 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
-	outbox       outgoingQueue
-	localPremium atomic.Pointer[model.LocalPremium]
-	emojiPaid    sync.Map
+	folderOffers       folderOffers
+	folderUpdatePeriod time.Duration // guarded by mu
+	outbox             outgoingQueue
+	localPremium       atomic.Pointer[model.LocalPremium]
+	emojiPaid          sync.Map
 	// sendFailure is the last message that failed, until it is told.
 	sendFailure     atomic.Pointer[model.SendFailure]
 	localMessagesMu sync.Mutex

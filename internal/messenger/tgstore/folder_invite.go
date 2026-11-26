@@ -90,6 +90,15 @@ func (s *Store) CheckFolderInvite(ctx context.Context, slug string) (model.Folde
 	default:
 		return invite, model.ErrLinkNotFound
 	}
+	invite.Peers = s.invitePeers(missing, already)
+	if invite.Folder.ID != 0 {
+		s.updateOfferFromInvite(invite)
+	}
+	return invite, nil
+}
+
+func (s *Store) invitePeers(missing, already []tg.PeerClass) []model.FolderInvitePeer {
+	var rows []model.FolderInvitePeer
 	seen := make(map[int64]bool)
 	s.history.mu.Lock()
 	defer s.history.mu.Unlock()
@@ -101,7 +110,7 @@ func (s *Store) CheckFolderInvite(ctx context.Context, slug string) (model.Folde
 			}
 			seen[id] = true
 			record := s.history.peers[id]
-			invite.Peers = append(invite.Peers, model.FolderInvitePeer{
+			rows = append(rows, model.FolderInvitePeer{
 				Chat: record.withMetadata(model.Chat{ID: id}), Already: joined,
 				Unavailable: !validInvitePeer(record),
 				Member:      record.Rights.Known && !record.Rights.Left && (record.Kind == "channel" || record.Kind == "chat"),
@@ -110,7 +119,7 @@ func (s *Store) CheckFolderInvite(ctx context.Context, slug string) (model.Folde
 	}
 	appendPeers(missing, false)
 	appendPeers(already, true)
-	return invite, nil
+	return rows
 }
 
 func validInvitePeer(p peerRecord) bool {
@@ -153,19 +162,7 @@ func (s *Store) JoinFolderInvite(ctx context.Context, slug string, folderID int6
 	if err := s.Handle(ctx, updates); err != nil {
 		return 0, errors.Join(model.ErrFolderImportSync, err)
 	}
-	known := make(map[int64]bool)
-	for _, c := range s.FolderDialogs() {
-		known[c.ID] = true
-	}
-	var added []int64
-	for _, id := range selected {
-		if !known[id] {
-			added = append(added, id)
-		}
-	}
-	if len(added) > 0 {
-		s.addDialogs(added)
-	}
+	s.addMissingDialogs(selected)
 	if folderID == 0 {
 		folderID = importedFolderID(updates)
 	}
@@ -207,4 +204,20 @@ func importedFolderID(updates tg.UpdatesClass) int64 {
 		}
 	}
 	return id
+}
+
+func (s *Store) addMissingDialogs(selected []int64) {
+	known := make(map[int64]bool)
+	for _, c := range s.FolderDialogs() {
+		known[c.ID] = true
+	}
+	var added []int64
+	for _, id := range selected {
+		if !known[id] {
+			added = append(added, id)
+		}
+	}
+	if len(added) > 0 {
+		s.addDialogs(added)
+	}
 }

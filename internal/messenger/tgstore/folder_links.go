@@ -100,16 +100,6 @@ func (s *Store) FolderLinks(ctx context.Context, f model.Folder) (model.FolderLi
 		}
 	}
 	// Fetch current invite rights, even when the account restored an old cache.
-	var groups []int64
-	var channels []tg.InputChannelClass
-	for _, p := range inputs {
-		switch p := p.(type) {
-		case *tg.InputPeerChat:
-			groups = append(groups, p.ChatID)
-		case *tg.InputPeerChannel:
-			channels = append(channels, &tg.InputChannel{ChannelID: p.ChannelID, AccessHash: p.AccessHash})
-		}
-	}
 	allowed := map[int64]bool{}
 	remember := func(chats []tg.ChatClass) {
 		s.rememberPeers(nil, chats)
@@ -122,12 +112,7 @@ func (s *Store) FolderLinks(ctx context.Context, f model.Folder) (model.FolderLi
 			}
 		}
 	}
-	if err = fetchLinkPeers(groups, func(ids []int64) (tg.MessagesChatsClass, error) { return api.MessagesGetChats(ctx, ids) }, remember); err != nil {
-		return out, err
-	}
-	if err = fetchLinkPeers(channels, func(ids []tg.InputChannelClass) (tg.MessagesChatsClass, error) {
-		return api.ChannelsGetChannels(ctx, ids)
-	}, remember); err != nil {
+	if err = fetchFolderChats(ctx, api, inputs, remember); err != nil {
 		return out, err
 	}
 	seen := map[int64]bool{}
@@ -147,6 +132,28 @@ func (s *Store) FolderLinks(ctx context.Context, f model.Folder) (model.FolderLi
 		}
 	}
 	return out, nil
+}
+
+func fetchFolderChats(ctx context.Context, api *tg.Client, inputs []tg.InputPeerClass, remember func([]tg.ChatClass)) error {
+	var groups []int64
+	var channels []tg.InputChannelClass
+	for _, p := range inputs {
+		switch p := p.(type) {
+		case *tg.InputPeerChat:
+			groups = append(groups, p.ChatID)
+		case *tg.InputPeerChannel:
+			channels = append(channels, &tg.InputChannel{ChannelID: p.ChannelID, AccessHash: p.AccessHash})
+		}
+	}
+	if err := fetchLinkPeers(groups, func(ids []int64) (tg.MessagesChatsClass, error) { return api.MessagesGetChats(ctx, ids) }, remember); err != nil {
+		return err
+	}
+	if err := fetchLinkPeers(channels, func(ids []tg.InputChannelClass) (tg.MessagesChatsClass, error) {
+		return api.ChannelsGetChannels(ctx, ids)
+	}, remember); err != nil {
+		return err
+	}
+	return nil
 }
 
 // An inaccessible peer can reject a whole batch. Isolate it so the other

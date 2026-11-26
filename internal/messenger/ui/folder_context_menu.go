@@ -160,6 +160,10 @@ func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.F
 		a.editNavigationFolder(gtx, m.folder.ID)
 	case m.remove.Clicked(gtx) && m.folder.ID != 0:
 		m.open = false
+		if m.folder.Shared && a.sharedFolders.source != nil {
+			a.sharedFolders.prepareLeave(a, m.folder)
+			return
+		}
 		m.confirmAction, m.unread = folderRemove, nil
 		m.confirm.Open()
 	case m.read.Clicked(gtx):

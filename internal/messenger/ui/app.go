@@ -129,10 +129,11 @@ type App struct {
 	// found is the open chat when a search found it outside the chat list.
 	found model.Chat
 
-	folderMenu folderContextMenu
-	sidebar    *sidebar
-	chats      *chatList
-	splitter   splitter
+	folderMenu    folderContextMenu
+	sharedFolders sharedFoldersView
+	sidebar       *sidebar
+	chats         *chatList
+	splitter      splitter
 
 	// When the window is too small for the sidebar, its items move to a
 	// drawer opened by the menu button, and the folders to a bar over the
@@ -375,6 +376,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.settings.folders = newFolderSettings(source)
 		if actions, ok := store.(model.FolderActions); ok {
 			a.folderMenu.store = actions
+			a.sharedFolders.source, _ = store.(model.SharedFolderActions)
 			a.sidebar.folderMenu = &a.folderMenu
 			a.folderBar.folderMenu = &a.folderMenu
 		}
@@ -931,6 +933,12 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.sharedFolders.stopPoll != nil {
+		a.sharedFolders.stopPoll()
+	}
+	if a.sharedFolders.dialog.stop != nil {
+		a.sharedFolders.dialog.stop()
+	}
 	if a.folderMenu.stop != nil {
 		a.folderMenu.stop()
 	}
@@ -1211,7 +1219,10 @@ func (a *App) Update(gtx layout.Context) {
 	a.shownChat.Store(a.selected)
 	a.shortcutEvents(gtx)
 	folders := a.store.Folders()
-	a.folderMenu.update(gtx, a, folders)
+	a.sharedFolders.watch(gtx, a, folders)
+	if !a.sharedFolders.dialog.modal.Shown() {
+		a.folderMenu.update(gtx, a, folders)
+	}
 	if a.section.kind == sectionArchive && !a.chatArchiveEnabled() {
 		a.openSection(gtx, section{kind: sectionAll})
 	} else if a.section.folder != 0 && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == a.section.folder }) {
@@ -1690,6 +1701,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
+		if a.section.folder != 0 && a.sharedFolders.watching.ID == a.section.folder && len(a.sharedFolders.offer) > 0 {
+			h := min(gtx.Dp(48), max(0, size.Y-top))
+			column(x, top, listPx, h, func(gtx layout.Context) layout.Dimensions {
+				return a.sharedFolders.bannerLayout(gtx, narrow, a.catalog())
+			})
+			top += h
+		}
 		listAt = image.Pt(x, top)
 		column(x, top, listPx, size.Y-top, func(gtx layout.Context) layout.Dimensions {
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
@@ -1733,6 +1751,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.chats.layoutMenu(gtx, listAt, menuBackdrop, a.catalog())
 	}
 	a.folderMenu.layout(gtx, menuBackdrop, a.catalog())
+	a.sharedFolders.layout(gtx, a, a.catalog())
 	a.drop.layout(gtx, a.catalog())
 	if !a.overlayUpdated {
 		// A window locked or signing in returns from Update before the

@@ -39,7 +39,11 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		return
 	}
 	freeze := freezeFromConfig(config)
-	s.publish(func() { s.premium, s.freeze = premium, freeze })
+	period := time.Hour
+	if seconds, ok := config["chatlist_update_period"].(float64); ok && seconds >= 1 && seconds < float64((1<<63-1)/time.Second) {
+		period = time.Duration(seconds) * time.Second
+	}
+	s.publish(func() { s.premium, s.freeze, s.folderUpdatePeriod = premium, freeze, period })
 }
 
 // jsonValue turns Telegram's JSON into what encoding/json would decode it to.
@@ -98,6 +102,6 @@ func userBadges(u *tg.User, now time.Time) model.Badges {
 func channelBadges(c *tg.Channel, now time.Time) model.Badges {
 	return model.Badges{
 		EmojiStatus: emojiStatus(c.EmojiStatus, now), Channel: c.ID,
-		Verified:    c.Verified, Scam: c.Scam, Fake: c.Fake, BotVerification: c.BotVerificationIcon,
+		Verified: c.Verified, Scam: c.Scam, Fake: c.Fake, BotVerification: c.BotVerificationIcon,
 	}
 }

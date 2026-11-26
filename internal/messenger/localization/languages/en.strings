@@ -2054,6 +2054,17 @@
 "settings.window_transparency" = "Main window transparency";
 "settings.window_transparency_hint" = "The backgrounds of the sidebar, chat list and chat header. Text and avatars stay opaque. Works on Wayland, Windows and macOS. On Wayland blur depends on the compositor; on Windows 10 and 11 a window with it draws its own frame in place of the system one. Blur by the app itself is the blurred desktop wallpaper drawn by the window: it costs the compositor nothing and works on Windows, X11 and Haiku, but does not show other windows behind.";
 
+"shared_folder.add" = "Add chats";
+"shared_folder.choose_leave" = "Choose which chats to leave when removing {folder}.";
+"shared_folder.choose_leave_links" = "Invite links for {folder} will be revoked. Choose which chats to leave.";
+"shared_folder.dismiss" = "Dismiss offer";
+"shared_folder.keep_all" = "Remove folder and stay in all chats";
+"shared_folder.leave" = "Leave {count} chats and remove folder";
+"shared_folder.leave#one" = "Leave {count} chat and remove folder";
+"shared_folder.offer" = "New chats in this folder: {count}";
+"shared_folder.remove" = "Remove shared folder";
+"shared_folder.sync_failed" = "Telegram accepted the change. The folder could not be refreshed locally.";
+
 "shared.columns" = "Thumbnails per Row";
 "shared.count.files" = "{count} · Files";
 "shared.count.gifs" = "{count} · GIFs";

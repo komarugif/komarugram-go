@@ -17,6 +17,7 @@ import (
 )
 
 type Store struct {
+	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
@@ -264,6 +265,7 @@ func (s *Store) DeleteFolder(ctx context.Context, folder model.Folder) error {
 		return model.ErrFolderConflict
 	}
 	delete(s.folderLinks, folder.ID)
+	delete(s.dismissedFolder, folder.ID)
 	s.folders = slices.Delete(slices.Clone(s.folders), i, i+1)
 	changed := s.changed
 	s.mu.Unlock()
