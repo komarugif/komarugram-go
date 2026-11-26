@@ -47,6 +47,8 @@ func (s *Store) PeerProfile(ctx context.Context, chat int64) (model.PeerProfile,
 		}
 		return profile, err
 	}
+	s.refreshDialogMetadata(chat)
+	s.changed()
 	if cache != nil {
 		if e := cache.Put(ctx, profileKey(chat), profile); e != nil {
 			return profile, e
@@ -92,14 +94,15 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	defer done()
 	var (
-		status     tg.EmojiStatusClass
-		color      tg.PeerColorClass
-		usernames  []tg.Username
-		username   string
-		channelID  int64
-		channelMsg int
-		chats      []tg.ChatClass
-		users      []tg.UserClass
+		channelFull *tg.ChannelFull
+		status      tg.EmojiStatusClass
+		color       tg.PeerColorClass
+		usernames   []tg.Username
+		username    string
+		channelID   int64
+		channelMsg  int
+		chats       []tg.ChatClass
+		users       []tg.UserClass
 	)
 	switch peer.Kind {
 	case "user":
@@ -136,6 +139,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 			}
 		}
 		if f, ok := full.FullChat.(*tg.ChannelFull); ok {
+			channelFull = f
 			out.About = f.About
 		}
 	default:
@@ -143,6 +147,9 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 		return out, nil
 	}
 	l := s.peerList(users, chats)
+	if channelFull != nil {
+		s.rememberProfileCount(chat, channelFull)
+	}
 	out.Usernames = profileUsernames(username, usernames)
 	statusGift := int64(0)
 	if c, ok := status.(*tg.EmojiStatusCollectible); ok && emojiStatus(c, time.Now()) != 0 {
@@ -229,6 +236,8 @@ func (s *Store) personalChannel(ctx context.Context, api *tg.Client, l *list, ch
 			s.rememberPeers(full.Users, full.Chats)
 			if f, ok := full.FullChat.(*tg.ChannelFull); ok {
 				if n, ok := f.GetParticipantsCount(); ok {
+					s.rememberProfileCount(chat, f)
+					s.refreshDialogMetadata(chat)
 					out.Chat.Members = n
 				}
 			}
@@ -321,4 +330,12 @@ func (s *Store) CollectibleUsername(ctx context.Context, username string) (model
 	out.CryptoCurrency, out.CryptoAmount = info.CryptoCurrency, info.CryptoAmount
 	out.URL = info.URL
 	return out, nil
+}
+
+func (s *Store) rememberProfileCount(id int64, full *tg.ChannelFull) {
+	s.history.mu.Lock()
+	defer s.history.mu.Unlock()
+	p := s.history.peers[id]
+	p.Metadata.rememberCount(full.GetParticipantsCount())
+	s.history.peers[id] = p
 }
