@@ -174,6 +174,9 @@ type Message struct {
 	ForwardName string `json:",omitempty"`
 	// Forwards counts how often a channel post was shared.
 	Forwards int `json:",omitempty"`
+	// ViaBotID and ViaBot name the inline bot that sent the message.
+	ViaBotID int64  `json:",omitempty"`
+	ViaBot   string `json:",omitempty"`
 	// Views counts who saw a channel post; PostAuthor signs it.
 	Views      int    `json:",omitempty"`
 	PostAuthor string `json:",omitempty"`
