@@ -969,8 +969,10 @@
 "history.story_from" = "История от {user}";
 "history.to_end" = "К концу чата";
 "history.to_top" = "К началу чата";
+"history.unsupported" = "Это сообщение не поддерживается этой версией приложения";
 "history.video" = "Видео";
 "history.voice" = "Голосовое сообщение";
+"history.widget_stopped" = "Виджет остановлен";
 "history.you" = "Вы";
 
 "info.about" = "О себе";
@@ -1471,6 +1473,7 @@
 "preview.videos#many" = "{count} видео";
 "preview.videos#one" = "{count} видео";
 "preview.voice" = "Голосовое сообщение";
+"preview.widget" = "Виджет";
 
 "privacy.streamer" = "Режим стримера";
 "privacy.streamer_body" = "Окна мессенджера не попадают в запись и трансляцию экрана: там, где они, будет пусто. Как режим стримера AyuGram.";
@@ -1965,6 +1968,8 @@
 "settings.toasts_blur" = "Размытие под уведомлениями";
 "settings.visibility" = "Видимость";
 "settings.visibility_hint" = "Призрак, фильтры и удалённые сообщения";
+"settings.widgets" = "Показывать HTML-виджеты";
+"settings.widgets_hint" = "Боты могут присылать виджеты: небольшие страницы, которые работают прямо в сообщении, в песочнице и без сети. Если выключить, виджет покажется как сообщение, которое эта версия не поддерживает.";
 "settings.window_blur" = "Размытие под основным окном";
 "settings.viewer_blur" = "Размытие под окном просмотрщика";
 "settings.window_blur_compositor" = "Размытие через композитор";

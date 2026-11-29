@@ -544,6 +544,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			log.Printf("save settings: %v", err)
 		}
 	}
+	a.settings.widgets = func() bool { return a.preferences.Global().Widgets }
+	a.settings.setWidgets = func(on bool) {
+		if err := services.Preferences.SetWidgets(on); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
 	a.settings.pauseInactive = func() bool { return a.preferences.Global().PauseInactive }
 	a.settings.setPauseInactive = func(on bool) {
 		if err := services.Preferences.SetPauseInactive(on); err != nil {
@@ -1378,6 +1384,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	withWindowSurfaceOpacity(gtx, a.preferences.Global().WindowTransparency, transparent)
 	withLook(gtx, a.preferences.Global().Look)
+	withWidgets(gtx, a.preferences.Global().Widgets)
 	withCalm(gtx, a.visibility().Calm)
 	withShadowIntensity(gtx, a.preferences.Global().Overlays.Shadow)
 	if trace := diagnostics.From(gtx.Values); trace != nil && trace.Recorder.Due(trace.Window, "cache-gauges", time.Second) {

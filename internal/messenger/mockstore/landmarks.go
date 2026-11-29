@@ -4,6 +4,7 @@ package mockstore
 
 import (
 	"slices"
+	"strings"
 
 	"komarugram/internal/messenger/model"
 )
@@ -32,6 +33,11 @@ var landmarks = map[string]func(model.Message) bool{
 	"article":       func(m model.Message) bool { return m.Rich != nil },
 	"service":       func(m model.Message) bool { return m.Kind == model.MessageService },
 	"story":         func(m model.Message) bool { return m.StoryShown() && !m.StoryOf.Mention },
+	"widget":        func(m model.Message) bool { return m.Widget != nil && m.Widget.HTML != "" },
+	"widget-stopped": func(m model.Message) bool {
+		return m.Widget != nil && strings.Contains(m.Widget.HTML, "<!-- demo:stopped -->")
+	},
+	"widget-broken": func(m model.Message) bool { return m.Widget != nil && m.Widget.HTML == "" },
 }
 
 func mediaIs(id string, kind model.MessageKind) func(model.Message) bool {

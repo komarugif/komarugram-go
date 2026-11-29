@@ -308,7 +308,7 @@ func (h *Host) SetTheme(scheme string, params map[string]string) {
 		scheme = "light"
 	}
 	h.engine.post(func() {
-		h.render(h.engine, themeMessage(scheme, params), 0)
+		h.render(h.engine, themeMessage(scheme, params, h.cfg.Tokens), 0)
 		if ops := h.validator.SetTheme(scheme); ops != "[]" {
 			h.update(func(r *Record) { r.Ops = appendBounded(r.Ops, ops) })
 			h.render(h.engine, `{"type":"ops","ops":`+ops+`}`, 0)
@@ -482,7 +482,13 @@ func (d *delegate) Died(e *Engine, reason string) {
 	})
 	// The renderer keeps its last render, as a stopped widget's.
 	if reason != "terminated" {
-		h.render(e, `{"type":"frozen","reason":"Widget stopped","fatal":true}`, 0)
+		label := h.cfg.StoppedLabel
+		if label == "" || len(label) > maxToken {
+			label = "Widget stopped"
+		}
+		msg := object()
+		msg.set("type", str("frozen")).set("reason", str(label)).set("fatal", value{kind: jsonBool, b: true})
+		h.render(e, msg.String(), 0)
 	}
 }
 

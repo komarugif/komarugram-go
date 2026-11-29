@@ -341,8 +341,21 @@ drawn off the frame and blurred on the CPU (`widget_offscreen.go`), the
 painter's `invalidate` called when it is ready. `blendFix` makes Gio blend
 a translucent colour as a browser does over the bubble's colour.
 `WIDGET_PNG_DIR` renders widget-sandbox's conformance set beside its
-reference pictures, and the widgets of `testdata/widgets`. Not in the
-history yet (step 5 of the plan).
+reference pictures, and the widgets of `testdata/widgets`.
+
+In the history (`history_widget.go`) a widget is a part of its bubble that
+fills it to its edges (`bubblePart.full`), clipped by its corners, the time
+on its plate over its bottom corner where it ends the bubble, told to the
+widget as its content safe area. Its row keeps a `widgetView`: the first
+state of its page, booted on a goroutine of its own (at most
+`maxWidgetBoots` at once, never while the history measures rows off
+screen) for a `widgetSpec` (width, theme, the bubble's 15 colours and
+tokens, text size, safe area), then its instances closed; a row laid out
+for another spec boots it anew. Until then the placeholder, as high as the
+height the widget settled at last (`model.Widget.Settled`, kept by the
+cache) or `widgetPlaceholderHeight`. `withWidgets` carries the settings'
+switch: off, the message is unsupported media with its caption.
+`WIDGET_BUBBLE_PNG_DIR` renders the demo's widget messages.
 
 ### Height transitions (`height.go`)
 

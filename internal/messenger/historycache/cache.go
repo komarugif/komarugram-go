@@ -386,6 +386,9 @@ func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 				return err
 			}
 		}
+		if err = keepWidgetHeight(ctx, tx, &m); err != nil {
+			return err
+		}
 		b, err := json.Marshal(m)
 		if err != nil {
 			return err

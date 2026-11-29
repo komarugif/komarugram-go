@@ -255,6 +255,41 @@ func inside(p f32.Point, poly []f32.Point) bool {
 	return in
 }
 
+// within reports whether the polygon a, which does not cross b, lies inside
+// b: by the first of a few of its vertices that is not on b's outline,
+// where inside could say either. A ring's hole shares edges with it, as
+// that of a border on one side of a rounded box does (twidget draws
+// border-bottom so). False when all of them are on it.
+func within(a, b []f32.Point) bool {
+	const tries = 8
+	for k := range tries {
+		p := a[k*len(a)/tries]
+		if !onOutline(p, b) {
+			return inside(p, b)
+		}
+	}
+	return false
+}
+
+// onOutline reports whether p is on an edge of poly, to a thousandth of a
+// pixel.
+func onOutline(p f32.Point, poly []f32.Point) bool {
+	const eps = 1e-3
+	for i := range poly {
+		a, b := poly[i], poly[(i+1)%len(poly)]
+		d := b.Sub(a)
+		l2 := d.X*d.X + d.Y*d.Y
+		t := float32(0)
+		if l2 > 0 {
+			t = min(max(((p.X-a.X)*d.X+(p.Y-a.Y)*d.Y)/l2, 0), 1)
+		}
+		if q := a.Add(d.Mul(t)); length(p.Sub(q)) <= eps {
+			return true
+		}
+	}
+	return false
+}
+
 // evenOdd turns the subpaths of an even-odd fill so that the non-zero rule
 // fills the same: each one the way round that its depth, the subpaths it
 // lies in, calls for. This holds for subpaths that do not cross, a ring and
@@ -271,7 +306,7 @@ func evenOdd(polys []polyline) {
 		}
 		depth := 0
 		for j := range polys {
-			if i != j && len(polys[j].pts) >= 3 && inside(polys[i].pts[0], polys[j].pts) {
+			if i != j && len(polys[j].pts) >= 3 && within(polys[i].pts, polys[j].pts) {
 				depth++
 			}
 		}

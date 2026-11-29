@@ -117,7 +117,9 @@ type messageRow struct {
 	gif gifControls
 	// quick takes double clicks on the bubble, which react to it.
 	quick gesture.Click
-	media widget.Clickable
+	// widget is the HTML widget the row shows, its first state.
+	widget *widgetView
+	media  widget.Clickable
 	// ring shows how far the row's media or file downloaded; plate is
 	// how much the plate over its video shows, which hovering hides.
 	ring  downloadRing
@@ -406,6 +408,9 @@ type chatPage struct {
 	// notice is the outcome of such a task, told likewise.
 	notice     string
 	invalidate func()
+	// widgetHeights are the heights the widgets of the chat's messages
+	// settled at in this window, for their bubbles to open at them.
+	widgetHeights map[model.MessageKey]int
 	// online counts the open group's members online.
 	online groupOnline
 	// audio plays voice messages and music: the window's pages share one
@@ -885,7 +890,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.historyWidth = size.X
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
 	// heights, and finds those kept at another such width.
-	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: lookRevision(lookOf(gtx)), RendererRevision: rendererRevision(gtx)}
+	env := model.RenderEnvironment{WidthPx: layoutWidth(gtx.Metric, size.X), ScaleMilli: int(gtx.Metric.PxPerDp * 1000), TextScaleMilli: int(gtx.Metric.PxPerSp * 1000), Locale: string(l.Language()), FontRevision: fonts.Revision(), LookRevision: lookRevision(lookOf(gtx)) ^ widgetsLook(gtx), RendererRevision: rendererRevision(gtx)}
 	if p.trace != nil {
 		p.trace.History.Environment = fmt.Sprintf("width:%d dp:%d sp:%d locale:%s font:%d look:%x renderer:%d", env.WidthPx, env.ScaleMilli, env.TextScaleMilli, env.Locale, env.FontRevision, env.LookRevision, env.RendererRevision)
 	}

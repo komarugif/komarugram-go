@@ -2144,6 +2144,8 @@ func messageKindKey(m model.Message) string {
 		return "preview.music"
 	case model.MessageRound:
 		return "preview.round"
+	case model.MessageWidget:
+		return "preview.widget"
 	case model.MessageSticker:
 		return "preview.sticker"
 	case model.MessageGIF:

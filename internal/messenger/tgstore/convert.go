@@ -173,6 +173,8 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			}
 		case *tg.MessageMediaStory:
 			loc = storyInMessage(&out, media, names)
+		case *tg.MessageMediaWidget:
+			out.Kind, out.Widget = model.MessageWidget, convertWidget(media)
 		}
 		switch markup := m.ReplyMarkup.(type) {
 		case *tg.ReplyInlineMarkup:

@@ -692,6 +692,8 @@ func mediaKey(media tg.MessageMediaClass) (key, emoji string) {
 		return "preview.todo", ""
 	case *tg.MessageMediaDice:
 		return "", media.Emoticon
+	case *tg.MessageMediaWidget:
+		return "preview.widget", ""
 	case *tg.MessageMediaStory:
 		// As the history's previews of a story (messageKindKey): one
 		// deleted, or of a kind the history does not show, is expired.

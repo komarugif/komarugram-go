@@ -94,6 +94,7 @@ otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
 `WIDGET_PNG_DIR` (HTML widgets painted, light and dark: widget-sandbox's conformance set
 beside its reference pictures when `KOMARUGRAM_WIDGET_JS` is set, and `testdata/widgets`),
+`WIDGET_BUBBLE_PNG_DIR` (the demo's widget messages in the history, light and dark, and with widgets off),
 `FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
 `docs/UI_COMPONENTS.md`). Run the one of the screen you changed, and look
 at the PNG. `KOMARUGRAM_FONT`, `KOMARUGRAM_FONT_EXTRA`,

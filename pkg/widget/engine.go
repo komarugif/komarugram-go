@@ -71,6 +71,12 @@ type Config struct {
 	// the 15 theme keys with #rrggbb values pass.
 	Theme       string
 	ThemeParams map[string]string
+	// Tokens are the bubble's button and text tokens, for the renderer.
+	Tokens Tokens
+	// StoppedLabel is the text of the badge the renderer draws over the
+	// last frame of a widget that stopped, in the client's language;
+	// "Widget stopped" when empty.
+	StoppedLabel string
 	// Locale is the client's language, BCP 47; en-US when malformed.
 	Locale   string
 	SafeArea SafeArea

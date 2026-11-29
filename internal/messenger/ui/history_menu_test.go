@@ -124,6 +124,8 @@ type menuHarness struct {
 	dark    bool
 	animate bool
 	ops     *op.Ops
+	// noWidgets turns HTML widgets off, as the settings do.
+	noWidgets bool
 }
 
 func newMenuHarness(t *testing.T, edit func(*menuStore, []model.Message)) *menuHarness {
@@ -179,6 +181,9 @@ func (h *menuHarness) frame() {
 	}
 	if h.fx != nil {
 		withEffects(gtx, h.fx, false)
+	}
+	if h.noWidgets {
+		withWidgets(gtx, false)
 	}
 	fillRect(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
 	h.page.images.BeginFrame()

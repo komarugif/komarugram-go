@@ -59,7 +59,7 @@ func (h *Host) startRenderer(cfg Config) {
 	if h.renderer == nil {
 		return
 	}
-	h.render(nil, themeMessage(cfg.Theme, cfg.ThemeParams), 0)
+	h.render(nil, themeMessage(cfg.Theme, cfg.ThemeParams, cfg.Tokens), 0)
 	area := object()
 	area.set("type", str("safeArea")).set("inset", cfg.SafeArea.json())
 	h.render(nil, area.String(), 0)
@@ -163,11 +163,12 @@ func (h *Host) render(e *Engine, msg string, qid int) (result string, binary []b
 }
 
 // themeMessage is the renderer's theme message: the scheme and the palette,
-// checked; the client's button and text tokens are step 5's.
-func themeMessage(scheme string, params map[string]string) string {
+// checked, and the bubble's button and text tokens.
+func themeMessage(scheme string, params map[string]string, tokens Tokens) string {
 	theme := object()
 	theme.set("colorScheme", str(scheme)).set("params", themeParamsJSON(checkThemeParams(params)))
-	theme.set("button", object()).set("text", object())
+	button, text := tokens.json()
+	theme.set("button", button).set("text", text)
 	msg := object()
 	msg.set("type", str("theme")).set("theme", theme)
 	return msg.String()

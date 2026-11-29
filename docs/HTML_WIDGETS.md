@@ -381,6 +381,7 @@ draws the time over the corner with the safe area, the "Widget stopped"
 badge, the theme's 15 colors and tokens per bubble, light and dark.
 `rendererRevision` changes. `mockstore` gets widgets as landmarks for
 `-demo-open`. No script input yet: a widget draws its first state.
+**Built** (2026-11-29): "Step 5 as built".
 
 **6. Alive.** Input (taps, pointer events, hover, the gesture policy over
 the history's scroll, swipe-to-reply and the menu), frames and timers
@@ -882,6 +883,123 @@ Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), Gio's fork at
   whole list is drawn), frames and input (step 6), the time over the
   corner and the bubble (step 5).
 
+## Step 5 as built: in the history, static
+
+Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), tested with `-demo`
+and the history's harness, headless (Direct3D 11).
+
+- **The message.** `model.Widget` (`model/widget.go`) is
+  `messageMediaWidget`: the page, the size anchors, `public_data` and its
+  hash, `chat_data`, `widget_id`, `is_copy`, `can_query`,
+  `background_query`, and `Settled`, the height it settled at; a message of
+  one is `MessageWidget` (appended to the kinds, so that those kept keep
+  their numbers), its text the caption. `tgstore` inflates the payload as a
+  zlib stream (RFC 1950: gzip and raw deflate are refused), bounded at 256 KB,
+  eight times the server's 32 KB, and as UTF-8 without NUL; a payload that
+  fails any of it keeps no HTML and shows as unsupported media, as
+  widget-sandbox's `docs/tgw-format.md` asks of a broken one. The chat
+  list, search and replies name it "Widget" (`preview.widget`) where there
+  is no caption. widget-sandbox asks clients to keep no bound of their own;
+  this one is against a stream that inflates without end, past anything the
+  server sends.
+- **The cache.** The widget is in the message's JSON as any media; the
+  height it settled at is too (`Widget.Settled`), written by
+  `Cache.SetWidgetHeight` (`json_set` on the payload, within 50–600) when
+  the bubble first draws the widget's state, and kept by `SaveMessages`
+  over the message Telegram sends anew, which has none (the HTML never
+  changes). The window keeps the heights of its own too
+  (`chatPage.widgetHeights`), for a row made again before the cache is read
+  again. `tgstore`, through `model.WidgetStore`, writes on a goroutine; the
+  demo keeps none.
+- **The bubble.** The widget is a part that fills its bubble to its edges
+  (`bubblePart.full`: no `mediaInset`, the row's profiles and their
+  prediction likewise, `partFull`), clipped by the bubble's corners where it
+  is at its top or bottom. Its width is its anchor, or the bubble's widest,
+  within 200–600 dp (CSS px are dp); its height its anchor, or else the
+  height its state settled at, the one kept, or 160 dp, within 50–600.
+  Until the first state comes, a placeholder of the tiles' colour. Where
+  the widget ends the bubble (no caption under it, no reactions), the time
+  goes on its plate over the bottom right corner, as on a photo, and the
+  widget is told it as its content safe area (the band's height and the
+  corner's width with their margins, in CSS px); with a caption the time
+  is on the caption's line and the safe area 0.
+- **The theme.** The 15 keys of the palette are the bubble's, incoming or
+  outgoing (`widgetPalette`): `bg_color` the bubble, `text_color` its text,
+  `hint_color` its time, links, buttons and accents the primary colour, the
+  separators the outline's, `destructive_text_color` the error's. The tokens
+  are the bubble's too: the message text's size and line height in CSS
+  px, its padding (`8px 12px`, the bubble's), and a button of the primary
+  colour at 12% over the bubble, its text the primary colour, 8 px round.
+  `pkg/widget` sends them to the renderer (`Config.Tokens`, `Tokens`, their
+  keys and lengths bounded, the renderer checking their grammar); before,
+  it sent them empty. Light or dark is the window's.
+- **The boot** (`history_widget.go`). A row's `widgetView` asks for the
+  state of a `widgetSpec`: the page, the width, the viewport's height (the
+  anchor, or 600), the dpr, the theme, the palette, the tokens, the
+  language, the safe area and the badge's text, a comparable value. A
+  state of another spec is booted anew, one boot at a time for a row, at
+  most two at once (`maxWidgetBoots`: each holds its engine, validator and
+  renderer, some 17 MB, and a core), on a goroutine of its own
+  (`crash.Recover`, a panic being a state with an error), never while the
+  history lays rows out off screen to measure them (`measuring`: a row with
+  no height kept is not sure then). The widget boots through `pkg/widget`
+  and `pkg/litehtml` as in step 4; after its load it runs until the
+  renderer is sent nothing for 60 ms, at most 400 ms, or 5 s without a load;
+  then its display list and size are taken, its host closed (its engine,
+  then its validator), its engine waited for at most 2 s, and its renderer
+  closed. What is kept is the display list and the backend that holds the
+  fonts and pictures it names, a few hundred KB; the painter records it
+  once and replays it while the state, the scale and the bubble's colour
+  are the same and no picture drawn off the frame came. A row laid out at
+  another width, theme, text size or language boots its widget again, the
+  last state shown until then. The runtimes (both engines and the renderer
+  compiled) are made on the first boot, 1.2–1.9 s, and kept for the
+  process.
+- **Stopped.** A widget the sandbox stops (a limit, the validator, the
+  renderer) shows its last frame as its renderer froze it, with twidget's
+  badge in its corner, its text the client's ("Widget stopped",
+  `history.widget_stopped`; `Config.StoppedLabel`, which `pkg/widget` sent
+  in English before); the time goes over the badge. A state with nothing to
+  draw (a runtime or renderer that failed) is the placeholder with the
+  client's badge.
+- **The switch.** `Widgets` in the settings (Settings, Chats: "Show HTML
+  widgets"), on by default (open question 6). Off, a widget's message is a
+  line "This message is not supported by this version of the app"
+  (`history.unsupported`) and its caption, as a payload that did not
+  inflate is; nothing boots. The switch is in the history's
+  `LookRevision`, so that the heights kept of either are not taken for the
+  other's. `rendererRevision` is 29 and 30, from 27 and 28.
+- **Found in the painter (step 4)**: an even-odd ring whose hole shares
+  edges with it, which twidget makes of a border on one side of a rounded
+  box (the tabs' underline of the compat corpus), was filled whole: the
+  hole was taken to be outside by its first point, on the edge. `within`
+  tests a point of the hole not on the ring's outline.
+- **The demo** (`mockstore/widgets.go`): `tabs.html` of the compat corpus
+  (`-demo-open widget`), a card of ours in the theme's colours, outgoing,
+  320 wide, with a caption; one the paint limit stops (17 translucent
+  boxes, `widget-stopped`); one whose payload did not inflate
+  (`widget-broken`).
+- **Measured** (the render test, the runtimes made): a widget's first state
+  in 95–210 ms from the boot's start to its display list, the corpus's tabs
+  194–209, ours 165–193, the stopped one 95–115; the first of a process
+  1.9 s with the runtimes compiled. After the state, the sandbox's budget
+  is back to 0 bytes (`TestWidgetBubble`).
+- **Tests**: `TestWidgetBubble` (the state booted off the window, the
+  instances let go, the height told the store, a page made anew opening the
+  bubble at it), `TestWidgetsOff`, `historycache`'s `TestWidgetHeightKept`,
+  `tgstore`'s `TestWidgetPayload`; `WIDGET_BUBBLE_PNG_DIR`
+  (`TestRenderWidgetBubbles`, in `cmd/render-all` as `widget-bubbles`) draws
+  the demo's four in the history, light and dark, and the first with
+  widgets off.
+- **Not done here**: input, frames and timers after the first state, a
+  pool, pause off screen (step 6); the bot's data and requests, the
+  message's context (`is_copy`, `can_query`… are kept, not passed) and Web
+  Storage (step 7); the resize anchor (a static widget does not resize); a
+  chat theme's bubbles (the palette is the scheme's, not a theme's
+  gradient); right-to-left interfaces (the corner is always the right one);
+  `messageMediaUnsupported`, which still shows its caption alone, without
+  the line widgets off show.
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -909,7 +1027,12 @@ Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), Gio's fork at
    with the one against C++ exceptions. Open after step 1: whether to
    lower the engine's poll interval ("Step 1 as built").
 6. **On by default?** In production widgets come only from a bot the user
-   talks to.
+   talks to. Step 5 has them on (`preferences.defaults`, `Widgets: true`;
+   off is that line taken out): every part that reads a widget's page is
+   an instance of WebAssembly of its own, which a page taken over gets no
+   more than a widget may do, and what the client cannot draw yet (input,
+   frames) leaves a widget still, not broken. Off would hide every widget
+   until the user finds the switch (Settings, Chats).
 7. **`Intl` beyond English** (after step 2): `BasicIntl` passes the cases
    Telegram's own provider without locale data passes; the other 27 of the
    fixture (dates of other languages, currencies placed by the locale, ICU's
@@ -956,6 +1079,10 @@ Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), Gio's fork at
   read, not painted in step 3: the painter is step 4, which measures text
   with the client's shaper (`cmd/widget-render` still measures with the Go
   fonts).
+- Step 5 in a window: drawn headless by the history's harness and the
+  render test, not in the client's window with `-demo` by hand; on Windows
+  only; a live account's widget messages (no account was used), nor the
+  cache's height over a real history.
 - The painter (step 4) on Linux, macOS and arm64, and by Gio's other GPU
   renderers (OpenGL, Vulkan, Metal): drawn headless by Direct3D 11 on
   Windows only, never in a window; nor with an emoji pack of pictures
