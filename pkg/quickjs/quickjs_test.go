@@ -312,17 +312,26 @@ func TestLoopIsInterrupted(t *testing.T) {
 func TestSetDeadline(t *testing.T) {
 	ctx := context.Background()
 	c := newTestContext(t)
-	c.SetDeadline(time.Now().Add(30 * time.Millisecond))
+	// Each call is well within a deadline of its own. The task's is set for
+	// several calls, by what one takes on this machine, timed under a
+	// deadline far away: a fixed 30 ms was less than one call of 200,000
+	// steps on Windows on a Ryzen 7 7735HS (45 ms, over 100 under load).
+	const spin = `for (let i = 0; i < 50000; i++) {}`
+	c.SetDeadline(time.Now().Add(time.Minute))
 	started := time.Now()
-	// Each call is well within a deadline of its own.
-	const spin = `for (let i = 0; i < 200000; i++) {}`
+	if _, err := c.Eval(ctx, "", spin); err != nil {
+		t.Fatal(err)
+	}
+	limit := 5 * time.Since(started)
+	c.SetDeadline(time.Now().Add(limit))
+	started = time.Now()
 	var err error
 	calls := 0
 	for ; err == nil && calls < 100000; calls++ {
 		_, err = c.Eval(ctx, "", spin)
 	}
-	if took := time.Since(started); !errors.Is(err, ErrInterrupted) || calls < 2 || took > time.Second {
-		t.Fatalf("%d calls under a deadline of 30 ms took %v: %v", calls, took, err)
+	if took := time.Since(started); !errors.Is(err, ErrInterrupted) || calls < 2 || took > limit+time.Second {
+		t.Fatalf("%d calls under a deadline of %v took %v: %v", calls, limit, took, err)
 	}
 	c.SetDeadline(time.Time{})
 	if _, err := c.Eval(ctx, "", spin); err != nil {
