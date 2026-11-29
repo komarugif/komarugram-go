@@ -157,6 +157,10 @@ type widgetSpec struct {
 	// stopped is the badge of a widget that stops, which its renderer
 	// draws over its last frame.
 	stopped string
+	// preview is a bot's inline result not sent yet, data its state: no
+	// input, no storage, nothing of the user (model.Widget.Preview).
+	preview bool
+	data    widget.Data
 }
 
 // widgetShot is a widget's first state: what paints it.
@@ -174,6 +178,8 @@ type widgetShot struct {
 	err error
 	// boot is how long the boot took, from its start to the display list.
 	boot time.Duration
+	// layers are the compositor's, above list; nil for none.
+	layers *widgetLayers
 	// anchor is the edge that stays put when the height changes: "bottom"
 	// moves what is above the bubble.
 	anchor string
@@ -196,8 +202,8 @@ type widgetView struct {
 	gone atomic.Bool
 
 	// The window's:
-	shown    *widgetShot
-	painter  *widgetPainter
+	shown   *widgetShot
+	painter *widgetPainter
 	// ops are what the paint was recorded into, the view's own: a window
 	// resets its frame's ops, and call is replayed in later frames.
 	ops      op.Ops
@@ -210,6 +216,8 @@ type widgetView struct {
 	// dirty is set when a picture drawn off the frame came, for the paint
 	// to be recorded again.
 	dirty atomic.Bool
+	// layerPaints are the compositor's layers recorded, by node.
+	layerPaints map[int64]*layerPaint
 	// told is the height told the store last, at toldAt.
 	told   int
 	toldAt time.Time
@@ -358,6 +366,12 @@ func newWidgetInstance(spec widgetSpec, tweak func(*widget.Config)) (*widgetInst
 		TextPadding: fmt.Sprintf("%dpx %dpx", int(bubblePadTop), int(bubblePadSide)),
 	}
 	cfg.Locale, cfg.SafeArea, cfg.StoppedLabel = spec.locale, spec.safe, spec.stopped
+	// The wallet stays null: the client has none (sdk-v1.md §2.18), and
+	// widget.DefaultConfig leaves it off.
+	cfg.Message.Wallet = false
+	if spec.preview {
+		cfg.Message.Preview, cfg.Data = true, spec.data
+	}
 	if tweak != nil {
 		tweak(&cfg)
 	}
@@ -561,7 +575,10 @@ func (p *chatPage) widgetLayout(gtx layout.Context, r *messageRow, m *model.Mess
 	}
 	live := v.alive()
 	if live != nil && !p.measuring {
-		p.widgetInput(gtx, v, live)
+		// A preview takes no input: a tap on it is its list's.
+		if !live.spec.preview {
+			p.widgetInput(gtx, v, live)
+		}
 		p.widgetSeen(gtx, v, live, m, l)
 	}
 
@@ -631,6 +648,15 @@ func (p *chatPage) widgetSpec(gtx layout.Context, m *model.Message, width int, l
 	if m.Widget.Height > 0 {
 		s.height = min(max(m.Widget.Height, model.WidgetMinHeight), model.WidgetMaxHeight)
 	}
+	if m.Widget.Preview {
+		s.preview = true
+		if m.Widget.ChatData != "" {
+			s.data.ChatData = &m.Widget.ChatData
+		}
+		if m.Widget.PublicData != "" {
+			s.data.PublicData = &m.Widget.PublicData
+		}
+	}
 	// The message text's size and line, in CSS px (dp).
 	if sp := float64(ty.Size); sp > 0 && dpr > 0 {
 		s.fontSize = math.Round(sp*float64(gtx.Metric.PxPerSp)/float64(dpr)*10) / 10
@@ -655,7 +681,8 @@ func (p *chatPage) paintWidget(gtx layout.Context, v *widgetView, shot *widgetSh
 		}
 		rec.shot = nil
 	}
-	if v.dirty.Swap(false) || rec.shot != shot || rec.scale != scale || rec.under != under {
+	redo := v.dirty.Swap(false)
+	if redo || rec.shot != shot || rec.scale != scale || rec.under != under {
 		// The list was laid out at the dpr of the boot: drawn at another
 		// scale, it is scaled.
 		v.ops.Reset()
@@ -670,6 +697,10 @@ func (p *chatPage) paintWidget(gtx layout.Context, v *widgetView, shot *widgetSh
 		rec.shot, rec.scale, rec.under = shot, scale, under
 	}
 	v.call.Add(gtx.Ops)
+	if shot.layers != nil && p.paintLayers(gtx, v, shot, under, redo) {
+		// A layer moves: the next frame draws it further on.
+		gtx.Execute(op.InvalidateCmd{})
+	}
 }
 
 // widgetBadgeHeight is how far over the bottom of a stopped widget the

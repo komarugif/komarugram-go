@@ -4,6 +4,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,8 +113,13 @@ $('free').addEventListener('pointercancel', () => { $('free').textContent = 'fre
 // on the test's clock, drawn until the widget is alive.
 func newAliveHarness(t *testing.T, html string) (*menuHarness, *widgetView, *widgetLive) {
 	t.Helper()
+	return newAliveHarnessOf(t, &model.Widget{HTML: html})
+}
+
+func newAliveHarnessOf(t *testing.T, w *model.Widget) (*menuHarness, *widgetView, *widgetLive) {
+	t.Helper()
 	withHarnessClock(t)
-	h, _ := newWidgetHarness(t, model.Message{Kind: model.MessageWidget, Widget: &model.Widget{HTML: html}}, false)
+	h, _ := newWidgetHarness(t, model.Message{Kind: model.MessageWidget, Widget: w}, false)
 	// The first boot compiles the engines and the renderer.
 	for deadline := time.Now().Add(time.Minute); ; {
 		h.frame()
@@ -410,8 +416,17 @@ func listHash(v *widgetView) string {
 	if shot == nil {
 		return ""
 	}
-	// A command's String leaves its text out.
-	return fmt.Sprintf("%d %v %s", shot.height, shot.list, texts(v))
+	// A command's String leaves its text out. The compositor's layers are
+	// where they are now.
+	var layers []string
+	if ls := shot.layers; ls != nil {
+		now := ls.clock + time.Since(ls.at).Seconds()
+		for i := range ls.layers {
+			m, o, _ := trackAt(&ls.layers[i].Track, now)
+			layers = append(layers, fmt.Sprintf("%d %v %.3f %v", ls.layers[i].ID, m, o, ls.contents[i]))
+		}
+	}
+	return fmt.Sprintf("%d %v %s %v", shot.height, shot.list, texts(v), layers)
 }
 
 // The compat corpus's widgets that take input or animate, alive in the
@@ -469,6 +484,20 @@ func TestCompatWidgetsAlive(t *testing.T) {
 					time.Sleep(4 * time.Millisecond)
 				}
 				t.Logf("%s: the window's frames, laid out and recorded, %.2f ms each", name, float64(frameTook.Microseconds())/1000/float64(frames))
+				if dir := os.Getenv("WIDGET_PNG_DIR"); dir != "" && name == "css-animation" {
+					// The compositor's layers, drawn at moments apart.
+					for i := range 4 {
+						h.frame()
+						img, _, _, err := drawFrames(h.ops, image.Pt(500, 700))
+						if err != nil {
+							t.Skip("no GPU:", err)
+						}
+						if err := writePNG(filepath.Join(dir, fmt.Sprintf("alive-%s-%d.png", name, i)), img); err != nil {
+							t.Fatal(err)
+						}
+						time.Sleep(130 * time.Millisecond)
+					}
+				}
 			default:
 				for y := float32(12); y < float32(size.Y)-8; y += 30 {
 					// Not at the middle: the calculator's keys have a gap there.
@@ -543,4 +572,42 @@ func headlessProbe() (bool, error) {
 	}
 	w.Release()
 	return true, nil
+}
+
+// The wallet stays null: the client has none. A widget that asks for it
+// is refused and goes on. A bot's inline result before it is sent is a
+// preview: it runs with its state, knows it is one, and takes no tap.
+func TestWidgetPreviewAndWallet(t *testing.T) {
+	const page = `<!doctype html><html><body style="margin:0"><div id="out" style="height:160px">-</div>
+<script>
+const w = TelegramWidget, out = document.getElementById('out');
+const said = 'preview ' + w.isPreview + ' wallet ' + String(w.wallet) + ' chat ' + w.chatData;
+out.textContent = said;
+document.body.addEventListener('click', () => {
+  out.textContent = said + ' tapped';
+  w.request('pay', { wallet: true }).then(() => { out.textContent = said + ' paid'; },
+    (e) => { out.textContent = said + ' refused ' + (e && (e.code || e.message)); });
+});
+</script></body></html>`
+	t.Run("message", func(t *testing.T) {
+		h, v, l := newAliveHarnessOf(t, &model.Widget{HTML: page})
+		waitFor(t, "the wallet null", h.frame, func() bool { return shows(v, "preview false wallet null") })
+		h.press(pointer.ButtonPrimary, h.widgetAt(v, 30, 40))
+		waitFor(t, "the request refused", h.frame, func() bool { return shows(v, "refused NOT_ALLOWED") })
+		if st := l.host.State(); st.Died != "" {
+			t.Fatalf("stopped: %s", st.Died)
+		}
+	})
+	t.Run("preview", func(t *testing.T) {
+		h, v, l := newAliveHarnessOf(t, &model.Widget{HTML: page, Preview: true, ChatData: "state"})
+		waitFor(t, "the preview's state", h.frame, func() bool { return shows(v, "preview true wallet null chat state") })
+		h.press(pointer.ButtonPrimary, h.widgetAt(v, 30, 40))
+		h.frames(20)
+		if shows(v, "tapped") || shows(v, "refused") {
+			t.Fatal("a preview took a tap")
+		}
+		if n := len(l.host.Record().WalletCalls); n != 0 {
+			t.Fatalf("%d wallet calls", n)
+		}
+	})
 }

@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 	"unicode/utf8"
 
 	"komarugram/internal/crash"
@@ -32,8 +34,8 @@ import (
 // the client: fonts and the widths of text, measured with the shaper and
 // the fonts the client draws text with, so that what twidget lays out is
 // what widgetPainter draws; and the widget's data: images, decoded as the
-// client decodes a stranger's picture. Canvases are drawn in step 8 of
-// docs/HTML_WIDGETS.md: until then a <canvas> stays transparent.
+// client decodes a stranger's picture; and its canvases, drawn on the CPU
+// (widget_canvas.go).
 //
 // Its methods are called on the renderer's goroutine, and the painter's
 // reads on a window's: what they share is under mu. What the renderer asks
@@ -49,9 +51,22 @@ type widgetBackend struct {
 	images map[int]*widgetImage
 	// pixels are those of the images held, against maxWidgetImagePixels.
 	pixels int
-	// canvasBatches counts the canvas batches given, which step 8 draws.
+	// canvasBatches counts the canvas batches given, canvasTook the time
+	// they took to draw.
 	canvasBatches int
-	serial        uint64
+	canvasTook    time.Duration
+	// canvasFailed counts the batches that panicked, and were dropped.
+	canvasFailed int
+	serial       uint64
+	// canvases are the widget's canvases (widget_canvas.go), their pixels
+	// together canvasPixels; canvasSerial changes with every batch drawn.
+	canvases     map[int]*widgetCanvas
+	canvasPixels int
+	canvasSerial atomic.Uint64
+	// What drawing a canvas reuses, on the renderer's goroutine only, and
+	// the pictures it drew as premultiplied sRGB.
+	scratch canvasScratch
+	sources map[int]canvasSource
 }
 
 // widgetFont is a font a widget's document or canvas asked for.
@@ -98,7 +113,7 @@ func newWidgetBackend(dpr float32) *widgetBackend {
 	if !(dpr > 0 && dpr <= 16) {
 		dpr = 1
 	}
-	return &widgetBackend{dpr: dpr, fonts: map[int]*widgetFont{}, images: map[int]*widgetImage{}}
+	return &widgetBackend{dpr: dpr, fonts: map[int]*widgetFont{}, images: map[int]*widgetImage{}, canvases: map[int]*widgetCanvas{}}
 }
 
 var _ litehtml.Backend = (*widgetBackend)(nil)
@@ -413,13 +428,3 @@ func (b *widgetBackend) image(id int) *widgetImage {
 	defer b.mu.Unlock()
 	return b.images[id]
 }
-
-// CanvasRun keeps nothing yet: canvases are step 8's.
-func (b *widgetBackend) CanvasRun(id, w, h int, ops []litehtml.CanvasOp) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.canvasBatches++
-}
-
-func (b *widgetBackend) CanvasRead(id, x, y, w, h int, rgba []byte) bool { return false }
-func (b *widgetBackend) CanvasRelease(id int)                            {}

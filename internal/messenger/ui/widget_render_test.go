@@ -87,6 +87,16 @@ func TestRenderWidgets(t *testing.T) {
 			}
 			cases = append(cases, c)
 		}
+		// The compat corpus's canvases, which have no reference pictures:
+		// what they draw is in their scripts.
+		compat, _ := filepath.Glob(filepath.Join(js, "..", "..", "..", "corpus", "compat", "canvas-*.html"))
+		for _, f := range compat {
+			data, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cases = append(cases, case_{name: "compat-" + strings.TrimSuffix(filepath.Base(f), ".html"), html: string(data)})
+		}
 	} else {
 		t.Log("KOMARUGRAM_WIDGET_JS is not set: no conformance set")
 	}
@@ -175,12 +185,16 @@ type widgetTimings struct {
 	// frame after, as each frame the list is drawn in while it is the same.
 	first, frame time.Duration
 	rasters      int
+	// canvas is the time the canvases' batches took to draw, batches how
+	// many there were.
+	canvas  time.Duration
+	batches int
 }
 
 func (t widgetTimings) String() string {
 	ms := func(d time.Duration) string { return strconv.FormatFloat(float64(d.Microseconds())/1000, 'f', 2, 64) }
-	return fmt.Sprintf("%3d×%-3d %4d commands, boot %6s ms, list %5s ms, record %6s ms (again %5s), GPU frame %6s ms first, %5s after, %d rasters, %d off the frame in %s ms",
-		t.w, t.h, t.commands, ms(t.boot), ms(t.list), ms(t.record), ms(t.again), ms(t.first), ms(t.frame), t.rasters, t.jobs, ms(t.offscreen))
+	return fmt.Sprintf("%3d×%-3d %4d commands, boot %6s ms, list %5s ms, record %6s ms (again %5s), GPU frame %6s ms first, %5s after, %d rasters, %d off the frame in %s ms, %d canvas batches in %s ms",
+		t.w, t.h, t.commands, ms(t.boot), ms(t.list), ms(t.record), ms(t.again), ms(t.first), ms(t.frame), t.rasters, t.jobs, ms(t.offscreen), t.batches, ms(t.canvas))
 }
 
 // The width and the device pixels to the CSS px of the conformance set's
@@ -264,6 +278,9 @@ func renderTestWidget(ctx context.Context, widgets *widget.Runtime, renderers *l
 	}
 	tm.rasters = len(p.cache.entries)
 	tm.jobs, tm.offscreen = p.jobs.done, p.jobs.took
+	p.backend.mu.Lock()
+	tm.batches, tm.canvas = p.backend.canvasBatches, p.backend.canvasTook
+	p.backend.mu.Unlock()
 	img, first, frame, err := drawFrames(ops, size)
 	if err != nil {
 		return nil, tm, err

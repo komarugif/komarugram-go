@@ -132,7 +132,9 @@ animate as Material 3 describes, and every animation can be turned off.
   drawn for all text on a system without the text fonts named before it.
   `NewShaper` and `Typefaces` are what `NewTheme` makes its shaper and
   typefaces of, for text laid out off a window (the messenger's HTML
-  widgets measure and draw their text with them).
+  widgets measure and draw their text with them). `Collection` is the
+  fonts such a shaper loads before the system's, in its order (a widget's
+  canvas text takes its glyphs' outlines from them).
 - `wdk/require.go`: `RequireIconWidget` keeps the four colors and sizes an
   icon was drawn in last, each in its own `widget.Icon`, which keeps only
   the picture of the last one: an icon drawn in two colors in a frame (the

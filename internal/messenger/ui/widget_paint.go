@@ -567,13 +567,25 @@ func (p *widgetPainter) text(c *litehtml.Command) {
 
 // image draws a picture into its rectangle, clipped as its background.
 func (p *widgetPainter) image(c *litehtml.Command) {
-	if c.Canvas != 0 {
-		// Canvases are drawn in step 8 (docs/HTML_WIDGETS.md).
+	if !(c.Rect.W > 0 && c.Rect.H > 0) {
 		return
 	}
-	wi := p.backend.image(c.Image)
-	if wi == nil || !(c.Rect.W > 0 && c.Rect.H > 0) {
-		return
+	var src *image.RGBA
+	var img paint.ImageOp
+	var serial int
+	kind := "image"
+	if c.Canvas != 0 {
+		r, sn := p.canvasPicture(c.Canvas)
+		if r == nil {
+			return
+		}
+		src, img, serial, kind = r.img, r.op, int(sn), "canvas picture"
+	} else {
+		wi := p.backend.image(c.Image)
+		if wi == nil {
+			return
+		}
+		src, img, serial = wi.img, wi.op, int(wi.serial)
 	}
 	if c.HasClip {
 		defer p.pushRect(c.Clip).Pop()
@@ -585,12 +597,12 @@ func (p *widgetPainter) image(c *litehtml.Command) {
 		}
 		defer clip.Outline{Path: p.rrectSpec(newRRect(base, c.Radii))}.Op().Push(p.ops).Pop()
 	}
-	img := wi.op
-	size := wi.img.Rect.Size()
+	size := src.Rect.Size()
 	if len(p.fx) > 0 || p.sil != nil {
 		var k rasterKey
-		k.str("image")
-		k.int(int(wi.serial))
+		k.str(kind)
+		k.int(c.Canvas)
+		k.int(serial)
 		p.colorsKey(&k)
 		r := p.cache.get(k.b)
 		if r == nil {
@@ -598,7 +610,7 @@ func (p *widgetPainter) image(c *litehtml.Command) {
 				return
 			}
 			p.pixels -= size.X * size.Y
-			r = p.cache.put(k.b, p.filteredImage(wi.img))
+			r = p.cache.put(k.b, p.filteredImage(src))
 		}
 		img = r.op
 	}

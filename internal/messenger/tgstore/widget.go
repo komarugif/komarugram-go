@@ -36,6 +36,19 @@ func convertWidget(m *tg.MessageMediaWidget) *model.Widget {
 	return w
 }
 
+// convertInlineWidget reads a widget of a bot's inline result, a preview
+// of what sending it makes: its state, its anchors and its object, and no
+// flags, which only a message has.
+func convertInlineWidget(m *tg.BotInlineMessageWidget) *model.Widget {
+	w := &model.Widget{Width: m.Width, Height: m.Height, Preview: true}
+	w.PublicData, _ = m.GetPublicData()
+	w.PublicDataHash, _ = m.GetPublicDataHash()
+	w.ChatData, _ = m.GetChatData()
+	w.WidgetID, _ = m.GetWidgetID()
+	w.HTML, _ = inflateWidget(m.Payload)
+	return w
+}
+
 // inflateWidget inflates a widget's payload, a zlib stream (RFC 1950, not
 // gzip nor raw deflate), to its HTML: false for a stream that fails, a page
 // past maxWidgetHTML, or one that is not UTF-8 without NUL, which the server

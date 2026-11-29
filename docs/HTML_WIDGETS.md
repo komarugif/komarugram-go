@@ -401,7 +401,8 @@ a bot of the maintainer's.
 **8. The rest.** Canvas 2D (a rasterizer for TwidgetCore's `CanvasOp`s),
 compositor layers for animations of transform and opacity, the inline
 results' preview. The wallet is last and may stay `null`: the client has
-no wallet, and the SDK allows that.
+no wallet, and the SDK allows that. **Built** (2026-11-30), but for the
+inline results' list, which needs requests: "Step 8 as built".
 
 **Throughout.** The conformance set's run file and report
 (`packages/conformance/CLIENTS.md`) from step 4 on; memory per widget
@@ -856,7 +857,8 @@ Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), Gio's fork at
     not tiles (our checkerboard); in text of 15 px, `sup` sits 17.5 px up
     and `sub` 8.5 px down, where CSS puts them 5.6 px and 2.8 px (ours,
     the same with the Go fonts of `cmd/widget-render`).
-  - Canvases are empty (`08a`, `08b`): step 8.
+  - Canvases are empty (`08a`, `08b`): step 8 draws them ("Step 8 as
+    built").
   - Animations are drawn where they start (`06`, `07`): the renderer's
     frames are step 6.
   - The time over the corner (`17`) is the client's, step 5; the widget's
@@ -1161,6 +1163,150 @@ history's harness, headless (Direct3D 11), against widget-sandbox v0.6.5.
   the cached height (a widget booted anew reports its own); spare engines
   booted ahead of a widget (the pool's warm widgets are hidden ones).
 
+## Step 8 as built: canvases, layers, previews
+
+Built on 2026-11-30 on Windows 11 (AMD Ryzen 7 7735HS), against
+widget-sandbox v0.6.5, headless (Direct3D 11), with `-demo` data only: no
+account was used and nothing was sent to Telegram.
+
+- **Canvas 2D** (`ui/widget_canvas.go`). Each `<canvas>` is a bitmap of the
+  widget's backend, premultiplied sRGB as a browser's, drawn on the CPU on
+  the renderer's goroutine by the steps twidget's canvas interpreter
+  resolved (`litehtml.CanvasOp`), the way Telegram Desktop's backend draws
+  them with QPainter (twidget's `qt_backend.cpp`): a step's path is covered
+  on its own (four lines of samples to a row of pixels, each covered
+  exactly along it, by the non-zero or the even-odd rule), then painted
+  with its colour or gradient, its `globalAlpha`, its shadow and its
+  composite mode, within its clip. Strokes are made in user space, where
+  the width and the dashes are, and mapped back (the painter's stroker:
+  caps, joins, the miter limit, dashes); linear, two-circle radial and
+  conic gradients are sampled in user space; `drawImage` takes a picture
+  of the widget's or a canvas (itself through a copy), smoothed or not;
+  clips are intersected as coverages, kept while the next step has the
+  same; `clearRect`, `putImageData` and `getImageData` (`CanvasRead`,
+  straight RGBA) are the bitmap's. Every composite mode is there (the
+  Porter–Duff ones, the separable and the non-separable blends), though
+  profile 1 has no `globalCompositeOperation`, shadows or conic gradients
+  (the validator drops them; a renderer taken over may still send them).
+- **Canvas text** (`ui/widget_canvas_text.go`) needs its glyphs' outlines,
+  which Gio's shaper keeps to itself. It is shaped as Gio shapes, with the
+  same library (go-text, the client's already through Gio: no module
+  added) and the same fonts in the same order: the Go fonts and the
+  client's own first (`defaults.Collection`, new in `gio-mw`), then the
+  system's, for the families of the font the backend made
+  (`widgetTypeface`), so that it is drawn where twidget measured it.
+  `08a`'s outlined serif text is Times New Roman, the system's. Colour
+  glyphs and the emoji pack's pictures are not outlines and are left out
+  of canvas text; it is shaped left to right, without bidi. The first
+  canvas text of a process loads the system fonts' index (the one Gio's
+  shaper keeps in the user's cache directory).
+- **The painter** draws a canvas's last batch as a picture
+  (`canvasPicture`): its pixels as Gio's texels, blended over the bubble as
+  a browser blends them (`blendFix`), kept while drawn; a filter over it
+  goes through its pixels as for any picture. A batch drawn since the last
+  paint makes the driver paint, whether or not twidget marks the document
+  dirty (`canvasSerial`).
+- **Bounds** (a batch is a stranger's): a widget's canvases hold at most
+  2048² pixels together, profile 1's `limit.canvas-pixels` (past it a
+  canvas is dropped, as Telegram Desktop drops one past its own bound); a
+  batch draws at most 32 M pixels of work (each step's box, its clips, its
+  copies, and 16 for each crossing of an edge with a line of samples), the
+  rest of it not drawn; a shadow is blurred over at most 1 Mpx; a canvas
+  text is at most 4096 glyphs; a path at most the painter's 2¹⁸ points; a
+  matrix that flattens draws nothing; coordinates are clamped to the
+  bitmap; a panic drops the batch (`crash.Guard`), not the renderer.
+  `TestWidgetCanvasHostile` draws steps at pkg/litehtml's bounds (paths
+  and strokes 2²⁴ px wide, a stroke that wide with a miter limit of as
+  much, dashes of 10⁻⁶ px, 64 KB of text in a font of 2¹⁴ px, a canvas
+  drawn into itself 2²⁴ px wide, 256 nested clips, a shadow blurred by
+  2²⁴, every composite mode, a matrix of nothing, a canvas past the
+  pixels): no panic, 0.54 s for the batch, about the worst a batch can
+  take (9.7 s before the work counted the crossings: a text whose glyphs
+  lay far off the canvas).
+- **The render test** (`WIDGET_PNG_DIR`) now has the compat corpus's
+  `canvas-line-chart` and `canvas-bar-chart` beside the conformance set
+  (they have no reference pictures: what they draw is in their scripts).
+  `08-canvas-a` and `08-canvas-b` draw as their references: rectangles
+  with a cut-out, a pie slice, a bezier, an ellipse, a rounded rectangle,
+  dashes and round caps; the gradients and the half-transparent overlap;
+  bold, outlined serif and centred mono text (in the client's fonts: Go
+  for sans and Courier New for mono, wider than the reference's); the fan
+  of rotated squares, stripes clipped to a circle, the out-of-profile row
+  plain, the small bar and line chart. The two charts draw their axes,
+  labels, grid lines, smoothed lines over a translucent area, points, bars
+  and legends, light and dark. Timings, light and dark:
+
+  | What | Took |
+  |---|---|
+  | The canvases' batches of `08a` (3 canvases of 300×180), drawn | 6 batches in 5.6 ms (20 ms the first of the process: its fonts loaded); `08b`, 8 in 2.3–3.6 ms |
+  | The same of the two charts (a canvas each, at 2 device pixels to the CSS px) | 4 batches in 16–22 ms |
+  | The list recorded the first time (the canvases' pictures made) | 0.5–19 ms |
+  | Recorded again | 0–0.11 ms |
+  | A fill over a canvas of 1 Mpx, source-over | 16 ms |
+
+- **Compositor layers** (`ui/history_widget_layers.go`). A live widget's
+  renderer composites (`SetCompositing`): an element whose animations move
+  it by transform and opacity alone (CSS animations, transitions, Web
+  Animations) is lifted out of the document's paint into a layer, with its
+  keyframes baked into linear keys (twidget's `compositor.h`). With each
+  paint the driver takes the composition, and a layer's content only when
+  its version changed; the view records each layer's content once, as it
+  records the document, and draws it at each frame at its key of the
+  moment (on the renderer's clock, read with the paint), under its
+  parent's matrix, clips and opacity, asking the window for the next frame
+  while one moves. The renderer neither ticks nor paints for those
+  animations, and the window records nothing anew. Script animations
+  (`requestAnimationFrame`) are the document's, as before. A widget of more
+  than 64 layers is drawn by the renderer's frames, compositing off. Live
+  widgets only: a first state (step 5's) has no frames to move a layer in.
+  Measured with `TestCompatWidgetsAlive` (the history's harness, the
+  window's frames laid out and recorded, not drawn by the GPU, for 1.5 s):
+
+  | Widget | The window's frame | The renderer's paints in 1.5 s |
+  |---|---|---|
+  | `css-animation`, before | 0.97 ms | 263, 0.69 ms each |
+  | `css-animation`, with layers | 0.29–0.33 ms | 2 (its first state and one transition) |
+  | `raf-animation` (a script's: no layer), before and after | 1.57 and 0.86 ms | 244 and 275 |
+
+  Drawn at four moments 130 ms apart (the test writes them with
+  `WIDGET_PNG_DIR`), the spinner turns in place and the dot pulses. A
+  layer's track is linear between its keys, which twidget bakes within
+  0.05 px and an opacity of 0.002 of the curve.
+- **The inline results' preview.** A bot's inline result that is a widget
+  (`botInlineMessageWidget`) is read by `tgstore.convertInlineWidget` into
+  a `model.Widget` with `Preview` set (its payload inflated, its state, its
+  anchors, no flags), and a widget with `Preview` is booted as one
+  (`context.preview`: `widget.Message.Preview`, its `chat_data` and
+  `public_data` as `Data`): it runs, animates and draws its first state, is
+  told `isPreview`, gets no input (the view routes none to it: a tap is its
+  list's), has its requests and actions refused, knows nothing of the user
+  and keeps no storage (`pkg/widget`'s gate; `TestWidgetPreviewAndWallet`).
+  Not built, because it asks Telegram: the composer's inline mode for any
+  bot (`@bot query`: `contacts.resolveUsername`,
+  `messages.getInlineBotResults` with the query and the next offset, the
+  user's location when the bot asks for it), the list of results over the
+  composer with the widget results among them (the GIF picker's grid is the
+  nearest the client has, and it lists the `gif` bot's results only), and
+  the send (`messages.sendInlineBotResult`, which the GIF picker already
+  calls). The list would hold its previews by result, as the history holds
+  its widgets by message (`pageWidgets`), within the pool of 8 alive (the
+  rest drawn as first states), and let them go when the query changes; the
+  message sent is a new widget, booted anew.
+- **The wallet** stays `null`: the client has none, which the SDK allows
+  (sdk-v1.md §2.18). `widget.DefaultConfig` leaves `Message.Wallet` off,
+  the client sets it off where it makes a widget's config, and
+  `Host.OnWallet` is nil. A widget sees `TelegramWidget.wallet === null`; one
+  that asks `request(data, { wallet: true })` on a tap is refused
+  (`NOT_ALLOWED`) and goes on (`TestWidgetPreviewAndWallet`).
+- **What is left**: the inline results' list (above, with step 7's
+  requests); canvas text with colour glyphs and emoji, right to left and
+  with bidi; damage (a canvas or a layer still has the whole list drawn
+  again when the document changes); a canvas drawn at every frame makes a
+  new picture every frame (its pixels converted on the window's goroutine
+  and uploaded; not measured in a window); layers for a first state of a
+  widget not alive; profile 1's own canvas caps are the validator's, the
+  rasterizer's bounds only keep a renderer taken over from taking more.
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -1261,6 +1407,11 @@ history's harness, headless (Direct3D 11), against widget-sandbox v0.6.5.
   (the system's emoji font drew them), nor with a font file of the user's.
   The pictures drawn off the frame rely on `renderSnapshot`, which on EGL
   contexts runs one at a time.
+- Step 8 in a window: canvases, layers and previews were drawn headless
+  (the render test, the history's harness) on Windows only, not in the
+  client's window by hand; a preview was never shown in a list of inline
+  results, which the client has not (no request was made); canvas text
+  with the system fonts of Linux and macOS.
 - The counter in a global as a stop from outside (decided against).
 - `pkg/quickjs` on macOS and arm64: it is Go and wazero only, cross-built
   for them; run on Linux amd64, and on Windows amd64 with step 2. The

@@ -395,6 +395,11 @@ func (p *widgetPainter) contentsKey(k *rasterKey, lo, hi int) {
 			}
 		}
 		n(c.Canvas)
+		if c.Kind == litehtml.Image && c.Canvas != 0 {
+			if cv := p.backend.canvas(c.Canvas); cv != nil {
+				n(int(cv.shownSerial()))
+			}
+		}
 		f(c.A.X)
 		f(c.A.Y)
 		f(c.B.X)

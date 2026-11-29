@@ -3,8 +3,11 @@
 package defaults
 
 import (
+	"slices"
+
 	"gio-mw/token"
 
+	"gioui.org/font"
 	"gioui.org/font/gofont"
 	"gioui.org/layout"
 	"gioui.org/text"
@@ -41,6 +44,12 @@ func NewShaper() *text.Shaper {
 		shaperOptions = append(shaperOptions, text.WithEmojiImages(own.EmojiImages))
 	}
 	return text.NewShaper(shaperOptions...)
+}
+
+// Collection is the fonts a shaper made now loads before the system's, in
+// its order: the Go fonts, then the program's own (SetFonts).
+func Collection() []font.FontFace {
+	return slices.Concat(gofont.Collection(), currentFonts().Collection)
 }
 
 // Typefaces are the typefaces of a theme made now: the program's own

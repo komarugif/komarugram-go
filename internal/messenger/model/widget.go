@@ -27,6 +27,11 @@ type Widget struct {
 	IsCopy          bool `json:",omitempty"`
 	CanQuery        bool `json:",omitempty"`
 	BackgroundQuery bool `json:",omitempty"`
+	// Preview marks a bot's inline result not sent yet
+	// (botInlineMessageWidget): it runs with its state but takes no input,
+	// asks nothing, knows nothing of the user and keeps no storage
+	// (widget-sandbox's sdk-v1.md §2.16). Never a message's.
+	Preview bool `json:",omitempty"`
 	// Settled is the height in CSS px the widget settled at when it was last
 	// drawn with an auto height, 0 before: the bubble opens at it, not at
 	// the placeholder's, so that the history does not jump when it is drawn

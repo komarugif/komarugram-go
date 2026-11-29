@@ -119,6 +119,9 @@ type widgetLive struct {
 	invalidate func()
 	// persist writes the localStorage area to the store.
 	persist func(map[string]string)
+	// compositing is on while the renderer gives the compositor's layers
+	// (the driver's, and the boot's before it).
+	compositing bool
 
 	in   chan liveInput
 	wake chan struct{}
@@ -342,6 +345,9 @@ func bootLive(spec widgetSpec, o liveOptions) (*widgetLive, *widgetShot) {
 		return fail(&widgetShot{spec: spec, err: err})
 	}
 	l.host, l.r, l.backend = in.host, in.r, in.backend
+	// Animations of transform and opacity alone are moved by the view
+	// (history_widget_layers.go), not drawn by the renderer at each frame.
+	l.compositing = l.r.SetCompositing(l.ctx, true) == nil
 	l.host.SetHooks(widget.Hooks{
 		Rendered: func() { l.changed.Store(true); l.poke() },
 		Frame:    func() { l.frameAsked.Store(true); l.ask() },
@@ -652,6 +658,9 @@ type liveDriver struct {
 	holdStop func() bool
 	tickDue  bool
 	ticked   bool
+	// canvases is the backend's canvas serial the last paint saw: a batch
+	// drawn since needs a paint, whether or not the document is dirty.
+	canvases uint64
 }
 
 // input hands one input to the renderer, and its answers to the host.
@@ -864,6 +873,9 @@ func (d *liveDriver) step() error {
 	if err != nil {
 		return err
 	}
+	if cs := l.backend.canvasSerial.Load(); cs != d.canvases {
+		d.canvases, dirty = cs, true
+	}
 	st := l.host.State()
 	if !dirty && (l.state() == nil || l.state().stopped == st.Died) {
 		return nil
@@ -902,12 +914,31 @@ func (l *widgetLive) paint() (*widgetShot, error) {
 	if err != nil {
 		return nil, err
 	}
+	var layers *widgetLayers
+	if l.compositing {
+		var prev *widgetLayers
+		if last := l.state(); last != nil {
+			prev = last.layers
+		}
+		layers, err = l.composition(prev)
+		if errors.Is(err, errTooManyLayers) {
+			// The renderer's frames draw what so many layers would.
+			l.compositing = false
+			if err = l.r.SetCompositing(l.ctx, false); err == nil {
+				list, err = l.r.Paint(l.ctx)
+			}
+			layers = nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 	w, h, err := l.r.Size(l.ctx)
 	if err != nil {
 		return nil, err
 	}
 	st := l.host.State()
-	shot := &widgetShot{spec: l.spec, backend: l.backend, list: list, width: w,
+	shot := &widgetShot{spec: l.spec, backend: l.backend, list: list, layers: layers, width: w,
 		height: min(max(h, model.WidgetMinHeight), model.WidgetMaxHeight), stopped: st.Died, anchor: st.Anchor}
 	l.mu.Lock()
 	l.paints++
