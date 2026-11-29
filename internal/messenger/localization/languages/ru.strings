@@ -972,6 +972,7 @@
 "history.unsupported" = "Это сообщение не поддерживается этой версией приложения";
 "history.video" = "Видео";
 "history.voice" = "Голосовое сообщение";
+"history.widget_copied" = "Скопировано: %s";
 "history.widget_stopped" = "Виджет остановлен";
 "history.you" = "Вы";
 

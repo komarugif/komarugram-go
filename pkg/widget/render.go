@@ -82,6 +82,9 @@ func (h *Host) render(e *Engine, msg string, qid int) (result string, binary []b
 	}
 	out, err := h.renderer.Send(msg)
 	h.update(func(r *Record) { r.Rendered++ })
+	if f := h.hooks.Rendered; f != nil && err == nil {
+		defer f()
+	}
 	if err != nil {
 		h.mu.Lock()
 		h.rendererDead = true
@@ -95,6 +98,13 @@ func (h *Host) render(e *Engine, msg string, qid int) (result string, binary []b
 		}
 		return "", nil, false
 	}
+	result, binary, ok = h.handle(e, out, qid)
+	return result, binary, ok
+}
+
+// handle acts on what the renderer answered, as render describes; e is nil
+// before the widget boots.
+func (h *Host) handle(e *Engine, out []string, qid int) (result string, binary []byte, ok bool) {
 	for _, raw := range out {
 		m, parsed := parseJSON(raw, false)
 		if !parsed || !m.isObject() {
@@ -119,7 +129,11 @@ func (h *Host) render(e *Engine, msg string, qid int) (result string, binary []b
 		case "size":
 			height := min(max(m.get("height").numberOr(0), minHeight), maxHeight)
 			w, vh, dpr := m.get("innerWidth").numberOr(h.viewport[0]), m.get("innerHeight").numberOr(h.viewport[1]), m.get("dpr").numberOr(h.viewport[2])
-			h.update(func(r *Record) { r.Height = height })
+			changed := false
+			h.update(func(r *Record) { changed, r.Height = r.Height != height, height })
+			if f := h.hooks.Changed; f != nil && changed {
+				f()
+			}
 			if [3]float64{w, vh, dpr} != h.viewport {
 				h.viewport = [3]float64{w, vh, dpr}
 				h.engine.Viewport(w, vh, dpr)

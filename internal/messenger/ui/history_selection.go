@@ -46,7 +46,7 @@ const gutterDoubleClick = 200 * time.Millisecond
 // holdsKeyboard reports whether the history keeps the keyboard: for
 // messages or text selected, or text being selected, to copy or extend.
 func (p *chatPage) holdsKeyboard() bool {
-	if len(p.selection.selected) > 0 || p.selection.dragging {
+	if len(p.selection.selected) > 0 || p.selection.dragging || p.widgetSelection() != "" {
 		return true
 	}
 	t := p.activeText

@@ -33,6 +33,11 @@ type Widget struct {
 	// again. The cache keeps it over the message Telegram sends anew
 	// (historycache's SaveMessages, SetWidgetHeight).
 	Settled int `json:",omitempty"`
+	// LocalStorage is the widget's localStorage on this device, as it last
+	// committed it (at most 4 KB, the SDK's quota): kept with the message,
+	// over the message Telegram sends anew, and deleted with it. It is never
+	// sent anywhere.
+	LocalStorage map[string]string `json:",omitempty"`
 }
 
 // The bubble's bounds of a widget, Telegram's for every client
@@ -49,4 +54,11 @@ const (
 // writes is written later, off the caller's goroutine.
 type WidgetStore interface {
 	SetWidgetHeight(key MessageKey, height int)
+}
+
+// WidgetStorageStore is a store that keeps a widget's localStorage with its
+// message (Widget.LocalStorage), deleted with it. SetWidgetStorage returns at
+// once.
+type WidgetStorageStore interface {
+	SetWidgetStorage(key MessageKey, local map[string]string)
 }

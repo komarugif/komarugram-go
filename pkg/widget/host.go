@@ -160,6 +160,12 @@ type Host struct {
 	gestures gestureCounter
 	// rendererDead is a Renderer that failed: it is sent nothing more.
 	rendererDead bool
+
+	// hooks are the client's (SetHooks); lean keeps little of the record.
+	hooks Hooks
+	lean  bool
+	// anchor is the resize anchor the widget set last.
+	anchor string
 }
 
 // NewHost makes the host of a widget's HTML; layout nil is CannedLayout.
@@ -264,7 +270,7 @@ func appendBounded[T any](list []T, x T) []T {
 }
 
 func (h *Host) diag(kind, detail string) {
-	h.update(func(r *Record) { r.Diags = appendBounded(r.Diags, Diag{kind, detail}) })
+	h.update(func(r *Record) { r.Diags = keep(h, r.Diags, Diag{kind, detail}, false) })
 }
 
 // Input is an event of the renderer: trusted is input the renderer saw as
@@ -310,7 +316,7 @@ func (h *Host) SetTheme(scheme string, params map[string]string) {
 	h.engine.post(func() {
 		h.render(h.engine, themeMessage(scheme, params, h.cfg.Tokens), 0)
 		if ops := h.validator.SetTheme(scheme); ops != "[]" {
-			h.update(func(r *Record) { r.Ops = appendBounded(r.Ops, ops) })
+			h.update(func(r *Record) { r.Ops = keep(h, r.Ops, ops, true) })
 			h.render(h.engine, `{"type":"ops","ops":`+ops+`}`, 0)
 		}
 		h.engine.Theme(scheme, params)
@@ -327,14 +333,14 @@ func (d *delegate) Ops(e *Engine, ops string) string {
 	clean, took := h.validator.ProcessOps(ops)
 	e.chargeValidator(took)
 	if reason := h.validator.Stopped(); reason != "" {
-		h.update(func(r *Record) { r.Raw = appendBounded(r.Raw, ops) })
+		h.update(func(r *Record) { r.Raw = keep(h, r.Raw, ops, true) })
 		return reason
 	}
 	nodes := h.validator.NodeCount()
 	h.update(func(r *Record) {
-		r.Raw = appendBounded(r.Raw, ops)
+		r.Raw = keep(h, r.Raw, ops, true)
 		if clean != "[]" {
-			r.Ops = appendBounded(r.Ops, clean)
+			r.Ops = keep(h, r.Ops, clean, true)
 		}
 		r.Nodes = nodes
 	})
@@ -346,7 +352,7 @@ func (d *delegate) Ops(e *Engine, ops string) string {
 
 func (d *delegate) Query(e *Engine, q string) (string, []byte) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.Queries = appendBounded(r.Queries, q) })
+	h.update(func(r *Record) { r.Queries = keep(h, r.Queries, q, true) })
 	clean, ok, took := h.validator.ValidateQuery(q)
 	e.chargeValidator(took)
 	if !ok {
@@ -377,7 +383,7 @@ func (d *delegate) Listen(e *Engine, types string) {
 	h := (*Host)(d)
 	clean, took := h.validator.ValidateListen(types)
 	e.chargeValidator(took)
-	h.update(func(r *Record) { r.Listen = appendBounded(r.Listen, clean) })
+	h.update(func(r *Record) { r.Listen = keep(h, r.Listen, clean, true) })
 	h.render(e, `{"type":"listen","types":`+clean+`}`, 0)
 }
 
@@ -385,7 +391,7 @@ func (d *delegate) PreventDefault(e *Engine, keys string) {
 	h := (*Host)(d)
 	clean, took := h.validator.ValidatePreventDefault(keys)
 	e.chargeValidator(took)
-	h.update(func(r *Record) { r.PreventDefault = appendBounded(r.PreventDefault, clean) })
+	h.update(func(r *Record) { r.PreventDefault = keep(h, r.PreventDefault, clean, true) })
 	h.render(e, `{"type":"preventDefault","keys":`+clean+`}`, 0)
 }
 
@@ -394,7 +400,7 @@ func (d *delegate) Anim(e *Engine, anims string) {
 	clean, took := h.validator.ValidateAnim(anims)
 	e.chargeValidator(took)
 	if clean != "[]" {
-		h.update(func(r *Record) { r.Anims = appendBounded(r.Anims, clean) })
+		h.update(func(r *Record) { r.Anims = keep(h, r.Anims, clean, true) })
 		// now is the widget's clock: the renderer maps the animations' start
 		// times onto its own by it.
 		h.render(e, `{"type":"anim","now":`+jsonNumberText(e.now())+`,"anims":`+clean+`}`, 0)
@@ -404,11 +410,14 @@ func (d *delegate) Anim(e *Engine, anims string) {
 func (d *delegate) RequestFrame(*Engine) {
 	h := (*Host)(d)
 	h.update(func(r *Record) { r.FrameRequests++ })
+	if f := h.hooks.Frame; f != nil {
+		f()
+	}
 }
 
 func (d *delegate) Log(_ *Engine, level, text string) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.Logs = appendBounded(r.Logs, Log{level, text}) })
+	h.update(func(r *Record) { r.Logs = keep(h, r.Logs, Log{level, text}, false) })
 }
 
 func (d *delegate) Diag(_ *Engine, kind, detail string) {
@@ -418,27 +427,39 @@ func (d *delegate) Diag(_ *Engine, kind, detail string) {
 
 func (d *delegate) Action(_ *Engine, a Action) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.Actions = appendBounded(r.Actions, a) })
+	h.update(func(r *Record) { r.Actions = keep(h, r.Actions, a, false) })
+	if f := h.hooks.Action; f != nil {
+		f(a)
+	}
 }
 
 func (d *delegate) ResizeAnchor(_ *Engine, edge string) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.ResizeAnchors = appendBounded(r.ResizeAnchors, edge) })
+	h.update(func(r *Record) {
+		r.ResizeAnchors = keep(h, r.ResizeAnchors, edge, false)
+		h.anchor = edge
+	})
+	if f := h.hooks.Changed; f != nil {
+		f()
+	}
 }
 
 func (d *delegate) WatchPublicData(_ *Engine, on bool) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.PublicDataWatches = appendBounded(r.PublicDataWatches, on) })
+	h.update(func(r *Record) { r.PublicDataWatches = keep(h, r.PublicDataWatches, on, false) })
 }
 
 func (d *delegate) Storage(_ *Engine, area string, values map[string]string) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.StorageCommits = appendBounded(r.StorageCommits, StorageCommit{area, values}) })
+	h.update(func(r *Record) { r.StorageCommits = keep(h, r.StorageCommits, StorageCommit{area, values}, false) })
+	if f := h.hooks.Storage; f != nil {
+		f(area, values)
+	}
 }
 
 func (d *delegate) Request(_ *Engine, req Request, respond Responder) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.Requests = appendBounded(r.Requests, req) })
+	h.update(func(r *Record) { r.Requests = keep(h, r.Requests, req, false) })
 	if h.OnRequest == nil {
 		respond.Unsupported()
 		return
@@ -448,7 +469,7 @@ func (d *delegate) Request(_ *Engine, req Request, respond Responder) {
 
 func (d *delegate) Wallet(_ *Engine, c WalletCall, respond Responder) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.WalletCalls = appendBounded(r.WalletCalls, c) })
+	h.update(func(r *Record) { r.WalletCalls = keep(h, r.WalletCalls, c, false) })
 	if h.OnWallet == nil {
 		respond.Unsupported()
 		return
@@ -458,7 +479,10 @@ func (d *delegate) Wallet(_ *Engine, c WalletCall, respond Responder) {
 
 func (d *delegate) CopyText(_ *Engine, text string) {
 	h := (*Host)(d)
-	h.update(func(r *Record) { r.CopiedTexts = appendBounded(r.CopiedTexts, text) })
+	h.update(func(r *Record) { r.CopiedTexts = keep(h, r.CopiedTexts, text, false) })
+	if f := h.hooks.CopyText; f != nil {
+		f(text)
+	}
 }
 
 func (d *delegate) Loaded(*Engine) {
@@ -466,6 +490,9 @@ func (d *delegate) Loaded(*Engine) {
 	// After the loading tasks' ops: text changes are rate-limited from here on.
 	h.validator.MarkLoaded()
 	h.update(func(r *Record) { r.Loaded = true })
+	if f := h.hooks.Changed; f != nil {
+		f()
+	}
 }
 
 func (d *delegate) Stats(_ *Engine, s Stats) {
@@ -480,6 +507,9 @@ func (d *delegate) Died(e *Engine, reason string) {
 			r.Died = reason
 		}
 	})
+	if f := h.hooks.Changed; f != nil {
+		defer f()
+	}
 	// The renderer keeps its last render, as a stopped widget's.
 	if reason != "terminated" {
 		label := h.cfg.StoppedLabel

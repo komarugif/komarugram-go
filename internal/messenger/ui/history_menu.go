@@ -107,12 +107,18 @@ const (
 // over them, in the history's coordinates, and passes every input on.
 func (p *chatPage) menuArea(gtx layout.Context, top int) {
 	m := &p.messageMenu
+	p.widgetMenuWaits(gtx)
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &m.target, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
+		e, ok := ev.(pointer.Event)
+		if !ok || p.widgetMenuPress(gtx, e, top) {
+			// Over a widget the menu waits for what the widget claims.
+			continue
+		}
+		if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
 			p.openMenu(gtx, e.Position, e.Time, top)
 		}
 	}

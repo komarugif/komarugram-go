@@ -4,6 +4,7 @@ package ui
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/maphash"
 	"image"
 	"math"
@@ -14,6 +15,7 @@ import (
 	"komarugram/pkg/litehtml"
 
 	"gioui.org/f32"
+	"gioui.org/gpu/headless"
 	"gioui.org/op"
 )
 
@@ -29,7 +31,12 @@ import (
 // Until its picture comes, a filter's contents are drawn without the blur,
 // and a backdrop or a shadow that blurs is not drawn; the painter's
 // invalidate is called when a picture is ready, for the widget to be drawn
-// again.
+// again. A widget alive changes what it blurs as it animates: each place a
+// paint blurs (a slot: the how-manyth picture of the paint, of a radius)
+// keeps the picture it drew last, which is drawn while the next one is made,
+// and has one picture made at a time. The pictures are drawn in a headless
+// context kept between them (widgetGPU): a new context took half of a
+// picture's 0.2 s.
 
 // offscreenJobs are the pictures being drawn off the frame, and those done.
 type offscreenJobs struct {
@@ -42,23 +49,111 @@ type offscreenJobs struct {
 	// done and took are how many were drawn, and the time they took.
 	done int
 	took time.Duration
+	// slots are the slots whose picture is being made; latest is, by slot,
+	// the key of the picture made last for it, which a paint draws while it
+	// waits for its own (what moves never matches a picture made before).
+	slots  map[string]bool
+	latest map[string]string
 }
 
 // widgetSnapshot draws ops off the frame; tests without a GPU stand in for
 // it.
-var widgetSnapshot = renderSnapshot
+var widgetSnapshot = keptSnapshot
+
+// widgetGPU is the headless context the widgets' pictures are drawn in,
+// kept while pictures come, and let go widgetGPUIdle after the last.
+var widgetGPU struct {
+	mu   sync.Mutex
+	win  *headless.Window
+	size image.Point
+	idle *time.Timer
+}
+
+// widgetGPUIdle is how long the widgets' headless context is kept unused.
+const widgetGPUIdle = 10 * time.Second
+
+// maxKeptSnapshot is the largest headless window kept, in pixels: a
+// picture past it has a window of its own.
+const maxKeptSnapshot = 2 << 20
+
+// keptSnapshot draws ops of size into the widgets' headless context, made
+// or grown for it.
+func keptSnapshot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
+	if size.X <= 0 || size.Y <= 0 {
+		return nil, errors.New("widget: an empty picture")
+	}
+	if size.X*size.Y > maxKeptSnapshot {
+		return renderSnapshot(ops, size)
+	}
+	snapshots.Lock()
+	defer snapshots.Unlock()
+	g := &widgetGPU
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.win == nil || size.X > g.size.X || size.Y > g.size.Y {
+		grown := image.Pt(max(size.X, g.size.X), max(size.Y, g.size.Y))
+		if grown.X*grown.Y > maxKeptSnapshot {
+			grown = size
+		}
+		if g.win != nil {
+			g.win.Release()
+			g.win = nil
+		}
+		win, err := headless.NewWindow(grown.X, grown.Y)
+		if err != nil {
+			return nil, err
+		}
+		g.win, g.size = win, grown
+	}
+	if g.idle == nil {
+		g.idle = time.AfterFunc(widgetGPUIdle, releaseWidgetGPU)
+	} else {
+		g.idle.Reset(widgetGPUIdle)
+	}
+	if err := g.win.Frame(ops); err != nil {
+		g.win.Release()
+		g.win, g.size = nil, image.Point{}
+		return nil, err
+	}
+	img := image.NewRGBA(image.Rectangle{Max: size})
+	if err := g.win.Screenshot(img); err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// releaseWidgetGPU lets the widgets' headless context go.
+func releaseWidgetGPU() {
+	defer crash.Recover("widget: letting the headless context go", nil)
+	snapshots.Lock()
+	defer snapshots.Unlock()
+	g := &widgetGPU
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.win != nil {
+		g.win.Release()
+		g.win, g.size = nil, image.Point{}
+	}
+}
 
 // maxFailedJobs bounds the failures kept.
 const maxFailedJobs = 256
 
 func newOffscreenJobs() *offscreenJobs {
-	return &offscreenJobs{running: map[string]bool{}, ready: map[string]*image.RGBA{}, failed: map[string]bool{}}
+	return &offscreenJobs{running: map[string]bool{}, ready: map[string]*image.RGBA{}, failed: map[string]bool{}, slots: map[string]bool{}, latest: map[string]string{}}
 }
 
-func (j *offscreenJobs) finish(key string, img *image.RGBA, took time.Duration) {
+func (j *offscreenJobs) finish(key, slot string, img *image.RGBA, took time.Duration) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	delete(j.running, key)
+	delete(j.slots, slot)
+	if img != nil {
+		if len(j.latest) >= maxFailedJobs {
+			clear(j.latest)
+		}
+		j.latest[slot] = key
+	}
 	j.done++
 	j.took += took
 	if img == nil {
@@ -106,16 +201,44 @@ func (p *widgetPainter) offscreen(k *rasterKey, area litehtml.Rect, sigma float3
 	g.key(k)
 	p.colorsKey(k)
 	p.blendKey(k)
+	slot := p.slotOf(&g, sigmaDev)
 	if r := p.cache.get(k.b); r != nil {
 		p.drawGrid(&g, r)
+		p.keepStale(slot, r)
+		if !p.replaying {
+			p.blurStats.fresh++
+		}
+		return true
+	}
+	// The slot's last picture, while its next one is made.
+	stale := p.stale[slot]
+	if stale == nil {
+		p.jobs.mu.Lock()
+		latest := p.jobs.latest[slot]
+		p.jobs.mu.Unlock()
+		if latest != "" {
+			stale = p.cache.get([]byte(latest))
+		}
+	}
+	drawStale := func() bool {
+		if p.replaying {
+			return false
+		}
+		if stale == nil {
+			p.blurStats.missing++
+			return false
+		}
+		p.drawGrid(&g, stale)
+		p.keepStale(slot, stale)
+		p.blurStats.stale++
 		return true
 	}
 	key := string(k.b)
 	p.jobs.mu.Lock()
-	known := p.jobs.running[key] || p.jobs.failed[key]
+	known := p.jobs.running[key] || p.jobs.failed[key] || p.jobs.slots[slot]
 	p.jobs.mu.Unlock()
 	if known || p.replaying || p.blurs <= 0 || p.pixels < g.w*g.h {
-		return false
+		return drawStale()
 	}
 	p.blurs--
 	p.pixels -= g.w * g.h
@@ -131,11 +254,12 @@ func (p *widgetPainter) offscreen(k *rasterKey, area litehtml.Rect, sigma float3
 	size, sigmaPx := image.Pt(g.w, g.h), sigmaDev/g.step
 	jobs.mu.Lock()
 	jobs.running[key] = true
+	jobs.slots[slot] = true
 	jobs.mu.Unlock()
 	go func() {
 		started := time.Now()
 		defer crash.Recover("widget: offscreen", func(*crash.Panic) {
-			jobs.finish(key, nil, time.Since(started))
+			jobs.finish(key, slot, nil, time.Since(started))
 			if invalidate != nil {
 				invalidate()
 			}
@@ -146,12 +270,39 @@ func (p *widgetPainter) offscreen(k *rasterKey, area litehtml.Rect, sigma float3
 		} else {
 			img = nil
 		}
-		jobs.finish(key, img, time.Since(started))
+		jobs.finish(key, slot, img, time.Since(started))
 		if invalidate != nil {
 			invalidate()
 		}
 	}()
-	return false
+	return drawStale()
+}
+
+// slotOf is the slot of the picture g asks for: the how-manyth of the
+// paint, of its radius. Not of its size: what moves against the widget's
+// edge is cut to another size each frame, and keeps its slot.
+func (p *widgetPainter) slotOf(_ *rasterGrid, sigma float32) string {
+	p.slotN++
+	var b [8]byte
+	binary.LittleEndian.PutUint32(b[0:], uint32(p.slotN))
+	binary.LittleEndian.PutUint32(b[4:], math.Float32bits(sigma))
+	return string(b[:])
+}
+
+// keepStale keeps r as the last picture of slot, for the next paint.
+func (p *widgetPainter) keepStale(slot string, r *raster) {
+	if p.staleNext == nil {
+		p.staleNext = map[string]*raster{}
+	}
+	p.staleNext[slot] = r
+}
+
+// endStale ends a paint's slots: those it drew are the next paint's stale
+// pictures, the others go.
+func (p *widgetPainter) endStale() {
+	p.stale, p.staleNext = p.staleNext, p.stale
+	clear(p.staleNext)
+	p.slotN = 0
 }
 
 // drawGrid draws a raster at its device pixels. Its colours have the

@@ -411,6 +411,8 @@ type chatPage struct {
 	// widgetHeights are the heights the widgets of the chat's messages
 	// settled at in this window, for their bubbles to open at them.
 	widgetHeights map[model.MessageKey]int
+	// widgets are the rows' widgets alive, and the presses over them.
+	widgets pageWidgets
 	// online counts the open group's members online.
 	online groupOnline
 	// audio plays voice messages and music: the window's pages share one
@@ -632,6 +634,7 @@ func (p *chatPage) Close() {
 	p.stickers.stop()
 	p.emojiPacks.stop()
 	p.closeMenu()
+	p.closeWidgets()
 	if p.composer != nil {
 		p.composer.cancel()
 		p.composer.forgetPasted(nil)
@@ -1024,6 +1027,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		above := len(p.above)
 		rows := above + len(p.messages) + len(p.below)
 		p.holdMedia()
+		p.beginWidgets(gtx, above)
 		dims := p.list.Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
 			i := row - above
 			if i < 0 || i >= len(p.messages) {
@@ -1088,6 +1092,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			return dims
 		})
 		p.releaseMedia(gtx, gtx.Now)
+		p.endWidgets()
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
 		p.stickyAvatars(gtx, cover)

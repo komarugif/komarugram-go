@@ -84,9 +84,10 @@ func waitWidget(t *testing.T, h *menuHarness) *widgetView {
 	}
 }
 
-// A widget boots off the window's goroutine and shows its first state;
-// then its instances are let go, the height it settled at is told the
-// store, and its bubble opens at that height before it boots again.
+// A widget boots off the window's goroutine and shows its first state; the
+// height it settled at is told the store, it stays alive while seen and is
+// let go with its page, and its bubble opens at that height before it boots
+// again.
 // About 4 s: the engines are compiled for the first widget.
 func TestWidgetBubble(t *testing.T) {
 	demo := mockstore.DemoWidgets()
@@ -108,11 +109,16 @@ func TestWidgetBubble(t *testing.T) {
 	if got := store.height(key); got != shot.height {
 		t.Fatalf("the store was told %d, the widget settled at %d", got, shot.height)
 	}
-	// Its engine, validator and renderer are let go.
+	// Seen, it stays alive; its engine, validator and renderer are let go
+	// with the page.
+	if v.alive() == nil {
+		t.Fatal("the widget seen is not alive")
+	}
+	h.page.Close()
 	widgets, _, _ := widgetRuntime()
-	for deadline := time.Now().Add(5 * time.Second); widgets.Memory() != 0; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); liveCount() != 0 || widgets.Memory() != 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the widget's instances hold %d bytes after its first state", widgets.Memory())
+			t.Fatalf("%d widgets alive, holding %d bytes, after their page closed", liveCount(), widgets.Memory())
 		}
 	}
 	// A page made anew, as the window's next time, opens the bubble at the

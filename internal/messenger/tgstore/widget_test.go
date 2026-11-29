@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"compress/zlib"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -53,7 +54,7 @@ func TestWidgetPayload(t *testing.T) {
 	m.SetWidgetID(9)
 	got := convertWidget(m)
 	want := model.Widget{HTML: "<b>x</b>", CanQuery: true, ChatData: "state", PublicData: "shared", PublicDataHash: 7, WidgetID: 9}
-	if *got != want {
+	if !reflect.DeepEqual(*got, want) {
 		t.Fatalf("got %+v", *got)
 	}
 }

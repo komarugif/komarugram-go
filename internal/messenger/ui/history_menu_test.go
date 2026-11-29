@@ -194,6 +194,9 @@ func (h *menuHarness) frame() {
 	h.page.images.EndFrame()
 	h.router.Frame(gtx.Ops)
 	h.now = h.now.Add(16 * time.Millisecond)
+	if c, ok := widgetClock.(*harnessClock); ok {
+		c.advance(16 * time.Millisecond)
+	}
 }
 func (h *menuHarness) frames(n int) {
 	for range n {

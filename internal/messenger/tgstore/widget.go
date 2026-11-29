@@ -53,6 +53,22 @@ func inflateWidget(payload []byte) (string, bool) {
 	return string(b), true
 }
 
+// SetWidgetStorage implements model.WidgetStorageStore: the cache keeps
+// the widget's localStorage in its message, and drops it with the message.
+// It is called from a frame: the cache is reached on a goroutine.
+func (s *Store) SetWidgetStorage(key model.MessageKey, local map[string]string) {
+	go func() {
+		defer crash.Recover("tgstore: keeping a widget's storage", nil)
+		cache := s.Cache()
+		if cache == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = cache.SetWidgetStorage(ctx, key.ChatID, int(key.MessageID), local)
+	}()
+}
+
 // SetWidgetHeight implements model.WidgetStore: the cache keeps the height
 // in its message, over the message as Telegram sends it anew. It is called
 // from a frame: the cache is reached on a goroutine.

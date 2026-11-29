@@ -923,6 +923,7 @@
 "history.unsupported" = "This message is not supported by this version of the app";
 "history.video" = "Video";
 "history.voice" = "Voice message";
+"history.widget_copied" = "Copied: %s";
 "history.widget_stopped" = "Widget stopped";
 "history.you" = "You";
 

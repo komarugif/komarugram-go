@@ -172,6 +172,7 @@ func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, tops map[mod
 	if len(rows) == 0 {
 		return
 	}
+	p.forgetWidgets(rows)
 	dissolves := p.deleteEffect == nil || p.deleteEffect() == preferences.DeleteDissolve
 	// The rows stay until what left is gone, or nearly.
 	hold := leaveMove

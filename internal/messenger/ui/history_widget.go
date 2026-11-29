@@ -23,23 +23,24 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/f32"
+	"gioui.org/io/event"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 )
 
-// HTML widgets in the history, static (step 5 of docs/HTML_WIDGETS.md): a
-// widget's bubble shows the first state its page draws, booted off the
-// window's goroutine through pkg/widget (its script and the validator) and
-// pkg/litehtml (the renderer), and painted by widgetPainter. Once that
-// state is drawn the engine, the validator and the renderer are closed, and
-// what is kept to paint it is its display list and the fonts and pictures
-// it names (widgetShot): a widget's instances hold about 17 MB while it
-// boots, its picture a few hundred KB. A row laid out again in another
-// width, theme or text size boots its widget anew. No input reaches a
-// widget yet, nor do its timers and frames run after its first state: step
-// 6.
+// HTML widgets in the history (steps 5 and 6 of docs/HTML_WIDGETS.md): a
+// widget's bubble shows the state its page draws, booted off the window's
+// goroutine through pkg/widget (its script and the validator) and
+// pkg/litehtml (the renderer), and painted by widgetPainter. A widget seen
+// stays alive (history_widget_live.go): it takes the pointer, and runs its
+// timers and frames. What paints a state is its display list and the fonts
+// and pictures it names (widgetShot), a few hundred KB; the instances hold
+// about 17 MB. A widget that cannot be alive (all the room taken by widgets
+// on screen, or stopped too often) shows its first state, booted and let go
+// as step 5 did. A row laid out again in another width, theme or text size
+// boots its widget anew.
 
 // widgetsKey keeps the switch of widgets in a frame's Values.
 const widgetsKey = "komarugram/ui.widgets"
@@ -173,6 +174,11 @@ type widgetShot struct {
 	err error
 	// boot is how long the boot took, from its start to the display list.
 	boot time.Duration
+	// anchor is the edge that stays put when the height changes: "bottom"
+	// moves what is above the bubble.
+	anchor string
+	// static is a first state booted and let go, the widget not alive.
+	static bool
 }
 
 // widgetView is the widget of a row: the state it shows, the boot under way.
@@ -181,6 +187,13 @@ type widgetView struct {
 	// booting is the spec a boot runs for, ready the state it made last.
 	booting *widgetSpec
 	ready   *widgetShot
+	// live is the widget alive, nil when it is not; retryAt is when a widget
+	// not brought alive for want of room is tried again.
+	live    *widgetLive
+	retryAt time.Time
+	// gone is set when the page lets the widget go: a boot that ends after
+	// it lets its widget go at once.
+	gone atomic.Bool
 
 	// The window's:
 	shown    *widgetShot
@@ -194,68 +207,138 @@ type widgetView struct {
 	// dirty is set when a picture drawn off the frame came, for the paint
 	// to be recorded again.
 	dirty atomic.Bool
-	// told is the height told the store last.
-	told int
+	// told is the height told the store last, at toldAt.
+	told   int
+	toldAt time.Time
+	// frameShot is the state this frame draws, taken before the history is
+	// laid out to keep the anchored edge of a widget changing height in
+	// place; seen is the frame of the page it was laid out on screen in.
+	frameShot *widgetShot
+	seen      int
+	// serial numbers the presses over the widget; size is the widget's in
+	// the window, as laid out last, at seenAt.
+	serial int
+	size   image.Point
+	seenAt time.Time
 }
 
-// want starts the boot of spec's state, unless it is the state there or
-// one under way; invalidate is called when it is there.
-func (v *widgetView) want(spec widgetSpec, invalidate func()) {
+// want starts the boot of spec's state, alive, unless it is the state
+// there or one under way; o.invalidate is called when it is there.
+func (v *widgetView) want(spec widgetSpec, o liveOptions, now time.Time) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.booting != nil || v.ready != nil && v.ready.spec == spec {
+	if v.booting != nil {
 		return
+	}
+	if l := v.live; l != nil {
+		if l.spec == spec && !l.isClosed() {
+			return
+		}
+		// Let go, by the pool or for another spec: its last state is shown
+		// until the next one is drawn.
+		l.close()
+		v.live = nil
+		if s := l.state(); s != nil {
+			v.ready = s
+		}
+	}
+	if r := v.ready; r != nil && r.spec == spec {
+		switch {
+		case r.stopped != "", r.err != nil && !errors.Is(r.err, errNoRoom):
+			// Stopped, or nothing to run it with: it stays so.
+			return
+		case errors.Is(r.err, errNoRoom) || r.static:
+			if now.Before(v.retryAt) || stoppedTooOften(o.key) {
+				return
+			}
+		}
 	}
 	s := spec
 	v.booting = &s
 	go func() {
 		var shot *widgetShot
+		var live *widgetLive
 		deliver := func() {
+			if live != nil && v.gone.Load() {
+				live.close()
+				live = nil
+			}
 			v.mu.Lock()
-			v.ready, v.booting = shot, nil
+			v.ready, v.live, v.booting = shot, live, nil
+			if live == nil {
+				v.retryAt = time.Now().Add(2 * time.Second)
+			}
 			v.mu.Unlock()
-			if invalidate != nil {
-				invalidate()
+			if o.invalidate != nil {
+				o.invalidate()
 			}
 		}
 		defer crash.Recover("widgets: booting a widget", func(e *crash.Panic) {
-			shot = &widgetShot{spec: s, err: e}
+			shot, live = &widgetShot{spec: s, err: e}, nil
 			deliver()
 		})
 		widgetBootSlots <- struct{}{}
-		shot = func() *widgetShot {
+		func() {
 			defer func() { <-widgetBootSlots }()
-			return bootWidget(s)
+			if !stoppedTooOften(o.key) {
+				live, shot = bootLive(s, o)
+			}
+			if live == nil && (shot == nil || errors.Is(shot.err, errNoRoom)) {
+				// Its first state, as step 5 drew it: no room to keep it alive,
+				// or it stopped too often.
+				shot = bootWidget(s)
+				shot.static = true
+			}
 		}()
 		deliver()
 	}()
 }
 
-// state is the state made last, nil before the first.
+// state is the state made last, nil before the first: the widget's alive,
+// or the one its boot made.
 func (v *widgetView) state() *widgetShot {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.ready
+	l, ready := v.live, v.ready
+	v.mu.Unlock()
+	if l != nil {
+		if s := l.state(); s != nil {
+			return s
+		}
+	}
+	return ready
 }
 
-// bootWidget boots a widget, lets it settle, and keeps its first state,
-// closing its instances.
-func bootWidget(spec widgetSpec) *widgetShot {
-	started := time.Now()
-	shot := &widgetShot{spec: spec}
+// alive is the widget alive, nil when there is none.
+func (v *widgetView) alive() *widgetLive {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.live != nil && v.live.isClosed() {
+		return nil
+	}
+	return v.live
+}
+
+// widgetInstance is a widget booting: its host, its renderer, and the
+// backend that holds its fonts and pictures.
+type widgetInstance struct {
+	host    *widget.Host
+	r       *litehtml.Renderer
+	backend *widgetBackend
+}
+
+// newWidgetInstance makes the instances of spec's widget, its
+// configuration changed by tweak; Start boots it.
+func newWidgetInstance(spec widgetSpec, tweak func(*widget.Config)) (*widgetInstance, error) {
 	widgets, renderers, err := widgetRuntime()
 	if err != nil {
-		shot.err = err
-		return shot
+		return nil, err
 	}
 	ctx := context.Background()
 	b := newWidgetBackend(spec.dpr)
 	r, err := renderers.NewRenderer(ctx, b, float64(spec.width), float64(spec.dpr), spec.dark)
 	if err != nil {
-		shot.err = err
-		return shot
+		return nil, err
 	}
-	defer r.Close(ctx)
 	cfg := widget.DefaultConfig()
 	cfg.Width, cfg.Height, cfg.DPR = float64(spec.width), float64(spec.height), float64(spec.dpr)
 	cfg.Theme = "light"
@@ -272,12 +355,20 @@ func bootWidget(spec widgetSpec) *widgetShot {
 		TextPadding: fmt.Sprintf("%dpx %dpx", int(bubblePadTop), int(bubblePadSide)),
 	}
 	cfg.Locale, cfg.SafeArea, cfg.StoppedLabel = spec.locale, spec.safe, spec.stopped
+	if tweak != nil {
+		tweak(&cfg)
+	}
 	h, err := widgets.NewHost(ctx, spec.html, cfg, litehtml.NewLayout(ctx, r))
 	if err != nil {
-		shot.err = err
-		return shot
+		r.Close(ctx)
+		return nil, err
 	}
-	h.Start()
+	return &widgetInstance{host: h, r: r, backend: b}, nil
+}
+
+// settleWidget waits for h's widget to load and settle: until its renderer
+// is sent nothing for widgetQuiet, at most widgetSettle after the load.
+func settleWidget(h *widget.Host) {
 	if h.WaitLoaded(widgetLoadTimeout) {
 		// Settled when the renderer is sent nothing for widgetQuiet.
 		for deadline := time.Now().Add(widgetSettle); time.Now().Before(deadline); {
@@ -291,6 +382,23 @@ func bootWidget(spec widgetSpec) *widgetShot {
 			}
 		}
 	}
+}
+
+// bootWidget boots a widget, lets it settle, and keeps its first state,
+// closing its instances.
+func bootWidget(spec widgetSpec) *widgetShot {
+	started := time.Now()
+	shot := &widgetShot{spec: spec}
+	in, err := newWidgetInstance(spec, nil)
+	if err != nil {
+		shot.err = err
+		return shot
+	}
+	ctx := context.Background()
+	h, r, b := in.host, in.r, in.backend
+	defer r.Close(ctx)
+	h.Start()
+	settleWidget(h)
 	var stopped string
 	h.Wait(0, func(r *widget.Record) bool { stopped = r.Died; return true })
 	h.Close()
@@ -393,10 +501,14 @@ func (p *chatPage) widgetLayout(gtx layout.Context, r *messageRow, m *model.Mess
 	sc := scheme(gtx)
 	width := widgetWidth(gtx, m.Widget, gtx.Constraints.Max.X)
 	if r.widget == nil {
-		r.widget = &widgetView{}
+		r.widget = p.widgets.view(m.Key)
 	}
 	v := r.widget
-	shot := v.state()
+	shot := v.frameShot
+	v.frameShot = nil
+	if shot == nil {
+		shot = v.state()
+	}
 	if shot != nil && !p.measuring {
 		v.shown = shot
 	}
@@ -409,6 +521,9 @@ func (p *chatPage) widgetLayout(gtx layout.Context, r *messageRow, m *model.Mess
 		p.measurer.missing++
 	}
 	size := image.Pt(gtx.Dp(unit.Dp(width)), gtx.Dp(unit.Dp(height)))
+	if !p.measuring {
+		v.size, v.seenAt = size, time.Now()
+	}
 	inset := gtx.Dp(8)
 	t := &r.time
 	t.drawn = timeFits(*t, size, inset)
@@ -420,18 +535,31 @@ func (p *chatPage) widgetLayout(gtx layout.Context, r *messageRow, m *model.Mess
 			dp := func(px int) float64 { return math.Ceil(float64(px) / float64(gtx.Metric.PxPerDp)) }
 			spec.safe = widget.SafeArea{Bottom: dp(t.size.Y + 2*inset), CornerRight: dp(t.size.X + 2*inset)}
 		}
-		v.want(spec, p.invalidate)
+		// The pool's room comes back on the system's clock, as the boots run.
+		v.want(spec, p.liveOptions(m), time.Now())
+		p.widgets.watch(v, m.Key)
 		if shot != nil && shot.err == nil && m.Widget.Height == 0 && shot.spec.width == width && v.told != shot.height {
-			// Kept for the bubble to open at it next time.
-			v.told = shot.height
+			// Kept for the bubble to open at it next time: in the window at
+			// once, in the store at most every widgetHeightEvery, as a widget
+			// alive may change it every frame.
 			if p.widgetHeights == nil {
 				p.widgetHeights = map[model.MessageKey]int{}
 			}
 			p.widgetHeights[m.Key] = shot.height
-			if s, ok := p.source.(model.WidgetStore); ok && m.Widget.Settled != shot.height && !m.Local() {
-				s.SetWidgetHeight(m.Key, shot.height)
+			if now := time.Now(); v.told == 0 || now.Sub(v.toldAt) >= widgetHeightEvery {
+				v.told, v.toldAt = shot.height, now
+				if s, ok := p.source.(model.WidgetStore); ok && m.Widget.Settled != shot.height && !m.Local() {
+					s.SetWidgetHeight(m.Key, shot.height)
+				}
+			} else {
+				gtx.Execute(op.InvalidateCmd{At: v.toldAt.Add(widgetHeightEvery)})
 			}
 		}
+	}
+	live := v.alive()
+	if live != nil && !p.measuring {
+		p.widgetInput(gtx, v, live)
+		p.widgetSeen(gtx, v, live, m, l)
 	}
 
 	// The widget fills the bubble, clipped by its corners.
@@ -451,6 +579,13 @@ func (p *chatPage) widgetLayout(gtx layout.Context, r *messageRow, m *model.Mess
 		fillRect(gtx, sc.SurfaceContainerHigh, size)
 	default:
 		p.paintWidget(gtx, v, shot, under.AsNRGBA())
+	}
+	if live != nil && !p.measuring {
+		// The widget's own area: what the pointer does over it is its.
+		area := clip.Rect{Max: size}.Push(gtx.Ops)
+		event.Op(gtx.Ops, v)
+		live.pointerCursor().Add(gtx.Ops)
+		area.Pop()
 	}
 	lift := 0
 	switch {

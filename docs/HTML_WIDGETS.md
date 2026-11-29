@@ -388,7 +388,7 @@ the history's scroll, swipe-to-reply and the menu), frames and timers
 while seen, pause off screen, destroy and re-create by scroll with a
 pool of warm instances, the resize anchor, text selection and copy,
 links and `copyText` with their confirmations, Web Storage per message,
-deleted with the message.
+deleted with the message. **Built** (2026-11-29): "Step 6 as built".
 
 **7. With the bot.** `chat_data` and `public_data` from the message and
 `updateMessageWidgetData`; `request()` through
@@ -1000,6 +1000,159 @@ and the history's harness, headless (Direct3D 11).
   `messageMediaUnsupported`, which still shows its caption alone, without
   the line widgets off show.
 
+## Step 6 as built: alive
+
+Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), tested with the
+history's harness, headless (Direct3D 11), against widget-sandbox v0.6.5.
+
+- **A widget seen is alive** (`ui/history_widget_live.go`, `widgetLive`):
+  its host (engine and validator), its renderer and its backend stay up
+  after its first state. Every call into them runs on a goroutine of the
+  widget's own, the driver's: the window hands it the pointer's events and
+  its display frames, and takes the display lists it painted (`state`),
+  never waiting on a module. The renderer is called from the driver (input,
+  `Tick`, `Paint`) and from the engine's goroutine (`Send`) under its own
+  lock. `pkg/widget` gained what a client's live widget needs (`live.go`):
+  `Hooks` (the renderer sent something, a frame asked for, an action, a
+  copy, a storage commit, the height, the anchor or a death changed),
+  `State`, `Deliver` (the renderer's answers to input and ticks acted on as
+  the answers to the host's own messages, on the engine's goroutine),
+  `AnswerFrame`, `SetVisible`, `Now`; a host with hooks records at most 32
+  of each list, and none of the batches, queries and listens, which a widget
+  alive sends for as long as it is seen.
+- **Input.** The widget's area in its bubble takes the pointer (press,
+  drag, release, cancel, and the mouse's hover and leave, its CSS cursor
+  shown) in CSS px and hands it to the driver, which gives it to the
+  renderer (`Pointer`, `Hover`) and what the renderer answers to the host.
+  The wheel is the history's: widgets get none, nor any key (sdk-v1.md
+  §5.5). The double click that reacts to a message stays off the widget:
+  its area is over the bubble's.
+- **The gesture policy.** On a primary press the driver reads the claim of
+  the renderer's `gesture` message and feeds `widget.GestureArbiter`
+  (Down, Move, Up, Cancel, and its hold's timer on the widget's clock). A
+  press the bubble takes is cancelled for the widget (`pointercancel`, no
+  click). The message menu, which takes right clicks over the whole history,
+  waits for the arbiter's word on a press over a widget, 150 ms at most
+  (`widgetMenuWait`): over `touch-action: none` the right click is the
+  widget's own `contextmenu` and no menu opens; elsewhere the menu opens
+  where it was pressed. A finger held over what claims nothing opens the
+  menu too (the client has no other long-press menu). A vertical drag of a
+  finger is the history's: Gio's list takes it, and the widget gets
+  `pointercancel`. A horizontal swipe the widget does not claim is the
+  bubble's, but this client has no swipe-to-reply: the widget's press is
+  only cancelled.
+- **Frames and timers.** `requestAnimationFrame` asks the window for a
+  frame (`Hooks.Frame`, then `invalidate`); at each display frame while the
+  widget is seen the window tells the driver, which answers the frame at the
+  widget's time (`AnswerFrame`), runs the renderer's `Tick` while it wants
+  them (CSS animations, transitions, Web Animations, coalesced moves) and at
+  `NextTickIn`, and paints when the document is dirty. Timers are the
+  engine's own. A widget not laid out in a frame is off screen
+  (`SetVisible(false)`): no frames, timers at 1 Hz, links refused; seen
+  again, the frame it asked for runs. Animations step 3 left where they
+  start play: the compat corpus's `css-animation` and `raf-animation`.
+- **Blur and filters** move with their content: the headless context the
+  pictures are drawn in is kept between pictures (`widgetGPU`, grown to the
+  largest asked for within 2 Mpx, let go 10 s after the last), and each
+  place a paint blurs (a slot: the how-manyth picture of the paint, of a
+  radius) draws the picture made last for it while its next is made, one
+  at a time a slot. A box under `filter: blur(4px)` moved every frame
+  (`TestWidgetBlurAnimates`): 105–111 states painted a second, 69–109
+  pictures made a second at 3.7–13 ms each (0.2–0.25 s in step 4, half of
+  it a new context), every frame drawn blurred, the blur a picture behind
+  the box. In the render test the four pictures of our effects widget took
+  57 ms with the context kept (1.8–2.2 s in step 4); the first ones of a
+  process still make the context, and make it again each time a larger
+  picture is asked for (1.05 s for those four). What is left: a picture is still a GPU frame, its pixels read
+  back and blurred on the CPU, so a large one (the bound is 1 Mpx) is tens
+  of ms and lags further; the blur in the frame is the fork's blur layer
+  made exact and placed (open question 11).
+- **The pool.** At most `maxLiveWidgets`, 8, are alive in the process,
+  every window's together (the sandbox's budget is one): 8 × 14.3 MB of the
+  256 MB budget for the engines and validators of the compat corpus, and
+  3.3 MB each for the renderers, outside it. A widget off screen is kept
+  warm (alive, hidden) for 30 s (`widgetWarmFor`), then let go; a widget
+  that needs a place takes that of the one longest off screen. With all 8
+  on screen, another shows its first state as step 5 drew it (booted and
+  let go), and tries again 2 s later. A widget let go and seen again boots
+  anew (95–210 ms), its last picture shown until its first state is drawn;
+  only its Web Storage is kept, as the SDK says. A row is made anew when it
+  comes back on screen; its widget is the page's, by message
+  (`pageWidgets.views`), and is kept with it. A boot that ends after its
+  page closed lets its widget go at once. A widget that stopped twice in
+  the process (a limit, its renderer) is not brought alive again (D22): its
+  first state, with the badge.
+- **Resize.** The bubble follows the height the renderer reports, within
+  50–600; the height kept in the cache (`SetWidgetHeight`) is told at most
+  every 2 s, as a widget alive may change it every frame. With
+  `setResizeAnchor('bottom')` the history keeps the bubble's bottom where it
+  is on screen: before the history is laid out, a widget on screen whose
+  height changed moves what is above it by the change (`beginWidgets`). At
+  the end of the history the history stays at its end (the newest messages
+  in view) whatever the anchor; a bubble off screen keeps what is on screen
+  in place, as any row does.
+- **Text.** A mouse drag over text a widget marks `user-select: text`
+  selects it in the renderer, which draws the selection; the history's copy
+  command copies it (`history.copy`), the message text's selection first.
+  A press on another widget drops the selection of the last. No touch
+  selection, nor a Copy in the menu for it.
+- **What leaves the bubble is decided in Go.** A link (`openLink`, a
+  tapped `<a href>`) is shown whole in the client's dialog of an external
+  link ("Open in external browser?") and opened only on Open; a Telegram link
+  (`openTelegramLink`) goes the way a tapped `t.me` link of a message goes;
+  one dialog at a time, what comes while one is shown is dropped. A copy
+  (`copyText`) is copied, and a toast shows its text ("Copied: …",
+  `history.widget_copied`). Beyond the engine's own gate (a trusted press
+  of the renderer's), each needs a press Go itself delivered and the
+  arbiter gave the widget: a mouse's from its pointerdown, a finger's from
+  its pointerup, one call a press, within 5 s, and taken back when the next
+  press begins. A renderer taken over that makes up trusted clicks gets
+  nothing out (`TestWidgetAliveInput`).
+- **Web Storage.** Per message, in its account's store: `localStorage` is
+  the message's (`model.Widget.LocalStorage`, in its payload in the cache,
+  written by `Cache.SetWidgetStorage` 1 s after a commit and at once when
+  the widget is hidden or let go), kept over the message Telegram sends
+  anew as the settled height is (`keepWidgetHeight`), and gone with the
+  message, whose payload a deletion drops (`TestWidgetStorageGoesWithMessage`),
+  with the chat's history and the cache cleared; `sessionStorage` in the
+  process's memory only. The quota is the SDK's (4 KB an area); the cache
+  takes at most 32 KB of JSON and UTF-8 only (a lone surrogate's WTF-8 is
+  refused). A widget booted anew reads both (`TestWidgetStorageKept`). A
+  forward is another message, with its own, empty storage.
+- **Measured** (the harness, headless; the window's frames laid out and
+  recorded, not drawn):
+
+  | What | Took |
+  |---|---|
+  | The renderer's paint of a state alive (`Paint`, `Size`), the compat corpus | 0.2–0.9 ms |
+  | `css-animation`, `raf-animation`: states drawn in 1.5 s | 228–245, at the harness's pace (a frame each 4 ms or so) |
+  | The window's frame with an animated widget, laid out and recorded (no GPU) | 0.3–1.4 ms |
+  | A blurred picture off the frame, the context kept | 3.7–13 ms (0.2–0.25 s in step 4) |
+  | Memory of a widget alive in the sandbox's budget | 11.3–11.7 MB for a small widget (`TestWidgetPoolBound`), 14.3 MB for the compat corpus (step 2); its renderer 3.3 MB more |
+  | Widgets alive at once | 8 at most: 90–94 MB of the budget with 8 small ones |
+- **Tests**: `TestWidgetAliveInput` (clicks reach the widget's handlers, a
+  link shown whole, a copy told, a selection for the copy command, a link
+  refused without a press Go delivered), `TestWidgetGestures` (a right click
+  over `touch-action: none` is the widget's menu, elsewhere the message
+  menu with the widget's press cancelled; a finger's vertical drag is the
+  history's scroll, a hold the menu), `TestWidgetPausesOffScreen`,
+  `TestWidgetPoolBound`, `TestWidgetStorageKept`, `TestWidgetBlurAnimates`;
+  `historycache`'s `TestWidgetStorageGoesWithMessage`; and
+  `TestCompatWidgetsAlive` (with `KOMARUGRAM_WIDGET_JS`): the compat
+  corpus's `calculator`, `tabs`, `stepper`, `quiz-buttons`, `notes-storage`
+  tapped over a grid of points, `drag` dragged, `clock`, `css-animation`,
+  `raf-animation` drawn for 1.5 s: each draws something new, with no error
+  in its console. The widgets' clock in the harness is the test's
+  (`harnessClock`), a frame's time a frame; the renderer's animations run
+  on the system's. They pass with `GOMAXPROCS=1` too.
+- **Not done here**: the bot's data and requests, polling, forwards (step
+  7); canvases and compositor layers (step 8); keys and focus (none, by the
+  SDK); a touch selection; swipe-to-reply (the client has none); the app in
+  the background: a window that draws no frames leaves its widgets seen, so
+  their frames stop but their timers run as on screen; the anchor kept with
+  the cached height (a widget booted anew reports its own); spare engines
+  booted ahead of a widget (the pool's warm widgets are hidden ones).
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -1041,6 +1194,7 @@ and the history's harness, headless (Direct3D 11).
    dependency to choose), or none.
 8. **Memory per widget** (after step 2): 14.3 MB with the validator, against
    Android's 6.3; 17 widgets fill the client's shared budget of 256 MB.
+   Step 6 keeps at most 8 alive (`maxLiveWidgets`), warm off screen for 30 s.
    Whether to have the source's hash checked in Go (a change to the shim and
    a rebuild of the module), a budget of the widgets' own, and how many to
    keep alive at once (step 6).
@@ -1059,6 +1213,9 @@ and the history's harness, headless (Direct3D 11).
     whole client looks. Not changed: the fork is a repository of its own.
 11. **Blur that moves** (for step 6): a filter or a backdrop over content
     that changes is drawn off the frame at each change, 0.2 s a picture.
+    Step 6 keeps the headless context (4–13 ms a picture) and draws a slot's
+    last picture while the next is made: no frame waits, the blur lags a
+    picture behind.
     The fork's blur layer, made to blur by any radius and to keep its place
     under a scale, would draw it in the frame.
 
@@ -1079,6 +1236,11 @@ and the history's harness, headless (Direct3D 11).
   read, not painted in step 3: the painter is step 4, which measures text
   with the client's shaper (`cmd/widget-render` still measures with the Go
   fonts).
+- Step 6 in a window, with a real mouse or a touch screen: driven in the
+  history's harness (Gio's router, the test's clock), headless, on Windows
+  only; not on Linux or macOS. Touch was given as events, not from a touch
+  screen. The 150 ms a right click waits for a widget's claim, and the menu
+  a finger's hold opens, were not tried by hand.
 - Step 5 in a window: drawn headless by the history's harness and the
   render test, not in the client's window with `-demo` by hand; on Windows
   only; a live account's widget messages (no account was used), nor the

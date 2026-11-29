@@ -70,6 +70,13 @@ type widgetPainter struct {
 	replaying bool
 	// What the paint may still do.
 	work, layers, blurs, replays, pixels int
+	// stale are the pictures of the slots the last paint drew, staleNext
+	// this paint's; slotN counts this paint's slots (widget_offscreen.go).
+	stale, staleNext map[string]*raster
+	slotN            int
+	// blurStats count the pictures a paint drew blurred: fresh, the last
+	// one of its slot while the next is made, or missing (drawn without).
+	blurStats struct{ fresh, stale, missing int }
 	// points are the points paths may still be made into.
 	points int
 
@@ -137,9 +144,11 @@ func (p *widgetPainter) paint(ops *op.Ops, shaper *text.Shaper, list litehtml.Di
 
 	t := op.Affine(p.root).Push(ops)
 	cl := clip.Outline{Path: p.rrectSpec(rrect{w: size.X, h: size.Y})}.Op().Push(ops)
+	p.slotN = 0
 	p.paintRange(0, len(list))
 	cl.Pop()
 	t.Pop()
+	p.endStale()
 	p.cache.endPaint()
 	p.ops, p.shaper, p.list = nil, nil, nil
 }
