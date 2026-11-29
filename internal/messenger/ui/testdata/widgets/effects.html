@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+body{margin:8px 12px}
+.cap{font-size:12px;line-height:16px;margin:8px 0 4px}
+.g{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:4px 6px}
+.b{width:60px;height:44px;border-radius:10px;background:#3366cc}
+.s1{box-shadow:0 3px 8px rgba(0,0,0,.4),0 0 0 3px #ee8833}
+.s2{box-shadow:inset 0 0 10px 3px rgba(0,0,0,.55)}
+.s3{border-radius:50%/35%;box-shadow:8px 6px 0 -4px #33aa33}
+.s4{background:transparent;border:2px solid #cc3333;box-shadow:0 0 12px #cc3333}
+.f{width:44px;height:44px;border-radius:8px;background:linear-gradient(135deg,#cc3333,#ee8833 50%,#3366cc)}
+.f1{filter:brightness(1.5)}
+.f2{filter:brightness(.5)}
+.f3{filter:blur(3px)}
+.f4{filter:blur(1px) brightness(1.3)}
+.f5{filter:drop-shadow(3px 4px 2px rgba(0,0,0,.6))}
+.f6{filter:drop-shadow(4px 4px 0 #33aa33)}
+.o{position:relative;width:76px;height:44px;opacity:.5}
+.o i{position:absolute;top:2px;width:40px;height:40px;border-radius:50%}
+.t1{transform:rotate(-12deg) scale(1.15);background:#33aa33;color:#fff;padding:4px 8px;border-radius:6px;font-weight:600}
+.t2{transform:skewX(-18deg);background:#ee8833;color:#fff;padding:4px 8px}
+.t3{transform:scale(1.6);transform-origin:left center;font-size:10px}
+.bd{position:relative;height:84px;margin-top:4px;border-radius:12px;background:repeating-linear-gradient(45deg,#cc3333 0 8px,#ffffff 8px 16px)}
+.bd p{position:absolute;left:24px;top:16px;margin:0;width:180px;height:52px;border-radius:14px;backdrop-filter:blur(5px) brightness(1.2);background:rgba(255,255,255,.35);color:#111;font-weight:600;line-height:52px;text-align:center}
+</style>
+</head>
+<body>
+<div class="cap">Shadows: two at once, inset, spread below zero on an ellipse, a glow</div>
+<div class="g"><div class="b s1"></div><div class="b s2"></div><div class="b s3"></div><div class="b s4"></div></div>
+<div class="cap">Filters: brightness up and down, blur, blur with brightness, drop shadows soft and hard</div>
+<div class="g"><div class="f f1"></div><div class="f f2"></div><div class="f f3"></div><div class="f f4"></div><div class="f f5"></div><div class="f f6"></div></div>
+<div class="cap">Opacity over a group: the circles' overlap no darker; transforms with text</div>
+<div class="g"><div class="o"><i style="left:0;background:#cc3333"></i><i style="left:34px;background:#3366cc"></i></div><span class="t1">rotated</span><span class="t2">skewed</span><span class="t3">scaled ×1.6</span></div>
+<div class="cap">Backdrop: the stripes blurred and brightened under the plate</div>
+<div class="bd"><p>backdrop-filter</p></div>
+</body>
+</html>

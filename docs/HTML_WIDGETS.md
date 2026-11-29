@@ -2,10 +2,12 @@
 
 Status: research and plan, 2026-11-16; step 1 of the plan, `pkg/quickjs`,
 is built ("Step 1 as built"); step 2, `pkg/widget`, the sandbox (2026-11-29,
-"Step 2 as built"); and step 3, `pkg/litehtml`, the renderer, which lays
+"Step 2 as built"); step 3, `pkg/litehtml`, the renderer, which lays
 out what step 2's validator passes and answers the script's layout
-queries ("Step 3 as built", 2026-11-29). Nothing of this is in the client
-yet: the messenger imports none of it.
+queries ("Step 3 as built", 2026-11-29); and step 4, the painter, which
+draws the renderer's display list with Gio, its text measured by the
+client's shaper ("Step 4 as built", 2026-11-29). Nothing of this is in the
+history yet: a widget is drawn in a render test only.
 It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
 `komarugram-go-plugins` checkout), which was made from a macOS beta before
 Telegram released the feature. Plugins are not part of this plan.
@@ -369,6 +371,7 @@ widgets of our own and the conformance set's visual widgets, looked at
 beside their reference pictures. What Gio lacks is found here: radial and
 conic gradients, blur (shadows, `filter`, `backdrop-filter`); drawn on the
 CPU into a cached image first, in Gio's fork if it shows in frames.
+**Built** (2026-11-29): "Step 4 as built".
 
 **5. In the history, static.** `model` gets the widget media; `tgstore`
 reads `messageMediaWidget` and inflates the payload; `historycache` keeps
@@ -704,6 +707,181 @@ repository, in `komarugram-widgets-research` on that machine.
   of QuickJS" (its commits `fbdd619`, `5916b24`; read as commit messages
   only); widget-sandbox's other clients were not looked at.
 
+## Step 4 as built: the painter
+
+Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS), Gio's fork at
+`11c4ff426899`, drawn by its Direct3D 11 renderer, headless.
+
+- **What it is.** `widgetPainter` (`internal/messenger/ui/widget_paint.go`)
+  draws a display list of `pkg/litehtml` into Gio's ops, at a scale of
+  device pixels to the CSS px, clipped to the widget; `widgetBackend`
+  (`widget_backend.go`) is the renderer's `litehtml.Backend`. The bubble of
+  step 5 keeps what a paint recorded (an `op.CallOp`) while the display
+  list is the same: a frame then costs the GPU's drawing only.
+- **Text in the client's fonts.** A font is the CSS family list as a Gio
+  typeface: the generic families and the names of the platforms' system
+  fonts (`-apple-system`, `system-ui`, `sans-serif`, Roboto, Inter,
+  Helvetica, Segoe UI, Arial) are the client's text typeface, `monospace`
+  and its kind the client's code typeface, `serif` the system's, and the
+  client's text comes last, as Telegram Desktop's backend resolves them
+  (`qt_backend.cpp`); a family named otherwise is tried first, though
+  profile 1's validator drops named families anyway (`13-out-of-profile`).
+  Emoji come from the client's emoji (its pack's pictures, or the emoji
+  font). Font features (`tnum`…) are not Gio's, and are left out.
+  `defaults.NewShaper` and `defaults.Typefaces` (new in `gio-mw`, what a
+  theme makes its shaper and typefaces of) make one shaper for all
+  widgets' backends, under a lock, anew when the fonts change; text is
+  measured with it at the size it is drawn at (the size times the dpr),
+  one line, spaces kept at their widths (`DisableSpaceTrim`: twidget
+  measures words and the spaces between them apart). The window's shaper,
+  made the same way, draws it: the same glyphs at the same advances (a ZWJ
+  sequence the system's emoji font lacks measures and draws alike, three
+  glyphs at 18.78 px). A font's metrics are its glyphs': ascent and
+  descent of "0", its advance the `ch`, the top of "x"; Gio tells no line
+  gap, so a line is ascent and descent. Text is shaped between 8 and 512
+  pixels and scaled past them: Gio keeps a glyph's size in 10 bits, and
+  panics past it, and rounds it to 1/64 of a pixel.
+- **Images** as the client decodes a stranger's picture (chatmedia): a
+  `data:` URL, base64 or percent-encoded, of a PNG, JPEG, GIF (its first
+  frame) or WebP by Go's decoders, at most 1024 pixels a side and 4 Mpx a
+  widget together; a decoder's panic is reported and the picture not
+  shown. SVG, BMP and ICO are not pictures here (the renderer shows its
+  placeholder, as the reference does).
+- **What is drawn how:**
+
+  | Command | Drawn with |
+  |---|---|
+  | `FillRect`, `StrokeRect`, ellipses | Gio paths: rounded rectangles of elliptic corners (their radii fitted as CSS fits them), a stroke as the ring between two |
+  | `Text` | the shaper's outlines (`Shape`) and its colour glyphs and emoji pictures (`Bitmaps`), on the baseline given |
+  | `Image` | the decoded picture, scaled into its box, in the clip and radii of its background |
+  | `Linear` | a strip of its colours on the CPU, a texel a device pixel along the gradient's line, stretched across it |
+  | `Radial`, `Conic` | on the CPU, a pixel a device pixel |
+  | `ClipPush` | a Gio clip: a rounded rectangle, or a clip path |
+  | `Path` (SVG) | a fill by the non-zero rule as Gio's path; by the even-odd rule, its subpaths turned so that the non-zero rule fills the same (rings, holes), or on the CPU when a subpath crosses itself (a star); a stroke as polygons of its lines, joins (miter, round, bevel), caps and dashes, which Gio's strokes have none of; gradients, focal radial ones too, on the CPU |
+  | `GroupPush` | its transform; its opacity as a Gio opacity layer, or in its colours when it holds one shape alone |
+  | `Shadow` | on the CPU: the rounded rectangle's coverage, a Gaussian of half the blur radius as three box blurs, the box cut out of an outer shadow, an inset one inside its box |
+  | `FilterPush` | colour functions in the colours drawn and the pictures' pixels; a blur, and a drop shadow's, off the frame (below) |
+  | `Backdrop` | what was drawn under it, on the bubble's colour, drawn again through the filter: off the frame when it blurs |
+
+  Rasters made on the CPU are kept with the painter while the last two
+  paints drew them (at most 6 Mpx), so that a paint again makes none.
+- **Blur off the frame.** What a filter, a drop shadow or a backdrop
+  filter blurs is anything the widget draws, text included. That part of
+  the display list is recorded on its own, drawn by the GPU off the frame
+  (`renderSnapshot` on a goroutine, as the client draws its avatars and
+  the messages that leave), blurred on the CPU as a browser blurs
+  (premultiplied sRGB, the outside transparent), and kept; the painter's
+  `invalidate` is called for the widget to be painted again. Until then a
+  filter's contents are drawn without the blur, and a blurred shadow or a
+  backdrop not at all. The fork's blur layer (`paint.PushBlur`, the
+  composer's) was tried first and dropped: it halves its picture by whole
+  powers of two, so at the radii of CSS (3 px, 5 px) a square came out in
+  blocks of four pixels, and under the painter's scale it was drawn beside
+  its place, the sharp square showing through. Making it fit would be a
+  change of the fork.
+- **Gio's colours, two findings.** Gio decodes an image's texels from sRGB
+  channel by channel, premultiplied as they are, so a texel that is not
+  opaque comes out darker than it is: the white fade of `02`, white at
+  60%, was grey. The painter writes every raster, and rewrites the
+  widget's pictures, as the sRGB of linear light times alpha, which Gio
+  decodes right (and `photoedit.Straighten` reads back). The client's other
+  pictures (the translucent edges of stickers, emoji, avatars) have the
+  same fault; not changed here. And Gio blends in linear light where a
+  browser blends sRGB: black at 35% over white is `#d4d4d4` in Gio and
+  `#a6a6a6` in a browser, so shadows, scrims and the theme's translucent
+  buttons came out pale, and light ones over dark too bright. `blendFix`
+  (`widget_raster.go`) gives Gio, for each translucent colour and raster
+  texel, a colour and an alpha that it blends into what a browser blends
+  over the bubble's colour: there it is exact (the 50% blue square of `01`
+  is (153, 178, 229) as in the reference, the dark theme's buttons of
+  `14` to a unit), and for a dark colour over anything (a shadow over a
+  card). Over other colours it is closer than Gio's own, not the same; an
+  opacity layer of two shapes or more, the pictures and the edges Gio
+  smooths blend as Gio does.
+- **A display list is a stranger's.** Beyond what `pkg/litehtml` checks:
+  4·n + 1024 commands drawn a paint, replays included; 64 opacity layers,
+  past them a group's opacity goes into its colours; 16 pictures asked off
+  the frame and 8 parts drawn again (drop shadows, backdrops), none inside
+  another; a transform past 2²⁰ device pixels to the CSS px, or one that
+  flattens, draws nothing; a raster is of the device pixels it covers
+  within the widget, at most 1 Mpx and 4096 a side, and coarser for a
+  blur past 16 pixels, 8 Mpx of them made a paint; a path's lines at most
+  2¹⁸ points and a paint's 2²⁰; a dash pattern of more than 2¹⁴ dashes is
+  drawn without its gaps; an even-odd path of more than 2048 points is
+  taken not to cross itself. `TestWidgetPainterHostileLists` paints lists
+  at those bounds (1024 groups that scale, filters with shadows nested
+  1024 deep, 1000 backdrops, shadows and gradients 2²⁴ px wide, 4096 stops,
+  a dashed stroke of 2²⁴ px, 64 KB of text in a font of 2¹⁴ px): no
+  panic, at most 0.13 s for a paint of the worst (1024 clips of paths of
+  2000 points).
+- **Found in step 3**: `pkg/litehtml` refused a gradient whose stops lie
+  outside 0–1, which twidget sends for a stop placed past the gradient's
+  end and for every repeating gradient it unrolls, and ended the renderer:
+  `02-colours-gradients` and `05-transforms-effects-b` failed. Stops are
+  now any offset within `MaxCoord`, in order, at most 4096 (twidget's
+  `max_repeated_color_points`; was 1024).
+- **The render test**, `WIDGET_PNG_DIR` (in `cmd/render-all` as `widgets`):
+  each of the conformance set's 17 visual widgets, booted through
+  `pkg/widget` and `pkg/litehtml` as step 5 will (the theme's default
+  palette, its header's safe area, 0.4 s after its load), at the
+  reference width of 390 CSS px at 2 device pixels to one, light and dark,
+  beside its reference picture (Chromium's, `refs/visual`, light, and dark
+  where there is one); and four widgets of ours for what the set leaves
+  out (`testdata/widgets`: scripts and emoji, shadows, filters, opacity
+  over a group, transforms of text, a backdrop with brightness, gradients
+  CSS and SVG, joins, caps, dashes, even-odd fills, PNG with alpha, JPEG,
+  GIF, a picture past 1024 px). Without `KOMARUGRAM_WIDGET_JS`, ours
+  only. It writes the timings beside the PNGs.
+- **What still differs from the references**, by widget:
+  - The fonts are the client's, not macOS's: on this machine without Noto
+    Sans the Go fonts for text and Courier New for code, wider than SF Pro,
+    so lines break elsewhere (`01`, `03`, `04`, everywhere). The structure
+    (weights, alignment, letter spacing, decorations, direction, Arabic
+    joined, the line clamp) is the reference's. Windows' emoji font has no
+    flags (letters, as in the client) and draws a family it lacks as
+    people overlapping (`03b`, ours); with the client's emoji pack both
+    are pictures. Korean and Hindi show as boxes here: no font of the
+    client's shaper has them on this machine.
+  - Translucency over other than the bubble's colour: the blue square of
+    `01` over red is (121, 105, 184) against (128, 76, 127); the disabled
+    button of `14` (an opacity layer) is a little lighter; pictures'
+    translucent edges and smoothed edges are Gio's.
+  - `02`: the tiled image under the fade is a broken PNG (its zlib
+    checksum wrong, 1219 bytes of the 1220 its rows take, row filters of
+    51), which Chromium draws and Go's decoder refuses: nothing is drawn.
+  - twidget's, not the painter's (its display list says so, and its own
+    web painter draws the same): a wavy underline is a straight one
+    (`03a`); a gradient of `background-size` is one gradient over the box,
+    not tiles (our checkerboard); in text of 15 px, `sup` sits 17.5 px up
+    and `sub` 8.5 px down, where CSS puts them 5.6 px and 2.8 px (ours,
+    the same with the Go fonts of `cmd/widget-render`).
+  - Canvases are empty (`08a`, `08b`): step 8.
+  - Animations are drawn where they start (`06`, `07`): the renderer's
+    frames are step 6.
+  - The time over the corner (`17`) is the client's, step 5; the widget's
+    band and corner are the reference's.
+  - Pictures scaled up are smoothed a little more than Chromium's (the seam
+    of `10`'s object-fit).
+- **Timings for a frame** (the 23 widgets, light and dark; Go's clock
+  ticks coarsely on Windows, so a time of one record is to 0.5 ms):
+
+  | What | Took |
+  |---|---|
+  | The display list, twidget's paint | 0.5–2 ms (10 ms the animations of `06`) |
+  | Recorded into Gio's ops, the first time: text shaped, rasters made | 0.5–30 ms; 150 ms when the fonts of a script are first loaded (`03b`'s Hebrew, Arabic and emoji) |
+  | Recorded again, the rasters and the shaper's caches kept (mean of ten) | 0.05–0.5 ms |
+  | The GPU's frame of it, the first (textures and glyphs uploaded) | 11–42 ms |
+  | The GPU's frame after (headless, its pixels read back) | 1.6–4.9 ms |
+  | A picture off the frame: a blur, a drop shadow, a backdrop | 0.2–0.25 s, of which about 0.12 s the headless GPU context and 1–60 ms the blur; one at a time (`snapshots`), the four of our effects widget 1.8–2.2 s |
+
+  A filter that blurs moving content (step 6) would be drawn off the frame
+  at every change: 0.2 s a picture is too slow for it. The way for that is
+  the fork's blur layer made exact and placed (above), or a headless
+  context kept between pictures.
+- **Not done here**: canvases (step 8), compositor layers and damage (the
+  whole list is drawn), frames and input (step 6), the time over the
+  corner and the bubble (step 5).
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -747,6 +925,19 @@ repository, in `komarugram-widgets-research` on that machine.
    host's time. The thread's CPU time, as Telegram's clients measure it,
    needs the engine's goroutine locked to its thread and a call of each
    system's (`GetThreadTimes`, `CLOCK_THREAD_CPUTIME_ID`).
+10. **Gio's colours** (after step 4): Gio decodes an image's translucent
+    texels wrong (premultiplied sRGB decoded channel by channel), which the
+    painter works around for its own pictures and the client's other
+    pictures still show; and it blends in linear light where browsers, and
+    so Telegram's other clients, blend sRGB, which `blendFix` makes up for
+    over the bubble only. Both are the fork's to change for good (texels
+    written as linear light times alpha when an image is uploaded; a layer
+    that blends in sRGB for a widget), and the second would change how the
+    whole client looks. Not changed: the fork is a repository of its own.
+11. **Blur that moves** (for step 6): a filter or a backdrop over content
+    that changes is drawn off the frame at each change, 0.2 s a picture.
+    The fork's blur layer, made to blur by any radius and to keep its place
+    under a scale, would draw it in the frame.
 
 ## Not verified
 
@@ -762,9 +953,15 @@ repository, in `komarugram-widgets-research` on that machine.
 - `pkg/litehtml` on Linux, macOS and arm64: Go and wazero only,
   cross-built for them, run on Windows amd64 only; nor in wazero's
   interpreter (`sandbox.Interpret`). Its display lists were checked and
-  read, not painted: the painter is step 4. Text was measured with fixed
-  metrics in the tests and with the Go fonts in `cmd/widget-render`, not
-  with the client's shaper.
+  read, not painted in step 3: the painter is step 4, which measures text
+  with the client's shaper (`cmd/widget-render` still measures with the Go
+  fonts).
+- The painter (step 4) on Linux, macOS and arm64, and by Gio's other GPU
+  renderers (OpenGL, Vulkan, Metal): drawn headless by Direct3D 11 on
+  Windows only, never in a window; nor with an emoji pack of pictures
+  (the system's emoji font drew them), nor with a font file of the user's.
+  The pictures drawn off the frame rely on `renderSnapshot`, which on EGL
+  contexts runs one at a time.
 - The counter in a global as a stop from outside (decided against).
 - `pkg/quickjs` on macOS and arm64: it is Go and wazero only, cross-built
   for them; run on Linux amd64, and on Windows amd64 with step 2. The

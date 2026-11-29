@@ -58,8 +58,10 @@ const (
 	MaxText = 64 << 10
 	// MaxPathPoints bounds the coordinates of one path.
 	MaxPathPoints = 1 << 20
-	// MaxStops bounds the stops of a gradient.
-	MaxStops = 1024
+	// MaxStops bounds the stops of a gradient: a repeating gradient is
+	// unrolled into at most 4096 (twidget's max_repeated_color_points, what
+	// Android's painter takes).
+	MaxStops = 4096
 	// MaxFilters bounds the functions of one filter.
 	MaxFilters = 64
 	// MaxDashes bounds the dash pattern of a stroke.
@@ -90,7 +92,9 @@ func (p Point) MarshalJSON() ([]byte, error) { return json.Marshal([2]float32{p.
 // square corners.
 type Radii [8]float32
 
-// Stop is a colour of a gradient at Offset, from 0 to 1.
+// Stop is a colour of a gradient at Offset, 0 at its start and 1 at its
+// end. Offsets go in order, and may lie outside [0, 1]: a gradient's stops
+// placed past its ends, a repeating gradient unrolled over the box.
 type Stop struct {
 	Offset float32
 	Color  Color
@@ -488,7 +492,7 @@ func stops(v []float64) ([]Stop, error) {
 	s := make([]Stop, len(v)/2)
 	for i := range s {
 		off, c := v[2*i], v[2*i+1]
-		if !(off >= 0 && off <= 1) || !(c >= 0 && c <= math.MaxUint32) || c != math.Trunc(c) {
+		if !(off >= -MaxCoord && off <= MaxCoord) || !(c >= 0 && c <= math.MaxUint32) || c != math.Trunc(c) {
 			return nil, listError("a stop of %v, %v", off, c)
 		}
 		s[i] = Stop{Offset: float32(off), Color: argb(uint32(c))}

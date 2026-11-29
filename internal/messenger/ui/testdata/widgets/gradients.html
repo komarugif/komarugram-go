@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+body{margin:8px 12px}
+.cap{font-size:12px;line-height:16px;margin:8px 0 4px}
+.g{display:flex;flex-wrap:wrap;gap:10px}
+.x{width:84px;height:56px;border-radius:8px}
+.a{background:linear-gradient(90deg,#cc3333,transparent)}
+.b{background:repeating-radial-gradient(circle at 30% 40%,#3366cc 0 5px,#ffffff 5px 10px)}
+.c{background:conic-gradient(from 45deg,#cc3333,#ee8833,#33aa33,#3366cc,#cc3333);border-radius:50%;width:56px}
+.d{background:radial-gradient(ellipse farthest-corner at 20% 20%,#ffffff,#3366cc 60%,#112244)}
+.e{background:linear-gradient(135deg,#ee8833 0 30%,#33aa33 30% 60%,#3366cc 60%)}
+.f{background:repeating-conic-gradient(#bbbbbb 0 25%,#ffffff 0 50%) 0 0/16px 16px}
+.h{background:linear-gradient(to bottom right,rgba(51,102,204,.9),rgba(204,51,51,.2)),linear-gradient(#ffffff,#ffffff)}
+svg{display:block}
+</style>
+</head>
+<body>
+<div class="cap">CSS: to transparent, repeating radial, conic, ellipse, hard stops, a checkerboard, two layers</div>
+<div class="g"><div class="x a"></div><div class="x b"></div><div class="x c"></div><div class="x d"></div><div class="x e"></div><div class="x f"></div><div class="x h"></div></div>
+<div class="cap">SVG: gradients, a focal radial gradient, even-odd fills, joins, caps and dashes</div>
+<svg width="360" height="150" viewBox="0 0 360 150">
+<defs>
+<linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ee8833"/><stop offset="1" stop-color="#3366cc"/></linearGradient>
+<radialGradient id="rg" cx="0.5" cy="0.5" r="0.5" fx="0.3" fy="0.3"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#33aa33"/></radialGradient>
+</defs>
+<rect x="4" y="4" width="64" height="44" rx="8" fill="url(#lg)"/>
+<circle cx="104" cy="26" r="22" fill="url(#rg)"/>
+<path d="M160 4 L172 40 L140 18 L180 18 L148 40 Z" fill="#cc3333" fill-rule="evenodd"/>
+<path d="M216 4 a22 22 0 1 0 0.1 0 Z M216 14 a12 12 0 1 1 -0.1 0 Z" fill="#3366cc" fill-rule="evenodd"/>
+<path d="M256 6 h40 v40 h-40 Z M266 16 v20 h20 v-20 Z" fill="#ee8833" fill-rule="evenodd"/>
+<polyline points="8,120 28,72 48,120" fill="none" stroke="#3366cc" stroke-width="9" stroke-linejoin="miter"/>
+<polyline points="68,120 88,72 108,120" fill="none" stroke="#3366cc" stroke-width="9" stroke-linejoin="round"/>
+<polyline points="128,120 148,72 168,120" fill="none" stroke="#3366cc" stroke-width="9" stroke-linejoin="bevel"/>
+<line x1="190" y1="78" x2="250" y2="78" stroke="#cc3333" stroke-width="10" stroke-linecap="butt"/>
+<line x1="190" y1="100" x2="250" y2="100" stroke="#cc3333" stroke-width="10" stroke-linecap="round"/>
+<line x1="190" y1="122" x2="250" y2="122" stroke="#cc3333" stroke-width="10" stroke-linecap="square"/>
+<circle cx="306" cy="100" r="34" fill="none" stroke="#33aa33" stroke-width="5" stroke-dasharray="10 6" stroke-linecap="round"/>
+<path d="M290 98 q16 -26 32 0 t32 0" fill="none" stroke="#111111" stroke-width="2" stroke-dasharray="4 3"/>
+</svg>
+</body>
+</html>

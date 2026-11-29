@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+body{margin:8px 12px}
+.cap{font-size:12px;line-height:16px;margin:8px 0 4px}
+.g{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+img{display:block}
+.r{border-radius:50%}
+.c{width:96px;height:48px;object-fit:cover;border-radius:10px}
+.gr{filter:brightness(.5)}
+.ds{filter:drop-shadow(4px 4px 3px rgba(0,0,0,.55))}
+.op{opacity:.4}
+.bg{width:120px;height:56px;border-radius:10px;background:url({{ring}}) 0 0/28px 28px repeat}
+.cv{width:120px;height:56px;border-radius:10px;background:#eeeeee url({{photo}}) center/cover no-repeat}
+.px{width:64px;height:64px;image-rendering:auto}
+</style>
+</head>
+<body>
+<div class="cap">PNG with alpha: as it is, darkened, with a drop shadow, at 0.4</div>
+<div class="g"><img src="{{ring}}" width="56" height="56"><img class="gr" src="{{ring}}" width="56" height="56"><img class="ds" src="{{ring}}" width="56" height="56"><img class="op" src="{{ring}}" width="56" height="56"></div>
+<div class="cap">JPEG: round, cover in a box; GIF, its first frame, scaled up</div>
+<div class="g"><img class="r" src="{{photo}}" width="56" height="56"><img class="c" src="{{photo}}"><img class="px" src="{{anim}}"></div>
+<div class="cap">Backgrounds: a tiled PNG, a JPEG to cover; an image over 1024 px is not shown</div>
+<div class="g"><div class="bg"></div><div class="cv"></div><img src="{{wide}}" width="60" height="20" alt="refused"></div>
+</body>
+</html>

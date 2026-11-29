@@ -285,7 +285,7 @@ func TestDisplayListChecks(t *testing.T) {
 		{"a short rectangle", `[{"k":0,"r":[0,0,1],"c":1}]`},
 		{"a path's points short", `[{"k":11,"p":{"o":[0,1],"v":[0,0,1]}}]`},
 		{"a path step unknown", `[{"k":11,"p":{"o":[9],"v":[]}}]`},
-		{"a stop past 1", `[{"k":6,"r":[0,0,1,1],"a":[0,0,1,1],"s":[1.5,0]}]`},
+		{"a stop too far", `[{"k":6,"r":[0,0,1,1],"a":[0,0,1,1],"s":[1e30,0]}]`},
 		{"a colour past 32 bits", `[{"k":0,"r":[0,0,1,1],"c":4294967296}]`},
 		{"an opacity past 1", `[{"k":12,"r":[0,0,1,1],"m":[1,0,0,1,0,0],"o":2},{"k":13}]`},
 		{"no such command", `[{"k":99}]`},
