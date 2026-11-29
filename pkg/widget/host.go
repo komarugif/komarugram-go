@@ -12,6 +12,8 @@ import (
 
 // Layout answers the layout queries of a widget's script, cleaned by the
 // validator: a renderer's place. binary is the image data of getImageData.
+// A Layout that is a Renderer as well is given what the widget makes, and
+// answers from it.
 type Layout interface {
 	Answer(query string) (answer string, binary []byte)
 }
@@ -92,6 +94,11 @@ type Record struct {
 	FrameRequests                 int
 	Nodes                         int
 	Loaded                        bool
+	// Height is the widget's as its Renderer last told it, within the
+	// bubble's 50–600; 0 without a Renderer. Rendered is how many messages
+	// the Renderer was sent.
+	Height   float64
+	Rendered int
 	// Died is why the widget stopped, "" while it runs.
 	Died  string
 	Stats Stats
@@ -121,17 +128,24 @@ func (r *Record) HasDiag(kind string) bool {
 	return false
 }
 
-// Host runs a widget without a renderer, as widget-sandbox's harness does:
-// its Engine, its Validator, and a Layout for the script's queries. Every
-// batch of the script goes through the validator, the widget stops when the
-// validator says so, and the Record keeps what a renderer would have been
-// given, the first thousand of each kind. For tests and tools: the client's
-// own host will keep what it needs. Its callbacks run on the engine's
-// goroutine.
+// Host runs a widget as widget-sandbox's harness does: its Engine, its
+// Validator, and a Layout for the script's queries, which lays the widget
+// out when it is a Renderer. Every batch of the script goes through the
+// validator, the widget stops when the validator says so, and the Record
+// keeps what a renderer is given, the first thousand of each kind. For
+// tests and tools: the client's own host will keep what it needs. Its
+// callbacks run on the engine's goroutine.
 type Host struct {
 	engine    *Engine
 	validator *Validator
 	layout    Layout
+	// renderer is layout when it is a Renderer; what follows is for it,
+	// read and changed on the engine's goroutine (or before it runs).
+	renderer Renderer
+	cfg      Config
+	qid      int
+	viewport [3]float64
+	compat   bool
 
 	// OnRequest is the client's side of a request: respond now or later,
 	// once. Nil handles none: the widget gets NOT_ALLOWED. Set it before
@@ -144,6 +158,8 @@ type Host struct {
 	rec      Record
 	changed  *sync.Cond
 	gestures gestureCounter
+	// rendererDead is a Renderer that failed: it is sent nothing more.
+	rendererDead bool
 }
 
 // NewHost makes the host of a widget's HTML; layout nil is CannedLayout.
@@ -153,12 +169,15 @@ func (rt *Runtime) NewHost(ctx context.Context, html string, cfg Config, layout 
 		layout = CannedLayout{}
 	}
 	h := &Host{layout: layout}
+	h.renderer, _ = layout.(Renderer)
 	h.changed = sync.NewCond(&h.mu)
 	theme := "light"
 	if cfg.Theme == "dark" {
 		theme = "dark"
 	}
 	cfg.Theme = theme
+	h.cfg, h.compat = cfg, cfg.Compat
+	h.viewport = [3]float64{cfg.Width, cfg.Height, cfg.DPR}
 	v, err := rt.NewValidator(ctx, theme, !cfg.Compat, func(kind, detail string) { h.diag("validator:"+kind, detail) })
 	if err != nil {
 		return nil, err
@@ -171,8 +190,12 @@ func (rt *Runtime) NewHost(ctx context.Context, html string, cfg Config, layout 
 // Engine is the host's engine, for its inputs.
 func (h *Host) Engine() *Engine { return h.engine }
 
-// Start boots the widget.
-func (h *Host) Start() { h.engine.Start() }
+// Start boots the widget, once its Renderer, if it has one, has the theme,
+// the safe area and the policy.
+func (h *Host) Start() {
+	h.startRenderer(h.cfg)
+	h.engine.Start()
+}
 
 // Close stops the widget and lets it go, its validator after its engine.
 func (h *Host) Close() {
@@ -285,8 +308,10 @@ func (h *Host) SetTheme(scheme string, params map[string]string) {
 		scheme = "light"
 	}
 	h.engine.post(func() {
+		h.render(h.engine, themeMessage(scheme, params), 0)
 		if ops := h.validator.SetTheme(scheme); ops != "[]" {
 			h.update(func(r *Record) { r.Ops = appendBounded(r.Ops, ops) })
+			h.render(h.engine, `{"type":"ops","ops":`+ops+`}`, 0)
 		}
 		h.engine.Theme(scheme, params)
 	})
@@ -313,6 +338,9 @@ func (d *delegate) Ops(e *Engine, ops string) string {
 		}
 		r.Nodes = nodes
 	})
+	if clean != "[]" {
+		h.render(e, `{"type":"ops","ops":`+clean+`}`, 0)
+	}
 	return ""
 }
 
@@ -334,7 +362,15 @@ func (d *delegate) Query(e *Engine, q string) (string, []byte) {
 		parsed.set("query", str(rewritten))
 		clean = parsed.String()
 	}
-	return h.layout.Answer(clean)
+	if h.renderer == nil {
+		return h.layout.Answer(clean)
+	}
+	h.qid++
+	result, binary, ok := h.render(e, `{"type":"query","qid":`+strconv.Itoa(h.qid)+`,"query":`+clean+`}`, h.qid)
+	if !ok {
+		return `{"error":"dead"}`, nil
+	}
+	return result, binary
 }
 
 func (d *delegate) Listen(e *Engine, types string) {
@@ -342,6 +378,7 @@ func (d *delegate) Listen(e *Engine, types string) {
 	clean, took := h.validator.ValidateListen(types)
 	e.chargeValidator(took)
 	h.update(func(r *Record) { r.Listen = appendBounded(r.Listen, clean) })
+	h.render(e, `{"type":"listen","types":`+clean+`}`, 0)
 }
 
 func (d *delegate) PreventDefault(e *Engine, keys string) {
@@ -349,6 +386,7 @@ func (d *delegate) PreventDefault(e *Engine, keys string) {
 	clean, took := h.validator.ValidatePreventDefault(keys)
 	e.chargeValidator(took)
 	h.update(func(r *Record) { r.PreventDefault = appendBounded(r.PreventDefault, clean) })
+	h.render(e, `{"type":"preventDefault","keys":`+clean+`}`, 0)
 }
 
 func (d *delegate) Anim(e *Engine, anims string) {
@@ -357,6 +395,9 @@ func (d *delegate) Anim(e *Engine, anims string) {
 	e.chargeValidator(took)
 	if clean != "[]" {
 		h.update(func(r *Record) { r.Anims = appendBounded(r.Anims, clean) })
+		// now is the widget's clock: the renderer maps the animations' start
+		// times onto its own by it.
+		h.render(e, `{"type":"anim","now":`+jsonNumberText(e.now())+`,"anims":`+clean+`}`, 0)
 	}
 }
 
@@ -432,13 +473,17 @@ func (d *delegate) Stats(_ *Engine, s Stats) {
 	h.update(func(r *Record) { r.Stats = s })
 }
 
-func (d *delegate) Died(_ *Engine, reason string) {
+func (d *delegate) Died(e *Engine, reason string) {
 	h := (*Host)(d)
 	h.update(func(r *Record) {
 		if r.Died == "" {
 			r.Died = reason
 		}
 	})
+	// The renderer keeps its last render, as a stopped widget's.
+	if reason != "terminated" {
+		h.render(e, `{"type":"frozen","reason":"Widget stopped","fatal":true}`, 0)
+	}
 }
 
 // gestureCounter numbers the presses of the user: every event of one

@@ -2,9 +2,10 @@
 
 Status: research and plan, 2026-11-16; step 1 of the plan, `pkg/quickjs`,
 is built ("Step 1 as built"); step 2, `pkg/widget`, the sandbox (2026-11-29,
-"Step 2 as built"); and step 3, `pkg/litehtml`, the renderer ("Step 3 as
-built", 2026-11-29). Nothing of this is in the client yet: the messenger
-imports none of it.
+"Step 2 as built"); and step 3, `pkg/litehtml`, the renderer, which lays
+out what step 2's validator passes and answers the script's layout
+queries ("Step 3 as built", 2026-11-29). Nothing of this is in the client
+yet: the messenger imports none of it.
 It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
 `komarugram-go-plugins` checkout), which was made from a macOS beta before
 Telegram released the feature. Plugins are not part of this plan.
@@ -359,8 +360,7 @@ list and canvas ops out as JSON. The patch against exceptions is 65 lines
 ("What builds to WebAssembly"). Done when a tool turns a message log into
 a display list for the compat corpus, with the script's layout queries
 answered by the renderer, and twidget's own tests pass under wazero.
-**Built** (2026-11-29) but for the queries' hookup, which waits for step
-2's glue: "Step 3 as built".
+**Built** (2026-11-29), and wired into step 2's `Host`: "Step 3 as built".
 
 **4. The painter, in `internal/messenger/ui`.** The display list drawn
 with Gio, text with the client's shaper and emoji, measured by the same
@@ -582,7 +582,8 @@ threads; wazero v1.12.0 compiling the module), against widget-sandbox v0.6.5.
 
 Built on 2026-11-29 with wasi-sdk 34 (Windows build, in Git's sh);
 measured on an AMD Ryzen 7 7735HS, Windows 11, wazero v1.12.0 compiling
-the module. The harness and the logs below are kept beside the
+the module. The logs below, and the harness of the research that made
+the first of them before step 2 was there, are kept beside the
 repository, in `komarugram-widgets-research` on that machine.
 
 - **The source**: twidget at `c42367b5` (2026-11-12). widget-sandbox
@@ -653,23 +654,47 @@ repository, in `komarugram-widgets-research` on that machine.
   compat corpus, replayed from their ops logs into fresh renderers:
   2–14 ms each, painted in under 3 ms, 3.3–3.5 MB. Go's clock ticks
   coarsely on Windows: times under a millisecond are not told apart.
-- **Ops logs**: `cmd/widget-render` lays out logs in the form
-  widget-sandbox's harness writes (`sandbox-node.ts --ops-file`: a JSON
-  array of host → renderer messages) and writes the display list, the
-  messages and the timings. The logs of the compat corpus were made here
-  by a harness of the research, not of the repository, which boots each
-  widget through `pkg/quickjs` (the sandbox bundle from its `.qbc`), the
-  validator bundle in a second engine, and `pkg/litehtml` answering the
-  script's layout queries, in the order of widget-sandbox's desktop glue:
-  all 19 boot, their 33 queries are answered, and every display list
-  passes the checks (`KOMARUGRAM_WIDGET_OPS` runs them in `go test`). It
-  answers queries without the glue's budget and policies, which are step
-  2's: the hookup of the renderer to the script goes in with `pkg/widget`.
+- **The hookup to step 2**: a `Layout` of `pkg/widget` that is also a
+  `widget.Renderer` (`Send`, the protocol's messages in and out as JSON
+  text) lays the widget out. `litehtml.Layout` is one, and the two
+  packages import neither the other. The `Host` sends it what
+  widget-sandbox's `WidgetHost` sends its renderer: the theme, the content
+  safe area and the policy before the widget boots; then, in the order
+  the script made them, every batch of ops, list of listened events,
+  `preventDefault` and animation the validator passed, the queries
+  themselves (the result's `binaryBase64` decoded for `getImageData`), the
+  theme anew, and `frozen` when the widget stops. What the renderer
+  answers is acted on as `WidgetHost` does: the widget's events go to its
+  engine (trusted ones counted as the user's presses), its viewport and
+  its observed elements resized too, a primary press begun and ended
+  opens and closes the haptics' window, a paint limit passed stops it
+  under strict, a violation is a diagnostic, and the height it settles at
+  is recorded (`Record.Height`, within 50–600). A renderer that fails
+  stops its widget ("The renderer failed (…)"), as a validator that
+  fails does. `CannedLayout` stays for the tests of the sandbox alone.
+- **The compat corpus, script → validator → renderer → display list**
+  (`TestCompatCorpusRendered`, without `-short`, with the checkout of
+  widget-sandbox): 19 of 19 boot and live 1.5 s with no error in their
+  consoles, nor a violation or a failure of the renderer; their 34
+  layout queries are answered by twidget from the document their ops
+  built (`canvas-bar-chart` 11, `canvas-line-chart` 10, `svg-chart` 6,
+  `dark-mode` 4, …); each is painted, 11–98 commands, 105–362 px high. A
+  widget's boot, from `Start` to its load, the engines, the validator and
+  the renderer together: 68–212 ms.
+- **`cmd/widget-render`** takes a widget's `.html` and runs it so,
+  painting it after `-settle` (1.5 s) of its life; it writes the display
+  list, the renderer's messages and the timings, and what the renderer
+  was sent as an ops log (`.ops.json`, a JSON array of host → renderer
+  messages). It replays such a log, or one widget-sandbox's harness
+  writes (`sandbox-node.ts --ops-file`), into a renderer of its own: each
+  of the 19 replays in at most 16 ms to the display list and the height
+  it had booted, the same to the command (`KOMARUGRAM_WIDGET_OPS` runs a
+  directory of logs in `go test`).
 - **A pitfall**: a widget-sandbox cloned with Git for Windows' default
   (`core.autocrlf=true`) has its bundles in CR LF, and their `.qbc` then
-  refuses them ("compiled from another source"): the harness makes their
-  lines' ends plain before it evaluates them, and step 2 will meet the
-  same.
+  refuses them ("compiled from another source"; step 2 meets it as a
+  bundle without its stamp). The tests here ran on a clone checked out
+  again with `core.autocrlf=false`.
 - **Since the pin**: twidget had 79 commits more by the end of
   2026-11-13, a hardening sweep ("the renderer bounds what ops hold
   without the validator", caps on selectors, fonts, image sources, the
@@ -728,10 +753,12 @@ repository, in `komarugram-widgets-research` on that machine.
 - The subagents' numbers were not measured again; their artifacts, the
   display list of the trivial document and quickjs-rust's parse failure
   were checked.
-- Layout answers from twidget to the script: answered by `pkg/litehtml`
-  in step 3's harness, not by a glue of the repository's; there, timers
-  ran in three rounds on a clock of the harness's, frames one a round,
-  and events and bridge calls were not driven.
+- A widget alive under its renderer: the compat corpus is booted and
+  lives 1.5 s, but no input is given (taps, pointer events, the gesture
+  policy over the bubble: step 6), and the renderer's frames are not run
+  (`Tick` on a display's clock, a script's `requestAnimationFrame`
+  answered by a frame: step 6), so animations are laid out where they
+  start.
 - `pkg/litehtml` on Linux, macOS and arm64: Go and wazero only,
   cross-built for them, run on Windows amd64 only; nor in wazero's
   interpreter (`sandbox.Interpret`). Its display lists were checked and

@@ -16,9 +16,10 @@
 // bubble, by the gesture policy (GestureArbiter). Nothing a module says is
 // trusted.
 //
-// There is no renderer yet: Host answers the script's layout queries with
-// canned values, as widget-sandbox's own harness does, and records what a
-// renderer would be given.
+// Host answers the script's layout queries with a Layout: canned values, as
+// widget-sandbox's own harness does (CannedLayout), or a Renderer, which is
+// given what the validator passed and lays the widget out (pkg/litehtml's
+// Layout, Telegram's twidget). Drawing it is the client's.
 package widget
 
 import (
