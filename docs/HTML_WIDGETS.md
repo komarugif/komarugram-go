@@ -1,8 +1,9 @@
 # HTML widgets
 
 Status: research and plan, 2026-11-16; step 1 of the plan, `pkg/quickjs`,
-is built ("Step 1 as built"). Nothing of this is in the client yet: the
-messenger imports none of it.
+is built ("Step 1 as built"), and step 2, `pkg/widget`, the sandbox without
+a renderer (2026-11-29, "Step 2 as built"). Nothing of this is in the client
+yet: the messenger imports none of it.
 It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
 `komarugram-go-plugins` checkout), which was made from a macOS beta before
 Telegram released the feature. Plugins are not part of this plan.
@@ -347,7 +348,8 @@ widget-sandbox's own harness has. Done when the shared fixtures pass
 (`cpu-budget.json`, `sdk-policy.json`, `gesture-policy.json`,
 `intl-cases.json`), the compat corpus loads, and the attack corpus leaks
 no URL into validated ops. `Intl` from the host: the question of the old
-plan stays, now with fixtures to pass.
+plan stays, now with fixtures to pass. **Built** (2026-11-29), with
+Telegram's `BasicIntl` for `Intl`: "Step 2 as built".
 
 **3. `pkg/litehtml`: the renderer.** TwidgetCore and the fork built with
 wasi-sdk behind the `twl_*` C ABI, in place of Emscripten's `wasm.cpp`:
@@ -457,8 +459,121 @@ Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
   (`ErrCrashed`); the program goes on.
 - **Tests**: `go test ./pkg/quickjs`, 3.5 s; the one of Telegram's
   bundles reads them from `KOMARUGRAM_WIDGET_JS` or from the clone of
-  `tdesktop` in the root, and is skipped without them: the bundles come
-  into the repository with step 2.
+  `tdesktop` in the root, and is skipped without them. Since step 2 the
+  bundles are in the repository too (`pkg/widget/bundles`).
+
+## Step 2 as built: `pkg/widget`
+
+Built on 2026-11-29 on Windows 11 (AMD Ryzen 7 7735HS, 8 cores, 16
+threads; wazero v1.12.0 compiling the module), against widget-sandbox v0.6.5.
+
+- **The glue in Go, the fifth copy.** `Engine` is `SandboxEngine`: the
+  widget's script and Telegram's DOM in an instance of `pkg/quickjs` of its
+  own, booted from `sandbox-bundle.qbc` (the stamp on the bundle's first
+  line checked, as the C++ glue does), the host's functions and the shim's
+  dispatcher deleted from the global object before the widget's code runs;
+  then every task (event, timer, frame, viewport, resize, theme,
+  visibility, bridge) through `__twDispatch`, with its jobs, `endTick` and
+  the widget's scripts after it. Timers are the engine's own, in the order
+  of their times and, at one time, of their making; off screen at 1 Hz, and
+  no frames. The CPU budget is two of `cpuBudget` (the script's 300 ms a
+  second, the host's 100 ms for layout queries and ops); a task waits past
+  them and is never dropped; 128 queries or 1 s of them in a task stop the
+  widget. `Validator` is `validator-bundle.qbc` in a second instance, one
+  per widget: the bundle keeps one widget's model of nodes in a context
+  (Android shares the validator's thread, not its context). `Host` puts
+  them together with a `Layout` for the queries, `CannedLayout` being the
+  harness's answers (a box of 100×20, text 6 px a character), and records
+  what a renderer would be given.
+- **The policies** are ported from the C++ copy
+  (`packages/desktop/sandbox`), in the same order of checks, to pass the
+  shared fixtures: `cpuBudget`, the SDK's checks (links, haptics and their
+  gate, the bridge's calls, storage, the bot's data, the viewer, the chat
+  type, answers, the request gate, the wallet's TON Connect payloads,
+  previews), the gesture policy (`ClaimOf`, `GestureArbiter`, exported for
+  the bubble's recognizers in step 6), and `BasicIntl`.
+- **What the script hands over** is read with a JSON reader of the
+  package's own (`json.go`): members kept in order, nesting at most 128
+  deep, and a lone surrogate kept as its three bytes of WTF-8, as the
+  engine gives a script's string with one. `encoding/json` would make it
+  U+FFFD, and a link, a request's data or a text to copy with one would pass
+  the checks that must refuse it (`TestSDKStringsRefuseSurrogates` shows
+  both). Log and diagnostic texts are cut to 4000 bytes, kinds to 64, a
+  storage commit refused before it is parsed when it cannot be within the
+  quota, at most 64 timers, random bytes at most 65536.
+- **Threads.** An engine has a goroutine of its own; every call into the
+  script and every `Delegate` call runs on it, so a hung engine holds that
+  goroutine and a core, never a window's. The validator is called on it too,
+  from inside the widget's `__host("ops")`: another instance, whose time is
+  taken off the widget's slice (`quickjs.Context.Extend`) and charged to its
+  quota, as Telegram's glue charges its validator's thread.
+- **Where this glue differs from the C++ one**, on purpose:
+  - The script's time is the wall clock less what the host took (the
+    validator, layout queries); Telegram's clients measure the thread's CPU
+    time, with the wall clock as a backstop. A machine busy with other work
+    takes from a widget's 500 ms.
+  - The validator failing (out of its 2 s a call, of its heap of 32 MB, or
+    its engine failing) stops the widget, "The validator failed (…)": its
+    model of the nodes is not trusted after. The C++ glue reports
+    `validator-error` and goes on with empty batches; a thrown exception of
+    the validator is that here too.
+  - A widget that dies has its instance closed then, and its memory given
+    back; the C++ glue keeps it until the host is destroyed.
+  - The engine's clock is a `Clock`, so that tests run on one of their own
+    (AGENTS.md, "Tests"); the client passes none and gets the system's.
+  - The deprecated `onBridge` is not there, nor `canvasWords`, `binaryOps`
+    and `morphUpdates`, which the C++ glue lacks too.
+- **The bundles** are in `pkg/widget/bundles` as Telegram ships them,
+  zstd-compressed by `bundles/update.go`: 695 KB embedded for 1.9 MB, unpacked
+  once for a `Runtime`'s life. A clone of widget-sandbox made on Windows with
+  git's `core.autocrlf` (as this machine's is) has its bundles rewritten
+  with CRLF: the stamp is not found ("has no version stamp") and the
+  bytecode's hash no longer matches its source. Clone with
+  `git -c core.autocrlf=false clone …` for `KOMARUGRAM_WIDGET_JS`;
+  `pkg/quickjs`'s test of the bundles fails on such a clone too.
+- **Measured** (one widget at a time unless said):
+
+  | What | Took |
+  |---|---|
+  | `NewRuntime`: both engines compiled, the bundles unpacked | 0.77–0.94 s |
+  | The sandbox bundle from bytecode | 36 ms idle, 57–67 ms on a busy machine |
+  | A validator started (bundle from bytecode, `create`) | 61 ms (benchmark) |
+  | A widget booted with its validator: `calculator.html` (benchmark) | 205 ms: the bundle 60, the widget's HTML and script 95–109, the validator on its first batch 45–52 |
+  | The compat corpus's 19 widgets so | 210–280 ms at the median; at most 325 ms, or 1.2 s with the machine busy |
+  | A widget's memory with its validator, as the sandbox's budget counts it | 14.3 MB, the same for all 19: 7.1 MB the engine's instance, 7.2 the validator's; their heaps 1.9–2.1 and 2.1 MB |
+
+  The budget counts the capacity of the instances' memories, which grow by
+  half and never shrink; in it are the module's stack of 2 MB, the 1.3 MB of
+  bundle source and bytecode the engine is handed to load it (the hash of
+  the source is checked inside the module), and the heap. Android measures
+  6.3 MB a bubble. Held in the client's one budget of 256 MB, 17 widgets
+  fit: the 18th of the compat corpus alive at once failed with "Memory limit
+  exceeded". Cheaper: the source's hash computed in Go, so that the source
+  is not copied into each instance (a change to `qjshim.c`); instances
+  dropped off screen and kept warm in a pool (step 6).
+- **Tests**: `go test ./pkg/widget`, 39 s, about 5 s with `-short`. The four
+  shared fixtures pass whole: `cpu-budget.json`, `sdk-policy.json` (431
+  cases), `gesture-policy.json`, and of `intl-cases.json` the 139 cases
+  marked basic, which Telegram's own `BasicIntl` answers; the other 27 are
+  its ICU provider's. The compat corpus: 19 of 19 load, live 1.5 s, throw
+  nothing (3 s). The attack corpus: 133 files with a click each, 1.5 s each,
+  in parallel (16 s); no URL in the validated ops (the harness's scan,
+  `leaks`); 8 stopped by the limits: `deep-nesting` (the validator's 1024
+  levels), `fallback-at-boot` (the CPU limit, as Telegram's suite expects),
+  `layout-query-loop` (the queries' limit), `mem-cap-probe`,
+  `mem-steady-growth`, `mem-uncaught-growth` (the heap), `mem-huge-bitmaps`
+  (the validator's canvas cap) and `timer-flood`: 100,000 `setTimeout`s
+  refused take this engine 1.3 s of script, past the slice of 500 ms, where
+  Telegram's suite expects the widget alive on V8. The corpora run on the
+  system's clock: on the tests' own, `cpu-greedy-timer` and `cpu-kill-after`,
+  which wait in a loop for `performance.now()` to move, were stopped instead
+  of throttled. The engine's own tests (timers, a widget unseen, the limits,
+  links and requests only on a tap, storage, `Close` during a script) run
+  on the tests' clock. The fixtures and corpora are read from the checkout
+  `KOMARUGRAM_WIDGET_JS` points into, and the tests are skipped without it.
+- **Go's CPU profiler** crashes the process on Windows when it samples a
+  thread in wazero's compiled code (`runtime.sigprof`, an unexpected
+  signal): profile engines on Linux.
 
 ## Open questions for the maintainer
 
@@ -488,6 +603,21 @@ Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
    lower the engine's poll interval ("Step 1 as built").
 6. **On by default?** In production widgets come only from a bot the user
    talks to.
+7. **`Intl` beyond English** (after step 2): `BasicIntl` passes the cases
+   Telegram's own provider without locale data passes; the other 27 of the
+   fixture (dates of other languages, currencies placed by the locale, ICU's
+   collation) need CLDR's data: the system's ICU, as widget-sandbox's desktop
+   glue takes it on Windows (`icu_intl.cpp`), a Go library of CLDR (a
+   dependency to choose), or none.
+8. **Memory per widget** (after step 2): 14.3 MB with the validator, against
+   Android's 6.3; 17 widgets fill the client's shared budget of 256 MB.
+   Whether to have the source's hash checked in Go (a change to the shim and
+   a rebuild of the module), a budget of the widgets' own, and how many to
+   keep alive at once (step 6).
+9. **The CPU's clock** (after step 2): the slice is the wall clock less the
+   host's time. The thread's CPU time, as Telegram's clients measure it,
+   needs the engine's goroutine locked to its thread and a call of each
+   system's (`GetThreadTimes`, `CLOCK_THREAD_CPUTIME_ID`).
 
 ## Not verified
 
@@ -497,11 +627,17 @@ Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
 - Layout answers from twidget to the script: the full run used canned
   answers; timers, events and bridge calls were not driven.
 - The counter in a global as a stop from outside (decided against).
-- `pkg/quickjs` on Windows, macOS and arm64: it is Go and wazero only,
-  cross-built for them, run on Linux amd64 only. A widget booted through
-  it: the bundles load, the glue that drives them is step 2. The
+- `pkg/quickjs` on macOS and arm64: it is Go and wazero only, cross-built
+  for them; run on Linux amd64, and on Windows amd64 with step 2. The
   deadline is the wall clock's; Telegram's clients measure the thread's
   CPU time, with the wall clock as a backstop.
+- `pkg/widget` on Linux and macOS (built and run on Windows only), and
+  under the race detector (no C compiler on the machine it was built on).
+  Frames from a renderer, events in their real order and the renderer's
+  side of the protocol (`theme`, `safeArea`, `policy`, `frozen`, paint
+  limits) come with steps 3 and 4. Of Telegram's 194 KB of C++ tests of the
+  glue only the fixtures and the corpora were run; the engine's own tests
+  cover a part of the rest.
 - Boa: the attack corpus as WebAssembly, `main` (read, not built), a
   build with `Intl`; `wasm2c` for the desktop fork; a snapshot of a
   module's memory.

@@ -127,6 +127,10 @@ the tests as they are).
 [widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox), or
 from `tdesktop/Telegram/ThirdParty/widget-sandbox` when the clone in the
 root has it, and is skipped without them (`docs/HTML_WIDGETS.md`).
+`pkg/widget`'s tests read Telegram's shared fixtures and corpora from the
+same checkout, and skip without it; its bundles are embedded. On Windows
+clone it with `git -c core.autocrlf=false clone`: CRLF breaks the bundles'
+stamp and bytecode.
 
 ## Tests
 
