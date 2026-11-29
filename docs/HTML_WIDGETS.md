@@ -1,9 +1,10 @@
 # HTML widgets
 
 Status: research and plan, 2026-11-16; step 1 of the plan, `pkg/quickjs`,
-is built ("Step 1 as built"), and step 2, `pkg/widget`, the sandbox without
-a renderer (2026-11-29, "Step 2 as built"). Nothing of this is in the client
-yet: the messenger imports none of it.
+is built ("Step 1 as built"); step 2, `pkg/widget`, the sandbox (2026-11-29,
+"Step 2 as built"); and step 3, `pkg/litehtml`, the renderer ("Step 3 as
+built", 2026-11-29). Nothing of this is in the client yet: the messenger
+imports none of it.
 It replaces the plan of October (`HTML_MESSAGES_AND_PLUGINS.md` in the
 `komarugram-go-plugins` checkout), which was made from a macOS beta before
 Telegram released the feature. Plugins are not part of this plan.
@@ -358,6 +359,8 @@ list and canvas ops out as JSON. The patch against exceptions is 65 lines
 ("What builds to WebAssembly"). Done when a tool turns a message log into
 a display list for the compat corpus, with the script's layout queries
 answered by the renderer, and twidget's own tests pass under wazero.
+**Built** (2026-11-29) but for the queries' hookup, which waits for step
+2's glue: "Step 3 as built".
 
 **4. The painter, in `internal/messenger/ui`.** The display list drawn
 with Gio, text with the client's shaper and emoji, measured by the same
@@ -575,6 +578,107 @@ threads; wazero v1.12.0 compiling the module), against widget-sandbox v0.6.5.
   thread in wazero's compiled code (`runtime.sigprof`, an unexpected
   signal): profile engines on Linux.
 
+## Step 3 as built: `pkg/litehtml`
+
+Built on 2026-11-29 with wasi-sdk 34 (Windows build, in Git's sh);
+measured on an AMD Ryzen 7 7735HS, Windows 11, wazero v1.12.0 compiling
+the module. The harness and the logs below are kept beside the
+repository, in `komarugram-widgets-research` on that machine.
+
+- **The source**: twidget at `c42367b5` (2026-11-12). widget-sandbox
+  pins no twidget; Telegram Desktop pinned this one in the commit that
+  moved it to v0.6.5 (`6df46a4`, widget-sandbox at its merge of v0.6.5,
+  `60a4d284`). Of widget-sandbox v0.6.5 the build takes the gesture
+  policy (`gesture_policy.cpp`), the JSON helper and the profile's UA
+  style sheet, as twidget's CMakeLists.txt does.
+- **The module**: TwidgetCore, the litehtml fork with gumbo, and the
+  gesture policy behind `build/twlshim.cpp`, a shim of our own with the
+  `twl_*` names of twidget's `platforms/web/wasm.cpp`: one renderer per
+  instance, the Backend's seven calls (fonts with metrics, text widths,
+  images, canvas runs, reads and releases) as imports, and every answer
+  as JSON in one buffer. Built `-O2 -fno-exceptions`, 2 MB of stack below
+  the data; it imports WASI's clocks, environment and standard streams
+  (no files are given it). 3.2 MB, 1.08 MB as gzip -9, 834 KB as zstd,
+  embedded; built twice, the same bytes (2 min 49 s a build, 16 threads),
+  and the sources are copied with their lines' ends made plain first, so
+  that the patch applies to a checkout in CR LF. `TESTS=1` builds twidget's
+  tests instead and runs them under wazero (`build/runwasi.go`).
+- **The patch** (`build/twidget.patch`, 61 lines in, 45 out, applied to
+  the copy): litehtml's prescan of a document's bytes for a `<meta>`
+  charset aborts by a return instead of an exception, and the renderer's
+  fallback parse says UTF-8 as certain. No other part throws; with
+  `-fno-exceptions` anything that would aborts, a trap that ends the
+  instance. litehtml's caches take a `std::mutex`, which wasi-libc keeps
+  without threads.
+- **twidget's tests** pass under wazero, every suite of its CMakeLists.txt
+  that is not a platform's: `core_tests`, 453 of 453 at this commit (the
+  392 of the trial were of an earlier one), in 15–16 s, 6.4 of them its
+  own sleeps, the module compiling in 3.5–3.9 s, being unstripped; the
+  paint policy's, 220 checks against widget-sandbox's shared fixture
+  (`paint-policy.json`); `local_paint_key_tests` (26), `alpha_bounds_tests`
+  (181,290 checks), `paint_exclusion_cache_tests` (108) and
+  `paint_exclusion_rules_tests` (20,930), each under a second. None fails.
+- **The API** (`Runtime`, `Renderer`, one per widget, under
+  `pkg/sandbox`): `Receive` takes any host → renderer message of the
+  protocol (ops, a query, the theme, the safe area, listen, policy…) and
+  answers the renderer's messages; `Paint`, `Damage`, `Composition`,
+  `LayerContent`; the input (`Pointer`, `Hover`, `Wheel`, `Key`, the
+  editor's calls, the selection); `Tick`, `WantsTick`, `NextTickIn`;
+  `Size`, `Stats`, `HTML`. A `Backend` answers fonts, widths, images and
+  canvases.
+- **Nothing it answers is trusted**: messages are JSON objects of a type;
+  what the host acts on (size, gesture, bubble, limit, violation) is read
+  and bounded, and what goes on to the script stays raw. Display lists,
+  canvas batches, compositions, damage, the editor and the selectable
+  text are decoded into Go types and checked: numbers finite and within
+  2²⁴, sizes not negative, a path's points as many as its steps take,
+  every push popped in order within 1024 levels, counts and texts
+  bounded (200,000 commands, 64 KB a text, 4096² a canvas). A command
+  that names a font, an image or a canvas the Backend did not make would
+  draw nothing, and is left out. What the module asks of the Backend is
+  bounded before the Backend sees it (a font's families and size, a
+  text's length, an image's URL, a canvas's size), and what the Backend
+  answers is held to the same bounds on its way back. An answer that
+  fails, a trap, or a Backend that panicked (`crash.Guard`) ends the
+  renderer (`ErrCrashed`); the program and the other renderers go on.
+- **No stop from outside**, as for every module of the client: a call
+  past `Limits.Slow` (2 s) closes the renderer after the fact, the
+  Backend's time apart. twidget's own render throttle charges a widget
+  for its builds.
+- **Measured**: the module compiles in 2.1–2.3 s here (once a process,
+  then from `pkg/sandbox`'s cache), a renderer starts in 6–12 ms (19 ms
+  the first) and holds 3.3 MB. The trivial document
+  (`testdata/trivial.json`) is laid out in 1.5 ms, its fonts made
+  included, and painted in under a millisecond. The 19 widgets of the
+  compat corpus, replayed from their ops logs into fresh renderers:
+  2–14 ms each, painted in under 3 ms, 3.3–3.5 MB. Go's clock ticks
+  coarsely on Windows: times under a millisecond are not told apart.
+- **Ops logs**: `cmd/widget-render` lays out logs in the form
+  widget-sandbox's harness writes (`sandbox-node.ts --ops-file`: a JSON
+  array of host → renderer messages) and writes the display list, the
+  messages and the timings. The logs of the compat corpus were made here
+  by a harness of the research, not of the repository, which boots each
+  widget through `pkg/quickjs` (the sandbox bundle from its `.qbc`), the
+  validator bundle in a second engine, and `pkg/litehtml` answering the
+  script's layout queries, in the order of widget-sandbox's desktop glue:
+  all 19 boot, their 33 queries are answered, and every display list
+  passes the checks (`KOMARUGRAM_WIDGET_OPS` runs them in `go test`). It
+  answers queries without the glue's budget and policies, which are step
+  2's: the hookup of the renderer to the script goes in with `pkg/widget`.
+- **A pitfall**: a widget-sandbox cloned with Git for Windows' default
+  (`core.autocrlf=true`) has its bundles in CR LF, and their `.qbc` then
+  refuses them ("compiled from another source"): the harness makes their
+  lines' ends plain before it evaluates them, and step 2 will meet the
+  same.
+- **Since the pin**: twidget had 79 commits more by the end of
+  2026-11-13, a hardening sweep ("the renderer bounds what ops hold
+  without the validator", caps on selectors, fonts, image sources, the
+  parser's open elements); a bump of the pin and a rebuild, the patch to
+  be checked. Telegram Desktop moved on 2026-11-22 to "safe Rust ports" of
+  twidget and widget-sandbox, and ran widgets "on the Nova engine instead
+  of QuickJS" (its commits `fbdd619`, `5916b24`; read as commit messages
+  only); widget-sandbox's other clients were not looked at.
+
 ## Open questions for the maintainer
 
 1. **Decided (2026-11-16): the bundles are taken as they are.**
@@ -624,8 +728,16 @@ threads; wazero v1.12.0 compiling the module), against widget-sandbox v0.6.5.
 - The subagents' numbers were not measured again; their artifacts, the
   display list of the trivial document and quickjs-rust's parse failure
   were checked.
-- Layout answers from twidget to the script: the full run used canned
-  answers; timers, events and bridge calls were not driven.
+- Layout answers from twidget to the script: answered by `pkg/litehtml`
+  in step 3's harness, not by a glue of the repository's; there, timers
+  ran in three rounds on a clock of the harness's, frames one a round,
+  and events and bridge calls were not driven.
+- `pkg/litehtml` on Linux, macOS and arm64: Go and wazero only,
+  cross-built for them, run on Windows amd64 only; nor in wazero's
+  interpreter (`sandbox.Interpret`). Its display lists were checked and
+  read, not painted: the painter is step 4. Text was measured with fixed
+  metrics in the tests and with the Go fonts in `cmd/widget-render`, not
+  with the client's shaper.
 - The counter in a global as a stop from outside (decided against).
 - `pkg/quickjs` on macOS and arm64: it is Go and wazero only, cross-built
   for them; run on Linux amd64, and on Windows amd64 with step 2. The

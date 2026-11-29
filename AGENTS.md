@@ -21,6 +21,7 @@ Russian; code, comments and docs are in English.
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
+| `cmd/widget-render` | Lays out an HTML widget's ops log (the validated messages widget-sandbox's harness writes) with `pkg/litehtml` and writes the display list it paints (`docs/HTML_WIDGETS.md`) |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |
@@ -131,6 +132,10 @@ root has it, and is skipped without them (`docs/HTML_WIDGETS.md`).
 same checkout, and skip without it; its bundles are embedded. On Windows
 clone it with `git -c core.autocrlf=false clone`: CRLF breaks the bundles'
 stamp and bytecode.
+`pkg/litehtml`'s test of a corpus reads ops logs (`*.ops.json`) from the
+directory `KOMARUGRAM_WIDGET_OPS` names, and is skipped without it;
+twidget's own C++ tests run under wazero from `pkg/litehtml/build/build.sh`
+with `TESTS=1`.
 
 ## Tests
 
