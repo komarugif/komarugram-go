@@ -85,8 +85,8 @@ Layer 233: `messageMediaWidget` (`payload`, `width`, `height`,
 `can_query`, `background_query`), `updateMessageWidgetData`,
 `messages.getBotWidgetQueryAnswer` (the request, with `WidgetQueryType`
 for the wallet), `messages.getWidgetPublicData` (the poll of a shared
-widget, by hash, answering the period). The client has gotd v0.162.0,
-layer 229.
+widget, by hash, answering the period). The client has gotd v0.166.1,
+layer 233 (step 0).
 
 ## Security
 
@@ -317,7 +317,18 @@ Each step ends in something to run. Dependencies and licenses are
 questions for the maintainer, listed after.
 
 **0. Decisions and the layer.** The open questions below; gotd at layer
-233 (a newer gotd, or its schema regenerated).
+233 (a newer gotd, or its schema regenerated). **The layer is in**
+(2026-11-29): gotd has had 233 since v0.164.1, and the client takes
+v0.166.1, its newest release, as it took v0.162.0 for layer 229. No type
+the client uses was renamed, so no code changed: `messageMediaWidget`
+reaches `tgstore` as other media it does not show do (the text kept,
+"Attachment" in the list of chats), `updateMessageWidgetData` is dropped
+as other updates not handled are, and `messages.getBotWidgetQueryAnswer`
+and `messages.getWidgetPublicData` are there to call. Of what else
+230–233 changed, the client reads nothing: a username's `expired` and
+`deletable` (Telegram Desktop reads neither), a reply's `quote_rich`,
+`botVerification`'s description as text with entities, `sidebar` of
+`channels.toggleForum`, which it does not call.
 
 **1. `pkg/quickjs`: the engine.** From a clean sheet, with the old
 package's shape (a reactor module built with wasi-sdk, a shim in C, one
@@ -467,6 +478,8 @@ Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
 3. **The engine**: the fork; quickjs-rust was tried and does not suit
    ("The engine"). Step 1 is built on it.
 4. **gotd at layer 233**: how the client moves layers is the maintainer's.
+   A release has it, so step 0 moved as the client did before, by the
+   release (v0.166.1), without a fork or a schema of its own.
 5. **Decided (2026-11-16): no stop from outside**, neither wazero's
    interrupts (five times slower) nor a pass over the module that counts
    loops: a hung engine holds a core until its call ends, as a hung
@@ -493,6 +506,9 @@ Built on 2026-11-16 with wasi-sdk 34; measured on the development VM
   build with `Intl`; `wasm2c` for the desktop fork; a snapshot of a
   module's memory.
 - quickjs-rust with the widgets' scripts run.
-- Whether a gotd release has layer 233.
+- Layer 233 against Telegram: the client at v0.166.1 was built, vetted
+  and tested on Windows only (`-short`; no cgo there, so for Linux only
+  the packages that use gotd were vetted, and nothing for macOS), and not
+  run with an account.
 - The reports of RCE in Telegram Desktop beyond what widget-sandbox's
   release notes record.
