@@ -198,6 +198,9 @@ type widgetView struct {
 	// The window's:
 	shown    *widgetShot
 	painter  *widgetPainter
+	// ops are what the paint was recorded into, the view's own: a window
+	// resets its frame's ops, and call is replayed in later frames.
+	ops      op.Ops
 	call     op.CallOp
 	recorded struct {
 		shot  *widgetShot
@@ -655,10 +658,11 @@ func (p *chatPage) paintWidget(gtx layout.Context, v *widgetView, shot *widgetSh
 	if v.dirty.Swap(false) || rec.shot != shot || rec.scale != scale || rec.under != under {
 		// The list was laid out at the dpr of the boot: drawn at another
 		// scale, it is scaled.
-		macro := op.Record(gtx.Ops)
+		v.ops.Reset()
+		macro := op.Record(&v.ops)
 		zoom := scale / shot.spec.dpr
-		st := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(zoom, zoom))).Push(gtx.Ops)
-		v.painter.paint(gtx.Ops, wdk.GetMaterialTheme(gtx).TextShaper, shot.list, widgetPaint{
+		st := op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(zoom, zoom))).Push(&v.ops)
+		v.painter.paint(&v.ops, wdk.GetMaterialTheme(gtx).TextShaper, shot.list, widgetPaint{
 			Scale: shot.spec.dpr, Size: f32.Pt(float32(shot.width), float32(shot.height)), Under: under,
 		})
 		st.Pop()

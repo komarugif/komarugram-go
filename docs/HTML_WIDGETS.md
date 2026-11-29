@@ -1145,6 +1145,14 @@ history's harness, headless (Direct3D 11), against widget-sandbox v0.6.5.
   in its console. The widgets' clock in the harness is the test's
   (`harnessClock`), a frame's time a frame; the renderer's animations run
   on the system's. They pass with `GOMAXPROCS=1` too.
+- **Found in step 5, in a window**: the bubble recorded its paint into the
+  frame's own ops and replayed that call in later frames. A window resets
+  its ops each frame, so the call read ops overwritten since, and the demo
+  opened at its widget (`-demo-open widget`) died in its first seconds in
+  Gio's GPU frame (an op with no data, `drawOps.collectOps`), outside the
+  frame's guard. The harness makes new ops for each frame, which is why
+  no test met it. The paint is recorded into ops of the widget's own
+  (`widgetView.ops`); the demo then ran 5 minutes with its widget open.
 - **Not done here**: the bot's data and requests, polling, forwards (step
   7); canvases and compositor layers (step 8); keys and focus (none, by the
   SDK); a touch selection; swipe-to-reply (the client has none); the app in
@@ -1238,7 +1246,9 @@ history's harness, headless (Direct3D 11), against widget-sandbox v0.6.5.
   fonts).
 - Step 6 in a window, with a real mouse or a touch screen: driven in the
   history's harness (Gio's router, the test's clock), headless, on Windows
-  only; not on Linux or macOS. Touch was given as events, not from a touch
+  only; not on Linux or macOS. The client was run in a window once
+  (`-demo -demo-quiet -demo-open widget`, Windows) and left running, not
+  driven: control of its window was not granted to the agent. Touch was given as events, not from a touch
   screen. The 150 ms a right click waits for a widget's claim, and the menu
   a finger's hold opens, were not tried by hand.
 - Step 5 in a window: drawn headless by the history's harness and the
