@@ -34,11 +34,6 @@ type tabRow struct {
 	colors    []wdk.ColorTween
 	indicator wdk.FloatTween
 	slide     wdk.FloatTween
-	// content, when set, is what the tabs are drawn in, for a tab row over
-	// a background of another color than the surface's (the Money card):
-	// the active tab and the indicator in it, the inactive ones in it
-	// dimmed.
-	content *token.MatColor
 	// from is the side the content switched to comes from, -1 or 1;
 	// switched starts its slide on the next frame.
 	from     int
@@ -96,12 +91,6 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 		if i == active {
 			col = sc.Primary.Color
 		}
-		if r.content != nil {
-			col = r.content.SetOpacity(token.OpacityLevel2)
-			if i == active {
-				col = *r.content
-			}
-		}
 		r.colors[i].Duration = tabSwitchDuration
 		col = r.colors[i].Animate(gtx, col)
 		area := image.Rect(i*size.X/n, 0, (i+1)*size.X/n, size.Y)
@@ -128,11 +117,7 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 	width := float32(size.X) / float32(n)
 	indicator := image.Rect(int(at*width)+gtx.Dp(16), max(0, size.Y-gtx.Dp(3)), int((at+1)*width)-gtx.Dp(16), size.Y)
 	inRect(gtx, indicator, func(gtx layout.Context) layout.Dimensions {
-		indicatorColor := sc.Primary.Color
-		if r.content != nil {
-			indicatorColor = *r.content
-		}
-		fillRounded(gtx, indicatorColor, gtx.Constraints.Max, gtx.Dp(2))
+		fillRounded(gtx, sc.Primary.Color, gtx.Constraints.Max, gtx.Dp(2))
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
 	return layout.Dimensions{Size: size}

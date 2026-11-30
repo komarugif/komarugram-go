@@ -60,11 +60,8 @@ var (
 
 const (
 	// walletCardHeight is the balance card's height: the balance, the
-	// account's name and address, and the tabs in the strip at its bottom
-	// (st::walletCardHeight and the tabs' row).
-	walletCardHeight = unit.Dp(238)
-	// walletCardTabsHeight is the card's strip that holds the tabs.
-	walletCardTabsHeight = unit.Dp(48)
+	// account's name and address (st::walletCardHeight).
+	walletCardHeight = unit.Dp(190)
 	// walletCardRadius is the balance card's corner radius
 	// (st::walletCardRadius).
 	walletCardRadius = unit.Dp(16)
@@ -184,8 +181,8 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog) layout.D
 	return dims
 }
 
-// layoutHome draws the balance card with the tabs inside it, the buttons
-// that come with their own work, and what the tabs show under the card.
+// layoutHome draws the balance card, the buttons that come with their
+// own work, and the card of the lists under them.
 func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	account := p.source.WalletAccount()
 	children := []layout.FlexChild{
@@ -209,22 +206,37 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layo
 		}),
 		vspace(12),
 	}
-	if p.active == walletTabCollectibles {
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutCollectibles(gtx, l)
-		}))
-	} else {
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutActivity(gtx, l)
-		}))
-	}
+	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return p.layoutList(gtx, l)
+	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+// layoutList draws the card of the lists — the tabs at its top, the way
+// the client's dialogs with tabs hold them, and what the chosen tab shows
+// under them, in every phase: the tabs stay while their content loads.
+func (p *walletPage) layoutList(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	return card(gtx, func(gtx layout.Context) layout.Dimensions {
+		children := []layout.FlexChild{
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
+				return p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
+			}),
+			vspace(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.active == walletTabCollectibles {
+					return p.layoutCollectibles(gtx, l)
+				}
+				return p.layoutActivity(gtx, l)
+			}),
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}, 6)
 }
 
 // layoutCard draws the balance card: the gradient Telegram Desktop paints
 // (wallet_card_gradient.cpp), the balance on it, the account's name and
-// address at its foot, the copy button at its corner, and the tabs in the
-// strip at its bottom — the list they choose is drawn under the card.
+// address, and the copy button at its corner.
 func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
@@ -301,8 +313,8 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			return layout.Dimensions{}
 		})
 	}
+	// The copy button, at the card's top right.
 	if ready {
-		// The copy button, at the card's top right.
 		offset(gtx, image.Pt(size.X-gtx.Dp(12)-gtx.Dp(48), 12), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(48), gtx.Dp(48)))
 			return p.copy.Layout(gtx, gtx.Constraints.Min, surfaceStyle{
@@ -318,24 +330,6 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			})
 		})
 	}
-	// The tabs, in the strip at the card's bottom: as a card of the client
-	// holds them (the reacted dialog's), white over the gradient.
-	stripTop := size.Y - gtx.Dp(walletCardTabsHeight)
-	strip := image.Rect(0, stripTop, size.X, size.Y)
-	radius := gtx.Dp(walletCardRadius)
-	defer clip.RRect{Rect: strip, SE: radius, SW: radius}.Push(gtx.Ops).Pop()
-	fillRect(gtx, white.SetOpacity(0.12), image.Pt(size.X, gtx.Dp(walletCardTabsHeight)))
-	offset(gtx, strip.Min, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(image.Pt(size.X, gtx.Dp(walletCardTabsHeight)))
-		if !ready {
-			fillRect(gtx, sc.Surface.OnColor.SetOpacity(0.10), gtx.Constraints.Min)
-			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}
-		p.tab.content = &walletCardWhite
-		defer func() { p.tab.content = nil }()
-		p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
-		return layout.Dimensions{Size: gtx.Constraints.Min}
-	})
 	return layout.Dimensions{Size: size}
 }
 
@@ -407,16 +401,14 @@ func (p *walletPage) layoutActivity(gtx layout.Context, l localization.Catalog) 
 		return walletSkeleton(gtx, 4)
 	}
 	now := gtx.Now
-	return card(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, len(list))
-		for i := range list {
-			t := list[i]
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutRow(gtx, t, now, l)
-			}))
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}, 6)
+	children := make([]layout.FlexChild, 0, len(list))
+	for i := range list {
+		t := list[i]
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutRow(gtx, t, now, l)
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
 // layoutRow draws one transaction, as Telegram Desktop's history rows do
@@ -540,16 +532,14 @@ func (p *walletPage) layoutCollectibles(gtx layout.Context, l localization.Catal
 	default: // Idle and loading: the skeleton of the rows.
 		return walletSkeleton(gtx, 3)
 	}
-	return card(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, len(list))
-		for i := range list {
-			c := list[i]
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutCollectible(gtx, c, l)
-			}))
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}, 6)
+	children := make([]layout.FlexChild, 0, len(list))
+	for i := range list {
+		c := list[i]
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutCollectible(gtx, c, l)
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
 // layoutCollectible draws one collectible's row: the thumbnail at its
