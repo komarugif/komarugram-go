@@ -38,9 +38,7 @@ Russian; code, comments and docs are in English.
 
 ## Read before
 
-- What to do next: `docs/PLAN.md` — porting features of AyuGram and materialgram,
-  with the rules for it (behavior, not code: they are GPLv3), and the
-  technical debts.
+- Where we stand: `docs/ARE_WE_TDESKTOP_YET.md` — an honest, section-by-section inventory of what the client covers against the current Telegram Desktop, and where it does not. Porting rules now live in `docs/TECH_DEBT.md`; so do the open tails.
 - UI work: `docs/UI_COMPONENTS.md`. Reuse `surface`, `tabRow`, `folderChip`,
   `modal`… instead of new widgets; check the result by looking at it.
 - Telegram behavior (errors, limits, flows): how Telegram Desktop and the
@@ -355,7 +353,7 @@ On Linux under X11 (XFCE here):
 
 Telegram Desktop is the reference for Telegram's behavior, texts and UI,
 AyuGram, materialgram and KomaruGram are the forks features are ported from
-(`docs/PLAN.md`), and Telegram for Android is the second reference, for
+(`docs/ARE_WE_TDESKTOP_YET.md`), and Telegram for Android is the second reference, for
 what Telegram Desktop lacks or does differently. They are not in the
 repository. When a task needs one, clone it into the root under the name
 below, without asking, and without its history: a shallow clone, then
