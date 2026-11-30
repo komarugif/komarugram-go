@@ -59,9 +59,12 @@ var (
 )
 
 const (
-	// walletCardHeight is the balance card's height, as Telegram Desktop's
-	// st::walletCardHeight.
-	walletCardHeight = unit.Dp(190)
+	// walletCardHeight is the balance card's height: the balance, the
+	// account's name and address, and the tabs in the strip at its bottom
+	// (st::walletCardHeight and the tabs' row).
+	walletCardHeight = unit.Dp(238)
+	// walletCardTabsHeight is the card's strip that holds the tabs.
+	walletCardTabsHeight = unit.Dp(48)
 	// walletCardRadius is the balance card's corner radius
 	// (st::walletCardRadius).
 	walletCardRadius = unit.Dp(16)
@@ -69,14 +72,15 @@ const (
 	walletRowHeight = unit.Dp(64)
 	// walletAvatarSize is the round mark a transaction's row starts with.
 	walletAvatarSize = unit.Dp(40)
-	// walletTileSide is the side of a collectible's picture in the grid.
-	walletTileSide = unit.Dp(120)
-	// walletTileGap is the gap between the collectibles of a row.
-	walletTileGap = unit.Dp(12)
+	// walletThumbSize is the side of a collectible's rounded thumbnail.
+	walletThumbSize = unit.Dp(48)
 	// walletFreeTransfers is how many transfers each day Telegram pays the
 	// network fee for; the section keeps no rates of its own yet.
 	walletFreeTransfers = 5
 )
+
+// walletCardWhite is the card's white: what its own texts are drawn in.
+var walletCardWhite = token.NewMatColorFromHexRGB(0xffffff)
 
 // walletPage is the Money section of the account.
 type walletPage struct {
@@ -100,15 +104,17 @@ type walletPage struct {
 	copy surface
 	keys settingsItem
 	tips tooltips
-	rows map[string]*walletRow
-	card walletCardBackground
+	// rows are the transactions' rows, tiles the collectibles'.
+	rows  map[string]*walletRow
+	tiles map[string]*walletRow
+	card  walletCardBackground
 }
 
 // newWalletPage makes the section of source.
 func newWalletPage(source model.WalletSection, me func() model.Profile, peer func(int64) (model.Chat, bool), media *chatmedia.Manager, images *imageOps) *walletPage {
 	return &walletPage{
 		source: source, me: me, peer: peer, media: media, images: images,
-		back: button.Text(), rows: make(map[string]*walletRow),
+		back: button.Text(), rows: make(map[string]*walletRow), tiles: make(map[string]*walletRow),
 		screen: walletScreenHome,
 	}
 }
@@ -178,8 +184,8 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog) layout.D
 	return dims
 }
 
-// layoutHome draws the balance card, the buttons that come with their own
-// work, and the tabs with what they show under them.
+// layoutHome draws the balance card with the tabs inside it, the buttons
+// that come with their own work, and what the tabs show under the card.
 func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	account := p.source.WalletAccount()
 	children := []layout.FlexChild{
@@ -202,11 +208,6 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layo
 			return p.keys.Layout(gtx, iconWalletLock, l.T("wallet.keys_title"), p.backupState(l))
 		}),
 		vspace(12),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(48)))
-			p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
-			return layout.Dimensions{Size: gtx.Constraints.Min}
-		}),
 	}
 	if p.active == walletTabCollectibles {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -221,8 +222,9 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layo
 }
 
 // layoutCard draws the balance card: the gradient Telegram Desktop paints
-// (wallet_card_gradient.cpp), the balance on it, the account's name and the
-// address in two lines at its foot, and the copy button at its corner.
+// (wallet_card_gradient.cpp), the balance on it, the account's name and
+// address at its foot, the copy button at its corner, and the tabs in the
+// strip at its bottom — the list they choose is drawn under the card.
 func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
@@ -232,8 +234,8 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 	} else {
 		fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(walletCardRadius))
 	}
-	white := token.NewMatColorFromHexRGB(0xffffff)
-	clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
+	white := walletCardWhite
+	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	switch account.Status {
 	case model.WalletUninit:
 		if ready {
@@ -251,7 +253,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			nano = 0
 		}
 		major, minor := walletGrams(nano)
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(56)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return walletGramMark(gtx, white, gtx.Dp(20))
@@ -266,37 +268,36 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			)
 		})
 	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(56)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, white.SetOpacity(0.14), image.Pt(gtx.Dp(150), gtx.Dp(28)), gtx.Dp(14))
 			return layout.Dimensions{}
 		})
 	}
+	// The account's name, and the address under it in one line: this card
+	// is wider than Telegram Desktop's panel, which breaks it in two.
 	name := ""
 	if p.me != nil {
 		name = p.me().Name()
 	}
-	line1, line2 := walletAddressLines(account.Address)
 	if ready && name != "" {
-		offset(gtx, image.Pt(gtx.Dp(20), size.Y-gtx.Dp(64)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, name, token.TypestyleLabelLarge, white, 1)
+		})
+	} else if !ready {
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
+			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(120), gtx.Dp(18)), gtx.Dp(4))
+			return layout.Dimensions{}
 		})
 	}
 	if ready {
-		offset(gtx, image.Pt(gtx.Dp(20), size.Y-gtx.Dp(44)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = 0
 			gtx.Constraints.Max.X = max(0, size.X-gtx.Dp(20)-gtx.Dp(56))
-			dim := white.SetOpacity(0.6)
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, line1, token.TypestyleLabelMedium, dim, 1)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, line2, token.TypestyleLabelMedium, dim, 1)
-				}),
-			)
+			return label(gtx, account.Address, token.TypestyleLabelMedium, white.SetOpacity(0.6), 1)
 		})
 	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), size.Y-gtx.Dp(44)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(180), gtx.Dp(28)), gtx.Dp(4))
+		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
+			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(220), gtx.Dp(16)), gtx.Dp(4))
 			return layout.Dimensions{}
 		})
 	}
@@ -317,6 +318,24 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			})
 		})
 	}
+	// The tabs, in the strip at the card's bottom: as a card of the client
+	// holds them (the reacted dialog's), white over the gradient.
+	stripTop := size.Y - gtx.Dp(walletCardTabsHeight)
+	strip := image.Rect(0, stripTop, size.X, size.Y)
+	radius := gtx.Dp(walletCardRadius)
+	defer clip.RRect{Rect: strip, SE: radius, SW: radius}.Push(gtx.Ops).Pop()
+	fillRect(gtx, white.SetOpacity(0.12), image.Pt(size.X, gtx.Dp(walletCardTabsHeight)))
+	offset(gtx, strip.Min, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(image.Pt(size.X, gtx.Dp(walletCardTabsHeight)))
+		if !ready {
+			fillRect(gtx, sc.Surface.OnColor.SetOpacity(0.10), gtx.Constraints.Min)
+			return layout.Dimensions{Size: gtx.Constraints.Min}
+		}
+		p.tab.content = &walletCardWhite
+		defer func() { p.tab.content = nil }()
+		p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
+		return layout.Dimensions{Size: gtx.Constraints.Min}
+	})
 	return layout.Dimensions{Size: size}
 }
 
@@ -325,12 +344,14 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 func (p *walletPage) layoutCardStatus(gtx layout.Context, text string, white token.MatColor) {
 	offset(gtx, image.Pt(gtx.Dp(12), 12), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = 0
+		macro := op.Record(gtx.Ops)
 		dims := label(gtx, text, token.TypestyleLabelMedium, white, 1)
+		textCall := macro.Stop()
 		plate := image.Pt(dims.Size.X+gtx.Dp(20), dims.Size.Y+gtx.Dp(8))
 		fillRounded(gtx, token.NewMatColorFromHexRGBA(0x33000000), plate, plate.Y/2)
 		offset(gtx, image.Pt(gtx.Dp(10), (plate.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-			label(gtx, text, token.TypestyleLabelMedium, white, 1)
-			return layout.Dimensions{}
+			textCall.Add(gtx.Ops)
+			return dims
 		})
 		return layout.Dimensions{Size: plate}
 	})
@@ -346,13 +367,17 @@ func (p *walletPage) layoutActions(gtx layout.Context, l localization.Catalog) l
 		if filled {
 			color = sc.Primary.Color
 		}
+		// The text is measured in a recording, at its own size, so that
+		// only the copy over the plate is drawn.
 		gtx.Constraints.Min.X = 0
+		macro := op.Record(gtx.Ops)
 		dims := label(gtx, text, token.TypestyleLabelLarge, color, 1)
+		textCall := macro.Stop()
 		size := image.Pt(dims.Size.X+gtx.Dp(44), height)
 		fillRounded(gtx, sc.SurfaceContainerHighest, size, size.Y/2)
 		offset(gtx, image.Pt(gtx.Dp(22), (size.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-			label(gtx, text, token.TypestyleLabelLarge, color, 1)
-			return layout.Dimensions{}
+			textCall.Add(gtx.Ops)
+			return dims
 		})
 		return layout.Dimensions{Size: size}
 	}
@@ -498,9 +523,11 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent, size
 	})
 }
 
-// layoutCollectibles draws the grid of the collectibles the wallet owns, or
-// their skeleton while they load, or the failure when the provider did not
-// answer.
+// layoutCollectibles draws the collectibles the wallet owns as rows — the
+// composition both Telegram Desktop (wallet_collectibles.cpp's CollectibleRow)
+// and Telegram for Android (CollectibleCell) use: a rounded thumbnail, the
+// name, what it is, and the kind of it — or their skeleton while they load,
+// or the failure when the provider did not answer.
 func (p *walletPage) layoutCollectibles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	list := p.source.WalletCollectibles()
 	switch p.source.WalletAccount().Collectibles {
@@ -510,102 +537,116 @@ func (p *walletPage) layoutCollectibles(gtx layout.Context, l localization.Catal
 		if len(list) == 0 {
 			return layout.Dimensions{}
 		}
-	default: // Idle and loading: the skeleton of the tiles.
-		return walletTileSkeleton(gtx, 4)
+	default: // Idle and loading: the skeleton of the rows.
+		return walletSkeleton(gtx, 3)
 	}
-	side, gap := gtx.Dp(walletTileSide), gtx.Dp(walletTileGap)
-	perRow := max(1, (gtx.Constraints.Max.X+gap)/(side+gap))
-	var children []layout.FlexChild
-	for start := 0; start < len(list); start += perRow {
-		end := min(start+perRow, len(list))
-		row := list[start:end]
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			var cells []layout.FlexChild
-			for i := range row {
-				c := row[i]
-				cells = append(cells, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutTile(gtx, c, l)
-				}), layout.Rigid(layout.Spacer{Width: walletTileGap}.Layout))
-			}
-			return layout.Flex{}.Layout(gtx, cells...)
-		}), vspace(walletTileGap))
-	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	return card(gtx, func(gtx layout.Context) layout.Dimensions {
+		children := make([]layout.FlexChild, 0, len(list))
+		for i := range list {
+			c := list[i]
+			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.layoutCollectible(gtx, c, l)
+			}))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}, 6)
 }
 
-// layoutTile draws one collectible: its picture — or the mark of its kind
-// until the provider's comes — its name, its chip and what it is.
-func (p *walletPage) layoutTile(gtx layout.Context, c model.WalletCollectible, l localization.Catalog) layout.Dimensions {
+// layoutCollectible draws one collectible's row: the thumbnail at its
+// start, the name and what it is beside it, and the chip of its kind at its
+// end.
+func (p *walletPage) layoutCollectible(gtx layout.Context, c model.WalletCollectible, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
-	side := gtx.Dp(walletTileSide)
-	children := []layout.FlexChild{
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(side, side))
-			if p.layoutTileImage(gtx, c) {
-				return layout.Dimensions{Size: image.Pt(side, side)}
-			}
-			fillRounded(gtx, sc.SurfaceContainerHigh, image.Pt(side, side), gtx.Dp(12))
-			switch walletCollectibleKind(c) {
-			case walletCollectibleUsername:
-				return offset(gtx, image.Pt(0, side/4), func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = side
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, "@", token.TypestyleHeadlineMedium, sc.Primary.Color, 1)
-					})
-				})
-			case walletCollectibleNumber:
-				return offset(gtx, image.Pt(0, side/4), func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = side
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, c.Index, token.TypestyleHeadlineMedium, sc.Primary.Color, 1)
-					})
-				})
-			default:
-				icon := gtx.Dp(40)
-				return offset(gtx, image.Pt((side-icon)/2, (side-icon)/2), func(gtx layout.Context) layout.Dimensions {
-					return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions {
-						return iconWalletGift(gtx, sc.Primary.Color)
-					})
-				})
-			}
-		}),
-		vspace(6),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = side
-			name := c.Name
-			if name == "" {
-				name = c.Index
-			}
-			return label(gtx, name, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
-		}),
-		vspace(4),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return walletChip(gtx, walletCollectibleChip(l, c))
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = side
-			return layout.Inset{Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, walletCollectibleAbout(l, c), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
-			})
-		}),
+	r := p.tile(c.Address)
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletRowHeight))
+	name := c.Name
+	if name == "" {
+		name = c.Index
 	}
-	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	// The texts are measured in recordings, so that each is drawn once,
+	// where it belongs.
+	chipMacro := op.Record(gtx.Ops)
+	chip := walletChip(gtx, walletCollectibleChip(l, c))
+	chipCall := chipMacro.Stop()
+	text := gtx
+	text.Constraints.Min.X = 0
+	text.Constraints.Max.X = max(0, size.X-gtx.Dp(12)-gtx.Dp(walletThumbSize)-gtx.Dp(14)-chip.Size.X-gtx.Dp(14))
+	macro := op.Record(gtx.Ops)
+	title := label(text, name, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
+	titleCall := macro.Stop()
+	macro = op.Record(gtx.Ops)
+	subtitle := label(text, walletCollectibleAbout(l, c), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+	subCall := macro.Stop()
+	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: name}
+	return r.row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		thumb := gtx.Dp(walletThumbSize)
+		offset(gtx, image.Pt(gtx.Dp(12), (size.Y-thumb)/2), func(gtx layout.Context) layout.Dimensions {
+			return p.layoutThumb(gtx, c, thumb)
+		})
+		x := gtx.Dp(12) + thumb + gtx.Dp(14)
+		top := (size.Y - title.Size.Y - subtitle.Size.Y - gtx.Dp(2)) / 2
+		offset(gtx, image.Pt(x, top), func(gtx layout.Context) layout.Dimensions {
+			titleCall.Add(gtx.Ops)
+			return title
+		})
+		offset(gtx, image.Pt(x, top+title.Size.Y+gtx.Dp(2)), func(gtx layout.Context) layout.Dimensions {
+			subCall.Add(gtx.Ops)
+			return subtitle
+		})
+		offset(gtx, image.Pt(size.X-gtx.Dp(14)-chip.Size.X, (size.Y-chip.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
+			chipCall.Add(gtx.Ops)
+			return chip
+		})
+		return layout.Dimensions{Size: size}
+	})
 }
 
-// layoutTileImage draws the collectible's own picture, and reports whether
+// layoutThumb draws the collectible's picture, or the mark of its kind
+// until the provider's comes, side wide.
+func (p *walletPage) layoutThumb(gtx layout.Context, c model.WalletCollectible, side int) layout.Dimensions {
+	sc := scheme(gtx)
+	if p.layoutThumbImage(gtx, c, side) {
+		return layout.Dimensions{Size: image.Pt(side, side)}
+	}
+	fillRounded(gtx, sc.SurfaceContainerHigh, image.Pt(side, side), gtx.Dp(10))
+	switch walletCollectibleKind(c) {
+	case walletCollectibleUsername:
+		return offset(gtx, image.Pt(0, (side-gtx.Dp(24))/2), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = side
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, "@", token.TypestyleTitleLarge, sc.Primary.Color, 1)
+			})
+		})
+	case walletCollectibleNumber:
+		return offset(gtx, image.Pt(0, (side-gtx.Dp(24))/2), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = side
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, c.Index, token.TypestyleTitleLarge, sc.Primary.Color, 1)
+			})
+		})
+	default:
+		icon := side * 5 / 8
+		return offset(gtx, image.Pt((side-icon)/2, (side-icon)/2), func(gtx layout.Context) layout.Dimensions {
+			return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions {
+				return iconWalletGift(gtx, sc.Primary.Color)
+			})
+		})
+	}
+}
+
+// layoutThumbImage draws the collectible's own picture, and reports whether
 // there was one to draw.
-func (p *walletPage) layoutTileImage(gtx layout.Context, c model.WalletCollectible) bool {
+func (p *walletPage) layoutThumbImage(gtx layout.Context, c model.WalletCollectible, side int) bool {
 	if c.Image == nil || p.media == nil || p.images == nil {
 		return false
 	}
 	msg := model.Message{Key: model.MessageKey{ChatID: walletTileChat, MessageID: walletTileMessage(c)}, Kind: model.MessagePhoto, Media: c.Image}
-	st := p.media.StatusFit(msg, false, image.Pt(gtx.Constraints.Min.X, gtx.Constraints.Min.Y), true)
+	st := p.media.StatusFit(msg, false, image.Pt(side, side), true)
 	if st.Frame == nil {
 		return false
 	}
-	defer clip.UniformRRect(image.Rectangle{Max: gtx.Constraints.Min}, gtx.Dp(12)).Push(gtx.Ops).Pop()
+	defer clip.UniformRRect(image.Rectangle{Max: image.Pt(side, side)}, gtx.Dp(10)).Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(image.Pt(side, side))
 	widget.Image{Src: p.images.Op(st.Frame), Fit: widget.Cover}.Layout(gtx)
 	return true
 }
@@ -652,7 +693,7 @@ func walletCollectibleKind(c model.WalletCollectible) int {
 	return walletCollectibleGift
 }
 
-// walletCollectibleChip is the tile's chip: what kind of a collectible it is
+// walletCollectibleChip is the row's chip: what kind of a collectible it is
 // (lng_wallet_chip_*).
 func walletCollectibleChip(l localization.Catalog, c model.WalletCollectible) string {
 	switch walletCollectibleKind(c) {
@@ -682,13 +723,17 @@ func walletCollectibleAbout(l localization.Catalog, c model.WalletCollectible) s
 // walletChip draws a small plate with text, as the rows' chips are.
 func walletChip(gtx layout.Context, text string) layout.Dimensions {
 	sc := scheme(gtx)
+	// The text is measured in a recording, at its own size: the caller's
+	// minimum width does not stretch the plate.
 	gtx.Constraints.Min.X = 0
+	macro := op.Record(gtx.Ops)
 	dims := label(gtx, text, token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
+	textCall := macro.Stop()
 	size := image.Pt(dims.Size.X+gtx.Dp(16), dims.Size.Y+gtx.Dp(4))
 	fillRounded(gtx, sc.SurfaceContainerHigh, size, size.Y/2)
 	offset(gtx, image.Pt(gtx.Dp(8), (size.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-		label(gtx, text, token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
-		return layout.Dimensions{}
+		textCall.Add(gtx.Ops)
+		return dims
 	})
 	return layout.Dimensions{Size: size}
 }
@@ -787,12 +832,16 @@ func (p *walletPage) backupState(l localization.Catalog) string {
 	return l.T("wallet.coming_later")
 }
 
-// row is the row of the transaction id, made when first drawn.
-func (p *walletPage) row(id string) *walletRow {
-	r := p.rows[id]
+// row is the row of the transaction id, tile the row of the collectible
+// address, made when first drawn.
+func (p *walletPage) row(id string) *walletRow  { return p.rowOf(p.rows, id) }
+func (p *walletPage) tile(id string) *walletRow { return p.rowOf(p.tiles, id) }
+
+func (p *walletPage) rowOf(rows map[string]*walletRow, id string) *walletRow {
+	r := rows[id]
 	if r == nil {
 		r = &walletRow{}
-		p.rows[id] = r
+		rows[id] = r
 	}
 	return r
 }
@@ -939,16 +988,6 @@ func walletShortAddress(address string) string {
 	return address[:chars] + "…" + address[len(address)-chars:]
 }
 
-// walletAddressLines splits the address in about half, for the card's two
-// lines.
-func walletAddressLines(address string) (line1, line2 string) {
-	if address == "" {
-		return "", ""
-	}
-	half := len(address) / 2
-	return address[:half], address[half:]
-}
-
 // walletStatement is a line of the section's own state: what failed.
 func walletStatement(gtx layout.Context, text string) layout.Dimensions {
 	sc := scheme(gtx)
@@ -976,23 +1015,6 @@ func walletSkeleton(gtx layout.Context, n int) layout.Dimensions {
 		paint.FillShape(gtx.Ops, line, clip.UniformRRect(image.Rect(x, top+rowHeight/2+gtx.Dp(10), x+gtx.Dp(90), top+rowHeight/2+gtx.Dp(22)), gtx.Dp(6)).Op(gtx.Ops))
 	}
 	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, n*rowHeight)}
-}
-
-// walletTileSkeleton draws n placeholder tiles of the collectibles' grid.
-func walletTileSkeleton(gtx layout.Context, n int) layout.Dimensions {
-	sc := scheme(gtx)
-	block := sc.Surface.OnColor.SetOpacity(0.07).AsNRGBA()
-	line := sc.Surface.OnColor.SetOpacity(0.1).AsNRGBA()
-	side, gap := gtx.Dp(walletTileSide), gtx.Dp(walletTileGap)
-	perRow := max(1, (gtx.Constraints.Max.X+gap)/(side+gap))
-	rows := (n + perRow - 1) / perRow
-	for i := range n {
-		x := (i % perRow) * (side + gap)
-		y := (i / perRow) * (side + gap)
-		paint.FillShape(gtx.Ops, block, clip.UniformRRect(image.Rect(x, y, x+side, y+side), gtx.Dp(12)).Op(gtx.Ops))
-		paint.FillShape(gtx.Ops, line, clip.UniformRRect(image.Rect(x, y+side+gap, x+side, y+side+gap+gtx.Dp(14)), gtx.Dp(7)).Op(gtx.Ops))
-	}
-	return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, rows*side+(rows+1)*gap)}
 }
 
 // colorAmount is the amount's color: the green of an incoming transfer, the
@@ -1143,9 +1165,11 @@ func (c *walletCardBackground) render(size image.Point) *image.NRGBA {
 			i := int(pos) % len(walletCardSweep)
 			f := pos - math.Floor(pos)
 			a, b := walletCardSweep[i], walletCardSweep[(i+1)%len(walletCardSweep)]
-			r := float64(a.R) + f*float64(b.R-a.R)
-			g := float64(a.G) + f*float64(b.G-a.G)
-			bl := float64(a.B) + f*float64(b.B-a.B)
+			// The channels are bytes: widened before they are subtracted,
+			// or the difference wraps around.
+			r := float64(a.R) + f*(float64(b.R)-float64(a.R))
+			g := float64(a.G) + f*(float64(b.G)-float64(a.G))
+			bl := float64(a.B) + f*(float64(b.B)-float64(a.B))
 			alpha := walletSoftnessAt(math.Min(math.Hypot(dx, dy)/soft, 1))
 			r += alpha * (float64(walletCardCenter.R) - r)
 			g += alpha * (float64(walletCardCenter.G) - g)

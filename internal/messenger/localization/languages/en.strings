@@ -2351,6 +2351,7 @@
 "wallet.backup_about_unavailable" = "Encrypted backup is not available for wallets imported from a recovery phrase.";
 "wallet.backup_off" = "Backup is off";
 "wallet.backup_on" = "Backup is on";
+"wallet.backup_section" = "Encrypted Backup";
 "wallet.chip_gift" = "Collectible gift";
 "wallet.chip_nft" = "Collectible";
 "wallet.chip_number" = "Anonymous Number";

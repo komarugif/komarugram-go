@@ -839,6 +839,7 @@
 "wallet.add_funds" = "lng_wallet_add_funds";
 "wallet.backup_about_on" = "lng_wallet_backup_about_on";
 "wallet.backup_about_unavailable" = "lng_wallet_backup_about_unavailable";
+"wallet.backup_section" = "lng_wallet_backup_section";
 "wallet.chip_gift" = "lng_wallet_chip_gift";
 "wallet.chip_nft" = "lng_wallet_chip_nft";
 "wallet.chip_number" = "lng_wallet_chip_number";
