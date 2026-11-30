@@ -1814,6 +1814,9 @@ type settingsItem struct {
 	surface
 	// badge, if set, is drawn after the title, such as the Premium star.
 	badge layout.Widget
+	// label, when set, describes the row to accessibility, for rows whose
+	// text is their own.
+	label string
 }
 
 func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, subtitle string) layout.Dimensions {
@@ -1848,7 +1851,7 @@ func (it *settingsItem) layoutWith(gtx layout.Context, leading layout.Widget, le
 func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget, leadingPx int, title, subtitle layout.Widget) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(settingsItemHeight))
-	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: it.label}
 	return it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(14)
 		iconPx := gtx.Dp(24)

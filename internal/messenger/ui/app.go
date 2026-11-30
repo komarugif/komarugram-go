@@ -160,6 +160,8 @@ type App struct {
 	// of its files found to go to.
 	downloads        *downloadsPage
 	downloadMessages chan downloadMessage
+	// wallet is the Money section, nil when the store has no wallet.
+	wallet *walletPage
 	// playlists are the chats found of users whose playlist is to open:
 	// see openPlaylist.
 	playlists chan model.Chat
@@ -762,6 +764,18 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.downloads = newDownloadsPage(downloader, w.Invalidate)
 		a.downloads.files = func() *attachmentFiles { return a.attachments }
 		a.downloads.media, a.downloads.images = chatmedia.New(source, w.Invalidate), &a.images
+		// The Money section, when the store has the account's wallet.
+		if wallet, ok := store.(model.WalletSection); ok {
+			a.wallet = newWalletPage(wallet, store.Me, func(id int64) (model.Chat, bool) {
+				for _, c := range store.Chats() {
+					if c.ID == id {
+						return c, true
+					}
+				}
+				return model.Chat{}, false
+			}, chatmedia.New(source, w.Invalidate), &a.images)
+			a.wallet.avatar = a.layoutAvatar
+		}
 		a.downloadMessages = make(chan downloadMessage, 1)
 		a.playlists = make(chan model.Chat, 1)
 		a.downloads.openMessage = a.openDownloaded
@@ -1304,6 +1318,9 @@ func (a *App) Update(gtx layout.Context) {
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
+	if a.section.kind == sectionMoney && a.wallet != nil {
+		a.wallet.Update(gtx, a.catalog())
+	}
 }
 
 // chatMode is the look the settings give every chat in the theme of dark.
@@ -1339,10 +1356,15 @@ func (a *App) walletConfig() model.WalletConfig {	if w, ok := a.store.(model.Wal
 	return model.WalletConfig{}
 }
 
-// openWallet opens the Telegram Wallet Mini App.
+// openWallet opens the Money section of the account's wallet, or the Wallet
+// Mini App where the store has no wallet of its own.
 func (a *App) openWallet(gtx layout.Context) {
 	cfg := a.walletConfig()
 	if !cfg.Available {
+		return
+	}
+	if a.wallet != nil {
+		a.openSection(gtx, section{kind: sectionMoney})
 		return
 	}
 	a.launchWebApp(gtx, nil, model.WebViewRequest{
@@ -1925,6 +1947,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
+		case a.section.kind == sectionMoney && a.wallet != nil:
+			return a.wallet.Layout(gtx, l)
 		case chat && c.Kind == model.KindCommunity:
 			return a.layoutCommunity(gtx, c, l)
 		case chat:
@@ -2044,6 +2068,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.downloads != nil && a.downloads.media != nil {
 		a.downloads.media.Release()
+	}
+	if a.wallet != nil && a.wallet.media != nil {
+		a.wallet.media.Release()
 	}
 	a.images.Release()
 	a.effects = effects{}
