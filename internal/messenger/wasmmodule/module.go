@@ -215,13 +215,15 @@ var AACDec = Module{
 }
 
 // GramWallet is Telegram's wallet engine, from gram-wallet-wasm, behind a
-// C-ABI shim for the Money (Gram Wallet) integration. It is fetched, not
+// C-ABI bridge for the Money (Gram Wallet) integration: the engine's host
+// callbacks (provider HTTP, protected secrets, journal) are synchronous
+// imports and its operations are blocking exports. It is fetched, not
 // carried, because the wallet is not offered to every account; nothing loads
 // it until the wallet is opened, and KOMARUGRAM_WALLET_WASM names a build of
 // the user's instead.
 var GramWallet = Module{
 	Name:   "gramwallet",
 	Env:    "KOMARUGRAM_WALLET_WASM",
-	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/13e00f40cf1954b5302fa9dc9b75f02057d8c78b/dist/gram_wallet_wasm.wasm.zst",
-	SHA256: "ba57a015bcd22fa2e0d9865ade475b438c1891bd7669c3691252a31171b6917d",
+	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/91ff92ca67c7d318d3c558e3e5b26a68f88434ec/dist/gram_wallet_wasm.wasm.zst",
+	SHA256: "f3ddab4722ff56da6b35f8ab41f862da7d7838a700af5bf58f40737659d4a386",
 }
