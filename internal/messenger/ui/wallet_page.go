@@ -268,7 +268,12 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return walletGramMark(gtx, white, gtx.Dp(20))
+					// The Gram currency mark, the same icon the section
+					// is: what Telegram Desktop's balance card draws
+					// (Ui::Earn::IconCurrencyMono's shape, the wallet menu
+					// icon's).
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(20), gtx.Dp(20)))
+					return iconWallet(gtx, white)
 				}),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1072,20 +1077,6 @@ func iconWalletKey(gtx layout.Context, c token.MatColor) layout.Dimensions {
 	bit.Close()
 	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: bit.End(), Width: 2.2 * u}.Op())
 	return layout.Dimensions{Size: gtx.Constraints.Max}
-}
-
-// walletGramMark draws the Gram mark: the diamond of the balance card.
-func walletGramMark(gtx layout.Context, col token.MatColor, side int) layout.Dimensions {
-	c := f32.Pt(float32(side)/2, float32(side)/2)
-	var path clip.Path
-	path.Begin(gtx.Ops)
-	path.MoveTo(f32.Pt(c.X, c.Y-float32(side)*0.45))
-	path.LineTo(f32.Pt(c.X+float32(side)*0.31, c.Y))
-	path.LineTo(f32.Pt(c.X, c.Y+float32(side)*0.45))
-	path.LineTo(f32.Pt(c.X-float32(side)*0.31, c.Y))
-	path.Close()
-	paint.FillShape(gtx.Ops, col.AsNRGBA(), clip.Outline{Path: path.End()}.Op())
-	return layout.Dimensions{Size: image.Pt(side, side)}
 }
 
 // walletCardBackground draws Telegram Desktop's balance card gradient
