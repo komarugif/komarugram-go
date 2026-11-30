@@ -332,7 +332,7 @@ Two things make the server end a session, and both are easy to do by mistake:
 The store reads profile, folders, dialogs and paginated message history. It marks
 nothing as read and sets no online status. A gotd updates manager follows new,
 edited and deleted messages, with synchronization state persisted per account.
-See [TECH_DEBT.md](TECH_DEBT.md) for the remaining pagination, cache and update gaps, and [ARE_WE_TDESKTOP_YET.md](ARE_WE_TDESKTOP_YET.md) for the overall coverage survey.
+See [TECH_DEBT.md](TECH_DEBT.md) for the remaining pagination, cache and update gaps, and [ARE_WE_TDESKTOP_YET.md](ARE_WE_TDESKTOP_YET.md) for the overall coverage survey. The client has no wallet: what Telegram's Money/Gram wallet is, and what porting it would take, is surveyed in [GRAM_WALLET.md](GRAM_WALLET.md).
 
 ## Messenger: devices
 

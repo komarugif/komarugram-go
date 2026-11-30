@@ -39,6 +39,7 @@ Russian; code, comments and docs are in English.
 ## Read before
 
 - Where we stand: `docs/ARE_WE_TDESKTOP_YET.md` — an honest, section-by-section inventory of what the client covers against the current Telegram Desktop, and where it does not. Porting rules now live in `docs/TECH_DEBT.md`; so do the open tails.
+- The wallet (should it ever come in): `docs/GRAM_WALLET.md` — what Telegram's Money/Gram wallet is, how `wallet-engine` and the `wallet.*`/`toncenter.*` TL layer work, and what porting it here would take.
 - UI work: `docs/UI_COMPONENTS.md`. Reuse `surface`, `tabRow`, `folderChip`,
   `modal`… instead of new widgets; check the result by looking at it.
 - Telegram behavior (errors, limits, flows): how Telegram Desktop and the
