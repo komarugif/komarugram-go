@@ -6,7 +6,7 @@ particles of spoilers, over text and over media, and the "Thanos" dissolve of a
 deleted message. Not Telegram Desktop's: its spoilers fade, ours open with the
 circular wave we already have, and Android opens them with a wave too.
 
-**Behavior, not code** (`docs/PLAN.md`): Telegram for Android is GPLv2, ours is
+**Behavior, not code** (`docs/TECH_DEBT.md`): Telegram for Android is GPLv2, ours is
 `Unlicense OR MIT`. What follows describes what the effects look like and how
 they behave — sizes, timings, colors, curves — to be implemented anew; its Java
 and its GLSL shaders (`res/raw/spoiler_*.glsl`, `thanos_*.glsl`, not in the
@@ -80,7 +80,7 @@ before them, in "What we have", is how it was.
   from the snapshot" is not "deleted": the store has the deletions
   (`tgstore/history.go`, `UpdateDeleteMessages`/`UpdateDeleteChannelMessages`;
   `model.MessageDeleter` for the account's own).
-- **Saved deleted messages** (AyuGram's, `docs/PLAN.md`): other people's deleted
+- **Saved deleted messages** (AyuGram's, now in `docs/TECH_DEBT.md`): other people's deleted
   messages stay, marked "🧹" (`Message.Deleted`); the account's own deletions
   and bots' chats are erased. Only an erased message would dissolve.
 - **Pieces to reuse**: `renderSnapshot` (`history_actions.go`, headless GPU,
