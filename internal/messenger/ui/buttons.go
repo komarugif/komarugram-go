@@ -33,6 +33,38 @@ func textButtonColor(gtx layout.Context, s *surface, txt string, col token.MatCo
 	return dims
 }
 
+// filledButton draws a button of txt across the width, in the primary
+// color.
+func filledButton(gtx layout.Context, s *surface, txt string) layout.Dimensions {
+	return filledCaptionButton(gtx, s, txt, 0, func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, txt, token.TypestyleLabelLarge, scheme(gtx).Primary.OnColor, 1)
+	})
+}
+
+func filledCaptionButton(gtx layout.Context, s *surface, txt string, count int, caption layout.Widget) layout.Dimensions {
+	return captionButton(gtx, s, txt, count, scheme(gtx).Primary, caption)
+}
+
+func captionButton(gtx layout.Context, s *surface, txt string, count int, colors token.MatColorSet, caption layout.Widget) layout.Dimensions {
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))
+	style := surfaceStyle{radius: size.Y / 2, background: colors.Color, content: colors.OnColor, button: txt}
+	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(size)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+
+			if count == 0 {
+				return caption(gtx)
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(caption), layout.Rigid(layout.Spacer{Width: 6}.Layout),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Dimensions{Size: drawBadge(gtx, image.Point{}, count, colors.OnColor, colors.Color)}
+				}),
+			)
+		})
+	})
+}
+
 // tonalButton draws a tonal button of txt followed by count, as the actions
 // over selected messages have; a count of 0 is left out.
 func tonalButton(gtx layout.Context, s *surface, txt string, count int) layout.Dimensions {

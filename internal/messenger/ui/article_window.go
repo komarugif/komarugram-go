@@ -88,13 +88,14 @@ const (
 // the theme's mode, the zoom kept in the settings, and the chats to share
 // to.
 type articleWindowHost struct {
-	shortcuts shortcutPreferences
-	menus     menuPreferences
-	mode      func() themeMode
-	zoom      func() int
-	setZoom   func(int)
-	chats     func() []model.Chat
-	navigate  func(model.Chat)
+	shortcuts  shortcutPreferences
+	menus      menuPreferences
+	mode       func() themeMode
+	zoom       func() int
+	setZoom    func(int)
+	chats      func() []model.Chat
+	navigate   func(model.Chat)
+	openFolder func(int64)
 }
 
 func newArticleWindow(w *appwindow.Window, source model.ConversationStore, catalog localization.Catalog, host articleWindowHost, m model.Message, fragment string) *articleWindow {
@@ -103,6 +104,7 @@ func newArticleWindow(w *appwindow.Window, source model.ConversationStore, catal
 	a.tools.zoom, a.tools.setZoom = host.zoom, host.setZoom
 	a.page.chats = host.chats
 	a.page.forwarding.navigate = host.navigate
+	a.page.openFolder = host.openFolder
 	a.shortcuts = host.shortcuts
 	a.page.shortcuts = host.shortcuts
 	a.page.menus = host.menus
@@ -170,6 +172,10 @@ func (a *articleWindow) Update(layout.Context) {}
 func (a *articleWindow) Layout(gtx layout.Context) {
 	a.images.BeginFrame()
 	defer a.images.EndFrame()
+	defer mediaFrame(gtx, a.page.media)()
+	if gtx.Values != nil {
+		gtx.Values[folderMediaKey] = a.page
+	}
 	a.layout(gtx, a.w.Motion.AnimationsEnabled())
 }
 
@@ -536,6 +542,10 @@ func (a *App) openArticleWindowOf(m model.Message, fragment, title string, src a
 				zoom:      func() int { return a.preferences.Global().ArticleZoom },
 				chats:     a.store.Chats,
 				navigate:  a.openForwarded,
+				openFolder: func(id int64) {
+					a.openInviteFolder(id)
+					a.window.PerformLater(system.ActionRaise)
+				},
 				setZoom: func(z int) {
 					if err := a.preferences.SetArticleZoom(z); err != nil {
 						log.Printf("save settings: %v", err)

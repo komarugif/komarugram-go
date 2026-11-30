@@ -29,9 +29,10 @@ import (
 )
 
 type peerRecord struct {
-	ID, Hash int64
-	Kind     string
-	Name     string
+	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
+	ID, Hash   int64
+	Kind       string
+	Name       string
 	// First is a user's first name, which an action in a group is told
 	// with; Name where there is none.
 	First string `json:",omitempty"`
@@ -283,12 +284,24 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	if _, e = cache.Get(ctx, "tops", &c.top); e != nil {
 		return e
 	}
+	var complete bool
+	if _, e = cache.Get(ctx, "dialog-lists-complete", &complete); e != nil {
+		return e
+	}
 	var recent []model.Chat
 	if _, e = cache.Get(ctx, recentKey, &recent); e != nil {
 		return e
 	}
+	var localInbox map[int64]inboxFlags
+	if _, e = cache.Get(ctx, localInboxKey, &localInbox); e != nil {
+		return e
+	}
 	var entries map[int64]keptEntry
 	if _, e = cache.Get(ctx, "dialog-entries", &entries); e != nil {
+		return e
+	}
+	filterSelf, filters, e := cachedDialogFilters(ctx, cache)
+	if e != nil {
 		return e
 	}
 	var stories keptStoryState
@@ -306,7 +319,13 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	s.recent.mu.Unlock()
 	s.mu.Lock()
 	if s.chats == nil {
+		s.localInbox.flags = localInbox
 		s.chats, s.entries = chats, readEntries(entries)
+		s.dialogsComplete.Store(complete)
+	}
+	if s.filterSelf == 0 && filterSelf != 0 {
+		s.filterSelf, s.filters = filterSelf, filters
+		s.folders = folderList(filterSelf, filters.Filters, s.entries)
 	}
 	s.mu.Unlock()
 	return nil
@@ -488,7 +507,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
 			if old, ok := c.peers[key]; !u.Min || !ok {
-				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
 			} else {
 				old.Name = personName(u)
 				if name := userUsername(u); name != "" {
@@ -500,6 +519,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				s.setPresence(u.ID, u.Status)
 			}
 			p := c.peers[key]
+			if u.Contact || u.MutualContact {
+				p.NonContact = false
+			}
 			p.First = strings.TrimSpace(u.FirstName)
 			if !u.Min {
 				p.StoriesHidden = u.StoriesHidden
@@ -591,18 +613,14 @@ func (s *Store) persistDialogs(ctx context.Context) error {
 		return nil
 	}
 	s.mu.RLock()
-	chats, entries := s.chats, keepEntries(s.entries)
+	localInbox := maps.Clone(s.localInbox.flags)
+	chats, entries, complete := s.chats, keepEntries(s.entries), s.dialogsComplete.Load()
 	s.mu.RUnlock()
-	if e := cache.Put(ctx, "dialog-entries", entries); e != nil {
-		return e
+	values := map[string]any{"dialog-lists-complete": complete, "dialog-entries": entries, "peers": peers, "tops": tops, "dialogs": chats}
+	if localInbox != nil {
+		values[localInboxKey] = localInbox
 	}
-	if e := cache.Put(ctx, "peers", peers); e != nil {
-		return e
-	}
-	if e := cache.Put(ctx, "tops", tops); e != nil {
-		return e
-	}
-	return cache.Put(ctx, "dialogs", chats)
+	return cache.PutAll(ctx, values)
 }
 func (s *Store) OpenChat(chat int64) {
 	if isThread(chat) {
@@ -690,7 +708,7 @@ func (s *Store) OpenChat(chat int64) {
 func (s *Store) unreadView(chat int64, ask bool) (model.Viewport, bool) {
 	var read model.MessageID
 	unread := false
-	for _, ch := range s.Chats() {
+	for _, ch := range s.FolderDialogs() {
 		if ch.ID == chat && ch.Unread > 0 {
 			read, unread = ch.ReadInbox, true
 		}
@@ -1679,6 +1697,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
+	refreshFilters := false
 	for i := 0; i < len(all); i++ {
 		u := all[i]
 		var msg tg.MessageClass
@@ -1759,6 +1778,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyBlocked(u)
 		case *tg.UpdateDialogPinned:
 			s.applyPin(u)
+		case *tg.UpdateDialogFilter, *tg.UpdateDialogFilterOrder, *tg.UpdateDialogFilters:
+			refreshFilters = true
 		case *tg.UpdateDialogUnreadMark:
 			s.applyUnreadMark(u)
 		case *tg.UpdateDraftMessage:
@@ -1811,8 +1832,14 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.replaceDeletedPreviews(ctx, tops)
 		}
 	}
+	var filterErr error
+	if refreshFilters {
+		if api, self := s.api(), s.Me().ID; api != nil && self != 0 {
+			filterErr = s.loadDialogFilters(ctx, api, self)
+		}
+	}
 	s.changed()
-	return s.persistDialogs(ctx)
+	return errors.Join(filterErr, s.persistDialogs(ctx))
 }
 
 // albumUpdates gathers the consecutive members of an album in one envelope.
@@ -1882,7 +1909,7 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 	}
 	s.history.mergeHistoryUpdates(ms, merged)
 	for i, m := range ms {
-		chat := s.mergeDialogUpdate(m, merged[i])
+		chat := s.mergeDialogUpdate(m, merged[i], fresh)
 		if fresh && merged[i].isNew {
 			for _, r := range raw {
 				if r.GetID() == int(m.Key.MessageID) {
@@ -1896,6 +1923,7 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 }
 
 type messageMerge struct {
+	first         bool
 	peer          peerRecord
 	isNew         bool
 	refreshTopics bool
@@ -1907,7 +1935,7 @@ type messageMerge struct {
 func (s *Store) mergeUpdate(m model.Message) (model.Chat, bool) {
 	var merged [1]messageMerge
 	s.history.mergeHistoryUpdates([]model.Message{m}, merged[:])
-	return s.mergeDialogUpdate(m, merged[0]), merged[0].isNew
+	return s.mergeDialogUpdate(m, merged[0], false), merged[0].isNew
 }
 
 func (c *conversation) mergeHistoryUpdates(ms []model.Message, merged []messageMerge) {
@@ -1920,7 +1948,8 @@ func (c *conversation) mergeHistoryUpdates(ms []model.Message, merged []messageM
 
 // mergeHistoryUpdate applies a message to its chat and threads under c.mu.
 func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
-	isNew := int(m.Key.MessageID) > c.top[m.Key.ChatID]
+	previousTop := c.top[m.Key.ChatID]
+	isNew := int(m.Key.MessageID) > previousTop
 	c.top[m.Key.ChatID] = max(c.top[m.Key.ChatID], int(m.Key.MessageID))
 	if l := c.lookups[m.Key]; l != nil {
 		// An edit of a message looked up, as the one a reply quotes.
@@ -1949,10 +1978,10 @@ func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
 		historylog.Printf("update chat=%d message=%d edit=%t added=%t newest=%t; %s", m.Key.ChatID, m.Key.MessageID, found, added, newest, historyState(h))
 	}
 	c.mergeThreads(m, isNew)
-	return messageMerge{peer: c.peers[m.Key.ChatID], isNew: isNew, refreshTopics: c.noteTopic(m, isNew)}
+	return messageMerge{first: previousTop == 0 && isNew, peer: c.peers[m.Key.ChatID], isNew: isNew, refreshTopics: c.noteTopic(m, isNew)}
 }
 
-func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge) (chat model.Chat) {
+func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bool) (chat model.Chat) {
 	if merged.refreshTopics {
 		s.readTopics(m.Key.ChatID, false)
 	}
@@ -1983,11 +2012,14 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge) (chat mo
 	if !found && !p.Rights.Left {
 		chat = p.withMetadata(model.Chat{ID: m.Key.ChatID})
 		setPreview(&chat, m)
+		if fresh && merged.first && s.autoArchiveIncoming(m, p) {
+			s.localInbox.mark(chat.ID)
+		}
 		chats = append(chats, chat)
 	}
 	model.SortChats(chats)
 	s.chats = chats
-	return chat
+	return s.localInbox.apply(chat)
 }
 
 // deleteMessages removes messages from histories and the cache. It returns

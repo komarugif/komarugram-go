@@ -129,15 +129,21 @@ func TestRenderViewerOpening(t *testing.T) {
 	}
 	frame(now)
 	now = now.Add(2 * time.Second)
-	// The lower-right image is cropped in the album.
-	tilePos := f32.Pt(850, 475)
+	var tilePos f32.Point
 	if avatar == "" {
 		waitFor(t, "album thumbnails", func() { frame(now) }, func() bool {
 			row := a.history.rows[album.MessageID]
 			_, pixels := a.history.media.Stats()
 			loading := a.history.media.LoadingSeen()
-			return row != nil && len(row.album) > 1 && pixels > 0 && loading == 0
+			return row != nil && len(row.tiles) > 1 && pixels > 0 && loading == 0
 		})
+		// OpenMessage places the album at the top of the history. Click its
+		// cropped lower-right tile in either navigation layout.
+		row := a.history.rows[album.MessageID]
+		tile := row.tiles[len(row.tiles)-1]
+		gtx := layout.Context{Metric: metric}
+		origin := a.drop.area.Min.Add(image.Pt(row.bodyLeft, gtx.Dp(chatHeaderSize)+a.history.pinnedHeight(gtx, album.ChatID)+row.bodyTop))
+		tilePos = layout.FPt(origin.Add(tile.Min).Add(tile.Size().Div(2)))
 	} else {
 		frame(now)
 		waitFor(t, "avatar", func() { frame(now) }, func() bool {

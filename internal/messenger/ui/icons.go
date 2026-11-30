@@ -34,6 +34,8 @@ var (
 	iconAttachTasks   = wdk.RequireIconWidget(icons.ActionCheckCircle)
 	iconAllChats      = wdk.RequireIconWidget(icons.CommunicationForum)
 	iconFolder        = wdk.RequireIconWidget(icons.FileFolder)
+	iconArchive       = wdk.RequireIconWidget(icons.ContentArchive)
+	iconUnarchive     = wdk.RequireIconWidget(icons.ContentUnarchive)
 	iconPersonal      = wdk.RequireIconWidget(icons.SocialPerson)
 	iconGroups        = wdk.RequireIconWidget(icons.SocialGroup)
 	iconChannels      = wdk.RequireIconWidget(icons.ActionAnnouncement)
@@ -150,17 +152,19 @@ var (
 
 // folderIcon picks an icon for a folder by the kinds of chats it holds.
 func folderIcon(f model.Folder) wdk.IconWidget {
-	if len(f.Kinds) == 0 {
-		return iconFolder
+	if icon := f.Emoticon; icon != "" {
+		return func(gtx layout.Context, col token.MatColor) layout.Dimensions {
+			return centeredLabel(gtx, icon, token.TypestyleTitleMedium, col, 1)
+		}
 	}
-	switch f.Kinds[0] {
-	case model.KindUser:
+	switch {
+	case f.Contacts || f.NonContacts:
 		return iconPersonal
-	case model.KindGroup:
+	case f.Groups:
 		return iconGroups
-	case model.KindChannel:
+	case f.Channels:
 		return iconChannels
-	case model.KindBot:
+	case f.Bots:
 		return iconBots
 	default:
 		return iconFolder

@@ -68,3 +68,53 @@ func TestRecentChatsShowTheCurrentStatus(t *testing.T) {
 		t.Fatal("badges of a peer not known")
 	}
 }
+
+func TestSearchShowsCurrentChannel(t *testing.T) {
+	for _, dialog := range []string{"none", "main", "archive"} {
+		s := testStore(t)
+		ch := &tg.Channel{ID: 8, AccessHash: 7, Broadcast: true, Title: "Original", Photo: &tg.ChatPhoto{PhotoID: 1, DCID: 2}}
+		ch.SetParticipantsCount(10)
+		s.rememberPeers(nil, []tg.ChatClass{ch})
+		id := peerID(&tg.PeerChannel{ChannelID: 8})
+		old := s.chatFor(id, nil)
+		if dialog != "none" {
+			d := old
+			d.Archived = dialog == "archive"
+			s.chats = []model.Chat{d}
+		}
+		s.BumpRecentChat(old)
+		s.search.results = model.SearchResults{Chats: []model.Chat{old}, Messages: []model.FoundMessage{{Chat: old}}}
+		photo, ok := s.Avatar(id)
+		if !ok {
+			t.Fatal("original avatar missing")
+		}
+		ch.Title = "Renamed"
+		ch.Photo = &tg.ChatPhoto{PhotoID: 2, DCID: 2}
+		ch.SetParticipantsCount(27)
+		s.rememberPeers(nil, []tg.ChatClass{ch})
+		ch.Flags.Unset(17) // participants_count is optional.
+		ch.ParticipantsCount = 0
+		s.rememberPeers(nil, []tg.ChatClass{ch})
+		if dialog == "main" {
+			found := s.namedChats(model.SearchQuery{Text: "renamed", Section: model.SearchChannels})
+			if len(found) != 1 || found[0].ID != id {
+				t.Fatalf("local search by the new name: %v", found)
+			}
+		}
+		now := s.SearchResults()
+		for _, c := range []model.Chat{s.RecentChats()[0], now.Chats[0], now.Messages[0].Chat} {
+			if c.Members != 27 || c.Title != "Renamed" {
+				t.Fatalf("dialog=%v: got %q, %d subscribers", dialog, c.Title, c.Members)
+			}
+		}
+		next, ok := s.Avatar(id)
+		if !ok || next.Media.ID == photo.Media.ID {
+			t.Fatal("search avatar still points to the previous photo")
+		}
+		ch.SetParticipantsCount(0)
+		s.rememberPeers(nil, []tg.ChatClass{ch})
+		if s.RecentChats()[0].Members != 0 || s.SearchResults().Chats[0].Members != 0 {
+			t.Fatal("explicit zero count lost")
+		}
+	}
+}

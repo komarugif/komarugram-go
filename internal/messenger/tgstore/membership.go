@@ -41,13 +41,31 @@ func (s *Store) JoinChat(ctx context.Context, chat int64) error {
 		return err
 	}
 	defer done()
-	if peer.Kind != "channel" || !peer.Rights.Known {
+	if (peer.Kind != "channel" && peer.Kind != "chat") || !peer.Rights.Known {
 		return errors.New("channel is unavailable")
 	}
 	if !peer.Rights.Left {
 		return nil
 	}
+	if peer.Kind == "chat" {
+		res, err := api.MessagesAddChatUser(ctx, &tg.MessagesAddChatUserRequest{ChatID: peer.ID, UserID: &tg.InputUserSelf{}})
+		if err != nil && !tgerr.Is(err, "USER_ALREADY_PARTICIPANT") {
+			return joinError(err)
+		}
+		if err == nil {
+			if len(res.MissingInvitees) > 0 {
+				return model.ErrChatInaccessible
+			}
+			_ = s.Handle(ctx, res.Updates)
+		}
+		s.setMembership(ctx, chat, false)
+		return nil
+	}
 	result, err := api.ChannelsJoinChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	if tgerr.Is(err, "USER_ALREADY_PARTICIPANT") {
+		s.setMembership(ctx, chat, false)
+		return nil
+	}
 	if err != nil {
 		return joinError(err)
 	}

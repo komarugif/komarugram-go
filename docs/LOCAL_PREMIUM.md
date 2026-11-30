@@ -2,10 +2,9 @@
 
 Local Premium keeps its additional data in each account's cache. It never
 changes `Store.Premium().Active`, the subscription reported by Telegram. It has
-five separate parts (`model.LocalPremium`), of use with a subscription too, past
+separate parts (`model.LocalPremium`), of use with a subscription too, past
 its higher limits. Each account has its own (`preferences.Account`). An account
-that never changed them follows the one switch this was, all of them on but the
-last:
+that never changed them follows the one switch this was, enabling Star, Media, GIFs and Pins:
 
 - **Star**: the Premium star beside the accounts signed in here. Nothing else.
 - **Media**: Premium stickers and custom emoji, the first two points below. Off,
@@ -19,6 +18,15 @@ last:
   (`CannotSendPaid`): with a subscription or this part on, nothing is taken out, nor
   paid emoji in Saved Messages.
 - **GIFs** and **Pins**: the lists past Telegram's limits.
+- **Folder tags on this device**: per-account folder colors and a local display
+  switch. Subscribers use Telegram’s switch and filter colors.
+- **Unlock Archive and mute** makes the switch in Visibility available to accounts
+  without a subscription. Unlocking it leaves the rule off. Once enabled,
+  a first incoming private message from a known non-contact is archived and
+  muted locally once the dialog list has finished loading. Existing conversations,
+  contacts, bots, and service messages are excluded. Turning the rule off stops
+  future matches. Each affected chat can be restored or unmuted independently.
+  The account cache stores these local decisions across restarts.
 - **Sync**: the storage channel, inactive and off without GIFs or Pins, having
   nothing to share. Ticking it, or GIFs while it is on, starts the offer; closing the
   offer with no channel bound unticks it. A part off reads nothing of the file, and writes

@@ -63,6 +63,7 @@ func TestCommunityShownAsOneChat(t *testing.T) {
 	}
 	// A folder lists the chats as they are.
 	h.chats = communityChats(true)
+	h.folders = []model.Folder{{ID: 1, Pinned: []int64{1}, Included: []int64{2, 3, 4, 100}}}
 	h.sec = section{kind: sectionFolder, folder: 1}
 	h.frames(2)
 	if !slices.Equal(h.list.shown, []int64{1, 2, 3, 4, 100}) {
@@ -236,6 +237,8 @@ func (s apartStore) Chats() []model.Chat {
 	}
 	return out
 }
+
+func (s apartStore) FolderDialogs() []model.Chat { return s.Chats() }
 
 // TestOpenCommunityWithoutRow checks that a community with no row in the
 // list opens all the same, from a chat's menu or its badge: its page, with

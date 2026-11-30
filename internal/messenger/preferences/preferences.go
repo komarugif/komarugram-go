@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,8 @@ type Global struct {
 	// account's identifiers in its profile with spoilers, for showing the
 	// screen to others: streams, recordings, screenshots.
 	VisualPrivacy bool `json:"visual_privacy,omitempty"`
+	// ChatArchive enables the archive section and chat archive actions on this device.
+	ChatArchive bool `json:"chat_archive"`
 	// StreamerMode hides the windows from screen capture, as AyuGram's
 	// Streamer Mode, where the platform allows it.
 	StreamerMode bool `json:"streamer_mode,omitempty"`
@@ -455,11 +458,14 @@ func (g *Ghost) UnmarshalJSON(b []byte) error {
 // Equal reports whether g and o are the same preferences, as saved.
 // LocalPremium is model.LocalPremium as it is kept.
 type LocalPremium struct {
-	Star  bool `json:"star,omitempty"`
-	Media bool `json:"media,omitempty"`
-	GIFs  bool `json:"gifs,omitempty"`
-	Pins  bool `json:"pins,omitempty"`
-	Sync  bool `json:"sync,omitempty"`
+	Star               bool `json:"star,omitempty"`
+	Media              bool `json:"media,omitempty"`
+	GIFs               bool `json:"gifs,omitempty"`
+	Pins               bool `json:"pins,omitempty"`
+	Sync               bool `json:"sync,omitempty"`
+	FolderTags         bool `json:"folder_tags,omitempty"`
+	ArchiveMute        bool `json:"archive_mute,omitempty"`
+	ArchiveMuteEnabled bool `json:"archive_mute_enabled,omitempty"`
 }
 
 // UnmarshalJSON reads also the one switch this was. On, it meant all but the
@@ -481,6 +487,7 @@ func (l *LocalPremium) UnmarshalJSON(b []byte) error {
 
 // Account is what belongs to one Telegram account. What is nil follows Global.
 type Account struct {
+	FolderColors map[int64]int `json:"folder_colors,omitempty"`
 	LocalPremium *LocalPremium `json:"local_premium,omitempty"`
 	PremiumMedia *bool         `json:"premium_media,omitempty"`
 	// Visibility, when set, is the Visibility section of this account alone:
@@ -501,6 +508,7 @@ type StorageChannel struct {
 // in Global until one pins its own.
 type Visibility struct {
 	Calm           Calm    `json:"calm"`
+	ChatArchive    bool    `json:"chat_archive"`
 	HidePeerBadges bool    `json:"hide_peer_badges,omitempty"`
 	KeepPeerArrows bool    `json:"keep_peer_arrows,omitempty"`
 	KeepPeerFaces  bool    `json:"keep_peer_faces,omitempty"`
@@ -516,10 +524,11 @@ func (v Visibility) HidesPeerArrows() bool { return v.HidePeerBadges && !v.KeepP
 func (v Visibility) HidesPeerFaces() bool { return v.HidePeerBadges && !v.KeepPeerFaces }
 
 func (g Global) visibility() Visibility {
-	return Visibility{Calm: g.Calm, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep}
+	return Visibility{Calm: g.Calm, ChatArchive: g.ChatArchive, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep}
 }
 
 func (v Visibility) applyTo(g *Global) {
+	g.ChatArchive = v.ChatArchive
 	g.Calm, g.HidePeerBadges, g.KeepPeerArrows, g.KeepPeerFaces = v.Calm, v.HidePeerBadges, v.KeepPeerArrows, v.KeepPeerFaces
 	g.Ghost, g.Filters, g.Keep = v.Ghost, v.Filters, v.Keep
 }
@@ -560,7 +569,7 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		fields[key] = b
 		return err
 	}
-	err := errors.Join(set("local_premium", a.LocalPremium != nil, a.LocalPremium),
+	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
 		set("storage_channel", a.StorageChannel != nil, a.StorageChannel))
@@ -610,6 +619,9 @@ func (s *Store) LocalPremiumOf(id string) LocalPremium {
 	parts := s.global.LocalPremium
 	if id != "" {
 		parts.Sync = false
+		parts.FolderTags = false
+		parts.ArchiveMute = false
+		parts.ArchiveMuteEnabled = false
 	}
 	return parts
 }
@@ -620,6 +632,33 @@ func (s *Store) SetLocalPremiumOf(id string, parts LocalPremium) error {
 		return s.SetLocalPremium(parts)
 	}
 	return s.changeAccount(id, func(a *Account) { a.LocalPremium = &parts })
+}
+
+// FolderColors returns an immutable snapshot of this account's local overrides.
+func (s *Store) FolderColors(id string) map[int64]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountLocked(id).FolderColors
+}
+func (s *Store) SetFolderColor(id string, folder int64, color int) error {
+	if folder <= 0 || color < -1 || color > 6 {
+		return errors.New("invalid folder color")
+	}
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		if a.FolderColors == nil {
+			a.FolderColors = map[int64]int{}
+		}
+		a.FolderColors[folder] = color
+	})
+}
+func (s *Store) ForgetFolderColors(id string, folders []int64) error {
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		for _, folder := range folders {
+			delete(a.FolderColors, folder)
+		}
+	})
 }
 
 // PremiumMediaOf reports whether files over WebSocket of account id go to the
@@ -775,6 +814,7 @@ func defaults() Global {
 		LowBattery:     powersave.DefaultLowBattery,
 		MiniAppStorage: miniapp.Shared,
 		PauseInactive:  true,
+		ChatArchive:    true,
 		ComposerBlur:   true,
 		AudioVolume:    100,
 		WindowBlur:     true,
@@ -813,14 +853,43 @@ func OpenPath(path string) (*Store, error) {
 	if data.Version != version {
 		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
+	data.Global.Menus.migrateFolderItems()
 	if err := validate(data.Global); err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
 	s.global = data.Global
 	if data.Accounts != nil {
 		s.accounts = data.Accounts
+		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
 	}
 	return s, nil
+}
+
+// The archive switch was shared even by accounts with pinned Visibility.
+// Seed their own value from the shared setting before it can change again.
+func migrateArchiveVisibility(accounts map[string]json.RawMessage, enabled bool) {
+	archive := json.RawMessage("false")
+	if enabled {
+		archive = json.RawMessage("true")
+	}
+	for id, raw := range accounts {
+		var account, visibility map[string]json.RawMessage
+		if json.Unmarshal(raw, &account) != nil || json.Unmarshal(account["visibility"], &visibility) != nil || visibility == nil {
+			continue
+		}
+		if _, present := visibility["chat_archive"]; present {
+			continue
+		}
+		visibility["chat_archive"] = archive
+		encoded, err := json.Marshal(visibility)
+		if err != nil {
+			continue
+		}
+		account["visibility"] = encoded
+		if encoded, err := json.Marshal(account); err == nil {
+			accounts[id] = encoded
+		}
+	}
 }
 
 // Memory returns a non-persistent store, primarily for demos and tests.
