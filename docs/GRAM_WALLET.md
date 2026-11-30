@@ -413,6 +413,45 @@ Android: `gram-wallet` у них — это «тонкий JNI-крейт пов
 - Перенос уникальных подарков «на карту» — требует аккаунта с
   подарками.
 
+### 4.5 WASM-модуль: репозиторий, версии, артефакт
+
+Модуль живёт в отдельном репозитории
+[komarugif/gram-wallet-wasm](https://github.com/komarugif/gram-wallet-wasm)
+и скачивается по надобности — как avcdec и aacdec (`wasmmodule`: пин
+URL + SHA-256, `.wasm.zst`, своя сборка через переменную окружения), —
+потому что раздел денег доступен не каждому аккаунту, и бинарник,
+нужный не всем, не лежит в бинарнике клиента. Релизы:
+[releases](https://github.com/komarugif/gram-wallet-wasm/releases).
+
+**Артефакт v0.0.1** (проверен 30.11.2026, полный roundtrip в
+`pkg/sandbox`): адресные функции движка за C-ABI шимом — `shim_alloc`,
+`shim_is_valid_address`, `shim_convert_to_raw`; конвертация сверена с
+независимым расчётом на стороне Go.
+
+| Что | Версия |
+|---|---|
+| `wallet-engine` | коммит `e59e0d8` (≈v0.0.7, пин tdesktop 7.3.1), git-зависимостью Cargo |
+| rustc | 1.100.1 (2026-11-25), запинен в `rust-toolchain.toml` (движок просит ≥1.96.1) |
+| цель | `wasm32-wasip1` |
+| профиль | release, `opt-level = "s"`, `panic = "abort"` |
+| размер | 3.77 МБ |
+| SHA-256 | `11ce57150824b2943c8e689e0f8298dada32c99c76697a9f03cfc46fc36c35f5` |
+
+**Ловушка Windows при сборке** (задокументирована и в README модуля): у
+Rust нет хостового линкера — build-скрипты и proc-макросы линкуются как
+обычные программы. В Git Bash cargo хватает coreutils-`link` из
+`/usr/bin` вместо MSVC `link.exe` (ошибка выглядит как `link: extra
+operand`). Решение — либо Visual Studio Build Tools, либо портативный
+winlibs MinGW первым в `PATH` + хост-тулчейн
+`stable-x86_64-pc-windows-gnu` (так собран релиз v0.0.1). Ещё одна
+тонкость: `rust-toolchain.toml` с `channel = "1.100.1"` резолвится в
+тулчейн дефолтного хоста (MSVC-флейвор); на машине без MSVC нужен
+`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu`.
+
+Что ещё не в модуле: хост-импорты (HTTP → MTProto-прокси toncenter,
+защищённые секреты, журнал) и async-мост (экспортируемый `poll`,
+который Go крутит из горутины вместо wasm-bindgen-клея).
+
 ## 5. Открытые вопросы
 
 1. **Нужен ли кошелёк нам вообще сейчас.** Это самый большой
