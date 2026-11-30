@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-// Package wasmmodule fetches the WebAssembly decoders the client does not
-// carry in its binary: those whose license asks for their sources beside
+// Package wasmmodule fetches the WebAssembly modules the client does not
+// carry in its binary: the decoders whose license asks for their sources beside
 // them, or leaves them for a distribution to leave out — FFmpeg's H.264
-// decoder (LGPL), fdk-aac (patents). Each lives in a repository of its own
+// decoder (LGPL), fdk-aac (patents) — and the wallet engine, which not every
+// account is offered and so is loaded only when the wallet is opened. Each
+// lives in a repository of its own
 // with its sources, and is fetched the first time it is needed, from the
 // commit this version was tested with, checked against its SHA-256 and
 // kept in the cache directory as it came. A variable of the environment
@@ -210,4 +212,16 @@ var AACDec = Module{
 	Env:    "KOMARUGRAM_AACDEC",
 	URL:    "https://raw.githubusercontent.com/komarugif/fdk-aac-wasm/1a5f63b8a2782161bd9b4c2fcb6bb2a600463415/aacdec.wasm.zst",
 	SHA256: "508c2f14030fa74206d74ab6927f36b9edf3194d2b00c264c049885bbb9d9ffe",
+}
+
+// GramWallet is Telegram's wallet engine, from gram-wallet-wasm, behind a
+// C-ABI shim for the Money (Gram Wallet) integration. It is fetched, not
+// carried, because the wallet is not offered to every account; nothing loads
+// it until the wallet is opened, and KOMARUGRAM_WALLET_WASM names a build of
+// the user's instead.
+var GramWallet = Module{
+	Name:   "gramwallet",
+	Env:    "KOMARUGRAM_WALLET_WASM",
+	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/13e00f40cf1954b5302fa9dc9b75f02057d8c78b/dist/gram_wallet_wasm.wasm.zst",
+	SHA256: "ba57a015bcd22fa2e0d9865ade475b438c1891bd7669c3691252a31171b6917d",
 }
