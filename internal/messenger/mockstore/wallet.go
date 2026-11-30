@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package mockstore
+
+import (
+	"time"
+
+	"komarugram/internal/messenger/model"
+)
+
+// The demo's Money section: a wallet with a balance, activity of every
+// kind the UI must tell apart, and collectibles, as Telegram's wallet
+// would answer after a refresh. It is read-only, as the real section is
+// at this stage, and loads already resolved: the demo has no provider to
+// wait on.
+
+// demoWallet is what the section shows.
+var demoWallet = model.WalletAccount{
+	Address:         "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
+	Balance:         "1000000000",
+	Status:          model.WalletActive,
+	BackupEnabled:   true,
+	BackupAvailable: true,
+	Account:         model.WalletReady,
+	Activity:        model.WalletReady,
+	Collectibles:    model.WalletReady,
+}
+
+// demoWalletTransactions is the activity, the newest first, covering
+// every row kind: a plain transfer in and out, a sponsored one, one with
+// an encrypted comment, a bounced one, a key rotation and a collectible
+// move.
+var demoWalletTransactions = []model.WalletTransaction{
+	{
+		ID: "t1", Incoming: true, Amount: "2500000000", Fee: "0",
+		Date:    time.Date(2026, 11, 30, 12, 4, 0, 0, time.Local),
+		Comment: "За обед",
+		Peer:    model.WalletPeer{UserID: LandmarkChat, Address: demoWalletAddresses[0].Address},
+	},
+	{
+		ID: "t2", Incoming: false, Gasless: true, Amount: "1000000000", Fee: "12000000",
+		Date:    time.Date(2026, 11, 28, 19, 33, 0, 0, time.Local),
+		Comment: "Кофе на всех",
+		Peer:    model.WalletPeer{UserID: DemoWeatherBot, Address: demoWalletAddresses[1].Address},
+	},
+	{
+		ID: "t3", Incoming: true, CommentEncrypted: true, Amount: "500000000", Fee: "0",
+		Date: time.Date(2026, 11, 25, 9, 15, 0, 0, time.Local),
+		Peer: model.WalletPeer{Address: "0QC1kS0tiT7d0OqbfYITkDbOmqi0kLHLcOa2MOCjo2oCg-jL"},
+	},
+	{
+		ID: "t4", Incoming: false, Failed: true, Amount: "999900000000", Fee: "1300000",
+		Date: time.Date(2026, 11, 20, 17, 2, 0, 0, time.Local),
+		Peer: model.WalletPeer{Address: "0QDyxnTG4iZAoz4rFtHtQ3mwUGX04JBFMvX3qOpyddkkqOHO"},
+	},
+	{
+		ID: "t5", KeyChange: true, Fee: "1040000",
+		Date: time.Date(2026, 11, 18, 11, 46, 0, 0, time.Local),
+	},
+	{
+		ID: "t6", Incoming: true, Amount: "1",
+		Date:        time.Date(2026, 11, 12, 15, 20, 0, 0, time.Local),
+		Peer:        model.WalletPeer{Address: demoWalletCollectibles[0].Address},
+		Collectible: &demoWalletCollectibles[0],
+	},
+}
+
+// demoWalletCollectibles is what the wallet owns: a username on chain
+// and a gift that was moved to the wallet.
+var demoWalletCollectibles = []model.WalletCollectible{
+	{
+		Address:           "EQBSZt7fJYIqUsJ6MM02asDMkSVdZgjlIighVsgCUf_YKzSk",
+		CollectionAddress: "EQA-aZ6MFhWZK3sKFbKYyTaHn2ID9yTfS-FmWfcsKlAv5spv",
+		Index:             "komo",
+		Name:              "komo.t.me",
+		Description:       "A Telegram username kept on chain",
+	},
+	{
+		Address:           "EQBWJ-LPP_RG3k5lRQ8XnJ-athxf5qSKXS9tnwcuNp6vLLl2t",
+		CollectionAddress: "EQA-aZ6MFhWZK3sKFbKYyTaHn2ID9yTfS-FmWfcsKlAv5spv",
+		Index:             "773",
+		Name:              "Gift 773",
+		Description:       "A unique gift moved onto the wallet",
+	},
+}
+
+// demoWalletAddresses is who the wallet can send to.
+var demoWalletAddresses = []model.WalletAddress{
+	{UserID: LandmarkChat, Address: "0QCGZzBiX_aa2fWqBr5nD0QVbdPSUcTBhnb_pcytdpJcdLlO"},
+	{UserID: DemoWeatherBot, Address: "0QBjTcBlVI3vWtVRQ8XnJ-athxf5qSKXS9tnwcuNp6vLLl2t"},
+}
+
+// WalletAccount implements model.WalletSection for -demo.
+func (s *Store) WalletAccount() model.WalletAccount {
+	return demoWallet
+}
+
+// WalletTransactions implements model.WalletSection for -demo.
+func (s *Store) WalletTransactions() []model.WalletTransaction {
+	return demoWalletTransactions
+}
+
+// WalletCollectibles implements model.WalletSection for -demo.
+func (s *Store) WalletCollectibles() []model.WalletCollectible {
+	return demoWalletCollectibles
+}
+
+// WalletAddresses implements model.WalletSection for -demo.
+func (s *Store) WalletAddresses() []model.WalletAddress {
+	return demoWalletAddresses
+}

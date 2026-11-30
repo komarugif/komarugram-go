@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package model
+
+import (
+	"time"
+)
+
+// WalletPhase is what one part of the Money section is doing: the
+// skeleton shows while it loads, the data when it is ready, and the
+// failure when the provider did not answer.
+type WalletPhase uint8
+
+const (
+	// WalletIdle: nothing was asked for yet.
+	WalletIdle WalletPhase = iota
+	// WalletLoading: the first load is in flight.
+	WalletLoading
+	// WalletReady: the data is shown.
+	WalletReady
+	// WalletFailed: the last request failed.
+	WalletFailed
+)
+
+// WalletStatus is the state of the wallet contract on chain.
+type WalletStatus string
+
+const (
+	WalletActive      WalletStatus = "active"
+	WalletFrozen      WalletStatus = "frozen"
+	WalletUninit      WalletStatus = "uninit"
+	WalletNonexistent WalletStatus = "nonexist"
+	WalletUnknown     WalletStatus = "unknown"
+)
+
+// WalletAccount is the Money section as a whole: what the home screen
+// shows, and the phases of the parts that load on their own.
+type WalletAccount struct {
+	// Address is the user-friendly non-bounceable TON address.
+	Address string
+	// Balance is the account balance in nanograms, as Toncenter answers
+	// it: a decimal string.
+	Balance string
+	// Status is the contract state: undeployed wallets are uninit.
+	Status WalletStatus
+	// BackupEnabled is whether the cloud backup of the key is on; the
+	// Keys & Backup screen tells the rest.
+	BackupEnabled bool
+	// BackupAvailable is whether the account may turn the backup on.
+	BackupAvailable bool
+	// Account, Activity and Collectibles are the parts that load
+	// separately; a failed one does not fail the others.
+	Account, Activity, Collectibles WalletPhase
+}
+
+// WalletPeer is who a transaction was with: a Telegram user the wallet
+// knows the address of, a bare address with its domain, or an onramp
+// provider.
+type WalletPeer struct {
+	// UserID is the Telegram user, 0 when the peer is only an address.
+	UserID int64
+	// Address is the peer's TON address.
+	Address string
+	// Domain is the peer's .ton or .t.me domain, empty when unknown.
+	Domain string
+	// Onramp names the onramp provider, empty for a plain transfer.
+	Onramp string
+}
+
+// WalletTransaction is one row of the activity list.
+type WalletTransaction struct {
+	// ID is the engine's stable row identifier.
+	ID string
+	// Incoming is whether the transfer moved funds into the wallet.
+	Incoming bool
+	// Gasless is whether Telegram sponsored the fee.
+	Gasless bool
+	// Failed is whether the transfer bounced.
+	Failed bool
+	// Amount is the transfer's amount in nanograms, a decimal string
+	// without a sign: Incoming tells the direction.
+	Amount string
+	// Fee is the total transaction fee in nanograms, repeated on every
+	// row of a multi-row transaction.
+	Fee string
+	// Date is the on-chain time of the transaction.
+	Date time.Time
+	// Comment is the plain-text comment, empty when there is none or
+	// it is encrypted.
+	Comment string
+	// CommentEncrypted is whether the comment is encrypted; the
+	// decryption of it comes with the signing key work.
+	CommentEncrypted bool
+	// Peer is the other side of the transfer.
+	Peer WalletPeer
+	// KeyChange is whether the row is a signing-key rotation, not a
+	// transfer.
+	KeyChange bool
+	// Collectible is the NFT the row moved, when it moved one.
+	Collectible *WalletCollectible
+}
+
+// WalletCollectible is one NFT the wallet owns: a username, a number or
+// a gift moved on chain.
+type WalletCollectible struct {
+	// Address is the NFT item's TON address.
+	Address string
+	// CollectionAddress is the collection's address, empty when the
+	// item is in none.
+	CollectionAddress string
+	// Index is the item's index in its collection.
+	Index string
+	// Name is the item's name, empty when it has none.
+	Name string
+	// Description is the item's description, empty when it has none.
+	Description string
+	// Image is the item's picture in the sizes the UI shows, from the
+	// provider; nil when it has none.
+	Image *MessageMedia
+}
+
+// WalletAddress is a Telegram user whose TON address the wallet knows:
+// what the Send screen offers, and what transfers to a person use.
+type WalletAddress struct {
+	// UserID is the Telegram user.
+	UserID int64
+	// Address is their TON address.
+	Address string
+}
+
+// WalletSection is a Store with the Money section of the account, as the
+// UI reads it. It is read-only: the section's send and backup flows are
+// their own work, behind their own decisions.
+type WalletSection interface {
+	// WalletAccount returns the section as it stands; the phases tell
+	// what is still loading. The implementation notifies the window
+	// through the store's own redraws.
+	WalletAccount() WalletAccount
+	// WalletTransactions returns the activity, the newest first.
+	WalletTransactions() []WalletTransaction
+	// WalletCollectibles returns the collectibles the wallet owns.
+	WalletCollectibles() []WalletCollectible
+	// WalletAddresses returns the Telegram users the wallet can send to.
+	WalletAddresses() []WalletAddress
+}
