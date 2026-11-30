@@ -32,7 +32,7 @@ import (
 func TestWindowSurfacePixels(t *testing.T) {
 	skipFrames(t)
 	t.Chdir("../../..") // The demo media paths are relative to the repository root.
-	size := image.Pt(1200, 760)
+	size := image.Pt(1200, 900)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Skip("no GPU for headless rendering:", err)
@@ -86,6 +86,9 @@ func TestWindowSurfacePixels(t *testing.T) {
 					}
 				}
 				a.layoutWindow(gtx, tc.supported)
+			}
+			if a.compact {
+				t.Fatal("the transparency check needs both the sidebar and the chat list")
 			}
 			if err := win.Frame(ops); err != nil {
 				t.Fatal(err)
