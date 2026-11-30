@@ -38,6 +38,8 @@ const (
 
 // chatList is the list of chats of a section.
 type chatList struct {
+	tags    *folderTagSettings
+	tagRows []chatFolderTag
 	// The store replaces snapshots on change. Reuse the ordered folder view
 	// through hover and animation frames that read the same snapshots.
 	folder                    *model.Folder
@@ -301,6 +303,8 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	fillWindowSurface(gtx, sc.Surface.Color, size)
 	l.menuShown = false
 	l.archiveSwitchShown = false
+	clear(l.tagRows)
+	l.tagRows = l.tagRows[:0]
 
 	// Only search has a header; otherwise the chats take the full height
 	// under a small gap.
@@ -333,6 +337,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	}
 	l.items = l.items[:0]
 
+	if !narrow {
+		l.tagRows = l.tags.visible(l.tagRows, folders, sec.folder)
+	}
 	allDialogs := chats
 	if sec.kind != sectionFolder && sec.kind != sectionArchive {
 		chats = model.MainDialogs(chats)
@@ -638,7 +645,16 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			if selected {
 				drafted = sc.Primary.OnColor
 			}
-			l.layoutRowText(gtx, c, line, image.Rect(textX, gtx.Dp(11), textX+textWidth, size.Y-gtx.Dp(11)),
+			top := gtx.Dp(11)
+			if len(l.tagRows) > 0 {
+				stack := op.Offset(image.Pt(textX, size.Y-gtx.Dp(20))).Push(gtx.Ops)
+				tagged := layoutFolderTags(gtx, l.tagRows, c, textWidth)
+				stack.Pop()
+				if tagged {
+					top = gtx.Dp(2)
+				}
+			}
+			l.layoutRowText(gtx, c, line, image.Rect(textX, top, textX+textWidth, size.Y-gtx.Dp(11)),
 				titleColor, textColor, accent, drafted, badgeBackground, badgeText, now, catalog)
 		}
 		return layout.Dimensions{Size: size}

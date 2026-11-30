@@ -37,9 +37,9 @@ func (s *Store) RecentChats() []model.Chat {
 	for i, c := range out {
 		byID[c.ID] = i
 	}
-	s.mu.RLock()
-	dialogs := s.chats
-	s.mu.RUnlock()
+	s.mu.Lock()
+	dialogs := s.localInbox.dialogs(s.chats)
+	s.mu.Unlock()
 	for _, d := range dialogs {
 		if i, ok := byID[d.ID]; ok {
 			c := &out[i]

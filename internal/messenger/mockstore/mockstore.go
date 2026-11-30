@@ -17,6 +17,7 @@ import (
 )
 
 type Store struct {
+	folderTags      bool
 	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
@@ -219,7 +220,9 @@ func (s *Store) SaveFolder(ctx context.Context, previous *model.Folder, f model.
 	if previous == nil {
 		folders = append(folders, f)
 	} else {
-		folders[slices.Index(model.FolderIDs(folders), f.ID)] = f
+		i := slices.Index(model.FolderIDs(folders), f.ID)
+		f.Color = folders[i].Color
+		folders[i] = f
 	}
 	s.folders = folders
 	changed := s.changed

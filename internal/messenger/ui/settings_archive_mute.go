@@ -16,19 +16,26 @@ import (
 )
 
 type archiveMuteSettings struct {
-	source     model.ArchiveMuteStore
-	toggle     *toggle.Toggle[string]
-	retry      surface
-	pending    chan error
-	invalidate func()
-	reload     bool
-	failed     bool
-	saving     bool
+	localAvailable func() bool
+	localEnabled   func() bool
+	setLocal       func(bool)
+	source         model.ArchiveMuteStore
+	toggle         *toggle.Toggle[string]
+	retry          surface
+	pending        chan error
+	invalidate     func()
+	reload         bool
+	failed         bool
+	saving         bool
 }
 
 func newArchiveMuteSettings(source model.ArchiveMuteStore, invalidate, requirePremium func()) *archiveMuteSettings {
 	v := &archiveMuteSettings{source: source, invalidate: invalidate}
 	v.toggle = toggle.NewToggle([]string{"mute"}, nil, func(values []string) {
+		if v.localAvailable != nil && v.localAvailable() && !v.source.ArchiveMute().Enabled {
+			v.setLocal(len(values) != 0)
+			return
+		}
 		source := v.source
 		state := source.ArchiveMute()
 		on := len(values) != 0
@@ -76,6 +83,9 @@ func (v *archiveMuteSettings) update(gtx layout.Context, l localization.Catalog,
 		}
 	default:
 	}
+	if v.localAvailable != nil && v.localAvailable() && !v.source.ArchiveMute().Enabled {
+		return
+	}
 	if v.pending == nil && (v.retry.Clicked(gtx) || v.reload) {
 		v.reload, v.failed = false, false
 		v.run(false, v.source.RefreshArchiveMute)
@@ -94,14 +104,18 @@ func (v *archiveMuteSettings) showValue(on bool) {
 
 func (v *archiveMuteSettings) layout(gtx layout.Context, l localization.Catalog, premiumMark layout.Widget) layout.Dimensions {
 	state := v.source.ArchiveMute()
-	v.showValue(state.Enabled)
+	local := v.localAvailable != nil && v.localAvailable() && !state.Enabled
+	v.showValue(state.Enabled || local && v.localEnabled())
 	v.toggle.Enable()
-	if !state.Known || v.pending != nil || v.failed {
+	if !local && (!state.Known || v.pending != nil || v.failed) {
 		v.toggle.Disable()
 	}
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return v.toggle.LayoutWithLabel(gtx, func(gtx layout.Context, _ string) layout.Dimensions {
+				if local {
+					return label(gtx, l.T("privacy.archive_mute"), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
+				}
 				return withBadges(gtx, nil, func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, l.T("privacy.archive_mute"), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
 				}, premiumMark)
@@ -109,10 +123,14 @@ func (v *archiveMuteSettings) layout(gtx layout.Context, l localization.Catalog,
 		}),
 		vspace(4),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.T("privacy.archive_mute_body"), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
+			key := "privacy.archive_mute_body"
+			if local {
+				key = "privacy.archive_mute_local_body"
+			}
+			return label(gtx, l.T(key), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
 		}),
 	}
-	if v.failed {
+	if v.failed && !local {
 		children = append(children, vspace(4), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return textButton(gtx, &v.retry, l.T("connection.retry"))
 		}))

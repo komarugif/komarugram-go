@@ -15,6 +15,11 @@ func (s *Store) SetChatArchived(ctx context.Context, chat int64, archived bool) 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if !archived {
+		if handled, err := s.clearLocalInbox(ctx, chat, inboxArchived, false); handled {
+			return err
+		}
+	}
 	c := s.history
 	c.mu.Lock()
 	api, peer := c.api, c.peers[chat]
@@ -30,5 +35,11 @@ func (s *Store) SetChatArchived(ctx context.Context, chat int64, archived bool) 
 	if err != nil {
 		return err
 	}
-	return s.Handle(ctx, updates)
+	if err = s.Handle(ctx, updates); err != nil {
+		return err
+	}
+	if !archived {
+		_, err = s.clearLocalInbox(ctx, chat, inboxArchived, true)
+	}
+	return err
 }

@@ -217,9 +217,10 @@ func (v *sharedFoldersView) apply(a *App, keep bool) {
 		}
 	}
 	source, f, leave := v.source, d.folder, d.leave
+	afterRemoval := a.afterFolderRemoval()
 	d.run(true, func(ctx context.Context) sharedFolderResult {
 		if leave {
-			return sharedFolderResult{err: source.LeaveSharedFolder(ctx, f, ids)}
+			return sharedFolderResult{err: afterRemoval(f.ID, source.LeaveSharedFolder(ctx, f, ids))}
 		}
 		return sharedFolderResult{err: source.ApplyFolderUpdates(ctx, f, ids)}
 	}, a.window.Invalidate)
@@ -235,7 +236,7 @@ func (v *sharedFoldersView) layout(gtx layout.Context, a *App, l localization.Ca
 		d.pending = nil
 		d.stop = nil
 		if d.mutating {
-			if r.err == nil || errors.Is(r.err, model.ErrSharedFolderSync) || errors.Is(r.err, model.ErrFolderConflict) {
+			if r.err == nil || errors.Is(r.err, model.ErrFolderCache) || errors.Is(r.err, model.ErrSharedFolderSync) || errors.Is(r.err, model.ErrFolderConflict) {
 				if v.watching.ID == d.folder.ID {
 					v.offer = nil
 					v.next = time.Time{}
@@ -243,6 +244,9 @@ func (v *sharedFoldersView) layout(gtx layout.Context, a *App, l localization.Ca
 				d.modal.Close()
 				if r.err != nil {
 					key := "folders.action_changed"
+					if errors.Is(r.err, model.ErrFolderCache) {
+						key = "folders.cache_failed"
+					}
 					if errors.Is(r.err, model.ErrSharedFolderSync) {
 						key = "shared_folder.sync_failed"
 					}

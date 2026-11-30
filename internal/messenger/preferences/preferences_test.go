@@ -823,3 +823,36 @@ func TestViewerBlurIsOnUntilTakenOff(t *testing.T) {
 		t.Error("the viewer's blur taken off came back")
 	}
 }
+
+func TestFolderColorsPerAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, color := range map[string]int{"first": 0, "second": 6} {
+		if err := s.SetFolderColor(id, 2, color); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts := LocalPremium{FolderTags: true, ArchiveMute: true, ArchiveMuteEnabled: true}
+	if err := s.SetLocalPremiumOf("first", parts); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := again.FolderColors("first")[2]; !ok || c != 0 || again.LocalPremiumOf("first") != parts {
+		t.Fatal("lost red tag or local switch")
+	}
+	if got := again.LocalPremiumOf("second"); got.FolderTags || got.ArchiveMute || got.ArchiveMuteEnabled {
+		t.Fatal("shared local switch between accounts")
+	}
+	if err := again.ForgetFolderColors("first", []int64{2}); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.FolderColors("first")) != 0 || again.FolderColors("second")[2] != 6 {
+		t.Fatal("pruned the wrong account")
+	}
+}

@@ -1394,6 +1394,13 @@ the selection to be submitted. An invitation with all chats already added opens
 the existing folder. The secondary Only subscribe button joins the selected groups and channels individually. If Telegram refuses a direct join, that chat stays selected for retry. Render the two previews with `COMPOSER_VIEW=folder-invite`
 and `COMPOSER_VIEW=folder-invite-already`, setting `COMPOSER_PNG` to the output path.
 
+Wide chat rows show the colored titles of matching folders under the preview, in
+Telegram order, skipping All Chats and the open folder. The tag palette in
+a saved folder's editor applies immediately. The **Show folder tags** switch in
+Chat Folders uses Telegram Premium and the account filter cache. **Folder tags
+on this device** under Local Premium uses per-account device colors. The
+`folder-tags` and `settings-folder-tag-colors` renders show the rows and palette.
+
 A visible shared folder polls for new chats at Telegram's configured interval.
 Its banner opens the avatar picker. Closing the preview keeps the offer;
 confirming an empty selection dismisses it. Removing a shared folder opens a

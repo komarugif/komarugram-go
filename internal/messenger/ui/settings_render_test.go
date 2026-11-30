@@ -369,7 +369,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		show, size = settingsFolders, image.Pt(640, 800)
 	case "folders", "folders-empty", "folders-hover":
 		show, size.Y = settingsFolders, 700
-	case "folder-create", "folder-edit", "folder-icons", "folder-peers", "folder-save":
+	case "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-peers", "folder-save":
 		show, size.Y = settingsFolders, 1100
 		if section == "folder-peers" {
 			size = image.Pt(550, 750)
@@ -415,7 +415,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		// An account without Premium that has Local Premium on.
 		show, size.Y = settingsPremium, 1500
 		if os.Getenv("LOCAL_PREMIUM") != "off" {
-			must(prefs.SetLocalPremiumOf("1", preferences.LocalPremium(model.LocalPremium{Star: true, Media: true, Pins: true})))
+			must(prefs.SetLocalPremiumOf("1", preferences.LocalPremium(model.LocalPremium{Star: true, Media: true, Pins: true, FolderTags: true, ArchiveMute: true})))
 		}
 		must(prefs.SetPremiumMediaOf("1", true))
 	case "integrations":
@@ -543,7 +543,11 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		p.folders.create.click.Click()
 		h.frame(nil)
 		p.folders.types.SetValues([]string{"folders.groups"})
-	case "folder-edit", "folder-icons", "folder-peers", "folder-save":
+	case "folder-edit", "folder-tag-colors", "folder-icons", "folder-peers", "folder-save":
+		if section == "folder-tag-colors" {
+			must(h.store.SetFolderTags(t.Context(), true))
+			must(h.store.SetFolderColor(t.Context(), h.store.Folders()[1], 2))
+		}
 		f := h.store.Folders()[1]
 		p.folders.edits[f.ID].click.Click()
 		h.frame(nil)

@@ -238,6 +238,7 @@ func (m *folderContextMenu) run(a *App, action folderAction, unread []model.Fold
 	done := make(chan error, 1)
 	m.pending = done
 	folder := m.folder
+	afterRemoval := a.afterFolderRemoval()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.stop = cancel
 	go func() {
@@ -251,7 +252,7 @@ func (m *folderContextMenu) run(a *App, action folderAction, unread []model.Fold
 		case folderRemove:
 			deleteCtx, stop := context.WithTimeout(ctx, time.Minute)
 			defer stop()
-			err = m.store.DeleteFolder(deleteCtx, folder)
+			err = afterRemoval(folder.ID, m.store.DeleteFolder(deleteCtx, folder))
 		}
 		done <- err
 		a.window.Invalidate()

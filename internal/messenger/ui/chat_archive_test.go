@@ -63,7 +63,26 @@ func TestChatArchive(t *testing.T) {
 					f.frame()
 				}
 				f.capture("archive-premium-required")
+				a.settings.toast.Hide()
+				a.settings.setLocalPremium(model.LocalPremium{ArchiveMute: true})
+				f.frame()
+				if a.settings.archiveMute.localEnabled() || len(a.settings.archiveMute.toggle.GetValues()) != 0 {
+					t.Fatal("unlocking enabled archive and mute")
+				}
+				f.click("В архив и без уведомлений", pointer.ButtonPrimary)
+				if !a.settings.archiveMute.localEnabled() || mute.ArchiveMute().Enabled {
+					t.Fatal("visibility switch did not enable just the local rule")
+				}
+				f.capture("archive-local-premium")
+				f.click("В архив и без уведомлений", pointer.ButtonPrimary)
+				if !a.localParts(a.accountID()).ArchiveMute || a.settings.archiveMute.localEnabled() || mute.ArchiveMute().Enabled {
+					t.Fatal("local switch did not disable just the device rule")
+				}
 				a.settings.archiveMute.source = mute
+				waitFor(t, "server archive rule after local mode", f.frame, func() bool {
+					return !a.settings.archiveMute.reload && a.settings.archiveMute.pending == nil
+				})
+				f.frame()
 				a.settings.toast.Hide()
 			}
 			f.click("Архив чатов", pointer.ButtonPrimary)

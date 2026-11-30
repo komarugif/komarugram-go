@@ -30,9 +30,9 @@ func (s *Store) unreadInFolder(id int64, archive bool) []model.FolderReadChat {
 	if !s.dialogsComplete.Load() {
 		return nil
 	}
-	s.mu.RLock()
-	folders, chats, entries := s.folders, s.chats, s.entries
-	s.mu.RUnlock()
+	s.mu.Lock()
+	folders, chats, entries := s.folders, s.localInbox.dialogs(s.chats), s.entries
+	s.mu.Unlock()
 	var folder model.Folder
 	if id != 0 {
 		i := slices.IndexFunc(folders, func(f model.Folder) bool { return f.ID == id })

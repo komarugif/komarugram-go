@@ -25,6 +25,7 @@ import (
 var folderTypeKeys = []string{"folders.contacts", "folders.noncontacts", "folders.groups", "folders.channels", "folders.bots"}
 
 type folderSettings struct {
+	tags        *folderTagSettings
 	links       folderLinkDialog
 	manageLinks surface
 	store       model.FolderManager
@@ -88,6 +89,9 @@ func (v *folderSettings) run(invalidate func(), action func(context.Context) err
 }
 
 func (v *folderSettings) update(gtx layout.Context, p *settingsPage, l localization.Catalog) {
+	if v.tags != nil {
+		v.tags.update(gtx, v, p, l)
+	}
 	if v.pending != nil {
 		select {
 		case err := <-v.pending:
@@ -257,6 +261,12 @@ func (v *folderSettings) layout(gtx layout.Context, l localization.Catalog, prem
 	}
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.tags != nil {
+					return v.tags.layoutSwitch(gtx, l)
+				}
+				return layout.Dimensions{}
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutList(gtx, l, premium) }),
 			vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -404,6 +414,9 @@ func (v *folderSettings) layoutDraft(gtx layout.Context, l localization.Catalog)
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return card(gtx, body, defaultCardPadding) })
 	}
 	cards := []layout.FlexChild{sectionCard(identity), vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, true) })}
+	if v.tags != nil && v.base != nil && v.tags.enabled() && (v.tags.local() || v.tags.premium()) {
+		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.tags.layoutColors(gtx, v, l) }))
+	}
 	if !v.working.Shared {
 		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, false) }))
 	}

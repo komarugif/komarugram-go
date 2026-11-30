@@ -867,6 +867,19 @@
 "folder_links.share_confirm" = "Send this link to {chat}?\n{url}";
 "folder_links.title" = "Invite links";
 
+"folder_tags.blue" = "Blue";
+"folder_tags.color" = "Folder tag color";
+"folder_tags.cyan" = "Cyan";
+"folder_tags.failed" = "Could not save folder tags.";
+"folder_tags.green" = "Green";
+"folder_tags.local" = "Folder tags on this device";
+"folder_tags.none" = "No tag";
+"folder_tags.orange" = "Orange";
+"folder_tags.pink" = "Pink";
+"folder_tags.red" = "Red";
+"folder_tags.show" = "Show folder tags";
+"folder_tags.violet" = "Violet";
+
 "folders.context_edit" = "Edit";
 "folders.context_read" = "Mark as read";
 "folders.remove_sure" = "Remove “{folder}”? All chats will be kept.";
@@ -1490,6 +1503,7 @@
 "premium.local" = "Local Telegram Premium";
 "premium.local_active" = "Some Premium features work locally in KomaruGram. Telegram does not know of them, and your subscription does not change.";
 "premium.local_body" = "What the client can do on its own, with or without a subscription. This does not change your Telegram subscription, upload limit or server features.";
+"premium.local_archive_mute" = "Unlock “Archive and mute”";
 "premium.local_gifs" = "Keep saved GIFs beyond the limit";
 "premium.local_media" = "Show Premium stickers and emoji";
 "premium.local_pins" = "Keep pinned chats beyond the limit";
@@ -1536,6 +1550,7 @@
 "preview.voice" = "Voice message";
 
 "privacy.archive_mute" = "Archive and Mute";
+"privacy.archive_mute_local_body" = "Local Premium archives new incoming private chats from non-contacts and mutes their notifications on this device.";
 "privacy.archive_mute_body" = "Automatically archive and mute new chats from non-contacts. This setting applies to this account on all devices.";
 "privacy.archive_mute_load_failed" = "Could not load the account's archive setting";
 "privacy.archive_mute_premium_required" = "Archive and Mute requires Telegram Premium.";

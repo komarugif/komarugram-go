@@ -374,6 +374,11 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.FolderManager); ok {
 		a.settings.folders = newFolderSettings(source)
+		if tags, ok := store.(model.FolderTagStore); ok {
+			t := &folderTagSettings{store: tags, prefs: services.Preferences, account: a.accountID, premium: func() bool { return store.Me().Premium }, wake: w.Invalidate}
+			a.settings.folders.tags = t
+			a.chats.tags = t
+		}
 		if actions, ok := store.(model.FolderActions); ok {
 			a.folderMenu.store = actions
 			a.sharedFolders.source, _ = store.(model.SharedFolderActions)
@@ -395,6 +400,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.settings.archiveMute = newArchiveMuteSettings(source, w.Invalidate, func() {
 			a.settings.toast.Show(a.catalog().T("privacy.archive_mute_premium_required"))
 		})
+		a.settings.archiveMute.localAvailable = func() bool {
+			return !a.settings.archiveMute.source.ArchiveMute().CanEnable && a.localParts(a.accountID()).ArchiveMute
+		}
+		a.settings.archiveMute.localEnabled = func() bool { return a.settings.localParts().ArchiveMuteEnabled }
+		a.settings.archiveMute.setLocal = func(on bool) {
+			parts := a.settings.localParts()
+			parts.ArchiveMuteEnabled = on
+			a.settings.setLocalPremium(parts)
+		}
 	}
 	a.settings.setChatArchive = func(on bool) {
 		if err := a.preferences.ChangeVisibility(a.accountID(), func(v *preferences.Visibility) { v.ChatArchive = on }); err != nil {
@@ -1219,6 +1233,11 @@ func (a *App) Update(gtx layout.Context) {
 	a.shownChat.Store(a.selected)
 	a.shortcutEvents(gtx)
 	folders := a.store.Folders()
+	if t := a.chats.tags; t != nil {
+		if err := t.prune(); err != nil {
+			log.Printf("folder tag colors: %v", err)
+		}
+	}
 	a.sharedFolders.watch(gtx, a, folders)
 	if !a.sharedFolders.dialog.modal.Shown() {
 		a.folderMenu.update(gtx, a, folders)

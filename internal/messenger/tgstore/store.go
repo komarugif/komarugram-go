@@ -38,6 +38,7 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	localInbox         localInbox // guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
 	outbox             outgoingQueue
@@ -146,9 +147,9 @@ func (s *Store) Chats() []model.Chat {
 }
 
 func (s *Store) FolderDialogs() []model.Chat {
-	s.mu.RLock()
-	chats := s.chats
-	s.mu.RUnlock()
+	s.mu.Lock()
+	chats := s.localInbox.dialogs(s.chats)
+	s.mu.Unlock()
 	return s.withLocalCollections(s.withOutgoingPreviews(s.withForumUnread(chats)))
 }
 
