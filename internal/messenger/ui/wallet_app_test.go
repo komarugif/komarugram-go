@@ -332,3 +332,4 @@ func (w walletPhases) WalletAccount() model.WalletAccount          { return w.ac
 func (walletPhases) WalletTransactions() []model.WalletTransaction { return nil }
 func (walletPhases) WalletCollectibles() []model.WalletCollectible { return nil }
 func (walletPhases) WalletAddresses() []model.WalletAddress        { return nil }
+func (walletPhases) WalletRefresh()                                {}

@@ -100,6 +100,19 @@ type WalletTransaction struct {
 	Collectible *WalletCollectible
 }
 
+// WalletCollectibleKind is what one collectible is. The store says it
+// from what the provider tells; WalletCollectibleUnknown leaves the UI
+// to guess, and the UI does.
+type WalletCollectibleKind uint8
+
+const (
+	WalletCollectibleUnknown WalletCollectibleKind = iota
+	WalletCollectibleGift
+	WalletCollectibleUsername
+	WalletCollectibleNumber
+	WalletCollectibleNft
+)
+
 // WalletCollectible is one NFT the wallet owns: a username, a number or
 // a gift moved on chain.
 type WalletCollectible struct {
@@ -114,6 +127,10 @@ type WalletCollectible struct {
 	Name string
 	// Description is the item's description, empty when it has none.
 	Description string
+	// Kind is what the item is, when the store knows: the provider
+	// names usernames, numbers and gifts; Unknown leaves the UI its
+	// guess.
+	Kind WalletCollectibleKind
 	// Image is the item's picture in the sizes the UI shows, from the
 	// provider; nil when it has none.
 	Image *MessageMedia
@@ -142,4 +159,7 @@ type WalletSection interface {
 	WalletCollectibles() []WalletCollectible
 	// WalletAddresses returns the Telegram users the wallet can send to.
 	WalletAddresses() []WalletAddress
+	// WalletRefresh asks for the section again, for the failure that
+	// wants another try; the account's redraws tell what came of it.
+	WalletRefresh()
 }

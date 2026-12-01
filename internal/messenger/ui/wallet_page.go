@@ -670,12 +670,23 @@ const (
 	walletCollectibleGift = iota
 	walletCollectibleUsername
 	walletCollectibleNumber
+	walletCollectibleNft
 )
 
-// walletCollectibleKind tells what c is. The model does not say yet: a
-// username is known by its domain, a number by its index, and the rest are
-// gifts.
+// walletCollectibleKind tells what c is: what the store knows, and a
+// guess when it does not - a username by its domain, a number by its
+// index, and the rest are gifts.
 func walletCollectibleKind(c model.WalletCollectible) int {
+	switch c.Kind {
+	case model.WalletCollectibleUsername:
+		return walletCollectibleUsername
+	case model.WalletCollectibleNumber:
+		return walletCollectibleNumber
+	case model.WalletCollectibleGift:
+		return walletCollectibleGift
+	case model.WalletCollectibleNft:
+		return walletCollectibleNft
+	}
 	name := c.Name
 	if strings.HasSuffix(name, ".t.me") || strings.HasSuffix(name, ".ton") {
 		return walletCollectibleUsername
@@ -696,6 +707,8 @@ func walletCollectibleChip(l localization.Catalog, c model.WalletCollectible) st
 		return l.T("wallet.chip_username")
 	case walletCollectibleNumber:
 		return l.T("wallet.chip_number")
+	case walletCollectibleNft:
+		return l.T("wallet.chip_nft")
 	}
 	return l.T("wallet.chip_gift")
 }

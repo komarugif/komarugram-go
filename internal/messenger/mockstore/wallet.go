@@ -74,6 +74,7 @@ var demoWalletCollectibles = []model.WalletCollectible{
 		Index:             "komo",
 		Name:              "komo.t.me",
 		Description:       "A Telegram username kept on chain",
+		Kind:              model.WalletCollectibleUsername,
 	},
 	{
 		Address:           "EQBWJ-LPP_RG3k5lRQ8XnJ-athxf5qSKXS9tnwcuNp6vLLl2t",
@@ -81,6 +82,7 @@ var demoWalletCollectibles = []model.WalletCollectible{
 		Index:             "773",
 		Name:              "Gift 773",
 		Description:       "A unique gift moved onto the wallet",
+		Kind:              model.WalletCollectibleGift,
 	},
 }
 
@@ -109,3 +111,7 @@ func (s *Store) WalletCollectibles() []model.WalletCollectible {
 func (s *Store) WalletAddresses() []model.WalletAddress {
 	return demoWalletAddresses
 }
+
+// WalletRefresh implements model.WalletSection for -demo: the demo is
+// already loaded, there is nothing to ask again.
+func (s *Store) WalletRefresh() {}
