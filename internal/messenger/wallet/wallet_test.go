@@ -5,6 +5,7 @@ package wallet
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -134,6 +135,9 @@ func TestEngineCreatesRefreshesAndMaps(t *testing.T) {
 	}
 	if len(provider.calls) != 2 {
 		t.Fatalf("provider requests: %v", provider.calls)
+	}
+	if err := engine.writeScratch(make([]byte, engine.scratchSize)); !errors.Is(err, errScratchTooLarge) {
+		t.Fatalf("oversized host result: %v", err)
 	}
 
 	account, _, collectibles, err := engine.Section(ctx)

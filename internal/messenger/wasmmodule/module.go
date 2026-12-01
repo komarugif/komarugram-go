@@ -219,8 +219,8 @@ var AACDec = Module{
 // callbacks (provider HTTP, protected secrets, journal) are synchronous
 // imports and its operations are blocking exports. It is fetched, not
 // carried, because the wallet is not offered to every account; nothing loads
-// it until the wallet is opened, and KOMARUGRAM_WALLET_WASM names a build of
-// the user's instead.
+// it until the wallet engine is started. KOMARUGRAM_WALLET_WASM names a build
+// of the user's instead.
 var GramWallet = Module{
 	Name:   "gramwallet",
 	Env:    "KOMARUGRAM_WALLET_WASM",

@@ -25,10 +25,13 @@ import (
 // them; start them on a goroutine of their own and show what they
 // answer when it arrives.
 type Engine struct {
-	runtime *sandbox.Runtime
-	module  api.Module
-	host    Host
+	runtime     *sandbox.Runtime
+	module      api.Module
+	host        Host
+	scratchSize int
 }
+
+var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scratch buffer")
 
 // NewEngine loads the wallet engine module under limits and hands the
 // engine the host's implementations. The module is fetched the first
@@ -86,6 +89,15 @@ func NewEngine(ctx context.Context, host Host) (*Engine, error) {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wallet: instantiate: %w", err)
 	}
+	e.scratchSize, err = e.call(ctx, "shim_scratch_len")
+	if err != nil {
+		_ = rt.Close(ctx)
+		return nil, err
+	}
+	if e.scratchSize < 4 {
+		_ = rt.Close(ctx)
+		return nil, errors.New("wallet: invalid engine scratch buffer size")
+	}
 	return e, nil
 }
 
@@ -98,9 +110,16 @@ func (e *Engine) Close(ctx context.Context) error {
 // success, 1 an error (with a diagnostic in the scratch buffer), 2 the
 // module not initialized.
 func (e *Engine) call(ctx context.Context, name string, args ...uint64) (int, error) {
-	results, err := e.module.ExportedFunction(name).Call(ctx, args...)
+	fn := e.module.ExportedFunction(name)
+	if fn == nil {
+		return 0, fmt.Errorf("wallet: missing engine export %s", name)
+	}
+	results, err := fn.Call(ctx, args...)
 	if err != nil {
 		return 0, fmt.Errorf("wallet: %s: %w", name, err)
+	}
+	if len(results) != 1 {
+		return 0, fmt.Errorf("wallet: unexpected engine result from %s", name)
 	}
 	return int(uint32(results[0])), nil
 }
@@ -146,6 +165,9 @@ func (e *Engine) writeInput(input []byte) (uint64, uint64, error) {
 // writeScratch writes the host's answer into the module's scratch
 // buffer: [u32 length][bytes].
 func (e *Engine) writeScratch(data []byte) error {
+	if len(data) > e.scratchSize-4 {
+		return errScratchTooLarge
+	}
 	ptr, err := e.scratch()
 	if err != nil {
 		return err
@@ -178,6 +200,9 @@ func (e *Engine) result() []byte {
 		return nil
 	}
 	length := binary.LittleEndian.Uint32(header)
+	if uint64(length) > uint64(e.scratchSize-4) {
+		return nil
+	}
 	body, _ := e.module.Memory().Read(ptr+4, length)
 	return body
 }
@@ -214,6 +239,9 @@ func (e *Engine) onHTTP(ctx context.Context, mod api.Module, stack []uint64) {
 	case nil:
 		if writeErr := e.writeScratch(answer); writeErr != nil {
 			kind, diagnostic = Other, writeErr.Error()
+			if errors.Is(writeErr, errScratchTooLarge) {
+				kind = ResponseTooLarge
+			}
 		}
 	case *HostError:
 		kind, diagnostic = failure.Kind, failure.Diagnostic
@@ -236,7 +264,11 @@ func (e *Engine) onSecretRead(ctx context.Context, mod api.Module, stack []uint6
 		_ = e.writeScratch([]byte(err.Error()))
 		return
 	}
-	_ = e.writeScratch(secret)
+	if err := e.writeScratch(secret); err != nil {
+		stack[0] = 6 // Other, in the ABI's protected-secret code space.
+		_ = e.writeScratch([]byte(err.Error()))
+		return
+	}
 	stack[0] = 0
 }
 
@@ -286,12 +318,14 @@ func (e *Engine) onJournalLoad(ctx context.Context, mod api.Module, stack []uint
 		return
 	}
 	body, err := json.Marshal(map[string]any{"version": record.Version, "payload": record.Payload})
+	if err == nil {
+		err = e.writeScratch(body)
+	}
 	if err != nil {
 		stack[0] = 2
 		_ = e.writeScratch([]byte(err.Error()))
 		return
 	}
-	_ = e.writeScratch(body)
 	stack[0] = 0
 }
 
@@ -329,12 +363,14 @@ func (e *Engine) onJournalCompareExchange(ctx context.Context, mod api.Module, s
 		answer["current"] = map[string]any{"version": result.Current.Version, "payload": result.Current.Payload}
 	}
 	body, err := json.Marshal(answer)
+	if err == nil {
+		err = e.writeScratch(body)
+	}
 	if err != nil {
 		stack[0] = 2
 		_ = e.writeScratch([]byte(err.Error()))
 		return
 	}
-	_ = e.writeScratch(body)
 	stack[0] = 0
 }
 
