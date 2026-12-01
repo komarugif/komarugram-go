@@ -121,6 +121,7 @@ type Window struct {
 	// appIcon is the application icon last set on this window.
 	appIcon    string
 	appIconSet bool
+	icons      windowIcons
 	// caption is the height of the window's own frame over the content,
 	// in pixels, as the last frame drew it.
 	caption int
@@ -596,6 +597,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 		defer closer.Close()
 	}
 	defer w.setDesktopView(wallpaper.View{})
+	defer w.destroyNativeIcons()
 
 	var ops op.Ops
 	var fallback panicScreen
@@ -619,8 +621,13 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			w.titleMu.Lock()
 			w.view, w.captureApplied = handle, false
 			darkSet, dark, c := w.frameDarkSet, w.frameDark, w.frameColor
+			iconName, iconSet := w.appIcon, w.appIconSet
 			w.titleMu.Unlock()
 			applyFrameStyle(handle, darkSet, dark, c)
+			if !iconSet {
+				iconName = appicon.Current()
+			}
+			w.applyNativeIcon(handle, iconName)
 		}
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
@@ -884,13 +891,40 @@ func (h *Host) CloseAll() {
 // icon changes.
 func (w *Window) SetAppIcon(name string) {
 	resolved := appicon.Resolve(name, time.Now())
+	w.titleMu.Lock()
 	if w.appIconSet && w.appIcon == resolved {
+		w.titleMu.Unlock()
 		return
 	}
 	w.appIconSet, w.appIcon = true, resolved
+	hwnd := w.view
+	w.titleMu.Unlock()
 	if w.Window != nil {
 		w.Option(windowIconFor(resolved))
 	}
+	if hwnd != 0 {
+		w.applyNativeIcon(hwnd, resolved)
+	}
+}
+
+func (w *Window) applyNativeIcon(hwnd uintptr, resolved string) {
+	next, ok := applyWindowIcon(hwnd, resolved)
+	if !ok {
+		return
+	}
+	w.titleMu.Lock()
+	old := w.icons
+	w.icons = next
+	w.titleMu.Unlock()
+	destroyWindowIcons(&old)
+}
+
+func (w *Window) destroyNativeIcons() {
+	w.titleMu.Lock()
+	old := w.icons
+	w.icons = windowIcons{}
+	w.titleMu.Unlock()
+	destroyWindowIcons(&old)
 }
 
 // windowIcon is the application's icon for a window, at the sizes desktops
