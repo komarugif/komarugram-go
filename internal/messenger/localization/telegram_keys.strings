@@ -288,6 +288,20 @@
 "format.strike" = "lng_menu_formatting_strike_out";
 "format.underline" = "lng_menu_formatting_underline";
 
+"folder_invite.about" = "lng_filters_by_link_sure";
+"folder_invite.add" = "lng_filters_by_link_add_button";
+"folder_invite.already" = "lng_filters_link_already_group";
+"folder_invite.chats" = "lng_filters_by_link_join";
+"folder_invite.deselect" = "lng_filters_by_link_deselect";
+"folder_invite.inaccessible" = "lng_filters_link_inaccessible";
+"folder_invite.more" = "lng_filters_by_link_more";
+"folder_invite.more_about" = "lng_filters_by_link_more_sure";
+"folder_invite.select" = "lng_filters_by_link_select";
+"folder_invite.skip_add" = "lng_filters_by_link_add_no";
+"folder_invite.skip_join" = "lng_filters_by_link_join_no";
+"folder_invite.subscribed" = "lng_filters_link_already_channel";
+"folder_invite.title" = "lng_filters_by_link_title";
+
 "folders.context_edit" = "lng_filters_context_edit";
 "folders.context_read" = "lng_context_mark_read";
 "folders.archived" = "lng_filters_type_no_archived";

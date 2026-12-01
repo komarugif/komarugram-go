@@ -296,6 +296,7 @@ func (p *chatInfo) stop() {
 
 // Close closes the dialog at once and releases what it shows.
 func (p *chatInfo) Close() {
+	p.renderer.folderInvite.stop()
 	p.stop()
 	p.resetMessages()
 	p.visible = false

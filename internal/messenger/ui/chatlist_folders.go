@@ -110,7 +110,7 @@ func (p *chatFolderChoice) layout(gtx layout.Context, l localization.Catalog) {
 							p.rows[f.ID] = row
 						}
 						gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
-						return menuRow(gtx, row, folderIcon(f), f.Title, false)
+						return menuRowTitle(gtx, row, folderIcon(f), f.Title, false, false, &f)
 					})
 				}), vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.cancel, l.T("account.cancel")) })

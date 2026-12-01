@@ -252,6 +252,10 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 		return sent, nil
 	}
 	id := m.Media.ID
+	// Model remote stickers in the offline demo with its own test animation.
+	if m.Kind == model.MessageSticker && m.Media.StickerSet != nil && m.Media.MIMEType == "application/x-tgsticker" {
+		id = "demo/tgs"
+	}
 	if strings.HasPrefix(id, demoSavedGIF) {
 		// The picker's saved GIFs, each of its own ID, are all the one.
 		id = "demo/gif"

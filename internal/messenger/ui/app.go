@@ -101,9 +101,10 @@ type App struct {
 	// shownChat and shownFocus tell other goroutines the open chat and the
 	// focus (see Showing); openChat is a chat to open (see OpenChat and
 	// OpenMessage).
-	shownChat  atomic.Int64
-	shownFocus atomic.Bool
-	openChat   atomic.Pointer[chatPick]
+	shownChat       atomic.Int64
+	shownFocus      atomic.Bool
+	openChat        atomic.Pointer[chatPick]
+	requestedFolder atomic.Int64 // Folder navigation can originate in an article window.
 	// usernames are the chats the settings asked for by their usernames,
 	// as Telegram resolved them.
 	usernames chan usernameResult
@@ -135,10 +136,11 @@ type App struct {
 	// found is the open chat when a search found it outside the chat list.
 	found model.Chat
 
-	folderMenu folderContextMenu
-	sidebar    *sidebar
-	chats      *chatList
-	splitter   splitter
+	folderMenu    folderContextMenu
+	sharedFolders sharedFoldersView
+	sidebar       *sidebar
+	chats         *chatList
+	splitter      splitter
 
 	// When the window is too small for the sidebar, its items move to a
 	// drawer opened by the menu button, and the folders to a bar over the
@@ -379,8 +381,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.FolderManager); ok {
 		a.settings.folders = newFolderSettings(source)
+		if tags, ok := store.(model.FolderTagStore); ok {
+			t := &folderTagSettings{store: tags, prefs: services.Preferences, account: a.accountID, premium: func() bool { return store.Me().Premium }, wake: w.Invalidate}
+			a.settings.folders.tags = t
+			a.chats.tags = t
+		}
 		if actions, ok := store.(model.FolderActions); ok {
 			a.folderMenu.store = actions
+			a.sharedFolders.source, _ = store.(model.SharedFolderActions)
 			a.sidebar.folderMenu = &a.folderMenu
 			a.folderBar.folderMenu = &a.folderMenu
 		}
@@ -399,6 +407,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.settings.archiveMute = newArchiveMuteSettings(source, w.Invalidate, func() {
 			a.settings.toast.Show(a.catalog().T("privacy.archive_mute_premium_required"))
 		})
+		a.settings.archiveMute.localAvailable = func() bool {
+			return !a.settings.archiveMute.source.ArchiveMute().CanEnable && a.localParts(a.accountID()).ArchiveMute
+		}
+		a.settings.archiveMute.localEnabled = func() bool { return a.settings.localParts().ArchiveMuteEnabled }
+		a.settings.archiveMute.setLocal = func(on bool) {
+			parts := a.settings.localParts()
+			parts.ArchiveMuteEnabled = on
+			a.settings.setLocalPremium(parts)
+		}
 	}
 	a.settings.setChatArchive = func(on bool) {
 		if err := a.preferences.ChangeVisibility(a.accountID(), func(v *preferences.Visibility) { v.ChatArchive = on }); err != nil {
@@ -901,6 +918,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.openFromHere(chatPick{ID: chat.ID, Chat: &chat, Message: post})
 		a.window.Invalidate()
 	}
+	p.openFolder = a.openInviteFolder
 	p.openAudio = func(m model.Message) {
 		a.openFromHere(chatPick{ID: m.Key.ChatID, Message: m.Key.MessageID})
 		a.window.Invalidate()
@@ -953,6 +971,12 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.sharedFolders.stopPoll != nil {
+		a.sharedFolders.stopPoll()
+	}
+	if a.sharedFolders.dialog.stop != nil {
+		a.sharedFolders.dialog.stop()
+	}
 	if a.folderMenu.stop != nil {
 		a.folderMenu.stop()
 	}
@@ -1201,6 +1225,9 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
 	a.frozen.Update(gtx)
+	if id := a.requestedFolder.Swap(0); id != 0 {
+		a.openSection(gtx, folderSection(id, false))
+	}
 	if pick := a.openChat.Swap(nil); pick != nil {
 		a.open(*pick)
 	}
@@ -1230,7 +1257,15 @@ func (a *App) Update(gtx layout.Context) {
 	a.shownChat.Store(a.selected)
 	a.shortcutEvents(gtx)
 	folders := a.store.Folders()
-	a.folderMenu.update(gtx, a, folders)
+	if t := a.chats.tags; t != nil {
+		if err := t.prune(); err != nil {
+			log.Printf("folder tag colors: %v", err)
+		}
+	}
+	a.sharedFolders.watch(gtx, a, folders)
+	if !a.sharedFolders.dialog.modal.Shown() {
+		a.folderMenu.update(gtx, a, folders)
+	}
 	if a.section.kind == sectionArchive && !a.chatArchiveEnabled() {
 		a.openSection(gtx, section{kind: sectionAll})
 	} else if a.section.folder != 0 && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == a.section.folder }) {
@@ -1485,6 +1520,11 @@ func (a *App) open(pick chatPick) {
 	}
 }
 
+func (a *App) openInviteFolder(id int64) {
+	a.requestedFolder.Store(id)
+	a.window.Invalidate()
+}
+
 // openForwarded may be called from another window's goroutine.
 func (a *App) openForwarded(chat model.Chat) {
 	a.openChat.Store(&chatPick{ID: chat.ID, Chat: &chat, End: true})
@@ -1578,6 +1618,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.chats.previews.media)()
 	}
 	if a.history != nil {
+		if gtx.Values != nil {
+			gtx.Values[folderMediaKey] = a.history
+		}
 		configureMedia(a.history.media)
 		defer mediaFrame(gtx, a.history.media)()
 	}
@@ -1737,6 +1780,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
+		if a.section.folder != 0 && a.sharedFolders.watching.ID == a.section.folder && len(a.sharedFolders.offer) > 0 {
+			h := min(gtx.Dp(48), max(0, size.Y-top))
+			column(x, top, listPx, h, func(gtx layout.Context) layout.Dimensions {
+				return a.sharedFolders.bannerLayout(gtx, narrow, a.catalog())
+			})
+			top += h
+		}
 		listAt = image.Pt(x, top)
 		column(x, top, listPx, size.Y-top, func(gtx layout.Context) layout.Dimensions {
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
@@ -1780,6 +1830,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.chats.layoutMenu(gtx, listAt, menuBackdrop, a.catalog())
 	}
 	a.folderMenu.layout(gtx, menuBackdrop, a.catalog())
+	a.sharedFolders.layout(gtx, a, a.catalog())
 	a.drop.layout(gtx, a.catalog())
 	if !a.overlayUpdated {
 		// A window locked or signing in returns from Update before the
@@ -2297,6 +2348,10 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.setSelectionMode = a.preferences.SetSharedSelection
 	p.columns = func() int { return a.preferences.Global().SharedGridColumns() }
 	p.setColumns = a.preferences.SetSharedColumns
+	p.renderer.openFolder = func(id int64) {
+		p.modal.Close()
+		a.openInviteFolder(id)
+	}
 	// A mention or a link in the info, as its bio has, opens its chat
 	// over the dialog, which closes, with the way back.
 	p.renderer.openChat = func(chat model.Chat, post model.MessageID) {

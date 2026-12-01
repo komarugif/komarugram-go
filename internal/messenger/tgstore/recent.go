@@ -24,24 +24,36 @@ type recentChats struct {
 	saving sync.Mutex
 }
 
-// RecentChats implements model.RecentChats. A chat still in the chat list is
-// named as the list names it now.
+// RecentChats preserves search order and falls back to the stored row for
+// peers that are no longer known to the account.
 func (s *Store) RecentChats() []model.Chat {
 	s.recent.mu.Lock()
 	out := append([]model.Chat(nil), s.recent.list...)
 	s.recent.mu.Unlock()
-	live := map[int64]model.Chat{}
-	for _, c := range s.Chats() {
-		live[c.ID] = c
+	if len(out) == 0 {
+		return out
 	}
+	byID := make(map[int64]int, len(out))
 	for i, c := range out {
-		if now, ok := live[c.ID]; ok {
-			out[i].Title, out[i].Kind, out[i].Badges, out[i].Muted = now.Title, now.Kind, now.Badges, now.Muted
-		} else if badges, ok := s.PeerBadges(c.ID); ok {
-			// A chat with no dialog gets no updates of its status: what the
-			// profile or a history brought later is newer than what was kept.
-			out[i].Badges = badges
+		byID[c.ID] = i
+	}
+	s.mu.Lock()
+	dialogs := s.localInbox.dialogs(s.chats)
+	s.mu.Unlock()
+	for _, d := range dialogs {
+		if i, ok := byID[d.ID]; ok {
+			c := &out[i]
+			c.Title, c.Kind, c.Badges, c.Muted = d.Title, d.Kind, d.Badges, d.Muted
+			c.Forum, c.DirectMessages = d.Forum, d.DirectMessages
+			if d.Members > 0 {
+				c.Members = d.Members
+			}
 		}
+	}
+	s.history.mu.Lock()
+	defer s.history.mu.Unlock()
+	for i, c := range out {
+		out[i] = s.history.peers[c.ID].withMetadata(c)
 	}
 	return out
 }

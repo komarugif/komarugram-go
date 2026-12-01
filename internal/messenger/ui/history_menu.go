@@ -749,6 +749,10 @@ func menuRow(gtx layout.Context, s *surface, icon wdk.IconWidget, text string, l
 // menuRowChosen is menuRow, its icon and text in the primary color when
 // chosen: the choice of a menu of choices.
 func menuRowChosen(gtx layout.Context, s *surface, icon wdk.IconWidget, text string, long, chosen bool) layout.Dimensions {
+	return menuRowTitle(gtx, s, icon, text, long, chosen, nil)
+}
+
+func menuRowTitle(gtx layout.Context, s *surface, icon wdk.IconWidget, text string, long, chosen bool, folder *model.Folder) layout.Dimensions {
 	sc := scheme(gtx)
 	row := gtx.Constraints.Max
 	iconCol, textCol := sc.SurfaceVariant.OnColor, sc.Surface.OnColor
@@ -767,7 +771,7 @@ func menuRowChosen(gtx layout.Context, s *surface, icon wdk.IconWidget, text str
 						if long {
 							return label(gtx, text, token.TypestyleBodySmall, textCol, 2)
 						}
-						return label(gtx, text, token.TypestyleBodyMedium, textCol, 1)
+						return folderTitleLabel(gtx, text, folder, token.TypestyleBodyMedium, textCol)
 					})
 				}),
 			)

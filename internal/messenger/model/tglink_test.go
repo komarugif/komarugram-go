@@ -22,6 +22,9 @@ func TestParseTelegramLink(t *testing.T) {
 		"tg://privatepost?channel=77&post=3":   {Kind: LinkPrivatePost, Channel: 77, Post: 3},
 		"tg://addstickers?set=Animals":         {Kind: LinkStickers, Name: "Animals"},
 		"tg://join?invite=AbCd":                {Kind: LinkInvite, Hash: "AbCd"},
+		"https://t.me/addlist/aB-c.D_9":        {Kind: LinkFolderInvite, Hash: "aB-c.D_9"},
+		"tg://addlist?slug=AbC":                {Kind: LinkFolderInvite, Hash: "AbC"},
+		"tg:addlist?slug=AbC":                  {Kind: LinkFolderInvite, Hash: "AbC"},
 		"tg://user?id=42":                      {Kind: LinkUser, User: 42},
 	} {
 		got, ok := ParseTelegramLink(raw)
@@ -32,6 +35,8 @@ func TestParseTelegramLink(t *testing.T) {
 	for _, raw := range []string{
 		"https://telegram.org", "https://t.me/", "https://t.me/share/url?url=x", "https://t.me/proxy?server=a",
 		"https://t.me/ab", "https://t.me/durov/abc", "https://t.me/c/x/1", "https://example.com/t.me/durov",
+		"tg://addlist?slug=", "t.me/addlist/", "t.me/addlist/slug/extra", "tg://addlist/extra?slug=test",
+		"t.me/addlist/a%2Fb", "t.me/addlist/no%20spaces", "https://t.me.example.org/addlist/a",
 		"tg://settings", "ftp://t.me/durov", "https://t.me/addstickers/", "https://t.me/a/b/c/d",
 	} {
 		if got, ok := ParseTelegramLink(raw); ok {

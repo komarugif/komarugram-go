@@ -461,9 +461,11 @@ type chatPage struct {
 	// page has there, as the account's playlist the handle that drags it;
 	// lifted is the message a drag holds, whose bubble is of the color of
 	// what is taken.
-	songHandle func(layout.Context, model.Message) layout.Dimensions
-	lifted     model.MessageKey
-	tgLinks    tgLinks
+	songHandle   func(layout.Context, model.Message) layout.Dimensions
+	lifted       model.MessageKey
+	tgLinks      tgLinks
+	folderInvite folderInviteDialog
+	openFolder   func(int64)
 	// openComments shows the comments to a channel post; nil hides the
 	// comments bar. thread is set for the page that shows comments.
 	openComments func(model.Message)
@@ -638,6 +640,7 @@ func (p *chatPage) forget() {
 }
 
 func (p *chatPage) Close() {
+	p.folderInvite.stop()
 	if w, ok := p.source.(model.ChatWatcher); ok {
 		w.WatchChat(p, 0)
 	}
@@ -802,6 +805,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		reload := p.chat == 0 && p.forgot == c.ID
 		p.forgot, p.jumping = 0, reload
 		if !reload {
+			p.folderInvite.stop()
 			p.forgetDialogStickers()
 			p.stickers.stop()
 			p.emojiPacks.stop()
@@ -1213,6 +1217,7 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.linkDialog(gtx, l)
 	}
 	p.tgLinkDialog(gtx, l)
+	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
 	p.membershipDialog(gtx, l)
 	p.playerDialog(gtx, l)

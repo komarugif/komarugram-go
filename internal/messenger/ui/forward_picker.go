@@ -23,6 +23,7 @@ import (
 // forwardPicker is the dialog that picks the chat to forward to: what the
 // history forwards, and what the media viewer shows. Who opens it sends.
 type forwardPicker struct {
+	shareURL     string
 	folders      func() []model.Folder
 	goToMessage  bool
 	goTo         *checkbox.Checkboxes[string]
@@ -149,12 +150,14 @@ func (f *forwardPicker) result(l localization.Catalog) (err error, done bool) {
 func (f *forwardPicker) recipients(gtx layout.Context, chats []model.Chat, rights model.RightsSource, l localization.Catalog) []model.Chat {
 	f.filters = f.filters[:0]
 	if f.folders != nil {
-		for _, folder := range f.folders() {
+		folders := f.folders()
+		for i := range folders {
+			folder := folders[i]
 			title := folder.Title
 			if folder.ID == 0 {
 				title = l.T("nav.all")
 			}
-			f.filters = append(f.filters, pickerFilter{id: folder.ID, title: title, match: folder.Contains})
+			f.filters = append(f.filters, pickerFilter{folder: &folders[i], id: folder.ID, title: title, match: folder.Contains})
 		}
 	}
 	return f.targets(gtx, chats, rights, l)
@@ -190,7 +193,11 @@ func (f *forwardPicker) layout(gtx layout.Context, l localization.Catalog, targe
 			gtx.Constraints.Min = gtx.Constraints.Max
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("history.forward_to"), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+					heading := l.T("history.forward_to")
+					if f.shareURL != "" {
+						heading = l.T("folder_links.share_to")
+					}
+					return label(gtx, heading, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -251,6 +258,9 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 		return f.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if f.shareURL != "" {
+						return label(gtx, l.Format("folder_links.share_confirm", map[string]string{"chat": l.ChatTitle(f.target), "url": f.shareURL}), token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
+					}
 					return label(gtx, l.Format("history.forward_confirm", map[string]string{"chat": l.ChatTitle(f.target)}), token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
 				}),
 				vspace(16),
@@ -295,7 +305,7 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 						return f.loader.centered(gtx, l, 24)
 					}
 					text := l.T("history.select_forward")
-					if f.options.DropAuthor {
+					if f.options.DropAuthor || f.shareURL != "" {
 						text = l.T("composer.send")
 					}
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X

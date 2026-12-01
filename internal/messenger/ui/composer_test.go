@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/model"
 
 	"gio-mw/defaults/schemes"
+	"gio-mw/token"
 	"gio-mw/wdk"
 
 	"gioui.org/app"
@@ -284,6 +285,15 @@ func TestRenderComposer(t *testing.T) {
 	h := newComposerHarness(t)
 	h.p.composer.pickerOpen = true
 	switch os.Getenv("COMPOSER_VIEW") {
+	case "folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting":
+		h.p.composer.pickerOpen = false
+		d := &h.p.folderInvite
+		d.reset()
+		d.setPreview(sampleFolderInvite(os.Getenv("COMPOSER_VIEW") == "folder-invite-already"))
+		if d.preview.Folder.ID != 0 || os.Getenv("COMPOSER_VIEW") == "folder-invite-selecting" {
+			delete(d.selection, -2)
+		}
+		d.modal.Open()
 	case "forward", "forward-confirm", "forward-send", "forward-text":
 		h.p.composer.pickerOpen = false
 		h.p.chats = h.p.source.(*mockstore.Store).Chats
@@ -534,6 +544,29 @@ func TestRenderComposer(t *testing.T) {
 		}
 	}
 
+	if strings.HasPrefix(os.Getenv("COMPOSER_VIEW"), "folder-invite") {
+		var first image.Image
+		var advanced bool
+		h.over = func(gtx layout.Context) {
+			side := emojiBox(gtx, wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleLabelLarge].Size).Size
+			status := h.p.media.StatusFit(customEmojiMessage(77, side.X), true, side, false)
+			if status.Err != nil {
+				t.Fatal(status.Err)
+			}
+			if first == nil {
+				first = status.Frame
+			} else if status.Frame != nil && status.Frame != first {
+				advanced = true
+			}
+		}
+		waitFor(t, "animated folder emoji", func() { h.frame() }, func() bool { return advanced })
+		h.over = nil
+	}
+	if view := os.Getenv("COMPOSER_VIEW"); view == "folder-invite-selecting" || view == "folder-invite-deselecting" {
+		h.p.folderInvite.rows[-2].click.Click()
+		h.frame()
+		h.now = h.now.Add(35 * time.Millisecond)
+	}
 	im := h.screenshot(t)
 	f, err := os.Create(os.Getenv("COMPOSER_PNG"))
 	if err != nil {

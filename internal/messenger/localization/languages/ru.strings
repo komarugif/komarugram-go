@@ -871,6 +871,65 @@
 "filters.reversed" = "Наоборот";
 "filters.title" = "Фильтры сообщений";
 
+"folder_invite.about" = "Добавить папку «{folder}» и вступить в её группы и каналы?";
+"folder_invite.add" = "Добавить «{folder}»";
+"folder_invite.already" = "Вы уже в этом чате";
+"folder_invite.channel_member" = "Уже подписаны, осталось добавить в папку";
+"folder_invite.group_member" = "Уже вступили, осталось добавить в папку";
+"folder_invite.channel_limit" = "Вы достигли лимита каналов и групп.";
+"folder_invite.chats" = "{count} чатов для добавления";
+"folder_invite.chats#one" = "{count} чат для добавления";
+"folder_invite.chats#few" = "{count} чата для добавления";
+"folder_invite.deselect" = "Снять выделение";
+"folder_invite.group" = "Группа";
+"folder_invite.inaccessible" = "Чат недоступен";
+"folder_invite.join" = "Присоединиться к чатам";
+"folder_invite.more" = "Добавить чаты в папку";
+"folder_invite.more_about" = "Присоединиться к выбранным чатам и добавить их в папку «{folder}»?";
+"folder_invite.select" = "Выбрать все";
+"folder_invite.shared_limit" = "Вы достигли лимита общих папок.";
+"folder_invite.skip_add" = "Не добавлять папку";
+"folder_invite.skip_join" = "Не присоединяться к чатам";
+"folder_invite.subscribed" = "Вы уже подписаны на канал";
+"folder_invite.sync_failed" = "Telegram принял приглашение. Откройте ссылку ещё раз, чтобы обновить папку.";
+"folder_invite.subscribe" = "Только подписаться";
+"folder_invite.requests" = "Заявок на вступление отправлено: {count}.";
+"folder_invite.subscribe_failed" = "Обработано: {count}. {chat}: {error}";
+"folder_invite.title" = "Добавить папку";
+
+"folder_links.confirm" = "Отозвать {url}? У тех, кто уже воспользовался ссылкой, останутся папка и чаты.";
+"folder_links.count" = "Чатов: {count}";
+"folder_links.create" = "Создать ссылку";
+"folder_links.edit" = "Настроить ссылку";
+"folder_links.limit" = "Достигнут лимит пригласительных ссылок для этой папки.";
+"folder_links.migrate" = "При создании ссылки станет супергруппой";
+"folder_links.name" = "Название ссылки (необязательно)";
+"folder_links.no_right" = "Нет права приглашать";
+"folder_links.private" = "Можно поделиться только группой или каналом";
+"folder_links.revoke" = "Отозвать ссылку";
+"folder_links.rules" = "Чтобы поделиться папкой, добавьте отдельные чаты и уберите типы чатов и правила исключения.";
+"folder_links.save_manage" = "Сохранить папку и настроить ссылки";
+"folder_links.sent" = "Ссылка отправлена.";
+"folder_links.share_title" = "Поделиться папкой";
+"folder_links.share_about" = "По этой ссылке можно добавить папку «{folder}» с выбранными вами чатами.";
+"folder_links.invite_url" = "Пригласительная ссылка";
+"folder_links.share_to" = "Поделиться ссылкой";
+"folder_links.share_confirm" = "Отправить ссылку в чат «{chat}»?\n{url}";
+"folder_links.title" = "Пригласительные ссылки";
+
+"folder_tags.blue" = "Синий";
+"folder_tags.color" = "Цвет тега папки";
+"folder_tags.cyan" = "Бирюзовый";
+"folder_tags.failed" = "Не удалось сохранить настройки тегов папок.";
+"folder_tags.green" = "Зелёный";
+"folder_tags.local" = "Теги папок на этом устройстве";
+"folder_tags.none" = "Без тега";
+"folder_tags.orange" = "Оранжевый";
+"folder_tags.pink" = "Розовый";
+"folder_tags.red" = "Красный";
+"folder_tags.show" = "Показывать теги папок";
+"folder_tags.violet" = "Фиолетовый";
+
 "folders.context_edit" = "Настроить";
 "folders.context_read" = "Прочитать";
 "folders.remove_sure" = "Удалить папку «{folder}»? Все чаты сохранятся.";
@@ -1533,6 +1592,7 @@
 "premium.limit.caption_length_limit" = "Длина подписи к медиа";
 "premium.limit.channels_limit" = "Каналы и группы";
 "premium.limit.channels_public_limit" = "Публичные ссылки";
+"premium.limit.chatlist_invites_limit" = "Ссылки на одну папку";
 "premium.limit.chatlists_joined_limit" = "Общие папки";
 "premium.limit.dialog_filters_chats_limit" = "Чатов в папке";
 "premium.limit.dialog_filters_limit" = "Папки";
@@ -1548,6 +1608,7 @@
 "premium.local" = "Локальный Telegram Premium";
 "premium.local_active" = "Часть возможностей Premium работает локально в KomaruGram. Telegram о них не знает, подписка не меняется.";
 "premium.local_body" = "Что клиент умеет сам, с подпиской и без неё. Подписка Telegram, лимит загрузки и серверные возможности не меняются.";
+"premium.local_archive_mute" = "Разблокировать «В архив и без уведомлений»";
 "premium.local_gifs" = "Хранить GIF сверх лимита";
 "premium.local_media" = "Показывать платные стикеры и эмодзи";
 "premium.local_pins" = "Хранить закреплённые чаты сверх лимита";
@@ -1604,6 +1665,7 @@
 "preview.voice" = "Голосовое сообщение";
 
 "privacy.archive_mute" = "В архив и без уведомлений";
+"privacy.archive_mute_local_body" = "Local Premium архивирует новые входящие личные чаты не из контактов и отключает их уведомления на этом устройстве.";
 "privacy.archive_mute_body" = "Новые чаты от тех, кого нет в контактах, автоматически попадают в архив без уведомлений. Настройка действует для этого аккаунта на всех устройствах.";
 "privacy.archive_mute_load_failed" = "Не удалось загрузить настройку автоархивации";
 "privacy.archive_mute_premium_required" = "Для опции «В архив и без уведомлений» требуется Telegram Premium.";
@@ -2137,6 +2199,17 @@
 "settings.window_own_frame" = "Собственный заголовок окна";
 "settings.window_transparency" = "Прозрачность основного окна";
 "settings.window_transparency_hint" = "Фон бокового меню, списка чатов и заголовка чата. Текст и аватарки остаются непрозрачными. Работает на Wayland, Windows и macOS. Размытие на Wayland зависит от композитора, а на Windows 10 и 11 окно с ним рисует свою рамку вместо системной. Размытие собственными силами — это размытые обои рабочего стола, нарисованные самим окном: оно не нагружает композитор и работает на Windows, X11 и Haiku, но не показывает другие окна позади.";
+
+"shared_folder.add" = "Добавить чаты";
+"shared_folder.choose_leave" = "Выберите, из каких чатов выйти при удалении папки «{folder}».";
+"shared_folder.choose_leave_links" = "Пригласительные ссылки папки «{folder}» будут отозваны. Выберите, из каких чатов выйти.";
+"shared_folder.dismiss" = "Скрыть предложение";
+"shared_folder.keep_all" = "Удалить папку и остаться во всех чатах";
+"shared_folder.leave" = "Выйти из {count} чатов и удалить папку";
+"shared_folder.leave#one" = "Выйти из {count} чата и удалить папку";
+"shared_folder.offer" = "Новые чаты в папке: {count}";
+"shared_folder.remove" = "Удалить общую папку";
+"shared_folder.sync_failed" = "Telegram принял изменения. Не удалось обновить локальную копию папки.";
 
 "shared.columns" = "Миниатюр в ряду";
 "shared.count.files" = "{count} · Файлы";

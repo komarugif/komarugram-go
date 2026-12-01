@@ -821,6 +821,65 @@
 "filters.reversed" = "Reversed";
 "filters.title" = "Message Filters";
 
+"folder_invite.about" = "Add the folder {folder} and join its groups and channels?";
+"folder_invite.add" = "Add {folder}";
+"folder_invite.already" = "Already in this chat";
+"folder_invite.channel_member" = "Already subscribed, ready to add to the folder";
+"folder_invite.group_member" = "Already a member, ready to add to the folder";
+"folder_invite.channel_limit" = "You have joined the maximum number of channels and groups.";
+"folder_invite.chats" = "{count} chats to join";
+"folder_invite.chats#one" = "{count} chat to join";
+"folder_invite.deselect" = "Deselect all";
+"folder_invite.group" = "Group";
+"folder_invite.inaccessible" = "Chat unavailable";
+"folder_invite.join" = "Join selected chats";
+"folder_invite.more" = "Add chats to folder";
+"folder_invite.more_about" = "Join the selected chats and add them to {folder}?";
+"folder_invite.select" = "Select all";
+"folder_invite.shared_limit" = "You have reached your shared folder limit.";
+"folder_invite.skip_add" = "Do not add this folder";
+"folder_invite.skip_join" = "Do not join any chats";
+"folder_invite.subscribed" = "Already subscribed";
+"folder_invite.sync_failed" = "Telegram accepted the invite. Open the link again to refresh the folder.";
+"folder_invite.subscribe" = "Only subscribe";
+"folder_invite.requests" = "Join requests sent: {count}.";
+"folder_invite.subscribe_failed" = "Processed: {count}. {chat}: {error}";
+"folder_invite.title" = "Add folder";
+
+"folder_links.confirm" = "Revoke {url}? People who used this link keep their folders and chats.";
+"folder_links.count" = "{count} chats";
+"folder_links.count#one" = "{count} chat";
+"folder_links.create" = "Create link";
+"folder_links.edit" = "Edit invite link";
+"folder_links.limit" = "This folder has reached its invite link limit.";
+"folder_links.migrate" = "Becomes a supergroup when the link is created";
+"folder_links.name" = "Link name (optional)";
+"folder_links.no_right" = "Invite permission required";
+"folder_links.private" = "Only groups and channels can be shared";
+"folder_links.revoke" = "Revoke link";
+"folder_links.rules" = "To share this folder, include individual chats and remove chat types and exclusion rules.";
+"folder_links.save_manage" = "Save folder and manage links";
+"folder_links.sent" = "Link sent.";
+"folder_links.share_title" = "Share folder";
+"folder_links.share_about" = "Use this link to add the {folder} folder with the chats you selected.";
+"folder_links.invite_url" = "Invite link";
+"folder_links.share_to" = "Share link";
+"folder_links.share_confirm" = "Send this link to {chat}?\n{url}";
+"folder_links.title" = "Invite links";
+
+"folder_tags.blue" = "Blue";
+"folder_tags.color" = "Folder tag color";
+"folder_tags.cyan" = "Cyan";
+"folder_tags.failed" = "Could not save folder tags.";
+"folder_tags.green" = "Green";
+"folder_tags.local" = "Folder tags on this device";
+"folder_tags.none" = "No tag";
+"folder_tags.orange" = "Orange";
+"folder_tags.pink" = "Pink";
+"folder_tags.red" = "Red";
+"folder_tags.show" = "Show folder tags";
+"folder_tags.violet" = "Violet";
+
 "folders.context_edit" = "Edit";
 "folders.context_read" = "Mark as read";
 "folders.remove_sure" = "Remove “{folder}”? All chats will be kept.";
@@ -1461,6 +1520,7 @@
 "premium.limit.caption_length_limit" = "Media caption length";
 "premium.limit.channels_limit" = "Channels and groups";
 "premium.limit.channels_public_limit" = "Public links";
+"premium.limit.chatlist_invites_limit" = "Invite links per folder";
 "premium.limit.chatlists_joined_limit" = "Shared folders";
 "premium.limit.dialog_filters_chats_limit" = "Chats per folder";
 "premium.limit.dialog_filters_limit" = "Folders";
@@ -1476,6 +1536,7 @@
 "premium.local" = "Local Telegram Premium";
 "premium.local_active" = "Some Premium features work locally in KomaruGram. Telegram does not know of them, and your subscription does not change.";
 "premium.local_body" = "What the client can do on its own, with or without a subscription. This does not change your Telegram subscription, upload limit or server features.";
+"premium.local_archive_mute" = "Unlock “Archive and mute”";
 "premium.local_gifs" = "Keep saved GIFs beyond the limit";
 "premium.local_media" = "Show Premium stickers and emoji";
 "premium.local_pins" = "Keep pinned chats beyond the limit";
@@ -1522,6 +1583,7 @@
 "preview.voice" = "Voice message";
 
 "privacy.archive_mute" = "Archive and Mute";
+"privacy.archive_mute_local_body" = "Local Premium archives new incoming private chats from non-contacts and mutes their notifications on this device.";
 "privacy.archive_mute_body" = "Automatically archive and mute new chats from non-contacts. This setting applies to this account on all devices.";
 "privacy.archive_mute_load_failed" = "Could not load the account's archive setting";
 "privacy.archive_mute_premium_required" = "Archive and Mute requires Telegram Premium.";
@@ -2043,6 +2105,17 @@
 "settings.window_own_frame" = "Window title bar drawn by the app";
 "settings.window_transparency" = "Main window transparency";
 "settings.window_transparency_hint" = "The backgrounds of the sidebar, chat list and chat header. Text and avatars stay opaque. Works on Wayland, Windows and macOS. On Wayland blur depends on the compositor; on Windows 10 and 11 a window with it draws its own frame in place of the system one. Blur by the app itself is the blurred desktop wallpaper drawn by the window: it costs the compositor nothing and works on Windows, X11 and Haiku, but does not show other windows behind.";
+
+"shared_folder.add" = "Add chats";
+"shared_folder.choose_leave" = "Choose which chats to leave when removing {folder}.";
+"shared_folder.choose_leave_links" = "Invite links for {folder} will be revoked. Choose which chats to leave.";
+"shared_folder.dismiss" = "Dismiss offer";
+"shared_folder.keep_all" = "Remove folder and stay in all chats";
+"shared_folder.leave" = "Leave {count} chats and remove folder";
+"shared_folder.leave#one" = "Leave {count} chat and remove folder";
+"shared_folder.offer" = "New chats in this folder: {count}";
+"shared_folder.remove" = "Remove shared folder";
+"shared_folder.sync_failed" = "Telegram accepted the change. The folder could not be refreshed locally.";
 
 "shared.columns" = "Thumbnails per Row";
 "shared.count.files" = "{count} · Files";

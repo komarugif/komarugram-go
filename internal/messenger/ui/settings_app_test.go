@@ -94,6 +94,10 @@ func (h *settingsApp) context() layout.Context {
 func (h *settingsApp) draw(gtx layout.Context) {
 	a := h.app
 	l := localization.For(h.prefs.Global().Language)
+	if a.history != nil {
+		gtx.Values[folderMediaKey] = a.history
+		defer mediaFrame(gtx, a.history.media)()
+	}
 	a.images.BeginFrame()
 	// The root surface, which sections drawn by exp widgets read.
 	exp.Background(gtx)

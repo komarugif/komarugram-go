@@ -38,9 +38,12 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
-	outbox       outgoingQueue
-	localPremium atomic.Pointer[model.LocalPremium]
-	emojiPaid    sync.Map
+	localInbox         localInbox // guarded by mu
+	folderOffers       folderOffers
+	folderUpdatePeriod time.Duration // guarded by mu
+	outbox             outgoingQueue
+	localPremium       atomic.Pointer[model.LocalPremium]
+	emojiPaid          sync.Map
 	// sendFailure is the last message that failed, until it is told.
 	sendFailure     atomic.Pointer[model.SendFailure]
 	localMessagesMu sync.Mutex
@@ -147,9 +150,9 @@ func (s *Store) Chats() []model.Chat {
 }
 
 func (s *Store) FolderDialogs() []model.Chat {
-	s.mu.RLock()
-	chats := s.chats
-	s.mu.RUnlock()
+	s.mu.Lock()
+	chats := s.localInbox.dialogs(s.chats)
+	s.mu.Unlock()
 	return s.withLocalCollections(s.withOutgoingPreviews(s.withForumUnread(chats)))
 }
 

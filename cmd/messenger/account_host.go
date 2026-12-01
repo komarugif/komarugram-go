@@ -1005,6 +1005,7 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 		return err
 	}
 	defer store.Disconnect()
+	store.SetLocalPremium(model.LocalPremium(h.preferences.LocalPremiumOf(a.ID)))
 	manager := store.Updates()
 	return h.manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
 		store.Attach(client)

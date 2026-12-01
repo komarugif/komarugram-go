@@ -25,9 +25,12 @@ import (
 var folderTypeKeys = []string{"folders.contacts", "folders.noncontacts", "folders.groups", "folders.channels", "folders.bots"}
 
 type folderSettings struct {
-	store   model.FolderManager
-	dialogs func() []model.Chat
-	avatar  avatarLayout
+	tags        *folderTagSettings
+	links       folderLinkDialog
+	manageLinks surface
+	store       model.FolderManager
+	dialogs     func() []model.Chat
+	avatar      avatarLayout
 
 	// Folder list and drag state.
 	reorder            reorderRows
@@ -86,6 +89,9 @@ func (v *folderSettings) run(invalidate func(), action func(context.Context) err
 }
 
 func (v *folderSettings) update(gtx layout.Context, p *settingsPage, l localization.Catalog) {
+	if v.tags != nil {
+		v.tags.update(gtx, v, p, l)
+	}
 	if v.pending != nil {
 		select {
 		case err := <-v.pending:
@@ -189,10 +195,22 @@ func (v *folderSettings) updateDraft(gtx layout.Context, p *settingsPage, l loca
 		}
 		return
 	}
-	if v.peers.modal.Shown() || v.iconDialog.Shown() {
+	if v.links.modal.Shown() || v.peers.modal.Shown() || v.iconDialog.Shown() {
 		return
 	}
 	v.updateFields(gtx, l)
+	if v.manageLinks.Clicked(gtx) {
+		f := v.definition()
+		if f.Shareable() {
+			if !model.ValidFolderTitle(f.Title) {
+				v.invalidName = true
+				p.list.Position = layout.Position{}
+				return
+			}
+			v.openLinks(p, f)
+		}
+		return
+	}
 	if v.includePeers.Clicked(gtx) {
 		v.openPeers(true, l)
 		return
@@ -243,6 +261,12 @@ func (v *folderSettings) layout(gtx layout.Context, l localization.Catalog, prem
 	}
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.tags != nil {
+					return v.tags.layoutSwitch(gtx, l)
+				}
+				return layout.Dimensions{}
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.layoutList(gtx, l, premium) }),
 			vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -345,7 +369,7 @@ func (v *folderSettings) layoutRow(gtx layout.Context, y, width, height int, f m
 				}),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+					return folderTitleLabel(gtx, title, &f, token.TypestyleTitleMedium, sc.Surface.OnColor)
 				}))
 		}
 		if f.ID == 0 && !movable {
@@ -390,8 +414,24 @@ func (v *folderSettings) layoutDraft(gtx layout.Context, l localization.Catalog)
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return card(gtx, body, defaultCardPadding) })
 	}
 	cards := []layout.FlexChild{sectionCard(identity), vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, true) })}
+	if v.tags != nil && v.base != nil && v.tags.enabled() && (v.tags.local() || v.tags.premium()) {
+		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.tags.layoutColors(gtx, v, l) }))
+	}
 	if !v.working.Shared {
 		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions { return v.ruleSection(gtx, l, false) }))
+	}
+	if _, ok := v.store.(model.FolderLinkManager); ok {
+		cards = append(cards, vspace(12), sectionCard(func(gtx layout.Context) layout.Dimensions {
+			f := v.definition()
+			if !f.Shareable() {
+				return label(gtx, l.T("folder_links.rules"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 3)
+			}
+			key := "folder_links.title"
+			if v.base == nil || !v.base.SameRules(f) {
+				key = "folder_links.save_manage"
+			}
+			return textButton(gtx, &v.manageLinks, l.T(key))
+		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, cards...)
 }

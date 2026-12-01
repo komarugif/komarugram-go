@@ -281,6 +281,9 @@ func (s *Store) editedFilter(self int64, original tg.DialogFilterClass, draft mo
 
 // Removing the filter with no replacement leaves every dialog and membership intact.
 func (s *Store) DeleteFolder(ctx context.Context, folder model.Folder) error {
+	if folder.Shared {
+		return s.LeaveSharedFolder(ctx, folder, nil)
+	}
 	if folder.ID == 0 {
 		return model.ErrFolderConflict
 	}

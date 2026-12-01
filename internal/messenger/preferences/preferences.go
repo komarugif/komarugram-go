@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -481,11 +482,14 @@ func (g *Ghost) UnmarshalJSON(b []byte) error {
 // Equal reports whether g and o are the same preferences, as saved.
 // LocalPremium is model.LocalPremium as it is kept.
 type LocalPremium struct {
-	Star  bool `json:"star,omitempty"`
-	Media bool `json:"media,omitempty"`
-	GIFs  bool `json:"gifs,omitempty"`
-	Pins  bool `json:"pins,omitempty"`
-	Sync  bool `json:"sync,omitempty"`
+	Star               bool `json:"star,omitempty"`
+	Media              bool `json:"media,omitempty"`
+	GIFs               bool `json:"gifs,omitempty"`
+	Pins               bool `json:"pins,omitempty"`
+	Sync               bool `json:"sync,omitempty"`
+	FolderTags         bool `json:"folder_tags,omitempty"`
+	ArchiveMute        bool `json:"archive_mute,omitempty"`
+	ArchiveMuteEnabled bool `json:"archive_mute_enabled,omitempty"`
 }
 
 // UnmarshalJSON reads also the one switch this was. On, it meant all but the
@@ -507,6 +511,7 @@ func (l *LocalPremium) UnmarshalJSON(b []byte) error {
 
 // Account is what belongs to one Telegram account. What is nil follows Global.
 type Account struct {
+	FolderColors map[int64]int `json:"folder_colors,omitempty"`
 	LocalPremium *LocalPremium `json:"local_premium,omitempty"`
 	PremiumMedia *bool         `json:"premium_media,omitempty"`
 	// Visibility, when set, is the Visibility section of this account alone:
@@ -588,7 +593,7 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		fields[key] = b
 		return err
 	}
-	err := errors.Join(set("local_premium", a.LocalPremium != nil, a.LocalPremium),
+	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
 		set("storage_channel", a.StorageChannel != nil, a.StorageChannel))
@@ -638,6 +643,9 @@ func (s *Store) LocalPremiumOf(id string) LocalPremium {
 	parts := s.global.LocalPremium
 	if id != "" {
 		parts.Sync = false
+		parts.FolderTags = false
+		parts.ArchiveMute = false
+		parts.ArchiveMuteEnabled = false
 	}
 	return parts
 }
@@ -648,6 +656,33 @@ func (s *Store) SetLocalPremiumOf(id string, parts LocalPremium) error {
 		return s.SetLocalPremium(parts)
 	}
 	return s.changeAccount(id, func(a *Account) { a.LocalPremium = &parts })
+}
+
+// FolderColors returns an immutable snapshot of this account's local overrides.
+func (s *Store) FolderColors(id string) map[int64]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountLocked(id).FolderColors
+}
+func (s *Store) SetFolderColor(id string, folder int64, color int) error {
+	if folder <= 0 || color < -1 || color > 6 {
+		return errors.New("invalid folder color")
+	}
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		if a.FolderColors == nil {
+			a.FolderColors = map[int64]int{}
+		}
+		a.FolderColors[folder] = color
+	})
+}
+func (s *Store) ForgetFolderColors(id string, folders []int64) error {
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		for _, folder := range folders {
+			delete(a.FolderColors, folder)
+		}
+	})
 }
 
 // PremiumMediaOf reports whether files over WebSocket of account id go to the

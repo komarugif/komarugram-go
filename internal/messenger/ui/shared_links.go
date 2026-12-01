@@ -28,6 +28,9 @@ func sharedURLs(m model.Message) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(raw string) {
+		if link, ok := model.ParseTelegramLink(raw); ok && link.Kind == model.LinkFolderInvite {
+			raw = "https://t.me/addlist/" + link.Hash
+		}
 		if u, ok := safeURL(raw); ok && !seen[u] {
 			seen[u] = true
 			out = append(out, u)

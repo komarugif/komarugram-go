@@ -160,6 +160,10 @@ func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.F
 		a.editNavigationFolder(gtx, m.folder.ID)
 	case m.remove.Clicked(gtx) && m.folder.ID != 0:
 		m.open = false
+		if m.folder.Shared && a.sharedFolders.source != nil {
+			a.sharedFolders.prepareLeave(a, m.folder)
+			return
+		}
 		m.confirmAction, m.unread = folderRemove, nil
 		m.confirm.Open()
 	case m.read.Clicked(gtx):
@@ -234,6 +238,7 @@ func (m *folderContextMenu) run(a *App, action folderAction, unread []model.Fold
 	done := make(chan error, 1)
 	m.pending = done
 	folder := m.folder
+	afterRemoval := a.afterFolderRemoval()
 	ctx, cancel := context.WithCancel(context.Background())
 	m.stop = cancel
 	go func() {
@@ -247,7 +252,7 @@ func (m *folderContextMenu) run(a *App, action folderAction, unread []model.Fold
 		case folderRemove:
 			deleteCtx, stop := context.WithTimeout(ctx, time.Minute)
 			defer stop()
-			err = m.store.DeleteFolder(deleteCtx, folder)
+			err = afterRemoval(folder.ID, m.store.DeleteFolder(deleteCtx, folder))
 		}
 		done <- err
 		a.window.Invalidate()

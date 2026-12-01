@@ -364,9 +364,14 @@ func TestRenderSettingsAccounts(t *testing.T) {
 	size := image.Pt(900, 1300)
 	var show settingsSection
 	switch section {
+	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
+		if section == "folder-link-card" {
+			t.Chdir("../../..")
+		}
+		show, size = settingsFolders, image.Pt(640, 800)
 	case "folders", "folders-empty", "folders-hover":
 		show, size.Y = settingsFolders, 700
-	case "folder-create", "folder-edit", "folder-icons", "folder-peers", "folder-save":
+	case "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-peers", "folder-save":
 		show, size.Y = settingsFolders, 1100
 		if section == "folder-peers" {
 			size = image.Pt(550, 750)
@@ -412,7 +417,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		// An account without Premium that has Local Premium on.
 		show, size.Y = settingsPremium, 1500
 		if os.Getenv("LOCAL_PREMIUM") != "off" {
-			must(prefs.SetLocalPremiumOf("1", preferences.LocalPremium(model.LocalPremium{Star: true, Media: true, Pins: true})))
+			must(prefs.SetLocalPremiumOf("1", preferences.LocalPremium(model.LocalPremium{Star: true, Media: true, Pins: true, FolderTags: true, ArchiveMute: true})))
 		}
 		must(prefs.SetPremiumMediaOf("1", true))
 	case "integrations":
@@ -501,6 +506,46 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		h.show(show)
 	}
 	switch section {
+	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
+		f := model.Folder{ID: 8, Title: "Разработка", Included: []int64{3, 4, 8, 2}}
+		must(h.store.SaveFolder(t.Context(), nil, f))
+		_, err := h.store.SaveFolderLink(t.Context(), f, nil, model.FolderLink{Title: "Для команды", Peers: []int64{3, 4}})
+		must(err)
+		f = h.store.Folders()[len(h.store.Folders())-1]
+		_, err = h.store.SaveFolderLink(t.Context(), f, nil, model.FolderLink{Title: "Каналы о дизайне", Peers: []int64{8}})
+		must(err)
+		v := p.folders
+		v.begin(h.context(), p, &f, f)
+		v.manageLinks.click.Click()
+		h.frame(nil)
+		h.until("exported links", func() bool { return len(v.links.items) == 2 })
+		if section != "folder-links" {
+			v.links.items[0].click.Click()
+			h.frame(nil)
+		}
+		if section == "folder-link-card" {
+			var first image.Image
+			h.until("folder sticker playback", func() bool {
+				px := h.context().Dp(folderShareStickerSize)
+				st := h.app.history.media.StatusFit(folderShareSticker, true, image.Pt(px, px), false)
+				if st.Err != nil {
+					t.Fatal(st.Err)
+				}
+				if first == nil {
+					first = st.Frame
+					return false
+				}
+				return st.Frame != nil && st.Frame != first
+			})
+		}
+		if section == "folder-link-edit" || section == "folder-link-revoke" {
+			v.links.editLink.click.Click()
+			h.frame(nil)
+		}
+		if section == "folder-link-revoke" {
+			v.links.revoke.click.Click()
+			h.frame(nil)
+		}
 	case "folders-hover":
 		var router input.Router
 		frame := func() {
@@ -539,7 +584,11 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		p.folders.create.click.Click()
 		h.frame(nil)
 		p.folders.types.SetValues([]string{"folders.groups"})
-	case "folder-edit", "folder-icons", "folder-peers", "folder-save":
+	case "folder-edit", "folder-tag-colors", "folder-icons", "folder-peers", "folder-save":
+		if section == "folder-tag-colors" {
+			must(h.store.SetFolderTags(t.Context(), true))
+			must(h.store.SetFolderColor(t.Context(), h.store.Folders()[1], 2))
+		}
 		f := h.store.Folders()[1]
 		p.folders.edits[f.ID].click.Click()
 		h.frame(nil)

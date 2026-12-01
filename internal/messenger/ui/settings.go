@@ -432,11 +432,12 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			p.setVisibilityPinned(len(values) == 1)
 		}
 	})
-	p.localPremiumBoxes = checkbox.NewCheckboxes([]string{"star", "media", "gifs", "pins", "sync"}, nil, func(values []string) {
+	p.localPremiumBoxes = checkbox.NewCheckboxes([]string{"star", "media", "gifs", "pins", "sync", "folder_tags", "archive_mute"}, nil, func(values []string) {
 		if p.setLocalPremium != nil {
 			p.setLocalPremium(model.LocalPremium{
 				Star: slices.Contains(values, "star"), Media: slices.Contains(values, "media"),
-				GIFs: slices.Contains(values, "gifs"), Pins: slices.Contains(values, "pins"), Sync: slices.Contains(values, "sync"),
+				GIFs: slices.Contains(values, "gifs"), Pins: slices.Contains(values, "pins"), Sync: slices.Contains(values, "sync"), FolderTags: slices.Contains(values, "folder_tags"), ArchiveMute: slices.Contains(values, "archive_mute"),
+				ArchiveMuteEnabled: p.localParts().ArchiveMuteEnabled,
 			})
 		}
 	})
@@ -1980,10 +1981,17 @@ func (p *settingsPage) layoutPremium(gtx layout.Context, l localization.Catalog)
 		for _, part := range []struct {
 			on   bool
 			name string
-		}{{parts.Star, "star"}, {parts.Media, "media"}, {parts.GIFs, "gifs"}, {parts.Pins, "pins"}, {parts.Sync, "sync"}} {
+		}{{parts.Star, "star"}, {parts.Media, "media"}, {parts.GIFs, "gifs"}, {parts.Pins, "pins"}, {parts.Sync, "sync"}, {parts.FolderTags, "folder_tags"}, {parts.ArchiveMute, "archive_mute"}} {
 			if part.on {
 				want = append(want, part.name)
 			}
+		}
+		if premium.Active {
+			p.localPremiumBoxes.DisableOption("folder_tags")
+			p.localPremiumBoxes.DisableOption("archive_mute")
+		} else {
+			p.localPremiumBoxes.EnableOption("folder_tags")
+			p.localPremiumBoxes.EnableOption("archive_mute")
 		}
 		// It has nothing to share without either.
 		if parts.CanSync() {
@@ -2121,7 +2129,7 @@ func (p *settingsPage) layoutPremium(gtx layout.Context, l localization.Catalog)
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return p.localPremiumBoxes.Layout(gtx, map[string]string{
 								"star": l.T("premium.local_star"), "media": l.T("premium.local_media"),
-								"gifs": l.T("premium.local_gifs"), "pins": l.T("premium.local_pins"), "sync": l.T("premium.local_sync"),
+								"archive_mute": l.T("premium.local_archive_mute"), "folder_tags": l.T("folder_tags.local"), "gifs": l.T("premium.local_gifs"), "pins": l.T("premium.local_pins"), "sync": l.T("premium.local_sync"),
 							})
 						}),
 					)

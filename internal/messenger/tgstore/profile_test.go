@@ -84,11 +84,16 @@ func TestPeerProfile(t *testing.T) {
 	if _, ok := s.CachedPeerProfile(5); ok {
 		t.Fatal("a profile cached before it was asked for")
 	}
+	channelID := peerID(&tg.PeerChannel{ChannelID: 9})
+	s.BumpRecentChat(model.Chat{ID: channelID, Members: 3})
 	p, err := s.PeerProfile(ctx, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	check(p)
+	if got := s.RecentChats()[0]; got.Members != 6 || got.Title != "Fund" {
+		t.Fatalf("channel from the full profile in search history: %+v", got)
+	}
 	// What it said of the user is kept as well, so that a chat made of it
 	// has the new status, not the one the user was remembered with.
 	if got := s.history.peers[peerID(&tg.PeerUser{UserID: 5})].Metadata.Badges.EmojiStatus; got != 1 {
