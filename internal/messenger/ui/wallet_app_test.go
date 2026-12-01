@@ -265,11 +265,81 @@ func TestWalletCardActions(t *testing.T) {
 				t.Fatalf("copied address with visual privacy %t = %q", private, value)
 			}
 		}
+	}
+}
+
+func (h *walletApp) openExplorerMenu(trigger string) (*input.Router, []input.SemanticNode) {
+	r, nodes := h.page()
+	h.click(r, nodes, trigger)
+	h.now = h.now.Add(menuEnterDuration)
+	return h.page()
+}
+
+func TestWalletExplorerMenu(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	l := h.app.catalog()
+	address := h.store.WalletAccount().Address
+	for _, private := range []bool{false, true} {
+		if err := h.prefs.SetVisualPrivacy(private); err != nil {
+			t.Fatal(err)
+		}
+		for _, explorer := range []struct{ host, base string }{
+			{"gram.org", "https://gram.org/address/"},
+			{"tonviewer.com", "https://tonviewer.com/"},
+			{"tonscan.org", "https://tonscan.org/address/"},
+		} {
+			browserOpened.Store("")
+			r, nodes := h.openExplorerMenu(l.T("wallet.open_explorer"))
+			if !h.app.wallet.explorer.open || browserOpened.Load() != "" {
+				t.Fatal("the explorer button did not wait for a choice")
+			}
+			h.click(r, nodes, explorer.host)
+			waitFor(t, "the wallet page at "+explorer.host, func() { h.frame(nil) }, func() bool {
+				return browserOpened.Load() == explorer.base+address
+			})
+		}
+	}
+	browserOpened.Store("")
+	r, nodes := h.openExplorerMenu(l.T("wallet.open_explorer"))
+	h.click(r, nodes, l.T("wallet.explorer_help"))
+	if !h.app.wallet.explorer.guide.Shown() || h.app.wallet.explorer.open || browserOpened.Load() != "" {
+		t.Fatal("the help item did not open the in-app guide")
+	}
+	h.now = h.now.Add(modalEnterDuration)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("frozen.close"))
+	waitFor(t, "the explorer guide to close", func() { h.frame(nil) }, func() bool {
+		return !h.app.wallet.explorer.guide.Shown()
+	})
+}
+
+func TestWalletTransactionExplorer(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	rows := h.store.WalletTransactions()
+	for i, explorer := range []struct{ host, base string }{
+		{"gram.org", "https://gram.org/tx/"},
+		{"tonviewer.com", "https://tonviewer.com/transaction/"},
+		{"tonscan.org", "https://tonscan.org/tx/"},
+	} {
+		tx := rows[i%2]
 		browserOpened.Store("")
-		h.click(r, nodes, l.T("wallet.open_tonviewer"))
-		waitFor(t, "the wallet's Tonviewer page", func() { h.frame(nil) }, func() bool {
-			return browserOpened.Load() == "https://tonviewer.com/"+account.Address
+		r, nodes := h.openExplorerMenu(walletRowOf(l, tx, h.now, p.peer).title)
+		if !p.explorer.open || browserOpened.Load() != "" {
+			t.Fatal("a transaction click did not wait for an explorer choice")
+		}
+		h.click(r, nodes, explorer.host)
+		waitFor(t, "the transaction at "+explorer.host, func() { h.frame(nil) }, func() bool {
+			return browserOpened.Load() == explorer.base+tx.TxHash
 		})
+	}
+	_, nodes := h.page()
+	title := walletRowOf(l, rows[2], h.now, p.peer).title
+	for _, row := range walletButtons(nodes, title) {
+		if !row.Desc.Disabled {
+			t.Fatal("a row without a hash offered an explorer link")
+		}
 	}
 }
 

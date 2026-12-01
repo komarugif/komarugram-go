@@ -963,7 +963,7 @@ func (a *App) messageFilter() *messageFilter {
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
 	if a.wallet != nil {
-		a.wallet.recovery.dismiss()
+		a.wallet.dismissOverlays()
 	}
 	if a.sharedFolders.stopPoll != nil {
 		a.sharedFolders.stopPoll()
@@ -1193,7 +1193,7 @@ func (a *App) Update(gtx layout.Context) {
 		state := a.security.manager.State()
 		if state.Enabled && !state.Unlocked {
 			if a.wallet != nil {
-				a.wallet.recovery.dismiss()
+				a.wallet.dismissOverlays()
 			}
 			a.security.UpdateUnlock(gtx)
 			if !a.security.manager.State().Unlocked {
@@ -1203,7 +1203,7 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	if a.updateVisualLock(gtx) {
 		if a.wallet != nil {
-			a.wallet.recovery.dismiss()
+			a.wallet.dismissOverlays()
 		}
 		return
 	}
@@ -1329,7 +1329,7 @@ func (a *App) Update(gtx layout.Context) {
 		if a.section.kind == sectionMoney {
 			a.wallet.Update(gtx, a.catalog())
 		} else {
-			a.wallet.recovery.dismiss()
+			a.wallet.dismissOverlays()
 		}
 	}
 }
@@ -1444,7 +1444,7 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 		a.chats.list.Position = layout.Position{}
 	}
 	if sec.kind != sectionMoney && a.wallet != nil {
-		a.wallet.recovery.dismiss()
+		a.wallet.dismissOverlays()
 	}
 	a.section = sec
 	switch sec.kind {
@@ -2132,7 +2132,7 @@ func (a *App) Showing() (chat int64, focused bool) {
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
 	if !focused && a.wallet != nil {
-		a.wallet.recovery.dismiss()
+		a.wallet.dismissOverlays()
 	}
 	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
 		a.settings.archiveMute.reload = true
@@ -2213,7 +2213,7 @@ func (a *App) tellGhost() {
 // SetMinimized is called for an explicit minimize or a suspended window.
 func (a *App) SetMinimized(minimized bool) {
 	if minimized && a.wallet != nil {
-		a.wallet.recovery.dismiss()
+		a.wallet.dismissOverlays()
 	}
 	if minimized && a.windowLocked != nil && a.security != nil &&
 		a.security.manager != nil && a.security.manager.State().Unlocked &&

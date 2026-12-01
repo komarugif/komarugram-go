@@ -42,6 +42,7 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 			Peer: &tg.WalletTransactionPeerUser{UserID: 42},
 		}
 		initial.SetComment("encrypted data")
+		initial.SetTxHash("__________________________________________8")
 		nft := tg.WalletNftItem{Address: walletTestBounce, Name: "Item"}
 		nft.SetCollectionAddress("0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2")
 		failOlder := true
@@ -61,6 +62,7 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 						return nil, errors.New("page temporarily unavailable")
 					}
 					older := tg.WalletTransaction{ID: "older", Peer: &tg.WalletTransactionPeerUnsupported{}}
+					older.SetTxHash("not-a-hash")
 					return &tg.WalletTransactions{NextOffset: "older", Transactions: []tg.WalletTransaction{initial, older}}, nil
 				}
 			case *tg.WalletGetNftsRequest:
@@ -90,6 +92,7 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 		}
 		rows := s.WalletTransactions()
 		if len(rows) != 1 || rows[0].Incoming || rows[0].Amount != "9223372036854775808" ||
+			rows[0].TxHash != "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" ||
 			rows[0].Peer.Name != "Ada" || !rows[0].CommentEncrypted || rows[0].Comment != "" {
 			t.Fatalf("transaction mapping: %+v", rows)
 		}
@@ -106,7 +109,7 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 		rows = s.WalletTransactions()
 		items := s.WalletCollectibles()
 		if account := s.WalletAccount(); account.MoreActivity || account.MoreCollectibles ||
-			len(rows) != 2 || rows[1].ID != "older" || len(items) != 1 || items[0].Kind != model.WalletCollectibleUsername {
+			len(rows) != 2 || rows[1].ID != "older" || rows[1].TxHash != "" || len(items) != 1 || items[0].Kind != model.WalletCollectibleUsername {
 			t.Fatalf("result after paging: account=%+v transactions=%+v NFTs=%+v", account, rows, items)
 		}
 	})

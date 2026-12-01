@@ -473,6 +473,7 @@ type phase struct {
 // activityItem is one row of the engine's activity list.
 type activityItem struct {
 	ID                      string          `json:"id"`
+	TransactionHash         string          `json:"transactionHash"`
 	Timestamp               uint64          `json:"timestamp"`
 	Direction               string          `json:"direction"`
 	AmountNanograms         string          `json:"amountNanograms"`
@@ -593,6 +594,7 @@ func deref(s *string) string {
 func modelTransaction(item activityItem) model.WalletTransaction {
 	transaction := model.WalletTransaction{
 		ID:     item.ID,
+		TxHash: model.WalletTransactionHash(item.TransactionHash),
 		Date:   time.Unix(int64(item.Timestamp), 0),
 		Amount: item.AmountNanograms,
 		Fee:    item.TransactionFeeNanograms,

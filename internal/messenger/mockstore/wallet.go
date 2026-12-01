@@ -37,12 +37,14 @@ var demoWallet = model.WalletAccount{
 var demoWalletTransactions = []model.WalletTransaction{
 	{
 		ID: "t1", Incoming: true, Amount: "2500000000", Fee: "0",
+		TxHash:  "0000000000000000000000000000000000000000000000000000000000000001",
 		Date:    time.Date(2026, 11, 30, 12, 4, 0, 0, time.Local),
 		Comment: "За обед",
 		Peer:    model.WalletPeer{UserID: LandmarkChat, Address: demoWalletAddresses[0].Address},
 	},
 	{
 		ID: "t2", Incoming: false, Gasless: true, Amount: "1000000000", Fee: "12000000",
+		TxHash:  "0000000000000000000000000000000000000000000000000000000000000002",
 		Date:    time.Date(2026, 11, 28, 19, 33, 0, 0, time.Local),
 		Comment: "Кофе на всех",
 		Peer:    model.WalletPeer{UserID: DemoWeatherBot, Address: demoWalletAddresses[1].Address},

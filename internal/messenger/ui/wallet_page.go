@@ -8,7 +8,6 @@ import (
 	"image/color"
 	"io"
 	"math"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,7 +97,7 @@ type walletPage struct {
 	tab                                tabRow
 	back                               *button.Button
 	copyBalance, copyAddress, copyIcon surface
-	openTonviewer                      surface
+	explorer                           walletExplorer
 	keys                               settingsItem
 	tips                               tooltips
 	retryAccount, listAction           surface
@@ -109,6 +108,9 @@ type walletPage struct {
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
 	card  walletCardBackground
+	// Links belong to the activity rows laid out in the last frame.
+	activityAddress  string
+	transactionLinks []walletTransactionLink
 }
 
 // newWalletPage makes the section of source.
@@ -127,6 +129,15 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 	if p.recovery.Shown() {
 		p.recovery.update(gtx, account, recovery, p.invalidate)
 		return
+	}
+	if p.screen == walletScreenHome {
+		var links []walletTransactionLink
+		if p.active == walletTabActivity && p.activityAddress == account.Address {
+			links = p.transactionLinks
+		}
+		if p.explorer.update(gtx, account.Address, links) {
+			return
+		}
 	}
 	if p.showRecovery.Clicked(gtx) && p.screen == walletScreenKeys && account.RecoveryAvailable && recovery != nil {
 		p.recovery.open(account.RecoveryRevision)
@@ -160,10 +171,8 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(copied))})
 		p.toast.Show(l.T("info.copied"))
 	}
-	if p.openTonviewer.Clicked(gtx) && account.Address != "" {
-		openLater("https://tonviewer.com/" + url.PathEscape(account.Address))
-	}
 	if p.keys.click.Clicked(gtx) {
+		p.explorer.dismiss()
 		p.screen = walletScreenKeys
 		p.list.Position = layout.Position{}
 	}
@@ -184,9 +193,10 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.recovery.Shown() {
+	if p.recovery.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
+	p.transactionLinks = p.transactionLinks[:0]
 	dims := p.layout(page, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
 		if p.screen == walletScreenKeys {
@@ -221,6 +231,9 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	})
 	tipArea.Pop()
+	if p.screen == walletScreenHome {
+		p.explorer.layout(gtx, l)
+	}
 	p.recovery.layout(gtx, l)
 	return dims
 }
@@ -403,7 +416,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			gtx.Constraints.Min = image.Point{}
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutCardButton(gtx, &p.openTonviewer, iconOpenInNew, l.T("wallet.open_tonviewer"))
+					return p.layoutCardButton(gtx, &p.explorer.button, iconOpenInNew, l.T("wallet.open_explorer"))
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return p.layoutCardButton(gtx, &p.copyIcon, iconWalletCopy, l.T("wallet.receive_copy_hint"))
@@ -412,6 +425,11 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		})
 	}
 	return layout.Dimensions{Size: size}
+}
+
+func (p *walletPage) dismissOverlays() bool {
+	recovery := p.recovery.dismiss()
+	return p.explorer.dismiss() || recovery
 }
 
 func (p *walletPage) layoutCardButton(gtx layout.Context, target *surface, icon wdk.IconWidget, hint string) layout.Dimensions {
@@ -522,6 +540,7 @@ func (p *walletPage) layoutActions(gtx layout.Context, l localization.Catalog) l
 // layoutActivity draws the transactions, or their skeleton while they load,
 // or the failure when the provider did not answer.
 func (p *walletPage) layoutActivity(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
+	p.activityAddress = account.Address
 	list := p.source.WalletTransactions()
 	if len(list) == 0 && (account.Activity == model.WalletIdle || account.Activity == model.WalletLoading) {
 		return walletSkeleton(gtx, 4)
@@ -547,6 +566,11 @@ func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, no
 	sc := scheme(gtx)
 	c := walletRowOf(l, t, now, p.peer)
 	r := p.row(t.ID)
+	if t.TxHash == "" || p.activityAddress == "" {
+		gtx = gtx.Disabled()
+	} else {
+		p.transactionLinks = append(p.transactionLinks, walletTransactionLink{hash: t.TxHash, row: &r.row})
+	}
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletRowHeight))
 	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: c.title}
 	return r.row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {

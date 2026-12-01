@@ -166,6 +166,7 @@ func TestActivityItemMaps(t *testing.T) {
 	comment := "за обед"
 	item := activityItem{
 		ID:                      "t1",
+		TransactionHash:         "//////////////////////////////////////////8=",
 		Timestamp:               1730000000,
 		Direction:               "received",
 		AmountNanograms:         "2500000000",
@@ -177,6 +178,7 @@ func TestActivityItemMaps(t *testing.T) {
 	got := modelTransaction(item)
 	want := model.WalletTransaction{
 		ID:       "t1",
+		TxHash:   "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
 		Incoming: true,
 		Amount:   "2500000000",
 		Fee:      "0",

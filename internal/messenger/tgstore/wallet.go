@@ -372,8 +372,9 @@ func walletTransaction(t tg.WalletTransaction, names map[int64]string) model.Wal
 	if t.Amount < 0 {
 		magnitude = -magnitude
 	}
+	hash, _ := t.GetTxHash()
 	row := model.WalletTransaction{
-		ID: t.ID, Incoming: t.Incoming && !t.KeyChange && t.Amount >= 0,
+		ID: t.ID, TxHash: model.WalletTransactionHash(hash), Incoming: t.Incoming && !t.KeyChange && t.Amount >= 0,
 		Gasless: t.Gasless, Failed: t.Failed, KeyChange: t.KeyChange,
 		Amount: strconv.FormatUint(magnitude, 10), Fee: strconv.FormatInt(t.Fee, 10),
 		Date: time.Unix(int64(t.Date), 0), CommentEncrypted: t.CommentEncrypted,

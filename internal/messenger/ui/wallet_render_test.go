@@ -71,6 +71,14 @@ func TestRenderWallet(t *testing.T) {
 		p.active = walletTabCollectibles
 	case "keys":
 		p.screen = walletScreenKeys
+	case "explorers", "explorer-help":
+		r, nodes := h.openExplorerMenu(h.app.catalog().T("wallet.open_explorer"))
+		if variant == "explorer-help" {
+			h.click(r, nodes, h.app.catalog().T("wallet.explorer_help"))
+		}
+	case "transaction-explorers":
+		tx := h.store.WalletTransactions()[0]
+		h.openExplorerMenu(walletRowOf(h.app.catalog(), tx, h.now, p.peer).title)
 	case "phrase":
 		p.screen = walletScreenKeys
 		p.recovery.open(h.store.WalletAccount().RecoveryRevision)

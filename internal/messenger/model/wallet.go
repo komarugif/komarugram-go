@@ -4,7 +4,10 @@ package model
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -88,6 +91,8 @@ type WalletPeer struct {
 type WalletTransaction struct {
 	// ID is the engine's stable row identifier.
 	ID string
+	// TxHash is the on-chain hash in lowercase hex, empty when unknown.
+	TxHash string
 	// Incoming is whether the transfer moved funds into the wallet.
 	Incoming bool
 	// Gasless is whether Telegram sponsored the fee.
@@ -115,6 +120,28 @@ type WalletTransaction struct {
 	KeyChange bool
 	// Collectible is the NFT the row moved, when it moved one.
 	Collectible *WalletCollectible
+}
+
+// WalletTransactionHash normalizes a TON transaction hash from a provider.
+// The wallet TL layer may use hex, standard base64, or URL-safe base64.
+func WalletTransactionHash(value string) string {
+	const hashSize = 32
+	switch len(value) {
+	case hashSize * 2:
+		if _, err := hex.DecodeString(value); err == nil {
+			return strings.ToLower(value)
+		}
+	case base64.StdEncoding.EncodedLen(hashSize), base64.RawStdEncoding.EncodedLen(hashSize):
+		for _, encoding := range []*base64.Encoding{
+			base64.StdEncoding.Strict(), base64.RawStdEncoding.Strict(),
+			base64.URLEncoding.Strict(), base64.RawURLEncoding.Strict(),
+		} {
+			if decoded, err := encoding.DecodeString(value); err == nil && len(decoded) == hashSize {
+				return hex.EncodeToString(decoded)
+			}
+		}
+	}
+	return ""
 }
 
 // WalletCollectibleKind is what one collectible is. The store says it
