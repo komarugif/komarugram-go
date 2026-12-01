@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"testing"
+	"time"
+
+	"gio-mw/exp"
+	"gio-mw/exp/appearance"
+	"gio-mw/wdk"
+
+	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"komarugram/internal/appwindow"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/miniappprefs"
+	"komarugram/internal/motion"
+	"komarugram/pkg/miniapp"
+)
+
+// walletApp is the Money section of a window as the client makes it: the
+// window's App, New on the demo's store, its section opened, as the sidebar
+// opens it.
+type walletApp struct {
+	t     *testing.T
+	app   *App
+	prefs *preferences.Store
+	store *mockstore.Store
+	size  image.Point
+	now   time.Time
+	ops   op.Ops
+}
+
+// newWalletApp opens the Money section of a window of the demo, and draws
+// it once, as the window shows it first.
+func newWalletApp(t *testing.T, size image.Point) *walletApp {
+	t.Helper()
+	skipFrames(t)
+	// A system that tells its scheme, light, as most do, and its accent
+	// color, as KDE Plasma and Windows do: Breeze's blue.
+	system := appearance.Fixed(appearance.Light).WithAccent(color.NRGBA{R: 61, G: 174, B: 233, A: 255})
+	w := &appwindow.Window{Motion: motion.New(func() {}), Appearance: system}
+	t.Cleanup(w.Motion.Close)
+	w.SetTranslucency(false, false)
+	prefs := newSettingsPrefs(t)
+	services := Services{Preferences: prefs, MiniApps: miniappprefs.New(miniapp.Ephemeral)}
+	now := time.Now()
+	store := mockstore.New(now, 0)
+	a := New(w, store, services)
+	t.Cleanup(a.Close)
+	h := &walletApp{t: t, app: a, prefs: prefs, store: store, size: size, now: now}
+	if a.wallet == nil {
+		t.Fatal("the demo store has no wallet section")
+	}
+	h.frame(func(gtx layout.Context) { a.openSection(gtx, section{kind: sectionMoney}) })
+	h.frame(nil)
+	return h
+}
+
+// context is a frame's context, the theme as the window's.
+func (h *walletApp) context() layout.Context {
+	h.ops.Reset()
+	h.now = h.now.Add(time.Second / 60)
+	gtx := layout.Context{Ops: &h.ops, Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, appColors{h.app.accent(), h.prefs.Global().NeutralSurfaces}.scheme(h.app.dark())))
+	return gtx
+}
+
+// draw draws the section as the window does.
+func (h *walletApp) draw(gtx layout.Context) {
+	a := h.app
+	l := localization.For(h.prefs.Global().Language)
+	a.images.BeginFrame()
+	// The root surface, which sections drawn by exp widgets read.
+	exp.Background(gtx)
+	withEffects(gtx, &a.effects, true)
+	a.wallet.Update(gtx, l)
+	a.wallet.Layout(gtx, l, a.private())
+	a.images.EndFrame()
+}
+
+// frame draws a frame, after before when it is set.
+func (h *walletApp) frame(before func(gtx layout.Context)) {
+	gtx := h.context()
+	if before != nil {
+		before(gtx)
+	}
+	h.draw(gtx)
+}
+
+// page draws the section with a router's input, and returns the semantics
+// of what it drew.
+func (h *walletApp) page() (*input.Router, []input.SemanticNode) {
+	var router input.Router
+	gtx := h.context()
+	gtx.Source = router.Source()
+	h.draw(gtx)
+	router.Frame(gtx.Ops)
+	return &router, router.AppendSemantics(nil)
+}
+
+// click presses and releases the pointer at the middle of the labeled
+// button's bounds.
+func (h *walletApp) click(r *input.Router, nodes []input.SemanticNode, label string) {
+	h.t.Helper()
+	found := walletButtons(nodes, label)
+	if len(found) == 0 {
+		h.t.Fatalf("no button labeled %q", label)
+	}
+	h.clickButton(r, found[0])
+}
+
+func walletButtons(nodes []input.SemanticNode, label string) []input.SemanticNode {
+	var found []input.SemanticNode
+	for _, n := range nodes {
+		if n.Desc.Class == semantic.Button && n.Desc.Label == label {
+			found = append(found, n)
+		}
+	}
+	return found
+}
+
+func (h *walletApp) clickButton(r *input.Router, button input.SemanticNode) {
+	bounds := button.Desc.Bounds
+	point := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+	drawPage := func() {
+		gtx := h.context()
+		gtx.Source = r.Source()
+		h.draw(gtx)
+		r.Frame(gtx.Ops)
+	}
+	drawPage()
+	for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {
+		r.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: point})
+		drawPage()
+	}
+}
+
+// render draws the section on a GPU and saves it to path, a PNG.
+func (h *walletApp) render(path string, draw func(layout.Context)) {
+	h.t.Helper()
+	win, err := headless.NewWindow(h.size.X, h.size.Y)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer win.Release()
+	gtx := h.context()
+	draw(gtx)
+	if err := win.Frame(gtx.Ops); err != nil {
+		h.t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rectangle{Max: h.size})
+	if err := win.Screenshot(img); err != nil {
+		h.t.Fatal(err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// The Money section opens from the sidebar, and its screens and tabs answer.
+func TestWalletSection(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	if p.screen != walletScreenHome || p.active != walletTabActivity {
+		t.Fatal("the section did not open on its home screen")
+	}
+	if len(p.rows) != len(h.store.WalletTransactions()) {
+		t.Fatalf("the activity drew %d rows, want %d", len(p.rows), len(h.store.WalletTransactions()))
+	}
+	// The keys entry opens the keys screen, the back button returns. The
+	// back button is the header's first: the page's inset and half its
+	// 48 dp target into it.
+	h.app.wallet.keys.click.Click()
+	h.frame(nil)
+	if p.screen != walletScreenKeys {
+		t.Fatal("the keys entry did not open the keys screen")
+	}
+	gtx := h.context()
+	back := image.Pt(gtx.Dp(24+24), gtx.Dp(24+24))
+	var router input.Router
+	drawPage := func() {
+		gtx := h.context()
+		gtx.Source = router.Source()
+		h.draw(gtx)
+		router.Frame(gtx.Ops)
+	}
+	drawPage()
+	for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {
+		router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: layout.FPt(back)})
+		drawPage()
+	}
+	if p.screen != walletScreenHome {
+		t.Fatal("the back button did not return to the home screen")
+	}
+	// The tabs switch between the activity and the collectibles, by click.
+	r, nodes := h.page()
+	h.click(r, nodes, "Коллекционные предметы")
+	if p.active != walletTabCollectibles {
+		t.Fatal("the collectibles tab did not switch")
+	}
+	r, nodes = h.page()
+	h.click(r, nodes, "Переводы")
+	if p.active != walletTabActivity {
+		t.Fatal("the activity tab did not switch back")
+	}
+	// The Wallet row of the sidebar opens the section, as its click does.
+	if got := (section{kind: sectionMoney}).showsChats(); got {
+		t.Fatal("the Money section must not show the chat list")
+	}
+	h.app.openNavigation(h.context(), folderSection(0, false))
+	for _, entry := range navigationSlots(false, h.app.catalog()) {
+		if navigationID(entry) == "wallet" {
+			h.app.openNavigation(h.context(), entry.key.section)
+			break
+		}
+	}
+	if h.app.section.kind != sectionMoney {
+		t.Fatal("the wallet row did not open the Money section")
+	}
+}
+
+func TestWalletCardActions(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	account := h.store.WalletAccount()
+	account.Balance = "1678901234"
+	h.app.wallet.source = walletAccountOverride{WalletSection: h.store, account: account}
+	l := h.app.catalog()
+	for _, private := range []bool{false, true} {
+		if err := h.prefs.SetVisualPrivacy(private); err != nil {
+			t.Fatal(err)
+		}
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.balance_copy_hint"))
+		if _, value, ok := r.WriteClipboard(); !ok || string(value) != "1.678901234" {
+			t.Fatalf("copied balance with visual privacy %t = %q", private, value)
+		}
+		addressButtons := walletButtons(nodes, l.T("wallet.receive_copy_hint"))
+		if len(addressButtons) != 2 {
+			t.Fatalf("found %d address copy targets, want address and icon", len(addressButtons))
+		}
+		for _, button := range addressButtons {
+			h.clickButton(r, button)
+			if _, value, ok := r.WriteClipboard(); !ok || string(value) != account.Address {
+				t.Fatalf("copied address with visual privacy %t = %q", private, value)
+			}
+		}
+	}
+}
+
+func (h *walletApp) openExplorerMenu(trigger string) (*input.Router, []input.SemanticNode) {
+	r, nodes := h.page()
+	h.click(r, nodes, trigger)
+	h.now = h.now.Add(menuEnterDuration)
+	return h.page()
+}
+
+func TestWalletExplorerMenu(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	l := h.app.catalog()
+	address := h.store.WalletAccount().Address
+	for _, private := range []bool{false, true} {
+		if err := h.prefs.SetVisualPrivacy(private); err != nil {
+			t.Fatal(err)
+		}
+		for _, explorer := range []struct{ host, base string }{
+			{"gram.org", "https://gram.org/address/"},
+			{"tonviewer.com", "https://tonviewer.com/"},
+			{"tonscan.org", "https://tonscan.org/address/"},
+		} {
+			browserOpened.Store("")
+			r, nodes := h.openExplorerMenu(l.T("wallet.open_explorer"))
+			if !h.app.wallet.explorer.open || browserOpened.Load() != "" {
+				t.Fatal("the explorer button did not wait for a choice")
+			}
+			h.click(r, nodes, explorer.host)
+			waitFor(t, "the wallet page at "+explorer.host, func() { h.frame(nil) }, func() bool {
+				return browserOpened.Load() == explorer.base+address
+			})
+		}
+	}
+	browserOpened.Store("")
+	r, nodes := h.openExplorerMenu(l.T("wallet.open_explorer"))
+	h.click(r, nodes, l.T("wallet.explorer_help"))
+	if !h.app.wallet.explorer.guide.Shown() || h.app.wallet.explorer.open || browserOpened.Load() != "" {
+		t.Fatal("the help item did not open the in-app guide")
+	}
+	h.now = h.now.Add(modalEnterDuration)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("frozen.close"))
+	waitFor(t, "the explorer guide to close", func() { h.frame(nil) }, func() bool {
+		return !h.app.wallet.explorer.guide.Shown()
+	})
+}
+
+func TestWalletTransactionExplorer(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	rows := h.store.WalletTransactions()
+	for i, explorer := range []struct{ host, base string }{
+		{"gram.org", "https://gram.org/tx/"},
+		{"tonviewer.com", "https://tonviewer.com/transaction/"},
+		{"tonscan.org", "https://tonscan.org/tx/"},
+	} {
+		tx := rows[i%2]
+		browserOpened.Store("")
+		r, nodes := h.openExplorerMenu(walletRowOf(l, tx, h.now, p.peer).title)
+		if !p.explorer.open || browserOpened.Load() != "" {
+			t.Fatal("a transaction click did not wait for an explorer choice")
+		}
+		h.click(r, nodes, explorer.host)
+		waitFor(t, "the transaction at "+explorer.host, func() { h.frame(nil) }, func() bool {
+			return browserOpened.Load() == explorer.base+tx.TxHash
+		})
+	}
+	_, nodes := h.page()
+	title := walletRowOf(l, rows[2], h.now, p.peer).title
+	for _, row := range walletButtons(nodes, title) {
+		if !row.Desc.Disabled {
+			t.Fatal("a row without a hash offered an explorer link")
+		}
+	}
+}
+
+func TestWalletRefreshKeepsVisibleListHeight(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	ready := h.store.WalletAccount()
+	refreshing := ready
+	refreshing.Activity, refreshing.Collectibles = model.WalletLoading, model.WalletLoading
+	for _, list := range []func(layout.Context, model.WalletAccount, localization.Catalog) layout.Dimensions{p.layoutActivity, p.layoutCollectibles} {
+		draw := func(account model.WalletAccount) int {
+			gtx := h.context()
+			gtx.Constraints.Min.Y = 0
+			return list(gtx, account, h.app.catalog()).Size.Y
+		}
+		if loaded, refreshing := draw(ready), draw(refreshing); loaded <= 0 || loaded != refreshing {
+			t.Fatalf("refreshing resized a populated list from %d to %d", loaded, refreshing)
+		}
+	}
+}
+
+func TestWalletRecoveryConfirmationAndDismiss(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	p.screen = walletScreenKeys
+	l := h.app.catalog()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.keys_show_phrase"))
+	if p.recovery.phase != walletRecoveryConfirm || p.recovery.job != nil || !p.recovery.Shown() {
+		t.Fatal("opening the phrase did not wait for confirmation")
+	}
+	waitFor(t, "the confirmation dialog to enter", func() { h.frame(nil) }, p.recovery.Entered)
+	r, nodes = h.page()
+	buttons := walletButtons(nodes, l.T("wallet.keys_show_phrase"))
+	if len(buttons) == 0 {
+		t.Fatal("no confirmation button")
+	}
+	h.clickButton(r, buttons[len(buttons)-1])
+	waitFor(t, "the demo recovery phrase", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryShown
+	})
+	phrase := p.recovery.phrase
+	h.app.SetFocused(false)
+	if p.recovery.Shown() || p.recovery.phrase != nil || p.recovery.shaper != nil {
+		t.Fatal("losing window focus did not dismiss the phrase")
+	}
+	for _, b := range phrase {
+		if b != 0 {
+			t.Fatal("the dismissed dialog retained plaintext")
+		}
+	}
+}
+
+type walletRecoveryPasswordFixture struct {
+	*mockstore.Store
+}
+
+func (s walletRecoveryPasswordFixture) WalletRecoveryPhrase(ctx context.Context, revision uint64, password []byte) ([]byte, error) {
+	switch string(password) {
+	case "":
+		return nil, model.ErrWalletPhrasePassword
+	case "example":
+		return s.Store.WalletRecoveryPhrase(ctx, revision, nil)
+	default:
+		return nil, model.ErrWalletPhrasePasswordInvalid
+	}
+}
+
+func TestWalletRecoveryPasswordRetry(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	source := walletRecoveryPasswordFixture{h.store}
+	p.source = source
+	p.screen = walletScreenKeys
+	p.recovery.open(h.store.WalletAccount().RecoveryRevision)
+	p.recovery.start(source, nil, nil)
+	settled := func() bool {
+		return p.recovery.Entered() && p.recovery.height.value == p.recovery.height.target
+	}
+	waitFor(t, "the password prompt", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryPassword && settled()
+	})
+	if p.recovery.password.editor.Mask == 0 {
+		t.Fatal("the cloud password field is visible")
+	}
+	l := h.app.catalog()
+	p.recovery.password.editor.SetText("wrong")
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("editor.continue"))
+	waitFor(t, "the password retry", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryPassword && p.recovery.invalid && settled()
+	})
+	if p.recovery.password.Text() != "" {
+		t.Fatal("the wrong password remained in the field")
+	}
+	p.recovery.password.editor.SetText("example")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("editor.continue"))
+	waitFor(t, "the recovered phrase", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryShown
+	})
+	if p.recovery.password != nil {
+		t.Fatal("the dialog retained a password field after recovery")
+	}
+}
+
+type walletAccountOverride struct {
+	model.WalletSection
+	account model.WalletAccount
+}
+
+func (w walletAccountOverride) WalletAccount() model.WalletAccount { return w.account }
+
+// A transaction's row tells who it was with, what kind it was and how much
+// it moved, as Telegram Desktop's rows do.
+func TestWalletRowContent(t *testing.T) {
+	l := localization.For("ru")
+	store := mockstore.New(time.Now(), 0)
+	peer := func(id int64) (model.Chat, bool) {
+		for _, c := range store.Chats() {
+			if c.ID == id {
+				return c, true
+			}
+		}
+		return model.Chat{}, false
+	}
+	landmark, _ := peer(mockstore.LandmarkChat)
+	weather, _ := peer(mockstore.DemoWeatherBot)
+	now := time.Now()
+	rows := map[string]walletRowContent{}
+	for _, tr := range store.WalletTransactions() {
+		rows[tr.ID] = walletRowOf(l, tr, now, peer)
+	}
+	if c := rows["t1"]; c.title != landmark.Title || c.subtitle != "Входящий перевод" || c.amount != "+2.5" || c.comment != "За обед" {
+		t.Fatalf("t1: %+v", c)
+	}
+	if c := rows["t2"]; c.incoming || c.title != weather.Title || c.amount != "−1.00" || c.chat == nil {
+		// A Telegram user the wallet knows: the name is the title, the
+		// kind the subtitle; the fee is not the amount.
+		t.Fatalf("t2: %+v", c)
+	}
+	if c := rows["t3"]; c.title != "0QC1…g-jL" || c.comment != "Этот комментарий не удалось расшифровать." || c.amount != "+0.5" {
+		t.Fatalf("t3: %+v", c)
+	}
+	if c := rows["t4"]; c.subtitle != "Неудачно" || c.amount != "−999.9" {
+		t.Fatalf("t4: %+v", c)
+	}
+	if c := rows["t5"]; !c.keyChange || c.title != "Смена ключа" || c.amount != "−0.00104" {
+		t.Fatalf("t5: %+v", c)
+	}
+	if c := rows["t6"]; !c.collectible || c.title != "EQBS…KzSk" || c.subtitle != "Входящий коллекционный предмет" || c.amount != "komo.t.me" {
+		t.Fatalf("t6: %+v", c)
+	}
+	// A peer no one resolves keeps its address for a title.
+	if c := walletRowOf(l, model.WalletTransaction{Peer: model.WalletPeer{Address: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}, now, peer); c.title != "EQAA…AAAA" {
+		t.Fatalf("short address: %+v", c)
+	}
+}
+
+// Grams are written as Telegram Desktop writes them: the whole grams, the
+// fraction with its trailing zeros off, at least two digits.
+func TestWalletGrams(t *testing.T) {
+	for _, test := range []struct {
+		nano         uint64
+		major, minor string
+		signed       string
+	}{
+		{1_000_000_000, "1", ".00", "+1.00"},
+		{2_500_000_000, "2", ".5", "+2.5"},
+		{500_000_000, "0", ".5", "+0.5"},
+		{1_040_000, "0", ".00104", "−0.00104"},
+		{999_900_000_000, "999", ".9", "−999.9"},
+		{1, "0", ".000000001", "+0.000000001"},
+		{0, "0", ".00", "+0.00"},
+	} {
+		major, minor := walletGrams(test.nano)
+		if major != test.major || minor != test.minor {
+			t.Fatalf("walletGrams(%d) = %q, %q, want %q, %q", test.nano, major, minor, test.major, test.minor)
+		}
+		if got := walletAmount(test.nano, test.signed[0] == '+'); got != test.signed {
+			t.Fatalf("walletAmount(%d) = %q, want %q", test.nano, got, test.signed)
+		}
+	}
+}
+
+// The parts of the section that load on their own show their skeleton while
+// they load and their failure when they did not come.
+func TestWalletPhases(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	loaded := p.source
+	p.source = walletPhases{model.WalletAccount{Account: model.WalletLoading, Activity: model.WalletLoading, Collectibles: model.WalletLoading}}
+	p.rows = map[string]*walletRow{}
+	h.frame(nil)
+	if len(p.rows) != 0 {
+		t.Fatal("the skeleton drew rows")
+	}
+	p.source = walletPhases{model.WalletAccount{Account: model.WalletFailed, Activity: model.WalletFailed, Collectibles: model.WalletFailed}}
+	h.frame(nil)
+	p.source = walletPhases{model.WalletAccount{Account: model.WalletReady, Activity: model.WalletReady, Collectibles: model.WalletReady}}
+	h.frame(nil)
+	if len(p.rows) != 0 {
+		t.Fatal("an account with no transactions drew rows")
+	}
+	p.source = loaded
+	h.frame(nil)
+	if len(p.rows) != len(h.store.WalletTransactions()) {
+		t.Fatal("the ready activity did not come back")
+	}
+}
+
+// walletPhases is a wallet whose parts never load: what they show is their
+// skeleton or their failure.
+type walletPhases struct {
+	account model.WalletAccount
+}
+
+func (w walletPhases) WalletAccount() model.WalletAccount          { return w.account }
+func (walletPhases) WalletTransactions() []model.WalletTransaction { return nil }
+func (walletPhases) WalletCollectibles() []model.WalletCollectible { return nil }
+func (walletPhases) WalletAddresses() []model.WalletAddress        { return nil }
+func (walletPhases) WalletRefresh()                                {}

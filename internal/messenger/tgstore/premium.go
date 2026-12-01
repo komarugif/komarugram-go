@@ -73,7 +73,7 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 	if seconds, ok := config["chatlist_update_period"].(float64); ok && seconds >= 1 && seconds < float64((1<<63-1)/time.Second) {
 		period = time.Duration(seconds) * time.Second
 	}
-	s.publish(func() { s.premium, s.freeze, s.wallet, s.folderUpdatePeriod = premium, freeze, wallet, period })
+	s.publish(func() { s.premium, s.freeze, s.folderUpdatePeriod, s.wallet = premium, freeze, period, wallet })
 }
 
 // jsonValue turns Telegram's JSON into what encoding/json would decode it to.

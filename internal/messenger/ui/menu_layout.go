@@ -62,6 +62,8 @@ func navigationID(e drawerEntry) string {
 		return "saved"
 	case sectionSettings:
 		return "settings"
+	case sectionMoney:
+		return "wallet"
 	case sectionDownloads:
 		return "downloads"
 	}

@@ -29,6 +29,7 @@ const (
 // active.
 type tabRow struct {
 	disabled  func(int) bool
+	titles    []string
 	tabs      []surface
 	colors    []wdk.ColorTween
 	indicator wdk.FloatTween
@@ -69,6 +70,8 @@ func (r *tabRow) Switch(from, to int) {
 
 // Layout draws the tabs titled labels in the exact size of the constraints.
 func (r *tabRow) Layout(gtx layout.Context, labels []string, active int) layout.Dimensions {
+	r.titles = labels
+	defer func() { r.titles = nil }()
 	return r.LayoutWith(gtx, len(labels), active, func(gtx layout.Context, i int, col token.MatColor) layout.Dimensions {
 		return label(gtx, labels[i], token.TypestyleLabelLarge, col, 1)
 	})
@@ -97,7 +100,7 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 				gtx = gtx.Disabled()
 				col = col.SetOpacity(0.38)
 			}
-			style := surfaceStyle{background: col.SetOpacity(0), content: col}
+			style := surfaceStyle{background: col.SetOpacity(0), content: col, button: r.tabTitle(i)}
 			return r.tabs[i].Layout(gtx, tab, style, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(tab)
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -118,6 +121,14 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
 	return layout.Dimensions{Size: size}
+}
+
+// tabTitle is the tab's accessibility label, when Layout knows its titles.
+func (r *tabRow) tabTitle(i int) string {
+	if i < len(r.titles) {
+		return r.titles[i]
+	}
+	return ""
 }
 
 // Slide draws w, the content of the active tab, in area: after a switch it

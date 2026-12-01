@@ -28,6 +28,7 @@ const (
 	sectionSaved
 	sectionSettings
 	sectionDownloads
+	sectionMoney
 	sectionArchive
 )
 
@@ -56,7 +57,7 @@ func folderSection(id int64, archive bool) section {
 
 // showsChats reports whether the chat list is shown next to the page.
 func (s section) showsChats() bool {
-	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads
+	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads && s.kind != sectionMoney
 }
 
 // sidebar is the always visible column of section buttons.
@@ -137,7 +138,8 @@ func (s *sidebar) Layout(gtx layout.Context, current section, entries []drawerEn
 				title = l.T("nav.theme_light")
 			}
 		}
-		dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, !e.key.theme && e.key.section == current.destination(), e.unread)
+		active := !e.key.theme && e.key.section == current.destination()
+		dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, active, e.unread)
 		if !e.key.theme && (e.key.section.kind == sectionAll || e.key.section.kind == sectionFolder) {
 			s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
 		}
