@@ -4,6 +4,7 @@ package appwindow
 
 import (
 	"image"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -13,22 +14,21 @@ import (
 var (
 	iconUser32             = syscall.NewLazyDLL("user32.dll")
 	iconGdi32              = syscall.NewLazyDLL("gdi32.dll")
-	procIconSendMessageW   = iconUser32.NewProc("SendMessageW")
+	procIconPostMessageW   = iconUser32.NewProc("PostMessageW")
 	procIconGetSysMetrics  = iconUser32.NewProc("GetSystemMetrics")
 	procIconCreateIndirect = iconUser32.NewProc("CreateIconIndirect")
-	procIconDestroy        = iconUser32.NewProc("DestroyIcon")
 	procIconCreateDIB      = iconGdi32.NewProc("CreateDIBSection")
 	procIconCreateBitmap   = iconGdi32.NewProc("CreateBitmap")
 	procIconDeleteObject   = iconGdi32.NewProc("DeleteObject")
 )
 
 const (
-	wmSetIcon    = 0x0080
-	iconSmall    = 0
-	iconBig      = 1
-	smCXIcon     = 11
-	smCXSmIcon   = 49
-	iconDIBRGB   = 0
+	wmSetIcon  = 0x0080
+	iconSmall  = 0
+	iconBig    = 1
+	smCXIcon   = 11
+	smCXSmIcon = 49
+	iconDIBRGB = 0
 )
 
 type winBitmapInfoHeader struct {
@@ -57,39 +57,65 @@ type windowIcons struct {
 	small, big uintptr
 }
 
-// applyWindowIcon creates HICONs for name and sets both ICON_SMALL (titlebar)
-// and ICON_BIG (taskbar / Alt-Tab) on hwnd via WM_SETICON, because Gio on
-// Windows ignores app.Icon options and only loads the static exe resource.
+var (
+	winIconMu    sync.Mutex
+	winIconCache = map[string]windowIcons{}
+)
+
+// applyWindowIcon posts WM_SETICON (ICON_SMALL and ICON_BIG) to hwnd using
+// process-cached HICONs. PostMessageW is used instead of SendMessageW because
+// Gio's Win32 UI thread blocks waiting for the window goroutine during Frame
+// and View events, so a synchronous SendMessageW from the window goroutine
+// deadlocks the application.
 func applyWindowIcon(hwnd uintptr, name string) (windowIcons, bool) {
 	if hwnd == 0 {
 		return windowIcons{}, false
 	}
+	icons := cachedWindowIcons(name)
+	if icons.small == 0 && icons.big == 0 {
+		return windowIcons{}, false
+	}
+	if icons.small != 0 {
+		procIconPostMessageW.Call(hwnd, wmSetIcon, iconSmall, icons.small)
+	}
+	if icons.big != 0 {
+		procIconPostMessageW.Call(hwnd, wmSetIcon, iconBig, icons.big)
+	}
+	return icons, true
+}
+
+// destroyWindowIcons is a no-op because HICONs are cached for the lifetime of
+// the process (at most two variants) and may still be referenced by queued
+// WM_SETICON messages.
+func destroyWindowIcons(*windowIcons) {}
+
+func cachedWindowIcons(name string) windowIcons {
+	winIconMu.Lock()
+	if cached, ok := winIconCache[name]; ok {
+		winIconMu.Unlock()
+		return cached
+	}
+	winIconMu.Unlock()
+
 	smallSize := systemMetric(smCXSmIcon, 16)
 	bigSize := max(systemMetric(smCXIcon, 32), 128)
 	imgs := appicon.ImagesFor(name, smallSize, bigSize)
-	smallH := createWinHICON(imgs[0])
-	bigH := createWinHICON(imgs[1])
-	if smallH == 0 && bigH == 0 {
-		return windowIcons{}, false
+	icons := windowIcons{
+		small: createWinHICON(imgs[0]),
+		big:   createWinHICON(imgs[1]),
 	}
-	if smallH != 0 {
-		procIconSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallH)
+	if icons.small == 0 && icons.big == 0 {
+		return windowIcons{}
 	}
-	if bigH != 0 {
-		procIconSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigH)
-	}
-	return windowIcons{small: smallH, big: bigH}, true
-}
 
-func destroyWindowIcons(cur *windowIcons) {
-	if cur.small != 0 {
-		procIconDestroy.Call(cur.small)
-		cur.small = 0
+	winIconMu.Lock()
+	if existing, ok := winIconCache[name]; ok {
+		winIconMu.Unlock()
+		return existing
 	}
-	if cur.big != 0 {
-		procIconDestroy.Call(cur.big)
-		cur.big = 0
-	}
+	winIconCache[name] = icons
+	winIconMu.Unlock()
+	return icons
 }
 
 func systemMetric(index, fallback int) int {
