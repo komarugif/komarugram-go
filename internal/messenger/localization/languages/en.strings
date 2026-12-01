@@ -1221,6 +1221,7 @@
 "keys.system_hint" = "The desktop may intercept a shortcut before it reaches the app. System assignments are not changed here.";
 "keys.system_unknown" = "Automatic system conflict checks are unavailable. Check the combination in your desktop settings.";
 "keys.theme" = "Toggle light / dark theme";
+"keys.quit" = "Quit KomaruGram";
 "keys.title" = "Keyboard shortcuts";
 "keys.unassigned" = "Not assigned";
 "keys.zoom_in" = "Zoom in";

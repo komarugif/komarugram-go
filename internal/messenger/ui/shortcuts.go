@@ -8,6 +8,7 @@ import (
 	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/shortcuts"
@@ -34,12 +35,20 @@ func (a *App) shortcutEvents(gtx layout.Context) {
 		return
 	}
 	for {
-		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.settings", "app.search", "app.saved", "app.profile", "app.theme")
+		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.settings", "app.quit", "app.search", "app.saved", "app.profile", "app.theme")
 		if !ok {
 			break
 		}
 		if e.State != key.Press {
 			continue
+		}
+		if id == "app.quit" {
+			if a.quit != nil {
+				a.quit()
+			} else if a.window != nil {
+				a.window.Perform(system.ActionClose)
+			}
+			return
 		}
 		if a.viewer != nil && a.viewer.open {
 			a.viewer.Close()

@@ -498,6 +498,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			OfferEmoji:  !quiet,
 			// The demo's points go nowhere.
 			OfferRegistrationPoints: !quiet,
+			Quit:                    process.CloseAll,
 		})
 		window.Store(w)
 		app.Store(content)

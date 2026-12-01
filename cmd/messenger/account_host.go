@@ -643,6 +643,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
 				Uninstall:               h.uninstaller(),
+				Quit:                    h.Quit,
 			})
 			app = content
 			session.app.Store(content)

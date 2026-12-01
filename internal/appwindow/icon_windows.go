@@ -12,23 +12,26 @@ import (
 )
 
 var (
-	iconUser32             = syscall.NewLazyDLL("user32.dll")
-	iconGdi32              = syscall.NewLazyDLL("gdi32.dll")
-	procIconPostMessageW   = iconUser32.NewProc("PostMessageW")
-	procIconGetSysMetrics  = iconUser32.NewProc("GetSystemMetrics")
-	procIconCreateIndirect = iconUser32.NewProc("CreateIconIndirect")
-	procIconCreateDIB      = iconGdi32.NewProc("CreateDIBSection")
-	procIconCreateBitmap   = iconGdi32.NewProc("CreateBitmap")
-	procIconDeleteObject   = iconGdi32.NewProc("DeleteObject")
+	iconUser32               = syscall.NewLazyDLL("user32.dll")
+	iconGdi32                = syscall.NewLazyDLL("gdi32.dll")
+	procIconSendMessageW     = iconUser32.NewProc("SendMessageW")
+	procIconSetClassLongPtrW = iconUser32.NewProc("SetClassLongPtrW")
+	procIconGetSysMetrics    = iconUser32.NewProc("GetSystemMetrics")
+	procIconCreateIndirect   = iconUser32.NewProc("CreateIconIndirect")
+	procIconCreateDIB        = iconGdi32.NewProc("CreateDIBSection")
+	procIconCreateBitmap     = iconGdi32.NewProc("CreateBitmap")
+	procIconDeleteObject     = iconGdi32.NewProc("DeleteObject")
 )
 
 const (
-	wmSetIcon  = 0x0080
-	iconSmall  = 0
-	iconBig    = 1
-	smCXIcon   = 11
-	smCXSmIcon = 49
-	iconDIBRGB = 0
+	wmSetIcon   = 0x0080
+	iconSmall   = 0
+	iconBig     = 1
+	smCXIcon    = 11
+	smCXSmIcon  = 49
+	iconDIBRGB  = 0
+	gclpHIcon   = ^uintptr(13) // -14 (GCLP_HICON)
+	gclpHIconSm = ^uintptr(33) // -34 (GCLP_HICONSM)
 )
 
 type winBitmapInfoHeader struct {
@@ -62,11 +65,10 @@ var (
 	winIconCache = map[string]windowIcons{}
 )
 
-// applyWindowIcon posts WM_SETICON (ICON_SMALL and ICON_BIG) to hwnd using
-// process-cached HICONs. PostMessageW is used instead of SendMessageW because
-// Gio's Win32 UI thread blocks waiting for the window goroutine during Frame
-// and View events, so a synchronous SendMessageW from the window goroutine
-// deadlocks the application.
+// applyWindowIcon updates the window's titlebar, Alt-Tab and taskbar icon on
+// Windows using cached HICONs. SendMessageW(WM_SETICON) and SetClassLongPtrW
+// run in a short goroutine so the window goroutine never blocks Gio's Win32
+// UI thread while a Frame or View event is in flight.
 func applyWindowIcon(hwnd uintptr, name string) (windowIcons, bool) {
 	if hwnd == 0 {
 		return windowIcons{}, false
@@ -75,18 +77,21 @@ func applyWindowIcon(hwnd uintptr, name string) (windowIcons, bool) {
 	if icons.small == 0 && icons.big == 0 {
 		return windowIcons{}, false
 	}
-	if icons.small != 0 {
-		procIconPostMessageW.Call(hwnd, wmSetIcon, iconSmall, icons.small)
-	}
-	if icons.big != 0 {
-		procIconPostMessageW.Call(hwnd, wmSetIcon, iconBig, icons.big)
-	}
+	go func() {
+		if icons.small != 0 {
+			procIconSetClassLongPtrW.Call(hwnd, gclpHIconSm, icons.small)
+			procIconSendMessageW.Call(hwnd, wmSetIcon, iconSmall, icons.small)
+		}
+		if icons.big != 0 {
+			procIconSetClassLongPtrW.Call(hwnd, gclpHIcon, icons.big)
+			procIconSendMessageW.Call(hwnd, wmSetIcon, iconBig, icons.big)
+		}
+	}()
 	return icons, true
 }
 
 // destroyWindowIcons is a no-op because HICONs are cached for the lifetime of
-// the process (at most two variants) and may still be referenced by queued
-// WM_SETICON messages.
+// the process (at most two variants).
 func destroyWindowIcons(*windowIcons) {}
 
 func cachedWindowIcons(name string) windowIcons {

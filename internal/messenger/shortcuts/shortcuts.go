@@ -53,6 +53,7 @@ func primary(k key.Name) Chord { return Chord{k, key.ModShortcut} }
 
 var builtinCommands = []Command{
 	command("app.settings", "app", "keys.settings", primary(",")),
+	command("app.quit", "app", "keys.quit", primary("Q")),
 	command("app.search", "app", "keys.search"), command("app.saved", "app", "keys.saved"), command("app.profile", "app", "keys.profile"), command("app.theme", "app", "keys.theme"),
 	command("chat.search", "history", "keys.chat_search"),
 	command("history.copy", "history", "keys.copy", primary("C")), command("history.select_all", "history", "keys.select_all", primary("A")),

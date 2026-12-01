@@ -60,6 +60,7 @@ type App struct {
 	// effects are the particles of the window's spoilers.
 	effects effects
 	window  *appwindow.Window
+	quit    func()
 	// currentAccount is the ID of the account the window shows.
 	currentAccount func() string
 	store          model.Store
@@ -261,6 +262,10 @@ type Services struct {
 	// Proxies are the proxies the user keeps, and the one in use; without them
 	// the window keeps a list of its own, in memory, that nothing connects through.
 	Proxies *proxy.Store
+	// Quit exits the whole application (Ctrl+Q / Cmd+Q), closing all windows
+	// and stopping background accounts. When nil, falls back to closing the
+	// current window.
+	Quit func()
 	// PingProxy measures how long a proxy takes to answer; nil measures it
 	// for real, which a demo, that reaches nothing, does not.
 	PingProxy func(ctx context.Context, p *proxy.Proxy) (time.Duration, error)
@@ -279,6 +284,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		store:        store,
 		preferences:  services.Preferences,
 		peerBadges:   services.PeerBadges,
+		quit:         services.Quit,
 		sidebar:      newSidebar(),
 		chats:        newChatList(),
 		menu:         button.Text(),
