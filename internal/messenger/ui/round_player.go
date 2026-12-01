@@ -70,10 +70,24 @@ type roundVideo struct {
 // sound only, and its picture catches up with the sound once drawn again.
 const roundIdle = 500 * time.Millisecond
 
-// openRound starts decoding the video of the file in data, fetching the
-// decoder first if it is not there. Without one, offline say, the message
-// goes to the external player: errFormat.
+// noopCloser satisfies roundVideo.rt for decoders that own no separate runtime
+// (such as the shared GPU hwvideo client).
+type noopCloser struct{}
+
+func (noopCloser) Close(context.Context) error { return nil }
+
+// openRound starts decoding the video of the file in data, trying the GPU
+// decoder first when hardware decoding is enabled, then falling back to the
+// WebAssembly H.264 decoder. Without one, offline say, the message goes to
+// the external player: errFormat.
 func openRound(ctx context.Context, data []byte) (*roundVideo, error) {
+	if c := hardwareVideo.Load(); c != nil && c.Failed() == nil {
+		if file, err := mp4.Demux(data); err == nil {
+			if v, err := c.Open(file); err == nil {
+				return &roundVideo{rt: noopCloser{}, video: v, cover: true}, nil
+			}
+		}
+	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
@@ -91,8 +105,9 @@ func openRound(ctx context.Context, data []byte) (*roundVideo, error) {
 }
 
 // openVideoFile starts decoding the video of f, read where it lies as it
-// plays, fetching the decoder first if it is not there. A file that is not
-// H.264 in MP4 or VP9 in WebM, or without a decoder, goes to the external player:
+// plays, trying the GPU decoder first when hardware decoding is enabled, then
+// fetching the WebAssembly decoder if needed. A file that is not H.264 in MP4
+// or VP9 in WebM, or without a decoder, goes to the external player:
 // errFormat. A WebM has all of its block headers read first: it tells its frames
 // nowhere else.
 func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
@@ -106,6 +121,15 @@ func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 	file, err := mp4.DemuxAt(f.r, f.size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
+	}
+	if c := hardwareVideo.Load(); c != nil && c.Failed() == nil {
+		if v, err := c.Open(file); err == nil {
+			round := &roundVideo{rt: noopCloser{}, video: v}
+			if meta, err := mp4.ReadMeta(f.r, f.size); err == nil {
+				round.turn = meta.Turn
+			}
+			return round, nil
+		}
 	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {

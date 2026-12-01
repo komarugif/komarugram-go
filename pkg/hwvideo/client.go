@@ -641,6 +641,11 @@ func (v *Video) Time(i int) time.Duration {
 	return v.File.Times[i]
 }
 
+// Duration returns the total duration of the video stream.
+func (v *Video) Duration() time.Duration {
+	return v.File.Duration
+}
+
 // Next decodes the next picture and returns its index in the loop,
 // starting the loop again after its last picture. The picture is read with
 // Picture.

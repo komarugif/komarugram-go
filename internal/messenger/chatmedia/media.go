@@ -403,8 +403,14 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		if preview == nil {
 			preview = m.held[key]
 		}
+		hwGIF := m.hardwareGIFs[key]
+		if !hwGIF && msg.Kind == model.MessageGIF && m.hardware != nil && m.hardware.Failed() == nil {
+			if _, failed := m.hardwareFailed.Load(key); !failed {
+				hwGIF = true
+			}
+		}
 		ctx, cancel := context.WithCancel(m.ctx)
-		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
+		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: hwGIF, sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
 			delete(m.seeks, key)

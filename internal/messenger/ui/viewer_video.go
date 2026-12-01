@@ -63,6 +63,9 @@ func videoEngineOf(m model.Message, player string, sandbox, ffmpeg bool) string 
 		if videoHD(m.Media.Width, m.Media.Height) {
 			return videoWASM
 		}
+		if c := hardwareVideo.Load(); c != nil && c.Failed() == nil {
+			return videoWASM
+		}
 	case "video/webm", "video/x-matroska":
 		if m.Media.Width <= 0 || m.Media.Height <= 0 || videoHD(m.Media.Width, m.Media.Height) {
 			return videoWASM

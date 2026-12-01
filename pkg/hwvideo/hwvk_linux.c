@@ -184,6 +184,10 @@ struct hwvk_device {
 	VkVideoDecodeCapabilitiesKHR decode_caps;
 	VkVideoCapabilitiesKHR caps;
 	VkVideoFormatPropertiesKHR format;
+	VkVideoFormatPropertiesKHR dpb_format;
+	// distinct is set when the driver requires separate DPB and output images
+	// (e.g. AMD RADV on Linux).
+	int distinct;
 	pthread_mutex_t mu;
 	int lost;
 	char name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
@@ -213,6 +217,12 @@ struct hwvk_session {
 	VkDeviceMemory image_memory;
 	VkImageView *views;
 	VkImageLayout *layouts;
+	// In distinct mode (AMD RADV), reference pictures live in dpb_image while
+	// decoded output pictures live in image.
+	VkImage dpb_image;
+	VkDeviceMemory dpb_memory;
+	VkImageView *dpb_views;
+	VkImageLayout *dpb_layouts;
 	VkBuffer bitstream;
 	VkDeviceMemory bitstream_memory;
 	uint8_t *bitstream_map;
@@ -268,6 +278,38 @@ static const char *device_extensions[] = {
 	VK_KHR_VIDEO_DECODE_QUEUE_EXTENSION_NAME,
 	VK_KHR_VIDEO_DECODE_H264_EXTENSION_NAME,
 };
+
+static int pick_nv12_format(hwvk_device *d, VkPhysicalDevice phys, VkImageUsageFlags usage, VkVideoFormatPropertiesKHR *out) {
+	VkPhysicalDeviceVideoFormatInfoKHR fi = {
+		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_FORMAT_INFO_KHR,
+		.pNext = &d->profile_list,
+		.imageUsage = usage,
+	};
+	uint32_t formats = 0;
+	VkResult r = d->vkGetPhysicalDeviceVideoFormatPropertiesKHR(phys, &fi, &formats, NULL);
+	if (r != VK_SUCCESS || formats == 0) {
+		return 0;
+	}
+	VkVideoFormatPropertiesKHR *fp = calloc(formats, sizeof *fp);
+	if (!fp) {
+		return 0;
+	}
+	for (uint32_t i = 0; i < formats; i++) {
+		fp[i].sType = VK_STRUCTURE_TYPE_VIDEO_FORMAT_PROPERTIES_KHR;
+	}
+	r = d->vkGetPhysicalDeviceVideoFormatPropertiesKHR(phys, &fi, &formats, fp);
+	int ok = 0;
+	for (uint32_t i = 0; r == VK_SUCCESS && i < formats; i++) {
+		if (fp[i].format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM) {
+			*out = fp[i];
+			out->pNext = NULL;
+			ok = 1;
+			break;
+		}
+	}
+	free(fp);
+	return ok;
+}
 
 // Fills d's families, capabilities and format for phys, or tells in why it does not decode.
 static int suitable(hwvk_device *d, VkPhysicalDevice phys, char *why, size_t whylen) {
@@ -356,39 +398,28 @@ static int suitable(hwvk_device *d, VkPhysicalDevice phys, char *why, size_t why
 		snprintf(why, whylen, "%s: H.264 High of 8 bits not decoded (VkResult %d)", props.deviceName, (int)r);
 		return 0;
 	}
-	if (!(d->decode_caps.flags & VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR)) {
-		snprintf(why, whylen, "%s: decodes only into pictures apart from its references", props.deviceName);
+	int coincide = (d->decode_caps.flags & VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_COINCIDE_BIT_KHR) != 0;
+	int distinct = (d->decode_caps.flags & VK_VIDEO_DECODE_CAPABILITY_DPB_AND_OUTPUT_DISTINCT_BIT_KHR) != 0;
+	if (!coincide && !distinct) {
+		snprintf(why, whylen, "%s: unsupported video decode DPB/output capability", props.deviceName);
 		return 0;
 	}
-	VkPhysicalDeviceVideoFormatInfoKHR fi = {
-		.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_FORMAT_INFO_KHR,
-		.pNext = &d->profile_list,
-		.imageUsage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-	};
-	uint32_t formats = 0;
-	r = d->vkGetPhysicalDeviceVideoFormatPropertiesKHR(phys, &fi, &formats, NULL);
-	if (r != VK_SUCCESS || formats == 0) {
-		snprintf(why, whylen, "%s: no picture format to decode into and copy from (VkResult %d)", props.deviceName, (int)r);
-		return 0;
-	}
-	VkVideoFormatPropertiesKHR *fp = calloc(formats, sizeof *fp);
-	if (!fp) {
-		return 0;
-	}
-	for (uint32_t i = 0; i < formats; i++) {
-		fp[i].sType = VK_STRUCTURE_TYPE_VIDEO_FORMAT_PROPERTIES_KHR;
-	}
-	r = d->vkGetPhysicalDeviceVideoFormatPropertiesKHR(phys, &fi, &formats, fp);
+	d->distinct = 0;
 	ok = 0;
-	for (uint32_t i = 0; r == VK_SUCCESS && i < formats; i++) {
-		if (fp[i].format == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM) {
-			d->format = fp[i];
-			d->format.pNext = NULL;
+	if (coincide) {
+		VkImageUsageFlags usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+		if (pick_nv12_format(d, phys, usage, &d->format)) {
+			d->dpb_format = d->format;
 			ok = 1;
-			break;
 		}
 	}
-	free(fp);
+	if (!ok && distinct) {
+		if (pick_nv12_format(d, phys, VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR, &d->dpb_format) &&
+			pick_nv12_format(d, phys, VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, &d->format)) {
+			d->distinct = 1;
+			ok = 1;
+		}
+	}
 	if (!ok) {
 		snprintf(why, whylen, "%s: does not decode into NV12", props.deviceName);
 		return 0;
@@ -886,9 +917,22 @@ static void session_free(hwvk_session *s) {
 	if (s->image_memory) {
 		d->vkFreeMemory(d->device, s->image_memory, NULL);
 	}
+	for (uint32_t i = 0; s->dpb_views && i < s->surfaces; i++) {
+		if (s->dpb_views[i]) {
+			d->vkDestroyImageView(d->device, s->dpb_views[i], NULL);
+		}
+	}
+	if (s->dpb_image) {
+		d->vkDestroyImage(d->device, s->dpb_image, NULL);
+	}
+	if (s->dpb_memory) {
+		d->vkFreeMemory(d->device, s->dpb_memory, NULL);
+	}
 	free(s->session_memory);
 	free(s->views);
 	free(s->layouts);
+	free(s->dpb_views);
+	free(s->dpb_layouts);
 	free(s->slot_of);
 	free(s);
 }
@@ -964,6 +1008,12 @@ static int session_create(hwvk_session *s, uint32_t level, char *err, size_t err
 		extent.width = s->coded_w;
 		extent.height = s->coded_h;
 	}
+	VkImageUsageFlags out_usage = VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+	VkImageUsageFlags out_view_usage = VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR;
+	if (!d->distinct) {
+		out_usage |= VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR;
+		out_view_usage |= VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR;
+	}
 	VkImageCreateInfo ii = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
 		.pNext = &d->profile_list,
@@ -975,7 +1025,7 @@ static int session_create(hwvk_session *s, uint32_t level, char *err, size_t err
 		.arrayLayers = s->surfaces,
 		.samples = VK_SAMPLE_COUNT_1_BIT,
 		.tiling = d->format.imageTiling,
-		.usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+		.usage = out_usage,
 		.sharingMode = d->nfamilies == 1 ? VK_SHARING_MODE_EXCLUSIVE : VK_SHARING_MODE_CONCURRENT,
 		.queueFamilyIndexCount = d->nfamilies,
 		.pQueueFamilyIndices = d->families,
@@ -1000,7 +1050,7 @@ static int session_create(hwvk_session *s, uint32_t level, char *err, size_t err
 	for (uint32_t i = 0; i < s->surfaces; i++) {
 		VkImageViewUsageCreateInfo usage = {
 			.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
-			.usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR,
+			.usage = out_view_usage,
 		};
 		VkImageViewCreateInfo vi = {
 			.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -1018,13 +1068,67 @@ static int session_create(hwvk_session *s, uint32_t level, char *err, size_t err
 		}
 		s->layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
 	}
+	if (d->distinct) {
+		VkImageCreateInfo di = {
+			.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+			.pNext = &d->profile_list,
+			.flags = d->dpb_format.imageCreateFlags,
+			.imageType = d->dpb_format.imageType,
+			.format = d->dpb_format.format,
+			.extent = {extent.width, extent.height, 1},
+			.mipLevels = 1,
+			.arrayLayers = s->surfaces,
+			.samples = VK_SAMPLE_COUNT_1_BIT,
+			.tiling = d->dpb_format.imageTiling,
+			.usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR,
+			.sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+			.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+		};
+		r = d->vkCreateImage(d->device, &di, NULL, &s->dpb_image);
+		if (r != VK_SUCCESS) {
+			s->dpb_image = VK_NULL_HANDLE;
+			return vk_fail(err, errlen, "vkCreateImage(dpb)", r);
+		}
+		VkMemoryRequirements dreq;
+		d->vkGetImageMemoryRequirements(d->device, s->dpb_image, &dreq);
+		r = allocate(d, dreq, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0, 0, &s->dpb_memory);
+		if (r == VK_SUCCESS) {
+			r = d->vkBindImageMemory(d->device, s->dpb_image, s->dpb_memory, 0);
+		} else {
+			s->dpb_memory = VK_NULL_HANDLE;
+		}
+		if (r != VK_SUCCESS) {
+			return vk_fail(err, errlen, "dpb image memory", r);
+		}
+		for (uint32_t i = 0; i < s->surfaces; i++) {
+			VkImageViewUsageCreateInfo usage = {
+				.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
+				.usage = VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR,
+			};
+			VkImageViewCreateInfo vi = {
+				.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+				.pNext = &usage,
+				.image = s->dpb_image,
+				.viewType = VK_IMAGE_VIEW_TYPE_2D,
+				.format = d->dpb_format.format,
+				.components = d->dpb_format.componentMapping,
+				.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, i, 1},
+			};
+			r = d->vkCreateImageView(d->device, &vi, NULL, &s->dpb_views[i]);
+			if (r != VK_SUCCESS) {
+				s->dpb_views[i] = VK_NULL_HANDLE;
+				return vk_fail(err, errlen, "vkCreateImageView(dpb)", r);
+			}
+			s->dpb_layouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
+		}
+	}
 	VkVideoSessionCreateInfoKHR si = {
 		.sType = VK_STRUCTURE_TYPE_VIDEO_SESSION_CREATE_INFO_KHR,
 		.queueFamilyIndex = d->decode_family,
 		.pVideoProfile = &d->profile,
 		.pictureFormat = d->format.format,
 		.maxCodedExtent = extent,
-		.referencePictureFormat = d->format.format,
+		.referencePictureFormat = d->dpb_format.format,
 		.maxDpbSlots = s->slots,
 		.maxActiveReferencePictures = caps->maxActiveReferencePictures < 16 ? caps->maxActiveReferencePictures : 16,
 		.pStdHeaderVersion = &caps->stdHeaderVersion,
@@ -1097,6 +1201,10 @@ int hwvk_session_open(hwvk_device *d, uint32_t width_mbs, uint32_t height_mbs, u
 	s->needs_reset = 1;
 	s->views = calloc(surfaces, sizeof *s->views);
 	s->layouts = calloc(surfaces, sizeof *s->layouts);
+	if (d->distinct) {
+		s->dpb_views = calloc(surfaces, sizeof *s->dpb_views);
+		s->dpb_layouts = calloc(surfaces, sizeof *s->dpb_layouts);
+	}
 	s->slot_of = malloc(surfaces * sizeof *s->slot_of);
 	for (uint32_t i = 0; s->slot_of && i < surfaces; i++) {
 		s->slot_of[i] = -1;
@@ -1106,7 +1214,7 @@ int hwvk_session_open(hwvk_device *d, uint32_t width_mbs, uint32_t height_mbs, u
 	if (d->lost) {
 		snprintf(err, errlen, "the device is lost");
 		status = HWVK_LOST;
-	} else if (!s->views || !s->layouts || !s->slot_of) {
+	} else if (!s->views || !s->layouts || !s->slot_of || (d->distinct && (!s->dpb_views || !s->dpb_layouts))) {
 		snprintf(err, errlen, "out of memory");
 		status = HWVK_ERROR;
 	} else {
@@ -1336,7 +1444,8 @@ static int decode_locked(hwvk_session *s, const hwvk_pic *p, const uint8_t *data
 	}
 	for (uint32_t i = 0; i < p->nrefs; i++) {
 		int32_t ref = p->refs[i].surface;
-		if (ref < 0 || (uint32_t)ref >= s->surfaces || ref == p->surface || s->layouts[ref] != VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR || s->slot_of[ref] < 0) {
+		VkImageLayout ref_layout = d->distinct ? s->dpb_layouts[ref] : s->layouts[ref];
+		if (ref < 0 || (uint32_t)ref >= s->surfaces || ref == p->surface || ref_layout != VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR || s->slot_of[ref] < 0) {
 			snprintf(err, errlen, "reference in surface %d", ref);
 			return HWVK_ERROR;
 		}
@@ -1411,7 +1520,7 @@ static int decode_locked(hwvk_session *s, const hwvk_pic *p, const uint8_t *data
 			.codedOffset = {0, 0},
 			.codedExtent = {s->coded_w, s->coded_h},
 			.baseArrayLayer = 0,
-			.imageViewBinding = s->views[surface],
+			.imageViewBinding = d->distinct ? s->dpb_views[surface] : s->views[surface],
 		};
 		refs[i] = (VkVideoReferenceSlotInfoKHR){
 			.sType = VK_STRUCTURE_TYPE_VIDEO_REFERENCE_SLOT_INFO_KHR,
@@ -1448,9 +1557,22 @@ static int decode_locked(hwvk_session *s, const hwvk_pic *p, const uint8_t *data
 		VkVideoEndCodingInfoKHR end = {.sType = VK_STRUCTURE_TYPE_VIDEO_END_CODING_INFO_KHR};
 		d->vkCmdEndVideoCodingKHR(cmd, &end);
 	}
-	image_barrier(d, cmd, s->image, (uint32_t)p->surface, s->layouts[p->surface], VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
-		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT,
-		VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR | VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR);
+	if (d->distinct) {
+		image_barrier(d, cmd, s->dpb_image, (uint32_t)p->surface, s->dpb_layouts[p->surface], VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
+			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT,
+			VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR | VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR);
+		image_barrier(d, cmd, s->image, (uint32_t)p->surface, s->layouts[p->surface], VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR,
+			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT,
+			VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR);
+	} else {
+		image_barrier(d, cmd, s->image, (uint32_t)p->surface, s->layouts[p->surface], VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
+			VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT | VK_ACCESS_2_MEMORY_READ_BIT,
+			VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR, VK_ACCESS_2_VIDEO_DECODE_WRITE_BIT_KHR | VK_ACCESS_2_VIDEO_DECODE_READ_BIT_KHR);
+	}
+	VkVideoPictureResourceInfoKHR dst_res = ref_res[n];
+	if (d->distinct) {
+		dst_res.imageViewBinding = s->views[p->surface];
+	}
 	VkVideoBeginCodingInfoKHR begin = {
 		.sType = VK_STRUCTURE_TYPE_VIDEO_BEGIN_CODING_INFO_KHR,
 		.videoSession = s->session,
@@ -1465,7 +1587,7 @@ static int decode_locked(hwvk_session *s, const hwvk_pic *p, const uint8_t *data
 		.srcBuffer = s->bitstream,
 		.srcBufferOffset = 0,
 		.srcBufferRange = range,
-		.dstPictureResource = ref_res[n],
+		.dstPictureResource = dst_res,
 		.pSetupReferenceSlot = &refs[n],
 		.referenceSlotCount = n,
 		.pReferenceSlots = n ? refs : NULL,
@@ -1480,7 +1602,12 @@ static int decode_locked(hwvk_session *s, const hwvk_pic *p, const uint8_t *data
 	status = submit(d, d->decode_queue, cmd, err, errlen);
 	if (status == HWVK_OK) {
 		s->needs_reset = 0;
-		s->layouts[p->surface] = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+		if (d->distinct) {
+			s->dpb_layouts[p->surface] = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+			s->layouts[p->surface] = VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR;
+		} else {
+			s->layouts[p->surface] = VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+		}
 		for (uint32_t i = 0; i < s->surfaces; i++) {
 			int keep = 0;
 			for (uint32_t j = 0; j < p->nrefs && !keep; j++) {
@@ -1508,7 +1635,8 @@ static int read_locked(hwvk_session *s, uint32_t surface, char *err, size_t errl
 		snprintf(err, errlen, "the device is lost");
 		return HWVK_LOST;
 	}
-	if (surface >= s->surfaces || s->layouts[surface] != VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR) {
+	VkImageLayout decoded_layout = d->distinct ? VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR : VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+	if (surface >= s->surfaces || s->layouts[surface] != decoded_layout) {
 		snprintf(err, errlen, "surface %u holds no picture", surface);
 		return HWVK_ERROR;
 	}
@@ -1521,7 +1649,7 @@ static int read_locked(hwvk_session *s, uint32_t surface, char *err, size_t errl
 	if (r != VK_SUCCESS) {
 		return vk_fail(err, errlen, "vkBeginCommandBuffer", r);
 	}
-	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	image_barrier(d, cmd, s->image, surface, decoded_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 	VkBufferImageCopy regions[2] = {
@@ -1541,7 +1669,7 @@ static int read_locked(hwvk_session *s, uint32_t surface, char *err, size_t errl
 		},
 	};
 	d->vkCmdCopyImageToBuffer(cmd, s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, s->readback, 2, regions);
-	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
+	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, decoded_layout,
 		VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
 	VkBufferMemoryBarrier2 host = {
@@ -1781,7 +1909,8 @@ static int render_locked(hwvk_session *s, uint32_t surface, const hwvk_scale *p,
 		snprintf(err, errlen, "%s", d->scale_why);
 		return HWVK_UNSUPPORTED;
 	}
-	if (surface >= s->surfaces || s->layouts[surface] != VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR) {
+	VkImageLayout decoded_layout = d->distinct ? VK_IMAGE_LAYOUT_VIDEO_DECODE_DST_KHR : VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR;
+	if (surface >= s->surfaces || s->layouts[surface] != decoded_layout) {
 		snprintf(err, errlen, "surface %u holds no picture", surface);
 		return HWVK_ERROR;
 	}
@@ -1810,7 +1939,7 @@ static int render_locked(hwvk_session *s, uint32_t surface, const hwvk_scale *p,
 	}
 	// The picture is copied as the readback copies it, but into the GPU's
 	// own memory: nothing of it crosses the bus.
-	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	image_barrier(d, cmd, s->image, surface, decoded_layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
 		VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 	VkBufferImageCopy regions[2] = {
@@ -1830,7 +1959,7 @@ static int render_locked(hwvk_session *s, uint32_t surface, const hwvk_scale *p,
 		},
 	};
 	d->vkCmdCopyImageToBuffer(cmd, s->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, d->target.work, 2, regions);
-	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_VIDEO_DECODE_DPB_KHR,
+	image_barrier(d, cmd, s->image, surface, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, decoded_layout,
 		VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
 		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0);
 	memory_barrier(d, cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,

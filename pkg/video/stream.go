@@ -167,8 +167,9 @@ func NewFrames(path, ffmpeg string, start time.Duration, source, size image.Poin
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	memory := DecodeMemory(source)
-	args := append(LimitArgs(memory), "-hide_banner", "-loglevel", "error", "-nostdin",
-		"-threads", "2", "-format_whitelist", "mov,matroska,webm,gif")
+	args := append(LimitArgs(memory), "-hide_banner", "-loglevel", "error", "-nostdin")
+	args = append(args, hwaccelArgs()...)
+	args = append(args, "-threads", "2", "-format_whitelist", "mov,matroska,webm,gif")
 	if start > 0 {
 		args = append(args, "-ss", strconv.FormatFloat(start.Seconds(), 'f', 3, 64))
 	}

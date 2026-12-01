@@ -318,8 +318,9 @@ func (p *Player) args(start time.Duration) ([]string, []*os.File, uint64) {
 	args := append(LimitArgs(memory),
 		"-hide_banner", "-loglevel", "error",
 		"-re",
-		"-threads", "2", "-format_whitelist", "mov,matroska,webm,gif",
 	)
+	args = append(args, hwaccelArgs()...)
+	args = append(args, "-threads", "2", "-format_whitelist", "mov,matroska,webm,gif")
 	if start > 0 {
 		// The first pass, from start to the end: the passes after it,
 		// looped, start over from the start.

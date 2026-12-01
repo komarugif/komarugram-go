@@ -25,6 +25,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/pkg/hwvideo"
+	"komarugram/pkg/video"
 )
 
 // ApplyGraphics hands the setting of how windows are drawn to Gio, for the
@@ -437,6 +438,7 @@ func init() {
 // decoder.
 // It is called on every frame.
 func hardwareVideoFor(g preferences.Graphics) *hwvideo.Client {
+	video.SetHardware(g.HardwareGIFs)
 	if !g.HardwareGIFs || !hwvideo.Available() {
 		return nil
 	}
