@@ -48,9 +48,17 @@ type WalletAccount struct {
 	BackupEnabled bool
 	// BackupAvailable is whether the account may turn the backup on.
 	BackupAvailable bool
+	// FreeTransfers is the known daily free-transfer allowance, or zero when
+	// the section has no information about it.
+	FreeTransfers int
+	// Provisioning and Unavailable describe the server's wallet, independent
+	// of the on-chain contract's status.
+	Provisioning bool
+	Unavailable  bool
 	// Account, Activity and Collectibles are the parts that load
 	// separately; a failed one does not fail the others.
 	Account, Activity, Collectibles WalletPhase
+	MoreActivity, MoreCollectibles  bool
 }
 
 // WalletPeer is who a transaction was with: a Telegram user the wallet
@@ -59,6 +67,9 @@ type WalletAccount struct {
 type WalletPeer struct {
 	// UserID is the Telegram user, 0 when the peer is only an address.
 	UserID int64
+	// Name is the display name returned with the transaction, including
+	// peers that do not appear in the chat list.
+	Name string
 	// Address is the peer's TON address.
 	Address string
 	// Domain is the peer's .ton or .t.me domain, empty when unknown.
@@ -162,4 +173,10 @@ type WalletSection interface {
 	// WalletRefresh asks for the section again, for the failure that
 	// wants another try; the account's redraws tell what came of it.
 	WalletRefresh()
+}
+
+// WalletPagination is a wallet whose lists can fetch another page.
+type WalletPagination interface {
+	WalletMoreActivity()
+	WalletMoreCollectibles()
 }

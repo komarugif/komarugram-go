@@ -73,6 +73,8 @@ type Store struct {
 	communities communityState
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
+	// money is the on-demand wallet section, guarded by history.mu.
+	money walletSection
 
 	themeRevisions map[int64]uint64
 	// appearances are the states of the chats' cached appearances.
@@ -176,6 +178,7 @@ func (s *Store) Load(ctx context.Context, api *tg.Client) error {
 		s.me.DC = s.dc
 	})
 	s.loadAppConfig(ctx, api, self.Premium)
+	s.connectWallet(ctx, api)
 	if err := s.loadDialogs(ctx, api, self.ID); err != nil {
 		return err
 	}

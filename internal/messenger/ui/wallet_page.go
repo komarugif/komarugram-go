@@ -71,9 +71,6 @@ const (
 	walletAvatarSize = unit.Dp(40)
 	// walletThumbSize is the side of a collectible's rounded thumbnail.
 	walletThumbSize = unit.Dp(48)
-	// walletFreeTransfers is how many transfers each day Telegram pays the
-	// network fee for; the section keeps no rates of its own yet.
-	walletFreeTransfers = 5
 )
 
 // walletCardWhite is the card's white: what its own texts are drawn in.
@@ -93,14 +90,14 @@ type walletPage struct {
 	media  *chatmedia.Manager
 	images *imageOps
 
-	screen int
-	active int
-	tab    tabRow
-	back   *button.Button
-	// copy is the card's copy-address button; keys opens the keys screen.
-	copy surface
-	keys settingsItem
-	tips tooltips
+	screen                   int
+	active                   int
+	tab                      tabRow
+	back                     *button.Button
+	copy                     surface
+	keys                     settingsItem
+	tips                     tooltips
+	retryAccount, listAction surface
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
@@ -116,12 +113,26 @@ func newWalletPage(source model.WalletSection, me func() model.Profile, peer fun
 	}
 }
 
-// Update takes the section's input: the copy button, the keys entry, the
-// tabs, and the keys screen's way back.
+// Update handles the card actions, tabs, and keys screen navigation.
 func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 	account := p.source.WalletAccount()
+	if p.retryAccount.Clicked(gtx) {
+		p.source.WalletRefresh()
+	}
+	if p.listAction.Clicked(gtx) {
+		phase, more := p.listPhase(account)
+		if pages, ok := p.source.(model.WalletPagination); ok && more {
+			if p.active == walletTabCollectibles {
+				pages.WalletMoreCollectibles()
+			} else {
+				pages.WalletMoreActivity()
+			}
+		} else if phase == model.WalletFailed {
+			p.source.WalletRefresh()
+		}
+	}
 	if p.copy.Clicked(gtx) && account.Address != "" {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(account.Address))})
+		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(account.Address))})
 		p.toast.Show(l.T("info.copied"))
 	}
 	if p.keys.click.Clicked(gtx) {
@@ -185,6 +196,27 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog) layout.D
 // own work, and the card of the lists under them.
 func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	account := p.source.WalletAccount()
+	switch {
+	case account.Unavailable:
+		return walletStatement(gtx, l.T("wallet.unavailable"))
+	case account.Provisioning && account.Account == model.WalletReady:
+		return walletStatement(gtx, l.T("wallet.provisioning"))
+	case account.Address == "" && account.Account == model.WalletReady:
+		return walletStatement(gtx, l.T("wallet.missing"))
+	case account.Address == "" && account.Account == model.WalletFailed:
+		return p.layoutAccountFailure(gtx, l)
+	case account.Address == "":
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.layoutCard(gtx, account, l)
+			}),
+			vspace(12),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.layoutList(gtx, account, l)
+			}),
+		)
+	}
+
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.layoutCard(gtx, account, l)
@@ -194,28 +226,52 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog) layo
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.layoutActions(gtx, l)
 		}),
-		vspace(8),
-		// What Telegram pays for: the gasless note.
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.Count("wallet.about_fees_text", walletFreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
-		}),
-		vspace(12),
+	}
+	if account.Account == model.WalletFailed {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutAccountFailure(gtx, l)
+		}))
+	}
+	if account.FreeTransfers > 0 {
+		children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.Count("wallet.about_fees_text", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		}))
+	}
+	children = append(children, vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			p.keys.label = l.T("wallet.keys_title")
 			return p.keys.Layout(gtx, iconWalletLock, l.T("wallet.keys_title"), p.backupState(l))
 		}),
 		vspace(12),
-	}
-	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.layoutList(gtx, l)
-	}))
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutList(gtx, account, l)
+		}),
+	)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+func (p *walletPage) layoutAccountFailure(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	return walletRetry(gtx, &p.retryAccount, l.T("wallet.state_error"), l.T("connection.retry"))
+}
+
+func walletRetry(gtx layout.Context, retry *surface, message, action string) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return walletStatement(gtx, message)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return textButton(gtx, retry, action)
+			})
+		}),
+	)
 }
 
 // layoutList draws the card of the lists — the tabs at its top, the way
 // the client's dialogs with tabs hold them, and what the chosen tab shows
 // under them, in every phase: the tabs stay while their content loads.
-func (p *walletPage) layoutList(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -225,9 +281,9 @@ func (p *walletPage) layoutList(gtx layout.Context, l localization.Catalog) layo
 			vspace(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if p.active == walletTabCollectibles {
-					return p.layoutCollectibles(gtx, l)
+					return p.layoutCollectibles(gtx, account, l)
 				}
-				return p.layoutActivity(gtx, l)
+				return p.layoutActivity(gtx, account, l)
 			}),
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -240,7 +296,7 @@ func (p *walletPage) layoutList(gtx layout.Context, l localization.Catalog) layo
 func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
-	ready := account.Account == model.WalletReady
+	ready := account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed)
 	if ready {
 		p.card.draw(gtx, size, gtx.Dp(walletCardRadius))
 	} else {
@@ -260,11 +316,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 	}
 	if ready {
 		// The balance: the Gram mark, the whole grams and the fraction.
-		nano, err := strconv.ParseInt(account.Balance, 10, 64)
-		if err != nil {
-			nano = 0
-		}
-		major, minor := walletGrams(nano)
+		major, minor := walletGrams(walletNano(account.Balance))
 		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -393,26 +445,21 @@ func (p *walletPage) layoutActions(gtx layout.Context, l localization.Catalog) l
 
 // layoutActivity draws the transactions, or their skeleton while they load,
 // or the failure when the provider did not answer.
-func (p *walletPage) layoutActivity(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (p *walletPage) layoutActivity(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	list := p.source.WalletTransactions()
-	switch p.source.WalletAccount().Activity {
-	case model.WalletFailed:
-		return walletStatement(gtx, l.T("wallet.state_error"))
-	case model.WalletReady:
-		if len(list) == 0 {
-			return layout.Dimensions{}
-		}
-	default: // Idle and loading: the skeleton of the rows.
+	if len(list) == 0 && (account.Activity == model.WalletIdle || account.Activity == model.WalletLoading) {
 		return walletSkeleton(gtx, 4)
 	}
 	now := gtx.Now
-	children := make([]layout.FlexChild, 0, len(list))
-	for i := range list {
-		t := list[i]
+	children := make([]layout.FlexChild, 0, len(list)+1)
+	for _, t := range list {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.layoutRow(gtx, t, now, l)
 		}))
 	}
+	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return p.layoutListFooter(gtx, account.Activity, account.MoreActivity, len(list), l)
+	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
@@ -433,8 +480,11 @@ func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, no
 		})
 		// The title and the lines under it, in the room the amount and the
 		// date leave.
+		x := gtx.Dp(12) + avatarPx + gtx.Dp(14)
+		rightWidth := min(gtx.Dp(112), size.X/3)
+		rightX := max(0, size.X-gtx.Dp(14)-rightWidth)
 		text := gtx
-		text.Constraints.Max.X = max(0, size.X-gtx.Dp(12)-avatarPx-gtx.Dp(14)-gtx.Dp(96))
+		text.Constraints.Max.X = max(0, rightX-x-gtx.Dp(8))
 		text.Constraints.Min.X = 0
 		macro := op.Record(gtx.Ops)
 		title := label(text, c.title, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
@@ -445,7 +495,6 @@ func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, no
 			subtitle = layout.Flex{Axis: layout.Vertical}.Layout(text, lines...)
 		}
 		subCall := macro.Stop()
-		x := gtx.Dp(12) + avatarPx + gtx.Dp(14)
 		top := (size.Y - title.Size.Y - subtitle.Size.Y) / 2
 		offset(gtx, image.Pt(x, top), func(gtx layout.Context) layout.Dimensions {
 			titleCall.Add(gtx.Ops)
@@ -455,14 +504,14 @@ func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, no
 			subCall.Add(gtx.Ops)
 			return subtitle
 		})
-		offset(gtx, image.Pt(max(0, size.X-gtx.Dp(14)-gtx.Dp(96)), gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(rightX, gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = gtx.Dp(96)
+			gtx.Constraints.Max.X = rightWidth
 			return label(gtx, c.date, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 		})
-		offset(gtx, image.Pt(max(0, size.X-gtx.Dp(14)-gtx.Dp(96)), size.Y-gtx.Dp(28)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(rightX, size.Y-gtx.Dp(28)), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = gtx.Dp(96)
+			gtx.Constraints.Max.X = rightWidth
 			return label(gtx, c.amount, token.TypestyleTitleSmall, colorAmount(sc, c.incoming, c.failed), 1)
 		})
 		return layout.Dimensions{Size: size}
@@ -525,26 +574,44 @@ func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent, size
 // and Telegram for Android (CollectibleCell) use: a rounded thumbnail, the
 // name, what it is, and the kind of it — or their skeleton while they load,
 // or the failure when the provider did not answer.
-func (p *walletPage) layoutCollectibles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (p *walletPage) layoutCollectibles(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	list := p.source.WalletCollectibles()
-	switch p.source.WalletAccount().Collectibles {
-	case model.WalletFailed:
-		return walletStatement(gtx, l.T("wallet.state_error"))
-	case model.WalletReady:
-		if len(list) == 0 {
-			return layout.Dimensions{}
-		}
-	default: // Idle and loading: the skeleton of the rows.
+	if len(list) == 0 && (account.Collectibles == model.WalletIdle || account.Collectibles == model.WalletLoading) {
 		return walletSkeleton(gtx, 3)
 	}
-	children := make([]layout.FlexChild, 0, len(list))
-	for i := range list {
-		c := list[i]
+	children := make([]layout.FlexChild, 0, len(list)+1)
+	for _, c := range list {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.layoutCollectible(gtx, c, l)
 		}))
 	}
+	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return p.layoutListFooter(gtx, account.Collectibles, account.MoreCollectibles, len(list), l)
+	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+func (p *walletPage) listPhase(account model.WalletAccount) (model.WalletPhase, bool) {
+	if p.active == walletTabCollectibles {
+		return account.Collectibles, account.MoreCollectibles
+	}
+	return account.Activity, account.MoreActivity
+}
+
+func (p *walletPage) layoutListFooter(gtx layout.Context, phase model.WalletPhase, more bool, count int, l localization.Catalog) layout.Dimensions {
+	switch {
+	case phase == model.WalletFailed:
+		return walletRetry(gtx, &p.listAction, l.T("wallet.list_error"), l.T("connection.retry"))
+	case more:
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return textButton(gtx, &p.listAction, l.T("shared.more"))
+		})
+	case count == 0:
+		return walletStatement(gtx, l.T("shared.empty"))
+	default:
+		return layout.Dimensions{}
+	}
 }
 
 // layoutCollectible draws one collectible's row: the thumbnail at its
@@ -560,12 +627,17 @@ func (p *walletPage) layoutCollectible(gtx layout.Context, c model.WalletCollect
 	}
 	// The texts are measured in recordings, so that each is drawn once,
 	// where it belongs.
+	thumb := gtx.Dp(walletThumbSize)
+	x := gtx.Dp(12) + thumb + gtx.Dp(14)
+	chipGtx := gtx
+	chipGtx.Constraints.Max.X = size.X * 3 / 5
 	chipMacro := op.Record(gtx.Ops)
-	chip := walletChip(gtx, walletCollectibleChip(l, c))
+	chip := walletChip(chipGtx, walletCollectibleChip(l, c))
 	chipCall := chipMacro.Stop()
+	chipX := max(0, size.X-gtx.Dp(14)-chip.Size.X)
 	text := gtx
 	text.Constraints.Min.X = 0
-	text.Constraints.Max.X = max(0, size.X-gtx.Dp(12)-gtx.Dp(walletThumbSize)-gtx.Dp(14)-chip.Size.X-gtx.Dp(14))
+	text.Constraints.Max.X = max(0, chipX-x-gtx.Dp(8))
 	macro := op.Record(gtx.Ops)
 	title := label(text, name, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
 	titleCall := macro.Stop()
@@ -574,11 +646,9 @@ func (p *walletPage) layoutCollectible(gtx layout.Context, c model.WalletCollect
 	subCall := macro.Stop()
 	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: name}
 	return r.row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		thumb := gtx.Dp(walletThumbSize)
 		offset(gtx, image.Pt(gtx.Dp(12), (size.Y-thumb)/2), func(gtx layout.Context) layout.Dimensions {
 			return p.layoutThumb(gtx, c, thumb)
 		})
-		x := gtx.Dp(12) + thumb + gtx.Dp(14)
 		top := (size.Y - title.Size.Y - subtitle.Size.Y - gtx.Dp(2)) / 2
 		offset(gtx, image.Pt(x, top), func(gtx layout.Context) layout.Dimensions {
 			titleCall.Add(gtx.Ops)
@@ -588,7 +658,7 @@ func (p *walletPage) layoutCollectible(gtx layout.Context, c model.WalletCollect
 			subCall.Add(gtx.Ops)
 			return subtitle
 		})
-		offset(gtx, image.Pt(size.X-gtx.Dp(14)-chip.Size.X, (size.Y-chip.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(chipX, (size.Y-chip.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
 			chipCall.Add(gtx.Ops)
 			return chip
 		})
@@ -616,7 +686,7 @@ func (p *walletPage) layoutThumb(gtx layout.Context, c model.WalletCollectible, 
 		return offset(gtx, image.Pt(0, (side-gtx.Dp(24))/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = side
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, c.Index, token.TypestyleTitleLarge, sc.Primary.Color, 1)
+				return label(gtx, "#", token.TypestyleTitleLarge, sc.Primary.Color, 1)
 			})
 		})
 	default:
@@ -721,9 +791,13 @@ func walletCollectibleAbout(l localization.Catalog, c model.WalletCollectible) s
 	}
 	switch walletCollectibleKind(c) {
 	case walletCollectibleUsername:
-		return replaceAll(l.T("wallet.collectible_username_about"), map[string]string{"{username}": c.Index})
+		if name := strings.TrimSpace(c.Name); name != "" {
+			return replaceAll(l.T("wallet.collectible_username_about"), map[string]string{"{username}": name})
+		}
 	case walletCollectibleNumber:
-		return replaceAll(l.T("wallet.collectible_number_about"), map[string]string{"{number}": c.Index})
+		if name := strings.TrimSpace(c.Name); strings.HasPrefix(name, "+") {
+			return replaceAll(l.T("wallet.collectible_number_about"), map[string]string{"{number}": name})
+		}
 	}
 	return l.T("wallet.collectible_nft_about")
 }
@@ -734,6 +808,7 @@ func walletChip(gtx layout.Context, text string) layout.Dimensions {
 	// The text is measured in a recording, at its own size: the caller's
 	// minimum width does not stretch the plate.
 	gtx.Constraints.Min.X = 0
+	gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gtx.Dp(16))
 	macro := op.Record(gtx.Ops)
 	dims := label(gtx, text, token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
 	textCall := macro.Stop()
@@ -879,17 +954,12 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 			chat = &found
 		}
 	}
-	nano, err := strconv.ParseInt(t.Amount, 10, 64)
-	if err != nil {
-		nano = 0
-	}
+	nano := walletNano(t.Amount)
 	switch {
 	case t.KeyChange:
 		// A key rotation leaves the fee as the wallet's outflow.
 		if nano == 0 {
-			if fee, err := strconv.ParseInt(t.Fee, 10, 64); err == nil {
-				nano = fee
-			}
+			nano = walletNano(t.Fee)
 		}
 		c.title = l.T("wallet.row_key_change")
 		c.amount = walletAmount(nano, false)
@@ -909,6 +979,8 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 		switch {
 		case chat != nil:
 			c.title, c.subtitle, c.chat = chat.Title, kind, chat
+		case t.Peer.Name != "":
+			c.title, c.subtitle = t.Peer.Name, kind
 		case t.Peer.Domain != "":
 			c.title, c.subtitle = t.Peer.Domain, kind
 		case t.Peer.Address != "":
@@ -929,6 +1001,10 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 		if t.Peer.Domain != "" {
 			c.subtitle = t.Peer.Domain
 		}
+	case t.Peer.Name != "":
+		c.title, c.subtitle = t.Peer.Name, kind
+	case t.Peer.Onramp != "":
+		c.title, c.subtitle = t.Peer.Onramp, kind
 	case t.Peer.Domain != "":
 		c.title, c.subtitle = t.Peer.Domain, kind
 	case t.Peer.Address != "":
@@ -951,7 +1027,7 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 // walletAmount writes nano as a signed amount of grams: the sign, the whole
 // grams, and the fraction, as Telegram Desktop's GramMajorPart and
 // GramMinorPart write it.
-func walletAmount(nano int64, incoming bool) string {
+func walletAmount(nano uint64, incoming bool) string {
 	major, minor := walletGrams(nano)
 	sign := "−"
 	if incoming {
@@ -962,19 +1038,21 @@ func walletAmount(nano int64, incoming bool) string {
 
 // walletGrams splits nano into the whole grams and the fraction after the
 // decimal point, its trailing zeros off, at least two digits.
-func walletGrams(nano int64) (major, minor string) {
+func walletGrams(nano uint64) (major, minor string) {
 	whole, frac := nano/1_000_000_000, nano%1_000_000_000
-	if whole < 0 {
-		whole = -whole
-	}
-	if frac < 0 {
-		frac = -frac
-	}
 	digits := strings.TrimRight(fmt.Sprintf("%09d", frac), "0")
 	if digits == "" {
 		digits = "00"
 	}
-	return strconv.FormatInt(whole, 10), "." + digits
+	return strconv.FormatUint(whole, 10), "." + digits
+}
+
+func walletNano(value string) uint64 {
+	nano, err := strconv.ParseUint(strings.TrimPrefix(value, "-"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return nano
 }
 
 // walletDate is the transaction's date, as the history writes dates.

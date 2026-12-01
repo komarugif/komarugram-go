@@ -339,6 +339,7 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	s.money.disconnect()
 	s.stopChecks()
 	langpack.Unwatch(s)
 	c.watch.stopPolls()
@@ -1705,6 +1706,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateWalletState:
+			s.applyWalletUpdate(u.State)
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 			go func() {
@@ -2439,6 +2442,7 @@ func (s *Store) Disconnect() {
 	pool := c.pool
 	c.pool = nil
 	c.api = nil
+	s.money.disconnect()
 	c.liveEpoch++
 	clear(c.live)
 	c.mu.Unlock()

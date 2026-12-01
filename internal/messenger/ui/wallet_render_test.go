@@ -29,7 +29,7 @@ func TestRenderWallet(t *testing.T) {
 	if ext := len(base) - 4; ext > 0 && base[ext:] == ".png" {
 		base = base[:ext]
 	}
-	section := os.Getenv("WALLET_SECTION")
+	variant := os.Getenv("WALLET_SECTION")
 	out := func(name string) string {
 		if name == "" {
 			return path
@@ -37,40 +37,40 @@ func TestRenderWallet(t *testing.T) {
 		return base + "-" + name + ".png"
 	}
 	size := image.Pt(640, 900)
-	dark := section == "dark"
+	dark := variant == "dark"
 	h := newWalletApp(t, size)
 	if dark {
 		if err := h.prefs.SetTheme(preferences.ThemeDark); err != nil {
 			t.Fatal(err)
 		}
-		section = ""
+		variant = ""
 	}
 	p := h.app.wallet
-	switch section {
+	switch variant {
 	case "":
 	case "collectibles":
 		p.active = walletTabCollectibles
 	case "keys":
 		p.screen = walletScreenKeys
 	case "skeleton", "failed":
-		account := h.store.WalletAccount()
-		if section == "skeleton" {
+		account := model.WalletAccount{Account: model.WalletFailed}
+		if variant == "skeleton" {
 			account.Account, account.Activity, account.Collectibles = model.WalletLoading, model.WalletLoading, model.WalletLoading
-		} else {
-			account.Account, account.Activity, account.Collectibles = model.WalletFailed, model.WalletFailed, model.WalletFailed
 		}
 		p.source = walletPhases{account}
 	default:
-		t.Fatalf("unknown WALLET_SECTION %q", section)
+		t.Fatalf("unknown WALLET_SECTION %q", variant)
 	}
 	h.frame(nil)
-	h.render(out(section))
-	if section == "" {
+	h.now = h.now.Add(tabSwitchDuration)
+	h.render(out(variant), h.draw)
+	if variant == "" {
 		// The same shot of the dark theme, for the card's white text.
 		if err := h.prefs.SetTheme(preferences.ThemeDark); err != nil {
 			t.Fatal(err)
 		}
 		h.frame(nil)
-		h.render(out("dark"))
+		h.now = h.now.Add(tabSwitchDuration)
+		h.render(out("dark"), h.draw)
 	}
 }

@@ -864,3 +864,4 @@
 "wallet.rows_title" = "lng_wallet_rows_title";
 "wallet.send" = "lng_wallet_send_title";
 "wallet.state_error" = "lng_wallet_state_error";
+"wallet.unavailable" = "lng_wallet_unavailable";

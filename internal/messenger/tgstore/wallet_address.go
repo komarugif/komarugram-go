@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package tgstore
+
+import (
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"strconv"
+	"strings"
+)
+
+// walletAddress returns a user-friendly non-bounceable address for receiving
+// funds and a raw address for identifying the same account across encodings.
+func walletAddress(address string) (friendly, raw string) {
+	var data [36]byte
+	const nonBounceable = 0x51
+	if chain, hash, ok := strings.Cut(address, ":"); ok {
+		wc, err := strconv.ParseInt(chain, 10, 8)
+		if err != nil || len(hash) != 64 {
+			return "", ""
+		}
+		data[0], data[1] = nonBounceable, byte(wc)
+		if _, err := hex.Decode(data[2:34], []byte(hash)); err != nil {
+			return "", ""
+		}
+	} else {
+		decoded, err := base64.RawURLEncoding.DecodeString(address)
+		if err != nil {
+			decoded, err = base64.RawStdEncoding.DecodeString(address)
+		}
+		if err != nil || len(decoded) != len(data) {
+			return "", ""
+		}
+		tag := decoded[0] & 0x7f
+		if (tag != 0x11 && tag != nonBounceable) || walletAddressChecksum(decoded[:34]) != binary.BigEndian.Uint16(decoded[34:]) {
+			return "", ""
+		}
+		copy(data[:], decoded)
+		data[0] = nonBounceable | (data[0] & 0x80) // Preserve the testnet flag.
+	}
+	binary.BigEndian.PutUint16(data[34:], walletAddressChecksum(data[:34]))
+	return base64.RawURLEncoding.EncodeToString(data[:]), strconv.Itoa(int(int8(data[1]))) + ":" + hex.EncodeToString(data[2:34])
+}
+
+// TON friendly addresses use CRC-16/XMODEM.
+func walletAddressChecksum(data []byte) uint16 {
+	var crc uint16
+	for _, b := range data {
+		crc ^= uint16(b) << 8
+		for range 8 {
+			high := crc & 0x8000
+			crc <<= 1
+			if high != 0 {
+				crc ^= 0x1021
+			}
+		}
+	}
+	return crc
+}

@@ -16,6 +16,7 @@ import (
 
 // demoWallet is what the section shows.
 var demoWallet = model.WalletAccount{
+	FreeTransfers:   5,
 	Address:         "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
 	Balance:         "1000000000",
 	Status:          model.WalletActive,

@@ -2471,6 +2471,8 @@
 "wallet.keys_phrase_about" = "Кошелёк можно перенести на другое устройство, скопировав фразу восстановления.";
 "wallet.keys_show_phrase" = "Показать фразу восстановления";
 "wallet.keys_title" = "Ключи и бэкап";
+"wallet.list_error" = "Не удалось загрузить список.";
+"wallet.missing" = "На этом аккаунте ещё нет кошелька Gram.";
 "wallet.phrase_intro_title" = "Фраза восстановления";
 "wallet.provisioning" = "Настройка кошелька…";
 "wallet.receive_copy_hint" = "Нажмите, чтобы скопировать адрес";
@@ -2485,6 +2487,7 @@
 "wallet.send" = "Отправить Grams";
 "wallet.state_error" = "Не удалось загрузить кошелёк.";
 "wallet.status_frozen" = "Этот кошелёк заморожен";
+"wallet.unavailable" = "Кошелёк недоступен для этого аккаунта.";
 
 "weekday.0" = "вс";
 "weekday.1" = "пн";

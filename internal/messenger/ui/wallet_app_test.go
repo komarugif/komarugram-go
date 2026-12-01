@@ -41,6 +41,7 @@ type walletApp struct {
 	prefs *preferences.Store
 	store *mockstore.Store
 	size  image.Point
+	now   time.Time
 	ops   op.Ops
 }
 
@@ -57,10 +58,11 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 	w.SetTranslucency(false, false)
 	prefs := newSettingsPrefs(t)
 	services := Services{Preferences: prefs, MiniApps: miniappprefs.New(miniapp.Ephemeral)}
-	store := mockstore.New(time.Now(), 0)
+	now := time.Now()
+	store := mockstore.New(now, 0)
 	a := New(w, store, services)
 	t.Cleanup(a.Close)
-	h := &walletApp{t: t, app: a, prefs: prefs, store: store, size: size}
+	h := &walletApp{t: t, app: a, prefs: prefs, store: store, size: size, now: now}
 	if a.wallet == nil {
 		t.Fatal("the demo store has no wallet section")
 	}
@@ -72,7 +74,8 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 // context is a frame's context, the theme as the window's.
 func (h *walletApp) context() layout.Context {
 	h.ops.Reset()
-	gtx := layout.Context{Ops: &h.ops, Now: time.Now(), Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
+	h.now = h.now.Add(time.Second / 60)
+	gtx := layout.Context{Ops: &h.ops, Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, appColors{h.app.accent(), h.prefs.Global().NeutralSurfaces}.scheme(h.app.dark())))
 	return gtx
 }
@@ -142,7 +145,7 @@ func (h *walletApp) click(r *input.Router, nodes []input.SemanticNode, label str
 }
 
 // render draws the section on a GPU and saves it to path, a PNG.
-func (h *walletApp) render(path string) {
+func (h *walletApp) render(path string, draw func(layout.Context)) {
 	h.t.Helper()
 	win, err := headless.NewWindow(h.size.X, h.size.Y)
 	if err != nil {
@@ -150,7 +153,7 @@ func (h *walletApp) render(path string) {
 	}
 	defer win.Release()
 	gtx := h.context()
-	h.draw(gtx)
+	draw(gtx)
 	if err := win.Frame(gtx.Ops); err != nil {
 		h.t.Fatal(err)
 	}
@@ -224,6 +227,24 @@ func TestWalletSection(t *testing.T) {
 	}
 }
 
+func TestWalletRefreshKeepsVisibleListHeight(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	ready := h.store.WalletAccount()
+	refreshing := ready
+	refreshing.Activity, refreshing.Collectibles = model.WalletLoading, model.WalletLoading
+	for _, list := range []func(layout.Context, model.WalletAccount, localization.Catalog) layout.Dimensions{p.layoutActivity, p.layoutCollectibles} {
+		draw := func(account model.WalletAccount) int {
+			gtx := h.context()
+			gtx.Constraints.Min.Y = 0
+			return list(gtx, account, h.app.catalog()).Size.Y
+		}
+		if loaded, refreshing := draw(ready), draw(refreshing); loaded <= 0 || loaded != refreshing {
+			t.Fatalf("refreshing resized a populated list from %d to %d", loaded, refreshing)
+		}
+	}
+}
+
 // A transaction's row tells who it was with, what kind it was and how much
 // it moved, as Telegram Desktop's rows do.
 func TestWalletRowContent(t *testing.T) {
@@ -274,7 +295,7 @@ func TestWalletRowContent(t *testing.T) {
 // fraction with its trailing zeros off, at least two digits.
 func TestWalletGrams(t *testing.T) {
 	for _, test := range []struct {
-		nano         int64
+		nano         uint64
 		major, minor string
 		signed       string
 	}{

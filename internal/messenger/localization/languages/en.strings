@@ -2364,6 +2364,8 @@
 "wallet.keys_phrase_about" = "You can transfer your wallet to another device by copying your recovery phrase.";
 "wallet.keys_show_phrase" = "Show Recovery Phrase";
 "wallet.keys_title" = "Keys & Backup";
+"wallet.list_error" = "Couldn't load this list.";
+"wallet.missing" = "This account doesn't have a Gram wallet yet.";
 "wallet.phrase_intro_title" = "Recovery Phrase";
 "wallet.provisioning" = "Setting up your wallet…";
 "wallet.receive_copy_hint" = "Click to copy address";
@@ -2378,6 +2380,7 @@
 "wallet.send" = "Send Grams";
 "wallet.state_error" = "Couldn't load your wallet.";
 "wallet.status_frozen" = "This wallet is frozen";
+"wallet.unavailable" = "Wallet is not available for this account.";
 
 "weekday.0" = "Sun";
 "weekday.1" = "Mon";

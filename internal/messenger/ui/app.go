@@ -1350,7 +1350,8 @@ func (a *App) withWalletEntry(entries []drawerEntry) []drawerEntry {
 }
 
 // walletConfig reports whether Telegram Wallet is available for the account.
-func (a *App) walletConfig() model.WalletConfig {	if w, ok := a.store.(model.WalletSource); ok {
+func (a *App) walletConfig() model.WalletConfig {
+	if w, ok := a.store.(model.WalletSource); ok {
 		return w.Wallet()
 	}
 	return model.WalletConfig{}
@@ -1364,6 +1365,7 @@ func (a *App) openWallet(gtx layout.Context) {
 		return
 	}
 	if a.wallet != nil {
+		a.wallet.source.WalletRefresh()
 		a.openSection(gtx, section{kind: sectionMoney})
 		return
 	}
