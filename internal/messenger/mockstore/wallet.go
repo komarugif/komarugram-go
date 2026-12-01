@@ -3,6 +3,7 @@
 package mockstore
 
 import (
+	"context"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -16,15 +17,17 @@ import (
 
 // demoWallet is what the section shows.
 var demoWallet = model.WalletAccount{
-	FreeTransfers:   5,
-	Address:         "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
-	Balance:         "1000000000",
-	Status:          model.WalletActive,
-	BackupEnabled:   true,
-	BackupAvailable: true,
-	Account:         model.WalletReady,
-	Activity:        model.WalletReady,
-	Collectibles:    model.WalletReady,
+	FreeTransfers:     5,
+	Address:           "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
+	Balance:           "1000000000",
+	Status:            model.WalletActive,
+	BackupEnabled:     true,
+	RecoveryAvailable: true,
+	RecoveryRevision:  1,
+	BackupAvailable:   true,
+	Account:           model.WalletReady,
+	Activity:          model.WalletReady,
+	Collectibles:      model.WalletReady,
 }
 
 // demoWalletTransactions is the activity, the newest first, covering
@@ -116,3 +119,14 @@ func (s *Store) WalletAddresses() []model.WalletAddress {
 // WalletRefresh implements model.WalletSection for -demo: the demo is
 // already loaded, there is nothing to ask again.
 func (s *Store) WalletRefresh() {}
+
+func (s *Store) WalletRecoveryPhrase(ctx context.Context, revision uint64, _ []byte) ([]byte, error) {
+	if revision != demoWallet.RecoveryRevision {
+		return nil, model.ErrWalletPhraseUnavailable
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	// Deliberately not a valid recovery phrase.
+	return []byte("demo sample only shown here for testing this feature with fake words"), nil
+}

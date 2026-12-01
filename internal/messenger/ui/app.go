@@ -775,6 +775,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				return model.Chat{}, false
 			}, chatmedia.New(source, w.Invalidate), &a.images)
 			a.wallet.avatar = a.layoutAvatar
+			a.wallet.invalidate = w.Invalidate
 		}
 		a.downloadMessages = make(chan downloadMessage, 1)
 		a.playlists = make(chan model.Chat, 1)
@@ -961,6 +962,9 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.wallet != nil {
+		a.wallet.recovery.dismiss()
+	}
 	if a.sharedFolders.stopPoll != nil {
 		a.sharedFolders.stopPoll()
 	}
@@ -1188,6 +1192,9 @@ func (a *App) Update(gtx layout.Context) {
 	if a.security != nil && a.security.manager != nil {
 		state := a.security.manager.State()
 		if state.Enabled && !state.Unlocked {
+			if a.wallet != nil {
+				a.wallet.recovery.dismiss()
+			}
 			a.security.UpdateUnlock(gtx)
 			if !a.security.manager.State().Unlocked {
 				return
@@ -1195,6 +1202,9 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	if a.updateVisualLock(gtx) {
+		if a.wallet != nil {
+			a.wallet.recovery.dismiss()
+		}
 		return
 	}
 	if a.signingIn() {
@@ -1315,8 +1325,12 @@ func (a *App) Update(gtx layout.Context) {
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
-	if a.section.kind == sectionMoney && a.wallet != nil {
-		a.wallet.Update(gtx, a.catalog())
+	if a.wallet != nil {
+		if a.section.kind == sectionMoney {
+			a.wallet.Update(gtx, a.catalog())
+		} else {
+			a.wallet.recovery.dismiss()
+		}
 	}
 }
 
@@ -1428,6 +1442,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if a.chats != nil && sec != a.section && (sec.kind == sectionArchive || a.section.kind == sectionArchive) {
 		a.chats.list.Position = layout.Position{}
+	}
+	if sec.kind != sectionMoney && a.wallet != nil {
+		a.wallet.recovery.dismiss()
 	}
 	a.section = sec
 	switch sec.kind {
@@ -2114,6 +2131,9 @@ func (a *App) Showing() (chat int64, focused bool) {
 // the focus: the account shows online while it has it, if Ghost allows, and
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
+	if !focused && a.wallet != nil {
+		a.wallet.recovery.dismiss()
+	}
 	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
 		a.settings.archiveMute.reload = true
 	}
@@ -2192,6 +2212,9 @@ func (a *App) tellGhost() {
 
 // SetMinimized is called for an explicit minimize or a suspended window.
 func (a *App) SetMinimized(minimized bool) {
+	if minimized && a.wallet != nil {
+		a.wallet.recovery.dismiss()
+	}
 	if minimized && a.windowLocked != nil && a.security != nil &&
 		a.security.manager != nil && a.security.manager.State().Unlocked &&
 		a.security.manager.Enabled() && !a.signingIn() &&

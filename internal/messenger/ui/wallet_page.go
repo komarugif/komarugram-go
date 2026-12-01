@@ -102,6 +102,9 @@ type walletPage struct {
 	keys                               settingsItem
 	tips                               tooltips
 	retryAccount, listAction           surface
+	showRecovery                       surface
+	recovery                           walletRecoveryDialog
+	invalidate                         func()
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
@@ -120,6 +123,15 @@ func newWalletPage(source model.WalletSection, me func() model.Profile, peer fun
 // Update handles the card actions, tabs, and keys screen navigation.
 func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 	account := p.source.WalletAccount()
+	recovery, _ := p.source.(model.WalletRecovery)
+	if p.recovery.Shown() {
+		p.recovery.update(gtx, account, recovery, p.invalidate)
+		return
+	}
+	if p.showRecovery.Clicked(gtx) && p.screen == walletScreenKeys && account.RecoveryAvailable && recovery != nil {
+		p.recovery.open(account.RecoveryRevision)
+		return
+	}
 	if p.retryAccount.Clicked(gtx) {
 		p.source.WalletRefresh()
 	}
@@ -171,7 +183,11 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	}
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
-	dims := p.layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	page := gtx
+	if p.recovery.Shown() {
+		page = page.Disabled()
+	}
+	dims := p.layout(page, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
 		if p.screen == walletScreenKeys {
 			children = append(children,
@@ -205,6 +221,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	})
 	tipArea.Pop()
+	p.recovery.layout(gtx, l)
 	return dims
 }
 
@@ -880,8 +897,7 @@ func walletChip(gtx layout.Context, text string) layout.Dimensions {
 	return layout.Dimensions{Size: size}
 }
 
-// layoutKeys draws the keys screen: the recovery phrase that comes with its
-// own work, and the backup's state, all read-only.
+// layoutKeys draws the recovery phrase entry and the backup status.
 func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	account := p.source.WalletAccount()
@@ -889,31 +905,19 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 		return card(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: defaultCardPadding, Top: 6, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, title, token.TypestyleTitleSmall, sc.Primary.Color, 1)
-					})
+					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 				}),
+				vspace(8),
 				layout.Rigid(body),
 			)
-		}, 0)
+		}, defaultCardPadding)
 	}
-	// The phrase is its own work: the row shows where it will be, disabled.
 	phrase := func(gtx layout.Context) layout.Dimensions {
 		return section(gtx, l.T("wallet.phrase_intro_title"), func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: defaultCardPadding, Right: defaultCardPadding, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = 0
-						fillRounded(gtx, sc.SurfaceContainerHighest, image.Pt(gtx.Constraints.Max.X, gtx.Dp(40)), gtx.Dp(20))
-						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))}
-					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: defaultCardPadding, Right: defaultCardPadding, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, l.T("wallet.keys_phrase_about"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
-					})
-				}),
-			)
+			if _, ok := p.source.(model.WalletRecovery); ok && account.RecoveryAvailable {
+				return textButton(gtx, &p.showRecovery, l.T("wallet.keys_show_phrase"))
+			}
+			return label(gtx, l.T("wallet.phrase_unavailable"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 		})
 	}
 	// The backup's state, and that managing it comes later.
@@ -930,29 +934,20 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 			about = ""
 		}
 		return section(gtx, l.T("wallet.backup_section"), func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			children := []layout.FlexChild{
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: defaultCardPadding, Right: defaultCardPadding, Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = 0
-						return label(gtx, state, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
-					})
+					return label(gtx, state, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if about == "" {
-						return layout.Dimensions{}
-					}
-					return layout.Inset{Left: defaultCardPadding, Right: defaultCardPadding, Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = 0
-						return label(gtx, about, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
-					})
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: defaultCardPadding, Right: defaultCardPadding, Top: 8, Bottom: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.X = 0
-						return label(gtx, l.T("wallet.coming_later"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
-					})
-				}),
-			)
+			}
+			if about != "" {
+				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, about, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+				}))
+			}
+			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.T("wallet.coming_later"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+			}))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		})
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

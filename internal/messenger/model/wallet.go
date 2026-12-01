@@ -3,6 +3,8 @@
 package model
 
 import (
+	"context"
+	"errors"
 	"time"
 )
 
@@ -48,6 +50,10 @@ type WalletAccount struct {
 	BackupEnabled bool
 	// BackupAvailable is whether the account may turn the backup on.
 	BackupAvailable bool
+	// RecoveryAvailable requires an exportable encrypted backup. The
+	// revision changes when the wallet identity or connection changes.
+	RecoveryAvailable bool
+	RecoveryRevision  uint64
 	// FreeTransfers is the known daily free-transfer allowance, or zero when
 	// the section has no information about it.
 	FreeTransfers int
@@ -179,4 +185,50 @@ type WalletSection interface {
 type WalletPagination interface {
 	WalletMoreActivity()
 	WalletMoreCollectibles()
+}
+
+var (
+	ErrWalletPhraseUnavailable     = errors.New("wallet recovery phrase unavailable")
+	ErrWalletPhrasePassword        = errors.New("wallet recovery needs the Telegram password")
+	ErrWalletPhrasePasswordInvalid = errors.New("invalid Telegram password")
+)
+
+// WalletPhraseStage is the failed step of recovery.
+type WalletPhraseStage string
+
+const (
+	WalletPhraseExport  WalletPhraseStage = "export"
+	WalletPhraseHolders WalletPhraseStage = "holders"
+	WalletPhraseFetch   WalletPhraseStage = "fetch"
+	WalletPhraseDecrypt WalletPhraseStage = "decrypt"
+	WalletPhraseCombine WalletPhraseStage = "combine"
+	WalletPhraseVerify  WalletPhraseStage = "verify"
+)
+
+// WalletPhraseFailure carries only diagnostic metadata. Detail is an error
+// class or a fixed code. It must not include request or response data.
+type WalletPhraseFailure struct {
+	Stage   WalletPhraseStage
+	DC      int
+	Bytes   int
+	Detail  string
+	Holders []WalletPhraseHolderResult
+}
+
+func (e *WalletPhraseFailure) Error() string { return "wallet recovery: " + string(e.Stage) }
+
+// WalletPhraseHolderResult reports the outcome for one holder. An empty
+// stage means the part passed authentication and was usable.
+type WalletPhraseHolderResult struct {
+	DC     int
+	Bytes  int
+	Stage  WalletPhraseStage
+	Detail string
+}
+
+// WalletRecovery reads the current wallet's recovery phrase after the user
+// requests it. A nil password starts the request without an SRP proof.
+// The caller owns and clears the password and the returned phrase.
+type WalletRecovery interface {
+	WalletRecoveryPhrase(ctx context.Context, revision uint64, password []byte) ([]byte, error)
 }

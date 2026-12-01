@@ -19,7 +19,7 @@ import (
 //
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
-// when they did not come, private the covered wallet, navigation the sidebar
+// when they did not come, phrase the demo recovery phrase, private the covered wallet, navigation the sidebar
 // in All Chats and Money, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
@@ -71,6 +71,25 @@ func TestRenderWallet(t *testing.T) {
 		p.active = walletTabCollectibles
 	case "keys":
 		p.screen = walletScreenKeys
+	case "phrase":
+		p.screen = walletScreenKeys
+		p.recovery.open(h.store.WalletAccount().RecoveryRevision)
+		p.recovery.start(h.store, nil, nil)
+		waitFor(t, "the demo recovery phrase", func() { h.frame(nil) }, func() bool {
+			return p.recovery.phase == walletRecoveryShown
+		})
+	case "phrase-failed":
+		p.screen = walletScreenKeys
+		p.recovery.open(h.store.WalletAccount().RecoveryRevision)
+		p.recovery.phase = walletRecoveryFailed
+		p.recovery.failure = &model.WalletPhraseFailure{
+			Stage: model.WalletPhraseDecrypt, DC: 1, Bytes: 288, Detail: "ENVELOPE_AUTH",
+			Holders: []model.WalletPhraseHolderResult{
+				{Stage: model.WalletPhraseDecrypt, DC: 1, Bytes: 288, Detail: "ENVELOPE_AUTH"},
+				{DC: 3, Bytes: 288, Detail: "OK"},
+				{DC: 5, Bytes: 288, Detail: "OK"},
+			},
+		}
 	case "private":
 		if err := h.prefs.SetVisualPrivacy(true); err != nil {
 			t.Fatal(err)

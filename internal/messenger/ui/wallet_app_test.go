@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -287,6 +288,91 @@ func TestWalletRefreshKeepsVisibleListHeight(t *testing.T) {
 		if loaded, refreshing := draw(ready), draw(refreshing); loaded <= 0 || loaded != refreshing {
 			t.Fatalf("refreshing resized a populated list from %d to %d", loaded, refreshing)
 		}
+	}
+}
+
+func TestWalletRecoveryConfirmationAndDismiss(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	p.screen = walletScreenKeys
+	l := h.app.catalog()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.keys_show_phrase"))
+	if p.recovery.phase != walletRecoveryConfirm || p.recovery.job != nil || !p.recovery.Shown() {
+		t.Fatal("opening the phrase did not wait for confirmation")
+	}
+	waitFor(t, "the confirmation dialog to enter", func() { h.frame(nil) }, p.recovery.Entered)
+	r, nodes = h.page()
+	buttons := walletButtons(nodes, l.T("wallet.keys_show_phrase"))
+	if len(buttons) == 0 {
+		t.Fatal("no confirmation button")
+	}
+	h.clickButton(r, buttons[len(buttons)-1])
+	waitFor(t, "the demo recovery phrase", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryShown
+	})
+	phrase := p.recovery.phrase
+	h.app.SetFocused(false)
+	if p.recovery.Shown() || p.recovery.phrase != nil || p.recovery.shaper != nil {
+		t.Fatal("losing window focus did not dismiss the phrase")
+	}
+	for _, b := range phrase {
+		if b != 0 {
+			t.Fatal("the dismissed dialog retained plaintext")
+		}
+	}
+}
+
+type walletRecoveryPasswordFixture struct {
+	*mockstore.Store
+}
+
+func (s walletRecoveryPasswordFixture) WalletRecoveryPhrase(ctx context.Context, revision uint64, password []byte) ([]byte, error) {
+	switch string(password) {
+	case "":
+		return nil, model.ErrWalletPhrasePassword
+	case "example":
+		return s.Store.WalletRecoveryPhrase(ctx, revision, nil)
+	default:
+		return nil, model.ErrWalletPhrasePasswordInvalid
+	}
+}
+
+func TestWalletRecoveryPasswordRetry(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	source := walletRecoveryPasswordFixture{h.store}
+	p.source = source
+	p.screen = walletScreenKeys
+	p.recovery.open(h.store.WalletAccount().RecoveryRevision)
+	p.recovery.start(source, nil, nil)
+	settled := func() bool {
+		return p.recovery.Entered() && p.recovery.height.value == p.recovery.height.target
+	}
+	waitFor(t, "the password prompt", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryPassword && settled()
+	})
+	if p.recovery.password.editor.Mask == 0 {
+		t.Fatal("the cloud password field is visible")
+	}
+	l := h.app.catalog()
+	p.recovery.password.editor.SetText("wrong")
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("editor.continue"))
+	waitFor(t, "the password retry", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryPassword && p.recovery.invalid && settled()
+	})
+	if p.recovery.password.Text() != "" {
+		t.Fatal("the wrong password remained in the field")
+	}
+	p.recovery.password.editor.SetText("example")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("editor.continue"))
+	waitFor(t, "the recovered phrase", func() { h.frame(nil) }, func() bool {
+		return p.recovery.phase == walletRecoveryShown
+	})
+	if p.recovery.password != nil {
+		t.Fatal("the dialog retained a password field after recovery")
 	}
 }
 

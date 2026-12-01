@@ -56,6 +56,8 @@ func renders() []render {
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-collectibles", "TestRenderWallet", []string{"WALLET_SECTION=collectibles", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-keys", "TestRenderWallet", []string{"WALLET_SECTION=keys", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-phrase", "TestRenderWallet", []string{"WALLET_SECTION=phrase", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-phrase-failed", "TestRenderWallet", []string{"WALLET_SECTION=phrase-failed", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-skeleton", "TestRenderWallet", []string{"WALLET_SECTION=skeleton", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-failed", "TestRenderWallet", []string{"WALLET_SECTION=failed", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-private", "TestRenderWallet", []string{"WALLET_SECTION=private", "WALLET_PNG={out}/wallet.png"}},

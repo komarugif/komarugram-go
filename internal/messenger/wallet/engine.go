@@ -37,10 +37,14 @@ var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scrat
 // engine the host's implementations. The module is fetched the first
 // time it is needed, as the decoders are.
 func NewEngine(ctx context.Context, host Host) (*Engine, error) {
+	return newEngine(ctx, host, wasmmodule.GramWallet)
+}
+
+func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engine, error) {
 	if host.Provider == nil || host.Secrets == nil || host.Journal == nil {
 		return nil, errors.New("wallet: the host must provide the provider, the secrets and the journal")
 	}
-	module, err := wasmmodule.GramWallet.Load(ctx)
+	module, err := source.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("wallet: engine module: %w", err)
 	}
@@ -394,15 +398,8 @@ type descriptor struct {
 // parameter comes with the module's next version — and answers the
 // descriptor to keep and the recovery phrase to show once.
 func (e *Engine) CreateWallet(ctx context.Context, recordID string) (kept []byte, phrase string, err error) {
-	if code, err := e.call(ctx, "shim_init"); err != nil {
+	if err := e.initLifecycle(ctx); err != nil {
 		return nil, "", err
-	} else if code != 0 {
-		return nil, "", errors.New("wallet: init")
-	}
-	if code, err := e.call(ctx, "shim_lifecycle_new"); err != nil {
-		return nil, "", err
-	} else if code != 0 {
-		return nil, "", errors.New("wallet: lifecycle")
 	}
 	ptr, length, err := e.writeInput([]byte(recordID))
 	if err != nil {
@@ -426,6 +423,19 @@ func (e *Engine) CreateWallet(ctx context.Context, recordID string) (kept []byte
 	}
 	kept, err = json.Marshal(created.Descriptor)
 	return kept, created.Phrase.Phrase, err
+}
+
+func (e *Engine) initLifecycle(ctx context.Context) error {
+	for _, name := range []string{"shim_init", "shim_lifecycle_new"} {
+		code, err := e.call(ctx, name)
+		if err != nil {
+			return err
+		}
+		if code != 0 {
+			return fmt.Errorf("wallet: %s failed", name)
+		}
+	}
+	return nil
 }
 
 // Refresh asks the provider for the account and the activity, through

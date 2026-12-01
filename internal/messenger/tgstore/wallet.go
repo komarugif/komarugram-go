@@ -27,9 +27,11 @@ type walletSection struct {
 	cancel  context.CancelFunc
 	loading bool
 
-	account      model.WalletAccount
-	activity     walletList[model.WalletTransaction]
-	collectibles walletList[model.WalletCollectible]
+	account        model.WalletAccount
+	activity       walletList[model.WalletTransaction]
+	collectibles   walletList[model.WalletCollectible]
+	recoveryKey    [32]byte
+	recoveryCancel context.CancelFunc
 }
 
 type walletList[T any] struct {
@@ -127,6 +129,8 @@ func (w *walletSection) stopRefresh() {
 
 func (w *walletSection) disconnect() {
 	w.stopRefresh()
+	w.cancelRecovery()
+	w.account.RecoveryAvailable = false
 	w.session, w.api = nil, nil
 }
 
@@ -196,7 +200,8 @@ func (s *Store) applyWalletUpdate(state tg.WalletStateClass) {
 
 func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	w := &s.money
-	account := model.WalletAccount{Account: model.WalletReady, Status: model.WalletUnknown}
+	account := model.WalletAccount{Account: model.WalletReady, Status: model.WalletUnknown, RecoveryRevision: w.account.RecoveryRevision}
+	var recoveryKey [32]byte
 	switch state := state.(type) {
 	case *tg.WalletState:
 		account.Address, _ = walletAddress(state.Address)
@@ -206,6 +211,10 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 		}
 		account.Balance = strconv.FormatInt(state.Balance, 10)
 		account.BackupAvailable, account.BackupEnabled = state.CanEnableBackup, state.BackupEnabled
+		account.RecoveryAvailable = state.BackupEnabled && state.CanExportPhrase && len(state.PublicKey) == len(recoveryKey)
+		if account.RecoveryAvailable {
+			copy(recoveryKey[:], state.PublicKey)
+		}
 	case *tg.WalletStateEmpty:
 		account.Provisioning = state.Creating
 		account.Status = model.WalletNonexistent
@@ -219,6 +228,11 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	if account.Address != w.account.Address {
 		w.activity = walletList[model.WalletTransaction]{}
 		w.collectibles = walletList[model.WalletCollectible]{}
+	}
+	if account.Address != w.account.Address || recoveryKey != w.recoveryKey || account.RecoveryAvailable != w.account.RecoveryAvailable {
+		w.cancelRecovery()
+		w.recoveryKey = recoveryKey
+		account.RecoveryRevision = w.account.RecoveryRevision
 	}
 	w.account = account
 	if account.Address != "" {
