@@ -888,11 +888,34 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		case partReactions:
 			chipsTop = y
 		}
-		stack := op.Offset(image.Pt(lp.x, y)).Push(gtx.Ops)
-		lp.call.Add(gtx.Ops)
-		stack.Pop()
 		y += lp.size.Y
 		width = max(width, lp.size.X+2*lp.x)
+	}
+	if !onMedia {
+		width = max(width, footer.Size.X)
+		switch {
+		case onText:
+			width = max(width, right+gtx.Dp(footerGap)+footer.Size.X)
+		case onChips:
+			width = max(width, r.lastChips.Max.X+gtx.Dp(footerGap)+footer.Size.X)
+		}
+	}
+	// Replay recorded parts, centering narrower edge media horizontally inside
+	// a wider bubble instead of leaving an empty gap on the right.
+	drawY := -lift
+	for i, lp := range laid {
+		if parts[i].kind == partSpace {
+			drawY += lp.size.Y
+			continue
+		}
+		x := lp.x
+		if parts[i].edge && lp.size.X < width+2*out {
+			x = -out + (width+2*out-lp.size.X)/2
+		}
+		stack := op.Offset(image.Pt(x, drawY)).Push(gtx.Ops)
+		lp.call.Add(gtx.Ops)
+		stack.Pop()
+		drawY += lp.size.Y
 	}
 	if r.capture.on {
 		c := &r.capture

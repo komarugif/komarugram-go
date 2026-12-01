@@ -309,18 +309,37 @@ func (p *chatPage) largeEmoji(gtx layout.Context, m model.Message, animate bool)
 	theme := wdk.GetMaterialTheme(gtx)
 	// A color emoji glyph is about as high as the text is big; a little
 	// less keeps it inside the square with its line's room above and below.
+	// Measure unconstrained first: on Windows (Segoe UI Emoji / scaled DPI),
+	// a 0.8*side glyph can exceed side px wide, which made widget.Label
+	// truncate the single emoji into an ellipsis ("...").
 	textSize := unit.Sp(float32(largeEmojiSize) * 0.8)
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	return exact(gtx, size, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = image.Point{}
 			colorMacro := op.Record(gtx.Ops)
 			paint.ColorOp{Color: scheme(gtx).Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)
 			color := colorMacro.Stop()
 			// The theme's typeface, as the text of a message has it, falls
 			// back to the color emoji font as that text does.
 			face := font.Font{Typeface: theme.Typescale[token.TypestyleBodyLarge].Font}
-			return widget.Label{MaxLines: 1}.Layout(gtx, theme.TextShaper, face, textSize, emoji, color)
+			lgtx := gtx
+			lgtx.Constraints = layout.Constraints{Max: image.Pt(max(side*4, 1), max(side*4, 1))}
+			m := op.Record(lgtx.Ops)
+			dims := widget.Label{MaxLines: 1, Truncator: "\u200b"}.Layout(lgtx, theme.TextShaper, face, textSize, emoji, color)
+			call := m.Stop()
+			if dims.Size.X > side || dims.Size.Y > side {
+				scale := float32(1)
+				if dims.Size.X > side {
+					scale = min(scale, float32(side)/float32(dims.Size.X))
+				}
+				if dims.Size.Y > side {
+					scale = min(scale, float32(side)/float32(dims.Size.Y))
+				}
+				scaled := unit.Sp(max(float32(textSize)*scale*0.95, 1))
+				return widget.Label{MaxLines: 1, Truncator: "\u200b"}.Layout(lgtx, theme.TextShaper, face, scaled, emoji, color)
+			}
+			call.Add(gtx.Ops)
+			return dims
 		})
 	})
 }
