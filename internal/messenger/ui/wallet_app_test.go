@@ -87,8 +87,9 @@ func (h *walletApp) draw(gtx layout.Context) {
 	a.images.BeginFrame()
 	// The root surface, which sections drawn by exp widgets read.
 	exp.Background(gtx)
+	withEffects(gtx, &a.effects, true)
 	a.wallet.Update(gtx, l)
-	a.wallet.Layout(gtx, l)
+	a.wallet.Layout(gtx, l, a.private())
 	a.images.EndFrame()
 }
 
@@ -116,21 +117,26 @@ func (h *walletApp) page() (*input.Router, []input.SemanticNode) {
 // button's bounds.
 func (h *walletApp) click(r *input.Router, nodes []input.SemanticNode, label string) {
 	h.t.Helper()
-	var found []input.SemanticNode
-	var collect func([]input.SemanticNode)
-	collect = func(ns []input.SemanticNode) {
-		for _, n := range ns {
-			if n.Desc.Class == semantic.Button && n.Desc.Label == label {
-				found = append(found, n)
-			}
-			collect(n.Children)
-		}
-	}
-	collect(nodes)
+	found := walletButtons(nodes, label)
 	if len(found) == 0 {
 		h.t.Fatalf("no button labeled %q", label)
 	}
-	point := layout.FPt(image.Pt((found[0].Desc.Bounds.Min.X+found[0].Desc.Bounds.Max.X)/2, (found[0].Desc.Bounds.Min.Y+found[0].Desc.Bounds.Max.Y)/2))
+	h.clickButton(r, found[0])
+}
+
+func walletButtons(nodes []input.SemanticNode, label string) []input.SemanticNode {
+	var found []input.SemanticNode
+	for _, n := range nodes {
+		if n.Desc.Class == semantic.Button && n.Desc.Label == label {
+			found = append(found, n)
+		}
+	}
+	return found
+}
+
+func (h *walletApp) clickButton(r *input.Router, button input.SemanticNode) {
+	bounds := button.Desc.Bounds
+	point := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
 	drawPage := func() {
 		gtx := h.context()
 		gtx.Source = r.Source()
@@ -233,6 +239,34 @@ func TestWalletSection(t *testing.T) {
 	}
 }
 
+func TestWalletCopyCardValues(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	account := h.store.WalletAccount()
+	account.Balance = "1678901234"
+	h.app.wallet.source = walletAccountOverride{WalletSection: h.store, account: account}
+	l := h.app.catalog()
+	for _, private := range []bool{false, true} {
+		if err := h.prefs.SetVisualPrivacy(private); err != nil {
+			t.Fatal(err)
+		}
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.balance_copy_hint"))
+		if _, value, ok := r.WriteClipboard(); !ok || string(value) != "1.678901234" {
+			t.Fatalf("copied balance with visual privacy %t = %q", private, value)
+		}
+		addressButtons := walletButtons(nodes, l.T("wallet.receive_copy_hint"))
+		if len(addressButtons) != 2 {
+			t.Fatalf("found %d address copy targets, want address and icon", len(addressButtons))
+		}
+		for _, button := range addressButtons {
+			h.clickButton(r, button)
+			if _, value, ok := r.WriteClipboard(); !ok || string(value) != account.Address {
+				t.Fatalf("copied address with visual privacy %t = %q", private, value)
+			}
+		}
+	}
+}
+
 func TestWalletRefreshKeepsVisibleListHeight(t *testing.T) {
 	h := newWalletApp(t, image.Pt(760, 900))
 	p := h.app.wallet
@@ -250,6 +284,13 @@ func TestWalletRefreshKeepsVisibleListHeight(t *testing.T) {
 		}
 	}
 }
+
+type walletAccountOverride struct {
+	model.WalletSection
+	account model.WalletAccount
+}
+
+func (w walletAccountOverride) WalletAccount() model.WalletAccount { return w.account }
 
 // A transaction's row tells who it was with, what kind it was and how much
 // it moved, as Telegram Desktop's rows do.

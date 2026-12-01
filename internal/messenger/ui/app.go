@@ -1949,7 +1949,7 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionMoney && a.wallet != nil:
-			return a.wallet.Layout(gtx, l)
+			return a.wallet.Layout(gtx, l, a.private())
 		case chat && c.Kind == model.KindCommunity:
 			return a.layoutCommunity(gtx, c, l)
 		case chat:

@@ -2459,6 +2459,7 @@
 "wallet.backup_off" = "Бэкап выключен";
 "wallet.backup_on" = "Бэкап включён";
 "wallet.backup_section" = "Зашифрованный бэкап";
+"wallet.balance_copy_hint" = "Нажмите, чтобы скопировать баланс";
 "wallet.chip_gift" = "Коллекционный подарок";
 "wallet.chip_nft" = "Коллекционный предмет";
 "wallet.chip_number" = "Анонимный номер";

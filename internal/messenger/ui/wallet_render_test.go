@@ -19,7 +19,7 @@ import (
 //
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
-// when they did not come, navigation the sidebar
+// when they did not come, private the covered wallet, navigation the sidebar
 // in All Chats and Money, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
@@ -71,6 +71,13 @@ func TestRenderWallet(t *testing.T) {
 		p.active = walletTabCollectibles
 	case "keys":
 		p.screen = walletScreenKeys
+	case "private":
+		if err := h.prefs.SetVisualPrivacy(true); err != nil {
+			t.Fatal(err)
+		}
+		account := h.store.WalletAccount()
+		account.Balance = "1678901234"
+		p.source = walletAccountOverride{WalletSection: h.store, account: account}
 	case "skeleton", "failed":
 		account := model.WalletAccount{Account: model.WalletFailed}
 		if variant == "skeleton" {

@@ -2352,6 +2352,7 @@
 "wallet.backup_off" = "Backup is off";
 "wallet.backup_on" = "Backup is on";
 "wallet.backup_section" = "Encrypted Backup";
+"wallet.balance_copy_hint" = "Click to copy balance";
 "wallet.chip_gift" = "Collectible gift";
 "wallet.chip_nft" = "Collectible";
 "wallet.chip_number" = "Anonymous Number";
