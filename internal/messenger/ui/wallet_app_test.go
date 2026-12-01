@@ -239,7 +239,7 @@ func TestWalletSection(t *testing.T) {
 	}
 }
 
-func TestWalletCopyCardValues(t *testing.T) {
+func TestWalletCardActions(t *testing.T) {
 	h := newWalletApp(t, image.Pt(760, 900))
 	account := h.store.WalletAccount()
 	account.Balance = "1678901234"
@@ -264,6 +264,11 @@ func TestWalletCopyCardValues(t *testing.T) {
 				t.Fatalf("copied address with visual privacy %t = %q", private, value)
 			}
 		}
+		browserOpened.Store("")
+		h.click(r, nodes, l.T("wallet.open_tonviewer"))
+		waitFor(t, "the wallet's Tonviewer page", func() { h.frame(nil) }, func() bool {
+			return browserOpened.Load() == "https://tonviewer.com/"+account.Address
+		})
 	}
 }
 

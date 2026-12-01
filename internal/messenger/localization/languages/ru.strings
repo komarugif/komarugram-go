@@ -2474,6 +2474,7 @@
 "wallet.keys_title" = "Ключи и бэкап";
 "wallet.list_error" = "Не удалось загрузить список.";
 "wallet.missing" = "На этом аккаунте ещё нет кошелька Gram.";
+"wallet.open_tonviewer" = "Открыть кошелёк в Tonviewer";
 "wallet.phrase_intro_title" = "Фраза восстановления";
 "wallet.provisioning" = "Настройка кошелька…";
 "wallet.receive_copy_hint" = "Нажмите, чтобы скопировать адрес";

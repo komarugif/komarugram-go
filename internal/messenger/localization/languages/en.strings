@@ -2367,6 +2367,7 @@
 "wallet.keys_title" = "Keys & Backup";
 "wallet.list_error" = "Couldn't load this list.";
 "wallet.missing" = "This account doesn't have a Gram wallet yet.";
+"wallet.open_tonviewer" = "Open wallet in Tonviewer";
 "wallet.phrase_intro_title" = "Recovery Phrase";
 "wallet.provisioning" = "Setting up your wallet…";
 "wallet.receive_copy_hint" = "Click to copy address";

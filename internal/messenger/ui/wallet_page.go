@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"io"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,6 +66,8 @@ const (
 	// walletCardRadius is the balance card's corner radius
 	// (st::walletCardRadius).
 	walletCardRadius = unit.Dp(16)
+	walletCardButton = unit.Dp(48)
+	walletCardRight  = unit.Dp(12)
 	// walletRowHeight is the height of a transaction's row.
 	walletRowHeight = unit.Dp(64)
 	// walletAvatarSize is the round mark a transaction's row starts with.
@@ -95,6 +98,7 @@ type walletPage struct {
 	tab                                tabRow
 	back                               *button.Button
 	copyBalance, copyAddress, copyIcon surface
+	openTonviewer                      surface
 	keys                               settingsItem
 	tips                               tooltips
 	retryAccount, listAction           surface
@@ -143,6 +147,9 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 	if copied != "" {
 		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(copied))})
 		p.toast.Show(l.T("info.copied"))
+	}
+	if p.openTonviewer.Clicked(gtx) && account.Address != "" {
+		openLater("https://tonviewer.com/" + url.PathEscape(account.Address))
 	}
 	if p.keys.click.Clicked(gtx) {
 		p.screen = walletScreenKeys
@@ -312,6 +319,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(walletCardRadius))
 	}
 	white := walletCardWhite
+	actionsX := max(0, size.X-gtx.Dp(walletCardRight)-2*gtx.Dp(walletCardButton))
 	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	switch account.Status {
 	case model.WalletUninit:
@@ -326,7 +334,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 	if ready {
 		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = max(0, size.X-gtx.Dp(20+12+48+8))
+			gtx.Constraints.Max.X = max(0, actionsX-gtx.Dp(20+8))
 			return p.layoutCopyValue(gtx, &p.copyBalance, l.T("wallet.balance_copy_hint"), func(gtx layout.Context) layout.Dimensions {
 				return layoutWalletBalance(gtx, walletNano(account.Balance), private)
 			})
@@ -373,24 +381,35 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			return layout.Dimensions{}
 		})
 	}
-	// The copy button, at the card's top right.
 	if ready {
-		offset(gtx, image.Pt(size.X-gtx.Dp(12)-gtx.Dp(48), 12), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(48), gtx.Dp(48)))
-			return p.copyIcon.Layout(gtx, gtx.Constraints.Min, surfaceStyle{
-				radius: gtx.Dp(24), background: sc.Surface.OnColor.SetOpacity(0), content: white,
-				button: l.T("wallet.receive_copy_hint"), tips: &p.tips,
-			}, func(gtx layout.Context) layout.Dimensions {
-				icon := gtx.Dp(20)
-				return offset(gtx, image.Pt((gtx.Constraints.Min.X-icon)/2, (gtx.Constraints.Min.Y-icon)/2), func(gtx layout.Context) layout.Dimensions {
-					return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions {
-						return iconWalletCopy(gtx, white)
-					})
-				})
-			})
+		offset(gtx, image.Pt(actionsX, 12), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Point{}
+			return layout.Flex{}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.layoutCardButton(gtx, &p.openTonviewer, iconOpenInNew, l.T("wallet.open_tonviewer"))
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.layoutCardButton(gtx, &p.copyIcon, iconWalletCopy, l.T("wallet.receive_copy_hint"))
+				}),
+			)
 		})
 	}
 	return layout.Dimensions{Size: size}
+}
+
+func (p *walletPage) layoutCardButton(gtx layout.Context, target *surface, icon wdk.IconWidget, hint string) layout.Dimensions {
+	side, iconSide := gtx.Dp(walletCardButton), gtx.Dp(20)
+	size := image.Pt(side, side)
+	inset := (side - iconSide) / 2
+	return target.Layout(gtx, size, surfaceStyle{
+		radius: side / 2, content: walletCardWhite, button: hint, tips: &p.tips,
+	}, func(gtx layout.Context) layout.Dimensions {
+		return offset(gtx, image.Pt(inset, inset), func(gtx layout.Context) layout.Dimensions {
+			return exact(gtx, image.Pt(iconSide, iconSide), func(gtx layout.Context) layout.Dimensions {
+				return icon(gtx, walletCardWhite)
+			})
+		})
+	})
 }
 
 // layoutCopyValue makes the drawn value the card's copy target.
