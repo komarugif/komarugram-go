@@ -221,7 +221,13 @@ func TestWalletSection(t *testing.T) {
 	if got := (section{kind: sectionMoney}).showsChats(); got {
 		t.Fatal("the Money section must not show the chat list")
 	}
-	h.app.openWallet(h.context())
+	h.app.openNavigation(h.context(), folderSection(0, false))
+	for _, entry := range navigationSlots(false, h.app.catalog()) {
+		if navigationID(entry) == "wallet" {
+			h.app.openNavigation(h.context(), entry.key.section)
+			break
+		}
+	}
 	if h.app.section.kind != sectionMoney {
 		t.Fatal("the wallet row did not open the Money section")
 	}

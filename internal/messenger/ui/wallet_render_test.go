@@ -7,6 +7,8 @@ import (
 	"os"
 	"testing"
 
+	"gioui.org/layout"
+
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 )
@@ -17,7 +19,8 @@ import (
 //
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
-// when they did not come, and dark the home screen of a dark theme. The
+// when they did not come, navigation the sidebar
+// in All Chats and Money, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
 func TestRenderWallet(t *testing.T) {
@@ -35,6 +38,22 @@ func TestRenderWallet(t *testing.T) {
 			return path
 		}
 		return base + "-" + name + ".png"
+	}
+	if variant == "navigation" {
+		h := newWalletApp(t, image.Pt(105, 900))
+		a := h.app
+		l := a.catalog()
+		entries := navigationEntries(a.navigationSlots(menuSidebar), h.store.Folders(), h.store.Chats(), false, l)
+		draw := func(gtx layout.Context) {
+			a.sidebar.Layout(gtx, a.section, entries, a.dark(), l)
+		}
+		a.section = folderSection(0, false)
+		h.render(out("nav-all"), draw)
+		a.openNavigation(h.context(), section{kind: sectionMoney})
+		draw(h.context())
+		h.now = h.now.Add(tabSwitchDuration)
+		h.render(out("nav-money"), draw)
+		return
 	}
 	size := image.Pt(640, 900)
 	dark := variant == "dark"

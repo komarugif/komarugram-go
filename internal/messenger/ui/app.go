@@ -1283,9 +1283,6 @@ func (a *App) Update(gtx layout.Context) {
 		if ev.toggleTheme {
 			a.toggleTheme()
 		}
-		if ev.openWallet {
-			a.openWallet(gtx)
-		}
 		if ev.section != nil {
 			a.openNavigation(gtx, *ev.section)
 		}
@@ -1346,7 +1343,7 @@ func (a *App) withWalletEntry(entries []drawerEntry) []drawerEntry {
 	if a.walletConfig().Available {
 		return entries
 	}
-	return slices.DeleteFunc(entries, func(e drawerEntry) bool { return e.key.wallet })
+	return slices.DeleteFunc(entries, func(e drawerEntry) bool { return e.key.section.kind == sectionMoney })
 }
 
 // walletConfig reports whether Telegram Wallet is available for the account.
@@ -1383,8 +1380,6 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
 			a.toggleTheme()
-		} else if key.wallet {
-			a.openWallet(gtx)
 		} else {
 			a.openNavigation(gtx, key.section)
 		}
@@ -1399,6 +1394,10 @@ func (a *App) navigationSlots(menu string) []drawerEntry {
 
 // openNavigation keeps the current chat scope when picking a folder.
 func (a *App) openNavigation(gtx layout.Context, sec section) {
+	if sec.kind == sectionMoney {
+		a.openWallet(gtx)
+		return
+	}
 	if sec.kind == sectionAll || sec.kind == sectionFolder {
 		sec = folderSection(sec.folder, a.section.kind == sectionArchive)
 	}

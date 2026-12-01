@@ -80,7 +80,6 @@ func newSidebar() *sidebar {
 type sidebarEvents struct {
 	section     *section
 	toggleTheme bool
-	openWallet  bool
 }
 
 func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEvents {
@@ -93,9 +92,6 @@ func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEven
 		}
 		if e.key.theme {
 			return sidebarEvents{toggleTheme: true}
-		}
-		if e.key.wallet {
-			return sidebarEvents{openWallet: true}
 		}
 		sec := e.key.section
 		if sec.kind == sectionFolder && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == sec.folder }) {
@@ -138,9 +134,7 @@ func (s *sidebar) Layout(gtx layout.Context, current section, entries []drawerEn
 				title = l.T("nav.theme_light")
 			}
 		}
-		// The Wallet row is the Money section under its own menu id.
-		current := current.destination()
-		active := !e.key.theme && (e.key.section == current || e.key.wallet && current.kind == sectionMoney)
+		active := !e.key.theme && e.key.section == current.destination()
 		dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, active, e.unread)
 		if !e.key.theme && (e.key.section.kind == sectionAll || e.key.section.kind == sectionFolder) {
 			s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
