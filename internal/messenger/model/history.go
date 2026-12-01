@@ -39,6 +39,9 @@ const (
 	// MessageRound is a video message, the round one, which plays in the
 	// client with its sound, as a voice message does.
 	MessageRound
+	// MessageWidget is an HTML widget, Message.Widget; its text is its
+	// caption.
+	MessageWidget
 )
 
 // MaxMediaBytes is the most of a file the client reads into memory whole,
@@ -130,6 +133,8 @@ type Message struct {
 	Poll    *Poll       `json:",omitempty"`
 	// Todo is the message's checklist.
 	Todo *Todo `json:",omitempty"`
+	// Widget is the message's HTML widget, of a MessageWidget.
+	Widget *Widget `json:",omitempty"`
 	// Service is what a service message tells. Messages cached before
 	// it existed have none, and show as a service message only.
 	Service     *ServiceAction `json:",omitempty"`

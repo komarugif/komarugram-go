@@ -432,8 +432,9 @@ type bubblePart struct {
 	widget layout.Widget
 	// edge is set for media that come mediaInset from the bubble's edges,
 	// not as far as the rest of what it holds: a photo, a video or a GIF,
-	// or an album of them.
-	edge bool
+	// or an album of them. full is set for an edge part that comes to the
+	// bubble's edges themselves: an HTML widget, which fills its bubble.
+	edge, full bool
 	// row is the row of a caption of an album's member, whose text the
 	// part is: the message's own row for any other.
 	row *messageRow
@@ -512,6 +513,18 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	} else if msg.Media != nil {
 		parts = append(parts, bubblePart{kind: partMedia, edge: edgeMedia(msg.Kind), widget: func(gtx layout.Context) layout.Dimensions { return p.mediaLayout(gtx, r, *msg, l, animate) }}, bubbleGap(6))
 	}
+	if msg.Widget != nil {
+		if showsWidget(gtx, msg) {
+			parts = append(parts, bubblePart{kind: partMedia, edge: true, full: true, widget: func(gtx layout.Context) layout.Dimensions { return p.widgetLayout(gtx, r, msg, l) }}, bubbleGap(6))
+		} else {
+			// Unsupported media, with its caption, as a client without
+			// widgets shows it.
+			parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return widgetUnsupported(gtx, l) }))
+			if msg.Text != "" {
+				parts = append(parts, bubbleGap(4))
+			}
+		}
+	}
 	if msg.Poll != nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.pollLayout(gtx, msg, l) }))
 	}
@@ -544,7 +557,7 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 		parts = append(parts, bubblePart{kind: partText, widget: func(gtx layout.Context) layout.Dimensions { return p.richText(gtx, r, l, animate) }})
 		// The time may go on its last line; not while a bot streams it.
 		r.textLast = !msg.Streaming
-	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil {
+	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil && msg.Widget == nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
 			if msg.Kind == model.MessageService {
 				return label(gtx, p.serviceText(*msg, l), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
@@ -728,9 +741,16 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	for _, part := range parts {
 		media = media || part.kind == partMedia
 	}
-	// out is how far media go past the side of the rest; lift, how far
-	// media at the top go over it.
-	out := gtx.Dp(bubblePadSide) - gtx.Dp(mediaInset)
+	// inset is the space between the bubble's edges and media at them, out
+	// how far media go past the side of the rest; lift, how far media at
+	// the top go over it.
+	inset := gtx.Dp(mediaInset)
+	for _, part := range parts {
+		if part.full {
+			inset = 0
+		}
+	}
+	out := gtx.Dp(bubblePadSide) - inset
 	lift := 0
 	r.corners = tileCorners{}
 	for _, part := range parts {
@@ -738,9 +758,8 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			continue
 		}
 		if part.edge {
-			lift = gtx.Dp(bubblePadTop) - gtx.Dp(mediaInset)
+			lift = gtx.Dp(bubblePadTop) - inset
 			shape := shapeOf(gtx, join, m.Outgoing)
-			inset := gtx.Dp(mediaInset)
 			r.corners = tileCorners{nw: max(1, shape.nw-inset), ne: max(1, shape.ne-inset)}
 		}
 		break
@@ -763,7 +782,6 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 		// bottom corners are round as its, but over the comments bar.
 		if !p.showsComments(m) {
 			shape := shapeOf(gtx, join, m.Outgoing)
-			inset := gtx.Dp(mediaInset)
 			r.corners.se, r.corners.sw = max(1, shape.se-inset), max(1, shape.sw-inset)
 		}
 	}
@@ -890,7 +908,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 	if onMedia {
 		// The media end the bubble, mediaInset from its bottom as from its
 		// sides, the time on them.
-		return layout.Dimensions{Size: image.Pt(width, mediaBottom-(gtx.Dp(bubblePadBottom)-gtx.Dp(mediaInset)))}
+		return layout.Dimensions{Size: image.Pt(width, mediaBottom-(gtx.Dp(bubblePadBottom)-inset))}
 	}
 	width = max(width, footer.Size.X)
 	at := image.Pt(0, y+gtx.Dp(footerSpace))

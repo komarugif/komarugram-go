@@ -393,6 +393,7 @@ const (
 	partWide
 	partOwnText
 	partAlbum
+	partFull
 )
 
 // encode packs the profile into bytes for the cache: what it lacks is
@@ -447,7 +448,7 @@ func (p *rowProfile) encode() []byte {
 		for _, f := range []struct {
 			on   bool
 			flag int
-		}{{pp.edge, partEdge}, {pp.fit, partFit}, {pp.wide, partWide}, {pp.text != nil, partOwnText}, {pp.album != nil, partAlbum}} {
+		}{{pp.edge, partEdge}, {pp.fit, partFit}, {pp.wide, partWide}, {pp.text != nil, partOwnText}, {pp.album != nil, partAlbum}, {pp.full, partFull}} {
 			if f.on {
 				head |= f.flag
 			}
@@ -608,7 +609,7 @@ func decodeRowProfile(b []byte) (p rowProfile, ok bool, err error) {
 			pp := &bb.parts[i]
 			head := get()
 			pp.kind = bubblePartKind(head & 7)
-			pp.edge, pp.fit, pp.wide = head&partEdge != 0, head&partFit != 0, head&partWide != 0
+			pp.edge, pp.fit, pp.wide, pp.full = head&partEdge != 0, head&partFit != 0, head&partWide != 0, head&partFull != 0
 			switch {
 			case pp.kind == partSpace:
 				pp.size.Y = get()

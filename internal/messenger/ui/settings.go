@@ -270,6 +270,11 @@ type settingsPage struct {
 	pauseInactive         func() bool
 	setPauseInactive      func(bool)
 	pauseInactiveCheckbox *checkbox.Checkboxes[string]
+	// widgets and setWidgets read and switch whether HTML widgets are
+	// drawn; without them the checkbox is hidden.
+	widgets         func() bool
+	setWidgets      func(bool)
+	widgetsCheckbox *checkbox.Checkboxes[string]
 	// Compositor blur is independent of in-app animation and overlay blur.
 	windowBlur         func() bool
 	setWindowBlur      func(bool)
@@ -562,6 +567,11 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.neutralSurfacesCheckbox = checkbox.NewCheckboxes([]string{"neutral"}, nil, func(values []string) {
 		if p.setNeutralSurfaces != nil {
 			p.setNeutralSurfaces(slices.Contains(values, "neutral"))
+		}
+	})
+	p.widgetsCheckbox = checkbox.NewCheckboxes([]string{"widgets"}, nil, func(values []string) {
+		if p.setWidgets != nil {
+			p.setWidgets(slices.Contains(values, "widgets"))
 		}
 	})
 	p.pauseInactiveCheckbox = checkbox.NewCheckboxes([]string{"pause"}, nil, func(values []string) {
@@ -869,6 +879,17 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 	p.animations.Update(gtx)
 	if p.section == settingsPower && p.animationOptions != nil {
 		p.animationOptions.Update(gtx)
+	}
+	if p.widgets != nil {
+		// Another window may have changed the shared preference.
+		var want []string
+		if p.widgets() {
+			want = []string{"widgets"}
+		}
+		if !slices.Equal(p.widgetsCheckbox.GetValues(), want) {
+			p.widgetsCheckbox.SetValues(want)
+		}
+		p.widgetsCheckbox.Update(gtx)
 	}
 	if p.pauseInactive != nil {
 		// Another window may have changed the shared preference.
@@ -1548,6 +1569,11 @@ func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) l
 	if p.chats.available() {
 		cards = append(cards, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.chats.Layout(gtx, l) }), vspace(12))
 	}
+	if p.widgets != nil {
+		cards = append(cards, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.cardHeight("layoutChats-widgets").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.layoutWidgets(gtx, l) }, defaultCardPadding)
+		}), vspace(12))
+	}
 	if p.composerStyle != nil {
 		cards = append(cards, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return settingsChoiceCard(gtx, p.cardHeight("choice-composer"), l.T("settings.composer"), "", func(gtx layout.Context) layout.Dimensions {
@@ -1625,6 +1651,20 @@ func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) l
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, cards...)
+}
+
+// layoutWidgets draws the card of the switch of HTML widgets.
+func (p *settingsPage) layoutWidgets(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.widgetsCheckbox.Layout(gtx, map[string]string{"widgets": l.T("settings.widgets")})
+		}),
+		vspace(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("settings.widgets_hint"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+		}),
+	)
 }
 
 // layoutPauseInactive draws the card of the switch that pauses media

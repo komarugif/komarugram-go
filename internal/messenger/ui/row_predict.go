@@ -25,6 +25,7 @@ import (
 type partProfile struct {
 	kind   bubblePartKind
 	edge   bool
+	full   bool
 	size   image.Point
 	fit    bool
 	media  model.MessageKind
@@ -48,7 +49,7 @@ type replyProfile struct {
 // partProfile is part as bubbleBody laid it out size large, in a bubble
 // most wide.
 func (p *chatPage) partProfile(r *messageRow, part bubblePart, size image.Point, most int) partProfile {
-	pp := partProfile{kind: part.kind, edge: part.edge, size: size}
+	pp := partProfile{kind: part.kind, edge: part.edge, full: part.full, size: size}
 	switch part.kind {
 	case partMedia:
 		m := r.shown
@@ -114,15 +115,21 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 	// The bubble is as wide as the row lets it be, beside the avatar.
 	room := min(width-m.Dp(rowInsetLeft)-m.Dp(rowInsetRight), m.Dp(bubbleMaxWidth)) - b.slot
 	most := max(0, room-2*m.Dp(bubblePadSide))
-	out := m.Dp(bubblePadSide) - m.Dp(mediaInset)
 	parts := b.parts
+	inset := m.Dp(mediaInset)
+	for _, part := range parts {
+		if part.full {
+			inset = 0
+		}
+	}
+	out := m.Dp(bubblePadSide) - inset
 	lift := 0
 	for _, part := range parts {
 		if part.kind == partSpace {
 			continue
 		}
 		if part.edge {
-			lift = m.Dp(bubblePadTop) - m.Dp(mediaInset)
+			lift = m.Dp(bubblePadTop) - inset
 		}
 		break
 	}
@@ -284,7 +291,7 @@ func (p *rowProfile) predictShape(m unit.Metric, width int, shape *[]shapeBar) (
 	var body image.Point
 	switch {
 	case onMedia:
-		body = image.Pt(wide, mediaBottom-(m.Dp(bubblePadBottom)-m.Dp(mediaInset)))
+		body = image.Pt(wide, mediaBottom-(m.Dp(bubblePadBottom)-inset))
 	case onText:
 		body = image.Pt(max(wide, foot.X, lastRight+m.Dp(footerGap)+foot.X), y)
 	case onChips:

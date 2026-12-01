@@ -131,6 +131,8 @@ func renders() []render {
 		render{"media-dust", "TestRenderMediaDust", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-leaves", "TestRenderMessageLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-resize", "TestMessageRevisionAnimatesHeight", []string{"MESSAGE_RESIZE_PNG_DIR={out}/message-resize"}},
+		render{"widgets", "TestRenderWidgets", []string{"WIDGET_PNG_DIR={out}"}},
+		render{"widget-bubbles", "TestRenderWidgetBubbles", []string{"WIDGET_BUBBLE_PNG_DIR={out}"}},
 	)
 }
 

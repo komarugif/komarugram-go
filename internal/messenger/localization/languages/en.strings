@@ -1104,8 +1104,11 @@
 "history.story_from" = "Story from {user}";
 "history.to_end" = "To the end of the chat";
 "history.to_top" = "To the start of the chat";
+"history.unsupported" = "This message is not supported by this version of the app";
 "history.video" = "Video";
 "history.voice" = "Voice message";
+"history.widget_copied" = "Copied: %s";
+"history.widget_stopped" = "Widget stopped";
 "history.you" = "You";
 
 "info.about" = "Bio";
@@ -1581,6 +1584,7 @@
 "preview.videos" = "{count} videos";
 "preview.videos#one" = "{count} video";
 "preview.voice" = "Voice message";
+"preview.widget" = "Widget";
 
 "privacy.archive_mute" = "Archive and Mute";
 "privacy.archive_mute_local_body" = "Local Premium archives new incoming private chats from non-contacts and mutes their notifications on this device.";
@@ -2075,6 +2079,8 @@
 "settings.toasts_blur" = "Blur behind the toasts";
 "settings.visibility" = "Visibility";
 "settings.visibility_hint" = "Ghost mode, filters and deleted messages";
+"settings.widgets" = "Show HTML widgets";
+"settings.widgets_hint" = "Bots can send widgets: small pages that run inside the message, in a sandbox, with no network. Off, a widget shows as a message this version does not support.";
 "settings.window_blur" = "Blur behind the main window";
 "settings.viewer_blur" = "Blur behind the media viewer window";
 "settings.window_blur_compositor" = "Blur by the compositor";

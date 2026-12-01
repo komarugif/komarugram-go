@@ -81,6 +81,10 @@ type Global struct {
 	// Wayland, the graphics API and the Vulkan device; on Windows, the
 	// Direct3D 11 adapter.
 	Graphics Graphics `json:"graphics,omitzero"`
+	// Widgets draws the HTML widgets bots send in their bubbles; off, a
+	// widget's message shows as unsupported media with its caption, as a
+	// client without them shows it (docs/HTML_WIDGETS.md, "Security").
+	Widgets bool `json:"widgets"`
 	// SystemAccent takes the application's accent color from the system's,
 	// where the system has one, in place of the baseline scheme's.
 	SystemAccent bool `json:"system_accent,omitempty"`
@@ -839,6 +843,7 @@ func defaults() Global {
 		MiniAppStorage: miniapp.Shared,
 		PauseInactive:  true,
 		ChatArchive:    true,
+		Widgets:        true,
 		ComposerBlur:   true,
 		AudioVolume:    100,
 		WindowBlur:     true,
@@ -1158,6 +1163,11 @@ func (s *Store) DefaultVideoExternal() error {
 			g.VideoPlayer = "external"
 		}
 	})
+}
+
+// SetWidgets switches whether HTML widgets are drawn in their bubbles.
+func (s *Store) SetWidgets(on bool) error {
+	return s.change(func(g *Global) { g.Widgets = on })
 }
 
 // SetPauseInactive switches whether media animations stop while the window

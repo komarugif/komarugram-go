@@ -21,6 +21,7 @@ Russian; code, comments and docs are in English.
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
+| `cmd/widget-render` | Lays out an HTML widget with `pkg/litehtml`, its `.html` run by `pkg/widget` or its ops log replayed (the validated messages, as widget-sandbox's harness writes them), and writes the display list it paints (`docs/HTML_WIDGETS.md`) |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |
@@ -90,6 +91,9 @@ otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
 `SAVED_EMPTY_PNG`, `SHARED_PNG`, `REGISTRATION_OFFER_PNG`, `STORAGE_PNG_DIR`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`,
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
+`WIDGET_PNG_DIR` (HTML widgets painted, light and dark: widget-sandbox's conformance set
+beside its reference pictures when `KOMARUGRAM_WIDGET_JS` is set, and `testdata/widgets`),
+`WIDGET_BUBBLE_PNG_DIR` (the demo's widget messages in the history, light and dark, and with widgets off),
 `FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
 `docs/UI_COMPONENTS.md`). Run the one of the screen you changed, and look
 at the PNG. `KOMARUGRAM_FONT`, `KOMARUGRAM_FONT_EXTRA`,
@@ -121,6 +125,19 @@ and `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
 modules are not in this repository, and the client fetches them
 (`internal/messenger/wasmmodule`; the client also takes them as `.wasm.zst`,
 the tests as they are).
+`pkg/quickjs`'s test of Telegram's bundles reads them from
+`KOMARUGRAM_WIDGET_JS`, the `packages/desktop/WidgetJS` of
+[widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox), or
+from `tdesktop/Telegram/ThirdParty/widget-sandbox` when the clone in the
+root has it, and is skipped without them (`docs/HTML_WIDGETS.md`).
+`pkg/widget`'s tests read Telegram's shared fixtures and corpora from the
+same checkout, and skip without it; its bundles are embedded. On Windows
+clone it with `git -c core.autocrlf=false clone`: CRLF breaks the bundles'
+stamp and bytecode.
+`pkg/litehtml`'s test of a corpus reads ops logs (`*.ops.json`) from the
+directory `KOMARUGRAM_WIDGET_OPS` names, and is skipped without it;
+twidget's own C++ tests run under wazero from `pkg/litehtml/build/build.sh`
+with `TESTS=1`.
 
 ## Tests
 

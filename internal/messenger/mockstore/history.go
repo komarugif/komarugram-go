@@ -99,6 +99,12 @@ func (s *Store) History(chat int64) model.History {
 		m := &messages[len(messages)-1]
 		m.Poll, m.Todo, m.Outgoing = poll.Poll, poll.Todo, poll.Outgoing
 	}
+	// HTML widgets, drawn in their first state.
+	for _, w := range DemoWidgets() {
+		add(w.Text, w.Kind, nil, nil, nil)
+		m := &messages[len(messages)-1]
+		m.Widget, m.Outgoing = w.Widget, w.Outgoing
+	}
 
 	add(demoPhotoCaption, model.MessagePhoto, &model.MessageMedia{ID: "demo/photo", MIMEType: "image/png", Width: 640, Height: 360}, demoEntities(demoPhotoCaption, [][2]string{{"bold", "Изображение"}, {"italic", "кеша"}, {"spoiler", "сюрприз"}, {"emoji", "☀"}}), nil)
 	// A GIF, as Telegram keeps them: a silent MP4, assets/video.mp4, 720×1280.

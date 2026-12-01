@@ -1,0 +1,260 @@
+diff --git a/core/src/renderer.cpp b/core/src/renderer.cpp
+index 9cf051d..e775005 100644
+--- a/core/src/renderer.cpp
++++ b/core/src/renderer.cpp
+@@ -763,7 +763,9 @@ public:
+         cached_commands_ = 0;
+         doc_ = litehtml::document::createUpdatableFromString(html, this, master_css_);
+ #else
+-        doc_ = litehtml::document::createFromString(litehtml::estring(html), this, master_css_);
++        // The HTML is the renderer's own, serialised from the ops: UTF-8 as certain, so that litehtml
++        // never prescans it for a <meta> charset (which it aborts by an exception).
++        doc_ = litehtml::document::createFromString(litehtml::estring(html, litehtml::encoding::utf_8, litehtml::confidence::certain), this, master_css_);
+ #endif
+         if (!doc_) return true;
+         rendered_width_ = float(r_.width_);
+diff --git a/litehtml/src/encodings.cpp b/litehtml/src/encodings.cpp
+index 49eda27..43d319e 100644
+--- a/litehtml/src/encodings.cpp
++++ b/litehtml/src/encodings.cpp
+@@ -7879,36 +7879,36 @@ namespace litehtml
+         return index >= 1024;
+     }
+ 
+-    struct abort_prescan_exception : public std::exception
+-    {
+-        const char* what() const noexcept override
+-        {
+-            return "abort prescan";
+-        }
+-    };
+-
+-    void increment(int& index, const std::string& str)
++    // The prescan is aborted by a return, not an exception, so that the fork builds with
++    // -fno-exceptions (KomaruGram's WebAssembly build): increment says false where it threw, and
++    // every step returns at once with the abort.
++    bool increment(int& index, const std::string& str)
+     {
+         index++;
+-        if(index >= static_cast<int>(str.size()) || end_condition(index))
+-        {
+-            throw abort_prescan_exception(); // abort prescan
+-        }
++        return !(index >= static_cast<int>(str.size()) || end_condition(index));
+     }
+ 
++    // What prescan_get_attribute found: no attribute, one, or the end of the prescan.
++    enum prescan_attribute
++    {
++        prescan_no_attribute,
++        prescan_got_attribute,
++        prescan_aborted,
++    };
++
+     // https://html.spec.whatwg.org/multipage/parsing.html#concept-get-attributes-when-sniffing
+-    bool prescan_get_attribute(const std::string& str, inout int& index, out std::string& name, out std::string& value)
++    prescan_attribute prescan_get_attribute(const std::string& str, inout int& index, out std::string& name, out std::string& value)
+     {
+         // 1.
+         while(is_whitespace(str[index]) || str[index] == '/')
+         {
+-            increment(index, str);
++            if(!increment(index, str)) return prescan_aborted;
+         }
+ 
+         // 2.
+         if(str[index] == '>')
+         {
+-            return false;
++            return prescan_no_attribute;
+         }
+ 
+         // 3.
+@@ -7918,44 +7918,44 @@ namespace litehtml
+     step_4:
+         if(str[index] == '=' && name != "")
+         {
+-            increment(index, str);
++            if(!increment(index, str)) return prescan_aborted;
+             goto process_value;
+         } else if(is_whitespace(str[index]))
+         {
+             goto spaces;
+         } else if(str[index] == '/' || str[index] == '>')
+         {
+-            return true;
++            return prescan_got_attribute;
+         } else // A..Z or anything else
+         {
+             name += static_cast<char>(lowcase(str[index]));
+         }
+ 
+         // 5.
+-        increment(index, str);
++        if(!increment(index, str)) return prescan_aborted;
+         goto step_4;
+ 
+         // 6.
+     spaces:
+         while(is_whitespace(str[index]))
+         {
+-            increment(index, str);
++            if(!increment(index, str)) return prescan_aborted;
+         }
+ 
+         // 7.
+         if(str[index] != '=')
+         {
+-            return true;
++            return prescan_got_attribute;
+         }
+ 
+         // 8.
+-        increment(index, str); // skip '='
++        if(!increment(index, str)) return prescan_aborted; // skip '='
+ 
+         // 9.
+     process_value:
+         while(is_whitespace(str[index]))
+         {
+-            increment(index, str);
++            if(!increment(index, str)) return prescan_aborted;
+         }
+ 
+         // 10.
+@@ -7966,13 +7966,13 @@ namespace litehtml
+ 
+             // 2.
+         quote_loop:
+-            increment(index, str);
++            if(!increment(index, str)) return prescan_aborted;
+ 
+             // 3.
+             if(str[index] == b)
+             {
+-                increment(index, str);
+-                return true;
++                if(!increment(index, str)) return prescan_aborted;
++                return prescan_got_attribute;
+             }
+ 
+             // 4,5.
+@@ -7983,7 +7983,7 @@ namespace litehtml
+             goto quote_loop;
+         } else if(str[index] == '>')
+         {
+-            return true;
++            return prescan_got_attribute;
+         } else // A..Z or anything else
+         {
+             value += static_cast<char>(lowcase(str[index]));
+@@ -7993,19 +7993,19 @@ namespace litehtml
+     step_11:
+         if(is_whitespace(str[index]) || str[index] == '>')
+         {
+-            return true;
++            return prescan_got_attribute;
+         } else // A..Z or anything else
+         {
+             value += static_cast<char>(lowcase(str[index]));
+         }
+ 
+         // 12.
+-        increment(index, str);
++        if(!increment(index, str)) return prescan_aborted;
+         goto step_11;
+     }
+ 
+     // https://html.spec.whatwg.org/multipage/parsing.html#prescan-a-byte-stream-to-determine-its-encoding
+-    encoding prescan_a_byte_stream_to_determine_its_encoding(const std::string& str)
++    encoding prescan_a_byte_stream_to_determine_its_encoding(const std::string& str, out bool& aborted)
+     {
+         // 1. Let fallback encoding be null. - bogus, never used
+         // 2. Let position be a pointer to a byte in the input byte stream, initially pointing at the first byte.
+@@ -8028,7 +8028,8 @@ namespace litehtml
+             index = static_cast<int>(str.find("-->", index));
+             if(index == -1 || end_condition(index))
+             {
+-                throw abort_prescan_exception(); // abort prescan
++                aborted = true; // abort prescan
++                return encoding::null;
+             }
+             index += 2; // not 3 because it will be incremented one more time in step 5 (next_byte)
+         } else if(match_i(str, index, "<meta") && (is_whitespace(str[index + 5]) || str[index + 5] == '/'))
+@@ -8046,7 +8047,13 @@ namespace litehtml
+             // 6.
+         attributes:
+             std::string attr_name, attr_value;
+-            if(!prescan_get_attribute(str, index, attr_name, attr_value))
++            prescan_attribute got = prescan_get_attribute(str, index, attr_name, attr_value);
++            if(got == prescan_aborted)
++            {
++                aborted = true;
++                return encoding::null;
++            }
++            if(got == prescan_no_attribute)
+             {
+                 goto processing;
+             }
+@@ -8123,27 +8130,39 @@ namespace litehtml
+             index = static_cast<int>(str.find_first_of(" \t\r\n\f>", index));
+             if(index == -1 || end_condition(index))
+             {
+-                throw abort_prescan_exception(); // abort prescan
++                aborted = true; // abort prescan
++                return encoding::null;
+             }
+ 
+             // 2.
+             std::string tmp;
+-            while(prescan_get_attribute(str, index, tmp, tmp))
++            prescan_attribute got;
++            while((got = prescan_get_attribute(str, index, tmp, tmp)) == prescan_got_attribute)
+             {
+             }
++            if(got == prescan_aborted)
++            {
++                aborted = true;
++                return encoding::null;
++            }
+             goto next_byte;
+         } else if(str[index] == '<' && is_one_of(str[index + 1], '!', '/', '?'))
+         {
+             index = static_cast<int>(str.find('>', index));
+             if(index == -1 || end_condition(index))
+             {
+-                throw abort_prescan_exception(); // abort prescan
++                aborted = true; // abort prescan
++                return encoding::null;
+             }
+         }
+ 
+         // 5.
+     next_byte:
+-        increment(index, str);
++        if(!increment(index, str))
++        {
++            aborted = true;
++            return encoding::null;
++        }
+         goto loop;
+     }
+ 
+@@ -8246,14 +8265,9 @@ namespace litehtml
+     // https://html.spec.whatwg.org/multipage/parsing.html#prescan-a-byte-stream-to-determine-its-encoding
+     encoding prescan_for_encoding(const std::string& str)
+     {
+-        try
+-        {
+-            return prescan_a_byte_stream_to_determine_its_encoding(str);
+-        }
+-        catch(abort_prescan_exception&)
+-        {
+-            return get_xml_encoding(str);
+-        }
++        bool     aborted  = false;
++        encoding encoding = prescan_a_byte_stream_to_determine_its_encoding(str, aborted);
++        return aborted ? get_xml_encoding(str) : encoding;
+     }
+ 
+     // https://html.spec.whatwg.org/multipage/parsing.html#encoding-sniffing-algorithm

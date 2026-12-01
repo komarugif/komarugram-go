@@ -339,6 +339,38 @@ menus that read them after open at the previous press when a click comes
 in one frame. Formatted dates are written in the reader's language when
 the row is made (`messageRuns`), and again when a relative one changes.
 
+### HTML widgets (`widget_paint.go`, `widget_backend.go`)
+
+A bot's HTML widget (`docs/HTML_WIDGETS.md`) is laid out by `pkg/litehtml`
+and drawn by `widgetPainter` from the renderer's display list, into the
+ops it is given, at a scale and clipped to the widget; a bubble keeps what
+it recorded while the list is the same. `widgetBackend` is the renderer's
+`litehtml.Backend`: fonts and text widths from `defaults.NewShaper`, the
+shaper a theme makes, so that a widget's text is the client's fonts and
+emoji, and the window's shaper draws it where twidget laid it out; `data:`
+pictures decoded as a stranger's picture is (at most 1024²). What Gio
+lacks is drawn on the CPU and kept (`widget_raster.go`: gradients, box
+shadows, even-odd fills of paths that cross themselves); what blurs is
+drawn off the frame and blurred on the CPU (`widget_offscreen.go`), the
+painter's `invalidate` called when it is ready. `blendFix` makes Gio blend
+a translucent colour as a browser does over the bubble's colour.
+`WIDGET_PNG_DIR` renders widget-sandbox's conformance set beside its
+reference pictures, and the widgets of `testdata/widgets`.
+
+In the history (`history_widget.go`) a widget is a part of its bubble that
+fills it to its edges (`bubblePart.full`), clipped by its corners, the time
+on its plate over its bottom corner where it ends the bubble, told to the
+widget as its content safe area. Its row keeps a `widgetView`: the first
+state of its page, booted on a goroutine of its own (at most
+`maxWidgetBoots` at once, never while the history measures rows off
+screen) for a `widgetSpec` (width, theme, the bubble's 15 colours and
+tokens, text size, safe area), then its instances closed; a row laid out
+for another spec boots it anew. Until then the placeholder, as high as the
+height the widget settled at last (`model.Widget.Settled`, kept by the
+cache) or `widgetPlaceholderHeight`. `withWidgets` carries the settings'
+switch: off, the message is unsupported media with its caption.
+`WIDGET_BUBBLE_PNG_DIR` renders the demo's widget messages.
+
 ### Height transitions (`height.go`)
 
 A view owns a `heightTransition`. `Value` moves from the displayed height
@@ -1242,7 +1274,7 @@ new piece sits next to its neighbours.
   and emoji pack states; `TestRenderMessageMenu`, the message menu over a
   reply, with a floating and a classic composer. They are skipped unless their
   variable (`COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
-  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
+  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`, `WIDGET_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`
   with `COMPOSER_PNG` shows the picker's recommendations; `COMPOSER_VIEW=voice`,

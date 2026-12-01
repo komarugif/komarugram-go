@@ -1,0 +1,22 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; color: var(--tg-theme-text-color); }
+.card { padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); }
+h3 { margin: 0 0 2px; font-size: 17px; }
+.hint { color: var(--tg-theme-hint-color); font-size: 13px; }
+.days { display: flex; gap: 8px; margin: 10px 0; }
+.day { flex: 1; padding: 8px 0; border-radius: 10px; background: var(--tg-theme-secondary-bg-color); text-align: center; font-size: 14px; }
+.day b { display: block; font-size: 18px; }
+.bar { height: 8px; border-radius: 4px; background: var(--tg-theme-secondary-bg-color); overflow: hidden; margin: 4px 0 10px; }
+.bar div { height: 100%; width: 64%; background: var(--tg-theme-button-color); }
+button { width: 100%; }
+</style></head><body><div class="card">
+<h3>Погода</h3>
+<div class="hint" id="when"></div>
+<div class="days"><div class="day">Пн<b>☀️ 21°</b></div><div class="day">Вт<b>🌤 18°</b></div><div class="day">Ср<b>🌧 15°</b></div></div>
+<div class="hint">Влажность 64%</div>
+<div class="bar"><div></div></div>
+<button>Обновить</button>
+</div>
+<script>document.getElementById('when').textContent = 'Обновлено скриптом виджета';</script>
+</body></html>

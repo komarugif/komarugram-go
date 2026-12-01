@@ -2,6 +2,10 @@
 package ui
 
 import (
+	"io"
+	"strings"
+
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -71,6 +75,8 @@ func (p *chatPage) selectionShortcutEvents(gtx layout.Context, l localization.Ca
 		case "history.copy":
 			if p.activeText != nil {
 				copySelection(gtx, p.activeText)
+			} else if text := p.widgetSelection(); text != "" {
+				gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
 			}
 		case "history.select_all":
 			if r := p.activeText; r != nil {
