@@ -55,6 +55,10 @@ type drawerEntry struct {
 	unread int
 }
 
+func (e drawerEntry) active(current section) bool {
+	return !e.key.theme && e.key.section == current.destination()
+}
+
 func newDrawer() *drawer {
 	return &drawer{
 		list: scroll.List{List: layout.List{Axis: layout.Vertical}},
@@ -189,9 +193,8 @@ func (d *drawer) Layout(gtx layout.Context, entries []drawerEntry, current secti
 	offset(listGtx, image.Pt(0, headerHeight), func(gtx layout.Context) layout.Dimensions {
 		return d.list.Layout(gtx, len(entries), func(gtx layout.Context, i int) layout.Dimensions {
 			e := entries[i]
-			active := !e.key.theme && e.key.section == current.destination()
 			return layout.Inset{Left: 8, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return d.row(e.key).Layout(gtx, e, active)
+				return d.row(e.key).Layout(gtx, e, e.active(current))
 			})
 		})
 	})

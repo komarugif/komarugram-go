@@ -1392,7 +1392,6 @@
 "menus.chat_info" = "Информация о чате";
 "menus.chat_row" = "Меню чата в списке";
 "menus.date" = "Меню даты";
-"menus.drawer" = "Выдвижное боковое меню";
 "menus.emoji_packs" = "Наборы эмодзи сообщения";
 "menus.hidden" = "Скрыто";
 "menus.hide" = "Скрыть пункт";
@@ -1426,6 +1425,7 @@
 "nav.archive" = "Архив чатов";
 "nav.downloads" = "Загрузки";
 "nav.menu" = "Меню";
+"nav.more" = "Больше";
 "nav.profile" = "Профиль";
 "nav.saved" = "Избранное";
 "nav.wallet" = "Деньги";

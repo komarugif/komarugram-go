@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"image"
+
 	"gio-mw/token"
 	"gio-mw/wdk"
 
@@ -130,6 +132,7 @@ var (
 	iconReacted       = wdk.RequireIconWidget(icons.ActionFavoriteBorder)
 	iconLiked         = wdk.RequireIconWidget(icons.ActionFavorite)
 	iconMore          = wdk.RequireIconWidget(icons.NavigationMoreVert)
+	iconMoreHoriz     = wdk.RequireIconWidget(icons.NavigationMoreHoriz)
 	iconDownload      = wdk.RequireIconWidget(icons.FileFileDownload)
 
 	// The actions of a channel's bottom bar.
@@ -207,7 +210,11 @@ func iconQRCode(gtx layout.Context, c token.MatColor) layout.Dimensions {
 // iconWallet is Telegram Desktop's Money / Wallet menu icon: an outlined
 // diamond with a four-point sparkle inside, drawn on the 24x24 icon grid.
 func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
-	side := min(gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+	side := gtx.Constraints.Min.X
+	if side == 0 {
+		side = gtx.Dp(24)
+	}
+	side = min(side, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
 	u := float32(side) / 24
 	pt := func(x, y float32) f32.Point { return f32.Pt(x*u, y*u) }
 
@@ -239,5 +246,5 @@ func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
 	star.Close()
 	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: star.End()}.Op())
 
-	return layout.Dimensions{Size: gtx.Constraints.Max}
+	return layout.Dimensions{Size: image.Pt(side, side)}
 }

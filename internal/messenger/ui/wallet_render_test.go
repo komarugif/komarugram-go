@@ -5,6 +5,7 @@ package ui
 import (
 	"image"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ import (
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
 // when they did not come, phrase the demo recovery phrase, private the covered wallet, navigation the sidebar
-// in All Chats and Money, and dark the home screen of a dark theme. The
+// in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
 func TestRenderWallet(t *testing.T) {
@@ -47,19 +48,112 @@ func TestRenderWallet(t *testing.T) {
 		return base + "-" + name + ".png"
 	}
 	if variant == "navigation" {
-		h := newWalletApp(t, image.Pt(105, 900))
+		h := newWalletApp(t, image.Pt(1100, 850))
 		a := h.app
-		l := a.catalog()
-		entries := navigationEntries(a.navigationSlots(menuSidebar), h.store.Folders(), h.store.Chats(), false, l)
+		a.window.Motion.SetMode(powersave.ModeOff)
+		var router input.Router
 		draw := func(gtx layout.Context) {
-			a.sidebar.Layout(gtx, a.section, entries, a.dark(), l)
+			gtx.Source = router.Source()
+			a.window.Motion.Frame(gtx)
+			a.Update(gtx)
+			a.Layout(gtx)
+			router.Frame(gtx.Ops)
 		}
 		a.section = folderSection(0, false)
 		h.render(out("nav-all"), draw)
-		a.openNavigation(h.context(), section{kind: sectionMoney})
+		folders := h.store.Folders()
+		if len(a.sidebar.shown) != len(folders)+3 {
+			t.Fatalf("sidebar has %d rows, want %d folders and three other rows", len(a.sidebar.shown), len(folders))
+		}
+		for i, folder := range folders {
+			if e := a.sidebar.shown[i]; e.folder == nil || e.folder.ID != folder.ID {
+				t.Fatalf("sidebar is missing folder %d at row %d", folder.ID, i)
+			}
+		}
+		checkOrder := func(entries []drawerEntry, want ...string) {
+			t.Helper()
+			got := make([]string, 0, len(entries))
+			for _, e := range entries {
+				got = append(got, navigationID(e))
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("navigation order %v, want %v", got, want)
+			}
+		}
+		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "saved")
+		checkOrder(a.sidebar.overflow, "wallet", "downloads", "settings", "theme")
+		a.sidebar.more.click.Click()
+		h.render(out("nav-more"), draw)
+		l := a.catalog()
+		money := walletButtons(router.AppendSemantics(nil), l.T("nav.wallet"))
+		if !a.sidebar.moreOpen || len(money) != 1 {
+			t.Fatal("Money is missing from More")
+		}
+		bounds := money[0].Desc.Bounds
+		at := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
 		draw(h.context())
-		h.now = h.now.Add(tabSwitchDuration)
+		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
 		h.render(out("nav-money"), draw)
+		if a.section.kind != sectionMoney || a.sidebar.moreOpen {
+			t.Fatal("selecting Money did not navigate and close More")
+		}
+		a.sidebar.more.click.Click()
+		h.render(out("nav-more-money"), draw)
+		menus := preferences.Menus{
+			menuSidebar: {
+				Order:  []string{"downloads", "settings", preferences.FolderMenuItem, "wallet", "profile"},
+				Hidden: []string{"downloads"},
+			},
+		}
+		if err := h.prefs.SetMenus(menus); err != nil {
+			t.Fatal(err)
+		}
+		h.render(out("nav-custom"), draw)
+		checkOrder(a.sidebar.shown[:2], "settings", preferences.FolderMenuItem)
+		checkOrder(a.sidebar.shown[1+len(folders):], "wallet", "profile")
+		checkOrder(a.sidebar.overflow, "search", "saved", "theme")
+
+		h.size.X = 780
+		a.openSection(h.context(), folderSection(0, false))
+		draw(h.context())
+		if !a.compact {
+			t.Fatal("expected compact navigation")
+		}
+		a.drawer.open(a.overlay, a.layoutDrawer)
+		renderDrawer := func(name string, keys ...string) {
+			t.Helper()
+			h.render(out(name), draw)
+			rows := make(map[string]int)
+			var collect func([]input.SemanticNode)
+			collect = func(nodes []input.SemanticNode) {
+				for _, node := range nodes {
+					rows[node.Desc.Label] = node.Desc.Bounds.Min.Y
+					collect(node.Children)
+				}
+			}
+			collect(router.AppendSemantics(nil))
+			if _, visible := rows[l.T("nav.downloads")]; visible {
+				t.Fatal("drawer shows Downloads hidden in the shared settings")
+			}
+			last := -1
+			for _, key := range keys {
+				if y, ok := rows[l.T(key)]; !ok || y <= last {
+					t.Fatalf("%s: expected rows in order %v, %s at %d after %d", name, keys, key, y, last)
+				} else {
+					last = y
+				}
+			}
+		}
+		renderDrawer("nav-drawer-shared", "nav.settings", "nav.wallet", "nav.profile")
+		menus[menuSidebar] = preferences.MenuLayout{
+			Order:  []string{"downloads", "profile", "settings", "wallet"},
+			Hidden: []string{"downloads"},
+		}
+		if err := h.prefs.SetMenus(menus); err != nil {
+			t.Fatal(err)
+		}
+		renderDrawer("nav-drawer-reordered", "nav.profile", "nav.settings", "nav.wallet")
 		return
 	}
 	size := image.Pt(640, 900)

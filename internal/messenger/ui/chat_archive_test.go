@@ -30,7 +30,7 @@ func TestChatArchive(t *testing.T) {
 		compact bool
 	}{
 		{"sidebar", image.Pt(1150, 850), false},
-		{"compact", image.Pt(900, 650), true},
+		{"compact", image.Pt(650, 650), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFolderMenuFixture(t, tc.name, tc.size)
@@ -99,10 +99,8 @@ func TestChatArchive(t *testing.T) {
 			if !a.chatArchiveEnabled() {
 				t.Fatal("switch did not enable the archive")
 			}
-			for _, menu := range []string{menuSidebar, menuDrawer} {
-				if slices.ContainsFunc(a.navigationSlots(menu), func(e drawerEntry) bool { return e.key.section.kind == sectionArchive }) {
-					t.Fatalf("archive is still in %s", menu)
-				}
+			if slices.ContainsFunc(a.navigationSlots(), func(e drawerEntry) bool { return e.key.section.kind == sectionArchive }) {
+				t.Fatal("archive is still in navigation")
 			}
 			a.openSection(*f.gtx, section{kind: sectionAll})
 			f.frame()

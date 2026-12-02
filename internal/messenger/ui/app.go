@@ -1388,7 +1388,7 @@ func (a *App) openWallet(gtx layout.Context) {
 
 // layoutDrawer is the content of the drawer overlay item.
 func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
-	slots := a.navigationSlots(menuDrawer)
+	slots := a.navigationSlots()
 	entries := navigationEntries(slots, a.store.Folders(), a.folderDialogs(), a.section.kind == sectionArchive, a.catalog())
 	entries = a.withWalletEntry(entries)
 	if key, ok := a.drawer.Update(gtx, entries); ok {
@@ -1402,8 +1402,8 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	return a.drawer.Layout(gtx, entries, a.section, a.store.Me(), a.layoutAvatar, a.private())
 }
 
-func (a *App) navigationSlots(menu string) []drawerEntry {
-	return arrangeMenu(a.menuPrefs, menu, navigationSlots(a.dark(), a.catalog()), navigationID)
+func (a *App) navigationSlots() []drawerEntry {
+	return arrangeMenu(a.menuPrefs, menuSidebar, navigationSlots(a.dark(), a.catalog()), navigationID)
 }
 
 // openNavigation keeps the current chat scope when picking a folder.
@@ -1754,17 +1754,19 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.compact = toDp(size.X) < sidebarWidth+listMinWidth+pageMinWidth
 	x := 0
 	if !a.compact {
-		slots := a.navigationSlots(menuSidebar)
+		slots := a.navigationSlots()
 		entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
-		entries = a.withWalletEntry(entries)
-		rows := len(entries)
-		a.compact = toDp(size.Y) < sidebarNeededHeight(rows)
+		shown, overflow := splitSidebarEntries(a.withWalletEntry(entries))
+		a.compact = toDp(size.Y) < sidebarNeededHeight(len(shown), len(overflow) > 0)
 		if !a.compact {
 			column(0, 0, sidebarPx, size.Y, func(gtx layout.Context) layout.Dimensions {
-				return a.sidebar.Layout(gtx, a.section, entries, a.dark(), a.catalog())
+				return a.sidebar.Layout(gtx, a.section, shown, overflow, a.dark(), a.catalog())
 			})
 			x = sidebarPx
 		}
+	}
+	if a.compact {
+		a.sidebar.shown, a.sidebar.overflow = nil, nil
 	}
 
 	var listAt image.Point
@@ -1840,6 +1842,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.section.showsChats() {
 		a.chats.layoutMenu(gtx, listAt, menuBackdrop, a.catalog())
 	}
+	a.sidebar.layoutMore(gtx, a.section, menuBackdrop)
 	a.folderMenu.layout(gtx, menuBackdrop, a.catalog())
 	a.sharedFolders.layout(gtx, a, a.catalog())
 	a.drop.layout(gtx, a.catalog())

@@ -451,6 +451,7 @@
 
 "nav.archive" = "lng_archived_name";
 "nav.downloads" = "lng_downloads_section";
+"nav.more" = "lng_profile_action_short_more";
 "nav.saved" = "lng_saved_messages";
 "nav.wallet" = "lng_wallet_menu";
 

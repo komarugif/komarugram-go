@@ -853,7 +853,13 @@ func OpenPath(path string) (*Store, error) {
 	if data.Version != version {
 		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
-	data.Global.Menus.migrateFolderItems()
+	data.Global.Menus.migrateNavigation()
+	if !settingsAccessible(data.Global) {
+		// The separate drawer may have been the last way to open Settings.
+		menu := data.Global.Menus[NavigationMenu]
+		menu.Hidden = slices.DeleteFunc(menu.Hidden, func(id string) bool { return id == "settings" })
+		data.Global.Menus[NavigationMenu] = menu
+	}
 	if err := validate(data.Global); err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
@@ -899,12 +905,16 @@ func Memory() *Store {
 
 var ErrSettingsAccess = errors.New("keep a menu entry or shortcut for settings")
 
+func settingsAccessible(g Global) bool {
+	command, _ := shortcuts.Find("app.settings")
+	return len(g.Shortcuts.For(command)) > 0 || !slices.Contains(g.Menus[NavigationMenu].Hidden, "settings")
+}
+
 func validate(g Global) error {
 	if err := shortcuts.ValidateBindings(g.Shortcuts); err != nil {
 		return err
 	}
-	command, _ := shortcuts.Find("app.settings")
-	if len(g.Shortcuts.For(command)) == 0 && slices.Contains(g.Menus["sidebar"].Hidden, "settings") && slices.Contains(g.Menus["drawer"].Hidden, "settings") {
+	if !settingsAccessible(g) {
 		return ErrSettingsAccess
 	}
 	if g.Theme < ThemeAuto || g.Theme > ThemeDark {

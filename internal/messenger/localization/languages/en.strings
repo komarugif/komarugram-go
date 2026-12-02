@@ -1332,7 +1332,6 @@
 "menus.chat_info" = "Chat information";
 "menus.chat_row" = "Chat list menu";
 "menus.date" = "Date menu";
-"menus.drawer" = "Navigation drawer";
 "menus.emoji_packs" = "Message emoji packs";
 "menus.hidden" = "Hidden";
 "menus.hide" = "Hide item";
@@ -1366,6 +1365,7 @@
 "nav.archive" = "Archived chats";
 "nav.downloads" = "Downloads";
 "nav.menu" = "Menu";
+"nav.more" = "More";
 "nav.profile" = "Profile";
 "nav.saved" = "Saved";
 "nav.wallet" = "Money";

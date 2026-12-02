@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	menuSidebar    = "sidebar"
-	menuDrawer     = "drawer"
+	menuSidebar    = preferences.NavigationMenu
 	menuMessage    = "message"
 	menuChatRow    = "chat_row"
 	menuChatHeader = "chat_header"
@@ -107,7 +106,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 	for _, e := range navigationSlots(false, l) {
 		nav = append(nav, menuChoice{navigationID(e), e.title, e.icon})
 	}
-	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}, {menuDrawer, l.T("menus.drawer"), nav}}
+	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}}
 	p := &chatPage{}
 	message := menuCatalog{menuMessage, l.T("menus.message"), nil}
 	seen := map[string]bool{}

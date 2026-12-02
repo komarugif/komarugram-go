@@ -1347,13 +1347,13 @@ list, which remains visible after the dialog is removed.
 
 ### Menu customization
 
-Settings → Menu item order uses `menuSettings`, with separate cards for the sidebar,
-navigation drawer, message menu, chat list, chat header, attachments, recent
+Settings → Menu item order uses `menuSettings`, with one card for the sidebar and
+its navigation drawer, and separate cards for the message menu, chat list, chat header, attachments, recent
 searches, sticker sets, phone numbers, bank cards and dates. Conditional pairs
 (pin/unpin, forward/forward selected, delete/delete selected, copy text/selection,
 select/clear selection) share a user-facing slot. Bank-provided links share one
-slot while retaining their server order. Each navigation menu has one Chat Folders
-slot. Moving or hiding it affects the entire group, including All chats. The
+slot while retaining their server order. The shared navigation menu has one Chat
+Folders slot. Moving or hiding it affects the entire group, including All chats. The
 folders within it follow the active account's order from Settings → Chat Folders.
 
 The grabbed row follows the pointer above its neighbors, which slide into the
@@ -1362,9 +1362,11 @@ discards the preview. Motion follows the global animation/power-saving setting.
 Labels and icons share the vertical center of the row. The right
 `ContentRemoveCircleOutline` / `ContentRemoveCircle` button hides or restores a row, which remains in the settings. Reset affects
 only that menu. `Ctrl+,` (`⌘,` on macOS) opens settings even if its menu entry is
-hidden. The sidebar anchors only the trailing group of utility buttons; any
-button can be dragged above or below chat folders. The compact drawer has its
-own layout.
+hidden. The sidebar shows the expanded Chat Folders group and the first three
+other visible entries, in the configured order. The entries after the folder
+group sit together at the bottom, above More when it is present. More opens
+any remaining entries in order and has no slot in Menu item order. The compact
+drawer shows all visible entries in the same configured order.
 
 `SETTINGS_SECTION=menus SETTINGS_PNG=/tmp/menus.png go test
 ./internal/messenger/ui -run TestRenderSettingsAccounts` renders every menu card;
