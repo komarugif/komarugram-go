@@ -2387,7 +2387,10 @@
 "wallet.phrase_unavailable" = "Showing the recovery phrase on this device requires an accessible encrypted Telegram backup.";
 "wallet.phrase_warning" = "Anyone with your recovery phrase can access your funds. Make sure nobody can see your screen before you show it.";
 "wallet.provisioning" = "Setting up your wallet…";
+"wallet.receive_about" = "Share your address or QR code to receive GRAM.";
+"wallet.receive_copy_address" = "Copy address";
 "wallet.receive_copy_hint" = "Click to copy address";
+"wallet.receive_copy_qr" = "Copy QR code";
 "wallet.row_collectible_in" = "Incoming collectible";
 "wallet.row_collectible_out" = "Outgoing collectible";
 "wallet.row_failed" = "Failed";

@@ -27,7 +27,8 @@ import (
 // WALLET_SECTION=hover draws the card following the mouse and settling after it leaves.
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
-// when they did not come, phrase the demo recovery phrase, private the covered wallet, navigation the sidebar
+// when they did not come, receive the deposit address and QR code, phrase the
+// demo recovery phrase, private the covered wallet, navigation the sidebar
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
@@ -222,6 +223,10 @@ func TestRenderWallet(t *testing.T) {
 		return
 	case "collectibles":
 		p.active = walletTabCollectibles
+	case "receive":
+		r, nodes := h.page()
+		h.click(r, nodes, h.app.catalog().T("wallet.add_funds"))
+		waitFor(t, "the receive dialog to enter", func() { h.frame(nil) }, p.receive.modal.Entered)
 	case "keys":
 		p.screen = walletScreenKeys
 	case "explorers", "explorer-help":

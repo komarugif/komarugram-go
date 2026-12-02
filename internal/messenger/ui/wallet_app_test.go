@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"image"
 	"image/color"
@@ -17,6 +18,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -90,7 +92,7 @@ func (h *walletApp) draw(gtx layout.Context) {
 	// The root surface, which sections drawn by exp widgets read.
 	exp.Background(gtx)
 	withEffects(gtx, &a.effects, true)
-	a.wallet.Update(gtx, l)
+	a.wallet.Update(gtx, l, a.private())
 	a.wallet.Layout(gtx, l, a.private())
 	a.images.EndFrame()
 }
@@ -270,6 +272,55 @@ func TestWalletCardActions(t *testing.T) {
 				t.Fatalf("copied address with visual privacy %t = %q", private, value)
 			}
 		}
+	}
+}
+
+func TestWalletReceive(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	open := func() {
+		t.Helper()
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.add_funds"))
+		waitFor(t, "the receive dialog to enter", func() { h.frame(nil) }, p.receive.modal.Entered)
+	}
+	open()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.receive_copy_address"))
+	if typ, value, ok := r.WriteClipboard(); !ok || typ != clipboard.TypeText || string(value) != h.store.WalletAccount().Address {
+		t.Fatalf("copied address = %q (%s)", value, typ)
+	}
+	h.click(r, nodes, l.T("wallet.receive_copy_qr"))
+	if typ, value, ok := r.WriteClipboard(); !ok || typ != "image/png" {
+		t.Fatalf("copied QR type = %q, present = %t", typ, ok)
+	} else if _, err := png.DecodeConfig(bytes.NewReader(value)); err != nil {
+		t.Fatalf("copied QR is not a PNG: %v", err)
+	}
+	h.click(r, nodes, l.T("viewer.close"))
+	waitFor(t, "the receive dialog to close", func() { h.frame(nil) }, func() bool {
+		return !p.receive.modal.Shown()
+	})
+
+	open()
+	if err := h.prefs.SetVisualPrivacy(true); err != nil {
+		t.Fatal(err)
+	}
+	_, nodes = h.page()
+	if p.receive.modal.Shown() || len(walletButtons(nodes, l.T("wallet.add_funds"))) != 0 {
+		t.Fatal("visual privacy left the receive dialog or its trigger active")
+	}
+	if err := h.prefs.SetVisualPrivacy(false); err != nil {
+		t.Fatal(err)
+	}
+
+	open()
+	account := h.store.WalletAccount()
+	account.Address = ""
+	p.source = walletAccountOverride{WalletSection: h.store, account: account}
+	h.frame(nil)
+	if p.receive.modal.Shown() {
+		t.Fatal("the dialog stayed open after the receiving address became unavailable")
 	}
 }
 

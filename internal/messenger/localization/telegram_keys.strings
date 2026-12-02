@@ -854,6 +854,7 @@
 "wallet.keys_title" = "lng_wallet_keys_title";
 "wallet.phrase_intro_title" = "lng_wallet_phrase_intro_title";
 "wallet.provisioning" = "lng_wallet_provisioning";
+"wallet.receive_about" = "lng_wallet_receive_about";
 "wallet.receive_copy_hint" = "lng_wallet_receive_copy_hint";
 "wallet.row_collectible_in" = "lng_wallet_row_collectible_in";
 "wallet.row_collectible_out" = "lng_wallet_row_collectible_out";

@@ -2494,7 +2494,10 @@
 "wallet.phrase_unavailable" = "Для показа фразы на этом устройстве нужен доступный зашифрованный бэкап Telegram.";
 "wallet.phrase_warning" = "Любой, кто узнает фразу восстановления, получит доступ к вашим средствам. Убедитесь, что никто не видит ваш экран.";
 "wallet.provisioning" = "Настройка кошелька…";
+"wallet.receive_about" = "Поделитесь адресом или QR-кодом, чтобы получить GRAM.";
+"wallet.receive_copy_address" = "Скопировать адрес";
 "wallet.receive_copy_hint" = "Нажмите, чтобы скопировать адрес";
+"wallet.receive_copy_qr" = "Скопировать QR-код";
 "wallet.row_collectible_in" = "Входящий коллекционный предмет";
 "wallet.row_collectible_out" = "Исходящий коллекционный предмет";
 "wallet.row_failed" = "Неудачно";

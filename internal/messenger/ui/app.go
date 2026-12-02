@@ -1327,7 +1327,7 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	if a.wallet != nil {
 		if a.section.kind == sectionMoney {
-			a.wallet.Update(gtx, a.catalog())
+			a.wallet.Update(gtx, a.catalog(), a.private())
 		} else {
 			a.wallet.dismissOverlays()
 		}
