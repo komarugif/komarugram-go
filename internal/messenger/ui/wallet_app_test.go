@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -246,11 +247,15 @@ func TestWalletCardActions(t *testing.T) {
 	account.Balance = "1678901234"
 	h.app.wallet.source = walletAccountOverride{WalletSection: h.store, account: account}
 	l := h.app.catalog()
+	const formatted = "0QDV FpbP ruKp 0vUA hGl9 TtYs\nj5T1 q9Kf Ehy8 4ebL MNCy pC2Z"
 	for _, private := range []bool{false, true} {
 		if err := h.prefs.SetVisualPrivacy(private); err != nil {
 			t.Fatal(err)
 		}
 		r, nodes := h.page()
+		if visible := slices.ContainsFunc(nodes, func(n input.SemanticNode) bool { return n.Desc.Label == formatted }); visible == private {
+			t.Fatalf("formatted address visible = %t with visual privacy %t", visible, private)
+		}
 		h.click(r, nodes, l.T("wallet.balance_copy_hint"))
 		if _, value, ok := r.WriteClipboard(); !ok || string(value) != "1.678901234" {
 			t.Fatalf("copied balance with visual privacy %t = %q", private, value)

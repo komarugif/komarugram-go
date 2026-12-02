@@ -18,7 +18,9 @@ import (
 	"gio-mw/widget/button"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/io/clipboard"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -31,6 +33,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/styledtext"
 )
 
 // The Money section: the account's Gram wallet, as Telegram Desktop's wallet
@@ -384,8 +387,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			return layout.Dimensions{}
 		})
 	}
-	// The account's name, and the address under it in one line: this card
-	// is wider than Telegram Desktop's panel, which breaks it in two.
+	// The account's name and the address under it.
 	name := ""
 	if p.me != nil {
 		name = p.me().Name()
@@ -401,17 +403,12 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		})
 	}
 	if ready {
-		layer(image.Pt(gtx.Dp(20), gtx.Dp(118)), 2, func(gtx layout.Context) layout.Dimensions {
+		inset := gtx.Dp(20)
+		layer(image.Pt(inset, gtx.Dp(118)), 2, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = max(0, size.X-gtx.Dp(20)-gtx.Dp(56))
+			gtx.Constraints.Max.X = max(0, size.X-2*inset)
 			return p.layoutCopyValue(gtx, &p.copyAddress, l.T("wallet.receive_copy_hint"), func(gtx layout.Context) layout.Dimensions {
-				if private {
-					// The address stays covered when clicked. The surface copies it.
-					cover := image.Pt(min(gtx.Dp(220), gtx.Constraints.Max.X), gtx.Dp(16))
-					paintSpoiler(gtx, cover, f32.Point{}, 0, white.SetOpacity(0.2).AsNRGBA(), dustOver{col: white.AsNRGBA()}, spoilerJoin{}, nil)
-					return layout.Dimensions{Size: cover}
-				}
-				return label(gtx, account.Address, token.TypestyleLabelMedium, white.SetOpacity(0.6), 1)
+				return layoutWalletCardAddress(gtx, account.Address, private)
 			})
 		})
 	} else {
@@ -434,6 +431,59 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		})
 	}
 	return layout.Dimensions{Size: size}
+}
+
+func layoutWalletCardAddress(gtx layout.Context, address string, private bool) layout.Dimensions {
+	const sizeMultiplier = 1.5
+	width := gtx.Constraints.Max.X
+	if width == 0 {
+		return layout.Dimensions{}
+	}
+	theme := wdk.GetMaterialTheme(gtx)
+	style := theme.Typescale[token.TypestyleLabelMedium]
+	white := walletCardWhite
+	if private {
+		// The address stays covered when clicked. The surface copies it.
+		cover := image.Pt(min(gtx.Dp(sizeMultiplier*220), width), gtx.Sp(2*sizeMultiplier*style.LineHeight))
+		paintSpoiler(gtx, cover, f32.Point{}, 0, white.SetOpacity(0.2).AsNRGBA(), dustOver{col: white.AsNRGBA()}, spoilerJoin{}, nil)
+		return layout.Dimensions{Size: cover}
+	}
+
+	formatted := walletCardAddress(address)
+	mono := theme.Typescale[token.TypestylePreformatted].Font
+	const groupWithSeparator = walletAddressGroupSize + 1
+	spans := make([]styledtext.SpanStyle, 0, (len(formatted)+groupWithSeparator-1)/groupWithSeparator)
+	for i := 0; i < len(formatted); i += groupWithSeparator {
+		span := styledtext.SpanStyle{
+			Font:    font.Font{Typeface: mono, Weight: style.Weight},
+			Size:    sizeMultiplier * style.Size,
+			Content: formatted[i:min(i+groupWithSeparator, len(formatted))],
+			Color:   white.SetOpacity(0.6).AsNRGBA(),
+		}
+		if len(spans)%2 == 0 {
+			span.Font.Weight = font.Bold
+			span.Color = white.AsNRGBA()
+		}
+		spans = append(spans, span)
+	}
+	text := styledtext.Text(theme.TextShaper, spans...)
+	text.MaxLines = 2
+	// Fit the two complete lines as a block when the card is narrow.
+	wide := gtx
+	wide.Constraints.Max.X = 1 << 20
+	macro := op.Record(gtx.Ops)
+	dims := text.Layout(wide, nil)
+	call := macro.Stop()
+
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	semantic.LabelOp(formatted).Add(gtx.Ops)
+	if dims.Size.X > width {
+		scale := float32(width) / float32(dims.Size.X)
+		defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
+		dims.Size = image.Pt(width, int(math.Ceil(float64(float32(dims.Size.Y)*scale))))
+	}
+	call.Add(gtx.Ops)
+	return dims
 }
 
 func (p *walletPage) dismissOverlays() bool {
@@ -1149,6 +1199,27 @@ func walletDate(l localization.Catalog, date, now time.Time) string {
 	}
 	text, _ := formattedDate(l, date, now, model.DateShortDate|model.DateShortTime)
 	return text
+}
+
+const walletAddressGroupSize = 4
+
+// walletCardAddress groups the ASCII address across two lines.
+func walletCardAddress(address string) string {
+	const groupSize = walletAddressGroupSize
+	groups := (len(address) + groupSize - 1) / groupSize
+	firstLine := (groups + 1) / 2 * groupSize
+	var formatted strings.Builder
+	formatted.Grow(len(address) + max(0, groups-1))
+	for i := 0; i < len(address); i += groupSize {
+		switch {
+		case i == firstLine:
+			formatted.WriteByte('\n')
+		case i > 0:
+			formatted.WriteByte(' ')
+		}
+		formatted.WriteString(address[i:min(i+groupSize, len(address))])
+	}
+	return formatted.String()
 }
 
 // walletShortAddress is the address's first and last characters with an
