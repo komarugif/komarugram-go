@@ -323,21 +323,24 @@ func walletRetry(gtx layout.Context, retry *surface, message, action string) lay
 // under them, in every phase: the tabs stay while their content loads.
 func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := []layout.FlexChild{
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
+				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+				radius := gtx.Dp(16)
+				defer (clip.RRect{Rect: image.Rectangle{Max: size}, NW: radius, NE: radius}).Push(gtx.Ops).Pop()
+				gtx.Constraints = layout.Exact(size)
 				return p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
 			}),
-			vspace(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.active == walletTabCollectibles {
-					return p.layoutCollectibles(gtx, account, l)
-				}
-				return p.layoutActivity(gtx, account, l)
+				return layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if p.active == walletTabCollectibles {
+						return p.layoutCollectibles(gtx, account, l)
+					}
+					return p.layoutActivity(gtx, account, l)
+				})
 			}),
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}, 6)
+		)
+	}, 0)
 }
 
 // layoutCard draws the balance card: the gradient Telegram Desktop paints
