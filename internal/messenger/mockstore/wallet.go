@@ -4,6 +4,8 @@ package mockstore
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -11,15 +13,15 @@ import (
 
 // The demo's Money section: a wallet with a balance, activity of every
 // kind the UI must tell apart, and collectibles, as Telegram's wallet
-// would answer after a refresh. It is read-only, as the real section is
-// at this stage, and loads already resolved: the demo has no provider to
-// wait on.
+// would answer after a refresh. The demo has no provider to wait on.
+
+const demoWalletBalance = 1_000_000_000
 
 // demoWallet is what the section shows.
 var demoWallet = model.WalletAccount{
 	FreeTransfers:     5,
 	Address:           "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
-	Balance:           "1000000000",
+	Balance:           strconv.FormatUint(demoWalletBalance, 10),
 	Status:            model.WalletActive,
 	BackupEnabled:     true,
 	RecoveryAvailable: true,
@@ -100,12 +102,18 @@ var demoWalletAddresses = []model.WalletAddress{
 
 // WalletAccount implements model.WalletSection for -demo.
 func (s *Store) WalletAccount() model.WalletAccount {
-	return demoWallet
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	account := demoWallet
+	account.Balance = strconv.FormatUint(demoWalletBalance-s.walletSpent, 10)
+	return account
 }
 
 // WalletTransactions implements model.WalletSection for -demo.
 func (s *Store) WalletTransactions() []model.WalletTransaction {
-	return demoWalletTransactions
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Concat(s.walletSent, demoWalletTransactions)
 }
 
 // WalletCollectibles implements model.WalletSection for -demo.
@@ -115,7 +123,27 @@ func (s *Store) WalletCollectibles() []model.WalletCollectible {
 
 // WalletAddresses implements model.WalletSection for -demo.
 func (s *Store) WalletAddresses() []model.WalletAddress {
-	return demoWalletAddresses
+	return slices.Clone(demoWalletAddresses)
+}
+
+func (s *Store) WalletSendDemo(recipient model.WalletAddress, nanograms uint64) bool {
+	if nanograms == 0 || !slices.Contains(demoWalletAddresses, recipient) {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if nanograms > demoWalletBalance-s.walletSpent {
+		return false
+	}
+	s.walletSpent += nanograms
+	s.walletSent = slices.Insert(s.walletSent, 0, model.WalletTransaction{
+		ID:     "demo-send-" + strconv.Itoa(len(s.walletSent)+1),
+		Amount: strconv.FormatUint(nanograms, 10),
+		Fee:    "0",
+		Date:   time.Now(),
+		Peer:   model.WalletPeer{UserID: recipient.UserID, Address: recipient.Address},
+	})
+	return true
 }
 
 // WalletRefresh implements model.WalletSection for -demo: the demo is

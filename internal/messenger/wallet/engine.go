@@ -4,6 +4,7 @@ package wallet
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ type Engine struct {
 	module      api.Module
 	host        Host
 	scratchSize int
+	network     string
 }
 
 var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scratch buffer")
@@ -88,7 +90,10 @@ func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engin
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wallet: host module: %w", err)
 	}
-	e.module, err = rt.Instantiate(ctx, compiled, wazero.NewModuleConfig().WithName("wallet-engine"))
+	// Wazero's default random source is deterministic. Wallet generation
+	// and signing must use the operating system's cryptographic randomness.
+	moduleConfig := wazero.NewModuleConfig().WithName("wallet-engine").WithRandSource(rand.Reader)
+	e.module, err = rt.Instantiate(ctx, compiled, moduleConfig)
 	if err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wallet: instantiate: %w", err)
@@ -101,6 +106,10 @@ func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engin
 	if e.scratchSize < 4 {
 		_ = rt.Close(ctx)
 		return nil, errors.New("wallet: invalid engine scratch buffer size")
+	}
+	if err := e.callJSON(ctx, "shim_init", nil, nil); err != nil {
+		_ = rt.Close(ctx)
+		return nil, err
 	}
 	return e, nil
 }
@@ -261,7 +270,7 @@ func (e *Engine) onHTTP(ctx context.Context, mod api.Module, stack []uint64) {
 }
 
 func (e *Engine) onSecretRead(ctx context.Context, mod api.Module, stack []uint64) {
-	reason, promptPtr, promptLen, refPtr, refLen := Reason(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
+	reason, promptPtr, promptLen, refPtr, refLen := Reason(uint32(stack[0])), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
 	secret, err := e.host.Secrets.Read(reason, e.string(promptPtr, promptLen), e.string(refPtr, refLen))
 	if err != nil {
 		stack[0] = uint64(secretErrorKind(err))
@@ -309,25 +318,40 @@ func secretErrorKind(err error) HostErrorKind {
 	return Other
 }
 
+// The Rust ABI encodes Vec<u8> as a JSON array, whereas encoding/json
+// writes []byte as a base64 string.
+type journalWireRecord struct {
+	Version uint64   `json:"version"`
+	Payload []uint16 `json:"payload"`
+}
+
+func journalRecordToWire(record JournalRecord) journalWireRecord {
+	payload := make([]uint16, len(record.Payload))
+	for i, b := range record.Payload {
+		payload[i] = uint16(b)
+	}
+	return journalWireRecord{Version: record.Version, Payload: payload}
+}
+
 func (e *Engine) onJournalLoad(ctx context.Context, mod api.Module, stack []uint64) {
 	recordIDPtr, recordIDLen, slotPtr, slotLen := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3])
 	record, ok, err := e.host.Journal.Load(e.string(recordIDPtr, recordIDLen), e.string(slotPtr, slotLen))
 	switch {
 	case err != nil:
 		stack[0] = 2 // Unavailable, in the ABI's journal code space.
-		_ = e.writeScratch([]byte(err.Error()))
+		_ = e.writeScratch([]byte("wallet journal load failed"))
 		return
 	case !ok:
 		stack[0] = 1 // absent
 		return
 	}
-	body, err := json.Marshal(map[string]any{"version": record.Version, "payload": record.Payload})
+	body, err := json.Marshal(journalRecordToWire(record))
 	if err == nil {
 		err = e.writeScratch(body)
 	}
 	if err != nil {
 		stack[0] = 2
-		_ = e.writeScratch([]byte(err.Error()))
+		_ = e.writeScratch([]byte("wallet journal record exceeds the ABI buffer"))
 		return
 	}
 	stack[0] = 0
@@ -347,8 +371,8 @@ func (e *Engine) onJournalCompareExchange(ctx context.Context, mod api.Module, s
 		} `json:"replacement"`
 	}
 	if err := json.Unmarshal([]byte(e.string(mutationPtr, mutationLen)), &mutation); err != nil {
-		stack[0] = 2
-		_ = e.writeScratch([]byte(err.Error()))
+		stack[0] = 3 // CorruptData.
+		_ = e.writeScratch([]byte("wallet journal mutation has invalid JSON"))
 		return
 	}
 	result, err := e.host.Journal.CompareExchange(JournalMutation{
@@ -359,12 +383,12 @@ func (e *Engine) onJournalCompareExchange(ctx context.Context, mod api.Module, s
 	})
 	if err != nil {
 		stack[0] = 2
-		_ = e.writeScratch([]byte(err.Error()))
+		_ = e.writeScratch([]byte("wallet journal update failed"))
 		return
 	}
 	answer := map[string]any{"applied": result.Applied, "current": nil}
 	if result.Current != nil {
-		answer["current"] = map[string]any{"version": result.Current.Version, "payload": result.Current.Payload}
+		answer["current"] = journalRecordToWire(*result.Current)
 	}
 	body, err := json.Marshal(answer)
 	if err == nil {
@@ -372,7 +396,7 @@ func (e *Engine) onJournalCompareExchange(ctx context.Context, mod api.Module, s
 	}
 	if err != nil {
 		stack[0] = 2
-		_ = e.writeScratch([]byte(err.Error()))
+		_ = e.writeScratch([]byte("wallet journal result exceeds the ABI buffer"))
 		return
 	}
 	stack[0] = 0
@@ -426,16 +450,7 @@ func (e *Engine) CreateWallet(ctx context.Context, recordID string) (kept []byte
 }
 
 func (e *Engine) initLifecycle(ctx context.Context) error {
-	for _, name := range []string{"shim_init", "shim_lifecycle_new"} {
-		code, err := e.call(ctx, name)
-		if err != nil {
-			return err
-		}
-		if code != 0 {
-			return fmt.Errorf("wallet: %s failed", name)
-		}
-	}
-	return nil
+	return e.callJSON(ctx, "shim_lifecycle_new", nil, nil)
 }
 
 // Refresh asks the provider for the account and the activity, through
@@ -543,6 +558,9 @@ func (e *Engine) OpenClient(ctx context.Context, kept []byte) error {
 	if err := json.Unmarshal(kept, &config); err != nil {
 		return err
 	}
+	if config.Network != "mainnet" && config.Network != "testnet" {
+		return errors.New("wallet: unknown wallet network")
+	}
 	clientConfig := map[string]any{
 		"recordId":            config.RecordID,
 		"address":             config.Address,
@@ -559,12 +577,19 @@ func (e *Engine) OpenClient(ctx context.Context, kept []byte) error {
 	if err != nil {
 		return err
 	}
-	return e.callJSON(ctx, "shim_client_open", body, nil)
+	if err := e.callJSON(ctx, "shim_client_open", body, nil); err != nil {
+		return err
+	}
+	e.network = config.Network
+	return nil
 }
 
 // Shutdown stops the engine's client; safe to call more than once.
 func (e *Engine) Shutdown(ctx context.Context) error {
-	_, err := e.call(ctx, "shim_client_shutdown")
+	err := e.callJSON(ctx, "shim_client_shutdown", nil, nil)
+	if err == nil {
+		e.network = ""
+	}
 	return err
 }
 

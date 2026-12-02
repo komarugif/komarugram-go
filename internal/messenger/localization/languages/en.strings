@@ -2400,6 +2400,16 @@
 "wallet.rows_collectibles" = "Collectibles";
 "wallet.rows_title" = "Transactions";
 "wallet.send" = "Send Grams";
+"wallet.send_amount_input" = "Amount in GRAM";
+"wallet.send_choose_recipient" = "Choose a recipient.";
+"wallet.send_demo" = "Demo transfer";
+"wallet.send_demo_confirm" = "Confirm demo transfer";
+"wallet.send_demo_failed" = "The demo transfer couldn't be recorded. Check the recipient and balance.";
+"wallet.send_demo_recorded" = "Demo transfer recorded.";
+"wallet.send_insufficient" = "The amount exceeds the wallet balance.";
+"wallet.send_invalid_amount" = "Enter a positive amount with up to 9 decimal places.";
+"wallet.send_recipient" = "Recipient";
+"wallet.send_review" = "Review transfer";
 "wallet.state_error" = "Couldn't load your wallet.";
 "wallet.status_frozen" = "This wallet is frozen";
 "wallet.unavailable" = "Wallet is not available for this account.";

@@ -46,6 +46,8 @@ type Store struct {
 	chats       []model.Chat
 	folders     []model.Folder
 	folderLinks map[int64][]model.FolderLink
+	walletSent  []model.WalletTransaction
+	walletSpent uint64
 	linkNumber  int64
 	archiveMute bool
 	forumRead   bool

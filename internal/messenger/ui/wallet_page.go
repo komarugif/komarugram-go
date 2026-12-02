@@ -101,6 +101,8 @@ type walletPage struct {
 	copyBalance, copyAddress, copyIcon surface
 	receiveButton                      surface
 	receive                            walletReceiveDialog
+	sendButton                         surface
+	send                               walletDemoSendDialog
 	explorer                           walletExplorer
 	keys                               settingsItem
 	tips                               tooltips
@@ -130,6 +132,17 @@ func newWalletPage(source model.WalletSection, me func() model.Profile, peer fun
 // Update handles the card actions, tabs, and keys screen navigation.
 func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private bool) {
 	account := p.source.WalletAccount()
+	sender, _ := p.source.(model.WalletDemoSender)
+	if p.send.modal.Shown() {
+		if !walletCanSendDemo(account, private, sender) {
+			p.send.dismiss()
+		} else if p.send.update(gtx, account, sender, l) {
+			p.active = walletTabActivity
+			p.list.Position = layout.Position{}
+			p.toast.Show(l.T("wallet.send_demo_recorded"))
+		}
+		return
+	}
 	canReceive := walletCanReceive(account, private)
 	if p.receive.modal.Shown() {
 		if !canReceive || account.Address != p.receive.address {
@@ -155,6 +168,13 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private 
 		if p.receiveButton.Clicked(gtx) && canReceive {
 			p.receive.open(account.Address)
 			return
+		}
+		if p.sendButton.Clicked(gtx) && walletCanSendDemo(account, private, sender) {
+			recipients := p.source.WalletAddresses()
+			if len(recipients) != 0 {
+				p.send.open(recipients)
+				return
+			}
 		}
 	}
 	if p.showRecovery.Clicked(gtx) && p.screen == walletScreenKeys && account.RecoveryAvailable && recovery != nil {
@@ -211,7 +231,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
 	p.transactionLinks = p.transactionLinks[:0]
@@ -254,6 +274,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	}
 	p.recovery.layout(gtx, l)
 	p.receive.layout(gtx, l)
+	p.send.layout(gtx, l, p.peer)
 	return dims
 }
 
@@ -288,7 +309,8 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layoutWalletSendPlaceholder(gtx, l)
+			sender, _ := p.source.(model.WalletDemoSender)
+			return p.layoutSendButton(gtx, l, walletCanSendDemo(account, private, sender))
 		}),
 	}
 	if account.Account == model.WalletFailed {
@@ -514,9 +536,10 @@ func layoutWalletAddress(gtx layout.Context, address string, private bool, col t
 }
 
 func (p *walletPage) dismissOverlays() bool {
+	send := p.send.dismiss()
 	receive := p.receive.dismiss()
 	recovery := p.recovery.dismiss()
-	return p.explorer.dismiss() || recovery || receive
+	return p.explorer.dismiss() || recovery || receive || send
 }
 
 func (p *walletPage) layoutCardButton(gtx layout.Context, target *surface, icon wdk.IconWidget, hint string) layout.Dimensions {
@@ -589,17 +612,31 @@ func (p *walletPage) layoutCardStatus(gtx layout.Context, text string, white tok
 	})
 }
 
-// layoutWalletSendPlaceholder draws the disabled Send pill.
-func layoutWalletSendPlaceholder(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+func (p *walletPage) layoutSendButton(gtx layout.Context, l localization.Catalog, enabled bool) layout.Dimensions {
 	sc := scheme(gtx)
+	title := l.T("wallet.send")
+	foreground := sc.SurfaceVariant.OnColor
+	background := sc.SurfaceContainerHighest
+	if enabled {
+		foreground, background = sc.Primary.OnColor, sc.Primary.Color
+	}
 	gtx.Constraints.Min.X = 0
 	macro := op.Record(gtx.Ops)
-	dims := label(gtx, l.T("wallet.send"), token.TypestyleLabelLarge, sc.SurfaceVariant.OnColor, 1)
+	dims := label(gtx, title, token.TypestyleLabelLarge, foreground, 1)
 	textCall := macro.Stop()
 	size := image.Pt(dims.Size.X+gtx.Dp(44), gtx.Dp(40))
-	fillRounded(gtx, sc.SurfaceContainerHighest, size, size.Y/2)
-	defer op.Offset(image.Pt(gtx.Dp(22), (size.Y-dims.Size.Y)/2)).Push(gtx.Ops).Pop()
-	textCall.Add(gtx.Ops)
+	caption := func(gtx layout.Context) layout.Dimensions {
+		defer op.Offset(image.Pt(gtx.Dp(22), (size.Y-dims.Size.Y)/2)).Push(gtx.Ops).Pop()
+		textCall.Add(gtx.Ops)
+		return dims
+	}
+	if enabled {
+		return p.sendButton.Layout(gtx, size, surfaceStyle{
+			radius: size.Y / 2, background: background, content: foreground, button: title,
+		}, caption)
+	}
+	fillRounded(gtx, background, size, size.Y/2)
+	caption(gtx)
 	return layout.Dimensions{Size: size}
 }
 

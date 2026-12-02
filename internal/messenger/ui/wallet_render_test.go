@@ -27,7 +27,8 @@ import (
 // WALLET_SECTION=hover draws the card following the mouse and settling after it leaves.
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
-// when they did not come, receive the deposit address and QR code, phrase the
+// when they did not come, receive the deposit address and QR code, send the
+// demo transfer review, phrase the
 // demo recovery phrase, private the covered wallet, navigation the sidebar
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
@@ -227,6 +228,19 @@ func TestRenderWallet(t *testing.T) {
 		r, nodes := h.page()
 		h.click(r, nodes, h.app.catalog().T("wallet.add_funds"))
 		waitFor(t, "the receive dialog to enter", func() { h.frame(nil) }, p.receive.modal.Entered)
+	case "send":
+		l := h.app.catalog()
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.send"))
+		waitFor(t, "the demo transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+		r, nodes = h.page()
+		h.click(r, nodes, walletSendRecipientName(h.store.WalletAddresses()[0], p.peer))
+		p.send.amount.editor.SetText("0,25")
+		h.click(r, nodes, l.T("wallet.send_review"))
+		if !p.send.review {
+			t.Fatal("expected to review the demo transfer")
+		}
+		h.now = h.now.Add(time.Second)
 	case "keys":
 		p.screen = walletScreenKeys
 	case "explorers", "explorer-help":

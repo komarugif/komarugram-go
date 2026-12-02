@@ -2507,6 +2507,16 @@
 "wallet.rows_collectibles" = "Коллекционные предметы";
 "wallet.rows_title" = "Переводы";
 "wallet.send" = "Отправить Grams";
+"wallet.send_amount_input" = "Сумма в GRAM";
+"wallet.send_choose_recipient" = "Выберите получателя.";
+"wallet.send_demo" = "Демоперевод";
+"wallet.send_demo_confirm" = "Подтвердить демоперевод";
+"wallet.send_demo_failed" = "Не удалось записать демоперевод. Проверьте получателя и баланс.";
+"wallet.send_demo_recorded" = "Демоперевод записан.";
+"wallet.send_insufficient" = "Сумма превышает баланс кошелька.";
+"wallet.send_invalid_amount" = "Введите положительную сумму, до 9 знаков после запятой.";
+"wallet.send_recipient" = "Получатель";
+"wallet.send_review" = "Проверить перевод";
 "wallet.state_error" = "Не удалось загрузить кошелёк.";
 "wallet.status_frozen" = "Этот кошелёк заморожен";
 "wallet.unavailable" = "Кошелёк недоступен для этого аккаунта.";

@@ -324,6 +324,58 @@ func TestWalletReceive(t *testing.T) {
 	}
 }
 
+func TestWalletDemoSend(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	recipient := h.store.WalletAddresses()[0]
+	before := h.store.WalletTransactions()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(t, "the demo transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+
+	r, nodes = h.page()
+	h.click(r, nodes, walletSendRecipientName(recipient, p.peer))
+	p.send.amount.editor.SetText("1,000000001")
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_insufficient" {
+		t.Fatal("an amount above the balance reached review")
+	}
+
+	p.send.amount.editor.SetText("0,123456789")
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if !p.send.review || p.send.nanograms != 123456789 {
+		t.Fatal("the reviewed amount differs from the entered amount")
+	}
+	if len(h.store.WalletTransactions()) != len(before) {
+		t.Fatal("review recorded a transfer before confirmation")
+	}
+
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_demo_confirm"))
+	after := h.store.WalletTransactions()
+	if len(after) != len(before)+1 || after[0].Amount != "123456789" || after[0].Peer.Address != recipient.Address {
+		t.Fatal("confirmation did not record the reviewed demo transfer")
+	}
+	if p.send.modal.Shown() || h.store.WalletAccount().Balance != "876543211" {
+		t.Fatal("confirmation did not close the dialog and update the balance")
+	}
+}
+
+func TestWalletSendNanograms(t *testing.T) {
+	for input, want := range map[string]uint64{
+		"1": 1_000_000_000, "0,000000001": 1, ".5": 500_000_000, " 0.050 ": 50_000_000,
+		"": 0, "0": 0, "-1": 0, "1e2": 0, "1.2.3": 0, "0.0000000001": 0, "18446744074": 0,
+	} {
+		if got := walletSendNanograms(input); got != want {
+			t.Errorf("walletSendNanograms(%q) = %d, want %d", input, got, want)
+		}
+	}
+}
+
 func (h *walletApp) openExplorerMenu(trigger string) (*input.Router, []input.SemanticNode) {
 	r, nodes := h.page()
 	h.click(r, nodes, trigger)

@@ -208,6 +208,12 @@ type WalletSection interface {
 	WalletRefresh()
 }
 
+// WalletDemoSender applies a simulated transfer to the demo's in-memory wallet.
+// The recipient must be one of the addresses supplied by WalletAddresses.
+type WalletDemoSender interface {
+	WalletSendDemo(recipient WalletAddress, nanograms uint64) bool
+}
+
 // WalletPagination is a wallet whose lists can fetch another page.
 type WalletPagination interface {
 	WalletMoreActivity()
