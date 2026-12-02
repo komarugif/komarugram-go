@@ -108,6 +108,7 @@ type walletPage struct {
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
 	card  walletCardBackground
+	hover walletCardHover
 	// Links belong to the activity rows laid out in the last frame.
 	activityAddress  string
 	transactionLinks []walletTransactionLink
@@ -343,14 +344,22 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
 	ready := account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed)
+	pose := p.hover.update(gtx, size, ready)
 	if ready {
-		p.card.draw(gtx, size, gtx.Dp(walletCardRadius))
+		defer p.hover.listen(gtx, size)
+		defer pose.outline(gtx, size, gtx.Dp(walletCardRadius)).Pop()
+		p.card.draw(gtx, size, pose)
+		pose.drawShine(gtx, size)
 	} else {
 		fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(walletCardRadius))
+		defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
 	}
 	white := walletCardWhite
 	actionsX := max(0, size.X-gtx.Dp(walletCardRight)-2*gtx.Dp(walletCardButton))
-	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
+	layer := func(at image.Point, depth float32, draw layout.Widget) {
+		defer op.Affine(pose.layer(gtx, at, depth)).Push(gtx.Ops).Pop()
+		draw(gtx)
+	}
 	switch account.Status {
 	case model.WalletUninit:
 		if ready {
@@ -362,7 +371,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		}
 	}
 	if ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(36)), 4, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
 			gtx.Constraints.Max.X = max(0, actionsX-gtx.Dp(20+8))
 			return p.layoutCopyValue(gtx, &p.copyBalance, l.T("wallet.balance_copy_hint"), func(gtx layout.Context) layout.Dimensions {
@@ -370,7 +379,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			})
 		})
 	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(36)), 4, func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, white.SetOpacity(0.14), image.Pt(gtx.Dp(150), gtx.Dp(28)), gtx.Dp(14))
 			return layout.Dimensions{}
 		})
@@ -382,17 +391,17 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		name = p.me().Name()
 	}
 	if ready && name != "" {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(92)), 3, func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, name, token.TypestyleLabelLarge, white, 1)
 		})
 	} else if !ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(92)), 3, func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(120), gtx.Dp(18)), gtx.Dp(4))
 			return layout.Dimensions{}
 		})
 	}
 	if ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(118)), 2, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
 			gtx.Constraints.Max.X = max(0, size.X-gtx.Dp(20)-gtx.Dp(56))
 			return p.layoutCopyValue(gtx, &p.copyAddress, l.T("wallet.receive_copy_hint"), func(gtx layout.Context) layout.Dimensions {
@@ -406,13 +415,13 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 			})
 		})
 	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(gtx.Dp(20), gtx.Dp(118)), 2, func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(220), gtx.Dp(16)), gtx.Dp(4))
 			return layout.Dimensions{}
 		})
 	}
 	if ready {
-		offset(gtx, image.Pt(actionsX, 12), func(gtx layout.Context) layout.Dimensions {
+		layer(image.Pt(actionsX, 12), 0, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
 			return layout.Flex{}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1257,24 +1266,23 @@ type walletCardBackground struct {
 	cache map[image.Point]paint.ImageOp
 }
 
-// draw paints the card's background, size wide and high, its corners of
-// radius dp.
-func (c *walletCardBackground) draw(gtx layout.Context, size image.Point, radius int) {
+// draw stretches the cached gradient to cover the projected face.
+func (c *walletCardBackground) draw(gtx layout.Context, size image.Point, pose walletCardPose) {
 	c.mu.Lock()
-	op := c.cache[size]
+	background := c.cache[size]
 	c.mu.Unlock()
-	if op == (paint.ImageOp{}) {
-		op = paint.NewImageOp(c.render(size))
+	if background == (paint.ImageOp{}) {
+		background = paint.NewImageOp(c.render(size))
 		c.mu.Lock()
 		if c.cache == nil {
 			c.cache = make(map[image.Point]paint.ImageOp)
 		}
-		c.cache[size] = op
+		c.cache[size] = background
 		c.mu.Unlock()
 	}
-	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+	defer op.Affine(pose.cover(size)).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(size)
-	widget.Image{Src: op, Fit: widget.Cover}.Layout(gtx)
+	widget.Image{Src: background, Fit: widget.Cover}.Layout(gtx)
 }
 
 // walletCardSweep is the conic sweep's stops, in order around the center.

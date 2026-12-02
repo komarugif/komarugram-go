@@ -6,7 +6,13 @@ import (
 	"image"
 	"os"
 	"testing"
+	"time"
 
+	"gio-mw/exp/powersave"
+
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
@@ -17,6 +23,7 @@ import (
 //
 //	WALLET_PNG=/tmp/wallet.png go test ./internal/messenger/ui -run RenderWallet
 //
+// WALLET_SECTION=hover draws the card following the mouse and settling after it leaves.
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
 // when they did not come, phrase the demo recovery phrase, private the covered wallet, navigation the sidebar
@@ -67,6 +74,58 @@ func TestRenderWallet(t *testing.T) {
 	p := h.app.wallet
 	switch variant {
 	case "":
+	case "hover":
+		h.app.window.Motion.SetMode(powersave.ModeOn)
+		var router input.Router
+		draw := func(gtx layout.Context) {
+			gtx.Source = router.Source()
+			h.app.window.Motion.Frame(gtx)
+			h.app.Update(gtx)
+			h.app.Layout(gtx)
+			router.Frame(gtx.Ops)
+		}
+		draw(h.context())
+		nodes := router.AppendSemantics(nil)
+		bodyOffset := h.context().Dp(105)
+		var body image.Point
+		for _, shot := range []struct{ name, label string }{
+			{"left", "wallet.balance_copy_hint"}, {"right", "wallet.open_explorer"}, {"leave", ""},
+		} {
+			pos := image.Pt(0, 0)
+			if shot.label != "" {
+				buttons := walletButtons(nodes, h.app.catalog().T(shot.label))
+				if len(buttons) == 0 {
+					t.Fatalf("no button for %s", shot.label)
+				}
+				b := buttons[0].Desc.Bounds
+				pos = b.Min.Add(b.Size().Div(2))
+				// Exercise the bare face below both controls.
+				pos.Y += bodyOffset
+				body = pos
+			}
+			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
+			draw(h.context())
+			if shot.name == "leave" {
+				start := p.hover.position
+				h.now = h.now.Add(50 * time.Millisecond)
+				h.render(out("hover-return"), draw)
+				if p.hover.position.X <= 0 || p.hover.position.X >= start.X {
+					t.Fatalf("card did not ease back from %v: got %v", start, p.hover.position)
+				}
+			}
+			h.now = h.now.Add(time.Second)
+			h.render(out("hover-"+shot.name), draw)
+			if shot.name == "left" && p.hover.position.X >= 0 || shot.name == "right" && p.hover.position.X <= 0 || shot.name == "leave" && p.hover.position.X != 0 {
+				t.Fatalf("%s: unexpected tilt %v", shot.name, p.hover.position)
+			}
+		}
+		h.app.window.Motion.SetMode(powersave.ModeOff)
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(body)})
+		h.render(out("hover-still"), draw)
+		if p.hover.shine != 1 || p.hover.position != (f32.Point{}) {
+			t.Fatal("hover with animations off should light the stationary card")
+		}
+		return
 	case "collectibles":
 		p.active = walletTabCollectibles
 	case "keys":
