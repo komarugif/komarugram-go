@@ -748,6 +748,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.info.themes = a.themes
 		// The account's own profile is the same info, drawn as a page.
 		a.profile.attach(newChatInfo(source, &a.images, w.Invalidate))
+		a.info.hideWalletBalance = a.private
+		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}

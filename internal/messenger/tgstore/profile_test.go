@@ -35,6 +35,7 @@ func TestPeerProfile(t *testing.T) {
 		case *tg.UsersGetFullUserRequest:
 			asked = append(asked, "user")
 			full := tg.UserFull{ID: 5, Settings: tg.PeerSettings{}, NotifySettings: tg.PeerNotifySettings{}}
+			full.SetWalletCard(tg.WalletCard{Address: "published", Balance: 0})
 			full.SetPersonalChannelID(9)
 			full.SetPersonalChannelMessage(77)
 			return &tg.UsersUserFull{FullUser: full, Users: []tg.UserClass{user},
@@ -61,6 +62,9 @@ func TestPeerProfile(t *testing.T) {
 	ctx := context.Background()
 	check := func(p model.PeerProfile) {
 		t.Helper()
+		if p.WalletBalance == nil || *p.WalletBalance != 0 {
+			t.Fatalf("the published zero balance was lost: %+v", p.WalletBalance)
+		}
 		want := []model.Username{{Name: "svatosh"}, {Name: "y9svatosh", Collectible: true}}
 		if len(p.Usernames) != 2 || p.Usernames[0] != want[0] || p.Usernames[1] != want[1] {
 			t.Fatalf("usernames %+v", p.Usernames)

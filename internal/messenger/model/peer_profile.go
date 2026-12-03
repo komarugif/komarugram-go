@@ -24,6 +24,9 @@ type PeerProfile struct {
 	// supergroup's description: plain text, whose links and mentions
 	// PlainEntities finds.
 	About string
+	// WalletBalance is present only when Telegram publishes a wallet card.
+	// The value is in nanograms.
+	WalletBalance *uint64
 	// Phone is a user's phone number, its digits, where they let the
 	// account see it; empty otherwise.
 	Phone string

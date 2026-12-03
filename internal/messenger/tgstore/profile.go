@@ -120,6 +120,10 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 		}
 		channelID, channelMsg = full.FullUser.PersonalChannelID, full.FullUser.PersonalChannelMessage
 		out.About = full.FullUser.About
+		if card, ok := full.FullUser.GetWalletCard(); ok && card.Address != "" && card.Balance >= 0 {
+			amount := uint64(card.Balance)
+			out.WalletBalance = &amount
+		}
 		if doc, ok := full.FullUser.GetSavedMusic(); ok {
 			// The first of the playlist, under the key it has there.
 			if m, e := s.savedMusicMessage(ctx, peer, doc, 0); e == nil && m.Kind == model.MessageMusic {

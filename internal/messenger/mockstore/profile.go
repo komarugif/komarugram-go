@@ -22,6 +22,8 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 	}
 	switch chat {
 	case 2:
+		balance := uint64(13_709_218_000)
+		out.WalletBalance = &balance
 		out.Usernames = append(out.Usernames, model.Username{Name: "anna", Collectible: true}, model.Username{Name: "smirnova", Collectible: true})
 		out.About = "Фотографирую рассветы и пишу о них в t.me/gonews. Пишите @gopher_bot или на https://go.dev."
 		out.Phone = "79001234567"

@@ -134,7 +134,8 @@ type chatInfo struct {
 	collectibleHint collectibleHint
 	// own is the account's own profile, which shows the info as a page
 	// and edits it; nil in the dialog of another's.
-	own *profilePage
+	own               *profilePage
+	hideWalletBalance func() bool
 	// margin is how far the info's column is from either side of a page,
 	// in pixels: see inColumn.
 	margin int
@@ -971,11 +972,35 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 func (p *chatInfo) layoutSummary(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	music := p.profile.Music != nil && p.profile.Music.Media != nil
 	about := !p.editing() && p.aboutText() != ""
-	if !music && p.profile.Channel == nil && !about {
+	balance := !p.editing() && p.profile.WalletBalance != nil
+	if !music && p.profile.Channel == nil && !about && !balance {
 		return layout.Dimensions{}
 	}
 	content := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !balance {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							side := gtx.Dp(20)
+							return exact(gtx, image.Pt(side, side), func(gtx layout.Context) layout.Dimensions {
+								return iconWallet(gtx, scheme(gtx).Primary.Color)
+							})
+						}),
+						layout.Rigid(layout.Spacer{Width: 10}.Layout),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							whole, fraction := walletGrams(*p.profile.WalletBalance)
+							if p.hideWalletBalance != nil && p.hideWalletBalance() {
+								whole, fraction = "≈"+whole, ""
+							}
+							return label(gtx, whole+fraction+" GRAM", token.TypestyleTitleSmall, scheme(gtx).Surface.OnColor, 1)
+						}),
+					)
+				})
+			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutMusic(gtx, l) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutChannel(gtx, l, animate) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
