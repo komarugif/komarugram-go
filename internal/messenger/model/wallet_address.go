@@ -46,6 +46,15 @@ func WalletTestnetAddress(address string) string {
 	return base64.RawURLEncoding.EncodeToString(data)
 }
 
+// WalletMainnetAddress returns a checksummed, non-bounceable mainnet address.
+func WalletMainnetAddress(address string) string {
+	friendly, _ := WalletAddressForms(strings.TrimSpace(address))
+	if !strings.HasPrefix(friendly, "U") {
+		return ""
+	}
+	return friendly
+}
+
 func walletFriendlyBytes(address string) []byte {
 	if len(address) != 48 {
 		return nil

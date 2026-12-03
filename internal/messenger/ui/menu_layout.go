@@ -141,7 +141,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 		header.items = append(header.items, menuChoice{chatHeaderActionID(a), title, chatMenuIcon(a)})
 	}
 	out = append(out, header)
-	out = append(out, menuCatalog{menuAttachment, l.T("menus.attachment"), []menuChoice{{"photo", l.T("composer.photo"), iconAttachPhoto}, {"file", l.T("composer.file"), iconAttachFile}, {"tasks", l.T("composer.tasks"), iconAttachTasks}}})
+	out = append(out, menuCatalog{menuAttachment, l.T("menus.attachment"), []menuChoice{{"photo", l.T("composer.photo"), iconAttachPhoto}, {"file", l.T("composer.file"), iconAttachFile}, {"tasks", l.T("composer.tasks"), iconAttachTasks}, {"wallet", l.T("wallet.send"), iconSend}}})
 	out = append(out, menuCatalog{menuRecent, l.T("menus.recent"), []menuChoice{{"remove", l.T("search.recent_remove"), iconClear}, {"all", l.T("search.recent_clear_all"), iconDelete}}})
 	var picker []menuChoice
 	for a := pickerAction(0); a < pickerActions; a++ {

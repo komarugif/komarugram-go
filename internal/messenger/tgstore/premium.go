@@ -36,12 +36,15 @@ func (s *Store) Wallet() model.WalletConfig {
 // walletFromConfig reads wallet_available and old_wallet_bot_username from
 // Telegram's appConfig, matching Telegram Desktop's AppConfig defaults.
 func walletFromConfig(config map[string]any) model.WalletConfig {
-	w := model.WalletConfig{Available: true, BotUsername: "wallet"}
+	w := model.WalletConfig{Available: true, BotUsername: "wallet", MinimumTransfer: 100_000_000}
 	if config == nil {
 		return w
 	}
 	if v, ok := config["wallet_available"].(bool); ok {
 		w.Available = v
+	}
+	if v, ok := config["wallet_transfer_min_nanos"].(float64); ok && v >= 1 && v < 1<<63 {
+		w.MinimumTransfer = uint64(v)
 	}
 	if v, ok := config["old_wallet_bot_username"].(string); ok {
 		if u := strings.TrimPrefix(strings.TrimSpace(v), "@"); u != "" {

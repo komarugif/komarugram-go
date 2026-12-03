@@ -70,6 +70,9 @@ func (e *Engine) sendTransfer(ctx context.Context, transfer TransferRequest) (Se
 // Estimate and send use the same intent and exact decimal amount.
 func (e *Engine) transferRequest(transfer TransferRequest) ([]byte, error) {
 	destination := model.WalletTestnetAddress(transfer.Destination)
+	if e.network == "mainnet" {
+		destination = model.WalletMainnetAddress(transfer.Destination)
+	}
 	if destination == "" || transfer.Nanograms == 0 {
 		return nil, errors.New("wallet: a transfer needs an address on its network and a positive amount")
 	}

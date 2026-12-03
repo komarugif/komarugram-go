@@ -38,12 +38,13 @@ import (
 )
 
 type composerHarness struct {
-	p      *chatPage
-	router input.Router
-	now    time.Time
-	size   image.Point
-	chat   int64
-	kind   model.ChatKind
+	p         *chatPage
+	router    input.Router
+	now       time.Time
+	size      image.Point
+	chat      int64
+	kind      model.ChatKind
+	chatTitle string
 	// animate draws with automatic animations on.
 	animate bool
 	// still turns the animations of widgets off, as the setting does.
@@ -87,7 +88,7 @@ func (h *composerHarness) frame() *op.Ops {
 	}
 	h.p.images.BeginFrame()
 	h.p.media.BeginFrame()
-	h.p.Layout(gtx, model.Chat{ID: h.chat, Kind: h.kind}, localization.For("ru"), h.animate)
+	h.p.Layout(gtx, model.Chat{ID: h.chat, Kind: h.kind, Title: h.chatTitle}, localization.For("ru"), h.animate)
 	h.p.layoutDialogs(gtx, localization.For("ru"))
 	if h.drop != nil {
 		h.drop.area, h.drop.metric = image.Rectangle{Max: h.size}, gtx.Metric
@@ -285,6 +286,17 @@ func TestRenderComposer(t *testing.T) {
 	h := newComposerHarness(t)
 	h.p.composer.pickerOpen = true
 	switch os.Getenv("COMPOSER_VIEW") {
+	case "wallet-attach", "wallet-review", "wallet-message":
+		openComposerWalletMenu(t, h)
+		if os.Getenv("COMPOSER_VIEW") != "wallet-attach" {
+			reviewComposerWallet(t, h)
+		}
+		if os.Getenv("COMPOSER_VIEW") == "wallet-message" {
+			confirmComposerWallet(t, h)
+			h.p.list.Position.BeforeEnd = false
+			h.frame()
+			h.now = h.now.Add(5 * time.Second)
+		}
 	case "folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting":
 		h.p.composer.pickerOpen = false
 		d := &h.p.folderInvite
@@ -566,6 +578,69 @@ func TestRenderComposer(t *testing.T) {
 	defer f.Close()
 	if err = png.Encode(f, windowSurfacePNG(im)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func openComposerWalletMenu(t *testing.T, h *composerHarness) {
+	t.Helper()
+	h.chat, h.kind, h.chatTitle = mockstore.LandmarkChat, model.KindUser, "Анна Смирнова"
+	h.p.composer.pickerOpen = false
+	h.frame()
+	h.p.composer.attach.click.Click()
+	h.frame()
+	h.now = h.now.Add(time.Second)
+	h.frame()
+	if !h.p.composer.attachOpen || !slices.Contains(h.p.composer.attachmentOrder(), attachGram) {
+		t.Fatal("the paperclip menu did not offer a wallet transfer")
+	}
+}
+
+func reviewComposerWallet(t *testing.T, h *composerHarness) {
+	t.Helper()
+	c := h.p.composer
+	c.attachmentActions[attachGram].click.Click()
+	h.frame()
+	waitFor(t, "the demo recipient wallet", func() { h.frame() }, func() bool {
+		return c.wallet.stage == chatWalletAmount
+	})
+	c.wallet.amount.editor.SetText("0,15")
+	c.wallet.submit.click.Click()
+	h.frame()
+	waitFor(t, "the demo wallet quote", func() { h.frame() }, func() bool {
+		return c.wallet.stage == chatWalletReview
+	})
+	if q := c.wallet.quote; q.Amount != 150_000_000 || q.Total != 150_494_942 || q.Target.ChatID != h.chat {
+		t.Fatalf("mismatched transfer quote: %+v", q)
+	}
+}
+
+func confirmComposerWallet(t *testing.T, h *composerHarness) {
+	t.Helper()
+	c := h.p.composer
+	c.wallet.approve.click.Click()
+	h.frame()
+	waitFor(t, "the demo wallet receipt", func() { h.frame() }, func() bool {
+		return !c.wallet.Shown()
+	})
+	messages := h.p.source.(*mockstore.Store).History(h.chat).Messages
+	if last := messages[len(messages)-1]; last.Service == nil || last.Service.Kind != model.ServiceGramTransfer ||
+		last.Service.Count != 150_000_000 || !last.Outgoing {
+		t.Fatal("the confirmed wallet transfer did not produce a message in this chat")
+	}
+}
+
+func TestComposerWalletTransfer(t *testing.T) {
+	h := newComposerHarness(t)
+	openComposerWalletMenu(t, h)
+	store := h.p.source.(*mockstore.Store)
+	previous := len(store.History(h.chat).Messages)
+	reviewComposerWallet(t, h)
+	if len(store.History(h.chat).Messages) != previous {
+		t.Fatal("review submitted the transfer before confirmation")
+	}
+	confirmComposerWallet(t, h)
+	if len(store.History(h.chat).Messages) != previous+1 {
+		t.Fatal("confirmation must add exactly one transfer message")
 	}
 }
 

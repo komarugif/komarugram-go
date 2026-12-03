@@ -1,5 +1,30 @@
 # Gram Wallet testnet handoff
 
+## Checking chat transfers on Telegram
+
+Run the normal messenger with `KOMARUGRAM_WALLET_WASM` pointing to the
+send-and-preview module built below. Use an account with an active Telegram
+Wallet and an exportable Telegram Wallet backup. The normal-fee transfer
+flow is available in private user chats without a paid-message restriction.
+Telegram supplies the recipient's address. The quote shows the amount,
+estimated network fee and total before
+confirmation. Telegram may ask for the account's cloud password to authorize
+backup access. The recovery phrase is checked against the current wallet
+and held in memory for signing.
+
+The paperclip menu's **Send Grams** opens the flow. KomaruGram commits the
+signed message to the account journal and submits it through
+`wallet.sendTransfer`. Telegram's Gram transfer message is shown in the
+chat, including existing messages loaded from Telegram. If the submission
+receipt is missing, subsequent attempts wait for the journal to resolve.
+
+The same flow runs on the demo chat with Anna Smirnova, with a simulated
+wallet and no network calls. The profile only displays a balance published
+in `userFull.wallet_card`. Opening that card from the balance is deferred.
+Android opens `ProfileWalletCardDialog` anchored to the balance, with
+actions to open one's own Money section or send to the other user.
+Telegram Desktop invokes `Wallet::ShowCardView` from its balance pill.
+
 ## Status on 2026-12-02
 
 - The test wallet was generated with the host's cryptographic random source

@@ -270,6 +270,35 @@ type WalletTestnetSender interface {
 	WalletCheckTransfer()
 }
 
+type WalletChatTarget struct {
+	ChatID            int64
+	Sender, Recipient string
+	Balance, Minimum  uint64
+}
+
+type WalletChatQuote struct {
+	Target             WalletChatTarget
+	Amount, Fee, Total uint64
+	ID                 string
+}
+
+var (
+	ErrWalletChatUnavailable = errors.New("wallet is unavailable in this chat")
+	ErrWalletChatRecipient   = errors.New("the recipient has no accessible Telegram Wallet address")
+	ErrWalletChatBackup      = errors.New("the sender has no recoverable wallet backup")
+	ErrWalletChatPending     = errors.New("a prior wallet transfer is awaiting resolution")
+	ErrWalletChatQuote       = errors.New("the wallet transfer quote has expired")
+)
+
+// WalletChatSender quotes and sends a normal-fee wallet transfer to the
+// current Telegram peer. The caller clears the optional cloud password.
+type WalletChatSender interface {
+	WalletChatAvailable(chat int64) bool
+	WalletChatRecipient(context.Context, int64) (WalletChatTarget, error)
+	WalletQuoteChatTransfer(context.Context, int64, uint64) (WalletChatQuote, error)
+	WalletSendChatTransfer(context.Context, WalletChatQuote, []byte) (WalletTransferPhase, error)
+}
+
 // WalletPagination is a wallet whose lists can fetch another page.
 type WalletPagination interface {
 	WalletMoreActivity()

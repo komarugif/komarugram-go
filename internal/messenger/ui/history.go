@@ -650,6 +650,7 @@ func (p *chatPage) Close() {
 	p.emojiPacks.stop()
 	p.closeMenu()
 	if p.composer != nil {
+		p.composer.wallet.close()
 		p.composer.cancel()
 		p.composer.forgetPasted(nil)
 	}

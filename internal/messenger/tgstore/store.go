@@ -74,7 +74,10 @@ type Store struct {
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
 	// money is the on-demand wallet section, guarded by history.mu.
-	money walletSection
+	money               walletSection
+	walletChatMu        sync.Mutex
+	walletChatQuote     model.WalletChatQuote
+	walletChatQuoteTime time.Time
 
 	themeRevisions map[int64]uint64
 	// appearances are the states of the chats' cached appearances.

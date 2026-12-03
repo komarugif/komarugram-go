@@ -28,6 +28,10 @@ func (a *App) RecoverFrame() bool {
 	}
 	// The messages leaving a history go at once.
 	for _, p := range []*chatPage{a.history, a.comments} {
+		if p != nil && p.composer != nil && p.composer.wallet.Shown() {
+			p.composer.wallet.close()
+			return true
+		}
 		if p != nil && p.recoverLeaving() {
 			return true
 		}

@@ -41,18 +41,19 @@ type Store struct {
 	chatThemes map[int64]string
 	// mu guards histories and views: a media viewer in its own window reads
 	// the store from that window's goroutine.
-	mu          sync.Mutex
-	histories   map[int64]model.History
-	chats       []model.Chat
-	folders     []model.Folder
-	folderLinks map[int64][]model.FolderLink
-	walletSent  []model.WalletTransaction
-	walletSpent uint64
-	linkNumber  int64
-	archiveMute bool
-	forumRead   bool
-	views       map[int64]model.Viewport
-	me          model.Profile
+	mu              sync.Mutex
+	histories       map[int64]model.History
+	chats           []model.Chat
+	folders         []model.Folder
+	folderLinks     map[int64][]model.FolderLink
+	walletSent      []model.WalletTransaction
+	walletSpent     uint64
+	walletChatQuote model.WalletChatQuote
+	linkNumber      int64
+	archiveMute     bool
+	forumRead       bool
+	views           map[int64]model.Viewport
+	me              model.Profile
 	// recent is the search history; query, the search asked for last.
 	recent []model.Chat
 	query  model.SearchQuery

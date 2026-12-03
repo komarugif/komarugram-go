@@ -4,6 +4,7 @@ package mockstore
 
 import (
 	"context"
+	"crypto/rand"
 	"slices"
 	"strconv"
 	"time"
@@ -159,4 +160,80 @@ func (s *Store) WalletRecoveryPhrase(ctx context.Context, revision uint64, _ []b
 	}
 	// Deliberately not a valid recovery phrase.
 	return []byte("demo sample only shown here for testing this feature with fake words"), nil
+}
+
+func (s *Store) WalletChatAvailable(chat int64) bool { return chat == LandmarkChat }
+
+func (s *Store) WalletChatRecipient(ctx context.Context, chat int64) (model.WalletChatTarget, error) {
+	if err := ctx.Err(); err != nil {
+		return model.WalletChatTarget{}, err
+	}
+	if !s.WalletChatAvailable(chat) {
+		return model.WalletChatTarget{}, model.ErrWalletChatRecipient
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return model.WalletChatTarget{
+		ChatID: chat, Sender: demoWallet.Address, Recipient: demoWalletAddresses[0].Address,
+		Minimum: 100_000_000, Balance: demoWalletBalance - s.walletSpent,
+	}, nil
+}
+
+func (s *Store) WalletQuoteChatTransfer(ctx context.Context, chat int64, amount uint64) (model.WalletChatQuote, error) {
+	var quote model.WalletChatQuote
+	target, err := s.WalletChatRecipient(ctx, chat)
+	if err != nil {
+		return quote, err
+	}
+	const fee = 494_942
+	if amount < target.Minimum || amount > target.Balance || target.Balance-amount < fee {
+		return quote, model.ErrWalletInsufficientFunds
+	}
+	quote = model.WalletChatQuote{Target: target, Amount: amount, Fee: fee, Total: amount + fee, ID: rand.Text()}
+	s.mu.Lock()
+	s.walletChatQuote = quote
+	s.mu.Unlock()
+	return quote, nil
+}
+
+func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletChatQuote, _ []byte) (model.WalletTransferPhase, error) {
+	if err := ctx.Err(); err != nil {
+		return model.WalletTransferFailed, err
+	}
+	if !s.WalletChatAvailable(quote.Target.ChatID) {
+		return model.WalletTransferFailed, model.ErrWalletChatUnavailable
+	}
+	chat := quote.Target.ChatID
+	s.History(chat)
+	s.mu.Lock()
+	if quote.ID == "" || quote != s.walletChatQuote || quote.Total > demoWalletBalance-s.walletSpent {
+		s.mu.Unlock()
+		return model.WalletTransferFailed, model.ErrWalletChatQuote
+	}
+	s.walletChatQuote = model.WalletChatQuote{}
+	s.walletSpent += quote.Total
+	now := time.Now()
+	s.walletSent = slices.Insert(s.walletSent, 0, model.WalletTransaction{
+		ID: quote.ID, Amount: strconv.FormatUint(quote.Amount, 10), Fee: strconv.FormatUint(quote.Fee, 10),
+		Date: now, Peer: model.WalletPeer{UserID: chat, Address: quote.Target.Recipient},
+	})
+	h := s.histories[chat]
+	id := model.MessageID(1)
+	if n := len(h.Messages); n != 0 {
+		id = h.Messages[n-1].Key.MessageID + 1
+	}
+	message := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: id},
+		Date: now, SenderID: s.me.ID, Kind: model.MessageService, Outgoing: true, ContentRevision: 1,
+		Service: &model.ServiceAction{Kind: model.ServiceGramTransfer, Count: int64(quote.Amount),
+			GramTransfer: &model.GramTransferMessage{Address: quote.Target.Recipient}},
+	}
+	h.Messages = append(slices.Clone(h.Messages), message)
+	h.Revision++
+	s.histories[chat] = h
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return model.WalletTransferSubmitted, nil
 }

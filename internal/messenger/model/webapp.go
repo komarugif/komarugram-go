@@ -80,8 +80,9 @@ type BotInfoSource interface {
 // WalletConfig is what Telegram's client configuration says about Wallet, as
 // Telegram Desktop's AppConfig::walletAvailable and oldWalletBotUsername.
 type WalletConfig struct {
-	Available   bool
-	BotUsername string
+	Available       bool
+	BotUsername     string
+	MinimumTransfer uint64
 }
 
 // WalletSource is a Store that knows whether Wallet is offered for the account.
