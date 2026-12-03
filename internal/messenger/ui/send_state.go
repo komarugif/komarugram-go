@@ -110,10 +110,11 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // before the time went off the reactions' row where it widened the bubble;
 // 25 and 26, before the layouts of the history were once more not to be
 // trusted by the heights kept; 27 and 28, before revised messages kept
-// their final heights separately from their animated heights.
+// their final heights separately from their animated heights; 29 and 30
+// predate the GRAM transfer card in the history.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 29
+		return 31
 	}
-	return 30
+	return 32
 }

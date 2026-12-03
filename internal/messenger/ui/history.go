@@ -173,6 +173,8 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
+	gramTransferCard walletCardBackground
+	walletPrivate    func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
 	// after the last one it held. Its end was not the chat's: a list at it
 	// does not follow the end as a page comes (see rebuild).

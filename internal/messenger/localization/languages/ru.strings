@@ -1949,6 +1949,8 @@
 "service.gift_unique_received" = "{user} отправил(а) вам уникальный коллекционный подарок";
 "service.gift_unique_sent" = "Вы отправили уникальный коллекционный подарок";
 "service.group_call_finished" = "Трансляция завершена ({duration})";
+"service.gram_sent" = "Вы отправили {amount}";
+"service.gram_received" = "{from} отправил(а) вам {amount}";
 "service.group_call_finished_group" = "{from} завершил(а) видеочат ({duration})";
 "service.group_call_scheduled_channel" = "Трансляция запланирована на {date}";
 "service.group_call_scheduled_group" = "{from} запланировал(а) видеочат на {date}";

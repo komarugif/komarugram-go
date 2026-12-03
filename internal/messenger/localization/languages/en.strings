@@ -1861,6 +1861,8 @@
 "service.gift_unique_received" = "{user} sent you a unique collectible item";
 "service.gift_unique_sent" = "You sent a unique collectible item";
 "service.group_call_finished" = "Live stream finished ({duration})";
+"service.gram_sent" = "You sent {amount}";
+"service.gram_received" = "{from} sent you {amount}";
 "service.group_call_finished_group" = "{from} ended the video chat ({duration})";
 "service.group_call_scheduled_channel" = "Live stream scheduled for {date}";
 "service.group_call_scheduled_group" = "{from} scheduled a video chat for {date}";

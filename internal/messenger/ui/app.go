@@ -867,6 +867,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	p.walletPrivate = a.private
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
