@@ -91,7 +91,7 @@ func (s *Store) WalletRecoveryPhrase(ctx context.Context, revision uint64, passw
 	// walletAddress returns a non-bounceable address. A leading 0
 	// encodes its testnet flag in that form.
 	derived, signing, err := wallet.RecoveryIdentity(ctx, phrase, strings.HasPrefix(address, "0"))
-	derived, _ = walletAddress(derived)
+	derived, _ = model.WalletAddressForms(derived)
 	if err != nil {
 		clear(phrase)
 		return nil, walletPhraseFailure(model.WalletPhraseVerify, 0, 0, walletRecoveryCode(err))

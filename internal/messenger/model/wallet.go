@@ -7,9 +7,21 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// WalletGramParts formats an exact nanogram value as whole GRAM and fraction.
+func WalletGramParts(nano uint64) (whole, fraction string) {
+	const gram = 1_000_000_000
+	digits := strings.TrimRight(fmt.Sprintf("%09d", nano%gram), "0")
+	if digits == "" {
+		digits = "00"
+	}
+	return strconv.FormatUint(nano/gram, 10), "." + digits
+}
 
 // WalletPhase is what one part of the Money section is doing: the
 // skeleton shows while it loads, the data when it is ready, and the
@@ -212,6 +224,50 @@ type WalletSection interface {
 // The recipient must be one of the addresses supplied by WalletAddresses.
 type WalletDemoSender interface {
 	WalletSendDemo(recipient WalletAddress, nanograms uint64) bool
+}
+
+type WalletTransferPhase uint8
+
+const (
+	WalletTransferIdle WalletTransferPhase = iota
+	WalletTransferSending
+	WalletTransferSubmitted
+	WalletTransferUnknown
+	WalletTransferConfirmed
+	WalletTransferExpired
+	WalletTransferReplaced
+	WalletTransferFailed
+)
+
+type WalletTransferState struct {
+	Phase      WalletTransferPhase
+	Busy       bool
+	CheckAfter time.Time
+	TxHash     string
+	Recipient  string
+	Nanograms  uint64
+}
+
+func (s WalletTransferState) NeedsCheck() bool {
+	return s.Phase == WalletTransferSubmitted || s.Phase == WalletTransferUnknown
+}
+
+// WalletFeeEstimate is the sending wallet's estimated debit and its fee,
+// both in nanograms.
+type WalletFeeEstimate struct {
+	Fee, Total uint64
+	Err        error
+}
+
+var ErrWalletInsufficientFunds = errors.New("wallet balance cannot cover the amount and fees")
+
+// WalletTestnetSender estimates and starts a testnet transfer and checks its
+// durable status. The operations return without waiting on I/O.
+type WalletTestnetSender interface {
+	WalletTransfer() WalletTransferState
+	WalletEstimateTestnet(recipient string, nanograms uint64) <-chan WalletFeeEstimate
+	WalletSendTestnet(recipient string, nanograms uint64) bool
+	WalletCheckTransfer()
 }
 
 // WalletPagination is a wallet whose lists can fetch another page.

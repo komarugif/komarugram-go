@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package tgstore
+package model
 
 import (
 	"encoding/base64"
@@ -10,9 +10,9 @@ import (
 	"strings"
 )
 
-// walletAddress returns a user-friendly non-bounceable address for receiving
+// WalletAddressForms returns a user-friendly non-bounceable address for receiving
 // funds and a raw address for identifying the same account across encodings.
-func walletAddress(address string) (friendly, raw string) {
+func WalletAddressForms(address string) (friendly, raw string) {
 	var data [36]byte
 	const nonBounceable = 0x51
 	if chain, hash, ok := strings.Cut(address, ":"); ok {
@@ -25,15 +25,8 @@ func walletAddress(address string) (friendly, raw string) {
 			return "", ""
 		}
 	} else {
-		decoded, err := base64.RawURLEncoding.DecodeString(address)
-		if err != nil {
-			decoded, err = base64.RawStdEncoding.DecodeString(address)
-		}
-		if err != nil || len(decoded) != len(data) {
-			return "", ""
-		}
-		tag := decoded[0] & 0x7f
-		if (tag != 0x11 && tag != nonBounceable) || walletAddressChecksum(decoded[:34]) != binary.BigEndian.Uint16(decoded[34:]) {
+		decoded := walletFriendlyBytes(address)
+		if decoded == nil {
 			return "", ""
 		}
 		copy(data[:], decoded)
@@ -41,6 +34,34 @@ func walletAddress(address string) (friendly, raw string) {
 	}
 	binary.BigEndian.PutUint16(data[34:], walletAddressChecksum(data[:34]))
 	return base64.RawURLEncoding.EncodeToString(data[:]), strconv.Itoa(int(int8(data[1]))) + ":" + hex.EncodeToString(data[2:34])
+}
+
+// WalletTestnetAddress accepts a checksummed testnet address and preserves
+// its bounce flag. The result uses the URL-safe alphabet.
+func WalletTestnetAddress(address string) string {
+	data := walletFriendlyBytes(strings.TrimSpace(address))
+	if data == nil || data[0]&0x80 == 0 {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(data)
+}
+
+func walletFriendlyBytes(address string) []byte {
+	if len(address) != 48 {
+		return nil
+	}
+	data, err := base64.RawURLEncoding.DecodeString(address)
+	if err != nil {
+		data, err = base64.RawStdEncoding.DecodeString(address)
+	}
+	if err != nil || len(data) != 36 {
+		return nil
+	}
+	tag := data[0] & 0x7f
+	if (tag != 0x11 && tag != 0x51) || walletAddressChecksum(data[:34]) != binary.BigEndian.Uint16(data[34:]) {
+		return nil
+	}
+	return data
 }
 
 // TON friendly addresses use CRC-16/XMODEM.

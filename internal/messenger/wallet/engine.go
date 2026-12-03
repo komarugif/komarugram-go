@@ -31,6 +31,7 @@ type Engine struct {
 	host        Host
 	scratchSize int
 	network     string
+	address     string
 }
 
 var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scratch buffer")
@@ -524,7 +525,16 @@ func (e *Engine) Section(ctx context.Context) (model.WalletAccount, []model.Wall
 	}
 	if snap.Account != nil {
 		account.Balance = snap.Account.BalanceNanograms
-		account.Status = model.WalletStatus(snap.Account.Status)
+		switch snap.Account.Status {
+		case "active":
+			account.Status = model.WalletActive
+		case "uninitialized", "uninit":
+			account.Status = model.WalletUninit
+		case "nonexistent", "nonexist":
+			account.Status = model.WalletNonexistent
+		case "frozen":
+			account.Status = model.WalletFrozen
+		}
 	}
 	transactions := make([]model.WalletTransaction, len(snap.Activity.Items))
 	for i, item := range snap.Activity.Items {
@@ -580,7 +590,7 @@ func (e *Engine) OpenClient(ctx context.Context, kept []byte) error {
 	if err := e.callJSON(ctx, "shim_client_open", body, nil); err != nil {
 		return err
 	}
-	e.network = config.Network
+	e.network, e.address = config.Network, config.Address
 	return nil
 }
 

@@ -5,20 +5,48 @@
 - The test wallet was generated with the host's cryptographic random source
   and reopened from its saved descriptor and protected secret. Its public
   TON testnet address is `0QAZdKY_vHVXU7dTkyq4N9ebkEmK-jHj_fKnIX7c2tyZ2aLW`.
-- The operator reported sending **1 testnet GRAM** to that address. The
-  incoming amount and transaction hash have yet to be verified on-chain.
+- The incoming **1 testnet GRAM** was verified on-chain. Its transaction
+  hash is `054a0d221803abb992dbace28f901939c6860e9829ed9d2ba51981ea6ee098cf`.
 - The return address supplied by the operator was
   `UQCjKA_1b3NgJQpDCASZHpAy78a652hHunqJy_Kjx6JQvyLJ`. Its equivalent
   with the TON testnet flag is
   `0QCjKA_1b3NgJQpDCASZHpAy78a652hHunqJy_Kjx6JQv5lD`.
-  The address checksum and account identity were checked. No return
-  transfer has been submitted, and there is no outgoing journal record.
-- The Money section's Send Grams button exercises the demo workflow.
-  The standalone testnet host can sign, journal, submit and reconcile a
-  transfer. A locally built WASM module and fixture provider verified those
-  steps, including reconciliation after reopening the engine. Live testnet
-  verification is pending. The published v0.0.2 WASM pin predates the new
-  send exports.
+  The operator sent **0.5 GRAM** through the Windows Money window. The
+  journal's confirmation matches source transaction
+  `7aeae5efe91ea9ae19dc2f252180e46ecdf1ef80f02295b5530400afeae8d185`.
+  The transfer deployed the wallet and debited **0.000542946 GRAM** in
+  fees in addition to the sent amount.
+- Messenger's standalone testnet Money window can sign, journal, submit
+  and reconcile transfers. The published v0.0.2 WASM pin predates the
+  send and fee estimate exports, so build a local module as described below.
+
+## Send from Money
+
+Start the messenger with `-wallet-testnet` and an existing private directory
+for its SQLite journal. Supply the decrypted custody tar on standard input.
+An example for a shell with binary pipes follows. The journal path and the
+environment variable from the build steps must be set before launching.
+
+```bash
+set -o pipefail
+gpg --batch --pinentry-mode loopback --no-symkey-cache \
+  --passphrase-file "$wallet_passphrase_file" --decrypt "$wallet_backup" |
+  messenger -wallet-testnet "$wallet_journal_dir"
+```
+
+The window opens the descriptor from the archive and verifies it against the
+recovery phrase in memory. In **Send Grams**, enter the testnet address and
+the exact amount to deliver, then review the address, estimated network fee,
+and estimated total debit. The estimate uses Toncenter emulation without
+accessing the signing key. It uses the wallet's full debit, including the
+outbound forwarding fee. Confirm after a successful estimate. The first
+transfer from an uninitialized wallet also deploys its contract.
+
+Use the same journal directory when reopening the window so it can resolve
+any pending send. The window checks the status on-chain and offers a link
+to the source wallet transaction when found. Progress appears in the
+Transfers list. A provider acknowledgment and an on-chain wallet transaction
+are separate results.
 
 ## Fix the network access first
 
@@ -43,12 +71,13 @@ reaches Toncenter before running the balance check.
 
 Use the KomaruGram Go checkout of `feat/gram-wallet` and the
 `feat/testnet-send` branch of [gram-wallet-wasm][wasm] at
-`82f3a994d1809f99596c33345a7a35eb4beb927b`. With the pinned Rust toolchain
-available, build the local module. Then source the Go environment described
-in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).
+`82f3a994d1809f99596c33345a7a35eb4beb927b`. Apply the local preview-export
+patch and build the module with the pinned Rust toolchain. Then source the
+Go environment described in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).
 
 ```bash
 cd /workspace/gram-wallet-wasm
+git apply /workspace/komarugram-go/internal/messenger/wallet/gram-wallet-testnet-fees.patch
 rustup target add wasm32-wasip1
 cargo build --locked --release --target wasm32-wasip1
 

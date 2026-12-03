@@ -4,30 +4,35 @@ package wallet
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
+
+	"komarugram/internal/messenger/model"
 )
 
-// TestnetTransfer describes one exact-value transfer, with network fees
+// TransferRequest describes one exact-value transfer, with network fees
 // paid by the sender. Keep OperationID for reconciliation after submission.
-type TestnetTransfer struct {
+type TransferRequest struct {
 	OperationID string
 	Destination string
 	Nanograms   uint64
 }
 
-// TestnetSendResult reports the engine's outcome. "submitted" means the
-// provider accepted the message. Use ResolveTestnetSend for chain evidence.
-type TestnetSendResult struct {
+type TestnetTransfer = TransferRequest
+
+// SendResult reports the engine's outcome. "submitted" means the
+// provider accepted the message.
+type SendResult struct {
 	OperationID string `json:"operationId"`
 	MessageHash string `json:"messageHash"`
 	Phase       string `json:"phase"`
 }
 
-type TestnetSendStatus struct {
+type TestnetSendResult = SendResult
+
+type SendStatus struct {
 	OperationID string `json:"operationId"`
 	Phase       string `json:"phase"`
 	Resolution  *struct {
@@ -36,40 +41,50 @@ type TestnetSendStatus struct {
 	} `json:"resolution"`
 }
 
+type TestnetSendStatus = SendStatus
+
 // SendTestnet signs and submits a transfer using the open testnet client.
 // The engine uses the host's protected secrets and durable journal. It
 // reconciles earlier submissions before signing and never forces a retry.
 // Call this only after the user has reviewed and approved the transfer.
 func (e *Engine) SendTestnet(ctx context.Context, transfer TestnetTransfer) (TestnetSendResult, error) {
-	var result TestnetSendResult
 	if e.network != "testnet" {
-		return result, errors.New("wallet: open a testnet wallet before sending")
+		return TestnetSendResult{}, errors.New("wallet: open a testnet wallet before sending")
 	}
-	if strings.TrimSpace(transfer.OperationID) == "" || transfer.Nanograms == 0 {
-		return result, errors.New("wallet: a transfer needs an operation ID and a positive amount")
+	return e.sendTransfer(ctx, transfer)
+}
+
+func (e *Engine) sendTransfer(ctx context.Context, transfer TransferRequest) (SendResult, error) {
+	var result SendResult
+	if strings.TrimSpace(transfer.OperationID) == "" {
+		return result, errors.New("wallet: a transfer needs an operation ID")
 	}
-	address, err := base64.RawURLEncoding.DecodeString(transfer.Destination)
-	if err != nil || len(address) != 36 || (address[0] != 0x91 && address[0] != 0xd1) {
-		return result, errors.New("wallet: expected a friendly testnet recipient address")
-	}
-	// The engine validates the address checksum and constructs the wallet
-	// message. Amounts cross the ABI as decimal strings, without rounding.
-	input, err := json.Marshal(map[string]any{
-		"operationId": transfer.OperationID,
-		"intent": map[string]any{
-			"expiration": map[string]string{"kind": "engineDefault"},
-			"messages": []any{map[string]any{
-				"destination": transfer.Destination,
-				"amount":      map[string]string{"kind": "exact", "nanograms": strconv.FormatUint(transfer.Nanograms, 10)},
-				"body":        map[string]string{"kind": "empty"},
-			}},
-		},
-	})
+	input, err := e.transferRequest(transfer)
 	if err != nil {
 		return result, err
 	}
 	err = e.callJSON(ctx, "shim_client_send", input, &result)
 	return result, err
+}
+
+// Estimate and send use the same intent and exact decimal amount.
+func (e *Engine) transferRequest(transfer TransferRequest) ([]byte, error) {
+	destination := model.WalletTestnetAddress(transfer.Destination)
+	if destination == "" || transfer.Nanograms == 0 {
+		return nil, errors.New("wallet: a transfer needs an address on its network and a positive amount")
+	}
+	request := map[string]any{"intent": map[string]any{
+		"expiration": map[string]string{"kind": "engineDefault"},
+		"messages": []any{map[string]any{
+			"destination": destination,
+			"amount":      map[string]string{"kind": "exact", "nanograms": strconv.FormatUint(transfer.Nanograms, 10)},
+			"body":        map[string]string{"kind": "empty"},
+		}},
+	}}
+	if transfer.OperationID != "" {
+		request["operationId"] = transfer.OperationID
+	}
+	return json.Marshal(request)
 }
 
 // ResolveTestnetSend checks the persisted send's outcome without signing

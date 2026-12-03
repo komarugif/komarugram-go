@@ -44,6 +44,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
+	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/tray"
@@ -68,6 +69,7 @@ func main() {
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
 	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, offer nothing unasked (an emoji pack, the registration points): no dialog comes over what is being tried")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
+	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
 	flag.Var(&tdataPaths, "tdata", "import a Telegram Desktop tdata zip or every zip in a directory; may be repeated")
 	check := flag.Bool("check", false, "import/load accounts without windows, print counts and exit")
@@ -149,6 +151,21 @@ func main() {
 		fail("-profile requires a window; cannot be combined with -check")
 	}
 	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag
+	if *walletTestnetDir != "" {
+		if demoMode || *check || len(tdataPaths) != 0 || profiling {
+			fail("-wallet-testnet requires a standalone window")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		source, err := wallet.OpenTestnetWallet(ctx, os.Stdin, *walletTestnetDir)
+		cancel()
+		if err != nil {
+			fail(err)
+		}
+		process := newProcess(false, "", catalog, nil)
+		process.Open(ui.TestnetWalletSpec(source, catalog, source.SetChanged, source.Close))
+		process.Main()
+		return
+	}
 	if demoMode && (*check || len(tdataPaths) > 0) {
 		fail("-demo runs without accounts; cannot be combined with -check or -tdata")
 	}

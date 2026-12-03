@@ -5,6 +5,7 @@ package ui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -373,6 +374,129 @@ func TestWalletSendNanograms(t *testing.T) {
 		if got := walletSendNanograms(input); got != want {
 			t.Errorf("walletSendNanograms(%q) = %d, want %d", input, got, want)
 		}
+	}
+}
+
+const (
+	walletTestnetSource      = "0QAREREREREREREREREREREREREREREREREREREREREREQBc"
+	walletTestnetDestination = "kQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiZI"
+)
+
+type walletTestnetFixture struct {
+	model.WalletSection
+	state     model.WalletTransferState
+	recipient string
+	amount    uint64
+	checks    int
+	estimate  chan model.WalletFeeEstimate
+	activity  []model.WalletTransaction
+}
+
+func (s *walletTestnetFixture) WalletAccount() model.WalletAccount {
+	account := s.WalletSection.WalletAccount()
+	account.Address, account.Status = walletTestnetSource, model.WalletUninit
+	return account
+}
+
+func (s *walletTestnetFixture) WalletTransfer() model.WalletTransferState { return s.state }
+
+func (s *walletTestnetFixture) WalletTransactions() []model.WalletTransaction {
+	return append(slices.Clone(s.activity), s.WalletSection.WalletTransactions()...)
+}
+
+func (s *walletTestnetFixture) WalletEstimateTestnet(string, uint64) <-chan model.WalletFeeEstimate {
+	s.estimate = make(chan model.WalletFeeEstimate, 1)
+	return s.estimate
+}
+
+func (s *walletTestnetFixture) WalletSendTestnet(recipient string, nanograms uint64) bool {
+	s.recipient, s.amount = recipient, nanograms
+	s.state.Phase = model.WalletTransferSubmitted
+	s.state.Recipient, s.state.Nanograms = recipient, nanograms
+	return true
+}
+
+func (s *walletTestnetFixture) WalletCheckTransfer() {
+	s.checks++
+	s.state.Phase = model.WalletTransferConfirmed
+}
+
+func TestWalletTestnetSend(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p, l := h.app.wallet, h.app.catalog()
+	source := &walletTestnetFixture{
+		WalletSection: h.store,
+		state:         model.WalletTransferState{CheckAfter: h.now.Add(time.Hour)},
+	}
+	p.source = source
+
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(t, "the testnet transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+
+	p.send.address.editor.SetText("EQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIp3C")
+	p.send.amount.editor.SetText("0,123456789")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_testnet_invalid_address" {
+		t.Fatal("a mainnet address reached testnet review")
+	}
+	p.send.address.editor.SetText(walletTestnetDestination)
+	p.send.amount.editor.SetText("1")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_testnet_reserve" {
+		t.Fatal("the full balance reached review without room for fees")
+	}
+	p.send.amount.editor.SetText("0,123456789")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if !p.send.review || source.amount != 0 {
+		t.Fatal("review must not start a transfer")
+	}
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+		t.Fatal("confirmation is available before the fee estimate")
+	}
+	source.estimate <- model.WalletFeeEstimate{Err: errors.New("fixture timeout")}
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+		t.Fatal("confirmation is available after a failed fee estimate")
+	}
+	h.click(r, nodes, l.T("connection.retry"))
+	source.estimate <- model.WalletFeeEstimate{Fee: 494938, Total: 123951727}
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	if p.send.estimate.Total != 123951727 {
+		t.Fatal("the review lost the successful fee estimate")
+	}
+	h.click(r, nodes, l.T("wallet.send_testnet_confirm"))
+	if source.recipient != walletTestnetDestination || source.amount != 123456789 {
+		t.Fatal("confirmation did not submit the reviewed address and exact amount")
+	}
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send"))) != 0 {
+		t.Fatal("another send was enabled before on-chain resolution")
+	}
+	h.click(r, nodes, l.T("wallet.send_testnet_check"))
+	if source.checks != 1 || source.state.Phase != model.WalletTransferConfirmed {
+		t.Fatal("the check button did not resolve the pending transfer")
+	}
+	source.state.TxHash = "672f9a2c439b78aa4420ce2acf6e9a80db2f4d70e79f9fe05525b4780c8179aa"
+	source.activity = []model.WalletTransaction{{
+		ID: "confirmed-send", TxHash: source.state.TxHash, Amount: "123456789",
+		Peer: model.WalletPeer{Address: source.recipient}, Date: h.now,
+	}}
+	h.frame(nil)
+	links := 0
+	for _, link := range p.transactionLinks {
+		if link.hash == source.state.TxHash {
+			links++
+		}
+	}
+	if links != 1 {
+		t.Fatal("confirmation must use a single transaction row")
 	}
 }
 

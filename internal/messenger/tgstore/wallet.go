@@ -204,7 +204,7 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	var recoveryKey [32]byte
 	switch state := state.(type) {
 	case *tg.WalletState:
-		account.Address, _ = walletAddress(state.Address)
+		account.Address, _ = model.WalletAddressForms(state.Address)
 		if account.Address == "" || state.Balance < 0 {
 			w.account.Account = model.WalletFailed
 			return
@@ -419,11 +419,11 @@ func readWalletNfts(ctx context.Context, api *tg.Client, offset string) ([]model
 }
 
 func walletCollectible(nft tg.WalletNftItem) (model.WalletCollectible, bool) {
-	_, address := walletAddress(nft.Address)
+	_, address := model.WalletAddressForms(nft.Address)
 	if address == "" {
 		return model.WalletCollectible{}, false
 	}
-	_, collection := walletAddress(nft.CollectionAddress)
+	_, collection := model.WalletAddressForms(nft.CollectionAddress)
 	item := model.WalletCollectible{
 		Address: address, CollectionAddress: collection, Index: nft.Index,
 		Name: nft.Name, Description: nft.Description, Kind: model.WalletCollectibleNft,

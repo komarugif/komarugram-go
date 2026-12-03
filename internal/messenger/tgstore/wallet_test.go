@@ -23,12 +23,12 @@ const (
 
 func TestWalletAddress(t *testing.T) {
 	for _, input := range []string{walletTestRaw, walletTestBounce, walletTestFriendly} {
-		friendly, raw := walletAddress(input)
+		friendly, raw := model.WalletAddressForms(input)
 		if friendly != walletTestFriendly || raw != walletTestRaw {
 			t.Fatalf("walletAddress(%q) = %q, %q", input, friendly, raw)
 		}
 	}
-	if friendly, _ := walletAddress(walletTestFriendly[:47] + "A"); friendly != "" {
+	if friendly, _ := model.WalletAddressForms(walletTestFriendly[:47] + "A"); friendly != "" {
 		t.Fatal("address with a bad checksum was accepted")
 	}
 }

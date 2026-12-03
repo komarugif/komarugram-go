@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,9 +25,42 @@ var testnetToncenterHTTP = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+var testnetToncenterRate struct {
+	sync.Mutex
+	next time.Time
+}
+
+func waitTestnetToncenter(ctx context.Context) error {
+	// Requests without an API key share the public one-request-per-second limit.
+	const interval = 1100 * time.Millisecond
+	for ctx.Err() == nil {
+		testnetToncenterRate.Lock()
+		now := time.Now()
+		wait := testnetToncenterRate.next.Sub(now)
+		if wait <= 0 {
+			testnetToncenterRate.next = now.Add(interval)
+			testnetToncenterRate.Unlock()
+			return nil
+		}
+		testnetToncenterRate.Unlock()
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		}
+	}
+	return ctx.Err()
+}
+
 func (TestnetToncenterProvider) Perform(ctx context.Context, req Request) ([]byte, error) {
+	return performPublicToncenter(ctx, req, "testnet.toncenter.com")
+}
+
+func performPublicToncenter(ctx context.Context, req Request, host string) ([]byte, error) {
 	u, err := url.ParseRequestURI(req.URL)
-	if err != nil || u.Scheme != "https" || u.Host != "testnet.toncenter.com" || u.User != nil ||
+	if err != nil || u.Scheme != "https" || u.Host != host || u.User != nil ||
 		!strings.HasPrefix(u.Path, "/api/") || u.Path != u.EscapedPath() || path.Clean(u.Path) != u.Path ||
 		strings.Contains(req.URL, "#") || (!req.Post && len(req.Body) != 0) {
 		return nil, &HostError{Kind: PolicyViolation, Diagnostic: "wallet: invalid Toncenter testnet request"}
@@ -48,9 +82,24 @@ func (TestnetToncenterProvider) Perform(ctx context.Context, req Request) ([]byt
 	if req.Post {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	response, err := testnetToncenterHTTP.Do(request)
-	if err != nil {
-		return nil, testnetHTTPError(ctx)
+	var response *http.Response
+	for attempt := 0; ; attempt++ {
+		if err := waitTestnetToncenter(ctx); err != nil {
+			return nil, testnetHTTPError(ctx)
+		}
+		response, err = testnetToncenterHTTP.Do(request)
+		if err != nil {
+			return nil, testnetHTTPError(ctx)
+		}
+		if response.StatusCode != http.StatusTooManyRequests {
+			break
+		}
+		response.Body.Close()
+		// A GET can be repeated after the next interval. A submission must
+		// be reconciled by the journal if the provider's result is ambiguous.
+		if req.Post || attempt != 0 {
+			return nil, &HostError{Kind: Other, Diagnostic: "wallet: Toncenter testnet rate limit"}
+		}
 	}
 	defer response.Body.Close()
 	const maxBody = (4 << 20) - 4 // The WASM scratch buffer holds a length prefix.

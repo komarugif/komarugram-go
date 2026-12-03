@@ -28,7 +28,8 @@ import (
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
 // when they did not come, receive the deposit address and QR code, send the
-// demo transfer review, phrase the
+// demo transfer review, testnet-send the testnet review, send-card the
+// send button across widths, transfer-progress the in-flight activity, phrase the
 // demo recovery phrase, private the covered wallet, navigation the sidebar
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
@@ -170,6 +171,29 @@ func TestRenderWallet(t *testing.T) {
 	p := h.app.wallet
 	switch variant {
 	case "":
+	case "send-card":
+		h.app.window.Motion.SetMode(powersave.ModeOn)
+		draw := func(gtx layout.Context) {
+			h.app.window.Motion.Frame(gtx)
+			h.draw(gtx)
+		}
+		h.render(out("send-card-wide"), draw)
+		h.size.X = 490
+		h.render(out("send-card-resize"), draw)
+		h.now = h.now.Add(80 * time.Millisecond)
+		h.render(out("send-card-moving"), draw)
+		h.now = h.now.Add(time.Second)
+		h.render(out("send-card-compact"), draw)
+		return
+	case "transfer-progress":
+		p.source = &walletTestnetFixture{
+			WalletSection: h.store,
+			state: model.WalletTransferState{
+				Phase: model.WalletTransferSubmitted, CheckAfter: h.now.Add(time.Hour),
+				Recipient: walletTestnetDestination, Nanograms: 150_000_000,
+			},
+		}
+		p.explorer.testnet = true
 	case "hover":
 		h.app.window.Motion.SetMode(powersave.ModeOn)
 		var router input.Router
@@ -240,6 +264,23 @@ func TestRenderWallet(t *testing.T) {
 		if !p.send.review {
 			t.Fatal("expected to review the demo transfer")
 		}
+		h.now = h.now.Add(time.Second)
+	case "testnet-send":
+		source := &walletTestnetFixture{WalletSection: h.store}
+		p.source = source
+		p.explorer.testnet = true
+		l := h.app.catalog()
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.send"))
+		waitFor(t, "the testnet transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+		p.send.address.editor.SetText(walletTestnetDestination)
+		p.send.amount.editor.SetText("0,25")
+		r, nodes = h.page()
+		h.click(r, nodes, l.T("wallet.send_review"))
+		if !p.send.review {
+			t.Fatal("expected to review the testnet transfer")
+		}
+		source.estimate <- model.WalletFeeEstimate{Fee: 494938, Total: 250494938}
 		h.now = h.now.Add(time.Second)
 	case "keys":
 		p.screen = walletScreenKeys
