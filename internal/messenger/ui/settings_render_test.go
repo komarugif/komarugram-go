@@ -399,8 +399,11 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		}
 	case "notify":
 		show, size.Y = settingsNotify, 1100
-	case "privacy":
+	case "privacy", "privacy-phone", "privacy-exceptions":
 		show = settingsPrivacy
+		if section != "privacy" {
+			size = image.Pt(650, 760)
+		}
 	case "visibility":
 		show, size.Y = settingsVisibility, 2500
 		must(prefs.PinVisibility("1", true))
@@ -465,6 +468,15 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		h.show(show)
 	}
 	switch section {
+	case "privacy-phone", "privacy-exceptions":
+		v := p.cloudPrivacy
+		v.rows[0].click.Click()
+		h.frame(nil)
+		h.until("phone privacy", func() bool { return v.dialog != nil && v.dialog.loaded })
+		if section == "privacy-exceptions" {
+			v.dialog.allow.click.Click()
+			h.frame(nil)
+		}
 	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
 		f := model.Folder{ID: 8, Title: "Разработка", Included: []int64{3, 4, 8, 2}}
 		must(h.store.SaveFolder(t.Context(), nil, f))

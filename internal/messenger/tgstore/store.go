@@ -105,11 +105,12 @@ type Store struct {
 	// dialogsLoading: loadDialogs runs.
 	dialogsLoading atomic.Bool
 	// Both main and archived dialogs have been enumerated at least once.
-	dialogsComplete atomic.Bool
-	archiveRevision uint64 // Incremented on a move between the main list and archive.
-	archiveWrite    sync.Mutex
-	archiveMute     model.ArchiveMute
-	archiveMuteMu   sync.Mutex // Serializes reads and writes of global privacy settings.
+	dialogsComplete     atomic.Bool
+	archiveRevision     uint64 // Incremented on a move between the main list and archive.
+	archiveWrite        sync.Mutex
+	archiveMute         model.ArchiveMute
+	privacyCapabilities model.PrivacyCapabilities
+	archiveMuteMu       sync.Mutex // Serializes reads and writes of global privacy settings.
 
 	// entries is what the folders' rules ask of the chats beyond them, and
 	// filters the folders as Telegram tells them: see folderList.

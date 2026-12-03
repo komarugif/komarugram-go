@@ -372,6 +372,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.images = &a.images
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
+	if source, ok := store.(model.PrivacyStore); ok {
+		v := newPrivacySettings(source, w.Invalidate)
+		v.dialogs, v.avatar = a.folderDialogs, a.layoutAvatar
+		v.usernames, _ = store.(model.UsernameSource)
+		a.settings.cloudPrivacy = v
+	}
 	if source, ok := store.(model.FolderManager); ok {
 		a.settings.folders = newFolderSettings(source)
 		if tags, ok := store.(model.FolderTagStore); ok {
@@ -959,6 +965,9 @@ func (a *App) Close() {
 	if a.stopBadges != nil {
 		a.stopBadges()
 	}
+	if a.settings != nil && a.settings.cloudPrivacy != nil {
+		a.settings.cloudPrivacy.leave()
+	}
 	if a.settings != nil && a.settings.shortcuts != nil {
 		a.settings.shortcuts.Close()
 	}
@@ -1358,6 +1367,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	if a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsFolders && a.settings.folders != nil && a.settings.folders.draft {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
 		return
+	}
+	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings.cloudPrivacy != nil {
+		a.settings.cloudPrivacy.leave()
 	}
 	if a.settings != nil && a.settings.shortcuts != nil {
 		a.settings.shortcuts.Close()
