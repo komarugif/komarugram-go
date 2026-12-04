@@ -218,6 +218,10 @@ func (e *Engine) result() []byte {
 		return nil
 	}
 	body, _ := e.module.Memory().Read(ptr+4, length)
+	// The buffer has carried the host's answers — a secret among them —
+	// and what the module answered with; now that the answer is read,
+	// neither is to sit in it until the next call overwrites them.
+	_ = e.module.Memory().Write(ptr, make([]byte, e.scratchSize))
 	return body
 }
 
