@@ -33,28 +33,28 @@ window.TelegramWebviewProxy = {
 `
 
 const (
-	wmApp        = 0x8000
-	wmDispatch   = wmApp + 1
-	wmDestroy    = 0x0002
-	wmSize       = 0x0005
-	wmClose      = 0x0010
-	wmNCDestroy  = 0x0082
-	wsOverlapped = 0x00000000
-	wsCaption    = 0x00C00000
-	wsSysMenu    = 0x00080000
-	wsThickFrame = 0x00040000
-	wsMinBox     = 0x00020000
-	wsMaxBox     = 0x00010000
-	wsOverlappedWindow = wsOverlapped | wsCaption | wsSysMenu | wsThickFrame | wsMinBox | wsMaxBox
-	swShow       = 5
-	swpNoZOrder  = 0x0004
-	swpNoActivate = 0x0010
-	cwUseDefault = ^uintptr(0x7fffffff) // int32(-2147483648) sign-extended
-	csHRedraw    = 0x0002
-	csVRedraw    = 0x0001
-	idcArrow     = 32512
-	colorWindow  = 5
-	coinitApartmentThreaded = 0x2
+	wmApp                     = 0x8000
+	wmDispatch                = wmApp + 1
+	wmDestroy                 = 0x0002
+	wmSize                    = 0x0005
+	wmClose                   = 0x0010
+	wmNCDestroy               = 0x0082
+	wsOverlapped              = 0x00000000
+	wsCaption                 = 0x00C00000
+	wsSysMenu                 = 0x00080000
+	wsThickFrame              = 0x00040000
+	wsMinBox                  = 0x00020000
+	wsMaxBox                  = 0x00010000
+	wsOverlappedWindow        = wsOverlapped | wsCaption | wsSysMenu | wsThickFrame | wsMinBox | wsMaxBox
+	swShow                    = 5
+	swpNoZOrder               = 0x0004
+	swpNoActivate             = 0x0010
+	cwUseDefault              = ^uintptr(0x7fffffff) // int32(-2147483648) sign-extended
+	csHRedraw                 = 0x0002
+	csVRedraw                 = 0x0001
+	idcArrow                  = 32512
+	colorWindow               = 5
+	coinitApartmentThreaded   = 0x2
 	dwmwaUseImmersiveDarkMode = 20
 )
 
@@ -63,6 +63,7 @@ var (
 	wv2Kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 	wv2Ole32    = windows.NewLazySystemDLL("ole32.dll")
 	wv2Dwmapi   = windows.NewLazySystemDLL("dwmapi.dll")
+	wv2Gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 
 	procRegisterClassExW      = wv2User32.NewProc("RegisterClassExW")
 	procCreateWindowExW       = wv2User32.NewProc("CreateWindowExW")
@@ -75,6 +76,12 @@ var (
 	procDispatchMessageW      = wv2User32.NewProc("DispatchMessageW")
 	procPostMessageW          = wv2User32.NewProc("PostMessageW")
 	procPostQuitMessage       = wv2User32.NewProc("PostQuitMessage")
+	procSendMessageW          = wv2User32.NewProc("SendMessageW")
+	procDestroyIcon           = wv2User32.NewProc("DestroyIcon")
+	procCreateIconIndirect    = wv2User32.NewProc("CreateIconIndirect")
+	procCreateDIBSection      = wv2Gdi32.NewProc("CreateDIBSection")
+	procCreateBitmap          = wv2Gdi32.NewProc("CreateBitmap")
+	procDeleteObject          = wv2Gdi32.NewProc("DeleteObject")
 	procGetClientRect         = wv2User32.NewProc("GetClientRect")
 	procGetWindowRect         = wv2User32.NewProc("GetWindowRect")
 	procSetWindowPos          = wv2User32.NewProc("SetWindowPos")
@@ -284,6 +291,23 @@ type iCoreWebView2SourceChangedEventArgsVtbl struct {
 	GetNewUri        uintptr
 }
 
+// iCoreWebView2ProcessFailedEventArgs tells which of the browser's processes
+// died.
+type iCoreWebView2ProcessFailedEventArgs struct {
+	vtbl *iCoreWebView2ProcessFailedEventArgsVtbl
+}
+
+type iCoreWebView2ProcessFailedEventArgsVtbl struct {
+	iUnknownVtbl
+	GetProcessFailedKind uintptr
+}
+
+// What of the browser died, as the failure kind tells.
+const (
+	procFailedBrowser = 0 // COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
+	procFailedRender  = 1 // COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+)
+
 type comHandlerVtbl struct {
 	iUnknownVtbl
 	Invoke uintptr
@@ -319,13 +343,19 @@ type wv2SrcHandler struct {
 	p    *wv2Proto
 }
 
+// wv2ProcFailHandler is told by the browser that one of its processes died.
+type wv2ProcFailHandler struct {
+	vtbl *comHandlerVtbl
+	p    *wv2Proto
+}
+
 var (
-	wv2ClassOnce   sync.Once
-	wv2ClassErr    error
-	wv2ClassName   = "KomaruGramWebView2"
-	wv2Windows     sync.Map // hwnd (uintptr) -> *wv2Proto
-	wv2ProfilesMu  sync.Mutex
-	wv2Profiles    = map[string]bool{}
+	wv2ClassOnce  sync.Once
+	wv2ClassErr   error
+	wv2ClassName  = "KomaruGramWebView2"
+	wv2Windows    sync.Map // hwnd (uintptr) -> *wv2Proto
+	wv2ProfilesMu sync.Mutex
+	wv2Profiles   = map[string]bool{}
 
 	wv2EnvHandlerVtbl = comHandlerVtbl{
 		iUnknownVtbl: iUnknownVtbl{
@@ -375,6 +405,14 @@ var (
 		},
 		Invoke: syscall.NewCallback(wv2SrcInvoke),
 	}
+	wv2ProcFailHandlerVtbl = comHandlerVtbl{
+		iUnknownVtbl: iUnknownVtbl{
+			QueryInterface: syscall.NewCallback(wv2ProcFailQI),
+			AddRef:         syscall.NewCallback(wv2RefStub),
+			Release:        syscall.NewCallback(wv2RefStub),
+		},
+		Invoke: syscall.NewCallback(wv2ProcFailInvoke),
+	}
 )
 
 func wv2RefStub(_ uintptr) uintptr { return 1 }
@@ -421,6 +459,13 @@ func wv2SrcQI(this *wv2SrcHandler, _ uintptr, ppv *uintptr) uintptr {
 	return 0
 }
 
+func wv2ProcFailQI(this *wv2ProcFailHandler, _ uintptr, ppv *uintptr) uintptr {
+	if ppv != nil {
+		*ppv = uintptr(unsafe.Pointer(this))
+	}
+	return 0
+}
+
 func wv2EnvInvoke(this *wv2EnvHandler, hr uintptr, env *iCoreWebView2Environment) uintptr {
 	this.p.onEnvironmentCreated(hr, env)
 	return 0
@@ -450,6 +495,39 @@ func wv2CloseInvoke(this *wv2CloseHandler, _ *iCoreWebView2, _ uintptr) uintptr 
 
 func wv2SrcInvoke(this *wv2SrcHandler, _ *iCoreWebView2, args *iCoreWebView2SourceChangedEventArgs) uintptr {
 	this.p.onSourceChanged(args)
+	return 0
+}
+
+// wv2ProcFailInvoke keeps the client standing when a process of the browser
+// dies: the browser process going takes the page with it, so the window is
+// closed the ordinary way, which the runner learns and cleans up after,
+// while a render process going leaves a white page, which is loaded back.
+func wv2ProcFailInvoke(this *wv2ProcFailHandler, _ *iCoreWebView2, args *iCoreWebView2ProcessFailedEventArgs) uintptr {
+	if args == nil {
+		return 0
+	}
+	var kind int32
+	r, _, _ := syscall.SyscallN(
+		args.vtbl.GetProcessFailedKind,
+		uintptr(unsafe.Pointer(args)),
+		uintptr(unsafe.Pointer(&kind)),
+	)
+	if int32(r) < 0 {
+		return 0
+	}
+	switch kind {
+	case procFailedBrowser:
+		if this.p.hwnd != 0 {
+			_, _, _ = procPostMessageW.Call(this.p.hwnd, wmClose, 0, 0)
+		}
+	case procFailedRender:
+		// A page that dies on loading would loop: the page is loaded back
+		// a few times only.
+		if p := this.p; p.view != nil && p.renderReloads < 3 {
+			p.renderReloads++
+			_, _, _ = syscall.SyscallN(p.view.vtbl.Reload, uintptr(unsafe.Pointer(p.view)))
+		}
+	}
 	return 0
 }
 
@@ -516,22 +594,35 @@ type wv2Proto struct {
 	// srcMu guards source, where the page last was.
 	srcMu  sync.Mutex
 	source string
+	// favicon is the browser's favicon API, and its handlers tell of the
+	// page's picture and carry the picture itself, PNG bytes of it;
+	// iconSmall and iconBig are the window's icons of it, destroyed as
+	// they are replaced and as the window goes.
+	favicon            *iCoreWebView2_15
+	faviconHandler     wv2FaviconHandler
+	faviconDoneHandler wv2FaviconDoneHandler
+	iconSmall          windows.Handle
+	iconBig            windows.Handle
 
 	hwnd       uintptr
 	browserPID uint32
 	env        *iCoreWebView2Environment
-	ctrl   *iCoreWebView2Controller
-	view   *iCoreWebView2
-	ready  chan error
-	readyOnce sync.Once
+	ctrl       *iCoreWebView2Controller
+	view       *iCoreWebView2
+	ready      chan error
+	readyOnce  sync.Once
 
 	// Keep COM handlers pinned on the struct for the window's lifetime.
-	envHandler   wv2EnvHandler
-	ctrlHandler  wv2CtrlHandler
-	msgHandler   wv2MsgHandler
-	titleHandler wv2TitleHandler
-	closeHandler wv2CloseHandler
-	srcHandler   wv2SrcHandler
+	envHandler      wv2EnvHandler
+	ctrlHandler     wv2CtrlHandler
+	msgHandler      wv2MsgHandler
+	titleHandler    wv2TitleHandler
+	closeHandler    wv2CloseHandler
+	srcHandler      wv2SrcHandler
+	procFailHandler wv2ProcFailHandler
+	// renderReloads is how many times the page was loaded back after its
+	// render process died.
+	renderReloads int
 
 	queueMu sync.Mutex
 	queue   []func()
@@ -589,6 +680,9 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 	p.titleHandler = wv2TitleHandler{vtbl: &wv2TitleHandlerVtbl, p: p}
 	p.closeHandler = wv2CloseHandler{vtbl: &wv2CloseHandlerVtbl, p: p}
 	p.srcHandler = wv2SrcHandler{vtbl: &wv2SrcHandlerVtbl, p: p}
+	p.procFailHandler = wv2ProcFailHandler{vtbl: &wv2ProcFailHandlerVtbl, p: p}
+	p.faviconHandler = wv2FaviconHandler{vtbl: &wv2FaviconHandlerVtbl, p: p}
+	p.faviconDoneHandler = wv2FaviconDoneHandler{vtbl: &wv2FaviconDoneHandlerVtbl, p: p}
 	p.source = url
 	bridge.proto = p
 
@@ -785,6 +879,13 @@ func (p *wv2Proto) onControllerCreated(hr uintptr, ctrl *iCoreWebView2Controller
 		uintptr(unsafe.Pointer(&token)),
 	)
 	_, _, _ = syscall.SyscallN(
+		view.vtbl.AddProcessFailed,
+		uintptr(unsafe.Pointer(view)),
+		uintptr(unsafe.Pointer(&p.procFailHandler)),
+		uintptr(unsafe.Pointer(&token)),
+	)
+	p.watchFavicon()
+	_, _, _ = syscall.SyscallN(
 		view.vtbl.AddDocumentTitleChanged,
 		uintptr(unsafe.Pointer(view)),
 		uintptr(unsafe.Pointer(&p.titleHandler)),
@@ -958,6 +1059,10 @@ func (p *wv2Proto) cleanupCOM() {
 	p.queue = nil
 	p.queueMu.Unlock()
 
+	if p.favicon != nil {
+		_, _, _ = syscall.SyscallN(p.favicon.vtbl.Release, uintptr(unsafe.Pointer(p.favicon)))
+		p.favicon = nil
+	}
 	if p.view != nil {
 		_, _, _ = syscall.SyscallN(p.view.vtbl.Release, uintptr(unsafe.Pointer(p.view)))
 		p.view = nil
@@ -971,6 +1076,7 @@ func (p *wv2Proto) cleanupCOM() {
 		_, _, _ = syscall.SyscallN(p.env.vtbl.Release, uintptr(unsafe.Pointer(p.env)))
 		p.env = nil
 	}
+	p.dropIcon()
 }
 
 func (p *wv2Proto) failPendingEvals() {
