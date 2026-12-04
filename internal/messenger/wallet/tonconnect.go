@@ -283,3 +283,321 @@ func (e *Engine) TonConnectSealError(ctx context.Context, eventID int64, code, m
 func (e *Engine) TonConnectDropSession(ctx context.Context) error {
 	return e.callJSON(ctx, "shim_ton_connect_drop_session", nil, nil)
 }
+
+// TonConnectSessionKey is a session the client keeps for a connected dApp:
+// the engine's key pair (its JSON, the secret key inside — treat it as the
+// wallet's own secrets) and the public fields of the connect. It is stored
+// only in the account's encrypted database, and only when the user chose to
+// keep it at the connect.
+type TonConnectSessionKey struct {
+	Persisted        string `json:"persisted"`
+	DappClientID     string `json:"dappClientId"`
+	SigningPublicKey []byte `json:"signingPublicKey"`
+	Address          string `json:"address"`
+	Network          string `json:"network"`
+}
+
+// TonConnectExportSession answers the held session's key pair as the
+// engine's JSON, to keep beside the public fields the connect already
+// answered. The session stays held; the key is the same one it holds.
+func (e *Engine) TonConnectExportSession(ctx context.Context) (string, error) {
+	var answer struct {
+		Persisted string `json:"persisted"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_export_session", nil, &answer); err != nil {
+		return "", err
+	}
+	return answer.Persisted, nil
+}
+
+// TonConnectRestoreSession restores the held session from a kept key,
+// reading no protected secret: the key pair the host hands is the
+// session's own. The public fields must be the ones the connect answered,
+// or every request's validation fails loudly.
+func (e *Engine) TonConnectRestoreSession(ctx context.Context, key TonConnectSessionKey) error {
+	input, err := json.Marshal(struct {
+		Persisted        string   `json:"persisted"`
+		DappClientID     string   `json:"dappClientId"`
+		SigningPublicKey tonBytes `json:"signingPublicKey"`
+		Address          string   `json:"address"`
+		Network          string   `json:"network"`
+	}{key.Persisted, key.DappClientID, tonBytes(key.SigningPublicKey), key.Address, key.Network})
+	if err != nil {
+		return err
+	}
+	return e.callJSON(ctx, "shim_ton_connect_restore_session", input, nil)
+}
+
+// The kinds of a decrypted dApp request, as the module names them.
+const (
+	TonConnectSendTransaction = "sendTransaction"
+	TonConnectSignDataKind    = "signData"
+	TonConnectDisconnectKind  = "disconnect"
+	TonConnectUnsupported     = "unsupported"
+)
+
+// The RPC errors a refusal is sealed with, the module's ABI codes.
+const (
+	TonConnectErrorUnknown      = "unknown"
+	TonConnectErrorBadRequest   = "badRequest"
+	TonConnectErrorUnknownApp   = "unknownApp"
+	TonConnectErrorUserDeclined = "userDeclined"
+	TonConnectErrorNotSupported = "methodNotSupported"
+)
+
+// TonConnectSignData is the data of one signData request, exactly as the
+// dApp sent it.
+type TonConnectSignData struct {
+	Payload TonConnectSignDataPayload
+	Network string
+	From    string
+}
+
+// TonConnectSignDataPayload is the payload of a signData request: one of
+// text, binary (base64) or cell (a TL-B schema and its BoC).
+type TonConnectSignDataPayload struct {
+	Kind   string // text, binary, cell
+	Text   string
+	Bytes  string
+	Schema string
+	Cell   string
+}
+
+func (p TonConnectSignDataPayload) wire() map[string]any {
+	switch p.Kind {
+	case "binary":
+		return map[string]any{"kind": "binary", "bytes": p.Bytes}
+	case "cell":
+		return map[string]any{"kind": "cell", "schema": p.Schema, "cell": p.Cell}
+	default:
+		return map[string]any{"kind": "text", "text": p.Text}
+	}
+}
+
+func (d TonConnectSignData) wire() map[string]any {
+	value := map[string]any{"payload": d.Payload.wire()}
+	if d.Network != "" {
+		value["network"] = d.Network
+	}
+	if d.From != "" {
+		value["from"] = d.From
+	}
+	return value
+}
+
+func signDataOf(wire struct {
+	Payload struct {
+		Kind   string `json:"kind"`
+		Text   string `json:"text"`
+		Bytes  string `json:"bytes"`
+		Schema string `json:"schema"`
+		Cell   string `json:"cell"`
+	} `json:"payload"`
+	Network *string `json:"network"`
+	From    *string `json:"from"`
+}) TonConnectSignData {
+	data := TonConnectSignData{Payload: TonConnectSignDataPayload{
+		Kind: wire.Payload.Kind, Text: wire.Payload.Text, Bytes: wire.Payload.Bytes,
+		Schema: wire.Payload.Schema, Cell: wire.Payload.Cell,
+	}}
+	if wire.Network != nil {
+		data.Network = *wire.Network
+	}
+	if wire.From != nil {
+		data.From = *wire.From
+	}
+	return data
+}
+
+// TonConnectRequest is one request a connected dApp asked, decrypted and
+// validated by the engine against the session: what it wants, its id, and
+// its data. Send is the engine's own SendRequest JSON, signed and submitted
+// the way the client's own transfers are.
+type TonConnectRequest struct {
+	Kind         string
+	ID           string
+	Method       string
+	RequestID    *int64
+	Send         json.RawMessage
+	SignData     *TonConnectSignData
+	ErrorCode    string
+	ErrorMessage string
+}
+
+// TonConnectDecryptRequest decrypts one request the server relayed: the raw
+// nonce || box bytes sealed to the session key. Now is the Unix time the
+// request's validity is checked at.
+func (e *Engine) TonConnectDecryptRequest(ctx context.Context, body []byte, now uint64) (TonConnectRequest, error) {
+	input, err := json.Marshal(struct {
+		Body tonBytes `json:"body"`
+		Now  uint64   `json:"now"`
+	}{tonBytes(body), now})
+	if err != nil {
+		return TonConnectRequest{}, err
+	}
+	var wire struct {
+		Kind      string          `json:"kind"`
+		ID        string          `json:"id"`
+		Method    string          `json:"method"`
+		RequestID *int64          `json:"requestId"`
+		Send      json.RawMessage `json:"send"`
+		SignData  *struct {
+			Payload struct {
+				Kind   string `json:"kind"`
+				Text   string `json:"text"`
+				Bytes  string `json:"bytes"`
+				Schema string `json:"schema"`
+				Cell   string `json:"cell"`
+			} `json:"payload"`
+			Network *string `json:"network"`
+			From    *string `json:"from"`
+		} `json:"signData"`
+		ErrorCode    string `json:"errorCode"`
+		ErrorMessage string `json:"errorMessage"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_decrypt_request", input, &wire); err != nil {
+		return TonConnectRequest{}, err
+	}
+	request := TonConnectRequest{
+		Kind: wire.Kind, ID: wire.ID, Method: wire.Method, RequestID: wire.RequestID,
+		Send: wire.Send, ErrorCode: wire.ErrorCode, ErrorMessage: wire.ErrorMessage,
+	}
+	if wire.SignData != nil {
+		data := signDataOf(*wire.SignData)
+		request.SignData = &data
+	}
+	return request, nil
+}
+
+// TonConnectSignedData is a signData request the signing key signed: what
+// was signed, and the signature that answers it.
+type TonConnectSignedData struct {
+	Request   TonConnectSignData
+	Domain    string
+	Timestamp uint64
+	Signature []byte
+	PublicKey []byte
+}
+
+// TonConnectSignDataRequest signs one signData request with the wallet's
+// current signing key, after the host's authentication.
+func (e *Engine) TonConnectSignDataRequest(ctx context.Context, kept []byte, request TonConnectSignData, domain string, timestamp uint64) (TonConnectSignedData, error) {
+	descriptor := json.RawMessage(kept)
+	input, err := json.Marshal(struct {
+		Descriptor json.RawMessage `json:"descriptor"`
+		Request    map[string]any  `json:"request"`
+		Domain     string          `json:"domain"`
+		Timestamp  uint64          `json:"timestamp"`
+	}{descriptor, request.wire(), domain, timestamp})
+	if err != nil {
+		return TonConnectSignedData{}, err
+	}
+	var wire struct {
+		Request struct {
+			Payload struct {
+				Kind   string `json:"kind"`
+				Text   string `json:"text"`
+				Bytes  string `json:"bytes"`
+				Schema string `json:"schema"`
+				Cell   string `json:"cell"`
+			} `json:"payload"`
+			Network *string `json:"network"`
+			From    *string `json:"from"`
+		} `json:"request"`
+		Domain    string   `json:"domain"`
+		Timestamp uint64   `json:"timestamp"`
+		Signature tonBytes `json:"signature"`
+		PublicKey tonBytes `json:"publicKey"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_sign_data", input, &wire); err != nil {
+		return TonConnectSignedData{}, err
+	}
+	return TonConnectSignedData{
+		Request:   signDataOf(wire.Request),
+		Domain:    wire.Domain,
+		Timestamp: wire.Timestamp,
+		Signature: wire.Signature,
+		PublicKey: wire.PublicKey,
+	}, nil
+}
+
+// TonConnectSealSendSuccess seals the answer of an accepted sendTransaction:
+// the signed BoC the server relays to the dApp.
+func (e *Engine) TonConnectSealSendSuccess(ctx context.Context, requestID, signedBOC string) ([]byte, error) {
+	input, err := json.Marshal(struct {
+		RequestID string `json:"requestId"`
+		SignedBOC string `json:"signedBoc"`
+	}{requestID, signedBOC})
+	if err != nil {
+		return nil, err
+	}
+	var sealed struct {
+		Body tonBytes `json:"body"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_seal_response", input, &sealed); err != nil {
+		return nil, err
+	}
+	return sealed.Body, nil
+}
+
+// TonConnectSealSignDataSuccess seals the answer of an accepted signData.
+func (e *Engine) TonConnectSealSignDataSuccess(ctx context.Context, requestID string, signed TonConnectSignedData) ([]byte, error) {
+	input, err := json.Marshal(struct {
+		RequestID string         `json:"requestId"`
+		Signed    map[string]any `json:"signedData"`
+	}{requestID, map[string]any{
+		"request":   signed.Request.wire(),
+		"domain":    signed.Domain,
+		"timestamp": signed.Timestamp,
+		"signature": tonBytes(signed.Signature),
+		"publicKey": tonBytes(signed.PublicKey),
+	}})
+	if err != nil {
+		return nil, err
+	}
+	var sealed struct {
+		Body tonBytes `json:"body"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_seal_response", input, &sealed); err != nil {
+		return nil, err
+	}
+	return sealed.Body, nil
+}
+
+// TonConnectSealDisconnectSuccess seals the answer of a dApp-initiated
+// disconnect: an empty result.
+func (e *Engine) TonConnectSealDisconnectSuccess(ctx context.Context, requestID string) ([]byte, error) {
+	input, err := json.Marshal(struct {
+		RequestID string `json:"requestId"`
+	}{requestID})
+	if err != nil {
+		return nil, err
+	}
+	var sealed struct {
+		Body tonBytes `json:"body"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_seal_disconnect", input, &sealed); err != nil {
+		return nil, err
+	}
+	return sealed.Body, nil
+}
+
+// TonConnectSealRequestError seals the refusal of one request: one of the
+// module's RPC error codes with the message the dApp reads.
+func (e *Engine) TonConnectSealRequestError(ctx context.Context, requestID, code, message string) ([]byte, error) {
+	input, err := json.Marshal(struct {
+		RequestID string `json:"requestId"`
+		Code      string `json:"code"`
+		Message   string `json:"message"`
+	}{requestID, code, message})
+	if err != nil {
+		return nil, err
+	}
+	var sealed struct {
+		Body tonBytes `json:"body"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_seal_request_error", input, &sealed); err != nil {
+		return nil, err
+	}
+	return sealed.Body, nil
+}

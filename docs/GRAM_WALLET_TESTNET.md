@@ -106,7 +106,7 @@ download as well as both transfer paths.
 
 ```bash
 KOMARUGRAM_WALLET_WASM= go test -mod=readonly -count=1 -v \
-  -run '^Test(EngineChatTransferUsesTelegramSubmission|EngineSignsAndResolvesTestnetSend|WalletRecoveryIdentity)$' \
+  -run '^Test(EngineChatTransferUsesTelegramSubmission|EngineSignsAndResolvesTestnetSend|WalletRecoveryIdentity|TonConnectRoundTrip|TonConnectRequestRoundTrip)$' \
   ./internal/messenger/wallet
 ```
 
@@ -165,4 +165,4 @@ or already has a send record, run
 `bash "$wallet_dir/run.sh" resolve` before considering another submission.
 A provider acknowledgment is distinct from an on-chain confirmation.
 
-[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/39622cfc3ee4eba158253111f93066692ac2a689
+[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/7da1a4563c9eb3c73fe2711937e2373a39b3c320
