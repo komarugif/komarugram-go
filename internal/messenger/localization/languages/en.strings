@@ -129,6 +129,11 @@
 "bot.silent" = "The bot did not answer";
 "bot.start" = "Start";
 
+"browserchoice.auto" = "Choose automatically";
+"browserchoice.hint" = "The best browser found runs Mini Apps: WebView2, then a Chromium-based one, then Firefox.";
+"browserchoice.none" = "No browser to run Mini Apps in was found: point at one above.";
+"browserchoice.title" = "The browser of Mini Apps";
+
 "call.cancelled" = "Canceled call";
 "call.declined" = "Declined call";
 "call.incoming" = "Incoming call";

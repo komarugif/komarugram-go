@@ -349,7 +349,8 @@ type settingsPage struct {
 	premiumMediaToggle *toggle.Toggle[string]
 	subscribe          *button.Button
 	// players chooses the external player for videos and audio; browser,
-	// the browser Mini Apps run in.
+	// the browser Mini Apps run in; browsers, which of those found runs
+	// them.
 	players  *playerSettings
 	decoders *decoderSettings
 	// sessions are the account's devices; nil hides the section.
@@ -358,6 +359,7 @@ type settingsPage struct {
 	// its functions.
 	chats      *chatsSettings
 	browser    *programSetting
+	browsers   *browserChoice
 	invalidate func()
 }
 
@@ -402,6 +404,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		players:       newPlayerSettings(),
 		decoders:      newDecoderSettings(),
 		browser:       newBrowserSetting(),
+		browsers:      newBrowserChoice(),
 		invalidate:    invalidate,
 	}
 	// A click saves the mode; layoutVisualPrivacy shows it as saved.

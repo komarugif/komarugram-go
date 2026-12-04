@@ -138,6 +138,11 @@
 "bot.silent" = "Бот не ответил";
 "bot.start" = "Запустить";
 
+"browserchoice.auto" = "Выбирать автоматически";
+"browserchoice.hint" = "Mini Apps открываются в лучшем из найденных браузеров: WebView2, затем Chromium, затем Firefox.";
+"browserchoice.none" = "Браузер для Mini Apps не найден — укажите его выше.";
+"browserchoice.title" = "Браузер Mini Apps";
+
 "call.cancelled" = "Отменённый звонок";
 "call.declined" = "Отклонённый звонок";
 "call.incoming" = "Входящий звонок";

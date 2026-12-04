@@ -420,7 +420,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		}
 		must(prefs.SetPremiumMediaOf("1", true))
 	case "integrations":
-		show, size.Y = settingsIntegrations, 1650
+		show, size.Y = settingsIntegrations, 2100
 		// A VLC the user pointed at, and a file that is not mpv.
 		must(prefs.SetPlayerPath(player.VLC, "/var/lib/flatpak/exports/bin/org.videolan.VLC"))
 		must(prefs.SetPlayerPath(player.MPV, "/usr/bin/ls"))
