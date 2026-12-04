@@ -161,7 +161,16 @@ func (s *Store) readWalletStateLocked() {
 		w.account.Account = model.WalletLoading
 	}
 	s.history.wg.Go(func() {
+		done := false
 		finish := func(state tg.WalletStateClass, err error) {
+			if done {
+				// A panic after the state was applied — in the change
+				// the UI is told of, say — is not the state's own
+				// failure, and the applied state is not to be
+				// unmade by the recovery.
+				return
+			}
+			done = true
 			current := func() bool {
 				s.history.mu.Lock()
 				defer s.history.mu.Unlock()
@@ -182,6 +191,22 @@ func (s *Store) readWalletStateLocked() {
 		state, err := api.WalletGetState(request)
 		finish(state, err)
 	})
+}
+
+// applyWalletReceipt rereads the wallet's state: a transaction Telegram
+// tells of — a gasless send's receipt, which the relayer answers after the
+// send was submitted — has moved the balance and the history.
+func (s *Store) applyWalletReceipt() {
+	c := s.history
+	c.mu.Lock()
+	w := &s.money
+	if c.closing || !w.requested || w.api == nil || w.session.Err() != nil {
+		c.mu.Unlock()
+		return
+	}
+	s.readWalletStateLocked()
+	c.mu.Unlock()
+	s.changed()
 }
 
 func (s *Store) applyWalletUpdate(state tg.WalletStateClass) {
@@ -299,7 +324,14 @@ func readWalletListLocked[T any](s *Store, list *walletList[T], more bool, fetch
 	ctx, api := w.refresh, w.api
 	list.phase = model.WalletLoading
 	s.history.wg.Go(func() {
+		done := false
 		finish := func(rows []T, next string, err error) {
+			if done {
+				// As the state's own: a panic in the change the UI
+				// is told of is not the list's failure to load.
+				return
+			}
+			done = true
 			current := func() bool {
 				s.history.mu.Lock()
 				defer s.history.mu.Unlock()

@@ -30,6 +30,10 @@ func TestnetWalletSpec(source model.WalletSection, l localization.Catalog, watch
 		Build: func(w *appwindow.Window) appwindow.Content {
 			page := newWalletPage(source, nil, nil, nil, nil)
 			page.explorer.testnet = true
+			// The page invalidates the window when its jobs end, as the
+			// main window's page does; today it matters for nothing the
+			// testnet source shows, tomorrow it may.
+			page.invalidate = w.Invalidate
 			watch(w.Invalidate)
 			source.WalletRefresh()
 			return &testnetWalletWindow{window: w, page: page, l: l}

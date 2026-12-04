@@ -67,7 +67,7 @@ type URLAuthRequest struct {
 	Domain, VerifiedAppName string
 	IsApp                   bool
 	// Bot is the bot the site logs in by, and BotName its first name.
-	Bot    int64
+	Bot     int64
 	BotName string
 	// WriteAccess: the bot asks to message the user. PhoneNumber: the site
 	// asks for the user's phone number too.
