@@ -39,11 +39,13 @@ type fakeStore struct {
 	authErr      error
 	// What the store answers a connect with, and what it was asked: the
 	// link of the session, and the password the answer carried.
-	connectMu      sync.Mutex
-	connectAsked   []model.WalletConnectLink
-	connectAnswers []string
-	connectPrompt  model.WalletConnectPrompt
-	connectErr     error
+	connectMu         sync.Mutex
+	connectAsked      []model.WalletConnectLink
+	connectDeclined   []string
+	connectAnswers    []string
+	connectPrompt     model.WalletConnectPrompt
+	connectErr        error
+	connectDeclineErr error
 }
 
 type authCall struct {
@@ -107,6 +109,14 @@ func (s *fakeStore) WalletConnectSession(ctx context.Context, link model.WalletC
 		prompt.State = link
 	}
 	return prompt, err
+}
+
+// WalletConnectDecline implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectDecline(_ context.Context, prompt model.WalletConnectPrompt) error {
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
+	s.connectDeclined = append(s.connectDeclined, prompt.Dapp)
+	return s.connectDeclineErr
 }
 
 // WalletConnectAnswer implements model.WalletConnectStore.

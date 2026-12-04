@@ -54,7 +54,7 @@ type walletConnectState struct {
 // be the one the link points at, as the official clients insist.
 func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConnectLink) (model.WalletConnectPrompt, error) {
 	prompt := model.WalletConnectPrompt{Dapp: link.ManifestURL}
-	api, address, publicKey, err := s.walletConnectWallet()
+	api, address, publicKey, err := s.walletConnectWallet(ctx)
 	if err != nil {
 		return prompt, err
 	}
@@ -65,20 +65,35 @@ func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConne
 	if err != nil {
 		return prompt, err
 	}
+	// The session is the store's until the prompt reaches the user: a
+	// failure to bring it there closes it, the dApp not left waiting for
+	// a wallet that is gone. Once the prompt is answered for, closing is
+	// the caller's — the decline, or nothing, as the connect succeeded.
+	abandon := func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = api.WalletTonConnectCloseSession(ctx, &tg.WalletTonConnectCloseSessionRequest{
+			SessionID: created.ID,
+		})
+	}
 	session, err := s.walletConnectManifest(ctx, api, *created)
 	if err != nil {
+		abandon()
 		return prompt, err
 	}
 	if !strings.EqualFold(session.DappClientID, link.DappClientID) {
+		abandon()
 		return prompt, errors.New("wallet: the server opened another dApp's session")
 	}
 	domain, err := walletConnectManifestDomain(link.ManifestURL, session)
 	if err != nil {
+		abandon()
 		return prompt, err
 	}
 	if link.ProofPayload != "" && strings.TrimSuffix(strings.ToLower(domain), ".") == "telegram.org" {
 		// The telegram.org proof domain is reserved for the wallet's own
 		// import, as every client refuses it.
+		abandon()
 		return prompt, errors.New("wallet: the dApp asks for a proof this wallet never signs")
 	}
 	dapp := strings.TrimSpace(session.Manifest.Name)
@@ -98,6 +113,24 @@ func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConne
 	}, nil
 }
 
+// WalletConnectDecline closes the session behind a prompt the user refused
+// or never answered. Nothing of the wallet is signed — the refusal has no
+// password to sign with — but the dApp is not left waiting either: the
+// session it polls is closed. A session already closed by the dApp or taken
+// by another window is not an error worth telling.
+func (s *Store) WalletConnectDecline(_ context.Context, prompt model.WalletConnectPrompt) error {
+	state, _ := prompt.State.(*walletConnectState)
+	if state == nil {
+		return errors.New("wallet: the connect is gone")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := state.api.WalletTonConnectCloseSession(ctx, &tg.WalletTonConnectCloseSessionRequest{
+		SessionID: state.sessionID,
+	})
+	return err
+}
+
 // WalletConnectAnswer completes the prompt's connect: the wallet's phrase
 // exported from the cloud backup with the password, the session key
 // derived from it and proven to the server, and the connect event sealed
@@ -114,6 +147,23 @@ func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConn
 		return model.ErrWalletChatPending
 	}
 	defer s.walletChatMu.Unlock()
+
+	// The answer is one wallet operation, as a transfer is: bound on the
+	// wallet's session (a reconnect ends it) and held over by the store's
+	// own lifetime (Close waits for it), the engine's first download
+	// notwithstanding — the transfers' own operation, in wallet_chat.go.
+	c := s.history
+	c.mu.Lock()
+	w := &s.money
+	if c.closing || w.api == nil || w.session.Err() != nil {
+		c.mu.Unlock()
+		return model.ErrWalletChatUnavailable
+	}
+	c.wg.Add(1)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	stop := context.AfterFunc(w.session, cancel)
+	c.mu.Unlock()
+	defer func() { stop(); cancel(); c.wg.Done() }()
 
 	phrase, err := s.chatWalletPhrase(ctx, state.api, state.address, state.publicKey, password)
 	if err != nil {
@@ -233,10 +283,20 @@ func (s *Store) walletConnectManifest(ctx context.Context, api *tg.Client, sessi
 			}
 			return session, nil
 		}
+		wait := walletConnectPollEvery
+		if remaining := time.Until(deadline); remaining < wait {
+			wait = remaining
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return session, errors.New("wallet: the connect is gone")
+		case <-timer.C:
+		}
 		if time.Now().After(deadline) {
 			return session, errors.New("wallet: the dApp's manifest did not arrive")
 		}
-		time.Sleep(walletConnectPollEvery)
 		request := &tg.WalletTonConnectGetPendingRequest{}
 		request.SetSessionID(session.ID)
 		pending, err := api.WalletTonConnectGetPending(ctx, request)
@@ -278,7 +338,7 @@ func walletConnectHost(raw string) string {
 // Telegram with, and the wallet's address and public key. The wallet's
 // state is read when the user opens Money; a connect may come first, and
 // the state is read for it then, and waited for.
-func (s *Store) walletConnectWallet() (*tg.Client, string, []byte, error) {
+func (s *Store) walletConnectWallet(ctx context.Context) (*tg.Client, string, []byte, error) {
 	c := s.history
 	asked := false
 	deadline := time.Now().Add(walletReadTimeout)
@@ -309,10 +369,23 @@ func (s *Store) walletConnectWallet() (*tg.Client, string, []byte, error) {
 		}
 		loading := w.loading
 		c.mu.Unlock()
-		if !loading || time.Now().After(deadline) {
+		if !loading {
 			return nil, "", nil, errors.New("wallet: the wallet is not ready")
 		}
-		time.Sleep(walletConnectPollEvery)
+		wait := walletConnectPollEvery
+		if remaining := time.Until(deadline); remaining < wait {
+			wait = remaining
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, "", nil, errors.New("wallet: the connect is gone")
+		case <-timer.C:
+		}
+		if time.Now().After(deadline) {
+			return nil, "", nil, errors.New("wallet: the wallet is not ready")
+		}
 	}
 }
 

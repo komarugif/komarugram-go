@@ -271,6 +271,78 @@ func TestRunnerWalletConnectRefused(t *testing.T) {
 	}
 }
 
+// The page that asked for the connect dies with its window: the session
+// the server held is closed, and the ask is told of — the window asking of
+// the user closes with the word, nothing asked of a page that is gone.
+func TestRunnerWalletConnectPageGone(t *testing.T) {
+	h := newHarness(t)
+	h.site.homepage = "https://fragment.com"
+	h.store.connectPrompt = model.WalletConnectPrompt{Dapp: "Fragment", Domain: "fragment.com"}
+	h.r.OpenSite("https://fragment.com/", "acc")
+	h.wait("the site to open", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.siteURL != "" })
+
+	// The page asks to connect; the user is yet to answer.
+	h.site.mu.Lock()
+	h.site.navs = append(h.site.navs, "https://t.me/sendgrams?startapp=tonconnect-"+squeeze(connectQuery))
+	h.site.mu.Unlock()
+	h.wait("the ask to come", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.connects) == 1 })
+
+	// The page's window dies.
+	h.site.Close()
+
+	h.wait("the session to be closed", func() bool {
+		h.store.connectMu.Lock()
+		defer h.store.connectMu.Unlock()
+		return len(h.store.connectDeclined) == 1
+	})
+	h.wait("the ask to be told of", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.walletConnected) == 1 })
+	h.mu.Lock()
+	done := h.walletConnected[0]
+	h.mu.Unlock()
+	if done.dapp != "Fragment" || done.err == nil {
+		t.Errorf("the connect ended %q, %v; want the page gone", done.dapp, done.err)
+	}
+	h.store.connectMu.Lock()
+	answers := len(h.store.connectAnswers)
+	h.store.connectMu.Unlock()
+	if answers != 0 {
+		t.Errorf("the dead page's connect answered %d times", answers)
+	}
+}
+
+// Refusing the connect in the window closes the session the server held —
+// the dApp is not left waiting — and still sends nothing of the wallet.
+func TestRunnerWalletConnectDeclined(t *testing.T) {
+	h := newHarness(t)
+	h.site.homepage = "https://fragment.com"
+	h.store.connectPrompt = model.WalletConnectPrompt{Dapp: "Fragment", Domain: "fragment.com"}
+	h.connectReply = func(ask WalletConnect, answer func(WalletConnectAnswer)) {
+		answer(WalletConnectAnswer{Allow: false})
+	}
+	h.r.OpenSite("https://fragment.com/", "acc")
+	h.wait("the site to open", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.siteURL != "" })
+
+	h.site.mu.Lock()
+	h.site.navs = append(h.site.navs, "https://t.me/sendgrams?startapp=tonconnect-"+squeeze(connectQuery))
+	h.site.mu.Unlock()
+
+	h.wait("the ask to come", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return len(h.connects) == 1 })
+	h.wait("the session to be closed", func() bool {
+		h.store.connectMu.Lock()
+		defer h.store.connectMu.Unlock()
+		return len(h.store.connectDeclined) == 1
+	})
+	h.store.connectMu.Lock()
+	declined, answers := append([]string(nil), h.store.connectDeclined...), len(h.store.connectAnswers)
+	h.store.connectMu.Unlock()
+	if len(declined) != 1 || declined[0] != "Fragment" {
+		t.Errorf("declined %v", declined)
+	}
+	if answers != 0 {
+		t.Errorf("the refusal answered %d times", answers)
+	}
+}
+
 // The page asks to open a link in a new window, as WebView2 turns every
 // window.open into: a connect in it is served, a link of the site's own is
 // asked of the user.

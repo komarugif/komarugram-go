@@ -13,7 +13,12 @@ import (
 
 // run is one running Mini App and what the runner does for it.
 type run struct {
-	r       *Runner
+	r *Runner
+	// ctx is the run's own: cancelled when the app's window dies, which
+	// the r's own context is not — the runner outlives its apps. What the
+	// page asked of the user is not to be asked of a page that is gone.
+	ctx     context.Context
+	cancel  context.CancelFunc
 	app     App
 	launch  Launch
 	queryID int64

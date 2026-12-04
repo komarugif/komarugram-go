@@ -46,9 +46,13 @@ type WalletConnectStore interface {
 	// which fetches the dApp's manifest, and answers the prompt the user
 	// is to confirm.
 	WalletConnectSession(ctx context.Context, link WalletConnectLink) (WalletConnectPrompt, error)
+	// WalletConnectDecline closes the session behind a prompt the user
+	// refused or never answered: the dApp is not left waiting for a
+	// wallet that is gone. The session of a connect that succeeded is
+	// not closed — it is the connection.
+	WalletConnectDecline(ctx context.Context, prompt WalletConnectPrompt) error
 	// WalletConnectAnswer completes the prompt's connect with the
 	// account's password, which unlocks the wallet's phrase. An empty
-	// password is the user's refusal: nothing is sent, and the server
-	// lets the session expire.
+	// password answers nothing: the refusal is WalletConnectDecline.
 	WalletConnectAnswer(ctx context.Context, prompt WalletConnectPrompt, password []byte) error
 }

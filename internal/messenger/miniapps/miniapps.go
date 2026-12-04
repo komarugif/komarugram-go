@@ -252,7 +252,8 @@ func (r *Runner) launch(l Launch) error {
 	if err != nil {
 		return err
 	}
-	run := &run{r: r, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme}
+	runCtx, runCancel := context.WithCancel(r.ctx)
+	run := &run{r: r, ctx: runCtx, cancel: runCancel, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme}
 	r.track(app, run)
 	return nil
 }
@@ -269,7 +270,8 @@ func (r *Runner) launchSite(link, account string) error {
 	if err != nil {
 		return err
 	}
-	run := &run{r: r, app: app}
+	ctx, cancel := context.WithCancel(r.ctx)
+	run := &run{r: r, ctx: ctx, cancel: cancel, app: app}
 	r.track(app, run)
 	return nil
 }
@@ -287,6 +289,9 @@ func (r *Runner) track(app App, run *run) {
 			defer crash.Recover("mini app", nil)
 			run.loop()
 		}()
+		// The window is gone: what it asked of the user is not to be
+		// asked of a page that no longer exists.
+		run.cancel()
 		r.mu.Lock()
 		delete(r.running, run)
 		r.mu.Unlock()

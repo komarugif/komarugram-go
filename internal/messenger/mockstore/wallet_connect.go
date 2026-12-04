@@ -45,6 +45,12 @@ func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConne
 	}, nil
 }
 
+// WalletConnectDecline implements model.WalletConnectStore: the demo's
+// session closes at once, as nothing is sent anywhere.
+func (s *Store) WalletConnectDecline(context.Context, model.WalletConnectPrompt) error {
+	return nil
+}
+
 // WalletConnectAnswer implements model.WalletConnectStore: the demo's
 // connect needs no password — nothing is sent — and refuses a wallet the
 // demo does not have.

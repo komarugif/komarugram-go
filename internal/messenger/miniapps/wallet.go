@@ -5,6 +5,7 @@ package miniapps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -212,11 +213,16 @@ func (a *run) walletConnect(link model.WalletConnectLink, ret string) {
 			}
 		})
 		defer a.endAuth()
-		ctx, cancel := context.WithTimeout(a.r.ctx, authTimeout)
+		// The connect lives as long as the page that asked: the run's own
+		// context ends it when the page's window dies, and the ask's
+		// time bounds it beyond that.
+		ctx, cancel := context.WithTimeout(a.ctx, authTimeout)
 		defer cancel()
 		prompt, err := a.r.connect.WalletConnectSession(ctx, link)
 		if err != nil {
-			if a.r.ctx.Err() == nil && a.r.hooks.Failed != nil {
+			// The page dying under its own connect is not a failure
+			// the user is to hear of; the ask is over with the page.
+			if a.ctx.Err() == nil && a.r.ctx.Err() == nil && a.r.hooks.Failed != nil {
 				a.r.hooks.Failed(err)
 			}
 			return
@@ -225,13 +231,38 @@ func (a *run) walletConnect(link model.WalletConnectLink, ret string) {
 		a.r.hooks.ConnectWallet(WalletConnect{WalletConnectPrompt: prompt, Ret: ret}, func(ans WalletConnectAnswer) { answer <- ans })
 		select {
 		case <-ctx.Done():
+			// The window is gone or the user never answered: the session
+			// is closed the same way, the store declining on a context
+			// of its own.
+			_ = a.r.connect.WalletConnectDecline(context.Background(), prompt)
+			if a.ctx.Err() == nil || a.r.ctx.Err() != nil {
+				// The ask's own time is out, or the client itself is
+				// closing: nothing to tell the user of.
+				return
+			}
+			// The page that asked is gone: the ask is over, and the
+			// window asking of it closes with this word.
+			if a.r.hooks.Connected != nil {
+				a.r.hooks.Connected(prompt.Dapp, errConnectPageGone)
+			}
 			return
 		case ans := <-answer:
 			if !ans.Allow {
+				// The session the server holds is closed, so the dApp
+				// is not left waiting for a wallet that is gone; its
+				// failure to close — the dApp closed it first, or
+				// another window took it — is not the user's to hear.
+				if err := a.r.connect.WalletConnectDecline(ctx, prompt); err != nil && a.r.ctx.Err() == nil {
+					a.r.hooks.Failed(err)
+				}
 				a.returnFromConnect(ret)
 				return
 			}
-			if err := a.r.connect.WalletConnectAnswer(ctx, prompt, ans.Password); err != nil {
+			err := a.r.connect.WalletConnectAnswer(ctx, prompt, ans.Password)
+			// The password is the store's no longer, whatever it
+			// answered.
+			clear(ans.Password)
+			if err != nil {
 				if a.r.ctx.Err() == nil && a.r.hooks.Failed != nil {
 					a.r.hooks.Failed(err)
 				}
@@ -244,6 +275,10 @@ func (a *run) walletConnect(link model.WalletConnectLink, ret string) {
 		}
 	}()
 }
+
+// errConnectPageGone is how a connect ends when the page that asked for it
+// is gone: the ask is over, and the window asking of it is told so.
+var errConnectPageGone = errors.New("the page that asked is gone")
 
 // returnFromConnect takes the page back to where the connect link named.
 func (a *run) returnFromConnect(ret string) {

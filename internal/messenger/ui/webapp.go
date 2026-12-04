@@ -206,6 +206,21 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	for _, ask := range connects {
 		a.openWalletConnect(gtx, ask)
 	}
+	// A login or a connect the window asked of the user is over — the
+	// page that asked is gone, or the store answered with what it is —
+	// and its window is not left asking of a page that no longer exists.
+	// One the user answered closes itself; this closes the rest.
+	if len(connected) > 0 || len(logins) > 0 {
+		w.mu.Lock()
+		authWin, connectWin := w.authWin, w.connectWin
+		w.mu.Unlock()
+		if authWin != nil {
+			authWin.PerformLater(system.ActionClose)
+		}
+		if connectWin != nil {
+			connectWin.PerformLater(system.ActionClose)
+		}
+	}
 	for _, done := range connected {
 		p.walletConnectToast(done, l)
 	}

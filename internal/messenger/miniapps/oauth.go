@@ -115,7 +115,10 @@ func (a *run) serveAuth(link, frame, origin, back string, finish func(site strin
 		a.sendTo(frame, origin, "oauth_result_failed", "{}")
 		return
 	}
-	ctx, cancel := context.WithTimeout(a.r.ctx, authTimeout)
+	// The login lives as long as the page that asked: the run's own
+	// context ends it when the page's window dies, and the ask's time
+	// bounds it beyond that.
+	ctx, cancel := context.WithTimeout(a.ctx, authTimeout)
 	defer cancel()
 
 	// The widget's login names the page it is embedded in, which Telegram
@@ -154,6 +157,16 @@ func (a *run) serveAuth(link, frame, origin, back string, finish func(site strin
 	var ans Answer
 	select {
 	case <-ctx.Done():
+		if a.ctx.Err() == nil {
+			// The ask's own time is out, as it was.
+			return
+		}
+		// The page that asked is gone: the login is declined, the site
+		// not left waiting, and the window asking of it is told so.
+		declineCtx, declineCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer declineCancel()
+		_ = a.r.auth.DeclineURLAuth(declineCtx, link)
+		a.login(req.Domain, errPageGone)
 		return
 	case ans = <-answer:
 	}
@@ -187,6 +200,10 @@ func (a *run) serveAuth(link, frame, origin, back string, finish func(site strin
 	}
 	a.login(site, nil)
 }
+
+// errPageGone is how a login ends when the page that asked for it is gone:
+// the ask is over, and the window asking of it is told so.
+var errPageGone = errors.New("the page that asked is gone")
 
 // login tells of a login that ended, for the window to toast.
 func (a *run) login(site string, err error) {
