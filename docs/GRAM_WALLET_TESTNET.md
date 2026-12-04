@@ -1,22 +1,24 @@
 # Gram Wallet testnet handoff
 
-## Checking chat transfers on Telegram
+## Checking mainnet transfers on Telegram
 
-Run the normal messenger with `KOMARUGRAM_WALLET_WASM` pointing to the
-send-and-preview module built below. Use an account with an active Telegram
-Wallet and an exportable Telegram Wallet backup. The normal-fee transfer
-flow is available in private user chats without a paid-message restriction.
-Telegram supplies the recipient's address. The quote shows the amount,
-estimated network fee and total before
-confirmation. Telegram may ask for the account's cloud password to authorize
-backup access. The recovery phrase is checked against the current wallet
-and held in memory for signing.
+The messenger ships with the send-and-preview module. Use a funded Telegram
+Wallet with an exportable backup. A first transfer can deploy the contract of
+a funded, uninitialized wallet. Open **Send Grams** in Money and enter a TON
+address, or open **Send Grams** from the attachment menu of an eligible
+private chat to use the recipient address supplied by Telegram.
 
-The paperclip menu's **Send Grams** opens the flow. KomaruGram commits the
-signed message to the account journal and submits it through
-`wallet.sendTransfer`. Telegram's Gram transfer message is shown in the
-chat, including existing messages loaded from Telegram. If the submission
-receipt is missing, subsequent attempts wait for the journal to resolve.
+The quote shows the amount, estimated network fee and total before
+confirmation. If the server's gasless terms cover the transfer, the quote
+shows Telegram's sponsorship and the estimated ordinary fee when available.
+Telegram selects the delivery form from the pair signed for one sequence number
+and validity window. Money displays the remaining quota from Telegram.
+Telegram may ask for the account's cloud password to authorize
+backup access. KomaruGram checks the recovery phrase against the current
+wallet and holds it in memory for signing. It commits the signed message to
+the account journal and submits it through `wallet.sendTransfer`. Chat
+transfers appear in the conversation. If the submission receipt is missing,
+subsequent attempts wait for the journal to resolve.
 
 The same flow runs on the demo chat with Anna Smirnova, with a simulated
 wallet and no network calls. The profile only displays a balance published
@@ -92,13 +94,13 @@ was `000`, and TLS had not started. The effective Restricted allowlist did
 not include the testnet host. In the new instance, confirm the request
 reaches Toncenter before running the balance check.
 
-## Build and verify the send-capable engine
+## Rebuild and verify the wallet module
 
-Use the KomaruGram Go checkout of `feat/gram-wallet` and the
-`feat/testnet-send` branch of [gram-wallet-wasm][wasm] at
-`82f3a994d1809f99596c33345a7a35eb4beb927b`. Apply the local preview-export
-patch and build the module with the pinned Rust toolchain. Then source the
-Go environment described in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).
+The bundled module builds from [gram-wallet-wasm][wasm] at
+`82f3a994d1809f99596c33345a7a35eb4beb927b`. Apply the local patch for fee
+previews and paired transfers and build the module with the pinned Rust
+toolchain. The uncompressed module's SHA-256 is
+`c75a508e438c27c6b7960b6fc2ab531e8b2ce6145d222771faa475df5935da12`.
 
 ```bash
 cd /workspace/gram-wallet-wasm
@@ -107,14 +109,15 @@ rustup target add wasm32-wasip1
 cargo build --locked --release --target wasm32-wasip1
 
 cd /workspace/komarugram-go
-source /workspace/.komarugram-dev/env.sh
-export KOMARUGRAM_WALLET_WASM=/workspace/gram-wallet-wasm/target/wasm32-wasip1/release/gram_wallet_wasm.wasm
-go test -mod=readonly -count=1 -v -run '^TestEngineSignsAndResolvesTestnetSend$' \
+zstd --ultra -22 -f /workspace/gram-wallet-wasm/target/wasm32-wasip1/release/gram_wallet_wasm.wasm \
+  -o internal/messenger/wasmmodule/gram_wallet_wasm.wasm.zst
+go test -mod=readonly -count=1 -v \
+  -run '^TestEngine(ChatTransferUsesTelegramSubmission|SignsAndResolvesTestnetSend)$' \
   ./internal/messenger/wallet
 ```
 
-Check that the test runs and passes. It uses fixture wallets and never
-spends the funded test wallet. It verifies the provider receives a signed
+The tests use fixture wallets and never spend the funded test wallet.
+They verify that the provider receives a signed
 BOC after the journal write and that reopening the engine resolves the
 same transfer from chain evidence without a second signature or submission.
 

@@ -1708,6 +1708,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		switch u := u.(type) {
 		case *tg.UpdateWalletState:
 			s.applyWalletUpdate(u.State)
+		case *tg.UpdateWalletGaslessInfo:
+			s.applyWalletGaslessUpdate(u)
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 			go func() {

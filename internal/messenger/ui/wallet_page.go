@@ -104,6 +104,7 @@ type walletPage struct {
 	receive                            walletReceiveDialog
 	sendButton                         surface
 	send                               walletSendDialog
+	mainnetSend                        chatWalletDialog
 	sendPosition                       wdk.FloatTween
 	checkTransfer                      surface
 	transferRow                        walletRow
@@ -115,6 +116,7 @@ type walletPage struct {
 	showRecovery                       surface
 	recovery                           walletRecoveryDialog
 	invalidate                         func()
+	gaslessResetAt                     time.Time
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
@@ -137,8 +139,26 @@ func newWalletPage(source model.WalletSection, me func() model.Profile, peer fun
 // Update handles the card actions, tabs, and keys screen navigation.
 func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private bool) {
 	account := p.source.WalletAccount()
+	if !account.GaslessResetAt.IsZero() && gtx.Now.Before(account.GaslessResetAt) {
+		p.gaslessResetAt = account.GaslessResetAt
+		gtx.Execute(op.InvalidateCmd{At: p.gaslessResetAt})
+	} else if !p.gaslessResetAt.IsZero() && !gtx.Now.Before(p.gaslessResetAt) {
+		p.gaslessResetAt = time.Time{}
+		p.source.WalletRefresh()
+	}
 	sender, _ := p.source.(model.WalletDemoSender)
 	testnet, _ := p.source.(model.WalletTestnetSender)
+	mainnet, _ := p.source.(model.WalletAddressSender)
+	canSendMainnet := walletCanSendMainnet(account, private, mainnet)
+	if p.mainnetSend.Shown() {
+		sameWallet := model.WalletMainnetAddress(account.Address) == p.mainnetSend.target.Sender
+		if key := p.mainnetSend.update(gtx, canSendMainnet && sameWallet); key != "" {
+			p.active = walletTabActivity
+			p.list.Position = layout.Position{}
+			p.toast.Show(l.T(key))
+		}
+		return
+	}
 	canSend := walletCanSendDemo(account, private, sender) || walletCanSendTestnet(account, private, testnet)
 	if p.send.modal.Shown() {
 		if !canSend || (p.send.address != nil) != (testnet != nil) {
@@ -178,7 +198,14 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private 
 			p.receive.open(account.Address)
 			return
 		}
-		if p.sendButton.Clicked(gtx) && canSend {
+		if p.sendButton.Clicked(gtx) {
+			if canSendMainnet {
+				p.mainnetSend.openAddress(mainnet, p.invalidate, account)
+				return
+			}
+			if !canSend {
+				return
+			}
 			if testnet != nil {
 				p.send.openTestnet()
 				return
@@ -247,7 +274,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.send.modal.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
 	p.transactionLinks = p.transactionLinks[:0]
@@ -295,6 +322,9 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	p.recovery.layout(gtx, l)
 	p.receive.layout(gtx, l)
 	p.send.layout(gtx, l, p.peer)
+	if p.mainnetSend.Shown() {
+		p.mainnetSend.layout(gtx, l)
+	}
 	return dims
 }
 
@@ -334,9 +364,9 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 			return p.layoutAccountFailure(gtx, l)
 		}))
 	}
-	if account.FreeTransfers > 0 {
+	if account.GaslessKnown {
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.Count("wallet.about_fees_text", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		}))
 	}
 	if testnet == nil {
@@ -454,11 +484,7 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 	switch account.Status {
 	case model.WalletUninit:
 		if ready {
-			status := "wallet.provisioning"
-			if p.explorer.testnet {
-				status = "wallet.testnet_uninit"
-			}
-			p.layoutCardStatus(gtx, l.T(status), white, actionsX)
+			p.layoutCardStatus(gtx, l.T("wallet.status_uninit"), white, actionsX)
 		}
 	case model.WalletFrozen:
 		if ready {
@@ -529,9 +555,11 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		action(&p.copyIcon, iconWalletCopy, l.T("wallet.receive_copy_hint"))
 		demo, _ := p.source.(model.WalletDemoSender)
 		testnet, _ := p.source.(model.WalletTestnetSender)
+		mainnet, _ := p.source.(model.WalletAddressSender)
 		layer(send.bounds.Min, 0, func(gtx layout.Context) layout.Dimensions {
 			return p.layoutCardSend(gtx, l, send.bounds.Dx(), send.iconSize,
-				walletCanSendDemo(account, private, demo) || walletCanSendTestnet(account, private, testnet))
+				walletCanSendDemo(account, private, demo) || walletCanSendTestnet(account, private, testnet) ||
+					walletCanSendMainnet(account, private, mainnet))
 		})
 	}
 	return layout.Dimensions{Size: size}
@@ -617,6 +645,10 @@ func (b walletAddressBlock) Layout(gtx layout.Context) layout.Dimensions {
 
 func (p *walletPage) dismissOverlays() bool {
 	send := p.send.dismiss()
+	if p.mainnetSend.Shown() {
+		p.mainnetSend.close()
+		send = true
+	}
 	receive := p.receive.dismiss()
 	recovery := p.recovery.dismiss()
 	return p.explorer.dismiss() || recovery || receive || send
@@ -1298,6 +1330,8 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 	}
 	if c.failed {
 		c.subtitle = l.T("wallet.row_failed")
+	} else if t.Gasless && !t.Incoming {
+		c.subtitle = l.T("wallet.gasless_fee")
 	}
 	switch {
 	case t.CommentEncrypted:

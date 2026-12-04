@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,9 +91,6 @@ func TestEngineSignsAndResolvesTestnetSend(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs the wallet engine module")
 	}
-	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
-		t.Skip("set KOMARUGRAM_WALLET_WASM to a module build with send exports")
-	}
 	ctx := t.Context()
 	secrets := &mapSecrets{values: map[string][]byte{}}
 	journalPath := filepath.Join(t.TempDir(), "wallet.sqlite")
@@ -121,7 +117,7 @@ func TestEngineSignsAndResolvesTestnetSend(t *testing.T) {
 	}
 	first := openEngine(host)
 	if first.module.ExportedFunction("shim_client_send") == nil {
-		t.Skip("this wallet engine module predates send support")
+		t.Fatal("the wallet engine module must support sending")
 	}
 	kept, _, err := first.CreateWallet(ctx, "send-fixture")
 	if err != nil {
@@ -155,7 +151,7 @@ func TestEngineSignsAndResolvesTestnetSend(t *testing.T) {
 	readsBeforeSend := len(secrets.reads)
 	t.Run("fee estimate", func(t *testing.T) {
 		if next.module.ExportedFunction(testnetPreviewExport) == nil {
-			t.Skip("the module predates fee estimates")
+			t.Fatal("the wallet engine module must support fee previews")
 		}
 		_, provider.previewFrom = model.WalletAddressForms(source.Address)
 		_, provider.previewTo = model.WalletAddressForms(recipient.Address)

@@ -27,11 +27,13 @@ type walletSection struct {
 	cancel  context.CancelFunc
 	loading bool
 
-	account        model.WalletAccount
-	activity       walletList[model.WalletTransaction]
-	collectibles   walletList[model.WalletCollectible]
-	recoveryKey    [32]byte
-	recoveryCancel context.CancelFunc
+	account         model.WalletAccount
+	activity        walletList[model.WalletTransaction]
+	collectibles    walletList[model.WalletCollectible]
+	recoveryKey     [32]byte
+	recoveryCancel  context.CancelFunc
+	gasless         walletGaslessInfo
+	gaslessRevision uint64
 }
 
 type walletList[T any] struct {
@@ -50,6 +52,10 @@ func (s *Store) WalletAccount() model.WalletAccount {
 	defer s.history.mu.Unlock()
 	w := &s.money
 	account := w.account
+	if w.gasless.current(time.Now()) {
+		account.FreeTransfers, account.GaslessKnown = w.gasless.left, true
+		account.GaslessResetAt = w.gasless.resetAt
+	}
 	account.Activity, account.Collectibles = w.activity.phase, w.collectibles.phase
 	canPage := !w.loading && w.refresh != nil && w.refresh.Err() == nil
 	account.MoreActivity = canPage && w.activity.next != "" && w.activity.phase != model.WalletLoading
@@ -131,6 +137,7 @@ func (w *walletSection) disconnect() {
 	w.stopRefresh()
 	w.cancelRecovery()
 	w.account.RecoveryAvailable = false
+	w.gasless = walletGaslessInfo{}
 	w.session, w.api = nil, nil
 }
 
@@ -228,6 +235,7 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	if account.Address != w.account.Address {
 		w.activity = walletList[model.WalletTransaction]{}
 		w.collectibles = walletList[model.WalletCollectible]{}
+		w.gasless = walletGaslessInfo{}
 	}
 	if account.Address != w.account.Address || recoveryKey != w.recoveryKey || account.RecoveryAvailable != w.account.RecoveryAvailable {
 		w.cancelRecovery()
@@ -238,6 +246,7 @@ func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	if account.Address != "" {
 		s.readWalletActivityLocked(false)
 		s.readWalletCollectiblesLocked(false)
+		s.readWalletGaslessInfoLocked()
 	}
 }
 

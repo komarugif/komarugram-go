@@ -3,21 +3,21 @@
 // Package wasmmodule fetches the WebAssembly modules the client does not
 // carry in its binary: the decoders whose license asks for their sources beside
 // them, or leaves them for a distribution to leave out — FFmpeg's H.264
-// decoder (LGPL), fdk-aac (patents) — and the wallet engine, which not every
-// account is offered and so is loaded only when the wallet is opened. Each
-// lives in a repository of its own
+// decoder (LGPL), fdk-aac (patents). Each lives in a repository of its own
 // with its sources, and is fetched the first time it is needed, from the
 // commit this version was tested with, checked against its SHA-256 and
 // kept in the cache directory as it came. A variable of the environment
 // names a build of the user's instead: a path, or an http(s) URL. A module
 // may come zstd-compressed (`zstd --ultra -22`, from the file, so that the
-// frame tells its size): it is unpacked as it is loaded.
+// frame tells its size): it is unpacked as it is loaded. The wallet engine
+// ships compressed with the client and is unpacked when first needed.
 package wasmmodule
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -30,7 +30,7 @@ import (
 	"komarugram/pkg/unpack"
 )
 
-// Module is one fetched module.
+// Module describes a bundled or downloadable WebAssembly build.
 type Module struct {
 	// Name names its cache files, as avcdec.
 	Name string
@@ -39,6 +39,7 @@ type Module struct {
 	// URL is where the tested build is, at a pinned commit; SHA256 is its
 	// checksum.
 	URL, SHA256 string
+	embedded    []byte
 }
 
 // maxModule bounds a download.
@@ -82,6 +83,9 @@ func unpacked(name string, module []byte) ([]byte, error) {
 func (m Module) load(ctx context.Context, source string) ([]byte, error) {
 	custom := source != ""
 	if !custom {
+		if len(m.embedded) != 0 {
+			return m.embedded, nil
+		}
 		source = m.URL
 	}
 	if custom && !strings.HasPrefix(source, "https://") && !strings.HasPrefix(source, "http://") {
@@ -214,16 +218,13 @@ var AACDec = Module{
 	SHA256: "508c2f14030fa74206d74ab6927f36b9edf3194d2b00c264c049885bbb9d9ffe",
 }
 
-// GramWallet is Telegram's wallet engine, from gram-wallet-wasm, behind a
-// C-ABI bridge for the Money (Gram Wallet) integration: the engine's host
-// callbacks (provider HTTP, protected secrets, journal) are synchronous
-// imports and its operations are blocking exports. It is fetched, not
-// carried, because the wallet is not offered to every account; nothing loads
-// it until the wallet engine is started. KOMARUGRAM_WALLET_WASM names a build
-// of the user's instead.
+//go:embed gram_wallet_wasm.wasm.zst
+var gramWalletWASM []byte
+
+// GramWallet is Telegram's wallet engine behind the gram-wallet-wasm bridge.
+// KOMARUGRAM_WALLET_WASM can override the bundled build for development.
 var GramWallet = Module{
-	Name:   "gramwallet",
-	Env:    "KOMARUGRAM_WALLET_WASM",
-	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/91ff92ca67c7d318d3c558e3e5b26a68f88434ec/dist/gram_wallet_wasm.wasm.zst",
-	SHA256: "f3ddab4722ff56da6b35f8ab41f862da7d7838a700af5bf58f40737659d4a386",
+	Name:     "gramwallet",
+	Env:      "KOMARUGRAM_WALLET_WASM",
+	embedded: gramWalletWASM,
 }

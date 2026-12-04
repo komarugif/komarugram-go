@@ -69,9 +69,10 @@ type WalletAccount struct {
 	// revision changes when the wallet identity or connection changes.
 	RecoveryAvailable bool
 	RecoveryRevision  uint64
-	// FreeTransfers is the known daily free-transfer allowance, or zero when
-	// the section has no information about it.
-	FreeTransfers int
+	// FreeTransfers is the remaining quota when GaslessKnown is true.
+	FreeTransfers  int
+	GaslessKnown   bool
+	GaslessResetAt time.Time
 	// Provisioning and Unavailable describe the server's wallet, independent
 	// of the on-chain contract's status.
 	Provisioning bool
@@ -237,6 +238,7 @@ const (
 	WalletTransferExpired
 	WalletTransferReplaced
 	WalletTransferFailed
+	WalletTransferSponsored
 )
 
 type WalletTransferState struct {
@@ -271,6 +273,7 @@ type WalletTestnetSender interface {
 }
 
 type WalletChatTarget struct {
+	// ChatID is zero for a transfer to an explicit address.
 	ChatID            int64
 	Sender, Recipient string
 	Balance, Minimum  uint64
@@ -280,23 +283,35 @@ type WalletChatQuote struct {
 	Target             WalletChatTarget
 	Amount, Fee, Total uint64
 	ID                 string
+	Gasless            bool
+	FallbackFee        uint64
 }
 
 var (
-	ErrWalletChatUnavailable = errors.New("wallet is unavailable in this chat")
-	ErrWalletChatRecipient   = errors.New("the recipient has no accessible Telegram Wallet address")
-	ErrWalletChatBackup      = errors.New("the sender has no recoverable wallet backup")
-	ErrWalletChatPending     = errors.New("a prior wallet transfer is awaiting resolution")
-	ErrWalletChatQuote       = errors.New("the wallet transfer quote has expired")
+	ErrWalletChatUnavailable  = errors.New("wallet is unavailable in this chat")
+	ErrWalletChatRecipient    = errors.New("the recipient has no accessible Telegram Wallet address")
+	ErrWalletChatBackup       = errors.New("the sender has no recoverable wallet backup")
+	ErrWalletChatPending      = errors.New("a prior wallet transfer is awaiting resolution")
+	ErrWalletChatQuote        = errors.New("the wallet transfer quote has expired")
+	ErrWalletAddressRecipient = errors.New("invalid or own wallet destination address")
+	ErrWalletMinimumTransfer  = errors.New("transfer amount is below the wallet minimum")
+	ErrWalletGaslessChanged   = errors.New("Telegram's sponsored transfer terms have changed")
 )
 
-// WalletChatSender quotes and sends a normal-fee wallet transfer to the
+// WalletChatSender quotes and sends a wallet transfer to the
 // current Telegram peer. The caller clears the optional cloud password.
 type WalletChatSender interface {
 	WalletChatAvailable(chat int64) bool
 	WalletChatRecipient(context.Context, int64) (WalletChatTarget, error)
 	WalletQuoteChatTransfer(context.Context, int64, uint64) (WalletChatQuote, error)
 	WalletSendChatTransfer(context.Context, WalletChatQuote, []byte) (WalletTransferPhase, error)
+}
+
+// WalletAddressSender quotes and sends a transfer from Money.
+type WalletAddressSender interface {
+	WalletAddressAvailable() bool
+	WalletQuoteAddressTransfer(context.Context, string, uint64) (WalletChatQuote, error)
+	WalletSendAddressTransfer(context.Context, WalletChatQuote, []byte) (WalletTransferPhase, error)
 }
 
 // WalletPagination is a wallet whose lists can fetch another page.

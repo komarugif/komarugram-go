@@ -609,7 +609,8 @@ func reviewComposerWallet(t *testing.T, h *composerHarness) {
 	waitFor(t, "the demo wallet quote", func() { h.frame() }, func() bool {
 		return c.wallet.stage == chatWalletReview
 	})
-	if q := c.wallet.quote; q.Amount != 150_000_000 || q.Total != 150_494_942 || q.Target.ChatID != h.chat {
+	if q := c.wallet.quote; q.Amount != 150_000_000 || q.Total != q.Amount || q.Fee != 0 ||
+		!q.Gasless || q.FallbackFee != 494_942 || q.Target.ChatID != h.chat {
 		t.Fatalf("mismatched transfer quote: %+v", q)
 	}
 }
@@ -641,6 +642,9 @@ func TestComposerWalletTransfer(t *testing.T) {
 	confirmComposerWallet(t, h)
 	if len(store.History(h.chat).Messages) != previous+1 {
 		t.Fatal("confirmation must add exactly one transfer message")
+	}
+	if !store.WalletTransactions()[0].Gasless || store.WalletAccount().FreeTransfers != 4 {
+		t.Fatal("a sponsored transfer must use one slot and appear in the Money history")
 	}
 }
 

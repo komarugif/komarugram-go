@@ -78,6 +78,7 @@ type Store struct {
 	walletChatMu        sync.Mutex
 	walletChatQuote     model.WalletChatQuote
 	walletChatQuoteTime time.Time
+	walletChatGasless   walletGaslessInfo
 
 	themeRevisions map[int64]uint64
 	// appearances are the states of the chats' cached appearances.

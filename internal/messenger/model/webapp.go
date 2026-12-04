@@ -83,6 +83,7 @@ type WalletConfig struct {
 	Available       bool
 	BotUsername     string
 	MinimumTransfer uint64
+	GaslessMinimum  uint64
 }
 
 // WalletSource is a Store that knows whether Wallet is offered for the account.

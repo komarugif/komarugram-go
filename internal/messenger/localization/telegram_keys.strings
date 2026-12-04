@@ -837,6 +837,7 @@
 "viewer.views" = "lng_stories_views";
 
 "wallet.about_fees_text" = "lng_wallet_about_fees_text";
+"wallet.gasless_fee" = "lng_wallet_details_fee_free";
 "wallet.add_funds" = "lng_wallet_add_funds";
 "wallet.backup_about_on" = "lng_wallet_backup_about_on";
 "wallet.backup_about_unavailable" = "lng_wallet_backup_about_unavailable";

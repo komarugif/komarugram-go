@@ -563,7 +563,9 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		c.wallet.close()
 	}
 	if c.wallet.Shown() {
-		c.wallet.update(gtx, c, p, l, c.walletSender(chat))
+		if key := c.wallet.update(gtx, c.walletSender(chat) != nil); key != "" {
+			p.toast.Show(l.T(key))
+		}
 		return
 	}
 	if c.nextRights.IsZero() || !gtx.Now.Before(c.nextRights) {

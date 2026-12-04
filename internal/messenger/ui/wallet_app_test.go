@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -363,6 +364,88 @@ func TestWalletDemoSend(t *testing.T) {
 	}
 	if p.send.modal.Shown() || h.store.WalletAccount().Balance != "876543211" {
 		t.Fatal("confirmation did not close the dialog and update the balance")
+	}
+}
+
+type walletMainnetFixture struct {
+	model.WalletSection
+	sent    chan model.WalletChatQuote
+	gasless bool
+}
+
+func (s *walletMainnetFixture) WalletAccount() model.WalletAccount {
+	account := s.WalletSection.WalletAccount()
+	account.Status = model.WalletUninit
+	account.Address = model.WalletMainnetAddress("0:" + strings.Repeat("12", 32))
+	return account
+}
+
+func (*walletMainnetFixture) WalletAddressAvailable() bool { return true }
+
+func (s *walletMainnetFixture) WalletQuoteAddressTransfer(_ context.Context, address string, amount uint64) (model.WalletChatQuote, error) {
+	const fee = 542_946
+	quote := model.WalletChatQuote{Target: model.WalletChatTarget{Sender: s.WalletAccount().Address, Recipient: address},
+		ID: "mainnet-review", Amount: amount, Fee: fee, Total: amount + fee}
+	if s.gasless {
+		quote.Gasless, quote.FallbackFee = true, fee
+		quote.Fee, quote.Total = 0, amount
+	}
+	return quote, nil
+}
+
+func (s *walletMainnetFixture) WalletSendAddressTransfer(_ context.Context, quote model.WalletChatQuote, _ []byte) (model.WalletTransferPhase, error) {
+	s.sent <- quote
+	if quote.Gasless {
+		return model.WalletTransferSponsored, nil
+	}
+	return model.WalletTransferSubmitted, nil
+}
+
+func (h *walletApp) reviewMainnetTransfer(gasless bool) (*walletMainnetFixture, string) {
+	h.t.Helper()
+	p := h.app.wallet
+	source := &walletMainnetFixture{WalletSection: h.store, sent: make(chan model.WalletChatQuote, 1), gasless: gasless}
+	p.source = source
+	l := h.app.catalog()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(h.t, "the Money transfer dialog", func() { h.frame(nil) }, p.mainnetSend.modal.Entered)
+	address := model.WalletMainnetAddress("0:" + strings.Repeat("34", 32))
+	p.mainnetSend.address.editor.SetText(address)
+	p.mainnetSend.amount.editor.SetText("0,25")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	waitFor(h.t, "the network fee", func() { h.frame(nil) }, func() bool {
+		return p.mainnetSend.stage == chatWalletReview
+	})
+	return source, address
+}
+
+func TestWalletMainnetSendBeforeDeployment(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { checkWalletMainnetSend(t, false, 250_542_946) })
+	t.Run("gasless", func(t *testing.T) { checkWalletMainnetSend(t, true, 250_000_000) })
+}
+
+func checkWalletMainnetSend(t *testing.T, gasless bool, total uint64) {
+	t.Helper()
+	h := newWalletApp(t, image.Pt(760, 900))
+	source, address := h.reviewMainnetTransfer(gasless)
+	want := h.app.wallet.mainnetSend.quote
+	if want.Target.Recipient != address || want.Total != total || want.Gasless != gasless || len(source.sent) != 0 {
+		t.Fatalf("unexpected review before confirmation: %+v", want)
+	}
+	r, nodes := h.page()
+	h.click(r, nodes, h.app.catalog().T("wallet.send_address_confirm"))
+	waitFor(t, "the submitted transfer to close", func() { h.frame(nil) }, func() bool {
+		return !h.app.wallet.mainnetSend.Shown()
+	})
+	select {
+	case got := <-source.sent:
+		if got != want {
+			t.Fatalf("submitted %+v, reviewed %+v", got, want)
+		}
+	default:
+		t.Fatal("confirmation did not submit the reviewed transfer")
 	}
 }
 

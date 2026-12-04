@@ -34,6 +34,12 @@ func walletCanSendDemo(account model.WalletAccount, private bool, sender model.W
 	return sender != nil && account.Account == model.WalletReady && walletCanReceive(account, private)
 }
 
+func walletCanSendMainnet(account model.WalletAccount, private bool, sender model.WalletAddressSender) bool {
+	return sender != nil && account.Account == model.WalletReady && walletCanReceive(account, private) &&
+		account.Status != model.WalletFrozen && walletNano(account.Balance) > 0 &&
+		model.WalletMainnetAddress(account.Address) != "" && sender.WalletAddressAvailable()
+}
+
 func walletCanSendTestnet(account model.WalletAccount, private bool, sender model.WalletTestnetSender) bool {
 	if sender == nil || account.Account != model.WalletReady || !walletCanReceive(account, private) ||
 		(account.Status != model.WalletActive && account.Status != model.WalletUninit) || walletNano(account.Balance) <= 1 {

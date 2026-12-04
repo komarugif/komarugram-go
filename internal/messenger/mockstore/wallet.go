@@ -21,6 +21,7 @@ const demoWalletBalance = 1_000_000_000
 // demoWallet is what the section shows.
 var demoWallet = model.WalletAccount{
 	FreeTransfers:     5,
+	GaslessKnown:      true,
 	Address:           "0QDVFpbPruKp0vUAhGl9TtYsj5T1q9KfEhy84ebLMNCypC2Z",
 	Balance:           strconv.FormatUint(demoWalletBalance, 10),
 	Status:            model.WalletActive,
@@ -107,7 +108,23 @@ func (s *Store) WalletAccount() model.WalletAccount {
 	defer s.mu.Unlock()
 	account := demoWallet
 	account.Balance = strconv.FormatUint(demoWalletBalance-s.walletSpent, 10)
+	account.FreeTransfers = s.demoFreeTransfersLocked(time.Now())
 	return account
+}
+
+func (s *Store) demoFreeTransfersLocked(now time.Time) int {
+	year, month, day := now.Date()
+	start := time.Date(year, month, day, 0, 0, 0, 0, now.Location())
+	left := demoWallet.FreeTransfers
+	for _, row := range s.walletSent {
+		if row.Date.Before(start) {
+			break
+		}
+		if row.Gasless {
+			left--
+		}
+	}
+	return max(0, left)
 }
 
 // WalletTransactions implements model.WalletSection for -demo.
@@ -186,13 +203,20 @@ func (s *Store) WalletQuoteChatTransfer(ctx context.Context, chat int64, amount 
 		return quote, err
 	}
 	const fee = 494_942
-	if amount < target.Minimum || amount > target.Balance || target.Balance-amount < fee {
+	if amount < target.Minimum || amount > target.Balance {
 		return quote, model.ErrWalletInsufficientFunds
 	}
-	quote = model.WalletChatQuote{Target: target, Amount: amount, Fee: fee, Total: amount + fee, ID: rand.Text()}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	quote = model.WalletChatQuote{Target: target, Amount: amount, Fee: fee, Total: amount + fee, ID: rand.Text()}
+	if s.demoFreeTransfersLocked(time.Now()) > 0 {
+		quote.Gasless, quote.FallbackFee = true, fee
+		quote.Fee, quote.Total = 0, amount
+	}
+	if quote.Total > demoWalletBalance-s.walletSpent {
+		return model.WalletChatQuote{}, model.ErrWalletInsufficientFunds
+	}
 	s.walletChatQuote = quote
-	s.mu.Unlock()
 	return quote, nil
 }
 
@@ -215,7 +239,7 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 	now := time.Now()
 	s.walletSent = slices.Insert(s.walletSent, 0, model.WalletTransaction{
 		ID: quote.ID, Amount: strconv.FormatUint(quote.Amount, 10), Fee: strconv.FormatUint(quote.Fee, 10),
-		Date: now, Peer: model.WalletPeer{UserID: chat, Address: quote.Target.Recipient},
+		Date: now, Gasless: quote.Gasless, Peer: model.WalletPeer{UserID: chat, Address: quote.Target.Recipient},
 	})
 	h := s.histories[chat]
 	id := model.MessageID(1)
@@ -234,6 +258,9 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 	s.mu.Unlock()
 	if changed != nil {
 		changed()
+	}
+	if quote.Gasless {
+		return model.WalletTransferSponsored, nil
 	}
 	return model.WalletTransferSubmitted, nil
 }

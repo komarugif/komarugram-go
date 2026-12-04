@@ -17,16 +17,19 @@ import (
 	"komarugram/internal/messenger/wallet"
 )
 
-var _ model.WalletChatSender = (*Store)(nil)
+var (
+	_ model.WalletChatSender    = (*Store)(nil)
+	_ model.WalletAddressSender = (*Store)(nil)
+)
 
 func (s *Store) WalletChatAvailable(chat int64) bool {
-	if chat <= 0 || chat == s.Me().ID || !s.Wallet().Available || !wallet.ChatTransferModuleConfigured() {
+	if chat <= 0 || chat == s.Me().ID || !s.Wallet().Available {
 		return false
 	}
 	s.history.mu.Lock()
 	defer s.history.mu.Unlock()
 	peer := s.history.peers[chat]
-	return peer.Kind == "user" && s.history.api != nil && !s.history.closing
+	return peer.Kind == "user" && s.history.api != nil && !s.history.closing && !s.money.account.Unavailable
 }
 
 func (s *Store) WalletChatRecipient(ctx context.Context, chat int64) (model.WalletChatTarget, error) {
@@ -40,6 +43,24 @@ func (s *Store) WalletChatRecipient(ctx context.Context, chat int64) (model.Wall
 	defer done()
 	target, _, err := s.walletChatTarget(ctx, api, peer)
 	return target, err
+}
+
+func (s *Store) walletSenderState(ctx context.Context, api *tg.Client) (model.WalletChatTarget, *tg.WalletState, error) {
+	state, err := api.WalletGetState(ctx)
+	if err != nil {
+		return model.WalletChatTarget{}, nil, err
+	}
+	walletState, ok := state.(*tg.WalletState)
+	if !ok || walletState == nil || walletState.Balance < 0 {
+		return model.WalletChatTarget{}, nil, model.ErrWalletChatUnavailable
+	}
+	sender := model.WalletMainnetAddress(walletState.Address)
+	if sender == "" || !walletState.BackupEnabled || !walletState.CanExportPhrase || len(walletState.PublicKey) != 32 {
+		return model.WalletChatTarget{}, nil, model.ErrWalletChatBackup
+	}
+	return model.WalletChatTarget{
+		Sender: sender, Balance: uint64(walletState.Balance), Minimum: s.Wallet().MinimumTransfer,
+	}, walletState, nil
 }
 
 func (s *Store) walletChatTarget(ctx context.Context, api *tg.Client, peer peerRecord) (model.WalletChatTarget, *tg.WalletState, error) {
@@ -60,17 +81,9 @@ func (s *Store) walletChatTarget(ctx context.Context, api *tg.Client, peer peerR
 			return target, nil, model.ErrWalletChatUnavailable
 		}
 	}
-	state, err := api.WalletGetState(ctx)
+	target, state, err := s.walletSenderState(ctx, api)
 	if err != nil {
 		return target, nil, err
-	}
-	active, ok := state.(*tg.WalletState)
-	if !ok || active == nil || active.Balance < 0 {
-		return target, nil, model.ErrWalletChatUnavailable
-	}
-	sender := model.WalletMainnetAddress(active.Address)
-	if sender == "" || !active.BackupEnabled || !active.CanExportPhrase || len(active.PublicKey) != 32 {
-		return target, nil, model.ErrWalletChatBackup
 	}
 	answer, err := api.WalletGetUserAddresses(ctx, &tg.WalletGetUserAddressesRequest{
 		Force: true, ID: []tg.InputUserClass{input},
@@ -90,34 +103,42 @@ func (s *Store) walletChatTarget(ctx context.Context, api *tg.Client, peer peerR
 			}
 		}
 	}
-	if recipient == "" || recipient == sender {
+	if recipient == "" || recipient == target.Sender {
 		return target, nil, model.ErrWalletChatRecipient
 	}
-	return model.WalletChatTarget{
-		ChatID: peer.ID, Sender: sender, Recipient: recipient, Balance: uint64(active.Balance),
-		Minimum: s.Wallet().MinimumTransfer,
-	}, active, nil
+	target.ChatID, target.Recipient = peer.ID, recipient
+	return target, state, nil
 }
 
 func (s *Store) WalletQuoteChatTransfer(ctx context.Context, chat int64, amount uint64) (model.WalletChatQuote, error) {
+	if !s.WalletChatAvailable(chat) {
+		return model.WalletChatQuote{}, model.ErrWalletChatUnavailable
+	}
+	return s.quoteWalletTransfer(ctx, chat, "", amount)
+}
+
+func (s *Store) quoteWalletTransfer(ctx context.Context, chat int64, address string, amount uint64) (model.WalletChatQuote, error) {
 	var quote model.WalletChatQuote
-	if !s.WalletChatAvailable(chat) || !s.walletChatMu.TryLock() {
-		return quote, model.ErrWalletChatUnavailable
+	if !s.walletChatMu.TryLock() {
+		return quote, model.ErrWalletChatPending
 	}
 	defer s.walletChatMu.Unlock()
-	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	ctx, api, peer, done, err := s.walletTransferOperation(ctx, chat)
 	if err != nil {
 		return quote, err
 	}
 	defer done()
-	target, active, err := s.walletChatTarget(ctx, api, peer)
+	target, state, err := s.walletTransferTarget(ctx, api, peer, address)
 	if err != nil {
 		return quote, err
 	}
-	if amount == 0 || amount < target.Minimum || amount >= target.Balance {
+	if amount < target.Minimum {
+		return model.WalletChatQuote{Target: target}, model.ErrWalletMinimumTransfer
+	}
+	if amount == 0 || amount > target.Balance {
 		return quote, model.ErrWalletInsufficientFunds
 	}
-	engine, err := s.walletChatEngine(ctx, api, target.Sender, active.PublicKey, &chatWalletSecret{})
+	engine, err := s.walletChatEngine(ctx, api, target.Sender, state.PublicKey, &chatWalletSecret{})
 	if err != nil {
 		return quote, err
 	}
@@ -125,32 +146,49 @@ func (s *Store) WalletQuoteChatTransfer(ctx context.Context, chat int64, amount 
 	if err := chatWalletSendReady(ctx, engine); err != nil {
 		return quote, err
 	}
-	total, err := engine.EstimateChatTransfer(ctx, target.Recipient, amount)
+	var terms walletGaslessInfo
+	if engine.SupportsGaslessTransfers() {
+		terms, _ = readWalletGaslessInfo(ctx, api)
+	}
+	gasless := terms.eligible(time.Now(), s.Wallet(), target, amount)
+	total, err := engine.EstimateChatTransfer(ctx, target.Recipient, amount, gasless)
 	if err != nil {
 		return quote, err
 	}
-	if total > target.Balance {
+	if !gasless && total > target.Balance {
 		return quote, model.ErrWalletInsufficientFunds
 	}
 	quote = model.WalletChatQuote{Target: target, Amount: amount, Fee: total - amount, Total: total, ID: rand.Text()}
+	if gasless {
+		quote.Gasless, quote.FallbackFee = true, quote.Fee
+		quote.Fee, quote.Total = 0, amount
+	}
 	s.walletChatQuote, s.walletChatQuoteTime = quote, time.Now()
+	s.walletChatGasless = terms
 	return quote, nil
 }
 
 func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletChatQuote, password []byte) (model.WalletTransferPhase, error) {
-	if !s.WalletChatAvailable(quote.Target.ChatID) || !s.walletChatMu.TryLock() {
+	if !s.WalletChatAvailable(quote.Target.ChatID) {
 		return model.WalletTransferFailed, model.ErrWalletChatUnavailable
+	}
+	return s.sendWalletTransfer(ctx, quote, password)
+}
+
+func (s *Store) sendWalletTransfer(ctx context.Context, quote model.WalletChatQuote, password []byte) (model.WalletTransferPhase, error) {
+	if !s.walletChatMu.TryLock() {
+		return model.WalletTransferFailed, model.ErrWalletChatPending
 	}
 	defer s.walletChatMu.Unlock()
 	if quote.ID == "" || quote != s.walletChatQuote || time.Since(s.walletChatQuoteTime) > 2*time.Minute {
 		return model.WalletTransferFailed, model.ErrWalletChatQuote
 	}
-	ctx, api, peer, _, done, err := s.peerOperation(ctx, quote.Target.ChatID)
+	ctx, api, peer, done, err := s.walletTransferOperation(ctx, quote.Target.ChatID)
 	if err != nil {
 		return model.WalletTransferFailed, err
 	}
 	defer done()
-	target, active, err := s.walletChatTarget(ctx, api, peer)
+	target, state, err := s.walletTransferTarget(ctx, api, peer, quote.Target.Recipient)
 	if err != nil {
 		return model.WalletTransferFailed, err
 	}
@@ -162,7 +200,7 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 		return model.WalletTransferFailed, model.ErrWalletInsufficientFunds
 	}
 	secret := &chatWalletSecret{}
-	engine, err := s.walletChatEngine(ctx, api, target.Sender, active.PublicKey, secret)
+	engine, err := s.walletChatEngine(ctx, api, target.Sender, state.PublicKey, secret)
 	if err != nil {
 		return model.WalletTransferFailed, err
 	}
@@ -170,14 +208,30 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 	if err := chatWalletSendReady(ctx, engine); err != nil {
 		return model.WalletTransferFailed, err
 	}
-	secret.phrase, err = s.chatWalletPhrase(ctx, api, target.Sender, active.PublicKey, password)
+	secret.phrase, err = s.chatWalletPhrase(ctx, api, target.Sender, state.PublicKey, password)
 	if err != nil {
 		return model.WalletTransferFailed, err
 	}
 	defer clear(secret.phrase)
+	if quote.Gasless {
+		terms, err := readWalletGaslessInfo(ctx, api)
+		if err != nil || !engine.SupportsGaslessTransfers() ||
+			terms.relayer != s.walletChatGasless.relayer || terms.resetAt != s.walletChatGasless.resetAt ||
+			!terms.eligible(time.Now(), s.Wallet(), target, quote.Amount) {
+			return model.WalletTransferFailed, model.ErrWalletGaslessChanged
+		}
+	}
+	if time.Since(s.walletChatQuoteTime) > 2*time.Minute {
+		return model.WalletTransferFailed, model.ErrWalletChatQuote
+	}
 	s.walletChatQuote = model.WalletChatQuote{}
 	attempted := false
-	result, err := engine.SendChatTransfer(ctx, quote.ID, target.Recipient, quote.Amount, func(ctx context.Context, boc []byte) error {
+	sponsored := false
+	var user tg.InputUserClass = &tg.InputUserEmpty{}
+	if peer.ID != 0 {
+		user = &tg.InputUser{UserID: peer.ID, AccessHash: peer.Hash}
+	}
+	result, err := engine.SendChatTransfer(ctx, quote.ID, target.Recipient, quote.Amount, quote.Gasless, func(ctx context.Context, normal, gasless []byte) error {
 		if attempted {
 			return errors.New("wallet: Telegram submission already started")
 		}
@@ -187,10 +241,15 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 		if randomID == 0 {
 			randomID = 1
 		}
-		return s.submitChatWalletTransfer(ctx, api, &tg.InputUser{UserID: peer.ID, AccessHash: peer.Hash}, randomID, boc)
+		var err error
+		sponsored, err = s.submitChatWalletTransfer(ctx, api, user, randomID, normal, gasless)
+		return err
 	})
 	if err == nil && result.Phase == "submitted" {
 		s.WalletRefresh()
+		if sponsored {
+			return model.WalletTransferSponsored, nil
+		}
 		return model.WalletTransferSubmitted, nil
 	}
 	if attempted || result.Phase == "submissionUnknown" {
@@ -202,35 +261,32 @@ func (s *Store) WalletSendChatTransfer(ctx context.Context, quote model.WalletCh
 	return model.WalletTransferFailed, err
 }
 
-func (s *Store) submitChatWalletTransfer(ctx context.Context, api *tg.Client, user *tg.InputUser, randomID int64, boc []byte) error {
-	updates, err := api.WalletSendTransfer(ctx, &tg.WalletSendTransferRequest{DataNormal: boc, UserID: user, RandomID: randomID})
+func (s *Store) submitChatWalletTransfer(ctx context.Context, api *tg.Client, user tg.InputUserClass, randomID int64, normal, gasless []byte) (bool, error) {
+	request := &tg.WalletSendTransferRequest{DataNormal: normal, UserID: user, RandomID: randomID}
+	if len(gasless) != 0 {
+		request.SetDataGasless(gasless)
+	}
+	updates, err := api.WalletSendTransfer(ctx, request)
 	if err != nil {
-		return err
+		return false, err
 	}
 	_ = s.Handle(ctx, updates)
-	var all []tg.UpdateClass
-	switch u := updates.(type) {
-	case *tg.Updates:
-		all = u.Updates
-	case *tg.UpdatesCombined:
-		all = u.Updates
-	case *tg.UpdateShort:
-		all = []tg.UpdateClass{u.Update}
-	}
 	var hash string
-	for _, update := range all {
+	var sponsored bool
+	for _, update := range walletTransferUpdates(updates) {
 		if receipt, ok := update.(*tg.UpdateSentWalletTransaction); ok {
 			next := model.WalletTransactionHash(receipt.MsgHash)
-			if receipt.Gasless || next == "" || (hash != "" && hash != next) {
-				return errors.New("wallet: invalid Telegram transfer receipt")
+			if (receipt.Gasless && len(gasless) == 0) || next == "" ||
+				(hash != "" && (hash != next || sponsored != receipt.Gasless)) {
+				return false, errors.New("wallet: invalid Telegram transfer receipt")
 			}
-			hash = next
+			hash, sponsored = next, receipt.Gasless
 		}
 	}
 	if hash == "" {
-		return errors.New("wallet: Telegram did not return a transfer receipt")
+		return false, errors.New("wallet: Telegram did not return a transfer receipt")
 	}
-	return nil
+	return sponsored, nil
 }
 
 func chatWalletSendReady(ctx context.Context, engine *wallet.Engine) error {

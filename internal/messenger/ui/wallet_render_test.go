@@ -28,7 +28,9 @@ import (
 // WALLET_SECTION=collectibles draws the collectibles tab, keys the keys
 // screen, skeleton the section while its parts load, failed what they tell
 // when they did not come, receive the deposit address and QR code, send the
-// demo transfer review, testnet-send the testnet review, send-card the
+// demo transfer review, mainnet-send the first mainnet transfer review,
+// and gasless-send the review with Telegram covering the fee,
+// testnet-send the testnet review, send-card the
 // send button across widths, transfer-progress the in-flight activity, phrase the
 // demo recovery phrase, private the covered wallet, navigation the sidebar
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
@@ -265,6 +267,8 @@ func TestRenderWallet(t *testing.T) {
 			t.Fatal("expected to review the demo transfer")
 		}
 		h.now = h.now.Add(time.Second)
+	case "mainnet-send", "gasless-send":
+		h.reviewMainnetTransfer(variant == "gasless-send")
 	case "testnet-send":
 		source := &walletTestnetFixture{WalletSection: h.store}
 		p.source = source

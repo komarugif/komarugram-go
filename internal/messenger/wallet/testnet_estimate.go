@@ -24,10 +24,10 @@ func (e *Engine) EstimateTestnet(ctx context.Context, transfer TestnetTransfer) 
 	if e.network != "testnet" {
 		return 0, errors.New("wallet: open a testnet wallet before estimating fees")
 	}
-	return e.estimateTransfer(ctx, transfer, "https://testnet.toncenter.com")
+	return e.estimateTransfer(ctx, transfer, "https://testnet.toncenter.com", false)
 }
 
-func (e *Engine) estimateTransfer(ctx context.Context, transfer TransferRequest, origin string) (uint64, error) {
+func (e *Engine) estimateTransfer(ctx context.Context, transfer TransferRequest, origin string, gasless bool) (uint64, error) {
 	input, err := e.transferRequest(transfer)
 	if err != nil {
 		return 0, err
@@ -39,7 +39,11 @@ func (e *Engine) estimateTransfer(ctx context.Context, transfer TransferRequest,
 	defer func() { e.host.Provider = provider }()
 	var status string
 	err = e.callJSON(ctx, testnetPreviewExport, input, &status)
-	if status == "insufficientFunds" || preview.noFunds {
+	if gasless && status == "insufficientFees" {
+		// The ordinary preview may need a fee reserve the relayer can supply.
+		return max(preview.debit, transfer.Nanograms), nil
+	}
+	if status == "insufficientFunds" || status == "insufficientFees" || preview.noFunds {
 		return 0, model.ErrWalletInsufficientFunds
 	}
 	if err != nil {

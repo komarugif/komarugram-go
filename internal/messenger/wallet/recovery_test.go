@@ -8,7 +8,6 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
-	"os"
 	"testing"
 )
 
@@ -105,23 +104,14 @@ func TestWalletRecoveryIdentity(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs the wallet engine module")
 	}
-	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
-		t.Skip("set KOMARUGRAM_WALLET_WASM to the pinned module fixture")
-	}
-	host := recoveryHost{}
-	engine, err := NewEngine(t.Context(), Host{Provider: host, Secrets: host, Journal: host})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer engine.Close(t.Context())
 	// The engine's public rotation vectors. Both phrases must derive the
 	// same address with distinct active signing keys.
-	base, signing, err := engine.recoveryIdentity(t.Context(), []byte(recoveryVector), false)
+	base, signing, err := RecoveryIdentity(t.Context(), []byte(recoveryVector), false)
 	if err != nil || hex.EncodeToString(signing) != "7952e94118f34607c75e23258dd9220d66ccac5a3ee074125c25068e8107bfbf" {
 		t.Fatal("unrotated recovery identity could not be verified")
 	}
 	rotated := recoveryVector + " zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong"
-	address, signing, err := engine.recoveryIdentity(t.Context(), []byte(rotated), false)
+	address, signing, err := RecoveryIdentity(t.Context(), []byte(rotated), false)
 	if err != nil || address == "" || address != base || hex.EncodeToString(signing) != "5d6320a0546c2df0908f0477e1ade79226faf854d041548f846b58872de5213e" {
 		t.Fatal("rotated recovery identity could not be verified")
 	}

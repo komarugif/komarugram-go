@@ -5,8 +5,10 @@ package tgstore
 import (
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
@@ -46,10 +48,14 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 		nft := tg.WalletNftItem{Address: walletTestBounce, Name: "Item"}
 		nft.SetCollectionAddress("0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2")
 		failOlder := true
+		resetAt := time.Now().Add(time.Hour)
 		api := composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
 			switch req := in.(type) {
 			case *tg.WalletGetStateRequest:
 				return &tg.WalletState{Address: walletTestBounce, Balance: 233, CanEnableBackup: true}, nil
+			case *tg.WalletGetGaslessInfoRequest:
+				return &tg.UpdateShort{Update: &tg.UpdateWalletGaslessInfo{Available: true, Left: 4,
+					ResetAt: int(resetAt.Unix()), MinAmount: 100_000_000, RelayerAddress: walletTestBounce}}, nil
 			case *tg.WalletGetTransactionsRequest:
 				switch req.Offset {
 				case "":
@@ -87,8 +93,19 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 		synctest.Wait()
 		account := s.WalletAccount()
 		if account.Account != model.WalletReady || account.Address != walletTestFriendly || account.Balance != "233" ||
-			!account.BackupAvailable || !account.MoreActivity || !account.MoreCollectibles {
+			!account.BackupAvailable || !account.MoreActivity || !account.MoreCollectibles ||
+			!account.GaslessKnown || account.FreeTransfers != 4 || !account.GaslessResetAt.Equal(resetAt) {
 			t.Fatalf("wallet after opening: %+v", account)
+		}
+		terms, err := readWalletGaslessInfo(t.Context(), api)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := model.WalletChatTarget{Sender: walletTestFriendly, Recipient: model.WalletMainnetAddress("0:" + strings.Repeat("12", 32))}
+		config := model.WalletConfig{MinimumTransfer: 10_000_000, GaslessMinimum: 200_000_000}
+		if terms.eligible(time.Now(), config, target, 199_999_999) || !terms.eligible(time.Now(), config, target, 200_000_000) ||
+			terms.eligible(resetAt, config, target, 200_000_000) {
+			t.Fatalf("gasless terms did not enforce the minimum and reset: %+v", terms)
 		}
 		rows := s.WalletTransactions()
 		if len(rows) != 1 || rows[0].Incoming || rows[0].Amount != "9223372036854775808" ||
@@ -111,6 +128,17 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 		if account := s.WalletAccount(); account.MoreActivity || account.MoreCollectibles ||
 			len(rows) != 2 || rows[1].ID != "older" || rows[1].TxHash != "" || len(items) != 1 || items[0].Kind != model.WalletCollectibleUsername {
 			t.Fatalf("result after paging: account=%+v transactions=%+v NFTs=%+v", account, rows, items)
+		}
+		if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateWalletGaslessInfo{Available: true,
+			ResetAt: int(resetAt.Unix()), MinAmount: 100_000_000, RelayerAddress: walletTestBounce}}); err != nil {
+			t.Fatal(err)
+		}
+		if account := s.WalletAccount(); !account.GaslessKnown || account.FreeTransfers != 0 {
+			t.Fatalf("the updated quota should be exhausted: %+v", account)
+		}
+		time.Sleep(time.Until(resetAt))
+		if s.WalletAccount().GaslessKnown {
+			t.Fatal("the expired quota should stop being used")
 		}
 	})
 }

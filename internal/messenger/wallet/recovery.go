@@ -204,11 +204,11 @@ func recoveryPeerKey(public []byte) (*ecdh.PublicKey, error) {
 	return ecdh.X25519().NewPublicKey(encoded)
 }
 
-// RecoveryIdentity uses the pinned wallet engine to verify mnemonic
+// RecoveryIdentity uses the bundled wallet engine to verify mnemonic
 // checksums and derive public material. Nothing is written to a key store.
 func RecoveryIdentity(ctx context.Context, phrase []byte, testnet bool) (address string, signing []byte, err error) {
 	module := wasmmodule.GramWallet
-	module.Env = "" // Recovery accepts only the digest-pinned module.
+	module.Env = "" // Recovery accepts only the bundled module.
 	host := recoveryHost{}
 	engine, err := newEngine(ctx, Host{Provider: host, Secrets: host, Journal: host}, module)
 	if err != nil {

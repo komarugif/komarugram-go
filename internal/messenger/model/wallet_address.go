@@ -55,6 +55,18 @@ func WalletMainnetAddress(address string) string {
 	return friendly
 }
 
+// WalletMainnetDestination keeps the bounce flag of a friendly address.
+func WalletMainnetDestination(address string) string {
+	address = strings.TrimSpace(address)
+	if data := walletFriendlyBytes(address); data != nil {
+		if data[0]&0x80 != 0 {
+			return ""
+		}
+		return base64.RawURLEncoding.EncodeToString(data)
+	}
+	return WalletMainnetAddress(address)
+}
+
 func walletFriendlyBytes(address string) []byte {
 	if len(address) != 48 {
 		return nil
