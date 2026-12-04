@@ -611,7 +611,7 @@ func (p *chatPage) blurComposer() bool {
 }
 
 func newChatPage(source model.ConversationStore, changed func()) *chatPage {
-	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil), authBoxes: checkbox.NewCheckboxes([]string{"write", "phone"}, nil, nil), authPick: -1}
+	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil), authPick: -1}
 	p.forwarding.presence, _ = source.(model.PresenceSource)
 	p.forwarding.usernames, _ = source.(model.UsernameSource)
 	p.stories, _ = source.(model.PeerStoryRing)

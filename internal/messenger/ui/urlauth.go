@@ -7,6 +7,7 @@ import (
 	"gioui.org/op"
 
 	"gio-mw/token"
+	"gio-mw/widget/checkbox"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
@@ -52,13 +53,19 @@ func (p *chatPage) openAuthorize(ask authAsk) {
 	for _, code := range ask.req.MatchCodes {
 		p.authCodes = append(p.authCodes, authCode{code: code})
 	}
-	// A bot's messages are allowed the way Telegram's own boxes have it;
-	// the phone number is the user's to give.
-	values := []string{}
-	if ask.req.WriteAccess {
+	// Only what the site asked for is offered, and the checkbox is made of
+	// exactly that: its labels must name every option, or it panics. The
+	// bot's messages are allowed the way Telegram's boxes have it; the
+	// phone number is the user's to give.
+	var options, values []string
+	if ask.req.WriteAccess && ask.req.BotName != "" {
+		options = append(options, "write")
 		values = append(values, "write")
 	}
-	p.authBoxes.SetValues(values)
+	if ask.req.PhoneNumber {
+		options = append(options, "phone")
+	}
+	p.authBoxes = checkbox.NewCheckboxes(options, values, nil)
 	p.authModal.Open()
 }
 
@@ -68,7 +75,9 @@ func (p *chatPage) authDialog(gtx layout.Context, l localization.Catalog) {
 	if p.authCancel.Clicked(gtx) {
 		p.declineAuth()
 	}
-	p.authBoxes.Update(gtx)
+	if p.authBoxes != nil {
+		p.authBoxes.Update(gtx)
+	}
 	for i := range p.authCodes {
 		if p.authCodes[i].click.Clicked(gtx) {
 			p.authPick = i
@@ -163,7 +172,9 @@ func (p *chatPage) authDialog(gtx layout.Context, l localization.Catalog) {
 				// The buttons sit at the dialog's right end, as a
 				// dialog's actions do.
 				return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.authCancel, l.T("history.cancel")) }),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return textButton(gtx, &p.authCancel, l.T("history.cancel"))
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.authLogin, l.T("urlauth.login")) }),
 				)
 			}))

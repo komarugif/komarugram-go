@@ -19,8 +19,8 @@ func TestAuthorizeDialog(t *testing.T) {
 	h.p.openAuthorize(authAsk{
 		req: miniapps.AuthorizeRequest{URLAuthRequest: model.URLAuthRequest{
 			Domain: "fragment.com", BotName: "Fragment Auction Alerts",
-			WriteAccess: true, PhoneNumber: true,
-		}, URL: "tg://oauth?token=x", Origin: "https://fragment.com"},
+			WriteAccess: true,
+		}, URL: "tg://resolve?domain=oauth&startapp=x", Origin: "https://fragment.com"},
 		user:   "Maintainer",
 		phone:  "+1 555 0100",
 		answer: func(a miniapps.Answer) { answered <- a },
