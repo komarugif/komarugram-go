@@ -101,9 +101,13 @@ func (d *walletConnectDialog) Layout(gtx layout.Context) layout.Dimensions {
 		}),
 	}
 	if d.ask.ask.Address != "" {
-		children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, d.ask.ask.Address, token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
-		}))
+		children = append(children, vspace(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, d.l.T("wallet.connect_address"), token.TypestyleLabelMedium, scheme(gtx).SurfaceVariant.OnColor, 1)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, d.ask.ask.Address, token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
+			}))
 	}
 	if d.ask.ask.Proof {
 		children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

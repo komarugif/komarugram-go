@@ -370,6 +370,10 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 	if account.GaslessKnown {
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			// What the count is: Telegram's sponsorship of the day's
+			// first transfers, the rest at the network's own price.
+			return label(gtx, l.Count("wallet.about_fees_text", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		}))
 	}
 	if testnet == nil {
@@ -1181,7 +1185,16 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 	phrase := func(gtx layout.Context) layout.Dimensions {
 		return section(gtx, l.T("wallet.phrase_intro_title"), func(gtx layout.Context) layout.Dimensions {
 			if _, ok := p.source.(model.WalletRecovery); ok && account.RecoveryAvailable {
-				return textButton(gtx, &p.showRecovery, l.T("wallet.keys_show_phrase"))
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return textButton(gtx, &p.showRecovery, l.T("wallet.keys_show_phrase"))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// What the phrase is for: the wallet travels
+						// to another device by it.
+						return label(gtx, l.T("wallet.keys_phrase_about"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+					}),
+				)
 			}
 			return label(gtx, l.T("wallet.phrase_unavailable"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 		})
