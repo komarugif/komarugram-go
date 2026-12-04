@@ -286,7 +286,7 @@ func (p *bidi) event(session, method string, params json.RawMessage) {
 		url := p.contexts[frame]
 		p.mu.Unlock()
 		p.bridge.message(message.Data.Value, frame, originOf(url))
-	case "browsingContext.contextCreated", "browsingContext.domContentLoaded", "browsingContext.load":
+	case "browsingContext.contextCreated", "browsingContext.navigationStarted", "browsingContext.domContentLoaded", "browsingContext.load":
 		var context struct {
 			Context string `json:"context"`
 			URL     string `json:"url"`
@@ -298,7 +298,10 @@ func (p *bidi) event(session, method string, params json.RawMessage) {
 		p.contexts[context.Context] = context.URL
 		top := context.Context == p.context
 		p.mu.Unlock()
-		if top && method == "browsingContext.domContentLoaded" {
+		// Where the page's main frame started to move is what the client
+		// catches a login link by, the sooner the better: the page it
+		// moved from has not loaded the link's own page yet.
+		if top && method == "browsingContext.navigationStarted" {
 			p.bridge.navigated(context.URL)
 		}
 	}
@@ -330,8 +333,11 @@ func (p *bidi) start(ctx context.Context, url string, transport bool) error {
 			"script.message",
 			// The browsing contexts tell where the page and the frames
 			// it embeds are, which the events of the page's own script
-			// are told to have come from.
+			// are told to have come from. A navigation starts before
+			// any script of the page's own runs, so its URL is where
+			// the page's first messages are told to have come from.
 			"browsingContext.contextCreated",
+			"browsingContext.navigationStarted",
 			"browsingContext.domContentLoaded",
 			"browsingContext.load",
 		},
