@@ -720,6 +720,13 @@ func (s *Store) WalletDisconnectDapp(ctx context.Context, sessionID int64, passw
 	return nil
 }
 
+// WalletDappAbandon drops the ask without answering it.
+func (s *Store) WalletDappAbandon(ask model.WalletDappAsk) {
+	if state, ok := ask.State.(*walletDappAskState); ok {
+		state.close()
+	}
+}
+
 // pollWalletDapps rereads the connected dApps and the requests of theirs
 // that wait: once the wallet stands ready, after a connect, on the
 // server's own word of a session, and after a request is answered.

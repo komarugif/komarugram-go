@@ -121,6 +121,10 @@ func (s *Store) WalletDappDecline(context.Context, model.WalletDappAsk) error {
 	return nil
 }
 
+// WalletDappAbandon implements model.WalletDappStore: the demo's ask held
+// nothing.
+func (*Store) WalletDappAbandon(model.WalletDappAsk) {}
+
 // WalletDisconnectDapp implements model.WalletDappStore: the demo's dApp is
 // disconnected after the event's own while, its requests with it.
 func (s *Store) WalletDisconnectDapp(ctx context.Context, sessionID int64, password []byte) error {

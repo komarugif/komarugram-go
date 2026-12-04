@@ -42,8 +42,11 @@ type walletDappResult struct {
 
 // walletDappDialog is one request the user is asked to answer.
 type walletDappDialog struct {
-	request  model.WalletDappRequest
-	store    model.WalletDappStore
+	request model.WalletDappRequest
+	store   model.WalletDappStore
+	// reopen is called when an answer failed: the request is asked about
+	// again, from its start.
+	reopen   func()
 	l        localization.Catalog
 	password *textField
 	confirm  surface
@@ -65,9 +68,9 @@ const (
 	walletDappBusy    = "busy"
 )
 
-func newWalletDappDialog(request model.WalletDappRequest, store model.WalletDappStore, l localization.Catalog) *walletDappDialog {
+func newWalletDappDialog(request model.WalletDappRequest, store model.WalletDappStore, reopen func(), l localization.Catalog) *walletDappDialog {
 	d := &walletDappDialog{
-		request: request, store: store, l: l,
+		request: request, store: store, reopen: reopen, l: l,
 		password: newTextField('•', ""), results: make(chan walletDappResult, 4),
 		phase: walletDappOpening,
 	}
@@ -137,8 +140,13 @@ func (d *walletDappDialog) Update(gtx layout.Context) bool {
 			d.phase = walletDappLocked
 			return true
 		case result.err != nil:
-			// The open failed: nothing is asked of the user any more, and
-			// the word of it stays until the window is closed.
+			// The work failed: the word of it stays until the window is
+			// closed. An answer that failed is asked about again — the
+			// request is still the user's to answer; an open that failed
+			// is not, or the same broken request would return at once.
+			if d.phase == walletDappBusy && d.reopen != nil {
+				d.reopen()
+			}
 			d.phase, d.status = "failed", result.err.Error()
 			return true
 		case result.done:
@@ -174,6 +182,16 @@ func (d *walletDappDialog) Update(gtx layout.Context) bool {
 		clear(password.Bytes())
 	}
 	return true
+}
+
+// abandon drops the ask without answering it: the request stays for the
+// user to be asked about again, but the engine it held — and the phrase
+// the password unlocked — is not held any longer.
+func (d *walletDappDialog) abandon() {
+	if d.ask != nil && d.store != nil {
+		d.store.WalletDappAbandon(*d.ask)
+	}
+	d.ask = nil
 }
 
 // ended tells whether the dialog is finished: an answer that settled, or
@@ -399,7 +417,7 @@ func (a *App) watchWalletDappRequests(gtx layout.Context) {
 		}
 		a.dappSeen[key] = true
 		l := a.catalog()
-		dialog := newWalletDappDialog(request, store, l)
+		dialog := newWalletDappDialog(request, store, func() { delete(a.dappSeen, key) }, l)
 		a.dappWindow = dialog
 		a.openWindow(appwindow.Spec{
 			Options: appwindow.Options{

@@ -121,4 +121,7 @@ type WalletDappStore interface {
 	// WalletDappDecline refuses the ask: the dApp is answered with its own
 	// refusal, and the ask is done.
 	WalletDappDecline(ctx context.Context, ask WalletDappAsk) error
+	// WalletDappAbandon drops the ask without answering it: the request
+	// stays, what the ask held — the phrase above all — does not.
+	WalletDappAbandon(ask WalletDappAsk)
 }
