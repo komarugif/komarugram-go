@@ -12,8 +12,10 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/system"
 	"gioui.org/layout"
 
+	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
@@ -40,6 +42,10 @@ type webApps struct {
 	failure error
 	auths   []authAsk
 	logins  []loginDone
+	// authOpen is whether a login's confirmation window is open, and authWin
+	// that window, which closes with the account's own.
+	authOpen bool
+	authWin  *appwindow.Window
 }
 
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
@@ -160,7 +166,7 @@ func (a *App) trustSite(link string) bool {
 
 // updateMiniApps shows on page what the running Mini Apps asked of the window:
 // a link to open, a login to confirm, or why one did not open.
-func (a *App) updateMiniApps(p *chatPage, l localization.Catalog) {
+func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Catalog) {
 	w := a.mini
 	if w == nil || p == nil {
 		return
@@ -173,7 +179,7 @@ func (a *App) updateMiniApps(p *chatPage, l localization.Catalog) {
 		p.toast.Show(webAppErrorText(failure, l))
 	}
 	for _, ask := range auths {
-		p.openAuthorize(ask)
+		a.openAuthorize(gtx, ask)
 	}
 	for _, done := range logins {
 		p.loginToast(done, l)
@@ -198,9 +204,18 @@ func (p *chatPage) loginToast(done loginDone, l localization.Catalog) {
 
 // closeMiniApps closes what is running, when the window goes.
 func (a *App) closeMiniApps() {
-	if a.mini != nil {
-		a.mini.runner.Close()
+	if a.mini == nil {
+		return
 	}
+	// A login's window is the account's own too, and is not to be left
+	// asking of a window that is gone.
+	a.mini.mu.Lock()
+	authWin := a.mini.authWin
+	a.mini.mu.Unlock()
+	if authWin != nil {
+		authWin.PerformLater(system.ActionClose)
+	}
+	a.mini.runner.Close()
 }
 
 // webAppErrorText says why a Mini App did not open.

@@ -1684,9 +1684,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.tellGhost()
 	if a.thread != nil {
-		a.updateMiniApps(a.comments, a.catalog())
+		a.updateMiniApps(gtx, a.comments, a.catalog())
 	} else {
-		a.updateMiniApps(a.history, a.catalog())
+		a.updateMiniApps(gtx, a.history, a.catalog())
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
 	// Leaving can remove the selected dialog before its history is laid out.

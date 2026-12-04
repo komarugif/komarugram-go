@@ -3,20 +3,21 @@
 package ui
 
 import (
+	"image"
+
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 
-	"gio-mw/token"
-	"gio-mw/widget/checkbox"
-
-	"komarugram/internal/messenger/localization"
+	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/miniapps"
 )
 
 // A login with Telegram, which a page of the Mini Apps browser asks for
-// (internal/messenger/miniapps), is confirmed on a dialog of the history:
-// what Telegram reports of the site, and what it would receive of the user.
-// Telegram Desktop's UrlAuthBox asks the same of its user.
+// (internal/messenger/miniapps), is confirmed in a window of its own
+// (urlauth_window.go), above the browser the page is open in. What Telegram
+// reports of the site, and what it would receive of the user, is what
+// Telegram Desktop's UrlAuthBox asks of its user.
 
 // authAsk is one login a page asked for, waiting for the user's answer.
 // user is the account's own name and phone its number, as the dialog shows
@@ -29,7 +30,8 @@ type authAsk struct {
 }
 
 // loginDone is how a login the user was asked about ended: the site is
-// logged in, or err says why it is not.
+// logged in, or err says why it is not. It is what a test reads out of the
+// Login hook.
 type loginDone struct {
 	site string
 	err  error
@@ -41,191 +43,84 @@ type authCode struct {
 	click surface
 }
 
-// openAuthorize asks the user to confirm the login ask, on the dialog the
-// history shows while its page waits.
-func (p *chatPage) openAuthorize(ask authAsk) {
-	p.authReq = &ask.req
-	p.authUser = ask.user
-	p.authPhone = ask.phone
-	p.authAnswer = ask.answer
-	p.authPick = -1
-	p.authCodes = nil
-	for _, code := range ask.req.MatchCodes {
-		p.authCodes = append(p.authCodes, authCode{code: code})
-	}
-	// Only what the site asked for is offered, and the checkbox is made of
-	// exactly that: its labels must name every option, or it panics. The
-	// bot's messages are allowed the way Telegram's boxes have it; the
-	// phone number is the user's to give.
-	var options, values []string
-	if ask.req.WriteAccess && ask.req.BotName != "" {
-		options = append(options, "write")
-		values = append(values, "write")
-	}
-	if ask.req.PhoneNumber {
-		options = append(options, "phone")
-	}
-	p.authBoxes = checkbox.NewCheckboxes(options, values, nil)
-	p.authModal.Open()
-}
-
-// authDialog draws the login the user is asked to confirm, as linkDialog
-// draws the link one.
-func (p *chatPage) authDialog(gtx layout.Context, l localization.Catalog) {
-	if p.authCancel.Clicked(gtx) {
-		p.declineAuth()
-	}
-	if p.authBoxes != nil {
-		p.authBoxes.Update(gtx)
-	}
-	for i := range p.authCodes {
-		if p.authCodes[i].click.Clicked(gtx) {
-			p.authPick = i
+// openAuthorize asks the user to confirm the login ask in a window of its
+// own, above the browser the page that asked is open in: the client's own
+// window, where the ask was asked before, hides behind the browser, and a
+// login is not to be missed. The window is opened as tall as the dialog
+// asks to be, measured here rather than shown at a guess.
+func (a *App) openAuthorize(gtx layout.Context, ask authAsk) {
+	w := a.mini
+	if w == nil || a.openWindow == nil {
+		if ask.answer != nil {
+			ask.answer(miniapps.Answer{})
 		}
+		return
 	}
-	if p.authLogin.Clicked(gtx) {
-		code := ""
-		if p.authPick >= 0 && p.authPick < len(p.authCodes) {
-			code = p.authCodes[p.authPick].code
+	// One window asks its user about one login, not a queue of them; the
+	// runner holds its own to one at a time, this covers the rest.
+	w.mu.Lock()
+	if w.authOpen {
+		w.mu.Unlock()
+		if ask.answer != nil {
+			ask.answer(miniapps.Answer{})
 		}
-		if len(p.authCodes) > 0 && code == "" {
-			p.toast.Show(l.T("urlauth.pick_code"))
-		} else {
-			answer := miniapps.Answer{Allow: true, MatchCode: code}
-			for _, v := range p.authBoxes.GetValues() {
-				switch v {
-				case "write":
-					answer.Write = true
-				case "phone":
-					answer.Phone = true
-				}
-			}
-			p.authModal.Close()
-			if p.authAnswer != nil {
-				p.authAnswer(answer)
-				p.authAnswer = nil
-			}
-		}
+		return
 	}
-	shown := p.authModal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(480))
-		return p.authModal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			req := p.authReq
-			site := req.Domain
-			if req.IsApp {
-				if req.VerifiedAppName != "" {
-					site = req.VerifiedAppName
-				} else {
-					site = l.T("urlauth.unverified_app")
-				}
-			}
-			children := []layout.FlexChild{
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.Format("urlauth.title", map[string]string{"domain": site}), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 2)
-				}),
-				vspace(8),
-			}
-			if p.authUser != "" {
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.Format("urlauth.login_option", map[string]string{"user": p.authUser}), token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 4)
-				}))
-			}
-			accessKey := "urlauth.site_access"
-			if req.IsApp {
-				accessKey = "urlauth.app_access"
-			}
-			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, l.T(accessKey), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 8)
-			}))
-			boxes := map[string]string{}
-			if req.WriteAccess && req.BotName != "" {
-				boxes["write"] = l.Format("urlauth.allow_messages", map[string]string{"bot": req.BotName})
-			}
-			if req.PhoneNumber {
-				boxes["phone"] = l.Format("urlauth.share_phone", map[string]string{"phone": p.authPhone})
-			}
-			if len(boxes) > 0 {
-				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.authBoxes.Layout(gtx, boxes)
-				}))
-			}
-			for _, row := range [][2]string{
-				{l.T("urlauth.device"), req.Browser + ", " + req.Platform},
-				{l.T("urlauth.ip"), req.IP},
-				{l.T("urlauth.region"), req.Region},
-			} {
-				if row[1] == "" || row[1] == ", " {
-					continue
-				}
-				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, row[0]+": "+row[1], token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
-				}))
-			}
-			if len(p.authCodes) > 0 {
-				children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("urlauth.pick_code"), token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 4)
-				}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{}.Layout(gtx, codeButtons(p.authCodes, &p.authPick)...)
-				}))
-			}
-			children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				// The buttons sit at the dialog's right end, as a
-				// dialog's actions do.
-				return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return textButton(gtx, &p.authCancel, l.T("history.cancel"))
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.authLogin, l.T("urlauth.login")) }),
-				)
-			}))
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-		}, 20)
+	w.authOpen = true
+	w.mu.Unlock()
+	l := a.catalog()
+	d := newAuthorizeDialog(ask, l)
+	height := authorizeHeight(gtx, d)
+	growsTo := height
+	if len(d.codes) > 0 {
+		// The dialog grows by a line when it says a code must be picked
+		// first: the window grows with it.
+		d.status = l.T("urlauth.pick_code")
+		growsTo = authorizeHeight(gtx, d)
+		d.status = ""
+	}
+	a.openWindow(appwindow.Spec{
+		Options: appwindow.Options{
+			Title: l.Format("urlauth.title", map[string]string{"domain": d.site()}),
+			Width: unit.Dp(480), Height: height,
+			TopMost: true, QuitOnEscape: true,
+			Locale: a.Locale(),
+		},
+		Build: func(w *appwindow.Window) appwindow.Content {
+			x := &authorizeWindow{w: w, app: a, d: d, growsTo: growsTo}
+			a.mini.mu.Lock()
+			a.mini.authWin = w
+			a.mini.mu.Unlock()
+			return x
+		},
+		// Closing the window refuses the login the user did not confirm:
+		// the page is not left waiting.
+		Closed: func() {
+			d.decline()
+			a.mini.mu.Lock()
+			a.mini.authOpen = false
+			a.mini.authWin = nil
+			a.mini.mu.Unlock()
+		},
 	})
-	if !shown {
-		p.authReq = nil
-	}
 }
 
-// declineAuth refuses the login the dialog asks about: the page is told so,
-// not left waiting for the user who closed the dialog.
-func (p *chatPage) declineAuth() {
-	p.authModal.Close()
-	if p.authAnswer != nil {
-		p.authAnswer(miniapps.Answer{})
-		p.authAnswer = nil
-	}
-}
-
-// codeButtons lays the codes the site shows out as buttons to pick one of:
-// the one picked in the primary color, the rest on the surface's own.
-func codeButtons(codes []authCode, pick *int) []layout.FlexChild {
-	var children []layout.FlexChild
-	for i := range codes {
-		i := i
-		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return codeChip(gtx, &codes[i].click, codes[i].code, *pick == i)
-		}), layout.Rigid(layout.Spacer{Width: 4}.Layout))
-	}
-	return children
-}
-
-// codeChip draws one code the site shows, a button to pick it.
-func codeChip(gtx layout.Context, s *surface, code string, picked bool) layout.Dimensions {
-	var background, content token.MatColor
-	if picked {
-		background, content = scheme(gtx).Primary.Color, scheme(gtx).Primary.OnColor
-	} else {
-		background, content = scheme(gtx).SurfaceContainer, scheme(gtx).Surface.OnColor
-	}
+// authorizeHeight lays the dialog of one login ask out once, without
+// showing it, and tells the height its window is to have: the window is
+// not a form to scroll, and an empty end asks of nothing.
+func authorizeHeight(gtx layout.Context, d *authorizeDialog) unit.Dp {
 	macro := op.Record(gtx.Ops)
-	dims := layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, code, token.TypestyleLabelLarge, content, 1)
-	})
-	call := macro.Stop()
-	style := surfaceStyle{radius: gtx.Dp(14), background: background, content: content, button: code}
-	s.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
-		call.Add(gtx.Ops)
-		return dims
-	})
-	return dims
+	saved := gtx.Constraints
+	gtx.Constraints = layout.Constraints{
+		Min: image.Pt(0, 0),
+		Max: image.Pt(gtx.Dp(480)-gtx.Dp(24)*2, gtx.Dp(4096)),
+	}
+	// The widgets the dialog is made of ask of the frame what a drawn one
+	// does, the checkbox among them: its Layout is not to come before an
+	// Update of its own.
+	d.Update(gtx)
+	dims := d.Layout(gtx)
+	gtx.Constraints = saved
+	macro.Stop() // measured, not drawn
+	return unit.Dp(float32(dims.Size.Y+gtx.Dp(24)*2) / gtx.Metric.PxPerDp)
 }

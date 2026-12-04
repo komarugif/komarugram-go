@@ -1041,7 +1041,7 @@ inline-бота, заданного серверной конфигурацие�
   `messages.acceptUrlAuth`/`declineUrlAuth`, результат
   (`urlAuthResultAccepted`, у fragment — `tgauth://confirm`) уходит
   спрашивавшему фрейму как `oauth_result_confirmed` (`miniapps/oauth.go`,
-  `tgstore/urlauth.go`, диалог — `ui/urlauth.go`). Fallback без моста:
+  `tgstore/urlauth.go`, подтверждение — отдельным окном поверх браузера, как окно паники — `ui/urlauth_window.go`). Fallback без моста:
   переход страницы на `t.me/oauth?startapp=…` ловится по навигациям фрейма,
   результат открывает то же окно. Сверено с кодом Android
   (`BotWebViewContainer.oauth_request`, `OAuthSheet`) — у tdesktop есть

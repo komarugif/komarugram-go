@@ -32,13 +32,6 @@ func (a *App) RecoverFrame() bool {
 			p.composer.wallet.close()
 			return true
 		}
-		// A login dialog that failed on what the page asked is closed,
-		// its login refused: the page is a stranger's, the window is
-		// the user's.
-		if p != nil && p.authReq != nil {
-			p.declineAuth()
-			return true
-		}
 		if p != nil && p.recoverLeaving() {
 			return true
 		}
