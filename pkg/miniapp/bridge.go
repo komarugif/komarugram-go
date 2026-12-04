@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -202,6 +203,14 @@ type Bridge struct {
 	exited    chan struct{}
 	proto     protocol
 	cancel    context.CancelFunc
+	// handsOff says the process started handed its work to another and
+	// is gone: Firefox on Windows starts as a launcher that spawns the
+	// browser and exits. The browser is held by a job (holdTree), its
+	// life told by the connection ending, and it is closed by the
+	// protocol, not by a signal to a process that is already dead.
+	handsOff bool
+	// endTree drops the job that holds the browser's process tree.
+	endTree func()
 
 	mu      sync.Mutex
 	events  []Event
@@ -327,6 +336,10 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	}
 
 	firefox := chosen.engine == engineFirefox
+	// On Windows the program started is Firefox's launcher, which spawns
+	// the browser and exits: the tree is held by a job, and the bridge
+	// learns the browser's death from its connection.
+	handsOff := firefox && runtime.GOOS == "windows"
 	var args []string
 	if firefox {
 		err = seedFirefoxProfile(dir, page, !transport)
@@ -359,6 +372,12 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		cancel()
 		discard()
 		return nil, fmt.Errorf("start browser: %w", err)
+	}
+	bridge.handsOff = handsOff
+	if handsOff {
+		if closer, err := holdTree(bridge.browser); err == nil {
+			bridge.endTree = closer
+		}
 	}
 	// One waiter owns the process: Close and the launch both need to know when
 	// it is gone, and only one of them may call Wait.
@@ -516,6 +535,11 @@ func (b *Bridge) Running() bool {
 	if b.closed {
 		return false
 	}
+	if b.handsOff {
+		// The process started was the launcher's, and is gone: the
+		// browser is alive while its connection is.
+		return b.err == nil
+	}
 	select {
 	case <-b.exited:
 		return false
@@ -540,6 +564,11 @@ func (b *Bridge) Close() {
 	if b.proto != nil {
 		b.proto.close()
 	}
+	if b.endTree != nil {
+		// A tree already gone is nothing; one that stayed is ended.
+		b.endTree()
+		b.endTree = nil
+	}
 	if b.ephemeral {
 		_ = os.RemoveAll(b.profile)
 	}
@@ -557,12 +586,34 @@ func (b *Bridge) stopBrowser() {
 	if b.proto != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		if b.proto.shutdown(ctx) == nil {
-			select {
-			case <-b.exited:
-			case <-ctx.Done():
+			if b.handsOff {
+				// The browser is nobody's child to wait on: its
+				// word that it closed is the connection ending,
+				// which also lets it put its storage away
+				// before the profile is taken.
+				deadline := time.Now().Add(10 * time.Second)
+				for time.Now().Before(deadline) {
+					b.mu.Lock()
+					err := b.err
+					b.mu.Unlock()
+					if err != nil {
+						break
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+			} else {
+				select {
+				case <-b.exited:
+				case <-ctx.Done():
+				}
 			}
 		}
 		cancel()
+	}
+	if b.handsOff {
+		// The launcher is long gone; what it spawned is held by the
+		// job, ended in Close once this has had its chance.
+		return
 	}
 	if b.browser == nil || b.browser.Process == nil {
 		return
@@ -659,10 +710,16 @@ func waitForPort(ctx context.Context, b *Bridge, path string, parse func([]byte)
 				return port, nil
 			}
 		}
+		// The launcher of a handed-off browser exits as soon as it has
+		// spawned the browser, which is not the browser's death.
+		exit := b.exited
+		if b.handsOff {
+			exit = nil
+		}
 		select {
 		case <-ctx.Done():
 			return "", ctx.Err()
-		case <-b.exited:
+		case <-exit:
 			return "", fmt.Errorf("the browser exited without opening a debugging port; " +
 				"another window may already hold this profile")
 		case <-time.After(50 * time.Millisecond):

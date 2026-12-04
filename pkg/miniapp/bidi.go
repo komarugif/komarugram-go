@@ -267,7 +267,10 @@ func (p *bidi) event(session, method string, params json.RawMessage) {
 				Value string `json:"value"`
 			} `json:"data"`
 			Source struct {
-				Context string `json:"browsingContext"`
+				// Context is the browsing context the message
+				// came from, named so in a script message's
+				// source.
+				Context string `json:"context"`
 			} `json:"source"`
 		}
 		if json.Unmarshal(params, &message) != nil || message.Channel != channelName {
