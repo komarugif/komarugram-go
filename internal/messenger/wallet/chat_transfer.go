@@ -147,9 +147,13 @@ func transferBOC(encoded string) []byte {
 	return boc
 }
 
-// MainnetReadProvider uses Telegram for public wallet reads when available.
-// Direct Toncenter HTTPS is a fallback. Only reads and unsigned emulation
-// are permitted on either route.
+// MainnetReadProvider uses Telegram for public wallet reads when available,
+// and answers from the direct Toncenter HTTPS when it does not. The fallback
+// is a deliberate decision of the maintainer's (GRAM_WALLET.md, §2.2): the
+// official clients carry every request through MTProto, and a direct request
+// ties the machine's address to the wallet's — when that becomes
+// unacceptable, the fallback goes and the Telegram route answers alone.
+// Only reads and unsigned emulation are permitted on either route.
 type MainnetReadProvider struct{ Telegram Provider }
 
 func (p MainnetReadProvider) Perform(ctx context.Context, req Request) ([]byte, error) {
