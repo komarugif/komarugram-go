@@ -44,6 +44,16 @@ const (
 type App interface {
 	Events() []miniapp.Event
 	Send(ctx context.Context, eventType, data string) error
+	// SendTo delivers an event to the frame an Event's Frame names, which
+	// must still be at the origin the Event reported.
+	SendTo(ctx context.Context, frame, origin, eventType, data string) error
+	// PageOrigin is the origin of the page's main frame.
+	PageOrigin() string
+	// Navigations are the URLs the page's main frame has been opened on,
+	// newest last.
+	Navigations() []string
+	// Navigate opens the page's main frame on url, in the same window.
+	Navigate(ctx context.Context, url string) error
 	Eval(ctx context.Context, expression string) (string, error)
 	Running() bool
 	Err() error
@@ -57,6 +67,34 @@ type Hooks struct {
 	Link func(url string)
 	// Failed tells that an app did not open or stopped, with why.
 	Failed func(err error)
+	// Authorize asks the user to confirm a login to a site or an app that
+	// the page asked for, with what Telegram reported of it; answer is
+	// called once with the user's decision.
+	Authorize func(req AuthorizeRequest, answer func(Answer))
+	// Login tells how a login the user was asked about ended: the site is
+	// logged in, or err says why it is not.
+	Login func(site string, err error)
+}
+
+// AuthorizeRequest is a login to a site or an app that the user is asked to
+// confirm: what the page asked for, and what Telegram reported of it.
+type AuthorizeRequest struct {
+	model.URLAuthRequest
+	// URL is the tg://oauth link the login is by, to decline by.
+	URL string
+	// Origin is the page that asked for the login; empty when a link the
+	// user followed did.
+	Origin string
+}
+
+// Answer is the user's decision about an AuthorizeRequest.
+type Answer struct {
+	Allow bool
+	// Write lets the bot message the user, Phone shares the user's phone
+	// number with the site.
+	Write, Phone bool
+	// MatchCode is the code the user picked off the site's login page.
+	MatchCode string
 }
 
 // Launch is one app to open.
@@ -71,7 +109,9 @@ type Launch struct {
 
 // Runner opens Mini Apps and keeps the ones running.
 type Runner struct {
-	store   model.WebViewStore
+	store model.WebViewStore
+	// auth logs the user into sites the pages ask, when the store can.
+	auth    model.URLAuthStore
 	hooks   Hooks
 	storage func() miniapp.Storage
 	root    string
@@ -93,7 +133,7 @@ type Runner struct {
 // is where kept profiles live.
 func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, root string) *Runner {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Runner{
+	r := &Runner{
 		store: store, hooks: hooks, storage: storage, root: root,
 		open: func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile) (App, error) {
 			return miniapp.Open(ctx, url, params, profile)
@@ -103,6 +143,10 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 		},
 		ctx: ctx, cancel: cancel, running: map[*run]bool{},
 	}
+	if auth, ok := store.(model.URLAuthStore); ok {
+		r.auth = auth
+	}
+	return r
 }
 
 // Available reports whether there is a browser to run apps in.

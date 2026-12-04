@@ -2388,6 +2388,21 @@
 "uninstall.uninstall" = "Удалить";
 "uninstall.uninstalling" = "Удаляем…";
 
+"urlauth.allow_messages" = "Разрешить {bot} отправлять мне сообщения";
+"urlauth.app_access" = "Приложение получит ваше имя, имя пользователя и фото профиля.";
+"urlauth.device" = "Устройство";
+"urlauth.failed" = "Не удалось войти на {domain}";
+"urlauth.ip" = "IP-адрес";
+"urlauth.login" = "Войти";
+"urlauth.login_option" = "Войти как {user}";
+"urlauth.pick_code" = "Выберите код, который показывает страница";
+"urlauth.region" = "Регион";
+"urlauth.share_phone" = "Передать номер телефона {phone}";
+"urlauth.site_access" = "Сайт получит ваше имя, имя пользователя и фото профиля.";
+"urlauth.success" = "Вы вошли на {domain}.";
+"urlauth.title" = "Вход на {domain}";
+"urlauth.unverified_app" = "Непроверенное приложение";
+
 "viewer.attachment" = "Вложение";
 "viewer.avatar_delete" = "Удалить";
 "viewer.avatar_delete_confirm" = "Удалить";

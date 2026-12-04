@@ -1031,6 +1031,25 @@ inline-бота, заданного серверной конфигурацие�
   вместо заглушек: `invoke_custom_method` → `METHOD_INVALID`,
   `request_write_access`/`request_phone` → `cancelled`, `open_popup` →
   `popup_closed` пустой, `read_text_from_clipboard` → `null`.
+- ✅ **Вход через Telegram в браузере Mini Apps** — [td/ta]. Виджет
+  oauth.telegram.org, встроенный страницей доверенного сайта (fragment.com),
+  или сама страница/Mini App шлёт `oauth_request`: сперва пустой (поддержка?)
+  — клиент отвечает `oauth_supported {version:1}`, затем со ссылкой
+  (`tg://resolve?domain=oauth&startapp=…`). Клиент спрашивает Telegram
+  `messages.requestUrlAuth` с `in_app_origin` верхнего фрейма, показывает
+  подтверждение (домен, бот, «разрешить писать», телефон, устройство/IP),
+  `messages.acceptUrlAuth`/`declineUrlAuth`, результат
+  (`urlAuthResultAccepted`, у fragment — `tgauth://confirm`) уходит
+  спрашивавшему фрейму как `oauth_result_confirmed` (`miniapps/oauth.go`,
+  `tgstore/urlauth.go`, диалог — `ui/urlauth.go`). Fallback без моста:
+  переход страницы на `t.me/oauth?startapp=…` ловится по навигациям фрейма,
+  результат открывает то же окно. Сверено с кодом Android
+  (`BotWebViewContainer.oauth_request`, `OAuthSheet`) — у tdesktop есть
+  только deep-link-путь `tg://oauth` (`boxes/url_auth_box.cpp`). Кнопки
+  `url_auth` в сообщениях — по-прежнему нет (ниже). Origin фрейма называет
+  браузер, а не страница; ответ уходит только туда же (`pkg/miniapp`: события
+  несут фрейм и origin, `SendTo` сверяет). Живо проверено: вход на
+  fragment.com с реальным аккаунтом.
 - ❌ **Mini Apps: остальное из PLAN** — не сделано: `requestMainWebView`
   (главное приложение из меню вложений), ссылки `t.me/бот/приложение`
   (`startapp` — не разбираются, `ParseTelegramLink` отдаёт их браузеру),

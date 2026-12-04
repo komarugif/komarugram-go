@@ -2285,6 +2285,21 @@
 "uninstall.uninstall" = "Uninstall";
 "uninstall.uninstalling" = "Uninstalling…";
 
+"urlauth.allow_messages" = "Allow {bot} to send me messages";
+"urlauth.app_access" = "This app will receive your name, username and profile photo.";
+"urlauth.device" = "Device";
+"urlauth.failed" = "Could not log in to {domain}";
+"urlauth.ip" = "IP address";
+"urlauth.login" = "Log in";
+"urlauth.login_option" = "Log in as {user}";
+"urlauth.pick_code" = "Pick the code the page shows";
+"urlauth.region" = "Region";
+"urlauth.share_phone" = "Share your phone number {phone}";
+"urlauth.site_access" = "This site will receive your name, username and profile photo.";
+"urlauth.success" = "You're now logged in to {domain}.";
+"urlauth.title" = "Log in to {domain}";
+"urlauth.unverified_app" = "Unverified App";
+
 "viewer.attachment" = "Attachment";
 "viewer.avatar_delete" = "Delete";
 "viewer.avatar_delete_confirm" = "Delete";

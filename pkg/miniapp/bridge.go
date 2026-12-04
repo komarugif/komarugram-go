@@ -23,13 +23,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"komarugram/pkg/program"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"komarugram/pkg/program"
 )
 
 // bindingName is the CDP binding the injected shim calls. It is deliberately
@@ -56,11 +58,17 @@ var (
 	bidiShim = "(send) => {" + strings.ReplaceAll(proxy, "SEND", "send") + "}"
 )
 
-// Event is one message from the Mini App.
+// Event is one message from the page. Frame names the frame it came from,
+// to send back to with SendTo, and Origin is that frame's origin, told by
+// the browser rather than the page.
 type Event struct {
 	Type string
 	Data string
-	At   time.Time
+	// Frame names the frame that sent it: SendTo delivers there.
+	Frame string
+	// Origin is the scheme://host of the frame that sent it.
+	Origin string
+	At    time.Time
 }
 
 // Params are the launch parameters a client puts in the URL fragment.
@@ -195,8 +203,10 @@ type Bridge struct {
 	proto     protocol
 	cancel    context.CancelFunc
 
-	mu     sync.Mutex
-	events []Event
+	mu      sync.Mutex
+	events  []Event
+	// navigations are the URLs the page's main frame was opened on.
+	navigations []string
 	err    error
 	closed bool
 }
@@ -207,6 +217,17 @@ type protocol interface {
 	// eval runs an expression in the page. With value set it waits for a
 	// promise and returns the value, when it is a string.
 	eval(ctx context.Context, expression string, value bool) (string, error)
+	// evalIn runs an expression in one frame of the page, the frame an
+	// Event's Frame names; it fails when that frame is gone.
+	evalIn(ctx context.Context, frame, expression string) error
+	// frameOrigin reports the origin of the frame an Event's Frame names,
+	// and whether it is still there: a frame that navigated is a page the
+	// Event did not come from.
+	frameOrigin(frame string) (origin string, ok bool)
+	// pageOrigin is the origin of the page's main frame.
+	pageOrigin() string
+	// navigate opens the page's main frame on url.
+	navigate(ctx context.Context, url string) error
 	windowSize(ctx context.Context) (width, height int, err error)
 	setWindowBounds(ctx context.Context, left, top, width, height int) error
 	// shutdown asks the browser to close; Close waits for it to exit.
@@ -232,25 +253,30 @@ type Page struct {
 	Args []string
 }
 
-// OpenPage starts the browser on url in a window of its own, on a throwaway
-// profile, without the Telegram transport: for a page the client itself
-// shows in the browser, such as a video player. Eval reaches the page.
-func OpenPage(ctx context.Context, url string, page Page) (*Bridge, error) {
-	return OpenSite(ctx, url, Profile{}, page)
+// OpenSite starts the browser on url in a window of its own, without the
+// launch parameters of a Mini App but with the transport the login widget of
+// oauth.telegram.org speaks — TelegramWebviewProxy, which any page of the
+// site and the widget it embeds can reach the client through — on the
+// profile given: for a page of a site the client opens in the browser of its
+// Mini Apps rather than the user's own, which keeps what it keeps between
+// launches. A page the client itself shows, such as a video player, keeps
+// nothing (Profile's zero value) and needs no transport: OpenPage.
+func OpenSite(ctx context.Context, url string, profile Profile, page Page) (*Bridge, error) {
+	return launch(ctx, url, profile, page, true)
 }
 
-// OpenSite starts the browser on url in a window of its own, without the
-// Telegram transport, on the profile given: for a page of a site the client
-// opens in the browser of its Mini Apps rather than the user's own, which
-// keeps what it keeps between launches — a page the client itself shows,
-// such as a video player, keeps nothing (Profile's zero value).
-func OpenSite(ctx context.Context, url string, profile Profile, page Page) (*Bridge, error) {
-	return launch(ctx, url, profile, page, false)
+// OpenPage starts the browser on url in a window of its own, without the
+// Telegram transport: for a page the client itself shows in the browser,
+// such as a video player. Eval reaches the page.
+func OpenPage(ctx context.Context, url string, page Page) (*Bridge, error) {
+	return launch(ctx, url, Profile{}, page, false)
 }
 
 // launch starts the browser on url with profile and attaches to the page,
-// installing the Telegram transport when telegram is set.
-func launch(ctx context.Context, url string, profile Profile, page Page, telegram bool) (*Bridge, error) {
+// installing the Telegram transport when transport is set: the proxy the
+// page reaches the client through, before any script of the page's own runs,
+// in every frame of it.
+func launch(ctx context.Context, url string, profile Profile, page Page, transport bool) (*Bridge, error) {
 	chosen := findBrowser()
 	if !chosen.found {
 		if choice := BrowserChoice(); choice != "" {
@@ -294,7 +320,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, telegra
 	firefox := chosen.engine == engineFirefox
 	var args []string
 	if firefox {
-		err = seedFirefoxProfile(dir, page, !telegram)
+		err = seedFirefoxProfile(dir, page, !transport)
 		if err == nil {
 			err = checkFirefoxNotRunning(dir)
 		}
@@ -304,7 +330,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, telegra
 		if err == nil {
 			err = checkNotRunning(dir)
 		}
-		args = chromiumArgs(url, dir, page, telegram)
+		args = chromiumArgs(url, dir, page, transport)
 	}
 	if err != nil {
 		discard()
@@ -333,9 +359,9 @@ func launch(ctx context.Context, url string, profile Profile, page Page, telegra
 	}()
 
 	if firefox {
-		bridge.proto, err = connectBiDi(ctx, bridge, url, telegram)
+		bridge.proto, err = connectBiDi(ctx, bridge, url, transport)
 	} else {
-		bridge.proto, err = connectCDP(ctx, bridge, url, telegram)
+		bridge.proto, err = connectCDP(ctx, bridge, url, transport)
 	}
 	if err != nil {
 		bridge.Close()
@@ -374,6 +400,48 @@ func (b *Bridge) Send(ctx context.Context, eventType, data string) error {
 	}
 	_, err := b.proto.eval(ctx, fmt.Sprintf("window.Telegram.WebView.receiveEvent(%q, %s)", eventType, data), false)
 	return err
+}
+
+// SendTo delivers an event to one frame of the page: the frame an Event's
+// Frame names, which must still be at the origin the Event reported. A page
+// that navigated meanwhile is not the one the answer is for — as a login the
+// page asked for, whose result is worth stealing. data must be a JavaScript
+// expression, usually a JSON object literal.
+func (b *Bridge) SendTo(ctx context.Context, frame, origin, eventType, data string) error {
+	if data == "" {
+		data = "null"
+	}
+	if err := b.usable(); err != nil {
+		return err
+	}
+	if at, ok := b.proto.frameOrigin(frame); !ok || at != origin {
+		return fmt.Errorf("the page that asked is gone")
+	}
+	return b.proto.evalIn(ctx, frame, fmt.Sprintf("window.Telegram.WebView.receiveEvent(%q, %s)", eventType, data))
+}
+
+// PageOrigin is the origin of the page's main frame, as it last navigated.
+func (b *Bridge) PageOrigin() string {
+	if err := b.usable(); err != nil {
+		return ""
+	}
+	return b.proto.pageOrigin()
+}
+
+// Navigations are the URLs the page's main frame has been opened on, in the
+// order they came. Fragment navigations of a document are not among them.
+func (b *Bridge) Navigations() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.navigations...)
+}
+
+// Navigate opens the page's main frame on url, in the same window.
+func (b *Bridge) Navigate(ctx context.Context, url string) error {
+	if err := b.usable(); err != nil {
+		return err
+	}
+	return b.proto.navigate(ctx, url)
 }
 
 // Eval runs an expression in the Mini App and returns its value as a string.
@@ -528,8 +596,10 @@ func (b *Bridge) watch(ctx context.Context, r *rpc) {
 	}()
 }
 
-// message takes what the shim sent: an event as JSON.
-func (b *Bridge) message(payload string) {
+// message takes what the shim sent: an event as JSON, from the frame the
+// browser names. frame is the Event's Frame and origin the frame's origin,
+// both told by the browser: the page's own word is not taken for them.
+func (b *Bridge) message(payload, frame, origin string) {
 	var message struct {
 		EventType string `json:"eventType"`
 		EventData string `json:"eventData"`
@@ -539,7 +609,33 @@ func (b *Bridge) message(payload string) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.events = append(b.events, Event{Type: message.EventType, Data: message.EventData, At: time.Now()})
+	b.events = append(b.events, Event{Type: message.EventType, Data: message.EventData, Frame: frame, Origin: origin, At: time.Now()})
+}
+
+// navigated notes that the page's main frame was opened on url, which the
+// protocols report: the client catches the page moving to a link that is
+// Telegram's to answer, such as a login widget's.
+func (b *Bridge) navigated(url string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.navigations = append(b.navigations, url)
+}
+
+
+// originOf reads the origin of a URL as Telegram wants it told:
+// scheme://host, or scheme://host:port when the port is not the scheme's
+// own.
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Hostname() == "" {
+		return ""
+	}
+	host := u.Hostname()
+	if port := u.Port(); port != "" &&
+		!((u.Scheme == "https" && port == "443") || (u.Scheme == "http" && port == "80")) {
+		host += ":" + port
+	}
+	return u.Scheme + "://" + host
 }
 
 // waitForPort waits for the browser to publish its debugging port in the

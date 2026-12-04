@@ -20,6 +20,22 @@ type fakeStore struct {
 	sent     []string
 	prolongs int
 	err      error
+	// What the store answers a login with, and what it was asked:
+	// the URL and origin of messages.requestUrlAuth, and what was
+	// accepted or declined.
+	authMu       sync.Mutex
+	authAsked    [][2]string
+	authAccepts  []authCall
+	authDecline  []string
+	authAnswer   model.URLAuth
+	acceptAnswer model.URLAuth
+	authErr      error
+}
+
+type authCall struct {
+	url          string
+	write, phone bool
+	code         string
 }
 
 func (s *fakeStore) RequestWebView(_ context.Context, req model.WebViewRequest) (model.WebView, error) {
@@ -44,13 +60,42 @@ func (s *fakeStore) SendWebViewData(_ context.Context, bot int64, button, data s
 	return nil
 }
 
+// The store answers logins as Telegram would, recording what it was asked.
+func (s *fakeStore) RequestURLAuth(_ context.Context, url, origin string) (model.URLAuth, error) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authAsked = append(s.authAsked, [2]string{url, origin})
+	return s.authAnswer, s.authErr
+}
+
+func (s *fakeStore) AcceptURLAuth(_ context.Context, url string, write, phone bool, code string) (model.URLAuth, error) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authAccepts = append(s.authAccepts, authCall{url, write, phone, code})
+	return s.acceptAnswer, s.authErr
+}
+
+func (s *fakeStore) DeclineURLAuth(_ context.Context, url string) error {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authDecline = append(s.authDecline, url)
+	return nil
+}
+
 // fakeApp is an app whose page a test speaks for.
 type fakeApp struct {
 	mu     sync.Mutex
 	events []miniapp.Event
 	sends  []string
-	evals  []string
-	closed bool
+	// sentTo are the events sent to one frame, as frame, origin, event
+	// and data; navs are the navigations the page reports, and movedTo
+	// the ones the client opened it on. homepage is the page's origin.
+	sentTo   []string
+	navs     []string
+	movedTo  []string
+	homepage string
+	evals    []string
+	closed   bool
 }
 
 func (a *fakeApp) Events() []miniapp.Event {
@@ -70,12 +115,44 @@ func (a *fakeApp) Eval(_ context.Context, expr string) (string, error) {
 	a.evals = append(a.evals, expr)
 	return "", nil
 }
+func (a *fakeApp) SendTo(_ context.Context, frame, origin, t, data string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sentTo = append(a.sentTo, frame+"|"+origin+"|"+t+"|"+data)
+	return nil
+}
+func (a *fakeApp) PageOrigin() string { return a.homepage }
+func (a *fakeApp) Navigations() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.navs...)
+}
+func (a *fakeApp) Navigate(_ context.Context, url string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.movedTo = append(a.movedTo, url)
+	return nil
+}
 func (a *fakeApp) Running() bool { a.mu.Lock(); defer a.mu.Unlock(); return !a.closed }
 func (a *fakeApp) Err() error    { return nil }
 func (a *fakeApp) Close()        { a.mu.Lock(); a.closed = true; a.mu.Unlock() }
 func (a *fakeApp) emit(t, data string) {
 	a.mu.Lock()
 	a.events = append(a.events, miniapp.Event{Type: t, Data: data, At: time.Now()})
+	a.mu.Unlock()
+}
+
+// emitFrom is emit, from a frame the browser would name: frame, at origin.
+func (a *fakeApp) emitFrom(frame, origin, t, data string) {
+	a.mu.Lock()
+	a.events = append(a.events, miniapp.Event{Type: t, Data: data, Frame: frame, Origin: origin, At: time.Now()})
+	a.mu.Unlock()
+}
+
+// moved tells the page's main frame was opened on url.
+func (a *fakeApp) moved(url string) {
+	a.mu.Lock()
+	a.navs = append(a.navs, url)
 	a.mu.Unlock()
 }
 func (a *fakeApp) got() (sends, evals []string, closed bool) {
@@ -98,6 +175,11 @@ type harness struct {
 	site     *fakeApp
 	siteURL  string
 	siteProf miniapp.Profile
+	// auths are the logins the user was asked to confirm, answered by
+	// reply; logins are how they ended, site and error.
+	auths  []AuthorizeRequest
+	reply  func(AuthorizeRequest, func(Answer)) // nil answers as the user would not
+	logins []loginDone
 }
 
 func newHarness(t *testing.T) *harness {
@@ -105,6 +187,20 @@ func newHarness(t *testing.T) *harness {
 	h.r = New(h.store, Hooks{
 		Link:   func(u string) { h.mu.Lock(); h.links = append(h.links, u); h.mu.Unlock() },
 		Failed: func(err error) { h.mu.Lock(); h.failed = append(h.failed, err); h.mu.Unlock() },
+		Authorize: func(req AuthorizeRequest, answer func(Answer)) {
+			h.mu.Lock()
+			h.auths = append(h.auths, req)
+			reply := h.reply
+			h.mu.Unlock()
+			if reply != nil {
+				reply(req, answer)
+			}
+		},
+		Login: func(site string, err error) {
+			h.mu.Lock()
+			h.logins = append(h.logins, loginDone{site: site, err: err})
+			h.mu.Unlock()
+		},
 	}, func() miniapp.Storage { return miniapp.PerApp }, "/profiles")
 	h.r.open = func(_ context.Context, u string, p miniapp.Params, prof miniapp.Profile) (App, error) {
 		h.mu.Lock()

@@ -5,6 +5,7 @@ package miniapps
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"komarugram/pkg/miniapp"
@@ -18,6 +19,13 @@ type run struct {
 	queryID int64
 	theme   string
 	seen    int
+	// seenNav is how many of the page's navigations were looked at, and
+	// lastURL the page before the one it moved to on a login link.
+	seenNav int
+	lastURL string
+	// authMu holds authing: one login is asked of the user at a time.
+	authMu  sync.Mutex
+	authing bool
 	// main and back are the last state of the buttons drawn in the page.
 	main, back string
 }
@@ -43,6 +51,7 @@ func (a *run) loop() {
 			if !a.app.Running() {
 				return
 			}
+			a.navigated()
 			events := a.app.Events()
 			for ; a.seen < len(events); a.seen++ {
 				if a.handle(events[a.seen]) {
@@ -53,6 +62,20 @@ func (a *run) loop() {
 				return
 			}
 		}
+	}
+}
+
+// navigated looks at where the page moved, for a login link of
+// oauth.telegram.org: the widget's own way when the page cannot reach the
+// client.
+func (a *run) navigated() {
+	urls := a.app.Navigations()
+	for ; a.seenNav < len(urls); a.seenNav++ {
+		if link, ok := oauthLinkOf(urls[a.seenNav]); ok {
+			a.oauthLink(link, a.lastURL)
+			continue
+		}
+		a.lastURL = urls[a.seenNav]
 	}
 }
 
@@ -82,6 +105,11 @@ func (a *run) handle(e miniapp.Event) (done bool) {
 	switch e.Type {
 	case "web_app_close":
 		return true
+	case "oauth_request":
+		// The login widget of oauth.telegram.org, or the page itself,
+		// asks for a login with the account: first whether the client
+		// can, then to log in.
+		a.oauth(e.Frame, e.Origin, str("url"))
 	case "web_app_request_viewport":
 		a.send("viewport_changed", `{"height":720,"is_state_stable":true,"is_expanded":true}`)
 	case "web_app_request_theme":

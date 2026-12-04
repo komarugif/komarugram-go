@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/codehighlight"
 	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/styledtext"
@@ -305,6 +306,21 @@ type chatPage struct {
 	direct     bool // the chat of a channel's direct messages
 	linkModal  modal
 	source     model.ConversationStore
+	// authModal asks the user to confirm a login a page of the Mini Apps
+	// browser asked for; authReq is the login, authUser and authPhone the
+	// account's own name and number as it shows them, authAnswer whom to
+	// tell of the decision, authCodes the codes the site shows to pick
+	// from, and authPick the one picked.
+	authModal  modal
+	authReq    *miniapps.AuthorizeRequest
+	authUser   string
+	authPhone  string
+	authAnswer func(miniapps.Answer)
+	authBoxes  *checkbox.Checkboxes[string]
+	authCodes  []authCode
+	authPick   int
+	authLogin  surface
+	authCancel surface
 	media      *chatmedia.Manager
 	animate    bool
 	chat       int64
@@ -595,7 +611,7 @@ func (p *chatPage) blurComposer() bool {
 }
 
 func newChatPage(source model.ConversationStore, changed func()) *chatPage {
-	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil)}
+	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil), authBoxes: checkbox.NewCheckboxes([]string{"write", "phone"}, nil, nil), authPick: -1}
 	p.forwarding.presence, _ = source.(model.PresenceSource)
 	p.forwarding.usernames, _ = source.(model.UsernameSource)
 	p.stories, _ = source.(model.PeerStoryRing)
@@ -1230,6 +1246,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.link != "" {
 		p.linkDialog(gtx, l)
+	}
+	if p.authReq != nil {
+		p.authDialog(gtx, l)
 	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)

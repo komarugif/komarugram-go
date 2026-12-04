@@ -30,12 +30,16 @@ type webApps struct {
 	runner *miniapps.Runner
 	// account names whose apps share a profile.
 	account func() string
+	// me is the account's own profile, as a login's dialog shows it.
+	me func() model.Profile
 
 	mu sync.Mutex
-	// links and failure are what the runner's goroutines ask the window to
-	// show on its next frame.
+	// links, failure, auths and logins are what the runner's goroutines ask
+	// the window to show on its next frame.
 	links   []string
 	failure error
+	auths   []authAsk
+	logins  []loginDone
 }
 
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
@@ -48,7 +52,7 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 	if dir, err := os.UserConfigDir(); err == nil {
 		root = filepath.Join(dir, "komarugram-go", "miniapp")
 	}
-	w := &webApps{account: account}
+	w := &webApps{account: account, me: store.Me}
 	w.runner = miniapps.New(source, miniapps.Hooks{
 		Link: func(link string) {
 			w.mu.Lock()
@@ -59,6 +63,22 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 		Failed: func(err error) {
 			w.mu.Lock()
 			w.failure = err
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Authorize: func(req miniapps.AuthorizeRequest, answer func(miniapps.Answer)) {
+			ask := authAsk{req: req, answer: answer}
+			if w.me != nil {
+				ask.user, ask.phone = w.me().Name(), w.me().Phone
+			}
+			w.mu.Lock()
+			w.auths = append(w.auths, ask)
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Login: func(site string, err error) {
+			w.mu.Lock()
+			w.logins = append(w.logins, loginDone{site: site, err: err})
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
@@ -139,22 +159,41 @@ func (a *App) trustSite(link string) bool {
 }
 
 // updateMiniApps shows on page what the running Mini Apps asked of the window:
-// a link to open, or why one did not open.
+// a link to open, a login to confirm, or why one did not open.
 func (a *App) updateMiniApps(p *chatPage, l localization.Catalog) {
 	w := a.mini
 	if w == nil || p == nil {
 		return
 	}
 	w.mu.Lock()
-	links, failure := w.links, w.failure
-	w.links, w.failure = nil, nil
+	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
+	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
 	w.mu.Unlock()
 	if failure != nil {
 		p.toast.Show(webAppErrorText(failure, l))
 	}
+	for _, ask := range auths {
+		p.openAuthorize(ask)
+	}
+	for _, done := range logins {
+		p.loginToast(done, l)
+	}
 	for _, link := range links {
 		p.askLink(link)
 	}
+}
+
+// loginToast tells how a login the user was asked about ended.
+func (p *chatPage) loginToast(done loginDone, l localization.Catalog) {
+	if done.err != nil {
+		if done.site != "" {
+			p.toast.Show(l.Format("urlauth.failed", map[string]string{"domain": done.site}) + ": " + mediaErrorText(done.err))
+		} else {
+			p.toast.Show(mediaErrorText(done.err))
+		}
+		return
+	}
+	p.toast.Show(l.Format("urlauth.success", map[string]string{"domain": done.site}))
 }
 
 // closeMiniApps closes what is running, when the window goes.
