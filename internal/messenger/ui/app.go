@@ -161,6 +161,10 @@ type App struct {
 	// of its files found to go to.
 	downloads        *downloadsPage
 	downloadMessages chan downloadMessage
+	// dappSeen names the dApp requests a window was opened for; dappWindow
+	// is the request window that is open, nil when none is.
+	dappSeen   map[walletDappKey]bool
+	dappWindow *walletDappDialog
 	// wallet is the Money section, nil when the store has no wallet.
 	wallet *walletPage
 	// playlists are the chats found of users whose playlist is to open:
@@ -1236,6 +1240,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.storageOffer.Update(gtx, a.chats.toast.Show, a.catalog(), a.window.Invalidate)
 	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
+	a.watchWalletDappRequests(gtx)
 	a.frozen.Update(gtx)
 	if id := a.requestedFolder.Swap(0); id != 0 {
 		a.openSection(gtx, folderSection(id, false))

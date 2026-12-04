@@ -601,3 +601,22 @@ func (e *Engine) TonConnectSealRequestError(ctx context.Context, requestID, code
 	}
 	return sealed.Body, nil
 }
+
+// TonConnectSealDisconnectEvent seals the event of a disconnect the
+// wallet itself made, under the event id the server issued for it: how
+// the dApp learns the wallet went, not that it stopped answering.
+func (e *Engine) TonConnectSealDisconnectEvent(ctx context.Context, eventID int64) ([]byte, error) {
+	input, err := json.Marshal(struct {
+		EventID int64 `json:"eventId"`
+	}{eventID})
+	if err != nil {
+		return nil, err
+	}
+	var sealed struct {
+		Body tonBytes `json:"body"`
+	}
+	if err := e.callJSON(ctx, "shim_ton_connect_seal_disconnect_event", input, &sealed); err != nil {
+		return nil, err
+	}
+	return sealed.Body, nil
+}

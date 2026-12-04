@@ -84,6 +84,12 @@ func (s *Store) historyCache() historyCache {
 type historyCache interface {
 	Get(ctx context.Context, key string, v any) (bool, error)
 	Put(ctx context.Context, key string, v any) error
+	// PutProtected stores a value the database's encryption itself
+	// protects; a plaintext cache refuses it. DeleteKey drops one entry.
+	PutProtected(ctx context.Context, key string, v any) error
+	DeleteKey(ctx context.Context, key string) error
+	// Encrypted tells whether the cache is encrypted at rest.
+	Encrypted() bool
 }
 
 func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile, error) {

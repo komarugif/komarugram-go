@@ -100,6 +100,9 @@ type WalletConnectAnswer struct {
 	Allow bool
 	// Password unlocks the wallet's phrase; empty refuses the connect.
 	Password []byte
+	// KeepKey stores the session key in the account's encrypted database:
+	// the dApp's requests are then opened without a password.
+	KeepKey bool
 }
 
 // AuthorizeRequest is a login to a site or an app that the user is asked to

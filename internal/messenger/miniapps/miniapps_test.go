@@ -120,7 +120,7 @@ func (s *fakeStore) WalletConnectDecline(_ context.Context, prompt model.WalletC
 }
 
 // WalletConnectAnswer implements model.WalletConnectStore.
-func (s *fakeStore) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte) error {
+func (s *fakeStore) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte, keepKey bool) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

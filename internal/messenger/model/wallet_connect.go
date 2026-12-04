@@ -34,6 +34,9 @@ type WalletConnectPrompt struct {
 	Address string
 	// Proof is whether the dApp asks for a proof of ownership.
 	Proof bool
+	// KeepAvailable is whether the session key can be kept: the account's
+	// database is encrypted at rest. A plaintext one carries no secrets.
+	KeepAvailable bool
 	// State is the connect's state the store keeps between the session and
 	// the answer: opaque to the UI, which only shows the prompt.
 	State any
@@ -54,5 +57,8 @@ type WalletConnectStore interface {
 	// WalletConnectAnswer completes the prompt's connect with the
 	// account's password, which unlocks the wallet's phrase. An empty
 	// password answers nothing: the refusal is WalletConnectDecline.
-	WalletConnectAnswer(ctx context.Context, prompt WalletConnectPrompt, password []byte) error
+	// KeepKey stores the session key in the account's encrypted database,
+	// when the prompt says it can be kept: the dApp's requests are then
+	// opened without a password.
+	WalletConnectAnswer(ctx context.Context, prompt WalletConnectPrompt, password []byte, keepKey bool) error
 }

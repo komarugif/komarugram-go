@@ -165,4 +165,4 @@ or already has a send record, run
 `bash "$wallet_dir/run.sh" resolve` before considering another submission.
 A provider acknowledgment is distinct from an on-chain confirmation.
 
-[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/7da1a4563c9eb3c73fe2711937e2373a39b3c320
+[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/66ad8cbc3ae009afbcdcce683c947585c4f74238

@@ -14,6 +14,7 @@ import (
 	"gio-mw/defaults"
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
+	"gio-mw/widget/toggle"
 
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/localization"
@@ -30,6 +31,10 @@ type walletConnectDialog struct {
 	password *textField
 	connect  surface
 	cancel   surface
+	// keep is the choice of keeping the session key in the account's
+	// encrypted database, offered when the store says it can be kept.
+	keep      *toggle.Toggle[string]
+	keepAbout string
 	// status is what the last click did, when the connect could not go on;
 	// answered is whether the ask was answered.
 	status   string
@@ -40,6 +45,10 @@ func newWalletConnectDialog(ask walletConnectAsk, l localization.Catalog) *walle
 	d := &walletConnectDialog{
 		ask: ask, l: l,
 		password: newTextField('•', ""),
+	}
+	if ask.ask.KeepAvailable {
+		d.keep = toggle.NewToggle([]string{"keep"}, nil, func([]string) {})
+		d.keepAbout = l.T("wallet.connect_keep_about")
 	}
 	return d
 }
@@ -66,8 +75,10 @@ func (d *walletConnectDialog) Update(gtx layout.Context) {
 		_, _ = d.password.editor.WriteTo(&password)
 		d.password.Clear()
 		// The password the answer carries is the runner's to clear once
-		// the store is done with it; the dialog holds it no longer.
-		d.answer(miniapps.WalletConnectAnswer{Allow: true, Password: password.Bytes()})
+		// the store is done with it; the dialog holds it no longer. The
+		// session key is kept when the user chose to keep it.
+		keep := d.keep != nil && len(d.keep.GetValues()) > 0
+		d.answer(miniapps.WalletConnectAnswer{Allow: true, Password: password.Bytes(), KeepKey: keep})
 	}
 }
 
@@ -113,6 +124,15 @@ func (d *walletConnectDialog) Layout(gtx layout.Context) layout.Dimensions {
 		children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, d.l.T("wallet.connect_proof"), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 4)
 		}))
+	}
+	if d.keep != nil {
+		children = append(children, vspace(12),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return d.keep.Layout(gtx, map[string]string{"keep": d.l.T("wallet.connect_keep")})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, d.keepAbout, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+			}))
 	}
 	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return d.password.Layout(gtx, d.l.T("wallet.connect_password"), d.status != "" && d.password.editor.Len() == 0)

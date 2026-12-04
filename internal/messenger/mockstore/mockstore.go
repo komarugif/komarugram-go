@@ -24,6 +24,8 @@ type Store struct {
 	ProfileVideos bool
 	// registration is what the demo's registration points were asked about.
 	registration registrationState
+	// walletDapps is the demo's state of the connected dApps.
+	walletDapps demoDapps
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil

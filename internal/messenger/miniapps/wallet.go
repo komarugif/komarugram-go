@@ -258,7 +258,7 @@ func (a *run) walletConnect(link model.WalletConnectLink, ret string) {
 				a.returnFromConnect(ret)
 				return
 			}
-			err := a.r.connect.WalletConnectAnswer(ctx, prompt, ans.Password)
+			err := a.r.connect.WalletConnectAnswer(ctx, prompt, ans.Password, ans.KeepKey)
 			// The password is the store's no longer, whatever it
 			// answered.
 			clear(ans.Password)

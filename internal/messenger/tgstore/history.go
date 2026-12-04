@@ -1710,6 +1710,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletUpdate(u.State)
 		case *tg.UpdateWalletGaslessInfo:
 			s.applyWalletGaslessUpdate(u)
+		case *tg.UpdateWalletTonConnectSession:
+			// The server's own word of a dApp's session: its requests are
+			// reread, whatever the session changed.
+			s.applyWalletTonConnectSession()
+		case *tg.UpdateWalletTonConnectPendingDisconnect:
+			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 			go func() {

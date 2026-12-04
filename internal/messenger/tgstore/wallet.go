@@ -34,6 +34,12 @@ type walletSection struct {
 	recoveryCancel  context.CancelFunc
 	gasless         walletGaslessInfo
 	gaslessRevision uint64
+
+	// The connected dApps and the requests of theirs that wait, reread by
+	// pollWalletDapps.
+	dapps        []model.WalletDapp
+	dappRequests []*walletDappRequest
+	dappPolling  bool
 }
 
 type walletList[T any] struct {
@@ -227,6 +233,7 @@ func (s *Store) applyWalletUpdate(state tg.WalletStateClass) {
 	}()
 	if current {
 		s.changed()
+		s.pollWalletDapps()
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/url"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -101,11 +102,16 @@ func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConne
 		dapp = domain
 	}
 	friendly, _ := model.WalletAddressForms(address)
+	keepAvailable := false
+	if cache := s.historyCache(); cache != nil {
+		keepAvailable = cache.Encrypted()
+	}
 	return model.WalletConnectPrompt{
 		Dapp:    dapp,
 		Domain:  domain,
 		Address: friendly,
 		Proof:   link.ProofPayload != "",
+		KeepAvailable: keepAvailable,
 		State: &walletConnectState{
 			link: link, sessionID: session.ID, dappClientID: session.DappClientID,
 			nonce: session.Nonce, domain: domain, address: address, publicKey: publicKey, api: api,
@@ -135,7 +141,9 @@ func (s *Store) WalletConnectDecline(_ context.Context, prompt model.WalletConne
 // exported from the cloud backup with the password, the session key
 // derived from it and proven to the server, and the connect event sealed
 // to the dApp. An empty password refuses the connect: nothing is sent.
-func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte) error {
+// KeepKey stores the session key in the account's encrypted database,
+// for the requests the dApp then makes.
+func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte, keepKey bool) error {
 	state, _ := prompt.State.(*walletConnectState)
 	if state == nil {
 		return errors.New("wallet: the connect is gone")
@@ -259,6 +267,30 @@ func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConn
 	if !accepted {
 		return errors.New("wallet: Telegram refused the connect's result")
 	}
+	// The session key the user chose to keep: the requests the dApp makes
+	// are opened with it and no password. It lives in the account's
+	// encrypted database, the one place a secret at rest belongs.
+	if keepKey {
+		persisted, err := engine.TonConnectExportSession(ctx)
+		if err != nil {
+			return err
+		}
+		cache := s.historyCache()
+		if cache == nil {
+			return errors.New("wallet: account journal is unavailable")
+		}
+		if err := cache.PutProtected(ctx, walletDappKeyPrefix+strconv.FormatInt(state.sessionID, 10), wallet.TonConnectSessionKey{
+			Persisted:        persisted,
+			DappClientID:     state.dappClientID,
+			SigningPublicKey: state.publicKey,
+			Address:          acct.Address,
+			Network:          acct.Network,
+		}); err != nil {
+			return err
+		}
+	}
+	// The dApp is connected: its requests, if any wait already, are read.
+	s.pollWalletDapps()
 	return nil
 }
 

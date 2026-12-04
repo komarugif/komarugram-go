@@ -41,7 +41,9 @@ func (s *Store) WalletConnectSession(ctx context.Context, link model.WalletConne
 		Domain:  domain,
 		Address: demoWallet.Address,
 		Proof:   link.ProofPayload != "",
-		State:   link,
+		// The demo keeps every session key.
+		KeepAvailable: true,
+		State:         link,
 	}, nil
 }
 
@@ -53,8 +55,9 @@ func (s *Store) WalletConnectDecline(context.Context, model.WalletConnectPrompt)
 
 // WalletConnectAnswer implements model.WalletConnectStore: the demo's
 // connect needs no password — nothing is sent — and refuses a wallet the
-// demo does not have.
-func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte) error {
+// demo does not have. The demo keeps every session key: its requests are
+// opened without one.
+func (s *Store) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte, keepKey bool) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()

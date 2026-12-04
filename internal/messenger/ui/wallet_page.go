@@ -3,6 +3,9 @@
 package ui
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"io"
@@ -29,6 +32,7 @@ import (
 
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -126,6 +130,13 @@ type walletPage struct {
 	// Links belong to the activity rows laid out in the last frame.
 	activityAddress  string
 	transactionLinks []walletTransactionLink
+	// dapps is the connected dApps' list on the keys screen: a disconnect
+	// button a row, the password one without a kept session key asks for,
+	// and the outcome of the last disconnect.
+	dapps         map[int64]*walletDappRow
+	dappsPassword *textField
+	dappsWork     chan error
+	dappsStatus   string
 }
 
 // newWalletPage makes the section of source.
@@ -140,6 +151,25 @@ func newWalletPage(source model.WalletSection, me func() model.Profile, peer fun
 // Update handles the card actions, tabs, and keys screen navigation.
 func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private bool) {
 	account := p.source.WalletAccount()
+	// A disconnect of a connected dApp reports here: the password it asked
+	// for turns into the field it is typed into, its word of failure
+	// stays said, and its success clears both.
+	select {
+	case err := <-p.dappsWork:
+		p.dappsWork = nil
+		switch {
+		case err == nil:
+			p.dappsStatus, p.dappsPassword = "", nil
+		case errors.Is(err, model.ErrWalletDappKeyNeeded):
+			if p.dappsPassword == nil {
+				p.dappsPassword = newTextField('•', "")
+			}
+			p.dappsStatus = l.T("wallet.dapp_need_password")
+		default:
+			p.dappsStatus = err.Error()
+		}
+	default:
+	}
 	if !account.GaslessResetAt.IsZero() && gtx.Now.Before(account.GaslessResetAt) {
 		p.gaslessResetAt = account.GaslessResetAt
 		gtx.Execute(op.InvalidateCmd{At: p.gaslessResetAt})
@@ -1230,11 +1260,121 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		})
 	}
+	dapps := func(gtx layout.Context) layout.Dimensions {
+		store, ok := p.source.(model.WalletDappStore)
+		if !ok {
+			return layout.Dimensions{}
+		}
+		connected := store.WalletDapps()
+		if len(connected) == 0 {
+			return layout.Dimensions{}
+		}
+		var children []layout.FlexChild
+		for _, dapp := range connected {
+			dapp := dapp
+			if p.dapps == nil {
+				p.dapps = map[int64]*walletDappRow{}
+			}
+			row := p.dapps[dapp.SessionID]
+			if row == nil {
+				row = &walletDappRow{disconnect: &surface{}}
+				p.dapps[dapp.SessionID] = row
+			}
+			if row.disconnect.click.Clicked(gtx) {
+				p.disconnectDapp(gtx, l, store, dapp.SessionID)
+			}
+			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return row.layout(gtx, l, dapp, p.dappsPassword, p.dappsStatus != "")
+			}))
+		}
+		if p.dappsPassword != nil {
+			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.dappsPassword.Layout(gtx, l.T("wallet.dapp_password"), false)
+			}))
+		}
+		if p.dappsStatus != "" {
+			children = append(children, vspace(4), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, p.dappsStatus, token.TypestyleBodyMedium, sc.Error.Color, 2)
+			}))
+		}
+		return section(gtx, l.T("wallet.dapps_title"), func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		})
+	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(phrase),
 		vspace(12),
 		layout.Rigid(backup),
+		vspace(12),
+		layout.Rigid(dapps),
 	)
+}
+
+// walletDappRow is one connected dApp on the keys screen: what it is, and
+// the disconnect that ends it.
+type walletDappRow struct {
+	disconnect *surface
+}
+
+func (row *walletDappRow) layout(gtx layout.Context, l localization.Catalog, dapp model.WalletDapp, password *textField, busy bool) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, dapp.Dapp, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, dapp.Domain, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+						}),
+					)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if busy {
+						gtx = gtx.Disabled()
+					}
+					return textButton(gtx, row.disconnect, l.T("wallet.dapps_disconnect"))
+				}),
+			)
+		}),
+	)
+}
+
+// disconnectDapp ends the connection with the dApp, asking for the
+// account's password when the session key was not kept.
+func (p *walletPage) disconnectDapp(gtx layout.Context, l localization.Catalog, store model.WalletDappStore, sessionID int64) {
+	if p.dappsWork != nil {
+		return
+	}
+	var password []byte
+	if p.dappsPassword != nil {
+		var entered bytes.Buffer
+		entered.Grow(p.dappsPassword.editor.Len())
+		_, _ = p.dappsPassword.editor.WriteTo(&entered)
+		p.dappsPassword.Clear()
+		password = entered.Bytes()
+	}
+	if p.dappsPassword != nil && len(password) == 0 {
+		p.dappsStatus = l.T("wallet.dapp_need_password")
+		return
+	}
+	p.dappsWork = make(chan error, 1)
+	done := p.dappsWork
+	wake := func() {
+		if p.invalidate != nil {
+			p.invalidate()
+		}
+	}
+	go func() {
+		defer crash.Recover("dApp disconnect", func(p *crash.Panic) { done <- p; wake() })
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		done <- store.WalletDisconnectDapp(ctx, sessionID, password)
+		clear(password)
+		wake()
+	}()
 }
 
 // backupState is the keys entry's subtitle: the backup's state in short.
