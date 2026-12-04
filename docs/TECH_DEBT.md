@@ -182,9 +182,10 @@ docs-research; у каждого пункта — статус открытос�
   фразы с официальным клиентом и восстановление из фразы, перехват окон
   WebView2 вживую (проверен пробником на Windows; у мейнтейнера Linux).
 - Money / Gram Wallet — открытые хвосты самой ветки: запросы
-  подключённого dApp (`sendTransaction`, `signData` через сервисный чат —
-  `wallet.tonConnectClaimRequest`, `tonConnectNextEventId`,
-  `tonConnectSubmitResponse`), список подключённых dApp и отключение
+  подключённого dApp (`sendTransaction`, `signData`, `disconnect` —
+  устройство решено и описано в GRAM_WALLET.md, §2.5, «TON Connect»:
+  ключи сессий — по выбору пользователя, в зашифрованной базе или
+  пароль-на-запрос), список подключённых dApp
   (`wallet.tonConnectGetSessions`, событие `disconnect`), курсы валют,
   изображения предметов, подробности переводов, QR-код, отправка из
   карточки, gasless, расшифровка комментариев и управление бэкапом.

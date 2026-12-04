@@ -255,6 +255,25 @@ v0.166.1 — layer 233.
   `tonConnectNextEventId`, `tonConnectCloseSession`,
   `tonConnectGetSessions`.
 
+  Направление «запросы подключённого dApp» (`sendTransaction`,
+  `signData`, `disconnect` — то, без чего fragment после подключения не
+  может ни поставить, ни купить) — не сделано; решено, как оно будет
+  устроено, когда дойдёт очередь. Запросы приходят в том же
+  `tonConnectGetPending` (`Requests []TonConnectRequest`), клиент
+  забирает запрос себе `tonConnectClaimRequest` (с challenge-ответом —
+  доказательством ключа сессии), расшифровывает конверт ключами
+  сессии и отвечает `tonConnectSubmitResponse`; движок умеет всё это
+  уже (`decrypt_request`, подпись перевода, signData) — модулю не
+  хватает только экспортов. Ключи сессий не хранятся по умолчанию:
+  пользователь выбирает хранение чекбоксом в самом диалоге
+  подключения — «хранить ключ сессии в зашифрованной базе аккаунта» —
+  и выбор уходит вместе с ответом (те же `WalletConnectAnswer`).
+  Хранит — запросы dApp обходятся без пароля; не хранит — каждый
+  запрос спрашивает пароль, как само подключение. Если база
+  расшифровывается в plain — ключ сессии из неё отбрасывается, чтобы
+  он не утёк вместе с ней; пользователь после этого живёт в сценарии
+  пароль-на-запрос. Отказ от чекбокса — то же самое.
+
 **Обновления (5):** `updateWalletState`, `updateSentWalletTransaction`
 (gasless?, msg_hash, transaction?), `updateWalletGaslessInfo`
 (available, left, reset_at, min_amount, relayer_address),
