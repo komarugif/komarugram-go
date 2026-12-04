@@ -19,6 +19,7 @@ import (
 	"gio-mw/exp/appearance"
 	"gio-mw/wdk"
 
+	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/input"
@@ -274,6 +275,73 @@ func TestWalletCardActions(t *testing.T) {
 				t.Fatalf("copied address with visual privacy %t = %q", private, value)
 			}
 		}
+	}
+}
+
+func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
+	tests := []struct {
+		name, action string
+		setup        func(*walletApp)
+		shown        func(*walletPage) bool
+	}{
+		{name: "receive", action: "wallet.add_funds", shown: func(p *walletPage) bool { return p.receive.modal.Shown() }},
+		{name: "demo send", action: "wallet.send", shown: func(p *walletPage) bool { return p.send.modal.Shown() }},
+		{
+			name: "mainnet send", action: "wallet.send",
+			setup: func(h *walletApp) { h.app.wallet.source = &walletMainnetFixture{WalletSection: h.store} },
+			shown: func(p *walletPage) bool { return p.mainnetSend.Shown() },
+		},
+		{
+			name: "testnet send", action: "wallet.send",
+			setup: func(h *walletApp) { h.app.wallet.source = &walletTestnetFixture{WalletSection: h.store} },
+			shown: func(p *walletPage) bool { return p.send.modal.Shown() },
+		},
+		{name: "explorer", action: "wallet.open_explorer", shown: func(p *walletPage) bool { return p.explorer.open }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := newWalletApp(t, image.Pt(760, 900))
+			p := h.app.wallet
+			if test.setup != nil {
+				test.setup(h)
+			}
+			action := h.app.catalog().T(test.action)
+			router, nodes := h.page()
+			buttons := walletButtons(nodes, action)
+			if len(buttons) == 0 {
+				t.Fatalf("no button labeled %q", action)
+			}
+			draw := func() {
+				gtx := h.context()
+				gtx.Source = router.Source()
+				h.draw(gtx)
+				router.Frame(gtx.Ops)
+			}
+			bounds := buttons[0].Desc.Bounds
+			point := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: point})
+			draw()
+			h.now = h.now.Add(time.Second)
+			draw()
+			if p.hover.position == (f32.Point{}) || p.hover.shine == 0 {
+				t.Fatal("hover did not tilt and light the card")
+			}
+			h.click(router, router.AppendSemantics(nil), action)
+			if !test.shown(p) {
+				t.Fatal("the card action did not open its overlay")
+			}
+			waitFor(t, "the covered card to settle with the pointer still over it", func() {
+				if _, requested := router.WakeupTime(); !requested {
+					t.Fatal("the card stopped requesting frames before it settled")
+				}
+				draw()
+			}, func() bool {
+				return p.hover.position == (f32.Point{}) && p.hover.shine == 0
+			})
+			if !test.shown(p) {
+				t.Fatal("the card only settled after the overlay closed")
+			}
+		})
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/io/clipboard"
+	"gioui.org/io/input"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -277,6 +278,8 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
+	// The covered page can still animate the card back to rest.
+	frameSource := gtx.Source
 	p.transactionLinks = p.transactionLinks[:0]
 	dims := p.layout(page, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
@@ -309,7 +312,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutHome(gtx, l, private)
+					return p.layoutHome(gtx, l, private, frameSource)
 				}),
 			)
 		}
@@ -330,7 +333,7 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 
 // layoutHome draws the balance card, the buttons that come with their
 // own work, and the card of the lists under them.
-func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, private bool) layout.Dimensions {
+func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, private bool, frameSource input.Source) layout.Dimensions {
 	account := p.source.WalletAccount()
 	testnet, _ := p.source.(model.WalletTestnetSender)
 	switch {
@@ -345,7 +348,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 	case account.Address == "":
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutCard(gtx, account, l, private)
+				return p.layoutCard(gtx, account, l, private, frameSource)
 			}),
 			vspace(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -356,7 +359,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutCard(gtx, account, l, private)
+			return p.layoutCard(gtx, account, l, private, frameSource)
 		}),
 	}
 	if account.Account == model.WalletFailed {
@@ -429,13 +432,15 @@ func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount,
 // layoutCard draws the balance card: the gradient Telegram Desktop paints
 // (wallet_card_gradient.cpp), the balance on it, the account's name and
 // address, and the actions at its corner.
-func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog, private bool) layout.Dimensions {
+func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog, private bool, frameSource input.Source) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
 	ready := account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed)
-	pose := p.hover.update(gtx, size, ready)
+	pose := p.hover.update(gtx, size, ready, frameSource)
 	if ready {
-		defer p.hover.listen(gtx, size)
+		if gtx.Source.Enabled() {
+			defer p.hover.listen(gtx, size)
+		}
 		defer pose.outline(gtx, size, gtx.Dp(walletCardRadius)).Pop()
 		p.card.draw(gtx, size, pose)
 		pose.drawShine(gtx, size)

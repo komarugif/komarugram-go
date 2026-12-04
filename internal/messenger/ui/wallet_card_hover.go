@@ -12,6 +12,7 @@ import (
 	"gio-mw/wdk"
 	"gioui.org/f32"
 	"gioui.org/io/event"
+	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -33,10 +34,14 @@ func (h *walletCardHover) listen(gtx layout.Context, size image.Point) {
 	event.Op(gtx.Ops, h)
 }
 
-func (h *walletCardHover) update(gtx layout.Context, size image.Point, ready bool) walletCardPose {
+func (h *walletCardHover) update(gtx layout.Context, size image.Point, ready bool, frameSource input.Source) walletCardPose {
 	if !ready || size.X <= 0 {
 		*h = walletCardHover{}
 		return walletCardPose{}
+	}
+	if !gtx.Source.Enabled() {
+		h.inside = false
+		h.target = f32.Point{}
 	}
 	for {
 		e, ok := gtx.Event(pointer.Filter{Target: h, Kinds: pointer.Enter | pointer.Move | pointer.Drag | pointer.Leave | pointer.Cancel})
@@ -74,7 +79,7 @@ func (h *walletCardHover) update(gtx layout.Context, size image.Point, ready boo
 			h.last = time.Time{}
 		} else {
 			h.last = gtx.Now
-			gtx.Execute(op.InvalidateCmd{})
+			frameSource.Execute(op.InvalidateCmd{})
 		}
 	}
 	pose := newWalletCardPose(gtx, size, h.position)
