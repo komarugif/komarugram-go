@@ -5,6 +5,7 @@ package ui
 import (
 	"bytes"
 
+	"gioui.org/app"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
@@ -49,6 +50,11 @@ func (d *walletConnectDialog) Update(gtx layout.Context) {
 	if d.cancel.click.Clicked(gtx) {
 		d.decline()
 	}
+	// What the last click asked of nothing does not stay said while the
+	// user types what it asked for.
+	if d.status != "" && d.password.editor.Len() > 0 {
+		d.status = ""
+	}
 	entered := d.password.Submitted(gtx)
 	if !d.answered && d.connect.click.Clicked(gtx) || entered && !d.answered {
 		if d.password.editor.Len() == 0 {
@@ -59,6 +65,8 @@ func (d *walletConnectDialog) Update(gtx layout.Context) {
 		password.Grow(d.password.editor.Len())
 		_, _ = d.password.editor.WriteTo(&password)
 		d.password.Clear()
+		// The password the answer carries is the runner's to clear once
+		// the store is done with it; the dialog holds it no longer.
 		d.answer(miniapps.WalletConnectAnswer{Allow: true, Password: password.Bytes()})
 	}
 }
@@ -131,6 +139,11 @@ type walletConnectWindow struct {
 	w   *appwindow.Window
 	app *App
 	d   *walletConnectDialog
+	// growsTo is the height the window takes when the dialog says a
+	// password must be entered first, as it was measured with it.
+	growsTo unit.Dp
+	grownTo bool
+	focused bool
 	// theme follows the application's, as the host was last told it: the
 	// dialog depends on nothing from the main window's content.
 	theme      *token.Theme
@@ -151,9 +164,20 @@ func (x *walletConnectWindow) Theme(gtx layout.Context) *token.Theme {
 }
 
 func (x *walletConnectWindow) Update(gtx layout.Context) {
+	if !x.focused {
+		// The password is what the dialog asks for: the field is focused,
+		// as the modal dialogs focus their own.
+		x.focused = true
+		x.d.password.Focus(gtx)
+	}
 	x.d.Update(gtx)
 	if x.d.answered {
 		x.w.Perform(system.ActionClose)
+		return
+	}
+	if x.d.status != "" && !x.grownTo {
+		x.grownTo = true
+		x.w.Option(app.Size(unit.Dp(480), x.growsTo))
 	}
 }
 

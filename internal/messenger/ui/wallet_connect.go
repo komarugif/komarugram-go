@@ -60,6 +60,12 @@ func (a *App) openWalletConnect(gtx layout.Context, ask walletConnectAsk) {
 	l := a.catalog()
 	d := newWalletConnectDialog(ask, l)
 	height := walletConnectHeight(gtx, d)
+	growsTo := height
+	// The dialog grows by a line when it says a password must be entered
+	// first: the window grows with it, or the buttons are clipped.
+	d.status = l.T("wallet.connect_need_password")
+	growsTo = walletConnectHeight(gtx, d)
+	d.status = ""
 	a.openWindow(appwindow.Spec{
 		Options: appwindow.Options{
 			Title: l.T("wallet.connect_title"), Width: unit.Dp(480), Height: height,
@@ -67,7 +73,7 @@ func (a *App) openWalletConnect(gtx layout.Context, ask walletConnectAsk) {
 			Locale: a.Locale(),
 		},
 		Build: func(w *appwindow.Window) appwindow.Content {
-			x := &walletConnectWindow{w: w, app: a, d: d}
+			x := &walletConnectWindow{w: w, app: a, d: d, growsTo: growsTo}
 			a.mini.mu.Lock()
 			a.mini.connectWin = w
 			a.mini.mu.Unlock()
