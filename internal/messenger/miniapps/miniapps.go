@@ -3,8 +3,9 @@
 // Package miniapps runs the Mini Apps of Telegram bots for the messenger: it
 // asks Telegram for the link (messages.requestWebView), opens it in the user's
 // Chromium with pkg/miniapp, and does what the app asks of its client. Pages
-// of sites the client trusts with that browser — fragment.com today — it
-// opens the same way, without the Telegram transport.
+// of sites the client trusts with that browser — a setting says which,
+// fragment.com trusted out of the box — it opens the same way, without the
+// Telegram transport.
 //
 // Official clients draw the app's header and its main and back buttons around
 // a webview. The app here lives in a window of the browser, which cannot be
@@ -182,7 +183,7 @@ func (r *Runner) launch(l Launch) error {
 }
 
 func (r *Runner) launchSite(link, account string) error {
-	host, ok := TrustedHost(link)
+	host, ok := SiteHost(link)
 	if !ok {
 		return nil
 	}
@@ -223,27 +224,27 @@ func itoa(n int64) string {
 	return string(b)
 }
 
-// trustedHosts are the sites this client opens in the browser its Mini Apps
-// run in, rather than in the user's own. Which sites these are is the
-// client's own choice; the list is not a setting yet.
-var trustedHosts = []string{"fragment.com"}
-
-// TrustedHost tells the host of link if it is a page of a trusted site: an
-// https link whose host is exactly one of them. TrustedSite says whether it
-// is one at all.
-func TrustedHost(link string) (host string, trusted bool) {
+// SiteHost tells the host of link if it is an https page with a host: what
+// the browser of the Mini Apps could open.
+func SiteHost(link string) (host string, ok bool) {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" {
 		return "", false
 	}
-	host = strings.ToLower(u.Hostname())
-	return host, slices.Contains(trustedHosts, host)
+	return strings.ToLower(u.Hostname()), u.Hostname() != ""
 }
 
-// TrustedSite reports whether link is a page of a site this client opens in
-// the browser its Mini Apps run in.
-func TrustedSite(link string) bool {
-	_, ok := TrustedHost(link)
+// TrustedHost tells the host of link if it is one of the trusted sites, the
+// hosts the client opens in the browser its Mini Apps run in without
+// asking. TrustedSite says whether it is one at all.
+func TrustedHost(link string, trusted []string) (host string, ok bool) {
+	host, ok = SiteHost(link)
+	return host, ok && slices.ContainsFunc(trusted, func(h string) bool { return strings.EqualFold(h, host) })
+}
+
+// TrustedSite reports whether link is a page of a trusted site.
+func TrustedSite(link string, trusted []string) bool {
+	_, ok := TrustedHost(link, trusted)
 	return ok
 }
 

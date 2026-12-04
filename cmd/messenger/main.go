@@ -31,6 +31,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
@@ -293,6 +294,7 @@ func main() {
 		}
 	})
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
+	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
 		var ids []string
 		for _, a := range manager.Accounts() {
@@ -628,6 +630,16 @@ func checkAccounts(manager *account.Manager, imports []*account.TData) error {
 		printSummary(store)
 	}
 	return nil
+}
+
+// openFavicons returns the icons of the sites the client opens in the
+// browser of its Mini Apps, kept beside the settings.
+func openFavicons() *favicons.Store {
+	dir := ""
+	if config, err := os.UserConfigDir(); err == nil {
+		dir = filepath.Join(config, "komarugram-go", "favicons")
+	}
+	return favicons.New(dir)
 }
 
 // openPeerBadges returns the marks of exteraGram, AyuGram and KomaruGram, which

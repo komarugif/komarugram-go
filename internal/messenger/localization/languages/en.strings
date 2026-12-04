@@ -1356,10 +1356,13 @@
 "miniapp.hint_shared" = "All Mini Apps of the account share one profile, as Telegram Desktop does.";
 "miniapp.no_browser" = "Mini Apps need a Chromium-based browser or Firefox: choose one in the settings, under External integrations.";
 "miniapp.none_seen" = "no Chromium-based browser or Firefox found";
+"miniapp.open_in_browser" = "Open in the Mini Apps browser";
 "miniapp.storage_ephemeral" = "Keep nothing";
 "miniapp.storage_per_app" = "Separate storage for each app";
 "miniapp.storage_shared" = "One storage for all apps of the account";
 "miniapp.title" = "Mini Apps";
+"miniapp.trusted_body" = "Links to these sites open in the Mini Apps browser without asking.";
+"miniapp.trusted_none" = "No sites yet: tick \"Open in the Mini Apps browser\" in a link's dialog to add one.";
 
 "nav.all" = "All chats";
 "nav.archive" = "Archived chats";

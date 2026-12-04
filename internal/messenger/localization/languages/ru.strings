@@ -1416,10 +1416,13 @@
 "miniapp.hint_shared" = "Все Mini Apps аккаунта используют один профиль, как в Telegram Desktop.";
 "miniapp.no_browser" = "Для Mini Apps нужен браузер на основе Chromium или Firefox: укажите его в настройках, в разделе «Внешние интеграции».";
 "miniapp.none_seen" = "браузер на основе Chromium не найден";
+"miniapp.open_in_browser" = "Открывать в браузере Mini Apps";
 "miniapp.storage_ephemeral" = "Ничего не хранить";
 "miniapp.storage_per_app" = "Отдельное хранилище для каждого приложения";
 "miniapp.storage_shared" = "Общее хранилище для всех приложений аккаунта";
 "miniapp.title" = "Mini Apps";
+"miniapp.trusted_body" = "Ссылки на сайты из этого списка открываются в браузере Mini Apps без подтверждения.";
+"miniapp.trusted_none" = "Пока ни одного сайта: отметьте «Открывать в браузере Mini Apps» в диалоге открытия ссылки.";
 
 "nav.all" = "Все чаты";
 "nav.archive" = "Архив чатов";

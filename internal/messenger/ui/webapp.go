@@ -5,6 +5,7 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -88,15 +89,47 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account}, webAppTheme(gtx))
 }
 
-// openTrustedSite opens link in the browser the Mini Apps run in, if it is a
-// page of a site this client trusts with that. It reports false when it is
-// not, or there is no browser to open it in, and the caller opens it in the
-// user's own instead.
+// openTrustedSite opens link in the browser the Mini Apps run in, if its
+// site is one the user trusted. It reports false when it is not, or there
+// is no browser to open it in, and the caller opens it in the user's own
+// instead.
 func (a *App) openTrustedSite(link string) bool {
 	w := a.mini
-	if w == nil || !miniapps.TrustedSite(link) || !miniapps.Available() {
+	if w == nil || !miniapps.Available() {
 		return false
 	}
+	if !miniapps.TrustedSite(link, a.preferences.Global().TrustedSites) {
+		return false
+	}
+	account := ""
+	if w.account != nil {
+		account = w.account()
+	}
+	w.runner.OpenSite(link, account)
+	return true
+}
+
+// siteBrowser reports whether there is a browser to open a site in, as the
+// Mini Apps do.
+func (a *App) siteBrowser() bool {
+	return a.mini != nil && miniapps.Available()
+}
+
+// trustSite opens link in the browser the Mini Apps run in, and trusts its
+// site from then on: the site's links open there without the dialog asking.
+// It reports false when there is no browser to open it in.
+func (a *App) trustSite(link string) bool {
+	if !a.siteBrowser() {
+		return false
+	}
+	host, ok := miniapps.SiteHost(link)
+	if !ok {
+		return false
+	}
+	if err := a.preferences.AddTrustedSite(host); err != nil {
+		log.Printf("save settings: %v", err)
+	}
+	w := a.mini
 	account := ""
 	if w.account != nil {
 		account = w.account()

@@ -253,32 +253,32 @@ func TestRunnerFailure(t *testing.T) {
 }
 
 // A trusted site is one exact https host of the list, however its link is
-// spelled; lookalikes and plain http are not.
+// spelled; lookalikes and plain http are not. The host is told either way.
 func TestTrustedSite(t *testing.T) {
-	trusted := []string{
-		"https://fragment.com",
-		"https://fragment.com/username/some",
-		"https://FRAGMENT.com/username/some?a=b",
-	}
-	for _, link := range trusted {
-		if !TrustedSite(link) {
-			t.Errorf("%s is not trusted", link)
-		}
-		if host, ok := TrustedHost(link); !ok || host != "fragment.com" {
-			t.Errorf("%s has host %q, %v", link, host, ok)
-		}
-	}
-	for _, link := range []string{
-		"https://fragment.com.evil.example",
-		"https://evil.example/fragment.com",
-		"https://sub.fragment.com",
-		"http://fragment.com",
-		"https://example.org",
-		"fragment.com",
-		"",
+	trusted := []string{"fragment.com", "Example.ORG"}
+	for _, test := range []struct {
+		link   string
+		host   string
+		isTrue bool
+	}{
+		{"https://fragment.com", "fragment.com", true},
+		{"https://fragment.com/username/some", "fragment.com", true},
+		{"https://FRAGMENT.com/username/some?a=b", "fragment.com", true},
+		{"https://example.org", "example.org", true},
+		{"https://EXAMPLE.org/deep/path", "example.org", true},
+		{"https://fragment.com.evil.example", "fragment.com.evil.example", false},
+		{"https://evil.example/fragment.com", "evil.example", false},
+		{"https://sub.fragment.com", "sub.fragment.com", false},
+		{"http://fragment.com", "", false},
+		{"https://example.net", "example.net", false},
+		{"fragment.com", "", false},
+		{"", "", false},
 	} {
-		if TrustedSite(link) {
-			t.Errorf("%s is trusted", link)
+		if TrustedSite(test.link, trusted) != test.isTrue {
+			t.Errorf("%s trusted: %v", test.link, TrustedSite(test.link, trusted))
+		}
+		if host, ok := TrustedHost(test.link, trusted); host != test.host || ok != test.isTrue {
+			t.Errorf("%s has host %q, %v", test.link, host, ok)
 		}
 	}
 }

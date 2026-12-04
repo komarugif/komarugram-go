@@ -36,6 +36,7 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/formula"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -246,6 +247,10 @@ type Services struct {
 	// KomaruGram beside a name; nil shows none, as in tests and the demo,
 	// which reach no one.
 	PeerBadges *peerbadges.Registry
+	// Favicons keeps the icons of the sites the client opens in the
+	// browser of its Mini Apps, for the settings' list of them; nil has
+	// the list show the sites' first letters.
+	Favicons *favicons.Store
 	// Uninstall opens the window that uninstalls the program and quits
 	// it; the settings offer it beside leaving the account. It is set
 	// where the program installs itself (Windows and Linux), whether or
@@ -372,6 +377,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.shortcuts = newShortcutSettings(a.shortcutPrefs, a.preferences.SetShortcuts, a.shortcutCatalog, w.Invalidate, &a.settings.toast)
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
+	a.settings.trusted = newTrustedSitesView(services.Preferences, services.Favicons, &a.images, w.Invalidate)
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.FolderManager); ok {
@@ -933,6 +939,8 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
 	p.openSite = a.openTrustedSite
+	p.trustSite = a.trustSite
+	p.siteBrowser = a.siteBrowser
 	if p.composer != nil {
 		p.composer.confirmations = func() (bool, bool) {
 			g := a.preferences.Global()
@@ -2365,6 +2373,8 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	// A link to a site this client opens in the browser its Mini Apps run
 	// in, as a collectible username's page on Fragment, opens there too.
 	p.renderer.openSite = a.openTrustedSite
+	p.renderer.trustSite = a.trustSite
+	p.renderer.siteBrowser = a.siteBrowser
 	p.selectionMode = func() string { return a.preferences.Global().SharedSelection }
 	p.setSelectionMode = a.preferences.SetSharedSelection
 	p.columns = func() int { return a.preferences.Global().SharedGridColumns() }

@@ -899,12 +899,29 @@ size-stability fixes remain in place.
   what it needs the window for (a link to confirm, a failure) is queued and
   taken by `updateMiniApps` on the next frame, shown in the page's `toast` and
   `askLink`. Buttons call `chatPage.openWebApp`; the bot's menu button is
-  `layoutBotMenu`, a pill beside the paperclip. A link to a trusted site
-  (`miniapps.TrustedSite`; fragment.com alone for now, until it is a setting)
-  opens in the same browser instead of the user's own: `chatPage.askLink`
-  asks `chatPage.openSite` (`App.openTrustedSite`) before the external-link
-  dialog, and the runner keeps the page under a profile of the site's own
-  (`Runner.OpenSite`).
+  `layoutBotMenu`, a pill beside the paperclip. A link to a site the user
+  trusted opens in the same browser without asking (`chatPage.openSite` →
+  `App.openTrustedSite`, the list kept in the preferences' `TrustedSites`); the
+  link dialog offers the way there with a checkbox (`chatPage.linkSite`,
+  `openLinkTarget`), which trusts the site (`App.trustSite`) and opens it
+  there. The trusted list is the settings section «Открывать в браузере Mini
+  Apps» (`settings_trusted_sites.go`), under the Mini Apps card of the privacy
+  section: a site a row, with its favicon — `internal/messenger/favicons`
+  fetches it from the site itself (the icon the page names in its `<link
+  rel="icon">`, then `favicon.ico` for the pages that name none; PNG/GIF/JPEG
+  and ICO's PNG and BMP entries decode, a BMP without alpha of its own
+  taking its cutout from the AND mask under the picture, as Chromium's
+  decoder does) and keeps it beside the settings, a vector icon as the SVG
+  it came, drawn at the size asked (`oksvg`, as the client draws its own
+  marks) — one drawn in `currentColor`, as flathub.org's is, takes the
+  theme's text color: the keyword is replaced in the text before parsing
+  (`favicons.ReplaceCurrentColor`), the original kept, and a change of
+  theme parses and draws it again — a picture as a PNG — and a button
+  that takes the site off the list. A vector the renderer cannot parse at
+  all is not taken: the next icon the page names is. Icons are drawn as
+  they are, as Chromium shows them, not rounded; until an icon is fetched,
+  or where there is none, the row shows the site's first letter, as an
+  avatar.
 - **Menu of a chat in the list** (`chatlist_menu.go`): a right click on a row
   opens it at the pointer, as a `contextMenu` in the header menu's style. The
   rows and the list take the presses as `search_recent.go`'s do (`PassOp` areas

@@ -151,7 +151,10 @@ type settingsPage struct {
 	animations       *motion.View
 	animationOptions *animationOptions
 	privacy          *miniappprefs.View
-	security         *securityView
+	// trusted is the settings of the sites opened in the browser of the
+	// Mini Apps; nil hides the section.
+	trusted  *trustedSitesView
+	security *securityView
 	// proxy is the proxies; nil hides their section.
 	proxy       *proxyView
 	accounts    model.Accounts
@@ -988,6 +991,15 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					vspace(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return p.cardHeight("Layout-7").Card(gtx, p.privacy.Layout, defaultCardPadding)
+					}),
+					vspace(12),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if p.trusted == nil {
+							return layout.Dimensions{}
+						}
+						return p.cardHeight("trusted-sites").Card(gtx, func(gtx layout.Context) layout.Dimensions {
+							return p.trusted.Layout(gtx, l)
+						}, defaultCardPadding)
 					}),
 				)
 			}

@@ -26,6 +26,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/widget/checkbox"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/font"
@@ -485,8 +486,15 @@ type chatPage struct {
 	openWebApp func(gtx layout.Context, p *chatPage, req model.WebViewRequest, button string)
 	// openSite opens a page of a site this client opens in the browser its
 	// Mini Apps run in instead of the user's own; nil or false opens it
-	// externally.
-	openSite func(target string) bool
+	// externally. trustSite does the same and trusts the site from then
+	// on, as the dialog's checkbox asked. siteBrowser says whether there
+	// is a browser to open a site in at all, and gates the checkbox.
+	openSite    func(target string) bool
+	trustSite   func(target string) bool
+	siteBrowser func() bool
+	// linkSite is the dialog's checkbox: open this site in the Mini Apps
+	// browser from now on.
+	linkSite *checkbox.Checkboxes[string]
 	// topic is set when the thread shown is a topic of a forum, whose
 	// messages are read like a chat's.
 	topic bool
@@ -587,7 +595,7 @@ func (p *chatPage) blurComposer() bool {
 }
 
 func newChatPage(source model.ConversationStore, changed func()) *chatPage {
-	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer()}
+	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil)}
 	p.forwarding.presence, _ = source.(model.PresenceSource)
 	p.forwarding.usernames, _ = source.(model.UsernameSource)
 	p.stories, _ = source.(model.PeerStoryRing)
@@ -1765,6 +1773,9 @@ func (p *chatPage) askLink(raw string) {
 		if p.openSite != nil && p.openSite(target) {
 			return
 		}
+		// The checkbox is about the site of the link shown, not the one
+		// before it.
+		p.linkSite.SetValues(nil)
 		p.link = target
 		p.linkModal.Open()
 	}
@@ -1773,39 +1784,66 @@ func (p *chatPage) linkDialog(gtx layout.Context, l localization.Catalog) {
 	if p.cancel.Clicked(gtx) {
 		p.linkModal.Close()
 	}
+	p.linkSite.Update(gtx)
 	if p.open.Clicked(gtx) {
 		target := p.link
 		p.linkModal.Close()
-		go func() {
-			defer crash.Recover("open link", func(e *crash.Panic) {
-				p.errorMu.Lock()
-				p.mediaError = e
-				p.errorMu.Unlock()
-				p.invalidate()
-			})
-			if err := openBrowser(target); err != nil {
-				p.errorMu.Lock()
-				p.mediaError = err
-				p.errorMu.Unlock()
-				p.invalidate()
-			}
-		}()
+		p.openLinkTarget(target)
 	}
 	shown := p.linkModal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(480))
 		return p.linkModal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, l.T("history.external"), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 2)
-			}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, p.link, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 8)
-			}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.cancel, l.T("history.cancel")) }), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.open, l.T("history.link")) }))
+			children := []layout.FlexChild{
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, l.T("history.external"), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 2)
+				}),
+				vspace(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, p.link, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 8)
+				}),
+			}
+			if p.siteBrowser != nil && p.siteBrowser() {
+				children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.linkSite.Layout(gtx, map[string]string{"site": l.T("miniapp.open_in_browser")})
+				}))
+			}
+			children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				// The buttons sit at the dialog's right end, as a
+				// dialog's actions do: the row is as wide as the card,
+				// and the space left over goes before them.
+				return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.cancel, l.T("history.cancel")) }), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.open, l.T("history.link")) }))
 			}))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		}, 20)
 	})
 	if !shown {
 		p.link = ""
 	}
+}
+
+// openLinkTarget opens the dialog's link as the user chose: in the
+// browser the Mini Apps run in, with its site trusted from then on, when
+// the dialog's checkbox is set; in the user's browser otherwise.
+func (p *chatPage) openLinkTarget(target string) {
+	if len(p.linkSite.GetValues()) > 0 && p.trustSite != nil && p.trustSite(target) {
+		// Opened in the browser the Mini Apps run in, and the site
+		// trusted from now on.
+		return
+	}
+	go func() {
+		defer crash.Recover("open link", func(e *crash.Panic) {
+			p.errorMu.Lock()
+			p.mediaError = e
+			p.errorMu.Unlock()
+			p.invalidate()
+		})
+		if err := openBrowser(target); err != nil {
+			p.errorMu.Lock()
+			p.mediaError = err
+			p.errorMu.Unlock()
+			p.invalidate()
+		}
+	}()
 }
 
 func historyInvalidationReason(old, next model.RenderEnvironment, previous, current int) string {
