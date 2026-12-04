@@ -175,3 +175,16 @@ docs-research; у каждого пункта — статус открытос�
   `getBotCallbackAnswer` и отправка, меняющие состояние бота.
 - Уведомления: Windows, настоящие GNOME/KDE.
 - `messages.toggleDialogPin` на реальном аккаунте.
+- Money / Gram Wallet: просмотр, фраза восстановления и переводы проверены
+  мейнтейнером вживую; TON Connect — fragment.com принял кошелёк (Brave и
+  Firefox на Linux). Остались без живой проверки: анонимный номер
+  (нужен предмет на аккаунте), выделенная сессия Toncenter, сверка слов
+  фразы с официальным клиентом и восстановление из фразы, перехват окон
+  WebView2 вживую (проверен пробником на Windows; у мейнтейнера Linux).
+- Money / Gram Wallet — открытые хвосты самой ветки: запросы
+  подключённого dApp (`sendTransaction`, `signData` через сервисный чат —
+  `wallet.tonConnectClaimRequest`, `tonConnectNextEventId`,
+  `tonConnectSubmitResponse`), список подключённых dApp и отключение
+  (`wallet.tonConnectGetSessions`, событие `disconnect`), курсы валют,
+  изображения предметов, подробности переводов, QR-код, отправка из
+  карточки, gasless, расшифровка комментариев и управление бэкапом.
