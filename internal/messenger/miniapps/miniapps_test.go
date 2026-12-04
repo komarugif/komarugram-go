@@ -85,20 +85,23 @@ func (a *fakeApp) got() (sends, evals []string, closed bool) {
 }
 
 type harness struct {
-	t      *testing.T
-	store  *fakeStore
-	app    *fakeApp
-	r      *Runner
-	mu     sync.Mutex
-	links  []string
-	failed []error
-	url    string
-	params miniapp.Params
-	prof   miniapp.Profile
+	t        *testing.T
+	store    *fakeStore
+	app      *fakeApp
+	r        *Runner
+	mu       sync.Mutex
+	links    []string
+	failed   []error
+	url      string
+	params   miniapp.Params
+	prof     miniapp.Profile
+	site     *fakeApp
+	siteURL  string
+	siteProf miniapp.Profile
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, store: &fakeStore{}, app: &fakeApp{}}
+	h := &harness{t: t, store: &fakeStore{}, app: &fakeApp{}, site: &fakeApp{}}
 	h.r = New(h.store, Hooks{
 		Link:   func(u string) { h.mu.Lock(); h.links = append(h.links, u); h.mu.Unlock() },
 		Failed: func(err error) { h.mu.Lock(); h.failed = append(h.failed, err); h.mu.Unlock() },
@@ -108,6 +111,12 @@ func newHarness(t *testing.T) *harness {
 		h.url, h.params, h.prof = u, p, prof
 		h.mu.Unlock()
 		return h.app, nil
+	}
+	h.r.openSite = func(_ context.Context, u string, prof miniapp.Profile) (App, error) {
+		h.mu.Lock()
+		h.siteURL, h.siteProf = u, prof
+		h.mu.Unlock()
+		return h.site, nil
 	}
 	t.Cleanup(h.r.Close)
 	return h
@@ -241,4 +250,56 @@ func TestRunnerFailure(t *testing.T) {
 	if h.url != "" {
 		t.Fatal("a browser opened for a refused request")
 	}
+}
+
+// A trusted site is one exact https host of the list, however its link is
+// spelled; lookalikes and plain http are not.
+func TestTrustedSite(t *testing.T) {
+	trusted := []string{
+		"https://fragment.com",
+		"https://fragment.com/username/some",
+		"https://FRAGMENT.com/username/some?a=b",
+	}
+	for _, link := range trusted {
+		if !TrustedSite(link) {
+			t.Errorf("%s is not trusted", link)
+		}
+		if host, ok := TrustedHost(link); !ok || host != "fragment.com" {
+			t.Errorf("%s has host %q, %v", link, host, ok)
+		}
+	}
+	for _, link := range []string{
+		"https://fragment.com.evil.example",
+		"https://evil.example/fragment.com",
+		"https://sub.fragment.com",
+		"http://fragment.com",
+		"https://example.org",
+		"fragment.com",
+		"",
+	} {
+		if TrustedSite(link) {
+			t.Errorf("%s is trusted", link)
+		}
+	}
+}
+
+// A page of a trusted site opens in the browser the Mini Apps run in, under
+// the site's own profile, and stays until it or the runner closes.
+func TestRunnerOpensTrustedSite(t *testing.T) {
+	h := newHarness(t)
+	h.r.OpenSite("https://fragment.com/username/some", "acc")
+	h.wait("the site to open", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.siteURL != "" })
+	h.mu.Lock()
+	if h.siteURL != "https://fragment.com/username/some" {
+		t.Errorf("opened %q", h.siteURL)
+	}
+	if h.siteProf.Storage != miniapp.PerApp || h.siteProf.App != "fragment.com" || h.siteProf.Account != "acc" || h.siteProf.Root != "/profiles" {
+		t.Errorf("profile %+v", h.siteProf)
+	}
+	h.mu.Unlock()
+	if _, _, closed := h.site.got(); closed {
+		t.Fatal("the site was closed")
+	}
+	h.r.Close()
+	h.wait("the site to close", func() bool { _, _, c := h.site.got(); return c })
 }

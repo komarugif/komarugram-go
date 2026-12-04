@@ -483,6 +483,10 @@ type chatPage struct {
 	// those buttons off.
 	bot        botPage
 	openWebApp func(gtx layout.Context, p *chatPage, req model.WebViewRequest, button string)
+	// openSite opens a page of a site this client opens in the browser its
+	// Mini Apps run in instead of the user's own; nil or false opens it
+	// externally.
+	openSite func(target string) bool
 	// topic is set when the thread shown is a topic of a forum, whose
 	// messages are read like a chat's.
 	topic bool
@@ -1758,6 +1762,9 @@ func (p *chatPage) askLink(raw string) {
 		return
 	}
 	if target, ok := safeURL(raw); ok {
+		if p.openSite != nil && p.openSite(target) {
+			return
+		}
 		p.link = target
 		p.linkModal.Open()
 	}

@@ -236,7 +236,16 @@ type Page struct {
 // profile, without the Telegram transport: for a page the client itself
 // shows in the browser, such as a video player. Eval reaches the page.
 func OpenPage(ctx context.Context, url string, page Page) (*Bridge, error) {
-	return launch(ctx, url, Profile{}, page, false)
+	return OpenSite(ctx, url, Profile{}, page)
+}
+
+// OpenSite starts the browser on url in a window of its own, without the
+// Telegram transport, on the profile given: for a page of a site the client
+// opens in the browser of its Mini Apps rather than the user's own, which
+// keeps what it keeps between launches — a page the client itself shows,
+// such as a video player, keeps nothing (Profile's zero value).
+func OpenSite(ctx context.Context, url string, profile Profile, page Page) (*Bridge, error) {
+	return launch(ctx, url, profile, page, false)
 }
 
 // launch starts the browser on url with profile and attaches to the page,

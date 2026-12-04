@@ -2,7 +2,9 @@
 
 // Package miniapps runs the Mini Apps of Telegram bots for the messenger: it
 // asks Telegram for the link (messages.requestWebView), opens it in the user's
-// Chromium with pkg/miniapp, and does what the app asks of its client.
+// Chromium with pkg/miniapp, and does what the app asks of its client. Pages
+// of sites the client trusts with that browser — fragment.com today — it
+// opens the same way, without the Telegram transport.
 //
 // Official clients draw the app's header and its main and back buttons around
 // a webview. The app here lives in a window of the browser, which cannot be
@@ -13,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +76,9 @@ type Runner struct {
 	root    string
 	// open starts an app; miniapp.Open, which tests replace.
 	open func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile) (App, error)
+	// openSite starts a page of a trusted site; miniapp.OpenSite, which
+	// tests replace.
+	openSite func(ctx context.Context, url string, profile miniapp.Profile) (App, error)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -90,6 +96,9 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 		store: store, hooks: hooks, storage: storage, root: root,
 		open: func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile) (App, error) {
 			return miniapp.Open(ctx, url, params, profile)
+		},
+		openSite: func(ctx context.Context, url string, profile miniapp.Profile) (App, error) {
+			return miniapp.OpenSite(ctx, url, profile, miniapp.Page{Width: 420, Height: 720})
 		},
 		ctx: ctx, cancel: cancel, running: map[*run]bool{},
 	}
@@ -130,6 +139,25 @@ func (r *Runner) Open(l Launch, theme string) {
 	}()
 }
 
+// OpenSite opens link, a page of a trusted site, in the browser the Mini
+// Apps run in: without the Telegram transport, for the page belongs to the
+// site, not to a bot. account names whose profiles the pages share, as for
+// a Mini App.
+func (r *Runner) OpenSite(link, account string) {
+	r.wg.Add(1)
+	go func() {
+		defer crash.Recover("trusted site", func(e *crash.Panic) {
+			if r.ctx.Err() == nil && r.hooks.Failed != nil {
+				r.hooks.Failed(e)
+			}
+		})
+		defer r.wg.Done()
+		if err := r.launchSite(link, account); err != nil && r.ctx.Err() == nil && r.hooks.Failed != nil {
+			r.hooks.Failed(err)
+		}
+	}()
+}
+
 func (r *Runner) launch(l Launch) error {
 	ctx, cancel := context.WithTimeout(r.ctx, requestTimeout)
 	view, err := r.store.RequestWebView(ctx, l.Request)
@@ -149,6 +177,29 @@ func (r *Runner) launch(l Launch) error {
 		return err
 	}
 	run := &run{r: r, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme}
+	r.track(app, run)
+	return nil
+}
+
+func (r *Runner) launchSite(link, account string) error {
+	host, ok := TrustedHost(link)
+	if !ok {
+		return nil
+	}
+	// What a site keeps it finds again, and no other site — nor the same
+	// site under another account — can reach it, as with a Mini App.
+	profile := miniapp.Profile{Storage: miniapp.PerApp, Root: r.root, Account: account, App: host}
+	app, err := r.openSite(r.ctx, link, profile)
+	if err != nil {
+		return err
+	}
+	run := &run{r: r, app: app}
+	r.track(app, run)
+	return nil
+}
+
+// track keeps run until its window closes, closing it after.
+func (r *Runner) track(app App, run *run) {
 	r.mu.Lock()
 	r.running[run] = true
 	r.mu.Unlock()
@@ -165,12 +216,35 @@ func (r *Runner) launch(l Launch) error {
 		r.mu.Unlock()
 		app.Close()
 	}()
-	return nil
 }
 
 func itoa(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// trustedHosts are the sites this client opens in the browser its Mini Apps
+// run in, rather than in the user's own. Which sites these are is the
+// client's own choice; the list is not a setting yet.
+var trustedHosts = []string{"fragment.com"}
+
+// TrustedHost tells the host of link if it is a page of a trusted site: an
+// https link whose host is exactly one of them. TrustedSite says whether it
+// is one at all.
+func TrustedHost(link string) (host string, trusted bool) {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" {
+		return "", false
+	}
+	host = strings.ToLower(u.Hostname())
+	return host, slices.Contains(trustedHosts, host)
+}
+
+// TrustedSite reports whether link is a page of a site this client opens in
+// the browser its Mini Apps run in.
+func TrustedSite(link string) bool {
+	_, ok := TrustedHost(link)
+	return ok
 }
 
 // LaunchParams splits the link Telegram answers with into the page to open

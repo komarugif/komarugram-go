@@ -932,6 +932,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.openSite = a.openTrustedSite
 	if p.composer != nil {
 		p.composer.confirmations = func() (bool, bool) {
 			g := a.preferences.Global()
@@ -2361,6 +2362,9 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
 	p.renderer.files = a.attachments
+	// A link to a site this client opens in the browser its Mini Apps run
+	// in, as a collectible username's page on Fragment, opens there too.
+	p.renderer.openSite = a.openTrustedSite
 	p.selectionMode = func() string { return a.preferences.Global().SharedSelection }
 	p.setSelectionMode = a.preferences.SetSharedSelection
 	p.columns = func() int { return a.preferences.Global().SharedGridColumns() }

@@ -88,6 +88,23 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account}, webAppTheme(gtx))
 }
 
+// openTrustedSite opens link in the browser the Mini Apps run in, if it is a
+// page of a site this client trusts with that. It reports false when it is
+// not, or there is no browser to open it in, and the caller opens it in the
+// user's own instead.
+func (a *App) openTrustedSite(link string) bool {
+	w := a.mini
+	if w == nil || !miniapps.TrustedSite(link) || !miniapps.Available() {
+		return false
+	}
+	account := ""
+	if w.account != nil {
+		account = w.account()
+	}
+	w.runner.OpenSite(link, account)
+	return true
+}
+
 // updateMiniApps shows on page what the running Mini Apps asked of the window:
 // a link to open, or why one did not open.
 func (a *App) updateMiniApps(p *chatPage, l localization.Catalog) {

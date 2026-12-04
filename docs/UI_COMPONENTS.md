@@ -899,7 +899,12 @@ size-stability fixes remain in place.
   what it needs the window for (a link to confirm, a failure) is queued and
   taken by `updateMiniApps` on the next frame, shown in the page's `toast` and
   `askLink`. Buttons call `chatPage.openWebApp`; the bot's menu button is
-  `layoutBotMenu`, a pill beside the paperclip.
+  `layoutBotMenu`, a pill beside the paperclip. A link to a trusted site
+  (`miniapps.TrustedSite`; fragment.com alone for now, until it is a setting)
+  opens in the same browser instead of the user's own: `chatPage.askLink`
+  asks `chatPage.openSite` (`App.openTrustedSite`) before the external-link
+  dialog, and the runner keeps the page under a profile of the site's own
+  (`Runner.OpenSite`).
 - **Menu of a chat in the list** (`chatlist_menu.go`): a right click on a row
   opens it at the pointer, as a `contextMenu` in the header menu's style. The
   rows and the list take the presses as `search_recent.go`'s do (`PassOp` areas
