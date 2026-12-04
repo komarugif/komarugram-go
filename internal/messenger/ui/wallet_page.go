@@ -369,11 +369,12 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 	}
 	if account.GaslessKnown {
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
-		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			// What the count is: Telegram's sponsorship of the day's
-			// first transfers, the rest at the network's own price.
+			// What the count below is: Telegram's sponsorship of the
+			// day's first transfers, the rest at the network's own
+			// price.
 			return label(gtx, l.Count("wallet.about_fees_text", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		}))
 	}
 	if testnet == nil {
