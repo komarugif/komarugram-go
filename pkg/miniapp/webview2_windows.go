@@ -302,6 +302,24 @@ type iCoreWebView2ProcessFailedEventArgsVtbl struct {
 	GetProcessFailedKind uintptr
 }
 
+// iCoreWebView2NewWindowRequestedEventArgs is the page's ask for a new
+// window: the URL it wants opened, and whether ours answers it.
+type iCoreWebView2NewWindowRequestedEventArgs struct {
+	vtbl *iCoreWebView2NewWindowRequestedEventArgsVtbl
+}
+
+type iCoreWebView2NewWindowRequestedEventArgsVtbl struct {
+	iUnknownVtbl
+	GetUri             uintptr
+	PutNewWindow       uintptr
+	GetNewWindow       uintptr
+	PutHandled         uintptr
+	GetHandled         uintptr
+	GetIsUserInitiated uintptr
+	GetDeferral        uintptr
+	GetWindowFeatures  uintptr
+}
+
 // What of the browser died, as the failure kind tells.
 const (
 	procFailedBrowser = 0 // COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
@@ -345,6 +363,15 @@ type wv2SrcHandler struct {
 
 // wv2ProcFailHandler is told by the browser that one of its processes died.
 type wv2ProcFailHandler struct {
+	vtbl *comHandlerVtbl
+	p    *wv2Proto
+}
+
+// wv2WinHandler is told by the browser when a page of the window asks for a
+// new window: a link it wants opened outside itself. The window is the
+// client's own, so nothing of the page's opens by itself — the ask is
+// carried to the client, which serves it or asks the user.
+type wv2WinHandler struct {
 	vtbl *comHandlerVtbl
 	p    *wv2Proto
 }
@@ -413,6 +440,14 @@ var (
 		},
 		Invoke: syscall.NewCallback(wv2ProcFailInvoke),
 	}
+	wv2WinHandlerVtbl = comHandlerVtbl{
+		iUnknownVtbl: iUnknownVtbl{
+			QueryInterface: syscall.NewCallback(wv2WinQI),
+			AddRef:         syscall.NewCallback(wv2RefStub),
+			Release:        syscall.NewCallback(wv2RefStub),
+		},
+		Invoke: syscall.NewCallback(wv2WinInvoke),
+	}
 )
 
 func wv2RefStub(_ uintptr) uintptr { return 1 }
@@ -463,6 +498,35 @@ func wv2ProcFailQI(this *wv2ProcFailHandler, _ uintptr, ppv *uintptr) uintptr {
 	if ppv != nil {
 		*ppv = uintptr(unsafe.Pointer(this))
 	}
+	return 0
+}
+
+func wv2WinQI(this *wv2WinHandler, _ uintptr, ppv *uintptr) uintptr {
+	if ppv != nil {
+		*ppv = uintptr(unsafe.Pointer(this))
+	}
+	return 0
+}
+
+func wv2WinInvoke(this *wv2WinHandler, _ *iCoreWebView2, args *iCoreWebView2NewWindowRequestedEventArgs) uintptr {
+	if args == nil {
+		return 0
+	}
+	var ptr *uint16
+	r, _, _ := syscall.SyscallN(
+		args.vtbl.GetUri,
+		uintptr(unsafe.Pointer(args)),
+		uintptr(unsafe.Pointer(&ptr)),
+	)
+	if int32(r) < 0 || ptr == nil {
+		return 0
+	}
+	uri := windows.UTF16PtrToString(ptr)
+	_, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
+	// The ask is answered by the client, not by the browser: the window
+	// opens none of the page's links itself.
+	_, _, _ = syscall.SyscallN(args.vtbl.PutHandled, uintptr(unsafe.Pointer(args)), 1)
+	this.p.bridge.windowAsk(uri)
 	return 0
 }
 
@@ -620,6 +684,7 @@ type wv2Proto struct {
 	closeHandler    wv2CloseHandler
 	srcHandler      wv2SrcHandler
 	procFailHandler wv2ProcFailHandler
+	winHandler      wv2WinHandler
 	// renderReloads is how many times the page was loaded back after its
 	// render process died.
 	renderReloads int
@@ -681,6 +746,7 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 	p.closeHandler = wv2CloseHandler{vtbl: &wv2CloseHandlerVtbl, p: p}
 	p.srcHandler = wv2SrcHandler{vtbl: &wv2SrcHandlerVtbl, p: p}
 	p.procFailHandler = wv2ProcFailHandler{vtbl: &wv2ProcFailHandlerVtbl, p: p}
+	p.winHandler = wv2WinHandler{vtbl: &wv2WinHandlerVtbl, p: p}
 	p.faviconHandler = wv2FaviconHandler{vtbl: &wv2FaviconHandlerVtbl, p: p}
 	p.faviconDoneHandler = wv2FaviconDoneHandler{vtbl: &wv2FaviconDoneHandlerVtbl, p: p}
 	p.source = url
@@ -882,6 +948,12 @@ func (p *wv2Proto) onControllerCreated(hr uintptr, ctrl *iCoreWebView2Controller
 		view.vtbl.AddProcessFailed,
 		uintptr(unsafe.Pointer(view)),
 		uintptr(unsafe.Pointer(&p.procFailHandler)),
+		uintptr(unsafe.Pointer(&token)),
+	)
+	_, _, _ = syscall.SyscallN(
+		view.vtbl.AddNewWindowRequested,
+		uintptr(unsafe.Pointer(view)),
+		uintptr(unsafe.Pointer(&p.winHandler)),
 		uintptr(unsafe.Pointer(&token)),
 	)
 	p.watchFavicon()

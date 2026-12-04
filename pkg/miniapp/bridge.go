@@ -40,13 +40,32 @@ import (
 // by guessing this name.
 const bindingName = "__tgWebviewProxyPostEvent"
 
+// windowOpenEvent is the event the shim's own window.open override sends:
+// a link the page asked to have opened in a new window, which the client
+// decides about. It is deliberately obscure, as the binding's name is: a
+// page reaching the client through it is not the transport's design.
+const windowOpenEvent = "__komarugram_window_open"
+
 // proxy is the object the Mini App SDK looks for, sending each event through
-// SEND as JSON.
+// SEND as JSON. window.open is overridden to the same end: in the browsers
+// driven over their protocols a new window is not the page's to open — its
+// URL is sent to the client instead, as the WebView of Windows hands every
+// new window to the client. A target of the page itself is a navigation,
+// and stays one.
 const proxy = `
 window.TelegramWebviewProxy = {
   postEvent: function (eventType, eventData) {
     SEND(JSON.stringify({eventType: eventType, eventData: eventData}));
   }
+};
+window.open = function (url, target) {
+  url = String(url);
+  if (target === '_self' || target === '_top') {
+    location.href = url;
+    return window;
+  }
+  SEND(JSON.stringify({eventType: '` + windowOpenEvent + `', eventData: url}));
+  return null;
 };
 `
 
@@ -69,7 +88,7 @@ type Event struct {
 	Frame string
 	// Origin is the scheme://host of the frame that sent it.
 	Origin string
-	At    time.Time
+	At     time.Time
 }
 
 // Params are the launch parameters a client puts in the URL fragment.
@@ -212,12 +231,16 @@ type Bridge struct {
 	// endTree drops the job that holds the browser's process tree.
 	endTree func()
 
-	mu      sync.Mutex
-	events  []Event
+	mu     sync.Mutex
+	events []Event
 	// navigations are the URLs the page's main frame was opened on.
 	navigations []string
-	err    error
-	closed bool
+	// windowAsks are the URLs the page asked to have opened in a new
+	// window, oldest first: a link the client is to decide about, not
+	// the page.
+	windowAsks []string
+	err        error
+	closed     bool
 }
 
 // protocol is how the bridge drives the browser: the DevTools protocol of a
@@ -667,6 +690,12 @@ func (b *Bridge) message(payload, frame, origin string) {
 	if json.Unmarshal([]byte(payload), &message) != nil {
 		return
 	}
+	// The shim's own override of window.open is not a Mini App event: the
+	// link goes to the client as a window it is to decide about.
+	if message.EventType == windowOpenEvent {
+		b.windowAsk(message.EventData)
+		return
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.events = append(b.events, Event{Type: message.EventType, Data: message.EventData, Frame: frame, Origin: origin, At: time.Now()})
@@ -681,6 +710,22 @@ func (b *Bridge) navigated(url string) {
 	b.navigations = append(b.navigations, url)
 }
 
+// windowAsk notes that the page asked for a new window on url — a link it
+// wants opened outside itself — which the client decides about: served as
+// one of its own (a dApp's connect, a login), or asked of the user.
+func (b *Bridge) windowAsk(url string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.windowAsks = append(b.windowAsks, url)
+}
+
+// WindowAsks are the URLs the page asked to have opened in a new window,
+// oldest first.
+func (b *Bridge) WindowAsks() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.windowAsks...)
+}
 
 // originOf reads the origin of a URL as Telegram wants it told:
 // scheme://host, or scheme://host:port when the port is not the scheme's

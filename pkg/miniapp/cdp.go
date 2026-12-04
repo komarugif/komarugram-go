@@ -140,6 +140,15 @@ type cdp struct {
 	// belongs to and the context's id — to the frame and origin the
 	// browser told of it.
 	contexts map[string]cdpContext
+	// own is the page's own target id, which a popup names as its opener.
+	// A page's own target and the frames of its page are what a popup
+	// opened by it names; popups of the window's own are what the client
+	// is asked about, by the URL the target tells, and closed.
+	own string
+	// popups are the targets already asked of, and sessions the session
+	// each attached target was given, a popup closed on its own.
+	popups   map[string]bool
+	sessions map[string]string
 }
 
 // cdpContext is one execution context of the page: what an Event's Frame
@@ -170,7 +179,9 @@ func connectCDP(ctx context.Context, b *Bridge, url string, transport bool) (pro
 	if err != nil {
 		return nil, err
 	}
-	p := &cdp{bridge: b, frames: map[string]string{}, contexts: map[string]cdpContext{}}
+	p := &cdp{bridge: b, frames: map[string]string{}, contexts: map[string]cdpContext{}, popups: map[string]bool{}, sessions: map[string]string{}}
+	// The endpoint's own path names the page's target.
+	_, p.own, _ = strings.Cut(target, "/devtools/page/")
 	p.browserWS, _ = browserTarget(ctx, port)
 	p.rpc, err = dialRPC(ctx, target, false, p.event)
 	if err != nil {
@@ -182,7 +193,13 @@ func connectCDP(ctx context.Context, b *Bridge, url string, transport bool) (pro
 		method string
 		params map[string]any
 	}
-	steps := []step{{"Runtime.enable", nil}, {"Page.enable", nil}}
+	steps := []step{{"Runtime.enable", nil}, {"Page.enable", nil},
+		// The targets of the browser are watched for a popup the page
+		// asks for, as window.open builds one: the client is asked of
+		// its URL and the popup closed, as the WebView of Windows does
+		// of every new window the page asks for.
+		{"Target.setDiscoverTargets", map[string]any{"discover": true}},
+	}
 	if transport {
 		// A frame of the page in a process of its own is told of the
 		// binding and the shim on a session of its own, as it is
@@ -214,9 +231,9 @@ func (p *cdp) event(session, method string, params json.RawMessage) {
 	switch method {
 	case "Runtime.bindingCalled":
 		var call struct {
-			Name              string `json:"name"`
-			Payload           string `json:"payload"`
-			ExecutionContextID int64 `json:"executionContextId"`
+			Name               string `json:"name"`
+			Payload            string `json:"payload"`
+			ExecutionContextID int64  `json:"executionContextId"`
 		}
 		if json.Unmarshal(params, &call) != nil || call.Name != bindingName {
 			return
@@ -294,26 +311,83 @@ func (p *cdp) event(session, method string, params json.RawMessage) {
 		}
 	case "Target.attachedToTarget":
 		var attached struct {
-			SessionID string `json:"sessionId"`
-			Waiting   bool   `json:"waitingForDebugger"`
+			SessionID  string `json:"sessionId"`
+			Waiting    bool   `json:"waitingForDebugger"`
+			TargetInfo struct {
+				TargetID string `json:"targetId"`
+			} `json:"targetInfo"`
 		}
 		if json.Unmarshal(params, &attached) != nil {
 			return
 		}
+		p.mu.Lock()
+		if attached.TargetInfo.TargetID != "" {
+			p.sessions[attached.TargetInfo.TargetID] = attached.SessionID
+		}
+		p.mu.Unlock()
 		p.attach(attached.SessionID, attached.Waiting)
 	case "Target.detachedFromTarget":
 		var detached struct {
 			SessionID string `json:"sessionId"`
+			TargetID  string `json:"targetId"`
 		}
 		if json.Unmarshal(params, &detached) != nil {
 			return
 		}
 		p.mu.Lock()
+		delete(p.sessions, detached.TargetID)
 		for key, c := range p.contexts {
 			if c.session == detached.SessionID {
 				delete(p.contexts, key)
 			}
 		}
+		p.mu.Unlock()
+	case "Target.targetCreated", "Target.targetInfoChanged":
+		var info struct {
+			TargetInfo struct {
+				TargetID      string `json:"targetId"`
+				Type          string `json:"type"`
+				URL           string `json:"url"`
+				OpenerID      string `json:"openerId"`
+				OpenerFrameID string `json:"openerFrameId"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(params, &info) != nil {
+			return
+		}
+		t := info.TargetInfo
+		if t.Type != "page" || t.OpenerID == "" || t.URL == "" {
+			return
+		}
+		p.mu.Lock()
+		// The opener is the page itself, or a frame of it: a popup of
+		// the window's own page, not a window the user or the browser
+		// opened beside it.
+		ours := t.OpenerID == p.own
+		if !ours {
+			_, ours = p.frames[t.OpenerFrameID]
+		}
+		first := !p.popups[t.TargetID]
+		if first {
+			p.popups[t.TargetID] = true
+		}
+		p.mu.Unlock()
+		if !ours || !first {
+			return
+		}
+		if t.URL != "about:blank" {
+			p.bridge.windowAsk(t.URL)
+		}
+		go p.closeTarget(t.TargetID)
+	case "Target.targetDestroyed":
+		var destroyed struct {
+			TargetID string `json:"targetId"`
+		}
+		if json.Unmarshal(params, &destroyed) != nil {
+			return
+		}
+		p.mu.Lock()
+		delete(p.popups, destroyed.TargetID)
 		p.mu.Unlock()
 	}
 }
@@ -346,6 +420,36 @@ func (p *cdp) attach(session string, waiting bool) {
 			_, _ = p.rpc.callIn(ctx, session, c.method, c.params)
 		}
 	}()
+}
+
+// closeTarget closes a popup the page asked to have opened. Which session
+// takes the command differs by browser: the popup's own, when it was
+// attached; the page's; and some take it on the browser's own endpoint
+// alone — each is tried until one closes it. On a goroutine of its own:
+// the connection's reading loop must not wait for the answer.
+func (p *cdp) closeTarget(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p.mu.Lock()
+	session := p.sessions[id]
+	p.mu.Unlock()
+	if session != "" {
+		if _, err := p.rpc.callIn(ctx, session, "Target.closeTarget", map[string]any{"targetId": id}); err == nil {
+			return
+		}
+	}
+	if _, err := p.rpc.call(ctx, "Target.closeTarget", map[string]any{"targetId": id}); err == nil {
+		return
+	}
+	if p.browserWS == "" {
+		return
+	}
+	conn, err := dialRPC(ctx, p.browserWS, false, nil)
+	if err != nil {
+		return
+	}
+	defer conn.close()
+	_ = conn.send(ctx, "Target.closeTarget", map[string]any{"targetId": id})
 }
 
 func (p *cdp) eval(ctx context.Context, expression string, value bool) (string, error) {

@@ -230,9 +230,13 @@ type bidi struct {
 
 	// mu guards contexts: the URLs the browsing contexts of the page —
 	// the page and the frames it embeds — were last opened on. A context
-	// is what an Event's Frame names.
+	// is what an Event's Frame names. popups are the contexts the page
+	// asked to have opened in a new window, as window.open builds one:
+	// the client is asked of the URL each starts on, and the popup is
+	// closed, as the WebView of Windows does of every new window.
 	mu       sync.Mutex
 	contexts map[string]string
+	popups   map[string]bool
 }
 
 // connectBiDi waits for the BiDi endpoint, starts a session, installs the
@@ -242,7 +246,7 @@ func connectBiDi(ctx context.Context, b *Bridge, url string, transport bool) (pr
 	if err != nil {
 		return nil, err
 	}
-	p := &bidi{bridge: b, contexts: map[string]string{}}
+	p := &bidi{bridge: b, contexts: map[string]string{}, popups: map[string]bool{}}
 	p.rpc, err = dialRPC(ctx, "ws://127.0.0.1:"+port+"/session", true, p.event)
 	if err != nil {
 		return nil, fmt.Errorf("connect to Firefox: %w", err)
@@ -290,21 +294,62 @@ func (p *bidi) event(session, method string, params json.RawMessage) {
 		var context struct {
 			Context string `json:"context"`
 			URL     string `json:"url"`
+			// Parent tells a frame of the page; a top-level context
+			// has none. OriginalOpener is what a window the page
+			// asked for names the context that opened it.
+			Parent         *string `json:"parent"`
+			OriginalOpener *string `json:"originalOpener"`
 		}
-		if json.Unmarshal(params, &context) != nil || context.Context == "" || context.URL == "" {
+		if json.Unmarshal(params, &context) != nil || context.Context == "" {
 			return
 		}
 		p.mu.Lock()
-		p.contexts[context.Context] = context.URL
+		popup := p.popups[context.Context]
+		// A window the page asked to have opened starts on about:blank
+		// and tells its URL as its navigation starts; a context of no
+		// page — as the new tab of the window it is opened in — is
+		// left alone.
+		if !popup && method == "browsingContext.contextCreated" &&
+			context.Parent == nil && context.OriginalOpener != nil && *context.OriginalOpener != "" &&
+			context.Context != p.context {
+			p.popups[context.Context] = true
+			popup = true
+		}
+		// The URL is asked of the client once, by the first one that is
+		// a page's own rather than the blank the window starts on, and
+		// the popup is closed with it.
+		if popup && context.URL != "" && context.URL != "about:blank" {
+			delete(p.popups, context.Context)
+		} else if context.URL != "" {
+			p.contexts[context.Context] = context.URL
+		}
 		top := context.Context == p.context
 		p.mu.Unlock()
+		if popup {
+			if context.URL != "" && context.URL != "about:blank" {
+				p.popupAsk(context.Context, context.URL)
+			}
+			return
+		}
 		// Where the page's main frame started to move is what the client
 		// catches a login link by, the sooner the better: the page it
 		// moved from has not loaded the link's own page yet.
-		if top && method == "browsingContext.navigationStarted" {
+		if top && method == "browsingContext.navigationStarted" && context.URL != "" {
 			p.bridge.navigated(context.URL)
 		}
 	}
+}
+
+// popupAsk tells the client of the URL a popup the page asked to have
+// opened starts on, and closes the popup, on a goroutine of its own: the
+// connection's reading loop must not wait for the answer.
+func (p *bidi) popupAsk(id, url string) {
+	p.bridge.windowAsk(url)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = p.rpc.call(ctx, "browsingContext.close", map[string]any{"context": id})
+	}()
 }
 
 // sessionTimeout is how long Firefox has to answer session.new, which it does
