@@ -217,6 +217,6 @@ var AACDec = Module{
 var GramWallet = Module{
 	Name:   "gramwallet",
 	Env:    "KOMARUGRAM_WALLET_WASM",
-	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/39622cfc3ee4eba158253111f93066692ac2a689/dist/gram_wallet_wasm.wasm.zst",
-	SHA256: "3975ef85a6487956fbdc1da9531a3308edec9d7804d3df1b6fdcf02efb69ba0e",
+	URL:    "https://raw.githubusercontent.com/komarugif/gram-wallet-wasm/0889703020c8cd210bbc4dfe11968e47786f5583/dist/gram_wallet_wasm.wasm.zst",
+	SHA256: "7d4bc3880a495806a80b34406ec5e71545287884b36ad2092026ef549b8d059b",
 }

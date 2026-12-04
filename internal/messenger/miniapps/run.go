@@ -19,9 +19,11 @@ type run struct {
 	queryID int64
 	theme   string
 	seen    int
-	// seenNav is how many of the page's navigations were looked at, and
-	// lastURL the page before the one it moved to on a login link.
+	// seenNav is how many of the page's navigations were looked at,
+	// seenAsk how many of its new-window asks, and lastURL the page
+	// before the one it moved to on a login link.
 	seenNav int
+	seenAsk int
 	lastURL string
 	// authMu holds authing: one login is asked of the user at a time.
 	authMu  sync.Mutex
@@ -52,6 +54,7 @@ func (a *run) loop() {
 				return
 			}
 			a.navigated()
+			a.windowAsks()
 			events := a.app.Events()
 			for ; a.seen < len(events); a.seen++ {
 				if a.handle(events[a.seen]) {
@@ -66,8 +69,8 @@ func (a *run) loop() {
 }
 
 // navigated looks at where the page moved, for a login link of
-// oauth.telegram.org: the widget's own way when the page cannot reach the
-// client.
+// oauth.telegram.org — the widget's own way when the page cannot reach
+// the client — and for a dApp's TON Connect link.
 func (a *run) navigated() {
 	urls := a.app.Navigations()
 	for ; a.seenNav < len(urls); a.seenNav++ {
@@ -75,7 +78,27 @@ func (a *run) navigated() {
 			a.oauthLink(link, a.lastURL)
 			continue
 		}
+		if link, ret, ok := walletConnectLinkOf(urls[a.seenNav]); ok {
+			a.walletConnect(link, ret)
+			continue
+		}
 		a.lastURL = urls[a.seenNav]
+	}
+}
+
+// windowAsks looks at what the page asked to have opened in a new window:
+// a dApp's connect is served, anything else is asked of the user, the
+// link the window's own question is for.
+func (a *run) windowAsks() {
+	urls := a.app.WindowAsks()
+	for ; a.seenAsk < len(urls); a.seenAsk++ {
+		if connect, ret, ok := walletConnectLinkOf(urls[a.seenAsk]); ok {
+			a.walletConnect(connect, ret)
+			continue
+		}
+		if a.r.hooks.Link != nil {
+			a.r.hooks.Link(urls[a.seenAsk])
+		}
 	}
 }
 
@@ -115,12 +138,22 @@ func (a *run) handle(e miniapp.Event) (done bool) {
 	case "web_app_request_theme":
 		a.send("theme_changed", `{"theme_params":`+a.theme+`}`)
 	case "web_app_open_link":
-		if link := str("url"); link != "" && a.r.hooks.Link != nil {
-			a.r.hooks.Link(link)
+		if link := str("url"); link != "" {
+			// A dApp's connect link is served, not asked about.
+			if connect, ret, ok := walletConnectLinkOf(link); ok {
+				a.walletConnect(connect, ret)
+			} else if a.r.hooks.Link != nil {
+				a.r.hooks.Link(link)
+			}
 		}
 	case "web_app_open_tg_link":
-		if path := str("path_full"); path != "" && a.r.hooks.Link != nil {
-			a.r.hooks.Link("https://t.me" + path)
+		if path := str("path_full"); path != "" {
+			link := "https://t.me" + path
+			if connect, ret, ok := walletConnectLinkOf(link); ok {
+				a.walletConnect(connect, ret)
+			} else if a.r.hooks.Link != nil {
+				a.r.hooks.Link(link)
+			}
 		}
 	case "web_app_data_send":
 		// A keyboard button's app hands its data to the bot and is done.

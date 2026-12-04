@@ -52,6 +52,9 @@ type App interface {
 	// Navigations are the URLs the page's main frame has been opened on,
 	// newest last.
 	Navigations() []string
+	// WindowAsks are the URLs the page asked to have opened in a new
+	// window, newest last: a link the client decides about, not the page.
+	WindowAsks() []string
 	// Navigate opens the page's main frame on url, in the same window.
 	Navigate(ctx context.Context, url string) error
 	Eval(ctx context.Context, expression string) (string, error)
@@ -74,6 +77,29 @@ type Hooks struct {
 	// Login tells how a login the user was asked about ended: the site is
 	// logged in, or err says why it is not.
 	Login func(site string, err error)
+	// ConnectWallet asks the user to connect the wallet to a dApp the
+	// page asked for, with what the server learned of it; answer is called
+	// once with the user's decision, its password empty on refusal.
+	ConnectWallet func(ask WalletConnect, answer func(WalletConnectAnswer))
+	// Connected tells how a wallet connect the user was asked about ended:
+	// the dApp is connected, or err says why it is not.
+	Connected func(dapp string, err error)
+}
+
+// WalletConnect is a dApp the page asks to connect the wallet to, with
+// what the user is asked to confirm.
+type WalletConnect struct {
+	model.WalletConnectPrompt
+	// Ret is where to return the page when the connect is done; empty
+	// leaves the page where it is.
+	Ret string
+}
+
+// WalletConnectAnswer is the user's decision about a WalletConnect.
+type WalletConnectAnswer struct {
+	Allow bool
+	// Password unlocks the wallet's phrase; empty refuses the connect.
+	Password []byte
 }
 
 // AuthorizeRequest is a login to a site or an app that the user is asked to
@@ -110,8 +136,10 @@ type Launch struct {
 // Runner opens Mini Apps and keeps the ones running.
 type Runner struct {
 	store model.WebViewStore
-	// auth logs the user into sites the pages ask, when the store can.
+	// auth logs the user into sites the pages ask, when the store can;
+	// connect connects the wallet to dApps the pages ask, when it can.
 	auth    model.URLAuthStore
+	connect model.WalletConnectStore
 	hooks   Hooks
 	storage func() miniapp.Storage
 	root    string
@@ -145,6 +173,9 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 	}
 	if auth, ok := store.(model.URLAuthStore); ok {
 		r.auth = auth
+	}
+	if connect, ok := store.(model.WalletConnectStore); ok {
+		r.connect = connect
 	}
 	return r
 }

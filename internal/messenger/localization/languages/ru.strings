@@ -2474,6 +2474,15 @@
 "visibility.calm_paid" = "Платные стикеры и эмодзи в панели, которые нельзя отправить";
 "visibility.calm_read" = "Галочки доставки и прочтения сообщений";
 
+"wallet.connect" = "Подключить";
+"wallet.connect_address" = "Кошелёк";
+"wallet.connect_failed" = "Не удалось подключить {dapp}";
+"wallet.connect_need_password" = "Введите пароль аккаунта, чтобы подключить.";
+"wallet.connect_password" = "Пароль аккаунта";
+"wallet.connect_proof" = "Приложение также просит кошелёк подтвердить владение адресом.";
+"wallet.connect_success" = "{dapp} теперь подключён к вашему кошельку.";
+"wallet.connect_text" = "{dapp} на {domain} просит подключить ваш кошелёк.";
+"wallet.connect_title" = "Подключение кошелька";
 "wallet.about_fees_text#one" = "Первый перевод за день без комиссии, остальные почти ничего не стоят.";
 "wallet.about_fees_text#few" = "Первые {count} перевода за день без комиссии, остальные почти ничего не стоят.";
 "wallet.about_fees_text#many" = "Первые {count} переводов за день без комиссии, остальные почти ничего не стоят.";

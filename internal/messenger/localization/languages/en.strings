@@ -2369,6 +2369,15 @@
 "visibility.calm_paid" = "Paid stickers and emoji you can't send, in the panel";
 "visibility.calm_read" = "Delivery and read checks of messages";
 
+"wallet.connect" = "Connect";
+"wallet.connect_address" = "Wallet";
+"wallet.connect_failed" = "Could not connect {dapp}";
+"wallet.connect_need_password" = "Enter the account password to connect.";
+"wallet.connect_password" = "Account password";
+"wallet.connect_proof" = "The app also asks the wallet to prove it owns the address.";
+"wallet.connect_success" = "{dapp} is now connected to your wallet.";
+"wallet.connect_text" = "{dapp} at {domain} asks to connect your wallet.";
+"wallet.connect_title" = "Connect Wallet";
 "wallet.about_fees_text#one" = "First {count} transfer each day is free, the rest cost almost nothing.";
 "wallet.about_fees_text#other" = "First {count} transfers each day are free, the rest cost almost nothing.";
 "wallet.add_funds" = "Add Funds";

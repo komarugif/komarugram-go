@@ -14,6 +14,13 @@ import (
 	"komarugram/pkg/miniapp"
 )
 
+// walletConnectEnd is how a connect the user was asked about ended:
+// the dApp, and the error of one that did not.
+type walletConnectEnd struct {
+	dapp string
+	err  error
+}
+
 type fakeStore struct {
 	mu       sync.Mutex
 	requests []model.WebViewRequest
@@ -30,6 +37,13 @@ type fakeStore struct {
 	authAnswer   model.URLAuth
 	acceptAnswer model.URLAuth
 	authErr      error
+	// What the store answers a connect with, and what it was asked: the
+	// link of the session, and the password the answer carried.
+	connectMu      sync.Mutex
+	connectAsked   []model.WalletConnectLink
+	connectAnswers []string
+	connectPrompt  model.WalletConnectPrompt
+	connectErr     error
 }
 
 type authCall struct {
@@ -75,6 +89,39 @@ func (s *fakeStore) AcceptURLAuth(_ context.Context, url string, write, phone bo
 	return s.acceptAnswer, s.authErr
 }
 
+// WalletConnectSession implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectSession(ctx context.Context, link model.WalletConnectLink) (model.WalletConnectPrompt, error) {
+	select {
+	case <-ctx.Done():
+		return model.WalletConnectPrompt{}, ctx.Err()
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.connectMu.Lock()
+	s.connectAsked = append(s.connectAsked, link)
+	prompt, err := s.connectPrompt, s.connectErr
+	s.connectMu.Unlock()
+	if err == nil {
+		// The connect asks for a proof when its link carried one, as the
+		// store's own answer does.
+		prompt.Proof = link.ProofPayload != ""
+		prompt.State = link
+	}
+	return prompt, err
+}
+
+// WalletConnectAnswer implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
+	s.connectAnswers = append(s.connectAnswers, string(password))
+	return nil
+}
+
 func (s *fakeStore) DeclineURLAuth(_ context.Context, url string) error {
 	s.authMu.Lock()
 	defer s.authMu.Unlock()
@@ -92,6 +139,7 @@ type fakeApp struct {
 	// the ones the client opened it on. homepage is the page's origin.
 	sentTo   []string
 	navs     []string
+	asks     []string
 	movedTo  []string
 	homepage string
 	evals    []string
@@ -126,6 +174,18 @@ func (a *fakeApp) Navigations() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]string(nil), a.navs...)
+}
+func (a *fakeApp) WindowAsks() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.asks...)
+}
+
+// ask notes that the page asked to have url opened in a new window.
+func (a *fakeApp) ask(url string) {
+	a.mu.Lock()
+	a.asks = append(a.asks, url)
+	a.mu.Unlock()
 }
 func (a *fakeApp) Navigate(_ context.Context, url string) error {
 	a.mu.Lock()
@@ -180,6 +240,11 @@ type harness struct {
 	auths  []AuthorizeRequest
 	reply  func(AuthorizeRequest, func(Answer)) // nil answers as the user would not
 	logins []loginDone
+	// connects are the dApp connects the user was asked to confirm,
+	// answered by connectReply; connected is how they ended.
+	connects        []WalletConnect
+	connectReply    func(WalletConnect, func(WalletConnectAnswer)) // nil answers as the user would not
+	walletConnected []walletConnectEnd
 }
 
 func newHarness(t *testing.T) *harness {
@@ -199,6 +264,20 @@ func newHarness(t *testing.T) *harness {
 		Login: func(site string, err error) {
 			h.mu.Lock()
 			h.logins = append(h.logins, loginDone{site: site, err: err})
+			h.mu.Unlock()
+		},
+		ConnectWallet: func(ask WalletConnect, answer func(WalletConnectAnswer)) {
+			h.mu.Lock()
+			h.connects = append(h.connects, ask)
+			reply := h.connectReply
+			h.mu.Unlock()
+			if reply != nil {
+				reply(ask, answer)
+			}
+		},
+		Connected: func(dapp string, err error) {
+			h.mu.Lock()
+			h.walletConnected = append(h.walletConnected, walletConnectEnd{dapp: dapp, err: err})
 			h.mu.Unlock()
 		},
 	}, func() miniapp.Storage { return miniapp.PerApp }, "/profiles")

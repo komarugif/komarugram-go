@@ -46,6 +46,14 @@ type webApps struct {
 	// that window, which closes with the account's own.
 	authOpen bool
 	authWin  *appwindow.Window
+	// connects and connected are the dApp connects the runner's goroutines
+	// ask the window to show on its next frame.
+	connects  []walletConnectAsk
+	connected []walletConnectDone
+	// connectOpen is whether a connect's confirmation window is open, and
+	// connectWin that window, which closes with the account's own.
+	connectOpen bool
+	connectWin  *appwindow.Window
 }
 
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
@@ -85,6 +93,18 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 		Login: func(site string, err error) {
 			w.mu.Lock()
 			w.logins = append(w.logins, loginDone{site: site, err: err})
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		ConnectWallet: func(ask miniapps.WalletConnect, answer func(miniapps.WalletConnectAnswer)) {
+			w.mu.Lock()
+			w.connects = append(w.connects, walletConnectAsk{ask: ask, answer: answer})
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Connected: func(dapp string, err error) {
+			w.mu.Lock()
+			w.connected = append(w.connected, walletConnectDone{dapp: dapp, err: err})
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
@@ -173,7 +193,9 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	}
 	w.mu.Lock()
 	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
+	connects, connected := w.connects, w.connected
 	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
+	w.connects, w.connected = nil, nil
 	w.mu.Unlock()
 	if failure != nil {
 		p.toast.Show(webAppErrorText(failure, l))
@@ -181,12 +203,34 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	for _, ask := range auths {
 		a.openAuthorize(gtx, ask)
 	}
+	for _, ask := range connects {
+		a.openWalletConnect(gtx, ask)
+	}
+	for _, done := range connected {
+		p.walletConnectToast(done, l)
+	}
 	for _, done := range logins {
 		p.loginToast(done, l)
 	}
 	for _, link := range links {
 		p.askLink(link)
 	}
+}
+
+// walletConnectToast tells how a wallet connect the user was asked about
+// ended: the dApp is connected, or why it is not.
+func (p *chatPage) walletConnectToast(done walletConnectDone, l localization.Catalog) {
+	if done.err != nil {
+		text := l.Format("wallet.connect_failed", map[string]string{"dapp": done.dapp})
+		if done.dapp == "" {
+			text = webAppErrorText(done.err, l)
+		} else {
+			text += ": " + mediaErrorText(done.err)
+		}
+		p.toast.Show(text)
+		return
+	}
+	p.toast.Show(l.Format("wallet.connect_success", map[string]string{"dapp": done.dapp}))
 }
 
 // loginToast tells how a login the user was asked about ended.
@@ -208,12 +252,16 @@ func (a *App) closeMiniApps() {
 		return
 	}
 	// A login's window is the account's own too, and is not to be left
-	// asking of a window that is gone.
+	// asking of a window that is gone; so is a connect's.
 	a.mini.mu.Lock()
 	authWin := a.mini.authWin
+	connectWin := a.mini.connectWin
 	a.mini.mu.Unlock()
 	if authWin != nil {
 		authWin.PerformLater(system.ActionClose)
+	}
+	if connectWin != nil {
+		connectWin.PerformLater(system.ActionClose)
 	}
 	a.mini.runner.Close()
 }

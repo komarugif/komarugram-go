@@ -23,9 +23,9 @@ type Identity struct {
 	Device  telegram.DeviceConfig
 }
 
-// tdesktopVersion is the version of Telegram Desktop the client introduces
+// TDesktopVersion is the version of Telegram Desktop the client introduces
 // itself as.
-const tdesktopVersion = "7.2.9"
+const TDesktopVersion = "7.2.9"
 
 // TDesktop is the official Telegram Desktop on this computer, as version
 // 7.2.9 introduces itself (Telegram/SourceFiles/mtproto/session_private.cpp,
@@ -44,7 +44,7 @@ func TDesktop() Identity {
 		Device: telegram.DeviceConfig{
 			DeviceModel:    deviceinfo.Model(),
 			SystemVersion:  deviceinfo.System(),
-			AppVersion:     appVersion(tdesktopVersion, runtime.GOOS, runtime.GOARCH, flatpak == nil, snap),
+			AppVersion:     appVersion(TDesktopVersion, runtime.GOOS, runtime.GOARCH, flatpak == nil, snap),
 			SystemLangCode: "ru-RU",
 			LangPack:       "tdesktop",
 			LangCode:       "ru",
