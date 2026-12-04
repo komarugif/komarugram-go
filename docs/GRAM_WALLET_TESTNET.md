@@ -2,10 +2,10 @@
 
 ## Checking mainnet transfers on Telegram
 
-The messenger ships with the send-and-preview module. Use a funded Telegram
-Wallet with an exportable backup. A first transfer can deploy the contract of
-a funded, uninitialized wallet. Open **Send Grams** in Money and enter a TON
-address, or open **Send Grams** from the attachment menu of an eligible
+The messenger downloads the send-and-preview module when it first needs it.
+Use a funded Telegram Wallet with an exportable backup. A first transfer can
+deploy the contract of a funded, uninitialized wallet. Open **Send Grams**
+in Money and enter a TON address, or use the attachment menu of an eligible
 private chat to use the recipient address supplied by Telegram.
 
 The quote shows the amount, estimated network fee and total before
@@ -96,23 +96,17 @@ reaches Toncenter before running the balance check.
 
 ## Rebuild and verify the wallet module
 
-The bundled module builds from [gram-wallet-wasm][wasm] at
-`82f3a994d1809f99596c33345a7a35eb4beb927b`. Apply the local patch for fee
-previews and paired transfers and build the module with the pinned Rust
-toolchain. The uncompressed module's SHA-256 is
-`c75a508e438c27c6b7960b6fc2ab531e8b2ce6145d222771faa475df5935da12`.
+The client downloads the compressed module from the [pinned gram-wallet-wasm
+commit][wasm], checks its SHA-256, and caches the compressed build locally.
+To rebuild it, check out that commit and follow the build instructions in
+its README. `KOMARUGRAM_WALLET_WASM` can point at a development build.
+
+Run the integration tests with an empty module cache to check the pinned
+download as well as both transfer paths.
 
 ```bash
-cd /workspace/gram-wallet-wasm
-git apply /workspace/komarugram-go/internal/messenger/wallet/gram-wallet-testnet-fees.patch
-rustup target add wasm32-wasip1
-cargo build --locked --release --target wasm32-wasip1
-
-cd /workspace/komarugram-go
-zstd --ultra -22 -f /workspace/gram-wallet-wasm/target/wasm32-wasip1/release/gram_wallet_wasm.wasm \
-  -o internal/messenger/wasmmodule/gram_wallet_wasm.wasm.zst
-go test -mod=readonly -count=1 -v \
-  -run '^TestEngine(ChatTransferUsesTelegramSubmission|SignsAndResolvesTestnetSend)$' \
+KOMARUGRAM_WALLET_WASM= go test -mod=readonly -count=1 -v \
+  -run '^Test(EngineChatTransferUsesTelegramSubmission|EngineSignsAndResolvesTestnetSend|WalletRecoveryIdentity)$' \
   ./internal/messenger/wallet
 ```
 
@@ -171,4 +165,4 @@ or already has a send record, run
 `bash "$wallet_dir/run.sh" resolve` before considering another submission.
 A provider acknowledgment is distinct from an on-chain confirmation.
 
-[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/feat/testnet-send
+[wasm]: https://github.com/komarugif/gram-wallet-wasm/tree/39622cfc3ee4eba158253111f93066692ac2a689

@@ -75,7 +75,7 @@ func checkTelegramTransfer(t *testing.T, gasless bool) {
 	}
 	defer engine.Close(context.Background())
 	if !engine.SupportsChatTransfers() || !engine.SupportsGaslessTransfers() {
-		t.Fatal("the bundled wallet engine must support both transfer modes and fee previews")
+		t.Fatal("the pinned wallet engine must support both transfer modes and fee previews")
 	}
 	address, signing, err := engine.recoveryIdentity(ctx, []byte(recoveryVector), false)
 	if err != nil {
