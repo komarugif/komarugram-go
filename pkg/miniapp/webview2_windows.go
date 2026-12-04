@@ -273,6 +273,17 @@ type iCoreWebView2WebMessageReceivedEventArgs struct {
 	vtbl *iCoreWebView2WebMessageReceivedEventArgsVtbl
 }
 
+// iCoreWebView2SourceChangedEventArgs tells where the page moved.
+type iCoreWebView2SourceChangedEventArgs struct {
+	vtbl *iCoreWebView2SourceChangedEventArgsVtbl
+}
+
+type iCoreWebView2SourceChangedEventArgsVtbl struct {
+	iUnknownVtbl
+	GetIsNewDocument uintptr
+	GetNewUri        uintptr
+}
+
 type comHandlerVtbl struct {
 	iUnknownVtbl
 	Invoke uintptr
@@ -299,6 +310,11 @@ type wv2TitleHandler struct {
 }
 
 type wv2CloseHandler struct {
+	vtbl *comHandlerVtbl
+	p    *wv2Proto
+}
+
+type wv2SrcHandler struct {
 	vtbl *comHandlerVtbl
 	p    *wv2Proto
 }
@@ -351,6 +367,14 @@ var (
 		},
 		Invoke: syscall.NewCallback(wv2CloseInvoke),
 	}
+	wv2SrcHandlerVtbl = comHandlerVtbl{
+		iUnknownVtbl: iUnknownVtbl{
+			QueryInterface: syscall.NewCallback(wv2SrcQI),
+			AddRef:         syscall.NewCallback(wv2RefStub),
+			Release:        syscall.NewCallback(wv2RefStub),
+		},
+		Invoke: syscall.NewCallback(wv2SrcInvoke),
+	}
 )
 
 func wv2RefStub(_ uintptr) uintptr { return 1 }
@@ -390,6 +414,13 @@ func wv2CloseQI(this *wv2CloseHandler, _ uintptr, ppv *uintptr) uintptr {
 	return 0
 }
 
+func wv2SrcQI(this *wv2SrcHandler, _ uintptr, ppv *uintptr) uintptr {
+	if ppv != nil {
+		*ppv = uintptr(unsafe.Pointer(this))
+	}
+	return 0
+}
+
 func wv2EnvInvoke(this *wv2EnvHandler, hr uintptr, env *iCoreWebView2Environment) uintptr {
 	this.p.onEnvironmentCreated(hr, env)
 	return 0
@@ -414,6 +445,11 @@ func wv2CloseInvoke(this *wv2CloseHandler, _ *iCoreWebView2, _ uintptr) uintptr 
 	if this.p.hwnd != 0 {
 		_, _, _ = procPostMessageW.Call(this.p.hwnd, wmClose, 0, 0)
 	}
+	return 0
+}
+
+func wv2SrcInvoke(this *wv2SrcHandler, _ *iCoreWebView2, args *iCoreWebView2SourceChangedEventArgs) uintptr {
+	this.p.onSourceChanged(args)
 	return 0
 }
 
@@ -477,6 +513,9 @@ type wv2Proto struct {
 	url        string
 	telegram   bool
 	profileKey string
+	// srcMu guards source, where the page last was.
+	srcMu  sync.Mutex
+	source string
 
 	hwnd       uintptr
 	browserPID uint32
@@ -492,6 +531,7 @@ type wv2Proto struct {
 	msgHandler   wv2MsgHandler
 	titleHandler wv2TitleHandler
 	closeHandler wv2CloseHandler
+	srcHandler   wv2SrcHandler
 
 	queueMu sync.Mutex
 	queue   []func()
@@ -502,7 +542,7 @@ type wv2Proto struct {
 	evals   map[int64]chan string
 }
 
-func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, telegram bool) (*Bridge, error) {
+func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, transport bool) (*Bridge, error) {
 	dllPath := webView2DLLPath(chosen.ref)
 	if dllPath == "" {
 		return nil, fmt.Errorf("Edge WebView2 runtime DLL not found beside %s", chosen.ref)
@@ -538,7 +578,7 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 	p := &wv2Proto{
 		bridge:     bridge,
 		url:        url,
-		telegram:   telegram,
+		telegram:   transport,
 		profileKey: profKey,
 		ready:      make(chan error, 1),
 		evals:      map[int64]chan string{},
@@ -548,6 +588,8 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 	p.msgHandler = wv2MsgHandler{vtbl: &wv2MsgHandlerVtbl, p: p}
 	p.titleHandler = wv2TitleHandler{vtbl: &wv2TitleHandlerVtbl, p: p}
 	p.closeHandler = wv2CloseHandler{vtbl: &wv2CloseHandlerVtbl, p: p}
+	p.srcHandler = wv2SrcHandler{vtbl: &wv2SrcHandlerVtbl, p: p}
+	p.source = url
 	bridge.proto = p
 
 	go p.runThread(dllPath, dir, page)
@@ -737,6 +779,12 @@ func (p *wv2Proto) onControllerCreated(hr uintptr, ctrl *iCoreWebView2Controller
 		uintptr(unsafe.Pointer(&token)),
 	)
 	_, _, _ = syscall.SyscallN(
+		view.vtbl.AddSourceChanged,
+		uintptr(unsafe.Pointer(view)),
+		uintptr(unsafe.Pointer(&p.srcHandler)),
+		uintptr(unsafe.Pointer(&token)),
+	)
+	_, _, _ = syscall.SyscallN(
 		view.vtbl.AddDocumentTitleChanged,
 		uintptr(unsafe.Pointer(view)),
 		uintptr(unsafe.Pointer(&p.titleHandler)),
@@ -811,7 +859,41 @@ func (p *wv2Proto) onWebMessage(args *iCoreWebView2WebMessageReceivedEventArgs) 
 			return
 		}
 	}
-	p.bridge.message(msg)
+	p.bridge.message(msg, wv2Frame, p.currentOrigin())
+}
+
+// wv2Frame names the one frame the WebView2 bridge speaks with: the page's
+// own, the only one its scripts are run in.
+const wv2Frame = "page"
+
+// onSourceChanged notes where the page moved, which is the origin of its
+// messages, and what the client catches a login link with.
+func (p *wv2Proto) onSourceChanged(args *iCoreWebView2SourceChangedEventArgs) {
+	if args == nil {
+		return
+	}
+	var ptr *uint16
+	r, _, _ := syscall.SyscallN(
+		args.vtbl.GetNewUri,
+		uintptr(unsafe.Pointer(args)),
+		uintptr(unsafe.Pointer(&ptr)),
+	)
+	if int32(r) < 0 || ptr == nil {
+		return
+	}
+	uri := windows.UTF16PtrToString(ptr)
+	_, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
+	p.srcMu.Lock()
+	p.source = uri
+	p.srcMu.Unlock()
+	p.bridge.navigated(uri)
+}
+
+// currentOrigin is the origin of the page's own frame, as it last moved.
+func (p *wv2Proto) currentOrigin() string {
+	p.srcMu.Lock()
+	defer p.srcMu.Unlock()
+	return originOf(p.source)
 }
 
 func (p *wv2Proto) onTitleChanged(sender *iCoreWebView2) {
@@ -936,6 +1018,63 @@ func (p *wv2Proto) dpi() int {
 		return 96
 	}
 	return int(d)
+}
+
+// evalIn runs an expression in the frame an Event's Frame names, which for
+// WebView2 is the page's own — the only one its scripts run in.
+func (p *wv2Proto) evalIn(ctx context.Context, frame, expression string) error {
+	if frame != wv2Frame {
+		return fmt.Errorf("the frame that asked is gone")
+	}
+	_, err := p.eval(ctx, expression, false)
+	return err
+}
+
+// frameOrigin reports the origin of the frame an Event's Frame names, and
+// whether the page is still there to be told.
+func (p *wv2Proto) frameOrigin(frame string) (string, bool) {
+	if frame != wv2Frame {
+		return "", false
+	}
+	origin := p.currentOrigin()
+	return origin, origin != ""
+}
+
+// pageOrigin is the origin of the page's own frame.
+func (p *wv2Proto) pageOrigin() string { return p.currentOrigin() }
+
+// navigate opens the page on url, in the same window.
+func (p *wv2Proto) navigate(ctx context.Context, url string) error {
+	done := make(chan error, 1)
+	if !p.post(func() {
+		if p.view == nil {
+			done <- fmt.Errorf("WebView2 is closed")
+			return
+		}
+		wide, err := windows.UTF16PtrFromString(url)
+		if err != nil {
+			done <- err
+			return
+		}
+		r, _, _ := syscall.SyscallN(
+			p.view.vtbl.Navigate,
+			uintptr(unsafe.Pointer(p.view)),
+			uintptr(unsafe.Pointer(wide)),
+		)
+		if int32(r) < 0 {
+			done <- fmt.Errorf("WebView2 Navigate failed: 0x%08x", uint32(r))
+			return
+		}
+		done <- nil
+	}) {
+		return fmt.Errorf("WebView2 is closed")
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (p *wv2Proto) eval(ctx context.Context, expression string, value bool) (string, error) {

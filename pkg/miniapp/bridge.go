@@ -318,7 +318,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	}
 
 	if chosen.engine == engineWebView2 {
-		bridge, err := launchWebView2(ctx, chosen, url, dir, ephemeral, page, telegram)
+		bridge, err := launchWebView2(ctx, chosen, url, dir, ephemeral, page, transport)
 		if err != nil {
 			discard()
 			return nil, err
