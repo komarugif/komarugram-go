@@ -149,6 +149,8 @@ type chatInfo struct {
 	// walletCard is the view of the wallet card, over the info, opened by
 	// the balance pill; nil without one.
 	walletCard *profileCardView
+	// walletToast is drawn over the card's blur and can outlast the card.
+	walletToast toast
 	// pageBackdrop is the window's content under the info, recorded by
 	// the app, and infoBackdrop the info's own, recorded by Layout: what
 	// the wallet card view blurs behind the card.
@@ -339,6 +341,7 @@ func (p *chatInfo) Close() {
 	p.closeCollectible()
 	p.resetLinks()
 	p.walletCard = nil
+	p.walletToast.Hide()
 	p.balance.empty = false
 	p.renderer.stickers.stop()
 	p.emojiSet = nil
@@ -770,6 +773,7 @@ func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, an
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutCollectible(gtx, l)
 	p.layoutWalletCardView(gtx, l, animate)
+	p.walletToast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 	p.layoutArchive(gtx, l)
 	// The renderer's dialogs: a link's, a sticker set's, and the selection's
 	// forward, delete and snapshot. A snapshot is of the chat's look, as

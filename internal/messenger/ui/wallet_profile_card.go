@@ -496,7 +496,7 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 	// "Send Grams" goes: to this user's wallet.
 	sender := p.walletChatSender(v)
 	if key := v.send.update(gtx, sender != nil); key != "" {
-		p.modal.Toast(l.T(key))
+		p.walletToast.Show(l.T(key))
 	}
 	if v.sendButton.Clicked(gtx) && sender != nil {
 		v.send.openChat(context.Background(), p.invalidate, sender, p.chat.ID, v.data.name)
@@ -507,12 +507,12 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 	// code of the address shown under the card.
 	if (v.copy.Clicked(gtx) || v.copyAddress.Clicked(gtx)) && v.data.address != "" {
 		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(v.data.address))})
-		p.modal.Toast(l.T("info.copied"))
+		p.walletToast.Show(l.T("info.copied"))
 	}
 	if v.copyBalance.Clicked(gtx) {
 		major, minor := walletGrams(v.data.balance)
 		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(major + minor))})
-		p.modal.Toast(l.T("info.copied"))
+		p.walletToast.Show(l.T("info.copied"))
 	}
 	if v.receive.Clicked(gtx) && v.qr.code != nil {
 		v.qr.toggle(gtx.Now, !v.qr.shown)
@@ -520,7 +520,7 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 	}
 	if v.qr.copy.Clicked(gtx) {
 		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(v.qr.code.PNG()))})
-		p.modal.Toast(l.T("info.qr_copied"))
+		p.walletToast.Show(l.T("info.qr_copied"))
 	}
 	// The pill's patch, under the dim and the blur as tdesktop paints it:
 	// its background at its place, and the content lifted out of it while
