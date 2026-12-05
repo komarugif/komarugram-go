@@ -1144,6 +1144,12 @@
 "info.dc" = "Дата-центр фото профиля";
 "info.description" = "Описание";
 "info.link_copied" = "Ссылка скопирована.";
+"info.links_done" = "Сохранить порядок ссылок";
+"info.links_edit" = "Изменить порядок ссылок";
+"info.links_too_many#few" = "Извините, нельзя активировать больше {count} юзернеймов.";
+"info.links_too_many#many" = "Извините, нельзя активировать больше {count} юзернеймов.";
+"info.links_too_many#one" = "Извините, нельзя активировать больше {count} юзернейма.";
+"info.links_too_many#other" = "Извините, нельзя активировать больше {count} юзернеймов.";
 "info.messages#few" = "{count} сообщения ({cached} в локальном кэше)";
 "info.messages#many" = "{count} сообщений ({cached} в локальном кэше)";
 "info.messages#one" = "{count} сообщение ({cached} в локальном кэше)";

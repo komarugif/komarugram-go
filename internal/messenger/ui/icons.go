@@ -96,6 +96,8 @@ var (
 	iconLogOut        = wdk.RequireIconWidget(icons.ActionExitToApp)
 	iconUninstall     = wdk.RequireIconWidget(icons.ActionDeleteForever)
 	iconEdit          = wdk.RequireIconWidget(icons.EditorModeEdit)
+	iconLinkEdit      = wdk.RequireIconWidget(icons.ImageEdit)
+	iconLinkDone      = wdk.RequireIconWidget(icons.ActionDone)
 	iconReply         = wdk.RequireIconWidget(icons.ContentReply)
 	iconCopy          = wdk.RequireIconWidget(icons.ContentContentCopy)
 	iconLink          = wdk.RequireIconWidget(icons.ContentLink)

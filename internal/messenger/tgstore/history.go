@@ -1718,6 +1718,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			// The channel changed, and the profile kept of it is
+			// outdated: its links among what may have, which the
+			// offline answer would tell wrong.
+			if cache := s.historyCache(); cache != nil {
+				_ = cache.DeleteKey(ctx, profileKey(id))
+			}
 			go func() {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)

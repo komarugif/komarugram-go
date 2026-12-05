@@ -290,6 +290,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		listRequest:  listDefaultWidth,
 		windowLocked: services.WindowLocked,
 		visualLock:   newVisualLockView(services.Security, w.Invalidate),
+		dappSeen:     map[walletDappKey]bool{},
 	}
 	editor, _ := store.(model.ProfileEditor)
 	a.profile = newProfilePage(editor)

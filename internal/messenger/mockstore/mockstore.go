@@ -31,6 +31,9 @@ type Store struct {
 	// music is the playlist of the demo's account, as it changed it; nil
 	// until it does (ownMusicLocked).
 	music []model.MessageMedia
+	// usernames are the links of the demo's channels, as the account
+	// changed them; nil until it does (channelUsernames).
+	usernames map[int64][]model.Username
 	// archived are the messages the demo's saving of a chat brought.
 	archived map[int64]int
 	// downloads are the files downloaded in the demo.

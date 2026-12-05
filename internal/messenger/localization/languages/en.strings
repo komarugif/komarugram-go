@@ -1093,6 +1093,10 @@
 "info.dc" = "Profile photo's data center";
 "info.description" = "Description";
 "info.link_copied" = "Link copied to clipboard.";
+"info.links_done" = "Save the order of the links";
+"info.links_edit" = "Change the order of the links";
+"info.links_too_many#one" = "Sorry, you can't activate more than {count} username.";
+"info.links_too_many#other" = "Sorry, you can't activate more than {count} usernames.";
 "info.messages#one" = "{count} message ({cached} in the local cache)";
 "info.messages#other" = "{count} messages ({cached} in the local cache)";
 "info.messages_cached#one" = "{count} message in the local cache";

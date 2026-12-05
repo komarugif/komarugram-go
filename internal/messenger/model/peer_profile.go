@@ -4,14 +4,21 @@ package model
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
 // PeerProfile is what a chat's info shows over what Chat has, as Telegram
 // Desktop's profile: its cover, its usernames and a user's channel.
 type PeerProfile struct {
-	// Usernames are the chat's active usernames, in Telegram's order.
+	// Usernames are the chat's usernames, the active ones in Telegram's
+	// order first, the inactive ones after them; the inactive are seen only
+	// by whoever may change them, as the order of links to put right.
 	Usernames []Username
+	// ManageUsernames is set when the account may change the chat's
+	// usernames: the account itself, a channel it created, or one it
+	// administers with the right to change its info (ChatUsernameManager).
+	ManageUsernames bool
 	// Cover is the background behind the avatar and the name.
 	Cover ProfileCover
 	// Gifts are the unique gifts pinned to the top of the profile, at most
@@ -50,6 +57,9 @@ type Username struct {
 	// Collectible is set for a username bought on Fragment, which the
 	// owner cannot edit: CollectibleUsername tells about it.
 	Collectible bool
+	// Active is set for a username the chat is shown by now: one that is
+	// not is a collectible the owner has not activated yet.
+	Active bool
 }
 
 // ProfileCover is the background of a profile: the backdrop of the unique
@@ -93,6 +103,25 @@ type CollectibleUsername struct {
 	CryptoAmount   int64
 	// URL is the username's page on Fragment.
 	URL string
+}
+
+// ErrUsernamesTooMany is Telegram's refusal to activate another username:
+// MaxActiveUsernames is the most a chat may have active.
+var ErrUsernamesTooMany = errors.New("profile: too many usernames are active")
+
+// MaxActiveUsernames is how many usernames a chat may have active at once.
+const MaxActiveUsernames = 10
+
+// ChatUsernameManager changes the usernames of a chat whose info the
+// account may edit, as Telegram Desktop's Links order does: Fragment's
+// collectible usernames are the chat's links once they are activated.
+type ChatUsernameManager interface {
+	// ToggleChatUsername makes username of chat active or not, as
+	// channels.toggleUsername does.
+	ToggleChatUsername(ctx context.Context, chat int64, username string, active bool) error
+	// ReorderChatUsernames puts chat's active usernames in the order
+	// given, as channels.reorderUsernames does.
+	ReorderChatUsernames(ctx context.Context, chat int64, order []string) error
 }
 
 // PeerProfileSource tells the profiles of chats.

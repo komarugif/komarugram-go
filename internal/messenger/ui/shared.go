@@ -130,6 +130,9 @@ type chatInfo struct {
 	chips        map[string]*folderChip
 	plainNames   map[string]*widget.Clickable
 	collectible  *collectibleDialog
+	// links is the edit of the usernames' chips: the order of the links,
+	// which of them are active, for a channel the account may edit.
+	links linksEditor
 	// collectibleHint points to a lone collectible username.
 	collectibleHint collectibleHint
 	// own is the account's own profile, which shows the info as a page
@@ -182,6 +185,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	p.archiver, _ = source.(model.ChatArchiver)
 	p.collection, _ = source.(model.SharedCollectionSource)
 	p.profiles, _ = source.(model.PeerProfileSource)
+	p.links.manager, _ = source.(model.ChatUsernameManager)
 	p.chips = map[string]*folderChip{}
 	p.plainNames = map[string]*widget.Clickable{}
 	p.musicResults = make(chan musicResult, 4)
@@ -243,6 +247,7 @@ func (p *chatInfo) Open(c model.Chat) {
 	p.gift = nil
 	p.clearShared()
 	p.closeCollectible()
+	p.resetLinks()
 	p.renderer.stickers.stop()
 	p.emojiSet = nil
 	p.profile = model.PeerProfile{}
@@ -311,6 +316,7 @@ func (p *chatInfo) Close() {
 	p.messages = nil
 	p.clearShared()
 	p.closeCollectible()
+	p.resetLinks()
 	p.renderer.stickers.stop()
 	p.emojiSet = nil
 	if p.profileCancel != nil {
@@ -543,6 +549,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.drainProfile()
 	p.drainEmojiSet()
 	p.drainMusic()
+	p.updateLinks(gtx, l)
 	if p.problem != nil && p.problem != p.told {
 		p.modal.Toast(mediaErrorText(p.problem))
 	}
@@ -632,6 +639,11 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		open(ch.Chat)
 	}
 	for _, u := range p.profile.Usernames {
+		// While the links are edited, the chips tell the edit of their
+		// own clicks, not the collectible's dialog.
+		if p.links.editing || !u.Active {
+			continue
+		}
 		if c := p.chips[u.Name]; c != nil && u.Collectible && c.Clicked(gtx) {
 			p.openCollectible(u.Name)
 		}
@@ -1162,18 +1174,27 @@ func channelLine(ch model.PersonalChannel, l localization.Catalog) []model.TextR
 // as many as they take; a click tells about one. The usernames that are
 // not collectible follow them as text, a click copying one, but the one the
 // card above shows: with a collectible username put first, the user's own
-// is shown here.
+// is shown here. A link not activated is shown in the edit alone. The edit
+// of the links — the order and which of them are active — follows the
+// chips, of a channel whose info the account may change.
 func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if p.links.editing {
+		return p.layoutLinks(gtx, l)
+	}
 	var names, plain []string
 	main := p.chatUsername()
 	for _, u := range p.profile.Usernames {
+		if !u.Active {
+			continue
+		}
 		if u.Collectible {
 			names = append(names, u.Name)
 		} else if u.Name != main {
 			plain = append(plain, u.Name)
 		}
 	}
-	if len(names)+len(plain) == 0 {
+	edits := len(names)+len(plain) > 0 && p.linksShown()
+	if len(names)+len(plain) == 0 && !edits {
 		return layout.Dimensions{}
 	}
 	gap := gtx.Dp(8)
@@ -1222,9 +1243,24 @@ func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog
 		x += dims.Size.X + gap
 		line = max(line, dims.Size.Y)
 	}
+	if edits {
+		macro := op.Record(gtx.Ops)
+		dims := p.layoutLinkButton(gtx, l, false)
+		call := macro.Stop()
+		if x > 0 && x+dims.Size.X > width {
+			x, y = 0, y+line+gap
+			line = 0
+		}
+		offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return dims
+		})
+		x += dims.Size.X + gap
+		line = max(line, dims.Size.Y)
+	}
 	// A lone collectible name has the room beside it, where a hint
 	// written by hand points to it.
-	if len(names) == 1 && len(plain) == 0 {
+	if len(names) == 1 && len(plain) == 0 && !edits {
 		p.layoutCollectibleHint(gtx, l, x-gap, line, width)
 	}
 	return layout.Dimensions{Size: image.Pt(width, y+line+gtx.Dp(12))}
