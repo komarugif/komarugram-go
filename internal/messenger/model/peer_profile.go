@@ -29,9 +29,10 @@ type PeerProfile struct {
 	// supergroup's description: plain text, whose links and mentions
 	// PlainEntities finds.
 	About string
-	// WalletBalance is present only when Telegram publishes a wallet card.
-	// The value is in nanograms.
-	WalletBalance *uint64
+	// WalletCard is the wallet card Telegram publishes on a user's
+	// profile, as wallet.card tells: the balance the pill under the
+	// status shows, the address the card does. Nil without one.
+	WalletCard *WalletCard
 	// Phone is a user's phone number, its digits, where they let the
 	// account see it; empty otherwise.
 	Phone string
@@ -48,6 +49,13 @@ type PeerProfile struct {
 
 // MaxCoverGifts is how many pinned gifts the cover shows around the avatar.
 const MaxCoverGifts = 6
+
+// WalletCard is a user's wallet card, as Telegram publishes it on their
+// profile: its balance is in nanograms.
+type WalletCard struct {
+	Address string
+	Balance uint64
+}
 
 // Username is one of a chat's usernames, without "@".
 type Username struct {

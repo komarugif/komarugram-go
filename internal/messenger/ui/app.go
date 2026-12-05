@@ -1872,6 +1872,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.overlay.Layout(gtx)
 	if a.info != nil {
+		// The wallet card view blurs the window behind the info, as the
+		// menus do: the page's recording, to which the info adds its own.
+		a.info.pageBackdrop = menuBackdrop
 		infoGtx := overlayGtx
 		if a.viewer != nil && a.viewer.blocksInput() {
 			// Escape belongs to the viewer over the info dialog.

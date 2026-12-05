@@ -931,6 +931,25 @@ bug, a failed test or a wrong first guess at least once.
 - *Minimum constraints travel down.* `layout.W`/`E` keep `Min.Y`; a vertical
   `Flex` inside then stretches to it and puts its children at the top. Zero
   `gtx.Constraints.Min` before content that should take its own size.
+- *A Baseline-aligned `Flex` scatters its children under a tall `Min.Y`.*
+  The balance of the wallet card vanished from the profile's card view while
+  the Money section showed it fine. `layoutWalletBalance` is a horizontal
+  `Flex{Alignment: layout.Baseline}`; drawn under `layout.Exact`'s
+  `Min.Y` of the card, a plain `layout.Spacer` stretches to that height and
+  reports a baseline of 0, so the Flex's `maxBaseline` grows to it, and every
+  child is pushed down by `cross = maxBaseline - descent`, off the card's
+  clipped edge — laid out, emitted, and simply invisible, with no error and
+  no clipping hint. The same widget was fine on the Money page only because
+  the page's `gtx` carried `Min.Y == 0` there. A row of this kind must zero
+  `gtx.Constraints.Min` itself (`layoutWalletBalance` does), not rely on the
+  caller's context; when a shared widget shows in one place and not in
+  another, diff the constraints the two callers pass before anything else.
+- *A transform written with `Add` stays for the rest of the stream.* Only
+  `Push` returns a stack to pop: `op.Offset(at).Add(gtx.Ops)` in the wallet
+  card's lift shifted everything drawn after it — the dim, the blur and the
+  card itself — off to the side, while the code looked balanced. Use
+  `op.Offset(at).Push(gtx.Ops)` and pop it, and suspect a stray `Add` when
+  later layers of the same frame drift by a constant offset.
 - *Hit testing stops at the first area without `pointer.PassOp`.* A
   `Clickable` over a region hides it from handlers below, scroll included. An
   overlay that must see the wheel or drags over buttons goes on top with

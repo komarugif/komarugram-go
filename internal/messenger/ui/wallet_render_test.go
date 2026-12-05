@@ -228,23 +228,23 @@ func TestRenderWallet(t *testing.T) {
 			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
 			draw(h.context())
 			if shot.name == "leave" {
-				start := p.hover.position
+				start := p.card.hover.position
 				h.now = h.now.Add(50 * time.Millisecond)
 				h.render(out("hover-return"), draw)
-				if p.hover.position.X <= 0 || p.hover.position.X >= start.X {
-					t.Fatalf("card did not ease back from %v: got %v", start, p.hover.position)
+				if p.card.hover.position.X <= 0 || p.card.hover.position.X >= start.X {
+					t.Fatalf("card did not ease back from %v: got %v", start, p.card.hover.position)
 				}
 			}
 			h.now = h.now.Add(time.Second)
 			h.render(out("hover-"+shot.name), draw)
-			if shot.name == "left" && p.hover.position.X >= 0 || shot.name == "right" && p.hover.position.X <= 0 || shot.name == "leave" && p.hover.position.X != 0 {
-				t.Fatalf("%s: unexpected tilt %v", shot.name, p.hover.position)
+			if shot.name == "left" && p.card.hover.position.X >= 0 || shot.name == "right" && p.card.hover.position.X <= 0 || shot.name == "leave" && p.card.hover.position.X != 0 {
+				t.Fatalf("%s: unexpected tilt %v", shot.name, p.card.hover.position)
 			}
 		}
 		h.app.window.Motion.SetMode(powersave.ModeOff)
 		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(body)})
 		h.render(out("hover-still"), draw)
-		if p.hover.shine != 1 || p.hover.position != (f32.Point{}) {
+		if p.card.hover.shine != 1 || p.card.hover.position != (f32.Point{}) {
 			t.Fatal("hover with animations off should light the stationary card")
 		}
 		return

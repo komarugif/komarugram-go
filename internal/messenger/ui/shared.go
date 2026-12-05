@@ -133,6 +133,27 @@ type chatInfo struct {
 	// links is the edit of the usernames' chips: the order of the links,
 	// which of them are active, for a channel the account may edit.
 	links linksEditor
+	// balance is the pill of the wallet card the profile publishes, under
+	// the status: its balance, a click opening the card view (tdesktop's
+	// BalancePill). slot is the pill's place in the cover, as the last
+	// frame drew it; empty while the card view owns the pill's content.
+	balance struct {
+		pill  surface
+		slot  image.Rectangle
+		empty bool
+		// primary, secondary and fill are the colors the pill was drawn
+		// in, as the cover's were: the card view lifts the content out
+		// of the pill in the same ones, over the same background.
+		primary, secondary, fill token.MatColor
+	}
+	// walletCard is the view of the wallet card, over the info, opened by
+	// the balance pill; nil without one.
+	walletCard *profileCardView
+	// pageBackdrop is the window's content under the info, recorded by
+	// the app, and infoBackdrop the info's own, recorded by Layout: what
+	// the wallet card view blurs behind the card.
+	pageBackdrop *blurBackdrop
+	infoBackdrop op.CallOp
 	// collectibleHint points to a lone collectible username.
 	collectibleHint collectibleHint
 	// own is the account's own profile, which shows the info as a page
@@ -317,6 +338,8 @@ func (p *chatInfo) Close() {
 	p.clearShared()
 	p.closeCollectible()
 	p.resetLinks()
+	p.walletCard = nil
+	p.balance.empty = false
 	p.renderer.stickers.stop()
 	p.emojiSet = nil
 	if p.profileCancel != nil {
@@ -459,6 +482,8 @@ func (p *chatInfo) Layout(gtx layout.Context, l localization.Catalog, animate bo
 	// from there once it closes, rather than from their first pictures.
 	p.renderer.media.SetHolding(p.gift != nil)
 	viewport := gtx.Constraints.Max
+	// The dialog, recorded for the wallet card view's blur over it.
+	dialog := op.Record(gtx.Ops)
 	shown := p.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(640)), min(gtx.Constraints.Max.Y, gtx.Dp(740)))
 		gtx.Constraints = layout.Exact(size)
@@ -468,6 +493,8 @@ func (p *chatInfo) Layout(gtx layout.Context, l localization.Catalog, animate bo
 		}
 		return p.layoutBody(gtx, l, animate)
 	})
+	p.infoBackdrop = dialog.Stop()
+	p.infoBackdrop.Add(gtx.Ops)
 	// The dialog scales the cover after recording it.
 	if p.modal.visible < 1 {
 		p.avatar.scale *= modalEnterScale + (1-modalEnterScale)*p.modal.visible
@@ -514,12 +541,16 @@ func (p *chatInfo) LayoutPage(gtx layout.Context, l localization.Catalog, animat
 	// settings' do; what they show takes the column.
 	p.margin = (size.X - min(size.X, gtx.Dp(infoPageWidth))) / 2
 	gtx.Constraints = layout.Exact(size)
+	// The page, recorded for the wallet card view's blur over it.
+	page := op.Record(gtx.Ops)
 	func() {
 		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 		p.layoutGiftUnderlay(gtx, size, l, animate)
 	}()
-	p.renderer.media.SetHolding(false)
 	p.modal.toast.Layout(overlayGtx, image.Rectangle{Max: size})
+	p.infoBackdrop = page.Stop()
+	p.infoBackdrop.Add(gtx.Ops)
+	p.renderer.media.SetHolding(false)
 	p.layoutOverlays(overlayGtx, l, animate)
 	return layout.Dimensions{Size: size}
 }
@@ -638,10 +669,14 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.modal.Close()
 		open(ch.Chat)
 	}
+	if p.profile.WalletCard != nil && p.balance.pill.Clicked(gtx) {
+		p.openWalletCardView(gtx)
+	}
 	for _, u := range p.profile.Usernames {
 		// While the links are edited, the chips tell the edit of their
-		// own clicks, not the collectible's dialog.
-		if p.links.editing || !u.Active {
+		// own clicks, not the collectible's dialog. A link not activated
+		// tells about itself all the same, outlined as it is.
+		if p.links.editing || !u.Active && !u.Collectible {
 			continue
 		}
 		if c := p.chips[u.Name]; c != nil && u.Collectible && c.Clicked(gtx) {
@@ -668,7 +703,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.moreButton.Clicked(gtx) {
 		p.load(false)
 	}
-	return p.gift != nil || p.collectible != nil || p.msgs.dialog.modal.Shown() || p.renderer.link != "" || p.renderer.stickers.modal.Shown() || len(p.rendererModals()) > 0
+	return p.gift != nil || p.collectible != nil || p.walletCard != nil || p.msgs.dialog.modal.Shown() || p.renderer.link != "" || p.renderer.stickers.modal.Shown() || len(p.rendererModals()) > 0
 }
 
 // layoutBody draws the info, or a section of it, in the size it is given.
@@ -734,6 +769,7 @@ func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, an
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutCollectible(gtx, l)
+	p.layoutWalletCardView(gtx, l, animate)
 	p.layoutArchive(gtx, l)
 	// The renderer's dialogs: a link's, a sticker set's, and the selection's
 	// forward, delete and snapshot. A snapshot is of the chat's look, as
@@ -984,35 +1020,11 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 func (p *chatInfo) layoutSummary(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	music := p.profile.Music != nil && p.profile.Music.Media != nil
 	about := !p.editing() && p.aboutText() != ""
-	balance := !p.editing() && p.profile.WalletBalance != nil
-	if !music && p.profile.Channel == nil && !about && !balance {
+	if !music && p.profile.Channel == nil && !about {
 		return layout.Dimensions{}
 	}
 	content := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !balance {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Top: 10, Bottom: 10, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							side := gtx.Dp(20)
-							return exact(gtx, image.Pt(side, side), func(gtx layout.Context) layout.Dimensions {
-								return iconWallet(gtx, scheme(gtx).Primary.Color)
-							})
-						}),
-						layout.Rigid(layout.Spacer{Width: 10}.Layout),
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							whole, fraction := walletGrams(*p.profile.WalletBalance)
-							if p.hideWalletBalance != nil && p.hideWalletBalance() {
-								whole, fraction = "≈"+whole, ""
-							}
-							return label(gtx, whole+fraction+" GRAM", token.TypestyleTitleSmall, scheme(gtx).Surface.OnColor, 1)
-						}),
-					)
-				})
-			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutMusic(gtx, l) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutChannel(gtx, l, animate) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1181,10 +1193,15 @@ func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog
 	if p.links.editing {
 		return p.layoutLinks(gtx, l)
 	}
-	var names, plain []string
+	var names, plain, inactive []string
 	main := p.chatUsername()
 	for _, u := range p.profile.Usernames {
 		if !u.Active {
+			// A link not activated is seen outside the edit as well, an
+			// outline beside the active ones.
+			if u.Collectible {
+				inactive = append(inactive, u.Name)
+			}
 			continue
 		}
 		if u.Collectible {
@@ -1195,23 +1212,23 @@ func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog
 	}
 	// The first assigned collectible may only be visible inside the editor.
 	edits := p.linksShown()
-	if len(names)+len(plain) == 0 && !edits {
+	if len(names)+len(plain)+len(inactive) == 0 && !edits {
 		return layout.Dimensions{}
 	}
 	gap := gtx.Dp(8)
 	width := gtx.Constraints.Max.X
 	gtx.Constraints.Min = image.Point{}
 	x, y, line := 0, 0, 0
-	for i, name := range append(names, plain...) {
+	for i, name := range append(append(names, plain...), inactive...) {
 		macro := op.Record(gtx.Ops)
 		var dims layout.Dimensions
-		if i < len(names) {
+		if i < len(names) || i >= len(names)+len(plain) {
 			c := p.chips[name]
 			if c == nil {
 				c = new(folderChip)
 				p.chips[name] = c
 			}
-			dims = c.Layout(gtx, "@"+name, true, 0)
+			dims = c.Layout(gtx, "@"+name, i < len(names), 0)
 		} else {
 			c := p.plainNames[name]
 			if c == nil {

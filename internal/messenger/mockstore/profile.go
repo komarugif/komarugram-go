@@ -23,8 +23,9 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 	}
 	switch chat {
 	case 2:
-		balance := uint64(13_709_218_000)
-		out.WalletBalance = &balance
+		// The wallet card Telegram publishes on her profile: the pill
+		// under the status and the card view read it.
+		out.WalletCard = &model.WalletCard{Address: "0QBi1hm0pQOerBFyqPGmu6qBMXGtiPcnbxFCpJNvh-dWmXqc", Balance: 13_709_218_000}
 		out.Usernames = append(out.Usernames, model.Username{Name: "anna", Collectible: true, Active: true}, model.Username{Name: "smirnova", Collectible: true, Active: true})
 		out.About = "Фотографирую рассветы и пишу о них в t.me/gonews. Пишите @gopher_bot или на https://go.dev."
 		out.Phone = "79001234567"

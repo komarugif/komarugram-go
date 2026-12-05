@@ -18,7 +18,7 @@ type walletCardSendPlacement struct {
 	rowInset int
 }
 
-func (p *walletPage) placeCardSend(gtx layout.Context, card, address image.Point, buttonSide int) walletCardSendPlacement {
+func (c *walletCard) placeSend(gtx layout.Context, card, address image.Point, buttonSide int) walletCardSendPlacement {
 	const largeButton = 56
 	edge := gtx.Dp(walletCardRight)
 	largeSide := min(gtx.Dp(largeButton), max(buttonSide, card.X-2*edge))
@@ -26,8 +26,8 @@ func (p *walletPage) placeCardSend(gtx layout.Context, card, address image.Point
 	if gtx.Dp(walletCardInset+12)+address.X+largeSide+edge > card.X {
 		target = 1
 	}
-	p.sendPosition.Duration = token.DurationMedium2
-	progress := p.sendPosition.Animate(gtx, target)
+	c.sendPosition.Duration = token.DurationMedium2
+	progress := c.sendPosition.Animate(gtx, target)
 	interpolate := func(a, b int) int {
 		return a + int(math.Round(float64(progress*float32(b-a))))
 	}
@@ -41,7 +41,7 @@ func (p *walletPage) placeCardSend(gtx layout.Context, card, address image.Point
 	}
 }
 
-func (p *walletPage) layoutCardSend(gtx layout.Context, l localization.Catalog, side, iconSide int, enabled bool) layout.Dimensions {
+func (c *walletCard) layoutSend(gtx layout.Context, l localization.Catalog, send *surface, side, iconSide int, enabled bool) layout.Dimensions {
 	size := image.Pt(side, side)
 	foreground := walletCardWhite
 	if !enabled {
@@ -50,9 +50,9 @@ func (p *walletPage) layoutCardSend(gtx layout.Context, l localization.Catalog, 
 		walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
 		return layout.Dimensions{Size: size}
 	}
-	return p.sendButton.Layout(gtx, size, surfaceStyle{
+	return send.Layout(gtx, size, surfaceStyle{
 		radius: side / 2, background: walletCardWhite.SetOpacity(.22), content: foreground,
-		button: l.T("wallet.send"), tips: &p.tips,
+		button: l.T("wallet.send"), tips: c.tips,
 	}, func(gtx layout.Context) layout.Dimensions {
 		return walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
 	})

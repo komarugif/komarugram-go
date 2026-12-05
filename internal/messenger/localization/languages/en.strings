@@ -1116,6 +1116,7 @@
 "info.user_id" = "ID · click to copy";
 "info.username" = "Username · click to copy";
 "info.username_copied" = "Username copied to clipboard.";
+"info.wallet_balance" = "Balance";
 
 "install.admin" = "Windows will ask for the administrator's rights for this folder.";
 "install.admin_linux" = "This folder cannot be written to. Choose a folder in your home directory.";
@@ -2404,6 +2405,7 @@
 "wallet.about_fees_text#one" = "First {count} transfer each day is free, the rest cost almost nothing.";
 "wallet.about_fees_text#other" = "First {count} transfers each day are free, the rest cost almost nothing.";
 "wallet.add_funds" = "Add Funds";
+"wallet.card_qr" = "Show QR Code";
 "wallet.backup_about_on" = "Encrypted backup splits your key into three parts stored across three continents.\n\nIt can only be reassembled on your devices, so no one — not even Telegram — can access your key.";
 "wallet.backup_about_unavailable" = "Encrypted backup is not available for wallets imported from a recovery phrase.";
 "wallet.backup_off" = "Backup is off";

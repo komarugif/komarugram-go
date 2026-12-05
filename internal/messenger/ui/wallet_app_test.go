@@ -323,7 +323,7 @@ func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
 			draw()
 			h.now = h.now.Add(time.Second)
 			draw()
-			if p.hover.position == (f32.Point{}) || p.hover.shine == 0 {
+			if p.card.hover.position == (f32.Point{}) || p.card.hover.shine == 0 {
 				t.Fatal("hover did not tilt and light the card")
 			}
 			h.click(router, router.AppendSemantics(nil), action)
@@ -336,7 +336,7 @@ func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
 				}
 				draw()
 			}, func() bool {
-				return p.hover.position == (f32.Point{}) && p.hover.shine == 0
+				return p.card.hover.position == (f32.Point{}) && p.card.hover.shine == 0
 			})
 			if !test.shown(p) {
 				t.Fatal("the card only settled after the overlay closed")

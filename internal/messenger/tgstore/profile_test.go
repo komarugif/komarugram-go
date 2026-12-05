@@ -62,8 +62,8 @@ func TestPeerProfile(t *testing.T) {
 	ctx := context.Background()
 	check := func(p model.PeerProfile) {
 		t.Helper()
-		if p.WalletBalance == nil || *p.WalletBalance != 0 {
-			t.Fatalf("the published zero balance was lost: %+v", p.WalletBalance)
+		if p.WalletCard == nil || p.WalletCard.Balance != 0 || p.WalletCard.Address != "published" {
+			t.Fatalf("the published zero balance was lost: %+v", p.WalletCard)
 		}
 		// The usernames are all of them: the active ones in their order,
 		// the inactive one after them, which its owner may activate.

@@ -79,7 +79,13 @@ func (d *chatWalletDialog) close() {
 }
 
 func (d *chatWalletDialog) open(c *messageComposer, source model.WalletChatSender, chat int64, title string) {
-	d.openTransfer(c.ctx, c.invalidate, title)
+	d.openChat(c.ctx, c.invalidate, source, chat, title)
+}
+
+// openChat opens the transfer to the wallet of the chat's user: the way
+// the composer's "Send Grams" does, and the profile's card view too.
+func (d *chatWalletDialog) openChat(ctx context.Context, invalidate func(), source model.WalletChatSender, chat int64, title string) {
+	d.openTransfer(ctx, invalidate, title)
 	d.recipient = func(ctx context.Context) (model.WalletChatTarget, error) {
 		return source.WalletChatRecipient(ctx, chat)
 	}

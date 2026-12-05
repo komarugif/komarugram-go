@@ -345,7 +345,19 @@ tdesktop. То есть **официальный клиент Telegram уже з
   баланс, адрес, история, коллекционные — `wallet.getState`/
   `getTransactions`/`getNfts`, с реакцией на `updateWalletState`,
   `updateSentWalletTransaction` и `updateWalletGaslessInfo`.
-  Проверено мейнтейнером вживую.
+  Проверено мейнтейнером вживую. Карточка кошелька в профиле
+  пользователя (`wallet.card` из `users.getFullUser`): пилюля баланса
+  под статусом (`BalancePill`, дробная часть — два знака, как
+  tdesktop's `GramMinorPart`) открывает карточку — ту же, что в
+  Money, — с выездом из пилюли, как tdesktop 7.5 `wallet_card_view`
+  (`ui/wallet_profile_card.go`): карточка выходит из капсулы стоя,
+  в перспективе (`SlidePose`'s lean — свободный конец шире; Gio
+  проективных трансформаций не имеет, поэтому карточка искажается
+  аффином своей середины — точен вдоль средней линии — и
+  подрезается до квада клипом), проявляясь по градиенту капсулы
+  (`SlotBand`), блюр
+  фона приходит с задержкой (`kBlurDelay`), кнопки карточки
+  вплывают при повороте (`kButtonDelay`).
 - **Фраза восстановления.** `exportSecretPhrase` + части из
   holder-DC (`fetchEncryptedSecretPhrasePart`), расшифровка на Go,
   показ после пароля; сверка личности движком. Расшифровка проверена
