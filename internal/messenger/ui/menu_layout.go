@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	menuSidebar    = "sidebar"
-	menuDrawer     = "drawer"
+	menuSidebar    = preferences.NavigationMenu
 	menuMessage    = "message"
 	menuChatRow    = "chat_row"
 	menuChatHeader = "chat_header"
@@ -59,6 +58,8 @@ func navigationID(e drawerEntry) string {
 		return "saved"
 	case sectionSettings:
 		return "settings"
+	case sectionMoney:
+		return "wallet"
 	case sectionDownloads:
 		return "downloads"
 	}
@@ -105,7 +106,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 	for _, e := range navigationSlots(false, l) {
 		nav = append(nav, menuChoice{navigationID(e), e.title, e.icon})
 	}
-	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}, {menuDrawer, l.T("menus.drawer"), nav}}
+	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}}
 	p := &chatPage{}
 	message := menuCatalog{menuMessage, l.T("menus.message"), nil}
 	seen := map[string]bool{}
@@ -140,7 +141,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 		header.items = append(header.items, menuChoice{chatHeaderActionID(a), title, chatMenuIcon(a)})
 	}
 	out = append(out, header)
-	out = append(out, menuCatalog{menuAttachment, l.T("menus.attachment"), []menuChoice{{"photo", l.T("composer.photo"), iconAttachPhoto}, {"file", l.T("composer.file"), iconAttachFile}, {"tasks", l.T("composer.tasks"), iconAttachTasks}}})
+	out = append(out, menuCatalog{menuAttachment, l.T("menus.attachment"), []menuChoice{{"photo", l.T("composer.photo"), iconAttachPhoto}, {"file", l.T("composer.file"), iconAttachFile}, {"tasks", l.T("composer.tasks"), iconAttachTasks}, {"wallet", l.T("wallet.send"), iconSend}}})
 	out = append(out, menuCatalog{menuRecent, l.T("menus.recent"), []menuChoice{{"remove", l.T("search.recent_remove"), iconClear}, {"all", l.T("search.recent_clear_all"), iconDelete}}})
 	var picker []menuChoice
 	for a := pickerAction(0); a < pickerActions; a++ {

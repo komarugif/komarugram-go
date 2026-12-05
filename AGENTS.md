@@ -84,7 +84,7 @@ it does not require cgo, whereas the other builds do—though they are not manda
 Render tests save PNGs when their variable is set, and are skipped
 otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `COMPOSER_VIEW`), `COMPOSER_MOTION_PNG`, `SETTINGS_PNG` (with
-`SETTINGS_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
+`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
 `STICKER_SET_PNG_DIR`, `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with
 `VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`), `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`,
 `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
@@ -300,8 +300,7 @@ keeps it from coming back:
   reaches Telegram. `-demo-open` opens a chat at a message, by
   `CHAT/MESSAGE` or by the name of one of the demo's (`album`, `sticker`,
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
-  keeps the demo's offers (an emoji pack, the registration points, 20 s
-  after the start) from coming over what is tried:
+  skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
@@ -355,7 +354,9 @@ On Linux under X11 (XFCE here):
 Telegram Desktop is the reference for Telegram's behavior, texts and UI,
 AyuGram, materialgram and KomaruGram are the forks features are ported from
 (`docs/ARE_WE_TDESKTOP_YET.md`), and Telegram for Android is the second reference, for
-what Telegram Desktop lacks or does differently. They are not in the
+what Telegram Desktop lacks or does differently. WebK (`tweb`) is the
+third, for what a client does inside a browser — the wallet engine in WASM,
+TON Connect (`docs/GRAM_WALLET.md`). They are not in the
 repository. When a task needs one, clone it into the root under the name
 below, without asking, and without its history: a shallow clone, then
 remove every `.git` in it. `.gitignore` keeps these directories out of
@@ -370,6 +371,7 @@ others, and `ThirdParty`, are large and can stay empty.
 | `materialgram` | https://github.com/kukuruzka165/materialgram (restyles the UI) |
 | `komarugram` | https://github.com/SvatoshGPT/komarugram (KomaruGram for Desktop, a fork of AyuGram: the Komaru faces beside names, `ayu/features/komaru`) |
 | `telegram-android` | https://github.com/DrKLO/Telegram (Telegram for Android) |
+| `tweb` | https://github.com/morethanwords/tweb (WebK, the web client: what a client can do in a browser — the wallet engine in WASM, TON Connect) |
 
 ```sh
 git clone --depth 1 https://github.com/AyuGram/AyuGramDesktop ayugram

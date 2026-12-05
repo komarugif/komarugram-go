@@ -207,6 +207,11 @@ func renderInfoFrames(t *testing.T, path string, size image.Point, dark bool, im
 		// What loads in the background, as a song's cover, comes.
 		time.Sleep(10 * time.Millisecond)
 	}
+	saveInfoFrame(t, win, ops, size, path)
+}
+
+func saveInfoFrame(t *testing.T, win *headless.Window, ops *op.Ops, size image.Point, path string) {
+	t.Helper()
 	if err := win.Frame(ops); err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,20 +47,23 @@ var nativeBrowsers = []string{
 	"chromium", "chromium-browser",
 	"google-chrome", "google-chrome-stable",
 	"brave-browser", "brave",
-	"firefox", "firefox-esr", "librewolf", "waterfox",
+	"microsoft-edge", "microsoft-edge-stable", "msedge",
+	"firefox", "firefox-esr", "librewolf", "waterfox", "zen-browser", "zen",
 }
 
-// flatpakBrowsers are the Chromium-based flatpaks looked for. They rank after
-// the native browsers when versions tie.
+// flatpakBrowsers are the Chromium-based and Firefox-based flatpaks looked
+// for. They rank after the native browsers when versions tie.
 var flatpakBrowsers = []string{
 	"io.github.ungoogled_software.ungoogled_chromium",
 	"com.github.Eloston.UngoogledChromium",
 	"org.chromium.Chromium",
 	"com.google.Chrome",
 	"com.brave.Browser",
+	"com.microsoft.Edge",
 	"org.mozilla.firefox",
 	"io.gitlab.librewolf-community",
 	"net.waterfox.waterfox",
+	"app.zen_browser.zen",
 }
 
 // engine is what a browser is built on, which decides how it is driven.
@@ -69,9 +73,24 @@ const (
 	// engineChromium is driven over the Chrome DevTools Protocol (cdp.go).
 	engineChromium engine = iota
 	// engineFirefox is driven over WebDriver BiDi (bidi.go): Firefox and the
-	// browsers built from it, LibreWolf and Waterfox.
+	// browsers built from it, LibreWolf, Waterfox, and Zen.
 	engineFirefox
+	// engineWebView2 is Microsoft Edge WebView2 on Windows, hosted in-process
+	// via EmbeddedBrowserWebView.dll (webview2_windows.go).
+	engineWebView2
 )
+
+// rank orders engines by preference: lower is preferred.
+func (e engine) rank() int {
+	switch e {
+	case engineWebView2:
+		return 0
+	case engineChromium:
+		return 1
+	default:
+		return 2
+	}
+}
 
 // minFirefox is the oldest Firefox driven: the extended support release
 // of 2025, whose BiDi has every command the bridge needs but
@@ -250,19 +269,25 @@ var chromiumVersion = regexp.MustCompile(`(^|\s)\d+\.\d+\.\d+\.\d+(\s|$)`)
 
 // firefoxBanner is what Firefox and the browsers built from it print for
 // --version: "Mozilla Firefox 157.0.1", "LibreWolf 157.0-1", "BrowserWorks
-// Waterfox 6.7.5", or, on Windows, what their version resource reads,
-// "Firefox 157.0.1".
-var firefoxBanner = regexp.MustCompile(`^(?:Mozilla |BrowserWorks )?(Firefox|LibreWolf|Waterfox) \d+\.\d+`)
+// Waterfox 6.7.5", "Zen 1.24.3b", "Zen Browser 1.24.3b", or, on Windows, what
+// their version resource reads, "Firefox 157.0.1".
+var firefoxBanner = regexp.MustCompile(`^(?:Mozilla |BrowserWorks )?(Firefox|LibreWolf|Waterfox|Zen(?: Browser)?) \d+\.\d+`)
 
 // identify sets what b is from what it printed for --version: its engine,
 // and the version of the engine. Firefox's own version is its engine's, and
-// LibreWolf follows it; Waterfox numbers its versions on its own, 6.7.5 on
-// Firefox 153, so a browser built from Firefox is asked the version of its
-// engine in platform.ini, beside the program, where it can be found. Beside
-// a launcher script it cannot, and the version stays unknown until the
-// browser tells it itself (checkGecko).
+// LibreWolf follows it; Waterfox and Zen number their versions on their own,
+// so a browser built from Firefox is asked the version of its engine in
+// platform.ini, beside the program, where it can be found. Beside a launcher
+// script it cannot, and the version stays unknown until the browser tells it
+// itself (checkGecko).
 func (b *browser) identify(banner string) {
 	b.banner = banner
+	if runtime.GOOS == "windows" && (strings.EqualFold(filepath.Base(b.ref), "msedgewebview2.exe") ||
+		strings.HasPrefix(banner, "Microsoft Edge WebView2")) {
+		b.engine = engineWebView2
+		b.version = parseVersion(banner)
+		return
+	}
 	m := firefoxBanner.FindStringSubmatch(banner)
 	if m == nil {
 		b.engine = engineChromium
@@ -271,7 +296,7 @@ func (b *browser) identify(banner string) {
 	}
 	b.engine = engineFirefox
 	b.version = geckoVersion(*b)
-	if b.version == nil && m[1] != "Waterfox" {
+	if b.version == nil && m[1] != "Waterfox" && !strings.HasPrefix(m[1], "Zen") {
 		b.version = parseVersion(banner)
 	}
 }
@@ -279,6 +304,9 @@ func (b *browser) identify(banner string) {
 // usable says whether a browser identified as Firefox can be driven, as far
 // as its version is known: one whose version is not is asked once it runs.
 func (b browser) usable() error {
+	if b.engine == engineWebView2 && webView2DLLPath(b.ref) == "" {
+		return ErrNotBrowser
+	}
 	if b.engine == engineFirefox && len(b.version) > 0 && b.version[0] < minFirefox {
 		return ErrOldFirefox
 	}
@@ -423,10 +451,54 @@ func findBrowser() browser {
 	return autoBrowser()
 }
 
-// FoundBrowser is the browser found on this system, or named by BrowserEnv,
-// passing over the one SetBrowser picked: the path of a program or the id of
-// a flatpak, and what it printed for --version. ref is "" when there is none.
-func FoundBrowser() (ref, banner string) {
+// FoundBrowser is one browser Mini Apps can run in, as the settings offer
+// them: what to name it by, and what it said it is.
+type FoundBrowser struct {
+	// Ref is the path of a program, or the application id of a flatpak:
+	// what SetBrowser takes.
+	Ref string
+	// Banner is what the browser said it is, such as "Chromium
+	// 152.0.7977.82" or "Microsoft Edge WebView2 141.0.7390.28".
+	Banner string
+}
+
+// FoundBrowsers lists every browser found on this system that Mini Apps
+// can run in, in the order the automatic choice takes them: by engine,
+// then by version, so the first is what "choose automatically" runs. The
+// browser the environment names is not among them (it passes over every
+// other choice); one that cannot be driven, as a Firefox too old, is not
+// offered.
+func FoundBrowsers() []FoundBrowser {
+	found := candidates()
+	// As newest() ranks them, without the ones it would not take.
+	slices.SortStableFunc(found, func(a, b browser) int {
+		switch {
+		case a.engine.rank() < b.engine.rank():
+			return -1
+		case a.engine.rank() > b.engine.rank():
+			return 1
+		case b.version.newer(a.version):
+			return 1
+		case a.version.newer(b.version):
+			return -1
+		}
+		return 0
+	})
+	var out []FoundBrowser
+	for _, b := range found {
+		if !b.found || b.usable() != nil {
+			continue
+		}
+		out = append(out, FoundBrowser{Ref: b.ref, Banner: b.banner})
+	}
+	return out
+}
+
+// AutoBrowser is the browser the automatic choice runs: the one found on
+// this system, or named by BrowserEnv, passing over the one SetBrowser
+// picked. It is the path of a program or the id of a flatpak, and what it
+// printed for --version; ref is "" when there is none.
+func AutoBrowser() (ref, banner string) {
 	found := autoBrowser()
 	if !found.found {
 		return "", ""
@@ -514,7 +586,7 @@ func newest(found []browser) browser {
 			continue
 		}
 		switch {
-		case !best.found, b.engine < best.engine:
+		case !best.found, b.engine.rank() < best.engine.rank():
 			best = b
 		case b.engine == best.engine && b.version.newer(best.version):
 			best = b

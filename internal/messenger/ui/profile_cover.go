@@ -256,12 +256,34 @@ func (p *chatInfo) layoutCover(gtx layout.Context, l localization.Catalog, anima
 	statusDims := centeredStatus(textGtx, statusLine, textColor.SetOpacity(.75))
 	status := macro.Stop()
 
+	// The balance pill is measured with the name and the status: it
+	// changes how high the cover is, and its place is kept for the card
+	// view to lift its content out of.
+	var pillDims layout.Dimensions
+	var pill op.CallOp
+	if card := p.profile.WalletCard; card != nil && card.Balance > 0 && !p.editing() {
+		macro := op.Record(gtx.Ops)
+		pillDims = p.layoutBalancePill(gtx, l, textColor, covered)
+		pill = macro.Stop()
+	}
+
 	avatar := gtx.Dp(pageAvatarSize)
 	avatarAt := image.Pt((width-avatar)/2, gtx.Dp(coverAvatarTop))
 	nameY := avatarAt.Y + avatar + gtx.Dp(12)
 	statusY := nameY + nameDims.Size.Y + gtx.Dp(2)
 	size := image.Pt(width, statusY+statusDims.Size.Y+gtx.Dp(16))
 	p.cover.nameBottom = statusY
+
+	// The wallet card's pill of the balance follows the status, centered
+	// as it is: Telegram Desktop's BalancePill, under the status (its
+	// PillsRow). The card view lifts the content out of it.
+	pillAt := image.Pt((width-pillDims.Size.X)/2, statusY+statusDims.Size.Y+gtx.Dp(8))
+	if pillDims.Size.Y > 0 {
+		p.balance.slot = image.Rectangle{Min: pillAt, Max: pillAt.Add(pillDims.Size)}
+		size = image.Pt(width, pillAt.Y+pillDims.Size.Y+gtx.Dp(12))
+	} else {
+		p.balance.slot = image.Rectangle{}
+	}
 
 	// The background fades out under the first cards (profile_cover_edge.go).
 	// Without one of its own the cover is the info's color, with no edge.
@@ -296,6 +318,12 @@ func (p *chatInfo) layoutCover(gtx layout.Context, l localization.Catalog, anima
 		status.Add(gtx.Ops)
 		return statusDims
 	})
+	if pillDims.Size.Y > 0 {
+		offset(gtx, p.balance.slot.Min, func(gtx layout.Context) layout.Dimensions {
+			pill.Add(gtx.Ops)
+			return pillDims
+		})
+	}
 	return layout.Dimensions{Size: size}
 }
 
@@ -731,4 +759,76 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 		}
 		return navigationButtonColor(gtx, &p.close, iconClear, l.T("viewer.close"), content)
 	})
+}
+
+// layoutBalancePill draws the pill of the wallet card under the status:
+// the label, the currency icon, the balance and the arrow, as Telegram
+// Desktop's BalancePill has it, over the cover in the cover's content
+// color. The content is left out while the card view owns the pill
+// (balance.empty): it lifts the content out of the background that
+// stays in place.
+func (p *chatInfo) layoutBalancePill(gtx layout.Context, l localization.Catalog, content token.MatColor, covered bool) layout.Dimensions {
+	// The fill: the surface nearly solid over the info's own background,
+	// a dark plate over a cover's color, as tdesktop blends the cover's
+	// edge color toward black.
+	fill := scheme(gtx).Surface.Color.SetOpacity(0.92)
+	if covered {
+		fill = token.NewMatColorFromHexRGB(0).SetOpacity(0.38)
+	}
+	p.balance.primary, p.balance.secondary, p.balance.fill = content, content.SetOpacity(.7), fill
+	card := *p.profile.WalletCard
+	macro := op.Record(gtx.Ops)
+	dims := p.layoutBalancePillContent(gtx, l, card)
+	text := macro.Stop()
+	side := gtx.Dp(folderChipHeight)
+	size := image.Pt(dims.Size.X+gtx.Dp(28), side)
+	style := surfaceStyle{radius: side / 2, background: fill, content: p.balance.primary, button: l.T("info.wallet_balance")}
+	return p.balance.pill.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		if !p.balance.empty {
+			offset(gtx, image.Pt(gtx.Dp(14), (side-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
+				text.Add(gtx.Ops)
+				return dims
+			})
+		}
+		return layout.Dimensions{Size: size}
+	})
+}
+
+// layoutBalancePillContent draws the pill's content: the label, the
+// currency icon, the balance — the whole number large, the fraction small
+// — and the arrow, in the colors the cover drew them in. The card view
+// draws the content again, lifted out of the pill, with the same colors.
+func (p *chatInfo) layoutBalancePillContent(gtx layout.Context, l localization.Catalog, card model.WalletCard) layout.Dimensions {
+	whole, fraction := walletPillGrams(card.Balance)
+	if p.own != nil && p.hideWalletBalance != nil && p.hideWalletBalance() {
+		whole, fraction = "≈"+whole, ""
+	}
+	primary, secondary := p.balance.primary, p.balance.secondary
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("info.wallet_balance"), token.TypestyleLabelMedium, secondary, 1)
+		}),
+		layout.Rigid(layout.Spacer{Width: 6}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			side := gtx.Dp(14)
+			gtx.Constraints = layout.Exact(image.Pt(side, side))
+			return iconWallet(gtx, primary)
+		}),
+		layout.Rigid(layout.Spacer{Width: 2}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, whole, token.TypestyleLabelLarge, primary, 1)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if fraction == "" {
+				return layout.Dimensions{}
+			}
+			return label(gtx, fraction, token.TypestyleLabelMedium, primary, 1)
+		}),
+		layout.Rigid(layout.Spacer{Width: 5}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			side := gtx.Dp(16)
+			gtx.Constraints = layout.Exact(image.Pt(side, side))
+			return iconChevron(gtx, secondary)
+		}),
+	)
 }
