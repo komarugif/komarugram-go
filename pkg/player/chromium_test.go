@@ -152,7 +152,8 @@ func TestChromiumStartsAt(t *testing.T) {
 	// start for a poll or two at most, unless it started at start, or
 	// near it: a WebM of no index, as the stickers are, seeks only to
 	// where its clusters begin.
-	first := waitFor(t, p, "playback start", func(s player.Status) bool { return s.Position > 0 })
+	// A paused seek can report the target position before playback starts.
+	first := waitFor(t, p, "playback start", func(s player.Status) bool { return !s.Paused && s.Position > 0 })
 	if first.Position < start-500*time.Millisecond {
 		t.Fatalf("it started at %v, not %v", first.Position, start)
 	}

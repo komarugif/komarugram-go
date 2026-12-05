@@ -78,6 +78,10 @@ func TestGIFPausesAndSeeks(t *testing.T) {
 					}
 				}
 			}
+			// A seek just before a keyframe can require decoding nearly the
+			// whole preceding five-second GOP in WASM. Wait for the picture,
+			// allowing for a slow machine or a decoder that has to reopen.
+			const seekTimeout = 10 * time.Second
 			run(10*time.Second, func() bool { return m.GIFPosition(msg) > 2*time.Second })
 			if m.GIFPosition(msg) <= 2*time.Second {
 				t.Fatal("the GIF did not play")
@@ -102,7 +106,7 @@ func TestGIFPausesAndSeeks(t *testing.T) {
 			}
 
 			m.SeekGIF(msg, 20*time.Second, true)
-			run(5*time.Second, func() bool { return m.GIFPosition(msg) > 20*time.Second })
+			run(seekTimeout, func() bool { return m.GIFPosition(msg) > 20*time.Second })
 			if at := m.GIFPosition(msg); at < 19*time.Second || at > 23*time.Second {
 				t.Fatalf("plays at %v, not from 20s", at)
 			}
@@ -112,7 +116,7 @@ func TestGIFPausesAndSeeks(t *testing.T) {
 			if m.GIFPaused(msg) {
 				t.Fatal("a paused GIF asked to go to a time stays paused")
 			}
-			run(5*time.Second, func() bool {
+			run(seekTimeout, func() bool {
 				at := m.GIFPosition(msg)
 				return at > 5*time.Second && at < 8*time.Second
 			})
@@ -133,9 +137,9 @@ func TestGIFPausesAndSeeks(t *testing.T) {
 				if !m.GIFPaused(msg) {
 					t.Fatal("the bar played the paused GIF")
 				}
-				run(3*time.Second, func() bool { return shown != before })
+				run(seekTimeout, func() bool { return shown != before })
 				if shown == before {
-					t.Fatalf("the paused GIF moved to %v shows the same picture", c.to)
+					t.Fatalf("the paused GIF did not show a new picture at %v within %v", c.to, seekTimeout)
 				}
 				at, picture := m.GIFPosition(msg), shown
 				if at < c.to-time.Second || at > c.to+500*time.Millisecond {

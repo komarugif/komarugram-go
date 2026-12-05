@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 )
@@ -98,18 +100,21 @@ func TestTelegramLinksOpenInTheClient(t *testing.T) {
 // browser stays the one that opens it.
 func TestTrustedSiteLinks(t *testing.T) {
 	h := newComposerHarness(t)
+	h.still = true
+	open := localization.For("ru").T("history.link")
 	var mu sync.Mutex
 	var external, mini []string
+	previousOpenBrowser := openBrowser
 	openBrowser = func(target string) error {
 		mu.Lock()
 		external = append(external, target)
 		mu.Unlock()
 		return nil
 	}
-	t.Cleanup(func() { openBrowser = openSystemBrowser })
-	trusted := false
+	t.Cleanup(func() { openBrowser = previousOpenBrowser })
+	trusted := "fragment.com"
 	h.p.openSite = func(target string) bool {
-		if !trusted {
+		if !miniapps.TrustedSite(target, []string{trusted}) {
 			return false
 		}
 		mu.Lock()
@@ -118,7 +123,11 @@ func TestTrustedSiteLinks(t *testing.T) {
 		return true
 	}
 	h.p.trustSite = func(target string) bool {
-		trusted = true
+		host, ok := miniapps.SiteHost(target)
+		if !ok {
+			return false
+		}
+		trusted = host
 		mu.Lock()
 		mini = append(mini, target)
 		mu.Unlock()
@@ -137,7 +146,6 @@ func TestTrustedSiteLinks(t *testing.T) {
 	}
 
 	// A trusted site opens without the dialog.
-	trusted = true
 	h.p.askLink("https://fragment.com/username/some")
 	wait("the Mini Apps browser", func() bool {
 		mu.Lock()
@@ -155,7 +163,6 @@ func TestTrustedSiteLinks(t *testing.T) {
 	mu.Unlock()
 
 	// A site not trusted asks.
-	trusted = false
 	h.p.askLink("https://example.org/page")
 	h.frame()
 	if h.p.link != "https://example.org/page" {
@@ -168,7 +175,8 @@ func TestTrustedSiteLinks(t *testing.T) {
 	// With the checkbox set, the site is trusted and opened in the Mini
 	// Apps browser, and the next link of its opens without the dialog.
 	h.p.linkSite.SetValues([]string{"site"})
-	h.p.openLinkTarget(h.p.link)
+	clickLabel(t, &h.router, open, 0)
+	h.frame()
 	wait("the Mini Apps browser", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -188,7 +196,8 @@ func TestTrustedSiteLinks(t *testing.T) {
 		t.Fatalf("the dialog did not open: %q", h.p.link)
 	}
 	h.p.linkSite.SetValues(nil)
-	h.p.openLinkTarget(h.p.link)
+	clickLabel(t, &h.router, open, 0)
+	h.frame()
 	wait("the user's browser", func() bool {
 		mu.Lock()
 		defer mu.Unlock()
