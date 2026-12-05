@@ -300,8 +300,7 @@ keeps it from coming back:
   reaches Telegram. `-demo-open` opens a chat at a message, by
   `CHAT/MESSAGE` or by the name of one of the demo's (`album`, `sticker`,
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
-  keeps the demo's offers (an emoji pack, the registration points, 20 s
-  after the start) from coming over what is tried:
+  skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a

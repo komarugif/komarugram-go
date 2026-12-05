@@ -68,7 +68,7 @@ func main() {
 	demoPanic := flag.Bool("demo-panic", false, "show the recovered-panic dialog once on demo data")
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
-	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, offer nothing unasked (an emoji pack, the registration points): no dialog comes over what is being tried")
+	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
 	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
@@ -503,8 +503,6 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			Security:    protection,
 			OpenWindow:  process.Open,
 			OfferEmoji:  !quiet,
-			// The demo's points go nowhere.
-			OfferRegistrationPoints: !quiet,
 		})
 		window.Store(w)
 		app.Store(content)

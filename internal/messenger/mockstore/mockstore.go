@@ -22,10 +22,8 @@ type Store struct {
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
-	// registration is what the demo's registration points were asked about.
-	registration registrationState
-	// walletDapps is the demo's state of the connected dApps.
-	walletDapps demoDapps
+	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
+	walletDappDisconnected bool
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil
