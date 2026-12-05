@@ -15,9 +15,7 @@ type PeerProfile struct {
 	// order first, the inactive ones after them; the inactive are seen only
 	// by whoever may change them, as the order of links to put right.
 	Usernames []Username
-	// ManageUsernames is set when the account may change the chat's
-	// usernames: the account itself, a channel it created, or one it
-	// administers with the right to change its info (ChatUsernameManager).
+	// ManageUsernames is set for the account itself and channels it owns.
 	ManageUsernames bool
 	// Cover is the background behind the avatar and the name.
 	Cover ProfileCover

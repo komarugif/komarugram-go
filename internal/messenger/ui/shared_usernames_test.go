@@ -171,6 +171,53 @@ func testProfileLinkGesture(t *testing.T, variant string, size image.Point, sour
 	}
 }
 
+// The main username already has its own profile card. The first collectible
+// assigned on Fragment may still be inactive when its owner opens the info.
+func TestLinksEditFirstInactiveCollectible(t *testing.T) {
+	skipFrames(t)
+	var images imageOps
+	p := newChatInfo(mockstore.New(time.Now(), 0), &images, func() {})
+	defer p.Destroy()
+	p.Open(model.Chat{ID: 8, Title: "Material Design", Kind: model.KindChannel})
+	var router input.Router
+	var ops op.Ops
+	l := localization.For("en")
+	size := image.Pt(760, 660)
+	now := time.Now()
+	frame := func() {
+		now = now.Add(frameStep)
+		ops.Reset()
+		gtx := sharedContext(&ops, size)
+		gtx.Now, gtx.Source = now, router.Source()
+		p.Layout(gtx, l, true)
+		router.Frame(&ops)
+	}
+	waitFor(t, "channel profile", frame, func() bool {
+		return p.profileResult == nil && p.linksShown() && p.modal.Entered()
+	})
+	p.profile.Usernames = []model.Username{
+		{Name: p.chatUsername(), Active: true},
+		{Name: "komaru_gram", Collectible: true},
+	}
+	frame()
+	if dir := os.Getenv("PROFILE_PNG_DIR"); dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		win, err := headless.NewWindow(size.X, size.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer win.Release()
+		saveInfoFrame(t, win, &ops, size, filepath.Join(dir, "profile-first-inactive.png"))
+	}
+	clickLabel(t, &router, l.T("info.links_edit"), 0)
+	frame()
+	if !p.links.editing || p.chips["komaru_gram"] == nil {
+		t.Fatal("the edit button did not reveal the inactive collectible")
+	}
+}
+
 // TestLinksEditIsNotOfferedForAnotherOneChannel keeps the edit of the
 // links to the channels the account may edit: another one's collectible
 // username cannot be turned off from its info.

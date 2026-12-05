@@ -51,11 +51,7 @@ func (s *Store) ReorderChatUsernames(ctx context.Context, chat int64, order []st
 	return usernameError(err)
 }
 
-// changeUsernames asks Telegram of chat, a channel whose info the account
-// may change — its creator, or an admin with the right to, as Telegram
-// Desktop's Links order has it — what do does of it. The profile the info
-// shows is dropped from the cache, so the next one comes from Telegram with
-// the usernames as they are now.
+// changeUsernames updates a channel owned by this account and invalidates its cached profile.
 func (s *Store) changeUsernames(ctx context.Context, chat int64, do func(api *tg.Client, channel *tg.InputChannel) error) error {
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
@@ -65,8 +61,8 @@ func (s *Store) changeUsernames(ctx context.Context, chat int64, do func(api *tg
 	if peer.Kind != "channel" {
 		return errors.New("the chat is not a channel")
 	}
-	if !peer.Rights.Creator && !peer.Rights.ChangeInfo {
-		return errors.New("the account cannot edit the channel")
+	if !peer.Rights.Creator {
+		return errors.New("only the channel owner can manage its usernames")
 	}
 	if err := do(api, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}); err != nil {
 		return err

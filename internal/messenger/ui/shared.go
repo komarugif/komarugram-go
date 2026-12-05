@@ -1193,7 +1193,8 @@ func (p *chatInfo) layoutCollectibles(gtx layout.Context, l localization.Catalog
 			plain = append(plain, u.Name)
 		}
 	}
-	edits := len(names)+len(plain) > 0 && p.linksShown()
+	// The first assigned collectible may only be visible inside the editor.
+	edits := p.linksShown()
 	if len(names)+len(plain) == 0 && !edits {
 		return layout.Dimensions{}
 	}

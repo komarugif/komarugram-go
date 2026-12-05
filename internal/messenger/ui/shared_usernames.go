@@ -56,10 +56,7 @@ type linkMotion struct {
 	x, y wdk.FloatTween
 }
 
-// linksShown tells whether the info of the open chat has the edit of the
-// links: a channel of Telegram's whose info the account may change — its
-// creator, or an admin with the right to, as Telegram Desktop's Links order
-// has it — with a link of Fragment's among its usernames.
+// linksShown includes inactive collectibles assigned to a channel the account owns.
 func (p *chatInfo) linksShown() bool {
 	return p.links.manager != nil && p.profile.ManageUsernames && p.channelLike() &&
 		slices.ContainsFunc(p.profile.Usernames, func(u model.Username) bool { return u.Collectible })

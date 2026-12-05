@@ -147,7 +147,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 			if ch, ok := raw.(*tg.Channel); ok && ch.ID == peer.ID {
 				status, color, usernames, username = ch.EmojiStatus, ch.ProfileColor, ch.Usernames, ch.Username
 				out.Badges, out.BadgesKnown = channelBadges(ch, time.Now()), true
-				out.ManageUsernames = channelChangesInfo(ch)
+				out.ManageUsernames = ch.Creator
 			}
 		}
 		if out.ManageUsernames {

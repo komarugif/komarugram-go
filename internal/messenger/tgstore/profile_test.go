@@ -162,13 +162,7 @@ func TestPeerProfileColor(t *testing.T) {
 	}
 }
 
-// TestPeerProfileManagedChannelUsernames is the links of a channel the
-// account may edit — its creator, or an admin with the right to change its
-// info, as Telegram Desktop's Links order has it — asked of Telegram
-// itself: the full channel may come without the usernames, and an inactive
-// collectible — one Fragment assigned and the owner has not activated — is
-// among them only there (channels.getChannels). The admin may activate it
-// (channels.toggleUsername).
+// The owner can activate a newly assigned collectible. ChangeInfo alone does not grant Links Order.
 func TestPeerProfileManagedChannelUsernames(t *testing.T) {
 	for _, admin := range []bool{false, true} {
 		s := testStore(t)
@@ -208,6 +202,15 @@ func TestPeerProfileManagedChannelUsernames(t *testing.T) {
 		p, err := s.PeerProfile(context.Background(), chat)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if admin {
+			if p.ManageUsernames || asked["channels"] != 0 {
+				t.Fatal("link management offered to an admin")
+			}
+			if err := s.ToggleChatUsername(context.Background(), chat, "golang", true); err == nil || toggled {
+				t.Fatal("admin activation was allowed")
+			}
+			continue
 		}
 		if !p.ManageUsernames {
 			t.Fatal("the channel the account may edit is not told so")
