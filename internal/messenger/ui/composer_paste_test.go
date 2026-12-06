@@ -112,9 +112,10 @@ func TestComposerPaste(t *testing.T) {
 	}
 	c.files.modal.Hide()
 	h.frame()
-	if _, err := os.Stat(saved); !os.IsNotExist(err) {
-		t.Fatalf("a picture given up was kept: %v", err)
-	}
+	waitFor(t, "discarded clipboard picture directory to be removed", func() { h.frame() }, func() bool {
+		_, err := os.Stat(filepath.Dir(saved))
+		return os.IsNotExist(err)
+	})
 }
 
 func TestLocalPaths(t *testing.T) {

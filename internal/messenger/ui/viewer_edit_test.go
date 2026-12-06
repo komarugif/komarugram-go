@@ -1140,7 +1140,7 @@ func TestBoxEditReplacesTheFile(t *testing.T) {
 	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, original) {
 		t.Errorf("the file chosen changed: %v", err)
 	}
-	if !c.pasted[f.Path] {
+	if _, temporary := c.pasted[f.Path]; !temporary {
 		t.Error("nothing removes the result")
 	}
 	items, _, _, _, _ := h.v.snapshot()
