@@ -247,6 +247,12 @@ func longDateTime(l localization.Catalog, t time.Time) string {
 // activateRun does what a click on run of r does: opens its link, searches
 // its hashtag, sends its command, or opens the menu of its number or date.
 func (p *chatPage) activateRun(gtx layout.Context, r *messageRow, run model.TextRun) {
+	// Actions scoped to a conversation belong to the source channel.
+	if r.openNewsPost != nil && run.Action != "" {
+		r.openNewsPost()
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
 	switch run.Action {
 	case "hashtag", "cashtag":
 		p.searchTag(gtx, run.Value)

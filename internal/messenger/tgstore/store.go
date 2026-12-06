@@ -100,6 +100,7 @@ type Store struct {
 	// again: see Middleware.
 	freezeChecked time.Time
 	premium       model.Premium
+	newsAccess    string
 	wallet        model.WalletConfig
 	folders       []model.Folder
 	chats         []model.Chat
@@ -773,7 +774,7 @@ func preview(m tg.MessageClass) (model.Preview, time.Time) {
 			page := convertRich(rich)
 			p.Text = strings.Join(strings.Fields(page.Summary().Text), " ")
 			if p.Text == "" {
-				p.Media = richFallbackKey(*page)
+				p.Media = page.PreviewMediaKey()
 			}
 		}
 		if media, emoji := mediaKey(m.Media); media != "" || emoji != "" {

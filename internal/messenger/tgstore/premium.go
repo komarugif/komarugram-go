@@ -89,6 +89,7 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 	}
 	s.publish(func() {
 		s.premium, s.freeze, s.folderUpdatePeriod, s.wallet = premium, freeze, period, wallet
+		s.newsAccess, _ = config["news_feed"].(string)
 		s.privacyCapabilities = caps
 	})
 }

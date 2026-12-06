@@ -43,6 +43,10 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 	if r.comments.Clicked(gtx) {
 		p.openComments(m)
 	}
+	return layoutCommentsBar(gtx, &r.comments, p.avatar, m, width, l)
+}
+
+func layoutCommentsBar(gtx layout.Context, click *surface, avatar avatarLayout, m model.Message, width int, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(width, gtx.Dp(commentsBarHeight))
 	fillRect(gtx, sc.OutlineVariant, image.Pt(width, gtx.Dp(1)))
@@ -51,10 +55,10 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 		text = l.Count("comments.open", m.Comments, nil)
 	}
 	style := surfaceStyle{content: sc.Primary.Color, button: text}
-	return r.comments.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	return click.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		x := gtx.Dp(12)
 		commenters := m.Commenters[:min(len(m.Commenters), commentersMax)]
-		if len(commenters) > 0 && p.avatar != nil {
+		if len(commenters) > 0 && avatar != nil {
 			pic := gtx.Dp(commenterSize)
 			ring := gtx.Dp(2)
 			y := (size.Y - pic) / 2
@@ -71,7 +75,7 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 					return layout.Dimensions{Size: image.Pt(d, d)}
 				})
 				offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-					return p.avatar(gtx, commenters[i], model.KindUser, "", commenterSize)
+					return avatar(gtx, commenters[i], model.KindUser, "", commenterSize)
 				})
 			}
 			x += (len(commenters)-1)*gtx.Dp(commenterStep) + pic + gtx.Dp(10)

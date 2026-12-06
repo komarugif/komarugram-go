@@ -2719,3 +2719,16 @@
 "window.redrawing" = "Ошибка отрисовки окна. Повторная попытка…";
 "window.report_issue" = "Сообщить на GitHub";
 "window.reports" = "Отчёты: {path}";
+"nav.news" = "Новости";
+"news.for_you" = "Для вас";
+"news.added" = "Подписки";
+"news.empty_for_you" = "Рекомендованных публикаций пока нет.";
+"news.empty_added" = "В ваших каналах пока нет публикаций.";
+"news.error" = "Не удалось загрузить публикации.";
+"news.more" = "Загрузить ещё";
+"news.search_hint" = "Поиск по новостям";
+"news.search_empty" = "Публикации не найдены.";
+"news.interests" = "Интересы";
+"news.interests_empty" = "Пока нет доступных тем.";
+"news.interests_load_error" = "Не удалось загрузить интересы.";
+"news.interests_save_error" = "Не удалось сохранить интересы.";

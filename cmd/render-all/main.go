@@ -55,6 +55,7 @@ func renders() []render {
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
+		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},

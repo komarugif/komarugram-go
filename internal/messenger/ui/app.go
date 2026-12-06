@@ -159,6 +159,7 @@ type App struct {
 	attachments *attachmentFiles
 	// downloads is the Downloads section; downloadMessages, the messages
 	// of its files found to go to.
+	news             newsPage
 	downloads        *downloadsPage
 	downloadMessages chan downloadMessage
 	// dappSeen names the dApp requests a window was opened for; dappWindow
@@ -985,6 +986,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.news.close()
 	if a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
@@ -1340,6 +1342,16 @@ func (a *App) Update(gtx layout.Context) {
 			}
 		}
 	}
+	a.news.interests.poll(a)
+	if a.section.kind == sectionNews {
+		if a.newsAvailable() {
+			a.news.update(gtx, a)
+		} else {
+			a.news.close()
+			a.news = newsPage{}
+			a.openSection(gtx, section{kind: sectionAll})
+		}
+	}
 	if a.section.kind == sectionProfile {
 		a.profile.Update(gtx, a.store.Me(), a.window.Invalidate)
 	} else if a.profile != nil {
@@ -1430,7 +1442,11 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) navigationSlots() []drawerEntry {
-	return arrangeMenu(a.menuPrefs, menuSidebar, navigationSlots(a.dark(), a.catalog()), navigationID)
+	slots := navigationSlots(a.dark(), a.catalog())
+	if !a.newsAvailable() {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
+	}
+	return arrangeMenu(a.menuPrefs, menuSidebar, slots, navigationID)
 }
 
 // openNavigation keeps the current chat scope when picking a folder.
@@ -1475,6 +1491,10 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if sec.kind != sectionMoney && a.wallet != nil {
 		a.wallet.dismissOverlays()
+	}
+	if a.section.kind == sectionNews && sec.kind != sectionNews {
+		a.news.menuOpen = false
+		a.news.menu = contextMenu{}
 	}
 	a.section = sec
 	switch sec.kind {
@@ -1909,6 +1929,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.chats.panel != nil {
 		a.chats.panel.recent.layoutConfirm(overlayGtx, a.catalog())
 	}
+	if a.section.kind == sectionNews {
+		if a.history.link != "" {
+			a.history.linkDialog(overlayGtx, a.catalog())
+		}
+		a.history.tgLinkDialog(overlayGtx, a.catalog())
+		a.news.interests.layout(overlayGtx, a)
+	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
@@ -1999,6 +2026,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.profile.Layout(gtx, a.store.Me(), l, a.private(), a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionSettings:
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
+		case a.section.kind == sectionNews:
+			return a.news.layout(gtx, a)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionMoney && a.wallet != nil:

@@ -53,7 +53,7 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	for range 20 {
 		frame()
 	}
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("drag: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
@@ -63,20 +63,20 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("hidden: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	send(pointer.Release, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	frame()
-	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("unhidden: %v", got)
 	}
 	// Cancel restores the previous order without saving a partial drag.
 	send(pointer.Press, 20, c.reorder.top+24)
 	send(pointer.Move, 20, c.reorder.top+120)
 	send(pointer.Cancel, 20, c.reorder.top+120)
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("cancel: %v", got)
 	}
 }
@@ -146,7 +146,7 @@ func TestNavigationFolderBlock(t *testing.T) {
 		menuSidebar: {Order: []string{"search", "folders", "settings"}},
 	}
 	catalog := menuCatalogs(l)[0]
-	if got := catalogIDs(catalog); catalog.id != menuSidebar || !slices.Equal(got, []string{"folders", "search", "profile", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := catalogIDs(catalog); catalog.id != menuSidebar || !slices.Equal(got, []string{"folders", "search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("navigation choices for %q: %v", catalog.id, got)
 	}
 	slots := arrangeMenu(func() preferences.Menus { return prefs }, menuSidebar, navigationSlots(false, l), navigationID)

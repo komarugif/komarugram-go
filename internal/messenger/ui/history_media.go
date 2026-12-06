@@ -674,7 +674,10 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 // first alone where they are odd, each row as high as the aspects of its
 // pictures make it across, 90 to 300 dp. size is the album's.
 func albumTiles(m unit.Metric, maxX int, sizes []image.Point, tiles []image.Rectangle) (_ []image.Rectangle, size image.Point) {
-	width := min(maxX, m.Dp(500))
+	return albumTilesAtWidth(m, min(maxX, m.Dp(500)), sizes, tiles)
+}
+
+func albumTilesAtWidth(m unit.Metric, width int, sizes []image.Point, tiles []image.Rectangle) ([]image.Rectangle, image.Point) {
 	gap := m.Dp(albumGap)
 	y := 0
 	for i := 0; i < len(sizes); {

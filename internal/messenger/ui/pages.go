@@ -10,8 +10,10 @@ import (
 	"gio-mw/widget/scroll"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
@@ -245,9 +247,13 @@ func layoutHeadBack(gtx layout.Context, back *button.Button, x, height int, l lo
 	target := gtx.Dp(48)
 	offset(gtx, image.Pt(x, (height-target)/2), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(target, target))
+		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
+		title := l.T("settings.back")
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(title).Add(gtx.Ops)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
-			return back.LayoutIconOnly(gtx, l.T("settings.back"), iconBack)
+			return back.LayoutIconOnly(gtx, title, iconBack)
 		})
 	})
 }

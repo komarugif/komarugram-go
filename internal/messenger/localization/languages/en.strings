@@ -2608,3 +2608,16 @@
 "window.redrawing" = "The window failed to draw. Trying again…";
 "window.report_issue" = "Report on GitHub";
 "window.reports" = "Reports: {path}";
+"nav.news" = "News";
+"news.for_you" = "For You";
+"news.added" = "Added";
+"news.empty_for_you" = "No recommended posts yet.";
+"news.empty_added" = "No posts from your channels yet.";
+"news.error" = "Couldn’t load posts.";
+"news.more" = "Load more posts";
+"news.search_hint" = "Search news";
+"news.search_empty" = "No posts found.";
+"news.interests" = "Interests";
+"news.interests_empty" = "No topics are available yet.";
+"news.interests_load_error" = "Couldn't load interests.";
+"news.interests_save_error" = "Couldn't save your interests.";

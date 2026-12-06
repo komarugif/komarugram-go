@@ -180,6 +180,36 @@ post during an open refresh, an album split across pages, and a delete
 that arrives while a cached page is being revalidated. These scenarios
 check the areas where the clients make different assumptions.
 
+## First implementation
+
+The sidebar and compact drawer share the News entry and its visibility
+setting. The expanded page centres a column of up to 680 dp. For You
+preserves the server order. Added pages backwards by date, channel and
+message ID. Both tabs retain their posts and scroll position while the
+window is open. Selecting a card opens its source channel at the post.
+The channel header's Back button restores the feed.
+
+The toolbar switches between tabs and search. Its overflow menu opens
+search or the Interests dialog. Search sends the trimmed query to For You
+after a pause in typing. Closing search restores the active feed. Interest
+pills toggle immediately and save in order, even when the dialog closes.
+
+Under each channel name, cards show the view count followed by the local
+publication time. Earlier calendar days also show the date. Posts with a
+discussion reuse the channel history's comments bar with recent commenter
+avatars when available. It opens the linked discussion. Album members share
+a card. Load more and Retry
+act on the current tab. The feed index, read synchronization, membership
+actions and compact post layout remain future work.
+
+To inspect the tabs, narrow layout, channel navigation, search and interests,
+run the following from the build environment in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).
+
+```sh
+EGL_PLATFORM=surfaceless NEWS_PNG=/tmp/news.png \
+  go test -count=1 -run '^TestRenderNews$' ./internal/messenger/ui
+```
+
 [desktop-tl]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/mtproto/scheme/api.tl#L3384-L3393
 [desktop-api]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_news_feed.cpp#L235-L472
 [desktop-read]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_news_feed.cpp#L475-L734
@@ -224,3 +254,12 @@ check the areas where the clients make different assumptions.
 [komaru-cache]: ../internal/messenger/historycache
 [komaru-updates]: ../internal/messenger/tgstore/history.go
 [komaru-config]: ../internal/messenger/tgstore/premium.go
+
+
+### Expanded post content
+
+Android sets the expanded body’s link color and attaches tap and long-press
+handlers. It removes clickable spans in the compact preview. KomaruGram
+keeps link styling in expanded posts. The feed uses the history text blocks
+for quotes, spoilers and code, and sizes the album grid to the card width.
+[Android feed cell][android-cell]

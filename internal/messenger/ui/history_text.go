@@ -215,6 +215,9 @@ func (p *chatPage) textEvents(gtx layout.Context, r *messageRow, animate bool) {
 				}
 			} else if run.URL != "" || run.Action != "" {
 				p.activateRun(gtx, r, run)
+			} else if r.openNewsPost != nil {
+				r.openNewsPost()
+				gtx.Execute(op.InvalidateCmd{})
 			}
 		}
 	}

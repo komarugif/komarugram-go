@@ -17,6 +17,7 @@ import (
 // the comments or the forum's topic open over from, which the way back
 // opens again.
 type chatReturn struct {
+	news   bool
 	from   model.Chat
 	chat   int64
 	thread *commentsView
@@ -106,6 +107,11 @@ func (a *App) goBack() {
 	a.returns = a.returns[:n-1]
 	if a.info != nil && a.info.visible {
 		a.info.Close()
+	}
+	if r.news {
+		a.closeComments()
+		a.section = section{kind: sectionNews}
+		return
 	}
 	a.open(chatPick{ID: r.from.ID, Chat: &r.from})
 	if r.thread != nil && a.comments != nil {
