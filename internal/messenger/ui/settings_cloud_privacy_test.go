@@ -113,6 +113,63 @@ func TestPrivacySummariesShowWhileFirstRowIsLoading(t *testing.T) {
 	})
 }
 
+type slowPrivacyContactsStore struct {
+	model.PrivacyStore
+	contacts <-chan []model.Chat
+}
+
+func (s slowPrivacyContactsStore) PrivacyContacts(ctx context.Context) ([]model.Chat, error) {
+	select {
+	case contacts := <-s.contacts:
+		return contacts, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestPrivacyPickerKeepsRowsWhileLoadingContacts(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(650, 760))
+	v := h.app.settings.cloudPrivacy
+	defer v.leave()
+	contacts := make(chan []model.Chat, 1)
+	v.source = slowPrivacyContactsStore{PrivacyStore: v.source, contacts: contacts}
+	chats := []model.Chat{
+		{ID: 100, Kind: model.KindUser, Title: "Ada"},
+		{ID: 200, Kind: model.KindUser, Title: "Grace"},
+	}
+	v.dialogs = func() []model.Chat { return chats }
+	h.show(settingsPrivacy)
+	v.rows[0].click.Click()
+	h.frame(nil)
+	h.until("phone privacy", func() bool { return v.dialog != nil && v.dialog.loaded })
+	d := v.dialog
+	d.allow.click.Click()
+	h.frame(nil)
+	p := d.picker
+	l := h.app.catalog()
+	checkRows := func(want ...int64) {
+		t.Helper()
+		var ids []int64
+		for _, c := range p.chats(d, v, l) {
+			ids = append(ids, c.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("picker rows %v, want %v", ids, want)
+		}
+	}
+	checkRows(100, 200)
+	contacts <- []model.Chat{{ID: 300, Kind: model.KindUser, Title: "Katherine"}, chats[1]}
+	h.until("contacts loaded", func() bool { return p.load == nil })
+	checkRows(100, 200, 300)
+	p.cancel.click.Click()
+	h.frame(nil)
+	h.until("exception picker closed", func() bool { return d.picker == nil })
+	d.allow.click.Click()
+	h.frame(nil)
+	p = d.picker
+	checkRows(100, 200, 300)
+}
+
 func TestPrivacyExceptionIsSavedFromSettings(t *testing.T) {
 	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(650, 760))
 	p := h.app.settings

@@ -48,6 +48,7 @@ type privacySettings struct {
 	revision       uint64
 	globalPending  <-chan privacyResult[struct{}]
 	nextGlobal     time.Time
+	pickerContacts []model.Chat
 	dialog, p2p    *privacyDialog
 }
 
@@ -111,6 +112,7 @@ func (v *privacySettings) leave() {
 		}
 	}
 	v.dialog, v.p2p = nil, nil
+	v.pickerContacts = nil
 }
 
 func (v *privacySettings) updateSync(gtx layout.Context) {

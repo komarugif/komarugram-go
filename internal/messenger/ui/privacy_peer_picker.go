@@ -20,7 +20,6 @@ type privacyPeerPicker struct {
 	modal                modal
 	allow                bool
 	ids                  []int64
-	contacts             []model.Chat
 	load                 <-chan privacyResult[[]model.Chat]
 	stop                 context.CancelFunc
 	failed               bool
@@ -72,7 +71,8 @@ func (p *privacyPeerPicker) fetch(v *privacySettings) {
 func (p *privacyPeerPicker) chats(d *privacyDialog, v *privacySettings, l localization.Catalog) []model.Chat {
 	var out []model.Chat
 	known := make(map[int64]bool)
-	for _, chats := range [][]model.Chat{d.draft.Peers, p.contacts, v.dialogs()} {
+	// Contacts can arrive after opening. Append them so already visible rows stay put.
+	for _, chats := range [][]model.Chat{d.draft.Peers, v.dialogs(), v.pickerContacts} {
 		for _, c := range chats {
 			if c.ID == 0 || known[c.ID] || c.Title == "" {
 				continue
@@ -128,7 +128,7 @@ func (d *privacyDialog) layoutPicker(gtx layout.Context, v *privacySettings, l l
 		if result.err != nil {
 			p.modal.Toast(l.T("privacy.rules.contacts_failed"))
 		} else {
-			p.contacts = result.value
+			v.pickerContacts = result.value
 		}
 	default:
 	}
