@@ -1,0 +1,226 @@
+# Telegram News feed
+
+Source review dated 2026-12-06. Telegram Desktop's `dev` branch at
+`b6595496ca487b5ab480243de8b7589d26d3769e` and Telegram for Android
+13.4.4 (7407) at `7606ec2c479e52973bb7f6bee76ce30dfa925370` both use
+MTProto layer 236. The behavior below comes from those revisions. Server
+rollout and account-specific behavior still need a live check.
+[Desktop schema][desktop-tl] · [Android layer][android-tl]
+
+## Protocol and gotd
+
+KomaruGram previously used gotd `v0.166.1` (layer 233), whose generated
+registry lacks the feed methods. The `v0.168.0` registry is layer 234,
+and `v0.169.0` already exposes the core News calls and read update.
+The dependency is now `v0.177.0` (layer 236), the latest tagged release
+at the time of review. Its generated `tg` package includes the feed
+methods, the tagged response variants, channel membership fields, and
+`*tg.UpdateReadFeed`. Gotd also exposes `UpdateDispatcher.OnReadFeed`.
+KomaruGram currently routes raw update batches through `Store.Handle`.
+[Old registry][gotd-old] · [First layer-236 tag checked][gotd-first] ·
+[Current registry][gotd-now] · [Update handler][komaru-updates]
+
+| Operation | Layer 236 contract |
+| --- | --- |
+| Read Added | `feed.getFeed` → `feed.feedMessages` or `feed.feedMessagesNotModified`. Both clients use `filter_id = 0`, `add_offset = 0`, `hash = 0` and an optional `offset_position`. The schema also offers `offset_to_max_read` and min/max bounds. |
+| Read For You or search | `feed.getForYou` → `feed.forYouFeed` with `items`, peers and optional `recommendation_id`. The request takes a limit and optional `query`; both clients leave the schema's `refresh` flag unset in their feed loaders. |
+| Mark Added as read | `feed.readFeed(filter_id, max_position)` → `Updates`. `updateReadFeed` carries a filter ID, the new position and an optional pair of total and muted unread counts. The page can also supply `read_max_position`. |
+| Manage interests | `feed.getInterestCategories(hash)` returns categories plus selected IDs, or a not-modified variant. `feed.setInterestCategories(category_ids)` returns `Bool`. Categories can include plain emoji or a custom emoji document ID. |
+| Manage channel membership | `channels.joinChannel(for_news)` returns `messages.ChatInviteJoinResult`. In gotd it now takes `*tg.ChannelsJoinChannelRequest`; ordinary joins leave `ForNews` unset. `channels.editChannelNews(news)` and `channels.leaveChannel` return `Updates`. `channel.in_news` is `flags2.21`. |
+| Rate and report activity | `feed.likePost` and `feed.dislikePost` take the source peer and message ID. `messages.reportFeedEvents` takes a vector of `inputFeedEvent`, with optional recommendation attribution, kind, duration, event time and random ID. |
+| Sponsored posts | `feed.getSponsoredMessages(for_you)` returns the existing `messages.SponsoredMessages` variants. Views, clicks and reports use the normal sponsored-message RPCs keyed by the ad's `random_id`. |
+
+[Desktop schema][desktop-tl] · [Android feed serializers][android-feed] ·
+[Generated Go calls][gotd-now]
+
+A `FeedPosition` is `(date, peer, id)`. An Added response has optional
+`min_position`, `max_position` and `read_max_position`. Both clients
+load users and chats before resolving messages. Keep post identity scoped
+to the source peer and message ID. Keep album identity scoped to the peer
+and grouped ID. A For You batch can contain a single message, a group,
+or a marker for the interests picker. Preserve server order and assign a
+rank per recommended post or group. The marker consumes no rank. Page
+length, new message count and displayed row count can differ.
+[Desktop loader][desktop-api] · [Android loader][android-news]
+
+## How the clients differ
+
+| Area | Telegram Desktop | Telegram for Android |
+| --- | --- | --- |
+| Entry and access | News in the main menu opens a section over the dialogs pane. If News is already open for the account in another window, that window is activated. `news_feed` defaults to `enabled`; `premium` checks the account and `disabled` hides the feature. Feed RPCs can close the section on `ACCESS_DENIED` or `PREMIUM_ACCOUNT_REQUIRED`. [Availability][desktop-api] · [Window controller][desktop-window] | News becomes the first main tab and Chats the second. When access changes, it rearranges the tabs while preserving the Chats fragment. `news_feed` defaults to `premium`; only `enabled` and qualifying `premium` grant access. [Config][android-config] · [Access][android-access] · [Main tabs][android-tabs] |
+| Lists and navigation | For You and Added have separate lists and scroll areas. The header offers compact and expanded modes and a separate search list. A post opens its source channel at the post ID. The list shares messages with session history and has its own row renderer. [Section][desktop-section] · [List][desktop-list] · [Row][desktop-row] | A swipeable pager contains For You and Added. Each uses a recycler list. The initial view is compact (`news_expanded` defaults to `false`), with a global preference and per-post expansion. The screen also has long-press previews and routes media through the existing viewer. Opening a post passes the source message and ID into `ChatActivity`. [Activity][android-news] · [Post cell][android-cell] |
+| Added pagination | Prefetches ahead of the viewport, asks for up to 200 messages and uses the server minimum when it is at least as old as the oldest message in the page. A cursor must move backwards for automatic paging to continue. An empty page marks the feed complete. [Loader][desktop-api] · [Paging][desktop-paging] | Uses 30 messages per call, prefers `min_position` and falls back to the last message. Ends the current run on a short page or a page adding no messages. An explicit pull-to-refresh starts at the top. [Loader][android-load] |
+| For You and search | Requests additional recommendation batches with an adaptive limit. The list auto-loads while it gains rows. Search debounces for 900 ms, supports immediate submission and can request again at the end of the search list. A batch with no new search posts ends that search. [Loader][desktop-api] · [Search][desktop-search] · [Paging][desktop-paging] | Uses 30 items per call and allows short recommendation batches. Search debounces for 500 ms, rejects responses for superseded queries and ends after the first successful result. Its source records that a repeated query without a cursor produced the same results. [Search and loader][android-load] |
+| Persistence and live updates | The feed list is session-backed. It feeds posts into ordinary history objects, listens for new messages, edits, removals and peer changes, and unloads heavyweight media far from the viewport. Added buffers live items until initial coverage is known, then admits eligible posts within the loaded range or members of known albums. [Loader][desktop-api] · [List updates][desktop-list] · [Paging][desktop-paging] | SQLite stores a snapshot of For You and Added, capped at 300 posts, plus a cursor and read position. It renders cached posts first. On opening, it can prepend new results without moving the visible rows. An entire first Added page with no overlap triggers the “New Posts” gap state. For You revalidation on reopening is throttled to ten minutes. Membership changes refresh Added, and live broadcast posts prepend under a preserved scroll anchor. [Storage][android-cache] · [Revalidation][android-reopen] · [Live updates][android-live] |
+| Read position | Uses whole visible rows, active read state, known coverage and the first unseen post as a barrier. It will not advance through unresolved album edits or a gap above the previous mark. The comparator uses date, then peer (smaller peer first in newest order), then message ID. The client reconciles `updateReadFeed`, confirms with a one-item fetch when the response lacks the update and refreshes affected channel dialogs. [Visibility and barrier][desktop-paging] · [Read sync][desktop-read] · [Update handling][desktop-update] | Takes the newest message in the visible recycler range on Added, comparing date then message ID. It saves the position optimistically, debounces the RPC by 500 ms and hands returned updates to the standard updates processor. The shown position is also advanced by `read_max_position` from fetched pages. The reviewed controller has no dedicated `TL_updateReadFeed` consumer. [Read code][android-read] · [Loader][android-load] |
+
+### Post actions and membership
+
+Desktop offers a context menu with copy-link and forward actions when
+the source post permits them. It checks every album member before
+forwarding the group. Android uses a channel preview from a compact row,
+and a lifted post card from an expanded row. Both paths use the existing
+share flow. Keep the original source peer, message ID, album and protection
+flags available to the action handlers.
+[Desktop context menu][desktop-context] · [Android post menu][android-menu]
+
+Added includes posts from ordinary subscribed broadcast channels as well
+as News-only subscriptions. Represent channel participation and placement
+in the Chats list separately. Desktop treats a broadcast channel with both
+`left` and `in_news` as a participant when the channel is accessible. A
+News-only channel still needs an access hash, updates, media and source
+history even though its dialog is hidden from the normal folder and unread
+badge lists. Adding a new channel to News uses
+`joinChannel(for_news=true)`. Moving a Chats subscription to News uses
+`editChannelNews(true)`. Moving a News-only subscription into Chats uses
+a normal join on Desktop and `editChannelNews(false)` on Android.
+Removing a News-only channel uses `leaveChannel`; Desktop confirms
+for channels without a username. Desktop checks the self-participant
+record to reconcile some joins and leaves. Android normalizes stale
+`in_news` on returned channel objects during membership transitions.
+[Desktop channel state][desktop-channel] · [Desktop channel menu][desktop-members] · [Desktop RPCs][desktop-join] ·
+[Android channel menu][android-members] · [Android dialog filtering][android-dialogs]
+
+### Interests, feedback and sponsored posts
+
+- **Interests.** The server marker identifies where the onboarding picker
+  belongs. Desktop waits for the category response and skips the inline
+  picker when selections already exist. Its separate editor queues saves
+  and reloads server state after a failure. Android shows the marker in
+  For You, tracks draft and saved IDs independently, and removes the
+  picker after a successful explicit save. The two clients can render
+  custom emoji at the category label.
+  [Desktop picker][desktop-list] · [Desktop saves][desktop-interests] ·
+  [Android picker][android-interests]
+- **Feedback and activity.** Desktop offers Undo through a temporary
+  hidden-post card and holds the dislike until that action is confirmed
+  or released. Android removes the post after the tap animation and queues
+  the dislike immediately without Undo. Both clients send ratings as
+  dedicated RPCs and batch other feed events through an account-scoped
+  persistent outbox. Recommendation ID and rank follow the post into its
+  source channel. Feed interaction reports, feed read state and ordinary
+  message view counters are distinct. Album feedback uses a stable post ID
+  rather than the caption-bearing message when those differ.
+  [Desktop feedback][desktop-feedback] · [Desktop outbox][desktop-events] ·
+  [Android feedback][android-feedback] · [Android outbox][android-events]
+- **Ads.** Both clients maintain a queue per feed tab. Search does not
+  insert ads. Placement uses `first_after_posts` and `posts_between`
+  when provided and makes later ads wait for roughly two screens of
+  content. Desktop keeps existing placements during relayout. It requires
+  the entire ad within the reading area and checks for occlusion before
+  reporting an impression. Android inserts new ads below the visible
+  content during scrolling and counts an impression once half the ad is
+  visible.
+  [Desktop placement][desktop-ads] · [Android placement][android-ads] ·
+  [Android queue][android-ad-queue]
+
+## Choices for KomaruGram
+
+1. **Use the Desktop read rules and Android's cache-first opening.** Feed
+   membership and order belong in a per-account feed index alongside the
+   existing encrypted history cache. Reuse shared message and peer storage,
+   but store the feed kind, cursor, read position and order independently.
+   Checkpoint the cursor with the retained window. Android truncates the
+   saved rows but writes the current cursor alongside them. After a long
+   scroll, that cursor can point past the saved tail.
+   A page from For You or Added does not establish a contiguous range in
+   any source channel's history. On revalidation, preserve the current
+   scroll anchor and expose a gap rather than advancing the read frontier
+   over unloaded posts. Keep server-confirmed and pending read positions
+   distinct. Apply incoming `updateReadFeed` monotonically through the
+   existing update pipeline.
+   [Android snapshot][android-reopen] · [Cache][komaru-cache] ·
+   [Update pipeline][komaru-updates]
+2. **Use explicit state for both pagination models.** For Added, advance
+   only with an older cursor, and stop on empty or non-advancing responses.
+   A short page alone does not establish that the server history is
+   exhausted. For You, append fresh batches in server order and pause
+   automatic loading when there are no new displayable posts. Start search
+   with Android's single-request behavior and a generation check for late
+   responses. Revisit paging if a live account demonstrates that repeated
+   requests with a query return additional results.
+   [Desktop loader][desktop-api] · [Android loader][android-load]
+3. **Give News its own full-page view.** The first version uses the main
+   content area for News and gives For You and Added independent scroll
+   positions. Posts are expanded by default as a deliberate KomaruGram
+   choice. Present them in one vertical column like a social feed. On
+   wide windows, cap the column width and centre it horizontally.
+   [KomaruGram UI components](UI_COMPONENTS.md) · [Android activity][android-news]
+
+   Selecting a post opens its source channel at that message. A **Back**
+   button in the channel header returns to the same feed tab, post and
+   scroll offset. Preserve the visible post when refreshes prepend new
+   items or an album gains messages. Use a “New Posts” action when items
+   accumulate above the anchor. Reuse KomaruGram's existing message,
+   gallery, link and channel navigation behavior.
+   [Android revalidation][android-reopen]
+
+   Compact mode is deferred beyond the initial implementation stages.
+   Two decisions remain open. It could be a manual toggle or activate
+   automatically when window space is limited. It could replace the expanded
+   view on the News page or occupy the chat list area as in Telegram Desktop.
+   [Desktop section][desktop-section]
+4. **Keep availability, membership and optional surfaces explicit.**
+   Read `news_feed` through the existing app-config path and react to
+   account changes. A conservative rollout can use Android's handling
+   of unknown config values and Desktop's handling of access errors.
+   Store News-only membership separately from ordinary subscription and
+   confirm the returned channel state before changing dialog visibility.
+   The interests picker, feedback, ads and activity reports can each be
+   added after the list and membership contract are verified. Preserve
+   recommendation metadata in the model so later features can use it.
+   [KomaruGram app config][komaru-config] · [Desktop availability][desktop-api] ·
+   [Android availability][android-access]
+
+Before wiring the UI to live actions, verify the rollout values on
+eligible and ineligible accounts, Added read behavior with mixed
+channel IDs and unread counts, and both directions of membership moves.
+Exercise an empty page, a repeated cursor, a late search result, a live
+post during an open refresh, an album split across pages, and a delete
+that arrives while a cached page is being revalidated. These scenarios
+check the areas where the clients make different assumptions.
+
+[desktop-tl]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/mtproto/scheme/api.tl#L3384-L3393
+[desktop-api]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_news_feed.cpp#L235-L472
+[desktop-read]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_news_feed.cpp#L475-L734
+[desktop-update]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_updates.cpp#L1985
+[desktop-window]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/window/window_session_controller.cpp#L2391
+[desktop-section]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_section.cpp
+[desktop-search]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_section.cpp#L690-L756
+[desktop-list]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_list.cpp
+[desktop-row]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/ui/dialogs_news_row.cpp
+[desktop-paging]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_list.cpp#L1489-L1624
+[desktop-channel]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/data/data_channel.h#L261-L272
+[desktop-members]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/history/view/controls/history_view_channel_bar.cpp
+[desktop-join]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/apiwrap.cpp#L1967-L2096
+[desktop-interests]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_news_interests.cpp
+[desktop-feedback]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_list.cpp#L1102-L1245
+[desktop-context]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_list.cpp#L1909-L1983
+[desktop-events]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/api/api_feed_events.cpp
+[desktop-ads]: https://github.com/telegramdesktop/tdesktop/blob/b6595496ca487b5ab480243de8b7589d26d3769e/Telegram/SourceFiles/dialogs/dialogs_news_list.cpp#L781-L1006
+[android-tl]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/tgnet/TLRPC.java#L76
+[android-feed]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/tgnet/tl/TL_feed.java
+[android-config]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/messenger/AppGlobalConfig.java#L183
+[android-access]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java#L21997
+[android-tabs]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/MainTabsActivity.java#L1082
+[android-news]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java
+[android-cell]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/Cells/FeedItemCell.java
+[android-load]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L800-L1029
+[android-live]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L227-L287
+[android-reopen]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L2981-L3242
+[android-cache]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/messenger/MessagesStorage.java#L1921-L2114
+[android-read]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L1083-L1117
+[android-members]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/ChatActivity.java#L17533-L17769
+[android-dialogs]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/messenger/MessagesController.java#L20834
+[android-interests]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L1181-L1315
+[android-feedback]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L1634-L1653
+[android-menu]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L1521-L1573
+[android-events]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/messenger/FeedReports.java#L318
+[android-ads]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsActivity.java#L1810-L1915
+[android-ad-queue]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java
+[gotd-old]: https://github.com/gotd/td/blob/v0.166.1/tg/tl_registry_gen.go
+[gotd-first]: https://github.com/gotd/td/blob/v0.169.0/tg/tl_registry_gen.go
+[gotd-now]: https://github.com/gotd/td/blob/v0.177.0/tg/tl_registry_gen.go
+[komaru-cache]: ../internal/messenger/historycache
+[komaru-updates]: ../internal/messenger/tgstore/history.go
+[komaru-config]: ../internal/messenger/tgstore/premium.go

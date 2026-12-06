@@ -61,7 +61,9 @@ func (s *Store) JoinChat(ctx context.Context, chat int64) error {
 		s.setMembership(ctx, chat, false)
 		return nil
 	}
-	result, err := api.ChannelsJoinChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	result, err := api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{
+		Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
+	})
 	if tgerr.Is(err, "USER_ALREADY_PARTICIPANT") {
 		s.setMembership(ctx, chat, false)
 		return nil
