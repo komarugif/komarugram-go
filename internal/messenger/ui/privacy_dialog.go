@@ -255,6 +255,8 @@ func (d *privacyDialog) layout(gtx layout.Context, v *privacySettings, l localiz
 			if d.loaded {
 				body := d.body(l, caps)
 				children = append(children, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					// Reserve space for the actions while letting short lists fit their content.
+					gtx.Constraints.Min.Y = 0
 					return d.scroll.Layout(gtx, len(body), func(gtx layout.Context, i int) layout.Dimensions {
 						return body[i](gtx)
 					})

@@ -299,7 +299,8 @@ func (staticAccounts) Subscribe(func()) func()    { return func() {} }
 // TestRenderSettingsAccounts draws the settings as a window of the client
 // has them, the main page with a list of saved accounts, and saves a
 // screenshot, for looking at it. SETTINGS_SECTION=appearance, menus,
-// shortcuts, shortcut-record, chats, notify, privacy, visibility,
+// shortcuts, shortcut-record, chats, notify, privacy, privacy-phone,
+// privacy-phone-compact, privacy-phone-small, privacy-exceptions, visibility,
 // premium, integrations, proxy, power or about draws that section
 // instead; wallpapers, the chats' section under the gallery of
 // wallpapers:
@@ -399,9 +400,11 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		}
 	case "notify":
 		show, size.Y = settingsNotify, 1100
-	case "privacy", "privacy-phone", "privacy-exceptions":
+	case "privacy", "privacy-phone", "privacy-phone-compact", "privacy-phone-small", "privacy-exceptions":
 		show = settingsPrivacy
-		if section != "privacy" {
+		if section == "privacy-phone-small" {
+			size = image.Pt(520, 460)
+		} else if section != "privacy" {
 			size = image.Pt(650, 760)
 		}
 	case "visibility":
@@ -468,13 +471,30 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		h.show(show)
 	}
 	switch section {
-	case "privacy-phone", "privacy-exceptions":
+	case "privacy-phone", "privacy-phone-compact", "privacy-phone-small", "privacy-exceptions":
 		v := p.cloudPrivacy
 		v.rows[0].click.Click()
 		h.frame(nil)
 		h.until("phone privacy", func() bool { return v.dialog != nil && v.dialog.loaded })
-		if section == "privacy-exceptions" {
-			v.dialog.allow.click.Click()
+		d := v.dialog
+		switch section {
+		case "privacy-phone-compact":
+			expanded := d.modal.height.target
+			d.audience.SetValue(model.PrivacyEveryone)
+			d.draft.Rule.Audience = model.PrivacyEveryone
+			h.frame(nil)
+			if d.modal.height.target >= expanded || d.scroll.Position.BeforeEnd {
+				t.Fatalf("compact mode should fit and shrink the dialog: height %d, expanded %d, more below %t", d.modal.height.target, expanded, d.scroll.Position.BeforeEnd)
+			}
+		case "privacy-phone-small":
+			maxHeight := size.Y - h.context().Dp(32)
+			if d.modal.height.target != maxHeight || !d.scroll.Position.BeforeEnd {
+				t.Fatalf("small window should constrain the dialog and scroll: height %d, limit %d, more below %t", d.modal.height.target, maxHeight, d.scroll.Position.BeforeEnd)
+			}
+			h.frame(func(gtx layout.Context) { d.scroll.ScrollBy(gtx, float32(size.Y)) })
+			h.until("end of the privacy form", func() bool { return !d.scroll.Position.BeforeEnd })
+		case "privacy-exceptions":
+			d.allow.click.Click()
 			h.frame(nil)
 		}
 	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
