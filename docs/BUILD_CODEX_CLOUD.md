@@ -138,6 +138,18 @@ GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
 Live Telegram and hardware TPM tests require an authorized account or a
 TPM device and have their own opt-in environment variables.
 
+The Cloud run also exercised the video checks with temporary links to the
+generated fixture at `video.mp4` and under `videos/`, the emoji-list check
+with Telegram Desktop's matching `emoji.txt` and sprite files, and the
+emoji-font check with `KOMARUGRAM_FONT_EMOJI` pointing to Noto Color Emoji.
+The storage probe used `STORAGE_PROBE=1`. The MSIX source-generation test
+used `MSIX_PRI_DIR` pointing to a scratch directory.
+
+The media viewer's text-edit render originally failed with
+`eglMakeCurrent error 0x3008`. Its final screenshot now uses the same
+serialized headless renderer as text rendering, so releasing an EGL
+context during text rendering cannot invalidate the screenshot's context.
+
 ### Single composer render
 
 To save a composer preview, run the existing render test with `COMPOSER_PNG`.
