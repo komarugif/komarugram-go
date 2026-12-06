@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -75,7 +76,7 @@ func (d *chatWalletDialog) close() {
 	if d.password != nil {
 		d.password.Clear()
 	}
-	*d = chatWalletDialog{}
+	d.modal.Close()
 }
 
 func (d *chatWalletDialog) open(c *messageComposer, source model.WalletChatSender, chat int64, title string) {
@@ -304,7 +305,7 @@ func (d *chatWalletDialog) apply(result chatWalletReply) {
 }
 
 func (d *chatWalletDialog) layout(gtx layout.Context, l localization.Catalog) {
-	d.modal.Layout(gtx, d.stage == chatWalletSending, func(gtx layout.Context) layout.Dimensions {
+	shown := d.modal.Layout(gtx, d.stage == chatWalletSending, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 			sc := scheme(gtx)
@@ -412,6 +413,9 @@ func (d *chatWalletDialog) layout(gtx layout.Context, l localization.Catalog) {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 		}, defaultCardPadding)
 	})
+	if !shown {
+		*d = chatWalletDialog{}
+	}
 }
 
 func chatWalletGrams(nano uint64) string {
