@@ -2519,6 +2519,7 @@
 "wallet.backup_about_unavailable" = "Зашифрованный бэкап недоступен для кошельков, импортированных из фразы восстановления.";
 "wallet.backup_off" = "Бэкап выключен";
 "wallet.backup_on" = "Бэкап включён";
+"wallet.backup_unavailable" = "Бэкап недоступен";
 "wallet.backup_section" = "Зашифрованный бэкап";
 "wallet.balance_copy_hint" = "Нажмите, чтобы скопировать баланс";
 "wallet.chip_gift" = "Коллекционный подарок";
@@ -2528,7 +2529,6 @@
 "wallet.collectible_nft_about" = "Коллекционный предмет, хранящийся в блокчейне The Open Network (TON).";
 "wallet.collectible_number_about" = "Анонимный номер {number}, по которому можно создать аккаунт Telegram, не привязанный к SIM-карте.";
 "wallet.collectible_username_about" = "Имя пользователя {username} в Telegram.";
-"wallet.coming_later" = "Отправка переводов и управление бэкапом появятся в отдельном обновлении.";
 "wallet.comment_encrypted" = "Этот комментарий не удалось расшифровать.";
 "wallet.explorer_gram" = "Обзорщик команды разработчиков Telegram.";
 "wallet.explorer_help" = "Какой выбрать?";

@@ -1085,7 +1085,7 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 	}
 	// The backup's state, and that managing it comes later.
 	backup := func(gtx layout.Context) layout.Dimensions {
-		state := l.T("wallet.coming_later")
+		state := l.T("wallet.backup_unavailable")
 		switch {
 		case account.BackupEnabled:
 			state = l.T("wallet.backup_on") + "\n\n" + l.T("wallet.backup_about_on")
@@ -1107,9 +1107,6 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 					return label(gtx, about, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 				}))
 			}
-			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, l.T("wallet.coming_later"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
-			}))
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		})
 	}
@@ -1239,7 +1236,7 @@ func (p *walletPage) backupState(l localization.Catalog) string {
 	case account.BackupAvailable:
 		return l.T("wallet.backup_off")
 	}
-	return l.T("wallet.coming_later")
+	return l.T("wallet.backup_unavailable")
 }
 
 // row is the row of the transaction id, tile the row of the collectible

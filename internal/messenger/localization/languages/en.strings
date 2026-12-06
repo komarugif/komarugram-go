@@ -2410,6 +2410,7 @@
 "wallet.backup_about_unavailable" = "Encrypted backup is not available for wallets imported from a recovery phrase.";
 "wallet.backup_off" = "Backup is off";
 "wallet.backup_on" = "Backup is on";
+"wallet.backup_unavailable" = "Backup is unavailable";
 "wallet.backup_section" = "Encrypted Backup";
 "wallet.balance_copy_hint" = "Click to copy balance";
 "wallet.chip_gift" = "Collectible gift";
@@ -2419,7 +2420,6 @@
 "wallet.collectible_nft_about" = "A collectible stored on The Open Network (TON) blockchain.";
 "wallet.collectible_number_about" = "The anonymous number {number} that can be used to create a Telegram account that is not tied to a SIM card.";
 "wallet.collectible_username_about" = "The {username} username on Telegram.";
-"wallet.coming_later" = "Sending transfers and managing the backup are coming in a separate update.";
 "wallet.comment_encrypted" = "This comment couldn't be decrypted.";
 "wallet.explorer_gram" = "Explorer from the Telegram development team.";
 "wallet.explorer_help" = "Which should I choose?";
