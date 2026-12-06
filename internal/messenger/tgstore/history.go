@@ -339,6 +339,7 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	s.money.disconnect()
 	s.stopChecks()
 	langpack.Unwatch(s)
 	c.watch.stopPolls()
@@ -1705,8 +1706,24 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateWalletState:
+			s.applyWalletUpdate(u.State)
+		case *tg.UpdateWalletGaslessInfo:
+			s.applyWalletGaslessUpdate(u)
+		case *tg.UpdateWalletTonConnectSession:
+			// The server's own word of a dApp's session: its requests are
+			// reread, whatever the session changed.
+			s.applyWalletTonConnectSession()
+		case *tg.UpdateWalletTonConnectPendingDisconnect:
+			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			// The channel changed, and the profile kept of it is
+			// outdated: its links among what may have, which the
+			// offline answer would tell wrong.
+			if cache := s.historyCache(); cache != nil {
+				_ = cache.DeleteKey(ctx, profileKey(id))
+			}
 			go func() {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
@@ -2441,6 +2458,7 @@ func (s *Store) Disconnect() {
 	pool := c.pool
 	c.pool = nil
 	c.api = nil
+	s.money.disconnect()
 	c.liveEpoch++
 	clear(c.live)
 	c.mu.Unlock()

@@ -188,7 +188,9 @@ type messageComposer struct {
 	// drawn tells the emoji the fonts draw, which the picker offers.
 	drawn             emojiDrawn
 	more, retry       surface
-	attachmentActions [3]surface
+	attachmentActions [len(attachActionID)]surface
+	wallet            chatWalletDialog
+	walletInUserChat  bool
 	// replies is the strip of the message a draft replies to.
 	replies replyBar
 	// The picker, the attachment menu and the attachment forms open as
@@ -219,7 +221,7 @@ type messageComposer struct {
 	voicePicks            chan voicePick
 	recorded              map[string]bool
 	paste                 struct{}
-	pasted                map[string]bool
+	pasted                map[string]<-chan struct{} // temporary attachments and their pending inspection, if any
 	uploading             map[string]bool
 	micClick, voiceCancel surface
 	// stopDraft stops the draft a bot streams in the chat, in place of the
@@ -244,7 +246,7 @@ type messageComposer struct {
 
 func newMessageComposer(source model.ConversationStore, invalidate func()) *messageComposer {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]bool{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
+	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
 	c.source, _ = source.(model.ComposerStore)
 	c.muted = map[int64]bool{}
 	c.discussions = make(chan discussionResult, 2)
@@ -512,7 +514,7 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if !c.pickerOpen && gtx.Focused(&c.search) || c.form == 0 && (gtx.Focused(&c.title) || gtx.Focused(&c.path)) {
 		free = true
 	}
-	if !free || c.form != 0 || c.recording != nil {
+	if !free || c.form != 0 || c.recording != nil || c.wallet.Shown() {
 		return
 	}
 	manualFocus, _ := c.inputPrefs()
@@ -540,6 +542,7 @@ func (c *messageComposer) paidHidden(gtx layout.Context, chat int64) bool {
 }
 
 func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.Catalog, p *chatPage) {
+	c.walletInUserChat = p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
 	if hide := c.paidHidden(gtx, chat); hide != c.hidingPaid {
 		c.hidingPaid = hide
 		c.page, c.pageLoaded = model.PickerPage{}, false
@@ -557,6 +560,13 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		c.attachOpen = false
 		c.form = 0
 		c.files.close()
+		c.wallet.close()
+	}
+	if c.wallet.Shown() {
+		if key := c.wallet.update(gtx, c.walletSender(chat) != nil); key != "" {
+			p.toast.Show(l.T(key))
+		}
+		return
 	}
 	if c.nextRights.IsZero() || !gtx.Now.Before(c.nextRights) {
 		c.nextRights = gtx.Now.Add(time.Minute)
@@ -669,7 +679,18 @@ drained:
 		c.attachOpen = false
 	}
 	for _, i := range c.attachmentOrder() {
-		if c.attachmentActions[i].Clicked(gtx) && permissions.Any(model.SendAttachments) && (i != 2 || permissions.Allows(model.SendText)) {
+		if !c.attachmentActions[i].Clicked(gtx) {
+			continue
+		}
+		if i == attachGram {
+			if sender := c.walletSender(chat); sender != nil && d.editing == nil {
+				c.attachOpen, c.pickerOpen, c.form = false, false, 0
+				c.wallet.open(c, sender, chat, p.title)
+				return
+			}
+			continue
+		}
+		if permissions.Any(model.SendAttachments) && (i != 2 || permissions.Allows(model.SendText)) {
 			c.attachOpen = false
 			c.pickerOpen = false
 			if i < 2 {
@@ -729,7 +750,7 @@ drained:
 		}
 	}
 	c.hoverPicker(gtx, l, pickerAllowed)
-	if c.attach.Clicked(gtx) && permissions.Any(model.SendAttachments) && len(c.attachmentOrder()) > 0 {
+	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
 		if c.attachOpen {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
@@ -994,6 +1015,10 @@ func composerFill(gtx layout.Context, classic bool, backdrop *blurBackdrop, size
 // backdrop, the history behind it, blurred; nil draws it opaque.
 func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.Catalog, p *chatPage, animate bool, backdrop *blurBackdrop) layout.Dimensions {
 	c.update(gtx, chat, l, p)
+	if c.wallet.Shown() {
+		defer c.wallet.layout(gtx, l)
+		gtx = gtx.Disabled()
+	}
 	c.tellAction(chat)
 	size := gtx.Constraints.Max
 	pad := min(gtx.Dp(16), size.X/8)
@@ -1097,7 +1122,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(x, 0, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				rights := c.permissions(chat)
-				disabled := click == &c.attach && (!rights.Any(model.SendAttachments) || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Allows(model.SendVoice) ||
+				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Allows(model.SendVoice) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
 				if disabled {
 					gtx = gtx.Disabled()
@@ -1261,15 +1286,18 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			// Without this clip the menu's input region covers the surrounding chat
 			// and prevents the outside-click handler from closing the menu.
 			event.Op(gtx.Ops, &c.attachmentActions)
-			icons := []wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks}
+			icons := [...]wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks, iconSend}
 			for position, i := range order {
-				k := []string{"photo", "file", "tasks"}[i]
+				title := l.T("composer." + attachActionID[i])
+				if i == attachGram {
+					title = l.T("wallet.send")
+				}
 				inRect(gtx, image.Rect(0, position*h/len(order), w, (position+1)*h/len(order)), func(gtx layout.Context) layout.Dimensions {
 					row := gtx.Constraints.Max
 					if i == 2 && !c.permissions(chat).Allows(model.SendText) {
 						gtx = gtx.Disabled()
 					}
-					style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+					style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: title}
 					return c.attachmentActions[i].Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
 						if position > 0 {
 							fillRect(gtx, sc.OutlineVariant, image.Pt(row.X, gtx.Dp(1)))
@@ -1281,7 +1309,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 								layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 									return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 										gtx.Constraints.Min = image.Point{}
-										return label(gtx, l.T("composer."+k), token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+										return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
 									})
 								}),
 							)
@@ -1406,5 +1434,12 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 }
 
 func (c *messageComposer) attachmentOrder() []int {
-	return arrangeMenu(c.menus, menuAttachment, []int{0, 1, 2}, func(i int) string { return []string{"photo", "file", "tasks"}[i] })
+	var actions []int
+	if c.permissions(c.chat).Any(model.SendAttachments) {
+		actions = append(actions, 0, 1, 2)
+	}
+	if c.walletSender(c.chat) != nil {
+		actions = append(actions, attachGram)
+	}
+	return arrangeMenu(c.menus, menuAttachment, actions, func(i int) string { return attachActionID[i] })
 }

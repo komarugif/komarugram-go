@@ -53,7 +53,7 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	for range 20 {
 		frame()
 	}
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("drag: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
@@ -63,20 +63,20 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "saved", "downloads", "settings", "theme"}) {
+	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("hidden: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	send(pointer.Release, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	frame()
-	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("unhidden: %v", got)
 	}
 	// Cancel restores the previous order without saving a partial drag.
 	send(pointer.Press, 20, c.reorder.top+24)
 	send(pointer.Move, 20, c.reorder.top+120)
 	send(pointer.Cancel, 20, c.reorder.top+120)
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "saved", "wallet", "downloads", "settings", "theme"}) {
 		t.Fatalf("cancel: %v", got)
 	}
 }
@@ -144,31 +144,24 @@ func TestNavigationFolderBlock(t *testing.T) {
 	l := localization.For("en")
 	prefs := preferences.Menus{
 		menuSidebar: {Order: []string{"search", "folders", "settings"}},
-		menuDrawer:  {Order: []string{"settings", "folders", "search"}},
 	}
-	for _, catalog := range menuCatalogs(l)[:2] {
-		t.Run(catalog.id, func(t *testing.T) {
-			if got := catalogIDs(catalog); !slices.Equal(got, []string{"folders", "search", "profile", "saved", "downloads", "settings", "theme"}) {
-				t.Fatalf("choices: %v", got)
+	catalog := menuCatalogs(l)[0]
+	if got := catalogIDs(catalog); catalog.id != menuSidebar || !slices.Equal(got, []string{"folders", "search", "profile", "saved", "wallet", "downloads", "settings", "theme"}) {
+		t.Fatalf("navigation choices for %q: %v", catalog.id, got)
+	}
+	slots := arrangeMenu(func() preferences.Menus { return prefs }, menuSidebar, navigationSlots(false, l), navigationID)
+	for _, folders := range [][]model.Folder{
+		{{ID: 4}, {}, {ID: 2}}, {{ID: 2}, {ID: 5}, {}, {ID: 4}}, {{}},
+	} {
+		rows := navigationEntries(slots, folders, nil, false, l)
+		if len(rows) != len(slots)-1+len(folders) || navigationID(rows[0]) != "search" || navigationID(rows[1+len(folders)]) != "settings" {
+			t.Fatalf("misplaced folder block for %v", folders)
+		}
+		for i, folder := range folders {
+			want := folderSection(folder.ID, false)
+			if got := rows[i+1].key; got.theme || got.section != want {
+				t.Fatalf("row %d opens %v, want %v", i+1, got, want)
 			}
-			slots := arrangeMenu(func() preferences.Menus { return prefs }, catalog.id, navigationSlots(false, l), navigationID)
-			for _, folders := range [][]model.Folder{
-				{{ID: 4}, {}, {ID: 2}}, {{ID: 2}, {ID: 5}, {}, {ID: 4}}, {{}},
-			} {
-				rows := navigationEntries(slots, folders, nil, false, l)
-				if len(rows) != len(slots)-1+len(folders) || navigationID(rows[0]) != prefs[catalog.id].Order[0] || navigationID(rows[1+len(folders)]) != prefs[catalog.id].Order[2] {
-					t.Fatalf("misplaced folder block for %v", folders)
-				}
-				for i, folder := range folders {
-					want := section{kind: sectionFolder, folder: folder.ID}
-					if folder.ID == 0 {
-						want.kind = sectionAll
-					}
-					if got := rows[i+1].key; got.theme || got.section != want {
-						t.Fatalf("row %d opens %v, want %v", i+1, got, want)
-					}
-				}
-			}
-		})
+		}
 	}
 }

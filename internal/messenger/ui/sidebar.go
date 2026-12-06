@@ -6,17 +6,20 @@ import (
 	"image"
 	"slices"
 
-	"gio-mw/widget/scroll"
-
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/messenger/preferences"
 )
 
-const sidebarWidth = unit.Dp(84)
+const (
+	sidebarWidth        = unit.Dp(84)
+	sidebarSectionLimit = 3
+	sidebarPadding      = unit.Dp(8)
+)
 
 type sectionKind int
 
@@ -28,6 +31,7 @@ const (
 	sectionSaved
 	sectionSettings
 	sectionDownloads
+	sectionMoney
 	sectionArchive
 )
 
@@ -56,22 +60,28 @@ func folderSection(id int64, archive bool) section {
 
 // showsChats reports whether the chat list is shown next to the page.
 func (s section) showsChats() bool {
-	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads
+	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads && s.kind != sectionMoney
 }
 
 // sidebar is the always visible column of section buttons.
 type sidebar struct {
-	folderMenu *folderContextMenu
-	menus      menuPreferences
-	buttons    map[drawerKey]*navButton
-	shown      []drawerEntry
-	list       scroll.List
+	folderMenu             *folderContextMenu
+	menus                  menuPreferences
+	buttons                map[drawerKey]*navButton
+	shown                  []drawerEntry
+	overflow               []drawerEntry
+	more                   navButton
+	moreMenu               contextMenu
+	moreOpen               bool
+	moreFocus              bool
+	moreDismiss, morePanel byte
+	moreRows               map[drawerKey]*surface
 }
 
 func newSidebar() *sidebar {
 	return &sidebar{
-		buttons: make(map[drawerKey]*navButton),
-		list:    scroll.List{List: layout.List{Axis: layout.Vertical}},
+		buttons:  make(map[drawerKey]*navButton),
+		moreRows: make(map[drawerKey]*surface),
 	}
 }
 
@@ -82,78 +92,150 @@ type sidebarEvents struct {
 }
 
 func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEvents {
-	for _, e := range s.shown {
-		if !s.buttons[e.key].Clicked(gtx) {
-			continue
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &s.moreDismiss, Kinds: pointer.Press}, key.FocusFilter{Target: &s.moreDismiss}, key.Filter{Focus: &s.moreDismiss, Name: key.NameEscape})
+		if !ok {
+			break
 		}
-		if slices.Contains(s.menus.layout(menuSidebar).Hidden, navigationID(e)) {
-			continue
+		switch e := ev.(type) {
+		case pointer.Event:
+			s.moreOpen = false
+		case key.Event:
+			if e.State == key.Press {
+				s.moreOpen = false
+			}
 		}
-		if e.key.theme {
-			return sidebarEvents{toggleTheme: true}
+	}
+	if len(s.overflow) > 0 && s.more.Clicked(gtx) {
+		s.moreOpen = !s.moreOpen
+		s.moreFocus = s.moreOpen
+		return sidebarEvents{}
+	}
+	for i, entries := range [2][]drawerEntry{s.shown, s.overflow} {
+		for _, e := range entries {
+			if i == 0 {
+				if !s.buttons[e.key].Clicked(gtx) {
+					continue
+				}
+			} else if row := s.moreRows[e.key]; !s.moreOpen || row == nil || !row.Clicked(gtx) {
+				continue
+			}
+			if slices.Contains(s.menus.layout(menuSidebar).Hidden, navigationID(e)) {
+				continue
+			}
+			sec := e.key.section
+			if sec.kind == sectionFolder && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == sec.folder }) {
+				continue
+			}
+			s.moreOpen = false
+			if e.key.theme {
+				return sidebarEvents{toggleTheme: true}
+			}
+			return sidebarEvents{section: &sec}
 		}
-		sec := e.key.section
-		if sec.kind == sectionFolder && !slices.ContainsFunc(folders, func(f model.Folder) bool { return f.ID == sec.folder }) {
-			continue
-		}
-		return sidebarEvents{section: &sec}
 	}
 	return sidebarEvents{}
 }
 
-// sidebarNeededHeight is the height the sidebar needs to show all its
-// buttons without scrolling.
-func sidebarNeededHeight(rows int) unit.Dp {
-	return 2*8 + unit.Dp(rows)*(navButtonHeight+4)
+// splitSidebarEntries keeps the expanded Chat Folders group in the sidebar.
+func splitSidebarEntries(entries []drawerEntry) (shown, overflow []drawerEntry) {
+	shown = make([]drawerEntry, 0, len(entries))
+	sections := 0
+	for _, e := range entries {
+		if e.folder != nil {
+			shown = append(shown, e)
+		} else if sections < sidebarSectionLimit {
+			shown = append(shown, e)
+			sections++
+		} else {
+			overflow = append(overflow, e)
+		}
+	}
+	return shown, overflow
+}
+
+func sidebarNeededHeight(rows int, more bool) unit.Dp {
+	if more {
+		rows++
+	}
+	return 2*sidebarPadding + unit.Dp(rows)*(navButtonHeight+4)
 }
 
 // Layout draws the sidebar in the full height of the constraints.
-func (s *sidebar) Layout(gtx layout.Context, current section, entries []drawerEntry, dark bool, l localization.Catalog) layout.Dimensions {
+func (s *sidebar) Layout(gtx layout.Context, current section, shown, overflow []drawerEntry, dark bool, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y)
 	fillWindowSurface(gtx, sc.SurfaceContainer, size)
 
-	s.shown = entries
-	// Only the utility rows following the folder block are anchored at the bottom.
+	s.shown, s.overflow = shown, overflow
+	pad := gtx.Dp(sidebarPadding)
+	step := gtx.Dp(navButtonHeight) + gtx.Dp(4)
+	x := (size.X - gtx.Dp(navButtonWidth)) / 2
+	// Keep the spare space after the folders, above the bottom group.
 	split := 0
-	for i, e := range entries {
-		if navigationID(e) == preferences.FolderMenuItem {
+	for i, e := range slices.Backward(shown) {
+		if e.folder != nil {
 			split = i + 1
+			break
 		}
+	}
+	moreY := size.Y - pad - gtx.Dp(navButtonHeight)
+	bottomY := moreY - (len(shown)-split-1)*step
+	if len(overflow) > 0 {
+		bottomY -= step
+	}
+	for i, e := range shown {
 		if s.buttons[e.key] == nil {
 			s.buttons[e.key] = new(navButton)
 		}
-	}
-	top, bottom := entries[:split], entries[split:]
-	draw := func(gtx layout.Context, e drawerEntry) layout.Dimensions {
-		title := e.title
-		if e.key.theme {
-			title = l.T("nav.theme_dark")
-			if dark {
-				title = l.T("nav.theme_light")
+		y := pad + i*step
+		if i >= split {
+			y = bottomY + (i-split)*step
+		}
+		offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
+			title := e.title
+			if e.key.theme {
+				title = l.T("nav.theme_dark")
+				if dark {
+					title = l.T("nav.theme_light")
+				}
 			}
-		}
-		dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, !e.key.theme && e.key.section == current.destination(), e.unread)
-		if !e.key.theme && (e.key.section.kind == sectionAll || e.key.section.kind == sectionFolder) {
-			s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
-		}
-		return dims
-	}
-	pad := gtx.Dp(8)
-	step := gtx.Dp(navButtonHeight) + gtx.Dp(4)
-	x := (size.X - gtx.Dp(navButtonWidth)) / 2
-	bottomHeight := len(bottom)*step + pad
-	bottomTop := size.Y - bottomHeight
-	for i, e := range bottom {
-		offset(gtx, image.Pt(x, bottomTop+i*step), func(gtx layout.Context) layout.Dimensions { return draw(gtx, e) })
-	}
-	topGtx := gtx
-	topGtx.Constraints = layout.Exact(image.Pt(size.X, max(bottomTop-pad, 0)))
-	offset(topGtx, image.Pt(0, pad), func(gtx layout.Context) layout.Dimensions {
-		return s.list.Layout(gtx, len(top), func(gtx layout.Context, i int) layout.Dimensions {
-			offset(gtx, image.Pt(x, 0), func(gtx layout.Context) layout.Dimensions { return draw(gtx, top[i]) })
-			return layout.Dimensions{Size: image.Pt(size.X, step)}
+			dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, e.active(current), e.unread)
+			if e.folder != nil {
+				s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
+			}
+			return dims
 		})
-	})
+	}
+	if len(overflow) > 0 {
+		active := s.moreOpen || slices.ContainsFunc(overflow, func(e drawerEntry) bool { return e.active(current) })
+		offset(gtx, image.Pt(x, moreY), func(gtx layout.Context) layout.Dimensions {
+			return s.more.Layout(gtx, iconMoreHoriz, l.T("nav.more"), nil, active, 0)
+		})
+	}
 	return layout.Dimensions{Size: size}
+}
+
+func (s *sidebar) layoutMore(gtx layout.Context, current section, bd *blurBackdrop) {
+	if len(s.overflow) == 0 {
+		s.moreOpen, s.moreFocus = false, false
+		s.moreMenu = contextMenu{}
+		return
+	}
+	if !s.moreOpen && s.moreMenu.bounds.Empty() {
+		return
+	}
+	if s.moreFocus {
+		gtx.Execute(key.FocusCmd{Tag: &s.moreDismiss})
+		s.moreFocus = false
+	}
+	items := make([]infoMenuItem, 0, len(s.overflow))
+	for _, e := range s.overflow {
+		if s.moreRows[e.key] == nil {
+			s.moreRows[e.key] = new(surface)
+		}
+		items = append(items, infoMenuItem{item: s.moreRows[e.key], icon: e.icon, text: e.title, chosen: e.active(current)})
+	}
+	at := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y-gtx.Dp(sidebarPadding))
+	layoutActionMenu(gtx, &s.moreMenu, s.moreOpen, at, &s.moreDismiss, &s.morePanel, items, nil, 0, bd)
 }

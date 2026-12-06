@@ -1,9 +1,11 @@
 # Are we tdesktop yet?
 
 Честный ответ на вопрос, сколько KomaruGram-Go уже покрывает из Telegram
-Desktop. Документ составлен в декабре 2026 года по ветке `docs-research`;
-эталон — **Telegram Desktop 7.3.1** (актуальный shallow-клон в `tdesktop/`),
-второй ориентир — Telegram для Android, для происхождения фич — форки
+Desktop. Исходный обзор по ветке `docs-research` дополнен изменениями
+`feat/gram-wallet` по коммит `4b6c97a`. Базовый эталон — [Telegram Desktop
+7.3.1](https://github.com/telegramdesktop/tdesktop/releases/tag/v7.3.1). Для
+карточки кошелька в профиле использован исходник 7.5.0. Второй ориентир —
+Telegram для Android, для происхождения фич — форки
 AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`).
 Устаревший `PLAN.md` заменён этим документом и `TECH_DEBT.md` (техдолги).
 
@@ -33,19 +35,18 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
 
 **Повседневное ядро — да, tdesktop-уровня: чтение, переписка, медиа, поиск,
 папки, боты, локальный офлайн.** Глубина — нет: администрирование групп и
-каналов почти целиком отсутствует, платежей, подарков, бустов, игр,
+каналов почти целиком отсутствует. Поддержаны переводы GRAM и TON Connect
+(раздел 14); оплаты по инвойсам, отправки подарков, бустов, игр,
 публикации историй и облачных правил приватности нет; из системного —
 автозапуск, регистрация обработчиком `tg://` и автообновление. Многое из
 этого — не упущение, а осознанная осторожность: изменяющие сценарии (регистрация,
 администрирование, оплаты, управление сеансами и облачным паролем) клиент держит
 в readonly, пока к реализациям не накоплено доверие.
 
-По подсчёту раздела 12 клиент вызывает **144 уникальных MTProto-метода**;
-нижняя граница tdesktop — **561**, полная схема layer 229 — 851. Пересечение
-— **124 метода**; покрытие ≈26% нижней границы tdesktop. Поверхностный слой
-(то, чем клиент живёт каждый день) покрыт полнослойно; пустые области —
-деньги и модерация: payments, premium, business, админ-вызовы, спонсоры,
-пасскейи.
+По подсчёту раздела 12 в ветке **172 явных MTProto-метода**, на 24 больше,
+чем в `main` при той же методике. У tdesktop 7.3.1 найдено **560** методов
+по строгому шаблону вызова, из них **151** есть и у нас (≈27% выборки).
+Полная схема этого релиза содержит 850 функций (layer 230).
 
 Чем мы отличаемся в плюс: офлайновый поиск по всей истории (FTS5), шифрование
 локальных данных всерьёз (TPM 2.0 + мастер-пароль + Adiantum SQLite), свои
@@ -64,11 +65,12 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
 | 6 | Поиск | Серверный и офлайновый (FTS5 — шире tdesktop); нет фильтров поиска, календаря, списка контактов |
 | 7 | Профили, контакты, истории | Карточка профиля и saved music — да; истории — только просмотр чужих; контакты и блокировки — без управления |
 | 8 | Группы и каналы | Клиент — «участник, не управляющий»: админирование почти целиком нет; monoforum поддержан |
-| 9 | Боты и Mini Apps | Кнопки, клавиатуры, команды — да; inline-режим нет; Mini Apps — мост к браузеру пользователя; оплаты и игры нет |
+| 9 | Боты и Mini Apps | Кнопки, клавиатуры, команды и вход через Telegram — да. Mini Apps запускаются во внешнем браузере или в WebView2 на Windows. Inline-режима, оплаты по инвойсам и игр нет |
 | 10 | Настройки, приватность, данные, прокси | Свои настройки; privacy rules нет; данные и память — фаза 0; прокси — шире tdesktop |
 | 11 | Платформы | Окна (блюр, рамка), трей, один экземпляр — да; нет автозапуска, tg://-обработчика, автообновления |
-| 12 | API-слой | 144 метода против ≥561 у tdesktop (≈26%); повседневный слой полный, пусто — деньги и модерация |
+| 12 | API-слой | 172 явных метода, из них 151 из выборки tdesktop из 560 методов. Прирост к `main` — 24 метода |
 | 13 | Ветки, не слитые в main | gio-faster (GPU-декодирование), html-widgets (HTML-виджеты), neon/vibecode (Windows-обвязка) — добавляют к покрытию |
+| 14 | Money / Gram Wallet | 🟡 Просмотр, фраза восстановления, переводы GRAM, карточка в профиле, TON Connect и управление подключёнными приложениями. Подключение на fragment.com проверено вживую. Запросы подключённого dApp ждут живой проверки |
 
 Техдолг (открытые хвосты закрытых пунктов и «не проверено вживую») вынесен
 в отдельный документ: `TECH_DEBT.md`.
@@ -348,6 +350,8 @@ clear history, «новое окно», непрочитан-маркер), зн
   горизонтальная полоса папок над списком при скрытом сайдбаре
   (`ui/folderbar.go`, `sidebar.go`, `drawer.go`; коммит 22f006d) вместо
   вкладок-фильтров tdesktop (`window/window_filters_menu.cpp`).
+  После первых трёх разделов остальные разделы сайдбара уходят в меню
+  «Ещё»; группа папок остаётся развёрнутой (`sidebar.go`).
 - ➖ **Сообщества одним чатом** — [own]: схлопывание чатов сообщества в одну
   строку с бейджем и «Разгруппировать» (`model.Chat.Collapsed`,
   `communityRows`); у tdesktop сообщества-«папки» внутри списка выглядят
@@ -459,6 +463,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 | Подарки как сообщения (MediaGiftBox) | ❌ | — | tdesktop рисует gift box для Premium-кода, звёзд, TON, призов и StarGift с наклейкой и апгрейдом (`history_item.cpp`, `MediaGiftBox`); у нас StarGift — текстовая строка (`localization/service.go`, `ServiceStarGift`), Premium-код/TON — вообще ничего. |
 | Розыгрыши (giveaway) | ❌ | — | `MessageActionGiveawayLaunch`/`GiveawayResults` не обрабатываются (`tgstore/service.go`); tdesktop показывает их текстом. |
 | Платежи (payment sent/recurring) | ❌ | — | `MessageActionPaymentSent*` не обрабатываются; в истории появятся как пустые «Служебные сообщения». |
+| Переводы GRAM в истории | ✅ | [td] | `MessageActionGramTransfer` → `model.ServiceGramTransfer`; отдельная карточка в `ui/history_service.go`. |
 
 ### Чего нет по сравнению с tdesktop 7.3.1
 
@@ -534,6 +539,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 | Подтверждение отправки | ✅ | [fork] | `composer_confirm.go` — по AyuGram: вопрос перед отправкой стикера/GIF, настраивается отдельно для стикеров и GIF. |
 | Голосовые | ✅ | [own] | `pkg/voice` + `composer_voice.go`: ffmpeg-захват (PulseAudio/PipeWire → ALSA; DirectShow; AVFoundation; Haiku), уровень, отмена (✕/Escape), Opus/OGG с волной (`DocumentAttributeAudio`, 100 полос 5 бит). Без ffmpeg микрофон открывает выбор аудиофайла. «Закреплённая» запись — как у td. Проверено вживую мейнтейнером на Windows, Linux (Wayland) и Haiku (VirtualBox); на macOS захват с микрофона не реализован — проверять нечего. Синтетика `lavfi` остаётся в тестах. |
 | Кружки (видеосообщения) | ❌ | — | Кружки только проигрываются; записать их из композера нельзя. |
+| Отправка GRAM из чата | 🟡 | [td] | Пункт меню вложений открывает диалог перевода пользователю с опубликованным адресом кошелька (`ui/composer_wallet.go`, `tgstore/wallet_chat.go`). Есть спонсируемые Telegram переводы (раздел 14). |
 | Боты: клавиатуры, команды, inline | 🟡/❌ | [td]/— | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Inline-режим ботов («@bot запрос» в любом чате) не сделан — `MessagesGetInlineBotResults` используется только для GIF-поиска и внутреннего lookup-бота. |
 | Чек-листы | ✅ | [own] | Показ и переключение задач в bubble (`history_poll.go`), отправка: заголовок + до 30 задач (`tg.InputMediaTodo`), лимит 30 задач в `model/composer.go`. |
 | Повтор (+1) | ✅ | [fork] | `history_actions.go`: `canRepeat`/`repeat` — «Повторить» шлёт сообщение ещё раз в тот же чат, как AyuGram Repeat; через общий outbox. |
@@ -926,7 +932,7 @@ slow mode, admin log, статистика, жалобы. Клиент на се
 | Групповые звонки | ❌ | — | Только служебные сообщения о начале/конце/расписании (`ServiceGroupCall*` в `localization/service.go`); войти или увидеть панель звонка нельзя. |
 | Обсуждение (linked chat, комментарии) | 🟡 | [td] | Комментарии к постам открываются тредом (`comments.go`), флаг `HasDiscussion` читается; привязать/отвязать группу обсуждения нельзя (`edit_discussion_link_box.cpp` у tdesktop). |
 | Жалобы (report) | ❌ | — | `report_messages_box.cpp` у tdesktop; у нас ни чата, ни сообщения не пожаловаться. |
-| Сведения о чате (read-only) | 🟡 | [td] | Описание, usernames (включая collectible), счётчики, дата-центр фото, общие медиа-вкладки (`shared.go`: photos/videos/files/music/links/voice/gifs/polls/saved, серверные индексы, как в tdesktop). Нет: участников, реакций чата, приглашений. |
+| Сведения о чате (read-only) | 🟡 | [td] | Описание, usernames (включая collectible), счётчики, дата-центр фото, общие медиа-вкладки (`shared.go`: photos/videos/files/music/links/voice/gifs/polls/saved, серверные индексы, как в tdesktop). Неактивная collectible-ссылка видна и без правки, контурным чипом. Своего канала — порядок ссылок (Links order): включение/выключение collectible-юзернейма и их порядок перетаскиванием (`ui/shared_usernames.go`, `channels.toggleUsername`/`reorderUsernames`), как активирует привязанный с Fragment. Нет: участников, реакций чата, приглашений. |
 | Прямые сообщения канала (monoforum) | ✅ | [td] | Запись в канал без вступления и переход к чату direct messages — `r.Monoforum`, `DirectMessagesID` в `tgstore/actions.go`, композер — `ui/composer_permissions.go`. |
 | Сообщества как один чат | ➖ | [own] | Чаты сообщества (`communities.togglePeerLink`) можно свернуть в одну строку списка (`Chat.Collapsed`, переключатель «Show as One Chat» — `ui/community.go`); tdesktop и Android показывают их только раздельно. |
 
@@ -971,11 +977,10 @@ slow mode, admin log, статистика, жалобы. Клиент на се
 inline-бота, заданного серверной конфигурацией, тоже эквивалентен tdesktop.
 Главные дыры: **inline-режим «@бот запрос» целиком** (панель результатов над
 полем, `switch_inline`), оплаты, игры, кнопки `request_phone/geo/poll` и
-`url_auth`, главное приложение бота (`requestMainWebView`) со ссылками
-`t.me/бот/приложение`. Mini Apps у нас работают **иначе архитектурно**: не
-встроенный webview, а мост к браузеру пользователя (Chromium по CDP, Firefox
-140+ по WebDriver BiDi) — покрытие протокола уже, чем у tdesktop, и на живых
-ботах почти не проверялось. Глубинные ссылки покрывают базу (имя, пост, тема,
+`url_auth`, общий запуск главного приложения бота из меню вложений и по
+ссылкам `t.me/бот/приложение`. Mini Apps работают через Chromium (CDP),
+Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрытие
+протокола пока уже, чем у tdesktop. Глубинные ссылки покрывают базу (имя, пост, тема,
 `t.me/c/`, наборы, приглашения, `tg://user?id=`), остальное — в браузер.
 
 ### Покрытие
@@ -1013,15 +1018,13 @@ inline-бота, заданного серверной конфигурацие�
 - ✅ **Mini Apps: запуск** — ➖ подход. Кнопки `WebView`/`SimpleWebView` под
   сообщением, в клавиатуре и меню-кнопка просят ссылку
   `messages.requestWebView`/`requestSimpleWebView` (платформа `tdesktop`,
-  `themeParams` из цветов окна), приложение открывается **в браузере
-  пользователя**: Chromium по CDP, Firefox 140+ и форки (LibreWolf, Waterfox)
-  по WebDriver BiDi, профиль по настройке «не хранить / на приложение / общий
-  на аккаунт» (`tgstore/webapp.go`, `internal/messenger/miniapps/run.go`,
-  `pkg/miniapp/{bridge,cdp,bidi,browser}.go`, настройка —
-  `ui/settings.go`, `internal/miniappprefs`). У tdesktop — встроенный
-  webview-панель и окно приложения (`ui/chat/attach/attach_bot_webview.cpp`,
-  `data/data_bot_app.cpp`): у них всё внутри окна клиента, у нас — отдельное
-  окно браузера без панелей.
+  `themeParams` из цветов окна). Бэкенды запуска: Chromium и Microsoft Edge
+  по CDP, Firefox 140+ и форки (LibreWolf, Waterfox, Zen Browser) по WebDriver
+  BiDi, на Windows — также нативный Edge WebView2
+  (`pkg/miniapp/{browser,cdp,bidi,webview2_windows}.go`). Пункт Telegram
+  Wallet может открывать главное приложение кошелька через
+  `messages.requestMainWebView`, если собственный экран кошелька недоступен
+  в store (`ui/app.go`, `tgstore/webapp.go`).
 - ✅ **Mini Apps: протокол** — 🟡. Работают: `web_app_close`,
   `open_link`, `open_tg_link` (в подтверждение ссылки), `request_theme`,
   `request_viewport`, `setup_main_button`, `setup_back_button` (кнопки рисует
@@ -1030,14 +1033,38 @@ inline-бота, заданного серверной конфигурацие�
   вместо заглушек: `invoke_custom_method` → `METHOD_INVALID`,
   `request_write_access`/`request_phone` → `cancelled`, `open_popup` →
   `popup_closed` пустой, `read_text_from_clipboard` → `null`.
-- ❌ **Mini Apps: остальное из PLAN** — не сделано: `requestMainWebView`
-  (главное приложение из меню вложений), ссылки `t.me/бот/приложение`
+- ✅ **Вход через Telegram в браузере Mini Apps** — [td/ta]. Виджет
+  oauth.telegram.org, встроенный страницей доверенного сайта (fragment.com),
+  или сама страница/Mini App шлёт `oauth_request`: сперва пустой (поддержка?)
+  — клиент отвечает `oauth_supported {version:1}`, затем со ссылкой
+  (`tg://resolve?domain=oauth&startapp=…`). Клиент спрашивает Telegram
+  `messages.requestUrlAuth` с `in_app_origin` верхнего фрейма, показывает
+  подтверждение (домен, бот, «разрешить писать», телефон, устройство/IP),
+  `messages.acceptUrlAuth`/`declineUrlAuth`, результат
+  (`urlAuthResultAccepted`, у fragment — `tgauth://confirm`) уходит
+  спрашивавшему фрейму как `oauth_result_confirmed` (`miniapps/oauth.go`,
+  `tgstore/urlauth.go`, подтверждение — отдельным окном поверх браузера, как окно паники — `ui/urlauth_window.go`). Fallback без моста:
+  переход страницы на `t.me/oauth?startapp=…` ловится по навигациям фрейма,
+  результат открывает то же окно. Сверено с кодом Android
+  (`BotWebViewContainer.oauth_request`, `OAuthSheet`) — у tdesktop есть
+  только deep-link-путь `tg://oauth` (`boxes/url_auth_box.cpp`). Кнопки
+  `url_auth` в сообщениях — по-прежнему нет (ниже). Origin фрейма называет
+  браузер, а не страница; ответ уходит только туда же (`pkg/miniapp`: события
+  несут фрейм и origin, `SendTo` сверяет). Живо проверено: вход на
+  fragment.com с реальным аккаунтом, в Chromium и в Firefox 161 на Windows
+  (где firefox.exe — лаунчер, перепорождающий браузер: дерево держится
+  Job-объектом, жизнь моста — по BiDi-соединению).
+- ❌ **Mini Apps: остальное из PLAN** — не сделано: общий запуск главного
+  приложения из меню вложений, ссылки `t.me/бот/приложение`
   (`startapp` — не разбираются, `ParseTelegramLink` отдаёт их браузеру),
   `CloudStorage`, настоящий `showPopup`, буфер обмена, шапка/цвета окна,
   вторая копия окна одного приложения (профиль занят). PLAN здесь актуален.
-- ✅ **Профили браузеров** — [own]: настройка Mini Apps (ephemeral/per-app/
-  shared), учёт snap/flatpak-путей, выбор Firefox только при отсутствии
-  Chromium или явно (`pkg/miniapp/browser.go`, `ui/settings.go`).
+- ✅ **Браузер и его профили** — [own]: автоматический выбор или конкретный
+  бэкенд в настройках, профили «не хранить / на приложение / общий на
+  аккаунт», учёт snap/flatpak-путей (`pkg/miniapp/browser.go`,
+  `ui/settings_browsers.go`). Доверенный сайт открывается в браузере Mini
+  Apps, а список сайтов редактируется в настройках (`ui/webapp.go`,
+  `ui/settings_trusted_sites.go`).
 - ✅ **Глубинные ссылки: база** — [td]. Внутренний обработчик по клику в
   сообщении (`ui/tglinks.go:resolveTelegramLink`, парсер
   `model/tglink.go`): имя чата/канала, пост, `username/topic/post`,
@@ -1079,8 +1106,8 @@ inline-бота, заданного серверной конфигурацие�
 2. **Оплаты**: инвойсы как сообщения, checkout со Stripe/SmartGlocal,
    платные подписки, звёзды (`payments/`, `boxes/send_credits_box.cpp`).
 3. **Игры**: медиа-игры, счёт, открытие в webview.
-4. **Главное приложение бота**: `messages.requestMainWebView` из меню
-   вложений и ссылки `t.me/бот/приложение?startapp=…` (`data/data_bot_app.cpp`).
+4. **Главное приложение произвольного бота** из меню вложений и ссылки
+   `t.me/бот/приложение?startapp=…` (`data/data_bot_app.cpp`).
 5. **Кнопки `request_phone`/`request_geo`/`request_poll` и `url_auth`** —
    работают у tdesktop, у нас выключены.
 6. **`CloudStorage`, `showPopup`, буфер обмена** внутри Mini Apps —
@@ -1094,12 +1121,10 @@ inline-бота, заданного серверной конфигурацие�
 
 ### Наши отличия от tdesktop
 
-- **Mini Apps в браузере пользователя** [own]: мост CDP (Chromium) и
-  WebDriver BiDi (Firefox 140+, LibreWolf, Waterfox), профили
-  «не хранить / на приложение / общий на аккаунт», учёт snap/flatpak;
-  окно `--app` у Chromium, `userChrome.css` у Firefox. Никаких встроенных
-  webview — зато нет QtWebEngine в зависимостях. Поведение для приложения
-  почти неотличимо, для пользователя — окно браузера вместо панели.
+- **Выбор бэкенда Mini Apps** [own]: внешний Chromium открывается с
+  `--app`, для Firefox используется `userChrome.css`. На Windows
+  WebView2 создаёт собственное окно приложения. События страниц и
+  всплывающих окон проходят через общий мост `pkg/miniapp`.
 - **Поиск пользователя по числовому ID** [own]: `tg://user?id=` без известного
   access-hash добирается через inline-запрос к боту-справочнику
   (`tgstore/user_lookup.go`); у tdesktop такого пути нет.
@@ -1137,7 +1162,7 @@ inline-бота, заданного серверной конфигурацие�
 Архив и глушение (`settings_archive_mute.go`), Язык (`settings_language.go`:
 пакет с сервера, свои переводы), Видимость (`settings_ghost.go`),
 Уведомления (`settings_notify.go`), Меню (`settings_menus.go`), Mini Apps
-(хранилище: `miniapp.Storage`, `settings.go:118`), О программе
+(браузер, режим хранения и доверенные сайты), О программе
 (`settings_about.go`, `assets/dependencies.txt`).
 
 У tdesktop секции — `settings/` (main, chats, privacy, advanced, language,
@@ -1355,119 +1380,108 @@ Linux/FreeBSD, баллон-трей → тосты на Windows, команда
 
 ## 12. API-слой: покрытие MTProto
 
-Самый количественный раздел: какой слой Telegram API реально покрывает
-KomaruGram-Go против Telegram Desktop 7.3.1. Числа посчитаны по коду,
-команды приведены; оба счётчика занижать не нужно — они и так нижние
-границы (у tdesktop не все формы вызовов учтены, см. неясности).
+У `feat/gram-wallet` (`4b6c97a`) **172** уникальных явных TL-вызова,
+у `main` (`cc828d7`) — **148** по той же методике. В исходном обзоре
+(`3ccc91e`) стояло **144**: счётчик брал только вызовы вида `api.Метод(...)`.
+Эта выборка сейчас даёт 167. Пересчёт также учитывает четыре явных метода
+загрузки и CDN через другие объекты и вызов `toncenter.performApiRequest`.
+
+Ветка добавила **24 метода**: 17 в `wallet.*`, один в `toncenter.*`, три
+для входа на сайтах (`messages.requestUrlAuth`, `acceptUrlAuth`,
+`declineUrlAuth`), `messages.requestMainWebView` для Wallet Mini App и два
+для публичных ссылок каналов (`channels.toggleUsername`, `reorderUsernames`).
 
 ### Методика
 
-1. **У нас.** Вызовы идут через gotd-клиент: `api.MessagesXxx(...)`,
-   `api.ChannelsYyy(...)` и т.п. в `internal/` и `pkg/`. Команда:
+- **KomaruGram-Go.** Явные вызовы в `cmd/messenger/`, `internal/` и `pkg/`,
+  за вычетом тестов. Сопоставляем имя Go-метода с TL-именем в сгенерированных
+  методах `tg.Client` из gotd. Помимо `api`, сверены `API` в провайдере
+  Toncenter и `CDN`, `Client`, `client`, `origin` в адаптерах скачивания.
+  Внутренние вызовы gotd, например загрузка файлов на сервер, часть
+  авторизации и цикл обновлений, в счётчик не входят. Служебные обёртки
+  вроде `invokeWithTakeout` тоже за пределами счётчика.
+- **Telegram Desktop.** Исходники релиза 7.3.1, включая `api.tl` из того же
+  тега. Собираем имена из `request(MTPnamespace_Method(` в `SourceFiles/`
+  и сверяем со схемой. Учитываются и вызовы через `_sender.request` с тем же
+  синтаксисом. Другие формы вызова, например `MTP::Send`, этой выборкой
+  пропускаются. Старое число 561 включало `help.getAppChangelog` из
+  закомментированного вызова. В теге 7.3.1 схема содержит 850 функций
+  **layer 230**; layer 229 был у gotd в исходной ветке клиента.
 
-   ```sh
-   grep -rhoE "api\.[A-Z][a-zA-Z]+\(" internal/ pkg/ --include='*.go' \
-     | grep -v _test \
-     | sed -E 's/^api\.([A-Z][a-zA-Z]+)\(.*/\1/' | sort -u | wc -l
-   ```
+Воспроизведение из корня репозитория (Python 3, Git с PCRE, ripgrep).
+Передайте путь к исходникам tdesktop **тега v7.3.1**. Для `cc828d7`
+передайте каталог модуля gotd v0.162.0 (поле `Dir` в
+`go mod download -json github.com/gotd/td@v0.162.0`).
 
-   Итог: **144** уникальных TL-метода (после приведения
-   `MessagesSendMessage` → `messages.sendMessage` — имена gotd в
-   CamelCase канонизируются в `неймспейс.метод`; ложные срабатывания
-   вроде `Load`, `Handle`, `DC`, `MediaOnly`, `Config` отфильтрованы).
-   144 уникальных метода распределяются по неймспейсам так:
-   messages 74, account 13, channels 12, chatlists 11, stories 7,
-   contacts 4, help 3, auth 3, langpack 3, photos 4, users 4, payments 2,
-   folders 1, upload (через `gotd/telegram/uploader`), updates 1,
-   fragment 1, прочее 1.
+```sh
+python - 4b6c97a "$(go list -m -f '{{.Dir}}' github.com/gotd/td)" /path/to/tdesktop-7.3.1 <<'PY'
+import re, subprocess, sys
+from collections import Counter
+from pathlib import Path
 
-2. **У tdesktop.** Точное число используемых методов по бинарному коду
-   не выводится; честная нижняя граница — вызовы-обёртки
-   `request(MTPнеймспейс_Метод(...))`. Команда:
+rev, gotd, desktop = sys.argv[1:]
+def run(*args):
+    return subprocess.check_output(args, encoding="utf-8")
 
-   ```sh
-   grep -rhoE "\brequest\(MTP[a-z]+_[A-Za-z0-9]+\(" \
-     tdesktop/Telegram/SourceFiles/ | sed -E 's/request\(MTP//;s/\($//;s/\($//'
-   ```
+names = {}
+for path in (Path(gotd) / "tg").glob("tl_*_gen.go"):
+    names.update(re.findall(r"^// (\w+) invokes method ([\w.]+)#",
+                            path.read_text(encoding="utf-8"), re.M))
+pattern = r"\b(?:api|API|CDN|Client|client|origin)\.([A-Z]\w*)\s*\("
+calls = run("git", "grep", "-h", "-I", "-P", "-o", pattern, rev, "--",
+            "cmd/messenger", "internal", "pkg", ":(exclude)*_test.go")
+ours = {names[m] for m in re.findall(pattern, calls) if m in names}
 
-   | Срез | Уникальных методов |
-   |---|---|
-   | `api/` (dedicated API-слой) | 144 |
-   | весь `SourceFiles` (строгий шаблон `request(MTP…()`) | 561 |
-   | схема `api.tl` (все функции Telegram API, layer 229) | 851 |
+source = Path(desktop) / "Telegram/SourceFiles"
+tl = (source / "mtproto/scheme/api.tl").read_text(encoding="utf-8")
+functions = set(re.findall(r"^([\w.]+)#", tl.split("---functions---")[1], re.M))
+def requests(path):
+    hits = run("rg", "--no-ignore", "-I", "-o", "-r", "$1",
+               r"\brequest\(MTP([a-z]+_[A-Za-z0-9]+)\(", str(path)).splitlines()
+    keys = {m.lower().replace("_", ".", 1) for m in hits}
+    return {f for f in functions if f.lower() in keys}
 
-   Слой tdesktop: **561** нижняя граница (другие формы — `_sender.request`,
-   `MTP::Send`, `instance->send` — шаблоном не ловятся); полная схема — 851.
-
-3. **Пересечение: 124** метода, которые вызываем и мы, и tdesktop.
-   У нас есть 20 методов, которых у tdesktop в обёртках нет
-   (fragment-инфо, бусты-сообщества, некоторые premium/стикерные);
-   у tdesktop ≈437 методов, которых нет у нас (нижняя граница:
-   561 − 124).
+td = requests(source)
+print(len(ours), len(td), len(requests(source / "api")), len(functions), len(ours & td))
+for methods in (ours, td):
+    print(Counter(m.partition(".")[0] for m in methods))
+PY
+```
 
 ### Таблица по неймспейсам
 
-| Неймспейс | У нас | У tdesktop (ниж. граница) | Вывод |
-|---|---|---|---|
-| messages | 74 | 166 | полнослойно (кроме стенограмм и поиска по спонсорам) |
-| account | 13 | 87 | однослойно: нет бизнес-профилей, подарков-статусов, перехода на Premium |
-| channels | 12 | 48 | однослойно: нет админ-вызовов, цветов, смс-джоб |
-| chatlists | 11 | 9 | полнослойно и сверх: свои проверки приглашений |
-| stories | 7 | 24 | однослойно: только чтение чужих, публикация нет |
-| contacts | 4 | 17 | однослойно: нет импорта, UI блокировок |
-| help | 3 | 18 | однослойно: нет premium-промо, спонсоров, AI-конфигов |
-| auth | 3 | 12 | однослойно: QR-вход есть (`auth.exportLoginToken`/`importLoginToken`, `account/signin.go`, `ui/login_qr.go`); нет Passkeys-логина |
-| langpack | 3 | 5 | полнослойно (нам нужен только свой пакет) |
-| photos | 4 | 5 | полнослойно (покрытие и аватарок) |
-| users | 4 | 5 | полнослойно |
-| payments | 2 | 50 | однослойно: нет подарков, бустов, выручки |
-| folders | 1 | 1 | полнослойно (editPeerFolders) |
-| upload | через gotd uploader | 5 | полнослойно (библиотека делает то же) |
-| updates | 1 | 3 | однослойно: нет getDifference по каналам как отдельного вызова |
-| fragment | 1 | 0 | ours-only: коллективные имена Fragment |
-| прочее | 1 | — | — |
+| Неймспейс | У нас | У tdesktop (по шаблону) |
+|---|---:|---:|
+| messages | 78 | 166 |
+| wallet | 17 | 22 |
+| channels | 14 | 48 |
+| account | 13 | 87 |
+| chatlists | 11 | 9 |
+| stories | 7 | 24 |
+| contacts | 4 | 17 |
+| photos | 4 | 5 |
+| upload | 4 | 5 |
+| users | 4 | 5 |
+| auth | 3 | 12 |
+| help | 3 | 17 |
+| langpack | 3 | 5 |
+| payments | 2 | 50 |
+| communities | 1 | 9 |
+| folders | 1 | 1 |
+| fragment | 1 | 1 |
+| toncenter | 1 | 0 |
+| updates | 1 | 3 |
+| Остальные | 0 | 74 |
+| **Всего** | **172** | **560** |
 
-### Качественная часть: где полнослойно, где однослойно
-
-- **Полнослойно:** auth (вход, пароль, 2FA через gotd), messages (отправка,
-  правка, удаление, история, ответы, реакции, опросы, чек-листы), channels
-  (вступление, выход, чтение, фото, удаление), account (профиль, статус,
-  приватность-глобальная, уведомления, имена, темы), contacts (резолв,
-  заблокированные на уровне store), chatlists (папки, приглашения, выход),
-  stories (просмотр, кольца), photos (аватарки, обложки, истории-кадры),
-  langpack (свой пакет с сервера), users (полная информация), help (конфиг,
-  языки), folders (архив), upload (gotd uploader), updates (базовый цикл).
-- **Однослойно или пусто:** payments (нет отправки подарков, бустов,
-  выручки, бизнес-ссылок), premium (нет перехода и промо), stats и
-  спонсоры каналов, business (часы, ссылки, приветствия), smsjobs,
-  пасскейи, админ-вызовы каналов (права, баны, приглашения),
-  перевод текста (translate есть, но без premium-лимитов), некоторая
-  stories-публикация.
-- **Наша тонкость относительно tdesktop:** аккаунт-слой — 13 против 87
-  (у них бизнес- и подарочные ветки), каналы — 12 против 48 (админ-методы),
-  payments — 2 против 50, help — 3 против 18 (у них спонсоры, premium-промо,
-  AI-конфиг, переход на Premium), auth — 3 против 12 (у них Passkeys и
-  восстановление пароля; QR-вход у нас есть).
-
-### Итог
-
-По нижним границам: мы покрываем **144 из ≥561** уникальных TL-методов
-tdesktop (≈26%), из 851 функции схемы — **≈17%**. Поверхностный слой
-(повседневный пользователь: чтение, переписка, медиа, базовые настройки)
-покрыт полнослойно; глубина отстаёт там, где нужны деньги и модерация:
-payments, premium, бизнес, админ-методы, спонсоры, пасскейи.
-
-### Неясности
-
-- Число tdesktop (561) — нижняя граница: считались только
-  `request(MTP…(`-вызовы; формы `_sender.request`, `MTP::Send`,
-  `instance->send`, `Api::…`-обёртки не учтены, реальный слой шире.
-- Наше 144 — точное для явных вызовов через gotd-клиент; медиа-загрузка
-  и getDifference идут через библиотеку (`gotd/telegram/uploader`,
-  updates-менеджер) и в это число не попадают — покрытие от этого выше.
-- Схема tdesktop (851) — это весь публичный Telegram API layer 229,
-  а не то, что tdesktop использует.
-
+В `SourceFiles/api/` отдельно получается 144 метода. В полной схеме
+tdesktop 7.3.1 — 850 функций. Пересечение явных вызовов клиента с выборкой
+из всего `SourceFiles/` — **151 метод** (≈27% выборки), в `main` — 130.
+У клиента 21 метод за пределами этой выборки, у tdesktop в ней 409
+методов без явного вызова у нас. Эти числа характеризуют совпадение
+выборок исходников. Покрытие пользовательских сценариев описано в
+соответствующих разделах: среди заметных пробелов остаются администрирование
+чатов, звёзды и подарки, бизнес-аккаунты, звонки и публикация историй.
 
 ---
 
@@ -1553,3 +1567,75 @@ Windows-обвязка — нативные WinRT-уведомления с кр
 
 ---
 
+## 14. Money / Gram Wallet
+
+- 🟡 **Просмотр** [td]. Ветка `feat/gram-wallet` загружает кошелёк при открытии
+  Money через `wallet.getState`, `wallet.getTransactions` и `wallet.getNfts`.
+  Видны баланс, адрес для копирования, состояние зашифрованного бэкапа,
+  переводы и коллекционные предметы с постраничной загрузкой. Раздел
+  реагирует на `updateWalletState` и восстанавливает чтение после
+  переподключения. Мейнтейнер проверил баланс, историю переводов и
+  коллекционные имена на реальном аккаунте. Отображение анонимного номера
+  ждёт проверки на аккаунте с таким коллекционным предметом.
+- 🟡 **Карточка в профиле** [td 7.5]. Данные приходят в `wallet_card` ответа
+  `users.getFullUser`. Капсула опубликованного баланса под статусом
+  открывает карточку с анимацией и размытием профиля
+  (`ui/wallet_profile_card.go`). Доступны копирование адреса и баланса,
+  просмотр и копирование QR-кода, переход в обозреватель и перевод, если
+  он доступен. Тосты действий карточки рисуются поверх размытия
+  (`ui/shared.go`) и могут оставаться видимыми после её закрытия.
+  Порядок отрисовки тостов проверен мейнтейнером вживую.
+- 🟡 **Фраза восстановления** [td]. «Ключи и бэкап» показывает фразу
+  после подтверждения, если Telegram разрешает чтение зашифрованного
+  бэкапа. Поддержан запрос облачного пароля. Расшифровка частей проверена
+  на тестовых данных, показ фразы — на реальном аккаунте. Сверка слов с
+  официальным клиентом и восстановление из фразы ещё не проверялись.
+- 🟡 **Toncenter** [td]. WASM-движок использует
+  `toncenter.performApiRequest` через основную MTProto-сессию аккаунта
+  с фолбеком на прямой HTTPS (`wallet/toncenter.go`). Адаптер покрыт
+  тестами с подставным MTProto-клиентом. Выделенная сессия Toncenter
+  и поток `toncenter.getStreamingUrl` пока отсутствуют.
+- 🟡 **TON Connect** [td/ta/webk]. Подключение кошелька к dApp со страницы
+  браузера Mini Apps (fragment.com, gram.org): навигации страницы ловят
+  ссылки `tc://connect`, `ton://connect`, `tg://ton-connect` и
+  `t.me/sendgrams?startapp=tonconnect-…`, сессия создаётся на сервере
+  (`wallet.tonConnectCreateSession`, манифест качает сервер), подтверждение
+  — отдельным окном поверх браузера (как окно логина), пароль аккаунта
+  экспортирует фразу, вывод ключа сессии, челлендж и запечатывание события
+  `connect` (включая `ton_proof`) делает WASM-движок новыми биндингами,
+  ответ уходит `wallet.tonConnectRegisterKey` +
+  `wallet.tonConnectSubmitConnectResult`, страница возвращается на `ret`
+  (`miniapps/wallet.go`, `tgstore/wallet_tonconnect.go`,
+  `wallet/tonconnect.go`, окно — `ui/wallet_connect_window.go`). Отказ
+  и закрытое без ответа окно закрывают сессию сервера
+  (`wallet.tonConnectCloseSession`), ничего не подписывая — пароля у
+  отказа нет, а WebK шлёт подписанный `connect_error` из уже
+  разблокированного подписанта. Проверено вживую: fragment.com принял
+  кошелёк реального аккаунта (Brave и Firefox на Linux, все ссылки
+  перехвачены; окно попапа не открывается — `window.open` переопределён
+  в шиме браузеров на протоколах, в WebView2 — `NewWindowRequested`).
+  Сверено с кодом Android (`LinkManager.handleTc`,
+  `GramWalletTonConnect`), WebK (`tonConnectWire.ts`, `tonConnect.ts`) и
+  tdesktop (`wallet_ton_connect*`).
+- 🟡 **Запросы подключённого dApp** [td/ta/webk]. Список сессий загружается
+  через `wallet.tonConnectGetSessions`, входящие запросы — через
+  `wallet.tonConnectGetPending`. Есть обработка `sendTransaction`,
+  `signData` и `disconnect`, подтверждение или отказ в отдельном окне и
+  отключение dApp из списка в Money (`tgstore/wallet_dapps.go`,
+  `ui/wallet_dapp.go`, `ui/wallet_page.go`). Подтверждение входящего запроса
+  на реальном аккаунте ещё ждёт проверки.
+- 🟡 **Переводы и получение** [td]. Отправка mainnet с карточки Money,
+  из меню вложений чата и с карточки в профиле, в том числе со
+  спонсорством Telegram. В Money показаны условия и остаток бесплатных
+  переводов; диалог получения показывает QR-код. Отдельное окно testnet
+  документировано в [GRAM_WALLET_TESTNET.md](GRAM_WALLET_TESTNET.md).
+  Отправку mainnet, включая спонсируемую, мейнтейнер проверил вживую.
+- ❌ Курсы валют, изображения предметов, подробности переводов,
+  расшифровка комментариев и управление бэкапом остаются за пределами
+  этой реализации.
+
+Деморежим показывает кошелёк и список подключённых dApp. Входящего
+запроса Fragment и предложения уточнить даты регистрации в демо больше
+нет, даже без `-demo-quiet`. Флаг отключает предложение набора эмодзи.
+
+См. [исследование кошелька и маршрутизацию запросов](GRAM_WALLET.md).

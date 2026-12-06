@@ -31,6 +31,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
@@ -44,6 +45,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
+	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/tray"
@@ -66,8 +68,9 @@ func main() {
 	demoPanic := flag.Bool("demo-panic", false, "show the recovered-panic dialog once on demo data")
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
-	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, offer nothing unasked (an emoji pack, the registration points): no dialog comes over what is being tried")
+	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
+	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
 	flag.Var(&tdataPaths, "tdata", "import a Telegram Desktop tdata zip or every zip in a directory; may be repeated")
 	check := flag.Bool("check", false, "import/load accounts without windows, print counts and exit")
@@ -149,6 +152,21 @@ func main() {
 		fail("-profile requires a window; cannot be combined with -check")
 	}
 	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag
+	if *walletTestnetDir != "" {
+		if demoMode || *check || len(tdataPaths) != 0 || profiling {
+			fail("-wallet-testnet requires a standalone window")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		source, err := wallet.OpenTestnetWallet(ctx, os.Stdin, *walletTestnetDir)
+		cancel()
+		if err != nil {
+			fail(err)
+		}
+		process := newProcess(false, "", catalog, nil)
+		process.Open(ui.TestnetWalletSpec(source, catalog, source.SetChanged, source.Close))
+		process.Main()
+		return
+	}
 	if demoMode && (*check || len(tdataPaths) > 0) {
 		fail("-demo runs without accounts; cannot be combined with -check or -tdata")
 	}
@@ -276,6 +294,7 @@ func main() {
 		}
 	})
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
+	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
 		var ids []string
 		for _, a := range manager.Accounts() {
@@ -484,8 +503,6 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			Security:    protection,
 			OpenWindow:  process.Open,
 			OfferEmoji:  !quiet,
-			// The demo's points go nowhere.
-			OfferRegistrationPoints: !quiet,
 		})
 		window.Store(w)
 		app.Store(content)
@@ -611,6 +628,16 @@ func checkAccounts(manager *account.Manager, imports []*account.TData) error {
 		printSummary(store)
 	}
 	return nil
+}
+
+// openFavicons returns the icons of the sites the client opens in the
+// browser of its Mini Apps, kept beside the settings.
+func openFavicons() *favicons.Store {
+	dir := ""
+	if config, err := os.UserConfigDir(); err == nil {
+		dir = filepath.Join(config, "komarugram-go", "favicons")
+	}
+	return favicons.New(dir)
 }
 
 // openPeerBadges returns the marks of exteraGram, AyuGram and KomaruGram, which

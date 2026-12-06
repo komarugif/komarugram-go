@@ -742,7 +742,7 @@ func TestOwnUsernameFollowsCollectibles(t *testing.T) {
 	p := newChatInfo(store, &images, func() {})
 	defer p.Destroy()
 	p.chat = model.Chat{ID: 4, Kind: model.KindChannel}
-	p.profile.Usernames = []model.Username{{Name: "gonews", Collectible: true}, {Name: "golang_news"}}
+	p.profile.Usernames = []model.Username{{Name: "gonews", Collectible: true, Active: true}, {Name: "golang_news", Active: true}}
 	if p.chatUsername() != "gonews" {
 		t.Fatal("the card does not show the collectible username put first")
 	}
@@ -753,7 +753,7 @@ func TestOwnUsernameFollowsCollectibles(t *testing.T) {
 	}
 	p.plainNames = map[string]*widget.Clickable{}
 	p.chat.ID = 2
-	p.profile.Usernames = []model.Username{{Name: "anna_smirnova"}, {Name: "anna", Collectible: true}}
+	p.profile.Usernames = []model.Username{{Name: "anna_smirnova", Active: true}, {Name: "anna", Collectible: true, Active: true}}
 	p.layoutCollectibles(gtx, localization.For("en"))
 	if p.plainNames["anna_smirnova"] != nil {
 		t.Fatal("the username of the card is shown again")
