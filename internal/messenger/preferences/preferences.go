@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"gio-mw/exp/powersave"
@@ -59,6 +61,10 @@ const (
 	DeleteFade
 )
 
+// DefaultTrustedSite is the one site trusted out of the box, whose pages
+// the client opens in the browser of its Mini Apps.
+const DefaultTrustedSite = "fragment.com"
+
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
@@ -74,6 +80,10 @@ type Global struct {
 	MotionSet      bool            `json:"motion_set,omitempty"`
 	LowBattery     int             `json:"low_battery"`
 	MiniAppStorage miniapp.Storage `json:"mini_app_storage"`
+	// TrustedSites are the hosts opened in the browser of the Mini Apps
+	// without asking, as the checkbox of a link's dialog set them. The
+	// slice is the store's own: callers read it, the store changes it.
+	TrustedSites []string `json:"trusted_sites"`
 	// PauseInactive stops stickers, GIFs, animated emoji and video avatars
 	// while the window is not active, as Telegram Desktop does.
 	PauseInactive bool `json:"pause_inactive"`
@@ -813,6 +823,7 @@ func defaults() Global {
 		MotionMode:     powersave.ModeAuto,
 		LowBattery:     powersave.DefaultLowBattery,
 		MiniAppStorage: miniapp.Shared,
+		TrustedSites:   []string{DefaultTrustedSite},
 		PauseInactive:  true,
 		ChatArchive:    true,
 		ComposerBlur:   true,
@@ -853,9 +864,20 @@ func OpenPath(path string) (*Store, error) {
 	if data.Version != version {
 		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
-	data.Global.Menus.migrateFolderItems()
+	data.Global.Menus.migrateNavigation()
+	if !settingsAccessible(data.Global) {
+		// The separate drawer may have been the last way to open Settings.
+		menu := data.Global.Menus[NavigationMenu]
+		menu.Hidden = slices.DeleteFunc(menu.Hidden, func(id string) bool { return id == "settings" })
+		data.Global.Menus[NavigationMenu] = menu
+	}
 	if err := validate(data.Global); err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	// Settings older than the trusted list name no site: they get the one
+	// trusted out of the box. A list emptied by hand is empty, not nil.
+	if data.Global.TrustedSites == nil {
+		data.Global.TrustedSites = []string{DefaultTrustedSite}
 	}
 	s.global = data.Global
 	if data.Accounts != nil {
@@ -899,12 +921,16 @@ func Memory() *Store {
 
 var ErrSettingsAccess = errors.New("keep a menu entry or shortcut for settings")
 
+func settingsAccessible(g Global) bool {
+	command, _ := shortcuts.Find("app.settings")
+	return len(g.Shortcuts.For(command)) > 0 || !slices.Contains(g.Menus[NavigationMenu].Hidden, "settings")
+}
+
 func validate(g Global) error {
 	if err := shortcuts.ValidateBindings(g.Shortcuts); err != nil {
 		return err
 	}
-	command, _ := shortcuts.Find("app.settings")
-	if len(g.Shortcuts.For(command)) == 0 && slices.Contains(g.Menus["sidebar"].Hidden, "settings") && slices.Contains(g.Menus["drawer"].Hidden, "settings") {
+	if !settingsAccessible(g) {
 		return ErrSettingsAccess
 	}
 	if g.Theme < ThemeAuto || g.Theme > ThemeDark {
@@ -1484,6 +1510,37 @@ func (s *Store) SetBrowserPath(path string) error {
 
 func (s *Store) SetMiniAppStorage(value miniapp.Storage) error {
 	return s.change(func(g *Global) { g.MiniAppStorage = value })
+}
+
+// AddTrustedSite trusts host, as the checkbox of a link's dialog set it:
+// its pages open in the browser of the Mini Apps without asking. A host
+// already trusted is left as it is, and the order of the list kept.
+func (s *Store) AddTrustedSite(host string) error {
+	host = siteHostOf(host)
+	return s.change(func(g *Global) {
+		if host == "" || slices.Contains(g.TrustedSites, host) {
+			return
+		}
+		g.TrustedSites = append(slices.Clone(g.TrustedSites), host)
+	})
+}
+
+// RemoveTrustedSite stops trusting host: its links ask again which browser
+// to open in.
+func (s *Store) RemoveTrustedSite(host string) error {
+	host = siteHostOf(host)
+	return s.change(func(g *Global) {
+		g.TrustedSites = slices.DeleteFunc(slices.Clone(g.TrustedSites), func(h string) bool { return h == host })
+	})
+}
+
+// siteHostOf is the host of an address or bare host, lowercased, as the
+// trusted list keeps them.
+func siteHostOf(host string) string {
+	if u, err := url.Parse(host); err == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") {
+		return strings.ToLower(u.Hostname())
+	}
+	return strings.ToLower(strings.TrimSpace(host))
 }
 
 func (s *Store) change(update func(*Global)) error {

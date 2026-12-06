@@ -90,6 +90,7 @@ put it next to these, and add it to this page.
 | `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and subtitle; a card with a title, choices and a hint. |
 | `buttonRow` (`security.go`) | A secondary action at the start of a row and the main one at its end. |
 | `navButton`, `sidebar` | The sidebar's sections and folders. |
+| `walletPage` (`wallet_page.go`) | The Money section. The card displays its address in the configured monospace font, on two lines in groups of four characters, alternating between bold white and regular muted text. The balance and address copy their exact values when clicked. Visual privacy rounds the displayed balance to whole Grams and covers both address lines with one spoiler. Populated lists keep their rows during refresh. `WALLET_SECTION=private` renders the covered card, and `WALLET_SECTION=navigation` renders the sidebar before and after opening Money. |
 | `splitter` | The draggable edge between the chat list and the page. |
 | `spoiler` | Covering a value, such as a phone number in visual privacy mode, until it is clicked. |
 | `paintSpoiler`, `paintLineSpoiler` (`history_text.go`) | The cover of a text under a spoiler, in a message, a `richLabel` or the `spoiler` above: a rounded plate, the dust of `paintDust` drifting over it in the text's color, cut by the circle of the wave that uncovers it. The chat list's previews draw the same plate and dust. |
@@ -898,7 +899,29 @@ size-stability fixes remain in place.
   what it needs the window for (a link to confirm, a failure) is queued and
   taken by `updateMiniApps` on the next frame, shown in the page's `toast` and
   `askLink`. Buttons call `chatPage.openWebApp`; the bot's menu button is
-  `layoutBotMenu`, a pill beside the paperclip.
+  `layoutBotMenu`, a pill beside the paperclip. A link to a site the user
+  trusted opens in the same browser without asking (`chatPage.openSite` →
+  `App.openTrustedSite`, the list kept in the preferences' `TrustedSites`); the
+  link dialog offers the way there with a checkbox (`chatPage.linkSite`,
+  `openLinkTarget`), which trusts the site (`App.trustSite`) and opens it
+  there. The trusted list is the settings section «Открывать в браузере Mini
+  Apps» (`settings_trusted_sites.go`), under the Mini Apps card of the privacy
+  section: a site a row, with its favicon — `internal/messenger/favicons`
+  fetches it from the site itself (the icon the page names in its `<link
+  rel="icon">`, then `favicon.ico` for the pages that name none; PNG/GIF/JPEG
+  and ICO's PNG and BMP entries decode, a BMP without alpha of its own
+  taking its cutout from the AND mask under the picture, as Chromium's
+  decoder does) and keeps it beside the settings, a vector icon as the SVG
+  it came, drawn at the size asked (`oksvg`, as the client draws its own
+  marks) — one drawn in `currentColor`, as flathub.org's is, takes the
+  theme's text color: the keyword is replaced in the text before parsing
+  (`favicons.ReplaceCurrentColor`), the original kept, and a change of
+  theme parses and draws it again — a picture as a PNG — and a button
+  that takes the site off the list. A vector the renderer cannot parse at
+  all is not taken: the next icon the page names is. Icons are drawn as
+  they are, as Chromium shows them, not rounded; until an icon is fetched,
+  or where there is none, the row shows the site's first letter, as an
+  avatar.
 - **Menu of a chat in the list** (`chatlist_menu.go`): a right click on a row
   opens it at the pointer, as a `contextMenu` in the header menu's style. The
   rows and the list take the presses as `search_recent.go`'s do (`PassOp` areas
@@ -1346,13 +1369,13 @@ list, which remains visible after the dialog is removed.
 
 ### Menu customization
 
-Settings → Menu item order uses `menuSettings`, with separate cards for the sidebar,
-navigation drawer, message menu, chat list, chat header, attachments, recent
+Settings → Menu item order uses `menuSettings`, with one card for the sidebar and
+its navigation drawer, and separate cards for the message menu, chat list, chat header, attachments, recent
 searches, sticker sets, phone numbers, bank cards and dates. Conditional pairs
 (pin/unpin, forward/forward selected, delete/delete selected, copy text/selection,
 select/clear selection) share a user-facing slot. Bank-provided links share one
-slot while retaining their server order. Each navigation menu has one Chat Folders
-slot. Moving or hiding it affects the entire group, including All chats. The
+slot while retaining their server order. The shared navigation menu has one Chat
+Folders slot. Moving or hiding it affects the entire group, including All chats. The
 folders within it follow the active account's order from Settings → Chat Folders.
 
 The grabbed row follows the pointer above its neighbors, which slide into the
@@ -1361,9 +1384,11 @@ discards the preview. Motion follows the global animation/power-saving setting.
 Labels and icons share the vertical center of the row. The right
 `ContentRemoveCircleOutline` / `ContentRemoveCircle` button hides or restores a row, which remains in the settings. Reset affects
 only that menu. `Ctrl+,` (`⌘,` on macOS) opens settings even if its menu entry is
-hidden. The sidebar anchors only the trailing group of utility buttons; any
-button can be dragged above or below chat folders. The compact drawer has its
-own layout.
+hidden. The sidebar shows the expanded Chat Folders group and the first three
+other visible entries, in the configured order. The entries after the folder
+group sit together at the bottom, above More when it is present. More opens
+any remaining entries in order and has no slot in Menu item order. The compact
+drawer shows all visible entries in the same configured order.
 
 `SETTINGS_SECTION=menus SETTINGS_PNG=/tmp/menus.png go test
 ./internal/messenger/ui -run TestRenderSettingsAccounts` renders every menu card;

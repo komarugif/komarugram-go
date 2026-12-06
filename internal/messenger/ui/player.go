@@ -420,7 +420,7 @@ func (s *playerSettings) Layout(gtx layout.Context, l localization.Catalog) layo
 func newBrowserSetting() *programSetting {
 	return &programSetting{
 		found: func(ctx context.Context) (string, string, error) {
-			ref, banner := miniapp.FoundBrowser()
+			ref, banner := miniapp.AutoBrowser()
 			return ref, banner, nil
 		},
 		check:  miniapp.CheckBrowser,
@@ -437,6 +437,7 @@ func (p *settingsPage) refreshPrograms() {
 		program.refresh(context.Background(), p.invalidate)
 	}
 	p.browser.refresh(context.Background(), p.invalidate)
+	p.browsers.refresh(context.Background(), p.invalidate)
 	p.decoders.program.refresh(context.Background(), p.invalidate)
 }
 
@@ -466,6 +467,13 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 		return p.decoders.program.Layout(gtx, l)
 	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.browser.Layout(gtx, l)
+	}))
+	// The choice of which browser runs Mini Apps, under the card of the
+	// browser found: it tells what the automatic one is.
+	p.browsers.chosen, p.browsers.save = p.browser.custom, p.browser.save
+	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		p.browsers.Update(gtx)
+		return p.browsers.Layout(gtx, l)
 	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }

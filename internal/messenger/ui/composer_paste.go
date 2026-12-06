@@ -4,6 +4,7 @@ package ui
 
 import (
 	"io"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 )
 
@@ -119,17 +121,39 @@ func (c *messageComposer) savePasted(png []byte) (string, error) {
 		os.RemoveAll(dir)
 		return "", err
 	}
-	c.pasted[path] = true
+	c.pasted[path] = nil
 	return path, nil
 }
 
 // forgetPasted removes pasted pictures among paths, or all not uploading.
 func (c *messageComposer) forgetPasted(paths []string) {
-	for path := range c.pasted {
+	for path, inspected := range c.pasted {
 		if paths == nil && !c.uploading[path] || slices.Contains(paths, path) {
 			delete(c.pasted, path)
 			delete(c.uploading, path)
-			os.RemoveAll(filepath.Dir(path))
+			removePasted(path, inspected)
 		}
 	}
+}
+
+func removePasted(path string, inspected <-chan struct{}) {
+	remove := func() {
+		if err := os.RemoveAll(filepath.Dir(path)); err != nil {
+			log.Printf("remove temporary attachment: %v", err)
+		}
+	}
+	if inspected != nil {
+		// Windows cannot delete the PNG while its preview worker has it open.
+		select {
+		case <-inspected:
+		default:
+			go func() {
+				defer crash.Recover("remove temporary attachment", nil)
+				<-inspected
+				remove()
+			}()
+			return
+		}
+	}
+	remove()
 }

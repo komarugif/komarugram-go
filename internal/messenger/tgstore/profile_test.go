@@ -35,6 +35,7 @@ func TestPeerProfile(t *testing.T) {
 		case *tg.UsersGetFullUserRequest:
 			asked = append(asked, "user")
 			full := tg.UserFull{ID: 5, Settings: tg.PeerSettings{}, NotifySettings: tg.PeerNotifySettings{}}
+			full.SetWalletCard(tg.WalletCard{Address: "published", Balance: 0})
 			full.SetPersonalChannelID(9)
 			full.SetPersonalChannelMessage(77)
 			return &tg.UsersUserFull{FullUser: full, Users: []tg.UserClass{user},
@@ -61,8 +62,13 @@ func TestPeerProfile(t *testing.T) {
 	ctx := context.Background()
 	check := func(p model.PeerProfile) {
 		t.Helper()
-		want := []model.Username{{Name: "svatosh"}, {Name: "y9svatosh", Collectible: true}}
-		if len(p.Usernames) != 2 || p.Usernames[0] != want[0] || p.Usernames[1] != want[1] {
+		if p.WalletCard == nil || p.WalletCard.Balance != 0 || p.WalletCard.Address != "published" {
+			t.Fatalf("the published zero balance was lost: %+v", p.WalletCard)
+		}
+		// The usernames are all of them: the active ones in their order,
+		// the inactive one after them, which its owner may activate.
+		want := []model.Username{{Name: "svatosh", Active: true}, {Name: "y9svatosh", Collectible: true, Active: true}, {Name: "gone", Collectible: true}}
+		if len(p.Usernames) != 3 || p.Usernames[0] != want[0] || p.Usernames[1] != want[1] || p.Usernames[2] != want[2] {
 			t.Fatalf("usernames %+v", p.Usernames)
 		}
 		if c := p.Cover; !c.Gift || c.Pattern != 55 || c.CenterColor != 0x6fae6a || c.TextColor != 0xffffff {
@@ -153,5 +159,79 @@ func TestPeerProfileColor(t *testing.T) {
 	}
 	if colors != 1 {
 		t.Fatalf("colors asked %d times", colors)
+	}
+}
+
+// The owner can activate a newly assigned collectible. ChangeInfo alone does not grant Links Order.
+func TestPeerProfileManagedChannelUsernames(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		s := testStore(t)
+		s.rememberPeers(nil, []tg.ChatClass{&tg.Channel{ID: 9, AccessHash: 3, Title: "Go", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}})
+		asked := map[string]int{}
+		toggled := false
+		s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+			switch r := in.(type) {
+			case *tg.ChannelsGetFullChannelRequest:
+				asked["full"]++
+				channel := &tg.Channel{ID: 9, AccessHash: 3, Title: "Go", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}
+				if admin {
+					rights := tg.ChatAdminRights{}
+					rights.SetChangeInfo(true)
+					channel.SetAdminRights(rights)
+				} else {
+					channel.SetCreator(true)
+				}
+				return &tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 9, ChatPhoto: &tg.PhotoEmpty{}, NotifySettings: tg.PeerNotifySettings{}}, Chats: []tg.ChatClass{channel}}, nil
+			case *tg.ChannelsGetChannelsRequest:
+				asked["channels"]++
+				channel := &tg.Channel{ID: 9, AccessHash: 3, Title: "Go", Broadcast: true, Photo: &tg.ChatPhotoEmpty{}}
+				channel.Usernames = []tg.Username{{Username: "go", Editable: true, Active: true}, {Username: "golang"}}
+				return &tg.MessagesChats{Chats: []tg.ChatClass{channel}}, nil
+			case *tg.ChannelsToggleUsernameRequest:
+				toggled = r.Active && r.Username == "golang"
+				return &tg.BoolTrue{}, nil
+			case *tg.PaymentsGetSavedStarGiftsRequest:
+				return &tg.PaymentsSavedStarGifts{}, nil
+			default:
+				_ = r
+			}
+			t.Fatalf("unexpected request %T", in)
+			return nil, nil
+		})
+		chat := peerID(&tg.PeerChannel{ChannelID: 9})
+		p, err := s.PeerProfile(context.Background(), chat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if admin {
+			if p.ManageUsernames || asked["channels"] != 0 {
+				t.Fatal("link management offered to an admin")
+			}
+			if err := s.ToggleChatUsername(context.Background(), chat, "golang", true); err == nil || toggled {
+				t.Fatal("admin activation was allowed")
+			}
+			continue
+		}
+		if !p.ManageUsernames {
+			t.Fatal("the channel the account may edit is not told so")
+		}
+		want := []model.Username{{Name: "go", Active: true}, {Name: "golang", Collectible: true}}
+		if len(p.Usernames) != 2 || p.Usernames[0] != want[0] || p.Usernames[1] != want[1] {
+			t.Fatalf("usernames %+v, want %+v", p.Usernames, want)
+		}
+		if asked["channels"] != 1 {
+			t.Fatalf("the links were asked of Telegram %d times", asked["channels"])
+		}
+		if err := s.ToggleChatUsername(context.Background(), chat, "golang", true); err != nil {
+			t.Fatal(err)
+		}
+		if !toggled {
+			t.Fatal("the inactive collectible was not activated")
+		}
+		// The profile the info shows is dropped, so the next one comes
+		// from Telegram with the link as it is now.
+		if _, ok := s.CachedPeerProfile(chat); ok {
+			t.Fatal("the profile of the changed links stayed cached")
+		}
 	}
 }

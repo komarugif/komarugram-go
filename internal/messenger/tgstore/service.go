@@ -135,6 +135,16 @@ func serviceAction(action tg.MessageActionClass, names map[int64]string) *model.
 		if action.BroadcastMessagesAllowed {
 			a.Reason = "allowed"
 		}
+	case *tg.MessageActionGramTransfer:
+		a.Kind, a.Count = model.ServiceGramTransfer, action.Amount
+		address, _ := model.WalletAddressForms(action.PeerAddress)
+		a.GramTransfer = &model.GramTransferMessage{
+			Address: address, CommentEncrypted: action.CommentEncrypted,
+			TransactionHash: model.WalletTransactionHash(action.TransactionID),
+		}
+		if !action.CommentEncrypted {
+			a.GramTransfer.Comment = action.Comment
+		}
 	case *tg.MessageActionChatJoinedViaCommunity:
 		a.Kind = model.ServiceJoinedViaCommunity
 		a.Count = peerID(&tg.PeerChannel{ChannelID: action.CommunityID})

@@ -193,7 +193,7 @@ func TestBoxConvertsAndSends(t *testing.T) {
 	if now, err := os.ReadFile(path); err != nil || !bytes.Equal(now, original) {
 		t.Errorf("the file chosen changed: %v", err)
 	}
-	if !c.pasted[got] || !c.uploading[got] {
+	if _, temporary := c.pasted[got]; !temporary || !c.uploading[got] {
 		t.Errorf("nothing removes the MP4: %v %v", c.pasted, c.uploading)
 	}
 	c.forgetPasted([]string{got})

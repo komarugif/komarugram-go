@@ -36,6 +36,7 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/formula"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -160,6 +161,12 @@ type App struct {
 	// of its files found to go to.
 	downloads        *downloadsPage
 	downloadMessages chan downloadMessage
+	// dappSeen names the dApp requests a window was opened for; dappWindow
+	// is the request window that is open, nil when none is.
+	dappSeen   map[walletDappKey]bool
+	dappWindow *walletDappDialog
+	// wallet is the Money section, nil when the store has no wallet.
+	wallet *walletPage
 	// playlists are the chats found of users whose playlist is to open:
 	// see openPlaylist.
 	playlists chan model.Chat
@@ -244,6 +251,10 @@ type Services struct {
 	// KomaruGram beside a name; nil shows none, as in tests and the demo,
 	// which reach no one.
 	PeerBadges *peerbadges.Registry
+	// Favicons keeps the icons of the sites the client opens in the
+	// browser of its Mini Apps, for the settings' list of them; nil has
+	// the list show the sites' first letters.
+	Favicons *favicons.Store
 	// Uninstall opens the window that uninstalls the program and quits
 	// it; the settings offer it beside leaving the account. It is set
 	// where the program installs itself (Windows and Linux), whether or
@@ -279,6 +290,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		listRequest:  listDefaultWidth,
 		windowLocked: services.WindowLocked,
 		visualLock:   newVisualLockView(services.Security, w.Invalidate),
+		dappSeen:     map[walletDappKey]bool{},
 	}
 	editor, _ := store.(model.ProfileEditor)
 	a.profile = newProfilePage(editor)
@@ -370,6 +382,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.shortcuts = newShortcutSettings(a.shortcutPrefs, a.preferences.SetShortcuts, a.shortcutCatalog, w.Invalidate, &a.settings.toast)
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
+	a.settings.trusted = newTrustedSitesView(services.Preferences, services.Favicons, &a.images, w.Invalidate)
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.FolderManager); ok {
@@ -746,6 +759,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.info.themes = a.themes
 		// The account's own profile is the same info, drawn as a page.
 		a.profile.attach(newChatInfo(source, &a.images, w.Invalidate))
+		a.info.hideWalletBalance = a.private
+		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
@@ -762,6 +777,19 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.downloads = newDownloadsPage(downloader, w.Invalidate)
 		a.downloads.files = func() *attachmentFiles { return a.attachments }
 		a.downloads.media, a.downloads.images = chatmedia.New(source, w.Invalidate), &a.images
+		// The Money section, when the store has the account's wallet.
+		if wallet, ok := store.(model.WalletSection); ok {
+			a.wallet = newWalletPage(wallet, store.Me, func(id int64) (model.Chat, bool) {
+				for _, c := range store.Chats() {
+					if c.ID == id {
+						return c, true
+					}
+				}
+				return model.Chat{}, false
+			}, chatmedia.New(source, w.Invalidate), &a.images)
+			a.wallet.avatar = a.layoutAvatar
+			a.wallet.invalidate = w.Invalidate
+		}
 		a.downloadMessages = make(chan downloadMessage, 1)
 		a.playlists = make(chan model.Chat, 1)
 		a.downloads.openMessage = a.openDownloaded
@@ -850,6 +878,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	p.walletPrivate = a.private
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -914,6 +943,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.openSite = a.openTrustedSite
+	p.trustSite = a.trustSite
+	p.siteBrowser = a.siteBrowser
 	if p.composer != nil {
 		p.composer.confirmations = func() (bool, bool) {
 			g := a.preferences.Global()
@@ -947,6 +979,9 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.wallet != nil {
+		a.wallet.dismissOverlays()
+	}
 	if a.sharedFolders.stopPoll != nil {
 		a.sharedFolders.stopPoll()
 	}
@@ -1174,6 +1209,9 @@ func (a *App) Update(gtx layout.Context) {
 	if a.security != nil && a.security.manager != nil {
 		state := a.security.manager.State()
 		if state.Enabled && !state.Unlocked {
+			if a.wallet != nil {
+				a.wallet.dismissOverlays()
+			}
 			a.security.UpdateUnlock(gtx)
 			if !a.security.manager.State().Unlocked {
 				return
@@ -1181,6 +1219,9 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	if a.updateVisualLock(gtx) {
+		if a.wallet != nil {
+			a.wallet.dismissOverlays()
+		}
 		return
 	}
 	if a.signingIn() {
@@ -1200,6 +1241,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.storageOffer.Update(gtx, a.chats.toast.Show, a.catalog(), a.window.Invalidate)
 	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
+	a.watchWalletDappRequests(gtx)
 	a.frozen.Update(gtx)
 	if id := a.requestedFolder.Swap(0); id != 0 {
 		a.openSection(gtx, folderSection(id, false))
@@ -1301,6 +1343,13 @@ func (a *App) Update(gtx layout.Context) {
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
+	if a.wallet != nil {
+		if a.section.kind == sectionMoney {
+			a.wallet.Update(gtx, a.catalog(), a.private())
+		} else {
+			a.wallet.dismissOverlays()
+		}
+	}
 }
 
 // chatMode is the look the settings give every chat in the theme of dark.
@@ -1321,10 +1370,45 @@ func (a *App) toggleTheme() {
 	}
 }
 
+// withWalletEntry drops the Wallet row when the account is not offered one.
+func (a *App) withWalletEntry(entries []drawerEntry) []drawerEntry {
+	if a.walletConfig().Available {
+		return entries
+	}
+	return slices.DeleteFunc(entries, func(e drawerEntry) bool { return e.key.section.kind == sectionMoney })
+}
+
+// walletConfig reports whether Telegram Wallet is available for the account.
+func (a *App) walletConfig() model.WalletConfig {
+	if w, ok := a.store.(model.WalletSource); ok {
+		return w.Wallet()
+	}
+	return model.WalletConfig{}
+}
+
+// openWallet opens the Money section of the account's wallet, or the Wallet
+// Mini App where the store has no wallet of its own.
+func (a *App) openWallet(gtx layout.Context) {
+	cfg := a.walletConfig()
+	if !cfg.Available {
+		return
+	}
+	if a.wallet != nil {
+		a.wallet.source.WalletRefresh()
+		a.openSection(gtx, section{kind: sectionMoney})
+		return
+	}
+	a.launchWebApp(gtx, nil, model.WebViewRequest{
+		Kind:        model.WebViewMain,
+		BotUsername: cfg.BotUsername,
+	}, a.catalog().T("nav.wallet"))
+}
+
 // layoutDrawer is the content of the drawer overlay item.
 func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
-	slots := a.navigationSlots(menuDrawer)
+	slots := a.navigationSlots()
 	entries := navigationEntries(slots, a.store.Folders(), a.folderDialogs(), a.section.kind == sectionArchive, a.catalog())
+	entries = a.withWalletEntry(entries)
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
 			a.toggleTheme()
@@ -1336,12 +1420,16 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	return a.drawer.Layout(gtx, entries, a.section, a.store.Me(), a.layoutAvatar, a.private())
 }
 
-func (a *App) navigationSlots(menu string) []drawerEntry {
-	return arrangeMenu(a.menuPrefs, menu, navigationSlots(a.dark(), a.catalog()), navigationID)
+func (a *App) navigationSlots() []drawerEntry {
+	return arrangeMenu(a.menuPrefs, menuSidebar, navigationSlots(a.dark(), a.catalog()), navigationID)
 }
 
 // openNavigation keeps the current chat scope when picking a folder.
 func (a *App) openNavigation(gtx layout.Context, sec section) {
+	if sec.kind == sectionMoney {
+		a.openWallet(gtx)
+		return
+	}
 	if sec.kind == sectionAll || sec.kind == sectionFolder {
 		sec = folderSection(sec.folder, a.section.kind == sectionArchive)
 	}
@@ -1372,6 +1460,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if a.chats != nil && sec != a.section && (sec.kind == sectionArchive || a.section.kind == sectionArchive) {
 		a.chats.list.Position = layout.Position{}
+	}
+	if sec.kind != sectionMoney && a.wallet != nil {
+		a.wallet.dismissOverlays()
 	}
 	a.section = sec
 	switch sec.kind {
@@ -1599,9 +1690,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.tellGhost()
 	if a.thread != nil {
-		a.updateMiniApps(a.comments, a.catalog())
+		a.updateMiniApps(gtx, a.comments, a.catalog())
 	} else {
-		a.updateMiniApps(a.history, a.catalog())
+		a.updateMiniApps(gtx, a.history, a.catalog())
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
 	// Leaving can remove the selected dialog before its history is laid out.
@@ -1681,19 +1772,19 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.compact = toDp(size.X) < sidebarWidth+listMinWidth+pageMinWidth
 	x := 0
 	if !a.compact {
-		slots := a.navigationSlots(menuSidebar)
-		rows := len(slots)
-		if slices.ContainsFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionFolder }) {
-			rows += len(folders) - 1
-		}
-		a.compact = toDp(size.Y) < sidebarNeededHeight(rows)
+		slots := a.navigationSlots()
+		entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
+		shown, overflow := splitSidebarEntries(a.withWalletEntry(entries))
+		a.compact = toDp(size.Y) < sidebarNeededHeight(len(shown), len(overflow) > 0)
 		if !a.compact {
-			entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
 			column(0, 0, sidebarPx, size.Y, func(gtx layout.Context) layout.Dimensions {
-				return a.sidebar.Layout(gtx, a.section, entries, a.dark(), a.catalog())
+				return a.sidebar.Layout(gtx, a.section, shown, overflow, a.dark(), a.catalog())
 			})
 			x = sidebarPx
 		}
+	}
+	if a.compact {
+		a.sidebar.shown, a.sidebar.overflow = nil, nil
 	}
 
 	var listAt image.Point
@@ -1769,6 +1860,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.section.showsChats() {
 		a.chats.layoutMenu(gtx, listAt, menuBackdrop, a.catalog())
 	}
+	a.sidebar.layoutMore(gtx, a.section, menuBackdrop)
 	a.folderMenu.layout(gtx, menuBackdrop, a.catalog())
 	a.sharedFolders.layout(gtx, a, a.catalog())
 	a.drop.layout(gtx, a.catalog())
@@ -1780,6 +1872,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.overlay.Layout(gtx)
 	if a.info != nil {
+		// The wallet card view blurs the window behind the info, as the
+		// menus do: the page's recording, to which the info adds its own.
+		a.info.pageBackdrop = menuBackdrop
 		infoGtx := overlayGtx
 		if a.viewer != nil && a.viewer.blocksInput() {
 			// Escape belongs to the viewer over the info dialog.
@@ -1894,6 +1989,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
+		case a.section.kind == sectionMoney && a.wallet != nil:
+			return a.wallet.Layout(gtx, l, a.private())
 		case chat && c.Kind == model.KindCommunity:
 			return a.layoutCommunity(gtx, c, l)
 		case chat:
@@ -2014,6 +2111,9 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.downloads != nil && a.downloads.media != nil {
 		a.downloads.media.Release()
 	}
+	if a.wallet != nil && a.wallet.media != nil {
+		a.wallet.media.Release()
+	}
 	a.images.Release()
 	a.effects = effects{}
 }
@@ -2055,6 +2155,9 @@ func (a *App) Showing() (chat int64, focused bool) {
 // the focus: the account shows online while it has it, if Ghost allows, and
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
+	if !focused && a.wallet != nil {
+		a.wallet.dismissOverlays()
+	}
 	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
 		a.settings.archiveMute.reload = true
 	}
@@ -2133,6 +2236,9 @@ func (a *App) tellGhost() {
 
 // SetMinimized is called for an explicit minimize or a suspended window.
 func (a *App) SetMinimized(minimized bool) {
+	if minimized && a.wallet != nil {
+		a.wallet.dismissOverlays()
+	}
 	if minimized && a.windowLocked != nil && a.security != nil &&
 		a.security.manager != nil && a.security.manager.State().Unlocked &&
 		a.security.manager.Enabled() && !a.signingIn() &&
@@ -2273,6 +2379,11 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
 	p.renderer.files = a.attachments
+	// A link to a site this client opens in the browser its Mini Apps run
+	// in, as a collectible username's page on Fragment, opens there too.
+	p.renderer.openSite = a.openTrustedSite
+	p.renderer.trustSite = a.trustSite
+	p.renderer.siteBrowser = a.siteBrowser
 	p.selectionMode = func() string { return a.preferences.Global().SharedSelection }
 	p.setSelectionMode = a.preferences.SetSharedSelection
 	p.columns = func() int { return a.preferences.Global().SharedGridColumns() }

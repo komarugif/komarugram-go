@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -251,6 +252,11 @@ func (c *Cache) Unprotect() error {
 	}
 	// The key of the media files goes with the protection.
 	defer c.dropFilesLocked()
+	// The secrets of protectedPrefixes were the encryption's own: they go
+	// before the plaintext copy is made, so the copy never carries them.
+	if err := c.dropProtectedLocked(); err != nil {
+		return err
+	}
 	if err := securedb.CopyPlain(c.db, c.path+".plain"); err != nil {
 		return err
 	}
@@ -316,6 +322,62 @@ func (c *Cache) Put(ctx context.Context, key string, value any) error {
 	defer c.mu.Unlock()
 	_, err = c.db.ExecContext(ctx, `INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, b)
 	return err
+}
+
+// protectedPrefixes names the kv keys that hold secrets bound to the
+// database's own encryption: they are never written to a plaintext cache,
+// and they do not survive the cache's unprotection. The wallet's TON
+// Connect session keys live here (GRAM_WALLET.md §2.5): a key kept for a
+// connected dApp serves its requests without the account's password, so
+// it must not sit in a database everyone with the file can read.
+var protectedPrefixes = []string{"wallet-ton-connect/"}
+
+// ErrNotProtected is what a secret is answered with when the cache is not
+// encrypted: the secret would sit in a file anyone with it can read.
+var ErrNotProtected = errors.New("historycache: the database is not encrypted")
+
+// Encrypted tells whether the cache is encrypted at rest. A secret is
+// stored only while it is.
+func (c *Cache) Encrypted() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.encrypted
+}
+
+// PutProtected stores a value under a key of protectedPrefixes: a value
+// the database's encryption itself protects. A plaintext cache refuses
+// it, and the value does not survive Unprotect.
+func (c *Cache) PutProtected(ctx context.Context, key string, value any) error {
+	if !strings.HasPrefix(key, "wallet-ton-connect/") {
+		return errors.New("historycache: not a protected key")
+	}
+	c.mu.Lock()
+	encrypted := c.encrypted
+	c.mu.Unlock()
+	if !encrypted {
+		return ErrNotProtected
+	}
+	return c.Put(ctx, key, value)
+}
+
+// DeleteKey drops one kv entry.
+func (c *Cache) DeleteKey(ctx context.Context, key string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_, err := c.db.ExecContext(ctx, `DELETE FROM kv WHERE key=?`, key)
+	return err
+}
+
+// dropProtectedLocked removes the secrets from the database, called as the
+// cache turns plaintext: they were the encryption's, and the plaintext
+// copy is not to carry them.
+func (c *Cache) dropProtectedLocked() error {
+	for _, prefix := range protectedPrefixes {
+		if _, err := c.db.Exec(`DELETE FROM kv WHERE key GLOB ?`, prefix+"*"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PutAll is Put of each value by its key, in one transaction: thousands of

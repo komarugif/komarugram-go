@@ -22,13 +22,16 @@ type Store struct {
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
-	// registration is what the demo's registration points were asked about.
-	registration registrationState
+	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
+	walletDappDisconnected bool
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil
 	// until it does (ownMusicLocked).
 	music []model.MessageMedia
+	// usernames are the links of the demo's channels, as the account
+	// changed them; nil until it does (channelUsernames).
+	usernames map[int64][]model.Username
 	// archived are the messages the demo's saving of a chat brought.
 	archived map[int64]int
 	// downloads are the files downloaded in the demo.
@@ -41,16 +44,19 @@ type Store struct {
 	chatThemes map[int64]string
 	// mu guards histories and views: a media viewer in its own window reads
 	// the store from that window's goroutine.
-	mu          sync.Mutex
-	histories   map[int64]model.History
-	chats       []model.Chat
-	folders     []model.Folder
-	folderLinks map[int64][]model.FolderLink
-	linkNumber  int64
-	archiveMute bool
-	forumRead   bool
-	views       map[int64]model.Viewport
-	me          model.Profile
+	mu              sync.Mutex
+	histories       map[int64]model.History
+	chats           []model.Chat
+	folders         []model.Folder
+	folderLinks     map[int64][]model.FolderLink
+	walletSent      []model.WalletTransaction
+	walletSpent     uint64
+	walletChatQuote model.WalletChatQuote
+	linkNumber      int64
+	archiveMute     bool
+	forumRead       bool
+	views           map[int64]model.Viewport
+	me              model.Profile
 	// recent is the search history; query, the search asked for last.
 	recent []model.Chat
 	query  model.SearchQuery

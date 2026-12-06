@@ -74,7 +74,7 @@ func TestShortcutsPersistAndKeepSettingsAccessible(t *testing.T) {
 	if reopened.Global().Shortcuts["app.settings"][0].Key != "K" || s.Global().Shortcuts["app.settings"][0].Key != "K" {
 		t.Fatal("shortcut snapshot mutated")
 	}
-	if err = s.SetMenus(Menus{"sidebar": {Hidden: []string{"settings"}}, "drawer": {Hidden: []string{"settings"}}}); err != nil {
+	if err = s.SetMenus(Menus{NavigationMenu: {Hidden: []string{"settings"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.SetShortcuts(shortcuts.Bindings{"app.settings": nil}); !errors.Is(err, ErrSettingsAccess) {
@@ -102,7 +102,6 @@ func TestLegacyFolderMenuOrder(t *testing.T) {
 	}
 	want := Menus{
 		"sidebar":       {Order: []string{"search", "folders", "profile", "other"}, Hidden: []string{"profile"}},
-		"drawer":        {Order: []string{"settings", "folders", "search"}, Hidden: []string{"folders"}},
 		"recent_search": g.Menus["recent_search"],
 	}
 	for range 2 {
