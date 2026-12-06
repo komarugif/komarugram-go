@@ -1756,6 +1756,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.MaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
+		case *tg.UpdatePrivacy:
+			s.notePrivacyChanges(updatedPrivacyKey(u.Key))
 		// The picker's catalogues are asked for again, with their hashes.
 		case *tg.UpdateStickerSets:
 			s.picker.expire(stickerTab(u.Emojis))

@@ -151,6 +151,7 @@ type settingsPage struct {
 	animations       *motion.View
 	animationOptions *animationOptions
 	privacy          *miniappprefs.View
+	cloudPrivacy     *privacySettings
 	// trusted is the settings of the sites opened in the browser of the
 	// Mini Apps; nil hides the section.
 	trusted  *trustedSitesView
@@ -603,6 +604,9 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 
 // open shows the main settings page.
 func (p *settingsPage) open() {
+	if p.cloudPrivacy != nil {
+		p.cloudPrivacy.leave()
+	}
 	p.section = settingsMain
 	p.confirmingLogOut = false
 	p.list.Position = layout.Position{}
@@ -616,6 +620,10 @@ func (p *settingsPage) show(section settingsSection) {
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
+	case settingsPrivacy:
+		if p.cloudPrivacy != nil {
+			p.cloudPrivacy.refresh()
+		}
 	case settingsIntegrations:
 		p.refreshPrograms()
 	case settingsDevices:
@@ -871,6 +879,9 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 	}
 	if p.section == settingsPrivacy {
 		p.security.UpdateSettings(gtx)
+		if p.cloudPrivacy != nil {
+			p.cloudPrivacy.update(gtx)
+		}
 	}
 	if p.section == settingsPremium && p.setLocalPremium != nil {
 		p.localPremiumBoxes.Update(gtx)
@@ -976,6 +987,16 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		case settingsPrivacy:
 			content = func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if p.cloudPrivacy == nil {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return p.cardHeight("account-privacy").Card(gtx, func(gtx layout.Context) layout.Dimensions {
+								return p.cloudPrivacy.layout(gtx, l)
+							}, defaultCardPadding)
+						})
+					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if p.setPrivate == nil {
 							return layout.Dimensions{}
@@ -1127,6 +1148,9 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	})
 	p.layingOut = false
 	p.followLogOut(gtx)
+	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
+		p.cloudPrivacy.overlay(gtx, l)
+	}
 	if p.section == settingsFolders && p.folders != nil {
 		p.folders.overlay(gtx, l)
 	}

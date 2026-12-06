@@ -385,6 +385,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.trusted = newTrustedSitesView(services.Preferences, services.Favicons, &a.images, w.Invalidate)
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
+	if source, ok := store.(model.PrivacyStore); ok {
+		v := newPrivacySettings(source, w.Invalidate)
+		v.dialogs, v.avatar = a.folderDialogs, a.layoutAvatar
+		v.usernames, _ = store.(model.UsernameSource)
+		a.settings.cloudPrivacy = v
+	}
 	if source, ok := store.(model.FolderManager); ok {
 		a.settings.folders = newFolderSettings(source)
 		if tags, ok := store.(model.FolderTagStore); ok {
@@ -994,6 +1000,9 @@ func (a *App) Close() {
 	if a.stopBadges != nil {
 		a.stopBadges()
 	}
+	if a.settings != nil && a.settings.cloudPrivacy != nil {
+		a.settings.cloudPrivacy.leave()
+	}
 	if a.settings != nil && a.settings.shortcuts != nil {
 		a.settings.shortcuts.Close()
 	}
@@ -1446,6 +1455,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	if a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsFolders && a.settings.folders != nil && a.settings.folders.draft {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
 		return
+	}
+	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings.cloudPrivacy != nil {
+		a.settings.cloudPrivacy.leave()
 	}
 	if a.settings != nil && a.settings.shortcuts != nil {
 		a.settings.shortcuts.Close()
@@ -2158,8 +2170,13 @@ func (a *App) SetFocused(focused bool) {
 	if !focused && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
-	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
-		a.settings.archiveMute.reload = true
+	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil {
+		if a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
+			a.settings.archiveMute.reload = true
+		}
+		if a.settings.section == settingsPrivacy && a.settings.cloudPrivacy != nil {
+			a.settings.cloudPrivacy.nextGlobal = time.Time{}
+		}
 	}
 	a.focused = focused
 	a.shownFocus.Store(focused)

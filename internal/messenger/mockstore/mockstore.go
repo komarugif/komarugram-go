@@ -45,6 +45,7 @@ type Store struct {
 	// mu guards histories and views: a media viewer in its own window reads
 	// the store from that window's goroutine.
 	mu              sync.Mutex
+	privacy         map[model.PrivacyKey]model.PrivacySettings
 	histories       map[int64]model.History
 	chats           []model.Chat
 	folders         []model.Folder
