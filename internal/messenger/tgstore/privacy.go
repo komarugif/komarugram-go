@@ -47,6 +47,110 @@ func privacyKey(key model.PrivacyKey) tg.InputPrivacyKeyClass {
 	return nil
 }
 
+func updatedPrivacyKey(key tg.PrivacyKeyClass) model.PrivacyKey {
+	switch key.(type) {
+	case *tg.PrivacyKeyPhoneNumber, *tg.PrivacyKeyAddedByPhone:
+		return model.PrivacyPhone
+	case *tg.PrivacyKeyStatusTimestamp:
+		return model.PrivacyLastSeen
+	case *tg.PrivacyKeyProfilePhoto:
+		return model.PrivacyPhoto
+	case *tg.PrivacyKeyForwards:
+		return model.PrivacyForwards
+	case *tg.PrivacyKeyPhoneCall:
+		return model.PrivacyCalls
+	case *tg.PrivacyKeyPhoneP2P:
+		return model.PrivacyP2P
+	case *tg.PrivacyKeyVoiceMessages:
+		return model.PrivacyVoice
+	case *tg.PrivacyKeyNoPaidMessages:
+		return model.PrivacyMessages
+	case *tg.PrivacyKeyBirthday:
+		return model.PrivacyBirthday
+	case *tg.PrivacyKeyStarGiftsAutoSave:
+		return model.PrivacyGifts
+	case *tg.PrivacyKeyAbout:
+		return model.PrivacyBio
+	case *tg.PrivacyKeySavedMusic:
+		return model.PrivacyMusic
+	case *tg.PrivacyKeyChatInvite:
+		return model.PrivacyInvites
+	}
+	return ""
+}
+
+func (s *Store) PrivacyChanges(since uint64) (uint64, []model.PrivacyKey) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if since == s.privacyRevision {
+		return since, nil
+	}
+	var keys []model.PrivacyKey
+	for key, revision := range s.privacyRevisions {
+		if revision > since {
+			keys = append(keys, key)
+		}
+	}
+	return s.privacyRevision, keys
+}
+
+func (s *Store) notePrivacyChanges(keys ...model.PrivacyKey) {
+	if len(keys) == 0 || keys[0] == "" {
+		return
+	}
+	s.publish(func() {
+		if s.privacyRevisions == nil {
+			s.privacyRevisions = make(map[model.PrivacyKey]uint64)
+		}
+		s.privacyRevision++
+		for _, key := range keys {
+			s.privacyRevisions[key] = s.privacyRevision
+		}
+	})
+}
+
+func (s *Store) RefreshGlobalPrivacy(ctx context.Context) error {
+	api, err := s.privacyAPI()
+	if err != nil {
+		return err
+	}
+	_, err = s.readGlobalPrivacy(ctx, api)
+	return err
+}
+
+func (s *Store) readGlobalPrivacy(ctx context.Context, api *tg.Client) (*tg.GlobalPrivacySettings, error) {
+	s.archiveMuteMu.Lock()
+	defer s.archiveMuteMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	g, err := api.AccountGetGlobalPrivacySettings(ctx)
+	if err == nil {
+		s.observeGlobalPrivacy(g)
+	}
+	return g, err
+}
+
+// observeGlobalPrivacy is called with archiveMuteMu held, in RPC order.
+func (s *Store) observeGlobalPrivacy(g *tg.GlobalPrivacySettings) {
+	prev := s.globalPrivacy
+	s.globalPrivacy = g
+	if prev == nil {
+		return
+	}
+	var keys []model.PrivacyKey
+	if prev.HideReadMarks != g.HideReadMarks {
+		keys = append(keys, model.PrivacyLastSeen)
+	}
+	if prev.NewNoncontactPeersRequirePremium != g.NewNoncontactPeersRequirePremium || prev.NoncontactPeersPaidStars != g.NoncontactPeersPaidStars {
+		keys = append(keys, model.PrivacyMessages)
+	}
+	if prev.DisplayGiftsButton != g.DisplayGiftsButton || prev.DisallowedGifts != g.DisallowedGifts {
+		keys = append(keys, model.PrivacyGifts)
+	}
+	s.notePrivacyChanges(keys...)
+}
+
 func (s *Store) privacyAPI() (*tg.Client, error) {
 	s.history.mu.Lock()
 	defer s.history.mu.Unlock()
@@ -85,7 +189,7 @@ func (s *Store) ReadPrivacy(ctx context.Context, key model.PrivacyKey) (model.Pr
 		return settings, err
 	}
 	if key == model.PrivacyLastSeen || key == model.PrivacyMessages || key == model.PrivacyGifts {
-		global, err := api.AccountGetGlobalPrivacySettings(ctx)
+		global, err := s.readGlobalPrivacy(ctx, api)
 		if err != nil {
 			return settings, err
 		}
@@ -358,6 +462,8 @@ func (s *Store) SavePrivacy(ctx context.Context, key model.PrivacyKey, before, a
 	if err != nil {
 		return err
 	}
+	// Other windows share this store. Also reconcile writes that partly succeed.
+	defer s.notePrivacyChanges(key)
 	if key == model.PrivacyMessages {
 		return s.saveMessagesPrivacy(ctx, api, before, after)
 	}
@@ -449,7 +555,10 @@ func (s *Store) changeGlobalPrivacy(ctx context.Context, api *tg.Client, apply f
 		return err
 	}
 	apply(g)
-	_, err = api.AccountSetGlobalPrivacySettings(ctx, *g)
+	updated, err := api.AccountSetGlobalPrivacySettings(ctx, *g)
+	if err == nil {
+		s.observeGlobalPrivacy(updated)
+	}
 	if tgerr.Is(err, "PREMIUM_ACCOUNT_REQUIRED", "PREMIUM_REQUIRED") {
 		return model.ErrPrivacyRequiresPremium
 	}

@@ -80,3 +80,9 @@ type PrivacyStore interface {
 	SavePrivacy(context.Context, PrivacyKey, PrivacySettings, PrivacySettings) error
 	PrivacyContacts(context.Context) ([]Chat, error)
 }
+
+// PrivacySync exposes changes from Telegram to any open settings window.
+type PrivacySync interface {
+	PrivacyChanges(since uint64) (revision uint64, keys []PrivacyKey)
+	RefreshGlobalPrivacy(context.Context) error
+}

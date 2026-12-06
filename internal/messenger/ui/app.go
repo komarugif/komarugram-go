@@ -2067,8 +2067,13 @@ func (a *App) Showing() (chat int64, focused bool) {
 // the focus: the account shows online while it has it, if Ghost allows, and
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
-	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
-		a.settings.archiveMute.reload = true
+	if focused && !a.focused && a.section.kind == sectionSettings && a.settings != nil {
+		if a.settings.section == settingsVisibility && a.settings.archiveMute != nil {
+			a.settings.archiveMute.reload = true
+		}
+		if a.settings.section == settingsPrivacy && a.settings.cloudPrivacy != nil {
+			a.settings.cloudPrivacy.nextGlobal = time.Time{}
+		}
 	}
 	a.focused = focused
 	a.shownFocus.Store(focused)

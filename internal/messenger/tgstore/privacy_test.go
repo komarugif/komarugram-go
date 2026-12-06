@@ -5,6 +5,7 @@ package tgstore
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/gotd/td/bin"
@@ -12,6 +13,45 @@ import (
 
 	"komarugram/internal/messenger/model"
 )
+
+func TestPrivacyChangesFromTelegram(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	if err := s.Handle(ctx, &tg.UpdateShort{Update: &tg.UpdatePrivacy{Key: &tg.PrivacyKeyAddedByPhone{}}}); err != nil {
+		t.Fatal(err)
+	}
+	revision, keys := s.PrivacyChanges(0)
+	if !slices.Equal(keys, []model.PrivacyKey{model.PrivacyPhone}) {
+		t.Fatalf("phone discovery should refresh the phone dialog: %v", keys)
+	}
+	var server tg.GlobalPrivacySettings
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.AccountGetGlobalPrivacySettingsRequest); !ok {
+			return nil, fmt.Errorf("unexpected RPC %T", in)
+		}
+		return &server, nil
+	})
+	if err := s.RefreshGlobalPrivacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	server.SetHideReadMarks(true)
+	server.SetNoncontactPeersPaidStars(35)
+	server.SetDisplayGiftsButton(true)
+	if err := s.RefreshGlobalPrivacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	latest, keys := s.PrivacyChanges(revision)
+	slices.Sort(keys)
+	if want := []model.PrivacyKey{model.PrivacyGifts, model.PrivacyLastSeen, model.PrivacyMessages}; !slices.Equal(keys, want) {
+		t.Fatalf("got changes %v, want %v", keys, want)
+	}
+	if err := s.RefreshGlobalPrivacy(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if next, keys := s.PrivacyChanges(latest); next != latest || len(keys) != 0 {
+		t.Fatalf("unchanged settings published again: %d, %v", next, keys)
+	}
+}
 
 func TestPhonePrivacyKeepsUserAndGroupExceptions(t *testing.T) {
 	s := testStore(t)

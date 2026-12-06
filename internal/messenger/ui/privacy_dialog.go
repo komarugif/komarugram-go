@@ -23,6 +23,7 @@ type privacyDialog struct {
 	modal                                  modal
 	key                                    model.PrivacyKey
 	base, draft                            model.PrivacySettings
+	remote                                 *model.PrivacySettings
 	load                                   <-chan privacyResult[model.PrivacySettings]
 	stopRead                               context.CancelFunc
 	save                                   <-chan privacyResult[struct{}]
@@ -45,6 +46,9 @@ func (v *privacySettings) open(key model.PrivacyKey) *privacyDialog {
 }
 
 func (v *privacySettings) load(d *privacyDialog) {
+	if d.stopRead != nil {
+		d.stopRead()
+	}
 	key := d.key
 	d.load, d.stopRead = privacyRequest(v.invalidate, func(ctx context.Context) (model.PrivacySettings, error) {
 		return v.source.ReadPrivacy(ctx, key)
@@ -143,12 +147,18 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 	case result := <-d.load:
 		d.load = nil
 		if result.err != nil {
-			d.modal.Toast(l.T("privacy.rules.load_failed"))
+			if !d.loaded {
+				d.modal.Toast(l.T("privacy.rules.load_failed"))
+			}
 		} else {
-			d.init(result.value, caps)
 			v.setSummaryFromDialog(d.key, result.value.Rule)
+			d.remote = &result.value
 		}
 	default:
+	}
+	if d.remote != nil && d.picker == nil && d.save == nil && !d.hasEdits() {
+		d.init(*d.remote, caps)
+		d.remote = nil
 	}
 	select {
 	case result := <-d.save:
@@ -162,6 +172,9 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 		} else {
 			v.setSummaryFromDialog(d.key, d.draft.Rule)
 			d.modal.Close()
+		}
+		if v.sync != nil {
+			v.requestSummary(d.key)
 		}
 	default:
 	}
@@ -207,6 +220,16 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 		})
 		d.draft = after
 	}
+}
+
+func (d *privacyDialog) hasEdits() bool {
+	if !d.loaded {
+		return false
+	}
+	draft := d.persistedDraft()
+	return !draft.Rule.Equal(d.base.Rule) || draft.Discovery != d.base.Discovery ||
+		draft.HideReadTime != d.base.HideReadTime || draft.Gifts != d.base.Gifts ||
+		d.base.Rule.Audience == model.PrivacyPaid && d.stars.Text() != strconv.FormatInt(d.base.Stars, 10)
 }
 
 func (d *privacyDialog) persistedDraft() model.PrivacySettings {

@@ -110,7 +110,10 @@ type Store struct {
 	archiveWrite        sync.Mutex
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
-	archiveMuteMu       sync.Mutex // Serializes reads and writes of global privacy settings.
+	privacyRevision     uint64
+	privacyRevisions    map[model.PrivacyKey]uint64
+	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu
+	archiveMuteMu       sync.Mutex                // Serializes reads and writes of global privacy settings.
 
 	// entries is what the folders' rules ask of the chats beyond them, and
 	// filters the folders as Telegram tells them: see folderList.

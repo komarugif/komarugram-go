@@ -5,13 +5,14 @@ package ui
 import (
 	"context"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gio-mw/token"
 	"gioui.org/layout"
+	"gioui.org/op"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -25,61 +26,71 @@ var privacyKeys = [...]model.PrivacyKey{
 	model.PrivacyBio, model.PrivacyMusic, model.PrivacyInvites,
 }
 
-type privacySummary struct {
-	key  model.PrivacyKey
-	rule model.PrivacyRule
+const globalPrivacyInterval = 5 * time.Second
+
+type privacySummaryRequest struct {
+	result <-chan privacyResult[model.PrivacyRule]
+	cancel context.CancelFunc
 }
 
 type privacySettings struct {
 	source         model.PrivacyStore
+	sync           model.PrivacySync
 	invalidate     func()
 	dialogs        func() []model.Chat
 	avatar         avatarLayout
 	usernames      model.UsernameSource
 	rows           [len(privacyKeys)]surface
 	summaries      map[model.PrivacyKey]model.PrivacyRule
-	summaryPending <-chan privacySummary
-	ignoreSummary  map[model.PrivacyKey]bool
+	summaryPending map[model.PrivacyKey]privacySummaryRequest
+	ctx            context.Context
 	stopSummaries  context.CancelFunc
+	revision       uint64
+	globalPending  <-chan privacyResult[struct{}]
+	nextGlobal     time.Time
 	dialog, p2p    *privacyDialog
 }
 
 func newPrivacySettings(source model.PrivacyStore, invalidate func()) *privacySettings {
-	return &privacySettings{source: source, invalidate: invalidate, summaries: make(map[model.PrivacyKey]model.PrivacyRule)}
+	live, _ := source.(model.PrivacySync)
+	return &privacySettings{source: source, sync: live, invalidate: invalidate, summaries: make(map[model.PrivacyKey]model.PrivacyRule)}
 }
 
 func (v *privacySettings) refresh() {
 	v.leave()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	v.stopSummaries = cancel
-	out := make(chan privacySummary, len(privacyKeys))
-	v.summaryPending = out
-	v.ignoreSummary = make(map[model.PrivacyKey]bool)
-	go func() {
-		defer v.invalidate()
-		defer close(out)
-		defer cancel()
-		defer crash.Recover("privacy summaries", nil)
-		var requests sync.WaitGroup
-		for _, key := range privacyKeys {
-			requests.Go(func() {
-				defer crash.Recover("privacy summary", nil)
-				rule, err := v.source.ReadPrivacySummary(ctx, key)
-				if err == nil && ctx.Err() == nil {
-					out <- privacySummary{key, rule}
-					v.invalidate()
-				}
-			})
-		}
-		requests.Wait()
-	}()
+	v.ctx, v.stopSummaries = context.WithCancel(context.Background())
+	v.summaryPending = make(map[model.PrivacyKey]privacySummaryRequest)
+	if v.sync != nil {
+		v.revision, _ = v.sync.PrivacyChanges(v.revision)
+		v.nextGlobal = time.Now().Add(globalPrivacyInterval)
+	}
+	for _, key := range privacyKeys {
+		v.requestSummary(key)
+	}
+}
+
+func (v *privacySettings) requestSummary(key model.PrivacyKey) {
+	if v.ctx == nil || !slices.Contains(privacyKeys[:], key) {
+		return
+	}
+	v.cancelSummary(key)
+	ctx, cancel := context.WithTimeout(v.ctx, 10*time.Second)
+	result := runPrivacyRequest(ctx, cancel, v.invalidate, func(ctx context.Context) (model.PrivacyRule, error) {
+		return v.source.ReadPrivacySummary(ctx, key)
+	})
+	v.summaryPending[key] = privacySummaryRequest{result, cancel}
+}
+
+func (v *privacySettings) cancelSummary(key model.PrivacyKey) {
+	if request, ok := v.summaryPending[key]; ok {
+		request.cancel()
+		delete(v.summaryPending, key)
+	}
 }
 
 func (v *privacySettings) setSummaryFromDialog(key model.PrivacyKey, rule model.PrivacyRule) {
 	// A pending list response may predate the dialog's read or save.
-	if v.summaryPending != nil {
-		v.ignoreSummary[key] = true
-	}
+	v.cancelSummary(key)
 	v.summaries[key] = rule
 }
 
@@ -87,7 +98,9 @@ func (v *privacySettings) leave() {
 	if v.stopSummaries != nil {
 		v.stopSummaries()
 		v.stopSummaries = nil
+		v.ctx = nil
 		v.summaryPending = nil
+		v.globalPending = nil
 	}
 	for _, d := range []*privacyDialog{v.dialog, v.p2p} {
 		if d != nil {
@@ -100,27 +113,58 @@ func (v *privacySettings) leave() {
 	v.dialog, v.p2p = nil, nil
 }
 
-func (v *privacySettings) update(gtx layout.Context) {
-	for {
-		select {
-		case result, ok := <-v.summaryPending:
-			if !ok {
-				v.summaryPending = nil
-				continue
+func (v *privacySettings) updateSync(gtx layout.Context) {
+	if v.sync == nil || v.ctx == nil {
+		return
+	}
+	revision, keys := v.sync.PrivacyChanges(v.revision)
+	v.revision = revision
+	for _, key := range keys {
+		v.requestSummary(key)
+		for _, d := range []*privacyDialog{v.dialog, v.p2p} {
+			if d != nil && d.key == key && !d.modal.closing && d.save == nil {
+				v.load(d)
 			}
-			if !v.ignoreSummary[result.key] {
-				v.summaries[result.key] = result.rule
+		}
+	}
+	select {
+	case <-v.globalPending:
+		v.globalPending = nil
+		v.nextGlobal = gtx.Now.Add(globalPrivacyInterval)
+	default:
+	}
+	if v.globalPending != nil {
+		return
+	}
+	if !gtx.Now.Before(v.nextGlobal) {
+		// Telegram pushes rule changes, but does not publish an update for global settings.
+		ctx, cancel := context.WithTimeout(v.ctx, 10*time.Second)
+		v.globalPending = runPrivacyRequest(ctx, cancel, v.invalidate, func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, v.sync.RefreshGlobalPrivacy(ctx)
+		})
+	} else {
+		gtx.Execute(op.InvalidateCmd{At: v.nextGlobal})
+	}
+}
+
+func (v *privacySettings) update(gtx layout.Context) {
+	v.updateSync(gtx)
+	for key, request := range v.summaryPending {
+		select {
+		case result := <-request.result:
+			delete(v.summaryPending, key)
+			if result.err == nil {
+				v.summaries[key] = result.value
 			}
 		default:
-			if v.dialog == nil {
-				for i, key := range privacyKeys {
-					if v.rows[i].Clicked(gtx) {
-						v.dialog = v.open(key)
-						break
-					}
-				}
+		}
+	}
+	if v.dialog == nil {
+		for i, key := range privacyKeys {
+			if v.rows[i].Clicked(gtx) {
+				v.dialog = v.open(key)
+				break
 			}
-			return
 		}
 	}
 }
@@ -209,6 +253,10 @@ type privacyResult[T any] struct {
 
 func privacyRequest[T any](wake func(), request func(context.Context) (T, error)) (<-chan privacyResult[T], context.CancelFunc) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	return runPrivacyRequest(ctx, cancel, wake, request), cancel
+}
+
+func runPrivacyRequest[T any](ctx context.Context, cancel context.CancelFunc, wake func(), request func(context.Context) (T, error)) <-chan privacyResult[T] {
 	out := make(chan privacyResult[T], 1)
 	go func() {
 		defer cancel()
@@ -217,5 +265,5 @@ func privacyRequest[T any](wake func(), request func(context.Context) (T, error)
 		value, err := request(ctx)
 		out <- privacyResult[T]{value, err}
 	}()
-	return out, cancel
+	return out
 }
