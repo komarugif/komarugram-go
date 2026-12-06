@@ -64,6 +64,20 @@ func (s *Store) PrivacyCapabilities() model.PrivacyCapabilities {
 	return caps
 }
 
+func (s *Store) ReadPrivacySummary(ctx context.Context, key model.PrivacyKey) (model.PrivacyRule, error) {
+	// The audience for messages is itself stored in the global settings.
+	if key == model.PrivacyMessages {
+		settings, err := s.ReadPrivacy(ctx, key)
+		return settings.Rule, err
+	}
+	api, err := s.privacyAPI()
+	if err != nil {
+		return model.PrivacyRule{}, err
+	}
+	rule, _, err := s.readPrivacyRule(ctx, api, key)
+	return rule, err
+}
+
 func (s *Store) ReadPrivacy(ctx context.Context, key model.PrivacyKey) (model.PrivacySettings, error) {
 	var settings model.PrivacySettings
 	api, err := s.privacyAPI()

@@ -75,6 +75,7 @@ var ErrPrivacyRequiresPremium = errors.New("privacy setting requires Telegram Pr
 
 type PrivacyStore interface {
 	PrivacyCapabilities() PrivacyCapabilities
+	ReadPrivacySummary(context.Context, PrivacyKey) (PrivacyRule, error)
 	ReadPrivacy(context.Context, PrivacyKey) (PrivacySettings, error)
 	SavePrivacy(context.Context, PrivacyKey, PrivacySettings, PrivacySettings) error
 	PrivacyContacts(context.Context) ([]Chat, error)

@@ -16,10 +16,12 @@ import (
 func TestPhonePrivacyKeepsUserAndGroupExceptions(t *testing.T) {
 	s := testStore(t)
 	group := peerID(&tg.PeerChannel{ChannelID: 22})
+	var reads []tg.InputPrivacyKeyClass
 	var writes []tg.InputPrivacyKeyClass
 	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
 		switch req := in.(type) {
 		case *tg.AccountGetPrivacyRequest:
+			reads = append(reads, req.Key)
 			switch req.Key.(type) {
 			case *tg.InputPrivacyKeyPhoneNumber:
 				return &tg.AccountPrivacyRules{
@@ -54,8 +56,12 @@ func TestPhonePrivacyKeepsUserAndGroupExceptions(t *testing.T) {
 		}
 		return nil, fmt.Errorf("unexpected RPC %T", in)
 	})
-	before, err := s.ReadPrivacy(t.Context(), model.PrivacyPhone)
 	want := model.PrivacyRule{Audience: model.PrivacyNobody, Allow: []int64{9, group}}
+	summary, err := s.ReadPrivacySummary(t.Context(), model.PrivacyPhone)
+	if err != nil || !summary.Equal(want) || !reflect.DeepEqual(reads, []tg.InputPrivacyKeyClass{&tg.InputPrivacyKeyPhoneNumber{}}) {
+		t.Fatalf("phone summary: %+v, requests %v, error %v", summary, reads, err)
+	}
+	before, err := s.ReadPrivacy(t.Context(), model.PrivacyPhone)
 	if err != nil || !before.Rule.Equal(want) || before.Discovery != model.PrivacyEveryone {
 		t.Fatalf("read: %+v, %v", before, err)
 	}

@@ -12,6 +12,11 @@ func (s *Store) PrivacyCapabilities() model.PrivacyCapabilities {
 	return model.PrivacyCapabilities{Premium: true, MaxMessageStars: 10_000}
 }
 
+func (s *Store) ReadPrivacySummary(ctx context.Context, key model.PrivacyKey) (model.PrivacyRule, error) {
+	settings, err := s.ReadPrivacy(ctx, key)
+	return settings.Rule, err
+}
+
 func (s *Store) ReadPrivacy(ctx context.Context, key model.PrivacyKey) (model.PrivacySettings, error) {
 	if err := ctx.Err(); err != nil {
 		return model.PrivacySettings{}, err

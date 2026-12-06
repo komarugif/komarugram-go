@@ -7,6 +7,7 @@ import (
 	"image"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gio-mw/token"
@@ -26,7 +27,7 @@ var privacyKeys = [...]model.PrivacyKey{
 
 type privacySummary struct {
 	key  model.PrivacyKey
-	rule model.PrivacySettings
+	rule model.PrivacyRule
 }
 
 type privacySettings struct {
@@ -36,7 +37,7 @@ type privacySettings struct {
 	avatar         avatarLayout
 	usernames      model.UsernameSource
 	rows           [len(privacyKeys)]surface
-	summaries      map[model.PrivacyKey]model.PrivacySettings
+	summaries      map[model.PrivacyKey]model.PrivacyRule
 	summaryPending <-chan privacySummary
 	ignoreSummary  map[model.PrivacyKey]bool
 	stopSummaries  context.CancelFunc
@@ -44,33 +45,42 @@ type privacySettings struct {
 }
 
 func newPrivacySettings(source model.PrivacyStore, invalidate func()) *privacySettings {
-	return &privacySettings{source: source, invalidate: invalidate, summaries: make(map[model.PrivacyKey]model.PrivacySettings)}
+	return &privacySettings{source: source, invalidate: invalidate, summaries: make(map[model.PrivacyKey]model.PrivacyRule)}
 }
 
 func (v *privacySettings) refresh() {
 	v.leave()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	v.stopSummaries = cancel
 	out := make(chan privacySummary, len(privacyKeys))
 	v.summaryPending = out
 	v.ignoreSummary = make(map[model.PrivacyKey]bool)
 	go func() {
-		defer close(out)
 		defer v.invalidate()
+		defer close(out)
+		defer cancel()
 		defer crash.Recover("privacy summaries", nil)
+		var requests sync.WaitGroup
 		for _, key := range privacyKeys {
-			if ctx.Err() != nil {
-				return
-			}
-			call, stop := context.WithTimeout(ctx, 10*time.Second)
-			settings, err := v.source.ReadPrivacy(call, key)
-			stop()
-			if err == nil {
-				out <- privacySummary{key, settings}
-				v.invalidate()
-			}
+			requests.Go(func() {
+				defer crash.Recover("privacy summary", nil)
+				rule, err := v.source.ReadPrivacySummary(ctx, key)
+				if err == nil && ctx.Err() == nil {
+					out <- privacySummary{key, rule}
+					v.invalidate()
+				}
+			})
 		}
+		requests.Wait()
 	}()
+}
+
+func (v *privacySettings) setSummaryFromDialog(key model.PrivacyKey, rule model.PrivacyRule) {
+	// A pending list response may predate the dialog's read or save.
+	if v.summaryPending != nil {
+		v.ignoreSummary[key] = true
+	}
+	v.summaries[key] = rule
 }
 
 func (v *privacySettings) leave() {
@@ -143,8 +153,8 @@ func (v *privacySettings) layout(gtx layout.Context, l localization.Catalog) lay
 	for i, key := range privacyKeys {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var value string
-			if state, ok := v.summaries[key]; ok {
-				value = privacySummaryText(l, state.Rule)
+			if rule, ok := v.summaries[key]; ok {
+				value = privacySummaryText(l, rule)
 			}
 			return privacyRow(gtx, &v.rows[i], privacyTitle(l, key), value)
 		}))
@@ -170,7 +180,7 @@ func privacyRow(gtx layout.Context, row *surface, title, value string) layout.Di
 	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: title}
 	return row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
-		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				width := gtx.Constraints.Max.X
 				gtx.Constraints.Min.X = width

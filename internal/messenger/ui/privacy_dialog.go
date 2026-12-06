@@ -146,7 +146,7 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 			d.modal.Toast(l.T("privacy.rules.load_failed"))
 		} else {
 			d.init(result.value, caps)
-			v.summaries[d.key] = result.value
+			v.setSummaryFromDialog(d.key, result.value.Rule)
 		}
 	default:
 	}
@@ -160,11 +160,7 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 			}
 			d.modal.Toast(l.T(key))
 		} else {
-			// A summary in flight could contain the value from before the save.
-			if v.summaryPending != nil {
-				v.ignoreSummary[d.key] = true
-			}
-			v.summaries[d.key] = d.draft
+			v.setSummaryFromDialog(d.key, d.draft.Rule)
 			d.modal.Close()
 		}
 	default:

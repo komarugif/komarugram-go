@@ -3,12 +3,56 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"slices"
 	"testing"
+	"testing/synctest"
+
+	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
 )
+
+type slowPhonePrivacyStore struct {
+	model.PrivacyStore
+	phoneReady <-chan struct{}
+}
+
+func (s slowPhonePrivacyStore) ReadPrivacySummary(ctx context.Context, key model.PrivacyKey) (model.PrivacyRule, error) {
+	if key == model.PrivacyPhone {
+		select {
+		case <-s.phoneReady:
+		case <-ctx.Done():
+			return model.PrivacyRule{}, ctx.Err()
+		}
+	}
+	return model.PrivacyRule{Audience: model.PrivacyContacts}, nil
+}
+
+func TestPrivacySummariesShowWhileFirstRowIsLoading(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		phoneReady := make(chan struct{})
+		v := newPrivacySettings(slowPhonePrivacyStore{phoneReady: phoneReady}, func() {})
+		defer v.leave()
+		v.refresh()
+		synctest.Wait()
+		v.update(layout.Context{})
+		if n := len(v.summaries); n != len(privacyKeys)-1 {
+			t.Fatalf("got %d summaries while waiting for the phone, want %d", n, len(privacyKeys)-1)
+		}
+		if _, ok := v.summaries[model.PrivacyPhone]; ok {
+			t.Fatal("phone summary appeared before its request completed")
+		}
+		v.setSummaryFromDialog(model.PrivacyPhone, model.PrivacyRule{Audience: model.PrivacyNobody})
+		close(phoneReady)
+		synctest.Wait()
+		v.update(layout.Context{})
+		if got := v.summaries[model.PrivacyPhone].Audience; got != model.PrivacyNobody {
+			t.Fatalf("late summary replaced the dialog's audience with %q", got)
+		}
+	})
+}
 
 func TestPrivacyExceptionIsSavedFromSettings(t *testing.T) {
 	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(650, 760))
