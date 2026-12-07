@@ -195,10 +195,13 @@ after a pause in typing. Closing search restores the active feed. Interest
 pills toggle immediately and save in order, even when the dialog closes.
 
 Under each channel name, cards show the view count followed by the local
-publication time. Earlier calendar days also show the date. Posts with a
-discussion reuse the channel history's comments bar with recent commenter
-avatars when available. It opens the linked discussion. Album members share
-a card. Load more and Retry
+publication time. Earlier calendar days also show the date. The full page accepts scrolling, including the margins outside the centred
+cards. A rail to the left of each card follows its visible bottom edge. It
+holds the channel avatar and counts for comments, reactions and forwards.
+Short cards move excess actions into More. Comments open the discussion,
+reactions use the source channel's allowed emoji, and forwarding includes
+the whole album. GIFs and stickers use the chat playback and hover settings.
+Album members share a card. Load more and Retry
 act on the current tab. The feed index, read synchronization, membership
 actions and compact post layout remain future work.
 

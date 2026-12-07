@@ -4,8 +4,10 @@ package mockstore
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"komarugram/internal/messenger/model"
 )
@@ -54,6 +56,16 @@ func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPositio
 				break
 			}
 		}
+		if tab == model.NewsAdded && id == 8 {
+			for _, kind := range []model.MessageKind{model.MessageSticker, model.MessageGIF} {
+				i := slices.IndexFunc(h.Messages, func(m model.Message) bool {
+					return m.Kind == kind && m.Post && !m.Deleted && (kind != model.MessageGIF || m.Media.MIMEType == "video/mp4")
+				})
+				if i >= 0 {
+					out.Messages = append(out.Messages, h.Messages[i])
+				}
+			}
+		}
 	}
 	return out, nil
 }
@@ -96,5 +108,54 @@ func (s *Store) SetNewsInterests(ctx context.Context, selected []int) error {
 		return err
 	}
 	s.newsInterests = slices.Clone(selected)
+	return nil
+}
+
+func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model.Reaction) ([]model.Reaction, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.ToggleReaction(m, r, func(error) {})
+	return model.ToggleReaction(m.Reactions, r, 1), nil
+}
+
+// ForwardMessages copies the selected messages and their media into a demo chat.
+func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.History(from)
+	s.History(to)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var copies []model.Message
+	target := s.histories[to]
+	id := model.MessageID(1)
+	if n := len(target.Messages); n > 0 {
+		id = target.Messages[n-1].Key.MessageID + 1
+	}
+	groups := make(map[int64]int64)
+	for _, wanted := range ids {
+		i := slices.IndexFunc(s.histories[from].Messages, func(m model.Message) bool { return m.Key.MessageID == wanted })
+		if i < 0 {
+			return errors.New("missing message")
+		}
+		m := s.histories[from].Messages[i]
+		if m.NoForwards || m.Deleted {
+			return errors.New("message cannot be forwarded")
+		}
+		copy := model.Message{Key: model.MessageKey{AccountID: m.Key.AccountID, ChatID: to, MessageID: id}, Date: time.Now(), Outgoing: true, SenderID: s.me.ID, ForwardFromID: from, ForwardPostID: wanted, ForwardDate: m.Date, Kind: m.Kind, Media: m.Media, MediaSpoiler: m.MediaSpoiler, Text: m.Text, Entities: m.Entities, ContentRevision: 1}
+		if m.GroupedID != 0 {
+			if groups[m.GroupedID] == 0 {
+				groups[m.GroupedID] = int64(id)
+			}
+			copy.GroupedID = groups[m.GroupedID]
+		}
+		copies = append(copies, copy)
+		id++
+	}
+	target.Messages = append(slices.Clone(target.Messages), copies...)
+	target.Revision++
+	s.histories[to] = target
 	return nil
 }

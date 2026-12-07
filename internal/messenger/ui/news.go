@@ -28,10 +28,12 @@ import (
 type newsPost struct {
 	members map[model.MessageID]*newsMember
 
-	channel  model.Chat
-	messages []model.Message
-	row      surface
-	comments surface
+	channel                                    model.Chat
+	messages                                   []model.Message
+	row                                        surface
+	comments, react, forward, overflow, avatar surface
+	height, visibleActions                     int
+	anchor                                     image.Point
 }
 type newsResult struct {
 	batch model.NewsBatch
@@ -52,6 +54,12 @@ type newsList struct {
 	next         surface
 }
 type newsPage struct {
+	actionPost                                   *newsPost
+	reactionMenu                                 bool
+	strip                                        reactionStrip
+	actionMenu                                   contextMenu
+	actionDismiss, actionPanel                   byte
+	reactionDone                                 chan newsReactionResult
 	tab                                          model.NewsTab
 	tabs                                         tabRow
 	lists                                        [2]newsList
@@ -73,6 +81,7 @@ func (a *App) newsAvailable() bool {
 }
 
 func (p *newsPage) close() {
+	p.actionPost = nil
 	p.results.reset()
 	p.interests.stop()
 	for i := range p.lists {
@@ -148,7 +157,12 @@ func (v *newsList) appendBatch(b model.NewsBatch, tab model.NewsTab) {
 }
 
 func (p *newsPage) update(gtx layout.Context, a *App) {
-	if p.interests.modal.Shown() {
+	p.finishReaction(a)
+	a.history.updateForward(a.catalog())
+	if p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
+		return
+	}
+	if p.actionPost != nil && p.updatePostMenu(gtx, a) {
 		return
 	}
 	if p.menuOpen {
@@ -197,9 +211,23 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	}
 	for i := v.list.Position.First; i < len(v.posts) && i <= v.list.Position.First+v.list.Position.Count; i++ {
 		post := v.posts[i]
+		if post.overflow.Clicked(gtx) {
+			p.actionPost = post
+			p.reactionMenu = false
+			return
+		}
+		if post.react.Clicked(gtx) {
+			p.showReactions(post)
+			return
+		}
+		if post.forward.Clicked(gtx) {
+			p.forwardPost(gtx, a, post)
+			return
+		}
 		discussion := post.discussion()
 		comments := discussion != nil && post.comments.Clicked(gtx)
-		if comments || post.row.Clicked(gtx) {
+		if comments || post.row.Clicked(gtx) || post.avatar.Clicked(gtx) {
+			p.actionPost = nil
 			a.closeComments()
 			message := post.messages[0]
 			if comments {
@@ -262,10 +290,9 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 	size := gtx.Constraints.Max
 	fillRect(gtx, sc.SurfaceContainerLow, size)
 	w := min(size.X, gtx.Dp(680))
-	offset(gtx, image.Pt((size.X-w)/2, 0), func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(image.Pt(w, size.Y))
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			offset(gtx, image.Pt((size.X-w)/2, 0), func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(w, gtx.Dp(48)))
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
@@ -280,11 +307,13 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 						}
 						return navigationButton(gtx, &p.more, iconMore, l.T("nav.more"))
 					}))
-			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return p.layoutList(gtx, a)
-			}))
-	})
+			})
+			return layout.Dimensions{Size: image.Pt(size.X, gtx.Dp(48))}
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return p.layoutList(gtx, a)
+		}))
+	p.layoutPostMenu(gtx, a)
 	if p.menuOpen || !p.menu.bounds.Empty() {
 		items := []infoMenuItem{{item: &p.searchItem, icon: iconSearch, text: l.T("nav.search")}, {item: &p.interestsItem, icon: iconFilter, text: l.T("news.interests")}}
 		layoutActionMenu(gtx, &p.menu, p.menuOpen, image.Pt((size.X+w)/2-gtx.Dp(8), gtx.Dp(48)), &p.dismiss, &p.panel, items, nil, 0, nil)
@@ -305,16 +334,36 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
 	v.list.Axis = layout.Vertical
-	return v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
+	w := min(gtx.Constraints.Max.X, gtx.Dp(680))
+	left := (gtx.Constraints.Max.X - w) / 2
+	gutter := gtx.Dp(50)
+	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i < len(v.posts) {
-				return v.posts[i].layout(gtx, a)
+				post := v.posts[i]
+				d := offset(gtx, image.Pt(left+gutter, 0), func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = max(1, w-gtx.Dp(24)-gutter)
+					gtx.Constraints.Max.X = gtx.Constraints.Min.X
+					return post.layout(gtx, a)
+				})
+				post.height = d.Size.Y
+				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, post.height)}
 			}
 			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return v.footer(gtx, a.catalog(), p.tab, p.searching)
 			})
 		})
 	})
+	pos := v.list.Position
+	y := -pos.Offset
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	for i := pos.First; i < len(v.posts) && y < gtx.Constraints.Max.Y; i++ {
+		y += gtx.Dp(12)
+		post := v.posts[i]
+		post.layoutActions(gtx, a, left+gtx.Dp(12), y)
+		y += post.height
+	}
+	return dims
 }
 
 func (v *newsList) footer(gtx layout.Context, l localization.Catalog, tab model.NewsTab, searching bool) layout.Dimensions {
@@ -346,44 +395,23 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 	d := layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		w := gtx.Constraints.Max.X
 		gtx.Constraints.Min.X = w
-		children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return a.layoutAvatar(gtx, p.channel.ID, p.channel.Kind, p.channel.Title, 40)
-				}),
-				layout.Rigid(layout.Spacer{Width: 12}.Layout),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, p.channel.Title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return newsMetadata(gtx, p.messages[0], a.catalog())
-						}))
-				}))
-		})}
-		children = append(children, layout.Rigid(layout.Spacer{Height: 10}.Layout), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.content(gtx, a) }))
-
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, p.channel.Title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return newsMetadata(gtx, p.messages[0], a.catalog())
+			}),
+			vspace(10),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.content(gtx, a) }))
 	})
 	call := rec.Stop()
 
-	m := p.discussion()
-	height := d.Size.Y
-	hasComments := m != nil && a.comments != nil
-	if hasComments {
-		height += gtx.Dp(commentsBarHeight)
-	}
-	size := image.Pt(d.Size.X, height)
+	size := d.Size
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(16)).Push(gtx.Ops).Pop()
 	fillRect(gtx, sc.Surface.Color, size)
 	p.row.Layout(gtx, d.Size, surfaceStyle{content: sc.Surface.OnColor, button: p.channel.Title}, nil)
 	call.Add(gtx.Ops)
-	if hasComments {
-		offset(gtx, image.Pt(0, d.Size.Y), func(gtx layout.Context) layout.Dimensions {
-			return layoutCommentsBar(gtx, &p.comments, a.layoutAvatar, *m, size.X, a.catalog())
-		})
-	}
 	return layout.Dimensions{Size: size}
 }
 
@@ -463,7 +491,10 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 		member := p.member(gtx, m, l)
 		visual := m.Media != nil && tiledAlbum([]model.Message{m})
 		if !grid {
-			if visual {
+			if m.Media != nil && (m.Kind == model.MessageSticker || m.Kind == model.MessageGIF) {
+				size := mediaBox(gtx.Metric, m.Kind, m.Media.Width, m.Media.Height, width)
+				parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return member.tile(gtx, a, m, size) }))
+			} else if visual {
 				size := image.Pt(width, max(1, min(gtx.Dp(360), int(float64(width)*float64(max(1, m.Media.Height))/float64(max(1, m.Media.Width))))))
 				parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return member.tile(gtx, a, m, size) }))
 			} else if m.Media != nil || m.Text == "" {
@@ -490,6 +521,9 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 func (member *newsMember) tile(gtx layout.Context, a *App, m model.Message, size image.Point) layout.Dimensions {
+	if m.Kind == model.MessageSticker || m.Kind == model.MessageGIF || m.Kind == model.MessageVideo {
+		return a.history.mediaTile(gtx, member.row, m, size, false, a.catalog(), a.window.Motion.AnimationsEnabled())
+	}
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
 	if m.MediaSpoiler && !member.cover.shown {
 		semantic.LabelOp(a.catalog().T("format.spoiler")).Add(gtx.Ops)

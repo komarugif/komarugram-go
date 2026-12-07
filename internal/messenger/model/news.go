@@ -44,3 +44,9 @@ type NewsSource interface {
 	NewsAvailable() bool
 	News(context.Context, NewsTab, NewsPosition) (NewsBatch, error)
 }
+
+// NewsReactor can react to posts even when their channel history was never opened.
+type NewsReactor interface {
+	ChatReactions(chat int64) ([]Reaction, int, bool)
+	ToggleNewsReaction(context.Context, Message, Reaction) ([]Reaction, error)
+}

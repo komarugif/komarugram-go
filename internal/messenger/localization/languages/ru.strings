@@ -2721,6 +2721,8 @@
 "window.reports" = "Отчёты: {path}";
 "nav.news" = "Новости";
 "news.for_you" = "Для вас";
+"news.reactions" = "Реакции";
+"news.no_reactions" = "Реакции отключены";
 "news.added" = "Подписки";
 "news.empty_for_you" = "Рекомендованных публикаций пока нет.";
 "news.empty_added" = "В ваших каналах пока нет публикаций.";

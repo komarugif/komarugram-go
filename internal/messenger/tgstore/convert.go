@@ -112,6 +112,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.ForwardDate = time.Unix(int64(f.Date), 0)
 		}
 		out.Views, _ = m.GetViews()
+		out.Forwards, _ = m.GetForwards()
 		out.PostAuthor, _ = m.GetPostAuthor()
 		if r, ok := m.GetReplies(); ok && r.Comments {
 			out.Comments, out.CommentsOpen = r.Replies, true

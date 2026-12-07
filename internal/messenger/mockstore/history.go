@@ -227,6 +227,7 @@ func (s *Store) History(chat int64) model.History {
 			m := &messages[i]
 			m.Post, m.Outgoing, m.SenderName, m.SenderID = true, false, "", 0
 			m.Views = 1200 + 37*i
+			m.Forwards = i % 24
 			m.CommentsOpen = true
 			if i%3 != 0 {
 				m.Comments = 1 + i%17

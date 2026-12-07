@@ -938,12 +938,24 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openPlaylist = a.openPlaylist
 	p.tileViewer = a.viewer
 	p.openPhoto = func(m model.Message) { a.viewer.Open(p.chat, m, p.viewerItems()) }
-	p.openVideo = func(m model.Message, at time.Duration) { a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at) }
+	p.openVideo = func(m model.Message, at time.Duration) {
+		if a.section.kind == sectionNews {
+			a.viewer.OpenVideo(m.Key.ChatID, m, []model.Message{m}, at)
+			return
+		}
+		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
+	}
 	p.videoEngine = a.videoEngine
 	p.openAlone = func(m model.Message) { a.viewer.OpenAlone(p.chat, m) }
 	p.openStory = func(m model.Message) { a.viewer.OpenChatStories(p.chat, m, p.viewerItems()) }
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
-	p.openGIF = func(m model.Message) { a.viewer.OpenGIF(p.chat, m, p.viewerItems()) }
+	p.openGIF = func(m model.Message) {
+		if a.section.kind == sectionNews {
+			a.viewer.OpenGIF(m.Key.ChatID, m, []model.Message{m})
+			return
+		}
+		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
+	}
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
 		a.openBoxFiles(p, media, chat, current, items, closed)
 	}
@@ -1494,6 +1506,8 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if a.section.kind == sectionNews && sec.kind != sectionNews {
 		a.news.menuOpen = false
+		a.news.actionPost = nil
+		a.news.actionMenu = contextMenu{}
 		a.news.menu = contextMenu{}
 	}
 	a.section = sec
@@ -1934,6 +1948,8 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			a.history.linkDialog(overlayGtx, a.catalog())
 		}
 		a.history.tgLinkDialog(overlayGtx, a.catalog())
+		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
+		a.history.forwardDialog(overlayGtx, a.catalog())
 		a.news.interests.layout(overlayGtx, a)
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())

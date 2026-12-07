@@ -19,6 +19,7 @@ func TestNewsBatches(t *testing.T) {
 	id := peerID(peer)
 	post := func(n int) *tg.Message {
 		m := &tg.Message{ID: n, Post: true, PeerID: peer, Date: 100 + n, Message: "post"}
+		m.SetForwards(17)
 		m.SetReplies(tg.MessageReplies{Comments: true, Replies: 2, RecentRepliers: []tg.PeerClass{&tg.PeerUser{UserID: 101}}})
 		return m
 	}
@@ -33,6 +34,12 @@ func TestNewsBatches(t *testing.T) {
 				return &tg.FeedForYouFeed{}, nil
 			}
 			return &tg.FeedForYouFeed{Chats: []tg.ChatClass{channel}, Items: []tg.FeedItemClass{&tg.FeedItemMessage{Message: post(7)}, &tg.FeedItemInterestCategories{}, &tg.FeedItemMessageGroup{Messages: []tg.MessageClass{post(3), post(4)}}}}, nil
+		case *tg.MessagesSendReactionRequest:
+			p, ok := req.Peer.(*tg.InputPeerChannel)
+			if !ok || p.ChannelID != 8 || req.MsgID != 7 || len(req.Reaction) != 1 {
+				t.Fatalf("incorrect reaction target: %+v", req)
+			}
+			return &tg.Updates{}, nil
 		case *tg.FeedGetInterestCategoriesRequest:
 			return &tg.FeedInterestCategories{Categories: []tg.FeedInterestCategory{{ID: 8, Title: "Design"}}, Selected: []int{8}}, nil
 		case *tg.FeedSetInterestCategoriesRequest:
@@ -61,8 +68,15 @@ func TestNewsBatches(t *testing.T) {
 		}
 	}
 	postInfo := batch.Messages[0]
+	if postInfo.Forwards != 17 {
+		t.Fatal("feed lost forward count")
+	}
 	if !postInfo.CommentsOpen || postInfo.Comments != 2 || len(postInfo.Commenters) != 1 || postInfo.Commenters[0] != 101 {
 		t.Fatal("feed lost discussion metadata")
+	}
+	chosen, err := s.ToggleNewsReaction(t.Context(), postInfo, model.Reaction{Emoji: "❤"})
+	if err != nil || len(chosen) != 1 || !chosen[0].Chosen {
+		t.Fatalf("reacting without opening channel history: %v, %v", chosen, err)
 	}
 	search, err := s.SearchNews(t.Context(), "design")
 	if err != nil || search.More || len(search.Messages) != 0 {

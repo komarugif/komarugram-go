@@ -3,10 +3,14 @@
 package ui
 
 import (
+	"bytes"
 	"image"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gio-mw/exp/powersave"
 	"gioui.org/io/input"
@@ -23,8 +27,14 @@ func TestRenderNews(t *testing.T) {
 	if path == "" {
 		t.Skip("set NEWS_PNG to a file")
 	}
+	path, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("../../..")
 	h := newWalletApp(t, image.Pt(1440, 900))
 	a := h.app
+	a.SetFocused(true)
 	a.window.Motion.SetMode(powersave.ModeOff)
 	var router input.Router
 	draw := func(gtx layout.Context) {
@@ -49,7 +59,7 @@ func TestRenderNews(t *testing.T) {
 		}
 
 		bounds := matches[0].Desc.Bounds
-		for _, node := range matches {
+		for _, node := range slices.Backward(matches) {
 			if node.Desc.Class == semantic.Button {
 				bounds = node.Desc.Bounds
 				break
@@ -86,10 +96,105 @@ func TestRenderNews(t *testing.T) {
 		t.Fatal("media spoiler did not reveal in place")
 	}
 	h.render(strings.TrimSuffix(path, ".png")+"-revealed.png", draw)
+	// Scroll with the pointer in the empty margin at the far right.
+	h.size.Y = 470
+	frame()
+	vForYou := p.currentList()
+	before := vForYou.list.Position
+	router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: layout.FPt(image.Pt(h.size.X-8, 260)), Scroll: layout.FPt(image.Pt(0, 120))})
+	frame()
+	if after := vForYou.list.Position; after.First == before.First && after.Offset == before.Offset {
+		t.Fatal("scroll in the feed margin had no effect")
+	}
+	vForYou.list.ScrollTo(0)
+	h.size.Y = 900
+	frame()
+	click(a.catalog().T("news.reactions"))
+	if p.actionPost != post || !p.reactionMenu || len(p.strip.shown) == 0 {
+		t.Fatal("reaction picker not open")
+	}
+	h.render(strings.TrimSuffix(path, ".png")+"-reactions.png", draw)
+	choiceEmoji := p.strip.shown[0]
+	click(choiceEmoji.Emoji)
+	waitFor(t, "chosen feed reaction", frame, func() bool {
+		for _, r := range post.messages[0].Reactions {
+			if r.Same(choiceEmoji) && r.Chosen {
+				return true
+			}
+		}
+		return false
+	})
+	click(a.catalog().T("menu.forward"))
+	if f := &a.history.forwarding; !f.modal.Shown() || f.from != post.channel.ID || len(f.ids) != len(post.messages) {
+		t.Fatal("forward picker lost the source album")
+	}
+	target := model.Chat{ID: 2, Kind: model.KindUser}
+	a.history.forward(target)
+	waitFor(t, "album forwarded", frame, func() bool { return !a.history.forwarding.modal.Shown() })
+	history := h.store.History(target.ID)
+	copies := history.Messages[len(history.Messages)-len(post.messages):]
+	for i, copy := range copies {
+		if copy.ForwardFromID != post.channel.ID || copy.ForwardPostID != post.messages[i].Key.MessageID || copy.GroupedID == 0 || copy.GroupedID != copies[0].GroupedID {
+			t.Fatal("forwarded album lost its source or grouping")
+		}
+	}
+	frame()
 	click(a.catalog().T("news.added"))
 	waitFor(t, "added posts", frame, func() bool { return p.tab == model.NewsAdded && len(p.lists[p.tab].posts) > 0 })
 	base := strings.TrimSuffix(path, ".png")
 	h.render(base+"-added.png", draw)
+	for i, post := range p.currentList().posts {
+		m := post.messages[0]
+		if m.Kind != model.MessageGIF && m.Kind != model.MessageSticker {
+			continue
+		}
+		p.currentList().list.ScrollTo(i)
+		frame()
+		member := post.members[m.Key.MessageID]
+		if member == nil {
+			t.Fatal("animated feed media was not laid out")
+		}
+		name := "sticker"
+		if m.Kind == model.MessageGIF {
+			name = "gif"
+		}
+		t.Run(name, func(t *testing.T) {
+			a.window.Motion.SetMode(powersave.ModeOn)
+			defer a.window.Motion.SetMode(powersave.ModeOff)
+			size := image.Pt(180, 160)
+			var first []byte
+
+			waitFor(t, "two distinct "+name+" frames", func() {}, func() bool {
+				gtx := h.context()
+				gtx.Now = time.Now()
+				gtx.Source = router.Source()
+				gtx.Constraints = layout.Exact(size)
+				a.window.Motion.Frame(gtx)
+				a.images.BeginFrame()
+				defer a.images.EndFrame()
+				defer mediaFrame(gtx, a.history.media)()
+				member.tile(gtx, a, m, size)
+				if st := a.history.media.StatusFit(m, false, size, false); st.Err != nil {
+					t.Fatal(st.Err)
+				} else if st.Frame == nil {
+					return false
+				}
+				im, err := renderSnapshot(gtx.Ops, size)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if first == nil {
+					first = bytes.Clone(im.Pix)
+					return false
+				}
+				return !bytes.Equal(first, im.Pix)
+			})
+			h.render(base+"-"+name+".png", draw)
+		})
+	}
+	p.currentList().list.ScrollTo(0)
+	frame()
 	h.size = image.Pt(520, 760)
 	h.render(base+"-narrow.png", draw)
 	h.size.Y = 520
@@ -189,9 +294,17 @@ func TestRenderNews(t *testing.T) {
 	if m == nil || len(m.Commenters) == 0 {
 		t.Fatal("missing demo discussion")
 	}
+	if post.visibleActions != 0 {
+		t.Fatal("short card should group actions in More")
+	}
+	click(a.catalog().T("nav.more") + " · " + post.channel.Title)
+	if p.actionPost != post {
+		t.Fatal("short card overflow did not open")
+	}
+	h.render(base+"-overflow.png", draw)
 	click(a.catalog().Count("comments.open", m.Comments, nil))
 	if a.thread == nil || a.thread.from != post.channel.ID {
-		t.Fatal("comments bar did not open the post discussion")
+		t.Fatalf("comment action did not open channel %d discussion: thread=%+v selected=%d visible=%d", post.channel.ID, a.thread, a.selected, post.visibleActions)
 	}
 
 }

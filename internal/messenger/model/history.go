@@ -171,6 +171,8 @@ type Message struct {
 	Post bool `json:",omitempty"`
 	// ForwardName is who the forwarded message came from, as a name.
 	ForwardName string `json:",omitempty"`
+	// Forwards counts how often a channel post was shared.
+	Forwards int `json:",omitempty"`
 	// Views counts who saw a channel post; PostAuthor signs it.
 	Views      int    `json:",omitempty"`
 	PostAuthor string `json:",omitempty"`

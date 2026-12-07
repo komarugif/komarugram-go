@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/gotd/td/tg"
 
@@ -43,7 +44,7 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	defer done()
 	c := s.history
 	c.mu.Lock()
-	start := c.generation
+	start, cache := c.generation, c.cache
 	c.mu.Unlock()
 	var raw []tg.MessageClass
 	var peers *list
@@ -100,6 +101,16 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	}
 	c.apply.Lock()
 	batch.Messages, err = s.convert(ctx, raw, false, start)
+	// The outbox resolves detached posts through the same lookup keys as
+	// search results. Recording them here preserves album captions and media
+	// in a pending forward without marking any channel history as loaded.
+	if err == nil && cache != nil {
+		for _, m := range batch.Messages {
+			if err = cache.Put(ctx, fmt.Sprintf("lookup/%d/%d", m.Key.ChatID, m.Key.MessageID), m); err != nil {
+				break
+			}
+		}
+	}
 	c.apply.Unlock()
 	if err != nil {
 		return model.NewsBatch{}, err
@@ -162,4 +173,27 @@ func (s *Store) SetNewsInterests(ctx context.Context, selected []int) error {
 		return errors.New("Telegram declined the news interests")
 	}
 	return err
+}
+
+func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model.Reaction) ([]model.Reaction, error) {
+	ctx, api, done, err := s.folderLinkSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	s.reactions.toggling.Lock()
+	defer s.reactions.toggling.Unlock()
+	c := s.history
+	c.mu.Lock()
+	peer, ok := c.peers[m.Key.ChatID]
+	c.mu.Unlock()
+	if !ok {
+		return nil, errors.New("missing news channel")
+	}
+	next := model.ToggleReaction(m.Reactions, r, s.reactionLimit())
+	if err := s.sendReaction(ctx, api, peer, int(m.Key.MessageID), model.ChosenReactions(next)); err != nil {
+		return nil, err
+	}
+	s.readOnInteract(m.Key.ChatID)
+	return next, nil
 }
