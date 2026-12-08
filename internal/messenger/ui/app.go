@@ -1716,6 +1716,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
+		if a.news.panelOpen {
+			a.comments.save(true)
+			a.news.savedDiscussion = a.thread
+		}
+		a.closeComments()
+	}
 	// The comments belong to the channel they were opened over.
 	if a.thread != nil && !a.thread.news && a.thread.from != a.selected {
 		a.closeComments()
@@ -1908,15 +1915,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// The page is where files dragged over the window are dropped, when it
 	// is a chat that takes them.
 	a.drop.page, a.drop.area, a.drop.metric = nil, image.Rect(x, pageTop, size.X, size.Y), gtx.Metric
-	column(x, pageTop, size.X-x, size.Y-pageTop, func(gtx layout.Context) layout.Dimensions {
-		if a.section.kind != sectionNews && (a.news.panelOpen || a.thread != nil && a.thread.news) && (a.thread == nil || a.thread.news) {
-			if a.news.panelClose.Clicked(gtx) {
-				a.news.panelOpen = false
-			}
-			return a.news.layoutColumns(gtx, a, a.layoutPage)
-		}
-		return a.layoutPage(gtx)
-	})
+	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
 
 	// The splitter goes last so that it takes the pointer over the columns.
 	if hasList {

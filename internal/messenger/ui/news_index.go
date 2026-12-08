@@ -20,13 +20,28 @@ func (p *newsPage) layoutIndex(gtx layout.Context, a *App, narrow bool) layout.D
 	sc := scheme(gtx)
 	fillWindowSurface(gtx, sc.Surface.Color, gtx.Constraints.Max)
 	v.index.Axis = layout.Vertical
+	rowHeight := gtx.Dp(72)
+	if len(v.posts) > 0 {
+		active := min(v.list.Position.First, len(v.posts)-1)
+		if post := v.posts[active]; post != v.indexActive {
+			v.indexActive = post
+			pos := v.index.Position
+			top := (active-pos.First)*rowHeight - pos.Offset
+			if top < 0 {
+				v.index.ScrollTo(active)
+			} else if top+rowHeight > gtx.Constraints.Max.Y {
+				first := max(0, active+1-max(1, gtx.Constraints.Max.Y/rowHeight))
+				v.index.ScrollTo(first)
+			}
+		}
+	}
 	dims := v.index.Layout(gtx, len(v.posts), func(gtx layout.Context, i int) layout.Dimensions {
 		post := v.posts[i]
 		if post.indexRow.Clicked(gtx) {
 			v.list.ScrollTo(i)
 		}
 		caption := post.indexCaption(a.catalog())
-		size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(72))
+		size := image.Pt(gtx.Constraints.Max.X, rowHeight)
 		gtx.Constraints = layout.Exact(size)
 		style := surfaceStyle{content: sc.Surface.OnColor, button: post.channel.Title + " · " + caption}
 		if i == v.list.Position.First {
@@ -47,7 +62,7 @@ func (p *newsPage) layoutIndex(gtx layout.Context, a *App, narrow bool) layout.D
 								return label(gtx, post.channel.Title, token.TypestyleTitleSmallEmphasized, sc.Surface.OnColor, 1)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return label(gtx, caption, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2)
+								return post.layoutIndexPreview(gtx, a, caption)
 							}))
 					}))
 			})
@@ -58,6 +73,38 @@ func (p *newsPage) layoutIndex(gtx layout.Context, a *App, narrow bool) layout.D
 		v.load(a.store.(model.NewsSource), p.tab, "", a.window.Invalidate)
 	}
 	return dims
+}
+
+func (post *newsPost) layoutIndexPreview(gtx layout.Context, a *App, caption string) layout.Dimensions {
+	if post.indexPreview.ID == 0 {
+		m := post.messages[0]
+		p := model.Preview{ID: m.Key.MessageID, Media: m.PreviewMediaKey(), Forwarded: !m.ForwardDate.IsZero()}
+		if m.Poll != nil {
+			p.Title = m.Poll.Question
+		} else if m.Todo != nil {
+			p.Title = m.Todo.Title
+		}
+		for _, member := range post.messages {
+			if thumb, ok := member.PreviewThumbnail(); ok {
+				p.Thumbs = append(p.Thumbs, thumb)
+				if len(p.Thumbs) == 3 {
+					break
+				}
+			}
+		}
+		post.indexPreview = p
+	}
+	c := model.Chat{ID: post.channel.ID, Kind: model.KindChannel, Last: post.indexPreview}
+	post.indexLine.update(c, post.channel.Title, a.catalog(), previewEmojiPx(gtx))
+	sc := scheme(gtx)
+	return layout.Flex{}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			width := post.indexLine.layoutPrefix(gtx, a.chats.previews, sc.SurfaceVariant.OnColor, sc.Primary.Color, sc.Primary.Color)
+			return layout.Dimensions{Size: image.Pt(width, gtx.Dp(previewThumbSize))}
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, caption, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2)
+		}))
 }
 
 func (post *newsPost) indexCaption(l localization.Catalog) string {
@@ -75,6 +122,9 @@ func (post *newsPost) indexCaption(l localization.Catalog) string {
 			}
 		}
 		return caption.String()
+	}
+	if todo := post.messages[0].Todo; todo != nil && todo.Title != "" {
+		return todo.Title
 	}
 	return newsAttachment(post.messages[0], l)
 }

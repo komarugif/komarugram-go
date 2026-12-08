@@ -158,7 +158,9 @@ record to reconcile some joins and leaves. Android normalizes stale
    The compact post index occupies the chat list column beside the expanded
    feed. It shares the chat list’s width and draggable divider. Selecting a
    row scrolls the main feed to the corresponding post in the current tab
-   or search results. The index collapses to channel avatars at the chat
+   or search results. When the main feed moves, the index scrolls just enough
+   to keep the active row visible. The two-line preview uses chat-list media
+   icons and thumbnails, including spoiler covers. The index collapses to channel avatars at the chat
    list’s narrow width and hides when the main page needs that space.
    [Desktop section][desktop-section]
 4. **Keep availability, membership and optional surfaces explicit.**
@@ -209,8 +211,9 @@ message ID. Clicking a quote opens that parent in its channel. Inline GIFs use
 the chat playback controls, and tapping a sticker opens its preview.
 
 At 1000 dp of available page width, comments open beside the feed. Each column
-gets half the space after a 12 dp gap, up to 680 dp. The discussion stays open
-across page changes and omits the root post. Feed settings can enable
+gets half the space after a 12 dp gap, up to 680 dp. Leaving News hides its discussion and returning restores it at its saved
+position. Both column headers share the chat header height and surface. The
+discussion omits the root post. Feed settings can enable
 following the post at the top during scrolling. The final post can reach that
 position even if it is short. Click another post’s comment action to switch
 discussions, or the same action or the header close button to dismiss the

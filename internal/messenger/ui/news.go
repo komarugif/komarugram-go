@@ -32,7 +32,9 @@ import (
 )
 
 type newsPost struct {
-	members map[model.MessageID]*newsMember
+	members      map[model.MessageID]*newsMember
+	indexPreview model.Preview
+	indexLine    previewLine
 
 	channel                                    model.Chat
 	messages                                   []model.Message
@@ -53,6 +55,7 @@ type newsList struct {
 	loader       loadingIndicator
 	list, index  scroll.List
 	revision     int
+	indexActive  *newsPost
 	posts        []*newsPost
 	seen         map[model.MessageKey]bool
 	albums       map[newsAlbum]*newsPost
@@ -72,6 +75,7 @@ type newsPage struct {
 	panelMotion                                  wdk.FloatTween
 	panelClose                                   surface
 	sidePost                                     *newsPost
+	savedDiscussion                              *commentsView
 	followList                                   *newsList
 	followFirst, followOffset                    int
 	preview                                      holdPreview
@@ -172,6 +176,7 @@ func (v *newsList) appendBatch(b model.NewsBatch, tab model.NewsTab) {
 				return cmp.Compare(a.Key.MessageID, b.Key.MessageID)
 			})
 		}
+		post.indexPreview = model.Preview{}
 	}
 	v.more = b.More && (len(v.seen) > before || tab == model.NewsAdded && b.Next != v.offset)
 	v.offset = b.Next
@@ -361,6 +366,7 @@ func (p *newsPage) updateSearch(gtx layout.Context) bool {
 }
 
 func (p *newsPage) showDiscussion(a *App, post *newsPost) {
+	p.savedDiscussion = nil
 	p.sidePost = post
 	if post == nil || post.discussion() == nil {
 		a.closeComments()
@@ -371,17 +377,12 @@ func (p *newsPage) showDiscussion(a *App, post *newsPost) {
 
 func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 	p.showReactionsUnder, p.follow = a.preferences.NewsOptions()
-	return p.layoutColumns(gtx, a, func(gtx layout.Context) layout.Dimensions { return p.layoutFeed(gtx, a) })
-}
 
-func (p *newsPage) layoutColumns(gtx layout.Context, a *App, left layout.Widget) layout.Dimensions {
 	size := gtx.Constraints.Max
 	p.wide = size.X >= gtx.Dp(1000)
-	if a.section.kind != sectionNews {
-		p.wide = size.X >= gtx.Dp(680)
-	}
-	if !p.wide && a.section.kind != sectionNews {
-		return left(gtx)
+	if p.savedDiscussion != nil {
+		a.closeComments()
+		a.thread, p.savedDiscussion = p.savedDiscussion, nil
 	}
 	if !p.wide && p.panelOpen {
 		post := p.sidePost
@@ -403,7 +404,7 @@ func (p *newsPage) layoutColumns(gtx layout.Context, a *App, left layout.Widget)
 	}
 	area := image.Rect(margin, 0, size.X-margin-shown-gutter, size.Y)
 	c := clip.Rect(area).Push(gtx.Ops)
-	inRect(gtx, area, left)
+	inRect(gtx, area, func(gtx layout.Context) layout.Dimensions { return p.layoutFeed(gtx, a) })
 	c.Pop()
 	if shown > 0 {
 		area = image.Rect(area.Max.X+gutter, 0, size.X-margin, size.Y)
@@ -479,8 +480,11 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 	w := min(size.X, gtx.Dp(680))
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			header := image.Pt(w, gtx.Dp(chatHeaderSize))
 			offset(gtx, image.Pt((size.X-w)/2, 0), func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(image.Pt(w, gtx.Dp(48)))
+				gtx.Constraints = layout.Exact(header)
+				fillWindowSurface(gtx, sc.Surface.Color, header)
+				defer newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						if p.searching {
@@ -495,7 +499,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 						return navigationButton(gtx, &p.more, iconMore, l.T("nav.more"))
 					}))
 			})
-			return layout.Dimensions{Size: image.Pt(size.X, gtx.Dp(48))}
+			return layout.Dimensions{Size: image.Pt(size.X, header.Y)}
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return p.layoutList(gtx, a)
@@ -508,7 +512,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 	p.layoutPostMenu(gtx, a)
 	if p.menuOpen || !p.menu.bounds.Empty() {
 		items := []infoMenuItem{{item: &p.searchItem, icon: iconSearch, text: l.T("nav.search")}, {item: &p.interestsItem, icon: iconFilter, text: l.T("news.interests")}, {item: &p.settingsItem, icon: iconSettings, text: l.T("nav.settings")}}
-		layoutActionMenu(gtx, &p.menu, p.menuOpen, image.Pt((size.X+w)/2-gtx.Dp(8), gtx.Dp(48)), &p.dismiss, &p.panel, items, nil, 0, nil)
+		layoutActionMenu(gtx, &p.menu, p.menuOpen, image.Pt((size.X+w)/2-gtx.Dp(8), gtx.Dp(chatHeaderSize)), &p.dismiss, &p.panel, items, nil, 0, nil)
 	}
 	return layout.Dimensions{Size: size}
 }
@@ -551,7 +555,6 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	w := min(gtx.Constraints.Max.X, gtx.Dp(680))
 	left := (gtx.Constraints.Max.X - w) / 2
 	gutter := gtx.Dp(64)
-	first := v.list.Position.First
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i < len(v.posts) {
@@ -577,7 +580,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 		})
 	})
 	pos := v.list.Position
-	if p.indexShown && first != pos.First {
+	if p.indexShown && len(v.posts) > 0 && v.indexActive != v.posts[min(pos.First, len(v.posts)-1)] {
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if !p.searching && v.more && v.err == nil && v.result == nil && pos.First+pos.Count+2 >= len(v.posts) {

@@ -88,6 +88,9 @@ func TestRenderNews(t *testing.T) {
 		return a.history.media.StatusFit(msg, false, image.Pt(780, 450), true).Frame != nil
 	})
 	h.render(path, draw)
+	if thumbs := post.indexLine.made.Thumbs; len(thumbs) != 2 || !thumbs[1].Spoiler {
+		t.Fatalf("compact album preview lost its thumbnails or spoiler: %+v", thumbs)
+	}
 	post.messages[0].ReplyToMessageID = 1
 	post.messages[0].ReplyQuote = strings.Repeat("Длинная цитата из сообщения канала. ", 12)
 	h.render(strings.TrimSuffix(path, ".png")+"-reply.png", draw)
@@ -207,6 +210,22 @@ func TestRenderNews(t *testing.T) {
 		t.Fatalf("index click did not reveal the final post: got %d, want %d", added.list.Position.First, last)
 	}
 	h.render(base+"-index.png", draw)
+	h.size.Y = 300
+	added.list.ScrollTo(0)
+	frame()
+	frame()
+	if added.index.Position.First != 0 {
+		t.Fatal("index did not follow the expanded feed back to the top")
+	}
+	added.list.ScrollTo(last)
+	frame()
+	frame()
+	pos := added.index.Position
+	if pos.First == 0 || last < pos.First || last >= pos.First+pos.Count || added.indexActive != targetPost {
+		t.Fatalf("index did not reveal the active post: row %d, position %+v", last, pos)
+	}
+	h.size.Y = 900
+	frame()
 	// News and chats share the same splitter request, including its avatar-only width.
 	request := a.listRequest
 	a.listRequest = listNarrowWidth
@@ -437,13 +456,17 @@ func TestRenderNews(t *testing.T) {
 			t.Fatal("root post displayed above feed comments")
 		}
 	}
-	a.openSection(h.context(), section{kind: sectionSettings})
+	discussion := a.thread
+	a.openSection(h.context(), section{kind: sectionAll})
 	frame()
-	if !p.panelOpen || a.thread == nil || !a.thread.news {
-		t.Fatal("leaving the feed closed its discussion")
+	if a.thread != nil || !p.panelOpen || p.savedDiscussion != discussion {
+		t.Fatal("news discussion remained active outside the feed")
 	}
 	a.openSection(h.context(), section{kind: sectionNews})
 	frame()
+	if a.thread != discussion || p.sidePost != post {
+		t.Fatal("returning to the feed lost the open discussion")
+	}
 	menu()
 	click(a.catalog().T("nav.settings"))
 	h.render(base+"-settings.png", draw)
