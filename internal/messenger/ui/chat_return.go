@@ -46,7 +46,9 @@ func (a *App) openReturningAt(chat, from model.Chat, thread *commentsView, messa
 func (a *App) openFromHere(pick chatPick) {
 	from, ok := a.selectedChat()
 	if !ok {
-		a.thread = nil
+		if a.thread != nil && !a.thread.news {
+			a.closeComments()
+		}
 		a.open(pick)
 		return
 	}
@@ -55,6 +57,9 @@ func (a *App) openFromHere(pick chatPick) {
 
 // openPickReturning is openReturningAt with the chat to open as pick.
 func (a *App) openPickReturning(pick chatPick, from model.Chat, thread *commentsView) {
+	if thread != nil && thread.news {
+		thread = nil
+	}
 	if n := len(a.returns); n > 0 && a.returns[n-1].chat != from.ID {
 		a.returns = nil
 	}
@@ -109,7 +114,9 @@ func (a *App) goBack() {
 		a.info.Close()
 	}
 	if r.news {
-		a.closeComments()
+		if a.thread != nil && !a.thread.news {
+			a.closeComments()
+		}
 		a.section = section{kind: sectionNews}
 		return
 	}

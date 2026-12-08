@@ -1108,7 +1108,11 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 	chips := r.chips[:0]
 	for i, reaction := range reactions {
 		if r.reactions[i].Clicked(gtx) && canReact && !reaction.Paid {
-			reactor.ToggleReaction(m, reaction, p.reportMedia)
+			if r.news && p.reactNews != nil {
+				p.reactNews(m, reaction)
+			} else {
+				reactor.ToggleReaction(m, reaction, p.reportMedia)
+			}
 		}
 		background, content := reactionChipColors(sc, reaction.Chosen, m.Outgoing)
 		macro := op.Record(gtx.Ops)
@@ -1430,10 +1434,21 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		}
 		runs = quoteRuns(replied, l)
 	}
+	if r.news {
+		if quote := strings.Join(strings.Fields(m.ReplyQuote), " "); quote != "" {
+			runs = []model.TextRun{{Text: quote}}
+			name = channelTitle
+		} else if state == model.LookupFound && len(runs) == 0 {
+			runs = []model.TextRun{{Text: newsAttachment(replied, l)}}
+		}
+	}
+
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
 	least := gtx.Dp(120)
 	lines := 1
-	if len(runs) > 0 {
+	if r.news {
+		lines = 2
+	} else if len(runs) > 0 {
 		var w int
 		var named, line, lineHeight int
 		if lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within); lines > 1 {
@@ -1464,6 +1479,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 				if text == "" {
 					return layout.Dimensions{}
 				}
+
 				return label(gtx, text, token.TypestyleBodySmall, scheme(gtx).Surface.OnColor, 1)
 			}),
 		)

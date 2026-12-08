@@ -199,20 +199,26 @@ publication time. Earlier calendar days also show the date. The full page accept
 cards. A rail to the left of each card follows its visible bottom edge. It
 anchors the channel avatar at the bottom, with comments, reactions and forwarding above it. The round controls are 54 dp across with 4 dp gaps.
 Short cards move excess actions into More. The reaction picker opens fully
-expanded. Forwarding includes the whole album. The viewer follows the loaded
-photos, videos and GIFs in the active tab or search results, preserving feed
-and album order across channels. Reply previews resolve the parent by channel
-and message ID. Clicking a quote opens that parent in its channel. Inline
-GIFs use the chat playback controls, and tapping a sticker opens its preview.
+expanded. Forwarding includes the whole album. The viewer follows the photos,
+videos and GIFs in the active tab or search results, preserving feed and album
+order across channels. Near the end it loads the next feed page, including
+across pages containing only text. Moving between attachments also scrolls the
+feed to the selected post. Reply previews resolve the parent by channel and
+message ID. Clicking a quote opens that parent in its channel. Inline GIFs use
+the chat playback controls, and tapping a sticker opens its preview.
 
-At 1000 dp of available page width, comments open beside the feed. Each
-column gets half the available width, up to 680 dp. On scroll, the panel follows the post at the top. The final post can reach
-that position even if it is short. Click another post’s comment action
-to switch discussions, or the same action or the header close button to
-dismiss the panel. Narrow windows use the channel discussion page.
-Album members share a card. Load more and Retry
-act on the current tab. The feed index, read synchronization, membership
-actions and compact post layout remain future work.
+At 1000 dp of available page width, comments open beside the feed. Each column
+gets half the space after a 12 dp gap, up to 680 dp. The discussion stays open
+across page changes and omits the root post. Feed settings can enable
+following the post at the top during scrolling. The final post can reach that
+position even if it is short. Click another post’s comment action to switch
+discussions, or the same action or the header close button to dismiss the
+panel. Narrow windows use the channel discussion page. Album members share a
+card. Both tabs use the history’s smooth scrolling and load the next page near
+the end. Failed loads offer Retry. Feed settings can also show the channel-
+style reaction chips under posts. Both switches default to off. The feed
+index, read synchronization, membership actions and compact post layout remain
+future work.
 
 To inspect the tabs, narrow layout, channel navigation, search and interests,
 run the following from the build environment in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).

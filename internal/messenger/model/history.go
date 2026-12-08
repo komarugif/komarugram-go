@@ -153,6 +153,7 @@ type Message struct {
 	HiddenEditAt     time.Time `json:",omitzero"`
 	Outgoing         bool
 	ReplyToMessageID MessageID
+	ReplyQuote       string `json:",omitempty"`
 	ForwardFromID    int64
 	ForwardDate      time.Time
 	// ForwardPostID is the post of ForwardFromID, a channel, the message

@@ -2611,6 +2611,8 @@
 "nav.news" = "News";
 "news.for_you" = "For You";
 "news.reactions" = "Reactions";
+"news.show_reactions" = "Show reactions under posts";
+"news.follow_comments" = "Switch comments to the visible post";
 "news.no_discussion" = "This post has no discussion";
 "news.no_reactions" = "Reactions are disabled";
 "news.added" = "Added";

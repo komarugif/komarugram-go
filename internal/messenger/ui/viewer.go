@@ -66,6 +66,7 @@ const (
 // its neighbours and a strip of thumbnails below. It pages the chat's photos and videos, its
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
+	news *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
 	// own frames; nil leaves them as they are.
 	configureDecoders func()
@@ -247,6 +248,7 @@ type stripDrag struct {
 // mediaList is what a viewer knows of the gallery it shows, for another one
 // to go on from, such as the viewer of a window of their own.
 type mediaList struct {
+	news    *newsGallery
 	items   []model.Message
 	total   int
 	ended   [2]bool
@@ -394,6 +396,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 		}
 		v.session++
 		v.moveTo = 0
+		v.news = list.news
 		v.sharedKind = list.shared
 		v.items = v.sharedOnly(mergeMedia(list.gallery, nil, list.items))
 		// Stories open before Telegram has told them: m is the one to show.
@@ -531,6 +534,10 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 		v.items, v.total, v.offset, v.moveTo = nil, 0, "", 0
 		v.mu.Unlock()
 	}
+	if v.news != nil && v.news.detached && v.news.list.cancel != nil {
+		v.news.list.cancel()
+	}
+	v.news = nil
 	v.open = false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -855,6 +862,9 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 		v.opening = viewerOpening{}
 		if v.gallery == galleryNews {
 			v.previousFeedIndex, v.feedIndex = v.feedIndex, i
+			if v.news != nil {
+				v.news.scrollTo(items[i].Key)
+			}
 			v.chat = items[i].Key.ChatID
 			v.autoplay = 0
 		}
@@ -915,6 +925,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	v.thumbs.BeginFrame()
 	defer v.thumbs.EndFrame()
 
+	if v.news != nil {
+		v.news.update(v)
+	}
 	items, loading, exhausted, ctx, session := v.snapshot()
 	if len(items) == 0 {
 		v.mu.Lock()
@@ -1005,6 +1018,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		v.mu.Lock()
 		list := mediaList{items: items, total: v.total, ended: v.ended, gallery: v.gallery, offset: v.offset, shared: v.sharedKind, rows: v.storyRows, loaded: v.storyLoaded, open: v.storyOpen}
 		v.mu.Unlock()
+		if v.news != nil {
+			list.news = v.news.clone()
+		}
 		v.popout(v.chat, items[i], list)
 		v.Close()
 		return

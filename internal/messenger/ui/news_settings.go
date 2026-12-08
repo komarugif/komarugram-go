@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"slices"
+
+	"gio-mw/token"
+	"gio-mw/widget/toggle"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+)
+
+func (p *newsPage) openSettings(a *App) {
+	g := a.preferences.Global()
+	var selected []string
+	if g.NewsReactions {
+		selected = append(selected, "news.show_reactions")
+	}
+	if g.NewsFollow {
+		selected = append(selected, "news.follow_comments")
+	}
+	p.switches = toggle.NewToggle([]string{"news.show_reactions", "news.follow_comments"}, selected, func(values []string) {
+		if err := a.preferences.SetNewsOptions(slices.Contains(values, "news.show_reactions"), slices.Contains(values, "news.follow_comments")); err != nil {
+			a.toast.Show(err.Error())
+		}
+	})
+	p.settings.Open()
+}
+
+func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
+	if !p.settings.Shown() {
+		return
+	}
+	if p.settingsClose.Clicked(gtx) {
+		p.settings.Close()
+	}
+	l := a.catalog()
+	p.settings.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Dp(500), gtx.Constraints.Max.X)
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
+		return p.settings.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, l.T("nav.settings"), token.TypestyleTitleLarge, scheme(gtx).Surface.OnColor, 1)
+				}),
+				vspace(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.switches.LayoutWithLabel(gtx, func(gtx layout.Context, key string) layout.Dimensions {
+						dims := label(gtx, l.T(key), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
+						area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
+						semantic.DescriptionOp(l.T(key)).Add(gtx.Ops)
+						semantic.CheckBox.Add(gtx.Ops)
+						semantic.SelectedOp(slices.Contains(p.switches.GetValues(), key)).Add(gtx.Ops)
+						area.Pop()
+						return dims
+					})
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return textButton(gtx, &p.settingsClose, l.T("audio.close"))
+					})
+				}))
+		}, defaultCardPadding)
+	})
+}

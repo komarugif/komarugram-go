@@ -90,6 +90,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		switch r := m.ReplyTo.(type) {
 		case *tg.MessageReplyHeader:
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
+			out.ReplyQuote = r.QuoteText
 			out.ForumTopic = r.ForumTopic
 			if top, ok := r.GetReplyToTopID(); ok {
 				out.ReplyToTopID = model.MessageID(top)
@@ -198,6 +199,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		}
 		if r, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok {
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
+			out.ReplyQuote = r.QuoteText
 		}
 		if reactions, ok := m.GetReactions(); ok {
 			out.Reactions = convertReactions(reactions)

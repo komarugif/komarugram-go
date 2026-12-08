@@ -68,6 +68,8 @@ const DefaultTrustedSite = "fragment.com"
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
+	NewsReactions      bool               `json:"news_reactions,omitempty"`
+	NewsFollow         bool               `json:"news_follow,omitempty"`
 	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
 	Menus              Menus              `json:"menus,omitempty"`
 	Theme              Theme              `json:"theme"`
@@ -1408,6 +1410,16 @@ func (s *Store) SetFonts(f Fonts) error {
 // only when clicked, and the picker opens only by a click.
 func (s *Store) SetComposerInput(manualFocus, pickerOnClick bool) error {
 	return s.change(func(g *Global) { g.ManualFocus, g.PickerOnClick = manualFocus, pickerOnClick })
+}
+
+func (s *Store) NewsOptions() (reactions, follow bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.NewsReactions, s.global.NewsFollow
+}
+
+func (s *Store) SetNewsOptions(reactions, follow bool) error {
+	return s.change(func(g *Global) { g.NewsReactions, g.NewsFollow = reactions, follow })
 }
 
 // SetConfirmations chooses whether stickers and GIFs are sent only once

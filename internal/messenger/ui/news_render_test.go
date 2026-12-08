@@ -4,6 +4,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"os"
 	"path/filepath"
@@ -60,7 +61,7 @@ func TestRenderNews(t *testing.T) {
 
 		bounds := matches[0].Desc.Bounds
 		for _, node := range slices.Backward(matches) {
-			if node.Desc.Class == semantic.Button {
+			if node.Desc.Class == semantic.Button || node.Desc.Class == semantic.CheckBox {
 				bounds = node.Desc.Bounds
 				break
 			}
@@ -87,6 +88,10 @@ func TestRenderNews(t *testing.T) {
 		return a.history.media.StatusFit(msg, false, image.Pt(780, 450), true).Frame != nil
 	})
 	h.render(path, draw)
+	post.messages[0].ReplyToMessageID = 1
+	post.messages[0].ReplyQuote = strings.Repeat("Длинная цитата из сообщения канала. ", 12)
+	h.render(strings.TrimSuffix(path, ".png")+"-reply.png", draw)
+	post.messages[0] = msg
 	if len(post.messages) != 2 {
 		t.Fatal("missing photo album")
 	}
@@ -236,7 +241,7 @@ func TestRenderNews(t *testing.T) {
 	h.size.Y = 520
 	v := &p.lists[p.tab]
 	frame()
-	v.list.ScrollBy(0.65)
+	v.list.List.ScrollBy(0.65)
 	frame()
 	position := v.list.Position
 	if position.First == 0 && position.Offset == 0 {
@@ -362,6 +367,37 @@ func TestRenderNews(t *testing.T) {
 	}
 	post.comments.click.Click()
 	frame()
+	if p.follow || p.showReactionsUnder {
+		t.Fatal("feed options must be off by default")
+	}
+	v.list.ScrollTo(1)
+	frame()
+	if p.sidePost != post {
+		t.Fatal("scroll changed the pinned discussion")
+	}
+	for _, msg := range a.comments.messages {
+		if msg.Key.MessageID == a.comments.threadRoot {
+			t.Fatal("root post displayed above feed comments")
+		}
+	}
+	a.openSection(h.context(), section{kind: sectionSettings})
+	frame()
+	if !p.panelOpen || a.thread == nil || !a.thread.news {
+		t.Fatal("leaving the feed closed its discussion")
+	}
+	a.openSection(h.context(), section{kind: sectionNews})
+	frame()
+	menu()
+	click(a.catalog().T("nav.settings"))
+	h.render(base+"-settings.png", draw)
+	click(a.catalog().T("news.show_reactions"))
+	click(a.catalog().T("news.follow_comments"))
+	click(a.catalog().T("audio.close"))
+	frame()
+	if !p.follow || !p.showReactionsUnder {
+		t.Fatal("feed settings did not persist")
+	}
+	h.render(base+"-reaction-chips.png", draw)
 	for i, candidate := range v.posts {
 		v.list.ScrollTo(i)
 		frame()
@@ -450,5 +486,42 @@ func TestNewsReplyIgnoresOtherChannelHistory(t *testing.T) {
 	got, state, _ := p.referenced(2, 7)
 	if state != model.LookupFound || got.Key.ChatID != 2 || got.Key.MessageID != 7 {
 		t.Fatalf("reply resolved to %v", got.Key)
+	}
+}
+
+type pagedNewsStore struct {
+	*galleryStore
+	model.NewsSource
+	batches []model.NewsBatch
+	offsets chan model.NewsPosition
+}
+
+func (s *pagedNewsStore) News(_ context.Context, tab model.NewsTab, offset model.NewsPosition) (model.NewsBatch, error) {
+	s.offsets <- offset
+	return s.batches[int(offset.ID)-1], nil
+}
+func TestNewsViewerLoadsPastTextOnlyPage(t *testing.T) {
+	store := &pagedNewsStore{galleryStore: newGalleryStore(), offsets: make(chan model.NewsPosition, 4)}
+	first, last := store.photos[1], store.photos[2]
+	channels := map[int64]model.Chat{1: {ID: 1, Kind: model.KindChannel}}
+	store.batches = []model.NewsBatch{
+		{Channels: channels, Messages: []model.Message{{Key: model.MessageKey{ChatID: 1, MessageID: 21}, Text: "Between photos"}}, More: true, Next: model.NewsPosition{ID: 2}},
+		{Channels: channels, Messages: []model.Message{last}},
+	}
+	var p newsPage
+	p.tab = model.NewsAdded
+	list := p.currentList()
+	list.appendBatch(model.NewsBatch{Channels: channels, Messages: []model.Message{first}, More: true, Next: model.NewsPosition{ID: 1}}, p.tab)
+	list.loaded = true
+	v := newMediaViewer(store, &imageOps{}, func() {})
+	defer v.Destroy()
+	p.openMedia(v, first, -1)
+	waitFor(t, "next feed photo", func() { v.news.update(v) }, func() bool { return len(v.items) == 2 })
+	if a, b := <-store.offsets, <-store.offsets; a.ID != 1 || b.ID != 2 || list.more {
+		t.Fatal("unexpected pagination cursor")
+	}
+	v.show(v.items, 1, true)
+	if v.current != last.Key.MessageID || list.list.Position.First != 2 {
+		t.Fatal("viewer did not reveal the loaded post in the feed")
 	}
 }

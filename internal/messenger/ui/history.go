@@ -175,10 +175,12 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
-	searchNewsTag    func(layout.Context, string)
-	newsDiscussion   bool
-	gramTransferCard walletCardBackground
-	walletPrivate    func() bool
+	reactNews          func(model.Message, model.Reaction)
+	searchNewsTag      func(layout.Context, string)
+	newsDiscussion     bool
+	hideDiscussionRoot bool
+	gramTransferCard   walletCardBackground
+	walletPrivate      func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
 	// after the last one it held. Its end was not the chat's: a list at it
 	// does not follow the end as a page comes (see rebuild).
@@ -898,7 +900,19 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				p.newest = max(p.newest, m.Key.MessageID)
 			}
 		}
-		history.Messages = p.filterMessages(model.GroupAlbums(history.Messages), c.ID)
+		messages := history.Messages
+		if p.hideDiscussionRoot && history.ThreadRoot != 0 {
+			for _, m := range messages {
+				if m.Key.MessageID == history.ThreadRoot {
+					group := m.GroupedID
+					messages = slices.DeleteFunc(slices.Clone(messages), func(item model.Message) bool {
+						return item.Key.MessageID == history.ThreadRoot || group != 0 && item.GroupedID == group
+					})
+					break
+				}
+			}
+		}
+		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
 	} else {
 		history.Messages = p.messages
@@ -1064,6 +1078,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				}
 				if history.LoadingOlder {
 					return p.loader.sized(gtx, l, 32)
+				}
+				if p.hideDiscussionRoot && p.emptyComments(history) {
+					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
 				return pill(gtx, l.T("history.empty"))
 			})

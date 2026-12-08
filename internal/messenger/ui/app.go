@@ -937,6 +937,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openPlaylist = a.openPlaylist
 	p.tileViewer = a.viewer
+	p.reactNews = func(m model.Message, r model.Reaction) { a.news.toggleReaction(a, m, r) }
 	p.searchNewsTag = a.news.searchTag
 	p.openPhoto = func(m model.Message) {
 		if a.section.kind == sectionNews && p == a.history {
@@ -1512,7 +1513,6 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 		a.wallet.dismissOverlays()
 	}
 	if a.section.kind == sectionNews && sec.kind != sectionNews {
-		a.news.panelOpen = false
 		a.news.preview = holdPreview{}
 		a.news.menuOpen = false
 		a.news.actionPost = nil
@@ -1586,14 +1586,10 @@ func (a *App) selectedChat() (model.Chat, bool) {
 // open opens the chat picked in the chat list, at the message picked when a
 // search found one.
 func (a *App) open(pick chatPick) {
-	if a.section.kind == sectionNews {
-		a.news.panelOpen = false
-		if a.thread != nil && a.thread.news {
+	if pick.End {
+		if a.thread != nil && !a.thread.news {
 			a.closeComments()
 		}
-	}
-	if pick.End {
-		a.closeComments()
 		if a.info != nil {
 			a.info.Close()
 		}
@@ -1721,7 +1717,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.comments.media)()
 	}
 	// The comments belong to the channel they were opened over.
-	if a.thread != nil && (a.thread.news && a.section.kind != sectionNews || !a.thread.news && a.thread.from != a.selected) {
+	if a.thread != nil && !a.thread.news && a.thread.from != a.selected {
 		a.closeComments()
 	}
 
@@ -1906,7 +1902,15 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// The page is where files dragged over the window are dropped, when it
 	// is a chat that takes them.
 	a.drop.page, a.drop.area, a.drop.metric = nil, image.Rect(x, pageTop, size.X, size.Y), gtx.Metric
-	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
+	column(x, pageTop, size.X-x, size.Y-pageTop, func(gtx layout.Context) layout.Dimensions {
+		if a.section.kind != sectionNews && (a.news.panelOpen || a.thread != nil && a.thread.news) && (a.thread == nil || a.thread.news) {
+			if a.news.panelClose.Clicked(gtx) {
+				a.news.panelOpen = false
+			}
+			return a.news.layoutColumns(gtx, a, a.layoutPage)
+		}
+		return a.layoutPage(gtx)
+	})
 
 	// The splitter goes last so that it takes the pointer over the columns.
 	if a.section.showsChats() {
@@ -1966,6 +1970,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
 		a.history.forwardDialog(overlayGtx, a.catalog())
 		a.news.interests.layout(overlayGtx, a)
+		a.news.layoutSettings(overlayGtx, a)
 		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
@@ -2027,7 +2032,7 @@ func (a *App) pageToast() *toast {
 // comments, or a section's.
 func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 	l := a.catalog()
-	if a.section.showsChats() && a.thread != nil && a.thread.back.Clicked(gtx) {
+	if a.section.showsChats() && a.thread != nil && !a.thread.news && a.thread.back.Clicked(gtx) {
 		// Taken before the page is chosen: the channel is drawn in this
 		// frame, not after an empty one.
 		a.closeComments()
@@ -2036,7 +2041,7 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 	// A chat's page and its comments draw the bar of what plays
 	// themselves; the others get it here.
 	switch {
-	case a.section.showsChats() && a.thread != nil:
+	case a.section.showsChats() && a.thread != nil && !a.thread.news:
 		if a.comments.takesFiles() {
 			a.drop.page = a.comments
 		}

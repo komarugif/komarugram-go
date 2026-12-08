@@ -119,7 +119,8 @@ func commentsNatural(gtx layout.Context, m model.Message, l localization.Catalog
 
 // commentsView is the discussion of a channel post, open over its channel.
 type commentsView struct {
-	news bool
+	fromNews bool
+	news     bool
 	// chat is the comments' chat and from the channel they are open over;
 	// title is the channel's, and count the comments the post counted.
 	chat  model.Chat
@@ -203,6 +204,11 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	h := a.comments
 	h.topic = t.topic
 	h.newsDiscussion = t.news
+	hide := t.news || t.fromNews
+	if h.hideDiscussionRoot != hide {
+		h.hideDiscussionRoot = hide
+		h.revision = 0
+	}
 	history := a.store.(model.ConversationStore).History(t.chat.ID)
 	// The first message is the post; the rest are the comments, of which
 	// a new one may have come since the post counted them. Telegram counts
@@ -240,9 +246,15 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 
 // emptyComments reports whether the full discussion shows only its root post.
 func (p *chatPage) emptyComments(h model.History) bool {
-	if !p.thread || p.topic || h.ThreadRoot == 0 || len(p.messages) != 1 ||
+	if !p.thread || p.topic || h.ThreadRoot == 0 ||
 		h.LoadingOlder || h.LoadingNewer || h.HasOlder || h.HasNewer || h.Err != nil ||
 		h.Counted && h.Count > 0 {
+		return false
+	}
+	if len(p.messages) == 0 {
+		return p.hideDiscussionRoot
+	}
+	if len(p.messages) != 1 {
 		return false
 	}
 	for _, m := range messageParts(p.messages[0]) {

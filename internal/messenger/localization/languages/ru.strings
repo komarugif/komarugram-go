@@ -2722,6 +2722,8 @@
 "nav.news" = "Новости";
 "news.for_you" = "Для вас";
 "news.reactions" = "Реакции";
+"news.show_reactions" = "Показать панель реакций под постами";
+"news.follow_comments" = "Переключать раздел комментариев для видимого поста";
 "news.no_discussion" = "У этого поста нет обсуждения";
 "news.no_reactions" = "Реакции отключены";
 "news.added" = "Подписки";

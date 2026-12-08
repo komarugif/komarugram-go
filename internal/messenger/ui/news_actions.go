@@ -125,22 +125,28 @@ func (p *newsPage) updatePostMenu(gtx layout.Context, a *App) bool {
 	}
 	if p.reactionMenu {
 		if r, ok := p.strip.update(gtx); ok && p.reactionDone == nil {
-			m := post.messages[0]
-			store := a.store.(model.NewsReactor)
-			done := make(chan newsReactionResult, 1)
-			p.reactionDone = done
-			go func() {
-				finish := func(v []model.Reaction, err error) { done <- newsReactionResult{m.Key, v, err}; a.window.Invalidate() }
-				defer crash.Recover("react to news", func(err *crash.Panic) { finish(nil, err) })
-				v, err := store.ToggleNewsReaction(context.Background(), m, r)
-				finish(v, err)
-			}()
+			p.toggleReaction(a, post.messages[0], r)
 			p.actionPost = nil
 		}
 		return true
 	}
 	// The usual post handlers also consume the menu's action surfaces.
 	return false
+}
+
+func (p *newsPage) toggleReaction(a *App, m model.Message, r model.Reaction) {
+	store, ok := a.store.(model.NewsReactor)
+	if !ok || p.reactionDone != nil {
+		return
+	}
+	done := make(chan newsReactionResult, 1)
+	p.reactionDone = done
+	go func() {
+		finish := func(v []model.Reaction, err error) { done <- newsReactionResult{m.Key, v, err}; a.window.Invalidate() }
+		defer crash.Recover("react to news", func(err *crash.Panic) { finish(nil, err) })
+		v, err := store.ToggleNewsReaction(context.Background(), m, r)
+		finish(v, err)
+	}()
 }
 
 type newsReactionResult struct {
