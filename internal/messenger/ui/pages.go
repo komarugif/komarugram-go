@@ -50,6 +50,7 @@ func layoutChatPage(gtx layout.Context, c model.Chat, l localization.Catalog, dr
 // chatHead is the header of a page that is not a chat itself, such as the
 // comments to a post: a way back, a title and a line under it.
 type chatHead struct {
+	close           *surface
 	back            *button.Button
 	title, subtitle string
 }
@@ -171,7 +172,14 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	}
 	if head != nil {
 		// The button's target is 48 dp, around where the avatar would be.
-		layoutHeadBack(gtx, head.back, pad+(imagePx-gtx.Dp(48))/2, header.Y, l)
+		x := pad + (imagePx-gtx.Dp(48))/2
+		if head.close != nil {
+			offset(gtx, image.Pt(x, (header.Y-gtx.Dp(48))/2), func(gtx layout.Context) layout.Dimensions {
+				return navigationButton(gtx, head.close, iconClose, l.T("audio.close"))
+			})
+		} else {
+			layoutHeadBack(gtx, head.back, x, header.Y, l)
+		}
 	}
 	if back != nil {
 		// Over the header's own click, as the avatar's.

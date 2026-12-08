@@ -248,9 +248,7 @@ func longDateTime(l localization.Catalog, t time.Time) string {
 // its hashtag, sends its command, or opens the menu of its number or date.
 func (p *chatPage) activateRun(gtx layout.Context, r *messageRow, run model.TextRun) {
 	// Actions scoped to a conversation belong to the source channel.
-	if r.openNewsPost != nil && run.Action != "" {
-		r.openNewsPost()
-		gtx.Execute(op.InvalidateCmd{})
+	if r.news && (run.Action == "bot_command" || run.Action == "hashtag" || run.Action == "cashtag") {
 		return
 	}
 	switch run.Action {

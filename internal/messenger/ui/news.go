@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 	"gio-mw/widget/button"
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -30,7 +32,7 @@ type newsPost struct {
 
 	channel                                    model.Chat
 	messages                                   []model.Message
-	row                                        surface
+	title                                      surface
 	comments, react, forward, overflow, avatar surface
 	height, visibleActions                     int
 	anchor                                     image.Point
@@ -42,6 +44,7 @@ type newsResult struct {
 type newsAlbum struct{ chat, group int64 }
 
 type newsList struct {
+	loader       loadingIndicator
 	list         layout.List
 	posts        []*newsPost
 	seen         map[model.MessageKey]bool
@@ -54,6 +57,14 @@ type newsList struct {
 	next         surface
 }
 type newsPage struct {
+	wide, panelOpen                              bool
+	panelMotion                                  wdk.FloatTween
+	panelClose                                   surface
+	sidePost                                     *newsPost
+	followList                                   *newsList
+	followFirst, followOffset                    int
+	preview                                      holdPreview
+	previewDismiss                               byte
 	actionPost                                   *newsPost
 	reactionMenu                                 bool
 	strip                                        reactionStrip
@@ -157,6 +168,17 @@ func (v *newsList) appendBatch(b model.NewsBatch, tab model.NewsTab) {
 }
 
 func (p *newsPage) update(gtx layout.Context, a *App) {
+	if p.preview.active {
+		if _, ok := gtx.Event(pointer.Filter{Target: &p.previewDismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape}); ok {
+			p.preview = holdPreview{}
+		}
+		return
+	}
+	if p.panelClose.Clicked(gtx) {
+		p.panelOpen = false
+	}
+	a.history.sourceEvents(a.catalog())
+	a.history.htmlEvents(a.catalog())
 	p.finishReaction(a)
 	a.history.updateForward(a.catalog())
 	if p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
@@ -226,23 +248,39 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		}
 		discussion := post.discussion()
 		comments := discussion != nil && post.comments.Clicked(gtx)
-		if comments || post.row.Clicked(gtx) || post.avatar.Clicked(gtx) {
+		if comments && p.wide {
 			p.actionPost = nil
-			a.closeComments()
-			message := post.messages[0]
-			if comments {
-				message = *discussion
-			}
-			a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: message.Key.MessageID})
-			a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
-			if a.returnBack == nil {
-				a.returnBack = button.Text()
-			}
-			if comments {
-				a.openComments(message)
+			if p.panelOpen && p.sidePost == post {
+				p.panelOpen = false
+			} else {
+				p.panelOpen = true
+				p.followList, p.followFirst, p.followOffset = v, v.list.Position.First, v.list.Position.Offset
+				p.showDiscussion(a, post)
 			}
 			return
 		}
+		if comments || post.title.Clicked(gtx) || post.avatar.Clicked(gtx) {
+			p.actionPost = nil
+			p.openChannel(a, post, comments)
+			return
+		}
+	}
+}
+
+func (p *newsPage) openChannel(a *App, post *newsPost, comments bool) {
+	p.panelOpen = false
+	a.closeComments()
+	message := post.messages[0]
+	if comments {
+		message = *post.discussion()
+	}
+	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: message.Key.MessageID})
+	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
+	if a.returnBack == nil {
+		a.returnBack = button.Text()
+	}
+	if comments {
+		a.openComments(message)
 	}
 }
 
@@ -285,7 +323,58 @@ func (p *newsPage) updateSearch(gtx layout.Context) bool {
 	return true
 }
 
+func (p *newsPage) showDiscussion(a *App, post *newsPost) {
+	p.sidePost = post
+	if post == nil || post.discussion() == nil {
+		a.closeComments()
+		return
+	}
+	a.openDiscussion(*post.discussion(), post.channel.ID, post.channel.Title, true)
+}
+
 func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
+	size := gtx.Constraints.Max
+	p.wide = size.X >= gtx.Dp(1000)
+	if !p.wide && p.panelOpen {
+		post := p.sidePost
+		p.panelOpen = false
+		if post != nil && post.discussion() != nil {
+			p.openChannel(a, post, true)
+			return a.layoutComments(gtx, a.catalog())
+		}
+	}
+	p.panelMotion.Duration = token.DurationMedium2
+	progress := p.panelMotion.AnimateFor(gtx, wdk.AnimationMenu, boolFloat(p.panelOpen))
+	width := min(gtx.Dp(420), max(0, size.X-gtx.Dp(680)))
+	shown := int(float32(width)*progress + .5)
+	area := image.Rect(0, 0, size.X-shown, size.Y)
+	c := clip.Rect(area).Push(gtx.Ops)
+	inRect(gtx, area, func(gtx layout.Context) layout.Dimensions { return p.layoutFeed(gtx, a) })
+	c.Pop()
+	if shown > 0 {
+		area = image.Rect(size.X-shown, 0, size.X, size.Y)
+		defer clip.Rect(area).Push(gtx.Ops).Pop()
+		inRect(gtx, image.Rect(area.Min.X, 0, area.Min.X+width, size.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
+			if a.thread != nil && a.thread.news {
+				return a.layoutComments(gtx, a.catalog())
+			}
+			navigationButton(gtx, &p.panelClose, iconClose, a.catalog().T("audio.close"))
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, a.catalog().T("news.no_discussion"), token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 1)
+			})
+		})
+	} else if !p.panelOpen {
+		p.sidePost = nil
+		if a.thread != nil && a.thread.news {
+			a.closeComments()
+		}
+	}
+	return layout.Dimensions{Size: size}
+}
+
+func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
+	a.history.entityMenu.watch(gtx)
 	l, sc := a.catalog(), scheme(gtx)
 	size := gtx.Constraints.Max
 	fillRect(gtx, sc.SurfaceContainerLow, size)
@@ -313,6 +402,11 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return p.layoutList(gtx, a)
 		}))
+	v := p.currentList()
+	if len(v.posts) == 0 && (!v.loaded || v.result != nil) && (!p.searching || p.query != "") {
+		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return v.loader.Layout(gtx, l) })
+	}
+	a.history.entityMenuLayout(gtx, l)
 	p.layoutPostMenu(gtx, a)
 	if p.menuOpen || !p.menu.bounds.Empty() {
 		items := []infoMenuItem{{item: &p.searchItem, icon: iconSearch, text: l.T("nav.search")}, {item: &p.interestsItem, icon: iconFilter, text: l.T("news.interests")}}
@@ -330,13 +424,23 @@ func (p *newsPage) currentList() *newsList {
 
 func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	v := p.currentList()
+	if p.panelOpen && len(v.posts) == 0 {
+		p.followList = nil
+		if p.sidePost != nil {
+			p.showDiscussion(a, nil)
+		}
+	}
 	if p.searching && p.query == "" {
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	}
+	if len(v.posts) == 0 && (!v.loaded || v.result != nil) {
+		return layout.Dimensions{Size: gtx.Constraints.Max}
+	}
+	viewport := gtx.Constraints.Max.Y
 	v.list.Axis = layout.Vertical
 	w := min(gtx.Constraints.Max.X, gtx.Dp(680))
 	left := (gtx.Constraints.Max.X - w) / 2
-	gutter := gtx.Dp(50)
+	gutter := gtx.Dp(64)
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i < len(v.posts) {
@@ -346,8 +450,12 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 					gtx.Constraints.Max.X = gtx.Constraints.Min.X
 					return post.layout(gtx, a)
 				})
-				post.height = d.Size.Y
+				post.height = max(d.Size.Y, gtx.Dp(112))
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, post.height)}
+			}
+			// Leave enough trailing scroll range for even the last short post to reach the top.
+			if p.panelOpen {
+				gtx.Constraints.Min.Y = max(0, viewport-gtx.Dp(24))
 			}
 			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return v.footer(gtx, a.catalog(), p.tab, p.searching)
@@ -355,6 +463,16 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 		})
 	})
 	pos := v.list.Position
+	if p.panelOpen && len(v.posts) > 0 && (p.followList != v || p.followFirst != pos.First || p.followOffset != pos.Offset) {
+		i := min(pos.First, len(v.posts)-1)
+		if i+1 < len(v.posts) && pos.Offset >= v.posts[i].height {
+			i++
+		}
+		if candidate := v.posts[i]; candidate != p.sidePost {
+			p.showDiscussion(a, candidate)
+		}
+		p.followList, p.followFirst, p.followOffset = v, pos.First, pos.Offset
+	}
 	y := -pos.Offset
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	for i := pos.First; i < len(v.posts) && y < gtx.Constraints.Max.Y; i++ {
@@ -370,7 +488,7 @@ func (v *newsList) footer(gtx layout.Context, l localization.Catalog, tab model.
 	sc := scheme(gtx)
 	switch {
 	case v.result != nil || !v.loaded:
-		return label(gtx, l.T("history.loading"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+		return v.loader.Layout(gtx, l)
 	case v.err != nil:
 		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.T("news.error"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
@@ -397,7 +515,13 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 		gtx.Constraints.Min.X = w
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, p.channel.Title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)
+				gtx.Constraints.Min.X = 0
+				return p.title.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					semantic.Button.Add(gtx.Ops)
+					semantic.LabelOp(p.channel.Title).Add(gtx.Ops)
+					pointer.CursorPointer.Add(gtx.Ops)
+					return label(gtx, p.channel.Title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)
+				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return newsMetadata(gtx, p.messages[0], a.catalog())
@@ -410,7 +534,6 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 	size := d.Size
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(16)).Push(gtx.Ops).Pop()
 	fillRect(gtx, sc.Surface.Color, size)
-	p.row.Layout(gtx, d.Size, surfaceStyle{content: sc.Surface.OnColor, button: p.channel.Title}, nil)
 	call.Add(gtx.Ops)
 	return layout.Dimensions{Size: size}
 }
@@ -447,8 +570,7 @@ func newsMetadata(gtx layout.Context, m model.Message, l localization.Catalog) l
 }
 
 type newsMember struct {
-	row   *messageRow
-	cover spoiler
+	row *messageRow
 }
 
 func (p *newsPost) member(gtx layout.Context, m model.Message, l localization.Catalog) *newsMember {
@@ -458,7 +580,7 @@ func (p *newsPost) member(gtx layout.Context, m model.Message, l localization.Ca
 	member := p.members[m.Key.MessageID]
 	if member == nil {
 		member = &newsMember{row: newMessageRow(m, l, gtx.Now)}
-		member.row.openNewsPost = p.row.click.Click
+		member.row.news = true
 		p.members[m.Key.MessageID] = member
 	}
 	member.row.refreshDates(gtx, m, l)
@@ -497,7 +619,14 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 			} else if visual {
 				size := image.Pt(width, max(1, min(gtx.Dp(360), int(float64(width)*float64(max(1, m.Media.Height))/float64(max(1, m.Media.Width))))))
 				parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return member.tile(gtx, a, m, size) }))
-			} else if m.Media != nil || m.Text == "" {
+			} else if m.Media != nil {
+				parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if m.Kind == model.MessageRound {
+						return a.history.roundLayout(gtx, member.row, m, l, animate)
+					}
+					return a.history.fileLayout(gtx, member.row, m, l)
+				}))
+			} else if m.Text == "" {
 				parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, newsAttachment(m, l), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
 				}))
@@ -521,28 +650,29 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 }
 
 func (member *newsMember) tile(gtx layout.Context, a *App, m model.Message, size image.Point) layout.Dimensions {
-	if m.Kind == model.MessageSticker || m.Kind == model.MessageGIF || m.Kind == model.MessageVideo {
-		return a.history.mediaTile(gtx, member.row, m, size, false, a.catalog(), a.window.Motion.AnimationsEnabled())
-	}
-	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
-	if m.MediaSpoiler && !member.cover.shown {
-		semantic.LabelOp(a.catalog().T("format.spoiler")).Add(gtx.Ops)
-	}
-	return member.cover.Layout(gtx, m.MediaSpoiler, a.window.Motion.AnimationsEnabled(), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, scheme(gtx).SurfaceContainerHigh, size)
-		media := m.Media
-		if media != nil && m.Kind != model.MessagePhoto {
-			media = media.Thumbnail
-		}
-		if media != nil {
-			pic := model.Message{Key: m.Key, Kind: model.MessagePhoto, Media: media}
-			if im := a.history.media.StatusFit(pic, false, size, true).Frame; im != nil {
-				gtx.Constraints = layout.Exact(size)
-				widget.Image{Src: a.images.Op(im), Fit: widget.Cover}.Layout(gtx)
-			}
-		}
+	if m.Media == nil {
 		return layout.Dimensions{Size: size}
-	})
+	}
+	if m.Kind == model.MessageSticker {
+		target := &member.row.media
+		if m.Media.StickerSet != nil {
+			target = &member.row.sticker.click
+		}
+		if target.Clicked(gtx) {
+			a.news.preview = holdPreview{active: true, item: model.PickerItem{Media: m}}
+			gtx.Execute(op.InvalidateCmd{})
+		}
+	}
+	return a.history.mediaTile(gtx, member.row, m, size, m.Kind == model.MessagePhoto, a.catalog(), a.window.Motion.AnimationsEnabled())
+}
+
+func (p *newsPage) layoutPreview(gtx layout.Context, a *App) {
+	if !p.preview.active {
+		return
+	}
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &p.previewDismiss)
+	p.preview.Layout(gtx, a.history)
 }
 
 func newsAttachment(m model.Message, l localization.Catalog) string {

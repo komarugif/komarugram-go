@@ -119,6 +119,7 @@ func commentsNatural(gtx layout.Context, m model.Message, l localization.Catalog
 
 // commentsView is the discussion of a channel post, open over its channel.
 type commentsView struct {
+	news bool
 	// chat is the comments' chat and from the channel they are open over;
 	// title is the channel's, and count the comments the post counted.
 	chat  model.Chat
@@ -134,16 +135,19 @@ type commentsView struct {
 
 // openComments shows the comments to the channel post m.
 func (a *App) openComments(m model.Message) {
-	store, ok := a.store.(model.CommentsStore)
-	if !ok || a.comments == nil {
-		return
-	}
 	title := ""
 	if c, ok := a.selectedChat(); ok {
 		title = c.Title
 	}
+	a.openDiscussion(m, a.selected, title, false)
+}
+func (a *App) openDiscussion(m model.Message, from int64, title string, news bool) {
+	store, ok := a.store.(model.CommentsStore)
+	if !ok || a.comments == nil {
+		return
+	}
 	a.closeComments()
-	a.thread = &commentsView{chat: store.OpenComments(m), from: a.selected, title: title, count: m.Comments, back: button.Text()}
+	a.thread = &commentsView{chat: store.OpenComments(m), from: from, title: title, news: news, count: m.Comments, back: button.Text()}
 }
 
 // openTopic shows the topic of the forum, which is open.
@@ -215,6 +219,9 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	}
 	emptyTopic := t.topic && !history.LoadingOlder && history.Err == nil && len(history.Messages) == 0
 	head := chatHead{back: t.back, title: title, subtitle: t.title}
+	if t.news {
+		head.close = &a.news.panelClose
+	}
 	if t.topic {
 		head.title, head.subtitle = t.name, topicCount(history, l)
 	}

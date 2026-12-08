@@ -20,6 +20,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -437,6 +438,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	dims := r.media.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		// A press opens or plays it, as a button.
 		pointer.CursorPointer.Add(gtx.Ops)
+		if r.news && spoiler {
+			semantic.LabelOp(l.T("format.spoiler")).Add(gtx.Ops)
+		}
 		return draw(gtx)
 	})
 	if observe {

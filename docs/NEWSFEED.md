@@ -186,7 +186,7 @@ The sidebar and compact drawer share the News entry and its visibility
 setting. The expanded page centres a column of up to 680 dp. For You
 preserves the server order. Added pages backwards by date, channel and
 message ID. Both tabs retain their posts and scroll position while the
-window is open. Selecting a card opens its source channel at the post.
+window is open. Selecting the channel name or avatar opens the channel at the post.
 The channel header's Back button restores the feed.
 
 The toolbar switches between tabs and search. Its overflow menu opens
@@ -197,10 +197,16 @@ pills toggle immediately and save in order, even when the dialog closes.
 Under each channel name, cards show the view count followed by the local
 publication time. Earlier calendar days also show the date. The full page accepts scrolling, including the margins outside the centred
 cards. A rail to the left of each card follows its visible bottom edge. It
-holds the channel avatar and counts for comments, reactions and forwards.
-Short cards move excess actions into More. Comments open the discussion,
-reactions use the source channel's allowed emoji, and forwarding includes
-the whole album. GIFs and stickers use the chat playback and hover settings.
+anchors the channel avatar at the bottom, with comments, reactions and forwarding above it. The round controls are 54 dp across with 4 dp gaps.
+Short cards move excess actions into More. The reaction picker opens fully
+expanded. Forwarding includes the whole album. Photos open in the viewer,
+GIFs use the chat playback controls, and tapping a sticker opens its preview.
+
+At 1000 dp of available page width, comments open beside the feed. On
+scroll, the panel follows the post at the top. The final post can reach
+that position even if it is short. Click another post’s comment action
+to switch discussions, or the same action or the header close button to
+dismiss the panel. Narrow windows use the channel discussion page.
 Album members share a card. Load more and Retry
 act on the current tab. The feed index, read synchronization, membership
 actions and compact post layout remain future work.

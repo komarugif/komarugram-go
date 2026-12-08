@@ -2611,6 +2611,7 @@
 "nav.news" = "News";
 "news.for_you" = "For You";
 "news.reactions" = "Reactions";
+"news.no_discussion" = "This post has no discussion";
 "news.no_reactions" = "Reactions are disabled";
 "news.added" = "Added";
 "news.empty_for_you" = "No recommended posts yet.";

@@ -937,9 +937,19 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openPlaylist = a.openPlaylist
 	p.tileViewer = a.viewer
-	p.openPhoto = func(m model.Message) { a.viewer.Open(p.chat, m, p.viewerItems()) }
+	p.openPhoto = func(m model.Message) {
+		if a.section.kind == sectionNews && p == a.history {
+			items := []model.Message{m}
+			if album := a.news.currentList().albums[newsAlbum{m.Key.ChatID, m.GroupedID}]; album != nil {
+				items = album.messages
+			}
+			a.viewer.Open(m.Key.ChatID, m, items)
+			return
+		}
+		a.viewer.Open(p.chat, m, p.viewerItems())
+	}
 	p.openVideo = func(m model.Message, at time.Duration) {
-		if a.section.kind == sectionNews {
+		if a.section.kind == sectionNews && p == a.history {
 			a.viewer.OpenVideo(m.Key.ChatID, m, []model.Message{m}, at)
 			return
 		}
@@ -950,7 +960,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openStory = func(m model.Message) { a.viewer.OpenChatStories(p.chat, m, p.viewerItems()) }
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
 	p.openGIF = func(m model.Message) {
-		if a.section.kind == sectionNews {
+		if a.section.kind == sectionNews && p == a.history {
 			a.viewer.OpenGIF(m.Key.ChatID, m, []model.Message{m})
 			return
 		}
@@ -1505,6 +1515,8 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 		a.wallet.dismissOverlays()
 	}
 	if a.section.kind == sectionNews && sec.kind != sectionNews {
+		a.news.panelOpen = false
+		a.news.preview = holdPreview{}
 		a.news.menuOpen = false
 		a.news.actionPost = nil
 		a.news.actionMenu = contextMenu{}
@@ -1577,6 +1589,12 @@ func (a *App) selectedChat() (model.Chat, bool) {
 // open opens the chat picked in the chat list, at the message picked when a
 // search found one.
 func (a *App) open(pick chatPick) {
+	if a.section.kind == sectionNews {
+		a.news.panelOpen = false
+		if a.thread != nil && a.thread.news {
+			a.closeComments()
+		}
+	}
 	if pick.End {
 		a.closeComments()
 		if a.info != nil {
@@ -1706,7 +1724,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.comments.media)()
 	}
 	// The comments belong to the channel they were opened over.
-	if a.thread != nil && a.thread.from != a.selected {
+	if a.thread != nil && (a.thread.news && a.section.kind != sectionNews || !a.thread.news && a.thread.from != a.selected) {
 		a.closeComments()
 	}
 
@@ -1951,6 +1969,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
 		a.history.forwardDialog(overlayGtx, a.catalog())
 		a.news.interests.layout(overlayGtx, a)
+		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())

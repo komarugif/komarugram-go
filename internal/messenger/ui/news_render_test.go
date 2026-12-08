@@ -92,10 +92,17 @@ func TestRenderNews(t *testing.T) {
 	}
 	hidden := post.member(h.context(), post.messages[1], a.catalog())
 	click(a.catalog().T("format.spoiler"))
-	if !hidden.cover.shown || a.section.kind != sectionNews {
+	if !hidden.row.mediaRevealed || a.section.kind != sectionNews {
 		t.Fatal("media spoiler did not reveal in place")
 	}
 	h.render(strings.TrimSuffix(path, ".png")+"-revealed.png", draw)
+	hidden.row.media.Click()
+	frame()
+	if !a.viewer.open || a.viewer.chat != post.channel.ID || a.viewer.current != post.messages[1].Key.MessageID || a.section.kind != sectionNews {
+		t.Fatal("clicking the revealed album tile did not open the correct photo in place")
+	}
+	a.viewer.Close()
+	frame()
 	// Scroll with the pointer in the empty margin at the far right.
 	h.size.Y = 470
 	frame()
@@ -110,7 +117,7 @@ func TestRenderNews(t *testing.T) {
 	h.size.Y = 900
 	frame()
 	click(a.catalog().T("news.reactions"))
-	if p.actionPost != post || !p.reactionMenu || len(p.strip.shown) == 0 {
+	if p.actionPost != post || !p.reactionMenu || len(p.strip.shown) == 0 || !p.strip.expanded {
 		t.Fatal("reaction picker not open")
 	}
 	h.render(strings.TrimSuffix(path, ".png")+"-reactions.png", draw)
@@ -191,6 +198,25 @@ func TestRenderNews(t *testing.T) {
 				return !bytes.Equal(first, im.Pix)
 			})
 			h.render(base+"-"+name+".png", draw)
+			if m.Kind == model.MessageSticker {
+				target := &member.row.media
+				if m.Media.StickerSet != nil {
+					target = &member.row.sticker.click
+				}
+				target.Click()
+				frame()
+				if !p.preview.active || p.preview.item.Media.Key != m.Key || a.section.kind != sectionNews {
+					t.Fatal("sticker did not open its in-place preview")
+				}
+				h.render(base+"-sticker-preview.png", draw)
+				router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: layout.FPt(h.size.Div(2))})
+				frame()
+				router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: layout.FPt(h.size.Div(2))})
+				frame()
+				if p.preview.active {
+					t.Fatal("sticker preview did not dismiss")
+				}
+			}
 		})
 	}
 	p.currentList().list.ScrollTo(0)
@@ -207,7 +233,7 @@ func TestRenderNews(t *testing.T) {
 		t.Fatal("expected a scrolled feed")
 	}
 	post = v.posts[min(position.First+1, len(v.posts)-1)]
-	post.row.click.Click()
+	post.title.click.Click()
 	// Inspect the reveal before the history saves its first visible row.
 	// A post close to the end can have earlier posts on screen above it.
 	gtx := h.context()
@@ -306,6 +332,54 @@ func TestRenderNews(t *testing.T) {
 	if a.thread == nil || a.thread.from != post.channel.ID {
 		t.Fatalf("comment action did not open channel %d discussion: thread=%+v selected=%d visible=%d", post.channel.ID, a.thread, a.selected, post.visibleActions)
 	}
+	if a.section.kind != sectionNews || !p.panelOpen {
+		t.Fatal("wide layout left the feed")
+	}
+	h.render(base+"-comments.png", draw)
+	v = p.currentList()
+	if v.list.Position.Count < 2 || v.posts[1].discussion() == nil {
+		t.Fatal("expected two visible discussions")
+	}
+	another := v.posts[1]
+	another.comments.click.Click()
+	frame()
+	if !p.panelOpen || p.sidePost != another || a.thread == nil || a.thread.from != another.channel.ID {
+		t.Fatal("clicking another visible post failed to switch discussions")
+	}
+	post.comments.click.Click()
+	frame()
+	for i, candidate := range v.posts {
+		v.list.ScrollTo(i)
+		frame()
+		if p.sidePost != candidate {
+			t.Fatalf("comments skipped post %d", i)
+		}
+		if (candidate.discussion() != nil) != (a.thread != nil) {
+			t.Fatalf("wrong discussion availability for post %d", i)
+		}
+	}
+	v.list.ScrollTo(0)
+	frame()
+	click(a.catalog().T("audio.close"))
+	frame()
+	if p.panelOpen || a.thread != nil {
+		t.Fatal("header did not close the panel")
+	}
+	post.comments.click.Click()
+	frame()
+	post.comments.click.Click()
+	frame()
+	if p.panelOpen || a.thread != nil {
+		t.Fatal("repeat click did not close the panel")
+	}
+	post.comments.click.Click()
+	frame()
+	h.size = image.Pt(520, 760)
+	frame()
+	if a.section.kind == sectionNews || a.thread == nil || a.thread.news || a.thread.from != post.channel.ID {
+		t.Fatal("narrow window did not preserve the open discussion")
+	}
+	h.render(base+"-comments-narrow.png", draw)
 
 }
 

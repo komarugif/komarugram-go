@@ -2722,6 +2722,7 @@
 "nav.news" = "Новости";
 "news.for_you" = "Для вас";
 "news.reactions" = "Реакции";
+"news.no_discussion" = "У этого поста нет обсуждения";
 "news.no_reactions" = "Реакции отключены";
 "news.added" = "Подписки";
 "news.empty_for_you" = "Рекомендованных публикаций пока нет.";

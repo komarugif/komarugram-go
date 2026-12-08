@@ -40,7 +40,7 @@ import (
 )
 
 type messageRow struct {
-	openNewsPost func()
+	news bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message
