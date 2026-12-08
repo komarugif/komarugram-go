@@ -339,6 +339,12 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		// frame stays on screen meanwhile.
 		grown = (!e.animated || animatedSticker) && (box.X > e.box.X || box.Y > e.box.Y || cover && !e.cover)
 		restart = e.expired || grown && (e.frame != nil || e.err != nil)
+		if grown && msg.Kind == model.MessagePhoto {
+			// A single photo and an album tile may share a cache entry.
+			// Keep both size requests when upgrading from fit to cover.
+			box = image.Pt(max(box.X, e.box.X), max(box.Y, e.box.Y))
+			cover = cover || e.cover
+		}
 		e.mu.Unlock()
 	}
 	if e == nil || restart {
@@ -398,6 +404,12 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 	hold := m.paused || m.holding || m.stopped[key]
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// The old frame remains drawable while a larger photo is decoding.
+	// Record that here, while holding the lock for the frame being returned:
+	// the decoder can finish before status inspects the entry again.
+	if msg.Kind == model.MessagePhoto && !e.animated && e.frame != nil && e.err == nil && !e.cancelled && (e.still == nil || grown && !restart) {
+		m.loadingSeen++
+	}
 	worker := m.clocked.Load() && e.worker
 	if worker {
 		m.takeWorkerFrame(e)

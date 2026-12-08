@@ -102,6 +102,24 @@ func TestVisibleMediaSurvivesIdleAndPressure(t *testing.T) {
 		t.Fatal("invisible LRU entry retained under pressure")
 	}
 }
+func TestPhotoSharedByFitAndCover(t *testing.T) {
+	m, source, msg := loadedManager(t)
+	full := m.entries[msg.Media.ID].box
+	first, _ := m.Frame(msg, false)
+	source.gate = make(chan struct{})
+	defer close(source.gate)
+	m.LoadingSeen()
+	tile := m.StatusFit(msg, false, full.Div(2), true)
+	if tile.Frame != first || tile.Loading || m.LoadingSeen() == 0 {
+		t.Fatal("the tile must keep showing the old frame while the snapshot waits for the new decode")
+	}
+	entry := m.entries[msg.Media.ID]
+	m.StatusFit(msg, false, full, false)
+	if m.entries[msg.Media.ID] != entry {
+		t.Fatal("the full-size view restarted the album tile's decode")
+	}
+}
+
 func TestAnimationStopsOffscreenWithoutDroppingFrame(t *testing.T) {
 	m, source, msg := loadedManager(t)
 	// The restarted load waits, so that the frame shown meanwhile is the
