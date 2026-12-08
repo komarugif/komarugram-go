@@ -36,7 +36,7 @@ type newsPost struct {
 
 	channel                                    model.Chat
 	messages                                   []model.Message
-	title                                      surface
+	title, indexRow                            surface
 	comments, react, forward, overflow, avatar surface
 	reactionsOpen                              bool
 	resize                                     heightTransition
@@ -51,7 +51,7 @@ type newsAlbum struct{ chat, group int64 }
 
 type newsList struct {
 	loader       loadingIndicator
-	list         scroll.List
+	list, index  scroll.List
 	revision     int
 	posts        []*newsPost
 	seen         map[model.MessageKey]bool
@@ -68,7 +68,7 @@ type newsPage struct {
 	settingsItem, settingsClose                  surface
 	switches                                     *toggle.Toggle[string]
 	follow, showReactionsUnder                   bool
-	wide, panelOpen                              bool
+	wide, panelOpen, indexShown                  bool
 	panelMotion                                  wdk.FloatTween
 	panelClose                                   surface
 	sidePost                                     *newsPost
@@ -551,6 +551,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	w := min(gtx.Constraints.Max.X, gtx.Dp(680))
 	left := (gtx.Constraints.Max.X - w) / 2
 	gutter := gtx.Dp(64)
+	first := v.list.Position.First
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i < len(v.posts) {
@@ -567,12 +568,18 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 			if p.panelOpen && p.follow {
 				gtx.Constraints.Min.Y = max(0, viewport-gtx.Dp(24))
 			}
+			if p.indexShown && len(v.posts) > 0 {
+				gtx.Constraints.Min.Y = max(gtx.Constraints.Min.Y, viewport-v.posts[len(v.posts)-1].height-gtx.Dp(24))
+			}
 			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return v.footer(gtx, a.catalog(), p.tab, p.searching)
 			})
 		})
 	})
 	pos := v.list.Position
+	if p.indexShown && first != pos.First {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if !p.searching && v.more && v.err == nil && v.result == nil && pos.First+pos.Count+2 >= len(v.posts) {
 		v.load(a.store.(model.NewsSource), p.tab, "", a.window.Invalidate)
 	}

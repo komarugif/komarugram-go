@@ -155,10 +155,11 @@ record to reconcile some joins and leaves. Android normalizes stale
    gallery, link and channel navigation behavior.
    [Android revalidation][android-reopen]
 
-   Compact mode is deferred beyond the initial implementation stages.
-   Two decisions remain open. It could be a manual toggle or activate
-   automatically when window space is limited. It could replace the expanded
-   view on the News page or occupy the chat list area as in Telegram Desktop.
+   The compact post index occupies the chat list column beside the expanded
+   feed. It shares the chat list’s width and draggable divider. Selecting a
+   row scrolls the main feed to the corresponding post in the current tab
+   or search results. The index collapses to channel avatars at the chat
+   list’s narrow width and hides when the main page needs that space.
    [Desktop section][desktop-section]
 4. **Keep availability, membership and optional surfaces explicit.**
    Read `news_feed` through the existing app-config path and react to
@@ -216,9 +217,8 @@ discussions, or the same action or the header close button to dismiss the
 panel. Narrow windows use the channel discussion page. Album members share a
 card. Both tabs use the history’s smooth scrolling and load the next page near
 the end. Failed loads offer Retry. Feed settings can also show the channel-
-style reaction chips under posts. Both switches default to off. The feed
-index, read synchronization, membership actions and compact post layout remain
-future work.
+style reaction chips under posts. Both switches default to off. Read synchronization and membership
+actions remain future work.
 
 To inspect the tabs, narrow layout, channel navigation, search and interests,
 run the following from the build environment in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).

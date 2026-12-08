@@ -199,6 +199,29 @@ func TestRenderNews(t *testing.T) {
 	waitFor(t, "added posts", frame, func() bool { return p.tab == model.NewsAdded && len(p.lists[p.tab].posts) > 0 })
 	base := strings.TrimSuffix(path, ".png")
 	h.render(base+"-added.png", draw)
+	added := p.currentList()
+	last := len(added.posts) - 1
+	targetPost := added.posts[last]
+	click(targetPost.channel.Title + " · " + targetPost.indexCaption(a.catalog()))
+	if a.section.kind != sectionNews || added.list.Position.First != last {
+		t.Fatalf("index click did not reveal the final post: got %d, want %d", added.list.Position.First, last)
+	}
+	h.render(base+"-index.png", draw)
+	// News and chats share the same splitter request, including its avatar-only width.
+	request := a.listRequest
+	a.listRequest = listNarrowWidth
+	frame()
+	click(added.posts[0].channel.Title + " · " + added.posts[0].indexCaption(a.catalog()))
+	if added.list.Position.First != 0 || !p.indexShown {
+		t.Fatal("collapsed index failed to navigate back to the first post")
+	}
+	h.size.X = h.context().Dp(pageMinWidth)
+	frame()
+	if p.indexShown || a.section.kind != sectionNews {
+		t.Fatal("index crowded the expanded feed on a narrow window")
+	}
+	a.listRequest, h.size.X = request, 1440
+	frame()
 	for i, post := range p.currentList().posts {
 		m := post.messages[0]
 		if m.Kind != model.MessageGIF && m.Kind != model.MessageSticker {
@@ -316,7 +339,7 @@ func TestRenderNews(t *testing.T) {
 	if a.section.kind != sectionNews || a.drawer.isOpen() {
 		t.Fatal("selecting News in the drawer did not open the feed and close the drawer")
 	}
-	h.size = image.Pt(1440, 900)
+	h.size = image.Pt(1920, 900)
 	frame()
 	menu := func() {
 		t.Helper()

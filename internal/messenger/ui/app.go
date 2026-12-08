@@ -1845,7 +1845,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 
 	var listAt image.Point
-	if a.section.showsChats() {
+	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)
+	a.news.indexShown = newsIndex
+	hasList := a.section.showsChats() || newsIndex
+	if hasList {
 		available := toDp(size.X - x)
 		width, narrow := listWidth(a.listRequest, available)
 		listPx := gtx.Dp(width)
@@ -1858,10 +1861,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		if a.compact {
 			top = gtx.Dp(compactBarHeight)
 			column(x, 0, listPx, top, func(gtx layout.Context) layout.Dimensions {
-				return a.layoutCompactBar(gtx, folders, chats, narrow)
+				return a.layoutCompactBar(gtx, folders, chats, narrow || newsIndex)
 			})
 		}
-		if a.frozen.Frozen() && !narrow {
+		if !newsIndex && a.frozen.Frozen() && !narrow {
 			bar := gtx.Dp(56)
 			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.frozen.layoutBar(gtx, a.catalog())
@@ -1877,6 +1880,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 		listAt = image.Pt(x, top)
 		column(x, top, listPx, size.Y-top, func(gtx layout.Context) layout.Dimensions {
+			if newsIndex {
+				return a.news.layoutIndex(gtx, a, narrow)
+			}
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
 		})
 		x += listPx
@@ -1890,7 +1896,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// Before the page, which shows the chat list's toast in this frame.
 	a.relayListToast()
 	pageTop := 0
-	if a.compact && !a.section.showsChats() {
+	if a.compact && !hasList {
 		// Without the chat list, the menu button gets a bar over the page.
 		pageTop = gtx.Dp(compactBarHeight)
 		column(x, 0, size.X-x, pageTop, func(gtx layout.Context) layout.Dimensions {
@@ -1913,7 +1919,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	})
 
 	// The splitter goes last so that it takes the pointer over the columns.
-	if a.section.showsChats() {
+	if hasList {
 		a.splitter.Layout(gtx, x, size.Y)
 	}
 	var menuBackdrop *blurBackdrop
