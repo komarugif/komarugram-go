@@ -31,6 +31,8 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+const newsColumnGap = 12 // dp between the columns of the news page
+
 type newsPost struct {
 	members      map[model.MessageID]*newsMember
 	indexPreview model.Preview
@@ -394,7 +396,7 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	p.panelMotion.Duration = token.DurationMedium2
 	progress := p.panelMotion.AnimateFor(gtx, wdk.AnimationMenu, boolFloat(p.panelOpen))
-	gap := gtx.Dp(12)
+	gap := gtx.Dp(newsColumnGap)
 	width := min(gtx.Dp(680), max(0, (size.X-gap)/2))
 	shown := int(float32(width)*progress + .5)
 	margin := max(0, int(float32(size.X-2*width-gap)*progress/2+.5))
@@ -496,7 +498,9 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 						if p.searching {
 							return navigationButton(gtx, &p.closeSearch, iconClose, l.T("chat_search.close"))
 						}
-						return navigationButton(gtx, &p.more, iconMore, l.T("nav.more"))
+						return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return navigationButton(gtx, &p.more, iconMore, l.T("nav.more"))
+						})
 					}))
 			})
 			return layout.Dimensions{Size: image.Pt(size.X, header.Y)}

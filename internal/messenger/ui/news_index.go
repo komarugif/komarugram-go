@@ -7,7 +7,11 @@ import (
 	"strings"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
+	"gioui.org/font"
 	"gioui.org/layout"
+	"gioui.org/text"
+	"golang.org/x/image/math/fixed"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -97,14 +101,48 @@ func (post *newsPost) layoutIndexPreview(gtx layout.Context, a *App, caption str
 	c := model.Chat{ID: post.channel.ID, Kind: model.KindChannel, Last: post.indexPreview}
 	post.indexLine.update(c, post.channel.Title, a.catalog(), previewEmojiPx(gtx))
 	sc := scheme(gtx)
-	return layout.Flex{}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			width := post.indexLine.layoutPrefix(gtx, a.chats.previews, sc.SurfaceVariant.OnColor, sc.Primary.Color, sc.Primary.Color)
-			return layout.Dimensions{Size: image.Pt(width, gtx.Dp(previewThumbSize))}
-		}),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, caption, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2)
-		}))
+	fg := sc.SurfaceVariant.OnColor
+	prefix := post.indexLine.layoutPrefix(gtx, a.chats.previews, fg, sc.Primary.Color, sc.Primary.Color)
+	if prefix == 0 {
+		return label(gtx, caption, token.TypestyleBodyMedium, fg, 2)
+	}
+
+	// Only the first line shares its width with the media prefix. Use the
+	// same shaper as the label so wrapping respects words and glyph clusters.
+	width := gtx.Constraints.Max.X
+	theme := wdk.GetMaterialTheme(gtx)
+	style := theme.Typescale[token.TypestyleBodyMedium]
+	room := max(0, width-prefix)
+	firstRunes := 0
+	if room > 0 {
+		theme.TextShaper.LayoutString(text.Parameters{
+			Font:    font.Font{Typeface: style.Font, Weight: style.Weight},
+			PxPerEm: fixed.I(gtx.Sp(style.Size)), MaxWidth: room, Locale: gtx.Locale,
+		}, caption)
+		for glyph, ok := theme.TextShaper.NextGlyph(); ok; glyph, ok = theme.TextShaper.NextGlyph() {
+			firstRunes += int(glyph.Runes)
+			if glyph.Flags&text.FlagLineBreak != 0 {
+				break
+			}
+		}
+	}
+	runes := []rune(caption)
+	first, rest := strings.TrimSpace(string(runes[:firstRunes])), strings.TrimSpace(string(runes[firstRunes:]))
+	line := gtx
+	line.Constraints.Min = image.Point{}
+	line.Constraints.Max.X = room
+	top := offset(line, image.Pt(prefix, 0), func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, first, token.TypestyleBodyMedium, fg, 1)
+	})
+	height := max(top.Size.Y, gtx.Dp(previewThumbSize))
+	if rest != "" {
+		y := max(height, gtx.Sp(style.LineHeight))
+		bottom := offset(gtx, image.Pt(0, y), func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, rest, token.TypestyleBodyMedium, fg, 1)
+		})
+		height = y + bottom.Size.Y
+	}
+	return layout.Dimensions{Size: image.Pt(width, height)}
 }
 
 func (post *newsPost) indexCaption(l localization.Catalog) string {

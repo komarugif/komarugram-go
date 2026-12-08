@@ -1852,11 +1852,14 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 
 	var listAt image.Point
-	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)
+	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
 	a.news.indexShown = newsIndex
 	hasList := a.section.showsChats() || newsIndex
 	if hasList {
 		available := toDp(size.X - x)
+		if newsIndex {
+			available -= newsColumnGap
+		}
 		width, narrow := listWidth(a.listRequest, available)
 		listPx := gtx.Dp(width)
 		if edge, ok := a.splitter.Update(gtx, x+listPx); ok {
@@ -1900,6 +1903,16 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		x += gtx.Dp(1)
 	}
 
+	splitterX := x
+	if newsIndex {
+		gap := gtx.Dp(newsColumnGap)
+		column(x, 0, gap, size.Y, func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.SurfaceContainerLow, gtx.Constraints.Max)
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		})
+		x += gap
+	}
+
 	// Before the page, which shows the chat list's toast in this frame.
 	a.relayListToast()
 	pageTop := 0
@@ -1919,7 +1932,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 
 	// The splitter goes last so that it takes the pointer over the columns.
 	if hasList {
-		a.splitter.Layout(gtx, x, size.Y)
+		a.splitter.Layout(gtx, splitterX, size.Y)
 	}
 	var menuBackdrop *blurBackdrop
 	if overlays.menus {
