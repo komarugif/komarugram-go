@@ -198,8 +198,8 @@ Under each channel name, cards show the view count followed by the local
 publication time. Earlier calendar days also show the date. The full page accepts scrolling, including the margins outside the centred
 cards. A rail to the left of each card follows its visible bottom edge. It
 anchors the channel avatar at the bottom, with comments, reactions and forwarding above it. The round controls are 54 dp across with 4 dp gaps.
-Short cards move excess actions into More. The reaction picker opens fully
-expanded. Forwarding includes the whole album. The viewer follows the photos,
+Short cards move excess actions into More. The reactions action toggles the channel-style reaction chips
+below that post. With always-visible chips enabled, the action does nothing. Forwarding includes the whole album. The viewer follows the photos,
 videos and GIFs in the active tab or search results, preserving feed and album
 order across channels. Near the end it loads the next feed page, including
 across pages containing only text. Moving between attachments also scrolls the

@@ -38,6 +38,7 @@ type newsPost struct {
 	messages                                   []model.Message
 	title                                      surface
 	comments, react, forward, overflow, avatar surface
+	reactionsOpen                              bool
 	height, visibleActions                     int
 	anchor                                     image.Point
 }
@@ -75,8 +76,6 @@ type newsPage struct {
 	preview                                      holdPreview
 	previewDismiss                               byte
 	actionPost                                   *newsPost
-	reactionMenu                                 bool
-	strip                                        reactionStrip
 	actionMenu                                   contextMenu
 	actionDismiss, actionPanel                   byte
 	reactionDone                                 chan newsReactionResult
@@ -206,8 +205,11 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	if p.settings.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
 		return
 	}
-	if p.actionPost != nil && p.updatePostMenu(gtx, a) {
-		return
+	if p.actionPost != nil {
+		if _, ok := gtx.Event(pointer.Filter{Target: &p.actionDismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape}); ok {
+			p.actionPost = nil
+			return
+		}
 	}
 	if p.menuOpen {
 		switch {
@@ -253,11 +255,13 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		post := v.posts[i]
 		if post.overflow.Clicked(gtx) {
 			p.actionPost = post
-			p.reactionMenu = false
 			return
 		}
 		if post.react.Clicked(gtx) {
-			p.showReactions(post)
+			p.actionPost = nil
+			if !p.showReactionsUnder {
+				post.reactionsOpen = !post.reactionsOpen
+			}
 			return
 		}
 		if post.forward.Clicked(gtx) {
@@ -754,10 +758,14 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.history.richText(gtx, member.row, l, animate) }))
 		}
 	}
-	if a.news.showReactionsUnder && len(p.messages[0].Reactions) > 0 {
+	if (a.news.showReactionsUnder || p.reactionsOpen) && len(p.messages[0].Reactions) > 0 {
 		m := p.messages[0]
 		row := p.member(gtx, m, l).row
 		parts = append(parts, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.history.reactions(gtx, row, m, animate) }))
+	} else if p.reactionsOpen && !a.news.showReactionsUnder {
+		parts = append(parts, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("news.no_reactions"), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 1)
+		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, parts...)
 }

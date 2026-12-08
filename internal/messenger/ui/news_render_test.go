@@ -131,13 +131,15 @@ func TestRenderNews(t *testing.T) {
 	vForYou.list.ScrollTo(0)
 	h.size.Y = 900
 	frame()
+	choiceEmoji := model.Reaction{Emoji: "👍", Count: 3}
+	post.messages[0].Reactions = []model.Reaction{choiceEmoji}
 	click(a.catalog().T("news.reactions"))
-	if p.actionPost != post || !p.reactionMenu || len(p.strip.shown) == 0 || !p.strip.expanded {
-		t.Fatal("reaction picker not open")
+	row := post.member(h.context(), post.messages[0], a.catalog()).row
+	if p.actionPost != nil || !post.reactionsOpen || len(row.chips) != 1 {
+		t.Fatal("reaction button did not expand the post's inline chips")
 	}
 	h.render(strings.TrimSuffix(path, ".png")+"-reactions.png", draw)
-	choiceEmoji := p.strip.shown[0]
-	click(choiceEmoji.Emoji)
+	row.reactions[0].click.Click()
 	waitFor(t, "chosen feed reaction", frame, func() bool {
 		for _, r := range post.messages[0].Reactions {
 			if r.Same(choiceEmoji) && r.Chosen {
@@ -146,6 +148,21 @@ func TestRenderNews(t *testing.T) {
 		}
 		return false
 	})
+	click(a.catalog().T("news.reactions"))
+	if post.reactionsOpen {
+		t.Fatal("second click left the reaction panel open")
+	}
+	if err := a.preferences.SetNewsOptions(true, false); err != nil {
+		t.Fatal(err)
+	}
+	frame()
+	click(a.catalog().T("news.reactions"))
+	if post.reactionsOpen || !p.showReactionsUnder || p.actionPost != nil {
+		t.Fatal("reaction button changed the always-visible panel")
+	}
+	if err := a.preferences.SetNewsOptions(false, false); err != nil {
+		t.Fatal(err)
+	}
 	click(a.catalog().T("menu.forward"))
 	if f := &a.history.forwarding; !f.modal.Shown() || f.from != post.channel.ID || len(f.ids) != len(post.messages) {
 		t.Fatal("forward picker lost the source album")

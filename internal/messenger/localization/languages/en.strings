@@ -2614,7 +2614,7 @@
 "news.show_reactions" = "Show reactions under posts";
 "news.follow_comments" = "Switch comments to the visible post";
 "news.no_discussion" = "This post has no discussion";
-"news.no_reactions" = "Reactions are disabled";
+"news.no_reactions" = "No reactions yet";
 "news.added" = "Added";
 "news.empty_for_you" = "No recommended posts yet.";
 "news.empty_added" = "No posts from your channels yet.";
