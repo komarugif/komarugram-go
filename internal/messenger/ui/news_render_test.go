@@ -103,6 +103,16 @@ func TestRenderNews(t *testing.T) {
 	}
 	a.viewer.Close()
 	frame()
+	a.history.activateRun(h.context(), hidden.row, model.TextRun{Action: "hashtag", Value: "#Байкал"})
+	waitFor(t, "hashtag search", frame, func() bool { return p.results.loaded })
+	if !p.searching || p.field.Text() != "#Байкал" || p.query != "#Байкал" || p.currentList() != &p.results {
+		t.Fatal("hashtag did not search the feed")
+	}
+	click(a.catalog().T("chat_search.close"))
+	if p.currentList().posts[0] != post {
+		t.Fatal("closing hashtag search lost the feed")
+	}
+
 	// Scroll with the pointer in the empty margin at the far right.
 	h.size.Y = 470
 	frame()
@@ -336,6 +346,10 @@ func TestRenderNews(t *testing.T) {
 		t.Fatal("wide layout left the feed")
 	}
 	h.render(base+"-comments.png", draw)
+	classic := a.comments.classic
+	a.comments.classic = func() bool { return true }
+	h.render(base+"-comments-classic.png", draw)
+	a.comments.classic = classic
 	v = p.currentList()
 	if v.list.Position.Count < 2 || v.posts[1].discussion() == nil {
 		t.Fatal("expected two visible discussions")
@@ -401,5 +415,40 @@ func TestNewsAlbumsAcrossPages(t *testing.T) {
 	v.appendBatch(second, model.NewsForYou)
 	if v.more {
 		t.Fatal("a repeated recommendation batch offered another page")
+	}
+}
+
+func TestNewsViewerUsesFeedOrderAcrossChannels(t *testing.T) {
+	h := newViewerHarness(t)
+	first, second, third := h.store.photos[4], h.store.photos[2], h.store.photos[0]
+	second.Key.ChatID = 2
+	second.Key.MessageID = first.Key.MessageID
+	var p newsPage
+	p.results.posts = []*newsPost{{messages: []model.Message{first}}, {messages: []model.Message{second, third}}}
+	p.searching = true
+	v := h.viewer
+	p.openMedia(v, first, -1)
+	h.frame()
+	items, _, exhausted, _, _ := v.snapshot()
+	if len(items) != 3 || exhausted != [2]bool{true, true} || items[0].Key != first.Key || items[1].Key != second.Key || items[2].Key != third.Key {
+		t.Fatal("viewer lost the result order or paged the channel")
+	}
+	v.next.Click()
+	h.frame()
+	if v.chat != second.Key.ChatID || items[v.currentIndex(items)].Key != second.Key {
+		t.Fatal("could not advance to the same message ID in another channel")
+	}
+	v.thumbState[first.Key].click.Click()
+	h.frame()
+	if v.chat != first.Key.ChatID || items[v.currentIndex(items)].Key != first.Key {
+		t.Fatal("thumbnail selected the wrong channel")
+	}
+}
+
+func TestNewsReplyIgnoresOtherChannelHistory(t *testing.T) {
+	p := chatPage{chat: 1, source: &lookupStore{}, messages: []model.Message{{Key: model.MessageKey{ChatID: 1, MessageID: 7}, Text: "Other channel"}}}
+	got, state, _ := p.referenced(2, 7)
+	if state != model.LookupFound || got.Key.ChatID != 2 || got.Key.MessageID != 7 {
+		t.Fatalf("reply resolved to %v", got.Key)
 	}
 }

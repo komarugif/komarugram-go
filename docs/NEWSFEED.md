@@ -191,19 +191,22 @@ The channel header's Back button restores the feed.
 
 The toolbar switches between tabs and search. Its overflow menu opens
 search or the Interests dialog. Search sends the trimmed query to For You
-after a pause in typing. Closing search restores the active feed. Interest
-pills toggle immediately and save in order, even when the dialog closes.
+after a pause in typing. Clicking a hashtag searches the feed immediately. Closing
+search restores the active feed. Interest pills toggle immediately and save in order, even when the dialog closes.
 
 Under each channel name, cards show the view count followed by the local
 publication time. Earlier calendar days also show the date. The full page accepts scrolling, including the margins outside the centred
 cards. A rail to the left of each card follows its visible bottom edge. It
 anchors the channel avatar at the bottom, with comments, reactions and forwarding above it. The round controls are 54 dp across with 4 dp gaps.
 Short cards move excess actions into More. The reaction picker opens fully
-expanded. Forwarding includes the whole album. Photos open in the viewer,
+expanded. Forwarding includes the whole album. The viewer follows the loaded
+photos, videos and GIFs in the active tab or search results, preserving feed
+and album order across channels. Reply previews resolve the parent by channel
+and message ID. Clicking a quote opens that parent in its channel. Inline
 GIFs use the chat playback controls, and tapping a sticker opens its preview.
 
-At 1000 dp of available page width, comments open beside the feed. On
-scroll, the panel follows the post at the top. The final post can reach
+At 1000 dp of available page width, comments open beside the feed. Each
+column gets half the available width, up to 680 dp. On scroll, the panel follows the post at the top. The final post can reach
 that position even if it is short. Click another post’s comment action
 to switch discussions, or the same action or the header close button to
 dismiss the panel. Narrow windows use the channel discussion page.

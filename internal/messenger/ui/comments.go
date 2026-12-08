@@ -202,6 +202,7 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	t := a.thread
 	h := a.comments
 	h.topic = t.topic
+	h.newsDiscussion = t.news
 	history := a.store.(model.ConversationStore).History(t.chat.ID)
 	// The first message is the post; the rest are the comments, of which
 	// a new one may have come since the post counted them. Telegram counts

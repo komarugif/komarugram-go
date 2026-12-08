@@ -13,6 +13,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/widget/button"
+	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -20,6 +21,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -259,6 +261,12 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 			}
 			return
 		}
+		for _, m := range post.messages {
+			if member := post.members[m.Key.MessageID]; member != nil && m.ReplyToMessageID != 0 && member.row.reply.Clicked(gtx) {
+				p.openChannelAt(a, post, m.ReplyToMessageID)
+				return
+			}
+		}
 		if comments || post.title.Clicked(gtx) || post.avatar.Clicked(gtx) {
 			p.actionPost = nil
 			p.openChannel(a, post, comments)
@@ -268,19 +276,23 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 }
 
 func (p *newsPage) openChannel(a *App, post *newsPost, comments bool) {
-	p.panelOpen = false
-	a.closeComments()
 	message := post.messages[0]
 	if comments {
 		message = *post.discussion()
 	}
-	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: message.Key.MessageID})
+	p.openChannelAt(a, post, message.Key.MessageID)
+	if comments {
+		a.openComments(message)
+	}
+}
+
+func (p *newsPage) openChannelAt(a *App, post *newsPost, id model.MessageID) {
+	p.panelOpen = false
+	a.closeComments()
+	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: id})
 	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
 	if a.returnBack == nil {
 		a.returnBack = button.Text()
-	}
-	if comments {
-		a.openComments(message)
 	}
 }
 
@@ -345,14 +357,18 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 	}
 	p.panelMotion.Duration = token.DurationMedium2
 	progress := p.panelMotion.AnimateFor(gtx, wdk.AnimationMenu, boolFloat(p.panelOpen))
-	width := min(gtx.Dp(420), max(0, size.X-gtx.Dp(680)))
+	width := min(gtx.Dp(680), size.X/2)
 	shown := int(float32(width)*progress + .5)
-	area := image.Rect(0, 0, size.X-shown, size.Y)
+	margin := int(float32(size.X-2*width)*progress/2 + .5)
+	if margin > 0 {
+		fillRect(gtx, scheme(gtx).SurfaceContainerLow, size)
+	}
+	area := image.Rect(margin, 0, size.X-margin-shown, size.Y)
 	c := clip.Rect(area).Push(gtx.Ops)
 	inRect(gtx, area, func(gtx layout.Context) layout.Dimensions { return p.layoutFeed(gtx, a) })
 	c.Pop()
 	if shown > 0 {
-		area = image.Rect(size.X-shown, 0, size.X, size.Y)
+		area = image.Rect(area.Max.X, 0, size.X-margin, size.Y)
 		defer clip.Rect(area).Push(gtx.Ops).Pop()
 		inRect(gtx, image.Rect(area.Min.X, 0, area.Min.X+width, size.Y), func(gtx layout.Context) layout.Dimensions {
 			fillRect(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
@@ -371,6 +387,42 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 		}
 	}
 	return layout.Dimensions{Size: size}
+}
+
+// newsPanelEdge joins the vertical divider to the header's bottom edge or
+// the classic composer's top edge. The exposed corner matches the feed.
+func newsPanelEdge(gtx layout.Context, rect image.Rectangle, top bool) {
+	if rect.Empty() {
+		return
+	}
+	defer op.Offset(rect.Min).Push(gtx.Ops).Pop()
+	size := rect.Size()
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	h := float32(size.Y)
+	point := func(x, y float32) f32.Point {
+		if !top {
+			y = h - y
+		}
+		return f32.Pt(x, y)
+	}
+	r := float32(min(gtx.Dp(8), size.X, size.Y))
+	sc := scheme(gtx)
+	var corner clip.Path
+	corner.Begin(gtx.Ops)
+	corner.MoveTo(point(0, 0))
+	corner.LineTo(point(r, 0))
+	corner.QuadTo(point(0, 0), point(0, r))
+	corner.Close()
+	paint.FillShape(gtx.Ops, sc.SurfaceContainerLow.AsNRGBA(), clip.Outline{Path: corner.End()}.Op())
+	line := float32(max(1, gtx.Dp(1)))
+	half := line / 2
+	var edge clip.Path
+	edge.Begin(gtx.Ops)
+	edge.MoveTo(point(float32(size.X), half))
+	edge.LineTo(point(r, half))
+	edge.QuadTo(point(half, half), point(half, r))
+	edge.LineTo(point(half, h))
+	paint.FillShape(gtx.Ops, sc.OutlineVariant.AsNRGBA(), clip.Stroke{Path: edge.End(), Width: line}.Op())
 }
 
 func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
@@ -413,6 +465,29 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 		layoutActionMenu(gtx, &p.menu, p.menuOpen, image.Pt((size.X+w)/2-gtx.Dp(8), gtx.Dp(48)), &p.dismiss, &p.panel, items, nil, 0, nil)
 	}
 	return layout.Dimensions{Size: size}
+}
+
+func (p *newsPage) searchTag(gtx layout.Context, tag string) {
+	p.searching = true
+	p.field.SingleLine, p.field.Submit = true, true
+	p.field.SetText(tag)
+	if p.query != tag {
+		p.results.reset()
+	}
+	p.query, p.due = tag, time.Time{}
+	gtx.Execute(key.FocusCmd{Tag: &p.field})
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+func (p *newsPage) openMedia(v *mediaViewer, m model.Message, at time.Duration) {
+	var messages []model.Message
+	for _, post := range p.currentList().posts {
+		messages = append(messages, post.messages...)
+	}
+	v.openList(m.Key.ChatID, m, mediaList{gallery: galleryNews, items: messages, ended: [2]bool{true, true}})
+	if m.Kind == model.MessageVideo {
+		v.autoplay, v.autoplayAt = m.Key.MessageID, at
+	}
 }
 
 func (p *newsPage) currentList() *newsList {
@@ -633,7 +708,9 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 			}
 		}
 		if m.ReplyToMessageID != 0 {
-			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.history.replyQuote(gtx, member.row, m, l, width) }))
+			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return a.history.replyQuote(gtx, member.row, m, l, width, p.channel.Title)
+			}))
 		}
 		if member.row.article != nil {
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

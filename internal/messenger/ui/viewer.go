@@ -107,8 +107,9 @@ type mediaViewer struct {
 	center  bool // scroll the strip to the current item on the next frame
 	// previous is the item shown before current, kept decoded so that
 	// going back is instant; since is when current was chosen.
-	previous model.MessageID
-	since    time.Time
+	previous                     model.MessageID
+	feedIndex, previousFeedIndex int // Positions in the ordered, multi-channel feed snapshot.
+	since                        time.Time
 
 	mu        sync.Mutex
 	session   int
@@ -155,8 +156,8 @@ type mediaViewer struct {
 	keys       struct{}
 	strip      layout.List
 	drag       stripDrag
-	thumbState map[model.MessageID]*viewerThumbState
-	targets    map[model.MessageID]model.Message
+	thumbState map[model.MessageKey]*viewerThumbState
+	targets    map[model.MessageKey]model.Message
 	// layingOut stays set when Layout panics, for recoverFrame.
 	layingOut bool
 	// play opens a video in the external player from a time, below 0 from
@@ -284,6 +285,7 @@ const (
 	// galleryBox is the files about to go in the box of files, read from the
 	// disk: all it holds comes with it, none of any chat (viewer_box.go).
 	galleryBox
+	galleryNews
 )
 
 // before reports whether the item of a goes before b's: by their ids, the
@@ -303,7 +305,7 @@ func (g viewerGallery) holds(m model.Message) bool {
 	if g == galleryGIFs {
 		return m.Kind == model.MessageGIF
 	}
-	if g == galleryBox {
+	if g == galleryBox || g == galleryNews {
 		return m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF
 	}
 	if g == galleryShared {
@@ -331,14 +333,14 @@ func (v *mediaViewer) pages(g viewerGallery) bool {
 		return v.chatStories != nil
 	case galleryShared:
 		return v.shared != nil
-	case galleryBox:
+	case galleryBox, galleryNews:
 		return false
 	}
 	return v.photos != nil
 }
 
 func newMediaViewer(source model.ConversationStore, images *imageOps, invalidate func()) *mediaViewer {
-	v := &mediaViewer{source: source, images: images, invalidate: invalidate, thumbState: map[model.MessageID]*viewerThumbState{}, backdropColor: viewerBackdrop, playErrs: make(chan error, 1)}
+	v := &mediaViewer{source: source, images: images, invalidate: invalidate, thumbState: map[model.MessageKey]*viewerThumbState{}, backdropColor: viewerBackdrop, playErrs: make(chan error, 1)}
 	v.video = newViewerVideo(invalidate)
 	v.photos, _ = source.(model.PhotoGallery)
 	v.gifs, _ = source.(model.GIFGallery)
@@ -395,7 +397,14 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 		v.sharedKind = list.shared
 		v.items = v.sharedOnly(mergeMedia(list.gallery, nil, list.items))
 		// Stories open before Telegram has told them: m is the one to show.
-		if m.Media != nil && !slices.ContainsFunc(v.items, func(o model.Message) bool { return o.Key.MessageID == m.Key.MessageID }) {
+		if list.gallery == galleryNews {
+			v.feedIndex = slices.IndexFunc(v.items, func(other model.Message) bool { return other.Key == m.Key })
+			if v.feedIndex < 0 {
+				v.feedIndex = len(v.items)
+				v.items = append(v.items, m)
+			}
+			v.previousFeedIndex = -1
+		} else if m.Media != nil && !slices.ContainsFunc(v.items, func(o model.Message) bool { return o.Key.MessageID == m.Key.MessageID }) {
 			v.items = append(v.items, m)
 			sort.Slice(v.items, func(i, j int) bool { return list.gallery.before(v.items[i].Key.MessageID, v.items[j].Key.MessageID) })
 		}
@@ -695,7 +704,7 @@ func (v *mediaViewer) thumbnailTarget(m model.Message) (model.Message, bool) {
 		return m, false
 	}
 	// Kept for the file it is of: a message's file may be replaced.
-	if t, ok := v.targets[m.Key.MessageID]; ok && t.Media.ID == m.Media.Thumbnail.ID {
+	if t, ok := v.targets[m.Key]; ok && t.Media.ID == m.Media.Thumbnail.ID {
 		return t, true
 	}
 	thumb := *m.Media.Thumbnail
@@ -706,14 +715,23 @@ func (v *mediaViewer) thumbnailTarget(m model.Message) (model.Message, bool) {
 	t := m.WithMedia(&thumb)
 	t.Kind = model.MessagePhoto
 	if v.targets == nil {
-		v.targets = map[model.MessageID]model.Message{}
+		v.targets = map[model.MessageKey]model.Message{}
 	}
-	v.targets[m.Key.MessageID] = t
+	v.targets[m.Key] = t
 	return t, true
 }
 
 // mergeMedia adds the media of gallery's kind to a sorted list, once each.
 func mergeMedia(gallery viewerGallery, items, add []model.Message) []model.Message {
+	if gallery == galleryNews {
+		// The feed list already deduplicates by MessageKey and orders album members.
+		for _, m := range add {
+			if gallery.holds(m) {
+				items = append(items, m)
+			}
+		}
+		return items
+	}
 	seen := make(map[model.MessageID]bool, len(items))
 	for _, m := range items {
 		seen[m.Key.MessageID] = true
@@ -821,13 +839,25 @@ func indexOf(items []model.Message, id model.MessageID) int {
 	return min(i, len(items)-1)
 }
 
+func (v *mediaViewer) currentIndex(items []model.Message) int {
+	if v.gallery == galleryNews {
+		return v.feedIndex
+	}
+	return indexOf(items, v.current)
+}
+
 // show makes item i current. center scrolls the strip to it, which a
 // click on the strip itself does not want.
 func (v *mediaViewer) show(items []model.Message, i int, center bool) {
-	if i >= 0 && i < len(items) && items[i].Key.MessageID != v.current {
+	if i >= 0 && i < len(items) && (items[i].Key.MessageID != v.current || v.gallery == galleryNews && i != v.feedIndex) {
 		// What plays stops with another item.
 		v.video.stop()
 		v.opening = viewerOpening{}
+		if v.gallery == galleryNews {
+			v.previousFeedIndex, v.feedIndex = v.feedIndex, i
+			v.chat = items[i].Key.ChatID
+			v.autoplay = 0
+		}
 		v.previous, v.current = v.current, items[i].Key.MessageID
 		v.since = time.Time{}
 		v.zoom.reset()
@@ -914,17 +944,17 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	// An enlarged picture spreads under the side zones, up to the window edges.
 	view := image.Rect(0, stage.Min.Y, size.X, stage.Max.Y)
-	i := indexOf(items, v.current)
+	i := v.currentIndex(items)
 	if !editing {
 		v.keyEvents(gtx, items, i, native(items[i]), stage.Size())
 		if !v.open {
 			return
 		}
-		i = indexOf(items, v.current)
+		i = v.currentIndex(items)
 		if v.opening.start.IsZero() {
 			v.zoomEvents(gtx, items, i, view, native(items[i]), fitScale(native(items[i]), stage.Size()))
 		}
-		i = indexOf(items, v.current)
+		i = v.currentIndex(items)
 	}
 	if v.prev.Clicked(gtx) {
 		v.show(items, i-1, true)
@@ -935,19 +965,20 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	// Thumbnail clicks are handled here, before anything is drawn, like the
 	// arrows: handled while laying out the strip, they would change the item
 	// after it was drawn, and nothing would draw it until the next input.
-	for id, st := range v.thumbState {
+	for key, st := range v.thumbState {
 		if st.click.Clicked(gtx) {
-			v.show(items, indexOf(items, id), false)
+			i := slices.IndexFunc(items, func(m model.Message) bool { return m.Key == key })
+			v.show(items, i, false)
 		}
 	}
 	v.updateKept(gtx)
-	v.updateShare(gtx, items[indexOf(items, v.current)], l)
+	v.updateShare(gtx, items[v.currentIndex(items)], l)
 	if !v.open {
 		return
 	}
-	v.updateGIF(gtx, items[indexOf(items, v.current)], l)
-	v.updateEditButton(gtx, items[indexOf(items, v.current)])
-	v.updateAvatar(gtx, items[indexOf(items, v.current)], l)
+	v.updateGIF(gtx, items[v.currentIndex(items)], l)
+	v.updateEditButton(gtx, items[v.currentIndex(items)])
+	v.updateAvatar(gtx, items[v.currentIndex(items)], l)
 	select {
 	case err := <-v.playErrs:
 		v.toast.Show(mediaErrorText(err))
@@ -956,12 +987,12 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if err := v.video.takeErr(); err != nil {
 		v.toast.Show(mediaErrorText(err))
 	}
-	if cur := items[indexOf(items, v.current)]; v.autoplay == cur.Key.MessageID {
+	if cur := items[v.currentIndex(items)]; v.autoplay == cur.Key.MessageID {
 		v.autoplay = 0
 		v.playVideo(gtx, cur, v.autoplayAt, l)
 	}
-	v.updateVideo(gtx, items[indexOf(items, v.current)], l)
-	if cur := items[indexOf(items, v.current)]; canKeep(cur) {
+	v.updateVideo(gtx, items[v.currentIndex(items)], l)
+	if cur := items[v.currentIndex(items)]; canKeep(cur) {
 		if v.save.Clicked(gtx) && v.canSave(cur) {
 			v.keepPhoto(cur, false, l)
 		}
@@ -970,7 +1001,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		}
 	}
 	if v.detach.Clicked(gtx) && v.popout != nil {
-		i := indexOf(items, v.current)
+		i := v.currentIndex(items)
 		v.mu.Lock()
 		list := mediaList{items: items, total: v.total, ended: v.ended, gallery: v.gallery, offset: v.offset, shared: v.sharedKind, rows: v.storyRows, loaded: v.storyLoaded, open: v.storyOpen}
 		v.mu.Unlock()
@@ -978,14 +1009,18 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		v.Close()
 		return
 	}
-	i = indexOf(items, v.current)
+	i = v.currentIndex(items)
 	if v.since.IsZero() {
 		v.since = gtx.Now
 	}
 	v.readStory(items[i])
 	// Keep decoded only what the arrows lead to and the way back.
 	var keep []string
-	for _, j := range []int{i, i - 1, i + 1, indexOf(items, v.previous)} {
+	previous := v.previousFeedIndex
+	if v.gallery != galleryNews {
+		previous = indexOf(items, v.previous)
+	}
+	for _, j := range []int{i, i - 1, i + 1, previous} {
 		if j >= 0 && j < len(items) {
 			if t, ok := v.viewerTarget(items[j]); ok {
 				keep = append(keep, t.Media.ID)
@@ -1159,7 +1194,7 @@ func (v *mediaViewer) keyEvents(gtx layout.Context, items []model.Message, i int
 		case "viewer.play_pause", "viewer.seek_back", "viewer.seek_forward", "viewer.mute":
 			v.videoKey(gtx, items[i], id)
 		}
-		i = indexOf(items, v.current)
+		i = v.currentIndex(items)
 	}
 }
 
@@ -1666,8 +1701,8 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 		return what
 	}
 	switch {
-	case v.gallery == galleryBox:
-		// What is about to go, whatever it is.
+	case v.gallery == galleryBox || v.gallery == galleryNews:
+		// Both lists can mix media kinds.
 		what = l.T("viewer.attachment")
 	case v.gallery == galleryPhotos && !v.alone && !v.isStory(m) && m.StoryOf == nil:
 		// The chat's photos and videos, one after the other.
@@ -1681,10 +1716,10 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 // variant returns m showing variant, with the original's blurred preview.
 // The copy is kept with the thumbnail state, so drawing does not allocate.
 func (v *mediaViewer) variant(m model.Message, variant *model.MessageMedia) model.Message {
-	st := v.thumbState[m.Key.MessageID]
+	st := v.thumbState[m.Key]
 	if st == nil {
 		st = &viewerThumbState{}
-		v.thumbState[m.Key.MessageID] = st
+		v.thumbState[m.Key] = st
 	}
 	if st.mid.Media == nil || st.mid.Media.ID != variant.ID {
 		copy := *variant
@@ -1699,10 +1734,10 @@ func (v *mediaViewer) variant(m model.Message, variant *model.MessageMedia) mode
 // thumb returns the message showing the variant of m that covers a square
 // thumbnail of side pixels, cached per item so that frames do not allocate.
 func (v *mediaViewer) thumb(m model.Message, side int) *model.Message {
-	st := v.thumbState[m.Key.MessageID]
+	st := v.thumbState[m.Key]
 	if st == nil {
 		st = &viewerThumbState{}
-		v.thumbState[m.Key.MessageID] = st
+		v.thumbState[m.Key] = st
 	}
 	if st.size != side || st.msg.Media == nil || st.of != m.Media.ID {
 		variant := *m.Media.Variant(side, side)
@@ -1737,10 +1772,10 @@ func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, cur
 			if target, ok := v.stripTarget(m); ok {
 				t = v.thumb(target, side)
 			}
-			st := v.thumbState[m.Key.MessageID]
+			st := v.thumbState[m.Key]
 			if st == nil {
 				st = &viewerThumbState{}
-				v.thumbState[m.Key.MessageID] = st
+				v.thumbState[m.Key] = st
 			}
 			return layout.Inset{Right: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

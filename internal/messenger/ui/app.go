@@ -937,20 +937,17 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openPlaylist = a.openPlaylist
 	p.tileViewer = a.viewer
+	p.searchNewsTag = a.news.searchTag
 	p.openPhoto = func(m model.Message) {
 		if a.section.kind == sectionNews && p == a.history {
-			items := []model.Message{m}
-			if album := a.news.currentList().albums[newsAlbum{m.Key.ChatID, m.GroupedID}]; album != nil {
-				items = album.messages
-			}
-			a.viewer.Open(m.Key.ChatID, m, items)
+			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
 		a.viewer.Open(p.chat, m, p.viewerItems())
 	}
 	p.openVideo = func(m model.Message, at time.Duration) {
 		if a.section.kind == sectionNews && p == a.history {
-			a.viewer.OpenVideo(m.Key.ChatID, m, []model.Message{m}, at)
+			a.news.openMedia(a.viewer, m, at)
 			return
 		}
 		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
@@ -961,7 +958,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
 	p.openGIF = func(m model.Message) {
 		if a.section.kind == sectionNews && p == a.history {
-			a.viewer.OpenGIF(m.Key.ChatID, m, []model.Message{m})
+			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())

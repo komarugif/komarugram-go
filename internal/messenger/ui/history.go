@@ -175,6 +175,8 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
+	searchNewsTag    func(layout.Context, string)
+	newsDiscussion   bool
 	gramTransferCard walletCardBackground
 	walletPrivate    func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
@@ -1170,6 +1172,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if p.composer != nil {
 		p.composer.Layout(gtx, c.ID, l, p, animate, composerBackdrop)
 		end = p.composer.top
+		if classic && p.newsDiscussion {
+			newsPanelEdge(gtx, image.Rect(0, end, size.X, size.Y), true)
+		}
 	}
 	p.jumpButtons(gtx, size, end, max(0, size.Y-top-bottom), history, l)
 	// Taken under the lock and told after it: a panic while it is held

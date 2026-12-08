@@ -146,10 +146,12 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		}
 		return label(gtx, status, token.TypestyleBodySmall, statusColor, 1)
 	})
-	offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
+	if head == nil || head.close == nil {
+		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
 
 	if selection != nil && head == nil {
 		hgtx := gtx
@@ -210,6 +212,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		selection.layoutChatSearch(headerGtx, header, l)
 	default:
 		headerCall.Add(gtx.Ops)
+	}
+	if head != nil && head.close != nil {
+		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 	}
 	if selection != nil && head == nil && selection.chat == c.ID {
 		selection.layoutChatMenu(gtx, l)
