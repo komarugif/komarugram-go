@@ -39,6 +39,7 @@ type newsPost struct {
 	title                                      surface
 	comments, react, forward, overflow, avatar surface
 	reactionsOpen                              bool
+	resize                                     heightTransition
 	height, visibleActions                     int
 	anchor                                     image.Point
 }
@@ -619,10 +620,7 @@ func (v *newsList) footer(gtx layout.Context, l localization.Catalog, tab model.
 
 func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 	sc := scheme(gtx)
-	rec := op.Record(gtx.Ops)
-	d := layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		w := gtx.Constraints.Max.X
-		gtx.Constraints.Min.X = w
+	return p.resize.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
@@ -638,14 +636,7 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 			}),
 			vspace(10),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.content(gtx, a) }))
-	})
-	call := rec.Stop()
-
-	size := d.Size
-	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(16)).Push(gtx.Ops).Pop()
-	fillRect(gtx, sc.Surface.Color, size)
-	call.Add(gtx.Ops)
-	return layout.Dimensions{Size: size}
+	}, 16)
 }
 
 // Telegram can attach discussion information to just one member of an album.

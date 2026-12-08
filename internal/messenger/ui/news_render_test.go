@@ -133,11 +133,23 @@ func TestRenderNews(t *testing.T) {
 	frame()
 	choiceEmoji := model.Reaction{Emoji: "👍", Count: 3}
 	post.messages[0].Reactions = []model.Reaction{choiceEmoji}
+	a.window.Motion.SetMode(powersave.ModeOn)
+	collapsed := post.height
 	click(a.catalog().T("news.reactions"))
 	row := post.member(h.context(), post.messages[0], a.catalog()).row
 	if p.actionPost != nil || !post.reactionsOpen || len(row.chips) != 1 {
 		t.Fatal("reaction button did not expand the post's inline chips")
 	}
+	expanded := post.resize.target
+	if expanded <= collapsed || post.height >= expanded {
+		t.Fatalf("opening reactions jumped to the final height: %d → %d → %d", collapsed, post.height, expanded)
+	}
+	h.now = h.now.Add(heightDuration / 6)
+	h.render(strings.TrimSuffix(path, ".png")+"-reactions-opening.png", draw)
+	if post.height <= collapsed || post.height >= expanded {
+		t.Fatalf("missing intermediate post height: %d", post.height)
+	}
+	h.now = h.now.Add(heightDuration)
 	h.render(strings.TrimSuffix(path, ".png")+"-reactions.png", draw)
 	row.reactions[0].click.Click()
 	waitFor(t, "chosen feed reaction", frame, func() bool {
@@ -149,8 +161,13 @@ func TestRenderNews(t *testing.T) {
 		return false
 	})
 	click(a.catalog().T("news.reactions"))
-	if post.reactionsOpen {
-		t.Fatal("second click left the reaction panel open")
+	if post.reactionsOpen || post.height <= collapsed || post.resize.target != collapsed {
+		t.Fatal("second click did not animate the panel closed")
+	}
+	a.window.Motion.SetMode(powersave.ModeOff)
+	frame()
+	if post.height != collapsed {
+		t.Fatal("reduced motion did not settle the post immediately")
 	}
 	if err := a.preferences.SetNewsOptions(true, false); err != nil {
 		t.Fatal(err)
