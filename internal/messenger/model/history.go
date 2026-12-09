@@ -188,6 +188,12 @@ type Message struct {
 	ReactionsListed bool `json:",omitempty"`
 	// Deleted marks a message Telegram deleted that the cache kept.
 	Deleted bool `json:",omitempty"`
+	// RecommendationID and RecommendationRank name the For You batch
+	// that recommended the message (feed.forYouFeed's
+	// recommendation_id) and its 1-based place among its items. Set
+	// only on feed posts, for the attribution feed events carry.
+	RecommendationID   int64 `json:",omitempty"`
+	RecommendationRank int   `json:",omitempty"`
 	// ReplyToTopID is the root of the thread a reply is in, when it
 	// replies to another reply there.
 	ReplyToTopID MessageID `json:",omitempty"`

@@ -95,3 +95,21 @@ type NewsRater interface {
 	ReleaseNewsDislike(uint64)
 	DropNewsDislike(uint64)
 }
+
+// The surfaces a feed event names, as Telegram for Android reports them:
+// the For You feed, the Added tab and a search over them.
+const (
+	NewsSurfaceFeed   = "feed"
+	NewsSurfaceAdded  = "added"
+	NewsSurfaceSearch = "search"
+)
+
+// NewsReporter batches the feed's interaction events for
+// messages.reportFeedEvents, as both official clients' account-scoped
+// outboxes do: what the user opened, forwarded and played of the feed,
+// each with the recommendation that showed the post riding on the
+// message. The client reports only what the user turned on in the News
+// settings.
+type NewsReporter interface {
+	ReportNewsEvent(m Message, action, kind, surface string)
+}

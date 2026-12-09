@@ -2620,6 +2620,7 @@
 "news.reactions" = "Reactions";
 "news.show_reactions" = "Show reactions under posts";
 "news.follow_comments" = "Switch comments to the visible post";
+"news.telemetry" = "Report feed events (telemetry)";
 "news.no_discussion" = "This post has no discussion";
 "news.no_reactions" = "No reactions yet";
 "news.added" = "Added";

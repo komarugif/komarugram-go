@@ -123,6 +123,7 @@ func (post *newsPost) layoutActions(gtx layout.Context, a *App, x, top int, rata
 
 func (p *newsPage) forwardPost(gtx layout.Context, a *App, post *newsPost) {
 	p.actionPost = nil
+	p.reportNewsEvent(a, post.messages[0], "forward", "")
 	a.history.openForwardFrom(gtx, post.channel.ID, post.messages, false)
 }
 
@@ -214,6 +215,27 @@ func (p *newsPage) finishRating(a *App) {
 		}
 		a.toast.Show(a.catalog().T("news.interesting_done"))
 	default:
+	}
+}
+
+// reportNewsEvent tells the feed's telemetry of an interaction with a
+// post, when the user turned the reporting on in the News settings: the
+// events are what tunes an algorithmic feed and helps authors promote
+// their posts. The recommendation that showed the post rides on the
+// message, and the surface names where the user acted.
+func (p *newsPage) reportNewsEvent(a *App, m model.Message, action, kind string) {
+	if !a.preferences.Global().NewsTelemetry {
+		return
+	}
+	surface := model.NewsSurfaceFeed
+	switch {
+	case p.searching:
+		surface = model.NewsSurfaceSearch
+	case p.tab == model.NewsAdded:
+		surface = model.NewsSurfaceAdded
+	}
+	if store, ok := a.store.(model.NewsReporter); ok {
+		store.ReportNewsEvent(m, action, kind, surface)
 	}
 }
 

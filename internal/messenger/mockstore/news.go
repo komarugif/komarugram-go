@@ -174,6 +174,10 @@ func (s *Store) DropNewsDislike(id uint64) {
 	s.ReleaseNewsDislike(id)
 }
 
+// ReportNewsEvent takes the demo's feed events: Telegram would be told in
+// batches by messages.reportFeedEvents.
+func (s *Store) ReportNewsEvent(m model.Message, action, kind, surface string) {}
+
 // ForwardMessages copies the selected messages and their media into a demo chat.
 func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
 	if err := ctx.Err(); err != nil {

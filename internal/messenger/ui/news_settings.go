@@ -21,8 +21,12 @@ func (p *newsPage) openSettings(a *App) {
 	if g.NewsFollow {
 		selected = append(selected, "news.follow_comments")
 	}
-	p.switches = toggle.NewToggle([]string{"news.show_reactions", "news.follow_comments"}, selected, func(values []string) {
-		if err := a.preferences.SetNewsOptions(slices.Contains(values, "news.show_reactions"), slices.Contains(values, "news.follow_comments")); err != nil {
+	if g.NewsTelemetry {
+		selected = append(selected, "news.telemetry")
+	}
+	keys := []string{"news.show_reactions", "news.follow_comments", "news.telemetry"}
+	p.switches = toggle.NewToggle(keys, selected, func(values []string) {
+		if err := a.preferences.SetNewsOptions(slices.Contains(values, "news.show_reactions"), slices.Contains(values, "news.follow_comments"), slices.Contains(values, "news.telemetry")); err != nil {
 			a.toast.Show(err.Error())
 		}
 	})

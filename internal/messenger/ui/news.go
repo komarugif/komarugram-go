@@ -369,6 +369,7 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 }
 
 func (p *newsPage) openChannel(a *App, post *newsPost, comments bool) {
+	p.reportNewsEvent(a, post.messages[0], "open_post", "")
 	message := post.messages[0]
 	if comments {
 		message = *post.discussion()
@@ -443,7 +444,7 @@ func (p *newsPage) showDiscussion(a *App, post *newsPost) {
 }
 
 func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
-	p.showReactionsUnder, p.follow = a.preferences.NewsOptions()
+	p.showReactionsUnder, p.follow, _ = a.preferences.NewsOptions()
 
 	size := gtx.Constraints.Max
 	p.wide = size.X >= gtx.Dp(1000)

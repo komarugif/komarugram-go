@@ -147,7 +147,8 @@ record to reconcile some joins and leaves. Android normalizes stale
   the entire ad within the reading area and checks for occlusion before
   reporting an impression. Android inserts new ads below the visible
   content during scrolling and counts an impression once half the ad is
-  visible.
+  visible. KomaruGram carries no ads in the feed: a deliberate choice,
+  not a gap.
   [Desktop placement][desktop-ads] · [Android placement][android-ads] ·
   [Android queue][android-ad-queue]
 
@@ -206,9 +207,10 @@ record to reconcile some joins and leaves. Android normalizes stale
    of unknown config values and Desktop's handling of access errors.
    Store News-only membership separately from ordinary subscription and
    confirm the returned channel state before changing dialog visibility.
-   The interests picker, feedback, ads and activity reports can each be
-   added after the list and membership contract are verified. Preserve
-   recommendation metadata in the model so later features can use it.
+   The interests picker, feedback and activity reports can each be added
+   after the list and membership contract are verified; ads are
+   deliberately left out. Preserve recommendation metadata in the model
+   so later features can use it.
    [KomaruGram app config][komaru-config] · [Desktop availability][desktop-api] ·
    [Android availability][android-access]
 
@@ -258,6 +260,17 @@ panel. Narrow windows use the channel discussion page. Album members share a
 card. Both tabs use the history’s smooth scrolling and load the next page near
 the end. Failed loads offer Retry. Feed settings can also show the channel-
 style reaction chips under posts. Both switches default to off.
+
+The feed's interaction events — `open_post` when a post opens its channel,
+`forward`, and `open_media` of a photo, a video or a GIF — are batched through
+`messages.reportFeedEvents` with the surface they acted on and the
+recommendation that showed the post: the id names the For You batch and the
+rank counts its recommendations, the interests marker apart, both riding on
+the message. The outbox lives in memory, waits a moment to batch, prunes what
+ages past an hour and sits out floods. It reports only what the News settings
+turn on: the switch is off by default — the ratings are feedback enough for
+most, and telemetry is the user's choice. Read metrics, `list_view`,
+`open_link` and `open_iv` are not reported.
 
 For You, without a search, ends the rail with **Interesting** and **Not
 interested** (`feed.likePost`, `feed.dislikePost`): the tuning of

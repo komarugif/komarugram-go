@@ -34,7 +34,9 @@ func TestNewsBatches(t *testing.T) {
 				}
 				return &tg.FeedForYouFeed{}, nil
 			}
-			return &tg.FeedForYouFeed{Chats: []tg.ChatClass{channel}, Items: []tg.FeedItemClass{&tg.FeedItemMessage{Message: post(7)}, &tg.FeedItemInterestCategories{}, &tg.FeedItemMessageGroup{Messages: []tg.MessageClass{post(3), post(4)}}}}, nil
+			page := &tg.FeedForYouFeed{Chats: []tg.ChatClass{channel}, Items: []tg.FeedItemClass{&tg.FeedItemMessage{Message: post(7)}, &tg.FeedItemInterestCategories{}, &tg.FeedItemMessageGroup{Messages: []tg.MessageClass{post(3), post(4)}}}}
+			page.SetRecommendationID(77)
+			return page, nil
 		case *tg.MessagesSendReactionRequest:
 			p, ok := req.Peer.(*tg.InputPeerChannel)
 			if !ok || p.ChannelID != 8 || req.MsgID != 7 || len(req.Reaction) != 1 {
@@ -66,6 +68,14 @@ func TestNewsBatches(t *testing.T) {
 	for i, want := range []model.MessageID{7, 3, 4} {
 		if batch.Messages[i].Key.MessageID != want {
 			t.Fatal("recommendation order changed")
+		}
+	}
+	// The recommendation id names the batch, and the ranks count its
+	// recommendations, the interests marker apart: the album's members
+	// share their group's rank.
+	for i, want := range []int{1, 2, 2} {
+		if batch.Messages[i].RecommendationID != 77 || batch.Messages[i].RecommendationRank != want {
+			t.Fatalf("recommendation attribution: %+v", batch.Messages[i])
 		}
 	}
 	postInfo := batch.Messages[0]
@@ -285,6 +295,68 @@ func TestNewsDislikeHold(t *testing.T) {
 	select {
 	case req := <-dislikes:
 		t.Fatalf("a released dislike told again: %+v", req)
+	default:
+	}
+}
+
+// The feed's interaction events wait for one batch, and carry the
+// recommendation that showed the post and the surface it acted on.
+func TestNewsEvents(t *testing.T) {
+	s := testStore(t)
+	s.newsEvents.delay = time.Millisecond
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	s.history.peers[id] = peerRecord{Kind: "channel", ID: 8, Hash: 88}
+	reports := make(chan []tg.InputFeedEvent, 4)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		req, ok := in.(*tg.MessagesReportFeedEventsRequest)
+		if !ok {
+			t.Fatalf("unexpected request %T", in)
+		}
+		reports <- req.Events
+		return &tg.BoolTrue{}, nil
+	})
+	post := model.Message{Key: model.MessageKey{ChatID: id, MessageID: 3}, RecommendationID: 5, RecommendationRank: 2}
+	s.ReportNewsEvent(post, "open_post", "", model.NewsSurfaceFeed)
+	s.ReportNewsEvent(post, "open_media", "photo", model.NewsSurfaceAdded)
+	var events []tg.InputFeedEvent
+	deadline := time.After(2 * time.Second)
+	for len(events) < 2 {
+		select {
+		case batch := <-reports:
+			events = append(events, batch...)
+		case <-deadline:
+			t.Fatal("the events were not told")
+		}
+	}
+	byAction := make(map[string]tg.InputFeedEvent)
+	for _, event := range events {
+		byAction[event.Action] = event
+	}
+	open := byAction["open_post"]
+	if open.MsgID != 3 || open.Surface != model.NewsSurfaceFeed {
+		t.Fatalf("open_post: %+v", open)
+	}
+	if rid, _ := open.GetRecommendationID(); rid != 5 {
+		t.Fatalf("recommendation id: %+v", open)
+	}
+	if rank, _ := open.GetRecommendationRank(); rank != 2 {
+		t.Fatalf("recommendation rank: %+v", open)
+	}
+	if _, ok := open.GetEventTime(); !ok {
+		t.Fatalf("no event time: %+v", open)
+	}
+	media := byAction["open_media"]
+	if kind, _ := media.GetKind(); kind != "photo" || media.Surface != model.NewsSurfaceAdded {
+		t.Fatalf("open_media: %+v", media)
+	}
+	if _, ok := open.GetRandomID(); !ok || open.RandomID == media.RandomID {
+		t.Fatalf("the events share a random id: %+v", events)
+	}
+	// The batch told, the queue is empty.
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case batch := <-reports:
+		t.Fatalf("a batch told again: %+v", batch)
 	default:
 	}
 }

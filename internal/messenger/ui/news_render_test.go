@@ -172,7 +172,7 @@ func TestRenderNews(t *testing.T) {
 	if post.height != collapsed {
 		t.Fatal("reduced motion did not settle the post immediately")
 	}
-	if err := a.preferences.SetNewsOptions(true, false); err != nil {
+	if err := a.preferences.SetNewsOptions(true, false, false); err != nil {
 		t.Fatal(err)
 	}
 	frame()
@@ -180,7 +180,7 @@ func TestRenderNews(t *testing.T) {
 	if post.reactionsOpen || !p.showReactionsUnder || p.actionPost != nil {
 		t.Fatal("reaction button changed the always-visible panel")
 	}
-	if err := a.preferences.SetNewsOptions(false, false); err != nil {
+	if err := a.preferences.SetNewsOptions(false, false, false); err != nil {
 		t.Fatal(err)
 	}
 	click(a.catalog().T("menu.forward"))

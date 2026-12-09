@@ -103,6 +103,7 @@ type Store struct {
 	newsAccess    string
 	newsRead      newsReadState
 	newsHeld      newsHeld
+	newsEvents    newsEvents
 	wallet        model.WalletConfig
 	folders       []model.Folder
 	chats         []model.Chat
@@ -140,6 +141,7 @@ func New(changed func()) *Store {
 	}
 	s := &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
 	s.newsRead.delay = readNewsDebounce
+	s.newsEvents.delay = newsEventFlush
 	return s
 }
 

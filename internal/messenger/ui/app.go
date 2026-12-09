@@ -942,6 +942,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.searchNewsTag = a.news.searchTag
 	p.openPhoto = func(m model.Message) {
 		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "photo")
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}
@@ -949,6 +950,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openVideo = func(m model.Message, at time.Duration) {
 		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "video")
 			a.news.openMedia(a.viewer, m, at)
 			return
 		}
@@ -960,6 +962,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
 	p.openGIF = func(m model.Message) {
 		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "gif")
 			a.news.openMedia(a.viewer, m, -1)
 			return
 		}

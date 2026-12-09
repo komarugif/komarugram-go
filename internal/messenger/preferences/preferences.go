@@ -68,8 +68,12 @@ const DefaultTrustedSite = "fragment.com"
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
-	NewsReactions      bool               `json:"news_reactions,omitempty"`
-	NewsFollow         bool               `json:"news_follow,omitempty"`
+	NewsReactions bool `json:"news_reactions,omitempty"`
+	NewsFollow    bool `json:"news_follow,omitempty"`
+	// NewsTelemetry turns the feed's interaction events on: the reports
+	// that tune an algorithmic feed and help authors promote their posts.
+	// Off: the ratings are the only feedback the feed gets.
+	NewsTelemetry      bool               `json:"news_telemetry,omitempty"`
 	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
 	Menus              Menus              `json:"menus,omitempty"`
 	Theme              Theme              `json:"theme"`
@@ -1412,14 +1416,14 @@ func (s *Store) SetComposerInput(manualFocus, pickerOnClick bool) error {
 	return s.change(func(g *Global) { g.ManualFocus, g.PickerOnClick = manualFocus, pickerOnClick })
 }
 
-func (s *Store) NewsOptions() (reactions, follow bool) {
+func (s *Store) NewsOptions() (reactions, follow, telemetry bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.global.NewsReactions, s.global.NewsFollow
+	return s.global.NewsReactions, s.global.NewsFollow, s.global.NewsTelemetry
 }
 
-func (s *Store) SetNewsOptions(reactions, follow bool) error {
-	return s.change(func(g *Global) { g.NewsReactions, g.NewsFollow = reactions, follow })
+func (s *Store) SetNewsOptions(reactions, follow, telemetry bool) error {
+	return s.change(func(g *Global) { g.NewsReactions, g.NewsFollow, g.NewsTelemetry = reactions, follow, telemetry })
 }
 
 // SetConfirmations chooses whether stickers and GIFs are sent only once

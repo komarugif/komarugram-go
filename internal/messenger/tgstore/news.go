@@ -52,6 +52,10 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	c.mu.Unlock()
 	var raw []tg.MessageClass
 	var peers *list
+	// The recommendation a For You page names, and its items' ranks: the
+	// attribution feed events carry. Empty on Added and search.
+	var recommendation int64
+	var ranks map[newsRank]int
 	const limit = 30
 	if tab == model.NewsAdded {
 		req := &tg.FeedGetFeedRequest{Limit: limit}
@@ -98,11 +102,27 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 			return batch, err
 		}
 		peers = s.peerList(page.Users, page.Chats)
+		// The answer's recommendation id names the batch, and the rank
+		// counts its recommendations, the interests marker apart. An
+		// album's members share their group's rank.
+		recommendation, _ = page.GetRecommendationID()
+		ranks = make(map[newsRank]int)
+		rank := 0
 		for _, item := range page.Items {
 			switch item := item.(type) {
 			case *tg.FeedItemMessage:
+				rank++
+				if m, ok := item.Message.(*tg.Message); ok {
+					ranks[newsRank{peerID(m.PeerID), model.MessageID(m.ID)}] = rank
+				}
 				raw = append(raw, item.Message)
 			case *tg.FeedItemMessageGroup:
+				rank++
+				for _, message := range item.Messages {
+					if m, ok := message.(*tg.Message); ok {
+						ranks[newsRank{peerID(m.PeerID), model.MessageID(m.ID)}] = rank
+					}
+				}
 				raw = append(raw, item.Messages...)
 			}
 		}
@@ -123,6 +143,12 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	c.apply.Unlock()
 	if err != nil {
 		return model.NewsBatch{}, err
+	}
+	if recommendation != 0 {
+		for i := range batch.Messages {
+			batch.Messages[i].RecommendationID = recommendation
+			batch.Messages[i].RecommendationRank = ranks[newsRank{batch.Messages[i].Key.ChatID, batch.Messages[i].Key.MessageID}]
+		}
 	}
 	batch.Channels = make(map[int64]model.Chat)
 	for _, m := range batch.Messages {
@@ -412,4 +438,10 @@ func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model
 	}
 	s.readOnInteract(m.Key.ChatID)
 	return next, nil
+}
+
+// newsRank names a message for the rank map, without the account.
+type newsRank struct {
+	chat int64
+	id   model.MessageID
 }
