@@ -102,6 +102,7 @@ type Store struct {
 	premium       model.Premium
 	newsAccess    string
 	newsRead      newsReadState
+	newsHeld      newsHeld
 	wallet        model.WalletConfig
 	folders       []model.Folder
 	chats         []model.Chat

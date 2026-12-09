@@ -1007,7 +1007,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
-	a.news.close()
+	a.news.close(a)
 	if a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
@@ -1368,7 +1368,7 @@ func (a *App) Update(gtx layout.Context) {
 		if a.newsAvailable() {
 			a.news.update(gtx, a)
 		} else {
-			a.news.close()
+			a.news.close(a)
 			a.news = newsPage{}
 			a.openSection(gtx, section{kind: sectionAll})
 		}

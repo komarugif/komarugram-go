@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -263,6 +264,96 @@ func (s *Store) applyReadFeed(u *tg.UpdateReadFeed) {
 	if moved {
 		s.changed()
 	}
+}
+
+// RateNewsPost tells Telegram the user found a recommended post
+// interesting or not: feed.likePost or feed.dislikePost, the tuning of
+// For You. The call answers Bool: no counter comes back, and the album's
+// caller names its lowest message id, the stable id of the post.
+func (s *Store) RateNewsPost(ctx context.Context, m model.Message, interesting bool) error {
+	ctx, api, done, err := s.folderLinkSession(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
+	c := s.history
+	c.mu.Lock()
+	peer, ok := c.peers[m.Key.ChatID]
+	c.mu.Unlock()
+	if !ok {
+		return errors.New("missing news channel")
+	}
+	var liked bool
+	if interesting {
+		liked, err = api.FeedLikePost(ctx, &tg.FeedLikePostRequest{Peer: peer.input(), MsgID: int(m.Key.MessageID)})
+	} else {
+		liked, err = api.FeedDislikePost(ctx, &tg.FeedDislikePostRequest{Peer: peer.input(), MsgID: int(m.Key.MessageID)})
+	}
+	if err == nil && !liked {
+		return errors.New("Telegram declined the post rating")
+	}
+	return err
+}
+
+// newsHeld queues Not interested answers Telegram has not heard yet, as
+// Telegram Desktop's events outbox holds a dislike while the post's
+// collapsed card can still undo it: the card owns the id.
+type newsHeld struct {
+	mu   sync.Mutex
+	next uint64
+	held map[uint64]model.Message
+}
+
+// HoldNewsDislike queues a Not interested answer without telling it.
+func (s *Store) HoldNewsDislike(m model.Message) uint64 {
+	h := &s.newsHeld
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.held == nil {
+		h.held = make(map[uint64]model.Message)
+	}
+	h.next++
+	h.held[h.next] = m
+	return h.next
+}
+
+// ReleaseNewsDislike tells the held Not interested answer, off the frame.
+// A send that fails is logged: the post left the list either way.
+func (s *Store) ReleaseNewsDislike(id uint64) {
+	h := &s.newsHeld
+	h.mu.Lock()
+	m, ok := h.held[id]
+	delete(h.held, id)
+	h.mu.Unlock()
+	if !ok {
+		return
+	}
+	s.goSend("news dislike", func(ctx context.Context, api *tg.Client) error {
+		c := s.history
+		c.mu.Lock()
+		peer, ok := c.peers[m.Key.ChatID]
+		c.mu.Unlock()
+		if !ok {
+			return nil
+		}
+		ok, err := api.FeedDislikePost(ctx, &tg.FeedDislikePostRequest{Peer: peer.input(), MsgID: int(m.Key.MessageID)})
+		if err == nil && !ok {
+			err = errors.New("Telegram declined the post rating")
+		}
+		if err != nil {
+			log.Printf("tgstore: news dislike: %v", err)
+		}
+		return err
+	})
+}
+
+// DropNewsDislike cancels a held Not interested answer: no request is
+// made, as Telegram Desktop's Undo drops it.
+func (s *Store) DropNewsDislike(id uint64) {
+	h := &s.newsHeld
+	h.mu.Lock()
+	delete(h.held, id)
+	h.mu.Unlock()
 }
 
 func (s *Store) NewsInterests(ctx context.Context) (model.NewsInterests, error) {

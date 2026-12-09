@@ -259,6 +259,16 @@ card. Both tabs use the history’s smooth scrolling and load the next page near
 the end. Failed loads offer Retry. Feed settings can also show the channel-
 style reaction chips under posts. Both switches default to off.
 
+For You, without a search, ends the rail with **Interesting** and **Not
+interested** (`feed.likePost`, `feed.dislikePost`): the tuning of
+recommendations, with no counter on the post. A liked post answers with a
+toast. A disliked one folds down to its channel and an **Undo** beside
+the title — the rail keeps the avatar, the actions go — as Telegram
+Desktop's hidden card does, and the answer is held in the store's queue:
+Undo drops it without a request, the card leaving the visible range
+releases it, and closing the page releases what is still held. An album
+is rated under its lowest message id.
+
 The Added tab is read like Android reads it: the newest message of the
 topmost visible row marks the feed read, one debounced `feed.readFeed`
 (500 ms) tells everything seen while it waited, and the position moves

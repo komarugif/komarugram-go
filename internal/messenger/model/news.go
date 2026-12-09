@@ -79,3 +79,19 @@ type NewsReactor interface {
 	ChatReactions(chat int64) ([]Reaction, int, bool)
 	ToggleNewsReaction(context.Context, Message, Reaction) ([]Reaction, error)
 }
+
+// NewsRater rates a recommended post for Telegram's tuning of the feed:
+// the Interesting / Not interested actions, no counter on the post. The
+// like is told at once; the dislike is held in a queue until the post's
+// collapsed card releases it or undoes it, as Telegram Desktop holds it
+// in its events outbox. An album is rated under its lowest message id,
+// the stable id of the post.
+type NewsRater interface {
+	RateNewsPost(context.Context, Message, bool) error
+	// HoldNewsDislike queues a Not interested and answers the id the
+	// card owns. ReleaseNewsDislike tells the held answer; DropNewsDislike
+	// cancels it, no request made.
+	HoldNewsDislike(Message) uint64
+	ReleaseNewsDislike(uint64)
+	DropNewsDislike(uint64)
+}

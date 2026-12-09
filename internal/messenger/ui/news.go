@@ -42,6 +42,10 @@ type newsPost struct {
 	messages                                   []model.Message
 	title, indexRow                            surface
 	comments, react, forward, overflow, avatar surface
+	like, dislike                              surface
+	undo                                       surface
+	collapsed                                  bool
+	held                                       uint64
 	reactionsOpen                              bool
 	resize                                     heightTransition
 	height, visibleActions                     int
@@ -86,6 +90,7 @@ type newsPage struct {
 	actionMenu                                   contextMenu
 	actionDismiss, actionPanel                   byte
 	reactionDone                                 chan newsReactionResult
+	ratingDone                                   chan error
 	tab                                          model.NewsTab
 	tabs                                         tabRow
 	lists                                        [2]newsList
@@ -106,10 +111,23 @@ func (a *App) newsAvailable() bool {
 	return ok && source.NewsAvailable()
 }
 
-func (p *newsPage) close() {
+func (p *newsPage) close(a *App) {
 	p.actionPost = nil
 	p.results.reset()
 	p.interests.stop()
+	// The cards are gone with the page: their held dislikes are told, as
+	// Telegram Desktop sends the held Not interested as the list goes.
+	store, _ := a.store.(model.NewsRater)
+	for _, list := range []*newsList{&p.lists[0], &p.lists[1], &p.results} {
+		for _, post := range list.posts {
+			if post.held != 0 {
+				if store != nil {
+					store.ReleaseNewsDislike(post.held)
+				}
+				post.held = 0
+			}
+		}
+	}
 	for i := range p.lists {
 		if cancel := p.lists[i].cancel; cancel != nil {
 			cancel()
@@ -184,6 +202,20 @@ func (v *newsList) appendBatch(b model.NewsBatch, tab model.NewsTab) {
 	v.offset = b.Next
 }
 
+// remove takes a post the user was not interested in out of the list at
+// once. Its messages stay seen, so a page that repeats them does not add
+// the post back.
+func (v *newsList) remove(post *newsPost) {
+	v.revision++
+	v.posts = slices.DeleteFunc(v.posts, func(p *newsPost) bool { return p == post })
+	if group := post.messages[0].GroupedID; group != 0 {
+		delete(v.albums, newsAlbum{chat: post.messages[0].Key.ChatID, group: group})
+	}
+	if v.indexActive == post {
+		v.indexActive = nil
+	}
+}
+
 func (v *newsList) poll(tab model.NewsTab) {
 	select {
 	case r := <-v.result:
@@ -209,6 +241,8 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	a.history.sourceEvents(a.catalog())
 	a.history.htmlEvents(a.catalog())
 	p.finishReaction(a)
+	p.finishRating(a)
+	p.releaseFoldedNews(gtx, a)
 	a.history.updateForward(a.catalog())
 	if p.settings.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
 		return
@@ -290,6 +324,21 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		}
 		if post.forward.Clicked(gtx) {
 			p.forwardPost(gtx, a, post)
+			return
+		}
+		if post.like.Clicked(gtx) {
+			p.actionPost = nil
+			p.rateNews(a, post)
+			return
+		}
+		if post.dislike.Clicked(gtx) {
+			p.actionPost = nil
+			p.collapseNews(a, post)
+			return
+		}
+		if post.undo.Clicked(gtx) {
+			p.actionPost = nil
+			p.expandNews(a, post)
 			return
 		}
 		discussion := post.discussion()
@@ -556,6 +605,13 @@ func (p *newsPage) currentList() *newsList {
 	return &p.lists[p.tab]
 }
 
+// ratable reports whether the feed shown offers the Interesting / Not
+// interested rating: For You without a search, as Telegram Desktop's
+// ratesRows and Telegram for Android's post menu do.
+func (p *newsPage) ratable() bool {
+	return !p.searching && p.tab == model.NewsForYou
+}
+
 func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	v := p.currentList()
 	if p.panelOpen && p.follow && len(v.posts) == 0 {
@@ -584,7 +640,13 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 					gtx.Constraints.Max.X = gtx.Constraints.Min.X
 					return post.layout(gtx, a)
 				})
-				post.height = max(d.Size.Y, gtx.Dp(112))
+				post.height = d.Size.Y
+				// The floor keeps the rail's room for a short expanded
+				// post; a collapsed card is its channel and its Undo,
+				// and the floor would leave the emptied space below it.
+				if !post.collapsed {
+					post.height = max(d.Size.Y, gtx.Dp(112))
+				}
 				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, post.height)}
 			}
 			// Leave enough trailing scroll range for even the last short post to reach the top.
@@ -621,7 +683,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	for i := pos.First; i < len(v.posts) && y < gtx.Constraints.Max.Y; i++ {
 		y += gtx.Dp(12)
 		post := v.posts[i]
-		post.layoutActions(gtx, a, left+gtx.Dp(12), y)
+		post.layoutActions(gtx, a, left+gtx.Dp(12), y, p.ratable())
 		y += post.height
 	}
 	return dims
@@ -651,6 +713,26 @@ func (v *newsList) footer(gtx layout.Context, l localization.Catalog, tab model.
 func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 	sc := scheme(gtx)
 	return p.resize.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+		// A post the user is not interested in folds down to its channel
+		// and an Undo beside the title, as Telegram Desktop's hidden
+		// card: the rail keeps the avatar, the actions go.
+		if p.collapsed {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return p.title.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						semantic.Button.Add(gtx.Ops)
+						semantic.LabelOp(p.channel.Title).Add(gtx.Ops)
+						pointer.CursorPointer.Add(gtx.Ops)
+						return label(gtx, p.channel.Title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)
+					})
+				}),
+				// The Undo hugs the card's right edge, where the title
+				// leaves it free.
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return textButton(gtx, &p.undo, a.catalog().T("news.undo"))
+				}),
+			)
+		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0

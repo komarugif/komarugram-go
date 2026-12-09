@@ -145,6 +145,35 @@ func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model
 	return model.ToggleReaction(m.Reactions, r, 1), nil
 }
 
+// RateNewsPost accepts the demo's ratings: Telegram would be told with
+// feed.likePost or feed.dislikePost.
+func (s *Store) RateNewsPost(ctx context.Context, m model.Message, interesting bool) error {
+	return ctx.Err()
+}
+
+// HoldNewsDislike queues the demo's Not interested answers, as the real
+// store does while the post's card can still undo it.
+func (s *Store) HoldNewsDislike(m model.Message) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.newsHeldNext++
+	if s.newsHeld == nil {
+		s.newsHeld = make(map[uint64]model.Message)
+	}
+	s.newsHeld[s.newsHeldNext] = m
+	return s.newsHeldNext
+}
+
+func (s *Store) ReleaseNewsDislike(id uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.newsHeld, id)
+}
+
+func (s *Store) DropNewsDislike(id uint64) {
+	s.ReleaseNewsDislike(id)
+}
+
 // ForwardMessages copies the selected messages and their media into a demo chat.
 func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
 	if err := ctx.Err(); err != nil {

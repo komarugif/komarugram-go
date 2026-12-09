@@ -200,3 +200,91 @@ func TestOlderNewsPosition(t *testing.T) {
 		}
 	}
 }
+
+// The ratings tune For You: feed.likePost and feed.dislikePost, their
+// answers only Bool. The album's lowest id names the post.
+func TestNewsRatings(t *testing.T) {
+	s := testStore(t)
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	s.history.peers[id] = peerRecord{Kind: "channel", ID: 8, Hash: 88}
+	rated := func(p tg.InputPeerClass) int64 {
+		switch p := p.(type) {
+		case *tg.InputPeerChannel:
+			return peerID(&tg.PeerChannel{ChannelID: p.ChannelID})
+		case *tg.InputPeerUser:
+			return peerID(&tg.PeerUser{UserID: p.UserID})
+		}
+		return 0
+	}
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		switch req := in.(type) {
+		case *tg.FeedLikePostRequest:
+			if req.MsgID != 3 || rated(req.Peer) != id {
+				t.Fatalf("like: %+v", req)
+			}
+			return &tg.BoolTrue{}, nil
+		case *tg.FeedDislikePostRequest:
+			if req.MsgID != 3 || rated(req.Peer) != id {
+				t.Fatalf("dislike: %+v", req)
+			}
+			return &tg.BoolFalse{}, nil
+		default:
+			t.Fatalf("unexpected request %T", req)
+			return nil, nil
+		}
+	})
+	post := model.Message{Key: model.MessageKey{ChatID: id, MessageID: 3}}
+	if err := s.RateNewsPost(t.Context(), post, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RateNewsPost(t.Context(), post, false); err == nil {
+		t.Fatal("a declined rating passed")
+	}
+}
+
+// A Not interested answer waits in the store's queue until its post card
+// releases it; an undo drops it without a request.
+func TestNewsDislikeHold(t *testing.T) {
+	s := testStore(t)
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	s.history.peers[id] = peerRecord{Kind: "channel", ID: 8, Hash: 88}
+	dislikes := make(chan *tg.FeedDislikePostRequest, 4)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		req, ok := in.(*tg.FeedDislikePostRequest)
+		if !ok {
+			t.Fatalf("unexpected request %T", in)
+		}
+		dislikes <- req
+		return &tg.BoolTrue{}, nil
+	})
+	post := model.Message{Key: model.MessageKey{ChatID: id, MessageID: 3}}
+	held, undone := s.HoldNewsDislike(post), s.HoldNewsDislike(post)
+	if held == undone {
+		t.Fatal("the held dislikes share an id")
+	}
+	s.DropNewsDislike(undone)
+	select {
+	case req := <-dislikes:
+		t.Fatalf("the undone dislike was told: %+v", req)
+	default:
+	}
+	s.ReleaseNewsDislike(held)
+	select {
+	case req := <-dislikes:
+		if req.MsgID != 3 {
+			t.Fatalf("wrong post told: %+v", req)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the released dislike was not told")
+	}
+	// Releasing what is no longer held tells nothing, and the undone
+	// answer stays dropped.
+	s.ReleaseNewsDislike(undone)
+	s.ReleaseNewsDislike(held + 100)
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case req := <-dislikes:
+		t.Fatalf("a released dislike told again: %+v", req)
+	default:
+	}
+}

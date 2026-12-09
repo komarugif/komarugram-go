@@ -1281,6 +1281,10 @@
 "news.add_channel" = "Add to News";
 "news.remove_channel" = "Remove from News";
 "news.remove_from_chats" = "Remove from Chats";
+"news.interesting" = "Interesting";
+"news.not_interested" = "Not interested";
+"news.interesting_done" = "You will see more posts like this.";
+"news.undo" = "Undo";
 "membership.join" = "Join Channel";
 "membership.join_group" = "Join Group";
 "membership.leave" = "Leave";

@@ -1339,6 +1339,10 @@
 "news.add_channel" = "Добавить в Новости";
 "news.remove_channel" = "Убрать из Новостей";
 "news.remove_from_chats" = "Убрать из Чатов";
+"news.interesting" = "Интересно";
+"news.not_interested" = "Не интересно";
+"news.interesting_done" = "Таких публикаций будет больше.";
+"news.undo" = "Отменить";
 "membership.join" = "Подписаться";
 "membership.join_group" = "Вступить в группу";
 "membership.leave" = "Выйти";

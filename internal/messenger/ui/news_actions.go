@@ -20,6 +20,8 @@ import (
 var (
 	iconNewsComment = wdk.RequireIconWidget(icons.CommunicationComment)
 	iconNewsReact   = wdk.RequireIconWidget(icons.ImageTagFaces)
+	iconNewsLike    = wdk.RequireIconWidget(icons.ActionThumbUp)
+	iconNewsDislike = wdk.RequireIconWidget(icons.ActionThumbDown)
 )
 
 type newsAction struct {
@@ -29,7 +31,11 @@ type newsAction struct {
 	count int
 }
 
-func (post *newsPost) actions(a *App) []newsAction {
+func (post *newsPost) actions(a *App, ratable bool) []newsAction {
+	// A collapsed card keeps the rail's avatar; its actions are gone.
+	if post.collapsed {
+		return nil
+	}
 	l := a.catalog()
 	var actions []newsAction
 	if m := post.discussion(); m != nil && a.comments != nil {
@@ -46,12 +52,20 @@ func (post *newsPost) actions(a *App) []newsAction {
 	if a.history.rightsForChat(post.channel.ID, post.messages).Forward {
 		actions = append(actions, newsAction{&post.forward, iconForward, l.T("menu.forward"), m.Forwards})
 	}
+	if ratable {
+		if _, ok := a.store.(model.NewsRater); ok {
+			actions = append(actions,
+				newsAction{&post.like, iconNewsLike, l.T("news.interesting"), -1},
+				newsAction{&post.dislike, iconNewsDislike, l.T("news.not_interested"), -1},
+			)
+		}
+	}
 	return actions
 }
 
 // Pin the rail to the visible bottom edge until its own card scrolls away.
-func (post *newsPost) layoutActions(gtx layout.Context, a *App, x, top int) {
-	actions := post.actions(a)
+func (post *newsPost) layoutActions(gtx layout.Context, a *App, x, top int, ratable bool) {
+	actions := post.actions(a, ratable)
 	avatar, step := gtx.Dp(54), gtx.Dp(54)+gtx.Dp(4)
 	slots := max(1, (min(post.height, gtx.Constraints.Max.Y)-avatar)/step)
 	visible := len(actions)
@@ -62,6 +76,11 @@ func (post *newsPost) layoutActions(gtx layout.Context, a *App, x, top int) {
 	post.visibleActions = visible
 	height := avatar + min(slots, len(actions))*step
 	y := max(top+height, min(top+post.height, gtx.Constraints.Max.Y)) - avatar
+	// A collapsed card carries nothing above the avatar: it sits at the
+	// card's top beside the title, not pinned to its bottom edge.
+	if post.collapsed {
+		y = top
+	}
 	// Wheel events over a control still reach the list underneath.
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
@@ -155,13 +174,91 @@ func (p *newsPage) layoutPostMenu(gtx layout.Context, a *App) {
 		return
 	}
 	var items []infoMenuItem
-	actions := post.actions(a)
+	actions := post.actions(a, p.ratable())
 	for _, act := range actions[min(post.visibleActions, len(actions)):] {
 		title := act.title
-		if act.item != &post.comments {
+		if act.item != &post.comments && act.count >= 0 {
 			title += " · " + shortCount(act.count)
 		}
 		items = append(items, infoMenuItem{item: act.item, icon: act.icon, text: title})
 	}
 	layoutActionMenu(gtx, &p.actionMenu, true, post.anchor, &p.actionDismiss, &p.actionPanel, items, nil, 0, nil)
+}
+
+// rateNews tells Telegram the user found a recommended post interesting.
+// A disliked post folds away instead, as Telegram Desktop's hidden card
+// does: the dislike waits in the store's queue until the card releases
+// or undoes it.
+func (p *newsPage) rateNews(a *App, post *newsPost) {
+	store, ok := a.store.(model.NewsRater)
+	if !ok || p.ratingDone != nil {
+		return
+	}
+	message := post.messages[0]
+	done := make(chan error, 1)
+	p.ratingDone = done
+	go func() {
+		finish := func(err error) { done <- err; a.window.Invalidate() }
+		defer crash.Recover("rate news", func(err *crash.Panic) { finish(err) })
+		finish(store.RateNewsPost(context.Background(), message, true))
+	}()
+}
+
+func (p *newsPage) finishRating(a *App) {
+	select {
+	case err := <-p.ratingDone:
+		p.ratingDone = nil
+		if err != nil {
+			a.toast.Show(err.Error())
+			return
+		}
+		a.toast.Show(a.catalog().T("news.interesting_done"))
+	default:
+	}
+}
+
+// collapseNews folds a post the user is not interested in down to its
+// channel and an Undo, holding the answer in the store's queue.
+func (p *newsPage) collapseNews(a *App, post *newsPost) {
+	if store, ok := a.store.(model.NewsRater); ok && post.held == 0 {
+		post.held = store.HoldNewsDislike(post.messages[0])
+	}
+	post.collapsed = true
+	post.reactionsOpen = false
+	if p.sidePost == post {
+		p.panelOpen = false
+	}
+}
+
+// expandNews undoes the dislike of a folded post: it comes back, and the
+// held answer is dropped without a request, as Telegram Desktop's Undo.
+func (p *newsPage) expandNews(a *App, post *newsPost) {
+	if post.held != 0 {
+		if store, ok := a.store.(model.NewsRater); ok {
+			store.DropNewsDislike(post.held)
+		}
+		post.held = 0
+	}
+	post.collapsed = false
+}
+
+// releaseFoldedNews sends the held dislikes of the posts that left the
+// visible range: their Undo is gone with them, and the cards go quietly.
+func (p *newsPage) releaseFoldedNews(gtx layout.Context, a *App) {
+	v := p.currentList()
+	count := v.list.Position.Count
+	if count <= 0 || !p.ratable() {
+		return
+	}
+	first := v.list.Position.First
+	for i := 0; i < len(v.posts); i++ {
+		if post := v.posts[i]; post.held != 0 && (i < first || i >= first+count) {
+			v.remove(post)
+			if store, ok := a.store.(model.NewsRater); ok {
+				store.ReleaseNewsDislike(post.held)
+			}
+			post.held = 0
+			i--
+		}
+	}
 }
