@@ -55,6 +55,14 @@ func demoEntities(text string, words [][2]string) []model.Entity {
 		switch e.Kind {
 		case "url":
 			e.URL = "https://telegram.org"
+			// A word that is an address itself opens that address;
+			// anything else the demo keeps on its own site.
+			if strings.Contains(pair[1], ".") {
+				e.URL = pair[1]
+				if !strings.Contains(e.URL, "://") {
+					e.URL = "https://" + e.URL
+				}
+			}
 		case model.EntityEmoji:
 			e.DocumentID = 1
 		}

@@ -2632,6 +2632,12 @@
 "news.search_hint" = "Search news";
 "news.search_empty" = "No posts found.";
 "news.interests" = "Interests";
+"news.site" = "Open the feed’s links in the panel beside it";
+"news.site_address" = "Address";
+"news.site_back" = "Back";
+"news.site_forward" = "Forward";
+"news.site_reload" = "Reload";
+"news.site_unavailable" = "The site cannot be opened in the panel.";
 "news.interests_empty" = "No topics are available yet.";
 "news.interests_load_error" = "Couldn't load interests.";
 "news.interests_save_error" = "Couldn't save your interests.";

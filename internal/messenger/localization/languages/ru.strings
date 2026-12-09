@@ -2743,6 +2743,12 @@
 "news.search_hint" = "Поиск по новостям";
 "news.search_empty" = "Публикации не найдены.";
 "news.interests" = "Интересы";
+"news.site" = "Открывать ссылки ленты в панели рядом с ней";
+"news.site_address" = "Адрес";
+"news.site_back" = "Назад";
+"news.site_forward" = "Вперёд";
+"news.site_reload" = "Обновить";
+"news.site_unavailable" = "Сайт не открывается в панели.";
 "news.interests_empty" = "Пока нет доступных тем.";
 "news.interests_load_error" = "Не удалось загрузить интересы.";
 "news.interests_save_error" = "Не удалось сохранить интересы.";

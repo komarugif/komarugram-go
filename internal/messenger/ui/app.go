@@ -63,6 +63,14 @@ type App struct {
 	// currentAccount is the ID of the account the window shows.
 	currentAccount func() string
 	store          model.Store
+	// nativeView is the window's own native window, the zero handle where
+	// the platform has none to give, and nativeCaption the height of the
+	// window's own frame over the content: what a web view hosted beside
+	// the news feed needs to be placed over the content. pageOrigin is
+	// where the page begins in the window, as the last frame laid it out.
+	nativeView    uintptr
+	nativeCaption int
+	pageOrigin    image.Point
 
 	windowFx windowEffects
 
@@ -974,6 +982,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
 	p.siteBrowser = a.siteBrowser
@@ -1736,6 +1745,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 		a.closeComments()
 	}
+	// A site the news feed hosts beside itself is shown only there: away
+	// from the feed it is hidden until the feed is back.
+	if a.section.kind != sectionNews {
+		a.news.hideSite()
+	}
 	// The comments belong to the channel they were opened over.
 	if a.thread != nil && !a.thread.news && a.thread.from != a.selected {
 		a.closeComments()
@@ -1941,6 +1955,14 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// The page is where files dragged over the window are dropped, when it
 	// is a chat that takes them.
 	a.drop.page, a.drop.area, a.drop.metric = nil, image.Rect(x, pageTop, size.X, size.Y), gtx.Metric
+	// The page begins below the audio bar when one plays, as withAudioBar
+	// lays it out: what the news feed places over the page, its site
+	// panel, is in the window's own coordinates.
+	audio := 0
+	if a.history != nil {
+		audio = a.history.audioBarSize(gtx)
+	}
+	a.pageOrigin = image.Pt(x, pageTop+audio)
 	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
 
 	// The splitter goes last so that it takes the pointer over the columns.
@@ -2170,6 +2192,18 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 		return a.folderBar.Layout(gtx, a.section, folders, chats, a.catalog())
 	})
 	return layout.Dimensions{Size: size}
+}
+
+// SetNativeView is told of the window's native window and the height of its
+// own frame over the content, for what the news feed hosts over its page:
+// a web view, placed in the client area of the window. The view is the zero
+// handle where the platform has none to give, or once the window is gone.
+func (a *App) SetNativeView(view uintptr, caption int) {
+	a.nativeView, a.nativeCaption = view, caption
+	if view == 0 {
+		// The window is gone: its hosted web view cannot stay in it.
+		a.news.closeSite()
+	}
 }
 
 // SetSuspended is called on the UI goroutine. A hidden window stops its

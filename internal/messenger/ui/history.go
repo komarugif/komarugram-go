@@ -492,12 +492,16 @@ type chatPage struct {
 	openWebApp func(gtx layout.Context, p *chatPage, req model.WebViewRequest, button string)
 	// openSite opens a page of a site this client opens in the browser its
 	// Mini Apps run in instead of the user's own; nil or false opens it
-	// externally. trustSite does the same and trusts the site from then
-	// on, as the dialog's checkbox asked. siteBrowser says whether there
-	// is a browser to open a site in at all, and gates the checkbox.
-	openSite    func(target string) bool
-	trustSite   func(target string) bool
-	siteBrowser func() bool
+	// externally. openNewsSite opens a page of a site beside the news feed
+	// instead, in the feed's own panel, when the feed is what is shown;
+	// nil or false opens it externally. trustSite does the same and trusts
+	// the site from then on, as the dialog's checkbox asked. siteBrowser
+	// says whether there is a browser to open a site in at all, and gates
+	// the checkbox.
+	openNewsSite func(target string) bool
+	openSite     func(target string) bool
+	trustSite    func(target string) bool
+	siteBrowser  func() bool
 	// linkSite is the dialog's checkbox: open this site in the Mini Apps
 	// browser from now on.
 	linkSite *checkbox.Checkboxes[string]
@@ -1794,6 +1798,9 @@ func (p *chatPage) askLink(raw string) {
 		return
 	}
 	if target, ok := safeURL(raw); ok {
+		if p.openNewsSite != nil && p.openNewsSite(target) {
+			return
+		}
 		if p.openSite != nil && p.openSite(target) {
 			return
 		}

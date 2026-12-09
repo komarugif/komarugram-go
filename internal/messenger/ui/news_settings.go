@@ -12,7 +12,13 @@ import (
 	"gioui.org/op/clip"
 )
 
+// newsSiteKey is the setting of the feed's own site panel: the only one
+// offered where the machine can host it.
+const newsSiteKey = "news.site"
+
 func (p *newsPage) openSettings(a *App) {
+	// The webview the site panel needs was looked for as the feed was
+	// first shown; the setting is offered where the machine can host it.
 	g := a.preferences.Global()
 	var selected []string
 	if g.NewsReactions {
@@ -25,9 +31,28 @@ func (p *newsPage) openSettings(a *App) {
 		selected = append(selected, "news.telemetry")
 	}
 	keys := []string{"news.show_reactions", "news.follow_comments", "news.telemetry"}
+	site := newsSiteSupported()
+	if site {
+		keys = append(keys, newsSiteKey)
+		if g.NewsBrowser {
+			selected = append(selected, newsSiteKey)
+		}
+	}
 	p.switches = toggle.NewToggle(keys, selected, func(values []string) {
 		if err := a.preferences.SetNewsOptions(slices.Contains(values, "news.show_reactions"), slices.Contains(values, "news.follow_comments"), slices.Contains(values, "news.telemetry")); err != nil {
 			a.toast.Show(err.Error())
+		}
+		if site {
+			on := slices.Contains(values, newsSiteKey)
+			if err := a.preferences.SetNewsBrowser(on); err != nil {
+				a.toast.Show(err.Error())
+			}
+			// Off closes the site the panel is showing: what is off was
+			// not to stay open either.
+			if !on && p.site != nil {
+				p.closeSite()
+				a.window.Invalidate()
+			}
 		}
 	})
 	p.settings.Open()

@@ -81,6 +81,8 @@ type newsPage struct {
 	panelMotion                                               wdk.FloatTween
 	panelClose                                                surface
 	sidePost                                                  *newsPost
+	site                                                      *siteView
+	runtimeSearched                                           bool
 	savedDiscussion                                           *commentsView
 	followList                                                *newsList
 	followFirst, followOffset                                 int
@@ -117,6 +119,7 @@ func (a *App) newsAvailable() bool {
 
 func (p *newsPage) close(a *App) {
 	p.actionPost = nil
+	p.closeSite()
 	p.results.reset()
 	p.interests.stop()
 	// The cards are gone with the page: their held dislikes are told, as
@@ -320,6 +323,7 @@ func (p *newsPage) refreshFeed() {
 }
 
 func (p *newsPage) update(gtx layout.Context, a *App) {
+	p.searchSiteRuntime()
 	p.hydrate(a)
 	if p.preview.active {
 		if _, ok := gtx.Event(pointer.Filter{Target: &p.previewDismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape}); ok {
@@ -329,6 +333,7 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	}
 	if p.panelClose.Clicked(gtx) {
 		p.panelOpen = false
+		p.closeSite()
 	}
 	a.history.sourceEvents(a.catalog())
 	a.history.htmlEvents(a.catalog())
@@ -450,6 +455,7 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		comments := discussion != nil && post.comments.Clicked(gtx)
 		if comments && p.wide {
 			p.actionPost = nil
+			p.closeSite()
 			if p.panelOpen && p.sidePost == post {
 				p.panelOpen = false
 			} else {
@@ -560,6 +566,7 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 	if !p.wide && p.panelOpen {
 		post := p.sidePost
 		p.panelOpen = false
+		p.closeSite()
 		if post != nil && post.discussion() != nil {
 			p.openChannel(a, post, true)
 			return a.layoutComments(gtx, a.catalog())
@@ -584,6 +591,9 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 		defer clip.Rect(area).Push(gtx.Ops).Pop()
 		inRect(gtx, image.Rect(area.Min.X, 0, area.Min.X+width, size.Y), func(gtx layout.Context) layout.Dimensions {
 			fillRect(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
+			if p.site != nil {
+				return p.layoutSite(gtx, a, area)
+			}
 			if p.panelOpen && p.sidePost != nil && p.sidePost.discussion() != nil && (a.thread == nil || !a.thread.news) {
 				p.showDiscussion(a, p.sidePost)
 			}
@@ -779,7 +789,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	if !p.searching && v.more && v.err == nil && v.result == nil && pos.First+pos.Count+2 >= len(v.posts) {
 		v.load(a.store.(model.NewsSource), p.tab, "", a.window.Invalidate)
 	}
-	if p.panelOpen && p.follow && len(v.posts) > 0 && (p.followList != v || p.followFirst != pos.First || p.followOffset != pos.Offset) {
+	if p.panelOpen && p.site == nil && p.follow && len(v.posts) > 0 && (p.followList != v || p.followFirst != pos.First || p.followOffset != pos.Offset) {
 		i := min(pos.First, len(v.posts)-1)
 		if i+1 < len(v.posts) && pos.Offset >= v.posts[i].height {
 			i++

@@ -8,6 +8,6 @@ import "context"
 
 func webView2DLLPath(exePath string) string { return "" }
 
-func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, telegram bool) (*Bridge, error) {
+func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, telegram bool, parent uintptr) (*Bridge, error) {
 	return nil, ErrNotBrowser
 }
