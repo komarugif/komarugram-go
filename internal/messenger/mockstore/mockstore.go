@@ -18,6 +18,7 @@ import (
 
 type Store struct {
 	newsInterests   []int
+	newsRead        model.NewsPosition
 	folderTags      bool
 	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as

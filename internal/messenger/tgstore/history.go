@@ -1750,6 +1750,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setUnread(peerID(u.Peer), u.StillUnreadCount, u.MaxID)
 		case *tg.UpdateReadChannelInbox:
 			s.setUnread(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.StillUnreadCount, u.MaxID)
+		case *tg.UpdateReadFeed:
+			s.applyReadFeed(u)
 		case *tg.UpdateReadHistoryOutbox:
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:

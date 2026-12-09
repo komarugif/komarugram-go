@@ -101,6 +101,7 @@ type Store struct {
 	freezeChecked time.Time
 	premium       model.Premium
 	newsAccess    string
+	newsRead      newsReadState
 	wallet        model.WalletConfig
 	folders       []model.Folder
 	chats         []model.Chat
@@ -136,7 +137,9 @@ func New(changed func()) *Store {
 	if changed == nil {
 		changed = func() {}
 	}
-	return &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
+	s := &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
+	s.newsRead.delay = readNewsDebounce
+	return s
 }
 
 func (s *Store) Me() model.Profile {

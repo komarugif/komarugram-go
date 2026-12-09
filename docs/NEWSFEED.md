@@ -243,7 +243,17 @@ discussions, or the same action or the header close button to dismiss the
 panel. Narrow windows use the channel discussion page. Album members share a
 card. Both tabs use the history’s smooth scrolling and load the next page near
 the end. Failed loads offer Retry. Feed settings can also show the channel-
-style reaction chips under posts. Both switches default to off. Read synchronization remains future work.
+style reaction chips under posts. Both switches default to off.
+
+The Added tab is read like Android reads it: the newest message of the
+topmost visible row marks the feed read, one debounced `feed.readFeed`
+(500 ms) tells everything seen while it waited, and the position moves
+forward only — kept distinct as confirmed and pending until Telegram
+answers. A page's `read_max_position` and `updateReadFeed` advance the
+confirmed frontier the same way, and the update's unread counts, its
+muted ones apart, badge the News entry in the sidebar and the drawer.
+The frontier lives in memory; the first Added page restores it. For You
+and search mark nothing read.
 
 When News is available, an unsubscribed broadcast channel offers **Join
 Channel** followed by **Add to News**. Adding it keeps the channel out of

@@ -6,9 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/gotd/td/tg"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 )
 
@@ -67,18 +70,23 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 		for _, message := range raw {
 			if m, ok := message.(*tg.Message); ok {
 				pos := model.NewsPosition{Date: m.Date, ChatID: peerID(m.PeerID), ID: model.MessageID(m.ID)}
-				if olderNewsPosition(pos, batch.Next) {
+				if pos.Older(batch.Next) {
 					batch.Next = pos
 				}
 			}
 		}
 		if pos, ok := page.GetMinPosition(); ok {
 			minimum := model.NewsPosition{Date: pos.Date, ChatID: peerID(pos.Peer), ID: model.MessageID(pos.ID)}
-			if olderNewsPosition(minimum, batch.Next) {
+			if minimum.Older(batch.Next) {
 				batch.Next = minimum
 			}
 		}
-		batch.More = len(raw) > 0 && olderNewsPosition(batch.Next, offset)
+		// The page tells where the feed is read, this session's read or
+		// another's: the frontier only moves forward.
+		if pos, ok := page.GetReadMaxPosition(); ok {
+			s.noteNewsRead(model.NewsPosition{Date: pos.Date, ChatID: peerID(pos.Peer), ID: model.MessageID(pos.ID)})
+		}
+		batch.More = len(raw) > 0 && batch.Next.Older(offset)
 	} else {
 		req := &tg.FeedGetForYouRequest{Limit: limit}
 		if query != "" {
@@ -125,19 +133,136 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	return batch, nil
 }
 
-// Telegram orders channel posts by date, bare channel ID and message ID.
-// chatPeer encodes larger channel IDs as smaller signed chat IDs.
-func olderNewsPosition(p, current model.NewsPosition) bool {
-	if p.ID <= 0 || p.Date <= 0 || p.ChatID == 0 {
-		return false
+// newsReadDebounce is how long the reads of the feed wait before one
+// feed.readFeed tells them all, as Telegram for Android's do.
+const readNewsDebounce = 500 * time.Millisecond
+
+// newsReadState is the Added feed's read frontier and unread counts,
+// guarded by its own mutex. confirmed is what Telegram has told or
+// accepted, pending the newest post the user has seen that it has not.
+// The state lives in memory: the first Added page restores the frontier
+// with its read_max_position.
+type newsReadState struct {
+	mu        sync.Mutex
+	delay     time.Duration // readNewsDebounce; the tests shorten it
+	confirmed model.NewsPosition
+	pending   model.NewsPosition
+	flush     *time.Timer
+	unread    int
+	muted     int
+}
+
+// ReadNewsFeed marks the Added feed read up to pos, the user having seen
+// it. The position only moves forward, and one debounced feed.readFeed
+// tells the newest of everything seen while it waited.
+func (s *Store) ReadNewsFeed(pos model.NewsPosition) {
+	r := &s.newsRead
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !pos.Newer(r.pending) && !pos.Newer(r.confirmed) {
+		return
 	}
-	if current.ID == 0 || p.Date != current.Date {
-		return current.ID == 0 || p.Date < current.Date
+	if pos.Newer(r.pending) {
+		r.pending = pos
 	}
-	if p.ChatID != current.ChatID {
-		return p.ChatID > current.ChatID
+	if r.flush == nil {
+		r.flush = time.AfterFunc(r.delay, s.sendNewsRead)
 	}
-	return p.ID < current.ID
+}
+
+// sendNewsRead tells Telegram the feed is read up to pending, and arms
+// itself again for what came in while the request was away. What failed
+// waits for the feed to be seen again.
+func (s *Store) sendNewsRead() {
+	r := &s.newsRead
+	r.mu.Lock()
+	pos, send := r.pending, false
+	if pos.Newer(r.confirmed) {
+		send = true
+	}
+	r.flush = nil
+	r.mu.Unlock()
+	if !send {
+		return
+	}
+	defer crash.Recover("news read", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ctx, api, done, err := s.folderLinkSession(ctx)
+	if err != nil {
+		return
+	}
+	defer done()
+	updates, err := api.FeedReadFeed(ctx, &tg.FeedReadFeedRequest{
+		FilterID:    0,
+		MaxPosition: tg.FeedPosition{Date: pos.Date, Peer: chatPeer(pos.ChatID), ID: int(pos.ID)},
+	})
+	r.mu.Lock()
+	if err == nil {
+		if pos.Newer(r.confirmed) {
+			r.confirmed = pos
+		}
+		// The response's updateReadFeed carries the real counts; zero is
+		// what the badge shows until then.
+		r.unread, r.muted = 0, 0
+	}
+	if r.pending.Newer(pos) && r.flush == nil {
+		r.flush = time.AfterFunc(r.delay, s.sendNewsRead)
+	}
+	r.mu.Unlock()
+	if err != nil {
+		return
+	}
+	_ = s.Handle(ctx, updates)
+	s.changed()
+}
+
+// NewsUnread is how many posts the Added feed holds unread, its muted ones
+// apart, by Telegram's last word.
+func (s *Store) NewsUnread() int {
+	r := &s.newsRead
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return max(r.unread-r.muted, 0)
+}
+
+// noteNewsRead takes a read position Telegram has told without being
+// asked: a page's read_max_position, read on another device. The frontier
+// only moves forward.
+func (s *Store) noteNewsRead(pos model.NewsPosition) {
+	r := &s.newsRead
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if pos.Newer(r.confirmed) {
+		r.confirmed = pos
+	}
+}
+
+// applyReadFeed keeps Telegram's word of the feed's read state: the
+// frontier moves forward only, and the counts replace what was known.
+func (s *Store) applyReadFeed(u *tg.UpdateReadFeed) {
+	r := &s.newsRead
+	pos := model.NewsPosition{
+		Date:   u.MaxPosition.Date,
+		ChatID: peerID(u.MaxPosition.Peer),
+		ID:     model.MessageID(u.MaxPosition.ID),
+	}
+	r.mu.Lock()
+	moved := pos.Newer(r.confirmed)
+	if moved {
+		r.confirmed = pos
+	}
+	if total, ok := u.GetUnreadCount(); ok {
+		r.unread, r.muted = total, 0
+		if muted, ok := u.GetUnreadMutedCount(); ok {
+			r.muted = muted
+		}
+		moved = true
+	}
+	r.mu.Unlock()
+	if moved {
+		s.changed()
+	}
 }
 
 func (s *Store) NewsInterests(ctx context.Context) (model.NewsInterests, error) {

@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
@@ -95,6 +96,89 @@ func TestNewsBatches(t *testing.T) {
 	}
 }
 
+// The Added feed's read frontier only moves forward: the debounced
+// feed.readFeed tells what the user saw, a page's read_max_position and
+// updateReadFeed advance it, and the unread counts follow the update.
+func TestNewsReadFeed(t *testing.T) {
+	s := testStore(t)
+	s.newsRead.delay = time.Millisecond
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	reads := make(chan *tg.FeedReadFeedRequest, 4)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		switch req := in.(type) {
+		case *tg.FeedReadFeedRequest:
+			reads <- req
+			update := &tg.UpdateReadFeed{MaxPosition: req.MaxPosition}
+			update.SetUnreadCount(7)
+			update.SetUnreadMutedCount(2)
+			return &tg.Updates{Updates: []tg.UpdateClass{update}}, nil
+		case *tg.FeedGetFeedRequest:
+			page := &tg.FeedFeedMessages{}
+			page.SetReadMaxPosition(tg.FeedPosition{Date: 111, Peer: &tg.PeerChannel{ChannelID: 8}, ID: 11})
+			return page, nil
+		default:
+			t.Fatalf("unexpected request %T", req)
+			return nil, nil
+		}
+	})
+	confirmed := func() model.NewsPosition {
+		r := &s.newsRead
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.confirmed
+	}
+	wait := func(want model.NewsPosition) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for confirmed() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("read frontier stayed at %+v, want %+v", confirmed(), want)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	older := model.NewsPosition{Date: 101, ChatID: id, ID: 1}
+	s.ReadNewsFeed(older)
+	wait(older)
+	select {
+	case req := <-reads:
+		if req.FilterID != 0 || req.MaxPosition.ID != 1 || req.MaxPosition.Date != 101 || peerID(req.MaxPosition.Peer) != id {
+			t.Fatalf("read the wrong position: %+v", req)
+		}
+	default:
+		t.Fatal("feed.readFeed was not sent")
+	}
+	// The same or an older sighting tells nothing again.
+	time.Sleep(20 * time.Millisecond)
+	select {
+	case req := <-reads:
+		t.Fatalf("repeat read told again: %+v", req)
+	default:
+	}
+	// A newer post is told, and its answer's updateReadFeed carries the
+	// unread counts the badge shows.
+	newer := model.NewsPosition{Date: 105, ChatID: id, ID: 5}
+	s.ReadNewsFeed(newer)
+	wait(newer)
+	if unread := s.NewsUnread(); unread != 5 {
+		t.Fatalf("unread after the server's counts: %d, want 5", unread)
+	}
+	// Telegram's word of an older position does not move the frontier back.
+	stale := &tg.UpdateReadFeed{MaxPosition: tg.FeedPosition{Date: 103, Peer: &tg.PeerChannel{ChannelID: 8}, ID: 3}}
+	stale.SetUnreadCount(7)
+	if err := s.Handle(t.Context(), &tg.Updates{Updates: []tg.UpdateClass{stale}}); err != nil {
+		t.Fatal(err)
+	}
+	if confirmed() != newer {
+		t.Fatalf("older updateReadFeed moved the frontier: %+v", confirmed())
+	}
+	// A page's read_max_position, read on another device, advances it.
+	if _, err := s.News(t.Context(), model.NewsAdded, model.NewsPosition{Date: 120, ChatID: id, ID: 20}); err != nil {
+		t.Fatal(err)
+	}
+	wait(model.NewsPosition{Date: 111, ChatID: id, ID: 11})
+}
+
 func TestOlderNewsPosition(t *testing.T) {
 	channel := peerID(&tg.PeerChannel{ChannelID: 8})
 	cursor := model.NewsPosition{Date: 100, ChatID: channel, ID: 11}
@@ -111,7 +195,7 @@ func TestOlderNewsPosition(t *testing.T) {
 		{"larger channel ID", model.NewsPosition{Date: 100, ChatID: channel - 1, ID: 10}, false},
 		{"earlier message", model.NewsPosition{Date: 100, ChatID: channel, ID: 10}, true},
 	} {
-		if got := olderNewsPosition(test.position, cursor); got != test.older {
+		if got := test.position.Older(cursor); got != test.older {
 			t.Errorf("%s: older = %v, want %v", test.name, got, test.older)
 		}
 	}

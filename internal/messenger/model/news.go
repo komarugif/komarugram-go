@@ -18,6 +18,28 @@ type NewsPosition struct {
 	ID     MessageID
 }
 
+// Older reports whether p is an older feed position than q. Telegram orders
+// channel posts by date, then bare channel ID (the smaller one first in
+// newest order), then message ID.
+func (p NewsPosition) Older(q NewsPosition) bool {
+	if p.ID <= 0 || p.Date <= 0 || p.ChatID == 0 {
+		return false
+	}
+	if q.ID == 0 || p.Date != q.Date {
+		return q.ID == 0 || p.Date < q.Date
+	}
+	if p.ChatID != q.ChatID {
+		return p.ChatID > q.ChatID
+	}
+	return p.ID < q.ID
+}
+
+// Newer reports whether p names a post and lies past q on the feed: the read
+// position only moves that way. A zero q is nothing read.
+func (p NewsPosition) Newer(q NewsPosition) bool {
+	return p.ID > 0 && p.Date > 0 && p.ChatID != 0 && (q.ID == 0 || q.Older(p))
+}
+
 type NewsBatch struct {
 	Messages []Message
 	Channels map[int64]Chat
@@ -43,6 +65,13 @@ type NewsSource interface {
 	SetNewsInterests(context.Context, []int) error
 	NewsAvailable() bool
 	News(context.Context, NewsTab, NewsPosition) (NewsBatch, error)
+	// ReadNewsFeed marks the Added feed read up to pos, which the user has
+	// just seen. Telling Telegram is debounced, and the position never
+	// moves back, so every call with the same or an older post is free.
+	ReadNewsFeed(NewsPosition)
+	// NewsUnread is how many posts the Added feed holds unread, its muted
+	// ones apart. Zero until Telegram tells a count.
+	NewsUnread() int
 }
 
 // NewsReactor can react to posts even when their channel history was never opened.

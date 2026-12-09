@@ -259,6 +259,22 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	if v.result == nil && (!v.loaded || v.next.Clicked(gtx)) {
 		v.load(a.store.(model.NewsSource), p.tab, p.query, a.window.Invalidate)
 	}
+	// The Added feed is read to the newest post it shows: the topmost
+	// row's newest message, as Android takes the newest message in the
+	// visible range. The store keeps the position and debounces the RPC.
+	if p.tab == model.NewsAdded && !p.searching && v.loaded && v.list.Position.Count > 0 {
+		if i := v.list.Position.First; i >= 0 && i < len(v.posts) {
+			var read model.NewsPosition
+			for _, m := range v.posts[i].messages {
+				if pos := (model.NewsPosition{Date: int(m.Date.Unix()), ChatID: m.Key.ChatID, ID: m.Key.MessageID}); pos.Newer(read) {
+					read = pos
+				}
+			}
+			if source, ok := a.store.(model.NewsSource); ok {
+				source.ReadNewsFeed(read)
+			}
+		}
+	}
 	for i := v.list.Position.First; i < len(v.posts) && i <= v.list.Position.First+v.list.Position.Count; i++ {
 		post := v.posts[i]
 		if post.overflow.Clicked(gtx) {

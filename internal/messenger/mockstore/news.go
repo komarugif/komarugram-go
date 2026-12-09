@@ -14,6 +14,32 @@ import (
 
 func (s *Store) NewsAvailable() bool { return true }
 
+// ReadNewsFeed keeps the demo's read frontier, as the real store's
+// feed.readFeed would tell Telegram.
+func (s *Store) ReadNewsFeed(pos model.NewsPosition) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pos.Newer(s.newsRead) {
+		s.newsRead = pos
+	}
+}
+
+// NewsUnread is the demo's Added posts past the read frontier, so the News
+// entry carries a badge until they are scrolled by.
+func (s *Store) NewsUnread() int {
+	b, _ := s.News(context.Background(), model.NewsAdded, model.NewsPosition{})
+	s.mu.Lock()
+	read := s.newsRead
+	s.mu.Unlock()
+	unread := 0
+	for _, m := range b.Messages {
+		if (model.NewsPosition{Date: int(m.Date.Unix()), ChatID: m.Key.ChatID, ID: m.Key.MessageID}).Newer(read) {
+			unread++
+		}
+	}
+	return unread
+}
+
 // The demo opens the same channel messages a click in its feed points to.
 func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPosition) (model.NewsBatch, error) {
 	channels := s.Chats()
