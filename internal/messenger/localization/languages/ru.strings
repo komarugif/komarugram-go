@@ -2728,6 +2728,7 @@
 "window.reports" = "Отчёты: {path}";
 "nav.news" = "Новости";
 "news.for_you" = "Для вас";
+"news.refresh" = "Обновить ленту";
 "news.reactions" = "Реакции";
 "news.show_reactions" = "Показать панель реакций под постами";
 "news.follow_comments" = "Переключать раздел комментариев для видимого поста";

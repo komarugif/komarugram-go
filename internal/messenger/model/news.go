@@ -113,3 +113,28 @@ const (
 type NewsReporter interface {
 	ReportNewsEvent(m Message, action, kind, surface string)
 }
+
+// NewsSnapshot is one tab's saved list, kept beside the account's history
+// cache: the posts in their order, albums together, with the channels
+// they name. Next is the Added tab's cursor past its oldest saved post,
+// More whether a page waits behind it. ScrollFirst and ScrollOffset are
+// where the list stood: the index of its first visible post and the
+// pixels scrolled past its top, as the chats keep their place. It is
+// what the feed opens with after a restart; the posts refresh only by
+// the user's own action.
+type NewsSnapshot struct {
+	Messages     []Message
+	Channels     map[int64]Chat
+	Next         NewsPosition
+	More         bool
+	ScrollFirst  int
+	ScrollOffset int
+}
+
+// NewsSnapshots keeps the feed's own index: the saved lists load with
+// the page, an empty save leaves the kept one alone, and the Added feed's
+// read frontier travels with its list.
+type NewsSnapshots interface {
+	NewsSnapshot(tab NewsTab) NewsSnapshot
+	SaveNewsSnapshot(tab NewsTab, snapshot NewsSnapshot)
+}

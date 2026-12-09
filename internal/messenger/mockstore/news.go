@@ -178,6 +178,11 @@ func (s *Store) DropNewsDislike(id uint64) {
 // batches by messages.reportFeedEvents.
 func (s *Store) ReportNewsEvent(m model.Message, action, kind, surface string) {}
 
+// The demo keeps no feed between runs, so its snapshots stay empty.
+func (s *Store) NewsSnapshot(tab model.NewsTab) model.NewsSnapshot { return model.NewsSnapshot{} }
+
+func (s *Store) SaveNewsSnapshot(tab model.NewsTab, snapshot model.NewsSnapshot) {}
+
 // ForwardMessages copies the selected messages and their media into a demo chat.
 func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
 	if err := ctx.Err(); err != nil {

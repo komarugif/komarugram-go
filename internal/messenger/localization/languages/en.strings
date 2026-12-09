@@ -2617,6 +2617,7 @@
 "window.reports" = "Reports: {path}";
 "nav.news" = "News";
 "news.for_you" = "For You";
+"news.refresh" = "Refresh feed";
 "news.reactions" = "Reactions";
 "news.show_reactions" = "Show reactions under posts";
 "news.follow_comments" = "Switch comments to the visible post";

@@ -73,37 +73,41 @@ type newsList struct {
 	next         surface
 }
 type newsPage struct {
-	settings                                     modal
-	settingsItem, settingsClose                  surface
-	switches                                     *toggle.Toggle[string]
-	follow, showReactionsUnder                   bool
-	wide, panelOpen, indexShown                  bool
-	panelMotion                                  wdk.FloatTween
-	panelClose                                   surface
-	sidePost                                     *newsPost
-	savedDiscussion                              *commentsView
-	followList                                   *newsList
-	followFirst, followOffset                    int
-	preview                                      holdPreview
-	previewDismiss                               byte
-	actionPost                                   *newsPost
-	actionMenu                                   contextMenu
-	actionDismiss, actionPanel                   byte
-	reactionDone                                 chan newsReactionResult
-	ratingDone                                   chan error
-	tab                                          model.NewsTab
-	tabs                                         tabRow
-	lists                                        [2]newsList
-	menu                                         contextMenu
-	menuOpen                                     bool
-	dismiss, panel                               byte
-	more, searchItem, interestsItem, closeSearch surface
-	searching                                    bool
-	field                                        widget.Editor
-	query                                        string
-	due                                          time.Time
-	results                                      newsList
-	interests                                    newsInterestDialog
+	settings                                                  modal
+	settingsItem, settingsClose                               surface
+	switches                                                  *toggle.Toggle[string]
+	follow, showReactionsUnder                                bool
+	wide, panelOpen, indexShown                               bool
+	panelMotion                                               wdk.FloatTween
+	panelClose                                                surface
+	sidePost                                                  *newsPost
+	savedDiscussion                                           *commentsView
+	followList                                                *newsList
+	followFirst, followOffset                                 int
+	preview                                                   holdPreview
+	previewDismiss                                            byte
+	actionPost                                                *newsPost
+	actionMenu                                                contextMenu
+	actionDismiss, actionPanel                                byte
+	reactionDone                                              chan newsReactionResult
+	ratingDone                                                chan error
+	hydrated                                                  bool
+	savedRevisions                                            [2]int
+	savedFirst, savedOffset                                   [2]int
+	save                                                      *time.Timer
+	tab                                                       model.NewsTab
+	tabs                                                      tabRow
+	lists                                                     [2]newsList
+	menu                                                      contextMenu
+	menuOpen                                                  bool
+	dismiss, panel                                            byte
+	more, searchItem, refreshItem, interestsItem, closeSearch surface
+	searching                                                 bool
+	field                                                     widget.Editor
+	query                                                     string
+	due                                                       time.Time
+	results                                                   newsList
+	interests                                                 newsInterestDialog
 }
 
 func (a *App) newsAvailable() bool {
@@ -116,7 +120,8 @@ func (p *newsPage) close(a *App) {
 	p.results.reset()
 	p.interests.stop()
 	// The cards are gone with the page: their held dislikes are told, as
-	// Telegram Desktop sends the held Not interested as the list goes.
+	// Telegram Desktop sends the held Not interested as the list goes,
+	// and the lists are kept as they stand now.
 	store, _ := a.store.(model.NewsRater)
 	for _, list := range []*newsList{&p.lists[0], &p.lists[1], &p.results} {
 		for _, post := range list.posts {
@@ -128,6 +133,11 @@ func (p *newsPage) close(a *App) {
 			}
 		}
 	}
+	if p.save != nil {
+		p.save.Stop()
+		p.save = nil
+	}
+	p.flushSave(a, [2]model.NewsSnapshot{p.snapshotTab(&p.lists[0]), p.snapshotTab(&p.lists[1])})
 	for i := range p.lists {
 		if cancel := p.lists[i].cancel; cancel != nil {
 			cancel()
@@ -228,7 +238,89 @@ func (v *newsList) poll(tab model.NewsTab) {
 	}
 }
 
+// hydrate restores the saved feed on the page's first frame: the posts
+// open where they were left, without a round trip, and refresh only by
+// the user's own action. A tab saved empty loads on its own, as the feed
+// does before anything is kept.
+func (p *newsPage) hydrate(a *App) {
+	if p.hydrated {
+		return
+	}
+	p.hydrated = true
+	store, ok := a.store.(model.NewsSnapshots)
+	if !ok {
+		return
+	}
+	for i := range p.lists {
+		saved := store.NewsSnapshot(model.NewsTab(i))
+		if len(saved.Messages) == 0 {
+			continue
+		}
+		list := &p.lists[i]
+		list.appendBatch(model.NewsBatch{Messages: saved.Messages, Channels: saved.Channels, Next: saved.Next, More: saved.More}, model.NewsTab(i))
+		list.loaded = true
+		// The list opens where it stood: the chats keep their place the
+		// same way, by their saved anchor.
+		list.list.Position = layout.Position{First: saved.ScrollFirst, Offset: saved.ScrollOffset}
+		p.savedRevisions[i], p.savedFirst[i], p.savedOffset[i] = list.revision, saved.ScrollFirst, saved.ScrollOffset
+	}
+}
+
+// newsSaveDelay is how long the lists settle before their snapshot is
+// written, so one write keeps a page of posts.
+const newsSaveDelay = time.Second
+
+// armSave writes the feed's lists to the account's cache a moment after
+// the last change, off the frame: the snapshot survives a restart.
+func (p *newsPage) armSave(a *App) {
+	snapshot := [2]model.NewsSnapshot{p.snapshotTab(&p.lists[0]), p.snapshotTab(&p.lists[1])}
+	if p.save != nil {
+		p.save.Stop()
+	}
+	p.save = time.AfterFunc(newsSaveDelay, func() { p.flushSave(a, snapshot) })
+}
+
+// flushSave keeps the tabs' lists. An empty list leaves the saved one
+// alone: a refresh that finds nothing offline keeps what was.
+func (p *newsPage) flushSave(a *App, snapshot [2]model.NewsSnapshot) {
+	store, ok := a.store.(model.NewsSnapshots)
+	if !ok {
+		return
+	}
+	for i, saved := range snapshot {
+		if len(saved.Messages) > 0 {
+			store.SaveNewsSnapshot(model.NewsTab(i), saved)
+		}
+	}
+}
+
+// snapshotTab is one tab's saved list. A folded post is on its way out —
+// its dislike is released as the page closes, and it does not come back.
+func (p *newsPage) snapshotTab(v *newsList) model.NewsSnapshot {
+	saved := model.NewsSnapshot{Channels: make(map[int64]model.Chat)}
+	for _, post := range v.posts {
+		if post.collapsed {
+			continue
+		}
+		saved.Messages = append(saved.Messages, post.messages...)
+		saved.Channels[post.channel.ID] = post.channel
+	}
+	saved.Next, saved.More = v.offset, v.more
+	saved.ScrollFirst, saved.ScrollOffset = v.list.Position.First, v.list.Position.Offset
+	return saved
+}
+
+// refreshFeed drops the lists and asks for the feed again: the only way
+// new posts arrive, as no refresh happens on its own.
+func (p *newsPage) refreshFeed() {
+	for i := range p.lists {
+		p.lists[i].reset()
+	}
+	p.results.reset()
+}
+
 func (p *newsPage) update(gtx layout.Context, a *App) {
+	p.hydrate(a)
 	if p.preview.active {
 		if _, ok := gtx.Event(pointer.Filter{Target: &p.previewDismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape}); ok {
 			p.preview = holdPreview{}
@@ -255,6 +347,10 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	}
 	if p.menuOpen {
 		switch {
+		case p.refreshItem.Clicked(gtx):
+			p.menuOpen = false
+			p.refreshFeed()
+			return
 		case p.searchItem.Clicked(gtx):
 			p.menuOpen = false
 			p.searching = true
@@ -307,6 +403,15 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 			if source, ok := a.store.(model.NewsSource); ok {
 				source.ReadNewsFeed(read)
 			}
+		}
+	}
+	// A changed list arms the snapshot's save: the feed opens next time
+	// where it was left now — its posts and its place in them.
+	for i := range p.lists {
+		v := &p.lists[i]
+		if v.revision != p.savedRevisions[i] || v.list.Position.First != p.savedFirst[i] || v.list.Position.Offset != p.savedOffset[i] {
+			p.savedRevisions[i], p.savedFirst[i], p.savedOffset[i] = v.revision, v.list.Position.First, v.list.Position.Offset
+			p.armSave(a)
 		}
 	}
 	for i := v.list.Position.First; i < len(v.posts) && i <= v.list.Position.First+v.list.Position.Count; i++ {
@@ -581,7 +686,12 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 	a.history.entityMenuLayout(gtx, l)
 	p.layoutPostMenu(gtx, a)
 	if p.menuOpen || !p.menu.bounds.Empty() {
-		items := []infoMenuItem{{item: &p.searchItem, icon: iconSearch, text: l.T("nav.search")}, {item: &p.interestsItem, icon: iconFilter, text: l.T("news.interests")}, {item: &p.settingsItem, icon: iconSettings, text: l.T("nav.settings")}}
+		items := []infoMenuItem{
+			{item: &p.refreshItem, icon: iconRefresh, text: l.T("news.refresh")},
+			{item: &p.searchItem, icon: iconSearch, text: l.T("nav.search")},
+			{item: &p.interestsItem, icon: iconFilter, text: l.T("news.interests")},
+			{item: &p.settingsItem, icon: iconSettings, text: l.T("nav.settings")},
+		}
 		layoutActionMenu(gtx, &p.menu, p.menuOpen, image.Pt((size.X+w)/2-gtx.Dp(8), gtx.Dp(chatHeaderSize)), &p.dismiss, &p.panel, items, nil, 0, nil)
 	}
 	return layout.Dimensions{Size: size}

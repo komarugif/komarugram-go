@@ -360,3 +360,54 @@ func TestNewsEvents(t *testing.T) {
 	default:
 	}
 }
+
+// The feed's saved list survives the store, capped at its newest posts
+// with the cursor checkpointed at the retained tail, and the Added feed's
+// read frontier travels with it.
+func TestNewsSnapshot(t *testing.T) {
+	s := testStore(t)
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	snapshot := model.NewsSnapshot{
+		Channels:     map[int64]model.Chat{id: {ID: id, Kind: model.KindChannel, Title: "News"}},
+		Next:         model.NewsPosition{Date: 1, ChatID: id, ID: 1},
+		More:         true,
+		ScrollFirst:  7,
+		ScrollOffset: 42,
+	}
+	for i := 0; i < newsSnapshotKept+50; i++ {
+		snapshot.Messages = append(snapshot.Messages, model.Message{Key: model.MessageKey{ChatID: id, MessageID: model.MessageID(i)}, Date: time.Unix(int64(1000+i), 0)})
+	}
+	s.newsRead.mu.Lock()
+	s.newsRead.confirmed = model.NewsPosition{Date: 1200, ChatID: id, ID: 7}
+	s.newsRead.mu.Unlock()
+	s.SaveNewsSnapshot(model.NewsAdded, snapshot)
+	kept := s.NewsSnapshot(model.NewsAdded)
+	if len(kept.Messages) != newsSnapshotKept || !kept.More || kept.Channels[id].Title != "News" {
+		t.Fatalf("kept list: %d posts, %+v", len(kept.Messages), kept.Channels)
+	}
+	if kept.ScrollFirst != 7 || kept.ScrollOffset != 42 {
+		t.Fatalf("the list's place: %+v", kept)
+	}
+	oldest := kept.Messages[len(kept.Messages)-1]
+	want := model.NewsPosition{Date: int(oldest.Date.Unix()), ChatID: id, ID: oldest.Key.MessageID}
+	if kept.Next != want {
+		t.Fatalf("cursor at the retained tail: %+v, want %+v", kept.Next, want)
+	}
+	// The read frontier travels with the Added list, before any page
+	// tells it again.
+	s.newsRead.mu.Lock()
+	s.newsRead.confirmed = model.NewsPosition{}
+	s.newsRead.mu.Unlock()
+	s.NewsSnapshot(model.NewsAdded)
+	s.newsRead.mu.Lock()
+	read := s.newsRead.confirmed
+	s.newsRead.mu.Unlock()
+	if read != (model.NewsPosition{Date: 1200, ChatID: id, ID: 7}) {
+		t.Fatalf("read frontier: %+v", read)
+	}
+	// For You keeps its own list, without a read frontier.
+	s.SaveNewsSnapshot(model.NewsForYou, model.NewsSnapshot{Messages: snapshot.Messages[:2], Channels: snapshot.Channels})
+	if len(s.NewsSnapshot(model.NewsForYou).Messages) != 2 {
+		t.Fatal("For You list not kept")
+	}
+}

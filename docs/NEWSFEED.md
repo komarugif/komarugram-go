@@ -162,11 +162,12 @@ record to reconcile some joins and leaves. Android normalizes stale
    saved rows but writes the current cursor alongside them. After a long
    scroll, that cursor can point past the saved tail.
    A page from For You or Added does not establish a contiguous range in
-   any source channel's history. On revalidation, preserve the current
-   scroll anchor and expose a gap rather than advancing the read frontier
-   over unloaded posts. Keep server-confirmed and pending read positions
-   distinct. Apply incoming `updateReadFeed` monotonically through the
-   existing update pipeline.
+   any source channel's history. There is no revalidation at all: the
+   saved lists open as they were left, and new posts arrive only by the
+   user's own refresh of the feed, so nothing ever races the scroll
+   anchor or advances the read frontier over unloaded posts. Keep
+   server-confirmed and pending read positions distinct. Apply incoming
+   `updateReadFeed` monotonically through the existing update pipeline.
    [Android snapshot][android-reopen] · [Cache][komaru-cache] ·
    [Update pipeline][komaru-updates]
 2. **Use explicit state for both pagination models.** For Added, advance
@@ -289,8 +290,21 @@ forward only — kept distinct as confirmed and pending until Telegram
 answers. A page's `read_max_position` and `updateReadFeed` advance the
 confirmed frontier the same way, and the update's unread counts, its
 muted ones apart, badge the News entry in the sidebar and the drawer.
-The frontier lives in memory; the first Added page restores it. For You
-and search mark nothing read.
+The frontier travels with the saved Added list, before any page tells it
+again. For You and search mark nothing read.
+
+The feed keeps its own index beside the account's history cache, one
+list per tab, as Android keeps its feed in SQLite: the posts in their
+order with the channels that name them, the Added cursor, the read
+frontier and where the list stood — its first visible post and the
+pixels past its top, as the chats keep their place. The lists are
+written a moment after they change and as the page closes, capped at
+their newest 300 posts with the cursor checkpointed at the retained
+tail, a folded post on its way out kept out. The feed opens with them,
+without a round trip, and stays where it was left: new posts arrive only
+by the user's own **Refresh feed** in the menu, which drops the lists
+and loads them again. A refresh that finds nothing offline keeps the
+saved list, so nothing is lost to a failed refresh.
 
 When News is available, an unsubscribed broadcast channel offers **Join
 Channel** followed by **Add to News**. Adding it keeps the channel out of
