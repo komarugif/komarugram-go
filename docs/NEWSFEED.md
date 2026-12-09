@@ -5,6 +5,8 @@ Source review dated 2026-12-06. Telegram Desktop's `dev` branch at
 13.4.4 (7407) at `7606ec2c479e52973bb7f6bee76ce30dfa925370` both use
 MTProto layer 236. The behavior below comes from those revisions. Server
 rollout and account-specific behavior still need a live check.
+A later review of Telegram for Android master (2026-12-09) found layer 237;
+KomaruGram stays on layer 236 ("Layer 237, not adopted" below).
 [Desktop schema][desktop-tl] · [Android layer][android-tl]
 
 ## Protocol and gotd
@@ -42,6 +44,27 @@ or a marker for the interests picker. Preserve server order and assign a
 rank per recommended post or group. The marker consumes no rank. Page
 length, new message count and displayed row count can differ.
 [Desktop loader][desktop-api] · [Android loader][android-news]
+
+## Layer 237, not adopted
+
+Telegram for Android master at `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`
+(2026-12-08, the clone in this repository) moved to MTProto layer 237. The
+feed schema grew by six methods around a server-kept `FeedSettings`:
+
+| Operation | Layer 237 contract |
+| --- | --- |
+| Feed settings | `feed.getSettings` returns `FeedSettings` with `exclude_archive`, `filter_ids` (Added's folder sources), `for_you_translate_to_lang` and the selected tab; `feed.setSelectedTab` and `feed.setForYouSettings` save parts of it, `updateForYouSettings` carries changes. Android keeps only a local cache, replaced by every server answer. |
+| Hidden channels | `feed.getHiddenChannels` (paged by `next_offset`, with server-side search by title and username) and `feed.setChannelHidden`: the channels "Not interested" removes from For You, kept on the server. Android lists them under Hidden Channels. |
+| Post translation | `feed.translatePosts` translates posts of any channels, up to 20 posts and 32000 characters per batch. For You's target language comes from `FeedSettings`, is Premium-only, and the device detects a post's language and keeps a skip list. |
+
+Android master also consumes `updateReadFeed` in its updates processor, which
+the reviewed 13.4.4 controller did not.
+
+gotd exposes layer 237 only in the open bot schema pull request
+[gotd/td#2057][gotd-237]; its releases, `v0.179.0` included, are layer 236.
+KomaruGram stays on layer 236 and treats the settings, hidden channels and
+translation as out of scope until gotd releases them.
+[Android feed settings][android-settings] · [Android hidden channels][android-hidden] · [Android translator][android-translate]
 
 ## How the clients differ
 
@@ -278,6 +301,10 @@ EGL_PLATFORM=surfaceless NEWS_PNG=/tmp/news.png \
 [gotd-old]: https://github.com/gotd/td/blob/v0.166.1/tg/tl_registry_gen.go
 [gotd-first]: https://github.com/gotd/td/blob/v0.169.0/tg/tl_registry_gen.go
 [gotd-now]: https://github.com/gotd/td/blob/v0.177.0/tg/tl_registry_gen.go
+[gotd-237]: https://github.com/gotd/td/pull/2057
+[android-settings]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java
+[android-hidden]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsHiddenChannelsActivity.java
+[android-translate]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsTranslator.java
 [komaru-cache]: ../internal/messenger/historycache
 [komaru-updates]: ../internal/messenger/tgstore/history.go
 [komaru-config]: ../internal/messenger/tgstore/premium.go
