@@ -7,6 +7,10 @@ MTProto layer 236. The behavior below comes from those revisions. Server
 rollout and account-specific behavior still need a live check.
 A later review of Telegram for Android master (2026-12-09) found layer 237;
 KomaruGram stays on layer 236 ("Layer 237, not adopted" below).
+The Desktop code was re-verified against stable `v7.5.1`
+(`ba156448df18114601c1ede75cfc7a654a553ed1`, 2026-12-04): every
+News-related file compared is identical to the reviewed revision, and
+7.5.1 carries the same layer-236 feed schema.
 [Desktop schema][desktop-tl] · [Android layer][android-tl]
 
 ## Protocol and gotd
@@ -124,6 +128,16 @@ record to reconcile some joins and leaves. Android normalizes stale
   source channel. Feed interaction reports, feed read state and ordinary
   message view counters are distinct. Album feedback uses a stable post ID
   rather than the caption-bearing message when those differ.
+  The ratings are no reaction counters: `feed.likePost` and
+  `feed.dislikePost` answer `Bool` and neither client shows a count on a
+  post. They are the Interesting / Not interested menu of a For You post —
+  only there, and not while a search is open (`ratesRows` on Desktop) —
+  and a dislike hides the channel from For You besides: the
+  `hide_channel` event on Desktop's layer 236, `feed.setChannelHidden` on
+  Android's 237. The batched actions are `open_post`, `open_link`,
+  `open_iv`, `forward`, `open_media`, `list_view`, `open_channel` and
+  `hide_channel`, each with an optional kind and duration, an event time,
+  a random id and the recommendation attribution.
   [Desktop feedback][desktop-feedback] · [Desktop outbox][desktop-events] ·
   [Android feedback][android-feedback] · [Android outbox][android-events]
 - **Ads.** Both clients maintain a queue per feed tab. Search does not
