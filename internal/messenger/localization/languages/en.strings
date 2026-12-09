@@ -1280,6 +1280,7 @@
 "membership.full" = "Sorry, this group is full.";
 "news.add_channel" = "Add to News";
 "news.remove_channel" = "Remove from News";
+"news.remove_from_chats" = "Remove from Chats";
 "membership.join" = "Join Channel";
 "membership.join_group" = "Join Group";
 "membership.leave" = "Leave";

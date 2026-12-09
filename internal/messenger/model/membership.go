@@ -34,6 +34,10 @@ var (
 type NewsMembershipStore interface {
 	NewsAvailable() bool
 	SetNewsMembership(context.Context, int64, bool) error
+	// MoveChatToNews moves a joined broadcast channel's subscription out
+	// of the chat list into News (channels.editChannelNews): the dialog
+	// leaves Chats, and the channel's posts stay in the Added feed.
+	MoveChatToNews(context.Context, int64) error
 }
 
 type MembershipStore interface {

@@ -273,7 +273,11 @@ When News is available, an unsubscribed broadcast channel offers **Join
 Channel** followed by **Add to News**. Adding it keeps the channel out of
 Chats. The channel header menu then offers **Remove from News**, and **Join
 Channel** remains available to move the subscription into Chats. Removing a
-news-only channel rechecks its membership before leaving. Successful
+news-only channel rechecks its membership before leaving. The header menu of
+a joined broadcast channel offers **Remove from Chats**, which moves the
+subscription into News (`channels.editChannelNews`): the dialog leaves Chats
+and the posts stay in the Added tab, as Telegram Desktop's channel menu does.
+Successful
 membership changes refresh the Added tab.
 
 To inspect the tabs, narrow layout, channel navigation, search and interests,

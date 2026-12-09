@@ -100,6 +100,39 @@ func (s *Store) SetNewsMembership(ctx context.Context, chat int64, add bool) err
 	return nil
 }
 
+// MoveChatToNews moves a joined broadcast channel's subscription into
+// News (channels.editChannelNews): its dialog leaves the chat list, and
+// its posts stay in the Added feed. Telegram for Android uses the same
+// call for this direction; Telegram Desktop's channel menu calls it
+// "Remove from Chats".
+func (s *Store) MoveChatToNews(ctx context.Context, chat int64) error {
+	if !s.NewsAvailable() {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	r := peer.Rights
+	if peer.Kind != "channel" || !r.Known || !r.Broadcast || r.Left || r.Creator || r.InNews {
+		return model.ErrChatInaccessible
+	}
+	updates, err := api.ChannelsEditChannelNews(ctx, &tg.ChannelsEditChannelNewsRequest{
+		Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
+		News:    true,
+	})
+	if err != nil {
+		return err
+	}
+	_ = s.Handle(ctx, updates)
+	// The answer can carry the channel still saying it is in Chats; its
+	// word of the move is the request's own: news-only is left and in the
+	// news at once.
+	s.setMembership(ctx, chat, true, true)
+	return nil
+}
+
 func (s *Store) joinChannel(ctx context.Context, api *tg.Client, chat int64, peer peerRecord, forNews bool) error {
 	result, err := api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{
 		ForNews: forNews, Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},

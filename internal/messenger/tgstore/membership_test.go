@@ -498,3 +498,42 @@ func TestNewsOnlyDialogPage(t *testing.T) {
 		t.Fatal("news-only dialog left in folders")
 	}
 }
+
+func TestMoveChannelToNews(t *testing.T) {
+	s, id, ch, _ := membershipStore(t, false, false, false)
+	s.newsAccess = "enabled"
+	// The answer can carry the channel still saying it is in Chats, as a
+	// stale view of the move does: the request's own word wins.
+	ch.Flags = 0
+	seen := 0
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		r, ok := in.(*tg.ChannelsEditChannelNewsRequest)
+		if !ok {
+			t.Fatalf("unexpected RPC %T", in)
+		}
+		if !r.News || r.Channel.(*tg.InputChannel).ChannelID != ch.ID {
+			t.Fatalf("editChannelNews request: %+v", r)
+		}
+		seen++
+		return &tg.Updates{Chats: []tg.ChatClass{ch}}, nil
+	})
+	if err := s.MoveChatToNews(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if m := s.Membership(id); !m.Left || !m.InNews {
+		t.Fatalf("membership after the move: %+v", m)
+	}
+	for _, c := range s.FolderDialogs() {
+		if c.ID == id {
+			t.Fatal("the channel's dialog stayed in Chats")
+		}
+	}
+	// Already news-only, or News not offered: refused without a request.
+	if err := s.MoveChatToNews(t.Context(), id); !errors.Is(err, model.ErrChatInaccessible) || seen != 1 {
+		t.Fatalf("repeat move: %v", err)
+	}
+	s.newsAccess = "premium"
+	if err := s.MoveChatToNews(t.Context(), id); !errors.Is(err, model.ErrChatInaccessible) {
+		t.Fatalf("news unavailable: %v", err)
+	}
+}
