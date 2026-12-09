@@ -26,7 +26,8 @@ func (s *membershipTestSource) SetNewsMembership(_ context.Context, _ int64, add
 	s.newsChanges <- add
 	return nil
 }
-func (s *membershipTestSource) Membership(int64) model.ChatMembership { return s.state }
+func (s *membershipTestSource) MoveChatToNews(context.Context, int64) error { return nil }
+func (s *membershipTestSource) Membership(int64) model.ChatMembership       { return s.state }
 func (s *membershipTestSource) PrepareLeave(context.Context, int64) (model.LeavePlan, error) {
 	return s.plan, nil
 }
