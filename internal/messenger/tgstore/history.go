@@ -95,9 +95,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
-	// Left: the account is not in the channel, so Telegram does not push
-	// its updates.
-	Left bool `json:",omitempty"`
+	// A news-only participant has both Left and InNews set.
+	InNews bool `json:",omitempty"`
+	Left   bool `json:",omitempty"`
 	// Banned: the account may not send even as a member; JoinToSend, a
 	// discussion group takes comments only from members.
 	Banned     bool `json:",omitempty"`

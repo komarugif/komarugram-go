@@ -1336,6 +1336,8 @@
 "membership.apply" = "Подать заявку на вступление";
 "membership.changed" = "Владелец или преемник изменился. Нажмите «Повторить», чтобы проверить условия выхода.";
 "membership.full" = "К сожалению, группа заполнена.";
+"news.add_channel" = "Добавить в Новости";
+"news.remove_channel" = "Убрать из Новостей";
 "membership.join" = "Подписаться";
 "membership.join_group" = "Вступить в группу";
 "membership.leave" = "Выйти";

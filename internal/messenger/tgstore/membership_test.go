@@ -322,7 +322,7 @@ func TestJoinPreservesPeerMetadata(t *testing.T) {
 				t.Fatalf("peer cache lost metadata: %+v", cached)
 			}
 
-			s.setMembership(context.Background(), id, true)
+			s.setMembership(context.Background(), id, true, false)
 			if len(s.Chats()) != 0 {
 				t.Fatal("left dialog remains in list")
 			}
@@ -344,7 +344,7 @@ func TestMembershipRefreshPreservesDialogState(t *testing.T) {
 	s.rememberPeers(nil, []tg.ChatClass{ch})
 	original := model.Chat{ID: id, Kind: model.KindChannel, Title: ch.Title, Members: 14, Unread: 3, Muted: true, Pinned: true, PinRank: 2, Last: model.Preview{Text: "Keep preview"}}
 	s.chats = []model.Chat{original}
-	s.setMembership(context.Background(), id, false)
+	s.setMembership(context.Background(), id, false, false)
 	updated := s.Chats()[0]
 	original.Members = 15
 	original.Verified = true
@@ -359,7 +359,7 @@ func TestJoinKeepsLoadedPreview(t *testing.T) {
 	s.chats = nil
 	last := model.Message{Key: model.MessageKey{ChatID: id, MessageID: 9}, Text: "Already loaded post", Date: time.Unix(1000, 0)}
 	s.history.histories[id] = &model.History{Messages: []model.Message{last}}
-	s.setMembership(context.Background(), id, false)
+	s.setMembership(context.Background(), id, false, false)
 	if c := s.Chats()[0]; c.Last.Text != last.Text || !c.LastTime.Equal(last.Date) {
 		t.Fatalf("loaded preview discarded: %+v", c)
 	}
@@ -370,7 +370,7 @@ func TestFullPeerRefreshUpdatesMembershipMetadata(t *testing.T) {
 	ch.Verified = true
 	ch.SetParticipantsCount(100)
 	s.rememberPeers(nil, []tg.ChatClass{ch})
-	s.setMembership(context.Background(), id, false)
+	s.setMembership(context.Background(), id, false, false)
 	next := *ch
 	next.Verified = false
 	next.ParticipantsCount = 0
@@ -416,5 +416,85 @@ func TestJoinErrors(t *testing.T) {
 		if err := s.JoinChat(context.Background(), id); !errors.Is(err, want) {
 			t.Fatalf("%s: %v", typ, err)
 		}
+	}
+}
+
+func TestNewsOnlyMembership(t *testing.T) {
+	for _, next := range []string{"remove", "subscribe", "subscribed elsewhere", "refused"} {
+		t.Run(next, func(t *testing.T) {
+			s, id, ch, _ := membershipStore(t, false, false, true)
+			s.newsAccess = "enabled"
+			s.chats = nil
+			joins, leaves := 0, 0
+			s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+				switch r := in.(type) {
+				case *tg.ChannelsJoinChannelRequest:
+					joins++
+					if r.ForNews != (joins == 1) || r.Channel.(*tg.InputChannel).ChannelID != ch.ID {
+						t.Fatalf("unexpected join %+v", r)
+					}
+					if next == "refused" {
+						return nil, &tgerr.Error{Code: 400, Type: "CHANNEL_PRIVATE"}
+					}
+					return &tg.MessagesChatInviteJoinResultOk{Updates: &tg.Updates{Chats: []tg.ChatClass{ch}}}, nil
+				case *tg.ChannelsGetFullChannelRequest:
+					return &tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: ch.ID, ChatPhoto: &tg.PhotoEmpty{}}, Chats: []tg.ChatClass{ch}}, nil
+				case *tg.ChannelsLeaveChannelRequest:
+					leaves++
+					if next != "remove" {
+						t.Fatal("left ordinary subscription")
+					}
+					return &tg.Updates{Chats: []tg.ChatClass{ch}}, nil
+				default:
+					t.Fatalf("unexpected RPC %T", in)
+					return nil, nil
+				}
+			})
+			ctx := t.Context()
+			err := s.SetNewsMembership(ctx, id, true)
+			if next == "refused" {
+				if !errors.Is(err, model.ErrChatInaccessible) || s.Membership(id).InNews || len(s.chats) != 0 {
+					t.Fatalf("refusal changed membership: %v", err)
+				}
+				return
+			}
+			if err != nil || !s.Membership(id).InNews || !s.Membership(id).Left || len(s.chats) != 0 {
+				t.Fatalf("add: %+v, %v", s.Membership(id), err)
+			}
+			if err := s.SetNewsMembership(ctx, id, true); err != nil || joins != 1 {
+				t.Fatalf("repeat add: %v", err)
+			}
+			ch.InNews = true
+			switch next {
+			case "subscribe":
+				if err := s.JoinChat(ctx, id); err != nil || joins != 2 || s.Membership(id).Left || s.Membership(id).InNews || len(s.chats) != 1 {
+					t.Fatalf("subscribe: %+v, %v", s.Membership(id), err)
+				}
+			case "remove":
+				if err := s.SetNewsMembership(ctx, id, false); err != nil || leaves != 1 || s.Membership(id).InNews || !s.Membership(id).Left || len(s.chats) != 0 {
+					t.Fatalf("remove: %+v, %v", s.Membership(id), err)
+				}
+			case "subscribed elsewhere":
+				ch.Flags = 0 // The previous mock response encoded the left bit.
+				ch.Left = false
+				if err := s.SetNewsMembership(ctx, id, false); !errors.Is(err, model.ErrChatInaccessible) || leaves != 0 {
+					t.Fatalf("stale remove: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestNewsOnlyDialogPage(t *testing.T) {
+	s, id, ch, _ := membershipStore(t, false, false, true)
+	ch.InNews = true
+	l := newList(1)
+	l.add(&tg.MessagesDialogs{Dialogs: []tg.DialogClass{&tg.Dialog{Peer: &tg.PeerChannel{ChannelID: ch.ID}}}, Chats: []tg.ChatClass{ch}})
+	chats, entries := s.withKept(l, false, true)
+	if len(l.chats) != 1 || len(chats) != 0 {
+		t.Fatalf("server page %d, published chats %+v", len(l.chats), chats)
+	}
+	if _, ok := entries[id]; ok {
+		t.Fatal("news-only dialog left in folders")
 	}
 }

@@ -20,9 +20,22 @@ func textButton(gtx layout.Context, s *surface, txt string) layout.Dimensions {
 }
 
 func textButtonColor(gtx layout.Context, s *surface, txt string, col token.MatColor) layout.Dimensions {
+	return textIconButton(gtx, s, txt, col, nil)
+}
+
+func textIconButton(gtx layout.Context, s *surface, txt string, col token.MatColor, icon wdk.IconWidget) layout.Dimensions {
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 7, Bottom: 7, Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, txt, token.TypestyleLabelLarge, col, 1)
+		caption := func(gtx layout.Context) layout.Dimensions { return label(gtx, txt, token.TypestyleLabelLarge, col, 1) }
+		if icon == nil {
+			return caption(gtx)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				px := gtx.Dp(18)
+				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return icon(gtx, col) })
+			}),
+			layout.Rigid(layout.Spacer{Width: 6}.Layout), layout.Rigid(caption))
 	})
 	call := macro.Stop()
 	style := surfaceStyle{radius: gtx.Dp(8), background: col.SetOpacity(0), content: col, button: txt}

@@ -203,7 +203,8 @@ type chatPage struct {
 	menus      menuPreferences
 	membership membershipControl
 	// membershipNotice reports outcomes in the chat list after the dialog is removed.
-	membershipNotice func(string)
+	membershipNotice      func(string)
+	newsMembershipChanged func()
 	// pinned is the bar of the chat's pinned messages.
 	pinned pinnedBar
 	// reacted lists who reacted to a message; edits, the versions of an

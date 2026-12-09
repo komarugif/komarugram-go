@@ -123,7 +123,22 @@ func (s *Store) withKept(l *list, archive, complete bool) ([]model.Chat, map[int
 		}
 	}
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].LastTime.After(kept[j].LastTime) })
-	return append(chats, kept...), entries
+	// News-only dialogs still count towards the server page and its cursor.
+	// Omit them from the published folders after merging the full page.
+	chats = slices.DeleteFunc(append(chats, kept...), func(c model.Chat) bool {
+		p, ok := chatPeer(c.ID).(*tg.PeerChannel)
+		if !ok {
+			return false
+		}
+		ch := l.channels[p.ChannelID]
+		if ch == nil || !ch.Left || !ch.InNews {
+			return false
+		}
+		delete(entries, c.ID)
+		return true
+
+	})
+	return chats, entries
 }
 
 // folderList is the folders filters make, over chats whose entries are

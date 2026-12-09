@@ -906,6 +906,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
 	p.membershipNotice = a.chats.toast.Show
+	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
 	p.frozen = a.frozen
 	p.chats = a.folderDialogs
 	p.forwarding.folders = store.Folders

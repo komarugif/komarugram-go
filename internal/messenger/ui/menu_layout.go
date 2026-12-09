@@ -91,7 +91,7 @@ func chatRowActionID(a chatRowAction) string {
 	return "pin"
 }
 func chatHeaderActionID(a chatMenuAction) string {
-	return [...]string{"search", "info", "theme", "beginning", "filtered", "leave"}[a]
+	return [...]string{"search", "info", "theme", "beginning", "filtered", "leave", "remove_news"}[a]
 }
 
 type menuChoice struct {

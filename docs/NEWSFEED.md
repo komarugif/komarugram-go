@@ -220,8 +220,14 @@ discussions, or the same action or the header close button to dismiss the
 panel. Narrow windows use the channel discussion page. Album members share a
 card. Both tabs use the history’s smooth scrolling and load the next page near
 the end. Failed loads offer Retry. Feed settings can also show the channel-
-style reaction chips under posts. Both switches default to off. Read synchronization and membership
-actions remain future work.
+style reaction chips under posts. Both switches default to off. Read synchronization remains future work.
+
+When News is available, an unsubscribed broadcast channel offers **Join
+Channel** followed by **Add to News**. Adding it keeps the channel out of
+Chats. The channel header menu then offers **Remove from News**, and **Join
+Channel** remains available to move the subscription into Chats. Removing a
+news-only channel rechecks its membership before leaving. Successful
+membership changes refresh the Added tab.
 
 To inspect the tabs, narrow layout, channel navigation, search and interests,
 run the following from the build environment in [BUILD_CODEX_CLOUD.md](BUILD_CODEX_CLOUD.md).

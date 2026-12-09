@@ -32,6 +32,7 @@ const (
 	chatMenuBeginning
 	chatMenuFiltered
 	chatMenuLeave
+	chatMenuRemoveNews
 	chatMenuActions
 )
 
@@ -70,11 +71,19 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.canLeaveChat() {
 		out = append(out, chatMenuLeave)
 	}
+	if s := p.membershipSource(); s != nil {
+		m := s.Membership(p.chat)
+		if m.InNews && p.newsMembershipAvailable(m) {
+			out = append(out, chatMenuRemoveNews)
+		}
+	}
 	return arrangeMenu(p.menus, menuChatHeader, out, chatHeaderActionID)
 }
 
 func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) string {
 	switch a {
+	case chatMenuRemoveNews:
+		return l.T("news.remove_channel")
 	case chatMenuLeave:
 		if p.kind == model.KindChannel {
 			return l.T("membership.leave_channel")
@@ -105,6 +114,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 
 func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
+	case chatMenuRemoveNews:
+		return iconClose
 	case chatMenuLeave:
 		return iconLogOut
 	case chatMenuSearch:
@@ -210,6 +221,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		}
 		m.open = false
 		switch a {
+		case chatMenuRemoveNews:
+			p.startMembership(p.chat, membershipRemoveNews)
 		case chatMenuLeave:
 			p.askLeave()
 		case chatMenuSearch:

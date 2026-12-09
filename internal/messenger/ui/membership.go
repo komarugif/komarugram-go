@@ -20,6 +20,8 @@ const (
 	membershipPrepare membershipOperation = iota
 	membershipJoin
 	membershipLeave
+	membershipAddNews
+	membershipRemoveNews
 )
 
 type membershipResult struct {
@@ -62,11 +64,23 @@ func (p *chatPage) canLeaveChat() bool {
 	m := s.Membership(p.chat)
 	return m.Known && !m.Left
 }
+func (p *chatPage) newsMembershipAvailable(m model.ChatMembership) bool {
+	s, ok := p.source.(model.NewsMembershipStore)
+	return m.Known && m.Channel && m.Broadcast && m.Left && !m.Creator && p.threadRoot == 0 && !p.frozen.Frozen() && ok && s.NewsAvailable()
+}
+
 func (p *chatPage) startMembership(chat int64, operation membershipOperation) {
 	d := &p.membership
 	source := p.membershipSource()
 	if source == nil || d.busy {
 		return
+	}
+	news, _ := p.source.(model.NewsMembershipStore)
+	if operation == membershipAddNews || operation == membershipRemoveNews {
+		m := source.Membership(chat)
+		if !p.newsMembershipAvailable(m) || m.InNews == (operation == membershipAddNews) {
+			return
+		}
 	}
 	d.chat, d.busy = chat, true
 	d.broadcast = source.Membership(chat).Broadcast
@@ -82,6 +96,8 @@ func (p *chatPage) startMembership(chat int64, operation membershipOperation) {
 		defer cancel()
 		result := membershipResult{operation: operation}
 		switch operation {
+		case membershipAddNews, membershipRemoveNews:
+			result.err = news.SetNewsMembership(ctx, chat, operation == membershipAddNews)
 		case membershipJoin:
 			result.err = source.JoinChat(ctx, chat)
 		case membershipPrepare:
@@ -142,6 +158,9 @@ func (p *chatPage) updateMembership(chat int64, l localization.Catalog) {
 	case result := <-d.results:
 		d.busy = false
 		d.results = nil
+		if result.err == nil && result.operation != membershipPrepare && d.broadcast && p.newsMembershipChanged != nil {
+			p.newsMembershipChanged()
+		}
 		if d.chat != chat {
 			return
 		}

@@ -1278,6 +1278,8 @@
 "membership.apply" = "Apply to Join Group";
 "membership.changed" = "The owner or successor changed. Retry to review the consequences of leaving.";
 "membership.full" = "Sorry, this group is full.";
+"news.add_channel" = "Add to News";
+"news.remove_channel" = "Remove from News";
 "membership.join" = "Join Channel";
 "membership.join_group" = "Join Group";
 "membership.leave" = "Leave";

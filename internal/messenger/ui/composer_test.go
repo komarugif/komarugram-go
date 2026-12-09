@@ -38,13 +38,14 @@ import (
 )
 
 type composerHarness struct {
-	p         *chatPage
-	router    input.Router
-	now       time.Time
-	size      image.Point
-	chat      int64
-	kind      model.ChatKind
-	chatTitle string
+	p          *chatPage
+	router     input.Router
+	now        time.Time
+	size       image.Point
+	chat       int64
+	kind       model.ChatKind
+	chatTitle  string
+	withHeader bool
 	// animate draws with automatic animations on.
 	animate bool
 	// still turns the animations of widgets off, as the setting does.
@@ -88,7 +89,14 @@ func (h *composerHarness) frame() *op.Ops {
 	}
 	h.p.images.BeginFrame()
 	h.p.media.BeginFrame()
-	h.p.Layout(gtx, model.Chat{ID: h.chat, Kind: h.kind, Title: h.chatTitle}, localization.For("ru"), h.animate)
+	c := model.Chat{ID: h.chat, Kind: h.kind, Title: h.chatTitle}
+	l := localization.For("ru")
+	body := func(gtx layout.Context) layout.Dimensions { return h.p.Layout(gtx, c, l, h.animate) }
+	if h.withHeader {
+		layoutChatPage(gtx, c, l, avatar, nil, nil, body, h.p)
+	} else {
+		body(gtx)
+	}
 	h.p.layoutDialogs(gtx, localization.For("ru"))
 	if h.drop != nil {
 		h.drop.area, h.drop.metric = image.Rectangle{Max: h.size}, gtx.Metric
@@ -322,6 +330,10 @@ func TestRenderComposer(t *testing.T) {
 				f.dropCaptions.SetValues([]string{"captions"})
 			}
 		}
+	case "channel-news-add", "channel-news-remove":
+		inNews := os.Getenv("COMPOSER_VIEW") == "channel-news-remove"
+		newsMembershipHarness(h, inNews)
+		h.p.chatMenu.open = inNews
 	case "channel-readonly", "channel-readonly-hover":
 		restrictComposer(h, model.SendPermissions{Unavailable: true, Broadcast: true, DiscussionID: 9, DirectMessagesID: 40})
 		h.p.composer.pickerOpen = false

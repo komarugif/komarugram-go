@@ -148,6 +148,7 @@ var (
 	// Polls: a quiz's explanation, a wrong answer, and the menu's items
 	// that take a vote back and close a poll.
 	iconSolution = wdk.RequireIconWidget(icons.ActionLightbulbOutline)
+	iconAddNews  = wdk.RequireIconWidget(icons.ContentAdd)
 	iconClose    = wdk.RequireIconWidget(icons.NavigationClose)
 	iconRetract  = wdk.RequireIconWidget(icons.ContentUndo)
 	iconStopPoll = wdk.RequireIconWidget(icons.AVStop)
