@@ -408,12 +408,11 @@ func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 			host.SetBounds(rect)
 		}
 	}
-	// The page's own overlays hide the webview: the webview is a window
-	// of its own inside the application's, covered by nothing the
-	// application draws, so it stands aside while any of them is shown,
-	// and comes back where it was once none is.
-	visible := p.panelOpen && !p.menuOpen && p.menu.bounds.Empty() &&
-		p.actionPost == nil && p.actionMenu.bounds.Empty() && !p.preview.active &&
+	// The overlays drawn over the whole window hide the webview: the
+	// preview, the settings and the interests of the feed, which cover
+	// the panel too. The feed's own menus are clipped to the feed column
+	// and cannot reach the panel — they leave the webview alone.
+	visible := p.panelOpen && !p.preview.active &&
 		!p.settings.Shown() && !p.interests.modal.Shown()
 	if site.visible != visible {
 		site.visible = visible

@@ -250,17 +250,28 @@ func TestNewsSitePanel(t *testing.T) {
 		t.Fatalf("the address did not follow the page after its ask was sent: %q", text)
 	}
 
-	// A menu over the panel hides the webview, and the panel coming back
-	// shows it again where it was.
+	// The feed's own menu is clipped to the feed column and cannot reach
+	// the panel: the webview stays where it is while it is open.
 	p.menuOpen = true
 	frame()
-	if host.visible {
-		t.Fatal("the menu over the panel did not hide the webview")
+	if !host.visible {
+		t.Fatal("the feed's menu hid the webview")
 	}
 	p.menuOpen = false
 	frame()
+
+	// A preview of a post covers the whole window, panel included: the
+	// webview stands aside while it is shown, and comes back where it
+	// was once it is dismissed.
+	p.preview = holdPreview{active: true}
+	frame()
+	if host.visible {
+		t.Fatal("the preview over the window did not hide the webview")
+	}
+	p.preview = holdPreview{}
+	frame()
 	if !host.visible {
-		t.Fatal("the webview did not come back with the panel")
+		t.Fatal("the webview did not come back after the preview")
 	}
 
 	// The webview keeps its place over whatever the window draws on top
