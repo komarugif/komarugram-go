@@ -29,6 +29,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 )
@@ -242,6 +243,24 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 				})
 			})
 		})
+		if g.PinnedToTop && !g.Unsaved {
+			pinBadge := gtx.Dp(24)
+			pinIcon := gtx.Dp(14)
+			pb := gtx
+			pb.Constraints = layout.Exact(image.Pt(pinBadge, pinBadge))
+			// Place at top-right (or top-left next to avatar for unique gifts with ribbon).
+			pinAt := image.Pt(size.X-pinBadge-gtx.Dp(6), gtx.Dp(6))
+			if g.Unique {
+				pinAt = image.Pt(gtx.Dp(42), gtx.Dp(8))
+			}
+			offset(pb, pinAt, func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, token.NewMatColorFromHexRGBA(0x88000000), image.Pt(pinBadge, pinBadge), pinBadge/2)
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints = layout.Exact(image.Pt(pinIcon, pinIcon))
+					return iconPinChat(gtx, token.NewMatColorFromHexRGB(0xffffff))
+				})
+			})
+		}
 		if g.Unsaved {
 			badge := min(gtx.Dp(34), min(size.X, size.Y)/3)
 			iconSide := badge * 58 / 100
@@ -357,7 +376,7 @@ func (p *chatInfo) updateGiftDialog(gtx layout.Context) {
 					}
 				}()
 			}
-			if d.togglePin.Clicked(gtx) && d.message.Gift.Unique && !d.message.Gift.Unsaved {
+			if d.togglePin.Clicked(gtx) && !d.message.Gift.Unsaved {
 				nextPin := !d.message.Gift.PinnedToTop
 				chatID := p.chat.ID
 				var pinned []model.Gift
@@ -517,60 +536,136 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 				})
 			}))
 		}
+		type giftTableRow struct {
+			label  string
+			value  string
+			badge  string
+			accent bool
+		}
+		formatRarity := func(permille int) string {
+			if permille <= 0 {
+				return ""
+			}
+			if permille%10 == 0 {
+				return fmt.Sprintf("%d%%", permille/10)
+			}
+			return fmt.Sprintf("%.1f%%", float64(permille)/10)
+		}
 		own := p.canManageGifts()
-		var fields [][2]string
+		var fields []giftTableRow
 		if g.OnBlockchain() {
 			owner := formatTonAddressShort(g.OwnerAddress)
 			if owner == "" {
 				owner = g.OwnerName
 			}
 			if owner != "" {
-				fields = append(fields, [2]string{l.T("gift.owner"), owner})
+				fields = append(fields, giftTableRow{label: l.T("gift.owner"), value: owner, accent: true})
 			}
 			if g.OwnerName != "" && g.OwnerName != owner {
-				fields = append(fields, [2]string{l.T("gift.telegram"), g.OwnerName})
-			}
-			if g.SenderName != "" && (!g.SenderHidden || own) {
-				fields = append(fields, [2]string{l.T("gift.from"), g.SenderName})
+				fields = append(fields, giftTableRow{label: l.T("gift.telegram"), value: g.OwnerName})
 			}
 		} else {
 			from := g.SenderName
 			if from == "" || (g.SenderHidden && !own) {
 				from = l.T("gift.hidden_sender")
 			}
-			fields = append(fields, [2]string{l.T("gift.from"), from})
+			fields = append(fields, giftTableRow{label: l.T("gift.from"), value: from})
 		}
-		fields = append(fields, [2]string{l.T("gift.date"), m.Date.Local().Format("02.01.2006 15:04")})
+		fields = append(fields, giftTableRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
 		if !g.Unique {
-			fields = append(fields, [2]string{l.T("gift.value"), l.Count("gift.stars", int(g.Stars), nil)})
+			fields = append(fields, giftTableRow{label: l.T("gift.value"), value: l.Count("gift.stars", int(g.Stars), nil)})
 		}
 		if g.Message != "" {
-			fields = append(fields, [2]string{l.T("gift.message"), g.Message})
-		}
-		attribute := func(name string, rarity int) string {
-			if rarity > 0 {
-				return fmt.Sprintf("%s · %.1f%%", name, float64(rarity)/10)
-			}
-			return name
+			fields = append(fields, giftTableRow{label: l.T("gift.message"), value: g.Message})
 		}
 		if g.Unique {
-			fields = append(fields, [2]string{l.T("gift.model"), attribute(g.Model, g.ModelRarity)}, [2]string{l.T("gift.symbol"), attribute(g.Symbol, g.SymbolRarity)}, [2]string{l.T("gift.backdrop"), attribute(g.Backdrop, g.BackdropRarity)}, [2]string{l.T("gift.quantity"), l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})})
+			fields = append(fields,
+				giftTableRow{label: l.T("gift.model"), value: g.Model, badge: formatRarity(g.ModelRarity)},
+				giftTableRow{label: l.T("gift.symbol"), value: g.Symbol, badge: formatRarity(g.SymbolRarity)},
+				giftTableRow{label: l.T("gift.backdrop"), value: g.Backdrop, badge: formatRarity(g.BackdropRarity)},
+				giftTableRow{label: l.T("gift.quantity"), value: l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})},
+			)
 		}
-		for _, field := range fields {
-			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Start}.Layout(gtx,
-						layout.Flexed(.36, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[0], token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
-						}),
-						layout.Flexed(.64, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[1], token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 3)
-						}),
-					)
-				})
-			}))
-		}
-		if own && g.SenderHidden && g.SenderName != "" {
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			sc := scheme(gtx)
+			radius := gtx.Dp(10)
+			borderCol := sc.OutlineVariant.SetOpacity(0.55)
+			leftBg := sc.SurfaceContainerHigh.SetOpacity(0.45)
+			labelW := gtx.Constraints.Max.X * 34 / 100
+			borderW := max(1, gtx.Dp(1))
+
+			macro := op.Record(gtx.Ops)
+			var tableRows []layout.FlexChild
+			for idx, field := range fields {
+				if idx > 0 {
+					tableRows = append(tableRows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						fillRect(gtx, borderCol, image.Pt(gtx.Constraints.Max.X, borderW))
+						return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, borderW)}
+					}))
+				}
+				f := field
+				tableRows = append(tableRows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								lgtx := gtx
+								lgtx.Constraints.Min.X = labelW
+								lgtx.Constraints.Max.X = labelW
+								return layout.Inset{Left: 14, Right: 10}.Layout(lgtx, func(gtx layout.Context) layout.Dimensions {
+									return label(gtx, f.label, token.TypestyleLabelLarge, sc.Surface.OnColor, 2)
+								})
+							}),
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									valCol := sc.Surface.OnColor
+									if f.accent {
+										valCol = sc.Primary.Color
+									}
+									if f.badge == "" {
+										return label(gtx, f.value, token.TypestyleBodyMedium, valCol, 3)
+									}
+									return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+											return label(gtx, f.value, token.TypestyleBodyMedium, valCol, 2)
+										}),
+										layout.Rigid(layout.Spacer{Width: 8}.Layout),
+										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+											bm := op.Record(gtx.Ops)
+											bd := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+												return label(gtx, f.badge, token.TypestyleLabelSmall, sc.Primary.Color, 1)
+											})
+											bc := bm.Stop()
+											fillRounded(gtx, sc.Primary.Color.SetOpacity(0.16), bd.Size, bd.Size.Y/2)
+											bc.Add(gtx.Ops)
+											return bd
+										}),
+									)
+								})
+							}),
+						)
+					})
+				}))
+			}
+			dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx, tableRows...)
+			content := macro.Stop()
+
+			// Draw clipped left-column tint, content, vertical divider, and outer border.
+			stack := clip.UniformRRect(image.Rectangle{Max: dims.Size}, radius).Push(gtx.Ops)
+			fillRect(gtx, leftBg, image.Pt(labelW, dims.Size.Y))
+			content.Add(gtx.Ops)
+			offset(gtx, image.Pt(labelW, 0), func(gtx layout.Context) layout.Dimensions {
+				fillRect(gtx, borderCol, image.Pt(borderW, dims.Size.Y))
+				return layout.Dimensions{}
+			})
+			stack.Pop()
+
+			paint.FillShape(gtx.Ops, borderCol.AsNRGBA(), clip.Stroke{
+				Path:  clip.UniformRRect(image.Rectangle{Max: dims.Size}, radius).Path(gtx.Ops),
+				Width: float32(borderW),
+			}.Op())
+			return dims
+		}))
+		if own && !g.OnBlockchain() && g.SenderHidden && g.SenderName != "" {
 			rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return centeredLabel(gtx, l.T("gift.sender_only_you"), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 			}))
@@ -593,7 +688,7 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 						return textButton(gtx, &d.toggleSave, saveLabel)
 					}),
 				}
-				if g.Unique && !g.Unsaved {
+				if !g.Unsaved {
 					pinLabel := l.T("gift.pin")
 					if g.PinnedToTop {
 						pinLabel = l.T("gift.unpin")
