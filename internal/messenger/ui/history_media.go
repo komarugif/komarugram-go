@@ -20,6 +20,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -437,6 +438,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	dims := r.media.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		// A press opens or plays it, as a button.
 		pointer.CursorPointer.Add(gtx.Ops)
+		if r.news && spoiler {
+			semantic.LabelOp(l.T("format.spoiler")).Add(gtx.Ops)
+		}
 		return draw(gtx)
 	})
 	if observe {
@@ -674,7 +678,10 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 // first alone where they are odd, each row as high as the aspects of its
 // pictures make it across, 90 to 300 dp. size is the album's.
 func albumTiles(m unit.Metric, maxX int, sizes []image.Point, tiles []image.Rectangle) (_ []image.Rectangle, size image.Point) {
-	width := min(maxX, m.Dp(500))
+	return albumTilesAtWidth(m, min(maxX, m.Dp(500)), sizes, tiles)
+}
+
+func albumTilesAtWidth(m unit.Metric, width int, sizes []image.Point, tiles []image.Rectangle) ([]image.Rectangle, image.Point) {
 	gap := m.Dp(albumGap)
 	y := 0
 	for i := 0; i < len(sizes); {

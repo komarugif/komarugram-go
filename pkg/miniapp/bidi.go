@@ -237,6 +237,16 @@ type bidi struct {
 	mu       sync.Mutex
 	contexts map[string]string
 	popups   map[string]bool
+	// embed, when set, is told of every page the site moves to: the
+	// driver of a site embedded in a window of the client's own
+	// (embed_x11.go). A Mini App's window has none.
+	embed func(EmbedState)
+	// entries and at are the ledger of the embedded site's history: the
+	// addresses the page's top context was opened on, in order, and
+	// which one it is on. WebDriver BiDi has nowhere to ask the browser
+	// for its session history, so the ledger is kept of what happens.
+	entries []string
+	at      int
 }
 
 // connectBiDi waits for the BiDi endpoint, starts a session, installs the
@@ -336,6 +346,19 @@ func (p *bidi) event(session, method string, params json.RawMessage) {
 		// moved from has not loaded the link's own page yet.
 		if top && method == "browsingContext.navigationStarted" && context.URL != "" {
 			p.bridge.navigated(context.URL)
+		}
+		// A page the embedded site has finished opening on is taken
+		// into the ledger, and told of: the state is asked of the
+		// browser, whose answers come on this goroutine, so on one of
+		// its own.
+		if top && (method == "browsingContext.domContentLoaded" || method == "browsingContext.load") && context.URL != "" {
+			p.mu.Lock()
+			p.visit(context.URL)
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				go p.tellEmbed()
+			}
 		}
 	}
 }
@@ -500,6 +523,145 @@ func (p *bidi) navigate(ctx context.Context, url string) error {
 		"wait":    "none",
 	})
 	return err
+}
+
+// goBack, goForward and reload drive the page of the embedded site, as
+// the panel's controls ask them. A traversal beyond the history's ends
+// does nothing, as a browser's own back and forward do.
+func (p *bidi) goBack(ctx context.Context) error    { return p.traverse(ctx, -1) }
+func (p *bidi) goForward(ctx context.Context) error { return p.traverse(ctx, 1) }
+
+func (p *bidi) traverse(ctx context.Context, delta int) error {
+	_, err := p.rpc.call(ctx, "browsingContext.traverseHistory", map[string]any{
+		"context": p.context,
+		"delta":   delta,
+	})
+	return err
+}
+
+func (p *bidi) reload(ctx context.Context) error {
+	_, err := p.rpc.call(ctx, "browsingContext.reload", map[string]any{
+		"context": p.context,
+	})
+	return err
+}
+
+// setEmbed tells the protocol who to tell of the embedded site's page.
+func (p *bidi) setEmbed(notify func(EmbedState)) {
+	p.mu.Lock()
+	p.embed = notify
+	p.mu.Unlock()
+}
+
+// tellEmbed tells of where the embedded site's page is, and what its
+// history allows, on a goroutine of its own: the state is asked of the
+// browser, whose answers come on the connection's reading goroutine,
+// which must not wait for them.
+func (p *bidi) tellEmbed() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	state, err := p.state(ctx)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	notify := p.embed
+	p.mu.Unlock()
+	if notify != nil {
+		notify(state)
+	}
+}
+
+// state is where the embedded site's page is, and what its history
+// allows. The address is the browser's own word, taken also into the
+// ledger, which is what the history allows is told by as well: the
+// page's own history.length counts the blank the window starts on —
+// no page to go to — so it is the ledger's count that says whether
+// anything is to go forward to, not the page's.
+func (p *bidi) state(ctx context.Context) (EmbedState, error) {
+	result, err := p.rpc.call(ctx, "browsingContext.getTree", map[string]any{"maxDepth": 0})
+	if err != nil {
+		return EmbedState{}, err
+	}
+	var tree struct {
+		Contexts []struct {
+			Context string `json:"context"`
+			URL     string `json:"url"`
+		} `json:"contexts"`
+	}
+	if err := json.Unmarshal(result, &tree); err != nil {
+		return EmbedState{}, err
+	}
+	var url string
+	for _, context := range tree.Contexts {
+		if context.Context == p.context {
+			url = context.URL
+			break
+		}
+	}
+	if url == "" {
+		return EmbedState{}, fmt.Errorf("Firefox did not tell where the page is")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.visit(url)
+	return EmbedState{URL: url, CanBack: p.at > 0, CanForward: p.at < len(p.entries)-1}, nil
+}
+
+// visit takes the page's having been opened on url into the ledger. An
+// address the ledger holds beside the one it is on is a move in the
+// history — a traversal — and one it does not is another page, which
+// drops whatever the history held to go forward to. A page told of the
+// ledger's own reading is right in every browsing a page does itself;
+// a SPA that pushes addresses without a document can leave it behind,
+// and a traversal the ledger did not see does nothing, as a browser's
+// own would.
+//
+// It runs with p.mu held.
+func (p *bidi) visit(url string) {
+	// The blank the window starts on is no page to go back to: the page
+	// the panel opens takes its place.
+	if url == "" || url == "about:blank" {
+		return
+	}
+	switch {
+	case len(p.entries) == 0:
+		p.entries = []string{url}
+		p.at = 0
+	case p.entries[p.at] == url:
+		// The page it is on: a reload, or the same document.
+	case p.at+1 < len(p.entries) && p.entries[p.at+1] == url:
+		p.at++
+	case p.at > 0 && p.entries[p.at-1] == url:
+		p.at--
+	default:
+		p.entries = append(p.entries[:p.at+1], url)
+		p.at++
+	}
+}
+
+// length is how many entries the page's history holds, as the page
+// itself knows.
+func (p *bidi) length(ctx context.Context) (int, bool) {
+	result, err := p.rpc.call(ctx, "script.evaluate", map[string]any{
+		"expression":      "history.length",
+		"target":          map[string]any{"context": p.context},
+		"awaitPromise":    false,
+		"resultOwnership": "none",
+	})
+	if err != nil {
+		return 0, false
+	}
+	var evaluated struct {
+		Result struct {
+			Value any `json:"value"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(result, &evaluated) != nil {
+		return 0, false
+	}
+	count, ok := evaluated.Result.Value.(float64)
+	return int(count), ok
 }
 
 func (p *bidi) windowSize(ctx context.Context) (width, height int, err error) {

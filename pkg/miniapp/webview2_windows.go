@@ -47,6 +47,8 @@ const (
 	wsMaxBox                  = 0x00010000
 	wsOverlappedWindow        = wsOverlapped | wsCaption | wsSysMenu | wsThickFrame | wsMinBox | wsMaxBox
 	swShow                    = 5
+	swHide                    = 0
+	wsChild                   = 0x40000000
 	swpNoZOrder               = 0x0004
 	swpNoActivate             = 0x0010
 	cwUseDefault              = ^uintptr(0x7fffffff) // int32(-2147483648) sign-extended
@@ -89,6 +91,7 @@ var (
 	procLoadCursorW           = wv2User32.NewProc("LoadCursorW")
 	procGetDpiForWindow       = wv2User32.NewProc("GetDpiForWindow")
 	procGetModuleHandleW      = wv2Kernel32.NewProc("GetModuleHandleW")
+
 	procCoInitializeEx        = wv2Ole32.NewProc("CoInitializeEx")
 	procCoUninitialize        = wv2Ole32.NewProc("CoUninitialize")
 	procCoTaskMemFree         = wv2Ole32.NewProc("CoTaskMemFree")
@@ -651,9 +654,13 @@ func wv2WndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 // wv2Proto drives an in-process Microsoft Edge WebView2 window on Windows.
 type wv2Proto struct {
-	bridge     *Bridge
-	url        string
-	telegram   bool
+	bridge   *Bridge
+	url      string
+	telegram bool
+	embedded bool
+	// embed is told of every page an embedded webview moves to, with what
+	// its history then allows. It is nil in a window of the webview's own.
+	embed      func(source string, canBack, canForward bool)
 	profileKey string
 	// srcMu guards source, where the page last was.
 	srcMu  sync.Mutex
@@ -698,7 +705,7 @@ type wv2Proto struct {
 	evals   map[int64]chan string
 }
 
-func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, transport bool) (*Bridge, error) {
+func launchWebView2(ctx context.Context, chosen browser, url, dir string, ephemeral bool, page Page, transport bool, parent uintptr) (*Bridge, error) {
 	dllPath := webView2DLLPath(chosen.ref)
 	if dllPath == "" {
 		return nil, fmt.Errorf("Edge WebView2 runtime DLL not found beside %s", chosen.ref)
@@ -735,6 +742,7 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 		bridge:     bridge,
 		url:        url,
 		telegram:   transport,
+		embedded:   parent != 0,
 		profileKey: profKey,
 		ready:      make(chan error, 1),
 		evals:      map[int64]chan string{},
@@ -752,7 +760,7 @@ func launchWebView2(ctx context.Context, chosen browser, url, dir string, epheme
 	p.source = url
 	bridge.proto = p
 
-	go p.runThread(dllPath, dir, page)
+	go p.runThread(dllPath, dir, page, parent)
 
 	select {
 	case err := <-p.ready:
@@ -773,7 +781,7 @@ func (p *wv2Proto) signalReady(err error) {
 	})
 }
 
-func (p *wv2Proto) runThread(dllPath, dir string, page Page) {
+func (p *wv2Proto) runThread(dllPath, dir string, page Page, parent uintptr) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer func() {
@@ -793,14 +801,23 @@ func (p *wv2Proto) runThread(dllPath, dir string, page Page) {
 	className, _ := windows.UTF16PtrFromString(wv2ClassName)
 	title, _ := windows.UTF16PtrFromString("KomaruGram")
 
+	// Embedded in a window of the application's own, the webview is a child
+	// window of parent, placed by setEmbedBounds: the child of a window on
+	// another thread is allowed, and this thread keeps its messages.
+	style := uintptr(wsOverlappedWindow)
+	x, y := uintptr(cwUseDefault), uintptr(cwUseDefault)
+	if parent != 0 {
+		style = wsChild
+		x, y = 0, 0
+	}
 	hwnd, _, callErr := procCreateWindowExW.Call(
 		0,
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(title)),
-		wsOverlappedWindow,
-		cwUseDefault, cwUseDefault,
+		style,
+		x, y,
 		uintptr(page.Width), uintptr(page.Height),
-		0, 0, inst, 0,
+		parent, 0, inst, 0,
 	)
 	if hwnd == 0 {
 		p.signalReady(fmt.Errorf("create WebView2 window: %w", callErr))
@@ -809,20 +826,22 @@ func (p *wv2Proto) runThread(dllPath, dir string, page Page) {
 	p.hwnd = hwnd
 	wv2Windows.Store(hwnd, p)
 
-	// Match dark title bar on Windows 10/11.
-	dark := int32(1)
-	_, _, _ = procDwmSetWindowAttribute.Call(
-		hwnd,
-		dwmwaUseImmersiveDarkMode,
-		uintptr(unsafe.Pointer(&dark)),
-		unsafe.Sizeof(dark),
-	)
+	if parent == 0 {
+		// Match dark title bar on Windows 10/11.
+		dark := int32(1)
+		_, _, _ = procDwmSetWindowAttribute.Call(
+			hwnd,
+			dwmwaUseImmersiveDarkMode,
+			uintptr(unsafe.Pointer(&dark)),
+			unsafe.Sizeof(dark),
+		)
 
-	// Scale initial window size for window DPI.
-	if dpi := p.dpi(); dpi > 96 {
-		w := int32(page.Width * dpi / 96)
-		h := int32(page.Height * dpi / 96)
-		_, _, _ = procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(w), uintptr(h), swpNoZOrder|0x0002 /*SWP_NOMOVE*/)
+		// Scale initial window size for window DPI.
+		if dpi := p.dpi(); dpi > 96 {
+			w := int32(page.Width * dpi / 96)
+			h := int32(page.Height * dpi / 96)
+			_, _, _ = procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(w), uintptr(h), swpNoZOrder|0x0002 /*SWP_NOMOVE*/)
+		}
 	}
 
 	_, _, _ = procShowWindow.Call(hwnd, swShow)
@@ -1042,24 +1061,79 @@ const wv2Frame = "page"
 // onSourceChanged notes where the page moved, which is the origin of its
 // messages, and what the client catches a login link with.
 func (p *wv2Proto) onSourceChanged(args *iCoreWebView2SourceChangedEventArgs) {
-	if args == nil {
+	// The page's new address: from the event's own args where the runtime's
+	// args interface has it, and from the view itself where it does not —
+	// the runtimes differ in what the args expose, and the view's own
+	// source is asked then, on this the webview's own thread.
+	uri := ""
+	if args != nil {
+		var ptr *uint16
+		r, _, _ := syscall.SyscallN(
+			args.vtbl.GetNewUri,
+			uintptr(unsafe.Pointer(args)),
+			uintptr(unsafe.Pointer(&ptr)),
+		)
+		if int32(r) >= 0 && ptr != nil {
+			uri = windows.UTF16PtrToString(ptr)
+			_, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
+		}
+	}
+	if uri == "" {
+		uri = p.readSource()
+	}
+	if uri == "" {
 		return
 	}
-	var ptr *uint16
-	r, _, _ := syscall.SyscallN(
-		args.vtbl.GetNewUri,
-		uintptr(unsafe.Pointer(args)),
-		uintptr(unsafe.Pointer(&ptr)),
-	)
-	if int32(r) < 0 || ptr == nil {
-		return
-	}
-	uri := windows.UTF16PtrToString(ptr)
-	_, _, _ = procCoTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
 	p.srcMu.Lock()
 	p.source = uri
 	p.srcMu.Unlock()
 	p.bridge.navigated(uri)
+	p.notifyEmbed()
+}
+
+// notifyEmbed tells of the page the webview is on now, and of what its
+// history allows, to what an embedded one is told with. It runs on the
+// webview's own thread.
+func (p *wv2Proto) notifyEmbed() {
+	if p.embed == nil {
+		return
+	}
+	uri := p.currentSource()
+	if uri == "" {
+		return
+	}
+	var back, forward int32
+	if p.view != nil {
+		_, _, _ = syscall.SyscallN(p.view.vtbl.GetCanGoBack, uintptr(unsafe.Pointer(p.view)), uintptr(unsafe.Pointer(&back)))
+		_, _, _ = syscall.SyscallN(p.view.vtbl.GetCanGoForward, uintptr(unsafe.Pointer(p.view)), uintptr(unsafe.Pointer(&forward)))
+	}
+	p.embed(uri, back != 0, forward != 0)
+}
+
+// currentSource is the address the webview's page is on, as it last moved.
+func (p *wv2Proto) currentSource() string {
+	p.srcMu.Lock()
+	defer p.srcMu.Unlock()
+	return p.source
+}
+
+// readSource is the address the webview's page is on, asked of the view
+// itself. It runs on the webview's own thread.
+func (p *wv2Proto) readSource() string {
+	if p.view == nil {
+		return ""
+	}
+	var ptr *uint16
+	r, _, _ := syscall.SyscallN(
+		p.view.vtbl.GetSource,
+		uintptr(unsafe.Pointer(p.view)),
+		uintptr(unsafe.Pointer(&ptr)),
+	)
+	if int32(r) < 0 || ptr == nil {
+		return ""
+	}
+	defer procCoTaskMemFree.Call(uintptr(unsafe.Pointer(ptr)))
+	return windows.UTF16PtrToString(ptr)
 }
 
 // currentOrigin is the origin of the page's own frame, as it last moved.
@@ -1414,4 +1488,83 @@ func (p *wv2Proto) close() {
 	if p.hwnd != 0 {
 		_, _, _ = procPostMessageW.Call(p.hwnd, wmClose, 0, 0)
 	}
+}
+
+// goBack, goForward and reload move the page of an embedded webview, on
+// the webview's own thread; they are nothing while it is not up.
+func (p *wv2Proto) goBack() {
+	p.post(func() {
+		if p.view != nil {
+			_, _, _ = syscall.SyscallN(p.view.vtbl.GoBack, uintptr(unsafe.Pointer(p.view)))
+		}
+	})
+}
+
+func (p *wv2Proto) goForward() {
+	p.post(func() {
+		if p.view != nil {
+			_, _, _ = syscall.SyscallN(p.view.vtbl.GoForward, uintptr(unsafe.Pointer(p.view)))
+		}
+	})
+}
+
+func (p *wv2Proto) reload() {
+	p.post(func() {
+		if p.view != nil {
+			_, _, _ = syscall.SyscallN(p.view.vtbl.Reload, uintptr(unsafe.Pointer(p.view)))
+		}
+	})
+}
+
+// setEmbedBounds moves and sizes the child window an embedded webview is
+// in, to x, y, w and h in the coordinates of the parent window's client
+// area. The child belongs to this webview's own thread, so the move is
+// posted to it: a cross-thread SetWindowPos would block the caller on the
+// webview's message loop.
+func (p *wv2Proto) setEmbedBounds(x, y, w, h int32) bool {
+	return p.post(func() {
+		if p.hwnd == 0 {
+			return
+		}
+		_, _, _ = procSetWindowPos.Call(
+			p.hwnd, 0,
+			uintptr(x), uintptr(y), uintptr(w), uintptr(h),
+			swpNoZOrder|swpNoActivate,
+		)
+		p.resize()
+		if p.ctrl != nil {
+			// The parent window of the controller moved.
+			_, _, _ = syscall.SyscallN(
+				p.ctrl.vtbl.NotifyParentWindowPositionChanged,
+				uintptr(unsafe.Pointer(p.ctrl)),
+			)
+		}
+	})
+}
+
+// setEmbedVisible shows or hides an embedded webview: hidden, it keeps its
+// page; it is covered by nothing the parent window draws, so what would
+// draw over it must ask it out of the way.
+func (p *wv2Proto) setEmbedVisible(on bool) bool {
+	return p.post(func() {
+		if p.hwnd == 0 {
+			return
+		}
+		if on {
+			_, _, _ = procShowWindow.Call(p.hwnd, swShow)
+		} else {
+			_, _, _ = procShowWindow.Call(p.hwnd, swHide)
+		}
+		if p.ctrl != nil {
+			visible := uintptr(0)
+			if on {
+				visible = 1
+			}
+			_, _, _ = syscall.SyscallN(
+				p.ctrl.vtbl.PutIsVisible,
+				uintptr(unsafe.Pointer(p.ctrl)),
+				visible,
+			)
+		}
+	})
 }

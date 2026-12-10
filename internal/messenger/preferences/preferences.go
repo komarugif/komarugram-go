@@ -68,6 +68,16 @@ const DefaultTrustedSite = "fragment.com"
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
+	NewsReactions bool `json:"news_reactions,omitempty"`
+	NewsFollow    bool `json:"news_follow,omitempty"`
+	// NewsTelemetry turns the feed's interaction events on: the reports
+	// that tune an algorithmic feed and help authors promote their posts.
+	// Off: the ratings are the only feedback the feed gets.
+	NewsTelemetry bool `json:"news_telemetry,omitempty"`
+	// NewsBrowser opens the links of the feed's posts beside it, in the
+	// feed's own site panel, where the machine can host one; elsewhere
+	// they open the way they do without it.
+	NewsBrowser        bool               `json:"news_browser,omitempty"`
 	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
 	Menus              Menus              `json:"menus,omitempty"`
 	Theme              Theme              `json:"theme"`
@@ -1408,6 +1418,30 @@ func (s *Store) SetFonts(f Fonts) error {
 // only when clicked, and the picker opens only by a click.
 func (s *Store) SetComposerInput(manualFocus, pickerOnClick bool) error {
 	return s.change(func(g *Global) { g.ManualFocus, g.PickerOnClick = manualFocus, pickerOnClick })
+}
+
+func (s *Store) NewsOptions() (reactions, follow, telemetry bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.NewsReactions, s.global.NewsFollow, s.global.NewsTelemetry
+}
+
+func (s *Store) SetNewsOptions(reactions, follow, telemetry bool) error {
+	return s.change(func(g *Global) { g.NewsReactions, g.NewsFollow, g.NewsTelemetry = reactions, follow, telemetry })
+}
+
+// NewsBrowser reports whether the links of the news feed's posts open
+// beside it, in the feed's own site panel.
+func (s *Store) NewsBrowser() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.NewsBrowser
+}
+
+// SetNewsBrowser chooses whether the links of the news feed's posts open
+// beside it, in the feed's own site panel, where the machine can host one.
+func (s *Store) SetNewsBrowser(on bool) error {
+	return s.change(func(g *Global) { g.NewsBrowser = on })
 }
 
 // SetConfirmations chooses whether stickers and GIFs are sent only once

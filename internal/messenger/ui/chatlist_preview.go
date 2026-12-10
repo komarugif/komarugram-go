@@ -193,6 +193,21 @@ func decodeBlurred(b []byte) image.Image {
 func (p *previewLine) layout(gtx layout.Context, pm *previewMedia, fg, accent, drafted token.MatColor, animate bool) layout.Dimensions {
 	width := gtx.Constraints.Max.X
 	gtx.Constraints.Min = image.Point{}
+	x := p.layoutPrefix(gtx, pm, fg, accent, drafted)
+	if len(p.runs) == 0 || x >= width {
+		return layout.Dimensions{Size: image.Pt(x, gtx.Dp(20))}
+	}
+	textGtx := gtx
+	textGtx.Constraints.Max.X = width - x
+	dims := offset(textGtx, image.Pt(x, 0), func(gtx layout.Context) layout.Dimensions {
+		return p.layoutText(gtx, pm, fg, accent, animate)
+	})
+	return layout.Dimensions{Size: image.Pt(x+dims.Size.X, dims.Size.Y)}
+}
+
+// layoutPrefix draws the sender, forwarding mark, thumbnails and media icon.
+func (p *previewLine) layoutPrefix(gtx layout.Context, pm *previewMedia, fg, accent, drafted token.MatColor) int {
+	width := gtx.Constraints.Max.X
 	x := 0
 	if p.sender != "" {
 		senderGtx := gtx
@@ -245,15 +260,7 @@ func (p *previewLine) layout(gtx layout.Context, pm *previewMedia, fg, accent, d
 			x += px + gtx.Dp(2)
 		}
 	}
-	if len(p.runs) == 0 || x >= width {
-		return layout.Dimensions{Size: image.Pt(x, gtx.Dp(20))}
-	}
-	textGtx := gtx
-	textGtx.Constraints.Max.X = width - x
-	dims := offset(textGtx, image.Pt(x, 0), func(gtx layout.Context) layout.Dimensions {
-		return p.layoutText(gtx, pm, fg, accent, animate)
-	})
-	return layout.Dimensions{Size: image.Pt(x+dims.Size.X, dims.Size.Y)}
+	return x
 }
 
 // layoutThumb draws thumbnail i in a square of px: rounded, a video

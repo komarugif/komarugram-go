@@ -107,6 +107,7 @@ func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
 		{key: drawerKey{section: section{kind: sectionFolder}}, icon: iconFolder, title: l.T("folders.title")},
 		{key: drawerKey{section: section{kind: sectionSearch}}, icon: iconSearch, title: l.T("nav.search")},
 		{key: drawerKey{section: section{kind: sectionProfile}}, icon: iconProfile, title: l.T("nav.profile")},
+		{key: drawerKey{section: section{kind: sectionNews}}, icon: iconNews, title: l.T("nav.news")},
 		{key: drawerKey{section: section{kind: sectionSaved}}, icon: iconSaved, title: l.T("nav.saved")},
 		{key: drawerKey{section: section{kind: sectionMoney}}, icon: iconWallet, title: l.T("nav.wallet")},
 		{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},

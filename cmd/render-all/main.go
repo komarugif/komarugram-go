@@ -34,7 +34,7 @@ type render struct {
 
 func renders() []render {
 	var all []render
-	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
+	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"composer-motion", "TestRenderComposerMotion", []string{"COMPOSER_MOTION_PNG={out}/composer-motion"}})
@@ -55,6 +55,7 @@ func renders() []render {
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
+		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},

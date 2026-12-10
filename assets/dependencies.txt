@@ -2,5 +2,5 @@
 # as go.mod requires them: a name, the module and its version on each line.
 # Kept in step with go.mod (AGENTS.md); assets' test compares them.
 Gio gioui.org v0.10.2
-gotd github.com/gotd/td v0.166.1
+gotd github.com/gotd/td v0.177.0
 wazero github.com/tetratelabs/wazero v1.12.0

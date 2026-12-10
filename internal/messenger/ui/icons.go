@@ -40,6 +40,7 @@ var (
 	iconUnarchive     = wdk.RequireIconWidget(icons.ContentUnarchive)
 	iconPersonal      = wdk.RequireIconWidget(icons.SocialPerson)
 	iconGroups        = wdk.RequireIconWidget(icons.SocialGroup)
+	iconNews          = wdk.RequireIconWidget(icons.CommunicationRSSFeed)
 	iconChannels      = wdk.RequireIconWidget(icons.ActionAnnouncement)
 	iconBots          = wdk.RequireIconWidget(icons.ActionExtension)
 	iconSearch        = wdk.RequireIconWidget(icons.ActionSearch)
@@ -146,10 +147,11 @@ var (
 
 	// Polls: a quiz's explanation, a wrong answer, and the menu's items
 	// that take a vote back and close a poll.
-	iconSolution  = wdk.RequireIconWidget(icons.ActionLightbulbOutline)
-	iconPollWrong = wdk.RequireIconWidget(icons.NavigationClose)
-	iconRetract   = wdk.RequireIconWidget(icons.ContentUndo)
-	iconStopPoll  = wdk.RequireIconWidget(icons.AVStop)
+	iconSolution = wdk.RequireIconWidget(icons.ActionLightbulbOutline)
+	iconAddNews  = wdk.RequireIconWidget(icons.ContentAdd)
+	iconClose    = wdk.RequireIconWidget(icons.NavigationClose)
+	iconRetract  = wdk.RequireIconWidget(icons.ContentUndo)
+	iconStopPoll = wdk.RequireIconWidget(icons.AVStop)
 	// The mini icons of a poll and a checklist in the chat list.
 	iconPollMini = wdk.RequireIconWidget(icons.SocialPoll)
 	iconTodoMini = wdk.RequireIconWidget(icons.ActionAssignmentTurnedIn)

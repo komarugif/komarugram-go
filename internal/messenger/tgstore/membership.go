@@ -18,7 +18,7 @@ func (s *Store) Membership(chat int64) model.ChatMembership {
 	s.history.mu.Unlock()
 	return model.ChatMembership{
 		Known: ok && p.Rights.Known && (p.Kind == "channel" || p.Kind == "chat"), Left: p.Rights.Left, Creator: p.Rights.Creator, Broadcast: p.Rights.Broadcast,
-		Channel: p.Kind == "channel", Request: p.Rights.JoinRequest && !p.Rights.Creator && !p.Rights.Broadcast,
+		InNews: p.Rights.InNews, Channel: p.Kind == "channel", Request: p.Rights.JoinRequest && !p.Rights.Creator && !p.Rights.Broadcast,
 	}
 }
 
@@ -58,12 +58,98 @@ func (s *Store) JoinChat(ctx context.Context, chat int64) error {
 			}
 			_ = s.Handle(ctx, res.Updates)
 		}
-		s.setMembership(ctx, chat, false)
+		s.setMembership(ctx, chat, false, false)
 		return nil
 	}
-	result, err := api.ChannelsJoinChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	return s.joinChannel(ctx, api, chat, peer, false)
+}
+
+// SetNewsMembership changes news-only participation without creating a chat dialog.
+func (s *Store) SetNewsMembership(ctx context.Context, chat int64, add bool) error {
+	if !s.NewsAvailable() {
+		return model.ErrChatInaccessible
+	}
+	if !add {
+		// leaveChannel also ends ordinary subscriptions. Recheck in case the
+		// channel moved to Chats on another device while the menu was open.
+		if err := s.RefreshSendPermissions(ctx, chat); err != nil {
+			return err
+		}
+	}
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	r := peer.Rights
+	if peer.Kind != "channel" || !r.Known || !r.Broadcast || !r.Left || r.Creator {
+		return model.ErrChatInaccessible
+	}
+	if r.InNews == add {
+		return nil
+	}
+	if add {
+		return s.joinChannel(ctx, api, chat, peer, true)
+	}
+	updates, err := api.ChannelsLeaveChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
+	if err != nil {
+		return err
+	}
+	_ = s.Handle(ctx, updates)
+	s.setMembership(ctx, chat, true, false)
+	return nil
+}
+
+// MoveChatToNews moves a joined broadcast channel's subscription into
+// News (channels.editChannelNews): its dialog leaves the chat list, and
+// its posts stay in the Added feed. Telegram for Android uses the same
+// call for this direction; Telegram Desktop's channel menu calls it
+// "Remove from Chats".
+func (s *Store) MoveChatToNews(ctx context.Context, chat int64) error {
+	if !s.NewsAvailable() {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	r := peer.Rights
+	if peer.Kind != "channel" || !r.Known || !r.Broadcast || r.Left || r.Creator || r.InNews {
+		return model.ErrChatInaccessible
+	}
+	updates, err := api.ChannelsEditChannelNews(ctx, &tg.ChannelsEditChannelNewsRequest{
+		Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
+		News:    true,
+	})
+	if err != nil {
+		return err
+	}
+	_ = s.Handle(ctx, updates)
+	// The answer can carry the channel still saying it is in Chats; its
+	// word of the move is the request's own: news-only is left and in the
+	// news at once.
+	s.setMembership(ctx, chat, true, true)
+	return nil
+}
+
+func (s *Store) joinChannel(ctx context.Context, api *tg.Client, chat int64, peer peerRecord, forNews bool) error {
+	result, err := api.ChannelsJoinChannel(ctx, &tg.ChannelsJoinChannelRequest{
+		ForNews: forNews, Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
+	})
 	if tgerr.Is(err, "USER_ALREADY_PARTICIPANT") {
-		s.setMembership(ctx, chat, false)
+		if forNews || peer.Rights.InNews {
+			if refreshErr := s.RefreshSendPermissions(ctx, chat); refreshErr != nil {
+				return refreshErr
+			}
+			m := s.Membership(chat)
+			if !m.Known || m.Left && !(forNews && m.InNews) {
+				return err
+			}
+			s.setMembership(ctx, chat, m.Left, m.InNews)
+			return nil
+		}
+		s.setMembership(ctx, chat, false, false)
 		return nil
 	}
 	if err != nil {
@@ -75,7 +161,7 @@ func (s *Store) JoinChat(ctx context.Context, chat int64) error {
 	}
 	// The RPC succeeded: a local cache failure must not invite another join.
 	_ = s.Handle(ctx, joined.Updates)
-	s.setMembership(ctx, chat, false)
+	s.setMembership(ctx, chat, forNews, forNews)
 	return nil
 }
 
@@ -143,15 +229,15 @@ func (s *Store) LeaveChat(ctx context.Context, chat int64, confirmed model.Leave
 		return err
 	}
 	_ = s.Handle(ctx, result)
-	s.setMembership(ctx, chat, true)
+	s.setMembership(ctx, chat, true, false)
 	return nil
 }
 
 // setMembership updates the local list only after server acceptance. History stays cached.
-func (s *Store) setMembership(ctx context.Context, chat int64, left bool) {
+func (s *Store) setMembership(ctx context.Context, chat int64, left, inNews bool) {
 	s.history.mu.Lock()
 	peer := s.history.peers[chat]
-	peer.Rights.Left = left
+	peer.Rights.Left, peer.Rights.InNews = left, inNews
 	peer.Rights.Muted = left || peer.Rights.Broadcast && !peer.Rights.Post
 	s.history.peers[chat] = peer
 	added := peer.withMetadata(model.Chat{ID: chat})

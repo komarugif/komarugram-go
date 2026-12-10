@@ -43,6 +43,10 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 	if r.comments.Clicked(gtx) {
 		p.openComments(m)
 	}
+	return layoutCommentsBar(gtx, &r.comments, p.avatar, m, width, l)
+}
+
+func layoutCommentsBar(gtx layout.Context, click *surface, avatar avatarLayout, m model.Message, width int, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(width, gtx.Dp(commentsBarHeight))
 	fillRect(gtx, sc.OutlineVariant, image.Pt(width, gtx.Dp(1)))
@@ -51,10 +55,10 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 		text = l.Count("comments.open", m.Comments, nil)
 	}
 	style := surfaceStyle{content: sc.Primary.Color, button: text}
-	return r.comments.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	return click.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		x := gtx.Dp(12)
 		commenters := m.Commenters[:min(len(m.Commenters), commentersMax)]
-		if len(commenters) > 0 && p.avatar != nil {
+		if len(commenters) > 0 && avatar != nil {
 			pic := gtx.Dp(commenterSize)
 			ring := gtx.Dp(2)
 			y := (size.Y - pic) / 2
@@ -71,7 +75,7 @@ func (p *chatPage) commentsBar(gtx layout.Context, r *messageRow, m model.Messag
 					return layout.Dimensions{Size: image.Pt(d, d)}
 				})
 				offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-					return p.avatar(gtx, commenters[i], model.KindUser, "", commenterSize)
+					return avatar(gtx, commenters[i], model.KindUser, "", commenterSize)
 				})
 			}
 			x += (len(commenters)-1)*gtx.Dp(commenterStep) + pic + gtx.Dp(10)
@@ -115,6 +119,8 @@ func commentsNatural(gtx layout.Context, m model.Message, l localization.Catalog
 
 // commentsView is the discussion of a channel post, open over its channel.
 type commentsView struct {
+	fromNews bool
+	news     bool
 	// chat is the comments' chat and from the channel they are open over;
 	// title is the channel's, and count the comments the post counted.
 	chat  model.Chat
@@ -130,16 +136,19 @@ type commentsView struct {
 
 // openComments shows the comments to the channel post m.
 func (a *App) openComments(m model.Message) {
-	store, ok := a.store.(model.CommentsStore)
-	if !ok || a.comments == nil {
-		return
-	}
 	title := ""
 	if c, ok := a.selectedChat(); ok {
 		title = c.Title
 	}
+	a.openDiscussion(m, a.selected, title, false)
+}
+func (a *App) openDiscussion(m model.Message, from int64, title string, news bool) {
+	store, ok := a.store.(model.CommentsStore)
+	if !ok || a.comments == nil {
+		return
+	}
 	a.closeComments()
-	a.thread = &commentsView{chat: store.OpenComments(m), from: a.selected, title: title, count: m.Comments, back: button.Text()}
+	a.thread = &commentsView{chat: store.OpenComments(m), from: from, title: title, news: news, count: m.Comments, back: button.Text()}
 }
 
 // openTopic shows the topic of the forum, which is open.
@@ -194,6 +203,12 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	t := a.thread
 	h := a.comments
 	h.topic = t.topic
+	h.newsDiscussion = t.news
+	hide := t.news || t.fromNews
+	if h.hideDiscussionRoot != hide {
+		h.hideDiscussionRoot = hide
+		h.revision = 0
+	}
 	history := a.store.(model.ConversationStore).History(t.chat.ID)
 	// The first message is the post; the rest are the comments, of which
 	// a new one may have come since the post counted them. Telegram counts
@@ -211,6 +226,9 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	}
 	emptyTopic := t.topic && !history.LoadingOlder && history.Err == nil && len(history.Messages) == 0
 	head := chatHead{back: t.back, title: title, subtitle: t.title}
+	if t.news {
+		head.close = &a.news.panelClose
+	}
 	if t.topic {
 		head.title, head.subtitle = t.name, topicCount(history, l)
 	}
@@ -228,9 +246,15 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 
 // emptyComments reports whether the full discussion shows only its root post.
 func (p *chatPage) emptyComments(h model.History) bool {
-	if !p.thread || p.topic || h.ThreadRoot == 0 || len(p.messages) != 1 ||
+	if !p.thread || p.topic || h.ThreadRoot == 0 ||
 		h.LoadingOlder || h.LoadingNewer || h.HasOlder || h.HasNewer || h.Err != nil ||
 		h.Counted && h.Count > 0 {
+		return false
+	}
+	if len(p.messages) == 0 {
+		return p.hideDiscussionRoot
+	}
+	if len(p.messages) != 1 {
 		return false
 	}
 	for _, m := range messageParts(p.messages[0]) {

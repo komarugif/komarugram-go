@@ -153,6 +153,7 @@ type Message struct {
 	HiddenEditAt     time.Time `json:",omitzero"`
 	Outgoing         bool
 	ReplyToMessageID MessageID
+	ReplyQuote       string `json:",omitempty"`
 	ForwardFromID    int64
 	ForwardDate      time.Time
 	// ForwardPostID is the post of ForwardFromID, a channel, the message
@@ -171,6 +172,8 @@ type Message struct {
 	Post bool `json:",omitempty"`
 	// ForwardName is who the forwarded message came from, as a name.
 	ForwardName string `json:",omitempty"`
+	// Forwards counts how often a channel post was shared.
+	Forwards int `json:",omitempty"`
 	// Views counts who saw a channel post; PostAuthor signs it.
 	Views      int    `json:",omitempty"`
 	PostAuthor string `json:",omitempty"`
@@ -185,6 +188,12 @@ type Message struct {
 	ReactionsListed bool `json:",omitempty"`
 	// Deleted marks a message Telegram deleted that the cache kept.
 	Deleted bool `json:",omitempty"`
+	// RecommendationID and RecommendationRank name the For You batch
+	// that recommended the message (feed.forYouFeed's
+	// recommendation_id) and its 1-based place among its items. Set
+	// only on feed posts, for the attribution feed events carry.
+	RecommendationID   int64 `json:",omitempty"`
+	RecommendationRank int   `json:",omitempty"`
 	// ReplyToTopID is the root of the thread a reply is in, when it
 	// replies to another reply there.
 	ReplyToTopID MessageID `json:",omitempty"`

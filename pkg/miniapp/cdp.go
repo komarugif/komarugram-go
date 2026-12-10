@@ -149,6 +149,10 @@ type cdp struct {
 	// each attached target was given, a popup closed on its own.
 	popups   map[string]bool
 	sessions map[string]string
+	// embed, when set, is told of every page the main frame opens and what
+	// the history then allows: the driver of a site embedded in a window
+	// of the client's own (embed_x11.go). A Mini App's window has none.
+	embed func(EmbedState)
 }
 
 // cdpContext is one execution context of the page: what an Event's Frame
@@ -308,6 +312,18 @@ func (p *cdp) event(session, method string, params json.RawMessage) {
 		p.mu.Unlock()
 		if top && p.bridge != nil {
 			p.bridge.navigated(navigated.Frame.URL)
+		}
+		if top {
+			p.mu.Lock()
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				// The history takes a moment to settle behind a
+				// navigation, and cannot be asked on this goroutine: the
+				// answer comes on it. The URL is handed along for what
+				// the history says of it yet.
+				go p.tellEmbed(navigated.Frame.URL)
+			}
 		}
 	case "Target.attachedToTarget":
 		var attached struct {
@@ -506,6 +522,133 @@ func (p *cdp) pageOrigin() string {
 func (p *cdp) navigate(ctx context.Context, url string) error {
 	_, err := p.rpc.call(ctx, "Page.navigate", map[string]any{"url": url})
 	return err
+}
+
+// navigationHistory is the history of the page as the browser tells it: the
+// entries it holds, and which one the page is on. An entry's id is what asks
+// to go to it, which is not the place it holds in the history.
+type navigationHistory struct {
+	entries []navigationEntry
+	current int
+}
+
+// navigationEntry is one page the history holds.
+type navigationEntry struct {
+	id  int
+	url string
+}
+
+// history reads the page's history, for a site embedded in a window of the
+// client's own: where the page is and what moving in it then allows.
+func (p *cdp) history(ctx context.Context) (navigationHistory, error) {
+	result, err := p.rpc.call(ctx, "Page.getNavigationHistory", nil)
+	if err != nil {
+		return navigationHistory{}, err
+	}
+	var read struct {
+		CurrentIndex int `json:"currentIndex"`
+		Entries      []struct {
+			ID  int    `json:"id"`
+			URL string `json:"url"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(result, &read); err != nil {
+		return navigationHistory{}, err
+	}
+	if read.CurrentIndex < 0 || read.CurrentIndex >= len(read.Entries) {
+		return navigationHistory{}, fmt.Errorf("the browser told of no history")
+	}
+	history := navigationHistory{entries: make([]navigationEntry, len(read.Entries)), current: read.CurrentIndex}
+	for i, entry := range read.Entries {
+		history.entries[i] = navigationEntry{id: entry.ID, url: entry.URL}
+	}
+	return history, nil
+}
+
+// state is where the embedded site's page is, and what its history
+// allows: what the panel's controls are drawn by.
+func (p *cdp) state(ctx context.Context) (EmbedState, error) {
+	history, err := p.history(ctx)
+	if err != nil {
+		return EmbedState{}, err
+	}
+	return history.state(), nil
+}
+
+// state is where the page is, and what its history allows.
+func (h navigationHistory) state() EmbedState {
+	entry := h.entries[h.current]
+	return EmbedState{
+		URL:        entry.url,
+		CanBack:    h.current > 0,
+		CanForward: h.current < len(h.entries)-1,
+	}
+}
+
+// goBack and goForward move the embedded site's page one entry in its
+// history, and reload loads the page it is on again.
+func (p *cdp) goBack(ctx context.Context) error    { return p.traverse(ctx, -1) }
+func (p *cdp) goForward(ctx context.Context) error { return p.traverse(ctx, 1) }
+
+// traverse goes delta entries in the history, to the entry that many steps
+// from the one the page is on. Where there is no entry to go to, the page
+// stays: the control that asked was drawn off what the history allowed.
+func (p *cdp) traverse(ctx context.Context, delta int) error {
+	history, err := p.history(ctx)
+	if err != nil {
+		return err
+	}
+	index := history.current + delta
+	if index < 0 || index >= len(history.entries) {
+		return nil
+	}
+	_, err = p.rpc.call(ctx, "Page.navigateToHistoryEntry", map[string]any{"entryId": history.entries[index].id})
+	return err
+}
+
+func (p *cdp) reload(ctx context.Context) error {
+	_, err := p.rpc.call(ctx, "Page.reload", nil)
+	return err
+}
+
+// setEmbed tells the protocol who to tell of the embedded site's page, on a
+// goroutine of whoever it calls from.
+func (p *cdp) setEmbed(notify func(EmbedState)) {
+	p.mu.Lock()
+	p.embed = notify
+	p.mu.Unlock()
+}
+
+// tellEmbed tells of where the embedded site's page is and what its history
+// allows, on a goroutine of its own: the history is asked of the browser,
+// whose answers come on the connection's reading goroutine, which must not
+// wait for them. url is the navigation the history is to tell of: it settles
+// behind the navigation, so it is asked again while it tells of the page
+// before.
+func (p *cdp) tellEmbed(url string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for range 5 {
+		history, err := p.history(ctx)
+		if err != nil {
+			return
+		}
+		state := history.state()
+		if state.URL == url {
+			p.mu.Lock()
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				notify(state)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (p *cdp) windowSize(ctx context.Context) (width, height int, err error) {

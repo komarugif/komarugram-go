@@ -579,7 +579,7 @@ func pollChosen(gtx layout.Context, d int, col token.MatColor, wrong bool) layou
 		gtx.Constraints = layout.Exact(image.Pt(inner, inner))
 		on := scheme(gtx).Primary.OnColor
 		if wrong {
-			return iconPollWrong(gtx, on)
+			return iconClose(gtx, on)
 		}
 		return iconDone(gtx, on)
 	})

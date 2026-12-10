@@ -76,9 +76,9 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
-	shortcuts shortcutPreferences
-	menus     menuPreferences
-	join      surface
+	shortcuts     shortcutPreferences
+	menus         menuPreferences
+	join, addNews surface
 	// The actions of a channel's bottom bar: icons whose text shows on
 	// hover.
 	mute, discussion, directMessages, gift revealButton

@@ -107,7 +107,7 @@ func TestSharedSelection(t *testing.T) {
 	if !p.sharedMenu.open || p.sharedMenu.id != first.Key.MessageID {
 		t.Fatalf("menu open %v of %d", p.sharedMenu.open, p.sharedMenu.id)
 	}
-	if want := []sharedAction{sharedGoTo, sharedSave, sharedDelete, sharedSelect}; !slices.Equal(p.sharedMenu.shown, want) {
+	if want := []sharedAction{sharedGoTo, sharedSave, sharedForward, sharedDelete, sharedSelect}; !slices.Equal(p.sharedMenu.shown, want) {
 		t.Fatalf("the menu shows %v", p.sharedMenu.shown)
 	}
 	h.chooseItem(sharedSelect)

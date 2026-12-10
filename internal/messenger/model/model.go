@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"image"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -290,4 +291,55 @@ type Accounts interface {
 	// deletes its data from this computer.
 	LogOut(id string)
 	Subscribe(func()) func()
+}
+
+// PreviewMediaKey names the attachment shown in a dialog preview or News post.
+func (m Message) PreviewMediaKey() string {
+	if m.StoryOf != nil {
+		// As Telegram Desktop's MediaStory: the word, and no thumbnail.
+		if m.StoryOf.Expired {
+			return "preview.story_expired"
+		}
+		return "preview.story"
+	}
+	if m.Rich != nil && strings.TrimSpace(m.Text) == "" {
+		return m.Rich.PreviewMediaKey()
+	}
+	switch {
+	case m.Poll != nil:
+		return "preview.poll"
+	case m.Todo != nil:
+		return "preview.todo"
+	}
+	switch m.Kind {
+	case MessagePhoto:
+		return "preview.photo"
+	case MessageVideo:
+		return "preview.video"
+	case MessageFile:
+		return "preview.file"
+	case MessageVoice:
+		return "preview.voice"
+	case MessageMusic:
+		return "preview.music"
+	case MessageRound:
+		return "preview.round"
+	case MessageSticker:
+		return "preview.sticker"
+	case MessageGIF:
+		return "preview.gif"
+	}
+	return ""
+}
+
+// PreviewMediaKey names what a rich message without text shows, as
+// Telegram Desktop's summary does.
+func (p RichPage) PreviewMediaKey() string {
+	switch p.Fallback() {
+	case "photo", "video", "album", "audio", "file", "table":
+		return "preview." + p.Fallback()
+	case "map":
+		return "preview.location"
+	}
+	return ""
 }

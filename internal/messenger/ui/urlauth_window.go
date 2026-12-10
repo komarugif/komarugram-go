@@ -270,6 +270,10 @@ func codeButtons(codes []authCode, pick *int) []layout.FlexChild {
 
 // codeChip draws one code the site shows, a button to pick it.
 func codeChip(gtx layout.Context, s *surface, code string, picked bool) layout.Dimensions {
+	return choiceChip(gtx, s, code, picked, nil)
+}
+
+func choiceChip(gtx layout.Context, s *surface, title string, picked bool, leading layout.Widget) layout.Dimensions {
 	var background, content token.MatColor
 	if picked {
 		background, content = scheme(gtx).Primary.Color, scheme(gtx).Primary.OnColor
@@ -278,10 +282,16 @@ func codeChip(gtx layout.Context, s *surface, code string, picked bool) layout.D
 	}
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 6, Bottom: 6, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, code, token.TypestyleLabelLarge, content, 1)
+		text := func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, title, token.TypestyleLabelLarge, content, 1)
+		}
+		if leading == nil {
+			return text(gtx)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(leading), layout.Rigid(layout.Spacer{Width: 5}.Layout), layout.Rigid(text))
 	})
 	call := macro.Stop()
-	style := surfaceStyle{radius: gtx.Dp(14), background: background, content: content, button: code}
+	style := surfaceStyle{radius: gtx.Dp(14), background: background, content: content, button: title}
 	s.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
 		call.Add(gtx.Ops)
 		return dims

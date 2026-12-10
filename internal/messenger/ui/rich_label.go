@@ -190,7 +190,10 @@ func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
 		return dims
 	}
 	macro = op.Record(gtx.Ops)
-	ellipsis := label(gtx, "…", r.style, r.color, 1)
+	// The mark takes its intrinsic width even inside a fixed-width feed card.
+	measure := gtx
+	measure.Constraints.Min.X = 0
+	ellipsis := label(measure, "…", r.style, r.color, 1)
 	dots := macro.Stop()
 	cut := max(0, width-ellipsis.Size.X)
 	stack := clip.Rect{Max: image.Pt(cut, dims.Size.Y)}.Push(gtx.Ops)
