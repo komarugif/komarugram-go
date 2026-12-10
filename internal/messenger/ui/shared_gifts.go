@@ -242,6 +242,19 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 				})
 			})
 		})
+		if g.Unsaved {
+			badge := min(gtx.Dp(34), min(size.X, size.Y)/3)
+			iconSide := badge * 58 / 100
+			bg := gtx
+			bg.Constraints = layout.Exact(image.Pt(badge, badge))
+			offset(bg, image.Pt((size.X-badge)/2, (size.Y-badge)/2), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, token.NewMatColorFromHexRGBA(0x99000000), image.Pt(badge, badge), badge/2)
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints = layout.Exact(image.Pt(iconSide, iconSide))
+					return iconVisibilityOff(gtx, token.NewMatColorFromHexRGB(0xffffff))
+				})
+			})
+		}
 		return layout.Dimensions{Size: size}
 	})
 }

@@ -60,6 +60,7 @@ var (
 	iconExpandMore    = wdk.RequireIconWidget(icons.NavigationExpandMore)
 	iconPeek          = wdk.RequireIconWidget(icons.ImageRemoveRedEye)
 	iconVisibility    = wdk.RequireIconWidget(icons.ImageRemoveRedEye)
+	iconVisibilityOff = wdk.RequireIconWidget(icons.ActionVisibilityOff)
 	iconAutoTheme     = wdk.RequireIconWidget(icons.DeviceBrightnessAuto)
 	iconProxy         = wdk.RequireIconWidget(icons.HardwareRouter)
 	iconInvertColors  = wdk.RequireIconWidget(icons.ActionInvertColors)
