@@ -18,7 +18,9 @@ const newsSiteKey = "news.site"
 
 func (p *newsPage) openSettings(a *App) {
 	// The webview the site panel needs was looked for as the feed was
-	// first shown; the setting is offered where the machine can host it.
+	// first shown; the setting is offered where the machine can host it
+	// and this window too, for a Wayland window has no native view of
+	// its own to place a webview in.
 	g := a.preferences.Global()
 	var selected []string
 	if g.NewsReactions {
@@ -31,7 +33,7 @@ func (p *newsPage) openSettings(a *App) {
 		selected = append(selected, "news.telemetry")
 	}
 	keys := []string{"news.show_reactions", "news.follow_comments", "news.telemetry"}
-	site := newsSiteSupported()
+	site := newsSiteSupported(a)
 	if site {
 		keys = append(keys, newsSiteKey)
 		if g.NewsBrowser {

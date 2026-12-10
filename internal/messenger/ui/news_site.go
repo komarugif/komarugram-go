@@ -451,12 +451,14 @@ func (p *newsPage) searchSiteRuntime() {
 	miniapp.EmbeddedRuntimeSearch()
 }
 
-// newsSiteSupported reports whether this machine can host the news feed's
-// own site panel, as its setting is offered only where it can: known says
-// whether the webview was looked for yet, and EmbeddedRuntimeSearch
-// starts the search.
-func newsSiteSupported() bool {
-	if !miniapp.Embedded() {
+// newsSiteSupported reports whether the feed's own site panel can be
+// shown in this window, as its setting is offered only where it can: the
+// machine needs a webview to run it, and the window a native view of its
+// own to place it in — a Wayland window has none, and nothing of the
+// panel can be hosted in it. known says whether the webview was looked
+// for yet, and EmbeddedRuntimeSearch starts the search.
+func newsSiteSupported(a *App) bool {
+	if !miniapp.Embedded() || a.nativeView == 0 {
 		return false
 	}
 	ok, known := miniapp.EmbeddedRuntime()
