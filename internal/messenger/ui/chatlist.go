@@ -731,18 +731,29 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 	// Bottom line: sender, message and the unread counter.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
+	rightX := area.Max.X
 	switch {
 	case c.Unread > 0:
-		badgeWidth := drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
+		badgeWidth := drawBadgeRight(gtx, image.Pt(rightX, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
+		rightX -= badgeWidth + gtx.Dp(6)
 		messageWidth -= badgeWidth + gtx.Dp(8)
-	case c.Pinned:
+	case c.Pinned && c.UnreadReactions == 0:
 		// A pinned chat with nothing unread shows the pin where the counter
 		// would be, as Telegram Desktop's list does.
 		px := gtx.Dp(16)
-		offset(gtx, image.Pt(area.Max.X-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(rightX-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
 			return drawPin(gtx, px, textColor)
 		})
+		rightX -= px + gtx.Dp(6)
 		messageWidth -= px + gtx.Dp(8)
+	}
+	if c.UnreadReactions > 0 {
+		hx := gtx.Dp(18)
+		offset(gtx, image.Pt(rightX-hx, lineY), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(hx, hx))
+			return iconHeart(gtx, badgeBackground)
+		})
+		messageWidth -= hx + gtx.Dp(8)
 	}
 	x := area.Min.X
 	if line != nil {

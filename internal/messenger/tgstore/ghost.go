@@ -218,10 +218,31 @@ func (s *Store) MarkRead(chat int64, id model.MessageID, asked bool) {
 		return
 	}
 	// The messages read before: those after them up to id are read now.
-	prev, unread := s.readUpTo(chat), 0
+	prev, unread, unreadReactions := s.readUpTo(chat), 0, 0
 	for _, ch := range s.FolderDialogs() {
 		if ch.ID == chat {
-			prev, unread = max(prev, ch.ReadInbox), ch.Unread
+			prev, unread, unreadReactions = max(prev, ch.ReadInbox), ch.Unread, ch.UnreadReactions
+		}
+	}
+	if unreadReactions > 0 && (asked || s.Ghost().SendRead) {
+		s.mu.Lock()
+		chats := append([]model.Chat(nil), s.chats...)
+		for i := range chats {
+			if chats[i].ID == chat {
+				chats[i].UnreadReactions = 0
+				break
+			}
+		}
+		s.chats = chats
+		s.mu.Unlock()
+		s.changed()
+		s.history.mu.Lock()
+		api, ctx, peerRec := s.history.api, s.history.ctx, s.history.peers[chat]
+		s.history.mu.Unlock()
+		if api != nil && peerRec.ID != 0 {
+			go func() {
+				_, _ = api.MessagesReadReactions(ctx, &tg.MessagesReadReactionsRequest{Peer: peerRec.input()})
+			}()
 		}
 	}
 	c := s.history

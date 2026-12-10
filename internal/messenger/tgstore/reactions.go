@@ -438,6 +438,32 @@ func (s *Store) applyReactions(chat int64, id int, reactions tg.MessageReactions
 		}
 		m.ReactionsListed = m.ReactionsListed && len(next) > 0
 	})
+	hasUnread := false
+	for _, r := range reactions.RecentReactions {
+		if r.Unread && !r.My {
+			hasUnread = true
+			break
+		}
+	}
+	if hasUnread {
+		s.mu.Lock()
+		chats := append([]model.Chat(nil), s.chats...)
+		updated := false
+		for i := range chats {
+			if chats[i].ID == chat {
+				chats[i].UnreadReactions++
+				updated = true
+				break
+			}
+		}
+		if updated {
+			s.chats = chats
+		}
+		s.mu.Unlock()
+		if updated {
+			s.changed()
+		}
+	}
 }
 
 // changeMessage changes a message where it is kept: in the open history and

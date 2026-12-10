@@ -127,7 +127,8 @@ type PreviewAlbum struct {
 
 type Chat struct {
 	Archived       bool `json:",omitempty"`
-	UnreadMentions int  `json:",omitempty"`
+	UnreadMentions  int  `json:",omitempty"`
+	UnreadReactions int  `json:",omitempty"`
 	ID             int64
 	Kind           ChatKind
 	// Title is the chat's name; empty for Saved Messages and a deleted
