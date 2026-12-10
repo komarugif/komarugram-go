@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,4 +153,64 @@ func TestProfilePlaylistPlays(t *testing.T) {
 		}
 		a.history.audio.stop()
 	}
+}
+
+// Opening and closing the music window preserves the playback which owns the
+// queue. A child command carries the key it was drawn for.
+func TestMusicWindowSharesPlayback(t *testing.T) {
+	var specs []appwindow.Spec
+	w := testWindow(t)
+	store := mockstore.New(time.Now(), 0)
+	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared), OpenWindow: func(s appwindow.Spec) { specs = append(specs, s) }})
+	t.Cleanup(a.Close)
+	p := a.history
+	var opened atomic.Int32
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		opened.Add(1)
+		return &silentPlayback{src: src}, nil
+	}
+	var m model.Message
+	for _, item := range store.History(2).Messages {
+		if item.Kind == model.MessageMusic {
+			m = item
+			break
+		}
+	}
+	p.chat = 2
+	p.audio.toggle(p, m, 0.5)
+	waitAudio(t, "song did not start", func() bool { return p.audio.state(m).playing })
+	initial := p.audio.state(m)
+	p.openMusic()
+	p.openMusic()
+	if len(specs) != 1 {
+		t.Fatalf("opened %d windows while Build was pending", len(specs))
+	}
+	child := specs[0].Build(testWindow(t)).(*musicWindow)
+	child.player.toggleMusic(m.Key)
+	paused := p.audio.state(m)
+	if paused.playing || paused.elapsed != initial.elapsed {
+		t.Fatalf("pausing from the child left %+v", paused)
+	}
+	p.audio.toggle(p, m, -1)
+	if !child.player.state(m).playing {
+		t.Fatal("child did not see resume from the mini-player")
+	}
+	child.Close()
+	specs[0].Closed()
+	p.openMusic()
+	if len(specs) != 2 || p.audio.state(m) != initial {
+		t.Fatal("reopening changed playback")
+	}
+	p.audio.toggle(p, m, -1)
+	reopened := specs[1].Build(testWindow(t)).(*musicWindow)
+	reopened.player.toggleMusic(model.MessageKey{})
+	if p.audio.state(m).playing {
+		t.Fatal("a stale command resumed another track")
+	}
+	if opened.Load() != 1 {
+		t.Fatalf("opened the output %d times", opened.Load())
+	}
+	a.musicWindow.close()
+	reopened.Close()
+	specs[1].Closed()
 }

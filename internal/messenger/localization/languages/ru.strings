@@ -112,6 +112,8 @@
 "audio.date" = "{date} в {time}";
 "audio.next" = "Следующий трек";
 "audio.pause" = "Пауза";
+"audio.open_window" = "Открыть проигрыватель в отдельном окне";
+"audio.window" = "Музыкальный проигрыватель";
 "audio.play" = "Слушать";
 "audio.previous" = "Предыдущий трек";
 "audio.today" = "сегодня в {time}";

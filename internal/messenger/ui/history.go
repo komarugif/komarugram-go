@@ -463,6 +463,7 @@ type chatPage struct {
 	// openChat opens a chat, at a message unless it is 0.
 	openChat  func(model.Chat, model.MessageID)
 	openAudio func(model.Message)
+	openMusic func()
 	// openPlaylist opens the playlist of user's profile, where a song of
 	// it that plays is: the bar's click on one.
 	openPlaylist func(user int64)

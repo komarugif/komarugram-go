@@ -103,6 +103,8 @@
 "audio.date" = "{date} at {time}";
 "audio.next" = "Next track";
 "audio.pause" = "Pause";
+"audio.open_window" = "Open player in a separate window";
+"audio.window" = "Music player";
 "audio.play" = "Play";
 "audio.previous" = "Previous track";
 "audio.today" = "today at {time}";

@@ -203,6 +203,7 @@ type App struct {
 	// in; viewerWindows and articleWindows, their lists, which close with
 	// this window and when it locks.
 	openWindow     func(appwindow.Spec)
+	musicWindow    musicWindowSlot
 	viewerWindows  viewerWindows
 	articleWindows articleWindows
 	settings       *settingsPage
@@ -877,10 +878,13 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.configureInfo(a.profile.info, store)
 		if services.OpenWindow != nil {
 			a.openWindow = services.OpenWindow
+			a.history.audio.changed = a.musicWindow.changed
+			a.history.openMusic = a.openMusicWindow
 			a.viewer.popout = a.openViewerWindow
 			a.history.openArticle = a.openArticleWindow
 			a.history.openSourceWindow = a.openSourceWindow
 			if a.comments != nil {
+				a.comments.openMusic = a.openMusicWindow
 				a.comments.openArticle = a.openArticleWindow
 				a.comments.openSourceWindow = a.openSourceWindow
 			}
@@ -1042,6 +1046,7 @@ func (a *App) Close() {
 		a.settings.shortcuts.Close()
 	}
 	a.closeMiniApps()
+	a.musicWindow.close()
 	a.viewerWindows.closeAll()
 	a.articleWindows.closeAll()
 	if a.history != nil {
@@ -2393,6 +2398,7 @@ func (a *App) SetMinimized(minimized bool) {
 		a.preferences.Global().LockOnMinimize {
 		a.windowLocked.Store(true)
 		a.window.SetTitle(a.catalog().T("app.title"))
+		a.musicWindow.close()
 		a.viewerWindows.closeAll()
 		a.articleWindows.closeAll()
 	}
@@ -2437,6 +2443,7 @@ func (a *App) checkWindowLock(gtx layout.Context) bool {
 		if !gtx.Now.Before(deadline) {
 			a.windowLocked.Store(true)
 			a.window.SetTitle(a.catalog().T("app.title"))
+			a.musicWindow.close()
 			a.viewerWindows.closeAll()
 			a.articleWindows.closeAll()
 			return true

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
@@ -49,7 +50,8 @@ import (
 // the rest downloads ahead. A format none of them takes opens in the
 // external player.
 type audioPlayer struct {
-	mu sync.Mutex
+	changed func(music bool) // Update the music window after a transport change.
+	mu      sync.Mutex
 	// key is the message playing or loading; zero for none. msg is that
 	// message, page the one it was played from, which tells its failures
 	// and has the store, and list the chat, or the thread, it is shown in:
@@ -295,6 +297,10 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 func (v *audioPlayer) state(m model.Message) audioState {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	return v.stateLocked(m)
+}
+
+func (v *audioPlayer) stateLocked(m model.Message) audioState {
 	if v.key != m.Key || v.key == (model.MessageKey{}) {
 		return audioState{}
 	}
@@ -390,6 +396,7 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 	v.mu.Lock()
 	if v.key == m.Key && v.key != (model.MessageKey{}) {
 		defer v.mu.Unlock()
+		defer v.notifyMusicWindowLocked()
 		if v.loading || v.playback == nil {
 			return
 		}
@@ -398,11 +405,7 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 			v.playback.Resume()
 			return
 		}
-		if v.playback.Playing() {
-			v.playback.Pause()
-		} else {
-			v.playback.Resume()
-		}
+		v.togglePlaybackLocked()
 		return
 	}
 	queue := v.queue
@@ -422,6 +425,7 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 	v.msg, v.page, v.list, v.externalAt, v.queue = m, p, list, externalAt, queue
 	work := v.work
 	work.Add(1)
+	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	if listenable(m) && m.MediaUnread && !m.Outgoing {
 		// Played, it is listened to, as in Telegram Desktop.
@@ -538,6 +542,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	// A replacement may have been selected while the output was opening.
 	// Only the current request reaches the mixer, serialized with stopLocked.
 	playback.Resume()
+	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	work.Add(1)
 	go func() {
@@ -687,6 +692,7 @@ func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
 	v.mu.Lock()
 	if v.key == m.Key {
 		v.stopLocked()
+		v.notifyMusicWindowLocked()
 	}
 	external := errors.Is(err, errFormat)
 	if external {
@@ -708,6 +714,7 @@ func (v *audioPlayer) pause() {
 	defer v.mu.Unlock()
 	if v.playback != nil && v.playback.Playing() {
 		v.playback.Pause()
+		v.notifyMusicWindowLocked()
 	}
 }
 
@@ -719,6 +726,7 @@ func (v *audioPlayer) stop() {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.stopLocked()
+	v.notifyMusicWindowLocked()
 }
 
 func (v *audioPlayer) stopLocked() {
@@ -895,7 +903,14 @@ var songCoverShade = color.NRGBA{A: 172}
 // for what has none, and until it loads; one that does not load is no failure
 // to tell, the button stays as it is without a cover.
 func (p *chatPage) songCover(vr *audioRow, m model.Message, size image.Point) image.Image {
-	if m.Kind != model.MessageMusic || m.Media == nil || p.media == nil || p.images == nil {
+	if p.images == nil {
+		return nil
+	}
+	return vr.songCover(p.media, m, size)
+}
+
+func (vr *audioRow) songCover(media *chatmedia.Manager, m model.Message, size image.Point) image.Image {
+	if m.Kind != model.MessageMusic || m.Media == nil || media == nil {
 		return nil
 	}
 	for _, thumb := range []*model.MessageMedia{m.Media.LocalPreview, m.Media.Thumbnail} {
@@ -904,7 +919,7 @@ func (p *chatPage) songCover(vr *audioRow, m model.Message, size image.Point) im
 		}
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
-		status := p.media.StatusFit(target, false, size, true)
+		status := media.StatusFit(target, false, size, true)
 		if status.Frame != nil {
 			return status.Frame
 		}

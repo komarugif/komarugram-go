@@ -65,13 +65,13 @@ func (v *audioPlayer) current() (model.Message, audioState, float64, bool) {
 		return model.Message{}, audioState{}, 1, false
 	}
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	m := v.msg
 	speed := v.speed
-	v.mu.Unlock()
 	if speed == 0 {
 		speed = 1
 	}
-	state := v.state(m)
+	state := v.stateLocked(m)
 	return m, state, speed, state.active
 }
 
@@ -154,6 +154,7 @@ func (v *audioPlayer) advance(m model.Message) {
 		v.mu.Lock()
 		if v.key == m.Key {
 			v.stopLocked()
+			v.notifyMusicWindowLocked()
 		}
 		v.mu.Unlock()
 	}
@@ -301,10 +302,10 @@ type audioBar struct {
 	height heightTransition
 	// shown is what the bar told last: while it closes, it is drawn as it
 	// was, and takes no input.
-	shown                *audioShown
-	bar                  surface
-	previous, play, next *button.Button
-	speed, volume, close *button.Button
+	shown                      *audioShown
+	bar                        surface
+	previous, play, next       *button.Button
+	speed, volume, open, close *button.Button
 	// slider is the volume slider under the volume button, shown while the
 	// pointer is over the button or over it, and a little longer, as
 	// Telegram Desktop's is.
@@ -404,6 +405,10 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 		return
 	}
 	m, _, _, _ := p.audio.current()
+	if b.open.Clicked(gtx) && m.Kind == model.MessageMusic && p.openMusic != nil {
+		p.openMusic()
+		return
+	}
 	before, after := p.audio.around()
 	switch {
 	case b.previous.Clicked(gtx) && before:
@@ -592,7 +597,7 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	b := &p.audioBar
 	if b.play == nil {
 		b.previous, b.play, b.next = button.Text(), button.Text(), button.Text()
-		b.speed, b.volume, b.close = button.Text(), button.Text(), button.Text()
+		b.speed, b.volume, b.open, b.close = button.Text(), button.Text(), button.Text(), button.Text()
 	}
 	if p.audioBarLive() {
 		p.audioBarInput(gtx, away)
@@ -672,6 +677,12 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		return b.close.LayoutIconOnly(gtx, l.T("audio.close"), iconClear)
 	})
 	right -= square
+	if m.Kind == model.MessageMusic && p.openMusic != nil {
+		iconButton(gtx, right, func(gtx layout.Context) layout.Dimensions {
+			return b.open.LayoutIconOnly(gtx, l.T("audio.open_window"), iconOpenInNew)
+		})
+		right -= square
+	}
 	volumeX := right
 	// The wheel over the volume button goes to an area around the button,
 	// which takes the clicks: an area beside it would get nothing.
