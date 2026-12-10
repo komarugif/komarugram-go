@@ -103,8 +103,8 @@ type audioPlayer struct {
 	// externalAt (below 0, from the start).
 	external   *model.Message
 	externalAt time.Duration
-	// play puts a source out: audio.Play, which tests replace.
-	play func(audio.Source) (audioPlayback, error)
+	// prepare opens a paused output. Tests replace audio.Prepare here.
+	prepare func(audio.Source) (audioPlayback, error)
 }
 
 // audioPlayback is an *audio.Playback, or what a test gives instead.
@@ -505,11 +505,11 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	var playback audioPlayback
 	if err == nil {
 		v.mu.Lock()
-		play := v.play
+		prepare := v.prepare
 		v.mu.Unlock()
-		if play == nil {
-			play = func(src audio.Source) (audioPlayback, error) {
-				p, err := audio.Play(src)
+		if prepare == nil {
+			prepare = func(src audio.Source) (audioPlayback, error) {
+				p, err := audio.Prepare(src)
 				if err != nil {
 					// Not a nil *audio.Playback in an audioPlayback.
 					return nil, err
@@ -517,7 +517,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 				return p, nil
 			}
 		}
-		playback, err = play(source)
+		playback, err = prepare(source)
 	}
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil || v.key != m.Key {
@@ -535,6 +535,9 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	if speedChanges(m) && v.speed > 0 {
 		stretch.SetTempo(v.speed)
 	}
+	// A replacement may have been selected while the output was opening.
+	// Only the current request reaches the mixer, serialized with stopLocked.
+	playback.Resume()
 	v.mu.Unlock()
 	work.Add(1)
 	go func() {

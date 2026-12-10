@@ -94,15 +94,21 @@ type Playback struct {
 
 // Play starts playing src from where it is.
 func Play(src Source) (*Playback, error) {
+	p, err := Prepare(src)
+	if err == nil {
+		p.Resume()
+	}
+	return p, err
+}
+
+// Prepare opens src with playback paused until Resume.
+func Prepare(src Source) (*Playback, error) {
 	ctx, err := open()
 	if err != nil {
 		return nil, err
 	}
 	s := newStereo(src)
-	p := &Playback{player: ctx.NewPlayer(s), src: s}
-	hold(1)
-	p.player.Play()
-	return p, nil
+	return &Playback{player: ctx.NewPlayer(s), src: s, paused: true}, nil
 }
 
 // sync notices the sound ended: it is paused then, and holds the output no
@@ -192,12 +198,14 @@ func (p *Playback) Close() {
 	if p.closed {
 		return
 	}
+	// Oto's Close is a no-op. Remove the track from the mixer before
+	// another playback resumes the shared output.
+	p.player.PauseAndStopReading()
 	if !p.paused {
 		hold(-1)
 	}
 	p.closed = true
 	p.src.pump.close()
-	_ = p.player.Close()
 }
 
 // stereo turns a Source, read ahead by a pump, into the 16-bit stereo bytes

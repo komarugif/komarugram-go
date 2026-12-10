@@ -33,7 +33,7 @@ func TestAudioBarOverOtherPages(t *testing.T) {
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	t.Cleanup(a.Close)
-	a.history.audio.play = func(src audio.Source) (audioPlayback, error) { return &silentPlayback{src: src, playing: true}, nil }
+	a.history.audio.prepare = func(src audio.Source) (audioPlayback, error) { return &silentPlayback{src: src}, nil }
 	var voice model.Message
 	for _, m := range store.History(2).Messages {
 		if m.Kind == model.MessageVoice {
@@ -84,8 +84,8 @@ func TestProfilePlaylistPlays(t *testing.T) {
 	t.Cleanup(a.Close)
 	var played []*silentPlayback
 	var mu sync.Mutex
-	a.history.audio.play = func(src audio.Source) (audioPlayback, error) {
-		s := &silentPlayback{src: src, playing: true}
+	a.history.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		s := &silentPlayback{src: src}
 		mu.Lock()
 		played = append(played, s)
 		mu.Unlock()

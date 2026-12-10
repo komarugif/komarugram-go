@@ -378,8 +378,8 @@ func TestSharedSectionsHaveNoAudioBar(t *testing.T) {
 	t.Chdir("../../..")
 	h := newSharedHarness(t, model.SharedVoice)
 	p := h.p
-	p.renderer.audio.play = func(src audio.Source) (audioPlayback, error) {
-		return &silentPlayback{src: src, playing: true}, nil
+	p.renderer.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		return &silentPlayback{src: src}, nil
 	}
 	if len(p.messages) == 0 {
 		t.Fatal("no voice messages")

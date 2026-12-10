@@ -62,6 +62,27 @@ func TestStereoKeepsTheChannelsAndSeeks(t *testing.T) {
 	}
 }
 
+func TestCloseStopsTrackBeforeReplacement(t *testing.T) {
+	if _, err := open(); err != nil {
+		t.Skip("no sound output:", err)
+	}
+	start := func() *Playback {
+		t.Helper()
+		p, err := Play(&silence{n: Rate * 60})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(p.Close)
+		return p
+	}
+	first := start()
+	first.Close()
+	second := start()
+	if first.player.IsPlaying() || !second.player.IsPlaying() {
+		t.Fatal("only the replacement track should be playing on the output")
+	}
+}
+
 // A playback ends, holds the output no longer, and plays again from the
 // start; a seek moves it.
 func TestPlaybackEndsAndReplays(t *testing.T) {

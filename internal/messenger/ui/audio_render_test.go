@@ -80,9 +80,9 @@ func TestRenderAudio(t *testing.T) {
 		p.audio.setVolume(1, false)
 		// The music while its file opens: the ring of a file's download
 		// on its button, the voice message's bar still over the chat.
-		play := p.audio.play
+		play := p.audio.prepare
 		opened := make(chan struct{})
-		p.audio.play = func(src audio.Source) (audioPlayback, error) {
+		p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
 			<-opened
 			return play(src)
 		}
@@ -90,7 +90,7 @@ func TestRenderAudio(t *testing.T) {
 		renderToast(t, filepath.Join(dir, "audio-loading-"+theme+".png"), image.Pt(600, 820), dark, draw)
 		p.audio.stop()
 		close(opened)
-		p.audio.play = play
+		p.audio.prepare = play
 
 		// A video message: its thumbnail while it does not play, not seen
 		// yet; then paused at 40%, its picture and the ring of what was
