@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,15 +22,15 @@ import (
 
 // The tests here host a page of the test's own in the user's browser,
 // embedded in a window the test opens, the way the news feed's site panel
-// does. They skip without an X display or a Chromium-based browser, and in
+// does. They skip without an X display or a browser to embed in, and in
 // -short: they start a browser and open a window of their own on the
 // screen, for the time they run.
 
 // embedWaitFor waits until what holds, or fails the test saying what it
 // waited for.
-func embedWaitFor(t *testing.T, what string, holds func() bool) {
+func embedWaitFor(t *testing.T, within time.Duration, what string, holds func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
 		if holds() {
 			return
@@ -46,26 +48,63 @@ func embedPageLoaded(e *x11Embed, url string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	at, err := e.bridge.Eval(ctx, "document.readyState + \" \" + location.href")
-	return err == nil && at == "complete "+url && e.pageState.URL == url
+	e.mu.Lock()
+	onIt := e.pageState.URL == url
+	e.mu.Unlock()
+	return err == nil && at == "complete "+url && onIt
 }
 
 // TestEmbedX11 drives the embedded site the way the panel of the news
-// feed does: the browser's window is taken into a window of the test's own
-// and placed where the panel has it, hidden and shown again as the window's
-// overlays would, and its page is driven over the DevTools protocol — the
-// address it is on, what its history allows, back, forward and reload.
+// feed does, in the first browser found of each engine that can host one:
+// the browser's window is taken into a window of the test's own and
+// placed where the panel has it, hidden and shown again as the window's
+// overlays would, and its page is driven over the browser's protocol —
+// the address it is on, what its history allows, back, forward and
+// reload.
 func TestEmbedX11(t *testing.T) {
 	testenv.Integration(t, "starts a browser")
 	if os.Getenv("DISPLAY") == "" {
 		t.Skip("no X display")
 	}
-	if found := findBrowser(); !found.found || found.engine != engineChromium {
-		t.Skip("no Chromium-based browser found")
-	}
 	conn, err := openXConn()
 	if err != nil {
 		t.Skipf("no X server to embed a site in: %v", err)
 	}
+	var engines []browser
+	for _, found := range candidates() {
+		if !found.found || found.usable() != nil {
+			continue
+		}
+		switch found.engine {
+		case engineChromium, engineFirefox:
+		default:
+			continue
+		}
+		if len(engines) > 0 && engines[len(engines)-1].engine == found.engine {
+			continue
+		}
+		engines = append(engines, found)
+	}
+	if len(engines) == 0 {
+		t.Skip("no Chromium-based browser or Firefox found")
+	}
+	for _, chosen := range engines {
+		t.Run(filepath.Base(chosen.ref), func(t *testing.T) {
+			// The browser the panel embeds in is the one the
+			// environment names, and the search's answer is kept
+			// for the choice it ran for: it starts over for this
+			// one.
+			t.Setenv(BrowserEnv, chosen.ref)
+			browserOnce = sync.Once{}
+			browserFound = browser{}
+			browserSearched.Store(false)
+			testEmbedX11(t, conn)
+		})
+	}
+}
+
+// testEmbedX11 is one browser's run of TestEmbedX11.
+func testEmbedX11(t *testing.T, conn *xconn) {
 	parent := conn.createWindow(900, 700)
 	defer conn.destroyWindow(parent)
 
@@ -83,8 +122,9 @@ func TestEmbedX11(t *testing.T) {
 	driver := embed.driver.(*x11Embed)
 
 	// The browser's window comes up and is taken into the test's own,
-	// over the bounds the panel gave it.
-	embedWaitFor(t, "the browser's window", func() bool {
+	// over the bounds the panel gave it. A browser starts slower than
+	// another, the first of a cold machine slower again.
+	embedWaitFor(t, 2*time.Minute, "the browser's window", func() bool {
 		return embed.Ready() || embed.Err() != nil
 	})
 	if err := embed.Err(); err != nil {
@@ -113,31 +153,31 @@ func TestEmbedX11(t *testing.T) {
 	}
 
 	// The first page, let to load before it is navigated.
-	embedWaitFor(t, "the first page to load", func() bool {
+	embedWaitFor(t, 30*time.Second, "the first page to load", func() bool {
 		return embedPageLoaded(driver, site.URL+"/one")
 	})
 
 	// A link the panel follows: the address moves, and there is a page
 	// to go back to.
 	embed.Navigate(site.URL + "/two")
-	embedWaitFor(t, "the second page", func() bool {
+	embedWaitFor(t, 30*time.Second, "the second page", func() bool {
 		state := embed.State()
 		return state.URL == site.URL+"/two" && state.CanBack
 	})
 
 	// Back, forward and reload, as the panel's controls ask them.
 	embed.Back()
-	embedWaitFor(t, "going back", func() bool {
+	embedWaitFor(t, 30*time.Second, "going back", func() bool {
 		state := embed.State()
 		return state.URL == site.URL+"/one" && state.CanForward
 	})
 	embed.Forward()
-	embedWaitFor(t, "going forward", func() bool {
+	embedWaitFor(t, 30*time.Second, "going forward", func() bool {
 		state := embed.State()
 		return state.URL == site.URL+"/two" && state.CanBack
 	})
 	embed.Reload()
-	embedWaitFor(t, "the reload to settle", func() bool {
+	embedWaitFor(t, 30*time.Second, "the reload to settle", func() bool {
 		return embed.State().URL == site.URL+"/two"
 	})
 
@@ -174,10 +214,10 @@ func TestEmbedX11(t *testing.T) {
 	embed.Close()
 	select {
 	case <-embed.Done():
-	case <-time.After(20 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the browser did not go with the site")
 	}
-	embedWaitFor(t, "the site's window to go", func() bool {
+	embedWaitFor(t, 30*time.Second, "the site's window to go", func() bool {
 		xmu.Lock()
 		defer xmu.Unlock()
 		_, ok := conn.geometry(driver.host)

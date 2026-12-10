@@ -15,10 +15,15 @@ package miniapp
 // panel hides it while an overlay would draw over it, as the WebView of
 // Windows is hidden.
 //
-// Only a Chromium-based browser is embedded: it is driven over the DevTools
-// protocol, which tells where the page is and what its history allows. A
-// Firefox has nowhere the same to say over WebDriver BiDi, and the site of a
-// Firefox user opens the way it does without a webview.
+// The browser is whatever Mini Apps would run: a Chromium-based one or
+// Firefox, each driven by its own protocol — the DevTools protocol and
+// WebDriver BiDi. Where the page is and what its history allows is what
+// the panel's controls are drawn by: the DevTools protocol tells it of
+// the page's history, and Firefox's BiDi has nowhere to ask, so its page
+// keeps a ledger of what happens. Both are forced onto the X server —
+// Chrome since 140 picks Wayland where there is one, and Firefox's
+// MOZ_ENABLE_WAYLAND no longer works — for a Wayland window cannot be
+// reparented into a window of X.
 
 /*
 #cgo linux pkg-config: x11
@@ -62,14 +67,19 @@ import (
 const embeddedOK = true
 
 // embeddedRuntime reports whether a browser to embed a site in was found,
-// once the browser search has run: a Chromium-based one, which the DevTools
-// protocol can tell the page's history of. A Firefox-only machine hosts no
+// once the browser search has run: a Chromium-based one or Firefox, either
+// of which can be driven where its page is. A machine without one hosts no
 // site in its own window, and the panel falls back to the browser's own.
 func embeddedRuntime() (ok, known bool) {
 	if !browserSearched.Load() {
 		return false, false
 	}
-	return browserFound.engine == engineChromium && browserFound.usable() == nil, true
+	switch browserFound.engine {
+	case engineChromium, engineFirefox:
+	default:
+		return false, true
+	}
+	return browserFound.usable() == nil, true
 }
 
 func embeddedRuntimeSearch() {
@@ -383,6 +393,17 @@ func (x *xconn) destroyWindow(window C.Window) {
 	C.XSync(x.d, 0)
 }
 
+// embedProto is what the page of an embedded site is driven over, by the
+// engine of the browser it is in: where the page is and what its history
+// allows, moving in it, and who to tell of the page moving on its own.
+type embedProto interface {
+	state(ctx context.Context) (EmbedState, error)
+	goBack(ctx context.Context) error
+	goForward(ctx context.Context) error
+	reload(ctx context.Context) error
+	setEmbed(notify func(EmbedState))
+}
+
 // openEmbedded hosts the site in the user's own browser, its window
 // reparented into the window parent over bounds. The browser is brought up
 // on a goroutine of its own, which talks to the window's while it comes up:
@@ -391,8 +412,8 @@ func (x *xconn) destroyWindow(window C.Window) {
 // the browser is there is kept, and applied as soon as it is.
 func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
 	chosen := findBrowser()
-	if !chosen.found || chosen.engine != engineChromium || chosen.usable() != nil {
-		return nil, fmt.Errorf("no Chromium-based browser found to embed a site in")
+	if !chosen.found || (chosen.engine != engineChromium && chosen.engine != engineFirefox) || chosen.usable() != nil {
+		return nil, fmt.Errorf("no Chromium-based browser or Firefox found to embed a site in")
 	}
 	if parent == 0 {
 		return nil, errors.New("no native window to host a site in")
@@ -413,20 +434,26 @@ func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.
 		bounds:    bounds,
 		visible:   true,
 	}
-	go e.start(ctx, url, parent, size)
+	go e.start(ctx, url, parent, size, chosen)
 	return e, nil
 }
 
 // start brings the browser up and takes its window into the client's own,
 // on a goroutine of openEmbedded's.
-func (e *x11Embed) start(ctx context.Context, url string, parent uintptr, size image.Point) {
+func (e *x11Embed) start(ctx context.Context, url string, parent uintptr, size image.Point, chosen browser) {
 	// What the news feed opens keeps what the site keeps between
-	// launches: its own persistent profile, apart from the Mini Apps'.
-	// The browser is forced onto the X server: Chrome since 140 picks
-	// Wayland where there is one, and a Wayland window cannot be
-	// reparented into a window of X.
-	bridge, err := launch(ctx, url, Profile{Storage: PerApp, App: "news-sites"},
-		Page{Width: size.X, Height: size.Y, Args: []string{"--ozone-platform=x11"}}, false)
+	// launches: its own persistent profile, apart from the Mini Apps',
+	// and apart between the engines, whose profiles nothing of the
+	// other's can read.
+	profile := Profile{Storage: PerApp, App: "news-sites"}
+	page := Page{Width: size.X, Height: size.Y}
+	if chosen.engine == engineFirefox {
+		profile.App = "news-sites-firefox"
+		page.Env = []string{"GDK_BACKEND=x11"}
+	} else {
+		page.Args = []string{"--ozone-platform=x11"}
+	}
+	bridge, err := launch(ctx, url, profile, page, false)
 	if err == nil {
 		err = e.take(bridge, parent)
 	}
@@ -450,7 +477,7 @@ func (e *x11Embed) take(bridge *Bridge, parent uintptr) error {
 	e.mu.Lock()
 	bounds := e.bounds
 	e.bridge = bridge
-	e.proto = bridge.proto.(*cdp)
+	e.proto = bridge.proto.(embedProto)
 	closed := e.closed
 	e.mu.Unlock()
 	if closed {
@@ -518,7 +545,7 @@ func (e *x11Embed) watchEmbed(stop <-chan struct{}) {
 		case <-time.After(250 * time.Millisecond):
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		history, err := e.proto.history(ctx)
+		state, err := e.proto.state(ctx)
 		cancel()
 		if err != nil {
 			// The browser is gone, or its connection: so is the site.
@@ -528,7 +555,6 @@ func (e *x11Embed) watchEmbed(stop <-chan struct{}) {
 		bounds := e.bounds
 		e.mu.Unlock()
 		e.conn.fit(e.host, e.window, bounds)
-		state := history.state()
 		e.mu.Lock()
 		if state != e.pageState {
 			e.pageState = state
@@ -549,7 +575,7 @@ func (e *x11Embed) watchEmbed(stop <-chan struct{}) {
 type x11Embed struct {
 	mu     sync.Mutex
 	bridge *Bridge
-	proto  *cdp
+	proto  embedProto
 	// conn is the X server the browser's window was taken into the
 	// client's own on; window that window, and host the wrapper of the
 	// embedding's own that keeps it: placed where the panel has the site,

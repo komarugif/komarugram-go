@@ -565,7 +565,17 @@ func (p *cdp) history(ctx context.Context) (navigationHistory, error) {
 	return history, nil
 }
 
-// state is where the embedded site's page is, and what its history allows.
+// state is where the embedded site's page is, and what its history
+// allows: what the panel's controls are drawn by.
+func (p *cdp) state(ctx context.Context) (EmbedState, error) {
+	history, err := p.history(ctx)
+	if err != nil {
+		return EmbedState{}, err
+	}
+	return history.state(), nil
+}
+
+// state is where the page is, and what its history allows.
 func (h navigationHistory) state() EmbedState {
 	entry := h.entries[h.current]
 	return EmbedState{

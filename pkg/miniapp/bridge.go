@@ -283,6 +283,11 @@ type Page struct {
 	// Args are more switches for a Chromium-based browser; Firefox takes
 	// none.
 	Args []string
+	// Env is more of the environment the browser runs with. A page shown
+	// inside a window of the client's own on X11 needs its browser's
+	// window there, whatever the session's own display server is: a
+	// Chromium is told by --ozone-platform, and Firefox by GDK_BACKEND.
+	Env []string
 }
 
 // OpenSite starts the browser on url in a window of its own, without the
@@ -391,6 +396,9 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	}
 	prog, pre := chosen.command(dir)
 	bridge.browser = program.Command(prog, append(pre, args...)...)
+	if page.Env != nil {
+		bridge.browser.Env = append(os.Environ(), page.Env...)
+	}
 	if err := bridge.browser.Start(); err != nil {
 		cancel()
 		discard()
