@@ -62,4 +62,20 @@ func TestNoticesOfNewIncomingMessages(t *testing.T) {
 	if n := got[len(got)-1]; n.Message.Text != "again" || !n.Chat.Muted {
 		t.Errorf("after muting: %+v", n)
 	}
+
+	// A message arriving in the same update batch as its inbox read receipt
+	// (e.g. read on another device or during catch-up) must not notify.
+	before := len(got)
+	if err := s.Handle(ctx, &tg.Updates{Updates: []tg.UpdateClass{
+		&tg.UpdateNewMessage{Message: &tg.Message{ID: 16, PeerID: &tg.PeerUser{UserID: 5}, FromID: &tg.PeerUser{UserID: 5}, Message: "already read", Date: now}},
+		&tg.UpdateReadHistoryInbox{Peer: &tg.PeerUser{UserID: 5}, MaxID: 16, StillUnreadCount: 0},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != before {
+		t.Fatalf("read message triggered notice: %+v", got[before:])
+	}
+	if !s.IsMessageRead(5, 16) {
+		t.Fatal("expected message 16 to be reported as read")
+	}
 }

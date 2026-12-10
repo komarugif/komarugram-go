@@ -25,16 +25,35 @@ func (s *Store) SetNotices(f func(model.MessageNotice)) {
 }
 
 // notice tells of m, a new message of chat that came in raw.
-func (s *Store) notice(m model.Message, chat model.Chat, raw tg.MessageClass) {
+func (s *Store) notice(m model.Message, chat model.Chat, raw tg.MessageClass, batchRead model.MessageID) {
 	f := s.notices.Load()
-	if f == nil || chat.ID == 0 || m.Outgoing || m.Kind == model.MessageService || chat.Kind == model.KindSaved || time.Since(m.Date) > noticeAge || (chat.ReadInbox > 0 && m.Key.MessageID <= chat.ReadInbox) {
+	readInbox := max(chat.ReadInbox, batchRead)
+	if f == nil || chat.ID == 0 || m.Outgoing || m.Kind == model.MessageService || chat.Kind == model.KindSaved || time.Since(m.Date) > noticeAge || (readInbox > 0 && m.Key.MessageID <= readInbox) {
 		return
 	}
-	n := model.MessageNotice{Chat: chat, Message: messagePreview(m, chat.Kind == model.KindGroup)}
+	n := model.MessageNotice{Chat: chat, MessageID: m.Key.MessageID, Message: messagePreview(m, chat.Kind == model.KindGroup)}
 	if r, ok := raw.(*tg.Message); ok {
 		n.Silent = r.Silent
 	}
 	(*f)(n)
+}
+
+// IsMessageRead reports whether message msgID in chatID has already been read.
+func (s *Store) IsMessageRead(chatID int64, msgID model.MessageID) bool {
+	if chatID == 0 || msgID <= 0 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.chats {
+		if c.ID == chatID {
+			if c.ReadInbox > 0 && msgID <= c.ReadInbox {
+				return true
+			}
+			return c.Unread == 0
+		}
+	}
+	return false
 }
 
 // notifyDefaults holds Telegram's account-wide default notification settings

@@ -1710,6 +1710,26 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
+	// Pre-scan the update batch for inbox read receipts so that a message
+	// delivered alongside its read receipt (e.g. catch-up or read on another
+	// device) never triggers a desktop notification.
+	var batchReadInbox map[int64]model.MessageID
+	for _, upd := range all {
+		var cid int64
+		var maxID model.MessageID
+		switch ru := upd.(type) {
+		case *tg.UpdateReadHistoryInbox:
+			cid, maxID = peerID(ru.Peer), model.MessageID(ru.MaxID)
+		case *tg.UpdateReadChannelInbox:
+			cid, maxID = peerID(&tg.PeerChannel{ChannelID: ru.ChannelID}), model.MessageID(ru.MaxID)
+		}
+		if cid != 0 && maxID > 0 {
+			if batchReadInbox == nil {
+				batchReadInbox = map[int64]model.MessageID{}
+			}
+			batchReadInbox[cid] = max(batchReadInbox[cid], maxID)
+		}
+	}
 	refreshFilters := false
 	for i := 0; i < len(all); i++ {
 		u := all[i]
@@ -1860,7 +1880,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			if fresh {
 				raw, i = albumUpdates(raw, all, i)
 			}
-			if e := s.applyMessageUpdates(ctx, raw, fresh); e != nil {
+			if e := s.applyMessageUpdates(ctx, raw, fresh, batchReadInbox); e != nil {
 				return e
 			}
 		}
@@ -1910,7 +1930,7 @@ func albumUpdates(raw []tg.MessageClass, all []tg.UpdateClass, at int) ([]tg.Mes
 	return raw, at
 }
 
-func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool) error {
+func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool, batchReadInbox map[int64]model.MessageID) error {
 	if service, ok := raw[0].(*tg.MessageService); ok {
 		switch service.Action.(type) {
 		case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
@@ -1953,7 +1973,7 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 		if fresh && merged[i].isNew {
 			for _, r := range raw {
 				if r.GetID() == int(m.Key.MessageID) {
-					s.notice(m, chat, r)
+					s.notice(m, chat, r, batchReadInbox[chat.ID])
 					break
 				}
 			}

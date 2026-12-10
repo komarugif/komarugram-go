@@ -31,11 +31,17 @@ func (h *accountWindows) notice(s *accountSession, n model.MessageNotice) {
 		app = nil
 	}
 	chat := n.Chat.ID
+	if s.store != nil && n.MessageID > 0 && s.store.IsMessageRead(chat, n.MessageID) {
+		return
+	}
 	g := h.preferences.Global()
 	view := viewOf(app, s.locked.Load())
 	var avatar image.Image
 	if !view.locked && g.Notify.Name && s.store != nil {
 		avatar = noticeAvatar(s.store, chat)
+		if n.MessageID > 0 && s.store.IsMessageRead(chat, n.MessageID) {
+			return
+		}
 	}
 	if note, ok := noticeFor(g, id, view, n, localization.For(g.Language)); ok {
 		note.Icon = avatar
