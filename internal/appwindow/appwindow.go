@@ -125,6 +125,11 @@ type Window struct {
 	// caption is the height of the window's own frame over the content,
 	// in pixels, as the last frame drew it.
 	caption int
+	// toldView and toldCaption are the native window and the caption last
+	// told of to the content, which may host its own windows over the
+	// content: it needs both, and neither has to change.
+	toldView    uintptr
+	toldCaption int
 	// backdrop is the desktop the window draws behind its content, when it
 	// blurs it by itself.
 	backdrop backdrop
@@ -628,10 +633,12 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				iconName = appicon.Current()
 			}
 			w.applyNativeIcon(handle, iconName)
+			w.guardViewClose()
 		}
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
 		}
+		w.tellNativeView(content, tell)
 		w.desktopEvent(ev)
 		switch e := ev.(type) {
 		case app.DestroyEvent:
@@ -746,6 +753,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				}
 				caption := w.frame.height(gtx)
 				w.caption = caption
+				w.tellNativeView(content, tell)
 				gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-caption, 0)
 				gtx.Constraints.Min.Y = min(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y)
 				below = op.Offset(image.Pt(0, caption)).Push(gtx.Ops)
@@ -788,6 +796,27 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			}
 		}
 	}
+}
+
+// tellNativeView tells the content the native window and the height of the
+// window's own frame over the content, once either changes, to what the
+// content hosts over its own drawing: a web view of the news feed, say,
+// needs the window to be embedded in and where the content begins. The
+// view is the zero handle where the platform has none to give, and the
+// content hosts nothing there.
+func (w *Window) tellNativeView(content Content, tell func(fn func())) {
+	if w.view == w.toldView && w.caption == w.toldCaption {
+		return
+	}
+	w.toldView, w.toldCaption = w.view, w.caption
+	observer, ok := content.(interface {
+		SetNativeView(view uintptr, caption int)
+	})
+	if !ok {
+		return
+	}
+	view, caption := w.view, w.caption
+	tell(func() { observer.SetNativeView(view, caption) })
 }
 
 // layoutPanic draws the frame of a panic in place of the one dropped: the

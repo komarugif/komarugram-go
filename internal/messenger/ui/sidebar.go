@@ -33,6 +33,7 @@ const (
 	sectionDownloads
 	sectionMoney
 	sectionArchive
+	sectionNews
 )
 
 // section is what the sidebar has selected.
@@ -60,7 +61,7 @@ func folderSection(id int64, archive bool) section {
 
 // showsChats reports whether the chat list is shown next to the page.
 func (s section) showsChats() bool {
-	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads && s.kind != sectionMoney
+	return s.kind != sectionProfile && s.kind != sectionSettings && s.kind != sectionDownloads && s.kind != sectionMoney && s.kind != sectionNews
 }
 
 // sidebar is the always visible column of section buttons.

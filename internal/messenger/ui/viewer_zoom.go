@@ -221,7 +221,7 @@ func (v *mediaViewer) zoomEvents(gtx layout.Context, items []model.Message, i in
 			z.pan.pressed, z.pan.dragging = false, false
 		case pointer.Scroll:
 			v.wheel(gtx, e, items, i, center, native, view.Size(), fit)
-			i = indexOf(items, v.current)
+			i = v.currentIndex(items)
 		}
 	}
 }

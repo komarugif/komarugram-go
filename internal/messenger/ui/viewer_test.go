@@ -530,7 +530,7 @@ func TestMediaViewerClosesAfterPanic(t *testing.T) {
 	if !h.viewer.recoverFrame() || h.viewer.open {
 		t.Fatal("the viewer stayed open after its layout panicked")
 	}
-	h.viewer.thumbState = map[model.MessageID]*viewerThumbState{}
+	h.viewer.thumbState = map[model.MessageKey]*viewerThumbState{}
 	h.viewer.Open(1, s.photos[14], s.photos[13:16])
 	h.frame()
 	h.frame()

@@ -93,6 +93,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		switch r := m.ReplyTo.(type) {
 		case *tg.MessageReplyHeader:
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
+			out.ReplyQuote = r.QuoteText
 			out.ForumTopic = r.ForumTopic
 			if top, ok := r.GetReplyToTopID(); ok {
 				out.ReplyToTopID = model.MessageID(top)
@@ -115,6 +116,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.ForwardDate = time.Unix(int64(f.Date), 0)
 		}
 		out.Views, _ = m.GetViews()
+		out.Forwards, _ = m.GetForwards()
 		out.PostAuthor, _ = m.GetPostAuthor()
 		if r, ok := m.GetReplies(); ok && r.Comments {
 			out.Comments, out.CommentsOpen = r.Replies, true
@@ -202,6 +204,7 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		}
 		if r, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok {
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
+			out.ReplyQuote = r.QuoteText
 		}
 		if reactions, ok := m.GetReactions(); ok {
 			out.Reactions = convertReactions(reactions)

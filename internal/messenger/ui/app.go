@@ -65,6 +65,14 @@ type App struct {
 	// currentAccount is the ID of the account the window shows.
 	currentAccount func() string
 	store          model.Store
+	// nativeView is the window's own native window, the zero handle where
+	// the platform has none to give, and nativeCaption the height of the
+	// window's own frame over the content: what a web view hosted beside
+	// the news feed needs to be placed over the content. pageOrigin is
+	// where the page begins in the window, as the last frame laid it out.
+	nativeView    uintptr
+	nativeCaption int
+	pageOrigin    image.Point
 
 	windowFx windowEffects
 
@@ -167,6 +175,7 @@ type App struct {
 	attachments *attachmentFiles
 	// downloads is the Downloads section; downloadMessages, the messages
 	// of its files found to go to.
+	news             newsPage
 	downloads        *downloadsPage
 	downloadMessages chan downloadMessage
 	// dappSeen names the dApp requests a window was opened for; dappWindow
@@ -941,6 +950,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
 	p.membershipNotice = a.chats.toast.Show
+	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
 	p.frozen = a.frozen
 	p.chats = a.folderDialogs
 	p.forwarding.folders = store.Folders
@@ -972,19 +982,43 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openPlaylist = a.openPlaylist
 	p.tileViewer = a.viewer
-	p.openPhoto = func(m model.Message) { a.viewer.Open(p.chat, m, p.viewerItems()) }
-	p.openVideo = func(m model.Message, at time.Duration) { a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at) }
+	p.reactNews = func(m model.Message, r model.Reaction) { a.news.toggleReaction(a, m, r) }
+	p.searchNewsTag = a.news.searchTag
+	p.openPhoto = func(m model.Message) {
+		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "photo")
+			a.news.openMedia(a.viewer, m, -1)
+			return
+		}
+		a.viewer.Open(p.chat, m, p.viewerItems())
+	}
+	p.openVideo = func(m model.Message, at time.Duration) {
+		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "video")
+			a.news.openMedia(a.viewer, m, at)
+			return
+		}
+		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
+	}
 	p.videoEngine = a.videoEngine
 	p.openAlone = func(m model.Message) { a.viewer.OpenAlone(p.chat, m) }
 	p.openStory = func(m model.Message) { a.viewer.OpenChatStories(p.chat, m, p.viewerItems()) }
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
-	p.openGIF = func(m model.Message) { a.viewer.OpenGIF(p.chat, m, p.viewerItems()) }
+	p.openGIF = func(m model.Message) {
+		if a.section.kind == sectionNews && p == a.history {
+			a.news.reportNewsEvent(a, m, "open_media", "gif")
+			a.news.openMedia(a.viewer, m, -1)
+			return
+		}
+		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
+	}
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
 		a.openBoxFiles(p, media, chat, current, items, closed)
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
 	p.siteBrowser = a.siteBrowser
@@ -1021,6 +1055,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.news.close(a)
 	if a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
@@ -1379,6 +1414,16 @@ func (a *App) Update(gtx layout.Context) {
 			}
 		}
 	}
+	a.news.interests.poll(a)
+	if a.section.kind == sectionNews {
+		if a.newsAvailable() {
+			a.news.update(gtx, a)
+		} else {
+			a.news.close(a)
+			a.news = newsPage{}
+			a.openSection(gtx, section{kind: sectionAll})
+		}
+	}
 	if a.section.kind == sectionProfile {
 		a.profile.Update(gtx, a.store.Me(), a.window.Invalidate)
 	} else if a.profile != nil {
@@ -1471,7 +1516,20 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) navigationSlots() []drawerEntry {
-	return arrangeMenu(a.menuPrefs, menuSidebar, navigationSlots(a.dark(), a.catalog()), navigationID)
+	slots := navigationSlots(a.dark(), a.catalog())
+	if !a.newsAvailable() {
+		return slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
+	}
+	if source, ok := a.store.(model.NewsSource); ok {
+		if unread := source.NewsUnread(); unread > 0 {
+			for i := range slots {
+				if slots[i].key.section.kind == sectionNews {
+					slots[i].unread = unread
+				}
+			}
+		}
+	}
+	return arrangeMenu(a.menuPrefs, menuSidebar, slots, navigationID)
 }
 
 // openNavigation keeps the current chat scope when picking a folder.
@@ -1516,6 +1574,13 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if sec.kind != sectionMoney && a.wallet != nil {
 		a.wallet.dismissOverlays()
+	}
+	if a.section.kind == sectionNews && sec.kind != sectionNews {
+		a.news.preview = holdPreview{}
+		a.news.menuOpen = false
+		a.news.actionPost = nil
+		a.news.actionMenu = contextMenu{}
+		a.news.menu = contextMenu{}
 	}
 	a.section = sec
 	switch sec.kind {
@@ -1585,7 +1650,9 @@ func (a *App) selectedChat() (model.Chat, bool) {
 // search found one.
 func (a *App) open(pick chatPick) {
 	if pick.End {
-		a.closeComments()
+		if a.thread != nil && !a.thread.news {
+			a.closeComments()
+		}
 		if a.info != nil {
 			a.info.Close()
 		}
@@ -1724,8 +1791,20 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
+		if a.news.panelOpen {
+			a.comments.save(true)
+			a.news.savedDiscussion = a.thread
+		}
+		a.closeComments()
+	}
+	// A site the news feed hosts beside itself is shown only there: away
+	// from the feed it is hidden until the feed is back.
+	if a.section.kind != sectionNews {
+		a.news.hideSite()
+	}
 	// The comments belong to the channel they were opened over.
-	if a.thread != nil && a.thread.from != a.selected {
+	if a.thread != nil && !a.thread.news && a.thread.from != a.selected {
 		a.closeComments()
 	}
 
@@ -1853,8 +1932,14 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 
 	var listAt image.Point
-	if a.section.showsChats() {
+	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
+	a.news.indexShown = newsIndex
+	hasList := a.section.showsChats() || newsIndex
+	if hasList {
 		available := toDp(size.X - x)
+		if newsIndex {
+			available -= newsColumnGap
+		}
 		width, narrow := listWidth(a.listRequest, available)
 		listPx := gtx.Dp(width)
 		if edge, ok := a.splitter.Update(gtx, x+listPx); ok {
@@ -1866,10 +1951,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		if a.compact {
 			top = gtx.Dp(compactBarHeight)
 			column(x, 0, listPx, top, func(gtx layout.Context) layout.Dimensions {
-				return a.layoutCompactBar(gtx, folders, chats, narrow)
+				return a.layoutCompactBar(gtx, folders, chats, narrow || newsIndex)
 			})
 		}
-		if a.frozen.Frozen() && !narrow {
+		if !newsIndex && a.frozen.Frozen() && !narrow {
 			bar := gtx.Dp(56)
 			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.frozen.layoutBar(gtx, a.catalog())
@@ -1885,6 +1970,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 		listAt = image.Pt(x, top)
 		column(x, top, listPx, size.Y-top, func(gtx layout.Context) layout.Dimensions {
+			if newsIndex {
+				return a.news.layoutIndex(gtx, a, narrow)
+			}
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
 		})
 		x += listPx
@@ -1895,10 +1983,20 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		x += gtx.Dp(1)
 	}
 
+	splitterX := x
+	if newsIndex {
+		gap := gtx.Dp(newsColumnGap)
+		column(x, 0, gap, size.Y, func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.SurfaceContainerLow, gtx.Constraints.Max)
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		})
+		x += gap
+	}
+
 	// Before the page, which shows the chat list's toast in this frame.
 	a.relayListToast()
 	pageTop := 0
-	if a.compact && !a.section.showsChats() {
+	if a.compact && !hasList {
 		// Without the chat list, the menu button gets a bar over the page.
 		pageTop = gtx.Dp(compactBarHeight)
 		column(x, 0, size.X-x, pageTop, func(gtx layout.Context) layout.Dimensions {
@@ -1910,11 +2008,19 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// The page is where files dragged over the window are dropped, when it
 	// is a chat that takes them.
 	a.drop.page, a.drop.area, a.drop.metric = nil, image.Rect(x, pageTop, size.X, size.Y), gtx.Metric
+	// The page begins below the audio bar when one plays, as withAudioBar
+	// lays it out: what the news feed places over the page, its site
+	// panel, is in the window's own coordinates.
+	audio := 0
+	if a.history != nil {
+		audio = a.history.audioBarSize(gtx)
+	}
+	a.pageOrigin = image.Pt(x, pageTop+audio)
 	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
 
 	// The splitter goes last so that it takes the pointer over the columns.
-	if a.section.showsChats() {
-		a.splitter.Layout(gtx, x, size.Y)
+	if hasList {
+		a.splitter.Layout(gtx, splitterX, size.Y)
 	}
 	var menuBackdrop *blurBackdrop
 	if overlays.menus {
@@ -1961,6 +2067,17 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	if a.chats.panel != nil {
 		a.chats.panel.recent.layoutConfirm(overlayGtx, a.catalog())
+	}
+	if a.section.kind == sectionNews {
+		if a.history.link != "" {
+			a.history.linkDialog(overlayGtx, a.catalog())
+		}
+		a.history.tgLinkDialog(overlayGtx, a.catalog())
+		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
+		a.history.forwardDialog(overlayGtx, a.catalog())
+		a.news.interests.layout(overlayGtx, a)
+		a.news.layoutSettings(overlayGtx, a)
+		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
@@ -2021,7 +2138,7 @@ func (a *App) pageToast() *toast {
 // comments, or a section's.
 func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 	l := a.catalog()
-	if a.section.showsChats() && a.thread != nil && a.thread.back.Clicked(gtx) {
+	if a.section.showsChats() && a.thread != nil && !a.thread.news && a.thread.back.Clicked(gtx) {
 		// Taken before the page is chosen: the channel is drawn in this
 		// frame, not after an empty one.
 		a.closeComments()
@@ -2030,7 +2147,7 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 	// A chat's page and its comments draw the bar of what plays
 	// themselves; the others get it here.
 	switch {
-	case a.section.showsChats() && a.thread != nil:
+	case a.section.showsChats() && a.thread != nil && !a.thread.news:
 		if a.comments.takesFiles() {
 			a.drop.page = a.comments
 		}
@@ -2052,6 +2169,8 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.profile.Layout(gtx, a.store.Me(), l, a.private(), a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionSettings:
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
+		case a.section.kind == sectionNews:
+			return a.news.layout(gtx, a)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionMoney && a.wallet != nil:
@@ -2126,6 +2245,18 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 		return a.folderBar.Layout(gtx, a.section, folders, chats, a.catalog())
 	})
 	return layout.Dimensions{Size: size}
+}
+
+// SetNativeView is told of the window's native window and the height of its
+// own frame over the content, for what the news feed hosts over its page:
+// a web view, placed in the client area of the window. The view is the zero
+// handle where the platform has none to give, or once the window is gone.
+func (a *App) SetNativeView(view uintptr, caption int) {
+	a.nativeView, a.nativeCaption = view, caption
+	if view == 0 {
+		// The window is gone: its hosted web view cannot stay in it.
+		a.news.closeSite()
+	}
 }
 
 // SetSuspended is called on the UI goroutine. A hidden window stops its

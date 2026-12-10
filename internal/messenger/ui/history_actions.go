@@ -75,13 +75,17 @@ func (p *chatPage) selectionRights() model.MessageRights {
 
 // rightsFor tells what may be done with parts, messages of the open chat.
 func (p *chatPage) rightsFor(parts []model.Message) model.MessageRights {
+	return p.rightsForChat(p.chat, parts)
+}
+
+func (p *chatPage) rightsForChat(chat int64, parts []model.Message) model.MessageRights {
 	var r model.MessageRights
 	if source, ok := p.source.(model.RightsSource); ok {
-		r = source.MessageRights(p.chat, parts)
+		r = source.MessageRights(chat, parts)
 	} else {
 		// Without a store that knows the rights, nothing is protected, and
 		// channels delete for everyone.
-		r = model.MessageRights{Forward: true, Save: true, Delete: true, Revoke: true, Everyone: p.chat <= -1000000000000}
+		r = model.MessageRights{Forward: true, Save: true, Delete: true, Revoke: true, Everyone: chat <= -1000000000000}
 		for _, m := range parts {
 			if m.Kind == model.MessageService || m.NoForwards {
 				r.Forward = false
@@ -216,6 +220,10 @@ func (p *chatPage) selectedAlbumCaptions() map[model.MessageID]bool {
 // openForwardParts opens the picker to forward parts, messages of the open
 // chat; selection tells that they are the selected ones.
 func (p *chatPage) openForwardParts(gtx layout.Context, parts []model.Message, selection bool) {
+	p.openForwardFrom(gtx, p.chat, parts, selection)
+}
+
+func (p *chatPage) openForwardFrom(gtx layout.Context, from int64, parts []model.Message, selection bool) {
 	f := &p.forwarding
 	if f.busy {
 		return
@@ -239,7 +247,7 @@ func (p *chatPage) openForwardParts(gtx layout.Context, parts []model.Message, s
 	if len(f.ids) == 0 && len(f.songs) == 0 {
 		return
 	}
-	f.from = p.chat
+	f.from = from
 	f.allowOptions = f.allowOptions && len(f.songs) == 0
 	f.open(gtx)
 }

@@ -859,7 +859,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			_, within, _ = fit.at(fit.choose())
 		}
 		macro := op.Record(gtx.Ops)
-		laid[reply].size = p.replyQuote(cgtx, r, m, l, within).Size
+		laid[reply].size = p.replyQuote(cgtx, r, m, l, within, p.title).Size
 		laid[reply].call = macro.Stop()
 		base = max(base, laid[reply].size.X)
 	}
@@ -1155,7 +1155,11 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 	chips := r.chips[:0]
 	for i, reaction := range reactions {
 		if r.reactions[i].Clicked(gtx) && canReact && !reaction.Paid {
-			reactor.ToggleReaction(m, reaction, p.reportMedia)
+			if r.news && p.reactNews != nil {
+				p.reactNews(m, reaction)
+			} else {
+				reactor.ToggleReaction(m, reaction, p.reportMedia)
+			}
 		}
 		background, content := reactionChipColors(sc, reaction.Chosen, m.Outgoing)
 		macro := op.Record(gtx.Ops)
@@ -1449,7 +1453,7 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 // in its sender's color; a click shows it. Its text takes one line, cut
 // where it ends, as in Telegram Desktop; two, where one would make the
 // bubble much wider than the rest of what it holds, within wide.
-func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int) layout.Dimensions {
+func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
 	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
 		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
 	}
@@ -1466,9 +1470,9 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	if state == model.LookupFound {
 		if replied.SenderName != "" {
 			name = replied.SenderName
-		} else if replied.Post && p.title != "" {
+		} else if replied.Post && channelTitle != "" {
 			// A channel post, as the post at the top of its comments.
-			name = p.title
+			name = channelTitle
 		} else if replied.Outgoing {
 			name = l.T("history.you")
 		}
@@ -1477,10 +1481,21 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		}
 		runs = quoteRuns(replied, l)
 	}
+	if r.news {
+		if quote := strings.Join(strings.Fields(m.ReplyQuote), " "); quote != "" {
+			runs = []model.TextRun{{Text: quote}}
+			name = channelTitle
+		} else if state == model.LookupFound && len(runs) == 0 {
+			runs = []model.TextRun{{Text: newsAttachment(replied, l)}}
+		}
+	}
+
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
 	least := gtx.Dp(120)
 	lines := 1
-	if len(runs) > 0 {
+	if r.news {
+		lines = 2
+	} else if len(runs) > 0 {
 		var w int
 		var named, line, lineHeight int
 		if lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within); lines > 1 {
@@ -1511,6 +1526,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 				if text == "" {
 					return layout.Dimensions{}
 				}
+
 				return label(gtx, text, token.TypestyleBodySmall, scheme(gtx).Surface.OnColor, 1)
 			}),
 		)
@@ -1654,7 +1670,7 @@ func (p *chatPage) referenced(chat int64, id model.MessageID) (m model.Message, 
 		// Laid out off screen: nothing is looked up on Telegram for it.
 		return p.measuredReference(id)
 	}
-	if m, ok := p.messageByID(id); ok {
+	if m, ok := p.messageByID(id); ok && m.Key.ChatID == chat {
 		return m, model.LookupFound, true
 	}
 	if s, ok := p.source.(model.MessageLookup); ok && chat != 0 {

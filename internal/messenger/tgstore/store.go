@@ -100,6 +100,10 @@ type Store struct {
 	// again: see Middleware.
 	freezeChecked time.Time
 	premium        model.Premium
+	newsAccess     string
+	newsRead       newsReadState
+	newsHeld       newsHeld
+	newsEvents     newsEvents
 	wallet         model.WalletConfig
 	folders        []model.Folder
 	chats          []model.Chat
@@ -137,7 +141,10 @@ func New(changed func()) *Store {
 	if changed == nil {
 		changed = func() {}
 	}
-	return &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
+	s := &Store{changed: changed, history: newConversation(), reconnect: make(chan struct{}, 1)}
+	s.newsRead.delay = readNewsDebounce
+	s.newsEvents.delay = newsEventFlush
+	return s
 }
 
 func (s *Store) Me() model.Profile {
@@ -801,7 +808,7 @@ func preview(m tg.MessageClass) (model.Preview, time.Time) {
 			page := convertRich(rich)
 			p.Text = strings.Join(strings.Fields(page.Summary().Text), " ")
 			if p.Text == "" {
-				p.Media = richFallbackKey(*page)
+				p.Media = page.PreviewMediaKey()
 			}
 		}
 		if media, emoji := mediaKey(m.Media); media != "" || emoji != "" {

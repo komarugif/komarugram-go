@@ -95,9 +95,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
-	// Left: the account is not in the channel, so Telegram does not push
-	// its updates.
-	Left bool `json:",omitempty"`
+	// A news-only participant has both Left and InNews set.
+	InNews bool `json:",omitempty"`
+	Left   bool `json:",omitempty"`
 	// Banned: the account may not send even as a member; JoinToSend, a
 	// discussion group takes comments only from members.
 	Banned     bool `json:",omitempty"`
@@ -1765,6 +1765,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setUnread(peerID(u.Peer), u.StillUnreadCount, u.MaxID)
 		case *tg.UpdateReadChannelInbox:
 			s.setUnread(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.StillUnreadCount, u.MaxID)
+		case *tg.UpdateReadFeed:
+			s.applyReadFeed(u)
 		case *tg.UpdateReadHistoryOutbox:
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:
@@ -2252,7 +2254,7 @@ func messagePreview(m model.Message, group bool) model.Preview {
 		}
 		return model.Preview{Service: &m, ID: m.Key.MessageID}
 	}
-	p := model.Preview{Media: messageKindKey(m), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
+	p := model.Preview{Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
 	if m.Kind == model.MessageSticker && m.Media != nil {
 		// "😀 Sticker", as Telegram Desktop's list words it.
 		p.Emoji = m.Media.Emoji
@@ -2265,58 +2267,6 @@ func messagePreview(m model.Message, group bool) model.Preview {
 		}
 	}
 	return p
-}
-
-func messageKindKey(m model.Message) string {
-	if m.StoryOf != nil {
-		// As Telegram Desktop's MediaStory: the word, and no thumbnail.
-		if m.StoryOf.Expired {
-			return "preview.story_expired"
-		}
-		return "preview.story"
-	}
-	if m.Rich != nil && strings.TrimSpace(m.Text) == "" {
-		return richFallbackKey(*m.Rich)
-	}
-	switch {
-	case m.Poll != nil:
-		return "preview.poll"
-	case m.Todo != nil:
-		return "preview.todo"
-	}
-	switch m.Kind {
-	case model.MessagePhoto:
-		return "preview.photo"
-	case model.MessageVideo:
-		return "preview.video"
-	case model.MessageFile:
-		return "preview.file"
-	case model.MessageVoice:
-		return "preview.voice"
-	case model.MessageMusic:
-		return "preview.music"
-	case model.MessageRound:
-		return "preview.round"
-	case model.MessageWidget:
-		return "preview.widget"
-	case model.MessageSticker:
-		return "preview.sticker"
-	case model.MessageGIF:
-		return "preview.gif"
-	}
-	return ""
-}
-
-// richFallbackKey names what a rich message without text shows, as
-// Telegram Desktop's summary does.
-func richFallbackKey(p model.RichPage) string {
-	switch p.Fallback() {
-	case "photo", "video", "album", "audio", "file", "table":
-		return "preview." + p.Fallback()
-	case "map":
-		return "preview.location"
-	}
-	return ""
 }
 
 // setReadOutbox notes that the other side of chat id read the account's

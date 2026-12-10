@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,8 +30,9 @@ import (
 
 // filesServer records what sending files asks of Telegram.
 type filesServer struct {
+	mu          sync.Mutex
 	uploads     int
-	parts       map[int64][]byte
+	parts       map[int64][][]byte
 	uploaded    []tg.InputMediaClass
 	singles     []*tg.MessagesSendMediaRequest
 	albums      []*tg.MessagesSendMultiMediaRequest
@@ -38,13 +40,20 @@ type filesServer struct {
 }
 
 func (f *filesServer) handle(in bin.Encoder) (bin.Encoder, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	switch r := in.(type) {
 	case *tg.UploadSaveFilePartRequest:
 		f.uploads++
 		if f.parts == nil {
-			f.parts = map[int64][]byte{}
+			f.parts = map[int64][][]byte{}
 		}
-		f.parts[r.FileID] = append(f.parts[r.FileID], r.Bytes...)
+		parts := f.parts[r.FileID]
+		for len(parts) <= r.FilePart {
+			parts = append(parts, nil)
+		}
+		parts[r.FilePart] = bytes.Clone(r.Bytes)
+		f.parts[r.FileID] = parts
 		return &tg.BoolTrue{}, nil
 	case *tg.UploadSaveBigFilePartRequest:
 		return &tg.BoolTrue{}, nil
@@ -585,7 +594,7 @@ func sentThumbnail(t *testing.T, server *filesServer, doc *tg.InputMediaUploaded
 	if !ok {
 		t.Fatalf("thumbnail %+v", doc.Thumb)
 	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(server.parts[file.ID]))
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(bytes.Join(server.parts[file.ID], nil)))
 	if err != nil || format != "jpeg" {
 		t.Fatalf("thumbnail is %q: %v", format, err)
 	}
@@ -753,8 +762,8 @@ func TestUploadScrubbedVideo(t *testing.T) {
 		t.Fatalf("%d files uploaded", len(server.parts))
 	}
 	var sent [][]byte
-	for _, b := range server.parts {
-		sent = append(sent, b)
+	for _, parts := range server.parts {
+		sent = append(sent, bytes.Join(parts, nil))
 	}
 	if bytes.HasPrefix(sent[0], []byte("\x1a\x45")) {
 		sent[0], sent[1] = sent[1], sent[0]

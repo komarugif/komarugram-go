@@ -61,6 +61,8 @@ func navigationID(e drawerEntry) string {
 		return "saved"
 	case sectionSettings:
 		return "settings"
+	case sectionNews:
+		return "news"
 	case sectionMoney:
 		return "wallet"
 	case sectionDownloads:
@@ -94,7 +96,7 @@ func chatRowActionID(a chatRowAction) string {
 	return "pin"
 }
 func chatHeaderActionID(a chatMenuAction) string {
-	return [...]string{"search", "mute", "info", "theme", "beginning", "filtered", "leave"}[a]
+	return [...]string{"search", "mute", "info", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats"}[a]
 }
 
 type menuChoice struct {

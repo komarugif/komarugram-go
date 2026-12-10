@@ -868,3 +868,12 @@
 "wallet.send" = "lng_wallet_send_title";
 "wallet.state_error" = "lng_wallet_state_error";
 "wallet.unavailable" = "lng_wallet_unavailable";
+"nav.news" = "lng_menu_news";
+"news.for_you" = "lng_news_for_you";
+"news.added" = "lng_news_added";
+"news.empty_for_you" = "lng_news_for_you_empty";
+"news.empty_added" = "lng_news_empty";
+"news.interests" = "lng_news_interests";
+"news.interests_load_error" = "lng_news_interests_load_error";
+"news.interests_save_error" = "lng_news_interests_save_error";
+"news.search_empty" = "lng_news_search_empty";

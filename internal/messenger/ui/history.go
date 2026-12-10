@@ -40,6 +40,7 @@ import (
 )
 
 type messageRow struct {
+	news bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message
@@ -176,8 +177,12 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
-	gramTransferCard walletCardBackground
-	walletPrivate    func() bool
+	reactNews          func(model.Message, model.Reaction)
+	searchNewsTag      func(layout.Context, string)
+	newsDiscussion     bool
+	hideDiscussionRoot bool
+	gramTransferCard   walletCardBackground
+	walletPrivate      func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
 	// after the last one it held. Its end was not the chat's: a list at it
 	// does not follow the end as a page comes (see rebuild).
@@ -200,7 +205,8 @@ type chatPage struct {
 	menus      menuPreferences
 	membership membershipControl
 	// membershipNotice reports outcomes in the chat list after the dialog is removed.
-	membershipNotice func(string)
+	membershipNotice      func(string)
+	newsMembershipChanged func()
 	// pinned is the bar of the chat's pinned messages.
 	pinned pinnedBar
 	// reacted lists who reacted to a message; edits, the versions of an
@@ -493,12 +499,16 @@ type chatPage struct {
 	openWebApp func(gtx layout.Context, p *chatPage, req model.WebViewRequest, button string)
 	// openSite opens a page of a site this client opens in the browser its
 	// Mini Apps run in instead of the user's own; nil or false opens it
-	// externally. trustSite does the same and trusts the site from then
-	// on, as the dialog's checkbox asked. siteBrowser says whether there
-	// is a browser to open a site in at all, and gates the checkbox.
-	openSite    func(target string) bool
-	trustSite   func(target string) bool
-	siteBrowser func() bool
+	// externally. openNewsSite opens a page of a site beside the news feed
+	// instead, in the feed's own panel, when the feed is what is shown;
+	// nil or false opens it externally. trustSite does the same and trusts
+	// the site from then on, as the dialog's checkbox asked. siteBrowser
+	// says whether there is a browser to open a site in at all, and gates
+	// the checkbox.
+	openNewsSite func(target string) bool
+	openSite     func(target string) bool
+	trustSite    func(target string) bool
+	siteBrowser  func() bool
 	// linkSite is the dialog's checkbox: open this site in the Mini Apps
 	// browser from now on.
 	linkSite *checkbox.Checkboxes[string]
@@ -903,7 +913,19 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				p.newest = max(p.newest, m.Key.MessageID)
 			}
 		}
-		history.Messages = p.filterMessages(model.GroupAlbums(history.Messages), c.ID)
+		messages := history.Messages
+		if p.hideDiscussionRoot && history.ThreadRoot != 0 {
+			for _, m := range messages {
+				if m.Key.MessageID == history.ThreadRoot {
+					group := m.GroupedID
+					messages = slices.DeleteFunc(slices.Clone(messages), func(item model.Message) bool {
+						return item.Key.MessageID == history.ThreadRoot || group != 0 && item.GroupedID == group
+					})
+					break
+				}
+			}
+		}
+		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
 	} else {
 		history.Messages = p.messages
@@ -1070,6 +1092,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				if history.LoadingOlder {
 					return p.loader.sized(gtx, l, 32)
 				}
+				if p.hideDiscussionRoot && p.emptyComments(history) {
+					return servicePlate(gtx, l.T("comments.empty"), nil)
+				}
 				return pill(gtx, l.T("history.empty"))
 			})
 		}
@@ -1179,6 +1204,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if p.composer != nil {
 		p.composer.Layout(gtx, c.ID, l, p, animate, composerBackdrop)
 		end = p.composer.top
+		if classic && p.newsDiscussion {
+			newsPanelEdge(gtx, image.Rect(0, end, size.X, size.Y), true)
+		}
 	}
 	p.jumpButtons(gtx, size, end, max(0, size.Y-top-bottom), history, l)
 	// Taken under the lock and told after it: a panic while it is held
@@ -1783,6 +1811,9 @@ func (p *chatPage) askLink(raw string) {
 		return
 	}
 	if target, ok := safeURL(raw); ok {
+		if p.openNewsSite != nil && p.openNewsSite(target) {
+			return
+		}
 		if p.openSite != nil && p.openSite(target) {
 			return
 		}

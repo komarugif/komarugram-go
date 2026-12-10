@@ -10,42 +10,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
+	"slices"
 	"testing"
 	"time"
 
 	"komarugram/internal/testenv"
 )
 
-// ffmpegPIDs lists the ffmpeg processes this test started.
-func ffmpegPIDs() []int {
-	paths, _ := filepath.Glob("/proc/[0-9]*/stat")
-	self := strconv.Itoa(os.Getpid())
-	var pids []int
-	for _, path := range paths {
-		stat, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		s := string(stat)
-		open, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
-		if open < 0 || end < open {
-			continue
-		}
-		fields := strings.Fields(s[end+1:])
-		if s[open+1:end] == "ffmpeg" && len(fields) > 1 && fields[1] == self {
-			pid, _ := strconv.Atoi(strings.Fields(s)[0])
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
 // TestPlayerLoopsInOneProcess checks that a looping clip keeps its ffmpeg
 // instead of starting one for every pass.
 func TestPlayerLoopsInOneProcess(t *testing.T) {
-	// It counts every ffmpeg of the system: another run's are counted too.
 	testenv.Integration(t, "runs FFmpeg")
 	if runtime.GOOS != "linux" {
 		t.Skip("counts processes in /proc")
@@ -77,25 +51,29 @@ func TestPlayerLoopsInOneProcess(t *testing.T) {
 	}
 	p.Start()
 	defer p.Stop()
-	seen := map[int]bool{}
+	var decoder []string
 	frames := map[*image.RGBA]bool{}
-	for until := time.Now().Add(1500 * time.Millisecond); time.Now().Before(until); {
+	deadline := time.Now().Add(5 * time.Second)
+	for len(frames) < 10 {
 		im, err := p.Frame()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if im != nil {
+			if len(frames) == 0 {
+				decoder = testenv.ChildPIDs(t, "ffmpeg")
+				if len(decoder) != 1 {
+					t.Fatalf("expected one playing decoder, got %v", decoder)
+				}
+			}
 			frames[im] = true
 		}
-		for _, pid := range ffmpegPIDs() {
-			seen[pid] = true
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d distinct frames from a five-frame clip", len(frames))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(frames) < 10 {
-		t.Fatalf("only %d frames in several passes", len(frames))
-	}
-	if len(seen) != 1 {
-		t.Fatalf("%d ffmpeg processes for one looping clip", len(seen))
+	if got := testenv.ChildPIDs(t, "ffmpeg"); !slices.Equal(decoder, got) {
+		t.Fatalf("loop changed the playing decoder: %v -> %v", decoder, got)
 	}
 }

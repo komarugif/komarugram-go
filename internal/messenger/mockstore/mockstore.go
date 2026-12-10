@@ -17,6 +17,10 @@ import (
 )
 
 type Store struct {
+	newsInterests   []int
+	newsRead        model.NewsPosition
+	newsHeld        map[uint64]model.Message
+	newsHeldNext    uint64
 	folderTags      bool
 	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
@@ -110,12 +114,12 @@ func New(now time.Time, extra int) *Store {
 			Draft: &model.Draft{Text: "Перезвоню вечером, сейчас на встрече", Date: ago(27 * time.Hour)}},
 		{ID: 6, Kind: model.KindBot, Title: "Погодный бот", Last: model.Preview{Text: "Завтра +18° ☀ без осадков", Entities: []model.Entity{{Kind: "emoji", Offset: 12, Length: 1, DocumentID: 1}}}, LastTime: ago(9 * time.Hour), Unread: 1},
 		{ID: 7, Kind: model.KindGroup, Title: "Соседи по дому", Last: demoAlbumPreview(), LastTime: ago(2 * day), Unread: 37, Muted: true, Members: 86},
-		{ID: 8, Kind: model.KindChannel, Title: "Material Design", Last: model.Preview{Text: "Expressive motion: новые токены пружинных анимаций"}, LastTime: ago(3 * day), Members: 15320, Badges: model.Badges{Verified: true}},
+		{ID: 8, Kind: model.KindChannel, Title: "Material Design", Last: model.Preview{Text: "Expressive motion: новые токены пружинных анимаций"}, LastTime: now.AddDate(0, 0, -1), Members: 15320, Badges: model.Badges{Verified: true}},
 		{ID: 9, Kind: model.KindUser, Title: "Дмитрий Козлов", Last: model.Preview{Text: "Скинул ссылку на репозиторий", Forwarded: true}, LastTime: ago(4 * day), Badges: model.Badges{Premium: true}},
 		{ID: 10, Kind: model.KindGroup, Title: "Книжный клуб", Last: model.Preview{Outgoing: true, Sent: true, ID: 1, Text: "Предлагаю в этот раз фантастику"}, LastTime: ago(6 * day), Members: 9, ReadOutbox: 1},
 		{ID: 11, Kind: model.KindBot, Title: "Бот заметок", Last: model.Preview{Text: "Напоминание: оплатить интернет"}, LastTime: ago(8 * day), Badges: model.Badges{Scam: true}},
 		{ID: 12, Kind: model.KindUser, Title: "Екатерина", Last: model.Preview{Text: "Спасибо за помощь!"}, LastTime: ago(12 * day)},
-		{ID: 13, Kind: model.KindChannel, Title: "Фото природы", Last: model.Preview{Text: "Рассвет над Байкалом", Media: "preview.photo", Thumbs: []model.PreviewThumb{demoThumb(3)}}, LastTime: ago(15 * day), Muted: true, Members: 3021},
+		{ID: 13, Kind: model.KindChannel, Title: "Фото природы", Last: model.Preview{Text: "Рассвет над Байкалом", Media: "preview.photo", Thumbs: []model.PreviewThumb{demoThumb(3)}}, LastTime: now, Muted: true, Members: 3021},
 		{ID: 14, Kind: model.KindGroup, Title: "Одногруппники", Last: model.Preview{Sender: "Павел", Text: "Встреча выпускников 20 сентября"}, LastTime: ago(20 * day), Members: 27},
 		{ID: 15, Kind: model.KindUser, Title: "Сергей Иванов", Last: model.Preview{Sent: true, ID: 1, Text: "Ок"}, LastTime: ago(40 * day), Badges: model.Badges{Fake: true}},
 		{ID: DemoForum, Kind: model.KindGroup, Forum: true, Title: "Клуб Go: обсуждения", Last: model.Preview{Sender: "Игорь", Text: "Релиз в пятницу, кто берёт заметки?"}, LastTime: ago(35 * time.Minute), Unread: 9, Members: 240},

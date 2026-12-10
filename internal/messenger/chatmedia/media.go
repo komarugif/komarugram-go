@@ -437,6 +437,12 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 	hold := m.paused || m.holding || m.stopped[key]
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	// The old frame remains drawable while a larger photo is decoding.
+	// Record that here, while holding the lock for the frame being returned:
+	// the decoder can finish before status inspects the entry again.
+	if msg.Kind == model.MessagePhoto && !e.animated && e.frame != nil && e.err == nil && !e.cancelled && (e.still == nil || grown && !restart) {
+		m.loadingSeen++
+	}
 	worker := m.clocked.Load() && e.worker
 	if worker {
 		m.takeWorkerFrame(e)

@@ -235,6 +235,15 @@ Writing them:
 - **SQLite payloads are JSON BLOBs:** `json_extract(CAST(payload AS TEXT), …)`.
   FTS5 is registered for every connection in `historycache` (`AutoExtension`);
   its triggers need it.
+- **The overlays drawn over the whole window join `newsPage.placeSite`'s
+  visibility check** (`internal/messenger/ui/news_site.go`): the site panel
+  beside the news feed hosts a webview in a child window of the
+  application's own, and a child window covers everything the application
+  draws — so an overlay that covers the panel too (the news preview, the
+  feed's settings, the interests: all drawn in the window's overlay layer)
+  hides the webview while it is shown, while an overlay clipped to the
+  feed column (the feed's own menus) cannot reach the panel and leaves the
+  webview alone. The tests of the panel (`news_site_test.go`) assert both.
 - **Tests follow "Tests" above:** what to run when, and which to write.
 - **Programs are started with `program.Command`**, not `os/exec`: on
   Windows a console program started otherwise flashes a console window.

@@ -85,8 +85,8 @@ func TestRenderWallet(t *testing.T) {
 				t.Fatalf("navigation order %v, want %v", got, want)
 			}
 		}
-		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "saved")
-		checkOrder(a.sidebar.overflow, "wallet", "downloads", "settings", "theme")
+		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "news")
+		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme")
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
 		l := a.catalog()
@@ -117,7 +117,7 @@ func TestRenderWallet(t *testing.T) {
 		h.render(out("nav-custom"), draw)
 		checkOrder(a.sidebar.shown[:2], "settings", preferences.FolderMenuItem)
 		checkOrder(a.sidebar.shown[1+len(folders):], "wallet", "profile")
-		checkOrder(a.sidebar.overflow, "search", "saved", "theme")
+		checkOrder(a.sidebar.overflow, "search", "news", "saved", "theme")
 
 		h.size.X = 780
 		a.openSection(h.context(), folderSection(0, false))

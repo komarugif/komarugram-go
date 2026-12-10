@@ -12,9 +12,8 @@ import (
 	"image/png"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
-	"strconv"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -51,30 +50,7 @@ func gifData(t *testing.T, frames int) []byte {
 // decoders counts the ffmpeg and ffprobe processes this test started.
 func decoders(t *testing.T) int {
 	t.Helper()
-	return len(children("ffmpeg")) + len(children("ffprobe"))
-}
-
-// children lists the processes of name this test started.
-func children(name string) []string {
-	dirs, _ := filepath.Glob("/proc/[0-9]*/stat")
-	self := strconv.Itoa(os.Getpid())
-	var pids []string
-	for _, path := range dirs {
-		stat, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		s := string(stat)
-		open, end := strings.IndexByte(s, '('), strings.LastIndexByte(s, ')')
-		if open < 0 || end < open {
-			continue
-		}
-		fields := strings.Fields(s[end+1:])
-		if len(fields) > 1 && fields[1] == self && s[open+1:end] == name {
-			pids = append(pids, s[:strings.IndexByte(s, ' ')])
-		}
-	}
-	return pids
+	return len(testenv.ChildPIDs(t, "ffmpeg", "ffprobe"))
 }
 
 // TestGIFStillStartsNoLastingDecoder checks that GIFs shown still keep no
@@ -106,11 +82,11 @@ func TestGIFStillStartsNoLastingDecoder(t *testing.T) {
 			}
 		}
 		m.EndFrame()
-		peak = max(peak, decoders(t))
 		return shown
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for frame(nil) < len(msgs) {
+		peak = max(peak, decoders(t))
 		if time.Now().After(deadline) {
 			t.Fatal("still frames did not arrive")
 		}
@@ -144,30 +120,30 @@ func TestGIFStillStartsNoLastingDecoder(t *testing.T) {
 	if !moved {
 		t.Fatal("the played GIF did not move")
 	}
-	if n := decoders(t); n != 1 {
-		t.Errorf("%d decoders play one GIF", n)
+	players := testenv.ChildPIDs(t, "ffmpeg")
+	if len(players) != 1 {
+		t.Fatalf("expected one playing decoder, got %v", players)
 	}
-	// A pass takes about a second; the passes after it keep the process.
-	players := map[string]bool{}
+	// The fixture has 24 frames of 40 ms. Its duration is unspecified in
+	// the message, so the reported playback position continues across loops.
+	const pass = 24 * 40 * time.Millisecond
 	late := map[image.Image]bool{}
-	start := time.Now()
-	for time.Since(start) < 2500*time.Millisecond {
+	deadline = time.Now().Add(5 * time.Second)
+	for len(late) < 5 {
 		frame(map[int]bool{0: true})
-		for _, pid := range children("ffmpeg") {
-			players[pid] = true
-		}
-		if time.Since(start) > 1500*time.Millisecond {
-			first.mu.Lock()
+		first.mu.Lock()
+		position := first.position
+		if position >= pass {
 			late[first.frame] = true
-			first.mu.Unlock()
+		}
+		first.mu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d frames after the first pass, position %v", len(late), position)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if len(players) != 1 {
-		t.Errorf("%d ffmpeg processes played one looping GIF", len(players))
-	}
-	if len(late) < 5 {
-		t.Errorf("only %d frames in a later pass", len(late))
+	if got := testenv.ChildPIDs(t, "ffmpeg"); !slices.Equal(players, got) {
+		t.Fatalf("loop changed the playing decoder: %v -> %v", players, got)
 	}
 	deadline = time.Now().Add(5 * time.Second)
 	for decoders(t) != 0 {

@@ -237,6 +237,17 @@ drained:
 			}
 			return textButton(gtx, &c.join, l.T(joinKey(membership)))
 		})
+		if !membership.InNews && p.newsMembershipAvailable(membership) {
+			if c.addNews.Clicked(gtx) {
+				p.startMembership(c.chat, membershipAddNews)
+			}
+			action(func(gtx layout.Context) layout.Dimensions {
+				if p.membership.busy {
+					gtx = gtx.Disabled()
+				}
+				return textIconButton(gtx, &c.addNews, l.T("news.add_channel"), col, iconAddNews)
+			})
+		}
 	} else {
 		action(func(gtx layout.Context) layout.Dimensions {
 			icon, key := iconNotificationsOn, "composer.mute"

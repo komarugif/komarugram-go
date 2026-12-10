@@ -200,12 +200,40 @@ func (s *Store) History(chat int64) model.History {
 	add("https://youtu.be/demo — смотрите с 1:23 и с 4:05", model.MessageText, nil, []model.Entity{{Kind: "url", Offset: 0, Length: 21}}, nil)
 	messages[len(messages)-1].WebPage = &model.WebPreview{URL: "https://youtu.be/demo", Site: "YouTube", Type: "video", Duration: 300, Title: "Видео на YouTube", Description: "Тайм-коды рядом со ссылкой открывают его с их времени."}
 	if s.isChannel(chat) {
+		for _, channel := range s.chats {
+			if channel.ID != chat || channel.Last.Text == "" {
+				continue
+			}
+			var photo *model.MessageMedia
+			kind := model.MessageText
+			if channel.Last.Media == "preview.photo" {
+				kind = model.MessagePhoto
+				photo = demoPhoto(3)
+			}
+			add(channel.Last.Text, kind, photo, nil, nil)
+			messages[len(messages)-1].Date = channel.LastTime
+			if chat == 13 {
+				first := &messages[len(messages)-1]
+				first.GroupedID = 701
+				first.Text += "\nУтром здесь совсем тихо.\nМаршрут и место съёмки."
+				first.Entities = demoEntities(first.Text, [][2]string{{"bold", "Рассвет"}, {"quote", "Утром здесь совсем тихо."}, {"spoiler", "место съёмки"}})
+				add("", model.MessagePhoto, demoPhoto(4), nil, nil)
+				last := &messages[len(messages)-1]
+				last.GroupedID, last.MediaSpoiler, last.Date = 701, true, channel.LastTime
+			} else if chat == 8 {
+				last := &messages[len(messages)-1]
+				last.Text += "\nПример: spring()\nhttps://m3.material.io/"
+				last.Entities = demoEntities(last.Text, [][2]string{{"italic", "Expressive motion"}, {"code", "spring()"}, {"url", "https://m3.material.io/"}})
+			}
+			break
+		}
 		// A channel's posts have no sender and a discussion: the last ones
 		// have comments, the others wait for the first one.
 		for i := range messages {
 			m := &messages[i]
 			m.Post, m.Outgoing, m.SenderName, m.SenderID = true, false, "", 0
 			m.Views = 1200 + 37*i
+			m.Forwards = i % 24
 			m.CommentsOpen = true
 			if i%3 != 0 {
 				m.Comments = 1 + i%17

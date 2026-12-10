@@ -10,8 +10,10 @@ import (
 	"gio-mw/widget/scroll"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
@@ -48,6 +50,7 @@ func layoutChatPage(gtx layout.Context, c model.Chat, l localization.Catalog, dr
 // chatHead is the header of a page that is not a chat itself, such as the
 // comments to a post: a way back, a title and a line under it.
 type chatHead struct {
+	close           *surface
 	back            *button.Button
 	title, subtitle string
 }
@@ -143,10 +146,12 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		}
 		return label(gtx, status, token.TypestyleBodySmall, statusColor, 1)
 	})
-	offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
+	if head == nil || head.close == nil {
+		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
 
 	if selection != nil && head == nil {
 		hgtx := gtx
@@ -169,7 +174,14 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	}
 	if head != nil {
 		// The button's target is 48 dp, around where the avatar would be.
-		layoutHeadBack(gtx, head.back, pad+(imagePx-gtx.Dp(48))/2, header.Y, l)
+		x := pad + (imagePx-gtx.Dp(48))/2
+		if head.close != nil {
+			offset(gtx, image.Pt(x, (header.Y-gtx.Dp(48))/2), func(gtx layout.Context) layout.Dimensions {
+				return navigationButton(gtx, head.close, iconClose, l.T("audio.close"))
+			})
+		} else {
+			layoutHeadBack(gtx, head.back, x, header.Y, l)
+		}
 	}
 	if back != nil {
 		// Over the header's own click, as the avatar's.
@@ -200,6 +212,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		selection.layoutChatSearch(headerGtx, header, l)
 	default:
 		headerCall.Add(gtx.Ops)
+	}
+	if head != nil && head.close != nil {
+		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 	}
 	if selection != nil && head == nil && selection.chat == c.ID {
 		selection.layoutChatMenu(gtx, l)
@@ -245,9 +260,13 @@ func layoutHeadBack(gtx layout.Context, back *button.Button, x, height int, l lo
 	target := gtx.Dp(48)
 	offset(gtx, image.Pt(x, (height-target)/2), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(target, target))
+		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
+		title := l.T("settings.back")
+		semantic.Button.Add(gtx.Ops)
+		semantic.LabelOp(title).Add(gtx.Ops)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
-			return back.LayoutIconOnly(gtx, l.T("settings.back"), iconBack)
+			return back.LayoutIconOnly(gtx, title, iconBack)
 		})
 	})
 }
