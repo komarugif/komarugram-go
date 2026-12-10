@@ -560,8 +560,20 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 			if owner != "" {
 				fields = append(fields, giftTableRow{label: l.T("gift.owner"), value: owner, accent: true})
 			}
-			if g.OwnerName != "" && g.OwnerName != owner {
-				fields = append(fields, giftTableRow{label: l.T("gift.telegram"), value: g.OwnerName})
+			tgOwner := g.OwnerName
+			if tgOwner == "" {
+				tgOwner = p.chat.Title
+			}
+			if tgOwner != "" && tgOwner != owner {
+				fields = append(fields, giftTableRow{label: l.T("gift.telegram"), value: tgOwner})
+			}
+		} else if g.Unique {
+			owner := g.OwnerName
+			if owner == "" {
+				owner = p.chat.Title
+			}
+			if owner != "" {
+				fields = append(fields, giftTableRow{label: l.T("gift.owner"), value: owner})
 			}
 		} else {
 			from := g.SenderName
@@ -664,7 +676,7 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 			}.Op())
 			return dims
 		}))
-		if own && !g.OnBlockchain() && g.SenderHidden && g.SenderName != "" {
+		if own && !g.Unique && g.SenderHidden && g.SenderName != "" {
 			rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return centeredLabel(gtx, l.T("gift.sender_only_you"), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 			}))
