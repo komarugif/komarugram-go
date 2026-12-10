@@ -451,6 +451,7 @@
 
 "nav.archive" = "lng_archived_name";
 "nav.downloads" = "lng_downloads_section";
+"nav.more" = "lng_profile_action_short_more";
 "nav.saved" = "lng_saved_messages";
 "nav.wallet" = "lng_wallet_menu";
 
@@ -836,6 +837,7 @@
 "viewer.views" = "lng_stories_views";
 
 "wallet.about_fees_text" = "lng_wallet_about_fees_text";
+"wallet.gasless_fee" = "lng_wallet_details_fee_free";
 "wallet.add_funds" = "lng_wallet_add_funds";
 "wallet.backup_about_on" = "lng_wallet_backup_about_on";
 "wallet.backup_about_unavailable" = "lng_wallet_backup_about_unavailable";
@@ -853,6 +855,7 @@
 "wallet.keys_title" = "lng_wallet_keys_title";
 "wallet.phrase_intro_title" = "lng_wallet_phrase_intro_title";
 "wallet.provisioning" = "lng_wallet_provisioning";
+"wallet.receive_about" = "lng_wallet_receive_about";
 "wallet.receive_copy_hint" = "lng_wallet_receive_copy_hint";
 "wallet.row_collectible_in" = "lng_wallet_row_collectible_in";
 "wallet.row_collectible_out" = "lng_wallet_row_collectible_out";

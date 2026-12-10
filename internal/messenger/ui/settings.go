@@ -157,7 +157,11 @@ type settingsPage struct {
 	animations       *motion.View
 	animationOptions *animationOptions
 	privacy          *miniappprefs.View
-	security         *securityView
+	cloudPrivacy     *privacySettings
+	// trusted is the settings of the sites opened in the browser of the
+	// Mini Apps; nil hides the section.
+	trusted  *trustedSitesView
+	security *securityView
 	// proxy is the proxies; nil hides their section.
 	proxy       *proxyView
 	accounts    model.Accounts
@@ -361,7 +365,8 @@ type settingsPage struct {
 	premiumMediaToggle *toggle.Toggle[string]
 	subscribe          *button.Button
 	// players chooses the external player for videos and audio; browser,
-	// the browser Mini Apps run in.
+	// the browser Mini Apps run in; browsers, which of those found runs
+	// them.
 	players  *playerSettings
 	decoders *decoderSettings
 	// sessions are the account's devices; nil hides the section.
@@ -370,6 +375,7 @@ type settingsPage struct {
 	// its functions.
 	chats      *chatsSettings
 	browser    *programSetting
+	browsers   *browserChoice
 	invalidate func()
 }
 
@@ -416,6 +422,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		players:       newPlayerSettings(),
 		decoders:      newDecoderSettings(),
 		browser:       newBrowserSetting(),
+		browsers:      newBrowserChoice(),
 		invalidate:    invalidate,
 	}
 	// A click saves the mode; layoutVisualPrivacy shows it as saved.
@@ -633,6 +640,9 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 
 // open shows the main settings page.
 func (p *settingsPage) open() {
+	if p.cloudPrivacy != nil {
+		p.cloudPrivacy.leave()
+	}
 	p.section = settingsMain
 	p.confirmingLogOut = false
 	p.list.Position = layout.Position{}
@@ -646,6 +656,10 @@ func (p *settingsPage) show(section settingsSection) {
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
+	case settingsPrivacy:
+		if p.cloudPrivacy != nil {
+			p.cloudPrivacy.refresh()
+		}
 	case settingsIntegrations:
 		p.refreshPrograms()
 	case settingsDevices:
@@ -913,6 +927,9 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 	}
 	if p.section == settingsPrivacy {
 		p.security.UpdateSettings(gtx)
+		if p.cloudPrivacy != nil {
+			p.cloudPrivacy.update(gtx)
+		}
 	}
 	if p.section == settingsPremium && p.setLocalPremium != nil {
 		p.localPremiumBoxes.Update(gtx)
@@ -1020,6 +1037,16 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 			content = func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if p.cloudPrivacy == nil {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return p.cardHeight("account-privacy").Card(gtx, func(gtx layout.Context) layout.Dimensions {
+								return p.cloudPrivacy.layout(gtx, l)
+							}, defaultCardPadding)
+						})
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						if p.setPrivate == nil {
 							return layout.Dimensions{}
 						}
@@ -1037,6 +1064,15 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					vspace(12),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return p.cardHeight("Layout-7").Card(gtx, p.privacy.Layout, defaultCardPadding)
+					}),
+					vspace(12),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if p.trusted == nil {
+							return layout.Dimensions{}
+						}
+						return p.cardHeight("trusted-sites").Card(gtx, func(gtx layout.Context) layout.Dimensions {
+							return p.trusted.Layout(gtx, l)
+						}, defaultCardPadding)
 					}),
 				)
 			}
@@ -1163,6 +1199,9 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	})
 	p.layingOut = false
 	p.followLogOut(gtx)
+	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
+		p.cloudPrivacy.overlay(gtx, l)
+	}
 	if p.section == settingsFolders && p.folders != nil {
 		p.folders.overlay(gtx, l)
 	}

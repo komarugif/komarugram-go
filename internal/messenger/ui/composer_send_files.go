@@ -157,16 +157,26 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		b.modal.Open()
 	}
 	var added []*boxFile
+	var inspected chan struct{}
 	for _, path := range paths {
 		if len(b.files)+len(added) >= boxMaxFiles {
 			break
 		}
 		added = append(added, &boxFile{File: sendfiles.File{Path: path, Name: baseName(path)}})
+		if _, temporary := c.pasted[path]; temporary {
+			if inspected == nil {
+				inspected = make(chan struct{})
+			}
+			c.pasted[path] = inspected
+		}
 	}
 	b.files = append(b.files, added...)
 	ctx, generation, ffmpeg := c.ctx, b.generation, video.ResolveFFmpeg(c.ffmpegPath())
 	results, invalidate := b.results, c.invalidate
 	go func() {
+		if inspected != nil {
+			defer close(inspected)
+		}
 		publish := func(res boxResult) bool {
 			select {
 			case results <- res:
@@ -358,7 +368,7 @@ func (c *messageComposer) submitFiles() {
 	way := b.way
 	c.submit(c.chat, model.OutgoingMessage{Text: caption, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
 	for _, path := range paths {
-		if c.pasted[path] {
+		if _, temporary := c.pasted[path]; temporary {
 			c.uploading[path] = true
 		}
 	}
@@ -399,8 +409,8 @@ func boxSpoilers(files []*boxFile, way sendfiles.Way) []int {
 // in place of what the file was: removed with the box or once sent. What it was
 // is removed only if it was temporary too, never what the user chose.
 func (c *messageComposer) replaceBoxPath(old, path string) {
-	c.pasted[path] = true
-	if c.pasted[old] {
+	c.pasted[path] = nil
+	if _, temporary := c.pasted[old]; temporary {
 		c.forgetPasted([]string{old})
 	}
 }

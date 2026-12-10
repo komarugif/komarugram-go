@@ -317,8 +317,7 @@ keeps it from coming back:
   reaches Telegram. `-demo-open` opens a chat at a message, by
   `CHAT/MESSAGE` or by the name of one of the demo's (`album`, `sticker`,
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
-  keeps the demo's offers (an emoji pack, the registration points, 20 s
-  after the start) from coming over what is tried:
+  skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
@@ -372,7 +371,9 @@ On Linux under X11 (XFCE here):
 Telegram Desktop is the reference for Telegram's behavior, texts and UI,
 AyuGram, materialgram and KomaruGram are the forks features are ported from
 (`docs/ARE_WE_TDESKTOP_YET.md`), and Telegram for Android is the second reference, for
-what Telegram Desktop lacks or does differently. They are not in the
+what Telegram Desktop lacks or does differently. WebK (`tweb`) is the
+third, for what a client does inside a browser — the wallet engine in WASM,
+TON Connect (`docs/GRAM_WALLET.md`). They are not in the
 repository. When a task needs one, clone it into the root under the name
 below, without asking, and without its history: a shallow clone, then
 remove every `.git` in it. `.gitignore` keeps these directories out of
@@ -387,6 +388,7 @@ others, and `ThirdParty`, are large and can stay empty.
 | `materialgram` | https://github.com/kukuruzka165/materialgram (restyles the UI) |
 | `komarugram` | https://github.com/SvatoshGPT/komarugram (KomaruGram for Desktop, a fork of AyuGram: the Komaru faces beside names, `ayu/features/komaru`) |
 | `telegram-android` | https://github.com/DrKLO/Telegram (Telegram for Android) |
+| `tweb` | https://github.com/morethanwords/tweb (WebK, the web client: what a client can do in a browser — the wallet engine in WASM, TON Connect) |
 
 ```sh
 git clone --depth 1 https://github.com/AyuGram/AyuGramDesktop ayugram

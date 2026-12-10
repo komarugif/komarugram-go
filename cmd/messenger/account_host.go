@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -59,8 +60,10 @@ type accountWindows struct {
 	options appwindow.Options
 	manager *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
-	proxies     *proxy.Store
-	peerBadges  *peerbadges.Registry
+	proxies    *proxy.Store
+	peerBadges *peerbadges.Registry
+	// favicons are the icons of the trusted sites the settings list.
+	favicons    *favicons.Store
 	security    *security.Manager
 	preferences *preferences.Store
 	miniapps    *miniappprefs.Settings
@@ -636,6 +639,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			content := ui.New(w, session.store, ui.Services{
 				Preferences: h.preferences, MiniApps: h.miniapps, Accounts: h, Security: h.security, Proxies: h.proxies,
 				PeerBadges:     h.peerBadges,
+				Favicons:       h.favicons,
 				WindowLocked:   &session.locked,
 				CurrentAccount: session.accountID,
 				OpenWindow:     h.process.Open,

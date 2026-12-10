@@ -1720,8 +1720,22 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		switch u := u.(type) {
 		case *tg.UpdateWalletState:
 			s.applyWalletUpdate(u.State)
+		case *tg.UpdateWalletGaslessInfo:
+			s.applyWalletGaslessUpdate(u)
+		case *tg.UpdateWalletTonConnectSession:
+			// The server's own word of a dApp's session: its requests are
+			// reread, whatever the session changed.
+			s.applyWalletTonConnectSession()
+		case *tg.UpdateWalletTonConnectPendingDisconnect:
+			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			// The channel changed, and the profile kept of it is
+			// outdated: its links among what may have, which the
+			// offline answer would tell wrong.
+			if cache := s.historyCache(); cache != nil {
+				_ = cache.DeleteKey(ctx, profileKey(id))
+			}
 			go func() {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
@@ -1757,6 +1771,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.MaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
+		case *tg.UpdatePrivacy:
+			s.notePrivacyChanges(updatedPrivacyKey(u.Key))
 		// The picker's catalogues are asked for again, with their hashes.
 		case *tg.UpdateStickerSets:
 			s.picker.expire(stickerTab(u.Emojis))

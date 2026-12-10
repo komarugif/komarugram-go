@@ -74,7 +74,11 @@ type Store struct {
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
 	// money is the on-demand wallet section, guarded by history.mu.
-	money walletSection
+	money               walletSection
+	walletChatMu        sync.Mutex
+	walletChatQuote     model.WalletChatQuote
+	walletChatQuoteTime time.Time
+	walletChatGasless   walletGaslessInfo
 
 	themeRevisions map[int64]uint64
 	// appearances are the states of the chats' cached appearances.
@@ -110,11 +114,15 @@ type Store struct {
 	// dialogsLoading: loadDialogs runs.
 	dialogsLoading atomic.Bool
 	// Both main and archived dialogs have been enumerated at least once.
-	dialogsComplete atomic.Bool
-	archiveRevision uint64 // Incremented on a move between the main list and archive.
-	archiveWrite    sync.Mutex
-	archiveMute     model.ArchiveMute
-	archiveMuteMu   sync.Mutex // Serializes reads and writes of global privacy settings.
+	dialogsComplete     atomic.Bool
+	archiveRevision     uint64 // Incremented on a move between the main list and archive.
+	archiveWrite        sync.Mutex
+	archiveMute         model.ArchiveMute
+	privacyCapabilities model.PrivacyCapabilities
+	privacyRevision     uint64
+	privacyRevisions    map[model.PrivacyKey]uint64
+	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu
+	archiveMuteMu       sync.Mutex                // Serializes reads and writes of global privacy settings.
 
 	// entries is what the folders' rules ask of the chats beyond them, and
 	// filters the folders as Telegram tells them: see folderList.

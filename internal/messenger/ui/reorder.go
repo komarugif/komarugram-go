@@ -144,3 +144,147 @@ func (r *reorderRows) handle(gtx layout.Context, rect image.Rectangle) {
 	pointer.CursorGrab.Add(gtx.Ops)
 	event.Op(gtx.Ops, &r.tag)
 }
+
+// chipDrag reorders active username chips across the lines of a profile.
+// A press released on the same chip without dragging toggles that link.
+type chipDrag struct {
+	// tag takes the presses on the chips.
+	tag      byte
+	pressed  string
+	pointer  pointer.ID
+	press    image.Point
+	moved    bool
+	dragging string
+	// order is the order of the chips while one is taken, which a drop
+	// keeps.
+	order []string
+	// places are the slots before a chip was lifted. Reflowing the preview
+	// must not move the targets under a stationary pointer.
+	places map[string]image.Rectangle
+	// hits follow the painted chips, bottom to top, including while settling.
+	hits []chipHit
+}
+
+type chipHit struct {
+	name string
+	rect image.Rectangle
+}
+
+// update reports a tap or the order committed by a drop. Only the leading
+// active chips can be reordered.
+func (r *chipDrag) update(gtx layout.Context, ids []string, active int) (string, []string) {
+	var tap string
+	var dropped []string
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &r.tag, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
+		if !ok {
+			break
+		}
+		e := ev.(pointer.Event)
+		pos := e.Position.Round()
+		switch e.Kind {
+		case pointer.Press:
+			if r.pressed != "" || (e.Source == pointer.Mouse && e.Buttons != pointer.ButtonPrimary) {
+				continue
+			}
+			r.pressed = r.hitAt(pos)
+			r.pointer, r.press = e.PointerID, pos
+			if active > 1 && slices.Contains(ids[:active], r.pressed) {
+				gtx.Execute(pointer.GrabCmd{Tag: &r.tag, ID: e.PointerID})
+			}
+		case pointer.Drag, pointer.Release:
+			if r.pressed == "" || e.PointerID != r.pointer {
+				continue
+			}
+			d := pos.Sub(r.press)
+			slop := gtx.Dp(4)
+			r.moved = r.moved || d.X*d.X+d.Y*d.Y > slop*slop
+			if r.moved && active > 1 && slices.Contains(ids[:active], r.pressed) {
+				if r.dragging == "" {
+					r.dragging, r.order = r.pressed, ids
+				}
+				// Crossing a gap or leaving the list keeps the last preview.
+				if target := r.chipAt(pos, ids[:active]); target != "" {
+					r.order = moveMenuItem(ids, r.pressed, slices.Index(ids, target))
+				}
+			}
+			if e.Kind == pointer.Release {
+				if r.dragging != "" {
+					dropped = r.order
+				} else if !r.moved && r.hitAt(pos) == r.pressed {
+					tap = r.pressed
+				}
+				r.cancel()
+			}
+			gtx.Execute(op.InvalidateCmd{})
+		case pointer.Cancel:
+			r.cancel()
+		}
+	}
+	return tap, dropped
+}
+
+// cancel lets the chip taken go where it was.
+func (r *chipDrag) cancel() {
+	r.pressed, r.dragging, r.order, r.moved = "", "", nil, false
+}
+
+// shown is ids in the order they are drawn: the drag's while a chip is
+// taken.
+func (r *chipDrag) shown(ids []string) []string {
+	if r.dragging != "" {
+		return r.order
+	}
+	return ids
+}
+
+// beginDraw refreshes hit areas every frame and keeps drop targets
+// stationary for the duration of a drag.
+func (r *chipDrag) beginDraw() {
+	r.hits = r.hits[:0]
+	if r.dragging != "" {
+		return
+	}
+	if r.places == nil {
+		r.places = make(map[string]image.Rectangle)
+	} else {
+		clear(r.places)
+	}
+}
+
+// place remembers rect as where the chip named id was drawn.
+func (r *chipDrag) place(id string, rect image.Rectangle) {
+	r.places[id] = rect
+}
+
+// area lays out where a press takes the chip drawn at rect, grab telling
+// whether it may be dragged away.
+func (r *chipDrag) area(gtx layout.Context, name string, rect image.Rectangle, grab bool) {
+	r.hits = append(r.hits, chipHit{name, rect})
+	defer clip.Rect(rect).Push(gtx.Ops).Pop()
+	if grab {
+		pointer.CursorGrab.Add(gtx.Ops)
+	} else {
+		pointer.CursorPointer.Add(gtx.Ops)
+	}
+	event.Op(gtx.Ops, &r.tag)
+}
+
+func (r *chipDrag) hitAt(pos image.Point) string {
+	for _, hit := range slices.Backward(r.hits) {
+		if pos.In(hit.rect) {
+			return hit.name
+		}
+	}
+	return ""
+}
+
+// chipAt is the chip drawn around pos, of ids, or "".
+func (r *chipDrag) chipAt(pos image.Point, ids []string) string {
+	for _, id := range ids {
+		if p, ok := r.places[id]; ok && pos.In(p) {
+			return id
+		}
+	}
+	return ""
+}

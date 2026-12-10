@@ -39,6 +39,9 @@ func renders() []render {
 	}
 	all = append(all, render{"composer-motion", "TestRenderComposerMotion", []string{"COMPOSER_MOTION_PNG={out}/composer-motion"}})
 	all = append(all, render{"composer-custom-emoji", "TestRenderComposer", []string{"COMPOSER_VIEW=custom-emoji", "COMPOSER_PNG={out}/composer-custom-emoji.png"}})
+	for _, view := range []string{"wallet-attach", "wallet-review", "wallet-message"} {
+		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
+	}
 	all = append(all, render{"outgoing-delivery", "TestRenderOutgoingDelivery", []string{"OUTBOX_PNG={out}/outgoing-delivery.png"}})
 	for _, section := range []string{"main", "appearance", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power", "graphics", "graphics-discrete", "graphics-auto"} {
 		all = append(all, render{"settings-" + section, "TestRenderSettingsAccounts", []string{"SETTINGS_SECTION=" + section, "SETTINGS_PNG={out}/settings-" + section + ".png"}})
@@ -54,6 +57,14 @@ func renders() []render {
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-send", "TestRenderWallet", []string{"WALLET_SECTION=send", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-mainnet-send", "TestRenderWallet", []string{"WALLET_SECTION=mainnet-send", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-gasless-send", "TestRenderWallet", []string{"WALLET_SECTION=gasless-send", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-testnet-send", "TestRenderWallet", []string{"WALLET_SECTION=testnet-send", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-send-card", "TestRenderWallet", []string{"WALLET_SECTION=send-card", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-transfer-progress", "TestRenderWallet", []string{"WALLET_SECTION=transfer-progress", "WALLET_PNG={out}/wallet.png"}},
+		render{"wallet-hover", "TestRenderWallet", []string{"WALLET_SECTION=hover", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-explorers", "TestRenderWallet", []string{"WALLET_SECTION=explorers", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-explorer-help", "TestRenderWallet", []string{"WALLET_SECTION=explorer-help", "WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-transaction-explorers", "TestRenderWallet", []string{"WALLET_SECTION=transaction-explorers", "WALLET_PNG={out}/wallet.png"}},
@@ -121,6 +132,9 @@ func renders() []render {
 		render{"chat-search", "TestRenderChatSearch", []string{"CHAT_SEARCH_PNG={out}/chat-search.png"}},
 		render{"snapshot", "TestRenderSnapshotDialog", []string{"SHOT_PNG={out}/snapshot.png"}},
 		render{"profiles", "TestRenderProfiles", []string{"PROFILE_PNG_DIR={out}"}},
+		render{"profile-links-edit", "TestRenderProfileLinksEdit", []string{"PROFILE_PNG_DIR={out}"}},
+		render{"profile-links-drag", "TestLinksEditActivatesAndOrdersUsernames", []string{"PROFILE_PNG_DIR={out}"}},
+		render{"profile-links-inactive", "TestLinksEditFirstInactiveCollectible", []string{"PROFILE_PNG_DIR={out}"}},
 		render{"saved-empty", "TestRenderEmptySavedMessages", []string{"SAVED_EMPTY_PNG={out}/saved-empty.png"}},
 		render{"shared", "TestRenderSharedMediaAndThemes", []string{"SHARED_PNG={out}/shared"}},
 		render{"registration-offer", "TestRenderRegistrationOffer", []string{"REGISTRATION_OFFER_PNG={out}/registration-offer"}},

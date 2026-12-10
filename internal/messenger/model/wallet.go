@@ -7,9 +7,21 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
+
+// WalletGramParts formats an exact nanogram value as whole GRAM and fraction.
+func WalletGramParts(nano uint64) (whole, fraction string) {
+	const gram = 1_000_000_000
+	digits := strings.TrimRight(fmt.Sprintf("%09d", nano%gram), "0")
+	if digits == "" {
+		digits = "00"
+	}
+	return strconv.FormatUint(nano/gram, 10), "." + digits
+}
 
 // WalletPhase is what one part of the Money section is doing: the
 // skeleton shows while it loads, the data when it is ready, and the
@@ -57,9 +69,10 @@ type WalletAccount struct {
 	// revision changes when the wallet identity or connection changes.
 	RecoveryAvailable bool
 	RecoveryRevision  uint64
-	// FreeTransfers is the known daily free-transfer allowance, or zero when
-	// the section has no information about it.
-	FreeTransfers int
+	// FreeTransfers is the remaining quota when GaslessKnown is true.
+	FreeTransfers  int
+	GaslessKnown   bool
+	GaslessResetAt time.Time
 	// Provisioning and Unavailable describe the server's wallet, independent
 	// of the on-chain contract's status.
 	Provisioning bool
@@ -206,6 +219,99 @@ type WalletSection interface {
 	// WalletRefresh asks for the section again, for the failure that
 	// wants another try; the account's redraws tell what came of it.
 	WalletRefresh()
+}
+
+// WalletDemoSender applies a simulated transfer to the demo's in-memory wallet.
+// The recipient must be one of the addresses supplied by WalletAddresses.
+type WalletDemoSender interface {
+	WalletSendDemo(recipient WalletAddress, nanograms uint64) bool
+}
+
+type WalletTransferPhase uint8
+
+const (
+	WalletTransferIdle WalletTransferPhase = iota
+	WalletTransferSending
+	WalletTransferSubmitted
+	WalletTransferUnknown
+	WalletTransferConfirmed
+	WalletTransferExpired
+	WalletTransferReplaced
+	WalletTransferFailed
+	WalletTransferSponsored
+)
+
+type WalletTransferState struct {
+	Phase      WalletTransferPhase
+	Busy       bool
+	CheckAfter time.Time
+	TxHash     string
+	Recipient  string
+	Nanograms  uint64
+}
+
+func (s WalletTransferState) NeedsCheck() bool {
+	return s.Phase == WalletTransferSubmitted || s.Phase == WalletTransferUnknown
+}
+
+// WalletFeeEstimate is the sending wallet's estimated debit and its fee,
+// both in nanograms.
+type WalletFeeEstimate struct {
+	Fee, Total uint64
+	Err        error
+}
+
+var ErrWalletInsufficientFunds = errors.New("wallet balance cannot cover the amount and fees")
+
+// WalletTestnetSender estimates and starts a testnet transfer and checks its
+// durable status. The operations return without waiting on I/O.
+type WalletTestnetSender interface {
+	WalletTransfer() WalletTransferState
+	WalletEstimateTestnet(recipient string, nanograms uint64) <-chan WalletFeeEstimate
+	WalletSendTestnet(recipient string, nanograms uint64) bool
+	WalletCheckTransfer()
+}
+
+type WalletChatTarget struct {
+	// ChatID is zero for a transfer to an explicit address.
+	ChatID            int64
+	Sender, Recipient string
+	Balance, Minimum  uint64
+}
+
+type WalletChatQuote struct {
+	Target             WalletChatTarget
+	Amount, Fee, Total uint64
+	ID                 string
+	Gasless            bool
+	FallbackFee        uint64
+}
+
+var (
+	ErrWalletChatUnavailable  = errors.New("wallet is unavailable in this chat")
+	ErrWalletChatRecipient    = errors.New("the recipient has no accessible Telegram Wallet address")
+	ErrWalletChatBackup       = errors.New("the sender has no recoverable wallet backup")
+	ErrWalletChatPending      = errors.New("a prior wallet transfer is awaiting resolution")
+	ErrWalletChatQuote        = errors.New("the wallet transfer quote has expired")
+	ErrWalletAddressRecipient = errors.New("invalid or own wallet destination address")
+	ErrWalletMinimumTransfer  = errors.New("transfer amount is below the wallet minimum")
+	ErrWalletGaslessChanged   = errors.New("Telegram's sponsored transfer terms have changed")
+)
+
+// WalletChatSender quotes and sends a wallet transfer to the
+// current Telegram peer. The caller clears the optional cloud password.
+type WalletChatSender interface {
+	WalletChatAvailable(chat int64) bool
+	WalletChatRecipient(context.Context, int64) (WalletChatTarget, error)
+	WalletQuoteChatTransfer(context.Context, int64, uint64) (WalletChatQuote, error)
+	WalletSendChatTransfer(context.Context, WalletChatQuote, []byte) (WalletTransferPhase, error)
+}
+
+// WalletAddressSender quotes and sends a transfer from Money.
+type WalletAddressSender interface {
+	WalletAddressAvailable() bool
+	WalletQuoteAddressTransfer(context.Context, string, uint64) (WalletChatQuote, error)
+	WalletSendAddressTransfer(context.Context, WalletChatQuote, []byte) (WalletTransferPhase, error)
 }
 
 // WalletPagination is a wallet whose lists can fetch another page.

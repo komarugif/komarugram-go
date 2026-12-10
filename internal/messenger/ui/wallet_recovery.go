@@ -13,6 +13,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+
 	"gioui.org/font/gofont"
 	"gioui.org/layout"
 	"gioui.org/text"
@@ -111,7 +112,7 @@ func (d *walletRecoveryDialog) start(source model.WalletRecovery, password []byt
 func (d *walletRecoveryDialog) update(gtx layout.Context, account model.WalletAccount, source model.WalletRecovery, invalidate func()) {
 	d.modal.Update(gtx, false)
 	if d.modal.closing || d.close.Clicked(gtx) || !account.RecoveryAvailable || account.RecoveryRevision != d.revision {
-		d.dismiss()
+		d.modal.Close()
 		return
 	}
 	switch d.phase {
@@ -163,14 +164,6 @@ func (d *walletRecoveryDialog) updateResult() {
 }
 
 func (d *walletRecoveryDialog) layout(gtx layout.Context, l localization.Catalog) {
-	if !d.modal.Shown() {
-		return
-	}
-	d.modal.Update(gtx, false)
-	if d.modal.closing {
-		d.dismiss()
-		return
-	}
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -190,7 +183,7 @@ func (d *walletRecoveryDialog) layout(gtx layout.Context, l localization.Catalog
 			)
 		}, defaultCardPadding)
 	})
-	if !shown || d.modal.closing {
+	if !shown {
 		d.dismiss()
 	}
 }

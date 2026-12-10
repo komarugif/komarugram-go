@@ -14,12 +14,44 @@ import (
 	"komarugram/pkg/miniapp"
 )
 
+// walletConnectEnd is how a connect the user was asked about ended:
+// the dApp, and the error of one that did not.
+type walletConnectEnd struct {
+	dapp string
+	err  error
+}
+
 type fakeStore struct {
 	mu       sync.Mutex
 	requests []model.WebViewRequest
 	sent     []string
 	prolongs int
 	err      error
+	// What the store answers a login with, and what it was asked:
+	// the URL and origin of messages.requestUrlAuth, and what was
+	// accepted or declined.
+	authMu       sync.Mutex
+	authAsked    [][2]string
+	authAccepts  []authCall
+	authDecline  []string
+	authAnswer   model.URLAuth
+	acceptAnswer model.URLAuth
+	authErr      error
+	// What the store answers a connect with, and what it was asked: the
+	// link of the session, and the password the answer carried.
+	connectMu         sync.Mutex
+	connectAsked      []model.WalletConnectLink
+	connectDeclined   []string
+	connectAnswers    []string
+	connectPrompt     model.WalletConnectPrompt
+	connectErr        error
+	connectDeclineErr error
+}
+
+type authCall struct {
+	url          string
+	write, phone bool
+	code         string
 }
 
 func (s *fakeStore) RequestWebView(_ context.Context, req model.WebViewRequest) (model.WebView, error) {
@@ -44,13 +76,84 @@ func (s *fakeStore) SendWebViewData(_ context.Context, bot int64, button, data s
 	return nil
 }
 
+// The store answers logins as Telegram would, recording what it was asked.
+func (s *fakeStore) RequestURLAuth(_ context.Context, url, origin string) (model.URLAuth, error) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authAsked = append(s.authAsked, [2]string{url, origin})
+	return s.authAnswer, s.authErr
+}
+
+func (s *fakeStore) AcceptURLAuth(_ context.Context, url string, write, phone bool, code string) (model.URLAuth, error) {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authAccepts = append(s.authAccepts, authCall{url, write, phone, code})
+	return s.acceptAnswer, s.authErr
+}
+
+// WalletConnectSession implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectSession(ctx context.Context, link model.WalletConnectLink) (model.WalletConnectPrompt, error) {
+	select {
+	case <-ctx.Done():
+		return model.WalletConnectPrompt{}, ctx.Err()
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.connectMu.Lock()
+	s.connectAsked = append(s.connectAsked, link)
+	prompt, err := s.connectPrompt, s.connectErr
+	s.connectMu.Unlock()
+	if err == nil {
+		// The connect asks for a proof when its link carried one, as the
+		// store's own answer does.
+		prompt.Proof = link.ProofPayload != ""
+		prompt.State = link
+	}
+	return prompt, err
+}
+
+// WalletConnectDecline implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectDecline(_ context.Context, prompt model.WalletConnectPrompt) error {
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
+	s.connectDeclined = append(s.connectDeclined, prompt.Dapp)
+	return s.connectDeclineErr
+}
+
+// WalletConnectAnswer implements model.WalletConnectStore.
+func (s *fakeStore) WalletConnectAnswer(ctx context.Context, prompt model.WalletConnectPrompt, password []byte, keepKey bool) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.connectMu.Lock()
+	defer s.connectMu.Unlock()
+	s.connectAnswers = append(s.connectAnswers, string(password))
+	return nil
+}
+
+func (s *fakeStore) DeclineURLAuth(_ context.Context, url string) error {
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
+	s.authDecline = append(s.authDecline, url)
+	return nil
+}
+
 // fakeApp is an app whose page a test speaks for.
 type fakeApp struct {
 	mu     sync.Mutex
 	events []miniapp.Event
 	sends  []string
-	evals  []string
-	closed bool
+	// sentTo are the events sent to one frame, as frame, origin, event
+	// and data; navs are the navigations the page reports, and movedTo
+	// the ones the client opened it on. homepage is the page's origin.
+	sentTo   []string
+	navs     []string
+	asks     []string
+	movedTo  []string
+	homepage string
+	evals    []string
+	closed   bool
 }
 
 func (a *fakeApp) Events() []miniapp.Event {
@@ -70,12 +173,56 @@ func (a *fakeApp) Eval(_ context.Context, expr string) (string, error) {
 	a.evals = append(a.evals, expr)
 	return "", nil
 }
+func (a *fakeApp) SendTo(_ context.Context, frame, origin, t, data string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.sentTo = append(a.sentTo, frame+"|"+origin+"|"+t+"|"+data)
+	return nil
+}
+func (a *fakeApp) PageOrigin() string { return a.homepage }
+func (a *fakeApp) Navigations() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.navs...)
+}
+func (a *fakeApp) WindowAsks() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.asks...)
+}
+
+// ask notes that the page asked to have url opened in a new window.
+func (a *fakeApp) ask(url string) {
+	a.mu.Lock()
+	a.asks = append(a.asks, url)
+	a.mu.Unlock()
+}
+func (a *fakeApp) Navigate(_ context.Context, url string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.movedTo = append(a.movedTo, url)
+	return nil
+}
 func (a *fakeApp) Running() bool { a.mu.Lock(); defer a.mu.Unlock(); return !a.closed }
 func (a *fakeApp) Err() error    { return nil }
 func (a *fakeApp) Close()        { a.mu.Lock(); a.closed = true; a.mu.Unlock() }
 func (a *fakeApp) emit(t, data string) {
 	a.mu.Lock()
 	a.events = append(a.events, miniapp.Event{Type: t, Data: data, At: time.Now()})
+	a.mu.Unlock()
+}
+
+// emitFrom is emit, from a frame the browser would name: frame, at origin.
+func (a *fakeApp) emitFrom(frame, origin, t, data string) {
+	a.mu.Lock()
+	a.events = append(a.events, miniapp.Event{Type: t, Data: data, Frame: frame, Origin: origin, At: time.Now()})
+	a.mu.Unlock()
+}
+
+// moved tells the page's main frame was opened on url.
+func (a *fakeApp) moved(url string) {
+	a.mu.Lock()
+	a.navs = append(a.navs, url)
 	a.mu.Unlock()
 }
 func (a *fakeApp) got() (sends, evals []string, closed bool) {
@@ -85,29 +232,76 @@ func (a *fakeApp) got() (sends, evals []string, closed bool) {
 }
 
 type harness struct {
-	t      *testing.T
-	store  *fakeStore
-	app    *fakeApp
-	r      *Runner
-	mu     sync.Mutex
-	links  []string
-	failed []error
-	url    string
-	params miniapp.Params
-	prof   miniapp.Profile
+	t        *testing.T
+	store    *fakeStore
+	app      *fakeApp
+	r        *Runner
+	mu       sync.Mutex
+	links    []string
+	failed   []error
+	url      string
+	params   miniapp.Params
+	prof     miniapp.Profile
+	site     *fakeApp
+	siteURL  string
+	siteProf miniapp.Profile
+	// auths are the logins the user was asked to confirm, answered by
+	// reply; logins are how they ended, site and error.
+	auths  []AuthorizeRequest
+	reply  func(AuthorizeRequest, func(Answer)) // nil answers as the user would not
+	logins []loginDone
+	// connects are the dApp connects the user was asked to confirm,
+	// answered by connectReply; connected is how they ended.
+	connects        []WalletConnect
+	connectReply    func(WalletConnect, func(WalletConnectAnswer)) // nil answers as the user would not
+	walletConnected []walletConnectEnd
 }
 
 func newHarness(t *testing.T) *harness {
-	h := &harness{t: t, store: &fakeStore{}, app: &fakeApp{}}
+	h := &harness{t: t, store: &fakeStore{}, app: &fakeApp{}, site: &fakeApp{}}
 	h.r = New(h.store, Hooks{
 		Link:   func(u string) { h.mu.Lock(); h.links = append(h.links, u); h.mu.Unlock() },
 		Failed: func(err error) { h.mu.Lock(); h.failed = append(h.failed, err); h.mu.Unlock() },
+		Authorize: func(req AuthorizeRequest, answer func(Answer)) {
+			h.mu.Lock()
+			h.auths = append(h.auths, req)
+			reply := h.reply
+			h.mu.Unlock()
+			if reply != nil {
+				reply(req, answer)
+			}
+		},
+		Login: func(site string, err error) {
+			h.mu.Lock()
+			h.logins = append(h.logins, loginDone{site: site, err: err})
+			h.mu.Unlock()
+		},
+		ConnectWallet: func(ask WalletConnect, answer func(WalletConnectAnswer)) {
+			h.mu.Lock()
+			h.connects = append(h.connects, ask)
+			reply := h.connectReply
+			h.mu.Unlock()
+			if reply != nil {
+				reply(ask, answer)
+			}
+		},
+		Connected: func(dapp string, err error) {
+			h.mu.Lock()
+			h.walletConnected = append(h.walletConnected, walletConnectEnd{dapp: dapp, err: err})
+			h.mu.Unlock()
+		},
 	}, func() miniapp.Storage { return miniapp.PerApp }, "/profiles")
 	h.r.open = func(_ context.Context, u string, p miniapp.Params, prof miniapp.Profile) (App, error) {
 		h.mu.Lock()
 		h.url, h.params, h.prof = u, p, prof
 		h.mu.Unlock()
 		return h.app, nil
+	}
+	h.r.openSite = func(_ context.Context, u string, prof miniapp.Profile) (App, error) {
+		h.mu.Lock()
+		h.siteURL, h.siteProf = u, prof
+		h.mu.Unlock()
+		return h.site, nil
 	}
 	t.Cleanup(h.r.Close)
 	return h
@@ -241,4 +435,56 @@ func TestRunnerFailure(t *testing.T) {
 	if h.url != "" {
 		t.Fatal("a browser opened for a refused request")
 	}
+}
+
+// A trusted site is one exact https host of the list, however its link is
+// spelled; lookalikes and plain http are not. The host is told either way.
+func TestTrustedSite(t *testing.T) {
+	trusted := []string{"fragment.com", "Example.ORG"}
+	for _, test := range []struct {
+		link   string
+		host   string
+		isTrue bool
+	}{
+		{"https://fragment.com", "fragment.com", true},
+		{"https://fragment.com/username/some", "fragment.com", true},
+		{"https://FRAGMENT.com/username/some?a=b", "fragment.com", true},
+		{"https://example.org", "example.org", true},
+		{"https://EXAMPLE.org/deep/path", "example.org", true},
+		{"https://fragment.com.evil.example", "fragment.com.evil.example", false},
+		{"https://evil.example/fragment.com", "evil.example", false},
+		{"https://sub.fragment.com", "sub.fragment.com", false},
+		{"http://fragment.com", "", false},
+		{"https://example.net", "example.net", false},
+		{"fragment.com", "", false},
+		{"", "", false},
+	} {
+		if TrustedSite(test.link, trusted) != test.isTrue {
+			t.Errorf("%s trusted: %v", test.link, TrustedSite(test.link, trusted))
+		}
+		if host, ok := TrustedHost(test.link, trusted); host != test.host || ok != test.isTrue {
+			t.Errorf("%s has host %q, %v", test.link, host, ok)
+		}
+	}
+}
+
+// A page of a trusted site opens in the browser the Mini Apps run in, under
+// the site's own profile, and stays until it or the runner closes.
+func TestRunnerOpensTrustedSite(t *testing.T) {
+	h := newHarness(t)
+	h.r.OpenSite("https://fragment.com/username/some", "acc")
+	h.wait("the site to open", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.siteURL != "" })
+	h.mu.Lock()
+	if h.siteURL != "https://fragment.com/username/some" {
+		t.Errorf("opened %q", h.siteURL)
+	}
+	if h.siteProf.Storage != miniapp.PerApp || h.siteProf.App != "fragment.com" || h.siteProf.Account != "acc" || h.siteProf.Root != "/profiles" {
+		t.Errorf("profile %+v", h.siteProf)
+	}
+	h.mu.Unlock()
+	if _, _, closed := h.site.got(); closed {
+		t.Fatal("the site was closed")
+	}
+	h.r.Close()
+	h.wait("the site to close", func() bool { _, _, c := h.site.got(); return c })
 }

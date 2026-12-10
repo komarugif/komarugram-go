@@ -3,14 +3,15 @@
 package ui
 
 import (
-	"fmt"
+	"bytes"
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"io"
 	"math"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gio-mw/token"
@@ -18,7 +19,10 @@ import (
 	"gio-mw/widget/button"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/io/clipboard"
+	"gioui.org/io/input"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -28,16 +32,17 @@ import (
 
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/styledtext"
 )
 
 // The Money section: the account's Gram wallet, as Telegram Desktop's wallet
 // panel (wallet_panel.cpp) shows it — a gradient balance card with the
 // address, the activity and the collectibles under tabs, and the keys and
-// their backup apart. The section is read-only: sending and the backup flows
-// are their own work, and their buttons show, disabled, where they will be.
+// their backup apart. It also shows the address and QR code for receiving GRAM.
 
 // The section's screens: the home page and the keys apart.
 const (
@@ -64,9 +69,12 @@ const (
 	walletCardHeight = unit.Dp(190)
 	// walletCardRadius is the balance card's corner radius
 	// (st::walletCardRadius).
-	walletCardRadius = unit.Dp(16)
-	walletCardButton = unit.Dp(48)
-	walletCardRight  = unit.Dp(12)
+	walletCardRadius   = unit.Dp(16)
+	walletCardButton   = unit.Dp(48)
+	walletCardIcon     = unit.Dp(20)
+	walletCardRight    = unit.Dp(12)
+	walletCardInset    = unit.Dp(20)
+	walletCardAddressY = unit.Dp(118)
 	// walletRowHeight is the height of a transaction's row.
 	walletRowHeight = unit.Dp(64)
 	// walletAvatarSize is the round mark a transaction's row starts with.
@@ -97,6 +105,14 @@ type walletPage struct {
 	tab                                tabRow
 	back                               *button.Button
 	copyBalance, copyAddress, copyIcon surface
+	receiveButton                      surface
+	receive                            walletReceiveDialog
+	sendButton                         surface
+	send                               walletSendDialog
+	mainnetSend                        chatWalletDialog
+	checkTransfer                      surface
+	transferRow                        walletRow
+	transferLoading                    loadingIndicator
 	explorer                           walletExplorer
 	keys                               settingsItem
 	tips                               tooltips
@@ -104,27 +120,99 @@ type walletPage struct {
 	showRecovery                       surface
 	recovery                           walletRecoveryDialog
 	invalidate                         func()
+	gaslessResetAt                     time.Time
 	// rows are the transactions' rows, tiles the collectibles'.
 	rows  map[string]*walletRow
 	tiles map[string]*walletRow
-	card  walletCardBackground
+	// card is the balance card, drawn by layoutCard.
+	card walletCard
 	// Links belong to the activity rows laid out in the last frame.
 	activityAddress  string
 	transactionLinks []walletTransactionLink
+	// dapps is the connected dApps' list on the keys screen: a disconnect
+	// button a row, the password one without a kept session key asks for,
+	// and the outcome of the last disconnect.
+	dapps         map[int64]*walletDappRow
+	dappsPassword *textField
+	dappsWork     chan error
+	dappsStatus   string
 }
 
 // newWalletPage makes the section of source.
 func newWalletPage(source model.WalletSection, me func() model.Profile, peer func(int64) (model.Chat, bool), media *chatmedia.Manager, images *imageOps) *walletPage {
-	return &walletPage{
+	p := &walletPage{
 		source: source, me: me, peer: peer, media: media, images: images,
 		back: button.Text(), rows: make(map[string]*walletRow), tiles: make(map[string]*walletRow),
 		screen: walletScreenHome,
 	}
+	p.card.tips = &p.tips
+	return p
 }
 
 // Update handles the card actions, tabs, and keys screen navigation.
-func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
+func (p *walletPage) Update(gtx layout.Context, l localization.Catalog, private bool) {
 	account := p.source.WalletAccount()
+	// A disconnect of a connected dApp reports here: the password it asked
+	// for turns into the field it is typed into, its word of failure
+	// stays said, and its success clears both.
+	select {
+	case err := <-p.dappsWork:
+		p.dappsWork = nil
+		switch {
+		case err == nil:
+			p.dappsStatus, p.dappsPassword = "", nil
+		case errors.Is(err, model.ErrWalletDappKeyNeeded):
+			if p.dappsPassword == nil {
+				p.dappsPassword = newTextField('•', "")
+			}
+			p.dappsStatus = l.T("wallet.dapp_need_password")
+		default:
+			p.dappsStatus = err.Error()
+		}
+	default:
+	}
+	if !account.GaslessResetAt.IsZero() && gtx.Now.Before(account.GaslessResetAt) {
+		p.gaslessResetAt = account.GaslessResetAt
+		gtx.Execute(op.InvalidateCmd{At: p.gaslessResetAt})
+	} else if !p.gaslessResetAt.IsZero() && !gtx.Now.Before(p.gaslessResetAt) {
+		p.gaslessResetAt = time.Time{}
+		p.source.WalletRefresh()
+	}
+	sender, _ := p.source.(model.WalletDemoSender)
+	testnet, _ := p.source.(model.WalletTestnetSender)
+	mainnet, _ := p.source.(model.WalletAddressSender)
+	canSendMainnet := walletCanSendMainnet(account, private, mainnet)
+	if p.mainnetSend.Shown() {
+		sameWallet := model.WalletMainnetAddress(account.Address) == p.mainnetSend.target.Sender
+		if key := p.mainnetSend.update(gtx, canSendMainnet && sameWallet); key != "" {
+			p.active = walletTabActivity
+			p.list.Position = layout.Position{}
+			p.toast.Show(l.T(key))
+		}
+		return
+	}
+	canSend := walletCanSendDemo(account, private, sender) || walletCanSendTestnet(account, private, testnet)
+	if p.send.modal.Shown() {
+		if !canSend || (p.send.address != nil) != (testnet != nil) {
+			p.send.dismiss()
+		} else if p.send.update(gtx, account, sender, testnet) {
+			p.active = walletTabActivity
+			p.list.Position = layout.Position{}
+			if testnet == nil {
+				p.toast.Show(l.T("wallet.send_demo_recorded"))
+			}
+		}
+		return
+	}
+	canReceive := walletCanReceive(account, private)
+	if p.receive.modal.Shown() {
+		if !canReceive || account.Address != p.receive.address {
+			p.receive.dismiss()
+		} else {
+			p.receive.update(gtx, l)
+		}
+		return
+	}
 	recovery, _ := p.source.(model.WalletRecovery)
 	if p.recovery.Shown() {
 		p.recovery.update(gtx, account, recovery, p.invalidate)
@@ -137,6 +225,31 @@ func (p *walletPage) Update(gtx layout.Context, l localization.Catalog) {
 		}
 		if p.explorer.update(gtx, account.Address, links) {
 			return
+		}
+		if p.receiveButton.Clicked(gtx) && canReceive {
+			p.receive.open(account.Address)
+			return
+		}
+		if p.sendButton.Clicked(gtx) {
+			if canSendMainnet {
+				p.mainnetSend.openAddress(mainnet, p.invalidate, account)
+				return
+			}
+			if !canSend {
+				return
+			}
+			if testnet != nil {
+				p.send.openTestnet()
+				return
+			}
+			recipients := p.source.WalletAddresses()
+			if len(recipients) != 0 {
+				p.send.open(recipients)
+				return
+			}
+		}
+		if testnet != nil {
+			p.updateTestnetTransfer(gtx, testnet)
 		}
 	}
 	if p.showRecovery.Clicked(gtx) && p.screen == walletScreenKeys && account.RecoveryAvailable && recovery != nil {
@@ -193,9 +306,11 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 	tipArea := p.tips.begin(gtx)
 	defer p.tips.layout(gtx)
 	page := gtx
-	if p.recovery.Shown() || p.explorer.guide.Shown() {
+	if p.send.modal.Shown() || p.mainnetSend.Shown() || p.receive.modal.Shown() || p.recovery.Shown() || p.explorer.guide.Shown() {
 		page = page.Disabled()
 	}
+	// The covered page can still animate the card back to rest.
+	frameSource := gtx.Source
 	p.transactionLinks = p.transactionLinks[:0]
 	dims := p.layout(page, func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
@@ -220,11 +335,15 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 		} else {
 			children = append(children,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("nav.wallet"), token.TypestyleHeadlineSmall, scheme(gtx).Surface.OnColor, 1)
+					title := "nav.wallet"
+					if p.explorer.testnet {
+						title = "wallet.testnet_title"
+					}
+					return label(gtx, l.T(title), token.TypestyleHeadlineSmall, scheme(gtx).Surface.OnColor, 1)
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutHome(gtx, l, private)
+					return p.layoutHome(gtx, l, private, frameSource)
 				}),
 			)
 		}
@@ -235,13 +354,19 @@ func (p *walletPage) Layout(gtx layout.Context, l localization.Catalog, private 
 		p.explorer.layout(gtx, l)
 	}
 	p.recovery.layout(gtx, l)
+	p.receive.layout(gtx, l)
+	p.send.layout(gtx, l, p.peer)
+	if p.mainnetSend.Shown() {
+		p.mainnetSend.layout(gtx, l)
+	}
 	return dims
 }
 
 // layoutHome draws the balance card, the buttons that come with their
 // own work, and the card of the lists under them.
-func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, private bool) layout.Dimensions {
+func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, private bool, frameSource input.Source) layout.Dimensions {
 	account := p.source.WalletAccount()
+	testnet, _ := p.source.(model.WalletTestnetSender)
 	switch {
 	case account.Unavailable:
 		return walletStatement(gtx, l.T("wallet.unavailable"))
@@ -254,7 +379,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 	case account.Address == "":
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutCard(gtx, account, l, private)
+				return p.layoutCard(gtx, account, l, private, frameSource)
 			}),
 			vspace(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -265,12 +390,7 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutCard(gtx, account, l, private)
-		}),
-		// The actions of their own work show where they will be, disabled.
-		vspace(12),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutActions(gtx, l)
+			return p.layoutCard(gtx, account, l, private, frameSource)
 		}),
 	}
 	if account.Account == model.WalletFailed {
@@ -278,17 +398,23 @@ func (p *walletPage) layoutHome(gtx layout.Context, l localization.Catalog, priv
 			return p.layoutAccountFailure(gtx, l)
 		}))
 	}
-	if account.FreeTransfers > 0 {
-		children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	if account.GaslessKnown {
+		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			// What the count below is: Telegram's sponsorship of the
+			// day's first transfers, the rest at the network's own
+			// price.
 			return label(gtx, l.Count("wallet.about_fees_text", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.Count("wallet.gasless_left", account.FreeTransfers, nil), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		}))
+	}
+	if testnet == nil {
+		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			p.keys.label = l.T("wallet.keys_title")
+			return p.keys.Layout(gtx, iconWalletLock, l.T("wallet.keys_title"), p.backupState(l))
 		}))
 	}
 	children = append(children, vspace(12),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			p.keys.label = l.T("wallet.keys_title")
-			return p.keys.Layout(gtx, iconWalletLock, l.T("wallet.keys_title"), p.backupState(l))
-		}),
-		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.layoutList(gtx, account, l)
 		}),
@@ -319,148 +445,162 @@ func walletRetry(gtx layout.Context, retry *surface, message, action string) lay
 // under them, in every phase: the tabs stay while their content loads.
 func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := []layout.FlexChild{
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
+				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+				radius := gtx.Dp(16)
+				defer (clip.RRect{Rect: image.Rectangle{Max: size}, NW: radius, NE: radius}).Push(gtx.Ops).Pop()
+				gtx.Constraints = layout.Exact(size)
 				return p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
 			}),
-			vspace(8),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.active == walletTabCollectibles {
-					return p.layoutCollectibles(gtx, account, l)
-				}
-				return p.layoutActivity(gtx, account, l)
+				return layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if p.active == walletTabCollectibles {
+						return p.layoutCollectibles(gtx, account, l)
+					}
+					return p.layoutActivity(gtx, account, l)
+				})
 			}),
-		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-	}, 6)
+		)
+	}, 0)
 }
 
-// layoutCard draws the balance card: the gradient Telegram Desktop paints
-// (wallet_card_gradient.cpp), the balance on it, the account's name and
-// address, and the actions at its corner.
-func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog, private bool) layout.Dimensions {
-	sc := scheme(gtx)
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletCardHeight))
-	ready := account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed)
-	if ready {
-		p.card.draw(gtx, size, gtx.Dp(walletCardRadius))
-	} else {
-		fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(walletCardRadius))
-	}
-	white := walletCardWhite
-	actionsX := max(0, size.X-gtx.Dp(walletCardRight)-2*gtx.Dp(walletCardButton))
-	defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
-	switch account.Status {
-	case model.WalletUninit:
-		if ready {
-			p.layoutCardStatus(gtx, l.T("wallet.provisioning"), white)
-		}
-	case model.WalletFrozen:
-		if ready {
-			p.layoutCardStatus(gtx, l.T("wallet.status_frozen"), white)
-		}
-	}
-	if ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = max(0, actionsX-gtx.Dp(20+8))
-			return p.layoutCopyValue(gtx, &p.copyBalance, l.T("wallet.balance_copy_hint"), func(gtx layout.Context) layout.Dimensions {
-				return layoutWalletBalance(gtx, walletNano(account.Balance), private)
-			})
-		})
-	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(36)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, white.SetOpacity(0.14), image.Pt(gtx.Dp(150), gtx.Dp(28)), gtx.Dp(14))
-			return layout.Dimensions{}
-		})
-	}
-	// The account's name, and the address under it in one line: this card
-	// is wider than Telegram Desktop's panel, which breaks it in two.
+// layoutCard draws the balance card: the Money section's own, with all
+// of its actions. The card itself is the walletCard the profile's card
+// view shows too.
+func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount, l localization.Catalog, private bool, frameSource input.Source) layout.Dimensions {
 	name := ""
 	if p.me != nil {
 		name = p.me().Name()
 	}
-	if ready && name != "" {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, name, token.TypestyleLabelLarge, white, 1)
-		})
-	} else if !ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(92)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(120), gtx.Dp(18)), gtx.Dp(4))
-			return layout.Dimensions{}
-		})
+	demo, _ := p.source.(model.WalletDemoSender)
+	testnet, _ := p.source.(model.WalletTestnetSender)
+	mainnet, _ := p.source.(model.WalletAddressSender)
+	var receive *surface
+	if walletCanReceive(account, private) {
+		receive = &p.receiveButton
 	}
-	if ready {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = max(0, size.X-gtx.Dp(20)-gtx.Dp(56))
-			return p.layoutCopyValue(gtx, &p.copyAddress, l.T("wallet.receive_copy_hint"), func(gtx layout.Context) layout.Dimensions {
-				if private {
-					// The address stays covered when clicked. The surface copies it.
-					cover := image.Pt(min(gtx.Dp(220), gtx.Constraints.Max.X), gtx.Dp(16))
-					paintSpoiler(gtx, cover, f32.Point{}, 0, white.SetOpacity(0.2).AsNRGBA(), dustOver{col: white.AsNRGBA()}, spoilerJoin{}, nil)
-					return layout.Dimensions{Size: cover}
-				}
-				return label(gtx, account.Address, token.TypestyleLabelMedium, white.SetOpacity(0.6), 1)
-			})
-		})
-	} else {
-		offset(gtx, image.Pt(gtx.Dp(20), gtx.Dp(118)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, white.SetOpacity(0.10), image.Pt(gtx.Dp(220), gtx.Dp(16)), gtx.Dp(4))
-			return layout.Dimensions{}
-		})
+	return p.card.layout(gtx, l, walletCardData{
+		address: account.Address,
+		balance: walletNano(account.Balance),
+		name:    name,
+		private: private,
+		status:  account.Status,
+		ready:   account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed),
+	}, walletCardDraw{
+		receive: receive, receiveHint: l.T("wallet.add_funds"), explorer: &p.explorer.button, copy: &p.copyIcon,
+		copyBalance: &p.copyBalance, copyAddress: &p.copyAddress,
+		send: &p.sendButton,
+		sendEnabled: walletCanSendDemo(account, private, demo) || walletCanSendTestnet(account, private, testnet) ||
+			walletCanSendMainnet(account, private, mainnet),
+		actions: 1,
+	}, frameSource)
+}
+
+func layoutWalletAddress(gtx layout.Context, address string, private bool, col token.MatColor) layout.Dimensions {
+	if private {
+		return layoutWalletAddressCover(gtx, col)
 	}
-	if ready {
-		offset(gtx, image.Pt(actionsX, 12), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = image.Point{}
-			return layout.Flex{}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutCardButton(gtx, &p.explorer.button, iconOpenInNew, l.T("wallet.open_explorer"))
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.layoutCardButton(gtx, &p.copyIcon, iconWalletCopy, l.T("wallet.receive_copy_hint"))
-				}),
-			)
-		})
+	return recordWalletAddress(gtx, address, col).Layout(gtx)
+}
+
+const walletAddressScale = 1.5
+
+func walletAddressCoverSize(gtx layout.Context) image.Point {
+	style := wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleLabelMedium]
+	return image.Pt(gtx.Dp(walletAddressScale*220), gtx.Sp(2*walletAddressScale*style.LineHeight))
+}
+
+func layoutWalletAddressCover(gtx layout.Context, col token.MatColor) layout.Dimensions {
+	cover := walletAddressCoverSize(gtx)
+	cover.X = min(cover.X, gtx.Constraints.Max.X)
+	if cover.X == 0 {
+		return layout.Dimensions{}
 	}
-	return layout.Dimensions{Size: size}
+	paintSpoiler(gtx, cover, f32.Point{}, 0, col.SetOpacity(0.2).AsNRGBA(), dustOver{col: col.AsNRGBA()}, spoilerJoin{}, nil)
+	return layout.Dimensions{Size: cover}
+}
+
+type walletAddressBlock struct {
+	dims  layout.Dimensions
+	call  op.CallOp
+	label string
+}
+
+func recordWalletAddress(gtx layout.Context, address string, col token.MatColor) walletAddressBlock {
+	theme := wdk.GetMaterialTheme(gtx)
+	style := theme.Typescale[token.TypestyleLabelMedium]
+	formatted := walletCardAddress(address)
+	mono := theme.Typescale[token.TypestylePreformatted].Font
+	const groupWithSeparator = walletAddressGroupSize + 1
+	spans := make([]styledtext.SpanStyle, 0, (len(formatted)+groupWithSeparator-1)/groupWithSeparator)
+	for i := 0; i < len(formatted); i += groupWithSeparator {
+		span := styledtext.SpanStyle{
+			Font:    font.Font{Typeface: mono, Weight: style.Weight},
+			Size:    walletAddressScale * style.Size,
+			Content: formatted[i:min(i+groupWithSeparator, len(formatted))],
+			Color:   col.SetOpacity(0.6).AsNRGBA(),
+		}
+		if len(spans)%2 == 0 {
+			span.Font.Weight = font.Bold
+			span.Color = col.AsNRGBA()
+		}
+		spans = append(spans, span)
+	}
+	text := styledtext.Text(theme.TextShaper, spans...)
+	text.MaxLines = 2
+	// Fit the two complete lines as a block when the card is narrow.
+	wide := gtx
+	wide.Constraints.Max.X = 1 << 20
+	wide.Constraints.Min.X = 0
+	macro := op.Record(gtx.Ops)
+	dims := text.Layout(wide, nil)
+	return walletAddressBlock{dims: dims, call: macro.Stop(), label: formatted}
+}
+
+func (b walletAddressBlock) Layout(gtx layout.Context) layout.Dimensions {
+	width := gtx.Constraints.Max.X
+	if width == 0 {
+		return layout.Dimensions{}
+	}
+	dims := b.dims
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	semantic.LabelOp(b.label).Add(gtx.Ops)
+	if dims.Size.X > width {
+		scale := float32(width) / float32(dims.Size.X)
+		defer op.Affine(f32.AffineId().Scale(f32.Point{}, f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
+		dims.Size = image.Pt(width, int(math.Ceil(float64(float32(dims.Size.Y)*scale))))
+	}
+	b.call.Add(gtx.Ops)
+	return dims
 }
 
 func (p *walletPage) dismissOverlays() bool {
+	send := p.send.dismiss()
+	if p.mainnetSend.Shown() {
+		p.mainnetSend.close()
+		send = true
+	}
+	receive := p.receive.dismiss()
 	recovery := p.recovery.dismiss()
-	return p.explorer.dismiss() || recovery
+	return p.explorer.dismiss() || recovery || receive || send
 }
 
-func (p *walletPage) layoutCardButton(gtx layout.Context, target *surface, icon wdk.IconWidget, hint string) layout.Dimensions {
-	side, iconSide := gtx.Dp(walletCardButton), gtx.Dp(20)
-	size := image.Pt(side, side)
+func walletCardIconLayout(gtx layout.Context, icon wdk.IconWidget, col token.MatColor, side, iconSide int) layout.Dimensions {
 	inset := (side - iconSide) / 2
-	return target.Layout(gtx, size, surfaceStyle{
-		radius: side / 2, content: walletCardWhite, button: hint, tips: &p.tips,
-	}, func(gtx layout.Context) layout.Dimensions {
-		return offset(gtx, image.Pt(inset, inset), func(gtx layout.Context) layout.Dimensions {
-			return exact(gtx, image.Pt(iconSide, iconSide), func(gtx layout.Context) layout.Dimensions {
-				return icon(gtx, walletCardWhite)
-			})
+	return offset(gtx, image.Pt(inset, inset), func(gtx layout.Context) layout.Dimensions {
+		return exact(gtx, image.Pt(iconSide, iconSide), func(gtx layout.Context) layout.Dimensions {
+			return icon(gtx, col)
 		})
-	})
-}
-
-// layoutCopyValue makes the drawn value the card's copy target.
-func (p *walletPage) layoutCopyValue(gtx layout.Context, target *surface, hint string, value layout.Widget) layout.Dimensions {
-	macro := op.Record(gtx.Ops)
-	dims := value(gtx)
-	call := macro.Stop()
-	return target.Layout(gtx, dims.Size, surfaceStyle{
-		radius: gtx.Dp(4), content: walletCardWhite, button: hint, tips: &p.tips,
-	}, func(gtx layout.Context) layout.Dimensions {
-		call.Add(gtx.Ops)
-		return dims
 	})
 }
 
 func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.Dimensions {
+	// The Flex aligns its children by their baselines, which a minimum
+	// height taken from the caller's Exact constraints pushes apart, to
+	// past the card's clipped edge: the balance lays out from its own
+	// top instead.
+	gtx.Constraints.Min = image.Point{}
 	var major, minor string
 	if private {
 		const gram = 1_000_000_000
@@ -484,76 +624,48 @@ func layoutWalletBalance(gtx layout.Context, nano uint64, private bool) layout.D
 	)
 }
 
-// layoutCardStatus draws the wallet's state as a plate on the card, at its
-// top left.
-func (p *walletPage) layoutCardStatus(gtx layout.Context, text string, white token.MatColor) {
-	offset(gtx, image.Pt(gtx.Dp(12), 12), func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min.X = 0
-		macro := op.Record(gtx.Ops)
-		dims := label(gtx, text, token.TypestyleLabelMedium, white, 1)
-		textCall := macro.Stop()
-		plate := image.Pt(dims.Size.X+gtx.Dp(20), dims.Size.Y+gtx.Dp(8))
-		fillRounded(gtx, token.NewMatColorFromHexRGBA(0x33000000), plate, plate.Y/2)
-		offset(gtx, image.Pt(gtx.Dp(10), (plate.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-			textCall.Add(gtx.Ops)
-			return dims
-		})
-		return layout.Dimensions{Size: plate}
-	})
-}
-
-// layoutActions draws the buttons of the flows that are their own work,
-// disabled until they come: adding funds and sending.
-func (p *walletPage) layoutActions(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
-	height := gtx.Dp(40)
-	draw := func(gtx layout.Context, text string, filled bool) layout.Dimensions {
-		color := sc.SurfaceVariant.OnColor
-		if filled {
-			color = sc.Primary.Color
-		}
-		// The text is measured in a recording, at its own size, so that
-		// only the copy over the plate is drawn.
-		gtx.Constraints.Min.X = 0
-		macro := op.Record(gtx.Ops)
-		dims := label(gtx, text, token.TypestyleLabelLarge, color, 1)
-		textCall := macro.Stop()
-		size := image.Pt(dims.Size.X+gtx.Dp(44), height)
-		fillRounded(gtx, sc.SurfaceContainerHighest, size, size.Y/2)
-		offset(gtx, image.Pt(gtx.Dp(22), (size.Y-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
-			textCall.Add(gtx.Ops)
-			return dims
-		})
-		return layout.Dimensions{Size: size}
-	}
-	return layout.Flex{}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return draw(gtx, l.T("wallet.add_funds"), true)
-		}),
-		layout.Rigid(layout.Spacer{Width: 12}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return draw(gtx, l.T("wallet.send"), false)
-		}),
-	)
-}
-
 // layoutActivity draws the transactions, or their skeleton while they load,
 // or the failure when the provider did not answer.
 func (p *walletPage) layoutActivity(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
 	p.activityAddress = account.Address
 	list := p.source.WalletTransactions()
-	if len(list) == 0 && (account.Activity == model.WalletIdle || account.Activity == model.WalletLoading) {
+	var transfer model.WalletTransferState
+	if source, ok := p.source.(model.WalletTestnetSender); ok {
+		transfer = source.WalletTransfer()
+	}
+	confirmed := -1
+	if transfer.TxHash != "" {
+		for i, t := range list {
+			if !t.Incoming && t.TxHash == transfer.TxHash {
+				confirmed = i
+				break
+			}
+		}
+	}
+	pendingRow := transfer.Phase != model.WalletTransferIdle && confirmed == -1
+	if len(list) == 0 && !pendingRow && (account.Activity == model.WalletIdle || account.Activity == model.WalletLoading) {
 		return walletSkeleton(gtx, 4)
 	}
 	now := gtx.Now
-	children := make([]layout.FlexChild, 0, len(list)+1)
-	for _, t := range list {
+	children := make([]layout.FlexChild, 0, len(list)+2)
+	count := len(list)
+	if pendingRow {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutRow(gtx, t, now, l)
+			return p.layoutTestnetTransfer(gtx, l, transfer)
+		}))
+		count++
+	}
+	for i, t := range list {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			var status string
+			if i == confirmed && !t.Failed {
+				status = walletTransferLabel(l, transfer.Phase)
+			}
+			return p.layoutRow(gtx, t, now, l, status)
 		}))
 	}
 	children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.layoutListFooter(gtx, account.Activity, account.MoreActivity, len(list), l)
+		return p.layoutListFooter(gtx, account.Activity, account.MoreActivity, count, l)
 	}))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
@@ -562,20 +674,34 @@ func (p *walletPage) layoutActivity(gtx layout.Context, account model.WalletAcco
 // (RowContentFromItem): the peer's avatar or the mark of the row's kind, the
 // peer's name, its domain or its address, the comment under them, and the
 // amount with its sign and the date beside them.
-func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, now time.Time, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
+func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, now time.Time, l localization.Catalog, status string) layout.Dimensions {
 	c := walletRowOf(l, t, now, p.peer)
+	if status != "" {
+		c.subtitle = status
+	}
 	r := p.row(t.ID)
 	if t.TxHash == "" || p.activityAddress == "" {
 		gtx = gtx.Disabled()
 	} else {
 		p.transactionLinks = append(p.transactionLinks, walletTransactionLink{hash: t.TxHash, row: &r.row})
 	}
+	return p.layoutWalletRow(gtx, l, &r.row, c, c.title)
+}
+
+func (p *walletPage) layoutWalletRow(gtx layout.Context, l localization.Catalog, target *surface, c walletRowContent, hint string) layout.Dimensions {
+	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(walletRowHeight))
-	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: c.title}
-	return r.row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	style := surfaceStyle{radius: gtx.Dp(12), content: sc.Surface.OnColor, button: hint}
+	return target.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		avatarPx := gtx.Dp(walletAvatarSize)
 		offset(gtx, image.Pt(gtx.Dp(12), (size.Y-avatarPx)/2), func(gtx layout.Context) layout.Dimensions {
+			if c.progress {
+				fillRounded(gtx, sc.SurfaceContainerHighest, image.Pt(avatarPx, avatarPx), avatarPx/2)
+				inset := gtx.Dp(9)
+				return offset(gtx, image.Pt(inset, inset), func(gtx layout.Context) layout.Dimensions {
+					return p.transferLoading.sized(gtx, l, walletAvatarSize-18)
+				})
+			}
 			return p.layoutPeerMark(gtx, c, avatarPx)
 		})
 		// The title and the lines under it, in the room the amount and the
@@ -604,12 +730,16 @@ func (p *walletPage) layoutRow(gtx layout.Context, t model.WalletTransaction, no
 			subCall.Add(gtx.Ops)
 			return subtitle
 		})
-		offset(gtx, image.Pt(rightX, gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min.X = 0
-			gtx.Constraints.Max.X = rightWidth
-			return label(gtx, c.date, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
-		})
-		offset(gtx, image.Pt(rightX, size.Y-gtx.Dp(28)), func(gtx layout.Context) layout.Dimensions {
+		amountY := gtx.Dp(22)
+		if c.date != "" {
+			offset(gtx, image.Pt(rightX, gtx.Dp(10)), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min.X = 0
+				gtx.Constraints.Max.X = rightWidth
+				return label(gtx, c.date, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+			})
+			amountY = size.Y - gtx.Dp(28)
+		}
+		offset(gtx, image.Pt(rightX, amountY), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = 0
 			gtx.Constraints.Max.X = rightWidth
 			return label(gtx, c.amount, token.TypestyleTitleSmall, colorAmount(sc, c.incoming, c.failed), 1)
@@ -939,14 +1069,23 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 	phrase := func(gtx layout.Context) layout.Dimensions {
 		return section(gtx, l.T("wallet.phrase_intro_title"), func(gtx layout.Context) layout.Dimensions {
 			if _, ok := p.source.(model.WalletRecovery); ok && account.RecoveryAvailable {
-				return textButton(gtx, &p.showRecovery, l.T("wallet.keys_show_phrase"))
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return textButton(gtx, &p.showRecovery, l.T("wallet.keys_show_phrase"))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// What the phrase is for: the wallet travels
+						// to another device by it.
+						return label(gtx, l.T("wallet.keys_phrase_about"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+					}),
+				)
 			}
 			return label(gtx, l.T("wallet.phrase_unavailable"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 		})
 	}
 	// The backup's state, and that managing it comes later.
 	backup := func(gtx layout.Context) layout.Dimensions {
-		state := l.T("wallet.coming_later")
+		state := l.T("wallet.backup_unavailable")
 		switch {
 		case account.BackupEnabled:
 			state = l.T("wallet.backup_on") + "\n\n" + l.T("wallet.backup_about_on")
@@ -968,9 +1107,47 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 					return label(gtx, about, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 				}))
 			}
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+		})
+	}
+	dapps := func(gtx layout.Context) layout.Dimensions {
+		store, ok := p.source.(model.WalletDappStore)
+		if !ok {
+			return layout.Dimensions{}
+		}
+		connected := store.WalletDapps()
+		if len(connected) == 0 {
+			return layout.Dimensions{}
+		}
+		var children []layout.FlexChild
+		for _, dapp := range connected {
+			dapp := dapp
+			if p.dapps == nil {
+				p.dapps = map[int64]*walletDappRow{}
+			}
+			row := p.dapps[dapp.SessionID]
+			if row == nil {
+				row = &walletDappRow{disconnect: &surface{}}
+				p.dapps[dapp.SessionID] = row
+			}
+			if row.disconnect.click.Clicked(gtx) {
+				p.disconnectDapp(gtx, l, store, dapp.SessionID)
+			}
 			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, l.T("wallet.coming_later"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+				return row.layout(gtx, l, dapp, p.dappsPassword, p.dappsStatus != "")
 			}))
+		}
+		if p.dappsPassword != nil {
+			children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.dappsPassword.Layout(gtx, l.T("wallet.dapp_password"), false)
+			}))
+		}
+		if p.dappsStatus != "" {
+			children = append(children, vspace(4), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, p.dappsStatus, token.TypestyleBodyMedium, sc.Error.Color, 2)
+			}))
+		}
+		return section(gtx, l.T("wallet.dapps_title"), func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 		})
 	}
@@ -978,7 +1155,76 @@ func (p *walletPage) layoutKeys(gtx layout.Context, l localization.Catalog) layo
 		layout.Rigid(phrase),
 		vspace(12),
 		layout.Rigid(backup),
+		vspace(12),
+		layout.Rigid(dapps),
 	)
+}
+
+// walletDappRow is one connected dApp on the keys screen: what it is, and
+// the disconnect that ends it.
+type walletDappRow struct {
+	disconnect *surface
+}
+
+func (row *walletDappRow) layout(gtx layout.Context, l localization.Catalog, dapp model.WalletDapp, password *textField, busy bool) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, dapp.Dapp, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, dapp.Domain, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+						}),
+					)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if busy {
+						gtx = gtx.Disabled()
+					}
+					return textButton(gtx, row.disconnect, l.T("wallet.dapps_disconnect"))
+				}),
+			)
+		}),
+	)
+}
+
+// disconnectDapp ends the connection with the dApp, asking for the
+// account's password when the session key was not kept.
+func (p *walletPage) disconnectDapp(gtx layout.Context, l localization.Catalog, store model.WalletDappStore, sessionID int64) {
+	if p.dappsWork != nil {
+		return
+	}
+	var password []byte
+	if p.dappsPassword != nil {
+		var entered bytes.Buffer
+		entered.Grow(p.dappsPassword.editor.Len())
+		_, _ = p.dappsPassword.editor.WriteTo(&entered)
+		p.dappsPassword.Clear()
+		password = entered.Bytes()
+	}
+	if p.dappsPassword != nil && len(password) == 0 {
+		p.dappsStatus = l.T("wallet.dapp_need_password")
+		return
+	}
+	p.dappsWork = make(chan error, 1)
+	done := p.dappsWork
+	wake := func() {
+		if p.invalidate != nil {
+			p.invalidate()
+		}
+	}
+	go func() {
+		defer crash.Recover("dApp disconnect", func(p *crash.Panic) { done <- p; wake() })
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		done <- store.WalletDisconnectDapp(ctx, sessionID, password)
+		clear(password)
+		wake()
+	}()
 }
 
 // backupState is the keys entry's subtitle: the backup's state in short.
@@ -990,7 +1236,7 @@ func (p *walletPage) backupState(l localization.Catalog) string {
 	case account.BackupAvailable:
 		return l.T("wallet.backup_off")
 	}
-	return l.T("wallet.coming_later")
+	return l.T("wallet.backup_unavailable")
 }
 
 // row is the row of the transaction id, tile the row of the collectible
@@ -1019,6 +1265,7 @@ type walletRowContent struct {
 	chat                     *model.Chat
 	incoming, failed         bool
 	keyChange, collectible   bool
+	progress                 bool
 	amount, date             string
 }
 
@@ -1092,6 +1339,8 @@ func walletRowOf(l localization.Catalog, t model.WalletTransaction, now time.Tim
 	}
 	if c.failed {
 		c.subtitle = l.T("wallet.row_failed")
+	} else if t.Gasless && !t.Incoming {
+		c.subtitle = l.T("wallet.gasless_fee")
 	}
 	switch {
 	case t.CommentEncrypted:
@@ -1117,12 +1366,62 @@ func walletAmount(nano uint64, incoming bool) string {
 // walletGrams splits nano into the whole grams and the fraction after the
 // decimal point, its trailing zeros off, at least two digits.
 func walletGrams(nano uint64) (major, minor string) {
-	whole, frac := nano/1_000_000_000, nano%1_000_000_000
-	digits := strings.TrimRight(fmt.Sprintf("%09d", frac), "0")
-	if digits == "" {
-		digits = "00"
+	return model.WalletGramParts(nano)
+}
+
+// walletPillGrams is the balance as the profile's pill has it, tdesktop's
+// BalanceParts: the whole grams and the fraction at two digits, or its
+// one significant digit when the amount is smaller than that
+// (GramMinorPart).
+func walletPillGrams(nano uint64) (major, minor string) {
+	const gram = 1_000_000_000
+	major = strconv.FormatUint(nano/gram, 10)
+	if nano%gram == 0 {
+		return major, ""
 	}
-	return strconv.FormatUint(whole, 10), "." + digits
+	if tiny := walletTinyFraction(nano); tiny != "" {
+		return major, "." + tiny
+	}
+	cents := strconv.FormatUint((nano%gram)/(gram/100), 10)
+	if len(cents) < 2 {
+		cents = "0" + cents
+	}
+	return major, "." + cents
+}
+
+// walletTinyFraction is the fraction of an amount below the two digits
+// the pill shows, as tdesktop's TinyAmountFraction: its one significant
+// digit, rounded, with the zeros it takes.
+func walletTinyFraction(nano uint64) string {
+	const scale, digits = 9, 2
+	if nano <= 0 {
+		return ""
+	}
+	limit := uint64(1)
+	for i := 0; i < scale-digits; i++ {
+		limit *= 10
+	}
+	if nano >= limit {
+		return ""
+	}
+	position := digits + 1
+	step := limit / 10
+	for nano < step {
+		position++
+		step /= 10
+	}
+	digit := nano / step
+	if (nano%step)*2 >= step {
+		digit++
+	}
+	if digit == 10 {
+		digit = 1
+		position--
+		if position == 0 {
+			return ""
+		}
+	}
+	return strings.Repeat("0", position-1) + strconv.FormatUint(digit, 10)
 }
 
 func walletNano(value string) uint64 {
@@ -1140,6 +1439,27 @@ func walletDate(l localization.Catalog, date, now time.Time) string {
 	}
 	text, _ := formattedDate(l, date, now, model.DateShortDate|model.DateShortTime)
 	return text
+}
+
+const walletAddressGroupSize = 4
+
+// walletCardAddress groups the ASCII address across two lines.
+func walletCardAddress(address string) string {
+	const groupSize = walletAddressGroupSize
+	groups := (len(address) + groupSize - 1) / groupSize
+	firstLine := (groups + 1) / 2 * groupSize
+	var formatted strings.Builder
+	formatted.Grow(len(address) + max(0, groups-1))
+	for i := 0; i < len(address); i += groupSize {
+		switch {
+		case i == firstLine:
+			formatted.WriteByte('\n')
+		case i > 0:
+			formatted.WriteByte(' ')
+		}
+		formatted.WriteString(address[i:min(i+groupSize, len(address))])
+	}
+	return formatted.String()
 }
 
 // walletShortAddress is the address's first and last characters with an
@@ -1250,31 +1570,22 @@ func iconWalletKey(gtx layout.Context, c token.MatColor) layout.Dimensions {
 
 // walletCardBackground draws Telegram Desktop's balance card gradient
 // (wallet_card_gradient.cpp): a conic sweep of blues around the card's
-// center, lifted toward the center's blue by a radial softness. The picture
-// is made once for a size and kept, as the shadow's is.
+// center, lifted toward the center's blue by a radial softness. Keep the
+// last size so an interactive resize does not accumulate textures.
 type walletCardBackground struct {
-	mu    sync.Mutex
-	cache map[image.Point]paint.ImageOp
+	size  image.Point
+	image paint.ImageOp
 }
 
-// draw paints the card's background, size wide and high, its corners of
-// radius dp.
-func (c *walletCardBackground) draw(gtx layout.Context, size image.Point, radius int) {
-	c.mu.Lock()
-	op := c.cache[size]
-	c.mu.Unlock()
-	if op == (paint.ImageOp{}) {
-		op = paint.NewImageOp(c.render(size))
-		c.mu.Lock()
-		if c.cache == nil {
-			c.cache = make(map[image.Point]paint.ImageOp)
-		}
-		c.cache[size] = op
-		c.mu.Unlock()
+// draw stretches the cached gradient to cover the projected face.
+func (c *walletCardBackground) draw(gtx layout.Context, size image.Point, pose walletCardPose) {
+	if size != c.size || c.image == (paint.ImageOp{}) {
+		c.size = size
+		c.image = paint.NewImageOp(c.render(size))
 	}
-	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+	defer op.Affine(pose.cover(size)).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(size)
-	widget.Image{Src: op, Fit: widget.Cover}.Layout(gtx)
+	widget.Image{Src: c.image, Fit: widget.Cover}.Layout(gtx)
 }
 
 // walletCardSweep is the conic sweep's stops, in order around the center.

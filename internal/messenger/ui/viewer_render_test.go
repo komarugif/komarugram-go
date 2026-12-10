@@ -20,7 +20,6 @@ import (
 	"gio-mw/widget/indicator"
 
 	"gioui.org/f32"
-	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -132,11 +131,6 @@ func TestRenderMediaViewer(t *testing.T) {
 	}
 	edit := os.Getenv("VIEWER_EDIT")
 	size := image.Pt(1280, 800)
-	win, err := headless.NewWindow(size.X, size.Y)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer win.Release()
 	ops := new(op.Ops)
 	// Input as a window has it: what is disabled shows no tooltip.
 	var router input.Router
@@ -238,11 +232,9 @@ func TestRenderMediaViewer(t *testing.T) {
 	}
 	frame()
 	frame()
-	if err := win.Frame(ops); err != nil {
-		t.Fatal(err)
-	}
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	if err := win.Screenshot(img); err != nil {
+	// The editor also renders its text through renderSnapshot. Share its EGL lock.
+	img, err := renderSnapshot(ops, size)
+	if err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Create(out)

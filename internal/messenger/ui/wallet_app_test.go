@@ -3,11 +3,15 @@
 package ui
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +19,9 @@ import (
 	"gio-mw/exp/appearance"
 	"gio-mw/wdk"
 
+	"gioui.org/f32"
 	"gioui.org/gpu/headless"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -89,7 +95,7 @@ func (h *walletApp) draw(gtx layout.Context) {
 	// The root surface, which sections drawn by exp widgets read.
 	exp.Background(gtx)
 	withEffects(gtx, &a.effects, true)
-	a.wallet.Update(gtx, l)
+	a.wallet.Update(gtx, l, a.private())
 	a.wallet.Layout(gtx, l, a.private())
 	a.images.EndFrame()
 }
@@ -246,11 +252,15 @@ func TestWalletCardActions(t *testing.T) {
 	account.Balance = "1678901234"
 	h.app.wallet.source = walletAccountOverride{WalletSection: h.store, account: account}
 	l := h.app.catalog()
+	const formatted = "0QDV FpbP ruKp 0vUA hGl9 TtYs\nj5T1 q9Kf Ehy8 4ebL MNCy pC2Z"
 	for _, private := range []bool{false, true} {
 		if err := h.prefs.SetVisualPrivacy(private); err != nil {
 			t.Fatal(err)
 		}
 		r, nodes := h.page()
+		if visible := slices.ContainsFunc(nodes, func(n input.SemanticNode) bool { return n.Desc.Label == formatted }); visible == private {
+			t.Fatalf("formatted address visible = %t with visual privacy %t", visible, private)
+		}
 		h.click(r, nodes, l.T("wallet.balance_copy_hint"))
 		if _, value, ok := r.WriteClipboard(); !ok || string(value) != "1.678901234" {
 			t.Fatalf("copied balance with visual privacy %t = %q", private, value)
@@ -265,6 +275,379 @@ func TestWalletCardActions(t *testing.T) {
 				t.Fatalf("copied address with visual privacy %t = %q", private, value)
 			}
 		}
+	}
+}
+
+func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
+	tests := []struct {
+		name, action string
+		setup        func(*walletApp)
+		shown        func(*walletPage) bool
+	}{
+		{name: "receive", action: "wallet.add_funds", shown: func(p *walletPage) bool { return p.receive.modal.Shown() }},
+		{name: "demo send", action: "wallet.send", shown: func(p *walletPage) bool { return p.send.modal.Shown() }},
+		{
+			name: "mainnet send", action: "wallet.send",
+			setup: func(h *walletApp) { h.app.wallet.source = &walletMainnetFixture{WalletSection: h.store} },
+			shown: func(p *walletPage) bool { return p.mainnetSend.Shown() },
+		},
+		{
+			name: "testnet send", action: "wallet.send",
+			setup: func(h *walletApp) { h.app.wallet.source = &walletTestnetFixture{WalletSection: h.store} },
+			shown: func(p *walletPage) bool { return p.send.modal.Shown() },
+		},
+		{name: "explorer", action: "wallet.open_explorer", shown: func(p *walletPage) bool { return p.explorer.open }},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			h := newWalletApp(t, image.Pt(760, 900))
+			p := h.app.wallet
+			if test.setup != nil {
+				test.setup(h)
+			}
+			action := h.app.catalog().T(test.action)
+			router, nodes := h.page()
+			buttons := walletButtons(nodes, action)
+			if len(buttons) == 0 {
+				t.Fatalf("no button labeled %q", action)
+			}
+			draw := func() {
+				gtx := h.context()
+				gtx.Source = router.Source()
+				h.draw(gtx)
+				router.Frame(gtx.Ops)
+			}
+			bounds := buttons[0].Desc.Bounds
+			point := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: point})
+			draw()
+			h.now = h.now.Add(time.Second)
+			draw()
+			if p.card.hover.position == (f32.Point{}) || p.card.hover.shine == 0 {
+				t.Fatal("hover did not tilt and light the card")
+			}
+			h.click(router, router.AppendSemantics(nil), action)
+			if !test.shown(p) {
+				t.Fatal("the card action did not open its overlay")
+			}
+			waitFor(t, "the covered card to settle with the pointer still over it", func() {
+				if _, requested := router.WakeupTime(); !requested {
+					t.Fatal("the card stopped requesting frames before it settled")
+				}
+				draw()
+			}, func() bool {
+				return p.card.hover.position == (f32.Point{}) && p.card.hover.shine == 0
+			})
+			if !test.shown(p) {
+				t.Fatal("the card only settled after the overlay closed")
+			}
+		})
+	}
+}
+
+func TestWalletReceive(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	open := func() {
+		t.Helper()
+		r, nodes := h.page()
+		h.click(r, nodes, l.T("wallet.add_funds"))
+		waitFor(t, "the receive dialog to enter", func() { h.frame(nil) }, p.receive.modal.Entered)
+	}
+	open()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.receive_copy_address"))
+	if typ, value, ok := r.WriteClipboard(); !ok || typ != clipboard.TypeText || string(value) != h.store.WalletAccount().Address {
+		t.Fatalf("copied address = %q (%s)", value, typ)
+	}
+	h.click(r, nodes, l.T("wallet.receive_copy_qr"))
+	if typ, value, ok := r.WriteClipboard(); !ok || typ != "image/png" {
+		t.Fatalf("copied QR type = %q, present = %t", typ, ok)
+	} else if _, err := png.DecodeConfig(bytes.NewReader(value)); err != nil {
+		t.Fatalf("copied QR is not a PNG: %v", err)
+	}
+	h.click(r, nodes, l.T("viewer.close"))
+	waitFor(t, "the receive dialog to close", func() { h.frame(nil) }, func() bool {
+		return !p.receive.modal.Shown()
+	})
+
+	open()
+	if err := h.prefs.SetVisualPrivacy(true); err != nil {
+		t.Fatal(err)
+	}
+	_, nodes = h.page()
+	if p.receive.modal.Shown() || len(walletButtons(nodes, l.T("wallet.add_funds"))) != 0 {
+		t.Fatal("visual privacy left the receive dialog or its trigger active")
+	}
+	if err := h.prefs.SetVisualPrivacy(false); err != nil {
+		t.Fatal(err)
+	}
+
+	open()
+	account := h.store.WalletAccount()
+	account.Address = ""
+	p.source = walletAccountOverride{WalletSection: h.store, account: account}
+	h.frame(nil)
+	if p.receive.modal.Shown() {
+		t.Fatal("the dialog stayed open after the receiving address became unavailable")
+	}
+}
+
+func TestWalletDemoSend(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p := h.app.wallet
+	l := h.app.catalog()
+	recipient := h.store.WalletAddresses()[0]
+	before := h.store.WalletTransactions()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(t, "the demo transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+
+	r, nodes = h.page()
+	h.click(r, nodes, walletSendRecipientName(recipient, p.peer))
+	p.send.amount.editor.SetText("1,000000001")
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_insufficient" {
+		t.Fatal("an amount above the balance reached review")
+	}
+
+	p.send.amount.editor.SetText("0,123456789")
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if !p.send.review || p.send.nanograms != 123456789 {
+		t.Fatal("the reviewed amount differs from the entered amount")
+	}
+	if len(h.store.WalletTransactions()) != len(before) {
+		t.Fatal("review recorded a transfer before confirmation")
+	}
+
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_demo_confirm"))
+	after := h.store.WalletTransactions()
+	if len(after) != len(before)+1 || after[0].Amount != "123456789" || after[0].Peer.Address != recipient.Address {
+		t.Fatal("confirmation did not record the reviewed demo transfer")
+	}
+	if p.send.modal.Shown() || h.store.WalletAccount().Balance != "876543211" {
+		t.Fatal("confirmation did not close the dialog and update the balance")
+	}
+}
+
+type walletMainnetFixture struct {
+	model.WalletSection
+	sent    chan model.WalletChatQuote
+	gasless bool
+}
+
+func (s *walletMainnetFixture) WalletAccount() model.WalletAccount {
+	account := s.WalletSection.WalletAccount()
+	account.Status = model.WalletUninit
+	account.Address = model.WalletMainnetAddress("0:" + strings.Repeat("12", 32))
+	return account
+}
+
+func (*walletMainnetFixture) WalletAddressAvailable() bool { return true }
+
+func (s *walletMainnetFixture) WalletQuoteAddressTransfer(_ context.Context, address string, amount uint64) (model.WalletChatQuote, error) {
+	const fee = 542_946
+	quote := model.WalletChatQuote{Target: model.WalletChatTarget{Sender: s.WalletAccount().Address, Recipient: address},
+		ID: "mainnet-review", Amount: amount, Fee: fee, Total: amount + fee}
+	if s.gasless {
+		quote.Gasless, quote.FallbackFee = true, fee
+		quote.Fee, quote.Total = 0, amount
+	}
+	return quote, nil
+}
+
+func (s *walletMainnetFixture) WalletSendAddressTransfer(_ context.Context, quote model.WalletChatQuote, _ []byte) (model.WalletTransferPhase, error) {
+	s.sent <- quote
+	if quote.Gasless {
+		return model.WalletTransferSponsored, nil
+	}
+	return model.WalletTransferSubmitted, nil
+}
+
+func (h *walletApp) reviewMainnetTransfer(gasless bool) (*walletMainnetFixture, string) {
+	h.t.Helper()
+	p := h.app.wallet
+	source := &walletMainnetFixture{WalletSection: h.store, sent: make(chan model.WalletChatQuote, 1), gasless: gasless}
+	p.source = source
+	l := h.app.catalog()
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(h.t, "the Money transfer dialog", func() { h.frame(nil) }, p.mainnetSend.modal.Entered)
+	address := model.WalletMainnetAddress("0:" + strings.Repeat("34", 32))
+	p.mainnetSend.address.editor.SetText(address)
+	p.mainnetSend.amount.editor.SetText("0,25")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	waitFor(h.t, "the network fee", func() { h.frame(nil) }, func() bool {
+		return p.mainnetSend.stage == chatWalletReview
+	})
+	return source, address
+}
+
+func TestWalletMainnetSendBeforeDeployment(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { checkWalletMainnetSend(t, false, 250_542_946) })
+	t.Run("gasless", func(t *testing.T) { checkWalletMainnetSend(t, true, 250_000_000) })
+}
+
+func checkWalletMainnetSend(t *testing.T, gasless bool, total uint64) {
+	t.Helper()
+	h := newWalletApp(t, image.Pt(760, 900))
+	source, address := h.reviewMainnetTransfer(gasless)
+	want := h.app.wallet.mainnetSend.quote
+	if want.Target.Recipient != address || want.Total != total || want.Gasless != gasless || len(source.sent) != 0 {
+		t.Fatalf("unexpected review before confirmation: %+v", want)
+	}
+	r, nodes := h.page()
+	h.click(r, nodes, h.app.catalog().T("wallet.send_address_confirm"))
+	waitFor(t, "the submitted transfer to close", func() { h.frame(nil) }, func() bool {
+		return !h.app.wallet.mainnetSend.Shown()
+	})
+	select {
+	case got := <-source.sent:
+		if got != want {
+			t.Fatalf("submitted %+v, reviewed %+v", got, want)
+		}
+	default:
+		t.Fatal("confirmation did not submit the reviewed transfer")
+	}
+}
+
+func TestWalletSendNanograms(t *testing.T) {
+	for input, want := range map[string]uint64{
+		"1": 1_000_000_000, "0,000000001": 1, ".5": 500_000_000, " 0.050 ": 50_000_000,
+		"": 0, "0": 0, "-1": 0, "1e2": 0, "1.2.3": 0, "0.0000000001": 0, "18446744074": 0,
+	} {
+		if got := walletSendNanograms(input); got != want {
+			t.Errorf("walletSendNanograms(%q) = %d, want %d", input, got, want)
+		}
+	}
+}
+
+const (
+	walletTestnetSource      = "0QAREREREREREREREREREREREREREREREREREREREREREQBc"
+	walletTestnetDestination = "kQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiZI"
+)
+
+type walletTestnetFixture struct {
+	model.WalletSection
+	state     model.WalletTransferState
+	recipient string
+	amount    uint64
+	checks    int
+	estimate  chan model.WalletFeeEstimate
+	activity  []model.WalletTransaction
+}
+
+func (s *walletTestnetFixture) WalletAccount() model.WalletAccount {
+	account := s.WalletSection.WalletAccount()
+	account.Address, account.Status = walletTestnetSource, model.WalletUninit
+	return account
+}
+
+func (s *walletTestnetFixture) WalletTransfer() model.WalletTransferState { return s.state }
+
+func (s *walletTestnetFixture) WalletTransactions() []model.WalletTransaction {
+	return append(slices.Clone(s.activity), s.WalletSection.WalletTransactions()...)
+}
+
+func (s *walletTestnetFixture) WalletEstimateTestnet(string, uint64) <-chan model.WalletFeeEstimate {
+	s.estimate = make(chan model.WalletFeeEstimate, 1)
+	return s.estimate
+}
+
+func (s *walletTestnetFixture) WalletSendTestnet(recipient string, nanograms uint64) bool {
+	s.recipient, s.amount = recipient, nanograms
+	s.state.Phase = model.WalletTransferSubmitted
+	s.state.Recipient, s.state.Nanograms = recipient, nanograms
+	return true
+}
+
+func (s *walletTestnetFixture) WalletCheckTransfer() {
+	s.checks++
+	s.state.Phase = model.WalletTransferConfirmed
+}
+
+func TestWalletTestnetSend(t *testing.T) {
+	h := newWalletApp(t, image.Pt(760, 900))
+	p, l := h.app.wallet, h.app.catalog()
+	source := &walletTestnetFixture{
+		WalletSection: h.store,
+		state:         model.WalletTransferState{CheckAfter: h.now.Add(time.Hour)},
+	}
+	p.source = source
+
+	r, nodes := h.page()
+	h.click(r, nodes, l.T("wallet.send"))
+	waitFor(t, "the testnet transfer dialog to enter", func() { h.frame(nil) }, p.send.modal.Entered)
+
+	p.send.address.editor.SetText("EQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIp3C")
+	p.send.amount.editor.SetText("0,123456789")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_testnet_invalid_address" {
+		t.Fatal("a mainnet address reached testnet review")
+	}
+	p.send.address.editor.SetText(walletTestnetDestination)
+	p.send.amount.editor.SetText("1")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if p.send.review || p.send.errorKey != "wallet.send_testnet_reserve" {
+		t.Fatal("the full balance reached review without room for fees")
+	}
+	p.send.amount.editor.SetText("0,123456789")
+	r, nodes = h.page()
+	h.click(r, nodes, l.T("wallet.send_review"))
+	if !p.send.review || source.amount != 0 {
+		t.Fatal("review must not start a transfer")
+	}
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+		t.Fatal("confirmation is available before the fee estimate")
+	}
+	source.estimate <- model.WalletFeeEstimate{Err: errors.New("fixture timeout")}
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+		t.Fatal("confirmation is available after a failed fee estimate")
+	}
+	h.click(r, nodes, l.T("connection.retry"))
+	source.estimate <- model.WalletFeeEstimate{Fee: 494938, Total: 123951727}
+	h.now = h.now.Add(time.Second)
+	r, nodes = h.page()
+	if p.send.estimate.Total != 123951727 {
+		t.Fatal("the review lost the successful fee estimate")
+	}
+	h.click(r, nodes, l.T("wallet.send_testnet_confirm"))
+	if source.recipient != walletTestnetDestination || source.amount != 123456789 {
+		t.Fatal("confirmation did not submit the reviewed address and exact amount")
+	}
+	r, nodes = h.page()
+	if len(walletButtons(nodes, l.T("wallet.send"))) != 0 {
+		t.Fatal("another send was enabled before on-chain resolution")
+	}
+	h.click(r, nodes, l.T("wallet.send_testnet_check"))
+	if source.checks != 1 || source.state.Phase != model.WalletTransferConfirmed {
+		t.Fatal("the check button did not resolve the pending transfer")
+	}
+	source.state.TxHash = "672f9a2c439b78aa4420ce2acf6e9a80db2f4d70e79f9fe05525b4780c8179aa"
+	source.activity = []model.WalletTransaction{{
+		ID: "confirmed-send", TxHash: source.state.TxHash, Amount: "123456789",
+		Peer: model.WalletPeer{Address: source.recipient}, Date: h.now,
+	}}
+	h.frame(nil)
+	links := 0
+	for _, link := range p.transactionLinks {
+		if link.hash == source.state.TxHash {
+			links++
+		}
+	}
+	if links != 1 {
+		t.Fatal("confirmation must use a single transaction row")
 	}
 }
 

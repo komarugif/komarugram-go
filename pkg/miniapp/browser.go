@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -450,10 +451,54 @@ func findBrowser() browser {
 	return autoBrowser()
 }
 
-// FoundBrowser is the browser found on this system, or named by BrowserEnv,
-// passing over the one SetBrowser picked: the path of a program or the id of
-// a flatpak, and what it printed for --version. ref is "" when there is none.
-func FoundBrowser() (ref, banner string) {
+// FoundBrowser is one browser Mini Apps can run in, as the settings offer
+// them: what to name it by, and what it said it is.
+type FoundBrowser struct {
+	// Ref is the path of a program, or the application id of a flatpak:
+	// what SetBrowser takes.
+	Ref string
+	// Banner is what the browser said it is, such as "Chromium
+	// 152.0.7977.82" or "Microsoft Edge WebView2 141.0.7390.28".
+	Banner string
+}
+
+// FoundBrowsers lists every browser found on this system that Mini Apps
+// can run in, in the order the automatic choice takes them: by engine,
+// then by version, so the first is what "choose automatically" runs. The
+// browser the environment names is not among them (it passes over every
+// other choice); one that cannot be driven, as a Firefox too old, is not
+// offered.
+func FoundBrowsers() []FoundBrowser {
+	found := candidates()
+	// As newest() ranks them, without the ones it would not take.
+	slices.SortStableFunc(found, func(a, b browser) int {
+		switch {
+		case a.engine.rank() < b.engine.rank():
+			return -1
+		case a.engine.rank() > b.engine.rank():
+			return 1
+		case b.version.newer(a.version):
+			return 1
+		case a.version.newer(b.version):
+			return -1
+		}
+		return 0
+	})
+	var out []FoundBrowser
+	for _, b := range found {
+		if !b.found || b.usable() != nil {
+			continue
+		}
+		out = append(out, FoundBrowser{Ref: b.ref, Banner: b.banner})
+	}
+	return out
+}
+
+// AutoBrowser is the browser the automatic choice runs: the one found on
+// this system, or named by BrowserEnv, passing over the one SetBrowser
+// picked. It is the path of a program or the id of a flatpak, and what it
+// printed for --version; ref is "" when there is none.
+func AutoBrowser() (ref, banner string) {
 	found := autoBrowser()
 	if !found.found {
 		return "", ""

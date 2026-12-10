@@ -73,6 +73,13 @@ func (c Catalog) Service(m model.Message, ctx ServiceContext) string {
 	switch s.Kind {
 	case model.ServiceHidden:
 		return ""
+	case model.ServiceGramTransfer:
+		whole, fraction := model.WalletGramParts(uint64(max(0, s.Count)))
+		args["amount"] = whole + fraction + " GRAM"
+		if m.Outgoing {
+			return f("gram_sent")
+		}
+		return f("gram_received")
 	case model.ServiceAddUser:
 		switch {
 		case len(s.Peers) == 1 && s.Peers[0].ID == m.SenderID:

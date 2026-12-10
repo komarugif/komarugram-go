@@ -38,6 +38,7 @@ type walletExplorer struct {
 	address, transaction     string
 	press, at                image.Point
 	area, dismissArea, panel byte
+	testnet                  bool
 }
 
 func (m *walletExplorer) dismiss() bool {
@@ -125,6 +126,10 @@ func (m *walletExplorer) update(gtx layout.Context, address string, links []wall
 }
 
 func (m *walletExplorer) show(gtx layout.Context, address, transaction string) {
+	if m.testnet {
+		openLater(walletTestnetExplorerURL(address, transaction))
+		return
+	}
 	m.at, m.press = m.press, image.Point{}
 	if m.at == (image.Point{}) {
 		// A keyboard activation has no pointer position.
@@ -132,6 +137,14 @@ func (m *walletExplorer) show(gtx layout.Context, address, transaction string) {
 	}
 	m.address, m.transaction, m.open, m.focus = address, transaction, true, true
 	m.menu = contextMenu{}
+}
+
+func walletTestnetExplorerURL(address, transaction string) string {
+	const root = "https://testnet.tonviewer.com/"
+	if transaction != "" {
+		return root + "transaction/" + url.PathEscape(transaction)
+	}
+	return root + url.PathEscape(address)
 }
 
 func (m *walletExplorer) layout(gtx layout.Context, l localization.Catalog) {
