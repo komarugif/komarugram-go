@@ -43,4 +43,32 @@ type Gift struct {
 	CenterColor, EdgeColor, PatternColor, TextColor uint32
 	HasBackdrop                                     bool
 	Pattern                                         *MessageMedia
+	// Blockchain / ownership metadata for collectible (unique) gifts.
+	GiftAddress  string
+	OwnerAddress string
+	OwnerID      int64
+	OwnerName    string
+	// Saved gift metadata and management fields.
+	Message     string
+	SavedID     int64
+	MsgID       int
+	Unsaved     bool
+	PinnedToTop bool
+}
+
+// OnBlockchain reports whether the collectible gift is stored on the TON blockchain.
+func (g *Gift) OnBlockchain() bool {
+	return g != nil && g.Unique && (g.GiftAddress != "" || g.OwnerAddress != "")
+}
+
+// CanManage reports whether this gift has an identity Telegram accepts for
+// profile visibility or pin operations.
+func (g *Gift) CanManage() bool {
+	return g != nil && (g.MsgID != 0 || g.SavedID != 0 || g.Slug != "")
+}
+
+// GiftManager manages saved gifts on the user's own profile (or owned channels).
+type GiftManager interface {
+	SaveGift(ctx context.Context, chatID int64, gift Gift, unsave bool) error
+	ToggleGiftPin(ctx context.Context, chatID int64, pinned []Gift) error
 }

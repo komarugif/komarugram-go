@@ -4,7 +4,6 @@ package ui
 
 import (
 	"image"
-	"time"
 
 	"gio-mw/wdk"
 
@@ -60,7 +59,7 @@ func (s *spoiler) Layout(gtx layout.Context, covered, animate bool, w layout.Wid
 	if s.shown {
 		radius := s.reveal.radius(gtx.Now, dims.Size)
 		paintSpoiler(gtx, dims.Size, s.reveal.center, radius, color, dust, spoilerJoin{}, func() { call.Add(gtx.Ops) })
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})
+		gtx.Execute(op.InvalidateCmd{})
 		return dims
 	}
 	// Nothing of the value is drawn while it is covered.

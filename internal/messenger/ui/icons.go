@@ -31,6 +31,7 @@ var (
 	iconVolumeOff     = wdk.RequireIconWidget(icons.AVVolumeOff)
 	iconEmoji         = wdk.RequireIconWidget(icons.EditorInsertEmoticon)
 	iconSend          = wdk.RequireIconWidget(icons.ContentSend)
+	iconWalletSend    = wdk.RequireIconWidget(icons.CommunicationCallMade)
 	iconAttachPhoto   = wdk.RequireIconWidget(icons.ImagePhoto)
 	iconAttachFile    = wdk.RequireIconWidget(icons.EditorInsertDriveFile)
 	iconAttachTasks   = wdk.RequireIconWidget(icons.ActionCheckCircle)

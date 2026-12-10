@@ -195,6 +195,25 @@ func (s *Store) readWalletStateLocked() {
 		request, cancel := context.WithTimeout(ctx, walletReadTimeout)
 		defer cancel()
 		state, err := api.WalletGetState(request)
+		var stickers []model.WalletCardSticker
+		var hasStickers bool
+		if err == nil && ctx.Err() == nil {
+			if _, ok := state.(*tg.WalletState); ok {
+				if full, e := api.UsersGetFullUser(request, &tg.InputUserSelf{}); e == nil {
+					if card, ok := full.FullUser.GetWalletCard(); ok {
+						stickers = s.walletCardStickers(request, card.Stickers)
+						hasStickers = true
+					}
+				}
+			}
+		}
+		if hasStickers {
+			s.history.mu.Lock()
+			if w.refresh == ctx {
+				w.account.Stickers = stickers
+			}
+			s.history.mu.Unlock()
+		}
 		finish(state, err)
 	})
 }
@@ -239,7 +258,7 @@ func (s *Store) applyWalletUpdate(state tg.WalletStateClass) {
 
 func (s *Store) setWalletStateLocked(state tg.WalletStateClass, err error) {
 	w := &s.money
-	account := model.WalletAccount{Account: model.WalletReady, Status: model.WalletUnknown, RecoveryRevision: w.account.RecoveryRevision}
+	account := model.WalletAccount{Account: model.WalletReady, Status: model.WalletUnknown, RecoveryRevision: w.account.RecoveryRevision, Stickers: w.account.Stickers}
 	var recoveryKey [32]byte
 	switch state := state.(type) {
 	case *tg.WalletState:

@@ -3,12 +3,15 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
 	"math"
 	"strconv"
+	"strings"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/chattheme"
 	"komarugram/internal/messenger/localization"
@@ -36,16 +39,49 @@ type giftRow struct {
 	background                 image.Image
 	patternSource, patternTint image.Image
 }
+type giftActionResult struct {
+	unsave  *bool
+	pinned  *bool
+	err     error
+}
+
 type giftDialog struct {
-	message  model.Message
-	list     scroll.List
-	close    surface
-	retry    surface
-	terms    widget.Clickable
-	artHover gesture.Hover
-	modal    modal
+	message    model.Message
+	list       scroll.List
+	close      surface
+	retry      surface
+	terms      widget.Clickable
+	blockchain widget.Clickable
+	toggleSave surface
+	togglePin  surface
+	busy       bool
+	actionDone chan giftActionResult
+	artHover   gesture.Hover
+	modal      modal
 	// told is the failure to load the gift told in the toast last.
 	told error
+}
+
+func (p *chatInfo) canManageGifts() bool {
+	return p.own != nil || p.profile.ManageUsernames
+}
+
+func (p *chatInfo) giftManager() model.GiftManager {
+	if m, ok := p.collection.(model.GiftManager); ok {
+		return m
+	}
+	if m, ok := p.source.(model.GiftManager); ok {
+		return m
+	}
+	return nil
+}
+
+func formatTonAddressShort(addr string) string {
+	addr = strings.TrimSpace(addr)
+	if len(addr) <= 20 || strings.Contains(addr, ".") {
+		return addr
+	}
+	return addr[:8] + "…" + addr[len(addr)-8:]
 }
 
 // newGiftDialog opens the dialog of the gift of m.
@@ -197,7 +233,7 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 		offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
 			return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if g.SenderID != 0 && !g.SenderHidden && p.drawAvatar != nil {
+				if g.SenderID != 0 && (!g.SenderHidden || p.canManageGifts()) && p.drawAvatar != nil {
 					return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
 				}
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -243,14 +279,100 @@ func (p *chatInfo) updateGiftDialog(gtx layout.Context) {
 	if d == nil {
 		return
 	}
+	if d.actionDone != nil {
+		select {
+		case res := <-d.actionDone:
+			d.busy = false
+			d.actionDone = nil
+			if res.err != nil {
+				d.modal.Toast(res.err.Error())
+			} else if d.message.Gift != nil {
+				g := d.message.Gift
+				if res.unsave != nil {
+					g.Unsaved = *res.unsave
+					if g.Unsaved {
+						g.PinnedToTop = false
+					}
+				}
+				if res.pinned != nil {
+					g.PinnedToTop = *res.pinned
+				}
+				for i := range p.messages {
+					if p.messages[i].Key == d.message.Key && p.messages[i].Gift != nil {
+						p.messages[i].Gift.Unsaved = g.Unsaved
+						p.messages[i].Gift.PinnedToTop = g.PinnedToTop
+						break
+					}
+				}
+			}
+		default:
+		}
+	}
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
 	if d.terms.Clicked(gtx) {
 		p.renderer.askLink("https://telegram.org/tos/stars/ua")
 	}
+	if d.blockchain.Clicked(gtx) && d.message.Gift != nil {
+		addr := d.message.Gift.GiftAddress
+		if addr == "" {
+			addr = d.message.Gift.OwnerAddress
+		}
+		if addr != "" {
+			p.renderer.askLink("https://tonviewer.com/" + addr)
+		}
+	}
 	if d.retry.Clicked(gtx) {
 		p.renderer.media.Retry(d.message)
+	}
+	if !d.busy && d.message.Gift != nil && p.canManageGifts() && d.message.Gift.CanManage() {
+		if mgr := p.giftManager(); mgr != nil {
+			if d.toggleSave.Clicked(gtx) {
+				nextUnsave := !d.message.Gift.Unsaved
+				giftCopy := *d.message.Gift
+				chatID := p.chat.ID
+				ch := make(chan giftActionResult, 1)
+				d.busy, d.actionDone = true, ch
+				go func() {
+					defer crash.Recover("save gift", func(panicErr *crash.Panic) { ch <- giftActionResult{err: panicErr} })
+					err := mgr.SaveGift(context.Background(), chatID, giftCopy, nextUnsave)
+					u := nextUnsave
+					ch <- giftActionResult{unsave: &u, err: err}
+					if p.invalidate != nil {
+						p.invalidate()
+					}
+				}()
+			}
+			if d.togglePin.Clicked(gtx) && d.message.Gift.Unique && !d.message.Gift.Unsaved {
+				nextPin := !d.message.Gift.PinnedToTop
+				chatID := p.chat.ID
+				var pinned []model.Gift
+				for _, msg := range p.messages {
+					if msg.Gift == nil {
+						continue
+					}
+					if msg.Key == d.message.Key {
+						if nextPin {
+							pinned = append(pinned, *msg.Gift)
+						}
+					} else if msg.Gift.PinnedToTop {
+						pinned = append(pinned, *msg.Gift)
+					}
+				}
+				ch := make(chan giftActionResult, 1)
+				d.busy, d.actionDone = true, ch
+				go func() {
+					defer crash.Recover("pin gift", func(panicErr *crash.Panic) { ch <- giftActionResult{err: panicErr} })
+					err := mgr.ToggleGiftPin(context.Background(), chatID, pinned)
+					pin := nextPin
+					ch <- giftActionResult{pinned: &pin, err: err}
+					if p.invalidate != nil {
+						p.invalidate()
+					}
+				}()
+			}
+		}
 	}
 	d.modal.Update(gtx, p.renderer.link != "")
 	if d.modal.closing {
@@ -371,16 +493,47 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 					return centeredLabel(gtx, l.Format("gift.number", map[string]string{"index": strconv.Itoa(g.Number)}), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
 				}
 				return layout.Dimensions{}
-			}), vspace(16)}
-		from := g.SenderName
-		if from == "" || g.SenderHidden {
-			from = l.T("gift.hidden_sender")
+			}), vspace(12)}
+		if g.OnBlockchain() {
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return d.blockchain.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						return centeredLabel(gtx, l.T("gift.blockchain"), token.TypestyleBodySmall, scheme(gtx).Primary.Color, 2)
+					})
+				})
+			}))
 		}
-		value := "—"
+		own := p.canManageGifts()
+		var fields [][2]string
+		if g.OnBlockchain() {
+			owner := formatTonAddressShort(g.OwnerAddress)
+			if owner == "" {
+				owner = g.OwnerName
+			}
+			if owner != "" {
+				fields = append(fields, [2]string{l.T("gift.owner"), owner})
+			}
+			if g.OwnerName != "" && g.OwnerName != owner {
+				fields = append(fields, [2]string{l.T("gift.telegram"), g.OwnerName})
+			}
+			if g.SenderName != "" && (!g.SenderHidden || own) {
+				fields = append(fields, [2]string{l.T("gift.from"), g.SenderName})
+			}
+		} else {
+			from := g.SenderName
+			if from == "" || (g.SenderHidden && !own) {
+				from = l.T("gift.hidden_sender")
+			}
+			fields = append(fields, [2]string{l.T("gift.from"), from})
+		}
+		fields = append(fields, [2]string{l.T("gift.date"), m.Date.Local().Format("02.01.2006 15:04")})
 		if !g.Unique {
-			value = l.Count("gift.stars", int(g.Stars), nil)
+			fields = append(fields, [2]string{l.T("gift.value"), l.Count("gift.stars", int(g.Stars), nil)})
 		}
-		fields := [][2]string{{l.T("gift.from"), from}, {l.T("gift.date"), m.Date.Local().Format("02.01.2006 15:04")}, {l.T("gift.value"), value}}
+		if g.Message != "" {
+			fields = append(fields, [2]string{l.T("gift.message"), g.Message})
+		}
 		attribute := func(name string, rarity int) string {
 			if rarity > 0 {
 				return fmt.Sprintf("%s · %.1f%%", name, float64(rarity)/10)
@@ -401,6 +554,46 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 							return label(gtx, field[1], token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 3)
 						}),
 					)
+				})
+			}))
+		}
+		if own && g.SenderHidden && g.SenderName != "" {
+			rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return centeredLabel(gtx, l.T("gift.sender_only_you"), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+			}))
+		}
+		if own && g.CanManage() && p.giftManager() != nil {
+			note := l.T("gift.visible_note")
+			saveLabel := l.T("gift.hide")
+			if g.Unsaved {
+				note = l.T("gift.hidden_note")
+				saveLabel = l.T("gift.show")
+			}
+			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return centeredLabel(gtx, note, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+			}), vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				btns := []layout.FlexChild{
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if d.busy {
+							gtx = gtx.Disabled()
+						}
+						return textButton(gtx, &d.toggleSave, saveLabel)
+					}),
+				}
+				if g.Unique && !g.Unsaved {
+					pinLabel := l.T("gift.pin")
+					if g.PinnedToTop {
+						pinLabel = l.T("gift.unpin")
+					}
+					btns = append(btns, layout.Rigid(layout.Spacer{Width: 8}.Layout), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if d.busy {
+							gtx = gtx.Disabled()
+						}
+						return textButton(gtx, &d.togglePin, pinLabel)
+					}))
+				}
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, btns...)
 				})
 			}))
 		}

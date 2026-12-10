@@ -370,11 +370,14 @@ func (p *chatInfo) openWalletCardView(gtx layout.Context) {
 	v := &profileCardView{
 		pill: *p.profile.WalletCard,
 		data: walletCardData{
-			address: p.profile.WalletCard.Address,
-			balance: p.profile.WalletCard.Balance,
-			name:    p.chat.Title,
-			status:  model.WalletActive,
-			ready:   true,
+			address:  p.profile.WalletCard.Address,
+			balance:  p.profile.WalletCard.Balance,
+			name:     p.chat.Title,
+			status:   model.WalletActive,
+			ready:    true,
+			stickers: p.profile.WalletCard.Stickers,
+			media:    p.renderer.media,
+			images:   p.renderer.images,
 		},
 		started: gtx.Now,
 	}

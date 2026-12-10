@@ -283,7 +283,7 @@ func convertEntities(entities []tg.MessageEntityClass) []model.Entity {
 // variants, so that a tile or a thumbnail downloads only what it shows.
 // It returns the type of the largest size, which its file location names.
 func photoMedia(p *tg.Photo) (*model.MessageMedia, string) {
-	meta := &model.MessageMedia{MIMEType: "image/jpeg"}
+	meta := &model.MessageMedia{MIMEType: "image/jpeg", DC: p.DCID}
 	var sizes []model.MessageMedia
 	var cached []byte
 	for _, s := range p.Sizes {
@@ -307,7 +307,7 @@ func photoMedia(p *tg.Photo) (*model.MessageMedia, string) {
 			continue
 		}
 		if w > 0 && h > 0 {
-			sizes = append(sizes, model.MessageMedia{ID: fmt.Sprintf("photo/%d/%s", p.ID, s.GetType()), MIMEType: "image/jpeg", Width: w, Height: h, Size: int64(size)})
+			sizes = append(sizes, model.MessageMedia{ID: fmt.Sprintf("photo/%d/%s", p.ID, s.GetType()), DC: p.DCID, MIMEType: "image/jpeg", Width: w, Height: h, Size: int64(size)})
 		}
 	}
 	if meta.Preview == nil {
@@ -326,7 +326,7 @@ func photoMedia(p *tg.Photo) (*model.MessageMedia, string) {
 
 func documentMedia(d *tg.Document) (model.MessageKind, *model.MessageMedia, *fileLocation) {
 	k := model.MessageFile
-	m := &model.MessageMedia{ID: fmt.Sprintf("document/%d", d.ID), MIMEType: d.MimeType, Size: d.Size, PremiumKnown: true}
+	m := &model.MessageMedia{ID: fmt.Sprintf("document/%d", d.ID), DC: d.DCID, MIMEType: d.MimeType, Size: d.Size, PremiumKnown: true}
 	for _, thumb := range d.VideoThumbs {
 		if thumb, ok := thumb.(*tg.VideoSize); ok && thumb.Type == "f" {
 			m.Premium = true

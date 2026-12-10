@@ -112,7 +112,8 @@ func (s *Store) SharedCounts(ctx context.Context, chat int64) (map[model.SharedK
 			return res.Count, nil
 		})
 		count(model.SharedGifts, func() (int, error) {
-			res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Limit: 1, ExcludeUnsaved: true})
+			excludeUnsaved := !(peer.Kind == "user" && peer.ID == s.Me().ID)
+			res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Limit: 1, ExcludeUnsaved: excludeUnsaved})
 			if e != nil {
 				return 0, e
 			}

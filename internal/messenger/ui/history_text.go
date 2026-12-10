@@ -223,7 +223,7 @@ func (p *chatPage) textEvents(gtx layout.Context, r *messageRow, animate bool) {
 		if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessage) || s.reveal.done(gtx.Now, s.size) {
 			r.revealed = true
 		} else {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})
+			gtx.Execute(op.InvalidateCmd{})
 			if p.trace != nil {
 				p.trace.Recorder.Count(p.trace.Window, "history.invalidate.spoiler")
 			}

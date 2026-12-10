@@ -47,13 +47,13 @@ func (c *walletCard) layoutSend(gtx layout.Context, l localization.Catalog, send
 	if !enabled {
 		foreground = foreground.SetOpacity(.45)
 		fillRounded(gtx, walletCardWhite.SetOpacity(.09), size, side/2)
-		walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
+		walletCardIconLayout(gtx, iconWalletSend, foreground, side, iconSide)
 		return layout.Dimensions{Size: size}
 	}
 	return send.Layout(gtx, size, surfaceStyle{
 		radius: side / 2, background: walletCardWhite.SetOpacity(.22), content: foreground,
 		button: l.T("wallet.send"), tips: c.tips,
 	}, func(gtx layout.Context) layout.Dimensions {
-		return walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
+		return walletCardIconLayout(gtx, iconWalletSend, foreground, side, iconSide)
 	})
 }

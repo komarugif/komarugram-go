@@ -481,12 +481,15 @@ func (p *walletPage) layoutCard(gtx layout.Context, account model.WalletAccount,
 		receive = &p.receiveButton
 	}
 	return p.card.layout(gtx, l, walletCardData{
-		address: account.Address,
-		balance: walletNano(account.Balance),
-		name:    name,
-		private: private,
-		status:  account.Status,
-		ready:   account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed),
+		address:  account.Address,
+		balance:  walletNano(account.Balance),
+		name:     name,
+		private:  private,
+		status:   account.Status,
+		ready:    account.Address != "" && (account.Account == model.WalletReady || account.Account == model.WalletFailed),
+		stickers: account.Stickers,
+		media:    p.media,
+		images:   p.images,
 	}, walletCardDraw{
 		receive: receive, receiveHint: l.T("wallet.add_funds"), explorer: &p.explorer.button, copy: &p.copyIcon,
 		copyBalance: &p.copyBalance, copyAddress: &p.copyAddress,

@@ -1609,6 +1609,13 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 								}
 								txt += m.Date.Local().Format("02.01.2006 15:04")
 							}
+							if m.Media != nil && m.Media.DC > 0 {
+								if txt != "" {
+									txt += fmt.Sprintf(", DC%d", m.Media.DC)
+								} else {
+									txt = fmt.Sprintf("DC%d", m.Media.DC)
+								}
+							}
 							if v.isStory(m) && m.Views > 0 {
 								// Who saw it, as a story tells.
 								txt += " · " + l.Count("viewer.views", m.Views, nil)
@@ -1713,20 +1720,31 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 		what = "GIF"
 	}
 	n, amount, ok := v.place(items, i)
-	if !ok {
-		return what
+	title := what
+	if ok {
+		switch {
+		case v.gallery == galleryBox || v.gallery == galleryNews:
+			// Both lists can mix media kinds.
+			title = l.Format("viewer.file_position", map[string]string{"file": l.T("viewer.attachment"), "n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+		case v.gallery == galleryPhotos && !v.alone && !v.isStory(m) && m.StoryOf == nil:
+			// The chat's photos and videos, one after the other.
+			title = l.Format("viewer.file_position", map[string]string{"file": l.T("viewer.attachment"), "n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+		case what == l.T("viewer.photo"):
+			title = l.Format("viewer.position", map[string]string{"n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+		default:
+			title = l.Format("viewer.file_position", map[string]string{"file": what, "n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+		}
 	}
-	switch {
-	case v.gallery == galleryBox || v.gallery == galleryNews:
-		// Both lists can mix media kinds.
-		what = l.T("viewer.attachment")
-	case v.gallery == galleryPhotos && !v.alone && !v.isStory(m) && m.StoryOf == nil:
-		// The chat's photos and videos, one after the other.
-		what = l.T("viewer.attachment")
-	case what == l.T("viewer.photo"):
-		return l.Format("viewer.position", map[string]string{"n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+	if m.Kind == model.MessagePhoto && m.Media != nil {
+		hdr := v.full.Header(m.Media.ID)
+		if len(hdr) == 0 && v.mid != nil {
+			hdr = v.mid.Header(m.Media.ID)
+		}
+		if platform := detectPhotoPlatform(hdr, v.gallery == galleryProfile, m.Media.Motion != nil); platform != "" {
+			title += " (" + platform + ")"
+		}
 	}
-	return l.Format("viewer.file_position", map[string]string{"file": what, "n": fmt.Sprint(n), "amount": fmt.Sprint(amount)})
+	return title
 }
 
 // variant returns m showing variant, with the original's blurred preview.

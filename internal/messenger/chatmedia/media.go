@@ -98,6 +98,9 @@ type entry struct {
 	// Frame numbers include completed cycles. The last image of a loop is
 	// kept separately once a hovered view needs to stop there.
 	frameNumber, pendingNumber int64
+	// header stores the leading raw bytes (up to 64 bytes) for photo header
+	// inspection (e.g. client platform detection in the media viewer).
+	header []byte
 	loopFrames                 int64
 	lottieLoop                 bool
 	wantLoopEnd                atomic.Bool
@@ -1030,6 +1033,14 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		publish(nil, err)
 		return
 	}
+	if len(data) > 0 {
+		n := min(len(data), 64)
+		hdr := make([]byte, n)
+		copy(hdr, data[:n])
+		e.mu.Lock()
+		e.header = hdr
+		e.mu.Unlock()
+	}
 	var frame func(time.Duration) (image.Image, error)
 	// period is how long a frame of the animation lasts.
 	var period time.Duration
@@ -1942,6 +1953,22 @@ type Status struct {
 	Loading, Cancelled bool
 	// PlayingFullRate reports active playback on the 60 Hz media clock.
 	PlayingFullRate bool
+}
+
+// Header returns up to the first 64 raw bytes of the cached media entry, or
+// nil if it has not been downloaded yet.
+func (m *Manager) Header(mediaID string) []byte {
+	if m == nil || mediaID == "" {
+		return nil
+	}
+	e := m.entries[mediaID]
+	if e == nil {
+		return nil
+	}
+	e.mu.Lock()
+	hdr := e.header
+	e.mu.Unlock()
+	return hdr
 }
 
 func (m *Manager) Status(msg model.Message, animate bool) Status {

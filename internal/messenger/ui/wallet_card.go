@@ -4,18 +4,22 @@ package ui
 
 import (
 	"image"
+	"math"
 
+	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
 
+	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/widget"
 )
 
 // walletCard is the balance card the Money section shows and the
@@ -49,6 +53,10 @@ type walletCardData struct {
 	// ready tells the account is there to show: without it the card is
 	// a skeleton.
 	ready bool
+	// stickers are the NFT/gift stickers placed on the card.
+	stickers []model.WalletCardSticker
+	media    *chatmedia.Manager
+	images   *imageOps
 }
 
 // walletCardDraw names the buttons the card draws, which the one who
@@ -85,6 +93,7 @@ func (c *walletCard) layout(gtx layout.Context, l localization.Catalog, data wal
 		defer pose.outline(gtx, size, gtx.Dp(walletCardRadius)).Pop()
 		c.background.draw(gtx, size, pose)
 		pose.drawShine(gtx, size)
+		c.drawStickers(gtx, size, pose, data)
 	} else {
 		fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(walletCardRadius))
 		defer clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops).Pop()
@@ -268,4 +277,53 @@ func cardStatus(gtx layout.Context, text string, white token.MatColor, right int
 		})
 		return layout.Dimensions{Size: plate}
 	})
+}
+
+// walletStickerChat is the synthetic chat ID namespace for wallet card
+// stickers requested from chatmedia.
+const walletStickerChat = 0x77A11e8
+
+func (c *walletCard) drawStickers(gtx layout.Context, size image.Point, pose walletCardPose, data walletCardData) {
+	if len(data.stickers) == 0 || data.media == nil || data.images == nil || size.X <= 0 || size.Y <= 0 {
+		return
+	}
+	for i, s := range data.stickers {
+		if s.Media == nil {
+			continue
+		}
+		w := int(math.Round(s.W / 100 * float64(size.X)))
+		h := int(math.Round(s.H / 100 * float64(size.Y)))
+		if w <= 0 || h <= 0 {
+			side := min(size.X, size.Y) * 35 / 100
+			w, h = side, side
+		}
+		cx := s.X / 100 * float64(size.X)
+		cy := s.Y / 100 * float64(size.Y)
+		topLeft := image.Pt(int(math.Round(cx-float64(w)/2)), int(math.Round(cy-float64(h)/2)))
+
+		msg := model.Message{
+			Key:   model.MessageKey{ChatID: walletStickerChat, MessageID: model.MessageID(fnv32(s.Media.ID) + uint32(i))},
+			Kind:  s.Kind,
+			Media: s.Media,
+		}
+		st := data.media.StatusFit(msg, false, image.Pt(w, h), true)
+		im := st.Frame
+		if im == nil {
+			im = st.Preview
+		}
+		if im == nil {
+			continue
+		}
+		affine := pose.layer(gtx, topLeft, 2.5)
+		if s.Rotation != 0 {
+			rad := float32(s.Rotation * math.Pi / 180)
+			center := f32.Pt(float32(w)/2, float32(h)/2)
+			affine = affine.Mul(f32.Affine2D{}.Rotate(center, rad))
+		}
+		stack := op.Affine(affine).Push(gtx.Ops)
+		box := gtx
+		box.Constraints = layout.Exact(image.Pt(w, h))
+		widget.Image{Src: data.images.Op(im), Fit: widget.Contain}.Layout(box)
+		stack.Pop()
+	}
 }

@@ -81,6 +81,8 @@ type WalletAccount struct {
 	// separately; a failed one does not fail the others.
 	Account, Activity, Collectibles WalletPhase
 	MoreActivity, MoreCollectibles  bool
+	// Stickers are the stickers placed on the user's own wallet card.
+	Stickers []WalletCardSticker
 }
 
 // WalletPeer is who a transaction was with: a Telegram user the wallet

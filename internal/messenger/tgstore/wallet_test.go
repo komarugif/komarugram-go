@@ -53,6 +53,8 @@ func TestWalletReadPagesAndRetry(t *testing.T) {
 			switch req := in.(type) {
 			case *tg.WalletGetStateRequest:
 				return &tg.WalletState{Address: walletTestBounce, Balance: 233, CanEnableBackup: true}, nil
+			case *tg.UsersGetFullUserRequest:
+				return &tg.UsersUserFull{}, nil
 			case *tg.WalletGetGaslessInfoRequest:
 				return &tg.UpdateShort{Update: &tg.UpdateWalletGaslessInfo{Available: true, Left: 4,
 					ResetAt: int(resetAt.Unix()), MinAmount: 100_000_000, RelayerAddress: walletTestBounce}}, nil

@@ -80,6 +80,7 @@ type MessageMedia struct {
 	// the word, as Telegram's clients do.
 	Emoji     string `json:",omitempty"`
 	ID        string
+	DC        int `json:",omitempty"`
 	FileName  string
 	MIMEType  string
 	Size      int64

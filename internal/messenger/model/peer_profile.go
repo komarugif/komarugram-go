@@ -53,8 +53,21 @@ const MaxCoverGifts = 6
 // WalletCard is a user's wallet card, as Telegram publishes it on their
 // profile: its balance is in nanograms.
 type WalletCard struct {
-	Address string
-	Balance uint64
+	Address  string
+	Balance  uint64
+	Stickers []WalletCardSticker
+}
+
+// WalletCardSticker is an NFT or gift sticker placed on a user's wallet card.
+// Coordinates X, Y (center) and W, H (size) are percentages (0..100) of the
+// card's width and height; Rotation is clockwise degrees.
+type WalletCardSticker struct {
+	Address  string
+	X, Y     float64
+	W, H     float64
+	Rotation float64
+	Kind     MessageKind
+	Media    *MessageMedia
 }
 
 // Username is one of a chat's usernames, without "@".

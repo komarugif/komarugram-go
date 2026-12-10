@@ -1066,22 +1066,33 @@
 "gif_fallback.title" = "Анимацию не воспроизвести в песочнице";
 
 "gift.backdrop" = "Фон";
+"gift.blockchain" = "Подарок хранится в блокчейне TON. Посмотреть >";
 "gift.date" = "Дата";
 "gift.from" = "Отправитель";
+"gift.hidden_note" = "Этот подарок скрыт из Вашего профиля.";
 "gift.hidden_sender" = "Скрытый отправитель";
+"gift.hide" = "Скрыть из профиля";
 "gift.issued" = "Выпущено {count} из {amount}";
+"gift.message" = "Сообщение";
 "gift.model" = "Модель";
 "gift.number" = "Коллекционный №{index}";
+"gift.owner" = "Владелец";
+"gift.pin" = "Закрепить";
 "gift.quantity" = "Количество";
+"gift.sender_only_you" = "Имя отправителя видите только Вы.";
+"gift.show" = "Показать в профиле";
 "gift.stars" = "{count} Stars";
 "gift.stars#few" = "{count} звезды";
 "gift.stars#many" = "{count} звёзд";
 "gift.stars#one" = "{count} звезда";
 "gift.symbol" = "Символ";
+"gift.telegram" = "Telegram";
 "gift.terms" = "Ознакомьтесь с {link} Telegram Stars.";
 "gift.terms_link" = "условиями использования";
 "gift.title" = "Подарок";
+"gift.unpin" = "Открепить";
 "gift.value" = "Стоимость";
+"gift.visible_note" = "Этот подарок виден всем в Вашем профиле.";
 
 "graphics.adapter" = "Устройство D3D11";
 "graphics.adapter_auto" = "Автоматически: по умолчанию в системе";

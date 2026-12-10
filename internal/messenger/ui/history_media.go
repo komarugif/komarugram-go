@@ -138,7 +138,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		if revealAnimated && !reveal.done(gtx.Now, size) {
 			spoiler, clicked = true, false
 			revealRadius = reveal.radius(gtx.Now, size)
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})
+			gtx.Execute(op.InvalidateCmd{})
 		} else if gtx.Enabled() {
 			// Measurement draws off screen with input disabled.
 			*reveal = spoilerReveal{}
@@ -305,16 +305,15 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			picture(im)
 		} else {
 			func() {
-				if revealRadius > 0 {
-					inside := spoilerWaveClip(gtx, reveal.center, revealRadius).Push(gtx.Ops)
-					picture(im)
-					inside.Pop()
-					defer spoilerCoverClip(gtx, size, reveal.center, revealRadius).Push(gtx.Ops).Pop()
-				}
 				if im != nil {
 					picture(p.images.Blurred(im))
 				}
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
+				if revealRadius > 0 {
+					inside := spoilerWaveClip(gtx, reveal.center, revealRadius).Push(gtx.Ops)
+					picture(im)
+					inside.Pop()
+				}
 			}()
 		}
 		if uploading || !spoiler && (video || loading && (!inline || local == nil) || cancelled || err != nil) {

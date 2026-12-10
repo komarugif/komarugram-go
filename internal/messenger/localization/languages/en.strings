@@ -1015,20 +1015,31 @@
 "gif_fallback.title" = "The sandbox cannot play this animation";
 
 "gift.backdrop" = "Backdrop";
+"gift.blockchain" = "Stored on the TON blockchain. View >";
 "gift.date" = "Date";
 "gift.from" = "From";
+"gift.hidden_note" = "This gift is hidden from your profile.";
 "gift.hidden_sender" = "Hidden sender";
+"gift.hide" = "Hide from profile";
 "gift.issued" = "{count} of {amount} issued";
+"gift.message" = "Message";
 "gift.model" = "Model";
 "gift.number" = "Collectible #{index}";
+"gift.owner" = "Owner";
+"gift.pin" = "Pin to top";
 "gift.quantity" = "Quantity";
+"gift.sender_only_you" = "Only you can see the sender's name.";
+"gift.show" = "Show in profile";
 "gift.stars" = "{count} Stars";
 "gift.stars#one" = "{count} Star";
 "gift.symbol" = "Symbol";
+"gift.telegram" = "Telegram";
 "gift.terms" = "Please review the Telegram Stars {link}.";
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";
+"gift.unpin" = "Unpin";
 "gift.value" = "Value";
+"gift.visible_note" = "This gift is visible to everyone on your profile.";
 
 "graphics.adapter" = "D3D11 device";
 "graphics.adapter_auto" = "Automatic: the system's default";
