@@ -574,9 +574,10 @@ func (p *bidi) tellEmbed() {
 
 // state is where the embedded site's page is, and what its history
 // allows. The address is the browser's own word, taken also into the
-// ledger, which is what the history allows is told by; how many entries
-// the history holds the page itself knows, which keeps the ledger
-// honest behind the entry it is on.
+// ledger, which is what the history allows is told by as well: the
+// page's own history.length counts the blank the window starts on —
+// no page to go to — so it is the ledger's count that says whether
+// anything is to go forward to, not the page's.
 func (p *bidi) state(ctx context.Context) (EmbedState, error) {
 	result, err := p.rpc.call(ctx, "browsingContext.getTree", map[string]any{"maxDepth": 0})
 	if err != nil {
@@ -602,16 +603,9 @@ func (p *bidi) state(ctx context.Context) (EmbedState, error) {
 		return EmbedState{}, fmt.Errorf("Firefox did not tell where the page is")
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.visit(url)
-	state := EmbedState{URL: url, CanBack: p.at > 0, CanForward: p.at < len(p.entries)-1}
-	p.mu.Unlock()
-	// What the history holds behind the page is the page's own word,
-	// right where the ledger could have gone past a page it did not see
-	// the history drop.
-	if length, ok := p.length(ctx); ok {
-		state.CanForward = p.at < length-1
-	}
-	return state, nil
+	return EmbedState{URL: url, CanBack: p.at > 0, CanForward: p.at < len(p.entries)-1}, nil
 }
 
 // visit takes the page's having been opened on url into the ledger. An

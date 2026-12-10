@@ -152,29 +152,32 @@ func testEmbedX11(t *testing.T, conn *xconn) {
 		t.Error("the site's wrapper was not shown")
 	}
 
-	// The first page, let to load before it is navigated.
+	// The first page, let to load before it is navigated, with the
+	// history's ends behind it: nothing to go back or forward to.
 	embedWaitFor(t, 30*time.Second, "the first page to load", func() bool {
-		return embedPageLoaded(driver, site.URL+"/one")
+		state := embed.State()
+		return embedPageLoaded(driver, site.URL+"/one") &&
+			state.URL == site.URL+"/one" && !state.CanBack && !state.CanForward
 	})
 
 	// A link the panel follows: the address moves, and there is a page
-	// to go back to.
+	// to go back to — and still nothing forward.
 	embed.Navigate(site.URL + "/two")
 	embedWaitFor(t, 30*time.Second, "the second page", func() bool {
 		state := embed.State()
-		return state.URL == site.URL+"/two" && state.CanBack
+		return state.URL == site.URL+"/two" && state.CanBack && !state.CanForward
 	})
 
 	// Back, forward and reload, as the panel's controls ask them.
 	embed.Back()
 	embedWaitFor(t, 30*time.Second, "going back", func() bool {
 		state := embed.State()
-		return state.URL == site.URL+"/one" && state.CanForward
+		return state.URL == site.URL+"/one" && !state.CanBack && state.CanForward
 	})
 	embed.Forward()
 	embedWaitFor(t, 30*time.Second, "going forward", func() bool {
 		state := embed.State()
-		return state.URL == site.URL+"/two" && state.CanBack
+		return state.URL == site.URL+"/two" && state.CanBack && !state.CanForward
 	})
 	embed.Reload()
 	embedWaitFor(t, 30*time.Second, "the reload to settle", func() bool {
