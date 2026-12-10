@@ -4,8 +4,13 @@ package model
 
 import (
 	"container/heap"
+	"fmt"
+	"net/url"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf16"
 )
 
 // TextRun is a non-overlapping interval with all nested styles applied.
@@ -58,6 +63,86 @@ func (h *entityHeap) top(active []bool) int {
 	return (*h)[0]
 }
 
+// ParseTGEmojiURL extracts the custom emoji document ID from a
+// "tg://emoji?id=<docID>" link (used by AyuGram/KomaruGram and Telegram clients).
+func ParseTGEmojiURL(raw string) (int64, bool) {
+	if !strings.HasPrefix(raw, "tg://emoji?") {
+		return 0, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "tg" || u.Host != "emoji" {
+		return 0, false
+	}
+	idStr := u.Query().Get("id")
+	if idStr == "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id == 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+var tgEmojiMarkupRe = regexp.MustCompile(`(?:\[([^\[\]\r\n]+)\]|([^\s()\[\]]+))\(tg://emoji\?id=(-?\d+)\)`)
+
+// ExpandTGEmojiMarkup expands inline "[🐱](tg://emoji?id=123)" or
+// "🐱(tg://emoji?id=123)" syntax into fallback text plus entities.
+// When asCustomEmoji is true (Premium), it emits EntityEmoji; otherwise it
+// emits a "url" entity with "tg://emoji?id=<id>" so Telegram accepts it from
+// non-Premium accounts while clients supporting tg://emoji render it as custom emoji.
+func ExpandTGEmojiMarkup(text string, entities []Entity, asCustomEmoji bool) (string, []Entity) {
+	if !strings.Contains(text, "(tg://emoji?id=") {
+		return text, entities
+	}
+	matches := tgEmojiMarkupRe.FindAllStringSubmatchIndex(text, -1)
+	if len(matches) == 0 {
+		return text, entities
+	}
+	var out strings.Builder
+	out.Grow(len(text))
+	added := make([]Entity, 0, len(matches))
+	last := 0
+	utf16Len := func(s string) int {
+		n := 0
+		for _, r := range s {
+			n += utf16.RuneLen(r)
+		}
+		return n
+	}
+	for _, m := range matches {
+		fullStart, fullEnd := m[0], m[1]
+		var fallback string
+		if m[2] >= 0 {
+			fallback = text[m[2]:m[3]]
+		} else {
+			fallback = text[m[4]:m[5]]
+		}
+		id, err := strconv.ParseInt(text[m[6]:m[7]], 10, 64)
+		if err != nil || id == 0 || fallback == "" {
+			continue
+		}
+		out.WriteString(text[last:fullStart])
+		offset := utf16Len(out.String())
+		out.WriteString(fallback)
+		length := utf16Len(fallback)
+		if asCustomEmoji {
+			added = append(added, Entity{Kind: EntityEmoji, Offset: offset, Length: length, DocumentID: id})
+		} else {
+			added = append(added, Entity{Kind: "url", Offset: offset, Length: length, URL: fmt.Sprintf("tg://emoji?id=%d", id)})
+		}
+		last = fullEnd
+	}
+	if len(added) == 0 {
+		return text, entities
+	}
+	out.WriteString(text[last:])
+	if len(entities) == 0 {
+		return out.String(), added
+	}
+	return out.String(), append(append([]Entity(nil), entities...), added...)
+}
+
 func TextRuns(text string, entities []Entity) []TextRun {
 	if text == "" {
 		return nil
@@ -76,6 +161,23 @@ func TextRuns(text string, entities []Entity) []TextRun {
 	type event struct {
 		pos, index int
 		start      bool
+	}
+	// Normalize any cached "tg://emoji?id=<id>" URL entities into custom emoji.
+	var normalized []Entity
+	for i, e := range entities {
+		if e.Kind == "url" {
+			if docID, ok := ParseTGEmojiURL(e.URL); ok {
+				if normalized == nil {
+					normalized = append([]Entity(nil), entities...)
+				}
+				normalized[i].Kind = EntityEmoji
+				normalized[i].DocumentID = docID
+				normalized[i].URL = ""
+			}
+		}
+	}
+	if normalized != nil {
+		entities = normalized
 	}
 	var events []event
 	for i, e := range entities {

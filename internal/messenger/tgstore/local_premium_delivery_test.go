@@ -26,11 +26,14 @@ func TestLocalPremiumEmojiNeverSentAndSurvivesReload(t *testing.T) {
 		if !ok {
 			return nil, fmt.Errorf("unexpected %T", in)
 		}
-		if r.Message != "a 🙂" || len(r.Entities) != 1 {
-			return nil, fmt.Errorf("server received local emoji: %+v", r)
+		if r.Message != "a 🙂" || len(r.Entities) != 2 {
+			return nil, fmt.Errorf("unexpected wire entities: %+v", r)
 		}
 		if _, ok := r.Entities[0].(*tg.MessageEntityBold); !ok {
 			return nil, fmt.Errorf("server received %T", r.Entities[0])
+		}
+		if link, ok := r.Entities[1].(*tg.MessageEntityTextURL); !ok || link.URL != "tg://emoji?id=77" {
+			return nil, fmt.Errorf("local emoji was not encoded as tg://emoji link: %T %+v", r.Entities[1], r.Entities[1])
 		}
 		return &tg.UpdateShortSentMessage{ID: 9, Date: 10, Out: true}, nil
 	})
@@ -160,10 +163,13 @@ func TestLocalPremiumKeepsFreeEmojiOnServer(t *testing.T) {
 	free := &tg.MessageEntityCustomEmoji{Offset: 2, Length: 2, DocumentID: 3}
 	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
 		r := in.(*tg.MessagesSendMessageRequest)
-		if len(r.Entities) != 1 {
+		if len(r.Entities) != 2 {
 			return nil, fmt.Errorf("unexpected wire entities: %+v", r.Entities)
 		}
-		if entity, ok := r.Entities[0].(*tg.MessageEntityCustomEmoji); !ok || entity.DocumentID != 3 {
+		if link, ok := r.Entities[0].(*tg.MessageEntityTextURL); !ok || link.URL != "tg://emoji?id=7" {
+			return nil, fmt.Errorf("premium emoji was not encoded as tg://emoji link: %+v", r.Entities)
+		}
+		if entity, ok := r.Entities[1].(*tg.MessageEntityCustomEmoji); !ok || entity.DocumentID != 3 {
 			return nil, fmt.Errorf("free emoji was not sent: %+v", r.Entities)
 		}
 		return &tg.UpdateShortSentMessage{ID: 9, Date: 10, Entities: []tg.MessageEntityClass{free}}, nil
@@ -212,8 +218,10 @@ func TestLocalPremiumEmojiCanBeEditedWithoutServerChanges(t *testing.T) {
 		case *tg.MessagesSendMessageRequest:
 			return &tg.UpdateShortSentMessage{ID: 9, Date: 10, Out: true}, nil
 		case *tg.MessagesEditMessageRequest:
-			if len(r.Entities) > 0 {
-				return nil, fmt.Errorf("local emoji leaked in edit: %+v", r.Entities)
+			for _, ent := range r.Entities {
+				if _, ok := ent.(*tg.MessageEntityCustomEmoji); ok {
+					return nil, fmt.Errorf("raw custom emoji leaked in edit: %+v", r.Entities)
+				}
 			}
 			return nil, tgerr.New(400, "MESSAGE_NOT_MODIFIED")
 		}
@@ -426,7 +434,12 @@ func TestLocalPremiumSavedMessagesSendRealEmoji(t *testing.T) {
 		if !ok {
 			return nil, fmt.Errorf("unexpected %T", in)
 		}
-		sent = len(r.Entities)
+		sent = 0
+		for _, ent := range r.Entities {
+			if _, ok := ent.(*tg.MessageEntityCustomEmoji); ok {
+				sent++
+			}
+		}
 		return &tg.UpdateShortSentMessage{ID: 7, Date: 10, Out: true}, nil
 	})
 	entities := []model.Entity{{Kind: model.EntityEmoji, Offset: 0, Length: 2, DocumentID: 7}}

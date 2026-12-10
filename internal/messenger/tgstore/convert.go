@@ -245,8 +245,13 @@ func convertEntities(entities []tg.MessageEntityClass) []model.Entity {
 		case *tg.MessageEntityURL:
 			entity.Kind = "url"
 		case *tg.MessageEntityTextURL:
-			entity.Kind = "url"
-			entity.URL = e.URL
+			if docID, ok := model.ParseTGEmojiURL(e.URL); ok {
+				entity.Kind = "emoji"
+				entity.DocumentID = docID
+			} else {
+				entity.Kind = "url"
+				entity.URL = e.URL
+			}
 		case *tg.MessageEntityMention:
 			entity.Kind = "mention"
 		case *tg.MessageEntityMentionName:

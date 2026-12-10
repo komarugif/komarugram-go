@@ -368,9 +368,18 @@ func (e *outgoingEntry) wireEntities(entities []model.Entity) []model.Entity {
 	}
 	out := make([]model.Entity, 0, len(entities))
 	for _, entity := range entities {
-		if entity.Kind != model.EntityEmoji || e.EmojiLocal != nil && !e.EmojiLocal[entity.DocumentID] {
-			out = append(out, entity)
+		if entity.Kind == model.EntityEmoji && (e.EmojiLocal == nil || e.EmojiLocal[entity.DocumentID]) {
+			if entity.DocumentID != 0 {
+				out = append(out, model.Entity{
+					Kind:   "url",
+					Offset: entity.Offset,
+					Length: entity.Length,
+					URL:    fmt.Sprintf("tg://emoji?id=%d", entity.DocumentID),
+				})
+			}
+			continue
 		}
+		out = append(out, entity)
 	}
 	return out
 }

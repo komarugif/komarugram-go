@@ -193,6 +193,9 @@ func (s *Store) waitOutgoingResult(ctx context.Context, e *outgoingEntry) error 
 }
 
 func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.OutgoingMessage) (*outgoingEntry, error) {
+	if msg.Text != "" {
+		msg.Text, msg.Entities = model.ExpandTGEmojiMarkup(msg.Text, msg.Entities, s.Me().Premium)
+	}
 	if err := msg.Validate(); err != nil {
 		return nil, err
 	}
