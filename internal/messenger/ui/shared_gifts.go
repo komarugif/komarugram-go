@@ -51,7 +51,6 @@ type giftDialog struct {
 	list       scroll.List
 	close      surface
 	retry      surface
-	terms      widget.Clickable
 	blockchain widget.Clickable
 	toggleSave surface
 	togglePin  surface
@@ -227,31 +226,34 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 			})
 		}
 
-		// The sender avatar sits above the art and background, inside the top left corner.
-		avatarSize := unit.Dp(32)
-		av := gtx
-		av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
-		offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
-			return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if g.SenderID != 0 && (!g.SenderHidden || p.canManageGifts()) && p.drawAvatar != nil {
-					return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
-				}
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
-					return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+		// The sender avatar sits above the art and background, inside the top left
+		// corner, for regular (non-collectible) gifts only.
+		if !g.Unique {
+			avatarSize := unit.Dp(32)
+			av := gtx
+			av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
+			offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
+				return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if g.SenderID != 0 && (!g.SenderHidden || p.canManageGifts()) && p.drawAvatar != nil {
+						return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
+					}
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
+						return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+					})
 				})
 			})
-		})
+		}
 		if g.PinnedToTop && !g.Unsaved {
 			pinBadge := gtx.Dp(24)
 			pinIcon := gtx.Dp(14)
 			pb := gtx
 			pb.Constraints = layout.Exact(image.Pt(pinBadge, pinBadge))
-			// Place at top-right (or top-left next to avatar for unique gifts with ribbon).
+			// Place at top-right for regular gifts, or top-left for collectible gifts (since ribbon is top-right).
 			pinAt := image.Pt(size.X-pinBadge-gtx.Dp(6), gtx.Dp(6))
 			if g.Unique {
-				pinAt = image.Pt(gtx.Dp(42), gtx.Dp(8))
+				pinAt = image.Pt(gtx.Dp(8), gtx.Dp(8))
 			}
 			offset(pb, pinAt, func(gtx layout.Context) layout.Dimensions {
 				fillRounded(gtx, token.NewMatColorFromHexRGBA(0x88000000), image.Pt(pinBadge, pinBadge), pinBadge/2)
@@ -342,9 +344,6 @@ func (p *chatInfo) updateGiftDialog(gtx layout.Context) {
 	}
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
-	}
-	if d.terms.Clicked(gtx) {
-		p.renderer.askLink("https://telegram.org/tos/stars/ua")
 	}
 	if d.blockchain.Clicked(gtx) && d.message.Gift != nil {
 		addr := d.message.Gift.GiftAddress
@@ -705,13 +704,7 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 				})
 			}))
 		}
-		rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
-			return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
-			})
-		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if art.Err != nil && art.Err != d.told {
 				d.modal.Toast(mediaErrorText(art.Err))
 			}
