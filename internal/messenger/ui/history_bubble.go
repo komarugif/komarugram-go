@@ -1470,14 +1470,18 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	if state == model.LookupFound {
 		if replied.SenderName != "" {
 			name = replied.SenderName
-		} else if replied.Post && channelTitle != "" {
-			// A channel post, as the post at the top of its comments.
-			name = channelTitle
 		} else if replied.Outgoing {
 			name = l.T("history.you")
+		} else if channelTitle != "" {
+			// A channel post, or an incoming message in a private chat (where MTProto omits FromID).
+			name = channelTitle
 		}
 		if !replied.Outgoing {
-			color = senderColor(gtx, replied.SenderID)
+			id := replied.SenderID
+			if id == 0 {
+				id = replied.Key.ChatID
+			}
+			color = senderColor(gtx, id)
 		}
 		runs = quoteRuns(replied, l)
 	}

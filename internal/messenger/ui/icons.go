@@ -30,8 +30,7 @@ var (
 	iconVolumeDown    = wdk.RequireIconWidget(icons.AVVolumeDown)
 	iconVolumeOff     = wdk.RequireIconWidget(icons.AVVolumeOff)
 	iconEmoji         = wdk.RequireIconWidget(icons.EditorInsertEmoticon)
-	iconSend          = wdk.RequireIconWidget(icons.ContentSend)
-	iconWalletSend    = wdk.RequireIconWidget(icons.CommunicationCallMade)
+	iconWalletSend    = wdk.IconWidget(iconSend)
 	iconAttachPhoto   = wdk.RequireIconWidget(icons.ImagePhoto)
 	iconAttachFile    = wdk.RequireIconWidget(icons.EditorInsertDriveFile)
 	iconAttachTasks   = wdk.RequireIconWidget(icons.ActionCheckCircle)
@@ -252,6 +251,34 @@ func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
 	star.QuadTo(pt(cx, cy), pt(cx, cy-r))
 	star.Close()
 	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: star.End()}.Op())
+
+	return layout.Dimensions{Size: image.Pt(side, side)}
+}
+
+// iconSend is the outlined send arrow icon matching svatoshgpt/komarugram,
+// drawn on the 24x24 icon grid.
+func iconSend(gtx layout.Context, c token.MatColor) layout.Dimensions {
+	side := gtx.Constraints.Min.X
+	if side == 0 {
+		side = gtx.Dp(24)
+	}
+	side = min(side, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+	u := float32(side) / 24
+	pt := func(x, y float32) f32.Point { return f32.Pt(x*u, y*u) }
+
+	var tri clip.Path
+	tri.Begin(gtx.Ops)
+	tri.MoveTo(pt(4.5, 4.5))
+	tri.LineTo(pt(20.5, 12.0))
+	tri.LineTo(pt(4.5, 19.5))
+	tri.Close()
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: tri.End(), Width: 2.0 * u}.Op())
+
+	var stem clip.Path
+	stem.Begin(gtx.Ops)
+	stem.MoveTo(pt(4.5, 12.0))
+	stem.LineTo(pt(11.0, 12.0))
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: stem.End(), Width: 2.0 * u}.Op())
 
 	return layout.Dimensions{Size: image.Pt(side, side)}
 }
