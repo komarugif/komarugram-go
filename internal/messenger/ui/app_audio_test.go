@@ -135,8 +135,12 @@ func TestProfilePlaylistPlays(t *testing.T) {
 		if before, _ := a.history.audio.around(); !before {
 			t.Fatalf("%s: away from the playlist, the bar sees no song before the second", c.name)
 		}
-		a.history.audio.skip(-1)
+		a.history.audio.skipFrom(second.Key, -1)
 		waitAudio(t, c.name+": the bar did not go back to the first", func() bool { return a.history.audio.state(first).playing })
+		a.history.audio.seekMusic(second.Key, 0.8)
+		if state := a.history.audio.state(first); state.progress != 0 || !state.playing {
+			t.Fatalf("a drag from the previous song changed its successor: %+v", state)
+		}
 		a.section = section{kind: sectionSettings}
 		bar := func() {
 			gtx.Ops.Reset()
@@ -206,6 +210,19 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 	reopened.player.toggleMusic(model.MessageKey{})
 	if p.audio.state(m).playing {
 		t.Fatal("a stale command resumed another track")
+	}
+	reopened.player.seekMusic(m.Key, 0.75)
+	moved := p.audio.state(m)
+	if moved.playing || moved.progress < 0.74 || moved.progress > 0.76 {
+		t.Fatalf("seek while paused: %+v", moved)
+	}
+	reopened.player.seekMusic(model.MessageKey{}, 0.1)
+	if p.audio.state(m) != moved {
+		t.Fatal("release of an old drag moved the current song")
+	}
+	reopened.player.chooseTempo(m.Key, 1.2)
+	if prefs := a.preferences.Global(); prefs.MusicSpeed != 1.2 || prefs.VoiceSpeed == 1.2 {
+		t.Fatalf("song speed %v, voice speed %v", prefs.MusicSpeed, prefs.VoiceSpeed)
 	}
 	if opened.Load() != 1 {
 		t.Fatalf("opened the output %d times", opened.Load())

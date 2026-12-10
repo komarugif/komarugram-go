@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,7 +30,7 @@ import (
 // header and over its pinned bar, where Telegram Desktop has its own.
 const audioBarHeight = unit.Dp(48)
 
-// speedMinLength is the shortest music whose speed changes, as in Telegram
+// speedMinLength is the shortest music using the voice tempo, as in Telegram
 // Desktop (kMinLengthForChangeablePlaybackSpeed): a voice message's always
 // does, a song's does not, a podcast's does.
 const speedMinLength = 20 * time.Minute
@@ -37,7 +38,7 @@ const speedMinLength = 20 * time.Minute
 // audioSpeeds are the speeds the bar's button goes through.
 var audioSpeeds = []float64{1, 1.5, 2}
 
-// speedChanges reports whether m plays at the speed chosen.
+// speedChanges reports whether the mini-player offers the voice/podcast tempo.
 func speedChanges(m model.Message) bool {
 	return listenable(m) || m.Media != nil && m.Media.Duration >= speedMinLength
 }
@@ -67,10 +68,7 @@ func (v *audioPlayer) current() (model.Message, audioState, float64, bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	m := v.msg
-	speed := v.speed
-	if speed == 0 {
-		speed = 1
-	}
+	speed := v.tempoLocked()
 	state := v.stateLocked(m)
 	return m, state, speed, state.active
 }
@@ -82,18 +80,28 @@ func (v *audioPlayer) shownIn() int64 {
 	return v.list
 }
 
-// setSpeed chooses the speed of what changes its speed, 0 standing for 1,
-// without keeping the choice: it comes from what was kept.
-func (v *audioPlayer) setSpeed(speed float64) {
-	if speed == 0 {
-		speed = 1
+func (v *audioPlayer) tempoLocked() float64 {
+	speed := v.speed
+	if v.msg.Kind == model.MessageMusic && !speedChanges(v.msg) {
+		speed = v.musicSpeed
 	}
+	if speed == 0 {
+		return 1
+	}
+	return speed
+}
+
+func (v *audioPlayer) setSpeeds(voice, music float64) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.speed = speed
-	if v.stretch != nil && speedChanges(v.msg) {
-		v.stretch.SetTempo(speed)
+	if v.speed == voice && v.musicSpeed == music {
+		return
 	}
+	v.speed, v.musicSpeed = voice, music
+	if v.stretch != nil {
+		v.stretch.SetTempo(v.tempoLocked())
+	}
+	v.notifyMusicWindowLocked()
 }
 
 // nextSpeed goes to the speed after the one chosen, and keeps the choice.
@@ -105,9 +113,13 @@ func (v *audioPlayer) nextSpeed() {
 			next = audioSpeeds[(i+1)%len(audioSpeeds)]
 		}
 	}
+	v.speed = next
+	if v.stretch != nil {
+		v.stretch.SetTempo(v.tempoLocked())
+	}
+	v.notifyMusicWindowLocked()
 	save := v.saveSpeed
 	v.mu.Unlock()
-	v.setSpeed(next)
 	if save != nil {
 		save(next)
 	}
@@ -149,7 +161,7 @@ func (v *audioPlayer) advance(m model.Message) {
 		messages = page.audioMessages(list)
 	}
 	if next, ok := nextAudio(messages, m); ok {
-		v.toggleIn(page, list, next, -1)
+		v.start(page, list, next, nil, -1, m.Key)
 	} else {
 		v.mu.Lock()
 		if v.key == m.Key {
@@ -195,11 +207,13 @@ func neighborAudio(messages []model.Message, m model.Message, delta int) (model.
 
 // skip plays the voice message, or the music, before what plays or after
 // it, where it is shown, as the bar's buttons ask.
-func (v *audioPlayer) skip(delta int) {
+func (v *audioPlayer) skip(delta int) { v.skipFrom(model.MessageKey{}, delta) }
+
+func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 	v.mu.Lock()
 	m, page, list, queue := v.msg, v.page, v.list, v.queue
 	v.mu.Unlock()
-	if page == nil {
+	if page == nil || key != (model.MessageKey{}) && key != m.Key {
 		return
 	}
 	messages := queue
@@ -207,14 +221,17 @@ func (v *audioPlayer) skip(delta int) {
 		messages = page.audioMessages(list)
 	}
 	if to, ok := neighborAudio(messages, m, delta); ok {
-		v.toggleIn(page, list, to, -1)
+		v.start(page, list, to, nil, -1, m.Key)
 	}
 }
 
 // around reports whether something precedes what plays and whether
 // something follows it, for the bar's buttons. The history is looked
 // through again only when it changed.
-func (v *audioPlayer) around() (before, after bool) {
+func (v *audioPlayer) around() (before, after bool) { return v.neighbors(true) }
+
+// Only the owner window can refresh a list supplied by its widgets.
+func (v *audioPlayer) neighbors(refresh bool) (before, after bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.page == nil {
@@ -232,8 +249,10 @@ func (v *audioPlayer) around() (before, after bool) {
 	} else if v.page.audioList != nil {
 		// The page's list while it has what plays, as it grows; the one
 		// kept once it has gone, as when its dialog closed.
-		if fresh := v.page.audioList(); queued(fresh, v.key) {
-			v.queue = fresh
+		if refresh {
+			if fresh := v.page.audioList(); queued(fresh, v.key) && !slices.EqualFunc(fresh, v.queue, func(a, b model.Message) bool { return a.Key == b.Key && a.Media == b.Media && a.Deleted == b.Deleted }) {
+				v.queue = slices.Clone(fresh)
+			}
 		}
 		messages = v.queue
 	} else {
@@ -268,6 +287,9 @@ func (v *audioPlayer) setVolume(volume float64, keep bool) {
 		// not leave the lock held for every frame after.
 		v.mu.Lock()
 		defer v.mu.Unlock()
+		if v.volume != volume && v.msg.Kind == model.MessageMusic {
+			defer v.notifyMusicWindowLocked()
+		}
 		v.volume = volume
 		if volume > 0 {
 			v.unmuted = volume

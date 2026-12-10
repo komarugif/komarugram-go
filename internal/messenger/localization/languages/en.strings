@@ -104,6 +104,7 @@
 "audio.next" = "Next track";
 "audio.pause" = "Pause";
 "audio.open_window" = "Open player in a separate window";
+"audio.seek" = "Seek in track";
 "audio.window" = "Music player";
 "audio.play" = "Play";
 "audio.previous" = "Previous track";

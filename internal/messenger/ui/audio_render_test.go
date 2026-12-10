@@ -13,7 +13,6 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/audio"
 
-	"gio-mw/widget/button"
 	"gioui.org/layout"
 )
 
@@ -68,8 +67,11 @@ func TestRenderAudio(t *testing.T) {
 			theme = "dark"
 		}
 		renderToast(t, filepath.Join(dir, "audio-"+theme+".png"), image.Pt(600, 820), dark, draw)
-		window := &musicWindow{player: p.audio, l: l, media: p.media, play: button.Filled()}
+		window := &musicWindow{player: p.audio, l: l, media: p.media, musicControls: newMusicControls()}
 		renderToast(t, filepath.Join(dir, "music-window-"+theme+".png"), image.Pt(500, 675), dark, window.Layout)
+		window.speedsOpen = true
+		window.scrub.active, window.scrub.fraction = true, 0.75
+		renderToast(t, filepath.Join(dir, "music-window-controls-"+theme+".png"), image.Pt(420, 540), dark, window.Layout)
 		window.images.Release()
 		// A voice message at one and a half its speed: the bar over the
 		// chat has the button of the speed.
@@ -91,7 +93,14 @@ func TestRenderAudio(t *testing.T) {
 			<-opened
 			return play(src)
 		}
-		p.audio.toggle(p, music, -1)
+		untagged := music
+		media := *music.Media
+		media.Thumbnail, media.Duration = nil, 0
+		untagged.Media = &media
+		p.audio.toggle(p, untagged, -1)
+		window.speedsOpen, window.scrub.active = false, false
+		renderToast(t, filepath.Join(dir, "music-window-loading-"+theme+".png"), image.Pt(440, 460), dark, window.Layout)
+		window.images.Release()
 		renderToast(t, filepath.Join(dir, "audio-loading-"+theme+".png"), image.Pt(600, 820), dark, draw)
 		p.audio.stop()
 		close(opened)

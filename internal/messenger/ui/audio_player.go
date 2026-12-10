@@ -66,11 +66,13 @@ type audioPlayer struct {
 	// kept, as the page's goes when its dialog closes, and taken afresh
 	// while the page has it, which grows as it loads; nil for a history.
 	queue []model.Message
-	// stretch changes the speed of what plays. speed is the one chosen for
-	// what changes its speed, 1 when zero; saveSpeed keeps the choice.
-	stretch   *audio.Stretched
-	speed     float64
-	saveSpeed func(float64)
+	// Short songs and voice/podcast playback keep separate tempo preferences.
+	// Zero means the original tempo for either.
+	stretch        *audio.Stretched
+	speed          float64
+	saveSpeed      func(float64)
+	musicSpeed     float64
+	saveMusicSpeed func(float64)
 	// volume is how loud what plays is, from 0 to 1, and unmuted what the
 	// muted button brings back; saveVolume keeps the choice.
 	volume, unmuted float64
@@ -127,6 +129,7 @@ type audioState struct {
 	// progress is how much of the message was heard, from 0 to 1.
 	progress float32
 	elapsed  time.Duration
+	duration time.Duration
 	// uploading says the file is on its way to Telegram, uploaded how far it
 	// went: a ring of it takes the button, whose cross cancels it.
 	uploading bool
@@ -305,13 +308,16 @@ func (v *audioPlayer) stateLocked(m model.Message) audioState {
 		return audioState{}
 	}
 	s := audioState{active: true, loading: v.loading}
-	if v.playback != nil && v.samples > 0 {
+	if v.playback != nil {
 		pos := v.playback.Position()
-		if v.playback.Ended() {
-			pos = v.samples
+		if v.samples > 0 {
+			s.duration = time.Duration(v.samples) * time.Second / audio.Rate
+			if v.playback.Ended() {
+				pos = v.samples
+			}
+			s.progress = min(1, float32(pos)/float32(v.samples))
 		}
 		s.playing = v.playback.Playing()
-		s.progress = min(1, float32(pos)/float32(v.samples))
 		s.elapsed = time.Duration(pos) * time.Second / audio.Rate
 	}
 	return s
@@ -381,19 +387,25 @@ func (v *audioPlayer) toggle(p *chatPage, m model.Message, at float32) {
 // playFrom plays m from at, a time from its start, as a timestamp names
 // one: m goes on from there when it plays already.
 func (v *audioPlayer) playFrom(p *chatPage, m model.Message, at time.Duration) {
-	v.start(p, p.chat, m, timeSeek(at), at)
+	v.start(p, p.chat, m, timeSeek(at), at, model.MessageKey{})
 }
 
 // toggleIn is toggle for a message shown in list, a chat or a thread of
 // p's store, whatever p shows now.
 func (v *audioPlayer) toggleIn(p *chatPage, list int64, m model.Message, at float32) {
-	v.start(p, list, m, fractionSeek(at), -1)
+	v.start(p, list, m, fractionSeek(at), -1, model.MessageKey{})
 }
 
 // start is toggleIn moving to seek, unless it is nil; externalAt is the
 // time the external player is to start at when no decoder here takes m.
-func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration) {
+// An automatic or manual skip names its starting track in from. It uses
+// the shared queue snapshot and only replaces that track.
+func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
 	v.mu.Lock()
+	if from != (model.MessageKey{}) && v.key != from {
+		v.mu.Unlock()
+		return
+	}
 	if v.key == m.Key && v.key != (model.MessageKey{}) {
 		defer v.mu.Unlock()
 		defer v.notifyMusicWindowLocked()
@@ -409,16 +421,16 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 		return
 	}
 	queue := v.queue
-	v.mu.Unlock()
 	// Going on through the list kept, the player has it; what is played
 	// from a page takes the page's, a list of its own or none.
-	if !queued(queue, m.Key) {
+	if from == (model.MessageKey{}) && !queued(queue, m.Key) {
+		v.mu.Unlock()
 		queue = nil
 		if p.audioList != nil {
-			queue = p.audioList()
+			queue = slices.Clone(p.audioList())
 		}
+		v.mu.Lock()
 	}
-	v.mu.Lock()
 	v.stopLocked()
 	ctx, cancel := context.WithCancel(context.Background())
 	v.key, v.loading, v.cancel, v.work = m.Key, true, cancel, new(sync.WaitGroup)
@@ -536,9 +548,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	v.loading, v.playback, v.source, v.release, v.samples = false, playback, source, release, samples
 	v.stretch, v.video = stretch, video
 	playback.SetVolume(v.volume)
-	if speedChanges(m) && v.speed > 0 {
-		stretch.SetTempo(v.speed)
-	}
+	stretch.SetTempo(v.tempoLocked())
 	// A replacement may have been selected while the output was opening.
 	// Only the current request reaches the mixer, serialized with stopLocked.
 	playback.Resume()

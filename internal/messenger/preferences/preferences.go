@@ -199,6 +199,8 @@ type Global struct {
 	// VoiceSpeed is the speed voice messages, and music long enough to be
 	// a podcast, play at: 0 for their own, as 1 is.
 	VoiceSpeed float64 `json:"voice_speed,omitempty"`
+	// MusicSpeed is the tempo of songs shorter than the podcast threshold.
+	MusicSpeed float64 `json:"music_speed,omitempty"`
 	// AudioVolume is how loud voice messages and music play in the client,
 	// in percent.
 	AudioVolume int `json:"audio_volume"`
@@ -979,6 +981,9 @@ func validate(g Global) error {
 	if g.VoiceSpeed != 0 && (g.VoiceSpeed < 0.5 || g.VoiceSpeed > 3) {
 		return errors.New("invalid voice speed")
 	}
+	if g.MusicSpeed != 0 && (g.MusicSpeed < 0.5 || g.MusicSpeed > 3) {
+		return errors.New("invalid music speed")
+	}
 	if g.SharedSelection != "" && g.SharedSelection != SharedSelectionCursor {
 		return errors.New("invalid shared selection")
 	}
@@ -1067,6 +1072,10 @@ func (s *Store) SetArticleZoom(percent int) error {
 
 func (s *Store) SetVoiceSpeed(value float64) error {
 	return s.change(func(g *Global) { g.VoiceSpeed = value })
+}
+
+func (s *Store) SetMusicSpeed(value float64) error {
+	return s.change(func(g *Global) { g.MusicSpeed = value })
 }
 
 // SharedSelectionCursor is the SharedSelection of the files the pointer

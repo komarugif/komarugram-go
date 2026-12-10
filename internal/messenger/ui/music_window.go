@@ -10,7 +10,7 @@ import (
 	"gio-mw/defaults"
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
-	"gio-mw/widget/button"
+
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -64,9 +64,9 @@ func (a *App) openMusicWindow() {
 	slot.current.Store(r)
 	l, player, source := a.catalog(), a.history.audio, a.history.source
 	ownerChanged := a.window.Invalidate
-	opts := appwindow.Options{Title: l.T("audio.window"), Width: 400, Height: 540, Locale: a.Locale(), QuitOnEscape: true}
+	opts := appwindow.Options{Title: l.T("audio.window"), Width: 400, Height: 540, Locale: a.Locale()}
 	a.openWindow(appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content {
-		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), play: button.Filled(), mode: a.themeMode}
+		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), musicControls: newMusicControls(), mode: a.themeMode}
 		p.unsubscribe = a.preferences.Subscribe(w.Invalidate)
 		r.window.Store(w)
 		if slot.current.Load() != r {
@@ -84,13 +84,14 @@ type musicWindow struct {
 	media                     *chatmedia.Manager
 	images                    imageOps
 	cover                     audioRow
-	play                      *button.Button
-	shown                     model.MessageKey
-	closing                   bool
-	mode                      func() themeMode
-	theme                     *token.Theme
-	fonts                     uint64
-	dark                      bool
+	compact                   layout.List
+	musicControls
+	shown   model.MessageKey
+	closing bool
+	mode    func() themeMode
+	theme   *token.Theme
+	fonts   uint64
+	dark    bool
 }
 
 func (p *musicWindow) Locale() system.Locale { return WindowLocale(p.l) }
@@ -108,20 +109,21 @@ func (p *musicWindow) Theme(gtx layout.Context) *token.Theme {
 }
 
 func (p *musicWindow) Update(gtx layout.Context) {
-	if p.play.Clicked(gtx) {
-		p.player.toggleMusic(p.shown)
-		p.ownerChanged()
-	}
+	p.updateControls(gtx)
 }
 
 func (p *musicWindow) Layout(gtx layout.Context) {
-	m, state, _, active := p.player.current()
+	m, state, speed, active := p.player.current()
 	if !active || m.Kind != model.MessageMusic || m.Media == nil {
 		if !p.closing {
 			p.closing = true
 			p.w.PerformLater(system.ActionClose)
 		}
 		return
+	}
+	if p.shown != m.Key {
+		p.scrub.active = false
+		p.speedsOpen = false
 	}
 	p.shown = m.Key
 	p.images.BeginFrame()
@@ -134,43 +136,40 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	fillRect(gtx, sc.Surface.Color, gtx.Constraints.Max)
 	layout.UniformInset(20).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
-			title, artist := audioTitle(m, gtx.Now, p.l)
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return p.artwork(gtx, m)
-					})
-				}), vspace(12),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, title, token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, artist, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(20))
-					drawBar(gtx, size, state.progress, false, sc.Primary.Color, sc.OutlineVariant)
-					return layout.Dimensions{Size: size}
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, audioTime(state, m.Media.Duration), token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints.Min.X = gtx.Constraints.Max.X
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						if state.loading {
-							gtx = gtx.Disabled()
-						}
-						if state.playing {
-							return p.play.LayoutIconOnly(gtx, p.l.T("audio.pause"), iconPauseFile)
-						}
-						return p.play.LayoutIconOnly(gtx, p.l.T("audio.play"), iconPlayFile)
-					})
-				}),
-			)
+			if gtx.Constraints.Max.Y >= gtx.Dp(260) {
+				return p.nowPlaying(gtx, m, state, speed)
+			}
+			p.compact.Axis = layout.Vertical
+			return p.compact.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+				gtx.Constraints.Max.Y = gtx.Dp(260)
+				return p.nowPlaying(gtx, m, state, speed)
+			})
 		})
 	})
+}
+
+func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audioState, speed float64) layout.Dimensions {
+	sc := scheme(gtx)
+	gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
+	title, artist := audioTitle(m, gtx.Now, p.l)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return p.artwork(gtx, m)
+			})
+		}), vspace(12),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, title, token.TypestyleTitleLarge, sc.Surface.OnColor, 2)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, artist, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.timeline(gtx, m, state) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.transport(gtx, state) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.volumeAndSpeed(gtx, speed) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.speedChoices(gtx, speed) }),
+	)
 }
 
 func (p *musicWindow) artwork(gtx layout.Context, m model.Message) layout.Dimensions {

@@ -338,7 +338,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		miniapp.SetBrowser(global.BrowserPath)
 		applyFonts(global.Fonts, a.emojiPacks)
 		if a.history != nil {
-			a.history.audio.setSpeed(global.VoiceSpeed)
+			a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
 			a.history.audio.setVolume(float64(global.AudioVolume)/100, false)
 		}
 		title := localization.For(global.Language).T("app.title")
@@ -854,7 +854,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		// One player for the window: what plays goes on in another chat,
 		// and in the comments.
-		a.history.audio.setSpeed(global.VoiceSpeed)
+		a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+		a.history.audio.saveMusicSpeed = func(speed float64) {
+			if err := services.Preferences.SetMusicSpeed(speed); err != nil {
+				log.Printf("save music speed: %v", err)
+			}
+		}
 		a.history.audio.saveSpeed = func(speed float64) {
 			if err := services.Preferences.SetVoiceSpeed(speed); err != nil {
 				log.Printf("save settings: %v", err)
