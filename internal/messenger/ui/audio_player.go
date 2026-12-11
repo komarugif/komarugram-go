@@ -66,6 +66,7 @@ type audioPlayer struct {
 	// kept, as the page's goes when its dialog closes, and taken afresh
 	// while the page has it, which grows as it loads; nil for a history.
 	queue []model.Message
+	music *musicQueue
 	// Short songs and voice/podcast playback keep separate tempo preferences.
 	// Zero means the original tempo for either.
 	stretch        *audio.Stretched
@@ -402,6 +403,11 @@ func (v *audioPlayer) toggleIn(p *chatPage, list int64, m model.Message, at floa
 // the shared queue snapshot and only replaces that track.
 func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
 	v.mu.Lock()
+	v.startLocked(p, list, m, seek, externalAt, from)
+}
+
+// startLocked releases the player lock before starting the decoder.
+func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
 	if from != (model.MessageKey{}) && v.key != from {
 		v.mu.Unlock()
 		return
@@ -420,10 +426,15 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 		v.togglePlaybackLocked()
 		return
 	}
+	var origin musicListOrigin
+	if from == (model.MessageKey{}) && p.audioListOrigin != nil {
+		origin = p.audioListOrigin()
+	}
+	changedOrigin := from == (model.MessageKey{}) && v.music != nil && origin != v.music.origin
 	queue := v.queue
 	// Going on through the list kept, the player has it; what is played
 	// from a page takes the page's, a list of its own or none.
-	if from == (model.MessageKey{}) && !queued(queue, m.Key) {
+	if from == (model.MessageKey{}) && (p != v.page || list != v.list || changedOrigin || !queued(queue, m.Key)) {
 		v.mu.Unlock()
 		queue = nil
 		if p.audioList != nil {
@@ -431,7 +442,20 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 		}
 		v.mu.Lock()
 	}
+	music := v.music
+	if m.Kind != model.MessageMusic {
+		music = nil
+	} else if music == nil || p != v.page || list != v.list || changedOrigin || (from == (model.MessageKey{}) && !music.contains(m.Key)) {
+		music = &musicQueue{anchor: m.Key, origin: origin}
+		if p.audioList != nil {
+			music.sync(queue, m.Key)
+		}
+	} else if from == (model.MessageKey{}) && music.shuffle {
+		music.remember(v.key)
+		music.selectTrack(m.Key)
+	}
 	v.stopLocked()
+	v.music = music
 	ctx, cancel := context.WithCancel(context.Background())
 	v.key, v.loading, v.cancel, v.work = m.Key, true, cancel, new(sync.WaitGroup)
 	v.msg, v.page, v.list, v.externalAt, v.queue = m, p, list, externalAt, queue
@@ -759,7 +783,7 @@ func (v *audioPlayer) stopLocked() {
 		}()
 	}
 	v.key, v.loading, v.playback, v.release, v.source, v.work, v.samples, v.cancel = model.MessageKey{}, false, nil, nil, nil, nil, 0, nil
-	v.msg, v.list, v.stretch, v.video, v.queue = model.Message{}, 0, nil, nil, nil
+	v.msg, v.list, v.stretch, v.video, v.queue, v.music = model.Message{}, 0, nil, nil, nil, nil
 }
 
 // audioSource is the reader of a voice message, as the output reads it

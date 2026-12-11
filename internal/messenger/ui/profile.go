@@ -75,6 +75,8 @@ func newProfilePage(editor model.ProfileEditor) *profilePage {
 // attach makes info, the info of others' profiles, draw this one.
 func (p *profilePage) attach(info *chatInfo) {
 	p.info, info.own = info, p
+	info.renderer.saveProfileMove = info.saveSongMove
+	info.renderer.saveProfileSong = info.saveProfileSong
 }
 
 // open shows the profile of me as it is: covered, and not being edited,

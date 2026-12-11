@@ -3,9 +3,19 @@
 package ui
 
 import (
+	"gio-mw/defaults/schemes"
+	"gio-mw/wdk"
+	"gioui.org/f32"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
+	"gioui.org/op"
+	"gioui.org/unit"
 	"image"
+	"image/draw"
+	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -72,6 +82,7 @@ func TestRenderAudio(t *testing.T) {
 		window.speedsOpen = true
 		window.scrub.active, window.scrub.fraction = true, 0.75
 		renderToast(t, filepath.Join(dir, "music-window-controls-"+theme+".png"), image.Pt(420, 540), dark, window.Layout)
+		window.speedsOpen, window.scrub.active = false, false
 		window.images.Release()
 		// A voice message at one and a half its speed: the bar over the
 		// chat has the button of the speed.
@@ -137,4 +148,96 @@ func TestRenderAudio(t *testing.T) {
 		p.audio.stop()
 	}
 	os.Remove(filepath.Join(dir, "scratch.png"))
+}
+
+// TestRenderMusicQueue captures the profile queue and its reorder animation.
+func TestRenderMusicQueue(t *testing.T) {
+	dir := os.Getenv("AUDIO_PNG_DIR")
+	if dir == "" {
+		t.Skip("set AUDIO_PNG_DIR to a directory")
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir("../../..")
+	p, _, _ := audioHarnessPage(t)
+	profile, err := p.source.(model.SharedCollectionSource).SharedCollection(t.Context(), 2, model.SharedSavedMusic, "", 60)
+	if err != nil || len(profile.Messages) < 3 {
+		t.Fatal("demo playlist:", err)
+	}
+	p.audioList = func() []model.Message { return profile.Messages }
+	p.audio.toggle(p, profile.Messages[0], -1)
+	waitAudio(t, "profile song did not start", func() bool { return p.audio.state(profile.Messages[0]).playing })
+	w := &musicWindow{player: p.audio, l: localization.For("ru"), media: p.media, musicControls: newMusicControls(), ownerChanged: func() {}}
+	defer w.images.Release()
+	w.queuePanel.open = true
+	for _, theme := range []string{"light", "dark"} {
+		renderToast(t, filepath.Join(dir, "music-queue-"+theme+".png"), image.Pt(500, 675), theme == "dark", w.Layout)
+	}
+	renderQueueReorder(t, dir, w)
+}
+
+// Drive the normal queue handle with Gio input and capture the same list at
+// four points in one drag. The filmstrip keeps the transition easy to inspect.
+func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
+	t.Helper()
+	var router input.Router
+	ops := new(op.Ops)
+	size := image.Pt(400, 540)
+	now := time.Now()
+	gtx := layout.Context{Now: now, Ops: ops, Source: router.Source(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+	theme := testTheme(gtx, schemes.SchemeBaselineLight())
+	film := image.NewRGBA(image.Rect(0, 0, size.X*4, 220))
+	frame := func(delta time.Duration, shot int) {
+		t.Helper()
+		gtx.Now = gtx.Now.Add(delta)
+		ops.Reset()
+		wdk.InitMaterialThemeInContext(gtx, theme)
+		w.Update(gtx)
+		w.Layout(gtx)
+		router.Frame(ops)
+		if shot >= 0 {
+			img, err := renderSnapshot(ops, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := shot * size.X
+			draw.Draw(film, image.Rect(x, 0, x+size.X, 220), img, image.Point{}, draw.Src)
+		}
+	}
+	send := func(kind pointer.Kind, y float32) {
+		buttons := pointer.ButtonPrimary
+		if kind == pointer.Release {
+			buttons = 0
+		}
+		router.Queue(pointer.Event{Source: pointer.Mouse, Kind: kind, Buttons: buttons, Position: f32.Pt(362, y)})
+	}
+	frame(0, 0)
+	original := slices.Clone(w.queuePanel.visible)
+	send(pointer.Press, 180)
+	frame(16*time.Millisecond, -1)
+	send(pointer.Move, 111)
+	frame(16*time.Millisecond, -1)
+	frame(60*time.Millisecond, 1)
+	send(pointer.Move, 94)
+	frame(16*time.Millisecond, -1)
+	send(pointer.Release, 94)
+	frame(16*time.Millisecond, -1)
+	frame(50*time.Millisecond, 2)
+	frame(350*time.Millisecond, 3)
+	if got := w.queuePanel.visible; len(got) != 3 || got[0] != original[2] {
+		t.Fatalf("queue after handle drag %v, before %v", got, original)
+	}
+	f, err := os.Create(filepath.Join(dir, "music-queue-reorder.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, film); err != nil {
+		t.Fatal(err)
+	}
 }

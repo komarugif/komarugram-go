@@ -66,7 +66,8 @@ func (a *App) openMusicWindow() {
 	ownerChanged := a.window.Invalidate
 	opts := appwindow.Options{Title: l.T("audio.window"), Width: 400, Height: 540, Locale: a.Locale()}
 	a.openWindow(appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content {
-		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), musicControls: newMusicControls(), mode: a.themeMode}
+		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), musicControls: newMusicControls(), store: a.store, source: source, mode: a.themeMode}
+		p.stopMotion = watchAuxiliaryMotion(w, a.preferences)
 		p.unsubscribe = a.preferences.Subscribe(w.Invalidate)
 		r.window.Store(w)
 		if slot.current.Load() != r {
@@ -77,21 +78,25 @@ func (a *App) openMusicWindow() {
 }
 
 type musicWindow struct {
-	w                         *appwindow.Window
-	player                    *audioPlayer
-	ownerChanged, unsubscribe func()
-	l                         localization.Catalog
-	media                     *chatmedia.Manager
-	images                    imageOps
-	cover                     audioRow
-	compact                   layout.List
+	w                                     *appwindow.Window
+	player                                *audioPlayer
+	ownerChanged, unsubscribe, stopMotion func()
+	l                                     localization.Catalog
+	media                                 *chatmedia.Manager
+	images                                imageOps
+	cover                                 audioRow
+	compact                               layout.List
 	musicControls
-	shown   model.MessageKey
-	closing bool
-	mode    func() themeMode
-	theme   *token.Theme
-	fonts   uint64
-	dark    bool
+	orderError toast
+	queuePanel musicQueuePanel
+	store      model.Store
+	source     model.ConversationStore
+	shown      model.MessageKey
+	closing    bool
+	mode       func() themeMode
+	theme      *token.Theme
+	fonts      uint64
+	dark       bool
 }
 
 func (p *musicWindow) Locale() system.Locale { return WindowLocale(p.l) }
@@ -109,6 +114,10 @@ func (p *musicWindow) Theme(gtx layout.Context) *token.Theme {
 }
 
 func (p *musicWindow) Update(gtx layout.Context) {
+	if err := p.player.takeQueueError(); err != nil {
+		p.orderError.Show(mediaErrorText(err))
+	}
+	p.updateQueue(gtx)
 	p.updateControls(gtx)
 }
 
@@ -125,6 +134,16 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 		p.scrub.active = false
 		p.speedsOpen = false
 	}
+	q := &p.queuePanel
+	q.init()
+	session, tracks, shuffle, repeat := p.player.queueView()
+	if q.session != session {
+		q.adding = false
+		q.chat = 0
+		q.cancelLoad()
+		q.resetList(gtx)
+	}
+	q.session, q.tracks, q.shuffle, q.repeat = session, tracks, shuffle, repeat
 	p.shown = m.Key
 	p.images.BeginFrame()
 	defer p.images.EndFrame()
@@ -146,6 +165,7 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 			})
 		})
 	})
+	p.orderError.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 }
 
 func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audioState, speed float64) layout.Dimensions {
@@ -155,6 +175,9 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			if p.queuePanel.open {
+				return p.layoutQueue(gtx)
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return p.artwork(gtx, m)
 			})
@@ -200,6 +223,8 @@ func (p *musicWindow) SetSuspended(hidden bool) {
 }
 
 func (p *musicWindow) Close() {
+	p.queuePanel.cancelLoad()
+	p.stopMotion()
 	p.unsubscribe()
 	p.media.Close()
 	p.images.Release()

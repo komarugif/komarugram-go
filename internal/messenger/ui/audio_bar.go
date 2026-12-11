@@ -77,6 +77,9 @@ func (v *audioPlayer) current() (model.Message, audioState, float64, bool) {
 func (v *audioPlayer) shownIn() int64 {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.music != nil && v.music.added[v.key].Media != nil {
+		return v.key.ChatID
+	}
 	return v.list
 }
 
@@ -137,8 +140,7 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 		}
 		// Asking whether it plays is what notices that it ended.
 		if !playback.Playing() && playback.Ended() {
-			v.advance(m)
-			return
+			v.advance(m, playback)
 		}
 	}
 }
@@ -146,10 +148,14 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 // advance plays the voice message, or the music, that follows m where it
 // is shown, as Telegram Desktop goes on through a chat's voice messages
 // and through its music; after the last one the player has nothing.
-func (v *audioPlayer) advance(m model.Message) {
+func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 	v.mu.Lock()
-	if v.key != m.Key {
+	if v.key != m.Key || v.playback != playback || playback.Playing() || !playback.Ended() {
 		v.mu.Unlock()
+		return
+	}
+	if v.music != nil {
+		v.musicStepLocked(1, true)
 		return
 	}
 	page, list, queue := v.page, v.list, v.queue
@@ -211,6 +217,10 @@ func (v *audioPlayer) skip(delta int) { v.skipFrom(model.MessageKey{}, delta) }
 
 func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 	v.mu.Lock()
+	if v.music != nil && (key == (model.MessageKey{}) || key == v.key) {
+		v.musicStepLocked(delta, false)
+		return
+	}
 	m, page, list, queue := v.msg, v.page, v.list, v.queue
 	v.mu.Unlock()
 	if page == nil || key != (model.MessageKey{}) && key != m.Key {
@@ -236,6 +246,10 @@ func (v *audioPlayer) neighbors(refresh bool) (before, after bool) {
 	defer v.mu.Unlock()
 	if v.page == nil {
 		return false, false
+	}
+	if v.music != nil {
+		v.refreshMusicLocked(refresh)
+		return v.music.canStep(v.key, -1), v.music.canStep(v.key, 1)
 	}
 	var messages []model.Message
 	if source, ok := v.page.source.(interface {

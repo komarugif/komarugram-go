@@ -438,7 +438,10 @@ type chatPage struct {
 	// audioList, when set, is the list of messages that plays on from one
 	// of this page's, in place of the chat's history: the section of the
 	// info that is open.
-	audioList func() []model.Message
+	audioList       func() []model.Message
+	audioListOrigin func() musicListOrigin
+	saveProfileMove func(savedSongMove, func(error))
+	saveProfileSong func(model.Message, int64, func(model.Message, error))
 	// videoTimeOnly marks a page of videos alone, as the info's section of
 	// them: the plate of a video tells its time, not that it is one.
 	videoTimeOnly bool

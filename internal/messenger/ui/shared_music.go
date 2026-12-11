@@ -7,6 +7,8 @@ import (
 	"image"
 	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/layout"
@@ -20,54 +22,172 @@ import (
 // musicResult is what a change of the account's playlist brought: done is
 // told when it went, err when it did not.
 type musicResult struct {
-	err  error
-	done string
+	err   error
+	done  string
+	move  *savedSongMove
+	added *model.Message
 }
 
-// changeMusic sends a change of the account's playlist, already shown, to
-// the store in the background: drainMusic takes what it brought.
-func (p *chatInfo) changeMusic(change func(context.Context, model.SavedMusicStore) error, done string) {
+// Saved music has document identities but Telegram gives the UI positional
+// message IDs. Keep the same UI key across reloads while playback owns it.
+// Demo songs share one document and differ by title and performer.
+type profileSongID struct{ document, title, performer string }
+
+func profileIdentity(media *model.MessageMedia) profileSongID {
+	if strings.HasPrefix(media.ID, "document/") {
+		return profileSongID{document: media.ID}
+	}
+	return profileSongID{media.ID, media.Title, media.Performer}
+}
+
+func (p *chatInfo) profileSongKey(m model.Message) model.MessageID {
+	p.musicWrites.mu.Lock()
+	defer p.musicWrites.mu.Unlock()
+	if p.songKeys == nil {
+		p.songKeys = make(map[profileSongID]model.MessageID)
+	}
+	id := profileIdentity(m.Media)
+	if k, ok := p.songKeys[id]; ok {
+		return k
+	}
+	k := -model.MessageID(len(p.songKeys) + 1)
+	p.songKeys[id] = k
+	return k
+}
+
+type savedSongMove struct {
+	song  model.Message
+	after *model.Message
+}
+
+// apply returns an independent snapshot, preserving all other songs.
+func (m savedSongMove) apply(songs []model.Message) []model.Message {
+	from := songIndex(songs, m.song.Key)
+	if from < 0 {
+		return songs
+	}
+	to := 0
+	if m.after != nil {
+		i := songIndex(songs, m.after.Key)
+		if i < 0 || i == from {
+			return songs
+		}
+		to = i + 1
+		if from < i {
+			to--
+		}
+	}
+	if from == to {
+		return songs
+	}
+	result := slices.Clone(songs)
+	song := result[from]
+	return slices.Insert(slices.Delete(result, from, from+1), to, song)
+}
+
+// Both windows submit to the same writer. Telegram must see rapid drops
+// in submission order, even while the account window is minimized.
+type profileMusicWrites struct {
+	mu      sync.Mutex
+	tail    chan struct{}
+	results []musicResult
+}
+
+func (p *chatInfo) changeMusic(change func(context.Context, model.SavedMusicStore) error, result musicResult, completed func(error)) {
 	store, ok := p.source.(model.SavedMusicStore)
 	if !ok {
 		return
 	}
-	results, invalidate := p.musicResults, p.invalidate
-	send := func(r musicResult) {
-		select {
-		case results <- r:
-		default:
-		}
-		invalidate()
-	}
+	w := &p.musicWrites
+	w.mu.Lock()
+	previous := w.tail
+	finished := make(chan struct{})
+	w.tail = finished
+	w.mu.Unlock()
 	go func() {
-		defer crash.Recover("playlist", func(e *crash.Panic) { send(musicResult{err: e}) })
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		send(musicResult{err: change(ctx, store), done: done})
+		defer close(finished)
+		if previous != nil {
+			<-previous
+		}
+		err := func() (err error) {
+			defer crash.Recover("playlist", func(e *crash.Panic) { err = e })
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			return change(ctx, store)
+		}()
+		defer crash.Recover("playlist completion", nil)
+		result.err = err
+		if completed != nil {
+			completed(err)
+		}
+		w.mu.Lock()
+		w.results = append(w.results, result)
+		w.mu.Unlock()
+		p.invalidate()
 	}()
 }
 
-// drainMusic takes what the changes of the playlist brought: a failure
-// tells so and shows the playlist as Telegram has it; the profile's song,
-// the first of it, follows what went.
-func (p *chatInfo) drainMusic() {
-	for {
-		select {
-		case r := <-p.musicResults:
-			if r.err != nil {
-				p.modal.Toast(mediaErrorText(r.err))
-				if p.section == model.SharedSavedMusic {
-					p.selectSection(model.SharedSavedMusic)
-				}
-				continue
-			}
-			if r.done != "" {
-				p.modal.Toast(r.done)
-			}
-			p.loadProfile()
-		default:
-			return
+func (p *chatInfo) saveSongMove(move savedSongMove, completed func(error)) {
+	p.changeMusic(func(ctx context.Context, s model.SavedMusicStore) error {
+		return s.MoveMusic(ctx, move.song, move.after)
+	}, musicResult{move: &move}, completed)
+}
+
+// Save using the original chat document. Publish the profile representation
+// with the same stable key that loading the saved playlist will assign.
+func (p *chatInfo) saveProfileSong(song model.Message, owner int64, completed func(model.Message, error)) {
+	key := song.Key
+	key.ChatID, key.MessageID = owner, p.profileSongKey(song)
+	saved := model.Message{Key: key, Kind: model.MessageMusic, Media: song.Media, Playlist: true, ContentRevision: song.ContentRevision}
+	p.changeMusic(func(ctx context.Context, s model.SavedMusicStore) error { return s.SaveMusic(ctx, song) }, musicResult{added: &saved}, func(err error) { completed(saved, err) })
+}
+
+func prependSavedSong(list []model.Message, song model.Message) []model.Message {
+	out := make([]model.Message, 1, len(list)+1)
+	out[0] = song
+	for _, m := range list {
+		if m.Key != song.Key {
+			out = append(out, m)
 		}
+	}
+	return out
+}
+
+func (p *chatInfo) drainMusic() {
+	w := &p.musicWrites
+	w.mu.Lock()
+	results := w.results
+	w.results = nil
+	w.mu.Unlock()
+	for _, r := range results {
+		if r.err != nil {
+			p.modal.Toast(mediaErrorText(r.err))
+			if p.section == model.SharedSavedMusic {
+				p.selectSection(model.SharedSavedMusic)
+			}
+			continue
+		}
+		if r.added != nil && p.ownPlaylist() {
+			if p.loading || p.more {
+				p.selectSection(model.SharedSavedMusic)
+			} else {
+				p.messages = prependSavedSong(p.messages, *r.added)
+				if p.counts != nil {
+					p.counts[model.SharedSavedMusic] = len(p.messages)
+				}
+			}
+		}
+		if r.move != nil && p.ownPlaylist() {
+			if p.loading || songIndex(p.messages, r.move.song.Key) < 0 || r.move.after != nil && songIndex(p.messages, r.move.after.Key) < 0 {
+				p.selectSection(model.SharedSavedMusic)
+			} else {
+				p.messages = r.move.apply(p.messages)
+			}
+		}
+		if r.done != "" {
+			p.modal.Toast(r.done)
+		}
+		p.loadProfile()
 	}
 }
 
@@ -84,7 +204,7 @@ func (p *chatInfo) removeSong(song model.Message, l localization.Catalog) {
 	}
 	p.changeMusic(func(ctx context.Context, store model.SavedMusicStore) error {
 		return store.RemoveMusic(ctx, song)
-	}, l.T("menu.music_removed"))
+	}, musicResult{done: l.T("menu.music_removed")}, nil)
 }
 
 // moveSong puts the song at place from of the account's playlist at place
@@ -100,9 +220,7 @@ func (p *chatInfo) moveSong(from, to int) {
 		prev := p.messages[to-1]
 		after = &prev
 	}
-	p.changeMusic(func(ctx context.Context, store model.SavedMusicStore) error {
-		return store.MoveMusic(ctx, song, after)
-	}, "")
+	p.saveSongMove(savedSongMove{song, after}, nil)
 }
 
 // songHandleWidth is how much of the end of a song of the account's

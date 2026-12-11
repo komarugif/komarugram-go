@@ -21,9 +21,10 @@ import (
 // are told apart by IDs.
 type reorderRows struct {
 	// tag takes the presses on the handles.
-	tag      byte
-	dragging string
-	pointer  pointer.ID
+	tag       byte
+	dragging  string
+	droppedID string // Last released handle, including a press and release in one frame.
+	pointer   pointer.ID
 	// order is the order while a row is taken, which a drop keeps.
 	order []string
 	// top is where the rows start, as the last frame drew them.
@@ -84,6 +85,7 @@ func (r *reorderRows) update(gtx layout.Context, ids []string, height int) ([]st
 			}
 		case pointer.Release:
 			if r.dragging != "" && e.PointerID == r.pointer {
+				r.droppedID = r.dragging
 				dropped = r.order
 				r.cancel()
 				gtx.Execute(op.InvalidateCmd{})

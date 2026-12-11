@@ -150,7 +150,13 @@ func (p *musicWindow) updateControls(gtx layout.Context) {
 		}
 	}
 	for {
-		ev, ok := gtx.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow}, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow}, key.Filter{Name: "M"}, key.Filter{Name: key.NameEscape})
+		var ev event.Event
+		var ok bool
+		if p.queuePanel.open && gtx.Focused(&p.queuePanel.search) {
+			ev, ok = gtx.Event(key.Filter{Name: key.NameEscape})
+		} else {
+			ev, ok = gtx.Event(key.Filter{Name: key.NameSpace}, key.Filter{Name: key.NameLeftArrow}, key.Filter{Name: key.NameRightArrow}, key.Filter{Name: key.NameUpArrow}, key.Filter{Name: key.NameDownArrow}, key.Filter{Name: "M"}, key.Filter{Name: key.NameEscape})
+		}
 		if !ok {
 			break
 		}
@@ -181,6 +187,8 @@ func (p *musicWindow) updateControls(gtx layout.Context) {
 		case key.NameEscape:
 			if p.speedsOpen {
 				p.speedsOpen = false
+			} else if p.queuePanel.open {
+				p.queuePanel.back(gtx)
 			} else {
 				p.w.PerformLater(system.ActionClose)
 			}
@@ -289,6 +297,7 @@ func (p *musicWindow) transport(gtx layout.Context, state audioState) layout.Dim
 	gtx.Constraints.Min.X = gtx.Constraints.Max.X
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, true) }),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx = musicButtonContext(gtx, p.previous, before)
 				return p.previous.LayoutIconOnly(gtx, p.l.T("audio.previous"), iconSkipPrevious)
@@ -305,7 +314,7 @@ func (p *musicWindow) transport(gtx layout.Context, state audioState) layout.Dim
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx = musicButtonContext(gtx, p.next, after)
 				return p.next.LayoutIconOnly(gtx, p.l.T("audio.next"), iconSkipNext)
-			}))
+			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, false) }))
 	})
 }
 
@@ -313,6 +322,9 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 	volume := p.player.loudness()
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.speed.Layout(gtx, speedText(speed)) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.queuePanel.toggle.LayoutIconOnly(gtx, p.l.T("audio.queue"), iconQueue)
+		}),
 		layout.Flexed(1, layout.Spacer{}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.mute.LayoutIconOnly(gtx, p.l.T("audio.volume"), volumeIcon(volume))
