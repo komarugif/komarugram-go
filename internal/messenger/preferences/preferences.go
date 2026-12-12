@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"gio-mw/exp/powersave"
 	"gio-mw/wdk"
@@ -72,6 +73,33 @@ type MusicAppearance struct {
 	NoRhythm     bool   `json:"no_rhythm,omitempty"`
 	NoParticles  bool   `json:"no_particles,omitempty"`
 	LineProgress string `json:"line_progress,omitempty"` // "", "horizontal", or "vertical".
+	// FadeMs is how long a music track fades out and the next one in when
+	// the queue goes on by itself, and OverlapMs how long the next track
+	// plays over the end of the one before it then; ManualFadeMs and
+	// ManualOverlapMs are the same for a track skipped or picked while
+	// another plays. In milliseconds; 0 for none. Voice and video messages
+	// are never faded.
+	FadeMs          int `json:"fade_ms,omitempty"`
+	OverlapMs       int `json:"overlap_ms,omitempty"`
+	ManualFadeMs    int `json:"manual_fade_ms,omitempty"`
+	ManualOverlapMs int `json:"manual_overlap_ms,omitempty"`
+}
+
+// MusicTransitionMaxMs is the longest fade and overlap the player offers.
+const MusicTransitionMaxMs = 10000
+
+// Transitions are the fades and overlaps between music tracks: when the
+// queue goes on by itself, and when the user skips or picks a track.
+type Transitions struct {
+	Fade, Overlap, ManualFade, ManualOverlap time.Duration
+}
+
+// Transitions are the fades and overlaps chosen, within what is offered.
+func (a MusicAppearance) Transitions() Transitions {
+	clamp := func(ms int) time.Duration {
+		return time.Duration(min(max(ms, 0), MusicTransitionMaxMs)) * time.Millisecond
+	}
+	return Transitions{clamp(a.FadeMs), clamp(a.OverlapMs), clamp(a.ManualFadeMs), clamp(a.ManualOverlapMs)}
 }
 
 // Global contains preferences which currently apply to every account and

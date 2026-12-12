@@ -349,6 +349,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		if a.history != nil {
 			a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
 			a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+			a.history.audio.setTransitions(global.MusicAppearance.Transitions())
 			a.history.audio.setVolume(float64(global.AudioVolume)/100, false)
 		}
 		title := localization.For(global.Language).T("app.title")
@@ -870,6 +871,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		// and in the comments.
 		a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
 		a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+		a.history.audio.setTransitions(global.MusicAppearance.Transitions())
 		a.history.audio.saveMusicSpeed = func(speed float64) {
 			if err := services.Preferences.SetMusicSpeed(speed); err != nil {
 				log.Printf("save music speed: %v", err)

@@ -141,6 +141,8 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 		// Asking whether it plays is what notices that it ended.
 		if !playback.Playing() && playback.Ended() {
 			v.advance(m, playback)
+		} else {
+			v.overlapDue(m, playback)
 		}
 	}
 }
@@ -310,6 +312,9 @@ func (v *audioPlayer) setVolume(volume float64, keep bool) {
 		}
 		if v.playback != nil {
 			v.playback.SetVolume(volume)
+		}
+		for _, t := range v.fading {
+			t.playback.SetVolume(volume)
 		}
 		return v.saveVolume
 	}()

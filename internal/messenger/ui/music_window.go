@@ -504,7 +504,9 @@ func (v *audioPlayer) toggleMusic(key model.MessageKey) {
 
 func (v *audioPlayer) togglePlaybackLocked() {
 	if v.playback.Playing() {
+		v.stopFadingLocked()
 		v.playback.Pause()
+		v.skipDelayLocked()
 	} else {
 		v.playback.Resume()
 	}

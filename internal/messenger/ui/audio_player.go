@@ -116,6 +116,16 @@ type audioPlayer struct {
 	externalAt time.Duration
 	// prepare opens a paused output. Tests replace audio.Prepare here.
 	prepare func(audio.Source) (audioPlayback, error)
+	// fade is how long music fades out and in when the queue goes on by
+	// itself, and overlap how long the next track plays over the end of
+	// the one before it then; manualFade and manualOverlap are the same
+	// for a track skipped or picked while another plays (audio_fade.go).
+	// arriving is how long the track the queue goes on to fades in.
+	// fading are the tracks left that still fade out.
+	fade, overlap             time.Duration
+	manualFade, manualOverlap time.Duration
+	arriving                  time.Duration
+	fading                    []*fadingTrack
 }
 
 // audioPlayback is an *audio.Playback, or what a test gives instead.
@@ -420,6 +430,8 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 
 // startLocked releases the player lock before starting the decoder.
 func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
+	fadeIn, delay := v.arriving, time.Duration(0)
+	v.arriving = 0
 	if from != (model.MessageKey{}) && v.key != from {
 		v.mu.Unlock()
 		return
@@ -466,6 +478,20 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		music.remember(v.key)
 		music.selectTrack(m.Key)
 	}
+	if m.Kind != model.MessageMusic {
+		// Speech is not heard over music fading out.
+		v.stopFadingLocked()
+	} else if v.msg.Kind == model.MessageMusic && v.playback != nil && v.playback.Playing() {
+		// The track left ends as if its end came max(fade, overlap) from
+		// now, fading out before it; the next starts the overlap before
+		// that end, fading in.
+		fade, overlap := v.manualFade, v.manualOverlap
+		if end := max(fade, overlap); end > 0 {
+			v.detachLocked(end, fade)
+			delay = end - overlap
+		}
+		fadeIn = fade
+	}
 	v.stopLocked()
 	v.music = music
 	ctx, cancel := context.WithCancel(context.Background())
@@ -484,7 +510,7 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 	go func() {
 		defer work.Done()
 		defer crash.Recover("audio", func(e *crash.Panic) { v.fail(m, p, e) })
-		err := v.load(ctx, p, m, seek, work)
+		err := v.load(ctx, p, m, seek, fadeIn, delay, work)
 		if err != nil && ctx.Err() == nil {
 			v.fail(m, p, err)
 		}
@@ -503,7 +529,7 @@ const streamPart = 128 << 10
 
 // load opens m's file, and starts playing it; the rest of a file that
 // downloads as it plays is downloaded ahead, counted in work.
-func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, seek audioSeek, work *sync.WaitGroup) error {
+func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, seek audioSeek, fadeIn, delay time.Duration, work *sync.WaitGroup) error {
 	f, err := openFile(ctx, p.source, m)
 	if err != nil {
 		return err
@@ -557,8 +583,12 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	var playback audioPlayback
 	if err == nil {
 		v.mu.Lock()
-		prepare := v.prepare
+		prepare, fadeOut := v.prepare, v.fade
 		v.mu.Unlock()
+		if m.Kind == model.MessageMusic {
+			source.setFade(samplesOf(fadeIn), samplesOf(fadeOut), samples)
+			source.setDelay(samplesOf(delay))
+		}
 		if prepare == nil {
 			prepare = func(src audio.Source) (audioPlayback, error) {
 				p, err := audio.Prepare(src)
@@ -759,8 +789,10 @@ func (v *audioPlayer) pause() {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.stopFadingLocked()
 	if v.playback != nil && v.playback.Playing() {
 		v.playback.Pause()
+		v.skipDelayLocked()
 		v.notifyMusicWindowLocked()
 	}
 }
@@ -772,6 +804,7 @@ func (v *audioPlayer) stop() {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.stopFadingLocked()
 	v.stopLocked()
 	v.notifyMusicWindowLocked()
 }
@@ -808,21 +841,39 @@ type audioSource struct {
 	mu     sync.Mutex
 	reader audio.Source
 	closed bool
+	// fade shapes a music track's sound: its fades in and out, and its
+	// fade when it is left for another (audio_fade.go).
+	fade audioFade
 }
 
 func (s *audioSource) Read(pcm []audio.Frame) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.fade.over() {
 		return 0, io.EOF
 	}
+	if s.fade.delay > 0 {
+		// Silence while the track left fades out, before this one starts.
+		n := int(min(int64(len(pcm)), s.fade.delay))
+		clear(pcm[:n])
+		s.fade.delay -= int64(n)
+		return n, nil
+	}
 	meter := s.meter.Load()
-	if meter == nil {
+	shaped := s.fade.shapes()
+	if meter == nil && !shaped {
 		return s.reader.Read(pcm)
 	}
 	from := s.reader.Position()
 	n, err := s.reader.Read(pcm)
-	meter.analyze(pcm[:n], from, s.reader.Position())
+	to := s.reader.Position()
+	if meter != nil {
+		// The rhythm is the track's as it is, not as it fades.
+		meter.analyze(pcm[:n], from, to)
+	}
+	if shaped {
+		s.fade.shape(pcm[:n], from, to)
+	}
 	return n, err
 }
 
@@ -835,6 +886,8 @@ func (s *audioSource) SeekSample(pos int64) error {
 	if meter := s.meter.Load(); meter != nil {
 		meter.reset()
 	}
+	// A track moved plays from where it is moved to at once.
+	s.fade.delay = 0
 	return s.reader.SeekSample(pos)
 }
 

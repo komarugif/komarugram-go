@@ -189,6 +189,13 @@ func TestRenderMusicPlayer(t *testing.T) {
 		// Off the sheet, for the shots after.
 		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(1, 1)})
 		frame(full, time.Second)
+		// The transitions between tracks set: the sliders' tracks filled,
+		// their values in seconds.
+		prefs := w.visual.prefs
+		w.visual.prefs.FadeMs, w.visual.prefs.OverlapMs = 2500, 6000
+		w.visual.prefs.ManualFadeMs, w.visual.prefs.ManualOverlapMs = 1000, 500
+		shot("settings-transitions", full)
+		w.visual.prefs = prefs
 		shot("settings-compact", small)
 		w.menu.show("")
 		w.visual.prefs.PlainCover = true

@@ -340,6 +340,10 @@ func (v *audioPlayer) musicStepLocked(delta int, natural bool) {
 			v.notifyMusicWindowLocked()
 		}()
 	} else {
+		if natural {
+			// The next track of the queue fades in, as this one faded out.
+			v.arriving = v.fade
+		}
 		v.startLocked(page, v.list, next, nil, -1, v.key)
 	}
 	v.redraw(page)

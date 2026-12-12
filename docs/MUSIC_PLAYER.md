@@ -65,6 +65,42 @@ The proposed scope is internally played music, including profile playlists. Keep
 | Queue and menus | `shared_music.go` knows profile actions. `reorder.go` has drag handling. Telegram Desktop, AyuGram and materialgram have repeat-all traversal in `Telegram/SourceFiles/media/player/media_player_instance.cpp`. | Add search and reordering of the **playback queue**. Preserve source order until edited. Keep the current track stable while filtering or moving it. Add a shuffle history for Previous and repeat off/all/one for natural ends. Manual Next should still advance in repeat-one. Persist reorders of the account's own saved songs when their profile playlist is the queue source. |
 | Speed and appearance | `pkg/audio/stretch.go` changes tempo while preserving pitch. The mini-player currently changes speed for voice/round and music of at least 20 minutes. Existing UI surfaces, menus, theme tokens and settings switches are available. | Give songs a separate speed setting, including short songs. Implement the pitch-changing path and verify duration/seek math before exposing that switch. Add cover-derived colors, settings, timed lyrics and the three-view layout. |
 
+## Transitions between tracks
+
+The player's settings sheet has four sliders under its switches, from off
+to 10 seconds in half seconds: a fade and an overlap for the queue going
+on by itself, and a fade and an overlap for a track skipped or picked while
+another plays. They are kept in `MusicAppearance` (`FadeMs`, `OverlapMs`,
+`ManualFadeMs`, `ManualOverlapMs`) and given to the player by the main
+window and by the music window itself, which may be open without one
+(`audioPlayer.setTransitions`).
+
+- **The queue goes on.** A track fades out over the fade before its end; the
+  next starts the overlap before that end (`overlapDue`, on the watch's
+  tick), or at the end with no overlap, and fades in over the fade. The one
+  before plays on to its end as a fading track, freed once it ended. No
+  overlap for a track repeated, the last of its queue, or one shorter than
+  twice the overlap. A track played anew does not fade in.
+- **The user moves on.** The same, with the moment of the skip for a start:
+  the track left ends as if its end came max(fade, overlap) from it, fading
+  out over the fade before that end, and the next starts the overlap before
+  that end, after silence of max(0, fade - overlap), fading in over the
+  fade. A fade alone fades one out and then the other in; both equal are a
+  crossfade; a longer overlap leaves the one before playing under the next
+  until it fades; none is a cut. Pausing or moving the next track drops the
+  silence left.
+- **Voice and video messages** are speech and never fade. Music still fading
+  out stops when one starts, and when what plays is paused or stopped.
+
+The gains are worked out on the samples as the output reads them, by where
+they are in the track (`audio_fade.go`, `audioFade.shape`), on a curve of
+equal power: they keep to the track through a seek, a change of speed and
+the output's buffering.
+
+The overlap is what an early commit of this branch removed as a bug: a new
+track opened while the old one still played in Oto's mixer. The two now
+overlap only when the settings ask, each with its fade.
+
 ## Lyrics provider
 
 LRC.RED publishes an interactive [API reference](https://lrc.red/api). A read-only probe on 2026-12-10 used a public song title and artist. The [search response](https://lrc.red/search.json?q=Daft%20Punk%20Around%20the%20World) contained multiple recordings, including live and mixed versions. Each hit included an ISRC, title, artist and duration in seconds. The API supports cursor pagination using the returned `next` as `after`.

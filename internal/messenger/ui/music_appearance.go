@@ -22,7 +22,7 @@ type musicPalette struct {
 	image  image.Image
 	accent token.MatColor
 	base   token.MatColor
-	fade   [9]wdk.ColorTween
+	fade   [10]wdk.ColorTween
 }
 
 // Weight colorful pixels more strongly than black borders or white lettering.
@@ -64,7 +64,7 @@ func (a *musicPalette) apply(gtx layout.Context, im image.Image) func() {
 	ink, bg := sc.Surface.OnColor, sc.Surface.Color
 	if a.base != bg {
 		a.base = bg
-		a.fade = [9]wdk.ColorTween{}
+		a.fade = [10]wdk.ColorTween{}
 	}
 	tint := a.accent
 	if tint.A != 0 {
@@ -80,6 +80,8 @@ func (a *musicPalette) apply(gtx layout.Context, im image.Image) func() {
 		sc.Primary.OnColor = sc.Surface.Color
 		sc.PrimaryContainer.Color = token.LerpColor(sc.Surface.Color, sc.Primary.Color, 0.21)
 		sc.PrimaryContainer.OnColor = ink
+		// The settings' sliders draw their track in it.
+		sc.SecondaryContainer.Color = sc.PrimaryContainer.Color
 		sc.SurfaceVariant.OnColor = token.LerpColor(ink, sc.Surface.Color, 0.22)
 		sc.OutlineVariant = token.LerpColor(sc.Surface.Color, ink, 0.28)
 		sc.SurfaceContainer = token.LerpColor(sc.Surface.Color, ink, 0.07)
@@ -92,6 +94,7 @@ func (a *musicPalette) apply(gtx layout.Context, im image.Image) func() {
 		&sc.Surface.Color, &sc.Primary.Color, &sc.Primary.OnColor,
 		&sc.PrimaryContainer.Color, &sc.PrimaryContainer.OnColor, &sc.SurfaceVariant.OnColor,
 		&sc.OutlineVariant, &sc.SurfaceContainer, &sc.SurfaceContainerHigh,
+		&sc.SecondaryContainer.Color,
 	} {
 		a.fade[i].Duration = token.DurationLong1
 		*c = a.fade[i].Animate(gtx, *c)

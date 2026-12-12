@@ -9,10 +9,13 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/widget/slider"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/system"
@@ -22,7 +25,9 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 )
 
 // The main window alone can open its forward picker and native Save As
@@ -71,6 +76,9 @@ type musicMenu struct {
 	fine                  widget.Float
 	pending               <-chan error
 	saved                 bool
+	// transitions are the settings' sliders of the transitions between
+	// tracks, by row id, in half seconds.
+	transitions map[string]*slider.Slider
 }
 
 // show opens page, or closes the menu for "". A closing menu keeps its
@@ -375,6 +383,10 @@ func (p *musicWindow) menuRows(gtx layout.Context, page string, song model.Messa
 		}
 		setting("online", online)
 		rows[len(rows)-1].value = l.T("player.online_hint")
+		for _, t := range transitionSettings {
+			ms := *transitionMs(&opt, t.id)
+			rows = append(rows, musicMenuRow{title: l.T(t.title), value: transitionText(l, time.Duration(ms)*time.Millisecond)}, musicMenuRow{id: t.id})
+		}
 		rows = append(rows, musicMenuRow{title: l.T("player.line")}, musicMenuRow{id: "line"})
 	case "speed":
 		rows = append(rows, musicMenuRow{id: "fine"})
@@ -500,6 +512,8 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 				return m.progress.LayoutWith(gtx, len(titles), active, func(gtx layout.Context, i int, col token.MatColor) layout.Dimensions {
 					return centeredLabel(gtx, titles[i], token.TypestyleLabelMedium, col, 2)
 				})
+			case "fade", "overlap", "manual_fade", "manual_overlap":
+				return p.transitionSlider(gtx, row.id)
 			case "fine":
 				if !m.fine.Dragging() {
 					m.fine.Value = float32((speed - 0.5) / 1.5)
@@ -586,5 +600,75 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 	offset(gtx, at.Add(image.Pt(0, int(float32(gtx.Dp(72))*(1-visibility)))), func(gtx layout.Context) layout.Dimensions {
 		defer paint.PushOpacity(gtx.Ops, visibility).Pop()
 		return exact(gtx, panel, content)
+	})
+}
+
+// transitionStep is a step of the sliders of the transitions, in ms.
+const transitionStep = 500
+
+// transitionText is how long a transition is, in seconds, or off.
+func transitionText(l localization.Catalog, d time.Duration) string {
+	if d <= 0 {
+		return l.T("player.off")
+	}
+	return fmt.Sprintf(l.T("player.seconds"), strconv.FormatFloat(d.Seconds(), 'g', 3, 64))
+}
+
+// transitionSettings are the sliders of the transitions between tracks, by
+// row id, with the keys of their titles: the queue going on by itself, then
+// the user moving on.
+var transitionSettings = []struct{ id, title string }{
+	{"fade", "player.fade"}, {"overlap", "player.overlap"},
+	{"manual_fade", "player.manual_fade"}, {"manual_overlap", "player.manual_overlap"},
+}
+
+// transitionMs is the setting of the slider of id in o, in milliseconds.
+func transitionMs(o *preferences.MusicAppearance, id string) *int {
+	switch id {
+	case "overlap":
+		return &o.OverlapMs
+	case "manual_fade":
+		return &o.ManualFadeMs
+	case "manual_overlap":
+		return &o.ManualOverlapMs
+	}
+	return &o.FadeMs
+}
+
+// transitionSlider is the slider of a transition between tracks, by its row
+// id, which keeps the choice and gives it to the player at once: the
+// player plays on without the main window, which gives it the settings
+// otherwise.
+func (p *musicWindow) transitionSlider(gtx layout.Context, id string) layout.Dimensions {
+	m := &p.menu
+	if m.transitions == nil {
+		m.transitions = map[string]*slider.Slider{}
+	}
+	steps := preferences.MusicTransitionMaxMs / transitionStep
+	o := p.visual.prefs
+	current := min(max(*transitionMs(&o, id)/transitionStep, 0), steps)
+	s := m.transitions[id]
+	if s == nil {
+		options := make([]int, steps+1)
+		for i := range options {
+			options[i] = i
+		}
+		s = slider.StandardSlider(options, current, func(v int) {
+			o := p.visual.prefs
+			*transitionMs(&o, id) = v * transitionStep
+			p.visual.prefs = o
+			p.player.setTransitions(o.Transitions())
+			if p.prefs != nil {
+				if err := p.prefs.SetMusicAppearance(o); err != nil {
+					p.orderError.Show(mediaErrorText(err))
+				}
+			}
+		})
+		m.transitions[id] = s
+	} else if s.GetValue() != current {
+		s.SetValue(current)
+	}
+	return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, s.Layout)
 	})
 }
