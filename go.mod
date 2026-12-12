@@ -73,3 +73,7 @@ replace gioui.org => github.com/komarugif/gio v0.0.0-20261212051110-5dea803324e3
 // Oto with outputs that let go of the system's stream when suspended:
 // third_party/oto/LOCAL_CHANGES.md.
 replace github.com/ebitengine/oto/v3 => ./third_party/oto
+
+// PulseAudio's client, its streams' end safe when the server goes away:
+// third_party/pulse/LOCAL_CHANGES.md.
+replace github.com/jfreymuth/pulse => ./third_party/pulse

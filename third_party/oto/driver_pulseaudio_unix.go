@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 
 	"github.com/jfreymuth/pulse"
 
@@ -34,18 +33,13 @@ import (
 type pulseContext struct {
 	client  *pulse.Client
 	options []pulse.PlaybackOption
+	mux     *mux.Mux
 
-	// stream is the playback stream, nil while suspended: Suspend deletes
-	// it and Resume makes a new one, under ctl.
+	// ctl serializes Suspend and Resume. The reader only takes mu, since
+	// Start waits for the reader and Close may need it to finish a request.
 	ctl    sync.Mutex
-	stream atomic.Pointer[pulse.PlaybackStream]
-	// gen is the generation of the stream whose reader may take what the
-	// players have: a deleted stream's reader, which may still be filling
-	// a request of before, ends instead of taking it from the new one's.
-	gen atomic.Int64
-
-	mux *mux.Mux
-	err atomicError
+	mu     sync.Mutex
+	stream *pulse.PlaybackStream // guarded by mu, nil while suspended
 }
 
 func newPulseContext(sampleRate int, channelCount int, mux *mux.Mux, bufferSizeInBytes int, applicationName string) (*pulseContext, error) {
@@ -92,7 +86,7 @@ func newPulseContext(sampleRate int, channelCount int, mux *mux.Mux, bufferSizeI
 	}
 
 	c.options = options
-	if err := c.open(); err != nil {
+	if err := c.Resume(); err != nil {
 		c.client.Close()
 		return nil, err
 	}
@@ -100,45 +94,20 @@ func newPulseContext(sampleRate int, channelCount int, mux *mux.Mux, bufferSizeI
 	return c, nil
 }
 
-// open makes a playback stream and starts it, which waits for the server to
-// play it, about the stream's latency. c.ctl is held, or c is new.
-func (c *pulseContext) open() error {
-	gen := c.gen.Add(1)
-	stream, err := c.client.NewPlayback(pulse.Float32Reader(func(buf []float32) (int, error) { return c.read(gen, buf) }), c.options...)
-	if err != nil {
-		return fmt.Errorf("oto: PulseAudio playback initialization failed: %w", err)
-	}
-	c.stream.Store(stream)
-	stream.Start()
-	return nil
-}
+func (c *pulseContext) read(stream *pulse.PlaybackStream, buf []float32) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-func (c *pulseContext) read(gen int64, buf []float32) (int, error) {
-	if err := c.err.Load(); err != nil {
-		return 0, err
-	}
-	if c.gen.Load() != gen {
+	// Do not let a late request from a previous stream consume new audio.
+	if c.stream != stream {
 		return 0, pulse.EndOfData
 	}
-
 	c.mux.ReadFloat32s(buf)
 	return len(buf), nil
 }
 
-// Suspend deletes the playback stream, as Telegram Desktop closes its
-// device once nothing plays: the desktop sees no stream of the application
-// then, and tells by that that it plays no sound (Plasma's task manager
-// shows its loudspeaker while a stream of the process is not corked).
-// Audio that the server has buffered is dropped.
-//
-// jfreymuth/pulse's PlaybackStream cannot be corked and uncorked: its
-// reader drops what the server asks for while the stream is paused or
-// stopped, and Resume, or an uncork asked of the server, gets a Started
-// that only Start receives, which blocks the client's dispatch for good.
-// Stop and Start do resume, but Start asks for a buffer of its own besides
-// the one the server asks for after its flush, and after a few rounds the
-// client sent the server many times what it played, which skipped through
-// the sound as if played fast. A new stream starts its count afresh.
+// Suspend removes the sink input so the desktop sees the session as idle.
+// This discards any audio still queued on the server.
 func (c *pulseContext) Suspend() error {
 	c.ctl.Lock()
 	defer c.ctl.Unlock()
@@ -146,38 +115,55 @@ func (c *pulseContext) Suspend() error {
 	if err := c.Err(); err != nil {
 		return err
 	}
-	stream := c.stream.Swap(nil)
-	if stream == nil {
-		return nil
+	c.mu.Lock()
+	stream := c.stream
+	c.stream = nil
+	c.mu.Unlock()
+	if stream != nil {
+		stream.Close()
 	}
-	c.gen.Add(1)
-	stream.Close()
 	return nil
 }
 
-// Resume makes a new playback stream and starts it, which waits for the
-// server to play it, about the stream's latency.
+// Resume creates a fresh stream. In jfreymuth/pulse v0.1.3, a paused
+// stream can lose requests, and restarting it with Stop and Start can
+// cause the reader to consume audio faster than the server plays it.
 func (c *pulseContext) Resume() error {
 	c.ctl.Lock()
 	defer c.ctl.Unlock()
 
-	if err := c.Err(); err != nil {
-		return err
+	c.mu.Lock()
+	active := c.stream != nil
+	c.mu.Unlock()
+	if active {
+		return c.Err()
 	}
-	if c.stream.Load() != nil {
-		return nil
+
+	var stream *pulse.PlaybackStream
+	reader := pulse.Float32Reader(func(buf []float32) (int, error) {
+		return c.read(stream, buf)
+	})
+	stream, err := c.client.NewPlayback(reader, c.options...)
+	if err != nil {
+		return fmt.Errorf("oto: PulseAudio playback initialization failed: %w", err)
 	}
-	return c.open()
+	c.mu.Lock()
+	c.stream = stream
+	c.mu.Unlock()
+	stream.Start()
+	return c.Err()
 }
 
 func (c *pulseContext) Err() error {
-	if err := c.err.Load(); err != nil {
-		return err
-	}
-	if stream := c.stream.Load(); stream != nil {
-		if err := stream.Error(); err != nil {
-			return fmt.Errorf("oto: PulseAudio error: %w", err)
-		}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	// Only the server can close a stream still attached to the context.
+	// PlaybackStream.Error is not synchronized with Start. The client tells
+	// of the lost connection while no stream is attached too, between a
+	// Suspend and a Resume.
+	if c.client.Closed() || c.stream != nil && c.stream.Closed() {
+		return fmt.Errorf("oto: PulseAudio error: %w", pulse.ErrConnectionClosed)
 	}
 	return nil
 }

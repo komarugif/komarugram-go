@@ -27,14 +27,23 @@ Suspend lets go of the stream, as the AudioQueue driver of macOS already
 did (`AudioQueuePause`), and `pkg/audio` suspends the output half a second
 after the last sound, as Telegram Desktop closes its device.
 
+The changes are those of a patch reviewed on Windows against oto v3.5.1
+(the PR to ebitengine/oto is not sent: deleting the stream suits a client
+that suspends only after half a second of silence, less a library whose
+users suspend in the middle of a sound). Only the headers' notes differ.
+
 - `driver_pulseaudio_unix.go`: Suspend deletes the playback stream, and
   Resume makes a new one and starts it (`Start` waits for the server to
   play it, about the stream's latency), as Telegram Desktop closes its
   device; `pactl list sink-inputs` shows no stream of the process while
-  suspended. Calls are serialized by `ctl`. Each stream's reader carries
-  its generation (`gen`): a deleted stream's reader, which may still be
-  filling a request of before, ends (`pulse.EndOfData`) instead of taking
-  what the players have from the new one.
+  suspended. Audio the server still held is dropped. `ctl` serializes
+  Suspend and Resume; `mu` guards the stream, and the reader checks under
+  it that its stream is still the context's before it reads the mixer, so
+  that a deleted stream's reader, late with a request of before, ends
+  (`pulse.EndOfData`) instead of taking the new stream's sound. `mu` is
+  let go of before `Start` and `Close`, which wait on the reader. `Err`
+  asks the attached stream's `Closed`, which is synchronized, and not its
+  `Error`, which `Start` writes unsynchronized.
 
   `jfreymuth/pulse`'s `PlaybackStream` cannot be corked and uncorked, and
   the first version of this change, which tried, broke playback:
@@ -51,16 +60,46 @@ after the last sound, as Telegram Desktop closes its device.
     times, measured on the frames read). `pkg/audio`'s
     `TestOutputKeepsItsRateOverIdles` plays through rounds of it.
   A new stream starts the count of requests afresh.
-- `driver_wasapi_windows.go`: Suspend stops the client and drops what it
-  holds (`IAudioClient::Stop`, `Reset`), so that the session is inactive for
-  the system; Resume starts it (`AUDCLNT_E_NOT_STOPPED`, from a client made
-  again since, is no error) and signals the render loop's event, so that a
-  client that failed to start fails the loop's next write and is made
-  again. A client made again while suspended, after a switch of the
-  device, is not started until Resume. The stop takes the render loop's
-  lock, to keep off a write between `GetBuffer` and `ReleaseBuffer`.
-- `api_wasapi_windows.go`: `IAudioClient2.Reset`, and
-  `_AUDCLNT_E_NOT_STOPPED`.
+- `driver_wasapi_windows.go`: Suspend stops the client, so that the session
+  is inactive for the system (its volume mixer), and Resume starts it.
+  `Stop` keeps the frames queued, so that Start goes on from them: after
+  half a second of silence, up to about 80 ms of silence before the next
+  sound. The flag and the client's Stop or Start are one task on the COM
+  thread, under the lock the render loop writes under (`m`, which the
+  flag's condition shares), so that a Suspend and a Resume that cross
+  cannot leave the flag and the client apart, and a stop does not land
+  between `GetBuffer` and `ReleaseBuffer`. The render loop checks the flag
+  under that lock before it writes, so that an event got before Suspend
+  does not fill the stopped client, and so does the restart's loop before
+  it reads the mixer. A Stop or Start that fails is kept (`controlErr`)
+  for the render loop's next write, which a failed Start wakes with the
+  client's event: the loop's own handling of errors makes the client
+  again, even when the device would signal no more. The event is closed
+  on the COM thread too. A client made again while suspended, after a
+  switch of the device, is not started until Resume.
+
+Checked on Windows 10 (amd64): the session goes inactive about 500 ms
+after the last sound and active again within 10 ms of the next, through
+200 crossed Suspend and Resume calls per run, ten runs; the mixer is read
+at 1.000 times real time after eight rounds; a Start that fails with
+`AUDCLNT_E_DEVICE_INVALIDATED` makes the client again. Not checked there:
+a device unplugged, the audio service stopped.
+
+Checked on Linux (PipeWire 1.6, its PulseAudio server): the review's
+rate check, eight rounds of a doubled Suspend and Resume with the mixer
+checked to take nothing while suspended, reads the mixer at 0.99 times
+real time, under the race detector; `pactl` sees the sink input go at
+every Suspend and come back at every Resume.
+
+The server going away while a stream is deleted or made broke
+`jfreymuth/pulse` v0.1.3's streams (a panic in `Close`, a `Start` that
+never returned: 14 times in 40 runs that killed a server of the test's at
+a random moment); the copy of it in `third_party/pulse` mends them
+(`third_party/pulse/LOCAL_CHANGES.md`), and the same runs end clean.
+Upstream's driver does not reconnect either: the sound is gone until the
+client starts again. `Err` asks the client too (`Client.Closed`, added
+there), so that it tells of the lost connection while no stream is
+attached, between a Suspend and a Resume.
 
 Not changed: ALSA (`driver_alsa_unix.go`, used on Linux when no PulseAudio
 or PipeWire server answers) only stops feeding the device still, as upstream

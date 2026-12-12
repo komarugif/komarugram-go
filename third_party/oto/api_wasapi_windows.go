@@ -11,9 +11,6 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-//
-// Changed for KomaruGram: Suspend lets go of the system's stream
-// (LOCAL_CHANGES.md).
 
 package oto
 
@@ -67,7 +64,6 @@ type _AUDCLNT_ERR uint32
 const (
 	_AUDCLNT_E_DEVICE_INVALIDATED    _AUDCLNT_ERR = 0x88890004
 	_AUDCLNT_E_NOT_INITIALIZED       _AUDCLNT_ERR = 0x88890001
-	_AUDCLNT_E_NOT_STOPPED           _AUDCLNT_ERR = 0x88890005
 	_AUDCLNT_E_RESOURCES_INVALIDATED _AUDCLNT_ERR = 0x88890026
 )
 
@@ -389,18 +385,6 @@ func (i *_IAudioClient2) Stop() (bool, error) {
 		return false, fmt.Errorf("oto: IAudioClient2::Stop failed: HRESULT(%d)", uint32(r))
 	}
 	return uint32(r) == uint32(windows.S_OK), nil
-}
-
-// Reset drops what the stopped client holds to play.
-func (i *_IAudioClient2) Reset() error {
-	r, _, _ := syscall.Syscall(i.vtbl.Reset, 1, uintptr(unsafe.Pointer(i)), 0, 0)
-	if uint32(r) != uint32(windows.S_OK) && uint32(r) != uint32(windows.S_FALSE) {
-		if isAudclntErr(uint32(r)) {
-			return fmt.Errorf("oto: IAudioClient2::Reset failed: %w", _AUDCLNT_ERR(r))
-		}
-		return fmt.Errorf("oto: IAudioClient2::Reset failed: HRESULT(%d)", uint32(r))
-	}
-	return nil
 }
 
 type _IAudioRenderClient struct {

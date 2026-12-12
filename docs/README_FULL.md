@@ -1086,7 +1086,10 @@ bug, a failed test or a wrong first guess at least once.
   requests while paused and blocks its dispatch on the `Started` of an
   uncork, and resuming it with `Stop` and `Start` over-asked, so that
   after a few pauses tracks played as if fast (`LOCAL_CHANGES.md` has the
-  three ways it broke).
+  three ways it broke). Closing and starting streams that often met
+  `jfreymuth/pulse`'s windows when the server goes away (a panic in
+  `Close`, a `Start` that never returned), which its copy in
+  `third_party/pulse` mends (`third_party/pulse/LOCAL_CHANGES.md`).
   `pkg/audio` suspends the output 500 ms after the last sound stopped
   (`idleRelease`, `pkg/audio/output.go`), as Telegram Desktop closes its
   OpenAL device after 500 ms of silence (`kDetachDeviceTimeout`,

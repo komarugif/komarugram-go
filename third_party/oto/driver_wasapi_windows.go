@@ -113,6 +113,7 @@ type wasapiContext struct {
 	err           atomicError
 	suspended     bool
 	suspendedCond *sync.Cond
+	controlErr    error // Stop or Start failure for the render loop, guarded by m
 
 	sampleReadyEvent windows.Handle
 	client           *_IAudioClient2
@@ -159,8 +160,8 @@ func newWASAPIContext(sampleRate, channelCount int, mux *mux.Mux, bufferSizeInBy
 		mux:               mux,
 		bufferSizeInBytes: bufferSizeInBytes,
 		comThread:         t,
-		suspendedCond:     sync.NewCond(&sync.Mutex{}),
 	}
+	c.suspendedCond = sync.NewCond(&c.m)
 
 	defer func() {
 		if ferr != nil {
@@ -262,15 +263,19 @@ func (c *wasapiContext) run() {
 
 // close must be called outside the COM thread after rendering has ended.
 func (c *wasapiContext) close() {
-	c.comThread.Run(c.releaseOnCOMThread)
-	if c.sampleReadyEvent != 0 {
-		windows.CloseHandle(c.sampleReadyEvent)
-		c.sampleReadyEvent = 0
-	}
+	c.comThread.Run(func() {
+		c.releaseOnCOMThread()
+		if c.sampleReadyEvent != 0 {
+			windows.CloseHandle(c.sampleReadyEvent)
+			c.sampleReadyEvent = 0
+		}
+	})
 	c.comThread.Stop()
 }
 
 func (c *wasapiContext) releaseOnCOMThread() {
+	// Rendering has ended. A pending error belongs to the old client.
+	c.controlErr = nil
 	if c.client != nil {
 		_, _ = c.client.Stop()
 	}
@@ -399,8 +404,7 @@ func (c *wasapiContext) startOnCOMThread() (ferr error) {
 
 	// TODO: Should some errors be allowed? See WASAPIManager.cpp in the official example SimpleWASAPIPlaySound.
 
-	// A client made again while suspended (after a switch of the device) is
-	// started by Resume.
+	// Suspend can run on the COM thread just before reinitialization.
 	if c.isSuspended() {
 		return nil
 	}
@@ -469,6 +473,13 @@ func (c *wasapiContext) writeOnRenderThread() error {
 	c.m.Lock()
 	defer c.m.Unlock()
 
+	// Suspend may have stopped the client since the wait began.
+	if c.suspended {
+		return nil
+	}
+	if c.controlErr != nil {
+		return c.controlErr
+	}
 	paddingFrames, err := c.client.GetCurrentPadding()
 	if err != nil {
 		return err
@@ -508,56 +519,49 @@ func (c *wasapiContext) writeOnRenderThread() error {
 	return nil
 }
 
-// Suspend stops the client and drops what it holds to play, so that the
-// session is inactive for the system (its volume mixer) while nothing plays.
-// The render loop waits for the client's next event, which comes when Resume
-// starts it again.
+// Stop the audio session while suspended. Stop preserves queued frames
+// so Start can continue from the same position.
 func (c *wasapiContext) Suspend() error {
-	c.suspendedCond.L.Lock()
-	c.suspended = true
-	c.suspendedCond.L.Unlock()
-	c.suspendedCond.Signal()
-
-	var cerr error
-	c.comThread.Run(func() {
-		if c.client == nil {
-			return
-		}
-		// c.m keeps the stop off a write between GetBuffer and ReleaseBuffer.
-		c.m.Lock()
-		defer c.m.Unlock()
-		if _, err := c.client.Stop(); err != nil {
-			cerr = err
-			return
-		}
-		cerr = c.client.Reset()
-	})
-	return cerr
+	return c.setSuspended(true)
 }
 
-// Resume starts the client again, and wakes the render loop: a client that
-// fails to start (its device gone meanwhile) fails the loop's next write,
-// which makes the client again.
 func (c *wasapiContext) Resume() error {
-	c.suspendedCond.L.Lock()
-	c.suspended = false
-	c.suspendedCond.L.Unlock()
-	c.suspendedCond.Signal()
+	return c.setSuspended(false)
+}
 
-	var cerr error
+func (c *wasapiContext) setSuspended(suspended bool) error {
+	var err error
 	c.comThread.Run(func() {
-		if c.client == nil {
+		// Serialize the flag and the device transition with both client
+		// recreation and the entire GetBuffer/ReleaseBuffer pair.
+		c.m.Lock()
+		defer c.m.Unlock()
+		if c.suspended == suspended {
+			err = c.controlErr
 			return
 		}
-		// A client made again since Suspend was started already.
-		if err := c.client.Start(); err != nil && !errors.Is(err, _AUDCLNT_E_NOT_STOPPED) {
-			cerr = err
+		c.suspended = suspended
+		if c.client != nil && c.controlErr == nil {
+			if suspended {
+				_, c.controlErr = c.client.Stop()
+			} else {
+				c.controlErr = c.client.Start()
+			}
+		}
+		err = c.controlErr
+		if !suspended {
+			c.suspendedCond.Signal()
+			// A failed Start may never signal the event. Pass the error to
+			// the render loop so it can recover a disconnected device.
+			if err != nil {
+				_ = windows.SetEvent(c.sampleReadyEvent)
+			}
 		}
 	})
-	if c.sampleReadyEvent != 0 {
-		_ = windows.SetEvent(c.sampleReadyEvent)
+	if err != nil {
+		return err
 	}
-	return cerr
+	return c.Err()
 }
 
 func (c *wasapiContext) isSuspended() bool {
@@ -629,7 +633,11 @@ func (c *wasapiContext) restart() error {
 			reacquireInterval = min(reacquireInterval*2, wasapiReacquireMaxInterval)
 		}
 
-		c.mux.ReadFloat32s(buf[:framesPerRead*c.channelCount])
+		c.m.Lock()
+		if !c.suspended {
+			c.mux.ReadFloat32s(buf[:framesPerRead*c.channelCount])
+		}
+		c.m.Unlock()
 		time.Sleep(perRead)
 	}
 }

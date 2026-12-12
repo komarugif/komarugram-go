@@ -23,6 +23,16 @@ import (
 // played counts as playing (docs/README_FULL.md, "Pitfalls").
 const idleRelease = 500 * time.Millisecond
 
+// A Suspend or Resume that fails is tried again after retryDelay, then
+// after twice as long each time, maxRetries times in all; after that the
+// keeper waits for the next sound or silence to ask again. A sound server
+// restarting, or a device being switched, fails a call or two; one that
+// stays gone is not asked several times a second.
+const (
+	retryDelay = 500 * time.Millisecond
+	maxRetries = 4
+)
+
 // device is the output the keeper suspends and resumes: oto's context, which
 // deletes the PulseAudio stream on Suspend and stops the WASAPI client
 // (third_party/oto/LOCAL_CHANGES.md), or a fake
@@ -60,6 +70,10 @@ type keeper struct {
 	idleGen int
 	// running is set while the goroutine runs.
 	running bool
+	// retry is the timer that tries a failed Suspend or Resume again, and
+	// retries counts the tries made for what is asked now.
+	retry   stopper
+	retries int
 }
 
 // newKeeper keeps dev, which is suspended.
@@ -82,7 +96,7 @@ func (k *keeper) hold(delta int) {
 		k.stopIdle()
 		if !k.held {
 			k.held = true
-			k.kick()
+			k.ask()
 		}
 	case delta < 0:
 		k.stopIdle()
@@ -110,6 +124,18 @@ func (k *keeper) release(gen int) {
 	}
 	k.idle = nil
 	k.held = false
+	k.ask()
+}
+
+// ask wakes the goroutine for what is asked now, which is tried afresh:
+// the tries of a failed Suspend or Resume were for what was asked before.
+// k.mu is held.
+func (k *keeper) ask() {
+	if k.retry != nil {
+		k.retry.Stop()
+		k.retry = nil
+	}
+	k.retries = 0
 	k.kick()
 }
 
@@ -143,16 +169,34 @@ func (k *keeper) run() {
 			if want == applied {
 				break
 			}
-			// Errors are the output's, told by its Err to the next playback
-			// that opens; there is nothing to do with them here.
+			var err error
 			if want {
-				_ = k.dev.Resume()
+				err = k.dev.Resume()
 			} else {
-				_ = k.dev.Suspend()
+				err = k.dev.Suspend()
 			}
 			k.mu.Lock()
-			k.applied = want
+			if err == nil {
+				k.applied = want
+				k.mu.Unlock()
+				continue
+			}
+			// A failed call leaves the output as it was: it is not taken
+			// for done, or the keeper would hold a stream that is not
+			// there. It is tried again a while later, a few times, unless
+			// something else is asked meanwhile, which wakes the goroutine.
+			if k.held == want && k.retry == nil && k.retries < maxRetries {
+				delay := retryDelay << k.retries
+				k.retries++
+				k.retry = k.after(delay, func() {
+					k.mu.Lock()
+					defer k.mu.Unlock()
+					k.retry = nil
+					k.kick()
+				})
+			}
 			k.mu.Unlock()
+			break
 		}
 	}
 }

@@ -3,6 +3,7 @@
 package audio
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -19,18 +20,27 @@ import (
 type fakeDevice struct {
 	mu    sync.Mutex
 	calls []string
-	// panics makes the next Resume panic.
+	// panics makes the next Resume panic, and fails the next that many
+	// Resumes fail.
 	panics bool
+	fails  int
 }
 
 func (d *fakeDevice) Suspend() error { d.record("suspend"); return nil }
 func (d *fakeDevice) Resume() error {
 	d.mu.Lock()
-	panics := d.panics
+	panics, fails := d.panics, d.fails > 0
 	d.panics = false
+	if fails {
+		d.fails--
+	}
 	d.mu.Unlock()
 	if panics {
 		panic("the output failed")
+	}
+	if fails {
+		d.record("failed")
+		return errors.New("no sound server")
 	}
 	d.record("resume")
 	return nil
@@ -57,6 +67,7 @@ type fakeTimers struct {
 
 type fakeTimer struct {
 	mu      sync.Mutex
+	d       time.Duration
 	f       func()
 	stopped bool
 }
@@ -71,10 +82,10 @@ func (t *fakeTimer) Stop() bool {
 
 func (ts *fakeTimers) after(t *testing.T) func(time.Duration, func()) stopper {
 	return func(d time.Duration, f func()) stopper {
-		if d != idleRelease {
+		if d != idleRelease && (d < retryDelay || d > retryDelay<<(maxRetries-1)) {
 			t.Errorf("a timer of %v", d)
 		}
-		ft := &fakeTimer{f: f}
+		ft := &fakeTimer{d: d, f: f}
 		ts.mu.Lock()
 		ts.started = append(ts.started, ft)
 		ts.mu.Unlock()
@@ -216,9 +227,85 @@ func TestOutputKeeperOutlivesAPanic(t *testing.T) {
 	}
 }
 
-// The system's sound server sees the client's stream corked once nothing
-// has played for a while, and running again when something plays: what
-// Plasma's task manager shows its loudspeaker by.
+// A Resume that fails is not taken for done: it is tried again later, after
+// longer each time, until it succeeds, and a few times only; the next sound
+// tries again.
+func TestOutputRetriesAFailedResume(t *testing.T) {
+	k, dev, timers := newTestKeeper(t)
+	dev.fails = 2
+	k.hold(1)
+	waitFor(t, "a retry", func() bool { return timers.pending() == 1 })
+	if k.applied {
+		t.Fatal("a failed Resume taken for done")
+	}
+	if d := timers.next(); d != retryDelay {
+		t.Fatalf("first retry after %v", d)
+	}
+	timers.fire(false)
+	waitFor(t, "a second retry", func() bool { return timers.pending() == 1 })
+	if d := timers.next(); d != 2*retryDelay {
+		t.Fatalf("second retry after %v", d)
+	}
+	timers.fire(false)
+	settle(t, k)
+	if got := dev.log(); got != "failed failed resume" {
+		t.Fatalf("%q", got)
+	}
+
+	// A server that stays gone is asked maxRetries more times, then no more.
+	k, dev, timers = newTestKeeper(t)
+	dev.fails = 1 << 20
+	k.hold(1)
+	for i := range maxRetries {
+		waitFor(t, "a retry", func() bool { return timers.pending() == 1 })
+		if d := timers.next(); d != retryDelay<<i {
+			t.Fatalf("retry %d after %v", i+1, d)
+		}
+		timers.fire(false)
+	}
+	waitFor(t, "the last try", func() bool { return strings.Count(dev.log(), "failed") == maxRetries+1 })
+	time.Sleep(10 * time.Millisecond)
+	if timers.pending() != 0 || strings.Count(dev.log(), "failed") != maxRetries+1 {
+		t.Fatalf("tried on: %q, %d timers", dev.log(), timers.pending())
+	}
+	// The sound ends and the next starts: the output is tried again.
+	dev.mu.Lock()
+	dev.fails = 0
+	dev.mu.Unlock()
+	k.hold(-1)
+	timers.fire(false)
+	k.hold(1)
+	settle(t, k)
+	if !strings.HasSuffix(dev.log(), "failed resume") {
+		t.Fatalf("the next sound: %q", dev.log())
+	}
+}
+
+// next is how long the pending timer runs.
+func (ts *fakeTimers) next() time.Duration {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	for _, ft := range ts.started {
+		ft.mu.Lock()
+		stopped, d := ft.stopped, ft.d
+		ft.mu.Unlock()
+		if !stopped {
+			return d
+		}
+	}
+	return 0
+}
+
+// waitFor waits for what the keeper's goroutine does.
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no", what)
+		}
+	}
+}
+
 // The output's stream is deleted half a second after the sound ended, so
 // that the desktop sees the client play nothing, and a new one plays the
 // next sound.
