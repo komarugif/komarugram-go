@@ -5,6 +5,7 @@ package audiotag
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"strings"
 	"unicode/utf16"
@@ -117,6 +118,17 @@ func parseID3v2(tag []byte) Info {
 			info.Title = id3Text(data)
 		case "TPE1", "TP1":
 			info.Performer = id3Text(data)
+		case "USLT", "ULT":
+			if info.Lyrics == "" && len(data) > 4 && len(data) <= 128<<10 {
+				_, body, ok := cutText(data[0], data[4:])
+				if ok {
+					info.Lyrics = decodeText(data[0], body)
+				}
+			}
+		case "SYLT", "SLT":
+			if text := id3SyncedLyrics(data); text != "" {
+				info.Lyrics = text
+			}
 		case "APIC", "PIC":
 			picture, kind, ok := id3Picture(data, version == 2)
 			// The front cover is the one; any other does while there is none.
@@ -289,4 +301,27 @@ func trimNull(b []byte) []byte {
 		b = b[:i]
 	}
 	return bytes.TrimRight(b, " ")
+}
+
+// SYLT timestamps in milliseconds can be mapped to LRC without decoding audio.
+func id3SyncedLyrics(data []byte) string {
+	if len(data) < 7 || len(data) > 128<<10 || data[4] != 2 || data[5] != 1 {
+		return ""
+	}
+	_, rest, ok := cutText(data[0], data[6:])
+	var text strings.Builder
+	for ok && len(rest) > 0 {
+		var word []byte
+		word, rest, ok = cutText(data[0], rest)
+		if !ok || len(rest) < 4 {
+			return ""
+		}
+		ms := binary.BigEndian.Uint32(rest)
+		fmt.Fprintf(&text, "[%02d:%02d.%03d]%s\n", ms/60000, ms/1000%60, ms%1000, strings.TrimSpace(decodeText(data[0], word)))
+		if text.Len() > 128<<10 {
+			return ""
+		}
+		rest = rest[4:]
+	}
+	return text.String()
 }

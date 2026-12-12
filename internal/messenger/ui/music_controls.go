@@ -187,6 +187,9 @@ func (p *musicWindow) updateControls(gtx layout.Context) {
 		case key.NameEscape:
 			if p.speedsOpen {
 				p.speedsOpen = false
+			} else if p.lyrics.open {
+				p.lyrics.open = false
+				p.lyrics.reset()
 			} else if p.queuePanel.open {
 				p.queuePanel.back(gtx)
 			} else {
@@ -324,6 +327,12 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.speed.Layout(gtx, speedText(speed)) }),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.queuePanel.toggle.LayoutIconOnly(gtx, p.l.T("audio.queue"), iconQueue)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if p.lyrics.toggle == nil {
+				p.lyrics.toggle = button.Text()
+			}
+			return p.lyrics.toggle.LayoutIconOnly(gtx, p.l.T("lyrics.title"), iconLyrics)
 		}),
 		layout.Flexed(1, layout.Spacer{}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

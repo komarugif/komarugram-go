@@ -126,6 +126,16 @@
 "audio.repeat_off" = "Повтор выключен";
 "audio.repeat_all" = "Повтор очереди";
 "audio.repeat_one" = "Повтор трека";
+"lyrics.title" = "Текст песни";
+"lyrics.enable" = "Включить поиск";
+"lyrics.disable" = "Выключить поиск";
+"lyrics.consent" = "Искать текст на LRC.RED по названию песни и исполнителю?";
+"lyrics.missing" = "Текст для этой записи не найден.";
+"lyrics.offline" = "Нет сети. Текст этой записи ещё не сохранён.";
+"lyrics.limited" = "LRC.RED ограничил частоту запросов. Попробуйте позже.";
+"lyrics.unavailable" = "Текст песни временно недоступен.";
+"lyrics.versions" = "Версии";
+"lyrics.choose" = "Выберите запись";
 "audio.seek" = "Перемотка трека";
 "audio.window" = "Музыкальный проигрыватель";
 "audio.play" = "Слушать";

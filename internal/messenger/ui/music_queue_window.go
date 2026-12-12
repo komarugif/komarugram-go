@@ -132,6 +132,10 @@ func (p *musicWindow) updateQueue(gtx layout.Context) {
 	q.init()
 	if q.toggle.Clicked(gtx) {
 		q.open = !q.open
+		if q.open {
+			p.lyrics.open = false
+			p.lyrics.reset()
+		}
 		q.adding = false
 		q.chat = 0
 		q.cancelLoad()

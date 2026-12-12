@@ -21,6 +21,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 )
 
 // Reserve the slot before Host.Open. Build and Closed run on the child's
@@ -66,7 +67,7 @@ func (a *App) openMusicWindow() {
 	ownerChanged := a.window.Invalidate
 	opts := appwindow.Options{Title: l.T("audio.window"), Width: 400, Height: 540, Locale: a.Locale()}
 	a.openWindow(appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content {
-		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), musicControls: newMusicControls(), store: a.store, source: source, mode: a.themeMode}
+		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), musicControls: newMusicControls(), store: a.store, source: source, mode: a.themeMode, prefs: a.preferences}
 		p.stopMotion = watchAuxiliaryMotion(w, a.preferences)
 		p.unsubscribe = a.preferences.Subscribe(w.Invalidate)
 		r.window.Store(w)
@@ -87,6 +88,8 @@ type musicWindow struct {
 	cover                                 audioRow
 	compact                               layout.List
 	musicControls
+	lyrics     musicLyrics
+	prefs      *preferences.Store
 	orderError toast
 	queuePanel musicQueuePanel
 	store      model.Store
@@ -118,6 +121,7 @@ func (p *musicWindow) Update(gtx layout.Context) {
 		p.orderError.Show(mediaErrorText(err))
 	}
 	p.updateQueue(gtx)
+	p.updateLyrics(gtx)
 	p.updateControls(gtx)
 }
 
@@ -175,6 +179,14 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			if p.lyrics.open {
+				if p.lyrics.key != m.Key || p.lyrics.mediaID != m.Media.ID {
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, p.l.T("history.loading"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+					})
+				}
+				return p.layoutLyrics(gtx, state)
+			}
 			if p.queuePanel.open {
 				return p.layoutQueue(gtx)
 			}
@@ -223,6 +235,7 @@ func (p *musicWindow) SetSuspended(hidden bool) {
 }
 
 func (p *musicWindow) Close() {
+	p.lyrics.reset()
 	p.queuePanel.cancelLoad()
 	p.stopMotion()
 	p.unsubscribe()

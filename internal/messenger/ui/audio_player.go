@@ -50,8 +50,9 @@ import (
 // the rest downloads ahead. A format none of them takes opens in the
 // external player.
 type audioPlayer struct {
-	changed func(music bool) // Update the music window after a transport change.
-	mu      sync.Mutex
+	lyricsFile *audioFile
+	changed    func(music bool) // Update the music window after a transport change.
+	mu         sync.Mutex
 	// key is the message playing or loading; zero for none. msg is that
 	// message, page the one it was played from, which tells its failures
 	// and has the store, and list the chat, or the thread, it is shown in:
@@ -570,6 +571,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 		return err
 	}
 	v.loading, v.playback, v.source, v.release, v.samples = false, playback, source, release, samples
+	v.lyricsFile = f
 	v.stretch, v.video = stretch, video
 	playback.SetVolume(v.volume)
 	stretch.SetTempo(v.tempoLocked())
@@ -764,6 +766,7 @@ func (v *audioPlayer) stop() {
 }
 
 func (v *audioPlayer) stopLocked() {
+	v.lyricsFile = nil
 	if v.cancel != nil {
 		v.cancel()
 	}

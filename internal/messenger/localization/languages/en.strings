@@ -117,6 +117,16 @@
 "audio.repeat_off" = "Repeat off";
 "audio.repeat_all" = "Repeat queue";
 "audio.repeat_one" = "Repeat track";
+"lyrics.title" = "Lyrics";
+"lyrics.enable" = "Enable online lyrics";
+"lyrics.disable" = "Disable online lyrics";
+"lyrics.consent" = "Look up lyrics on LRC.RED using the song title and artist?";
+"lyrics.missing" = "No lyrics found for this recording.";
+"lyrics.offline" = "Offline. Lyrics for this recording are not cached.";
+"lyrics.limited" = "LRC.RED is limiting requests. Try again later.";
+"lyrics.unavailable" = "Lyrics are temporarily unavailable.";
+"lyrics.versions" = "Versions";
+"lyrics.choose" = "Choose a recording";
 "audio.seek" = "Seek in track";
 "audio.window" = "Music player";
 "audio.play" = "Play";

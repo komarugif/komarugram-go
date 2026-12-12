@@ -199,6 +199,8 @@ type Global struct {
 	// VoiceSpeed is the speed voice messages, and music long enough to be
 	// a podcast, play at: 0 for their own, as 1 is.
 	VoiceSpeed float64 `json:"voice_speed,omitempty"`
+	// OnlineLyrics permits title/artist lookups when the lyrics view is open.
+	OnlineLyrics bool `json:"online_lyrics,omitempty"`
 	// MusicSpeed is the tempo of songs shorter than the podcast threshold.
 	MusicSpeed float64 `json:"music_speed,omitempty"`
 	// AudioVolume is how loud voice messages and music play in the client,
@@ -1072,6 +1074,10 @@ func (s *Store) SetArticleZoom(percent int) error {
 
 func (s *Store) SetVoiceSpeed(value float64) error {
 	return s.change(func(g *Global) { g.VoiceSpeed = value })
+}
+
+func (s *Store) SetOnlineLyrics(value bool) error {
+	return s.change(func(g *Global) { g.OnlineLyrics = value })
 }
 
 func (s *Store) SetMusicSpeed(value float64) error {

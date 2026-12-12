@@ -13,6 +13,7 @@ package audiotag
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,7 @@ import (
 // Info is what a music file says of itself.
 type Info struct {
 	Duration  time.Duration
+	Lyrics    string
 	Title     string
 	Performer string
 	// Cover is the picture the tags hold, as its file's bytes: JPEG or
@@ -99,4 +101,21 @@ func Read(path string) (Info, error) {
 	info.Title = strings.TrimSpace(info.Title)
 	info.Performer = strings.TrimSpace(info.Performer)
 	return info, nil
+}
+
+// Lyrics reads a song's lyrics tags using the same metadata readers as Read.
+// The caller owns r and can limit or cancel its reads.
+func Lyrics(r io.ReaderAt, size int64, mime string) string {
+	var info Info
+	switch mime {
+	case "audio/mpeg", "audio/mp3", "audio/aac":
+		info = readID3(r, size)
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
+		info = readMP4(r, size)
+	case "audio/flac", "audio/x-flac":
+		info, _ = readFLAC(r, size)
+	case "audio/ogg", "audio/opus":
+		info, _ = readOgg(r, size)
+	}
+	return info.Lyrics
 }
