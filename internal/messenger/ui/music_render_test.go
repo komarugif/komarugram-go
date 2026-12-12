@@ -13,6 +13,7 @@ import (
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
+	"gio-mw/widget/scroll"
 	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
@@ -195,6 +196,10 @@ func TestRenderMusicPlayer(t *testing.T) {
 		w.visual.prefs.FadeMs, w.visual.prefs.OverlapMs = 2500, 6000
 		w.visual.prefs.ManualFadeMs, w.visual.prefs.ManualOverlapMs = 1000, 500
 		shot("settings-transitions", full)
+		// The sheet shows its switches; the rest is scrolled up to.
+		w.menu.list.Position = layout.Position{First: 6}
+		shot("settings-scrolled", full)
+		w.menu.list.Position = layout.Position{}
 		w.visual.prefs = prefs
 		shot("settings-compact", small)
 		w.menu.show("")
@@ -234,7 +239,7 @@ func TestRenderMusicPlayer(t *testing.T) {
 		}
 		frame(image.Pt(380, 680), time.Second)
 		frame(image.Pt(380, 680), time.Second)
-		w.lyrics = musicLyrics{open: true, key: m.Key, mediaID: m.Media.ID, active: -2, list: layout.List{Axis: layout.Vertical}, result: lyrics.Result{Song: lyrics.Parse("[00:00]Город засыпает\n[00:01]По рельсам скользит свет\n[00:04]Последний трамвай идёт домой")}}
+		w.lyrics = musicLyrics{open: true, key: m.Key, mediaID: m.Media.ID, active: -2, list: scroll.List{List: layout.List{Axis: layout.Vertical}, HideScrollbar: true}, result: lyrics.Result{Song: lyrics.Parse("[00:00]Город засыпает\n[00:01]По рельсам скользит свет\n[00:04]Последний трамвай идёт домой")}}
 		frame(image.Pt(380, 680), 0)
 		film("lyrics")
 		shot("lines", full)

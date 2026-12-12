@@ -12,6 +12,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/widget/button"
+	"gio-mw/widget/scroll"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -38,7 +39,7 @@ type musicQueuePanel struct {
 	open, adding                            bool
 	chat                                    int64
 	search                                  widget.Editor
-	list                                    layout.List
+	list                                    scroll.List
 	toggle, reverse                         surface
 	reversed                                bool
 	covers                                  map[string]*audioRow

@@ -16,6 +16,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/widget/scroll"
 	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -48,7 +49,7 @@ type musicLyrics struct {
 	reply                            <-chan lyrics.Result
 	result                           lyrics.Result
 	choices                          []lyrics.Recording
-	list                             layout.List
+	list                             scroll.List
 	active                           int
 	rows                             map[int]*lyricRow
 	toggle                           surface
@@ -78,7 +79,9 @@ func (l *musicLyrics) reset() {
 	l.choices = nil
 	l.rows = nil
 	l.active = -2
-	l.list = layout.List{Axis: layout.Vertical}
+	// Smooth on the wheel, as the app's lists are; the lyrics show no
+	// scrollbar over them.
+	l.list = scroll.List{List: layout.List{Axis: layout.Vertical}, HideScrollbar: true}
 	l.key = model.MessageKey{}
 	l.mediaID = ""
 }

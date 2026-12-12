@@ -15,6 +15,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/widget/scroll"
 	"gio-mw/widget/slider"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
@@ -71,7 +72,7 @@ type musicMenu struct {
 	collapse, more, heart surface
 	outside, inside       widget.Clickable
 	rows                  map[string]*surface
-	list                  layout.List
+	list                  scroll.List
 	progress              tabRow
 	fine                  widget.Float
 	pending               <-chan error
@@ -90,7 +91,7 @@ func (m *musicMenu) show(page string) {
 	}
 	m.switches = nil
 	m.rows = nil
-	m.list = layout.List{Axis: layout.Vertical}
+	m.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 }
 
 func (p *musicWindow) heart(gtx layout.Context, song model.Message) layout.Dimensions {
@@ -442,19 +443,38 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 		m.switches = map[string]*wdk.FloatTween{}
 	}
 	width, height := gtx.Dp(260), gtx.Dp(48)
+	// visible is how high the panel is, by its rows: all of them, but in
+	// the settings.
+	visible := 0
 	padding := gtx.Dp(8)
 	available := image.Pt(max(0, size.X-2*padding), max(0, size.Y-2*padding))
 	switch page {
 	case "settings":
 		width = gtx.Dp(400)
 		height = min(gtx.Dp(62), max(gtx.Dp(54), available.Y/max(1, len(rows))))
+		// The sheet shows its switches, and half the row after them, to
+		// tell that the rest scrolls up from under them: the sliders of
+		// the transitions and the line's fill.
+		switches := 0
+		for i, r := range rows {
+			if r.toggle {
+				switches = i + 1
+			}
+		}
+		if switches > 0 && switches < len(rows) {
+			height = min(gtx.Dp(62), max(gtx.Dp(54), available.Y*2/(2*switches+1)))
+			visible = switches*height + height/2
+		}
 	case "details":
 		width = gtx.Dp(320)
 		height = gtx.Dp(56)
 	case "speed":
 		width = gtx.Dp(220)
 	}
-	panel := image.Pt(min(width, available.X), min(len(rows)*height, available.Y))
+	if visible == 0 {
+		visible = len(rows) * height
+	}
+	panel := image.Pt(min(width, available.X), min(visible, available.Y))
 	if panel.X == 0 || panel.Y == 0 {
 		return
 	}
