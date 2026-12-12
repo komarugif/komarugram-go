@@ -8,6 +8,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -23,9 +24,7 @@ const (
 	marqueeGap   = 48 // dp
 	// marqueeFade is how wide the text fades out at an edge it is cut at:
 	// the right one, and the left one while it runs.
-	// marqueeSteps is how many strips draw the fade.
-	marqueeFade  = 16 // dp
-	marqueeSteps = 8
+	marqueeFade = 16 // dp
 )
 
 // marquee is a line of text that runs across its width when it does not fit
@@ -66,33 +65,26 @@ func (m *marquee) Layout(gtx layout.Context, txt string, style token.Typestyle, 
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	size := image.Pt(avail, dims.Size.Y)
-	text := func(area image.Rectangle, opacity float32) {
-		defer clip.Rect(area).Push(gtx.Ops).Pop()
-		if opacity < 1 {
-			defer paint.PushOpacity(gtx.Ops, opacity).Pop()
-		}
-		for _, left := range []int{-x, period - x} {
-			if left < area.Max.X && left+dims.Size.X > area.Min.X {
-				off := op.Offset(image.Pt(left, 0)).Push(gtx.Ops)
-				call.Add(gtx.Ops)
-				off.Pop()
-			}
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	// The text is drawn once into a layer, and the layer's edges are
+	// masked out with gradients of opacity.
+	layer := paint.PushOpacity(gtx.Ops, 1)
+	for _, left := range []int{-x, period - x} {
+		if left < size.X && left+dims.Size.X > 0 {
+			off := op.Offset(image.Pt(left, 0)).Push(gtx.Ops)
+			call.Add(gtx.Ops)
+			off.Pop()
 		}
 	}
-	// Gio has no mask of opacity: the edges fade in strips, each drawn a
-	// little fainter than the one inside it.
 	// The left edge fades as the text leaves its rest, and not once the
 	// next copy comes to it: as wide as the text has run, or has left to.
 	fade := min(gtx.Dp(marqueeFade), avail/4)
 	left := max(0, min(fade, x, period-x))
 	right := avail - fade
-	text(image.Rect(left, 0, right, size.Y), 1)
-	for i := range marqueeSteps {
-		opacity := 1 - (float32(i)+0.5)/marqueeSteps
-		if left > 0 {
-			text(image.Rect(left-left*(i+1)/marqueeSteps, 0, left-left*i/marqueeSteps, size.Y), opacity)
-		}
-		text(image.Rect(right+fade*i/marqueeSteps, 0, right+fade*(i+1)/marqueeSteps, size.Y), opacity)
-	}
+	mask := paint.PushMask(gtx.Ops)
+	maskFade(gtx.Ops, image.Rect(0, 0, left, size.Y), f32.Pt(0, 0), f32.Pt(float32(left), 0), 0, 1)
+	maskFade(gtx.Ops, image.Rect(right, 0, avail, size.Y), f32.Pt(float32(right), 0), f32.Pt(float32(avail), 0), 1, 0)
+	mask.Pop()
+	layer.Pop()
 	return layout.Dimensions{Size: size, Baseline: dims.Baseline}
 }
