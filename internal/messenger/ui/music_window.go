@@ -121,15 +121,18 @@ type musicWindow struct {
 	lyrics     musicLyrics
 	prefs      *preferences.Store
 	orderError toast
-	queuePanel musicQueuePanel
-	store      model.Store
-	source     model.ConversationStore
-	shown      model.MessageKey
-	closing    bool
-	mode       func() themeMode
-	theme      *token.Theme
-	fonts      uint64
-	dark       bool
+	// titleMarquee runs the title of the song across its line when it is
+	// too long for it.
+	titleMarquee marquee
+	queuePanel   musicQueuePanel
+	store        model.Store
+	source       model.ConversationStore
+	shown        model.MessageKey
+	closing      bool
+	mode         func() themeMode
+	theme        *token.Theme
+	fonts        uint64
+	dark         bool
 }
 
 // appwindow removes its own caption from the content constraints.
@@ -350,7 +353,10 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 								style = token.TypestyleTitleMediumEmphasized
 							}
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(func(gtx layout.Context) layout.Dimensions { return label(gtx, title, style, sc.Surface.OnColor, 1) }),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									// A title too long for the line runs across it.
+									return p.titleMarquee.Layout(gtx, title, style, sc.Surface.OnColor)
+								}),
 								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 									return label(gtx, artist, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
 								}))

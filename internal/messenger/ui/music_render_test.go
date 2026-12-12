@@ -199,6 +199,32 @@ func TestRenderMusicPlayer(t *testing.T) {
 		w.scrub.active, w.scrub.fraction = true, 0.71
 		shot("seek", full)
 		w.scrub.active = false
+		if dark {
+			// A title too long for its line rests, then runs across it, and
+			// its next copy follows it in.
+			title := m.Media.Title
+			m.Media.Title = "Очень длинное название трека, которое не помещается в строку"
+			size := image.Pt(380, 680)
+			strip := image.NewRGBA(image.Rect(0, 0, 5*size.X, size.Y))
+			for i, d := range []time.Duration{time.Second, 3 * time.Second, 7 * time.Second, 8 * time.Second, 4 * time.Second} {
+				frame(size, d)
+				im, err := renderSnapshot(gtx.Ops, size)
+				if err != nil {
+					t.Fatal(err)
+				}
+				draw.Draw(strip, image.Rectangle{Max: size}.Add(image.Pt(i*size.X, 0)), im, image.Point{}, draw.Src)
+			}
+			m.Media.Title = title
+			f, err := os.Create(filepath.Join(dir, "music-motion-marquee.png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = png.Encode(f, strip)
+			f.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 		frame(image.Pt(380, 680), time.Second)
 		frame(image.Pt(380, 680), time.Second)
 		w.lyrics = musicLyrics{open: true, key: m.Key, mediaID: m.Media.ID, active: -2, list: layout.List{Axis: layout.Vertical}, result: lyrics.Result{Song: lyrics.Parse("[00:00]Город засыпает\n[00:01]По рельсам скользит свет\n[00:04]Последний трамвай идёт домой")}}
