@@ -202,8 +202,12 @@ type App struct {
 	// openWindow is the host of the windows the viewer and articles open
 	// in; viewerWindows and articleWindows, their lists, which close with
 	// this window and when it locks.
-	openWindow     func(appwindow.Spec)
-	musicWindow    musicWindowSlot
+	openWindow func(appwindow.Spec)
+	// music is the account's player, and the window of its music, which
+	// outlive this window when the session keeps them (Services.Music);
+	// ownMusic says this window made its own, which closes with it.
+	music          *Music
+	ownMusic       bool
 	viewerWindows  viewerWindows
 	articleWindows articleWindows
 	settings       *settingsPage
@@ -276,6 +280,11 @@ type Services struct {
 	// PingProxy measures how long a proxy takes to answer; nil measures it
 	// for real, which a demo, that reaches nothing, does not.
 	PingProxy func(ctx context.Context, p *proxy.Proxy) (time.Duration, error)
+	// Music is the account's player, which goes on, with the window of
+	// its music, while no main window is open; the account's session keeps
+	// it, and closes it when the account stops. Without it the window has
+	// a player of its own, which stops when it closes.
+	Music *Music
 }
 
 // New creates the messenger UI.
@@ -789,6 +798,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.chats.openStories = func(p model.StoryPeer) { a.viewer.OpenStories(p.ID, p.Open) }
 		a.viewer = newMediaViewer(source, &a.images, w.Invalidate)
 		a.viewer.shortcuts = a.shortcutPrefs
+		a.music = services.Music
+		if a.music == nil {
+			a.music, a.ownMusic = NewMusic(nil), true
+		}
 		a.history = a.newChatPage(source, store, w)
 		downloader, _ := source.(model.Downloader)
 		a.downloads = newDownloadsPage(downloader, w.Invalidate)
@@ -883,9 +896,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		a.configureInfo(a.info, store)
 		a.configureInfo(a.profile.info, store)
+		a.music.attach(a)
 		if services.OpenWindow != nil {
 			a.openWindow = services.OpenWindow
-			a.history.audio.changed = a.musicWindow.changed
 			a.history.openMusic = a.openMusicWindow
 			a.viewer.popout = a.openViewerWindow
 			a.history.openArticle = a.openArticleWindow
@@ -904,6 +917,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	// One player for the window: what plays goes on in another chat, and
+	// in the comments; the account's, which goes on once it closes.
+	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
@@ -1053,7 +1069,14 @@ func (a *App) Close() {
 		a.settings.shortcuts.Close()
 	}
 	a.closeMiniApps()
-	a.musicWindow.close()
+	// What plays, and the music window, go on without this window when
+	// the account's session keeps them; a player of the window's own stops.
+	if a.music != nil {
+		a.music.detach(a)
+		if a.ownMusic {
+			a.music.Close()
+		}
+	}
 	a.viewerWindows.closeAll()
 	a.articleWindows.closeAll()
 	if a.history != nil {
@@ -2406,7 +2429,7 @@ func (a *App) SetMinimized(minimized bool) {
 		a.preferences.Global().LockOnMinimize {
 		a.windowLocked.Store(true)
 		a.window.SetTitle(a.catalog().T("app.title"))
-		a.musicWindow.close()
+		a.music.CloseWindow()
 		a.viewerWindows.closeAll()
 		a.articleWindows.closeAll()
 	}
@@ -2451,7 +2474,7 @@ func (a *App) checkWindowLock(gtx layout.Context) bool {
 		if !gtx.Now.Before(deadline) {
 			a.windowLocked.Store(true)
 			a.window.SetTitle(a.catalog().T("app.title"))
-			a.musicWindow.close()
+			a.music.CloseWindow()
 			a.viewerWindows.closeAll()
 			a.articleWindows.closeAll()
 			return true
@@ -2530,7 +2553,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.avatarSprite = a.avatarSprite
 	// The audio of the info's sections plays in the same player as the
 	// chat's, told in the chat's bar.
-	p.renderer.audio = a.history.audio
+	p.renderer.audio, p.renderer.sharedAudio = a.history.audio, true
 	// The files of the sections are selected, forwarded and deleted as
 	// the chat's messages are, and a file goes to its message.
 	p.renderer.chats = store.Chats

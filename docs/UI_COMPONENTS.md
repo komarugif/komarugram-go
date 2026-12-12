@@ -1110,8 +1110,16 @@ size-stability fixes remain in place.
   the file is the user's and is not removed. `program.LookPath` and
   `FindFlatpak` are the only searches for external programs:
   `-no-integrations` turns them off. Voice messages and music play in the
-  client (`audio_player.go`): `audioPlayer`, one per window, which its
-  chat pages share, so that what plays goes on in another chat; the bar
+  client (`audio_player.go`): `audioPlayer`, one per account, which the
+  chat pages of its window share, so that what plays goes on in another
+  chat. The account's session keeps it in a `Music` (`music_owner.go`,
+  `Services.Music`), with the slot of the music window, and each main
+  window attaches to it: closed to the tray, the window leaves what
+  plays and the music window going on, and the window opened again tells
+  it in its bar. What only the main window does (forwarding a song,
+  Save As, collapsing into the bar) opens it when it is not; closed by
+  the user with no main window, the music window stops what plays, as
+  Telegram Desktop's player does on close. The bar
   over the chat (`audio_bar.go`, `layoutAudioBar`) tells what plays, with
   play or pause, the speed of what changes its speed (`speedChanges`,
   `audio.Stretched`), the buttons of the track before and after

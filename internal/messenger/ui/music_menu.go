@@ -25,15 +25,20 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// The owner alone can open its forward picker and native Save As dialog.
+// The main window alone can open its forward picker and native Save As
+// dialog. With none open, it opens, and takes the action on its first
+// frame: see Music.request.
 type musicAction struct {
 	song    model.Message
 	forward bool
 }
 
 func (a *App) takeMusicAction(gtx layout.Context) {
-	request := a.musicWindow.action.Swap(nil)
-	if request == nil || a.history == nil {
+	if a.music == nil || a.history == nil {
+		return
+	}
+	request := a.music.window.action.Swap(nil)
+	if request == nil {
 		return
 	}
 	p, m := a.history, request.song
@@ -101,7 +106,11 @@ func (p *musicWindow) heart(gtx layout.Context, song model.Message) layout.Dimen
 // the result even if the playlist page or the player window has closed.
 func (p *musicWindow) toggleProfile(song model.Message) {
 	store, ok := p.source.(model.SavedMusicStore)
-	if !ok || p.profile == nil || p.menu.pending != nil || song.NoForwards || song.Sending || song.Deleted {
+	profile := p.profile
+	if p.music != nil {
+		profile = p.music.profileInfo()
+	}
+	if !ok || profile == nil || p.menu.pending != nil || song.NoForwards || song.Sending || song.Deleted {
 		return
 	}
 	remove := p.menu.saved
@@ -128,9 +137,9 @@ func (p *musicWindow) toggleProfile(song model.Message) {
 		})
 	}
 	if remove {
-		p.profile.changeMusic(func(ctx context.Context, s model.SavedMusicStore) error { return s.RemoveMusic(ctx, song) }, musicResult{removed: &song}, func(err error) { finish(model.Message{}, err) })
+		profile.changeMusic(func(ctx context.Context, s model.SavedMusicStore) error { return s.RemoveMusic(ctx, song) }, musicResult{removed: &song}, func(err error) { finish(model.Message{}, err) })
 	} else {
-		p.profile.saveProfileSong(song, p.store.Me().ID, finish)
+		profile.saveProfileSong(song, p.store.Me().ID, finish)
 	}
 }
 
@@ -154,6 +163,11 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 	if m.page == "" {
 		switch {
 		case m.collapse.Clicked(gtx):
+			// The player collapses into the main window's bar, which
+			// opens when it is not.
+			if p.music != nil && p.request != nil && p.music.showOwner() {
+				p.request.kept.Store(true)
+			}
 			p.w.PerformLater(system.ActionClose)
 		case m.more.Clicked(gtx):
 			m.show("more")
@@ -213,9 +227,8 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 		case "details", "settings":
 			m.show(id)
 		case "forward", "save":
-			if p.slot != nil {
-				p.slot.action.Store(&musicAction{song: song, forward: id == "forward"})
-				p.ownerChanged()
+			if p.music != nil {
+				p.music.request(&musicAction{song: song, forward: id == "forward"})
 			}
 			m.show("")
 		case "profile":

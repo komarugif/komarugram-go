@@ -33,6 +33,9 @@ type accountSession struct {
 	// chat for the next window to open.
 	app      atomic.Pointer[ui.App]
 	openChat atomic.Int64
+	// music is the account's player, which goes on, with the window of
+	// its music, while the account runs without a window.
+	music *ui.Music
 	// hold keeps the process running while the session does.
 	hold    func()
 	running atomic.Bool
@@ -42,12 +45,15 @@ type accountSession struct {
 
 // newSession returns a session of no account yet. changed is called with
 // the session whenever its store has read more.
-func newSession(hold func(), changed func(*accountSession)) *accountSession {
+func newSession(hold func(), changed func(*accountSession), openWindow func(*accountSession)) *accountSession {
 	s := &accountSession{hold: hold}
+	s.music = ui.NewMusic(func() { openWindow(s) })
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.id.Store("")
 	s.store = tgstore.New(func() { changed(s) })
 	s.stop = sync.OnceFunc(func() {
+		// What plays reads the store: it stops first.
+		s.music.Close()
 		s.cancel()
 		s.workers.Wait()
 		if err := s.store.Close(); err != nil {

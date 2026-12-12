@@ -54,7 +54,10 @@ type audioPlayer struct {
 	plainBar   atomic.Bool
 	lyricsFile *audioFile
 	changed    func(music bool) // Update the music window after a transport change.
-	mu         sync.Mutex
+	// redrawOwner redraws the main window attached to the player (Music),
+	// which may not be the one of the page what plays was played from.
+	redrawOwner func()
+	mu          sync.Mutex
 	// key is the message playing or loading; zero for none. msg is that
 	// message, page the one it was played from, which tells its failures
 	// and has the store, and list the chat, or the thread, it is shown in:
@@ -485,7 +488,7 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		if err != nil && ctx.Err() == nil {
 			v.fail(m, p, err)
 		}
-		p.invalidate()
+		v.redraw(p)
 	}()
 }
 
@@ -746,7 +749,7 @@ func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
 	if !external {
 		p.reportMedia(err)
 	}
-	p.invalidate()
+	v.redraw(p)
 }
 
 // pause pauses what plays, as a video that starts in the viewer does.

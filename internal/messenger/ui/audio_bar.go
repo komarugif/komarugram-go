@@ -176,7 +176,7 @@ func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 		}
 		v.mu.Unlock()
 	}
-	page.invalidate()
+	v.redraw(page)
 }
 
 // nextAudio is the message after m among messages that is of m's kind,

@@ -342,7 +342,7 @@ func (v *audioPlayer) musicStepLocked(delta int, natural bool) {
 	} else {
 		v.startLocked(page, v.list, next, nil, -1, v.key)
 	}
-	page.invalidate()
+	v.redraw(page)
 }
 
 func (v *audioPlayer) queueView() (*musicQueue, []model.Message, bool, musicRepeat) {

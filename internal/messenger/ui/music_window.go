@@ -40,6 +40,9 @@ type musicWindowSlot struct {
 }
 type musicWindowRequest struct {
 	window atomic.Pointer[appwindow.Window]
+	// kept says the window is closed with what plays going on: as the
+	// account locks, or as it collapses into the main window.
+	kept atomic.Bool
 }
 
 func (s *musicWindowSlot) changed(music bool) {
@@ -56,14 +59,19 @@ func (s *musicWindowSlot) changed(music bool) {
 
 func (s *musicWindowSlot) close() {
 	if r := s.current.Swap(nil); r != nil {
+		r.kept.Store(true)
 		if w := r.window.Load(); w != nil {
 			w.PerformLater(system.ActionClose)
 		}
 	}
 }
 
+// openMusicWindow opens the window of the account's music, or raises it.
+// It lives on its own: it needs nothing of this window, which may close
+// first; see Music.
 func (a *App) openMusicWindow() {
-	slot := &a.musicWindow
+	music := a.music
+	slot := &music.window
 	if r := slot.current.Load(); r != nil {
 		if w := r.window.Load(); w != nil {
 			w.PerformLater(system.ActionRaise)
@@ -72,16 +80,14 @@ func (a *App) openMusicWindow() {
 	}
 	r := new(musicWindowRequest)
 	slot.current.Store(r)
-	l, player, source := a.catalog(), a.history.audio, a.history.source
-	ownerChanged := a.window.Invalidate
-	profile := a.profile.info
+	l, source, store, prefs := a.catalog(), a.history.source, a.store, a.preferences
+	mode := func() themeMode { return themeMode(prefs.Global().Theme) }
 	opts := appwindow.Options{Title: l.T("audio.window"), Width: musicInitialWidth, Height: musicInitialHeight, Locale: a.Locale()}
 	a.openWindow(appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content {
-		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), store: a.store, source: source, mode: a.themeMode, prefs: a.preferences}
-		p.slot = slot
-		p.profile = profile
-		p.stopMotion = watchAuxiliaryMotion(w, a.preferences)
-		p.unsubscribe = a.preferences.Subscribe(w.Invalidate)
+		p := &musicWindow{w: w, player: music.player, ownerChanged: music.ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), store: store, source: source, mode: mode, prefs: prefs}
+		p.music, p.request = music, r
+		p.stopMotion = watchAuxiliaryMotion(w, prefs)
+		p.unsubscribe = prefs.Subscribe(w.Invalidate)
 		r.window.Store(w)
 		if slot.current.Load() != r {
 			w.PerformLater(system.ActionClose)
@@ -91,8 +97,12 @@ func (a *App) openMusicWindow() {
 }
 
 type musicWindow struct {
-	caption      int
-	slot         *musicWindowSlot
+	caption int
+	// music is the account's player the window is of, and request the
+	// window's place in its slot; nil in tests that draw the window alone.
+	music   *Music
+	request *musicWindowRequest
+	// profile saves to the account's playlist where there is no music.
 	profile      *chatInfo
 	visual       musicVisuals
 	menu         musicMenu
@@ -450,7 +460,17 @@ func (p *musicWindow) SetSuspended(hidden bool) {
 	}
 }
 
+// Close closes the window. Closed by the user with no main window to go on
+// in, it ends what plays, as Telegram Desktop's player does when it is
+// closed (Instance::stopAndClose): nothing would be left to stop it with.
+// Collapsed, or closed as the account locks, it leaves what plays alone.
 func (p *musicWindow) Close() {
+	if p.music != nil && p.request != nil {
+		p.music.window.current.CompareAndSwap(p.request, nil)
+		if !p.request.kept.Load() && !p.music.attached() {
+			p.player.stop()
+		}
+	}
 	p.meter(false)
 	p.lyrics.reset()
 	p.queuePanel.cancelLoad()

@@ -257,7 +257,7 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 	if opened.Load() != 1 {
 		t.Fatalf("opened the output %d times", opened.Load())
 	}
-	a.musicWindow.close()
+	a.music.CloseWindow()
 	reopened.Close()
 	specs[1].Closed()
 }
