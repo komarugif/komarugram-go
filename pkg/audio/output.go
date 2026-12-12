@@ -15,7 +15,7 @@ import (
 // media/audio/media_audio_track.cpp). Soon enough that the desktop sees the
 // client stop playing at once, long enough that the next track of a queue,
 // the next voice message in a row, or a seek that pauses for a moment do not
-// cork and uncork the stream.
+// close and open the stream.
 //
 // A desktop tells whether an application plays sound by its streams: Plasma's
 // task manager shows its loudspeaker over an application while any of the
@@ -24,7 +24,8 @@ import (
 const idleRelease = 500 * time.Millisecond
 
 // device is the output the keeper suspends and resumes: oto's context, which
-// corks the stream on Suspend (third_party/oto/LOCAL_CHANGES.md), or a fake
+// deletes the PulseAudio stream on Suspend and stops the WASAPI client
+// (third_party/oto/LOCAL_CHANGES.md), or a fake
 // in the tests.
 type device interface {
 	Suspend() error

@@ -5,7 +5,7 @@
 // on Haiku, the Media Kit, with a patch of oto (docs/PLATFORMS.md).
 //
 // The output is opened once, the first time something plays, and let go of
-// half a second after nothing does: the stream is corked then (stopped, on
+// half a second after nothing does: the stream is deleted then (stopped, on
 // Windows and macOS), so that the desktop sees an idle client play no sound
 // (output.go).
 package audio

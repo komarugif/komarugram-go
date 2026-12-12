@@ -219,7 +219,10 @@ func TestOutputKeeperOutlivesAPanic(t *testing.T) {
 // The system's sound server sees the client's stream corked once nothing
 // has played for a while, and running again when something plays: what
 // Plasma's task manager shows its loudspeaker by.
-func TestOutputCorksTheStreamWhenIdle(t *testing.T) {
+// The output's stream is deleted half a second after the sound ended, so
+// that the desktop sees the client play nothing, and a new one plays the
+// next sound.
+func TestOutputLetsGoOfTheStreamWhenIdle(t *testing.T) {
 	testenv.Integration(t, "asks PulseAudio for the client's streams")
 	if runtime.GOOS != "linux" {
 		t.Skip("PulseAudio or PipeWire only")
@@ -249,10 +252,67 @@ func TestOutputCorksTheStreamWhenIdle(t *testing.T) {
 		t.Fatalf("corked %q, want %q", got, want)
 	}
 	corked("no")
-	// The sound ends, and half a second later the stream is corked.
-	corked("yes")
+	// The sound ends, and half a second later the stream is gone.
+	corked("")
 	p.Resume()
 	corked("no")
+}
+
+// The output plays at its rate after it was let go of and held again many
+// times: the PulseAudio stream once resumed with Stop and Start, and the
+// client then sent the server many times what it played, which skipped
+// through the sound as if played fast.
+func TestOutputKeepsItsRateOverIdles(t *testing.T) {
+	testenv.Integration(t, "plays on the system's sound output for seconds")
+	if _, err := open(); err != nil {
+		t.Skip("no sound output:", err)
+	}
+	src := &countingSource{}
+	p, err := Play(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	p.SetVolume(0)
+	for range 8 {
+		p.Pause()
+		time.Sleep(idleRelease + 200*time.Millisecond)
+		p.Resume()
+		time.Sleep(300 * time.Millisecond)
+	}
+	from, start := src.Position(), time.Now()
+	time.Sleep(1500 * time.Millisecond)
+	rate := float64(src.Position()-from) / time.Since(start).Seconds() / Rate
+	if rate < 0.7 || rate > 1.4 {
+		t.Fatalf("the sound plays at %.2f times its rate after idles", rate)
+	}
+}
+
+// countingSource is endless silence that counts the frames read of it.
+type countingSource struct {
+	mu  sync.Mutex
+	pos int64
+}
+
+func (s *countingSource) Read(pcm []Frame) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(pcm)
+	s.pos += int64(len(pcm))
+	return len(pcm), nil
+}
+
+func (s *countingSource) SeekSample(pos int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pos = pos
+	return nil
+}
+
+func (s *countingSource) Position() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pos
 }
 
 // streamCorked is what pactl says of the corking of this process's stream:

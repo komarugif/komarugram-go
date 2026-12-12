@@ -27,15 +27,30 @@ Suspend lets go of the stream, as the AudioQueue driver of macOS already
 did (`AudioQueuePause`), and `pkg/audio` suspends the output half a second
 after the last sound, as Telegram Desktop closes its device.
 
-- `driver_pulseaudio_unix.go`: Suspend corks the stream
-  (`PlaybackStream.Pause`, which shows as `Corked: yes` in
-  `pactl list sink-inputs`); Resume flushes what the server held from before
-  and starts the stream again (`Stop` then `Start`, which waits for the
-  server to play it, about the stream's latency). While suspended, the read
-  callback puts out silence and takes nothing of the players, instead of
-  waiting for Resume: waiting there blocks `jfreymuth/pulse`'s dispatch of
-  replies on the stream's next request, the cork's reply among them.
-  Calls are serialized by `ctl`.
+- `driver_pulseaudio_unix.go`: Suspend deletes the playback stream, and
+  Resume makes a new one and starts it (`Start` waits for the server to
+  play it, about the stream's latency), as Telegram Desktop closes its
+  device; `pactl list sink-inputs` shows no stream of the process while
+  suspended. Calls are serialized by `ctl`. Each stream's reader carries
+  its generation (`gen`): a deleted stream's reader, which may still be
+  filling a request of before, ends (`pulse.EndOfData`) instead of taking
+  what the players have from the new one.
+
+  `jfreymuth/pulse`'s `PlaybackStream` cannot be corked and uncorked, and
+  the first version of this change, which tried, broke playback:
+  - Its reader drops what the server asks for while the stream is paused
+    or stopped, and the server does not ask for it again: a stream paused
+    (`Pause`) and resumed (`Resume`) starves.
+  - An uncork, by `Resume` or asked of the server directly, gets a
+    `Started` from the server that only `Start` receives: the client's
+    dispatch blocks on it for good, and with it every reply.
+  - `Stop` then `Start` does resume, but `Start` asks for a buffer of its
+    own besides the one the server asks for after its flush, and after a
+    few rounds the client sent the server many times what it played: the
+    sound skipped through, as if played several times fast (up to 24
+    times, measured on the frames read). `pkg/audio`'s
+    `TestOutputKeepsItsRateOverIdles` plays through rounds of it.
+  A new stream starts the count of requests afresh.
 - `driver_wasapi_windows.go`: Suspend stops the client and drops what it
   holds (`IAudioClient::Stop`, `Reset`), so that the session is inactive for
   the system; Resume starts it (`AUDCLNT_E_NOT_STOPPED`, from a client made

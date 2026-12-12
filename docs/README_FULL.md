@@ -1080,20 +1080,26 @@ bug, a failed test or a wrong first guess at least once.
   `pkg/audio` called as soon as nothing played, only stopped feeding the
   stream: `pactl list sink-inputs` showed it `Corked: no` for good. oto has
   no way to cork or close its stream, and makes one context a process, so
-  `third_party/oto` corks the stream on Suspend and flushes and starts it on
+  `third_party/oto` deletes the stream on Suspend and makes a new one on
   Resume, and stops the client on WASAPI (`third_party/oto/LOCAL_CHANGES.md`).
+  Corking it does not do: `jfreymuth/pulse`'s stream drops the server's
+  requests while paused and blocks its dispatch on the `Started` of an
+  uncork, and resuming it with `Stop` and `Start` over-asked, so that
+  after a few pauses tracks played as if fast (`LOCAL_CHANGES.md` has the
+  three ways it broke).
   `pkg/audio` suspends the output 500 ms after the last sound stopped
   (`idleRelease`, `pkg/audio/output.go`), as Telegram Desktop closes its
   OpenAL device after 500 ms of silence (`kDetachDeviceTimeout`,
   `media/audio/media_audio_track.cpp`): soon for the desktop, and long
   enough that the next track, the next voice message or a seek does not
-  cork and uncork the stream. Resuming waits for the server to play the
+  close and open the stream. Resuming waits for the server to play the
   stream, about its latency, so a goroutine of `pkg/audio`'s does it, and
   the window never waits for it; nothing of the sound is lost meanwhile, as
   the output takes nothing of the players while suspended. ALSA, the
   fallback when no sound server answers, still only stops feeding the
-  device; macOS paused its AudioQueue already. `TestOutputCorksTheStreamWhenIdle`
-  asks `pactl` for the test's own stream.
+  device; macOS paused its AudioQueue already. `TestOutputLetsGoOfTheStreamWhenIdle`
+  asks `pactl` for the test's own stream, and `TestOutputKeepsItsRateOverIdles`
+  that the sound plays at its rate after many idles.
 
 **SQLite**
 
