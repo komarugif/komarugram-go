@@ -15,7 +15,6 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
@@ -48,9 +47,15 @@ func (a *App) takeMusicAction(gtx layout.Context) {
 }
 
 type musicMenu struct {
-	reveal                wdk.FloatTween
+	// panel opens and closes the menu as the window's other menus do.
+	// drawn is the page it shows, kept while it closes after page is
+	// cleared.
+	panel contextMenu
+	// sheet slides the settings up from below and fades them in, and
+	// back the same way: its value is the motion's linear progress.
+	sheet                 wdk.FloatTween
 	switches              map[string]*wdk.FloatTween
-	page                  string
+	page, drawn           string
 	collapse, more, heart surface
 	outside, inside       widget.Clickable
 	rows                  map[string]*surface
@@ -61,9 +66,13 @@ type musicMenu struct {
 	saved                 bool
 }
 
+// show opens page, or closes the menu for "". A closing menu keeps its
+// rows and scroll position to draw them while it animates out.
 func (m *musicMenu) show(page string) {
 	m.page = page
-	m.reveal = wdk.FloatTween{Duration: token.DurationMedium2}
+	if page == "" {
+		return
+	}
 	m.switches = nil
 	m.rows = nil
 	m.list = layout.List{Axis: layout.Vertical}
@@ -249,13 +258,13 @@ type musicMenuRow struct {
 	toggle, on       bool
 }
 
-func (p *musicWindow) menuRows(gtx layout.Context, song model.Message, state audioState, speed float64) []musicMenuRow {
+func (p *musicWindow) menuRows(gtx layout.Context, page string, song model.Message, state audioState, speed float64) []musicMenuRow {
 	l, m := p.l, &p.menu
 	var rows []musicMenuRow
 	action := func(id, k string, icon wdk.IconWidget) {
 		rows = append(rows, musicMenuRow{id: id, title: l.T(k), icon: icon})
 	}
-	switch m.page {
+	switch page {
 	case "more":
 		if !song.NoForwards && !song.Sending && !song.Deleted {
 			_, forward := p.source.(model.MessageForwarder)
@@ -352,27 +361,51 @@ func (p *musicWindow) menuRows(gtx layout.Context, song model.Message, state aud
 
 func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state audioState, speed float64, anchors image.Rectangle) {
 	m := &p.menu
-	if m.page == "" {
+	open := m.page != ""
+	if open && m.page != m.drawn {
+		// Another page opens afresh from its own button.
+		m.panel = contextMenu{}
+		m.sheet = wdk.FloatTween{Duration: token.DurationMedium2, Easing: &token.EasingLinear}
+		m.sheet.AnimateFor(gtx, wdk.AnimationMenu, 0)
+		m.drawn = m.page
+	}
+	page := m.drawn
+	if page == "" {
+		return
+	}
+	var visibility float32
+	if page == "settings" {
+		// Eased after the linear progress, closing plays the opening
+		// backwards.
+		visibility = float32(token.EasingStandard.Ease(float64(m.sheet.AnimateFor(gtx, wdk.AnimationMenu, boolAmount(open)))))
+	} else {
+		visibility = m.panel.animate(gtx, open)
+	}
+	if visibility == 0 && !open {
+		m.drawn = ""
 		return
 	}
 	sc := scheme(gtx)
 	size := gtx.Constraints.Max
-	fillRect(gtx, token.MatColor{A: 98}, size)
-	m.outside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
-	rows := p.menuRows(gtx, song, state, speed)
+	// The player dims under the menu, fading with it.
+	fillRect(gtx, token.MatColor{A: uint8(math.Round(98 * float64(visibility)))}, size)
+	if open {
+		m.outside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+	}
+	rows := p.menuRows(gtx, page, song, state, speed)
 	if m.rows == nil {
 		m.rows = map[string]*surface{}
-		m.switches = map[string]*wdk.FloatTween{}
-		m.reveal.AnimateFor(gtx, wdk.AnimationMenu, 0)
 	}
-	amount := m.reveal.AnimateFor(gtx, wdk.AnimationMenu, 1)
+	if m.switches == nil {
+		m.switches = map[string]*wdk.FloatTween{}
+	}
 	width, height := gtx.Dp(260), gtx.Dp(48)
 	padding := gtx.Dp(8)
 	available := image.Pt(max(0, size.X-2*padding), max(0, size.Y-2*padding))
-	switch m.page {
+	switch page {
 	case "settings":
 		width = gtx.Dp(400)
-		height = min(gtx.Dp(62), max(gtx.Dp(54), available.Y/len(rows)))
+		height = min(gtx.Dp(62), max(gtx.Dp(54), available.Y/max(1, len(rows))))
 	case "details":
 		width = gtx.Dp(320)
 		height = gtx.Dp(56)
@@ -383,131 +416,138 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 	if panel.X == 0 || panel.Y == 0 {
 		return
 	}
-	// Align overflow and its details below the right button. Speed opens
-	// above the left button. Settings remains a centered bottom sheet.
+	// Align overflow and its details below the right button, opening from
+	// its corner. Speed opens above the left button. Settings remains a
+	// centered bottom sheet.
 	at := image.Pt(anchors.Max.X-panel.X, anchors.Min.Y+gtx.Dp(4))
-	switch m.page {
+	corner := menuFromTopRight
+	switch page {
 	case "speed":
 		at = image.Pt(anchors.Min.X, anchors.Max.Y-gtx.Dp(4)-panel.Y)
+		corner = menuFromBottomLeft
 	case "settings":
 		at = image.Pt((size.X-panel.X)/2, size.Y-padding-panel.Y)
 	}
 	at.X = max(padding, min(at.X, size.X-padding-panel.X))
 	at.Y = max(padding, min(at.Y, size.Y-padding-panel.Y))
-	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
-		return exact(gtx, panel, func(gtx layout.Context) layout.Dimensions {
-			shift := -gtx.Dp(12)
-			if m.page == "settings" {
-				shift = gtx.Dp(72)
-			} else if m.page == "speed" {
-				shift = gtx.Dp(16)
+	radius := gtx.Dp(18)
+	content := func(gtx layout.Context) layout.Dimensions {
+		panel := gtx.Constraints.Max
+		defer clip.UniformRRect(image.Rectangle{Max: panel}, radius).Push(gtx.Ops).Pop()
+		base := sc.SurfaceContainer
+		if page == "settings" {
+			base = sc.Surface.Color
+		}
+		fillRect(gtx, base, panel)
+		m.inside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: panel} })
+		return m.list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
+			row := rows[i]
+			size := image.Pt(panel.X, height)
+			gtx.Constraints = layout.Exact(size)
+			if page == "settings" && row.toggle {
+				inset := gtx.Dp(8)
+				background := image.Pt(max(0, size.X-inset*2), size.Y-gtx.Dp(2))
+				offset(gtx, image.Pt(inset, 0), func(gtx layout.Context) layout.Dimensions {
+					fillRounded(gtx, sc.SurfaceContainer, background, gtx.Dp(14))
+					return layout.Dimensions{}
+				})
 			}
-			defer op.Offset(image.Pt(0, int(float32(shift)*(1-amount)))).Push(gtx.Ops).Pop()
-			defer paint.PushOpacity(gtx.Ops, amount).Pop()
-			defer clip.UniformRRect(image.Rectangle{Max: panel}, gtx.Dp(18)).Push(gtx.Ops).Pop()
-			base := sc.SurfaceContainer
-			if m.page == "settings" {
-				base = sc.Surface.Color
+			switch row.id {
+			case "line":
+				titles := []string{p.l.T("player.off"), p.l.T("player.horizontal"), p.l.T("player.vertical")}
+				active := max(0, slices.Index(lineModes, p.visual.prefs.LineProgress))
+				if size.X >= gtx.Dp(350) {
+					return m.progress.Layout(gtx, titles, active)
+				}
+				m.progress.titles = titles
+				return m.progress.LayoutWith(gtx, len(titles), active, func(gtx layout.Context, i int, col token.MatColor) layout.Dimensions {
+					return centeredLabel(gtx, titles[i], token.TypestyleLabelMedium, col, 2)
+				})
+			case "fine":
+				if !m.fine.Dragging() {
+					m.fine.Value = float32((speed - 0.5) / 1.5)
+				}
+				fillRect(gtx, sc.PrimaryContainer.Color, image.Pt(int(float32(size.X)*m.fine.Value), size.Y))
+				value := math.Round((0.5+1.5*float64(m.fine.Value))*20) / 20
+				layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, speedText(value), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+				})
+				return m.fine.Layout(gtx, layout.Horizontal, 0)
 			}
-			fillRect(gtx, base, panel)
-			m.inside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: panel} })
-			return m.list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
-				row := rows[i]
-				size := image.Pt(panel.X, height)
-				gtx.Constraints = layout.Exact(size)
-				if m.page == "settings" && row.toggle {
-					inset := gtx.Dp(8)
-					background := image.Pt(max(0, size.X-inset*2), size.Y-gtx.Dp(2))
-					offset(gtx, image.Pt(inset, 0), func(gtx layout.Context) layout.Dimensions {
-						fillRounded(gtx, sc.SurfaceContainer, background, gtx.Dp(14))
-						return layout.Dimensions{}
-					})
-				}
-				switch row.id {
-				case "line":
-					titles := []string{p.l.T("player.off"), p.l.T("player.horizontal"), p.l.T("player.vertical")}
-					active := max(0, slices.Index(lineModes, p.visual.prefs.LineProgress))
-					if size.X >= gtx.Dp(350) {
-						return m.progress.Layout(gtx, titles, active)
-					}
-					m.progress.titles = titles
-					return m.progress.LayoutWith(gtx, len(titles), active, func(gtx layout.Context, i int, col token.MatColor) layout.Dimensions {
-						return centeredLabel(gtx, titles[i], token.TypestyleLabelMedium, col, 2)
-					})
-				case "fine":
-					if !m.fine.Dragging() {
-						m.fine.Value = float32((speed - 0.5) / 1.5)
-					}
-					fillRect(gtx, sc.PrimaryContainer.Color, image.Pt(int(float32(size.X)*m.fine.Value), size.Y))
-					value := math.Round((0.5+1.5*float64(m.fine.Value))*20) / 20
-					layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, speedText(value), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
-					})
-					return m.fine.Layout(gtx, layout.Horizontal, 0)
-				}
-				content := func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if row.icon == nil {
-									return layout.Dimensions{}
-								}
-								return layout.Inset{Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									d := gtx.Dp(22)
-									return exact(gtx, image.Pt(d, d), func(gtx layout.Context) layout.Dimensions { return row.icon(gtx, sc.Primary.Color) })
-								})
-							}),
-							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								gtx.Constraints.Min.Y = 0
-								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										style := token.TypestyleBodyLarge
-										if row.id == "back" && m.page == "settings" {
-											style = token.TypestyleTitleLargeEmphasized
-										}
-										return label(gtx, row.title, style, sc.Surface.OnColor, 1)
-									}),
-									layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-										if row.value == "" {
-											return layout.Dimensions{}
-										}
-										return label(gtx, row.value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
-									}))
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								if !row.toggle {
-									return layout.Dimensions{}
-								}
-								slide := m.switches[row.id]
-								if slide == nil {
-									slide = &wdk.FloatTween{}
-									m.switches[row.id] = slide
-								}
-								t := slide.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolAmount(row.on))
-								bg := token.LerpColor(sc.OutlineVariant, sc.Primary.Color, t)
-								fg := token.LerpColor(sc.Surface.Color, sc.Primary.OnColor, t)
-								x := gtx.Dp(unit.Dp(3 + 18*t))
-								track := image.Pt(gtx.Dp(44), gtx.Dp(26))
-								fillRounded(gtx, bg, track, track.Y/2)
-								offset(gtx, image.Pt(x, gtx.Dp(3)), func(gtx layout.Context) layout.Dimensions {
-									d := gtx.Dp(20)
-									fillRounded(gtx, fg, image.Pt(d, d), d/2)
-									return layout.Dimensions{}
-								})
-								return layout.Dimensions{Size: track}
-							}))
-					})
-				}
-				if row.id == "" {
-					return content(gtx)
-				}
-				b := m.rows[row.id]
-				if b == nil {
-					b = new(surface)
-					m.rows[row.id] = b
-				}
-				return b.Layout(gtx, size, surfaceStyle{button: row.title, content: sc.Surface.OnColor}, content)
-			})
+			content := func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if row.icon == nil {
+								return layout.Dimensions{}
+							}
+							return layout.Inset{Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								d := gtx.Dp(22)
+								return exact(gtx, image.Pt(d, d), func(gtx layout.Context) layout.Dimensions { return row.icon(gtx, sc.Primary.Color) })
+							})
+						}),
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							gtx.Constraints.Min.Y = 0
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									style := token.TypestyleBodyLarge
+									if row.id == "back" && page == "settings" {
+										style = token.TypestyleTitleLargeEmphasized
+									}
+									return label(gtx, row.title, style, sc.Surface.OnColor, 1)
+								}),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									if row.value == "" {
+										return layout.Dimensions{}
+									}
+									return label(gtx, row.value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+								}))
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !row.toggle {
+								return layout.Dimensions{}
+							}
+							slide := m.switches[row.id]
+							if slide == nil {
+								slide = &wdk.FloatTween{}
+								m.switches[row.id] = slide
+							}
+							t := slide.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolAmount(row.on))
+							bg := token.LerpColor(sc.OutlineVariant, sc.Primary.Color, t)
+							fg := token.LerpColor(sc.Surface.Color, sc.Primary.OnColor, t)
+							x := gtx.Dp(unit.Dp(3 + 18*t))
+							track := image.Pt(gtx.Dp(44), gtx.Dp(26))
+							fillRounded(gtx, bg, track, track.Y/2)
+							offset(gtx, image.Pt(x, gtx.Dp(3)), func(gtx layout.Context) layout.Dimensions {
+								d := gtx.Dp(20)
+								fillRounded(gtx, fg, image.Pt(d, d), d/2)
+								return layout.Dimensions{}
+							})
+							return layout.Dimensions{Size: track}
+						}))
+				})
+			}
+			if row.id == "" {
+				return content(gtx)
+			}
+			b := m.rows[row.id]
+			if b == nil {
+				b = new(surface)
+				m.rows[row.id] = b
+			}
+			return b.Layout(gtx, size, surfaceStyle{button: row.title, content: sc.Surface.OnColor}, content)
 		})
+	}
+	if page != "settings" {
+		m.panel.Layout(gtx, open, image.Rectangle{Min: at, Max: at.Add(panel)}, corner, radius, content)
+		return
+	}
+	if !open {
+		// A closing sheet takes no input.
+		gtx = gtx.Disabled()
+	}
+	offset(gtx, at.Add(image.Pt(0, int(float32(gtx.Dp(72))*(1-visibility)))), func(gtx layout.Context) layout.Dimensions {
+		defer paint.PushOpacity(gtx.Ops, visibility).Pop()
+		return exact(gtx, panel, content)
 	})
 }

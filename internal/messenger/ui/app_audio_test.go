@@ -210,7 +210,7 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 	for _, delta := range []image.Point{{}, {X: 1}, {Y: 1}, {X: -30, Y: -80}, {X: 100, Y: 100}, {}} {
 		gtx.Constraints = layout.Exact(initialSize.Add(delta).Sub(image.Pt(0, child.caption)))
 		visible := false
-		for _, row := range child.menuRows(gtx, m, initial, 1) {
+		for _, row := range child.menuRows(gtx, child.menu.page, m, initial, 1) {
 			if row.id == "compact" {
 				visible = true
 			}
