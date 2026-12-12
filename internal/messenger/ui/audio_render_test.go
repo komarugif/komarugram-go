@@ -240,4 +240,23 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 	if err := png.Encode(f, film); err != nil {
 		t.Fatal(err)
 	}
+	// A track under the pointer: its cover and handle keep off the edges
+	// of its highlight. The hover is seen in the frame after the move,
+	// and its layer fades in over the frames after that.
+	hoverLabel(t, &router, "Рассвет над Байкалом")
+	for range 3 {
+		frame(time.Second, -1)
+	}
+	img, err := renderSnapshot(ops, size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hover, err := os.Create(filepath.Join(dir, "music-queue-hover.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hover.Close()
+	if err := png.Encode(hover, img.SubImage(image.Rect(0, 0, size.X, 290))); err != nil {
+		t.Fatal(err)
+	}
 }
