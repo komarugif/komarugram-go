@@ -20,7 +20,7 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [go-faster/errors](https://github.com/go-faster/errors), [go-faster/xor](https://github.com/go-faster/xor) | BSD-3-Clause |
 | [go-faster/jx](https://github.com/go-faster/jx) | MIT |
 | [wazero](https://github.com/tetratelabs/wazero) | Apache-2.0 |
-| [ebitengine/oto](https://github.com/ebitengine/oto), [ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 |
+| [ebitengine/oto](https://github.com/ebitengine/oto) (`third_party/oto`, changed: its `LOCAL_CHANGES.md`), [ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 |
 | [jfreymuth/pulse](https://github.com/jfreymuth/pulse) | MIT |
 | [ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3), [ncruces/julianday](https://github.com/ncruces/julianday) | MIT |
 | [ncruces/go-sqlite3-wasm](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0; SQLite inside it is public domain |

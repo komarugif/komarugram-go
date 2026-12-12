@@ -89,7 +89,7 @@ Read from the code, not tried:
 | What | On FreeBSD |
 |---|---|
 | Tray | SNI over D-Bus, as on Linux (`internal/tray/tray_sni.go` names FreeBSD) |
-| Sound (`oto`) | PulseAudio's protocol in pure Go, else ALSA loaded with `purego`: needs PulseAudio or PipeWire running, or `alsa-lib` with its OSS plugin |
+| Sound (`oto`, `third_party/oto`) | PulseAudio's protocol in pure Go, else ALSA loaded with `purego`: needs PulseAudio or PipeWire running, or `alsa-lib` with its OSS plugin |
 | SQLite, the wasm sandbox | pure Go (`wazero`), as everywhere |
 | TPM | `go-tpm` opens `/dev/tpmrm0`, and `/dev/tpm0` when that does not exist. FreeBSD's TPM 2.0 driver makes `/dev/tpm0` only (`TPM_CDEV_NAME` in [`sys/dev/tpm/tpm20.h`](https://github.com/freebsd/freebsd-src/blob/releng/14.3/sys/dev/tpm/tpm20.h)), without a resource manager. The diagnosis of access (`security/access_linux.go`) is Linux's only |
 | Voice messages | not available: `pkg/voice/input_other.go` returns an error. FreeBSD's ffmpeg has `-f oss` and usually `-f pulse`; an `input_freebsd.go` would be a few lines |
