@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"image"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"gio-mw/defaults/schemes"
+	"gio-mw/wdk"
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/lyrics"
+	"komarugram/internal/messenger/model"
+)
+
+// Use a fixed playback position and frame clock for comparisons with the recording.
+func TestRenderMusicPlayer(t *testing.T) {
+	dir := os.Getenv("AUDIO_PNG_DIR")
+	if dir == "" {
+		t.Skip("set AUDIO_PNG_DIR to a directory")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	p, _, find := audioHarnessPage(t)
+	m := find("demo/music")
+	p.chat = m.Key.ChatID
+	p.audio.toggle(p, m, 0.46)
+	waitAudio(t, "song did not start", func() bool { return p.audio.state(m).playing })
+	var cover audioRow
+	waitAudio(t, "cover did not load", func() bool { return cover.songCover(p.media, m, image.Pt(400, 400)) != nil })
+	for _, dark := range []bool{false, true} {
+		name, sc := "light", schemes.SchemeBaselineLight()
+		if dark {
+			name, sc = "dark", schemes.SchemeBaselineDark()
+		}
+		w := &musicWindow{player: p.audio, l: localization.For("ru"), media: p.media, source: p.source}
+		var router input.Router
+		gtx := layout.Context{Source: router.Source(), Now: time.Unix(100, 0), Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+		theme := testTheme(gtx, sc)
+		full, small := image.Pt(420, 820), image.Pt(320, 460)
+		frame := func(size image.Point, delta time.Duration) {
+			gtx.Ops.Reset()
+			gtx.Constraints = layout.Exact(size)
+			gtx.Now = gtx.Now.Add(delta)
+			wdk.InitMaterialThemeInContext(gtx, theme)
+			w.Layout(gtx)
+			router.Frame(gtx.Ops)
+		}
+		film := func(view string) {
+			t.Helper()
+			if !dark {
+				return
+			}
+			size := image.Pt(380, 680)
+			strip := image.NewRGBA(image.Rect(0, 0, 5*size.X, size.Y))
+			for i, ms := range []int{0, 55, 55, 70, 350} {
+				frame(size, time.Duration(ms)*time.Millisecond)
+				im, err := renderSnapshot(gtx.Ops, size)
+				if err != nil {
+					t.Fatal(err)
+				}
+				draw.Draw(strip, image.Rectangle{Max: size}.Add(image.Pt(i*size.X, 0)), im, image.Point{}, draw.Src)
+			}
+			file, err := os.Create(filepath.Join(dir, "music-motion-"+view+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if err = png.Encode(file, strip); err != nil {
+				t.Fatal(err)
+			}
+		}
+		shot := func(view string, size image.Point) {
+			t.Helper()
+			for range 2 {
+				frame(size, time.Second)
+			}
+			im, err := renderSnapshot(gtx.Ops, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.Create(filepath.Join(dir, "music-"+view+"-"+name+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if err = png.Encode(f, im); err != nil {
+				t.Fatal(err)
+			}
+		}
+		shot("cover", full)
+		for _, page := range []string{"more", "details", "settings", "speed"} {
+			w.menu.show(page)
+			shot(page, full)
+		}
+		w.menu.show("settings")
+		shot("settings-compact", small)
+		w.menu.show("")
+		w.visual.prefs.PlainCover = true
+		shot("neutral", full)
+		w.visual.prefs.PlainCover = false
+		w.visual.prefs.LineProgress = "horizontal"
+		shot("compact", small)
+		w.scrub.active, w.scrub.fraction = true, 0.71
+		shot("seek", full)
+		w.scrub.active = false
+		frame(image.Pt(380, 680), time.Second)
+		frame(image.Pt(380, 680), time.Second)
+		w.lyrics = musicLyrics{open: true, key: m.Key, mediaID: m.Media.ID, active: -2, list: layout.List{Axis: layout.Vertical}, result: lyrics.Result{Song: lyrics.Parse("[00:00]Город засыпает\n[00:01]По рельсам скользит свет\n[00:04]Последний трамвай идёт домой")}}
+		frame(image.Pt(380, 680), 0)
+		film("lyrics")
+		shot("lines", full)
+
+		w.visual.prefs.LineProgress = "vertical"
+		shot("vertical", full)
+		w.lyrics.result = lyrics.Result{Err: lyrics.ErrOffline}
+		shot("offline", small)
+		w.lyrics.open = false
+		w.queuePanel.open = true
+		w.queuePanel.search.SetText("No matches")
+		shot("empty", small)
+		w.queuePanel.search.SetText("")
+		shot("queue-compact", small)
+		w.queuePanel.open = false
+		frame(image.Pt(380, 680), time.Second)
+		frame(image.Pt(380, 680), time.Second)
+		p.audio.toggleMusic(m.Key)
+		film("pause")
+		shot("paused", full)
+		p.audio.toggleMusic(m.Key)
+		if dark {
+			page, err := p.source.(model.SharedCollectionSource).SharedCollection(t.Context(), 2, model.SharedSavedMusic, "", 60)
+			if err != nil || len(page.Messages) < 2 {
+				t.Fatal("demo playlist:", err)
+			}
+			p.audioList = func() []model.Message { return page.Messages }
+			p.audio.toggle(p, page.Messages[0], 0.46)
+			waitAudio(t, "song did not start", func() bool { return p.audio.state(page.Messages[0]).playing })
+			for range 2 {
+				frame(image.Pt(380, 680), time.Second)
+			}
+			w.queuePanel.open = true
+			film("queue")
+			w.queuePanel.open = false
+			for range 2 {
+				frame(image.Pt(380, 680), time.Second)
+			}
+			p.audio.skipFrom(page.Messages[0].Key, 1)
+			waitAudio(t, "skip did not advance", func() bool { return p.audio.state(page.Messages[1]).playing })
+			film("skip")
+		}
+		w.meter(false)
+		w.images.Release()
+	}
+}

@@ -1118,7 +1118,11 @@ size-stability fixes remain in place.
   (`neighborAudio`), the volume button with its vertical slider under it
   (`volumeSlider`, shown while the pointer is over either) and a button
   that ends it, and what follows plays
-  after the end (`nextAudio`);
+  after the end (`nextAudio`). The music bar opens a separate
+  `musicWindow` sharing this player and queue. Its controls, cover motion,
+  appearance, lyrics and menu are local to the child. See
+  [Music player](MUSIC_PLAYER.md) for the reference and render commands.
+  The rows in history use
   `voiceLayout`, the row with its button, waveform (`drawWaveform`) and
   time, and `musicLayout`, with the title, the performer and a bar
   (`drawBar`), its button on the track's cover (`songCover`), shaded under

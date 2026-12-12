@@ -6,11 +6,14 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
+	"gioui.org/layout"
+
+	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/audio"
-	"time"
 )
 
 // Start from the profile's actual demo collection, then edit only the playback
@@ -69,6 +72,14 @@ func TestMusicQueueShuffleAndAvailability(t *testing.T) {
 	first := page.Messages[0].Key
 	q := musicQueue{}
 	q.sync(page.Messages, first)
+	q.reversed = true
+	if q.canStep(first, 1) || !q.canStep(first, -1) {
+		t.Fatal("reverse did not swap the ends")
+	}
+	if next, ok := q.step(page.Messages[1].Key, 1, true); !ok || next.Key != first || !sameSongSource(q.tracks, page.Messages) {
+		t.Fatal("reverse changed the source or skipped the wrong song")
+	}
+	q.reversed = false
 	q.shuffle = true
 	q.fillBag(first, false)
 	order := []model.MessageKey{first}
@@ -204,5 +215,37 @@ func TestMusicQueueAddsToOwnProfile(t *testing.T) {
 	info.drainMusic()
 	if len(info.messages) != len(before)+1 || info.messages[1].Key != saved.Key {
 		t.Fatal("reopened playlist lost or duplicated the saved song")
+	}
+}
+
+// Removing the current track from a closed profile must leave playback
+// running, and a second press must save it back into the retained queue.
+func TestMusicHeartInRetainedQueue(t *testing.T) {
+	profile, store, _ := ownPlaylistHarness(t)
+	info := profile.info
+	p := info.renderer
+	v := p.audio
+	v.prepare = func(src audio.Source) (audioPlayback, error) { return &silentPlayback{src: src}, nil }
+	t.Cleanup(v.stop)
+	song := info.messages[0]
+	v.toggle(p, song, -1)
+	waitAudio(t, "song did not start", func() bool { return v.state(song).playing })
+	q, initial, _, _ := v.queueView()
+	info.Close()
+	w := &musicWindow{w: &appwindow.Window{}, profile: info, source: store, store: store, player: v, shown: song.Key}
+	w.queuePanel.session = q
+	for _, saved := range []bool{false, true} {
+		w.menu.saved = store.SavedMusic(song)
+		w.menu.heart.click.Click()
+		w.updateMenu(layout.Context{})
+		waitAudio(t, "heart did not complete", func() bool { w.updateMenu(layout.Context{}); return w.menu.pending == nil })
+		_, tracks, _, _ := v.queueView()
+		want := len(initial)
+		if !saved {
+			want--
+		}
+		if len(tracks) != want || store.SavedMusic(song) != saved || !v.state(song).playing {
+			t.Fatalf("saved=%v, queue=%d, playing=%v", store.SavedMusic(song), len(tracks), v.state(song).playing)
+		}
 	}
 }

@@ -5,11 +5,12 @@ package ui
 import (
 	"image"
 	"math"
-	"slices"
 	"time"
 
 	"gio-mw/token"
-	"gio-mw/widget/button"
+	"gio-mw/wdk"
+	"gioui.org/unit"
+
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -28,11 +29,10 @@ import (
 var musicSpeeds = []float64{0.5, 1, 1.2, 1.5, 1.7, 2}
 
 type musicControls struct {
-	play, previous, next, mute, speed *button.Button
+	play, previous, next, mute, speed surface
 	volume                            widget.Float
-	presets                           tabRow
-	speedsOpen                        bool
-	scrub                             musicScrub
+
+	scrub musicScrub
 }
 
 type musicScrub struct {
@@ -41,10 +41,6 @@ type musicScrub struct {
 	fraction float32
 	key      model.MessageKey
 	id       pointer.ID
-}
-
-func newMusicControls() musicControls {
-	return musicControls{play: button.Filled(), previous: button.Text(), next: button.Text(), mute: button.Text(), speed: button.Text()}
 }
 
 // Use the decoded length for seeking. It can differ from the document tags.
@@ -138,17 +134,6 @@ func (p *musicWindow) updateControls(gtx layout.Context) {
 		p.player.setVolume(float64(p.volume.Value), !p.volume.Dragging())
 		changed = true
 	}
-	if p.speed.Clicked(gtx) {
-		p.speedsOpen = !p.speedsOpen
-	}
-	if p.speedsOpen {
-		_, _, speed, _ := p.player.current()
-		if i, clicked := p.presets.Clicked(gtx, slices.Index(musicSpeeds, speed), len(musicSpeeds)); clicked {
-			p.player.chooseTempo(p.shown, musicSpeeds[i])
-			p.speedsOpen = false
-			changed = true
-		}
-	}
 	for {
 		var ev event.Event
 		var ok bool
@@ -185,11 +170,8 @@ func (p *musicWindow) updateControls(gtx layout.Context) {
 		case "M":
 			p.player.toggleMute()
 		case key.NameEscape:
-			if p.speedsOpen {
-				p.speedsOpen = false
-			} else if p.lyrics.open {
-				p.lyrics.open = false
-				p.lyrics.reset()
+			if p.lyrics.open {
+				p.lyrics.dismiss()
 			} else if p.queuePanel.open {
 				p.queuePanel.back(gtx)
 			} else {
@@ -219,14 +201,33 @@ func (p *musicWindow) timeline(gtx layout.Context, m model.Message, state audioS
 			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(26))
 			p.scrub.width = size.X
 			trackClip := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
-			if state.duration > 0 {
+			if state.duration > 0 && !state.loading {
 				event.Op(gtx.Ops, &p.scrub)
 				pointer.CursorPointer.Add(gtx.Ops)
 				semantic.DescriptionOp(p.l.T("audio.seek")).Add(gtx.Ops)
 			}
-			drawMusicProgress(gtx, size, progress, state.playing && !p.scrub.active)
-			trackClip.Pop()
+			v := &p.visual
+			amp := v.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(state.playing && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+			bubble := v.bubble.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(p.scrub.active))
+			if v.hasProgress && !p.scrub.active && math.Abs(float64(progress-v.prior)) > 0.05 && wdk.AnimationEnabled(gtx, wdk.AnimationProgress) {
+				v.delta = v.prior - progress
+				v.jump = playerSpring{last: gtx.Now}
+			}
+			v.prior, v.hasProgress = progress, true
 			if p.scrub.active {
+				v.delta = 0
+			}
+			if v.delta != 0 {
+				amount := v.jump.value(gtx, true, false)
+				progress = min(1, max(0, progress+v.delta*(1-amount)))
+				if amount == 1 {
+					v.delta = 0
+				}
+			}
+			drawMusicProgress(gtx, size, progress, amp, bubble, v.phase)
+			trackClip.Pop()
+			if bubble > 0 {
+				defer paint.PushOpacity(gtx.Ops, bubble).Pop()
 				gtx.Constraints.Min = image.Point{}
 				macro := op.Record(gtx.Ops)
 				d := pill(gtx, playTime(elapsed))
@@ -257,106 +258,158 @@ func (p *musicWindow) timeline(gtx layout.Context, m model.Message, state audioS
 		}))
 }
 
-func drawMusicProgress(gtx layout.Context, size image.Point, progress float32, playing bool) {
+func drawMusicProgress(gtx layout.Context, size image.Point, progress, amplitude, drag float32, phase float64) {
 	sc := scheme(gtx)
-	if !playing {
-		drawBar(gtx, size, progress, true, sc.Primary.Color, sc.OutlineVariant)
+	end := int(progress * float32(size.X))
+	y := size.Y / 2
+	stroke := max(1, gtx.Dp(4))
+	bar := func(x0, x1, h int, c token.MatColor) {
+		if x0 >= x1 {
+			return
+		}
+		shape := clip.UniformRRect(image.Rect(x0, y-h/2, x1, y-h/2+h), min(stroke, h)/2)
+		paint.FillShape(gtx.Ops, c.AsNRGBA(), shape.Op(gtx.Ops))
+	}
+	gap := gtx.Dp(5)
+	bar(end+gap, size.X, stroke, sc.OutlineVariant)
+	thin := gtx.Dp(unit.Dp(4 - 2*drag))
+	thumb := min(max(0, size.X-thin), max(0, end-thin/2))
+	bar(thumb, thumb+thin, gtx.Dp(18), sc.Primary.Color)
+	end -= gap
+	if end <= 0 {
 		return
 	}
-	end := int(progress * float32(size.X))
-	y := float32(size.Y) / 2
-	offset(gtx, image.Pt(end, 0), func(gtx layout.Context) layout.Dimensions {
-		drawBar(gtx, image.Pt(size.X-end, size.Y), 0, false, sc.Primary.Color, sc.OutlineVariant)
-		return layout.Dimensions{}
-	})
-	if end <= 0 {
+	if amplitude <= 0 {
+		bar(0, end, stroke, sc.Primary.Color)
 		return
 	}
 	var path clip.Path
 	path.Begin(gtx.Ops)
-	phase := float64(gtx.Now.UnixMilli()%1200) * 2 * math.Pi / 1200
+	amplitude *= min(1, progress*10)
 	wave := func(x int) f32.Point {
-		return f32.Pt(float32(x), y+float32(math.Sin(float64(x)*2*math.Pi/float64(max(1, gtx.Dp(24)))+phase))*float32(gtx.Dp(2)))
+		return f32.Pt(float32(x), float32(y)+float32(math.Sin(float64(x)*2*math.Pi/float64(max(1, gtx.Dp(40)))+phase))*float32(gtx.Dp(3))*amplitude)
 	}
 	path.MoveTo(wave(0))
 	for x := gtx.Dp(2); x < end; x += max(1, gtx.Dp(2)) {
 		path.LineTo(wave(x))
 	}
 	path.LineTo(wave(end))
-	paint.FillShape(gtx.Ops, sc.Primary.Color.AsNRGBA(), clip.Stroke{Path: path.End(), Width: float32(gtx.Dp(3))}.Op())
+	paint.FillShape(gtx.Ops, sc.Primary.Color.AsNRGBA(), clip.Stroke{Path: path.End(), Width: float32(stroke)}.Op())
 }
 
-func musicButtonContext(gtx layout.Context, b *button.Button, enabled bool) layout.Context {
-	if !enabled {
-		b.Disable()
-		return gtx.Disabled()
+func musicIcon(gtx layout.Context, b *surface, name string, icon wdk.IconWidget, w, h, r, d unit.Dp, bg, ink token.MatColor) layout.Dimensions {
+	size := gtx.Constraints.Constrain(image.Pt(gtx.Dp(w), gtx.Dp(h)))
+	if gtx.Focused(&b.click) {
+		bg = token.LerpColor(scheme(gtx).Surface.Color, ink, 0.3)
 	}
-	b.Enable()
-	return gtx
+	return b.Layout(gtx, size, surfaceStyle{radius: gtx.Dp(r), background: bg, content: ink, button: name}, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(size)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			side := min(size.X, size.Y, gtx.Dp(d))
+			return exact(gtx, image.Pt(side, side), func(gtx layout.Context) layout.Dimensions { return icon(gtx, ink) })
+		})
+	})
 }
 
-func (p *musicWindow) transport(gtx layout.Context, state audioState) layout.Dimensions {
+func (p *musicWindow) transport(gtx layout.Context, state audioState, pause float32) layout.Dimensions {
+	sc := scheme(gtx)
 	before, after := p.player.neighbors(false)
-	gtx.Constraints.Min.X = gtx.Constraints.Max.X
-	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, true) }),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx = musicButtonContext(gtx, p.previous, before)
-				return p.previous.LayoutIconOnly(gtx, p.l.T("audio.previous"), iconSkipPrevious)
-			}),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx = musicButtonContext(gtx, p.play, !state.loading)
-				if state.playing {
-					return p.play.LayoutIconOnly(gtx, p.l.T("audio.pause"), iconPauseFile)
-				}
-				return p.play.LayoutIconOnly(gtx, p.l.T("audio.play"), iconPlayFile)
-			}),
-			layout.Rigid(layout.Spacer{Width: 8}.Layout),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				gtx = musicButtonContext(gtx, p.next, after)
-				return p.next.LayoutIconOnly(gtx, p.l.T("audio.next"), iconSkipNext)
-			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, false) }))
-	})
+	side, h, gap := unit.Dp(56), unit.Dp(72), unit.Dp(8)
+	if gtx.Constraints.Max.X < gtx.Dp(310) || gtx.Constraints.Max.Y < gtx.Dp(72) {
+		side, h, gap = 44, 56, 4
+	}
+	// Keep the total width constant as the pressed button grows.
+	prev := unit.Dp(p.visual.presses[0].value(gtx, p.previous.click.Pressed(), true))
+	center := unit.Dp(p.visual.presses[1].value(gtx, p.play.click.Pressed(), true))
+	next := unit.Dp(p.visual.presses[2].value(gtx, p.next.click.Pressed(), true))
+	width := h + unit.Dp(24*(1-pause))
+	grow := width * 0.15 * center
+	skip := func(b *surface, k string, icon wdk.IconWidget, enabled bool, press unit.Dp) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			ink := sc.PrimaryContainer.OnColor
+			if !enabled {
+				gtx = gtx.Disabled()
+				ink = ink.SetOpacity(0.38)
+			}
+			return musicIcon(gtx, b, p.l.T(k), icon, side*(1+0.15*press)-grow/2, side, side/2-(side/2-12)*press, 26, sc.PrimaryContainer.Color, ink)
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, true) }),
+		layout.Flexed(1, layout.Spacer{}.Layout),
+		skip(&p.previous, "audio.previous", iconSkipPrevious, before, prev),
+		layout.Rigid(layout.Spacer{Width: gap}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			k := "audio.play"
+			if state.playing {
+				k = "audio.pause"
+			}
+			ink := sc.Primary.OnColor
+			if state.loading {
+				gtx = gtx.Disabled()
+				ink = ink.SetOpacity(0.38)
+			}
+			radius := unit.Dp(float32(h) * (0.33 + 0.17*pause))
+			return musicIcon(gtx, &p.play, p.l.T(k), playGlyph(pause), width+grow-side*0.15*(prev+next), h, radius-(radius-16)*center, 36, sc.Primary.Color, ink)
+		}), layout.Rigid(layout.Spacer{Width: gap}.Layout),
+		skip(&p.next, "audio.next", iconSkipNext, after, next),
+		layout.Flexed(1, layout.Spacer{}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.modeButton(gtx, false) }))
 }
 
 func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.Dimensions {
 	volume := p.player.loudness()
-	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.speed.Layout(gtx, speedText(speed)) }),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.queuePanel.toggle.LayoutIconOnly(gtx, p.l.T("audio.queue"), iconQueue)
-		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if p.lyrics.toggle == nil {
-				p.lyrics.toggle = button.Text()
+	sc := scheme(gtx)
+	width := unit.Dp(62)
+	if gtx.Constraints.Max.X < gtx.Dp(330) {
+		width = 46
+	}
+	mode := func(b *surface, k string, icon wdk.IconWidget, active bool) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			bg, ink := sc.SurfaceContainer, sc.Surface.OnColor
+			if active {
+				bg = sc.Primary.Color
 			}
-			return p.lyrics.toggle.LayoutIconOnly(gtx, p.l.T("lyrics.title"), iconLyrics)
+			index := 0
+			if b == &p.queuePanel.toggle {
+				index = 1
+			}
+			selected := unit.Dp(p.visual.modes[index].value(gtx, active, true))
+			if selected > 0.5 {
+				ink = sc.Primary.OnColor
+			}
+			return musicIcon(gtx, b, p.l.T(k), icon, width, 48, 13+11*selected, 24, bg, ink)
+		})
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			size := image.Pt(gtx.Dp(62), gtx.Dp(36))
+			outline := clip.UniformRRect(image.Rectangle{Max: size}, size.Y/2)
+			paint.FillShape(gtx.Ops, sc.OutlineVariant.AsNRGBA(), clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
+			return p.speed.Layout(gtx, size, surfaceStyle{radius: size.Y / 2, content: sc.Primary.Color, button: p.l.T("player.speed")}, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(size)
+				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, speedText(speed), token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
+				})
+			})
 		}),
 		layout.Flexed(1, layout.Spacer{}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.mute.LayoutIconOnly(gtx, p.l.T("audio.volume"), volumeIcon(volume))
+			return musicIcon(gtx, &p.mute, p.l.T("audio.volume"), volumeIcon(volume), 38, 40, 19, 20, token.MatColor{}, sc.SurfaceVariant.OnColor)
 		}),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(92)), gtx.Dp(32))
+		layout.Flexed(4, func(gtx layout.Context) layout.Dimensions {
+			size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(82)), gtx.Dp(32))
 			if !p.volume.Dragging() {
 				p.volume.Value = float32(volume)
 			}
 			gtx.Constraints = layout.Exact(size)
-			drawBar(gtx, size, p.volume.Value, true, scheme(gtx).Primary.Color, scheme(gtx).OutlineVariant)
+			if size.X > 0 {
+				drawBar(gtx, size, p.volume.Value, true, sc.Primary.Color, sc.OutlineVariant)
+			}
 			return p.volume.Layout(gtx, layout.Horizontal, 0)
-		}))
-}
-
-func (p *musicWindow) speedChoices(gtx layout.Context, speed float64) layout.Dimensions {
-	if !p.speedsOpen {
-		return layout.Dimensions{}
-	}
-	gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(40)))
-	labels := make([]string, len(musicSpeeds))
-	for i, s := range musicSpeeds {
-		labels[i] = speedText(s)
-	}
-	return p.presets.Layout(gtx, labels, slices.Index(musicSpeeds, speed))
+		}),
+		layout.Flexed(1, layout.Spacer{}.Layout),
+		mode(&p.lyrics.toggle, "lyrics.title", iconLyrics, p.lyrics.open),
+		layout.Rigid(layout.Spacer{Width: 2}.Layout),
+		mode(&p.queuePanel.toggle, "audio.queue", iconQueue, p.queuePanel.open))
 }

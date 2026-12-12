@@ -16,6 +16,9 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+
+	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -36,7 +39,10 @@ type musicQueuePanel struct {
 	chat                                    int64
 	search                                  widget.Editor
 	list                                    layout.List
-	toggle, add, returnButton               *button.Button
+	toggle, reverse                         surface
+	reversed                                bool
+	covers                                  map[string]*audioRow
+	add, returnButton                       *button.Button
 	shuffleButton, repeatButton, moreButton surface
 	session                                 *musicQueue
 	shuffle                                 bool
@@ -59,10 +65,10 @@ type musicQueuePanel struct {
 }
 
 func (q *musicQueuePanel) init() {
-	if q.toggle != nil {
+	if q.add != nil {
 		return
 	}
-	q.toggle, q.add, q.returnButton = button.Text(), button.Text(), button.Text()
+	q.add, q.returnButton = button.Text(), button.Text()
 	q.search.SingleLine = true
 	q.list.Axis = layout.Vertical
 	q.rows = map[string]*surface{}
@@ -133,8 +139,7 @@ func (p *musicWindow) updateQueue(gtx layout.Context) {
 	if q.toggle.Clicked(gtx) {
 		q.open = !q.open
 		if q.open {
-			p.lyrics.open = false
-			p.lyrics.reset()
+			p.lyrics.dismiss()
 		}
 		q.adding = false
 		q.chat = 0
@@ -157,6 +162,10 @@ func (p *musicWindow) updateQueue(gtx layout.Context) {
 	}
 	if !q.open {
 		return
+	}
+	if q.reverse.Clicked(gtx) && !q.adding {
+		p.player.changeQueue(q.session, func(queue *musicQueue, _ model.MessageKey) { queue.reversed = !queue.reversed; q.dirty = true })
+		p.ownerChanged()
 	}
 	if q.add.Clicked(gtx) && p.store != nil {
 		q.adding = true
@@ -211,7 +220,7 @@ func (p *musicWindow) updateQueue(gtx layout.Context) {
 		p.ownerChanged()
 		return
 	}
-	if !q.adding {
+	if !q.adding && q.lastQuery == "" {
 		if order, ok := q.reorder.update(gtx, q.visible, max(1, gtx.Dp(queueRowHeight))); ok {
 			taken := q.reorder.droppedID
 			to := slices.Index(order, taken)
@@ -238,21 +247,24 @@ func (p *musicWindow) modeButton(gtx layout.Context, shuffle bool) layout.Dimens
 		}
 	}
 	sc := scheme(gtx)
-	ink, bg := sc.SurfaceVariant.OnColor, sc.Surface.Color
+	ink, bg := sc.Surface.OnColor, token.MatColor{}
 	if active {
-		ink, bg = sc.PrimaryContainer.OnColor, sc.PrimaryContainer.Color
+		ink = sc.Primary.Color
 	}
-	size := image.Pt(gtx.Dp(40), gtx.Dp(40))
-	return b.Layout(gtx, size, surfaceStyle{radius: size.X / 2, background: bg, content: ink, button: p.l.T(keyName)}, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(size)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			d := gtx.Dp(20)
-			return exact(gtx, image.Pt(d, d), func(gtx layout.Context) layout.Dimensions { return icon(gtx, ink) })
-		})
-	})
+	i := 2
+	if shuffle {
+		i = 3
+	}
+	selected := p.visual.modes[i].value(gtx, active, true)
+	if selected > 0 {
+		x, y := gtx.Dp(20), gtx.Dp(36)
+		r := max(1, gtx.Dp(unit.Dp(2*selected)))
+		paint.FillShape(gtx.Ops, ink.AsNRGBA(), clip.Ellipse(image.Rect(x-r, y-r, x+r, y+r)).Op(gtx.Ops))
+	}
+	return musicIcon(gtx, b, p.l.T(keyName), icon, 40, 40, 20, 22, bg, ink)
 }
 
-const queueRowHeight = 48
+const queueRowHeight = 56
 
 func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 	q := &p.queuePanel
@@ -283,6 +295,16 @@ func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 							label = "menu.save_music"
 						}
 						return q.add.LayoutIconOnly(gtx, p.l.T(label), iconAddNews)
+					}
+					return layout.Dimensions{}
+				}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if !q.adding && len(q.tracks) > 1 {
+						sc := scheme(gtx)
+						bg := token.MatColor{}
+						if q.reversed {
+							bg = sc.PrimaryContainer.Color
+						}
+						return musicIcon(gtx, &q.reverse, p.l.T("player.reverse"), iconReverseQueue, 40, 40, 20, 22, bg, sc.Surface.OnColor)
 					}
 					return layout.Dimensions{}
 				}))
@@ -359,6 +381,9 @@ func (p *musicWindow) queueRows(gtx layout.Context) layout.Dimensions {
 				id := strconv.FormatInt(m.Key.ChatID, 10) + "/" + strconv.Itoa(int(m.Key.MessageID))
 				add(queueEntry{id: id, title: title, artist: artist, song: m})
 			}
+			if !q.adding && q.reversed {
+				slices.Reverse(q.visible)
+			}
 		}
 	}
 	if len(q.visible) == 0 {
@@ -373,6 +398,8 @@ func (p *musicWindow) queueRows(gtx layout.Context) layout.Dimensions {
 			return label(gtx, p.l.T(k), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
 		})
 	}
+	previous := q.covers
+	q.covers = make(map[string]*audioRow)
 	ids := q.reorder.shown(q.visible)
 	height := gtx.Dp(queueRowHeight)
 	// Keep Gio's list responsible for scrolling and virtualization. Paint the
@@ -382,7 +409,8 @@ func (p *musicWindow) queueRows(gtx layout.Context) layout.Dimensions {
 	dims := q.list.Layout(gtx, len(ids), func(gtx layout.Context, i int) layout.Dimensions {
 		id := ids[i]
 		e := q.entries[id]
-		if q.adding {
+		q.covers[id] = previous[id]
+		if q.adding || query != "" {
 			return p.queueRow(gtx, e, height)
 		}
 		y := q.reorder.rowY(gtx, id, i, height)
@@ -397,7 +425,7 @@ func (p *musicWindow) queueRows(gtx layout.Context) layout.Dimensions {
 		off.Pop()
 		return dims
 	})
-	if !q.adding {
+	if !q.adding && query == "" {
 		q.reorder.top = -q.list.Position.First*height - q.list.Position.Offset
 		defer clip.Rect(image.Rectangle{Max: dims.Size}).Push(gtx.Ops).Pop()
 		if lifted != (op.CallOp{}) {
@@ -419,26 +447,58 @@ func (p *musicWindow) queueRow(gtx layout.Context, e queueEntry, height int) lay
 	}
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	sc := scheme(gtx)
-	bg, ink := sc.Surface.Color, sc.Surface.OnColor
+	bg, ink := token.MatColor{}, sc.Surface.OnColor
 	if q.reorder.dragging == e.id {
 		bg = sc.SurfaceContainerHigh
 	}
 	if e.song.Key == p.shown {
-		bg, ink = sc.PrimaryContainer.Color, sc.PrimaryContainer.OnColor
+		ink = sc.Primary.Color
 	}
-	return b.Layout(gtx, size, surfaceStyle{background: bg, content: ink, button: e.title}, func(gtx layout.Context) layout.Dimensions {
+	return b.Layout(gtx, size, surfaceStyle{radius: gtx.Dp(16), background: bg, content: ink, button: e.title}, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(layout.Spacer{Width: 8}.Layout), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if e.song.Media == nil {
+				return layout.Dimensions{}
+			}
+			row := q.covers[e.id]
+			if row == nil {
+				row = new(audioRow)
+				q.covers[e.id] = row
+			}
+			side := gtx.Dp(42)
+			size := image.Pt(side, side)
+			radius := side / 2
+			if e.song.Key == p.shown {
+				radius = gtx.Dp(12)
+			}
+			defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+			fillRect(gtx, sc.PrimaryContainer.Color, size)
+			if im := row.songCover(p.media, e.song, size); im != nil {
+				gtx.Constraints = layout.Exact(size)
+				widget.Image{Src: p.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+			}
+			fillRect(gtx, token.MatColor{A: 88}, size)
+			icon := iconPlayFile
+			if e.song.Key == p.shown && p.playing {
+				icon = iconPauseFile
+			}
+			gtx.Constraints = layout.Exact(size)
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				d := gtx.Dp(23)
+				return exact(gtx, image.Pt(d, d), func(gtx layout.Context) layout.Dimensions { return icon(gtx, token.NewMatColorFromHexRGB(0xffffff)) })
+			})
+		}), layout.Rigid(layout.Spacer{Width: 12}.Layout), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = 0
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, e.title, token.TypestyleLabelLarge, ink, 1)
+				return label(gtx, e.title, token.TypestyleLabelLargeEmphasized, ink, 1)
 			}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if e.artist == "" {
 					return layout.Dimensions{}
 				}
-				return label(gtx, e.artist, token.TypestyleBodySmall, ink, 1)
+				return label(gtx, e.artist, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 			}))
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if q.adding {
+			if q.adding || q.lastQuery != "" {
 				return layout.Dimensions{}
 			}
 			return exact(gtx, image.Pt(gtx.Dp(36), height), func(gtx layout.Context) layout.Dimensions {

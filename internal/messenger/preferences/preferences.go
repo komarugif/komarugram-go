@@ -65,11 +65,21 @@ const (
 // the client opens in the browser of its Mini Apps.
 const DefaultTrustedSite = "fragment.com"
 
+// MusicAppearance keeps the defaults enabled when upgrading an existing profile.
+type MusicAppearance struct {
+	PlainCover   bool   `json:"plain_cover,omitempty"`
+	PlainBar     bool   `json:"plain_bar,omitempty"`
+	NoRhythm     bool   `json:"no_rhythm,omitempty"`
+	NoParticles  bool   `json:"no_particles,omitempty"`
+	LineProgress string `json:"line_progress,omitempty"` // "", "horizontal", or "vertical".
+}
+
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
-	NewsReactions bool `json:"news_reactions,omitempty"`
-	NewsFollow    bool `json:"news_follow,omitempty"`
+	MusicAppearance MusicAppearance `json:"music_appearance,omitzero"`
+	NewsReactions   bool            `json:"news_reactions,omitempty"`
+	NewsFollow      bool            `json:"news_follow,omitempty"`
 	// NewsTelemetry turns the feed's interaction events on: the reports
 	// that tune an algorithmic feed and help authors promote their posts.
 	// Off: the ratings are the only feedback the feed gets.
@@ -1074,6 +1084,17 @@ func (s *Store) SetArticleZoom(percent int) error {
 
 func (s *Store) SetVoiceSpeed(value float64) error {
 	return s.change(func(g *Global) { g.VoiceSpeed = value })
+}
+
+// MusicSettings avoids cloning menus and shortcuts on every playback frame.
+func (s *Store) MusicSettings() (MusicAppearance, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.MusicAppearance, s.global.OnlineLyrics
+}
+
+func (s *Store) SetMusicAppearance(value MusicAppearance) error {
+	return s.change(func(g *Global) { g.MusicAppearance = value })
 }
 
 func (s *Store) SetOnlineLyrics(value bool) error {

@@ -77,6 +77,8 @@ var (
 	iconHistory       = wdk.RequireIconWidget(icons.ActionHistory)
 	iconFilter        = wdk.RequireIconWidget(icons.ContentFilterList)
 	iconTranslate     = wdk.RequireIconWidget(icons.ActionTranslate)
+	iconSongInfo      = wdk.RequireIconWidget(icons.ActionInfoOutline)
+	iconReverseQueue  = wdk.RequireIconWidget(icons.ActionSwapVert)
 	iconLyrics        = wdk.RequireIconWidget(icons.EditorFormatQuote)
 	iconShuffle       = wdk.RequireIconWidget(icons.AVShuffle)
 	iconRepeatOne     = wdk.RequireIconWidget(icons.AVRepeatOne)

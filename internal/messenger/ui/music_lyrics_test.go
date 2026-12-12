@@ -31,10 +31,11 @@ func TestRenderMusicLyrics(t *testing.T) {
 	}
 	p, _, find := audioHarnessPage(t)
 	m := find("demo/music")
+	p.chat = m.Key.ChatID
 	p.audio.toggle(p, m, 0.5)
 	waitAudio(t, "song did not start", func() bool { return p.audio.state(m).playing })
 	p.audio.pause()
-	w := &musicWindow{w: &appwindow.Window{}, player: p.audio, l: localization.For("ru"), media: p.media, source: p.source, musicControls: newMusicControls(), ownerChanged: func() {}}
+	w := &musicWindow{w: &appwindow.Window{}, player: p.audio, l: localization.For("ru"), media: p.media, source: p.source, ownerChanged: func() {}}
 	defer w.images.Release()
 	defer w.lyrics.reset()
 	w.lyrics.open = true
@@ -61,6 +62,7 @@ func TestRenderMusicLyrics(t *testing.T) {
 func TestMusicLyricsSeekAndTrackChange(t *testing.T) {
 	p, _, find := audioHarnessPage(t)
 	m := find("demo/music")
+	p.chat = m.Key.ChatID
 	v := p.audio
 	start := func(m model.Message) {
 		v.toggle(p, m, 0.5)
@@ -88,4 +90,11 @@ func TestMusicLyricsSeekAndTrackChange(t *testing.T) {
 		t.Fatal("old result reached the new track")
 	}
 	waitAudio(t, "new lyrics did not load", func() bool { frame(); return w.lyrics.result.Song.Active(2*time.Second) == 1 })
+}
+
+func TestMusicLineProgress(t *testing.T) {
+	song := lyrics.Parse("[00:01]First line\n[00:02]Short\n[00:40]Last")
+	if lineFraction(song, 0, 1500*time.Millisecond) != 0.5 || lineFraction(song, 1, 6*time.Second) != 1 || lineFraction(song, 2, 39*time.Second) != 0 {
+		t.Fatal("line fill escaped its timestamp or lasted into an instrumental break")
+	}
 }

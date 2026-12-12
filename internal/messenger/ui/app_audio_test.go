@@ -190,6 +190,16 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 		t.Fatalf("opened %d windows while Build was pending", len(specs))
 	}
 	child := specs[0].Build(testWindow(t)).(*musicWindow)
+	child.meter(true)
+	source := child.visual.metered
+	if source == nil || !source.meter.Load() {
+		t.Fatal("meter did not start")
+	}
+	child.SetSuspended(true)
+	if source.meter.Load() || child.visual.metered != nil {
+		t.Fatal("suspended window kept the meter")
+	}
+	child.SetSuspended(false)
 	child.player.toggleMusic(m.Key)
 	paused := p.audio.state(m)
 	if paused.playing || paused.elapsed != initial.elapsed {

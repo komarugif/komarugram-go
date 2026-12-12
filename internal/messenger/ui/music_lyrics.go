@@ -6,14 +6,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gio-mw/token"
-	"gio-mw/widget/button"
+	"gio-mw/wdk"
+	"gioui.org/f32"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/historycache"
@@ -23,6 +28,12 @@ import (
 )
 
 type musicLyrics struct {
+	loading                          loadingIndicator
+	follow                           wdk.FloatTween
+	scrolling                        bool
+	destination                      int
+	manualUntil                      time.Time
+	highlight                        map[int]*wdk.FloatTween
 	open, online                     bool
 	key                              model.MessageKey
 	mediaID                          string
@@ -33,11 +44,24 @@ type musicLyrics struct {
 	list                             layout.List
 	active                           int
 	rows                             map[int]*surface
-	toggle                           *button.Button
+	toggle                           surface
 	consent, retry, source, versions surface
 }
 
+func (l *musicLyrics) dismiss() {
+	// Keep the text for the outgoing animation, but stop the request now.
+	l.open = false
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
+}
+
 func (l *musicLyrics) reset() {
+	l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
+	l.scrolling = false
+	l.manualUntil = time.Time{}
+	l.highlight = nil
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil
@@ -137,17 +161,16 @@ func (p *musicWindow) loadLyrics(m model.Message, state audioState, choice *lyri
 
 func (p *musicWindow) updateLyrics(gtx layout.Context) {
 	l := &p.lyrics
-	if l.toggle == nil {
-		l.toggle = button.Text()
-	}
 	if l.toggle.Clicked(gtx) {
-		l.open = !l.open
-		l.reset()
 		if l.open {
-			p.queuePanel.open = false
-			p.queuePanel.cancelLoad()
-			p.queuePanel.resetList(gtx)
+			l.dismiss()
+			return
 		}
+		l.reset()
+		l.open = true
+		p.queuePanel.open = false
+		p.queuePanel.cancelLoad()
+		p.queuePanel.resetList(gtx)
 	}
 	if !l.open {
 		return
@@ -156,7 +179,10 @@ func (p *musicWindow) updateLyrics(gtx layout.Context) {
 	if !ok || m.Kind != model.MessageMusic || m.Media == nil {
 		return
 	}
-	online := p.prefs != nil && p.prefs.Global().OnlineLyrics
+	online := false
+	if p.prefs != nil {
+		_, online = p.prefs.MusicSettings()
+	}
 	if l.key != m.Key || l.mediaID != m.Media.ID || online != l.online {
 		l.reset()
 		l.online = online
@@ -232,7 +258,7 @@ func (p *musicWindow) layoutLyrics(gtx layout.Context, state audioState) layout.
 			var msg string
 			switch {
 			case l.reply != nil || state.loading:
-				msg = "history.loading"
+				return l.loading.centered(gtx, p.l, 36)
 			case len(l.result.Song.Lines) > 0:
 				return p.lyricLines(gtx, state.elapsed)
 			case l.result.Err == nil && len(l.result.Choices) > 0:
@@ -274,7 +300,7 @@ func (p *musicWindow) layoutLyrics(gtx layout.Context, state audioState) layout.
 				}),
 				layout.Flexed(1, layout.Spacer{}.Layout),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if !l.online && len(l.result.Song.Lines) > 0 && l.result.Recording.URL() == "" {
+					if len(l.result.Song.Lines) > 0 {
 						return layout.Dimensions{}
 					}
 					k := "lyrics.enable"
@@ -300,23 +326,87 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 	l := &p.lyrics
 	song := l.result.Song
 	active := song.Active(elapsed)
-	if active != l.active {
-		l.active = active
-		l.list.ScrollTo(max(0, active-1))
+	// Center the active line approximately, then let Gio clamp at either
+	// end. Preserve the reader's scroll for three seconds after a gesture.
+	pos := l.list.Position
+	if l.list.Dragging() {
+		l.manualUntil = gtx.Now.Add(3 * time.Second)
+		l.scrolling = false
 	}
-	return l.list.Layout(gtx, len(song.Lines), func(gtx layout.Context, i int) layout.Dimensions {
-		ink, style := scheme(gtx).SurfaceVariant.OnColor, token.TypestyleTitleMedium
-		if active == i {
-			ink, style = scheme(gtx).Primary.Color, token.TypestyleTitleLarge
+	if !l.manualUntil.IsZero() && !gtx.Now.Before(l.manualUntil) {
+		l.manualUntil = time.Time{}
+		l.active = -2
+	}
+	if active != l.active && l.manualUntil.IsZero() {
+		target := max(0, active-max(1, gtx.Constraints.Max.Y/(2*max(1, gtx.Dp(42)))))
+		l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
+		if l.active >= 0 && active == l.active+1 {
+			l.follow.Animate(gtx, float32(pos.First))
 		}
+		l.active = active
+		l.scrolling = true
+		l.destination = target
+	}
+	following := l.scrolling
+	if l.scrolling {
+		value := l.follow.Animate(gtx, float32(l.destination))
+		l.list.ScrollTo(int(value))
+		if frac := value - float32(int(value)); frac > 0 && pos.Length > 0 {
+			l.list.ScrollBy(frac)
+		}
+		l.scrolling = value != float32(l.destination)
+	}
+	if l.highlight == nil {
+		l.highlight = map[int]*wdk.FloatTween{}
+	}
+
+	dims := l.list.Layout(gtx, len(song.Lines), func(gtx layout.Context, i int) layout.Dimensions {
+		sc := scheme(gtx)
 		txt := song.Lines[i].Text
-		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		style := token.TypestyleTitleMediumEmphasized
+		if gtx.Constraints.Max.X >= gtx.Dp(340) {
+			style = token.TypestyleTitleLargeEmphasized
+		}
+		return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if !song.Timed {
-				return label(gtx, txt, style, ink, 0)
+				return label(gtx, txt, style, sc.Surface.OnColor, 0)
 			}
-			return l.row(i).click.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return label(gtx, txt, style, ink, 0) })
+			return l.row(i).click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				tween := l.highlight[i]
+				if tween == nil {
+					tween = &wdk.FloatTween{Duration: token.DurationMedium3}
+					l.highlight[i] = tween
+				}
+				amount := tween.Animate(gtx, boolAmount(i == active))
+				scale := 0.95 + 0.05*amount
+				defer op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, float32(gtx.Dp(12))), f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
+				muted := token.LerpColor(sc.Surface.Color, sc.Surface.OnColor, 0.57)
+				color := token.LerpColor(muted, sc.Surface.OnColor, amount)
+				if i != active {
+					return label(gtx, txt, style, color, 0)
+				}
+				gtx.Constraints.Min.X = 0
+				direction := p.visual.prefs.LineProgress
+				if direction != "horizontal" && direction != "vertical" {
+					return label(gtx, txt, style, color, 0)
+				}
+				dims := label(gtx, txt, style, token.LerpColor(muted, sc.Surface.OnColor, 0.35*amount), 0)
+				extent := dims.Size
+				progress := lineFraction(song, i, elapsed)
+				if direction == "vertical" {
+					extent.Y = int(float32(extent.Y) * progress)
+				} else {
+					extent.X = int(float32(extent.X) * progress)
+				}
+				defer clip.Rect(image.Rectangle{Max: extent}).Push(gtx.Ops).Pop()
+				return label(gtx, txt, style, sc.Surface.OnColor, 0)
+			})
 		})
 	})
+	if now := l.list.Position; !following && pos.Count > 0 && (now.First != pos.First || now.Offset != pos.Offset) {
+		l.manualUntil = gtx.Now.Add(3 * time.Second)
+	}
+	return dims
 }
 
 func (p *musicWindow) lyricChoices(gtx layout.Context) layout.Dimensions {
@@ -341,4 +431,18 @@ func (p *musicWindow) lyricChoices(gtx layout.Context) layout.Dimensions {
 				})
 			})
 		}))
+}
+
+// Line timestamps give no word boundaries. Cap long instrumental gaps by
+// the line length, and never let a fill extend into the next line.
+func lineFraction(song lyrics.Song, i int, elapsed time.Duration) float32 {
+	line := song.Lines[i]
+	duration := max(time.Second, time.Duration(utf8.RuneCountInString(line.Text))*120*time.Millisecond)
+	if i+1 < len(song.Lines) {
+		duration = min(duration, song.Lines[i+1].At-line.At)
+	}
+	if duration <= 0 {
+		return 1
+	}
+	return min(1, max(0, float32(elapsed-line.At)/float32(duration)))
 }

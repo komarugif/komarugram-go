@@ -29,6 +29,7 @@ const (
 // musicQueue lives on the account player, under its lock. Tracks published to
 // either window are immutable; edits replace the slice that window received.
 type musicQueue struct {
+	reversed     bool
 	gap          int // Position of the playing song if it disappears from the source.
 	anchor       model.MessageKey
 	origin       musicListOrigin
@@ -232,6 +233,9 @@ func (q *musicQueue) fillBag(current model.MessageKey, includeCurrent bool) {
 }
 
 func (q *musicQueue) linearIndex(current model.MessageKey, delta int) int {
+	if q.reversed {
+		delta = -delta
+	}
 	if i := songIndex(q.tracks, current); i >= 0 {
 		return i + delta
 	}

@@ -22,10 +22,11 @@ import (
 // musicResult is what a change of the account's playlist brought: done is
 // told when it went, err when it did not.
 type musicResult struct {
-	err   error
-	done  string
-	move  *savedSongMove
-	added *model.Message
+	removed *model.Message
+	err     error
+	done    string
+	move    *savedSongMove
+	added   *model.Message
 }
 
 // Saved music has document identities but Telegram gives the UI positional
@@ -166,6 +167,9 @@ func (p *chatInfo) drainMusic() {
 				p.selectSection(model.SharedSavedMusic)
 			}
 			continue
+		}
+		if r.removed != nil && p.ownPlaylist() {
+			p.selectSection(model.SharedSavedMusic)
 		}
 		if r.added != nil && p.ownPlaylist() {
 			if p.loading || p.more {

@@ -77,12 +77,12 @@ func TestRenderAudio(t *testing.T) {
 			theme = "dark"
 		}
 		renderToast(t, filepath.Join(dir, "audio-"+theme+".png"), image.Pt(600, 820), dark, draw)
-		window := &musicWindow{player: p.audio, l: l, media: p.media, musicControls: newMusicControls()}
+		window := &musicWindow{player: p.audio, l: l, media: p.media}
 		renderToast(t, filepath.Join(dir, "music-window-"+theme+".png"), image.Pt(500, 675), dark, window.Layout)
-		window.speedsOpen = true
+		window.menu.page = "speed"
 		window.scrub.active, window.scrub.fraction = true, 0.75
 		renderToast(t, filepath.Join(dir, "music-window-controls-"+theme+".png"), image.Pt(420, 540), dark, window.Layout)
-		window.speedsOpen, window.scrub.active = false, false
+		window.menu.page, window.scrub.active = "", false
 		window.images.Release()
 		// A voice message at one and a half its speed: the bar over the
 		// chat has the button of the speed.
@@ -109,7 +109,7 @@ func TestRenderAudio(t *testing.T) {
 		media.Thumbnail, media.Duration = nil, 0
 		untagged.Media = &media
 		p.audio.toggle(p, untagged, -1)
-		window.speedsOpen, window.scrub.active = false, false
+		window.menu.page, window.scrub.active = "", false
 		renderToast(t, filepath.Join(dir, "music-window-loading-"+theme+".png"), image.Pt(440, 460), dark, window.Layout)
 		window.images.Release()
 		renderToast(t, filepath.Join(dir, "audio-loading-"+theme+".png"), image.Pt(600, 820), dark, draw)
@@ -172,7 +172,7 @@ func TestRenderMusicQueue(t *testing.T) {
 	p.audioList = func() []model.Message { return profile.Messages }
 	p.audio.toggle(p, profile.Messages[0], -1)
 	waitAudio(t, "profile song did not start", func() bool { return p.audio.state(profile.Messages[0]).playing })
-	w := &musicWindow{player: p.audio, l: localization.For("ru"), media: p.media, musicControls: newMusicControls(), ownerChanged: func() {}}
+	w := &musicWindow{player: p.audio, l: localization.For("ru"), media: p.media, source: p.source, ownerChanged: func() {}}
 	defer w.images.Release()
 	w.queuePanel.open = true
 	for _, theme := range []string{"light", "dark"} {
@@ -191,7 +191,7 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 	now := time.Now()
 	gtx := layout.Context{Now: now, Ops: ops, Source: router.Source(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	theme := testTheme(gtx, schemes.SchemeBaselineLight())
-	film := image.NewRGBA(image.Rect(0, 0, size.X*4, 220))
+	film := image.NewRGBA(image.Rect(0, 0, size.X*4, 290))
 	frame := func(delta time.Duration, shot int) {
 		t.Helper()
 		gtx.Now = gtx.Now.Add(delta)
@@ -206,7 +206,7 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 				t.Fatal(err)
 			}
 			x := shot * size.X
-			draw.Draw(film, image.Rect(x, 0, x+size.X, 220), img, image.Point{}, draw.Src)
+			draw.Draw(film, image.Rect(x, 0, x+size.X, 290), img, image.Point{}, draw.Src)
 		}
 	}
 	send := func(kind pointer.Kind, y float32) {
@@ -218,14 +218,14 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 	}
 	frame(0, 0)
 	original := slices.Clone(w.queuePanel.visible)
-	send(pointer.Press, 180)
+	send(pointer.Press, 235)
 	frame(16*time.Millisecond, -1)
-	send(pointer.Move, 111)
+	send(pointer.Move, 173)
 	frame(16*time.Millisecond, -1)
 	frame(60*time.Millisecond, 1)
-	send(pointer.Move, 94)
+	send(pointer.Move, 128)
 	frame(16*time.Millisecond, -1)
-	send(pointer.Release, 94)
+	send(pointer.Release, 128)
 	frame(16*time.Millisecond, -1)
 	frame(50*time.Millisecond, 2)
 	frame(350*time.Millisecond, 3)

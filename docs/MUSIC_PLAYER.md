@@ -83,6 +83,26 @@ Step 3 gives the playback session its own queue. Open it beside the speed button
 
 Step 4 adds the lyrics button beside Queue. The demo song carries original timed lyrics. The window reads ID3 lyrics, Vorbis comments and iTunes lyrics tags, then checks the account cache before an optional online lookup. A unique artist/title match within three seconds of the decoded duration is selected automatically. Other matches are offered with artist, album and duration. Timed lines follow the source clock and can be clicked to seek. Cached selections include the recording link and remain available offline for 30 days, subject to eviction (128 slots, 128 KiB per text). Empty searches are kept for 30 minutes. Use the `music-lyrics` render for this view.
 
+Step 5 brings the expanded player closer to the recording. The desktop volume control stays in the footer. The chevron detaches the window. The header counts tracks in playback order, and the queue's reverse button reverses traversal without rewriting the profile. Drag the cover horizontally to skip. The heart and profile menu item use the account's saved music. Forward opens the owner's recipient picker and Save As uses the existing desktop file dialog. Details omits unavailable metadata and labels the bitrate derived from size and duration as an average.
+
+The player settings keep cover colors for the two windows independent. Rhythm and particles use a peak sampled from at most 64 stereo frames per read, only while a visible, playing window needs it. The mixer publishes a number without retaining PCM. The window samples it while drawing and stops metering on pause, suspension and close. Opt-in lyrics and line fill are independent. Horizontal and vertical fill estimate timing within a line. Manual scrolling suspends following for three seconds.
+
+### Motion checks
+
+Compare the five-frame strips from `go run ./cmd/render-all -only music` with the recording at 00:27, 01:12, 01:31 and 01:53. The clock advances by 0, 55, 55, 70 and 350 ms. The strips cover the queue, timed lyrics, pausing and a skip. The demo keeps the audio clock still between seeks, so check the pulse with real playback. Use `-only audio` for the mini-player entry, missing art and loading.
+
+The visual references below are from [exteraGram at b4d852f](https://github.com/exteraSquad/exteraGram/tree/b4d852f48f2734a0bee1a74a0939be621612262a/TMessagesProj/src/main/java/com/exteragram/messenger/player). The Gio implementation uses the app's motion preferences, its own geometry and vector paths.
+
+| Reference | Desktop behavior |
+|---|---|
+| `MusicPlayerSheet`, `Material3Tokens`, `PlayerCoverView` | Spring motion between the stage and the 50 dp thumbnail, separate panel fades, 94% paused artwork, adjacent slide or distant crossfade, 450 ms tint transition. A drag of 30% or a flick over 600 dp/s skips. |
+| `PlayerControlsView`, `ExpressiveStateDrawable` | The central button changes from 96 × 72 dp to a circle. Pressing a transport button borrows width from its neighbors. The playback glyph turns and changes shape. Active modes get a dot or a filled segment. |
+| `WavySeekBar` | A 40 dp wave travels at 24 dp/s at normal tempo. A pause flattens it. The handle narrows during a scrub, the time badge fades and larger position jumps settle smoothly. |
+| `LyricsView`, `PlayerQueueCell`, `PlayerQueueView` | The highlighted line grows from 95% over 350 ms. Rows slide during reorder and reversal. The current row's cover changes shape. |
+| `RhythmBackground`, `PlayerSettingsSheet` | The desktop background uses a bounded stereo peak and a gradient. Android's frequency bands, live canvas, system overlays and Lottie assets are not reproduced. |
+
+Animated cover retrieval, Chromecast and pitch-changing playback remain separate decisions. The speed slider changes tempo with pitch preserved. The file path is absent for streams and protected cache entries.
+
 1. **Shared playback and window entry.** Introduce the owner-side command path, snapshot and window lifecycle. Wire the icon and a minimal now-playing view. From chat and profile music, open twice, pause in one window and resume in the other, close and reopen. Check that the decoder opens once, the clock stays continuous and logout closes the child. Exercise the mini-bar outside the source chat too.
 2. **Now playing.** Build artwork, title/artist, timeline with a drag preview, volume, transport, speed presets and keyboard input. Verify loading, missing artwork or duration, paused seek and a track change during drag. Check short music and existing long-form/voice speed behavior independently.
 3. **Queue.** Use the exact source of the playing track, add search, selection, local reorder, repeat and shuffle. Use the source-specific Add behavior described above. Check a single song, deleted/unavailable rows, filtered selection, both ends of a queue, newly loaded rows and closing a source playlist while it plays. Verify shuffle visits each eligible track once per cycle and Previous retraces actual playback.

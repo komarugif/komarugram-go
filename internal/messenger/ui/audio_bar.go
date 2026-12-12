@@ -335,7 +335,9 @@ func (v *audioPlayer) toggleMute() {
 // is, the speed of what changes its speed, the volume, and a button that
 // ends it. A click on it goes to the message, in the chat it is in.
 type audioBar struct {
-	height heightTransition
+	palette musicPalette
+	cover   audioRow
+	height  heightTransition
 	// shown is what the bar told last: while it closes, it is drawn as it
 	// was, and takes no input.
 	shown                      *audioShown
@@ -659,6 +661,12 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
 	}
 
+	if m.Kind == model.MessageMusic && !p.audio.plainBar.Load() && live {
+		defer b.palette.apply(gtx, b.cover.songCover(p.media, m, image.Pt(64, 64)))()
+	} else {
+		b.palette = musicPalette{}
+		b.cover = audioRow{}
+	}
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(audioBarHeight))
 	barClip := clip.Rect(image.Rect(0, 0, size.X, height)).Push(gtx.Ops)

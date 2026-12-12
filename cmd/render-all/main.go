@@ -142,6 +142,7 @@ func renders() []render {
 		render{"storage-offer", "TestRenderStorageOffer", []string{"STORAGE_PNG_DIR={out}"}},
 		render{"toasts", "TestRenderToasts", []string{"TOAST_PNG_DIR={out}"}},
 		render{"audio", "TestRenderAudio", []string{"AUDIO_PNG_DIR={out}"}},
+		render{"music-player", "TestRenderMusicPlayer", []string{"AUDIO_PNG_DIR={out}"}},
 		render{"music-lyrics", "TestRenderMusicLyrics", []string{"AUDIO_PNG_DIR={out}"}},
 		render{"music-queue", "TestRenderMusicQueue", []string{"AUDIO_PNG_DIR={out}"}},
 		render{"spoiler-dust", "TestRenderSpoilerDust", []string{"EFFECTS_PNG_DIR={out}"}},
