@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package audio
+
+import (
+	"sync"
+	"time"
+
+	"komarugram/internal/crash"
+)
+
+// idleRelease is how long the output plays silence after the last sound
+// stopped before it lets go of the system's stream. Telegram Desktop closes
+// its device after as long (kDetachDeviceTimeout, 500 ms, in
+// media/audio/media_audio_track.cpp). Soon enough that the desktop sees the
+// client stop playing at once, long enough that the next track of a queue,
+// the next voice message in a row, or a seek that pauses for a moment do not
+// cork and uncork the stream.
+//
+// A desktop tells whether an application plays sound by its streams: Plasma's
+// task manager shows its loudspeaker over an application while any of the
+// PulseAudio or PipeWire streams of its process is not corked, and silence
+// played counts as playing (docs/README_FULL.md, "Pitfalls").
+const idleRelease = 500 * time.Millisecond
+
+// device is the output the keeper suspends and resumes: oto's context, which
+// corks the stream on Suspend (third_party/oto/LOCAL_CHANGES.md), or a fake
+// in the tests.
+type device interface {
+	Suspend() error
+	Resume() error
+}
+
+// stopper is a timer that can be stopped: a *time.Timer, or a test's.
+type stopper interface{ Stop() bool }
+
+// keeper holds the output while playbacks play, and lets go of it idleRelease
+// after the last one stopped. Holding and letting go are a call to the
+// system's sound server that can take as long as the stream's latency (a
+// started stream waits until the server plays it), so a goroutine of the
+// keeper's makes them, and a playback that starts or stops, on the window's
+// goroutine, waits for nothing.
+type keeper struct {
+	dev device
+	// after starts the timer of idleRelease: time.AfterFunc, or a test's.
+	after func(time.Duration, func()) stopper
+	wake  chan struct{}
+
+	mu sync.Mutex
+	// playing counts the playbacks not paused.
+	playing int
+	// held is whether the output is to be running; applied is what the
+	// goroutine made it last.
+	held, applied bool
+	// idle is the timer that lets go of the output, and idleGen counts the
+	// timers started and stopped, for one that fired as it was stopped to do
+	// nothing.
+	idle    stopper
+	idleGen int
+	// running is set while the goroutine runs.
+	running bool
+}
+
+// newKeeper keeps dev, which is suspended.
+func newKeeper(dev device, after func(time.Duration, func()) stopper) *keeper {
+	return &keeper{dev: dev, after: after, wake: make(chan struct{}, 1)}
+}
+
+// realTimer is time.AfterFunc as the keeper takes it.
+func realTimer(d time.Duration, f func()) stopper { return time.AfterFunc(d, f) }
+
+// hold counts a playback that starts (delta 1) or stops (-1) playing: the
+// first that starts holds the output, at once, and the last that stops lets
+// go of it idleRelease later, unless another starts meanwhile.
+func (k *keeper) hold(delta int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.playing += delta
+	switch {
+	case k.playing > 0:
+		k.stopIdle()
+		if !k.held {
+			k.held = true
+			k.kick()
+		}
+	case delta < 0:
+		k.stopIdle()
+		gen := k.idleGen
+		k.idle = k.after(idleRelease, func() { k.release(gen) })
+	}
+}
+
+// stopIdle stops the timer that lets go of the output. k.mu is held.
+func (k *keeper) stopIdle() {
+	if k.idle != nil {
+		k.idle.Stop()
+		k.idle = nil
+	}
+	k.idleGen++
+}
+
+// release lets go of the output, idleRelease after the last playback stopped,
+// if the timer gen is still the one that counts.
+func (k *keeper) release(gen int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if gen != k.idleGen || k.playing > 0 || !k.held {
+		return
+	}
+	k.idle = nil
+	k.held = false
+	k.kick()
+}
+
+// kick wakes the goroutine, and starts it the first time. k.mu is held.
+func (k *keeper) kick() {
+	if !k.running {
+		k.running = true
+		go k.run()
+	}
+	select {
+	case k.wake <- struct{}{}:
+	default:
+	}
+}
+
+// run makes the output what was asked last, each time it is woken: a hold and
+// a release asked in a row before it got to them are none.
+func (k *keeper) run() {
+	defer crash.Recover("audio output", func(*crash.Panic) {
+		// The next hold or release starts the goroutine again, and makes
+		// the output what is asked then.
+		k.mu.Lock()
+		k.running = false
+		k.mu.Unlock()
+	})
+	for range k.wake {
+		for {
+			k.mu.Lock()
+			want, applied := k.held, k.applied
+			k.mu.Unlock()
+			if want == applied {
+				break
+			}
+			// Errors are the output's, told by its Err to the next playback
+			// that opens; there is nothing to do with them here.
+			if want {
+				_ = k.dev.Resume()
+			} else {
+				_ = k.dev.Suspend()
+			}
+			k.mu.Lock()
+			k.applied = want
+			k.mu.Unlock()
+		}
+	}
+}

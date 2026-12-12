@@ -104,25 +104,25 @@ func TestPlaybackEndsAndReplays(t *testing.T) {
 		}
 	}
 	wait("it did not end", func() bool { return !p.Playing() })
-	if !p.Ended() || playing != 0 {
-		t.Fatalf("ended %t, holding the output %d times", p.Ended(), playing)
+	if !p.Ended() || holding() != 0 {
+		t.Fatalf("ended %t, holding the output %d times", p.Ended(), holding())
 	}
 	p.Resume()
-	if !p.Playing() || p.Ended() || playing != 1 {
-		t.Fatalf("replay: playing %t, ended %t, holding %d", p.Playing(), p.Ended(), playing)
+	if !p.Playing() || p.Ended() || holding() != 1 {
+		t.Fatalf("replay: playing %t, ended %t, holding %d", p.Playing(), p.Ended(), holding())
 	}
 	p.Pause()
 	if err := p.SeekSample(Rate / 10); err != nil {
 		t.Fatal(err)
 	}
-	if p.Playing() || p.Position() != Rate/10 || playing != 0 {
-		t.Fatalf("seek while paused: playing %t, at %d, holding %d", p.Playing(), p.Position(), playing)
+	if p.Playing() || p.Position() != Rate/10 || holding() != 0 {
+		t.Fatalf("seek while paused: playing %t, at %d, holding %d", p.Playing(), p.Position(), holding())
 	}
 	p.Resume()
 	wait("it did not end again", func() bool { return !p.Playing() })
 	p.Close()
-	if playing != 0 {
-		t.Fatalf("holding the output %d times after Close", playing)
+	if holding() != 0 {
+		t.Fatalf("holding the output %d times after Close", holding())
 	}
 }
 

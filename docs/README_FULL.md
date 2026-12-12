@@ -43,7 +43,7 @@ Two applications built on the same base:
 | `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
-| `pkg/audio`                 | Sound output through oto: PulseAudio/PipeWire or ALSA, WASAPI; suspended while idle; resampling to 48 kHz |
+| `pkg/audio`                 | Sound output through oto (`third_party/oto`): PulseAudio/PipeWire or ALSA, WASAPI; let go of 500 ms after the last sound; resampling to 48 kHz |
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
@@ -1064,6 +1064,36 @@ bug, a failed test or a wrong first guess at least once.
   frames of the sets shown in its dialog, not those of the picker, which is
   the same in every chat. Decoders left off screen ask for the frames that
   stop them: once a view closed, nothing else may draw for a while.
+
+**Sound**
+
+- *The desktop sees a stream that plays silence as one playing.* Plasma's
+  task manager showed its loudspeaker over KomaruGram's window for as long
+  as the client ran after its first sound, where browsers' and Telegram
+  Desktop's went away. It shows it while any PulseAudio or PipeWire stream
+  (a sink input) of the window's process, matched by
+  `application.process.id`, is not corked: plasma-desktop's
+  `applets/taskmanager/qml/Task.qml` has `playingAudio` true when
+  `audioStreams.some(item => !item.corked)`, and `AudioStream.qml` fades
+  the icon out a double-click's interval after that turns false. A stream
+  that plays nothing, or silence, still counts. oto's `Suspend`, which
+  `pkg/audio` called as soon as nothing played, only stopped feeding the
+  stream: `pactl list sink-inputs` showed it `Corked: no` for good. oto has
+  no way to cork or close its stream, and makes one context a process, so
+  `third_party/oto` corks the stream on Suspend and flushes and starts it on
+  Resume, and stops the client on WASAPI (`third_party/oto/LOCAL_CHANGES.md`).
+  `pkg/audio` suspends the output 500 ms after the last sound stopped
+  (`idleRelease`, `pkg/audio/output.go`), as Telegram Desktop closes its
+  OpenAL device after 500 ms of silence (`kDetachDeviceTimeout`,
+  `media/audio/media_audio_track.cpp`): soon for the desktop, and long
+  enough that the next track, the next voice message or a seek does not
+  cork and uncork the stream. Resuming waits for the server to play the
+  stream, about its latency, so a goroutine of `pkg/audio`'s does it, and
+  the window never waits for it; nothing of the sound is lost meanwhile, as
+  the output takes nothing of the players while suspended. ALSA, the
+  fallback when no sound server answers, still only stops feeding the
+  device; macOS paused its AudioQueue already. `TestOutputCorksTheStreamWhenIdle`
+  asks `pactl` for the test's own stream.
 
 **SQLite**
 
