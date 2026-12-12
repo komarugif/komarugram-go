@@ -17,7 +17,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -29,7 +28,7 @@ import (
 // volume, and the external player. While it plays they go once the pointer
 // has not moved for videoControlsIdle.
 type videoControls struct {
-	play, speed, volume, external widget.Clickable
+	play, speed, volume, external surface
 	slider                        volumeSlider
 	// moved is when the pointer moved over the viewer last; moves is the
 	// tag of its moves, and over is set while it is over the plate.
@@ -303,13 +302,17 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 	defer paint.PushOpacity(gtx.Ops, shown).Pop()
 	offset(gtx, plate.Min, func(gtx layout.Context) layout.Dimensions {
 		size := plate.Size()
+		// The plate's area holds its buttons and bar, so that the pointer
+		// over them is over the plate too, and keeps it shown: an area of
+		// their own beside the plate's took the pointer from it, and the
+		// plate hid under the pointer, came back as the pointer met it
+		// again, and hid again.
 		area := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops)
 		v.plateFill(gtx, size, plate.Min, color.NRGBA{A: 160})
 		event.Op(gtx.Ops, &c.plate)
-		area.Pop()
 		d := gtx.Dp(40)
 		x := gtx.Dp(4)
-		button := func(click *widget.Clickable, icon wdk.IconWidget, tip string) {
+		button := func(click *surface, icon wdk.IconWidget, tip string) {
 			offset(gtx, image.Pt(x, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(d, d), tip, func(gtx layout.Context) layout.Dimensions {
 					inner := gtx.Dp(24)
@@ -349,7 +352,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		x += times.Size.Y/2 + times.Size.X
 		// The buttons at the right end, from the right.
 		right := size.X - gtx.Dp(4)
-		rightButton := func(click *widget.Clickable, w layout.Widget, wide int, tip string) int {
+		rightButton := func(click *surface, w layout.Widget, wide int, tip string) int {
 			right -= wide
 			offset(gtx, image.Pt(right, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(wide, d), tip, w)
@@ -405,9 +408,10 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 				return layout.Dimensions{Size: bsize}
 			})
 		}
+		area.Pop()
 		// The volume's slider, over its button, as the audio bar's is under
-		// its own.
-		if hasSound && c.slider.visible(gtx, c.volume.Hovered()) {
+		// its own: above the plate, out of its area.
+		if hasSound && c.slider.visible(gtx, c.volume.click.Hovered()) {
 			panel := volumePanel(gtx)
 			offset(gtx, image.Pt(volumeX+(d-panel.X)/2, -panel.Y), func(gtx layout.Context) layout.Dimensions {
 				c.slider.layout(gtx, panel, v.video.loudness())
@@ -420,16 +424,10 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 }
 
 // plateButton is a button of the controls' plate, of size, whose face w
-// draws, lighter while the pointer is over it.
-func plateButton(gtx layout.Context, tips *tooltips, click *widget.Clickable, size image.Point, tip string, w layout.Widget) layout.Dimensions {
+// draws: the app's surface, in white over the video, with its hover fading
+// in and its ripple, and its tooltip.
+func plateButton(gtx layout.Context, tips *tooltips, b *surface, size image.Point, tip string, w layout.Widget) layout.Dimensions {
 	gtx.Constraints = layout.Exact(size)
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		tips.target(gtx, click, tip)
-		pointer.CursorPointer.Add(gtx.Ops)
-		if click.Hovered() {
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 28}, clip.UniformRRect(image.Rectangle{Max: size}, size.Y/2).Op(gtx.Ops))
-		}
-		w(gtx)
-		return layout.Dimensions{Size: size}
-	})
+	style := surfaceStyle{radius: size.Y / 2, content: token.NewMatColorFromHexRGB(0xffffff), button: tip, tips: tips}
+	return b.Layout(gtx, size, style, w)
 }

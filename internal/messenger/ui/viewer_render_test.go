@@ -40,7 +40,7 @@ import (
 // paint, crop, text, shapes, stickers, turned, trim, opening, opening-late,
 // choice, work, failed, discard. With VIEWER_DARK its dialogs are a dark theme's.
 // VIEWER_PROFILE=group opens a group's photos, which the account may change;
-// VIEWER_AVATAR and VIEWER_TIP: see below.
+// VIEWER_AVATAR, VIEWER_TIP and VIEWER_HOVER: see below.
 func TestRenderMediaViewer(t *testing.T) {
 	out := os.Getenv("VIEWER_PNG")
 	if out == "" {
@@ -228,6 +228,16 @@ func TestRenderMediaViewer(t *testing.T) {
 		if os.Getenv("VIEWER_TIP") != "" {
 			// The editor's Undo, at the bottom, once it is there.
 			v.tips.over, v.tips.since, v.tips.pos = tooltipTag{&v.edit.undo}, time.Now().Add(-time.Second), f32.Pt(float32(size.X)/2, float32(size.Y)-40)
+		}
+	}
+	// VIEWER_HOVER: the pointer over the play button of the controls of a
+	// video or a GIF (VIEWER_GIFS), its hover faded in.
+	if os.Getenv("VIEWER_HOVER") != "" {
+		frame()
+		hoverLabel(t, &router, localization.For("ru").T("viewer.tip_pause"))
+		for range 20 {
+			frame()
+			time.Sleep(15 * time.Millisecond)
 		}
 	}
 	frame()
