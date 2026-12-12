@@ -65,6 +65,8 @@ The proposed scope is internally played music, including profile playlists. Keep
 | Queue and menus | `shared_music.go` knows profile actions. `reorder.go` has drag handling. Telegram Desktop, AyuGram and materialgram have repeat-all traversal in `Telegram/SourceFiles/media/player/media_player_instance.cpp`. | Add search and reordering of the **playback queue**. Preserve source order until edited. Keep the current track stable while filtering or moving it. Add a shuffle history for Previous and repeat off/all/one for natural ends. Manual Next should still advance in repeat-one. Persist reorders of the account's own saved songs when their profile playlist is the queue source. |
 | Speed and appearance | `pkg/audio/stretch.go` changes tempo while preserving pitch. The mini-player currently changes speed for voice/round and music of at least 20 minutes. Existing UI surfaces, menus, theme tokens and settings switches are available. | Give songs a separate speed setting, including short songs. Implement the pitch-changing path and verify duration/seek math before exposing that switch. Add cover-derived colors, settings, timed lyrics and the three-view layout. |
 
+The desktop's media controls show this player and control it on Linux: see [MPRIS](MPRIS.md).
+
 ## Transitions between tracks
 
 The player's settings sheet has four sliders under its switches, from off

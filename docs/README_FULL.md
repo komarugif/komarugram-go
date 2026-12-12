@@ -287,7 +287,9 @@ account window leaves the account running in the background, so updates keep
 arriving, and gives the window's memory back to the system, the GPU driver's
 included; the icon, or starting the
 messenger again, brings the windows back, and its menu quits. Without a tray,
-closing the last window quits as before. `-demo` (or
+closing the last window quits as before. What plays, music or a video in the
+viewer, shows in the desktop's media controls on Linux, which control it
+([MPRIS](MPRIS.md)). `-demo` (or
 `-demo-chats`) runs on demo data with no account; its settings are kept in
 memory only, and it never reads or changes the saved settings, accounts or
 local-data protection. `-demo-signin` first goes through what comes before an

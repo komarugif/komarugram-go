@@ -305,6 +305,8 @@ func main() {
 	balloon := &trayBalloon{}
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
+	media, closeMedia := startMediaControls(sharedPreferences, catalog.T("app.title"))
+	accounts.media = media
 	icon, err := tray.Start(tray.Options{
 		ID:       "komarugram-go",
 		Title:    catalog.T("app.title"),
@@ -325,6 +327,7 @@ func main() {
 	balloon.icon.Store(icon)
 	flush := process.BeforeExit
 	process.BeforeExit = func() {
+		closeMedia()
 		notifier.Close()
 		if icon != nil {
 			icon.Close()
@@ -494,15 +497,24 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	}
 	// The proxies of the demo are kept in memory, and measured by no one.
 	proxies := proxy.NewStore("", nil)
+	media, closeMedia := startMediaControls(prefs, catalog.T("app.title"))
+	flushMedia := process.BeforeExit
+	process.BeforeExit = func() {
+		closeMedia()
+		if flushMedia != nil {
+			flushMedia()
+		}
+	}
 	process.Open(appwindow.Spec{Options: opts, Closed: stop, Build: func(w *appwindow.Window) appwindow.Content {
 		content := ui.New(w, store, ui.Services{
-			Preferences: prefs,
-			Proxies:     proxies,
-			PingProxy:   demoPing,
-			MiniApps:    miniApps(prefs),
-			Security:    protection,
-			OpenWindow:  process.Open,
-			OfferEmoji:  !quiet,
+			Preferences:   prefs,
+			Proxies:       proxies,
+			PingProxy:     demoPing,
+			MiniApps:      miniApps(prefs),
+			Security:      protection,
+			OpenWindow:    process.Open,
+			OfferEmoji:    !quiet,
+			MediaControls: media,
 		})
 		window.Store(w)
 		app.Store(content)

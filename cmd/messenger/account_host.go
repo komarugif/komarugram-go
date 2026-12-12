@@ -99,6 +99,8 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
+	// media are the desktop's media controls, nil where there are none.
+	media    *ui.MediaControls
 	quitting bool
 }
 
@@ -619,6 +621,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				CurrentAccount: session.accountID,
 				OpenWindow:     h.process.Open,
 				Music:          session.music,
+				MediaControls:  h.media,
 				OfferEmoji:     true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,

@@ -792,6 +792,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 		audio := a.history.audio
 		v.pauseAudio = audio.pause
 	}
+	v.useMediaControls(a.mediaControls, a.windowLocked)
 	v.video.setVolume(float64(a.preferences.Global().AudioVolume)/100, false)
 	v.video.saveVolume = func(volume float64) {
 		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {

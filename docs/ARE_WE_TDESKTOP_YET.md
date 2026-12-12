@@ -606,6 +606,12 @@ claude/*, animation-switches, better-chats) изменений списка ча
   ползунок с порогом 0,66, тремя значками (`media_player_volume_controller.cpp`
   поведение воспроизведено). Не сделано: перемотка с полосы, повтор и порядок
   воспроизведения, плавающее окно (в PLAN — техдолг).
+- **Системные медиа-контролы** 🟡 [td]: MPRIS на Linux и FreeBSD
+  (`internal/mpris`, `ui/media_controls.go`): плеер аккаунта и видео
+  просмотрщика в апплете Plasma, на экране блокировки, в медиаклавишах,
+  как `system_media_controls_manager.cpp`; обложка — data: URL. Не сделано:
+  SMTC на Windows, Now Playing на macOS, аватар отправителя голосового как
+  обложка, повтор и перемешивание. [Подробно](MPRIS.md).
 - **Кружки (видеосообщения)** ✅ [own]: свой вид сообщения
   (`model.MessageRound` по `DocumentAttributeVideo.RoundMessage`), круг
   240 dp, без пузыря, как в tdesktop (`maxVideoMessageSize`,

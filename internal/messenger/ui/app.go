@@ -206,8 +206,11 @@ type App struct {
 	// music is the account's player, and the window of its music, which
 	// outlive this window when the session keeps them (Services.Music);
 	// ownMusic says this window made its own, which closes with it.
-	music          *Music
-	ownMusic       bool
+	music    *Music
+	ownMusic bool
+	// mediaControls are the desktop's media controls: see Services.
+	mediaControls  *MediaControls
+	mediaLocked    bool
 	viewerWindows  viewerWindows
 	articleWindows articleWindows
 	settings       *settingsPage
@@ -285,6 +288,10 @@ type Services struct {
 	// it, and closes it when the account stops. Without it the window has
 	// a player of its own, which stops when it closes.
 	Music *Music
+	// MediaControls are the desktop's media controls, which show and
+	// control what the account's player and the window's media viewer
+	// play; nil shows them nothing, as in tests.
+	MediaControls *MediaControls
 }
 
 // New creates the messenger UI.
@@ -803,6 +810,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		if a.music == nil {
 			a.music, a.ownMusic = NewMusic(nil), true
 		}
+		a.mediaControls = services.MediaControls
+		a.music.useMediaControls(a.mediaControls, a.windowLocked)
 		a.history = a.newChatPage(source, store, w)
 		downloader, _ := source.(model.Downloader)
 		a.downloads = newDownloadsPage(downloader, w.Invalidate)
@@ -1281,6 +1290,11 @@ func hostTheme(mode themeMode) appwindow.Theme {
 // Update implements appwindow.Content.
 func (a *App) Update(gtx layout.Context) {
 	a.updateWindowEffects()
+	if locked := a.windowLocked != nil && a.windowLocked.Load(); locked != a.mediaLocked {
+		// The media controls show nothing of a locked account.
+		a.mediaLocked = locked
+		a.mediaControls.poke()
+	}
 	if a.windowLocked != nil && a.windowLocked.Load() &&
 		(a.security == nil || a.security.manager == nil || !a.security.manager.Enabled()) {
 		a.windowLocked.Store(false)

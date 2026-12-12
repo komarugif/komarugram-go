@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"komarugram/internal/messenger/model"
 )
@@ -33,6 +34,12 @@ type Music struct {
 	writer *chatInfo
 	source model.ConversationStore
 	closed bool
+	// controls are the desktop's media controls, which show what plays;
+	// nil until a main window gives them.
+	controls atomic.Pointer[MediaControls]
+	// locked is set while the account is locked, which the controls keep
+	// what plays from telling; nil for never.
+	locked atomic.Pointer[atomic.Bool]
 }
 
 // NewMusic is the player of an account. openWindow opens the account's main
@@ -41,7 +48,10 @@ type Music struct {
 // bar.
 func NewMusic(openWindow func()) *Music {
 	m := &Music{player: newAudioPlayer(), openOwner: openWindow}
-	m.player.changed = m.window.changed
+	m.player.changed = func(music bool) {
+		m.window.changed(music)
+		m.controls.Load().poke()
+	}
 	m.player.redrawOwner = m.ownerChanged
 	return m
 }
@@ -56,6 +66,7 @@ func (m *Music) Close() {
 	m.mu.Unlock()
 	m.window.close()
 	m.player.stop()
+	m.controls.Load().remove(m)
 }
 
 // CloseWindow closes the music window, if it is open, and leaves what
