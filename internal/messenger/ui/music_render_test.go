@@ -102,11 +102,8 @@ func TestRenderMusicPlayer(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		shot := func(view string, size image.Point) {
+		save := func(view string, size image.Point) {
 			t.Helper()
-			for range 2 {
-				frame(size, time.Second)
-			}
 			im, err := renderSnapshot(gtx.Ops, size)
 			if err != nil {
 				t.Fatal(err)
@@ -119,6 +116,13 @@ func TestRenderMusicPlayer(t *testing.T) {
 			if err = png.Encode(f, im); err != nil {
 				t.Fatal(err)
 			}
+		}
+		shot := func(view string, size image.Point) {
+			t.Helper()
+			for range 2 {
+				frame(size, time.Second)
+			}
+			save(view, size)
 		}
 		shot("cover", full)
 		if dark {
@@ -150,6 +154,24 @@ func TestRenderMusicPlayer(t *testing.T) {
 			w.menu.show(page)
 			shot(page, full)
 		}
+		// A detail under the pointer, its ripple as it is pressed, and the
+		// toast of its value copied once released.
+		w.menu.show("details")
+		frame(full, time.Second)
+		frame(full, time.Second)
+		hovered := hoverLabel(t, &router, w.l.T("player.format"))
+		frame(full, time.Second)
+		shot("details-hover", full)
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: hovered})
+		frame(full, 0)
+		frame(full, 120*time.Millisecond)
+		save("details-press", full)
+		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: hovered})
+		w.Update(gtx)
+		if _, copied, ok := router.WriteClipboard(); !ok || string(copied) != "MP3" {
+			t.Fatalf("a click on the format copied %q, %v", copied, ok)
+		}
+		shot("details-copied", full)
 		// The pointer over a setting and over the sheet's back row: their
 		// hover keeps to the card's inset and corners, and to the sheet's.
 		// The sheet slides in first: a pointer resting where a row arrives

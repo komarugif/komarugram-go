@@ -6,12 +6,14 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"io"
 	"math"
 	"slices"
 	"strings"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
@@ -144,7 +146,7 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 		}
 	default:
 	}
-	song, _, speed, ok := p.player.current()
+	song, state, speed, ok := p.player.current()
 	if !ok || song.Key != p.shown || song.Media == nil {
 		m.show("")
 		return false
@@ -233,6 +235,17 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 				}
 			}
 		default:
+			if strings.HasPrefix(id, "copy.") {
+				// A detail copies its value, as the profile's do.
+				for _, r := range p.menuRows(gtx, m.page, song, state, speed) {
+					if r.id == id {
+						gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(r.value))})
+						p.orderError.Show(p.l.T("info.copied"))
+						break
+					}
+				}
+				break
+			}
 			for _, tempo := range musicSpeeds {
 				if id == speedText(tempo) {
 					p.player.chooseTempo(p.shown, tempo)
@@ -300,7 +313,7 @@ func (p *musicWindow) menuRows(gtx layout.Context, page string, song model.Messa
 		action("back", "settings.back", iconBack)
 		field := func(k, value string) {
 			if value != "" {
-				rows = append(rows, musicMenuRow{title: l.T("player." + k), value: value})
+				rows = append(rows, musicMenuRow{id: "copy." + k, title: l.T("player." + k), value: value})
 			}
 		}
 		media := song.Media
