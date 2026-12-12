@@ -213,3 +213,17 @@ func tooltipPlace(pointer, size, bounds, off image.Point) image.Point {
 	at.Y = min(max(at.Y, 0), max(bounds.Y-size.Y, 0))
 	return at
 }
+
+// withTooltip lays out w, a button with an area of its own, such as one of
+// gio-mw's, with text as its tooltip, which tag tells apart from the
+// others: the tooltip's area holds the button, which keeps its own pointer
+// in it.
+func withTooltip(gtx layout.Context, tips *tooltips, tag *widget.Clickable, text string, w layout.Widget) layout.Dimensions {
+	macro := op.Record(gtx.Ops)
+	dims := w(gtx)
+	call := macro.Stop()
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	tips.target(gtx, tag, text)
+	call.Add(gtx.Ops)
+	return dims
+}

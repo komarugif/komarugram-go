@@ -32,7 +32,7 @@ import (
 // and music with its bar, paused at 60%: one plays at a time, and the bar
 // over the chat tells which; and the video message, before it plays and
 // while it does (its decoders are fetched). In the light and the dark
-// theme, into AUDIO_PNG_DIR:
+// theme, into AUDIO_PNG_DIR; and a tooltip of the bar's:
 //
 //	AUDIO_PNG_DIR=/tmp/voice go test ./internal/messenger/ui -run RenderAudio
 func TestRenderAudio(t *testing.T) {
@@ -96,6 +96,21 @@ func TestRenderAudio(t *testing.T) {
 		renderToast(t, filepath.Join(dir, "audio-voice-"+theme+".png"), image.Pt(600, 820), dark, draw)
 		p.audioBar.slider.dragging = false
 		p.audio.setVolume(1, false)
+		// The pointer over the bar's button that ends it, its tooltip shown
+		// below the bar, over the chat.
+		var router input.Router
+		moved := false
+		renderToast(t, filepath.Join(dir, "audio-tip-"+theme+".png"), image.Pt(600, 820), dark, func(gtx layout.Context) {
+			gtx.Source = router.Source()
+			draw(gtx)
+			router.Frame(gtx.Ops)
+			if !moved {
+				// Once the bar's areas are there to meet it.
+				moved = true
+				router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(565, 30)})
+			}
+		})
+		p.audioBar.tips = tooltips{}
 		// The music while its file opens: the ring of a file's download
 		// on its button, the voice message's bar still over the chat.
 		play := p.audio.prepare

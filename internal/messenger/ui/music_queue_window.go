@@ -537,14 +537,9 @@ func (p *musicWindow) queueRow(gtx layout.Context, e queueEntry, height int) lay
 }
 
 // iconButton lays out b, one of gio-mw's buttons, with only its icon, and
-// label as its tooltip, which tag tells apart from the others: the
-// tooltip's area holds the button, which keeps its own pointer in it.
+// label as its tooltip, which tag tells apart from the others.
 func (p *musicWindow) iconButton(gtx layout.Context, b *button.Button, tag *widget.Clickable, label string, icon wdk.IconWidget) layout.Dimensions {
-	macro := op.Record(gtx.Ops)
-	dims := b.LayoutIconOnly(gtx, label, icon)
-	call := macro.Stop()
-	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
-	p.tips.target(gtx, tag, label)
-	call.Add(gtx.Ops)
-	return dims
+	return withTooltip(gtx, &p.tips, tag, label, func(gtx layout.Context) layout.Dimensions {
+		return b.LayoutIconOnly(gtx, label, icon)
+	})
 }

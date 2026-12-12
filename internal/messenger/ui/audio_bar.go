@@ -21,6 +21,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -353,6 +354,10 @@ type audioBar struct {
 	// pointer is over the button or over it, and a little longer, as
 	// Telegram Desktop's is.
 	slider volumeSlider
+	// tips shows the tooltips of its buttons, below the bar, and tags tells
+	// them apart.
+	tips tooltips
+	tags struct{ previous, play, next, speed, volume, open, close widget.Clickable }
 }
 
 // audioShown is what the bar of what plays tells: the message, what the
@@ -674,20 +679,29 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	}
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(audioBarHeight))
+	page := gtx.Constraints.Max
 	barClip := clip.Rect(image.Rect(0, 0, size.X, height)).Push(gtx.Ops)
+	// The tooltips follow the pointer over the bar; they are drawn below
+	// it, over the page, at the end.
+	tipsGtx := gtx
+	tipsGtx.Constraints.Max = image.Pt(size.X, height)
+	tipArea := b.tips.begin(tipsGtx)
 	fillRect(gtx, sc.Surface.Color, size)
 	gtx.Constraints = layout.Exact(size)
 	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: size}
 	})
 	square := gtx.Dp(48)
-	// iconButton draws one of the bar's buttons in a square at x.
-	iconButton := func(gtx layout.Context, x int, w layout.Widget) {
+	// iconButton draws one of the bar's buttons in a square at x, with its
+	// tooltip.
+	iconButton := func(gtx layout.Context, x int, b *button.Button, tag *widget.Clickable, name string, icon wdk.IconWidget) {
 		offset(gtx, image.Pt(x, (size.Y-square)/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(square, square))
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
-				return w(gtx)
+				return withTooltip(gtx, &p.audioBar.tips, tag, name, func(gtx layout.Context) layout.Dimensions {
+					return b.LayoutIconOnly(gtx, name, icon)
+				})
 			})
 		})
 	}
@@ -699,37 +713,28 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		if !before {
 			btnGtx = gtx.Disabled()
 		}
-		iconButton(btnGtx, left, func(gtx layout.Context) layout.Dimensions {
-			return b.previous.LayoutIconOnly(gtx, l.T("audio.previous"), iconSkipPrevious)
-		})
+		iconButton(btnGtx, left, b.previous, &b.tags.previous, l.T("audio.previous"), iconSkipPrevious)
 		left += square
 	}
-	iconButton(gtx, left, func(gtx layout.Context) layout.Dimensions {
-		if state.playing {
-			return b.play.LayoutIconOnly(gtx, l.T("audio.pause"), iconPauseFile)
-		}
-		return b.play.LayoutIconOnly(gtx, l.T("audio.play"), iconPlayFile)
-	})
+	if state.playing {
+		iconButton(gtx, left, b.play, &b.tags.play, l.T("audio.pause"), iconPauseFile)
+	} else {
+		iconButton(gtx, left, b.play, &b.tags.play, l.T("audio.play"), iconPlayFile)
+	}
 	left += square
 	if before || after {
 		btnGtx := gtx
 		if !after {
 			btnGtx = gtx.Disabled()
 		}
-		iconButton(btnGtx, left, func(gtx layout.Context) layout.Dimensions {
-			return b.next.LayoutIconOnly(gtx, l.T("audio.next"), iconSkipNext)
-		})
+		iconButton(btnGtx, left, b.next, &b.tags.next, l.T("audio.next"), iconSkipNext)
 		left += square
 	}
 	right := size.X - gtx.Dp(4) - square
-	iconButton(gtx, right, func(gtx layout.Context) layout.Dimensions {
-		return b.close.LayoutIconOnly(gtx, l.T("audio.close"), iconClear)
-	})
+	iconButton(gtx, right, b.close, &b.tags.close, l.T("audio.close"), iconClear)
 	right -= square
 	if m.Kind == model.MessageMusic && p.openMusic != nil {
-		iconButton(gtx, right, func(gtx layout.Context) layout.Dimensions {
-			return b.open.LayoutIconOnly(gtx, l.T("audio.open_window"), iconOpenInNew)
-		})
+		iconButton(gtx, right, b.open, &b.tags.open, l.T("audio.open_window"), iconOpenInNew)
 		right -= square
 	}
 	volumeX := right
@@ -737,9 +742,12 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	// which takes the clicks: an area beside it would get nothing.
 	wheelArea := clip.Rect{Min: image.Pt(volumeX, 0), Max: image.Pt(volumeX+square, size.Y)}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &b.slider.wheel)
-	iconButton(gtx, volumeX, func(gtx layout.Context) layout.Dimensions {
-		return b.volume.LayoutIconOnly(gtx, l.T("audio.volume"), volumeIcon(volume))
-	})
+	// The button mutes and unmutes, and says which.
+	volumeTip := l.T("viewer.tip_mute")
+	if volume == 0 {
+		volumeTip = l.T("viewer.tip_unmute")
+	}
+	iconButton(gtx, volumeX, b.volume, &b.tags.volume, volumeTip, volumeIcon(volume))
 	wheelArea.Pop()
 	if speedChanges(m) {
 		width := gtx.Dp(56)
@@ -748,7 +756,9 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 			gtx.Constraints = layout.Exact(image.Pt(width, size.Y))
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
-				return b.speed.Layout(gtx, speedText(speed))
+				return withTooltip(gtx, &b.tips, &b.tags.speed, l.T("player.speed"), func(gtx layout.Context) layout.Dimensions {
+					return b.speed.Layout(gtx, speedText(speed))
+				})
 			})
 		})
 	}
@@ -778,7 +788,12 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		fillRect(gtx, sc.Primary.Color, image.Pt(int(state.progress*float32(size.X)), line))
 		return layout.Dimensions{}
 	})
+	tipArea.Pop()
 	barClip.Pop()
+	defer func() {
+		b.tips.size = page
+		b.tips.layout(gtx)
+	}()
 	if live && b.slider.visible(gtx, b.volume.Hovered(gtx)) {
 		panel := volumePanel(gtx)
 		// Under its button, touching the bar, so that the pointer gets
