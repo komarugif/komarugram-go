@@ -92,6 +92,7 @@ var (
 	iconPhone         = wdk.RequireIconWidget(icons.CommunicationCall)
 	iconDevices       = wdk.RequireIconWidget(icons.DeviceDevices)
 	iconChevronLeft   = wdk.RequireIconWidget(icons.NavigationChevronLeft)
+	iconCompactPlayer = wdk.RequireIconWidget(icons.NavigationFullscreenExit)
 	iconOpenInNew     = wdk.RequireIconWidget(icons.ActionOpenInNew)
 	iconOpenInBrowser = wdk.RequireIconWidget(icons.ActionOpenInBrowser)
 	iconPalette       = wdk.RequireIconWidget(icons.ImagePalette)

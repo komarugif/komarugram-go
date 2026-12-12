@@ -393,22 +393,27 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 				})
 			})
 		}),
-		layout.Flexed(1, layout.Spacer{}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return musicIcon(gtx, &p.mute, p.l.T("audio.volume"), volumeIcon(volume), 38, 40, 19, 20, token.MatColor{}, sc.SurfaceVariant.OnColor)
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			// Center the volume group in the space between speed and the two
+			// view buttons, even after the slider reaches its maximum width.
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return musicIcon(gtx, &p.mute, p.l.T("audio.volume"), volumeIcon(volume), 38, 40, 19, 20, token.MatColor{}, sc.SurfaceVariant.OnColor)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						size := image.Pt(min(gtx.Constraints.Max.X*2/3, gtx.Dp(160)), gtx.Dp(32))
+						if !p.volume.Dragging() {
+							p.volume.Value = float32(volume)
+						}
+						gtx.Constraints = layout.Exact(size)
+						if size.X > 0 {
+							drawBar(gtx, size, p.volume.Value, true, sc.Primary.Color, sc.OutlineVariant)
+						}
+						return p.volume.Layout(gtx, layout.Horizontal, 0)
+					}))
+			})
 		}),
-		layout.Flexed(4, func(gtx layout.Context) layout.Dimensions {
-			size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(82)), gtx.Dp(32))
-			if !p.volume.Dragging() {
-				p.volume.Value = float32(volume)
-			}
-			gtx.Constraints = layout.Exact(size)
-			if size.X > 0 {
-				drawBar(gtx, size, p.volume.Value, true, sc.Primary.Color, sc.OutlineVariant)
-			}
-			return p.volume.Layout(gtx, layout.Horizontal, 0)
-		}),
-		layout.Flexed(1, layout.Spacer{}.Layout),
 		mode(&p.lyrics.toggle, "lyrics.title", iconLyrics, p.lyrics.open),
 		layout.Rigid(layout.Spacer{Width: 2}.Layout),
 		mode(&p.queuePanel.toggle, "audio.queue", iconQueue, p.queuePanel.open))

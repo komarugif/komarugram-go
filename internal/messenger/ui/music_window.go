@@ -26,6 +26,12 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
+const (
+	musicInitialWidth  unit.Dp = 420
+	musicInitialHeight unit.Dp = 760
+	musicMaxWidth              = 960 // pixels between the column's outer margins
+)
+
 // Reserve the slot before Host.Open. Build and Closed run on the child's
 // goroutine and may arrive after the owner has closed or opened another window.
 type musicWindowSlot struct {
@@ -69,7 +75,7 @@ func (a *App) openMusicWindow() {
 	l, player, source := a.catalog(), a.history.audio, a.history.source
 	ownerChanged := a.window.Invalidate
 	profile := a.profile.info
-	opts := appwindow.Options{Title: l.T("audio.window"), Width: 420, Height: 760, Locale: a.Locale()}
+	opts := appwindow.Options{Title: l.T("audio.window"), Width: musicInitialWidth, Height: musicInitialHeight, Locale: a.Locale()}
 	a.openWindow(appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content {
 		p := &musicWindow{w: w, player: player, ownerChanged: ownerChanged, l: l, media: chatmedia.New(source, w.Invalidate), store: a.store, source: source, mode: a.themeMode, prefs: a.preferences}
 		p.slot = slot
@@ -85,6 +91,7 @@ func (a *App) openMusicWindow() {
 }
 
 type musicWindow struct {
+	caption      int
 	slot         *musicWindowSlot
 	profile      *chatInfo
 	visual       musicVisuals
@@ -113,6 +120,14 @@ type musicWindow struct {
 	theme      *token.Theme
 	fonts      uint64
 	dark       bool
+}
+
+// appwindow removes its own caption from the content constraints.
+func (p *musicWindow) SetNativeView(_ uintptr, caption int) { p.caption = caption }
+
+func (p *musicWindow) canCompact(gtx layout.Context) bool {
+	size := gtx.Constraints.Max
+	return size.X > gtx.Dp(musicInitialWidth) || size.Y+p.caption > gtx.Dp(musicInitialHeight)
 }
 
 func (p *musicWindow) Locale() system.Locale { return WindowLocale(p.l) }
@@ -197,7 +212,14 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	if p.prefs != nil {
 		p.visual.prefs, _ = p.prefs.MusicSettings()
 	}
-	side := min(768, gtx.Dp(420))
+	viewport := gtx.Constraints.Max
+	margin := gtx.Dp(20)
+	if viewport.X < gtx.Dp(360) {
+		margin = gtx.Dp(12)
+	}
+	width := min(musicMaxWidth, max(0, viewport.X-2*margin))
+	// StatusFit rounds requests into decode buckets as the window grows.
+	side := min(musicMaxWidth, max(gtx.Dp(musicInitialWidth), min(width, viewport.Y)))
 	p.artworkImage = p.cover.songCover(p.media, m, image.Pt(side, side))
 	var tint image.Image
 	if !p.visual.prefs.PlainCover {
@@ -209,27 +231,29 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	if p.menu.page != "" {
 		body = gtx.Disabled()
 	}
+	// The same column positions the controls and their popups. Record
+	// the vertical edges of the two button rows as they are measured.
+	left := (viewport.X - width) / 2
+	anchors := image.Rect(left, 0, left+width, 0)
 	layout.Center.Layout(body, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Max.X = min(gtx.Dp(460), gtx.Constraints.Max.X)
-		gtx.Constraints.Min = gtx.Constraints.Max
-		if gtx.Constraints.Max.Y >= gtx.Dp(410) {
-			return p.nowPlaying(gtx, m, state, speed)
+		gtx.Constraints = layout.Exact(image.Pt(width, viewport.Y))
+		if viewport.Y >= gtx.Dp(410) {
+			return p.nowPlaying(gtx, m, state, speed, &anchors)
 		}
 		p.compact.Axis = layout.Vertical
-		return p.compact.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(410)))
-			return p.nowPlaying(gtx, m, state, speed)
+		dims := p.compact.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(width, gtx.Dp(410)))
+			return p.nowPlaying(gtx, m, state, speed, &anchors)
 		})
+		anchors = anchors.Sub(image.Pt(0, p.compact.Position.Offset))
+		return dims
 	})
-	p.layoutMenu(gtx, m, state, speed)
+	p.layoutMenu(gtx, m, state, speed, anchors)
 	p.orderError.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 }
 
-func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audioState, speed float64) layout.Dimensions {
-	margin, gap, extra := unit.Dp(20), unit.Dp(14), unit.Dp(0)
-	if gtx.Constraints.Max.X < gtx.Dp(360) {
-		margin = 12
-	}
+func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audioState, speed float64, anchors *image.Rectangle) layout.Dimensions {
+	gap, extra := unit.Dp(14), unit.Dp(0)
 	if gtx.Constraints.Max.Y < gtx.Dp(600) {
 		gap = 6
 	}
@@ -241,9 +265,14 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 	pause := v.pause.value(gtx, !state.playing, false)
 	queueAlpha := v.queue.Animate(gtx, boolAmount(p.queuePanel.open))
 	lyricsAlpha := v.lyrics.Animate(gtx, boolAmount(p.lyrics.open))
-	return layout.Inset{Top: gap, Bottom: gap + extra, Left: margin, Right: margin}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return layout.Inset{Top: gap, Bottom: gap + extra}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		bottom := gtx.Dp(gap) + gtx.Constraints.Max.Y
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(p.header), vspace(gap),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				dims := p.header(gtx)
+				anchors.Min.Y = gtx.Dp(gap) + dims.Size.Y
+				return dims
+			}), vspace(gap),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				gtx.Constraints = layout.Exact(size)
@@ -320,7 +349,11 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 			}), vspace(gap),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.timeline(gtx, m, state) }), vspace(gap+extra/2),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.transport(gtx, state, pause) }), vspace(gap+extra),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.volumeAndSpeed(gtx, speed) }))
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				dims := p.volumeAndSpeed(gtx, speed)
+				anchors.Max.Y = bottom - dims.Size.Y
+				return dims
+			}))
 	})
 }
 

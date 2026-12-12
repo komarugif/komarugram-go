@@ -33,7 +33,9 @@ Use the public exteraGram implementation at commit `b4d852f48f2734a0bee1a74a0939
 
 ## Desktop layout and interaction
 
-Start with a resizable, single-column window. Keep the system/window frame and use its close action to return to the mini-player. Center and cap the square cover on wide windows. On short windows shrink the artwork first, then scroll the content pane. Reserve space for track info, timeline and transport in all three views.
+The player opens at 420 × 760 dp. Its centered column grows to 960 pixels wide. The square cover fits the available width and height. On short windows the artwork shrinks first, then the content scrolls. Overflow and Details follow the top-right button and the speed menu stays above the speed button, even during a resize. When either window dimension exceeds the opening size, **Compact view** in the overflow menu restores that size in the same window. Closing the window returns to the mini-player.
+
+Compact view was verified on Windows and KDE Plasma Wayland after a manual resize and maximization. On Wayland, Gio [refreshes the drawing surface](https://github.com/komarugif/gio/commit/f0fd55ffd88da37e5ef1d075b9219380146af97d) when the submitted frame size changes and [tracks the mode confirmed by the compositor](https://github.com/komarugif/gio/commit/5dea803324e39a14eaf5d24d3156c9f54967854c). When retesting with the KDE title bar, check that the compact window has its normal borders and shadow and that the player fills the entire client area.
 
 ```text
                   Playlist name                     ⋮

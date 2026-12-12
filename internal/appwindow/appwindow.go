@@ -94,6 +94,7 @@ type Window struct {
 	// it changes.
 	Appearance  *appearance.Monitor
 	fullscreen  bool
+	pendingSize app.Option
 	profileName string
 	titleMu     sync.Mutex
 	title       string
@@ -227,6 +228,20 @@ func (w *Window) SetFrameColor(c color.NRGBA) {
 	if !same && w.Window != nil && runtime.GOOS == "darwin" {
 		w.Option(app.FrameColor(c))
 	}
+}
+
+// ResizeWindowed sets the client size on the window's own goroutine.
+// When leaving maximized or fullscreen mode the OS restores its saved
+// window bounds, which can overwrite a size applied in the same request.
+// Wait for the windowed configuration before applying the new size.
+func (w *Window) ResizeWindowed(width, height unit.Dp) {
+	size := app.Size(width, height)
+	if w.fullscreen || w.frame.maximized {
+		w.pendingSize = size
+		w.Option(app.Windowed.Option())
+		return
+	}
+	w.Option(size)
 }
 
 // ToggleFullscreen switches between fullscreen and windowed mode. F11 does
@@ -589,9 +604,22 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 		case app.DestroyEvent:
 			return e.Err
 		case app.ConfigEvent:
+			wasFullscreen := w.fullscreen
 			w.fullscreen = e.Config.Mode == app.Fullscreen
 			w.transparent, w.blurred = e.Config.Transparent, e.Config.BlurBehind
 			w.frame.configure(e.Config)
+			if w.pendingSize != nil {
+				switch {
+				case e.Config.Mode == app.Windowed:
+					size := w.pendingSize
+					w.pendingSize = nil
+					w.Option(size)
+				case wasFullscreen && e.Config.Mode == app.Maximized:
+					// Leaving fullscreen can restore a previously maximized
+					// window. Finish unmaximizing before applying the size.
+					w.Option(app.Windowed.Option())
+				}
+			}
 			w.backdrop.glass = glassState(e.Config)
 			if ownsFrame() && w.blurAsked && !e.Config.Decorated && !e.Config.BlurBehind {
 				// No blur was granted: the system's frame is the better

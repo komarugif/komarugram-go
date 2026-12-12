@@ -119,6 +119,20 @@ func TestRenderMusicPlayer(t *testing.T) {
 			}
 		}
 		shot("cover", full)
+		if dark {
+			wide := image.Pt(1440, 1000)
+			shot("wide", wide)
+			w.menu.show("more")
+			shot("wide-menu", wide)
+			shot("restored-menu", image.Pt(420, 760))
+			w.menu.show("details")
+			shot("wide-details", wide)
+			w.menu.show("speed")
+			shot("wide-speed", wide)
+			w.menu.show("")
+			shot("tall", image.Pt(1400, 1400))
+			frame(full, time.Second)
+		}
 		film("rhythm")
 		p.audio.seekMusic(m.Key, 0.46)
 		for _, page := range []string{"more", "details", "settings", "speed"} {

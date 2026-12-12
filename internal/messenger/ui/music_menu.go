@@ -188,6 +188,11 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 			continue
 		}
 		switch id {
+		case "compact":
+			m.show("")
+			if p.canCompact(gtx) {
+				p.w.ResizeWindowed(musicInitialWidth, musicInitialHeight)
+			}
 		case "back":
 			m.show("more")
 		case "details", "settings":
@@ -244,7 +249,7 @@ type musicMenuRow struct {
 	toggle, on       bool
 }
 
-func (p *musicWindow) menuRows(song model.Message, state audioState, speed float64) []musicMenuRow {
+func (p *musicWindow) menuRows(gtx layout.Context, song model.Message, state audioState, speed float64) []musicMenuRow {
 	l, m := p.l, &p.menu
 	var rows []musicMenuRow
 	action := func(id, k string, icon wdk.IconWidget) {
@@ -278,6 +283,9 @@ func (p *musicWindow) menuRows(song model.Message, state audioState, speed float
 			}
 		}
 		action("details", "player.details", iconSongInfo)
+		if p.canCompact(gtx) {
+			action("compact", "player.compact", iconCompactPlayer)
+		}
 		action("settings", "player.settings", iconSettings)
 	case "details":
 		action("back", "settings.back", iconBack)
@@ -342,7 +350,7 @@ func (p *musicWindow) menuRows(song model.Message, state audioState, speed float
 	return rows
 }
 
-func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state audioState, speed float64) {
+func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state audioState, speed float64, anchors image.Rectangle) {
 	m := &p.menu
 	if m.page == "" {
 		return
@@ -351,7 +359,7 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 	size := gtx.Constraints.Max
 	fillRect(gtx, token.MatColor{A: 98}, size)
 	m.outside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
-	rows := p.menuRows(song, state, speed)
+	rows := p.menuRows(gtx, song, state, speed)
 	if m.rows == nil {
 		m.rows = map[string]*surface{}
 		m.switches = map[string]*wdk.FloatTween{}
@@ -359,24 +367,35 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 	}
 	amount := m.reveal.AnimateFor(gtx, wdk.AnimationMenu, 1)
 	width, height := gtx.Dp(260), gtx.Dp(48)
-	direction := layout.NE
-	in := layout.Inset{Top: 18, Right: 18, Left: 18, Bottom: 18}
+	padding := gtx.Dp(8)
+	available := image.Pt(max(0, size.X-2*padding), max(0, size.Y-2*padding))
 	switch m.page {
 	case "settings":
 		width = gtx.Dp(400)
-		height = min(gtx.Dp(62), max(gtx.Dp(54), (size.Y-gtx.Dp(16))/len(rows)))
-		direction = layout.S
-		in = layout.UniformInset(8)
+		height = min(gtx.Dp(62), max(gtx.Dp(54), available.Y/len(rows)))
 	case "details":
 		width = gtx.Dp(320)
 		height = gtx.Dp(56)
 	case "speed":
 		width = gtx.Dp(220)
-		direction = layout.SW
-		in.Bottom = 70
 	}
-	in.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return direction.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	panel := image.Pt(min(width, available.X), min(len(rows)*height, available.Y))
+	if panel.X == 0 || panel.Y == 0 {
+		return
+	}
+	// Align overflow and its details below the right button. Speed opens
+	// above the left button. Settings remains a centered bottom sheet.
+	at := image.Pt(anchors.Max.X-panel.X, anchors.Min.Y+gtx.Dp(4))
+	switch m.page {
+	case "speed":
+		at = image.Pt(anchors.Min.X, anchors.Max.Y-gtx.Dp(4)-panel.Y)
+	case "settings":
+		at = image.Pt((size.X-panel.X)/2, size.Y-padding-panel.Y)
+	}
+	at.X = max(padding, min(at.X, size.X-padding-panel.X))
+	at.Y = max(padding, min(at.Y, size.Y-padding-panel.Y))
+	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+		return exact(gtx, panel, func(gtx layout.Context) layout.Dimensions {
 			shift := -gtx.Dp(12)
 			if m.page == "settings" {
 				shift = gtx.Dp(72)
@@ -385,8 +404,6 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 			}
 			defer op.Offset(image.Pt(0, int(float32(shift)*(1-amount)))).Push(gtx.Ops).Pop()
 			defer paint.PushOpacity(gtx.Ops, amount).Pop()
-			panel := image.Pt(min(width, gtx.Constraints.Max.X), min(len(rows)*height, gtx.Constraints.Max.Y))
-			gtx.Constraints = layout.Exact(panel)
 			defer clip.UniformRRect(image.Rectangle{Max: panel}, gtx.Dp(18)).Push(gtx.Ops).Pop()
 			base := sc.SurfaceContainer
 			if m.page == "settings" {

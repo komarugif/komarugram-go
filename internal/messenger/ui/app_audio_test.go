@@ -200,6 +200,26 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 		t.Fatal("suspended window kept the meter")
 	}
 	child.SetSuspended(false)
+	// The compact action follows the live window bounds, including any
+	// app-drawn caption excluded from the content's layout.
+	child.menu.show("more")
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}}
+	opts := specs[0].Options
+	initialSize := image.Pt(gtx.Dp(opts.Width), gtx.Dp(opts.Height))
+	child.SetNativeView(0, gtx.Dp(30))
+	for _, delta := range []image.Point{{}, {X: 1}, {Y: 1}, {X: -30, Y: -80}, {X: 100, Y: 100}, {}} {
+		gtx.Constraints = layout.Exact(initialSize.Add(delta).Sub(image.Pt(0, child.caption)))
+		visible := false
+		for _, row := range child.menuRows(gtx, m, initial, 1) {
+			if row.id == "compact" {
+				visible = true
+			}
+		}
+		if visible != (delta.X > 0 || delta.Y > 0) {
+			t.Fatalf("window size change %v: compact action visible=%v", delta, visible)
+		}
+	}
+	child.menu.show("")
 	child.player.toggleMusic(m.Key)
 	paused := p.audio.state(m)
 	if paused.playing || paused.elapsed != initial.elapsed {
