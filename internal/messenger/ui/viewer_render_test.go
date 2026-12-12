@@ -14,6 +14,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/audio"
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
@@ -40,7 +41,9 @@ import (
 // paint, crop, text, shapes, stickers, turned, trim, opening, opening-late,
 // choice, work, failed, discard. With VIEWER_DARK its dialogs are a dark theme's.
 // VIEWER_PROFILE=group opens a group's photos, which the account may change;
-// VIEWER_AVATAR, VIEWER_TIP and VIEWER_HOVER: see below.
+// VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
+// its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
+// KOMARUGRAM_AACDEC): see below.
 func TestRenderMediaViewer(t *testing.T) {
 	out := os.Getenv("VIEWER_PNG")
 	if out == "" {
@@ -114,6 +117,22 @@ func TestRenderMediaViewer(t *testing.T) {
 			}
 		}
 		v.OpenGIF(2, start, nil)
+	} else if os.Getenv("VIEWER_SPEED") != "" {
+		// A video of the chat playing, silent, with its menu of the speed
+		// open (below).
+		roundDecoders(t)
+		t.Chdir("../../..")
+		for _, m := range h.Messages {
+			if m.Kind == model.MessageVideo && m.Media != nil {
+				start = m
+				break
+			}
+		}
+		v.videoEngine = func(model.Message) string { return videoWASM }
+		v.video.play = func(src audio.Source) (audioPlayback, error) {
+			return &silentPlayback{src: src, playing: true}, nil
+		}
+		v.OpenVideo(2, start, nil, 0)
 	} else if os.Getenv("VIEWER_SAVE_GIF") != "" {
 		for _, m := range h.Messages {
 			if m.Kind == model.MessageVideo && m.Media != nil {
@@ -228,6 +247,20 @@ func TestRenderMediaViewer(t *testing.T) {
 		if os.Getenv("VIEWER_TIP") != "" {
 			// The editor's Undo, at the bottom, once it is there.
 			v.tips.over, v.tips.since, v.tips.pos = tooltipTag{&v.edit.undo}, time.Now().Add(-time.Second), f32.Pt(float32(size.X)/2, float32(size.Y)-40)
+		}
+	}
+	if os.Getenv("VIEWER_SPEED") != "" {
+		for i := 0; i < 500 && !v.playState(start).playing; i++ {
+			frame()
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !v.playState(start).playing {
+			t.Fatal("the video did not play")
+		}
+		v.controls.speedOpen = true
+		for range 30 {
+			frame()
+			time.Sleep(15 * time.Millisecond)
 		}
 	}
 	// VIEWER_HOVER: the pointer over the play button of the controls of a

@@ -74,7 +74,7 @@ type musicMenu struct {
 	rows                  map[string]*surface
 	list                  scroll.List
 	progress              tabRow
-	fine                  widget.Float
+	speeds                speedMenu
 	pending               <-chan error
 	saved                 bool
 	// transitions are the settings' sliders of the transitions between
@@ -205,13 +205,11 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 		}
 	}
 	if m.page == "speed" {
-		dragging := m.fine.Dragging()
-		moved := m.fine.Update(gtx)
-		if (dragging || moved) && !m.fine.Dragging() {
-			tempo := math.Round((0.5+1.5*float64(m.fine.Value))*20) / 20
-			if tempo != speed {
-				p.player.chooseTempo(p.shown, tempo)
-				p.ownerChanged()
+		if tempo, chosen, done := m.speeds.update(gtx, speed); chosen {
+			p.player.chooseTempo(p.shown, tempo)
+			p.ownerChanged()
+			if done {
+				m.show("")
 			}
 		}
 	}
@@ -271,14 +269,6 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 					}
 				}
 				break
-			}
-			for _, tempo := range musicSpeeds {
-				if id == speedText(tempo) {
-					p.player.chooseTempo(p.shown, tempo)
-					p.ownerChanged()
-					m.show("")
-					break
-				}
 			}
 		}
 		break
@@ -390,14 +380,9 @@ func (p *musicWindow) menuRows(gtx layout.Context, page string, song model.Messa
 		}
 		rows = append(rows, musicMenuRow{title: l.T("player.line")}, musicMenuRow{id: "line"})
 	case "speed":
-		rows = append(rows, musicMenuRow{id: "fine"})
-		for _, tempo := range musicSpeeds {
-			row := musicMenuRow{id: speedText(tempo), title: speedText(tempo)}
-			if tempo == speed {
-				row.icon = iconCheck
-			}
-			rows = append(rows, row)
-		}
+		// The speed menu draws these itself (speedMenu); they count for
+		// the panel's height.
+		rows = make([]musicMenuRow, 1+len(musicSpeeds))
 	}
 	return rows
 }
@@ -502,6 +487,9 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 		}
 		fillRect(gtx, base, panel)
 		m.inside.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: panel} })
+		if page == "speed" {
+			return m.speeds.layout(gtx, speed)
+		}
 		return m.list.Layout(gtx, len(rows), func(gtx layout.Context, i int) layout.Dimensions {
 			row := rows[i]
 			size := image.Pt(panel.X, height)
@@ -534,16 +522,6 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 				})
 			case "fade", "overlap", "manual_fade", "manual_overlap":
 				return p.transitionSlider(gtx, row.id)
-			case "fine":
-				if !m.fine.Dragging() {
-					m.fine.Value = float32((speed - 0.5) / 1.5)
-				}
-				fillRect(gtx, sc.PrimaryContainer.Color, image.Pt(int(float32(size.X)*m.fine.Value), size.Y))
-				value := math.Round((0.5+1.5*float64(m.fine.Value))*20) / 20
-				layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, speedText(value), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
-				})
-				return m.fine.Layout(gtx, layout.Horizontal, 0)
 			}
 			content := func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

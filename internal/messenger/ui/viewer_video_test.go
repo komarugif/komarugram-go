@@ -295,3 +295,47 @@ func TestViewerControlsStayUnderThePointer(t *testing.T) {
 		t.Fatal("the controls hid under the pointer resting on their play button")
 	}
 }
+
+// The speed button of a video opens the music player's menu of the speed
+// above it: a speed picked plays, and closes the menu; Escape closes the
+// menu, and leaves the viewer open.
+func TestViewerSpeedMenu(t *testing.T) {
+	engine := videoFFmpeg
+	if video.ResolveFFmpeg("") == "" || video.ResolveFFprobe("") == "" {
+		engine = videoWASM
+		roundDecoders(t)
+	}
+	testenv.Integration(t, "plays a video")
+	h, m, _ := videoViewer(t, engine)
+	h.viewer.OpenVideo(1, m, nil, 0)
+	h.untilLong("the video plays", func() bool { return h.viewer.video.state(m).playing })
+	settle := func() {
+		for range 30 {
+			h.frame()
+		}
+	}
+	// The plate is 84…716 by 456…504 (see TestViewerPlaysVideo); from its
+	// right end, the external player's button, 40 wide, the volume's, and
+	// the speed's, 48 wide: 584…632.
+	h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(608, 480), Time: time.Duration(h.now.UnixNano())})
+	settle()
+	h.click(608, 480)
+	settle()
+	if !h.viewer.controls.speedOpen {
+		t.Fatal("the speed button did not open the menu")
+	}
+	// The menu stands 8 over the plate, 48 a row: the strip, then 0.5×,
+	// 1×, 1.2×, 1.5× in the fifth row, 304…352.
+	h.click(608, 328)
+	settle()
+	if got := h.viewer.video.currentSpeed(); got != 1.5 || h.viewer.controls.speedOpen {
+		t.Fatalf("picked 1.5×: plays at %v, the menu open %v", got, h.viewer.controls.speedOpen)
+	}
+	h.click(608, 480)
+	settle()
+	h.key(key.NameEscape)
+	settle()
+	if h.viewer.controls.speedOpen || !h.viewer.open {
+		t.Fatalf("Escape: the menu open %v, the viewer open %v", h.viewer.controls.speedOpen, h.viewer.open)
+	}
+}

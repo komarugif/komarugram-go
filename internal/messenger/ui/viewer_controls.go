@@ -46,6 +46,15 @@ type videoControls struct {
 	// wave is how much the bar's part played waves: while it plays, as
 	// the music player's does.
 	wave wdk.FloatTween
+	// speeds is the menu of the speed, the music player's, which the
+	// speed button opens above it (speedOpen) in speedPanel; a press
+	// around it (speedDismiss) closes it. speedAt is the top middle of the
+	// button, where the menu opens from, on the last frame.
+	speeds       speedMenu
+	speedOpen    bool
+	speedPanel   contextMenu
+	speedDismiss struct{}
+	speedAt      image.Point
 }
 
 // videoControlsIdle is how long the controls of a video that plays stay
@@ -207,7 +216,7 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 	}
 	s := v.playState(m)
 	if !s.active {
-		c.seeking = false
+		c.seeking, c.speedOpen = false, false
 		return
 	}
 	for {
@@ -247,10 +256,28 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 	}
 	if m.Kind != model.MessageVideo {
 		// A GIF has no sound, and plays on its own, here alone.
+		c.speedOpen = false
 		return
 	}
 	if c.speed.Clicked(gtx) {
-		v.video.nextSpeed()
+		c.speedOpen = !c.speedOpen
+	}
+	if c.speedOpen {
+		for {
+			ev, ok := gtx.Event(pointer.Filter{Target: &c.speedDismiss, Kinds: pointer.Press})
+			if !ok {
+				break
+			}
+			if _, ok := ev.(pointer.Event); ok {
+				c.speedOpen = false
+			}
+		}
+		if tempo, chosen, done := c.speeds.update(gtx, v.video.currentSpeed()); chosen {
+			v.video.setSpeed(tempo)
+			if done {
+				c.speedOpen = false
+			}
+		}
 	}
 	if c.volume.Clicked(gtx) {
 		v.video.toggleMute()
@@ -274,7 +301,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 	}
 	hasSound := m.Kind == model.MessageVideo
 	idle := gtx.Now.Sub(c.moved)
-	visible := !s.playing || s.loading || c.over || c.seeking || idle < videoControlsIdle || c.slider.over || c.slider.dragging
+	visible := !s.playing || s.loading || c.over || c.seeking || idle < videoControlsIdle || c.slider.over || c.slider.dragging || c.speedOpen
 	if s.playing {
 		// The time and the bar move while it plays.
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(250 * time.Millisecond)})
@@ -379,6 +406,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 			}
 			volumeX = rightButton(&c.volume, icon(volumeIcon(v.video.loudness())), d, volumeTip)
 			speedWide := gtx.Dp(48)
+			c.speedAt = plate.Min.Add(image.Pt(right-speedWide/2, 0))
 			rightButton(&c.speed, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(speedWide, d))
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -420,7 +448,35 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		}
 		return layout.Dimensions{Size: size}
 	})
+	if hasSound {
+		v.layoutSpeedMenu(gtx)
+	}
 	return plate.Min.Y, true
+}
+
+// layoutSpeedMenu draws the menu of the speed, the music player's, above
+// the speed button, while it is open or closing, over a layer that takes
+// a press around it and closes it.
+func (v *mediaViewer) layoutSpeedMenu(gtx layout.Context) {
+	c := &v.controls
+	viewport := gtx.Constraints.Max
+	if c.speedOpen {
+		area := clip.Rect{Max: viewport}.Push(gtx.Ops)
+		event.Op(gtx.Ops, &c.speedDismiss)
+		area.Pop()
+	}
+	size := c.speeds.size(gtx)
+	margin, gap := gtx.Dp(8), gtx.Dp(8)
+	size.Y = min(size.Y, max(0, c.speedAt.Y-gap-margin))
+	x := max(margin, min(c.speedAt.X-size.X/2, viewport.X-margin-size.X))
+	y := max(margin, c.speedAt.Y-gap-size.Y)
+	radius := gtx.Dp(18)
+	c.speedPanel.Layout(gtx, c.speedOpen, image.Rect(x, y, x+size.X, y+size.Y), menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
+		panel := gtx.Constraints.Max
+		defer clip.UniformRRect(image.Rectangle{Max: panel}, radius).Push(gtx.Ops).Pop()
+		fillRect(gtx, scheme(gtx).SurfaceContainer, panel)
+		return c.speeds.layout(gtx, v.video.currentSpeed())
+	})
 }
 
 // plateButton is a button of the controls' plate, of size, whose face w

@@ -89,6 +89,7 @@ func renders() []render {
 		render{"viewer-profile-plays", "TestRenderMediaViewer", []string{"VIEWER_PROFILE=plays", "VIEWER_PNG={out}/viewer-profile-plays.png"}},
 		render{"viewer-gifs", "TestRenderMediaViewer", []string{"VIEWER_GIFS=1", "VIEWER_PNG={out}/viewer-gifs.png"}},
 		render{"viewer-hover", "TestRenderMediaViewer", []string{"VIEWER_GIFS=1", "VIEWER_HOVER=1", "VIEWER_PNG={out}/viewer-hover.png"}},
+		render{"viewer-speed", "TestRenderMediaViewer", []string{"VIEWER_SPEED=1", "VIEWER_PNG={out}/viewer-speed.png"}},
 		render{"viewer-blur", "TestRenderMediaViewer", []string{"VIEWER_BLUR=1", "VIEWER_PNG={out}/viewer-blur.png"}},
 		render{"viewer-stories", "TestRenderMediaViewer", []string{"VIEWER_STORIES=1", "VIEWER_PNG={out}/viewer-stories.png"}},
 		render{"viewer-save-gif", "TestRenderMediaViewer", []string{"VIEWER_SAVE_GIF=1", "VIEWER_PNG={out}/viewer-save-gif.png"}},
