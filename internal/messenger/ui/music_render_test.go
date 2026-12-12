@@ -13,7 +13,9 @@ import (
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
+	"gioui.org/f32"
 	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -148,7 +150,23 @@ func TestRenderMusicPlayer(t *testing.T) {
 			w.menu.show(page)
 			shot(page, full)
 		}
+		// The pointer over a setting and over the sheet's back row: their
+		// hover keeps to the card's inset and corners, and to the sheet's.
+		// The sheet slides in first: a pointer resting where a row arrives
+		// later is not over it until it moves.
 		w.menu.show("settings")
+		frame(full, time.Second)
+		frame(full, time.Second)
+		for _, k := range []string{"rhythm", "settings"} {
+			hoverLabel(t, &router, w.l.T("player."+k))
+			// The hover is seen in the frame after; its layer fades in
+			// from the one after that.
+			frame(full, time.Second)
+			shot("settings-hover-"+k, full)
+		}
+		// Off the sheet, for the shots after.
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(1, 1)})
+		frame(full, time.Second)
 		shot("settings-compact", small)
 		w.menu.show("")
 		w.visual.prefs.PlainCover = true

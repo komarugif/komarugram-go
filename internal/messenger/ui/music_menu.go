@@ -444,13 +444,20 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 			row := rows[i]
 			size := image.Pt(panel.X, height)
 			gtx.Constraints = layout.Exact(size)
-			if page == "settings" && row.toggle {
+			// A setting is a card inset in its row: the surface fills it,
+			// and its hover and ripple keep to the card's corners. The
+			// sheet's back row hovers in the same inset, without a card.
+			style := surfaceStyle{button: row.title, content: sc.Surface.OnColor}
+			if page == "settings" && (row.toggle || row.id == "back") {
 				inset := gtx.Dp(8)
-				background := image.Pt(max(0, size.X-inset*2), size.Y-gtx.Dp(2))
-				offset(gtx, image.Pt(inset, 0), func(gtx layout.Context) layout.Dimensions {
-					fillRounded(gtx, sc.SurfaceContainer, background, gtx.Dp(14))
-					return layout.Dimensions{}
-				})
+				style.area = image.Rect(inset, 0, max(inset, size.X-inset), size.Y-gtx.Dp(2))
+				style.radius = gtx.Dp(14)
+				if row.toggle {
+					style.background = sc.SurfaceContainer
+				} else {
+					// From the sheet's top edge too.
+					style.area.Min.Y = inset
+				}
 			}
 			switch row.id {
 			case "line":
@@ -535,7 +542,7 @@ func (p *musicWindow) layoutMenu(gtx layout.Context, song model.Message, state a
 				b = new(surface)
 				m.rows[row.id] = b
 			}
-			return b.Layout(gtx, size, surfaceStyle{button: row.title, content: sc.Surface.OnColor}, content)
+			return b.Layout(gtx, size, style, content)
 		})
 	}
 	if page != "settings" {

@@ -152,6 +152,15 @@ Writing them:
   or does, and what must hold (no panic, no leak, the right request to
   Telegram). The look is for the renders, which a person looks at; pixels
   and clicks at fixed coordinates only for what broke for real.
+- **A new component with elements that react to hover gets renders with
+  the pointer over them.** A render with no pointer shows no hover, so a
+  state layer that spills past its row's inset or corners goes unseen.
+  Move the pointer onto each kind of such element (`hoverLabel`, after
+  the component has stopped moving: a pointer resting where a row slides
+  in later is not over it), draw the frame that sees the hover and the
+  ones its layer fades in over, save the PNG and look at it. A design
+  ported from elsewhere is drawn with the components already here
+  (`surface` with its `area` and `radius`), not with code of its own.
 - **Tests are not kept for ever.** A feature redone has its tests rewritten
   or deleted in the same change.
 - **A harness builds what it tests the way the client does**, one for an
@@ -170,7 +179,10 @@ Writing them:
 
 - **OpenAI Codex must generate a description for each commit** and append
   `Co-authored-by: codex <codex@openai.com>` as the final line of the commit
-  message, separated from the description by a blank line.
+  message, separated from the description by a blank line. This rule is
+  Codex's own: it does not mean that only Codex may write commits. Other
+  agents write their commits' descriptions themselves and end them with
+  the `Co-authored-by` line their own rules give, not Codex's.
 - **The README files in the root (`README.md`, `README_RU.md`) change only
   with the maintainer's consent.** Propose the text instead; when a change
   is agreed, make it in both languages.
