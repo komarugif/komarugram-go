@@ -227,15 +227,15 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	}
 	defer p.visual.palette.apply(gtx, tint)()
 	p.background(gtx, state, speed)
-	body := gtx
-	if p.menu.page != "" {
-		body = gtx.Disabled()
-	}
+	// An open menu covers the player with its dimming, which takes the
+	// pointer: what is under it sees the pointer leave, as under the app's
+	// other menus. Disabling it instead would leave the menu's button
+	// hovered, for it would never see the pointer go.
 	// The same column positions the controls and their popups. Record
 	// the vertical edges of the two button rows as they are measured.
 	left := (viewport.X - width) / 2
 	anchors := image.Rect(left, 0, left+width, 0)
-	layout.Center.Layout(body, func(gtx layout.Context) layout.Dimensions {
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(width, viewport.Y))
 		if viewport.Y >= gtx.Dp(410) {
 			return p.nowPlaying(gtx, m, state, speed, &anchors)

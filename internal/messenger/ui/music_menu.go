@@ -157,10 +157,14 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 			p.w.PerformLater(system.ActionClose)
 		case m.more.Clicked(gtx):
 			m.show("more")
+			// The button that opened the menu lets go of its focus, as
+			// it does of its hover: the menu is what is used now.
+			gtx.Execute(key.FocusCmd{})
 		case m.heart.Clicked(gtx):
 			p.toggleProfile(song)
 		case p.speed.Clicked(gtx):
 			m.show("speed")
+			gtx.Execute(key.FocusCmd{})
 		default:
 			return false
 		}
