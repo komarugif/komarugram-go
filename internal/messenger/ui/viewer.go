@@ -1120,7 +1120,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if chrome > 0 {
 		fading := paint.PushOpacity(gtx.Ops, chrome)
 		captionStage := stage
-		if top, ok := v.layoutVideoControls(chromeGtx, items[i], stage, l); ok {
+		top, menus, ok := v.layoutVideoControls(chromeGtx, items[i], stage, l)
+		if ok {
 			// The caption goes over the controls.
 			captionStage.Max.Y = top
 		}
@@ -1132,6 +1133,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			v.zoomArea(gtx, view, photo)
 		}
 		v.layoutBar(chromeGtx, items, i, l)
+		// The controls' menus open over all of it.
+		menus.Add(gtx.Ops)
 		fading.Pop()
 	}
 	// The strip goes down out of the window, and comes back up: for the editor,

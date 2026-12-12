@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,8 +119,8 @@ func TestRenderMediaViewer(t *testing.T) {
 		}
 		v.OpenGIF(2, start, nil)
 	} else if os.Getenv("VIEWER_SPEED") != "" {
-		// A video of the chat playing, silent, with its menu of the speed
-		// open (below).
+		// A video of the chat playing, silent, with a long caption and its
+		// menu of the speed open over it (below).
 		roundDecoders(t)
 		t.Chdir("../../..")
 		for _, m := range h.Messages {
@@ -132,7 +133,9 @@ func TestRenderMediaViewer(t *testing.T) {
 		v.video.play = func(src audio.Source) (audioPlayback, error) {
 			return &silentPlayback{src: src, playing: true}, nil
 		}
-		v.OpenVideo(2, start, nil, 0)
+		// A caption of four lines, which the menu opens over.
+		start.Text = strings.Repeat("A caption long enough to reach the menu of the speed above the controls. ", 6)
+		v.OpenVideo(2, start, []model.Message{start}, 0)
 	} else if os.Getenv("VIEWER_SAVE_GIF") != "" {
 		for _, m := range h.Messages {
 			if m.Kind == model.MessageVideo && m.Media != nil {

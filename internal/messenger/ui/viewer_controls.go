@@ -292,12 +292,14 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 }
 
 // layoutVideoControls draws the controls of m, when it plays, over the
-// bottom of stage, and returns the top of their plate.
-func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, stage image.Rectangle, l localization.Catalog) (int, bool) {
+// bottom of stage, and returns the top of their plate and its menus (the
+// volume's slider, the speed's menu) recorded, for the viewer to draw over
+// the rest.
+func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, stage image.Rectangle, l localization.Catalog) (int, op.CallOp, bool) {
 	c := &v.controls
 	s := v.playState(m)
 	if !s.active {
-		return 0, false
+		return 0, op.CallOp{}, false
 	}
 	hasSound := m.Kind == model.MessageVideo
 	idle := gtx.Now.Sub(c.moved)
@@ -315,7 +317,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 	width := min(stage.Dx()-2*margin, gtx.Dp(720))
 	plate := image.Rect(stage.Min.X+(stage.Dx()-width)/2, stage.Max.Y-margin-h, stage.Min.X+(stage.Dx()+width)/2, stage.Max.Y-margin)
 	if width < gtx.Dp(200) {
-		return plate.Min.Y, true
+		return plate.Min.Y, op.CallOp{}, true
 	}
 	if shown <= 0 {
 		// Hidden, the plate takes a press, which shows it, rather than the
@@ -323,10 +325,11 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		area := clip.Rect(plate).Push(gtx.Ops)
 		event.Op(gtx.Ops, &c.plate)
 		area.Pop()
-		return plate.Min.Y, true
+		return plate.Min.Y, op.CallOp{}, true
 	}
 	white := token.NewMatColorFromHexRGB(0xffffff)
-	defer paint.PushOpacity(gtx.Ops, shown).Pop()
+	opacity := paint.PushOpacity(gtx.Ops, shown)
+	volume, volumeShown := image.Point{}, false
 	offset(gtx, plate.Min, func(gtx layout.Context) layout.Dimensions {
 		size := plate.Size()
 		// The plate's area holds its buttons and bar, so that the pointer
@@ -441,17 +444,33 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		// its own: above the plate, out of its area.
 		if hasSound && c.slider.visible(gtx, c.volume.click.Hovered()) {
 			panel := volumePanel(gtx)
-			offset(gtx, image.Pt(volumeX+(d-panel.X)/2, -panel.Y), func(gtx layout.Context) layout.Dimensions {
-				c.slider.layout(gtx, panel, v.video.loudness())
-				return layout.Dimensions{}
-			})
+			volume, volumeShown = plate.Min.Add(image.Pt(volumeX+(d-panel.X)/2, -panel.Y)), true
 		}
 		return layout.Dimensions{Size: size}
 	})
-	if hasSound {
-		v.layoutSpeedMenu(gtx)
+	opacity.Pop()
+	if !hasSound {
+		return plate.Min.Y, op.CallOp{}, true
 	}
-	return plate.Min.Y, true
+	// The volume's slider and the speed's menu are recorded for the viewer
+	// to draw over what goes over the plate, the caption among them: they
+	// open out of the plate, over the caption above it, and a caption drawn
+	// over them hid them and took their pointer.
+	macro := op.Record(gtx.Ops)
+	if volumeShown {
+		func() {
+			defer paint.PushOpacity(gtx.Ops, shown).Pop()
+			offset(gtx, volume, func(gtx layout.Context) layout.Dimensions {
+				c.slider.layout(gtx, volumePanel(gtx), v.video.loudness())
+				return layout.Dimensions{}
+			})
+		}()
+	}
+	func() {
+		defer paint.PushOpacity(gtx.Ops, shown).Pop()
+		v.layoutSpeedMenu(gtx)
+	}()
+	return plate.Min.Y, macro.Stop(), true
 }
 
 // layoutSpeedMenu draws the menu of the speed, the music player's, above
