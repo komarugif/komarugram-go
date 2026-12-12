@@ -4,6 +4,7 @@ package ui
 
 import (
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -151,4 +152,59 @@ func TestMusicLyricsFollowContinuity(t *testing.T) {
 			t.Fatalf("last millisecond at line %d jumped from row %d + %dpx to %d + %dpx", i+1, before.First, before.Offset, after.First, after.Offset)
 		}
 	}
+}
+
+// Back to following the song after the user scrolled the lyrics, the list
+// glides to the active line: from where the line is when it is in sight,
+// from the edge it is beyond when it is not; never in a jump.
+func TestMusicLyricsGlideBackAfterScroll(t *testing.T) {
+	skipFrames(t)
+	gtx := layout.Context{Now: time.Unix(100, 0), Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}, Constraints: layout.Exact(image.Pt(320, 290))}
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+	w := new(musicWindow)
+	l := &w.lyrics
+	l.reset()
+	song := lyrics.Song{Timed: true}
+	for i := range 96 {
+		song.Lines = append(song.Lines, lyrics.Line{At: time.Duration(i) * time.Second, Text: "Ночной трамвай"})
+	}
+	l.result.Song = song
+	frame := func(delta time.Duration) {
+		gtx.Now = gtx.Now.Add(delta)
+		gtx.Ops.Reset()
+		w.lyricLines(gtx, 60*time.Second)
+	}
+	settled := func(c int) bool { return c >= -1 && c <= 1 }
+	center := func() int {
+		top, visible := l.lineTop(60)
+		if !visible {
+			return math.MaxInt
+		}
+		return 2*top + l.row(60).height - l.viewport.Y
+	}
+	scrollAndComeBack := func(name string, scroll func()) {
+		t.Helper()
+		frame(0)
+		frame(time.Second)
+		if c := center(); !settled(c) {
+			t.Fatalf("%s: line 60 not in the center before the scroll: %d", name, c)
+		}
+		// The user scrolls; three seconds later the lyrics follow again.
+		scroll()
+		l.manualUntil = gtx.Now.Add(3 * time.Second)
+		frame(3 * time.Second)
+		if settled(center()) {
+			t.Fatalf("%s: the list jumped back to the line at once", name)
+		}
+		frame(token.DurationMedium3 / 2)
+		if c := center(); settled(c) || c == math.MaxInt {
+			t.Fatalf("%s: halfway back, the line is at %d", name, c)
+		}
+		frame(token.DurationMedium3)
+		if c := center(); !settled(c) {
+			t.Fatalf("%s: the line did not come back to the center: %d", name, c)
+		}
+	}
+	scrollAndComeBack("in sight", func() { l.list.Position.Offset += 60 })
+	scrollAndComeBack("out of sight", func() { l.list.Position = layout.Position{} })
 }

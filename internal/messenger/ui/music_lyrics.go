@@ -36,11 +36,15 @@ type lyricRow struct {
 }
 
 type musicLyrics struct {
-	loading                          loadingIndicator
-	follow                           wdk.FloatTween
-	scrolling                        bool
-	destination                      int
-	manualUntil                      time.Time
+	loading     loadingIndicator
+	follow      wdk.FloatTween
+	scrolling   bool
+	destination int
+	manualUntil time.Time
+	// resuming is set when the lyrics go back to following the active line
+	// after the user scrolled them: the way back is animated, from where
+	// the line is, or from the edge it is beyond.
+	resuming                         bool
 	viewport                         image.Point
 	open, online                     bool
 	key                              model.MessageKey
@@ -69,6 +73,7 @@ func (l *musicLyrics) reset() {
 	l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
 	l.scrolling = false
 	l.manualUntil = time.Time{}
+	l.resuming = false
 	l.viewport = image.Point{}
 	if l.cancel != nil {
 		l.cancel()
@@ -372,6 +377,7 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 	if !l.manualUntil.IsZero() && !gtx.Now.Before(l.manualUntil) {
 		l.manualUntil = time.Time{}
 		l.active = -2
+		l.resuming = true
 	}
 	if song.Timed && (active != l.active || resized) && l.manualUntil.IsZero() {
 		l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
@@ -381,7 +387,9 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 			var height int
 			if visible && !resized {
 				height = l.rows[active].height
-				if l.active >= 0 {
+				// The next line, or the way back after a scroll, glides
+				// from where the line is. Opened, the lyrics stand at it.
+				if l.active >= 0 || l.resuming {
 					l.follow.Animate(gtx, float32(top))
 				}
 			} else {
@@ -395,10 +403,20 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 					return label(gtx, song.Lines[active].Text, style, scheme(gtx).Surface.OnColor, 0)
 				}).Size.Y
 				record.Stop()
+				if l.resuming && !resized {
+					// Scrolled away from it, the line comes in from the
+					// edge it is beyond, rather than in a jump.
+					from := l.viewport.Y
+					if active < pos.First {
+						from = -height
+					}
+					l.follow.Animate(gtx, float32(from))
+				}
 			}
 			l.destination = max(0, (l.viewport.Y-height)/2)
 		}
 		l.active = active
+		l.resuming = false
 		l.scrolling = true
 	}
 	following := l.scrolling
