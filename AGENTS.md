@@ -383,11 +383,9 @@ distribution: `sudo apt install xdotool wmctrl imagemagick ydotool kdotool`
   `WAYLAND_DISPLAY`, Gio opens an X11 window, and the X11 tools above
   work on it; XTEST's input reaches XWayland's clients only, not the
   user's Wayland windows:
-  `env -u WAYLAND_DISPLAY EGL_PLATFORM=x11 <binary> -demo -demo-quiet`.
-  Without `EGL_PLATFORM=x11` the client crashed with SIGSEGV in
-  `eglInitialize` (Gio's X11 EGL context; why is not known), and left a
-  crash report in `~/.cache/komarugram-go/crashes`, which the next start
-  shows in a dialog: remove the reports of your own runs.
+  `env -u WAYLAND_DISPLAY <binary> -demo -demo-quiet`. A crash leaves a
+  report in `~/.cache/komarugram-go/crashes`, which the next start shows
+  in a dialog: remove the reports of your own runs.
 - Its window: `xdotool search --classname '^messenger$'` (Gio's X11
   windows carry no PID: with other agents' clients open, yours is the
   one not in the list taken before starting it). Activate it
