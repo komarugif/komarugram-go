@@ -44,6 +44,9 @@ type videoControls struct {
 	width   int
 	bar     struct{}
 	shown   wdk.FloatTween
+	// wave is how much the bar's part played waves: while it plays, as
+	// the music player's does.
+	wave wdk.FloatTween
 }
 
 // videoControlsIdle is how long the controls of a video that plays stay
@@ -391,14 +394,14 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 				event.Op(gtx.Ops, &c.bar)
 				pointer.CursorPointer.Add(gtx.Ops)
 				area.Pop()
-				line := gtx.Dp(4)
-				y := (bsize.Y - line) / 2
-				at := int(progress * float32(bsize.X))
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 80}, clip.UniformRRect(image.Rect(0, y, bsize.X, y+line), line/2).Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 235}, clip.UniformRRect(image.Rect(0, y, at, y+line), line/2).Op(gtx.Ops))
-				knob := gtx.Dp(12)
-				center := image.Pt(min(max(at, knob/2), bsize.X-knob/2), bsize.Y/2)
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: center.Sub(image.Pt(knob/2, knob/2)), Max: center.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
+				// The music player's bar, in white over the video.
+				wave := c.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(s.playing && !c.seeking && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+				style := seekBarStyle{
+					heard:  token.MatColor{R: 255, G: 255, B: 255, A: 235},
+					rest:   token.MatColor{R: 255, G: 255, B: 255, A: 80},
+					stroke: 4, gap: 5, thumb: 18,
+				}
+				drawSeekBar(gtx, bsize, progress, wave, boolAmount(c.seeking), seekWavePhase(gtx, wave), style)
 				return layout.Dimensions{Size: bsize}
 			})
 		}

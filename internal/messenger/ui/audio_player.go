@@ -926,6 +926,8 @@ type audioRow struct {
 	// decoded once rather than in every frame.
 	coverOf string
 	cover   image.Image
+	// wave is how much the bar's part played waves: while it plays.
+	wave wdk.FloatTween
 }
 
 // waveformBars returns the bars of waveform, kept from the last frame while
@@ -1184,7 +1186,14 @@ func (p *chatPage) musicLayout(gtx layout.Context, r *messageRow, m model.Messag
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					// The bar is thin; the area that moves it is taller.
 					size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))
-					drawBar(gtx, size, progress, state.active, sc.Primary.Color, audioRest(sc))
+					// The music player's bar, smaller: no thumb until the
+					// song is loaded.
+					wave := vr.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(state.playing && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+					style := seekBarStyle{heard: sc.Primary.Color, rest: audioRest(sc), stroke: 3, gap: 4, thumb: 14}
+					if !state.active {
+						style.thumb = 0
+					}
+					drawSeekBar(gtx, size, progress, wave, 0, seekWavePhase(gtx, wave), style)
 					vr.seekArea(gtx, size)
 					return layout.Dimensions{Size: size}
 				}),

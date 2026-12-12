@@ -11,7 +11,6 @@ import (
 	"gio-mw/wdk"
 	"gioui.org/unit"
 
-	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -224,7 +223,7 @@ func (p *musicWindow) timeline(gtx layout.Context, m model.Message, state audioS
 					v.delta = 0
 				}
 			}
-			drawMusicProgress(gtx, size, progress, amp, bubble, v.phase)
+			drawSeekBar(gtx, size, progress, amp, bubble, v.phase, musicSeekBar(sc))
 			trackClip.Pop()
 			if bubble > 0 {
 				defer paint.PushOpacity(gtx.Ops, bubble).Pop()
@@ -256,45 +255,6 @@ func (p *musicWindow) timeline(gtx layout.Context, m model.Message, state audioS
 					return label(gtx, right, token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
 				}))
 		}))
-}
-
-func drawMusicProgress(gtx layout.Context, size image.Point, progress, amplitude, drag float32, phase float64) {
-	sc := scheme(gtx)
-	end := int(progress * float32(size.X))
-	y := size.Y / 2
-	stroke := max(1, gtx.Dp(4))
-	bar := func(x0, x1, h int, c token.MatColor) {
-		if x0 >= x1 {
-			return
-		}
-		shape := clip.UniformRRect(image.Rect(x0, y-h/2, x1, y-h/2+h), min(stroke, h)/2)
-		paint.FillShape(gtx.Ops, c.AsNRGBA(), shape.Op(gtx.Ops))
-	}
-	gap := gtx.Dp(5)
-	bar(end+gap, size.X, stroke, sc.OutlineVariant)
-	thin := gtx.Dp(unit.Dp(4 - 2*drag))
-	thumb := min(max(0, size.X-thin), max(0, end-thin/2))
-	bar(thumb, thumb+thin, gtx.Dp(18), sc.Primary.Color)
-	end -= gap
-	if end <= 0 {
-		return
-	}
-	if amplitude <= 0 {
-		bar(0, end, stroke, sc.Primary.Color)
-		return
-	}
-	var path clip.Path
-	path.Begin(gtx.Ops)
-	amplitude *= min(1, progress*10)
-	wave := func(x int) f32.Point {
-		return f32.Pt(float32(x), float32(y)+float32(math.Sin(float64(x)*2*math.Pi/float64(max(1, gtx.Dp(40)))+phase))*float32(gtx.Dp(3))*amplitude)
-	}
-	path.MoveTo(wave(0))
-	for x := gtx.Dp(2); x < end; x += max(1, gtx.Dp(2)) {
-		path.LineTo(wave(x))
-	}
-	path.LineTo(wave(end))
-	paint.FillShape(gtx.Ops, sc.Primary.Color.AsNRGBA(), clip.Stroke{Path: path.End(), Width: float32(stroke)}.Op())
 }
 
 func musicIcon(gtx layout.Context, b *surface, name string, icon wdk.IconWidget, w, h, r, d unit.Dp, bg, ink token.MatColor) layout.Dimensions {
