@@ -211,6 +211,7 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		fetched = append(fetched, r.URL.Path)
+		declared, svgServed := declared, svgServed
 		mu.Unlock()
 		switch r.URL.Path {
 		case "/":
@@ -251,7 +252,6 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	})
 	s.Icon(host)
 	waitIcon(t, done, s, host)
-	waitFile(t, filepath.Join(dir, fileKey(host)+".svg"))
 	mu.Lock()
 	paths := append([]string(nil), fetched...)
 	mu.Unlock()
@@ -272,7 +272,9 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 
 	// A vector drawn in currentColor is taken as it is, the original
 	// kept for the drawing to paint in the theme's color.
+	mu.Lock()
 	svgServed = theme
+	mu.Unlock()
 	themed := t.TempDir()
 	colorful := New(themed)
 	colorful.client = srv.Client()
@@ -296,8 +298,8 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	// A vector nothing can parse is not kept: the next icon the page
 	// names is the one taken, its PNG. A stale one on the disk, kept by
 	// an older version, is not served either, and the fetch replaces it.
-	svgServed = beyond
 	mu.Lock()
+	svgServed = beyond
 	fetched = nil
 	mu.Unlock()
 	stale := t.TempDir()
@@ -315,7 +317,6 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	})
 	later.Icon(host)
 	waitIcon(t, laterDone, later, host)
-	waitFile(t, filepath.Join(stale, fileKey(host)+".png"))
 	mu.Lock()
 	paths = append([]string(nil), fetched...)
 	mu.Unlock()
@@ -331,7 +332,9 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 
 	// A page that names no icon falls back to favicon.ico, however it is
 	// encoded.
+	mu.Lock()
 	declared = false
+	mu.Unlock()
 	other := New(t.TempDir())
 	other.client = srv.Client()
 	otherDone := make(chan struct{}, 1)
@@ -343,7 +346,6 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	})
 	other.Icon(host)
 	waitIcon(t, otherDone, other, host)
-	waitFile(t, filepath.Join(other.dir, fileKey(host)+".png"))
 	if icon, _ := other.Icon(host); icon == nil || icon.Pixels == nil {
 		t.Fatal("the favicon.ico fallback was not fetched")
 	} else if w, h := size(icon.Pixels); w != 32 || h != 32 {
@@ -352,7 +354,11 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 
 	// What was kept of an untrusted site goes away, in either format.
 	other.Forget(host)
-	if im, known := other.Icon(host); known && im != nil {
+	// Calling Icon here would start another fetch and recreate the file.
+	other.mu.Lock()
+	known, im := other.known[host], other.icons[host]
+	other.mu.Unlock()
+	if known || im != nil {
 		t.Fatal("the icon survived Forget")
 	}
 	if _, err := os.Stat(filepath.Join(other.dir, fileKey(host)+".png")); !os.IsNotExist(err) {
@@ -363,36 +369,17 @@ func TestStoreFetchesAndKeeps(t *testing.T) {
 	}
 }
 
-func waitIcon(t *testing.T, done chan struct{}, s *Store, host string) {
+// fetch publishes the in-memory result before saving. Only the notification
+// follows both the rename and the removal of the stale alternate format.
+func waitIcon(t *testing.T, done <-chan struct{}, s *Store, host string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		select {
-		case <-done:
-		case <-time.After(10 * time.Millisecond):
+	select {
+	case <-done:
+		if icon, known := s.Icon(host); !known || icon == nil {
+			t.Fatal("fetch completed without an icon")
 		}
-		if icon, known := s.Icon(host); known && icon != nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for the icon")
-		}
-	}
-}
-
-// waitFile waits for path to be there, the store's own way of telling that
-// its answer is on the disk, where another store reads it from.
-func waitFile(t *testing.T, path string) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", path)
-		}
-		time.Sleep(10 * time.Millisecond)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the icon")
 	}
 }
 
