@@ -85,11 +85,17 @@ Step 4 adds the lyrics button beside Queue. The demo song carries original timed
 
 Step 5 brings the expanded player closer to the recording. The desktop volume control stays in the footer. The chevron detaches the window. The header counts tracks in playback order, and the queue's reverse button reverses traversal without rewriting the profile. Drag the cover horizontally to skip. The heart and profile menu item use the account's saved music. Forward opens the owner's recipient picker and Save As uses the existing desktop file dialog. Details omits unavailable metadata and labels the bitrate derived from size and duration as an average.
 
-The player settings keep cover colors for the two windows independent. Rhythm and particles use a peak sampled from at most 64 stereo frames per read, only while a visible, playing window needs it. The mixer publishes a number without retaining PCM. The window samples it while drawing and stops metering on pause, suspension and close. Opt-in lyrics and line fill are independent. Horizontal and vertical fill estimate timing within a line. Manual scrolling suspends following for three seconds.
+The player settings keep cover colors, background motion, particles and timed line fill independent. Opening the queue or lyrics fades the particles with the cover. The player pauses automatic following for three seconds after a manual scroll. The active line is anchored by its measured height. A new line arriving during a transition starts at its current screen position, including the partly scrolled row above it.
+
+### Rhythm and particles
+
+The decoder pump works ahead of the sound device. While the expanded player needs motion, its audio source measures the power in both channels after tempo adjustment in 10 ms windows. The bands cover bass below roughly 150 Hz, the body up to 2 kHz and treble above 5 kHz. A rise above the recent level triggers a bass impulse or a short treble sparkle. The window consumes these events once, by playback position. The ring holds 256 timestamped measurements and no PCM. Seeking clears it. Pausing, suspending or closing the window detaches the meter.
+
+Four soft lights orbit behind the artwork. Eighty particles start along the rounded cover edge, drift outwards and fade. A bass attack changes their velocities. High frequencies briefly enlarge and brighten individual sparks. The desktop uses a filter bank with adaptive thresholds. It does not infer BPM, bar boundaries or musical phrases. See exteraGram's [audio analysis](https://github.com/exteraSquad/exteraGram/tree/b4d852f48f2734a0bee1a74a0939be621612262a/TMessagesProj/src/main/java/com/exteragram/messenger/player/rhythm) and [background](https://github.com/exteraSquad/exteraGram/blob/b4d852f48f2734a0bee1a74a0939be621612262a/TMessagesProj/src/main/java/com/exteragram/messenger/player/ui/RhythmBackground.java).
 
 ### Motion checks
 
-Compare the five-frame strips from `go run ./cmd/render-all -only music` with the recording at 00:27, 01:12, 01:31 and 01:53. The clock advances by 0, 55, 55, 70 and 350 ms. The strips cover the queue, timed lyrics, pausing and a skip. The demo keeps the audio clock still between seeks, so check the pulse with real playback. Use `-only audio` for the mini-player entry, missing art and loading.
+Compare the five-frame strips from `go run ./cmd/render-all -only music` with the recording at 00:27, 01:12, 01:31 and 01:53. The clock advances by 0, 55, 55, 70 and 350 ms. The strips cover the queue, timed lyrics, pausing and a skip. The two `music-motion-rhythm` strips advance the silent output using the demo song's decoded samples. Each frame in a strip is 100 ms apart. The other strips keep the playback clock still between seeks. Use `-only audio` for the mini-player entry, missing art and loading.
 
 The visual references below are from [exteraGram at b4d852f](https://github.com/exteraSquad/exteraGram/tree/b4d852f48f2734a0bee1a74a0939be621612262a/TMessagesProj/src/main/java/com/exteragram/messenger/player). The Gio implementation uses the app's motion preferences, its own geometry and vector paths.
 
@@ -99,7 +105,7 @@ The visual references below are from [exteraGram at b4d852f](https://github.com/
 | `PlayerControlsView`, `ExpressiveStateDrawable` | The central button changes from 96 × 72 dp to a circle. Pressing a transport button borrows width from its neighbors. The playback glyph turns and changes shape. Active modes get a dot or a filled segment. |
 | `WavySeekBar` | A 40 dp wave travels at 24 dp/s at normal tempo. A pause flattens it. The handle narrows during a scrub, the time badge fades and larger position jumps settle smoothly. |
 | `LyricsView`, `PlayerQueueCell`, `PlayerQueueView` | The highlighted line grows from 95% over 350 ms. Rows slide during reorder and reversal. The current row's cover changes shape. |
-| `RhythmBackground`, `PlayerSettingsSheet` | The desktop background uses a bounded stereo peak and a gradient. Android's frequency bands, live canvas, system overlays and Lottie assets are not reproduced. |
+| `RhythmBackground`, `PlayerSettingsSheet` | Bass drives the pulse and particle motion, midrange drives the drift of the lights and treble triggers flashes. Android's live canvas, system overlays and Lottie assets are not reproduced. |
 
 Animated cover retrieval, Chromecast and pitch-changing playback remain separate decisions. The speed slider changes tempo with pitch preserved. The file path is absent for streams and protected cache entries.
 

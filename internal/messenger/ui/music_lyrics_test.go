@@ -9,7 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"gio-mw/defaults/schemes"
+	"gio-mw/token"
+	"gio-mw/wdk"
 	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
 
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/localization"
@@ -96,5 +101,54 @@ func TestMusicLineProgress(t *testing.T) {
 	song := lyrics.Parse("[00:01]First line\n[00:02]Short\n[00:40]Last")
 	if lineFraction(song, 0, 1500*time.Millisecond) != 0.5 || lineFraction(song, 1, 6*time.Second) != 1 || lineFraction(song, 2, 39*time.Second) != 0 {
 		t.Fatal("line fill escaped its timestamp or lasted into an instrumental break")
+	}
+}
+
+// A new timestamp may arrive while the preceding line is still moving.
+// There must be no instantaneous step, even far into a wrapped song.
+func TestMusicLyricsFollowContinuity(t *testing.T) {
+	skipFrames(t)
+	gtx := layout.Context{Now: time.Unix(100, 0), Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}, Constraints: layout.Exact(image.Pt(320, 290))}
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+	w := new(musicWindow)
+	l := &w.lyrics
+	l.reset()
+	song := lyrics.Song{Timed: true}
+	for i := range 96 {
+		text := "Ночной трамвай"
+		if i%3 == 0 {
+			text = "На повороте длинная дорожка света бежит по рельсам до самого моста"
+		}
+		song.Lines = append(song.Lines, lyrics.Line{At: time.Duration(i) * time.Second, Text: text})
+	}
+	l.result.Song = song
+	frame := func(delta time.Duration, line int) layout.Position {
+		gtx.Now = gtx.Now.Add(delta)
+		gtx.Ops.Reset()
+		w.lyricLines(gtx, time.Duration(line)*time.Second)
+		return l.list.Position
+	}
+	frame(0, 60)
+	frame(time.Second, 61)
+	mid := frame(70*time.Millisecond, 61)
+	next := frame(0, 62)
+	if mid.First == 0 && mid.Offset == 0 {
+		t.Fatal("lyrics never followed the song")
+	}
+	if mid.First != next.First || mid.Offset != next.Offset {
+		t.Errorf("retarget jumped from row %d + %dpx to %d + %dpx", mid.First, mid.Offset, next.First, next.Offset)
+	}
+	for i := 62; i < 78; i++ {
+		frame(time.Second, i)
+		frame(time.Second, i+1)
+		before := frame(token.DurationMedium3-time.Millisecond, i+1)
+		after := frame(time.Millisecond, i+1)
+		top, visible := l.lineTop(i + 1)
+		if !visible || (2*top+l.row(i+1).height-l.viewport.Y) > 1 || (2*top+l.row(i+1).height-l.viewport.Y) < -1 {
+			t.Fatalf("line %d did not settle in the center", i+1)
+		}
+		if before.First != after.First || before.Offset != after.Offset {
+			t.Fatalf("last millisecond at line %d jumped from row %d + %dpx to %d + %dpx", i+1, before.First, before.Offset, after.First, after.Offset)
+		}
 	}
 }

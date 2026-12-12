@@ -21,6 +21,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/lyrics"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/audio"
 )
 
 // Use a fixed playback position and frame clock for comparisons with the recording.
@@ -32,7 +33,7 @@ func TestRenderMusicPlayer(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	p, _, find := audioHarnessPage(t)
+	p, playedAt, find := audioHarnessPage(t)
 	m := find("demo/music")
 	p.chat = m.Key.ChatID
 	p.audio.toggle(p, m, 0.46)
@@ -59,18 +60,36 @@ func TestRenderMusicPlayer(t *testing.T) {
 		}
 		film := func(view string) {
 			t.Helper()
-			if !dark {
+			if !dark && view != "rhythm" {
 				return
 			}
 			size := image.Pt(380, 680)
+			if view == "rhythm" {
+				size = full
+			}
 			strip := image.NewRGBA(image.Rect(0, 0, 5*size.X, size.Y))
 			for i, ms := range []int{0, 55, 55, 70, 350} {
-				frame(size, time.Duration(ms)*time.Millisecond)
+				if view == "rhythm" {
+					// Drive the silent output with real decoded demo frames. Advance
+					// both clocks at 30 Hz, taking every third frame for the strip.
+					var pcm [audio.Rate / 30]audio.Frame
+					for range 3 {
+						if n, err := playedAt(0).src.Read(pcm[:]); err != nil || n != len(pcm) {
+							t.Fatalf("demo audio: %d samples, %v", n, err)
+						}
+						frame(size, time.Second/30)
+					}
+				} else {
+					frame(size, time.Duration(ms)*time.Millisecond)
+				}
 				im, err := renderSnapshot(gtx.Ops, size)
 				if err != nil {
 					t.Fatal(err)
 				}
 				draw.Draw(strip, image.Rectangle{Max: size}.Add(image.Pt(i*size.X, 0)), im, image.Point{}, draw.Src)
+			}
+			if view == "rhythm" {
+				view += "-" + name
 			}
 			file, err := os.Create(filepath.Join(dir, "music-motion-"+view+".png"))
 			if err != nil {
@@ -100,6 +119,8 @@ func TestRenderMusicPlayer(t *testing.T) {
 			}
 		}
 		shot("cover", full)
+		film("rhythm")
+		p.audio.seekMusic(m.Key, 0.46)
 		for _, page := range []string{"more", "details", "settings", "speed"} {
 			w.menu.show(page)
 			shot(page, full)

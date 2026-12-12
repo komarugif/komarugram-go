@@ -129,7 +129,6 @@ type audioPlayback interface {
 
 // audioState is what the player tells of a message.
 type audioState struct {
-	level                    float32
 	rate, bytes              int64
 	active, loading, playing bool
 	// progress is how much of the message was heard, from 0 to 1.
@@ -318,9 +317,6 @@ func (v *audioPlayer) stateLocked(m model.Message) audioState {
 	s := audioState{active: true, loading: v.loading}
 	if v.lyricsFile != nil {
 		s.rate, s.bytes = v.lyricsFile.rate, v.lyricsFile.size
-	}
-	if v.source != nil {
-		s.level = float32(v.source.level.Load()) / 32768
 	}
 	if v.playback != nil {
 		pos := v.playback.Position()
@@ -805,8 +801,7 @@ func (v *audioPlayer) stopLocked() {
 // from its own goroutine: once closed, it reads nothing more, so that the
 // runtime under it can close.
 type audioSource struct {
-	meter  atomic.Bool
-	level  atomic.Uint32
+	meter  atomic.Pointer[rhythmMeter]
 	mu     sync.Mutex
 	reader audio.Source
 	closed bool
@@ -818,18 +813,13 @@ func (s *audioSource) Read(pcm []audio.Frame) (int, error) {
 	if s.closed {
 		return 0, io.EOF
 	}
-	n, err := s.reader.Read(pcm)
-	// Sample at most 64 stereo frames per read, only while the music window
-	// needs the meter. Never take the player lock on the mixer thread.
-	if s.meter.Load() {
-		peak := 0
-		for i := 0; i < n; i += (n + 63) / 64 {
-			for _, c := range pcm[i] {
-				peak = max(peak, int(c), -int(c))
-			}
-		}
-		s.level.Store(uint32(peak))
+	meter := s.meter.Load()
+	if meter == nil {
+		return s.reader.Read(pcm)
 	}
+	from := s.reader.Position()
+	n, err := s.reader.Read(pcm)
+	meter.analyze(pcm[:n], from, s.reader.Position())
 	return n, err
 }
 
@@ -839,7 +829,9 @@ func (s *audioSource) SeekSample(pos int64) error {
 	if s.closed {
 		return nil
 	}
-	s.level.Store(0)
+	if meter := s.meter.Load(); meter != nil {
+		meter.reset()
+	}
 	return s.reader.SeekSample(pos)
 }
 

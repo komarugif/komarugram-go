@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"path/filepath"
 	"strings"
 	"time"
@@ -27,13 +28,19 @@ import (
 	"komarugram/pkg/audiotag"
 )
 
+type lyricRow struct {
+	surface
+	height    int
+	highlight wdk.FloatTween
+}
+
 type musicLyrics struct {
 	loading                          loadingIndicator
 	follow                           wdk.FloatTween
 	scrolling                        bool
 	destination                      int
 	manualUntil                      time.Time
-	highlight                        map[int]*wdk.FloatTween
+	viewport                         image.Point
 	open, online                     bool
 	key                              model.MessageKey
 	mediaID                          string
@@ -43,7 +50,7 @@ type musicLyrics struct {
 	choices                          []lyrics.Recording
 	list                             layout.List
 	active                           int
-	rows                             map[int]*surface
+	rows                             map[int]*lyricRow
 	toggle                           surface
 	consent, retry, source, versions surface
 }
@@ -61,7 +68,7 @@ func (l *musicLyrics) reset() {
 	l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
 	l.scrolling = false
 	l.manualUntil = time.Time{}
-	l.highlight = nil
+	l.viewport = image.Point{}
 	if l.cancel != nil {
 		l.cancel()
 		l.cancel = nil
@@ -119,6 +126,8 @@ func (p *musicWindow) loadLyrics(m model.Message, state audioState, choice *lyri
 	l.cancel, l.reply = cancel, ch
 	l.key, l.mediaID = m.Key, m.Media.ID
 	l.active = -2
+	l.manualUntil = time.Time{}
+	l.scrolling = false
 	l.rows = nil
 	l.list.Position = layout.Position{}
 	title := strings.TrimSpace(m.Media.Title)
@@ -312,23 +321,47 @@ func (p *musicWindow) layoutLyrics(gtx layout.Context, state audioState) layout.
 		}))
 }
 
-func (l *musicLyrics) row(i int) *surface {
+func (l *musicLyrics) row(i int) *lyricRow {
 	if l.rows == nil {
-		l.rows = make(map[int]*surface)
+		l.rows = make(map[int]*lyricRow)
 	}
 	if l.rows[i] == nil {
-		l.rows[i] = new(surface)
+		l.rows[i] = new(lyricRow)
+		l.rows[i].highlight.Duration = token.DurationMedium3
 	}
 	return l.rows[i]
+}
+
+// The list measures one extra child beyond the viewport. Recover the
+// actual screen position of a nearby line before changing the anchor,
+// including the partial first row of an unfinished animation.
+func (l *musicLyrics) lineTop(index int) (int, bool) {
+	pos := l.list.Position
+	if index < pos.First || index > pos.First+pos.Count || l.rows[index] == nil {
+		return 0, false
+	}
+	top := -pos.Offset
+	for i := pos.First; i < index; i++ {
+		if l.rows[i] == nil {
+			return 0, false
+		}
+		top += l.rows[i].height
+	}
+	return top, true
 }
 
 func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layout.Dimensions {
 	l := &p.lyrics
 	song := l.result.Song
 	active := song.Active(elapsed)
-	// Center the active line approximately, then let Gio clamp at either
-	// end. Preserve the reader's scroll for three seconds after a gesture.
+	style := token.TypestyleTitleMediumEmphasized
+	if gtx.Constraints.Max.X >= gtx.Dp(340) {
+		style = token.TypestyleTitleLargeEmphasized
+	}
+	padding := layout.Inset{Top: 7, Bottom: 7}
 	pos := l.list.Position
+	resized := l.viewport != gtx.Constraints.Max
+	l.viewport = gtx.Constraints.Max
 	if l.list.Dragging() {
 		l.manualUntil = gtx.Now.Add(3 * time.Second)
 		l.scrolling = false
@@ -337,47 +370,53 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 		l.manualUntil = time.Time{}
 		l.active = -2
 	}
-	if active != l.active && l.manualUntil.IsZero() {
-		target := max(0, active-max(1, gtx.Constraints.Max.Y/(2*max(1, gtx.Dp(42)))))
+	if song.Timed && (active != l.active || resized) && l.manualUntil.IsZero() {
 		l.follow = wdk.FloatTween{Duration: token.DurationMedium3}
-		if l.active >= 0 && active == l.active+1 {
-			l.follow.Animate(gtx, float32(pos.First))
+		l.destination = 0
+		if active >= 0 {
+			top, visible := l.lineTop(active)
+			var height int
+			if visible && !resized {
+				height = l.rows[active].height
+				if l.active >= 0 {
+					l.follow.Animate(gtx, float32(top))
+				}
+			} else {
+				// A seek or resize can land on an unmeasured, wrapped line.
+				// Measure just this line with the list's width and unrestricted height.
+				measure := gtx
+				measure.Constraints.Min = image.Point{}
+				measure.Constraints.Max.Y = 1e6
+				record := op.Record(gtx.Ops)
+				height = padding.Layout(measure, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, song.Lines[active].Text, style, scheme(gtx).Surface.OnColor, 0)
+				}).Size.Y
+				record.Stop()
+			}
+			l.destination = max(0, (l.viewport.Y-height)/2)
 		}
 		l.active = active
 		l.scrolling = true
-		l.destination = target
 	}
 	following := l.scrolling
-	if l.scrolling {
-		value := l.follow.Animate(gtx, float32(l.destination))
-		l.list.ScrollTo(int(value))
-		if frac := value - float32(int(value)); frac > 0 && pos.Length > 0 {
-			l.list.ScrollBy(frac)
-		}
-		l.scrolling = value != float32(l.destination)
+	if following {
+		// Anchor the active row at a pixel offset. Gio fills the preceding
+		// rows and clamps both ends, with no fractional item estimates.
+		y := l.follow.Animate(gtx, float32(l.destination))
+		l.list.ScrollTo(max(0, l.active))
+		l.list.Position.Offset = -int(math.Round(float64(y)))
+		l.scrolling = y != float32(l.destination)
 	}
-	if l.highlight == nil {
-		l.highlight = map[int]*wdk.FloatTween{}
-	}
-
 	dims := l.list.Layout(gtx, len(song.Lines), func(gtx layout.Context, i int) layout.Dimensions {
 		sc := scheme(gtx)
 		txt := song.Lines[i].Text
-		style := token.TypestyleTitleMediumEmphasized
-		if gtx.Constraints.Max.X >= gtx.Dp(340) {
-			style = token.TypestyleTitleLargeEmphasized
-		}
-		return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		dims := padding.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if !song.Timed {
 				return label(gtx, txt, style, sc.Surface.OnColor, 0)
 			}
-			return l.row(i).click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				tween := l.highlight[i]
-				if tween == nil {
-					tween = &wdk.FloatTween{Duration: token.DurationMedium3}
-					l.highlight[i] = tween
-				}
-				amount := tween.Animate(gtx, boolAmount(i == active))
+			row := l.row(i)
+			return row.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				amount := row.highlight.Animate(gtx, boolAmount(i == active))
 				scale := 0.95 + 0.05*amount
 				defer op.Affine(f32.Affine2D{}.Scale(f32.Pt(0, float32(gtx.Dp(12))), f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
 				muted := token.LerpColor(sc.Surface.Color, sc.Surface.OnColor, 0.57)
@@ -402,8 +441,12 @@ func (p *musicWindow) lyricLines(gtx layout.Context, elapsed time.Duration) layo
 				return label(gtx, txt, style, sc.Surface.OnColor, 0)
 			})
 		})
+		if song.Timed {
+			l.rows[i].height = dims.Size.Y
+		}
+		return dims
 	})
-	if now := l.list.Position; !following && pos.Count > 0 && (now.First != pos.First || now.Offset != pos.Offset) {
+	if now := l.list.Position; song.Timed && !resized && !following && pos.Count > 0 && (now.First != pos.First || now.Offset != pos.Offset) {
 		l.manualUntil = gtx.Now.Add(3 * time.Second)
 	}
 	return dims

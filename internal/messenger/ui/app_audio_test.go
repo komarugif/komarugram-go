@@ -192,11 +192,11 @@ func TestMusicWindowSharesPlayback(t *testing.T) {
 	child := specs[0].Build(testWindow(t)).(*musicWindow)
 	child.meter(true)
 	source := child.visual.metered
-	if source == nil || !source.meter.Load() {
+	if source == nil || source.meter.Load() == nil {
 		t.Fatal("meter did not start")
 	}
 	child.SetSuspended(true)
-	if source.meter.Load() || child.visual.metered != nil {
+	if source.meter.Load() != nil || child.visual.metered != nil {
 		t.Fatal("suspended window kept the meter")
 	}
 	child.SetSuspended(false)

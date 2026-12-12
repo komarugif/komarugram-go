@@ -118,7 +118,12 @@ type musicVisuals struct {
 	switching                   bool
 	direction                   int
 	last                        time.Time
-	level                       float32
+	tap                         *rhythmMeter
+	lights                      rhythmLights
+	particles                   coverParticles
+	sound                       rhythmFrame
+	step                        float32
+	showParticles, showLights   bool
 	suspended                   bool
 	metered                     *audioSource
 }
@@ -130,15 +135,20 @@ func (p *musicWindow) meter(on bool) {
 		source = p.player.source
 		p.player.mu.Unlock()
 	}
-	if p.visual.metered != source {
-		if prev := p.visual.metered; prev != nil {
-			prev.meter.Store(false)
-		}
-		p.visual.metered = source
-		if source != nil {
-			source.meter.Store(true)
-		}
-		p.visual.level = 0
+	v := &p.visual
+	if v.metered == source {
+		return
+	}
+	if v.metered != nil {
+		// Closing a previous window must not detach its replacement.
+		v.metered.meter.CompareAndSwap(v.tap, nil)
+	}
+	v.metered, v.tap = source, nil
+	v.lights = rhythmLights{}
+	v.particles = coverParticles{}
+	if source != nil {
+		v.tap = new(rhythmMeter)
+		source.meter.Store(v.tap)
 	}
 }
 
@@ -161,14 +171,23 @@ func (p *musicWindow) background(gtx layout.Context, state audioState, speed flo
 	if motion {
 		v.phase = math.Mod(v.phase+dt*2*math.Pi*24/40*min(speed, 2), 2*math.Pi)
 	}
-	v.level = max(state.level, v.level*float32(math.Exp(-5*dt)))
-	strength := float32(0.095)
-	if motion && !v.prefs.NoRhythm {
-		strength += 0.12 * v.level
+	v.sound = rhythmFrame{}
+	if v.tap != nil {
+		v.sound = v.tap.heard(state.elapsed)
 	}
+	v.step = float32(min(dt, 0.05))
+	v.showParticles = motion && !v.prefs.NoParticles
+	v.showLights = motion && !v.prefs.NoRhythm
+	dim := float32(1)
 	if p.queuePanel.open || p.lyrics.open {
-		strength *= 0.52
+		dim = 0.52
 	}
+	strength := float32(0.095)
+	if v.showLights {
+		v.lights.advance(v.step, v.sound)
+		strength += 0.028*v.lights.bass + 0.033*v.lights.pulse
+	}
+	strength *= dim
 	base := sc.Surface.Color
 	glow := token.LerpColor(base, sc.Primary.Color, strength)
 	mid := size.Y * 2 / 5
@@ -180,25 +199,5 @@ func (p *musicWindow) background(gtx layout.Context, state audioState, speed flo
 		area := clip.Rect(image.Rect(0, part.y0, size.X, part.y1)).Push(gtx.Ops)
 		paint.PaintOp{}.Add(gtx.Ops)
 		area.Pop()
-	}
-	if !particles {
-		return
-	}
-	// Fixed seeds and the source clock keep seeks deterministic. No particle
-	// objects or timers survive suspension.
-	t := state.elapsed.Seconds()
-	radius := float64(min(size.X, gtx.Dp(450))) * 0.48
-	for i := range 96 {
-		phase := math.Mod(float64(i)*0.618+t*0.24, 1)
-		angle := float64(i) * 2.4
-		r := radius * (0.68 + phase*(0.65+0.25*float64(v.level)))
-		x := size.X/2 + int(math.Cos(angle)*r)
-		y := mid + int(math.Sin(angle)*r) - int(phase*28)
-		d := max(1, gtx.Dp(1))
-		if i%4 == 0 {
-			d = gtx.Dp(2)
-		}
-		col := sc.Primary.Color.SetOpacity(token.OpacityLevel((0.16 + 0.24*float64(v.level)) * (1 - phase)))
-		paint.FillShape(gtx.Ops, col.AsNRGBA(), clip.Ellipse(image.Rect(x, y, x+d, y+d)).Op(gtx.Ops))
 	}
 }

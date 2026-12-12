@@ -247,6 +247,9 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				gtx.Constraints = layout.Exact(size)
+				if v.showLights {
+					p.drawLights(gtx, shrink)
+				}
 				stage := clip.Rect(image.Rectangle{Max: size}).Push(gtx.Ops)
 				blend := shrink * shrink * (3 - 2*shrink)
 				playerPane(gtx, lyricsAlpha*blend, func(gtx layout.Context) layout.Dimensions {
@@ -284,7 +287,12 @@ func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audi
 				rise := min(1, max(0, float32(side-room)/float32(max(1, small))))
 				pos.Y = min(pos.Y, end.Y-side+int(float32(small)*(1-rise)*(1-rise)))
 				offset(gtx, pos, func(gtx layout.Context) layout.Dimensions {
-					return p.drawCover(gtx, side, min(side/2, gtx.Dp(unit.Dp(28-14*shrink))), shrink)
+					radius := min(side/2, gtx.Dp(unit.Dp(28-14*shrink)))
+					if v.showParticles && side > 0 && shrink < 1 {
+						v.particles.step(v.step, float32(radius)/float32(side), v.sound)
+						v.particles.draw(gtx, side, image.Rectangle{Max: size}.Sub(pos), 1-shrink, v.sound.mid)
+					}
+					return p.drawCover(gtx, side, radius, shrink)
 				})
 				return layout.Dimensions{Size: size}
 			}),
