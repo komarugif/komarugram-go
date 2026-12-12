@@ -211,6 +211,13 @@ func TestRenderMusicPlayer(t *testing.T) {
 		w.scrub.active, w.scrub.fraction = true, 0.71
 		shot("seek", full)
 		w.scrub.active = false
+		// The pointer over a button, its hover and its tooltip shown, then
+		// off the window for the shots after.
+		frame(full, time.Second)
+		hoverLabel(t, &router, w.l.T("player.collapse"))
+		shot("tip", full)
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(1, 1)})
+		frame(full, time.Second)
 		if dark {
 			// A title too long for its line rests, then runs across it, and
 			// its next copy follows it in.

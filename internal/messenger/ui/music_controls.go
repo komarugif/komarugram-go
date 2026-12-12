@@ -257,12 +257,14 @@ func (p *musicWindow) timeline(gtx layout.Context, m model.Message, state audioS
 		}))
 }
 
-func musicIcon(gtx layout.Context, b *surface, name string, icon wdk.IconWidget, w, h, r, d unit.Dp, bg, ink token.MatColor) layout.Dimensions {
+// musicIcon is a button of the player with an icon, and name as its
+// tooltip.
+func (p *musicWindow) musicIcon(gtx layout.Context, b *surface, name string, icon wdk.IconWidget, w, h, r, d unit.Dp, bg, ink token.MatColor) layout.Dimensions {
 	size := gtx.Constraints.Constrain(image.Pt(gtx.Dp(w), gtx.Dp(h)))
 	if gtx.Focused(&b.click) {
 		bg = token.LerpColor(scheme(gtx).Surface.Color, ink, 0.3)
 	}
-	return b.Layout(gtx, size, surfaceStyle{radius: gtx.Dp(r), background: bg, content: ink, button: name}, func(gtx layout.Context) layout.Dimensions {
+	return b.Layout(gtx, size, surfaceStyle{radius: gtx.Dp(r), background: bg, content: ink, button: name, tips: &p.tips}, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			side := min(size.X, size.Y, gtx.Dp(d))
@@ -291,7 +293,7 @@ func (p *musicWindow) transport(gtx layout.Context, state audioState, pause floa
 				gtx = gtx.Disabled()
 				ink = ink.SetOpacity(0.38)
 			}
-			return musicIcon(gtx, b, p.l.T(k), icon, side*(1+0.15*press)-grow/2, side, side/2-(side/2-12)*press, 26, sc.PrimaryContainer.Color, ink)
+			return p.musicIcon(gtx, b, p.l.T(k), icon, side*(1+0.15*press)-grow/2, side, side/2-(side/2-12)*press, 26, sc.PrimaryContainer.Color, ink)
 		})
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -310,7 +312,7 @@ func (p *musicWindow) transport(gtx layout.Context, state audioState, pause floa
 				ink = ink.SetOpacity(0.38)
 			}
 			radius := unit.Dp(float32(h) * (0.33 + 0.17*pause))
-			return musicIcon(gtx, &p.play, p.l.T(k), playGlyph(pause), width+grow-side*0.15*(prev+next), h, radius-(radius-16)*center, 36, sc.Primary.Color, ink)
+			return p.musicIcon(gtx, &p.play, p.l.T(k), playGlyph(pause), width+grow-side*0.15*(prev+next), h, radius-(radius-16)*center, 36, sc.Primary.Color, ink)
 		}), layout.Rigid(layout.Spacer{Width: gap}.Layout),
 		skip(&p.next, "audio.next", iconSkipNext, after, next),
 		layout.Flexed(1, layout.Spacer{}.Layout),
@@ -338,7 +340,7 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 			if selected > 0.5 {
 				ink = sc.Primary.OnColor
 			}
-			return musicIcon(gtx, b, p.l.T(k), icon, width, 48, 13+11*selected, 24, bg, ink)
+			return p.musicIcon(gtx, b, p.l.T(k), icon, width, 48, 13+11*selected, 24, bg, ink)
 		})
 	}
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -346,7 +348,7 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 			size := image.Pt(gtx.Dp(62), gtx.Dp(36))
 			outline := clip.UniformRRect(image.Rectangle{Max: size}, size.Y/2)
 			paint.FillShape(gtx.Ops, sc.OutlineVariant.AsNRGBA(), clip.Stroke{Path: outline.Path(gtx.Ops), Width: float32(gtx.Dp(1))}.Op())
-			return p.speed.Layout(gtx, size, surfaceStyle{radius: size.Y / 2, content: sc.Primary.Color, button: p.l.T("player.speed")}, func(gtx layout.Context) layout.Dimensions {
+			return p.speed.Layout(gtx, size, surfaceStyle{radius: size.Y / 2, content: sc.Primary.Color, button: p.l.T("player.speed"), tips: &p.tips}, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(size)
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, speedText(speed), token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
@@ -359,7 +361,12 @@ func (p *musicWindow) volumeAndSpeed(gtx layout.Context, speed float64) layout.D
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return musicIcon(gtx, &p.mute, p.l.T("audio.volume"), volumeIcon(volume), 38, 40, 19, 20, token.MatColor{}, sc.SurfaceVariant.OnColor)
+						// The button mutes and unmutes, and says which.
+						name := p.l.T("viewer.tip_mute")
+						if volume == 0 {
+							name = p.l.T("viewer.tip_unmute")
+						}
+						return p.musicIcon(gtx, &p.mute, name, volumeIcon(volume), 38, 40, 19, 20, token.MatColor{}, sc.SurfaceVariant.OnColor)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						size := image.Pt(min(gtx.Constraints.Max.X*2/3, gtx.Dp(160)), gtx.Dp(32))

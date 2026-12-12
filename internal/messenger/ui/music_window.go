@@ -103,9 +103,11 @@ type musicWindow struct {
 	music   *Music
 	request *musicWindowRequest
 	// profile saves to the account's playlist where there is no music.
-	profile      *chatInfo
-	visual       musicVisuals
-	menu         musicMenu
+	profile *chatInfo
+	visual  musicVisuals
+	menu    musicMenu
+	// tips shows the tooltips of the player's buttons.
+	tips         tooltips
 	artworkImage image.Image
 	playing      bool
 
@@ -240,6 +242,8 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	}
 	defer p.visual.palette.apply(gtx, tint)()
 	p.background(gtx, state, speed)
+	// The tooltips of its buttons show over all of it, its menus too.
+	tips := p.tips.begin(gtx)
 	// An open menu covers the player with its dimming, which takes the
 	// pointer: what is under it sees the pointer leave, as under the app's
 	// other menus. Disabling it instead would leave the menu's button
@@ -263,6 +267,8 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 	})
 	p.layoutMenu(gtx, m, state, speed, anchors)
 	p.orderError.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
+	p.tips.layout(gtx)
+	tips.Pop()
 }
 
 func (p *musicWindow) nowPlaying(gtx layout.Context, m model.Message, state audioState, speed float64, anchors *image.Rectangle) layout.Dimensions {
@@ -377,7 +383,7 @@ func (p *musicWindow) header(gtx layout.Context) layout.Dimensions {
 	sc := scheme(gtx)
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return musicIcon(gtx, &p.menu.collapse, p.l.T("player.collapse"), iconExpandMore, 40, 40, 20, 22, token.MatColor{}, sc.Surface.OnColor)
+			return p.musicIcon(gtx, &p.menu.collapse, p.l.T("player.collapse"), iconExpandMore, 40, 40, 20, 22, token.MatColor{}, sc.Surface.OnColor)
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			title := p.l.T("audio.queue")
@@ -401,7 +407,7 @@ func (p *musicWindow) header(gtx layout.Context) layout.Dimensions {
 				}))
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return musicIcon(gtx, &p.menu.more, p.l.T("player.menu"), iconMore, 40, 40, 20, 22, token.MatColor{}, sc.Surface.OnColor)
+			return p.musicIcon(gtx, &p.menu.more, p.l.T("player.menu"), iconMore, 40, 40, 20, 22, token.MatColor{}, sc.Surface.OnColor)
 		}))
 }
 

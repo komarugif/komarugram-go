@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 	"gio-mw/widget/button"
 	"gio-mw/widget/scroll"
 	"gioui.org/io/key"
@@ -36,14 +37,16 @@ type queueEntry struct {
 	chat              int64
 }
 type musicQueuePanel struct {
-	open, adding                            bool
-	chat                                    int64
-	search                                  widget.Editor
-	list                                    scroll.List
-	toggle, reverse                         surface
-	reversed                                bool
-	covers                                  map[string]*audioRow
-	add, returnButton                       *button.Button
+	open, adding      bool
+	chat              int64
+	search            widget.Editor
+	list              scroll.List
+	toggle, reverse   surface
+	reversed          bool
+	covers            map[string]*audioRow
+	add, returnButton *button.Button
+	// addTip and returnTip tell the tooltips of add and returnButton apart.
+	addTip, returnTip                       widget.Clickable
 	shuffleButton, repeatButton, moreButton surface
 	session                                 *musicQueue
 	shuffle                                 bool
@@ -262,7 +265,7 @@ func (p *musicWindow) modeButton(gtx layout.Context, shuffle bool) layout.Dimens
 		r := max(1, gtx.Dp(unit.Dp(2*selected)))
 		paint.FillShape(gtx.Ops, ink.AsNRGBA(), clip.Ellipse(image.Rect(x-r, y-r, x+r, y+r)).Op(gtx.Ops))
 	}
-	return musicIcon(gtx, b, p.l.T(keyName), icon, 40, 40, 20, 22, bg, ink)
+	return p.musicIcon(gtx, b, p.l.T(keyName), icon, 40, 40, 20, 22, bg, ink)
 }
 
 const (
@@ -287,7 +290,7 @@ func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if q.adding {
-						return q.returnButton.LayoutIconOnly(gtx, p.l.T("audio.queue"), iconBack)
+						return p.iconButton(gtx, q.returnButton, &q.returnTip, p.l.T("audio.queue"), iconBack)
 					}
 					return layout.Dimensions{}
 				}),
@@ -313,7 +316,7 @@ func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 						if q.session != nil && q.session.origin.own {
 							label = "menu.save_music"
 						}
-						return q.add.LayoutIconOnly(gtx, p.l.T(label), iconAddNews)
+						return p.iconButton(gtx, q.add, &q.addTip, p.l.T(label), iconAddNews)
 					}
 					return layout.Dimensions{}
 				}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -323,7 +326,7 @@ func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 						if q.reversed {
 							bg = sc.PrimaryContainer.Color
 						}
-						return musicIcon(gtx, &q.reverse, p.l.T("player.reverse"), iconReverseQueue, 40, 40, 20, 22, bg, sc.Surface.OnColor)
+						return p.musicIcon(gtx, &q.reverse, p.l.T("player.reverse"), iconReverseQueue, 40, 40, 20, 22, bg, sc.Surface.OnColor)
 					}
 					return layout.Dimensions{}
 				}))
@@ -531,4 +534,17 @@ func (p *musicWindow) queueRow(gtx layout.Context, e queueEntry, height int) lay
 			}))
 		})
 	})
+}
+
+// iconButton lays out b, one of gio-mw's buttons, with only its icon, and
+// label as its tooltip, which tag tells apart from the others: the
+// tooltip's area holds the button, which keeps its own pointer in it.
+func (p *musicWindow) iconButton(gtx layout.Context, b *button.Button, tag *widget.Clickable, label string, icon wdk.IconWidget) layout.Dimensions {
+	macro := op.Record(gtx.Ops)
+	dims := b.LayoutIconOnly(gtx, label, icon)
+	call := macro.Stop()
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	p.tips.target(gtx, tag, label)
+	call.Add(gtx.Ops)
+	return dims
 }

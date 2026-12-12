@@ -108,7 +108,7 @@ func (p *musicWindow) heart(gtx layout.Context, song model.Message) layout.Dimen
 	if m.pending != nil {
 		gtx = gtx.Disabled()
 	}
-	return musicIcon(gtx, &m.heart, p.l.T(k), icon, 40, 40, 20, 25, token.MatColor{}, scheme(gtx).Primary.Color)
+	return p.musicIcon(gtx, &m.heart, p.l.T(k), icon, 40, 40, 20, 25, token.MatColor{}, scheme(gtx).Primary.Color)
 }
 
 // Serialize with profile drags and additions. A retained queue must reflect
