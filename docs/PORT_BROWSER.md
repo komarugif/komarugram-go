@@ -2,6 +2,41 @@
 
 Feasibility study, 2026-12-13. Source [7442203](https://github.com/komarugif/komarugram-go/tree/7442203190ab44b3249a82b85c549ce30cb97ae9). No browser target ships with this revision.
 
+## Where the MVP stands
+
+The study below is as it was written; this section is what has been done
+since. How to build and run it: [BUILD_WEB.md](BUILD_WEB.md).
+
+**The goal of the MVP**: one tab, memory only, a text conversation with a
+real account in Chrome. In order:
+
+| Step | State |
+|---|---|
+| 1. The build for js/wasm | Done. `pkg/program` has a js variant that starts nothing; the WebSocket resolver's dial options are split by target; `account.lockFile` is a Web Lock (below). `cmd/messenger`, `cmd/kitchen`, `./internal/...` and `./pkg/...` build |
+| 2. A page and a build tool | Done. `cmd/web-build` builds and serves; `web` holds the page, its loader (progress, errors outside the canvas, the demo's flags only) and a CSP |
+| 3. Storage | Done for memory only, differently from the study's proposal: rather than a memory connection under `historycache`, `web/memfs.js` is a file system in memory under Go's `os`, so every store (settings, account registry, `session.json`, SQLite with FTS5) runs its desktop code unchanged. SQLite is built with `sqlite3_dotlk`. The tests of `preferences` and `historycache` pass in Chrome |
+| 4. The demo in Chrome | Done: chats, history, typing in Cyrillic, sending |
+| 5. Direct transport | Proven: the client signs in by QR as far as the code, which needs `auth.exportLoginToken` answered over `wss://*.web.telegram.org` from a localhost origin. Signing in, history and updates with a real account are left to the maintainer |
+| 6. One tab per auth key | Done: a Web Lock per key, refused at once to a second tab (checked across two tabs), fail closed without Web Locks |
+| 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
+
+Not in the MVP, in the order the study gives: emoji (the page has no color
+emoji font, and the catalogs of packs are fetched from elsewhere), media
+(players are programs of the system; thumbnails and photos are the next
+step), persistence (OPFS or IndexedDB under `memfs.js` is now an option
+beside the SQLite worker below), a browser-specific text for an account
+in use in another tab, proxies (only WebSocket ones can work), the
+badges' lists and other fetches CORS and the CSP refuse, Firefox and
+Safari.
+
+Found on the way: Go's js/wasm port returns from a JavaScript callback
+into Go only once every goroutine waits (`runtime.handleEvent`). A file
+system that called Go back from inside the call, as the first `memfs.js`
+did, made each file operation wait for all other goroutines, and hung for
+good on one that polled without waiting (`historycache`'s
+`TestOutgoingCopyLeavesTheCacheFree`). It calls back in a microtask, as
+Node does, and that test takes 6 s, as against 9 s on Node's real files.
+
 **Pursue a single-tab, memory-only text client first.** The pinned Gio fork
 drew a WebGL frame, gotd constructed a client and SQLite searched an in-memory
 FTS5 index in Chromium. The unmodified messenger fails to compile. Even after

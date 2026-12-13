@@ -87,3 +87,9 @@ its upstream notice is bundled as `APPIMAGE_RUNTIME_LICENSE` too.
 |---|---|
 | [gioui.org/cmd/gogio](https://git.sr.ht/~eliasnaur/gio-cmd), supplied by the user or installed into the build cache by `cmd/windows-build` | Unlicense OR MIT; its Go dependencies have their own licenses, including MIT for [akavel/rsrc](https://github.com/akavel/rsrc) |
 | `cmd/msix-build/resources.pri`, the index of the MSIX package's icons, generated once by `makepri` of Microsoft's [Windows SDK Build Tools](https://www.nuget.org/packages/Microsoft.Windows.SDK.BuildTools) from the names of KomaruGram's own icon files; it holds no code or text of Microsoft (the tool was downloaded for that, and is not used by the build) | the generated file is the project's own: Unlicense OR MIT |
+
+## Browser packaging
+
+| Component | License |
+|---|---|
+| `wasm_exec.js`, copied by `cmd/web-build` from the Go toolchain (`$(go env GOROOT)/lib/wasm`) into the page it builds; it runs the client's WebAssembly | BSD-3-Clause (Go) |

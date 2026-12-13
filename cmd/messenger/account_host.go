@@ -668,7 +668,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 							return context.Canceled
 						}
 					}
-					if offered || h.security == nil || h.security.Enabled() {
+					// In a browser the local data are the page's memory,
+					// gone with it: there is nothing on a disk to protect.
+					if offered || h.security == nil || h.security.Enabled() || inBrowser {
 						return nil
 					}
 					offered = true

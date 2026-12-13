@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+// Package web holds the page that runs the messenger in a browser: the
+// HTML, its loader and the file system in memory Go's js/wasm port writes
+// to. cmd/web-build puts them beside the client's WebAssembly and Go's
+// wasm_exec.js. test.html runs a package's tests built for js/wasm the
+// same way.
+package web
+
+import "embed"
+
+// Files are the page's own files, at the root of the site.
+//
+//go:embed index.html loader.js memfs.js test.html test.js
+var Files embed.FS

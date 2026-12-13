@@ -135,7 +135,7 @@ func (r websocketResolver) connect(ctx context.Context, dc int, media bool) (tra
 }
 
 func (r websocketResolver) dial(ctx context.Context, url string, dc int, media bool) (transport.Conn, error) {
-	ws, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{Subprotocols: []string{"binary"}, HTTPClient: r.client})
+	ws, resp, err := websocket.Dial(ctx, url, r.dialOptions())
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
