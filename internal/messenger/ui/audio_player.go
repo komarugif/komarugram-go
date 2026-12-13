@@ -122,6 +122,11 @@ type audioPlayer struct {
 	// for a track skipped or picked while another plays (audio_fade.go).
 	// arriving is how long the track the queue goes on to fades in.
 	// fading are the tracks left that still fade out.
+	// repeat and shuffle are the order music plays in, the setting every
+	// queue takes (music_order.go); saveOrder keeps a change of it.
+	repeat                    musicRepeat
+	shuffle                   bool
+	saveOrder                 func(musicRepeat, bool)
 	fade, overlap             time.Duration
 	manualFade, manualOverlap time.Duration
 	arriving                  time.Duration
@@ -470,9 +475,15 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 	if m.Kind != model.MessageMusic {
 		music = nil
 	} else if music == nil || p != v.page || list != v.list || changedOrigin || (from == (model.MessageKey{}) && !music.contains(m.Key)) {
-		music = &musicQueue{anchor: m.Key, origin: origin}
+		music = &musicQueue{anchor: m.Key, origin: origin, repeat: v.repeat}
 		if p.audioList != nil {
 			music.sync(queue, m.Key)
+		}
+		if v.shuffle {
+			// The order chosen goes on with another queue, as Telegram
+			// Desktop's playerOrderMode does.
+			music.shuffle = true
+			music.fillBag(m.Key, false)
 		}
 	} else if from == (model.MessageKey{}) && music.shuffle {
 		music.remember(v.key)

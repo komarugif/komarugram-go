@@ -17,7 +17,7 @@ func TestProperties(t *testing.T) {
 	st := State{
 		Status: Paused, Track: 7, Title: "Song", Artist: "Band", ArtURL: "data:image/jpeg;base64,AA==",
 		Length: 3 * time.Second, Position: time.Second, Rate: 1.5, MinRate: 0.5, MaxRate: 2, Volume: 0.4,
-		CanNext: true, CanSeek: true,
+		CanNext: true, CanSeek: true, Loop: LoopPlaylist, Shuffle: true, CanOrder: true,
 	}
 	props := properties(st, Options{Identity: "KomaruGram", DesktopEntry: "komarugram-go"})
 	player := props[playerIface]
@@ -25,6 +25,9 @@ func TestProperties(t *testing.T) {
 	if value("PlaybackStatus") != "Paused" || value("Rate") != 1.5 || value("Volume") != 0.4 ||
 		value("CanGoNext") != true || value("CanGoPrevious") != false || value("CanSeek") != true {
 		t.Fatalf("player %v", player)
+	}
+	if value("LoopStatus") != "Playlist" || value("Shuffle") != true {
+		t.Fatalf("order: %v %v", value("LoopStatus"), value("Shuffle"))
 	}
 	if _, ok := player["Position"]; ok {
 		t.Error("Position is worked out when it is read, not kept")
@@ -102,6 +105,9 @@ func TestSeeked(t *testing.T) {
 // for the track shown; a rate of 0 pauses.
 func TestRequests(t *testing.T) {
 	st := State{Status: Playing, Track: 3, Position: 10 * time.Second, Length: 20 * time.Second, Rate: 1, MinRate: 0.5, MaxRate: 2, CanSeek: true, CanNext: true}
+	// Only music has an order the desktop may change.
+	music := st
+	music.CanOrder = true
 	for _, tc := range []struct {
 		name string
 		got  func() (Command, bool)
@@ -119,6 +125,12 @@ func TestRequests(t *testing.T) {
 		{"rate out of range", func() (Command, bool) { return setRate(st, 4) }, Command{}, false},
 		{"volume", func() (Command, bool) { return setVolume(st, 1.5) }, Command{Kind: SetVolume, Value: 1}, true},
 		{"seek with nothing", func() (Command, bool) { return seek(State{}, 1) }, Command{}, false},
+		{"loop", func() (Command, bool) { return setLoop(st, "Track") }, Command{}, false},
+		{"loop of music", func() (Command, bool) { return setLoop(music, "Track") }, Command{Kind: SetLoop, Loop: LoopTrack}, true},
+		{"loop unknown", func() (Command, bool) { return setLoop(music, "Forever") }, Command{}, false},
+		{"shuffle", func() (Command, bool) { return setShuffle(st, true) }, Command{}, false},
+		{"shuffle of music", func() (Command, bool) { return setShuffle(music, true) }, Command{Kind: SetShuffle, Shuffle: true}, true},
+		{"shuffle as it is", func() (Command, bool) { return setShuffle(music, false) }, Command{}, false},
 	} {
 		got, ok := tc.got()
 		if got != tc.want || ok != tc.ok {

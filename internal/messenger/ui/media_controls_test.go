@@ -222,3 +222,33 @@ func TestMediaControlsViewerMoves(t *testing.T) {
 		t.Fatal("a closed viewer shows its video")
 	}
 }
+
+// The desktop sees and changes the order music plays in, which is the
+// player's: LoopStatus and Shuffle; a voice message has none to change.
+func TestMediaControlsOrder(t *testing.T) {
+	p, _, find := audioHarnessPage(t)
+	p.chat = 2
+	m := &Music{player: p.audio}
+	c := testMediaControls()
+	m.useMediaControls(c, nil)
+	music := find("demo/music")
+	p.audio.toggle(p, music, -1)
+	waitAudio(t, "it did not start", func() bool { return p.audio.state(music).playing })
+	if st := c.State(); !st.CanOrder || st.Loop != mpris.LoopNone || st.Shuffle {
+		t.Fatalf("music: %+v", st)
+	}
+	c.Do(mpris.Command{Kind: mpris.SetLoop, Loop: mpris.LoopTrack})
+	c.Do(mpris.Command{Kind: mpris.SetShuffle, Shuffle: true})
+	if st := c.State(); st.Loop != mpris.LoopTrack || !st.Shuffle {
+		t.Fatalf("after the desktop chose: %+v", st)
+	}
+	if repeat, shuffle := p.audio.order(); repeat != repeatOne || !shuffle {
+		t.Fatalf("the player repeats %v, shuffled %v", repeat, shuffle)
+	}
+	voice := find("demo/voice")
+	p.audio.toggle(p, voice, -1)
+	waitAudio(t, "the voice message did not start", func() bool { return p.audio.state(voice).playing })
+	if st := c.State(); st.CanOrder || st.Shuffle {
+		t.Fatalf("a voice message: %+v", st)
+	}
+}

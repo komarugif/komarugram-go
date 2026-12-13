@@ -58,6 +58,9 @@ func (m *Music) nowPlaying(l localization.Catalog) (nowPlaying, bool) {
 	}}
 	if msg.Kind == model.MessageMusic {
 		n.coverID, n.cover = mediaCover(source, msg)
+		// The order applies to music only, as the bar's buttons do.
+		repeat, shuffle := v.order()
+		n.state.Loop, n.state.Shuffle, n.state.CanOrder = loopOfRepeat(repeat), shuffle, true
 	}
 	return n, true
 }
@@ -87,6 +90,12 @@ func (m *Music) mediaDo(c mpris.Command) {
 		v.setTempo(c.Value)
 	case mpris.SetVolume:
 		v.setVolume(c.Value, true)
+	case mpris.SetLoop:
+		_, shuffle := v.order()
+		v.chooseOrder(repeatOfLoop(c.Loop), shuffle)
+	case mpris.SetShuffle:
+		repeat, _ := v.order()
+		v.chooseOrder(repeat, c.Shuffle)
 	default:
 		return
 	}
@@ -95,6 +104,28 @@ func (m *Music) mediaDo(c mpris.Command) {
 	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	v.redraw(page)
+}
+
+// loopOfRepeat is the desktop's name of a repeat mode.
+func loopOfRepeat(r musicRepeat) mpris.Loop {
+	switch r {
+	case repeatAll:
+		return mpris.LoopPlaylist
+	case repeatOne:
+		return mpris.LoopTrack
+	}
+	return mpris.LoopNone
+}
+
+// repeatOfLoop is the repeat mode of the desktop's name of it.
+func repeatOfLoop(l mpris.Loop) musicRepeat {
+	switch l {
+	case mpris.LoopPlaylist:
+		return repeatAll
+	case mpris.LoopTrack:
+		return repeatOne
+	}
+	return repeatOff
 }
 
 // mediaNow is the message that plays or loads, what the player tells of

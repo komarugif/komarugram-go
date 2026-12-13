@@ -51,6 +51,9 @@ type Service struct {
 	props map[string]map[string]dbus.Variant
 	// name is the bus name owned while something is shown, "" otherwise.
 	name string
+	// retell are the properties a client wrote, to tell again whatever
+	// came of the write.
+	retell map[string]bool
 }
 
 // Start puts the player on the session bus. It shows nothing until Changed
@@ -66,6 +69,7 @@ func Start(opts Options, player Player) (*Service, error) {
 		commands: make(chan func(State) (Command, bool), 16),
 		done:     make(chan struct{}),
 		props:    properties(State{}, opts),
+		retell:   map[string]bool{},
 	}
 	if err := s.export(); err != nil {
 		conn.Close()
@@ -153,6 +157,8 @@ func (s *Service) update() bool {
 	s.state, s.at = st, now
 	s.props = properties(st, s.opts)
 	props := s.props
+	retell := s.retell
+	s.retell = map[string]bool{}
 	s.mu.Unlock()
 	if st.Status == None {
 		if name != "" {
@@ -172,7 +178,13 @@ func (s *Service) update() bool {
 		return true
 	}
 	for _, iface := range []string{rootIface, playerIface} {
-		if changed := changedProperties(old[iface], props[iface]); len(changed) > 0 {
+		changed := changedProperties(old[iface], props[iface])
+		if iface == playerIface {
+			for name := range retell {
+				changed[name] = props[iface][name]
+			}
+		}
+		if len(changed) > 0 {
 			s.emit(propsIface+".PropertiesChanged", iface, changed, []string{})
 		}
 	}
@@ -309,12 +321,31 @@ func (s *Service) position() time.Duration {
 }
 
 func (s *Service) set(iface, name string, v dbus.Variant) *dbus.Error {
-	value, _ := v.Value().(float64)
-	switch {
-	case iface == playerIface && name == "Rate":
-		return s.command(func(st State) (Command, bool) { return setRate(st, value) })
-	case iface == playerIface && name == "Volume":
-		return s.command(func(st State) (Command, bool) { return setVolume(st, value) })
+	if iface == playerIface {
+		var resolve func(State) (Command, bool)
+		switch name {
+		case "Rate":
+			value, _ := v.Value().(float64)
+			resolve = func(st State) (Command, bool) { return setRate(st, value) }
+		case "Volume":
+			value, _ := v.Value().(float64)
+			resolve = func(st State) (Command, bool) { return setVolume(st, value) }
+		case "LoopStatus":
+			value, _ := v.Value().(string)
+			resolve = func(st State) (Command, bool) { return setLoop(st, value) }
+		case "Shuffle":
+			value, _ := v.Value().(bool)
+			resolve = func(st State) (Command, bool) { return setShuffle(st, value) }
+		}
+		if resolve != nil {
+			// The value the client wrote is told again after, whether
+			// the player took it or not: a client shows what it wrote
+			// until told otherwise.
+			s.mu.Lock()
+			s.retell[name] = true
+			s.mu.Unlock()
+			return s.command(resolve)
+		}
 	}
 	if _, err := s.get(iface, name); err != nil {
 		return err
@@ -331,6 +362,29 @@ func trackPath(track uint64) dbus.ObjectPath {
 		return noTrack
 	}
 	return dbus.ObjectPath(fmt.Sprintf("/komarugram/track/%d", track))
+}
+
+func loopName(l Loop) string {
+	switch l {
+	case LoopTrack:
+		return "Track"
+	case LoopPlaylist:
+		return "Playlist"
+	}
+	return "None"
+}
+
+// loopOf is the Loop of a LoopStatus; false for none of the spec's.
+func loopOf(name string) (Loop, bool) {
+	switch name {
+	case "None":
+		return LoopNone, true
+	case "Track":
+		return LoopTrack, true
+	case "Playlist":
+		return LoopPlaylist, true
+	}
+	return 0, false
 }
 
 func statusName(s Status) string {
@@ -401,6 +455,8 @@ func properties(st State, opts Options) map[string]map[string]dbus.Variant {
 			"CanPause":       dbus.MakeVariant(some),
 			"CanSeek":        dbus.MakeVariant(some && st.CanSeek && st.Length > 0),
 			"CanControl":     dbus.MakeVariant(true),
+			"LoopStatus":     dbus.MakeVariant(loopName(st.Loop)),
+			"Shuffle":        dbus.MakeVariant(st.Shuffle),
 		},
 	}
 }
@@ -493,6 +549,23 @@ func setRate(st State, rate float64) (Command, bool) {
 	return Command{Kind: SetRate, Value: rate}, true
 }
 
+// setLoop is a write of LoopStatus, which the player may not take.
+func setLoop(st State, name string) (Command, bool) {
+	loop, ok := loopOf(name)
+	if st.Status == None || !st.CanOrder || !ok || loop == st.Loop {
+		return Command{}, false
+	}
+	return Command{Kind: SetLoop, Loop: loop}, true
+}
+
+// setShuffle is a write of Shuffle, which the player may not take.
+func setShuffle(st State, shuffle bool) (Command, bool) {
+	if st.Status == None || !st.CanOrder || shuffle == st.Shuffle {
+		return Command{}, false
+	}
+	return Command{Kind: SetShuffle, Shuffle: shuffle}, true
+}
+
 // setVolume is a write of Volume, held within 0 to 1.
 func setVolume(st State, volume float64) (Command, bool) {
 	if st.Status == None || math.IsNaN(volume) {
@@ -528,6 +601,8 @@ const introspection = `<node>
   <signal name="Seeked"><arg name="Position" type="x"/></signal>
   <property name="PlaybackStatus" type="s" access="read"/>
   <property name="Rate" type="d" access="readwrite"/>
+  <property name="LoopStatus" type="s" access="readwrite"/>
+  <property name="Shuffle" type="b" access="readwrite"/>
   <property name="Metadata" type="a{sv}" access="read"/>
   <property name="Volume" type="d" access="readwrite"/>
   <property name="Position" type="x" access="read">

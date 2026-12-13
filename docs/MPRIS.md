@@ -66,6 +66,11 @@ GDBus skeleton generated from `mpris.xml`, and
 - **Rate** spans the speed menu's range where the speed can change, and is
   1 to 1 elsewhere; `Raise` is offered except on Wayland; `CanQuit` is set,
   and `Quit` stops the player.
+- **Repeat and order** are the settings' `playerRepeatMode` and
+  `playerOrderMode`, shown as `LoopStatus` and `Shuffle`; a write sets
+  them, and one not applied is told back with the value that stands
+  ("revert what a client wrote if it wasn't applied"). The bar over the
+  chats has the same toggles, for songs only.
 - **Behind the passcode** nothing is shown.
 
 ## The design here
@@ -112,9 +117,21 @@ the rule is the same across them.
 | Stop | stops the player, which leaves the bus | closes the viewer |
 | Rate | 0.5 to 2, the speed menu's; saved as the bar's choice is (music's or voice's speed) | 0.5 to 2, the viewer's speed |
 | Volume | the player's, saved | the viewer's, saved |
+| LoopStatus, Shuffle | the order music plays in, for songs: what repeats (`None`, `Playlist`, `Track`) and whether it is shuffled | `None`, not shuffled; writes are told back |
 
-`LoopStatus` and `Shuffle` are not offered: the music window's repeat and
-shuffle are its queue's, and the spec allows leaving them out. `CanRaise`
+**Repeat and shuffle** belong to the player, not to one queue
+(`music_order.go`): as Telegram Desktop keeps its repeat and order modes
+in its settings, the choice is saved (`music_repeat`, `music_shuffle`),
+every queue takes it, and the music window, the bar over the chats
+(its shuffle and repeat buttons, left of the volume, for songs only, as
+Telegram Desktop's bar has its order and repeat toggles) and the desktop
+change the same one. While a voice message or the viewer's video is shown
+there is no order to change: `LoopStatus` is `None`, `Shuffle` false, and
+a write is ignored. A property a client wrote is told again whatever came
+of it, as Telegram Desktop reverts a write it did not apply: a client
+shows what it wrote until told otherwise.
+
+`CanRaise`
 and `CanQuit` are false: a Wayland compositor does not let a window raise
 itself unasked, and quitting from the applet is not something the client
 offers elsewhere.
@@ -182,6 +199,12 @@ On KDE Plasma 6.8 under Wayland, in a VM, the demo run through XWayland
   caption, sender and thumbnail; its Pause and a click on its seek bar
   (`SetPosition` to 20 s) worked; `Stop` closed the viewer, and the paused
   voice message was shown again.
+- Shuffle and repeat (2026-12-13): the applet's buttons, greyed before,
+  turned shuffle on and repeat to the queue, then to the track; the bar
+  over the chats lit its buttons; the bar's shuffle button turned it off
+  and the applet followed (`PropertiesChanged`); writing `LoopStatus`
+  `None` with `busctl` turned repeat off. Writing `Shuffle` true while a
+  voice message was shown changed nothing and was told back as false.
 - Plasma's Play/Pause media shortcut (`qdbus6 org.kde.kglobalaccel
   /component/mediacontrol …invokeShortcut playpausemedia`, what the key
   does) played the paused voice message. A key press sent with

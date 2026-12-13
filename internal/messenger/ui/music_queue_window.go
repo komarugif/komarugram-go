@@ -151,17 +151,11 @@ func (p *musicWindow) updateQueue(gtx layout.Context) {
 		q.resetList(gtx)
 	}
 	if q.shuffleButton.Clicked(gtx) {
-		p.player.changeQueue(q.session, func(queue *musicQueue, k model.MessageKey) {
-			queue.shuffle = !queue.shuffle
-			queue.back, queue.forward, queue.remaining = nil, nil, nil
-			if queue.shuffle {
-				queue.fillBag(k, false)
-			}
-		})
+		p.player.toggleShuffle()
 		p.ownerChanged()
 	}
 	if q.repeatButton.Clicked(gtx) {
-		p.player.changeQueue(q.session, func(queue *musicQueue, _ model.MessageKey) { queue.repeat = (queue.repeat + 1) % 3 })
+		p.player.cycleRepeat()
 		p.ownerChanged()
 	}
 	if !q.open {

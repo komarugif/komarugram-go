@@ -77,6 +77,22 @@ func TestRenderAudio(t *testing.T) {
 			theme = "dark"
 		}
 		renderToast(t, filepath.Join(dir, "audio-"+theme+".png"), image.Pt(600, 820), dark, draw)
+		// The order music plays in, shuffled and repeating the track, the
+		// pointer over the shuffle button: its tooltip and its hover.
+		p.audio.setOrder(repeatOne, true)
+		var orderRouter input.Router
+		hovered := false
+		renderToast(t, filepath.Join(dir, "audio-order-"+theme+".png"), image.Pt(600, 820), dark, func(gtx layout.Context) {
+			gtx.Source = orderRouter.Source()
+			draw(gtx)
+			orderRouter.Frame(gtx.Ops)
+			if !hovered {
+				hovered = true
+				orderRouter.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(380, 30)})
+			}
+		})
+		p.audioBar.tips = tooltips{}
+		p.audio.setOrder(repeatOff, false)
 		window := &musicWindow{player: p.audio, l: l, media: p.media}
 		renderToast(t, filepath.Join(dir, "music-window-"+theme+".png"), image.Pt(500, 675), dark, window.Layout)
 		window.menu.page = "speed"

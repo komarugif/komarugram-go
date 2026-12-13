@@ -241,6 +241,11 @@ type Global struct {
 	OnlineLyrics bool `json:"online_lyrics,omitempty"`
 	// MusicSpeed is the tempo of songs shorter than the podcast threshold.
 	MusicSpeed float64 `json:"music_speed,omitempty"`
+	// MusicRepeat is what music repeats: "" nothing, "all" the queue,
+	// "one" the track; MusicShuffle plays the queue in a random order. Both
+	// go on from queue to queue, as Telegram Desktop's player modes do.
+	MusicRepeat  string `json:"music_repeat,omitempty"`
+	MusicShuffle bool   `json:"music_shuffle,omitempty"`
 	// AudioVolume is how loud voice messages and music play in the client,
 	// in percent.
 	AudioVolume int `json:"audio_volume"`
@@ -1024,6 +1029,9 @@ func validate(g Global) error {
 	if g.MusicSpeed != 0 && (g.MusicSpeed < 0.5 || g.MusicSpeed > 3) {
 		return errors.New("invalid music speed")
 	}
+	if g.MusicRepeat != "" && g.MusicRepeat != "all" && g.MusicRepeat != "one" {
+		return errors.New("invalid music repeat")
+	}
 	if g.SharedSelection != "" && g.SharedSelection != SharedSelectionCursor {
 		return errors.New("invalid shared selection")
 	}
@@ -1131,6 +1139,12 @@ func (s *Store) SetOnlineLyrics(value bool) error {
 
 func (s *Store) SetMusicSpeed(value float64) error {
 	return s.change(func(g *Global) { g.MusicSpeed = value })
+}
+
+// SetMusicOrder keeps what music repeats ("", "all" or "one") and whether
+// it is shuffled.
+func (s *Store) SetMusicOrder(repeat string, shuffle bool) error {
+	return s.change(func(g *Global) { g.MusicRepeat, g.MusicShuffle = repeat, shuffle })
 }
 
 // SharedSelectionCursor is the SharedSelection of the files the pointer

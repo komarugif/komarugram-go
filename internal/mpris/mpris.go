@@ -52,7 +52,21 @@ type State struct {
 	// CanNext and CanPrevious tell whether there is a track to go to;
 	// CanSeek whether it can be moved through.
 	CanNext, CanPrevious, CanSeek bool
+	// Loop is what repeats, and Shuffle whether the tracks play in a
+	// random order; CanOrder tells whether the desktop may change them.
+	Loop     Loop
+	Shuffle  bool
+	CanOrder bool
 }
+
+// Loop is what repeats when a track ends.
+type Loop int
+
+const (
+	LoopNone Loop = iota
+	LoopTrack
+	LoopPlaylist
+)
 
 // CommandKind is what the desktop asks.
 type CommandKind int
@@ -73,6 +87,11 @@ const (
 	SetVolume
 	// Raise shows the window of what plays.
 	Raise
+	// SetLoop makes Command.Loop repeat.
+	SetLoop
+	// SetShuffle shuffles the tracks, or plays them in order, as
+	// Command.Shuffle says.
+	SetShuffle
 )
 
 // Command is what the desktop asks of the track of the State last given.
@@ -80,6 +99,8 @@ type Command struct {
 	Kind     CommandKind
 	Position time.Duration
 	Value    float64
+	Loop     Loop
+	Shuffle  bool
 }
 
 // Player is what plays. Both methods are called from the player's own

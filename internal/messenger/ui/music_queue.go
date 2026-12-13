@@ -101,7 +101,8 @@ func (q *musicQueue) sync(messages []model.Message, current model.MessageKey) {
 		live := make(map[model.MessageKey]bool, len(tracks))
 		for _, m := range tracks {
 			live[m.Key] = true
-			if !old[m.Key] {
+			// What plays is not in the bag of what is still to play.
+			if !old[m.Key] && m.Key != current {
 				q.remaining = append(q.remaining, m.Key)
 				i := rand.IntN(len(q.remaining))
 				last := len(q.remaining) - 1

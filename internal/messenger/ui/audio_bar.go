@@ -350,6 +350,9 @@ type audioBar struct {
 	bar                        surface
 	previous, play, next       *button.Button
 	speed, volume, open, close *button.Button
+	// shuffle and repeat choose the order music plays in, for music only,
+	// as Telegram Desktop's bar has its order and repeat toggles.
+	shuffle, repeat *button.Button
 	// slider is the volume slider under the volume button, shown while the
 	// pointer is over the button or over it, and a little longer, as
 	// Telegram Desktop's is.
@@ -357,7 +360,9 @@ type audioBar struct {
 	// tips shows the tooltips of its buttons, below the bar, and tags tells
 	// them apart.
 	tips tooltips
-	tags struct{ previous, play, next, speed, volume, open, close widget.Clickable }
+	tags struct {
+		previous, play, next, speed, volume, open, close, shuffle, repeat widget.Clickable
+	}
 }
 
 // audioShown is what the bar of what plays tells: the message, what the
@@ -368,6 +373,8 @@ type audioShown struct {
 	state         audioState
 	speed, volume float64
 	before, after bool
+	repeat        musicRepeat
+	shuffle       bool
 }
 
 // volumeSlider is the vertical slider of the player's volume.
@@ -469,6 +476,12 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 	if b.speed.Clicked(gtx) {
 		p.audio.nextSpeed()
 	}
+	if b.shuffle.Clicked(gtx) && m.Kind == model.MessageMusic {
+		p.audio.toggleShuffle()
+	}
+	if b.repeat.Clicked(gtx) && m.Kind == model.MessageMusic {
+		p.audio.cycleRepeat()
+	}
 	if b.volume.Clicked(gtx) {
 		p.audio.toggleMute()
 	}
@@ -530,6 +543,21 @@ func audioTitle(m model.Message, now time.Time, l localization.Catalog) (string,
 		return name, strings.ReplaceAll(l.T("audio.yesterday"), "{time}", clock)
 	}
 	return name, strings.NewReplacer("{date}", m.Date.Format("02.01.2006"), "{time}", clock).Replace(l.T("audio.date"))
+}
+
+// audioBarTitleRoom is the room the bar's title keeps: narrower, the bar
+// leaves out the buttons of the order music plays in.
+const audioBarTitleRoom = 160
+
+// modeColors draws b, a toggle of the order music plays in, in the primary
+// color while on, as the bar's other buttons are, and muted while off, as
+// Telegram Desktop's disabled repeat icon is.
+func modeColors(gtx layout.Context, b *button.Button, on bool) {
+	if on {
+		b.ClearColorScheme()
+		return
+	}
+	b.WithColorScheme(&button.AlternativeColorScheme{EnabledIconColor: scheme(gtx).Outline})
 }
 
 // speedText is a speed as its button tells it: 1×, 1.5×.
@@ -646,6 +674,7 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	if b.play == nil {
 		b.previous, b.play, b.next = button.Text(), button.Text(), button.Text()
 		b.speed, b.volume, b.open, b.close = button.Text(), button.Text(), button.Text(), button.Text()
+		b.shuffle, b.repeat = button.Text(), button.Text()
 	}
 	if p.audioBarLive() {
 		p.audioBarInput(gtx, away)
@@ -655,7 +684,8 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	if live {
 		m, state, speed, _ := p.audio.current()
 		before, after := p.audio.around()
-		b.shown = &audioShown{m: m, state: state, speed: speed, volume: p.audio.loudness(), before: before, after: after}
+		repeat, shuffle := p.audio.order()
+		b.shown = &audioShown{m: m, state: state, speed: speed, volume: p.audio.loudness(), before: before, after: after, repeat: repeat, shuffle: shuffle}
 	}
 	height := p.audioBarSize(gtx)
 	if b.shown == nil {
@@ -749,6 +779,31 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	}
 	iconButton(gtx, volumeX, b.volume, &b.tags.volume, volumeTip, volumeIcon(volume))
 	wheelArea.Pop()
+	// Shuffle and repeat, left of the volume as in Telegram Desktop, while
+	// the title keeps room enough beside them.
+	room := right - 2*square - left
+	if speedChanges(m) {
+		room -= gtx.Dp(56)
+	}
+	if m.Kind == model.MessageMusic && room >= gtx.Dp(audioBarTitleRoom) {
+		repeatIcon, repeatTip := iconRepeat, l.T("audio.repeat_off")
+		switch b.shown.repeat {
+		case repeatAll:
+			repeatTip = l.T("audio.repeat_all")
+		case repeatOne:
+			repeatIcon, repeatTip = iconRepeatOne, l.T("audio.repeat_one")
+		}
+		shuffleTip := l.T("audio.shuffle_off")
+		if b.shown.shuffle {
+			shuffleTip = l.T("audio.shuffle_on")
+		}
+		right -= square
+		modeColors(gtx, b.repeat, b.shown.repeat != repeatOff)
+		iconButton(gtx, right, b.repeat, &b.tags.repeat, repeatTip, repeatIcon)
+		right -= square
+		modeColors(gtx, b.shuffle, b.shown.shuffle)
+		iconButton(gtx, right, b.shuffle, &b.tags.shuffle, shuffleTip, iconShuffle)
+	}
 	if speedChanges(m) {
 		width := gtx.Dp(56)
 		right -= width
