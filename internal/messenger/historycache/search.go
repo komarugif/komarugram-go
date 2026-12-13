@@ -17,6 +17,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/ext/fts5"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 )
 
@@ -102,6 +103,7 @@ func (c *Cache) putLocked(key string, value []byte) error {
 // at a time. The triggers index everything written meanwhile, and the
 // batches replace what they index, so the two never disagree.
 func (c *Cache) indexExisting() {
+	defer crash.Recover("historycache: search index", nil)
 	for {
 		done, err := c.indexBatch()
 		if err != nil {

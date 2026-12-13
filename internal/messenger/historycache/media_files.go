@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"komarugram/internal/crash"
 	"komarugram/pkg/sealedfile"
 )
 
@@ -171,33 +172,32 @@ func (c *Cache) files() (*mediaFiles, error) {
 
 // moveLargeMedia moves the large media the table kept before media files,
 // a few at a time, to files, and drops the parts of videos it kept: a video
-// streams into a file now.
+// streams into a file now. Nothing waits on it: a panic in it, as SQLite's
+// on running out of memory, is reported, and the media stay in the table.
 func (c *Cache) moveLargeMedia() {
-	c.mu.Lock()
-	if !c.closed {
+	defer crash.Recover("historycache: move large media", nil)
+	c.locked(func() {
 		var parts int64
 		if err := c.db.QueryRow(`SELECT coalesce(sum(length(data)),0) FROM media WHERE key GLOB '*/range/*'`).Scan(&parts); err == nil && parts > 0 {
 			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= parts
 			}
 		}
-	}
-	c.mu.Unlock()
+	})
 	for {
 		select {
 		case <-c.stop:
 			return
 		default:
 		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			return
-		}
 		var key string
 		var data []byte
-		err := c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
-		c.mu.Unlock()
+		var err error
+		if !c.locked(func() {
+			err = c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
+		}) {
+			return
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			c.compact()
 			return
@@ -208,17 +208,27 @@ func (c *Cache) moveLargeMedia() {
 		if err := c.saveFileMedia(key, data); err != nil {
 			return
 		}
-		c.mu.Lock()
-		if !c.closed {
+		c.locked(func() {
 			if _, err = c.db.Exec(`DELETE FROM media WHERE key=?`, key); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= int64(len(data))
 			}
-		}
-		c.mu.Unlock()
+		})
 		if err != nil {
 			return
 		}
 	}
+}
+
+// locked runs fn with the cache locked, unless it is closed, and tells
+// whether it ran. The lock is let go should fn panic.
+func (c *Cache) locked(fn func()) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	fn()
+	return true
 }
 
 // load reads the index, and removes the files it does not name and the
@@ -704,7 +714,28 @@ func (c *Cache) compact() {
 		_, _ = c.db.Exec(`PRAGMA incremental_vacuum`)
 		return
 	}
-	_, _ = c.db.Exec(`PRAGMA auto_vacuum=INCREMENTAL; VACUUM`)
+	c.vacuumLocked()
+}
+
+// vacuumLocked rewrites the database with auto_vacuum=INCREMENTAL. VACUUM
+// builds the copy in a temporary database, which temp_store=memory keeps in
+// SQLite's memory: 256 MB a connection, and a cache larger than that made
+// SQLite run out of it, which its driver turns into a panic. The copy goes
+// to a temporary file instead, which the encrypted database's VFS seals
+// with a key of its own, and the connection keeps its other temporary
+// tables in memory again after.
+func (c *Cache) vacuumLocked() {
+	ctx := context.Background()
+	conn, err := c.db.Conn(ctx)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA temp_store=FILE`); err != nil {
+		return
+	}
+	defer conn.ExecContext(ctx, `PRAGMA temp_store=MEMORY`)
+	_, _ = conn.ExecContext(ctx, `PRAGMA auto_vacuum=INCREMENTAL; VACUUM`)
 }
 
 // compactFree is the free space of the database worth giving back.
