@@ -86,8 +86,31 @@ Any static server will do, given:
   scripts of the origin and `'wasm-unsafe-eval'`, connections to the
   origin and `wss://*.web.telegram.org`, no frames. The page has no
   inline script. What the client fetches from elsewhere on the desktop
-  (the badges' lists, emoji packs, fonts) is refused under it, and the
-  client goes on without it.
+  (emoji packs, fonts, favicons) is refused under it, and the client goes
+  on without it; the badges' lists come through the relay below.
+
+## The relay
+
+A browser refuses a page what other sites do not allow it (CORS), and the
+page's CSP refuses the rest. The lists of the badges beside names
+(`internal/messenger/peerbadges`) are read from AyuGram's, exteraGram's
+and KomaruGram's servers, as the desktop client reads them, so with
+`-serve` the server fetches them for the page:
+
+- `GET /relay/` lists the addresses it fetches: `peerbadges.Sources()`,
+  AyuGram's and exteraGram's lists, and the files of KomaruGram's gist.
+- `GET /relay/https/HOST/PATH` is `https://HOST/PATH`, when it is one of
+  them. Anything else is refused before the site is asked: another file
+  of the site, a step out of the gist (`..`, escaped dots or slashes),
+  another method than GET and HEAD, a redirect elsewhere. It passes on
+  the body (at most 8 MiB), its type and its validators, no cookies.
+
+The loader asks `relay/` before it starts the client, and sends the
+client's fetches of those addresses there (`window.fetch`, which Go's
+`net/http` calls for each request). A server without a relay, or
+`-no-relay`, answers no list, and the client goes without the badges.
+The relay is not a proxy for anything else; what it fetches is public,
+and the sites see the server's address instead of the browser's.
 
 ## Tests in a browser
 

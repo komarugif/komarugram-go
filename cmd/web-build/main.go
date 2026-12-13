@@ -3,7 +3,8 @@
 // Command web-build builds the messenger for a browser: the client as
 // WebAssembly (GOOS=js GOARCH=wasm), Go's wasm_exec.js and the page of
 // package web, in one directory a web server serves as it is. With -serve
-// it also serves that directory, for trying the client on this machine;
+// it also serves that directory, for trying the client on this machine,
+// and fetches for the page the badges' lists other sites refuse it (relay.go);
 // see docs/BUILD_WEB.md.
 //
 //	go run ./cmd/web-build -serve 127.0.0.1:8080
@@ -22,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"komarugram/internal/messenger/peerbadges"
 	"komarugram/pkg/program"
 	"komarugram/web"
 )
@@ -38,6 +40,7 @@ func main() {
 	out := flag.String("o", filepath.Join(os.TempDir(), "komarugram-web"), "output directory")
 	serve := flag.String("serve", "", "serve the output at this address once built, for example 127.0.0.1:8080")
 	noBuild := flag.Bool("no-build", false, "serve the output as it is, without building it again")
+	noRelay := flag.Bool("no-relay", false, "serve no relay: the client then goes without what it reads from other sites (the badges' lists)")
 	flag.Parse()
 	if !*noBuild {
 		if err := build(*out); err != nil {
@@ -47,7 +50,11 @@ func main() {
 	}
 	if *serve != "" {
 		log.Printf("serving %s at http://%s/ (?demo for the demo)", *out, *serve)
-		log.Fatal(http.ListenAndServe(*serve, handler(*out)))
+		var r *relay
+		if !*noRelay {
+			r = newRelay(peerbadges.Sources())
+		}
+		log.Fatal(http.ListenAndServe(*serve, handler(*out, r)))
 	}
 }
 
@@ -136,8 +143,9 @@ const contentSecurity = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval
 	"connect-src 'self' wss://*.web.telegram.org; frame-src 'none'; object-src 'none'; base-uri 'none'"
 
 // handler serves dir, the client's WebAssembly compressed when the browser
-// takes it so, and nothing cached: a build replaces the files.
-func handler(dir string) http.Handler {
+// takes it so, and nothing cached: a build replaces the files. With relay
+// set it also fetches for the page what other sites refuse it.
+func handler(dir string, relay *relay) http.Handler {
 	files := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -145,6 +153,10 @@ func handler(dir string) http.Handler {
 		h.Set("Content-Security-Policy", contentSecurity)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		if relay != nil && strings.HasPrefix(r.URL.Path, relayPath) {
+			relay.ServeHTTP(w, r)
+			return
+		}
 		if r.URL.Path == "/"+wasmName && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			if serveCompressed(w, r, filepath.Join(dir, wasmName)) {
 				return

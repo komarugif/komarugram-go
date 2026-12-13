@@ -26,8 +26,12 @@ emoji font, and the catalogs of packs are fetched from elsewhere), media
 step), persistence (OPFS or IndexedDB under `memfs.js` is now an option
 beside the SQLite worker below), a browser-specific text for an account
 in use in another tab, proxies (only WebSocket ones can work), the
-badges' lists and other fetches CORS and the CSP refuse, Firefox and
+fetches CORS and the CSP refuse other than the badges' lists, Firefox and
 Safari.
+
+The badges' lists come through a relay of `cmd/web-build`'s server, which
+fetches only their addresses (`peerbadges.Sources()`) for the page
+([BUILD_WEB.md](BUILD_WEB.md#the-relay)).
 
 Found on the way: Go's js/wasm port returns from a JavaScript callback
 into Go only once every goroutine waits (`runtime.handleEvent`). A file

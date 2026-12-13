@@ -38,6 +38,12 @@ const (
 	komaruBase = "https://gist.githubusercontent.com/svatoshgpt/300f51e5b67854aa23ab5b592bca0aa8/raw/"
 )
 
+// Sources are the addresses the lists are read from: whole for AyuGram's
+// and exteraGram's, the gist's files under KomaruGram's. The page that runs
+// the client in a browser fetches them through its server (cmd/web-build),
+// as a browser refuses them to a page of another origin.
+func Sources() []string { return []string{ayuURL, exteraURL, komaruBase} }
+
 const (
 	refreshEvery = time.Hour
 	fetchTimeout = 15 * time.Second

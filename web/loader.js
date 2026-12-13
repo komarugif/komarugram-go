@@ -61,7 +61,35 @@
 		return new Response(counted, { headers: { "Content-Type": "application/wasm" } });
 	};
 
+	// The server that serves the page may fetch for it what other sites
+	// refuse a page of another origin: the badges' lists. It says which
+	// addresses at relay/ (cmd/web-build), and the client's fetches of them
+	// go there instead. A server without a relay answers with no list, and
+	// the client goes without them, as it would offline.
+	const relayFetches = async () => {
+		let prefixes = [];
+		try {
+			const response = await fetch("relay/", { cache: "no-store" });
+			if (response.ok && (response.headers.get("Content-Type") || "").startsWith("application/json")) {
+				prefixes = (await response.json()).prefixes || [];
+			}
+		} catch (err) {
+			console.warn("komarugram: no relay", err);
+		}
+		prefixes = prefixes.filter((p) => typeof p === "string" && p.startsWith("https://"));
+		if (prefixes.length === 0) return;
+		const relayBase = new URL("relay/https/", location.href).href;
+		const original = window.fetch.bind(window);
+		window.fetch = (input, init) => {
+			if (typeof input === "string" && prefixes.some((p) => input === p || input.startsWith(p.endsWith("/") ? p : p + "?"))) {
+				input = relayBase + input.slice("https://".length);
+			}
+			return original(input, init);
+		};
+	};
+
 	const start = async () => {
+		await relayFetches();
 		const go = new Go();
 		go.argv = ["messenger", ...args];
 		go.env = {
