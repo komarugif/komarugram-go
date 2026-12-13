@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 )
 
 // A GIF the user chose to play with FFmpeg leaves the sandbox; the others
@@ -39,6 +40,7 @@ func TestPlayGIFWithFFmpeg(t *testing.T) {
 // not to the videos' cap: a list of saved GIFs read and uploaded frames
 // several times the size of its tiles, a megabyte a frame.
 func TestGIFWithFFmpegFitsItsView(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("no ffmpeg")
 	}
@@ -82,6 +84,7 @@ func TestGIFWithFFmpegFitsItsView(t *testing.T) {
 // one sent from it, is decoded again for a larger view, the message's; and
 // the two views, drawn together, do not start it over in turn.
 func TestGIFGrowsWithItsView(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("no ffmpeg")
 	}

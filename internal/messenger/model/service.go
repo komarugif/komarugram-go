@@ -80,6 +80,8 @@ const (
 	// for free; in a channel, its direct messages do, Reason "allowed" when
 	// they are allowed for free.
 	ServicePaidMessages ServiceKind = "paid_messages"
+	// ServiceGramTransfer is a Telegram Wallet message; Count is its nanograms.
+	ServiceGramTransfer ServiceKind = "gram_transfer"
 )
 
 // ServicePeer is a user or chat an action names.
@@ -91,13 +93,19 @@ type ServicePeer struct {
 // ServiceAction is what a service message tells, for the UI to word in its
 // language. Which fields mean what depends on Kind.
 type ServiceAction struct {
-	Kind   ServiceKind
-	Peers  []ServicePeer `json:",omitempty"`
-	Title  string        `json:",omitempty"`
-	Count  int64         `json:",omitempty"`
-	Reason string        `json:",omitempty"`
-	Video  bool          `json:",omitempty"`
-	Date   time.Time     `json:",omitzero"`
+	Kind         ServiceKind
+	Peers        []ServicePeer        `json:",omitempty"`
+	Title        string               `json:",omitempty"`
+	Count        int64                `json:",omitempty"`
+	Reason       string               `json:",omitempty"`
+	Video        bool                 `json:",omitempty"`
+	Date         time.Time            `json:",omitzero"`
+	GramTransfer *GramTransferMessage `json:",omitempty"`
+}
+
+type GramTransferMessage struct {
+	Address, Comment, TransactionHash string
+	CommentEncrypted                  bool
 }
 
 // ServicePill reports whether m is drawn as a line across the history

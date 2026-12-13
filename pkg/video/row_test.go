@@ -11,8 +11,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
+
+	"komarugram/internal/testenv"
 )
 
 // solidGIF is a GIF of frames frames of 60 ms in c, size big.
@@ -35,6 +38,7 @@ func solidGIF(t *testing.T, c color.Color, size image.Point, frames int) []byte 
 // its tile at the sum of the widths before it, each looping at its own
 // length; one is read from memory, handed to FFmpeg open.
 func TestRowPlayer(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if runtime.GOOS != "linux" {
 		t.Skip("counts processes in /proc, hands a memfd")
 	}
@@ -57,7 +61,10 @@ func TestRowPlayer(t *testing.T) {
 	}, 30, 30, "")
 	p.Start()
 	defer p.Stop()
-	seen := map[int]bool{}
+	// The decoder is taken at the first picture, when the FFmpeg that
+	// measured what it reserves has gone, and is the same at the end: one
+	// FFmpeg plays the row through several passes.
+	var decoder []string
 	frames := map[*image.RGBA]bool{}
 	var last *image.RGBA
 	for until := time.Now().Add(1500 * time.Millisecond); time.Now().Before(until); {
@@ -66,19 +73,22 @@ func TestRowPlayer(t *testing.T) {
 			t.Fatal(err)
 		}
 		if im != nil {
+			if decoder == nil {
+				decoder = testenv.ChildPIDs(t, "ffmpeg")
+				if len(decoder) != 1 {
+					t.Fatalf("%d FFmpeg processes for one row", len(decoder))
+				}
+			}
 			frames[im] = true
 			last = im
-		}
-		for _, pid := range ffmpegPIDs() {
-			seen[pid] = true
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	if len(frames) < 10 {
 		t.Fatalf("only %d frames of the row in several passes", len(frames))
 	}
-	if len(seen) != 1 {
-		t.Fatalf("%d FFmpeg processes for one row", len(seen))
+	if got := testenv.ChildPIDs(t, "ffmpeg"); !slices.Equal(decoder, got) {
+		t.Fatalf("the row changed its FFmpeg: %v -> %v", decoder, got)
 	}
 	if got := last.Bounds().Size(); got != image.Pt(64, 30) {
 		t.Fatalf("the row's picture is %v, want 64x30", got)

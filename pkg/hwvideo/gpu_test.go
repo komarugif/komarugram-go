@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"testing"
 
+	"komarugram/internal/testenv"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/program"
 	"komarugram/pkg/resample"
@@ -56,6 +57,7 @@ func decodeAll(t *testing.T, dev device, file *mp4.File) [][]byte {
 // KOMARUGRAM_HW_VIDEOS names; it needs a GPU that decodes H.264 and an
 // FFmpeg.
 func TestDecodesAsFFmpeg(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	ffmpeg, err := program.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no FFmpeg")

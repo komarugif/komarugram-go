@@ -53,6 +53,7 @@
     <button onclick="app.MainButton.setText('Pay 10 ⭐').show()">Show MainButton</button>
     <button onclick="app.HapticFeedback.impactOccurred('medium')">Haptic</button>
     <button onclick="app.sendData(JSON.stringify({from: 'mini app', at: Date.now()}))">sendData</button>
+    <button onclick="oauthLogin()">Log in with Telegram</button>
     <button onclick="app.close()">Close</button>
   </section>
 
@@ -80,6 +81,16 @@ app.onEvent('viewportChanged', () => { refresh(); log('viewportChanged → ' + M
 app.onEvent('mainButtonClicked', () => log('mainButtonClicked'));
 app.onEvent('backButtonClicked', () => log('backButtonClicked'));
 app.onEvent('popupClosed', (e) => log('popupClosed'));
+app.onEvent('oauthResultConfirmed', (e) => log('oauthResultConfirmed → ' + JSON.stringify(e)));
+app.onEvent('oauthResultFailed', () => log('oauthResultFailed'));
+
+// A site's login widget asks the client for the login this way: first
+// whether it can, then with its link. The demo's store answers as Telegram
+// would for fragment.com.
+function oauthLogin() {
+  TelegramWebviewProxy.postEvent('oauth_request', JSON.stringify({}));
+  TelegramWebviewProxy.postEvent('oauth_request', JSON.stringify({url: 'tg://oauth?token=demo'}));
+}
 
 // A Mini App is an ordinary web application, so it stores things and expects
 // them back. Whether it gets them back is what the client's profile decides.

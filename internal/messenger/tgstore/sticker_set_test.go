@@ -123,3 +123,35 @@ func TestCustomEmojiDocumentKeepsStickerSet(t *testing.T) {
 		})
 	}
 }
+
+// A sticker shown outside message history can resolve its first file reference
+// by public set name. Once downloaded, its bytes work offline.
+func TestNamedStickerReference(t *testing.T) {
+	s := testStore(t)
+	ctx := t.Context()
+	m := model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "document/42", StickerSet: &model.StickerSetRef{Type: "short_name", ShortName: "Example"}}}
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		req, ok := in.(*tg.MessagesGetStickerSetRequest)
+		if !ok {
+			return nil, fmt.Errorf("unexpected request %T", in)
+		}
+		ref, ok := req.Stickerset.(*tg.InputStickerSetShortName)
+		if !ok || ref.ShortName != "Example" {
+			return nil, fmt.Errorf("wrong set %v", req.Stickerset)
+		}
+		return &tg.MessagesStickerSet{Set: tg.StickerSet{ID: 7, Title: "Example"}, Documents: []tg.DocumentClass{&tg.Document{ID: 42, DCID: 2, AccessHash: 17, FileReference: []byte{1}, MimeType: "application/x-tgsticker", Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{Stickerset: &tg.InputStickerSetID{ID: 7}}}}}}, nil
+	})
+	if err := s.refreshReference(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	if ref := s.history.refs[m.Media.ID]; ref.ID != 42 || ref.DC != 2 {
+		t.Fatalf("missing sticker location: %+v", ref)
+	}
+	s.history.api = nil
+	if err := s.Cache().SaveMedia(ctx, m.Media.ID, []byte("cached")); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := s.Media(ctx, m); err != nil || string(data) != "cached" {
+		t.Fatalf("offline: %q, %v", data, err)
+	}
+}

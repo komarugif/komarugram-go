@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -17,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/video"
 )
@@ -246,5 +249,93 @@ func TestChatVideoOpensViewer(t *testing.T) {
 	p.playVideo(gtx, m, 42*time.Second, localization.For("en"))
 	if len(opened) != 2 || opened[0] != -1 || opened[1] != 42*time.Second {
 		t.Fatalf("the viewer opened at %v", opened)
+	}
+}
+
+// The controls stay while the pointer rests on their plate, over one of its
+// buttons, however long it rests: they hid under it once, came back as the
+// pointer met the plate again, and hid again, for ever.
+func TestViewerControlsStayUnderThePointer(t *testing.T) {
+	engine := videoFFmpeg
+	if video.ResolveFFmpeg("") == "" || video.ResolveFFprobe("") == "" {
+		engine = videoWASM
+		roundDecoders(t)
+	}
+	testenv.Integration(t, "plays a video")
+	h, m, _ := videoViewer(t, engine)
+	h.viewer.OpenVideo(1, m, nil, 0)
+	state := func() videoState { return h.viewer.video.state(m) }
+	h.untilLong("the video plays", func() bool { return state().playing })
+	// The pointer onto the play button, at the left of the plate (see
+	// TestViewerPlaysVideo), and it rests there.
+	move := func(x float32) {
+		h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(x, 480), Time: time.Duration(h.now.UnixNano())})
+		for range 10 {
+			h.frame()
+		}
+	}
+	// A hand on the mouse moves it a little, now and then, over the
+	// button, once the plate shows.
+	move(108)
+	move(109)
+	for range 3 {
+		h.now = h.now.Add(videoControlsIdle)
+		for range 40 {
+			h.frame()
+			// The plate holds the pointer over its button: it is not
+			// left to hide and show again.
+			if !h.viewer.controls.over {
+				t.Fatal("the controls let go of the pointer resting on their play button")
+			}
+		}
+	}
+	// Shown, a press on the button pauses; hidden, it would only show them.
+	h.click(108, 480)
+	if state().playing {
+		t.Fatal("the controls hid under the pointer resting on their play button")
+	}
+}
+
+// The speed button of a video opens the music player's menu of the speed
+// above it: a speed picked plays, and closes the menu; Escape closes the
+// menu, and leaves the viewer open.
+func TestViewerSpeedMenu(t *testing.T) {
+	engine := videoFFmpeg
+	if video.ResolveFFmpeg("") == "" || video.ResolveFFprobe("") == "" {
+		engine = videoWASM
+		roundDecoders(t)
+	}
+	testenv.Integration(t, "plays a video")
+	h, m, _ := videoViewer(t, engine)
+	h.viewer.OpenVideo(1, m, nil, 0)
+	h.untilLong("the video plays", func() bool { return h.viewer.video.state(m).playing })
+	settle := func() {
+		for range 30 {
+			h.frame()
+		}
+	}
+	// The plate is 84…716 by 456…504 (see TestViewerPlaysVideo); from its
+	// right end, the external player's button, 40 wide, the volume's, and
+	// the speed's, 48 wide: 584…632.
+	h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(608, 480), Time: time.Duration(h.now.UnixNano())})
+	settle()
+	h.click(608, 480)
+	settle()
+	if !h.viewer.controls.speedOpen {
+		t.Fatal("the speed button did not open the menu")
+	}
+	// The menu stands 8 over the plate, 48 a row: the strip, then 0.5×,
+	// 1×, 1.2×, 1.5× in the fifth row, 304…352.
+	h.click(608, 328)
+	settle()
+	if got := h.viewer.video.currentSpeed(); got != 1.5 || h.viewer.controls.speedOpen {
+		t.Fatalf("picked 1.5×: plays at %v, the menu open %v", got, h.viewer.controls.speedOpen)
+	}
+	h.click(608, 480)
+	settle()
+	h.key(key.NameEscape)
+	settle()
+	if h.viewer.controls.speedOpen || !h.viewer.open {
+		t.Fatalf("Escape: the menu open %v, the viewer open %v", h.viewer.controls.speedOpen, h.viewer.open)
 	}
 }

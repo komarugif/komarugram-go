@@ -29,9 +29,10 @@ import (
 )
 
 type peerRecord struct {
-	ID, Hash int64
-	Kind     string
-	Name     string
+	NonContact bool `json:",omitempty"` // Confirmed by a full user object; older snapshots default to unknown.
+	ID, Hash   int64
+	Kind       string
+	Name       string
 	// First is a user's first name, which an action in a group is told
 	// with; Name where there is none.
 	First string `json:",omitempty"`
@@ -94,9 +95,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
-	// Left: the account is not in the channel, so Telegram does not push
-	// its updates.
-	Left bool `json:",omitempty"`
+	// A news-only participant has both Left and InNews set.
+	InNews bool `json:",omitempty"`
+	Left   bool `json:",omitempty"`
 	// Banned: the account may not send even as a member; JoinToSend, a
 	// discussion group takes comments only from members.
 	Banned     bool `json:",omitempty"`
@@ -253,6 +254,16 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		if c.mediaDir != "" {
 			cache.SetMediaDir(c.mediaDir)
 		}
+		// The notices come on goroutines of their own, in any order: each
+		// reads the state as it is then, and the last one keeps the last.
+		var compactionMu sync.Mutex
+		cache.OnCompaction(func() {
+			compactionMu.Lock()
+			state := cache.Compaction()
+			s.compaction.Store(&state)
+			compactionMu.Unlock()
+			s.changed()
+		})
 		c.cache = cache
 		c.wg.Go(func() {
 			for save := range c.saves {
@@ -283,12 +294,24 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	if _, e = cache.Get(ctx, "tops", &c.top); e != nil {
 		return e
 	}
+	var complete bool
+	if _, e = cache.Get(ctx, "dialog-lists-complete", &complete); e != nil {
+		return e
+	}
 	var recent []model.Chat
 	if _, e = cache.Get(ctx, recentKey, &recent); e != nil {
 		return e
 	}
+	var localInbox map[int64]inboxFlags
+	if _, e = cache.Get(ctx, localInboxKey, &localInbox); e != nil {
+		return e
+	}
 	var entries map[int64]keptEntry
 	if _, e = cache.Get(ctx, "dialog-entries", &entries); e != nil {
+		return e
+	}
+	filterSelf, filters, e := cachedDialogFilters(ctx, cache)
+	if e != nil {
 		return e
 	}
 	var stories keptStoryState
@@ -306,7 +329,13 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	s.recent.mu.Unlock()
 	s.mu.Lock()
 	if s.chats == nil {
+		s.localInbox.flags = localInbox
 		s.chats, s.entries = chats, readEntries(entries)
+		s.dialogsComplete.Store(complete)
+	}
+	if s.filterSelf == 0 && filterSelf != 0 {
+		s.filterSelf, s.filters = filterSelf, filters
+		s.folders = folderList(filterSelf, filters.Filters, s.entries)
 	}
 	s.mu.Unlock()
 	return nil
@@ -320,6 +349,7 @@ func (s *Store) Close() (err error) {
 		return nil
 	}
 	c.closing = true
+	s.money.disconnect()
 	s.stopChecks()
 	langpack.Unwatch(s)
 	c.watch.stopPolls()
@@ -340,6 +370,14 @@ func (s *Store) Close() (err error) {
 		err = errors.Join(err, cache.Close())
 	}
 	return err
+}
+
+// Compaction implements model.CacheCompaction.
+func (s *Store) Compaction() model.Compaction {
+	if state := s.compaction.Load(); state != nil {
+		return *state
+	}
+	return model.Compaction{}
 }
 
 func (s *Store) Cache() *historycache.Cache {
@@ -488,7 +526,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
 			if old, ok := c.peers[key]; !u.Min || !ok {
-				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
 			} else {
 				old.Name = personName(u)
 				if name := userUsername(u); name != "" {
@@ -500,6 +538,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				s.setPresence(u.ID, u.Status)
 			}
 			p := c.peers[key]
+			if u.Contact || u.MutualContact {
+				p.NonContact = false
+			}
 			p.First = strings.TrimSpace(u.FirstName)
 			if !u.Min {
 				p.StoriesHidden = u.StoriesHidden
@@ -591,18 +632,14 @@ func (s *Store) persistDialogs(ctx context.Context) error {
 		return nil
 	}
 	s.mu.RLock()
-	chats, entries := s.chats, keepEntries(s.entries)
+	localInbox := maps.Clone(s.localInbox.flags)
+	chats, entries, complete := s.chats, keepEntries(s.entries), s.dialogsComplete.Load()
 	s.mu.RUnlock()
-	if e := cache.Put(ctx, "dialog-entries", entries); e != nil {
-		return e
+	values := map[string]any{"dialog-lists-complete": complete, "dialog-entries": entries, "peers": peers, "tops": tops, "dialogs": chats}
+	if localInbox != nil {
+		values[localInboxKey] = localInbox
 	}
-	if e := cache.Put(ctx, "peers", peers); e != nil {
-		return e
-	}
-	if e := cache.Put(ctx, "tops", tops); e != nil {
-		return e
-	}
-	return cache.Put(ctx, "dialogs", chats)
+	return cache.PutAll(ctx, values)
 }
 func (s *Store) OpenChat(chat int64) {
 	if isThread(chat) {
@@ -690,7 +727,7 @@ func (s *Store) OpenChat(chat int64) {
 func (s *Store) unreadView(chat int64, ask bool) (model.Viewport, bool) {
 	var read model.MessageID
 	unread := false
-	for _, ch := range s.Chats() {
+	for _, ch := range s.FolderDialogs() {
 		if ch.ID == chat && ch.Unread > 0 {
 			read, unread = ch.ReadInbox, true
 		}
@@ -884,7 +921,9 @@ func (s *Store) Layouts(chat int64, env model.RenderEnvironment) []model.Message
 	start := diagnostics.Start()
 	ls, e := cache.Layouts(c.ctx, chat, env)
 	s.profileHistory("cache.layout-read", chat, 0, 0, len(ls), start, e)
-	if e != nil {
+	// The history lays its rows out without the heights kept, while the
+	// cache is compacted.
+	if e != nil && !errors.Is(e, historycache.ErrBusy) {
 		s.historyError(chat, e)
 	}
 	return ls
@@ -1584,6 +1623,7 @@ func addMediaRefs(refs map[string]fileLocation, media *model.MessageMedia, ref f
 // than start, are left out. The caller holds c.apply.
 func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, start uint64) ([]model.Message, error) {
 	c := s.history
+	self := s.Me().ID
 	c.mu.Lock()
 	account, cache := c.account, c.cache
 	names := make(map[int64]string, len(c.peers))
@@ -1614,6 +1654,8 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 			c.generation++
 			c.touched[m.Key] = c.generation
 		}
+		own := m.Outgoing || m.Post || m.Key.ChatID == self
+		c.notePendingAlbumPart(m, ref, own)
 		media := m.Media
 		if media == nil && m.WebPage != nil {
 			media = m.WebPage.Photo
@@ -1650,6 +1692,7 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 			}
 		}
 		m = s.applyLocalEmoji(ctx, m)
+		s.keepOutgoingPreview(ctx, cache, m, own)
 		m.ContentRevision = model.Revision(m)
 		msgs = append(msgs, m)
 	}
@@ -1675,14 +1718,32 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
-	for _, u := range all {
+	refreshFilters := false
+	for i := 0; i < len(all); i++ {
+		u := all[i]
 		var msg tg.MessageClass
 		var ids []int
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateWalletState:
+			s.applyWalletUpdate(u.State)
+		case *tg.UpdateWalletGaslessInfo:
+			s.applyWalletGaslessUpdate(u)
+		case *tg.UpdateWalletTonConnectSession:
+			// The server's own word of a dApp's session: its requests are
+			// reread, whatever the session changed.
+			s.applyWalletTonConnectSession()
+		case *tg.UpdateWalletTonConnectPendingDisconnect:
+			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			// The channel changed, and the profile kept of it is
+			// outdated: its links among what may have, which the
+			// offline answer would tell wrong.
+			if cache := s.historyCache(); cache != nil {
+				_ = cache.DeleteKey(ctx, profileKey(id))
+			}
 			go func() {
 				defer crash.Recover("send permissions", nil)
 				_ = s.RefreshSendPermissions(s.history.ctx, id)
@@ -1709,12 +1770,16 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setUnread(peerID(u.Peer), u.StillUnreadCount, u.MaxID)
 		case *tg.UpdateReadChannelInbox:
 			s.setUnread(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.StillUnreadCount, u.MaxID)
+		case *tg.UpdateReadFeed:
+			s.applyReadFeed(u)
 		case *tg.UpdateReadHistoryOutbox:
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:
 			s.setReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.MaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
+		case *tg.UpdatePrivacy:
+			s.notePrivacyChanges(updatedPrivacyKey(u.Key))
 		// The picker's catalogues are asked for again, with their hashes.
 		case *tg.UpdateStickerSets:
 			s.picker.expire(stickerTab(u.Emojis))
@@ -1754,6 +1819,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyBlocked(u)
 		case *tg.UpdateDialogPinned:
 			s.applyPin(u)
+		case *tg.UpdateDialogFilter, *tg.UpdateDialogFilterOrder, *tg.UpdateDialogFilters:
+			refreshFilters = true
 		case *tg.UpdateDialogUnreadMark:
 			s.applyUnreadMark(u)
 		case *tg.UpdateDraftMessage:
@@ -1790,37 +1857,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.noteAction(&tg.PeerChannel{ChannelID: u.ChannelID}, u.TopMsgID, u.FromID, u.Action)
 		}
 		if msg != nil {
-			if service, ok := msg.(*tg.MessageService); ok {
-				switch service.Action.(type) {
-				case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
-					s.invalidateChatTheme(peerID(service.PeerID))
-				}
-			}
-			ms, e := s.ingest(ctx, []tg.MessageClass{msg}, true, 0)
-			if e != nil {
-				return e
-			}
+			raw := []tg.MessageClass{msg}
 			if fresh {
-				if e = s.extendLive(ctx, ms); e != nil {
-					return e
-				}
+				raw, i = albumUpdates(raw, all, i)
 			}
-			for _, m := range ms {
-				s.watch.deliver(m)
-				if fresh {
-					s.adoptDraft(m)
-					if !m.Outgoing {
-						// Their message ends what they did to write it.
-						sender := m.SenderID
-						if sender == 0 {
-							sender = m.Key.ChatID
-						}
-						s.endActivity(m.Key.ChatID, sender)
-					}
-				}
-				if chat, isNew := s.mergeUpdate(m); fresh && isNew {
-					s.notice(m, chat, msg)
-				}
+			if e := s.applyMessageUpdates(ctx, raw, fresh); e != nil {
+				return e
 			}
 		}
 		if len(ids) > 0 {
@@ -1831,17 +1873,124 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.replaceDeletedPreviews(ctx, tops)
 		}
 	}
+	var filterErr error
+	if refreshFilters {
+		if api, self := s.api(), s.Me().ID; api != nil && self != 0 {
+			filterErr = s.loadDialogFilters(ctx, api, self)
+		}
+	}
 	s.changed()
-	return s.persistDialogs(ctx)
+	return errors.Join(filterErr, s.persistDialogs(ctx))
+}
+
+// albumUpdates gathers the consecutive members of an album in one envelope.
+// A send response can put random ID mappings between their message updates.
+func albumUpdates(raw []tg.MessageClass, all []tg.UpdateClass, at int) ([]tg.MessageClass, int) {
+	first, ok := raw[0].(*tg.Message)
+	if !ok || first.GroupedID == 0 {
+		return raw, at
+	}
+	chat := peerID(first.PeerID)
+	for i := at + 1; i < len(all); i++ {
+		var part tg.MessageClass
+		switch u := all[i].(type) {
+		case *tg.UpdateMessageID:
+			continue
+		case *tg.UpdateNewMessage:
+			part = u.Message
+		case *tg.UpdateNewChannelMessage:
+			part = u.Message
+		}
+		m, ok := part.(*tg.Message)
+		if !ok || m.GroupedID != first.GroupedID || peerID(m.PeerID) != chat {
+			break
+		}
+		raw = append(raw, m)
+		at = i
+	}
+	return raw, at
+}
+
+func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, fresh bool) error {
+	if service, ok := raw[0].(*tg.MessageService); ok {
+		switch service.Action.(type) {
+		case *tg.MessageActionSetChatTheme, *tg.MessageActionSetChatWallPaper:
+			s.invalidateChatTheme(peerID(service.PeerID))
+		}
+	}
+	ms, err := s.ingest(ctx, raw, true, 0)
+	if err != nil {
+		return err
+	}
+	if fresh {
+		if err := s.extendLive(ctx, ms); err != nil {
+			return err
+		}
+	}
+	for _, m := range ms {
+		s.watch.deliver(m)
+		if fresh {
+			s.adoptDraft(m)
+			if !m.Outgoing {
+				// Their message ends what they did to write it.
+				sender := m.SenderID
+				if sender == 0 {
+					sender = m.Key.ChatID
+				}
+				s.endActivity(m.Key.ChatID, sender)
+			}
+		}
+	}
+	// A frame can read History between update callbacks. Publish the whole
+	// album under one lock so it replaces its pending rows together.
+	var one [1]messageMerge
+	merged := one[:]
+	if len(ms) > 1 {
+		merged = make([]messageMerge, len(ms))
+	}
+	s.history.mergeHistoryUpdates(ms, merged)
+	for i, m := range ms {
+		chat := s.mergeDialogUpdate(m, merged[i], fresh)
+		if fresh && merged[i].isNew {
+			for _, r := range raw {
+				if r.GetID() == int(m.Key.MessageID) {
+					s.notice(m, chat, r)
+					break
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type messageMerge struct {
+	first         bool
+	peer          peerRecord
+	isNew         bool
+	refreshTopics bool
 }
 
 // mergeUpdate applies a new or edited message. It returns the chat it is
 // in, and whether it is newer than every message the chat had; chat is
 // zero for a channel the account is not in.
-func (s *Store) mergeUpdate(m model.Message) (chat model.Chat, isNew bool) {
-	c := s.history
+func (s *Store) mergeUpdate(m model.Message) (model.Chat, bool) {
+	var merged [1]messageMerge
+	s.history.mergeHistoryUpdates([]model.Message{m}, merged[:])
+	return s.mergeDialogUpdate(m, merged[0], false), merged[0].isNew
+}
+
+func (c *conversation) mergeHistoryUpdates(ms []model.Message, merged []messageMerge) {
 	c.mu.Lock()
-	isNew = int(m.Key.MessageID) > c.top[m.Key.ChatID]
+	defer c.mu.Unlock()
+	for i, m := range ms {
+		merged[i] = c.mergeHistoryUpdate(m)
+	}
+}
+
+// mergeHistoryUpdate applies a message to its chat and threads under c.mu.
+func (c *conversation) mergeHistoryUpdate(m model.Message) messageMerge {
+	previousTop := c.top[m.Key.ChatID]
+	isNew := int(m.Key.MessageID) > previousTop
 	c.top[m.Key.ChatID] = max(c.top[m.Key.ChatID], int(m.Key.MessageID))
 	if l := c.lookups[m.Key]; l != nil {
 		// An edit of a message looked up, as the one a reply quotes.
@@ -1860,7 +2009,9 @@ func (s *Store) mergeUpdate(m model.Message) (chat model.Chat, isNew bool) {
 		// An edit of a message the history has not loaded is not added:
 		// it is from another part of the history.
 		newest := len(h.Messages) == 0 || m.Key.MessageID > h.Messages[len(h.Messages)-1].Key.MessageID
-		added := !found && !h.HasNewer && newest
+		// The update for an earlier tile can follow another tile of this
+		// send. Insert it at the tail's proper ID instead of dropping it.
+		added := !found && !h.HasNewer && (newest || c.pendingAlbumContains(m))
 		if added {
 			h.Messages = append(h.Messages, m)
 			sort.Slice(h.Messages, func(i, j int) bool { return h.Messages[i].Key.MessageID < h.Messages[j].Key.MessageID })
@@ -1868,13 +2019,16 @@ func (s *Store) mergeUpdate(m model.Message) (chat model.Chat, isNew bool) {
 		historylog.Printf("update chat=%d message=%d edit=%t added=%t newest=%t; %s", m.Key.ChatID, m.Key.MessageID, found, added, newest, historyState(h))
 	}
 	c.mergeThreads(m, isNew)
-	refreshTopics := c.noteTopic(m, isNew)
-	p := c.peers[m.Key.ChatID]
-	c.mu.Unlock()
-	if refreshTopics {
+	return messageMerge{first: previousTop == 0 && isNew, peer: c.peers[m.Key.ChatID], isNew: isNew, refreshTopics: c.noteTopic(m, isNew)}
+}
+
+func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bool) (chat model.Chat) {
+	if merged.refreshTopics {
 		s.readTopics(m.Key.ChatID, false)
 	}
+	p := merged.peer
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	chats := append([]model.Chat(nil), s.chats...)
 	found := false
 	for i := range chats {
@@ -1883,7 +2037,7 @@ func (s *Store) mergeUpdate(m model.Message) (chat model.Chat, isNew bool) {
 			// A message the history showed and marked read in the meantime,
 			// between the newest message and its count here, is read: it is
 			// looked up under s.mu, which MarkRead takes after it marks.
-			if isNew && !m.Outgoing && m.Key.MessageID > s.readUpTo(m.Key.ChatID) {
+			if merged.isNew && !m.Outgoing && m.Key.MessageID > s.readUpTo(m.Key.ChatID) {
 				chats[i].Unread++
 			}
 			if !m.Date.Before(chats[i].LastTime) {
@@ -1899,12 +2053,14 @@ func (s *Store) mergeUpdate(m model.Message) (chat model.Chat, isNew bool) {
 	if !found && !p.Rights.Left {
 		chat = p.withMetadata(model.Chat{ID: m.Key.ChatID})
 		setPreview(&chat, m)
+		if fresh && merged.first && s.autoArchiveIncoming(m, p) {
+			s.localInbox.mark(chat.ID)
+		}
 		chats = append(chats, chat)
 	}
 	model.SortChats(chats)
 	s.chats = chats
-	s.mu.Unlock()
-	return chat, isNew
+	return s.localInbox.apply(chat)
 }
 
 // deleteMessages removes messages from histories and the cache. It returns
@@ -2099,7 +2255,7 @@ func messagePreview(m model.Message, group bool) model.Preview {
 		}
 		return model.Preview{Service: &m, ID: m.Key.MessageID}
 	}
-	p := model.Preview{Media: messageKindKey(m), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
+	p := model.Preview{Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
 	if m.Kind == model.MessageSticker && m.Media != nil {
 		// "😀 Sticker", as Telegram Desktop's list words it.
 		p.Emoji = m.Media.Emoji
@@ -2112,56 +2268,6 @@ func messagePreview(m model.Message, group bool) model.Preview {
 		}
 	}
 	return p
-}
-
-func messageKindKey(m model.Message) string {
-	if m.StoryOf != nil {
-		// As Telegram Desktop's MediaStory: the word, and no thumbnail.
-		if m.StoryOf.Expired {
-			return "preview.story_expired"
-		}
-		return "preview.story"
-	}
-	if m.Rich != nil && strings.TrimSpace(m.Text) == "" {
-		return richFallbackKey(*m.Rich)
-	}
-	switch {
-	case m.Poll != nil:
-		return "preview.poll"
-	case m.Todo != nil:
-		return "preview.todo"
-	}
-	switch m.Kind {
-	case model.MessagePhoto:
-		return "preview.photo"
-	case model.MessageVideo:
-		return "preview.video"
-	case model.MessageFile:
-		return "preview.file"
-	case model.MessageVoice:
-		return "preview.voice"
-	case model.MessageMusic:
-		return "preview.music"
-	case model.MessageRound:
-		return "preview.round"
-	case model.MessageSticker:
-		return "preview.sticker"
-	case model.MessageGIF:
-		return "preview.gif"
-	}
-	return ""
-}
-
-// richFallbackKey names what a rich message without text shows, as
-// Telegram Desktop's summary does.
-func richFallbackKey(p model.RichPage) string {
-	switch p.Fallback() {
-	case "photo", "video", "album", "audio", "file", "table":
-		return "preview." + p.Fallback()
-	case "map":
-		return "preview.location"
-	}
-	return ""
 }
 
 // setReadOutbox notes that the other side of chat id read the account's
@@ -2324,6 +2430,7 @@ func (s *Store) Disconnect() {
 	pool := c.pool
 	c.pool = nil
 	c.api = nil
+	s.money.disconnect()
 	c.liveEpoch++
 	clear(c.live)
 	c.mu.Unlock()

@@ -18,6 +18,9 @@ const (
 	// WebViewMenu is the bot's menu button beside the composer: like
 	// WebViewInline, from the bot menu.
 	WebViewMenu
+	// WebViewMain is a bot's Main Mini App (messages.requestMainWebView),
+	// used for example by the Wallet entry in the main menu.
+	WebViewMain
 )
 
 // WebViewRequest asks Telegram for the link that opens a bot's Mini App.
@@ -25,6 +28,9 @@ type WebViewRequest struct {
 	Kind WebViewKind
 	// Chat is the chat the button is in, and Bot the bot's user id.
 	Chat, Bot int64
+	// BotUsername names the bot when Bot is not known yet (for example,
+	// Wallet's bot from appConfig).
+	BotUsername string
 	// URL is the button's; empty for the bot's menu button without one.
 	URL        string
 	StartParam string
@@ -51,6 +57,56 @@ type WebViewStore interface {
 	SendWebViewData(ctx context.Context, bot int64, buttonText, data string) error
 }
 
+// URLAuthRequest is what a login with Telegram asks of the user: what
+// Telegram answers messages.requestUrlAuth with, for the user to confirm.
+// Sites ask for it with the login widget of oauth.telegram.org, which a
+// client answers in the user's stead.
+type URLAuthRequest struct {
+	// Domain is the site the login is for, or, when IsApp, the app's
+	// VerifiedAppName (empty for an unverified one).
+	Domain, VerifiedAppName string
+	IsApp                   bool
+	// Bot is the bot the site logs in by, and BotName its first name.
+	Bot     int64
+	BotName string
+	// WriteAccess: the bot asks to message the user. PhoneNumber: the site
+	// asks for the user's phone number too.
+	WriteAccess, PhoneNumber bool
+	// MatchCodes are the codes one of which the site shows on its login
+	// page, which the user picks; MatchCodesFirst says the picking comes
+	// before the rest of the confirmation.
+	MatchCodesFirst bool
+	MatchCodes      []string
+	// Browser, Platform, IP and Region say where the request came from,
+	// which Telegram reports for the user to check it is them.
+	Browser, Platform, IP, Region string
+}
+
+// URLAuth is Telegram's answer to a login request. Request is what the user
+// is asked to confirm; URL is where the login is already complete, to open
+// as the site's; Default says the URL is not Telegram's to authorize and is
+// to be opened as it came.
+type URLAuth struct {
+	Request *URLAuthRequest
+	URL     string
+	Default bool
+}
+
+// URLAuthStore is a Store that logs its user into sites with Telegram's
+// login widget, by messages.requestUrlAuth and what follows it. url is the
+// tg://oauth link the widget gives, and origin the scheme://host of the page
+// it is embedded in, which Telegram binds the login to.
+type URLAuthStore interface {
+	// RequestURLAuth asks Telegram to authorize the login, as the site's
+	// widget would.
+	RequestURLAuth(ctx context.Context, url, origin string) (URLAuth, error)
+	// AcceptURLAuth completes the login the user confirmed, and returns
+	// where it is complete at.
+	AcceptURLAuth(ctx context.Context, url string, allowWrite, sharePhone bool, matchCode string) (URLAuth, error)
+	// DeclineURLAuth tells Telegram the user refused the login.
+	DeclineURLAuth(ctx context.Context, url string) error
+}
+
 // BotMenu is the button a bot puts beside the composer: it opens the URL as
 // a Mini App.
 type BotMenu struct {
@@ -69,4 +125,18 @@ type BotInfoSource interface {
 	// BotInfo returns what the bot chat is with tells: empty until it is read,
 	// which starts on the first call and redraws the window when done.
 	BotInfo(chat int64) BotInfo
+}
+
+// WalletConfig is what Telegram's client configuration says about Wallet, as
+// Telegram Desktop's AppConfig::walletAvailable and oldWalletBotUsername.
+type WalletConfig struct {
+	Available       bool
+	BotUsername     string
+	MinimumTransfer uint64
+	GaslessMinimum  uint64
+}
+
+// WalletSource is a Store that knows whether Wallet is offered for the account.
+type WalletSource interface {
+	Wallet() WalletConfig
 }

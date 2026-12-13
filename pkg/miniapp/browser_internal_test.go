@@ -3,8 +3,12 @@
 package miniapp
 
 import (
+	"path/filepath"
 	"slices"
 	"testing"
+	"time"
+
+	"komarugram/internal/testenv"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -58,6 +62,7 @@ func TestNewest(t *testing.T) {
 // browser found is one that told its version, or, built from Firefox, its
 // name: the version of its engine may come only once it runs.
 func TestFindBrowser(t *testing.T) {
+	testenv.Integration(t, "starts a browser")
 	for _, b := range candidates() {
 		if b.found {
 			t.Logf("%s: %q → %v", b.ref, b.banner, b.version)
@@ -80,12 +85,20 @@ func TestChromiumVersion(t *testing.T) {
 		"Brave Browser 148.1.90.124":            true,
 		"Microsoft Edge 140.0.3485.54":          true,
 		"Mozilla Firefox 143.0.1":               false,
+		"Zen 1.24.3b":                           false,
 		"rm (GNU coreutils) 9.4":                false,
 		"VLC version 3.0.20 Vetinari":           false,
 		"":                                      false,
 	} {
 		if got := chromiumVersion.MatchString(banner); got != want {
 			t.Errorf("%q: got %t, want %t", banner, got, want)
+		}
+	}
+	for _, banner := range []string{"Zen 1.24.3b", "Zen Browser 1.24.3b", "Mozilla Zen 1.24.3b"} {
+		var b browser
+		b.identify(banner)
+		if b.engine != engineFirefox || b.version != nil || b.usable() != nil {
+			t.Errorf("identify(%q) = engine %v, version %v, usable %v", banner, b.engine, b.version, b.usable())
 		}
 	}
 }
@@ -108,4 +121,38 @@ func TestBrowserChoice(t *testing.T) {
 	if BrowserEnv != "KOMARUGRAM_MINIAPP_BROWSER" {
 		t.Errorf("BrowserEnv is %q", BrowserEnv)
 	}
+}
+
+// TestKnownBrowserDoesNotWait has KnownBrowser answer at once while the
+// browser the user picked has not been asked yet, or is being asked: a frame
+// calls it.
+func TestKnownBrowserDoesNotWait(t *testing.T) {
+	t.Setenv(BrowserEnv, "")
+	t.Setenv(legacyBrowserEnv, "")
+	t.Cleanup(func() { SetBrowser("") })
+	picked := filepath.Join(t.TempDir(), "browser")
+	SetBrowser(picked)
+	if _, known := KnownBrowser(); known {
+		t.Error("a browser not asked yet is known")
+	}
+	customMu.Lock()
+	probed := customProbed
+	customMu.Unlock()
+	if probed == picked {
+		t.Error("KnownBrowser asked the browser itself")
+	}
+
+	// While it is asked, the lock is held.
+	customMu.Lock()
+	answered := make(chan bool)
+	go func() { _, known := KnownBrowser(); answered <- known }()
+	select {
+	case known := <-answered:
+		if known {
+			t.Error("a browser being asked is known")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("KnownBrowser waited for the browser to be asked")
+	}
+	customMu.Unlock()
 }

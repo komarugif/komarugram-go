@@ -14,6 +14,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -293,7 +294,8 @@ func (v *proxyView) layoutRow(gtx layout.Context, l localization.Catalog, id, ti
 	if selected {
 		background, content = sc.SecondaryContainer.Color, sc.SecondaryContainer.OnColor
 	}
-	style := surfaceStyle{radius: gtx.Dp(12), background: background, content: content}
+	// A radio button to accessibility: the proxy in use is picked.
+	style := surfaceStyle{radius: gtx.Dp(12), background: background, content: content, button: title, role: semantic.RadioButton, checkable: true, selected: selected}
 	pad := gtx.Dp(14)
 	remove := gtx.Dp(40)
 	right := pad

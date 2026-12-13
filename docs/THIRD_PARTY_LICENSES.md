@@ -20,8 +20,8 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [go-faster/errors](https://github.com/go-faster/errors), [go-faster/xor](https://github.com/go-faster/xor) | BSD-3-Clause |
 | [go-faster/jx](https://github.com/go-faster/jx) | MIT |
 | [wazero](https://github.com/tetratelabs/wazero) | Apache-2.0 |
-| [ebitengine/oto](https://github.com/ebitengine/oto), [ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 |
-| [jfreymuth/pulse](https://github.com/jfreymuth/pulse) | MIT |
+| [ebitengine/oto](https://github.com/ebitengine/oto) (`third_party/oto`, changed: its `LOCAL_CHANGES.md`), [ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 |
+| [jfreymuth/pulse](https://github.com/jfreymuth/pulse) (`third_party/pulse`, changed: its `LOCAL_CHANGES.md`) | MIT |
 | [ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3), [ncruces/julianday](https://github.com/ncruces/julianday) | MIT |
 | [ncruces/go-sqlite3-wasm](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0; SQLite inside it is public domain |
 | [lukechampine.com/adiantum](https://github.com/lukechampine/adiantum) | MIT |
@@ -41,6 +41,7 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go) (`otel`, `otel/trace`) | Apache-2.0 |
 | `golang.org/x/crypto`, `exp`, `exp/shiny`, `image`, `net`, `sync`, `sys`, `text` | BSD-3-Clause |
 | [rsc.io/qr](https://github.com/rsc/qr) | BSD-3-Clause |
+| [Material Symbols](https://fonts.google.com/icons)' `qr_code`, drawn by `iconQRCode` (`internal/messenger/ui/icons.go`) | Apache-2.0 |
 | [Go fonts](https://go.dev/blog/go-fonts) (`gioui.org/font/gofont`) | BSD-3-Clause |
 
 ## Embedded and downloaded files
@@ -53,7 +54,9 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | `pkg/lottie/tlottie.wasm.zst`: [tlottie](https://github.com/dkaraush/tlottie) and the Rust standard library | MIT; MIT OR Apache-2.0 |
 | WASI libc and compiler-rt inside the modules above ([wasi-sdk](https://github.com/WebAssembly/wasi-sdk)) | MIT, Apache-2.0 WITH LLVM-exception |
 | `pkg/ratex/ratex.wasm.zst`: [RaTeX](https://github.com/erweixin/RaTeX), its Rust crates and the Rust standard library (built by `pkg/ratex/build`) | MIT; MIT OR Apache-2.0; Unlicense OR MIT; Zlib OR Apache-2.0 OR MIT |
+| The Money (Gram Wallet) engine module, downloaded from [gram-wallet-wasm](https://github.com/komarugif/gram-wallet-wasm/tree/0889703020c8cd210bbc4dfe11968e47786f5583): [wallet-engine](https://github.com/i582/wallet-engine) and the Rust standard library (built to `wasm32-wasip1`) | MIT OR Apache-2.0 (shim, wallet-engine and Rust) |
 | `pkg/ratex/fonts`: [KaTeX](https://github.com/KaTeX/KaTeX)'s fonts (`pkg/ratex/fonts/OFL.txt`, `NOTICE`) | SIL OFL 1.1 |
+| `internal/messenger/ui/hints/*.png`: the handwritten hints, drawn by `cmd/hint-images`; their text in [Caveat](https://github.com/googlefonts/caveat) (the font itself is not in the repository nor the program), their arrow from `cmd/hint-images/arrow.png`, cut out of a screenshot of an image search and made thicker here | Caveat: SIL OFL 1.1; the arrow: no license stated (very like arrows elsewhere under CC0) |
 | `pkg/cmark/cmark.wasm.zst`: [cmark-gfm](https://github.com/desktop-app/cmark-gfm) (desktop-app's fork, built by `pkg/cmark/build`; `pkg/cmark/LICENSE.cmark-gfm`) | BSD-2-Clause, parts MIT |
 | `pkg/prism/grammars.dat.zst`: [Prism.js](https://prismjs.com) 1.29.0's grammars, with `pkg/prism`, a port of [libprisma](https://github.com/desktop-app/libprisma)'s tokenizer (`pkg/prism/LICENSE.prism`) | MIT |
 | `internal/messenger/passwordstrength/top1000.go`: the 1000 most common passwords, from [SecLists](https://github.com/danielmiessler/SecLists)'s `Pwdb_top-1000.txt`, made from many published leaks | MIT |

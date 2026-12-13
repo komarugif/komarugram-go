@@ -3,7 +3,15 @@
 package ui
 
 import (
+	"image"
+
+	"gio-mw/token"
 	"gio-mw/wdk"
+
+	"gioui.org/f32"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
@@ -28,8 +36,11 @@ var (
 	iconAttachTasks   = wdk.RequireIconWidget(icons.ActionCheckCircle)
 	iconAllChats      = wdk.RequireIconWidget(icons.CommunicationForum)
 	iconFolder        = wdk.RequireIconWidget(icons.FileFolder)
+	iconArchive       = wdk.RequireIconWidget(icons.ContentArchive)
+	iconUnarchive     = wdk.RequireIconWidget(icons.ContentUnarchive)
 	iconPersonal      = wdk.RequireIconWidget(icons.SocialPerson)
 	iconGroups        = wdk.RequireIconWidget(icons.SocialGroup)
+	iconNews          = wdk.RequireIconWidget(icons.CommunicationRSSFeed)
 	iconChannels      = wdk.RequireIconWidget(icons.ActionAnnouncement)
 	iconBots          = wdk.RequireIconWidget(icons.ActionExtension)
 	iconSearch        = wdk.RequireIconWidget(icons.ActionSearch)
@@ -66,6 +77,12 @@ var (
 	iconHistory       = wdk.RequireIconWidget(icons.ActionHistory)
 	iconFilter        = wdk.RequireIconWidget(icons.ContentFilterList)
 	iconTranslate     = wdk.RequireIconWidget(icons.ActionTranslate)
+	iconSongInfo      = wdk.RequireIconWidget(icons.ActionInfoOutline)
+	iconReverseQueue  = wdk.RequireIconWidget(icons.ActionSwapVert)
+	iconLyrics        = wdk.RequireIconWidget(icons.EditorFormatQuote)
+	iconShuffle       = wdk.RequireIconWidget(icons.AVShuffle)
+	iconRepeatOne     = wdk.RequireIconWidget(icons.AVRepeatOne)
+	iconQueue         = wdk.RequireIconWidget(icons.AVQueueMusic)
 	iconRepeat        = wdk.RequireIconWidget(icons.AVRepeat)
 	iconMic           = wdk.RequireIconWidget(icons.AVMic)
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
@@ -75,6 +92,7 @@ var (
 	iconPhone         = wdk.RequireIconWidget(icons.CommunicationCall)
 	iconDevices       = wdk.RequireIconWidget(icons.DeviceDevices)
 	iconChevronLeft   = wdk.RequireIconWidget(icons.NavigationChevronLeft)
+	iconCompactPlayer = wdk.RequireIconWidget(icons.NavigationFullscreenExit)
 	iconOpenInNew     = wdk.RequireIconWidget(icons.ActionOpenInNew)
 	iconOpenInBrowser = wdk.RequireIconWidget(icons.ActionOpenInBrowser)
 	iconPalette       = wdk.RequireIconWidget(icons.ImagePalette)
@@ -87,6 +105,8 @@ var (
 	iconLogOut        = wdk.RequireIconWidget(icons.ActionExitToApp)
 	iconUninstall     = wdk.RequireIconWidget(icons.ActionDeleteForever)
 	iconEdit          = wdk.RequireIconWidget(icons.EditorModeEdit)
+	iconLinkEdit      = wdk.RequireIconWidget(icons.ImageEdit)
+	iconLinkDone      = wdk.RequireIconWidget(icons.ActionDone)
 	iconReply         = wdk.RequireIconWidget(icons.ContentReply)
 	iconCopy          = wdk.RequireIconWidget(icons.ContentContentCopy)
 	iconLink          = wdk.RequireIconWidget(icons.ContentLink)
@@ -123,6 +143,7 @@ var (
 	iconReacted       = wdk.RequireIconWidget(icons.ActionFavoriteBorder)
 	iconLiked         = wdk.RequireIconWidget(icons.ActionFavorite)
 	iconMore          = wdk.RequireIconWidget(icons.NavigationMoreVert)
+	iconMoreHoriz     = wdk.RequireIconWidget(icons.NavigationMoreHoriz)
 	iconDownload      = wdk.RequireIconWidget(icons.FileFileDownload)
 
 	// The actions of a channel's bottom bar.
@@ -134,10 +155,11 @@ var (
 
 	// Polls: a quiz's explanation, a wrong answer, and the menu's items
 	// that take a vote back and close a poll.
-	iconSolution  = wdk.RequireIconWidget(icons.ActionLightbulbOutline)
-	iconPollWrong = wdk.RequireIconWidget(icons.NavigationClose)
-	iconRetract   = wdk.RequireIconWidget(icons.ContentUndo)
-	iconStopPoll  = wdk.RequireIconWidget(icons.AVStop)
+	iconSolution = wdk.RequireIconWidget(icons.ActionLightbulbOutline)
+	iconAddNews  = wdk.RequireIconWidget(icons.ContentAdd)
+	iconClose    = wdk.RequireIconWidget(icons.NavigationClose)
+	iconRetract  = wdk.RequireIconWidget(icons.ContentUndo)
+	iconStopPoll = wdk.RequireIconWidget(icons.AVStop)
 	// The mini icons of a poll and a checklist in the chat list.
 	iconPollMini = wdk.RequireIconWidget(icons.SocialPoll)
 	iconTodoMini = wdk.RequireIconWidget(icons.ActionAssignmentTurnedIn)
@@ -145,17 +167,19 @@ var (
 
 // folderIcon picks an icon for a folder by the kinds of chats it holds.
 func folderIcon(f model.Folder) wdk.IconWidget {
-	if len(f.Kinds) == 0 {
-		return iconFolder
+	if icon := f.Emoticon; icon != "" {
+		return func(gtx layout.Context, col token.MatColor) layout.Dimensions {
+			return centeredLabel(gtx, icon, token.TypestyleTitleMedium, col, 1)
+		}
 	}
-	switch f.Kinds[0] {
-	case model.KindUser:
+	switch {
+	case f.Contacts || f.NonContacts:
 		return iconPersonal
-	case model.KindGroup:
+	case f.Groups:
 		return iconGroups
-	case model.KindChannel:
+	case f.Channels:
 		return iconChannels
-	case model.KindBot:
+	case f.Bots:
 		return iconBots
 	default:
 		return iconFolder
@@ -164,3 +188,75 @@ func folderIcon(f model.Folder) wdk.IconWidget {
 
 // iconExternalPlayer opens a video in the external player.
 var iconExternalPlayer = wdk.RequireIconWidget(icons.ActionLaunch)
+
+// iconQRCode opens a profile's QR code: Material Symbols' qr_code, which
+// the icons of golang.org/x/exp/shiny lack, drawn from its squares on the
+// icon's grid of 24: three frames in the corners, and the modules of the
+// fourth.
+func iconQRCode(gtx layout.Context, c token.MatColor) layout.Dimensions {
+	side := min(gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+	unit := float32(side) / 24
+	var path clip.Path
+	path.Begin(gtx.Ops)
+	rect := func(x, y, w, h float32) {
+		path.MoveTo(f32.Pt(x*unit, y*unit))
+		path.LineTo(f32.Pt((x+w)*unit, y*unit))
+		path.LineTo(f32.Pt((x+w)*unit, (y+h)*unit))
+		path.LineTo(f32.Pt(x*unit, (y+h)*unit))
+		path.Close()
+	}
+	for _, at := range [][2]float32{{3, 3}, {13, 3}, {3, 13}} {
+		x, y := at[0], at[1]
+		rect(x, y, 8, 2)
+		rect(x, y+6, 8, 2)
+		rect(x, y+2, 2, 4)
+		rect(x+6, y+2, 2, 4)
+	}
+	for _, at := range [][2]float32{{13, 13}, {17, 13}, {15, 15}, {19, 15}, {13, 17}, {17, 17}, {15, 19}, {19, 19}} {
+		rect(at[0], at[1], 2, 2)
+	}
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: path.End()}.Op())
+	return layout.Dimensions{Size: gtx.Constraints.Max}
+}
+
+// iconWallet is Telegram Desktop's Money / Wallet menu icon: an outlined
+// diamond with a four-point sparkle inside, drawn on the 24x24 icon grid.
+func iconWallet(gtx layout.Context, c token.MatColor) layout.Dimensions {
+	side := gtx.Constraints.Min.X
+	if side == 0 {
+		side = gtx.Dp(24)
+	}
+	side = min(side, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+	u := float32(side) / 24
+	pt := func(x, y float32) f32.Point { return f32.Pt(x*u, y*u) }
+
+	var diamond clip.Path
+	diamond.Begin(gtx.Ops)
+	diamond.MoveTo(pt(6.6, 4.8))
+	diamond.LineTo(pt(17.4, 4.8))
+	diamond.QuadTo(pt(18.5, 4.8), pt(19.1, 5.7))
+	diamond.LineTo(pt(21.1, 8.9))
+	diamond.QuadTo(pt(21.7, 9.8), pt(21.0, 10.7))
+	diamond.LineTo(pt(13.0, 19.3))
+	diamond.QuadTo(pt(12.0, 20.3), pt(11.0, 19.3))
+	diamond.LineTo(pt(3.0, 10.7))
+	diamond.QuadTo(pt(2.3, 9.8), pt(2.9, 8.9))
+	diamond.LineTo(pt(4.9, 5.7))
+	diamond.QuadTo(pt(5.5, 4.8), pt(6.6, 4.8))
+	diamond.Close()
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Stroke{Path: diamond.End(), Width: 1.8 * u}.Op())
+
+	// Four-point sparkle inside the gem.
+	cx, cy, r := float32(13.6), float32(10.8), float32(3.1)
+	var star clip.Path
+	star.Begin(gtx.Ops)
+	star.MoveTo(pt(cx, cy-r))
+	star.QuadTo(pt(cx, cy), pt(cx+r, cy))
+	star.QuadTo(pt(cx, cy), pt(cx, cy+r))
+	star.QuadTo(pt(cx, cy), pt(cx-r, cy))
+	star.QuadTo(pt(cx, cy), pt(cx, cy-r))
+	star.Close()
+	paint.FillShape(gtx.Ops, c.AsNRGBA(), clip.Outline{Path: star.End()}.Op())
+
+	return layout.Dimensions{Size: image.Pt(side, side)}
+}

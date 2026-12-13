@@ -20,7 +20,6 @@ import (
 	"komarugram/pkg/audio"
 	"komarugram/pkg/voice"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
@@ -85,8 +84,8 @@ func audioHarnessPage(t *testing.T) (*chatPage, func(i int) *silentPlayback, fun
 	t.Cleanup(p.Close)
 	var played []*silentPlayback
 	var mu sync.Mutex
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
-		s := &silentPlayback{src: src, playing: true}
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		s := &silentPlayback{src: src}
 		mu.Lock()
 		played = append(played, s)
 		mu.Unlock()
@@ -175,7 +174,7 @@ func TestSongCoverIsShadedUnderAWhiteIcon(t *testing.T) {
 	ops := new(op.Ops)
 	gtx := layout.Context{Ops: ops, Now: time.Now(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	// The dark theme, whose color on the primary one is not white.
-	wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineDark()))
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 	p.images.BeginFrame()
 	p.audioButton(gtx, &audioRow{}, audioState{}, cover)
 	p.images.EndFrame()
@@ -204,10 +203,10 @@ func TestSongCoverIsShadedUnderAWhiteIcon(t *testing.T) {
 func TestAudioButtonCancelsOpening(t *testing.T) {
 	p, _, find := audioHarnessPage(t)
 	m := find("demo/voice")
-	play := p.audio.play
+	play := p.audio.prepare
 	opened := make(chan struct{})
 	t.Cleanup(func() { close(opened) })
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
 		<-opened
 		return play(src)
 	}
@@ -215,7 +214,7 @@ func TestAudioButtonCancelsOpening(t *testing.T) {
 	vr := &audioRow{}
 	frame := func() {
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(100, 100)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-		wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		state, _ := vr.update(gtx, p, m)
 		p.audioButton(gtx, vr, state, nil)
 		router.Frame(gtx.Ops)
@@ -446,8 +445,8 @@ func TestMusicPlaysAsItDownloads(t *testing.T) {
 	s := &streamingStore{ConversationStore: store, data: data, ready: 128 << 10, release: make(chan struct{})}
 	p := newChatPage(s, func() {})
 	t.Cleanup(p.Close)
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
-		return &silentPlayback{src: src, playing: true}, nil
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		return &silentPlayback{src: src}, nil
 	}
 	p.audio.toggle(p, music, -1)
 	waitAudio(t, "it did not start before the file was there", func() bool { return p.audio.state(music).playing })

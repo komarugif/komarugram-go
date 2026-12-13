@@ -1,0 +1,168 @@
+# KomaruGram Go in Codex Cloud
+
+Use the prepared KomaruGram Go environment in Codex Cloud. If you are setting
+up a new environment, select the repository, run the
+`cloud-environment-onboarding:setup` skill, and publish the prepared environment
+for future tasks.
+
+The setup uses the existing checkout at `/workspace/komarugram-go` and places
+Go, the Debian development libraries, the X11 tools, and the launcher scripts
+under `/workspace/.komarugram-dev`. Each cloud task has its own checkout.
+Reuse that checkout and read [AGENTS.md](../AGENTS.md) before editing.
+
+## Build the Linux client
+
+Source the environment file in each new shell before running Go commands.
+Check that `go version` meets the version in [go.mod](../go.mod).
+
+```bash
+cd /workspace/komarugram-go
+source /workspace/.komarugram-dev/env.sh
+go version
+mkdir -p /workspace/.komarugram-dev/bin
+go build -mod=readonly -p 4 -o /workspace/.komarugram-dev/bin/messenger ./cmd/messenger
+```
+
+## Start the demo
+
+After building, run this from a terminal in Cloud Desktop.
+
+```bash
+bash /workspace/.komarugram-dev/demo.sh
+```
+
+The launcher opens the sticker demo with mock data and a temporary profile.
+No Telegram account is required. It uses Xephyr to work around the Cloud X11
+server's shared-memory rendering issue. Check that the chat list and sticker
+chat are visible, then close the Xephyr window when you are done. The same
+launcher uses Xvfb when run from a shell without a desktop display.
+
+In an older task workspace, the toolchain may be under
+`/workspace/scratch/komarugram-env`. Source its `activate.sh` if the prepared
+`env.sh` is missing. If Mesa reports `Failed to attach to x11 shm` when you
+launch from the desktop, start Xephyr with `XEPHYR_NO_SHM=1` and point the
+client at the nested display. The outer Xephyr window then avoids using
+shared-memory images with the Cloud X11 server.
+
+## Run tests and render the UI
+
+Run these commands from the repository after sourcing `env.sh`.
+`EGL_PLATFORM=surfaceless` lets the tests render without a display.
+
+```bash
+go vet -mod=readonly -p 4 ./internal/... ./cmd/... ./pkg/... ./assets
+go vet -mod=readonly -p 4 gioui.org/app
+mkdir -p /workspace/.komarugram-dev/mesa-cache
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
+  MESA_SHADER_CACHE_DIR=/workspace/.komarugram-dev/mesa-cache \
+  go test -mod=readonly -p 4 -count=1 -short ./internal/... ./cmd/... ./pkg/... ./assets
+```
+
+### Full test run
+
+For the full suite, use FFmpeg, Chromium, Xvfb and `xauth`. VLC is needed
+for the VLC integration tests. If the task lacks system packages, download
+the Debian packages and their dependencies with APT and extract them with
+`dpkg-deb -x` into a workspace directory. Put its `usr/bin` on `PATH` and
+its `usr/lib/x86_64-linux-gnu` on `LD_LIBRARY_PATH`. Set `VLC_PLUGIN_PATH`
+to `usr/lib/x86_64-linux-gnu/vlc/plugins` under the same directory.
+
+- Download the three pinned WASM archives named in
+  `internal/messenger/wasmmodule/module.go`. Verify the SHA-256 of each
+  archive against the adjacent `SHA256` value before extracting it with
+  `zstd -d`. Set `KOMARUGRAM_AVCDEC`, `KOMARUGRAM_AACDEC`, and
+  `KOMARUGRAM_WALLET_WASM` to the corresponding absolute `.wasm` paths.
+- Set `PLAYER_VIDEO` to an absolute path to a seekable video longer than
+  20 seconds. This generates the fixture used in the Cloud run:
+
+  ```bash
+  export PLAYER_VIDEO=/workspace/komarugram-test-video.mp4
+  ffmpeg -f lavfi -i 'testsrc2=size=480x270:rate=24' -t 25 -threads 2 \
+    -c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 24 \
+    -b:v 1200k -minrate 1200k -maxrate 1200k -bufsize 2400k \
+    -x264-params nal-hrd=cbr -movflags +faststart "$PLAYER_VIDEO"
+  ```
+- Run under `xvfb-run -a` so the Mini App tests can open browser windows.
+  In a Cloud command sandbox that blocks Chromium's own sandbox startup,
+  put a test-only `chromium` wrapper on `PATH` before the system binary.
+  The wrapper below permits local fixtures to run. `--test-type` keeps the
+  extra Chromium banner from affecting the test that measures browser chrome.
+
+  ```sh
+  #!/bin/sh
+  exec /usr/bin/chromium --no-sandbox --disable-dev-shm-usage --test-type "$@"
+  ```
+
+  Keep the wrapper out of the system `PATH` and use it only for these test
+  fixtures.
+- For headless VLC tests, use a test-only launcher that unsets `DISPLAY`,
+  `WAYLAND_DISPLAY`, and the upper- and lower-case HTTP, HTTPS, and ALL
+  proxy variables before invoking VLC. The integration fixtures serve video
+  on loopback. Set `VLC_BINARY` to the absolute path of the real player and
+  put this launcher on the test `PATH` as `vlc`:
+
+  ```sh
+  #!/bin/sh
+  unset DISPLAY WAYLAND_DISPLAY
+  unset http_proxy HTTP_PROXY https_proxy HTTPS_PROXY all_proxy ALL_PROXY
+  exec "$VLC_BINARY" "$@"
+  ```
+
+For an additional Firefox ESR run, set `KOMARUGRAM_MINIAPP_BROWSER=firefox-esr`.
+When Firefox's nested sandbox fails in the Cloud command sandbox, set
+`MOZ_DISABLE_CONTENT_SANDBOX=1` and `MOZ_DISABLE_RDD_SANDBOX=1` for the
+test browser process only. The bridge, single-load and profile-in-use tests
+ran under Xvfb. The Firefox storage-mode test passed on a separate retry
+with `MOZ_HEADLESS=1` and `dbus-run-session`.
+
+With those paths set, use writable cache, config and runtime directories
+under the workspace. Run the package suite without `-short`, then run the
+render suite separately. Avoid starting several cold Go builds at once.
+The generated gotd package can use several gigabytes per compiler process.
+
+```bash
+test_dir=$(mktemp -d /workspace/komarugram-tests.XXXXXX)
+export XDG_CACHE_HOME="$test_dir/cache"
+export XDG_CONFIG_HOME="$test_dir/config"
+export XDG_RUNTIME_DIR="$test_dir/runtime"
+export MESA_SHADER_CACHE_DIR="$XDG_CACHE_HOME"
+mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
+xvfb-run -a -s '-screen 0 1280x900x24' \
+  go test -mod=readonly -p 2 -count=1 -timeout=20m ./...
+GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
+  go run ./cmd/render-all /workspace/komarugram-renders
+```
+
+Live Telegram and hardware TPM tests require an authorized account or a
+TPM device and have their own opt-in environment variables.
+
+The Cloud run also exercised the video checks with temporary links to the
+generated fixture at `video.mp4` and under `videos/`, the emoji-list check
+with Telegram Desktop's matching `emoji.txt` and sprite files, and the
+emoji-font check with `KOMARUGRAM_FONT_EMOJI` pointing to Noto Color Emoji.
+The storage probe used `STORAGE_PROBE=1`. The MSIX source-generation test
+used `MSIX_PRI_DIR` pointing to a scratch directory.
+
+The media viewer's text-edit render originally failed with
+`eglMakeCurrent error 0x3008`. Its final screenshot now uses the same
+serialized headless renderer as text rendering, so releasing an EGL
+context during text rendering cannot invalidate the screenshot's context.
+
+### Single composer render
+
+To save a composer preview, run the existing render test with `COMPOSER_PNG`.
+
+```bash
+render_dir=$(mktemp -d /workspace/komarugram-renders.XXXXXX)
+EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
+  MESA_SHADER_CACHE_DIR=/workspace/.komarugram-dev/mesa-cache \
+  COMPOSER_PNG="$render_dir/composer.png" \
+  go test -mod=readonly -count=1 -run '^TestRenderComposer$' ./internal/messenger/ui
+printf '%s\n' "$render_dir/composer.png"
+```
+
+Open the PNG to inspect the result. See [UI components](UI_COMPONENTS.md) for
+other render variants and [AGENTS.md](../AGENTS.md#tests) for the project's test
+workflow.

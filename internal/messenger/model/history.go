@@ -59,6 +59,9 @@ func (m *MessageMedia) Whole() bool {
 type MessageMedia struct {
 	Preview   []byte
 	Thumbnail *MessageMedia
+	// LocalPreview is a cached still made before upload. It keeps its ID
+	// when Telegram gives the attachment its own media and thumbnail IDs.
+	LocalPreview *MessageMedia `json:",omitempty"`
 	// StickerSet identifies the pack of a sticker or custom emoji. It is nil
 	// for documents without a usable pack reference.
 	StickerSet *StickerSetRef `json:",omitempty"`
@@ -150,6 +153,7 @@ type Message struct {
 	HiddenEditAt     time.Time `json:",omitzero"`
 	Outgoing         bool
 	ReplyToMessageID MessageID
+	ReplyQuote       string `json:",omitempty"`
 	ForwardFromID    int64
 	ForwardDate      time.Time
 	// ForwardPostID is the post of ForwardFromID, a channel, the message
@@ -168,6 +172,8 @@ type Message struct {
 	Post bool `json:",omitempty"`
 	// ForwardName is who the forwarded message came from, as a name.
 	ForwardName string `json:",omitempty"`
+	// Forwards counts how often a channel post was shared.
+	Forwards int `json:",omitempty"`
 	// Views counts who saw a channel post; PostAuthor signs it.
 	Views      int    `json:",omitempty"`
 	PostAuthor string `json:",omitempty"`
@@ -182,6 +188,12 @@ type Message struct {
 	ReactionsListed bool `json:",omitempty"`
 	// Deleted marks a message Telegram deleted that the cache kept.
 	Deleted bool `json:",omitempty"`
+	// RecommendationID and RecommendationRank name the For You batch
+	// that recommended the message (feed.forYouFeed's
+	// recommendation_id) and its 1-based place among its items. Set
+	// only on feed posts, for the attribution feed events carry.
+	RecommendationID   int64 `json:",omitempty"`
+	RecommendationRank int   `json:",omitempty"`
 	// ReplyToTopID is the root of the thread a reply is in, when it
 	// replies to another reply there.
 	ReplyToTopID MessageID `json:",omitempty"`
@@ -192,6 +204,10 @@ type Message struct {
 	Rich *RichPage `json:",omitempty"`
 	// Story is what a story has beyond a message: see StoryMessage.
 	Story *Story `json:",omitempty"`
+	// Playlist is set for a song of the playlist of a user's profile
+	// (SharedSavedMusic), no message of a chat: Key.ChatID is the user,
+	// Key.MessageID its place in the playlist, counted from -1 down.
+	Playlist bool `json:",omitempty"`
 	// StoryOf is the story a message of a chat carries, forwarded to it or
 	// one the account was mentioned in: its media is the story's, a photo
 	// or a video, its text the story's caption. ReplyToStory is the story

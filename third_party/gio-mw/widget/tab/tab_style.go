@@ -154,7 +154,6 @@ func (s *widgetStyle) layoutItem(gtx layout.Context, i *Item, active bool) layou
 				p.End = 0
 			}
 			return p.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				semantic.LabelOp(i.Label).Add(gtx.Ops)
 				labelColor := s.tTheme.EnabledLabelActiveColor
 				if !active {
 					labelColor = s.tTheme.EnabledLabelInactiveColor
@@ -189,6 +188,9 @@ func (s *widgetStyle) layoutItem(gtx layout.Context, i *Item, active bool) layou
 	}
 	indicatorProgress := anim.indicator.Animate(gtx, indicatorTarget)
 	s.itemWidths[i] = labelDimensions.Size.X
+	// The tab is a button to accessibility, selected when it is the one
+	// shown; the active tab takes no input but is still there.
+	desc := wdk.Semantic{Class: semantic.Button, Label: i.Label, Checkable: true, Selected: active}
 	layoutContent := func(gtx layout.Context) layout.Dimensions {
 		if s.wrapped {
 			s.layoutActiveIndicator(gtx, labelDimensions, indicatorProgress)
@@ -201,13 +203,15 @@ func (s *widgetStyle) layoutItem(gtx layout.Context, i *Item, active bool) layou
 		if itemState == Hovered || itemState == Pressed {
 			pointer.CursorPointer.Add(gtx.Ops)
 		}
-		semantic.Button.Add(gtx.Ops)
 		s.layoutStateLayer(gtx, i, anim, labelDimensions, itemState, active)
-		return i.Clickable.Layout(gtx, layoutContent)
+		return i.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			desc.Add(gtx.Ops)
+			return layoutContent(gtx)
+		})
 	}
 	// The active tab is not clickable; let a leftover highlight fade out.
 	s.layoutStateLayer(gtx, i, anim, labelDimensions, Enabled, active)
-	return layoutContent(gtx)
+	return desc.Layout(gtx, true, layoutContent)
 
 }
 

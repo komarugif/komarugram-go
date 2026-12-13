@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	// zoomStep is the scale change of one wheel notch, scroll.NotchPixels.
+	// zoomStep is the scale change of one wheel notch, scroll.NotchDistance.
 	zoomStep = 1.25
 	zoomMax  = 8 // picture pixels shown 8 screen pixels wide at most
 	// zoomTau is the time constant of the smooth zoom: the scale covers 63%
@@ -221,19 +221,20 @@ func (v *mediaViewer) zoomEvents(gtx layout.Context, items []model.Message, i in
 			z.pan.pressed, z.pan.dragging = false, false
 		case pointer.Scroll:
 			v.wheel(gtx, e, items, i, center, native, view.Size(), fit)
-			i = indexOf(items, v.current)
+			i = v.currentIndex(items)
 		}
 	}
 }
 
 func (v *mediaViewer) wheel(gtx layout.Context, e pointer.Event, items []model.Message, i int, center f32.Point, native, view image.Point, fit float32) {
 	z := &v.zoom
-	d := scroll.Pixels(e)
+	d := scroll.Distance(gtx.Metric, e)
+	notch := scroll.NotchDistance(gtx.Metric)
 	if e.Modifiers.Contain(key.ModShortcut) {
 		if native == (image.Point{}) {
 			return
 		}
-		factor := float32(math.Pow(zoomStep, float64(-d.Y/scroll.NotchPixels)))
+		factor := float32(math.Pow(zoomStep, float64(-d.Y/notch)))
 		z.zoomBy(min(max(factor, .5), 2), e.Position.Sub(center), fit)
 		return
 	}
@@ -251,16 +252,17 @@ func (v *mediaViewer) wheel(gtx layout.Context, e pointer.Event, items []model.M
 		z.wheel = 0 // a change of direction starts over
 	}
 	z.wheel += step
-	n := int(z.wheel / scroll.NotchPixels)
+	n := int(z.wheel / notch)
 	if n == 0 {
 		return
 	}
 	if scroll.IsWheel(e) {
-		// A notch larger than NotchPixels, as on KDE Plasma, is one item
-		// still; what is left of it would add up to skipped items.
+		// A notch larger than a notch's distance, as macOS's accelerated
+		// rows can be, is one item still; what is left of it would add up
+		// to skipped items.
 		z.wheel = 0
 	} else {
-		z.wheel -= float32(n) * scroll.NotchPixels
+		z.wheel -= float32(n) * notch
 	}
 	v.show(items, min(max(i+n, 0), len(items)-1), true)
 }

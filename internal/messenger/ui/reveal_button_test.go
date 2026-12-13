@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
@@ -28,7 +27,7 @@ func TestRevealButtonWidensOnHover(t *testing.T) {
 	now := time.Now()
 	frame := func() int {
 		gtx := layout.Context{Ops: new(op.Ops), Source: r.Source(), Now: now, Constraints: layout.Exact(image.Pt(600, 100)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-		wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		width := b.Layout(gtx, iconGift, "Send a gift", scheme(gtx).Primary.Color).Size.X
 		r.Frame(gtx.Ops)
 		return width
@@ -67,25 +66,10 @@ func TestRevealButtonWidensOnHover(t *testing.T) {
 const frameStep = 16 * time.Millisecond
 
 // hoverLabel moves the pointer onto the middle of the element labeled
-// label in the frame r saw last.
-func hoverLabel(t *testing.T, r *input.Router, label string) {
+// label in the frame r saw last, and returns where it moved it.
+func hoverLabel(t *testing.T, r *input.Router, label string) f32.Point {
 	t.Helper()
-	var find func([]input.SemanticNode) (image.Rectangle, bool)
-	find = func(nodes []input.SemanticNode) (image.Rectangle, bool) {
-		for _, n := range nodes {
-			if n.Desc.Label == label {
-				return n.Desc.Bounds, true
-			}
-			if b, ok := find(n.Children); ok {
-				return b, true
-			}
-		}
-		return image.Rectangle{}, false
-	}
-	bounds, ok := find(r.AppendSemantics(nil))
-	if !ok {
-		t.Fatalf("no element labeled %q", label)
-	}
-	at := bounds.Min.Add(bounds.Size().Div(2))
-	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(float32(at.X), float32(at.Y))})
+	pos := center(semanticsOf(r).node(t, label).Desc.Bounds)
+	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos})
+	return pos
 }

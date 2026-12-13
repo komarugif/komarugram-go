@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -32,7 +33,92 @@ func (p *chatPage) serviceText(m model.Message, l localization.Catalog) string {
 // plate across the middle of the history. A pin's plate shows the message
 // pinned.
 func (p *chatPage) servicePill(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog) layout.Dimensions {
-	txt := p.serviceText(m, l)
+	if m.Service != nil && m.Service.Kind == model.ServiceGramTransfer {
+		return p.layoutGramTransferMessage(gtx, m, l)
+	}
+	var target *surface
+	pin := m.Service != nil && m.Service.Kind == model.ServicePin && m.ReplyToMessageID != 0
+	// A mention in a story opens it, as Telegram Desktop's View Story.
+	story := m.Service != nil && m.Service.Kind == model.ServiceStoryMention && m.StoryShown()
+	if pin || story {
+		target = &r.reply
+	}
+	return servicePlate(gtx, p.serviceText(m, l), target)
+}
+
+func (p *chatPage) layoutGramTransferMessage(gtx layout.Context, m model.Message, l localization.Catalog) layout.Dimensions {
+	details := m.Service.GramTransfer
+	return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return servicePlate(gtx, p.serviceText(m, l), nil)
+		}),
+		vspace(6),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			width := min(gtx.Constraints.Max.X, gtx.Dp(246))
+			gtx.Constraints.Max.X = width
+			gtx.Constraints.Min.X = width
+			macro := op.Record(gtx.Ops)
+			content := layout.UniformInset(14).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						size := gtx.Dp(24)
+						return exact(gtx, image.Pt(size, size), func(gtx layout.Context) layout.Dimensions {
+							return iconWallet(gtx, walletCardWhite)
+						})
+					}),
+					vspace(6),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return centeredLabel(gtx, walletAmount(uint64(max(0, m.Service.Count)), !m.Outgoing)+" GRAM", token.TypestyleTitleLarge, walletCardWhite, 1)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						name := p.title
+						if !m.Outgoing && m.SenderName != "" {
+							name = m.SenderName
+						}
+						return centeredLabel(gtx, name, token.TypestyleLabelMedium, walletCardWhite, 1)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if details == nil || details.Address == "" {
+							return layout.Dimensions{}
+						}
+						return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							if p.walletPrivate == nil || !p.walletPrivate() {
+								return layoutWalletAddress(gtx, details.Address, false, walletCardWhite)
+							}
+							// Reserve the same row height without replaying the
+							// text or its accessibility label in visual privacy mode.
+							measure := op.Record(gtx.Ops)
+							dims := layoutWalletAddress(gtx, details.Address, false, walletCardWhite)
+							_ = measure.Stop()
+							fillRounded(gtx, walletCardWhite.SetOpacity(.18), dims.Size, gtx.Dp(4))
+							return dims
+						})
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if details == nil || (details.Comment == "" && !details.CommentEncrypted) {
+							return layout.Dimensions{}
+						}
+						comment := details.Comment
+						if details.CommentEncrypted {
+							comment = l.T("wallet.comment_encrypted")
+						}
+						return layout.Inset{Top: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return centeredLabel(gtx, comment, token.TypestyleBodySmall, walletCardWhite, 3)
+						})
+					}),
+				)
+			})
+			call := macro.Stop()
+			pose := newWalletCardPose(gtx, content.Size, f32.Point{})
+			defer pose.outline(gtx, content.Size, gtx.Dp(14)).Pop()
+			p.gramTransferCard.draw(gtx, content.Size, pose)
+			call.Add(gtx.Ops)
+			return content
+		}),
+	)
+}
+
+func servicePlate(gtx layout.Context, txt string, target *surface) layout.Dimensions {
 	if txt == "" {
 		return layout.Dimensions{}
 	}
@@ -50,14 +136,11 @@ func (p *chatPage) servicePill(gtx layout.Context, r *messageRow, m model.Messag
 		call.Add(gtx.Ops)
 		return dims
 	}
-	pin := m.Service != nil && m.Service.Kind == model.ServicePin && m.ReplyToMessageID != 0
-	// A mention in a story opens it, as Telegram Desktop's View Story.
-	story := m.Service != nil && m.Service.Kind == model.ServiceStoryMention && m.StoryShown()
-	if !pin && !story {
+	if target == nil {
 		return plate(gtx)
 	}
-	style := surfaceStyle{radius: radius, content: sc.SecondaryContainer.OnColor}
-	return r.reply.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
+	style := surfaceStyle{radius: radius, content: sc.SecondaryContainer.OnColor, button: txt}
+	return target.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
 		return plate(gtx)
 	})
 }

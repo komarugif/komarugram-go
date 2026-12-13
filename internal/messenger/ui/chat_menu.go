@@ -32,6 +32,10 @@ const (
 	chatMenuBeginning
 	chatMenuFiltered
 	chatMenuLeave
+	chatMenuRemoveNews
+	// chatMenuRemoveChats moves the channel's subscription into News:
+	// Telegram Desktop's "Remove from Chats".
+	chatMenuRemoveChats
 	chatMenuActions
 )
 
@@ -67,6 +71,15 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.filtered > 0 {
 		out = append(out, chatMenuFiltered)
 	}
+	if s := p.membershipSource(); s != nil {
+		m := s.Membership(p.chat)
+		if m.InNews && p.newsMembershipAvailable(m) {
+			out = append(out, chatMenuRemoveNews)
+		}
+		if p.chatToNewsAvailable(m) {
+			out = append(out, chatMenuRemoveChats)
+		}
+	}
 	if p.canLeaveChat() {
 		out = append(out, chatMenuLeave)
 	}
@@ -75,6 +88,10 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 
 func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) string {
 	switch a {
+	case chatMenuRemoveNews:
+		return l.T("news.remove_channel")
+	case chatMenuRemoveChats:
+		return l.T("news.remove_from_chats")
 	case chatMenuLeave:
 		if p.kind == model.KindChannel {
 			return l.T("membership.leave_channel")
@@ -105,6 +122,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 
 func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
+	case chatMenuRemoveNews, chatMenuRemoveChats:
+		return iconClose
 	case chatMenuLeave:
 		return iconLogOut
 	case chatMenuSearch:
@@ -210,6 +229,10 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		}
 		m.open = false
 		switch a {
+		case chatMenuRemoveNews:
+			p.startMembership(p.chat, membershipRemoveNews)
+		case chatMenuRemoveChats:
+			p.startMembership(p.chat, membershipToNews)
 		case chatMenuLeave:
 			p.askLeave()
 		case chatMenuSearch:

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,9 +126,28 @@ func (s *Store) SpendPostsSearch() {
 func (s *Store) SearchResults() model.SearchResults {
 	st := &s.search
 	st.mu.Lock()
-	defer st.mu.Unlock()
 	r := st.results
-	r.Messages = append([]model.FoundMessage(nil), r.Messages...)
+	r.Messages = slices.Clone(r.Messages)
+	st.mu.Unlock()
+	// The result order belongs to the query. The names, badges and member
+	// counts belong to the current peers, including those outside dialogs.
+	s.history.mu.Lock()
+	defer s.history.mu.Unlock()
+	cloned := false
+	for i, c := range r.Chats {
+		next := s.history.peers[c.ID].withMetadata(c)
+		if !samePeerMetadata(next, c) {
+			if !cloned {
+				r.Chats = slices.Clone(r.Chats)
+				cloned = true
+			}
+			r.Chats[i] = next
+		}
+	}
+	for i := range r.Messages {
+		c := r.Messages[i].Chat
+		r.Messages[i].Chat = s.history.peers[c.ID].withMetadata(c)
+	}
 	return r
 }
 
@@ -224,7 +244,11 @@ func (s *Store) namedChats(q model.SearchQuery) []model.Chat {
 	}
 	text := normalize(q.Text)
 	var out []model.Chat
-	for _, c := range s.Chats() {
+	chats := s.Chats()
+	s.history.mu.Lock()
+	defer s.history.mu.Unlock()
+	for _, c := range chats {
+		c = s.history.peers[c.ID].withMetadata(c)
 		if q.Section == model.SearchChannels && c.Kind != model.KindChannel {
 			continue
 		}

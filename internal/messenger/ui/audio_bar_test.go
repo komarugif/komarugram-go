@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
@@ -26,7 +25,7 @@ import (
 // what plays. Animations are off: the bar is there at once, or gone.
 func audioFrame(p *chatPage, chat int64) int {
 	gtx := layout.Context{Ops: new(op.Ops), Now: time.Now(), Constraints: layout.Exact(image.Pt(600, 820)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{wdk.AnimationsNamespace: false}}
-	wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	if p.images == nil {
 		p.images = &imageOps{}
 	}
@@ -177,6 +176,28 @@ func TestAudioSpeed(t *testing.T) {
 	if !speedChanges(long) {
 		t.Fatal("music of twenty minutes keeps its speed")
 	}
+	p.audio.chooseTempo(music.Key, 0.5)
+	if tempo() != 0.5 {
+		t.Fatal("short song did not change tempo")
+	}
+	p.audio.stop()
+	p.audio.toggle(p, long, -1)
+	waitAudio(t, "the podcast did not start", func() bool { return p.audio.state(long).playing })
+	if tempo() != saved[len(saved)-1] {
+		t.Fatalf("podcast inherited song tempo %v", tempo())
+	}
+	p.audio.chooseTempo(long.Key, 1.7)
+	p.audio.toggle(p, voiced, -1)
+	waitAudio(t, "voice did not resume", func() bool { return p.audio.state(voiced).playing })
+	if tempo() != 1.7 {
+		t.Fatalf("voice tempo %v after podcast", tempo())
+	}
+	p.audio.toggle(p, music, -1)
+	waitAudio(t, "music did not resume", func() bool { return p.audio.state(music).playing })
+	if tempo() != 0.5 {
+		t.Fatalf("song tempo %v after voice", tempo())
+	}
+
 }
 
 // A voice message nobody listened to loses its mark once it plays.
@@ -235,7 +256,7 @@ func TestAudioBarClosesWithWhatItShowed(t *testing.T) {
 	frame := func() {
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-		wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		paint.Fill(gtx.Ops, background)
 		if p.audioBarSize(gtx) > 0 {
 			p.layoutAudioBar(gtx, localization.For("ru"), false)

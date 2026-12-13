@@ -29,8 +29,7 @@ Decided (2026-10-04):
 - **Markdown: cmark-gfm in wasm** (2026-10-07), desktop-app's fork that
   Telegram Desktop builds, as recommended below.
 
-Telegram Desktop is GPLv3: port its behavior, not its code (the rules in
-[PLAN.md](PLAN.md)). The reference is a local `tdesktop/` clone of 7.2.10
+Telegram Desktop is GPLv3: port its behavior, not its code (the rules in [TECH_DEBT.md](TECH_DEBT.md)). The reference is a local `tdesktop/` clone of 7.2.10
 beta (2026-09-25, layer 229). Paths below are relative to
 `tdesktop/Telegram/SourceFiles/`.
 

@@ -33,6 +33,7 @@ type sharedHarness struct {
 
 func newSharedHarness(t *testing.T, kind model.SharedKind) *sharedHarness {
 	t.Helper()
+	skipFrames(t)
 	store := mockstore.New(time.Now(), 0)
 	var images imageOps
 	p := newChatInfo(store, &images, func() {})
@@ -106,7 +107,7 @@ func TestSharedSelection(t *testing.T) {
 	if !p.sharedMenu.open || p.sharedMenu.id != first.Key.MessageID {
 		t.Fatalf("menu open %v of %d", p.sharedMenu.open, p.sharedMenu.id)
 	}
-	if want := []sharedAction{sharedGoTo, sharedSave, sharedDelete, sharedSelect}; !slices.Equal(p.sharedMenu.shown, want) {
+	if want := []sharedAction{sharedGoTo, sharedSave, sharedForward, sharedDelete, sharedSelect}; !slices.Equal(p.sharedMenu.shown, want) {
 		t.Fatalf("the menu shows %v", p.sharedMenu.shown)
 	}
 	h.chooseItem(sharedSelect)
@@ -377,8 +378,8 @@ func TestSharedSectionsHaveNoAudioBar(t *testing.T) {
 	t.Chdir("../../..")
 	h := newSharedHarness(t, model.SharedVoice)
 	p := h.p
-	p.renderer.audio.play = func(src audio.Source) (audioPlayback, error) {
-		return &silentPlayback{src: src, playing: true}, nil
+	p.renderer.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		return &silentPlayback{src: src}, nil
 	}
 	if len(p.messages) == 0 {
 		t.Fatal("no voice messages")

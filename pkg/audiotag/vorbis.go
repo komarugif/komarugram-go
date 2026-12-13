@@ -52,6 +52,10 @@ func comments(b []byte, info *Info, coverType *int) {
 			if value != "" {
 				titles = append(titles, value)
 			}
+		case "LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS":
+			if len(value) <= 128<<10 && (info.Lyrics == "" || strings.HasPrefix(value, "[")) {
+				info.Lyrics = value
+			}
 		case "ARTIST":
 			if value != "" {
 				performers = append(performers, value)

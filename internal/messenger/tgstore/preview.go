@@ -21,11 +21,6 @@ import (
 // (Dialogs::Ui::MessageView, HistoryItem::toPreview): the text on one line
 // with some of its formatting, and small pictures of the media before it.
 
-// previewThumbPx is the side, in pixels, the smallest size of a photo a
-// preview's thumbnail downloads covers: the list's square at three pixels
-// to a dp.
-const previewThumbPx = 48
-
 // Telegram's service notifications (777000) and the chat of verification
 // codes (489000) send codes to sign in with, which Telegram Desktop's list
 // hides under a spoiler: a list shown to someone else does not give them
@@ -83,58 +78,10 @@ func utf16Units(s string) int {
 	return n
 }
 
-// previewThumb is the small picture of what m carries, as Telegram
-// Desktop's list draws before the text: of a photo, a video, a GIF, a
-// video message, a file with a thumbnail, a link's photo or video; and of
-// a forwarded story's photo or video, as Telegram for Android's list draws
-// it, where Telegram Desktop's has none.
 func previewThumb(m model.Message) (model.PreviewThumb, bool) {
-	if s := m.StoryOf; s != nil && (s.Mention || s.Expired) {
-		// A mention is a line of the history; an expired story has
-		// nothing to show.
-		return model.PreviewThumb{}, false
-	}
-	t := model.PreviewThumb{Message: m.Key.MessageID, Spoiler: m.MediaSpoiler}
-	var media *model.MessageMedia
-	switch m.Kind {
-	case model.MessagePhoto:
-		if m.Media != nil {
-			media = m.Media.Variant(previewThumbPx, previewThumbPx)
-			t.Blurred = m.Media.Preview
-		}
-	case model.MessageVideo, model.MessageRound, model.MessageGIF, model.MessageFile:
-		if m.Media != nil {
-			media = m.Media.Thumbnail
-		}
-		t.Video, t.Round = m.Kind == model.MessageVideo || m.Kind == model.MessageRound, m.Kind == model.MessageRound
-	case model.MessageText:
-		if p := m.WebPage; p != nil && (p.Type == "photo" || p.Type == "video" || p.Type == "document" || p.Video != nil) {
-			switch {
-			case p.Video != nil:
-				media, t.Video = p.Video.Thumbnail, p.VideoKind == model.MessageVideo
-			case p.Photo != nil:
-				media, t.Blurred = p.Photo.Variant(previewThumbPx, previewThumbPx), p.Photo.Preview
-			}
-		}
-	}
-	if media == nil {
-		return model.PreviewThumb{}, false
-	}
-	if t.Blurred == nil {
-		t.Blurred = media.Preview
-	}
-	if strings.HasSuffix(media.ID, "/inline") {
-		// Only its inline picture came: there is nothing to download.
-		if t.Blurred == nil {
-			return model.PreviewThumb{}, false
-		}
-		t.Spoiler = true
-	}
-	t.ID = media.ID
-	// Drawn in the picture's place, which downloads only without it; kept
-	// stripped, as Telegram sends it, for the dialogs the cache keeps.
+	t, ok := m.PreviewThumbnail()
 	t.Blurred = stripThumb(t.Blurred)
-	return t, true
+	return t, ok
 }
 
 // previewBlurredMost is the size of the most of a blurred picture a preview

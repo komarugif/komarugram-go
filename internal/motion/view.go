@@ -95,6 +95,12 @@ func (v *View) Layout(gtx layout.Context) layout.Dimensions {
 		}),
 		block.NewSegment(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
+			// The slider is told by the text above it, which says what
+			// its value means.
+			v.lowBattery.Label = v.strings.Never
+			if threshold := v.lowBattery.GetValue(); threshold > 0 {
+				v.lowBattery.Label = fmt.Sprintf(v.strings.LowBattery, threshold)
+			}
 			return v.lowBattery.Layout(gtx)
 		}),
 		block.NewVerticalSpacer(unit.Dp(8)),

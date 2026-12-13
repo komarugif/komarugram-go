@@ -17,7 +17,6 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -29,7 +28,7 @@ import (
 // volume, and the external player. While it plays they go once the pointer
 // has not moved for videoControlsIdle.
 type videoControls struct {
-	play, speed, volume, external widget.Clickable
+	play, speed, volume, external surface
 	slider                        volumeSlider
 	// moved is when the pointer moved over the viewer last; moves is the
 	// tag of its moves, and over is set while it is over the plate.
@@ -44,6 +43,18 @@ type videoControls struct {
 	width   int
 	bar     struct{}
 	shown   wdk.FloatTween
+	// wave is how much the bar's part played waves: while it plays, as
+	// the music player's does.
+	wave wdk.FloatTween
+	// speeds is the menu of the speed, the music player's, which the
+	// speed button opens above it (speedOpen) in speedPanel; a press
+	// around it (speedDismiss) closes it. speedAt is the top middle of the
+	// button, where the menu opens from, on the last frame.
+	speeds       speedMenu
+	speedOpen    bool
+	speedPanel   contextMenu
+	speedDismiss struct{}
+	speedAt      image.Point
 }
 
 // videoControlsIdle is how long the controls of a video that plays stay
@@ -205,7 +216,7 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 	}
 	s := v.playState(m)
 	if !s.active {
-		c.seeking = false
+		c.seeking, c.speedOpen = false, false
 		return
 	}
 	for {
@@ -245,10 +256,28 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 	}
 	if m.Kind != model.MessageVideo {
 		// A GIF has no sound, and plays on its own, here alone.
+		c.speedOpen = false
 		return
 	}
 	if c.speed.Clicked(gtx) {
-		v.video.nextSpeed()
+		c.speedOpen = !c.speedOpen
+	}
+	if c.speedOpen {
+		for {
+			ev, ok := gtx.Event(pointer.Filter{Target: &c.speedDismiss, Kinds: pointer.Press})
+			if !ok {
+				break
+			}
+			if _, ok := ev.(pointer.Event); ok {
+				c.speedOpen = false
+			}
+		}
+		if tempo, chosen, done := c.speeds.update(gtx, v.video.currentSpeed()); chosen {
+			v.video.setSpeed(tempo)
+			if done {
+				c.speedOpen = false
+			}
+		}
 	}
 	if c.volume.Clicked(gtx) {
 		v.video.toggleMute()
@@ -263,16 +292,18 @@ func (v *mediaViewer) updateVideo(gtx layout.Context, m model.Message, l localiz
 }
 
 // layoutVideoControls draws the controls of m, when it plays, over the
-// bottom of stage, and returns the top of their plate.
-func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, stage image.Rectangle, l localization.Catalog) (int, bool) {
+// bottom of stage, and returns the top of their plate and its menus (the
+// volume's slider, the speed's menu) recorded, for the viewer to draw over
+// the rest.
+func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, stage image.Rectangle, l localization.Catalog) (int, op.CallOp, bool) {
 	c := &v.controls
 	s := v.playState(m)
 	if !s.active {
-		return 0, false
+		return 0, op.CallOp{}, false
 	}
 	hasSound := m.Kind == model.MessageVideo
 	idle := gtx.Now.Sub(c.moved)
-	visible := !s.playing || s.loading || c.over || c.seeking || idle < videoControlsIdle || c.slider.over || c.slider.dragging
+	visible := !s.playing || s.loading || c.over || c.seeking || idle < videoControlsIdle || c.slider.over || c.slider.dragging || c.speedOpen
 	if s.playing {
 		// The time and the bar move while it plays.
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(250 * time.Millisecond)})
@@ -281,12 +312,12 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		}
 	}
 	c.shown.Duration = token.DurationShort4
-	shown := c.shown.Animate(gtx, boolFloat(visible))
+	shown := c.shown.AnimateFor(gtx, wdk.AnimationViewer, boolFloat(visible))
 	margin, h := gtx.Dp(12), gtx.Dp(videoPlate)
 	width := min(stage.Dx()-2*margin, gtx.Dp(720))
 	plate := image.Rect(stage.Min.X+(stage.Dx()-width)/2, stage.Max.Y-margin-h, stage.Min.X+(stage.Dx()+width)/2, stage.Max.Y-margin)
 	if width < gtx.Dp(200) {
-		return plate.Min.Y, true
+		return plate.Min.Y, op.CallOp{}, true
 	}
 	if shown <= 0 {
 		// Hidden, the plate takes a press, which shows it, rather than the
@@ -294,19 +325,24 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		area := clip.Rect(plate).Push(gtx.Ops)
 		event.Op(gtx.Ops, &c.plate)
 		area.Pop()
-		return plate.Min.Y, true
+		return plate.Min.Y, op.CallOp{}, true
 	}
 	white := token.NewMatColorFromHexRGB(0xffffff)
-	defer paint.PushOpacity(gtx.Ops, shown).Pop()
+	opacity := paint.PushOpacity(gtx.Ops, shown)
+	volume, volumeShown := image.Point{}, false
 	offset(gtx, plate.Min, func(gtx layout.Context) layout.Dimensions {
 		size := plate.Size()
+		// The plate's area holds its buttons and bar, so that the pointer
+		// over them is over the plate too, and keeps it shown: an area of
+		// their own beside the plate's took the pointer from it, and the
+		// plate hid under the pointer, came back as the pointer met it
+		// again, and hid again.
 		area := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops)
-		paint.FillShape(gtx.Ops, color.NRGBA{A: 160}, clip.Rect{Max: size}.Op())
+		v.plateFill(gtx, size, plate.Min, color.NRGBA{A: 160})
 		event.Op(gtx.Ops, &c.plate)
-		area.Pop()
 		d := gtx.Dp(40)
 		x := gtx.Dp(4)
-		button := func(click *widget.Clickable, icon wdk.IconWidget, tip string) {
+		button := func(click *surface, icon wdk.IconWidget, tip string) {
 			offset(gtx, image.Pt(x, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(d, d), tip, func(gtx layout.Context) layout.Dimensions {
 					inner := gtx.Dp(24)
@@ -346,7 +382,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		x += times.Size.Y/2 + times.Size.X
 		// The buttons at the right end, from the right.
 		right := size.X - gtx.Dp(4)
-		rightButton := func(click *widget.Clickable, w layout.Widget, wide int, tip string) int {
+		rightButton := func(click *surface, w layout.Widget, wide int, tip string) int {
 			right -= wide
 			offset(gtx, image.Pt(right, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(wide, d), tip, w)
@@ -373,6 +409,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 			}
 			volumeX = rightButton(&c.volume, icon(volumeIcon(v.video.loudness())), d, volumeTip)
 			speedWide := gtx.Dp(48)
+			c.speedAt = plate.Min.Add(image.Pt(right-speedWide/2, 0))
 			rightButton(&c.speed, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(speedWide, d))
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -391,42 +428,81 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 				event.Op(gtx.Ops, &c.bar)
 				pointer.CursorPointer.Add(gtx.Ops)
 				area.Pop()
-				line := gtx.Dp(4)
-				y := (bsize.Y - line) / 2
-				at := int(progress * float32(bsize.X))
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 80}, clip.UniformRRect(image.Rect(0, y, bsize.X, y+line), line/2).Op(gtx.Ops))
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 235}, clip.UniformRRect(image.Rect(0, y, at, y+line), line/2).Op(gtx.Ops))
-				knob := gtx.Dp(12)
-				center := image.Pt(min(max(at, knob/2), bsize.X-knob/2), bsize.Y/2)
-				paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 255}, clip.Ellipse{Min: center.Sub(image.Pt(knob/2, knob/2)), Max: center.Add(image.Pt(knob/2, knob/2))}.Op(gtx.Ops))
+				// The music player's bar, in white over the video.
+				wave := c.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(s.playing && !c.seeking && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+				style := seekBarStyle{
+					heard:  token.MatColor{R: 255, G: 255, B: 255, A: 235},
+					rest:   token.MatColor{R: 255, G: 255, B: 255, A: 80},
+					stroke: 4, gap: 5, thumb: 18,
+				}
+				drawSeekBar(gtx, bsize, progress, wave, boolAmount(c.seeking), seekWavePhase(gtx, wave), style)
 				return layout.Dimensions{Size: bsize}
 			})
 		}
+		area.Pop()
 		// The volume's slider, over its button, as the audio bar's is under
-		// its own.
-		if hasSound && c.slider.visible(gtx, c.volume.Hovered()) {
+		// its own: above the plate, out of its area.
+		if hasSound && c.slider.visible(gtx, c.volume.click.Hovered()) {
 			panel := volumePanel(gtx)
-			offset(gtx, image.Pt(volumeX+(d-panel.X)/2, -panel.Y), func(gtx layout.Context) layout.Dimensions {
-				c.slider.layout(gtx, panel, v.video.loudness())
-				return layout.Dimensions{}
-			})
+			volume, volumeShown = plate.Min.Add(image.Pt(volumeX+(d-panel.X)/2, -panel.Y)), true
 		}
 		return layout.Dimensions{Size: size}
 	})
-	return plate.Min.Y, true
+	opacity.Pop()
+	if !hasSound {
+		return plate.Min.Y, op.CallOp{}, true
+	}
+	// The volume's slider and the speed's menu are recorded for the viewer
+	// to draw over what goes over the plate, the caption among them: they
+	// open out of the plate, over the caption above it, and a caption drawn
+	// over them hid them and took their pointer.
+	macro := op.Record(gtx.Ops)
+	if volumeShown {
+		func() {
+			defer paint.PushOpacity(gtx.Ops, shown).Pop()
+			offset(gtx, volume, func(gtx layout.Context) layout.Dimensions {
+				c.slider.layout(gtx, volumePanel(gtx), v.video.loudness())
+				return layout.Dimensions{}
+			})
+		}()
+	}
+	func() {
+		defer paint.PushOpacity(gtx.Ops, shown).Pop()
+		v.layoutSpeedMenu(gtx)
+	}()
+	return plate.Min.Y, macro.Stop(), true
+}
+
+// layoutSpeedMenu draws the menu of the speed, the music player's, above
+// the speed button, while it is open or closing, over a layer that takes
+// a press around it and closes it.
+func (v *mediaViewer) layoutSpeedMenu(gtx layout.Context) {
+	c := &v.controls
+	viewport := gtx.Constraints.Max
+	if c.speedOpen {
+		area := clip.Rect{Max: viewport}.Push(gtx.Ops)
+		event.Op(gtx.Ops, &c.speedDismiss)
+		area.Pop()
+	}
+	size := c.speeds.size(gtx)
+	margin, gap := gtx.Dp(8), gtx.Dp(8)
+	size.Y = min(size.Y, max(0, c.speedAt.Y-gap-margin))
+	x := max(margin, min(c.speedAt.X-size.X/2, viewport.X-margin-size.X))
+	y := max(margin, c.speedAt.Y-gap-size.Y)
+	radius := gtx.Dp(18)
+	c.speedPanel.Layout(gtx, c.speedOpen, image.Rect(x, y, x+size.X, y+size.Y), menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
+		panel := gtx.Constraints.Max
+		defer clip.UniformRRect(image.Rectangle{Max: panel}, radius).Push(gtx.Ops).Pop()
+		fillRect(gtx, scheme(gtx).SurfaceContainer, panel)
+		return c.speeds.layout(gtx, v.video.currentSpeed())
+	})
 }
 
 // plateButton is a button of the controls' plate, of size, whose face w
-// draws, lighter while the pointer is over it.
-func plateButton(gtx layout.Context, tips *tooltips, click *widget.Clickable, size image.Point, tip string, w layout.Widget) layout.Dimensions {
+// draws: the app's surface, in white over the video, with its hover fading
+// in and its ripple, and its tooltip.
+func plateButton(gtx layout.Context, tips *tooltips, b *surface, size image.Point, tip string, w layout.Widget) layout.Dimensions {
 	gtx.Constraints = layout.Exact(size)
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		tips.target(gtx, click, tip)
-		pointer.CursorPointer.Add(gtx.Ops)
-		if click.Hovered() {
-			paint.FillShape(gtx.Ops, color.NRGBA{R: 255, G: 255, B: 255, A: 28}, clip.UniformRRect(image.Rectangle{Max: size}, size.Y/2).Op(gtx.Ops))
-		}
-		w(gtx)
-		return layout.Dimensions{Size: size}
-	})
+	style := surfaceStyle{radius: size.Y / 2, content: token.NewMatColorFromHexRGB(0xffffff), button: tip, tips: tips}
+	return b.Layout(gtx, size, style, w)
 }

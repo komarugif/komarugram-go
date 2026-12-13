@@ -4,6 +4,7 @@ package ui
 
 import (
 	"image"
+	"komarugram/internal/messenger/model"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -33,7 +34,7 @@ func (b *navButton) Clicked(gtx layout.Context) bool {
 
 // Layout draws the button; badge is the unread count shown over the icon,
 // none when 0.
-func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, active bool, badge int) layout.Dimensions {
+func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, folder *model.Folder, active bool, badge int) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Dp(navButtonWidth), gtx.Dp(navButtonHeight))
 	background := sc.SecondaryContainer.Color.SetOpacity(0)
@@ -43,14 +44,14 @@ func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, 
 		content = sc.SecondaryContainer.OnColor
 	}
 	content = b.content.Animate(gtx, content)
-	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content}
+	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content, button: txt, checkable: true, selected: active}
 	return b.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		// Icon and label, centered in the square.
 		iconPx := gtx.Dp(navIconSize)
 		macro := op.Record(gtx.Ops)
 		labelGtx := gtx
 		labelGtx.Constraints = layout.Constraints{Max: image.Pt(size.X-gtx.Dp(4), size.Y)}
-		labelDims := centeredLabel(labelGtx, txt, token.TypestyleLabelSmall, content, 1)
+		labelDims := folderTitleLabel(labelGtx, txt, folder, token.TypestyleLabelSmall, content)
 		labelCall := macro.Stop()
 		gap := gtx.Dp(4)
 		top := (size.Y - iconPx - gap - labelDims.Size.Y) / 2

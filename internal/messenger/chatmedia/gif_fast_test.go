@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 	"komarugram/pkg/h264"
 )
 
@@ -19,6 +20,7 @@ import (
 // the 30 ticks a second GIFs show pictures on: the pictures between the
 // ticks are decoded, and not shown.
 func TestFastGIFPlaysAtItsSpeedInSandbox(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	// The module is not in this repository: KOMARUGRAM_AVCDEC names a
 	// build of it.
 	module := os.Getenv("KOMARUGRAM_AVCDEC")

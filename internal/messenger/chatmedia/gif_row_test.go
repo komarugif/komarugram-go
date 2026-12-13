@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 )
 
 func rowGIFs(n int) []model.Message {
@@ -25,6 +26,7 @@ func rowGIFs(n int) []model.Message {
 // side, not with one FFmpeg for each GIF; the FFmpeg stops once the row is
 // no longer shown.
 func TestGIFRowPlaysInOneFFmpeg(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if runtime.GOOS != "linux" {
 		t.Skip("counts processes in /proc")
 	}
@@ -51,7 +53,7 @@ func TestGIFRowPlaysInOneFFmpeg(t *testing.T) {
 			}
 			pictures[im] = true
 		}
-		most = max(most, len(children("ffmpeg")))
+		most = max(most, len(testenv.ChildPIDs(t, "ffmpeg")))
 		time.Sleep(15 * time.Millisecond)
 	}
 	if len(pictures) < 10 {
@@ -62,12 +64,12 @@ func TestGIFRowPlaysInOneFFmpeg(t *testing.T) {
 	}
 	// Not shown, it stops after gifIdle.
 	deadline := time.Now().Add(gifIdle + 3*time.Second)
-	for len(children("ffmpeg")) > 0 && time.Now().Before(deadline) {
+	for len(testenv.ChildPIDs(t, "ffmpeg")) > 0 && time.Now().Before(deadline) {
 		m.BeginFrameAt(time.Now())
 		m.EndFrame()
 		time.Sleep(50 * time.Millisecond)
 	}
-	if n := len(children("ffmpeg")); n != 0 {
+	if n := len(testenv.ChildPIDs(t, "ffmpeg")); n != 0 {
 		t.Fatalf("%d FFmpeg processes left after the row was no longer shown", n)
 	}
 }
@@ -75,6 +77,7 @@ func TestGIFRowPlaysInOneFFmpeg(t *testing.T) {
 // A row that fails, a file FFmpeg cannot read, plays its GIFs one by one
 // from then on, each failing or playing alone.
 func TestGIFRowFailsToOneByOne(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("no ffmpeg")
 	}
@@ -101,6 +104,7 @@ func TestGIFRowFailsToOneByOne(t *testing.T) {
 // A row shown again, after its FFmpeg stopped, reads none of its GIFs
 // again: their files are kept a while, and dropped after.
 func TestGIFRowKeepsItsFiles(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
 	if _, err := exec.LookPath("ffmpeg"); err != nil {
 		t.Skip("no ffmpeg")
 	}

@@ -59,8 +59,8 @@ type tier struct {
 	name string
 	// command makes the command that starts the helper.
 	command func() *exec.Cmd
-	helper *helper
-	idle   *time.Timer
+	helper  *helper
+	idle    *time.Timer
 	// failed is why nothing is decoded in it any more: the helper ended
 	// on its own, or found no decoder.
 	failed error

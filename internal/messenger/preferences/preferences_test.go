@@ -9,10 +9,86 @@ import (
 	"testing"
 
 	"gio-mw/exp/powersave"
+	"gio-mw/wdk"
 
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
 )
+
+func TestChatArchiveDefaultsOnAndKeepsOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"global":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPath(path)
+	if err != nil || !s.VisibilityOf("a").ChatArchive || !Memory().VisibilityOf("a").ChatArchive {
+		t.Fatalf("archive missing its enabled default: %v", err)
+	}
+	if err := s.PinVisibility("a", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ChangeVisibility("a", func(v *Visibility) { v.ChatArchive = false }); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := OpenPath(path)
+	if err != nil || loaded.VisibilityOf("a").ChatArchive || !loaded.VisibilityOf("b").ChatArchive {
+		t.Fatalf("explicit off choice lost after reopening: %v", err)
+	}
+	if err := loaded.PinVisibility("a", false); err != nil || !loaded.VisibilityOf("a").ChatArchive {
+		t.Fatalf("unpinned account did not return to shared settings: %v", err)
+	}
+}
+
+func TestLegacyPinnedVisibilityKeepsSharedArchiveChoice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	data := `{"version":1,"global":{"chat_archive":false},"accounts":{"a":{"visibility":{"hide_peer_badges":true}},"b":{"visibility":{"chat_archive":true}}}}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ChangeVisibility("c", func(v *Visibility) { v.ChatArchive = true }); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := loaded.VisibilityOf("a"); a.ChatArchive || !a.HidePeerBadges || !loaded.VisibilityOf("b").ChatArchive || !loaded.VisibilityOf("c").ChatArchive {
+		t.Fatal("pin migration failed to preserve the archive choice and other rules")
+	}
+}
+
+func TestDisabledAnimationsPersistIndependently(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"version":1,"global":{"motion_mode":1}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().DisabledAnimations; got != 0 {
+		t.Fatalf("old settings have disabled animations: %v", got)
+	}
+	for _, kind := range []wdk.AnimationKind{wdk.AnimationGIF, wdk.AnimationBadge} {
+		if err := s.SetDisabledAnimations(kind, kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetDisabledAnimations(wdk.AnimationGIF, 0); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Global().DisabledAnimations; got != wdk.AnimationBadge {
+		t.Fatalf("disabled animations = %v, want only badges", got)
+	}
+}
 
 // A video without sound goes as a GIF until chosen otherwise, which stays.
 func TestSilentVideoChoice(t *testing.T) {
@@ -92,7 +168,7 @@ func TestPersistsAndNotifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Global{WindowBlur: true, Theme: ThemeLight, Language: "en", LastAccountID: "account-b", MotionMode: powersave.ModeOff, MotionSet: true, LowBattery: 25, MiniAppStorage: miniapp.PerApp, Composer: ComposerClassic, AudioVolume: 100, Player: player.VLC, VLCPath: "/opt/vlc/vlc", BrowserPath: "/opt/chromium/chrome", Ghost: Ghost{ReadOnInteract: true}, Overlays: Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault}, Keep: Keep{Deleted: true, Edits: true}, Notify: Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true}, Look: Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound}}
+	want := Global{WindowBlur: true, ViewerBlur: true, ChatArchive: true, Theme: ThemeLight, Language: "en", LastAccountID: "account-b", MotionMode: powersave.ModeOff, MotionSet: true, LowBattery: 25, MiniAppStorage: miniapp.PerApp, TrustedSites: []string{DefaultTrustedSite}, Composer: ComposerClassic, AudioVolume: 100, Player: player.VLC, VLCPath: "/opt/vlc/vlc", BrowserPath: "/opt/chromium/chrome", Ghost: Ghost{ReadOnInteract: true}, Overlays: Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault}, Keep: Keep{Deleted: true, Edits: true}, Notify: Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true}, Look: Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound}}
 	if got := loaded.Global(); !got.Equal(want) {
 		t.Fatalf("loaded %+v, want %+v", got, want)
 	}
@@ -719,5 +795,111 @@ func TestStorageChannelIsEachAccounts(t *testing.T) {
 	}
 	if again.StorageChannelOf("a") != (StorageChannel{}) {
 		t.Fatal("not forgotten")
+	}
+}
+
+// The viewer's blur is on for settings saved before it was there, and stays
+// off once the user takes it off.
+func TestViewerBlurIsOnUntilTakenOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"version": 1, "global": {"window_blur": false}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Global().ViewerBlur || s.Global().WindowBlur {
+		t.Fatalf("old settings: viewer blur %t, window blur %t", s.Global().ViewerBlur, s.Global().WindowBlur)
+	}
+	if err := s.SetViewerBlur(false); err != nil {
+		t.Fatal(err)
+	}
+	s, err = OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Global().ViewerBlur {
+		t.Error("the viewer's blur taken off came back")
+	}
+}
+
+func TestFolderColorsPerAccount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, color := range map[string]int{"first": 0, "second": 6} {
+		if err := s.SetFolderColor(id, 2, color); err != nil {
+			t.Fatal(err)
+		}
+	}
+	parts := LocalPremium{FolderTags: true, ArchiveMute: true, ArchiveMuteEnabled: true}
+	if err := s.SetLocalPremiumOf("first", parts); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := again.FolderColors("first")[2]; !ok || c != 0 || again.LocalPremiumOf("first") != parts {
+		t.Fatal("lost red tag or local switch")
+	}
+	if got := again.LocalPremiumOf("second"); got.FolderTags || got.ArchiveMute || got.ArchiveMuteEnabled {
+		t.Fatal("shared local switch between accounts")
+	}
+	if err := again.ForgetFolderColors("first", []int64{2}); err != nil {
+		t.Fatal(err)
+	}
+	if len(again.FolderColors("first")) != 0 || again.FolderColors("second")[2] != 6 {
+		t.Fatal("pruned the wrong account")
+	}
+}
+
+// The trusted sites persist: added ones are kept in the order they came,
+// and removing one leaves the rest. Settings from before the list existed
+// name no site and get the default one; a list emptied by hand stays empty.
+func TestTrustedSitesPersist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().TrustedSites; len(got) != 1 || got[0] != DefaultTrustedSite {
+		t.Fatalf("defaults %v", got)
+	}
+	if err := s.AddTrustedSite("https://Example.org/x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddTrustedSite("example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddTrustedSite("fragment.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RemoveTrustedSite(DefaultTrustedSite); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Global().TrustedSites; len(got) != 1 || got[0] != "example.org" {
+		t.Fatalf("loaded %v", got)
+	}
+	if err := loaded.RemoveTrustedSite("example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Global().TrustedSites; len(got) != 0 {
+		t.Fatalf("after removal %v", got)
+	}
+	// An emptied list is empty, not the default again.
+	again, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Global().TrustedSites; len(got) != 0 {
+		t.Fatalf("emptied list came back as %v", got)
 	}
 }

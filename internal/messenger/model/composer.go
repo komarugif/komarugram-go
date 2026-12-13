@@ -199,7 +199,10 @@ type LocalPremium struct {
 	// GIFs and Pins keep the saved GIFs and pinned chats past Telegram's limits.
 	GIFs, Pins bool
 	// Sync shares what GIFs and Pins keep through a private channel.
-	Sync bool
+	Sync       bool
+	FolderTags bool
+	// ArchiveMute unlocks the Visibility switch. ArchiveMuteEnabled is its value.
+	ArchiveMute, ArchiveMuteEnabled bool
 }
 
 // CanSync reports whether Sync has anything to share.
@@ -208,6 +211,7 @@ func (l LocalPremium) CanSync() bool { return l.GIFs || l.Pins }
 // Consistent is l without Sync when it has nothing to share.
 func (l LocalPremium) Consistent() LocalPremium {
 	l.Sync = l.Sync && l.CanSync()
+	l.ArchiveMuteEnabled = l.ArchiveMute && l.ArchiveMuteEnabled
 	return l
 }
 

@@ -10,10 +10,13 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
@@ -48,7 +51,13 @@ import (
 // the rest downloads ahead. A format none of them takes opens in the
 // external player.
 type audioPlayer struct {
-	mu sync.Mutex
+	plainBar   atomic.Bool
+	lyricsFile *audioFile
+	changed    func(music bool) // Update the music window after a transport change.
+	// redrawOwner redraws the main window attached to the player (Music),
+	// which may not be the one of the page what plays was played from.
+	redrawOwner func()
+	mu          sync.Mutex
 	// key is the message playing or loading; zero for none. msg is that
 	// message, page the one it was played from, which tells its failures
 	// and has the store, and list the chat, or the thread, it is shown in:
@@ -58,11 +67,19 @@ type audioPlayer struct {
 	page    *chatPage
 	list    int64
 	loading bool
-	// stretch changes the speed of what plays. speed is the one chosen for
-	// what changes its speed, 1 when zero; saveSpeed keeps the choice.
-	stretch   *audio.Stretched
-	speed     float64
-	saveSpeed func(float64)
+	// queue is the list of a page's own (chatPage.audioList, an info's
+	// section) that what plays was played from, which it goes on through:
+	// kept, as the page's goes when its dialog closes, and taken afresh
+	// while the page has it, which grows as it loads; nil for a history.
+	queue []model.Message
+	music *musicQueue
+	// Short songs and voice/podcast playback keep separate tempo preferences.
+	// Zero means the original tempo for either.
+	stretch        *audio.Stretched
+	speed          float64
+	saveSpeed      func(float64)
+	musicSpeed     float64
+	saveMusicSpeed func(float64)
 	// volume is how loud what plays is, from 0 to 1, and unmuted what the
 	// muted button brings back; saveVolume keeps the choice.
 	volume, unmuted float64
@@ -97,8 +114,23 @@ type audioPlayer struct {
 	// externalAt (below 0, from the start).
 	external   *model.Message
 	externalAt time.Duration
-	// play puts a source out: audio.Play, which tests replace.
-	play func(audio.Source) (audioPlayback, error)
+	// prepare opens a paused output. Tests replace audio.Prepare here.
+	prepare func(audio.Source) (audioPlayback, error)
+	// fade is how long music fades out and in when the queue goes on by
+	// itself, and overlap how long the next track plays over the end of
+	// the one before it then; manualFade and manualOverlap are the same
+	// for a track skipped or picked while another plays (audio_fade.go).
+	// arriving is how long the track the queue goes on to fades in.
+	// fading are the tracks left that still fade out.
+	// repeat and shuffle are the order music plays in, the setting every
+	// queue takes (music_order.go); saveOrder keeps a change of it.
+	repeat                    musicRepeat
+	shuffle                   bool
+	saveOrder                 func(musicRepeat, bool)
+	fade, overlap             time.Duration
+	manualFade, manualOverlap time.Duration
+	arriving                  time.Duration
+	fading                    []*fadingTrack
 }
 
 // audioPlayback is an *audio.Playback, or what a test gives instead.
@@ -115,10 +147,12 @@ type audioPlayback interface {
 
 // audioState is what the player tells of a message.
 type audioState struct {
+	rate, bytes              int64
 	active, loading, playing bool
 	// progress is how much of the message was heard, from 0 to 1.
 	progress float32
 	elapsed  time.Duration
+	duration time.Duration
 	// uploading says the file is on its way to Telegram, uploaded how far it
 	// went: a ring of it takes the button, whose cross cancels it.
 	uploading bool
@@ -156,6 +190,7 @@ var errFormat = errors.New("audio: format not supported")
 
 // audioFile is the file of a message as the player reads it.
 type audioFile struct {
+	rate int64 // Decoder sample rate, before resampling.
 	r    io.ReaderAt
 	size int64
 	// data is the file when it is all there; nil while it downloads.
@@ -218,7 +253,8 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 	}, err error, release func()) (audio.Source, int64, func(), error) {
 		var src *audio.Resampled
 		if err == nil {
-			src, err = audio.Resample(d, d.Rate(), d.Frames())
+			f.rate = d.Rate()
+			src, err = audio.Resample(d, f.rate, d.Frames())
 		}
 		if err != nil {
 			release()
@@ -289,17 +325,27 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 func (v *audioPlayer) state(m model.Message) audioState {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	return v.stateLocked(m)
+}
+
+func (v *audioPlayer) stateLocked(m model.Message) audioState {
 	if v.key != m.Key || v.key == (model.MessageKey{}) {
 		return audioState{}
 	}
 	s := audioState{active: true, loading: v.loading}
-	if v.playback != nil && v.samples > 0 {
+	if v.lyricsFile != nil {
+		s.rate, s.bytes = v.lyricsFile.rate, v.lyricsFile.size
+	}
+	if v.playback != nil {
 		pos := v.playback.Position()
-		if v.playback.Ended() {
-			pos = v.samples
+		if v.samples > 0 {
+			s.duration = time.Duration(v.samples) * time.Second / audio.Rate
+			if v.playback.Ended() {
+				pos = v.samples
+			}
+			s.progress = min(1, float32(pos)/float32(v.samples))
 		}
 		s.playing = v.playback.Playing()
-		s.progress = min(1, float32(pos)/float32(v.samples))
 		s.elapsed = time.Duration(pos) * time.Second / audio.Rate
 	}
 	return s
@@ -369,21 +415,35 @@ func (v *audioPlayer) toggle(p *chatPage, m model.Message, at float32) {
 // playFrom plays m from at, a time from its start, as a timestamp names
 // one: m goes on from there when it plays already.
 func (v *audioPlayer) playFrom(p *chatPage, m model.Message, at time.Duration) {
-	v.start(p, p.chat, m, timeSeek(at), at)
+	v.start(p, p.chat, m, timeSeek(at), at, model.MessageKey{})
 }
 
 // toggleIn is toggle for a message shown in list, a chat or a thread of
 // p's store, whatever p shows now.
 func (v *audioPlayer) toggleIn(p *chatPage, list int64, m model.Message, at float32) {
-	v.start(p, list, m, fractionSeek(at), -1)
+	v.start(p, list, m, fractionSeek(at), -1, model.MessageKey{})
 }
 
 // start is toggleIn moving to seek, unless it is nil; externalAt is the
 // time the external player is to start at when no decoder here takes m.
-func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration) {
+// An automatic or manual skip names its starting track in from. It uses
+// the shared queue snapshot and only replaces that track.
+func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
 	v.mu.Lock()
+	v.startLocked(p, list, m, seek, externalAt, from)
+}
+
+// startLocked releases the player lock before starting the decoder.
+func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
+	fadeIn, delay := v.arriving, time.Duration(0)
+	v.arriving = 0
+	if from != (model.MessageKey{}) && v.key != from {
+		v.mu.Unlock()
+		return
+	}
 	if v.key == m.Key && v.key != (model.MessageKey{}) {
 		defer v.mu.Unlock()
+		defer v.notifyMusicWindowLocked()
 		if v.loading || v.playback == nil {
 			return
 		}
@@ -392,19 +452,65 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 			v.playback.Resume()
 			return
 		}
-		if v.playback.Playing() {
-			v.playback.Pause()
-		} else {
-			v.playback.Resume()
-		}
+		v.togglePlaybackLocked()
 		return
 	}
+	var origin musicListOrigin
+	if from == (model.MessageKey{}) && p.audioListOrigin != nil {
+		origin = p.audioListOrigin()
+	}
+	changedOrigin := from == (model.MessageKey{}) && v.music != nil && origin != v.music.origin
+	queue := v.queue
+	// Going on through the list kept, the player has it; what is played
+	// from a page takes the page's, a list of its own or none.
+	if from == (model.MessageKey{}) && (p != v.page || list != v.list || changedOrigin || !queued(queue, m.Key)) {
+		v.mu.Unlock()
+		queue = nil
+		if p.audioList != nil {
+			queue = slices.Clone(p.audioList())
+		}
+		v.mu.Lock()
+	}
+	music := v.music
+	if m.Kind != model.MessageMusic {
+		music = nil
+	} else if music == nil || p != v.page || list != v.list || changedOrigin || (from == (model.MessageKey{}) && !music.contains(m.Key)) {
+		music = &musicQueue{anchor: m.Key, origin: origin, repeat: v.repeat}
+		if p.audioList != nil {
+			music.sync(queue, m.Key)
+		}
+		if v.shuffle {
+			// The order chosen goes on with another queue, as Telegram
+			// Desktop's playerOrderMode does.
+			music.shuffle = true
+			music.fillBag(m.Key, false)
+		}
+	} else if from == (model.MessageKey{}) && music.shuffle {
+		music.remember(v.key)
+		music.selectTrack(m.Key)
+	}
+	if m.Kind != model.MessageMusic {
+		// Speech is not heard over music fading out.
+		v.stopFadingLocked()
+	} else if v.msg.Kind == model.MessageMusic && v.playback != nil && v.playback.Playing() {
+		// The track left ends as if its end came max(fade, overlap) from
+		// now, fading out before it; the next starts the overlap before
+		// that end, fading in.
+		fade, overlap := v.manualFade, v.manualOverlap
+		if end := max(fade, overlap); end > 0 {
+			v.detachLocked(end, fade)
+			delay = end - overlap
+		}
+		fadeIn = fade
+	}
 	v.stopLocked()
+	v.music = music
 	ctx, cancel := context.WithCancel(context.Background())
 	v.key, v.loading, v.cancel, v.work = m.Key, true, cancel, new(sync.WaitGroup)
-	v.msg, v.page, v.list, v.externalAt = m, p, list, externalAt
+	v.msg, v.page, v.list, v.externalAt, v.queue = m, p, list, externalAt, queue
 	work := v.work
 	work.Add(1)
+	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	if listenable(m) && m.MediaUnread && !m.Outgoing {
 		// Played, it is listened to, as in Telegram Desktop.
@@ -415,12 +521,17 @@ func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audio
 	go func() {
 		defer work.Done()
 		defer crash.Recover("audio", func(e *crash.Panic) { v.fail(m, p, e) })
-		err := v.load(ctx, p, m, seek, work)
+		err := v.load(ctx, p, m, seek, fadeIn, delay, work)
 		if err != nil && ctx.Err() == nil {
 			v.fail(m, p, err)
 		}
-		p.invalidate()
+		v.redraw(p)
 	}()
+}
+
+// queued reports whether queue has the message of key.
+func queued(queue []model.Message, key model.MessageKey) bool {
+	return slices.ContainsFunc(queue, func(m model.Message) bool { return m.Key == key })
 }
 
 // streamPart is how far ahead of what plays the file is downloaded, a part
@@ -429,7 +540,7 @@ const streamPart = 128 << 10
 
 // load opens m's file, and starts playing it; the rest of a file that
 // downloads as it plays is downloaded ahead, counted in work.
-func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, seek audioSeek, work *sync.WaitGroup) error {
+func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, seek audioSeek, fadeIn, delay time.Duration, work *sync.WaitGroup) error {
 	f, err := openFile(ctx, p.source, m)
 	if err != nil {
 		return err
@@ -483,11 +594,15 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	var playback audioPlayback
 	if err == nil {
 		v.mu.Lock()
-		play := v.play
+		prepare, fadeOut := v.prepare, v.fade
 		v.mu.Unlock()
-		if play == nil {
-			play = func(src audio.Source) (audioPlayback, error) {
-				p, err := audio.Play(src)
+		if m.Kind == model.MessageMusic {
+			source.setFade(samplesOf(fadeIn), samplesOf(fadeOut), samples)
+			source.setDelay(samplesOf(delay))
+		}
+		if prepare == nil {
+			prepare = func(src audio.Source) (audioPlayback, error) {
+				p, err := audio.Prepare(src)
 				if err != nil {
 					// Not a nil *audio.Playback in an audioPlayback.
 					return nil, err
@@ -495,7 +610,7 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 				return p, nil
 			}
 		}
-		playback, err = play(source)
+		playback, err = prepare(source)
 	}
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil || v.key != m.Key {
@@ -508,11 +623,14 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 		return err
 	}
 	v.loading, v.playback, v.source, v.release, v.samples = false, playback, source, release, samples
+	v.lyricsFile = f
 	v.stretch, v.video = stretch, video
 	playback.SetVolume(v.volume)
-	if speedChanges(m) && v.speed > 0 {
-		stretch.SetTempo(v.speed)
-	}
+	stretch.SetTempo(v.tempoLocked())
+	// A replacement may have been selected while the output was opening.
+	// Only the current request reaches the mixer, serialized with stopLocked.
+	playback.Resume()
+	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
 	work.Add(1)
 	go func() {
@@ -662,6 +780,7 @@ func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
 	v.mu.Lock()
 	if v.key == m.Key {
 		v.stopLocked()
+		v.notifyMusicWindowLocked()
 	}
 	external := errors.Is(err, errFormat)
 	if external {
@@ -671,7 +790,7 @@ func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
 	if !external {
 		p.reportMedia(err)
 	}
-	p.invalidate()
+	v.redraw(p)
 }
 
 // pause pauses what plays, as a video that starts in the viewer does.
@@ -681,8 +800,11 @@ func (v *audioPlayer) pause() {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.stopFadingLocked()
 	if v.playback != nil && v.playback.Playing() {
 		v.playback.Pause()
+		v.skipDelayLocked()
+		v.notifyMusicWindowLocked()
 	}
 }
 
@@ -693,10 +815,13 @@ func (v *audioPlayer) stop() {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	v.stopFadingLocked()
 	v.stopLocked()
+	v.notifyMusicWindowLocked()
 }
 
 func (v *audioPlayer) stopLocked() {
+	v.lyricsFile = nil
 	if v.cancel != nil {
 		v.cancel()
 	}
@@ -716,25 +841,51 @@ func (v *audioPlayer) stopLocked() {
 		}()
 	}
 	v.key, v.loading, v.playback, v.release, v.source, v.work, v.samples, v.cancel = model.MessageKey{}, false, nil, nil, nil, nil, 0, nil
-	v.msg, v.list, v.stretch, v.video = model.Message{}, 0, nil, nil
+	v.msg, v.list, v.stretch, v.video, v.queue, v.music = model.Message{}, 0, nil, nil, nil, nil
 }
 
 // audioSource is the reader of a voice message, as the output reads it
 // from its own goroutine: once closed, it reads nothing more, so that the
 // runtime under it can close.
 type audioSource struct {
+	meter  atomic.Pointer[rhythmMeter]
 	mu     sync.Mutex
 	reader audio.Source
 	closed bool
+	// fade shapes a music track's sound: its fades in and out, and its
+	// fade when it is left for another (audio_fade.go).
+	fade audioFade
 }
 
 func (s *audioSource) Read(pcm []audio.Frame) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.fade.over() {
 		return 0, io.EOF
 	}
-	return s.reader.Read(pcm)
+	if s.fade.delay > 0 {
+		// Silence while the track left fades out, before this one starts.
+		n := int(min(int64(len(pcm)), s.fade.delay))
+		clear(pcm[:n])
+		s.fade.delay -= int64(n)
+		return n, nil
+	}
+	meter := s.meter.Load()
+	shaped := s.fade.shapes()
+	if meter == nil && !shaped {
+		return s.reader.Read(pcm)
+	}
+	from := s.reader.Position()
+	n, err := s.reader.Read(pcm)
+	to := s.reader.Position()
+	if meter != nil {
+		// The rhythm is the track's as it is, not as it fades.
+		meter.analyze(pcm[:n], from, to)
+	}
+	if shaped {
+		s.fade.shape(pcm[:n], from, to)
+	}
+	return n, err
 }
 
 func (s *audioSource) SeekSample(pos int64) error {
@@ -743,6 +894,11 @@ func (s *audioSource) SeekSample(pos int64) error {
 	if s.closed {
 		return nil
 	}
+	if meter := s.meter.Load(); meter != nil {
+		meter.reset()
+	}
+	// A track moved plays from where it is moved to at once.
+	s.fade.delay = 0
 	return s.reader.SeekSample(pos)
 }
 
@@ -781,6 +937,8 @@ type audioRow struct {
 	// decoded once rather than in every frame.
 	coverOf string
 	cover   image.Image
+	// wave is how much the bar's part played waves: while it plays.
+	wave wdk.FloatTween
 }
 
 // waveformBars returns the bars of waveform, kept from the last frame while
@@ -870,17 +1028,29 @@ var songCoverShade = color.NRGBA{A: 172}
 // for what has none, and until it loads; one that does not load is no failure
 // to tell, the button stays as it is without a cover.
 func (p *chatPage) songCover(vr *audioRow, m model.Message, size image.Point) image.Image {
-	if m.Kind != model.MessageMusic || m.Media == nil || p.media == nil || p.images == nil {
+	if p.images == nil {
 		return nil
 	}
-	if thumb := m.Media.Thumbnail; thumb != nil {
+	return vr.songCover(p.media, m, size)
+}
+
+func (vr *audioRow) songCover(media *chatmedia.Manager, m model.Message, size image.Point) image.Image {
+	if m.Kind != model.MessageMusic || m.Media == nil || media == nil {
+		return nil
+	}
+	for _, thumb := range []*model.MessageMedia{m.Media.LocalPreview, m.Media.Thumbnail} {
+		if thumb == nil {
+			continue
+		}
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
-		status := p.media.StatusFit(target, false, size, true)
+		status := media.StatusFit(target, false, size, true)
 		if status.Frame != nil {
 			return status.Frame
 		}
-		return status.Preview
+		if status.Err == nil && !status.Cancelled {
+			return status.Preview
+		}
 	}
 	if len(m.Media.Preview) == 0 {
 		return nil
@@ -1027,7 +1197,14 @@ func (p *chatPage) musicLayout(gtx layout.Context, r *messageRow, m model.Messag
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					// The bar is thin; the area that moves it is taller.
 					size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))
-					drawBar(gtx, size, progress, state.active, sc.Primary.Color, audioRest(sc))
+					// The music player's bar, smaller: no thumb until the
+					// song is loaded.
+					wave := vr.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(state.playing && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+					style := seekBarStyle{heard: sc.Primary.Color, rest: audioRest(sc), stroke: 3, gap: 4, thumb: 14}
+					if !state.active {
+						style.thumb = 0
+					}
+					drawSeekBar(gtx, size, progress, wave, 0, seekWavePhase(gtx, wave), style)
 					vr.seekArea(gtx, size)
 					return layout.Dimensions{Size: size}
 				}),
@@ -1035,6 +1212,14 @@ func (p *chatPage) musicLayout(gtx layout.Context, r *messageRow, m model.Messag
 					return label(gtx, audioTime(state, m.Media.Duration), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 				}),
 			)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			// What the page puts at the end, as the account's playlist
+			// its handle.
+			if p.songHandle == nil {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Left: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.songHandle(gtx, m) })
 		}),
 	)
 }

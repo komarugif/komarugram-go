@@ -29,12 +29,17 @@ To compare again: clone the repository, check out `be0445f`, replace
 
 ## Motion
 
+- The frame can disable individual animation kinds. Overlay visibility,
+  press ripples, loading indicators, progress interpolation, scrollbar
+  appearance and smooth list scrolling each follow their own kind.
+  Checkbox and slider transitions share a kind.
+
 Upstream animated only an indicator's progress (with the easing functions
 of `wdk/easing.go`, still there); widgets here
 animate as Material 3 describes, and every animation can be turned off.
 
 - `token/motion.go`: `Easing`, a cubic Bézier like CSS `cubic-bezier()`,
-  with `Ease`, and the Material 3 easing tokens (`EasingStandard`,
+  with `Ease` and its derivative `Slope`, and the Material 3 easing tokens (`EasingStandard`,
   `EasingEmphasizedDecelerate`…). `token/motion_test.go`.
 - `token/color.go`: `LerpColor` mixes two colors with premultiplied alpha,
   so a fade to or from transparent keeps the visible color's hue.
@@ -80,6 +85,7 @@ animate as Material 3 describes, and every animation can be turned off.
     state layer follows the handle; ripple. The row is drawn outside the
     clickable, whose clip cut the state layer; the clickable lies under all
     of the row, label included, as a checkbox's does (`TestLabelClickToggles`).
+    `LayoutWithLabel` can put a custom label with an icon in the same row.
   - `rail`: the colors of the indicator, the label and the state layer
     animate; ripple. `rail_theme.go` adds
     the hover and press opacities of an item's state layer.
@@ -146,21 +152,76 @@ animate as Material 3 describes, and every animation can be turned off.
 - `exp/appearance`: watches the system's light or dark scheme (Linux: the
   XDG desktop portal, GNOME, XFCE's and GNOME's theme names over D-Bus;
   Windows and macOS: polled). `appearance_test.go`.
+  `Fixed` reports one scheme and watches nothing, for a window no system
+  shows, as tests and renders draw.
+  It watches the system's accent color too (`Accent`): on KDE Plasma the
+  selection color of kdeglobals, which Plasma makes from the accent (else
+  its `AccentColor`), read again on KConfig's `ConfigChanged` and the
+  portal's change, and 300 ms after the last of them: the signals come
+  about when the file is replaced, some before it, and Plasma's portal,
+  which reads it then, tells of a new accent with the one before it;
+  elsewhere on Linux the portal's `accent-color` (GNOME
+  47); on Windows the DWM `AccentColor` (on Windows 7, which has none,
+  the glass's color as DWM draws it now, `DwmGetColorizationColor`, and
+  `ColorizationColor` where DWM does not tell: the color the
+  personalization previews is in the registry only once it is saved),
+  polled; none elsewhere. `WithAccent`
+  gives a `Fixed` monitor one.
+  `appearance_linux_test.go`.
+- `defaults/schemes`: `SchemeFromSeed` makes the Material 3 scheme of a
+  seed color, light or dark, as the Material Theme Builder made Baseline
+  (the "tonal spot" variant), in HCT (`hct.go`: CAM16 and its inverse,
+  written from the published equations, with tone as CIE L*). Baseline's
+  seed gives Baseline within two steps of a channel (`seed_test.go`).
+  `SchemeFromSeedNeutral` is the same scheme with gray surfaces, background
+  and outlines (the neutral palettes without chroma), and `BaselineSeed`
+  is Baseline's seed. A chroma of zero is an exact sRGB gray, as in
+  Material's own solver: CAM16's gray is a shade warm.
 - `exp/powersave`: watches power saving, the battery and the system's
   animation setting (Linux: power-profiles-daemon, UPower, the portal's
   GNOME and KDE settings over D-Bus; Windows: polled), with the `Policy`
   of the Auto, On and Off modes. `powersave_test.go`.
 - `widget/scroll`: a list with smooth wheel scrolling, kinetic scrolling
   after a touchpad and an overlay scrollbar, as Chromium and Telegram
-  Desktop have; horizontal lists scroll with the vertical wheel. How far
-  each device scrolls is in `docs/SCROLLING.md`. `scroll_test.go`,
-  `drag_test.go`.
+  Desktop have; horizontal lists scroll with the vertical wheel. The
+  wheel's animation is Chromium's (`wheel.go`): ease-in-out over 200 ms
+  for a notch of 120 Dp, shorter for more, and a notch that comes while
+  it runs moves the target on at the velocity the list has. How far each
+  device scrolls, and the measurements against Chrome, are in
+  `docs/SCROLLING.md`. `scroll_test.go`, `drag_test.go`, `wheel_test.go`.
   A press of the middle button scrolls it by the pointer, as Chromium's
   autoscroll: a mark where it was pressed, a dead zone of 15 dp, faster
   the farther the pointer goes; a click leaves it scrolling until a press
   or the wheel, a drag until the button is let go. An element that takes
   the middle button for itself calls `CancelAutoscroll` in the frame of
   the press. `autoscroll.go`, `autoscroll_test.go`.
+
+## Accessibility
+
+- `wdk.Semantic` (`wdk/semantic.go`) declares a control to accessibility —
+  its class, label and selection — in the area of its input (`Add`), or
+  lays out a control that takes no input, a disabled one, in an area of
+  its own (`Layout`). The base declared almost nothing: a clickable was a
+  nameless node of the router's semantic tree.
+- `widget/button`: a button is a `semantic.Button` named by its label,
+  an icon-only one by what its icon stands for; disabled, it is still
+  there, disabled.
+- `widget/checkbox`, `widget/toggle`, `widget/radio`: each option is a
+  `CheckBox`, `Switch` or `RadioButton` named by its label and selected
+  when on; disabled options stay, disabled. `toggle.Toggle.LayoutNamed`
+  is `LayoutWithLabel` with the names of the switches, which a custom
+  label cannot give.
+- `widget/tab`, `widget/search`: the class and the label were added
+  before the item's `Clickable.Layout`, on the area around it, and the
+  tab's label on its text's line: they are declared inside the
+  clickable, and the active tab, which takes no input, keeps a node,
+  selected. `widget/rail`: a rail button is a button named by its label,
+  selected when active.
+- `widget/slider`: `Slider.Label` names the slider, told as its label and,
+  described, its value (Gio has no class for a slider).
+- `wdk.EditorPresentation.Label` names the editor, through the fork's
+  `widget.Editor.Label`; `widget/input` gives it the field's label,
+  `widget/search` its supporting text.
 
 ## Tests
 

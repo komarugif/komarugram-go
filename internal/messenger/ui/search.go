@@ -325,6 +325,22 @@ func layoutHeading(gtx layout.Context, text string) layout.Dimensions {
 // media it has, and its text on one line.
 func foundText(m model.Message, l localization.Catalog) string {
 	text := strings.Join(strings.Fields(m.Text), " ")
+	switch media := mediaKindName(m, l); {
+	case media == "":
+	case text == "":
+		text = media
+	default:
+		text = media + ", " + text
+	}
+	if m.SenderName != "" {
+		text = m.SenderName + ": " + text
+	}
+	return text
+}
+
+// mediaKindName is the word for the media of m: a photo, a video, a GIF, a
+// sticker with its emoji; "" for a message without.
+func mediaKindName(m model.Message, l localization.Catalog) string {
 	var media string
 	switch m.Kind {
 	case model.MessagePhoto:
@@ -361,17 +377,7 @@ func foundText(m model.Message, l localization.Catalog) string {
 			media = l.T("preview.story_expired")
 		}
 	}
-	switch {
-	case media == "":
-	case text == "":
-		text = media
-	default:
-		text = media + ", " + text
-	}
-	if m.SenderName != "" {
-		text = m.SenderName + ": " + text
-	}
-	return text
+	return media
 }
 
 // layoutFound draws a found message as a row of the chat list: the chat's

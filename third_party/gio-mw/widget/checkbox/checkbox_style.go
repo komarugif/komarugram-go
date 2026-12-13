@@ -13,6 +13,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -203,13 +204,17 @@ func (s checkboxStyle) layout(gtx layout.Context) layout.Dimensions {
 // layoutClickable makes the area of content clickable. Disabled checkboxes
 // receive no input.
 func (s checkboxStyle) layoutClickable(gtx layout.Context, content layout.Widget) layout.Dimensions {
+	desc := wdk.Semantic{Class: semantic.CheckBox, Label: s.cLabel, Checkable: true, Selected: s.cSelected && !s.cIndeterminate}
 	if s.cState == disabled {
-		return content(gtx)
+		return desc.Layout(gtx, false, content)
 	}
 	if s.cState == hovered || s.cState == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return s.cClickable.Layout(gtx, content)
+	return s.cClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		desc.Add(gtx.Ops)
+		return content(gtx)
+	})
 }
 
 func (s checkboxStyle) layoutLabel(gtx layout.Context, label string) layout.Dimensions {
@@ -299,7 +304,7 @@ func (s checkboxStyle) drawStateLayer(gtx layout.Context) {
 	}
 
 	// Draw the state layer.
-	stateLayerColor := s.cAnimation.stateLayer.Animate(gtx, token.MatColor(layerStyle.getStateLayerColor())).AsNRGBA()
+	stateLayerColor := s.cAnimation.stateLayer.AnimateFor(gtx, wdk.AnimationCheckboxSlider, token.MatColor(layerStyle.getStateLayerColor())).AsNRGBA()
 	if stateLayerColor.A > 0 {
 		paint.FillShape(
 			gtx.Ops,
@@ -358,7 +363,7 @@ func (s checkboxStyle) drawContainer(gtx layout.Context) {
 	if !s.cSelected {
 		target = target.SetOpacity(0)
 	}
-	containerColor := s.cAnimation.container.Animate(gtx, target).AsNRGBA()
+	containerColor := s.cAnimation.container.AnimateFor(gtx, wdk.AnimationCheckboxSlider, target).AsNRGBA()
 	if containerColor.A == 0 {
 		return
 	}
@@ -414,7 +419,7 @@ func (s checkboxStyle) drawOutline(gtx layout.Context) {
 	if s.cSelected {
 		target = target.SetOpacity(0)
 	}
-	outlineColor := s.cAnimation.outline.Animate(gtx, target).AsNRGBA()
+	outlineColor := s.cAnimation.outline.AnimateFor(gtx, wdk.AnimationCheckboxSlider, target).AsNRGBA()
 	if outlineColor.A == 0 {
 		return
 	}
@@ -472,8 +477,8 @@ func (s checkboxStyle) drawIcon(gtx layout.Context) {
 	if s.cSelected {
 		target = 1
 	}
-	progress := s.cAnimation.check.Animate(gtx, target)
-	iconColor := s.cAnimation.icon.Animate(gtx, token.MatColor(s.getIconColor())).AsNRGBA()
+	progress := s.cAnimation.check.AnimateFor(gtx, wdk.AnimationCheckboxSlider, target)
+	iconColor := s.cAnimation.icon.AnimateFor(gtx, wdk.AnimationCheckboxSlider, token.MatColor(s.getIconColor())).AsNRGBA()
 	if progress <= 0 {
 		return
 	}
@@ -486,7 +491,7 @@ func (s checkboxStyle) drawIcon(gtx layout.Context) {
 	if s.cIndeterminate {
 		dashTarget = 1
 	}
-	dash := s.cAnimation.dash.Animate(gtx, dashTarget)
+	dash := s.cAnimation.dash.AnimateFor(gtx, wdk.AnimationCheckboxSlider, dashTarget)
 	checkPoints := [3]f32.Point{{X: 0.22, Y: 0.56}, {X: 0.39, Y: 0.69}, {X: 0.78, Y: 0.33}}
 	dashPoints := [3]f32.Point{{X: 0.22, Y: 0.5}, {X: 0.5, Y: 0.5}, {X: 0.78, Y: 0.5}}
 	points := make([]f32.Point, len(checkPoints))

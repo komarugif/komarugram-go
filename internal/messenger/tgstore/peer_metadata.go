@@ -32,9 +32,12 @@ func (p *peerRecord) rememberChannelMetadata(ch *tg.Channel) {
 		p.Metadata.Badges.Fake = ch.Fake
 		p.Metadata.Badges.EmojiStatus = emojiStatus(ch.EmojiStatus, time.Now())
 	}
-	if count, ok := ch.GetParticipantsCount(); ok {
-		p.Metadata.MembersKnown = true
-		p.Metadata.Members = count
+	p.Metadata.rememberCount(ch.GetParticipantsCount())
+}
+
+func (m *peerMetadata) rememberCount(count int, known bool) {
+	if known {
+		m.MembersKnown, m.Members = true, count
 	}
 }
 
@@ -90,11 +93,14 @@ func (s *Store) refreshDialogMetadata(chat int64) {
 		}
 		next := peer.withMetadata(c)
 		// It changes the peer's facts alone, not the last message.
-		if next.Title != c.Title || next.Kind != c.Kind || next.DirectMessages != c.DirectMessages ||
-			next.Badges != c.Badges || next.Forum != c.Forum || next.Members != c.Members {
+		if !samePeerMetadata(next, c) {
 			s.chats = slices.Clone(s.chats)
 			s.chats[i] = next
 		}
 		return
 	}
+}
+
+func samePeerMetadata(a, b model.Chat) bool {
+	return a.Title == b.Title && a.Kind == b.Kind && a.DirectMessages == b.DirectMessages && a.Badges == b.Badges && a.Forum == b.Forum && a.Members == b.Members
 }

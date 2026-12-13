@@ -13,8 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/testenv"
 )
 
 func randomMedia(n int, seed int64) []byte {
@@ -414,5 +416,56 @@ func TestReadingMediaSavesNothing(t *testing.T) {
 	c.db.QueryRow(`SELECT count(*) FROM media_files WHERE id='gif'`).Scan(&rows)
 	if b, _ := c.Media(ctx, "gif"); b != nil || rows != 0 {
 		t.Fatalf("the medium evicted kept, %d entries in the index", rows)
+	}
+}
+
+// A database larger than the memory SQLite may take is compacted all the
+// same: VACUUM builds its copy in a temporary file, not in memory, where
+// one past the limit ended the process.
+func TestCompactLargerThanSQLiteMemory(t *testing.T) {
+	testenv.Integration(t, "writes some 600 MB to the disk")
+	for _, protected := range []bool{false, true} {
+		t.Run(fmt.Sprint("protected=", protected), func(t *testing.T) {
+			dir := t.TempDir()
+			c := openProtected(t, dir, protection(t, dir, protected))
+			defer c.Close()
+			// SQLite's memory is 256 MB a connection; the rows that stay
+			// take more, and those deleted leave more than compactFree free.
+			const live, freed = 272, compactFree>>20 + 8
+			if _, err := c.db.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
+ INSERT INTO kv SELECT 'test/'||i, randomblob(1<<20) FROM n`, live+freed); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.db.Exec(`DELETE FROM kv WHERE key >= 'test/' AND key < 'test0' AND CAST(substr(key, 6) AS INTEGER) > ?`, live); err != nil {
+				t.Fatal(err)
+			}
+			notified := make(chan struct{}, 2)
+			c.OnCompaction(func() { notified <- struct{}{} })
+			c.compact()
+			if got := c.Compaction(); got.Running || got.Done != 1 || got.Freed < (freed-1)<<20 {
+				t.Fatalf("compaction %+v after compacting, want done, %d MB freed", got, freed)
+			}
+			for range 2 {
+				select {
+				case <-notified:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the start and the end of the compaction not told")
+				}
+			}
+			var auto, free int64
+			if err := c.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&auto); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.db.QueryRow(`PRAGMA freelist_count`).Scan(&free); err != nil {
+				t.Fatal(err)
+			}
+			if auto != 2 || free != 0 {
+				t.Fatalf("auto_vacuum %d, %d pages free after compacting", auto, free)
+			}
+			var store int64
+			if err := c.db.QueryRow(`PRAGMA temp_store`).Scan(&store); err != nil || store != 2 {
+				t.Fatalf("temp_store %d after compacting (%v), want memory", store, err)
+			}
+		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"gio-mw/wdk/block"
 	"image"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -74,13 +75,19 @@ func (s *widgetStyle) layout(gtx layout.Context) layout.Dimensions {
 	// Draw the button state layer.
 	s.drawStateLayer(gtx, baseBox)
 
-	if s.bState == Disabled {
+	// A button to accessibility, named by its label: an icon-only
+	// button's label is what its icon stands for.
+	desc := wdk.Semantic{Class: semantic.Button, Label: s.bLabel}
+	content := func(gtx layout.Context) layout.Dimensions {
 		widgetCallOp.Add(gtx.Ops)
 		return widgetDimensions
 	}
+	if s.bState == Disabled {
+		return desc.Layout(gtx, false, content)
+	}
 	return s.bClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		widgetCallOp.Add(gtx.Ops)
-		return widgetDimensions
+		desc.Add(gtx.Ops)
+		return content(gtx)
 	})
 }
 

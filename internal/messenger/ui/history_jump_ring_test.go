@@ -4,12 +4,9 @@ package ui
 
 import (
 	"image"
-	"slices"
 	"sync"
 	"testing"
 	"time"
-
-	"gioui.org/io/input"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
@@ -55,16 +52,9 @@ func (s *revealingStore) HistorySince(chat int64, _ uint64) (model.History, bool
 func rings(h *composerHarness) []image.Rectangle {
 	want := localization.For("ru").T("history.loading")
 	var out []image.Rectangle
-	var walk func([]input.SemanticNode)
-	walk = func(nodes []input.SemanticNode) {
-		for _, n := range nodes {
-			if n.Desc.Label == want && !slices.Contains(out, n.Desc.Bounds) {
-				out = append(out, n.Desc.Bounds)
-			}
-			walk(n.Children)
-		}
+	for _, n := range semanticsOf(&h.router).labeled(want) {
+		out = append(out, n.Desc.Bounds)
 	}
-	walk(h.router.AppendSemantics(nil))
 	return out
 }
 

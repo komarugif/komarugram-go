@@ -84,7 +84,8 @@ func (v *mediaViewer) storyNow(m model.Message) model.Message {
 // what came of them, before anything is drawn.
 func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localization.Catalog) {
 	s := &v.share
-	if s.forward.Clicked(gtx) && v.canForward(m) {
+	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
+		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)
 		s.item, s.picking = m, true
 		s.picker.open(gtx)
 	}
@@ -98,6 +99,9 @@ func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localiz
 	}
 	if err, done := s.picker.result(l); done && err == nil {
 		v.toast.Show(l.Format("history.forwarded", map[string]string{"chat": l.ChatTitle(s.picker.target)}))
+		if s.picker.goToMessage && s.picker.navigate != nil {
+			v.Close()
+		}
 	}
 	if s.picking && !s.picker.modal.Shown() {
 		// Closed: the keys are the viewer's again.
@@ -135,17 +139,18 @@ func (v *mediaViewer) layoutShare(gtx layout.Context, l localization.Catalog) {
 	if !s.picker.modal.Shown() || s.chats == nil {
 		return
 	}
-	targets := s.picker.targets(s.chats(), s.rights, l)
+	targets := s.picker.recipients(gtx, s.chats(), s.rights, l)
 	c, ok := s.picker.layout(gtx, l, targets, s.avatar)
 	if !ok {
 		return
 	}
-	item, story, stories, forwarder := v.realStory(s.item), v.isStory(s.item), v.stories, s.forwarder
+	if !v.isStory(s.item) {
+		s.picker.forwardTo(context.Background(), s.forwarder, c, v.invalidate)
+		return
+	}
+	item, stories := v.realStory(s.item), v.stories
 	s.picker.send(context.Background(), c, func(ctx context.Context, to int64) error {
-		if story {
-			return stories.ShareStory(ctx, item.Key.ChatID, item.Key.MessageID, to)
-		}
-		return forwarder.ForwardMessages(ctx, item.Key.ChatID, []model.MessageID{item.Key.MessageID}, to)
+		return stories.ShareStory(ctx, item.Key.ChatID, item.Key.MessageID, to)
 	}, v.invalidate)
 }
 
@@ -153,10 +158,6 @@ func (v *mediaViewer) layoutShare(gtx layout.Context, l localization.Catalog) {
 // for: the backdrop, the ring, and the button that closes it; for a story
 // gone, the words that tell it in place of the ring.
 func (v *mediaViewer) layoutWaiting(gtx layout.Context, l localization.Catalog, gone bool) {
-	if v.backdrop.Clicked(gtx) && !v.standalone || v.close.Clicked(gtx) {
-		v.Close()
-		return
-	}
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	v.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -185,7 +186,9 @@ func layoutLike(gtx layout.Context, tips *tooltips, c *widget.Clickable, story m
 			tip = l.T("viewer.tip_unlike")
 		}
 		tips.target(gtx, c, tip)
-		pointer.CursorPointer.Add(gtx.Ops)
+		if gtx.Enabled() {
+			pointer.CursorPointer.Add(gtx.Ops)
+		}
 		white := token.NewMatColorFromHexRGB(0xffffff)
 		icon, col := iconReacted, white
 		if story.Liked {

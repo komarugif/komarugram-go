@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -118,14 +120,58 @@ func checkNotRunning(profile string) error {
 // protocol.
 type cdp struct {
 	rpc *rpc
+	// bridge is what the page's messages and navigations go to. It is set
+	// before the connection is read from.
+	bridge *Bridge
 	// browserWS is the endpoint of the browser itself, the only one that
 	// will shut the browser down cleanly on request.
 	browserWS string
+
+	// The frames of the page and their execution contexts are what events
+	// are told to have come from, and what answers are sent to. A
+	// cross-origin frame of the page runs in a process of its own, on a
+	// session of its own: its contexts belong to that session.
+	mu sync.Mutex
+	// frames maps a frame id to where it was last opened, and top is the
+	// page's main frame.
+	frames map[string]string
+	top    string
+	// contexts maps what an Event's Frame is — the session a context
+	// belongs to and the context's id — to the frame and origin the
+	// browser told of it.
+	contexts map[string]cdpContext
+	// own is the page's own target id, which a popup names as its opener.
+	// A page's own target and the frames of its page are what a popup
+	// opened by it names; popups of the window's own are what the client
+	// is asked about, by the URL the target tells, and closed.
+	own string
+	// popups are the targets already asked of, and sessions the session
+	// each attached target was given, a popup closed on its own.
+	popups   map[string]bool
+	sessions map[string]string
+	// embed, when set, is told of every page the main frame opens and what
+	// the history then allows: the driver of a site embedded in a window
+	// of the client's own (embed_x11.go). A Mini App's window has none.
+	embed func(EmbedState)
+}
+
+// cdpContext is one execution context of the page: what an Event's Frame
+// names and where to evaluate in.
+type cdpContext struct {
+	session string
+	id      int64
+	frame   string
+	origin  string
+}
+
+// contextKey names a context by its session and id: an Event's Frame.
+func contextKey(session string, id int64) string {
+	return session + "/" + strconv.FormatInt(id, 10)
 }
 
 // connectCDP waits for the debugging endpoint and attaches to the page, and
-// installs both halves of the bridge and opens url when telegram is set.
-func connectCDP(ctx context.Context, b *Bridge, url string, telegram bool) (protocol, error) {
+// installs both halves of the bridge and opens url when transport is set.
+func connectCDP(ctx context.Context, b *Bridge, url string, transport bool) (protocol, error) {
 	port, err := waitForPort(ctx, b, filepath.Join(b.profile, "DevToolsActivePort"), func(data []byte) (string, bool) {
 		port, _, ok := strings.Cut(string(data), "\n")
 		return port, ok
@@ -137,19 +183,11 @@ func connectCDP(ctx context.Context, b *Bridge, url string, telegram bool) (prot
 	if err != nil {
 		return nil, err
 	}
-	p := &cdp{}
+	p := &cdp{bridge: b, frames: map[string]string{}, contexts: map[string]cdpContext{}, popups: map[string]bool{}, sessions: map[string]string{}}
+	// The endpoint's own path names the page's target.
+	_, p.own, _ = strings.Cut(target, "/devtools/page/")
 	p.browserWS, _ = browserTarget(ctx, port)
-	p.rpc, err = dialRPC(ctx, target, false, func(method string, params json.RawMessage) {
-		if method == "Runtime.bindingCalled" {
-			var call struct {
-				Name    string `json:"name"`
-				Payload string `json:"payload"`
-			}
-			if json.Unmarshal(params, &call) == nil && call.Name == bindingName {
-				b.message(call.Payload)
-			}
-		}
-	})
+	p.rpc, err = dialRPC(ctx, target, false, p.event)
 	if err != nil {
 		return nil, fmt.Errorf("attach to page: %w", err)
 	}
@@ -159,11 +197,25 @@ func connectCDP(ctx context.Context, b *Bridge, url string, telegram bool) (prot
 		method string
 		params map[string]any
 	}
-	steps := []step{{"Runtime.enable", nil}, {"Page.enable", nil}}
-	if telegram {
+	steps := []step{{"Runtime.enable", nil}, {"Page.enable", nil},
+		// The targets of the browser are watched for a popup the page
+		// asks for, as window.open builds one: the client is asked of
+		// its URL and the popup closed, as the WebView of Windows does
+		// of every new window the page asks for.
+		{"Target.setDiscoverTargets", map[string]any{"discover": true}},
+	}
+	if transport {
+		// A frame of the page in a process of its own is told of the
+		// binding and the shim on a session of its own, as it is
+		// attached: it waits where it started for the page to be told,
+		// so no script of it runs without the shim. The window's own
+		// popups are attached too, and also set running.
 		steps = append(steps,
 			step{"Runtime.addBinding", map[string]any{"name": bindingName}},
 			step{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": shim}},
+			step{"Target.setAutoAttach", map[string]any{
+				"autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true,
+			}},
 			step{"Page.navigate", map[string]any{"url": url}},
 		)
 	}
@@ -174,6 +226,246 @@ func connectCDP(ctx context.Context, b *Bridge, url string, telegram bool) (prot
 		}
 	}
 	return p, nil
+}
+
+// event takes what the page and its frames tell, on the reading goroutine:
+// where they are, and what the page's own script sends. Commands must not be
+// waited for here — the answers come on this same goroutine.
+func (p *cdp) event(session, method string, params json.RawMessage) {
+	switch method {
+	case "Runtime.bindingCalled":
+		var call struct {
+			Name               string `json:"name"`
+			Payload            string `json:"payload"`
+			ExecutionContextID int64  `json:"executionContextId"`
+		}
+		if json.Unmarshal(params, &call) != nil || call.Name != bindingName {
+			return
+		}
+		key := contextKey(session, call.ExecutionContextID)
+		p.mu.Lock()
+		c := p.contexts[key]
+		p.mu.Unlock()
+		// An unknown context is one the page has already left, told of
+		// by no event; its message is answered nowhere.
+		if c.frame == "" && c.origin == "" {
+			return
+		}
+		p.bridge.message(call.Payload, key, c.origin)
+	case "Runtime.executionContextCreated":
+		var created struct {
+			Context struct {
+				ID     int64  `json:"id"`
+				Origin string `json:"origin"`
+				Aux    struct {
+					FrameID string `json:"frameId"`
+				} `json:"auxData"`
+			} `json:"context"`
+		}
+		if json.Unmarshal(params, &created) != nil {
+			return
+		}
+		if created.Context.Aux.FrameID == "" {
+			return
+		}
+		p.mu.Lock()
+		p.contexts[contextKey(session, created.Context.ID)] = cdpContext{
+			session: session, id: created.Context.ID,
+			frame: created.Context.Aux.FrameID, origin: created.Context.Origin,
+		}
+		p.mu.Unlock()
+	case "Runtime.executionContextDestroyed":
+		var destroyed struct {
+			ExecutionContextID int64 `json:"executionContextId"`
+		}
+		if json.Unmarshal(params, &destroyed) != nil {
+			return
+		}
+		p.mu.Lock()
+		delete(p.contexts, contextKey(session, destroyed.ExecutionContextID))
+		p.mu.Unlock()
+	case "Runtime.executionContextsCleared":
+		p.mu.Lock()
+		for key, c := range p.contexts {
+			if c.session == session {
+				delete(p.contexts, key)
+			}
+		}
+		p.mu.Unlock()
+	case "Page.frameNavigated":
+		var navigated struct {
+			Frame struct {
+				ID     string `json:"id"`
+				Parent string `json:"parentId"`
+				URL    string `json:"url"`
+			} `json:"frame"`
+		}
+		if json.Unmarshal(params, &navigated) != nil {
+			return
+		}
+		p.mu.Lock()
+		p.frames[navigated.Frame.ID] = navigated.Frame.URL
+		if session == "" && navigated.Frame.Parent == "" {
+			p.top = navigated.Frame.ID
+		}
+		top := p.top == navigated.Frame.ID
+		p.mu.Unlock()
+		if top && p.bridge != nil {
+			p.bridge.navigated(navigated.Frame.URL)
+		}
+		if top {
+			p.mu.Lock()
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				// The history takes a moment to settle behind a
+				// navigation, and cannot be asked on this goroutine: the
+				// answer comes on it. The URL is handed along for what
+				// the history says of it yet.
+				go p.tellEmbed(navigated.Frame.URL)
+			}
+		}
+	case "Target.attachedToTarget":
+		var attached struct {
+			SessionID  string `json:"sessionId"`
+			Waiting    bool   `json:"waitingForDebugger"`
+			TargetInfo struct {
+				TargetID string `json:"targetId"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(params, &attached) != nil {
+			return
+		}
+		p.mu.Lock()
+		if attached.TargetInfo.TargetID != "" {
+			p.sessions[attached.TargetInfo.TargetID] = attached.SessionID
+		}
+		p.mu.Unlock()
+		p.attach(attached.SessionID, attached.Waiting)
+	case "Target.detachedFromTarget":
+		var detached struct {
+			SessionID string `json:"sessionId"`
+			TargetID  string `json:"targetId"`
+		}
+		if json.Unmarshal(params, &detached) != nil {
+			return
+		}
+		p.mu.Lock()
+		delete(p.sessions, detached.TargetID)
+		for key, c := range p.contexts {
+			if c.session == detached.SessionID {
+				delete(p.contexts, key)
+			}
+		}
+		p.mu.Unlock()
+	case "Target.targetCreated", "Target.targetInfoChanged":
+		var info struct {
+			TargetInfo struct {
+				TargetID      string `json:"targetId"`
+				Type          string `json:"type"`
+				URL           string `json:"url"`
+				OpenerID      string `json:"openerId"`
+				OpenerFrameID string `json:"openerFrameId"`
+			} `json:"targetInfo"`
+		}
+		if json.Unmarshal(params, &info) != nil {
+			return
+		}
+		t := info.TargetInfo
+		if t.Type != "page" || t.OpenerID == "" || t.URL == "" {
+			return
+		}
+		p.mu.Lock()
+		// The opener is the page itself, or a frame of it: a popup of
+		// the window's own page, not a window the user or the browser
+		// opened beside it.
+		ours := t.OpenerID == p.own
+		if !ours {
+			_, ours = p.frames[t.OpenerFrameID]
+		}
+		first := !p.popups[t.TargetID]
+		if first {
+			p.popups[t.TargetID] = true
+		}
+		p.mu.Unlock()
+		if !ours || !first {
+			return
+		}
+		if t.URL != "about:blank" {
+			p.bridge.windowAsk(t.URL)
+		}
+		go p.closeTarget(t.TargetID)
+	case "Target.targetDestroyed":
+		var destroyed struct {
+			TargetID string `json:"targetId"`
+		}
+		if json.Unmarshal(params, &destroyed) != nil {
+			return
+		}
+		p.mu.Lock()
+		delete(p.popups, destroyed.TargetID)
+		p.mu.Unlock()
+	}
+}
+
+// attach tells a frame of the page in a process of its own — or a popup of
+// the window — of the binding and the shim, on the session it was given, and
+// sets it running: it waits where it started until then. Waiting for the
+// answers here would deadlock the connection's reading, so this runs in a
+// goroutine of its own; a frame's scripts wait meanwhile.
+func (p *cdp) attach(session string, waiting bool) {
+	go func() {
+		type command struct {
+			method string
+			params map[string]any
+		}
+		commands := []command{
+			{"Runtime.enable", nil},
+			{"Runtime.addBinding", map[string]any{"name": bindingName}},
+			{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": shim}},
+		}
+		if waiting {
+			commands = append(commands, command{"Runtime.run", nil})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		// A target that went away before this — the frame left with the
+		// page — fails the commands; that race is the page's own doing,
+		// not the bridge's, so the failure is left unreported.
+		for _, c := range commands {
+			_, _ = p.rpc.callIn(ctx, session, c.method, c.params)
+		}
+	}()
+}
+
+// closeTarget closes a popup the page asked to have opened. Which session
+// takes the command differs by browser: the popup's own, when it was
+// attached; the page's; and some take it on the browser's own endpoint
+// alone — each is tried until one closes it. On a goroutine of its own:
+// the connection's reading loop must not wait for the answer.
+func (p *cdp) closeTarget(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p.mu.Lock()
+	session := p.sessions[id]
+	p.mu.Unlock()
+	if session != "" {
+		if _, err := p.rpc.callIn(ctx, session, "Target.closeTarget", map[string]any{"targetId": id}); err == nil {
+			return
+		}
+	}
+	if _, err := p.rpc.call(ctx, "Target.closeTarget", map[string]any{"targetId": id}); err == nil {
+		return
+	}
+	if p.browserWS == "" {
+		return
+	}
+	conn, err := dialRPC(ctx, p.browserWS, false, nil)
+	if err != nil {
+		return
+	}
+	defer conn.close()
+	_ = conn.send(ctx, "Target.closeTarget", map[string]any{"targetId": id})
 }
 
 func (p *cdp) eval(ctx context.Context, expression string, value bool) (string, error) {
@@ -196,6 +488,167 @@ func (p *cdp) eval(ctx context.Context, expression string, value bool) (string, 
 	}
 	text, _ := wrapper.Result.Value.(string)
 	return text, nil
+}
+
+func (p *cdp) evalIn(ctx context.Context, frame, expression string) error {
+	p.mu.Lock()
+	c := p.contexts[frame]
+	p.mu.Unlock()
+	if c.session == "" && c.id == 0 {
+		return fmt.Errorf("the frame that asked is gone")
+	}
+	_, err := p.rpc.callIn(ctx, c.session, "Runtime.evaluate", map[string]any{
+		"expression": expression, "contextId": c.id,
+	})
+	return err
+}
+
+func (p *cdp) frameOrigin(frame string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.contexts[frame]
+	return c.origin, ok
+}
+
+func (p *cdp) pageOrigin() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.top == "" {
+		return ""
+	}
+	return originOf(p.frames[p.top])
+}
+
+func (p *cdp) navigate(ctx context.Context, url string) error {
+	_, err := p.rpc.call(ctx, "Page.navigate", map[string]any{"url": url})
+	return err
+}
+
+// navigationHistory is the history of the page as the browser tells it: the
+// entries it holds, and which one the page is on. An entry's id is what asks
+// to go to it, which is not the place it holds in the history.
+type navigationHistory struct {
+	entries []navigationEntry
+	current int
+}
+
+// navigationEntry is one page the history holds.
+type navigationEntry struct {
+	id  int
+	url string
+}
+
+// history reads the page's history, for a site embedded in a window of the
+// client's own: where the page is and what moving in it then allows.
+func (p *cdp) history(ctx context.Context) (navigationHistory, error) {
+	result, err := p.rpc.call(ctx, "Page.getNavigationHistory", nil)
+	if err != nil {
+		return navigationHistory{}, err
+	}
+	var read struct {
+		CurrentIndex int `json:"currentIndex"`
+		Entries      []struct {
+			ID  int    `json:"id"`
+			URL string `json:"url"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(result, &read); err != nil {
+		return navigationHistory{}, err
+	}
+	if read.CurrentIndex < 0 || read.CurrentIndex >= len(read.Entries) {
+		return navigationHistory{}, fmt.Errorf("the browser told of no history")
+	}
+	history := navigationHistory{entries: make([]navigationEntry, len(read.Entries)), current: read.CurrentIndex}
+	for i, entry := range read.Entries {
+		history.entries[i] = navigationEntry{id: entry.ID, url: entry.URL}
+	}
+	return history, nil
+}
+
+// state is where the embedded site's page is, and what its history
+// allows: what the panel's controls are drawn by.
+func (p *cdp) state(ctx context.Context) (EmbedState, error) {
+	history, err := p.history(ctx)
+	if err != nil {
+		return EmbedState{}, err
+	}
+	return history.state(), nil
+}
+
+// state is where the page is, and what its history allows.
+func (h navigationHistory) state() EmbedState {
+	entry := h.entries[h.current]
+	return EmbedState{
+		URL:        entry.url,
+		CanBack:    h.current > 0,
+		CanForward: h.current < len(h.entries)-1,
+	}
+}
+
+// goBack and goForward move the embedded site's page one entry in its
+// history, and reload loads the page it is on again.
+func (p *cdp) goBack(ctx context.Context) error    { return p.traverse(ctx, -1) }
+func (p *cdp) goForward(ctx context.Context) error { return p.traverse(ctx, 1) }
+
+// traverse goes delta entries in the history, to the entry that many steps
+// from the one the page is on. Where there is no entry to go to, the page
+// stays: the control that asked was drawn off what the history allowed.
+func (p *cdp) traverse(ctx context.Context, delta int) error {
+	history, err := p.history(ctx)
+	if err != nil {
+		return err
+	}
+	index := history.current + delta
+	if index < 0 || index >= len(history.entries) {
+		return nil
+	}
+	_, err = p.rpc.call(ctx, "Page.navigateToHistoryEntry", map[string]any{"entryId": history.entries[index].id})
+	return err
+}
+
+func (p *cdp) reload(ctx context.Context) error {
+	_, err := p.rpc.call(ctx, "Page.reload", nil)
+	return err
+}
+
+// setEmbed tells the protocol who to tell of the embedded site's page, on a
+// goroutine of whoever it calls from.
+func (p *cdp) setEmbed(notify func(EmbedState)) {
+	p.mu.Lock()
+	p.embed = notify
+	p.mu.Unlock()
+}
+
+// tellEmbed tells of where the embedded site's page is and what its history
+// allows, on a goroutine of its own: the history is asked of the browser,
+// whose answers come on the connection's reading goroutine, which must not
+// wait for them. url is the navigation the history is to tell of: it settles
+// behind the navigation, so it is asked again while it tells of the page
+// before.
+func (p *cdp) tellEmbed(url string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	for range 5 {
+		history, err := p.history(ctx)
+		if err != nil {
+			return
+		}
+		state := history.state()
+		if state.URL == url {
+			p.mu.Lock()
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				notify(state)
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 func (p *cdp) windowSize(ctx context.Context) (width, height int, err error) {

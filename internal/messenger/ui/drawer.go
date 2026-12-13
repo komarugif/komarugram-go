@@ -36,7 +36,7 @@ type drawer struct {
 	badges badgesLayout
 }
 
-// drawerKey identifies a row: a section, or the theme switch.
+// drawerKey identifies a section or the theme switch.
 type drawerKey struct {
 	section section
 	theme   bool
@@ -48,10 +48,15 @@ type drawerRow struct {
 
 // drawerEntry is a row as shown.
 type drawerEntry struct {
+	folder *model.Folder
 	key    drawerKey
 	icon   wdk.IconWidget
 	title  string
 	unread int
+}
+
+func (e drawerEntry) active(current section) bool {
+	return !e.key.theme && e.key.section == current.destination()
 }
 
 func newDrawer() *drawer {
@@ -90,25 +95,45 @@ func (d *drawer) close() {
 	}
 }
 
-func drawerEntries(folders []model.Folder, chats []model.Chat, dark bool, l localization.Catalog) []drawerEntry {
-	entries := []drawerEntry{{key: drawerKey{section: section{kind: sectionAll}}, icon: iconAllChats, title: l.T("nav.all"),
-		unread: unreadChats(chats, func(model.Chat) bool { return true })}}
-	for _, f := range folders {
-		entries = append(entries, drawerEntry{key: drawerKey{section: section{kind: sectionFolder, folder: f.ID}},
-			icon: folderIcon(f), title: f.Title, unread: unreadChats(chats, f.Contains)})
-	}
-	entries = append(entries,
-		drawerEntry{key: drawerKey{section: section{kind: sectionSearch}}, icon: iconSearch, title: l.T("nav.search")},
-		drawerEntry{key: drawerKey{section: section{kind: sectionProfile}}, icon: iconProfile, title: l.T("nav.profile")},
-		drawerEntry{key: drawerKey{section: section{kind: sectionSaved}}, icon: iconSaved, title: l.T("nav.saved")},
-		drawerEntry{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},
-		drawerEntry{key: drawerKey{section: section{kind: sectionSettings}}, icon: iconSettings, title: l.T("nav.settings")},
-	)
+// navigationSlots supplies the same catalog to both menus and their settings.
+// Its folder placeholder is expanded only when rendering a particular account,
+// and its Wallet entry only when the account is offered one (see App).
+func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
 	theme := drawerEntry{key: drawerKey{theme: true}, icon: iconDark, title: l.T("nav.theme_dark_full")}
 	if dark {
 		theme.icon, theme.title = iconLight, l.T("nav.theme_light_full")
 	}
-	return append(entries, theme)
+	return []drawerEntry{
+		{key: drawerKey{section: section{kind: sectionFolder}}, icon: iconFolder, title: l.T("folders.title")},
+		{key: drawerKey{section: section{kind: sectionSearch}}, icon: iconSearch, title: l.T("nav.search")},
+		{key: drawerKey{section: section{kind: sectionProfile}}, icon: iconProfile, title: l.T("nav.profile")},
+		{key: drawerKey{section: section{kind: sectionNews}}, icon: iconNews, title: l.T("nav.news")},
+		{key: drawerKey{section: section{kind: sectionSaved}}, icon: iconSaved, title: l.T("nav.saved")},
+		{key: drawerKey{section: section{kind: sectionMoney}}, icon: iconWallet, title: l.T("nav.wallet")},
+		{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},
+		{key: drawerKey{section: section{kind: sectionSettings}}, icon: iconSettings, title: l.T("nav.settings")},
+		theme,
+	}
+}
+
+func navigationEntries(slots []drawerEntry, folders []model.Folder, chats []model.Chat, archive bool, l localization.Catalog) []drawerEntry {
+	rows := make([]drawerEntry, 0, len(slots)+len(folders))
+	for _, slot := range slots {
+		if slot.key.section.kind != sectionFolder {
+			rows = append(rows, slot)
+			continue
+		}
+		for i := range folders {
+			f := folders[i]
+			item := navigationFolder(f, chats, archive, l)
+			row := drawerEntry{folder: &folders[i], key: drawerKey{section: folderSection(f.ID, false)}, icon: folderIcon(f), title: item.title, unread: item.unread}
+			if f.ID == 0 {
+				row.icon = iconAllChats
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
 }
 
 // Update returns what the user picked; the caller closes the drawer.
@@ -169,9 +194,8 @@ func (d *drawer) Layout(gtx layout.Context, entries []drawerEntry, current secti
 	offset(listGtx, image.Pt(0, headerHeight), func(gtx layout.Context) layout.Dimensions {
 		return d.list.Layout(gtx, len(entries), func(gtx layout.Context, i int) layout.Dimensions {
 			e := entries[i]
-			active := !e.key.theme && e.key.section == current
 			return layout.Inset{Left: 8, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return d.row(e.key).Layout(gtx, e, active)
+				return d.row(e.key).Layout(gtx, e, e.active(current))
 			})
 		})
 	})
@@ -188,7 +212,7 @@ func (r *drawerRow) Layout(gtx layout.Context, e drawerEntry, active bool) layou
 		content = sc.SecondaryContainer.OnColor
 		background = sc.SecondaryContainer.Color
 	}
-	style := surfaceStyle{radius: size.Y / 2, background: background, content: content}
+	style := surfaceStyle{radius: size.Y / 2, background: background, content: content, button: e.title, checkable: true, selected: active}
 	return r.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(16)
 		iconPx := gtx.Dp(24)
@@ -205,7 +229,7 @@ func (r *drawerRow) Layout(gtx layout.Context, e drawerEntry, active bool) layou
 		textGtx := gtx
 		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(right-textX, 0), size.Y)}
 		offset(textGtx, image.Pt(textX, (size.Y-gtx.Dp(20))/2), func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, e.title, token.TypestyleLabelLargeEmphasized, content, 1)
+			return folderTitleLabel(gtx, e.title, e.folder, token.TypestyleLabelLargeEmphasized, content)
 		})
 		return layout.Dimensions{Size: size}
 	})

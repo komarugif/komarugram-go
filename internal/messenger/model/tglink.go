@@ -21,6 +21,7 @@ const (
 	LinkEmoji
 	LinkInvite
 	LinkUser
+	LinkFolderInvite
 )
 
 // TelegramLink is a t.me or tg:// link the client opens itself, as
@@ -45,6 +46,9 @@ var reservedPaths = map[string]bool{"share": true, "proxy": true, "socks": true,
 // ParseTelegramLink reads raw as a link the client opens itself.
 func ParseTelegramLink(raw string) (TelegramLink, bool) {
 	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(raw), "tg:addlist?") {
+		raw = "tg://" + raw[len("tg:"):]
+	}
 	if !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
@@ -63,6 +67,10 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 			return setLink(LinkStickers, q.Get("set"))
 		case "addemoji":
 			return setLink(LinkEmoji, q.Get("set"))
+		case "addlist":
+			if u.User == nil && (u.Path == "" || u.Path == "/") {
+				return folderInviteLink(q.Get("slug"))
+			}
 		case "join":
 			return inviteLink(q.Get("invite"))
 		case "user":
@@ -94,6 +102,8 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 	switch first := parts[0]; {
 	case strings.HasPrefix(first, "+") && len(parts) == 1:
 		return inviteLink(first[1:])
+	case strings.EqualFold(first, "addlist") && len(parts) == 2 && u.User == nil:
+		return folderInviteLink(parts[1])
 	case first == "joinchat" && len(parts) == 2:
 		return inviteLink(parts[1])
 	case first == "addstickers" && len(parts) == 2:
@@ -116,6 +126,15 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 		return usernameLink(first, parts[2], "")
 	}
 	return TelegramLink{}, false
+}
+
+var folderSlug = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
+
+func folderInviteLink(slug string) (TelegramLink, bool) {
+	if !folderSlug.MatchString(slug) {
+		return TelegramLink{}, false
+	}
+	return TelegramLink{Kind: LinkFolderInvite, Hash: slug}, true
 }
 
 func usernameLink(name, post, start string) (TelegramLink, bool) {

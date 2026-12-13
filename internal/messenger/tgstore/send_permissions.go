@@ -189,10 +189,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	if c, ok := full.FullChat.(*tg.ChannelFull); ok {
 		s.history.mu.Lock()
 		p := s.history.peers[chat]
-		if count, ok := c.GetParticipantsCount(); ok {
-			p.Metadata.MembersKnown = true
-			p.Metadata.Members = count
-		}
+		p.Metadata.rememberCount(c.GetParticipantsCount())
 		p.Rights.DiscussionID = 0
 		if c.LinkedChatID != 0 {
 			p.Rights.DiscussionID = peerID(&tg.PeerChannel{ChannelID: c.LinkedChatID})

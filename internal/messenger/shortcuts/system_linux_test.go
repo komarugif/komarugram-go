@@ -9,6 +9,7 @@ import (
 	"gioui.org/io/key"
 	"github.com/godbus/dbus/v5"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -33,7 +34,10 @@ func TestKDEConflictProbeDoesNotActivateMissingService(t *testing.T) {
 	if err != nil {
 		t.Skip("dbus-daemon unavailable")
 	}
-	cmd := exec.Command(daemon, "--session", "--nofork", "--print-address=1")
+	// At an address of the test's: the session's configuration listens in
+	// the system's temporary directory, where the socket of a daemon killed
+	// stays.
+	cmd := exec.Command(daemon, "--session", "--nofork", "--print-address=1", "--address=unix:path="+filepath.Join(t.TempDir(), "bus"))
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

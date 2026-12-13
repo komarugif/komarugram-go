@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -58,8 +59,10 @@ type accountWindows struct {
 	options appwindow.Options
 	manager *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
-	proxies     *proxy.Store
-	peerBadges  *peerbadges.Registry
+	proxies    *proxy.Store
+	peerBadges *peerbadges.Registry
+	// favicons are the icons of the trusted sites the settings list.
+	favicons    *favicons.Store
 	security    *security.Manager
 	preferences *preferences.Store
 	miniapps    *miniappprefs.Settings
@@ -96,6 +99,8 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
+	// media are the desktop's media controls, nil where there are none.
+	media    *ui.MediaControls
 	quitting bool
 }
 
@@ -410,6 +415,12 @@ func (h *accountWindows) newSession() *accountSession {
 			h.updateProfile(id, s.store.Me(), s.window.Load())
 		}
 		s.invalidate()
+	}, func(s *accountSession) {
+		// The music window asks for the main window, to forward a song,
+		// save it, or collapse into its bar.
+		if id := s.accountID(); id != "" {
+			h.Open(id)
+		}
 	})
 	s.store.SetNotices(func(n model.MessageNotice) { h.notice(s, n) })
 	return s
@@ -586,6 +597,10 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			id := session.accountID()
 			if id != "" && h.security != nil && h.security.Enabled() && h.preferences.Global().LockOnClose {
 				session.locked.Store(true)
+				// Locked, the account shows nothing of itself: what
+				// plays goes on, and its window closes, as the window's
+				// own lock does.
+				session.music.CloseWindow()
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
@@ -601,9 +616,12 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			content := ui.New(w, session.store, ui.Services{
 				Preferences: h.preferences, MiniApps: h.miniapps, Accounts: h, Security: h.security, Proxies: h.proxies,
 				PeerBadges:     h.peerBadges,
+				Favicons:       h.favicons,
 				WindowLocked:   &session.locked,
 				CurrentAccount: session.accountID,
 				OpenWindow:     h.process.Open,
+				Music:          session.music,
+				MediaControls:  h.media,
 				OfferEmoji:     true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
@@ -970,6 +988,7 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 		return err
 	}
 	defer store.Disconnect()
+	store.SetLocalPremium(model.LocalPremium(h.preferences.LocalPremiumOf(a.ID)))
 	manager := store.Updates()
 	return h.manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
 		store.Attach(client)

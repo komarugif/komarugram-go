@@ -314,7 +314,7 @@ func (d *pollVotesDialog) voter(gtx layout.Context, p *chatPage, s *surface, v m
 		p.openSender(reactedSender(d.msg, model.Reacted{PeerID: v.ID, Name: v.Name}))
 		d.modal.Close()
 	}
-	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: v.Name}
 	return s.Layout(gtx, size, style, content)
 }
 

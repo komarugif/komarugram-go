@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,6 +45,7 @@ var firefoxPrefs = []struct {
 	// new.
 	{"browser.shell.checkDefaultBrowser", false},
 	{"browser.aboutwelcome.enabled", false},
+	{"zen.welcome-screen.seen", true},
 	{"browser.startup.homepage_override.mstone", "ignore"},
 	{"startup.homepage_welcome_url", "about:blank"},
 	{"startup.homepage_welcome_url.additional", ""},
@@ -222,41 +224,155 @@ func checkFirefoxNotRunning(profile string) error {
 // bidi is a page of Firefox, driven over WebDriver BiDi.
 type bidi struct {
 	rpc     *rpc
+	bridge  *Bridge
 	context string // the page's browsing context
 	window  string // the window it is in
+
+	// mu guards contexts: the URLs the browsing contexts of the page —
+	// the page and the frames it embeds — were last opened on. A context
+	// is what an Event's Frame names. popups are the contexts the page
+	// asked to have opened in a new window, as window.open builds one:
+	// the client is asked of the URL each starts on, and the popup is
+	// closed, as the WebView of Windows does of every new window.
+	mu       sync.Mutex
+	contexts map[string]string
+	popups   map[string]bool
+	// embed, when set, is told of every page the site moves to: the
+	// driver of a site embedded in a window of the client's own
+	// (embed_x11.go). A Mini App's window has none.
+	embed func(EmbedState)
+	// entries and at are the ledger of the embedded site's history: the
+	// addresses the page's top context was opened on, in order, and
+	// which one it is on. WebDriver BiDi has nowhere to ask the browser
+	// for its session history, so the ledger is kept of what happens.
+	entries []string
+	at      int
 }
 
 // connectBiDi waits for the BiDi endpoint, starts a session, installs the
-// shim when telegram is set, and opens url.
-func connectBiDi(ctx context.Context, b *Bridge, url string, telegram bool) (protocol, error) {
+// shim when transport is set, and opens url.
+func connectBiDi(ctx context.Context, b *Bridge, url string, transport bool) (protocol, error) {
 	port, err := waitForPort(ctx, b, filepath.Join(b.profile, bidiPortFile), readBiDiPort)
 	if err != nil {
 		return nil, err
 	}
-	p := &bidi{}
-	p.rpc, err = dialRPC(ctx, "ws://127.0.0.1:"+port+"/session", true, func(method string, params json.RawMessage) {
-		if method != "script.message" {
-			return
-		}
+	p := &bidi{bridge: b, contexts: map[string]string{}, popups: map[string]bool{}}
+	p.rpc, err = dialRPC(ctx, "ws://127.0.0.1:"+port+"/session", true, p.event)
+	if err != nil {
+		return nil, fmt.Errorf("connect to Firefox: %w", err)
+	}
+	b.watch(ctx, p.rpc)
+	if err := p.start(ctx, url, transport); err != nil {
+		p.close()
+		return nil, err
+	}
+	return p, nil
+}
+
+// event takes what the page and its frames tell, on the reading goroutine:
+// where they are, and what the page's own script sends. Commands must not be
+// waited for here — the answers come on this same goroutine.
+func (p *bidi) event(session, method string, params json.RawMessage) {
+	switch method {
+	case "script.message":
 		var message struct {
 			Channel string `json:"channel"`
 			Data    struct {
 				Value string `json:"value"`
 			} `json:"data"`
+			Source struct {
+				// Context is the browsing context the message
+				// came from, named so in a script message's
+				// source.
+				Context string `json:"context"`
+			} `json:"source"`
 		}
-		if json.Unmarshal(params, &message) == nil && message.Channel == channelName {
-			b.message(message.Data.Value)
+		if json.Unmarshal(params, &message) != nil || message.Channel != channelName {
+			return
 		}
-	})
-	if err != nil {
-		return nil, fmt.Errorf("connect to Firefox: %w", err)
+		frame := message.Source.Context
+		if frame == "" {
+			// A realm of no page, as a worker's; it has nothing of
+			// the transport to answer.
+			return
+		}
+		p.mu.Lock()
+		url := p.contexts[frame]
+		p.mu.Unlock()
+		p.bridge.message(message.Data.Value, frame, originOf(url))
+	case "browsingContext.contextCreated", "browsingContext.navigationStarted", "browsingContext.domContentLoaded", "browsingContext.load":
+		var context struct {
+			Context string `json:"context"`
+			URL     string `json:"url"`
+			// Parent tells a frame of the page; a top-level context
+			// has none. OriginalOpener is what a window the page
+			// asked for names the context that opened it.
+			Parent         *string `json:"parent"`
+			OriginalOpener *string `json:"originalOpener"`
+		}
+		if json.Unmarshal(params, &context) != nil || context.Context == "" {
+			return
+		}
+		p.mu.Lock()
+		popup := p.popups[context.Context]
+		// A window the page asked to have opened starts on about:blank
+		// and tells its URL as its navigation starts; a context of no
+		// page — as the new tab of the window it is opened in — is
+		// left alone.
+		if !popup && method == "browsingContext.contextCreated" &&
+			context.Parent == nil && context.OriginalOpener != nil && *context.OriginalOpener != "" &&
+			context.Context != p.context {
+			p.popups[context.Context] = true
+			popup = true
+		}
+		// The URL is asked of the client once, by the first one that is
+		// a page's own rather than the blank the window starts on, and
+		// the popup is closed with it.
+		if popup && context.URL != "" && context.URL != "about:blank" {
+			delete(p.popups, context.Context)
+		} else if context.URL != "" {
+			p.contexts[context.Context] = context.URL
+		}
+		top := context.Context == p.context
+		p.mu.Unlock()
+		if popup {
+			if context.URL != "" && context.URL != "about:blank" {
+				p.popupAsk(context.Context, context.URL)
+			}
+			return
+		}
+		// Where the page's main frame started to move is what the client
+		// catches a login link by, the sooner the better: the page it
+		// moved from has not loaded the link's own page yet.
+		if top && method == "browsingContext.navigationStarted" && context.URL != "" {
+			p.bridge.navigated(context.URL)
+		}
+		// A page the embedded site has finished opening on is taken
+		// into the ledger, and told of: the state is asked of the
+		// browser, whose answers come on this goroutine, so on one of
+		// its own.
+		if top && (method == "browsingContext.domContentLoaded" || method == "browsingContext.load") && context.URL != "" {
+			p.mu.Lock()
+			p.visit(context.URL)
+			notify := p.embed
+			p.mu.Unlock()
+			if notify != nil {
+				go p.tellEmbed()
+			}
+		}
 	}
-	b.watch(ctx, p.rpc)
-	if err := p.start(ctx, url, telegram); err != nil {
-		p.close()
-		return nil, err
-	}
-	return p, nil
+}
+
+// popupAsk tells the client of the URL a popup the page asked to have
+// opened starts on, and closes the popup, on a goroutine of its own: the
+// connection's reading loop must not wait for the answer.
+func (p *bidi) popupAsk(id, url string) {
+	p.bridge.windowAsk(url)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, _ = p.rpc.call(ctx, "browsingContext.close", map[string]any{"context": id})
+	}()
 }
 
 // sessionTimeout is how long Firefox has to answer session.new, which it does
@@ -264,7 +380,7 @@ func connectBiDi(ctx context.Context, b *Bridge, url string, telegram bool) (pro
 // machine on Haiku.
 const sessionTimeout = 40 * time.Second
 
-func (p *bidi) start(ctx context.Context, url string, telegram bool) error {
+func (p *bidi) start(ctx context.Context, url string, transport bool) error {
 	// A session over BiDi alone dismisses no dialog of the page's: the
 	// Mini App's alert and confirm stay for the user to answer.
 	session, err := p.rpc.callWithin(ctx, sessionTimeout, "session.new", map[string]any{
@@ -281,7 +397,18 @@ func (p *bidi) start(ctx context.Context, url string, telegram bool) error {
 		return err
 	}
 	if _, err := p.rpc.call(ctx, "session.subscribe", map[string]any{
-		"events": []string{"script.message"},
+		"events": []string{
+			"script.message",
+			// The browsing contexts tell where the page and the frames
+			// it embeds are, which the events of the page's own script
+			// are told to have come from. A navigation starts before
+			// any script of the page's own runs, so its URL is where
+			// the page's first messages are told to have come from.
+			"browsingContext.contextCreated",
+			"browsingContext.navigationStarted",
+			"browsingContext.domContentLoaded",
+			"browsingContext.load",
+		},
 	}); err != nil {
 		return err
 	}
@@ -293,6 +420,7 @@ func (p *bidi) start(ctx context.Context, url string, telegram bool) error {
 		Contexts []struct {
 			Context      string `json:"context"`
 			ClientWindow string `json:"clientWindow"`
+			URL          string `json:"url"`
 		} `json:"contexts"`
 	}
 	if err := json.Unmarshal(result, &tree); err != nil {
@@ -302,7 +430,8 @@ func (p *bidi) start(ctx context.Context, url string, telegram bool) error {
 		return fmt.Errorf("Firefox opened no page")
 	}
 	p.context, p.window = tree.Contexts[0].Context, tree.Contexts[0].ClientWindow
-	if telegram {
+	p.contexts[p.context] = tree.Contexts[0].URL
+	if transport {
 		if _, err := p.rpc.call(ctx, "script.addPreloadScript", map[string]any{
 			"functionDeclaration": bidiShim,
 			"arguments": []any{map[string]any{
@@ -362,6 +491,177 @@ func (p *bidi) eval(ctx context.Context, expression string, value bool) (string,
 	}
 	text, _ := evaluated.Result.Value.(string)
 	return text, nil
+}
+
+func (p *bidi) evalIn(ctx context.Context, frame, expression string) error {
+	_, err := p.rpc.call(ctx, "script.evaluate", map[string]any{
+		"expression":      expression,
+		"target":          map[string]any{"context": frame},
+		"awaitPromise":    false,
+		"resultOwnership": "none",
+	})
+	return err
+}
+
+func (p *bidi) frameOrigin(frame string) (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	url, ok := p.contexts[frame]
+	return originOf(url), ok && originOf(url) != ""
+}
+
+func (p *bidi) pageOrigin() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return originOf(p.contexts[p.context])
+}
+
+func (p *bidi) navigate(ctx context.Context, url string) error {
+	_, err := p.rpc.call(ctx, "browsingContext.navigate", map[string]any{
+		"context": p.context,
+		"url":     url,
+		"wait":    "none",
+	})
+	return err
+}
+
+// goBack, goForward and reload drive the page of the embedded site, as
+// the panel's controls ask them. A traversal beyond the history's ends
+// does nothing, as a browser's own back and forward do.
+func (p *bidi) goBack(ctx context.Context) error    { return p.traverse(ctx, -1) }
+func (p *bidi) goForward(ctx context.Context) error { return p.traverse(ctx, 1) }
+
+func (p *bidi) traverse(ctx context.Context, delta int) error {
+	_, err := p.rpc.call(ctx, "browsingContext.traverseHistory", map[string]any{
+		"context": p.context,
+		"delta":   delta,
+	})
+	return err
+}
+
+func (p *bidi) reload(ctx context.Context) error {
+	_, err := p.rpc.call(ctx, "browsingContext.reload", map[string]any{
+		"context": p.context,
+	})
+	return err
+}
+
+// setEmbed tells the protocol who to tell of the embedded site's page.
+func (p *bidi) setEmbed(notify func(EmbedState)) {
+	p.mu.Lock()
+	p.embed = notify
+	p.mu.Unlock()
+}
+
+// tellEmbed tells of where the embedded site's page is, and what its
+// history allows, on a goroutine of its own: the state is asked of the
+// browser, whose answers come on the connection's reading goroutine,
+// which must not wait for them.
+func (p *bidi) tellEmbed() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	state, err := p.state(ctx)
+	if err != nil {
+		return
+	}
+	p.mu.Lock()
+	notify := p.embed
+	p.mu.Unlock()
+	if notify != nil {
+		notify(state)
+	}
+}
+
+// state is where the embedded site's page is, and what its history
+// allows. The address is the browser's own word, taken also into the
+// ledger, which is what the history allows is told by as well: the
+// page's own history.length counts the blank the window starts on —
+// no page to go to — so it is the ledger's count that says whether
+// anything is to go forward to, not the page's.
+func (p *bidi) state(ctx context.Context) (EmbedState, error) {
+	result, err := p.rpc.call(ctx, "browsingContext.getTree", map[string]any{"maxDepth": 0})
+	if err != nil {
+		return EmbedState{}, err
+	}
+	var tree struct {
+		Contexts []struct {
+			Context string `json:"context"`
+			URL     string `json:"url"`
+		} `json:"contexts"`
+	}
+	if err := json.Unmarshal(result, &tree); err != nil {
+		return EmbedState{}, err
+	}
+	var url string
+	for _, context := range tree.Contexts {
+		if context.Context == p.context {
+			url = context.URL
+			break
+		}
+	}
+	if url == "" {
+		return EmbedState{}, fmt.Errorf("Firefox did not tell where the page is")
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.visit(url)
+	return EmbedState{URL: url, CanBack: p.at > 0, CanForward: p.at < len(p.entries)-1}, nil
+}
+
+// visit takes the page's having been opened on url into the ledger. An
+// address the ledger holds beside the one it is on is a move in the
+// history — a traversal — and one it does not is another page, which
+// drops whatever the history held to go forward to. A page told of the
+// ledger's own reading is right in every browsing a page does itself;
+// a SPA that pushes addresses without a document can leave it behind,
+// and a traversal the ledger did not see does nothing, as a browser's
+// own would.
+//
+// It runs with p.mu held.
+func (p *bidi) visit(url string) {
+	// The blank the window starts on is no page to go back to: the page
+	// the panel opens takes its place.
+	if url == "" || url == "about:blank" {
+		return
+	}
+	switch {
+	case len(p.entries) == 0:
+		p.entries = []string{url}
+		p.at = 0
+	case p.entries[p.at] == url:
+		// The page it is on: a reload, or the same document.
+	case p.at+1 < len(p.entries) && p.entries[p.at+1] == url:
+		p.at++
+	case p.at > 0 && p.entries[p.at-1] == url:
+		p.at--
+	default:
+		p.entries = append(p.entries[:p.at+1], url)
+		p.at++
+	}
+}
+
+// length is how many entries the page's history holds, as the page
+// itself knows.
+func (p *bidi) length(ctx context.Context) (int, bool) {
+	result, err := p.rpc.call(ctx, "script.evaluate", map[string]any{
+		"expression":      "history.length",
+		"target":          map[string]any{"context": p.context},
+		"awaitPromise":    false,
+		"resultOwnership": "none",
+	})
+	if err != nil {
+		return 0, false
+	}
+	var evaluated struct {
+		Result struct {
+			Value any `json:"value"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(result, &evaluated) != nil {
+		return 0, false
+	}
+	count, ok := evaluated.Result.Value.(float64)
+	return int(count), ok
 }
 
 func (p *bidi) windowSize(ctx context.Context) (width, height int, err error) {

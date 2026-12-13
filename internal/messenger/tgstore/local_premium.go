@@ -65,12 +65,19 @@ func (s *Store) resolveOutgoingSticker(ctx context.Context, e *outgoingEntry) er
 // SetLocalPremium implements model.LocalPremiumStore. It is told again with
 // every focus of a window; only a change does anything.
 func (s *Store) SetLocalPremium(parts model.LocalPremium) {
+	// Folder tags are entirely local to the chat list and preferences.
+	parts.FolderTags = false
 	was := s.local()
 	first := s.localPremium.Load() == nil
 	if was == parts && !first {
 		return
 	}
 	s.localPremium.Store(&parts)
+	// The incoming-message rule needs no resync of pins or storage.
+	was.ArchiveMute, was.ArchiveMuteEnabled = parts.ArchiveMute, parts.ArchiveMuteEnabled
+	if !first && was == parts {
+		return
+	}
 	// The first time too: the dialogs kept may have been shown otherwise.
 	if was.Media != parts.Media || first {
 		s.localMediaChanged(parts.Media)

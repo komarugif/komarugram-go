@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gotd/td/session"
@@ -434,26 +435,30 @@ func TestEarlyPhoneEndsWithItsContext(t *testing.T) {
 // connection is made gets the links of the sign-in, and that it is over
 // when the sign-in ends it: the next question is not asked beside it.
 func TestEarlyQRShowsTheLinks(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	p := &script{qrs: []qrStep{{links: 2}}}
-	early := askEarly(ctx, p)
-	qrCtx, stop := context.WithCancel(ctx)
-	more := make(chan string)
-	done := make(chan error, 1)
-	go func() { done <- early.QR(qrCtx, "tg://login?token=a", more) }()
-	more <- "tg://login?token=b"
-	stop()
-	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("QR: %v, want canceled", err)
-	}
-	want := []string{"qr", "qr over"}
-	if fmt.Sprint(p.events) != fmt.Sprint(want) {
-		t.Errorf("events %v, want %v", p.events, want)
-	}
-	if fmt.Sprint(p.links) != "[tg://login?token=a tg://login?token=b]" {
-		t.Errorf("links shown %v", p.links)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		p := &script{qrs: []qrStep{{links: 2}}}
+		early := askEarly(ctx, p)
+		qrCtx, stop := context.WithCancel(ctx)
+		more := make(chan string)
+		done := make(chan error, 1)
+		go func() { done <- early.QR(qrCtx, "tg://login?token=a", more) }()
+		more <- "tg://login?token=b"
+		// The relay has received the link, but it may still be forwarding it.
+		synctest.Wait()
+		stop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Fatalf("QR: %v, want canceled", err)
+		}
+		want := []string{"qr", "qr over"}
+		if fmt.Sprint(p.events) != fmt.Sprint(want) {
+			t.Errorf("events %v, want %v", p.events, want)
+		}
+		if fmt.Sprint(p.links) != "[tg://login?token=a tg://login?token=b]" {
+			t.Errorf("links shown %v", p.links)
+		}
+	})
 }
 
 func TestSignInQR(t *testing.T) {

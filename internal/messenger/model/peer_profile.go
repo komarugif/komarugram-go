@@ -4,14 +4,19 @@ package model
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
 // PeerProfile is what a chat's info shows over what Chat has, as Telegram
 // Desktop's profile: its cover, its usernames and a user's channel.
 type PeerProfile struct {
-	// Usernames are the chat's active usernames, in Telegram's order.
+	// Usernames are the chat's usernames, the active ones in Telegram's
+	// order first, the inactive ones after them; the inactive are seen only
+	// by whoever may change them, as the order of links to put right.
 	Usernames []Username
+	// ManageUsernames is set for the account itself and channels it owns.
+	ManageUsernames bool
 	// Cover is the background behind the avatar and the name.
 	Cover ProfileCover
 	// Gifts are the unique gifts pinned to the top of the profile, at most
@@ -24,6 +29,10 @@ type PeerProfile struct {
 	// supergroup's description: plain text, whose links and mentions
 	// PlainEntities finds.
 	About string
+	// WalletCard is the wallet card Telegram publishes on a user's
+	// profile, as wallet.card tells: the balance the pill under the
+	// status shows, the address the card does. Nil without one.
+	WalletCard *WalletCard
 	// Phone is a user's phone number, its digits, where they let the
 	// account see it; empty otherwise.
 	Phone string
@@ -32,10 +41,21 @@ type PeerProfile struct {
 	// with no dialog, which no update reaches.
 	Badges      Badges
 	BadgesKnown bool
+	// Music is the song a user put on the profile, the first of their
+	// playlist (SharedSavedMusic): a message of kind MessageMusic, as
+	// SharedCollection's; nil for none.
+	Music *Message
 }
 
 // MaxCoverGifts is how many pinned gifts the cover shows around the avatar.
 const MaxCoverGifts = 6
+
+// WalletCard is a user's wallet card, as Telegram publishes it on their
+// profile: its balance is in nanograms.
+type WalletCard struct {
+	Address string
+	Balance uint64
+}
 
 // Username is one of a chat's usernames, without "@".
 type Username struct {
@@ -43,6 +63,9 @@ type Username struct {
 	// Collectible is set for a username bought on Fragment, which the
 	// owner cannot edit: CollectibleUsername tells about it.
 	Collectible bool
+	// Active is set for a username the chat is shown by now: one that is
+	// not is a collectible the owner has not activated yet.
+	Active bool
 }
 
 // ProfileCover is the background of a profile: the backdrop of the unique
@@ -88,6 +111,25 @@ type CollectibleUsername struct {
 	URL string
 }
 
+// ErrUsernamesTooMany is Telegram's refusal to activate another username:
+// MaxActiveUsernames is the most a chat may have active.
+var ErrUsernamesTooMany = errors.New("profile: too many usernames are active")
+
+// MaxActiveUsernames is how many usernames a chat may have active at once.
+const MaxActiveUsernames = 10
+
+// ChatUsernameManager changes the usernames of a chat whose info the
+// account may edit, as Telegram Desktop's Links order does: Fragment's
+// collectible usernames are the chat's links once they are activated.
+type ChatUsernameManager interface {
+	// ToggleChatUsername makes username of chat active or not, as
+	// channels.toggleUsername does.
+	ToggleChatUsername(ctx context.Context, chat int64, username string, active bool) error
+	// ReorderChatUsernames puts chat's active usernames in the order
+	// given, as channels.reorderUsernames does.
+	ReorderChatUsernames(ctx context.Context, chat int64, order []string) error
+}
+
 // PeerProfileSource tells the profiles of chats.
 type PeerProfileSource interface {
 	// PeerProfile is the profile of chat; offline, the one known last.
@@ -97,4 +139,20 @@ type PeerProfileSource interface {
 	CachedPeerProfile(chat int64) (PeerProfile, bool)
 	// CollectibleUsername tells how the collectible username was bought.
 	CollectibleUsername(ctx context.Context, username string) (CollectibleUsername, error)
+}
+
+// SavedMusicStore puts songs on the account's profile, its playlist
+// (SharedSavedMusic), as Telegram Desktop's Save to... Profile does.
+type SavedMusicStore interface {
+	// SavedMusic reports whether the song m shows is on the profile, as
+	// the store last knew it: false while it does not know yet.
+	SavedMusic(m Message) bool
+	// SaveMusic puts the song m shows first on the profile's playlist,
+	// the profile's song then.
+	SaveMusic(ctx context.Context, m Message) error
+	// RemoveMusic takes the song m shows off the profile.
+	RemoveMusic(ctx context.Context, m Message) error
+	// MoveMusic puts the song m, of the profile's playlist, after the song
+	// after, of it too; first for nil.
+	MoveMusic(ctx context.Context, m Message, after *Message) error
 }

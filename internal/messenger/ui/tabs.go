@@ -29,6 +29,7 @@ const (
 // active.
 type tabRow struct {
 	disabled  func(int) bool
+	titles    []string
 	tabs      []surface
 	colors    []wdk.ColorTween
 	indicator wdk.FloatTween
@@ -69,6 +70,8 @@ func (r *tabRow) Switch(from, to int) {
 
 // Layout draws the tabs titled labels in the exact size of the constraints.
 func (r *tabRow) Layout(gtx layout.Context, labels []string, active int) layout.Dimensions {
+	r.titles = labels
+	defer func() { r.titles = nil }()
 	return r.LayoutWith(gtx, len(labels), active, func(gtx layout.Context, i int, col token.MatColor) layout.Dimensions {
 		return label(gtx, labels[i], token.TypestyleLabelLarge, col, 1)
 	})
@@ -97,7 +100,7 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 				gtx = gtx.Disabled()
 				col = col.SetOpacity(0.38)
 			}
-			style := surfaceStyle{background: col.SetOpacity(0), content: col}
+			style := surfaceStyle{background: col.SetOpacity(0), content: col, button: r.tabTitle(i), checkable: true, selected: i == active}
 			return r.tabs[i].Layout(gtx, tab, style, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(tab)
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -110,7 +113,7 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 	// The indicator moves to the tab switched to.
 	r.indicator.Duration = tabSwitchDuration
 	r.indicator.Easing = &token.EasingStandard
-	at := r.indicator.Animate(gtx, float32(active))
+	at := r.indicator.AnimateFor(gtx, wdk.AnimationMenu, float32(active))
 	width := float32(size.X) / float32(n)
 	indicator := image.Rect(int(at*width)+gtx.Dp(16), max(0, size.Y-gtx.Dp(3)), int((at+1)*width)-gtx.Dp(16), size.Y)
 	inRect(gtx, indicator, func(gtx layout.Context) layout.Dimensions {
@@ -118,6 +121,14 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
 	return layout.Dimensions{Size: size}
+}
+
+// tabTitle is the tab's accessibility label, when Layout knows its titles.
+func (r *tabRow) tabTitle(i int) string {
+	if i < len(r.titles) {
+		return r.titles[i]
+	}
+	return ""
 }
 
 // Slide draws w, the content of the active tab, in area: after a switch it
@@ -130,7 +141,7 @@ func (r *tabRow) Slide(gtx layout.Context, area image.Rectangle, w layout.Widget
 	}
 	r.slide.Duration = tabSwitchDuration
 	r.slide.Easing = &token.EasingEmphasizedDecelerate
-	slide := r.slide.Animate(gtx, 1)
+	slide := r.slide.AnimateFor(gtx, wdk.AnimationMenu, 1)
 	if slide == 1 {
 		inRect(gtx, area, w)
 		return

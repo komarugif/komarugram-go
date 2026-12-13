@@ -27,6 +27,7 @@ const (
 
 // reactionStrip is the reactions part of the message menu.
 type reactionStrip struct {
+	columns  int // Set for a fully expanded feed picker.
 	shown    []model.Reaction
 	cells    []surface
 	expand   surface
@@ -69,6 +70,9 @@ func (s *reactionStrip) rows() int {
 	}
 	if !s.expanded {
 		return 1
+	}
+	if s.columns > 0 {
+		return (len(s.shown) + s.columns - 1) / s.columns
 	}
 	return min(reactionRowsShow, (len(s.shown)+reactionsPerRow-1)/reactionsPerRow)
 }
@@ -129,7 +133,11 @@ func (s *reactionStrip) layoutHeight(gtx layout.Context, p *chatPage, width, hei
 	sc := scheme(gtx)
 	cell := gtx.Dp(reactionCell)
 	pad := gtx.Dp(reactionPadding)
-	x0 := max(pad, (width-reactionsPerRow*cell)/2)
+	cols := s.columns
+	if cols == 0 {
+		cols = reactionsPerRow
+	}
+	x0 := max(0, (width-cols*cell)/2)
 	drawCell := func(gtx layout.Context, i int) layout.Dimensions {
 		r := s.shown[i]
 		background := sc.Surface.OnColor.SetOpacity(0)
@@ -155,13 +163,13 @@ func (s *reactionStrip) layoutHeight(gtx layout.Context, p *chatPage, width, hei
 			s.layoutExpand(gtx, image.Pt(x0+count*cell, pad), cell, iconExpandMore)
 		}
 	} else {
-		all := (len(s.shown) + reactionsPerRow - 1) / reactionsPerRow
-		rows = min(reactionRowsShow, all)
+		all := (len(s.shown) + cols - 1) / cols
+		rows = s.rows()
 		s.list.Axis = layout.Vertical
 		inRect(gtx, image.Rect(0, pad, width, min(pad+rows*cell, max(pad, height-pad-gtx.Dp(9)))), func(gtx layout.Context) layout.Dimensions {
 			return s.list.List.Layout(gtx, all, func(gtx layout.Context, row int) layout.Dimensions {
-				for col := range reactionsPerRow {
-					i := row*reactionsPerRow + col
+				for col := range cols {
+					i := row*cols + col
 					if i >= len(s.shown) {
 						break
 					}

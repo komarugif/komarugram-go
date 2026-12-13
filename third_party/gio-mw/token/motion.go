@@ -54,14 +54,29 @@ func (e Easing) Ease(t float64) float64 {
 	if t >= 1 {
 		return 1
 	}
-	// Find the curve parameter u for which x(u) == t, then return y(u).
+	return bezier(e.param(t), e.Y1, e.Y2)
+}
+
+// Slope is the derivative of Ease at the progress t, clamped to [0, 1]:
+// how fast the eased progress changes, for one unit of progress.
+func (e Easing) Slope(t float64) float64 {
+	u := e.param(min(max(t, 0), 1))
+	dx := bezierDerivative(u, e.X1, e.X2)
+	if dx == 0 {
+		return 0
+	}
+	return bezierDerivative(u, e.Y1, e.Y2) / dx
+}
+
+// param finds the curve parameter u for which x(u) == t.
+func (e Easing) param(t float64) float64 {
 	// x(u) is monotonic for control points with X in [0, 1], so bisection
 	// always converges; Newton's method is tried first because it is faster.
 	u := t
 	for range 8 {
 		x := bezier(u, e.X1, e.X2) - t
 		if math.Abs(x) < 1e-6 {
-			return bezier(u, e.Y1, e.Y2)
+			return u
 		}
 		d := bezierDerivative(u, e.X1, e.X2)
 		if math.Abs(d) < 1e-6 {
@@ -83,7 +98,7 @@ func (e Easing) Ease(t float64) float64 {
 		}
 		u = (lo + hi) / 2
 	}
-	return bezier(u, e.Y1, e.Y2)
+	return u
 }
 
 // bezier evaluates one coordinate of the cubic Bézier curve with the end

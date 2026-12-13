@@ -44,6 +44,12 @@ func (p *chatPage) openTelegramLink(link model.TelegramLink) bool {
 // the invite it is.
 func (p *chatPage) resolveTelegramLink(link model.TelegramLink, join bool) bool {
 	switch link.Kind {
+	case model.LinkFolderInvite:
+		if source, ok := p.source.(model.FolderInviteSource); ok {
+			p.folderInvite.open(source, link.Hash, p.invalidate)
+			return true
+		}
+		return false
 	case model.LinkStickers, model.LinkEmoji:
 		p.stickers.open(p, model.StickerSetRef{Type: "short_name", ShortName: link.Name})
 		return true

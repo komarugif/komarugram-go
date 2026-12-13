@@ -22,6 +22,7 @@ var PremiumLimits = []PremiumLimit{
 	{"dialogs_folder_pinned_limit", 100, 200},
 	{"saved_dialogs_pinned_limit", 5, 100},
 	{"chatlists_joined_limit", 2, 20},
+	{"chatlist_invites_limit", 3, 20},
 	{"saved_gifs_limit", 200, 400},
 	{"stickers_faved_limit", 5, 10},
 	{"about_length_limit", 70, 140},

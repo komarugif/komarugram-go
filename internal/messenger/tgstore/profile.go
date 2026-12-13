@@ -47,6 +47,8 @@ func (s *Store) PeerProfile(ctx context.Context, chat int64) (model.PeerProfile,
 		}
 		return profile, err
 	}
+	s.refreshDialogMetadata(chat)
+	s.changed()
 	if cache != nil {
 		if e := cache.Put(ctx, profileKey(chat), profile); e != nil {
 			return profile, e
@@ -82,6 +84,12 @@ func (s *Store) historyCache() historyCache {
 type historyCache interface {
 	Get(ctx context.Context, key string, v any) (bool, error)
 	Put(ctx context.Context, key string, v any) error
+	// PutProtected stores a value the database's encryption itself
+	// protects; a plaintext cache refuses it. DeleteKey drops one entry.
+	PutProtected(ctx context.Context, key string, v any) error
+	DeleteKey(ctx context.Context, key string) error
+	// Encrypted tells whether the cache is encrypted at rest.
+	Encrypted() bool
 }
 
 func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile, error) {
@@ -92,14 +100,15 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	defer done()
 	var (
-		status     tg.EmojiStatusClass
-		color      tg.PeerColorClass
-		usernames  []tg.Username
-		username   string
-		channelID  int64
-		channelMsg int
-		chats      []tg.ChatClass
-		users      []tg.UserClass
+		channelFull *tg.ChannelFull
+		status      tg.EmojiStatusClass
+		color       tg.PeerColorClass
+		usernames   []tg.Username
+		username    string
+		channelID   int64
+		channelMsg  int
+		chats       []tg.ChatClass
+		users       []tg.UserClass
 	)
 	switch peer.Kind {
 	case "user":
@@ -113,10 +122,20 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 				status, color, usernames, username = u.EmojiStatus, u.ProfileColor, u.Usernames, u.Username
 				out.Badges, out.BadgesKnown = userBadges(u, time.Now()), true
 				out.Phone = u.Phone
+				out.ManageUsernames = u.Self
 			}
 		}
 		channelID, channelMsg = full.FullUser.PersonalChannelID, full.FullUser.PersonalChannelMessage
 		out.About = full.FullUser.About
+		if card, ok := full.FullUser.GetWalletCard(); ok && card.Address != "" && card.Balance >= 0 {
+			out.WalletCard = &model.WalletCard{Address: card.Address, Balance: uint64(card.Balance)}
+		}
+		if doc, ok := full.FullUser.GetSavedMusic(); ok {
+			// The first of the playlist, under the key it has there.
+			if m, e := s.savedMusicMessage(ctx, peer, doc, 0); e == nil && m.Kind == model.MessageMusic {
+				out.Music = &m
+			}
+		}
 	case "channel":
 		full, e := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash})
 		if e != nil {
@@ -127,9 +146,24 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 			if ch, ok := raw.(*tg.Channel); ok && ch.ID == peer.ID {
 				status, color, usernames, username = ch.EmojiStatus, ch.ProfileColor, ch.Usernames, ch.Username
 				out.Badges, out.BadgesKnown = channelBadges(ch, time.Now()), true
+				out.ManageUsernames = ch.Creator
+			}
+		}
+		if out.ManageUsernames {
+			// The links of a channel the account may edit are asked of
+			// Telegram itself, as its Links order does: the full
+			// channel may come without the usernames, and an inactive
+			// collectible is among them only here.
+			if res, e := api.ChannelsGetChannels(ctx, []tg.InputChannelClass{&tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}}); e == nil {
+				for _, raw := range res.GetChats() {
+					if ch, ok := raw.(*tg.Channel); ok && ch.ID == peer.ID && len(ch.Usernames) > 0 {
+						usernames = ch.Usernames
+					}
+				}
 			}
 		}
 		if f, ok := full.FullChat.(*tg.ChannelFull); ok {
+			channelFull = f
 			out.About = f.About
 		}
 	default:
@@ -137,6 +171,9 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 		return out, nil
 	}
 	l := s.peerList(users, chats)
+	if channelFull != nil {
+		s.rememberProfileCount(chat, channelFull)
+	}
 	out.Usernames = profileUsernames(username, usernames)
 	statusGift := int64(0)
 	if c, ok := status.(*tg.EmojiStatusCollectible); ok && emojiStatus(c, time.Now()) != 0 {
@@ -164,17 +201,23 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	return out, nil
 }
 
-// profileUsernames are the active usernames of a user or channel: usernames
-// when it has several, the editable ones not collectible; else main.
+// profileUsernames are the usernames of a user or channel: the active ones
+// in Telegram's order first, the inactive ones after them; usernames when it
+// has several, the editable ones not collectible; else main.
 func profileUsernames(main string, usernames []tg.Username) []model.Username {
 	var out []model.Username
 	for _, u := range usernames {
 		if u.Active {
+			out = append(out, model.Username{Name: u.Username, Collectible: !u.Editable, Active: true})
+		}
+	}
+	for _, u := range usernames {
+		if !u.Active {
 			out = append(out, model.Username{Name: u.Username, Collectible: !u.Editable})
 		}
 	}
 	if len(out) == 0 && main != "" {
-		out = append(out, model.Username{Name: main})
+		out = append(out, model.Username{Name: main, Active: true})
 	}
 	return out
 }
@@ -223,6 +266,8 @@ func (s *Store) personalChannel(ctx context.Context, api *tg.Client, l *list, ch
 			s.rememberPeers(full.Users, full.Chats)
 			if f, ok := full.FullChat.(*tg.ChannelFull); ok {
 				if n, ok := f.GetParticipantsCount(); ok {
+					s.rememberProfileCount(chat, f)
+					s.refreshDialogMetadata(chat)
 					out.Chat.Members = n
 				}
 			}
@@ -315,4 +360,12 @@ func (s *Store) CollectibleUsername(ctx context.Context, username string) (model
 	out.CryptoCurrency, out.CryptoAmount = info.CryptoCurrency, info.CryptoAmount
 	out.URL = info.URL
 	return out, nil
+}
+
+func (s *Store) rememberProfileCount(id int64, full *tg.ChannelFull) {
+	s.history.mu.Lock()
+	defer s.history.mu.Unlock()
+	p := s.history.peers[id]
+	p.Metadata.rememberCount(full.GetParticipantsCount())
+	s.history.peers[id] = p
 }

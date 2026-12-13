@@ -4,7 +4,7 @@ Status: proposed implementation plan, 2026-10-03. No application changes are
 included. The primary reference is Telegram Android, including its storage
 visualization and management flows. Use KomaruGram's Gio components and theme
 to implement the behavior independently; do not translate Android code or copy
-its assets. Follow the porting rules in [PLAN.md](PLAN.md) and the component
+its assets. Follow the porting rules in [TECH_DEBT.md](TECH_DEBT.md) and the component
 rules in [UI_COMPONENTS.md](UI_COMPONENTS.md).
 
 ## Outcome and scope
@@ -346,7 +346,9 @@ Compaction, the same in both modes (only times differ):
   closed (21 MiB after). With `temp_store=FILE` for the `VACUUM` alone,
   RSS stayed at 29 MiB. Adiantum gives temporary files a random key
   (`vfs/adiantum/hbsh.go`), so this writes nothing in plaintext. The
-  one-time `VACUUM` should use `FILE`, or reopen the connection after it.
+  one-time `VACUUM` uses `FILE` (`historycache/compact.go`): with `memory`,
+  a database over the module's 256 MiB a connection made SQLite run out of
+  memory, which the driver turns into a panic.
 - `VACUUM` needs free disk space of about the database's size for the
   temporary copy and journal (SQLite documentation; not measured here).
 - Media totals by SQL are fast enough to answer on demand; per-chat totals

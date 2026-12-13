@@ -18,8 +18,8 @@ import (
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
+	"gio-mw/token"
 	"gio-mw/wdk"
 
 	"gioui.org/app"
@@ -38,12 +38,14 @@ import (
 )
 
 type composerHarness struct {
-	p      *chatPage
-	router input.Router
-	now    time.Time
-	size   image.Point
-	chat   int64
-	kind   model.ChatKind
+	p          *chatPage
+	router     input.Router
+	now        time.Time
+	size       image.Point
+	chat       int64
+	kind       model.ChatKind
+	chatTitle  string
+	withHeader bool
 	// animate draws with automatic animations on.
 	animate bool
 	// still turns the animations of widgets off, as the setting does.
@@ -56,9 +58,13 @@ type composerHarness struct {
 	// under the page, as the desktop behind a translucent window.
 	transparency int
 	under        func(gtx layout.Context)
+	// fx are the particles of the harness's window, for a view that
+	// shows them.
+	fx *effects
 }
 
 func newComposerHarness(t *testing.T) *composerHarness {
+	skipFrames(t)
 	s := mockstore.New(time.Now(), 0)
 	p := newChatPage(s, func() {})
 	p.images = &imageOps{}
@@ -70,17 +76,27 @@ func newComposerHarness(t *testing.T) *composerHarness {
 func (h *composerHarness) frame() *op.Ops {
 	ops := new(op.Ops)
 	gtx := layout.Context{Ops: ops, Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineDark()))
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 	wdk.SetAnimationsEnabled(gtx, !h.still)
 	if h.transparency > 0 {
 		withWindowSurfaceOpacity(gtx, h.transparency, true)
+	}
+	if h.fx != nil {
+		withEffects(gtx, h.fx, false)
 	}
 	if h.under != nil {
 		h.under(gtx)
 	}
 	h.p.images.BeginFrame()
 	h.p.media.BeginFrame()
-	h.p.Layout(gtx, model.Chat{ID: h.chat, Kind: h.kind}, localization.For("ru"), h.animate)
+	c := model.Chat{ID: h.chat, Kind: h.kind, Title: h.chatTitle}
+	l := localization.For("ru")
+	body := func(gtx layout.Context) layout.Dimensions { return h.p.Layout(gtx, c, l, h.animate) }
+	if h.withHeader {
+		layoutChatPage(gtx, c, l, avatar, nil, nil, body, h.p)
+	} else {
+		body(gtx)
+	}
 	h.p.layoutDialogs(gtx, localization.For("ru"))
 	if h.drop != nil {
 		h.drop.area, h.drop.metric = image.Rectangle{Max: h.size}, gtx.Metric
@@ -278,6 +294,46 @@ func TestRenderComposer(t *testing.T) {
 	h := newComposerHarness(t)
 	h.p.composer.pickerOpen = true
 	switch os.Getenv("COMPOSER_VIEW") {
+	case "wallet-attach", "wallet-review", "wallet-message":
+		openComposerWalletMenu(t, h)
+		if os.Getenv("COMPOSER_VIEW") != "wallet-attach" {
+			reviewComposerWallet(t, h)
+		}
+		if os.Getenv("COMPOSER_VIEW") == "wallet-message" {
+			confirmComposerWallet(t, h)
+			h.p.list.Position.BeforeEnd = false
+			h.frame()
+			h.now = h.now.Add(5 * time.Second)
+		}
+	case "folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting":
+		h.p.composer.pickerOpen = false
+		d := &h.p.folderInvite
+		d.reset()
+		d.setPreview(sampleFolderInvite(os.Getenv("COMPOSER_VIEW") == "folder-invite-already"))
+		if d.preview.Folder.ID != 0 || os.Getenv("COMPOSER_VIEW") == "folder-invite-selecting" {
+			delete(d.selection, -2)
+		}
+		d.modal.Open()
+	case "forward", "forward-confirm", "forward-send", "forward-text":
+		h.p.composer.pickerOpen = false
+		h.p.chats = h.p.source.(*mockstore.Store).Chats
+		h.p.forwarding.open(layout.Context{Ops: new(op.Ops)})
+		h.p.forwarding.navigate = func(model.Chat) {}
+		if os.Getenv("COMPOSER_VIEW") != "forward" {
+			f := &h.p.forwarding
+			f.confirming, f.allowOptions = true, true
+			f.target = model.Chat{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"}
+			f.hasMedia = os.Getenv("COMPOSER_VIEW") != "forward-text"
+			if os.Getenv("COMPOSER_VIEW") == "forward-send" {
+				f.options = model.ForwardOptions{DropAuthor: true, DropCaptions: true}
+				f.dropAuthor.SetValues([]string{"author"})
+				f.dropCaptions.SetValues([]string{"captions"})
+			}
+		}
+	case "channel-news-add", "channel-news-remove":
+		inNews := os.Getenv("COMPOSER_VIEW") == "channel-news-remove"
+		newsMembershipHarness(h, inNews)
+		h.p.chatMenu.open = inNews
 	case "channel-readonly", "channel-readonly-hover":
 		restrictComposer(h, model.SendPermissions{Unavailable: true, Broadcast: true, DiscussionID: 9, DirectMessagesID: 40})
 		h.p.composer.pickerOpen = false
@@ -451,6 +507,7 @@ func TestRenderComposer(t *testing.T) {
 			// The first and the last hidden under a spoiler; the pointer rests on
 			// the first's spoiler button below.
 			b.files[0].spoiler, b.files[2].spoiler = true, true
+			h.fx = new(effects)
 		case "files-drag":
 			// The first dragged over the third's place, the others making room.
 			b.drag = boxDrag{file: b.files[0], active: true, target: 2, at: f32.Pt(330, 70), grab: f32.Pt(60, 60)}
@@ -511,6 +568,29 @@ func TestRenderComposer(t *testing.T) {
 		}
 	}
 
+	if strings.HasPrefix(os.Getenv("COMPOSER_VIEW"), "folder-invite") {
+		var first image.Image
+		var advanced bool
+		h.over = func(gtx layout.Context) {
+			side := emojiBox(gtx, wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleLabelLarge].Size).Size
+			status := h.p.media.StatusFit(customEmojiMessage(77, side.X), true, side, false)
+			if status.Err != nil {
+				t.Fatal(status.Err)
+			}
+			if first == nil {
+				first = status.Frame
+			} else if status.Frame != nil && status.Frame != first {
+				advanced = true
+			}
+		}
+		waitFor(t, "animated folder emoji", func() { h.frame() }, func() bool { return advanced })
+		h.over = nil
+	}
+	if view := os.Getenv("COMPOSER_VIEW"); view == "folder-invite-selecting" || view == "folder-invite-deselecting" {
+		h.p.folderInvite.rows[-2].click.Click()
+		h.frame()
+		h.now = h.now.Add(35 * time.Millisecond)
+	}
 	im := h.screenshot(t)
 	f, err := os.Create(os.Getenv("COMPOSER_PNG"))
 	if err != nil {
@@ -519,6 +599,73 @@ func TestRenderComposer(t *testing.T) {
 	defer f.Close()
 	if err = png.Encode(f, windowSurfacePNG(im)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func openComposerWalletMenu(t *testing.T, h *composerHarness) {
+	t.Helper()
+	h.chat, h.kind, h.chatTitle = mockstore.LandmarkChat, model.KindUser, "Анна Смирнова"
+	h.p.composer.pickerOpen = false
+	h.frame()
+	h.p.composer.attach.click.Click()
+	h.frame()
+	h.now = h.now.Add(time.Second)
+	h.frame()
+	if !h.p.composer.attachOpen || !slices.Contains(h.p.composer.attachmentOrder(), attachGram) {
+		t.Fatal("the paperclip menu did not offer a wallet transfer")
+	}
+}
+
+func reviewComposerWallet(t *testing.T, h *composerHarness) {
+	t.Helper()
+	c := h.p.composer
+	c.attachmentActions[attachGram].click.Click()
+	h.frame()
+	waitFor(t, "the demo recipient wallet", func() { h.frame() }, func() bool {
+		return c.wallet.stage == chatWalletAmount
+	})
+	c.wallet.amount.editor.SetText("0,15")
+	c.wallet.submit.click.Click()
+	h.frame()
+	waitFor(t, "the demo wallet quote", func() { h.frame() }, func() bool {
+		return c.wallet.stage == chatWalletReview
+	})
+	if q := c.wallet.quote; q.Amount != 150_000_000 || q.Total != q.Amount || q.Fee != 0 ||
+		!q.Gasless || q.FallbackFee != 494_942 || q.Target.ChatID != h.chat {
+		t.Fatalf("mismatched transfer quote: %+v", q)
+	}
+}
+
+func confirmComposerWallet(t *testing.T, h *composerHarness) {
+	t.Helper()
+	c := h.p.composer
+	c.wallet.approve.click.Click()
+	h.frame()
+	waitFor(t, "the demo wallet receipt", func() { h.frame() }, func() bool {
+		return !c.wallet.Shown()
+	})
+	messages := h.p.source.(*mockstore.Store).History(h.chat).Messages
+	if last := messages[len(messages)-1]; last.Service == nil || last.Service.Kind != model.ServiceGramTransfer ||
+		last.Service.Count != 150_000_000 || !last.Outgoing {
+		t.Fatal("the confirmed wallet transfer did not produce a message in this chat")
+	}
+}
+
+func TestComposerWalletTransfer(t *testing.T) {
+	h := newComposerHarness(t)
+	openComposerWalletMenu(t, h)
+	store := h.p.source.(*mockstore.Store)
+	previous := len(store.History(h.chat).Messages)
+	reviewComposerWallet(t, h)
+	if len(store.History(h.chat).Messages) != previous {
+		t.Fatal("review submitted the transfer before confirmation")
+	}
+	confirmComposerWallet(t, h)
+	if len(store.History(h.chat).Messages) != previous+1 {
+		t.Fatal("confirmation must add exactly one transfer message")
+	}
+	if !store.WalletTransactions()[0].Gasless || store.WalletAccount().FreeTransfers != 4 {
+		t.Fatal("a sponsored transfer must use one slot and appear in the Money history")
 	}
 }
 
@@ -902,7 +1049,7 @@ func TestPickerHidesPaidWithTheCalm(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
 				gtx := layout.Context{Ops: new(op.Ops), Now: time.Now(), Constraints: layout.Exact(image.Pt(400, 500)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-				wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+				wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 				withCalm(gtx, tc.calm)
 				c.update(gtx, 5, l, p)
 				c.pickerOpen = true

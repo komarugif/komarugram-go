@@ -31,6 +31,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
@@ -44,6 +45,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
+	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/tray"
@@ -67,8 +69,11 @@ func main() {
 	demoPanic := flag.Bool("demo-panic", false, "show the recovered-panic dialog once on demo data")
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
-	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, offer nothing unasked (an emoji pack, the registration points): no dialog comes over what is being tried")
+	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
+	demoSettings := flag.String("demo-settings", "", "on demo data, take the settings from this JSON file over the defaults, in memory alone: settings.json's form, {\"global\": {...}, \"accounts\": {\"\": {...}}} (the demo's account is \"\"), with only what it changes; -demo-settings-defaults prints them all")
+	demoSettingsDefaults := flag.Bool("demo-settings-defaults", false, "print the settings out of the box as JSON, the form -demo-settings takes, and exit")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
+	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
 	flag.Var(&tdataPaths, "tdata", "import a Telegram Desktop tdata zip or every zip in a directory; may be repeated")
 	check := flag.Bool("check", false, "import/load accounts without windows, print counts and exit")
@@ -157,7 +162,30 @@ func main() {
 	if profiling && *check {
 		fail("-profile requires a window; cannot be combined with -check")
 	}
-	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag
+	if *demoSettingsDefaults {
+		b, err := preferences.DefaultJSON()
+		if err != nil {
+			fail(err.Error())
+		}
+		os.Stdout.Write(append(b, '\n'))
+		return
+	}
+	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag || *demoSettings != ""
+	if *walletTestnetDir != "" {
+		if demoMode || *check || len(tdataPaths) != 0 || profiling {
+			fail("-wallet-testnet requires a standalone window")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		source, err := wallet.OpenTestnetWallet(ctx, os.Stdin, *walletTestnetDir)
+		cancel()
+		if err != nil {
+			fail(err)
+		}
+		process := newProcess(false, "", catalog, nil)
+		process.Open(ui.TestnetWalletSpec(source, catalog, source.SetChanged, source.Close))
+		process.Main()
+		return
+	}
 	if demoMode && (*check || len(tdataPaths) > 0) {
 		fail("-demo runs without accounts; cannot be combined with -check or -tdata")
 	}
@@ -194,7 +222,7 @@ func main() {
 
 	if demoMode {
 		reportLastCrash(catalog)
-		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoOpen, *demoQuiet)
+		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoOpen, *demoQuiet, *demoSettings)
 		return
 	}
 	// A second start brings the running instance back from the tray.
@@ -286,6 +314,7 @@ func main() {
 		}
 	})
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
+	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
 		var ids []string
 		for _, a := range manager.Accounts() {
@@ -296,6 +325,8 @@ func main() {
 	balloon := &trayBalloon{}
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
+	media, closeMedia := startMediaControls(sharedPreferences, catalog.T("app.title"))
+	accounts.media = media
 	icon, err := tray.Start(tray.Options{
 		ID:       "komarugram-go",
 		Title:    catalog.T("app.title"),
@@ -316,6 +347,7 @@ func main() {
 	balloon.icon.Store(icon)
 	flush := process.BeforeExit
 	process.BeforeExit = func() {
+		closeMedia()
 		notifier.Close()
 		if icon != nil {
 			icon.Close()
@@ -382,8 +414,11 @@ func reportLastCrash(catalog localization.Catalog) {
 // neither reads nor changes the user's settings, accounts or local-data
 // protection. With signIn the window starts at the sign-in that comes before
 // the first account (demo_signin.go), and the demo's data show once it is done.
-func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn bool, open string, quiet bool) {
-	prefs := preferences.Memory()
+func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn bool, open string, quiet bool, settings string) {
+	prefs, err := demoPreferences(settings)
+	if err != nil {
+		log.Fatalf("-demo-settings: %v", err)
+	}
 	followLanguage(prefs)
 	ui.ApplyGraphics(prefs.Global().Graphics)
 	process := newProcess(profile, profileDir, localization.For(prefs.Global().Language), nil)
@@ -486,17 +521,24 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	}
 	// The proxies of the demo are kept in memory, and measured by no one.
 	proxies := proxy.NewStore("", nil)
+	media, closeMedia := startMediaControls(prefs, catalog.T("app.title"))
+	flushMedia := process.BeforeExit
+	process.BeforeExit = func() {
+		closeMedia()
+		if flushMedia != nil {
+			flushMedia()
+		}
+	}
 	process.Open(appwindow.Spec{Options: opts, Closed: stop, Build: func(w *appwindow.Window) appwindow.Content {
 		content := ui.New(w, store, ui.Services{
-			Preferences: prefs,
-			Proxies:     proxies,
-			PingProxy:   demoPing,
-			MiniApps:    miniApps(prefs),
-			Security:    protection,
-			OpenWindow:  process.Open,
-			OfferEmoji:  !quiet,
-			// The demo's points go nowhere.
-			OfferRegistrationPoints: !quiet,
+			Preferences:   prefs,
+			Proxies:       proxies,
+			PingProxy:     demoPing,
+			MiniApps:      miniApps(prefs),
+			Security:      protection,
+			OpenWindow:    process.Open,
+			OfferEmoji:    !quiet,
+			MediaControls: media,
 		})
 		window.Store(w)
 		app.Store(content)
@@ -535,14 +577,12 @@ func miniApps(prefs *preferences.Store) *miniappprefs.Settings {
 func windowOptions(prefs *preferences.Store) appwindow.Options {
 	global := prefs.Global()
 	catalog := localization.For(global.Language)
-	return appwindow.Options{
-		Transparent: appwindow.WantsTransparent(global.WindowTransparency > 0),
-		BlurBehind:  global.WindowBlur && global.WindowTransparency > 0,
-		Title:       catalog.T("app.title"),
-		Width:       unit.Dp(1200),
-		Height:      unit.Dp(760),
-		Locale:      ui.WindowLocale(catalog),
-	}
+	opts := ui.WindowEffectOptions(global)
+	opts.Title = catalog.T("app.title")
+	opts.Width = unit.Dp(1200)
+	opts.Height = unit.Dp(760)
+	opts.Locale = ui.WindowLocale(catalog)
+	return opts
 }
 
 // newProcess returns the window host, which with diagnostics enabled quits on
@@ -624,6 +664,16 @@ func checkAccounts(manager *account.Manager, imports []*account.TData) error {
 		printSummary(store)
 	}
 	return nil
+}
+
+// openFavicons returns the icons of the sites the client opens in the
+// browser of its Mini Apps, kept beside the settings.
+func openFavicons() *favicons.Store {
+	dir := ""
+	if config, err := os.UserConfigDir(); err == nil {
+		dir = filepath.Join(config, "komarugram-go", "favicons")
+	}
+	return favicons.New(dir)
 }
 
 // openPeerBadges returns the marks of exteraGram, AyuGram and KomaruGram, which
@@ -717,9 +767,10 @@ func printSummary(store *tgstore.Store) {
 	fmt.Printf("chats: %d (users %d, saved %d, bots %d, groups %d, channels %d), pinned %d, unread %d, muted %d\n",
 		len(chats), kinds[model.KindUser], kinds[model.KindSaved], kinds[model.KindBot],
 		kinds[model.KindGroup], kinds[model.KindChannel], pinned, unread, muted)
+	candidates := store.FolderDialogs()
 	for i, f := range store.Folders() {
 		n := 0
-		for _, c := range chats {
+		for _, c := range candidates {
 			if f.Contains(c) {
 				n++
 			}
@@ -789,4 +840,17 @@ func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error)
 		return key, nil
 	}
 	return model.MessageKey{}, fmt.Errorf("%q is neither CHAT/MESSAGE nor one of %s", value, strings.Join(mockstore.Landmarks(), ", "))
+}
+
+// demoPreferences are the demo's settings, in memory: those out of the box,
+// with what the JSON file at path changes over them, for none but "".
+func demoPreferences(path string) (*preferences.Store, error) {
+	if path == "" {
+		return preferences.Memory(), nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return preferences.MemoryFrom(b)
 }

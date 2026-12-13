@@ -8,6 +8,7 @@ import (
 	"gio-mw/wdk/block"
 	"image"
 	"math"
+	"strconv"
 
 	"gioui.org/gesture"
 	"gioui.org/io/system"
@@ -37,7 +38,8 @@ func (s *widgetStyle) layout(gtx layout.Context) layout.Dimensions {
 }
 
 func (s *widgetStyle) layoutStandard(gtx layout.Context) layout.Dimensions {
-	return s.layoutTracks(gtx)
+	desc := wdk.Semantic{Label: s.Slider.Label, Description: strconv.Itoa(s.Slider.GetValue())}
+	return desc.Layout(gtx, gtx.Enabled(), s.layoutTracks)
 }
 
 func (s *widgetStyle) layoutTracks(gtx layout.Context) layout.Dimensions {
@@ -62,8 +64,8 @@ func (s *widgetStyle) layoutTracks(gtx layout.Context) layout.Dimensions {
 		anim.position.Duration, anim.position.Easing = positionDuration, &positionEasing
 		anim.pressed.Duration = token.DurationShort2
 	}
-	position := anim.position.Animate(gtx, float32(activeStopIndicatorIndex))
-	pressed := anim.pressed.Animate(gtx, boolToFloat(s.Slider.sStartDrag.Dragging()))
+	position := anim.position.AnimateFor(gtx, wdk.AnimationCheckboxSlider, float32(activeStopIndicatorIndex))
+	pressed := anim.pressed.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolToFloat(s.Slider.sStartDrag.Dragging()))
 	stopIndicatorBox := wdk.Box{
 		Shape:    wdk.FromCornerShapesToken(gtx, s.Theme.SliderStopIndicatorShape),
 		EndPoint: image.Point{X: stopIndicatorSize, Y: stopIndicatorSize},

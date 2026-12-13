@@ -7,6 +7,7 @@ package mockstore
 import (
 	"context"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,13 +17,25 @@ import (
 )
 
 type Store struct {
+	newsInterests   []int
+	newsRead        model.NewsPosition
+	newsHeld        map[uint64]model.Message
+	newsHeldNext    uint64
+	folderTags      bool
+	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
-	// registration is what the demo's registration points were asked about.
-	registration registrationState
+	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
+	walletDappDisconnected bool
 
 	sent map[int64]bool
+	// music is the playlist of the demo's account, as it changed it; nil
+	// until it does (ownMusicLocked).
+	music []model.MessageMedia
+	// usernames are the links of the demo's channels, as the account
+	// changed them; nil until it does (channelUsernames).
+	usernames map[int64][]model.Username
 	// archived are the messages the demo's saving of a chat brought.
 	archived map[int64]int
 	// downloads are the files downloaded in the demo.
@@ -35,11 +48,20 @@ type Store struct {
 	chatThemes map[int64]string
 	// mu guards histories and views: a media viewer in its own window reads
 	// the store from that window's goroutine.
-	mu        sync.Mutex
-	histories map[int64]model.History
-	chats     []model.Chat
-	views     map[int64]model.Viewport
-	me        model.Profile
+	mu              sync.Mutex
+	privacy         map[model.PrivacyKey]model.PrivacySettings
+	histories       map[int64]model.History
+	chats           []model.Chat
+	folders         []model.Folder
+	folderLinks     map[int64][]model.FolderLink
+	walletSent      []model.WalletTransaction
+	walletSpent     uint64
+	walletChatQuote model.WalletChatQuote
+	linkNumber      int64
+	archiveMute     bool
+	forumRead       bool
+	views           map[int64]model.Viewport
+	me              model.Profile
 	// recent is the search history; query, the search asked for last.
 	recent []model.Chat
 	query  model.SearchQuery
@@ -64,6 +86,8 @@ type Store struct {
 
 	// stories are the demo's stories, by peer, made when first asked for.
 	stories map[int64]*demoStories
+	// erased are the messages deleted (delete.go).
+	erased map[model.MessageKey]bool
 
 	// gifs are the saved GIFs, once one was saved or deleted; recentGone,
 	// the recent stickers taken off the list (composer.go).
@@ -90,12 +114,12 @@ func New(now time.Time, extra int) *Store {
 			Draft: &model.Draft{Text: "Перезвоню вечером, сейчас на встрече", Date: ago(27 * time.Hour)}},
 		{ID: 6, Kind: model.KindBot, Title: "Погодный бот", Last: model.Preview{Text: "Завтра +18° ☀ без осадков", Entities: []model.Entity{{Kind: "emoji", Offset: 12, Length: 1, DocumentID: 1}}}, LastTime: ago(9 * time.Hour), Unread: 1},
 		{ID: 7, Kind: model.KindGroup, Title: "Соседи по дому", Last: demoAlbumPreview(), LastTime: ago(2 * day), Unread: 37, Muted: true, Members: 86},
-		{ID: 8, Kind: model.KindChannel, Title: "Material Design", Last: model.Preview{Text: "Expressive motion: новые токены пружинных анимаций"}, LastTime: ago(3 * day), Members: 15320, Badges: model.Badges{Verified: true}},
+		{ID: 8, Kind: model.KindChannel, Title: "Material Design", Last: model.Preview{Text: "Expressive motion: новые токены пружинных анимаций"}, LastTime: now.AddDate(0, 0, -1), Members: 15320, Badges: model.Badges{Verified: true}},
 		{ID: 9, Kind: model.KindUser, Title: "Дмитрий Козлов", Last: model.Preview{Text: "Скинул ссылку на репозиторий", Forwarded: true}, LastTime: ago(4 * day), Badges: model.Badges{Premium: true}},
 		{ID: 10, Kind: model.KindGroup, Title: "Книжный клуб", Last: model.Preview{Outgoing: true, Sent: true, ID: 1, Text: "Предлагаю в этот раз фантастику"}, LastTime: ago(6 * day), Members: 9, ReadOutbox: 1},
 		{ID: 11, Kind: model.KindBot, Title: "Бот заметок", Last: model.Preview{Text: "Напоминание: оплатить интернет"}, LastTime: ago(8 * day), Badges: model.Badges{Scam: true}},
 		{ID: 12, Kind: model.KindUser, Title: "Екатерина", Last: model.Preview{Text: "Спасибо за помощь!"}, LastTime: ago(12 * day)},
-		{ID: 13, Kind: model.KindChannel, Title: "Фото природы", Last: model.Preview{Text: "Рассвет над Байкалом", Media: "preview.photo", Thumbs: []model.PreviewThumb{demoThumb(3)}}, LastTime: ago(15 * day), Muted: true, Members: 3021},
+		{ID: 13, Kind: model.KindChannel, Title: "Фото природы", Last: model.Preview{Text: "Рассвет над Байкалом", Media: "preview.photo", Thumbs: []model.PreviewThumb{demoThumb(3)}}, LastTime: now, Muted: true, Members: 3021},
 		{ID: 14, Kind: model.KindGroup, Title: "Одногруппники", Last: model.Preview{Sender: "Павел", Text: "Встреча выпускников 20 сентября"}, LastTime: ago(20 * day), Members: 27},
 		{ID: 15, Kind: model.KindUser, Title: "Сергей Иванов", Last: model.Preview{Sent: true, ID: 1, Text: "Ок"}, LastTime: ago(40 * day), Badges: model.Badges{Fake: true}},
 		{ID: DemoForum, Kind: model.KindGroup, Forum: true, Title: "Клуб Go: обсуждения", Last: model.Preview{Sender: "Игорь", Text: "Релиз в пятницу, кто берёт заметки?"}, LastTime: ago(35 * time.Minute), Unread: 9, Members: 240},
@@ -103,7 +127,7 @@ func New(now time.Time, extra int) *Store {
 	chats = append(chats, generate(now, extra, int64(len(chats)+1))...)
 	chats = withDemoCommunities(chats)
 	model.Renumbered(chats)
-	return &Store{chats: chats, created: now, presence: demoPresence(now),
+	return &Store{chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
 		// A chat of the demo has a theme set for all in it, as from Telegram.
 		chatThemes: map[int64]string{2: "🌷"}, me: model.Profile{
 			ID:        5000000001,
@@ -164,18 +188,192 @@ func (s *Store) EditProfile(ctx context.Context, e model.ProfileEdit) error {
 }
 
 func (s *Store) Folders() []model.Folder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.folders
+}
+
+func demoFolders() []model.Folder {
 	return []model.Folder{
-		{ID: 1, Title: "Личные", Kinds: []model.ChatKind{model.KindUser, model.KindSaved}},
-		{ID: 2, Title: "Группы", Kinds: []model.ChatKind{model.KindGroup}},
-		{ID: 3, Title: "Каналы", Kinds: []model.ChatKind{model.KindChannel}},
-		{ID: 4, Title: "Боты", Kinds: []model.ChatKind{model.KindBot}},
+		{},
+		{ID: 1, Title: "Личные", FolderTypes: model.FolderTypes{Contacts: true, NonContacts: true}},
+		{ID: 2, Title: "Группы", FolderTypes: model.FolderTypes{Groups: true}},
+		{ID: 3, Title: "Каналы", FolderTypes: model.FolderTypes{Channels: true}},
+		{ID: 4, Title: "Боты", FolderTypes: model.FolderTypes{Bots: true}},
 	}
 }
 
+// The demo's contacts include the account's own Saved Messages dialog.
+func demoDialogFlags(id int64) (bool, bool) {
+	return id == 1 || id == 2 || id == 5 || id == 9, false
+}
+
+func (s *Store) SuggestedFolders(ctx context.Context) ([]model.Folder, error) {
+	return []model.Folder{{Title: "Unread", FolderTypes: model.FolderTypes{Contacts: true, NonContacts: true, Groups: true, Bots: true, Channels: true}, ExcludeRead: true}}, ctx.Err()
+}
+
+func (s *Store) SaveFolder(ctx context.Context, previous *model.Folder, f model.Folder) error {
+	if previous == nil || previous.Title != f.Title {
+		f.Title = strings.TrimSpace(f.Title)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	premium := s.Premium()
+	s.mu.Lock()
+	if done, err := model.CheckFolderSave(s.folders, previous, f, premium); done || err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	f.Included, f.Pinned, f.Excluded = slices.Clone(f.Included), slices.Clone(f.Pinned), slices.Clone(f.Excluded)
+	f = f.WithDialogFlags(demoDialogFlags)
+	folders := slices.Clone(s.folders)
+	if previous == nil {
+		folders = append(folders, f)
+	} else {
+		i := slices.Index(model.FolderIDs(folders), f.ID)
+		f.Color = folders[i].Color
+		folders[i] = f
+	}
+	s.folders = folders
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
+}
+
+func (s *Store) ReorderFolders(ctx context.Context, previous, next []int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	folders, err := model.ReorderedFolders(s.folders, previous, next, s.me.Premium)
+	if err == nil {
+		s.folders = folders
+	}
+	changed := s.changed
+	s.mu.Unlock()
+	if err == nil && changed != nil {
+		changed()
+	}
+	return err
+}
+
+func (s *Store) DeleteFolder(ctx context.Context, folder model.Folder) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if folder.ID == 0 {
+		return model.ErrFolderConflict
+	}
+	s.mu.Lock()
+	i := slices.IndexFunc(s.folders, func(f model.Folder) bool { return f.ID == folder.ID })
+	if i < 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	if !s.folders[i].SameRules(folder) || s.folders[i].HasMyInvites != folder.HasMyInvites {
+		s.mu.Unlock()
+		return model.ErrFolderConflict
+	}
+	delete(s.folderLinks, folder.ID)
+	delete(s.dismissedFolder, folder.ID)
+	s.folders = slices.Delete(slices.Clone(s.folders), i, i+1)
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
+}
+
+func (s *Store) UnreadInFolder(id int64) []model.FolderReadChat {
+	return s.unreadInFolder(id, false)
+}
+
+func (s *Store) UnreadInArchivedFolder(id int64) []model.FolderReadChat {
+	return s.unreadInFolder(id, true)
+}
+
+func (s *Store) unreadInFolder(id int64, archive bool) []model.FolderReadChat {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.folders, func(f model.Folder) bool { return f.ID == id })
+	if i < 0 {
+		return nil
+	}
+	matches := s.folders[i].Contains
+	if archive {
+		matches = s.folders[i].ContainsArchived
+	}
+	var chats []model.FolderReadChat
+	for _, c := range s.chats {
+		if c.Kind != model.KindCommunity && (c.Unread > 0 || c.UnreadMentions > 0) && matches(c) {
+			chats = append(chats, model.FolderReadChat{ID: c.ID, Top: c.Last.ID, Unread: c.Unread, Mentions: c.UnreadMentions, Forum: c.Forum})
+		}
+	}
+	return chats
+}
+
+func (s *Store) ReadFolderChats(ctx context.Context, targets []model.FolderReadChat) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	tops := map[int64]model.MessageID{}
+	for _, c := range targets {
+		tops[c.ID] = c.Top
+	}
+	s.mu.Lock()
+	chats := slices.Clone(s.chats)
+	for i, c := range chats {
+		if top, ok := tops[c.ID]; ok && c.Last.ID <= top {
+			if c.ID == DemoForum {
+				s.forumRead = true
+			}
+			chats[i].Unread, chats[i].UnreadMentions = 0, 0
+			chats[i].ReadInbox = max(c.ReadInbox, top)
+		}
+	}
+	s.chats = chats
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
+}
+
 func (s *Store) Chats() []model.Chat {
+	return model.MainDialogs(s.FolderDialogs())
+}
+
+func (s *Store) FolderDialogs() []model.Chat {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.chats
+}
+
+func (s *Store) SetChatArchived(ctx context.Context, chat int64, archived bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	for i, c := range s.chats {
+		if c.ID == chat && c.Archived != archived {
+			chats := slices.Clone(s.chats)
+			chats[i].Archived, chats[i].Pinned, chats[i].PinRank = archived, false, 0
+			s.chats = model.Renumbered(chats)
+			break
+		}
+	}
+	changed := s.changed
+	s.mu.Unlock()
+	if changed != nil {
+		changed()
+	}
+	return nil
 }
 
 // PinChat implements model.ChatListActions with the limit of the demo

@@ -120,6 +120,16 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 		if e != nil {
 			return nil, e
 		}
+		if !ok && m.Key.MessageID == 0 && m.Media.StickerSet != nil {
+			// A UI sticker can be known by its document ID and public set
+			// before this account has ever seen its file location.
+			if err := s.refreshReference(ctx, m); err != nil {
+				return nil, err
+			}
+			c.mu.Lock()
+			ref, ok = c.refs[m.Media.ID]
+			c.mu.Unlock()
+		}
 		if !ok {
 			return nil, errors.New("media location missing")
 		}
@@ -223,6 +233,20 @@ func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
 	if !found && cache != nil {
 		_, _ = cache.Get(ctx, "ref/"+m.Media.ID, &ref)
 	}
+	if m.Key.MessageID == 0 && ref.StickerSet == 0 && !ref.SavedGIF {
+		// Media of no message: the picker's. A message with the same
+		// document keeps its reference under the same id, without what
+		// renews the picker's, which the item itself tells: its set, or
+		// the saved GIFs it, or the GIF it is the thumbnail of, is among.
+		if set := m.Media.StickerSet; set != nil && set.ID != 0 {
+			ref.StickerSet, ref.StickerSetHash = set.ID, set.AccessHash
+		} else if set != nil && set.Type == "short_name" && set.ShortName != "" {
+			_, err := s.StickerSet(ctx, *set)
+			return err
+		} else if s.savedGIFMedia(m.Media.ID) {
+			ref.SavedGIF = true
+		}
+	}
 	if ref.WallpaperID != 0 {
 		wall, e := api.AccountGetWallPaper(ctx, &tg.InputWallPaper{ID: ref.WallpaperID, AccessHash: ref.WallpaperHash})
 		if e != nil {
@@ -268,6 +292,9 @@ func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
 			s.savedGIFItems(ctx, gifs.Gifs)
 		}
 		return nil
+	}
+	if ref.SavedMusicUser != 0 {
+		return s.refreshSavedMusic(ctx, api, ref)
 	}
 	if ref.Gift {
 		chat := ref.GiftChat

@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"gio-mw/wdk"
 	"image"
 
 	"gio-mw/token"
@@ -10,10 +11,11 @@ import (
 	"gio-mw/widget/scroll"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -49,6 +51,7 @@ func layoutChatPage(gtx layout.Context, c model.Chat, l localization.Catalog, dr
 // chatHead is the header of a page that is not a chat itself, such as the
 // comments to a post: a way back, a title and a line under it.
 type chatHead struct {
+	close           *surface
 	back            *button.Button
 	title, subtitle string
 }
@@ -122,6 +125,8 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	textX := pad + imagePx + gtx.Dp(12)
 	if head == nil {
 		textX = avatarX + imagePx + gtx.Dp(12)
+	} else {
+		textX = gtx.Dp(headBackWidth)
 	}
 	textGtx := gtx
 	textGtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-2*pad-infoPx, 0), header.Y)}
@@ -142,24 +147,28 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		}
 		return label(gtx, status, token.TypestyleBodySmall, statusColor, 1)
 	})
-	offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
+	if head == nil || head.close == nil {
+		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
 
 	if selection != nil && head == nil {
 		hgtx := gtx
 		hgtx.Constraints = layout.Exact(header)
 		selection.header.Layout(hgtx, func(gtx layout.Context) layout.Dimensions {
+			// The header opens the chat's info: it is named by the chat.
+			wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			return layout.Dimensions{Size: header}
 		})
 		if c.Kind != model.KindSaved {
-			layoutAvatarTarget(gtx, &selection.headAvatar, avatarX)
+			layoutAvatarTarget(gtx, &selection.headAvatar, avatarX, l)
 		}
 		if selection.communityOf != nil && c.Kind != model.KindCommunity && selection.communityOf(c.ID) != 0 {
 			// Over the avatar's click, as the list's badge.
-			drawCommunityBadge(gtx, &selection.communityBadge, image.Pt(avatarX, (header.Y-imagePx)/2), imagePx, sc.Surface.Color)
+			drawCommunityBadge(gtx, &selection.communityBadge, image.Pt(avatarX, (header.Y-imagePx)/2), imagePx, sc.Surface.Color, l.T("chat_row.community"))
 		}
 		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), false, l)
 	}
@@ -168,7 +177,14 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	}
 	if head != nil {
 		// The button's target is 48 dp, around where the avatar would be.
-		layoutHeadBack(gtx, head.back, pad+(imagePx-gtx.Dp(48))/2, header.Y, l)
+		x := pad + (imagePx-gtx.Dp(48))/2
+		if head.close != nil {
+			offset(gtx, image.Pt(x, (header.Y-gtx.Dp(48))/2), func(gtx layout.Context) layout.Dimensions {
+				return navigationButton(gtx, head.close, iconClose, l.T("audio.close"))
+			})
+		} else {
+			layoutHeadBack(gtx, head.back, x, header.Y, l)
+		}
 	}
 	if back != nil {
 		// Over the header's own click, as the avatar's.
@@ -199,6 +215,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		selection.layoutChatSearch(headerGtx, header, l)
 	default:
 		headerCall.Add(gtx.Ops)
+	}
+	if head != nil && head.close != nil {
+		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 	}
 	if selection != nil && head == nil && selection.chat == c.ID {
 		selection.layoutChatMenu(gtx, l)
@@ -234,8 +253,9 @@ func (p *scrollPage) layout(gtx layout.Context, content layout.Widget) layout.Di
 }
 
 // headBackWidth is how much of a chat's header its back button takes
-// before the avatar: its 48 dp target and the space after it.
-const headBackWidth = unit.Dp(52)
+// before the avatar or title: the 4 dp leading inset, its 48 dp target,
+// and the same gap as a settings header.
+const headBackWidth = unit.Dp(4+48) + backButtonGap
 
 // layoutHeadBack lays out the back button of a page's header, its 48 dp
 // target x from the start, in a header height high.
@@ -243,9 +263,12 @@ func layoutHeadBack(gtx layout.Context, back *button.Button, x, height int, l lo
 	target := gtx.Dp(48)
 	offset(gtx, image.Pt(x, (height-target)/2), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(target, target))
+		defer clip.Rect(image.Rectangle{Max: gtx.Constraints.Max}).Push(gtx.Ops).Pop()
+		// The button describes itself, by its title.
+		title := l.T("settings.back")
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
-			return back.LayoutIconOnly(gtx, l.T("settings.back"), iconBack)
+			return back.LayoutIconOnly(gtx, title, iconBack)
 		})
 	})
 }
@@ -253,11 +276,12 @@ func layoutHeadBack(gtx layout.Context, back *button.Button, x, height int, l lo
 // layoutAvatarTarget lays out, over the avatar of a chat's header, the click
 // that opens its photo, x from the start; laid out after the header's own,
 // it takes the clicks on the avatar from it.
-func layoutAvatarTarget(gtx layout.Context, click *widget.Clickable, x int) {
+func layoutAvatarTarget(gtx layout.Context, target *avatarViewerTarget, x int, l localization.Catalog) {
 	side := gtx.Dp(chatHeaderImage)
 	offset(gtx, image.Pt(x, (gtx.Dp(chatHeaderSize)-side)/2), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(side, side))
-		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return target.layout(gtx, 1, func(gtx layout.Context) layout.Dimensions {
+			wdk.Semantic{Class: semantic.Button, Label: l.T("info.open_avatar")}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
@@ -267,9 +291,9 @@ func layoutAvatarTarget(gtx layout.Context, click *widget.Clickable, x int) {
 // openHeadAvatar opens in v what the avatar of chat c's header, in page,
 // shows: the stories in its ring, alone, as Telegram Desktop's top bar
 // opens them, or else its photos, which the chat's info still opens.
-func openHeadAvatar(v *mediaViewer, page *chatPage, c model.Chat) {
+func openHeadAvatar(v *mediaViewer, page *chatPage, c model.Chat) bool {
 	if ring, ok := page.headStories(c); ok && v.OpenPeerStories(c.ID, ring.Open) {
-		return
+		return false
 	}
-	v.OpenProfile(c.ID)
+	return v.OpenProfile(c.ID)
 }

@@ -44,7 +44,7 @@ Two applications built on the same base:
 | `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
-| `pkg/audio`                 | Sound output through oto: PulseAudio/PipeWire or ALSA, WASAPI; suspended while idle; resampling to 48 kHz |
+| `pkg/audio`                 | Sound output through oto (`third_party/oto`): PulseAudio/PipeWire or ALSA, WASAPI; let go of 500 ms after the last sound; resampling to 48 kHz |
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
@@ -75,7 +75,9 @@ From the repository root, so that the kitchen finds its media:
 go run ./cmd/messenger                     # sign in by phone number; the session is kept
 go run ./cmd/messenger -demo               # demo data, no account
 go run ./cmd/messenger -demo-signin        # demo data, after the sign-in that comes before an account (code 12345, cloud password demo)
-go run ./cmd/messenger -demo -demo-open album -demo-quiet   # demo data, opened at the album, without the demo's offers
+go run ./cmd/messenger -demo -demo-open album -demo-quiet   # demo data, opened at the album, without the emoji pack offer
+go run ./cmd/messenger -demo -demo-settings demo.json       # demo data, with the settings demo.json changes over the defaults (kept in memory)
+go run ./cmd/messenger -demo-settings-defaults > demo.json  # every setting at its default, the form -demo-settings takes
 go run ./cmd/messenger -demo-chats 50000   # try the UI with a huge chat list
 go run ./cmd/messenger -tdata pkg/tdata/assets/tdata.zip          # import and open a real account
 go run ./cmd/messenger -tdata assets                              # import every tdata zip and open one window per account
@@ -288,7 +290,9 @@ account window leaves the account running in the background, so updates keep
 arriving, and gives the window's memory back to the system, the GPU driver's
 included; the icon, or starting the
 messenger again, brings the windows back, and its menu quits. Without a tray,
-closing the last window quits as before. `-demo` (or
+closing the last window quits as before. What plays, music or a video in the
+viewer, shows in the desktop's media controls on Linux, which control it
+([MPRIS](MPRIS.md)). `-demo` (or
 `-demo-chats`) runs on demo data with no account; its settings are kept in
 memory only, and it never reads or changes the saved settings, accounts or
 local-data protection. `-demo-signin` first goes through what comes before an
@@ -333,7 +337,7 @@ Two things make the server end a session, and both are easy to do by mistake:
 The store reads profile, folders, dialogs and paginated message history. It marks
 nothing as read and sets no online status. A gotd updates manager follows new,
 edited and deleted messages, with synchronization state persisted per account.
-See [PLAN.md](PLAN.md) for remaining pagination, cache and update-handling gaps.
+See [TECH_DEBT.md](TECH_DEBT.md) for the remaining pagination, cache and update gaps, and [ARE_WE_TDESKTOP_YET.md](ARE_WE_TDESKTOP_YET.md) for the overall coverage survey. The client has no wallet: what Telegram's Money/Gram wallet is, and what porting it would take, is surveyed in [GRAM_WALLET.md](GRAM_WALLET.md).
 
 ## Messenger: devices
 
@@ -932,6 +936,25 @@ bug, a failed test or a wrong first guess at least once.
 - *Minimum constraints travel down.* `layout.W`/`E` keep `Min.Y`; a vertical
   `Flex` inside then stretches to it and puts its children at the top. Zero
   `gtx.Constraints.Min` before content that should take its own size.
+- *A Baseline-aligned `Flex` scatters its children under a tall `Min.Y`.*
+  The balance of the wallet card vanished from the profile's card view while
+  the Money section showed it fine. `layoutWalletBalance` is a horizontal
+  `Flex{Alignment: layout.Baseline}`; drawn under `layout.Exact`'s
+  `Min.Y` of the card, a plain `layout.Spacer` stretches to that height and
+  reports a baseline of 0, so the Flex's `maxBaseline` grows to it, and every
+  child is pushed down by `cross = maxBaseline - descent`, off the card's
+  clipped edge — laid out, emitted, and simply invisible, with no error and
+  no clipping hint. The same widget was fine on the Money page only because
+  the page's `gtx` carried `Min.Y == 0` there. A row of this kind must zero
+  `gtx.Constraints.Min` itself (`layoutWalletBalance` does), not rely on the
+  caller's context; when a shared widget shows in one place and not in
+  another, diff the constraints the two callers pass before anything else.
+- *A transform written with `Add` stays for the rest of the stream.* Only
+  `Push` returns a stack to pop: `op.Offset(at).Add(gtx.Ops)` in the wallet
+  card's lift shifted everything drawn after it — the dim, the blur and the
+  card itself — off to the side, while the code looked balanced. Use
+  `op.Offset(at).Push(gtx.Ops)` and pop it, and suspect a stray `Add` when
+  later layers of the same frame drift by a constant offset.
 - *Hit testing stops at the first area without `pointer.PassOp`.* A
   `Clickable` over a region hides it from handlers below, scroll included. An
   overlay that must see the wheel or drags over buttons goes on top with
@@ -1047,6 +1070,45 @@ bug, a failed test or a wrong first guess at least once.
   the same in every chat. Decoders left off screen ask for the frames that
   stop them: once a view closed, nothing else may draw for a while.
 
+**Sound**
+
+- *The desktop sees a stream that plays silence as one playing.* Plasma's
+  task manager showed its loudspeaker over KomaruGram's window for as long
+  as the client ran after its first sound, where browsers' and Telegram
+  Desktop's went away. It shows it while any PulseAudio or PipeWire stream
+  (a sink input) of the window's process, matched by
+  `application.process.id`, is not corked: plasma-desktop's
+  `applets/taskmanager/qml/Task.qml` has `playingAudio` true when
+  `audioStreams.some(item => !item.corked)`, and `AudioStream.qml` fades
+  the icon out a double-click's interval after that turns false. A stream
+  that plays nothing, or silence, still counts. oto's `Suspend`, which
+  `pkg/audio` called as soon as nothing played, only stopped feeding the
+  stream: `pactl list sink-inputs` showed it `Corked: no` for good. oto has
+  no way to cork or close its stream, and makes one context a process, so
+  `third_party/oto` deletes the stream on Suspend and makes a new one on
+  Resume, and stops the client on WASAPI (`third_party/oto/LOCAL_CHANGES.md`).
+  Corking it does not do: `jfreymuth/pulse`'s stream drops the server's
+  requests while paused and blocks its dispatch on the `Started` of an
+  uncork, and resuming it with `Stop` and `Start` over-asked, so that
+  after a few pauses tracks played as if fast (`LOCAL_CHANGES.md` has the
+  three ways it broke). Closing and starting streams that often met
+  `jfreymuth/pulse`'s windows when the server goes away (a panic in
+  `Close`, a `Start` that never returned), which its copy in
+  `third_party/pulse` mends (`third_party/pulse/LOCAL_CHANGES.md`).
+  `pkg/audio` suspends the output 500 ms after the last sound stopped
+  (`idleRelease`, `pkg/audio/output.go`), as Telegram Desktop closes its
+  OpenAL device after 500 ms of silence (`kDetachDeviceTimeout`,
+  `media/audio/media_audio_track.cpp`): soon for the desktop, and long
+  enough that the next track, the next voice message or a seek does not
+  close and open the stream. Resuming waits for the server to play the
+  stream, about its latency, so a goroutine of `pkg/audio`'s does it, and
+  the window never waits for it; nothing of the sound is lost meanwhile, as
+  the output takes nothing of the players while suspended. ALSA, the
+  fallback when no sound server answers, still only stops feeding the
+  device; macOS paused its AudioQueue already. `TestOutputLetsGoOfTheStreamWhenIdle`
+  asks `pactl` for the test's own stream, and `TestOutputKeepsItsRateOverIdles`
+  that the sound plays at its rate after many idles.
+
 **SQLite**
 
 - Message payloads are JSON stored as BLOBs. Recent SQLite reads a BLOB given
@@ -1058,9 +1120,15 @@ bug, a failed test or a wrong first guess at least once.
 
 - Fakes must be cheap. Under `-race`, compressing a 1600×1200 PNG per request
   took seconds and timed a test out; encode once, uncompressed.
-- Check that a new test fails without the fix (break the code on purpose,
-  run, restore). Two tests written here passed at first without testing
-  anything.
+- A test of a breakage that reached `main` or a user must fail without the
+  fix (break the code on purpose, run, restore). Two tests written here
+  passed at first without testing anything. What to run when, and which
+  tests to write, is in `AGENTS.md`, "Tests".
+- A harness that made a theme for each frame (`defaults.NewTheme`) made a
+  text shaper each frame, and laid all text out from scratch: the UI's
+  tests took five times as long. A frame on the real clock (`Now:
+  time.Now()`) hid that a test waited for a number of frames, not for a
+  time: drawn faster, the dialog had not closed yet.
 - Pixels can be checked on the GPU with `gioui.org/gpu/headless` (see
   `TestTranslucentViewerPixels`); `VIEWER_PNG=… go test ./internal/messenger/ui
   -run RenderPhotoViewer` saves a screenshot to look at.

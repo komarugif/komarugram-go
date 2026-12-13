@@ -9,7 +9,6 @@ import (
 	"sync"
 
 	"gio-mw/defaults"
-	"gio-mw/defaults/schemes"
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -35,8 +34,9 @@ import (
 // viewer: a window draws on its own GPU context and runs on its own
 // goroutine, and shares only the store with the chat.
 type articleWindow struct {
-	shortcuts shortcutPreferences
-	w         *appwindow.Window
+	stopMotion func()
+	shortcuts  shortcutPreferences
+	w          *appwindow.Window
 	// invalidate asks for a frame: the window's, or a test's.
 	invalidate func()
 	page       *chatPage
@@ -88,12 +88,14 @@ const (
 // the theme's mode, the zoom kept in the settings, and the chats to share
 // to.
 type articleWindowHost struct {
-	shortcuts shortcutPreferences
-	menus     menuPreferences
-	mode      func() themeMode
-	zoom      func() int
-	setZoom   func(int)
-	chats     func() []model.Chat
+	shortcuts  shortcutPreferences
+	menus      menuPreferences
+	mode       func() themeMode
+	zoom       func() int
+	setZoom    func(int)
+	chats      func() []model.Chat
+	navigate   func(model.Chat)
+	openFolder func(int64)
 }
 
 func newArticleWindow(w *appwindow.Window, source model.ConversationStore, catalog localization.Catalog, host articleWindowHost, m model.Message, fragment string) *articleWindow {
@@ -101,6 +103,8 @@ func newArticleWindow(w *appwindow.Window, source model.ConversationStore, catal
 	a.w, a.mode = w, host.mode
 	a.tools.zoom, a.tools.setZoom = host.zoom, host.setZoom
 	a.page.chats = host.chats
+	a.page.forwarding.navigate = host.navigate
+	a.page.openFolder = host.openFolder
 	a.shortcuts = host.shortcuts
 	a.page.shortcuts = host.shortcuts
 	a.page.menus = host.menus
@@ -156,11 +160,7 @@ func (a *articleWindow) Theme(gtx layout.Context) *token.Theme {
 	dark := mode == themeDark || mode == themeAuto && a.w.Appearance.Scheme() == appearance.Dark
 	if v := defaults.FontsVersion(); a.theme == nil || v != a.themeFonts || dark != a.dark {
 		a.themeFonts, a.dark = v, dark
-		scheme := schemes.SchemeBaselineLight()
-		if dark {
-			scheme = schemes.SchemeBaselineDark()
-		}
-		a.theme = defaults.NewTheme(gtx, scheme)
+		a.theme = defaults.NewTheme(gtx, appColors{}.scheme(dark))
 	}
 	a.w.SetFrameDark(dark)
 	a.w.SetFrameColor(a.theme.Scheme.Surface.Color.AsNRGBA())
@@ -172,6 +172,10 @@ func (a *articleWindow) Update(layout.Context) {}
 func (a *articleWindow) Layout(gtx layout.Context) {
 	a.images.BeginFrame()
 	defer a.images.EndFrame()
+	defer mediaFrame(gtx, a.page.media)()
+	if gtx.Values != nil {
+		gtx.Values[folderMediaKey] = a.page
+	}
 	a.layout(gtx, a.w.Motion.AnimationsEnabled())
 }
 
@@ -434,6 +438,9 @@ func (a *articleWindow) SetSuspended(hidden bool) {
 
 // Close is called by the window loop after the window is gone.
 func (a *articleWindow) Close() {
+	if a.stopMotion != nil {
+		a.stopMotion()
+	}
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -534,6 +541,11 @@ func (a *App) openArticleWindowOf(m model.Message, fragment, title string, src a
 				mode:      a.themeMode,
 				zoom:      func() int { return a.preferences.Global().ArticleZoom },
 				chats:     a.store.Chats,
+				navigate:  a.openForwarded,
+				openFolder: func(id int64) {
+					a.openInviteFolder(id)
+					a.window.PerformLater(system.ActionRaise)
+				},
 				setZoom: func(z int) {
 					if err := a.preferences.SetArticleZoom(z); err != nil {
 						log.Printf("save settings: %v", err)
@@ -541,6 +553,7 @@ func (a *App) openArticleWindowOf(m model.Message, fragment, title string, src a
 				},
 			}
 			window := newArticleWindow(w, source, catalog, host, m, fragment)
+			window.stopMotion = watchAuxiliaryMotion(w, a.preferences)
 			window.src = src
 			a.articleWindows.add(m.Key, window)
 			return window

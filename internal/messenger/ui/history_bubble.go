@@ -159,11 +159,26 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		if p.activeText == r {
 			p.activeText = nil
 		}
+		var resize messageResize
+		if r != nil && r.key == m.Key {
+			resize = r.resize
+			// A streaming draft (and the message it becomes) already grows
+			// through the typing caret's own height transition.
+			resize.changing = resize.height.initialized && !r.streaming && !m.Streaming && p.typing[m.Key.MessageID] == nil
+		}
 		r = newMessageRow(m, l, gtx.Now)
+		r.resize = resize
 		for _, row := range m.Buttons {
 			r.buttons = append(r.buttons, make([]surface, len(row)))
 		}
 		p.rows[m.Key.MessageID] = r
+	}
+	if p.snapshotting {
+		// The snapshot option also applies to rows that were just created.
+		// A reveal wave in the history cannot uncover part of a snapshot.
+		revealed, wave := r.revealed, r.text.reveal
+		r.revealed, r.text.reveal = p.snapshotRevealSpoilers, spoilerReveal{}
+		defer func() { r.revealed, r.text.reveal = revealed, wave }()
 	}
 	r.refreshDates(gtx, m, l)
 	p.refreshStamps(gtx, r, m, l)
@@ -194,8 +209,13 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		if !ok {
 			break
 		}
-		if e.Kind == gesture.KindClick && e.NumClicks == 2 {
-			p.quickReact(m)
+		if e.Kind == gesture.KindClick {
+			if len(m.Attachments) > 1 && !m.Local() && len(p.selection.selected) > 0 {
+				p.selection.toggleAlbumPart(m, 0)
+				gtx.Execute(op.InvalidateCmd{})
+			} else if e.NumClicks == 2 {
+				p.quickReact(m)
+			}
 		}
 	}
 	if m.Service != nil && m.Service.Kind == model.ServiceHidden && !date {
@@ -243,7 +263,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 					gtx.Constraints.Min = image.Point{}
 					bodyDims := p.withSenderAvatar(gtx, m, func(gtx layout.Context) layout.Dimensions {
 						if p.unwrapped(m) {
-							return p.unwrappedBody(gtx, r, m, join, l, animate)
+							return r.resize.layout(gtx, animate && !p.snapshotting, func(gtx layout.Context) layout.Dimensions {
+								return p.unwrappedBody(gtx, r, m, join, l, animate)
+							})
 						}
 						if len(m.Buttons) > 0 {
 							return p.withKeyboard(gtx, r, m, join, l, func(gtx layout.Context) layout.Dimensions {
@@ -259,7 +281,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		)
 	})
 	call := record.Stop()
-	if p.selection.selected[m.Key.MessageID] && !p.snapshotting {
+	if p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil && !p.snapshotting {
 		fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(.13), dims.Size)
 	} else if p.highlight == m.Key.MessageID && gtx.Now.Before(p.highlightUntil) && !p.snapshotting {
 		// A message a search went to, which fades out.
@@ -283,6 +305,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if r.capture.on {
 		r.capture.rest = dims.Size.Y - r.bodySize.Y
 	}
+	r.resize.rowHeight = dims.Size.Y
 	return dims
 }
 
@@ -333,6 +356,10 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 			if m.Outgoing {
 				col = scheme(gtx).PrimaryContainer.Color
 			}
+			if p.lifted != (model.MessageKey{}) && m.Key == p.lifted {
+				// Taken by a drag, as a row of the settings' menus is.
+				col = scheme(gtx).SecondaryContainer.Color
+			}
 			paint.FillShape(gtx.Ops, col.AsNRGBA(), shape.rrect(size).Op(gtx.Ops))
 			if p.appearance != nil {
 				p.appearance.Bubble(gtx, m.Outgoing, animate, shape)
@@ -345,28 +372,30 @@ func (p *chatPage) bubble(gtx layout.Context, r *messageRow, m model.Message, jo
 			return layout.Dimensions{Size: size}
 		}),
 		layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-			content := func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: bubblePadTop, Bottom: bubblePadBottom, Left: bubblePadSide, Right: bubblePadSide}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return p.bubbleBody(gtx, r, m, join, l, animate)
+			return r.resize.layout(gtx, animate && !p.snapshotting, func(gtx layout.Context) layout.Dimensions {
+				content := func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: bubblePadTop, Bottom: bubblePadBottom, Left: bubblePadSide, Right: bubblePadSide}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.bubbleBody(gtx, r, m, join, l, animate)
+					})
+				}
+				if !p.showsComments(m) {
+					return content(gtx)
+				}
+				// The comments bar spans the bubble under what it holds.
+				dims := content(gtx)
+				natural := commentsNatural(gtx, m, l)
+				width := max(dims.Size.X, min(gtx.Constraints.Max.X, natural))
+				bar := gtx.Dp(commentsBarHeight)
+				if r.capture.on {
+					r.capture.bar, r.capture.barNatural = bar, natural
+				}
+				size := image.Pt(width, dims.Size.Y+bar)
+				defer shape.rrect(size).Push(gtx.Ops).Pop()
+				offset(gtx, image.Pt(0, dims.Size.Y), func(gtx layout.Context) layout.Dimensions {
+					return p.commentsBar(gtx, r, m, width, l)
 				})
-			}
-			if !p.showsComments(m) {
-				return content(gtx)
-			}
-			// The comments bar spans the bubble under what it holds.
-			dims := content(gtx)
-			natural := commentsNatural(gtx, m, l)
-			width := max(dims.Size.X, min(gtx.Constraints.Max.X, natural))
-			bar := gtx.Dp(commentsBarHeight)
-			if r.capture.on {
-				r.capture.bar, r.capture.barNatural = bar, natural
-			}
-			size := image.Pt(width, dims.Size.Y+bar)
-			defer shape.rrect(size).Push(gtx.Ops).Pop()
-			offset(gtx, image.Pt(0, dims.Size.Y), func(gtx layout.Context) layout.Dimensions {
-				return p.commentsBar(gtx, r, m, width, l)
+				return layout.Dimensions{Size: size}
 			})
-			return layout.Dimensions{Size: size}
 		}),
 	)
 }
@@ -806,7 +835,7 @@ func (p *chatPage) bubbleBody(gtx layout.Context, r *messageRow, m model.Message
 			_, within, _ = fit.at(fit.choose())
 		}
 		macro := op.Record(gtx.Ops)
-		laid[reply].size = p.replyQuote(cgtx, r, m, l, within).Size
+		laid[reply].size = p.replyQuote(cgtx, r, m, l, within, p.title).Size
 		laid[reply].call = macro.Stop()
 		base = max(base, laid[reply].size.X)
 	}
@@ -908,6 +937,10 @@ func (p *chatPage) mediaFooter(gtx layout.Context, r *messageRow, l localization
 // reads from the row, as bubbleContent does.
 func (p *chatPage) bubbleFooter(gtx layout.Context, r *messageRow, l localization.Catalog) layout.Dimensions {
 	msg := &r.shown
+	if msg.Playlist {
+		// A song of a profile's playlist was sent at no time.
+		return layout.Dimensions{}
+	}
 	if msg.Streaming {
 		// A draft a bot streams turns a ring before its time while the
 		// bot writes it.
@@ -1055,6 +1088,10 @@ type reactionChip struct {
 	// still is set for a chip that takes no clicks: the paid reaction's,
 	// or any where the account cannot react.
 	still bool
+	// label names the chip to accessibility: its emoji and its count;
+	// chosen, whether the account chose it.
+	label  string
+	chosen bool
 }
 
 // measureReactions lays out the chips of the reactions to m, which the row
@@ -1075,7 +1112,11 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 	chips := r.chips[:0]
 	for i, reaction := range reactions {
 		if r.reactions[i].Clicked(gtx) && canReact && !reaction.Paid {
-			reactor.ToggleReaction(m, reaction, p.reportMedia)
+			if r.news && p.reactNews != nil {
+				p.reactNews(m, reaction)
+			} else {
+				reactor.ToggleReaction(m, reaction, p.reportMedia)
+			}
 		}
 		background, content := reactionChipColors(sc, reaction.Chosen, m.Outgoing)
 		macro := op.Record(gtx.Ops)
@@ -1099,7 +1140,8 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 				}),
 			)
 		})
-		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid})
+		name := strings.TrimSpace(reaction.Emoji + " " + shortCount(reaction.Count))
+		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
 	}
 	r.chips = chips
 	return chips
@@ -1125,7 +1167,7 @@ func (p *chatPage) placeReactions(gtx layout.Context, r *messageRow, chips []rea
 				c.call.Add(gtx.Ops)
 				return layout.Dimensions{Size: c.size}
 			}
-			style := surfaceStyle{radius: c.size.Y / 2, background: c.background, content: c.content}
+			style := surfaceStyle{radius: c.size.Y / 2, background: c.background, content: c.content, button: c.label, checkable: true, selected: c.chosen}
 			return chip.Layout(gtx, c.size, style, func(gtx layout.Context) layout.Dimensions {
 				c.call.Add(gtx.Ops)
 				return layout.Dimensions{Size: c.size}
@@ -1353,7 +1395,7 @@ func reactionChipColors(sc *token.Scheme, chosen, outgoing bool) (background, co
 func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, animate bool) layout.Dimensions {
 	size := gtx.Dp(18)
 	if reaction.DocumentID != 0 && p.media != nil {
-		if frame := customEmoji(p.media, p.images, reaction.DocumentID, size, animate, scheme(gtx).Surface.OnColor.AsNRGBA()); frame != nil {
+		if frame := customEmoji(p.media, p.images, reaction.DocumentID, size, animate && wdk.AnimationAllowed(gtx, wdk.AnimationEmoji), scheme(gtx).Surface.OnColor.AsNRGBA()); frame != nil {
 			return drawImage(gtx, p.images, frame, image.Pt(size, size))
 		}
 		return layout.Dimensions{Size: image.Pt(size, size)}
@@ -1369,7 +1411,7 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 // in its sender's color; a click shows it. Its text takes one line, cut
 // where it ends, as in Telegram Desktop; two, where one would make the
 // bubble much wider than the rest of what it holds, within wide.
-func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int) layout.Dimensions {
+func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
 	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
 		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
 	}
@@ -1386,9 +1428,9 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	if state == model.LookupFound {
 		if replied.SenderName != "" {
 			name = replied.SenderName
-		} else if replied.Post && p.title != "" {
+		} else if replied.Post && channelTitle != "" {
 			// A channel post, as the post at the top of its comments.
-			name = p.title
+			name = channelTitle
 		} else if replied.Outgoing {
 			name = l.T("history.you")
 		}
@@ -1397,10 +1439,21 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		}
 		runs = quoteRuns(replied, l)
 	}
+	if r.news {
+		if quote := strings.Join(strings.Fields(m.ReplyQuote), " "); quote != "" {
+			runs = []model.TextRun{{Text: quote}}
+			name = channelTitle
+		} else if state == model.LookupFound && len(runs) == 0 {
+			runs = []model.TextRun{{Text: newsAttachment(replied, l)}}
+		}
+	}
+
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
 	least := gtx.Dp(120)
 	lines := 1
-	if len(runs) > 0 {
+	if r.news {
+		lines = 2
+	} else if len(runs) > 0 {
 		var w int
 		var named, line, lineHeight int
 		if lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within); lines > 1 {
@@ -1431,6 +1484,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 				if text == "" {
 					return layout.Dimensions{}
 				}
+
 				return label(gtx, text, token.TypestyleBodySmall, scheme(gtx).Surface.OnColor, 1)
 			}),
 		)
@@ -1441,7 +1495,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		r.capture.reply.size = size
 	}
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color}
+	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
 	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))
@@ -1511,7 +1565,7 @@ func (p *chatPage) storyQuote(gtx layout.Context, r *messageRow, story model.Sto
 	call := macro.Stop()
 	size := image.Pt(max(dims.Size.X, gtx.Dp(120)), dims.Size.Y)
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color}
+	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
 	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))
@@ -1574,7 +1628,7 @@ func (p *chatPage) referenced(chat int64, id model.MessageID) (m model.Message, 
 		// Laid out off screen: nothing is looked up on Telegram for it.
 		return p.measuredReference(id)
 	}
-	if m, ok := p.messageByID(id); ok {
+	if m, ok := p.messageByID(id); ok && m.Key.ChatID == chat {
 		return m, model.LookupFound, true
 	}
 	if s, ok := p.source.(model.MessageLookup); ok && chat != 0 {

@@ -8,20 +8,20 @@ import (
 	"image/png"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/audio"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 	"gio-mw/widget/indicator"
 
 	"gioui.org/f32"
-	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -42,7 +42,9 @@ import (
 // paint, crop, text, shapes, stickers, turned, trim, opening, opening-late,
 // choice, work, failed, discard. With VIEWER_DARK its dialogs are a dark theme's.
 // VIEWER_PROFILE=group opens a group's photos, which the account may change;
-// VIEWER_AVATAR and VIEWER_TIP: see below.
+// VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
+// its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
+// KOMARUGRAM_AACDEC): see below.
 func TestRenderMediaViewer(t *testing.T) {
 	out := os.Getenv("VIEWER_PNG")
 	if out == "" {
@@ -78,6 +80,11 @@ func TestRenderMediaViewer(t *testing.T) {
 		v.editSink = box.edit
 	}
 	v.popout = func(int64, model.Message, mediaList) {}
+	// VIEWER_BLUR: the plates of the caption and of a video's controls blur
+	// what is under them, as with the toasts' blur on.
+	if os.Getenv("VIEWER_BLUR") != "" {
+		v.overlays = func() overlayPrefs { return overlayPrefs{toasts: true} }
+	}
 	v.share.chats = store.Chats
 	if boxItems != nil {
 		v.popout = nil
@@ -111,6 +118,24 @@ func TestRenderMediaViewer(t *testing.T) {
 			}
 		}
 		v.OpenGIF(2, start, nil)
+	} else if os.Getenv("VIEWER_SPEED") != "" {
+		// A video of the chat playing, silent, with a long caption and its
+		// menu of the speed open over it (below).
+		roundDecoders(t)
+		t.Chdir("../../..")
+		for _, m := range h.Messages {
+			if m.Kind == model.MessageVideo && m.Media != nil {
+				start = m
+				break
+			}
+		}
+		v.videoEngine = func(model.Message) string { return videoWASM }
+		v.video.play = func(src audio.Source) (audioPlayback, error) {
+			return &silentPlayback{src: src, playing: true}, nil
+		}
+		// A caption of four lines, which the menu opens over.
+		start.Text = strings.Repeat("A caption long enough to reach the menu of the speed above the controls. ", 6)
+		v.OpenVideo(2, start, []model.Message{start}, 0)
 	} else if os.Getenv("VIEWER_SAVE_GIF") != "" {
 		for _, m := range h.Messages {
 			if m.Kind == model.MessageVideo && m.Media != nil {
@@ -128,11 +153,6 @@ func TestRenderMediaViewer(t *testing.T) {
 	}
 	edit := os.Getenv("VIEWER_EDIT")
 	size := image.Pt(1280, 800)
-	win, err := headless.NewWindow(size.X, size.Y)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer win.Release()
 	ops := new(op.Ops)
 	// Input as a window has it: what is disabled shows no tooltip.
 	var router input.Router
@@ -144,7 +164,7 @@ func TestRenderMediaViewer(t *testing.T) {
 			// The viewer is dark in either; its dialogs are the theme's.
 			scheme = schemes.SchemeBaselineDark()
 		}
-		wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, scheme))
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, scheme))
 		images.BeginFrame()
 		v.Layout(gtx, localization.For("ru"), false)
 		images.EndFrame()
@@ -232,13 +252,35 @@ func TestRenderMediaViewer(t *testing.T) {
 			v.tips.over, v.tips.since, v.tips.pos = tooltipTag{&v.edit.undo}, time.Now().Add(-time.Second), f32.Pt(float32(size.X)/2, float32(size.Y)-40)
 		}
 	}
-	frame()
-	frame()
-	if err := win.Frame(ops); err != nil {
-		t.Fatal(err)
+	if os.Getenv("VIEWER_SPEED") != "" {
+		for i := 0; i < 500 && !v.playState(start).playing; i++ {
+			frame()
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !v.playState(start).playing {
+			t.Fatal("the video did not play")
+		}
+		v.controls.speedOpen = true
+		for range 30 {
+			frame()
+			time.Sleep(15 * time.Millisecond)
+		}
 	}
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	if err := win.Screenshot(img); err != nil {
+	// VIEWER_HOVER: the pointer over the play button of the controls of a
+	// video or a GIF (VIEWER_GIFS), its hover faded in.
+	if os.Getenv("VIEWER_HOVER") != "" {
+		frame()
+		hoverLabel(t, &router, localization.For("ru").T("viewer.tip_pause"))
+		for range 20 {
+			frame()
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	frame()
+	frame()
+	// The editor also renders its text through renderSnapshot. Share its EGL lock.
+	img, err := renderSnapshot(ops, size)
+	if err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Create(out)

@@ -463,16 +463,15 @@ type viewerReplaced struct {
 // stands in for the file until it has come from Telegram.
 func (v *mediaViewer) takeReplaced(m model.Message) {
 	e := &v.edit
-	id := m.Key.MessageID
 	v.mu.Lock()
-	if i := slices.IndexFunc(v.items, func(o model.Message) bool { return o.Key.MessageID == id }); i >= 0 {
+	if i := slices.IndexFunc(v.items, func(o model.Message) bool { return o.Key == m.Key }); i >= 0 {
 		// A copy: the frame under way goes through the one it was given.
 		v.items = slices.Clone(v.items)
 		v.items[i] = m
 	}
 	v.mu.Unlock()
-	delete(v.thumbState, id)
-	delete(v.targets, id)
+	delete(v.thumbState, m.Key)
+	delete(v.targets, m.Key)
 	v.video.stop()
 	v.zoom.reset()
 	e.resume = false

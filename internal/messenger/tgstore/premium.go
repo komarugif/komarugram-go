@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/gotd/td/tg"
@@ -20,6 +21,40 @@ func (s *Store) Premium() model.Premium {
 		return model.PremiumFromConfig(s.me.Premium, nil)
 	}
 	return s.premium
+}
+
+// Wallet implements model.WalletSource.
+func (s *Store) Wallet() model.WalletConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.wallet.BotUsername == "" {
+		return walletFromConfig(nil)
+	}
+	return s.wallet
+}
+
+// walletFromConfig reads wallet_available and old_wallet_bot_username from
+// Telegram's appConfig, matching Telegram Desktop's AppConfig defaults.
+func walletFromConfig(config map[string]any) model.WalletConfig {
+	w := model.WalletConfig{Available: true, BotUsername: "wallet", MinimumTransfer: 100_000_000, GaslessMinimum: 100_000_000}
+	if config == nil {
+		return w
+	}
+	if v, ok := config["wallet_available"].(bool); ok {
+		w.Available = v
+	}
+	if v, ok := config["wallet_transfer_min_nanos"].(float64); ok && v >= 1 && v < 1<<63 {
+		w.MinimumTransfer = uint64(v)
+	}
+	if v, ok := config["wallet_gasless_min_nanos"].(float64); ok && v >= 1 && v <= 1<<53 && v == float64(uint64(v)) {
+		w.GaslessMinimum = uint64(v)
+	}
+	if v, ok := config["old_wallet_bot_username"].(string); ok {
+		if u := strings.TrimPrefix(strings.TrimSpace(v), "@"); u != "" {
+			w.BotUsername = u
+		}
+	}
+	return w
 }
 
 // loadAppConfig reads the client configuration for the limits Premium
@@ -38,8 +73,25 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		s.publish(func() { s.premium = premium })
 		return
 	}
+	caps := model.PrivacyCapabilities{}
+	caps.RestrictMessagesWithoutPremium, _ = config["new_noncontact_peers_require_premium_without_ownpremium"].(bool)
+	if available, _ := config["stars_paid_messages_available"].(bool); available {
+		caps.MaxMessageStars = 10_000
+		if limit, ok := config["stars_paid_message_amount_max"].(float64); ok && limit >= 1 && limit <= 1<<31-1 {
+			caps.MaxMessageStars = int64(limit)
+		}
+	}
 	freeze := freezeFromConfig(config)
-	s.publish(func() { s.premium, s.freeze = premium, freeze })
+	wallet := walletFromConfig(config)
+	period := time.Hour
+	if seconds, ok := config["chatlist_update_period"].(float64); ok && seconds >= 1 && seconds < float64((1<<63-1)/time.Second) {
+		period = time.Duration(seconds) * time.Second
+	}
+	s.publish(func() {
+		s.premium, s.freeze, s.folderUpdatePeriod, s.wallet = premium, freeze, period, wallet
+		s.newsAccess, _ = config["news_feed"].(string)
+		s.privacyCapabilities = caps
+	})
 }
 
 // jsonValue turns Telegram's JSON into what encoding/json would decode it to.
@@ -98,6 +150,6 @@ func userBadges(u *tg.User, now time.Time) model.Badges {
 func channelBadges(c *tg.Channel, now time.Time) model.Badges {
 	return model.Badges{
 		EmojiStatus: emojiStatus(c.EmojiStatus, now), Channel: c.ID,
-		Verified:    c.Verified, Scam: c.Scam, Fake: c.Fake, BotVerification: c.BotVerificationIcon,
+		Verified: c.Verified, Scam: c.Scam, Fake: c.Fake, BotVerification: c.BotVerificationIcon,
 	}
 }

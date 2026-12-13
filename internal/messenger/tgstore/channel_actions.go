@@ -57,7 +57,7 @@ func (s *Store) ChatMuted(chat int64) bool {
 	defer s.mu.RUnlock()
 	for _, c := range s.chats {
 		if c.ID == chat {
-			return c.Muted
+			return c.Muted || s.localInbox.flags[chat]&inboxMuted != 0
 		}
 	}
 	return false
@@ -68,6 +68,11 @@ func (s *Store) ChatMuted(chat int64) bool {
 // of a channel, or not at all.
 func (s *Store) SetChatMuted(ctx context.Context, chat int64, muted bool) error {
 	chat = s.realChat(chat)
+	if !muted {
+		if handled, err := s.clearLocalInbox(ctx, chat, inboxMuted, false); handled {
+			return err
+		}
+	}
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {
 		return err
@@ -85,6 +90,9 @@ func (s *Store) SetChatMuted(ctx context.Context, chat int64, muted bool) error 
 	applied := tg.PeerNotifySettings{}
 	applied.SetMuteUntil(until)
 	s.setMuted(chat, applied)
+	if !muted {
+		_, err = s.clearLocalInbox(ctx, chat, inboxMuted, true)
+	}
 	s.changed()
-	return nil
+	return err
 }

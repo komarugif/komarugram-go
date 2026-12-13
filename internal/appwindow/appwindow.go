@@ -36,6 +36,7 @@ import (
 
 	"komarugram/internal/appicon"
 	"komarugram/internal/motion"
+	"komarugram/internal/wallpaper"
 )
 
 // Content is what a window shows. It may also implement RecoverFrame() bool
@@ -68,6 +69,9 @@ type Options struct {
 	// shows. Where either is unsupported the window is opaque or unblurred;
 	// Window.Translucency reports what was granted.
 	Transparent, BlurBehind bool
+	// OwnFrame asks for the window's own frame in place of the system's,
+	// where OwnFrameSupported.
+	OwnFrame bool
 }
 
 // Spec describes one independent application window. Closed is called after
@@ -91,6 +95,7 @@ type Window struct {
 	// it changes.
 	Appearance  *appearance.Monitor
 	fullscreen  bool
+	pendingSize app.Option
 	profileName string
 	titleMu     sync.Mutex
 	title       string
@@ -106,6 +111,10 @@ type Window struct {
 	// own frame, drawn where the blur leaves it without the system's.
 	blurAsked bool
 	frame     frame
+	// transparentAsked and blurWanted are the effects as they were asked
+	// for last, and ownFrame whether the window draws its own frame because
+	// the user would rather have it.
+	transparentAsked, blurWanted, ownFrame bool
 	// view is the native window, once there is one; captureExcluded is
 	// whether it is hidden from screen capture, once captureApplied.
 	view                            uintptr
@@ -113,12 +122,27 @@ type Window struct {
 	// caption is the height of the window's own frame over the content,
 	// in pixels, as the last frame drew it.
 	caption int
+	// toldView and toldCaption are the native window and the caption last
+	// told of to the content, which may host its own windows over the
+	// content: it needs both, and neither has to change.
+	toldView    uintptr
+	toldCaption int
+	// backdrop is the desktop the window draws behind its content, when it
+	// blurs it by itself.
+	backdrop backdrop
 }
 
 // Translucency reports whether the window is transparent and whether the
 // compositor blurs behind it. It is meant for the window's own goroutine.
 func (w *Window) Translucency() (transparent, blurred bool) {
 	return w.transparent, w.blurred
+}
+
+// SetTranslucency sets what Translucency reports for a window that no
+// system window shows, as in tests and renders, which draw it on their own:
+// the window that has one learns it from the system, which overrides it.
+func (w *Window) SetTranslucency(transparent, blurred bool) {
+	w.transparent, w.blurred = transparent, blurred
 }
 
 // CanBeTransparent reports whether the window can be made transparent: it is
@@ -205,6 +229,20 @@ func (w *Window) SetFrameColor(c color.NRGBA) {
 	if !same && w.Window != nil && runtime.GOOS == "darwin" {
 		w.Option(app.FrameColor(c))
 	}
+}
+
+// ResizeWindowed sets the client size on the window's own goroutine.
+// When leaving maximized or fullscreen mode the OS restores its saved
+// window bounds, which can overwrite a size applied in the same request.
+// Wait for the windowed configuration before applying the new size.
+func (w *Window) ResizeWindowed(width, height unit.Dp) {
+	size := app.Size(width, height)
+	if w.fullscreen || w.frame.maximized {
+		w.pendingSize = size
+		w.Option(app.Windowed.Option())
+		return
+	}
+	w.Option(size)
 }
 
 // ToggleFullscreen switches between fullscreen and windowed mode. F11 does
@@ -482,6 +520,7 @@ func (h *Host) Open(spec Spec) {
 	h.remaining++
 	w := &Window{Window: new(app.Window), host: h, title: spec.Options.Title}
 	w.blurAsked = spec.Options.Transparent && spec.Options.BlurBehind
+	w.transparentAsked, w.blurWanted, w.ownFrame = spec.Options.Transparent, spec.Options.BlurBehind, spec.Options.OwnFrame
 	if h.windows == nil {
 		h.windows = map[*Window]struct{}{}
 	}
@@ -491,7 +530,7 @@ func (h *Host) Open(spec Spec) {
 		opts := spec.Options
 		w.Option(app.Title(opts.Title), app.Size(opts.Width, opts.Height))
 		w.Option(windowIcon())
-		w.Option(effectOptions(opts.Transparent, opts.BlurBehind)...)
+		w.Option(effectOptions(opts.Transparent, opts.BlurBehind, opts.OwnFrame)...)
 		if opts.TopMost {
 			w.Option(app.TopMost(true))
 		}
@@ -561,6 +600,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 	if closer, ok := content.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
+	defer w.setDesktopView(wallpaper.View{})
 
 	var ops op.Ops
 	var fallback panicScreen
@@ -582,18 +622,41 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 		w.applyTitle()
 		if handle, ok := viewHandle(ev); ok {
 			w.view, w.captureApplied = handle, false
+			w.guardViewClose()
 		}
+		if view, ok := desktopView(ev); ok {
+			w.setDesktopView(view)
+		}
+		w.tellNativeView(content, tell)
+		w.desktopEvent(ev)
 		switch e := ev.(type) {
 		case app.DestroyEvent:
 			return e.Err
 		case app.ConfigEvent:
+			wasFullscreen := w.fullscreen
 			w.fullscreen = e.Config.Mode == app.Fullscreen
 			w.transparent, w.blurred = e.Config.Transparent, e.Config.BlurBehind
 			w.frame.configure(e.Config)
+			if w.pendingSize != nil {
+				switch {
+				case e.Config.Mode == app.Windowed:
+					size := w.pendingSize
+					w.pendingSize = nil
+					w.Option(size)
+				case wasFullscreen && e.Config.Mode == app.Maximized:
+					// Leaving fullscreen can restore a previously maximized
+					// window. Finish unmaximizing before applying the size.
+					w.Option(app.Windowed.Option())
+				}
+			}
+			w.backdrop.glass = glassState(e.Config)
 			if ownsFrame() && w.blurAsked && !e.Config.Decorated && !e.Config.BlurBehind {
-				// No blur was granted: the system's frame is the better one.
+				// No blur was granted: the system's frame is the better
+				// one, unless the user would rather have the window's.
 				w.blurAsked = false
-				w.Option(app.Decorated(true))
+				if !w.ownFrame {
+					w.Option(app.Decorated(true))
+				}
 			}
 			hidden := e.Config.Suspended || e.Config.Mode == app.Minimized
 			if observer, ok := content.(interface{ SetMinimized(bool) }); ok {
@@ -677,10 +740,11 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				}
 				theme = content.Theme(gtx)
 				wdk.InitMaterialThemeInContext(gtx, theme)
-				wdk.SetAnimationsEnabled(gtx, w.Motion.AnimationsEnabled())
+				w.Motion.Frame(gtx)
 
 				area = clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 				event.Op(gtx.Ops, w.Window)
+				w.layoutBackdrop(gtx, gtx.Constraints.Max)
 				if quit = w.handleKeys(gtx, opts); quit {
 					return
 				}
@@ -691,6 +755,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				}
 				caption := w.frame.height(gtx)
 				w.caption = caption
+				w.tellNativeView(content, tell)
 				gtx.Constraints.Max.Y = max(gtx.Constraints.Max.Y-caption, 0)
 				gtx.Constraints.Min.Y = min(gtx.Constraints.Min.Y, gtx.Constraints.Max.Y)
 				below = op.Offset(image.Pt(0, caption)).Push(gtx.Ops)
@@ -733,6 +798,27 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			}
 		}
 	}
+}
+
+// tellNativeView tells the content the native window and the height of the
+// window's own frame over the content, once either changes, to what the
+// content hosts over its own drawing: a web view of the news feed, say,
+// needs the window to be embedded in and where the content begins. The
+// view is the zero handle where the platform has none to give, and the
+// content hosts nothing there.
+func (w *Window) tellNativeView(content Content, tell func(fn func())) {
+	if w.view == w.toldView && w.caption == w.toldCaption {
+		return
+	}
+	w.toldView, w.toldCaption = w.view, w.caption
+	observer, ok := content.(interface {
+		SetNativeView(view uintptr, caption int)
+	})
+	if !ok {
+		return
+	}
+	view, caption := w.view, w.caption
+	tell(func() { observer.SetNativeView(view, caption) })
 }
 
 // layoutPanic draws the frame of a panic in place of the one dropped: the

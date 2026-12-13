@@ -17,11 +17,17 @@ import (
 // protocol of a Chromium-based browser or WebDriver BiDi of Firefox. Both
 // send JSON commands with an id, answer each with the same id, and push
 // events with a method; they differ in how an answer says it failed.
+//
+// The DevTools protocol also carries sessions: a cross-origin frame of the
+// page runs in a process of its own, spoken to on a session of its own, and
+// its commands carry the session's id, as do its events, beside the method.
+// An empty session is the page the bridge attached to.
 type rpc struct {
 	conn *websocket.Conn
 	bidi bool
-	// onEvent is called on the reading goroutine for every event.
-	onEvent func(method string, params json.RawMessage)
+	// onEvent is called on the reading goroutine for every event, with the
+	// session it came on.
+	onEvent func(session, method string, params json.RawMessage)
 
 	mu      sync.Mutex
 	nextID  int
@@ -34,12 +40,15 @@ type rpcReply struct {
 	err    error
 }
 
-func dialRPC(ctx context.Context, url string, bidi bool, onEvent func(string, json.RawMessage)) (*rpc, error) {
+func dialRPC(ctx context.Context, url string, bidi bool, onEvent func(string, string, json.RawMessage)) (*rpc, error) {
 	conn, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
 		return nil, err
 	}
 	conn.SetReadLimit(8 << 20)
+	if onEvent == nil {
+		onEvent = func(string, string, json.RawMessage) {}
+	}
 	return &rpc{conn: conn, bidi: bidi, onEvent: onEvent, replies: map[int]chan rpcReply{}}, nil
 }
 
@@ -64,6 +73,9 @@ func (r *rpc) read(ctx context.Context) error {
 			Result json.RawMessage `json:"result"`
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
+			// Session is the DevTools session a command or event belongs
+			// to: a frame of the page in a process of its own.
+			Session string `json:"sessionId"`
 			// The DevTools protocol's error is an object, BiDi's a code
 			// beside a message.
 			Error   json.RawMessage `json:"error"`
@@ -73,8 +85,8 @@ func (r *rpc) read(ctx context.Context) error {
 			continue
 		}
 		if message.ID == nil {
-			if message.Method != "" && r.onEvent != nil {
-				r.onEvent(message.Method, message.Params)
+			if message.Method != "" {
+				r.onEvent(message.Session, message.Method, message.Params)
 			}
 			continue
 		}
@@ -109,13 +121,23 @@ const commandTimeout = 10 * time.Second
 
 // call sends a command and waits for its answer.
 func (r *rpc) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	return r.callWithin(ctx, commandTimeout, method, params)
+	return r.callIn(ctx, "", method, params)
+}
+
+// callIn is call on a DevTools session: a frame of the page in a process of
+// its own. An empty session is the page the bridge attached to.
+func (r *rpc) callIn(ctx context.Context, session, method string, params any) (json.RawMessage, error) {
+	return r.callSessionWithin(ctx, session, commandTimeout, method, params)
 }
 
 // callWithin is call that waits for limit, not commandTimeout: for the
 // command a browser answers only once it has started, which a slow machine,
 // as a virtual one running Firefox on Haiku, takes longer over.
 func (r *rpc) callWithin(ctx context.Context, limit time.Duration, method string, params any) (json.RawMessage, error) {
+	return r.callSessionWithin(ctx, "", limit, method, params)
+}
+
+func (r *rpc) callSessionWithin(ctx context.Context, session string, limit time.Duration, method string, params any) (json.RawMessage, error) {
 	r.mu.Lock()
 	if r.err != nil {
 		err := r.err
@@ -129,6 +151,9 @@ func (r *rpc) callWithin(ctx context.Context, limit time.Duration, method string
 	r.mu.Unlock()
 
 	request := map[string]any{"id": id, "method": method}
+	if session != "" {
+		request["sessionId"] = session
+	}
 	if params != nil {
 		request["params"] = params
 	} else if r.bidi {

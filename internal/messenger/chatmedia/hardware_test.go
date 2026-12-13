@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/program"
 )
@@ -20,13 +21,9 @@ import (
 // GPU, as the client's binary is with its flag.
 const hardwareHelperEnv = "KOMARUGRAM_CHATMEDIA_TEST_HELPER"
 
-func TestMain(m *testing.M) {
-	if os.Getenv(hardwareHelperEnv) != "" {
-		_ = hwvideo.Serve(os.Stdin, os.Stdout)
-		os.Exit(0)
-	}
-	os.Exit(m.Run())
-}
+// hardwareHelperFails, as hardwareHelperEnv, makes the helper end at once and
+// silently, as one whose driver falls.
+const hardwareHelperFails = "fail"
 
 func hardwareClient(t *testing.T) *hwvideo.Client {
 	t.Helper()
@@ -74,6 +71,7 @@ func playSaved(m *Manager, msg model.Message, long time.Duration) (pictures int,
 // where the machine has a decoder. It needs one: Windows with a GPU that
 // decodes H.264.
 func TestSavedGIFPlaysOnGPU(t *testing.T) {
+	testenv.Waits(t, "2 s of a saved GIF played on the GPU")
 	source, msg := savedGIF(t)
 	client := hardwareClient(t)
 	m := NewShared(source, func() {})
@@ -107,7 +105,11 @@ func TestSavedGIFsWithoutHardwarePlayAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A helper that ends at once, as one whose driver falls.
-	client := hwvideo.NewClient(func() *exec.Cmd { return program.Command(self, "-test.run=^$") })
+	client := hwvideo.NewClient(func() *exec.Cmd {
+		cmd := program.Command(self)
+		cmd.Env = append(os.Environ(), hardwareHelperEnv+"="+hardwareHelperFails)
+		return cmd
+	})
 	t.Cleanup(client.Close)
 	m := NewShared(source, func() {})
 	defer m.Close()

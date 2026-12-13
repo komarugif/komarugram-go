@@ -5,14 +5,17 @@ package ui
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
 
 	"gio-mw/token"
 
+	"gioui.org/io/system"
 	"gioui.org/layout"
 
+	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
@@ -29,12 +32,28 @@ type webApps struct {
 	runner *miniapps.Runner
 	// account names whose apps share a profile.
 	account func() string
+	// me is the account's own profile, as a login's dialog shows it.
+	me func() model.Profile
 
 	mu sync.Mutex
-	// links and failure are what the runner's goroutines ask the window to
-	// show on its next frame.
+	// links, failure, auths and logins are what the runner's goroutines ask
+	// the window to show on its next frame.
 	links   []string
 	failure error
+	auths   []authAsk
+	logins  []loginDone
+	// authOpen is whether a login's confirmation window is open, and authWin
+	// that window, which closes with the account's own.
+	authOpen bool
+	authWin  *appwindow.Window
+	// connects and connected are the dApp connects the runner's goroutines
+	// ask the window to show on its next frame.
+	connects  []walletConnectAsk
+	connected []walletConnectDone
+	// connectOpen is whether a connect's confirmation window is open, and
+	// connectWin that window, which closes with the account's own.
+	connectOpen bool
+	connectWin  *appwindow.Window
 }
 
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
@@ -47,7 +66,7 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 	if dir, err := os.UserConfigDir(); err == nil {
 		root = filepath.Join(dir, "komarugram-go", "miniapp")
 	}
-	w := &webApps{account: account}
+	w := &webApps{account: account, me: store.Me}
 	w.runner = miniapps.New(source, miniapps.Hooks{
 		Link: func(link string) {
 			w.mu.Lock()
@@ -58,6 +77,34 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 		Failed: func(err error) {
 			w.mu.Lock()
 			w.failure = err
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Authorize: func(req miniapps.AuthorizeRequest, answer func(miniapps.Answer)) {
+			ask := authAsk{req: req, answer: answer}
+			if w.me != nil {
+				ask.user, ask.phone = w.me().Name(), w.me().Phone
+			}
+			w.mu.Lock()
+			w.auths = append(w.auths, ask)
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Login: func(site string, err error) {
+			w.mu.Lock()
+			w.logins = append(w.logins, loginDone{site: site, err: err})
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		ConnectWallet: func(ask miniapps.WalletConnect, answer func(miniapps.WalletConnectAnswer)) {
+			w.mu.Lock()
+			w.connects = append(w.connects, walletConnectAsk{ask: ask, answer: answer})
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Connected: func(dapp string, err error) {
+			w.mu.Lock()
+			w.connected = append(w.connected, walletConnectDone{dapp: dapp, err: err})
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
@@ -74,7 +121,11 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	}
 	l := a.catalog()
 	if !miniapps.Available() {
-		p.toast.Show(l.T("miniapp.no_browser"))
+		if p != nil {
+			p.toast.Show(l.T("miniapp.no_browser"))
+		} else {
+			a.toast.Show(l.T("miniapp.no_browser"))
+		}
 		return
 	}
 	account := ""
@@ -84,30 +135,150 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account}, webAppTheme(gtx))
 }
 
+// openTrustedSite opens link in the browser the Mini Apps run in, if its
+// site is one the user trusted. It reports false when it is not, or there
+// is no browser to open it in, and the caller opens it in the user's own
+// instead.
+func (a *App) openTrustedSite(link string) bool {
+	w := a.mini
+	if w == nil || !miniapps.Available() {
+		return false
+	}
+	if !miniapps.TrustedSite(link, a.preferences.Global().TrustedSites) {
+		return false
+	}
+	account := ""
+	if w.account != nil {
+		account = w.account()
+	}
+	w.runner.OpenSite(link, account)
+	return true
+}
+
+// siteBrowser reports whether there is a browser to open a site in, as the
+// Mini Apps do.
+func (a *App) siteBrowser() bool {
+	return a.mini != nil && miniapps.Available()
+}
+
+// trustSite opens link in the browser the Mini Apps run in, and trusts its
+// site from then on: the site's links open there without the dialog asking.
+// It reports false when there is no browser to open it in.
+func (a *App) trustSite(link string) bool {
+	if !a.siteBrowser() {
+		return false
+	}
+	host, ok := miniapps.SiteHost(link)
+	if !ok {
+		return false
+	}
+	if err := a.preferences.AddTrustedSite(host); err != nil {
+		log.Printf("save settings: %v", err)
+	}
+	w := a.mini
+	account := ""
+	if w.account != nil {
+		account = w.account()
+	}
+	w.runner.OpenSite(link, account)
+	return true
+}
+
 // updateMiniApps shows on page what the running Mini Apps asked of the window:
-// a link to open, or why one did not open.
-func (a *App) updateMiniApps(p *chatPage, l localization.Catalog) {
+// a link to open, a login to confirm, or why one did not open.
+func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Catalog) {
 	w := a.mini
 	if w == nil || p == nil {
 		return
 	}
 	w.mu.Lock()
-	links, failure := w.links, w.failure
-	w.links, w.failure = nil, nil
+	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
+	connects, connected := w.connects, w.connected
+	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
+	w.connects, w.connected = nil, nil
 	w.mu.Unlock()
 	if failure != nil {
 		p.toast.Show(webAppErrorText(failure, l))
+	}
+	for _, ask := range auths {
+		a.openAuthorize(gtx, ask)
+	}
+	for _, ask := range connects {
+		a.openWalletConnect(gtx, ask)
+	}
+	// A login or a connect the window asked of the user is over — the
+	// page that asked is gone, or the store answered with what it is —
+	// and its window is not left asking of a page that no longer exists.
+	// One the user answered closes itself; this closes the rest.
+	if len(connected) > 0 || len(logins) > 0 {
+		w.mu.Lock()
+		authWin, connectWin := w.authWin, w.connectWin
+		w.mu.Unlock()
+		if authWin != nil {
+			authWin.PerformLater(system.ActionClose)
+		}
+		if connectWin != nil {
+			connectWin.PerformLater(system.ActionClose)
+		}
+	}
+	for _, done := range connected {
+		p.walletConnectToast(done, l)
+	}
+	for _, done := range logins {
+		p.loginToast(done, l)
 	}
 	for _, link := range links {
 		p.askLink(link)
 	}
 }
 
+// walletConnectToast tells how a wallet connect the user was asked about
+// ended: the dApp is connected, or why it is not.
+func (p *chatPage) walletConnectToast(done walletConnectDone, l localization.Catalog) {
+	if done.err != nil {
+		text := l.Format("wallet.connect_failed", map[string]string{"dapp": done.dapp})
+		if done.dapp == "" {
+			text = webAppErrorText(done.err, l)
+		} else {
+			text += ": " + mediaErrorText(done.err)
+		}
+		p.toast.Show(text)
+		return
+	}
+	p.toast.Show(l.Format("wallet.connect_success", map[string]string{"dapp": done.dapp}))
+}
+
+// loginToast tells how a login the user was asked about ended.
+func (p *chatPage) loginToast(done loginDone, l localization.Catalog) {
+	if done.err != nil {
+		if done.site != "" {
+			p.toast.Show(l.Format("urlauth.failed", map[string]string{"domain": done.site}) + ": " + mediaErrorText(done.err))
+		} else {
+			p.toast.Show(mediaErrorText(done.err))
+		}
+		return
+	}
+	p.toast.Show(l.Format("urlauth.success", map[string]string{"domain": done.site}))
+}
+
 // closeMiniApps closes what is running, when the window goes.
 func (a *App) closeMiniApps() {
-	if a.mini != nil {
-		a.mini.runner.Close()
+	if a.mini == nil {
+		return
 	}
+	// A login's window is the account's own too, and is not to be left
+	// asking of a window that is gone; so is a connect's.
+	a.mini.mu.Lock()
+	authWin := a.mini.authWin
+	connectWin := a.mini.connectWin
+	a.mini.mu.Unlock()
+	if authWin != nil {
+		authWin.PerformLater(system.ActionClose)
+	}
+	if connectWin != nil {
+		connectWin.PerformLater(system.ActionClose)
+	}
+	a.mini.runner.Close()
 }
 
 // webAppErrorText says why a Mini App did not open.

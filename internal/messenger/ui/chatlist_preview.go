@@ -193,6 +193,21 @@ func decodeBlurred(b []byte) image.Image {
 func (p *previewLine) layout(gtx layout.Context, pm *previewMedia, fg, accent, drafted token.MatColor, animate bool) layout.Dimensions {
 	width := gtx.Constraints.Max.X
 	gtx.Constraints.Min = image.Point{}
+	x := p.layoutPrefix(gtx, pm, fg, accent, drafted)
+	if len(p.runs) == 0 || x >= width {
+		return layout.Dimensions{Size: image.Pt(x, gtx.Dp(20))}
+	}
+	textGtx := gtx
+	textGtx.Constraints.Max.X = width - x
+	dims := offset(textGtx, image.Pt(x, 0), func(gtx layout.Context) layout.Dimensions {
+		return p.layoutText(gtx, pm, fg, accent, animate)
+	})
+	return layout.Dimensions{Size: image.Pt(x+dims.Size.X, dims.Size.Y)}
+}
+
+// layoutPrefix draws the sender, forwarding mark, thumbnails and media icon.
+func (p *previewLine) layoutPrefix(gtx layout.Context, pm *previewMedia, fg, accent, drafted token.MatColor) int {
+	width := gtx.Constraints.Max.X
 	x := 0
 	if p.sender != "" {
 		senderGtx := gtx
@@ -245,15 +260,7 @@ func (p *previewLine) layout(gtx layout.Context, pm *previewMedia, fg, accent, d
 			x += px + gtx.Dp(2)
 		}
 	}
-	if len(p.runs) == 0 || x >= width {
-		return layout.Dimensions{Size: image.Pt(x, gtx.Dp(20))}
-	}
-	textGtx := gtx
-	textGtx.Constraints.Max.X = width - x
-	dims := offset(textGtx, image.Pt(x, 0), func(gtx layout.Context) layout.Dimensions {
-		return p.layoutText(gtx, pm, fg, accent, animate)
-	})
-	return layout.Dimensions{Size: image.Pt(x+dims.Size.X, dims.Size.Y)}
+	return x
 }
 
 // layoutThumb draws thumbnail i in a square of px: rounded, a video
@@ -276,9 +283,10 @@ func (p *previewLine) layoutThumb(gtx layout.Context, pm *previewMedia, i, px in
 		widget.Image{Src: pm.images.Op(im), Fit: widget.Cover}.Layout(gtx)
 	}
 	if t.Spoiler {
-		// Telegram Desktop covers it with its spoiler's dots; here the
-		// blurred picture is dimmed.
+		// As Telegram's clients cover it: the blurred picture dimmed,
+		// the spoiler's dust over it.
 		paint.Fill(gtx.Ops, color.NRGBA{A: 0x50})
+		paintMediaDust(gtx, size, i)
 	}
 	if t.Video {
 		drawMiniPlay(gtx, size)
@@ -385,7 +393,7 @@ func (p *previewLine) layoutText(gtx layout.Context, pm *previewMedia, fg, accen
 			// Drawn in place of its fallback emoji, which shows until it
 			// has loaded.
 			px := p.emojiPx
-			if frame := pm.media.StatusFit(msg, animate, image.Pt(px, px), false).Frame; frame != nil {
+			if frame := pm.media.StatusFit(msg, animate && wdk.AnimationAllowed(gtx, wdk.AnimationEmoji), image.Pt(px, px), false).Frame; frame != nil {
 				if px > room {
 					x += p.ellipsis(gtx, x, f, ty, col)
 					break
@@ -430,7 +438,10 @@ func (p *previewLine) layoutText(gtx layout.Context, pm *previewMedia, fg, accen
 				// whatever the run's own height, a custom emoji's fallback
 				// lower than the text, and goes on in the runs beside it.
 				join := spoilerJoin{left: i > 0 && p.runs[i-1].Spoiler, right: i+1 < len(p.runs) && p.runs[i+1].Spoiler}
-				paint.FillShape(gtx.Ops, fg.SetOpacity(.28).AsNRGBA(), spoilerShape(gtx, image.Pt(size.X, lineHeight), join).Op(gtx.Ops))
+				cover := image.Pt(size.X, lineHeight)
+				defer spoilerShape(gtx, cover, join).Push(gtx.Ops).Pop()
+				paint.Fill(gtx.Ops, fg.SetOpacity(.28).AsNRGBA())
+				paintDust(gtx, cover, image.Pt(x, 0), fg.AsNRGBA(), 1)
 				return dims
 			}
 			call.Add(gtx.Ops)

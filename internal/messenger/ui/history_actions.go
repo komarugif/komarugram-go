@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
+	"sync"
 	"time"
 
 	"gio-mw/token"
@@ -38,10 +40,23 @@ func (p *chatPage) selectedParts() []model.Message {
 	var out []model.Message
 	for _, m := range p.messages {
 		if p.selection.selected[m.Key.MessageID] {
-			out = append(out, messageParts(m)...)
+			out = appendSelectedParts(out, m, p.selection.parts[m.Key.MessageID])
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key.MessageID < out[j].Key.MessageID })
+	return out
+}
+
+func appendSelectedParts(out []model.Message, m model.Message, picked map[model.MessageID]bool) []model.Message {
+	parts := messageParts(m)
+	if picked == nil {
+		return append(out, parts...)
+	}
+	for _, part := range parts {
+		if picked[part.Key.MessageID] {
+			out = append(out, part)
+		}
+	}
 	return out
 }
 
@@ -60,13 +75,17 @@ func (p *chatPage) selectionRights() model.MessageRights {
 
 // rightsFor tells what may be done with parts, messages of the open chat.
 func (p *chatPage) rightsFor(parts []model.Message) model.MessageRights {
+	return p.rightsForChat(p.chat, parts)
+}
+
+func (p *chatPage) rightsForChat(chat int64, parts []model.Message) model.MessageRights {
 	var r model.MessageRights
 	if source, ok := p.source.(model.RightsSource); ok {
-		r = source.MessageRights(p.chat, parts)
+		r = source.MessageRights(chat, parts)
 	} else {
 		// Without a store that knows the rights, nothing is protected, and
 		// channels delete for everyone.
-		r = model.MessageRights{Forward: true, Save: true, Delete: true, Revoke: true, Everyone: p.chat <= -1000000000000}
+		r = model.MessageRights{Forward: true, Save: true, Delete: true, Revoke: true, Everyone: chat <= -1000000000000}
 		for _, m := range parts {
 			if m.Kind == model.MessageService || m.NoForwards {
 				r.Forward = false
@@ -175,33 +194,55 @@ func (p *chatPage) openForward(gtx layout.Context) {
 	p.openForwardParts(gtx, p.selectedParts(), true)
 }
 
+func (p *chatPage) selectedAlbumCaptions() map[model.MessageID]bool {
+	var omitCaptions map[model.MessageID]bool
+	for _, m := range p.messages {
+		picked := p.selection.parts[m.Key.MessageID]
+		if picked == nil {
+			continue
+		}
+		if omitCaptions == nil {
+			omitCaptions = make(map[model.MessageID]bool)
+		}
+		// Forwarding a subset without its caption needs the API flags
+		// only if a selected member actually carries caption text.
+		if slices.ContainsFunc(m.Attachments, func(part model.Message) bool {
+			return picked[part.Key.MessageID] && part.Text != ""
+		}) {
+			for id := range picked {
+				omitCaptions[id] = true
+			}
+		}
+	}
+	return omitCaptions
+}
+
 // openForwardParts opens the picker to forward parts, messages of the open
 // chat; selection tells that they are the selected ones.
 func (p *chatPage) openForwardParts(gtx layout.Context, parts []model.Message, selection bool) {
+	p.openForwardFrom(gtx, p.chat, parts, selection)
+}
+
+func (p *chatPage) openForwardFrom(gtx layout.Context, from int64, parts []model.Message, selection bool) {
 	f := &p.forwarding
-	if f.busy {
+	if f.busy || !f.prepare(p.source, from, parts) {
 		return
-	}
-	f.ids = f.ids[:0]
-	for _, m := range parts {
-		f.ids = append(f.ids, m.Key.MessageID)
 	}
 	f.selection = selection
-	if len(f.ids) == 0 {
-		return
+	if selection {
+		f.omitAlbumCaptions = p.selectedAlbumCaptions()
 	}
-	f.from = p.chat
 	f.open(gtx)
 }
 
 // forwardTargets are the chats messages may be forwarded to, matching the
 // search, Saved Messages first.
-func (p *chatPage) forwardTargets(l localization.Catalog) []model.Chat {
+func (p *chatPage) forwardTargets(gtx layout.Context, l localization.Catalog) []model.Chat {
 	if p.chats == nil {
 		return nil
 	}
 	rights, _ := p.source.(model.RightsSource)
-	return p.forwarding.targets(p.chats(), rights, l)
+	return p.forwarding.recipients(gtx, p.chats(), rights, l)
 }
 
 // updateForward takes the result of a forward.
@@ -216,19 +257,11 @@ func (p *chatPage) updateForward(l localization.Catalog) {
 }
 
 func (p *chatPage) forward(target model.Chat) {
-	f := &p.forwarding
-	source, ok := p.source.(model.MessageForwarder)
-	if !ok {
-		return
-	}
-	from, ids := f.from, append([]model.MessageID(nil), f.ids...)
 	ctx := context.Background()
 	if p.composer != nil {
 		ctx = p.composer.ctx
 	}
-	f.send(ctx, target, func(ctx context.Context, to int64) error {
-		return source.ForwardMessages(ctx, from, ids, to)
-	}, p.invalidate)
+	p.forwarding.forwardTo(ctx, p.source, target, p.invalidate)
 }
 
 // forwardDialog draws the picker when it is open.
@@ -236,7 +269,7 @@ func (p *chatPage) forwardDialog(gtx layout.Context, l localization.Catalog) {
 	if !p.forwarding.modal.Shown() {
 		return
 	}
-	if c, ok := p.forwarding.layout(gtx, l, p.forwardTargets(l), p.avatar); ok {
+	if c, ok := p.forwarding.layout(gtx, l, p.forwardTargets(gtx, l), p.avatar); ok {
 		p.forward(c)
 	}
 }
@@ -244,8 +277,15 @@ func (p *chatPage) forwardDialog(gtx layout.Context, l localization.Catalog) {
 // snapshotMaxHeight bounds a snapshot to what a GPU texture holds.
 const snapshotMaxHeight = 16384
 
+// snapshots lets one snapshot be drawn at a time: with EGL the headless
+// contexts are of one display, which the first of them released ends for
+// the others, in the middle of their frames.
+var snapshots sync.Mutex
+
 // renderSnapshot draws ops of size in a headless GPU context.
 func renderSnapshot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
+	snapshots.Lock()
+	defer snapshots.Unlock()
 	// The context is current on this thread only.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

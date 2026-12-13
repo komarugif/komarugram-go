@@ -86,7 +86,7 @@ func (f *frozenView) layoutBar(gtx layout.Context, l localization.Catalog) layou
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(56))
 	fillRect(gtx, sc.SurfaceContainerLow, size)
-	style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("frozen.bar_title")}
 	f.bar.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		return f.layoutNotice(gtx, l.T("frozen.bar_title"), l.T("frozen.details"), size)
 	})
@@ -97,7 +97,7 @@ func (f *frozenView) layoutBar(gtx layout.Context, l localization.Catalog) layou
 // layoutComposer draws the bar in place of the composer, of size.
 func (f *frozenView) layoutComposer(gtx layout.Context, l localization.Catalog, size image.Point, radius int) layout.Dimensions {
 	sc := scheme(gtx)
-	style := surfaceStyle{radius: radius, background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: radius, background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("frozen.restrict_title")}
 	return f.composer.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		return f.layoutNotice(gtx, l.T("frozen.restrict_title"), l.T("frozen.details"), size)
 	})

@@ -10,6 +10,7 @@ profiles/
 /materialgram/
 /komarugram/
 /telegram-android/
+/tweb/
 # Binaries the README's build commands leave in the root, and the resource
 # file with the icon gogio leaves beside the package it builds.
 /KomaruGram.msix

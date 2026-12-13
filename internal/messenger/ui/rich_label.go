@@ -129,7 +129,7 @@ func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
 		if run.Emoji != 0 && r.media != nil && r.images != nil {
 			st.Box = emojiBox(gtx, ty.Size)
 			if !run.Spoiler || r.revealed {
-				frames[i] = customEmoji(r.media, r.images, run.Emoji, st.Box.Size.X, r.animate, fg)
+				frames[i] = customEmoji(r.media, r.images, run.Emoji, st.Box.Size.X, r.animate && wdk.AnimationAllowed(gtx, wdk.AnimationEmoji), fg)
 			}
 		}
 		styles[i] = st
@@ -145,12 +145,20 @@ func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
 		run, size := r.runs[f.Index], f.Bounds.Size()
 		if run.Spoiler && !r.revealed {
 			// Covered as the history's spoilers are before a click.
-			paintLineSpoiler(gtx, f, f32.Point{}, 0, r.color.SetOpacity(.35).AsNRGBA(), fragmentJoin(r.runs, edges, f.Index, f), nil)
+			paintLineSpoiler(gtx, f, f32.Point{}, 0, r.color.SetOpacity(.35).AsNRGBA(), r.color.AsNRGBA(), fragmentJoin(r.runs, edges, f.Index, f), nil)
 			return
 		}
 		draw()
 		if frame := frames[f.Index]; frame != nil {
 			drawImage(gtx, r.images, frame, size)
+		} else if styles[f.Index].Box != nil {
+			// Keep the reserved square on the baseline while the document loads.
+			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+			gtx.Constraints = layout.Exact(size)
+			layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Max.X = 1 << 20
+				return label(gtx, run.Text, r.style, r.color, 1)
+			})
 		}
 		if run.Underline || run.Strike || run.URL != "" || run.Action != "" {
 			y := size.Y - 1
@@ -182,7 +190,10 @@ func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
 		return dims
 	}
 	macro = op.Record(gtx.Ops)
-	ellipsis := label(gtx, "…", r.style, r.color, 1)
+	// The mark takes its intrinsic width even inside a fixed-width feed card.
+	measure := gtx
+	measure.Constraints.Min.X = 0
+	ellipsis := label(measure, "…", r.style, r.color, 1)
 	dots := macro.Stop()
 	cut := max(0, width-ellipsis.Size.X)
 	stack := clip.Rect{Max: image.Pt(cut, dims.Size.Y)}.Push(gtx.Ops)

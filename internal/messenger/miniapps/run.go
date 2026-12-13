@@ -5,6 +5,7 @@ package miniapps
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"time"
 
 	"komarugram/pkg/miniapp"
@@ -12,12 +13,26 @@ import (
 
 // run is one running Mini App and what the runner does for it.
 type run struct {
-	r       *Runner
+	r *Runner
+	// ctx is the run's own: cancelled when the app's window dies, which
+	// the r's own context is not — the runner outlives its apps. What the
+	// page asked of the user is not to be asked of a page that is gone.
+	ctx     context.Context
+	cancel  context.CancelFunc
 	app     App
 	launch  Launch
 	queryID int64
 	theme   string
 	seen    int
+	// seenNav is how many of the page's navigations were looked at,
+	// seenAsk how many of its new-window asks, and lastURL the page
+	// before the one it moved to on a login link.
+	seenNav int
+	seenAsk int
+	lastURL string
+	// authMu holds authing: one login is asked of the user at a time.
+	authMu  sync.Mutex
+	authing bool
 	// main and back are the last state of the buttons drawn in the page.
 	main, back string
 }
@@ -43,6 +58,8 @@ func (a *run) loop() {
 			if !a.app.Running() {
 				return
 			}
+			a.navigated()
+			a.windowAsks()
 			events := a.app.Events()
 			for ; a.seen < len(events); a.seen++ {
 				if a.handle(events[a.seen]) {
@@ -52,6 +69,40 @@ func (a *run) loop() {
 			if err := a.app.Err(); err != nil && !a.app.Running() {
 				return
 			}
+		}
+	}
+}
+
+// navigated looks at where the page moved, for a login link of
+// oauth.telegram.org — the widget's own way when the page cannot reach
+// the client — and for a dApp's TON Connect link.
+func (a *run) navigated() {
+	urls := a.app.Navigations()
+	for ; a.seenNav < len(urls); a.seenNav++ {
+		if link, ok := oauthLinkOf(urls[a.seenNav]); ok {
+			a.oauthLink(link, a.lastURL)
+			continue
+		}
+		if link, ret, ok := walletConnectLinkOf(urls[a.seenNav]); ok {
+			a.walletConnect(link, ret)
+			continue
+		}
+		a.lastURL = urls[a.seenNav]
+	}
+}
+
+// windowAsks looks at what the page asked to have opened in a new window:
+// a dApp's connect is served, anything else is asked of the user, the
+// link the window's own question is for.
+func (a *run) windowAsks() {
+	urls := a.app.WindowAsks()
+	for ; a.seenAsk < len(urls); a.seenAsk++ {
+		if connect, ret, ok := walletConnectLinkOf(urls[a.seenAsk]); ok {
+			a.walletConnect(connect, ret)
+			continue
+		}
+		if a.r.hooks.Link != nil {
+			a.r.hooks.Link(urls[a.seenAsk])
 		}
 	}
 }
@@ -82,17 +133,32 @@ func (a *run) handle(e miniapp.Event) (done bool) {
 	switch e.Type {
 	case "web_app_close":
 		return true
+	case "oauth_request":
+		// The login widget of oauth.telegram.org, or the page itself,
+		// asks for a login with the account: first whether the client
+		// can, then to log in.
+		a.oauth(e.Frame, e.Origin, str("url"))
 	case "web_app_request_viewport":
 		a.send("viewport_changed", `{"height":720,"is_state_stable":true,"is_expanded":true}`)
 	case "web_app_request_theme":
 		a.send("theme_changed", `{"theme_params":`+a.theme+`}`)
 	case "web_app_open_link":
-		if link := str("url"); link != "" && a.r.hooks.Link != nil {
-			a.r.hooks.Link(link)
+		if link := str("url"); link != "" {
+			// A dApp's connect link is served, not asked about.
+			if connect, ret, ok := walletConnectLinkOf(link); ok {
+				a.walletConnect(connect, ret)
+			} else if a.r.hooks.Link != nil {
+				a.r.hooks.Link(link)
+			}
 		}
 	case "web_app_open_tg_link":
-		if path := str("path_full"); path != "" && a.r.hooks.Link != nil {
-			a.r.hooks.Link("https://t.me" + path)
+		if path := str("path_full"); path != "" {
+			link := "https://t.me" + path
+			if connect, ret, ok := walletConnectLinkOf(link); ok {
+				a.walletConnect(connect, ret)
+			} else if a.r.hooks.Link != nil {
+				a.r.hooks.Link(link)
+			}
 		}
 	case "web_app_data_send":
 		// A keyboard button's app hands its data to the bot and is done.

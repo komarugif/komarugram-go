@@ -6,17 +6,24 @@
 package preferences
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"gio-mw/exp/powersave"
+	"gio-mw/wdk"
 
 	"komarugram/internal/messenger/shortcuts"
 	"komarugram/pkg/miniapp"
@@ -44,23 +51,98 @@ const (
 	ComposerClassic
 )
 
+// DeleteEffect is how a message deleted while it is in view leaves the
+// history, while animations are on.
+type DeleteEffect int
+
+const (
+	// DeleteDissolve crumbles the message into dust that drifts away, as
+	// Telegram for Android's "Thanos" effect does.
+	DeleteDissolve DeleteEffect = iota
+	// DeleteFade fades the message out while the messages around it move
+	// into its place.
+	DeleteFade
+)
+
+// DefaultTrustedSite is the one site trusted out of the box, whose pages
+// the client opens in the browser of its Mini Apps.
+const DefaultTrustedSite = "fragment.com"
+
+// MusicAppearance keeps the defaults enabled when upgrading an existing profile.
+type MusicAppearance struct {
+	PlainCover   bool   `json:"plain_cover,omitempty"`
+	PlainBar     bool   `json:"plain_bar,omitempty"`
+	NoRhythm     bool   `json:"no_rhythm,omitempty"`
+	NoParticles  bool   `json:"no_particles,omitempty"`
+	LineProgress string `json:"line_progress,omitempty"` // "", "horizontal", or "vertical".
+	// FadeMs is how long a music track fades out and the next one in when
+	// the queue goes on by itself, and OverlapMs how long the next track
+	// plays over the end of the one before it then; ManualFadeMs and
+	// ManualOverlapMs are the same for a track skipped or picked while
+	// another plays. In milliseconds; 0 for none. Voice and video messages
+	// are never faded.
+	FadeMs          int `json:"fade_ms,omitempty"`
+	OverlapMs       int `json:"overlap_ms,omitempty"`
+	ManualFadeMs    int `json:"manual_fade_ms,omitempty"`
+	ManualOverlapMs int `json:"manual_overlap_ms,omitempty"`
+}
+
+// MusicTransitionMaxMs is the longest fade and overlap the player offers.
+const MusicTransitionMaxMs = 10000
+
+// Transitions are the fades and overlaps between music tracks: when the
+// queue goes on by itself, and when the user skips or picks a track.
+type Transitions struct {
+	Fade, Overlap, ManualFade, ManualOverlap time.Duration
+}
+
+// Transitions are the fades and overlaps chosen, within what is offered.
+func (a MusicAppearance) Transitions() Transitions {
+	clamp := func(ms int) time.Duration {
+		return time.Duration(min(max(ms, 0), MusicTransitionMaxMs)) * time.Millisecond
+	}
+	return Transitions{clamp(a.FadeMs), clamp(a.OverlapMs), clamp(a.ManualFadeMs), clamp(a.ManualOverlapMs)}
+}
+
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
-	Shortcuts     shortcuts.Bindings `json:"shortcuts,omitempty"`
-	Menus         Menus              `json:"menus,omitempty"`
-	Theme         Theme              `json:"theme"`
-	Language      string             `json:"language"`
-	LastAccountID string             `json:"last_account_id,omitempty"`
-	MotionMode    powersave.Mode     `json:"motion_mode"`
+	MusicAppearance MusicAppearance `json:"music_appearance,omitzero"`
+	NewsReactions   bool            `json:"news_reactions,omitempty"`
+	NewsFollow      bool            `json:"news_follow,omitempty"`
+	// NewsTelemetry turns the feed's interaction events on: the reports
+	// that tune an algorithmic feed and help authors promote their posts.
+	// Off: the ratings are the only feedback the feed gets.
+	NewsTelemetry bool `json:"news_telemetry,omitempty"`
+	// NewsBrowser opens the links of the feed's posts beside it, in the
+	// feed's own site panel, where the machine can host one; elsewhere
+	// they open the way they do without it.
+	NewsBrowser        bool               `json:"news_browser,omitempty"`
+	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
+	Menus              Menus              `json:"menus,omitempty"`
+	Theme              Theme              `json:"theme"`
+	Language           string             `json:"language"`
+	LastAccountID      string             `json:"last_account_id,omitempty"`
+	MotionMode         powersave.Mode     `json:"motion_mode"`
+	DisabledAnimations wdk.AnimationKind  `json:"disabled_animations,omitempty"`
 	// MotionSet is true once MotionMode was set: by the user, or to off for
 	// windows drawn by a software rasterizer (DefaultMotionOff).
 	MotionSet      bool            `json:"motion_set,omitempty"`
 	LowBattery     int             `json:"low_battery"`
 	MiniAppStorage miniapp.Storage `json:"mini_app_storage"`
+	// TrustedSites are the hosts opened in the browser of the Mini Apps
+	// without asking, as the checkbox of a link's dialog set them. The
+	// slice is the store's own: callers read it, the store changes it.
+	TrustedSites []string `json:"trusted_sites"`
 	// PauseInactive stops stickers, GIFs, animated emoji and video avatars
 	// while the window is not active, as Telegram Desktop does.
 	PauseInactive bool `json:"pause_inactive"`
+	// SystemAccent takes the application's accent color from the system's,
+	// where the system has one, in place of the baseline scheme's.
+	SystemAccent bool `json:"system_accent,omitempty"`
+	// NeutralSurfaces makes the surfaces of the application's colors gray,
+	// not tinted with the accent.
+	NeutralSurfaces bool `json:"neutral_surfaces,omitempty"`
 	// Graphics is how windows are drawn where there is a choice: on
 	// Wayland, the graphics API and the Vulkan device; on Windows, the
 	// Direct3D 11 adapter.
@@ -69,6 +151,8 @@ type Global struct {
 	// account's identifiers in its profile with spoilers, for showing the
 	// screen to others: streams, recordings, screenshots.
 	VisualPrivacy bool `json:"visual_privacy,omitempty"`
+	// ChatArchive enables the archive section and chat archive actions on this device.
+	ChatArchive bool `json:"chat_archive"`
 	// StreamerMode hides the windows from screen capture, as AyuGram's
 	// Streamer Mode, where the platform allows it.
 	StreamerMode bool `json:"streamer_mode,omitempty"`
@@ -95,6 +179,8 @@ type Global struct {
 	LockOnMinimize  bool          `json:"lock_on_minimize,omitempty"`
 	LockOnClose     bool          `json:"lock_on_close,omitempty"`
 	Composer        ComposerStyle `json:"composer,omitempty"`
+	// DeleteEffect is how a deleted message leaves the history.
+	DeleteEffect DeleteEffect `json:"delete_effect,omitempty"`
 	// SilentVideoAsVideo sends a video without sound as a video: left to itself,
 	// Telegram makes a GIF of one, as it does by default here.
 	SilentVideoAsVideo bool `json:"silent_video_as_video,omitempty"`
@@ -107,9 +193,30 @@ type Global struct {
 	// WindowTransparency lets the desktop show through the main window
 	// surfaces on Wayland and Windows, in percent. Text and media stay opaque.
 	WindowTransparency int `json:"window_transparency,omitempty"`
-	// WindowBlur asks the compositor, of Wayland or Windows, to blur behind translucent
-	// main window surfaces; transparency can also be used on its own.
+	// WindowBlur blurs what is behind the translucent main window surfaces:
+	// the compositor does, of Wayland or Windows, or the window itself (see
+	// WindowBlurOwn); transparency can also be used on its own.
 	WindowBlur bool `json:"window_blur"`
+	// ViewerBlur blurs what is behind the media viewer's window, on its own
+	// and not with WindowBlur or the transparency of the main window; it is
+	// on until the user takes it off.
+	ViewerBlur bool `json:"viewer_blur"`
+	// WindowBlurOwn has the windows, the main one and the viewer's, blur the
+	// desktop by themselves, drawing the blurred wallpaper behind their
+	// surfaces, where the compositor could blur too. Where it cannot (X11),
+	// the window does so whatever this is.
+	WindowBlurOwn bool `json:"window_blur_own,omitempty"`
+	// WindowOwnFrame has the windows draw their own frame, a caption with
+	// the title and the window's buttons, in place of the system's, where
+	// they can (Windows, Haiku). A window the compositor of Windows 10 or
+	// 11 blurs behind has it whatever this is.
+	WindowOwnFrame bool `json:"window_own_frame,omitempty"`
+	// WindowColor is the color of the windows on Windows 7 without Aero,
+	// where Windows offers none, 0xAARRGGBB, its alpha the intensity, as
+	// the personalization of Windows 7 keeps it: it colors the glass the
+	// windows draw by themselves and, with SystemAccent, the accent. 0 is
+	// the system's, the color the theme wrote.
+	WindowColor uint32 `json:"window_color,omitempty"`
 	// Player is the external player videos open in; empty until the user
 	// chooses one, which is asked only when more than one is installed.
 	Player player.Kind `json:"player,omitempty"`
@@ -136,6 +243,15 @@ type Global struct {
 	// VoiceSpeed is the speed voice messages, and music long enough to be
 	// a podcast, play at: 0 for their own, as 1 is.
 	VoiceSpeed float64 `json:"voice_speed,omitempty"`
+	// OnlineLyrics permits title/artist lookups when the lyrics view is open.
+	OnlineLyrics bool `json:"online_lyrics,omitempty"`
+	// MusicSpeed is the tempo of songs shorter than the podcast threshold.
+	MusicSpeed float64 `json:"music_speed,omitempty"`
+	// MusicRepeat is what music repeats: "" nothing, "all" the queue,
+	// "one" the track; MusicShuffle plays the queue in a random order. Both
+	// go on from queue to queue, as Telegram Desktop's player modes do.
+	MusicRepeat  string `json:"music_repeat,omitempty"`
+	MusicShuffle bool   `json:"music_shuffle,omitempty"`
 	// AudioVolume is how loud voice messages and music play in the client,
 	// in percent.
 	AudioVolume int `json:"audio_volume"`
@@ -415,11 +531,14 @@ func (g *Ghost) UnmarshalJSON(b []byte) error {
 // Equal reports whether g and o are the same preferences, as saved.
 // LocalPremium is model.LocalPremium as it is kept.
 type LocalPremium struct {
-	Star  bool `json:"star,omitempty"`
-	Media bool `json:"media,omitempty"`
-	GIFs  bool `json:"gifs,omitempty"`
-	Pins  bool `json:"pins,omitempty"`
-	Sync  bool `json:"sync,omitempty"`
+	Star               bool `json:"star,omitempty"`
+	Media              bool `json:"media,omitempty"`
+	GIFs               bool `json:"gifs,omitempty"`
+	Pins               bool `json:"pins,omitempty"`
+	Sync               bool `json:"sync,omitempty"`
+	FolderTags         bool `json:"folder_tags,omitempty"`
+	ArchiveMute        bool `json:"archive_mute,omitempty"`
+	ArchiveMuteEnabled bool `json:"archive_mute_enabled,omitempty"`
 }
 
 // UnmarshalJSON reads also the one switch this was. On, it meant all but the
@@ -441,6 +560,7 @@ func (l *LocalPremium) UnmarshalJSON(b []byte) error {
 
 // Account is what belongs to one Telegram account. What is nil follows Global.
 type Account struct {
+	FolderColors map[int64]int `json:"folder_colors,omitempty"`
 	LocalPremium *LocalPremium `json:"local_premium,omitempty"`
 	PremiumMedia *bool         `json:"premium_media,omitempty"`
 	// Visibility, when set, is the Visibility section of this account alone:
@@ -461,6 +581,7 @@ type StorageChannel struct {
 // in Global until one pins its own.
 type Visibility struct {
 	Calm           Calm    `json:"calm"`
+	ChatArchive    bool    `json:"chat_archive"`
 	HidePeerBadges bool    `json:"hide_peer_badges,omitempty"`
 	KeepPeerArrows bool    `json:"keep_peer_arrows,omitempty"`
 	KeepPeerFaces  bool    `json:"keep_peer_faces,omitempty"`
@@ -476,10 +597,11 @@ func (v Visibility) HidesPeerArrows() bool { return v.HidePeerBadges && !v.KeepP
 func (v Visibility) HidesPeerFaces() bool { return v.HidePeerBadges && !v.KeepPeerFaces }
 
 func (g Global) visibility() Visibility {
-	return Visibility{Calm: g.Calm, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep}
+	return Visibility{Calm: g.Calm, ChatArchive: g.ChatArchive, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep}
 }
 
 func (v Visibility) applyTo(g *Global) {
+	g.ChatArchive = v.ChatArchive
 	g.Calm, g.HidePeerBadges, g.KeepPeerArrows, g.KeepPeerFaces = v.Calm, v.HidePeerBadges, v.KeepPeerArrows, v.KeepPeerFaces
 	g.Ghost, g.Filters, g.Keep = v.Ghost, v.Filters, v.Keep
 }
@@ -520,7 +642,7 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		fields[key] = b
 		return err
 	}
-	err := errors.Join(set("local_premium", a.LocalPremium != nil, a.LocalPremium),
+	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
 		set("storage_channel", a.StorageChannel != nil, a.StorageChannel))
@@ -570,6 +692,9 @@ func (s *Store) LocalPremiumOf(id string) LocalPremium {
 	parts := s.global.LocalPremium
 	if id != "" {
 		parts.Sync = false
+		parts.FolderTags = false
+		parts.ArchiveMute = false
+		parts.ArchiveMuteEnabled = false
 	}
 	return parts
 }
@@ -580,6 +705,33 @@ func (s *Store) SetLocalPremiumOf(id string, parts LocalPremium) error {
 		return s.SetLocalPremium(parts)
 	}
 	return s.changeAccount(id, func(a *Account) { a.LocalPremium = &parts })
+}
+
+// FolderColors returns an immutable snapshot of this account's local overrides.
+func (s *Store) FolderColors(id string) map[int64]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountLocked(id).FolderColors
+}
+func (s *Store) SetFolderColor(id string, folder int64, color int) error {
+	if folder <= 0 || color < -1 || color > 6 {
+		return errors.New("invalid folder color")
+	}
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		if a.FolderColors == nil {
+			a.FolderColors = map[int64]int{}
+		}
+		a.FolderColors[folder] = color
+	})
+}
+func (s *Store) ForgetFolderColors(id string, folders []int64) error {
+	return s.changeAccount(id, func(a *Account) {
+		a.FolderColors = maps.Clone(a.FolderColors)
+		for _, folder := range folders {
+			delete(a.FolderColors, folder)
+		}
+	})
 }
 
 // PremiumMediaOf reports whether files over WebSocket of account id go to the
@@ -734,10 +886,13 @@ func defaults() Global {
 		MotionMode:     powersave.ModeAuto,
 		LowBattery:     powersave.DefaultLowBattery,
 		MiniAppStorage: miniapp.Shared,
+		TrustedSites:   []string{DefaultTrustedSite},
 		PauseInactive:  true,
+		ChatArchive:    true,
 		ComposerBlur:   true,
 		AudioVolume:    100,
 		WindowBlur:     true,
+		ViewerBlur:     true,
 		Overlays:       Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault},
 		Ghost:          Ghost{ReadOnInteract: true},
 		Keep:           Keep{Deleted: true, Edits: true},
@@ -765,21 +920,156 @@ func OpenPath(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := fileData{Global: defaults()}
-	if err := json.Unmarshal(b, &data); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+	data, err := parse(b, false)
+	if err != nil {
+		return nil, err
 	}
-	if data.Version != version {
-		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
+	s.global = data.Global
+	if data.Accounts != nil {
+		s.accounts = data.Accounts
+		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
 	}
-	if err := validate(data.Global); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+	return s, nil
+}
+
+// MemoryFrom is Memory with the settings of b over the defaults, kept in
+// memory alone: JSON of settings.json's form, whose "version" may be left
+// out, and whose "global" and "accounts" may have only what they change:
+// a setting left out has its default. A field this version does not know
+// is an error, for the demo's -demo-settings, where it is a typo.
+func MemoryFrom(b []byte) (*Store, error) {
+	data, err := parse(b, true)
+	if err != nil {
+		return nil, err
 	}
+	s := Memory()
 	s.global = data.Global
 	if data.Accounts != nil {
 		s.accounts = data.Accounts
 	}
 	return s, nil
+}
+
+// DefaultJSON is the settings out of the box in the form MemoryFrom takes,
+// with every field there is, those settings.json leaves out at their zero
+// (omitempty) too, in the order of their names: what to start a file of
+// settings from.
+func DefaultJSON() ([]byte, error) {
+	global, err := everyField(reflect.ValueOf(defaults()))
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(map[string]any{"version": version, "global": global, "accounts": map[string]any{}}, "", "  ")
+}
+
+// everyField is v as JSON would have it, with the fields of its structs
+// that omitempty leaves out: a struct as an object of all its fields, nil
+// pointers, maps and slices as null, so that the object reads back into v;
+// a value that marshals itself, and others, as json.Marshal has them.
+func everyField(v reflect.Value) (any, error) {
+	marshaler := reflect.TypeFor[json.Marshaler]()
+	switch {
+	case v.Type().Implements(marshaler) || reflect.PointerTo(v.Type()).Implements(marshaler):
+	case v.Kind() == reflect.Pointer:
+		if v.IsNil() {
+			return nil, nil
+		}
+		return everyField(v.Elem())
+	case v.Kind() == reflect.Struct:
+		fields := map[string]any{}
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if !f.IsExported() || name == "-" {
+				continue
+			}
+			value, err := everyField(v.Field(i))
+			if err != nil {
+				return nil, err
+			}
+			if f.Anonymous && name == "" {
+				// An embedded struct's fields are its owner's, as JSON has them.
+				if inner, ok := value.(map[string]any); ok {
+					for k, x := range inner {
+						fields[k] = x
+					}
+					continue
+				}
+			}
+			if name == "" {
+				name = f.Name
+			}
+			fields[name] = value
+		}
+		return fields, nil
+	case (v.Kind() == reflect.Map || v.Kind() == reflect.Slice) && v.IsNil():
+		return nil, nil
+	}
+	b, err := json.Marshal(v.Interface())
+	return json.RawMessage(b), err
+}
+
+// parse reads settings of settings.json's form over the defaults, as
+// OpenPath does; strict, as MemoryFrom does, it takes no field it does not
+// know, and no version but this one, or none.
+func parse(b []byte, strict bool) (fileData, error) {
+	data := fileData{Global: defaults()}
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
+	if err := decoder.Decode(&data); err != nil {
+		return fileData{}, fmt.Errorf("read settings: %w", err)
+	}
+	if decoder.More() {
+		return fileData{}, errors.New("read settings: more than one JSON value")
+	}
+	if data.Version != version && !(strict && data.Version == 0) {
+		return fileData{}, fmt.Errorf("unsupported settings version %d", data.Version)
+	}
+	data.Global.Menus.migrateNavigation()
+	if !settingsAccessible(data.Global) {
+		// The separate drawer may have been the last way to open Settings.
+		menu := data.Global.Menus[NavigationMenu]
+		menu.Hidden = slices.DeleteFunc(menu.Hidden, func(id string) bool { return id == "settings" })
+		data.Global.Menus[NavigationMenu] = menu
+	}
+	if err := validate(data.Global); err != nil {
+		return fileData{}, fmt.Errorf("read settings: %w", err)
+	}
+	// Settings older than the trusted list name no site: they get the one
+	// trusted out of the box. A list emptied by hand is empty, not nil.
+	if data.Global.TrustedSites == nil {
+		data.Global.TrustedSites = []string{DefaultTrustedSite}
+	}
+	return data, nil
+}
+
+// The archive switch was shared even by accounts with pinned Visibility.
+// Seed their own value from the shared setting before it can change again.
+func migrateArchiveVisibility(accounts map[string]json.RawMessage, enabled bool) {
+	archive := json.RawMessage("false")
+	if enabled {
+		archive = json.RawMessage("true")
+	}
+	for id, raw := range accounts {
+		var account, visibility map[string]json.RawMessage
+		if json.Unmarshal(raw, &account) != nil || json.Unmarshal(account["visibility"], &visibility) != nil || visibility == nil {
+			continue
+		}
+		if _, present := visibility["chat_archive"]; present {
+			continue
+		}
+		visibility["chat_archive"] = archive
+		encoded, err := json.Marshal(visibility)
+		if err != nil {
+			continue
+		}
+		account["visibility"] = encoded
+		if encoded, err := json.Marshal(account); err == nil {
+			accounts[id] = encoded
+		}
+	}
 }
 
 // Memory returns a non-persistent store, primarily for demos and tests.
@@ -789,12 +1079,16 @@ func Memory() *Store {
 
 var ErrSettingsAccess = errors.New("keep a menu entry or shortcut for settings")
 
+func settingsAccessible(g Global) bool {
+	command, _ := shortcuts.Find("app.settings")
+	return len(g.Shortcuts.For(command)) > 0 || !slices.Contains(g.Menus[NavigationMenu].Hidden, "settings")
+}
+
 func validate(g Global) error {
 	if err := shortcuts.ValidateBindings(g.Shortcuts); err != nil {
 		return err
 	}
-	command, _ := shortcuts.Find("app.settings")
-	if len(g.Shortcuts.For(command)) == 0 && slices.Contains(g.Menus["sidebar"].Hidden, "settings") && slices.Contains(g.Menus["drawer"].Hidden, "settings") {
+	if !settingsAccessible(g) {
 		return ErrSettingsAccess
 	}
 	if g.Theme < ThemeAuto || g.Theme > ThemeDark {
@@ -835,6 +1129,12 @@ func validate(g Global) error {
 	}
 	if g.VoiceSpeed != 0 && (g.VoiceSpeed < 0.5 || g.VoiceSpeed > 3) {
 		return errors.New("invalid voice speed")
+	}
+	if g.MusicSpeed != 0 && (g.MusicSpeed < 0.5 || g.MusicSpeed > 3) {
+		return errors.New("invalid music speed")
+	}
+	if g.MusicRepeat != "" && g.MusicRepeat != "all" && g.MusicRepeat != "one" {
+		return errors.New("invalid music repeat")
 	}
 	if g.SharedSelection != "" && g.SharedSelection != SharedSelectionCursor {
 		return errors.New("invalid shared selection")
@@ -926,6 +1226,31 @@ func (s *Store) SetVoiceSpeed(value float64) error {
 	return s.change(func(g *Global) { g.VoiceSpeed = value })
 }
 
+// MusicSettings avoids cloning menus and shortcuts on every playback frame.
+func (s *Store) MusicSettings() (MusicAppearance, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.MusicAppearance, s.global.OnlineLyrics
+}
+
+func (s *Store) SetMusicAppearance(value MusicAppearance) error {
+	return s.change(func(g *Global) { g.MusicAppearance = value })
+}
+
+func (s *Store) SetOnlineLyrics(value bool) error {
+	return s.change(func(g *Global) { g.OnlineLyrics = value })
+}
+
+func (s *Store) SetMusicSpeed(value float64) error {
+	return s.change(func(g *Global) { g.MusicSpeed = value })
+}
+
+// SetMusicOrder keeps what music repeats ("", "all" or "one") and whether
+// it is shuffled.
+func (s *Store) SetMusicOrder(repeat string, shuffle bool) error {
+	return s.change(func(g *Global) { g.MusicRepeat, g.MusicShuffle = repeat, shuffle })
+}
+
 // SharedSelectionCursor is the SharedSelection of the files the pointer
 // passes over.
 const SharedSelectionCursor = "cursor"
@@ -965,6 +1290,18 @@ func (s *Store) SetTheme(value Theme) error {
 	return s.change(func(g *Global) { g.Theme = value })
 }
 
+// SetSystemAccent switches whether the application's colors follow the
+// system's accent color.
+func (s *Store) SetSystemAccent(on bool) error {
+	return s.change(func(g *Global) { g.SystemAccent = on })
+}
+
+// SetNeutralSurfaces switches whether the application's surfaces are gray
+// or tinted with the accent.
+func (s *Store) SetNeutralSurfaces(on bool) error {
+	return s.change(func(g *Global) { g.NeutralSurfaces = on })
+}
+
 // SetLanguage changes the UI language for all windows.
 func (s *Store) SetLanguage(value string) error {
 	return s.change(func(g *Global) { g.Language = value })
@@ -981,6 +1318,12 @@ func (s *Store) SetMotion(mode powersave.Mode, lowBattery int) error {
 		g.MotionMode = mode
 		g.MotionSet = true
 		g.LowBattery = lowBattery
+	})
+}
+
+func (s *Store) SetDisabledAnimations(changed, disabled wdk.AnimationKind) error {
+	return s.change(func(g *Global) {
+		g.DisabledAnimations = g.DisabledAnimations&^changed | disabled&changed
 	})
 }
 
@@ -1352,6 +1695,30 @@ func (s *Store) SetComposerInput(manualFocus, pickerOnClick bool) error {
 	return s.change(func(g *Global) { g.ManualFocus, g.PickerOnClick = manualFocus, pickerOnClick })
 }
 
+func (s *Store) NewsOptions() (reactions, follow, telemetry bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.NewsReactions, s.global.NewsFollow, s.global.NewsTelemetry
+}
+
+func (s *Store) SetNewsOptions(reactions, follow, telemetry bool) error {
+	return s.change(func(g *Global) { g.NewsReactions, g.NewsFollow, g.NewsTelemetry = reactions, follow, telemetry })
+}
+
+// NewsBrowser reports whether the links of the news feed's posts open
+// beside it, in the feed's own site panel.
+func (s *Store) NewsBrowser() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.NewsBrowser
+}
+
+// SetNewsBrowser chooses whether the links of the news feed's posts open
+// beside it, in the feed's own site panel, where the machine can host one.
+func (s *Store) SetNewsBrowser(on bool) error {
+	return s.change(func(g *Global) { g.NewsBrowser = on })
+}
+
 // SetConfirmations chooses whether stickers and GIFs are sent only once
 // confirmed.
 func (s *Store) SetConfirmations(sticker, gif bool) error {
@@ -1361,6 +1728,11 @@ func (s *Store) SetConfirmations(sticker, gif bool) error {
 // SetComposer changes the message composer style for all windows.
 func (s *Store) SetComposer(value ComposerStyle) error {
 	return s.change(func(g *Global) { g.Composer = value })
+}
+
+// SetDeleteEffect chooses how a deleted message leaves the history.
+func (s *Store) SetDeleteEffect(value DeleteEffect) error {
+	return s.change(func(g *Global) { g.DeleteEffect = value })
 }
 
 // SetSilentVideoAsVideo chooses how a video without sound goes: as a video, or
@@ -1388,6 +1760,28 @@ func (s *Store) SetOverlays(o Overlays) error {
 // SetWindowBlur changes the compositor blur independently of transparency.
 func (s *Store) SetWindowBlur(on bool) error {
 	return s.change(func(g *Global) { g.WindowBlur = on })
+}
+
+// SetViewerBlur switches the blur behind the media viewer's window.
+func (s *Store) SetViewerBlur(on bool) error {
+	return s.change(func(g *Global) { g.ViewerBlur = on })
+}
+
+// SetWindowBlurOwn chooses who blurs behind the windows where both can:
+// the window itself, or the compositor.
+func (s *Store) SetWindowBlurOwn(own bool) error {
+	return s.change(func(g *Global) { g.WindowBlurOwn = own })
+}
+
+// SetWindowColor chooses the color of the windows on Windows 7 without
+// Aero, 0xAARRGGBB; 0 is the system's.
+func (s *Store) SetWindowColor(argb uint32) error {
+	return s.change(func(g *Global) { g.WindowColor = argb })
+}
+
+// SetWindowOwnFrame chooses the window's own frame over the system's.
+func (s *Store) SetWindowOwnFrame(own bool) error {
+	return s.change(func(g *Global) { g.WindowOwnFrame = own })
 }
 
 // SetWindowTransparency changes the window surfaces independently
@@ -1425,6 +1819,37 @@ func (s *Store) SetBrowserPath(path string) error {
 
 func (s *Store) SetMiniAppStorage(value miniapp.Storage) error {
 	return s.change(func(g *Global) { g.MiniAppStorage = value })
+}
+
+// AddTrustedSite trusts host, as the checkbox of a link's dialog set it:
+// its pages open in the browser of the Mini Apps without asking. A host
+// already trusted is left as it is, and the order of the list kept.
+func (s *Store) AddTrustedSite(host string) error {
+	host = siteHostOf(host)
+	return s.change(func(g *Global) {
+		if host == "" || slices.Contains(g.TrustedSites, host) {
+			return
+		}
+		g.TrustedSites = append(slices.Clone(g.TrustedSites), host)
+	})
+}
+
+// RemoveTrustedSite stops trusting host: its links ask again which browser
+// to open in.
+func (s *Store) RemoveTrustedSite(host string) error {
+	host = siteHostOf(host)
+	return s.change(func(g *Global) {
+		g.TrustedSites = slices.DeleteFunc(slices.Clone(g.TrustedSites), func(h string) bool { return h == host })
+	})
+}
+
+// siteHostOf is the host of an address or bare host, lowercased, as the
+// trusted list keeps them.
+func siteHostOf(host string) string {
+	if u, err := url.Parse(host); err == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http") {
+		return strings.ToLower(u.Hostname())
+	}
+	return strings.ToLower(strings.TrimSpace(host))
 }
 
 func (s *Store) change(update func(*Global)) error {

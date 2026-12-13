@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
@@ -37,7 +36,7 @@ type barHarness struct {
 func (h *barHarness) frame() {
 	ops := new(op.Ops)
 	gtx := layout.Context{Ops: ops, Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(image.Pt(600, 400)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	wdk.InitMaterialThemeInContext(gtx, defaults.NewTheme(gtx, schemes.SchemeBaselineLight()))
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	h.p.layoutAudioBar(gtx, localization.For("en"), h.away)
 	h.router.Frame(ops)
 }
@@ -214,5 +213,51 @@ func TestAudioBarAwayOpensTheChat(t *testing.T) {
 	h.click(300, 24)
 	if len(opened) != 2 || opened[1] != voice.Key {
 		t.Fatalf("over another chat the bar opened %v", opened)
+	}
+}
+
+// The bar of music has the buttons of the order it plays in, left of the
+// volume: shuffle, and repeat going from off to the queue to the track.
+// The choice is kept, the queue that plays takes it, and so does the next
+// one; a voice message's bar has no such buttons.
+func TestAudioBarMusicOrder(t *testing.T) {
+	p, _, find := audioHarnessPage(t)
+	p.chat = 2
+	type order struct {
+		repeat  musicRepeat
+		shuffle bool
+	}
+	var saved []order
+	p.audio.saveOrder = func(r musicRepeat, s bool) { saved = append(saved, order{r, s}) }
+	h := &barHarness{p: p, now: time.Now()}
+	music := find("demo/music")
+	p.audio.toggle(p, music, -1)
+	waitAudio(t, "it did not start", func() bool { return p.audio.state(music).playing })
+	h.frame()
+	// Close at 548, volume at 500, repeat at 452, shuffle at 404.
+	h.click(428, 24)
+	h.click(476, 24)
+	h.click(476, 24)
+	want := []order{{repeatOff, true}, {repeatAll, true}, {repeatOne, true}}
+	if len(saved) != len(want) || saved[0] != want[0] || saved[1] != want[1] || saved[2] != want[2] {
+		t.Fatalf("saved %v", saved)
+	}
+	if _, _, shuffle, repeat := p.audio.queueView(); !shuffle || repeat != repeatOne {
+		t.Fatalf("the queue plays shuffled %v, repeating %v", shuffle, repeat)
+	}
+	// Another queue takes the order chosen.
+	p.audio.stop()
+	p.audio.toggle(p, music, -1)
+	waitAudio(t, "it did not start again", func() bool { return p.audio.state(music).playing })
+	if _, _, shuffle, repeat := p.audio.queueView(); !shuffle || repeat != repeatOne {
+		t.Fatalf("the next queue plays shuffled %v, repeating %v", shuffle, repeat)
+	}
+	voice := find("demo/voice")
+	p.audio.toggle(p, voice, -1)
+	waitAudio(t, "the voice message did not start", func() bool { return p.audio.state(voice).playing })
+	h.frame()
+	h.click(428, 24)
+	if len(saved) != 3 {
+		t.Fatalf("a voice message's bar changed the order: %v", saved)
 	}
 }

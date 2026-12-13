@@ -25,6 +25,9 @@ type EditorPresentation struct {
 	// HideCaret hides the caret while the editor is empty, for example
 	// until an animation around it has finished.
 	HideCaret bool
+	// Label names the editor to accessibility: the label or the hint the
+	// field shows for it.
+	Label string
 }
 
 func NewEditor(singleLine bool, enableSubmit bool) *Editor {
@@ -53,6 +56,7 @@ func (e *Editor) Layout(gtx layout.Context, style EditorPresentation) layout.Dim
 	selectionColor := selectionColorMacro.Stop()
 
 	e.editor.LineHeight = style.TypeInfo.LineHeight
+	e.editor.Label = style.Label
 	return e.editor.Layout(
 		gtx,
 		style.Shaper,

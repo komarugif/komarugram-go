@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"image"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -125,8 +126,10 @@ type PreviewAlbum struct {
 }
 
 type Chat struct {
-	ID   int64
-	Kind ChatKind
+	Archived       bool `json:",omitempty"`
+	UnreadMentions int  `json:",omitempty"`
+	ID             int64
+	Kind           ChatKind
 	// Title is the chat's name; empty for Saved Messages and a deleted
 	// account, which the interface names.
 	Title string
@@ -226,32 +229,6 @@ type Badges struct {
 	Channel int64
 }
 
-// Folder is a chat folder. It holds the chats Match accepts or, without
-// Match, the chats of the given kinds.
-type Folder struct {
-	ID    int64
-	Title string
-	// Kinds are the kinds of chat the folder is about. They also pick its
-	// icon, so a folder with Match may name them too.
-	Kinds []ChatKind
-	// Match decides membership when a folder is more than a set of kinds, as
-	// a Telegram folder is: its rules name chats as well as kinds.
-	Match func(Chat) bool
-}
-
-// Contains reports whether the chat belongs to the folder.
-func (f Folder) Contains(c Chat) bool {
-	if f.Match != nil {
-		return f.Match(c)
-	}
-	for _, k := range f.Kinds {
-		if c.Kind == k {
-			return true
-		}
-	}
-	return false
-}
-
 type Profile struct {
 	// ID is the account's user id, 0 when unknown.
 	ID int64
@@ -278,9 +255,9 @@ func (p Profile) Name() string {
 type Store interface {
 	// Me returns the profile of the account.
 	Me() Profile
-	// Folders returns the chat folders in display order.
+	// Folders returns folders in display order, including All chats (ID 0).
 	Folders() []Folder
-	// Chats returns all chats, pinned first, then newest first.
+	// Chats returns the main list, pinned first, then newest first.
 	Chats() []Chat
 }
 
@@ -314,4 +291,55 @@ type Accounts interface {
 	// deletes its data from this computer.
 	LogOut(id string)
 	Subscribe(func()) func()
+}
+
+// PreviewMediaKey names the attachment shown in a dialog preview or News post.
+func (m Message) PreviewMediaKey() string {
+	if m.StoryOf != nil {
+		// As Telegram Desktop's MediaStory: the word, and no thumbnail.
+		if m.StoryOf.Expired {
+			return "preview.story_expired"
+		}
+		return "preview.story"
+	}
+	if m.Rich != nil && strings.TrimSpace(m.Text) == "" {
+		return m.Rich.PreviewMediaKey()
+	}
+	switch {
+	case m.Poll != nil:
+		return "preview.poll"
+	case m.Todo != nil:
+		return "preview.todo"
+	}
+	switch m.Kind {
+	case MessagePhoto:
+		return "preview.photo"
+	case MessageVideo:
+		return "preview.video"
+	case MessageFile:
+		return "preview.file"
+	case MessageVoice:
+		return "preview.voice"
+	case MessageMusic:
+		return "preview.music"
+	case MessageRound:
+		return "preview.round"
+	case MessageSticker:
+		return "preview.sticker"
+	case MessageGIF:
+		return "preview.gif"
+	}
+	return ""
+}
+
+// PreviewMediaKey names what a rich message without text shows, as
+// Telegram Desktop's summary does.
+func (p RichPage) PreviewMediaKey() string {
+	switch p.Fallback() {
+	case "photo", "video", "album", "audio", "file", "table":
+		return "preview." + p.Fallback()
+	case "map":
+		return "preview.location"
+	}
+	return ""
 }

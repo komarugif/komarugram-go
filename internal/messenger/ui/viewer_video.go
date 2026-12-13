@@ -688,19 +688,6 @@ func (v *viewerVideo) setSpeed(speed float64) {
 	}
 }
 
-// nextSpeed goes to the speed after the one it plays at.
-func (v *viewerVideo) nextSpeed() {
-	v.mu.Lock()
-	next := audioSpeeds[0]
-	for i, s := range audioSpeeds {
-		if s == v.speed {
-			next = audioSpeeds[(i+1)%len(audioSpeeds)]
-		}
-	}
-	v.mu.Unlock()
-	v.setSpeed(next)
-}
-
 // currentSpeed is the speed it plays at.
 func (v *viewerVideo) currentSpeed() float64 {
 	v.mu.Lock()
@@ -750,13 +737,15 @@ func (v *viewerVideo) toggleMute() {
 
 // playVideo plays m from at, below 0 from the start: a video in the
 // viewer, when the settings choose it, and anything else, a GIF too large
-// to play in the chat say, in the external player.
-func (p *chatPage) playVideo(gtx layout.Context, m model.Message, at time.Duration, l localization.Catalog) {
+// to play in the chat say, in the external player. It reports whether the
+// viewer was used.
+func (p *chatPage) playVideo(gtx layout.Context, m model.Message, at time.Duration, l localization.Catalog) bool {
 	if m.Kind == model.MessageVideo && p.openVideo != nil && p.videoEngine != nil && p.videoEngine(m) != videoExternal {
 		p.openVideo(m, at)
-		return
+		return true
 	}
 	p.playFrom(gtx, m, at, p.reportMedia, l)
+	return false
 }
 
 // configureViewerDecoders gives the media managers of v the decoders chosen, its GIFs
@@ -777,7 +766,10 @@ func (a *App) videoEngine(m model.Message) string {
 // configureViewer lets v play videos as the settings choose, at the volume
 // the client's sound has, pausing the window's audio player as one starts.
 func (a *App) configureViewer(v *mediaViewer) {
+	v.share.picker.navigate = a.openForwarded
 	v.videoEngine = a.videoEngine
+	// Its plates blur with the toasts.
+	v.overlays = a.overlayPrefs
 	// What it shows of its own, GIFs playing in the sandbox whatever is chosen for the
 	// chat's: they are small, and it is what the viewer gives them. A GIF the sandbox
 	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
@@ -787,7 +779,8 @@ func (a *App) configureViewer(v *mediaViewer) {
 	}
 	if store := a.store; store != nil {
 		// What the viewer forwards goes to the account's chats.
-		v.share.chats = store.Chats
+		v.share.chats = a.folderDialogs
+		v.share.picker.folders = store.Folders
 		// What the editor saves goes to the account's own chat.
 		v.savedChat = a.savedChat
 	}
@@ -799,6 +792,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 		audio := a.history.audio
 		v.pauseAudio = audio.pause
 	}
+	v.useMediaControls(a.mediaControls, a.windowLocked)
 	v.video.setVolume(float64(a.preferences.Global().AudioVolume)/100, false)
 	v.video.saveVolume = func(volume float64) {
 		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {

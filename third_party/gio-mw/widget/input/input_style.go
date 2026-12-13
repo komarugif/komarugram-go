@@ -297,6 +297,7 @@ func (s *widgetStyle) layoutMainContentForeground(gtx layout.Context, inputTextC
 				Shaper:   s.shaper,
 				// The caret appears once the label has moved out of its way.
 				HideCaret: floatProgress != floatTarget,
+				Label:     s.LabelText,
 			})
 		}
 	}
