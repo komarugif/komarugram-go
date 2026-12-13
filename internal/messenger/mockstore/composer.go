@@ -209,11 +209,6 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	}
 	h.Revision++
 	s.histories[chat] = h
-	for i := range s.chats {
-		if s.chats[i].ID == chat {
-			s.chats[i].Last.Text = m.Text
-			s.chats[i].LastTime = m.Date
-		}
-	}
+	s.setLast(chat, h.Messages)
 	return nil
 }
