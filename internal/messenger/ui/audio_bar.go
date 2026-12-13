@@ -727,6 +727,14 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	iconButton := func(gtx layout.Context, x int, b *button.Button, tag *widget.Clickable, name string, icon wdk.IconWidget) {
 		offset(gtx, image.Pt(x, (size.Y-square)/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(square, square))
+			if !gtx.Enabled() {
+				// Disabled, it still takes the pointer from the bar under
+				// it, as Telegram Desktop's does: the bar neither lights
+				// up under it nor goes to the message on a press there.
+				area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+				event.Op(gtx.Ops, tag)
+				area.Pop()
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
 				return withTooltip(gtx, &p.audioBar.tips, tag, name, func(gtx layout.Context) layout.Dimensions {
@@ -737,13 +745,19 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	}
 	left := gtx.Dp(4)
 	// The buttons of the tracks are there when there is another track, as
-	// in Telegram Desktop; the one with nothing to go to is disabled.
-	if before || after {
-		btnGtx := gtx
-		if !before {
-			btnGtx = gtx.Disabled()
+	// in Telegram Desktop; the one with nothing to go to is disabled, and
+	// looks it: gio-mw's button greys and takes no pointer, hover or
+	// ripple only when it is told, not by a disabled context.
+	trackButton := func(b *button.Button, enabled bool) layout.Context {
+		if enabled {
+			b.Enable()
+			return gtx
 		}
-		iconButton(btnGtx, left, b.previous, &b.tags.previous, l.T("audio.previous"), iconSkipPrevious)
+		b.Disable()
+		return gtx.Disabled()
+	}
+	if before || after {
+		iconButton(trackButton(b.previous, before), left, b.previous, &b.tags.previous, l.T("audio.previous"), iconSkipPrevious)
 		left += square
 	}
 	if state.playing {
@@ -753,11 +767,7 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	}
 	left += square
 	if before || after {
-		btnGtx := gtx
-		if !after {
-			btnGtx = gtx.Disabled()
-		}
-		iconButton(btnGtx, left, b.next, &b.tags.next, l.T("audio.next"), iconSkipNext)
+		iconButton(trackButton(b.next, after), left, b.next, &b.tags.next, l.T("audio.next"), iconSkipNext)
 		left += square
 	}
 	right := size.X - gtx.Dp(4) - square
