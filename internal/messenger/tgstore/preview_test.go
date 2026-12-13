@@ -73,9 +73,16 @@ func TestPreviewThumb(t *testing.T) {
 	if th, _ = previewThumb(round); th.ID != "document/2/thumb/m" || !th.Video || !th.Round {
 		t.Fatalf("round: %+v", th)
 	}
-	inline := model.Message{Kind: model.MessageFile, Media: &model.MessageMedia{ID: "document/3", Thumbnail: &model.MessageMedia{ID: "document/3/thumb/inline", Preview: []byte{2}}}}
-	if th, _ = previewThumb(inline); !th.Spoiler || th.Blurred == nil {
+	// A GIF of which Telegram sent only the inline picture, as of one in a
+	// channel that the list drew under a spoiler it did not have: drawn
+	// as it is, with nothing to download.
+	inline := model.Message{Kind: model.MessageGIF, Media: &model.MessageMedia{ID: "document/3", Thumbnail: &model.MessageMedia{ID: "document/3/thumb/inline", Preview: []byte{2}}}}
+	if th, ok := previewThumb(inline); !ok || th.Spoiler || th.ID != "" || th.Blurred == nil {
 		t.Fatalf("inline: %+v", th)
+	}
+	inline.MediaSpoiler = true
+	if th, _ = previewThumb(inline); !th.Spoiler || th.Blurred == nil {
+		t.Fatalf("inline under a spoiler: %+v", th)
 	}
 	for _, m := range []model.Message{
 		{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "document/4"}},
