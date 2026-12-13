@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/testenv"
@@ -393,7 +394,19 @@ func TestCompactLargerThanSQLiteMemory(t *testing.T) {
 			if _, err := c.db.Exec(`DELETE FROM kv WHERE key >= 'test/' AND key < 'test0' AND CAST(substr(key, 6) AS INTEGER) > ?`, live); err != nil {
 				t.Fatal(err)
 			}
+			notified := make(chan struct{}, 2)
+			c.OnCompaction(func() { notified <- struct{}{} })
 			c.compact()
+			if got := c.Compaction(); got.Running || got.Done != 1 || got.Freed < (freed-1)<<20 {
+				t.Fatalf("compaction %+v after compacting, want done, %d MB freed", got, freed)
+			}
+			for range 2 {
+				select {
+				case <-notified:
+				case <-time.After(5 * time.Second):
+					t.Fatal("the start and the end of the compaction not told")
+				}
+			}
 			var auto, free int64
 			if err := c.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&auto); err != nil {
 				t.Fatal(err)

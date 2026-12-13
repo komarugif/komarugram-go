@@ -694,53 +694,6 @@ func (c *Cache) fileMedia(id string) ([]byte, error) {
 	return out, nil
 }
 
-// compact gives back to the disk the pages the database has free past
-// compactFree, those of the media moved to files above all: once, rewriting
-// it with auto_vacuum=INCREMENTAL (VACUUM), so that the free pages of later
-// can be given back without rewriting it.
-func (c *Cache) compact() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return
-	}
-	var auto, free, page int64
-	if c.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&auto) != nil ||
-		c.db.QueryRow(`PRAGMA freelist_count`).Scan(&free) != nil ||
-		c.db.QueryRow(`PRAGMA page_size`).Scan(&page) != nil || free*page < compactFree {
-		return
-	}
-	if auto == 2 {
-		_, _ = c.db.Exec(`PRAGMA incremental_vacuum`)
-		return
-	}
-	c.vacuumLocked()
-}
-
-// vacuumLocked rewrites the database with auto_vacuum=INCREMENTAL. VACUUM
-// builds the copy in a temporary database, which temp_store=memory keeps in
-// SQLite's memory: 256 MB a connection, and a cache larger than that made
-// SQLite run out of it, which its driver turns into a panic. The copy goes
-// to a temporary file instead, which the encrypted database's VFS seals
-// with a key of its own, and the connection keeps its other temporary
-// tables in memory again after.
-func (c *Cache) vacuumLocked() {
-	ctx := context.Background()
-	conn, err := c.db.Conn(ctx)
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-	if _, err := conn.ExecContext(ctx, `PRAGMA temp_store=FILE`); err != nil {
-		return
-	}
-	defer conn.ExecContext(ctx, `PRAGMA temp_store=MEMORY`)
-	_, _ = conn.ExecContext(ctx, `PRAGMA auto_vacuum=INCREMENTAL; VACUUM`)
-}
-
-// compactFree is the free space of the database worth giving back.
-const compactFree = 32 << 20
-
 // saveFileMedia keeps b, medium id whole, as a file.
 func (c *Cache) saveFileMedia(id string, b []byte) error {
 	files, err := c.files()

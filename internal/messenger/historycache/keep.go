@@ -19,16 +19,13 @@ const deletedKept = 2
 // SetKeep chooses whether messages Telegram deletes are kept, marked
 // deleted, and whether the text others' messages had before an edit is.
 func (c *Cache) SetKeep(deleted, edits bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.keepDeleted, c.keepEdits = deleted, edits
+	c.keepDeleted.Store(deleted)
+	c.keepEdits.Store(edits)
 }
 
 // KeepsDeleted reports whether messages Telegram deletes are kept.
 func (c *Cache) KeepsDeleted() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.keepDeleted
+	return c.keepDeleted.Load()
 }
 
 // MarkDeleted keeps messages Telegram deleted in the history, marked
@@ -36,10 +33,7 @@ func (c *Cache) KeepsDeleted() bool {
 // which share their ids. A message of a chat skip returns true for, or any
 // when deleted messages are not kept, is deleted as by Delete.
 func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip func(chat int64) bool) ([]model.Message, error) {
-	c.mu.Lock()
-	keep := c.keepDeleted
-	c.mu.Unlock()
-	if !keep {
+	if !c.keepDeleted.Load() {
 		return nil, c.Delete(ctx, chat, ids)
 	}
 	c.mu.Lock()

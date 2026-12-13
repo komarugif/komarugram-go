@@ -117,6 +117,9 @@
 "audio.repeat_off" = "Repeat off";
 "audio.repeat_all" = "Repeat queue";
 "audio.repeat_one" = "Repeat track";
+"compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";
+"compaction.done" = "Local storage optimized: {size} freed";
+"compaction.title" = "Optimizing local storage";
 "lyrics.title" = "Lyrics";
 "lyrics.enable" = "Enable online lyrics";
 "lyrics.disable" = "Disable online lyrics";

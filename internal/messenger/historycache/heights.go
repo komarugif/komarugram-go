@@ -242,9 +242,12 @@ func (c *Cache) trimEnvs(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// Layouts reads the heights of chat's rows laid out in env.
+// Layouts reads the heights of chat's rows laid out in env. A window reads
+// them in a frame: while the cache is compacted, it returns ErrBusy at once.
 func (c *Cache) Layouts(ctx context.Context, chat int64, env model.RenderEnvironment) ([]model.MessageLayout, error) {
-	c.mu.Lock()
+	if !c.lockUnlessCompacting() {
+		return nil, ErrBusy
+	}
 	defer c.mu.Unlock()
 	b, _ := json.Marshal(env)
 	rows, e := c.db.QueryContext(ctx, `SELECT h.id,h.revision,h.height FROM row_heights h JOIN row_envs e ON e.id=h.env WHERE h.chat=? AND e.env=?`, chat, string(b))
@@ -293,7 +296,9 @@ func (c *Cache) Profiles(ctx context.Context, chat int64, env model.RenderEnviro
 // start with prefix, each row for read to scan.
 func (c *Cache) profiles(ctx context.Context, chat int64, env model.RenderEnvironment, column string, prefix []byte, read func(model.MessageID, *sql.Rows) error) error {
 	env.WidthPx = 0
-	c.mu.Lock()
+	if !c.lockUnlessCompacting() {
+		return ErrBusy
+	}
 	defer c.mu.Unlock()
 	b, _ := json.Marshal(env)
 	rows, e := c.db.QueryContext(ctx, `SELECT p.id,`+column+` FROM row_profiles p JOIN row_envs e ON e.id=p.env WHERE p.chat=? AND e.env=? AND substr(p.data,1,?)=?`, chat, string(b), len(prefix), prefix)
@@ -315,7 +320,9 @@ func (c *Cache) profiles(ctx context.Context, chat int64, env model.RenderEnviro
 // the profiles alone, not the messages.
 func (c *Cache) ProfilesBetween(ctx context.Context, chat int64, env model.RenderEnvironment, version byte, low, high model.MessageID) (map[model.MessageID][]byte, error) {
 	env.WidthPx = 0
-	c.mu.Lock()
+	if !c.lockUnlessCompacting() {
+		return nil, ErrBusy
+	}
 	defer c.mu.Unlock()
 	b, _ := json.Marshal(env)
 	rows, e := c.db.QueryContext(ctx, `SELECT p.id, p.data FROM row_profiles p WHERE p.chat=? AND p.env=(SELECT id FROM row_envs WHERE env=?) AND p.id>=? AND p.id<=? AND substr(p.data,1,1)=?`, chat, string(b), low, high, []byte{version})

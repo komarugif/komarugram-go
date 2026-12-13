@@ -6,12 +6,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"math"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -24,8 +25,10 @@ import (
 type Cache struct {
 	mu sync.Mutex
 	// keepDeleted keeps messages Telegram deleted, marked so;
-	// keepEdits keeps the text others' messages had before an edit.
-	keepDeleted, keepEdits bool
+	// keepEdits keeps the text others' messages had before an edit. They
+	// are not under mu: the window sets them, and must not wait for
+	// whoever holds the cache.
+	keepDeleted, keepEdits atomic.Bool
 	db                     *sql.DB
 	account, path          string
 	protection             *security.Manager
@@ -53,7 +56,9 @@ type Cache struct {
 	downloadKeyMu sync.Mutex
 	moving        sync.WaitGroup
 	movingStarted bool
-	stop          chan struct{}
+	// compaction is where the compaction of the database stands (compact.go).
+	compaction compaction
+	stop       chan struct{}
 }
 
 func Open(path, account string, protection *security.Manager) (*Cache, error) {
@@ -443,7 +448,7 @@ func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 				continue
 			}
 		}
-		if c.keepEdits && !m.Outgoing {
+		if c.keepEdits.Load() && !m.Outgoing {
 			if err = keepEdit(ctx, tx, m); err != nil {
 				return err
 			}
@@ -759,7 +764,7 @@ func (c *Cache) Reconcile(ctx context.Context, chat int64, low, high int, keep [
 	if e != nil {
 		return nil, nil, e
 	}
-	if c.keepDeleted {
+	if c.keepDeleted.Load() {
 		tx, e := c.db.BeginTx(ctx, nil)
 		if e != nil {
 			return nil, nil, e

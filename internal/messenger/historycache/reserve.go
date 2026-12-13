@@ -17,7 +17,9 @@ import (
 // Profiled). The history reserves the room of the rows below where it is
 // by them, before they are loaded (model.HistoryReserve).
 func (c *Cache) Reserve(ctx context.Context, chat int64, after int, env model.RenderEnvironment, version byte, limit int) ([]model.ReserveRow, error) {
-	c.mu.Lock()
+	if !c.lockUnlessCompacting() {
+		return nil, ErrBusy
+	}
 	defer c.mu.Unlock()
 	_, high, ok, err := c.bounds(ctx, chat, after)
 	if err != nil || !ok {
