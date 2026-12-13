@@ -176,6 +176,28 @@ func TestAudioSpeed(t *testing.T) {
 	if !speedChanges(long) {
 		t.Fatal("music of twenty minutes keeps its speed")
 	}
+	p.audio.chooseTempo(music.Key, 0.5)
+	if tempo() != 0.5 {
+		t.Fatal("short song did not change tempo")
+	}
+	p.audio.stop()
+	p.audio.toggle(p, long, -1)
+	waitAudio(t, "the podcast did not start", func() bool { return p.audio.state(long).playing })
+	if tempo() != saved[len(saved)-1] {
+		t.Fatalf("podcast inherited song tempo %v", tempo())
+	}
+	p.audio.chooseTempo(long.Key, 1.7)
+	p.audio.toggle(p, voiced, -1)
+	waitAudio(t, "voice did not resume", func() bool { return p.audio.state(voiced).playing })
+	if tempo() != 1.7 {
+		t.Fatalf("voice tempo %v after podcast", tempo())
+	}
+	p.audio.toggle(p, music, -1)
+	waitAudio(t, "music did not resume", func() bool { return p.audio.state(music).playing })
+	if tempo() != 0.5 {
+		t.Fatalf("song tempo %v after voice", tempo())
+	}
+
 }
 
 // A voice message nobody listened to loses its mark once it plays.

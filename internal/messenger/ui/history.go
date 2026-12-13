@@ -432,13 +432,18 @@ type chatPage struct {
 	online groupOnline
 	// audio plays voice messages and music: the window's pages share one
 	// player, which goes on when another chat is shown. audioBar shows
-	// what it plays over the history.
-	audio    *audioPlayer
-	audioBar audioBar
+	// what it plays over the history. sharedAudio says it is the
+	// account's (Music), which goes on when the page closes.
+	audio       *audioPlayer
+	sharedAudio bool
+	audioBar    audioBar
 	// audioList, when set, is the list of messages that plays on from one
 	// of this page's, in place of the chat's history: the section of the
 	// info that is open.
-	audioList func() []model.Message
+	audioList       func() []model.Message
+	audioListOrigin func() musicListOrigin
+	saveProfileMove func(savedSongMove, func(error))
+	saveProfileSong func(model.Message, int64, func(model.Message, error))
 	// videoTimeOnly marks a page of videos alone, as the info's section of
 	// them: the plate of a video tells its time, not that it is one.
 	videoTimeOnly bool
@@ -463,6 +468,7 @@ type chatPage struct {
 	// openChat opens a chat, at a message unless it is 0.
 	openChat  func(model.Chat, model.MessageID)
 	openAudio func(model.Message)
+	openMusic func()
 	// openPlaylist opens the playlist of user's profile, where a song of
 	// it that plays is: the bar's click on one.
 	openPlaylist func(user int64)
@@ -677,7 +683,9 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
-	p.audio.stop()
+	if !p.sharedAudio {
+		p.audio.stop()
+	}
 	p.media.Close()
 	if p.files != nil && !p.files.shared {
 		p.files.Close()

@@ -1073,6 +1073,10 @@ func boxEditHarness(t *testing.T, name string, write func(path string)) (*viewer
 	store := mockstore.New(time.Now(), 0)
 	c := newMessageComposer(store, func() {})
 	t.Cleanup(c.cancel)
+	// What the editor made the box's goes with the composer's other files,
+	// as the chat's page lets them go when it closes: in the system's
+	// temporary directory, they stayed after the test.
+	t.Cleanup(func() { c.forgetPasted(nil) })
 	media, items, current := boxGallery(store, 2, []*boxFile{f}, f)
 	media.ffmpeg, media.replaced = func() string { return "" }, c.replaceBoxPath
 	h := &viewerEditHarness{t: t, store: store, router: new(input.Router), ops: new(op.Ops), size: image.Pt(1000, 700), m: current}

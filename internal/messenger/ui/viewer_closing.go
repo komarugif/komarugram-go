@@ -48,6 +48,19 @@ func (v *mediaViewer) dismissInput(gtx layout.Context) bool {
 
 // Read the dismissal before registering any hit areas for the new frame.
 func (v *mediaViewer) updateClosingInput(gtx layout.Context) {
+	if v.controls.speedOpen {
+		// Escape closes the menu of the speed first, not the viewer.
+		for {
+			e, ok := gtx.Event(key.FocusFilter{Target: &v.keys}, key.Filter{Focus: &v.keys, Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if e, ok := e.(key.Event); ok && e.State == key.Press {
+				v.controls.speedOpen = false
+			}
+		}
+		return
+	}
 	if !v.blocksInput() || !v.opening.start.IsZero() || v.edit.opened() || !v.dismissInput(gtx) {
 		return
 	}

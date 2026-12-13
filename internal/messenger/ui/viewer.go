@@ -177,6 +177,9 @@ type mediaViewer struct {
 	controls    videoControls
 	autoplay    model.MessageID
 	autoplayAt  time.Duration
+	// media is what the desktop's media controls are told of the video
+	// shown (media_controls_sources.go).
+	media viewerMedia
 	// externalNext is a video the player gave up on, for the window's
 	// goroutine to open in the external player.
 	externalMu   sync.Mutex
@@ -544,6 +547,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 	v.tips = tooltips{}
 	v.avatar.reset()
 	v.video.stop()
+	v.publishMedia(nil, -1)
 	v.closeGIF()
 	v.closeEdit()
 	v.replaced = viewerReplaced{}
@@ -559,6 +563,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 // Destroy stops the viewer's workers for good, when its window closes.
 func (v *mediaViewer) Destroy() {
 	v.Close()
+	v.media.controls.remove(v)
 	v.full.Close()
 	v.mid.Close()
 	v.thumbs.Close()
@@ -894,6 +899,7 @@ func (v *mediaViewer) Layout(gtx layout.Context, l localization.Catalog, animate
 	// What its buttons do shows over all of it, the dialogs too.
 	tips := v.tips.begin(input)
 	v.layout(input, l, animate)
+	v.publishCurrent()
 	if v.open {
 		v.tips.layout(input)
 		if !v.blocksInput() {
@@ -958,6 +964,10 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	// An enlarged picture spreads under the side zones, up to the window edges.
 	view := image.Rect(0, stage.Min.Y, size.X, stage.Max.Y)
 	i := v.currentIndex(items)
+	if !v.mediaMoves(items, i) {
+		return
+	}
+	i = v.currentIndex(items)
 	if !editing {
 		v.keyEvents(gtx, items, i, native(items[i]), stage.Size())
 		if !v.open {
@@ -1120,7 +1130,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if chrome > 0 {
 		fading := paint.PushOpacity(gtx.Ops, chrome)
 		captionStage := stage
-		if top, ok := v.layoutVideoControls(chromeGtx, items[i], stage, l); ok {
+		top, menus, ok := v.layoutVideoControls(chromeGtx, items[i], stage, l)
+		if ok {
 			// The caption goes over the controls.
 			captionStage.Max.Y = top
 		}
@@ -1132,6 +1143,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			v.zoomArea(gtx, view, photo)
 		}
 		v.layoutBar(chromeGtx, items, i, l)
+		// The controls' menus open over all of it.
+		menus.Add(gtx.Ops)
 		fading.Pop()
 	}
 	// The strip goes down out of the window, and comes back up: for the editor,

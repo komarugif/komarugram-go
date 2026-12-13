@@ -99,6 +99,8 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
+	// media are the desktop's media controls, nil where there are none.
+	media    *ui.MediaControls
 	quitting bool
 }
 
@@ -413,6 +415,12 @@ func (h *accountWindows) newSession() *accountSession {
 			h.updateProfile(id, s.store.Me(), s.window.Load())
 		}
 		s.invalidate()
+	}, func(s *accountSession) {
+		// The music window asks for the main window, to forward a song,
+		// save it, or collapse into its bar.
+		if id := s.accountID(); id != "" {
+			h.Open(id)
+		}
 	})
 	s.store.SetNotices(func(n model.MessageNotice) { h.notice(s, n) })
 	return s
@@ -589,6 +597,10 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			id := session.accountID()
 			if id != "" && h.security != nil && h.security.Enabled() && h.preferences.Global().LockOnClose {
 				session.locked.Store(true)
+				// Locked, the account shows nothing of itself: what
+				// plays goes on, and its window closes, as the window's
+				// own lock does.
+				session.music.CloseWindow()
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
@@ -608,6 +620,8 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				WindowLocked:   &session.locked,
 				CurrentAccount: session.accountID,
 				OpenWindow:     h.process.Open,
+				Music:          session.music,
+				MediaControls:  h.media,
 				OfferEmoji:     true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,

@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestAudioBarOverOtherPages(t *testing.T) {
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	t.Cleanup(a.Close)
-	a.history.audio.play = func(src audio.Source) (audioPlayback, error) { return &silentPlayback{src: src, playing: true}, nil }
+	a.history.audio.prepare = func(src audio.Source) (audioPlayback, error) { return &silentPlayback{src: src}, nil }
 	var voice model.Message
 	for _, m := range store.History(2).Messages {
 		if m.Kind == model.MessageVoice {
@@ -84,8 +85,8 @@ func TestProfilePlaylistPlays(t *testing.T) {
 	t.Cleanup(a.Close)
 	var played []*silentPlayback
 	var mu sync.Mutex
-	a.history.audio.play = func(src audio.Source) (audioPlayback, error) {
-		s := &silentPlayback{src: src, playing: true}
+	a.history.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		s := &silentPlayback{src: src}
 		mu.Lock()
 		played = append(played, s)
 		mu.Unlock()
@@ -134,8 +135,12 @@ func TestProfilePlaylistPlays(t *testing.T) {
 		if before, _ := a.history.audio.around(); !before {
 			t.Fatalf("%s: away from the playlist, the bar sees no song before the second", c.name)
 		}
-		a.history.audio.skip(-1)
+		a.history.audio.skipFrom(second.Key, -1)
 		waitAudio(t, c.name+": the bar did not go back to the first", func() bool { return a.history.audio.state(first).playing })
+		a.history.audio.seekMusic(second.Key, 0.8)
+		if state := a.history.audio.state(first); state.progress != 0 || !state.playing {
+			t.Fatalf("a drag from the previous song changed its successor: %+v", state)
+		}
 		a.section = section{kind: sectionSettings}
 		bar := func() {
 			gtx.Ops.Reset()
@@ -152,4 +157,107 @@ func TestProfilePlaylistPlays(t *testing.T) {
 		}
 		a.history.audio.stop()
 	}
+}
+
+// Opening and closing the music window preserves the playback which owns the
+// queue. A child command carries the key it was drawn for.
+func TestMusicWindowSharesPlayback(t *testing.T) {
+	var specs []appwindow.Spec
+	w := testWindow(t)
+	store := mockstore.New(time.Now(), 0)
+	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared), OpenWindow: func(s appwindow.Spec) { specs = append(specs, s) }})
+	t.Cleanup(a.Close)
+	p := a.history
+	var opened atomic.Int32
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		opened.Add(1)
+		return &silentPlayback{src: src}, nil
+	}
+	var m model.Message
+	for _, item := range store.History(2).Messages {
+		if item.Kind == model.MessageMusic {
+			m = item
+			break
+		}
+	}
+	p.chat = 2
+	p.audio.toggle(p, m, 0.5)
+	waitAudio(t, "song did not start", func() bool { return p.audio.state(m).playing })
+	initial := p.audio.state(m)
+	p.openMusic()
+	p.openMusic()
+	if len(specs) != 1 {
+		t.Fatalf("opened %d windows while Build was pending", len(specs))
+	}
+	child := specs[0].Build(testWindow(t)).(*musicWindow)
+	child.meter(true)
+	source := child.visual.metered
+	if source == nil || source.meter.Load() == nil {
+		t.Fatal("meter did not start")
+	}
+	child.SetSuspended(true)
+	if source.meter.Load() != nil || child.visual.metered != nil {
+		t.Fatal("suspended window kept the meter")
+	}
+	child.SetSuspended(false)
+	// The compact action follows the live window bounds, including any
+	// app-drawn caption excluded from the content's layout.
+	child.menu.show("more")
+	gtx := layout.Context{Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}}
+	opts := specs[0].Options
+	initialSize := image.Pt(gtx.Dp(opts.Width), gtx.Dp(opts.Height))
+	child.SetNativeView(0, gtx.Dp(30))
+	for _, delta := range []image.Point{{}, {X: 1}, {Y: 1}, {X: -30, Y: -80}, {X: 100, Y: 100}, {}} {
+		gtx.Constraints = layout.Exact(initialSize.Add(delta).Sub(image.Pt(0, child.caption)))
+		visible := false
+		for _, row := range child.menuRows(gtx, child.menu.page, m, initial, 1) {
+			if row.id == "compact" {
+				visible = true
+			}
+		}
+		if visible != (delta.X > 0 || delta.Y > 0) {
+			t.Fatalf("window size change %v: compact action visible=%v", delta, visible)
+		}
+	}
+	child.menu.show("")
+	child.player.toggleMusic(m.Key)
+	paused := p.audio.state(m)
+	if paused.playing || paused.elapsed != initial.elapsed {
+		t.Fatalf("pausing from the child left %+v", paused)
+	}
+	p.audio.toggle(p, m, -1)
+	if !child.player.state(m).playing {
+		t.Fatal("child did not see resume from the mini-player")
+	}
+	child.Close()
+	specs[0].Closed()
+	p.openMusic()
+	if len(specs) != 2 || p.audio.state(m) != initial {
+		t.Fatal("reopening changed playback")
+	}
+	p.audio.toggle(p, m, -1)
+	reopened := specs[1].Build(testWindow(t)).(*musicWindow)
+	reopened.player.toggleMusic(model.MessageKey{})
+	if p.audio.state(m).playing {
+		t.Fatal("a stale command resumed another track")
+	}
+	reopened.player.seekMusic(m.Key, 0.75)
+	moved := p.audio.state(m)
+	if moved.playing || moved.progress < 0.74 || moved.progress > 0.76 {
+		t.Fatalf("seek while paused: %+v", moved)
+	}
+	reopened.player.seekMusic(model.MessageKey{}, 0.1)
+	if p.audio.state(m) != moved {
+		t.Fatal("release of an old drag moved the current song")
+	}
+	reopened.player.chooseTempo(m.Key, 1.2)
+	if prefs := a.preferences.Global(); prefs.MusicSpeed != 1.2 || prefs.VoiceSpeed == 1.2 {
+		t.Fatalf("song speed %v, voice speed %v", prefs.MusicSpeed, prefs.VoiceSpeed)
+	}
+	if opened.Load() != 1 {
+		t.Fatalf("opened the output %d times", opened.Load())
+	}
+	a.music.CloseWindow()
+	reopened.Close()
+	specs[1].Closed()
 }

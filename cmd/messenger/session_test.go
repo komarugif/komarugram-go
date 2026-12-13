@@ -106,7 +106,7 @@ func TestKeepConnected(t *testing.T) {
 
 func TestSessionStopsOnce(t *testing.T) {
 	holds := 0
-	s := newSession(func() { holds++ }, func(*accountSession) {})
+	s := newSession(func() { holds++ }, func(*accountSession) {}, func(*accountSession) {})
 	var finished atomic.Bool
 	s.start(func(ctx context.Context) {
 		<-ctx.Done()
@@ -126,7 +126,7 @@ func TestSessionStopsOnce(t *testing.T) {
 // with it: the first window's sign-in worker held that window, which stayed
 // in memory, closed to the tray, for as long as the account ran.
 func TestHandOffLetsTheWorkerGo(t *testing.T) {
-	s := newSession(func() {}, func(*accountSession) {})
+	s := newSession(func() {}, func(*accountSession) {}, func(*accountSession) {})
 	defer s.stop()
 	var gone weak.Pointer[[1 << 16]byte]
 	running := make(chan struct{})

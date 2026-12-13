@@ -6,6 +6,7 @@
 package preferences
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,9 +16,11 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"gio-mw/exp/powersave"
 	"gio-mw/wdk"
@@ -65,11 +68,48 @@ const (
 // the client opens in the browser of its Mini Apps.
 const DefaultTrustedSite = "fragment.com"
 
+// MusicAppearance keeps the defaults enabled when upgrading an existing profile.
+type MusicAppearance struct {
+	PlainCover   bool   `json:"plain_cover,omitempty"`
+	PlainBar     bool   `json:"plain_bar,omitempty"`
+	NoRhythm     bool   `json:"no_rhythm,omitempty"`
+	NoParticles  bool   `json:"no_particles,omitempty"`
+	LineProgress string `json:"line_progress,omitempty"` // "", "horizontal", or "vertical".
+	// FadeMs is how long a music track fades out and the next one in when
+	// the queue goes on by itself, and OverlapMs how long the next track
+	// plays over the end of the one before it then; ManualFadeMs and
+	// ManualOverlapMs are the same for a track skipped or picked while
+	// another plays. In milliseconds; 0 for none. Voice and video messages
+	// are never faded.
+	FadeMs          int `json:"fade_ms,omitempty"`
+	OverlapMs       int `json:"overlap_ms,omitempty"`
+	ManualFadeMs    int `json:"manual_fade_ms,omitempty"`
+	ManualOverlapMs int `json:"manual_overlap_ms,omitempty"`
+}
+
+// MusicTransitionMaxMs is the longest fade and overlap the player offers.
+const MusicTransitionMaxMs = 10000
+
+// Transitions are the fades and overlaps between music tracks: when the
+// queue goes on by itself, and when the user skips or picks a track.
+type Transitions struct {
+	Fade, Overlap, ManualFade, ManualOverlap time.Duration
+}
+
+// Transitions are the fades and overlaps chosen, within what is offered.
+func (a MusicAppearance) Transitions() Transitions {
+	clamp := func(ms int) time.Duration {
+		return time.Duration(min(max(ms, 0), MusicTransitionMaxMs)) * time.Millisecond
+	}
+	return Transitions{clamp(a.FadeMs), clamp(a.OverlapMs), clamp(a.ManualFadeMs), clamp(a.ManualOverlapMs)}
+}
+
 // Global contains preferences which currently apply to every account and
 // every window.
 type Global struct {
-	NewsReactions bool `json:"news_reactions,omitempty"`
-	NewsFollow    bool `json:"news_follow,omitempty"`
+	MusicAppearance MusicAppearance `json:"music_appearance,omitzero"`
+	NewsReactions   bool            `json:"news_reactions,omitempty"`
+	NewsFollow      bool            `json:"news_follow,omitempty"`
 	// NewsTelemetry turns the feed's interaction events on: the reports
 	// that tune an algorithmic feed and help authors promote their posts.
 	// Off: the ratings are the only feedback the feed gets.
@@ -199,6 +239,15 @@ type Global struct {
 	// VoiceSpeed is the speed voice messages, and music long enough to be
 	// a podcast, play at: 0 for their own, as 1 is.
 	VoiceSpeed float64 `json:"voice_speed,omitempty"`
+	// OnlineLyrics permits title/artist lookups when the lyrics view is open.
+	OnlineLyrics bool `json:"online_lyrics,omitempty"`
+	// MusicSpeed is the tempo of songs shorter than the podcast threshold.
+	MusicSpeed float64 `json:"music_speed,omitempty"`
+	// MusicRepeat is what music repeats: "" nothing, "all" the queue,
+	// "one" the track; MusicShuffle plays the queue in a random order. Both
+	// go on from queue to queue, as Telegram Desktop's player modes do.
+	MusicRepeat  string `json:"music_repeat,omitempty"`
+	MusicShuffle bool   `json:"music_shuffle,omitempty"`
 	// AudioVolume is how loud voice messages and music play in the client,
 	// in percent.
 	AudioVolume int `json:"audio_volume"`
@@ -867,12 +916,112 @@ func OpenPath(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := fileData{Global: defaults()}
-	if err := json.Unmarshal(b, &data); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+	data, err := parse(b, false)
+	if err != nil {
+		return nil, err
 	}
-	if data.Version != version {
-		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
+	s.global = data.Global
+	if data.Accounts != nil {
+		s.accounts = data.Accounts
+		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
+	}
+	return s, nil
+}
+
+// MemoryFrom is Memory with the settings of b over the defaults, kept in
+// memory alone: JSON of settings.json's form, whose "version" may be left
+// out, and whose "global" and "accounts" may have only what they change:
+// a setting left out has its default. A field this version does not know
+// is an error, for the demo's -demo-settings, where it is a typo.
+func MemoryFrom(b []byte) (*Store, error) {
+	data, err := parse(b, true)
+	if err != nil {
+		return nil, err
+	}
+	s := Memory()
+	s.global = data.Global
+	if data.Accounts != nil {
+		s.accounts = data.Accounts
+	}
+	return s, nil
+}
+
+// DefaultJSON is the settings out of the box in the form MemoryFrom takes,
+// with every field there is, those settings.json leaves out at their zero
+// (omitempty) too, in the order of their names: what to start a file of
+// settings from.
+func DefaultJSON() ([]byte, error) {
+	global, err := everyField(reflect.ValueOf(defaults()))
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(map[string]any{"version": version, "global": global, "accounts": map[string]any{}}, "", "  ")
+}
+
+// everyField is v as JSON would have it, with the fields of its structs
+// that omitempty leaves out: a struct as an object of all its fields, nil
+// pointers, maps and slices as null, so that the object reads back into v;
+// a value that marshals itself, and others, as json.Marshal has them.
+func everyField(v reflect.Value) (any, error) {
+	marshaler := reflect.TypeFor[json.Marshaler]()
+	switch {
+	case v.Type().Implements(marshaler) || reflect.PointerTo(v.Type()).Implements(marshaler):
+	case v.Kind() == reflect.Pointer:
+		if v.IsNil() {
+			return nil, nil
+		}
+		return everyField(v.Elem())
+	case v.Kind() == reflect.Struct:
+		fields := map[string]any{}
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if !f.IsExported() || name == "-" {
+				continue
+			}
+			value, err := everyField(v.Field(i))
+			if err != nil {
+				return nil, err
+			}
+			if f.Anonymous && name == "" {
+				// An embedded struct's fields are its owner's, as JSON has them.
+				if inner, ok := value.(map[string]any); ok {
+					for k, x := range inner {
+						fields[k] = x
+					}
+					continue
+				}
+			}
+			if name == "" {
+				name = f.Name
+			}
+			fields[name] = value
+		}
+		return fields, nil
+	case (v.Kind() == reflect.Map || v.Kind() == reflect.Slice) && v.IsNil():
+		return nil, nil
+	}
+	b, err := json.Marshal(v.Interface())
+	return json.RawMessage(b), err
+}
+
+// parse reads settings of settings.json's form over the defaults, as
+// OpenPath does; strict, as MemoryFrom does, it takes no field it does not
+// know, and no version but this one, or none.
+func parse(b []byte, strict bool) (fileData, error) {
+	data := fileData{Global: defaults()}
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
+	if err := decoder.Decode(&data); err != nil {
+		return fileData{}, fmt.Errorf("read settings: %w", err)
+	}
+	if decoder.More() {
+		return fileData{}, errors.New("read settings: more than one JSON value")
+	}
+	if data.Version != version && !(strict && data.Version == 0) {
+		return fileData{}, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
 	data.Global.Menus.migrateNavigation()
 	if !settingsAccessible(data.Global) {
@@ -882,19 +1031,14 @@ func OpenPath(path string) (*Store, error) {
 		data.Global.Menus[NavigationMenu] = menu
 	}
 	if err := validate(data.Global); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+		return fileData{}, fmt.Errorf("read settings: %w", err)
 	}
 	// Settings older than the trusted list name no site: they get the one
 	// trusted out of the box. A list emptied by hand is empty, not nil.
 	if data.Global.TrustedSites == nil {
 		data.Global.TrustedSites = []string{DefaultTrustedSite}
 	}
-	s.global = data.Global
-	if data.Accounts != nil {
-		s.accounts = data.Accounts
-		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
-	}
-	return s, nil
+	return data, nil
 }
 
 // The archive switch was shared even by accounts with pinned Visibility.
@@ -978,6 +1122,12 @@ func validate(g Global) error {
 	}
 	if g.VoiceSpeed != 0 && (g.VoiceSpeed < 0.5 || g.VoiceSpeed > 3) {
 		return errors.New("invalid voice speed")
+	}
+	if g.MusicSpeed != 0 && (g.MusicSpeed < 0.5 || g.MusicSpeed > 3) {
+		return errors.New("invalid music speed")
+	}
+	if g.MusicRepeat != "" && g.MusicRepeat != "all" && g.MusicRepeat != "one" {
+		return errors.New("invalid music repeat")
 	}
 	if g.SharedSelection != "" && g.SharedSelection != SharedSelectionCursor {
 		return errors.New("invalid shared selection")
@@ -1067,6 +1217,31 @@ func (s *Store) SetArticleZoom(percent int) error {
 
 func (s *Store) SetVoiceSpeed(value float64) error {
 	return s.change(func(g *Global) { g.VoiceSpeed = value })
+}
+
+// MusicSettings avoids cloning menus and shortcuts on every playback frame.
+func (s *Store) MusicSettings() (MusicAppearance, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.global.MusicAppearance, s.global.OnlineLyrics
+}
+
+func (s *Store) SetMusicAppearance(value MusicAppearance) error {
+	return s.change(func(g *Global) { g.MusicAppearance = value })
+}
+
+func (s *Store) SetOnlineLyrics(value bool) error {
+	return s.change(func(g *Global) { g.OnlineLyrics = value })
+}
+
+func (s *Store) SetMusicSpeed(value float64) error {
+	return s.change(func(g *Global) { g.MusicSpeed = value })
+}
+
+// SetMusicOrder keeps what music repeats ("", "all" or "one") and whether
+// it is shuffled.
+func (s *Store) SetMusicOrder(repeat string, shuffle bool) error {
+	return s.change(func(g *Global) { g.MusicRepeat, g.MusicShuffle = repeat, shuffle })
 }
 
 // SharedSelectionCursor is the SharedSelection of the files the pointer

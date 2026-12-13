@@ -84,10 +84,8 @@ func (v *mediaViewer) storyNow(m model.Message) model.Message {
 // what came of them, before anything is drawn.
 func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localization.Catalog) {
 	s := &v.share
-	if s.forward.Clicked(gtx) && v.canForward(m) {
-		_, s.picker.allowOptions = s.forwarder.(model.MessageForwarderWithOptions)
+	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
 		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)
-		s.picker.hasMedia = m.Media != nil
 		s.item, s.picking = m, true
 		s.picker.open(gtx)
 	}
@@ -146,13 +144,13 @@ func (v *mediaViewer) layoutShare(gtx layout.Context, l localization.Catalog) {
 	if !ok {
 		return
 	}
-	item, story, stories, forwarder := v.realStory(s.item), v.isStory(s.item), v.stories, s.forwarder
-	options := s.picker.options
+	if !v.isStory(s.item) {
+		s.picker.forwardTo(context.Background(), s.forwarder, c, v.invalidate)
+		return
+	}
+	item, stories := v.realStory(s.item), v.stories
 	s.picker.send(context.Background(), c, func(ctx context.Context, to int64) error {
-		if story {
-			return stories.ShareStory(ctx, item.Key.ChatID, item.Key.MessageID, to)
-		}
-		return forwardWithOptions(ctx, forwarder, item.Key.ChatID, []model.MessageID{item.Key.MessageID}, to, options)
+		return stories.ShareStory(ctx, item.Key.ChatID, item.Key.MessageID, to)
 	}, v.invalidate)
 }
 

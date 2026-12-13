@@ -688,19 +688,6 @@ func (v *viewerVideo) setSpeed(speed float64) {
 	}
 }
 
-// nextSpeed goes to the speed after the one it plays at.
-func (v *viewerVideo) nextSpeed() {
-	v.mu.Lock()
-	next := audioSpeeds[0]
-	for i, s := range audioSpeeds {
-		if s == v.speed {
-			next = audioSpeeds[(i+1)%len(audioSpeeds)]
-		}
-	}
-	v.mu.Unlock()
-	v.setSpeed(next)
-}
-
 // currentSpeed is the speed it plays at.
 func (v *viewerVideo) currentSpeed() float64 {
 	v.mu.Lock()
@@ -805,6 +792,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 		audio := a.history.audio
 		v.pauseAudio = audio.pause
 	}
+	v.useMediaControls(a.mediaControls, a.windowLocked)
 	v.video.setVolume(float64(a.preferences.Global().AudioVolume)/100, false)
 	v.video.saveVolume = func(volume float64) {
 		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {

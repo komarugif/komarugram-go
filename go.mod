@@ -68,4 +68,12 @@ require (
 replace gio-mw => ./third_party/gio-mw
 
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
-replace gioui.org => github.com/komarugif/gio v0.0.0-20261114062505-11c4ff426899
+replace gioui.org => github.com/komarugif/gio v0.0.0-20261213071056-a45211a6c0f5
+
+// Oto with outputs that let go of the system's stream when suspended:
+// third_party/oto/LOCAL_CHANGES.md.
+replace github.com/ebitengine/oto/v3 => ./third_party/oto
+
+// PulseAudio's client, its streams' end safe when the server goes away:
+// third_party/pulse/LOCAL_CHANGES.md.
+replace github.com/jfreymuth/pulse => ./third_party/pulse

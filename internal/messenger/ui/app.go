@@ -202,7 +202,15 @@ type App struct {
 	// openWindow is the host of the windows the viewer and articles open
 	// in; viewerWindows and articleWindows, their lists, which close with
 	// this window and when it locks.
-	openWindow     func(appwindow.Spec)
+	openWindow func(appwindow.Spec)
+	// music is the account's player, and the window of its music, which
+	// outlive this window when the session keeps them (Services.Music);
+	// ownMusic says this window made its own, which closes with it.
+	music    *Music
+	ownMusic bool
+	// mediaControls are the desktop's media controls: see Services.
+	mediaControls  *MediaControls
+	mediaLocked    bool
 	viewerWindows  viewerWindows
 	articleWindows articleWindows
 	settings       *settingsPage
@@ -275,6 +283,15 @@ type Services struct {
 	// PingProxy measures how long a proxy takes to answer; nil measures it
 	// for real, which a demo, that reaches nothing, does not.
 	PingProxy func(ctx context.Context, p *proxy.Proxy) (time.Duration, error)
+	// Music is the account's player, which goes on, with the window of
+	// its music, while no main window is open; the account's session keeps
+	// it, and closes it when the account stops. Without it the window has
+	// a player of its own, which stops when it closes.
+	Music *Music
+	// MediaControls are the desktop's media controls, which show and
+	// control what the account's player and the window's media viewer
+	// play; nil shows them nothing, as in tests.
+	MediaControls *MediaControls
 }
 
 // New creates the messenger UI.
@@ -337,7 +354,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		miniapp.SetBrowser(global.BrowserPath)
 		applyFonts(global.Fonts, a.emojiPacks)
 		if a.history != nil {
-			a.history.audio.setSpeed(global.VoiceSpeed)
+			a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
+			a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+			a.history.audio.setOrder(repeatOf(global.MusicRepeat), global.MusicShuffle)
+			a.history.audio.setTransitions(global.MusicAppearance.Transitions())
 			a.history.audio.setVolume(float64(global.AudioVolume)/100, false)
 		}
 		title := localization.For(global.Language).T("app.title")
@@ -787,6 +807,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.chats.openStories = func(p model.StoryPeer) { a.viewer.OpenStories(p.ID, p.Open) }
 		a.viewer = newMediaViewer(source, &a.images, w.Invalidate)
 		a.viewer.shortcuts = a.shortcutPrefs
+		a.music = services.Music
+		if a.music == nil {
+			a.music, a.ownMusic = NewMusic(nil), true
+		}
+		a.mediaControls = services.MediaControls
+		a.music.useMediaControls(a.mediaControls, a.windowLocked)
 		a.history = a.newChatPage(source, store, w)
 		downloader, _ := source.(model.Downloader)
 		a.downloads = newDownloadsPage(downloader, w.Invalidate)
@@ -853,7 +879,20 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		// One player for the window: what plays goes on in another chat,
 		// and in the comments.
-		a.history.audio.setSpeed(global.VoiceSpeed)
+		a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
+		a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+		a.history.audio.setOrder(repeatOf(global.MusicRepeat), global.MusicShuffle)
+		a.history.audio.saveOrder = func(repeat musicRepeat, shuffle bool) {
+			if err := services.Preferences.SetMusicOrder(repeatName(repeat), shuffle); err != nil {
+				log.Printf("save music order: %v", err)
+			}
+		}
+		a.history.audio.setTransitions(global.MusicAppearance.Transitions())
+		a.history.audio.saveMusicSpeed = func(speed float64) {
+			if err := services.Preferences.SetMusicSpeed(speed); err != nil {
+				log.Printf("save music speed: %v", err)
+			}
+		}
 		a.history.audio.saveSpeed = func(speed float64) {
 			if err := services.Preferences.SetVoiceSpeed(speed); err != nil {
 				log.Printf("save settings: %v", err)
@@ -875,12 +914,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		a.configureInfo(a.info, store)
 		a.configureInfo(a.profile.info, store)
+		a.music.attach(a)
 		if services.OpenWindow != nil {
 			a.openWindow = services.OpenWindow
+			a.history.openMusic = a.openMusicWindow
 			a.viewer.popout = a.openViewerWindow
 			a.history.openArticle = a.openArticleWindow
 			a.history.openSourceWindow = a.openSourceWindow
 			if a.comments != nil {
+				a.comments.openMusic = a.openMusicWindow
 				a.comments.openArticle = a.openArticleWindow
 				a.comments.openSourceWindow = a.openSourceWindow
 			}
@@ -893,6 +935,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	// One player for the window: what plays goes on in another chat, and
+	// in the comments; the account's, which goes on once it closes.
+	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
@@ -1042,6 +1087,14 @@ func (a *App) Close() {
 		a.settings.shortcuts.Close()
 	}
 	a.closeMiniApps()
+	// What plays, and the music window, go on without this window when
+	// the account's session keeps them; a player of the window's own stops.
+	if a.music != nil {
+		a.music.detach(a)
+		if a.ownMusic {
+			a.music.Close()
+		}
+	}
 	a.viewerWindows.closeAll()
 	a.articleWindows.closeAll()
 	if a.history != nil {
@@ -1244,6 +1297,11 @@ func hostTheme(mode themeMode) appwindow.Theme {
 // Update implements appwindow.Content.
 func (a *App) Update(gtx layout.Context) {
 	a.updateWindowEffects()
+	if locked := a.windowLocked != nil && a.windowLocked.Load(); locked != a.mediaLocked {
+		// The media controls show nothing of a locked account.
+		a.mediaLocked = locked
+		a.mediaControls.poke()
+	}
 	if a.windowLocked != nil && a.windowLocked.Load() &&
 		(a.security == nil || a.security.manager == nil || !a.security.manager.Enabled()) {
 		a.windowLocked.Store(false)
@@ -1285,6 +1343,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.storageOffer.Update(gtx, a.chats.toast.Show, a.catalog(), a.window.Invalidate)
 	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
+	a.takeMusicAction(gtx)
 	a.watchWalletDappRequests(gtx)
 	a.frozen.Update(gtx)
 	if id := a.requestedFolder.Swap(0); id != 0 {
@@ -2393,6 +2452,7 @@ func (a *App) SetMinimized(minimized bool) {
 		a.preferences.Global().LockOnMinimize {
 		a.windowLocked.Store(true)
 		a.window.SetTitle(a.catalog().T("app.title"))
+		a.music.CloseWindow()
 		a.viewerWindows.closeAll()
 		a.articleWindows.closeAll()
 	}
@@ -2437,6 +2497,7 @@ func (a *App) checkWindowLock(gtx layout.Context) bool {
 		if !gtx.Now.Before(deadline) {
 			a.windowLocked.Store(true)
 			a.window.SetTitle(a.catalog().T("app.title"))
+			a.music.CloseWindow()
 			a.viewerWindows.closeAll()
 			a.articleWindows.closeAll()
 			return true
@@ -2515,7 +2576,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 	p.avatarSprite = a.avatarSprite
 	// The audio of the info's sections plays in the same player as the
 	// chat's, told in the chat's bar.
-	p.renderer.audio = a.history.audio
+	p.renderer.audio, p.renderer.sharedAudio = a.history.audio, true
 	// The files of the sections are selected, forwarded and deleted as
 	// the chat's messages are, and a file goes to its message.
 	p.renderer.chats = store.Chats

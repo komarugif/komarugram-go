@@ -84,8 +84,8 @@ func audioHarnessPage(t *testing.T) (*chatPage, func(i int) *silentPlayback, fun
 	t.Cleanup(p.Close)
 	var played []*silentPlayback
 	var mu sync.Mutex
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
-		s := &silentPlayback{src: src, playing: true}
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		s := &silentPlayback{src: src}
 		mu.Lock()
 		played = append(played, s)
 		mu.Unlock()
@@ -203,10 +203,10 @@ func TestSongCoverIsShadedUnderAWhiteIcon(t *testing.T) {
 func TestAudioButtonCancelsOpening(t *testing.T) {
 	p, _, find := audioHarnessPage(t)
 	m := find("demo/voice")
-	play := p.audio.play
+	play := p.audio.prepare
 	opened := make(chan struct{})
 	t.Cleanup(func() { close(opened) })
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
 		<-opened
 		return play(src)
 	}
@@ -445,8 +445,8 @@ func TestMusicPlaysAsItDownloads(t *testing.T) {
 	s := &streamingStore{ConversationStore: store, data: data, ready: 128 << 10, release: make(chan struct{})}
 	p := newChatPage(s, func() {})
 	t.Cleanup(p.Close)
-	p.audio.play = func(src audio.Source) (audioPlayback, error) {
-		return &silentPlayback{src: src, playing: true}, nil
+	p.audio.prepare = func(src audio.Source) (audioPlayback, error) {
+		return &silentPlayback{src: src}, nil
 	}
 	p.audio.toggle(p, music, -1)
 	waitAudio(t, "it did not start before the file was there", func() bool { return p.audio.state(music).playing })

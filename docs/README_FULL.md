@@ -43,7 +43,7 @@ Two applications built on the same base:
 | `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
-| `pkg/audio`                 | Sound output through oto: PulseAudio/PipeWire or ALSA, WASAPI; suspended while idle; resampling to 48 kHz |
+| `pkg/audio`                 | Sound output through oto (`third_party/oto`): PulseAudio/PipeWire or ALSA, WASAPI; let go of 500 ms after the last sound; resampling to 48 kHz |
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
@@ -75,6 +75,8 @@ go run ./cmd/messenger                     # sign in by phone number; the sessio
 go run ./cmd/messenger -demo               # demo data, no account
 go run ./cmd/messenger -demo-signin        # demo data, after the sign-in that comes before an account (code 12345, cloud password demo)
 go run ./cmd/messenger -demo -demo-open album -demo-quiet   # demo data, opened at the album, without the emoji pack offer
+go run ./cmd/messenger -demo -demo-settings demo.json       # demo data, with the settings demo.json changes over the defaults (kept in memory)
+go run ./cmd/messenger -demo-settings-defaults > demo.json  # every setting at its default, the form -demo-settings takes
 go run ./cmd/messenger -demo-chats 50000   # try the UI with a huge chat list
 go run ./cmd/messenger -tdata pkg/tdata/assets/tdata.zip          # import and open a real account
 go run ./cmd/messenger -tdata assets                              # import every tdata zip and open one window per account
@@ -287,7 +289,9 @@ account window leaves the account running in the background, so updates keep
 arriving, and gives the window's memory back to the system, the GPU driver's
 included; the icon, or starting the
 messenger again, brings the windows back, and its menu quits. Without a tray,
-closing the last window quits as before. `-demo` (or
+closing the last window quits as before. What plays, music or a video in the
+viewer, shows in the desktop's media controls on Linux, which control it
+([MPRIS](MPRIS.md)). `-demo` (or
 `-demo-chats`) runs on demo data with no account; its settings are kept in
 memory only, and it never reads or changes the saved settings, accounts or
 local-data protection. `-demo-signin` first goes through what comes before an
@@ -1064,6 +1068,45 @@ bug, a failed test or a wrong first guess at least once.
   frames of the sets shown in its dialog, not those of the picker, which is
   the same in every chat. Decoders left off screen ask for the frames that
   stop them: once a view closed, nothing else may draw for a while.
+
+**Sound**
+
+- *The desktop sees a stream that plays silence as one playing.* Plasma's
+  task manager showed its loudspeaker over KomaruGram's window for as long
+  as the client ran after its first sound, where browsers' and Telegram
+  Desktop's went away. It shows it while any PulseAudio or PipeWire stream
+  (a sink input) of the window's process, matched by
+  `application.process.id`, is not corked: plasma-desktop's
+  `applets/taskmanager/qml/Task.qml` has `playingAudio` true when
+  `audioStreams.some(item => !item.corked)`, and `AudioStream.qml` fades
+  the icon out a double-click's interval after that turns false. A stream
+  that plays nothing, or silence, still counts. oto's `Suspend`, which
+  `pkg/audio` called as soon as nothing played, only stopped feeding the
+  stream: `pactl list sink-inputs` showed it `Corked: no` for good. oto has
+  no way to cork or close its stream, and makes one context a process, so
+  `third_party/oto` deletes the stream on Suspend and makes a new one on
+  Resume, and stops the client on WASAPI (`third_party/oto/LOCAL_CHANGES.md`).
+  Corking it does not do: `jfreymuth/pulse`'s stream drops the server's
+  requests while paused and blocks its dispatch on the `Started` of an
+  uncork, and resuming it with `Stop` and `Start` over-asked, so that
+  after a few pauses tracks played as if fast (`LOCAL_CHANGES.md` has the
+  three ways it broke). Closing and starting streams that often met
+  `jfreymuth/pulse`'s windows when the server goes away (a panic in
+  `Close`, a `Start` that never returned), which its copy in
+  `third_party/pulse` mends (`third_party/pulse/LOCAL_CHANGES.md`).
+  `pkg/audio` suspends the output 500 ms after the last sound stopped
+  (`idleRelease`, `pkg/audio/output.go`), as Telegram Desktop closes its
+  OpenAL device after 500 ms of silence (`kDetachDeviceTimeout`,
+  `media/audio/media_audio_track.cpp`): soon for the desktop, and long
+  enough that the next track, the next voice message or a seek does not
+  close and open the stream. Resuming waits for the server to play the
+  stream, about its latency, so a goroutine of `pkg/audio`'s does it, and
+  the window never waits for it; nothing of the sound is lost meanwhile, as
+  the output takes nothing of the players while suspended. ALSA, the
+  fallback when no sound server answers, still only stops feeding the
+  device; macOS paused its AudioQueue already. `TestOutputLetsGoOfTheStreamWhenIdle`
+  asks `pactl` for the test's own stream, and `TestOutputKeepsItsRateOverIdles`
+  that the sound plays at its rate after many idles.
 
 **SQLite**
 

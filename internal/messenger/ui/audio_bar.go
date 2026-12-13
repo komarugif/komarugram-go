@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -29,7 +31,7 @@ import (
 // header and over its pinned bar, where Telegram Desktop has its own.
 const audioBarHeight = unit.Dp(48)
 
-// speedMinLength is the shortest music whose speed changes, as in Telegram
+// speedMinLength is the shortest music using the voice tempo, as in Telegram
 // Desktop (kMinLengthForChangeablePlaybackSpeed): a voice message's always
 // does, a song's does not, a podcast's does.
 const speedMinLength = 20 * time.Minute
@@ -37,7 +39,7 @@ const speedMinLength = 20 * time.Minute
 // audioSpeeds are the speeds the bar's button goes through.
 var audioSpeeds = []float64{1, 1.5, 2}
 
-// speedChanges reports whether m plays at the speed chosen.
+// speedChanges reports whether the mini-player offers the voice/podcast tempo.
 func speedChanges(m model.Message) bool {
 	return listenable(m) || m.Media != nil && m.Media.Duration >= speedMinLength
 }
@@ -65,13 +67,10 @@ func (v *audioPlayer) current() (model.Message, audioState, float64, bool) {
 		return model.Message{}, audioState{}, 1, false
 	}
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	m := v.msg
-	speed := v.speed
-	v.mu.Unlock()
-	if speed == 0 {
-		speed = 1
-	}
-	state := v.state(m)
+	speed := v.tempoLocked()
+	state := v.stateLocked(m)
 	return m, state, speed, state.active
 }
 
@@ -79,21 +78,34 @@ func (v *audioPlayer) current() (model.Message, audioState, float64, bool) {
 func (v *audioPlayer) shownIn() int64 {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.music != nil && v.music.added[v.key].Media != nil {
+		return v.key.ChatID
+	}
 	return v.list
 }
 
-// setSpeed chooses the speed of what changes its speed, 0 standing for 1,
-// without keeping the choice: it comes from what was kept.
-func (v *audioPlayer) setSpeed(speed float64) {
-	if speed == 0 {
-		speed = 1
+func (v *audioPlayer) tempoLocked() float64 {
+	speed := v.speed
+	if v.msg.Kind == model.MessageMusic && !speedChanges(v.msg) {
+		speed = v.musicSpeed
 	}
+	if speed == 0 {
+		return 1
+	}
+	return speed
+}
+
+func (v *audioPlayer) setSpeeds(voice, music float64) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.speed = speed
-	if v.stretch != nil && speedChanges(v.msg) {
-		v.stretch.SetTempo(speed)
+	if v.speed == voice && v.musicSpeed == music {
+		return
 	}
+	v.speed, v.musicSpeed = voice, music
+	if v.stretch != nil {
+		v.stretch.SetTempo(v.tempoLocked())
+	}
+	v.notifyMusicWindowLocked()
 }
 
 // nextSpeed goes to the speed after the one chosen, and keeps the choice.
@@ -105,9 +117,13 @@ func (v *audioPlayer) nextSpeed() {
 			next = audioSpeeds[(i+1)%len(audioSpeeds)]
 		}
 	}
+	v.speed = next
+	if v.stretch != nil {
+		v.stretch.SetTempo(v.tempoLocked())
+	}
+	v.notifyMusicWindowLocked()
 	save := v.saveSpeed
 	v.mu.Unlock()
-	v.setSpeed(next)
 	if save != nil {
 		save(next)
 	}
@@ -125,8 +141,9 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 		}
 		// Asking whether it plays is what notices that it ended.
 		if !playback.Playing() && playback.Ended() {
-			v.advance(m)
-			return
+			v.advance(m, playback)
+		} else {
+			v.overlapDue(m, playback)
 		}
 	}
 }
@@ -134,10 +151,14 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 // advance plays the voice message, or the music, that follows m where it
 // is shown, as Telegram Desktop goes on through a chat's voice messages
 // and through its music; after the last one the player has nothing.
-func (v *audioPlayer) advance(m model.Message) {
+func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 	v.mu.Lock()
-	if v.key != m.Key {
+	if v.key != m.Key || v.playback != playback || playback.Playing() || !playback.Ended() {
 		v.mu.Unlock()
+		return
+	}
+	if v.music != nil {
+		v.musicStepLocked(1, true)
 		return
 	}
 	page, list, queue := v.page, v.list, v.queue
@@ -149,15 +170,16 @@ func (v *audioPlayer) advance(m model.Message) {
 		messages = page.audioMessages(list)
 	}
 	if next, ok := nextAudio(messages, m); ok {
-		v.toggleIn(page, list, next, -1)
+		v.start(page, list, next, nil, -1, m.Key)
 	} else {
 		v.mu.Lock()
 		if v.key == m.Key {
 			v.stopLocked()
+			v.notifyMusicWindowLocked()
 		}
 		v.mu.Unlock()
 	}
-	page.invalidate()
+	v.redraw(page)
 }
 
 // nextAudio is the message after m among messages that is of m's kind,
@@ -194,11 +216,17 @@ func neighborAudio(messages []model.Message, m model.Message, delta int) (model.
 
 // skip plays the voice message, or the music, before what plays or after
 // it, where it is shown, as the bar's buttons ask.
-func (v *audioPlayer) skip(delta int) {
+func (v *audioPlayer) skip(delta int) { v.skipFrom(model.MessageKey{}, delta) }
+
+func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 	v.mu.Lock()
+	if v.music != nil && (key == (model.MessageKey{}) || key == v.key) {
+		v.musicStepLocked(delta, false)
+		return
+	}
 	m, page, list, queue := v.msg, v.page, v.list, v.queue
 	v.mu.Unlock()
-	if page == nil {
+	if page == nil || key != (model.MessageKey{}) && key != m.Key {
 		return
 	}
 	messages := queue
@@ -206,18 +234,25 @@ func (v *audioPlayer) skip(delta int) {
 		messages = page.audioMessages(list)
 	}
 	if to, ok := neighborAudio(messages, m, delta); ok {
-		v.toggleIn(page, list, to, -1)
+		v.start(page, list, to, nil, -1, m.Key)
 	}
 }
 
 // around reports whether something precedes what plays and whether
 // something follows it, for the bar's buttons. The history is looked
 // through again only when it changed.
-func (v *audioPlayer) around() (before, after bool) {
+func (v *audioPlayer) around() (before, after bool) { return v.neighbors(true) }
+
+// Only the owner window can refresh a list supplied by its widgets.
+func (v *audioPlayer) neighbors(refresh bool) (before, after bool) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.page == nil {
 		return false, false
+	}
+	if v.music != nil {
+		v.refreshMusicLocked(refresh)
+		return v.music.canStep(v.key, -1), v.music.canStep(v.key, 1)
 	}
 	var messages []model.Message
 	if source, ok := v.page.source.(interface {
@@ -231,8 +266,10 @@ func (v *audioPlayer) around() (before, after bool) {
 	} else if v.page.audioList != nil {
 		// The page's list while it has what plays, as it grows; the one
 		// kept once it has gone, as when its dialog closed.
-		if fresh := v.page.audioList(); queued(fresh, v.key) {
-			v.queue = fresh
+		if refresh {
+			if fresh := v.page.audioList(); queued(fresh, v.key) && !slices.EqualFunc(fresh, v.queue, func(a, b model.Message) bool { return a.Key == b.Key && a.Media == b.Media && a.Deleted == b.Deleted }) {
+				v.queue = slices.Clone(fresh)
+			}
 		}
 		messages = v.queue
 	} else {
@@ -267,12 +304,18 @@ func (v *audioPlayer) setVolume(volume float64, keep bool) {
 		// not leave the lock held for every frame after.
 		v.mu.Lock()
 		defer v.mu.Unlock()
+		if v.volume != volume && v.msg.Kind == model.MessageMusic {
+			defer v.notifyMusicWindowLocked()
+		}
 		v.volume = volume
 		if volume > 0 {
 			v.unmuted = volume
 		}
 		if v.playback != nil {
 			v.playback.SetVolume(volume)
+		}
+		for _, t := range v.fading {
+			t.playback.SetVolume(volume)
 		}
 		return v.saveVolume
 	}()
@@ -298,17 +341,28 @@ func (v *audioPlayer) toggleMute() {
 // is, the speed of what changes its speed, the volume, and a button that
 // ends it. A click on it goes to the message, in the chat it is in.
 type audioBar struct {
-	height heightTransition
+	palette musicPalette
+	cover   audioRow
+	height  heightTransition
 	// shown is what the bar told last: while it closes, it is drawn as it
 	// was, and takes no input.
-	shown                *audioShown
-	bar                  surface
-	previous, play, next *button.Button
-	speed, volume, close *button.Button
+	shown                      *audioShown
+	bar                        surface
+	previous, play, next       *button.Button
+	speed, volume, open, close *button.Button
+	// shuffle and repeat choose the order music plays in, for music only,
+	// as Telegram Desktop's bar has its order and repeat toggles.
+	shuffle, repeat *button.Button
 	// slider is the volume slider under the volume button, shown while the
 	// pointer is over the button or over it, and a little longer, as
 	// Telegram Desktop's is.
 	slider volumeSlider
+	// tips shows the tooltips of its buttons, below the bar, and tags tells
+	// them apart.
+	tips tooltips
+	tags struct {
+		previous, play, next, speed, volume, open, close, shuffle, repeat widget.Clickable
+	}
 }
 
 // audioShown is what the bar of what plays tells: the message, what the
@@ -319,6 +373,8 @@ type audioShown struct {
 	state         audioState
 	speed, volume float64
 	before, after bool
+	repeat        musicRepeat
+	shuffle       bool
 }
 
 // volumeSlider is the vertical slider of the player's volume.
@@ -404,6 +460,10 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 		return
 	}
 	m, _, _, _ := p.audio.current()
+	if b.open.Clicked(gtx) && m.Kind == model.MessageMusic && p.openMusic != nil {
+		p.openMusic()
+		return
+	}
 	before, after := p.audio.around()
 	switch {
 	case b.previous.Clicked(gtx) && before:
@@ -415,6 +475,12 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 	}
 	if b.speed.Clicked(gtx) {
 		p.audio.nextSpeed()
+	}
+	if b.shuffle.Clicked(gtx) && m.Kind == model.MessageMusic {
+		p.audio.toggleShuffle()
+	}
+	if b.repeat.Clicked(gtx) && m.Kind == model.MessageMusic {
+		p.audio.cycleRepeat()
 	}
 	if b.volume.Clicked(gtx) {
 		p.audio.toggleMute()
@@ -477,6 +543,21 @@ func audioTitle(m model.Message, now time.Time, l localization.Catalog) (string,
 		return name, strings.ReplaceAll(l.T("audio.yesterday"), "{time}", clock)
 	}
 	return name, strings.NewReplacer("{date}", m.Date.Format("02.01.2006"), "{time}", clock).Replace(l.T("audio.date"))
+}
+
+// audioBarTitleRoom is the room the bar's title keeps: narrower, the bar
+// leaves out the buttons of the order music plays in.
+const audioBarTitleRoom = 160
+
+// modeColors draws b, a toggle of the order music plays in, in the primary
+// color while on, as the bar's other buttons are, and muted while off, as
+// Telegram Desktop's disabled repeat icon is.
+func modeColors(gtx layout.Context, b *button.Button, on bool) {
+	if on {
+		b.ClearColorScheme()
+		return
+	}
+	b.WithColorScheme(&button.AlternativeColorScheme{EnabledIconColor: scheme(gtx).Outline})
 }
 
 // speedText is a speed as its button tells it: 1×, 1.5×.
@@ -592,7 +673,8 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	b := &p.audioBar
 	if b.play == nil {
 		b.previous, b.play, b.next = button.Text(), button.Text(), button.Text()
-		b.speed, b.volume, b.close = button.Text(), button.Text(), button.Text()
+		b.speed, b.volume, b.open, b.close = button.Text(), button.Text(), button.Text(), button.Text()
+		b.shuffle, b.repeat = button.Text(), button.Text()
 	}
 	if p.audioBarLive() {
 		p.audioBarInput(gtx, away)
@@ -602,7 +684,8 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	if live {
 		m, state, speed, _ := p.audio.current()
 		before, after := p.audio.around()
-		b.shown = &audioShown{m: m, state: state, speed: speed, volume: p.audio.loudness(), before: before, after: after}
+		repeat, shuffle := p.audio.order()
+		b.shown = &audioShown{m: m, state: state, speed: speed, volume: p.audio.loudness(), before: before, after: after, repeat: repeat, shuffle: shuffle}
 	}
 	height := p.audioBarSize(gtx)
 	if b.shown == nil {
@@ -618,69 +701,119 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
 	}
 
+	if m.Kind == model.MessageMusic && !p.audio.plainBar.Load() && live {
+		defer b.palette.apply(gtx, b.cover.songCover(p.media, m, image.Pt(64, 64)))()
+	} else {
+		b.palette = musicPalette{}
+		b.cover = audioRow{}
+	}
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(audioBarHeight))
+	page := gtx.Constraints.Max
 	barClip := clip.Rect(image.Rect(0, 0, size.X, height)).Push(gtx.Ops)
+	// The tooltips follow the pointer over the bar; they are drawn below
+	// it, over the page, at the end.
+	tipsGtx := gtx
+	tipsGtx.Constraints.Max = image.Pt(size.X, height)
+	tipArea := b.tips.begin(tipsGtx)
 	fillRect(gtx, sc.Surface.Color, size)
 	gtx.Constraints = layout.Exact(size)
 	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: size}
 	})
 	square := gtx.Dp(48)
-	// iconButton draws one of the bar's buttons in a square at x.
-	iconButton := func(gtx layout.Context, x int, w layout.Widget) {
+	// iconButton draws one of the bar's buttons in a square at x, with its
+	// tooltip.
+	iconButton := func(gtx layout.Context, x int, b *button.Button, tag *widget.Clickable, name string, icon wdk.IconWidget) {
 		offset(gtx, image.Pt(x, (size.Y-square)/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(square, square))
+			if !gtx.Enabled() {
+				// Disabled, it still takes the pointer from the bar under
+				// it, as Telegram Desktop's does: the bar neither lights
+				// up under it nor goes to the message on a press there.
+				area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+				event.Op(gtx.Ops, tag)
+				area.Pop()
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
-				return w(gtx)
+				return withTooltip(gtx, &p.audioBar.tips, tag, name, func(gtx layout.Context) layout.Dimensions {
+					return b.LayoutIconOnly(gtx, name, icon)
+				})
 			})
 		})
 	}
 	left := gtx.Dp(4)
 	// The buttons of the tracks are there when there is another track, as
-	// in Telegram Desktop; the one with nothing to go to is disabled.
-	if before || after {
-		btnGtx := gtx
-		if !before {
-			btnGtx = gtx.Disabled()
+	// in Telegram Desktop; the one with nothing to go to is disabled, and
+	// looks it: gio-mw's button greys and takes no pointer, hover or
+	// ripple only when it is told, not by a disabled context.
+	trackButton := func(b *button.Button, enabled bool) layout.Context {
+		if enabled {
+			b.Enable()
+			return gtx
 		}
-		iconButton(btnGtx, left, func(gtx layout.Context) layout.Dimensions {
-			return b.previous.LayoutIconOnly(gtx, l.T("audio.previous"), iconSkipPrevious)
-		})
+		b.Disable()
+		return gtx.Disabled()
+	}
+	if before || after {
+		iconButton(trackButton(b.previous, before), left, b.previous, &b.tags.previous, l.T("audio.previous"), iconSkipPrevious)
 		left += square
 	}
-	iconButton(gtx, left, func(gtx layout.Context) layout.Dimensions {
-		if state.playing {
-			return b.play.LayoutIconOnly(gtx, l.T("audio.pause"), iconPauseFile)
-		}
-		return b.play.LayoutIconOnly(gtx, l.T("audio.play"), iconPlayFile)
-	})
+	if state.playing {
+		iconButton(gtx, left, b.play, &b.tags.play, l.T("audio.pause"), iconPauseFile)
+	} else {
+		iconButton(gtx, left, b.play, &b.tags.play, l.T("audio.play"), iconPlayFile)
+	}
 	left += square
 	if before || after {
-		btnGtx := gtx
-		if !after {
-			btnGtx = gtx.Disabled()
-		}
-		iconButton(btnGtx, left, func(gtx layout.Context) layout.Dimensions {
-			return b.next.LayoutIconOnly(gtx, l.T("audio.next"), iconSkipNext)
-		})
+		iconButton(trackButton(b.next, after), left, b.next, &b.tags.next, l.T("audio.next"), iconSkipNext)
 		left += square
 	}
 	right := size.X - gtx.Dp(4) - square
-	iconButton(gtx, right, func(gtx layout.Context) layout.Dimensions {
-		return b.close.LayoutIconOnly(gtx, l.T("audio.close"), iconClear)
-	})
+	iconButton(gtx, right, b.close, &b.tags.close, l.T("audio.close"), iconClear)
 	right -= square
+	if m.Kind == model.MessageMusic && p.openMusic != nil {
+		iconButton(gtx, right, b.open, &b.tags.open, l.T("audio.open_window"), iconOpenInNew)
+		right -= square
+	}
 	volumeX := right
 	// The wheel over the volume button goes to an area around the button,
 	// which takes the clicks: an area beside it would get nothing.
 	wheelArea := clip.Rect{Min: image.Pt(volumeX, 0), Max: image.Pt(volumeX+square, size.Y)}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &b.slider.wheel)
-	iconButton(gtx, volumeX, func(gtx layout.Context) layout.Dimensions {
-		return b.volume.LayoutIconOnly(gtx, l.T("audio.volume"), volumeIcon(volume))
-	})
+	// The button mutes and unmutes, and says which.
+	volumeTip := l.T("viewer.tip_mute")
+	if volume == 0 {
+		volumeTip = l.T("viewer.tip_unmute")
+	}
+	iconButton(gtx, volumeX, b.volume, &b.tags.volume, volumeTip, volumeIcon(volume))
 	wheelArea.Pop()
+	// Shuffle and repeat, left of the volume as in Telegram Desktop, while
+	// the title keeps room enough beside them.
+	room := right - 2*square - left
+	if speedChanges(m) {
+		room -= gtx.Dp(56)
+	}
+	if m.Kind == model.MessageMusic && room >= gtx.Dp(audioBarTitleRoom) {
+		repeatIcon, repeatTip := iconRepeat, l.T("audio.repeat_off")
+		switch b.shown.repeat {
+		case repeatAll:
+			repeatTip = l.T("audio.repeat_all")
+		case repeatOne:
+			repeatIcon, repeatTip = iconRepeatOne, l.T("audio.repeat_one")
+		}
+		shuffleTip := l.T("audio.shuffle_off")
+		if b.shown.shuffle {
+			shuffleTip = l.T("audio.shuffle_on")
+		}
+		right -= square
+		modeColors(gtx, b.repeat, b.shown.repeat != repeatOff)
+		iconButton(gtx, right, b.repeat, &b.tags.repeat, repeatTip, repeatIcon)
+		right -= square
+		modeColors(gtx, b.shuffle, b.shown.shuffle)
+		iconButton(gtx, right, b.shuffle, &b.tags.shuffle, shuffleTip, iconShuffle)
+	}
 	if speedChanges(m) {
 		width := gtx.Dp(56)
 		right -= width
@@ -688,7 +821,9 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 			gtx.Constraints = layout.Exact(image.Pt(width, size.Y))
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
-				return b.speed.Layout(gtx, speedText(speed))
+				return withTooltip(gtx, &b.tips, &b.tags.speed, l.T("player.speed"), func(gtx layout.Context) layout.Dimensions {
+					return b.speed.Layout(gtx, speedText(speed))
+				})
 			})
 		})
 	}
@@ -718,7 +853,12 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 		fillRect(gtx, sc.Primary.Color, image.Pt(int(state.progress*float32(size.X)), line))
 		return layout.Dimensions{}
 	})
+	tipArea.Pop()
 	barClip.Pop()
+	defer func() {
+		b.tips.size = page
+		b.tips.layout(gtx)
+	}()
 	if live && b.slider.visible(gtx, b.volume.Hovered(gtx)) {
 		panel := volumePanel(gtx)
 		// Under its button, touching the bar, so that the pointer gets

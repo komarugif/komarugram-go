@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"slices"
 	"time"
 
 	"gio-mw/token"
@@ -21,7 +22,8 @@ import (
 )
 
 // forwardPicker is the dialog that picks the chat to forward to: what the
-// history forwards, and what the media viewer shows. Who opens it sends.
+// history forwards, what the media viewer shows, and the song the music
+// player plays. Who opens it sends, with prepare and forwardTo.
 type forwardPicker struct {
 	shareURL     string
 	folders      func() []model.Folder
@@ -98,6 +100,61 @@ func (f *forwardPicker) open(gtx layout.Context) {
 	f.modal.field = &f.search
 	f.modal.Open()
 	gtx.Execute(op.InvalidateCmd{})
+}
+
+// prepare sets parts, messages of chat from, as what the picker forwards
+// through source, the account's store: the songs of a profile's playlist
+// among them are sent anew, the others forwarded. It reports whether
+// there is anything to forward; open opens the picker then. It takes no
+// selection: the history sets selection and omitAlbumCaptions after it.
+func (f *forwardPicker) prepare(source any, from int64, parts []model.Message) bool {
+	f.from, f.ids, f.songs = from, f.ids[:0], nil
+	f.selection, f.omitAlbumCaptions, f.hasMedia = false, nil, false
+	for _, m := range parts {
+		f.hasMedia = f.hasMedia || m.Media != nil
+		if m.Playlist {
+			f.songs = append(f.songs, m)
+		} else {
+			f.ids = append(f.ids, m.Key.MessageID)
+		}
+	}
+	_, f.allowOptions = source.(model.MessageForwarderWithOptions)
+	f.allowOptions = f.allowOptions && len(f.songs) == 0
+	return len(f.ids) > 0 || len(f.songs) > 0
+}
+
+// forwardTo sends what prepare set to target through source, in the
+// background, as send does: the songs of a playlist, which are in no chat,
+// as files of their own, as Telegram Desktop sends a saved music item
+// (SendExistingDocument), and the messages forwarded with the options
+// picked. It does nothing when source can do neither.
+func (f *forwardPicker) forwardTo(ctx context.Context, source any, target model.Chat, invalidate func()) {
+	if songs := slices.Clone(f.songs); len(songs) > 0 {
+		composer, ok := source.(model.ComposerStore)
+		if !ok {
+			return
+		}
+		f.send(ctx, target, func(ctx context.Context, to int64) error {
+			for _, song := range songs {
+				item := &model.PickerItem{ID: song.Media.ID, Media: song}
+				if err := composer.Send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}, invalidate)
+		return
+	}
+	forwarder, ok := source.(model.MessageForwarder)
+	if !ok {
+		return
+	}
+	from, ids := f.from, slices.Clone(f.ids)
+	options := f.options
+	options.DropAlbumCaptions = f.omitAlbumCaptions
+	f.send(ctx, target, func(ctx context.Context, to int64) error {
+		return forwardWithOptions(ctx, forwarder, from, ids, to, options)
+	}, invalidate)
 }
 
 // Telegram removes attribution when it strips captions. If this applies

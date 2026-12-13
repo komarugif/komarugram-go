@@ -4,8 +4,10 @@
 // or PipeWire, else ALSA, on Linux, and WASAPI on Windows, all without cgo;
 // on Haiku, the Media Kit, with a patch of oto (docs/PLATFORMS.md).
 //
-// The output is opened once, the first time something plays, and suspended
-// while nothing does, so that an idle client keeps no audio stream running.
+// The output is opened once, the first time something plays, and let go of
+// half a second after nothing does: the stream is deleted then (stopped, on
+// Windows and macOS), so that the desktop sees an idle client play no sound
+// (output.go).
 package audio
 
 import (
@@ -35,11 +37,8 @@ var (
 	outputOnce sync.Once
 	output     *oto.Context
 	outputErr  error
-
-	// playing counts the playbacks not paused; the output is suspended
-	// when there are none.
-	playingMu sync.Mutex
-	playing   int
+	// outputKeeper holds the output while playbacks play.
+	outputKeeper *keeper
 )
 
 // open opens the system's output, once.
@@ -63,25 +62,14 @@ func open() (*oto.Context, error) {
 		}
 		output = ctx
 		_ = output.Suspend()
+		outputKeeper = newKeeper(output, realTimer)
 	})
 	return output, outputErr
 }
 
-// hold counts a playback that starts or stops playing, and resumes or
-// suspends the output.
-func hold(delta int) {
-	playingMu.Lock()
-	defer playingMu.Unlock()
-	playing += delta
-	if output == nil {
-		return
-	}
-	if playing == 1 && delta > 0 {
-		_ = output.Resume()
-	} else if playing == 0 {
-		_ = output.Suspend()
-	}
-}
+// hold counts a playback that starts or stops playing, for the output to be
+// held while any plays. A playback is made only once the output is open.
+func hold(delta int) { outputKeeper.hold(delta) }
 
 // Playback is a Source playing on the output.
 type Playback struct {
@@ -94,15 +82,21 @@ type Playback struct {
 
 // Play starts playing src from where it is.
 func Play(src Source) (*Playback, error) {
+	p, err := Prepare(src)
+	if err == nil {
+		p.Resume()
+	}
+	return p, err
+}
+
+// Prepare opens src with playback paused until Resume.
+func Prepare(src Source) (*Playback, error) {
 	ctx, err := open()
 	if err != nil {
 		return nil, err
 	}
 	s := newStereo(src)
-	p := &Playback{player: ctx.NewPlayer(s), src: s}
-	hold(1)
-	p.player.Play()
-	return p, nil
+	return &Playback{player: ctx.NewPlayer(s), src: s, paused: true}, nil
 }
 
 // sync notices the sound ended: it is paused then, and holds the output no
@@ -192,12 +186,14 @@ func (p *Playback) Close() {
 	if p.closed {
 		return
 	}
+	// Oto's Close is a no-op. Remove the track from the mixer before
+	// another playback resumes the shared output.
+	p.player.PauseAndStopReading()
 	if !p.paused {
 		hold(-1)
 	}
 	p.closed = true
 	p.src.pump.close()
-	_ = p.player.Close()
 }
 
 // stereo turns a Source, read ahead by a pump, into the 16-bit stereo bytes

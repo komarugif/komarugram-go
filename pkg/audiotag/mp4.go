@@ -47,6 +47,10 @@ func readMP4(r io.ReaderAt, size int64) Info {
 				info.Title = strings.ToValidUTF8(string(value), "�")
 			case "\xa9ART":
 				info.Performer = strings.ToValidUTF8(string(value), "�")
+			case "\xa9lyr":
+				if len(value) <= 128<<10 {
+					info.Lyrics = strings.ToValidUTF8(string(value), "�")
+				}
 			case "covr":
 				if info.Cover == nil && len(value) > 0 {
 					info.Cover = value

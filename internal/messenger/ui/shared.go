@@ -122,14 +122,15 @@ type chatInfo struct {
 	// music is the card of the profile's song, which opens the playlist;
 	// musicCover keeps its cover. musicResults are what the changes of the
 	// account's playlist brought, and songs the drag that reorders it.
-	music        settingsItem
-	musicCover   audioRow
-	musicResults chan musicResult
-	songs        reorderRows
-	songHeight   int
-	chips        map[string]*folderChip
-	plainNames   map[string]*widget.Clickable
-	collectible  *collectibleDialog
+	music       settingsItem
+	musicCover  audioRow
+	musicWrites profileMusicWrites
+	songKeys    map[profileSongID]model.MessageID
+	songs       reorderRows
+	songHeight  int
+	chips       map[string]*folderChip
+	plainNames  map[string]*widget.Clickable
+	collectible *collectibleDialog
 	// links is the edit of the usernames' chips: the order of the links,
 	// which of them are active, for a channel the account may edit.
 	links linksEditor
@@ -211,13 +212,19 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	p.links.manager, _ = source.(model.ChatUsernameManager)
 	p.chips = map[string]*folderChip{}
 	p.plainNames = map[string]*widget.Clickable{}
-	p.musicResults = make(chan musicResult, 4)
+
 	p.qr.copy = button.Filled()
 	p.renderer = newChatPage(source, invalidate)
 	p.renderer.media.Close()
 	p.renderer.media = chatmedia.NewShared(source, invalidate)
 	p.renderer.images = images
 	p.renderer.rows = map[model.MessageID]*messageRow{}
+	p.renderer.audioListOrigin = func() musicListOrigin {
+		if !p.visible || p.loading && p.messages == nil {
+			return musicListOrigin{}
+		}
+		return musicListOrigin{chat: p.chat.ID, section: p.section, own: p.ownPlaylist() && p.chat.ID == p.own.me.ID}
+	}
 	p.renderer.audioList = func() []model.Message { return p.messages }
 	p.linkRows = map[model.MessageKey]*sharedLinkRow{}
 	p.giftRows = map[model.MessageKey]*giftRow{}
@@ -430,6 +437,9 @@ func (p *chatInfo) drain() {
 			seen[m.Key] = true
 		}
 		for _, m := range r.page.Messages {
+			if p.ownPlaylist() && m.Playlist && m.Media != nil {
+				m.Key.MessageID = p.profileSongKey(m)
+			}
 			if !seen[m.Key] {
 				p.messages = append(p.messages, m)
 				seen[m.Key] = true

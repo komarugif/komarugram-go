@@ -225,30 +225,13 @@ func (p *chatPage) openForwardParts(gtx layout.Context, parts []model.Message, s
 
 func (p *chatPage) openForwardFrom(gtx layout.Context, from int64, parts []model.Message, selection bool) {
 	f := &p.forwarding
-	if f.busy {
+	if f.busy || !f.prepare(p.source, from, parts) {
 		return
 	}
-	f.ids, f.songs = f.ids[:0], nil
-	f.hasMedia = false
-	f.omitAlbumCaptions = nil
+	f.selection = selection
 	if selection {
 		f.omitAlbumCaptions = p.selectedAlbumCaptions()
 	}
-	_, f.allowOptions = p.source.(model.MessageForwarderWithOptions)
-	for _, m := range parts {
-		f.hasMedia = f.hasMedia || m.Media != nil
-		if m.Playlist {
-			f.songs = append(f.songs, m)
-		} else {
-			f.ids = append(f.ids, m.Key.MessageID)
-		}
-	}
-	f.selection = selection
-	if len(f.ids) == 0 && len(f.songs) == 0 {
-		return
-	}
-	f.from = from
-	f.allowOptions = f.allowOptions && len(f.songs) == 0
 	f.open(gtx)
 }
 
@@ -274,37 +257,11 @@ func (p *chatPage) updateForward(l localization.Catalog) {
 }
 
 func (p *chatPage) forward(target model.Chat) {
-	f := &p.forwarding
 	ctx := context.Background()
 	if p.composer != nil {
 		ctx = p.composer.ctx
 	}
-	if songs := slices.Clone(f.songs); len(songs) > 0 {
-		composer, ok := p.source.(model.ComposerStore)
-		if !ok {
-			return
-		}
-		f.send(ctx, target, func(ctx context.Context, to int64) error {
-			for _, song := range songs {
-				item := &model.PickerItem{ID: song.Media.ID, Media: song}
-				if err := composer.Send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item}); err != nil {
-					return err
-				}
-			}
-			return nil
-		}, p.invalidate)
-		return
-	}
-	source, ok := p.source.(model.MessageForwarder)
-	if !ok {
-		return
-	}
-	from, ids := f.from, append([]model.MessageID(nil), f.ids...)
-	options := f.options
-	options.DropAlbumCaptions = f.omitAlbumCaptions
-	f.send(ctx, target, func(ctx context.Context, to int64) error {
-		return forwardWithOptions(ctx, source, from, ids, to, options)
-	}, p.invalidate)
+	p.forwarding.forwardTo(ctx, p.source, target, p.invalidate)
 }
 
 // forwardDialog draws the picker when it is open.

@@ -66,8 +66,8 @@ func TestRevealButtonWidensOnHover(t *testing.T) {
 const frameStep = 16 * time.Millisecond
 
 // hoverLabel moves the pointer onto the middle of the element labeled
-// label in the frame r saw last.
-func hoverLabel(t *testing.T, r *input.Router, label string) {
+// label in the frame r saw last, and returns where it moved it.
+func hoverLabel(t *testing.T, r *input.Router, label string) f32.Point {
 	t.Helper()
 	var find func([]input.SemanticNode) (image.Rectangle, bool)
 	find = func(nodes []input.SemanticNode) (image.Rectangle, bool) {
@@ -86,5 +86,7 @@ func hoverLabel(t *testing.T, r *input.Router, label string) {
 		t.Fatalf("no element labeled %q", label)
 	}
 	at := bounds.Min.Add(bounds.Size().Div(2))
-	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(float32(at.X), float32(at.Y))})
+	pos := f32.Pt(float32(at.X), float32(at.Y))
+	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos})
+	return pos
 }

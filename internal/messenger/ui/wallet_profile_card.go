@@ -597,41 +597,24 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 		defer cardQuadClip(gtx, v.rest.Size(), f).Pop()
 	}
 	if !f.clip {
-		// Clear of the pill the card is drawn whole, in one piece: no
-		// recording, so its buttons take the pointer and the semantics
-		// tree as the Money section's do.
+		// Clear of the pill the card is drawn whole, in one piece, as
+		// the Money section's is.
 		warp := op.Affine(cardAffine(v.rest.Size(), f)).Push(gtx.Ops)
 		v.drawCard(gtx, l, f.actions, sender != nil)
 		warp.Pop()
 	} else {
-		// Below the pill the card is whole; over it, it fades in, a
-		// row at a time: one recording of the card serves each row. Its
-		// actions are not shown yet, so nothing interactive is lost.
-		// A clip before the warp is in the overlay's own coordinates;
-		// the warp inside each pass places the card.
-		macro := op.Record(gtx.Ops)
+		// Below the pill the card is whole; over it, it fades in, and
+		// above it is not seen yet. The card is drawn once into a layer,
+		// masked over the pill with the band's gradient. A clip before
+		// the warp is in the overlay's own coordinates.
+		below := clip.Rect{Min: image.Pt(0, slot.Min.Y), Max: area}.Push(gtx.Ops)
+		layer := paint.PushOpacity(gtx.Ops, 1)
+		warp := op.Affine(cardAffine(v.rest.Size(), f)).Push(gtx.Ops)
 		v.drawCard(gtx, l, f.actions, sender != nil)
-		call := macro.Stop()
-		drawPass := func(screen clip.Stack, alpha float32) {
-			warp := op.Affine(cardAffine(v.rest.Size(), f)).Push(gtx.Ops)
-			if alpha < 1 {
-				opacity := paint.PushOpacity(gtx.Ops, alpha)
-				call.Add(gtx.Ops)
-				opacity.Pop()
-			} else {
-				call.Add(gtx.Ops)
-			}
-			warp.Pop()
-			screen.Pop()
-		}
-		drawPass(clip.Rect{Min: image.Pt(0, slot.Max.Y), Max: area}.Push(gtx.Ops), 1)
-		const fadeRows = 4
-		for i := range fadeRows {
-			drawPass(clip.Rect{
-				Min: image.Pt(0, slot.Min.Y+slot.Dy()*i/fadeRows),
-				Max: image.Pt(area.X, slot.Min.Y+slot.Dy()*(i+1)/fadeRows),
-			}.Push(gtx.Ops), walletCardBandAlpha((float32(i)+0.5)/fadeRows))
-		}
+		warp.Pop()
+		maskWalletCardBand(gtx, area, slot)
+		layer.Pop()
+		below.Pop()
 	}
 	// The QR code under the card, then the transfer dialog and the
 	// explorer's menu over everything.
@@ -785,20 +768,16 @@ func cardQuadClip(gtx layout.Context, size image.Point, f cardFrame) clip.Stack 
 	return clip.Outline{Path: path.End()}.Op().Push(gtx.Ops)
 }
 
-// walletCardBandAlpha is the card's opacity over the pill's band, at
-// the part t of its height: tdesktop's SlotBand, its stops 0, 0.5 and 1
-// squared, linear between them.
-func walletCardBandAlpha(t float32) float32 {
-	switch {
-	case t <= 0:
-		return 0
-	case t >= 1:
-		return 1
-	case t < 0.5:
-		return t * 0.5
-	default:
-		return 0.25 + (t-0.5)*1.5
-	}
+// maskWalletCardBand masks the card over the pill's band, slot, with
+// the opacity of tdesktop's SlotBand: from the top of the band, its stops
+// 0, 0.5 and 1 squared, linear between them.
+func maskWalletCardBand(gtx layout.Context, area image.Point, slot image.Rectangle) {
+	mask := paint.PushMask(gtx.Ops)
+	mid := slot.Min.Y + slot.Dy()/2
+	top, middle, bottom := float32(slot.Min.Y), float32(mid), float32(slot.Max.Y)
+	maskFade(gtx.Ops, image.Rect(0, slot.Min.Y, area.X, mid), f32.Pt(0, top), f32.Pt(0, middle), 0, 0.25)
+	maskFade(gtx.Ops, image.Rect(0, mid, area.X, slot.Max.Y), f32.Pt(0, middle), f32.Pt(0, bottom), 0.25, 1)
+	mask.Pop()
 }
 
 // drawCard draws the shared wallet card of the profile's user: the
