@@ -228,12 +228,27 @@ var (
 )
 
 // testDir is a directory of the process's own for the reports of a test
-// binary, made in the system's temporary directory when first asked for.
+// binary. go test runs the binary from its work directory (go-build…/b001),
+// which it removes after the run: the reports go there, and go with it. A
+// test binary run otherwise, built with go test -c, gets one made in the
+// system's temporary directory when first asked for, which stays.
 func testDir() (string, error) {
 	testDirOnce.Do(func() {
+		if exe, err := os.Executable(); err == nil && goTestWork(exe) {
+			testDirPath = filepath.Join(filepath.Dir(exe), "komarugram-go-crashes")
+			return
+		}
 		testDirPath, testDirErr = os.MkdirTemp("", "komarugram-go-crashes-")
 	})
 	return testDirPath, testDirErr
+}
+
+// goTestWork tells whether exe, a test binary, is in the work directory go
+// test made for it: go-build…/b001/name.test, .test.exe on Windows.
+func goTestWork(exe string) bool {
+	name := strings.TrimSuffix(filepath.Base(exe), ".exe")
+	work := filepath.Base(filepath.Dir(filepath.Dir(exe)))
+	return strings.HasSuffix(name, ".test") && strings.HasPrefix(work, "go-build")
 }
 
 // fatalName is the file the runtime writes to when the process dies.
