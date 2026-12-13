@@ -39,7 +39,7 @@ of `wdk/easing.go`, still there); widgets here
 animate as Material 3 describes, and every animation can be turned off.
 
 - `token/motion.go`: `Easing`, a cubic Bézier like CSS `cubic-bezier()`,
-  with `Ease`, and the Material 3 easing tokens (`EasingStandard`,
+  with `Ease` and its derivative `Slope`, and the Material 3 easing tokens (`EasingStandard`,
   `EasingEmphasizedDecelerate`…). `token/motion_test.go`.
 - `token/color.go`: `LerpColor` mixes two colors with premultiplied alpha,
   so a fade to or from transparent keeps the visible color's hue.
@@ -183,9 +183,12 @@ animate as Material 3 describes, and every animation can be turned off.
   of the Auto, On and Off modes. `powersave_test.go`.
 - `widget/scroll`: a list with smooth wheel scrolling, kinetic scrolling
   after a touchpad and an overlay scrollbar, as Chromium and Telegram
-  Desktop have; horizontal lists scroll with the vertical wheel. How far
-  each device scrolls is in `docs/SCROLLING.md`. `scroll_test.go`,
-  `drag_test.go`.
+  Desktop have; horizontal lists scroll with the vertical wheel. The
+  wheel's animation is Chromium's (`wheel.go`): ease-in-out over 200 ms
+  for a notch of 120 Dp, shorter for more, and a notch that comes while
+  it runs moves the target on at the velocity the list has. How far each
+  device scrolls, and the measurements against Chrome, are in
+  `docs/SCROLLING.md`. `scroll_test.go`, `drag_test.go`, `wheel_test.go`.
   A press of the middle button scrolls it by the pointer, as Chromium's
   autoscroll: a mark where it was pressed, a dead zone of 15 dp, faster
   the farther the pointer goes; a click leaves it scrolling until a press
