@@ -15,9 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"gioui.org/f32"
 	"gioui.org/io/input"
-	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -153,28 +151,13 @@ func TestRenderDownloads(t *testing.T) {
 // clickLabel clicks the n-th button labeled label, from the top.
 func clickLabel(t *testing.T, r *input.Router, label string, n int) {
 	t.Helper()
-	// A node is in the list and among its parent's children: each once.
-	seen := map[image.Rectangle]bool{}
-	var found []image.Rectangle
-	var find func([]input.SemanticNode)
-	find = func(nodes []input.SemanticNode) {
-		for _, node := range nodes {
-			if node.Desc.Label == label && node.Desc.Class == semantic.Button && !seen[node.Desc.Bounds] {
-				seen[node.Desc.Bounds] = true
-				found = append(found, node.Desc.Bounds)
-			}
-			find(node.Children)
-		}
-	}
-	find(r.AppendSemantics(nil))
-	sort.Slice(found, func(i, j int) bool { return found[i].Min.Y < found[j].Min.Y })
+	tree := semanticsOf(r)
+	found := tree.controls(semantic.Button, label)
+	sort.SliceStable(found, func(i, j int) bool { return found[i].Desc.Bounds.Min.Y < found[j].Desc.Bounds.Min.Y })
 	if n >= len(found) {
-		t.Fatalf("%d elements labeled %q, not %d", len(found), label, n+1)
+		t.Fatalf("%d buttons labeled %q, not %d:\n%s", len(found), label, n+1, tree)
 	}
-	at := found[n].Min.Add(found[n].Size().Div(2))
-	pos := f32.Pt(float32(at.X), float32(at.Y))
-	r.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos},
-		pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos})
+	queueClick(r, center(found[n].Desc.Bounds))
 }
 
 // Files picked by their marks are deleted from the disk once the dialog is

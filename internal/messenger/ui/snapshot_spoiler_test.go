@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
@@ -43,24 +42,9 @@ func TestSnapshotMediaSpoilers(t *testing.T) {
 	p := h.page
 	shot := &p.shot
 	label := localization.For("en").T("shot.spoilers")
-	var spoilerSwitch func([]input.SemanticNode) image.Rectangle
-	spoilerSwitch = func(nodes []input.SemanticNode) image.Rectangle {
-		for _, node := range nodes {
-			if node.Desc.Label == label {
-				return node.Desc.Bounds
-			}
-			if bounds := spoilerSwitch(node.Children); !bounds.Empty() {
-				return bounds
-			}
-		}
-		return image.Rectangle{}
-	}
 	clickSpoilers := func(t *testing.T, reveal bool) {
 		t.Helper()
-		bounds := spoilerSwitch(h.router.AppendSemantics(nil))
-		if bounds.Empty() {
-			t.Fatal("the snapshot has no reveal switch")
-		}
+		bounds := semanticsOf(&h.router).node(t, label).Desc.Bounds
 		h.press(pointer.ButtonPrimary, layout.FPt(bounds.Min.Add(image.Pt(8, 8))))
 		if shot.opts.spoilers != reveal || !shot.rendering {
 			t.Fatalf("switching reveal to %v: reveal=%v, rendering=%v", reveal, shot.opts.spoilers, shot.rendering)

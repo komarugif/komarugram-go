@@ -14,6 +14,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
@@ -90,12 +91,11 @@ func TestRenderWallet(t *testing.T) {
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
 		l := a.catalog()
-		money := walletButtons(router.AppendSemantics(nil), l.T("nav.wallet"))
+		money := semanticsOf(&router).controls(semantic.Button, l.T("nav.wallet"))
 		if !a.sidebar.moreOpen || len(money) != 1 {
 			t.Fatal("Money is missing from More")
 		}
-		bounds := money[0].Desc.Bounds
-		at := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+		at := center(money[0].Desc.Bounds)
 		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
 		draw(h.context())
 		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
@@ -130,14 +130,9 @@ func TestRenderWallet(t *testing.T) {
 			t.Helper()
 			h.render(out(name), draw)
 			rows := make(map[string]int)
-			var collect func([]input.SemanticNode)
-			collect = func(nodes []input.SemanticNode) {
-				for _, node := range nodes {
-					rows[node.Desc.Label] = node.Desc.Bounds.Min.Y
-					collect(node.Children)
-				}
-			}
-			collect(router.AppendSemantics(nil))
+			semanticsOf(&router).walk(func(node input.SemanticNode, _ int) {
+				rows[node.Desc.Label] = node.Desc.Bounds.Min.Y
+			})
 			if _, visible := rows[l.T("nav.downloads")]; visible {
 				t.Fatal("drawer shows Downloads hidden in the shared settings")
 			}
@@ -207,7 +202,7 @@ func TestRenderWallet(t *testing.T) {
 			router.Frame(gtx.Ops)
 		}
 		draw(h.context())
-		nodes := router.AppendSemantics(nil)
+		nodes := semanticsOf(&router)
 		bodyOffset := h.context().Dp(105)
 		var body image.Point
 		for _, shot := range []struct{ name, label string }{
@@ -215,7 +210,7 @@ func TestRenderWallet(t *testing.T) {
 		} {
 			pos := image.Pt(0, 0)
 			if shot.label != "" {
-				buttons := walletButtons(nodes, h.app.catalog().T(shot.label))
+				buttons := nodes.controls(semantic.Button, h.app.catalog().T(shot.label))
 				if len(buttons) == 0 {
 					t.Fatalf("no button for %s", shot.label)
 				}

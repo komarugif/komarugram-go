@@ -13,7 +13,6 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 
-	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -192,22 +191,7 @@ func checkAlbumSelection(t *testing.T, render func(*menuHarness, string)) {
 	clickOption := func(option string) {
 		t.Helper()
 		label := localization.For("en").T(option)
-		var find func([]input.SemanticNode) (image.Rectangle, bool)
-		find = func(nodes []input.SemanticNode) (image.Rectangle, bool) {
-			for _, n := range nodes {
-				if n.Desc.Label == label {
-					return n.Desc.Bounds, true
-				}
-				if b, ok := find(n.Children); ok {
-					return b, true
-				}
-			}
-			return image.Rectangle{}, false
-		}
-		bounds, ok := find(h.router.AppendSemantics(nil))
-		if !ok {
-			t.Fatalf("the confirmation has no %q checkbox", label)
-		}
+		bounds := semanticsOf(&h.router).node(t, label).Desc.Bounds
 		// Gio's label bounds can include the remaining space below the text.
 		h.press(pointer.ButtonPrimary, layout.FPt(bounds.Min.Add(image.Pt(8, 8))))
 		if !f.modal.Shown() || f.modal.closing {
