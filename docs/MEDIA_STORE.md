@@ -257,6 +257,18 @@ media, 198 MiB, moved to files, 890 small ones (12.6 MiB) left in the
 table; the database, 327 MB with 280 MiB of it free after the move, became
 33.6 MB, in 381 ms on a copy of it.
 
+`VACUUM` builds its copy in a temporary file (`temp_store=FILE` for it
+alone, `historycache/compact.go`): with the connection's `temp_store=memory`
+it built it in SQLite's memory, 256 MB a connection, and a cache with more
+than that left in it ran out of memory, which the driver turns into a
+panic, at every start. The cache is held for the whole compaction, seconds
+for a large one, and every page of an account reads it: the window shows a
+screen of its own instead meanwhile (`ui/compaction.go`, through
+`model.CacheCompaction`), and tells in a toast what was freed. The reads a
+window makes in a frame (row heights, profiles, the reserve) return
+`historycache.ErrBusy` at once while it runs, for a frame begun as it
+started.
+
 ## Order of work
 
 1. The file store (format, index, budget, migration), with tests.

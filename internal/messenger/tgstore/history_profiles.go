@@ -4,9 +4,11 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"komarugram/internal/diagnostics"
+	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 )
 
@@ -26,7 +28,7 @@ func (s *Store) Reserve(chat int64, after model.MessageID, env model.RenderEnvir
 	start := diagnostics.Start()
 	rows, e := cache.Reserve(c.ctx, chat, int(after), env, version, limit)
 	s.profileHistory("cache.reserve-read", chat, 0, int(after), len(rows), start, e)
-	if e != nil {
+	if e != nil && !errors.Is(e, historycache.ErrBusy) {
 		s.historyError(chat, e)
 	}
 	return rows
@@ -49,7 +51,7 @@ func (s *Store) Profiled(chat int64, env model.RenderEnvironment, version byte) 
 	start := diagnostics.Start()
 	profiled, e := cache.Profiled(c.ctx, chat, env, version)
 	s.profileHistory("cache.profiled-read", chat, 0, 0, len(profiled), start, e)
-	if e != nil {
+	if e != nil && !errors.Is(e, historycache.ErrBusy) {
 		s.historyError(chat, e)
 	}
 	return profiled
@@ -148,7 +150,7 @@ func (s *Store) ProfilesBetween(chat int64, env model.RenderEnvironment, version
 	start := diagnostics.Start()
 	out, e := cache.ProfilesBetween(c.ctx, chat, env, version, low, high)
 	s.profileHistory("cache.profiles-read", chat, 0, int(low), len(out), start, e)
-	if e != nil {
+	if e != nil && !errors.Is(e, historycache.ErrBusy) {
 		s.historyError(chat, e)
 	}
 	return out

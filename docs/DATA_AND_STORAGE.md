@@ -346,7 +346,9 @@ Compaction, the same in both modes (only times differ):
   closed (21 MiB after). With `temp_store=FILE` for the `VACUUM` alone,
   RSS stayed at 29 MiB. Adiantum gives temporary files a random key
   (`vfs/adiantum/hbsh.go`), so this writes nothing in plaintext. The
-  one-time `VACUUM` should use `FILE`, or reopen the connection after it.
+  one-time `VACUUM` uses `FILE` (`historycache/compact.go`): with `memory`,
+  a database over the module's 256 MiB a connection made SQLite run out of
+  memory, which the driver turns into a panic.
 - `VACUUM` needs free disk space of about the database's size for the
   temporary copy and journal (SQLite documentation; not measured here).
 - Media totals by SQL are fast enough to answer on demand; per-chat totals

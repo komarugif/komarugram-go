@@ -254,6 +254,16 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		if c.mediaDir != "" {
 			cache.SetMediaDir(c.mediaDir)
 		}
+		// The notices come on goroutines of their own, in any order: each
+		// reads the state as it is then, and the last one keeps the last.
+		var compactionMu sync.Mutex
+		cache.OnCompaction(func() {
+			compactionMu.Lock()
+			state := cache.Compaction()
+			s.compaction.Store(&state)
+			compactionMu.Unlock()
+			s.changed()
+		})
 		c.cache = cache
 		c.wg.Go(func() {
 			for save := range c.saves {
@@ -360,6 +370,14 @@ func (s *Store) Close() (err error) {
 		err = errors.Join(err, cache.Close())
 	}
 	return err
+}
+
+// Compaction implements model.CacheCompaction.
+func (s *Store) Compaction() model.Compaction {
+	if state := s.compaction.Load(); state != nil {
+		return *state
+	}
+	return model.Compaction{}
 }
 
 func (s *Store) Cache() *historycache.Cache {
@@ -903,7 +921,9 @@ func (s *Store) Layouts(chat int64, env model.RenderEnvironment) []model.Message
 	start := diagnostics.Start()
 	ls, e := cache.Layouts(c.ctx, chat, env)
 	s.profileHistory("cache.layout-read", chat, 0, 0, len(ls), start, e)
-	if e != nil {
+	// The history lays its rows out without the heights kept, while the
+	// cache is compacted.
+	if e != nil && !errors.Is(e, historycache.ErrBusy) {
 		s.historyError(chat, e)
 	}
 	return ls

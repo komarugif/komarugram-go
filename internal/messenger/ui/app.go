@@ -237,7 +237,9 @@ type App struct {
 	security     *securityView
 	windowLocked *atomic.Bool
 	visualLock   *visualLockView
-	lastInput    time.Time
+	// compaction covers the window while the account's cache is compacted.
+	compaction compactionView
+	lastInput  time.Time
 	// panics counts the frames in a row that panicked, for RecoverFrame.
 	panics      int
 	unsubscribe []func()
@@ -1330,6 +1332,11 @@ func (a *App) Update(gtx layout.Context) {
 		a.signIn.Update(gtx, a.catalog())
 		return
 	}
+	// What follows reads the account's cache, as Layout does: nothing of it
+	// while the cache is compacted.
+	if a.compacting() {
+		return
+	}
 	a.sessionEnded.Update(gtx, a.store)
 	a.connectionFailed.Update(gtx, a.store)
 	a.settings.emojiView.drain()
@@ -1836,6 +1843,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.signingIn() {
 		opaqueBackground()
 		a.signIn.Layout(gtx, a.catalog(), a.private())
+		return
+	}
+	// Before anything that reads the account's cache: while it is
+	// compacted, the first read would hang the window.
+	if a.compacting() {
+		opaqueBackground()
+		a.compaction.Layout(gtx, a.catalog())
 		return
 	}
 	a.tellGhost()

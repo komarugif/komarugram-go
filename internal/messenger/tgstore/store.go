@@ -58,6 +58,9 @@ type Store struct {
 	themes  themeCatalogue
 	changed func()
 	notices atomic.Pointer[func(model.MessageNotice)]
+	// compaction is where the compaction of the cache stands, kept apart
+	// from the cache so that a window reads it without waiting for it.
+	compaction atomic.Pointer[model.Compaction]
 	// editLimit is Telegram's edit_time_limit in seconds, 0 until read;
 	// editLimitAsked, that it is being read or was.
 	editLimit      atomic.Int64

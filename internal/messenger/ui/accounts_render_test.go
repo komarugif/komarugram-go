@@ -150,6 +150,12 @@ func TestRenderAccountScreens(t *testing.T) {
 		passwordView.UnlockLayout(gtx, l)
 	})
 
+	// What covers the window while the account's cache is compacted.
+	var compaction compactionView
+	renderPNG(t, filepath.Join(dir, "compaction.png"), size, 2, func(gtx layout.Context) {
+		compaction.Layout(gtx, l)
+	})
+
 	// The profile as it is, covered by visual privacy, and being edited.
 	store := mockstore.New(time.Now(), 0)
 	for name, state := range map[string]struct{ private, editing bool }{

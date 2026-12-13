@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"komarugram/internal/crash"
 	"komarugram/pkg/sealedfile"
 )
 
@@ -171,33 +172,32 @@ func (c *Cache) files() (*mediaFiles, error) {
 
 // moveLargeMedia moves the large media the table kept before media files,
 // a few at a time, to files, and drops the parts of videos it kept: a video
-// streams into a file now.
+// streams into a file now. Nothing waits on it: a panic in it, as SQLite's
+// on running out of memory, is reported, and the media stay in the table.
 func (c *Cache) moveLargeMedia() {
-	c.mu.Lock()
-	if !c.closed {
+	defer crash.Recover("historycache: move large media", nil)
+	c.locked(func() {
 		var parts int64
 		if err := c.db.QueryRow(`SELECT coalesce(sum(length(data)),0) FROM media WHERE key GLOB '*/range/*'`).Scan(&parts); err == nil && parts > 0 {
 			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= parts
 			}
 		}
-	}
-	c.mu.Unlock()
+	})
 	for {
 		select {
 		case <-c.stop:
 			return
 		default:
 		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			return
-		}
 		var key string
 		var data []byte
-		err := c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
-		c.mu.Unlock()
+		var err error
+		if !c.locked(func() {
+			err = c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
+		}) {
+			return
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			c.compact()
 			return
@@ -208,17 +208,27 @@ func (c *Cache) moveLargeMedia() {
 		if err := c.saveFileMedia(key, data); err != nil {
 			return
 		}
-		c.mu.Lock()
-		if !c.closed {
+		c.locked(func() {
 			if _, err = c.db.Exec(`DELETE FROM media WHERE key=?`, key); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= int64(len(data))
 			}
-		}
-		c.mu.Unlock()
+		})
 		if err != nil {
 			return
 		}
 	}
+}
+
+// locked runs fn with the cache locked, unless it is closed, and tells
+// whether it ran. The lock is let go should fn panic.
+func (c *Cache) locked(fn func()) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	fn()
+	return true
 }
 
 // load reads the index, and removes the files it does not name and the
@@ -683,32 +693,6 @@ func (c *Cache) fileMedia(id string) ([]byte, error) {
 	}
 	return out, nil
 }
-
-// compact gives back to the disk the pages the database has free past
-// compactFree, those of the media moved to files above all: once, rewriting
-// it with auto_vacuum=INCREMENTAL (VACUUM), so that the free pages of later
-// can be given back without rewriting it.
-func (c *Cache) compact() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed {
-		return
-	}
-	var auto, free, page int64
-	if c.db.QueryRow(`PRAGMA auto_vacuum`).Scan(&auto) != nil ||
-		c.db.QueryRow(`PRAGMA freelist_count`).Scan(&free) != nil ||
-		c.db.QueryRow(`PRAGMA page_size`).Scan(&page) != nil || free*page < compactFree {
-		return
-	}
-	if auto == 2 {
-		_, _ = c.db.Exec(`PRAGMA incremental_vacuum`)
-		return
-	}
-	_, _ = c.db.Exec(`PRAGMA auto_vacuum=INCREMENTAL; VACUUM`)
-}
-
-// compactFree is the free space of the database worth giving back.
-const compactFree = 32 << 20
 
 // saveFileMedia keeps b, medium id whole, as a file.
 func (c *Cache) saveFileMedia(id string, b []byte) error {
