@@ -1131,6 +1131,7 @@
 "info.messages_cached#one" = "{count} message in the local cache";
 "info.messages_cached#other" = "{count} messages in the local cache";
 "info.messages_save" = "Click to save messages to the cache";
+"info.open_avatar" = "Profile photo";
 "info.open_chat" = "Go to private chat with user";
 "info.open_chat_new" = "You have no chat yet";
 "info.phone" = "Phone · click to copy";

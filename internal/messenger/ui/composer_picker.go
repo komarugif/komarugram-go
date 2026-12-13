@@ -550,7 +550,7 @@ func (c *messageComposer) pickerRow(gtx layout.Context, n int, rows []pickerRow,
 		}
 		c.preview.tile(n, image.Rect(x, 0, x+max(0, tileWidth), height), item, c.tab == model.PickerGIF)
 		inRect(gtx, image.Rect(x, 0, x+max(0, tileWidth), height), func(gtx layout.Context) layout.Dimensions {
-			style := surfaceStyle{radius: gtx.Dp(8), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+			style := surfaceStyle{radius: gtx.Dp(8), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: pickerItemName(item, c.tab, l)}
 			return click.Layout(gtx, gtx.Constraints.Max, style, func(gtx layout.Context) layout.Dimensions {
 				hovered := click.click.Hovered()
 				cheap := hovered && p.media.CheapToPlay(item.Media, gtx.Constraints.Max, c.tab == model.PickerGIF)
@@ -591,16 +591,18 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 			section  int
 			item     model.PickerItem
 			featured *model.PickerPack
+			// title names the button to accessibility.
+			title string
 		}
-		entries := []entry{{}}
+		entries := []entry{{title: l.T("composer.recent")}}
 		if c.emojiSectionsShown() {
 			for i := range emojiCategories {
-				entries = append(entries, entry{section: i + 1})
+				entries = append(entries, entry{section: i + 1, title: l.T(emojiCategories[i].title)})
 			}
 		}
 		for i := range c.page.Packs {
 			pack := &c.page.Packs[i]
-			e := entry{id: pack.ID}
+			e := entry{id: pack.ID, title: pack.Title}
 			if len(pack.Items) > 0 {
 				e.item = pack.Items[0]
 			}
@@ -608,7 +610,7 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 		}
 		for i := range c.page.Featured {
 			pack := &c.page.Featured[i]
-			e := entry{id: pack.ID, featured: pack}
+			e := entry{id: pack.ID, featured: pack, title: pack.Title}
 			if len(pack.Items) > 0 {
 				e.item = pack.Items[0]
 			}
@@ -655,7 +657,7 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 				gtx.Execute(op.InvalidateCmd{})
 			}
 			gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(44), footer))
-			style := surfaceStyle{radius: gtx.Dp(10), background: sc.SecondaryContainer.Color.SetOpacity(0), content: sc.Surface.OnColor}
+			style := surfaceStyle{radius: gtx.Dp(10), background: sc.SecondaryContainer.Color.SetOpacity(0), content: sc.Surface.OnColor, button: e.title, checkable: true}
 			lit := c.selectedPack == e.id && e.section == 0
 			switch {
 			case e.section != 0:
@@ -668,6 +670,7 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 			if lit {
 				style.background, style.content = sc.SecondaryContainer.Color, sc.SecondaryContainer.OnColor
 			}
+			style.selected = lit
 			return click.Layout(gtx, gtx.Constraints.Max, style, func(gtx layout.Context) layout.Dimensions {
 				if e.section != 0 {
 					return layout.UniformInset(10).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -802,4 +805,16 @@ func (c *messageComposer) drawItem(gtx layout.Context, item model.PickerItem, p 
 		call.Add(gtx.Ops)
 		return layout.Dimensions{Size: image.Pt(cell.X, int(float32(dims.Size.Y)*scale+.5))}
 	})
+}
+
+// pickerItemName names an item of the picker to accessibility: its emoji,
+// or, for a GIF or a sticker without one, what it is.
+func pickerItemName(item model.PickerItem, tab model.PickerTab, l localization.Catalog) string {
+	if item.Emoji != "" {
+		return item.Emoji
+	}
+	if tab == model.PickerGIF {
+		return l.T("history.gif")
+	}
+	return l.T("history.sticker")
 }

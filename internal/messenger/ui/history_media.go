@@ -436,11 +436,14 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		return r.sticker.Layout(gtx, size, style, draw)
 	}
 	dims := r.media.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		// A press opens or plays it, as a button.
+		// A press opens or plays it, as a button named by what it is, or
+		// by the spoiler over it.
 		pointer.CursorPointer.Add(gtx.Ops)
-		if r.news && spoiler {
-			semantic.LabelOp(l.T("format.spoiler")).Add(gtx.Ops)
+		name := mediaKindName(m, l)
+		if spoiler {
+			name = l.T("format.spoiler")
 		}
+		wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)
 		return draw(gtx)
 	})
 	if observe {

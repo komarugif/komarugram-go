@@ -718,7 +718,9 @@ func (p *chatPage) layoutAudioBar(gtx layout.Context, l localization.Catalog, aw
 	tipArea := b.tips.begin(tipsGtx)
 	fillRect(gtx, sc.Surface.Color, size)
 	gtx.Constraints = layout.Exact(size)
-	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
+	// The bar goes to what plays: it is named by its title.
+	barTitle, _ := audioTitle(m, gtx.Now, l)
+	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor, button: barTitle}, func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: size}
 	})
 	square := gtx.Dp(48)

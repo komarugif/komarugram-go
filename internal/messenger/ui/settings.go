@@ -1856,6 +1856,8 @@ type settingsItem struct {
 	// label, when set, describes the row to accessibility, for rows whose
 	// text is their own.
 	label string
+	// name is the row's title, which names it when label is not set.
+	name string
 }
 
 func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, subtitle string) layout.Dimensions {
@@ -1878,6 +1880,7 @@ func (it *settingsItem) layout(gtx layout.Context, leading layout.Widget, leadin
 // layoutWith is layout with a subtitle of its own, as a richLabel, in the
 // width it is given.
 func (it *settingsItem) layoutWith(gtx layout.Context, leading layout.Widget, leadingPx int, title string, subtitle layout.Widget) layout.Dimensions {
+	it.name = title
 	return it.layoutWidgets(gtx, leading, leadingPx, func(gtx layout.Context) layout.Dimensions {
 		return withBadges(gtx, nil, func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, title, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 1)
@@ -1891,6 +1894,9 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(settingsItemHeight))
 	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: it.label}
+	if style.button == "" {
+		style.button = it.name
+	}
 	return it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(14)
 		iconPx := gtx.Dp(24)

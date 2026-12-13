@@ -149,9 +149,6 @@ func (p *chatPage) layoutPinned(gtx layout.Context, chat int64, l localization.C
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pinnedBarHeight))
 	fillRect(gtx, sc.Surface.Color, size)
 	gtx.Constraints = layout.Exact(size)
-	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
-		return layout.Dimensions{Size: size}
-	})
 	title := l.T("pinned.title")
 	switch {
 	case index+1 >= len(ids):
@@ -160,6 +157,9 @@ func (p *chatPage) layoutPinned(gtx layout.Context, chat int64, l localization.C
 	default:
 		title += " #" + strconv.Itoa(index+1)
 	}
+	b.bar.Layout(gtx, size, surfaceStyle{content: sc.Surface.OnColor, button: title}, func(gtx layout.Context) layout.Dimensions {
+		return layout.Dimensions{Size: size}
+	})
 	m, state, _ := p.referenced(chat, shown)
 	runs := []model.TextRun{{Text: l.T("service.loading")}}
 	switch state {

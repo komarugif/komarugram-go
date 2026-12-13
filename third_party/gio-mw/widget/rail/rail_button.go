@@ -9,6 +9,7 @@ import (
 	"image"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -53,6 +54,7 @@ func (b *Button) getAnimation() *animation {
 
 func (b *Button) layout(gtx layout.Context, bStyle *ButtonStyle) layout.Dimensions {
 	return b.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		wdk.Semantic{Class: semantic.Button, Label: bStyle.Label, Checkable: true, Selected: bStyle.active}.Add(gtx.Ops)
 		pointer.CursorPointer.Add(gtx.Ops)
 		if bStyle.expanded {
 			return b.layoutExpanded(gtx, bStyle)

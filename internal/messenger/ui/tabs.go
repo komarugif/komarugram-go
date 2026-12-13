@@ -100,7 +100,7 @@ func (r *tabRow) LayoutWith(gtx layout.Context, n, active int, title func(gtx la
 				gtx = gtx.Disabled()
 				col = col.SetOpacity(0.38)
 			}
-			style := surfaceStyle{background: col.SetOpacity(0), content: col, button: r.tabTitle(i)}
+			style := surfaceStyle{background: col.SetOpacity(0), content: col, button: r.tabTitle(i), checkable: true, selected: i == active}
 			return r.tabs[i].Layout(gtx, tab, style, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(tab)
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

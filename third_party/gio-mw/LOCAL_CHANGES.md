@@ -196,6 +196,33 @@ animate as Material 3 describes, and every animation can be turned off.
   the middle button for itself calls `CancelAutoscroll` in the frame of
   the press. `autoscroll.go`, `autoscroll_test.go`.
 
+## Accessibility
+
+- `wdk.Semantic` (`wdk/semantic.go`) declares a control to accessibility —
+  its class, label and selection — in the area of its input (`Add`), or
+  lays out a control that takes no input, a disabled one, in an area of
+  its own (`Layout`). The base declared almost nothing: a clickable was a
+  nameless node of the router's semantic tree.
+- `widget/button`: a button is a `semantic.Button` named by its label,
+  an icon-only one by what its icon stands for; disabled, it is still
+  there, disabled.
+- `widget/checkbox`, `widget/toggle`, `widget/radio`: each option is a
+  `CheckBox`, `Switch` or `RadioButton` named by its label and selected
+  when on; disabled options stay, disabled. `toggle.Toggle.LayoutNamed`
+  is `LayoutWithLabel` with the names of the switches, which a custom
+  label cannot give.
+- `widget/tab`, `widget/search`: the class and the label were added
+  before the item's `Clickable.Layout`, on the area around it, and the
+  tab's label on its text's line: they are declared inside the
+  clickable, and the active tab, which takes no input, keeps a node,
+  selected. `widget/rail`: a rail button is a button named by its label,
+  selected when active.
+- `widget/slider`: `Slider.Label` names the slider, told as its label and,
+  described, its value (Gio has no class for a slider).
+- `wdk.EditorPresentation.Label` names the editor, through the fork's
+  `widget.Editor.Label`; `widget/input` gives it the field's label,
+  `widget/search` its supporting text.
+
 ## Tests
 
 - `wdk/block`: `TestPadding_layout_LTR` and `_RTL` failed at the base

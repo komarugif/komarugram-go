@@ -190,7 +190,7 @@ func (c *countryPicker) row(gtx layout.Context, e countryEntry) layout.Dimension
 	}
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(48))
-	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: e.name + " " + e.code}
 	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(12)
 		// The flags have a column of their own, so that the names keep to one

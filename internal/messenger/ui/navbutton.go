@@ -44,7 +44,7 @@ func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, 
 		content = sc.SecondaryContainer.OnColor
 	}
 	content = b.content.Animate(gtx, content)
-	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content}
+	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content, button: txt, checkable: true, selected: active}
 	return b.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		// Icon and label, centered in the square.
 		iconPx := gtx.Dp(navIconSize)

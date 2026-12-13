@@ -17,6 +17,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -416,16 +417,16 @@ func (l *chatList) badge(chat int64) *communityBadge {
 
 // layoutCommunityBadge draws the badge of c over its avatar at avatar, of
 // px, in a ring of the row's ring color, and takes its clicks.
-func (l *chatList) layoutCommunityBadge(gtx layout.Context, c model.Chat, avatar image.Point, px int, ring token.MatColor) {
+func (l *chatList) layoutCommunityBadge(gtx layout.Context, c model.Chat, avatar image.Point, px int, ring token.MatColor, catalog localization.Catalog) {
 	b := l.badge(c.ID)
 	b.community = c.Community
-	drawCommunityBadge(gtx, &b.click, avatar, px, ring)
+	drawCommunityBadge(gtx, &b.click, avatar, px, ring, catalog.T("chat_row.community"))
 }
 
 // drawCommunityBadge draws the community badge over the corner of an
 // avatar at avatar, of px, in a ring of ring, and takes its clicks with
 // click.
-func drawCommunityBadge(gtx layout.Context, click *widget.Clickable, avatar image.Point, px int, ring token.MatColor) {
+func drawCommunityBadge(gtx layout.Context, click *widget.Clickable, avatar image.Point, px int, ring token.MatColor, name string) {
 	sc := scheme(gtx)
 	border := gtx.Dp(communityBadgeRing)
 	inner := gtx.Dp(communityBadgeSize)
@@ -435,6 +436,7 @@ func drawCommunityBadge(gtx layout.Context, click *widget.Clickable, avatar imag
 	offset(gtx, corner, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(outer, outer))
 		return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			fillRounded(gtx, ring, image.Pt(outer, outer), outer/2)
 			offset(gtx, image.Pt(border, border), func(gtx layout.Context) layout.Dimensions {

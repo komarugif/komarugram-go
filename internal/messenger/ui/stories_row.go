@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"gio-mw/wdk"
 	"image"
 	"math"
 
@@ -10,6 +11,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -95,6 +97,7 @@ func (r *storiesRow) layoutPeer(gtx layout.Context, p model.StoryPeer, avatarOf 
 		title = catalog.T("stories.my")
 	}
 	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		wdk.Semantic{Class: semantic.Button, Label: title}.Add(gtx.Ops)
 		pointer.CursorPointer.Add(gtx.Ops)
 		if click.Hovered() {
 			fillRounded(gtx, sc.Surface.OnColor.SetOpacity(.06), size, gtx.Dp(12))

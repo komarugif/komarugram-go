@@ -93,7 +93,9 @@ otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
 `FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
 `docs/UI_COMPONENTS.md`). Run the one of the screen you changed, and look
-at the PNG. `KOMARUGRAM_FONT`, `KOMARUGRAM_FONT_EXTRA`,
+at the PNG. `SEMANTICS_DIR` saves the semantic trees of the window's
+screens as text, the way tests and screen readers find controls
+(`docs/UI_COMPONENTS.md`, "Semantics"). `KOMARUGRAM_FONT`, `KOMARUGRAM_FONT_EXTRA`,
 `KOMARUGRAM_FONT_MONO` and `KOMARUGRAM_FONT_EMOJI` name a font file for the
 text, for what it lacks, for code and for emoji, over the settings: in the
 client and in the render tests alike (`internal/messenger/fonts`).

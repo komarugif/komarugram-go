@@ -212,7 +212,7 @@ func (r *drawerRow) Layout(gtx layout.Context, e drawerEntry, active bool) layou
 		content = sc.SecondaryContainer.OnColor
 		background = sc.SecondaryContainer.Color
 	}
-	style := surfaceStyle{radius: size.Y / 2, background: background, content: content}
+	style := surfaceStyle{radius: size.Y / 2, background: background, content: content, button: e.title, checkable: true, selected: active}
 	return r.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(16)
 		iconPx := gtx.Dp(24)

@@ -112,7 +112,8 @@ func (v *archiveMuteSettings) layout(gtx layout.Context, l localization.Catalog,
 	}
 	children := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return v.toggle.LayoutWithLabel(gtx, func(gtx layout.Context, _ string) layout.Dimensions {
+			name := func(string) string { return l.T("privacy.archive_mute") }
+			return v.toggle.LayoutNamed(gtx, name, func(gtx layout.Context, _ string) layout.Dimensions {
 				if local {
 					return label(gtx, l.T("privacy.archive_mute"), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
 				}

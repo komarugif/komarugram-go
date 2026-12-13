@@ -11,6 +11,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -32,6 +33,8 @@ const (
 type widgetStyle[T comparable] struct {
 	Toggle *Toggle[T]
 	tLabel func(layout.Context, T) layout.Dimensions
+	// tName names an option to accessibility, "" for none.
+	tName  func(T) string
 	tTheme *Theme
 }
 
@@ -72,13 +75,23 @@ func (s widgetStyle[T]) layoutOption(gtx layout.Context, value T) layout.Dimensi
 	)
 	row := macro.Stop()
 	state := s.getButtonState(gtx, value)
+	desc := wdk.Semantic{Class: semantic.Switch, Checkable: true, Selected: slices.Contains(s.Toggle.values, value)}
+	if s.tName != nil {
+		desc.Label = s.tName(value)
+	}
+	area := func(gtx layout.Context) layout.Dimensions {
+		return layout.Dimensions{Size: dims.Size}
+	}
 	if state != disabled {
 		s.Toggle.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			desc.Add(gtx.Ops)
 			if state == hovered || state == pressed {
 				pointer.CursorPointer.Add(gtx.Ops)
 			}
-			return layout.Dimensions{Size: dims.Size}
+			return area(gtx)
 		})
+	} else {
+		desc.Layout(gtx, false, area)
 	}
 	row.Add(gtx.Ops)
 	return dims

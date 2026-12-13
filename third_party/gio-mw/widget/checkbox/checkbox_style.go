@@ -13,6 +13,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -203,13 +204,17 @@ func (s checkboxStyle) layout(gtx layout.Context) layout.Dimensions {
 // layoutClickable makes the area of content clickable. Disabled checkboxes
 // receive no input.
 func (s checkboxStyle) layoutClickable(gtx layout.Context, content layout.Widget) layout.Dimensions {
+	desc := wdk.Semantic{Class: semantic.CheckBox, Label: s.cLabel, Checkable: true, Selected: s.cSelected && !s.cIndeterminate}
 	if s.cState == disabled {
-		return content(gtx)
+		return desc.Layout(gtx, false, content)
 	}
 	if s.cState == hovered || s.cState == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return s.cClickable.Layout(gtx, content)
+	return s.cClickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		desc.Add(gtx.Ops)
+		return content(gtx)
+	})
 }
 
 func (s checkboxStyle) layoutLabel(gtx layout.Context, label string) layout.Dimensions {

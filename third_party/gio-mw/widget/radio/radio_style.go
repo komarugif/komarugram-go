@@ -10,6 +10,7 @@ import (
 	"image/color"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -101,14 +102,18 @@ func (w *widgetStyle[T]) layoutLabel(gtx layout.Context, label string) layout.Di
 // layoutClickable makes the area of content clickable for the radio button of value.
 // Disabled radio buttons receive no input.
 func (w *widgetStyle[T]) layoutClickable(gtx layout.Context, value T, content layout.Widget) layout.Dimensions {
+	desc := wdk.Semantic{Class: semantic.RadioButton, Label: w.rLabels[value], Checkable: true, Selected: w.Radios.value == value}
 	if w.Radios.disabled[value] {
-		return content(gtx)
+		return desc.Layout(gtx, false, content)
 	}
 	state := w.getButtonState(gtx, value)
 	if state == hovered || state == pressed {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	return w.Radios.clickable[value].Layout(gtx, content)
+	return w.Radios.clickable[value].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		desc.Add(gtx.Ops)
+		return content(gtx)
+	})
 }
 
 // layoutButton draws the radio button icon. Input is handled by layoutClickable.

@@ -1088,6 +1088,10 @@ type reactionChip struct {
 	// still is set for a chip that takes no clicks: the paid reaction's,
 	// or any where the account cannot react.
 	still bool
+	// label names the chip to accessibility: its emoji and its count;
+	// chosen, whether the account chose it.
+	label  string
+	chosen bool
 }
 
 // measureReactions lays out the chips of the reactions to m, which the row
@@ -1136,7 +1140,8 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 				}),
 			)
 		})
-		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid})
+		name := strings.TrimSpace(reaction.Emoji + " " + shortCount(reaction.Count))
+		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
 	}
 	r.chips = chips
 	return chips
@@ -1162,7 +1167,7 @@ func (p *chatPage) placeReactions(gtx layout.Context, r *messageRow, chips []rea
 				c.call.Add(gtx.Ops)
 				return layout.Dimensions{Size: c.size}
 			}
-			style := surfaceStyle{radius: c.size.Y / 2, background: c.background, content: c.content}
+			style := surfaceStyle{radius: c.size.Y / 2, background: c.background, content: c.content, button: c.label, checkable: true, selected: c.chosen}
 			return chip.Layout(gtx, c.size, style, func(gtx layout.Context) layout.Dimensions {
 				c.call.Add(gtx.Ops)
 				return layout.Dimensions{Size: c.size}
@@ -1490,7 +1495,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		r.capture.reply.size = size
 	}
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color}
+	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
 	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))
@@ -1560,7 +1565,7 @@ func (p *chatPage) storyQuote(gtx layout.Context, r *messageRow, story model.Sto
 	call := macro.Stop()
 	size := image.Pt(max(dims.Size.X, gtx.Dp(120)), dims.Size.Y)
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color}
+	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
 	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))

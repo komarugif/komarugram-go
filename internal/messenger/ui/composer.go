@@ -821,6 +821,7 @@ func flatEditor(gtx layout.Context, e *widget.Editor, hint string) layout.Dimens
 		label(gtx, hint, token.TypestyleBodyLarge, sc.SurfaceVariant.OnColor, 1)
 	}
 	e.LineHeight = style.LineHeight
+	e.Label = hint
 	return e.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, textOp, selection)
 }
 
