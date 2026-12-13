@@ -13,6 +13,9 @@ for Linux, Windows and macOS only. A
 change need not be checked on these systems, and nothing here is a
 promise that they work.
 
+For browser feasibility, build failures and Chromium experiments see
+[Running in a browser](PORT_BROWSER.md).
+
 ## How Gio draws
 
 Gio's renderer (`komarugif/gio/gpu/gpu.go`) is one for every platform;
