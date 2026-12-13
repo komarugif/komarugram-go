@@ -211,6 +211,13 @@ func TestRenderMusicPlayer(t *testing.T) {
 		w.scrub.active, w.scrub.fraction = true, 0.71
 		shot("seek", full)
 		w.scrub.active = false
+		// The picker of the chat to forward the song to, over the window.
+		w.store, _ = p.source.(model.Store)
+		w.openForward(gtx, m)
+		shot("forward", full)
+		w.forward.modal.Close()
+		frame(full, time.Second)
+		frame(full, time.Second)
 		// The pointer over a button, its hover and its tooltip shown, then
 		// off the window for the shots after.
 		frame(full, time.Second)

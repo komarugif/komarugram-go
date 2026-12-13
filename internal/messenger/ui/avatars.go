@@ -38,39 +38,54 @@ func newAvatarImages(source model.ConversationStore, changed func()) *avatarImag
 // avatarPhoto is the picture of id's avatar as it shows now, a frame of
 // its video when it plays; nil without one, or until it has loaded.
 func (a *App) avatarPhoto(id int64) image.Image {
-	msg, ok := a.avatars.source.Avatar(id)
+	return a.avatars.photo(id, a.window.Motion.AnimationEnabled(wdk.AnimationAvatar))
+}
+
+func (a *App) layoutAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+	return a.avatars.layout(gtx, &a.images, a.window.Motion.AnimationEnabled(wdk.AnimationAvatar), id, kind, title, size)
+}
+
+// photo is the picture of id's avatar as it shows now, a frame of its
+// video when it plays and animate is set; nil without one, or until it has
+// loaded.
+func (s *avatarImages) photo(id int64, animate bool) image.Image {
+	msg, ok := s.source.Avatar(id)
 	if !ok {
 		return nil
 	}
-	status := a.avatars.media.Status(msg, false)
+	status := s.media.Status(msg, false)
 	im := status.Frame
 	if im == nil {
 		im = status.Preview
 	}
-	if msg.Media.Thumbnail != nil && a.window.Motion.AnimationEnabled(wdk.AnimationAvatar) {
+	if msg.Media.Thumbnail != nil && animate {
 		video := model.Message{Kind: model.MessageGIF, Media: msg.Media.Thumbnail}
-		if frame, _ := a.avatars.media.Frame(video, true); frame != nil {
+		if frame, _ := s.media.Frame(video, true); frame != nil {
 			im = frame
 		}
 	}
 	return im
 }
 
-func (a *App) layoutAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+// layout draws id's avatar of size, its picture through images once it
+// has loaded, and the letters of title on a colour before, as for no
+// avatars at all (s nil) and for Saved Messages.
+func (s *avatarImages) layout(gtx layout.Context, images *imageOps, animate bool, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
 	dims := layout.Dimensions{Size: image.Pt(gtx.Dp(size), gtx.Dp(size))}
-	if a.avatars == nil || kind == model.KindSaved {
+	if s == nil || kind == model.KindSaved {
 		return avatar(gtx, id, kind, title, size)
 	}
-	im := a.avatarPhoto(id)
+	im := s.photo(id, animate)
 	if im == nil {
 		return avatar(gtx, id, kind, title, size)
 	}
 	bounds := image.Rectangle{Max: dims.Size}
 	defer avatarShape(gtx, bounds.Max).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(dims.Size)
-	widget.Image{Src: a.images.Op(im), Fit: widget.Cover}.Layout(gtx)
+	widget.Image{Src: images.Op(im), Fit: widget.Cover}.Layout(gtx)
 	return dims
 }
+
 func senderAvatar(kind model.ChatKind, m model.Message) int64 {
 	if m.Kind == model.MessageService {
 		return 0

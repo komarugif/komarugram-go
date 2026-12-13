@@ -31,12 +31,13 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
-// The main window alone can open its forward picker and native Save As
-// dialog. With none open, it opens, and takes the action on its first
-// frame: see Music.request.
+// musicAction is what the music window asks of the main window, which
+// alone has them: the native Save As dialog for song, or, with chat set,
+// the chat a song was forwarded to opened at its end. With none open, it
+// opens, and takes the action on its first frame: see Music.request.
 type musicAction struct {
-	song    model.Message
-	forward bool
+	song model.Message
+	chat *model.Chat
 }
 
 func (a *App) takeMusicAction(gtx layout.Context) {
@@ -47,14 +48,13 @@ func (a *App) takeMusicAction(gtx layout.Context) {
 	if request == nil {
 		return
 	}
+	if request.chat != nil {
+		a.openForwarded(*request.chat)
+		return
+	}
 	p, m := a.history, request.song
 	rights := p.rightsForChat(m.Key.ChatID, []model.Message{m})
-	if request.forward {
-		if rights.Forward || m.Playlist && !m.NoForwards && !p.frozen.Frozen() {
-			a.window.PerformLater(system.ActionRaise)
-			p.openForwardFrom(gtx, m.Key.ChatID, []model.Message{m}, false)
-		}
-	} else if rights.Save && p.saveWayOf(m) == saveAs {
+	if rights.Save && p.saveWayOf(m) == saveAs {
 		p.saveMessage(m, saveAs, a.catalog())
 	}
 }
@@ -160,7 +160,7 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 	case err := <-m.pending:
 		m.pending = nil
 		if err != nil {
-			p.orderError.Show(mediaErrorText(err))
+			p.notice.Show(mediaErrorText(err))
 		}
 	default:
 	}
@@ -233,9 +233,12 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 			m.show("more")
 		case "details", "settings":
 			m.show(id)
-		case "forward", "save":
+		case "forward":
+			m.show("")
+			p.openForward(gtx, song)
+		case "save":
 			if p.music != nil {
-				p.music.request(&musicAction{song: song, forward: id == "forward"})
+				p.music.request(&musicAction{song: song})
 			}
 			m.show("")
 		case "profile":
@@ -253,7 +256,7 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 			if p.prefs != nil {
 				_, online := p.prefs.MusicSettings()
 				if err := p.prefs.SetOnlineLyrics(!online); err != nil {
-					p.orderError.Show(mediaErrorText(err))
+					p.notice.Show(mediaErrorText(err))
 				} else if p.lyrics.open {
 					p.lyrics.reset()
 				}
@@ -264,7 +267,7 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 				for _, r := range p.menuRows(gtx, m.page, song, state, speed) {
 					if r.id == id {
 						gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(r.value))})
-						p.orderError.Show(p.l.T("info.copied"))
+						p.notice.Show(p.l.T("info.copied"))
 						break
 					}
 				}
@@ -275,7 +278,7 @@ func (p *musicWindow) updateMenu(gtx layout.Context) bool {
 	}
 	if options != p.visual.prefs && p.prefs != nil {
 		if err := p.prefs.SetMusicAppearance(options); err != nil {
-			p.orderError.Show(mediaErrorText(err))
+			p.notice.Show(mediaErrorText(err))
 		}
 	}
 	return true
@@ -298,7 +301,12 @@ func (p *musicWindow) menuRows(gtx layout.Context, page string, song model.Messa
 		if !song.NoForwards && !song.Sending && !song.Deleted {
 			_, forward := p.source.(model.MessageForwarder)
 			if song.Playlist {
+				// A song of the playlist is sent anew, which a frozen
+				// account cannot.
 				_, forward = p.source.(model.ComposerStore)
+				if f, ok := p.store.(model.FreezeSource); ok && f.Freeze().Frozen() {
+					forward = false
+				}
 			}
 			save := song.Media.ID != ""
 			if s, ok := p.source.(model.RightsSource); ok && !song.Playlist {
@@ -658,7 +666,7 @@ func (p *musicWindow) transitionSlider(gtx layout.Context, id string) layout.Dim
 			p.player.setTransitions(o.Transitions())
 			if p.prefs != nil {
 				if err := p.prefs.SetMusicAppearance(o); err != nil {
-					p.orderError.Show(mediaErrorText(err))
+					p.notice.Show(mediaErrorText(err))
 				}
 			}
 		})

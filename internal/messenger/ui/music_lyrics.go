@@ -219,7 +219,7 @@ func (p *musicWindow) updateLyrics(gtx layout.Context) {
 	}
 	if l.consent.Clicked(gtx) && p.prefs != nil {
 		if err := p.prefs.SetOnlineLyrics(!online); err != nil {
-			p.orderError.Show(mediaErrorText(err))
+			p.notice.Show(mediaErrorText(err))
 			return
 		}
 		l.reset()

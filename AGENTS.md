@@ -395,11 +395,20 @@ distribution: `sudo apt install xdotool wmctrl imagemagick ydotool kdotool`
   title bar, with `import -window <id> file.png` (ImageMagick): a point
   read from the PNG is the point to click. `xwininfo -id <id>` gives its
   place and size, and `wmctrl -i -c <id>` closes it.
-- `xdotool type` maps text through the current layout: Cyrillic came out
-  as Latin keys (`привет` as `ghbdtn`) at `--delay 30`, and right at
-  `--delay 150`. Look at the result. After those runs the session's
-  layout was the Russian one, whether by them or not: see the layout
-  point below.
+- `xdotool type` of Cyrillic switches the session's layout to the
+  Russian one, and what it types before the switch comes out as Latin
+  keys (`привет` as `ghbdtn`, `Анна` as `Fyyf`), at `--delay 30` and at
+  `--delay 150` alike; typed again, it comes out right. Look at the
+  result, and put the layout back afterwards: see the layout point
+  below.
+- XTEST's input goes to whatever X window is under it: once the client's
+  window is gone, `windowactivate` fails, and what follows lands
+  elsewhere. Check that the window is there (`wmctrl -l`) before a run
+  of clicks and keys.
+- `-demo` is one window with no account host behind it: closing the main
+  window ends the process, the music player's window too.
+  What must go on without the main window is checked by the tests, not
+  in the demo.
 - **Natively under Wayland**, for what depends on it (the surface's size,
   scaling, the clipboard, decorations): `kdotool` finds windows through
   KWin (`kdotool search --all --pid <pid> --class messenger`, by the PID

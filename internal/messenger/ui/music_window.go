@@ -120,9 +120,16 @@ type musicWindow struct {
 	cover                                 audioRow
 	compact                               layout.List
 	musicControls
-	lyrics     musicLyrics
-	prefs      *preferences.Store
-	orderError toast
+	lyrics musicLyrics
+	prefs  *preferences.Store
+	// notice tells what came of what the window did: errors, a song
+	// forwarded, a value copied.
+	notice toast
+	// forward is the picker of the chat to forward the song to, over the
+	// window, as the media viewer's; avatars draws the chats' avatars in
+	// it while it is open.
+	forward forwardPicker
+	avatars *avatarImages
 	// titleMarquee runs the title of the song across its line when it is
 	// too long for it.
 	titleMarquee marquee
@@ -161,7 +168,11 @@ func (p *musicWindow) Theme(gtx layout.Context) *token.Theme {
 
 func (p *musicWindow) Update(gtx layout.Context) {
 	if err := p.player.takeQueueError(); err != nil {
-		p.orderError.Show(mediaErrorText(err))
+		p.notice.Show(mediaErrorText(err))
+	}
+	if p.updateForward(gtx) {
+		// The picker takes the keys and the pointer while it is open.
+		return
 	}
 	if p.updateMenu(gtx) {
 		return
@@ -266,7 +277,8 @@ func (p *musicWindow) Layout(gtx layout.Context) {
 		return dims
 	})
 	p.layoutMenu(gtx, m, state, speed, anchors)
-	p.orderError.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
+	p.layoutForward(gtx)
+	p.notice.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 	p.tips.layout(gtx)
 	tips.Pop()
 }
@@ -489,6 +501,7 @@ func (p *musicWindow) Close() {
 	p.stopMotion()
 	p.unsubscribe()
 	p.media.Close()
+	p.closeAvatars()
 	p.images.Release()
 }
 

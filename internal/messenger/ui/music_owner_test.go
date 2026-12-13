@@ -141,11 +141,18 @@ func TestMusicWindowWithoutMainWindow(t *testing.T) {
 	child.player.skipFrom(first.Key, 1)
 	waitAudio(t, "the music window did not skip without the main window", func() bool { return h.music.player.state(second).playing })
 
-	// Forwarding asks for the main window, which does it once it opens.
-	child.music.request(&musicAction{song: second, forward: true})
-	if h.opened.Load() != 1 || h.music.window.action.Load() == nil {
-		t.Fatalf("forwarding without the main window opened %d windows, kept %v", h.opened.Load(), h.music.window.action.Load())
+	// Forwarding picks the chat in the music window itself, without the
+	// main window; going to the chat forwarded to asks for the main
+	// window, which goes there once it opens.
+	child.openForward(musicContext(), second)
+	if !child.forward.modal.Shown() || h.opened.Load() != 0 {
+		t.Fatalf("forwarding showed the picker %v, opened %d main windows", child.forward.modal.Shown(), h.opened.Load())
 	}
+	child.forward.navigate(model.Chat{ID: second.Key.ChatID})
+	if h.opened.Load() != 1 || h.music.window.action.Load() == nil {
+		t.Fatalf("going to the chat forwarded to opened %d windows, kept %v", h.opened.Load(), h.music.window.action.Load())
+	}
+	child.forward.modal.Close()
 	b, closeB := h.window()
 	b.takeMusicAction(musicContext())
 	if h.music.window.action.Load() != nil {
