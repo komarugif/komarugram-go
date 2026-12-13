@@ -36,6 +36,17 @@ compressed copy it keeps beside it (`messenger.wasm.gz`).
 be HTTPS, or the browser withholds Web Locks and the client does not
 connect (below).
 
+**Known issue: the tab hangs after signing in.** The decoders of animated
+stickers, emoji and audio run interpreted inside the client's WebAssembly,
+a hundred times slower than on the desktop, on the page's only thread:
+see [PORT_BROWSER.md](PORT_BROWSER.md#open-the-tab-hangs-after-signing-in).
+The demo stays usable.
+
+`-names` keeps the names of the functions in the WebAssembly, for profiles
+and stacks in the browser's developer tools. In a virtual machine Chrome
+may have no WebGL: start it with `--use-angle=swiftshader
+--enable-unsafe-swiftshader`, which draws on the CPU.
+
 ## Signing in with a real account
 
 Every sign-in is a new authorization of the account, listed in Telegram's

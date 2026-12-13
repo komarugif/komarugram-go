@@ -42,6 +42,56 @@ good on one that polled without waiting (`historycache`'s
 `TestOutgoingCopyLeavesTheCacheFree`). It calls back in a microtask, as
 Node does, and that test takes 6 s, as against 9 s on Node's real files.
 
+### Open: the tab hangs after signing in
+
+Signed in with a real account (2026-12-13, Chrome 159 on a VirtualBox VM,
+SwiftShader), the client drew its first frame, offered the emoji pack, and
+then the tab stopped answering: the page's thread was busy for minutes on
+end, so long that the developer tools' `Debugger.enable` and
+`Profiler.stop` were never served. Not fixed.
+
+**The cause**, as far as it was measured:
+
+- **The sandboxed decoders are interpreted inside the WebAssembly.**
+  `pkg/sandbox` asks wazero for its automatic engine, which on js falls
+  back to the interpreter, and that interpreter itself runs as Go compiled
+  to WebAssembly: an interpreter in an interpreter's place. A frame of the
+  sample sticker (`pkg/lottie`'s `TestStickerGridCost`, 14 stickers at
+  160 px) took **25.7 ms in Chrome against 0.25 ms natively**, a hundred
+  times as much: 14 stickers at 30 fps would take eleven cores.
+- **Nothing preempts a goroutine on js**, and the page draws, takes input
+  and receives from Telegram only when every goroutine waits. A goroutine
+  that decodes does not wait until it is done: the client draws the whole
+  loop of an animation ahead (`chatmedia.drawLottieClip`, every frame of a
+  sticker or custom emoji), which at that cost is seconds of the only
+  thread for each one. After signing in there are many at once: emoji
+  statuses, the badges' faces, custom emoji in names and last messages,
+  stickers, voice messages' waveforms.
+- **The time limits cannot fire.** `Limits.Slow` (300 ms a frame) is a
+  timer, and a timer's goroutine runs only when the decoding one yields:
+  each operation runs to its end. Interpreted on js, the limits are not
+  even scaled by `interpreterSlowdown`, as `sandbox.Interpret` would.
+
+In the demo the same is seen directly: with the function names kept
+(`cmd/web-build -names`), stacks sampled with `Debugger.pause` were in
+wazero's `interpreter.callEngine` under `drdec` (a voice message's
+waveform, `ui.waveformOf`). With the real account the stacks could not be
+taken: the tab never let the debugger in. That the account's hang is the
+same work is therefore inferred from the above, not sampled.
+
+**The fix**, as the study's [modules section](#running-modules-beside-go)
+proposes: run the modules in the browser's own WebAssembly engine, in
+workers, with `pkg/sandbox` behind an interface that has a desktop (wazero)
+and a browser implementation. A goroutine then waits on a channel for the
+worker, the page's thread stays free, and decoding is native and in
+parallel. Until then, decoding work in a browser would at least have to
+yield between frames (a short sleep, not `runtime.Gosched`, which lets the
+page do nothing) and draw fewer frames ahead.
+
+To sample a hang next time, enable the debugger before signing in
+(DevTools open, or `Debugger.enable` over the protocol): only a few
+methods, `Debugger.pause` among them, interrupt a busy page.
+
 **Pursue a single-tab, memory-only text client first.** The pinned Gio fork
 drew a WebGL frame, gotd constructed a client and SQLite searched an in-memory
 FTS5 index in Chromium. The unmodified messenger fails to compile. Even after

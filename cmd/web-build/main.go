@@ -40,10 +40,11 @@ func main() {
 	out := flag.String("o", filepath.Join(os.TempDir(), "komarugram-web"), "output directory")
 	serve := flag.String("serve", "", "serve the output at this address once built, for example 127.0.0.1:8080")
 	noBuild := flag.Bool("no-build", false, "serve the output as it is, without building it again")
+	names := flag.Bool("names", false, "keep the names of the functions in the WebAssembly, for profiles and stacks in the browser's developer tools (some 2% larger)")
 	noRelay := flag.Bool("no-relay", false, "serve no relay: the client then goes without what it reads from other sites (the badges' lists)")
 	flag.Parse()
 	if !*noBuild {
-		if err := build(*out); err != nil {
+		if err := build(*out, *names); err != nil {
 			log.Fatal(err)
 		}
 		log.Printf("built %s", *out)
@@ -58,12 +59,18 @@ func main() {
 	}
 }
 
-func build(out string) error {
+func build(out string, names bool) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
 	wasm := filepath.Join(out, wasmName)
-	cmd := program.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags=-s -w", "-o", wasm, "./cmd/messenger")
+	// -s drops the name section too, and the browser's tools then call
+	// every function by its number.
+	ldflags := "-ldflags=-s -w"
+	if names {
+		ldflags = "-ldflags=-w"
+	}
+	cmd := program.Command("go", "build", "-trimpath", "-tags", tags, ldflags, "-o", wasm, "./cmd/messenger")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
