@@ -1287,6 +1287,10 @@
 "login.sent_call" = "The code will be dictated in a phone call.";
 "login.sent_sms" = "The code was sent by SMS.";
 "login.sign_in" = "Sign in";
+"login.tdata" = "Add an account from a tdata archive";
+"login.tdata_failed" = "Could not add an account from the tdata archive: {error}";
+"login.tdata_known" = "The accounts of this archive are added already.";
+"login.tdata_no_chooser" = "No file chooser is available: install kdialog or zenity, or start the client with -tdata.";
 "login.theme" = "Theme";
 "login.title_code" = "Enter the code";
 "login.title_connecting" = "Connecting…";

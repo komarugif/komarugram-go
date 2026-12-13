@@ -19,6 +19,7 @@ real account in Chrome. In order:
 | 5. Direct transport | Proven: the client signs in by QR as far as the code, which needs `auth.exportLoginToken` answered over `wss://*.web.telegram.org` from a localhost origin. Signing in, history and updates with a real account are left to the maintainer |
 | 6. One tab per auth key | Done: a Web Lock per key, refused at once to a second tab (checked across two tabs), fail closed without Web Locks |
 | 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
+| 8. Files and tdata | The client's file chooser opens the page's in a browser (`<input type=file>`), and the files chosen are copied into its memory, so whatever asks for a file gets a path as on the desktop. The sign-in's corner adds the accounts of a tdata zip, on the desktop as in a browser ([BUILD_WEB.md](BUILD_WEB.md#signing-in-with-a-real-account)) |
 
 Not in the MVP, in the order the study gives: emoji (the page has no color
 emoji font, and the catalogs of packs are fetched from elsewhere), media

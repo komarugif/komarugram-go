@@ -146,7 +146,9 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
   У tdesktop — просто окно с кнопкой «Повторить» (`mtproto/connection_*.cpp`).
 - ✅ **Импорт tdata** [own]. `pkg/tdata` (`ReadZip`, `ReadDir`,
   `ReadDatabase`): zip-архив, каталог и расшифрованная база Telegram Desktop;
-  флаг `-tdata` (`cmd/messenger/main.go:72`), повторный импорт той же
+  флаг `-tdata` (`cmd/messenger/main.go:72`) и кнопка в углу экрана входа
+  (`ui/login_corner.go`, системный выбор файла или выбор файла страницы в
+  браузере), повторный импорт той же
   авторизации — no-op, второй ключ того же пользователя отказывается вместо
   перезаписи (`account/account.go:583`). Читаются и сессии Telethon/Pyrogram
   (`pkg/tdata/database.go:79,209`). У tdesktop импорта нет: он и есть источник.

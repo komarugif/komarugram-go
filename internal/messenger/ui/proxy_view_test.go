@@ -230,6 +230,7 @@ func cornerPage(t *testing.T, store *proxy.Store, ping pingFunc) (*loginPage, *t
 		language:    func() string { return language },
 		setLanguage: func(s string) { language = s },
 		proxy:       newProxyDialog(newProxyView(store, ping, nil)),
+		tdata:       newTDataImport(func(context.Context, []byte) error { return nil }, func() {}),
 	}
 	return page, &mode, &language
 }

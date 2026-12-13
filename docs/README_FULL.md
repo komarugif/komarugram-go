@@ -173,6 +173,15 @@ if the account has one. A wrong code or password is asked for again; "Назад
 returns to the phone number. Registering a new Telegram account is not
 supported.
 
+The sign-in's corner (beside the language, the theme and the proxy) also
+adds the accounts of a tdata zip, as `-tdata` does, without a code: the
+system's file chooser, or the page's in a browser, picks the archive; the
+first account becomes the window's and the sign-in under way is given up,
+the others are listed (and open windows of their own on the desktop). What
+fails is told in a toast. An archive's auth key is the one of the client it
+came from: the two must not run at once, or Telegram ends the key
+(`AUTH_KEY_DUPLICATED`).
+
 Before an account is added — by sign-in or by a `-tdata` archive with an
 account not seen before — and while local data is not protected, the window
 offers to protect it (see below). The offer can be declined; it comes again

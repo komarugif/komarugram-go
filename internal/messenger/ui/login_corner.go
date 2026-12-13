@@ -3,9 +3,13 @@
 package ui
 
 import (
+	"context"
+	"errors"
 	"image"
+	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -17,6 +21,8 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 
+	"komarugram/internal/crash"
+	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/localization"
 )
 
@@ -31,15 +37,101 @@ const (
 // loginCorner is what the sign-in offers in the corner of the window before
 // there is an account to have settings: the language, the theme and the proxy,
 // without which a window that cannot reach Telegram could not be read, or
-// gone on from.
+// gone on from; and an account of Telegram Desktop's tdata, added without a
+// code.
 type loginCorner struct {
 	mode        func() themeMode
 	setMode     func(themeMode)
 	language    func() string
 	setLanguage func(string)
 	proxy       *proxyDialog
+	// tdata adds the accounts of a tdata archive, nil where the window
+	// cannot (Services.ImportTData).
+	tdata *tdataImport
 
-	themeButton, languageButton, proxyButton surface
+	themeButton, languageButton, proxyButton, tdataButton surface
+}
+
+// tdataFilter is the archives of Telegram Desktop's tdata the client reads,
+// as -tdata does.
+var tdataFilter = fileFilter{"tdata (zip)", []string{".zip"}}
+
+// ErrNothingImported is what ImportTData returns when every account of the
+// archive was added before.
+var ErrNothingImported = errors.New("the accounts of the archive are added already")
+
+// tdataImport asks for a tdata archive and gives it to the host, which adds
+// its accounts and makes the first this window's: the sign-in then ends as
+// if signed in. What fails is told in the corner's toast.
+type tdataImport struct {
+	add        func(ctx context.Context, archive []byte) error
+	invalidate func()
+	// choose is the file chooser, chooseFile; tests replace it.
+	choose func(ctx context.Context, filter *fileFilter) fileChoice
+	busy   atomic.Bool
+	failed chan error
+	toast  toast
+}
+
+func newTDataImport(add func(context.Context, []byte) error, invalidate func()) *tdataImport {
+	return &tdataImport{add: add, invalidate: invalidate, choose: chooseFile, failed: make(chan error, 1)}
+}
+
+// start asks for the archive and adds it, unless that is under way.
+func (t *tdataImport) start() {
+	if !t.busy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer t.busy.Store(false)
+		defer crash.Recover("tdata import", func(p *crash.Panic) { t.fail(p) })
+		ctx := context.Background()
+		choice := t.choose(ctx, &tdataFilter)
+		if choice.err != nil {
+			t.fail(choice.err)
+			return
+		}
+		if choice.path == "" {
+			return
+		}
+		archive, err := os.ReadFile(choice.path)
+		if err == nil {
+			err = t.add(ctx, archive)
+		}
+		if err != nil {
+			t.fail(err)
+		}
+	}()
+}
+
+func (t *tdataImport) fail(err error) {
+	select {
+	case t.failed <- err:
+	default:
+	}
+	t.invalidate()
+}
+
+// update shows in the toast what failed since the last frame.
+func (t *tdataImport) update(l localization.Catalog) {
+	select {
+	case err := <-t.failed:
+		t.toast.Show(tdataFailure(err, l))
+	default:
+	}
+}
+
+// tdataFailure says what went wrong with an import.
+func tdataFailure(err error, l localization.Catalog) string {
+	switch {
+	case errors.Is(err, ErrNothingImported):
+		return l.T("login.tdata_known")
+	case errors.Is(err, account.ErrAccountExists):
+		return l.T("login.account_exists")
+	case errors.Is(err, errNoChooser):
+		return l.T("login.tdata_no_chooser")
+	}
+	return strings.ReplaceAll(l.T("login.tdata_failed"), "{error}", err.Error())
 }
 
 // nextTheme is the theme the button of the theme changes to.
@@ -73,6 +165,9 @@ func (c *loginCorner) Update(gtx layout.Context) {
 	}
 	if c.proxyButton.Clicked(gtx) {
 		c.proxy.Open(gtx)
+	}
+	if c.tdata != nil && c.tdataButton.Clicked(gtx) {
+		c.tdata.start()
 	}
 }
 
@@ -128,6 +223,16 @@ func (c *loginCorner) Layout(gtx layout.Context, l localization.Catalog) {
 			}
 			return dims
 		},
+	}
+	if c.tdata != nil {
+		c.tdata.update(l)
+		buttons = append(buttons, func(gtx layout.Context) layout.Dimensions {
+			return c.tdataButton.Layout(gtx, box, style(l.T("login.tdata")), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(box)
+				return icon(gtx, iconUnarchive)
+			})
+		})
+		defer c.tdata.toast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
 	}
 	gap := gtx.Dp(cornerGap)
 	width := len(buttons)*size + (len(buttons)-1)*gap

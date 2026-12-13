@@ -43,6 +43,16 @@ Devices, and closing the tab does not end it: log out in the client's
 settings first, or end it from another device. The page asks before it is
 left or reloaded.
 
+**Without a code.** The button in the sign-in's corner beside the proxy
+adds the accounts of a Telegram Desktop tdata zip, as `-tdata` does on the
+desktop: the page's file chooser copies the archive into its memory, and
+the first account opens at once. As everything else, it is gone with the
+page: the next one takes the archive again, not a code. The key is the
+one of the client the archive came from, and the two must not be connected
+at once: Telegram ends a key used from two places
+(`AUTH_KEY_DUPLICATED`). Take the archive of a client that is closed, or
+one made for the browser.
+
 **One tab per account.** Two connections on one auth key make Telegram end
 the key with `AUTH_KEY_DUPLICATED`. On the desktop a lock file keeps a
 second process off the key (`account.lockFile`); in a browser it is a

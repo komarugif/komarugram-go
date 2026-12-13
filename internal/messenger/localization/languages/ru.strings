@@ -1345,6 +1345,10 @@
 "login.sent_call" = "Код продиктуют по телефону.";
 "login.sent_sms" = "Код отправлен в SMS.";
 "login.sign_in" = "Войти";
+"login.tdata" = "Добавить аккаунт из архива tdata";
+"login.tdata_failed" = "Не удалось добавить аккаунт из архива tdata: {error}";
+"login.tdata_known" = "Аккаунты из этого архива уже добавлены.";
+"login.tdata_no_chooser" = "Окно выбора файла недоступно: установите kdialog или zenity либо запустите клиент с -tdata.";
 "login.theme" = "Тема";
 "login.title_code" = "Введите код";
 "login.title_connecting" = "Подключение…";

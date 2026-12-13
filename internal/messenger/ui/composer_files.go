@@ -52,9 +52,12 @@ func chooseFile(ctx context.Context, filter *fileFilter) fileChoice {
 
 // chooseFiles is chooseFile that may take several files, as the attachment
 // menu does. The chooser is the system's own: kdialog or zenity on Linux,
-// filepanel on Haiku, the Windows and macOS dialogs elsewhere. Haiku's
-// filepanel has no filter, so it shows every file.
+// filepanel on Haiku, the Windows and macOS dialogs elsewhere, the page's
+// in a browser. Haiku's filepanel has no filter, so it shows every file.
 func chooseFiles(ctx context.Context, filter *fileFilter, several bool) fileChoice {
+	if runtime.GOOS == "js" {
+		return choosePageFiles(ctx, filter, several)
+	}
 	var patterns []string
 	if filter != nil {
 		for _, ext := range filter.extensions {

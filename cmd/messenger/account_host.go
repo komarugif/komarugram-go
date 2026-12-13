@@ -613,6 +613,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 		Build: func(w *appwindow.Window) appwindow.Content {
 			window = w
 			session.window.Store(w)
+			// The account of a tdata archive the sign-in's corner added,
+			// which the sign-in takes in place of the one it signs in.
+			imported := make(chan *account.Account, 1)
 			content := ui.New(w, session.store, ui.Services{
 				Preferences: h.preferences, MiniApps: h.miniapps, Accounts: h, Security: h.security, Proxies: h.proxies,
 				PeerBadges:     h.peerBadges,
@@ -626,6 +629,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
 				Uninstall:               h.uninstaller(),
+				ImportTData: func(ctx context.Context, archive []byte) error {
+					return h.importTData(ctx, archive, imported)
+				},
 			})
 			app = content
 			session.app.Store(content)
@@ -699,12 +705,10 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 						if err := offer(ctx); err != nil {
 							return err
 						}
-						a, err := h.manager.Add(ctx, p)
+						a, err := h.addOrImported(ctx, p, imported)
 						if err != nil {
 							return err
 						}
-						h.keepProxies()
-						h.addAccounts(a)
 						chosen = a
 					}
 					session.id.Store(chosen.ID)
@@ -724,6 +728,82 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			})
 			return content
 		},
+	}
+}
+
+// importTData adds the accounts of a tdata archive, as -tdata does, and
+// hands the first to the sign-in waiting on to: the window it was added
+// from. The others are listed, and on the desktop open windows of their
+// own; a browser's page has one window, and they wait in the list.
+func (h *accountWindows) importTData(ctx context.Context, archive []byte, to chan<- *account.Account) error {
+	t, err := account.ReadTData(archive)
+	if err != nil {
+		return err
+	}
+	added, err := h.manager.ImportTData(ctx, t)
+	if len(added) > 0 {
+		h.keepProxies()
+		h.addAccounts(added...)
+	}
+	if err != nil {
+		return err
+	}
+	if len(added) == 0 {
+		return ui.ErrNothingImported
+	}
+	select {
+	case to <- added[0]:
+	default:
+		// The sign-in has one from before that it has not taken yet.
+		h.Open(added[0].ID)
+	}
+	if !inBrowser {
+		for _, other := range added[1:] {
+			h.Open(other.ID)
+		}
+	}
+	return nil
+}
+
+// addOrImported signs in a new account with p, unless an account of a tdata
+// archive comes first on imported: the sign-in under way is then given up,
+// and that account is the one.
+func (h *accountWindows) addOrImported(ctx context.Context, p account.Prompter, imported <-chan *account.Account) (*account.Account, error) {
+	type result struct {
+		a   *account.Account
+		err error
+	}
+	signIn, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan result, 1)
+	go func() {
+		defer crash.Recover("sign-in", func(p *crash.Panic) { done <- result{err: p} })
+		a, err := h.manager.Add(signIn, p)
+		done <- result{a, err}
+	}()
+	added := func(r result) (*account.Account, error) {
+		if r.err != nil {
+			return nil, r.err
+		}
+		h.keepProxies()
+		h.addAccounts(r.a)
+		return r.a, nil
+	}
+	select {
+	case r := <-done:
+		return added(r)
+	case a := <-imported:
+		cancel()
+		// Add removes what it kept of the sign-in as it returns. One that
+		// ended signed in all the same is kept too, listed.
+		if r := <-done; r.err == nil {
+			added(r)
+		}
+		return a, nil
+	case <-ctx.Done():
+		cancel()
+		<-done
+		return nil, ctx.Err()
 	}
 }
 

@@ -234,6 +234,7 @@ type App struct {
 	signIn *loginPage
 	// proxies are the proxies of the window, for its settings and its sign-in.
 	proxies      *proxyView
+	importTData  func(ctx context.Context, archive []byte) error
 	security     *securityView
 	windowLocked *atomic.Bool
 	visualLock   *visualLockView
@@ -294,6 +295,12 @@ type Services struct {
 	// control what the account's player and the window's media viewer
 	// play; nil shows them nothing, as in tests.
 	MediaControls *MediaControls
+	// ImportTData adds the accounts of a Telegram Desktop tdata archive, as
+	// -tdata does, and makes the first the account of this window, whose
+	// sign-in then ends: the sign-in offers it in its corner. It returns
+	// ErrNothingImported when every account of the archive was added
+	// before. Nil offers no import.
+	ImportTData func(ctx context.Context, archive []byte) error
 }
 
 // New creates the messenger UI.
@@ -410,6 +417,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.proxies = newProxyView(services.Proxies, services.PingProxy, w.Invalidate)
 	a.settings.proxy = a.proxies
 	a.settings.uninstall = services.Uninstall
+	a.importTData = services.ImportTData
 	a.settings.shortcuts = newShortcutSettings(a.shortcutPrefs, a.preferences.SetShortcuts, a.shortcutCatalog, w.Invalidate, &a.settings.toast)
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
@@ -1153,6 +1161,9 @@ func (a *App) RequireLogin(l *login.Login) {
 		language:    func() string { return a.preferences.Global().Language },
 		setLanguage: a.setLanguage,
 		proxy:       newProxyDialog(a.proxies),
+	}
+	if a.importTData != nil {
+		a.signIn.corner.tdata = newTDataImport(a.importTData, a.window.Invalidate)
 	}
 }
 
