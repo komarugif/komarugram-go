@@ -324,6 +324,19 @@ keeps it from coming back:
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- **Set the demo's settings with a file, not through its Settings page:**
+  `-demo-settings FILE` takes JSON of `settings.json`'s form over the
+  defaults, in memory alone (nothing is saved), with only what it
+  changes: `{"global": {"theme": 2, "language": "en", "video_player":
+  "internal"}}`; the demo's account is `""` under `"accounts"`.
+  `messenger -demo-settings-defaults` prints every setting at its
+  default, in that form, to copy from; what each means is in
+  `internal/messenger/preferences` (`Global`, its comments and
+  constants). A field the client does not know, a value it does not
+  take, or a bad version stops the demo with the reason (inside
+  `ghost`, whose reader is its own, an unknown field passes unseen).
+  The demo starts with them, as a user's saved settings would; the
+  settings it changes while it runs are lost when it ends.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.

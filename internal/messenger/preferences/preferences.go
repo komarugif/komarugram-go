@@ -6,6 +6,7 @@
 package preferences
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -914,12 +916,112 @@ func OpenPath(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	data := fileData{Global: defaults()}
-	if err := json.Unmarshal(b, &data); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+	data, err := parse(b, false)
+	if err != nil {
+		return nil, err
 	}
-	if data.Version != version {
-		return nil, fmt.Errorf("unsupported settings version %d", data.Version)
+	s.global = data.Global
+	if data.Accounts != nil {
+		s.accounts = data.Accounts
+		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
+	}
+	return s, nil
+}
+
+// MemoryFrom is Memory with the settings of b over the defaults, kept in
+// memory alone: JSON of settings.json's form, whose "version" may be left
+// out, and whose "global" and "accounts" may have only what they change:
+// a setting left out has its default. A field this version does not know
+// is an error, for the demo's -demo-settings, where it is a typo.
+func MemoryFrom(b []byte) (*Store, error) {
+	data, err := parse(b, true)
+	if err != nil {
+		return nil, err
+	}
+	s := Memory()
+	s.global = data.Global
+	if data.Accounts != nil {
+		s.accounts = data.Accounts
+	}
+	return s, nil
+}
+
+// DefaultJSON is the settings out of the box in the form MemoryFrom takes,
+// with every field there is, those settings.json leaves out at their zero
+// (omitempty) too, in the order of their names: what to start a file of
+// settings from.
+func DefaultJSON() ([]byte, error) {
+	global, err := everyField(reflect.ValueOf(defaults()))
+	if err != nil {
+		return nil, err
+	}
+	return json.MarshalIndent(map[string]any{"version": version, "global": global, "accounts": map[string]any{}}, "", "  ")
+}
+
+// everyField is v as JSON would have it, with the fields of its structs
+// that omitempty leaves out: a struct as an object of all its fields, nil
+// pointers, maps and slices as null, so that the object reads back into v;
+// a value that marshals itself, and others, as json.Marshal has them.
+func everyField(v reflect.Value) (any, error) {
+	marshaler := reflect.TypeFor[json.Marshaler]()
+	switch {
+	case v.Type().Implements(marshaler) || reflect.PointerTo(v.Type()).Implements(marshaler):
+	case v.Kind() == reflect.Pointer:
+		if v.IsNil() {
+			return nil, nil
+		}
+		return everyField(v.Elem())
+	case v.Kind() == reflect.Struct:
+		fields := map[string]any{}
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if !f.IsExported() || name == "-" {
+				continue
+			}
+			value, err := everyField(v.Field(i))
+			if err != nil {
+				return nil, err
+			}
+			if f.Anonymous && name == "" {
+				// An embedded struct's fields are its owner's, as JSON has them.
+				if inner, ok := value.(map[string]any); ok {
+					for k, x := range inner {
+						fields[k] = x
+					}
+					continue
+				}
+			}
+			if name == "" {
+				name = f.Name
+			}
+			fields[name] = value
+		}
+		return fields, nil
+	case (v.Kind() == reflect.Map || v.Kind() == reflect.Slice) && v.IsNil():
+		return nil, nil
+	}
+	b, err := json.Marshal(v.Interface())
+	return json.RawMessage(b), err
+}
+
+// parse reads settings of settings.json's form over the defaults, as
+// OpenPath does; strict, as MemoryFrom does, it takes no field it does not
+// know, and no version but this one, or none.
+func parse(b []byte, strict bool) (fileData, error) {
+	data := fileData{Global: defaults()}
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	if strict {
+		decoder.DisallowUnknownFields()
+	}
+	if err := decoder.Decode(&data); err != nil {
+		return fileData{}, fmt.Errorf("read settings: %w", err)
+	}
+	if decoder.More() {
+		return fileData{}, errors.New("read settings: more than one JSON value")
+	}
+	if data.Version != version && !(strict && data.Version == 0) {
+		return fileData{}, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
 	data.Global.Menus.migrateNavigation()
 	if !settingsAccessible(data.Global) {
@@ -929,19 +1031,14 @@ func OpenPath(path string) (*Store, error) {
 		data.Global.Menus[NavigationMenu] = menu
 	}
 	if err := validate(data.Global); err != nil {
-		return nil, fmt.Errorf("read settings: %w", err)
+		return fileData{}, fmt.Errorf("read settings: %w", err)
 	}
 	// Settings older than the trusted list name no site: they get the one
 	// trusted out of the box. A list emptied by hand is empty, not nil.
 	if data.Global.TrustedSites == nil {
 		data.Global.TrustedSites = []string{DefaultTrustedSite}
 	}
-	s.global = data.Global
-	if data.Accounts != nil {
-		s.accounts = data.Accounts
-		migrateArchiveVisibility(s.accounts, s.global.ChatArchive)
-	}
-	return s, nil
+	return data, nil
 }
 
 // The archive switch was shared even by accounts with pinned Visibility.

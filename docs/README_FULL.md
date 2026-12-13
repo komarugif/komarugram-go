@@ -75,6 +75,8 @@ go run ./cmd/messenger                     # sign in by phone number; the sessio
 go run ./cmd/messenger -demo               # demo data, no account
 go run ./cmd/messenger -demo-signin        # demo data, after the sign-in that comes before an account (code 12345, cloud password demo)
 go run ./cmd/messenger -demo -demo-open album -demo-quiet   # demo data, opened at the album, without the emoji pack offer
+go run ./cmd/messenger -demo -demo-settings demo.json       # demo data, with the settings demo.json changes over the defaults (kept in memory)
+go run ./cmd/messenger -demo-settings-defaults > demo.json  # every setting at its default, the form -demo-settings takes
 go run ./cmd/messenger -demo-chats 50000   # try the UI with a huge chat list
 go run ./cmd/messenger -tdata pkg/tdata/assets/tdata.zip          # import and open a real account
 go run ./cmd/messenger -tdata assets                              # import every tdata zip and open one window per account

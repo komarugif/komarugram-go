@@ -69,6 +69,8 @@ func main() {
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
 	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
+	demoSettings := flag.String("demo-settings", "", "on demo data, take the settings from this JSON file over the defaults, in memory alone: settings.json's form, {\"global\": {...}, \"accounts\": {\"\": {...}}} (the demo's account is \"\"), with only what it changes; -demo-settings-defaults prints them all")
+	demoSettingsDefaults := flag.Bool("demo-settings-defaults", false, "print the settings out of the box as JSON, the form -demo-settings takes, and exit")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
 	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
@@ -151,7 +153,15 @@ func main() {
 	if profiling && *check {
 		fail("-profile requires a window; cannot be combined with -check")
 	}
-	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag
+	if *demoSettingsDefaults {
+		b, err := preferences.DefaultJSON()
+		if err != nil {
+			fail(err.Error())
+		}
+		os.Stdout.Write(append(b, '\n'))
+		return
+	}
+	demoMode := *demo || *demoChats > 0 || *demoPanic || *demoNotify > 0 || *demoSignInFlag || *demoSettings != ""
 	if *walletTestnetDir != "" {
 		if demoMode || *check || len(tdataPaths) != 0 || profiling {
 			fail("-wallet-testnet requires a standalone window")
@@ -203,7 +213,7 @@ func main() {
 
 	if demoMode {
 		reportLastCrash(catalog)
-		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoOpen, *demoQuiet)
+		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoOpen, *demoQuiet, *demoSettings)
 		return
 	}
 	// A second start brings the running instance back from the tray.
@@ -394,8 +404,11 @@ func reportLastCrash(catalog localization.Catalog) {
 // neither reads nor changes the user's settings, accounts or local-data
 // protection. With signIn the window starts at the sign-in that comes before
 // the first account (demo_signin.go), and the demo's data show once it is done.
-func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn bool, open string, quiet bool) {
-	prefs := preferences.Memory()
+func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn bool, open string, quiet bool, settings string) {
+	prefs, err := demoPreferences(settings)
+	if err != nil {
+		log.Fatalf("-demo-settings: %v", err)
+	}
 	followLanguage(prefs)
 	process := newProcess(profile, profileDir, localization.For(prefs.Global().Language), nil)
 	var protection *security.Manager
@@ -816,4 +829,17 @@ func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error)
 		return key, nil
 	}
 	return model.MessageKey{}, fmt.Errorf("%q is neither CHAT/MESSAGE nor one of %s", value, strings.Join(mockstore.Landmarks(), ", "))
+}
+
+// demoPreferences are the demo's settings, in memory: those out of the box,
+// with what the JSON file at path changes over them, for none but "".
+func demoPreferences(path string) (*preferences.Store, error) {
+	if path == "" {
+		return preferences.Memory(), nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return preferences.MemoryFrom(b)
 }
