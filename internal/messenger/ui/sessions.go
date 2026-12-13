@@ -6,6 +6,7 @@ import (
 	"context"
 	"image"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -285,7 +286,7 @@ func sessionPlace(s model.Session, now time.Time, l localization.Catalog) string
 func (v *sessionsView) layoutRow(gtx layout.Context, s model.Session, now time.Time, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(sessionsItemSize))
-	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: strings.TrimSpace(s.Device + " " + s.App)}
 	return v.row(s.Hash).Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pic := gtx.Dp(40)
 		offset(gtx, image.Pt(gtx.Dp(14), (size.Y-pic)/2), func(gtx layout.Context) layout.Dimensions {

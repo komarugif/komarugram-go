@@ -91,13 +91,11 @@ func testProfileLinkGesture(t *testing.T, variant string, size image.Point, sour
 	// label. Text bounds can span the column, so aim inside the first glyph.
 	target := func(label string) image.Point {
 		t.Helper()
-		for _, n := range slices.Backward(router.AppendSemantics(nil)) {
-			if n.Desc.Label == label {
-				return n.Desc.Bounds.Min.Add(image.Pt(8, 8))
-			}
+		found := semanticsOf(&router).labeled(label)
+		if len(found) == 0 {
+			t.Fatalf("no visible %q", label)
 		}
-		t.Fatalf("no visible %q", label)
-		return image.Point{}
+		return found[len(found)-1].Desc.Bounds.Min.Add(image.Pt(8, 8))
 	}
 	point := func(kind pointer.Kind, at image.Point) {
 		buttons := pointer.ButtonPrimary

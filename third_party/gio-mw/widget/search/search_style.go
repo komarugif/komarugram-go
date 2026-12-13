@@ -101,12 +101,14 @@ func (s *widgetStyle) layoutLeadingIcon(gtx layout.Context) layout.Dimensions {
 		})
 	}
 	if s.hasLeadingButton() {
-		semantic.Button.Add(gtx.Ops)
-		semantic.LabelOp(s.LeadingIcon.Label).Add(gtx.Ops)
 		if s.Search.LeadingIcon.Clickable.Hovered() {
 			pointer.CursorPointer.Add(gtx.Ops)
 		}
-		return s.Search.LeadingIcon.Clickable.Layout(gtx, leadingIcon)
+		// Inside the clickable, whose area the description is of.
+		return s.Search.LeadingIcon.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			wdk.Semantic{Class: semantic.Button, Label: s.LeadingIcon.Label}.Add(gtx.Ops)
+			return leadingIcon(gtx)
+		})
 	} else {
 		return leadingIcon(gtx)
 	}
@@ -133,9 +135,8 @@ func (s *widgetStyle) layoutTrailingIcon(gtx layout.Context) layout.Dimensions {
 	if s.Search.TrailingIcon.Clickable.Hovered() {
 		pointer.CursorPointer.Add(gtx.Ops)
 	}
-	semantic.Button.Add(gtx.Ops)
-	semantic.LabelOp(s.TrailingIcon.Label).Add(gtx.Ops)
 	return s.Search.TrailingIcon.Clickable.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		wdk.Semantic{Class: semantic.Button, Label: s.TrailingIcon.Label}.Add(gtx.Ops)
 		p := block.Padding{End: paddingHorizontal}
 		return p.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			finalIconSize := gtx.Dp(iconSize)
@@ -172,6 +173,7 @@ func (s *widgetStyle) layoutMainContent(gtx layout.Context) layout.Dimensions {
 				Color:    inputTextColor,
 				TypeInfo: typeInfo,
 				Shaper:   s.shaper,
+				Label:    s.SupportingText,
 			})
 		}
 		// The hint stays until something is typed, focused or not.

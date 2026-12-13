@@ -10,6 +10,7 @@ import (
 	"gio-mw/wdk"
 	"gio-mw/widget/scroll"
 	"gioui.org/f32"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
@@ -222,7 +223,9 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail str
 	}
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
-	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	// A check box to accessibility, named by the chat's title.
+	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor,
+		button: title, role: semantic.CheckBox, checkable: true, selected: checked}
 	content := func(gtx layout.Context) layout.Dimensions {
 		avatarPx := gtx.Dp(40)
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)

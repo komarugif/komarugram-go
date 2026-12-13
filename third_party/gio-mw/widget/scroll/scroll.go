@@ -27,9 +27,6 @@ import (
 )
 
 const (
-	// A wheel notch scrolls by wheelStep pixels over wheelDuration.
-	wheelStep     = 100
-	wheelDuration = 200 * time.Millisecond
 	// Where the platform does not tell a wheel from a touchpad
 	// (pointer.Event.Wheel), scroll events smaller than this are taken
 	// for a touchpad's.
@@ -51,46 +48,47 @@ const (
 	thumbMinLength = unit.Dp(32)
 )
 
-// WheelScale converts scroll event distances to pixels. Gio reports a wheel
-// notch as 100 pixels on Wayland, but on X11 as two events of 10 pixels (for
-// the press and the release of the wheel button), so X11 is scaled up.
-var WheelScale = defaultWheelScale()
-
-func defaultWheelScale() float32 {
-	if unixDesktop() && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return 5
-	}
-	return 1
-}
+// WheelScale converts scroll event distances to pixels. Gio reports a
+// wheel's notch as 120 on X11 and Wayland, as on Windows, and on Haiku; a
+// row of a wheel as 40 points on macOS.
+var WheelScale float32 = 1
 
 // TouchpadScale converts the distances of a touchpad, and of the kinetic
-// scrolling after it, to pixels, after WheelScale. Gio passes on the axis
-// values of Wayland as they are, libinput's units, which scroll several
-// times slower than other programs: Chromium multiplies them by 10, or by
-// 2.5 with its WaylandUnscaledTouchpadScrolling; lists here by 2.5. On X11
-// Gio makes 20 of a unit of XInput 2's smooth scrolling, the scrolling of a
-// wheel's notch, and xf86-input-libinput makes such a unit of 15 of
-// libinput's units: 2.5 pixels each there too take 0.375 of the 100 pixels
-// of a notch. Other platforms send pixels.
+// scrolling after it, to pixels, after WheelScale: as Chromium does, on
+// Wayland and X11 alike, measured live (docs/SCROLLING.md). Gio passes on
+// the axis values of Wayland in the window's pixels, libinput's units,
+// which Chromium scrolls 12 pixels each: XWayland makes a notch of 10 of
+// them, and Chromium, as Gio on X11, scrolls a notch of XInput 2's by 120.
+// The touchpad of an XWayland window cannot be told from a wheel, and
+// scrolls as one, so this is also what keeps a window of Wayland and one
+// of XWayland alike. On X11 Gio sends XInput 2's units of smooth
+// scrolling as notches, which Chromium scrolls as far as a wheel's.
+// Other platforms send pixels.
 var TouchpadScale = defaultTouchpadScale()
 
 func defaultTouchpadScale() float32 {
-	if unixDesktop() {
-		if os.Getenv("WAYLAND_DISPLAY") != "" {
-			return 2.5
-		}
-		return 2.5 * 15 / wheelStep
+	if wayland() {
+		return NotchPixels / xwaylandStep
 	}
 	return 1
 }
 
+// xwaylandStep is the axis values of Wayland XWayland makes a notch of,
+// for X11's smooth scrolling (DEFAULT_AXIS_STEP_DISTANCE in its
+// xwayland-input.c).
+const xwaylandStep = 10
+
+// wayland tells whether Gio's windows are Wayland's: they are, on a Unix
+// desktop, unless WAYLAND_DISPLAY is not set.
+func wayland() bool {
+	return unixDesktop() && os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
 // ContinuousScale is TouchpadScale for continuous scrolling
-// (pointer.Event.Continuous), which Wayland tells apart: a trackpoint's, in
-// the same units as a touchpad's. A trackpoint's scrolling stops when the
-// stick is let go, with nothing like the kinetic scrolling that carries a
-// touchpad's swipe on, and with a touchpad's scale it took too long to go
-// far; it is twice as fast. The factor was chosen, not measured.
-var ContinuousScale = 2 * TouchpadScale
+// (pointer.Event.Continuous), which Wayland tells apart: a trackpoint's,
+// in the same units as a touchpad's. Chromium, GTK and Qt scroll it as a
+// touchpad, and XWayland cannot tell it from one.
+var ContinuousScale = TouchpadScale
 
 func unixDesktop() bool {
 	return runtime.GOOS == "linux" || runtime.GOOS == "freebsd" || runtime.GOOS == "openbsd"
@@ -101,10 +99,11 @@ func unixDesktop() bool {
 // and Haiku.
 var wheelKnown = unixDesktop() || runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "haiku"
 
-// NotchPixels is how far a wheel's notch scrolls a list, and what Pixels
-// gives for one on X11 and on Windows; on Wayland the compositor chooses
-// (150 on KDE Plasma).
-const NotchPixels = wheelStep
+// NotchPixels is how far a wheel's notch scrolls a list, as in Chromium,
+// and what Pixels gives for one on X11, Wayland, Windows and Haiku. On X11
+// and Wayland a list multiplies it by the window's scale (Distance): it is
+// 120 Dp there, as in Chromium, which scrolls a notch by 120 Dp on both.
+const NotchPixels = 120
 
 // IsWheel tells whether scroll event e is of a wheel's notches, which glide,
 // rather than of a touchpad or of kinetic scrolling, which follow the
@@ -116,9 +115,10 @@ func IsWheel(e pointer.Event) bool {
 	return math.Abs(float64(e.Scroll.X*WheelScale)) >= preciseBelow || math.Abs(float64(e.Scroll.Y*WheelScale)) >= preciseBelow
 }
 
-// Pixels is how far scroll event e scrolls a list, in pixels, the same on
-// every platform: about NotchPixels a wheel's notch, which X11 sends as two
-// events, and as far as the fingers went on a touchpad.
+// Pixels is how far scroll event e scrolls a list, the same on every
+// platform: NotchPixels a wheel's notch, which X11 sends as two events, and
+// as far as the fingers went on a touchpad. Distance, which lists scroll
+// by, scales it to the window where it is in Dp.
 func Pixels(e pointer.Event) f32.Point {
 	d := e.Scroll.Mul(WheelScale)
 	switch {
@@ -131,12 +131,51 @@ func Pixels(e pointer.Event) f32.Point {
 	return d
 }
 
-// Trace, when set, is told of every scroll event a List receives: the event
-// as the platform sent it, the distance in pixels it scrolls the list by,
-// and whether that distance is applied at once, as a touchpad's, or
-// animated, as a wheel notch's. It is for measuring what each platform sends, and is called
-// on the goroutine of the window the list is in.
-var Trace func(e pointer.Event, distance float32, precise bool)
+// Distance is how far scroll event e scrolls a list in a window of metric
+// m, in pixels: Pixels, scaled to the window on X11 and Wayland, where Gio
+// sends a notch as 120 whatever the window's scale. A touchpad's scrolling
+// on Wayland is in the window's pixels already; on X11 it is in notches.
+func Distance(m unit.Metric, e pointer.Event) f32.Point {
+	d := Pixels(e)
+	if unixDesktop() && (IsWheel(e) || !wayland()) && m.PxPerDp > 0 {
+		d = d.Mul(m.PxPerDp)
+	}
+	return d
+}
+
+// NotchDistance is how far a wheel's notch scrolls a list in a window of
+// metric m, in pixels: what Distance gives for one.
+func NotchDistance(m unit.Metric) float32 {
+	if unixDesktop() && m.PxPerDp > 0 {
+		return NotchPixels * m.PxPerDp
+	}
+	return NotchPixels
+}
+
+// Trace, when set, is told of every scroll event a List receives. It is
+// for measuring what each platform sends, and is called on the goroutine
+// of the window the list is in.
+var Trace func(TraceEvent)
+
+// TraceEvent is a scroll event a List received.
+type TraceEvent struct {
+	// Event is the event as the platform sent it.
+	Event pointer.Event
+	// Distance is how far it scrolls the list, in pixels.
+	Distance float32
+	// Precise tells that the distance is applied at once, as a touchpad's,
+	// rather than animated, as a wheel notch's.
+	Precise bool
+	// PxPerDp is the window's scale.
+	PxPerDp float32
+}
+
+// TraceFrame, when set, is told of each frame in which a List moved or
+// its wheel animation ran: the frame's time and the whole pixels the list
+// moved by in it. Summed up, these are the curve of the scrolling, to
+// compare with other programs'. It is called on the goroutine of the
+// window the list is in.
+var TraceFrame func(l *List, now time.Time, moved int)
 
 // List is a layout.List with smooth wheel scrolling and an overlay
 // scrollbar: at the right edge of vertical lists, at the bottom of
@@ -157,12 +196,10 @@ type List struct {
 	// Tags of the input areas.
 	area, track byte
 
-	// Wheel animation: total distance, the part applied so far and the
-	// fractional pixels not applied yet.
-	wheelTotal   float32
-	wheelApplied float32
-	wheelStart   time.Time
-	remainder    float32
+	// wheel is the wheel's animation (wheel.go); remainder the fraction of
+	// a pixel not applied yet.
+	wheel     wheelCurve
+	remainder float32
 
 	hovered      bool
 	trackHovered bool
@@ -190,6 +227,9 @@ type List struct {
 
 	// auto is the scrolling by the middle button (autoscroll.go).
 	auto autoscroll
+
+	// traced is what the list moved by in this frame, for TraceFrame.
+	traced int
 }
 
 // Layout lays out n elements like layout.List.Layout.
@@ -197,6 +237,7 @@ func (l *List) Layout(gtx layout.Context, n int, w layout.ListElement) layout.Di
 	l.update(gtx)
 
 	before := l.Position
+	animating := l.wheel.active
 	moved := l.applyWheel(gtx)
 	l.applyAutoscroll(gtx)
 	dims := l.List.Layout(gtx, n, w)
@@ -204,6 +245,10 @@ func (l *List) Layout(gtx layout.Context, n int, w layout.ListElement) layout.Di
 		// The list is at its end in the direction of the animation.
 		l.stopWheel()
 	}
+	if TraceFrame != nil && (l.traced != 0 || animating) {
+		TraceFrame(l, gtx.Now, l.traced)
+	}
+	l.traced = 0
 	l.viewport = l.main(dims.Size)
 	if l.Measurements != nil {
 		l.Position.Length = int(l.Measurements.Total())
@@ -248,7 +293,8 @@ func (l *List) rect(m0, m1, c0, c1 int) image.Rectangle {
 	return image.Rect(c0, m0, c1, m1)
 }
 
-// ScrollBy scrolls smoothly by distance pixels, like a wheel does.
+// ScrollBy scrolls smoothly by distance pixels, like a wheel does: a
+// scrolling that runs goes on to a target that much further.
 func (l *List) ScrollBy(gtx layout.Context, distance float32) {
 	l.lastActive = gtx.Now
 	if !wdk.AnimationEnabled(gtx, wdk.AnimationListScroll) || gtx.Now.IsZero() {
@@ -256,18 +302,12 @@ func (l *List) ScrollBy(gtx layout.Context, distance float32) {
 		l.addOffset(distance)
 		return
 	}
-	// Continue from what is left of a running animation.
-	remaining := l.wheelTotal - l.wheelApplied
-	if remaining*distance < 0 {
-		remaining = 0 // Reversing direction stops the previous scroll.
-	}
-	l.wheelTotal = remaining + distance
-	l.wheelApplied = 0
-	l.wheelStart = gtx.Now
+	l.wheel.add(gtx.Now, distance, gtx.Metric.PxPerDp)
+	gtx.Execute(op.InvalidateCmd{})
 }
 
 func (l *List) stopWheel() {
-	l.wheelTotal, l.wheelApplied = 0, 0
+	l.wheel = wheelCurve{}
 }
 
 // stopPageGlide puts the thumb where the list is.
@@ -278,17 +318,16 @@ func (l *List) stopPageGlide() {
 // applyWheel moves the list by the part of the wheel animation due in this
 // frame and returns the whole pixels it moved the list by.
 func (l *List) applyWheel(gtx layout.Context) int {
-	if l.wheelTotal == 0 {
+	if !l.wheel.active {
 		return 0
 	}
-	progress := float64(gtx.Now.Sub(l.wheelStart)) / float64(wheelDuration)
-	done := progress >= 1 || !wdk.AnimationEnabled(gtx, wdk.AnimationListScroll)
-	target := l.wheelTotal
+	done := l.wheel.finished(gtx.Now) || !wdk.AnimationEnabled(gtx, wdk.AnimationListScroll)
+	target := l.wheel.to
 	if !done {
-		target = l.wheelTotal * float32(token.EasingStandard.Ease(progress))
+		target = l.wheel.value(gtx.Now)
 	}
-	delta := target - l.wheelApplied
-	l.wheelApplied = target
+	delta := target - l.wheel.applied
+	l.wheel.applied = target
 	moved := l.addOffset(delta)
 	if done {
 		l.stopWheel()
@@ -304,6 +343,7 @@ func (l *List) addOffset(distance float32) int {
 	l.remainder += distance
 	whole := float32(math.Trunc(float64(l.remainder)))
 	l.remainder -= whole
+	l.traced += int(whole)
 	if l.Measurements != nil {
 		l.seek(int64(l.scrolled()) + int64(whole))
 	} else {
@@ -344,7 +384,7 @@ func (l *List) update(gtx layout.Context) {
 			// The wheel ends the scrolling by the middle button.
 			l.autoscrollEvent(gtx, e)
 			l.stopPageGlide()
-			d := Pixels(e)
+			d := Distance(gtx.Metric, e)
 			distance := d.Y
 			if l.Axis == layout.Horizontal && d.X != 0 {
 				distance = d.X
@@ -353,7 +393,7 @@ func (l *List) update(gtx layout.Context) {
 			// notch glides.
 			precise := !IsWheel(e)
 			if Trace != nil {
-				Trace(e, distance, precise)
+				Trace(TraceEvent{Event: e, Distance: distance, Precise: precise, PxPerDp: gtx.Metric.PxPerDp})
 			}
 			if precise {
 				l.stopWheel()

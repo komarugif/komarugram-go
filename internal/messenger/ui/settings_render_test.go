@@ -54,23 +54,7 @@ func TestFolderSettingsActions(t *testing.T) {
 	drawPage()
 	toggle := func(label string) {
 		t.Helper()
-		var point f32.Point
-		var find func([]input.SemanticNode) bool
-		find = func(nodes []input.SemanticNode) bool {
-			for _, n := range nodes {
-				if n.Desc.Label == label {
-					point = layout.FPt(n.Desc.Bounds.Min.Add(image.Pt(4, 4)))
-					return true
-				}
-				if find(n.Children) {
-					return true
-				}
-			}
-			return false
-		}
-		if !find(router.AppendSemantics(nil)) {
-			t.Fatalf("checkbox %q not found", label)
-		}
+		point := layout.FPt(semanticsOf(&router).node(t, label).Desc.Bounds.Min.Add(image.Pt(4, 4)))
 		for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {
 			router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: point})
 			drawPage()
@@ -549,22 +533,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		frame()
 		f := h.store.Folders()[2]
 		// The full-width navigation button exposes the row, including its handle.
-		var rowBounds func([]input.SemanticNode) image.Rectangle
-		rowBounds = func(nodes []input.SemanticNode) image.Rectangle {
-			for _, n := range nodes {
-				if n.Desc.Label == f.Title && n.Desc.Class == semantic.Button {
-					return n.Desc.Bounds
-				}
-				if b := rowBounds(n.Children); !b.Empty() {
-					return b
-				}
-			}
-			return image.Rectangle{}
-		}
-		b := rowBounds(router.AppendSemantics(nil))
-		if b.Empty() {
-			t.Fatal("folder row missing from semantics")
-		}
+		b := semanticsOf(&router).control(t, semantic.Button, f.Title).Desc.Bounds
 		router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(image.Pt(b.Min.X+10, (b.Min.Y+b.Max.Y)/2))})
 		frame()
 		if !p.folders.edits[f.ID].handleHover.Update(router.Source()) {

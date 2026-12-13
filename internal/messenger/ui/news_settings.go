@@ -7,9 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/widget/toggle"
-	"gioui.org/io/semantic"
 	"gioui.org/layout"
-	"gioui.org/op/clip"
 )
 
 // newsSiteKey is the setting of the feed's own site panel: the only one
@@ -78,14 +76,9 @@ func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.switches.LayoutWithLabel(gtx, func(gtx layout.Context, key string) layout.Dimensions {
-						dims := label(gtx, l.T(key), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
-						area := clip.Rect{Max: dims.Size}.Push(gtx.Ops)
-						semantic.DescriptionOp(l.T(key)).Add(gtx.Ops)
-						semantic.CheckBox.Add(gtx.Ops)
-						semantic.SelectedOp(slices.Contains(p.switches.GetValues(), key)).Add(gtx.Ops)
-						area.Pop()
-						return dims
+					// The switches name themselves by their labels.
+					return p.switches.LayoutNamed(gtx, l.T, func(gtx layout.Context, key string) layout.Dimensions {
+						return label(gtx, l.T(key), token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 0)
 					})
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

@@ -3,10 +3,12 @@
 package ui
 
 import (
+	"gio-mw/wdk"
 	"image"
 	"math"
 
 	"gio-mw/token"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
@@ -46,9 +48,13 @@ func (c *walletCard) layoutSend(gtx layout.Context, l localization.Catalog, send
 	foreground := walletCardWhite
 	if !enabled {
 		foreground = foreground.SetOpacity(.45)
-		fillRounded(gtx, walletCardWhite.SetOpacity(.09), size, side/2)
-		walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
-		return layout.Dimensions{Size: size}
+		// Disabled, the button takes no input, and is still there to
+		// accessibility.
+		return wdk.Semantic{Class: semantic.Button, Label: l.T("wallet.send")}.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
+			fillRounded(gtx, walletCardWhite.SetOpacity(.09), size, side/2)
+			walletCardIconLayout(gtx, iconSend, foreground, side, iconSide)
+			return layout.Dimensions{Size: size}
+		})
 	}
 	return send.Layout(gtx, size, surfaceStyle{
 		radius: side / 2, background: walletCardWhite.SetOpacity(.22), content: foreground,

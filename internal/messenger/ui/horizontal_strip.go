@@ -74,7 +74,7 @@ func horizontalStripInput(gtx layout.Context, width int, drag *stripDrag, list *
 			d.pressed, d.dragging = false, false
 		case pointer.Scroll:
 			// As far as a list would scroll, the same on every platform.
-			scrollHorizontalStrip(drag, list, invalidate, scroll.Pixels(e).Y)
+			scrollHorizontalStrip(drag, list, invalidate, scroll.Distance(gtx.Metric, e).Y)
 		}
 	}
 }

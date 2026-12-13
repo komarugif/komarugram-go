@@ -38,12 +38,64 @@ put it next to these, and add it to this page.
 - **Stores change in the background.** A store calls its `changed` callback,
   which invalidates the window; components read the store again on the next
   frame and never block on it.
+- **Every control tells what it is.** A clickable element is named to
+  accessibility, text or not: see "Semantics" below.
+
+## Semantics
+
+The router builds a semantic tree of each frame
+(`input.Router.AppendSemantics`): what a screen reader is given, and what
+the tests find controls by. A node is a clip area that declares something:
+a class (`semantic.Button`, `CheckBox`, `Switch`, `RadioButton`, `Editor`),
+a label, a description, whether it is selected or enabled, and the
+gestures its handlers take. Every `widget.Clickable` declares itself
+enabled, so a clickable that says nothing else is a node too, a nameless
+"button" to a reader.
+
+- **Declare inside the clickable.** The class and the label go into the
+  area the input is in: inside the content a `widget.Clickable` lays out
+  (it has pushed its area by then), or after `clip….Push` and before
+  `event.Op`. Added before `Clickable.Layout`, they land on the area
+  around it, as tabs and the search field's icons of `gio-mw` had them.
+- **`surface` does it for you.** `surfaceStyle.button` names the element,
+  a button; `role` makes it a `semantic.Switch`, `CheckBox` or
+  `RadioButton` instead, and `checkable` with `selected` tells whether it
+  is on, picked, or the tab or section shown. Every surface sets `button`:
+  its text, or what its icon stands for.
+- **Elsewhere, `wdk.Semantic`.** `Add` declares a class, a label and a
+  selection in the current area; `Layout` lays out a control that takes no
+  input, a disabled one, in an area of its own, still there to a reader,
+  disabled. The `gio-mw` widgets (buttons, check boxes, switches, radio
+  buttons, tabs, the rail, the search field's icons, sliders) declare
+  themselves through it.
+- **An editor is named by its `Label`.** `widget.Editor` pushes its own
+  area, so nothing outside can name it: set `Editor.Label` (the fork's,
+  `komarugif/gio/LOCAL_CHANGES.md`) to its hint or the field's title, or
+  `wdk.EditorPresentation.Label`.
+- **Labels are keys of the catalog** or data (a chat's title, an emoji),
+  never literals.
+- **A handler that only takes keys or Enter and Leave adds nothing**, and
+  takes nothing away: a label survives it (the fork's
+  `pointerQueue.Frame`; before, such a handler on the root dropped whole
+  overlays from the tree).
+
+Tests read the tree through `semanticTree` (`semantics_helpers_test.go`),
+not walks of their own: `semanticsOf(router)` after a frame;
+`labeled(text)` and `controls(class, text)` find nodes in the order drawn;
+`control(t, class, text)` is the first enabled one, for a click
+(`queueClick(router, center(bounds))`); `requireSemantics(t, tree,
+semanticWant{class, label}…)` fails, with the tree as text, for each
+control missing or taking no click. Only what hangs from the root counts,
+so a lost subtree is caught. A screen that gains a control adds it to
+`semantics_test.go` when a reader must find it; `TestDumpSemantics`
+(`SEMANTICS_DIR`) saves the trees of the window's screens as text, with
+the list of what takes clicks there without a class or a name.
 
 ## Building blocks (`common.go`, `surface.go`, `buttons.go`)
 
 | Component | Use it for |
 |---|---|
-| `surface` + `surfaceStyle` | Anything clickable: background of the selected state, hover and press state layer, ripple, pointer cursor, accessibility label. Rows, chips, tabs and text buttons all embed it. |
+| `surface` + `surfaceStyle` | Anything clickable: background of the selected state, hover and press state layer, ripple, pointer cursor, its class, name and selection to accessibility (see "Semantics"). Rows, chips, tabs and text buttons all embed it. |
 | `textButton(gtx, *surface, text)` | A text-only button in the primary color, as in dialogs and status lines. |
 | `tonalButton(gtx, *surface, text, count)` | A filled button in the secondary container color with an optional count, as the actions over selected messages. |
 | `navigationButton` | Icon and title with a 48 dp target, for navigation controls. Header back buttons keep `backButtonGap` (8 dp) before the following title or avatar, as settings and comments do. |
@@ -1254,7 +1306,7 @@ size-stability fixes remain in place.
   `loadingIndicator` where the content will appear. Text is for what went
   wrong or what the user can do.
 - Don't use `widget.Clickable` alone for a visible element: without a
-  `surface` it has no hover, press or ripple.
+  `surface` it has no hover, press or ripple, and no name to a reader.
 - Don't keep a copy of store data in a component beyond a frame, except
   what an animation needs to finish, as `modal` does.
 

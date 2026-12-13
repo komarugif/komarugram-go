@@ -143,7 +143,7 @@ func (c *folderChip) layoutTitle(gtx layout.Context, title string, folder *model
 		width += gtx.Dp(6) + badgeWidth
 	}
 	size := image.Pt(width, height)
-	style := surfaceStyle{radius: height / 2, background: background, content: content}
+	style := surfaceStyle{radius: height / 2, background: background, content: content, button: title, checkable: true, selected: active}
 	return c.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		offset(gtx, image.Pt(pad, (height-titleDims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
 			titleCall.Add(gtx.Ops)

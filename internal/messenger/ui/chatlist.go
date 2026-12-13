@@ -577,7 +577,7 @@ func (l *chatList) layoutRow(gtx layout.Context, c model.Chat, selected, narrow 
 			ring = sc.Primary.Color
 		}
 		px := gtx.Dp(chatAvatarSize)
-		l.layoutCommunityBadge(gtx, c, image.Pt(gtx.Dp(chatAvatarInset), (dims.Size.Y-px)/2), px, ring)
+		l.layoutCommunityBadge(gtx, c, image.Pt(gtx.Dp(chatAvatarInset), (dims.Size.Y-px)/2), px, ring, catalog)
 	} else if b := l.communityBadges[c.ID]; b != nil {
 		b.community = 0
 	}
@@ -604,6 +604,9 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		radius:     gtx.Dp(chatSelectRadius),
 		background: background,
 		content:    titleColor,
+		button:     catalog.ChatTitle(c),
+		checkable:  true,
+		selected:   selected,
 	}
 	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(chatRowPadding)

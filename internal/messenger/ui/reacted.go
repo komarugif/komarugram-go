@@ -265,7 +265,7 @@ func (d *reactedDialog) row(gtx layout.Context, p *chatPage, s *surface, r model
 		p.openSender(reactedSender(d.msg, r))
 		d.modal.Close()
 	}
-	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor}
+	style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: r.Name}
 	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		return d.rowContent(gtx, p, size, r)
 	})

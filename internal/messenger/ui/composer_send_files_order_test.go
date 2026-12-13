@@ -12,6 +12,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -123,17 +124,9 @@ func TestFilesBoxReordersByDragging(t *testing.T) {
 func tilePoints(t *testing.T, r *input.Router, n int) []f32.Point {
 	t.Helper()
 	var found []image.Rectangle
-	var walk func([]input.SemanticNode)
-	walk = func(nodes []input.SemanticNode) {
-		for _, node := range nodes {
-			// A label is told on the button and the nodes inside it alike.
-			if node.Desc.Label == english().T("files.remove") && !slices.Contains(found, node.Desc.Bounds) {
-				found = append(found, node.Desc.Bounds)
-			}
-			walk(node.Children)
-		}
+	for _, node := range semanticsOf(r).controls(semantic.Button, english().T("files.remove")) {
+		found = append(found, node.Desc.Bounds)
 	}
-	walk(r.AppendSemantics(nil))
 	if len(found) != n {
 		t.Fatalf("%d pictures, want %d", len(found), n)
 	}
@@ -194,22 +187,7 @@ func TestFilesBoxButtonTooltips(t *testing.T) {
 	settleBox(t, h)
 	center := func(label string) f32.Point {
 		t.Helper()
-		var found []image.Rectangle
-		var walk func([]input.SemanticNode)
-		walk = func(nodes []input.SemanticNode) {
-			for _, node := range nodes {
-				if node.Desc.Label == label {
-					found = append(found, node.Desc.Bounds)
-				}
-				walk(node.Children)
-			}
-		}
-		walk(h.router.AppendSemantics(nil))
-		if len(found) == 0 {
-			t.Fatalf("no %q", label)
-		}
-		b := found[0]
-		return f32.Pt(float32(b.Min.X+b.Max.X)/2, float32(b.Min.Y+b.Max.Y)/2)
+		return center(semanticsOf(&h.router).node(t, label).Desc.Bounds)
 	}
 	hover := func(at f32.Point) string {
 		h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at, Time: time.Duration(h.now.UnixNano())})

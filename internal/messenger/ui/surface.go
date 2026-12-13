@@ -35,11 +35,28 @@ type surfaceStyle struct {
 	// content is the color of what the element shows; the state layer and
 	// the ripple are drawn in it.
 	content token.MatColor
-	// button, if set, describes the element to accessibility as a button
-	// labeled so, for elements without text of their own.
+	// button, if set, names the element to accessibility: a button
+	// labeled so, its text or what its icon stands for. Every clickable
+	// element sets it, text or not (docs/UI_COMPONENTS.md, "Semantics").
 	button string
+	// role, when set, is the element's class to accessibility in place
+	// of a button: semantic.Switch, CheckBox or RadioButton.
+	role semantic.ClassOp
+	// checkable tells selected to accessibility: a switch or a check box
+	// is on or off, a radio button picked or not, a tab or a navigation
+	// item the one shown or not.
+	checkable, selected bool
 	// tips, if set, shows button as the element's tooltip: see tooltip.go.
 	tips *tooltips
+}
+
+// semantic is how the element is told to accessibility.
+func (style surfaceStyle) semantic() wdk.Semantic {
+	class := style.role
+	if class == semantic.Unknown {
+		class = semantic.Button
+	}
+	return wdk.Semantic{Class: class, Label: style.button, Checkable: style.checkable, Selected: style.selected}
 }
 
 // Clicked reports whether the element was clicked since the last call.
@@ -81,8 +98,7 @@ func (s *surface) Layout(gtx layout.Context, size image.Point, style surfaceStyl
 	// draws, so that a badge may reach past the element.
 	return s.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if style.button != "" {
-			semantic.Button.Add(gtx.Ops)
-			semantic.LabelOp(style.button).Add(gtx.Ops)
+			style.semantic().Add(gtx.Ops)
 			if style.tips != nil {
 				style.tips.target(gtx, &s.click, style.button)
 			}

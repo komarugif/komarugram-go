@@ -111,39 +111,24 @@ func (h *walletApp) frame(before func(gtx layout.Context)) {
 
 // page draws the section with a router's input, and returns the semantics
 // of what it drew.
-func (h *walletApp) page() (*input.Router, []input.SemanticNode) {
+func (h *walletApp) page() (*input.Router, semanticTree) {
 	var router input.Router
 	gtx := h.context()
 	gtx.Source = router.Source()
 	h.draw(gtx)
 	router.Frame(gtx.Ops)
-	return &router, router.AppendSemantics(nil)
+	return &router, semanticsOf(&router)
 }
 
 // click presses and releases the pointer at the middle of the labeled
 // button's bounds.
-func (h *walletApp) click(r *input.Router, nodes []input.SemanticNode, label string) {
+func (h *walletApp) click(r *input.Router, nodes semanticTree, label string) {
 	h.t.Helper()
-	found := walletButtons(nodes, label)
-	if len(found) == 0 {
-		h.t.Fatalf("no button labeled %q", label)
-	}
-	h.clickButton(r, found[0])
-}
-
-func walletButtons(nodes []input.SemanticNode, label string) []input.SemanticNode {
-	var found []input.SemanticNode
-	for _, n := range nodes {
-		if n.Desc.Class == semantic.Button && n.Desc.Label == label {
-			found = append(found, n)
-		}
-	}
-	return found
+	h.clickButton(r, nodes.control(h.t, semantic.Button, label))
 }
 
 func (h *walletApp) clickButton(r *input.Router, button input.SemanticNode) {
-	bounds := button.Desc.Bounds
-	point := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+	point := center(button.Desc.Bounds)
 	drawPage := func() {
 		gtx := h.context()
 		gtx.Source = r.Source()
@@ -258,14 +243,14 @@ func TestWalletCardActions(t *testing.T) {
 			t.Fatal(err)
 		}
 		r, nodes := h.page()
-		if visible := slices.ContainsFunc(nodes, func(n input.SemanticNode) bool { return n.Desc.Label == formatted }); visible == private {
+		if visible := len(nodes.labeled(formatted)) != 0; visible == private {
 			t.Fatalf("formatted address visible = %t with visual privacy %t", visible, private)
 		}
 		h.click(r, nodes, l.T("wallet.balance_copy_hint"))
 		if _, value, ok := r.WriteClipboard(); !ok || string(value) != "1.678901234" {
 			t.Fatalf("copied balance with visual privacy %t = %q", private, value)
 		}
-		addressButtons := walletButtons(nodes, l.T("wallet.receive_copy_hint"))
+		addressButtons := nodes.controls(semantic.Button, l.T("wallet.receive_copy_hint"))
 		if len(addressButtons) != 2 {
 			t.Fatalf("found %d address copy targets, want address and icon", len(addressButtons))
 		}
@@ -307,7 +292,7 @@ func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
 			}
 			action := h.app.catalog().T(test.action)
 			router, nodes := h.page()
-			buttons := walletButtons(nodes, action)
+			buttons := nodes.controls(semantic.Button, action)
 			if len(buttons) == 0 {
 				t.Fatalf("no button labeled %q", action)
 			}
@@ -326,7 +311,7 @@ func TestWalletCardSettlesWhileOverlayIsOpen(t *testing.T) {
 			if p.card.hover.position == (f32.Point{}) || p.card.hover.shine == 0 {
 				t.Fatal("hover did not tilt and light the card")
 			}
-			h.click(router, router.AppendSemantics(nil), action)
+			h.click(router, semanticsOf(router), action)
 			if !test.shown(p) {
 				t.Fatal("the card action did not open its overlay")
 			}
@@ -377,7 +362,7 @@ func TestWalletReceive(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, nodes = h.page()
-	if p.receive.modal.Shown() || len(walletButtons(nodes, l.T("wallet.add_funds"))) != 0 {
+	if p.receive.modal.Shown() || len(nodes.controls(semantic.Button, l.T("wallet.add_funds"))) != 0 {
 		t.Fatal("visual privacy left the receive dialog or its trigger active")
 	}
 	if err := h.prefs.SetVisualPrivacy(false); err != nil {
@@ -607,12 +592,12 @@ func TestWalletTestnetSend(t *testing.T) {
 	}
 	h.now = h.now.Add(time.Second)
 	r, nodes = h.page()
-	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+	if len(nodes.controls(semantic.Button, l.T("wallet.send_testnet_confirm"))) != 0 {
 		t.Fatal("confirmation is available before the fee estimate")
 	}
 	source.estimate <- model.WalletFeeEstimate{Err: errors.New("fixture timeout")}
 	r, nodes = h.page()
-	if len(walletButtons(nodes, l.T("wallet.send_testnet_confirm"))) != 0 {
+	if len(nodes.controls(semantic.Button, l.T("wallet.send_testnet_confirm"))) != 0 {
 		t.Fatal("confirmation is available after a failed fee estimate")
 	}
 	h.click(r, nodes, l.T("connection.retry"))
@@ -627,7 +612,8 @@ func TestWalletTestnetSend(t *testing.T) {
 		t.Fatal("confirmation did not submit the reviewed address and exact amount")
 	}
 	r, nodes = h.page()
-	if len(walletButtons(nodes, l.T("wallet.send"))) != 0 {
+	// The card's send button is there, disabled.
+	if slices.ContainsFunc(nodes.controls(semantic.Button, l.T("wallet.send")), func(n input.SemanticNode) bool { return !n.Desc.Disabled }) {
 		t.Fatal("another send was enabled before on-chain resolution")
 	}
 	h.click(r, nodes, l.T("wallet.send_testnet_check"))
@@ -651,7 +637,7 @@ func TestWalletTestnetSend(t *testing.T) {
 	}
 }
 
-func (h *walletApp) openExplorerMenu(trigger string) (*input.Router, []input.SemanticNode) {
+func (h *walletApp) openExplorerMenu(trigger string) (*input.Router, semanticTree) {
 	r, nodes := h.page()
 	h.click(r, nodes, trigger)
 	h.now = h.now.Add(menuEnterDuration)
@@ -719,7 +705,7 @@ func TestWalletTransactionExplorer(t *testing.T) {
 	}
 	_, nodes := h.page()
 	title := walletRowOf(l, rows[2], h.now, p.peer).title
-	for _, row := range walletButtons(nodes, title) {
+	for _, row := range nodes.controls(semantic.Button, title) {
 		if !row.Desc.Disabled {
 			t.Fatal("a row without a hash offered an explorer link")
 		}
@@ -756,7 +742,7 @@ func TestWalletRecoveryConfirmationAndDismiss(t *testing.T) {
 	}
 	waitFor(t, "the confirmation dialog to enter", func() { h.frame(nil) }, p.recovery.Entered)
 	r, nodes = h.page()
-	buttons := walletButtons(nodes, l.T("wallet.keys_show_phrase"))
+	buttons := nodes.controls(semantic.Button, l.T("wallet.keys_show_phrase"))
 	if len(buttons) == 0 {
 		t.Fatal("no confirmation button")
 	}

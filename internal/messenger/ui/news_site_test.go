@@ -192,17 +192,11 @@ func TestNewsSitePanel(t *testing.T) {
 	click := func(title string, want bool) {
 		t.Helper()
 		frame()
-		var matches []input.SemanticNode
-		for _, node := range router.AppendSemantics(nil) {
-			if (node.Desc.Label == title || node.Desc.Description == title) && !node.Desc.Bounds.Empty() {
-				matches = append(matches, node)
-			}
-		}
 		var clickable bool
-		for _, node := range matches {
-			if node.Desc.Class == semantic.Button {
+		for _, node := range semanticsOf(&router).controls(semantic.Button, title) {
+			if !node.Desc.Bounds.Empty() {
 				clickable = true
-				at := layout.FPt(node.Desc.Bounds.Min.Add(node.Desc.Bounds.Size().Div(2)))
+				at := center(node.Desc.Bounds)
 				router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
 				frame()
 				router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})

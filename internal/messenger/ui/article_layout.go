@@ -460,7 +460,7 @@ func (p *chatPage) showMore(gtx layout.Context, r *messageRow, m model.Message, 
 	call := macro.Stop()
 	size := image.Pt(min(max(dims.Size.X, r.text.size.X), gtx.Constraints.Max.X), dims.Size.Y)
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: col.SetOpacity(.12), content: col}
+	style := surfaceStyle{radius: radius, background: col.SetOpacity(.12), content: col, button: l.T("rich.show_more")}
 	return r.articleState.more.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		fillRect(gtx, col, image.Pt(gtx.Dp(3), size.Y))

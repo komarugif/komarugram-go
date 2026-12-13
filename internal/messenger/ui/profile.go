@@ -310,6 +310,11 @@ func (p *chatInfo) coveredRow(gtx layout.Context, item *settingsItem, icon wdk.I
 		}
 	}
 	iconPx := gtx.Dp(24)
+	// The row is named by its title while the title is not covered.
+	item.name = ""
+	if coverSubtitle {
+		item.name = title
+	}
 	return item.layoutWidgets(gtx, func(gtx layout.Context) layout.Dimensions {
 		return exact(gtx, image.Pt(iconPx, iconPx), func(gtx layout.Context) layout.Dimensions { return icon(gtx, sc.Primary.Color) })
 	}, iconPx, text(title, token.TypestyleBodyLarge, sc.Surface.OnColor, !coverSubtitle), text(subtitle, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, coverSubtitle))

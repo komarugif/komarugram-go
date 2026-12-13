@@ -66,17 +66,25 @@ func (t *Toggle[T]) ToggleDisable() *Toggle[T] {
 }
 
 func (t *Toggle[T]) Layout(gtx layout.Context, labels map[T]string) layout.Dimensions {
-	return t.LayoutWithLabel(gtx, func(gtx layout.Context, option T) layout.Dimensions {
+	return t.LayoutNamed(gtx, func(option T) string { return labels[option] }, func(gtx layout.Context, option T) layout.Dimensions {
 		return wdk.LayoutLabel(gtx, wdk.LabelStyle{Typestyle: token.TypestyleBodyLarge}, labels[option])
 	})
 }
 
 // LayoutWithLabel draws a custom label within each option's clickable row.
+// The switches have no names to accessibility: LayoutNamed gives them.
 func (t *Toggle[T]) LayoutWithLabel(gtx layout.Context, label func(layout.Context, T) layout.Dimensions) layout.Dimensions {
+	return t.LayoutNamed(gtx, nil, label)
+}
+
+// LayoutNamed is LayoutWithLabel with the name each switch has to
+// accessibility, the text of its label.
+func (t *Toggle[T]) LayoutNamed(gtx layout.Context, name func(T) string, label func(layout.Context, T) layout.Dimensions) layout.Dimensions {
 	t.update(gtx)
 	style := widgetStyle[T]{
 		Toggle: t,
 		tLabel: label,
+		tName:  name,
 		tTheme: BuildTheme(gtx),
 	}
 	return style.layout(gtx)

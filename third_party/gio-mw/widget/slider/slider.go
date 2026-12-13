@@ -24,6 +24,9 @@ type Slider struct {
 	Orientation wdk.Axis
 	ShowStops   bool
 	Size        Size
+	// Label names the slider to accessibility, which has no class for a
+	// slider: it is told as its label and, described, its value.
+	Label string
 
 	sKind       kind
 	sOnChange   func(int)

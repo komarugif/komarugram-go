@@ -139,7 +139,7 @@ func servicePlate(gtx layout.Context, txt string, target *surface) layout.Dimens
 	if target == nil {
 		return plate(gtx)
 	}
-	style := surfaceStyle{radius: radius, content: sc.SecondaryContainer.OnColor}
+	style := surfaceStyle{radius: radius, content: sc.SecondaryContainer.OnColor, button: txt}
 	return target.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions {
 		return plate(gtx)
 	})

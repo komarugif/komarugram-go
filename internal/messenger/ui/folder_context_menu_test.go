@@ -13,7 +13,6 @@ import (
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
-	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -81,24 +80,14 @@ func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folde
 			t.Fatal(err)
 		}
 	}
-	var bounds func([]input.SemanticNode, string) image.Rectangle
-	bounds = func(nodes []input.SemanticNode, label string) image.Rectangle {
-		for _, n := range slices.Backward(nodes) {
-			if n.Desc.Label == label {
-				return n.Desc.Bounds
-			}
-			if r := bounds(n.Children, label); !r.Empty() {
-				return r
-			}
-		}
-		return image.Rectangle{}
-	}
 	click := func(label string, button pointer.Buttons) {
 		t.Helper()
-		r := bounds(w.router.AppendSemantics(nil), label)
-		if r.Empty() {
+		// The last drawn: a menu over the page names what the page does.
+		found := semanticsOf(&w.router).labeled(label)
+		if len(found) == 0 {
 			t.Fatalf("missing %q", label)
 		}
+		r := found[len(found)-1].Desc.Bounds
 		// Labels may fill the remaining width. Aim just inside their leading edge.
 		at := layout.FPt(image.Pt(r.Min.X+min(5, r.Dx()/2), r.Min.Y+min(8, r.Dy()/2)))
 		for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {

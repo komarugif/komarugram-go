@@ -69,24 +69,7 @@ const frameStep = 16 * time.Millisecond
 // label in the frame r saw last, and returns where it moved it.
 func hoverLabel(t *testing.T, r *input.Router, label string) f32.Point {
 	t.Helper()
-	var find func([]input.SemanticNode) (image.Rectangle, bool)
-	find = func(nodes []input.SemanticNode) (image.Rectangle, bool) {
-		for _, n := range nodes {
-			if n.Desc.Label == label {
-				return n.Desc.Bounds, true
-			}
-			if b, ok := find(n.Children); ok {
-				return b, true
-			}
-		}
-		return image.Rectangle{}, false
-	}
-	bounds, ok := find(r.AppendSemantics(nil))
-	if !ok {
-		t.Fatalf("no element labeled %q", label)
-	}
-	at := bounds.Min.Add(bounds.Size().Div(2))
-	pos := f32.Pt(float32(at.X), float32(at.Y))
+	pos := center(semanticsOf(r).node(t, label).Desc.Bounds)
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos})
 	return pos
 }

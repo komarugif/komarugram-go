@@ -12,6 +12,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -140,11 +141,12 @@ func (a *App) layoutForum(gtx layout.Context, c model.Chat, l localization.Catal
 	click.Constraints = layout.Exact(image.Pt(max(0, header.X-avatarX), header.Y))
 	offset(click, image.Pt(avatarX, 0), func(gtx layout.Context) layout.Dimensions {
 		return f.header.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
 	})
-	layoutAvatarTarget(gtx, &f.avatar, avatarX)
+	layoutAvatarTarget(gtx, &f.avatar, avatarX, l)
 	if canSearch {
 		f.search.layoutSearchButton(hgtx, header, c.ID, l)
 	}

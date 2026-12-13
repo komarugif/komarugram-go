@@ -373,6 +373,7 @@ func siteAddressField(gtx layout.Context, field *widget.Editor, hint string) lay
 	})
 	style := theme.Typescale[token.TypestyleBodyLarge]
 	field.LineHeight = style.LineHeight
+	field.Label = hint
 	textX := gtx.Dp(12) + px + gtx.Dp(10)
 	line := gtx.Sp(style.LineHeight)
 	fieldGtx := gtx

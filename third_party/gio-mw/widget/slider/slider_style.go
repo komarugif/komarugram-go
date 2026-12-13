@@ -8,6 +8,7 @@ import (
 	"gio-mw/wdk/block"
 	"image"
 	"math"
+	"strconv"
 
 	"gioui.org/gesture"
 	"gioui.org/io/system"
@@ -37,7 +38,8 @@ func (s *widgetStyle) layout(gtx layout.Context) layout.Dimensions {
 }
 
 func (s *widgetStyle) layoutStandard(gtx layout.Context) layout.Dimensions {
-	return s.layoutTracks(gtx)
+	desc := wdk.Semantic{Label: s.Slider.Label, Description: strconv.Itoa(s.Slider.GetValue())}
+	return desc.Layout(gtx, gtx.Enabled(), s.layoutTracks)
 }
 
 func (s *widgetStyle) layoutTracks(gtx layout.Context) layout.Dimensions {

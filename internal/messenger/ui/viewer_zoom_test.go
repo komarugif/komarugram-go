@@ -156,16 +156,18 @@ func TestMediaViewerWheelZoomAndSides(t *testing.T) {
 	if h.viewer.current != 190 {
 		t.Fatalf("two halves and two notches of KDE Plasma showed %d, want 190", h.viewer.current)
 	}
-	// A touchpad switches each notch's distance, what is left kept.
+	// A touchpad switches each notch's distance, what is left kept: 245 px
+	// are two notches of scroll.NotchPixels and 5 px, which the next
+	// swipe makes a notch of.
 	for range 7 {
-		h.swipe(f32.Pt(400, 300), -30)
+		h.swipe(f32.Pt(400, 300), -35)
 	}
 	if h.viewer.current != 170 {
-		t.Fatalf("a swipe of 210 px up showed %d, want 170", h.viewer.current)
+		t.Fatalf("a swipe of 245 px up showed %d, want 170", h.viewer.current)
 	}
-	h.swipe(f32.Pt(400, 300), -90)
+	h.swipe(f32.Pt(400, 300), 5-scroll.NotchPixels)
 	if h.viewer.current != 160 {
-		t.Fatalf("90 px more showed %d, want 160", h.viewer.current)
+		t.Fatalf("%d px more showed %d, want 160", scroll.NotchPixels-5, h.viewer.current)
 	}
 	h.scroll(f32.Pt(400, 300), -1, 0)
 

@@ -129,6 +129,7 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 			}
 			style := theme.Typescale[token.TypestyleBodyLarge]
 			f.editor.LineHeight = style.LineHeight
+			f.editor.Label = title
 
 			color := op.Record(gtx.Ops)
 			paint.ColorOp{Color: sc.Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)

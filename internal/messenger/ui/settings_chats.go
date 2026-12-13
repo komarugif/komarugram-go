@@ -22,6 +22,7 @@ import (
 	"gio-mw/widget/checkbox"
 	"gio-mw/widget/scroll"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -222,7 +223,8 @@ func (s *chatsSettings) layoutThemes(gtx layout.Context, l localization.Catalog)
 				radius := gtx.Dp(12)
 				themePreview(gtx, s.images, im, style, size, radius)
 				outline(gtx, size, radius, p == chosen)
-				s.presets[i].Layout(gtx, image.Pt(w, h+titleH), surfaceStyle{radius: radius, content: sc.Surface.OnColor}, nil)
+				s.presets[i].Layout(gtx, image.Pt(w, h+titleH), surfaceStyle{radius: radius, content: sc.Surface.OnColor,
+					button: presetTitle(p, l), role: semantic.RadioButton, checkable: true, selected: p == chosen}, nil)
 				return offset(gtx, image.Pt(0, h+gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints = layout.Exact(image.Pt(w, titleH-gtx.Dp(6)))
 					col := sc.SurfaceVariant.OnColor
@@ -772,7 +774,7 @@ func (g *wallpaperGallery) layoutPreview(gtx layout.Context, l localization.Cata
 func actionRow(gtx layout.Context, s *surface, icon wdk.IconWidget, text string) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(48))
-	return s.Layout(gtx, size, surfaceStyle{content: sc.Primary.Color}, func(gtx layout.Context) layout.Dimensions {
+	return s.Layout(gtx, size, surfaceStyle{content: sc.Primary.Color, button: text}, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
 		return layout.Inset{Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

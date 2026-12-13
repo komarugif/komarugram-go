@@ -50,8 +50,8 @@ func TestRenderNews(t *testing.T) {
 		t.Helper()
 		frame()
 		var matches []input.SemanticNode
-		for _, node := range router.AppendSemantics(nil) {
-			if (node.Desc.Label == title || node.Desc.Description == title) && !node.Desc.Bounds.Empty() {
+		for _, node := range semanticsOf(&router).labeled(title) {
+			if !node.Desc.Bounds.Empty() {
 				matches = append(matches, node)
 			}
 		}
@@ -61,12 +61,12 @@ func TestRenderNews(t *testing.T) {
 
 		bounds := matches[0].Desc.Bounds
 		for _, node := range slices.Backward(matches) {
-			if node.Desc.Class == semantic.Button || node.Desc.Class == semantic.CheckBox {
+			if node.Desc.Class == semantic.Button || node.Desc.Class == semantic.Switch {
 				bounds = node.Desc.Bounds
 				break
 			}
 		}
-		at := layout.FPt(bounds.Min.Add(bounds.Size().Div(2)))
+		at := center(bounds)
 		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
 		frame()
 		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
