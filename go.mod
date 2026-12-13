@@ -68,7 +68,7 @@ require (
 replace gio-mw => ./third_party/gio-mw
 
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
-replace gioui.org => github.com/komarugif/gio v0.0.0-20261212211719-ce1df9ac949d
+replace gioui.org => github.com/komarugif/gio v0.0.0-20261213071056-a45211a6c0f5
 
 // Oto with outputs that let go of the system's stream when suspended:
 // third_party/oto/LOCAL_CHANGES.md.
