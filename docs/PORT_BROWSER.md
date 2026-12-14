@@ -42,15 +42,32 @@ good on one that polled without waiting (`historycache`'s
 `TestOutgoingCopyLeavesTheCacheFree`). It calls back in a microtask, as
 Node does, and that test takes 6 s, as against 9 s on Node's real files.
 
-### Open: the tab hangs after signing in
+### After sign-in
+
+**Update, 2026-12-14.** The browser now executes the decoder modules in
+[dedicated workers](BUILD_WEB.md#decoder-workers). The dependency graph
+of the web messenger no longer includes wazero. Headless Chromium 156
+ran the sample TGS and WebM, recovered from a worker stuck in a loop and
+passed the in-memory audio range-read checks. The account hang described
+below still needs a test with an authorized account.
+
+On the same Linux machine in headless Chromium 156, the mean time per
+Lottie `FrameAt` call was 31.47 and 32.74 ms on `6b233fa`, and 0.83 and
+0.69 ms with workers. Each run opened 14 instances of the sample animation
+at 160 × 160 pixels and warmed each with frame zero. The timed loop
+requested frames 1 through 10 at 30 fps timestamps, visiting all instances
+sequentially for each timestamp (140 calls). This includes frame transfer
+and alpha premultiplication but excludes startup and Gio drawing.
+
+The following account report and measurements describe the previous build.
 
 Signed in with a real account (2026-12-13, Chrome 159 on a VirtualBox VM,
 SwiftShader), the client drew its first frame, offered the emoji pack, and
 then the tab stopped answering: the page's thread was busy for minutes on
 end, so long that the developer tools' `Debugger.enable` and
-`Profiler.stop` were never served. Not fixed.
+`Profiler.stop` were never served.
 
-**The cause**, as far as it was measured:
+**Evidence from the previous build**
 
 - **The sandboxed decoders are interpreted inside the WebAssembly.**
   `pkg/sandbox` asks wazero for its automatic engine, which on js falls
@@ -79,14 +96,10 @@ waveform, `ui.waveformOf`). With the real account the stacks could not be
 taken: the tab never let the debugger in. That the account's hang is the
 same work is therefore inferred from the above, not sampled.
 
-**The fix**, as the study's [modules section](#running-modules-beside-go)
-proposes: run the modules in the browser's own WebAssembly engine, in
-workers, with `pkg/sandbox` behind an interface that has a desktop (wazero)
-and a browser implementation. A goroutine then waits on a channel for the
-worker, the page's thread stays free, and decoding is native and in
-parallel. Until then, decoding work in a browser would at least have to
-yield between frames (a short sleep, not `runtime.Gosched`, which lets the
-page do nothing) and draw fewer frames ahead.
+The browser now runs the modules directly as proposed in the
+[modules section](#running-modules-beside-go). The client still draws
+animation loops ahead. Measure that work and memory under a large chat
+list if the issue persists.
 
 To sample a hang next time, enable the debugger before signing in
 (DevTools open, or `Debugger.enable` over the protocol): only a few

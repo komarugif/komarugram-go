@@ -36,11 +36,10 @@ compressed copy it keeps beside it (`messenger.wasm.gz`).
 be HTTPS, or the browser withholds Web Locks and the client does not
 connect (below).
 
-**Known issue: the tab hangs after signing in.** The decoders of animated
-stickers, emoji and audio run interpreted inside the client's WebAssembly,
-a hundred times slower than on the desktop, on the page's only thread:
-see [PORT_BROWSER.md](PORT_BROWSER.md#open-the-tab-hangs-after-signing-in).
-The demo stays usable.
+**After sign-in.** The previous build could stop answering after login.
+[Decoder workers](#decoder-workers) remove the interpreted decoding observed
+in the demo. The real-account case still needs a retest. See the
+[original investigation](PORT_BROWSER.md#after-sign-in).
 
 `-names` keeps the names of the functions in the WebAssembly, for profiles
 and stacks in the browser's developer tools. In a virtual machine Chrome
@@ -94,6 +93,37 @@ there for when sessions are kept.
   draws nothing. A call from JavaScript into Go returns only once every
   goroutine waits, so `memfs.js` answers Go's calls in a microtask, as
   Node does, never from inside the call.
+
+## Decoder workers
+
+Ship `sandbox.js` and `decoder.js` from the same build beside the loader.
+Allow workers from the page's origin. The server's existing script policy
+allows this. The decoder bridge needs neither shared memory nor isolation
+headers. Try `/?demo&demo-quiet&demo-open=sticker` and
+`/?demo&demo-quiet&demo-open=video-sticker`. The two small sample stickers
+are bundled for the web demo because its filesystem starts empty.
+
+- The Go sandbox unpacks the embedded modules and caps their declared
+  memory before asynchronous browser compilation. The page passes compiled
+  modules to two dedicated workers. Each decoder has a separate instance.
+  Go waits on the reply while the page can handle events. Lottie rendering
+  and VP9 decoding each return a complete frame in one worker round trip.
+  The desktop keeps its wazero implementation and compilation cache.
+- A per-instance memory maximum applies during execution. Shared budgets
+  charge initial pages before opening and reconcile growth after each
+  operation. Concurrent growth may transiently exceed the shared budget.
+  Excess closes the instance. The page terminates a worker on timeout,
+  failing every instance on that worker. Opening a new instance replaces
+  the worker. Browser timer throttling can delay a timeout.
+- The worker supplies only the libc imports needed by the packaged codecs.
+  For MP3, FLAC and WAV, WebAssembly JavaScript Promise Integration (JSPI)
+  suspends the instance during range reads from Go. Without JSPI these
+  formats require a complete input of at most 8 MiB. An outstanding host
+  read relies on its source for cancellation. Downloaded AVC and AAC
+  binaries remain subject to the page's connection policy.
+- The browser wallet engine is unavailable. Its host requires access to
+  secrets, the journal and provider calls. Decoder workers get none of
+  those capabilities. The memory filesystem and SQLite path are unchanged.
 
 ## Serving it elsewhere
 
@@ -149,3 +179,18 @@ The output is in the console, and `window.goExit` is the exit code. Tests
 that read `testdata` find nothing: the page's file system starts empty.
 Checked so: `account` (the Web Locks tests, `lock_js_test.go`, run only
 here), `preferences`, `historycache`.
+
+
+To exercise worker recovery and both bundled sticker formats under the
+same CSP, build a second test binary in the directory served above.
+
+```sh
+GOOS=js GOARCH=wasm CGO_ENABLED=0 go test -c -tags sqlite3_dotlk -o "$out/sandbox.test.wasm" ./pkg/sandbox
+```
+
+Open `/test.html?bin=sandbox.test.wasm&arg=-test.v`. The timeout test
+intentionally runs a loop in a worker for one second. A successful run
+ends with `window.goExit === 0`. Verify the dependency graph separately
+with `GOOS=js GOARCH=wasm go list -tags sqlite3_dotlk -deps ./cmd/messenger`.
+It should contain no wazero packages. The similarly named
+go-sqlite3-wasm/v6 supplies Go code generated ahead of time by wasm2go.

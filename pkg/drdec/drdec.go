@@ -4,7 +4,7 @@
 // some bots and clients send in MP3, and audio files.
 //
 // The decoders are dr_libs's (https://github.com/mackron/dr_libs), compiled
-// to WebAssembly and executed by wazero, as the vp9 and opus packages do:
+// to WebAssembly and executed by pkg/sandbox, as the vp9 and opus packages do:
 // files arrive from strangers, and one that makes a decoder fail takes down
 // nothing but its own instance. dr_libs is in the public domain, or MIT No
 // Attribution, so the module is embedded.
@@ -21,10 +21,6 @@ import (
 
 	"komarugram/pkg/audio"
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 //go:embed drdec.wasm.zst
@@ -65,7 +61,7 @@ var DefaultLimits = sandbox.Limits{Memory: 32 << 20, Slow: 3 * time.Second}
 // Runtime compiles the module once; each file then gets its own instance.
 type Runtime struct {
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
+	compiled sandbox.CompiledModule
 }
 
 // NewRuntime compiles the embedded module under DefaultLimits.
@@ -76,13 +72,13 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 	}
 	// dr_libs's libc wants the WASI imports. It gets no preopened
 	// directories, no arguments and no environment.
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
+	if err := rt.EnableWASI(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wasi: %w", err)
 	}
 	// The file is read through host.read, from the file of the decoder
 	// that calls, which its context carries.
-	if _, err := rt.Wazero().NewHostModuleBuilder("host").NewFunctionBuilder().WithFunc(hostRead).Export("read").Instantiate(ctx); err != nil {
+	if err := registerReader(ctx, rt); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("host module: %w", err)
 	}
@@ -107,38 +103,14 @@ type fileState struct {
 	spent time.Duration
 }
 
-// hostRead is host.read: n bytes of the calling decoder's file at offset
-// into ptr in its memory; the bytes read, or -1.
-func hostRead(ctx context.Context, m api.Module, offset int64, ptr, n int32) int32 {
-	f, _ := ctx.Value(fileKey{}).(*fileState)
-	if f == nil || offset < 0 || n < 0 {
-		return -1
-	}
-	if offset >= f.size || n == 0 {
-		return 0
-	}
-	n = int32(min(int64(n), f.size-offset))
-	dst, ok := m.Memory().Read(uint32(ptr), uint32(n))
-	if !ok {
-		return -1
-	}
-	started := time.Now()
-	k, err := f.r.ReadAt(dst, offset)
-	f.spent += time.Since(started)
-	if k == 0 && err != nil {
-		return -1
-	}
-	return int32(k)
-}
-
 // Decoder is one file in its own sandbox, read as stereo frames at the
 // file's own rate: see audio.Resample.
 type Decoder struct {
 	ctx       context.Context
 	file      *fileState
 	runtime   *Runtime
-	module    api.Module
-	functions map[string]api.Function
+	module    sandbox.Module
+	functions map[string]sandbox.Function
 	handle    uint64
 	// format is the file's; table is set when an MP3 was read through to make
 	// a table of its frames, which a move then goes by; moves counts the moves
@@ -172,7 +144,7 @@ func (r *Runtime) OpenAt(ctx context.Context, format Format, file io.ReaderAt, s
 	}
 	f := &fileState{r: file, size: size}
 	ctx = context.WithValue(ctx, fileKey{}, f)
-	module, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName(""))
+	module, err := r.sandbox.Open(ctx, r.compiled)
 	if err != nil {
 		return nil, fmt.Errorf("instantiate dr_libs: %w", err)
 	}
@@ -333,7 +305,7 @@ func (d *Decoder) callRaw(name string, args ...uint64) (uint64, error) {
 			return 0, fmt.Errorf("drdec: missing export %s", name)
 		}
 		if d.functions == nil {
-			d.functions = make(map[string]api.Function)
+			d.functions = make(map[string]sandbox.Function)
 		}
 		d.functions[name] = fn
 	}

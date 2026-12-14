@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
+//go:build !js
+
 package sandbox
 
 import (

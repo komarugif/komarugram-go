@@ -10,6 +10,8 @@
 // memory.grow fail, which a C or Rust allocator turns into a failed allocation
 // or an abort — a trap that wazero hands back as an error.
 //
+// In a browser the engine runs in dedicated workers (runtime_js.go).
+// The following implementation details apply to native builds.
 // Time is checked after the fact. wazero can interrupt a running call, but only
 // by compiling a check into every loop and call, which made libvpx twice and
 // tlottie five times slower. So a slow operation is allowed to finish, and then
@@ -27,16 +29,11 @@ package sandbox
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/experimental"
 
 	"komarugram/pkg/unpack"
 )
@@ -58,6 +55,23 @@ type Limits struct {
 	// for, as a picture of a sticker or a unit of sound: FrameSlow when the
 	// runtime is made, whatever Slow says.
 	PerFrame bool
+}
+
+func normalizeLimits(l Limits) (Limits, error) {
+	pages := l.Memory / pageSize
+	if pages == 0 || pages > 65536 {
+		return Limits{}, fmt.Errorf("sandbox: memory limit %d is out of range", l.Memory)
+	}
+	if l.PerFrame {
+		l.Slow = FrameSlow()
+	}
+	if l.Slow <= 0 {
+		return Limits{}, fmt.Errorf("sandbox: time limit %v is out of range", l.Slow)
+	}
+	if l.Budget == nil {
+		l.Budget = NewBudget(DefaultBudget)
+	}
+	return l, nil
 }
 
 // FrameSlow is the limit of an operation a frame waits for (Limits.PerFrame):
@@ -90,132 +104,11 @@ var ErrBudget = errors.New("sandbox: memory budget exhausted")
 // ErrSlow is returned for an operation that took longer than Limits.Slow.
 var ErrSlow = errors.New("sandbox: operation too slow")
 
-// Runtime is a wazero runtime set up to enforce Limits.
-type Runtime struct {
-	wazero wazero.Runtime
-	limits Limits
-
-	mu       sync.Mutex
-	compiled []wazero.CompiledModule
-}
-
-// NewRuntime creates a wazero runtime that enforces l.
-func NewRuntime(ctx context.Context, l Limits) (*Runtime, error) {
-	pages := l.Memory / pageSize
-	if pages == 0 || pages > 65536 {
-		return nil, fmt.Errorf("sandbox: memory limit %d is out of range", l.Memory)
-	}
-	if l.PerFrame {
-		l.Slow = FrameSlow()
-	}
-	if l.Slow <= 0 {
-		return nil, fmt.Errorf("sandbox: time limit %v is out of range", l.Slow)
-	}
-	if l.Budget == nil {
-		l.Budget = NewBudget(DefaultBudget)
-	}
-	var config wazero.RuntimeConfig
-	if interpreted.Load() {
-		// Several times slower: the time limit grows as much.
-		config = wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(uint32(pages))
-		l.Slow *= interpreterSlowdown
-	} else {
-		// Every runtime has the same features, so they can share one cache:
-		// wazero sets up a cache's compiler with the features of the first
-		// runtime to use it.
-		config = wazero.NewRuntimeConfig().WithMemoryLimitPages(uint32(pages)).WithCompilationCache(currentCache().wazero)
-	}
-	return &Runtime{wazero: wazero.NewRuntimeWithConfig(ctx, config), limits: l}, nil
-}
-
-// interpreted is set while the runtimes made run their modules in
-// wazero's interpreter (Interpret).
-var interpreted atomic.Bool
-
-// interpreterSlowdown is how many times longer an operation may take in
-// the interpreter than its Limits.Slow: decoders run there several times
-// slower than compiled.
-const interpreterSlowdown = 20
-
-// Interpret has the runtimes made from now on run their modules in wazero's
-// interpreter, which runs as Go code, rather than compile them to machine
-// code, which runs on a stack of its own. The CPU profiler of Go on Windows
-// cannot walk a thread stopped in such code, and the whole process dies
-// (runtime.sigprof): the messenger interprets there while it profiles.
-// Runtimes made before keep how they run.
-func Interpret(on bool) { interpreted.Store(on) }
-
-// Wazero returns the underlying runtime, for setting up host modules.
-// Modules must be compiled with CompileModule and sandboxes started with
-// Instantiate, which is what charges them to the budget.
-func (r *Runtime) Wazero() wazero.Runtime { return r.wazero }
-
-// CompileModule compiles a module, or takes it from the cache. Close lets it
-// go: with a shared cache, closing the runtime alone would keep its code in
-// memory for the rest of the process.
-func (r *Runtime) CompileModule(ctx context.Context, binary []byte) (wazero.CompiledModule, error) {
-	compiled, err := func() (wazero.CompiledModule, error) {
-		defer lockCompile(binary)()
-		return r.wazero.CompileModule(ctx, binary)
-	}()
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	r.compiled = append(r.compiled, compiled)
-	r.mu.Unlock()
-	return compiled, nil
-}
-
-// compiling holds a lock for each module compiled now, by the hash of its
-// binary. wazero (1.12) shares a module it reads from its file cache with
-// every runtime of the cache before it made the module's entries into its
-// code (engine.getCompiledModule: addCompiledModuleToMemory, then
-// compileEntryPreambles): a runtime that compiled the same module then took
-// it from memory at once, and calling it ran into no entry, an index out
-// of range in wazevo's moduleEngine.NewFunction. One compiling of a module
-// at a time lets the next take it whole; modules apart compile together.
-var compiling struct {
-	sync.Mutex
-	modules map[[sha256.Size]byte]*compileLock
-}
-
-type compileLock struct {
-	sync.Mutex
-	users int
-}
-
-// lockCompile waits for any compiling of binary to end, and returns what
-// ends this one.
-func lockCompile(binary []byte) (unlock func()) {
-	key := sha256.Sum256(binary)
-	compiling.Lock()
-	if compiling.modules == nil {
-		compiling.modules = map[[sha256.Size]byte]*compileLock{}
-	}
-	l := compiling.modules[key]
-	if l == nil {
-		l = &compileLock{}
-		compiling.modules[key] = l
-	}
-	l.users++
-	compiling.Unlock()
-	l.Lock()
-	return func() {
-		l.Unlock()
-		compiling.Lock()
-		if l.users--; l.users == 0 {
-			delete(compiling.modules, key)
-		}
-		compiling.Unlock()
-	}
-}
-
 // CompileZstdModule compiles a module embedded zstd-compressed, as the
 // modules of this program are: unpacked for the compiling only, so that the
 // program carries about a quarter of their size and keeps none of them
 // unpacked.
-func (r *Runtime) CompileZstdModule(ctx context.Context, zst []byte) (wazero.CompiledModule, error) {
+func (r *Runtime) CompileZstdModule(ctx context.Context, zst []byte) (CompiledModule, error) {
 	binary, err := unpack.Zstd(zst)
 	if err != nil {
 		return nil, err
@@ -223,42 +116,12 @@ func (r *Runtime) CompileZstdModule(ctx context.Context, zst []byte) (wazero.Com
 	return r.CompileModule(ctx, binary)
 }
 
-// Close tears down every sandbox of this runtime and lets its compiled
-// modules go.
-func (r *Runtime) Close(ctx context.Context) error {
-	err := r.wazero.Close(ctx)
-	r.mu.Lock()
-	compiled := r.compiled
-	r.compiled = nil
-	r.mu.Unlock()
-	for _, c := range compiled {
-		_ = c.Close(ctx)
-	}
-	return err
-}
-
-// Instantiate starts a sandbox from compiled once the budget has room for the
-// memory the module starts with.
-func (r *Runtime) Instantiate(ctx context.Context, compiled wazero.CompiledModule, config wazero.ModuleConfig) (api.Module, error) {
-	var initial uint64
-	for _, memory := range compiled.ExportedMemories() {
-		initial += uint64(memory.Min()) * pageSize
-	}
-	if !r.limits.Budget.fits(initial) {
-		return nil, ErrBudget
-	}
-	// The allocator travels in the context; wazero reads it while creating the
-	// module's memory, so this context need not outlive the call.
-	ctx = experimental.WithMemoryAllocator(ctx, r.limits.Budget)
-	return r.wazero.InstantiateModule(ctx, compiled, config)
-}
-
 // Budget returns the budget this runtime's sandboxes draw on.
 func (r *Runtime) Budget() *Budget { return r.limits.Budget }
 
 // Check ends one operation on module, which began at started. An operation
 // that took longer than the time limit closes module and fails with ErrSlow.
-func (r *Runtime) Check(ctx context.Context, module api.Module, started time.Time) error {
+func (r *Runtime) Check(ctx context.Context, module Module, started time.Time) error {
 	took := time.Since(started)
 	if took <= r.limits.Slow {
 		return nil
@@ -309,50 +172,4 @@ func (b *Budget) release(n uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.used -= min(n, b.used)
-}
-
-// Allocate implements experimental.MemoryAllocator.
-func (b *Budget) Allocate(_, max uint64) experimental.LinearMemory {
-	return &memory{budget: b, max: max}
-}
-
-// memory is a linear memory whose capacity is charged to a budget.
-type memory struct {
-	budget  *Budget
-	buf     []byte
-	max     uint64
-	started bool
-}
-
-func (m *memory) Reallocate(size uint64) []byte {
-	// Only the first call, which wazero makes for the initial memory, is forced.
-	force := !m.started
-	m.started = true
-	if size > m.max {
-		return nil
-	}
-	if size <= uint64(cap(m.buf)) {
-		m.buf = m.buf[:size]
-		return m.buf
-	}
-
-	// Grow by half again, so that page-by-page growth does not copy the whole
-	// memory each time; fall back to the exact size when the budget is tight.
-	old := uint64(cap(m.buf))
-	grown := min(max(size, old+old/2), m.max)
-	if !m.budget.take(grown-old, force) {
-		if grown == size || !m.budget.take(size-old, false) {
-			return nil
-		}
-		grown = size
-	}
-	buf := make([]byte, size, grown)
-	copy(buf, m.buf)
-	m.buf = buf
-	return m.buf
-}
-
-func (m *memory) Free() {
-	m.budget.release(uint64(cap(m.buf)))
-	m.buf = nil
 }

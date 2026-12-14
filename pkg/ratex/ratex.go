@@ -5,7 +5,7 @@
 //
 // The layout is RaTeX (https://github.com/erweixin/RaTeX, MIT), a Rust
 // typesetter that follows KaTeX, compiled to WebAssembly (build/) and run by
-// wazero. Formulas come from strangers, in rich messages and Markdown, so
+// pkg/sandbox. Formulas come from strangers, in rich messages and Markdown, so
 // they are laid out in a sandbox: the module imports nothing, so it cannot
 // reach the filesystem, the network or the host's memory, and its memory
 // and time are bounded. It hands back a display list (List): glyphs of
@@ -25,9 +25,6 @@ import (
 	"time"
 
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
 )
 
 //go:embed ratex.wasm.zst
@@ -63,8 +60,8 @@ type Runtime struct {
 	limits   Limits
 	mu       sync.Mutex
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
-	module   api.Module
+	compiled sandbox.CompiledModule
+	module   sandbox.Module
 }
 
 // NewRuntime compiles the module under limits.
@@ -104,7 +101,7 @@ func (r *Runtime) Layout(ctx context.Context, source string, display bool) (*Lis
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.module == nil {
-		m, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName(""))
+		m, err := r.sandbox.Open(ctx, r.compiled)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +134,7 @@ func (r *Runtime) Layout(ctx context.Context, source string, display bool) (*Lis
 
 // call writes source into the sandbox, lays it out, and copies back the
 // output and its code.
-func (r *Runtime) call(ctx context.Context, m api.Module, source string, display bool) ([]byte, uint64, error) {
+func (r *Runtime) call(ctx context.Context, m sandbox.Module, source string, display bool) ([]byte, uint64, error) {
 	fn := func(name string, args ...uint64) (uint64, error) {
 		f := m.ExportedFunction(name)
 		if f == nil {

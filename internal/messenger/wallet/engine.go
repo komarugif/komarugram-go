@@ -4,16 +4,11 @@ package wallet
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/wasmmodule"
@@ -27,7 +22,7 @@ import (
 // answer when it arrives.
 type Engine struct {
 	runtime     *sandbox.Runtime
-	module      api.Module
+	module      sandbox.Module
 	host        Host
 	scratchSize int
 	network     string
@@ -41,78 +36,6 @@ var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scrat
 // time it is needed, as the decoders are.
 func NewEngine(ctx context.Context, host Host) (*Engine, error) {
 	return newEngine(ctx, host, wasmmodule.GramWallet)
-}
-
-func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engine, error) {
-	if host.Provider == nil || host.Secrets == nil || host.Journal == nil {
-		return nil, errors.New("wallet: the host must provide the provider, the secrets and the journal")
-	}
-	module, err := source.Load(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("wallet: engine module: %w", err)
-	}
-	rt, err := sandbox.NewRuntime(ctx, sandbox.Limits{
-		Memory: 128 << 20,
-		// The engine's operations wait on the provider, which is the
-		// client's own MTProto request: the sandbox's slow-operation
-		// limit must cover it, and the caller may not use the engine on
-		// the frame goroutine anyway.
-		Slow: 2 * time.Minute,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
-		_ = rt.Close(ctx)
-		return nil, fmt.Errorf("wallet: wasi: %w", err)
-	}
-	compiled, err := rt.CompileModule(ctx, module)
-	if err != nil {
-		_ = rt.Close(ctx)
-		return nil, fmt.Errorf("wallet: compile: %w", err)
-	}
-	e := &Engine{runtime: rt, host: host}
-	i32s := func(n int) []api.ValueType {
-		types := make([]api.ValueType, n)
-		for i := range types {
-			types[i] = api.ValueTypeI32
-		}
-		return types
-	}
-	_, err = rt.Wazero().NewHostModuleBuilder("host").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onHTTP), i32s(6), i32s(1)).Export("host_statusless_http").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onSecretRead), i32s(5), i32s(1)).Export("host_secret_read").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onSecretStore), i32s(5), i32s(1)).Export("host_secret_store").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onSecretDelete), i32s(2), i32s(1)).Export("host_secret_delete").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onJournalLoad), i32s(4), i32s(1)).Export("host_journal_load").
-		NewFunctionBuilder().WithGoModuleFunction(api.GoModuleFunc(e.onJournalCompareExchange), i32s(2), i32s(1)).Export("host_journal_compare_exchange").
-		Instantiate(ctx)
-	if err != nil {
-		_ = rt.Close(ctx)
-		return nil, fmt.Errorf("wallet: host module: %w", err)
-	}
-	// Wazero's default random source is deterministic. Wallet generation
-	// and signing must use the operating system's cryptographic randomness.
-	moduleConfig := wazero.NewModuleConfig().WithName("wallet-engine").WithRandSource(rand.Reader)
-	e.module, err = rt.Instantiate(ctx, compiled, moduleConfig)
-	if err != nil {
-		_ = rt.Close(ctx)
-		return nil, fmt.Errorf("wallet: instantiate: %w", err)
-	}
-	e.scratchSize, err = e.call(ctx, "shim_scratch_len")
-	if err != nil {
-		_ = rt.Close(ctx)
-		return nil, err
-	}
-	if e.scratchSize < 4 {
-		_ = rt.Close(ctx)
-		return nil, errors.New("wallet: invalid engine scratch buffer size")
-	}
-	if err := e.callJSON(ctx, "shim_init", nil, nil); err != nil {
-		_ = rt.Close(ctx)
-		return nil, err
-	}
-	return e, nil
 }
 
 // Close tears the engine's sandbox down.
@@ -244,7 +167,7 @@ func (e *Engine) string(ptr, length uint32) string {
 // The host imports
 // ---------------------------------------------------------------------------
 
-func (e *Engine) onHTTP(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onHTTP(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	post, urlPtr, urlLen, bodyPtr, bodyLen := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
 	var body []byte
 	if bodyLen > 0 {
@@ -279,7 +202,7 @@ func (e *Engine) onHTTP(ctx context.Context, mod api.Module, stack []uint64) {
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretRead(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onSecretRead(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	reason, promptPtr, promptLen, refPtr, refLen := Reason(uint32(stack[0])), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
 	secret, err := e.host.Secrets.Read(reason, e.string(promptPtr, promptLen), e.string(refPtr, refLen))
 	if err != nil {
@@ -295,7 +218,7 @@ func (e *Engine) onSecretRead(ctx context.Context, mod api.Module, stack []uint6
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretStore(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onSecretStore(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	refPtr, refLen, dataPtr, dataLen, presence := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), stack[4]
 	data, _ := mod.Memory().Read(dataPtr, dataLen)
 	if err := e.host.Secrets.Store(e.string(refPtr, refLen), data, presence != 0); err != nil {
@@ -306,7 +229,7 @@ func (e *Engine) onSecretStore(ctx context.Context, mod api.Module, stack []uint
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretDelete(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onSecretDelete(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	refPtr, refLen := uint32(stack[0]), uint32(stack[1])
 	if err := e.host.Secrets.Delete(e.string(refPtr, refLen)); err != nil {
 		stack[0] = uint64(secretErrorKind(err))
@@ -343,7 +266,7 @@ func journalRecordToWire(record JournalRecord) journalWireRecord {
 	return journalWireRecord{Version: record.Version, Payload: payload}
 }
 
-func (e *Engine) onJournalLoad(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onJournalLoad(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	recordIDPtr, recordIDLen, slotPtr, slotLen := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3])
 	record, ok, err := e.host.Journal.Load(e.string(recordIDPtr, recordIDLen), e.string(slotPtr, slotLen))
 	switch {
@@ -367,7 +290,7 @@ func (e *Engine) onJournalLoad(ctx context.Context, mod api.Module, stack []uint
 	stack[0] = 0
 }
 
-func (e *Engine) onJournalCompareExchange(ctx context.Context, mod api.Module, stack []uint64) {
+func (e *Engine) onJournalCompareExchange(ctx context.Context, mod sandbox.Module, stack []uint64) {
 	mutationPtr, mutationLen := uint32(stack[0]), uint32(stack[1])
 	var mutation struct {
 		Key struct {

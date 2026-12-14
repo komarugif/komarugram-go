@@ -298,9 +298,9 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 	case "demo/voice-m4a":
 		return demoVoiceM4A, nil
 	case "demo/tgs":
-		return os.ReadFile("assets/stickers/sample.tgs")
+		return demoSticker("sample.tgs")
 	case "demo/webm":
-		return os.ReadFile("assets/stickers/circle.webm")
+		return demoSticker("circle.webm")
 	case "demo/video", "demo/gifv", "demo/round":
 		return os.ReadFile("assets/video.mp4")
 	case "demo/photo":

@@ -6,7 +6,7 @@
 // codec "mpeg4"), with a module built with its decoder too.
 //
 // The decoder is FFmpeg's, alone, compiled to WebAssembly and executed by
-// wazero, as the vp9 package does with libvpx: frames arrive from strangers,
+// pkg/sandbox, as the vp9 package does with libvpx: frames arrive from strangers,
 // and a frame that makes the decoder fail takes down nothing but its own
 // instance. The container is parsed in Go by the mp4 package, which hands
 // over only the compressed samples.
@@ -29,10 +29,6 @@ import (
 
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // Limits bounds what a hostile file can make the decoder take.
@@ -66,7 +62,7 @@ var (
 // Runtime compiles the decoder once; each stream then gets its own instance.
 type Runtime struct {
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
+	compiled sandbox.CompiledModule
 	maxSide  int
 }
 
@@ -86,7 +82,7 @@ func NewRuntimeWithLimits(ctx context.Context, module []byte, limits Limits) (*R
 	}
 	// FFmpeg's libc wants the WASI imports. It gets no preopened
 	// directories, no arguments and no environment.
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
+	if err := rt.EnableWASI(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wasi: %w", err)
 	}
@@ -109,9 +105,9 @@ func (r *Runtime) Budget() *sandbox.Budget { return r.sandbox.Budget() }
 // Decoder is one H.264 stream in its own sandbox.
 type Decoder struct {
 	runtime   *Runtime
-	module    api.Module
+	module    sandbox.Module
 	handle    uint64
-	functions map[string]api.Function
+	functions map[string]sandbox.Function
 	// frame is the last picture, read in place in sandbox memory.
 	frame image.YCbCr
 	// format is how the stream's pictures are sampled, as its parameter
@@ -134,7 +130,7 @@ func (r *Runtime) NewDecoder(ctx context.Context, config []byte) (*Decoder, erro
 // before 2026-10, gives mp4.ErrUnsupported for it, as a file of a codec
 // read nowhere here does.
 func (r *Runtime) NewDecoderOf(ctx context.Context, codec mp4.Codec, config []byte) (*Decoder, error) {
-	module, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName(""))
+	module, err := r.sandbox.Open(ctx, r.compiled)
 	if err != nil {
 		return nil, fmt.Errorf("instantiate h264: %w", err)
 	}
@@ -177,7 +173,7 @@ func (d *Decoder) call(ctx context.Context, name string, args ...uint64) (uint64
 			return 0, fmt.Errorf("h264: missing export %s", name)
 		}
 		if d.functions == nil {
-			d.functions = make(map[string]api.Function)
+			d.functions = make(map[string]sandbox.Function)
 		}
 		d.functions[name] = fn
 	}
