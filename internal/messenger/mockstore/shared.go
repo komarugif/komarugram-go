@@ -99,7 +99,9 @@ func (s *Store) SharedCollection(ctx context.Context, chat int64, kind model.Sha
 	return p, nil
 }
 
-// demoGift is the demo's saved gift i of chat: every second one is unique.
+// demoGift is the demo's saved gift i of chat: every second one is
+// unique, and each was saved an hour before the one before it, as
+// Telegram lists them, newest first.
 func demoGift(chat int64, i int) model.Message {
 	g := &model.Gift{ID: strconv.Itoa(i), Title: "Demo Gift", Stars: 100, SenderID: 2, SenderName: "Анна Смирнова"}
 	if i%2 == 1 {
@@ -132,5 +134,5 @@ func demoGift(chat int64, i int) model.Message {
 			g.OwnerName = "Collector"
 		}
 	}
-	return model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(-i - 1)}, Date: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC), Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}, Gift: g, ContentRevision: 1}
+	return model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(-i - 1)}, Date: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Hour), Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}, Gift: g, ContentRevision: 1}
 }

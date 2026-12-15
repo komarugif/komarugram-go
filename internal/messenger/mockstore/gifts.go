@@ -25,13 +25,14 @@ const demoPinnedGifts = 6
 
 // giftsOf are the saved gifts of chat, pinned first, as Telegram lists
 // them. The account's own have the ids that manage them; one of them is
-// hidden, which only the account sees, and one unique one is pinned.
+// hidden, which only the account sees, and two unique ones are pinned,
+// which a drag puts in another order.
 func (s *Store) giftsOf(chat int64) []model.Message {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	own := chat == s.me.ID
 	if own && !s.gifts.set {
-		s.gifts = demoGifts{set: true, hidden: map[int]bool{3: true}, pinned: []int{2}}
+		s.gifts = demoGifts{set: true, hidden: map[int]bool{3: true}, pinned: []int{2, 6}}
 	}
 	out := make([]model.Message, 9)
 	for i := range out {
@@ -94,4 +95,22 @@ func (s *Store) PinGift(_ context.Context, chat int64, gift model.Gift, pin bool
 		out[i] = model.Gift{MsgID: id, PinnedToTop: true}
 	}
 	return out, nil
+}
+
+// ReorderPinnedGifts implements model.GiftManager on the demo's own gifts.
+func (s *Store) ReorderPinnedGifts(_ context.Context, chat int64, pinned []model.Gift) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if chat != s.me.ID {
+		return errors.New("not a gift of the account's")
+	}
+	order := make([]int, 0, len(pinned))
+	for _, g := range pinned {
+		if g.MsgID == 0 {
+			return errors.New("not a gift of the account's")
+		}
+		order = append(order, g.MsgID)
+	}
+	s.gifts.pinned = order
+	return nil
 }

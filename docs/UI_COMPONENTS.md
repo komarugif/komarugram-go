@@ -991,7 +991,18 @@ size-stability fixes remain in place.
   over the backdrop of the gift the emoji status is (a radial gradient,
   its pattern's emoji around the avatar in `patternTone`) or the profile's
   color, with the gifts pinned to the profile around the avatar, which
-  open in the gift's dialog. Under it, `settingsItem` cards: a user's
+  open in the gift's dialog. On a profile whose gifts the account manages
+  (`gift_manage.go`), the gift's dialog ends in a button across its width
+  that shows the gift on the profile or hides it, and a gift's menu
+  (`giftMenu`, drawn by `layoutActionMenu` over the dialog too) opens
+  under the dialog's dots and at a right click on the gift in the list;
+  the marks of a gift hidden or pinned are white on a round plate of the
+  card blurred under it (`giftMarks`, `layoutBackdropOver`). The gifts
+  pinned go in another order by a drag (`gift_reorder.go`): the drag of
+  the collectible usernames' chips (`chipDrag`, `shared_usernames.go`),
+  whose places are the grid's cells, registered over the grid in its own
+  coordinates (the list's rows scroll them); the gift taken is drawn over
+  the others, which slide (`linkMotion`), and a tap opens it. Under the cover, `settingsItem` cards: a user's
   channel (`settingsItem.layout` with its avatar for the icon), the
   username, the collectible usernames as `folderChip`s in lines, whose
   click opens their Fragment dialog (a `modal` of its own,

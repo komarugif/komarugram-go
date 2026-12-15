@@ -14,7 +14,8 @@ import (
 
 // Pinning a gift keeps those pinned before, in their order, up to the
 // limit, and puts it last, as Telegram Desktop's togglePinned; unpinning
-// leaves the others. Hiding names the gift by the message it came in.
+// leaves the others, and a reorder sends them all in their new order.
+// Hiding names the gift by the message it came in.
 func TestPinGiftAsTelegramDesktop(t *testing.T) {
 	s := testStore(t)
 	s.me.ID = 1
@@ -54,7 +55,10 @@ func TestPinGiftAsTelegramDesktop(t *testing.T) {
 	if _, err := s.PinGift(t.Context(), 1, model.Gift{MsgID: 11, Unique: true}, false); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(pinned) != "[[10 11 13] [10 12]]" {
+	if err := s.ReorderPinnedGifts(t.Context(), 1, []model.Gift{{MsgID: 12}, {MsgID: 10}}); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(pinned) != "[[10 11 13] [10 12] [12 10]]" {
 		t.Fatalf("pinned %v", pinned)
 	}
 	if err := s.ShowGift(t.Context(), 1, model.Gift{MsgID: 12}, false); err != nil || len(saved) != 1 || !saved[0].Unsave {

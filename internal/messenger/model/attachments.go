@@ -115,6 +115,10 @@ type GiftManager interface {
 	// Telegram's limit, the one pinned last. It returns the gifts pinned
 	// after, in their order.
 	PinGift(ctx context.Context, chat int64, gift Gift, pin bool) ([]Gift, error)
+	// ReorderPinnedGifts puts the gifts pinned to the top of chat's
+	// profile in the order of pinned, all of them, as Telegram Desktop's
+	// reorderPinned.
+	ReorderPinnedGifts(ctx context.Context, chat int64, pinned []Gift) error
 }
 
 // Limited tells a gift of which only Total are sold, as its badge says.

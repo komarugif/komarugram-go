@@ -291,16 +291,33 @@ func (s *Store) PinGift(ctx context.Context, chat int64, gift model.Gift, pin bo
 	if pin {
 		pinned = append(pinned, gift)
 	}
+	if err := togglePinnedGifts(ctx, api, peer, pinned); err != nil {
+		return nil, err
+	}
+	return pinned, nil
+}
+
+// ReorderPinnedGifts implements model.GiftManager: Telegram takes the
+// gifts pinned in their new order, all of them, as it takes a pin.
+func (s *Store) ReorderPinnedGifts(ctx context.Context, chat int64, pinned []model.Gift) error {
+	peer, api, err := s.giftPeer(chat)
+	if err != nil {
+		return err
+	}
+	return togglePinnedGifts(ctx, api, peer, pinned)
+}
+
+// togglePinnedGifts makes pinned the gifts pinned to the top of the
+// profile of peer, in their order: payments.toggleStarGiftsPinnedToTop.
+func togglePinnedGifts(ctx context.Context, api *tg.Client, peer peerRecord, pinned []model.Gift) error {
 	items := make([]tg.InputSavedStarGiftClass, 0, len(pinned))
 	for _, g := range pinned {
 		in, err := inputSavedGift(peer, g)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		items = append(items, in)
 	}
-	if _, err := api.PaymentsToggleStarGiftsPinnedToTop(ctx, &tg.PaymentsToggleStarGiftsPinnedToTopRequest{Peer: peer.input(), Stargift: items}); err != nil {
-		return nil, err
-	}
-	return pinned, nil
+	_, err := api.PaymentsToggleStarGiftsPinnedToTop(ctx, &tg.PaymentsToggleStarGiftsPinnedToTopRequest{Peer: peer.input(), Stargift: items})
+	return err
 }

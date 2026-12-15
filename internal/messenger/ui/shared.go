@@ -41,14 +41,20 @@ type sharedResult struct {
 	err        error
 }
 type chatInfo struct {
-	summaryHeight     heightTransition
-	cardHeights       [5]heightTransition
-	loader            loadingIndicator
-	giftGeneration    uint64
-	drawAvatar        avatarLayout
-	openAvatar        func(layout.Context, model.Chat)
-	avatar            avatarViewerTarget
-	gift              *giftDialog
+	summaryHeight  heightTransition
+	cardHeights    [5]heightTransition
+	loader         loadingIndicator
+	giftGeneration uint64
+	drawAvatar     avatarLayout
+	openAvatar     func(layout.Context, model.Chat)
+	avatar         avatarViewerTarget
+	gift           *giftDialog
+	// giftOps shows, hides and pins the gifts of a profile the account
+	// manages, giftMenu is a gift's menu (gift_manage.go), giftDrag the
+	// drag of those pinned (gift_reorder.go).
+	giftOps           *giftManage
+	giftMenu          giftMenu
+	giftDrag          giftDrag
 	giftRows          map[model.MessageKey]*giftRow
 	linkRows          map[model.MessageKey]*sharedLinkRow
 	collection        model.SharedCollectionSource
@@ -631,6 +637,8 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	for _, m := range p.rendererModals() {
 		m.Update(gtx, false)
 	}
+	p.updateGiftManage(l)
+	p.giftMenuUpdate(gtx)
 	p.updateGiftDialog(gtx)
 	if p.collectible != nil {
 		p.collectible.modal.Update(gtx, false)
@@ -781,6 +789,7 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
+	p.layoutGiftMenu(gtx, l)
 	p.layoutCollectible(gtx, l)
 	p.layoutWalletCardView(gtx, l, animate)
 	p.walletToast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
