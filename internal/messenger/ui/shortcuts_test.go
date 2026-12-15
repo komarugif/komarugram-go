@@ -78,7 +78,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 	view.rows["example.count"].edit.click.Click()
 	frame()
 	frame()
-	router.Queue(key.Event{Name: "C", Physical: "C", Modifiers: key.ModCtrl, State: key.Press})
+	router.Queue(key.Event{Name: "C", Physical: "C", Modifiers: key.ModShortcut, State: key.Press})
 	frame()
 	settle()
 	view.save.click.Click()

@@ -1642,7 +1642,17 @@ func (m *Manager) playGIFFrames(ctx context.Context, e *entry, p *video.Player, 
 func (m *Manager) byWorker(e *entry) func() {
 	e.mu.Lock()
 	e.animated, e.worker = true, true
+	// A GIF announces the download before it opens its decoder. A window
+	// that drew then saw no worker and scheduled no tick. Wake it once
+	// now that it can schedule playback, even if a still is already shown.
+	startGIF := e.waiting && e.animate && m.clocked.Load()
+	if startGIF {
+		e.every = 2
+	}
 	e.mu.Unlock()
+	if startGIF {
+		m.changed()
+	}
 	return func() {
 		e.mu.Lock()
 		e.worker, e.pending = false, nil

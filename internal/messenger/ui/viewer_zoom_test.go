@@ -181,10 +181,10 @@ func TestMediaViewerWheelZoomAndSides(t *testing.T) {
 		t.Fatalf("click at the bottom of the right zone showed %d", h.viewer.current)
 	}
 
-	// Ctrl with the wheel zooms around the pointer and decodes the original.
+	// The shortcut modifier with the wheel zooms around the pointer and decodes the original.
 	fit := fitScale(image.Pt(1600, 1200), image.Pt(656, 460))
 	for range 3 {
-		h.scroll(f32.Pt(500, 200), -1, key.ModCtrl)
+		h.scroll(f32.Pt(500, 200), -1, key.ModShortcut)
 	}
 	h.settle()
 	if want := fit * zoomStep * zoomStep * zoomStep; math.Abs(float64(h.viewer.zoom.scale-want)) > 1e-4 || h.viewer.current != 150 {
@@ -211,21 +211,21 @@ func TestMediaViewerWheelZoomAndSides(t *testing.T) {
 		t.Fatalf("wheel over an enlarged photo: current %d, offset %v → %v", h.viewer.current, before, h.viewer.zoom.offset)
 	}
 
-	// Ctrl+0 returns to the fitted photo; Ctrl+= zooms around the centre.
-	h.router.Queue(key.Event{Name: "0", Modifiers: key.ModCtrl, State: key.Press})
+	// Reset to fit, then zoom in around the centre with the keyboard.
+	h.router.Queue(key.Event{Name: "0", Modifiers: key.ModShortcut, State: key.Press})
 	h.frame()
 	h.settle()
 	for i := 0; i < 60 && h.viewer.zoom.active(); i++ {
 		h.frame()
 	}
 	if h.viewer.zoom.active() {
-		t.Fatalf("Ctrl+0 left the photo zoomed: %+v", h.viewer.zoom)
+		t.Fatalf("Reset left the photo zoomed: %+v", h.viewer.zoom)
 	}
-	h.router.Queue(key.Event{Name: "=", Modifiers: key.ModCtrl, State: key.Press})
+	h.router.Queue(key.Event{Name: "=", Modifiers: key.ModShortcut, State: key.Press})
 	h.frame()
 	h.settle()
 	if !h.viewer.zoom.active() || h.viewer.zoom.offset != (f32.Point{}) {
-		t.Fatalf("Ctrl+= zoomed off centre: %+v", h.viewer.zoom)
+		t.Fatalf("Keyboard zoom was off centre: %+v", h.viewer.zoom)
 	}
 	// Switching photos starts the next one fitted.
 	h.click(790, 300)

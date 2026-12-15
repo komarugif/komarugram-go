@@ -49,27 +49,17 @@ func savedGIF(t *testing.T) (*fakeSource, model.Message) {
 	return &fakeSource{data: data}, model.Message{Kind: model.MessageGIF, Media: &model.MessageMedia{ID: "gif/saved", MIMEType: "video/mp4", Width: 720, Height: 1280}}
 }
 
-// playSaved draws the list of saved GIFs with msg in it for a while, and
-// returns how many pictures of it the frames showed.
-func playSaved(m *Manager, msg model.Message, long time.Duration) (pictures int, row bool) {
-	seen := map[image.Image]bool{}
-	for until := time.Now().Add(long); time.Now().Before(until); {
-		m.BeginFrameAt(time.Now())
-		if _, ok := m.GIFRow([]model.Message{msg}, []int{72}, 128); ok {
-			row = true
-		}
-		if im := m.StatusFit(msg, true, image.Pt(72, 128), true).Frame; im != nil {
-			seen[im] = true
-		}
-		m.EndFrame()
-		time.Sleep(10 * time.Millisecond)
-	}
-	return len(seen), row
+// savedFrame draws one frame of the picker and reports whether FFmpeg
+// took the whole row instead of the hardware decoder taking the tile.
+func savedFrame(m *Manager, msg model.Message) (image.Image, bool) {
+	m.BeginFrameAt(time.Now())
+	_, row := m.GIFRow([]model.Message{msg}, []int{72}, 128)
+	im := m.StatusFit(msg, true, image.Pt(72, 128), true).Frame
+	m.EndFrame()
+	return im, row
 }
 
-// A GIF of the list of saved ones is decoded on the GPU, in the helper,
-// where the machine has a decoder. It needs one: Windows with a GPU that
-// decodes H.264.
+// The helper decodes a saved GIF on machines with an H.264 decoder.
 func TestSavedGIFPlaysOnGPU(t *testing.T) {
 	testenv.Waits(t, "2 s of a saved GIF played on the GPU")
 	source, msg := savedGIF(t)
@@ -77,7 +67,24 @@ func TestSavedGIFPlaysOnGPU(t *testing.T) {
 	m := NewShared(source, func() {})
 	defer m.Close()
 	m.SetHardware(client)
-	pictures, row := playSaved(m, msg, 2*time.Second)
+	// Start measuring playback at the first picture. Starting the helper
+	// and preparing the GPU can take longer than the playback interval.
+	seen := map[image.Image]bool{}
+	row := false
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		im, wholeRow := savedFrame(m, msg)
+		row = row || wholeRow
+		if client.Failed() != nil {
+			break
+		}
+		if im != nil {
+			if len(seen) == 0 {
+				deadline = time.Now().Add(2 * time.Second)
+			}
+			seen[im] = true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err := client.Failed(); err != nil {
 		t.Skipf("no hardware decoder: %v", err)
 	}
@@ -90,8 +97,11 @@ func TestSavedGIFPlaysOnGPU(t *testing.T) {
 	if _, failed := m.hardwareFailed.Load(msg.Media.ID); failed {
 		t.Fatal("the GIF was left to software")
 	}
-	if pictures < 20 {
-		t.Fatalf("%d pictures in 2 s", pictures)
+	if len(seen) == 0 {
+		t.Fatal("no first picture in 10 s")
+	}
+	if len(seen) < 20 {
+		t.Fatalf("%d pictures in 2 s", len(seen))
 	}
 }
 
@@ -118,8 +128,12 @@ func TestSavedGIFsWithoutHardwarePlayAsBefore(t *testing.T) {
 		t.Fatal("the row is not for the hardware before it failed")
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for client.Failed() == nil && time.Now().Before(deadline) {
-		playSaved(m, msg, 50*time.Millisecond)
+	for time.Now().Before(deadline) {
+		savedFrame(m, msg)
+		if _, failed := m.hardwareFailed.Load(msg.Media.ID); failed && client.Failed() != nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if client.Failed() == nil {
 		t.Fatal("the client did not fail")
