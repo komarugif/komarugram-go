@@ -34,6 +34,8 @@ var landmarks = map[string]func(model.Message) bool{
 	"story":         func(m model.Message) bool { return m.StoryShown() && !m.StoryOf.Mention },
 	"via":           func(m model.Message) bool { return m.ViaBotID != 0 },
 	"quote":         func(m model.Message) bool { return m.ReplyQuoted },
+	"gift":          func(m model.Message) bool { return m.Gift != nil && !m.Gift.Unique },
+	"unique-gift":   func(m model.Message) bool { return m.Gift != nil && m.Gift.Unique },
 }
 
 func mediaIs(id string, kind model.MessageKind) func(model.Message) bool {

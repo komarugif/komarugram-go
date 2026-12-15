@@ -253,7 +253,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				}
 				if m.ServicePill() {
 					dims := layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return p.servicePill(gtx, r, m, l)
+						return p.servicePill(gtx, r, m, l, animate)
 					})
 					r.bodySize = dims.Size
 					return dims

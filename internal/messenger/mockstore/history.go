@@ -204,6 +204,20 @@ func (s *Store) History(chat int64) model.History {
 		messages[len(messages)-1].ReplyToMessageID = 7
 		messages[len(messages)-1].ReplyQuote = "Длинный абзац для проверки переноса строк и прокрутки. Длинный абзац для проверки переноса строк и прокрутки."
 		messages[len(messages)-1].ReplyQuoted = true
+		// Gifts: one received, a limited one sent with words, and a unique one.
+		sticker := &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}
+		gift := func(g model.Gift, stars int64, outgoing bool) {
+			add("", model.MessageService, nil, nil, nil)
+			m := &messages[len(messages)-1]
+			g.Sticker = sticker
+			m.Service, m.Gift, m.Outgoing = &model.ServiceAction{Kind: model.ServiceStarGift, Count: stars}, &g, outgoing
+		}
+		gift(model.Gift{ID: "1", Title: "Мишка", Stars: 15, ConvertStars: 13, SenderID: 42, SenderName: "Демонстрация"}, 15, false)
+		gift(model.Gift{ID: "2", Title: "Ракета", Stars: 50, ConvertStars: 40, Total: 10000, Issued: 4210, Message: &model.RichText{Text: "С днём рождения! 🎉"}}, 50, true)
+		gift(model.Gift{ID: "3", Title: "Плюшевый мишка", Slug: "PlushPepe-42", Number: 42, Unique: true, Issued: 3000, Total: 5000,
+			Model: "Космонавт", ModelRarity: 12, Symbol: "Звезда", SymbolRarity: 8, Backdrop: "Сапфир", BackdropRarity: 15,
+			HasBackdrop: true, CenterColor: 0x5b8fd6, EdgeColor: 0x2a4d8c, PatternColor: 0x1b3366, TextColor: 0xc8dcff,
+			Pattern: sticker, SenderID: 42, SenderName: "Демонстрация"}, 0, false)
 	}
 	if s.isChannel(chat) {
 		for _, channel := range s.chats {

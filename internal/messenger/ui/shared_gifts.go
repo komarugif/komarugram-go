@@ -85,21 +85,24 @@ func tintGiftPattern(im image.Image, rgb uint32) image.Image {
 	}
 	return out
 }
-func (p *chatInfo) drawGiftArt(gtx layout.Context, m model.Message, target any, animate, hovered bool) chatmedia.Status {
+
+// drawGiftArt draws the picture of the gift of m, its Media, animated: of
+// a profile's gift, or of one of the history (giftShown).
+func (p *chatPage) drawGiftArt(gtx layout.Context, m model.Message, target any, animate, hovered bool) chatmedia.Status {
 	size := gtx.Constraints.Max
-	if m.Media == nil {
+	if m.Media == nil || p.media == nil || p.images == nil {
 		return chatmedia.Status{}
 	}
 	// As Telegram Desktop plays gifts: up to 60 pictures a second.
 	hover := mediaHover(gtx, target, animate && wdk.AnimationAllowed(gtx, wdk.AnimationGift), hovered)
 	hover.FullRate, hover.VideoLoop = true, true
-	st := p.renderer.media.StatusHover(m, size, false, hover)
+	st := p.media.StatusHover(m, size, false, hover)
 	im := st.Frame
 	if im == nil {
 		im = st.Preview
 	}
 	if im != nil {
-		widget.Image{Src: p.renderer.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
 	} else if st.Loading {
 		diameter := min(gtx.Dp(36), min(size.X, size.Y))
 		offset(gtx, image.Pt((size.X-diameter)/2, (size.Y-diameter)/2), func(gtx layout.Context) layout.Dimensions {
@@ -174,7 +177,7 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 		box := gtx
 		box.Constraints = layout.Exact(image.Pt(art, art))
 		offset(box, image.Pt((size.X-art)/2, (size.Y-art)/2+gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			p.drawGiftArt(gtx, m, r, animate, r.click.Hovered())
+			p.renderer.drawGiftArt(gtx, m, r, animate, r.click.Hovered())
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
 		if g.Unique {
@@ -239,28 +242,30 @@ func (p *chatInfo) giftsGrid(gtx layout.Context, l localization.Catalog, animate
 	})
 }
 func (p *chatInfo) updateGiftDialog(gtx layout.Context) {
-	d := p.gift
-	if d == nil {
-		return
+	if p.gift != nil && p.gift.update(gtx, p.renderer) {
+		p.gift = nil
 	}
+}
+
+// update takes the dialog's input, over page; true when it has closed.
+// It is retired before what is under it is laid out, so that their
+// pointer handlers are ready on the frame the scrim disappears.
+func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
 	if d.terms.Clicked(gtx) {
-		p.renderer.askLink("https://telegram.org/tos/stars/ua")
+		page.askLink("https://telegram.org/tos/stars/ua")
 	}
-	if d.retry.Clicked(gtx) {
-		p.renderer.media.Retry(d.message)
+	if d.retry.Clicked(gtx) && page.media != nil {
+		page.media.Retry(d.message)
 	}
-	d.modal.Update(gtx, p.renderer.link != "")
+	d.modal.Update(gtx, page.link != "")
 	if d.modal.closing {
-		// Retire the dialog before laying out the gifts, so their pointer
-		// handlers are ready on the frame the scrim disappears.
 		d.modal.advanceVisibility(gtx)
-		if !d.modal.Shown() {
-			p.gift = nil
-		}
+		return !d.modal.Shown()
 	}
+	return false
 }
 
 const giftDialogRadius = unit.Dp(20)
@@ -304,11 +309,14 @@ func (p *chatInfo) layoutGiftUnderlay(gtx layout.Context, viewport image.Point, 
 }
 
 func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, animate bool) {
-	d := p.gift
-	if d == nil {
-		return
+	if d := p.gift; d != nil && !d.layout(gtx, p.renderer, l, animate) && p.gift == d {
+		p.gift = nil
 	}
-	covered := p.renderer.link != ""
+}
+
+// layout draws the dialog over page; false once it is gone.
+func (d *giftDialog) layout(gtx layout.Context, page *chatPage, l localization.Catalog, animate bool) bool {
+	covered := page.link != ""
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		size := giftDialogSize(gtx, gtx.Constraints.Max)
 		gtx.Constraints = layout.Exact(size)
@@ -328,16 +336,14 @@ func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, 
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return p.giftDetails(gtx, d, l, animate) })
+				return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return d.details(gtx, page, l, animate) })
 			}),
 		)
 	})
-	if !shown && p.gift == d {
-		p.gift = nil
-	}
+	return shown
 }
 
-func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization.Catalog, animate bool) layout.Dimensions {
+func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Catalog, animate bool) layout.Dimensions {
 	m := d.message
 	g := m.Gift
 	if g == nil {

@@ -29,7 +29,8 @@ type InstantViewStore interface {
 	InstantView(ctx context.Context, url string) (RichPage, error)
 }
 
-// Gift is presentation metadata for a saved gift, not a chat-history message.
+// Gift is a gift: of a profile's (savedStarGift), or of a service message of
+// the history that tells it was sent (messageActionStarGift, …Unique).
 type Gift struct {
 	ID, Title, Slug                                 string
 	Number                                          int
@@ -43,4 +44,24 @@ type Gift struct {
 	CenterColor, EdgeColor, PatternColor, TextColor uint32
 	HasBackdrop                                     bool
 	Pattern                                         *MessageMedia
+	// Sticker is the picture of a gift of the history, whose service
+	// message has no Media of its own: a profile's gift is its Media.
+	Sticker *MessageMedia `json:",omitempty"`
+	// What a gift of the history tells besides: the words the sender sent
+	// with it; the Stars it converts to (ConvertStars), or did (Converted);
+	// Saved on the receiver's profile; Refunded, its payment returned;
+	// UpgradePaid, its upgrade to a unique one paid by the sender. A unique
+	// gift sent as such, Upgrade when it is one made of a gift received.
+	Message      *RichText `json:",omitempty"`
+	ConvertStars int64     `json:",omitempty"`
+	Saved        bool      `json:",omitempty"`
+	Converted    bool      `json:",omitempty"`
+	Refunded     bool      `json:",omitempty"`
+	UpgradePaid  bool      `json:",omitempty"`
+	Upgrade      bool      `json:",omitempty"`
+}
+
+// Limited tells a gift of which only Total are sold, as its badge says.
+func (g Gift) Limited() bool {
+	return !g.Unique && g.Total > 0
 }

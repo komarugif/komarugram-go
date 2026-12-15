@@ -210,6 +210,16 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.Reactions = convertReactions(reactions)
 		}
 		out.Service = serviceAction(m.Action, names)
+		// A gift: what the history draws of it, its picture animated.
+		if g, doc, pattern := actionGift(m.Action, names); g != nil {
+			out.Gift = g.Gift
+			if d, ok := doc.(*tg.Document); ok {
+				_, g.Sticker, loc = documentMedia(d)
+			}
+			if d, ok := pattern.(*tg.Document); ok {
+				_, g.Pattern, _ = documentMedia(d)
+			}
+		}
 	}
 	b, _ := json.Marshal(out)
 	h := fnv.New64a()

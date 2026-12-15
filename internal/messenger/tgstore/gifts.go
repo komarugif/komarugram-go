@@ -18,13 +18,13 @@ func giftRarity(raw tg.StarGiftAttributeRarityClass) int {
 	}
 	return 0
 }
-func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.SavedStarGift, cursor string, index int) (model.Message, error) {
-	g := &model.Gift{SenderHidden: saved.NameHidden}
+
+// starGift is raw as the model has it, with the documents of its
+// picture (a unique gift's model) and of a unique gift's pattern.
+func starGift(raw tg.StarGiftClass) (*giftOf, tg.DocumentClass, tg.DocumentClass) {
+	g := &giftOf{Gift: &model.Gift{}}
 	var doc, pattern tg.DocumentClass
-	if saved.FromID != nil && !saved.NameHidden {
-		g.SenderID = peerID(saved.FromID)
-	}
-	switch gift := saved.Gift.(type) {
+	switch gift := raw.(type) {
 	case *tg.StarGift:
 		g.ID = strconv.FormatInt(gift.ID, 10)
 		g.Title = gift.Title
@@ -55,11 +55,30 @@ func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.
 				g.PatternColor = uint32(a.PatternColor) & 0xffffff
 				g.TextColor = uint32(a.TextColor) & 0xffffff
 			case *tg.StarGiftAttributeOriginalDetails:
-				if g.SenderID == 0 && !g.SenderHidden && a.SenderID != nil {
-					g.SenderID = peerID(a.SenderID)
+				if a.SenderID != nil {
+					g.originalSender = peerID(a.SenderID)
 				}
 			}
 		}
+	}
+	return g, doc, pattern
+}
+
+// giftOf is a gift being made: the model's, and who first sent a unique
+// one (its original details), which stands for the sender none other names.
+type giftOf struct {
+	*model.Gift
+	originalSender int64
+}
+
+func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.SavedStarGift, cursor string, index int) (model.Message, error) {
+	g, doc, pattern := starGift(saved.Gift)
+	g.SenderHidden = saved.NameHidden
+	if saved.FromID != nil && !saved.NameHidden {
+		g.SenderID = peerID(saved.FromID)
+	}
+	if g.SenderID == 0 && !g.SenderHidden {
+		g.SenderID = g.originalSender
 	}
 	s.history.mu.Lock()
 	g.SenderName = s.history.peers[g.SenderID].Name
@@ -77,7 +96,7 @@ func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.
 	if err != nil {
 		return m, err
 	}
-	m.Gift = g
+	m.Gift = g.Gift
 	m.SenderID = g.SenderID
 	m.SenderName = g.SenderName
 	if pattern != nil {
@@ -109,4 +128,42 @@ func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.
 		}
 	}
 	return m, nil
+}
+
+// actionGift is the gift a service message tells of, nil for none, with
+// the documents of its picture and pattern (starGift).
+func actionGift(raw tg.MessageActionClass, names map[int64]string) (*giftOf, tg.DocumentClass, tg.DocumentClass) {
+	var g *giftOf
+	var doc, pattern tg.DocumentClass
+	var from tg.PeerClass
+	var text tg.TextWithEntities
+	switch a := raw.(type) {
+	case *tg.MessageActionStarGift:
+		g, doc, pattern = starGift(a.Gift)
+		g.SenderHidden = a.NameHidden
+		from, _ = a.GetFromID()
+		text, _ = a.GetMessage()
+		g.ConvertStars, g.Saved, g.Converted, g.Refunded = a.ConvertStars, a.Saved, a.Converted, a.Refunded
+		// Telegram Desktop's starsUpgradedBySender.
+		g.UpgradePaid = a.UpgradeStars > 0
+	case *tg.MessageActionStarGiftUnique:
+		g, doc, pattern = starGift(a.Gift)
+		g.SenderHidden = a.NameHidden
+		from, _ = a.GetFromID()
+		text, _ = a.GetMessage()
+		g.Saved, g.Refunded, g.Upgrade = a.Saved, a.Refunded, a.Upgrade
+	default:
+		return nil, nil, nil
+	}
+	if from != nil && !g.SenderHidden {
+		g.SenderID = peerID(from)
+	}
+	if g.SenderID == 0 && !g.SenderHidden {
+		g.SenderID = g.originalSender
+	}
+	g.SenderName = names[g.SenderID]
+	if text.Text != "" {
+		g.Message = &model.RichText{Text: text.Text, Entities: convertEntities(text.Entities)}
+	}
+	return g, doc, pattern
 }

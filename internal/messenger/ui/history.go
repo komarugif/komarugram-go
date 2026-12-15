@@ -115,6 +115,8 @@ type messageRow struct {
 	comments surface
 	// reply is the quote of the message replied to, which shows it.
 	reply surface
+	// gift is the card of the message's gift.
+	gift *giftCard
 	// preview is the card of the link preview, and instantView its
 	// Instant View button.
 	preview, instantView surface
@@ -216,7 +218,9 @@ type chatPage struct {
 	// closed.
 	polls     map[model.MessageID]*pollState
 	pollVotes pollVotesDialog
-	pollStop  pollStop
+	// gift is the dialog of a gift of the history, opened by its card.
+	gift     *giftDialog
+	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
 	// chatSearch searches the chat; chatMenu is the menu of its header.
@@ -844,6 +848,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.emojiPacks.stop()
 			p.reacted.stop()
 			p.pollVotes.stop()
+			p.gift = nil
 			p.pollStop.modal.Hide()
 			p.edits.stop()
 			p.shot.stop()
@@ -1277,6 +1282,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.stickers.layout(gtx, p, l)
 	p.reacted.layout(gtx, p, l)
 	p.pollVotes.layout(gtx, p, l)
+	if d := p.gift; d != nil && (d.update(gtx, p) || !d.layout(gtx, p, l, p.animated)) && p.gift == d {
+		p.gift = nil
+	}
 	p.pollStop.layout(gtx, p, l)
 	p.edits.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)

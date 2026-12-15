@@ -1673,6 +1673,17 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 				inlines = richRefs(rich, refs)
 			}
 		}
+		if raw, ok := r.(*tg.MessageService); ok && m.Gift != nil && m.Gift.Pattern != nil {
+			// A unique gift's pattern, renewed by its message as its picture.
+			if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
+				if d, ok := pattern.(*tg.Document); ok {
+					_, _, pref := documentMedia(d)
+					if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
+						inlines = append(inlines, inline)
+					}
+				}
+			}
+		}
 		c.mu.Lock()
 		if c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
 			c.mu.Unlock()
@@ -1685,6 +1696,9 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 		own := m.Outgoing || m.Post || m.Key.ChatID == self
 		c.notePendingAlbumPart(m, ref, own)
 		media := m.Media
+		if media == nil && m.Gift != nil {
+			media = m.Gift.Sticker
+		}
 		if media == nil && m.WebPage != nil {
 			media = m.WebPage.Photo
 			if m.WebPage.Video != nil {

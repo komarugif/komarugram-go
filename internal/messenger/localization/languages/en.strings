@@ -1044,6 +1044,21 @@
 "gift.date" = "Date";
 "gift.from" = "From";
 "gift.hidden_sender" = "Hidden sender";
+"gift.history_can_remove" = "You can remove this gift from your page.";
+"gift.history_convert" = "Display this gift on your page or convert it to {count} Stars.";
+"gift.history_convert#one" = "Display this gift on your page or convert it to {count} Star.";
+"gift.history_converted" = "You got {count} Stars for this gift.";
+"gift.history_converted#one" = "You got {count} Star for this gift.";
+"gift.history_for" = "Gift for {user}";
+"gift.history_from" = "Gift from {user}";
+"gift.history_keep" = "You can keep this gift on your page.";
+"gift.history_limited" = "1 of {amount}";
+"gift.history_refunded" = "This gift was downgraded because a request to refund the payment related to this gift was made, and the money was returned.";
+"gift.history_saved" = "Saved Gift";
+"gift.history_sent" = "{user} can display this gift on their page or convert it to {count} Stars.";
+"gift.history_sent#one" = "{user} can display this gift on their page or convert it to {count} Star.";
+"gift.history_sent_upgradable" = "{user} can upgrade this gift to a unique collectible.";
+"gift.history_upgradable" = "Upgrade this gift to a unique collectible.";
 "gift.issued" = "{count} of {amount} issued";
 "gift.model" = "Model";
 "gift.number" = "Collectible #{index}";
@@ -1055,6 +1070,7 @@
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";
 "gift.value" = "Value";
+"gift.view" = "View";
 
 "history.actions_disabled" = "Bot actions are unavailable in read-only mode";
 "history.cancel" = "Cancel";

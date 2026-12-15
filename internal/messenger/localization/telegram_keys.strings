@@ -345,6 +345,16 @@
 "gift.date" = "lng_gift_link_label_date";
 "gift.from" = "lng_gift_link_label_from";
 "gift.hidden_sender" = "lng_gift_from_hidden";
+"gift.history_can_remove" = "lng_action_gift_can_remove_text";
+"gift.history_for" = "lng_action_gift_sent_subtitle";
+"gift.history_from" = "lng_action_gift_got_subtitle";
+"gift.history_keep" = "lng_action_gift_got_gift_text";
+"gift.history_limited" = "lng_gift_limited_of_count";
+"gift.history_refunded" = "lng_action_gift_refunded";
+"gift.history_saved" = "lng_action_gift_self_subtitle";
+"gift.history_sent" = "lng_action_gift_sent_text";
+"gift.history_sent_upgradable" = "lng_action_gift_sent_upgradable";
+"gift.history_upgradable" = "lng_action_gift_got_upgradable_text";
 "gift.issued" = "lng_gift_unique_availability";
 "gift.model" = "lng_gift_unique_model";
 "gift.number" = "lng_gift_unique_number";
@@ -356,6 +366,7 @@
 "gift.title" = "lng_gift_link_label_gift";
 "gift.value" = "lng_gift_link_label_value";
 
+"gift.view" = "lng_sticker_premium_view";
 "history.cancel" = "lng_cancel";
 "history.edited" = "lng_edited";
 "history.empty_message" = "lng_message_empty";

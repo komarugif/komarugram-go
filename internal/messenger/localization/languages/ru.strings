@@ -1093,6 +1093,27 @@
 "gift.date" = "Дата";
 "gift.from" = "Отправитель";
 "gift.hidden_sender" = "Скрытый отправитель";
+"gift.history_can_remove" = "Вы можете убрать этот подарок со своей страницы.";
+"gift.history_convert" = "Покажите этот подарок на своей странице или обменяйте его на {count} звёзд.";
+"gift.history_convert#few" = "Покажите этот подарок на своей странице или обменяйте его на {count} звезды.";
+"gift.history_convert#many" = "Покажите этот подарок на своей странице или обменяйте его на {count} звёзд.";
+"gift.history_convert#one" = "Покажите этот подарок на своей странице или обменяйте его на {count} звезду.";
+"gift.history_converted" = "Вы получили {count} звёзд за этот подарок.";
+"gift.history_converted#few" = "Вы получили {count} звезды за этот подарок.";
+"gift.history_converted#many" = "Вы получили {count} звёзд за этот подарок.";
+"gift.history_converted#one" = "Вы получили {count} звезду за этот подарок.";
+"gift.history_for" = "Подарок для {user}";
+"gift.history_from" = "Подарок от {user}";
+"gift.history_keep" = "Вы можете оставить этот подарок на своей странице.";
+"gift.history_limited" = "1 из {amount}";
+"gift.history_refunded" = "Подарок понижен: за связанную с ним покупку запросили возврат, и деньги вернули.";
+"gift.history_saved" = "Сохранённый подарок";
+"gift.history_sent" = "{user} может показать этот подарок на своей странице или обменять его на {count} звёзд.";
+"gift.history_sent#few" = "{user} может показать этот подарок на своей странице или обменять его на {count} звезды.";
+"gift.history_sent#many" = "{user} может показать этот подарок на своей странице или обменять его на {count} звёзд.";
+"gift.history_sent#one" = "{user} может показать этот подарок на своей странице или обменять его на {count} звезду.";
+"gift.history_sent_upgradable" = "{user} может превратить этот подарок в уникальный коллекционный.";
+"gift.history_upgradable" = "Превратите этот подарок в уникальный коллекционный.";
 "gift.issued" = "Выпущено {count} из {amount}";
 "gift.model" = "Модель";
 "gift.number" = "Коллекционный №{index}";
@@ -1106,6 +1127,7 @@
 "gift.terms_link" = "условиями использования";
 "gift.title" = "Подарок";
 "gift.value" = "Стоимость";
+"gift.view" = "Посмотреть";
 
 "history.actions_disabled" = "Действия бота недоступны в режиме чтения";
 "history.cancel" = "Отмена";
