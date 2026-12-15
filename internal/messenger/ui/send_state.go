@@ -111,10 +111,11 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // 25 and 26, before the layouts of the history were once more not to be
 // trusted by the heights kept; 27 and 28, before revised messages kept
 // their final heights separately from their animated heights; 29 and 30
-// predate the GRAM transfer card in the history.
+// predate the GRAM transfer card in the history; 31 and 32, the line
+// "via @bot" of messages sent through an inline bot.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 31
+		return 33
 	}
-	return 32
+	return 34
 }

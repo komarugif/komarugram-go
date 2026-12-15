@@ -100,16 +100,18 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 func (s *Store) checkSend(chat int64, msg model.OutgoingMessage) error {
 	p := s.SendPermissions(chat)
 	k := model.SendText
+	if c := msg.InlineChoice(); c != nil {
+		if err := p.Check(model.SendInline); err != nil {
+			return err
+		}
+		k = model.InlineSendKind(*c)
+	}
 	switch {
+	case msg.Inline != nil:
 	case msg.Voice != nil:
 		k = model.SendVoice
 	case msg.Item != nil:
 		k = model.ItemSendKind(*msg.Item)
-		if msg.Item.ResultID != "" {
-			if err := p.Check(model.SendInline); err != nil {
-				return err
-			}
-		}
 	case msg.Files != nil:
 		for i, path := range msg.Files.Paths {
 			if path == "" {

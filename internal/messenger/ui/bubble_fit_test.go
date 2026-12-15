@@ -448,10 +448,16 @@ func TestRenderBubbleFit(t *testing.T) {
 			m[15].Attachments = append(m[15].Attachments, part)
 		}
 		m[15].Reactions = someReactions(10)
+		// Sent through an inline bot, with its buttons; and such a
+		// message forwarded.
+		m[16].Text, m[16].ViaBotID, m[16].ViaBot = "Завтра +18°, без осадков", 77, "weather_bot"
+		m[16].Buttons = [][]model.MessageButton{{{Text: "Подробнее", Kind: "callback", Data: []byte("more")}}}
+		m[17].Text, m[17].ViaBotID, m[17].ViaBot = "Завтра +18°, без осадков", 77, "weather_bot"
+		m[17].ForwardDate, m[17].ForwardName = m[17].Date, "Ольга"
 	})
 	p := h.page
 	l := localization.For("ru")
-	renderFrames(t, image.Pt(700, 6800), path, func(gtx layout.Context) {
+	renderFrames(t, image.Pt(700, 7200), path, func(gtx layout.Context) {
 		p.images.BeginFrame()
 		p.media.BeginFrame()
 		p.Layout(gtx, model.Chat{ID: 1, Title: "Чат", Kind: model.KindGroup}, l, false)

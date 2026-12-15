@@ -545,7 +545,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 | Голосовые | ✅ | [own] | `pkg/voice` + `composer_voice.go`: ffmpeg-захват (PulseAudio/PipeWire → ALSA; DirectShow; AVFoundation; Haiku), уровень, отмена (✕/Escape), Opus/OGG с волной (`DocumentAttributeAudio`, 100 полос 5 бит). Без ffmpeg микрофон открывает выбор аудиофайла. «Закреплённая» запись — как у td. Проверено вживую мейнтейнером на Windows, Linux (Wayland) и Haiku (VirtualBox); на macOS захват с микрофона не реализован — проверять нечего. Синтетика `lavfi` остаётся в тестах. |
 | Кружки (видеосообщения) | ❌ | — | Кружки только проигрываются; записать их из композера нельзя. |
 | Отправка GRAM из чата | 🟡 | [td] | Пункт меню вложений открывает диалог перевода пользователю с опубликованным адресом кошелька (`ui/composer_wallet.go`, `tgstore/wallet_chat.go`). Есть спонсируемые Telegram переводы (раздел 14). |
-| Боты: клавиатуры, команды, inline | 🟡/❌ | [td]/— | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Inline-режим ботов («@bot запрос» в любом чате) не сделан — `MessagesGetInlineBotResults` используется только для GIF-поиска и внутреннего lookup-бота. |
+| Боты: клавиатуры, команды, inline | 🟡/❌ | [td]/— | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Inline-режим ботов («@bot запрос» в любом чате) не сделан: есть общий путь результатов (`tgstore/inline.go`, этап 1 из INLINE_BOTS.md), которым идёт GIF-поиск, но панели над полем нет. |
 | Чек-листы | ✅ | [own] | Показ и переключение задач в bubble (`history_poll.go`), отправка: заголовок + до 30 задач (`tg.InputMediaTodo`), лимит 30 задач в `model/composer.go`. |
 | Повтор (+1) | ✅ | [fork] | `history_actions.go`: `canRepeat`/`repeat` — «Повторить» шлёт сообщение ещё раз в тот же чат, как AyuGram Repeat; через общий outbox. |
 | Очередь отправки / автоповтор | ✅ | [own] | `docs/LOCAL_PREMIUM.md` «Outbox»: устойчивая очередь (`outbox`/`outbox_files` в БД аккаунта), переживает потерю связи и перезапуск, 5 попыток с растущим интервалом, `random_id` на попытку — дублей не бывает; ошибка навсегда — сообщение остаётся в истории с меткой и меню «повторить/удалить». |
@@ -1020,19 +1020,28 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   (`ui/bot.go:layoutBotMenu`); показывается только в непустом чате (в пустом —
   «Запустить»). `BotMenuButtonDefault` (открыть команды) не различается.
 - ✅ **Inline: GIF-поиск** — [td]. Панель GIF ищет через inline-бота из
-  `tg.Config.GifSearchUsername` (по умолчанию `@gif`) и отправляет результат
-  `messages.sendInlineBotResult` — тот же путь, что у tdesktop
-  (`tgstore/composer.go:174–230, 625`; tdesktop:
-  `chat_helpers/gifs_list_widget.cpp:943`).
-- ➖ **Inline-режим «@бот запрос»** — ❌ как режим: панели результатов над
-  композером нет, `KeyboardButtonSwitchInline` остаётся выключенной кнопкой
-  (`tgstore/convert.go:inlineButton`); у tdesktop —
-  `inline_bots/inline_results_widget.cpp`. Inline-вызовы у нас ходят только
-  внутри клиента: GIF-поиск и поиск пользователя по ID (ниже).
-  Исследование и план переноса (протокол, различия официальных клиентов,
-  этапы) — [INLINE_BOTS.md](INLINE_BOTS.md). Там же найдено: GIF-поиск
-  шлёт результат без `hide_via`, и у отправленных GIF видно «via @gif»
-  (tdesktop его прячет).
+  `tg.Config.GifSearchUsername` (по умолчанию `@gif`, найденного раз за
+  сессию) и отправляет результат `messages.sendInlineBotResult` с
+  `hide_via`, как tdesktop: у отправленных GIF нет «via @gif». Идёт общим
+  путём inline-результатов (`tgstore/inline.go`, `searchGIFs` в
+  `tgstore/composer.go`; tdesktop: `chat_helpers/gifs_list_widget.cpp`).
+- ✅ **«via @бот» у сообщений** — 🟡 [td]. Сообщение, отправленное через
+  inline-бота (`via_bot_id`), подписано «через @бот» отдельной строкой под
+  заголовком пересылки, у стикеров и кружков — сбоку
+  (`ui/history_bubble.go`, `ui/history_unwrapped.go`). У tdesktop подпись
+  стоит в строке имени, клик по ней вставляет `@бот ` в поле, у
+  пересланного — «via» в заголовке пересылки (`lng_forwarded_via`): этого
+  у нас нет.
+- ➖ **Inline-режим «@бот запрос»** — 🟡 этап 1 из 6: общий путь
+  результатов есть — модель (`model/inline.go`), поиск бота с
+  placeholder, запрос с кэшем ответов на `cache_time`, один конвертер всех
+  видов результатов и отправка через outbox с локальной копией и «via»;
+  устаревший результат (`INLINE_RESULT_EXPIRED`) не повторяется и
+  просит выбрать его заново (`tgstore/inline.go`). Панели результатов над
+  композером ещё нет, `KeyboardButtonSwitchInline` остаётся выключенной
+  кнопкой (`tgstore/convert.go:inlineButton`); у tdesktop —
+  `inline_bots/inline_results_widget.cpp`. Исследование, план и этапы —
+  [INLINE_BOTS.md](INLINE_BOTS.md).
 - ➖ **Геолокация пользователя для inline-ботов** — намеренно не
   отправляется: ни `geo_point` для ботов с `bot_inline_geo`, ни запроса
   разрешения, ни источника местоположения системы (как у tdesktop и
@@ -1124,8 +1133,9 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
 ### Чего нет по сравнению с tdesktop 7.3.1
 
 1. **Inline-режим «@бот запрос»** в любом чате: панель результатов над
-   полем, отправка результата, `switch_inline` в текущем и других чатах —
-   нет совсем.
+   полем, `switch_inline` в текущем и других чатах — нет; есть только
+   путь под ними (запрос, конвертер, отправка: этап 1 из
+   [INLINE_BOTS.md](INLINE_BOTS.md)).
 2. **Оплаты**: инвойсы как сообщения, checkout со Stripe/SmartGlocal,
    платные подписки, звёзды (`payments/`, `boxes/send_credits_box.cpp`).
 3. **Игры**: медиа-игры, счёт, открытие в webview.

@@ -40,8 +40,12 @@ type peerRecord struct {
 	// Rights is what the account may do in a group or channel.
 	Rights   peerRights   `json:",omitempty"`
 	Metadata peerMetadata `json:",omitempty"`
-	// Username is a public channel's or supergroup's, for links.
+	// Username is a user's, or a public channel's or supergroup's, for
+	// links and "via @bot".
 	Username string `json:",omitempty"`
+	// InlinePlaceholder is a bot's of inline mode, empty for any other:
+	// what the field shows greyed after `@bot `.
+	InlinePlaceholder string `json:",omitempty"`
 	// StoriesHidden: the account moved the peer's stories to the archive,
 	// out of the list over the chats.
 	StoriesHidden bool `json:",omitempty"`
@@ -526,7 +530,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
 			if old, ok := c.peers[key]; !u.Min || !ok {
-				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
 			} else {
 				old.Name = personName(u)
 				if name := userUsername(u); name != "" {

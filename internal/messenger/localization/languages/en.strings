@@ -1111,6 +1111,7 @@
 "history.voice" = "Voice message";
 "history.you" = "You";
 
+"inline.expired" = "This result is out of date. Choose it again.";
 "info.about" = "Bio";
 "info.collectible_copy" = "Copy Link";
 "info.collectible_info" = "This username was bought on **Fragment** on {date} for {price}";

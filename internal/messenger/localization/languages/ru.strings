@@ -1162,6 +1162,7 @@
 "history.voice" = "Голосовое сообщение";
 "history.you" = "Вы";
 
+"inline.expired" = "Этот результат устарел. Выберите его снова.";
 "info.about" = "О себе";
 "info.collectible_copy" = "Копировать ссылку";
 "info.collectible_info" = "Это имя было куплено на **Fragment** {date} за {price}";

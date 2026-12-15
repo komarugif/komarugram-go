@@ -124,6 +124,8 @@ func (s *Store) History(chat int64) model.History {
 	add("", model.MessageRound, &model.MessageMedia{ID: "demo/round", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
 	messages[len(messages)-1].MediaUnread = true
 	add("Кнопки бота: ссылки и обратные вызовы работают.", model.MessageText, nil, nil, [][]model.MessageButton{{{Text: "Telegram", Kind: "url", URL: "https://telegram.org"}, {Text: "Обновить", Kind: "callback", Data: []byte("refresh")}}})
+	// Sent through an inline bot, as its messages with buttons often are.
+	messages[len(messages)-1].ViaBotID, messages[len(messages)-1].ViaBot = DemoInlineBot, demoInlineBot.Username
 	for i := 0; i < 3; i++ {
 		add("Альбом: несколько вложений в одном сообщении", model.MessagePhoto, demoPhoto(len(demoPhotoSizes)-3+i), nil, nil)
 		messages[len(messages)-1].GroupedID = 99

@@ -53,6 +53,8 @@ type Store struct {
 	localEmojiIDs map[int64]map[int]bool
 	collections   localCollections
 	picker        pickerCache
+	// inline is what the session knows of inline bots: tgstore/inline.go.
+	inline inlineState
 	// watch hands the messages of chats watched to their watchers.
 	watch   chatWatch
 	themes  themeCatalogue

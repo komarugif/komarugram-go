@@ -8,8 +8,9 @@ what Telegram's protocol defines, how the official clients do it and where
 they differ, what KomaruGram has today, and the plan, in stages.
 
 Researched in December 2026 on the branch `feat/inline-query`; the
-maintainer's decisions on the open questions are in section 5. Nothing of
-the plan is implemented yet. Sources, all read in their code rather than
+maintainer's decisions on the open questions are in section 5. Stage 1 of
+the plan is done (section 6), the others are not; section 3 is the client
+as it was before it. Sources, all read in their code rather than
 recalled:
 
 - Telegram Desktop (`tdesktop/`, layer 237): `inline_bots/`,
@@ -41,7 +42,7 @@ maintainer's.
 
 | Method | Who | What |
 |---|---|---|
-| `messages.getInlineBotResults bot peer geo_point? query offset` | user | Asks the bot. `peer` is the chat typed in (`inputPeerEmpty` for built-in bots of the config, as the GIF search, and for secret chats); `geo_point` only for a bot with `bot_inline_geo`; `offset` is `next_offset` of the page before, `""` for the first. |
+| `messages.getInlineBotResults bot peer geo_point? query offset` | user | Asks the bot. `peer` is the chat typed in, also for the GIF search (tdesktop's `gifs_list_widget.cpp` sends `_inlineQueryPeer->input()`); `inputPeerEmpty` where there is none, as for secret chats; `geo_point` only for a bot with `bot_inline_geo`; `offset` is `next_offset` of the page before, `""` for the first. |
 | `messages.sendInlineBotResult silent background clear_draft hide_via peer reply_to? random_id query_id id schedule_date? send_as? quick_reply_shortcut? allow_paid_stars?` | user | Sends result `id` of the answer `query_id`. Returns `Updates` with the new message. |
 | `contacts.resolveUsername` | user | Finds the bot typed when it is not known. |
 | `contacts.getTopPeers bots_inline` / `contacts.resetTopPeerRating topPeerCategoryBotsInline` | user | Telegram's rating of the inline bots the account uses (Android, iOS, WebK). |
@@ -240,9 +241,10 @@ Differences that needed a decision (section 5 has them):
   `origin/neon/vibecode` adds `Message.ViaBotID`/`ViaBot`, a line under the
   forward header in bubbles and beside unwrapped media, and
   `history.via_bot`; it does not bump `rendererRevision` although it adds a
-  line to a message's height, it puts the line on its own rather than on the
-  name line as tdesktop does, and it looks the username up in `peerRecord`,
-  whose `Username` is kept for channels and supergroups only.
+  line to a message's height, and it puts the line on its own rather than on
+  the name line as tdesktop does. It looks the username up in `peerRecord`,
+  whose `Username` is kept for users too (`rememberPeers`, `userUsername`),
+  though its comment said channels and supergroups only.
 - **Autocomplete over the field**: bot commands only, in a chat with a bot
   (`ui/bot.go`, `layoutCommands`: a rounded panel over the composer, rows of
   48 dp). No `@` mentions and no hashtags.
@@ -289,6 +291,17 @@ follows it.
   `OutgoingMessage` carries to send a result. `PickerItem`'s `QueryID` and
   `ResultID` become this, so the GIF search sends through the same path
   (with `HideVia`).
+
+As built in stage 1, besides the above: `InlineAnswer` names its `Bot`
+(and `Choose` makes the choice of one of its results); `InlineResult` has
+`ContentKind` (what `Content` is) and `DocumentID` (Telegram's document, for
+"Save GIF"); `InlineChoice` has `BotName` (for "via @bot" on the local copy)
+and `Shown`, the result's `Message`, which the outbox shows until Telegram
+has the message (nil for a picker item, whose media is shown).
+`OutgoingMessage.Inline` carries a choice of its own, `PickerItem.Inline` a
+picker item's; `OutgoingMessage.InlineChoice()` is either. A picker item kept
+before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
+`HideVia`. `ErrNotInlineBot` and `ErrInlineExpired` are the model's errors.
 - A source interface the UI asks, as the others in `model`:
   `InlineBotSource` with `InlineBot(ctx, chat, username)` and
   `InlineResults(ctx, InlineQuery)`; `mockstore` implements it.
@@ -298,16 +311,19 @@ follows it.
 - Resolve: a known peer first, then `contacts.resolveUsername`; keep the
   bot's placeholder and username in `peerRecord` (the username of users
   too: "via @bot" needs it).
-- Query: `peer.input()`, or `inputPeerEmpty` for a secret chat and for the
-  config's search bots; `offset` for the next page; never `geo_point`, also
-  for a bot with `bot_inline_geo`, which gets the query as from tdesktop.
-  Results through one converter, which the GIF search uses too.
+- Query: `peer.input()`, also for the GIF search (as tdesktop), or
+  `inputPeerEmpty` where there is no chat; `offset` for the next page;
+  never `geo_point`, also for a bot with `bot_inline_geo`, which gets the
+  query as from tdesktop. Results through one converter, which the GIF
+  search uses too.
 - Cache: in memory per account, by bot, chat, query and offset, for
   `cache_time` (tdesktop keeps none past the session either; Android's disk
   cache is not worth its rows). A first page is shown from the cache at once
   and not asked again while it is fresh.
 - Send: `sendInlineBotResult` with `random_id`, reply and topic as now,
-  `clear_draft` (the draft is the `@bot query` text), `hide_via` from the
+  `clear_draft` (the draft is the `@bot query` text; left to stage 3, whose
+  panel sends from that draft: the GIF search leaves the field as it is, as
+  before), `hide_via` from the
   choice; through the outbox, whose local message is `InlineResult.Message`
   with `ViaBotID`. `INLINE_RESULT_EXPIRED`, `QUERY_ID_EMPTY` and
   `RESULT_ID_INVALID` fail the message for good, with a message saying to
@@ -363,10 +379,10 @@ follows it.
   is taken into this branch as it is — a line of its own under the forward
   header in bubbles and beside unwrapped media — with `rendererRevision`
   bumped (both values, to ones not used before). What it leaves for later
-  work: the username of a bot that is a user is not in `peerRecord`
-  (`Username` is kept for channels and supergroups), so it falls back to
-  the name; a click on it, which tdesktop has (`@bot ` into the field); the
-  forward header's "via" (`lng_forwarded_via`).
+  work: a click on it, which tdesktop has (`@bot ` into the field); the
+  forward header's "via" (`lng_forwarded_via`); the line on the name line,
+  as tdesktop puts it. The username of a bot that is a user is in
+  `peerRecord` (section 3).
 - **Location, venue, contact** in the history, as part of this work: a
   minimal message of each (a pin with coordinates or the address and a link
   to a map site; a contact's name and phone with "open chat" when Telegram
@@ -467,6 +483,23 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    GIF search moved onto them, sending GIFs with `hide_via`. Done when the
    GIF tab works as before, a GIF it sends has no "via", and a message sent
    via a bot from another client shows "via @bot".
+
+   **Done** (December 2026): `model/inline.go`, `tgstore/inline.go`
+   (`InlineBot`, `InlineResults`, the converter `inlineResult`,
+   `sendInline`), `searchGIFs` in `tgstore/composer.go`; `rendererRevision`
+   33 and 34. The GIF search finds its bot and reads the configuration
+   once a session, where it asked for both with every query. `mockstore`
+   answers for `@demo_bot` with articles in two pages (stage 3 makes it the
+   demo's bots), its GIF search's results are choices with `HideVia`, and
+   one message of the demo's history is "via @demo_bot" (`-demo-open via`).
+   Checked by the store's tests (`inline_test.go`: every kind and what is
+   dropped, the cache, the bot's placeholder, sending with and without
+   `hide_via` and the local copy with "via", an expired result failing for
+   good, "via @bot" of a message from Telegram) and by the renders
+   `BUBBLE_FIT_PNG` and `UNWRAPPED_PNG`, which now have messages via a bot.
+   Not checked live: the GIF tab against Telegram, and that a GIF sent has
+   no "via" in other clients, are the maintainer's (AGENTS.md: nothing is
+   sent from a developer's account).
 2. **Location, venue and contact in the history** (4.4). Done when messages
    of these kinds, sent from another client, show in the history and the
    chat list, with their renders looked at.
