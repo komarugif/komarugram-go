@@ -105,6 +105,10 @@ func TestInlineResultsOfEveryKind(t *testing.T) {
 	if file := got["file"]; file.DocumentID != 8 || file.Message.Kind != model.MessageFile || file.Message.Media.FileName != "a.pdf" {
 		t.Fatalf("file %+v", file)
 	}
+	// What the history draws of them (stage 2).
+	if geo, venue, contact := got["geo"].Message, got["venue"].Message, got["contact"].Message; geo.Place == nil || venue.Place == nil || venue.Place.Title != "Square" || contact.Contact == nil || contact.Contact.Phone != "+100" {
+		t.Fatalf("geo %+v, venue %+v, contact %+v", geo.Place, venue.Place, contact.Contact)
+	}
 	if w := got["widget"]; w.Kind != model.InlineWidget || w.Message.Text != "widget" {
 		t.Fatalf("widget %+v", w)
 	}

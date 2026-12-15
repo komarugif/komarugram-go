@@ -66,4 +66,7 @@ func TestPeerColorsKept(t *testing.T) {
 	if c, _ := s.PeerColor(4); c.Index != 8 || c.Colors[1] != 0x7ed3ff || c.DarkColors[0] != 0x52bfff {
 		t.Fatalf("striped %+v", c)
 	}
+	if !s.IsContact(1) || s.IsContact(4) {
+		t.Fatal("contacts mixed up")
+	}
 }

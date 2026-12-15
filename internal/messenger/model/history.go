@@ -127,7 +127,11 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 type Message struct {
 	WebPage *WebPreview `json:",omitempty"`
 	Gift    *Gift       `json:",omitempty"`
-	Poll    *Poll       `json:",omitempty"`
+	// Place is the location or venue the message shows; Contact, the
+	// contact it shares.
+	Place   *Place   `json:",omitempty"`
+	Contact *Contact `json:",omitempty"`
+	Poll    *Poll    `json:",omitempty"`
 	// Todo is the message's checklist.
 	Todo *Todo `json:",omitempty"`
 	// Service is what a service message tells. Messages cached before

@@ -1,6 +1,11 @@
 package model
 
-import "context"
+import (
+	"context"
+	"strconv"
+	"strings"
+	"time"
+)
 
 // WebPreview is supplied by Telegram. Clients never fetch its URL to build it.
 type WebPreview struct {
@@ -64,4 +69,47 @@ type Gift struct {
 // Limited tells a gift of which only Total are sold, as its badge says.
 func (g Gift) Limited() bool {
 	return !g.Unique && g.Total > 0
+}
+
+// Place is a location, still or live, or a venue, that a message shows.
+type Place struct {
+	Lat, Long float64
+	// Live is how long a live location is shared from the message's date,
+	// 0 for a still one.
+	Live time.Duration `json:",omitempty"`
+	// Title and Address are a venue's, empty for a location.
+	Title   string `json:",omitempty"`
+	Address string `json:",omitempty"`
+}
+
+// MapURL opens the place on a map in the browser, as Telegram Desktop's
+// LocationClickHandler opens it.
+func (p Place) MapURL() string {
+	at := strconv.FormatFloat(p.Lat, 'f', 6, 64) + "," + strconv.FormatFloat(p.Long, 'f', 6, 64)
+	return "https://maps.google.com/maps?q=" + at + "&ll=" + at + "&z=16"
+}
+
+// Coordinates are the place's latitude and longitude as text.
+func (p Place) Coordinates() string {
+	return strconv.FormatFloat(p.Lat, 'f', 5, 64) + ", " + strconv.FormatFloat(p.Long, 'f', 5, 64)
+}
+
+// Contact is a contact a message shares: a phone number with a name.
+type Contact struct {
+	FirstName string `json:",omitempty"`
+	LastName  string `json:",omitempty"`
+	Phone     string
+	// UserID is the Telegram user of the phone, 0 when Telegram knows none.
+	UserID int64 `json:",omitempty"`
+}
+
+// ContactSource tells whether a user is among the account's contacts, as
+// a shared contact's buttons ask. It is asked in frames.
+type ContactSource interface {
+	IsContact(user int64) bool
+}
+
+// Name is the contact's whole name.
+func (c Contact) Name() string {
+	return strings.TrimSpace(c.FirstName + " " + c.LastName)
 }

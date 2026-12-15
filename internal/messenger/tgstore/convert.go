@@ -179,6 +179,23 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			}
 		case *tg.MessageMediaStory:
 			loc = storyInMessage(&out, media, names)
+		case *tg.MessageMediaGeo:
+			out.Place = geoPlace(media.Geo)
+		case *tg.MessageMediaGeoLive:
+			if out.Place = geoPlace(media.Geo); out.Place != nil {
+				out.Place.Live = time.Duration(media.Period) * time.Second
+			}
+		case *tg.MessageMediaVenue:
+			if out.Place = geoPlace(media.Geo); out.Place != nil {
+				out.Place.Title, out.Place.Address = media.Title, media.Address
+			}
+		case *tg.MessageMediaContact:
+			if media.PhoneNumber != "" || media.FirstName != "" || media.LastName != "" {
+				out.Contact = &model.Contact{FirstName: media.FirstName, LastName: media.LastName, Phone: media.PhoneNumber}
+				if media.UserID != 0 {
+					out.Contact.UserID = peerID(&tg.PeerUser{UserID: media.UserID})
+				}
+			}
 		}
 		switch markup := m.ReplyMarkup.(type) {
 		case *tg.ReplyInlineMarkup:

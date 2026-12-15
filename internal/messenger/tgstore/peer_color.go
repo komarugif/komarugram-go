@@ -161,3 +161,11 @@ func colorSet(set tg.HelpPeerColorSetClass) []uint32 {
 	}
 	return nil
 }
+
+// IsContact implements model.ContactSource.
+func (s *Store) IsContact(user int64) bool {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.peers[user].Contact
+}

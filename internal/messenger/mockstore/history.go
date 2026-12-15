@@ -197,6 +197,20 @@ func (s *Store) History(chat int64) model.History {
 	messages[len(messages)-1].WebPage = &model.WebPreview{URL: "https://youtu.be/demo", Site: "YouTube", Type: "video", Duration: 300, Title: "Видео на YouTube", Description: "Тайм-коды рядом со ссылкой открывают его с их времени."}
 	// Of a chat, not of a channel, whose posts these would not be.
 	if !s.isChannel(chat) {
+		// A location, a live one, a venue, and contacts: one Telegram knows,
+		// whose chat opens, and one it does not.
+		place := func(p model.Place) {
+			add("", model.MessageText, nil, nil, nil)
+			messages[len(messages)-1].Place = &p
+		}
+		place(model.Place{Lat: 55.751244, Long: 37.618423})
+		place(model.Place{Lat: 59.938784, Long: 30.314997, Live: 15 * time.Minute})
+		place(model.Place{Lat: 55.760186, Long: 37.618711, Title: "Большой театр", Address: "Театральная площадь, 1, Москва"})
+		add("", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Contact = &model.Contact{FirstName: "Дмитрий", LastName: "Козлов", Phone: "+7 900 123-45-67", UserID: 9}
+		add("", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Contact = &model.Contact{FirstName: "Сантехник", Phone: "+7 495 000-00-00"}
+		messages[len(messages)-1].Outgoing = true
 		// A reply to a part of a long message, quoted, as Telegram Desktop
 		// marks it.
 		add("Вот именно, про перенос строк", model.MessageText, nil, nil, nil)

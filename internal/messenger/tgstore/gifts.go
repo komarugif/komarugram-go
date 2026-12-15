@@ -167,3 +167,12 @@ func actionGift(raw tg.MessageActionClass, names map[int64]string) (*giftOf, tg.
 	}
 	return g, doc, pattern
 }
+
+// geoPlace is the place of a point, nil for an empty one.
+func geoPlace(raw tg.GeoPointClass) *model.Place {
+	p, ok := raw.(*tg.GeoPoint)
+	if !ok {
+		return nil
+	}
+	return &model.Place{Lat: p.Lat, Long: p.Long}
+}

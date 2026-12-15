@@ -1138,6 +1138,12 @@
 "history.external" = "Открыть во внешнем браузере?";
 "history.failed" = "Не удалось загрузить. Повторите попытку.";
 "history.file" = "Файл";
+"history.contact_add" = "Добавить";
+"history.contact_add_soon" = "Добавление контактов пока не поддерживается.";
+"history.contact_message" = "Написать";
+"history.live_location" = "Трансляция геопозиции";
+"history.location" = "Геопозиция";
+"history.open_map" = "Открыть на карте";
 "history.forward" = "Пересланное сообщение";
 "history.via_bot" = "через @{bot}";
 "history.forward_failed" = "Не удалось переслать";

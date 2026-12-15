@@ -194,6 +194,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if r.forward.Clicked(gtx) && p.forwardOpens(m) {
 		p.openSender(forwardSender(m))
 	}
+	p.updatePlace(gtx, r, m)
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
 		p.jumpPending = m.ReplyToMessageID
 		p.invalidate()
@@ -518,6 +519,11 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	if msg.Todo != nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.todoLayout(gtx, msg, l) }))
 	}
+	if msg.Place != nil {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.placeLayout(gtx, r, msg, l) }))
+	} else if msg.Contact != nil {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.contactLayout(gtx, r, msg, l) }))
+	}
 	if r.article != nil {
 		parts = append(parts, bubblePart{kind: partArticle, widget: func(gtx layout.Context) layout.Dimensions { return p.articleLayout(gtx, r, *msg, l, animate) }})
 		if r.article.part && p.openArticle != nil {
@@ -544,7 +550,7 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 		parts = append(parts, bubblePart{kind: partText, widget: func(gtx layout.Context) layout.Dimensions { return p.richText(gtx, r, l, animate) }})
 		// The time may go on its last line; not while a bot streams it.
 		r.textLast = !msg.Streaming
-	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil {
+	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil && msg.Place == nil && msg.Contact == nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
 			if msg.Kind == model.MessageService {
 				return label(gtx, p.serviceText(*msg, l), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)

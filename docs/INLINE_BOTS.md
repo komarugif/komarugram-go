@@ -8,8 +8,8 @@ what Telegram's protocol defines, how the official clients do it and where
 they differ, what KomaruGram has today, and the plan, in stages.
 
 Researched in December 2026 on the branch `feat/inline-query`; the
-maintainer's decisions on the open questions are in section 5. Stage 1 of
-the plan is done (section 6), the others are not; section 3 is the client
+maintainer's decisions on the open questions are in section 5. Stages 1
+and 2 of the plan are done (section 6), the others are not; section 3 is the client
 as it was before it. Sources, all read in their code rather than
 recalled:
 
@@ -503,6 +503,27 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
 2. **Location, venue and contact in the history** (4.4). Done when messages
    of these kinds, sent from another client, show in the history and the
    chat list, with their renders looked at.
+
+   **Done** (December 2026): `model.Place` (a location, a live one by its
+   period, a venue) and `model.Contact` on `Message`, converted in
+   `tgstore/convert.go`, and so the results of inline bots that send them
+   (stage 1's converter goes through it); cards in the bubble
+   (`ui/history_place.go`): a pin with the name and the address or the
+   coordinates, which opens a map in the browser by Telegram Desktop's URL
+   (through the link's confirmation); a contact's userpic or initials, name
+   and phone, which opens the contact's chat when Telegram knows the user.
+   The chat list and the news name them (`Message.PreviewMediaKey`).
+   `rendererRevision` 39 and 40: one bump for this stage and the work
+   that came with it (gift cards, replies and quotes, the colors peers
+   chose), which all change how high rows are; 35 to 38 were its steps
+   on the way, used by caches of the maintainer's, and are not taken
+   again.
+   No map picture (Telegram Desktop's comes from Telegram's
+   `inputWebFileGeoPointLocation`), no updates of a live location.
+   Checked by `TestPlacesAndContactsConverted`,
+   `TestPlaceContactAndGiftCardsOpen`, the demo (`-demo-open location`,
+   `venue`, `contact`) and the render `GIFT_PNG_DIR`; not checked on
+   messages of a live account.
 3. **The panel, list mode.** Parsing and resolving, the delay, the panel
    with rows of every kind, pages, placeholder, cancel, restriction, the
    keyboard, sending with the local message, the preview of photo, GIF and

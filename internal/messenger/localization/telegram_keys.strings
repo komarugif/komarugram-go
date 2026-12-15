@@ -368,6 +368,8 @@
 
 "gift.view" = "lng_sticker_premium_view";
 "history.cancel" = "lng_cancel";
+"history.contact_add" = "lng_contact_add";
+"history.contact_message" = "lng_contact_send_message";
 "history.edited" = "lng_edited";
 "history.empty_message" = "lng_message_empty";
 "history.file" = "lng_in_dlg_file";
@@ -376,7 +378,9 @@
 "history.forwarded_from" = "lng_forwarded";
 "history.gif" = "lng_media_type_gifs";
 "history.link" = "lng_open_link";
+"history.live_location" = "lng_live_location";
 "history.loading" = "lng_profile_loading";
+"history.location" = "lng_maps_point";
 "history.photo" = "lng_in_dlg_photo";
 "history.reply" = "lng_context_reply_msg";
 "history.retry" = "lng_bot_download_retry";

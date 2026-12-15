@@ -115,8 +115,13 @@ type messageRow struct {
 	comments surface
 	// reply is the quote of the message replied to, which shows it.
 	reply surface
-	// gift is the card of the message's gift.
-	gift *giftCard
+	// place is the card of the message's location, which opens the map,
+	// or of its contact, which opens the contact's chat; gift, the card of
+	// its gift.
+	place surface
+	gift  *giftCard
+	// contactButtons are the buttons under a contact: write, add.
+	contactButtons [2]surface
 	// preview is the card of the link preview, and instantView its
 	// Instant View button.
 	preview, instantView surface

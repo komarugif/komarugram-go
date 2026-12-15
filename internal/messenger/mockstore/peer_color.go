@@ -4,7 +4,10 @@ package mockstore
 
 import "komarugram/internal/messenger/model"
 
-var _ model.PeerColorSource = (*Store)(nil)
+var (
+	_ model.PeerColorSource = (*Store)(nil)
+	_ model.ContactSource   = (*Store)(nil)
+)
 
 // demoColors are the colors the demo's people chose: one of the seven with
 // a pattern, one with none, and one of Telegram's of three colors
@@ -20,4 +23,21 @@ var demoColors = map[int64]model.PeerColor{
 func (s *Store) PeerColor(peer int64) (model.PeerColor, bool) {
 	c, ok := demoColors[peer]
 	return c, ok
+}
+
+// IsContact implements model.ContactSource: the demo's people with chats
+// of their own are contacts, but Dmitry, whom a shared contact offers to
+// add.
+func (s *Store) IsContact(user int64) bool {
+	if user == 9 {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.chats {
+		if c.ID == user {
+			return c.Kind == model.KindUser
+		}
+	}
+	return false
 }

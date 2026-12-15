@@ -5,11 +5,43 @@ package tgstore
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/tg"
 
 	"komarugram/internal/messenger/model"
 )
+
+// Locations, live ones, venues and contacts come into the history as what
+// the client draws of them, and the chat list names them.
+func TestPlacesAndContactsConverted(t *testing.T) {
+	point := &tg.GeoPoint{Lat: 55.75, Long: 37.62}
+	cases := []struct {
+		media tg.MessageMediaClass
+		check func(model.Message) bool
+		key   string
+	}{
+		{&tg.MessageMediaGeo{Geo: point}, func(m model.Message) bool {
+			return m.Place != nil && m.Place.Lat == 55.75 && m.Place.Live == 0 && m.Place.Title == ""
+		}, "preview.location"},
+		{&tg.MessageMediaGeoLive{Geo: point, Period: 900}, func(m model.Message) bool {
+			return m.Place != nil && m.Place.Live == 15*time.Minute
+		}, "preview.location"},
+		{&tg.MessageMediaVenue{Geo: point, Title: "Square", Address: "Moscow"}, func(m model.Message) bool {
+			return m.Place != nil && m.Place.Title == "Square" && m.Place.Address == "Moscow"
+		}, "preview.location"},
+		{&tg.MessageMediaGeo{Geo: &tg.GeoPointEmpty{}}, func(m model.Message) bool { return m.Place == nil }, ""},
+		{&tg.MessageMediaContact{PhoneNumber: "+100", FirstName: "Ann", LastName: "Lee", UserID: 9}, func(m model.Message) bool {
+			return m.Contact != nil && m.Contact.Name() == "Ann Lee" && m.Contact.Phone == "+100" && m.Contact.UserID == 9
+		}, "preview.contact"},
+	}
+	for i, c := range cases {
+		m := convertOne(t, &tg.Message{ID: i + 1, PeerID: &tg.PeerUser{UserID: 5}, Date: 10, Media: c.media})
+		if !c.check(m) || m.PreviewMediaKey() != c.key {
+			t.Errorf("%T: %+v %+v, preview %q", c.media, m.Place, m.Contact, m.PreviewMediaKey())
+		}
+	}
+}
 
 // A gift's service message carries the gift with its picture, which
 // downloads as the message's media do; a unique gift, its pattern and

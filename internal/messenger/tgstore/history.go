@@ -43,6 +43,9 @@ type peerRecord struct {
 	// Username is a user's, or a public channel's or supergroup's, for
 	// links and "via @bot".
 	Username string `json:",omitempty"`
+	// Contact: a user among the account's contacts, as the last full user
+	// object told.
+	Contact bool `json:",omitempty"`
 	// Color is the color of the peer's name and quotes it chose, nil for
 	// none (model.PeerColor; its Index -1 when it chose a pattern only).
 	Color *model.PeerColor `json:",omitempty"`
@@ -549,6 +552,9 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				p.Color = colorOf(color)
 			} else if !u.Min {
 				p.Color = nil
+			}
+			if !u.Min {
+				p.Contact = u.Contact
 			}
 			if u.Contact || u.MutualContact {
 				p.NonContact = false
