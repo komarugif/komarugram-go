@@ -1089,12 +1089,18 @@
 "gif_fallback.text" = "Песочница воспроизводит анимации только в формате H.264, а эта в другом.";
 "gif_fallback.title" = "Анимацию не воспроизвести в песочнице";
 
+"gift.anonymous_hint" = "Имя отправителя видите только вы.";
+"gift.anonymous_hint_channel" = "Имя отправителя видят только администраторы канала.";
 "gift.backdrop" = "Фон";
 "gift.blockchain" = "Этот подарок хранится в блокчейне TON. {link}";
 "gift.blockchain_link" = "Посмотреть ›";
 "gift.date" = "Дата";
 "gift.from" = "Отправитель";
+"gift.hidden_hint" = "Этот подарок скрыт. Его видите только вы.";
+"gift.hidden_hint_channel" = "Этот подарок скрыт от посетителей канала.";
 "gift.hidden_sender" = "Скрытый отправитель";
+"gift.hidden_unique" = "Этот подарок не показан на вашей странице.";
+"gift.hide" = "Скрыть ›";
 "gift.history_can_remove" = "Вы можете убрать этот подарок со своей страницы.";
 "gift.history_convert" = "Покажите этот подарок на своей странице или обменяйте его на {count} звёзд.";
 "gift.history_convert#few" = "Покажите этот подарок на своей странице или обменяйте его на {count} звезды.";
@@ -1120,7 +1126,10 @@
 "gift.model" = "Модель";
 "gift.number" = "Коллекционный №{index}";
 "gift.owner" = "Владелец";
+"gift.pin" = "Закрепить";
+"gift.pinned" = "Подарок всегда будет показан наверху.";
 "gift.quantity" = "Количество";
+"gift.show" = "Показать ›";
 "gift.stars" = "{count} Stars";
 "gift.stars#few" = "{count} звезды";
 "gift.stars#many" = "{count} звёзд";
@@ -1130,8 +1139,11 @@
 "gift.terms" = "Ознакомьтесь с {link} Telegram Stars.";
 "gift.terms_link" = "условиями использования";
 "gift.title" = "Подарок";
+"gift.unpin" = "Открепить";
 "gift.value" = "Стоимость";
 "gift.view" = "Посмотреть";
+"gift.visible_hint" = "Этот подарок виден на вашей странице.";
+"gift.visible_hint_channel" = "Этот подарок виден в разделе «Подарки» канала.";
 
 "history.actions_disabled" = "Действия бота недоступны в режиме чтения";
 "history.cancel" = "Отмена";

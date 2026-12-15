@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"komarugram/internal/messenger/model"
@@ -91,10 +92,17 @@ type giftOf struct {
 func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.SavedStarGift, cursor string, index int) (model.Message, error) {
 	g, doc, pattern := starGift(saved.Gift)
 	g.SenderHidden = saved.NameHidden
-	if saved.FromID != nil && !saved.NameHidden {
+	g.MsgID, g.SavedID, g.Unsaved, g.PinnedToTop, g.Refunded = saved.MsgID, saved.SavedID, saved.Unsaved, saved.PinnedToTop, saved.Refunded
+	if text, ok := saved.GetMessage(); ok && text.Text != "" {
+		g.Message = &model.RichText{Text: text.Text, Entities: convertEntities(text.Entities)}
+	}
+	// The sender of a hidden name is told to whom the gift is, as Telegram
+	// Desktop shows them and that only they see it.
+	manages := s.managesGifts(peer)
+	if saved.FromID != nil && (!saved.NameHidden || manages) {
 		g.SenderID = peerID(saved.FromID)
 	}
-	if g.SenderID == 0 && !g.SenderHidden {
+	if g.SenderID == 0 && (!g.SenderHidden || manages) {
 		g.SenderID = g.originalSender
 	}
 	s.history.mu.Lock()
@@ -194,4 +202,105 @@ func geoPlace(raw tg.GeoPointClass) *model.Place {
 		return nil
 	}
 	return &model.Place{Lat: p.Lat, Long: p.Long}
+}
+
+// managesGifts tells whether the account shows, hides and pins the gifts
+// of peer, and sees the hidden ones: its own, and a channel's it owns or
+// posts to, as Telegram Desktop's canManageGifts.
+func (s *Store) managesGifts(peer peerRecord) bool {
+	if peer.Kind == "user" {
+		return peer.Rights.Self || peer.ID == s.Me().ID
+	}
+	return peer.Rights.Creator || peer.Rights.Post
+}
+
+// inputSavedGift names gift to Telegram among the saved gifts of peer.
+func inputSavedGift(peer peerRecord, gift model.Gift) (tg.InputSavedStarGiftClass, error) {
+	switch {
+	case gift.SavedID != 0:
+		return &tg.InputSavedStarGiftChat{Peer: peer.input(), SavedID: gift.SavedID}, nil
+	case gift.MsgID != 0:
+		return &tg.InputSavedStarGiftUser{MsgID: gift.MsgID}, nil
+	}
+	return nil, errors.New("the gift is not one of the saved gifts")
+}
+
+// giftPeer is the record of chat and the API, for a call about its gifts.
+func (s *Store) giftPeer(chat int64) (peerRecord, *tg.Client, error) {
+	s.history.mu.Lock()
+	api := s.history.api
+	peer, ok := s.history.peers[chat]
+	s.history.mu.Unlock()
+	switch {
+	case api == nil:
+		return peer, nil, errNotConnected
+	case !ok:
+		return peer, nil, fmt.Errorf("unknown chat %d", chat)
+	}
+	return peer, api, nil
+}
+
+// ShowGift implements model.GiftManager.
+func (s *Store) ShowGift(ctx context.Context, chat int64, gift model.Gift, show bool) error {
+	peer, api, err := s.giftPeer(chat)
+	if err != nil {
+		return err
+	}
+	in, err := inputSavedGift(peer, gift)
+	if err != nil {
+		return err
+	}
+	_, err = api.PaymentsSaveStarGift(ctx, &tg.PaymentsSaveStarGiftRequest{Unsave: !show, Stargift: in})
+	return err
+}
+
+// defaultPinnedGifts is Telegram Desktop's pinnedGiftsLimit before the
+// configuration tells one.
+const defaultPinnedGifts = 6
+
+// PinGift implements model.GiftManager as Telegram Desktop's togglePinned:
+// the gifts pinned now are asked for, those first in their order (they
+// come before the rest), and the one pinned goes after them, the first
+// ones kept up to the limit.
+func (s *Store) PinGift(ctx context.Context, chat int64, gift model.Gift, pin bool) ([]model.Gift, error) {
+	peer, api, err := s.giftPeer(chat)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	limit := s.pinnedGifts
+	s.mu.RUnlock()
+	if limit <= 0 {
+		limit = defaultPinnedGifts
+	}
+	res, err := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Limit: limit})
+	if err != nil {
+		return nil, err
+	}
+	var pinned []model.Gift
+	for _, saved := range res.Gifts {
+		g := model.Gift{MsgID: saved.MsgID, SavedID: saved.SavedID, PinnedToTop: saved.PinnedToTop}
+		if !saved.PinnedToTop || g.SameSaved(gift) {
+			continue
+		}
+		if pin && len(pinned) >= limit-1 {
+			break
+		}
+		pinned = append(pinned, g)
+	}
+	if pin {
+		pinned = append(pinned, gift)
+	}
+	items := make([]tg.InputSavedStarGiftClass, 0, len(pinned))
+	for _, g := range pinned {
+		in, err := inputSavedGift(peer, g)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, in)
+	}
+	if _, err := api.PaymentsToggleStarGiftsPinnedToTop(ctx, &tg.PaymentsToggleStarGiftsPinnedToTopRequest{Peer: peer.input(), Stargift: items}); err != nil {
+		return nil, err
+	}
+	return pinned, nil
 }

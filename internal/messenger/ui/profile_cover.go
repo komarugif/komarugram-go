@@ -225,7 +225,7 @@ func (p *chatInfo) coverColors(gtx layout.Context) []uint32 {
 func (p *chatInfo) layoutCover(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	for i := range p.cover.gifts {
 		if p.gift == nil && i < len(p.profile.Gifts) && p.cover.gifts[i].Clicked(gtx) {
-			p.gift = newGiftDialog(p.profile.Gifts[i])
+			p.openGift(p.profile.Gifts[i])
 		}
 	}
 	width := gtx.Constraints.Max.X

@@ -77,6 +77,44 @@ type Gift struct {
 	HostID       int64  `json:",omitempty"`
 	HostName     string `json:",omitempty"`
 	GiftAddress  string `json:",omitempty"`
+	// A profile's gift, as getSavedStarGifts tells it: MsgID (of a user's,
+	// the message it came in) or SavedID (of a channel's) name it to
+	// Telegram to show, hide or pin it; Unsaved, hidden from the profile,
+	// where its owner still sees it; PinnedToTop, pinned to the top.
+	MsgID       int   `json:",omitempty"`
+	SavedID     int64 `json:",omitempty"`
+	Unsaved     bool  `json:",omitempty"`
+	PinnedToTop bool  `json:",omitempty"`
+}
+
+// CanManage tells a profile's gift Telegram knows by an id of its saved
+// gifts, which may be shown, hidden or pinned by whom it is (Telegram
+// Desktop's SavedStarGiftId), and which nothing took away: refunded.
+func (g Gift) CanManage() bool {
+	return (g.MsgID != 0 || g.SavedID != 0) && !g.Refunded
+}
+
+// CanPin tells a gift that may be pinned to the top of its profile: a
+// unique one shown there, as Telegram Desktop and Android offer it.
+func (g Gift) CanPin() bool {
+	return g.CanManage() && g.Unique && !g.Unsaved
+}
+
+// SameSaved tells whether g and o are the same saved gift.
+func (g Gift) SameSaved(o Gift) bool {
+	return g.MsgID == o.MsgID && g.SavedID == o.SavedID && (g.MsgID != 0 || g.SavedID != 0)
+}
+
+// GiftManager shows, hides and pins the gifts of the account's profile and
+// of the channels it manages. Its calls change the profile on Telegram.
+type GiftManager interface {
+	// ShowGift shows gift on chat's profile, or hides it there.
+	ShowGift(ctx context.Context, chat int64, gift Gift, show bool) error
+	// PinGift pins gift to the top of chat's profile, or unpins it, as
+	// Telegram Desktop's togglePinned: the gifts pinned before stay, up to
+	// Telegram's limit, the one pinned last. It returns the gifts pinned
+	// after, in their order.
+	PinGift(ctx context.Context, chat int64, gift Gift, pin bool) ([]Gift, error)
 }
 
 // Limited tells a gift of which only Total are sold, as its badge says.

@@ -127,6 +127,7 @@ type Store struct {
 	archiveWrite        sync.Mutex
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
+	pinnedGifts         int // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
 	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu

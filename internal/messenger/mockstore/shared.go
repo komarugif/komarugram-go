@@ -92,9 +92,7 @@ func (s *Store) SharedCollection(ctx context.Context, chat int64, kind model.Sha
 	p.Total = 9
 	start, _ := strconv.Atoi(cursor)
 	end := min(p.Total, start+limit)
-	for i := start; i < end; i++ {
-		p.Messages = append(p.Messages, demoGift(chat, i))
-	}
+	p.Messages = s.giftsOf(chat)[start:end]
 	if end < p.Total {
 		p.Next = strconv.Itoa(end)
 	}

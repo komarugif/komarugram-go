@@ -341,12 +341,18 @@
 "frozen.text3" = "lng_frozen_text3";
 "frozen.title" = "lng_frozen_title";
 
+"gift.anonymous_hint" = "lng_gift_anonymous_hint";
+"gift.anonymous_hint_channel" = "lng_gift_anonymous_hint_channel";
 "gift.backdrop" = "lng_gift_unique_backdrop";
 "gift.blockchain" = "lng_gift_in_blockchain";
 "gift.blockchain_link" = "lng_gift_in_blockchain_link_arrow";
 "gift.date" = "lng_gift_link_label_date";
 "gift.from" = "lng_gift_link_label_from";
+"gift.hidden_hint" = "lng_gift_hidden_hint";
+"gift.hidden_hint_channel" = "lng_gift_hidden_hint_channel";
 "gift.hidden_sender" = "lng_gift_from_hidden";
+"gift.hidden_unique" = "lng_gift_hidden_unique";
+"gift.hide" = "lng_gift_visible_hide_arrow";
 "gift.history_can_remove" = "lng_action_gift_can_remove_text";
 "gift.history_for" = "lng_action_gift_sent_subtitle";
 "gift.history_from" = "lng_action_gift_got_subtitle";
@@ -361,16 +367,22 @@
 "gift.model" = "lng_gift_unique_model";
 "gift.number" = "lng_gift_unique_number";
 "gift.owner" = "lng_gift_unique_owner";
+"gift.pin" = "lng_context_pin_to_top";
+"gift.pinned" = "lng_gift_pinned_done";
 "gift.quantity" = "lng_gift_unique_availability_label";
+"gift.show" = "lng_gift_visible_show_arrow";
 "gift.stars" = "lng_gift_stars_title";
 "gift.symbol" = "lng_gift_unique_symbol";
 "gift.telegram" = "lng_gift_unique_telegram";
 "gift.terms" = "lng_credits_box_out_about";
 "gift.terms_link" = "lng_credits_summary_options_about_link";
 "gift.title" = "lng_gift_link_label_gift";
+"gift.unpin" = "lng_context_unpin_from_top";
 "gift.value" = "lng_gift_link_label_value";
 
 "gift.view" = "lng_sticker_premium_view";
+"gift.visible_hint" = "lng_gift_visible_hint";
+"gift.visible_hint_channel" = "lng_gift_visible_hint_channel";
 "history.cancel" = "lng_cancel";
 "history.contact_add" = "lng_contact_add";
 "history.contact_message" = "lng_contact_send_message";

@@ -1040,12 +1040,18 @@
 "gif_fallback.text" = "The sandbox plays animations only in H.264, and this one is in another format.";
 "gif_fallback.title" = "The sandbox cannot play this animation";
 
+"gift.anonymous_hint" = "Only you can see the sender's name.";
+"gift.anonymous_hint_channel" = "Only admins of this channel can see the sender's name.";
 "gift.backdrop" = "Backdrop";
 "gift.blockchain" = "This gift is in TON blockchain. {link}";
 "gift.blockchain_link" = "View ›";
 "gift.date" = "Date";
 "gift.from" = "From";
+"gift.hidden_hint" = "This gift is hidden. Only you can see it.";
+"gift.hidden_hint_channel" = "This gift is hidden from visitors of your channel.";
 "gift.hidden_sender" = "Hidden sender";
+"gift.hidden_unique" = "This gift is not displayed on your page.";
+"gift.hide" = "Hide ›";
 "gift.history_can_remove" = "You can remove this gift from your page.";
 "gift.history_convert" = "Display this gift on your page or convert it to {count} Stars.";
 "gift.history_convert#one" = "Display this gift on your page or convert it to {count} Star.";
@@ -1065,7 +1071,10 @@
 "gift.model" = "Model";
 "gift.number" = "Collectible #{index}";
 "gift.owner" = "Owner";
+"gift.pin" = "Pin";
+"gift.pinned" = "The gift will always be shown on top.";
 "gift.quantity" = "Quantity";
+"gift.show" = "Show ›";
 "gift.stars" = "{count} Stars";
 "gift.stars#one" = "{count} Star";
 "gift.symbol" = "Symbol";
@@ -1073,8 +1082,11 @@
 "gift.terms" = "Please review the Telegram Stars {link}.";
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";
+"gift.unpin" = "Unpin";
 "gift.value" = "Value";
 "gift.view" = "View";
+"gift.visible_hint" = "This gift is visible on your page.";
+"gift.visible_hint_channel" = "This gift is visible in your channel's Gifts.";
 
 "history.actions_disabled" = "Bot actions are unavailable in read-only mode";
 "history.cancel" = "Cancel";

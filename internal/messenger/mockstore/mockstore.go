@@ -17,6 +17,9 @@ import (
 )
 
 type Store struct {
+	// gifts are what the demo's own gifts became: shown or hidden, and
+	// those pinned, in their order (gifts.go).
+	gifts           demoGifts
 	newsInterests   []int
 	newsRead        model.NewsPosition
 	newsHeld        map[uint64]model.Message
