@@ -1414,9 +1414,11 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 }
 
 // replyQuote draws the message a message replies to, as a quote in its
-// sender's color with their pattern; a click shows it. Its text takes one
-// line, cut where it ends, as in Telegram Desktop; two, where one would
-// make the bubble much wider than the rest of what it holds, within wide.
+// sender's color with their pattern; a click shows it. As Telegram
+// Desktop's Reply: a reply's text takes one line, cut where it ends, and
+// widens the bubble by maxSignatureSize at most; a part of the message
+// quoted (ReplyQuoted) takes its lines, up to replyQuoteLines, with a
+// quote mark.
 func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
 	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
 		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
@@ -1432,8 +1434,9 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	}
 	look := quoteLook{accent: scheme(gtx).Primary.Color}
 	if state == model.LookupFound {
-		if replied.SenderName != "" {
-			name = replied.SenderName
+		sender, senderName := p.quotedSender(replied)
+		if senderName != "" {
+			name = senderName
 		} else if replied.Post && channelTitle != "" {
 			// A channel post, as the post at the top of its comments.
 			name = channelTitle
@@ -1441,12 +1444,16 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 			name = l.T("history.you")
 		}
 		if !replied.Outgoing {
-			look = p.peerLook(gtx, replied.SenderID)
+			look = p.peerLook(gtx, sender)
 		}
 		if m.Outgoing {
 			look = look.inOutgoing(gtx)
 		}
 		runs = quoteRuns(replied, l)
+	}
+	quoted := m.ReplyQuoted && !r.news
+	if quoted {
+		runs = []model.TextRun{{Text: m.ReplyQuote}}
 	}
 	if r.news {
 		if quote := strings.Join(strings.Fields(m.ReplyQuote), " "); quote != "" {
@@ -1458,16 +1465,21 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	}
 
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
+	if quoted {
+		// Room for the quote mark, as Telegram Desktop's blockquote.
+		inset.Right = 20
+	}
 	least := gtx.Dp(120)
 	lines := 1
 	if r.news {
 		lines = 2
+	} else if quoted {
+		lines = replyQuoteLines
 	} else if len(runs) > 0 {
 		var w int
 		var named, line, lineHeight int
-		if lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within); lines > 1 {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, w)
-		}
+		lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within)
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, w)
 		if r.capture.on {
 			// As wide as they are, which a narrower bubble cuts.
 			_ = named
@@ -1507,15 +1519,38 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	return r.reply.Layout(gtx, size, quoteStyle(radius, look, name), func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		p.drawQuote(gtx, size, look)
+		if quoted {
+			mark := gtx.Dp(14)
+			offset(gtx, image.Pt(size.X-mark-gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(mark, mark))
+				return iconQuote(gtx, look.accent)
+			})
+		}
 		call.Add(gtx.Ops)
 		return layout.Dimensions{Size: size}
 	})
 }
 
-// replyLines is how many lines the text of a quote takes, and how wide the
-// quote is then: two when one, as wide as it is, would make the bubble
-// wider than within by a good deal, and the two, about half as wide, save
-// it. The name stays on its line whole.
+// replyQuoteLines is how many lines a part quoted takes at most, Telegram
+// Desktop's kNonExpandedLinesLimit.
+const replyQuoteLines = 5
+
+// replyTextMost is how much a reply's text widens its bubble at most,
+// Telegram Desktop's maxSignatureSize; the name widens it whole.
+const replyTextMost = 144
+
+// quotedSender is who wrote replied, a message of the open chat, and their
+// name: its sender, or in a chat with one person that person, whom
+// Telegram does not name in the messages they send there.
+func (p *chatPage) quotedSender(replied model.Message) (int64, string) {
+	if replied.SenderID == 0 && !replied.Outgoing && (p.kind == model.KindUser || p.kind == model.KindBot) {
+		return replied.Key.ChatID, p.title
+	}
+	return replied.SenderID, replied.SenderName
+}
+
+// replyLines is how many lines the text of a reply takes, one, and how
+// wide its quote is (replyLineCount). The name stays on its line whole.
 //
 // named and line are how wide the name and one line of the text are,
 // lineHeight how high the line is.
@@ -1532,23 +1567,17 @@ func (p *chatPage) replyLines(gtx layout.Context, name string, runs []model.Text
 	return lines, width, named, line, lineHeight
 }
 
-// replyLineCount is replyLines' choice for a quote whose name is named wide
-// and text, on one line, line wide, pad its padding, least the narrowest
-// it is: one line, or two where they save a good deal of the width within
-// which one would go past.
+// replyLineCount is replyLines' choice for a reply whose name is named
+// wide and text, on one line, line wide, pad its padding, least the
+// narrowest it is: one line, as wide as it is where the rest of the bubble
+// is within wide; otherwise as wide as the rest, its name, or its text cut
+// at replyTextMost, as Telegram Desktop's Reply::updateName.
 func replyLineCount(m unit.Metric, named, line, pad, least, within int) (lines, width int) {
 	one := max(named, line) + pad
 	if one <= within {
 		return 1, one
 	}
-	// Half the line, and room for a word that does not fit at the end of
-	// the first.
-	two := max(within, named+pad, least, line/2+m.Dp(24)+pad)
-	// A line of small text is a fair price for an eighth of the width.
-	if two > one-max(m.Dp(48), one/8) {
-		return 1, one
-	}
-	return 2, two
+	return 1, min(one, max(within, named+pad, least, min(line, m.Dp(replyTextMost))+pad))
 }
 
 // storyQuote draws the story a message replies to, as Telegram Desktop's

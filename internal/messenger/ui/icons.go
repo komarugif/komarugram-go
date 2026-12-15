@@ -80,6 +80,7 @@ var (
 	iconSongInfo      = wdk.RequireIconWidget(icons.ActionInfoOutline)
 	iconReverseQueue  = wdk.RequireIconWidget(icons.ActionSwapVert)
 	iconLyrics        = wdk.RequireIconWidget(icons.EditorFormatQuote)
+	iconQuote         = wdk.RequireIconWidget(icons.EditorFormatQuote)
 	iconShuffle       = wdk.RequireIconWidget(icons.AVShuffle)
 	iconRepeatOne     = wdk.RequireIconWidget(icons.AVRepeatOne)
 	iconQueue         = wdk.RequireIconWidget(icons.AVQueueMusic)

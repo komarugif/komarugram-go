@@ -195,6 +195,16 @@ func (s *Store) History(chat int64) model.History {
 	messages[len(messages)-1].ReplyToMessageID = replyTo("demo/gifv")
 	add("https://youtu.be/demo — смотрите с 1:23 и с 4:05", model.MessageText, nil, []model.Entity{{Kind: "url", Offset: 0, Length: 21}}, nil)
 	messages[len(messages)-1].WebPage = &model.WebPreview{URL: "https://youtu.be/demo", Site: "YouTube", Type: "video", Duration: 300, Title: "Видео на YouTube", Description: "Тайм-коды рядом со ссылкой открывают его с их времени."}
+	// Of a chat, not of a channel, whose posts these would not be.
+	if !s.isChannel(chat) {
+		// A reply to a part of a long message, quoted, as Telegram Desktop
+		// marks it.
+		add("Вот именно, про перенос строк", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Outgoing = true
+		messages[len(messages)-1].ReplyToMessageID = 7
+		messages[len(messages)-1].ReplyQuote = "Длинный абзац для проверки переноса строк и прокрутки. Длинный абзац для проверки переноса строк и прокрутки."
+		messages[len(messages)-1].ReplyQuoted = true
+	}
 	if s.isChannel(chat) {
 		for _, channel := range s.chats {
 			if channel.ID != chat || channel.Last.Text == "" {

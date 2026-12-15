@@ -33,6 +33,7 @@ var landmarks = map[string]func(model.Message) bool{
 	"service":       func(m model.Message) bool { return m.Kind == model.MessageService },
 	"story":         func(m model.Message) bool { return m.StoryShown() && !m.StoryOf.Mention },
 	"via":           func(m model.Message) bool { return m.ViaBotID != 0 },
+	"quote":         func(m model.Message) bool { return m.ReplyQuoted },
 }
 
 func mediaIs(id string, kind model.MessageKind) func(model.Message) bool {

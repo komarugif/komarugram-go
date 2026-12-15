@@ -154,8 +154,12 @@ type Message struct {
 	Outgoing         bool
 	ReplyToMessageID MessageID
 	ReplyQuote       string `json:",omitempty"`
-	ForwardFromID    int64
-	ForwardDate      time.Time
+	// ReplyQuoted: the reply quotes a part of the message the sender chose
+	// (messageReplyHeader.quote), ReplyQuote, which its quote shows whole
+	// with a quote mark, as Telegram Desktop's manualQuote.
+	ReplyQuoted   bool `json:",omitempty"`
+	ForwardFromID int64
+	ForwardDate   time.Time
 	// ForwardPostID is the post of ForwardFromID, a channel, the message
 	// was forwarded from (fwd_from.channel_post), 0 for none.
 	ForwardPostID   MessageID `json:",omitempty"`
