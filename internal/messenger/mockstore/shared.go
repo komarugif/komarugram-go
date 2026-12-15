@@ -121,6 +121,18 @@ func demoGift(chat int64, i int) model.Message {
 		g.TextColor = 0xffffff
 		g.HasBackdrop = true
 		g.Pattern = &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}
+		// Owners of each kind: a peer; a gift kept on the blockchain, which
+		// an account hosts; a name Telegram gives of an owner outside it.
+		switch i % 3 {
+		case 1:
+			g.OwnerID, g.OwnerPeer = 2, "Анна Смирнова"
+		case 0:
+			g.OwnerAddress = "UQBvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0XggGG"
+			g.GiftAddress = "EQCbvW8Z5huBkMJYdnfAEM5JqTNkuWX3diqYENkWsIL0Xg5Ns"
+			g.HostID, g.HostName = 2, "Анна Смирнова"
+		default:
+			g.OwnerName = "Collector"
+		}
 	}
 	return model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(-i - 1)}, Date: time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC), Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}, Gift: g, ContentRevision: 1}
 }

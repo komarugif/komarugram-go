@@ -36,6 +36,13 @@ func starGift(raw tg.StarGiftClass) (*giftOf, tg.DocumentClass, tg.DocumentClass
 		g.ID = strconv.FormatInt(gift.ID, 10)
 		g.Title, g.Slug, g.Number, g.Unique = gift.Title, gift.Slug, gift.Num, true
 		g.Total, g.Issued = gift.AvailabilityTotal, gift.AvailabilityIssued
+		g.OwnerName, g.OwnerAddress, g.GiftAddress = gift.OwnerName, gift.OwnerAddress, gift.GiftAddress
+		if owner, ok := gift.GetOwnerID(); ok && owner != nil {
+			g.OwnerID = peerID(owner)
+		}
+		if host, ok := gift.GetHostID(); ok && host != nil {
+			g.HostID = peerID(host)
+		}
 		for _, raw := range gift.Attributes {
 			switch a := raw.(type) {
 			case *tg.StarGiftAttributeModel:
@@ -64,6 +71,16 @@ func starGift(raw tg.StarGiftClass) (*giftOf, tg.DocumentClass, tg.DocumentClass
 	return g, doc, pattern
 }
 
+// namePeers names the owner and the host of a unique gift by name.
+func (g *giftOf) namePeers(name func(int64) string) {
+	if g.OwnerID != 0 {
+		g.OwnerPeer = name(g.OwnerID)
+	}
+	if g.HostID != 0 {
+		g.HostName = name(g.HostID)
+	}
+}
+
 // giftOf is a gift being made: the model's, and who first sent a unique
 // one (its original details), which stands for the sender none other names.
 type giftOf struct {
@@ -82,6 +99,7 @@ func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.
 	}
 	s.history.mu.Lock()
 	g.SenderName = s.history.peers[g.SenderID].Name
+	g.namePeers(func(id int64) string { return s.history.peers[id].Name })
 	s.history.mu.Unlock()
 	// Multiple identical standard gifts may have the same catalogue ID. Use the
 	// saved instance identity, with an opaque page fallback for public profiles.
@@ -162,6 +180,7 @@ func actionGift(raw tg.MessageActionClass, names map[int64]string) (*giftOf, tg.
 		g.SenderID = g.originalSender
 	}
 	g.SenderName = names[g.SenderID]
+	g.namePeers(func(id int64) string { return names[id] })
 	if text.Text != "" {
 		g.Message = &model.RichText{Text: text.Text, Entities: convertEntities(text.Entities)}
 	}

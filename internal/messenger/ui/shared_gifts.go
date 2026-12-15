@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"strconv"
+	"strings"
 
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/chattheme"
@@ -37,13 +38,15 @@ type giftRow struct {
 	patternSource, patternTint image.Image
 }
 type giftDialog struct {
-	message  model.Message
-	list     scroll.List
-	close    surface
-	retry    surface
-	terms    widget.Clickable
-	artHover gesture.Hover
-	modal    modal
+	message model.Message
+	list    scroll.List
+	close   surface
+	retry   surface
+	terms   widget.Clickable
+	// blockchain opens a gift kept on the TON blockchain in an explorer.
+	blockchain widget.Clickable
+	artHover   gesture.Hover
+	modal      modal
 	// told is the failure to load the gift told in the toast last.
 	told error
 }
@@ -193,22 +196,26 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 			})
 		}
 
-		// The sender avatar sits above the art and background, inside the top left corner.
-		avatarSize := unit.Dp(32)
-		av := gtx
-		av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
-		offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
-			return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if g.SenderID != 0 && !g.SenderHidden && p.drawAvatar != nil {
-					return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
-				}
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
-					return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+		// The sender's avatar sits above the art and background, inside the
+		// top left corner, of a gift that is not unique: a unique one is its
+		// owner's, whom its dialog names.
+		if !g.Unique {
+			avatarSize := unit.Dp(32)
+			av := gtx
+			av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
+			offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
+				return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if g.SenderID != 0 && !g.SenderHidden && p.drawAvatar != nil {
+						return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
+					}
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
+						return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+					})
 				})
 			})
-		})
+		}
 		return layout.Dimensions{Size: size}
 	})
 }
@@ -255,7 +262,14 @@ func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 		d.modal.Close()
 	}
 	if d.terms.Clicked(gtx) {
-		page.askLink("https://telegram.org/tos/stars/ua")
+		// Telegram Desktop's lng_credits_box_out_about_link.
+		page.askLink("https://telegram.org/tos/stars")
+	}
+	if d.blockchain.Clicked(gtx) && d.message.Gift != nil {
+		if address := d.message.Gift.BlockchainAddress(); address != "" {
+			// Telegram Desktop's TonExplorerUrl, by default.
+			page.askLink("https://tonviewer.com/" + address)
+		}
 	}
 	if d.retry.Clicked(gtx) && page.media != nil {
 		page.media.Retry(d.message)
@@ -378,45 +392,34 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 				}
 				return layout.Dimensions{}
 			}), vspace(16)}
-		from := g.SenderName
-		if from == "" || g.SenderHidden {
-			from = l.T("gift.hidden_sender")
-		}
-		value := "—"
-		if !g.Unique {
-			value = l.Count("gift.stars", int(g.Stars), nil)
-		}
-		fields := [][2]string{{l.T("gift.from"), from}, {l.T("gift.date"), m.Date.Local().Format("02.01.2006 15:04")}, {l.T("gift.value"), value}}
-		attribute := func(name string, rarity int) string {
-			if rarity > 0 {
-				return fmt.Sprintf("%s · %.1f%%", name, float64(rarity)/10)
-			}
-			return name
-		}
-		if g.Unique {
-			fields = append(fields, [2]string{l.T("gift.model"), attribute(g.Model, g.ModelRarity)}, [2]string{l.T("gift.symbol"), attribute(g.Symbol, g.SymbolRarity)}, [2]string{l.T("gift.backdrop"), attribute(g.Backdrop, g.BackdropRarity)}, [2]string{l.T("gift.quantity"), l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})})
-		}
-		for _, field := range fields {
+		if g.OnBlockchain() {
+			// As Telegram Desktop's addGiftLinkTON.
 			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Start}.Layout(gtx,
-						layout.Flexed(.36, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[0], token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
-						}),
-						layout.Flexed(.64, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[1], token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 3)
-						}),
-					)
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return d.blockchain.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						text := l.Format("gift.blockchain", map[string]string{"link": l.T("gift.blockchain_link")})
+						return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 2)
+					})
+				})
+			}))
+		}
+		fields := giftFields(m, l)
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return infoTable(gtx, fields)
+		}))
+		// Telegram Desktop's terms of Stars, under a gift that is not unique
+		// and was bought for Stars.
+		if !g.Unique && g.Stars > 0 {
+			rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
+				return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					pointer.CursorPointer.Add(gtx.Ops)
+					return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
 				})
 			}))
 		}
 		rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
-			return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
-			})
-		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if art.Err != nil && art.Err != d.told {
 				d.modal.Toast(mediaErrorText(art.Err))
 			}
@@ -428,6 +431,68 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 		}))
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	})
+}
+
+// giftFields are the rows of the table of the gift of m, as Telegram
+// Desktop's AddCreditsHistoryEntryTable: a unique gift's owner (a peer,
+// else the name or the address Telegram gives) and the account that hosts
+// it, or who sent one that is not; the date, the value in Stars of one that
+// is not unique, and a unique one's attributes with their rarity.
+func giftFields(m model.Message, l localization.Catalog) []infoRow {
+	g := m.Gift
+	var fields []infoRow
+	if g.Unique {
+		switch {
+		case g.OwnerID != 0 && g.OwnerPeer != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerPeer, accent: true})
+		case g.OwnerName != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerName})
+		case g.OwnerAddress != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: shortTonAddress(g.OwnerAddress), accent: true})
+		}
+		if g.HostID != 0 && g.HostName != "" {
+			fields = append(fields, infoRow{label: l.T("gift.telegram"), value: g.HostName, accent: true})
+		}
+	} else {
+		from := g.SenderName
+		if from == "" || g.SenderHidden {
+			from = l.T("gift.hidden_sender")
+		}
+		fields = append(fields, infoRow{label: l.T("gift.from"), value: from})
+	}
+	fields = append(fields, infoRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
+	if !g.Unique {
+		fields = append(fields, infoRow{label: l.T("gift.value"), value: l.Count("gift.stars", int(g.Stars), nil)})
+		return fields
+	}
+	return append(fields,
+		infoRow{label: l.T("gift.model"), value: g.Model, badge: giftRarityText(g.ModelRarity)},
+		infoRow{label: l.T("gift.symbol"), value: g.Symbol, badge: giftRarityText(g.SymbolRarity)},
+		infoRow{label: l.T("gift.backdrop"), value: g.Backdrop, badge: giftRarityText(g.BackdropRarity)},
+		infoRow{label: l.T("gift.quantity"), value: l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})},
+	)
+}
+
+// giftRarityText is a rarity in permille as the percent its badge shows,
+// empty for none.
+func giftRarityText(permille int) string {
+	switch {
+	case permille <= 0:
+		return ""
+	case permille%10 == 0:
+		return fmt.Sprintf("%d%%", permille/10)
+	}
+	return fmt.Sprintf("%.1f%%", float64(permille)/10)
+}
+
+// shortTonAddress is a TON address with its middle cut, as an owner's in a
+// table; a domain (name.t.me, name.ton) stays whole.
+func shortTonAddress(address string) string {
+	address = strings.TrimSpace(address)
+	if len(address) <= 20 || strings.Contains(address, ".") {
+		return address
+	}
+	return address[:8] + "…" + address[len(address)-8:]
 }
 
 // Drop old presentation textures independently of the media cache. Otherwise

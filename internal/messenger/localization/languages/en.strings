@@ -1041,6 +1041,8 @@
 "gif_fallback.title" = "The sandbox cannot play this animation";
 
 "gift.backdrop" = "Backdrop";
+"gift.blockchain" = "This gift is in TON blockchain. {link}";
+"gift.blockchain_link" = "View ›";
 "gift.date" = "Date";
 "gift.from" = "From";
 "gift.hidden_sender" = "Hidden sender";
@@ -1062,10 +1064,12 @@
 "gift.issued" = "{count} of {amount} issued";
 "gift.model" = "Model";
 "gift.number" = "Collectible #{index}";
+"gift.owner" = "Owner";
 "gift.quantity" = "Quantity";
 "gift.stars" = "{count} Stars";
 "gift.stars#one" = "{count} Star";
 "gift.symbol" = "Symbol";
+"gift.telegram" = "Telegram";
 "gift.terms" = "Please review the Telegram Stars {link}.";
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";

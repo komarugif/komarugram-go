@@ -878,7 +878,7 @@ music сделана (PLAN лгал «не начато»); истории — �
 | Редактирование профиля: аватар | ✅ | [td] | `model.ProfilePhotoSetter` + `CanSetProfilePhoto` (`tgstore/profile.go`). |
 | День рождения | ❌ | — | Нигде не встречается: ни поля, ни метода. |
 | Подарки: отправка (payments.sendStarGift) | ❌ | — | Не вызывается нигде. |
-| Подарки: просмотр сохранённых | ✅ | [td] | `PaymentsGetSavedStarGifts` (`collections.go:111`). |
+| Подарки: просмотр сохранённых | ✅ | [td] | `PaymentsGetSavedStarGifts` (`collections.go:111`). Диалог подарка — таблица, как `AddCreditsHistoryEntryTable` (`ui/info_table.go`, `giftFields`): у уникального — владелец (пир, иначе `owner_name` или адрес TON), аккаунт-хост («Telegram», `host_id`), редкость атрибутов бейджами; у обычного — отправитель и стоимость. Строка «подарок в блокчейне TON» открывает tonviewer.com, как `addGiftLinkTON`; условия Stars — под обычным подарком, купленным за звёзды, как `CreateCreditsTermsLabel`. Аватар отправителя на карточке — только у обычных. |
 | Бусты каналов (payments.boost) | ❌ | — | Не вызываются нигде. |
 
 ### Чего нет по сравнению с tdesktop 7.3.1

@@ -342,6 +342,8 @@
 "frozen.title" = "lng_frozen_title";
 
 "gift.backdrop" = "lng_gift_unique_backdrop";
+"gift.blockchain" = "lng_gift_in_blockchain";
+"gift.blockchain_link" = "lng_gift_in_blockchain_link_arrow";
 "gift.date" = "lng_gift_link_label_date";
 "gift.from" = "lng_gift_link_label_from";
 "gift.hidden_sender" = "lng_gift_from_hidden";
@@ -358,9 +360,11 @@
 "gift.issued" = "lng_gift_unique_availability";
 "gift.model" = "lng_gift_unique_model";
 "gift.number" = "lng_gift_unique_number";
+"gift.owner" = "lng_gift_unique_owner";
 "gift.quantity" = "lng_gift_unique_availability_label";
 "gift.stars" = "lng_gift_stars_title";
 "gift.symbol" = "lng_gift_unique_symbol";
+"gift.telegram" = "lng_gift_unique_telegram";
 "gift.terms" = "lng_credits_box_out_about";
 "gift.terms_link" = "lng_credits_summary_options_about_link";
 "gift.title" = "lng_gift_link_label_gift";

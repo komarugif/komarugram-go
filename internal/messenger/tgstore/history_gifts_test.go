@@ -54,11 +54,13 @@ func TestGiftMessagesConverted(t *testing.T) {
 	gift := &tg.MessageActionStarGift{Gift: &tg.StarGift{ID: 5, Title: "Bear", Stars: 15, Sticker: sticker, AvailabilityTotal: 1000, AvailabilityRemains: 10}, ConvertStars: 13, Saved: true}
 	gift.SetFromID(&tg.PeerUser{UserID: 42})
 	gift.SetMessage(tg.TextWithEntities{Text: "Happy birthday"})
-	unique := &tg.MessageActionStarGiftUnique{Upgrade: true, Gift: &tg.StarGiftUnique{ID: 6, Title: "Plush", Slug: "Plush-7", Num: 7, Attributes: []tg.StarGiftAttributeClass{
+	plush := &tg.StarGiftUnique{ID: 6, Title: "Plush", Slug: "Plush-7", Num: 7, OwnerAddress: "UQowner", GiftAddress: "EQgift", Attributes: []tg.StarGiftAttributeClass{
 		&tg.StarGiftAttributeModel{Name: "Astronaut", Document: sticker, Rarity: &tg.StarGiftAttributeRarity{Permille: 12}},
 		&tg.StarGiftAttributePattern{Name: "Star", Document: pattern},
 		&tg.StarGiftAttributeBackdrop{Name: "Sapphire", CenterColor: 0x5b8fd6, EdgeColor: 0x2a4d8c, PatternColor: 0x1b3366, TextColor: 0xc8dcff},
-	}}}
+	}}
+	plush.SetHostID(&tg.PeerUser{UserID: 42})
+	unique := &tg.MessageActionStarGiftUnique{Upgrade: true, Gift: plush}
 	msgs, err := s.ingest(context.Background(), []tg.MessageClass{
 		&tg.MessageService{ID: 1, PeerID: &tg.PeerUser{UserID: 42}, Date: 10, Action: gift},
 		&tg.MessageService{ID: 2, PeerID: &tg.PeerUser{UserID: 42}, Date: 11, Action: unique},
@@ -76,6 +78,10 @@ func TestGiftMessagesConverted(t *testing.T) {
 	u := msgs[1].Gift
 	if u == nil || !u.Unique || !u.Upgrade || u.Number != 7 || u.Model != "Astronaut" || u.ModelRarity != 12 || u.Symbol != "Star" || !u.HasBackdrop || u.TextColor != 0xc8dcff || u.Pattern == nil || u.Pattern.ID != "document/72" {
 		t.Fatalf("unique gift %+v", u)
+	}
+	// Kept on the blockchain, hosted by an account Telegram names.
+	if !u.OnBlockchain() || u.BlockchainAddress() != "EQgift" || u.OwnerAddress != "UQowner" || u.HostID != 42 || u.HostName != "Ann" || u.OwnerID != 0 {
+		t.Fatalf("unique gift's owner %+v", u)
 	}
 	s.history.mu.Lock()
 	picture, hasPicture := s.history.refs["document/71"]

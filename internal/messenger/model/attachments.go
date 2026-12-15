@@ -64,11 +64,39 @@ type Gift struct {
 	Refunded     bool      `json:",omitempty"`
 	UpgradePaid  bool      `json:",omitempty"`
 	Upgrade      bool      `json:",omitempty"`
+	// A unique gift's owner, as Telegram Desktop names it: a peer
+	// (OwnerID, OwnerPeer its name), else a name or a TON address of an
+	// owner outside Telegram (owner_name, owner_address). HostID is the
+	// Telegram account that hosts a gift kept on the blockchain
+	// (host_id, HostName its name); GiftAddress is the gift's own address
+	// there.
+	OwnerID      int64  `json:",omitempty"`
+	OwnerPeer    string `json:",omitempty"`
+	OwnerName    string `json:",omitempty"`
+	OwnerAddress string `json:",omitempty"`
+	HostID       int64  `json:",omitempty"`
+	HostName     string `json:",omitempty"`
+	GiftAddress  string `json:",omitempty"`
 }
 
 // Limited tells a gift of which only Total are sold, as its badge says.
 func (g Gift) Limited() bool {
 	return !g.Unique && g.Total > 0
+}
+
+// OnBlockchain tells a unique gift kept on the TON blockchain, which an
+// explorer shows at BlockchainAddress.
+func (g Gift) OnBlockchain() bool {
+	return g.Unique && g.BlockchainAddress() != ""
+}
+
+// BlockchainAddress is the address an explorer shows the gift at: its
+// own, else its owner's, as Telegram Desktop's addGiftLinkTON.
+func (g Gift) BlockchainAddress() string {
+	if g.GiftAddress != "" {
+		return g.GiftAddress
+	}
+	return g.OwnerAddress
 }
 
 // Place is a location, still or live, or a venue, that a message shows.
