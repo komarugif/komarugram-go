@@ -1,0 +1,497 @@
+# Inline bots: research and plan
+
+Inline mode is how a user calls a bot from any chat: typing `@bot query` at
+the start of the message field asks the bot, a panel of its answers opens
+over the field, and a click sends the answer to the chat as the user's own
+message, signed "via @bot". This document is the research for porting it:
+what Telegram's protocol defines, how the official clients do it and where
+they differ, what KomaruGram has today, and the plan, in stages.
+
+Researched in December 2026 on the branch `feat/inline-query`; the
+maintainer's decisions on the open questions are in section 5. Nothing of
+the plan is implemented yet. Sources, all read in their code rather than
+recalled:
+
+- Telegram Desktop (`tdesktop/`, layer 237): `inline_bots/`,
+  `history/history_widget.cpp`, `chat_helpers/message_field.cpp`,
+  `chat_helpers/field_autocomplete.cpp`, `api/api_bot.cpp`, `apiwrap.cpp`.
+- Telegram for Android (`telegram-android/`): `ui/Adapters/MentionsAdapter.java`,
+  `ui/Components/MentionsContainerView.java`, `ui/ChatActivity.java`,
+  `messenger/SendMessagesHelper.java`, `messenger/MediaDataController.java`.
+- WebK (`tweb/`): `lib/appManagers/appInlineBotsManager.ts`,
+  `components/chat/inlineHelper.ts`, `components/chat/input.ts`.
+- Telegram for iOS, a sparse checkout of these files (not
+  kept in the tree): `TelegramCore/.../RequestChatContextResults.swift`,
+  `TelegramUI/Sources/ChatInterfaceStateContextQueries.swift`,
+  `ChatInterfaceInputContextPanels.swift`.
+- https://core.telegram.org/api/bots/inline, `/bots/inline`, the pages of
+  `messages.getInlineBotResults` and `messages.sendInlineBotResult`,
+  `/api/bots/webapps`.
+
+The TL types of inline mode in gotd v0.177.0 (layer 236, `go.mod`) are the
+same as tdesktop's layer 237, line for line: no update of gotd is needed.
+
+Nothing here was tried on a real bot yet; the client must not send from a
+developer's real account (AGENTS.md), so live checks of sending are the
+maintainer's.
+
+## 1. The protocol
+
+### 1.1 Methods
+
+| Method | Who | What |
+|---|---|---|
+| `messages.getInlineBotResults bot peer geo_point? query offset` | user | Asks the bot. `peer` is the chat typed in (`inputPeerEmpty` for built-in bots of the config, as the GIF search, and for secret chats); `geo_point` only for a bot with `bot_inline_geo`; `offset` is `next_offset` of the page before, `""` for the first. |
+| `messages.sendInlineBotResult silent background clear_draft hide_via peer reply_to? random_id query_id id schedule_date? send_as? quick_reply_shortcut? allow_paid_stars?` | user | Sends result `id` of the answer `query_id`. Returns `Updates` with the new message. |
+| `contacts.resolveUsername` | user | Finds the bot typed when it is not known. |
+| `contacts.getTopPeers bots_inline` / `contacts.resetTopPeerRating topPeerCategoryBotsInline` | user | Telegram's rating of the inline bots the account uses (Android, iOS, WebK). |
+| `messages.startBot bot peer random_id start_param` | user | The `switch_pm` button: opens the bot's chat with a parameter. |
+| `messages.requestSimpleWebView from_switch_webview url` | user | The `switch_webview` button: an "inline mode" Mini App. |
+| `messages.getPreparedInlineMessage bot id` | user | A Mini App's `web_app_send_prepared_message` (Bot API `shareMessage`): a result prepared by the bot, sent with `sendInlineBotResult` into a chat the user picks. |
+| `messages.setInlineBotResults`, `messages.editInlineBotMessage`, `messages.savePreparedInlineMessage`, `messages.sendWebViewResultMessage` | bot | The bot's side; the client never calls them. |
+
+### 1.2 The answer
+
+`messages.botResults flags gallery query_id next_offset? switch_pm? switch_webview? results cache_time users`
+
+- `gallery`: the bot asks for a grid of media rather than a list of rows.
+  The clients read it differently (section 2).
+- `next_offset`: there are more results; ask again with it when the user
+  scrolls to the end. An empty page ends the list.
+- `switch_pm` (`inlineBotSwitchPM text start_param`) or `switch_webview`
+  (`inlineBotWebView text url`): a button over the results (or instead of
+  them).
+- `cache_time`: seconds the answer may be reused for the same query.
+- `users`: users mentioned in the results.
+- Errors of the request: `BOT_INLINE_DISABLED`, `BOT_INVALID`,
+  `BOT_RESPONSE_TIMEOUT` (the bot did not answer in time: show nothing),
+  `BOT_INLINE_GEO_REQUIRED` (iOS handles it), `CHANNEL_INVALID`,
+  `CHANNEL_PRIVATE`, `INPUT_USER_DEACTIVATED`, `MSG_ID_INVALID`, `-503`.
+
+### 1.3 Results
+
+Two constructors carry a result:
+
+- `botInlineResult id type title? description? url? thumb:WebDocument? content:WebDocument? send_message`
+  — the media are web documents the bot gave by URL (`webDocument` through
+  Telegram's proxy with an access hash, or `webDocumentNoProxy`): the client
+  downloads them with `upload.getWebFile` on the config's `webfile_dc_id`, as
+  the GIF search does now.
+- `botInlineMediaResult id type photo? document? title? description? send_message`
+  — the media are Telegram's own `Photo` / `Document`.
+
+The `type` string says how to draw the row. Telegram does not document the
+list; tdesktop's (`inline_bot_result.cpp`, `kStringToTypeMap`) is:
+
+| `type` | tdesktop's type | Drawn as (list) | Needs |
+|---|---|---|---|
+| `article` | Article | row: thumbnail or first letter, title (2 lines), description, domain of `url` | — |
+| `photo` | Photo | tile in the grid | a photo (or web `content`) |
+| `gif` (also `mpeg4_gif` in the Bot API: it arrives as `gif`) | Gif | tile, plays | a document |
+| `sticker` | Sticker | tile | a document |
+| `video` | Video | row: thumbnail with duration, title, description | — |
+| `audio`, `voice` | Audio | row: file icon / play, title, performer or duration | a document |
+| `file` | File | row: file icon, name, size | a document |
+| `contact` | Contact | row: initials circle, name, phone | — |
+| `geo`, `venue` | Geo, Venue | row: map thumbnail, title, address | — |
+| `game` | Game | row: thumbnail, title, description | — |
+| (any, with `botInlineMessageWidget`) | Widget | row, like an article | — |
+
+A result of an unknown `type`, or one whose required media is missing or
+empty, is dropped (tdesktop returns `nullptr` from `Result::Create`; Android
+drops a `botInlineMessageMediaAuto` result with neither media nor `content`).
+
+### 1.4 What a result sends
+
+`send_message` is the message the click sends. The server builds it; the
+client builds the same message locally to show it at once, before the
+answer (tdesktop's `SendData::makeMessage`, WebK's `messageMediaPending`).
+
+| `BotInlineMessage` | The message sent | Shown in our history today? |
+|---|---|---|
+| `botInlineMessageMediaAuto message entities` | the result's photo / document (or game, for `type` `game`) with the caption | photo, video, file, voice, music, sticker, GIF: yes; game: no |
+| `botInlineMessageText message entities no_webpage invert_media` | text | yes |
+| `botInlineMessageMediaWebPage message entities url force_large_media force_small_media invert_media` | text with a link preview of `url` (tdesktop sends it as plain text with entities: its local copy loses the preview options) | yes |
+| `botInlineMessageMediaGeo geo heading? period? proximity_notification_radius?` | a location, live when `period` is set | **no** |
+| `botInlineMessageMediaVenue geo title address provider venue_id venue_type` | a venue | **no** |
+| `botInlineMessageMediaContact phone_number first_name last_name vcard` | a contact | **no** |
+| `botInlineMessageMediaInvoice title description photo? currency total_amount` | an invoice | **no** (no payments) |
+| `botInlineMessageRichMessage rich_message` | a rich message | yes (`docs/RICH_TEXT.md`) |
+| `botInlineMessageWidget width height payload public_data? chat_data? widget_id? message entities` | an HTML widget (`messageMediaWidget`, layer 233) | no in `main`; drawn on the unmerged branches with HTML widgets |
+
+Every kind may carry `reply_markup`: the message's inline keyboard, shown on
+the local copy too.
+
+### 1.5 The bot's flags
+
+On `user`:
+
+- `bot_inline_placeholder:string` — present means the bot supports inline
+  mode; its text is shown greyed in the field after `@bot `. All clients
+  take a bot without it as not inline (tdesktop: `inlinePlaceholder` empty;
+  Android: `bot_inline_placeholder != null`; WebK the same).
+- `bot_inline_geo` — the bot wants the user's location with each query.
+
+### 1.6 Buttons and Mini Apps that start inline mode
+
+- `inlineButtonTypeSwitchInline same_peer query peer_types` on a message's
+  keyboard (the "switch inline" button):
+  - `same_peer`: put `@bot query` into this chat's field;
+  - else, when the user came to the bot's chat from `switch_pm`, go back to
+    the chat they came from with `@bot query` in its field;
+  - else let the user choose a chat (of `peer_types`:
+    `inlineQueryPeerTypeSameBotPM`, `PM`, `BotPM`, `Chat`, `Megagroup`,
+    `Broadcast`; all when empty) and put it there.
+  - A forwarded message's `same_peer` button becomes an ordinary one
+    (tdesktop, `history_item_reply_markup.cpp`).
+- `switch_pm` on the answer: open the bot's chat and `messages.startBot` with
+  `start_param`; remember the chat to return to.
+- `switch_webview` on the answer: `messages.requestSimpleWebView` with
+  `from_switch_webview` and its `url`.
+- A Mini App's `web_app_switch_inline_query {query, chat_types}`: the same as
+  the button (`chat_types` empty means the current chat).
+- A Mini App's `web_app_send_prepared_message {id}`:
+  `messages.getPreparedInlineMessage`, a preview, a chat picker filtered by
+  `peer_types`, `sendInlineBotResult`; the app is told `prepared_message_sent`
+  or `prepared_message_failed` (tdesktop: `inline_bot_confirm_prepared.cpp`).
+
+### 1.7 Rights and sending errors
+
+The right is `send_inline` of `chatBannedRights` (`model.SendInline` here).
+Sending can also need the right of what is sent — tdesktop checks
+`SendPhotos` for a photo result, `SendOther` for text, a rich message and the
+rest (`inline_bot_send_data.cpp`, `getErrorOnSend`), falling back to
+`SendInline`; Android checks `canSendStickers` for the whole inline panel.
+
+Errors of `sendInlineBotResult` worth a message of their own:
+`INLINE_RESULT_EXPIRED` and `QUERY_ID_EMPTY` / `RESULT_ID_INVALID` (the
+answer is too old: query again), `CHAT_SEND_INLINE_FORBIDDEN` and the other
+`CHAT_SEND_*_FORBIDDEN`, `SLOWMODE_WAIT_%d`, `ALLOW_PAYMENT_REQUIRED_%d`,
+`YOU_BLOCKED_USER`, `TOPIC_DELETED`, `RANDOM_ID_DUPLICATE` (already sent).
+
+### 1.8 Attribution
+
+The message sent has `via_bot_id`: clients show "via @bot" in its header,
+and a click on it puts `@bot ` into the field (tdesktop: Ctrl+click opens the
+bot's profile; a bot without inline mode opens its chat). `hide_via` drops it,
+but only for the bots of the config (the GIF and other search bots):
+tdesktop sends `hide_via` for every GIF its panel sends
+(`gifs_list_widget.cpp`, `options.hideViaBot = true`).
+
+## 2. The official clients compared
+
+| | tdesktop | Android | iOS | WebK |
+|---|---|---|---|---|
+| Trigger | `@` + letter at the very start of the field, username of letters/digits/`_`, then a space; `@…bot` alone resolves the bot too. A text entity inside the username cancels it (`ParseInlineBotQuery`) | the same, ASCII usernames | `@username query` (`ChatInterfaceInputContexts.swift`) | `matchInlineBotQuery`; a guest-chat bot (`bot_guestchat`) at the start is plain text, not a query |
+| Bot lookup | known peer, else `contacts.resolveUsername`; a bot without a placeholder is no inline bot | the same | the same (`botInfo.inlinePlaceholder`) | the same |
+| Delay before the query | 400 ms (`kInlineBotRequestDelay`) | 400 ms | 400 ms (not for the next page) | 200 ms debounce |
+| Cache | per query in memory, dropped when the bot changes; ignores `cache_time` | in the database for `cache_time`, by chat, bot, query, offset, place | in the database when `cache_time` > 10 s, the first page without a place only; stale answers shown while asking again | none |
+| Pages (`next_offset`) | yes, on scroll | yes | yes | no |
+| Location (`bot_inline_geo`) | never sent | asked once per bot, then sent | asked once per bot, sent; `BOT_INLINE_GEO_REQUIRED` asks again | never sent |
+| `gallery` | grid when set; a list when not, its photos, stickers and GIFs drawn as articles (and list kinds drawn as tiles in a grid) | grid of media when set, list otherwise | horizontal strip of media when set, list otherwise | grid when set |
+| `switch_pm` / `switch_webview` | button over the results | button row first in the list | yes | button over the list |
+| Forbidden chat | a label in place of results ("admins restricted inline…") | the panel shows the ban | a "disabled" panel | the panel shows "can't send" |
+| Click on a result | sends at once (photo/GIF only once its thumbnail has loaded) | photo, GIF, video: opens a viewer to send from (with a caption); the rest sends at once | long press peeks (`ChatContextResultPeekContent`); a click not checked | sends at once |
+| Send options | right-click: send menu (silent, schedule); no keyboard navigation; Enter does nothing while an inline bot is in the field | in the chat of scheduled messages, a click asks for the time | silent and schedule (the send path takes them; how the user picks them not checked) | the chat's send parameters, `clear_draft` (not checked further) |
+| Send button | becomes Cancel: clears to `@bot ` | normal | normal | normal |
+| Recent inline bots | 10, local, shown first in `@` autocomplete at the start of the field | Telegram's top peers `bots_inline`, rating raised locally, removable (`resetTopPeerRating`) | not checked | top peers, rating raised locally |
+| `hide_via` | GIF search only | when sent from the GIF picker | supported by the send path; who sets it not checked | never |
+| Local message | built from `send_message` | built | built (`OutgoingMessageWithChatContextResult.swift`) | built (`messageMediaPending` for media) |
+| Prepared messages | yes (`inline_bot_confirm_prepared.cpp`) | yes (`BotShareSheet`) | not checked | yes (`appBotsManager`) |
+
+The iOS column comes from a sparse checkout of the files named at the top:
+its request, cache, location, delay and presentation were read; a cell
+saying "not checked" was not.
+
+Differences that needed a decision (section 5 has them):
+
+1. **Location.** tdesktop and WebK never send it; Android and iOS ask once
+   per bot. A desktop has no location of its own without a service.
+2. **Click on media.** Android previews photos, GIFs and videos before
+   sending; the others send at once.
+3. **Cache.** tdesktop keeps answers for the session only and ignores
+   `cache_time`; the mobile clients keep them on disk for it.
+4. **Recent bots.** tdesktop keeps its own ten locally; the others use
+   Telegram's rating.
+5. **`gallery` = false with media results.** tdesktop forces a list (media
+   as article rows) and forces list kinds into tiles in a gallery; the
+   others mix.
+
+## 3. What KomaruGram has today
+
+- **GIF search through the config's bot** (`help.getConfig` →
+  `gif_search_username`, `@gif` by default): `tgstore/composer.go`, `Picker`
+  for `model.PickerGIF` with a query asks `getInlineBotResults` and turns
+  `botInlineResult` (web documents, `pickerWebItem`) and
+  `botInlineMediaResult` into `model.PickerItem` with `QueryID` and
+  `ResultID`; `OutgoingMessage.Item` with a `ResultID` is sent by
+  `sendInlineBotResult` (`composer.go`, `MessagesSendInlineBotResult`).
+  **It sends without `hide_via`**, so the GIFs it sends say "via @gif" in
+  other clients, unlike tdesktop's. A fix for that belongs in stage 1.
+- **User lookup through a bot** (`tgstore/user_lookup.go`): an inline query
+  to a reference bot with `inputPeerEmpty`, to get a user's access hash.
+- **The right** `model.SendInline` is parsed and checked before sending a
+  picker item with a `ResultID` (`ui/composer_permissions.go`,
+  `checkMessage`).
+- **The switch-inline button** is drawn disabled (`tgstore/convert.go`,
+  `inlineButton`: everything but URL, callback, copy and web view stays
+  `"action"`).
+- **"via @bot"** is not shown in `main`. Commit `841056a` on
+  `origin/neon/vibecode` adds `Message.ViaBotID`/`ViaBot`, a line under the
+  forward header in bubbles and beside unwrapped media, and
+  `history.via_bot`; it does not bump `rendererRevision` although it adds a
+  line to a message's height, it puts the line on its own rather than on the
+  name line as tdesktop does, and it looks the username up in `peerRecord`,
+  whose `Username` is kept for channels and supergroups only.
+- **Autocomplete over the field**: bot commands only, in a chat with a bot
+  (`ui/bot.go`, `layoutCommands`: a rounded panel over the composer, rows of
+  48 dp). No `@` mentions and no hashtags.
+- **Messages a result can send that the history cannot show**: location,
+  live location, venue, contact, game, invoice (`convert.go` handles photo,
+  web page, to-do, poll, document, story). The chat list names a location
+  and a contact (`tgstore/store.go`, `mediaKey`), but the history draws
+  nothing of them: an inline bot that sends a venue makes a message our
+  client shows as empty or as its caption.
+- **Send options**: no silent sending, no scheduling, no "send as" in the
+  composer (`ARE_WE_TDESKTOP_YET.md`, section 4).
+- **The outbox keeps requests across restarts** (`tgstore/outbox.go`): an
+  inline result retried later than the answer's life fails with
+  `INLINE_RESULT_EXPIRED` and must not be retried for ever.
+- **Mini Apps**: `messages.requestSimpleWebView` exists
+  (`tgstore/webapp.go`), but neither `from_switch_webview` nor the events
+  `web_app_switch_inline_query` / `web_app_send_prepared_message` are
+  handled (`pkg/miniapp`, `internal/messenger/miniapps`).
+- **No `messages.startBot` with a parameter** (`?start=` of links is parsed
+  but not passed, `ARE_WE_TDESKTOP_YET.md`, section 9).
+
+## 4. Design
+
+Follow tdesktop wherever the clients agree or the question is open; take
+from the others where tdesktop does less, and say so. Where the
+maintainer decided otherwise, section 5 says so, and the design below
+follows it.
+
+### 4.1 Model (`internal/messenger/model/inline.go`)
+
+- `InlineBot`: the bot's id, username, placeholder. Its `bot_inline_geo`
+  is not kept: the client never sends a location (section 5).
+- `InlineQuery`: chat (and topic), bot, query text, offset.
+- `InlineAnswer`: `QueryID`, `Gallery`, `Next`, `Switch` (text, and either a
+  start parameter or a Mini App URL), `Results`, the time it may be reused
+  until.
+- `InlineResult`: `ID`, `Kind` (the types of 1.3), `Title`, `Description`,
+  `URL`, a thumbnail and content as `MessageMedia` (web or Telegram's, the way
+  `pickerWebItem` and `pickerItems` make them), and `Message`: the
+  `model.Message` it sends, built from `send_message` (text and entities,
+  media, location, venue, contact, keyboard) — the local copy, and what the
+  row's own drawing reads for a location's map or a contact's name.
+- `InlineChoice{Bot, QueryID, ResultID, HideVia}`: what
+  `OutgoingMessage` carries to send a result. `PickerItem`'s `QueryID` and
+  `ResultID` become this, so the GIF search sends through the same path
+  (with `HideVia`).
+- A source interface the UI asks, as the others in `model`:
+  `InlineBotSource` with `InlineBot(ctx, chat, username)` and
+  `InlineResults(ctx, InlineQuery)`; `mockstore` implements it.
+
+### 4.2 Store (`internal/messenger/tgstore/inline.go`)
+
+- Resolve: a known peer first, then `contacts.resolveUsername`; keep the
+  bot's placeholder and username in `peerRecord` (the username of users
+  too: "via @bot" needs it).
+- Query: `peer.input()`, or `inputPeerEmpty` for a secret chat and for the
+  config's search bots; `offset` for the next page; never `geo_point`, also
+  for a bot with `bot_inline_geo`, which gets the query as from tdesktop.
+  Results through one converter, which the GIF search uses too.
+- Cache: in memory per account, by bot, chat, query and offset, for
+  `cache_time` (tdesktop keeps none past the session either; Android's disk
+  cache is not worth its rows). A first page is shown from the cache at once
+  and not asked again while it is fresh.
+- Send: `sendInlineBotResult` with `random_id`, reply and topic as now,
+  `clear_draft` (the draft is the `@bot query` text), `hide_via` from the
+  choice; through the outbox, whose local message is `InlineResult.Message`
+  with `ViaBotID`. `INLINE_RESULT_EXPIRED`, `QUERY_ID_EMPTY` and
+  `RESULT_ID_INVALID` fail the message for good, with a message saying to
+  choose the result again, instead of retrying.
+- Offline: no query (`errNotConnected`); the panel says so.
+
+### 4.3 The panel over the field (`internal/messenger/ui/inline_results.go`)
+
+- Parse the field as tdesktop's `ParseInlineBotQuery` does, on every change
+  of the text; nothing while editing a message.
+- After 400 ms without typing, ask (a cached first page at once). A newer
+  query cancels the older one's request; an answer to an older query is
+  dropped.
+- Draw over the composer where `layoutCommands` draws commands, with the
+  same `surface` and radius, up to a height like tdesktop's
+  (`inlineResultsMinHeight` 278, `inlineResultsMaxHeight` 640 px, here in dp
+  and bounded by the window); a list, scrolled, asking the next page near its
+  end.
+- List rows by kind (1.3): thumbnail 64 dp or a first-letter circle, title up
+  to two lines, description, domain of the URL; file and audio rows with
+  their icon; contact with initials; location and venue with a map thumbnail
+  (only if the client can draw one; else a pin icon).
+- Gallery: the rows of tiles of the GIF tab (`gifRowCount`, `gifWidths` in
+  `composer_picker.go`), photos, GIFs and stickers as tiles, other kinds as
+  tiles of their thumbnail; `gallery` unset makes photos, GIFs and stickers
+  rows, as tdesktop does.
+- `switch_pm` / `switch_webview` as a button over the results.
+- The bot's placeholder greyed in the field after `@bot `, until text is
+  typed.
+- A forbidden chat (`SendInline` not allowed) shows the restriction's text in
+  place of the results, as tdesktop's label does.
+- `BOT_RESPONSE_TIMEOUT` and other errors: no results, no toast (all
+  clients).
+- Escape and the composer's cancel clear the query back to `@bot `, then the
+  field (tdesktop's `cancelInlineBot`).
+- A click on a photo, GIF or video result does not send it: it opens the
+  result in the media viewer, with a button that sends it (Android's
+  `openPhotoForSelect`); closing the viewer sends nothing and leaves the
+  panel as it was. Other kinds send on a click, as in every client.
+- Every result, the switch button and the panel itself get names in the
+  semantic tree (`docs/UI_COMPONENTS.md`, "Semantics"); arrows move through
+  the results (in a gallery, through its rows of tiles too), Enter acts on
+  the one chosen as a click does (a photo, GIF or video opens its preview),
+  Escape leaves the panel for the field — more than tdesktop, which has no
+  keyboard there.
+- Right-click on a result: a menu with "Send" (sends at once, the preview's
+  shortcut), "Open" for photos and videos and "Save GIF" for GIFs; silent
+  and scheduled sending once the composer has them.
+
+### 4.4 Messages and buttons
+
+- **"via @bot"**: commit `841056a` (svatoshgpt, `origin/neon/vibecode`)
+  is taken into this branch as it is — a line of its own under the forward
+  header in bubbles and beside unwrapped media — with `rendererRevision`
+  bumped (both values, to ones not used before). What it leaves for later
+  work: the username of a bot that is a user is not in `peerRecord`
+  (`Username` is kept for channels and supergroups), so it falls back to
+  the name; a click on it, which tdesktop has (`@bot ` into the field); the
+  forward header's "via" (`lng_forwarded_via`).
+- **Location, venue, contact** in the history, as part of this work: a
+  minimal message of each (a pin with coordinates or the address and a link
+  to a map site; a contact's name and phone with "open chat" when Telegram
+  knows the user), for the messages of these kinds that arrive, whoever sent
+  them. A live location is drawn as a location; its updates are out of
+  scope.
+- **Location and venue results** (the bot's coordinates, not the user's)
+  are allowed (section 5, decision 1) and, with contact results, are sent
+  once the history draws their messages (stage 2).
+- **Game and invoice** results: shown in the panel but disabled with a
+  tooltip, like the disabled actions of messages, until games and payments
+  come (`ARE_WE_TDESKTOP_YET.md`, section 9).
+- **Widget** results: as article rows; sendable once HTML widgets are in
+  `main`.
+- **The switch-inline button** (`inlineButtonTypeSwitchInline`): kind
+  `"switch_inline"` in `inlineButton`, with `same_peer`, the query and the
+  peer types. A chat picker for it is the forward picker
+  (`ui/forward_picker.go`) filtered by the peer types and the `SendInline`
+  right; "Sorry, no way to write here" (`lng_inline_switch_cant`) where the
+  right is missing.
+- **`switch_pm`**: `messages.startBot` with the parameter (new in
+  `tgstore/bot.go`), the return chat kept per bot for the session (WebK keeps
+  it an hour), used by the bot's switch-inline button.
+- **`switch_webview`**: `RequestWebView` with `from_switch_webview`; the
+  bridge's `web_app_switch_inline_query` puts the query into the field (the
+  current chat, or a picker by `chat_types`).
+
+### 4.5 Recent inline bots
+
+Decided: Telegram's rating (`contacts.getTopPeers bots_inline`), as
+Android, iOS and WebK — not tdesktop's local ten. Cached in `historycache`
+with the other top peers, raised locally after a send as Android's
+`increaseInlineRating` does, shown when the field holds a lone `@` at its
+start (and filtered by the letters after it), with "remove"
+(`contacts.resetTopPeerRating`). The client has no `@` autocomplete yet,
+where tdesktop lists them; this list can come before `@` mentions in
+general, and becomes their first rows when they come.
+
+### 4.6 Demo and render tests
+
+- `mockstore`: two or three inline bots, one answering with every kind of
+  1.3 in a list (with pages), one in a gallery, one with a `switch_pm`
+  button, one that is "restricted" in a group of the demo; a landmark for
+  `-demo-open`.
+- A render test of the panel, `INLINE_PNG_DIR`: list, gallery, switch button,
+  restricted, loading, empty, with the pointer over a row and a tile (the
+  hover rule of AGENTS.md, "Tests"), light and dark; added to
+  `cmd/render-all` and to AGENTS.md's list.
+- Semantics of the panel in `SEMANTICS_DIR`.
+
+### 4.7 Strings
+
+Keys of `internal/messenger/localization` mapped in
+`telegram_keys.strings` (`docs/LOCALIZATION.md`):
+
+| Key | tdesktop |
+|---|---|
+| `inline.via` | `lng_inline_bot_via` ("via {inline_bot}") |
+| `inline.forwarded_via` | `lng_forwarded_via` |
+| `inline.no_results` | `lng_inline_bot_no_results` |
+| `inline.switch_choose` | `lng_inline_switch_choose` |
+| `inline.switch_cant` | `lng_inline_switch_cant` |
+| `inline.restricted`, `…_until`, `…_all` | `lng_restricted_send_inline`, `…_until`, `…_all` |
+| `inline.expired` | — (our own: the result is too old, choose it again) |
+
+## 5. Decisions
+
+The maintainer's answers to the questions of the research, December 2026.
+
+1. **The user's location is never sent: a deliberate refusal.** Nothing
+   that sends the user's location is implemented — no `geo_point` in
+   `getInlineBotResults` for `bot_inline_geo` bots (as tdesktop and WebK),
+   no prompt, no location source of the system. Recorded as deliberate in
+   `ARE_WE_TDESKTOP_YET.md`, section 9. What a bot gives the user is not
+   covered: results of kind `geo` and `venue` send the bot's coordinates,
+   not the user's, and are sent like any other result (4.4). The refusal is
+   of what goes from the user to the bot.
+2. **Photo, GIF and video results are previewed before they are sent**, as
+   on Android: a click opens the media viewer with a send button (4.3);
+   other kinds send at once.
+3. **Recent inline bots come from Telegram's rating**,
+   `contacts.getTopPeers bots_inline` (4.5).
+4. **Location, venue and contact messages are drawn in the history** as
+   part of this work (4.4, stage 2).
+5. **The panel works from the keyboard**: arrows, Enter, Escape (4.3).
+6. **"via @bot" is commit `841056a`** of `neon/vibecode`, taken into this
+   branch, with `rendererRevision` bumped (4.4, stage 1).
+
+## 6. Stages
+
+Each stage ends in something that works on its own, with its tests and
+renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
+`TECH_DEBT.md` are updated with each.
+
+1. **One path for inline results.** `841056a` taken into the branch with
+   `rendererRevision` bumped; the model of 4.1, the store's converter and
+   send of 4.2 (cache, expired answers, `hide_via`, never `geo_point`), the
+   GIF search moved onto them, sending GIFs with `hide_via`. Done when the
+   GIF tab works as before, a GIF it sends has no "via", and a message sent
+   via a bot from another client shows "via @bot".
+2. **Location, venue and contact in the history** (4.4). Done when messages
+   of these kinds, sent from another client, show in the history and the
+   chat list, with their renders looked at.
+3. **The panel, list mode.** Parsing and resolving, the delay, the panel
+   with rows of every kind, pages, placeholder, cancel, restriction, the
+   keyboard, sending with the local message, the preview of photo, GIF and
+   video results; demo bots; the render test. Done when `@demo_bot q` in the
+   demo lists results of every kind, previews the media ones, sends the
+   rest, and the renders are looked at.
+4. **Gallery mode** and the right-click menu (send, open, save GIF), the
+   keyboard through the tiles.
+5. **Switch buttons.** `switch_pm` (with `messages.startBot` and the return
+   chat), the switch-inline button of messages with its chat picker,
+   `switch_webview` and the Mini App events (`web_app_switch_inline_query`,
+   then `web_app_send_prepared_message` with its preview).
+6. **Recent inline bots** from Telegram's rating (4.5).
+
+Later, with the features they need: silent and scheduled sending of results
+(with the composer's), game and invoice results (with games and payments),
+widget results (with HTML widgets). Never: the user's location for
+`bot_inline_geo` bots (decision 1).
+
+## 7. Out of scope
+
+- Live location updates and the map of a live location.
+- Editing inline messages (`editInlineBotMessage` is the bot's).
+- Quick reply shortcuts (`quick_reply_shortcut`) and business bots.
+- Inline queries in stories' replies (`media_stories_reply.cpp`).

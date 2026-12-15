@@ -1029,6 +1029,15 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   (`tgstore/convert.go:inlineButton`); у tdesktop —
   `inline_bots/inline_results_widget.cpp`. Inline-вызовы у нас ходят только
   внутри клиента: GIF-поиск и поиск пользователя по ID (ниже).
+  Исследование и план переноса (протокол, различия официальных клиентов,
+  этапы) — [INLINE_BOTS.md](INLINE_BOTS.md). Там же найдено: GIF-поиск
+  шлёт результат без `hide_via`, и у отправленных GIF видно «via @gif»
+  (tdesktop его прячет).
+- ➖ **Геолокация пользователя для inline-ботов** — намеренно не
+  отправляется: ни `geo_point` для ботов с `bot_inline_geo`, ни запроса
+  разрешения, ни источника местоположения системы (как у tdesktop и
+  WebK; Android и iOS спрашивают и отправляют). Решение мейнтейнера —
+  [INLINE_BOTS.md](INLINE_BOTS.md), раздел 5.
 - ✅ **Mini Apps: запуск** — ➖ подход. Кнопки `WebView`/`SimpleWebView` под
   сообщением, в клавиатуре и меню-кнопка просят ссылку
   `messages.requestWebView`/`requestSimpleWebView` (платформа `tdesktop`,
