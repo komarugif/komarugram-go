@@ -43,6 +43,9 @@ type peerRecord struct {
 	// Username is a user's, or a public channel's or supergroup's, for
 	// links and "via @bot".
 	Username string `json:",omitempty"`
+	// Color is the color of the peer's name and quotes it chose, nil for
+	// none (model.PeerColor; its Index -1 when it chose a pattern only).
+	Color *model.PeerColor `json:",omitempty"`
 	// InlinePlaceholder is a bot's of inline mode, empty for any other:
 	// what the field shows greyed after `@bot `.
 	InlinePlaceholder string `json:",omitempty"`
@@ -542,6 +545,11 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				s.setPresence(u.ID, u.Status)
 			}
 			p := c.peers[key]
+			if color, ok := u.GetColor(); ok {
+				p.Color = colorOf(color)
+			} else if !u.Min {
+				p.Color = nil
+			}
 			if u.Contact || u.MutualContact {
 				p.NonContact = false
 			}
@@ -584,6 +592,11 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				c.peers[key] = p
 			}
 			p := c.peers[key]
+			if color, ok := ch.GetColor(); ok {
+				p.Color = colorOf(color)
+			} else if !ch.Min {
+				p.Color = nil
+			}
 			p.rememberChannelMetadata(ch)
 			if !ch.Min && !ch.StoriesHiddenMin {
 				p.StoriesHidden = ch.StoriesHidden
