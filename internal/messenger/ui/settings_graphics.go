@@ -590,6 +590,9 @@ func (v *graphicsView) chooseAdapter(a preferences.D3D11Adapter) {
 // layoutInfo draws the card of what windows are drawn with.
 func (v *graphicsView) layoutInfo(gtx layout.Context, l localization.Catalog, height *heightTransition) layout.Dimensions {
 	info := v.info()
+	if info.API == "Metal" && info.Driver == "" {
+		info.Driver = l.T("graphics.apple_driver")
+	}
 	value := func(s string) string {
 		if s == "" {
 			return l.T("graphics.unknown")

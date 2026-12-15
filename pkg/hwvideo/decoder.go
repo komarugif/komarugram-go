@@ -10,7 +10,7 @@
 // anything reaches a driver: what is not plainly a progressive 4:2:0 stream
 // of 8 bits is refused with ErrUnsupported, and left to the software
 // decoder. Under it is the device of a system (device, session): Direct3D
-// 11 on Windows; Vulkan Video on Linux is to come.
+// 11 on Windows, Vulkan Video on Linux, VideoToolbox on macOS.
 //
 // The window never decodes here itself: it starts the client's own binary
 // again as a helper (Client, Serve), sends it the samples and gets small

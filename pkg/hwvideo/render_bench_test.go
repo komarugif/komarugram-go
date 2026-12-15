@@ -4,6 +4,7 @@ package hwvideo
 
 import (
 	"context"
+	"errors"
 	"image"
 	"testing"
 
@@ -71,6 +72,53 @@ func BenchmarkTileCPU(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			copy(dst.Pix, out)
+		}
+	})
+}
+
+// BenchmarkTileDevice measures both paths from the same decoded surface,
+// including the wait for the GPU and readback, without decoding or IPC.
+func BenchmarkTileDevice(b *testing.B) {
+	dev, err := newDevice()
+	if errors.Is(err, ErrUnsupported) {
+		b.Skip(err)
+	}
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer dev.close()
+	file := testFile(b)
+	d, err := newDecoder(dev, file.Config)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer d.Close()
+	for i := 0; !d.Receive(); i++ {
+		sample, err := file.Sample(i, nil)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := d.Send(sample); err != nil {
+			b.Fatal(err)
+		}
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, 160, 284))
+	scaler := resample.VideoScaler{Colors: resample.Colors{Matrix: resample.BT709, Limited: true}}
+	plan := scaler.Plan(d.Size().X, d.Size().Y, dst.Rect.Dx(), dst.Rect.Dy())
+	b.Run("cpu", func(b *testing.B) {
+		var picture image.YCbCr
+		for b.Loop() {
+			if err := d.Read(&picture); err != nil {
+				b.Fatal(err)
+			}
+			scaler.ResizeInto(dst, &picture, nil)
+		}
+	})
+	b.Run("gpu", func(b *testing.B) {
+		for b.Loop() {
+			if err := d.Render(plan, dst); err != nil {
+				b.Fatal(err)
+			}
 		}
 	})
 }

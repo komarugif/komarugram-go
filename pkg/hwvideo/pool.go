@@ -65,6 +65,11 @@ type pooledSession struct {
 }
 
 func (d *pooledDevice) open(sps *SPS, surfaces int) (session, error) {
+	// VideoToolbox holds a hardware decoder and its pixel buffers until
+	// closed. A new stream needs a fresh decoder even at the same size.
+	if _, ok := d.device.(interface{ streamSpecificSessions() }); ok {
+		return d.device.open(sps, surfaces)
+	}
 	want := shapeOf(sps, surfaces)
 	d.mu.Lock()
 	expired := d.expire()

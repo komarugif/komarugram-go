@@ -126,12 +126,13 @@ func TestDecodesAsFFmpeg(t *testing.T) {
 
 // TestRendersAsCPU decodes videos on the GPU and scales their pictures
 // there to the sizes of tiles, as the helper does, and compares them with
-// the same pictures read back whole and scaled on the CPU. Vulkan runs the
-// CPU's filters (shaders/scale.comp), and differs by rounding alone;
+// the same pictures read back whole and scaled on the CPU. Vulkan and Metal run the
+// CPU's filters (shaders/scale.comp and scale.metal), and differ by rounding alone;
 // Direct3D 11's video processor filters as its driver does, and is held
 // to the mean difference. It needs a GPU that decodes H.264; the videos
 // are those of TestDecodesAsFFmpeg.
 func TestRendersAsCPU(t *testing.T) {
+	testenv.Integration(t, "decodes and scales video on the GPU")
 	dev, err := newDevice()
 	if errors.Is(err, ErrUnsupported) {
 		t.Skip(err)

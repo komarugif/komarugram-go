@@ -5,7 +5,7 @@ built and checked (2026-11-14, see "What is built"); Linux, on Vulkan
 Video, is written and not yet built nor run. The sections after "What
 is built" are the proposal it started from.
 
-## What is built (2026-11-14)
+## What is built (updated 2026-12-15)
 
 `pkg/hwvideo`, off by default: the settings' section of hardware
 acceleration has the choice, "Saved GIFs" (`preferences.Graphics.
@@ -38,6 +38,14 @@ HardwareGIFs`), shown where the system has a decoder to try.
   as Gio's backend does: `ID3D11VideoDecoder` of
   `D3D11_DECODER_PROFILE_H264_VLD_NOFGT`, the slices sent as they are
   (`ConfigBitstreamRaw` 2), NV12 read back through a staging texture.
+- **macOS** (cgo, Metal enabled): the helper requires a hardware H.264
+  decoder through VideoToolbox (`videotoolbox_darwin.go`, `hwvt_darwin.m`).
+  It builds a Core Media format from the active SPS and PPS and submits
+  all slices of a picture together. Synchronous decoding without temporal
+  processing leaves display order to Go. VideoToolbox manages its own
+  references. Each stream releases its session and retained NV12 pixel
+  buffers on close, since pooling by size cannot reset those references.
+  Unsupported formats and unavailable hardware take the software path.
 - **In the list**: `chatmedia.Manager.SetHardware`; `GIFRow` leaves the
   row to the GPU, each tile a stream of the helper (`playGIFHardware`),
   played by the loop that plays the sandbox's (`playVideoFrames`). A GIF
@@ -73,6 +81,13 @@ Not checked: Intel and NVIDIA, Windows 7 and 8, a laptop with two GPUs
 a window with an account (the tests play it through `chatmedia`,
 `TestSavedGIFPlaysOnGPU`), and the processor time of the whole against
 FFmpeg's row.
+
+**macOS checks** (2026-12-15, Apple A18 Pro): `TestDecodesAsFFmpeg`
+matched all 1,191 pictures of `assets/video.mp4` and three x264 clips
+(Baseline, Main, cropped 636×358 with five slices). `TestRendersAsCPU`
+compared 484 scaled pictures with a maximum difference of one per
+channel. The built helper ran twelve streams at once, twice, rendering
+60 pictures per stream to 72×128. Intel Macs were not tested.
 
 **Linux, Vulkan Video** (`vulkan_linux.go`, `hwvk_linux.c`, written
 2026-11-14 on Windows, where it could not be compiled):
@@ -160,6 +175,15 @@ tells the first such stream in its log, with the reason.
   the filter after is Catmull-Rom or linear, the conversion's factors),
   so the GPU does not decide it again. A change to `ResizeInto`'s path
   for opaque 4:2:0 is a change to the shader.
+- **Metal** (`hwvt_darwin.m`, `shaders/scale.metal`): Core Video exposes
+  the two NV12 planes as Metal textures. The helper compiles the embedded
+  shader once per device, shares the command queue and scratch buffers,
+  and reads back only the finished tile. At native size the conversion
+  runs in one pass. Otherwise one pass averages blocks and the second
+  filters and converts them. If Metal fails, the helper reads the planes
+  for CPU scaling. On an Apple A18 Pro, `BenchmarkTileDevice` measured
+  0.26 ms with Metal and 0.78 ms with the CPU for 720×1280 to 160×284,
+  including readback and excluding decoding and IPC.
 - **Vulkan** (`hwvk_linux.c`, `shaders/scale.comp`): a compute shader of
   three steps in one submission on a queue that computes (the one that
   copies if it does, else any): the decoded picture's layer is copied
