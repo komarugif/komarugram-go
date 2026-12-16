@@ -109,8 +109,11 @@ channel. The built helper ran twelve streams at once, twice, rendering
 - `VK_KHR_video_decode_h264`, the session's profile High (it decodes
   Main and Constrained Baseline too), progressive, 4:2:0 of 8 bits. The
   pictures are the layers of one NV12 image that are both the output and
-  the references (`DPB_AND_OUTPUT_COINCIDE`; a device that decodes only
-  into pictures apart from its references is refused). Each picture is
+  the references (`DPB_AND_OUTPUT_COINCIDE`). A device that decodes only
+  into pictures apart from its references (`DPB_AND_OUTPUT_DISTINCT`, as
+  AMD's RADV) keeps the references in an image of their own, and decodes
+  each picture into the output image, twice the memory of a session;
+  the one that coincides is taken where a device has both. Each picture is
   read back with a copy into a host buffer, on the decode queue if it
   copies, else on a graphics or compute one, the image shared by both.
 - The StdVideo structures are filled in C from plain ones: cgo does not
