@@ -242,8 +242,9 @@ type graphicsView struct {
 	adaptersErr   error
 
 	api *radio.Radios[string]
-	// gifs chooses what decodes the saved GIFs, "" for software and
-	// "hardware"; hardware tells whether the choice is there, and
+	// gifs chooses what decodes the lists of GIFs, GIFDecoderSoftware or
+	// GIFDecoderHardware, showing Auto as the second; hardware tells
+	// whether the choice is there, and
 	// hardwareFailed why the graphics card decodes none, both replaced in
 	// tests.
 	gifs           *radio.Radios[string]
@@ -369,15 +370,15 @@ func (v *graphicsView) Layout(gtx layout.Context, l localization.Catalog, height
 	}
 	if v.get != nil && v.hardware != nil && v.hardware() {
 		g := v.get()
-		value := ""
-		if g.HardwareGIFs {
-			value = "hardware"
+		value := preferences.GIFDecoderSoftware
+		if g.HardwareGIFs() {
+			value = preferences.GIFDecoderHardware
 		}
 		if v.gifs == nil {
-			v.gifs = radio.NewRadios([]string{"", "hardware"}, value, func(chosen string) {
+			v.gifs = radio.NewRadios([]string{preferences.GIFDecoderSoftware, preferences.GIFDecoderHardware}, value, func(chosen string) {
 				g := v.get()
-				g.HardwareGIFs = chosen == "hardware"
-				if g.HardwareGIFs {
+				g.GIFDecoder = chosen
+				if g.HardwareGIFs() {
 					// A choice tries the graphics card again.
 					resetHardwareVideo()
 				}
@@ -389,14 +390,14 @@ func (v *graphicsView) Layout(gtx layout.Context, l localization.Catalog, height
 		}
 		v.gifs.Update(gtx)
 		hint := l.T("graphics.gifs_hint")
-		if g.HardwareGIFs && v.hardwareFailed != nil && v.hardwareFailed() != nil {
+		if g.HardwareGIFs() && v.hardwareFailed != nil && v.hardwareFailed() != nil {
 			hint = l.T("graphics.gifs_failed")
 		}
 		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return settingsChoiceCard(gtx, height("graphics-gifs"), l.T("graphics.gifs"), hint, func(gtx layout.Context) layout.Dimensions {
 				return v.gifs.Layout(gtx, radio.LeadingKind, map[string]string{
-					"":         l.T("graphics.gifs_software"),
-					"hardware": l.T("graphics.gifs_hardware"),
+					preferences.GIFDecoderSoftware: l.T("graphics.gifs_software"),
+					preferences.GIFDecoderHardware: l.T("graphics.gifs_hardware"),
 				})
 			})
 		}))
@@ -432,12 +433,12 @@ func init() {
 	})
 }
 
-// hardwareVideoFor is the client that decodes the saved GIFs on the
-// graphics card, nil where the setting is off or the system has no
-// decoder.
+// hardwareVideoFor is the client that decodes the lists of GIFs on the
+// graphics card, nil where software decoding is chosen, or set for windows
+// drawn by a software rasterizer, or the system has no decoder.
 // It is called on every frame.
 func hardwareVideoFor(g preferences.Graphics) *hwvideo.Client {
-	if !g.HardwareGIFs || !hwvideo.Available() {
+	if !g.HardwareGIFs() || !hwvideo.Available() {
 		return nil
 	}
 	gpu := windowGPU(g)

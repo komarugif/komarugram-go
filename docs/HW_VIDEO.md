@@ -7,10 +7,15 @@ is built" are the proposal it started from.
 
 ## What is built (updated 2026-12-15)
 
-`pkg/hwvideo`, off by default: the settings' section of hardware
-acceleration has the choice, "Sections with lists of GIFs"
-(`preferences.Graphics.HardwareGIFs`), shown where the system has a
-decoder to try. It holds for both lists of many GIFs: the picker's saved
+`pkg/hwvideo`, on by default where the system has a decoder to try: the
+settings' section of hardware acceleration has the choice, "Sections with
+lists of GIFs" (`preferences.Graphics.GIFDecoder`). Left to its default,
+it is the graphics card, unless windows are drawn by a software rasterizer
+(llvmpipe, WARP: a virtual machine), whose graphics card decodes no video:
+there the first frame sets it to software (`DefaultGIFsSoftware`), as it
+turns motion off and sends videos to the external player. A choice of the
+user's stays. Settings of before kept the choice as `hardware_gifs`, on
+for the graphics card; it is read as `GIFDecoder` "hardware". It holds for both lists of many GIFs: the picker's saved
 GIFs and a profile's section of GIFs, which can be on the screen at once.
 
 - **The part every system shares**, in Go: the parser of the H.264

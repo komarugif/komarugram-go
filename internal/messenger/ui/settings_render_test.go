@@ -422,7 +422,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 		show, size.Y = settingsPower, 2140
 		must(prefs.SetPauseInactive(true))
 	case "graphics", "graphics-discrete", "graphics-auto":
-		show, size.Y = settingsGraphics, 1100
+		show, size.Y = settingsGraphics, 1340
 	case "graphics-d3d11":
 		show, size.Y = settingsGraphics, 900
 	case "about":

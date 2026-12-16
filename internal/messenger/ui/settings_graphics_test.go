@@ -502,7 +502,7 @@ func TestHardwareVideoFollowsWindowGPU(t *testing.T) {
 	}()
 	intel := preferences.VulkanDevice{Driver: "intel_icd.x86_64.json", VendorID: 0x8086, DeviceID: 0x4626}
 	nvidia := preferences.VulkanDevice{Driver: "nvidia_icd.json", VendorID: 0x10de, DeviceID: 0x25a5}
-	g := preferences.Graphics{HardwareGIFs: true, Vulkan: intel}
+	g := preferences.Graphics{Vulkan: intel}
 	first := hardwareVideoFor(g)
 	if first == nil || hardwareVideoFor(g) != first {
 		t.Fatal("the client not kept for the same GPU")
@@ -515,7 +515,7 @@ func TestHardwareVideoFollowsWindowGPU(t *testing.T) {
 	if hardwareVideoGPU.vendorID != 0x10de {
 		t.Fatalf("made for %+v", hardwareVideoGPU)
 	}
-	g.HardwareGIFs = false
+	g.GIFDecoder = preferences.GIFDecoderSoftware
 	if hardwareVideoFor(g) != nil {
 		t.Fatal("a client with the setting off")
 	}

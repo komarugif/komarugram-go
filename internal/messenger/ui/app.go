@@ -1767,6 +1767,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		if err := a.preferences.DefaultVideoExternal(); err != nil {
 			log.Printf("save settings: %v", err)
 		}
+		// Its graphics card, if it shows one, decodes no video: the GIFs
+		// are not tried on it.
+		if err := a.preferences.DefaultGIFsSoftware(); err != nil {
+			log.Printf("save settings: %v", err)
+		}
 	}
 	if a.window.OwnBlur() && a.preferences.Global().WindowTransparency > 0 {
 		// The window blurs by itself: the blurred wallpaper is under the

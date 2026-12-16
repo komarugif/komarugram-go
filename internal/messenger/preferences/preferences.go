@@ -1148,6 +1148,9 @@ func validate(g Global) error {
 	if g.VideoPlayer != "" && g.VideoPlayer != "internal" && g.VideoPlayer != "external" {
 		return errors.New("invalid video player")
 	}
+	if d := g.Graphics.GIFDecoder; d != GIFDecoderAuto && d != GIFDecoderHardware && d != GIFDecoderSoftware {
+		return errors.New("invalid GIF decoder")
+	}
 	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium {
 		return errors.New("invalid external player")
 	}
@@ -1351,6 +1354,18 @@ func (s *Store) DefaultVideoExternal() error {
 	})
 }
 
+// DefaultGIFsSoftware leaves the GIFs of the lists of them to the software
+// decoders unless their decoder was chosen: for windows drawn by a software
+// rasterizer, as in a virtual machine, whose graphics card, if it shows
+// one, decodes no video, and trying it only costs the helper's start.
+func (s *Store) DefaultGIFsSoftware() error {
+	return s.change(func(g *Global) {
+		if g.Graphics.GIFDecoder == GIFDecoderAuto {
+			g.Graphics.GIFDecoder = GIFDecoderSoftware
+		}
+	})
+}
+
 // SetPauseInactive switches whether media animations stop while the window
 // is not active.
 func (s *Store) SetPauseInactive(on bool) error {
@@ -1383,14 +1398,47 @@ type Graphics struct {
 	// with OpenGL at once instead of loading every driver to fail again.
 	// A choice made in the settings tries Vulkan again.
 	VulkanFailed bool `json:"vulkan_failed,omitempty"`
-	// HardwareGIFs decodes the GIFs of the lists of them, the saved ones
-	// and a profile's section of GIFs, with the video decoder of the
-	// graphics card, in a process of its own (docs/HW_VIDEO.md), where
-	// there is one.
-	HardwareGIFs bool `json:"hardware_gifs,omitempty"`
+	// GIFDecoder is what decodes the GIFs of the lists of them, the saved
+	// ones and a profile's section of GIFs: GIFDecoderAuto and
+	// GIFDecoderHardware the video decoder of the graphics card, in a
+	// process of its own (docs/HW_VIDEO.md), where there is one;
+	// GIFDecoderSoftware FFmpeg or the sandbox, as every other GIF.
+	GIFDecoder string `json:"gif_decoder,omitempty"`
 	// D3D11 is the adapter chosen to draw with by Direct3D 11, on Windows;
 	// the zero value is the system's default.
 	D3D11 D3D11Adapter `json:"d3d11,omitzero"`
+}
+
+// The decoders of Graphics.GIFDecoder. Auto is the graphics card's, as
+// Hardware, until windows are found drawn by a software rasterizer, which
+// makes it Software (DefaultGIFsSoftware); Hardware and Software are the
+// user's choice.
+const (
+	GIFDecoderAuto     = ""
+	GIFDecoderHardware = "hardware"
+	GIFDecoderSoftware = "software"
+)
+
+// HardwareGIFs reports whether the GIFs of the lists of them are to be
+// decoded on the graphics card, where the system has a decoder.
+func (g Graphics) HardwareGIFs() bool { return g.GIFDecoder != GIFDecoderSoftware }
+
+// UnmarshalJSON reads also hardware_gifs, the switch settings before
+// GIFDecoder kept the choice in: on, the graphics card was chosen; off was
+// no choice, the default then.
+func (g *Graphics) UnmarshalJSON(b []byte) error {
+	type plain Graphics
+	v := struct {
+		*plain
+		HardwareGIFs bool `json:"hardware_gifs"`
+	}{plain: (*plain)(g)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.HardwareGIFs && g.GIFDecoder == GIFDecoderAuto {
+		g.GIFDecoder = GIFDecoderHardware
+	}
+	return nil
 }
 
 // D3D11Adapter is a Direct3D 11 adapter, a GPU, by its ids (Gio's
