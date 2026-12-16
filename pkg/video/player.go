@@ -252,10 +252,8 @@ func (p *Player) decode() error {
 	if err != nil {
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
+	run := &ended{cmd: cmd, stderr: &stderr}
+	defer run.end()
 
 	frameSize := p.info.Width * p.info.Height * 4
 	for {
@@ -273,7 +271,7 @@ func (p *Player) decode() error {
 			if p.row != nil {
 				// A row loops for ever: its FFmpeg ended on an error, a
 				// file it could not read.
-				if msg := strings.TrimSpace(stderr.String()); msg != "" {
+				if msg := run.said(); msg != "" {
 					return fmt.Errorf("ffmpeg: %s", msg)
 				}
 				return fmt.Errorf("ffmpeg ended a row: %w", err)
@@ -281,7 +279,7 @@ func (p *Player) decode() error {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				return nil // the stream ended: the caller starts it again
 			}
-			if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			if msg := run.said(); msg != "" {
 				return fmt.Errorf("ffmpeg: %s", msg)
 			}
 			return err
