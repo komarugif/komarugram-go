@@ -9,6 +9,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -49,15 +50,15 @@ var (
 	procSiteFindWindowExW      = siteTestUser32.NewProc("FindWindowExW")
 	procSiteSetProcessDPIAware = siteTestUser32.NewProc("SetProcessDPIAware")
 
-	procSiteGetDC                  = siteTestUser32.NewProc("GetDC")
-	procSiteReleaseDC              = siteTestUser32.NewProc("ReleaseDC")
-	procSiteCreateCompatibleDC     = siteTestGdi32.NewProc("CreateCompatibleDC")
-	procSiteCreateCompatibleBitmap = siteTestGdi32.NewProc("CreateCompatibleBitmap")
-	procSiteSelectObject           = siteTestGdi32.NewProc("SelectObject")
-	procSiteBitBlt                 = siteTestGdi32.NewProc("BitBlt")
-	procSiteGetDIBits              = siteTestGdi32.NewProc("GetDIBits")
-	procSiteDeleteDC               = siteTestGdi32.NewProc("DeleteDC")
-	procSiteDeleteObject           = siteTestGdi32.NewProc("DeleteObject")
+	procSiteGetDC              = siteTestUser32.NewProc("GetDC")
+	procSiteReleaseDC          = siteTestUser32.NewProc("ReleaseDC")
+	procSiteCreateCompatibleDC = siteTestGdi32.NewProc("CreateCompatibleDC")
+	procSiteCreateDIBSection   = siteTestGdi32.NewProc("CreateDIBSection")
+	procSiteSelectObject       = siteTestGdi32.NewProc("SelectObject")
+	procSiteBitBlt             = siteTestGdi32.NewProc("BitBlt")
+	procSiteGdiFlush           = siteTestGdi32.NewProc("GdiFlush")
+	procSiteDeleteDC           = siteTestGdi32.NewProc("DeleteDC")
+	procSiteDeleteObject       = siteTestGdi32.NewProc("DeleteObject")
 )
 
 // siteTestBMI is BITMAPINFOHEADER of a top-down 32-bit image.
@@ -93,9 +94,8 @@ type siteTestContent struct {
 	overlay atomic.Bool
 	// quiet stops the frames: the window presents nothing while it is on.
 	quiet atomic.Bool
-	// frames is how many frames to present: one, for a single frame drawn
-	// over the window, as an overlay appearing does.
-	frames atomic.Int32
+	// drawn counts layouts, including frames requested while quiet.
+	drawn atomic.Uint64
 	// placed is closed once the webview is placed and shown by a frame.
 	placed   sync.Once
 	placedCh chan struct{}
@@ -140,15 +140,8 @@ func (c *siteTestContent) Layout(gtx layout.Context) {
 		}
 		c.placed.Do(func() { close(c.placedCh) })
 	}
-	// A frame follows on the next tick while anything moves in the window:
-	// the application presents only when something does. What asks for
-	// frames by number gets that many and no more.
-	switch {
-	case c.frames.Load() > 0:
-		if c.frames.Add(-1) >= 0 {
-			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
-		}
-	case !c.quiet.Load():
+	c.drawn.Add(1)
+	if !c.quiet.Load() {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(30 * time.Millisecond)})
 	}
 }
@@ -179,22 +172,49 @@ func (tContext) Done() <-chan struct{}                   { return nil }
 func (tContext) Err() error                              { return nil }
 func (tContext) Value(any) any                           { return nil }
 
-// siteCountOnScreen counts the pixels of the screen rectangle that are the
-// given color, within a small tolerance.
-func siteCountOnScreen(x, y, w, h int32, red, green, blue byte) int {
-	screen, _, _ := procSiteGetDC.Call(0)
+// Read the screen into a DIB directly. A failed GDI call is a capture
+// error and must never be interpreted as a hidden page.
+func siteScreenPixels(t *testing.T, x, y, w, h int32) []byte {
+	t.Helper()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	screen, _, err := procSiteGetDC.Call(0)
+	if screen == 0 {
+		t.Fatalf("GetDC: %v", err)
+	}
 	defer procSiteReleaseDC.Call(0, screen)
-	mem, _, _ := procSiteCreateCompatibleDC.Call(screen)
+	mem, _, err := procSiteCreateCompatibleDC.Call(screen)
+	if mem == 0 {
+		t.Fatalf("CreateCompatibleDC: %v", err)
+	}
 	defer procSiteDeleteDC.Call(mem)
-	bmp, _, _ := procSiteCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
-	defer procSiteDeleteObject.Call(bmp)
-	procSiteSelectObject.Call(mem, bmp)
-	procSiteBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), 0x00CC0020)
 	var bmi siteTestBMI
 	bmi.Size = uint32(unsafe.Sizeof(bmi))
 	bmi.Width, bmi.Height, bmi.Planes, bmi.BitCount = w, -h, 1, 32
-	pixels := make([]byte, int(w)*int(h)*4)
-	procSiteGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&bmi)), 0)
+	var bits *byte
+	bmp, _, err := procSiteCreateDIBSection.Call(screen, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 || bits == nil {
+		t.Fatalf("CreateDIBSection: %v", err)
+	}
+	defer procSiteDeleteObject.Call(bmp)
+	previous, _, err := procSiteSelectObject.Call(mem, bmp)
+	if previous == 0 || previous == ^uintptr(0) {
+		t.Fatalf("SelectObject: %v", err)
+	}
+	defer procSiteSelectObject.Call(mem, previous)
+	if ok, _, err := procSiteBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), 0x00CC0020); ok == 0 {
+		t.Fatalf("BitBlt: %v", err)
+	}
+	if ok, _, err := procSiteGdiFlush.Call(); ok == 0 {
+		t.Fatalf("GdiFlush: %v", err)
+	}
+	return append([]byte(nil), unsafe.Slice(bits, int(w)*int(h)*4)...)
+}
+
+// siteCountOnScreen counts the pixels of the screen rectangle that are the
+// given color, within a small tolerance.
+func siteCountOnScreen(t *testing.T, x, y, w, h int32, red, green, blue byte) int {
+	pixels := siteScreenPixels(t, x, y, w, h)
 	n := 0
 	near := func(a, b byte) bool { return a >= b-12 && a <= b+12 }
 	for i := 0; i+3 < len(pixels); i += 4 {
@@ -214,7 +234,7 @@ func siteShowsPage(t *testing.T, hwnd uintptr, red, green, blue byte) bool {
 		t.Fatalf("the webview window has no place: %+v", rect)
 	}
 	w, h := rect.Right-rect.Left, rect.Bottom-rect.Top
-	return siteCountOnScreen(rect.Left, rect.Top, w, h, red, green, blue) >= int(w)*int(h)*9/10
+	return siteCountOnScreen(t, rect.Left, rect.Top, w, h, red, green, blue) >= int(w)*int(h)*9/10
 }
 
 // siteWaitFor waits until what holds is so.
@@ -244,19 +264,7 @@ func siteLogRect(t *testing.T, hwnd uintptr) {
 // sitePatch names the colors a patch of the screen is made of.
 func sitePatch(t *testing.T, x, y, w, h int32) string {
 	t.Helper()
-	screen, _, _ := procSiteGetDC.Call(0)
-	defer procSiteReleaseDC.Call(0, screen)
-	mem, _, _ := procSiteCreateCompatibleDC.Call(screen)
-	defer procSiteDeleteDC.Call(mem)
-	bmp, _, _ := procSiteCreateCompatibleBitmap.Call(screen, uintptr(w), uintptr(h))
-	defer procSiteDeleteObject.Call(bmp)
-	procSiteSelectObject.Call(mem, bmp)
-	procSiteBitBlt.Call(mem, 0, 0, uintptr(w), uintptr(h), screen, uintptr(x), uintptr(y), 0x00CC0020)
-	var bmi siteTestBMI
-	bmi.Size = uint32(unsafe.Sizeof(bmi))
-	bmi.Width, bmi.Height, bmi.Planes, bmi.BitCount = w, -h, 1, 32
-	pixels := make([]byte, int(w)*int(h)*4)
-	procSiteGetDIBits.Call(mem, bmp, 0, uintptr(h), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&bmi)), 0)
+	pixels := siteScreenPixels(t, x, y, w, h)
 	counts := map[int]int{}
 	for i := 0; i+3 < len(pixels); i += 4 {
 		counts[int(pixels[i+2])<<16|int(pixels[i+1])<<8|int(pixels[i])]++
@@ -369,16 +377,9 @@ func openSiteTestWindow(t *testing.T, url string) (*siteTestContent, *Host, func
 // overlay hides it — and it must stay on through the frames the window
 // presents beneath it.
 func TestSiteWebviewRenders(t *testing.T) {
-	// NEWS_SITE_EMBED runs the test against the window's own drawing; it
-	// is not run by default, for it reproduces what the site panel cannot
-	// yet do: the frame the window presents over an idle webview erases
-	// its page from the screen, and Chromium brings it back only while it
-	// composites on its own — the caveat of hosting the webview in a
-	// child window of a window the application presents a frame at a
-	// time. The test is the record of what the panel needs to be hosted
-	// another way, and the check the other way passes.
+	// This test needs an unobstructed desktop and a WebView2 runtime.
 	if os.Getenv("NEWS_SITE_EMBED") == "" {
-		t.Skip("NEWS_SITE_EMBED is not set: the test opens a window and starts the Edge WebView2 runtime, and reproduces the known limitation")
+		t.Skip("NEWS_SITE_EMBED is not set: the test opens a window and starts the Edge WebView2 runtime")
 	}
 	if testing.Short() {
 		t.Skip("the embedded webview is dear: it starts the Edge runtime")
@@ -401,9 +402,11 @@ func TestSiteWebviewRenders(t *testing.T) {
 	// window keeps still after it.
 	content.quiet.Store(true)
 	content.overlay.Store(true)
+	content.window.Invalidate()
+	siteWaitFor(t, "the initial hide", 10*time.Second, func() bool { return !siteShowsPage(t, child, red, green, blue) })
 	time.Sleep(2 * time.Second)
-	content.frames.Store(1)
 	content.overlay.Store(false)
+	content.window.Invalidate()
 	siteWaitFor(t, "the page on screen", 15*time.Second, func() bool {
 		if siteShowsPage(t, child, red, green, blue) {
 			return true
@@ -421,7 +424,9 @@ func TestSiteWebviewRenders(t *testing.T) {
 	// screen, as it was before the frame. The window's own drawing covers
 	// every pixel of it — what is drawn over the webview's place must not
 	// take the screen from it.
-	content.frames.Store(1)
+	before := content.drawn.Load()
+	content.window.Invalidate()
+	siteWaitFor(t, "the extra frame", 5*time.Second, func() bool { return content.drawn.Load() > before })
 	time.Sleep(500 * time.Millisecond)
 	var missing, samples int
 	for i := 0; i < 40; i++ {
@@ -440,18 +445,22 @@ func TestSiteWebviewRenders(t *testing.T) {
 	// back shows it again, with the frames flowing around them.
 	content.quiet.Store(false)
 	content.overlay.Store(true)
+	content.window.Invalidate()
 	siteWaitFor(t, "the page off screen", 10*time.Second, func() bool {
 		return !siteShowsPage(t, child, red, green, blue)
 	})
 	content.overlay.Store(false)
+	content.window.Invalidate()
 	siteWaitFor(t, "the page back on screen", 10*time.Second, func() bool {
 		return siteShowsPage(t, child, red, green, blue)
 	})
 	content.overlay.Store(true)
+	content.window.Invalidate()
 	siteWaitFor(t, "the page off screen again", 10*time.Second, func() bool {
 		return !siteShowsPage(t, child, red, green, blue)
 	})
 	content.overlay.Store(false)
+	content.window.Invalidate()
 	siteWaitFor(t, "the page back on screen again", 10*time.Second, func() bool {
 		return siteShowsPage(t, child, red, green, blue)
 	})
