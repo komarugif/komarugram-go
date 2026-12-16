@@ -1383,9 +1383,10 @@ type Graphics struct {
 	// with OpenGL at once instead of loading every driver to fail again.
 	// A choice made in the settings tries Vulkan again.
 	VulkanFailed bool `json:"vulkan_failed,omitempty"`
-	// HardwareGIFs decodes the GIFs of the list of saved ones with the
-	// video decoder of the graphics card, in a process of its own
-	// (docs/HW_VIDEO.md), where there is one.
+	// HardwareGIFs decodes the GIFs of the lists of them, the saved ones
+	// and a profile's section of GIFs, with the video decoder of the
+	// graphics card, in a process of its own (docs/HW_VIDEO.md), where
+	// there is one.
 	HardwareGIFs bool `json:"hardware_gifs,omitempty"`
 	// D3D11 is the adapter chosen to draw with by Direct3D 11, on Windows;
 	// the zero value is the system's default.

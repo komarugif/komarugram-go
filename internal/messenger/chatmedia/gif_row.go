@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"komarugram/internal/crash"
@@ -29,8 +30,11 @@ const rowFPS = 30
 // (video.NewRowPlayer).
 type gifRow struct {
 	cancel context.CancelFunc
-	// lastSeen is when a frame last showed the row; UI thread only.
-	lastSeen time.Time
+	// seen is when a frame last showed the row, in Unix nanoseconds, and
+	// idle is set once the row stopped itself, unseen for gifIdle
+	// (playRow): a view that draws no frame stops it too.
+	seen atomic.Int64
+	idle atomic.Bool
 	// shown is the picture the window drew last, given back to the player
 	// once another is drawn; UI thread only.
 	shown *image.RGBA
@@ -62,8 +66,8 @@ func rowIDs(msgs []model.Message) string {
 }
 
 // GIFRow is the picture of a row of GIFs, msgs in tiles widths wide and
-// height high side by side, played by one FFmpeg: a list of saved GIFs
-// plays many at once, and one process for each wasted the system's work,
+// height high side by side, played by one FFmpeg: a list of GIFs (the
+// saved ones, a profile's section of them) plays many at once, and one process for each wasted the system's work,
 // and ours, serving each file over HTTP for every loop. A tile's picture is
 // at the sum of the widths before it, covering the tile. It runs on the UI
 // goroutine.
@@ -91,17 +95,23 @@ func (m *Manager) GIFRow(msgs []model.Message, widths []int, height int) (im *im
 	}
 	key := rowKey(msgs, widths, height)
 	r := m.rows[key]
+	if r != nil && r.idle.Load() {
+		// It stopped itself while no frame showed it: it plays anew.
+		m.stopRow(key, r)
+		r = nil
+	}
 	if r == nil {
 		if m.rows == nil {
 			m.rows = map[string]*gifRow{}
 		}
 		ctx, cancel := context.WithCancel(m.ctx)
 		r = &gifRow{cancel: cancel}
+		r.seen.Store(time.Now().UnixNano())
 		m.rows[key] = r
 		m.wg.Add(1)
 		go m.playRow(ctx, r, msgs, widths, height)
 	}
-	r.lastSeen = time.Now()
+	r.seen.Store(time.Now().UnixNano())
 	r.mu.Lock()
 	p, err := r.player, r.err
 	r.mu.Unlock()
@@ -182,6 +192,36 @@ func (m *Manager) playRow(ctx context.Context, r *gifRow, msgs []model.Message, 
 	r.mu.Unlock()
 	p.Start()
 	m.changed()
+	// Unseen for gifIdle, the row stops, as a GIF's own FFmpeg does
+	// (playGIFFrames), whether or not the view draws frames: one that
+	// draws none, as a profile's section of GIFs under the settings, never
+	// reaches trimRows.
+	ticker := time.NewTicker(gifIdle / 4)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if r.unseen() > gifIdle {
+				r.idle.Store(true)
+				r.cancel()
+				// Its files are kept for a row shown again, and let go
+				// once kept long enough, by a frame or, with none, here.
+				time.AfterFunc(rowFilesKeep+time.Second, func() {
+					if m.ctx.Err() == nil {
+						m.trimRowFiles()
+					}
+				})
+				return
+			}
+		}
+	}
+}
+
+// unseen is how long no frame has shown r.
+func (r *gifRow) unseen() time.Duration {
+	return time.Since(time.Unix(0, r.seen.Load()))
 }
 
 // rowFile is the file of a GIF a row plays: a file in memory to hand to
@@ -325,6 +365,32 @@ func rowSource(msg model.Message) image.Point {
 }
 
 // stopRow stops the FFmpeg of row r, of key.
+// GIFRowPosition is how long the row of GIFRow(msgs, widths, height) has
+// played since its FFmpeg started, each of its GIFs looping in it from its
+// start; 0 for a row not playing. A GIF's place in its own loop is this
+// modulo its length. It runs on the UI goroutine.
+func (m *Manager) GIFRowPosition(msgs []model.Message, widths []int, height int) time.Duration {
+	if len(msgs) == 0 || len(msgs) != len(widths) {
+		return 0
+	}
+	for _, msg := range msgs {
+		if msg.Media == nil {
+			return 0
+		}
+	}
+	r := m.rows[rowKey(msgs, widths, height)]
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	p := r.player
+	r.mu.Unlock()
+	if p == nil {
+		return 0
+	}
+	return p.Position()
+}
+
 func (m *Manager) stopRow(key string, r *gifRow) {
 	r.cancel()
 	delete(m.rows, key)
@@ -334,7 +400,7 @@ func (m *Manager) stopRow(key string, r *gifRow) {
 // FFmpeg stops.
 func (m *Manager) trimRows() {
 	for key, r := range m.rows {
-		if time.Since(r.lastSeen) > gifIdle {
+		if r.unseen() > gifIdle {
 			m.stopRow(key, r)
 		}
 	}

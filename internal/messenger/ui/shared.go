@@ -198,6 +198,11 @@ type chatInfo struct {
 	// setColumns keeps it (preferences' SharedColumns); without them, 4.
 	columns    func() int
 	setColumns func(int) error
+
+	// gifCopies counts the section's GIFs by media ID, for the rows of
+	// GIFs to leave those that repeat to the one player they share
+	// (gifRow); laid out with the section, UI thread only.
+	gifCopies map[string]int
 }
 
 func newChatInfo(source model.ConversationStore, images *imageOps, invalidate func()) *chatInfo {
@@ -1354,6 +1359,17 @@ func (p *chatInfo) layoutMedia(gtx layout.Context, l localization.Catalog, anima
 }
 func (p *chatInfo) layoutMediaRows(gtx layout.Context, l localization.Catalog, animate, grid bool) layout.Dimensions {
 	cols := p.gridColumns()
+	if p.section == model.SharedGIFs {
+		if p.gifCopies == nil {
+			p.gifCopies = map[string]int{}
+		}
+		clear(p.gifCopies)
+		for _, m := range p.messages {
+			if m.Media != nil {
+				p.gifCopies[m.Media.ID]++
+			}
+		}
+	}
 	rows := len(p.messages)
 	if grid {
 		rows = (rows + cols - 1) / cols
@@ -1421,17 +1437,25 @@ func (p *chatInfo) layoutMediaRow(gtx layout.Context, l localization.Catalog, an
 	if p.section == model.SharedGIFs {
 		height = min(height, gtx.Dp(240))
 	}
+	widths := make([]int, end-start)
+	for j := range widths {
+		widths[j] = max(1, int(float64(height)*aspects[j]))
+		if p.section != model.SharedGIFs {
+			widths[j] = max(1, usable/cols)
+			if j < usable%cols {
+				widths[j]++
+			}
+		}
+	}
+	var rowTiles []*gifRowTile
+	if p.section == model.SharedGIFs {
+		rowTiles = p.gifRow(gtx, p.messages[start:end], widths, height, animate)
+	}
 	x := 0
 	var tiles [8]sharedTile
 	placed := tiles[:0]
 	for j, m := range p.messages[start:end] {
-		w := max(1, int(float64(height)*aspects[j]))
-		if p.section != model.SharedGIFs {
-			w = max(1, usable/cols)
-			if j < usable%cols {
-				w++
-			}
-		}
+		w := widths[j]
 		r := p.renderer.rows[m.Key.MessageID]
 		if r == nil {
 			r = &messageRow{}
@@ -1445,7 +1469,11 @@ func (p *chatInfo) layoutMediaRow(gtx layout.Context, l localization.Catalog, an
 			}
 			// Videos alone need not say they are.
 			p.renderer.videoTimeOnly = p.section == model.SharedVideos
+			if rowTiles != nil {
+				p.renderer.rowTile = rowTiles[j]
+			}
 			dims := p.renderer.mediaTile(gtx, r, m, image.Pt(w, height), true, l, animate)
+			p.renderer.rowTile = nil
 			p.selectedMark(gtx, m, gtx.Constraints.Max)
 			p.cellInput(gtx, m, gtx.Constraints.Max)
 			return dims
@@ -1455,6 +1483,82 @@ func (p *chatInfo) layoutMediaRow(gtx layout.Context, l localization.Catalog, an
 	}
 	p.placeRow(i, height+gap, placed...)
 	return layout.Dimensions{Size: image.Pt(width, height+gap)}
+}
+
+// gifRow plays the GIFs of a row of the section of GIFs, msgs in tiles
+// widths wide and height high, with one FFmpeg, as the picker plays the
+// saved ones (chatmedia's GIFRow): a profile's GIFs are as many on a
+// screen, and a process for each took the window's time and memory. Where
+// hardware decoding is chosen, each goes to the graphics card instead.
+//
+// Unlike the saved GIFs, a profile's may repeat, and be paused or moved
+// along their bars. A row plays each of its GIFs from its own input, and
+// each row is a process: a GIF that repeats, in its row or in another,
+// plays on its own, all its tiles drawing the one player they share, as
+// before rows. One the user paused or moved plays on its own from there
+// (chatPage.ownGIFs). Those the row cannot play (a spoiler not revealed,
+// one too large to be read whole, autoplay off) play on their own too.
+//
+// It returns the tiles' parts of the row by msgs' indexes, nil for those
+// outside it; nil where no row plays.
+func (p *chatInfo) gifRow(gtx layout.Context, msgs []model.Message, widths []int, height int, animate bool) []*gifRowTile {
+	media := p.renderer.media
+	if media == nil || p.renderer.images == nil {
+		return nil
+	}
+	var gifs []model.Message
+	for _, m := range msgs {
+		if m.Kind == model.MessageGIF && m.Media != nil && m.Media.Whole() {
+			gifs = append(gifs, m)
+		}
+	}
+	// On the graphics card every GIF plays on its own, the repeated ones
+	// one stream for all their tiles: all of the row's go there, whatever
+	// keeps them out of a row of FFmpeg's.
+	if len(gifs) == 0 || media.HardwareGIFs(gifs) {
+		return nil
+	}
+	var in []model.Message
+	var inWidths, at []int
+	for j, m := range msgs {
+		if m.Kind != model.MessageGIF || m.Media == nil || !m.Media.Whole() || m.Media.LocalPreview != nil ||
+			!mediaAutoplays(gtx, m, animate) || media.GIFPaused(m) ||
+			p.gifCopies[m.Media.ID] > 1 || p.renderer.ownGIFs[m.Media.ID] {
+			continue
+		}
+		if r := p.renderer.rows[m.Key.MessageID]; m.MediaSpoiler && (r == nil || !r.mediaRevealed || !r.mediaReveal.started.IsZero()) {
+			continue
+		}
+		in, inWidths, at = append(in, m), append(inWidths, widths[j]), append(at, j)
+	}
+	if len(in) == 0 {
+		return nil
+	}
+	picture, plays := media.GIFRow(in, inWidths, height)
+	if !plays {
+		return nil
+	}
+	played := media.GIFRowPosition(in, inWidths, height)
+	tiles := make([]*gifRowTile, len(msgs))
+	x := 0
+	for i, j := range at {
+		tile := &gifRowTile{picture: picture, x: x}
+		if long := in[i].Media.Duration; long > 0 {
+			tile.position = played % long
+		}
+		tiles[j] = tile
+		x += inWidths[i]
+	}
+	return tiles
+}
+
+// gifRowTile is a tile's part of the picture of its row of GIFs: the row's
+// picture, nil while it loads, where the tile starts in it, and where in
+// its loop the row plays the tile's GIF, for its time and bar.
+type gifRowTile struct {
+	picture  *image.RGBA
+	x        int
+	position time.Duration
 }
 
 // collectionKind is whether the section of kind is one of Telegram's

@@ -8,8 +8,10 @@ is built" are the proposal it started from.
 ## What is built (updated 2026-12-15)
 
 `pkg/hwvideo`, off by default: the settings' section of hardware
-acceleration has the choice, "Saved GIFs" (`preferences.Graphics.
-HardwareGIFs`), shown where the system has a decoder to try.
+acceleration has the choice, "Sections with lists of GIFs"
+(`preferences.Graphics.HardwareGIFs`), shown where the system has a
+decoder to try. It holds for both lists of many GIFs: the picker's saved
+GIFs and a profile's section of GIFs, which can be on the screen at once.
 
 - **The part every system shares**, in Go: the parser of the H.264
   headers (`headers.go`: parameter sets, scaling lists, slice headers to
@@ -46,11 +48,18 @@ HardwareGIFs`), shown where the system has a decoder to try.
   references. Each stream releases its session and retained NV12 pixel
   buffers on close, since pooling by size cannot reset those references.
   Unsupported formats and unavailable hardware take the software path.
-- **In the list**: `chatmedia.Manager.SetHardware`; `GIFRow` leaves the
+- **In the lists**: `chatmedia.Manager.SetHardware`; `GIFRow`, which the
+  picker and the profile's section of GIFs (`chatInfo.gifRow`) both call
+  for each row, leaves the
   row to the GPU, each tile a stream of the helper (`playGIFHardware`),
   played by the loop that plays the sandbox's (`playVideoFrames`). A GIF
   the hardware refuses, or a helper that ended, gives the row back to
-  FFmpeg, or the tile to the sandbox.
+  FFmpeg, or the tile to the sandbox. The profile's section differs from
+  the picker in what it may hold: a GIF that repeats plays on its own, all
+  its tiles drawing one player, rather than once in each row it is in, and
+  one the user paused or moved along its bar plays on its own from there.
+  On the GPU every GIF of the section goes to the helper
+  (`Manager.HardwareGIFs`), those left out of rows too.
 
 What differs from the proposal below, for now:
 

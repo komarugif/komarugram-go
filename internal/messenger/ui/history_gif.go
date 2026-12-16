@@ -100,6 +100,11 @@ func (c *gifControls) update(gtx layout.Context, p *chatPage, m model.Message) (
 			if c.seeking {
 				// A paused one stays paused, on the picture there.
 				p.media.SeekGIF(m, time.Duration(float64(at)*float64(m.Media.Duration)), false)
+				if p.rowTile != nil {
+					// Its row plays it from its start: it plays alone,
+					// from there.
+					p.ownGIF(m)
+				}
 				gtx.Execute(op.InvalidateCmd{})
 			}
 			c.seeking = false
@@ -108,6 +113,18 @@ func (c *gifControls) update(gtx layout.Context, p *chatPage, m model.Message) (
 		}
 	}
 	return open
+}
+
+// ownGIF takes the GIF of m out of the rows of GIFs for good: the user
+// paused it or moved it along its bar, and it plays from there alone.
+func (p *chatPage) ownGIF(m model.Message) {
+	if m.Media == nil {
+		return
+	}
+	if p.ownGIFs == nil {
+		p.ownGIFs = map[string]bool{}
+	}
+	p.ownGIFs[m.Media.ID] = true
 }
 
 // gifBarHeight is how high from the GIF's bottom its bar takes presses.

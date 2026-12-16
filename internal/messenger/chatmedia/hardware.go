@@ -42,7 +42,7 @@ func noPicture(v gifVideo) error {
 // errNoPicture is the error of a video whose decoder gave no picture.
 var errNoPicture = errors.New("the decoder gave no picture")
 
-// SetHardware makes the GIFs of the list of saved ones (GIFRow) decode on
+// SetHardware makes the GIFs of the lists of them (GIFRow) decode on
 // the GPU with client, or, with nil, as every other GIF. It runs on the UI
 // goroutine. New workers capture the setting.
 func (m *Manager) SetHardware(client *hwvideo.Client) {
@@ -54,7 +54,14 @@ func (m *Manager) SetHardware(client *hwvideo.Client) {
 	m.Release()
 }
 
-// hardwareRow reports whether the GIFs of a row of the list of saved ones
+// HardwareGIFs reports whether the GIFs of msgs, a row of a list of them,
+// play one by one, each decoded on the GPU, and marks them to, as GIFRow
+// does for its row: for a list that leaves some of a row's GIFs out of
+// the row it plays (a profile's section of GIFs), to have those decoded
+// as the others are. It runs on the UI goroutine.
+func (m *Manager) HardwareGIFs(msgs []model.Message) bool { return m.hardwareRow(msgs) }
+
+// hardwareRow reports whether the GIFs of a row of a list of GIFs
 // play one by one, each decoded on the GPU, and marks them to. They do
 // unless hardware decoding is off or failed, or failed for one of them:
 // the row then plays as it did without, with one FFmpeg.

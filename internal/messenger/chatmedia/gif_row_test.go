@@ -159,3 +159,56 @@ func TestGIFRowKeepsItsFiles(t *testing.T) {
 		t.Fatalf("%d files of %d bytes kept past their time", kept, bytes)
 	}
 }
+
+// A row no longer shown stops its FFmpeg after gifIdle even when the view
+// draws no frame at all, as a GIF's own FFmpeg stops: a profile's section
+// of GIFs left for the settings draws none, and its rows held their
+// processes, and their memory, until it was opened again.
+func TestGIFRowStopsWithoutFrames(t *testing.T) {
+	testenv.Integration(t, "runs FFmpeg")
+	if runtime.GOOS != "linux" {
+		t.Skip("counts processes in /proc")
+	}
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("no ffmpeg")
+	}
+	m := NewShared(&fakeSource{data: gifData(t, 24)}, func() {})
+	defer m.Close()
+	m.ConfigureDecoders(false, false, "")
+	msgs := rowGIFs(3)
+	widths := []int{60, 90, 45}
+	shown := false
+	for until := time.Now().Add(5 * time.Second); !shown && time.Now().Before(until); {
+		m.BeginFrameAt(time.Now())
+		im, _ := m.GIFRow(msgs, widths, 50)
+		m.EndFrame()
+		shown = im != nil
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !shown || len(testenv.ChildPIDs(t, "ffmpeg")) != 1 {
+		t.Fatal("the row did not play")
+	}
+	// No frame from now on.
+	deadline := time.Now().Add(gifIdle + 3*time.Second)
+	for len(testenv.ChildPIDs(t, "ffmpeg")) > 0 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if n := len(testenv.ChildPIDs(t, "ffmpeg")); n != 0 {
+		t.Fatalf("%d FFmpeg processes left with no frame drawn", n)
+	}
+	// Shown again, it plays again.
+	shown = false
+	for until := time.Now().Add(5 * time.Second); !shown && time.Now().Before(until); {
+		m.BeginFrameAt(time.Now())
+		im, ok := m.GIFRow(msgs, widths, 50)
+		m.EndFrame()
+		if !ok {
+			t.Fatal("the row is not played as one")
+		}
+		shown = im != nil
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !shown {
+		t.Fatal("the row did not play again")
+	}
+}
