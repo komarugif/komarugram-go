@@ -845,6 +845,14 @@ func (s *d3dSession) render(surface int, sps *SPS, plan resample.Plan, dst *imag
 		return s.noRender
 	}
 	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	// A video processor can sample too few pixels at a large reduction.
+	// Ask for twice the tile in each direction and average each 2x2 block
+	// during readback. This bounds the intermediate to a quarter of the
+	// source size per axis.
+	halve := w <= maxRender/2 && h <= maxRender/2 && sps.Width()/w >= 8 && sps.Height()/h >= 8
+	if halve {
+		w, h = 2*w, 2*h
+	}
 	if p := s.processor; p == nil || p.width != w || p.height != h {
 		p.release()
 		s.processor = nil
@@ -892,6 +900,24 @@ func (s *d3dSession) render(surface int, sps *SPS, plan resample.Plan, dst *imag
 		return fmt.Errorf("hwvideo: picture mapped with rows of %d bytes", pitch)
 	}
 	src := unsafe.Slice((*byte)(mapped.Data), pitch*(h-1)+w*4)
+	if halve {
+		for y := 0; y < h/2; y++ {
+			row := dst.Pix[y*dst.Stride : y*dst.Stride+w*2]
+			a := src[2*y*pitch : 2*y*pitch+w*4]
+			b := src[(2*y+1)*pitch : (2*y+1)*pitch+w*4]
+			for x := 0; x < len(row); x += 4 {
+				for c := 0; c < 3; c++ {
+					j := 2*x + c
+					row[x+c] = byte((int(a[j]) + int(a[j+4]) + int(b[j]) + int(b[j+4]) + 2) / 4)
+				}
+				if p.bgra {
+					row[x], row[x+2] = row[x+2], row[x]
+				}
+				row[x+3] = 255
+			}
+		}
+		return nil
+	}
 	for y := range h {
 		row := dst.Pix[y*dst.Stride : y*dst.Stride+w*4]
 		copy(row, src[y*pitch:])
