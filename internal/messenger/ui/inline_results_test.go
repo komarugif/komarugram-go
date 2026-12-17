@@ -186,12 +186,12 @@ func TestInlineRoundStripMixed(t *testing.T) {
 	t.Cleanup(v.Destroy)
 	h.p.previewInline = v.openInline
 	c.actInline(h.p, 0, true)
-	if !v.open || v.inline.rounds != nil || v.items[0].Kind != model.MessagePhoto {
+	if !v.open || v.rounds != nil || v.items[0].Kind != model.MessagePhoto {
 		t.Fatal("link thumbnail did not open its poster in the regular viewer")
 	}
 	v.Close()
 	c.chooseInline(h.p, 2)
-	if !v.open || v.inline.rounds == nil {
+	if !v.open || v.rounds == nil {
 		t.Fatal("link cards prevented the strip")
 	}
 	current := v.current
@@ -201,12 +201,12 @@ func TestInlineRoundStripMixed(t *testing.T) {
 	}
 	c.inline.appendPage(page)
 	v.inline.update(v)
-	if v.inline.rounds != nil || v.current != current || v.items[0].Kind != model.MessagePhoto {
+	if v.rounds != nil || v.current != current || v.items[0].Kind != model.MessagePhoto {
 		t.Fatal("mixed page did not restore the regular viewer at the same video message")
 	}
 	v.Close()
 	c.chooseInline(h.p, 2)
-	if !v.open || v.inline.rounds != nil || v.current != current {
+	if !v.open || v.rounds != nil || v.current != current {
 		t.Fatal("mixed media opened a strip")
 	}
 }

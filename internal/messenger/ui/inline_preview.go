@@ -15,7 +15,6 @@ type inlinePreview struct {
 	opened      model.Message
 	loaded      int
 	requestedAt model.MessageID
-	rounds      *inlineRoundStrip
 }
 
 // Link cards can accompany a run of video messages. They keep their
@@ -64,10 +63,10 @@ func (g *inlinePreview) active() bool {
 	return g.composer.chat == b.chat && len(b.rows) > 0 && b.rows[0] == g.first
 }
 
-func (g *inlinePreview) appendResults(items []model.Message) []model.Message {
+func (g *inlinePreview) appendResults(items []model.Message, rounds bool) []model.Message {
 	b := &g.composer.inline
 	for ; g.loaded < len(b.rows); g.loaded++ {
-		if g.rounds != nil && b.rows[g.loaded].result.ContentKind != model.MessageRound {
+		if rounds && b.rows[g.loaded].result.ContentKind != model.MessageRound {
 			continue
 		}
 		if m, ok := b.previewMessage(g.loaded); ok {
@@ -79,10 +78,11 @@ func (g *inlinePreview) appendResults(items []model.Message) []model.Message {
 
 func (v *mediaViewer) openInline(g *inlinePreview) {
 	b := &g.composer.inline
-	if b.rows[g.opened.Key.MessageID-1].result.ContentKind == model.MessageRound && b.roundStrip() {
-		g.rounds = new(inlineRoundStrip)
+	rounds := b.rows[g.opened.Key.MessageID-1].result.ContentKind == model.MessageRound && b.roundStrip()
+	v.openList(b.chat, g.opened, mediaList{gallery: galleryInline, items: g.appendResults(nil, rounds), ended: [2]bool{true, b.next == ""}})
+	if rounds {
+		v.rounds = new(roundStrip)
 	}
-	v.openList(b.chat, g.opened, mediaList{gallery: galleryInline, items: g.appendResults(nil), ended: [2]bool{true, b.next == ""}})
 	v.inline = g
 }
 
@@ -99,13 +99,13 @@ func (g *inlinePreview) update(v *mediaViewer) {
 	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if g.rounds != nil && !b.roundStrip() {
+	if v.rounds != nil && !b.roundStrip() {
 		// A later page mixes media. Restore all previews, including
 		// link posters. Row numbers keep the same item selected.
-		g.rounds, g.loaded, v.items = nil, 0, nil
+		v.rounds, g.loaded, v.items = nil, 0, nil
 		v.center = true
 	}
-	v.items = g.appendResults(v.items)
+	v.items = g.appendResults(v.items, v.rounds != nil)
 	v.ended[1] = b.next == ""
 }
 

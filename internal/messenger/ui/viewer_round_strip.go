@@ -25,11 +25,24 @@ import (
 
 // position is the fractional index at the centre of the window. During
 // a drag it follows the pointer, then settles on the selected message.
-type inlineRoundStrip struct {
+type roundStrip struct {
+	first           model.MessageID
 	drag            stripDrag
 	start, position float32
 	motion          wdk.FloatTween
 	loader          loadingIndicator
+}
+
+// Keep the same circle centred when an older page is prepended.
+func (r *roundStrip) align(items []model.Message) {
+	first := items[0].Key.MessageID
+	if r.first != 0 && r.first != first {
+		added := float32(indexOf(items, r.first))
+		r.position += added
+		r.start += added
+		r.motion = wdk.FloatTween{}
+	}
+	r.first = first
 }
 
 type roundStripSize struct {
@@ -57,7 +70,7 @@ func (s roundStripSize) bounds(center image.Point, distance float32) image.Recta
 	return image.Rectangle{Min: at, Max: at.Add(image.Pt(d, d))}
 }
 
-func (r *inlineRoundStrip) area(gtx layout.Context, view image.Rectangle) {
+func (r *roundStrip) area(gtx layout.Context, view image.Rectangle) {
 	defer clip.Rect(view).Push(gtx.Ops).Pop()
 	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 	if r.drag.dragging {
@@ -66,7 +79,7 @@ func (r *inlineRoundStrip) area(gtx layout.Context, view image.Rectangle) {
 	event.Op(gtx.Ops, &r.drag)
 }
 
-func (r *inlineRoundStrip) input(gtx layout.Context, v *mediaViewer, items []model.Message, i int) {
+func (r *roundStrip) input(gtx layout.Context, v *mediaViewer, items []model.Message, i int) {
 	s := roundStripMetrics(gtx)
 	pitch := float32(s.large+s.small)/2 + float32(s.gap)
 	both := pointer.ScrollRange{Min: math.MinInt32, Max: math.MaxInt32}
@@ -115,7 +128,7 @@ func (r *inlineRoundStrip) input(gtx layout.Context, v *mediaViewer, items []mod
 
 // The active circle uses the viewer's video player and controls. Only
 // neighbouring posters are drawn here, and only those on screen.
-func (r *inlineRoundStrip) layout(gtx layout.Context, v *mediaViewer, items []model.Message, i int, animate bool, l localization.Catalog) image.Rectangle {
+func (r *roundStrip) layout(gtx layout.Context, v *mediaViewer, items []model.Message, i int, animate bool, l localization.Catalog) image.Rectangle {
 	if !r.drag.dragging {
 		if !animate {
 			r.motion = wdk.FloatTween{}
@@ -140,7 +153,12 @@ func (r *inlineRoundStrip) layout(gtx layout.Context, v *mediaViewer, items []mo
 			defer clip.Ellipse{Max: size}.Push(gtx.Ops).Pop()
 			st, im, loading := v.stripThumb(m, s.small)
 			return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				title, _, _ := inlineLabels(v.inline.composer.inline.rows[m.Key.MessageID-1].result, l)
+				title := m.SenderName
+				if v.inline != nil {
+					title, _, _ = inlineLabels(v.inline.composer.inline.rows[m.Key.MessageID-1].result, l)
+				} else {
+					title = v.title(m, items, j, l) + " " + title
+				}
 				semantic.Button.Add(gtx.Ops)
 				semantic.LabelOp(l.T("inline.open") + " " + title).Add(gtx.Ops)
 				if gtx.Enabled() {

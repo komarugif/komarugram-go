@@ -1025,6 +1025,13 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
 	}
 	p.previewInline = a.viewer.openInline
+	p.openRounds = func(m model.Message) {
+		var known []model.Message
+		if p.chat == m.Key.ChatID {
+			known = p.messages
+		}
+		a.viewer.OpenRounds(m, known)
+	}
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
 		a.openBoxFiles(p, media, chat, current, items, closed)
 	}

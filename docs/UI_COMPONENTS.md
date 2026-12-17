@@ -1207,7 +1207,16 @@ size-stability fixes remain in place.
   (`history_round.go`) draws its circle, without a bubble, its ring of what
   was seen and its time, `roundSeek` takes its clicks and the drags round
   its ring, and `roundVideo` (`round_player.go`) decodes its pictures with
-  pkg/h264 as its sound comes to them, none while the circle is not drawn. `showWaveform`
+  pkg/h264 as its sound comes to them, none while the circle is not drawn.
+  When the row scrolls away, `floatingRound` draws the same player in a
+  corner. Click to pause or resume, double-click to return to the message,
+  drag to another corner or drag it out of the chat to stop. A middle click
+  on either circle opens the chat's `roundStrip`, shared with inline video
+  messages. Telegram has a round-video filter for both directions. For a
+  source with only the combined voice section, the strip follows the raw
+  cursor past pages without video messages. `ROUND_FLOAT_PNG` renders the
+  floating player and `VIEWER_PNG` with `VIEWER_ROUNDS` the strip.
+  `showWaveform`
   works one out, as soon as it is shown, for a voice message sent without
   one; `audioFormat` picks libopus, dr_libs or fdk-aac, and a format none
   takes goes to the external player (`takeExternal`); tests give

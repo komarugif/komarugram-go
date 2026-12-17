@@ -68,6 +68,7 @@ const (
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
 	inline       *inlinePreview
+	rounds       *roundStrip
 	inlineButton widget.Clickable
 	news         *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
@@ -201,8 +202,9 @@ type mediaViewer struct {
 	stories     model.StorySource
 	chatStories model.ChatStoryGallery
 	// shared pages galleryShared, the section of kind sharedKind.
-	shared     model.SharedMediaSource
-	sharedKind model.SharedKind
+	shared      model.SharedMediaSource
+	sharedKind  model.SharedKind
+	roundBefore model.MessageID // cursor of the unfiltered voice section, under mu
 	// storyGone is set when the story alone is no more.
 	storyGone   bool
 	seen        model.MessageID
@@ -295,6 +297,7 @@ const (
 	galleryBox
 	galleryNews
 	galleryInline
+	galleryRounds
 )
 
 // before reports whether the item of a goes before b's: by their ids, the
@@ -313,6 +316,9 @@ func (g viewerGallery) holds(m model.Message) bool {
 	}
 	if g == galleryGIFs {
 		return m.Kind == model.MessageGIF
+	}
+	if g == galleryRounds {
+		return m.Kind == model.MessageVideo // normalized by roundPreviews
 	}
 	if g == galleryBox || g == galleryNews || g == galleryInline {
 		return m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF
@@ -342,6 +348,9 @@ func (v *mediaViewer) pages(g viewerGallery) bool {
 		return v.chatStories != nil
 	case galleryShared:
 		return v.shared != nil
+	case galleryRounds:
+		_, ok := v.source.(model.RoundGallery)
+		return ok || v.shared != nil
 	case galleryBox, galleryNews, galleryInline:
 		return false
 	}
@@ -405,6 +414,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 		v.moveTo = 0
 		v.news = list.news
 		v.sharedKind = list.shared
+		v.roundBefore = 0
 		v.items = v.sharedOnly(mergeMedia(list.gallery, nil, list.items))
 		// Stories open before Telegram has told them: m is the one to show.
 		if list.gallery == galleryNews {
@@ -453,6 +463,10 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 
 func (v *mediaViewer) showList(chat int64, current model.MessageID) {
 	v.inline = nil
+	v.rounds = nil
+	if v.gallery == galleryRounds {
+		v.rounds = new(roundStrip)
+	}
 	v.open, v.focus, v.center, v.alone, v.seen, v.storyGone = true, true, true, false, 0, false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -547,6 +561,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 	}
 	v.news = nil
 	v.inline = nil
+	v.rounds = nil
 	v.open = false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -605,6 +620,9 @@ func (v *mediaViewer) fetch(ctx context.Context, session, dir int, anchor model.
 	}
 	v.loading[side] = true
 	chat, gallery, offset, one, sharedKind := v.chat, v.gallery, v.offset, v.current, v.sharedKind
+	if gallery == galleryRounds && dir < 0 && v.roundBefore != 0 {
+		anchor = v.roundBefore
+	}
 	v.mu.Unlock()
 	go func() {
 		defer crash.Recover("photo gallery", func(*crash.Panic) {
@@ -615,6 +633,7 @@ func (v *mediaViewer) fetch(ctx context.Context, session, dir int, anchor model.
 			v.mu.Unlock()
 		})
 		var page model.GalleryPage
+		var before model.MessageID
 		var err error
 		switch gallery {
 		case galleryProfile:
@@ -627,6 +646,8 @@ func (v *mediaViewer) fetch(ctx context.Context, session, dir int, anchor model.
 			page.Messages, err = v.stories.PeerStories(ctx, peer)
 		case galleryChatStories:
 			page, err = v.chatStories.ChatStories(ctx, chat, anchor, dir, viewerPage)
+		case galleryRounds:
+			page, before, err = v.roundPage(ctx, chat, anchor, dir)
 		case galleryShared:
 			var shared model.SharedPage
 			shared, err = v.shared.SharedMedia(ctx, chat, sharedKind, anchor, viewerPage)
@@ -672,6 +693,9 @@ func (v *mediaViewer) fetch(ctx context.Context, session, dir int, anchor model.
 			return
 		}
 		v.fails[side] = 0
+		if gallery == galleryRounds && dir < 0 {
+			v.roundBefore = before
+		}
 		v.ended[side] = !page.More
 		v.exhausted[side] = v.ended[side]
 		if page.Total > 0 {
@@ -683,7 +707,9 @@ func (v *mediaViewer) fetch(ctx context.Context, session, dir int, anchor model.
 			// The next frame goes there, if it is still on the one opened.
 			v.moveTo = page.Current
 		}
-		v.items = v.sharedOnly(mergeMedia(gallery, v.items, page.Messages))
+		// A frame can still be drawing the old slice. In particular a page
+		// prepended to the round strip must not reorder that snapshot.
+		v.items = v.sharedOnly(mergeMedia(gallery, v.items[:len(v.items):len(v.items)], page.Messages))
 	}()
 }
 
@@ -969,11 +995,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	size := gtx.Constraints.Max
 	bar, strip, side := gtx.Dp(viewerBar), gtx.Dp(viewerStrip), gtx.Dp(viewerSide)
-	var rounds *inlineRoundStrip
-	if v.inline != nil {
-		rounds = v.inline.rounds
-	}
+	rounds := v.rounds
 	if rounds != nil {
+		rounds.align(items)
 		side, strip = 0, 0
 	}
 	stage := image.Rect(side, bar, max(side, size.X-side), max(bar, size.Y-strip))
@@ -1308,7 +1332,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 		w, h = 4, 3
 	}
 	shown := resample.Fit(w, h, stage.Size(), false)
-	round := v.inline != nil && v.inline.rounds != nil
+	round := v.rounds != nil
 	if round {
 		shown = stage.Size()
 	} else if m.Media.Width <= 0 && status.Frame == nil {
@@ -1550,7 +1574,7 @@ func (v *mediaViewer) layoutCaption(gtx layout.Context, m model.Message, stage i
 	revealed := v.captionRevealed == m.Key
 	pad, margin := gtx.Dp(12), gtx.Dp(12)
 	top, lines := math.MaxInt, 4
-	if v.inline != nil && v.inline.rounds != nil {
+	if v.rounds != nil {
 		// Anchor to the settled circle, not its changing size during a swipe.
 		top = (gtx.Constraints.Max.Y+roundStripMetrics(gtx).large)/2 + margin
 		line := gtx.Sp(wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleBodyLarge].LineHeight)
@@ -1791,7 +1815,7 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 	switch {
 	case v.isStory(m) || m.StoryOf != nil:
 		what = l.T("viewer.story")
-	case v.inline != nil && v.inline.rounds != nil:
+	case v.rounds != nil:
 		what = l.T("preview.round")
 	case m.Kind == model.MessageVideo:
 		what = l.T("viewer.video")

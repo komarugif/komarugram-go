@@ -83,6 +83,9 @@ func (v *mediaViewer) storyNow(m model.Message) model.Message {
 // updateShare takes the clicks on the buttons of m, the item shown, and
 // what came of them, before anything is drawn.
 func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localization.Catalog) {
+	if v.gallery == galleryRounds {
+		m.Kind = model.MessageRound
+	}
 	s := &v.share
 	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
 		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)

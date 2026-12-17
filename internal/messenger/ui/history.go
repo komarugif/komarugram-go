@@ -444,9 +444,11 @@ type chatPage struct {
 	// player, which goes on when another chat is shown. audioBar shows
 	// what it plays over the history. sharedAudio says it is the
 	// account's (Music), which goes on when the page closes.
-	audio       *audioPlayer
-	sharedAudio bool
-	audioBar    audioBar
+	audio         *audioPlayer
+	sharedAudio   bool
+	audioBar      audioBar
+	floatingRound floatingRound
+	openRounds    func(model.Message)
 	// audioList, when set, is the list of messages that plays on from one
 	// of this page's, in place of the chat's history: the section of the
 	// info that is open.
@@ -1204,6 +1206,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.menuArea(gtx, top)
 		return dims
 	})
+	p.layoutFloatingRound(body, cover, l, animate)
 	var composerBackdrop *blurBackdrop
 	if recording {
 		call := record.Stop()

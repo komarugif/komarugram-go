@@ -123,10 +123,10 @@ func TestInlineRoundStrip(t *testing.T) {
 	})
 	clickLabel(t, &router, "Кружок 2 0:36", 0)
 	draw()
-	if !v.open || v.inline == nil || v.inline.rounds == nil {
+	if !v.open || v.inline == nil || v.rounds == nil {
 		t.Fatal("expected a strip of video messages")
 	}
-	strip := v.inline.rounds
+	strip := v.rounds
 	settle := func(n int) {
 		t.Helper()
 		if !v.open || v.currentIndex(v.items) != n-1 || d.sending || v.closing.requested {
@@ -216,7 +216,7 @@ func TestInlineRoundPreview(t *testing.T) {
 	draw()
 	v := a.viewer
 	items, _, _, _, _ := v.snapshot()
-	if !v.open || len(items) != 1 || v.inline == nil || v.inline.rounds != nil || d.sending {
+	if !v.open || len(items) != 1 || v.inline == nil || v.rounds != nil || d.sending {
 		t.Fatal("expected a single preview awaiting confirmation")
 	}
 	m := items[0]
