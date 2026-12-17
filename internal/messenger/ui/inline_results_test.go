@@ -41,6 +41,20 @@ func TestParseInline(t *testing.T) {
 
 func (h *composerHarness) inlineQuery(t *testing.T, text string) {
 	t.Helper()
+	h.inlineAnswer(t, text)
+	h.settleInline(t)
+}
+
+func (h *composerHarness) settleInline(t *testing.T) {
+	t.Helper()
+	waitFor(t, "inline panel height", func() { h.frame() }, func() bool {
+		height := &h.p.composer.inline.height
+		return height.value == height.target
+	})
+}
+
+func (h *composerHarness) inlineAnswer(t *testing.T, text string) {
+	t.Helper()
 	c := h.p.composer
 	c.draft(h.chat).editor.SetText(text)
 	h.frame()
@@ -161,10 +175,10 @@ func TestRenderInline(t *testing.T) {
 		c.draft(h.chat).editor.SetText("@demo_bot q")
 		h.frame()
 		save("loading")
-		h.inlineQuery(t, "@demo_bot ")
-		for range 20 {
-			h.frame()
-		}
+		h.inlineAnswer(t, "@demo_bot ")
+		h.now = h.now.Add(heightDuration / 4)
+		save("expanding")
+		h.settleInline(t)
 		save("list")
 		hoverLabel(t, &h.router, "Фотография")
 		for range 16 {
@@ -191,6 +205,10 @@ func TestRenderInline(t *testing.T) {
 			t.Fatal("no tooltip for disabled result")
 		}
 		save("tooltip")
+		c.draft(h.chat).editor.SetText("@demo_bot next")
+		h.frame()
+		h.now = h.now.Add(heightDuration / 4)
+		save("shrinking")
 		h.inlineQuery(t, "@weather_bot q")
 		save("switch")
 		hoverLabel(t, &h.router, "Настроить прогноз в боте")

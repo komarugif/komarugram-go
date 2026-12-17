@@ -63,22 +63,26 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		return
 	}
 	b.arrange(gtx, width-2*gap, gap)
-	header := 0
+	header, spacing := 0, 0
 	if b.switchTo != nil && !b.restricted {
 		header = gtx.Dp(44)
+		if len(b.rows) > 0 {
+			spacing = gap
+		}
 	}
-	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap+header)
+	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap+header+spacing)
 	if status != "" {
 		height = gtx.Dp(64)
 	}
-	height = min(height, bottom-2*gap)
+	limit := bottom - 2*gap
+	height = min(limit, b.height.Value(gtx, min(height, limit), true))
 	if height <= 2*gap {
 		return
 	}
 	header = min(header, height-2*gap)
 	rect := image.Rect(pad, bottom-height, pad+width, bottom)
 	body := rect.Inset(gap)
-	body.Min.Y += header
+	body.Min.Y += header + spacing
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		radius := gtx.Dp(12)
@@ -95,7 +99,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		}
 		defer b.tips.begin(gtx).Pop()
 		if b.gallery {
-			b.hover.Update(gtx, &b.list)
+			b.hover.Update(gtx, &b.list.List)
 			b.hover.Op(gtx)
 		}
 		if header > 0 {

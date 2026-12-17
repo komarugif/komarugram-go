@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"gio-mw/widget/scroll"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -56,7 +57,8 @@ type inlinePanel struct {
 	next         string
 	seen         map[string]bool
 	rows         []*inlineRow
-	list         layout.List
+	list         scroll.List
+	height       heightTransition
 	switchTo     *model.InlineSwitch
 	switchButton surface
 	gallery      bool
@@ -107,7 +109,7 @@ func (b *inlinePanel) reset() {
 	if b.cancel != nil {
 		b.cancel()
 	}
-	*b = inlinePanel{selected: -1, list: layout.List{Axis: layout.Vertical}}
+	*b = inlinePanel{selected: -1, list: scroll.List{List: layout.List{Axis: layout.Vertical}}}
 }
 
 func (b *inlinePanel) active() bool {
@@ -141,8 +143,9 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 	if b.query != query || b.restricted != restricted {
 		// Keep a lookup of the same username while the query changes.
 		if b.bot.ID != 0 || b.pending == nil {
-			bot := b.bot
+			bot, height := b.bot, b.height
 			b.reset()
+			b.height = height
 			b.chat, b.name, b.bot = c.chat, name, bot
 			if bot.ID == 0 {
 				b.request(c, source, model.InlineQuery{Chat: c.chat})
