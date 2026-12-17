@@ -174,7 +174,7 @@ func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 		messages = page.audioMessages(list)
 	}
 	if next, ok := nextAudio(messages, m); ok {
-		v.start(page, list, next, nil, -1, m.Key)
+		v.start(page, list, next, nil, -1, audioStep{m.Key, 1})
 	} else {
 		v.mu.Lock()
 		if v.key == m.Key {
@@ -205,12 +205,12 @@ func neighborAudio(messages []model.Message, m model.Message, delta int) (model.
 				if before == nil {
 					return model.Message{}, false
 				}
-				return *before, internalAudio(*before)
+				return *before, true
 			}
 			after = true
-		case audioKind(other.Kind) != audioKind(m.Kind) || other.Media == nil || other.Deleted:
+		case audioKind(other.Kind) != audioKind(m.Kind) || other.Deleted || !internalAudio(other):
 		case after:
-			return other, internalAudio(other)
+			return other, true
 		default:
 			before = &messages[i]
 		}
@@ -246,7 +246,7 @@ func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 		messages = page.audioMessages(list)
 	}
 	if to, ok := neighborAudio(messages, m, delta); ok {
-		v.start(page, list, to, nil, -1, m.Key)
+		v.start(page, list, to, nil, -1, audioStep{m.Key, delta})
 	}
 }
 

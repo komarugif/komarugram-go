@@ -38,6 +38,7 @@ type musicQueue struct {
 	confirmed    []model.Message
 	moveError    error
 	tracks       []model.Message
+	unsupported  map[model.MessageKey]string // media id rejected by the decoder in this queue
 	added        map[model.MessageKey]model.Message
 	addedRev     map[int64]uint64
 	edited       bool
@@ -66,6 +67,9 @@ func (q *musicQueue) sync(messages []model.Message, current model.MessageKey) {
 	for _, m := range messages {
 		delete(q.added, m.Key) // The source now supplies the authoritative version.
 		if playableSong(m) {
+			if id, failed := q.unsupported[m.Key]; failed && id == m.Media.ID {
+				continue
+			}
 			if _, exists := available[m.Key]; !exists {
 				source = append(source, m.Key)
 			}
@@ -119,6 +123,24 @@ func (q *musicQueue) sync(messages []model.Message, current model.MessageKey) {
 		q.confirmed = slices.Clone(messages)
 		q.alignSaved(q.projectedOrder())
 	}
+}
+
+// reject removes only the playback copy. Keep the gap so that stepping
+// in either direction, including in reverse order, finds its neighbour.
+func (q *musicQueue) reject(m model.Message) {
+	if q.unsupported == nil {
+		q.unsupported = make(map[model.MessageKey]string)
+	}
+	q.unsupported[m.Key] = m.Media.ID
+	delete(q.added, m.Key)
+	if i := songIndex(q.tracks, m.Key); i >= 0 {
+		q.gap = i
+		q.tracks = slices.Delete(slices.Clone(q.tracks), i, i+1)
+	}
+	bad := func(k model.MessageKey) bool { return k == m.Key }
+	q.remaining = slices.DeleteFunc(q.remaining, bad)
+	q.back = slices.DeleteFunc(q.back, bad)
+	q.forward = slices.DeleteFunc(q.forward, bad)
 }
 
 func sameSongSource(a, b []model.Message) bool {
@@ -304,7 +326,9 @@ func (q *musicQueue) step(current model.MessageKey, delta int, natural bool) (mo
 	}
 	var k model.MessageKey
 	if delta < 0 {
-		q.forward = append(q.forward, current)
+		if q.contains(current) {
+			q.forward = append(q.forward, current)
+		}
 		k = popSong(&q.back)
 	} else {
 		q.remember(current)
@@ -353,7 +377,7 @@ func (v *audioPlayer) musicStepLocked(delta int, natural bool) {
 			// The next track of the queue fades in, as this one faded out.
 			v.arriving = v.fade
 		}
-		v.startLocked(page, v.list, next, nil, -1, v.key)
+		v.startLocked(page, v.list, next, nil, -1, audioStep{v.key, delta})
 	}
 	v.redraw(page)
 }
@@ -393,7 +417,7 @@ func (v *audioPlayer) playQueued(session *musicQueue, k model.MessageKey) {
 		q.remember(v.key)
 		q.selectTrack(k)
 	}
-	v.startLocked(v.page, v.list, q.tracks[i], nil, -1, v.key)
+	v.startLocked(v.page, v.list, q.tracks[i], nil, -1, audioStep{v.key, 1})
 }
 
 func (v *audioPlayer) changeQueue(session *musicQueue, change func(*musicQueue, model.MessageKey)) {

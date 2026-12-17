@@ -22,7 +22,8 @@ type audioPages struct {
 	revision   uint64
 	ctx        context.Context
 	cancel     context.CancelFunc
-	edges      [2]audioEdge // older, newer
+	ready      chan struct{} // a failed decoder waiting for a neighbour
+	edges      [2]audioEdge  // older, newer
 }
 
 type audioEdge struct {
@@ -181,6 +182,10 @@ func (v *audioPlayer) finishAudioPage(a *audioPages, side int, page model.Shared
 			return
 		}
 		owner = v.page
+		if a.ready != nil {
+			close(a.ready)
+			a.ready = nil
+		}
 		edge := &a.edges[side]
 		edge.loading = false
 		edge.ended = err != nil || !page.More || page.Next <= 0 ||
@@ -231,7 +236,7 @@ func (v *audioPlayer) voiceStepLocked(delta int, natural bool) {
 	v.refreshAudioPagesLocked(false)
 	p := v.page
 	if next, ok := neighborAudio(v.pages.items, v.msg, delta); ok {
-		v.startLocked(p, v.list, next, nil, -1, v.key)
+		v.startLocked(p, v.list, next, nil, -1, audioStep{v.key, delta})
 	} else {
 		if natural && !v.waitingForAudioLocked(delta) {
 			v.stopLocked()

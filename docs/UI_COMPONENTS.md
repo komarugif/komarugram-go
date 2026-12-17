@@ -1222,8 +1222,10 @@ size-stability fixes remain in place.
   floating player and `VIEWER_PNG` with `VIEWER_ROUNDS` the strip.
   `showWaveform`
   works one out, as soon as it is shown, for a voice message sent without
-  one; `audioFormat` picks libopus, dr_libs or fdk-aac, and a format none
-  takes goes to the external player (`takeExternal`); tests give
+  one. `audioFormat` picks libopus, dr_libs or fdk-aac. A format none
+  takes goes to the external player (`takeExternal`) only on direct
+  playback from a message. The queue skips it in the direction of travel,
+  even on a manual skip or selection in the queue. Tests give
   `audioPlayer.play` a silent playback, so that nothing is heard. A GIF shown still starts no process either: it shows Telegram's
   thumbnail, fetched before the file (a real GIF file's first frame is
   decoded in Go); large GIFs have none and stay blank until played, as in the

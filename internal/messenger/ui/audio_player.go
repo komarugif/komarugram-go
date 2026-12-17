@@ -185,8 +185,8 @@ func audioFormat(m model.Message) string {
 // internalAudio reports whether m plays in the client.
 func internalAudio(m model.Message) bool { return audioFormat(m) != "" }
 
-// errFormat marks a file no decoder here takes: it opens in the external
-// player instead.
+// errFormat marks a file no decoder here takes. Only direct playback
+// hands it to the external player.
 var errFormat = errors.New("audio: format not supported")
 
 // audioFile is the file of a message as the player reads it.
@@ -416,26 +416,32 @@ func (v *audioPlayer) toggle(p *chatPage, m model.Message, at float32) {
 // playFrom plays m from at, a time from its start, as a timestamp names
 // one: m goes on from there when it plays already.
 func (v *audioPlayer) playFrom(p *chatPage, m model.Message, at time.Duration) {
-	v.start(p, p.chat, m, timeSeek(at), at, model.MessageKey{})
+	v.start(p, p.chat, m, timeSeek(at), at, audioStep{})
 }
 
 // toggleIn is toggle for a message shown in list, a chat or a thread of
 // p's store, whatever p shows now.
 func (v *audioPlayer) toggleIn(p *chatPage, list int64, m model.Message, at float32) {
-	v.start(p, list, m, fractionSeek(at), -1, model.MessageKey{})
+	v.start(p, list, m, fractionSeek(at), -1, audioStep{})
+}
+
+// A zero step opens a message directly. Queue navigation carries both
+// the track it replaces and the direction to continue if decoding fails.
+type audioStep struct {
+	from  model.MessageKey
+	delta int
 }
 
 // start is toggleIn moving to seek, unless it is nil; externalAt is the
 // time the external player is to start at when no decoder here takes m.
-// An automatic or manual skip names its starting track in from. It uses
-// the shared queue snapshot and only replaces that track.
-func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
+func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, step audioStep) {
 	v.mu.Lock()
-	v.startLocked(p, list, m, seek, externalAt, from)
+	v.startLocked(p, list, m, seek, externalAt, step)
 }
 
 // startLocked releases the player lock before starting the decoder.
-func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, from model.MessageKey) {
+func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, step audioStep) {
+	from := step.from
 	fadeIn, delay := v.arriving, time.Duration(0)
 	v.arriving = 0
 	if from != (model.MessageKey{}) && v.key != from {
@@ -515,6 +521,7 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		v.pages = nil // A track change keeps the queue's outstanding reads.
 	}
 	v.stopLocked()
+	v.external = nil
 	v.pages = pages
 	v.music = music
 	ctx, cancel := context.WithCancel(context.Background())
@@ -529,18 +536,12 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 	work.Add(1)
 	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
-	if listenable(m) && m.MediaUnread && !m.Outgoing {
-		// Played, it is listened to, as in Telegram Desktop.
-		if r, ok := p.source.(model.ContentReader); ok {
-			r.ReadContents(m)
-		}
-	}
 	go func() {
 		defer work.Done()
-		defer crash.Recover("audio", func(e *crash.Panic) { v.fail(m, p, e) })
+		defer crash.Recover("audio", func(e *crash.Panic) { v.fail(ctx, m, p, step.delta, e) })
 		err := v.load(ctx, p, m, seek, fadeIn, delay, work)
 		if err != nil && ctx.Err() == nil {
-			v.fail(m, p, err)
+			v.fail(ctx, m, p, step.delta, err)
 		}
 		v.redraw(p)
 	}()
@@ -649,10 +650,16 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	playback.Resume()
 	v.notifyMusicWindowLocked()
 	v.mu.Unlock()
+	// A skipped voice or video message was never listened to.
+	if listenable(m) && m.MediaUnread && !m.Outgoing {
+		if r, ok := p.source.(model.ContentReader); ok {
+			r.ReadContents(m)
+		}
+	}
 	work.Add(1)
 	go func() {
 		defer work.Done()
-		defer crash.Recover("audio playback", func(e *crash.Panic) { v.fail(m, p, e) })
+		defer crash.Recover("audio playback", func(e *crash.Panic) { v.fail(ctx, m, p, 0, e) })
 		v.watch(ctx, m, playback)
 	}()
 	if video != nil {
@@ -791,15 +798,20 @@ func (v *audioPlayer) showWaveform(p *chatPage, m model.Message) {
 	}()
 }
 
-// fail lets m go, and tells why it did not play; one no decoder here takes
-// goes to the external player instead.
-func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
+// A cancelled attempt must not affect a newer attempt at the same message.
+func (v *audioPlayer) fail(ctx context.Context, m model.Message, p *chatPage, delta int, err error) {
 	v.mu.Lock()
-	if v.key == m.Key {
-		v.stopLocked()
-		v.notifyMusicWindowLocked()
+	if ctx.Err() != nil || v.key != m.Key {
+		v.mu.Unlock()
+		return
 	}
 	external := errors.Is(err, errFormat)
+	if external && delta != 0 {
+		v.skipUnsupportedLocked(ctx, delta)
+		return
+	}
+	v.stopLocked()
+	v.notifyMusicWindowLocked()
 	if external {
 		v.external = &m
 	}
@@ -808,6 +820,54 @@ func (v *audioPlayer) fail(m model.Message, p *chatPage, err error) {
 		p.reportMedia(err)
 	}
 	v.redraw(p)
+}
+
+// skipUnsupportedLocked runs on the decoder goroutine and releases mu.
+// No playback or end watcher exists yet, so wait here if the next item
+// is still being fetched. A new play request cancels this one.
+func (v *audioPlayer) skipUnsupportedLocked(ctx context.Context, delta int) {
+	for {
+		var next model.Message
+		var ok bool
+		if v.music == nil {
+			items := v.queue
+			if v.pages != nil {
+				items = v.pages.items
+			} else if v.page.audioList == nil {
+				items = v.page.audioMessages(v.list)
+			}
+			next, ok = neighborAudio(items, v.msg, delta)
+		}
+		if !ok && v.waitingForAudioLocked(delta) {
+			ready := make(chan struct{})
+			v.pages.ready = ready
+			v.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-ready:
+			}
+			v.mu.Lock()
+			if ctx.Err() != nil {
+				v.mu.Unlock()
+				return
+			}
+			continue
+		}
+		if v.music != nil {
+			v.music.reject(v.msg)
+			// A rejected track cannot repeat, even in repeat-one mode.
+			next, ok = v.music.step(v.key, delta, false)
+		}
+		if ok {
+			v.startLocked(v.page, v.list, next, nil, -1, audioStep{v.key, delta})
+		} else {
+			v.stopLocked()
+			v.notifyMusicWindowLocked()
+			v.mu.Unlock()
+		}
+		return
+	}
 }
 
 // pause pauses what plays, as a video that starts in the viewer does.
