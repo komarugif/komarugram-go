@@ -50,7 +50,7 @@ type inlinePanel struct {
 	name, query  string
 	bot          model.InlineBot
 	restricted   bool
-	dismissed    bool
+	afterCancel  bool
 	due          time.Time
 	cancel       context.CancelFunc
 	pending      <-chan inlineReply
@@ -115,7 +115,7 @@ func (b *inlinePanel) reset() {
 }
 
 func (b *inlinePanel) active() bool {
-	return b.name != "" && (b.dismissed || b.bot.ID != 0 || b.pending != nil || errors.Is(b.err, model.ErrNotConnected))
+	return b.name != "" && (b.bot.ID != 0 || b.pending != nil || errors.Is(b.err, model.ErrNotConnected))
 }
 
 func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allowed bool) {
@@ -142,10 +142,6 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 	if b.bot.ID == 0 && errors.Is(b.err, model.ErrNotInlineBot) {
 		return
 	}
-	// Only an explicit dismissal suppresses the bot's default results.
-	if b.dismissed && query == "" {
-		return
-	}
 	if b.query != query || b.restricted != restricted {
 		// Keep a lookup of the same username while the query changes.
 		if b.bot.ID != 0 || b.pending == nil {
@@ -157,7 +153,7 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 				b.request(c, source, model.InlineQuery{Chat: c.chat})
 			}
 		}
-		b.query, b.restricted = query, restricted
+		b.query, b.restricted, b.afterCancel = query, restricted, false
 		b.due = gtx.Now.Add(inlineDelay)
 	}
 	select {
@@ -218,22 +214,24 @@ func (c *messageComposer) inlineAvailable() bool {
 }
 
 func (c *messageComposer) inlineVisible() bool {
-	return c.inlineAvailable() && !c.inline.dismissed
+	b := &c.inline
+	// Clearing a query asks for defaults quietly. A switch button on its
+	// own is still useful, even if the bot returned no rows.
+	return c.inlineAvailable() && (!b.afterCancel || len(b.rows) > 0 || b.switchTo != nil)
 }
 
 func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
 	b := &c.inline
-	name, bot, dismissed := b.name, b.bot, b.dismissed
-	b.reset()
 	text := ""
-	if !dismissed {
-		b.chat, b.name, b.bot, b.dismissed = c.chat, name, bot, true
-		text = "@" + name + " "
+	if b.query != "" {
+		text = "@" + b.name + " "
 	}
 	d.editor.SetText(text)
 	d.editor.SetCaret(len(text), len(text))
 	d.entities = nil
 	c.textChanged(d)
+	c.updateInline(gtx, d, true)
+	b.afterCancel = text != ""
 	gtx.Execute(key.FocusCmd{Tag: &d.editor})
 	gtx.Execute(op.InvalidateCmd{})
 }
@@ -245,7 +243,7 @@ func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
 	b := &c.inline
 	for {
 		filters := []event.Filter{key.Filter{Focus: &d.editor, Name: key.NameEscape}}
-		if !b.dismissed {
+		if c.inlineVisible() {
 			filters = append(filters,
 				key.Filter{Focus: &d.editor, Name: key.NameUpArrow},
 				key.Filter{Focus: &d.editor, Name: key.NameDownArrow})

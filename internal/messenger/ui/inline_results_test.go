@@ -70,7 +70,7 @@ func TestInlineCancelButton(t *testing.T) {
 	c := h.p.composer
 	clickLabel(t, &h.router, "Отменить запрос боту", 0)
 	h.frame()
-	h.checkInlineCancelled(t)
+	h.waitInlineDefaults(t, "@demo_bot ", true)
 	h.inlineQuery(t, "@demo_bot again")
 	if !c.inlineVisible() || len(c.inline.rows) == 0 {
 		t.Fatal("typing a new query did not reopen results")
@@ -84,20 +84,32 @@ func TestInlineCancelButton(t *testing.T) {
 	}
 }
 
-func (h *composerHarness) checkInlineCancelled(t *testing.T) {
+func TestInlineEmptyAfterCancel(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineQuery(t, "@empty_bot q")
+	if !h.p.composer.inlineVisible() {
+		t.Fatal("explicit query lost the no-results message")
+	}
+	h.inlineKey(key.NameEscape)
+	h.waitInlineDefaults(t, "@empty_bot ", false)
+	h.inlineKey(key.NameEscape)
+	if h.p.composer.draft(h.chat).editor.Text() != "" {
+		t.Fatal("second Escape did not clear the bot prefix")
+	}
+}
+
+func (h *composerHarness) waitInlineDefaults(t *testing.T, prefix string, visible bool) {
 	t.Helper()
 	c := h.p.composer
-	for _, delay := range []time.Duration{0, inlineDelay + time.Millisecond} {
-		if delay > 0 {
-			h.now = h.now.Add(delay)
-			h.frame()
-		}
-		if text := c.draft(h.chat).editor.Text(); text != "@demo_bot " || c.inlineVisible() {
-			t.Fatalf("cancel left draft %q, panel visible %t", text, c.inlineVisible())
-		}
-		if c.inline.pending != nil || !c.inline.due.IsZero() || len(c.inline.rows) != 0 {
-			t.Fatal("cancel kept results or requested an empty query")
-		}
+	if text := c.draft(h.chat).editor.Text(); text != prefix {
+		t.Fatalf("cancel left draft %q, want %q", text, prefix)
+	}
+	waitFor(t, "bot's default answer", h.drawInline, func() bool {
+		b := &c.inline
+		return b.query == "" && b.seen != nil
+	})
+	if c.inlineVisible() != visible || (len(c.inline.rows) > 0) != visible {
+		t.Fatalf("default answer for %q: visible %t, rows %d", prefix, c.inlineVisible(), len(c.inline.rows))
 	}
 }
 
@@ -125,7 +137,7 @@ func TestInlineKeyboard(t *testing.T) {
 		t.Fatalf("no preview, selection %d", c.inline.selected)
 	}
 	press(key.NameEscape)
-	h.checkInlineCancelled(t)
+	h.waitInlineDefaults(t, "@demo_bot ", true)
 	confirm()
 	if d.sending {
 		t.Fatal("stale preview sent")
@@ -292,11 +304,17 @@ func TestRenderInline(t *testing.T) {
 		h.drawInline()
 		save("gallery-scrolled")
 		clickLabel(t, &h.router, "Отменить запрос боту", 0)
+		h.frame()
+		h.waitInlineDefaults(t, "@gallery_bot ", true)
+		h.settleInline(t)
 		save("cancelled")
 		clickLabel(t, &h.router, "Отменить запрос боту", 0)
 		save("cleared")
 		h.inlineQuery(t, "@empty_bot q")
 		save("empty")
+		h.inlineKey(key.NameEscape)
+		h.waitInlineDefaults(t, "@empty_bot ", false)
+		save("empty-cancelled")
 		h.chat = 7
 		h.now = h.now.Add(time.Second)
 		h.inlineQuery(t, "@demo_bot q")

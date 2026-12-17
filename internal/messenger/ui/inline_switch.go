@@ -158,7 +158,7 @@ func (a *App) putInline(gtx layout.Context, to chatReturn, name, query string) b
 	}
 	c.pickerOpen, c.attachOpen = false, false
 	// An explicit invocation also reopens a dismissed query for the same bot.
-	if c.inline.dismissed {
+	if c.inline.afterCancel {
 		c.inline.reset()
 	}
 	d.text = "@" + name + " " + query

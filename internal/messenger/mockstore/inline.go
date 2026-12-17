@@ -28,7 +28,7 @@ var demoGalleryBot = model.InlineBot{Name: "Галерея", ID: 900103, Usernam
 
 var demoSwitchBot = model.InlineBot{Name: "Погодный бот", ID: DemoWeatherBot, Username: "weather_bot", Placeholder: "Город…"}
 
-var demoEmptyBot = model.InlineBot{Name: "Пустой ответ", ID: 900102, Username: "empty_bot", Placeholder: "Ничего не найдено"}
+var demoEmptyBot = model.InlineBot{Name: "Пустой ответ", ID: 900102, Username: "empty_bot", Placeholder: "Поиск…"}
 
 func (s *Store) InlineBot(ctx context.Context, chat int64, username string) (model.InlineBot, error) {
 	if err := ctx.Err(); err != nil {
