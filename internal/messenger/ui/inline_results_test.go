@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/audio"
 )
 
 func TestParseInline(t *testing.T) {
@@ -257,6 +258,125 @@ func TestInlineLinkClicks(t *testing.T) {
 	}
 }
 
+func (v *audioPlayer) silentAudio() {
+	v.prepare = func(src audio.Source) (audioPlayback, error) {
+		return &silentPlayback{src: src}, nil
+	}
+}
+
+func (h *composerHarness) inlineAudio(t *testing.T) {
+	t.Helper()
+	h.p.audio.silentAudio()
+	h.inlineQuery(t, "@demo_bot audio")
+	waitFor(t, "second audio page", h.drawInline, func() bool { return len(h.p.composer.inline.songs) == 2 })
+	h.settleInline(t)
+}
+
+func (h *composerHarness) clickInlinePlay(t *testing.T, name string) {
+	t.Helper()
+	bounds := semanticsOf(&h.router).node(t, name).Desc.Bounds
+	at := center(bounds)
+	at.X = float32(bounds.Min.X + bounds.Dy()/2)
+	queueClick(&h.router, at)
+}
+
+func TestInlineAudio(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineAudio(t)
+	v, c := h.p.audio, h.p.composer
+	b := &c.inline
+	d := c.draft(h.chat)
+	h.clickInlinePlay(t, "Слушать Голосовое сообщение")
+	h.frame()
+	first := b.rows[0].audio.message
+	waitAudio(t, "inline voice", func() bool { return v.state(first).playing })
+	h.frame()
+	h.clickInlinePlay(t, "Пауза Голосовое сообщение")
+	h.frame()
+	if s := v.state(first); !s.active || s.playing || d.sending || d.editor.Text() != "@demo_bot audio" {
+		t.Fatal("click did not pause playback and preserve the draft")
+	}
+	if len(b.voices) != 3 {
+		t.Fatal("expected a voice queue spanning both pages")
+	}
+	for _, next := range b.voices[1:] {
+		v.skip(1)
+		waitAudio(t, "next voice, skipping music", func() bool { return v.state(next).playing })
+	}
+	if _, after := v.around(); after {
+		t.Fatal("inline voices continued into the chat")
+	}
+	h.inlineKey(key.NameDownArrow)
+	h.inlineKey(key.NameDownArrow)
+	h.inlineKey(key.NameReturn)
+	waitAudio(t, "inline music", func() bool { return v.state(b.songs[0]).playing })
+	_, songs, _, _ := v.queueView()
+	if len(songs) != 2 || songs[1].Media.Title != "Утренний рейс" || d.sending {
+		t.Fatal("Enter should play the music queue without sending")
+	}
+	v.skip(1)
+	waitAudio(t, "second track", func() bool { return v.state(songs[1]).playing })
+	h.inlineQuery(t, "@demo_bot other")
+	if v.state(b.songs[0]).active || !v.state(songs[1]).playing {
+		t.Fatal("another query took over the previous playback")
+	}
+	h.inlineQuery(t, "@demo_bot audio")
+	b.list.ScrollTo(3)
+	h.frame()
+	waitFor(t, "send from second page", h.drawInline, func() bool { return len(b.songs) == 2 })
+	b.list.ScrollTo(3)
+	h.frame()
+	clickLabel(t, &h.router, "Отправить Утренний рейс", 0)
+	h.frame()
+	if msg := d.pending; msg == nil || msg.Inline == nil || msg.Inline.QueryID != 2 || msg.Inline.ResultID != "morning" || msg.Inline.Shown.Kind != model.MessageMusic {
+		t.Fatal("send button did not choose the original music result")
+	}
+}
+
+func TestInlineAudioAppend(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineAudio(t)
+	b, v := &h.p.composer.inline, h.p.audio
+	last := b.voices[len(b.voices)-1]
+	h.p.composer.chooseInline(h.p, len(b.rows)-1)
+	waitAudio(t, "last loaded recording", func() bool { return v.state(last).playing })
+	file := &model.MessageMedia{ID: last.Media.ID, MIMEType: "audio/ogg; codecs=opus"}
+	b.appendPage(model.InlineAnswer{QueryID: 3, Results: []model.InlineResult{{
+		ID: "plain", Kind: model.InlineFile, ContentKind: model.MessageFile, Content: file, Title: "Recording",
+		Message: model.Message{Text: "send text"},
+	}}})
+	h.frame()
+	if _, after := v.around(); !after {
+		t.Fatal("new results did not extend the active queue")
+	}
+	v.skip(1)
+	waitAudio(t, "voice returned as a file", func() bool {
+		m, state, _, _ := v.current()
+		return state.playing && m.Kind == model.MessageVoice && m.Media.Title == "Recording" && m.Key != last.Key
+	})
+	if file.Title != "" || file.MIMEType != "audio/ogg; codecs=opus" {
+		t.Fatal("playback edited the bot's original document")
+	}
+}
+
+func TestInlineAudioGallery(t *testing.T) {
+	h := newComposerHarness(t)
+	h.p.audio.silentAudio()
+	h.inlineQuery(t, "@gallery_bot q")
+	c := h.p.composer
+	clickLabel(t, &h.router, "Слушать Ночной трамвай", 0)
+	h.frame()
+	waitAudio(t, "gallery music", func() bool { return h.p.audio.state(c.inline.songs[0]).playing })
+	if c.draft(h.chat).sending {
+		t.Fatal("playing an audio tile sent the result")
+	}
+	clickLabel(t, &h.router, "Отправить Ночной трамвай", 0)
+	h.frame()
+	if msg := c.draft(h.chat).pending; msg == nil || msg.Inline == nil || msg.Inline.Shown.Kind != model.MessageMusic {
+		t.Fatal("gallery send did not choose the audio result")
+	}
+}
+
 func TestRenderInline(t *testing.T) {
 	dir := os.Getenv("INLINE_PNG_DIR")
 	if dir == "" {
@@ -356,6 +476,16 @@ func TestRenderInline(t *testing.T) {
 			return h.p.media.LoadingSeen() == 0
 		})
 		save("gallery")
+		hoverLabel(t, &h.router, "Слушать Ночной трамвай")
+		for range 16 {
+			h.frame()
+		}
+		save("gallery-audio-hover")
+		hoverLabel(t, &h.router, "Отправить Ночной трамвай")
+		for range 16 {
+			h.frame()
+		}
+		save("gallery-audio-send-hover")
 		hoverLabel(t, &h.router, "Фотография")
 		for range 16 {
 			h.frame()
@@ -407,6 +537,34 @@ func TestRenderInline(t *testing.T) {
 			h.frame()
 		}
 		save("link-row-hover")
+		h.withHeader = true
+		h.inlineAudio(t)
+		hoverLabel(t, &h.router, "Слушать Ночной трамвай")
+		for range 16 {
+			h.frame()
+		}
+		save("audio-hover")
+		h.clickInlinePlay(t, "Слушать Голосовое сообщение")
+		h.frame()
+		v := h.p.audio
+		waitAudio(t, "playing voice", func() bool { return v.state(c.inline.voices[0]).playing })
+		v.seekTime(3 * time.Second)
+		h.settleInline(t)
+		hoverLabel(t, &h.router, "Отправить Голосовое сообщение")
+		for range 24 {
+			h.frame()
+		}
+		save("audio-send-hover")
+		h.clickInlinePlay(t, "Слушать Ночной трамвай")
+		h.frame()
+		waitAudio(t, "playing music", func() bool { return v.state(c.inline.songs[0]).playing })
+		v.seekTime(2 * time.Second)
+		for range 24 {
+			h.frame()
+		}
+		save("audio-music")
+		v.stop()
+		h.withHeader = false
 		h.chat = 7
 		h.now = h.now.Add(time.Second)
 		h.inlineQuery(t, "@demo_bot q")

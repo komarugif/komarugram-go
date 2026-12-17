@@ -32,6 +32,11 @@ type audioEdge struct {
 }
 
 func newAudioPages(p *chatPage, list int64, m model.Message, origin musicListOrigin, queue []model.Message) *audioPages {
+	if inlineAudioMessage(m) {
+		// Only the composer can fetch more results. Keep the loaded
+		// slice for playback even after the query has changed.
+		return &audioPages{items: p.composer.inline.audioList(m.Kind)}
+	}
 	source, ok := p.source.(model.AudioGallery)
 	if !ok || list != m.Key.ChatID || list == 0 || m.Key.MessageID <= 0 || m.Playlist || m.Local() {
 		return nil
@@ -110,6 +115,9 @@ func (a *audioPages) merge(messages []model.Message, history bool) {
 
 func (v *audioPlayer) refreshAudioPagesLocked(owner bool) {
 	a := v.pages
+	if a.source == nil {
+		return // Inline results are appended by syncInline.
+	}
 	if a.descending {
 		if !owner || v.page.audioListOrigin == nil {
 			return
@@ -144,7 +152,7 @@ func (v *audioPlayer) refreshAudioPagesLocked(owner bool) {
 
 func (v *audioPlayer) prefetchAudioLocked() {
 	a := v.pages
-	if a == nil {
+	if a == nil || a.source == nil {
 		return
 	}
 	i := songIndex(a.items, v.key)

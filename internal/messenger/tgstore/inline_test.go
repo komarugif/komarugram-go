@@ -43,6 +43,37 @@ func inlineStore(t *testing.T, res *tg.MessagesBotResults, asked *int) *Store {
 	return s
 }
 
+func TestInlineAudioDocuments(t *testing.T) {
+	voice := &tg.DocumentAttributeAudio{Voice: true, Duration: 4, Waveform: []byte{1, 2, 3}}
+	res := &tg.MessagesBotResults{QueryID: 9, Results: []tg.BotInlineResultClass{
+		&tg.BotInlineResult{ID: "web", Type: "file", Content: &tg.WebDocumentNoProxy{
+			URL: "https://example.com/voice.ogg", MimeType: "audio/ogg", Size: 100,
+			Attributes: []tg.DocumentAttributeClass{voice},
+		}, SendMessage: &tg.BotInlineMessageText{Message: "link"}},
+		&tg.BotInlineMediaResult{ID: "voice", Type: "voice", Document: &tg.Document{
+			ID: 10, AccessHash: 1, MimeType: "audio/ogg",
+		}, SendMessage: &tg.BotInlineMessageMediaAuto{}},
+		&tg.BotInlineMediaResult{ID: "track", Type: "audio", Document: &tg.Document{
+			ID: 11, AccessHash: 2, MimeType: "audio/mpeg",
+			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeAudio{Title: "Track", Performer: "Band"}},
+		}, SendMessage: &tg.BotInlineMessageMediaAuto{}},
+	}}
+	s := inlineStore(t, res, new(int))
+	a, err := s.InlineResults(t.Context(), model.InlineQuery{Chat: 5, Bot: 77})
+	if err != nil || len(a.Results) != 3 {
+		t.Fatalf("audio results %v: %v", a.Results, err)
+	}
+	if r := a.Results[0]; r.ContentKind != model.MessageVoice || len(r.Content.Waveform) != 3 || r.Message.Text != "link" || r.Message.Media != nil {
+		t.Fatalf("web voice or send payload lost: %+v", r)
+	}
+	if r := a.Results[1]; r.ContentKind != model.MessageVoice || r.Message.Kind != model.MessageVoice {
+		t.Fatalf("voice without audio attributes: %+v", r)
+	}
+	if r := a.Results[2]; r.ContentKind != model.MessageMusic || r.Content.Title != "Track" || r.Content.Performer != "Band" {
+		t.Fatalf("track metadata lost: %+v", r)
+	}
+}
+
 // The results of every kind come through one converter, as Telegram
 // Desktop reads them: those it drops are dropped, and each sends the
 // message Telegram will make of it.

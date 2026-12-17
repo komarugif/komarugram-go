@@ -355,6 +355,16 @@ func inlineResult(account string, raw tg.BotInlineResultClass, webDC int, names 
 		if content, ok := r.GetContent(); ok && (kind == model.InlinePhoto || content.GetMimeType() != "text/html") {
 			out.Content = webMedia(content, webDC, refs)
 			out.ContentKind = webKind(kind, raw.GetType(), content.GetMimeType())
+			if kind == model.InlineAudio || kind == model.InlineFile {
+				for _, attr := range content.GetAttributes() {
+					if audio, ok := attr.(*tg.DocumentAttributeAudio); ok {
+						out.ContentKind = model.MessageMusic
+						if audio.Voice || raw.GetType() == "voice" {
+							out.ContentKind = model.MessageVoice
+						}
+					}
+				}
+			}
 		}
 		if thumb, ok := r.GetThumb(); ok {
 			out.Thumb = webMedia(thumb, webDC, refs)
@@ -378,6 +388,9 @@ func inlineResult(account string, raw tg.BotInlineResultClass, webDC int, names 
 		if media != nil {
 			m, ref := convertMessage(account, &tg.Message{Media: media}, names)
 			out.Content, out.ContentKind = m.Media, m.Kind
+			if kind == model.InlineAudio && m.Kind == model.MessageFile && m.Media != nil {
+				out.ContentKind = webKind(kind, raw.GetType(), m.Media.MIMEType)
+			}
 			locate(m.Media, ref)
 		}
 		if out.Content != nil {
@@ -495,6 +508,7 @@ func webMedia(doc tg.WebDocumentClass, dc int, refs map[string]fileLocation) *mo
 		case *tg.DocumentAttributeAudio:
 			m.Duration = time.Duration(a.Duration) * time.Second
 			m.Title, m.Performer = a.Title, a.Performer
+			m.Waveform = a.Waveform
 		case *tg.DocumentAttributeFilename:
 			m.FileName = a.FileName
 		}

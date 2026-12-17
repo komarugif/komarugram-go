@@ -46,29 +46,32 @@ func parseInline(text string, entities []model.Entity) (name, query string) {
 const inlineDelay = 400 * time.Millisecond
 
 type inlinePanel struct {
-	chat         int64
-	name, query  string
-	bot          model.InlineBot
-	restricted   bool
-	afterCancel  bool
-	due          time.Time
-	cancel       context.CancelFunc
-	pending      <-chan inlineReply
-	err          error
-	next         string
-	seen         map[string]bool
-	rows         []*inlineRow
-	list         scroll.List
-	height       heightTransition
-	loader       loadingIndicator
-	switchTo     *model.InlineSwitch
-	switchButton surface
-	gallery      bool
-	grid         inlineGrid
-	hover        hoverPlay
-	menu         inlineMenu
-	selected     int
-	tips         tooltips
+	chat          int64
+	name, query   string
+	bot           model.InlineBot
+	restricted    bool
+	afterCancel   bool
+	due           time.Time
+	cancel        context.CancelFunc
+	pending       <-chan inlineReply
+	err           error
+	next          string
+	seen          map[string]bool
+	rows          []*inlineRow
+	voices        []model.Message
+	songs         []model.Message
+	audioPrefetch model.MessageKey
+	list          scroll.List
+	height        heightTransition
+	loader        loadingIndicator
+	switchTo      *model.InlineSwitch
+	switchButton  surface
+	gallery       bool
+	grid          inlineGrid
+	hover         hoverPlay
+	menu          inlineMenu
+	selected      int
+	tips          tooltips
 }
 
 type inlineReply struct {
@@ -82,6 +85,7 @@ type inlineRow struct {
 	queryID int64
 	button  surface
 	preview *surface // separate thumbnail target on link rows
+	audio   *inlineAudioRow
 	line    int
 	box     image.Rectangle // relative to the start of its line
 }
@@ -207,7 +211,8 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	}
 	for _, r := range a.Results {
 		row := &inlineRow{result: r, queryID: a.QueryID}
-		if !b.gallery && row.link() && !row.disabled() && (r.Thumb != nil || r.Kind == model.InlinePhoto && r.Content != nil) {
+		b.addAudio(row)
+		if row.audio == nil && !b.gallery && row.link() && !row.disabled() && (r.Thumb != nil || r.Kind == model.InlinePhoto && r.Content != nil) {
 			row.preview = new(surface)
 		}
 		b.rows = append(b.rows, row)
@@ -323,6 +328,12 @@ func (c *messageComposer) chooseInline(p *chatPage, i int) {
 		return
 	}
 	row := b.rows[i]
+	if row.audio != nil {
+		if c.chat == b.chat && !c.draft(c.chat).sending {
+			row.audio.toggle(p)
+		}
+		return
+	}
 	c.actInline(p, i, row.mediaResult() && (b.gallery || !row.link()))
 }
 

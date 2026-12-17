@@ -340,8 +340,8 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   and bounded by the window); a list, scrolled, asking the next page near its
   end.
 - List rows by kind (1.3): thumbnail 64 dp or a first-letter circle, title up
-  to two lines, description, domain of the URL; file and audio rows with
-  their icon; contact with initials; location and venue with a map thumbnail
+  to two lines, description, domain of the URL; files with their icon;
+  contact with initials; location and venue with a map thumbnail
   (only if the client can draw one; else a pin icon).
 - Gallery: the rows of tiles of the GIF tab (`gifRowCount`, `gifWidths` in
   `composer_picker.go`), photos, GIFs and stickers as tiles, other kinds as
@@ -359,11 +359,17 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   button. An empty answer stays hidden here, while an explicit query still
   shows the no-results message. With just the bot prefix, either action
   clears the field.
+- Clicking an audio row or tile, or pressing Enter, plays or pauses it
+  in the mini-player. The arrow button and the context menu send the
+  original bot result. Voices and music have separate queues in result
+  order. The player keeps the loaded entries when the query changes.
+  Try `@demo_bot audio` for both kinds of
+  audio across two pages.
 - In a list, clicking a link row sends the result immediately. Its thumbnail
   opens the viewer with a Send button. This includes web videos such as
   `@vid`, whose `video` results can carry a `text/html` page and a poster
   with no separate `url` field. The viewer shows the poster in that case.
-  Gallery tiles and ordinary photo, GIF and video results still open the
+  Photo, GIF and video tiles and ordinary media rows still open the
   viewer. Closing it leaves the panel intact and sends nothing.
 - The viewer's arrows and thumbnail strip follow the query's results in
   order, skipping rows without a preview. Each preview, including a link

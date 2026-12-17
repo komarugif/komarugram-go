@@ -11,6 +11,7 @@ import (
 	"image/color"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -202,9 +203,11 @@ type audioFile struct {
 // openFile gives m's file: a stream that downloads as it is read, when the
 // store has one and the file is not all there yet, or else the file.
 func openFile(ctx context.Context, source model.ConversationStore, m model.Message) (*audioFile, error) {
+	// Inline web documents use upload.getWebFile via Media, not the
+	// document range reader. Telegram-hosted audio still streams.
 	if s, ok := source.(interface {
 		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
-	}); ok && m.Media.Size > 0 {
+	}); ok && m.Media.Size > 0 && !strings.HasPrefix(m.Media.ID, "inline/") {
 		r, size, closeStream, err := s.MediaStream(context.Background(), m)
 		if err != nil {
 			return nil, err
@@ -723,7 +726,7 @@ func (v *audioPlayer) workOutWaveform(ctx context.Context, source model.Conversa
 	v.waveforms[m.Media.ID] = w
 	v.mu.Unlock()
 	// A store that keeps it has it the next time, without the file.
-	if k, ok := source.(model.WaveformKeeper); ok {
+	if k, ok := source.(model.WaveformKeeper); ok && !inlineAudioMessage(m) {
 		k.KeepWaveform(m, w)
 	}
 }
@@ -812,6 +815,7 @@ func (v *audioPlayer) fail(ctx context.Context, m model.Message, p *chatPage, de
 	}
 	v.stopLocked()
 	v.notifyMusicWindowLocked()
+	external = external && !inlineAudioMessage(m)
 	if external {
 		v.external = &m
 	}
@@ -898,10 +902,10 @@ func (v *audioPlayer) stop() {
 }
 
 func (v *audioPlayer) stopLocked() {
-	if v.pages != nil {
+	if v.pages != nil && v.pages.cancel != nil {
 		v.pages.cancel()
-		v.pages = nil
 	}
+	v.pages = nil
 	v.lyricsFile = nil
 	if v.cancel != nil {
 		v.cancel()
@@ -1165,29 +1169,32 @@ func (p *chatPage) audioPlate(gtx layout.Context, cover image.Image, size image.
 // nil: play, pause, or, while the file opens, the ring of a file's download,
 // whose cross cancels it.
 func (p *chatPage) audioButton(gtx layout.Context, vr *audioRow, state audioState, cover image.Image) layout.Dimensions {
-	d := gtx.Dp(44)
-	size := image.Pt(d, d)
 	return vr.button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		ink := p.audioPlate(gtx, cover, size)
-		gtx.Constraints = layout.Exact(size)
-		if state.uploading {
-			return vr.ring.layout(gtx, d, true, state.uploaded, iconClear, ink, wdk.AnimationsEnabled(gtx))
-		}
-		if state.loading {
-			return vr.ring.layout(gtx, d, true, -1, iconClear, ink, wdk.AnimationsEnabled(gtx))
-		}
-		vr.ring.reset()
-		layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			icon := iconPlayFile
-			if state.playing {
-				icon = iconPauseFile
-			}
-			return exact(gtx, image.Pt(gtx.Dp(24), gtx.Dp(24)), func(gtx layout.Context) layout.Dimensions {
-				return icon(gtx, ink)
-			})
-		})
-		return layout.Dimensions{Size: size}
+		return p.audioButtonFace(gtx, vr, state, cover, gtx.Dp(44))
 	})
+}
+
+func (p *chatPage) audioButtonFace(gtx layout.Context, vr *audioRow, state audioState, cover image.Image, d int) layout.Dimensions {
+	size := image.Pt(d, d)
+	ink := p.audioPlate(gtx, cover, size)
+	gtx.Constraints = layout.Exact(size)
+	if state.uploading {
+		return vr.ring.layout(gtx, d, true, state.uploaded, iconClear, ink, wdk.AnimationsEnabled(gtx))
+	}
+	if state.loading {
+		return vr.ring.layout(gtx, d, true, -1, iconClear, ink, wdk.AnimationsEnabled(gtx))
+	}
+	vr.ring.reset()
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		icon := iconPlayFile
+		if state.playing {
+			icon = iconPauseFile
+		}
+		return exact(gtx, image.Pt(gtx.Dp(24), gtx.Dp(24)), func(gtx layout.Context) layout.Dimensions {
+			return icon(gtx, ink)
+		})
+	})
+	return layout.Dimensions{Size: size}
 }
 
 // audioTime is the time an audio row tells: its length, and how far it

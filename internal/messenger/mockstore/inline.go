@@ -92,6 +92,24 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 		}
 		a.Results = append(a.Results, r)
 	}
+	if q.Bot == DemoInlineBot && q.Query == "audio" {
+		if q.Offset == "" {
+			a.Next = "more"
+			add(model.InlineAudio, "voice", "Голосовое сообщение")
+			add(model.InlineAudio, "music", "Ночной трамвай")
+			add(model.InlineFile, "voice", "Запись репетиции")
+			a.Results[2].ID = "rehearsal"
+		} else {
+			a.QueryID = 2
+			add(model.InlineAudio, "music", "Утренний рейс")
+			song := *a.Results[0].Content
+			song.Thumbnail, song.Title = nil, a.Results[0].Title
+			a.Results[0].Content, a.Results[0].Message.Media, a.Results[0].Thumb = &song, &song, nil
+			add(model.InlineAudio, "voice", "После концерта")
+			a.Results[0].ID, a.Results[1].ID = "morning", "concert"
+		}
+		return a, nil
+	}
 	if q.Bot == DemoInlineBot && q.Query == "round" {
 		add(model.InlineVideo, "round", "Видеосообщение")
 		return a, nil

@@ -509,6 +509,8 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 		// Over the chat of what plays, the history goes to it; over
 		// another, or another page, that chat opens at it.
 		switch {
+		case inlineAudioMessage(m):
+			return // A bot result has no chat message to jump to.
 		case m.Playlist:
 			// A song of a profile's playlist is in no chat: the
 			// playlist opens.
@@ -536,6 +538,13 @@ func audioTitle(m model.Message, now time.Time, l localization.Catalog) (string,
 			title = l.T("history.file")
 		}
 		return title, m.Media.Performer
+	}
+	if inlineAudioMessage(m) {
+		title := m.Media.Title
+		if title == "" {
+			title = l.T("history.voice")
+		}
+		return title, m.SenderName
 	}
 	name := m.SenderName
 	if m.Outgoing {

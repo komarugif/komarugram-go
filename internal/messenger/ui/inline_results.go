@@ -42,6 +42,9 @@ func (b *inlinePanel) placeholder(gtx layout.Context, d *messageDraft, size imag
 
 func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, above int, l localization.Catalog) {
 	b := &c.inline
+	if (len(b.voices) != 0 || len(b.songs) != 0) && p.audio.syncInline(b) {
+		c.nextInlinePage()
+	}
 	var status string
 	loading := false
 	switch {
@@ -139,7 +142,9 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 				line := b.grid.lines[n]
 				for i := line.first; i < line.end; i++ {
 					r := b.rows[i]
-					if r.preview != nil && r.preview.Clicked(gtx) {
+					if r.audio != nil && r.audio.send.Clicked(gtx) {
+						c.sendInline(i)
+					} else if r.preview != nil && r.preview.Clicked(gtx) {
 						c.actInline(p, i, true)
 					} else if !r.disabled() && r.button.Clicked(gtx) {
 						c.chooseInline(p, i)
@@ -220,6 +225,9 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 		gtx = gtx.Disabled()
 	}
 	style := surfaceStyle{radius: gtx.Dp(8), background: bg, content: fg, button: name, checkable: true, selected: selected}
+	if r.audio != nil {
+		return r.audio.layout(gtx, p, b, &r.button, style, title, l)
+	}
 	if b.gallery {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, style.radius).Push(gtx.Ops).Pop()
 		r.tile(gtx, p, b, l)
