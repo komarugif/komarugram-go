@@ -15,6 +15,7 @@ import (
 // of chat history on screen. The player's mutex guards it across tracks.
 type audioPages struct {
 	source     model.AudioGallery
+	inline     *inlineAudioSource
 	chat       int64
 	kind       model.SharedKind
 	descending bool // shared media lists newest first
@@ -35,7 +36,12 @@ func newAudioPages(p *chatPage, list int64, m model.Message, origin musicListOri
 	if inlineAudioMessage(m) {
 		// Only the composer can fetch more results. Keep the loaded
 		// slice for playback even after the query has changed.
-		return &audioPages{items: p.composer.inline.audioList(m.Kind)}
+		b := &p.composer.inline
+		src := &inlineAudioSource{chat: b.chat, name: b.name, query: b.query, bot: b.bot, pages: b.pages}
+		if p.inlineOrigin != nil {
+			src.origin = p.inlineOrigin()
+		}
+		return &audioPages{items: b.audioList(m.Kind), inline: src}
 	}
 	source, ok := p.source.(model.AudioGallery)
 	if !ok || list != m.Key.ChatID || list == 0 || m.Key.MessageID <= 0 || m.Playlist || m.Local() {

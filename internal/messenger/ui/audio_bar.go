@@ -510,7 +510,7 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 		// another, or another page, that chat opens at it.
 		switch {
 		case inlineAudioMessage(m):
-			return // A bot result has no chat message to jump to.
+			p.jumpToInlineAudio(gtx, m.Key)
 		case m.Playlist:
 			// A song of a profile's playlist is in no chat: the
 			// playlist opens.

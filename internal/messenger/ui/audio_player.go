@@ -1035,11 +1035,9 @@ func (r *audioRow) waveformBars(waveform []byte) []int {
 	return r.bars
 }
 
-// update takes the clicks on the row's button and the presses on its
-// waveform or bar: a click there, or a drag across, moves m there on
-// release. It returns what the player tells of m, and the progress to draw:
-// the drag's, while there is one.
-func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (audioState, float32) {
+// updateSeek handles a click or drag on a waveform or music bar. A
+// release starts playback at that fraction, even on an inactive row.
+func (vr *audioRow) updateSeek(gtx layout.Context, p *chatPage, list int64, m model.Message) {
 	if !vr.pressed {
 		vr.drag = -1
 	}
@@ -1055,6 +1053,9 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 		at := max(0, min(1, e.Position.X/float32(vr.width)))
 		switch e.Kind {
 		case pointer.Press:
+			if e.Source == pointer.Mouse && e.Buttons != pointer.ButtonPrimary {
+				continue
+			}
 			vr.pressed, vr.drag = true, at
 		case pointer.Drag:
 			if vr.pressed {
@@ -1062,13 +1063,17 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 			}
 		case pointer.Release:
 			if vr.pressed {
-				p.audio.toggle(p, m, at)
+				p.audio.toggleIn(p, list, m, at)
 			}
 			vr.pressed, vr.drag = false, -1
 		case pointer.Cancel:
 			vr.pressed, vr.drag = false, -1
 		}
 	}
+}
+
+func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (audioState, float32) {
+	vr.updateSeek(gtx, p, p.chat, m)
 	upload, uploading := p.uploading(gtx, m)
 	if vr.button.Clicked(gtx) {
 		if uploading {
@@ -1086,11 +1091,14 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 		// The time and the progress move while it plays.
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
 	}
-	progress := state.progress
-	if vr.drag >= 0 {
-		progress = vr.drag
+	return state, vr.progress(state)
+}
+
+func (vr *audioRow) progress(state audioState) float32 {
+	if vr.pressed {
+		return vr.drag
 	}
-	return state, progress
+	return state.progress
 }
 
 // seekArea makes size, at the current origin, take the presses that move
@@ -1283,18 +1291,7 @@ func (p *chatPage) musicLayout(gtx layout.Context, r *messageRow, m model.Messag
 				}),
 				vspace(6),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					// The bar is thin; the area that moves it is taller.
-					size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))
-					// The music player's bar, smaller: no thumb until the
-					// song is loaded.
-					wave := vr.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(state.playing && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
-					style := seekBarStyle{heard: sc.Primary.Color, rest: audioRest(sc), stroke: 3, gap: 4, thumb: 14}
-					if !state.active {
-						style.thumb = 0
-					}
-					drawSeekBar(gtx, size, progress, wave, 0, seekWavePhase(gtx, wave), style)
-					vr.seekArea(gtx, size)
-					return layout.Dimensions{Size: size}
+					return vr.musicSeekBar(gtx, state, progress)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, audioTime(state, m.Media.Duration), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
@@ -1333,6 +1330,20 @@ func drawBar(gtx layout.Context, size image.Point, progress float32, knob bool, 
 		c := image.Pt(min(max(x, d/2), size.X-d/2), size.Y/2)
 		paint.FillShape(gtx.Ops, heard.AsNRGBA(), clip.Ellipse{Min: c.Sub(image.Pt(d/2, d/2)), Max: c.Add(image.Pt(d/2, d/2))}.Op(gtx.Ops))
 	}
+}
+
+func (vr *audioRow) musicSeekBar(gtx layout.Context, state audioState, progress float32) layout.Dimensions {
+	sc := scheme(gtx)
+	// The bar is thin; the area that moves it is taller.
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(16))
+	wave := vr.wave.AnimateFor(gtx, wdk.AnimationProgress, boolAmount(state.playing && wdk.AnimationEnabled(gtx, wdk.AnimationProgress)))
+	style := seekBarStyle{heard: sc.Primary.Color, rest: audioRest(sc), stroke: 3, gap: 4, thumb: 14}
+	if !state.active {
+		style.thumb = 0
+	}
+	drawSeekBar(gtx, size, progress, wave, 0, seekWavePhase(gtx, wave), style)
+	vr.seekArea(gtx, size)
+	return layout.Dimensions{Size: size}
 }
 
 // drawWaveform draws bars, from 0 to 31, as rounded strokes across size,

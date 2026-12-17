@@ -363,7 +363,12 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   in the mini-player. The arrow button and the context menu send the
   original bot result. Voices and music have separate queues in result
   order. The player keeps the loaded entries when the query changes.
-  Try `@demo_bot audio` for both kinds of
+  Click or drag on a voice waveform or a track's progress bar to seek.
+  Clicking the mini-player title returns to the original chat and
+  reveals the current result. The queue retains the bot's pages and
+  playback keys, so reopening a query does not depend on getting the
+  same results again. An unrelated draft is restored when the query
+  closes or a result is sent. Try `@demo_bot audio` for both kinds of
   audio across two pages.
 - In a list, clicking a link row sends the result immediately. Its thumbnail
   opens the viewer with a Send button. This includes web videos such as

@@ -32,7 +32,7 @@ func inlineAudioMessage(m model.Message) bool {
 	return m.Key.ChatID == 0 && m.ViaBotID != 0
 }
 
-func (b *inlinePanel) addAudio(row *inlineRow) {
+func (b *inlinePanel) addAudio(row *inlineRow, id model.MessageID) {
 	r := row.result
 	if row.disabled() || r.Content == nil || r.Kind != model.InlineAudio && r.Kind != model.InlineFile {
 		return
@@ -56,7 +56,7 @@ func (b *inlinePanel) addAudio(row *inlineRow) {
 	media.Performer = cmp.Or(media.Performer, r.Description)
 	media.Thumbnail = cmp.Or(media.Thumbnail, r.Thumb)
 	m := model.Message{
-		Key:  model.MessageKey{MessageID: model.MessageID(inlineAudioID.Add(1))},
+		Key:  model.MessageKey{MessageID: id},
 		Kind: kind, Media: &media, ViaBotID: b.bot.ID,
 		SenderName: "@" + b.bot.Username, NoForwards: true,
 	}
@@ -84,13 +84,14 @@ func (v *audioPlayer) syncInline(b *inlinePanel) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	a := v.pages
-	if a == nil || a.source != nil || len(a.items) == 0 {
+	if a == nil || a.inline == nil || len(a.items) == 0 {
 		return false
 	}
 	items := b.audioList(v.msg.Kind)
 	if len(items) == 0 || items[0].Key != a.items[0].Key {
 		return false
 	}
+	a.inline.pages = b.pages
 	if len(items) > len(a.items) {
 		a.items = items
 		if v.music != nil {
@@ -121,6 +122,9 @@ func (r *inlineAudioRow) toggle(p *chatPage) {
 func (r *inlineAudioRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, play *surface, style surfaceStyle, title string, l localization.Catalog) layout.Dimensions {
 	size := gtx.Constraints.Max
 	m := r.message
+	if internalAudio(m) {
+		r.player.updateSeek(gtx, p, 0, m)
+	}
 	state := p.audio.state(m)
 	action := l.T("audio.play")
 	if state.loading {
@@ -141,6 +145,11 @@ func (r *inlineAudioRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel,
 		play.Layout(gtx, size, style, nil)
 		layout.Center.Layout(gtx, face)
 		layout.S.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if state.active && size.X >= gtx.Dp(56) {
+				return layout.Inset{Left: 6, Right: 6, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return r.seekBar(gtx, p, state)
+				})
+			}
 			return label(gtx, title, token.TypestyleLabelMedium, style.content, 1)
 		})
 		layout.NE.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -150,6 +159,8 @@ func (r *inlineAudioRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel,
 	}
 	right := size.X - min(size.X/3, gtx.Dp(56))
 	inRect(gtx, image.Rect(0, 0, right, size.Y), func(gtx layout.Context) layout.Dimensions {
+		// Register the seek area above the row so release cannot toggle
+		// playback as well as seeking.
 		play.Layout(gtx, gtx.Constraints.Max, style, nil)
 		return layout.Inset{Left: 14, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -181,6 +192,9 @@ func (r *inlineAudioRow) labels(gtx layout.Context, p *chatPage, title string, s
 	sc := scheme(gtx)
 	desc := m.Media.Performer
 	if length := cmp.Or(state.duration, m.Media.Duration); length > 0 {
+		if r.player.pressed {
+			state.elapsed = time.Duration(float64(length) * float64(r.player.drag))
+		}
 		desc = strings.TrimSpace(desc + "  " + audioTime(state, length))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -188,18 +202,25 @@ func (r *inlineAudioRow) labels(gtx layout.Context, p *chatPage, title string, s
 			return label(gtx, title, token.TypestyleBodyLargeEmphasized, sc.Surface.OnColor, 1)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if m.Kind != model.MessageVoice {
-				return layout.Dimensions{}
-			}
-			bars := r.player.waveformBars(p.audio.waveform(m))
-			if len(bars) == 0 {
-				return layout.Dimensions{}
-			}
-			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(18))
-			drawWaveform(gtx, bars, size, state.progress, sc.Primary.Color, audioRest(sc))
-			return layout.Dimensions{Size: size}
+			return r.seekBar(gtx, p, state)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, desc, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
 		}))
+}
+
+func (r *inlineAudioRow) seekBar(gtx layout.Context, p *chatPage, state audioState) layout.Dimensions {
+	if !internalAudio(r.message) || gtx.Constraints.Max.X < gtx.Dp(20) {
+		return layout.Dimensions{}
+	}
+	progress := r.player.progress(state)
+	if r.message.Kind == model.MessageMusic {
+		return r.player.musicSeekBar(gtx, state, progress)
+	}
+	sc := scheme(gtx)
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(18))
+	bars := r.player.waveformBars(p.audio.waveform(r.message))
+	drawWaveform(gtx, bars, size, progress, sc.Primary.Color, audioRest(sc))
+	r.player.seekArea(gtx, size)
+	return layout.Dimensions{Size: size}
 }

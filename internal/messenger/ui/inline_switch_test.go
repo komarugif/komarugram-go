@@ -36,6 +36,42 @@ func (h *walletApp) inlineFrame(router *input.Router) func(layout.Context) {
 	}
 }
 
+func TestInlineAudioReturnFromAnotherChat(t *testing.T) {
+	h := newWalletApp(t, image.Pt(1100, 900))
+	a := h.app
+	var router input.Router
+	frame := h.inlineFrame(&router)
+	draw := func() { frame(h.context()) }
+	a.openSection(h.context(), folderSection(0, false))
+	a.open(chatPick{ID: 2})
+	draw()
+	p := a.history
+	p.audio.silentAudio()
+	c := p.composer
+	c.draft(2).editor.SetText("@demo_bot audio")
+	waitFor(t, "inline music", draw, func() bool { return len(c.inline.songs) == 2 })
+	c.chooseInline(p, 1)
+	waitAudio(t, "first track", func() bool { return p.audio.state(c.inline.songs[0]).playing })
+	p.audio.skip(1)
+	song := c.inline.songs[1]
+	waitAudio(t, "track chosen from mini-player", func() bool { return p.audio.state(song).playing })
+	a.open(chatPick{ID: 3})
+	draw()
+	waitFor(t, "mini-player in another chat", draw, func() bool {
+		return c.chat == 3 && p.audioBar.height.value > 0 && p.audioBar.height.value == p.audioBar.height.target
+	})
+	c.draft(3).editor.SetText("keep this")
+	draw()
+	clickLabel(t, &router, "Утренний рейс", 0)
+	draw()
+	waitFor(t, "original chat and active track", draw, func() bool {
+		return a.selected == 2 && c.chat == 2 && c.inline.selected == 3
+	})
+	if c.inline.rows[3].audio.message.Key != song.Key || !p.audio.state(song).playing || c.draft(3).editor.Text() != "keep this" {
+		t.Fatal("wrong playback or draft after returning to inline music")
+	}
+}
+
 func TestInlinePreviewNavigation(t *testing.T) {
 	dir := inlineRenderDir(t)
 	h := newWalletApp(t, image.Pt(1100, 900))

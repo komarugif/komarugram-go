@@ -36,11 +36,12 @@ import (
 )
 
 type messageDraft struct {
-	editor   widget.Editor
-	entities []model.Entity
-	text     string
-	pending  *model.OutgoingMessage
-	sending  bool
+	inlineBefore *draftBefore
+	editor       widget.Editor
+	entities     []model.Entity
+	text         string
+	pending      *model.OutgoingMessage
+	sending      bool
 	// err is why the last message was not sent: Send then retries it. It
 	// is told in the history's toast once, when it happens.
 	err  error
@@ -77,6 +78,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	audioReturn   *inlineAudioReturn
 	inline        inlinePanel
 	suggestions   inlineSuggestions
 	shortcuts     shortcutPreferences
@@ -480,6 +482,10 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	if next == d.text {
 		return
 	}
+	if next == "" && d.inlineBefore != nil && d.editing == nil {
+		d.restoreInlineDraft()
+		return
+	}
 	caret, _ := d.editor.Selection()
 	d.entities = shiftEntities(d.text, next, d.entities, caret)
 	d.text = next
@@ -604,6 +610,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 					d.editor.SetText("")
 					d.text = ""
 					d.entities = nil
+					d.restoreInlineDraft()
 				}
 				d.pending = nil
 				if d.reply != nil && r.request.ReplyTo == d.reply.Key.MessageID {
@@ -675,6 +682,13 @@ drained:
 	d := c.draft(chat)
 	c.updateRecording(gtx, l)
 	c.updateEdit(chat, p, l)
+	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	if jump := c.audioReturn; jump != nil && jump.chat == chat {
+		c.audioReturn = nil
+		if inlineAllowed && permissions.Allows(model.SendInline) && d.editing == nil && !d.sending {
+			c.showInlineAudio(gtx, d, jump)
+		}
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &c.editorHit, Kinds: pointer.Press})
 		if !ok {
@@ -740,7 +754,6 @@ drained:
 			}
 		}
 	}
-	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
 	c.updateInline(gtx, d, inlineAllowed)
 	c.updateSuggestions(d, p, inlineAllowed && !d.sending)
 	// Register key filters on the very frame that first shows the list.

@@ -58,6 +58,8 @@ type inlinePanel struct {
 	next          string
 	seen          map[string]bool
 	rows          []*inlineRow
+	pages         []inlineResultPage
+	revealAudio   bool
 	voices        []model.Message
 	songs         []model.Message
 	audioPrefetch model.MessageKey
@@ -198,6 +200,13 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 }
 
 func (b *inlinePanel) appendPage(a model.InlineAnswer) {
+	n := int64(len(a.Results))
+	b.addPage(inlineResultPage{answer: a, base: model.MessageID(inlineAudioID.Add(n) - n)})
+}
+
+func (b *inlinePanel) addPage(page inlineResultPage) {
+	b.pages = append(b.pages, page)
+	a := page.answer
 	b.due = time.Time{}
 	if b.seen == nil {
 		b.seen = make(map[string]bool)
@@ -209,9 +218,9 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	if len(a.Results) > 0 && !b.seen[a.Next] {
 		b.next = a.Next
 	}
-	for _, r := range a.Results {
+	for i, r := range a.Results {
 		row := &inlineRow{result: r, queryID: a.QueryID}
-		b.addAudio(row)
+		b.addAudio(row, page.base+model.MessageID(i+1))
 		if row.audio == nil && !b.gallery && row.link() && !row.disabled() && (r.Thumb != nil || r.Kind == model.InlinePhoto && r.Content != nil) {
 			row.preview = new(surface)
 		}
@@ -239,6 +248,13 @@ func (c *messageComposer) inlineVisible() bool {
 
 func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
 	b := &c.inline
+	if d.inlineBefore != nil {
+		b.reset()
+		d.restoreInlineDraft()
+		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
 	text := ""
 	if b.query != "" {
 		text = "@" + b.name + " "

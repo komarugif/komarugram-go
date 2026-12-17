@@ -272,6 +272,8 @@ func (h *composerHarness) inlineAudio(t *testing.T) {
 	h.settleInline(t)
 }
 
+// The middle of an audio row is now the seek area. Press the leading
+// play/pause button when testing the toggle.
 func (h *composerHarness) clickInlinePlay(t *testing.T, name string) {
 	t.Helper()
 	bounds := semanticsOf(&h.router).node(t, name).Desc.Bounds
@@ -330,6 +332,91 @@ func TestInlineAudio(t *testing.T) {
 	h.frame()
 	if msg := d.pending; msg == nil || msg.Inline == nil || msg.Inline.QueryID != 2 || msg.Inline.ResultID != "morning" || msg.Inline.Shown.Kind != model.MessageMusic {
 		t.Fatal("send button did not choose the original music result")
+	}
+}
+
+func TestInlineAudioSeek(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineAudio(t)
+	c, v := h.p.composer, h.p.audio
+	for i, name := range []string{"Голосовое сообщение", "Ночной трамвай"} {
+		row := c.inline.rows[i].audio
+		bounds := semanticsOf(&h.router).node(t, "Слушать "+name).Desc.Bounds
+		at := center(bounds)
+		at.X = float32(bounds.Max.X - row.player.width/4)
+		queueClick(&h.router, at)
+		h.frame()
+		waitAudio(t, "seek on idle result", func() bool {
+			s := v.state(row.message)
+			return s.playing && s.progress > .65 && s.progress < .85
+		})
+		h.frame()
+		h.settleInline(t)
+		bounds = semanticsOf(&h.router).node(t, "Пауза "+name).Desc.Bounds
+		at = center(bounds)
+		h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+		h.frame()
+		at.X = float32(bounds.Max.X - row.player.width*3/4)
+		h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+		h.frame()
+		if !row.player.pressed || row.player.drag > .35 {
+			t.Fatal("drag did not preview the new position")
+		}
+		h.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
+		h.frame()
+		s := v.state(row.message)
+		if !s.playing || s.progress < .15 || s.progress > .35 || c.draft(h.chat).sending {
+			t.Fatalf("seek on playing result %s: %+v", name, s)
+		}
+	}
+}
+
+func TestInlineAudioReturn(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineAudio(t)
+	c, v := h.p.composer, h.p.audio
+	d := c.draft(h.chat)
+	last := c.inline.voices[2]
+	c.chooseInline(h.p, len(c.inline.rows)-1)
+	waitAudio(t, "last voice on second page", func() bool { return v.state(last).playing })
+	v.seekTime(3 * time.Second)
+	h.inlineKey(key.NameEscape)
+	h.inlineKey(key.NameEscape)
+	if c.inlineVisible() {
+		t.Fatal("query still visible")
+	}
+	for _, draft := range []string{"", "draft to keep"} {
+		d.editor.SetText(draft)
+		h.frame()
+		waitFor(t, "mini-player opened", h.drawInline, func() bool {
+			height := &h.p.audioBar.height
+			return height.value == height.target
+		})
+		clickLabel(t, &h.router, "После концерта", 0)
+		h.frame()
+		waitFor(t, "reopen current recording", h.drawInline, func() bool {
+			return c.inlineVisible() && c.inline.selected == 4
+		})
+		h.settleInline(t)
+		b := &c.inline
+		if d.editor.Text() != "@demo_bot audio" || b.rows[b.selected].audio.message.Key != last.Key || b.rows[b.selected].queryID != 2 {
+			t.Fatal("wrong query, recording or page")
+		}
+		s := v.state(last)
+		if !s.playing || s.elapsed < 2900*time.Millisecond || d.sending {
+			t.Fatal("return interrupted playback or sent the result")
+		}
+		pos := b.list.Position
+		if b.rows[b.selected].line >= pos.First+pos.Count {
+			t.Fatal("active result was not scrolled into view")
+		}
+		h.inlineKey(key.NameEscape)
+		if draft == "" {
+			h.inlineKey(key.NameEscape)
+		}
+		if d.editor.Text() != draft {
+			t.Fatalf("restored draft %q, want %q", d.editor.Text(), draft)
+		}
 	}
 }
 
@@ -563,6 +650,22 @@ func TestRenderInline(t *testing.T) {
 			h.frame()
 		}
 		save("audio-music")
+		next := c.inline.songs[1]
+		v.skip(1)
+		waitAudio(t, "second music result", func() bool { return v.state(next).playing })
+		v.seekTime(3 * time.Second)
+		h.inlineKey(key.NameEscape)
+		h.inlineKey(key.NameEscape)
+		clickLabel(t, &h.router, "Утренний рейс", 0)
+		h.frame()
+		waitFor(t, "restored inline track", h.drawInline, func() bool {
+			return c.inlineVisible() && c.inline.selected == 3
+		})
+		h.settleInline(t)
+		for range 16 {
+			h.frame()
+		}
+		save("audio-return")
 		v.stop()
 		h.withHeader = false
 		h.chat = 7

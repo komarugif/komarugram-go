@@ -67,6 +67,10 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		return
 	}
 	b.arrange(gtx, width-2*gap, gap)
+	if b.revealAudio {
+		b.revealAudio = false
+		b.list.ScrollTo(b.rows[b.selected].line)
+	}
 	header, spacing := 0, 0
 	if b.switchTo != nil && !b.restricted {
 		header = gtx.Dp(44)
