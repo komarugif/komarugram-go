@@ -70,7 +70,7 @@ func (c *messageComposer) layoutInlineMenu(gtx layout.Context, p *chatPage, body
 	}
 	r := b.rows[m.index].result
 	items := []infoMenuItem{{item: &m.send, icon: iconSend, text: l.T("composer.send")}}
-	if r.Kind == model.InlinePhoto || r.Kind == model.InlineVideo {
+	if r.Kind == model.InlinePhoto || r.Kind == model.InlineVideo && (r.Content != nil || r.Thumb != nil) {
 		items = append(items, infoMenuItem{item: &m.preview, icon: iconOpenInNew, text: l.T("inline.open")})
 	}
 	if gifs, ok := p.source.(model.SavedGIFStore); ok && r.Kind == model.InlineGIF && r.DocumentID != 0 && r.Content != nil && !gifs.SavedGIF(r.Content.ID) {

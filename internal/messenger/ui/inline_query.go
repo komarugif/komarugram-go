@@ -81,6 +81,7 @@ type inlineRow struct {
 	result  model.InlineResult
 	queryID int64
 	button  surface
+	preview *surface // separate thumbnail target on link rows
 	line    int
 	box     image.Rectangle // relative to the start of its line
 }
@@ -205,7 +206,11 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 		b.next = a.Next
 	}
 	for _, r := range a.Results {
-		b.rows = append(b.rows, &inlineRow{result: r, queryID: a.QueryID})
+		row := &inlineRow{result: r, queryID: a.QueryID}
+		if !b.gallery && row.link() && !row.disabled() && (r.Thumb != nil || r.Kind == model.InlinePhoto && r.Content != nil) {
+			row.preview = new(surface)
+		}
+		b.rows = append(b.rows, row)
 	}
 }
 
@@ -279,12 +284,26 @@ func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
 	}
 }
 
+func (r *inlineRow) link() bool {
+	// @vid supplies a text/html page and leaves the optional URL field
+	// empty. The store keeps the poster but no playable document.
+	return r.result.URL != "" || r.result.Kind == model.InlineVideo && r.result.Content == nil
+}
+
+func (r *inlineRow) mediaResult() bool {
+	switch r.result.Kind {
+	case model.InlinePhoto, model.InlineGIF, model.InlineVideo:
+		return r.result.Content != nil || r.result.Thumb != nil
+	}
+	return false
+}
+
 func (r *inlineRow) disabled() bool {
 	switch r.result.Kind {
 	case model.InlineGame, model.InlineWidget:
 		return true
 	case model.InlineVideo:
-		if r.result.Content == nil && r.result.Thumb == nil {
+		if r.result.Content == nil && r.result.Thumb == nil && r.result.URL == "" {
 			return true
 		}
 	}
@@ -292,7 +311,12 @@ func (r *inlineRow) disabled() bool {
 }
 
 func (c *messageComposer) chooseInline(p *chatPage, i int) {
-	c.actInline(p, i, true)
+	b := &c.inline
+	if i < 0 || i >= len(b.rows) {
+		return
+	}
+	row := b.rows[i]
+	c.actInline(p, i, row.mediaResult() && (b.gallery || !row.link()))
 }
 
 func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
@@ -309,15 +333,17 @@ func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 			c.submit(chat, model.OutgoingMessage{Inline: choice})
 		}
 	}
-	if preview && (r.Kind == model.InlinePhoto || r.Kind == model.InlineGIF || r.Kind == model.InlineVideo) {
+	if preview {
 		if p.previewInline != nil {
 			// A video hosted on a site can have just a poster. No history
 			// id: negative ids belong to stories.
 			m := model.Message{Kind: r.ContentKind, Media: r.Content, SenderName: "@" + b.bot.Username, Key: model.MessageKey{ChatID: chat}}
-			if m.Media == nil {
+			if m.Media == nil || !row.mediaResult() {
 				m.Kind, m.Media = model.MessagePhoto, r.Thumb
 			}
-			p.previewInline(m, send)
+			if m.Media != nil {
+				p.previewInline(m, send)
+			}
 		}
 	} else {
 		send()

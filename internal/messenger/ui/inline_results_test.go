@@ -176,6 +176,43 @@ func TestInlinePages(t *testing.T) {
 	}
 }
 
+func TestInlineLinkClicks(t *testing.T) {
+	for i, title := range []string{"Закат над озером", "Горные маршруты"} {
+		t.Run(title, func(t *testing.T) {
+			h := newComposerHarness(t)
+			h.inlineQuery(t, "@demo_bot links")
+			c := h.p.composer
+			d := c.draft(h.chat)
+			row := c.inline.rows[i]
+			var preview *model.MessageMedia
+			h.p.previewInline = func(m model.Message, send func()) { preview = m.Media }
+			clickLabel(t, &h.router, "Открыть "+title, 0)
+			h.frame()
+			if preview != row.result.Thumb || d.pending != nil {
+				t.Fatal("thumbnail should only open the poster")
+			}
+			if row.result.Kind == model.InlineVideo {
+				preview = nil
+				h.inlineMenuAt(t, title)
+				clickLabel(t, &h.router, "Открыть", 0)
+				h.frame()
+				if preview != row.result.Thumb || d.pending != nil {
+					t.Fatal("Open should only preview the video poster")
+				}
+				waitFor(t, "closed link menu", h.drawInline, func() bool {
+					return c.inline.menu.menu.bounds.Empty()
+				})
+			}
+			preview = nil
+			clickLabel(t, &h.router, title, 0)
+			h.frame()
+			if preview != nil || d.pending == nil || d.pending.Inline == nil || d.pending.Inline.ResultID != row.result.ID {
+				t.Fatal("row should send the inline result directly")
+			}
+		})
+	}
+}
+
 func TestRenderInline(t *testing.T) {
 	dir := os.Getenv("INLINE_PNG_DIR")
 	if dir == "" {
@@ -315,6 +352,17 @@ func TestRenderInline(t *testing.T) {
 		h.inlineKey(key.NameEscape)
 		h.waitInlineDefaults(t, "@empty_bot ", false)
 		save("empty-cancelled")
+		h.inlineQuery(t, "@demo_bot links")
+		hoverLabel(t, &h.router, "Открыть Закат над озером")
+		for range 16 {
+			h.frame()
+		}
+		save("link-thumb-hover")
+		hoverLabel(t, &h.router, "Горные маршруты")
+		for range 16 {
+			h.frame()
+		}
+		save("link-row-hover")
 		h.chat = 7
 		h.now = h.now.Add(time.Second)
 		h.inlineQuery(t, "@demo_bot q")

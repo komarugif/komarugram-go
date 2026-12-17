@@ -359,14 +359,16 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   button. An empty answer stays hidden here, while an explicit query still
   shows the no-results message. With just the bot prefix, either action
   clears the field.
-- A click on a photo, GIF or video result does not send it: it opens the
-  result in the media viewer, with a button that sends it (Android's
-  `openPhotoForSelect`); closing the viewer sends nothing and leaves the
-  panel as it was. Other kinds send on a click, as in every client.
+- In a list, clicking a link row sends the result immediately. Its thumbnail
+  opens the viewer with a Send button. This includes web videos such as
+  `@vid`, whose `video` results can carry a `text/html` page and a poster
+  with no separate `url` field. The viewer shows the poster in that case.
+  Gallery tiles and ordinary photo, GIF and video results still open the
+  viewer. Closing it leaves the panel intact and sends nothing.
 - Every result, the switch button and the panel itself get names in the
   semantic tree (`docs/UI_COMPONENTS.md`, "Semantics"); arrows move through
   the results (in a gallery, through its rows of tiles too), Enter acts on
-  the one chosen as a click does (a photo, GIF or video opens its preview),
+  the one chosen as a click on the row or tile does,
   Escape leaves the panel for the field — more than tdesktop, which has no
   keyboard there.
 - Right-click on a result: a menu with "Send" (sends at once, the preview's
@@ -467,9 +469,8 @@ The maintainer's answers to the questions of the research, December 2026.
    covered: results of kind `geo` and `venue` send the bot's coordinates,
    not the user's, and are sent like any other result (4.4). The refusal is
    of what goes from the user to the bot.
-2. **Photo, GIF and video results are previewed before they are sent**, as
-   on Android: a click opens the media viewer with a send button (4.3);
-   other kinds send at once.
+2. **Photo, GIF and video results open a preview** with a send button.
+   Link rows send directly and reserve the thumbnail for preview (4.3).
 3. **Recent inline bots come from Telegram's rating**,
    `contacts.getTopPeers bots_inline` (4.5).
 4. **Location, venue and contact messages are drawn in the history** as
@@ -544,9 +545,8 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    of its page. `ui/inline_results.go` draws the list.
    Up and Down select a row. Enter acts only on
    a selection. Escape and the cross request defaults, then clear the bot prefix.
-   Photo, GIF and video open in the viewer with a Send button. A video
-   link with only a poster shows that poster. Without either media or
-   a poster the video row stays disabled, as do games, invoices and widgets.
+   Try `@demo_bot links` for video and article links. Click a thumbnail to
+   preview it or the title to send. Games, invoices and widgets stay disabled.
 
    Run `-demo -demo-quiet -demo-open inline`, then type `@demo_bot q`.
    Scroll for contacts and places on page two. Try `@empty_bot q` for

@@ -139,7 +139,9 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 				line := b.grid.lines[n]
 				for i := line.first; i < line.end; i++ {
 					r := b.rows[i]
-					if !r.disabled() && r.button.Clicked(gtx) {
+					if r.preview != nil && r.preview.Clicked(gtx) {
+						c.actInline(p, i, true)
+					} else if !r.disabled() && r.button.Clicked(gtx) {
 						c.chooseInline(p, i)
 					}
 					inRect(gtx, r.box, func(gtx layout.Context) layout.Dimensions {
@@ -245,11 +247,12 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 		// Draw the state layer on top of opaque media.
 		return r.button.Layout(gtx, size, style, nil)
 	}
-	return r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		side := min(gtx.Dp(64), size.X)
-		x := min(gtx.Dp(10), size.X-side)
-		y := (size.Y - side) / 2
-		inRect(gtx, image.Rect(x, y, x+side, y+side), func(gtx layout.Context) layout.Dimensions {
+	side := min(gtx.Dp(64), size.X)
+	x := min(gtx.Dp(10), size.X-side)
+	y := (size.Y - side) / 2
+	thumb := image.Rect(x, y, x+side, y+side)
+	dims := r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
 			return inlinePicture(gtx, p, r.result, title)
 		})
 		left := x + side + gtx.Dp(12)
@@ -278,6 +281,15 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 		}
 		return layout.Dimensions{Size: size}
 	})
+	// Register after the row so the thumbnail owns clicks within its bounds.
+	if r.preview != nil {
+		inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
+			return r.preview.Layout(gtx, thumb.Size(), surfaceStyle{
+				radius: style.radius, content: fg, button: l.T("inline.open") + " " + title,
+			}, nil)
+		})
+	}
+	return dims
 }
 
 func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l localization.Catalog) {

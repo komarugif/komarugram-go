@@ -65,6 +65,14 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 	if q.Bot != DemoInlineBot && !a.Gallery {
 		return model.InlineAnswer{}, model.ErrNotInlineBot
 	}
+	if q.Bot == DemoInlineBot && q.Query == "links" {
+		// Like @vid, the first row sends a URL as text and has only a poster.
+		a.Results = []model.InlineResult{
+			{ID: "video-link", Kind: model.InlineVideo, Title: "Закат над озером", Thumb: demoPhoto(1), Message: model.Message{Text: "https://example.com/video"}},
+			{ID: "article-link", Kind: model.InlineArticle, Title: "Горные маршруты", URL: "https://example.com/trails", Thumb: demoPhoto(2), Message: model.Message{Text: "https://example.com/trails"}},
+		}
+		return a, nil
+	}
 	history := s.History(LandmarkChat)
 	add := func(kind model.InlineResultKind, name, title string) {
 		r := model.InlineResult{Kind: kind, ID: name, Title: title}
