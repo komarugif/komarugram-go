@@ -25,13 +25,15 @@ var demoInlineBot = model.InlineBot{ID: DemoInlineBot, Username: "demo_bot", Pla
 
 var demoGalleryBot = model.InlineBot{ID: 900103, Username: "gallery_bot", Placeholder: "Поиск медиа…"}
 
+var demoSwitchBot = model.InlineBot{ID: DemoWeatherBot, Username: "weather_bot", Placeholder: "Город…"}
+
 var demoEmptyBot = model.InlineBot{ID: 900102, Username: "empty_bot", Placeholder: "Ничего не найдено"}
 
 func (s *Store) InlineBot(ctx context.Context, chat int64, username string) (model.InlineBot, error) {
 	if err := ctx.Err(); err != nil {
 		return model.InlineBot{}, err
 	}
-	for _, bot := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoEmptyBot} {
+	for _, bot := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot, demoEmptyBot} {
 		if strings.EqualFold(strings.TrimPrefix(username, "@"), bot.Username) {
 			return bot, nil
 		}
@@ -47,6 +49,15 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 	}
 	a := model.InlineAnswer{QueryID: 1, Bot: q.Bot, Until: time.Now().Add(time.Minute)}
 	if q.Bot == demoEmptyBot.ID {
+		return a, nil
+	}
+	if q.Bot == DemoWeatherBot {
+		if q.Query == "app" {
+			a.Switch = &model.InlineSwitch{Text: "Открыть Mini App", URL: DemoMiniAppURL}
+		} else {
+			a.Switch = &model.InlineSwitch{Text: "Настроить прогноз в боте", StartParam: "forecast"}
+			a.Results = []model.InlineResult{{ID: "weather", Title: "Прогноз погоды", Description: q.Query, Message: model.Message{Text: "Прогноз " + q.Query + " · +18 °C"}}}
+		}
 		return a, nil
 	}
 	a.Gallery = q.Bot == demoGalleryBot.ID
@@ -130,4 +141,27 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 		a.Results = append(a.Results, model.InlineResult{ID: "game", Kind: model.InlineGame, Title: "Игра"}, model.InlineResult{ID: "invoice", Invoice: true, Title: "Счёт"}, model.InlineResult{ID: "widget", Kind: model.InlineWidget, Title: "Виджет"})
 	}
 	return a, nil
+}
+
+func (s *Store) StartInlineBot(ctx context.Context, bot int64, param string) (model.Chat, error) {
+	if bot == DemoWeatherBot && param == "forecast" {
+		for _, chat := range s.Chats() {
+			if chat.ID == bot {
+				return chat, s.Send(ctx, bot, model.OutgoingMessage{Text: "/start " + param, RandomID: time.Now().UnixNano()})
+			}
+		}
+	}
+	return model.Chat{}, model.ErrNotInlineBot
+}
+
+func (s *Store) PreparedInlineMessage(ctx context.Context, bot int64, id string) (model.PreparedInline, error) {
+	if err := ctx.Err(); err != nil {
+		return model.PreparedInline{}, err
+	}
+	if id != "forecast" || bot != DemoWeatherBot {
+		return model.PreparedInline{}, model.ErrInlineExpired
+	}
+	m := model.Message{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "demo/photo", MIMEType: "image/png", Width: 640, Height: 360}, Text: "Москва · +18 °C, без осадков"}
+	choice := &model.InlineChoice{Bot: bot, BotName: demoSwitchBot.Username, QueryID: 44, ResultID: "forecast", Prepared: true, Shown: &m}
+	return model.PreparedInline{Choice: choice, Peers: model.InlinePM | model.InlineChat | model.InlineMegagroup}, nil
 }

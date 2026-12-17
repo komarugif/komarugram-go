@@ -69,7 +69,7 @@ AyuGram, materialgram и KomaruGram (`ayugram/`, `materialgram/`, `komarugram/`)
 | 6 | Поиск | Серверный и офлайновый (FTS5 — шире tdesktop); нет фильтров поиска, календаря, списка контактов |
 | 7 | Профили, контакты, истории | Карточка профиля и saved music — да; истории — только просмотр чужих; контакты и блокировки — без управления |
 | 8 | Группы и каналы | Клиент — «участник, не управляющий»: админирование почти целиком нет; monoforum поддержан |
-| 9 | Боты и Mini Apps | Кнопки, клавиатуры, команды и вход через Telegram — да. Mini Apps запускаются во внешнем браузере или в WebView2 на Windows. Inline-боты работают списком. Нет оплаты по инвойсам и игр |
+| 9 | Боты и Mini Apps | Кнопки, клавиатуры, команды и вход через Telegram — да. Mini Apps запускаются во внешнем браузере или в WebView2 на Windows. Inline-боты работают списком и галереей. Нет оплаты по инвойсам и игр |
 | 10 | Настройки, приватность, данные, прокси | Облачные правила и исключения синхронизируются между сеансами. Экрана блокировок нет. Данные и память — фаза 0 |
 | 11 | Платформы | Окна (блюр, рамка), трей, один экземпляр — да; нет автозапуска, tg://-обработчика, автообновления |
 | 12 | API-слой | 175 явных методов, из них 154 из выборки tdesktop из 560 методов. Прирост к `main` — три метода |
@@ -548,7 +548,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 | Голосовые | ✅ | [own] | `pkg/voice` + `composer_voice.go`: ffmpeg-захват (PulseAudio/PipeWire → ALSA; DirectShow; AVFoundation; Haiku), уровень, отмена (✕/Escape), Opus/OGG с волной (`DocumentAttributeAudio`, 100 полос 5 бит). Без ffmpeg микрофон открывает выбор аудиофайла. «Закреплённая» запись — как у td. Проверено вживую мейнтейнером на Windows, Linux (Wayland) и Haiku (VirtualBox); на macOS захват с микрофона не реализован — проверять нечего. Синтетика `lavfi` остаётся в тестах. |
 | Кружки (видеосообщения) | ❌ | — | Кружки только проигрываются; записать их из композера нельзя. |
 | Отправка GRAM из чата | 🟡 | [td] | Пункт меню вложений открывает диалог перевода пользователю с опубликованным адресом кошелька (`ui/composer_wallet.go`, `tgstore/wallet_chat.go`). Есть спонсируемые Telegram переводы (раздел 14). |
-| Боты: клавиатуры, команды, inline | 🟡 | [td] | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Запрос «@bot запрос» открывает список или галерею с предпросмотром медиа и контекстным меню. Остались кнопки переключения и недавние боты. |
+| Боты: клавиатуры, команды, inline | 🟡 | [td] | `bot.go`: reply-клавиатуры и кнопки сообщений есть, меню команд с автодополнением по «/» есть (`layoutCommands`, `MatchCommands`), WebView-кнопки (`WebViewInline`) открывают Mini Apps. Запрос «@bot запрос» открывает список или галерею с предпросмотром медиа и контекстным меню. Кнопки переключения работают. Остались недавние боты. |
 | Чек-листы | ✅ | [own] | Показ и переключение задач в bubble (`history_poll.go`), отправка: заголовок + до 30 задач (`tg.InputMediaTodo`), лимит 30 задач в `model/composer.go`. |
 | Повтор (+1) | ✅ | [fork] | `history_actions.go`: `canRepeat`/`repeat` — «Повторить» шлёт сообщение ещё раз в тот же чат, как AyuGram Repeat; через общий outbox. |
 | Очередь отправки / автоповтор | ✅ | [own] | `docs/LOCAL_PREMIUM.md` «Outbox»: устойчивая очередь (`outbox`/`outbox_files` в БД аккаунта), переживает потерю связи и перезапуск, 5 попыток с растущим интервалом, `random_id` на попытку — дублей не бывает; ошибка навсегда — сообщение остаётся в истории с меткой и меню «повторить/удалить». |
@@ -560,7 +560,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 По убыванию важности для повседневного пользования:
 
 1. **Отправка по расписанию и «без звука»** — прямо признано в PLAN.md «не сделано».
-2. **Inline-режим ботов** — пока нет переключения из кнопок и списка недавних ботов.
+2. **Inline-режим ботов** — пока нет списка недавних ботов.
 3. **Запись кружков** — только просмотр.
 4. **Счётчик символов и лимит** (`history_view_characters_limit`) — поле не показывает остаток до 4096.
 5. **Кнопка автоудаления (TTL)** в композере, панель «предлагаемых вариантов» и AI-кнопка td.
@@ -993,7 +993,7 @@ slow mode, admin log, статистика, жалобы. Клиент на се
 тостами, reply-клавиатура с одноразовыми и скрываемыми раскладками, «Запустить»,
 команды, меню-кнопка — поведение совпадает с tdesktop. GIF-поиск через
 inline-бота, заданного серверной конфигурацией, тоже эквивалентен tdesktop.
-Главные дыры: `switch_inline`, оплаты, игры, кнопки `request_phone/geo/poll` и
+Главные дыры: оплаты, игры, кнопки `request_phone/geo/poll` и
 `url_auth`, общий запуск главного приложения бота из меню вложений и по
 ссылкам `t.me/бот/приложение`. Mini Apps работают через Chromium (CDP),
 Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрытие
@@ -1035,7 +1035,7 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   стоит в строке имени, клик по ней вставляет `@бот ` в поле, у
   пересланного — «via» в заголовке пересылки (`lng_forwarded_via`): этого
   у нас нет.
-- ➖ **Inline-режим «@бот запрос»** — 🟡 этап 4 из 6: общий путь
+- ➖ **Inline-режим «@бот запрос»** — 🟡 этап 5 из 6: общий путь
   результатов есть — модель (`model/inline.go`), поиск бота с
   placeholder, запрос с кэшем ответов на `cache_time`, один конвертер всех
   видов результатов и отправка через outbox с локальной копией и «via»;
@@ -1045,9 +1045,14 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   (`ui/inline_query.go`, `ui/inline_results.go`). Фото, GIF и видео
   открываются перед отправкой, как на Android. Правый клик позволяет
   отправить ответ сразу, открыть фото или видео, сохранить GIF из Telegram
-  (`ui/inline_gallery.go`, `ui/inline_menu.go`). `KeyboardButtonSwitchInline` остаётся выключенной
-  кнопкой (`tgstore/convert.go:inlineButton`); у tdesktop —
-  `inline_bots/inline_results_widget.cpp`. Исследование, план и этапы —
+  (`ui/inline_gallery.go`, `ui/inline_menu.go`). Кнопка `switch_inline`
+  подставляет запрос в текущий чат, возвращает из лички бота или
+  открывает выбор чата с учётом типа и прав. Над выдачей работают
+  `switch_pm` и `switch_webview`. Mini App может передать запрос через
+  `web_app_switch_inline_query` и предложить подготовленное сообщение
+  через `web_app_send_prepared_message`. После предпросмотра пользователь
+  выбирает чат и подтверждает отправку (`ui/inline_switch.go`,
+  `ui/inline_prepared.go`). Исследование, план и этапы —
   [INLINE_BOTS.md](INLINE_BOTS.md).
 - ➖ **Геолокация пользователя для inline-ботов** — намеренно не
   отправляется: ни `geo_point` для ботов с `bot_inline_geo`, ни запроса
@@ -1068,7 +1073,8 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   `open_link`, `open_tg_link` (в подтверждение ссылки), `request_theme`,
   `request_viewport`, `setup_main_button`, `setup_back_button` (кнопки рисует
   страница), `data_send` (`messages.sendWebViewData`, приложение закрывается),
-  продление `messages.prolongWebView` (`miniapps/run.go:83–129`). Отказы
+  `switch_inline_query`, `send_prepared_message` и продление
+  `messages.prolongWebView` (`miniapps/run.go`, `miniapps/inline.go`). Отказы
   вместо заглушек: `invoke_custom_method` → `METHOD_INVALID`,
   `request_write_access`/`request_phone` → `cancelled`, `open_popup` →
   `popup_closed` пустой, `read_text_from_clipboard` → `null`.
@@ -1139,8 +1145,7 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
 
 ### Чего нет по сравнению с tdesktop 7.3.1
 
-1. **Inline-режим** — `switch_inline` в
-   текущем и других чатах и недавние боты (этапы 5–6 из
+1. **Inline-режим** — недавние боты (этап 6 из
    [INLINE_BOTS.md](INLINE_BOTS.md)).
 2. **Оплаты**: инвойсы как сообщения, checkout со Stripe/SmartGlocal,
    платные подписки, звёзды (`payments/`, `boxes/send_credits_box.cpp`).

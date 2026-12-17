@@ -117,6 +117,7 @@ func renders() []render {
 		render{"unwrapped", "TestRenderUnwrapped", []string{"UNWRAPPED_PNG={out}/unwrapped.png"}},
 		render{"service", "TestRenderService", []string{"SERVICE_PNG={out}/service.png"}},
 		render{"inline", "TestRenderInline", []string{"INLINE_PNG_DIR={out}/inline"}},
+		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},

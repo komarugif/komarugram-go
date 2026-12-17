@@ -1220,6 +1220,12 @@
 "inline.open" = "Открыть";
 "inline.result" = "Результат";
 "inline.results" = "Ответы бота";
+"inline.send_to" = "Отправить это сообщение в «{chat}»?";
+"inline.share_about" = "Мини-приложение {bot} предлагает отправить это сообщение в выбранный вами чат.";
+"inline.share_button" = "Выбрать чат";
+"inline.share_title" = "Поделиться сообщением";
+"inline.switch_cant" = "В этот чат нельзя писать.";
+"inline.switch_choose" = "Выберите чат";
 "inline.unsupported" = "Отправка этого результата пока не поддерживается";
 "info.about" = "О себе";
 "info.collectible_copy" = "Копировать ссылку";

@@ -117,6 +117,7 @@ type InlineChoice struct {
 	BotName  string `json:",omitempty"`
 	QueryID  int64
 	ResultID string
+	Prepared bool `json:",omitempty"` // The destination draft belongs to the user.
 	// HideVia sends the result without "via @bot": Telegram takes it of
 	// the bots of its configuration alone, the GIF search's.
 	HideVia bool `json:",omitempty"`
@@ -168,4 +169,60 @@ type InlineBotSource interface {
 	// InlineResults is a page of the bot's answer to q: as kept while it
 	// may be reused, from Telegram otherwise.
 	InlineResults(ctx context.Context, q InlineQuery) (InlineAnswer, error)
+}
+
+// InlinePeers is the set of destinations accepted by a switch button or
+// prepared message. An omitted filter accepts all supported chat kinds.
+type InlinePeers uint16
+
+const (
+	InlineSameBot InlinePeers = 1 << iota
+	InlinePM
+	InlineBotPM
+	InlineChat
+	InlineMegagroup
+	InlineBroadcast
+	// A nonempty filter containing only unsupported types must not allow all.
+	InlineOther
+)
+
+func (types InlinePeers) Allows(c Chat, bot int64) bool {
+	var kind InlinePeers
+	switch c.Kind {
+	case KindUser, KindSaved:
+		kind = InlinePM
+	case KindBot:
+		kind = InlineBotPM
+		if c.ID == bot {
+			kind |= InlineSameBot
+		}
+	case KindGroup:
+		kind = InlineChat
+		if IsChannelID(c.ID) || c.Forum {
+			kind = InlineMegagroup
+		}
+	case KindChannel:
+		kind = InlineBroadcast
+	default:
+		return false
+	}
+	return types == 0 || types&kind != 0
+}
+
+// InlineQueryButton switches the composer to a query without sending it.
+type InlineQueryButton struct {
+	SamePeer bool
+	Query    string
+	Peers    InlinePeers
+}
+
+// PreparedInline is the message Telegram returned for a Mini App's opaque id.
+type PreparedInline struct {
+	Choice *InlineChoice
+	Peers  InlinePeers
+}
+
+type InlineSwitchStore interface {
+	StartInlineBot(ctx context.Context, bot int64, param string) (Chat, error)
+	PreparedInlineMessage(ctx context.Context, bot int64, id string) (PreparedInline, error)
 }

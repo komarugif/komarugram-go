@@ -187,7 +187,8 @@ type App struct {
 	drop fileDrop
 	// mini runs the Mini Apps of bots; nil when the store cannot ask for
 	// them.
-	mini *webApps
+	mini   *webApps
+	inline inlineActions
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -1033,6 +1034,8 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.startInline = a.startInline
+	p.switchInline = a.switchInline
 	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
@@ -1340,6 +1343,10 @@ func (a *App) Update(gtx layout.Context) {
 	// while the cache is compacted.
 	if a.compacting() {
 		return
+	}
+	if d := a.inline.dialog; d != nil {
+		d.picker.modal.Update(gtx, d.picker.busy)
+		gtx = gtx.Disabled()
 	}
 	a.sessionEnded.Update(gtx, a.store)
 	a.connectionFailed.Update(gtx, a.store)
@@ -1862,6 +1869,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	} else {
 		a.updateMiniApps(gtx, a.history, a.catalog())
 	}
+	a.updateInlineActions()
+	inlineGtx := gtx
+	if a.inline.dialog != nil {
+		gtx = gtx.Disabled()
+	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
 	// Leaving can remove the selected dialog before its history is laid out.
 	// Drain the completed operation even when the right pane is now empty.
@@ -2116,6 +2128,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	if a.storageOffer != nil {
 		a.storageOffer.Layout(overlayGtx, a.catalog())
+	}
+	if d := a.inline.dialog; d != nil {
+		d.layout(inlineGtx, a, a.catalog())
 	}
 	a.toast.bd = nil
 	if overlays.toasts {

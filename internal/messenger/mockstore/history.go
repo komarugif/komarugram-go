@@ -124,6 +124,10 @@ func (s *Store) History(chat int64) model.History {
 	add("", model.MessageRound, &model.MessageMedia{ID: "demo/round", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
 	messages[len(messages)-1].MediaUnread = true
 	add("Кнопки бота: ссылки и обратные вызовы работают.", model.MessageText, nil, nil, [][]model.MessageButton{{{Text: "Telegram", Kind: "url", URL: "https://telegram.org"}, {Text: "Обновить", Kind: "callback", Data: []byte("refresh")}}})
+	messages[len(messages)-1].Buttons = append(messages[len(messages)-1].Buttons, []model.MessageButton{
+		{Text: "Искать здесь", Kind: "switch_inline", Switch: &model.InlineQueryButton{SamePeer: true, Query: "пример"}},
+		{Text: "Выбрать чат", Kind: "switch_inline", Switch: &model.InlineQueryButton{Query: "пример", Peers: model.InlinePM | model.InlineChat | model.InlineMegagroup}},
+	})
 	// Sent through an inline bot, as its messages with buttons often are.
 	messages[len(messages)-1].ViaBotID, messages[len(messages)-1].ViaBot = DemoInlineBot, demoInlineBot.Username
 	for i := 0; i < 3; i++ {

@@ -428,6 +428,11 @@
 
 "inline.no_results" = "lng_inline_bot_no_results";
 "inline.open" = "lng_open_link";
+"inline.share_about" = "lng_bot_share_prepared_about";
+"inline.share_button" = "lng_bot_share_prepared_button";
+"inline.share_title" = "lng_bot_share_prepared_title";
+"inline.switch_cant" = "lng_inline_switch_cant";
+"inline.switch_choose" = "lng_inline_switch_choose";
 
 "links.channel_not_accessible" = "lng_channel_not_accessible";
 "links.group_not_accessible" = "lng_group_not_accessible";

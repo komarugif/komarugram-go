@@ -1163,6 +1163,12 @@
 "inline.open" = "Open";
 "inline.result" = "Result";
 "inline.results" = "Inline results";
+"inline.send_to" = "Send this message to {chat}?";
+"inline.share_about" = "The {bot} mini app suggests sending this message to a chat you choose.";
+"inline.share_button" = "Share with…";
+"inline.share_title" = "Share message";
+"inline.switch_cant" = "Sorry, you cannot write in this chat.";
+"inline.switch_choose" = "Choose a chat";
 "inline.unsupported" = "This result cannot be sent yet";
 "info.about" = "Bio";
 "info.collectible_copy" = "Copy Link";

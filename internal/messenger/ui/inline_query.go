@@ -45,24 +45,26 @@ func parseInline(text string, entities []model.Entity) (name, query string) {
 const inlineDelay = 400 * time.Millisecond
 
 type inlinePanel struct {
-	chat        int64
-	name, query string
-	bot         model.InlineBot
-	restricted  bool
-	due         time.Time
-	cancel      context.CancelFunc
-	pending     <-chan inlineReply
-	err         error
-	next        string
-	seen        map[string]bool
-	rows        []*inlineRow
-	list        layout.List
-	gallery     bool
-	grid        inlineGrid
-	hover       hoverPlay
-	menu        inlineMenu
-	selected    int
-	tips        tooltips
+	chat         int64
+	name, query  string
+	bot          model.InlineBot
+	restricted   bool
+	due          time.Time
+	cancel       context.CancelFunc
+	pending      <-chan inlineReply
+	err          error
+	next         string
+	seen         map[string]bool
+	rows         []*inlineRow
+	list         layout.List
+	switchTo     *model.InlineSwitch
+	switchButton surface
+	gallery      bool
+	grid         inlineGrid
+	hover        hoverPlay
+	menu         inlineMenu
+	selected     int
+	tips         tooltips
 }
 
 type inlineReply struct {
@@ -190,6 +192,7 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	if b.seen == nil {
 		b.seen = make(map[string]bool)
 		b.gallery = a.Gallery
+		b.switchTo = a.Switch
 	}
 	b.seen[b.next] = true
 	b.next = ""

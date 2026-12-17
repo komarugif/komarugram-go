@@ -273,3 +273,86 @@ func TestMessageViaBotNamesItsUsername(t *testing.T) {
 		t.Fatalf("converted %+v", msgs)
 	}
 }
+
+func TestInlineSwitch(t *testing.T) {
+	btn := inlineButton("Search", &tg.InlineButtonTypeSwitchInline{SamePeer: true, Query: "here", PeerTypes: []tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeSameBotPM{}, &tg.InlineQueryPeerTypeBroadcast{}}})
+	if btn.Switch == nil || !btn.Switch.SamePeer || btn.Switch.Query != "here" || btn.Switch.Peers != model.InlineSameBot|model.InlineBroadcast {
+		t.Fatalf("button %+v", btn)
+	}
+	s := inlineStore(t, nil, nil)
+	ctx := context.Background()
+	var sent *tg.MessagesSendInlineBotResultRequest
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		switch r := in.(type) {
+		case *tg.MessagesStartBotRequest:
+			if r.Bot.(*tg.InputUser).UserID != 77 || r.Peer.(*tg.InputPeerUser).UserID != 77 || r.StartParam != "forecast" || r.RandomID == 0 {
+				t.Errorf("start %+v", r)
+			}
+			return &tg.Updates{}, nil
+		case *tg.MessagesRequestSimpleWebViewRequest:
+			if !r.FromSwitchWebview || r.URL != "https://app.example" {
+				t.Errorf("webview %+v", r)
+			}
+			return &tg.WebViewResultURL{URL: r.URL}, nil
+		case *tg.HelpGetConfigRequest:
+			return &tg.Config{WebfileDCID: 4}, nil
+		case *tg.MessagesGetPreparedInlineMessageRequest:
+			if r.Bot.(*tg.InputUser).UserID != 77 || r.ID != "forecast" {
+				t.Errorf("prepared %+v", r)
+			}
+			return &tg.MessagesPreparedInlineMessage{QueryID: 44, Result: &tg.BotInlineResult{ID: "result", Type: "article", SendMessage: &tg.BotInlineMessageText{Message: "sunny"}}, PeerTypes: []tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypePM{}}}, nil
+		case *tg.MessagesSendInlineBotResultRequest:
+			sent = r
+			return nil, tgerr.New(400, "CHAT_WRITE_FORBIDDEN")
+		}
+		return nil, fmt.Errorf("unexpected %T", in)
+	})
+	if c, err := s.StartInlineBot(ctx, 77, "forecast"); err != nil || c.ID != 77 {
+		t.Fatalf("chat %+v: %v", c, err)
+	}
+	if v, err := s.RequestWebView(ctx, model.WebViewRequest{Kind: model.WebViewSwitch, Bot: 77, Chat: 5, URL: "https://app.example"}); err != nil || !v.BotInline || v.Bot != 77 {
+		t.Fatalf("view %+v: %v", v, err)
+	}
+	m, err := s.PreparedInlineMessage(ctx, 77, "forecast")
+	if err != nil || m.Peers != model.InlinePM || m.Choice == nil || m.Choice.Shown.Text != "sunny" {
+		t.Fatalf("prepared %+v: %v", m, err)
+	}
+	err = s.Send(ctx, 5, model.OutgoingMessage{Inline: m.Choice, RandomID: 3})
+	if err == nil || sent == nil || sent.QueryID != 44 || sent.ID != "result" || sent.ClearDraft {
+		t.Fatalf("send %+v: %v", sent, err)
+	}
+}
+
+func TestInlinePeerTypes(t *testing.T) {
+	const bot = 7
+	chats := []model.Chat{
+		{ID: bot, Kind: model.KindBot}, {ID: 8, Kind: model.KindBot},
+		{ID: 9, Kind: model.KindUser}, {ID: 10, Kind: model.KindSaved},
+		{ID: -11, Kind: model.KindGroup}, {ID: -1000000000012, Kind: model.KindGroup},
+		{ID: -1000000000013, Kind: model.KindChannel},
+	}
+	for _, tc := range []struct {
+		types []tg.InlineQueryPeerTypeClass
+		want  string
+	}{
+		{nil, "[0 1 2 3 4 5 6]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeSameBotPM{}}, "[0]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeBotPM{}}, "[0 1]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypePM{}}, "[2 3]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeChat{}}, "[4]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeMegagroup{}}, "[5]"},
+		{[]tg.InlineQueryPeerTypeClass{&tg.InlineQueryPeerTypeBroadcast{}}, "[6]"},
+		{[]tg.InlineQueryPeerTypeClass{nil}, "[]"},
+	} {
+		var got []int
+		peers := inlinePeers(tc.types)
+		for i, c := range chats {
+			if peers.Allows(c, bot) {
+				got = append(got, i)
+			}
+		}
+		if fmt.Sprint(got) != tc.want {
+			t.Errorf("filter %v: got %v, want %s", tc.types, got, tc.want)
+		}
+	}
+}

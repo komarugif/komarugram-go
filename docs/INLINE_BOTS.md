@@ -216,7 +216,7 @@ Differences that needed a decision (section 5 has them):
    as article rows) and forces list kinds into tiles in a gallery; the
    others mix.
 
-## 3. What KomaruGram has today
+## 3. KomaruGram before stage 1
 
 - **GIF search through the config's bot** (`help.getConfig` →
   `gif_search_username`, `@gif` by default): `tgstore/composer.go`, `Picker`
@@ -400,8 +400,8 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   (`ui/forward_picker.go`) filtered by the peer types and the `SendInline`
   right; "Sorry, no way to write here" (`lng_inline_switch_cant`) where the
   right is missing.
-- **`switch_pm`**: `messages.startBot` with the parameter (new in
-  `tgstore/bot.go`), the return chat kept per bot for the session (WebK keeps
+- **`switch_pm`**: `messages.startBot` with the parameter
+  (`tgstore/inline_switch.go`), the return chat kept per bot for the session (WebK keeps
   it an hour), used by the bot's switch-inline button.
 - **`switch_webview`**: `RequestWebView` with `from_switch_webview`; the
   bridge's `web_app_switch_inline_query` puts the query into the field (the
@@ -442,6 +442,8 @@ Keys of `internal/messenger/localization` mapped in
 | `inline.no_results` | `lng_inline_bot_no_results` |
 | `inline.switch_choose` | `lng_inline_switch_choose` |
 | `inline.switch_cant` | `lng_inline_switch_cant` |
+| `inline.share_title`, `inline.share_about`, `inline.share_button` | `lng_bot_share_prepared_title`, `lng_bot_share_prepared_about`, `lng_bot_share_prepared_button` |
+| `inline.send_to` | Local confirmation naming the recipient |
 | `inline.restricted`, `…_until`, `…_all` | `lng_restricted_send_inline`, `…_until`, `…_all` |
 | `inline.expired` | — (our own: the result is too old, choose it again) |
 
@@ -569,6 +571,22 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    chat), the switch-inline button of messages with its chat picker,
    `switch_webview` and the Mini App events (`web_app_switch_inline_query`,
    then `web_app_send_prepared_message` with its preview).
+
+   **Done** (December 2026). A switch button on a forwarded message opens
+   the picker even if the original asked for the current chat. The account
+   window remembers the return destination per bot, including a topic, and
+   consumes it on return. The picker uses the bot's peer types and the
+   chat's send permissions. A prepared message needs a preview, a recipient
+   and confirmation. The Mini App receives the outcome of delivery. The
+   recipient's draft survives the send.
+
+   In `-demo -demo-quiet -demo-open inline`, try the two buttons under the
+   message via `@demo_bot`. Enter `@weather_bot q` for the private chat
+   and return, or `@weather_bot app` for a button with no result rows.
+   The local Mini App offers a query here, a query limited to groups,
+   and sharing a forecast. The SDK needs version 8.0 for `shareMessage`.
+   See `TestInlineSwitch`, `TestInlineAppRequests`, `TestInlineSwitchAndShare`,
+   `TestRenderInline` and `inline-switch.tree.txt` in `SEMANTICS_DIR`.
 6. **Recent inline bots** from Telegram's rating (4.5).
 
 Later, with the features they need: silent and scheduled sending of results

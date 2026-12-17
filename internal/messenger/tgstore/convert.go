@@ -565,6 +565,9 @@ func inlineButton(text string, t tg.InlineButtonTypeClass) model.MessageButton {
 		}
 	case *tg.InlineButtonTypeCopy:
 		btn.Kind, btn.Copy = "copy", t.CopyText
+	case *tg.InlineButtonTypeSwitchInline:
+		btn.Kind = "switch_inline"
+		btn.Switch = &model.InlineQueryButton{SamePeer: t.SamePeer, Query: t.Query, Peers: inlinePeers(t.PeerTypes)}
 	case *tg.InlineButtonTypeWebView:
 		btn.Kind, btn.URL = "webview", t.URL
 	}

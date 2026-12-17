@@ -524,6 +524,7 @@ const (
 // keyboard's button, which sends its own Text) or "action" for what this
 // client does not do: it shows the button disabled.
 type MessageButton struct {
+	Switch          *InlineQueryButton `json:",omitempty"` // Kind "switch_inline".
 	Text, URL, Kind string
 	Data            []byte `json:",omitempty"`
 	Copy            string `json:",omitempty"`

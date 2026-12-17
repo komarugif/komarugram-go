@@ -545,7 +545,7 @@ func inlineExpired(err error) bool {
 // sendInline sends the result c chose: as it is, or without "via @bot"
 // when it is the GIF search's.
 func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord, replyTo tg.InputReplyToClass, msg model.OutgoingMessage, c model.InlineChoice, outgoing *outgoingEntry) error {
-	req := &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia, ClearDraft: msg.Inline != nil && s.outgoingClearDraft(outgoing)}
+	req := &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia, ClearDraft: msg.Inline != nil && !c.Prepared && s.outgoingClearDraft(outgoing)}
 	if replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}

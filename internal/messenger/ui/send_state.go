@@ -115,10 +115,10 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // "via @bot" of messages sent through an inline bot; 33 and 34, the cards
 // of locations, contacts and gifts; 35 and 36, a contact's card before it
 // was a quote with its buttons; 37 and 38, replies on two lines and parts
-// quoted on one.
+// quoted on one. 39 and 40 had read-only labels on switch-inline keys.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 39
+		return 41
 	}
-	return 40
+	return 42
 }

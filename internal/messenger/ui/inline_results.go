@@ -46,7 +46,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	switch {
 	case b.restricted && b.bot.ID != 0:
 		status = restrictionText(c.permissions(c.chat), model.SendInline, l)
-	case len(b.rows) > 0:
+	case len(b.rows) > 0 || b.switchTo != nil:
 	case errors.Is(b.err, model.ErrNotConnected):
 		status = l.T("page.err_offline")
 	case b.err != nil:
@@ -63,7 +63,11 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		return
 	}
 	b.arrange(gtx, width-2*gap, gap)
-	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap)
+	header := 0
+	if b.switchTo != nil && !b.restricted {
+		header = gtx.Dp(44)
+	}
+	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap+header)
 	if status != "" {
 		height = gtx.Dp(64)
 	}
@@ -71,7 +75,10 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	if height <= 2*gap {
 		return
 	}
+	header = min(header, height-2*gap)
 	rect := image.Rect(pad, bottom-height, pad+width, bottom)
+	body := rect.Inset(gap)
+	body.Min.Y += header
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		radius := gtx.Dp(12)
@@ -91,7 +98,28 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 			b.hover.Update(gtx, &b.list)
 			b.hover.Op(gtx)
 		}
-		layout.UniformInset(4).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		if header > 0 {
+			inRect(gtx, image.Rect(gap, gap, size.X-gap, gap+header), func(gtx layout.Context) layout.Dimensions {
+				sw := b.switchTo
+				if b.switchButton.Clicked(gtx) {
+					if sw.URL != "" && p.openWebApp != nil {
+						p.openWebApp(gtx, p, model.WebViewRequest{Kind: model.WebViewSwitch, Chat: b.chat, Bot: b.bot.ID, BotUsername: b.bot.Username, URL: sw.URL}, sw.Text)
+					} else if sw.URL == "" && p.startInline != nil {
+						p.startInline(b.bot.ID, sw.StartParam)
+					}
+				}
+				style := surfaceStyle{radius: gtx.Dp(8), background: sc.PrimaryContainer.Color, content: sc.PrimaryContainer.OnColor, button: sw.Text}
+				return b.switchButton.Layout(gtx, gtx.Constraints.Max, style, func(gtx layout.Context) layout.Dimensions {
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, sw.Text, token.TypestyleLabelLarge, style.content, 1)
+					})
+				})
+			})
+		}
+		if body.Empty() || len(b.rows) == 0 {
+			return layout.Dimensions{Size: size}
+		}
+		inRect(gtx, body.Sub(rect.Min), func(gtx layout.Context) layout.Dimensions {
 			b.grid.viewport = gtx.Constraints.Max.Y
 			return b.list.Layout(gtx, len(b.grid.lines), func(gtx layout.Context, n int) layout.Dimensions {
 				line := b.grid.lines[n]
@@ -115,7 +143,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		return layout.Dimensions{Size: size}
 	})
 	if status == "" {
-		c.layoutInlineMenu(gtx, p, rect.Inset(gap), l)
+		c.layoutInlineMenu(gtx, p, body, l)
 	}
 }
 

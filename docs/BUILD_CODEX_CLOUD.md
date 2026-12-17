@@ -72,6 +72,16 @@ XEPHYR_NO_SHM=1 "$base/xephyr/usr/bin/Xephyr" :87 -screen 1200x760 -nolisten tcp
 DISPLAY=:87 "$base/kg" -demo -demo-quiet -demo-open inline
 ```
 
+For Mini Apps, start a window manager **inside Xephyr** before running
+the client. Otherwise the messenger can cover Chromium completely after
+a preview, leaving no way to switch back and check the SDK response.
+With Xfce installed, run `DISPLAY=:87 dbus-run-session -- xfwm4 --compositor=off &`
+after Xephyr opens. The separate D-Bus session keeps the nested window
+manager independent of the desktop. Try `@weather_bot app` in the demo,
+choose **Share forecast**, cancel the preview, then minimize the messenger.
+The Mini App should say **Message not sent**. **Choose group** should
+restore the messenger and list only eligible groups.
+
 Close the Xephyr window after the check. For headless tests source the
 same activation script and use `EGL_PLATFORM=surfaceless`.
 

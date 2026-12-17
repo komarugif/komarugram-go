@@ -469,6 +469,8 @@ type chatPage struct {
 	// openGIF opens a GIF in the viewer, among the chat's GIFs.
 	openGIF       func(model.Message)
 	previewInline func(model.Message, func())
+	startInline   func(bot int64, param string)
+	switchInline  func(layout.Context, int64, model.InlineQueryButton)
 	// openBoxFiles shows files of the box of files in the viewer, isolated
 	// from the chat; closed is told when it closes.
 	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func())

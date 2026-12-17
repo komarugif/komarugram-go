@@ -176,6 +176,15 @@ func TestRenderInline(t *testing.T) {
 			t.Fatal("no tooltip for disabled result")
 		}
 		save("tooltip")
+		h.inlineQuery(t, "@weather_bot q")
+		save("switch")
+		hoverLabel(t, &h.router, "Настроить прогноз в боте")
+		for range 16 {
+			h.frame()
+		}
+		save("switch-hover")
+		h.inlineQuery(t, "@weather_bot app")
+		save("switch-app")
 		h.inlineQuery(t, "@gallery_bot q")
 		waitFor(t, "gallery thumbnails", h.drawInline, func() bool {
 			return h.p.media.LoadingSeen() == 0
