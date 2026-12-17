@@ -143,6 +143,21 @@ func TestRenderInline(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		c.draft(h.chat).editor.SetText("@")
+		for range 20 {
+			h.frame()
+		}
+		save("recent")
+		hoverLabel(t, &h.router, "@gallery_bot")
+		for range 16 {
+			h.frame()
+		}
+		save("recent-hover")
+		hoverLabel(t, &h.router, "Удалить из недавних @weather_bot")
+		for range 16 {
+			h.frame()
+		}
+		save("recent-remove")
 		c.draft(h.chat).editor.SetText("@demo_bot q")
 		h.frame()
 		save("loading")
@@ -412,5 +427,47 @@ func TestInlineMenu(t *testing.T) {
 	h.frame()
 	if b.menu.open || c.draft(h.chat).sending || preview.Media != nil {
 		t.Fatal("outside click should only dismiss the menu")
+	}
+}
+
+func TestInlineSuggestions(t *testing.T) {
+	h := newComposerHarness(t)
+	c := h.p.composer
+	d := c.draft(h.chat)
+	typeText := func(text string) {
+		d.editor.SetText(text)
+		h.frame()
+	}
+	for _, text := range []string{"hi @", "@demo bot", "@unrelated"} {
+		typeText(text)
+		if c.suggesting() {
+			t.Fatalf("unexpected suggestions for %q", text)
+		}
+	}
+	typeText("@")
+	if len(c.suggestions.rows) != 3 {
+		t.Fatal("no suggestions for @")
+	}
+	h.inlineKey(key.NameEscape)
+	if c.suggesting() || d.editor.Text() != "@" {
+		t.Fatal("escape changed draft or kept list")
+	}
+	typeText("@Ga")
+	if len(c.suggestions.rows) != 1 {
+		t.Fatal("not filtered")
+	}
+	h.inlineKey(key.NameDownArrow)
+	h.inlineKey(key.NameReturn)
+	if d.sending || d.editor.Text() != "@gallery_bot " {
+		t.Fatalf("keyboard: %q", d.editor.Text())
+	}
+	waitFor(t, "inline mode", h.drawInline, func() bool { return c.inline.gallery })
+	typeText("@")
+	clickLabel(t, &h.router, "Удалить из недавних @demo_bot", 0)
+	waitFor(t, "remove recent", h.drawInline, func() bool { return len(c.suggestions.rows) == 2 })
+	clickLabel(t, &h.router, "@weather_bot", 0)
+	h.frame()
+	if d.editor.Text() != "@weather_bot " || d.sending {
+		t.Fatalf("click: %q", d.editor.Text())
 	}
 }

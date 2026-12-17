@@ -32,6 +32,7 @@ const inlineAnswersKept = 64
 // no inline bots; the GIF search's bot, and the DC of web files, once
 // the configuration told them.
 type inlineState struct {
+	recent    recentInline
 	mu        sync.Mutex
 	answers   map[inlineKey]model.InlineAnswer
 	notInline map[string]bool
@@ -47,6 +48,7 @@ type inlineKey struct {
 
 // inlineConfig is what inline mode takes of help.getConfig.
 type inlineConfig struct {
+	ratingDecay int
 	// webDC is where upload.getWebFile asks for the files bots give by
 	// URL; gifBot is the username of the GIF search's bot.
 	webDC  int
@@ -105,7 +107,7 @@ func (s *Store) inlineConfig(ctx context.Context, api *tg.Client) (inlineConfig,
 	if err != nil {
 		return inlineConfig{}, err
 	}
-	c := inlineConfig{webDC: raw.WebfileDCID, gifBot: raw.GifSearchUsername}
+	c := inlineConfig{webDC: raw.WebfileDCID, gifBot: raw.GifSearchUsername, ratingDecay: raw.RatingEDecay}
 	if c.gifBot == "" {
 		c.gifBot = "gif"
 	}
@@ -563,5 +565,8 @@ func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord,
 		s.setDraft(outgoing.Chat, nil)
 	}
 	_ = s.Handle(ctx, res)
+	if !c.HideVia && !c.Prepared {
+		s.bumpInlineBot(c.Bot, time.Now())
+	}
 	return nil
 }

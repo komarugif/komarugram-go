@@ -78,6 +78,7 @@ type featuredPackResult struct {
 }
 type messageComposer struct {
 	inline        inlinePanel
+	suggestions   inlineSuggestions
 	shortcuts     shortcutPreferences
 	menus         menuPreferences
 	join, addNews surface
@@ -558,6 +559,8 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 	}
 	if c.chat != chat {
 		c.inline.reset()
+		c.suggestions.text = ""
+		c.suggestions.rows = nil
 		c.keepDraft(c.chat)
 		c.takeDraft(chat)
 		c.cancelFeatured()
@@ -712,7 +715,9 @@ drained:
 	}
 
 	submit := false
+	wasSuggesting := c.suggesting()
 	if !d.sending && permissions.Allows(model.SendText) {
+		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
 		c.editKeys(gtx, chat, d, p)
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
@@ -735,9 +740,17 @@ drained:
 			}
 		}
 	}
-	c.updateInline(gtx, d, permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty)
+	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	c.updateInline(gtx, d, inlineAllowed)
+	c.updateSuggestions(d, p, inlineAllowed && !d.sending)
+	// Register key filters on the very frame that first shows the list.
+	if !wasSuggesting {
+		c.suggestionKeys(gtx, d)
+	}
 	if submit {
-		if !c.inline.active() {
+		if c.suggesting() && c.suggestions.selected >= 0 {
+			c.chooseSuggestion(gtx, d, c.suggestions.rows[c.suggestions.selected])
+		} else if !c.inline.active() {
 			c.submitText()
 		} else if c.inlineVisible() && !c.inline.menu.open {
 			c.chooseInline(p, c.inline.selected)
@@ -1351,6 +1364,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	}
 	if c.inlineVisible() {
 		c.layoutInline(gtx, p, pad, above, l)
+	} else if c.suggesting() {
+		c.layoutSuggestions(gtx, p, pad, above, l)
 	} else {
 		c.inline.menu.open = false
 		p.layoutCommands(gtx, chat, size, pad, above, l)

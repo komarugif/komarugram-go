@@ -179,6 +179,9 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 			shown.ContentRevision, shown.ReplyToMessageID = m.ContentRevision, m.ReplyToMessageID
 			m = shown
 		}
+		if !c.HideVia && !c.Prepared {
+			s.bumpInlineLocked(c.Bot)
+		}
 		if !c.HideVia {
 			m.ViaBotID, m.ViaBot = c.Bot, c.BotName
 		}

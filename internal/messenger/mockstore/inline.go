@@ -4,6 +4,7 @@ package mockstore
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,13 +22,13 @@ const DemoInlineBot = 900100
 const demoGIFSearchBot = 900101
 
 // demoInlineBot is DemoInlineBot as InlineBot finds it.
-var demoInlineBot = model.InlineBot{ID: DemoInlineBot, Username: "demo_bot", Placeholder: "Поиск…"}
+var demoInlineBot = model.InlineBot{Name: "Демо-бот", ID: DemoInlineBot, Username: "demo_bot", Placeholder: "Поиск…"}
 
-var demoGalleryBot = model.InlineBot{ID: 900103, Username: "gallery_bot", Placeholder: "Поиск медиа…"}
+var demoGalleryBot = model.InlineBot{Name: "Галерея", ID: 900103, Username: "gallery_bot", Placeholder: "Поиск медиа…"}
 
-var demoSwitchBot = model.InlineBot{ID: DemoWeatherBot, Username: "weather_bot", Placeholder: "Город…"}
+var demoSwitchBot = model.InlineBot{Name: "Погодный бот", ID: DemoWeatherBot, Username: "weather_bot", Placeholder: "Город…"}
 
-var demoEmptyBot = model.InlineBot{ID: 900102, Username: "empty_bot", Placeholder: "Ничего не найдено"}
+var demoEmptyBot = model.InlineBot{Name: "Пустой ответ", ID: 900102, Username: "empty_bot", Placeholder: "Ничего не найдено"}
 
 func (s *Store) InlineBot(ctx context.Context, chat int64, username string) (model.InlineBot, error) {
 	if err := ctx.Err(); err != nil {
@@ -164,4 +165,30 @@ func (s *Store) PreparedInlineMessage(ctx context.Context, bot int64, id string)
 	m := model.Message{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "demo/photo", MIMEType: "image/png", Width: 640, Height: 360}, Text: "Москва · +18 °C, без осадков"}
 	choice := &model.InlineChoice{Bot: bot, BotName: demoSwitchBot.Username, QueryID: 44, ResultID: "forecast", Prepared: true, Shown: &m}
 	return model.PreparedInline{Choice: choice, Peers: model.InlinePM | model.InlineChat | model.InlineMegagroup}, nil
+}
+
+func (s *Store) RecentInlineBots() []model.InlineBot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.recentInline)
+}
+
+func (s *Store) RemoveRecentInlineBot(ctx context.Context, id int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.recentInline = slices.DeleteFunc(s.recentInline, func(b model.InlineBot) bool { return b.ID == id })
+	return nil
+}
+
+func (s *Store) bumpInlineLocked(id int64) {
+	for _, bot := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot} {
+		if bot.ID == id {
+			s.recentInline = slices.DeleteFunc(s.recentInline, func(b model.InlineBot) bool { return b.ID == id })
+			s.recentInline = slices.Insert(s.recentInline, 0, bot)
+			break
+		}
+	}
 }

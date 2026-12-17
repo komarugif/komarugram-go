@@ -274,6 +274,14 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 			compactionMu.Unlock()
 			s.changed()
 		})
+		var rating inlineRating
+		if _, e = cache.Get(ctx, inlineRatingKey, &rating); e != nil {
+			cache.Close()
+			return e
+		}
+		s.inline.recent.mu.Lock()
+		s.inline.recent.data = rating
+		s.inline.recent.mu.Unlock()
 		c.cache = cache
 		c.wg.Go(func() {
 			for save := range c.saves {

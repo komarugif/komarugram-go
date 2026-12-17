@@ -27,6 +27,7 @@ var ErrInlineExpired = errors.New("inline result expired")
 
 // InlineBot is a bot that answers queries.
 type InlineBot struct {
+	Name string
 	// ID is its chat id.
 	ID       int64
 	Username string
@@ -225,4 +226,11 @@ type PreparedInline struct {
 type InlineSwitchStore interface {
 	StartInlineBot(ctx context.Context, bot int64, param string) (Chat, error)
 	PreparedInlineMessage(ctx context.Context, bot int64, id string) (PreparedInline, error)
+}
+
+// RecentInlineSource suggests bots for @ at the start of the field.
+// RecentInlineBots returns immediately, even while the rating is refreshed.
+type RecentInlineSource interface {
+	RecentInlineBots() []InlineBot
+	RemoveRecentInlineBot(ctx context.Context, bot int64) error
 }

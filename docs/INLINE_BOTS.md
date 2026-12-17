@@ -8,7 +8,7 @@ what Telegram's protocol defines, how the official clients do it and where
 they differ, what KomaruGram has today, and the plan, in stages.
 
 Researched in December 2026 on the branch `feat/inline-query`; the
-maintainer's decisions on the open questions are in section 5. Stages 1–3
+maintainer's decisions on the open questions are in section 5. All six stages
 are complete (section 6). Section 3 describes the client before this work.
 Sources read for the research:
 
@@ -409,14 +409,20 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
 
 ### 4.5 Recent inline bots
 
-Decided: Telegram's rating (`contacts.getTopPeers bots_inline`), as
-Android, iOS and WebK — not tdesktop's local ten. Cached in `historycache`
-with the other top peers, raised locally after a send as Android's
-`increaseInlineRating` does, shown when the field holds a lone `@` at its
-start (and filtered by the letters after it), with "remove"
-(`contacts.resetTopPeerRating`). The client has no `@` autocomplete yet,
-where tdesktop lists them; this list can come before `@` mentions in
-general, and becomes their first rows when they come.
+Type `@` at the start of the field to see up to 20 inline bots from
+`contacts.getTopPeers bots_inline`. Further letters filter usernames
+without regard to case. Click a bot or use Up or Down and Enter to fill
+in `@username `. Escape dismisses the list and keeps the text.
+
+Each account keeps the rating in its own `historycache`. The first
+lookup after startup refreshes it in the background. Later lookups
+refresh it after an hour, or retry after a minute on failure. A successful
+inline send raises the bot's rating using `rating_e_decay` from
+`help.getConfig`. GIF picker and prepared Mini App sends leave it alone.
+The cross removes a bot once Telegram accepts `contacts.resetTopPeerRating`
+for `topPeerCategoryBotsInline`. A stale response cannot undo a removal
+or a send. A `contacts.topPeersDisabled` response clears the cache and
+stops local rating updates until Telegram enables them again.
 
 ### 4.6 Demo and render tests
 
@@ -589,10 +595,41 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    `TestRenderInline` and `inline-switch.tree.txt` in `SEMANTICS_DIR`.
 6. **Recent inline bots** from Telegram's rating (4.5).
 
+   **Done** (December 2026). See `tgstore/inline_recent.go` and
+   `ui/inline_recent.go`. In the Linux demo, typing `@` showed three bots.
+   Removing `@demo_bot` kept the draft. Typing `@We` narrowed the list to
+   the weather bot. Selecting it and sending a forecast moved it to the
+   top of the list. See `TestInlineRecent`, `TestInlineRatingDisabled`,
+   `TestInlineSuggestions`, `TestRenderInline` (both themes and hover)
+   and `inline-recent.tree.txt` in `SEMANTICS_DIR`.
+
 Later, with the features they need: silent and scheduled sending of results
 (with the composer's), game and invoice results (with games and payments),
 widget results (with HTML widgets). Never: the user's location for
 `bot_inline_geo` bots (decision 1).
+
+### Checking with a real account
+
+1. Start the regular client and open Saved Messages. Type `@` in an empty
+   draft. Give the first refresh time to finish. An empty list is normal
+   for an account with no inline history or with top peers disabled.
+2. Try a mixed-case prefix of a listed bot. Press Escape and check that
+   the prefix remains. Edit it and use Down and Enter to choose a bot.
+   Verify that the field contains its username and a space.
+3. Also try typing a full query such as `@gif cat`. Use a harmless query
+   since Telegram forwards it to the bot. Scroll for another page if
+   available. Open a GIF and close the preview. Check that the draft
+   survives. Then send one to Saved Messages and check the attribution
+   and delivery after restarting the client.
+4. Type `@` again and check the list. A newly used bot can still rank
+   below a frequently used one. If another account is available, check
+   that it shows its own list. **Only test the cross on a bot whose
+   rating you want to reset.** It changes the account's rating on
+   Telegram across devices. The bot's chat stays intact.
+5. In a group that restricts inline messages, check that a full query
+   shows the restriction. With a bot offering a switch button, check
+   the return to the original chat. For a Mini App offering a prepared
+   message, cancel the preview and check that nothing was sent.
 
 ## 7. Out of scope
 
