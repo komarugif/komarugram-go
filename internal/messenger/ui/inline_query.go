@@ -341,6 +341,11 @@ func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 			if m.Media == nil || !row.mediaResult() {
 				m.Kind, m.Media = model.MessagePhoto, r.Thumb
 			}
+			// The viewer plays round messages as videos. Keep the original
+			// kind in the inline choice for send permissions and history.
+			if m.Kind == model.MessageRound {
+				m.Kind = model.MessageVideo
+			}
 			if m.Media != nil {
 				p.previewInline(m, send)
 			}

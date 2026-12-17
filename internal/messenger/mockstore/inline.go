@@ -92,6 +92,10 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 		}
 		a.Results = append(a.Results, r)
 	}
+	if q.Bot == DemoInlineBot && q.Query == "round" {
+		add(model.InlineVideo, "round", "Видеосообщение")
+		return a, nil
+	}
 	if a.Gallery {
 		switch q.Offset {
 		case "":

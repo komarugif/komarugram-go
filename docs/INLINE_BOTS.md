@@ -365,6 +365,10 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   with no separate `url` field. The viewer shows the poster in that case.
   Gallery tiles and ordinary photo, GIF and video results still open the
   viewer. Closing it leaves the panel intact and sends nothing.
+- A `video` result can carry a round video message. The viewer gets a
+  video preview so it decodes the thumbnail as a picture and plays the MP4.
+  The inline choice keeps `MessageRound` for permissions and local history.
+  Try `@demo_bot round` to see this case.
 - Every result, the switch button and the panel itself get names in the
   semantic tree (`docs/UI_COMPONENTS.md`, "Semantics"); arrows move through
   the results (in a gallery, through its rows of tiles too), Enter acts on

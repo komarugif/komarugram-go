@@ -18,6 +18,59 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
+func (h *walletApp) inlineFrame(router *input.Router) func(layout.Context) {
+	return func(gtx layout.Context) {
+		a := h.app
+		gtx.Source = router.Source()
+		a.window.Motion.Frame(gtx)
+		a.Update(gtx)
+		a.Layout(gtx)
+		router.Frame(gtx.Ops)
+	}
+}
+
+func TestInlineRoundPreview(t *testing.T) {
+	dir := inlineRenderDir(t)
+	h := newWalletApp(t, image.Pt(1100, 900))
+	a := h.app
+	var router input.Router
+	frame := h.inlineFrame(&router)
+	draw := func() { frame(h.context()) }
+	a.openSection(h.context(), folderSection(0, false))
+	a.open(chatPick{ID: 2})
+	draw()
+	c := a.history.composer
+	d := c.draft(2)
+	d.editor.SetText("@demo_bot round")
+	waitFor(t, "round video result", draw, func() bool { return len(c.inline.rows) == 1 })
+	clickLabel(t, &router, "Видеосообщение 0:36", 0)
+	draw()
+	v := a.viewer
+	items, _, _, _, _ := v.snapshot()
+	if !v.open || len(items) != 1 || v.inlineSend == nil || d.sending {
+		t.Fatal("expected a single preview awaiting confirmation")
+	}
+	m := items[0]
+	poster, ok := v.viewerTarget(m)
+	if !ok || m.Kind != model.MessageVideo || m.Media == nil || m.Media.Thumbnail == nil || poster.Media == nil || poster.Media.ID != m.Media.Thumbnail.ID {
+		t.Fatal("viewer must decode the thumbnail and play the document as video")
+	}
+	waitFor(t, "video poster", draw, func() bool {
+		status := v.full.StatusFit(poster, false, h.size, false)
+		if status.Err != nil {
+			t.Fatal(status.Err)
+		}
+		return status.Frame != nil
+	})
+	if dir != "" {
+		h.render(filepath.Join(dir, "round-preview.png"), frame)
+	}
+	v.inlineSend()
+	if d.pending == nil || d.pending.Inline == nil || d.pending.Inline.Shown == nil || d.pending.Inline.Shown.Kind != model.MessageRound {
+		t.Fatal("preview changed the outgoing video message")
+	}
+}
+
 func TestInlineViaUnwrapped(t *testing.T) {
 	h := newMenuHarness(t, func(_ *menuStore, messages []model.Message) {
 		m := &messages[1]
@@ -38,7 +91,9 @@ func TestInlineViaUnwrapped(t *testing.T) {
 	}
 }
 
-func TestInlineSwitchAndShare(t *testing.T) {
+func inlineRenderDir(t *testing.T) string {
+	t.Helper()
+	skipFrames(t)
 	dir := os.Getenv("INLINE_PNG_DIR")
 	if dir != "" {
 		var err error
@@ -51,6 +106,11 @@ func TestInlineSwitchAndShare(t *testing.T) {
 		}
 	}
 	t.Chdir("../../..")
+	return dir
+}
+
+func TestInlineSwitchAndShare(t *testing.T) {
+	dir := inlineRenderDir(t)
 	for _, theme := range []string{"light", "dark"} {
 		if theme == "dark" && dir == "" {
 			break
@@ -63,13 +123,7 @@ func TestInlineSwitchAndShare(t *testing.T) {
 		}
 		a := h.app
 		var router input.Router
-		frame := func(gtx layout.Context) {
-			gtx.Source = router.Source()
-			a.window.Motion.Frame(gtx)
-			a.Update(gtx)
-			a.Layout(gtx)
-			router.Frame(gtx.Ops)
-		}
+		frame := h.inlineFrame(&router)
 		draw := func() { frame(h.context()) }
 		settle := func() {
 			for range 28 {
