@@ -218,7 +218,12 @@ func TestRenderInline(t *testing.T) {
 		save("switch-hover")
 		h.inlineQuery(t, "@weather_bot app")
 		save("switch-app")
+		// Hold new media requests so the loading frame does not race the decoder.
+		h.p.media.SetQuiet(true)
 		h.inlineQuery(t, "@gallery_bot q")
+		save("gallery-loading")
+		h.p.media.SetQuiet(false)
+		h.drawInline()
 		waitFor(t, "gallery thumbnails", h.drawInline, func() bool {
 			return h.p.media.LoadingSeen() == 0
 		})

@@ -59,6 +59,7 @@ type inlinePanel struct {
 	rows         []*inlineRow
 	list         scroll.List
 	height       heightTransition
+	loader       loadingIndicator
 	switchTo     *model.InlineSwitch
 	switchButton surface
 	gallery      bool

@@ -43,6 +43,7 @@ func (b *inlinePanel) placeholder(gtx layout.Context, d *messageDraft, size imag
 func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, above int, l localization.Catalog) {
 	b := &c.inline
 	var status string
+	loading := false
 	switch {
 	case b.restricted && b.bot.ID != 0:
 		status = restrictionText(c.permissions(c.chat), model.SendInline, l)
@@ -52,7 +53,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	case b.err != nil:
 		return
 	case b.pending != nil || !b.due.IsZero():
-		status = l.T("composer.loading")
+		loading = true
 	default:
 		status = l.T("inline.no_results")
 	}
@@ -71,7 +72,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		}
 	}
 	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap+header+spacing)
-	if status != "" {
+	if loading || status != "" {
 		height = gtx.Dp(64)
 	}
 	limit := bottom - 2*gap
@@ -90,8 +91,11 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		semantic.LabelOp(l.T("inline.results")).Add(gtx.Ops)
 		overlayFill(gtx, p.menuBackdrop(), size, rect.Min, sc.SurfaceContainerHigh, radius)
-		if status != "" {
+		if loading || status != "" {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				if loading {
+					return b.loader.Layout(gtx, l)
+				}
 				return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, status, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 3)
 				})
@@ -146,7 +150,7 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		}
 		return layout.Dimensions{Size: size}
 	})
-	if status == "" {
+	if !loading && status == "" {
 		c.layoutInlineMenu(gtx, p, body, l)
 	}
 }
@@ -210,7 +214,7 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	style := surfaceStyle{radius: gtx.Dp(8), background: bg, content: fg, button: name, checkable: true, selected: selected}
 	if b.gallery {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, style.radius).Push(gtx.Ops).Pop()
-		r.tile(gtx, p, b, title)
+		r.tile(gtx, p, b, l)
 		if !r.disabled() {
 			style.tips = &b.tips
 		}
@@ -270,8 +274,9 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	})
 }
 
-func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, title string) {
+func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l localization.Catalog) {
 	v := r.result
+	loading := false
 	if (v.Kind == model.InlineGIF || v.Kind == model.InlineSticker) && v.Content != nil && p.media != nil && p.images != nil {
 		m := model.Message{Kind: v.ContentKind, Media: v.Content}
 		cover := v.Kind == model.InlineGIF
@@ -281,6 +286,7 @@ func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, title 
 		cheap := hovered && !auto && p.media.CheapToPlay(m, size, cover)
 		hover := mediaHover(gtx, &r.button, auto, !auto && b.hover.Play(gtx, r, hovered, cheap))
 		status := p.media.StatusHover(m, size, cover, hover)
+		loading = status.Loading
 		if im := cmp.Or(status.Frame, status.Preview); im != nil {
 			fit := widget.Contain
 			if cover {
@@ -290,10 +296,30 @@ func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, title 
 			return
 		}
 	}
-	inlinePicture(gtx, p, v, title)
+	drawn, pending := inlineThumbnail(gtx, p, v)
+	if drawn {
+		return
+	}
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		if loading || pending {
+			return b.loader.sized(gtx, l, 32)
+		}
+		icon := iconAttachPhoto
+		switch v.Kind {
+		case model.InlineAudio:
+			icon = iconMusic
+		case model.InlineFile:
+			icon = iconFileRow
+		case model.InlineVideo, model.InlineGIF:
+			icon = iconPlayFile
+		}
+		d := min(gtx.Dp(28), gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+		gtx.Constraints = layout.Exact(image.Pt(d, d))
+		return icon(gtx, scheme(gtx).Primary.Color)
+	})
 }
 
-func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) layout.Dimensions {
+func inlineThumbnail(gtx layout.Context, p *chatPage, r model.InlineResult) (drawn, loading bool) {
 	size := gtx.Constraints.Max
 	media, kind := r.Thumb, model.MessagePhoto
 	if media == nil && (r.Kind == model.InlinePhoto || r.Kind == model.InlineSticker) {
@@ -310,8 +336,18 @@ func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title 
 			if r.Kind == model.InlineSticker {
 				fit = widget.Contain
 			}
-			return widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			return true, false
 		}
+		return false, status.Loading
+	}
+	return false, false
+}
+
+func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) layout.Dimensions {
+	size := gtx.Constraints.Max
+	if drawn, _ := inlineThumbnail(gtx, p, r); drawn {
+		return layout.Dimensions{Size: size}
 	}
 	sc := scheme(gtx)
 	fillRounded(gtx, sc.Primary.Color.SetOpacity(0.12), size, size.X/2)
