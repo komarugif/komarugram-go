@@ -531,8 +531,8 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    **Done** (December 2026). `ui/inline_query.go` resolves the name and
    waits 400 ms after the last edit unless the store has a cached page.
    Each request has its own reply channel. Each row keeps the query id
-   of its page. `ui/inline_results.go` draws the list, including gallery
-   answers until stage 4. Up and Down select a row. Enter acts only on
+   of its page. `ui/inline_results.go` draws the list.
+   Up and Down select a row. Enter acts only on
    a selection. Escape or the cross clears the query, then the bot.
    Photo, GIF and video open in the viewer with a Send button. A video
    link with only a poster shows that poster. Without either media or
@@ -548,6 +548,23 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    (`INLINE_PNG_DIR`, both themes), and `inline.tree.txt` in `SEMANTICS_DIR`.
 4. **Gallery mode** and the right-click menu (send, open, save GIF), the
    keyboard through the tiles.
+
+   **Done** (December 2026). The first page's `gallery` flag selects the
+   layout. `ui/inline_gallery.go` uses the GIF picker's row sizes for the
+   grid. Left and Right step through tiles after a selection. Up and Down
+   choose the tile under the current tile's centre in the adjacent row.
+   Enter and a click have the same effect in both layouts.
+
+   Right-click a list row or a tile (`ui/inline_menu.go`) to send it
+   immediately. Photos and videos also offer Open for a preview. GIFs
+   backed by a Telegram document offer Add to GIFs unless already saved.
+   Escape or a click outside dismisses the menu and leaves the query intact.
+
+   Try `@gallery_bot q` in the same demo chat as stage 3. Live Linux demo
+   checks covered navigation, scrolling, previewing a photo, saving a GIF
+   and sending a photo from the menu. See `TestInlineGallery`,
+   `TestInlineMenu`, `TestRenderInline` (tiles, hover, keyboard selection
+   and menus in both themes) and `inline-gallery.tree.txt` in `SEMANTICS_DIR`.
 5. **Switch buttons.** `switch_pm` (with `messages.startBot` and the return
    chat), the switch-inline button of messages with its chat picker,
    `switch_webview` and the Mini App events (`web_app_switch_inline_query`,

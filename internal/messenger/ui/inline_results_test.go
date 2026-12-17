@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -53,7 +55,7 @@ func TestInlineKeyboard(t *testing.T) {
 	c := h.p.composer
 	d := c.draft(h.chat)
 	h.inlineQuery(t, "@demo_bot q")
-	press := func(n key.Name) { h.router.Queue(key.Event{Name: n, State: key.Press}); h.frame() }
+	press := h.inlineKey
 	press(key.NameReturn)
 	if d.sending || d.editor.Text() != "@demo_bot q" {
 		t.Fatal("Enter sent the query")
@@ -174,6 +176,36 @@ func TestRenderInline(t *testing.T) {
 			t.Fatal("no tooltip for disabled result")
 		}
 		save("tooltip")
+		h.inlineQuery(t, "@gallery_bot q")
+		waitFor(t, "gallery thumbnails", h.drawInline, func() bool {
+			return h.p.media.LoadingSeen() == 0
+		})
+		save("gallery")
+		hoverLabel(t, &h.router, "Фотография")
+		for range 16 {
+			h.frame()
+		}
+		save("tile-hover")
+		h.inlineMenuAt(t, "Фотография")
+		hoverLabel(t, &h.router, "Открыть")
+		for range 16 {
+			h.frame()
+		}
+		save("photo-menu")
+		h.inlineKey(key.NameEscape)
+		h.inlineMenuAt(t, "Анимация")
+		hoverLabel(t, &h.router, "Сохранить в GIF")
+		for range 16 {
+			h.frame()
+		}
+		save("gif-menu")
+		h.inlineKey(key.NameEscape)
+		h.inlineKey(key.NameDownArrow)
+		h.inlineKey(key.NameRightArrow)
+		for range 16 {
+			h.frame()
+		}
+		save("tile-selected")
 		h.inlineQuery(t, "@empty_bot q")
 		save("empty")
 		h.chat = 7
@@ -248,5 +280,128 @@ func TestInlineDelayAndCancellation(t *testing.T) {
 	update()
 	if c.inline.active() {
 		t.Fatal("inline while editing")
+	}
+}
+
+func (h *composerHarness) inlineKey(k key.Name) {
+	h.router.Queue(key.Event{Name: k, State: key.Press})
+	h.frame()
+}
+
+func (h *composerHarness) inlineMenuAt(t *testing.T, label string) {
+	t.Helper()
+	at := hoverLabel(t, &h.router, label)
+	h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: at},
+		pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
+	waitFor(t, "context menu of "+label, h.drawInline, func() bool {
+		m := &h.p.composer.inline.menu
+		return m.open && !m.menu.bounds.Empty()
+	})
+	for range 20 {
+		h.frame()
+	}
+}
+
+func (h *composerHarness) drawInline() { h.frame() }
+
+func TestInlineGallery(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineQuery(t, "@gallery_bot q")
+	c := h.p.composer
+	b := &c.inline
+	if !b.gallery || len(b.grid.lines) < 2 || b.grid.lines[0].end < 2 {
+		t.Fatal("missing gallery rows")
+	}
+	h.router.Queue(key.Event{Name: key.NameDownArrow, State: key.Press}, key.Event{Name: key.NameRightArrow, State: key.Press})
+	h.frame()
+	if b.selected != 1 {
+		t.Fatalf("right selected %d", b.selected)
+	}
+	h.inlineKey(key.NameLeftArrow)
+	if b.selected != 0 {
+		t.Fatalf("left selected %d", b.selected)
+	}
+	h.inlineKey(key.NameDownArrow)
+	if b.rows[b.selected].line != 1 {
+		t.Fatal("down did not reach the next line")
+	}
+	h.inlineKey(key.NameUpArrow)
+	if b.rows[b.selected].line != 0 {
+		t.Fatal("up did not reach the previous line")
+	}
+	var preview model.Message
+	h.p.previewInline = func(m model.Message, send func()) { preview = m }
+	h.inlineKey(key.NameReturn)
+	if preview.Media == nil || c.draft(h.chat).sending {
+		t.Fatal("Enter should preview media")
+	}
+	b.list.ScrollTo(len(b.grid.lines) - 1)
+	waitFor(t, "second gallery page", h.drawInline, func() bool { return b.rows[len(b.rows)-1].queryID == 2 })
+	b.list.ScrollTo(len(b.grid.lines) - 1)
+	h.frame()
+	h.inlineMenuAt(t, "Пейзаж")
+	if b.rows[b.menu.index].queryID != 2 {
+		t.Fatal("menu opened for another page")
+	}
+	clickLabel(t, &h.router, "Отправить", 0)
+	h.frame()
+	msg := c.draft(h.chat).pending
+	if msg == nil || msg.Inline.QueryID != 2 || msg.Inline.Shown.Kind != model.MessagePhoto {
+		t.Fatal("shortcut did not send the second page's photo")
+	}
+}
+
+func TestInlineMenu(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineQuery(t, "@demo_bot q")
+	c := h.p.composer
+	b := &c.inline
+	h.inlineMenuAt(t, "Фотография")
+	h.inlineKey(key.NameEscape)
+	if b.menu.open || b.query != "q" {
+		t.Fatal("Escape should only close the menu")
+	}
+	var preview model.Message
+	h.p.previewInline = func(m model.Message, send func()) { preview = m }
+	h.inlineMenuAt(t, "Фотография")
+	clickLabel(t, &h.router, "Открыть", 0)
+	h.frame()
+	if preview.Kind != model.MessagePhoto || c.draft(h.chat).sending {
+		t.Fatal("Open should only preview")
+	}
+	h.inlineQuery(t, "@gallery_bot q")
+	h.inlineMenuAt(t, "Анимация")
+	r := b.rows[b.menu.index].result
+	clickLabel(t, &h.router, "Сохранить в GIF", 0)
+	h.frame()
+	saved := h.p.source.(model.SavedGIFStore)
+	waitFor(t, "saved inline GIF", h.drawInline, func() bool { return saved.SavedGIF(r.Content.ID) })
+	if c.draft(h.chat).sending {
+		t.Fatal("saving sent the result")
+	}
+	h.inlineMenuAt(t, "Анимация")
+	if len(semanticsOf(&h.router).controls(semantic.Button, "Сохранить в GIF")) != 0 {
+		t.Fatal("already saved GIF offered again")
+	}
+	h.inlineQuery(t, "@gallery_bot changed")
+	if b.menu.open {
+		t.Fatal("old result menu survived new query")
+	}
+	// An unsaved web GIF has no input document for messages.saveGif.
+	for _, row := range b.rows {
+		if row.result.Title == "Анимация" {
+			row.result.DocumentID = 0
+			row.result.Content = &model.MessageMedia{ID: "web-gif"}
+		}
+	}
+	h.inlineMenuAt(t, "Анимация")
+	if len(semanticsOf(&h.router).controls(semantic.Button, "Сохранить в GIF")) != 0 {
+		t.Fatal("web GIF offered for saving")
+	}
+	preview = model.Message{}
+	clickLabel(t, &h.router, "Фотография", 0)
+	h.frame()
+	if b.menu.open || c.draft(h.chat).sending || preview.Media != nil {
+		t.Fatal("outside click should only dismiss the menu")
 	}
 }

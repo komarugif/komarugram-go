@@ -1217,6 +1217,7 @@
 "inline.cancel" = "Отменить запрос боту";
 "inline.expired" = "Этот результат устарел. Выберите его снова.";
 "inline.no_results" = "Ничего не найдено";
+"inline.open" = "Открыть";
 "inline.result" = "Результат";
 "inline.results" = "Ответы бота";
 "inline.unsupported" = "Отправка этого результата пока не поддерживается";

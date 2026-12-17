@@ -56,16 +56,19 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	default:
 		status = l.T("inline.no_results")
 	}
-	row := gtx.Dp(84)
 	gap := gtx.Dp(4)
 	bottom := above - 2*gap
 	width := min(gtx.Dp(520), gtx.Constraints.Max.X-2*pad)
-	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), len(b.rows)*row+2*gap)
+	if width <= 2*gap {
+		return
+	}
+	b.arrange(gtx, width-2*gap, gap)
+	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), b.grid.height+2*gap)
 	if status != "" {
 		height = gtx.Dp(64)
 	}
 	height = min(height, bottom-2*gap)
-	if height <= 2*gap || width <= 0 {
+	if height <= 2*gap {
 		return
 	}
 	rect := image.Rect(pad, bottom-height, pad+width, bottom)
@@ -84,23 +87,36 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 			})
 		}
 		defer b.tips.begin(gtx).Pop()
+		if b.gallery {
+			b.hover.Update(gtx, &b.list)
+			b.hover.Op(gtx)
+		}
 		layout.UniformInset(4).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return b.list.Layout(gtx, len(b.rows), func(gtx layout.Context, i int) layout.Dimensions {
-				r := b.rows[i]
-				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, row))
-				if !r.disabled() && r.button.Clicked(gtx) {
-					c.chooseInline(p, i)
+			b.grid.viewport = gtx.Constraints.Max.Y
+			return b.list.Layout(gtx, len(b.grid.lines), func(gtx layout.Context, n int) layout.Dimensions {
+				line := b.grid.lines[n]
+				for i := line.first; i < line.end; i++ {
+					r := b.rows[i]
+					if !r.disabled() && r.button.Clicked(gtx) {
+						c.chooseInline(p, i)
+					}
+					inRect(gtx, r.box, func(gtx layout.Context) layout.Dimensions {
+						return r.layout(gtx, p, b, i == b.selected, l)
+					})
 				}
-				return r.layout(gtx, p, b, i == b.selected, l)
+				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, line.height)}
 			})
 		})
 		b.tips.layout(gtx)
 		pos := b.list.Position
-		if b.next != "" && b.pending == nil && pos.First+pos.Count >= len(b.rows)-1 {
+		if b.next != "" && b.pending == nil && pos.First+pos.Count >= len(b.grid.lines)-1 {
 			b.request(c, c.source.(model.InlineBotSource), model.InlineQuery{Chat: c.chat, Bot: b.bot.ID, Query: b.query, Offset: b.next})
 		}
 		return layout.Dimensions{Size: size}
 	})
+	if status == "" {
+		c.layoutInlineMenu(gtx, p, rect.Inset(gap), l)
+	}
 }
 
 func inlineLabels(r model.InlineResult, l localization.Catalog) (title, desc, domain string) {
@@ -160,6 +176,33 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 		gtx = gtx.Disabled()
 	}
 	style := surfaceStyle{radius: gtx.Dp(8), background: bg, content: fg, button: name, checkable: true, selected: selected}
+	if b.gallery {
+		defer clip.UniformRRect(image.Rectangle{Max: size}, style.radius).Push(gtx.Ops).Pop()
+		r.tile(gtx, p, b, title)
+		if !r.disabled() {
+			style.tips = &b.tips
+		}
+		var plate string
+		switch r.result.Kind {
+		case model.InlineGIF:
+			plate = l.T("history.gif")
+		case model.InlineVideo:
+			plate = l.T("history.video")
+			if m := r.result.Content; m != nil && m.Duration > 0 {
+				plate = playTime(m.Duration)
+			}
+		case model.InlineAudio, model.InlineFile:
+			plate = title
+		}
+		if plate != "" && size.X > gtx.Dp(40) && size.Y > gtx.Dp(32) {
+			layout.Inset{Top: 6, Left: 6, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return mediaPlate(gtx, plate) })
+		}
+		if selected && min(size.X, size.Y) > gtx.Dp(4) {
+			stroke(gtx, image.Rectangle{Max: size}.Inset(gtx.Dp(2)), gtx.Dp(6), gtx.Dp(3), accent.AsNRGBA())
+		}
+		// Draw the state layer on top of opaque media.
+		return r.button.Layout(gtx, size, style, nil)
+	}
 	return r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		side := min(gtx.Dp(64), size.X)
 		x := min(gtx.Dp(10), size.X-side)
@@ -195,11 +238,37 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	})
 }
 
+func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, title string) {
+	v := r.result
+	if (v.Kind == model.InlineGIF || v.Kind == model.InlineSticker) && v.Content != nil && p.media != nil && p.images != nil {
+		m := model.Message{Kind: v.ContentKind, Media: v.Content}
+		cover := v.Kind == model.InlineGIF
+		size := gtx.Constraints.Max
+		hovered := r.button.click.Hovered()
+		auto := mediaAutoplays(gtx, m, p.animate)
+		cheap := hovered && !auto && p.media.CheapToPlay(m, size, cover)
+		hover := mediaHover(gtx, &r.button, auto, !auto && b.hover.Play(gtx, r, hovered, cheap))
+		status := p.media.StatusHover(m, size, cover, hover)
+		if im := cmp.Or(status.Frame, status.Preview); im != nil {
+			fit := widget.Contain
+			if cover {
+				fit = widget.Cover
+			}
+			widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			return
+		}
+	}
+	inlinePicture(gtx, p, v, title)
+}
+
 func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) layout.Dimensions {
 	size := gtx.Constraints.Max
 	media, kind := r.Thumb, model.MessagePhoto
 	if media == nil && (r.Kind == model.InlinePhoto || r.Kind == model.InlineSticker) {
 		media, kind = r.Content, r.ContentKind
+	}
+	if media != nil && kind == model.MessagePhoto {
+		media = media.Variant(size.X, size.Y)
 	}
 	if media != nil && p.media != nil && p.images != nil {
 		status := p.media.StatusFit(model.Message{Media: media, Kind: kind}, false, size, true)

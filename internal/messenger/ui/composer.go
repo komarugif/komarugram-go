@@ -739,7 +739,7 @@ drained:
 	if submit {
 		if !c.inline.active() {
 			c.submitText()
-		} else if c.inlineVisible() {
+		} else if c.inlineVisible() && !c.inline.menu.open {
 			c.chooseInline(p, c.inline.selected)
 		}
 	}
@@ -1352,6 +1352,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	if c.inlineVisible() {
 		c.layoutInline(gtx, p, pad, above, l)
 	} else {
+		c.inline.menu.open = false
 		p.layoutCommands(gtx, chat, size, pad, above, l)
 	}
 	bar := rect

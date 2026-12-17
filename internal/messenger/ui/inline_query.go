@@ -5,9 +5,11 @@ package ui
 import (
 	"context"
 	"errors"
+	"image"
 	"strings"
 	"time"
 
+	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -55,6 +57,10 @@ type inlinePanel struct {
 	seen        map[string]bool
 	rows        []*inlineRow
 	list        layout.List
+	gallery     bool
+	grid        inlineGrid
+	hover       hoverPlay
+	menu        inlineMenu
 	selected    int
 	tips        tooltips
 }
@@ -69,6 +75,8 @@ type inlineRow struct {
 	result  model.InlineResult
 	queryID int64
 	button  surface
+	line    int
+	box     image.Rectangle // relative to the start of its line
 }
 
 // Each request owns its reply channel. Dropping it also discards a late
@@ -181,6 +189,7 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	b.due = time.Time{}
 	if b.seen == nil {
 		b.seen = make(map[string]bool)
+		b.gallery = a.Gallery
 	}
 	b.seen[b.next] = true
 	b.next = ""
@@ -215,11 +224,19 @@ func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
 	}
 	b := &c.inline
 	for {
-		ev, ok := gtx.Event(
+		filters := []event.Filter{
 			key.Filter{Focus: &d.editor, Name: key.NameEscape},
 			key.Filter{Focus: &d.editor, Name: key.NameUpArrow},
 			key.Filter{Focus: &d.editor, Name: key.NameDownArrow},
-		)
+		}
+		// Down and Right may arrive in the same frame. Until a tile is
+		// selected, horizontal arrows still move the editor's caret.
+		if b.gallery && b.selected >= 0 {
+			filters = append(filters,
+				key.Filter{Focus: &d.editor, Name: key.NameLeftArrow},
+				key.Filter{Focus: &d.editor, Name: key.NameRightArrow})
+		}
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			return
 		}
@@ -227,25 +244,18 @@ func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
 		if !ok || e.State != key.Press {
 			continue
 		}
+		if b.menu.open {
+			b.menu.open = false
+			if e.Name == key.NameEscape {
+				gtx.Execute(op.InvalidateCmd{})
+				return
+			}
+		}
 		if e.Name == key.NameEscape {
 			c.cancelInline(gtx, d)
 			return
 		}
-		if len(b.rows) == 0 {
-			continue
-		}
-		delta := 1
-		if e.Name == key.NameUpArrow {
-			delta = -1
-		}
-		b.selected = min(len(b.rows)-1, max(0, b.selected+delta))
-		pos := b.list.Position
-		if b.selected <= pos.First {
-			b.list.ScrollTo(b.selected)
-		} else if b.selected >= pos.First+pos.Count-1 {
-			// Leave room for the partially visible last row.
-			b.list.ScrollTo(max(0, b.selected-max(0, pos.Count-2)))
-		}
+		b.move(e.Name)
 		gtx.Execute(op.InvalidateCmd{})
 	}
 }
@@ -263,6 +273,10 @@ func (r *inlineRow) disabled() bool {
 }
 
 func (c *messageComposer) chooseInline(p *chatPage, i int) {
+	c.actInline(p, i, true)
+}
+
+func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
 	b := &c.inline
 	if i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
 		return
@@ -276,8 +290,7 @@ func (c *messageComposer) chooseInline(p *chatPage, i int) {
 			c.submit(chat, model.OutgoingMessage{Inline: choice})
 		}
 	}
-	switch r.Kind {
-	case model.InlinePhoto, model.InlineGIF, model.InlineVideo:
+	if preview && (r.Kind == model.InlinePhoto || r.Kind == model.InlineGIF || r.Kind == model.InlineVideo) {
 		if p.previewInline != nil {
 			// A video hosted on a site can have just a poster. No history
 			// id: negative ids belong to stories.
@@ -287,7 +300,7 @@ func (c *messageComposer) chooseInline(p *chatPage, i int) {
 			}
 			p.previewInline(m, send)
 		}
-	default:
+	} else {
 		send()
 	}
 }

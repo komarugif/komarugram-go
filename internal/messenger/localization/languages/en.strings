@@ -1160,6 +1160,7 @@
 "inline.cancel" = "Cancel inline query";
 "inline.expired" = "This result is out of date. Choose it again.";
 "inline.no_results" = "No results";
+"inline.open" = "Open";
 "inline.result" = "Result";
 "inline.results" = "Inline results";
 "inline.unsupported" = "This result cannot be sent yet";
