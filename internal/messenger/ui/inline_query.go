@@ -50,6 +50,7 @@ type inlinePanel struct {
 	name, query  string
 	bot          model.InlineBot
 	restricted   bool
+	dismissed    bool
 	due          time.Time
 	cancel       context.CancelFunc
 	pending      <-chan inlineReply
@@ -114,7 +115,7 @@ func (b *inlinePanel) reset() {
 }
 
 func (b *inlinePanel) active() bool {
-	return b.name != "" && (b.bot.ID != 0 || b.pending != nil || errors.Is(b.err, model.ErrNotConnected))
+	return b.name != "" && (b.dismissed || b.bot.ID != 0 || b.pending != nil || errors.Is(b.err, model.ErrNotConnected))
 }
 
 func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allowed bool) {
@@ -139,6 +140,10 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 		b.due = gtx.Now.Add(inlineDelay)
 	}
 	if b.bot.ID == 0 && errors.Is(b.err, model.ErrNotInlineBot) {
+		return
+	}
+	// Only an explicit dismissal suppresses the bot's default results.
+	if b.dismissed && query == "" {
 		return
 	}
 	if b.query != query || b.restricted != restricted {
@@ -208,14 +213,22 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	}
 }
 
-func (c *messageComposer) inlineVisible() bool {
+func (c *messageComposer) inlineAvailable() bool {
 	return c.inline.active() && !c.pickerOpen && !c.attachOpen && c.form == 0 && !c.fieldMenu.open
 }
 
+func (c *messageComposer) inlineVisible() bool {
+	return c.inlineAvailable() && !c.inline.dismissed
+}
+
 func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
+	b := &c.inline
+	name, bot, dismissed := b.name, b.bot, b.dismissed
+	b.reset()
 	text := ""
-	if c.inline.query != "" {
-		text = "@" + c.inline.name + " "
+	if !dismissed {
+		b.chat, b.name, b.bot, b.dismissed = c.chat, name, bot, true
+		text = "@" + name + " "
 	}
 	d.editor.SetText(text)
 	d.editor.SetCaret(len(text), len(text))
@@ -226,15 +239,16 @@ func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
 }
 
 func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
-	if !c.inlineVisible() || !gtx.Focused(&d.editor) {
+	if !c.inlineAvailable() || !gtx.Focused(&d.editor) {
 		return
 	}
 	b := &c.inline
 	for {
-		filters := []event.Filter{
-			key.Filter{Focus: &d.editor, Name: key.NameEscape},
-			key.Filter{Focus: &d.editor, Name: key.NameUpArrow},
-			key.Filter{Focus: &d.editor, Name: key.NameDownArrow},
+		filters := []event.Filter{key.Filter{Focus: &d.editor, Name: key.NameEscape}}
+		if !b.dismissed {
+			filters = append(filters,
+				key.Filter{Focus: &d.editor, Name: key.NameUpArrow},
+				key.Filter{Focus: &d.editor, Name: key.NameDownArrow})
 		}
 		// Down and Right may arrive in the same frame. Until a tile is
 		// selected, horizontal arrows still move the editor's caret.

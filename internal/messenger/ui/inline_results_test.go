@@ -64,6 +64,43 @@ func (h *composerHarness) inlineAnswer(t *testing.T, text string) {
 	})
 }
 
+func TestInlineCancelButton(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineQuery(t, "@demo_bot q")
+	c := h.p.composer
+	clickLabel(t, &h.router, "Отменить запрос боту", 0)
+	h.frame()
+	h.checkInlineCancelled(t)
+	h.inlineQuery(t, "@demo_bot again")
+	if !c.inlineVisible() || len(c.inline.rows) == 0 {
+		t.Fatal("typing a new query did not reopen results")
+	}
+	clickLabel(t, &h.router, "Отменить запрос боту", 0)
+	h.frame()
+	clickLabel(t, &h.router, "Отменить запрос боту", 0)
+	h.frame()
+	if text := c.draft(h.chat).editor.Text(); text != "" || c.inline.active() {
+		t.Fatalf("second click left draft %q, inline active %t", text, c.inline.active())
+	}
+}
+
+func (h *composerHarness) checkInlineCancelled(t *testing.T) {
+	t.Helper()
+	c := h.p.composer
+	for _, delay := range []time.Duration{0, inlineDelay + time.Millisecond} {
+		if delay > 0 {
+			h.now = h.now.Add(delay)
+			h.frame()
+		}
+		if text := c.draft(h.chat).editor.Text(); text != "@demo_bot " || c.inlineVisible() {
+			t.Fatalf("cancel left draft %q, panel visible %t", text, c.inlineVisible())
+		}
+		if c.inline.pending != nil || !c.inline.due.IsZero() || len(c.inline.rows) != 0 {
+			t.Fatal("cancel kept results or requested an empty query")
+		}
+	}
+}
+
 func TestInlineKeyboard(t *testing.T) {
 	h := newComposerHarness(t)
 	c := h.p.composer
@@ -88,16 +125,14 @@ func TestInlineKeyboard(t *testing.T) {
 		t.Fatalf("no preview, selection %d", c.inline.selected)
 	}
 	press(key.NameEscape)
-	if d.editor.Text() != "@demo_bot " {
-		t.Fatal("cancel query", d.editor.Text())
-	}
+	h.checkInlineCancelled(t)
 	confirm()
 	if d.sending {
 		t.Fatal("stale preview sent")
 	}
 	press(key.NameEscape)
-	if d.editor.Text() != "" {
-		t.Fatal("cancel bot", d.editor.Text())
+	if d.editor.Text() != "" || c.inline.active() {
+		t.Fatalf("second Escape left draft %q, inline active %t", d.editor.Text(), c.inline.active())
 	}
 	h.inlineQuery(t, "@demo_bot q")
 	press(key.NameDownArrow)
@@ -253,6 +288,13 @@ func TestRenderInline(t *testing.T) {
 			h.frame()
 		}
 		save("tile-selected")
+		c.inline.list.List.ScrollBy(0.5)
+		h.drawInline()
+		save("gallery-scrolled")
+		clickLabel(t, &h.router, "Отменить запрос боту", 0)
+		save("cancelled")
+		clickLabel(t, &h.router, "Отменить запрос боту", 0)
+		save("cleared")
 		h.inlineQuery(t, "@empty_bot q")
 		save("empty")
 		h.chat = 7

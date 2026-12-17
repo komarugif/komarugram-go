@@ -84,9 +84,10 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	rect := image.Rect(pad, bottom-height, pad+width, bottom)
 	body := rect.Inset(gap)
 	body.Min.Y += header + spacing
+	radius := min(gtx.Dp(12), width/2, height/2)
+	drawShadow(gtx, rect, radius, menuShadow)
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
-		radius := gtx.Dp(12)
 		sc := scheme(gtx)
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		semantic.LabelOp(l.T("inline.results")).Add(gtx.Ops)
@@ -128,6 +129,11 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 			return layout.Dimensions{Size: size}
 		}
 		inRect(gtx, body.Sub(rect.Min), func(gtx layout.Context) layout.Dimensions {
+			if b.gallery {
+				// A partial row meets the viewport in the middle of a tile.
+				r := min(radius-gap, body.Dx()/2, body.Dy()/2)
+				defer clip.UniformRRect(image.Rectangle{Max: body.Size()}, r).Push(gtx.Ops).Pop()
+			}
 			b.grid.viewport = gtx.Constraints.Max.Y
 			return b.list.Layout(gtx, len(b.grid.lines), func(gtx layout.Context, n int) layout.Dimensions {
 				line := b.grid.lines[n]

@@ -791,7 +791,6 @@ drained:
 	if c.send.Clicked(gtx) {
 		if c.inline.active() {
 			c.cancelInline(gtx, d)
-			c.updateInline(gtx, d, true)
 		} else {
 			c.submitText()
 		}

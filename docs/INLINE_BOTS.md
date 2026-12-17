@@ -354,8 +354,10 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   place of the results, as tdesktop's label does.
 - `BOT_RESPONSE_TIMEOUT` and other errors: no results, no toast (all
   clients).
-- Escape and the composer's cancel clear the query back to `@bot `, then the
-  field (tdesktop's `cancelInlineBot`).
+- Escape and the composer's cross first close the results and leave `@bot `
+  in the field without requesting an empty query. Either action a second
+  time clears the field. Typing a new query instead brings results back.
+  Entering `@bot ` directly still shows the bot's default results.
 - A click on a photo, GIF or video result does not send it: it opens the
   result in the media viewer, with a button that sends it (Android's
   `openPhotoForSelect`); closing the viewer sends nothing and leaves the
@@ -541,7 +543,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    Each request has its own reply channel. Each row keeps the query id
    of its page. `ui/inline_results.go` draws the list.
    Up and Down select a row. Enter acts only on
-   a selection. Escape or the cross clears the query, then the bot.
+   a selection. Escape and the cross dismiss results, then clear the bot prefix.
    Photo, GIF and video open in the viewer with a Send button. A video
    link with only a poster shows that poster. Without either media or
    a poster the video row stays disabled, as do games, invoices and widgets.
