@@ -23,6 +23,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -968,6 +969,13 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	size := gtx.Constraints.Max
 	bar, strip, side := gtx.Dp(viewerBar), gtx.Dp(viewerStrip), gtx.Dp(viewerSide)
+	var rounds *inlineRoundStrip
+	if v.inline != nil {
+		rounds = v.inline.rounds
+	}
+	if rounds != nil {
+		side, strip = 0, 0
+	}
 	stage := image.Rect(side, bar, max(side, size.X-side), max(bar, size.Y-strip))
 	if size.X < 3*side {
 		stage.Min.X, stage.Max.X = 0, size.X
@@ -980,12 +988,18 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	i = v.currentIndex(items)
 	if !editing {
-		v.keyEvents(gtx, items, i, native(items[i]), stage.Size())
+		photo := native(items[i])
+		if rounds != nil {
+			photo = image.Point{} // No zoom in the strip.
+		}
+		v.keyEvents(gtx, items, i, photo, stage.Size())
 		if !v.open {
 			return
 		}
 		i = v.currentIndex(items)
-		if v.opening.start.IsZero() {
+		if rounds != nil {
+			rounds.input(gtx, v, items, i)
+		} else if v.opening.start.IsZero() {
 			v.zoomEvents(gtx, items, i, view, native(items[i]), fitScale(native(items[i]), stage.Size()))
 		}
 		i = v.currentIndex(items)
@@ -1130,14 +1144,20 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			defer op.Affine(f32.Affine2D{}.Scale(center, f32.Pt(scale, scale))).Push(gtx.Ops).Pop()
 			defer paint.PushOpacity(gtx.Ops, closeFade).Pop()
 		}
-		if v.overlays != nil && v.overlays().toasts {
-			recording := op.Record(gtx.Ops)
-			v.layoutCurrent(gtx, items[i], stage, view, fit, travel, opened, l, animate)
+		blur := v.overlays != nil && v.overlays().toasts
+		var recording op.MacroOp
+		if blur {
+			recording = op.Record(gtx.Ops)
+		}
+		picture := stage
+		if rounds != nil {
+			picture = rounds.layout(gtx, v, items, i, animate, l)
+		}
+		v.layoutCurrent(gtx, items[i], picture, view, fit, travel, opened, l, animate)
+		if blur {
 			call := recording.Stop()
 			call.Add(gtx.Ops)
 			v.behind = &call
-		} else {
-			v.layoutCurrent(gtx, items[i], stage, view, fit, travel, opened, l, animate)
 		}
 	}()
 	captionTop := math.MaxInt
@@ -1149,6 +1169,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	if chrome > 0 {
 		fading := paint.PushOpacity(gtx.Ops, chrome)
+		if rounds != nil {
+			rounds.area(chromeGtx, view)
+		}
 		captionStage := stage
 		top, menus, ok := v.layoutVideoControls(chromeGtx, items[i], stage, l)
 		if ok {
@@ -1156,11 +1179,13 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			captionStage.Max.Y = top
 		}
 		captionTop = v.layoutCaption(chromeGtx, items[i], captionStage, l, animate)
-		v.layoutSides(chromeGtx, view, i > 0, i < len(items)-1, l)
-		if !editing && opened == 1 && gtx.Enabled() {
-			// Over the side zones, so that the wheel works there too; it passes
-			// clicks on to them.
-			v.zoomArea(gtx, view, photo)
+		if rounds == nil {
+			v.layoutSides(chromeGtx, view, i > 0, i < len(items)-1, l)
+			if !editing && opened == 1 && gtx.Enabled() {
+				// Over the side zones, so that the wheel works there too; it passes
+				// clicks on to them.
+				v.zoomArea(gtx, view, photo)
+			}
 		}
 		v.layoutBar(chromeGtx, items, i, l)
 		// The controls' menus open over all of it.
@@ -1283,7 +1308,10 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 		w, h = 4, 3
 	}
 	shown := resample.Fit(w, h, stage.Size(), false)
-	if m.Media.Width <= 0 && status.Frame == nil {
+	round := v.inline != nil && v.inline.rounds != nil
+	if round {
+		shown = stage.Size()
+	} else if m.Media.Width <= 0 && status.Frame == nil {
 		// Unknown size: reserve the stage's width in a 4:3 frame.
 		shown = resample.Fit(4000, 3000, stage.Size(), false)
 	}
@@ -1395,6 +1423,9 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 		showRing = false
 	}
 	offset(gtx, origin, func(gtx layout.Context) layout.Dimensions {
+		if round {
+			defer clip.Ellipse{Max: shown}.Push(gtx.Ops).Pop()
+		}
 		return v.picture.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if gtx.Enabled() && (video || gif || motionFrame != nil || status.Err != nil || status.Cancelled) {
 				// A press plays the video or the GIF, or pauses it, or loads the
@@ -1404,6 +1435,8 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 			gtx.Constraints = layout.Exact(shown)
 			if im == nil {
 				fillRect(gtx, token.NewMatColorFromHexRGB(0x1d2127), shown)
+			} else if round {
+				widget.Image{Src: v.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 			} else {
 				widget.Image{Src: v.images.Op(im), Fit: widget.Fill}.Layout(gtx)
 			}
@@ -1497,6 +1530,9 @@ func captionRuns(m model.Message, l localization.Catalog, now time.Time) []model
 // formatting and custom emoji, as Telegram Desktop's viewer does, and
 // returns where its top is. A click on it uncovers its spoilers.
 func (v *mediaViewer) layoutCaption(gtx layout.Context, m model.Message, stage image.Rectangle, l localization.Catalog, animate bool) int {
+	if v.inline != nil {
+		m.Text = v.inline.caption(m.Key.MessageID, l)
+	}
 	runs := captionRuns(m, l, time.Now())
 	if len(runs) == 0 {
 		return math.MaxInt
@@ -1513,14 +1549,24 @@ func (v *mediaViewer) layoutCaption(gtx layout.Context, m model.Message, stage i
 	}
 	revealed := v.captionRevealed == m.Key
 	pad, margin := gtx.Dp(12), gtx.Dp(12)
+	top, lines := math.MaxInt, 4
+	if v.inline != nil && v.inline.rounds != nil {
+		// Anchor to the settled circle, not its changing size during a swipe.
+		top = (gtx.Constraints.Max.Y+roundStripMetrics(gtx).large)/2 + margin
+		line := gtx.Sp(wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleBodyLarge].LineHeight)
+		lines = max(1, min(lines, (stage.Max.Y-top-margin-2*gtx.Dp(8))/max(1, line)))
+	}
 	gtx.Constraints = layout.Constraints{Max: image.Pt(max(0, min(stage.Dx()-2*margin, gtx.Dp(640))-2*pad), stage.Dy()/3)}
 	macro := op.Record(gtx.Ops)
-	dims := richLabel{runs: runs, style: token.TypestyleBodyLarge, color: token.NewMatColorFromHexRGB(0xffffff), link: &captionLink, maxLines: 4, revealed: revealed, media: v.thumbs, images: v.images, animate: animate}.Layout(gtx)
+	dims := richLabel{runs: runs, style: token.TypestyleBodyLarge, color: token.NewMatColorFromHexRGB(0xffffff), link: &captionLink, maxLines: lines, flat: v.inline != nil, revealed: revealed, media: v.thumbs, images: v.images, animate: animate}.Layout(gtx)
 	call := macro.Stop()
 	size := dims.Size.Add(image.Pt(2*pad, 2*gtx.Dp(8)))
-	at := image.Pt(stage.Min.X+(stage.Dx()-size.X)/2, stage.Max.Y-margin-size.Y)
+	at := image.Pt(stage.Min.X+(stage.Dx()-size.X)/2, min(top, stage.Max.Y-margin-size.Y))
 	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
 		plate := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops)
+		if v.inline != nil {
+			semantic.LabelOp(m.Text).Add(gtx.Ops)
+		}
 		v.plateFill(gtx, size, at, color.NRGBA{A: 150})
 		plate.Pop()
 		offset(gtx, image.Pt(pad, gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
@@ -1745,6 +1791,8 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 	switch {
 	case v.isStory(m) || m.StoryOf != nil:
 		what = l.T("viewer.story")
+	case v.inline != nil && v.inline.rounds != nil:
+		what = l.T("preview.round")
 	case m.Kind == model.MessageVideo:
 		what = l.T("viewer.video")
 	case m.Kind == model.MessageGIF:
@@ -1803,6 +1851,26 @@ func (v *mediaViewer) thumb(m model.Message, side int) *model.Message {
 	return &st.msg
 }
 
+// stripThumb keeps videos selectable even when they have no poster.
+func (v *mediaViewer) stripThumb(m model.Message, side int) (*viewerThumbState, image.Image, bool) {
+	var im image.Image
+	var loading bool
+	if target, ok := v.stripTarget(m); ok {
+		t := v.thumb(target, side)
+		status := v.thumbs.StatusFit(*t, false, image.Pt(side, side), true)
+		im, loading = status.Frame, status.Loading
+		if im == nil {
+			im = status.Preview
+		}
+	}
+	st := v.thumbState[m.Key]
+	if st == nil {
+		st = new(viewerThumbState)
+		v.thumbState[m.Key] = st
+	}
+	return st, im, loading
+}
+
 func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, current int, area image.Rectangle) {
 	side, gap := gtx.Dp(viewerThumb), gtx.Dp(viewerThumbGap)
 	pitch := side + gap
@@ -1819,18 +1887,7 @@ func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, cur
 	stripGtx.Constraints = layout.Exact(image.Pt(width, side))
 	offset(stripGtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
 		dims := v.strip.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
-			m := items[i]
-			// A video without a thumbnail has no picture: its thumbnail is
-			// the empty plate, which still selects it.
-			var t *model.Message
-			if target, ok := v.stripTarget(m); ok {
-				t = v.thumb(target, side)
-			}
-			st := v.thumbState[m.Key]
-			if st == nil {
-				st = &viewerThumbState{}
-				v.thumbState[m.Key] = st
-			}
+			st, im, _ := v.stripThumb(items[i], side)
 			return layout.Inset{Right: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					if gtx.Enabled() {
@@ -1840,14 +1897,6 @@ func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, cur
 					gtx.Constraints = layout.Exact(size)
 					defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(6)).Push(gtx.Ops).Pop()
 					fillRect(gtx, token.NewMatColorFromHexRGB(0x2a2f37), size)
-					var im image.Image
-					if t != nil {
-						status := v.thumbs.StatusFit(*t, false, size, true)
-						im = status.Frame
-						if im == nil {
-							im = status.Preview
-						}
-					}
 					if im != nil {
 						if i != current {
 							defer paint.PushOpacity(gtx.Ops, .55).Pop()

@@ -16,6 +16,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 )
@@ -177,6 +178,39 @@ func TestInlinePages(t *testing.T) {
 	}
 }
 
+func TestInlineRoundStripMixed(t *testing.T) {
+	h := newComposerHarness(t)
+	h.inlineQuery(t, "@demo_bot rounds")
+	c := h.p.composer
+	v := newMediaViewer(h.p.source, h.p.images, func() {})
+	t.Cleanup(v.Destroy)
+	h.p.previewInline = v.openInline
+	c.actInline(h.p, 0, true)
+	if !v.open || v.inline.rounds != nil || v.items[0].Kind != model.MessagePhoto {
+		t.Fatal("link thumbnail did not open its poster in the regular viewer")
+	}
+	v.Close()
+	c.chooseInline(h.p, 2)
+	if !v.open || v.inline.rounds == nil {
+		t.Fatal("link cards prevented the strip")
+	}
+	current := v.current
+	page, err := h.p.source.(model.InlineBotSource).InlineResults(t.Context(), model.InlineQuery{Bot: mockstore.DemoInlineBot})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.inline.appendPage(page)
+	v.inline.update(v)
+	if v.inline.rounds != nil || v.current != current || v.items[0].Kind != model.MessagePhoto {
+		t.Fatal("mixed page did not restore the regular viewer at the same video message")
+	}
+	v.Close()
+	c.chooseInline(h.p, 2)
+	if !v.open || v.inline.rounds != nil || v.current != current {
+		t.Fatal("mixed media opened a strip")
+	}
+}
+
 func TestInlineLinkClicks(t *testing.T) {
 	for i, title := range []string{"Закат над озером", "Горные маршруты"} {
 		t.Run(title, func(t *testing.T) {
@@ -186,7 +220,16 @@ func TestInlineLinkClicks(t *testing.T) {
 			d := c.draft(h.chat)
 			row := c.inline.rows[i]
 			var preview *model.MessageMedia
-			h.p.previewInline = func(g *inlinePreview) { preview = g.opened.Media }
+			h.p.previewInline = func(g *inlinePreview) {
+				preview = g.opened.Media
+				want := title
+				if row.result.URL != "" {
+					want += " · example.com"
+				}
+				if got := g.caption(g.opened.Key.MessageID, localization.For("ru")); got != want {
+					t.Fatalf("poster caption %q, want %q", got, want)
+				}
+			}
 			clickLabel(t, &h.router, "Открыть "+title, 0)
 			h.frame()
 			if preview != row.result.Thumb || d.pending != nil {

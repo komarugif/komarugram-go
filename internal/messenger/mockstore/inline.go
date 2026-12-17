@@ -96,6 +96,29 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 		add(model.InlineVideo, "round", "Видеосообщение")
 		return a, nil
 	}
+	if q.Bot == DemoInlineBot && q.Query == "rounds" {
+		start := 1
+		if q.Offset == "" {
+			a.Next = "more"
+			for _, name := range []string{"trails", "lakes"} {
+				url := "https://example.com/" + name
+				a.Results = append(a.Results, model.InlineResult{ID: name, Kind: model.InlineArticle, Title: name, URL: url, Thumb: demoPhoto(1), Message: model.Message{Text: url}})
+			}
+		} else {
+			start, a.QueryID = 8, 2
+		}
+		for i := start; i < start+7; i++ {
+			add(model.InlineVideo, "round", "Кружок "+strconv.Itoa(i))
+			r := &a.Results[len(a.Results)-1]
+			if i == 3 {
+				r.Description = "Закат над озером"
+			}
+			content := *r.Content
+			content.Thumbnail = &demoPhoto(i).Variants[0]
+			r.ID, r.Content, r.Thumb, r.Message.Media = strconv.Itoa(i), &content, content.Thumbnail, &content
+		}
+		return a, nil
+	}
 	if a.Gallery {
 		switch q.Offset {
 		case "":

@@ -7,12 +7,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"gio-mw/widget/scroll"
+
+	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
@@ -62,6 +68,7 @@ func TestInlinePreviewNavigation(t *testing.T) {
 	check(model.MessageGIF)
 	press(key.NameRightArrow)
 	check(model.MessageVideo) // Skip the sticker.
+	semanticsOf(&router).node(t, "Видео · 0:36")
 	press(key.NameLeftArrow)
 	check(model.MessageGIF)
 	press(key.NameEnd)
@@ -78,16 +85,116 @@ func TestInlinePreviewNavigation(t *testing.T) {
 	}
 	press(key.NameLeftArrow)
 	check(model.MessageGIF)
+	semanticsOf(&router).node(t, "Анимация")
 	if dir != "" {
 		h.render(filepath.Join(dir, "gallery-preview.png"), frame)
 	}
 	thumb.click.Click()
 	draw()
 	check(model.MessagePhoto)
+	semanticsOf(&router).node(t, "Пейзаж")
 	v.inlineButton.Click()
 	draw()
 	if v.open || d.pending == nil || d.pending.Inline == nil || d.pending.Inline.QueryID != last.queryID || d.pending.Inline.ResultID != last.result.ID {
 		t.Fatal("Send did not choose the displayed result of the second page")
+	}
+	if d.pending.Inline.Shown == nil || d.pending.Inline.Shown.Text != "" {
+		t.Fatal("preview caption changed the outgoing photo")
+	}
+}
+
+func TestInlineRoundStrip(t *testing.T) {
+	dir := inlineRenderDir(t)
+	fixedScrollScales(t)
+	h := newWalletApp(t, image.Pt(1100, 900))
+	a := h.app
+	var router input.Router
+	frame := h.inlineFrame(&router)
+	draw := func() { frame(h.context()) }
+	a.openSection(h.context(), folderSection(0, false))
+	a.open(chatPick{ID: 2})
+	draw()
+	c, v := a.history.composer, a.viewer
+	d := c.draft(2)
+	d.editor.SetText("@demo_bot rounds")
+	waitFor(t, "video messages and link cards", draw, func() bool {
+		b := &c.inline
+		return len(b.rows) >= 9 && b.height.value == b.height.target
+	})
+	clickLabel(t, &router, "Кружок 2 0:36", 0)
+	draw()
+	if !v.open || v.inline == nil || v.inline.rounds == nil {
+		t.Fatal("expected a strip of video messages")
+	}
+	strip := v.inline.rounds
+	settle := func(n int) {
+		t.Helper()
+		if !v.open || v.currentIndex(v.items) != n-1 || d.sending || v.closing.requested {
+			t.Fatalf("expected video message %d, got index %d", n, v.currentIndex(v.items))
+		}
+		waitFor(t, "centred video message", draw, func() bool { return strip.position == float32(n-1) })
+	}
+	settle(2)
+	for _, m := range v.items {
+		if m.Kind != model.MessageVideo {
+			t.Fatal("link poster entered the strip")
+		}
+	}
+	clickLabel(t, &router, "Открыть Кружок 3", 0)
+	draw()
+	if dir != "" {
+		for range 4 {
+			draw()
+		}
+		h.render(filepath.Join(dir, "rounds-moving.png"), frame)
+	}
+	settle(3)
+	semanticsOf(&router).node(t, "Кружок 3 · Закат над озером  0:36")
+	if dir != "" {
+		hoverLabel(t, &router, "Открыть Кружок 4")
+		draw()
+		h.render(filepath.Join(dir, "rounds-hover.png"), frame)
+	}
+	// A drag starting on the player switches items without playing it.
+	var played model.MessageID
+	v.videoEngine = func(model.Message) string { return videoExternal }
+	v.play = func(_ layout.Context, m model.Message, _ time.Duration, _ localization.Catalog) {
+		played = m.Key.MessageID
+	}
+	middle := layout.FPt(h.size.Div(2))
+	for i, source := range []pointer.Source{pointer.Mouse, pointer.Touch} {
+		to := middle.Sub(f32.Pt(float32(h.size.X)/6, 0))
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: source, Position: middle, Buttons: pointer.ButtonPrimary})
+		draw()
+		router.Queue(pointer.Event{Kind: pointer.Move, Source: source, Position: to, Buttons: pointer.ButtonPrimary})
+		draw()
+		router.Queue(pointer.Event{Kind: pointer.Release, Source: source, Position: to})
+		draw()
+		settle(4 + i)
+	}
+	waitFor(t, "more circles", draw, func() bool { return len(v.items) == 14 })
+	if played != 0 {
+		t.Fatal("drag started playback")
+	}
+	router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: middle, Scroll: f32.Pt(0, -scroll.NotchPixels), Wheel: true})
+	draw()
+	settle(4)
+	queueClick(&router, middle)
+	draw()
+	if played != v.current {
+		t.Fatal("centre click did not play the current video message")
+	}
+	router.Queue(key.Event{Name: key.NameEnd, State: key.Press})
+	draw()
+	settle(14)
+	semanticsOf(&router).node(t, "Кружок 14 · 0:36")
+	v.inlineButton.Click()
+	draw()
+	if v.open || d.pending == nil || d.pending.Inline == nil || d.pending.Inline.QueryID != 2 || d.pending.Inline.ResultID != "14" || d.pending.Inline.Shown == nil || d.pending.Inline.Shown.Kind != model.MessageRound {
+		t.Fatal("strip sent the wrong video message")
+	}
+	if d.pending.Inline.Shown.Text != "" {
+		t.Fatal("the result label became part of the outgoing message")
 	}
 }
 
@@ -109,7 +216,7 @@ func TestInlineRoundPreview(t *testing.T) {
 	draw()
 	v := a.viewer
 	items, _, _, _, _ := v.snapshot()
-	if !v.open || len(items) != 1 || v.inline == nil || d.sending {
+	if !v.open || len(items) != 1 || v.inline == nil || v.inline.rounds != nil || d.sending {
 		t.Fatal("expected a single preview awaiting confirmation")
 	}
 	m := items[0]

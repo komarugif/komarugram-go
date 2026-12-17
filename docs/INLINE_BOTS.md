@@ -366,13 +366,22 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   Gallery tiles and ordinary photo, GIF and video results still open the
   viewer. Closing it leaves the panel intact and sends nothing.
 - The viewer's arrows and thumbnail strip follow the query's results in
-  order, skipping rows without a preview. Near the end the viewer asks
+  order, skipping rows without a preview. Each preview, including a link
+  poster, shows the result row's text as a caption. This text is not
+  added to the outgoing message. Near the end the viewer asks
   the panel for the next page. Send uses the displayed row's result id
   and its page's query id, even when two rows show the same file.
 - A `video` result can carry a round video message. The viewer gets a
   video preview so it decodes the thumbnail as a picture and plays the MP4.
   The inline choice keeps `MessageRound` for permissions and local history.
   Try `@demo_bot round` to see this case.
+- When a query returns two or more round videos and no other media,
+  opening a video shows a horizontal strip of circles. Link cards stay
+  outside the strip. Drag, scroll, use the arrow keys or click a neighbour
+  to bring it to the centre. The caption sits below the active circle.
+  Clicking the centre plays or pauses it.
+  If a later page adds other media, the regular viewer takes over at the
+  same result. Try `@demo_bot rounds` for two pages with link cards.
 - Every result, the switch button and the panel itself get names in the
   semantic tree (`docs/UI_COMPONENTS.md`, "Semantics"); arrows move through
   the results (in a gallery, through its rows of tiles too), Enter acts on
