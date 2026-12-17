@@ -224,7 +224,8 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	s.histories[chat] = h
 	for i := range s.chats {
 		if s.chats[i].ID == chat {
-			s.chats[i].Last.Text = m.Text
+			text, entities := model.PreviewText(m.Text, m.Entities)
+			s.chats[i].Last = model.Preview{Text: text, Entities: entities, Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Outgoing: m.Outgoing}
 			s.chats[i].LastTime = m.Date
 		}
 	}

@@ -16,6 +16,8 @@ const LandmarkChat = 2
 // (-demo-open), each found by what it is, so that they stay found when the
 // history changes.
 var landmarks = map[string]func(model.Message) bool{
+	"inline":        func(m model.Message) bool { return m.ViaBotID == DemoInlineBot },
+	"photo":         mediaIs("demo/photo", model.MessagePhoto),
 	"album":         func(m model.Message) bool { return m.GroupedID != 0 },
 	"sticker":       mediaIs("demo/tgs", model.MessageSticker),
 	"video-sticker": mediaIs("demo/webm", model.MessageSticker),

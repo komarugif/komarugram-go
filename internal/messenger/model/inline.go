@@ -12,6 +12,9 @@ import (
 // are sent as the user's own messages, signed "via @bot"
 // (docs/INLINE_BOTS.md).
 
+// ErrNotConnected means this account has no Telegram connection.
+var ErrNotConnected = errors.New("not connected to Telegram")
+
 // ErrNotInlineBot is a username that names no bot of inline mode: a user,
 // a chat, or a bot without a placeholder, which every client takes for one
 // that does not answer queries.
@@ -90,6 +93,7 @@ const (
 
 // InlineResult is one of a bot's results.
 type InlineResult struct {
+	Invoice                 bool // Payment support is required regardless of the row kind.
 	ID                      string
 	Kind                    InlineResultKind
 	Title, Description, URL string

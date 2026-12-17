@@ -1157,7 +1157,12 @@
 "history.voice" = "Voice message";
 "history.you" = "You";
 
+"inline.cancel" = "Cancel inline query";
 "inline.expired" = "This result is out of date. Choose it again.";
+"inline.no_results" = "No results";
+"inline.result" = "Result";
+"inline.results" = "Inline results";
+"inline.unsupported" = "This result cannot be sent yet";
 "info.about" = "Bio";
 "info.collectible_copy" = "Copy Link";
 "info.collectible_info" = "This username was bought on **Fragment** on {date} for {price}";

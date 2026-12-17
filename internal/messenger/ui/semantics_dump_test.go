@@ -74,6 +74,9 @@ func TestDumpSemantics(t *testing.T) {
 		a.open(chatPick{ID: chat})
 		save(fmt.Sprintf("chat-%d", chat))
 	}
+	a.history.composer.draft(5).editor.SetText("@demo_bot q")
+	waitFor(t, "inline answers", draw, func() bool { return len(a.history.composer.inline.rows) > 0 })
+	save("inline")
 	a.openSection(h.context(), section{kind: sectionSettings})
 	save("settings")
 	h.size.Y = 6000

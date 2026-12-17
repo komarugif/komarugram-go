@@ -426,6 +426,8 @@
 "info.qr_copied" = "lng_group_invite_qr_copied";
 "info.qr_copy" = "lng_group_invite_context_copy";
 
+"inline.no_results" = "lng_inline_bot_no_results";
+
 "links.channel_not_accessible" = "lng_channel_not_accessible";
 "links.group_not_accessible" = "lng_group_not_accessible";
 "links.invite_bad" = "lng_group_invite_bad_link";

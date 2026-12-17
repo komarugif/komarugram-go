@@ -209,6 +209,11 @@ func (s *Store) gifSearchBot(ctx context.Context, api *tg.Client) (model.InlineB
 	return found, nil
 }
 
+// CachedInlineResults lets the composer skip its typing delay on a hit.
+func (s *Store) CachedInlineResults(q model.InlineQuery) (model.InlineAnswer, bool) {
+	return s.inline.kept(inlineKey{bot: q.Bot, chat: q.Chat, query: q.Query, offset: q.Offset}, time.Now())
+}
+
 // InlineResults implements model.InlineBotSource. The query goes with the
 // chat it is typed in and never with a location, also to a bot that asks
 // for one (bot_inline_geo): the client sends none (docs/INLINE_BOTS.md,
@@ -443,6 +448,7 @@ func inlineResult(account string, raw tg.BotInlineResultClass, webDC int, names 
 		}
 		msg.Media = &tg.MessageMediaContact{PhoneNumber: m.PhoneNumber, FirstName: m.FirstName, LastName: m.LastName, Vcard: m.Vcard}
 	case *tg.BotInlineMessageMediaInvoice:
+		out.Invoice = true
 		invoice := &tg.MessageMediaInvoice{ShippingAddressRequested: m.ShippingAddressRequested, Test: m.Test, Title: m.Title, Description: m.Description, Currency: m.Currency, TotalAmount: m.TotalAmount}
 		if photo, ok := m.GetPhoto(); ok {
 			invoice.SetPhoto(photo)
@@ -539,7 +545,7 @@ func inlineExpired(err error) bool {
 // sendInline sends the result c chose: as it is, or without "via @bot"
 // when it is the GIF search's.
 func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord, replyTo tg.InputReplyToClass, msg model.OutgoingMessage, c model.InlineChoice, outgoing *outgoingEntry) error {
-	req := &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia}
+	req := &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: c.QueryID, ID: c.ResultID, HideVia: c.HideVia, ClearDraft: msg.Inline != nil && s.outgoingClearDraft(outgoing)}
 	if replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}
@@ -552,6 +558,9 @@ func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord,
 	}
 	if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}); err != nil {
 		return err
+	}
+	if req.ClearDraft && s.outgoingClearDraft(outgoing) {
+		s.setDraft(outgoing.Chat, nil)
 	}
 	_ = s.Handle(ctx, res)
 	return nil

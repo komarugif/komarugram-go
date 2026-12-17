@@ -66,7 +66,9 @@ const (
 // its neighbours and a strip of thumbnails below. It pages the chat's photos and videos, its
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
-	news *newsGallery
+	inlineSend   func()
+	inlineButton widget.Clickable
+	news         *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
 	// own frames; nil leaves them as they are.
 	configureDecoders func()
@@ -448,6 +450,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 }
 
 func (v *mediaViewer) showList(chat int64, current model.MessageID) {
+	v.inlineSend = nil
 	v.open, v.focus, v.center, v.alone, v.seen, v.storyGone = true, true, true, false, 0, false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -541,6 +544,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 		v.news.list.cancel()
 	}
 	v.news = nil
+	v.inlineSend = nil
 	v.open = false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -1010,7 +1014,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if err := v.video.takeErr(); err != nil {
 		v.toast.Show(mediaErrorText(err))
 	}
-	if cur := items[v.currentIndex(items)]; v.autoplay == cur.Key.MessageID {
+	if cur := items[v.currentIndex(items)]; v.autoplay != 0 && v.autoplay == cur.Key.MessageID {
 		v.autoplay = 0
 		v.playVideo(gtx, cur, v.autoplayAt, l)
 	}
@@ -1023,7 +1027,12 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			v.keepPhoto(cur, true, l)
 		}
 	}
-	if v.detach.Clicked(gtx) && v.popout != nil {
+	if send := v.inlineSend; send != nil && v.inlineButton.Clicked(gtx) {
+		v.Close()
+		send()
+		return
+	}
+	if v.detach.Clicked(gtx) && v.popout != nil && v.inlineSend == nil {
 		i := v.currentIndex(items)
 		v.mu.Lock()
 		list := mediaList{items: items, total: v.total, ended: v.ended, gallery: v.gallery, offset: v.offset, shared: v.sharedKind, rows: v.storyRows, loaded: v.storyLoaded, open: v.storyOpen}
@@ -1696,6 +1705,11 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if v.inlineSend != nil {
+					return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return viewerButton(gtx, &v.tips, &v.inlineButton, iconSend, d, l.T("composer.send"))
+					})
+				}
 				if v.popout == nil {
 					return layout.Dimensions{}
 				}

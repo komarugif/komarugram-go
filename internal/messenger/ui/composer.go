@@ -56,6 +56,7 @@ type messageDraft struct {
 	cloud time.Time
 }
 type composerResult struct {
+	draft   string
 	chat    int64
 	request model.OutgoingMessage
 	err     error
@@ -76,6 +77,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	inline        inlinePanel
 	shortcuts     shortcutPreferences
 	menus         menuPreferences
 	join, addNews surface
@@ -425,6 +427,10 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 		return
 	}
 	d.text = d.editor.Text()
+	draft := msg.Text
+	if msg.Inline != nil {
+		draft = d.text
+	}
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
@@ -446,7 +452,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 			err = c.source.Send(ctx, chat, msg)
 		}
 		select {
-		case c.sends <- composerResult{chat: chat, request: msg, err: err}:
+		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft}:
 			c.invalidate()
 		case <-c.ctx.Done():
 		}
@@ -551,6 +557,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.inline.reset()
 		c.keepDraft(c.chat)
 		c.takeDraft(chat)
 		c.cancelFeatured()
@@ -590,7 +597,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				c.forgetSent(r.chat)
 			}
 			if r.err == nil {
-				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.request.Text {
+				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
 					d.editor.SetText("")
 					d.text = ""
 					d.entities = nil
@@ -704,7 +711,9 @@ drained:
 		}
 	}
 
+	submit := false
 	if !d.sending && permissions.Allows(model.SendText) {
+		c.inlineKeys(gtx, d)
 		c.editKeys(gtx, chat, d, p)
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
 		if changed {
@@ -720,10 +729,18 @@ drained:
 			}
 			switch ev.(type) {
 			case widget.SubmitEvent:
-				c.submitText()
+				submit = true
 			case widget.ChangeEvent:
 				c.textChanged(d)
 			}
+		}
+	}
+	c.updateInline(gtx, d, permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty)
+	if submit {
+		if !c.inline.active() {
+			c.submitText()
+		} else if c.inlineVisible() {
+			c.chooseInline(p, c.inline.selected)
 		}
 	}
 	c.updatePickerSearch(gtx)
@@ -759,7 +776,12 @@ drained:
 		c.form = 0
 	}
 	if c.send.Clicked(gtx) {
-		c.submitText()
+		if c.inline.active() {
+			c.cancelInline(gtx, d)
+			c.updateInline(gtx, d, true)
+		} else {
+			c.submitText()
+		}
 	}
 	if c.dismiss.Clicked(gtx) {
 		c.pickerOpen = false
@@ -1176,6 +1198,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			}
 			button(s.X-iconWidth, &c.send, iconDone, label)
 			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
+		} else if c.inline.active() {
+			sendWidth = iconWidth
+			c.forgetFar()
+			button(s.X-iconWidth, &c.send, iconClear, l.T("inline.cancel"))
+			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
 		} else if p.stoppableDraft() && !d.sending {
 			// While a bot streams a draft the account may stop, Stop takes
 			// the place of Send, as in Telegram Desktop.
@@ -1237,6 +1264,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
 			dims := formattedEditor(inner, &d.editor, l.T("composer.message"), d.entities, field)
+			c.inline.placeholder(inner, d, dims.Size)
 			call := record.Stop()
 			transform := op.Offset(image.Pt(0, max(0, (size.Y-dims.Size.Y)/2))).Push(gtx.Ops)
 			call.Add(gtx.Ops)
@@ -1321,7 +1349,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			return layout.Dimensions{Size: menuSize}
 		})
 	}
-	p.layoutCommands(gtx, chat, size, pad, above, l)
+	if c.inlineVisible() {
+		c.layoutInline(gtx, p, pad, above, l)
+	} else {
+		p.layoutCommands(gtx, chat, size, pad, above, l)
+	}
 	bar := rect
 	bar.Min.Y = above
 	if classic {

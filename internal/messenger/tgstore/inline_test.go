@@ -61,6 +61,7 @@ func TestInlineResultsOfEveryKind(t *testing.T) {
 		&tg.BotInlineResult{ID: "venue", Type: "venue", SendMessage: &tg.BotInlineMessageMediaVenue{Geo: point, Title: "Square", Address: "Moscow"}},
 		&tg.BotInlineResult{ID: "contact", Type: "contact", SendMessage: &tg.BotInlineMessageMediaContact{PhoneNumber: "+100", FirstName: "Ann"}},
 		&tg.BotInlineResult{ID: "widget", Type: "article", SendMessage: &tg.BotInlineMessageWidget{Message: "widget"}},
+		&tg.BotInlineResult{ID: "bill", Type: "article", SendMessage: &tg.BotInlineMessageMediaInvoice{Title: "Bill", Currency: "XTR", TotalAmount: 1}},
 		// Dropped: an unknown type, a sticker with no document, a photo
 		// that is empty, a contact with no phone, a text with none.
 		&tg.BotInlineResult{ID: "unknown", Type: "location", SendMessage: &tg.BotInlineMessageText{Message: "x"}},
@@ -85,7 +86,7 @@ func TestInlineResultsOfEveryKind(t *testing.T) {
 		got[r.ID] = r
 		ids = append(ids, r.ID)
 	}
-	if fmt.Sprint(ids) != "[article gif photo file geo venue contact widget]" {
+	if fmt.Sprint(ids) != "[article gif photo file geo venue contact widget bill]" || !got["bill"].Invoice {
 		t.Fatalf("results %v", ids)
 	}
 	article := got["article"]
@@ -207,6 +208,7 @@ func TestInlineBotNeedsAPlaceholder(t *testing.T) {
 // search's goes without it, as Telegram Desktop sends them.
 func TestSendInlineResult(t *testing.T) {
 	s := testStore(t)
+	s.chats = []model.Chat{{ID: 5, Draft: &model.Draft{Text: "@pics test", Date: time.Unix(1, 0)}}}
 	s.history.peers[5] = peerRecord{Kind: "user", ID: 5, Hash: 55}
 	s.history.histories[5] = &model.History{}
 	var sent []*tg.MessagesSendInlineBotResultRequest
@@ -226,7 +228,7 @@ func TestSendInlineResult(t *testing.T) {
 	if err := s.Send(ctx, 5, model.OutgoingMessage{RandomID: 2, Item: &gif}); err == nil {
 		t.Fatal("refused send lost")
 	}
-	if len(sent) != 2 || sent[0].QueryID != 9 || sent[0].ID != "r" || sent[0].HideVia || sent[1].QueryID != 10 || !sent[1].HideVia {
+	if len(sent) != 2 || sent[0].QueryID != 9 || sent[0].ID != "r" || sent[0].HideVia || !sent[0].ClearDraft || sent[1].ClearDraft || sent[1].QueryID != 10 || !sent[1].HideVia {
 		t.Fatalf("sent %+v", sent)
 	}
 	shown := s.History(5).Messages

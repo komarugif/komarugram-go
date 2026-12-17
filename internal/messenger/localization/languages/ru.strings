@@ -1214,7 +1214,12 @@
 "history.voice" = "Голосовое сообщение";
 "history.you" = "Вы";
 
+"inline.cancel" = "Отменить запрос боту";
 "inline.expired" = "Этот результат устарел. Выберите его снова.";
+"inline.no_results" = "Ничего не найдено";
+"inline.result" = "Результат";
+"inline.results" = "Ответы бота";
+"inline.unsupported" = "Отправка этого результата пока не поддерживается";
 "info.about" = "О себе";
 "info.collectible_copy" = "Копировать ссылку";
 "info.collectible_info" = "Это имя было куплено на **Fragment** {date} за {price}";

@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+
+	"komarugram/internal/crash"
+	"komarugram/internal/messenger/model"
+)
+
+// Only a plain ASCII username at the very start is a query. Like Telegram
+// Desktop, resolve a name ending in "bot" even before the first space.
+func parseInline(text string, entities []model.Entity) (name, query string) {
+	if !strings.HasPrefix(text, "@") {
+		return "", ""
+	}
+	name, query, space := strings.Cut(text[1:], " ")
+	if len(name) < 3 || len(name) > 32 || !space && !strings.HasSuffix(strings.ToLower(name), "bot") {
+		return "", ""
+	}
+	for i, r := range name {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || i > 0 && (r >= '0' && r <= '9' || r == '_') {
+			continue
+		}
+		return "", ""
+	}
+	for _, e := range entities {
+		if e.Offset <= len(name) && e.Length > 0 {
+			return "", ""
+		}
+	}
+	return name, query
+}
+
+const inlineDelay = 400 * time.Millisecond
+
+type inlinePanel struct {
+	chat        int64
+	name, query string
+	bot         model.InlineBot
+	restricted  bool
+	due         time.Time
+	cancel      context.CancelFunc
+	pending     <-chan inlineReply
+	err         error
+	next        string
+	seen        map[string]bool
+	rows        []*inlineRow
+	list        layout.List
+	selected    int
+	tips        tooltips
+}
+
+type inlineReply struct {
+	bot  model.InlineBot
+	page model.InlineAnswer
+	err  error
+}
+
+type inlineRow struct {
+	result  model.InlineResult
+	queryID int64
+	button  surface
+}
+
+// Each request owns its reply channel. Dropping it also discards a late
+// reply, even if the user has since typed the same query again.
+func (b *inlinePanel) request(c *messageComposer, source model.InlineBotSource, q model.InlineQuery) {
+	ctx, cancel := context.WithCancel(c.ctx)
+	ch := make(chan inlineReply, 1)
+	b.cancel, b.pending = cancel, ch
+	name := b.name
+	go func() {
+		var reply inlineReply
+		defer func() {
+			ch <- reply
+			c.invalidate()
+		}()
+		defer crash.Recover("inline bot", func(e *crash.Panic) { reply.err = e })
+		if q.Bot == 0 {
+			reply.bot, reply.err = source.InlineBot(ctx, q.Chat, name)
+		} else {
+			reply.page, reply.err = source.InlineResults(ctx, q)
+		}
+	}()
+}
+
+func (b *inlinePanel) reset() {
+	if b.cancel != nil {
+		b.cancel()
+	}
+	*b = inlinePanel{selected: -1, list: layout.List{Axis: layout.Vertical}}
+}
+
+func (b *inlinePanel) active() bool {
+	return b.name != "" && (b.bot.ID != 0 || b.pending != nil || errors.Is(b.err, model.ErrNotConnected))
+}
+
+func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allowed bool) {
+	b := &c.inline
+	source, ok := c.source.(model.InlineBotSource)
+	var name, query string
+	if ok && allowed && d.editing == nil {
+		name, query = parseInline(d.editor.Text(), d.entities)
+	}
+	if name == "" {
+		if b.name != "" {
+			b.reset()
+		}
+		return
+	}
+	restricted := !c.permissions(c.chat).Allows(model.SendInline)
+	if b.chat != c.chat || b.name != name {
+		// Resolve only once per name, including a negative answer.
+		b.reset()
+		b.chat, b.name, b.query, b.restricted = c.chat, name, query, restricted
+		b.request(c, source, model.InlineQuery{Chat: c.chat})
+		b.due = gtx.Now.Add(inlineDelay)
+	}
+	if b.bot.ID == 0 && errors.Is(b.err, model.ErrNotInlineBot) {
+		return
+	}
+	if b.query != query || b.restricted != restricted {
+		// Keep a lookup of the same username while the query changes.
+		if b.bot.ID != 0 || b.pending == nil {
+			bot := b.bot
+			b.reset()
+			b.chat, b.name, b.bot = c.chat, name, bot
+			if bot.ID == 0 {
+				b.request(c, source, model.InlineQuery{Chat: c.chat})
+			}
+		}
+		b.query, b.restricted = query, restricted
+		b.due = gtx.Now.Add(inlineDelay)
+	}
+	select {
+	case r := <-b.pending:
+		b.cancel()
+		b.pending, b.cancel = nil, nil
+		if r.err != nil {
+			b.err = r.err
+			b.next = ""
+			return
+		}
+		if b.bot.ID == 0 {
+			b.bot = r.bot
+		} else {
+			b.appendPage(r.page)
+		}
+	default:
+	}
+	if b.bot.ID == 0 || restricted || b.pending != nil || b.err != nil || b.due.IsZero() {
+		return
+	}
+	q := model.InlineQuery{Chat: c.chat, Bot: b.bot.ID, Query: query}
+	if cache, ok := source.(interface {
+		CachedInlineResults(model.InlineQuery) (model.InlineAnswer, bool)
+	}); ok {
+		if a, hit := cache.CachedInlineResults(q); hit {
+			b.appendPage(a)
+			return
+		}
+	}
+	if gtx.Now.Before(b.due) {
+		gtx.Execute(op.InvalidateCmd{At: b.due})
+		return
+	}
+	b.due = time.Time{}
+	b.request(c, source, q)
+}
+
+func (b *inlinePanel) appendPage(a model.InlineAnswer) {
+	b.due = time.Time{}
+	if b.seen == nil {
+		b.seen = make(map[string]bool)
+	}
+	b.seen[b.next] = true
+	b.next = ""
+	if len(a.Results) > 0 && !b.seen[a.Next] {
+		b.next = a.Next
+	}
+	for _, r := range a.Results {
+		b.rows = append(b.rows, &inlineRow{result: r, queryID: a.QueryID})
+	}
+}
+
+func (c *messageComposer) inlineVisible() bool {
+	return c.inline.active() && !c.pickerOpen && !c.attachOpen && c.form == 0 && !c.fieldMenu.open
+}
+
+func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
+	text := ""
+	if c.inline.query != "" {
+		text = "@" + c.inline.name + " "
+	}
+	d.editor.SetText(text)
+	d.editor.SetCaret(len(text), len(text))
+	d.entities = nil
+	c.textChanged(d)
+	gtx.Execute(key.FocusCmd{Tag: &d.editor})
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+func (c *messageComposer) inlineKeys(gtx layout.Context, d *messageDraft) {
+	if !c.inlineVisible() || !gtx.Focused(&d.editor) {
+		return
+	}
+	b := &c.inline
+	for {
+		ev, ok := gtx.Event(
+			key.Filter{Focus: &d.editor, Name: key.NameEscape},
+			key.Filter{Focus: &d.editor, Name: key.NameUpArrow},
+			key.Filter{Focus: &d.editor, Name: key.NameDownArrow},
+		)
+		if !ok {
+			return
+		}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		if e.Name == key.NameEscape {
+			c.cancelInline(gtx, d)
+			return
+		}
+		if len(b.rows) == 0 {
+			continue
+		}
+		delta := 1
+		if e.Name == key.NameUpArrow {
+			delta = -1
+		}
+		b.selected = min(len(b.rows)-1, max(0, b.selected+delta))
+		pos := b.list.Position
+		if b.selected <= pos.First {
+			b.list.ScrollTo(b.selected)
+		} else if b.selected >= pos.First+pos.Count-1 {
+			// Leave room for the partially visible last row.
+			b.list.ScrollTo(max(0, b.selected-max(0, pos.Count-2)))
+		}
+		gtx.Execute(op.InvalidateCmd{})
+	}
+}
+
+func (r *inlineRow) disabled() bool {
+	switch r.result.Kind {
+	case model.InlineGame, model.InlineWidget:
+		return true
+	case model.InlineVideo:
+		if r.result.Content == nil && r.result.Thumb == nil {
+			return true
+		}
+	}
+	return r.result.Invoice
+}
+
+func (c *messageComposer) chooseInline(p *chatPage, i int) {
+	b := &c.inline
+	if i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
+		return
+	}
+	row := b.rows[i]
+	r := row.result
+	choice := (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(r, b.bot.Username)
+	chat := b.chat
+	send := func() {
+		if c.chat == chat && i < len(b.rows) && b.rows[i] == row {
+			c.submit(chat, model.OutgoingMessage{Inline: choice})
+		}
+	}
+	switch r.Kind {
+	case model.InlinePhoto, model.InlineGIF, model.InlineVideo:
+		if p.previewInline != nil {
+			// A video hosted on a site can have just a poster. No history
+			// id: negative ids belong to stories.
+			m := model.Message{Kind: r.ContentKind, Media: r.Content, SenderName: "@" + b.bot.Username, Key: model.MessageKey{ChatID: chat}}
+			if m.Media == nil {
+				m.Kind, m.Media = model.MessagePhoto, r.Thumb
+			}
+			p.previewInline(m, send)
+		}
+	default:
+		send()
+	}
+}

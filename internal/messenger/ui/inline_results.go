@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"cmp"
+	"errors"
+	"image"
+	"net/url"
+	"strings"
+	"unicode/utf8"
+
+	"gio-mw/token"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/widget"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
+)
+
+// Use the editor's shaped region, including the space, so the hint follows
+// the typed spelling, font and scroll offset without changing the draft.
+func (b *inlinePanel) placeholder(gtx layout.Context, d *messageDraft, size image.Point) {
+	if b.bot.Placeholder == "" || b.query != "" || d.editor.Text() != "@"+b.name+" " {
+		return
+	}
+	regions := d.editor.Regions(0, d.editor.Len(), nil)
+	if len(regions) != 1 {
+		return
+	}
+	x := regions[0].Bounds.Max.X + gtx.Dp(2)
+	if x >= gtx.Constraints.Max.X {
+		return
+	}
+	inRect(gtx, image.Rect(x, 0, gtx.Constraints.Max.X, size.Y), func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, b.bot.Placeholder, token.TypestyleBodyLarge, scheme(gtx).SurfaceVariant.OnColor, 1)
+	})
+}
+
+func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, above int, l localization.Catalog) {
+	b := &c.inline
+	var status string
+	switch {
+	case b.restricted && b.bot.ID != 0:
+		status = restrictionText(c.permissions(c.chat), model.SendInline, l)
+	case len(b.rows) > 0:
+	case errors.Is(b.err, model.ErrNotConnected):
+		status = l.T("page.err_offline")
+	case b.err != nil:
+		return
+	case b.pending != nil || !b.due.IsZero():
+		status = l.T("composer.loading")
+	default:
+		status = l.T("inline.no_results")
+	}
+	row := gtx.Dp(84)
+	gap := gtx.Dp(4)
+	bottom := above - 2*gap
+	width := min(gtx.Dp(520), gtx.Constraints.Max.X-2*pad)
+	height := min(gtx.Dp(640), max(gtx.Dp(278), bottom*2/3), len(b.rows)*row+2*gap)
+	if status != "" {
+		height = gtx.Dp(64)
+	}
+	height = min(height, bottom-2*gap)
+	if height <= 2*gap || width <= 0 {
+		return
+	}
+	rect := image.Rect(pad, bottom-height, pad+width, bottom)
+	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Constraints.Max
+		radius := gtx.Dp(12)
+		sc := scheme(gtx)
+		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+		semantic.LabelOp(l.T("inline.results")).Add(gtx.Ops)
+		overlayFill(gtx, p.menuBackdrop(), size, rect.Min, sc.SurfaceContainerHigh, radius)
+		if status != "" {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, status, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 3)
+				})
+			})
+		}
+		defer b.tips.begin(gtx).Pop()
+		layout.UniformInset(4).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return b.list.Layout(gtx, len(b.rows), func(gtx layout.Context, i int) layout.Dimensions {
+				r := b.rows[i]
+				gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, row))
+				if !r.disabled() && r.button.Clicked(gtx) {
+					c.chooseInline(p, i)
+				}
+				return r.layout(gtx, p, b, i == b.selected, l)
+			})
+		})
+		b.tips.layout(gtx)
+		pos := b.list.Position
+		if b.next != "" && b.pending == nil && pos.First+pos.Count >= len(b.rows)-1 {
+			b.request(c, c.source.(model.InlineBotSource), model.InlineQuery{Chat: c.chat, Bot: b.bot.ID, Query: b.query, Offset: b.next})
+		}
+		return layout.Dimensions{Size: size}
+	})
+}
+
+func inlineLabels(r model.InlineResult, l localization.Catalog) (title, desc, domain string) {
+	title, desc = r.Title, r.Description
+	if u, err := url.Parse(r.URL); err == nil {
+		domain = u.Hostname()
+	}
+	if contact := r.Message.Contact; contact != nil {
+		title = cmp.Or(title, contact.Name())
+		desc = cmp.Or(desc, contactPhone(contact.Phone))
+	}
+	if place := r.Message.Place; place != nil {
+		title = cmp.Or(title, place.Title, l.T("history.location"))
+		desc = cmp.Or(desc, place.Address, place.Coordinates())
+	}
+	if m := r.Content; m != nil {
+		title = cmp.Or(title, m.Title, m.FileName)
+		desc = cmp.Or(desc, m.Performer)
+		if m.Duration > 0 {
+			desc = strings.TrimSpace(desc + "  " + playTime(m.Duration))
+		} else if desc == "" && m.Size > 0 && r.Kind == model.InlineFile {
+			desc = sendfiles.Size(m.Size)
+		}
+	}
+	if title == "" {
+		title = cmp.Or(domain, r.Message.Text)
+		if title == "" {
+			if key := r.Message.PreviewMediaKey(); key != "" {
+				title = l.T(key)
+			}
+		}
+		title = cmp.Or(title, l.T("inline.result"))
+	}
+	if title == domain {
+		domain = ""
+	}
+	return
+}
+
+func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, selected bool, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	size := gtx.Constraints.Max
+	title, desc, domain := inlineLabels(r.result, l)
+	fg, sub, accent := sc.Surface.OnColor, sc.SurfaceVariant.OnColor, sc.Primary.Color
+	bg := accent.SetOpacity(0)
+	if selected {
+		bg = accent.SetOpacity(0.13)
+	}
+	name := strings.TrimSpace(title + " " + desc)
+	if r.disabled() {
+		tip := l.T("inline.unsupported")
+		defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+		b.tips.target(gtx, &r.button.click, tip)
+
+		name += ". " + tip
+		fg, sub, accent = fg.SetOpacity(0.45), sub.SetOpacity(0.45), accent.SetOpacity(0.45)
+		gtx = gtx.Disabled()
+	}
+	style := surfaceStyle{radius: gtx.Dp(8), background: bg, content: fg, button: name, checkable: true, selected: selected}
+	return r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		side := min(gtx.Dp(64), size.X)
+		x := min(gtx.Dp(10), size.X-side)
+		y := (size.Y - side) / 2
+		inRect(gtx, image.Rect(x, y, x+side, y+side), func(gtx layout.Context) layout.Dimensions {
+			return inlinePicture(gtx, p, r.result, title)
+		})
+		left := x + side + gtx.Dp(12)
+		if left+gtx.Dp(10) < size.X {
+			inRect(gtx, image.Rect(left, 0, size.X-gtx.Dp(10), size.Y), func(gtx layout.Context) layout.Dimensions {
+				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.Y = 0
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, title, token.TypestyleBodyLargeEmphasized, fg, 2)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if desc == "" {
+								return layout.Dimensions{}
+							}
+							return label(gtx, desc, token.TypestyleBodyMedium, sub, 1)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if domain == "" {
+								return layout.Dimensions{}
+							}
+							return label(gtx, domain, token.TypestyleBodySmall, accent, 1)
+						}))
+				})
+			})
+		}
+		return layout.Dimensions{Size: size}
+	})
+}
+
+func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) layout.Dimensions {
+	size := gtx.Constraints.Max
+	media, kind := r.Thumb, model.MessagePhoto
+	if media == nil && (r.Kind == model.InlinePhoto || r.Kind == model.InlineSticker) {
+		media, kind = r.Content, r.ContentKind
+	}
+	if media != nil && p.media != nil && p.images != nil {
+		status := p.media.StatusFit(model.Message{Media: media, Kind: kind}, false, size, true)
+		if im := cmp.Or(status.Frame, status.Preview); im != nil {
+			defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
+			fit := widget.Cover
+			if r.Kind == model.InlineSticker {
+				fit = widget.Contain
+			}
+			return widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+		}
+	}
+	sc := scheme(gtx)
+	fillRounded(gtx, sc.Primary.Color.SetOpacity(0.12), size, size.X/2)
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		icon := iconFileRow
+		switch r.Kind {
+		case model.InlineAudio:
+			icon = iconMusic
+		case model.InlineGeo, model.InlineVenue:
+			icon = iconPlace
+		case model.InlineFile:
+		case model.InlineVideo, model.InlineGIF:
+			icon = iconPlayFile
+		default:
+			first, _ := utf8.DecodeRuneInString(title)
+			text := strings.ToUpper(string(first))
+			if r.Kind == model.InlineContact {
+				text = initials(title)
+			}
+			return label(gtx, text, token.TypestyleHeadlineSmall, sc.Primary.Color, 1)
+		}
+		d := min(gtx.Dp(28), size.X)
+		gtx.Constraints = layout.Exact(image.Pt(d, d))
+		return icon(gtx, sc.Primary.Color)
+	})
+}

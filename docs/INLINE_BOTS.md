@@ -8,10 +8,9 @@ what Telegram's protocol defines, how the official clients do it and where
 they differ, what KomaruGram has today, and the plan, in stages.
 
 Researched in December 2026 on the branch `feat/inline-query`; the
-maintainer's decisions on the open questions are in section 5. Stages 1
-and 2 of the plan are done (section 6), the others are not; section 3 is the client
-as it was before it. Sources, all read in their code rather than
-recalled:
+maintainer's decisions on the open questions are in section 5. Stages 1–3
+are complete (section 6). Section 3 describes the client before this work.
+Sources read for the research:
 
 - Telegram Desktop (`tdesktop/`, layer 237): `inline_bots/`,
   `history/history_widget.cpp`, `chat_helpers/message_field.cpp`,
@@ -32,9 +31,8 @@ recalled:
 The TL types of inline mode in gotd v0.177.0 (layer 236, `go.mod`) are the
 same as tdesktop's layer 237, line for line: no update of gotd is needed.
 
-Nothing here was tried on a real bot yet; the client must not send from a
-developer's real account (AGENTS.md), so live checks of sending are the
-maintainer's.
+Checks against real bots are up to the maintainer. Agents use the offline
+demo and never send from a developer’s account (AGENTS.md).
 
 ## 1. The protocol
 
@@ -321,10 +319,9 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   cache is not worth its rows). A first page is shown from the cache at once
   and not asked again while it is fresh.
 - Send: `sendInlineBotResult` with `random_id`, reply and topic as now,
-  `clear_draft` (the draft is the `@bot query` text; left to stage 3, whose
-  panel sends from that draft: the GIF search leaves the field as it is, as
-  before), `hide_via` from the
-  choice; through the outbox, whose local message is `InlineResult.Message`
+  `clear_draft` only for the panel when the saved draft still matches
+  the outbox snapshot, and `hide_via` from the choice. The GIF picker
+  leaves the field intact. The outbox shows `InlineResult.Message`
   with `ViaBotID`. `INLINE_RESULT_EXPIRED`, `QUERY_ID_EMPTY` and
   `RESULT_ID_INVALID` fail the message for good, with a message saying to
   choose the result again, instead of retrying.
@@ -530,6 +527,25 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    video results; demo bots; the render test. Done when `@demo_bot q` in the
    demo lists results of every kind, previews the media ones, sends the
    rest, and the renders are looked at.
+
+   **Done** (December 2026). `ui/inline_query.go` resolves the name and
+   waits 400 ms after the last edit unless the store has a cached page.
+   Each request has its own reply channel. Each row keeps the query id
+   of its page. `ui/inline_results.go` draws the list, including gallery
+   answers until stage 4. Up and Down select a row. Enter acts only on
+   a selection. Escape or the cross clears the query, then the bot.
+   Photo, GIF and video open in the viewer with a Send button. A video
+   link with only a poster shows that poster. Without either media or
+   a poster the video row stays disabled, as do games, invoices and widgets.
+
+   Run `-demo -demo-quiet -demo-open inline`, then type `@demo_bot q`.
+   Scroll for contacts and places on page two. Try `@empty_bot q` for
+   an empty answer and chat 7 (“Соседи по дому”) for the restriction.
+   Live Linux demo checks covered the hint, keyboard selection, media
+   previews, closing a preview, sending a photo, and choosing a place
+   and a contact on the second page. See `TestInlineKeyboard`,
+   `TestInlinePages`, `TestInlineDelayAndCancellation`, `TestRenderInline`
+   (`INLINE_PNG_DIR`, both themes), and `inline.tree.txt` in `SEMANTICS_DIR`.
 4. **Gallery mode** and the right-click menu (send, open, save GIF), the
    keyboard through the tiles.
 5. **Switch buttons.** `switch_pm` (with `messages.startBot` and the return

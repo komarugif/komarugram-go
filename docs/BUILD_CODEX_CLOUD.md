@@ -44,6 +44,37 @@ launch from the desktop, start Xephyr with `XEPHYR_NO_SHM=1` and point the
 client at the nested display. The outer Xephyr window then avoids using
 shared-memory images with the Cloud X11 server.
 
+### Cloud tasks with `/workspace/.komaru/activate`
+
+In this setup the shell and Cloud Desktop can have different `/tmp`
+directories. Keep the executable and any launcher under `/workspace`
+outside the checkout. The system `go` command may open the board game.
+Build with the activated Go toolchain.
+
+```bash
+cd /workspace/komarugram-go
+source /workspace/.komaru/activate
+go build -mod=readonly -p 4 -o /workspace/.komaru/kg ./cmd/messenger
+```
+
+For a live check, run the following in a Cloud Desktop terminal. This
+example uses the Debian packages `xserver-xephyr` and `libxcb-xv0` extracted
+with `dpkg-deb -x` under `/workspace/.komaru/xephyr`. Install them there
+if missing. Use a free display number. Without a window manager inside
+Xephyr, a smaller screen can crop the composer and viewer buttons.
+
+```bash
+cd /workspace/komarugram-go
+source /workspace/.komaru/activate
+export LD_LIBRARY_PATH="$base/xephyr/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
+XEPHYR_NO_SHM=1 "$base/xephyr/usr/bin/Xephyr" :87 -screen 1200x760 -nolisten tcp -noreset &
+# Once Xephyr opens, run this from the same terminal.
+DISPLAY=:87 "$base/kg" -demo -demo-quiet -demo-open inline
+```
+
+Close the Xephyr window after the check. For headless tests source the
+same activation script and use `EGL_PLATFORM=surfaceless`.
+
 ## Run tests and render the UI
 
 Run these commands from the repository after sourcing `env.sh`.
