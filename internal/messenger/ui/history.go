@@ -469,7 +469,7 @@ type chatPage struct {
 	openStoryOf func(model.StoryRef)
 	// openGIF opens a GIF in the viewer, among the chat's GIFs.
 	openGIF       func(model.Message)
-	previewInline func(model.Message, func())
+	previewInline func(*inlinePreview)
 	startInline   func(bot int64, param string)
 	switchInline  func(layout.Context, int64, model.InlineQueryButton)
 	openViaBot    func(layout.Context, int64, string)

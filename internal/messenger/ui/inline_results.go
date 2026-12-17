@@ -153,8 +153,8 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 		})
 		b.tips.layout(gtx)
 		pos := b.list.Position
-		if b.next != "" && b.pending == nil && pos.First+pos.Count >= len(b.grid.lines)-1 {
-			b.request(c, c.source.(model.InlineBotSource), model.InlineQuery{Chat: c.chat, Bot: b.bot.ID, Query: b.query, Offset: b.next})
+		if pos.First+pos.Count >= len(b.grid.lines)-1 {
+			c.nextInlinePage()
 		}
 		return layout.Dimensions{Size: size}
 	})

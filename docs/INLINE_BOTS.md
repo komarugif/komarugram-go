@@ -365,6 +365,10 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
   with no separate `url` field. The viewer shows the poster in that case.
   Gallery tiles and ordinary photo, GIF and video results still open the
   viewer. Closing it leaves the panel intact and sends nothing.
+- The viewer's arrows and thumbnail strip follow the query's results in
+  order, skipping rows without a preview. Near the end the viewer asks
+  the panel for the next page. Send uses the displayed row's result id
+  and its page's query id, even when two rows show the same file.
 - A `video` result can carry a round video message. The viewer gets a
   video preview so it decodes the thumbnail as a picture and plays the MP4.
   The inline choice keeps `MessageRound` for permissions and local history.

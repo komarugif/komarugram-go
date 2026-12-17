@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
@@ -26,6 +27,67 @@ func (h *walletApp) inlineFrame(router *input.Router) func(layout.Context) {
 		a.Update(gtx)
 		a.Layout(gtx)
 		router.Frame(gtx.Ops)
+	}
+}
+
+func TestInlinePreviewNavigation(t *testing.T) {
+	dir := inlineRenderDir(t)
+	h := newWalletApp(t, image.Pt(1100, 900))
+	a := h.app
+	var router input.Router
+	frame := h.inlineFrame(&router)
+	draw := func() { frame(h.context()) }
+	press := func(name key.Name) {
+		router.Queue(key.Event{Name: name, State: key.Press})
+		draw()
+	}
+	a.openSection(h.context(), folderSection(0, false))
+	a.open(chatPick{ID: 2})
+	draw()
+	c, v := a.history.composer, a.viewer
+	d := c.draft(2)
+	d.editor.SetText("@gallery_bot q")
+	waitFor(t, "gallery", draw, func() bool { return len(c.inline.rows) > 0 })
+	clickLabel(t, &router, "Фотография", 0)
+	draw()
+	check := func(kind model.MessageKind) {
+		t.Helper()
+		items, _, _, _, _ := v.snapshot()
+		if !v.open || len(items) == 0 || items[v.currentIndex(items)].Kind != kind || d.sending {
+			t.Fatalf("expected preview of %v among %d items", kind, len(items))
+		}
+	}
+	check(model.MessagePhoto)
+	press(key.NameRightArrow)
+	check(model.MessageGIF)
+	press(key.NameRightArrow)
+	check(model.MessageVideo) // Skip the sticker.
+	press(key.NameLeftArrow)
+	check(model.MessageGIF)
+	press(key.NameEnd)
+	waitFor(t, "next page in the viewer", draw, func() bool {
+		return c.inline.rows[len(c.inline.rows)-1].queryID == 2
+	})
+	press(key.NameEnd)
+	check(model.MessagePhoto)
+	items, _, _, _, _ := v.snapshot()
+	last := c.inline.rows[len(c.inline.rows)-1]
+	thumb := v.thumbState[items[len(items)-1].Key]
+	if thumb == nil || items[len(items)-1].Media != last.result.Content {
+		t.Fatal("last preview missing from the thumbnail strip")
+	}
+	press(key.NameLeftArrow)
+	check(model.MessageGIF)
+	if dir != "" {
+		h.render(filepath.Join(dir, "gallery-preview.png"), frame)
+	}
+	thumb.click.Click()
+	draw()
+	check(model.MessagePhoto)
+	v.inlineButton.Click()
+	draw()
+	if v.open || d.pending == nil || d.pending.Inline == nil || d.pending.Inline.QueryID != last.queryID || d.pending.Inline.ResultID != last.result.ID {
+		t.Fatal("Send did not choose the displayed result of the second page")
 	}
 }
 
@@ -47,7 +109,7 @@ func TestInlineRoundPreview(t *testing.T) {
 	draw()
 	v := a.viewer
 	items, _, _, _, _ := v.snapshot()
-	if !v.open || len(items) != 1 || v.inlineSend == nil || d.sending {
+	if !v.open || len(items) != 1 || v.inline == nil || d.sending {
 		t.Fatal("expected a single preview awaiting confirmation")
 	}
 	m := items[0]
@@ -65,7 +127,8 @@ func TestInlineRoundPreview(t *testing.T) {
 	if dir != "" {
 		h.render(filepath.Join(dir, "round-preview.png"), frame)
 	}
-	v.inlineSend()
+	v.inlineButton.Click()
+	draw()
 	if d.pending == nil || d.pending.Inline == nil || d.pending.Inline.Shown == nil || d.pending.Inline.Shown.Kind != model.MessageRound {
 		t.Fatal("preview changed the outgoing video message")
 	}

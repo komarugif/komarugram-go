@@ -126,11 +126,12 @@ func TestInlineKeyboard(t *testing.T) {
 	press(key.NameDownArrow)
 	press(key.NameDownArrow)
 	var confirm func()
-	h.p.previewInline = func(m model.Message, send func()) {
+	h.p.previewInline = func(g *inlinePreview) {
+		m := g.opened
 		if m.Kind != model.MessagePhoto || m.Media == nil {
 			t.Fatalf("preview %+v", m)
 		}
-		confirm = send
+		confirm = func() { g.send(m.Key.MessageID) }
 	}
 	press(key.NameReturn)
 	if confirm == nil || d.sending {
@@ -185,7 +186,7 @@ func TestInlineLinkClicks(t *testing.T) {
 			d := c.draft(h.chat)
 			row := c.inline.rows[i]
 			var preview *model.MessageMedia
-			h.p.previewInline = func(m model.Message, send func()) { preview = m.Media }
+			h.p.previewInline = func(g *inlinePreview) { preview = g.opened.Media }
 			clickLabel(t, &h.router, "Открыть "+title, 0)
 			h.frame()
 			if preview != row.result.Thumb || d.pending != nil {
@@ -485,7 +486,7 @@ func TestInlineGallery(t *testing.T) {
 		t.Fatal("up did not reach the previous line")
 	}
 	var preview model.Message
-	h.p.previewInline = func(m model.Message, send func()) { preview = m }
+	h.p.previewInline = func(g *inlinePreview) { preview = g.opened }
 	h.inlineKey(key.NameReturn)
 	if preview.Media == nil || c.draft(h.chat).sending {
 		t.Fatal("Enter should preview media")
@@ -517,7 +518,7 @@ func TestInlineMenu(t *testing.T) {
 		t.Fatal("Escape should only close the menu")
 	}
 	var preview model.Message
-	h.p.previewInline = func(m model.Message, send func()) { preview = m }
+	h.p.previewInline = func(g *inlinePreview) { preview = g.opened }
 	h.inlineMenuAt(t, "Фотография")
 	clickLabel(t, &h.router, "Открыть", 0)
 	h.frame()

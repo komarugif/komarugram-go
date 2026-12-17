@@ -214,6 +214,13 @@ func (b *inlinePanel) appendPage(a model.InlineAnswer) {
 	}
 }
 
+func (c *messageComposer) nextInlinePage() {
+	b := &c.inline
+	if b.next != "" && b.pending == nil {
+		b.request(c, c.source.(model.InlineBotSource), model.InlineQuery{Chat: b.chat, Bot: b.bot.ID, Query: b.query, Offset: b.next})
+	}
+}
+
 func (c *messageComposer) inlineAvailable() bool {
 	return c.inline.active() && !c.pickerOpen && !c.attachOpen && c.form == 0 && !c.fieldMenu.open
 }
@@ -320,37 +327,25 @@ func (c *messageComposer) chooseInline(p *chatPage, i int) {
 }
 
 func (c *messageComposer) actInline(p *chatPage, i int, preview bool) {
+	if !preview {
+		c.sendInline(i)
+		return
+	}
 	b := &c.inline
-	if i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
+	if i < 0 || i >= len(b.rows) || p.previewInline == nil || c.draft(c.chat).sending {
+		return
+	}
+	if m, ok := b.previewMessage(i); ok {
+		p.previewInline(&inlinePreview{composer: c, first: b.rows[0], opened: m})
+	}
+}
+
+func (c *messageComposer) sendInline(i int) {
+	b := &c.inline
+	if c.chat != b.chat || i < 0 || i >= len(b.rows) || b.rows[i].disabled() || c.draft(c.chat).sending {
 		return
 	}
 	row := b.rows[i]
-	r := row.result
-	choice := (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(r, b.bot.Username)
-	chat := b.chat
-	send := func() {
-		if c.chat == chat && i < len(b.rows) && b.rows[i] == row {
-			c.submit(chat, model.OutgoingMessage{Inline: choice})
-		}
-	}
-	if preview {
-		if p.previewInline != nil {
-			// A video hosted on a site can have just a poster. No history
-			// id: negative ids belong to stories.
-			m := model.Message{Kind: r.ContentKind, Media: r.Content, SenderName: "@" + b.bot.Username, Key: model.MessageKey{ChatID: chat}}
-			if m.Media == nil || !row.mediaResult() {
-				m.Kind, m.Media = model.MessagePhoto, r.Thumb
-			}
-			// The viewer plays round messages as videos. Keep the original
-			// kind in the inline choice for send permissions and history.
-			if m.Kind == model.MessageRound {
-				m.Kind = model.MessageVideo
-			}
-			if m.Media != nil {
-				p.previewInline(m, send)
-			}
-		}
-	} else {
-		send()
-	}
+	choice := (model.InlineAnswer{Bot: b.bot.ID, QueryID: row.queryID}).Choose(row.result, b.bot.Username)
+	c.submit(b.chat, model.OutgoingMessage{Inline: choice})
 }

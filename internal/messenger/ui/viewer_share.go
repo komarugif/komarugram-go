@@ -57,7 +57,7 @@ func (v *mediaViewer) isStory(m model.Message) bool {
 // canForward reports whether m may be forwarded from the viewer: a message
 // of Telegram's, or a story, that does not protect its content.
 func (v *mediaViewer) canForward(m model.Message) bool {
-	if v.share.chats == nil || v.alone || m.NoForwards {
+	if v.share.chats == nil || v.alone || v.gallery == galleryInline || m.NoForwards {
 		return false
 	}
 	if v.isStory(m) {

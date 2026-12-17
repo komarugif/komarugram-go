@@ -66,7 +66,7 @@ const (
 // its neighbours and a strip of thumbnails below. It pages the chat's photos and videos, its
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
-	inlineSend   func()
+	inline       *inlinePreview
 	inlineButton widget.Clickable
 	news         *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
@@ -293,6 +293,7 @@ const (
 	// disk: all it holds comes with it, none of any chat (viewer_box.go).
 	galleryBox
 	galleryNews
+	galleryInline
 )
 
 // before reports whether the item of a goes before b's: by their ids, the
@@ -312,7 +313,7 @@ func (g viewerGallery) holds(m model.Message) bool {
 	if g == galleryGIFs {
 		return m.Kind == model.MessageGIF
 	}
-	if g == galleryBox || g == galleryNews {
+	if g == galleryBox || g == galleryNews || g == galleryInline {
 		return m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF
 	}
 	if g == galleryShared {
@@ -340,7 +341,7 @@ func (v *mediaViewer) pages(g viewerGallery) bool {
 		return v.chatStories != nil
 	case galleryShared:
 		return v.shared != nil
-	case galleryBox, galleryNews:
+	case galleryBox, galleryNews, galleryInline:
 		return false
 	}
 	return v.photos != nil
@@ -450,7 +451,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 }
 
 func (v *mediaViewer) showList(chat int64, current model.MessageID) {
-	v.inlineSend = nil
+	v.inline = nil
 	v.open, v.focus, v.center, v.alone, v.seen, v.storyGone = true, true, true, false, 0, false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -544,7 +545,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 		v.news.list.cancel()
 	}
 	v.news = nil
-	v.inlineSend = nil
+	v.inline = nil
 	v.open = false
 	v.opening = viewerOpening{}
 	v.closing = viewerClosing{}
@@ -938,6 +939,12 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if v.news != nil {
 		v.news.update(v)
 	}
+	if v.inline != nil {
+		v.inline.update(v)
+		if !v.open {
+			return
+		}
+	}
 	items, loading, exhausted, ctx, session := v.snapshot()
 	if len(items) == 0 {
 		v.mu.Lock()
@@ -1027,12 +1034,13 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			v.keepPhoto(cur, true, l)
 		}
 	}
-	if send := v.inlineSend; send != nil && v.inlineButton.Clicked(gtx) {
+	if g := v.inline; g != nil && v.inlineButton.Clicked(gtx) {
+		id := v.current
 		v.Close()
-		send()
+		g.send(id)
 		return
 	}
-	if v.detach.Clicked(gtx) && v.popout != nil && v.inlineSend == nil {
+	if v.detach.Clicked(gtx) && v.popout != nil && v.inline == nil {
 		i := v.currentIndex(items)
 		v.mu.Lock()
 		list := mediaList{items: items, total: v.total, ended: v.ended, gallery: v.gallery, offset: v.offset, shared: v.sharedKind, rows: v.storyRows, loaded: v.storyLoaded, open: v.storyOpen}
@@ -1068,6 +1076,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	}
 	v.full.Retain(keep...)
 	// Read further into the cache before the strip runs out.
+	if v.inline != nil && len(items)-i <= 3 {
+		v.inline.prefetch(v.current)
+	}
 	prefetch := viewerPrefetch
 	if v.gallery == galleryStories {
 		prefetch = storyPrefetch
@@ -1705,7 +1716,7 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if v.inlineSend != nil {
+				if v.inline != nil {
 					return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return viewerButton(gtx, &v.tips, &v.inlineButton, iconSend, d, l.T("composer.send"))
 					})
