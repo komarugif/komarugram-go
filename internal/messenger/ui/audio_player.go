@@ -72,6 +72,7 @@ type audioPlayer struct {
 	// kept, as the page's goes when its dialog closes, and taken afresh
 	// while the page has it, which grows as it loads; nil for a history.
 	queue []model.Message
+	pages *audioPages
 	music *musicQueue
 	// Short songs and voice/podcast playback keep separate tempo preferences.
 	// Zero means the original tempo for either.
@@ -460,6 +461,10 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		origin = p.audioListOrigin()
 	}
 	changedOrigin := from == (model.MessageKey{}) && v.music != nil && origin != v.music.origin
+	pages := v.pages
+	if from == (model.MessageKey{}) && (p != v.page || list != v.list || changedOrigin || pages != nil && !queued(pages.items, m.Key)) {
+		pages = nil
+	}
 	queue := v.queue
 	// Going on through the list kept, the player has it; what is played
 	// from a page takes the page's, a list of its own or none.
@@ -468,6 +473,9 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		queue = nil
 		if p.audioList != nil {
 			queue = slices.Clone(p.audioList())
+		}
+		if pages == nil {
+			pages = newAudioPages(p, list, m, origin, queue)
 		}
 		v.mu.Lock()
 	}
@@ -503,11 +511,20 @@ func (v *audioPlayer) startLocked(p *chatPage, list int64, m model.Message, seek
 		}
 		fadeIn = fade
 	}
+	if pages == v.pages {
+		v.pages = nil // A track change keeps the queue's outstanding reads.
+	}
 	v.stopLocked()
+	v.pages = pages
 	v.music = music
 	ctx, cancel := context.WithCancel(context.Background())
 	v.key, v.loading, v.cancel, v.work = m.Key, true, cancel, new(sync.WaitGroup)
 	v.msg, v.page, v.list, v.externalAt, v.queue = m, p, list, externalAt, queue
+	if pages != nil && music != nil && !music.haveSource {
+		music.sync(pages.items, m.Key)
+		music.haveSource = true
+	}
+	v.prefetchAudioLocked()
 	work := v.work
 	work.Add(1)
 	v.notifyMusicWindowLocked()
@@ -821,6 +838,10 @@ func (v *audioPlayer) stop() {
 }
 
 func (v *audioPlayer) stopLocked() {
+	if v.pages != nil {
+		v.pages.cancel()
+		v.pages = nil
+	}
 	v.lyricsFile = nil
 	if v.cancel != nil {
 		v.cancel()

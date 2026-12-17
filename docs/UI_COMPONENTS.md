@@ -1190,7 +1190,11 @@ size-stability fixes remain in place.
   (`neighborAudio`), the volume button with its vertical slider under it
   (`volumeSlider`, shown while the pointer is over either) and a button
   that ends it, and what follows plays
-  after the end (`nextAudio`). The music bar opens a separate
+  after the end (`nextAudio`). A chat's playback queue (`audio_pages.go`)
+  pages the music index or the combined voice and video message index in
+  both directions, independently of the visible history. The queue keeps
+  the order it opened in, oldest first in history and newest first in
+  shared media. The music bar opens a separate
   `musicWindow` sharing this player and queue. Its controls, cover motion,
   appearance, lyrics and menu are local to the child. See
   [Music player](MUSIC_PLAYER.md) for the reference and render commands.

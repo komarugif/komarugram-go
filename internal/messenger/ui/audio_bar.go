@@ -161,6 +161,10 @@ func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 		v.musicStepLocked(1, true)
 		return
 	}
+	if v.pages != nil {
+		v.voiceStepLocked(1, true)
+		return
+	}
 	page, list, queue := v.page, v.list, v.queue
 	v.mu.Unlock()
 	// This runs on the player's goroutine: the page's own list is not
@@ -220,13 +224,21 @@ func (v *audioPlayer) skip(delta int) { v.skipFrom(model.MessageKey{}, delta) }
 
 func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 	v.mu.Lock()
-	if v.music != nil && (key == (model.MessageKey{}) || key == v.key) {
+	if key != (model.MessageKey{}) && key != v.key {
+		v.mu.Unlock()
+		return
+	}
+	if v.music != nil {
 		v.musicStepLocked(delta, false)
+		return
+	}
+	if v.pages != nil {
+		v.voiceStepLocked(delta, false)
 		return
 	}
 	m, page, list, queue := v.msg, v.page, v.list, v.queue
 	v.mu.Unlock()
-	if page == nil || key != (model.MessageKey{}) && key != m.Key {
+	if page == nil {
 		return
 	}
 	messages := queue
@@ -253,6 +265,11 @@ func (v *audioPlayer) neighbors(refresh bool) (before, after bool) {
 	if v.music != nil {
 		v.refreshMusicLocked(refresh)
 		return v.music.canStep(v.key, -1), v.music.canStep(v.key, 1)
+	}
+	if v.pages != nil {
+		v.refreshAudioPagesLocked(refresh)
+		i := songIndex(v.pages.items, v.key)
+		return i > 0, i >= 0 && i+1 < len(v.pages.items)
 	}
 	var messages []model.Message
 	if source, ok := v.page.source.(interface {

@@ -175,6 +175,10 @@ func (q *musicQueue) refreshAdded(source model.ConversationStore, current model.
 func (v *audioPlayer) refreshMusicLocked(owner bool) {
 	q := v.music
 	q.refreshAdded(v.page.source, v.key)
+	if v.pages != nil {
+		v.refreshAudioPagesLocked(owner)
+		return
+	}
 	if v.page.audioList != nil {
 		if !owner {
 			return
@@ -323,6 +327,10 @@ func (q *musicQueue) step(current model.MessageKey, delta int, natural bool) (mo
 // replacing the source. It releases mu on all paths.
 func (v *audioPlayer) musicStepLocked(delta int, natural bool) {
 	v.refreshMusicLocked(false)
+	if !(natural && v.music.repeat == repeatOne) && v.waitingForAudioLocked(delta) {
+		v.mu.Unlock()
+		return
+	}
 	page := v.page
 	next, ok := v.music.step(v.key, delta, natural)
 	if !ok {
