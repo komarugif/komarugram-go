@@ -18,7 +18,7 @@ import (
 // they are, and over the window when no chat is open: never at the bottom
 // of the list, too narrow for a long error.
 func TestListToastShowsInTheChat(t *testing.T) {
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{})

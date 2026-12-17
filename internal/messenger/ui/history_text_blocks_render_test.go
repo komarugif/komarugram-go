@@ -26,7 +26,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-func TestRenderTextBlocks(t *testing.T) {
+func TestRenderTextBlocks(t *testing.T) { rendering(t, textBlocksRender) }
+
+func textBlocksRender(t *testing.T) {
 	dir := os.Getenv("TEXT_BLOCKS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set TEXT_BLOCKS_PNG_DIR to a directory")
@@ -88,7 +90,9 @@ func TestRenderTextBlocks(t *testing.T) {
 // color among them, in both themes, for looking at the palettes:
 //
 //	CODE_COLORS_PNG_DIR=/tmp/code go test ./internal/messenger/ui -run RenderCodeColors
-func TestRenderCodeColors(t *testing.T) {
+func TestRenderCodeColors(t *testing.T) { rendering(t, codeColorsRender) }
+
+func codeColorsRender(t *testing.T) {
 	dir := os.Getenv("CODE_COLORS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set CODE_COLORS_PNG_DIR to a directory")

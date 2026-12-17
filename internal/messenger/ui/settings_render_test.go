@@ -297,7 +297,9 @@ func (staticAccounts) Subscribe(func()) func()    { return func() {} }
 // The window is the client's (newSettingsApp): what a section shows is
 // set in the preferences, as the user sets it, and only what comes from
 // the system or from Telegram is set on the page.
-func TestRenderSettingsAccounts(t *testing.T) {
+func TestRenderSettingsAccounts(t *testing.T) { rendering(t, settingsAccountsRender) }
+
+func settingsAccountsRender(t *testing.T) {
 	out := os.Getenv("SETTINGS_PNG")
 	if out == "" {
 		t.Skip("set SETTINGS_PNG to a file name")

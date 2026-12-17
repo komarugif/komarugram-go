@@ -266,7 +266,7 @@ func TestChosenEmojiPackReachesTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { applyFonts(preferences.Fonts{}, nil) })
-	window := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	window := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	a := New(window, mockstore.New(time.Now(), 0), Services{Preferences: prefs, MiniApps: miniappprefs.New(miniapp.Ephemeral)})
 	defer func() {
 		a.Close()
@@ -353,7 +353,7 @@ func TestEmojiSettingsOfferTheSetsBuiltIn(t *testing.T) {
 	}
 
 	// The window of the demo has the catalog, and no way to Telegram.
-	window := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	window := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	a := New(window, mockstore.New(time.Now(), 0), Services{Preferences: preferences.Memory(), MiniApps: miniappprefs.New(miniapp.Ephemeral)})
 	defer func() {
 		a.Close()

@@ -39,7 +39,9 @@ func TestLoadingIndicatorRespectsMotion(t *testing.T) {
 
 // TestRenderLoadingIndicator shows key poses, intermediate shapes and the
 // classic ring with animations disabled.
-func TestRenderLoadingIndicator(t *testing.T) {
+func TestRenderLoadingIndicator(t *testing.T) { rendering(t, loadingIndicatorRender) }
+
+func loadingIndicatorRender(t *testing.T) {
 	path := os.Getenv("LOADING_PNG")
 	if path == "" {
 		t.Skip("set LOADING_PNG to render")

@@ -32,7 +32,7 @@ func TestChatArchive(t *testing.T) {
 		{"sidebar", image.Pt(1150, 850), false},
 		{"compact", image.Pt(650, 650), true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		renderingRun(t, tc.name, "FOLDER_MENU_PNG_DIR", func(t *testing.T) {
 			f := newFolderMenuFixture(t, tc.name, tc.size)
 			a := f.app
 			if !tc.compact {

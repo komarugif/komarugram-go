@@ -78,7 +78,7 @@ func TestForumTopicClickOpens(t *testing.T) {
 // TestForumOpensTopicAndGoesBack opens a topic of the demo's forum as the
 // comments page does and goes back to the list.
 func TestForumOpensTopicAndGoesBack(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
@@ -107,7 +107,9 @@ func TestForumOpensTopicAndGoesBack(t *testing.T) {
 
 // TestRenderForum saves the topics of the demo's forum, for looking at
 // them: FORUM_PNG=/tmp/forum.png.
-func TestRenderForum(t *testing.T) {
+func TestRenderForum(t *testing.T) { rendering(t, forumRender) }
+
+func forumRender(t *testing.T) {
 	path := os.Getenv("FORUM_PNG")
 	if path == "" {
 		t.Skip("set FORUM_PNG to a file")

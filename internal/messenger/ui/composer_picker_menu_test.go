@@ -249,7 +249,9 @@ func TestMessageMenuSavesGIF(t *testing.T) {
 
 // TestRenderPickerMenu saves the menu of a recent sticker and of a saved
 // GIF over the picker, beside MENU_PNG as -picker.png and -picker-gif.png.
-func TestRenderPickerMenu(t *testing.T) {
+func TestRenderPickerMenu(t *testing.T) { rendering(t, pickerMenuRender) }
+
+func pickerMenuRender(t *testing.T) {
 	path := os.Getenv("MENU_PNG")
 	if path == "" {
 		t.Skip("set MENU_PNG to a file")

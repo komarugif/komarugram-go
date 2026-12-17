@@ -60,7 +60,7 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 	// A system that tells its scheme, light, as most do, and its accent
 	// color, as KDE Plasma and Windows do: Breeze's blue.
 	system := appearance.Fixed(appearance.Light).WithAccent(color.NRGBA{R: 61, G: 174, B: 233, A: 255})
-	w := &appwindow.Window{Motion: motion.New(func() {}), Appearance: system}
+	w := &appwindow.Window{Motion: motion.Unwatched(), Appearance: system}
 	t.Cleanup(w.Motion.Close)
 	w.SetTranslucency(false, false)
 	prefs := newSettingsPrefs(t)
@@ -80,6 +80,7 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 
 // context is a frame's context, the theme as the window's.
 func (h *walletApp) context() layout.Context {
+	settleBubble()
 	h.ops.Reset()
 	h.now = h.now.Add(time.Second / 60)
 	gtx := layout.Context{Ops: &h.ops, Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}

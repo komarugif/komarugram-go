@@ -46,7 +46,7 @@ func TestPlayersWithoutMPV(t *testing.T) {
 	if s.programs[player.MPV] != nil {
 		t.Error("mpv's program is offered")
 	}
-	p := newSettingsPage(motion.New(func() {}), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
+	p := newSettingsPage(motion.Unwatched(), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
 		func() string { return "" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 	gtx := layout.Context{Ops: new(op.Ops), Constraints: layout.Exact(image.Pt(800, 3000)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))

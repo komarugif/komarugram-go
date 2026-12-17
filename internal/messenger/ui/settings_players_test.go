@@ -29,7 +29,7 @@ import (
 // draws at once, says it is looking, and names the player once it is found.
 func TestSettingsOpenDoesNotWaitForPlayers(t *testing.T) {
 	l := localization.For("ru")
-	p := newSettingsPage(motion.New(func() {}), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
+	p := newSettingsPage(motion.Unwatched(), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
 		func() string { return "" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 	release := make(chan struct{})
 	p.players.find = func(map[player.Kind]string) []player.Kind {

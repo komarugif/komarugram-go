@@ -287,6 +287,15 @@ func TestComposerRetryKeepsIdentity(t *testing.T) {
 	}
 }
 func TestRenderComposer(t *testing.T) {
+	if os.Getenv("COMPOSER_VIEW") == "gif-playing" {
+		// FFmpeg plays the GIFs, outside rendering's bubble.
+		composerRender(t)
+		return
+	}
+	rendering(t, composerRender)
+}
+
+func composerRender(t *testing.T) {
 	if os.Getenv("COMPOSER_PNG") == "" {
 		t.Skip("set COMPOSER_PNG to render")
 	}
@@ -722,7 +731,9 @@ func TestComposerSmallWindows(t *testing.T) {
 // of a picker tab switch, part way through, for looking at them:
 //
 //	COMPOSER_MOTION_PNG=/tmp/motion go test ./internal/messenger/ui -run RenderComposerMotion
-func TestRenderComposerMotion(t *testing.T) {
+func TestRenderComposerMotion(t *testing.T) { rendering(t, composerMotionRender) }
+
+func composerMotionRender(t *testing.T) {
 	prefix := os.Getenv("COMPOSER_MOTION_PNG")
 	if prefix == "" {
 		t.Skip("set COMPOSER_MOTION_PNG to a path prefix")

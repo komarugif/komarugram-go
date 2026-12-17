@@ -91,7 +91,9 @@ func TestHistoryAttachmentSelectionAcrossMessages(t *testing.T) {
 
 // TestRenderAlbumSelection shows a partially selected album and the
 // confirmation, including its disabled caption checkbox.
-func TestRenderAlbumSelection(t *testing.T) {
+func TestRenderAlbumSelection(t *testing.T) { rendering(t, albumSelectionRender) }
+
+func albumSelectionRender(t *testing.T) {
 	dir := os.Getenv("ALBUM_SELECTION_PNG_DIR")
 	if dir == "" {
 		t.Skip("set ALBUM_SELECTION_PNG_DIR to a directory")

@@ -32,7 +32,9 @@ import (
 // and the dark theme, into TOAST_PNG_DIR:
 //
 //	TOAST_PNG_DIR=/tmp/toasts go test ./internal/messenger/ui -run RenderToasts
-func TestRenderToasts(t *testing.T) {
+func TestRenderToasts(t *testing.T) { rendering(t, toastsRender) }
+
+func toastsRender(t *testing.T) {
 	dir := os.Getenv("TOAST_PNG_DIR")
 	if dir == "" {
 		t.Skip("set TOAST_PNG_DIR to a directory")
@@ -115,7 +117,7 @@ func TestRenderToasts(t *testing.T) {
 		// in the chat open.
 		store := mockstore.New(time.Now(), 0)
 		for _, scene := range []string{"window", "window-chat"} {
-			w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+			w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 			a := New(w, store, Services{})
 			if scene == "window-chat" {
 				a.open(chatPick{ID: 2})

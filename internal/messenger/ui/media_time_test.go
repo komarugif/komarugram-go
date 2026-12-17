@@ -301,7 +301,9 @@ func TestStickerTimeOnHover(t *testing.T) {
 
 // TestRenderMediaTime saves bubbles that end in media, the time on them,
 // for looking at them: MEDIA_TIME_PNG=/tmp/time.png.
-func TestRenderMediaTime(t *testing.T) {
+func TestRenderMediaTime(t *testing.T) { rendering(t, mediaTimeRender) }
+
+func mediaTimeRender(t *testing.T) {
 	path := os.Getenv("MEDIA_TIME_PNG")
 	if path == "" {
 		t.Skip("set MEDIA_TIME_PNG to a file")

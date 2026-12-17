@@ -96,7 +96,9 @@ func TestDownloadsSorting(t *testing.T) {
 // TestRenderDownloads saves the Downloads section, for looking at it:
 // DOWNLOADS_PNG=/tmp/downloads.png, with -sorted, -confirm and -empty
 // beside it.
-func TestRenderDownloads(t *testing.T) {
+func TestRenderDownloads(t *testing.T) { rendering(t, downloadsRender) }
+
+func downloadsRender(t *testing.T) {
 	path := os.Getenv("DOWNLOADS_PNG")
 	if path == "" {
 		t.Skip("set DOWNLOADS_PNG to a file")

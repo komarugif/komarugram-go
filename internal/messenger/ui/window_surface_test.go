@@ -52,7 +52,7 @@ func TestWindowSurfacePixels(t *testing.T) {
 		{"selection", 40, true, "selection"},
 		{"classic", 40, true, "classic"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		renderingRun(t, tc.name, "WINDOW_SURFACES_PNG_DIR", func(t *testing.T) {
 			prefs := preferences.Memory()
 			if err := prefs.SetTheme(preferences.ThemeLight); err != nil {
 				t.Fatal(err)
@@ -74,6 +74,7 @@ func TestWindowSurfacePixels(t *testing.T) {
 			a.chats.avatar = avatar
 			ops := new(op.Ops)
 			for i := range 3 {
+				settleBubble()
 				ops.Reset()
 				gtx := layout.Context{Ops: ops, Now: time.Unix(1000, 0).Add(time.Duration(i) * time.Second), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 				wdk.InitMaterialThemeInContext(gtx, a.Theme(gtx))

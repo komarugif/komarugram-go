@@ -123,7 +123,9 @@ func TestMessageShotWidth(t *testing.T) {
 // TestRenderSnapshotDialog saves the snapshot dialog, for looking at it:
 // SHOT_PNG=/tmp/shot.png; SHOT_THEME=dark draws the snapshot dark,
 // SHOT_SINGLE=incoming or outgoing shows one message.
-func TestRenderSnapshotDialog(t *testing.T) {
+func TestRenderSnapshotDialog(t *testing.T) { rendering(t, snapshotDialogRender) }
+
+func snapshotDialogRender(t *testing.T) {
 	path := os.Getenv("SHOT_PNG")
 	if path == "" {
 		t.Skip("set SHOT_PNG to a file")

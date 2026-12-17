@@ -104,7 +104,7 @@ func TestMediaControlsChoose(t *testing.T) {
 // what the desktop asks; its account's lock hides it, and closing the
 // window, whose player it is, takes it away.
 func TestMediaControlsVoice(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := mockstore.New(time.Now(), 0)
 	c := testMediaControls()

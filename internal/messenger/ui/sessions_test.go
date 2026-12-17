@@ -72,7 +72,9 @@ func TestSessionPlace(t *testing.T) {
 
 // TestRenderSessions saves the Devices section and a session's dialog, for
 // looking at them: SESSIONS_PNG=/tmp/sessions.png.
-func TestRenderSessions(t *testing.T) {
+func TestRenderSessions(t *testing.T) { rendering(t, sessionsRender) }
+
+func sessionsRender(t *testing.T) {
 	path := os.Getenv("SESSIONS_PNG")
 	if path == "" {
 		t.Skip("set SESSIONS_PNG to a file")

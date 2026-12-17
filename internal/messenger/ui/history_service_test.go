@@ -55,7 +55,9 @@ func TestServiceHiddenTakesNoRoom(t *testing.T) {
 
 // TestRenderService saves service messages of the demo chat, for looking
 // at them: SERVICE_PNG=/tmp/service.png.
-func TestRenderService(t *testing.T) {
+func TestRenderService(t *testing.T) { rendering(t, serviceRender) }
+
+func serviceRender(t *testing.T) {
 	path := os.Getenv("SERVICE_PNG")
 	if path == "" {
 		t.Skip("set SERVICE_PNG to a file")

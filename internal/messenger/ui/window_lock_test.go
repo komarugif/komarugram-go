@@ -68,7 +68,7 @@ func TestVisualUnlockUpdatesOverlayBeforeLayout(t *testing.T) {
 	}
 	locked := new(atomic.Bool)
 	locked.Store(true)
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, mockstore.New(time.Now(), 0), Services{Security: protection, WindowLocked: locked})
 	defer a.Close()

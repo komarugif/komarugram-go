@@ -27,7 +27,7 @@ import (
 // testWindow is a window without an OS window behind it: Perform is kept
 // for later, which is enough to see that closing was asked for.
 func testWindow(t *testing.T) *appwindow.Window {
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	return w
 }

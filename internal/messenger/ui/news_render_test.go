@@ -23,7 +23,9 @@ import (
 )
 
 // NEWS_PNG saves both tabs, the narrow page and its source channel.
-func TestRenderNews(t *testing.T) {
+func TestRenderNews(t *testing.T) { rendering(t, newsRender) }
+
+func newsRender(t *testing.T) {
 	path := os.Getenv("NEWS_PNG")
 	if path == "" {
 		t.Skip("set NEWS_PNG to a file")
@@ -256,7 +258,7 @@ func TestRenderNews(t *testing.T) {
 		if m.Kind == model.MessageGIF {
 			name = "gif"
 		}
-		t.Run(name, func(t *testing.T) {
+		func() { // the sticker, then the GIF: rendering's bubble takes no subtest
 			a.window.Motion.SetMode(powersave.ModeOn)
 			defer a.window.Motion.SetMode(powersave.ModeOff)
 			size := image.Pt(180, 160)
@@ -308,7 +310,7 @@ func TestRenderNews(t *testing.T) {
 					t.Fatal("sticker preview did not dismiss")
 				}
 			}
-		})
+		}()
 	}
 	p.currentList().list.ScrollTo(0)
 	frame()

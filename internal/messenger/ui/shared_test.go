@@ -30,6 +30,7 @@ import (
 )
 
 func sharedContext(ops *op.Ops, size image.Point) layout.Context {
+	settleBubble()
 	gtx := layout.Context{Ops: ops, Now: time.Now(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	return gtx
@@ -38,6 +39,7 @@ func awaitShared(t *testing.T, p *chatInfo) {
 	t.Helper()
 	until := time.Now().Add(3 * time.Second)
 	for p.loading && time.Now().Before(until) {
+		settleBubble()
 		p.drain()
 		time.Sleep(time.Millisecond)
 	}
@@ -317,7 +319,9 @@ func TestSharedPhotoOpensBeforeThumbnailLoads(t *testing.T) {
 		t.Fatal("photo click only cancels thumbnail download")
 	}
 }
-func TestRenderSharedMediaAndThemes(t *testing.T) {
+func TestRenderSharedMediaAndThemes(t *testing.T) { rendering(t, sharedMediaAndThemesRender) }
+
+func sharedMediaAndThemesRender(t *testing.T) {
 	prefix := os.Getenv("SHARED_PNG")
 	if prefix == "" {
 		t.Skip("set SHARED_PNG to a path prefix")

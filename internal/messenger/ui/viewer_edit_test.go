@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,7 +157,9 @@ func renderEditor(t *testing.T, v *mediaViewer, m model.Message, variant string,
 	case "work":
 		drawn()
 		s := &e.send
-		job := &editJob{stop: func() {}, done: make(chan editOutcome, 1), ended: make(chan struct{}), stage: stageEncoding, share: .42}
+		// Stopped, it ends, as a real job's goroutine does.
+		ended := make(chan struct{})
+		job := &editJob{stop: sync.OnceFunc(func() { close(ended) }), done: make(chan editOutcome, 1), ended: ended, stage: stageEncoding, share: .42}
 		s.job, s.bar = job, indicator.Linear()
 		s.ask(editDialogWork)
 	case "failed":

@@ -89,7 +89,7 @@ func newSettingsWindow(t *testing.T, language string, theme preferences.Theme, s
 	if err := prefs.SetTheme(theme); err != nil {
 		t.Fatal(err)
 	}
-	window := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	window := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	a := New(window, mockstore.New(time.Now(), 0), Services{Preferences: prefs, MiniApps: miniappprefs.New(miniapp.Ephemeral)})
 	t.Cleanup(a.Close)
 	a.section = section{kind: sectionSettings}

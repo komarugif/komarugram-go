@@ -1374,6 +1374,39 @@ new piece sits next to its neighbours.
   and calls; `POLL_PNG`, polls, a quiz and checklists in their states (and
   `.2.png`, the rest of them; `.reveal.png`, a poll a moment after a vote, its
   results coming in; `.votes.png`, the dialog of who voted).
+- **Renders that compare.** `cmd/render-all -compare DIR` lists the renders
+  that differ from those of an earlier run in `DIR`; it works because two
+  runs draw the same pixels. A render test's body runs in `rendering`
+  (`render_clock_test.go`), a `testing/synctest` bubble: `time.Now` starts
+  at 2000-01-01 00:00 UTC and moves only when every goroutine of the test
+  waits, so the dates, the hours and an animation's phase are the same in
+  every run, and the local zone is UTC. A test that also checks behaviour
+  and saves PNGs only when its variable is set goes in it by
+  `renderingWith` (`renderingRun` for a subtest: the bubble takes no
+  `t.Run`). What keeps a render the same:
+  - **Nothing waits on the world outside.** A goroutine that reads a pipe,
+    a socket or D-Bus stops the bubble's clock for good, and the test
+    hangs until its `-timeout`. `rendering` turns off looking for
+    programs (FFmpeg, players, browsers), as `-no-integrations` does, and
+    the window's motion settings are `motion.Unwatched()`, which reads
+    no power state. A render of what such a program draws runs outside
+    the bubble (`COMPOSER_VIEW=gif-playing`), and is not one to compare.
+  - **A frame waits for what the last one started.** `settleBubble` lets
+    every goroutine of the bubble finish before the frame is drawn: a
+    picture decoded, a page loaded, a frame of an animation. A harness
+    calls it before each frame (`renderFrames`, `renderPNG`, `imageOf`,
+    `sharedContext`, `walletApp.context`, `settingsApp.context`), and
+    `waitFor` before each look.
+  - **No chance and no clock read at start-up.** What is random each
+    time (the order of a profile cover's gifts) takes a fixed seed in
+    the bubble (`coverPerm`); a clock read when the package starts (the
+    ticks animations share, `chatmedia.clockEpoch`) is aligned to its
+    own ticks, so that the bubble's clock meets them alike. What the
+    process keeps for good is made before the first bubble (the zstd
+    decoder of the embedded modules): one made in a bubble may not be
+    used from the next.
+  - **The process's own numbers are made up.** The profiler's render takes
+    its memory samples from `diagnostics.EnableSampled`.
 - **The app itself.** `go run ./cmd/messenger -demo` runs without an account.
   On Linux under X11, `xdotool` drives a window (`mousemove --window … click`)
   and `xfce4-screenshooter -w` saves the active one.

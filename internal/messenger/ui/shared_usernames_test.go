@@ -239,7 +239,9 @@ func TestLinksEditIsNotOfferedForAnotherOneChannel(t *testing.T) {
 // light theme and a dark one, for looking at them:
 //
 //	go run ./cmd/render-all -only profile-links
-func TestRenderProfileLinksEdit(t *testing.T) {
+func TestRenderProfileLinksEdit(t *testing.T) { rendering(t, profileLinksEditRender) }
+
+func profileLinksEditRender(t *testing.T) {
 	dir := os.Getenv("PROFILE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set PROFILE_PNG_DIR to a directory")

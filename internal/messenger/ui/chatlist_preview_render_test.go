@@ -216,7 +216,9 @@ func mockstoreInline(t *testing.T, demo *mockstore.Store, n int) []byte {
 // with -dark and -narrow beside it, -2x at twice the pixels, and -files
 // and -2x-files with the photos' thumbnails downloaded, not Telegram's
 // inline pictures, to compare.
-func TestRenderChatPreviews(t *testing.T) {
+func TestRenderChatPreviews(t *testing.T) { rendering(t, chatPreviewsRender) }
+
+func chatPreviewsRender(t *testing.T) {
 	path := os.Getenv("CHAT_PREVIEW_PNG")
 	if path == "" {
 		t.Skip("set CHAT_PREVIEW_PNG to a file")

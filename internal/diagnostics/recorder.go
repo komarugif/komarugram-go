@@ -19,8 +19,13 @@ const contextKey = "komarugram-go/diagnostics/frame"
 var active atomic.Pointer[Recorder]
 
 func Current() *Recorder { return active.Load() }
-func Enable() *Recorder {
-	r := &Recorder{started: time.Now(), scopes: map[string]string{}, frames: map[string]*ring[Frame]{}, gauges: map[string]Gauge{}, histories: map[string]History{}, due: map[string]time.Time{}, pending: map[uint64]RPC{}, counters: map[string]uint64{}, done: make(chan struct{})}
+func Enable() *Recorder  { return EnableSampled(readMemory) }
+
+// EnableSampled is Enable with the memory samples, taken each second, made
+// by sample instead of read from the runtime: renders of the profiler give
+// it numbers of their own, so that two runs draw the same.
+func EnableSampled(sample func() Memory) *Recorder {
+	r := &Recorder{started: time.Now(), scopes: map[string]string{}, frames: map[string]*ring[Frame]{}, gauges: map[string]Gauge{}, histories: map[string]History{}, due: map[string]time.Time{}, pending: map[uint64]RPC{}, counters: map[string]uint64{}, done: make(chan struct{}), readMemory: sample}
 	if !active.CompareAndSwap(nil, r) {
 		return active.Load()
 	}
@@ -149,6 +154,9 @@ type Snapshot struct {
 	DroppedEvents, DroppedRPCs uint64
 }
 type Recorder struct {
+	// readMemory takes the memory samples (EnableSampled).
+	readMemory func() Memory
+
 	exportMu  sync.Mutex
 	exporter  *AutoExport
 	captureMu sync.Mutex
@@ -266,9 +274,7 @@ func (r *Recorder) sample() {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		var m runtime.MemStats
-		runtime.ReadMemStats(&m)
-		sample := Memory{time.Now(), m.HeapAlloc, m.HeapInuse, m.HeapIdle, m.HeapReleased, m.HeapObjects, m.TotalAlloc, m.Sys, m.StackInuse, m.NextGC, m.PauseTotalNs, m.NumGC, runtime.NumGoroutine()}
+		sample := r.readMemory()
 		r.mu.Lock()
 		r.memory.add(sample, 300)
 		r.mu.Unlock()
@@ -278,6 +284,13 @@ func (r *Recorder) sample() {
 		case <-ticker.C:
 		}
 	}
+}
+
+// readMemory is a sample of the process's memory, from the runtime.
+func readMemory() Memory {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return Memory{time.Now(), m.HeapAlloc, m.HeapInuse, m.HeapIdle, m.HeapReleased, m.HeapObjects, m.TotalAlloc, m.Sys, m.StackInuse, m.NextGC, m.PauseTotalNs, m.NumGC, runtime.NumGoroutine()}
 }
 
 // Trace belongs to one UI frame; only that window's goroutine mutates it.

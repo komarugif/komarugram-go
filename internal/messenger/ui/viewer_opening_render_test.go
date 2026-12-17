@@ -47,7 +47,9 @@ func (s viewerAvatarRenderStore) PeerStoryRing(int64) (model.StoryPeer, bool) {
 
 // TestRenderViewerOpening clicks the demo's album or avatar and saves the
 // source, travel, fade and the open viewer on the same frame clock.
-func TestRenderViewerOpening(t *testing.T) {
+func TestRenderViewerOpening(t *testing.T) { rendering(t, viewerOpeningRender) }
+
+func viewerOpeningRender(t *testing.T) {
 	dir := os.Getenv("VIEWER_OPEN_PNG_DIR")
 	if dir == "" {
 		t.Skip("set VIEWER_OPEN_PNG_DIR to render")
@@ -62,7 +64,7 @@ func TestRenderViewerOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Release()
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	w.Motion.SetMode(powersave.ModeOn)
 	epoch := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)

@@ -29,7 +29,7 @@ import (
 // What plays has its bar over the settings and the profile too, and a
 // click on it there goes back to the chat at the message.
 func TestAudioBarOverOtherPages(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
@@ -78,7 +78,7 @@ func TestAudioBarOverOtherPages(t *testing.T) {
 // playlist, in no chat: the account's own on its page, another's in the
 // info.
 func TestProfilePlaylistPlays(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})

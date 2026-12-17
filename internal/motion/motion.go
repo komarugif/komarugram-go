@@ -57,6 +57,17 @@ func New(invalidate func()) *Settings {
 	return m
 }
 
+// Unwatched returns Settings that do not watch the system: its power state
+// is unknown, as on a platform with no source, so only the user's preference
+// decides. Tests use it, so that what they draw does not depend on the
+// machine's battery or motion settings, and they open no D-Bus connection.
+func Unwatched() *Settings {
+	return &Settings{
+		policy:     powersave.Policy{Mode: powersave.ModeAuto, LowBattery: powersave.DefaultLowBattery},
+		invalidate: func() {},
+	}
+}
+
 func (m *Settings) Mode() powersave.Mode {
 	m.mu.Lock()
 	defer m.mu.Unlock()

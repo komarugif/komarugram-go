@@ -77,7 +77,9 @@ func TestUnwrappedHeight(t *testing.T) {
 
 // TestRenderUnwrapped saves stickers and lone emoji over the chat's
 // background, for looking at them: UNWRAPPED_PNG=/tmp/unwrapped.png.
-func TestRenderUnwrapped(t *testing.T) {
+func TestRenderUnwrapped(t *testing.T) { rendering(t, unwrappedRender) }
+
+func unwrappedRender(t *testing.T) {
 	path := os.Getenv("UNWRAPPED_PNG")
 	if path == "" {
 		t.Skip("set UNWRAPPED_PNG to a file")

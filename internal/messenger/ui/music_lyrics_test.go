@@ -23,7 +23,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-func TestRenderMusicLyrics(t *testing.T) {
+func TestRenderMusicLyrics(t *testing.T) { rendering(t, musicLyricsRender) }
+
+func musicLyricsRender(t *testing.T) {
 	dir := os.Getenv("AUDIO_PNG_DIR")
 	if dir == "" {
 		t.Skip("set AUDIO_PNG_DIR to a directory")

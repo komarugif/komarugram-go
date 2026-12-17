@@ -28,7 +28,7 @@ import (
 func returnApp(t *testing.T) (*App, *mockstore.Store) {
 	t.Helper()
 	store := mockstore.New(time.Now(), 0)
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	a := New(w, store, Services{})
 	t.Cleanup(func() {
 		a.Close()

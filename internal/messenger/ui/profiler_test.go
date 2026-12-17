@@ -24,7 +24,7 @@ import (
 // event and a line of the journal.
 func profilerWith(t *testing.T) *profiler {
 	t.Helper()
-	r := diagnostics.Enable()
+	r := diagnostics.EnableSampled(profilerSamples())
 	t.Cleanup(r.Close)
 	r.RecordFrame(diagnostics.Frame{At: time.Now(), Window: "demo", Total: 20 * time.Millisecond, Layout: 18 * time.Millisecond, Phases: []diagnostics.Phase{{Name: "history.rich-text", Duration: 10 * time.Millisecond, Calls: 8}}})
 	r.History(diagnostics.History{Window: "demo", Chat: 1, Messages: 300, Visible: 8, Restore: "linear-id-anchor", RestoreScanned: 290, Above: 120, Below: 4000, Reserve: 4100, ReserveTaken: true, Leaps: 3})
@@ -34,6 +34,21 @@ func profilerWith(t *testing.T) *profiler {
 	t.Cleanup(p.Close)
 	historylog.Printf("leap chat=1 to 500: 600 messages, 200..800")
 	return p
+}
+
+// profilerSamples makes the memory samples of profilerWith's recorder: a
+// process of its own, not the test's, so that the tab draws the same in
+// every run. Each second it allocates 3 MiB more, and a GC comes every
+// fourth.
+func profilerSamples() func() diagnostics.Memory {
+	var n uint64
+	return func() diagnostics.Memory {
+		n++
+		const mib = 1 << 20
+		return diagnostics.Memory{At: time.Now(), HeapAlloc: 96 * mib, HeapInuse: 104 * mib, HeapIdle: 40 * mib, HeapReleased: 24 * mib,
+			HeapObjects: 812_000, TotalAlloc: 2048*mib + n*3*mib, Sys: 212 * mib, StackInuse: 3 * mib, NextGC: 160 * mib,
+			PauseTotal: 18_000_000 + n/4*250_000, GC: 40 + uint32(n/4), Goroutines: 86}
+	}
 }
 
 // profilerGPU is what the recorder of profilerWith tells of the GPU.
@@ -92,7 +107,9 @@ func TestProfilerTabs(t *testing.T) {
 
 // TestRenderProfiler saves each tab of the profiler, for looking at it:
 // PROFILER_PNG_DIR=/tmp/profiler.
-func TestRenderProfiler(t *testing.T) {
+func TestRenderProfiler(t *testing.T) { rendering(t, profilerRender) }
+
+func profilerRender(t *testing.T) {
 	dir := os.Getenv("PROFILER_PNG_DIR")
 	if dir == "" {
 		t.Skip("set PROFILER_PNG_DIR to a directory")

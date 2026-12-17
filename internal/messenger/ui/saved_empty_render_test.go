@@ -17,7 +17,9 @@ import (
 )
 
 // TestRenderEmptySavedMessages saves the chat before its first message.
-func TestRenderEmptySavedMessages(t *testing.T) {
+func TestRenderEmptySavedMessages(t *testing.T) { rendering(t, emptySavedMessagesRender) }
+
+func emptySavedMessagesRender(t *testing.T) {
 	path := os.Getenv("SAVED_EMPTY_PNG")
 	if path == "" {
 		t.Skip("set SAVED_EMPTY_PNG to a path")
