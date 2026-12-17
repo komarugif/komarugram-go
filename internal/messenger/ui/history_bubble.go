@@ -15,11 +15,13 @@ import (
 
 	"gioui.org/gesture"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"komarugram/internal/crash"
@@ -193,6 +195,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	}
 	if r.forward.Clicked(gtx) && p.forwardOpens(m) {
 		p.openSender(forwardSender(m))
+	}
+	if r.via != nil && r.via.Clicked(gtx) && p.openViaBot != nil && p.selectionCount() == 0 {
+		p.openViaBot(gtx, m.ViaBotID, m.ViaBot)
 	}
 	p.updatePlace(gtx, r, m)
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
@@ -498,10 +503,7 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 		}), bubbleGap(4))
 	}
 	if msg.ViaBot != "" {
-		viaText := l.Format("history.via_bot", map[string]string{"bot": msg.ViaBot})
-		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, viaText, token.TypestyleLabelMedium, sc.Primary.Color, 1)
-		}), bubbleGap(4))
+		parts = append(parts, bubbleWidget(p.viaLine(r, msg.ViaBot, l)), bubbleGap(4))
 	}
 	// In a thread, as the comments to a post, what replies to its root
 	// quotes nothing, as in Telegram Desktop: all of it does.
@@ -1755,6 +1757,27 @@ func (p *chatPage) forwardLine(gtx layout.Context, r *messageRow, m model.Messag
 		pointer.CursorPointer.Add(gtx.Ops)
 		return line(gtx)
 	})
+}
+
+func (p *chatPage) viaLine(r *messageRow, bot string, l localization.Catalog) layout.Widget {
+	text := l.Format("history.via_bot", map[string]string{"bot": bot})
+	line := func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, text, token.TypestyleLabelMedium, scheme(gtx).Primary.Color, 1)
+	}
+	if p.openViaBot == nil || p.selectionCount() > 0 || p.snapshotting || r.news {
+		return line
+	}
+	if r.via == nil {
+		r.via = new(widget.Clickable)
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return r.via.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			semantic.Button.Add(gtx.Ops)
+			semantic.LabelOp(text).Add(gtx.Ops)
+			pointer.CursorPointer.Add(gtx.Ops)
+			return line(gtx)
+		})
+	}
 }
 
 // layoutSenderName draws the name of msg's sender over the message, in the

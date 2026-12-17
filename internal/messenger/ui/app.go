@@ -1036,6 +1036,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
+	p.openViaBot = a.openViaBot
 	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite

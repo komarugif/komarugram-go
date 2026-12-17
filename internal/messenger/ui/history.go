@@ -148,6 +148,7 @@ type messageRow struct {
 	// forward is the line of whom the message was forwarded from, which
 	// opens their chat when Telegram told who they are.
 	forward  widget.Clickable
+	via      *widget.Clickable
 	sticker  surface
 	audio    audioRow
 	revealed bool
@@ -471,6 +472,7 @@ type chatPage struct {
 	previewInline func(model.Message, func())
 	startInline   func(bot int64, param string)
 	switchInline  func(layout.Context, int64, model.InlineQueryButton)
+	openViaBot    func(layout.Context, int64, string)
 	// openBoxFiles shows files of the box of files in the viewer, isolated
 	// from the chat; closed is told when it closes.
 	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func())

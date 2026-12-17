@@ -375,13 +375,12 @@ before (in the outbox) with `QueryID`/`ResultID` is read as a choice with
 ### 4.4 Messages and buttons
 
 - **"via @bot"**: commit `841056a` (svatoshgpt, `origin/neon/vibecode`)
-  is taken into this branch as it is — a line of its own under the forward
-  header in bubbles and beside unwrapped media — with `rendererRevision`
-  bumped (both values, to ones not used before). What it leaves for later
-  work: a click on it, which tdesktop has (`@bot ` into the field); the
-  forward header's "via" (`lng_forwarded_via`); the line on the name line,
-  as tdesktop puts it. The username of a bot that is a user is in
-  `peerRecord` (section 3).
+  added a line under the forward header in bubbles and beside unwrapped
+  media, with both values of `rendererRevision` bumped. Clicking the line
+  puts `@bot ` in the current chat's composer and focuses it, including
+  after dismissal. The bot's current username takes precedence over the
+  name cached in the message. The forward header's "via" (`lng_forwarded_via`)
+  and placing the attribution on the sender's line remain for later.
 - **Location, venue, contact** in the history, as part of this work: a
   minimal message of each (a pin with coordinates or the address and a link
   to a map site; a contact's name and phone with "open chat" when Telegram

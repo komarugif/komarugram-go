@@ -266,10 +266,7 @@ func (p *chatPage) unwrappedSide(m *model.Message, join bubbleJoin, l localizati
 			if forward {
 				children = append(children, vspace(3))
 			}
-			viaText := l.Format("history.via_bot", map[string]string{"bot": m.ViaBot})
-			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, viaText, token.TypestyleLabelMedium, sc.Primary.Color, 1)
-			}))
+			children = append(children, layout.Rigid(p.viaLine(r, m.ViaBot, l)))
 		}
 		if reply {
 			if forward || via {

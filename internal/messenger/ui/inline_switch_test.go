@@ -18,6 +18,26 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
+func TestInlineViaUnwrapped(t *testing.T) {
+	h := newMenuHarness(t, func(_ *menuStore, messages []model.Message) {
+		m := &messages[1]
+		m.Kind, m.Text = model.MessageText, "👍"
+		m.ViaBotID, m.ViaBot = mockstore.DemoInlineBot, "demo_bot"
+	})
+	var opened string
+	h.page.openViaBot = func(_ layout.Context, id int64, name string) {
+		if id == mockstore.DemoInlineBot {
+			opened = name
+		}
+	}
+	h.frame()
+	clickLabel(t, &h.router, "via @demo_bot", 0)
+	h.frame()
+	if opened != "demo_bot" {
+		t.Fatalf("unwrapped attribution opened %q", opened)
+	}
+}
+
 func TestInlineSwitchAndShare(t *testing.T) {
 	dir := os.Getenv("INLINE_PNG_DIR")
 	if dir != "" {
@@ -135,6 +155,44 @@ func TestInlineSwitchAndShare(t *testing.T) {
 		messages := h.store.History(1).Messages
 		if len(messages) != n+1 || messages[n].ViaBotID != bot || messages[n].Kind != model.MessagePhoto {
 			t.Fatal("forecast missing from Saved Messages")
+		}
+		at, ok := h.store.Landmark("via")
+		if !ok {
+			t.Fatal("missing inline bot message")
+		}
+		a.OpenMessage(at.ChatID, at.MessageID)
+		settle()
+		label := "через @demo_bot"
+		if dir != "" {
+			hoverLabel(t, &router, label)
+			settle()
+			h.render(filepath.Join(dir, theme+"-via-hover.png"), frame)
+		}
+		clickLabel(t, &router, label, 0)
+		draw()
+		c := a.history.composer
+		d := c.draft(at.ChatID)
+		if a.selected != at.ChatID || d.editor.Text() != "@demo_bot " || d.sending {
+			t.Fatalf("via bot opened chat %d with draft %q", a.selected, d.editor.Text())
+		}
+		waitFor(t, "via bot results", draw, func() bool {
+			return c.inlineVisible() && len(c.inline.rows) > 0
+		})
+		if !router.Source().Focused(&d.editor) {
+			t.Fatal("via bot did not focus the composer")
+		}
+		clickLabel(t, &router, "Отменить запрос боту", 0)
+		draw()
+		if c.inlineVisible() {
+			t.Fatal("results stayed open after cancellation")
+		}
+		clickLabel(t, &router, label, 0)
+		waitFor(t, "reopened via bot results", draw, func() bool {
+			return c.inlineVisible() && len(c.inline.rows) > 0
+		})
+		if dir != "" {
+			settle()
+			h.render(filepath.Join(dir, theme+"-via-results.png"), frame)
 		}
 	}
 }

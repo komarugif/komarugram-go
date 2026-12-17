@@ -81,6 +81,14 @@ func (a *App) inlineName(bot int64) string {
 	return ""
 }
 
+func (a *App) openViaBot(gtx layout.Context, bot int64, name string) {
+	// A cached message may outlive the peer record or carry a display name.
+	if username := a.inlineName(bot); username != "" {
+		name = username
+	}
+	a.putInline(gtx, a.inlineOrigin(), name, "")
+}
+
 func (a *App) switchInline(gtx layout.Context, bot int64, sw model.InlineQueryButton) {
 	origin := a.inlineOrigin()
 	if sw.SamePeer {
@@ -122,7 +130,7 @@ func (a *App) putInline(gtx layout.Context, to chatReturn, name, query string) b
 	}
 	name = strings.TrimPrefix(name, "@")
 	// Never leave an unresolvable button as a sendable plain-text draft.
-	if parsed, _ := parseInline("@"+name+" ", nil); parsed == "" || chat.ID == 0 || p == nil || p.composer == nil || p.frozen.Frozen() || !p.composer.permissions(chat.ID).Allows(model.SendInline|model.SendText) {
+	if parsed, _ := parseInline("@"+name+" ", nil); parsed == "" || parsed != name || chat.ID == 0 || p == nil || p.composer == nil || p.frozen.Frozen() || !p.composer.permissions(chat.ID).Allows(model.SendInline|model.SendText) {
 		a.toast.Show(a.catalog().T("inline.switch_cant"))
 		return false
 	}
@@ -149,6 +157,10 @@ func (a *App) putInline(gtx layout.Context, to chatReturn, name, query string) b
 		a.thread = to.thread
 	}
 	c.pickerOpen, c.attachOpen = false, false
+	// An explicit invocation also reopens a dismissed query for the same bot.
+	if c.inline.dismissed {
+		c.inline.reset()
+	}
 	d.text = "@" + name + " " + query
 	d.entities, d.pending, d.err = nil, nil, nil
 	d.editor.SetText(d.text)
