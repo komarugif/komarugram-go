@@ -391,11 +391,9 @@ func (r *pinReorder) layoutLifted(gtx layout.Context, top int, row layout.Widget
 	y := top + int(math.Round(float64(r.liftedOffset(gtx))))
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	defer op.Offset(image.Pt(0, y)).Push(gtx.Ops).Pop()
-	margin := gtx.Dp(chatRowMargin)
-	rect := image.Rect(margin, 0, gtx.Constraints.Max.X-margin, gtx.Dp(chatRowHeight))
-	radius := gtx.Dp(chatSelectRadius)
-	drawShadow(gtx, rect, radius, menuShadow)
-	paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), clip.UniformRRect(rect, radius).Op(gtx.Ops))
+	rect := image.Rect(0, 0, gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))
+	drawShadow(gtx, rect, 0, menuShadow)
+	paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), clip.Rect(rect).Op())
 	row(gtx)
 }
 

@@ -209,9 +209,7 @@ func (f *forumPage) layoutTopic(gtx layout.Context, row *surface, line *previewL
 	margin := gtx.Dp(chatRowMargin)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))
 	style := surfaceStyle{
-		area:       image.Rectangle{Min: image.Pt(margin, 0), Max: image.Pt(size.X-margin, size.Y)},
-		radius:     gtx.Dp(chatSelectRadius),
-		background: sc.Primary.Color.SetOpacity(0),
+		background: sc.SecondaryContainer.Color.SetOpacity(0),
 		content:    sc.Surface.OnColor,
 		button:     t.Title,
 	}
