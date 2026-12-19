@@ -121,9 +121,21 @@ fields. What the layer offers is adopted in stages:
    `in_news`. A list gathered from what this client joins and leaves, or
    from the channels of posts Added loaded, would look whole and never
    be, so there is none.
-5. **Translation.** `feed.translatePosts` for a post, then For You's
-   automatic translation; detecting a post's language needs a dependency
-   the maintainer chooses.
+5. **Translation.** A post is translated when the user asks: Translate,
+   among the post's actions (the last of the rail, so the first in its
+   menu when the rail is short), sends its messages with text in one
+   `feed.translatePosts` (`model.NewsTranslator`), to the interface's
+   language, and the card shows the translation in place of the text,
+   formatting kept, with "Translation to …" under it; Show Original puts
+   it aside, and Translate shows it again with no request. An article
+   comes back as plain text. Neither Telegram Desktop nor Android has
+   this: both call `feed.translatePosts` only for For You's automatic
+   translation. Whether Telegram answers it without Premium is not known
+   yet: Android stops its automatic translation on a `PREMIUM` error.
+
+   For You's automatic translation is not done: it needs a post's
+   language detected on the device, a dependency the maintainer chooses,
+   and the same should come to the channels' history.
 
 [gotd v0.180.0][gotd-237] · [Android feed settings][android-settings] · [Android hidden channels][android-hidden] · [Android translator][android-translate]
 

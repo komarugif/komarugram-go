@@ -922,3 +922,5 @@
 "news.interests_load_error" = "lng_news_interests_load_error";
 "news.interests_save_error" = "lng_news_interests_save_error";
 "news.search_empty" = "lng_news_search_empty";
+"news.show_original" = "lng_translate_show_original";
+"news.translating" = "lng_news_translating";

@@ -2769,6 +2769,8 @@
 "news.added_all" = "All channels";
 "news.sources_save_error" = "Couldn’t save the feed’s sources.";
 "news.hidden" = "Hidden channels";
+"news.show_original" = "Show Original";
+"news.translating" = "Translating...";
 "news.hidden_count#one" = "{count} channel";
 "news.hidden_count#other" = "{count} channels";
 "news.hidden_info" = "Channels you marked as not interesting. Their posts don’t appear in For You; uncheck one to bring it back.";

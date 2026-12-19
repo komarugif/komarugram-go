@@ -2886,6 +2886,8 @@
 "news.added_all" = "Все каналы";
 "news.sources_save_error" = "Не удалось сохранить источники ленты.";
 "news.hidden" = "Скрытые каналы";
+"news.show_original" = "Показать оригинал";
+"news.translating" = "Переводим…";
 "news.hidden_count#one" = "{count} канал";
 "news.hidden_count#few" = "{count} канала";
 "news.hidden_count#many" = "{count} каналов";

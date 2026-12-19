@@ -60,6 +60,15 @@ func (post *newsPost) actions(a *App, ratable bool) []newsAction {
 			)
 		}
 	}
+	// Translation comes last: it is the first to go to the menu when
+	// the rail is short.
+	if post.translatable(a) {
+		title := l.T("menu.translate")
+		if post.translationShown(l.Language()) {
+			title = l.T("news.show_original")
+		}
+		actions = append(actions, newsAction{&post.translate, iconTranslate, title, -1})
+	}
 	return actions
 }
 

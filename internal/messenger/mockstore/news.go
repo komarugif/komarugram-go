@@ -153,6 +153,28 @@ func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model
 	return model.ToggleReaction(m.Reactions, r, 1), nil
 }
 
+// TranslateNewsPosts has no translator in the demo: it marks each text
+// with the language asked, its formatting moved past the mark, so that
+// the post shows that it changed.
+func (s *Store) TranslateNewsPosts(ctx context.Context, posts []model.Message, to string) ([]model.TranslatedText, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]model.TranslatedText, len(posts))
+	for i, m := range posts {
+		if m.Text == "" {
+			continue
+		}
+		mark := "[" + to + "] "
+		entities := slices.Clone(m.Entities)
+		for j := range entities {
+			entities[j].Offset += len(mark)
+		}
+		out[i] = model.TranslatedText{Text: mark + m.Text, Entities: entities}
+	}
+	return out, nil
+}
+
 // RateNewsPost accepts the demo's ratings: Telegram would be told with
 // feed.likePost or feed.dislikePost.
 func (s *Store) RateNewsPost(ctx context.Context, m model.Message, interesting bool) error {

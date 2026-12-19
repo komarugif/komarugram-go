@@ -43,7 +43,8 @@ type newsPost struct {
 	title, indexRow                            surface
 	comments, react, forward, overflow, avatar surface
 	like, dislike                              surface
-	undo                                       surface
+	undo, translate                            surface
+	translation                                newsTranslation
 	collapsed                                  bool
 	held                                       uint64
 	reactionsOpen                              bool
@@ -93,6 +94,7 @@ type newsPage struct {
 	actionDismiss, actionPanel                                byte
 	reactionDone                                              chan newsReactionResult
 	ratingDone                                                chan error
+	translated                                                chan newsTranslated
 	hydrated                                                  bool
 	savedRevisions                                            [2]int
 	savedFirst, savedOffset                                   [2]int
@@ -348,6 +350,7 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	a.history.htmlEvents(a.catalog())
 	p.finishReaction(a)
 	p.finishRating(a)
+	p.finishTranslations(gtx, a)
 	p.releaseFoldedNews(gtx, a)
 	a.history.updateForward(a.catalog())
 	if p.settings.Shown() || p.hidden.modal.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
@@ -454,6 +457,11 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		if post.dislike.Clicked(gtx) {
 			p.actionPost = nil
 			p.collapseNews(a, post)
+			return
+		}
+		if post.translate.Clicked(gtx) {
+			p.actionPost = nil
+			p.toggleTranslation(a, post)
 			return
 		}
 		if post.undo.Clicked(gtx) {
@@ -981,7 +989,15 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 				return a.history.replyQuote(gtx, member.row, m, l, width, p.channel.Title)
 			}))
 		}
-		if member.row.article != nil {
+		if t, ok := p.translated(m.Key.MessageID, l.Language()); ok {
+			if len(parts) > 0 {
+				parts = append(parts, vspace(6))
+			}
+			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				t.row.refreshDates(gtx, t.message, l)
+				return a.history.richText(gtx, t.row, l, animate)
+			}))
+		} else if member.row.article != nil {
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.history.articleLayout(gtx, member.row, m, l, animate)
 			}))
@@ -991,6 +1007,12 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 			}
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.history.richText(gtx, member.row, l, animate) }))
 		}
+	}
+	// The post says it is translated, or being translated.
+	if note := p.translationNote(l); note != "" {
+		parts = append(parts, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, note, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
+		}))
 	}
 	if (a.news.showReactionsUnder || p.reactionsOpen) && len(p.messages[0].Reactions) > 0 {
 		m := p.messages[0]

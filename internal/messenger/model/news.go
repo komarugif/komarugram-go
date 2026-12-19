@@ -89,6 +89,21 @@ type NewsReactor interface {
 // collapsed card releases it or undoes it, as Telegram Desktop holds it
 // in its events outbox. An album is rated under its lowest message id,
 // the stable id of the post.
+// NewsTranslator translates posts of the feed (feed.translatePosts),
+// those of channels the user is not in too. Texts answers one text for
+// each post asked, in their order: an empty one is a post Telegram did
+// not translate.
+type NewsTranslator interface {
+	TranslateNewsPosts(ctx context.Context, posts []Message, to string) ([]TranslatedText, error)
+}
+
+// TranslatedText is a post's text in another language, with its
+// formatting.
+type TranslatedText struct {
+	Text     string
+	Entities []Entity
+}
+
 type NewsRater interface {
 	RateNewsPost(context.Context, Message, bool) error
 	// HoldNewsDislike queues a Not interested and answers the id the
