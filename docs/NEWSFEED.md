@@ -5,8 +5,9 @@ Source review dated 2026-12-06. Telegram Desktop's `dev` branch at
 13.4.4 (7407) at `7606ec2c479e52973bb7f6bee76ce30dfa925370` both use
 MTProto layer 236. The behavior below comes from those revisions. Server
 rollout and account-specific behavior still need a live check.
-A later review of Telegram for Android master (2026-12-09) found layer 237;
-KomaruGram stays on layer 236 ("Layer 237, not adopted" below).
+A later review of Telegram for Android master (2026-12-09) found layer 237,
+which gotd released in `v0.180.0`; KomaruGram moved to it and is adopting
+its feed additions ("Layer 237, in progress" below).
 The Desktop code was re-verified against stable `v7.5.1`
 (`ba156448df18114601c1ede75cfc7a654a553ed1`, 2026-12-04): every
 News-related file compared is identical to the reviewed revision, and
@@ -18,10 +19,12 @@ News-related file compared is identical to the reviewed revision, and
 KomaruGram previously used gotd `v0.166.1` (layer 233), whose generated
 registry lacks the feed methods. The `v0.168.0` registry is layer 234,
 and `v0.169.0` already exposes the core News calls and read update.
-The dependency is now `v0.177.0` (layer 236), the latest tagged release
-at the time of review. Its generated `tg` package includes the feed
-methods, the tagged response variants, channel membership fields, and
-`*tg.UpdateReadFeed`. Gotd also exposes `UpdateDispatcher.OnReadFeed`.
+The feed was built on `v0.177.0` (layer 236). The dependency is now
+`v0.180.0` (2026-12-13), the first tagged release on layer 237. Its
+generated `tg` package includes the feed methods, the tagged response
+variants, channel membership fields, `*tg.UpdateReadFeed` and layer 237's
+settings, hidden channels and translation. Gotd also exposes
+`UpdateDispatcher.OnReadFeed`.
 KomaruGram currently routes raw update batches through `Store.Handle`.
 [Old registry][gotd-old] · [First layer-236 tag checked][gotd-first] ·
 [Current registry][gotd-now] · [Update handler][komaru-updates]
@@ -49,26 +52,47 @@ rank per recommended post or group. The marker consumes no rank. Page
 length, new message count and displayed row count can differ.
 [Desktop loader][desktop-api] · [Android loader][android-news]
 
-## Layer 237, not adopted
+## Layer 237, in progress
 
 Telegram for Android master at `4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7`
 (2026-12-08, the clone in this repository) moved to MTProto layer 237. The
-feed schema grew by six methods around a server-kept `FeedSettings`:
+feed schema grew by seven methods around a server-kept `FeedSettings`. The
+contract below is gotd `v0.180.0`'s schema, a little wider than what that
+Android revision uses (`feed.setExpandedView`, `expanded_view`,
+`for_you_do_not_translate_langs` and `inputFeedPostText` are not in it):
 
 | Operation | Layer 237 contract |
 | --- | --- |
-| Feed settings | `feed.getSettings` returns `FeedSettings` with `exclude_archive`, `filter_ids` (Added's folder sources), `for_you_translate_to_lang` and the selected tab; `feed.setSelectedTab` and `feed.setForYouSettings` save parts of it, `updateForYouSettings` carries changes. Android keeps only a local cache, replaced by every server answer. |
-| Hidden channels | `feed.getHiddenChannels` (paged by `next_offset`, with server-side search by title and username) and `feed.setChannelHidden`: the channels "Not interested" removes from For You, kept on the server. Android lists them under Hidden Channels. |
-| Post translation | `feed.translatePosts` translates posts of any channels, up to 20 posts and 32000 characters per batch. For You's target language comes from `FeedSettings`, is Premium-only, and the device detects a post's language and keeps a skip list. |
+| Feed settings | `feed.getSettings` returns `FeedSettings`: `exclude_archive`, `filter_ids` (Added's folder sources), `open_added` (the selected tab), `expanded_view`, `for_you_translate_to_lang` and `for_you_do_not_translate_langs`. `feed.setSelectedTab(open_added)`, `feed.setExpandedView(expanded_view)` and `feed.setForYouSettings` save parts of it and answer the whole; `updateForYouSettings` carries changes. Android keeps only a local cache, replaced by every server answer. |
+| Added's answer and sources | `feed.feedMessages` and `feed.feedMessagesNotModified` now carry `settings: FeedSettings` in every answer. `feed.getFeed` takes an optional `settings: FeedSourcesSettings` (`exclude_archive`, `filter_ids`), the folders Added reads from. |
+| Hidden channels | `feed.getHiddenChannels` (paged by `next_offset`, with server-side search by title and username) answers `feed.hiddenChannels` with each channel's `hidden_at`; `feed.setChannelHidden(channel, hidden)` answers `Bool`: the channels "Not interested" removes from For You, kept on the server. Android lists them under Hidden Channels. |
+| Post translation | `feed.translatePosts(posts, to_lang)` → `messages.TranslatedText` translates posts of any channels (`inputFeedPost`, or free text as `inputFeedPostText`), up to 20 posts and 32000 characters per batch. For You's target language comes from `FeedSettings`, is Premium-only, and the device detects a post's language and keeps a skip list. |
 
 Android master also consumes `updateReadFeed` in its updates processor, which
 the reviewed 13.4.4 controller did not.
 
-gotd exposes layer 237 only in the open bot schema pull request
-[gotd/td#2057][gotd-237]; its releases, `v0.179.0` included, are layer 236.
-KomaruGram stays on layer 236 and treats the settings, hidden channels and
-translation as out of scope until gotd releases them.
-[Android feed settings][android-settings] · [Android hidden channels][android-hidden] · [Android translator][android-translate]
+KomaruGram depends on gotd `v0.180.0` and so speaks layer 237; the client
+builds on it without changes, as the schema's changes to the feed only add
+fields. What the layer offers is adopted in stages:
+
+1. **Move to the layer.** gotd `v0.180.0`; this document. Done.
+2. **Hide the channel on Not interested.** `feed.setChannelHidden` beside
+   the held `feed.dislikePost`, once its Undo has passed. Today the
+   dislike goes alone, and `hide_channel` is not reported either, the
+   telemetry on or off.
+3. **Server settings.** Restore the tab from `open_added` and save it with
+   `feed.setSelectedTab`; Added's sources (`filter_ids`,
+   `exclude_archive`) in the feed's settings; `updateForYouSettings` and
+   the `settings` of every Added answer keep the cached copy fresh.
+   Whether to sync `expanded_view` with the posts KomaruGram always shows
+   expanded is still open.
+4. **Hidden channels.** A list in the feed's settings, with search, that
+   brings a channel back with `feed.setChannelHidden(false)`.
+5. **Translation.** `feed.translatePosts` for a post, then For You's
+   automatic translation; detecting a post's language needs a dependency
+   the maintainer chooses.
+
+[gotd v0.180.0][gotd-237] · [Android feed settings][android-settings] · [Android hidden channels][android-hidden] · [Android translator][android-translate]
 
 ## How the clients differ
 
@@ -365,8 +389,8 @@ EGL_PLATFORM=surfaceless NEWS_PNG=/tmp/news.png \
 [android-ad-queue]: https://github.com/DrKLO/Telegram/blob/7606ec2c479e52973bb7f6bee76ce30dfa925370/TMessagesProj/src/main/java/org/telegram/ui/NewsAds.java
 [gotd-old]: https://github.com/gotd/td/blob/v0.166.1/tg/tl_registry_gen.go
 [gotd-first]: https://github.com/gotd/td/blob/v0.169.0/tg/tl_registry_gen.go
-[gotd-now]: https://github.com/gotd/td/blob/v0.177.0/tg/tl_registry_gen.go
-[gotd-237]: https://github.com/gotd/td/pull/2057
+[gotd-now]: https://github.com/gotd/td/blob/v0.180.0/tg/tl_registry_gen.go
+[gotd-237]: https://github.com/gotd/td/releases/tag/v0.180.0
 [android-settings]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsSettings.java
 [android-hidden]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsHiddenChannelsActivity.java
 [android-translate]: https://github.com/DrKLO/Telegram/blob/4a0740dc2a41e53bbb563eee9dafdcf3999bb8d7/TMessagesProj/src/main/java/org/telegram/ui/NewsTranslator.java

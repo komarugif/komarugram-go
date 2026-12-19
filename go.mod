@@ -13,8 +13,8 @@ require (
 	github.com/go-text/typesetting v0.3.4
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/go-tpm v0.9.8
-	github.com/gotd/td v0.177.0
-	github.com/klauspost/compress v1.19.2
+	github.com/gotd/td v0.180.0
+	github.com/klauspost/compress v1.21.0
 	github.com/ncruces/go-sqlite3 v0.35.5
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20210519020934-456a8d69b780

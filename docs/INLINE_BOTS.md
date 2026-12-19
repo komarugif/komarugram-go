@@ -28,8 +28,9 @@ Sources read for the research:
   `messages.getInlineBotResults` and `messages.sendInlineBotResult`,
   `/api/bots/webapps`.
 
-The TL types of inline mode in gotd v0.177.0 (layer 236, `go.mod`) are the
-same as tdesktop's layer 237, line for line: no update of gotd is needed.
+The TL types of inline mode in gotd v0.177.0 (layer 236, then in `go.mod`)
+were the same as tdesktop's layer 237, line for line: no update of gotd was
+needed. The dependency has since moved to v0.180.0, layer 237 itself.
 
 Checks against real bots are up to the maintainer. Agents use the offline
 demo and never send from a developer’s account (AGENTS.md).
