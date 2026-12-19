@@ -36,11 +36,12 @@ import (
 )
 
 type messageDraft struct {
-	editor   widget.Editor
-	entities []model.Entity
-	text     string
-	pending  *model.OutgoingMessage
-	sending  bool
+	inlineBefore *draftBefore
+	editor       widget.Editor
+	entities     []model.Entity
+	text         string
+	pending      *model.OutgoingMessage
+	sending      bool
 	// err is why the last message was not sent: Send then retries it. It
 	// is told in the history's toast once, when it happens.
 	err  error
@@ -56,6 +57,7 @@ type messageDraft struct {
 	cloud time.Time
 }
 type composerResult struct {
+	draft   string
 	chat    int64
 	request model.OutgoingMessage
 	err     error
@@ -76,9 +78,15 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
-	shortcuts     shortcutPreferences
-	menus         menuPreferences
-	join, addNews surface
+	audioReturn *inlineAudioReturn
+	inline      inlinePanel
+	// inlineDismissed is the track link whose implicit inline panel the
+	// user closed: the same text stays closed until the field changes.
+	inlineDismissed string
+	suggestions     inlineSuggestions
+	shortcuts       shortcutPreferences
+	menus           menuPreferences
+	join, addNews   surface
 	// The actions of a channel's bottom bar: icons whose text shows on
 	// hover.
 	mute, discussion, directMessages, gift revealButton
@@ -425,6 +433,10 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 		return
 	}
 	d.text = d.editor.Text()
+	draft := msg.Text
+	if msg.Inline != nil {
+		draft = d.text
+	}
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
@@ -446,7 +458,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 			err = c.source.Send(ctx, chat, msg)
 		}
 		select {
-		case c.sends <- composerResult{chat: chat, request: msg, err: err}:
+		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft}:
 			c.invalidate()
 		case <-c.ctx.Done():
 		}
@@ -473,6 +485,11 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	if next == d.text {
 		return
 	}
+	if next == "" && d.inlineBefore != nil && d.editing == nil {
+		d.restoreInlineDraft()
+		return
+	}
+	c.inlineDismissed = ""
 	caret, _ := d.editor.Selection()
 	d.entities = shiftEntities(d.text, next, d.entities, caret)
 	d.text = next
@@ -551,6 +568,10 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.inline.reset()
+		c.inlineDismissed = ""
+		c.suggestions.text = ""
+		c.suggestions.rows = nil
 		c.keepDraft(c.chat)
 		c.takeDraft(chat)
 		c.cancelFeatured()
@@ -590,10 +611,11 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				c.forgetSent(r.chat)
 			}
 			if r.err == nil {
-				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.request.Text {
+				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
 					d.editor.SetText("")
 					d.text = ""
 					d.entities = nil
+					d.restoreInlineDraft()
 				}
 				d.pending = nil
 				if d.reply != nil && r.request.ReplyTo == d.reply.Key.MessageID {
@@ -665,6 +687,13 @@ drained:
 	d := c.draft(chat)
 	c.updateRecording(gtx, l)
 	c.updateEdit(chat, p, l)
+	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	if jump := c.audioReturn; jump != nil && jump.chat == chat {
+		c.audioReturn = nil
+		if inlineAllowed && permissions.Allows(model.SendInline) && d.editing == nil && !d.sending {
+			c.showInlineAudio(gtx, d, jump)
+		}
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &c.editorHit, Kinds: pointer.Press})
 		if !ok {
@@ -704,7 +733,11 @@ drained:
 		}
 	}
 
+	submit := false
+	wasSuggesting := c.suggesting()
 	if !d.sending && permissions.Allows(model.SendText) {
+		c.suggestionKeys(gtx, d)
+		c.inlineKeys(gtx, d)
 		c.editKeys(gtx, chat, d, p)
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
 		if changed {
@@ -720,9 +753,30 @@ drained:
 			}
 			switch ev.(type) {
 			case widget.SubmitEvent:
-				c.submitText()
+				submit = true
 			case widget.ChangeEvent:
 				c.textChanged(d)
+			}
+		}
+	}
+	c.updateInline(gtx, d, inlineAllowed)
+	c.updateSuggestions(d, p, inlineAllowed && !d.sending)
+	// Register key filters on the very frame that first shows the list.
+	if !wasSuggesting {
+		c.suggestionKeys(gtx, d)
+	}
+	if submit {
+		if c.suggesting() && c.suggestions.selected >= 0 {
+			c.chooseSuggestion(gtx, d, c.suggestions.rows[c.suggestions.selected])
+		} else if !c.inline.active() {
+			c.submitText()
+		} else if c.inlineVisible() && !c.inline.menu.open {
+			if c.inline.implicit && c.inline.selected < 0 {
+				// The field holds a link the user pasted, not a query
+				// typed after a bot: Enter sends it as the message.
+				c.submitText()
+			} else {
+				c.chooseInline(p, c.inline.selected)
 			}
 		}
 	}
@@ -759,7 +813,11 @@ drained:
 		c.form = 0
 	}
 	if c.send.Clicked(gtx) {
-		c.submitText()
+		if c.inline.active() && !c.inline.implicit {
+			c.cancelInline(gtx, d)
+		} else {
+			c.submitText()
+		}
 	}
 	if c.dismiss.Clicked(gtx) {
 		c.pickerOpen = false
@@ -1176,6 +1234,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			}
 			button(s.X-iconWidth, &c.send, iconDone, label)
 			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
+		} else if c.inline.active() && !c.inline.implicit {
+			sendWidth = iconWidth
+			c.forgetFar()
+			button(s.X-iconWidth, &c.send, iconClear, l.T("inline.cancel"))
+			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
 		} else if p.stoppableDraft() && !d.sending {
 			// While a bot streams a draft the account may stop, Stop takes
 			// the place of Send, as in Telegram Desktop.
@@ -1237,6 +1300,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
 			dims := formattedEditor(inner, &d.editor, l.T("composer.message"), d.entities, field)
+			c.inline.placeholder(inner, d, dims.Size)
 			call := record.Stop()
 			transform := op.Offset(image.Pt(0, max(0, (size.Y-dims.Size.Y)/2))).Push(gtx.Ops)
 			call.Add(gtx.Ops)
@@ -1321,7 +1385,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			return layout.Dimensions{Size: menuSize}
 		})
 	}
-	p.layoutCommands(gtx, chat, size, pad, above, l)
+	if c.inlineVisible() {
+		c.layoutInline(gtx, p, pad, above, l)
+	} else if c.suggesting() {
+		c.layoutSuggestions(gtx, p, pad, above, l)
+	} else {
+		c.inline.menu.open = false
+		p.layoutCommands(gtx, chat, size, pad, above, l)
+	}
 	bar := rect
 	bar.Min.Y = above
 	if classic {

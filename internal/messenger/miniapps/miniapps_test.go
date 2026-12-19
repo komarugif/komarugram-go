@@ -333,7 +333,7 @@ func TestLaunchParams(t *testing.T) {
 		t.Fatalf("params %+v", p)
 	}
 	base, p = LaunchParams("https://app.example/", "")
-	if base != "https://app.example/" || p.Version != "7.0" || p.InitData != "" || p.Extra != "" {
+	if base != "https://app.example/" || p.Version != "8.0" || p.InitData != "" || p.Extra != "" {
 		t.Fatalf("without a fragment: %q %+v", base, p)
 	}
 }
@@ -487,4 +487,32 @@ func TestRunnerOpensTrustedSite(t *testing.T) {
 	}
 	h.r.Close()
 	h.wait("the site to close", func() bool { _, _, c := h.site.got(); return c })
+}
+
+func TestInlineAppRequests(t *testing.T) {
+	h := newHarness(t)
+	asks := make(chan InlineRequest, 4)
+	h.r.hooks.Inline = func(r InlineRequest) { asks <- r }
+	h.launch(model.WebViewSwitch)
+	h.app.emitFrom("foreign", "https://other.invalid", "web_app_send_prepared_message", `{"id":"other"}`)
+	for i, code := range []string{"USER_DECLINED", ""} {
+		h.app.emit("web_app_send_prepared_message", `{"id":"forecast"}`)
+		h.wait("preview", func() bool { return len(asks) > 0 })
+		r := <-asks
+		if r.Launch.Bot != 55 || r.Launch.Chat != 9 || r.MessageID != "forecast" || r.Result == nil {
+			t.Fatalf("request %+v", r)
+		}
+		r.Result <- code
+		h.wait("response", func() bool { s, _, _ := h.app.got(); return len(s) > i })
+	}
+	s, _, closed := h.app.got()
+	if closed || s[0] != `prepared_message_failed {"error":"USER_DECLINED"}` || s[1] != "prepared_message_sent {}" {
+		t.Fatalf("replies %v, closed %v", s, closed)
+	}
+	h.app.emit("web_app_switch_inline_query", `{"query":"ignored","chat_types":["invalid"]}`)
+	h.app.emit("web_app_switch_inline_query", `{"query":"London","chat_types":["groups","users"]}`)
+	h.wait("switch", func() bool { _, _, closed := h.app.got(); return closed && len(asks) > 0 })
+	if r := <-asks; r.Switch.Query != "London" || r.Switch.SamePeer || r.Switch.Peers != model.InlineChat|model.InlineMegagroup|model.InlinePM {
+		t.Fatalf("switch %+v", r)
+	}
 }

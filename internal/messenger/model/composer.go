@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -24,9 +25,31 @@ type PickerItem struct {
 	DocumentID int64
 	Media      Message
 	Custom     bool
-	QueryID    int64
-	ResultID   string
+	// Inline is the result of a bot an item of the GIF search is, nil for
+	// any other: it is sent as the result.
+	Inline *InlineChoice `json:",omitempty"`
 }
+
+// UnmarshalJSON reads an item as it is kept, in the outbox and among the
+// recent ones, also as kept before its result was an InlineChoice: by
+// QueryID and ResultID of its own.
+func (i *PickerItem) UnmarshalJSON(b []byte) error {
+	type plain PickerItem
+	var v struct {
+		plain
+		QueryID  int64
+		ResultID string
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*i = PickerItem(v.plain)
+	if i.Inline == nil && v.ResultID != "" {
+		i.Inline = &InlineChoice{QueryID: v.QueryID, ResultID: v.ResultID, HideVia: true}
+	}
+	return nil
+}
+
 type PickerPack struct {
 	ID    int64
 	Title string
@@ -71,6 +94,21 @@ type OutgoingMessage struct {
 	FFmpeg string
 	// Files, when set, are the files sent, with Text as their caption.
 	Files *OutgoingFiles
+	// Inline, when set, sends a bot's result, and nothing else of the
+	// message: see InlineChoice.
+	Inline *InlineChoice `json:",omitempty"`
+}
+
+// InlineChoice is the bot's result the message sends, nil for none: its
+// own, or its picker item's.
+func (m OutgoingMessage) InlineChoice() *InlineChoice {
+	if m.Inline != nil {
+		return m.Inline
+	}
+	if m.Item != nil {
+		return m.Item.Inline
+	}
+	return nil
 }
 
 // OutgoingFiles are files sent together, as Telegram Desktop's box for
@@ -117,6 +155,12 @@ func (m OutgoingMessage) Validate() error {
 	}
 	if m.Files != nil && len(m.Files.Paths) == 0 {
 		return errors.New("no files to send")
+	}
+	if m.Inline != nil {
+		if m.Inline.ResultID == "" || m.Item != nil || m.Path != "" || m.Files != nil || m.Voice != nil || len(m.Tasks) > 0 {
+			return errors.New("an inline result goes alone")
+		}
+		return nil
 	}
 	if strings.TrimSpace(m.Text) == "" && m.Item == nil && m.Path == "" && m.Files == nil {
 		return errors.New("empty message")
@@ -177,6 +221,9 @@ type SendFailure struct {
 	// Text is what went wrong, as it was told; NoFFprobe says it was ErrNoFFprobe.
 	Text      string
 	NoFFprobe bool
+	// InlineExpired says it was ErrInlineExpired: a bot's result chosen
+	// too long ago.
+	InlineExpired bool
 	// AsFile tells of no failure: a video went as a file, nothing being able to
 	// tell its size and length.
 	AsFile bool

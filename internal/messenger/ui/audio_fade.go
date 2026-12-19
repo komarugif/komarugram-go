@@ -235,7 +235,7 @@ func (v *audioPlayer) overlapDue(m model.Message, playback audioPlayback) {
 	v.mu.Lock()
 	q := v.music
 	if v.key != m.Key || v.playback != playback || q == nil || v.overlap <= 0 || v.samples <= 0 ||
-		q.repeat == repeatOne || !q.canStep(v.key, 1) || !playback.Playing() {
+		q.repeat == repeatOne || !q.canStep(v.key, 1) || v.waitingForAudioLocked(1) || !playback.Playing() {
 		v.mu.Unlock()
 		return
 	}

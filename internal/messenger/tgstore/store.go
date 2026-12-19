@@ -53,6 +53,8 @@ type Store struct {
 	localEmojiIDs map[int64]map[int]bool
 	collections   localCollections
 	picker        pickerCache
+	// inline is what the session knows of inline bots: tgstore/inline.go.
+	inline inlineState
 	// watch hands the messages of chats watched to their watchers.
 	watch   chatWatch
 	themes  themeCatalogue
@@ -96,6 +98,7 @@ type Store struct {
 	reconnect     chan struct{}
 	search        searchState
 	profiles      profileColors
+	peerColors    peerColors
 	// music is what the account keeps on its profile's playlist.
 	music  savedMusic
 	freeze model.Freeze
@@ -124,6 +127,7 @@ type Store struct {
 	archiveWrite        sync.Mutex
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
+	pinnedGifts         int // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
 	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu

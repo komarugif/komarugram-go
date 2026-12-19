@@ -13,6 +13,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -36,8 +37,8 @@ const roundGrab = unit.Dp(40)
 // roundSeek is where a press on a video message is: on its ring, at, from 0
 // to 1 clockwise from the top, while seeking; down while pressed.
 type roundSeek struct {
-	down, seeking bool
-	at            float32
+	down, seeking, middle bool
+	at                    float32
 	// center and radius are the circle's on the last frame.
 	center f32.Point
 	radius float32
@@ -74,6 +75,11 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 		distance := float32(math.Hypot(float64(from.X), float64(from.Y)))
 		switch e.Kind {
 		case pointer.Press:
+			if distance <= s.radius && e.Buttons == pointer.ButtonTertiary && p.openRounds != nil {
+				s.middle = true
+				p.list.CancelAutoscroll()
+				continue
+			}
 			if distance > s.radius || e.Buttons != pointer.ButtonPrimary {
 				continue
 			}
@@ -86,6 +92,10 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 			}
 		case pointer.Release:
 			switch {
+			case s.middle:
+				if distance <= s.radius && p.openRounds != nil {
+					p.openRounds(m)
+				}
 			case !s.down:
 			case s.seeking:
 				p.audio.toggle(p, m, s.at)
@@ -94,9 +104,9 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 			default:
 				p.audio.toggle(p, m, -1)
 			}
-			s.down, s.seeking = false, false
+			s.down, s.seeking, s.middle = false, false, false
 		case pointer.Cancel:
-			s.down, s.seeking = false, false
+			s.down, s.seeking, s.middle = false, false, false
 		}
 	}
 	state = p.audio.state(m)
@@ -150,25 +160,13 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 
 	sc := scheme(gtx)
 	white := token.NewMatColorFromHexRGB(0xffffff)
-	circle := clip.Ellipse{Max: size}
-	func() {
-		defer circle.Push(gtx.Ops).Pop()
-		paint.FillShape(gtx.Ops, sc.SurfaceContainerHigh.AsNRGBA(), circle.Op(gtx.Ops))
-		if im != nil {
-			cgtx := gtx
-			cgtx.Constraints = layout.Exact(size)
-			widget.Image{Src: p.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(cgtx)
-		}
-		event.Op(gtx.Ops, s)
-		pointer.CursorPointer.Add(gtx.Ops)
-	}()
+	p.roundFrame(gtx, size, im, s, l)
 	if state.active && !state.loading {
 		// The part seen, clockwise from the top, as Telegram Desktop's,
 		// with a knob where it is while the ring is dragged.
 		line := float32(gtx.Dp(4))
 		inset := float32(gtx.Dp(6))
-		ink := color.NRGBA{R: 255, G: 255, B: 255, A: 184}
-		arc(gtx, d, inset, line, -math.Pi/2, float64(progress)*2*math.Pi, ink)
+		roundProgress(gtx, d, inset, line, progress)
 		if s.seeking {
 			radius := float64(float32(d)/2 - inset - line/2)
 			angle := -math.Pi/2 + float64(progress)*2*math.Pi
@@ -233,3 +231,22 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 
 // roundPad is the space around a video message's circle in its square.
 const roundPad unit.Dp = 8
+
+func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, im image.Image, tag event.Tag, l localization.Catalog) {
+	circle := clip.Ellipse{Max: size}
+	defer circle.Push(gtx.Ops).Pop()
+	semantic.Button.Add(gtx.Ops)
+	semantic.LabelOp(l.T("preview.round")).Add(gtx.Ops)
+	paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), circle.Op(gtx.Ops))
+	if im != nil {
+		gtx.Constraints = layout.Exact(size)
+		widget.Image{Src: p.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+	}
+	event.Op(gtx.Ops, tag)
+	pointer.CursorPointer.Add(gtx.Ops)
+}
+
+func roundProgress(gtx layout.Context, d int, inset, line, progress float32) {
+	ink := color.NRGBA{R: 255, G: 255, B: 255, A: 184}
+	arc(gtx, d, inset, line, -math.Pi/2, float64(progress)*2*math.Pi, ink)
+}

@@ -529,6 +529,10 @@ var outgoingBackoff = time.Second
 // last, the message goes in the end. An attempt out of time may have sent a
 // whole upload, and a server error may not pass, so those of them are limited.
 func outgoingRetry(err error, attempts int) (time.Duration, bool) {
+	if errors.Is(err, model.ErrInlineExpired) {
+		// Its answer is gone: it would fail for ever.
+		return 0, false
+	}
 	if delay, ok := tgerr.AsFloodWait(err); ok {
 		return max(time.Second, delay), true
 	}
@@ -578,7 +582,7 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 			e.RetryAt = time.Now().Add(delay)
 		} else {
 			e.Error = err.Error()
-			s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe)})
+			s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe), InlineExpired: errors.Is(err, model.ErrInlineExpired)})
 		}
 		if saveErr := s.Cache().PutOutgoing(ctx, e.Request.RandomID, e, nil); saveErr != nil {
 			e.Error = errors.Join(err, saveErr).Error()

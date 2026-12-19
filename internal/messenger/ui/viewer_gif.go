@@ -65,7 +65,7 @@ func (w *gifWork) state() model.GIFProgress {
 // canMakeGIF reports whether the viewer offers to save m as a GIF: a video
 // of a message of Telegram's, which the bot can be forwarded.
 func (v *mediaViewer) canMakeGIF(m model.Message) bool {
-	return v.gif.maker != nil && model.CanMakeGIF(m) && !v.isStory(m) && m.Key.MessageID > 0 && !m.Local()
+	return v.gallery != galleryInline && v.gallery != galleryRounds && v.gif.maker != nil && model.CanMakeGIF(m) && !v.isStory(m) && m.Key.MessageID > 0 && !m.Local()
 }
 
 // updateGIF takes the click on the button of m, the item shown, and on the

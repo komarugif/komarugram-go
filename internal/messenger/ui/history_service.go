@@ -32,9 +32,12 @@ func (p *chatPage) serviceText(m model.Message, l localization.Catalog) string {
 // servicePill draws a service message as Telegram does: its words on a
 // plate across the middle of the history. A pin's plate shows the message
 // pinned.
-func (p *chatPage) servicePill(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog) layout.Dimensions {
+func (p *chatPage) servicePill(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, animate bool) layout.Dimensions {
 	if m.Service != nil && m.Service.Kind == model.ServiceGramTransfer {
 		return p.layoutGramTransferMessage(gtx, m, l)
+	}
+	if m.Gift != nil {
+		return p.layoutGiftMessage(gtx, r, m, l, animate)
 	}
 	var target *surface
 	pin := m.Service != nil && m.Service.Kind == model.ServicePin && m.ReplyToMessageID != 0

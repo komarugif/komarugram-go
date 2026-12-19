@@ -21,6 +21,8 @@ const (
 	// WebViewMain is a bot's Main Mini App (messages.requestMainWebView),
 	// used for example by the Wallet entry in the main menu.
 	WebViewMain
+	// WebViewSwitch opens a button above inline results.
+	WebViewSwitch
 )
 
 // WebViewRequest asks Telegram for the link that opens a bot's Mini App.
@@ -41,7 +43,10 @@ type WebViewRequest struct {
 // WebView is Telegram's answer: the link to open, whose fragment holds the
 // user's init data.
 type WebView struct {
-	URL string
+	// Bot is the resolved user id, even for launches by username.
+	Bot       int64
+	BotInline bool
+	URL       string
 	// QueryID names an inline launch, which is kept alive with
 	// ProlongWebView while it is open; 0 for a simple one.
 	QueryID int64

@@ -124,6 +124,12 @@ func (s *Store) History(chat int64) model.History {
 	add("", model.MessageRound, &model.MessageMedia{ID: "demo/round", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
 	messages[len(messages)-1].MediaUnread = true
 	add("Кнопки бота: ссылки и обратные вызовы работают.", model.MessageText, nil, nil, [][]model.MessageButton{{{Text: "Telegram", Kind: "url", URL: "https://telegram.org"}, {Text: "Обновить", Kind: "callback", Data: []byte("refresh")}}})
+	messages[len(messages)-1].Buttons = append(messages[len(messages)-1].Buttons, []model.MessageButton{
+		{Text: "Искать здесь", Kind: "switch_inline", Switch: &model.InlineQueryButton{SamePeer: true, Query: "пример"}},
+		{Text: "Выбрать чат", Kind: "switch_inline", Switch: &model.InlineQueryButton{Query: "пример", Peers: model.InlinePM | model.InlineChat | model.InlineMegagroup}},
+	})
+	// Sent through an inline bot, as its messages with buttons often are.
+	messages[len(messages)-1].ViaBotID, messages[len(messages)-1].ViaBot = DemoInlineBot, demoInlineBot.Username
 	for i := 0; i < 3; i++ {
 		add("Альбом: несколько вложений в одном сообщении", model.MessagePhoto, demoPhoto(len(demoPhotoSizes)-3+i), nil, nil)
 		messages[len(messages)-1].GroupedID = 99
@@ -193,6 +199,46 @@ func (s *Store) History(chat int64) model.History {
 	messages[len(messages)-1].ReplyToMessageID = replyTo("demo/gifv")
 	add("https://youtu.be/demo — смотрите с 1:23 и с 4:05", model.MessageText, nil, []model.Entity{{Kind: "url", Offset: 0, Length: 21}}, nil)
 	messages[len(messages)-1].WebPage = &model.WebPreview{URL: "https://youtu.be/demo", Site: "YouTube", Type: "video", Duration: 300, Title: "Видео на YouTube", Description: "Тайм-коды рядом со ссылкой открывают его с их времени."}
+	// Of a chat, not of a channel, whose posts these would not be.
+	if !s.isChannel(chat) {
+		// Gifts: one received, a limited one sent with words, and a unique
+		// one; before the messages that end the history, whose cards would
+		// fill the screen a chat opens on.
+		sticker := &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}
+		gift := func(g model.Gift, stars int64, outgoing bool) {
+			add("", model.MessageService, nil, nil, nil)
+			m := &messages[len(messages)-1]
+			g.Sticker = sticker
+			m.Service, m.Gift, m.Outgoing = &model.ServiceAction{Kind: model.ServiceStarGift, Count: stars}, &g, outgoing
+		}
+		gift(model.Gift{ID: "1", Title: "Мишка", Stars: 15, ConvertStars: 13, SenderID: 42, SenderName: "Демонстрация"}, 15, false)
+		gift(model.Gift{ID: "2", Title: "Ракета", Stars: 50, ConvertStars: 40, Total: 10000, Issued: 4210, Message: &model.RichText{Text: "С днём рождения! 🎉"}}, 50, true)
+		gift(model.Gift{ID: "3", Title: "Плюшевый мишка", Slug: "PlushPepe-42", Number: 42, Unique: true, Issued: 3000, Total: 5000,
+			Model: "Космонавт", ModelRarity: 12, Symbol: "Звезда", SymbolRarity: 8, Backdrop: "Сапфир", BackdropRarity: 15,
+			HasBackdrop: true, CenterColor: 0x5b8fd6, EdgeColor: 0x2a4d8c, PatternColor: 0x1b3366, TextColor: 0xc8dcff,
+			Pattern: sticker, SenderID: 42, SenderName: "Демонстрация"}, 0, false)
+		// A location, a live one, a venue, and contacts: one Telegram knows,
+		// whose chat opens, and one it does not.
+		place := func(p model.Place) {
+			add("", model.MessageText, nil, nil, nil)
+			messages[len(messages)-1].Place = &p
+		}
+		place(model.Place{Lat: 55.751244, Long: 37.618423})
+		place(model.Place{Lat: 59.938784, Long: 30.314997, Live: 15 * time.Minute})
+		place(model.Place{Lat: 55.760186, Long: 37.618711, Title: "Большой театр", Address: "Театральная площадь, 1, Москва"})
+		add("", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Contact = &model.Contact{FirstName: "Дмитрий", LastName: "Козлов", Phone: "+7 900 123-45-67", UserID: 9}
+		add("", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Contact = &model.Contact{FirstName: "Сантехник", Phone: "+7 495 000-00-00"}
+		messages[len(messages)-1].Outgoing = true
+		// A reply to a part of a long message, quoted, as Telegram Desktop
+		// marks it.
+		add("Вот именно, про перенос строк", model.MessageText, nil, nil, nil)
+		messages[len(messages)-1].Outgoing = true
+		messages[len(messages)-1].ReplyToMessageID = 7
+		messages[len(messages)-1].ReplyQuote = "Длинный абзац для проверки переноса строк и прокрутки. Длинный абзац для проверки переноса строк и прокрутки."
+		messages[len(messages)-1].ReplyQuoted = true
+	}
 	if s.isChannel(chat) {
 		for _, channel := range s.chats {
 			if channel.ID != chat || channel.Last.Text == "" {

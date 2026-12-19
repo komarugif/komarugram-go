@@ -74,6 +74,10 @@ func demoBotMenu(chat int64, id model.MessageID, now time.Time) model.Message {
 func botReply(chat int64, id model.MessageID, text string, now time.Time) (model.Message, bool) {
 	m := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: id}, Date: now, SenderName: "Бот", ContentRevision: 1}
 	switch text {
+	case "/start forecast":
+		m.Text = "Прогноз настроен. Вернитесь в чат, чтобы выбрать результат."
+		m.SenderID = chat
+		m.Buttons = [][]model.MessageButton{{{Text: "Вернуться в чат", Kind: "switch_inline", Switch: &model.InlineQueryButton{Query: "Москва"}}}}
 	case "/start":
 		m.Text = "Привет! Выберите действие на клавиатуре под полем ввода."
 		m.Keyboard = &model.ReplyKeyboard{Rows: [][]model.MessageButton{
@@ -139,8 +143,8 @@ func (s *Store) RequestWebView(ctx context.Context, req model.WebViewRequest) (m
 		s.miniApp = demo
 	}
 	link := s.miniApp.URL + "#tgWebAppData=" + s.miniApp.Params.InitData
-	view := model.WebView{URL: link}
-	if req.Kind != model.WebViewSimple {
+	view := model.WebView{URL: link, Bot: req.Bot, BotInline: req.Bot == DemoWeatherBot}
+	if req.Kind != model.WebViewSimple && req.Kind != model.WebViewSwitch {
 		view.QueryID = 1
 	}
 	return view, nil

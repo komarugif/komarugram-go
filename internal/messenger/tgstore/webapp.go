@@ -63,8 +63,13 @@ func (s *Store) RequestWebView(ctx context.Context, req model.WebViewRequest) (m
 		return model.WebView{}, err
 	}
 	theme := tg.DataJSON{Data: req.Theme}
-	if req.Kind == model.WebViewSimple {
+	id := bot.(*tg.InputUser).UserID
+	s.history.mu.Lock()
+	inline := s.history.peers[id].InlinePlaceholder != ""
+	s.history.mu.Unlock()
+	if req.Kind == model.WebViewSimple || req.Kind == model.WebViewSwitch {
 		r := &tg.MessagesRequestSimpleWebViewRequest{Bot: bot, ThemeParams: theme, Platform: webPlatform}
+		r.FromSwitchWebview = req.Kind == model.WebViewSwitch
 		r.SetURL(req.URL)
 		if req.StartParam != "" {
 			r.SetStartParam(req.StartParam)
@@ -73,7 +78,7 @@ func (s *Store) RequestWebView(ctx context.Context, req model.WebViewRequest) (m
 		if err != nil {
 			return model.WebView{}, err
 		}
-		return model.WebView{URL: res.URL}, nil
+		return model.WebView{Bot: id, BotInline: inline, URL: res.URL}, nil
 	}
 	if chat == nil {
 		chat = &tg.InputPeerEmpty{}
@@ -90,7 +95,7 @@ func (s *Store) RequestWebView(ctx context.Context, req model.WebViewRequest) (m
 		if err != nil {
 			return model.WebView{}, err
 		}
-		return model.WebView{URL: res.URL, QueryID: res.QueryID}, nil
+		return model.WebView{Bot: id, BotInline: inline, URL: res.URL, QueryID: res.QueryID}, nil
 	}
 	r := &tg.MessagesRequestWebViewRequest{Peer: chat, Bot: bot, ThemeParams: theme, Platform: webPlatform, FromBotMenu: req.Kind == model.WebViewMenu}
 	if req.URL != "" {
@@ -103,7 +108,7 @@ func (s *Store) RequestWebView(ctx context.Context, req model.WebViewRequest) (m
 	if err != nil {
 		return model.WebView{}, err
 	}
-	return model.WebView{URL: res.URL, QueryID: res.QueryID}, nil
+	return model.WebView{Bot: id, BotInline: inline, URL: res.URL, QueryID: res.QueryID}, nil
 }
 
 // ProlongWebView implements model.WebViewStore.
