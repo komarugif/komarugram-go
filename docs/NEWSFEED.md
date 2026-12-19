@@ -130,12 +130,44 @@ fields. What the layer offers is adopted in stages:
    it aside, and Translate shows it again with no request. An article
    comes back as plain text. Neither Telegram Desktop nor Android has
    this: both call `feed.translatePosts` only for For You's automatic
-   translation. Whether Telegram answers it without Premium is not known
-   yet: Android stops its automatic translation on a `PREMIUM` error.
+   translation. It was checked live on a Premium account: News is
+   Premium's for now (`news_feed` = `premium`), so whether Telegram
+   translates without Premium cannot be checked yet; Android stops its
+   automatic translation on a `PREMIUM` error.
 
    For You's automatic translation is not done: it needs a post's
    language detected on the device, a dependency the maintainer chooses,
    and the same should come to the channels' history.
+
+   **How the clients translate For You.** Both translate For You alone
+   (not Added, not a search), only posts on screen, to
+   `for_you_translate_to_lang`, skipping it and
+   `for_you_do_not_translate_langs`; both send `feed.translatePosts` in
+   batches of 20 posts and 32000 characters.
+   - *Telegram Desktop* has no Premium check. It detects at most 10 posts'
+     languages a pass with `Platform::Language::Recognize`
+     (`lib_spellcheck`): Windows' ELS (`elscore.dll`), macOS'
+     `NLLanguageRecognizer`, CLD3 on Linux; counts a text's entities as
+     markup towards the 32000; keeps translations in memory by post, edit
+     and text. After For You's third post it offers the translation
+     ("Translate posts in other languages into {language}?") with the
+     languages met as chips for Don't translate, answered once
+     (a local flag); the settings have Translate Posts, the language
+     and Don't translate posts in, saved with `feed.setForYouSettings`.
+     A post says "Translating..." or "Translated from {language}", and
+     its menu has Don't translate {language}. There is no Show Original.
+   - *Android* translates only with Premium. It detects with ML Kit's
+     language identification (Google's, on the device), with a fallback
+     to the main language of a script (Cyrillic, Arabic, Han) for short
+     mixed posts; detects ahead of the screen; groups posts for 80 ms;
+     keeps translations on the device by post, edit and language; stops
+     for the session on a `QUOTA`, `PREMIUM` or `FLOOD` error; has Show
+     Original and Don't translate.
+   - *Chats* (both): the history's language is detected from about ten
+     messages, and a bar offers to translate the whole chat with
+     `messages.translateText` by ids, 20 a request — with Premium, or in a
+     channel with `autotranslation` without it. The chat's Do not
+     translate list is the client's own, apart from For You's.
 
 [gotd v0.180.0][gotd-237] · [Android feed settings][android-settings] · [Android hidden channels][android-hidden] · [Android translator][android-translate]
 
