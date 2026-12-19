@@ -78,12 +78,15 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
-	audioReturn   *inlineAudioReturn
-	inline        inlinePanel
-	suggestions   inlineSuggestions
-	shortcuts     shortcutPreferences
-	menus         menuPreferences
-	join, addNews surface
+	audioReturn *inlineAudioReturn
+	inline      inlinePanel
+	// inlineDismissed is the track link whose implicit inline panel the
+	// user closed: the same text stays closed until the field changes.
+	inlineDismissed string
+	suggestions     inlineSuggestions
+	shortcuts       shortcutPreferences
+	menus           menuPreferences
+	join, addNews   surface
 	// The actions of a channel's bottom bar: icons whose text shows on
 	// hover.
 	mute, discussion, directMessages, gift revealButton
@@ -486,6 +489,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 		d.restoreInlineDraft()
 		return
 	}
+	c.inlineDismissed = ""
 	caret, _ := d.editor.Selection()
 	d.entities = shiftEntities(d.text, next, d.entities, caret)
 	d.text = next
@@ -565,6 +569,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 	}
 	if c.chat != chat {
 		c.inline.reset()
+		c.inlineDismissed = ""
 		c.suggestions.text = ""
 		c.suggestions.rows = nil
 		c.keepDraft(c.chat)
@@ -766,7 +771,13 @@ drained:
 		} else if !c.inline.active() {
 			c.submitText()
 		} else if c.inlineVisible() && !c.inline.menu.open {
-			c.chooseInline(p, c.inline.selected)
+			if c.inline.implicit && c.inline.selected < 0 {
+				// The field holds a link the user pasted, not a query
+				// typed after a bot: Enter sends it as the message.
+				c.submitText()
+			} else {
+				c.chooseInline(p, c.inline.selected)
+			}
 		}
 	}
 	c.updatePickerSearch(gtx)
@@ -802,7 +813,7 @@ drained:
 		c.form = 0
 	}
 	if c.send.Clicked(gtx) {
-		if c.inline.active() {
+		if c.inline.active() && !c.inline.implicit {
 			c.cancelInline(gtx, d)
 		} else {
 			c.submitText()
@@ -1223,7 +1234,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			}
 			button(s.X-iconWidth, &c.send, iconDone, label)
 			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if c.inline.active() {
+		} else if c.inline.active() && !c.inline.implicit {
 			sendWidth = iconWidth
 			c.forgetFar()
 			button(s.X-iconWidth, &c.send, iconClear, l.T("inline.cancel"))

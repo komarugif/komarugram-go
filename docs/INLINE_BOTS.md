@@ -7,7 +7,7 @@ message, signed "via @bot". This document is the research for porting it:
 what Telegram's protocol defines, how the official clients do it and where
 they differ, what KomaruGram has today, and the plan, in stages.
 
-Researched in December 2026 on the branch `feat/inline-query`; the
+Researched on the branch `feat/inline-query`; the
 maintainer's decisions on the open questions are in section 5. All six stages
 are complete (section 6). Section 3 describes the client before this work.
 Sources read for the research:
@@ -487,7 +487,7 @@ Keys of `internal/messenger/localization` mapped in
 
 ## 5. Decisions
 
-The maintainer's answers to the questions of the research, December 2026.
+The maintainer's answers to the questions of the research.
 
 1. **The user's location is never sent: a deliberate refusal.** Nothing
    that sends the user's location is implemented — no `geo_point` in
@@ -520,7 +520,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    GIF tab works as before, a GIF it sends has no "via", and a message sent
    via a bot from another client shows "via @bot".
 
-   **Done** (December 2026): `model/inline.go`, `tgstore/inline.go`
+   **Done**: `model/inline.go`, `tgstore/inline.go`
    (`InlineBot`, `InlineResults`, the converter `inlineResult`,
    `sendInline`), `searchGIFs` in `tgstore/composer.go`; `rendererRevision`
    33 and 34. The GIF search finds its bot and reads the configuration
@@ -540,7 +540,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    of these kinds, sent from another client, show in the history and the
    chat list, with their renders looked at.
 
-   **Done** (December 2026): `model.Place` (a location, a live one by its
+   **Done**: `model.Place` (a location, a live one by its
    period, a venue) and `model.Contact` on `Message`, converted in
    `tgstore/convert.go`, and so the results of inline bots that send them
    (stage 1's converter goes through it); cards in the bubble
@@ -567,7 +567,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    demo lists results of every kind, previews the media ones, sends the
    rest, and the renders are looked at.
 
-   **Done** (December 2026). `ui/inline_query.go` resolves the name and
+   **Done**. `ui/inline_query.go` resolves the name and
    waits 400 ms after the last edit unless the store has a cached page.
    Each request has its own reply channel. Each row keeps the query id
    of its page. `ui/inline_results.go` draws the list.
@@ -587,7 +587,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
 4. **Gallery mode** and the right-click menu (send, open, save GIF), the
    keyboard through the tiles.
 
-   **Done** (December 2026). The first page's `gallery` flag selects the
+   **Done**. The first page's `gallery` flag selects the
    layout. `ui/inline_gallery.go` uses the GIF picker's row sizes for the
    grid. Left and Right step through tiles after a selection. Up and Down
    choose the tile under the current tile's centre in the adjacent row.
@@ -608,7 +608,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    `switch_webview` and the Mini App events (`web_app_switch_inline_query`,
    then `web_app_send_prepared_message` with its preview).
 
-   **Done** (December 2026). A switch button on a forwarded message opens
+   **Done**. A switch button on a forwarded message opens
    the picker even if the original asked for the current chat. The account
    window remembers the return destination per bot, including a topic, and
    consumes it on return. The picker uses the bot's peer types and the
@@ -625,7 +625,7 @@ renders; `ARE_WE_TDESKTOP_YET.md` (section 9, "Inline-режим") and
    `TestRenderInline` and `inline-switch.tree.txt` in `SEMANTICS_DIR`.
 6. **Recent inline bots** from Telegram's rating (4.5).
 
-   **Done** (December 2026). See `tgstore/inline_recent.go` and
+   **Done**. See `tgstore/inline_recent.go` and
    `ui/inline_recent.go`. In the Linux demo, typing `@` showed three bots.
    Removing `@demo_bot` kept the draft. Typing `@We` narrowed the list to
    the weather bot. Selecting it and sending a forecast moved it to the
@@ -661,7 +661,36 @@ widget results (with HTML widgets). Never: the user's location for
    the return to the original chat. For a Mini App offering a prepared
    message, cancel the preview and check that nothing was sent.
 
-## 7. Out of scope
+## 7. The track-link shortcut
+
+A link to a track pasted alone into the field — Spotify's
+`open.spotify.com/…/track/<id>` (with the `intl-…` locale segment and a
+`?si=` tail, or a `spotify:track:<id>` URI) or SoundCloud's
+`soundcloud.com/<artist>/<track>` — asks `@komarusavebot` inline, as if
+its name were typed before the link, without the field changing. This is
+our own feature: no official client does it, and tdesktop has nothing to
+port.
+
+- The patterns mirror the bot's own link parsing, of the komarusavebot
+  project (`ui/inline_music.go`). A link with text around it is the
+  message being written, not a query.
+- The query is *implicit*: the panel behaves as the typed one — the
+  400 ms delay, the cache, pages, the restriction of a chat, keyboard
+  navigation, the preview — but the field stays the user's own message
+  to be. Escape closes the panel and keeps the link, and the same text
+  does not reopen it until the field changes. Send stays Send (the
+  cross of an explicit query would eat the user's message), and Enter
+  with nothing chosen sends the link as the text it is; a chosen row,
+  or a click on one, sends the bot's result and clears the field as
+  any inline send does. Typing `@komarusavebot …` is still the explicit
+  query it always was, over the same panel.
+- The demo answers for the bot as `@komarusavebot` (`mockstore`'s
+  `demoSaveBot`, 900104): a link or a name returns one article row.
+  Checked by `TestInlineMusicLink`, `TestInlineMusicLinkNotAlone` and
+  `TestInlineMusicLinkRestricted` (`ui/inline_music_test.go`); live
+  checks against the real bot are the maintainer's.
+
+## 8. Out of scope
 
 - Live location updates and the map of a live location.
 - Editing inline messages (`editInlineBotMessage` is the bot's).

@@ -66,7 +66,7 @@ func (s *Store) BankCard(ctx context.Context, number string) (model.BankCard, er
 
 // BotUsername is the username of the demo's bot.
 func (s *Store) BotUsername(id int64) string {
-	for _, b := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot, demoEmptyBot} {
+	for _, b := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot, demoEmptyBot, demoSaveBot} {
 		if id == b.ID {
 			return b.Username
 		}

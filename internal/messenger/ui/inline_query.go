@@ -46,8 +46,12 @@ func parseInline(text string, entities []model.Entity) (name, query string) {
 const inlineDelay = 400 * time.Millisecond
 
 type inlinePanel struct {
-	chat          int64
-	name, query   string
+	chat        int64
+	name, query string
+	// implicit is the query the user never typed: the field holds a track
+	// link alone, and the panel asks musicLinkBot for it as if the link
+	// were typed after its name. The field stays the user's message to be.
+	implicit      bool
 	bot           model.InlineBot
 	restricted    bool
 	afterCancel   bool
@@ -129,8 +133,17 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 	b := &c.inline
 	source, ok := c.source.(model.InlineBotSource)
 	var name, query string
+	implicit := false
 	if ok && allowed && d.editing == nil {
 		name, query = parseInline(d.editor.Text(), d.entities)
+		if name == "" {
+			// A track link alone in the field is a query of the save bot
+			// the user never named. A dismissed one stays closed until
+			// the field changes (cancelInline).
+			if link := parseMusicLink(d.editor.Text()); link != "" && link != c.inlineDismissed {
+				name, query, implicit = musicLinkBot, link, true
+			}
+		}
 	}
 	if name == "" {
 		if b.name != "" {
@@ -142,14 +155,14 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 	if b.chat != c.chat || b.name != name {
 		// Resolve only once per name, including a negative answer.
 		b.reset()
-		b.chat, b.name, b.query, b.restricted = c.chat, name, query, restricted
+		b.chat, b.name, b.query, b.restricted, b.implicit = c.chat, name, query, restricted, implicit
 		b.request(c, source, model.InlineQuery{Chat: c.chat})
 		b.due = gtx.Now.Add(inlineDelay)
 	}
 	if b.bot.ID == 0 && errors.Is(b.err, model.ErrNotInlineBot) {
 		return
 	}
-	if b.query != query || b.restricted != restricted {
+	if b.query != query || b.restricted != restricted || b.implicit != implicit {
 		// Keep a lookup of the same username while the query changes.
 		if b.bot.ID != 0 || b.pending == nil {
 			bot, height := b.bot, b.height
@@ -160,7 +173,7 @@ func (c *messageComposer) updateInline(gtx layout.Context, d *messageDraft, allo
 				b.request(c, source, model.InlineQuery{Chat: c.chat})
 			}
 		}
-		b.query, b.restricted, b.afterCancel = query, restricted, false
+		b.query, b.restricted, b.afterCancel, b.implicit = query, restricted, false, implicit
 		b.due = gtx.Now.Add(inlineDelay)
 	}
 	select {
@@ -251,6 +264,15 @@ func (c *messageComposer) cancelInline(gtx layout.Context, d *messageDraft) {
 	if d.inlineBefore != nil {
 		b.reset()
 		d.restoreInlineDraft()
+		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		gtx.Execute(op.InvalidateCmd{})
+		return
+	}
+	if b.implicit {
+		// The link stays as the user pasted it, and the same text does
+		// not reopen the panel until the field changes.
+		c.inlineDismissed = d.editor.Text()
+		b.reset()
 		gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		gtx.Execute(op.InvalidateCmd{})
 		return

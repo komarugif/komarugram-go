@@ -30,11 +30,15 @@ var demoSwitchBot = model.InlineBot{Name: "Погодный бот", ID: DemoWea
 
 var demoEmptyBot = model.InlineBot{Name: "Пустой ответ", ID: 900102, Username: "empty_bot", Placeholder: "Поиск…"}
 
+// demoSaveBot is the demo's track downloader, @komarusavebot, the bot a
+// track link pasted alone into the field asks.
+var demoSaveBot = model.InlineBot{Name: "Трек-бот", ID: 900104, Username: "komarusavebot", Placeholder: "Ссылка или название…"}
+
 func (s *Store) InlineBot(ctx context.Context, chat int64, username string) (model.InlineBot, error) {
 	if err := ctx.Err(); err != nil {
 		return model.InlineBot{}, err
 	}
-	for _, bot := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot, demoEmptyBot} {
+	for _, bot := range []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot, demoEmptyBot, demoSaveBot} {
 		if strings.EqualFold(strings.TrimPrefix(username, "@"), bot.Username) {
 			return bot, nil
 		}
@@ -50,6 +54,20 @@ func (s *Store) InlineResults(ctx context.Context, q model.InlineQuery) (model.I
 	}
 	a := model.InlineAnswer{QueryID: 1, Bot: q.Bot, Until: time.Now().Add(time.Minute)}
 	if q.Bot == demoEmptyBot.ID {
+		return a, nil
+	}
+	if q.Bot == demoSaveBot.ID {
+		// The save bot answers a link, as the client asks for one pasted
+		// into the field, or a name typed after it, with a row whose
+		// click sends the track, as the real bot's article row does.
+		a.Results = []model.InlineResult{{
+			Kind:        model.InlineArticle,
+			ID:          "track",
+			Title:       "Ночной трамвай",
+			Description: q.Query,
+			Thumb:       demoPhoto(1),
+			Message:     model.Message{Text: "Ночной трамвай"},
+		}}
 		return a, nil
 	}
 	if q.Bot == DemoWeatherBot {
