@@ -85,12 +85,6 @@ func (s *Store) appendFiles(chat int64, h model.History, first model.MessageID, 
 	h.Messages = messages
 	h.Revision++
 	s.histories[chat] = h
-	last := messages[len(messages)-1]
-	for i := range s.chats {
-		if s.chats[i].ID == chat {
-			s.chats[i].Last.Text = last.Text
-			s.chats[i].LastTime = last.Date
-		}
-	}
+	s.setLast(chat, messages)
 	return nil
 }

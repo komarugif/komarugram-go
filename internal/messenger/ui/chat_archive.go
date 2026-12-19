@@ -83,10 +83,8 @@ func (r *chatSwitchRow) layout(gtx layout.Context, chats []model.Chat, toArchive
 		title, icon = l.T("nav.archive"), iconArchive
 	}
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))
-	margin := gtx.Dp(chatRowMargin)
 	style := surfaceStyle{
-		area:   image.Rect(margin, 0, size.X-margin, size.Y),
-		radius: gtx.Dp(chatSelectRadius), background: sc.Primary.Color.SetOpacity(0), content: sc.Surface.OnColor,
+		background: sc.SecondaryContainer.Color.SetOpacity(0), content: sc.Surface.OnColor,
 		button: title,
 	}
 	return r.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
@@ -106,7 +104,7 @@ func (r *chatSwitchRow) layout(gtx layout.Context, chats []model.Chat, toArchive
 		if !narrow {
 			pad := gtx.Dp(chatRowPadding)
 			x := avatarAt.X + avatarPx + pad
-			gtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-x-margin-pad, 0), size.Y)}
+			gtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-x-gtx.Dp(chatRowMargin)-pad, 0), size.Y)}
 			offset(gtx, image.Pt(x, gtx.Dp(11)), func(gtx layout.Context) layout.Dimensions {
 				return label(gtx, title, token.TypestyleTitleSmallEmphasized, sc.Surface.OnColor, 1)
 			})

@@ -32,8 +32,7 @@ const (
 	chatRowMargin  = unit.Dp(6)
 	// chatAvatarInset is where avatars start in wide and narrow lists alike,
 	// so that they stay in place when the list collapses.
-	chatAvatarInset  = chatRowMargin + chatRowPadding
-	chatSelectRadius = unit.Dp(10)
+	chatAvatarInset = chatRowMargin + chatRowPadding
 )
 
 // chatList is the list of chats of a section.
@@ -574,7 +573,7 @@ func (l *chatList) layoutRow(gtx layout.Context, c model.Chat, selected, narrow 
 		sc := scheme(gtx)
 		ring := sc.Surface.Color
 		if selected {
-			ring = sc.Primary.Color
+			ring = sc.SecondaryContainer.Color
 		}
 		px := gtx.Dp(chatAvatarSize)
 		l.layoutCommunityBadge(gtx, c, image.Pt(gtx.Dp(chatAvatarInset), (dims.Size.Y-px)/2), px, ring, catalog)
@@ -594,14 +593,13 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 	titleColor := sc.Surface.OnColor
 	textColor := sc.SurfaceVariant.OnColor
 	accent := sc.Primary.Color
-	background := sc.Primary.Color.SetOpacity(0)
+	// Rows span the list edge to edge, square, as the news index's do; the
+	// open chat is marked with a quiet fill, its text in the usual colors.
+	background := sc.SecondaryContainer.Color.SetOpacity(0)
 	if selected {
-		background = sc.Primary.Color
-		titleColor, textColor, accent = sc.Primary.OnColor, sc.Primary.OnColor, sc.Primary.OnColor
+		background = sc.SecondaryContainer.Color
 	}
 	style := surfaceStyle{
-		area:       image.Rectangle{Min: image.Pt(margin, 0), Max: image.Pt(size.X-margin, size.Y)},
-		radius:     gtx.Dp(chatSelectRadius),
 		background: background,
 		content:    titleColor,
 		button:     catalog.ChatTitle(c),
@@ -622,7 +620,7 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		if chatOnline(gtx, c, l.presence) {
 			ring := sc.Surface.Color
 			if selected {
-				ring = sc.Primary.Color
+				ring = sc.SecondaryContainer.Color
 			}
 			if c.Community == 0 {
 				// A chat of a community has its badge there.
@@ -634,9 +632,6 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		if c.Muted {
 			badgeBackground, badgeText = sc.Outline, sc.Surface.Color
 		}
-		if selected {
-			badgeBackground, badgeText = sc.Primary.OnColor, sc.Primary.Color
-		}
 		if narrow {
 			if c.Unread > 0 {
 				drawBadgeRight(gtx, image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16)), c.Unread, badgeBackground, badgeText)
@@ -645,9 +640,6 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			textX := avatarX + avatarPx + pad
 			textWidth := size.X - margin - pad - textX
 			drafted := sc.Error.Color
-			if selected {
-				drafted = sc.Primary.OnColor
-			}
 			top := gtx.Dp(11)
 			if len(l.tagRows) > 0 {
 				stack := op.Offset(image.Pt(textX, size.Y-gtx.Dp(20))).Push(gtx.Ops)

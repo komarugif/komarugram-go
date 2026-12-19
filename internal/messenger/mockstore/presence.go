@@ -64,7 +64,9 @@ func (s *Store) deliver(chat int64, id model.MessageID) {
 	for i := range s.chats {
 		if s.chats[i].ID == chat {
 			private = s.chats[i].Kind == model.KindUser
-			s.chats[i].Last.Sent, s.chats[i].Last.ID = true, id
+			if s.chats[i].Last.ID == id {
+				s.chats[i].Last.Sending = false
+			}
 		}
 	}
 	s.mu.Unlock()
