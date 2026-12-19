@@ -343,8 +343,13 @@ func (s *Store) HoldNewsDislike(m model.Message) uint64 {
 	return h.next
 }
 
-// ReleaseNewsDislike tells the held Not interested answer, off the frame.
-// A send that fails is logged: the post left the list either way.
+// ReleaseNewsDislike tells the held Not interested answer, off the frame:
+// feed.dislikePost for the post, and feed.setChannelHidden, which keeps
+// its channel out of For You on the server, as Telegram for Android's
+// layer 237 does (Telegram Desktop's 236 reported a hide_channel event
+// instead). Each is told whatever the other answers; a send that fails is
+// logged, HIDDEN_CHANNELS_LIMIT included: the post left the list either
+// way.
 func (s *Store) ReleaseNewsDislike(id uint64) {
 	h := &s.newsHeld
 	h.mu.Lock()
@@ -362,14 +367,27 @@ func (s *Store) ReleaseNewsDislike(id uint64) {
 		if !ok {
 			return nil
 		}
-		ok, err := api.FeedDislikePost(ctx, &tg.FeedDislikePostRequest{Peer: peer.input(), MsgID: int(m.Key.MessageID)})
-		if err == nil && !ok {
+		disliked, err := api.FeedDislikePost(ctx, &tg.FeedDislikePostRequest{Peer: peer.input(), MsgID: int(m.Key.MessageID)})
+		if err == nil && !disliked {
 			err = errors.New("Telegram declined the post rating")
 		}
 		if err != nil {
 			log.Printf("tgstore: news dislike: %v", err)
 		}
-		return err
+		if peer.Kind != "channel" {
+			return err
+		}
+		hidden, hideErr := api.FeedSetChannelHidden(ctx, &tg.FeedSetChannelHiddenRequest{
+			Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
+			Hidden:  true,
+		})
+		if hideErr == nil && !hidden {
+			hideErr = errors.New("Telegram declined to hide the channel")
+		}
+		if hideErr != nil {
+			log.Printf("tgstore: news hide channel: %v", hideErr)
+		}
+		return errors.Join(err, hideErr)
 	})
 }
 

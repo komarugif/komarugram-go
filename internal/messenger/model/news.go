@@ -89,8 +89,9 @@ type NewsReactor interface {
 type NewsRater interface {
 	RateNewsPost(context.Context, Message, bool) error
 	// HoldNewsDislike queues a Not interested and answers the id the
-	// card owns. ReleaseNewsDislike tells the held answer; DropNewsDislike
-	// cancels it, no request made.
+	// card owns. ReleaseNewsDislike tells the held answer and hides the
+	// post's channel from For You; DropNewsDislike cancels it, no request
+	// made.
 	HoldNewsDislike(Message) uint64
 	ReleaseNewsDislike(uint64)
 	DropNewsDislike(uint64)

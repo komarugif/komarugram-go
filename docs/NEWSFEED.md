@@ -76,10 +76,12 @@ builds on it without changes, as the schema's changes to the feed only add
 fields. What the layer offers is adopted in stages:
 
 1. **Move to the layer.** gotd `v0.180.0`; this document. Done.
-2. **Hide the channel on Not interested.** `feed.setChannelHidden` beside
-   the held `feed.dislikePost`, once its Undo has passed. Today the
-   dislike goes alone, and `hide_channel` is not reported either, the
-   telemetry on or off.
+2. **Hide the channel on Not interested.** Done: once its Undo has passed,
+   the held `feed.dislikePost` goes with `feed.setChannelHidden(true)`,
+   each whatever the other answers, the telemetry on or off. A failure,
+   `HIDDEN_CHANNELS_LIMIT` included, is only logged: Android's toast for
+   the limit waits for the list of stage 4, where a slot can be freed.
+   The posts of that channel already loaded stay until the next refresh.
 3. **Server settings.** Restore the tab from `open_added` and save it with
    `feed.setSelectedTab`; Added's sources (`filter_ids`,
    `exclude_archive`) in the feed's settings; `updateForYouSettings` and
