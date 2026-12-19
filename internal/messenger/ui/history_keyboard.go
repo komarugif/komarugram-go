@@ -56,7 +56,7 @@ func (p *chatPage) inlineKeysWidth(gtx layout.Context, m model.Message, l locali
 
 func inlineKeyText(b model.MessageButton, l localization.Catalog) string {
 	switch b.Kind {
-	case "url", "webview", "simple_webview", "callback", "copy":
+	case "url", "webview", "simple_webview", "callback", "copy", "switch_inline":
 		return b.Text
 	}
 	return b.Text + " · " + l.T("history.readonly")
@@ -99,6 +99,21 @@ func (p *chatPage) inlineKey(gtx layout.Context, r *messageRow, m model.Message,
 			p.askLink(b.URL)
 		case "webview", "simple_webview":
 			p.pressWebView(gtx, p.chat, m, b)
+		case "switch_inline":
+			if p.switchInline != nil && b.Switch != nil {
+				bot := m.ViaBotID
+				if bot == 0 {
+					bot = p.botOf(p.chat, m)
+				}
+				sw := *b.Switch
+				if !m.ForwardDate.IsZero() || m.ForwardFromID != 0 || m.ForwardName != "" {
+					sw.SamePeer = false
+					if m.ViaBotID == 0 {
+						bot = m.ForwardFromID
+					}
+				}
+				p.switchInline(gtx, bot, sw)
+			}
 		case "callback", "copy":
 			p.pressButton(gtx, m, y, x, b, l)
 		}
@@ -111,7 +126,7 @@ func (p *chatPage) inlineKey(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	var icon wdk.IconWidget
 	switch b.Kind {
-	case "url":
+	case "url", "switch_inline":
 		icon = iconOpenInNew
 	case "webview", "simple_webview":
 		icon = iconOpenInBrowser

@@ -106,6 +106,7 @@ the list of what takes clicks there without a class or a name.
 | `pill(gtx, text)` | Text on a rounded plate, like service messages and the "Choose a chat" hint. |
 | `toast` (`toast.go`) | Every error and outcome of an action (sent, copied, saved, failed): a grey plate at the bottom of the list or dialog it is about, gone after four seconds, a new one replacing it. Never keep such a message as text on screen. The history's is `chatPage.toast`, over the composer, floating or classic; a dialog's is `modal.Toast`, under the dialog when there is room; the chat list, `scrollPage` (settings, profile), the picker and the media viewer have their own. A failure that repeats on every refresh is told once: compare with the one told last. A load that failed keeps a round retry button (icon only, `history_jump.go`, with the ones that scroll to the start and the end of the history), without the error text. The buttons that scroll are not there at the end of the history, nor within 480 dp of it, as in Telegram Desktop (`jumpReserve`), and the one to the start not within the same of the start; the retry stays. Errors of fields with room beside them (sign-in, passwords, profile, program paths) stay under the field. |
 | `tooltips` (`tooltip.go`) | What a button does, as Chromium's own tooltips show it (`ui/views/corewm`): half a second after the pointer came over the button, for ten seconds at most, gone on a press (and not again over that button until the pointer leaves it), a key or the pointer leaving; 10 dp right of and 15 dp below the pointer, slid back into the area and above the pointer where there is no room below; text of `TypestyleBodySmall`, wrapped at 800 dp or half the area, on Chromium's colors, white or #292A2D, in a 1 dp border of the text's color, padded 4, 8, 5, 8, without rounding or shadow. One shows at a time over an area: `begin` at the start of its frame, `target(gtx, clickable, text)` inside each button's own area, and `layout` at its end, over all of it. The media viewer's buttons have them (`viewerButton`, `sideZone`, `plateButton`, `layoutLike`), and the editor's icons (`editIcon`), which show theirs when they cannot be pressed too, as Chromium's buttons do; its text buttons say what they do already. Elsewhere a disabled button shows none. A `surface` shows its `button` label as its tooltip when its style has `tips`, as the buttons over the files of the box of files do (`filesBox.tips`, an area of its own over the box). `VIEWER_TIP` renders one, the editor's Undo with `VIEWER_EDIT`, and `COMPOSER_VIEW=files-spoiler` the box's spoiler button's. |
+| `infoTable(gtx, rows)` (`info_table.go`) | A table of what something is, as Telegram Desktop's `Ui::Table` of a gift: an `infoRow` is a label and a value, with a pill after the value (`badge`, a rarity) or the value in the primary color (`accent`, a peer, an address); rounded border, the labels' column tinted, lines between rows. Not clickable. The gift's dialog draws its details with it (`giftFields`); `SHARED_PNG` renders them (`gift-details…`). |
 | `vspace(dp)` | Vertical gap in a `layout.Flex`. |
 | `fillRect`, `fillRounded` | Filling a size with a theme color. |
 | `offset`, `inRect`, `exact` | Placing a widget at a point, in a rectangle or at an exact size. |
@@ -990,7 +991,18 @@ size-stability fixes remain in place.
   over the backdrop of the gift the emoji status is (a radial gradient,
   its pattern's emoji around the avatar in `patternTone`) or the profile's
   color, with the gifts pinned to the profile around the avatar, which
-  open in the gift's dialog. Under it, `settingsItem` cards: a user's
+  open in the gift's dialog. On a profile whose gifts the account manages
+  (`gift_manage.go`), the gift's dialog ends in a button across its width
+  that shows the gift on the profile or hides it, and a gift's menu
+  (`giftMenu`, drawn by `layoutActionMenu` over the dialog too) opens
+  under the dialog's dots and at a right click on the gift in the list;
+  the marks of a gift hidden or pinned are white on a round plate of the
+  card blurred under it (`giftMarks`, `layoutBackdropOver`). The gifts
+  pinned go in another order by a drag (`gift_reorder.go`): the drag of
+  the collectible usernames' chips (`chipDrag`, `shared_usernames.go`),
+  whose places are the grid's cells, registered over the grid in its own
+  coordinates (the list's rows scroll them); the gift taken is drawn over
+  the others, which slide (`linkMotion`), and a tap opens it. Under the cover, `settingsItem` cards: a user's
   channel (`settingsItem.layout` with its avatar for the icon), the
   username, the collectible usernames as `folderChip`s in lines, whose
   click opens their Fragment dialog (a `modal` of its own,
@@ -1178,7 +1190,11 @@ size-stability fixes remain in place.
   (`neighborAudio`), the volume button with its vertical slider under it
   (`volumeSlider`, shown while the pointer is over either) and a button
   that ends it, and what follows plays
-  after the end (`nextAudio`). The music bar opens a separate
+  after the end (`nextAudio`). A chat's playback queue (`audio_pages.go`)
+  pages the music index or the combined voice and video message index in
+  both directions, independently of the visible history. The queue keeps
+  the order it opened in, oldest first in history and newest first in
+  shared media. The music bar opens a separate
   `musicWindow` sharing this player and queue. Its controls, cover motion,
   appearance, lyrics and menu are local to the child. See
   [Music player](MUSIC_PLAYER.md) for the reference and render commands.
@@ -1195,10 +1211,21 @@ size-stability fixes remain in place.
   (`history_round.go`) draws its circle, without a bubble, its ring of what
   was seen and its time, `roundSeek` takes its clicks and the drags round
   its ring, and `roundVideo` (`round_player.go`) decodes its pictures with
-  pkg/h264 as its sound comes to them, none while the circle is not drawn. `showWaveform`
+  pkg/h264 as its sound comes to them, none while the circle is not drawn.
+  When the row scrolls away, `floatingRound` draws the same player in a
+  corner. Click to pause or resume, double-click to return to the message,
+  drag to another corner or drag it out of the chat to stop. A middle click
+  on either circle opens the chat's `roundStrip`, shared with inline video
+  messages. Telegram has a round-video filter for both directions. For a
+  source with only the combined voice section, the strip follows the raw
+  cursor past pages without video messages. `ROUND_FLOAT_PNG` renders the
+  floating player and `VIEWER_PNG` with `VIEWER_ROUNDS` the strip.
+  `showWaveform`
   works one out, as soon as it is shown, for a voice message sent without
-  one; `audioFormat` picks libopus, dr_libs or fdk-aac, and a format none
-  takes goes to the external player (`takeExternal`); tests give
+  one. `audioFormat` picks libopus, dr_libs or fdk-aac. A format none
+  takes goes to the external player (`takeExternal`) only on direct
+  playback from a message. The queue skips it in the direction of travel,
+  even on a manual skip or selection in the queue. Tests give
   `audioPlayer.play` a silent playback, so that nothing is heard. A GIF shown still starts no process either: it shows Telegram's
   thumbnail, fetched before the file (a real GIF file's first frame is
   decoded in Go); large GIFs have none and stay blank until played, as in the

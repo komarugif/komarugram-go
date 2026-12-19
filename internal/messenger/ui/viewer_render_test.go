@@ -108,6 +108,22 @@ func TestRenderMediaViewer(t *testing.T) {
 		}
 		start, _ = store.ProfilePhoto(profile)
 		v.OpenProfile(profile)
+	} else if os.Getenv("VIEWER_ROUNDS") != "" {
+		// Give the demo's chat several video messages with distinct posters.
+		var rounds []model.Message
+		for _, m := range h.Messages {
+			if m.Kind == model.MessagePhoto && m.Media != nil && len(m.Media.Variants) > 0 {
+				m.Kind, m.Text, m.Entities = model.MessageRound, "", nil
+				m.Media = &model.MessageMedia{ID: "demo/round", Width: 240, Height: 240, MIMEType: "video/mp4", Thumbnail: &m.Media.Variants[0]}
+				rounds = append(rounds, m)
+				if len(rounds) == 7 {
+					break
+				}
+			}
+		}
+		start = rounds[len(rounds)/2]
+		v.OpenRounds(start, rounds)
+		start.Kind = model.MessageVideo
 	} else if os.Getenv("VIEWER_GIFS") != "" {
 		for _, m := range h.Messages {
 			if m.Kind == model.MessageGIF && m.Media != nil && m.Media.ID == "demo/gif" {

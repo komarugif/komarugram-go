@@ -35,6 +35,7 @@ type run struct {
 	authing bool
 	// main and back are the last state of the buttons drawn in the page.
 	main, back string
+	prepared   <-chan string
 }
 
 // loop serves the app until its window closes: it answers what the page
@@ -48,6 +49,9 @@ func (a *run) loop() {
 		select {
 		case <-a.r.ctx.Done():
 			return
+		case result := <-a.prepared:
+			a.prepared = nil
+			a.preparedResult(result)
 		case <-prolong.C:
 			if a.queryID != 0 {
 				ctx, cancel := context.WithTimeout(a.r.ctx, time.Minute)
@@ -131,6 +135,8 @@ func (a *run) handle(e miniapp.Event) (done bool) {
 	str := func(key string) string { s, _ := data[key].(string); return s }
 	flag := func(key string) bool { b, _ := data[key].(bool); return b }
 	switch e.Type {
+	case "web_app_switch_inline_query", "web_app_send_prepared_message":
+		return a.inlineRequest(e)
 	case "web_app_close":
 		return true
 	case "oauth_request":

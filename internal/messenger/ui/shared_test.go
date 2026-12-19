@@ -488,8 +488,14 @@ func TestRenderSharedMediaAndThemes(t *testing.T) {
 	awaitShared(t, info)
 	info.messages[0].Gift.SenderHidden = true
 	render("gifts")
+	// A unique gift its owner has, one kept on the blockchain that an
+	// account hosts, and one that is not unique, with the terms of Stars.
 	info.gift = newGiftDialog(info.messages[1])
 	render("gift-details")
+	info.gift = newGiftDialog(info.messages[3])
+	render("gift-details-blockchain")
+	info.gift = newGiftDialog(info.messages[0])
+	render("gift-details-regular")
 	info.gift = nil
 	info.selectSection(model.SharedPolls)
 	awaitShared(t, info)

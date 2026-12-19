@@ -55,6 +55,11 @@
     <button onclick="app.sendData(JSON.stringify({from: 'mini app', at: Date.now()}))">sendData</button>
     <button onclick="oauthLogin()">Log in with Telegram</button>
     <button onclick="app.close()">Close</button>
+    <div id="inline-actions" hidden>
+      <button onclick="app.switchInlineQuery('Paris')">Search here</button>
+      <button onclick="app.switchInlineQuery('London', ['groups'])">Choose group</button>
+      <button onclick="app.shareMessage('forecast', ok => log(ok ? 'Message sent' : 'Message not sent'))">Share forecast</button>
+    </div>
   </section>
 
   <section>
@@ -66,6 +71,8 @@
 const app = window.Telegram.WebApp;
 const $ = (id) => document.getElementById(id);
 const log = (line) => { $('log').textContent = line + '\n' + $('log').textContent; };
+
+$('inline-actions').hidden = !location.hash.includes('tgWebAppBotInline=1');
 
 function refresh() {
   $('version').textContent = app.version;

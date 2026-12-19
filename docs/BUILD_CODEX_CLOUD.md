@@ -44,6 +44,47 @@ launch from the desktop, start Xephyr with `XEPHYR_NO_SHM=1` and point the
 client at the nested display. The outer Xephyr window then avoids using
 shared-memory images with the Cloud X11 server.
 
+### Cloud tasks with `/workspace/.komaru/activate`
+
+In this setup the shell and Cloud Desktop can have different `/tmp`
+directories. Keep the executable and any launcher under `/workspace`
+outside the checkout. The system `go` command may open the board game.
+Build with the activated Go toolchain.
+
+```bash
+cd /workspace/komarugram-go
+source /workspace/.komaru/activate
+go build -mod=readonly -p 4 -o /workspace/.komaru/kg ./cmd/messenger
+```
+
+For a live check, run the following in a Cloud Desktop terminal. This
+example uses the Debian packages `xserver-xephyr` and `libxcb-xv0` extracted
+with `dpkg-deb -x` under `/workspace/.komaru/xephyr`. Install them there
+if missing. Use a free display number. Without a window manager inside
+Xephyr, a smaller screen can crop the composer and viewer buttons.
+
+```bash
+cd /workspace/komarugram-go
+source /workspace/.komaru/activate
+export LD_LIBRARY_PATH="$base/xephyr/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH"
+XEPHYR_NO_SHM=1 "$base/xephyr/usr/bin/Xephyr" :87 -screen 1200x760 -nolisten tcp -noreset &
+# Once Xephyr opens, run this from the same terminal.
+DISPLAY=:87 "$base/kg" -demo -demo-quiet -demo-open inline
+```
+
+For Mini Apps, start a window manager **inside Xephyr** before running
+the client. Otherwise the messenger can cover Chromium completely after
+a preview, leaving no way to switch back and check the SDK response.
+With Xfce installed, run `DISPLAY=:87 dbus-run-session -- xfwm4 --compositor=off &`
+after Xephyr opens. The separate D-Bus session keeps the nested window
+manager independent of the desktop. Try `@weather_bot app` in the demo,
+choose **Share forecast**, cancel the preview, then minimize the messenger.
+The Mini App should say **Message not sent**. **Choose group** should
+restore the messenger and list only eligible groups.
+
+Close the Xephyr window after the check. For headless tests source the
+same activation script and use `EGL_PLATFORM=surfaceless`.
+
 ## Run tests and render the UI
 
 Run these commands from the repository after sourcing `env.sh`.
@@ -83,18 +124,10 @@ to `usr/lib/x86_64-linux-gnu/vlc/plugins` under the same directory.
     -x264-params nal-hrd=cbr -movflags +faststart "$PLAYER_VIDEO"
   ```
 - Run under `xvfb-run -a` so the Mini App tests can open browser windows.
-  In a Cloud command sandbox that blocks Chromium's own sandbox startup,
-  put a test-only `chromium` wrapper on `PATH` before the system binary.
-  The wrapper below permits local fixtures to run. `--test-type` keeps the
-  extra Chromium banner from affecting the test that measures browser chrome.
-
-  ```sh
-  #!/bin/sh
-  exec /usr/bin/chromium --no-sandbox --disable-dev-shm-usage --test-type "$@"
-  ```
-
-  Keep the wrapper out of the system `PATH` and use it only for these test
-  fixtures.
+  If Chromium exits immediately inside the Cloud command sandbox, run
+  the test command outside that sandbox with the required approval.
+  The system Chromium then works with its own sandbox enabled. Check
+  the bridge first with `xvfb-run -a go test -count=1 -run '^TestBridge$' ./pkg/miniapp`.
 - For headless VLC tests, use a test-only launcher that unsets `DISPLAY`,
   `WAYLAND_DISPLAY`, and the upper- and lower-case HTTP, HTTPS, and ALL
   proxy variables before invoking VLC. The integration fixtures serve video
@@ -119,6 +152,12 @@ With those paths set, use writable cache, config and runtime directories
 under the workspace. Run the package suite without `-short`, then run the
 render suite separately. Avoid starting several cold Go builds at once.
 The generated gotd package can use several gigabytes per compiler process.
+On a four-core instance, overlapping a cross-build and the render suite
+with the tests caused the video message and GIF tests to miss their frame
+deadlines. If that happens, let the other jobs finish, run the affected
+packages with `-p 1` and rerun `go run ./cmd/render-all -only '^audio$'`
+in a separate output directory. The render command clears existing PNGs
+in its output directory.
 
 ```bash
 test_dir=$(mktemp -d /workspace/komarugram-tests.XXXXXX)
@@ -129,10 +168,21 @@ export MESA_SHADER_CACHE_DIR="$XDG_CACHE_HOME"
 mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
+unset KOMARUGRAM_FONT_EMOJI
 xvfb-run -a -s '-screen 0 1280x900x24' \
   go test -mod=readonly -p 2 -count=1 -timeout=20m ./...
 GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
   go run ./cmd/render-all /workspace/komarugram-renders
+```
+
+Run the extra emoji-font check separately. Exporting the override for
+the whole suite changes the defaults that `internal/messenger/fonts`
+checks.
+
+```bash
+KOMARUGRAM_FONT_EMOJI=/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf \
+  go test -count=1 -run '^TestAdvancesOfSpacesAfterSymbolsDoNotDependOnTheWidth$' \
+  ./internal/messenger/styledtext
 ```
 
 Live Telegram and hardware TPM tests require an authorized account or a

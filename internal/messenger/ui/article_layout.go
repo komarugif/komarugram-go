@@ -451,7 +451,7 @@ func (p *chatPage) showMore(gtx layout.Context, r *messageRow, m model.Message, 
 	}
 	col := scheme(gtx).Primary.Color
 	if !m.Outgoing && m.SenderID != 0 {
-		col = senderColor(gtx, m.SenderID)
+		col = p.peerAccent(gtx, m.SenderID)
 	}
 	macro := op.Record(gtx.Ops)
 	dims := layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {

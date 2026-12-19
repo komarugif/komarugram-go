@@ -312,6 +312,10 @@ func (m Message) PreviewMediaKey() string {
 		return "preview.poll"
 	case m.Todo != nil:
 		return "preview.todo"
+	case m.Place != nil:
+		return "preview.location"
+	case m.Contact != nil:
+		return "preview.contact"
 	}
 	switch m.Kind {
 	case MessagePhoto:

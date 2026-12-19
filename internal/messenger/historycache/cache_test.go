@@ -292,6 +292,27 @@ func TestPhotosPageAroundAnchorWithIndex(t *testing.T) {
 	}
 }
 
+func TestRoundsAroundAnchor(t *testing.T) {
+	c, err := Open(filepath.Join(t.TempDir(), "h"), "a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var messages []model.Message
+	for i, kind := range []model.MessageKind{model.MessageRound, model.MessageVoice, model.MessageRound, model.MessageVideo, model.MessageRound} {
+		messages = append(messages, model.Message{Kind: kind, Key: model.MessageKey{AccountID: "a", ChatID: 9, MessageID: model.MessageID(i + 1)}})
+	}
+	if err := c.SaveMessages(t.Context(), messages); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []int{-1, 1} {
+		page, err := c.Rounds(t.Context(), 9, 3, dir, 10)
+		if err != nil || len(page) != 1 || page[0].Key.MessageID != model.MessageID(3+2*dir) {
+			t.Fatalf("rounds in direction %d: %v, %v", dir, page, err)
+		}
+	}
+}
+
 // The GIFs of a chat are a gallery of their own, which the photos' leaves
 // out, with an index of its own built over the rows of a cache opened.
 func TestGIFsPageAroundAnchorWithIndex(t *testing.T) {

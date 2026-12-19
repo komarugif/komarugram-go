@@ -7,7 +7,9 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
+	"strings"
 
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/chattheme"
@@ -31,21 +33,31 @@ import (
 )
 
 type giftRow struct {
-	seen                       uint64
-	click                      widget.Clickable
+	seen  uint64
+	click widget.Clickable
+	// menu takes the right clicks that open the gift's menu.
+	menu                       byte
 	background                 image.Image
 	patternSource, patternTint image.Image
 }
 type giftDialog struct {
-	message  model.Message
-	list     scroll.List
-	close    surface
-	retry    surface
-	terms    widget.Clickable
-	artHover gesture.Hover
-	modal    modal
+	message model.Message
+	list    scroll.List
+	close   surface
+	retry   surface
+	terms   widget.Clickable
+	// blockchain opens a gift kept on the TON blockchain in an explorer.
+	blockchain widget.Clickable
+	artHover   gesture.Hover
+	modal      modal
 	// told is the failure to load the gift told in the toast last.
 	told error
+	// manage shows, hides and pins the gift, of a profile the account
+	// manages; nil elsewhere, as for a gift of the history. toggleShow is
+	// the dialog's action, which shows or hides it, more the dots of its
+	// menu (giftMenu).
+	manage           *giftManage
+	toggleShow, more surface
 }
 
 // newGiftDialog opens the dialog of the gift of m.
@@ -53,6 +65,78 @@ func newGiftDialog(m model.Message) *giftDialog {
 	d := &giftDialog{message: m, list: scroll.List{List: layout.List{Axis: layout.Vertical}}}
 	d.modal.Open()
 	return d
+}
+
+// openGift opens the dialog of the gift of m, which shows, hides and pins
+// it where the account manages the profile's gifts (giftManager).
+func (p *chatInfo) openGift(m model.Message) {
+	p.gift = newGiftDialog(m)
+	p.gift.manage = p.giftManager(m.Gift)
+}
+
+// giftChanged puts what became of g in the gifts shown: the gift itself,
+// and where its pin changed, which are pinned, those first in their order,
+// as Telegram lists them, and the cover, asked for again.
+func (p *chatInfo) giftChanged(g model.Gift, pinned []model.Gift, pinChanged bool) {
+	p.placeGifts(g, pinned, pinChanged)
+	p.loadProfile()
+	p.invalidate()
+}
+
+// placeGifts is giftChanged in the list alone, the cover left as it is.
+func (p *chatInfo) placeGifts(g model.Gift, pinned []model.Gift, pinChanged bool) {
+	var unpinned []string
+	for i, m := range p.messages {
+		if m.Gift == nil {
+			continue
+		}
+		next := *m.Gift
+		if next.SameSaved(g) {
+			next = g
+		}
+		if pinChanged {
+			next.PinnedToTop = slices.ContainsFunc(pinned, next.SameSaved)
+			if m.Gift.PinnedToTop && !next.PinnedToTop {
+				unpinned = append(unpinned, giftID(&next))
+			}
+		}
+		p.messages[i].Gift = &next
+	}
+	if !pinChanged {
+		return
+	}
+	rank := func(m model.Message) int {
+		if m.Gift == nil {
+			return len(pinned)
+		}
+		if i := slices.IndexFunc(pinned, m.Gift.SameSaved); i >= 0 {
+			return i
+		}
+		return len(pinned)
+	}
+	slices.SortStableFunc(p.messages, func(a, b model.Message) int { return rank(a) - rank(b) })
+	// A gift unpinned goes back to its place among the others, which
+	// Telegram lists by the date they were saved, newest first (Telegram
+	// Desktop's markUnpinned); past the gifts loaded, while more are to
+	// load, it waits for its page.
+	for _, id := range unpinned {
+		i := slices.IndexFunc(p.messages, func(m model.Message) bool { return m.Gift != nil && giftID(m.Gift) == id })
+		if i < 0 {
+			continue
+		}
+		m := p.messages[i]
+		p.messages = slices.Delete(p.messages, i, i+1)
+		at := slices.IndexFunc(p.messages, func(o model.Message) bool {
+			return o.Gift != nil && !o.Gift.PinnedToTop && !o.Date.After(m.Date)
+		})
+		if at < 0 {
+			if p.more {
+				continue
+			}
+			at = len(p.messages)
+		}
+		p.messages = slices.Insert(p.messages, at, m)
+	}
 }
 
 func giftGradient(g *model.Gift) image.Image {
@@ -85,21 +169,24 @@ func tintGiftPattern(im image.Image, rgb uint32) image.Image {
 	}
 	return out
 }
-func (p *chatInfo) drawGiftArt(gtx layout.Context, m model.Message, target any, animate, hovered bool) chatmedia.Status {
+
+// drawGiftArt draws the picture of the gift of m, its Media, animated: of
+// a profile's gift, or of one of the history (giftShown).
+func (p *chatPage) drawGiftArt(gtx layout.Context, m model.Message, target any, animate, hovered bool) chatmedia.Status {
 	size := gtx.Constraints.Max
-	if m.Media == nil {
+	if m.Media == nil || p.media == nil || p.images == nil {
 		return chatmedia.Status{}
 	}
 	// As Telegram Desktop plays gifts: up to 60 pictures a second.
 	hover := mediaHover(gtx, target, animate && wdk.AnimationAllowed(gtx, wdk.AnimationGift), hovered)
 	hover.FullRate, hover.VideoLoop = true, true
-	st := p.renderer.media.StatusHover(m, size, false, hover)
+	st := p.media.StatusHover(m, size, false, hover)
 	im := st.Frame
 	if im == nil {
 		im = st.Preview
 	}
 	if im != nil {
-		widget.Image{Src: p.renderer.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
 	} else if st.Loading {
 		diameter := min(gtx.Dp(36), min(size.X, size.Y))
 		offset(gtx, image.Pt((size.X-diameter)/2, (size.Y-diameter)/2), func(gtx layout.Context) layout.Dimensions {
@@ -135,12 +222,15 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 	}
 	r.seen = p.giftGeneration
 	if p.gift == nil && r.click.Clicked(gtx) {
-		p.gift = newGiftDialog(m)
+		p.openGift(m)
 	}
-	return p.layoutGiftTarget(gtx, &r.click, func(gtx layout.Context) layout.Dimensions {
+	dims := p.layoutGiftTarget(gtx, &r.click, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		bounds := image.Rectangle{Max: size}
 		defer clip.UniformRRect(bounds, gtx.Dp(12)).Push(gtx.Ops).Pop()
+		semantic.LabelOp(g.Title).Add(gtx.Ops)
+		// The card is recorded, for its marks to blur what is under them.
+		card := op.Record(gtx.Ops)
 		fg := scheme(gtx).Surface.OnColor
 		if g.HasBackdrop {
 			if r.background == nil {
@@ -169,12 +259,11 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 			}
 		}
 
-		semantic.LabelOp(g.Title).Add(gtx.Ops)
 		art := max(1, min(size.X, size.Y)*65/100)
 		box := gtx
 		box.Constraints = layout.Exact(image.Pt(art, art))
 		offset(box, image.Pt((size.X-art)/2, (size.Y-art)/2+gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			p.drawGiftArt(gtx, m, r, animate, r.click.Hovered())
+			p.renderer.drawGiftArt(gtx, m, r, animate, r.click.Hovered())
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
 		if g.Unique {
@@ -190,24 +279,74 @@ func (p *chatInfo) giftCard(gtx layout.Context, m model.Message, l localization.
 			})
 		}
 
-		// The sender avatar sits above the art and background, inside the top left corner.
-		avatarSize := unit.Dp(32)
-		av := gtx
-		av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
-		offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-			fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
-			return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				if g.SenderID != 0 && !g.SenderHidden && p.drawAvatar != nil {
-					return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
-				}
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
-					return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+		// The sender's avatar sits above the art and background, inside the
+		// top left corner, of a gift that is not unique: a unique one is its
+		// owner's, whom its dialog names.
+		if !g.Unique {
+			avatarSize := unit.Dp(32)
+			av := gtx
+			av.Constraints = layout.Exact(image.Pt(gtx.Dp(avatarSize+4), gtx.Dp(avatarSize+4)))
+			offset(av, image.Pt(gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
+				fillRounded(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max, gtx.Dp(avatarSize/2+2))
+				return layout.UniformInset(2).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if g.SenderID != 0 && (!g.SenderHidden || p.own != nil || p.profile.ManageUsernames) && p.drawAvatar != nil {
+						return p.drawAvatar(gtx, g.SenderID, model.KindUser, g.SenderName, avatarSize)
+					}
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(32), gtx.Dp(32)))
+						return iconPersonal(gtx, scheme(gtx).SurfaceVariant.OnColor)
+					})
 				})
 			})
-		})
+		}
+		call := card.Stop()
+		call.Add(gtx.Ops)
+		giftMarks(gtx, g, size, call)
 		return layout.Dimensions{Size: size}
 	})
+	p.giftCardInput(gtx, r, g, dims.Size)
+	return dims
+}
+
+// giftMarks draws over a gift's card the marks Telegram Desktop draws: a
+// crossed eye in the middle of one hidden from the profile, which its
+// owner still sees, and the pin of one pinned to the top, in the corner a
+// unique gift's ribbon leaves. Each is white on a round plate of the card
+// under it, blurred and darkened, as Telegram Desktop's plate of the
+// hidden mark takes the color of the gift under it (StickerPremiumMark):
+// the mark reads on any gift, and the plate does not cover it in black.
+func giftMarks(gtx layout.Context, g *model.Gift, size image.Point, card op.CallOp) {
+	white := token.NewMatColorFromHexRGB(0xffffff)
+	base := scheme(gtx).Surface.Color.AsNRGBA()
+	mark := func(at image.Point, side, icon int, draw wdk.IconWidget) {
+		box := gtx
+		box.Constraints = layout.Exact(image.Pt(side, side))
+		offset(box, at, func(gtx layout.Context) layout.Dimensions {
+			plate := image.Pt(side, side)
+			func() {
+				defer clip.Ellipse{Max: plate}.Push(gtx.Ops).Pop()
+				layoutBackdropOver(gtx, plate, at, card, base)
+				fillRect(gtx, token.NewMatColorFromHexRGBA(0x0000005c), plate)
+			}()
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(icon, icon))
+				return draw(gtx, white)
+			})
+		})
+	}
+	if g.Unsaved {
+		side := min(gtx.Dp(34), min(size.X, size.Y)/3)
+		mark(image.Pt((size.X-side)/2, (size.Y-side)/2), side, side*58/100, iconVisibilityOff)
+		return
+	}
+	if g.PinnedToTop {
+		side := gtx.Dp(24)
+		at := image.Pt(size.X-side-gtx.Dp(6), gtx.Dp(6))
+		if g.Unique {
+			at = image.Pt(gtx.Dp(8), gtx.Dp(8))
+		}
+		mark(at, side, gtx.Dp(14), iconPinChat)
+	}
 }
 func (p *chatInfo) giftsGrid(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	// The grid's sides are inside the list, whose scrollbar is at the edge.
@@ -219,19 +358,49 @@ func (p *chatInfo) giftsGrid(gtx layout.Context, l localization.Catalog, animate
 		rows := (len(p.messages) + cols - 1) / cols
 		w := max(1, (width-gap*(cols-1))/cols)
 		h := w
+		// slot is where the card at place k of the list is, from the top
+		// of the grid.
+		slot := func(k int) image.Rectangle {
+			at := image.Pt(side+k%cols*(w+gap), gap+k/cols*(h+gap))
+			return image.Rectangle{Min: at, Max: at.Add(image.Pt(w, h))}
+		}
+		// The gifts pinned go in another order by a drag (gift_reorder.go).
+		pinned := p.updateGiftDrag(gtx, image.Pt(w, h))
+		shown := p.giftDrag.shown(p.messages, pinned)
 		dims := p.list.Layout(gtx, rows+1, func(gtx layout.Context, i int) layout.Dimensions {
 			if i == rows {
 				return p.inColumn(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Top: 12, Bottom: 12, Left: 28, Right: 28}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.status(gtx, l) })
 				})
 			}
-			for j := 0; j < cols && i*cols+j < len(p.messages); j++ {
+			top := i * (h + gap)
+			// The card taken is drawn over the others of its row.
+			taken := -1
+			card := func(k int) {
+				m := shown[k]
+				at := slot(k).Min
+				if k < len(pinned) {
+					// A gift pinned slides into the place a drag gives it.
+					at = p.giftDrag.position(gtx, giftID(m.Gift), at)
+				}
 				box := gtx
 				box.Constraints = layout.Exact(image.Pt(w, h))
-				offset(box, image.Pt(side+j*(w+gap), gap), func(gtx layout.Context) layout.Dimensions { return p.giftCard(gtx, p.messages[i*cols+j], l, animate) })
+				offset(box, at.Sub(image.Pt(0, top)), func(gtx layout.Context) layout.Dimensions { return p.giftCard(gtx, m, l, animate) })
+			}
+			for j := 0; j < cols && i*cols+j < len(shown); j++ {
+				k := i*cols + j
+				if k < len(pinned) && giftID(shown[k].Gift) == p.giftDrag.drag.pressed {
+					taken = k
+					continue
+				}
+				card(k)
+			}
+			if taken >= 0 {
+				card(taken)
 			}
 			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, h+gap)}
 		})
+		p.giftDragAreas(gtx, pinned, slot, h+gap)
 		if p.more && !p.loading && p.problem == nil && p.list.Position.First+p.list.Position.Count >= rows-2 {
 			p.load(false)
 		}
@@ -239,28 +408,41 @@ func (p *chatInfo) giftsGrid(gtx layout.Context, l localization.Catalog, animate
 	})
 }
 func (p *chatInfo) updateGiftDialog(gtx layout.Context) {
-	d := p.gift
-	if d == nil {
-		return
+	if p.gift != nil && p.gift.more.Clicked(gtx) {
+		p.openGiftMenu(gtx, p.gift.message.Gift, true)
 	}
+	if p.gift != nil && p.gift.update(gtx, p.renderer) {
+		p.gift = nil
+	}
+}
+
+// update takes the dialog's input, over page; true when it has closed.
+// It is retired before what is under it is laid out, so that their
+// pointer handlers are ready on the frame the scrim disappears.
+func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
 	if d.terms.Clicked(gtx) {
-		p.renderer.askLink("https://telegram.org/tos/stars/ua")
+		// Telegram Desktop's lng_credits_box_out_about_link.
+		page.askLink("https://telegram.org/tos/stars")
 	}
-	if d.retry.Clicked(gtx) {
-		p.renderer.media.Retry(d.message)
-	}
-	d.modal.Update(gtx, p.renderer.link != "")
-	if d.modal.closing {
-		// Retire the dialog before laying out the gifts, so their pointer
-		// handlers are ready on the frame the scrim disappears.
-		d.modal.advanceVisibility(gtx)
-		if !d.modal.Shown() {
-			p.gift = nil
+	if d.blockchain.Clicked(gtx) && d.message.Gift != nil {
+		if address := d.message.Gift.BlockchainAddress(); address != "" {
+			// Telegram Desktop's TonExplorerUrl, by default.
+			page.askLink("https://tonviewer.com/" + address)
 		}
 	}
+	if d.retry.Clicked(gtx) && page.media != nil {
+		page.media.Retry(d.message)
+	}
+	d.updateManage(gtx, page)
+	d.modal.Update(gtx, page.link != "")
+	if d.modal.closing {
+		d.modal.advanceVisibility(gtx)
+		return !d.modal.Shown()
+	}
+	return false
 }
 
 const giftDialogRadius = unit.Dp(20)
@@ -304,11 +486,14 @@ func (p *chatInfo) layoutGiftUnderlay(gtx layout.Context, viewport image.Point, 
 }
 
 func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, animate bool) {
-	d := p.gift
-	if d == nil {
-		return
+	if d := p.gift; d != nil && !d.layout(gtx, p.renderer, l, animate) && p.gift == d {
+		p.gift = nil
 	}
-	covered := p.renderer.link != ""
+}
+
+// layout draws the dialog over page; false once it is gone.
+func (d *giftDialog) layout(gtx layout.Context, page *chatPage, l localization.Catalog, animate bool) bool {
+	covered := page.link != ""
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		size := giftDialogSize(gtx, gtx.Constraints.Max)
 		gtx.Constraints = layout.Exact(size)
@@ -322,22 +507,29 @@ func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, 
 							return label(gtx, l.T("gift.title"), token.TypestyleTitleLarge, scheme(gtx).Surface.OnColor, 1)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							// The gift's menu, as Telegram Desktop's dots of a
+							// unique gift, while it has items.
+							if d.manage == nil || len(giftMenuActions(*d.message.Gift, false)) == 0 {
+								return layout.Dimensions{}
+							}
+							return navigationButton(gtx, &d.more, iconMore, l.T("chat_menu.more"))
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return navigationButton(gtx, &d.close, iconClear, l.T("viewer.close"))
 						}),
 					)
 				})
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return p.giftDetails(gtx, d, l, animate) })
+				return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return d.details(gtx, page, l, animate) })
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.layoutAction(gtx, l) }),
 		)
 	})
-	if !shown && p.gift == d {
-		p.gift = nil
-	}
+	return shown
 }
 
-func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization.Catalog, animate bool) layout.Dimensions {
+func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Catalog, animate bool) layout.Dimensions {
 	m := d.message
 	g := m.Gift
 	if g == nil {
@@ -372,45 +564,48 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 				}
 				return layout.Dimensions{}
 			}), vspace(16)}
-		from := g.SenderName
-		if from == "" || g.SenderHidden {
-			from = l.T("gift.hidden_sender")
-		}
-		value := "—"
-		if !g.Unique {
-			value = l.Count("gift.stars", int(g.Stars), nil)
-		}
-		fields := [][2]string{{l.T("gift.from"), from}, {l.T("gift.date"), m.Date.Local().Format("02.01.2006 15:04")}, {l.T("gift.value"), value}}
-		attribute := func(name string, rarity int) string {
-			if rarity > 0 {
-				return fmt.Sprintf("%s · %.1f%%", name, float64(rarity)/10)
-			}
-			return name
-		}
-		if g.Unique {
-			fields = append(fields, [2]string{l.T("gift.model"), attribute(g.Model, g.ModelRarity)}, [2]string{l.T("gift.symbol"), attribute(g.Symbol, g.SymbolRarity)}, [2]string{l.T("gift.backdrop"), attribute(g.Backdrop, g.BackdropRarity)}, [2]string{l.T("gift.quantity"), l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})})
-		}
-		for _, field := range fields {
+		// The words its sender sent with it.
+		if g.Message != nil && strings.TrimSpace(g.Message.Text) != "" {
 			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 7, Bottom: 7}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Start}.Layout(gtx,
-						layout.Flexed(.36, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[0], token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
-						}),
-						layout.Flexed(.64, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, field[1], token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 3)
-						}),
-					)
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return centeredLabel(gtx, g.Message.Text, token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 0)
+				})
+			}))
+		}
+		if g.OnBlockchain() {
+			// As Telegram Desktop's addGiftLinkTON.
+			rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return d.blockchain.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						pointer.CursorPointer.Add(gtx.Ops)
+						link := l.Format("gift.blockchain_link", map[string]string{"arrow": "›"})
+						text := l.Format("gift.blockchain", map[string]string{"link": link})
+						return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 2)
+					})
+				})
+			}))
+		}
+		fields := giftFields(m, d.manage != nil, l)
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return infoTable(gtx, fields)
+		}))
+		if d.manage != nil {
+			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return d.layoutManage(gtx, l)
+			}))
+		}
+		// Telegram Desktop's terms of Stars, under a gift that is not unique
+		// and was bought for Stars, which the account does not manage.
+		if d.manage == nil && !g.Unique && g.Stars > 0 {
+			rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
+				return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					pointer.CursorPointer.Add(gtx.Ops)
+					return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
 				})
 			}))
 		}
 		rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			text := l.Format("gift.terms", map[string]string{"link": l.T("gift.terms_link")})
-			return d.terms.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				return centeredLabel(gtx, text, token.TypestyleBodySmall, scheme(gtx).Primary.Color, 0)
-			})
-		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if art.Err != nil && art.Err != d.told {
 				d.modal.Toast(mediaErrorText(art.Err))
 			}
@@ -422,6 +617,69 @@ func (p *chatInfo) giftDetails(gtx layout.Context, d *giftDialog, l localization
 		}))
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	})
+}
+
+// giftFields are the rows of the table of the gift of m, as Telegram
+// Desktop's AddCreditsHistoryEntryTable: a unique gift's owner (a peer,
+// else the name or the address Telegram gives) and the account that hosts
+// it, or who sent one that is not (a hidden name to its owner, own); the date, the value in Stars of one that
+// is not unique, and a unique one's attributes with their rarity.
+func giftFields(m model.Message, own bool, l localization.Catalog) []infoRow {
+	g := m.Gift
+	var fields []infoRow
+	if g.Unique {
+		switch {
+		case g.OwnerID != 0 && g.OwnerPeer != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerPeer, accent: true})
+		case g.OwnerName != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerName})
+		case g.OwnerAddress != "":
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: shortTonAddress(g.OwnerAddress), accent: true})
+		}
+		if g.HostID != 0 && g.HostName != "" {
+			fields = append(fields, infoRow{label: l.T("gift.telegram"), value: g.HostName, accent: true})
+		}
+	} else {
+		// The sender of a hidden name, told to its owner only.
+		from := g.SenderName
+		if from == "" || g.SenderHidden && !own {
+			from = l.T("gift.hidden_sender")
+		}
+		fields = append(fields, infoRow{label: l.T("gift.from"), value: from})
+	}
+	fields = append(fields, infoRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
+	if !g.Unique {
+		fields = append(fields, infoRow{label: l.T("gift.value"), value: l.Count("gift.stars", int(g.Stars), nil)})
+		return fields
+	}
+	return append(fields,
+		infoRow{label: l.T("gift.model"), value: g.Model, badge: giftRarityText(g.ModelRarity)},
+		infoRow{label: l.T("gift.symbol"), value: g.Symbol, badge: giftRarityText(g.SymbolRarity)},
+		infoRow{label: l.T("gift.backdrop"), value: g.Backdrop, badge: giftRarityText(g.BackdropRarity)},
+		infoRow{label: l.T("gift.quantity"), value: l.Count("gift.issued", g.Issued, map[string]string{"amount": strconv.Itoa(g.Total)})},
+	)
+}
+
+// giftRarityText is a rarity in permille as the percent its badge shows,
+// empty for none.
+func giftRarityText(permille int) string {
+	switch {
+	case permille <= 0:
+		return ""
+	case permille%10 == 0:
+		return fmt.Sprintf("%d%%", permille/10)
+	}
+	return fmt.Sprintf("%.1f%%", float64(permille)/10)
+}
+
+// shortTonAddress is a TON address with its middle cut, as an owner's in a
+// table; a domain (name.t.me, name.ton) stays whole.
+func shortTonAddress(address string) string {
+	address = strings.TrimSpace(address)
+	if len(address) <= 20 || strings.Contains(address, ".") {
+		return address
+	}
+	return address[:8] + "…" + address[len(address)-8:]
 }
 
 // Drop old presentation textures independently of the media cache. Otherwise

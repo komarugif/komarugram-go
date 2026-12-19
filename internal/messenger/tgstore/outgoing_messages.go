@@ -35,6 +35,20 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 	if msg.Item != nil {
 		base.Kind, base.Media = msg.Item.Media.Kind, msg.Item.Media.Media
 	}
+	if choice := msg.InlineChoice(); choice != nil {
+		// A bot's result shows what it sends, signed by the bot unless it
+		// goes without.
+		if choice.Shown != nil {
+			shown := *choice.Shown
+			shown.Key = base.Key
+			shown.SenderID, shown.SenderName, shown.Date = base.SenderID, base.SenderName, base.Date
+			shown.Outgoing, shown.ReplyToMessageID, shown.Sending = base.Outgoing, base.ReplyToMessageID, base.Sending
+			base = shown
+		}
+		if !choice.HideVia {
+			base.ViaBotID, base.ViaBot = choice.Bot, choice.BotName
+		}
+	}
 	paths := outgoingPaths(msg)
 	if len(paths) > 0 {
 		way := sendfiles.Way{Documents: !msg.AsMedia}

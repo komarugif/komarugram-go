@@ -98,6 +98,8 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 				item := demoGIF(fmt.Sprintf("%sfound/%d", demoSavedGIF, i), 140+i%3*60)
 				// Of a document, as the GIFs Telegram's bot finds are.
 				item.DocumentID = int64(1000 + i)
+				// A result of the search's bot, sent without "via".
+				item.Inline = &model.InlineChoice{Bot: demoGIFSearchBot, BotName: "gif", QueryID: 1, ResultID: fmt.Sprint(i), HideVia: true}
 				page.Items = append(page.Items, item)
 			}
 			return page, nil
@@ -170,6 +172,20 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 		m.Kind = out.Item.Media.Kind
 		m.Media = out.Item.Media.Media
 	}
+	if c := out.InlineChoice(); c != nil {
+		if c.Shown != nil {
+			shown := *c.Shown
+			shown.Key, shown.Outgoing, shown.Date, shown.SenderID = m.Key, m.Outgoing, m.Date, m.SenderID
+			shown.ContentRevision, shown.ReplyToMessageID = m.ContentRevision, m.ReplyToMessageID
+			m = shown
+		}
+		if !c.HideVia && !c.Prepared {
+			s.bumpInlineLocked(c.Bot)
+		}
+		if !c.HideVia {
+			m.ViaBotID, m.ViaBot = c.Bot, c.BotName
+		}
+	}
 	if out.Voice != nil {
 		// A voice message, as Telegram returns one: no name, its duration.
 		m.Kind = model.MessageVoice
@@ -209,6 +225,12 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 	}
 	h.Revision++
 	s.histories[chat] = h
-	s.setLast(chat, h.Messages)
+	for i := range s.chats {
+		if s.chats[i].ID == chat {
+			text, entities := model.PreviewText(m.Text, m.Entities)
+			s.chats[i].Last = model.Preview{Text: text, Entities: entities, Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Outgoing: m.Outgoing}
+			s.chats[i].LastTime = m.Date
+		}
+	}
 	return nil
 }

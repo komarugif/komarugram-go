@@ -57,10 +57,14 @@ func (c *messageComposer) keepDraft(chat int64) {
 		return
 	}
 	var draft *model.Draft
-	if text := d.editor.Text(); strings.TrimSpace(text) != "" {
-		draft = &model.Draft{Text: text, Entities: slices.Clone(d.entities)}
-		if d.reply != nil {
-			draft.ReplyTo = d.reply.Key.MessageID
+	text, entities, reply := d.editor.Text(), d.entities, d.reply
+	if before := d.inlineBefore; before != nil {
+		text, entities, reply = before.text, before.entities, before.reply
+	}
+	if strings.TrimSpace(text) != "" {
+		draft = &model.Draft{Text: text, Entities: slices.Clone(entities)}
+		if reply != nil {
+			draft.ReplyTo = reply.Key.MessageID
 		}
 	}
 	store.SaveDraft(chat, draft)

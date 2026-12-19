@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -30,6 +31,8 @@ func sharedFilter(kind model.SharedKind) (tg.MessagesFilterClass, error) {
 		return &tg.InputMessagesFilterURL{}, nil
 	case model.SharedVoice:
 		return &tg.InputMessagesFilterRoundVoice{}, nil
+	case model.SharedRounds:
+		return &tg.InputMessagesFilterRoundVideo{}, nil
 	case model.SharedGIFs:
 		return &tg.InputMessagesFilterGif{}, nil
 	case model.SharedPolls:
@@ -112,7 +115,7 @@ func (s *Store) SharedCounts(ctx context.Context, chat int64) (map[model.SharedK
 			return res.Count, nil
 		})
 		count(model.SharedGifts, func() (int, error) {
-			res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Limit: 1, ExcludeUnsaved: true})
+			res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Limit: 1, ExcludeUnsaved: !s.managesGifts(peer)})
 			if e != nil {
 				return 0, e
 			}
@@ -157,6 +160,30 @@ func searchTotal(res tg.MessagesMessagesClass) int {
 func (s *Store) SharedMedia(ctx context.Context, chat int64, kind model.SharedKind, before model.MessageID, limit int) (model.SharedPage, error) {
 	return s.searchMedia(ctx, chat, kind, before, -1, limit)
 }
+
+func (s *Store) ChatAudio(ctx context.Context, chat int64, kind model.SharedKind, anchor model.MessageID, dir, limit int) (model.SharedPage, error) {
+	if kind != model.SharedVoice && kind != model.SharedMusic {
+		return model.SharedPage{}, errors.New("unknown audio section")
+	}
+	page, err := s.searchMedia(ctx, chat, kind, anchor, dir, limit)
+	if err == nil || ctx.Err() != nil {
+		return page, err
+	}
+	cache := s.Cache()
+	if cache == nil {
+		return page, err
+	}
+	messages, err := cache.Audio(ctx, chat, kind == model.SharedMusic, int(anchor), dir, limit)
+	page = model.SharedPage{Messages: messages, More: len(messages) >= limit}
+	if len(messages) != 0 {
+		page.Next = messages[0].Key.MessageID
+		if dir > 0 {
+			page.Next = messages[len(messages)-1].Key.MessageID
+		}
+	}
+	return page, err
+}
+
 func (s *Store) searchMedia(ctx context.Context, chat int64, kind model.SharedKind, anchor model.MessageID, dir, limit int) (model.SharedPage, error) {
 	filter, err := sharedFilter(kind)
 	if err != nil {
@@ -192,12 +219,26 @@ func (s *Store) searchMedia(ctx context.Context, chat int64, kind model.SharedKi
 	// Advance using raw IDs: unsupported or concurrently deleted messages must not stall paging.
 	for _, m := range raw {
 		id := model.MessageID(m.GetID())
-		if id > 0 && (page.Next == 0 || id < page.Next) {
+		if id > 0 && (page.Next == 0 || dir < 0 && id < page.Next || dir > 0 && id > page.Next) {
 			page.Next = id
 		}
 	}
-	page.More = len(raw) >= limit && page.Next != 0 && (anchor == 0 || page.Next < anchor || dir > 0)
-	page.Messages, err = s.ingest(ctx, raw, false, generation)
+	page.More = len(raw) >= limit && page.Next != 0 && (anchor == 0 || dir < 0 && page.Next < anchor || dir > 0 && page.Next > anchor)
+	if kind == model.SharedRounds || kind == model.SharedVoice || kind == model.SharedMusic {
+		// Keep the file references but leave isolated search results
+		// out of the contiguous history.
+		s.history.apply.Lock()
+		defer s.history.apply.Unlock()
+		page.Messages, err = s.convert(ctx, raw, false, generation)
+		if kind == model.SharedRounds {
+			page.Messages = slices.DeleteFunc(page.Messages, func(m model.Message) bool {
+				return m.Kind != model.MessageRound || m.Media == nil || m.Deleted || m.StoryOf != nil || m.Key.ChatID != chat ||
+					anchor != 0 && (dir < 0 && m.Key.MessageID >= anchor || dir > 0 && m.Key.MessageID <= anchor)
+			})
+		}
+	} else {
+		page.Messages, err = s.ingest(ctx, raw, false, generation)
+	}
 	sort.Slice(page.Messages, func(i, j int) bool { return page.Messages[i].Key.MessageID > page.Messages[j].Key.MessageID })
 	return page, err
 }
