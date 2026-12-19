@@ -25,6 +25,9 @@ type Store struct {
 	newsRead        model.NewsPosition
 	newsHeld        map[uint64]model.Message
 	newsHeldNext    uint64
+	newsSettings    model.NewsSettings
+	newsHidden      []model.Chat
+	newsHiddenSet   bool
 	folderTags      bool
 	dismissedFolder map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as

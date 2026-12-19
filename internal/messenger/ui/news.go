@@ -110,6 +110,14 @@ type newsPage struct {
 	due                                                       time.Time
 	results                                                   newsList
 	interests                                                 newsInterestDialog
+	// sources and hidden are the settings Telegram keeps for the feed:
+	// the Added feed's sources and the channels hidden from For You.
+	sources        newsSources
+	hidden         newsHiddenDialog
+	settingsAnswer chan newsSettingsAnswer
+	// tabPicked says the user switched tabs since News opened: Telegram's
+	// word of the tab no longer moves it.
+	tabPicked bool
 }
 
 func (a *App) newsAvailable() bool {
@@ -250,6 +258,7 @@ func (p *newsPage) hydrate(a *App) {
 		return
 	}
 	p.hydrated = true
+	p.restoreTab(a)
 	store, ok := a.store.(model.NewsSnapshots)
 	if !ok {
 		return
@@ -341,7 +350,7 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	p.finishRating(a)
 	p.releaseFoldedNews(gtx, a)
 	a.history.updateForward(a.catalog())
-	if p.settings.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
+	if p.settings.Shown() || p.hidden.modal.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
 		return
 	}
 	if p.actionPost != nil {
@@ -386,8 +395,9 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 			p.menuOpen = true
 			return
 		}
-		idx, _ := p.tabs.Clicked(gtx, int(p.tab), 2)
-		p.tab = model.NewsTab(idx)
+		if idx, ok := p.tabs.Clicked(gtx, int(p.tab), 2); ok {
+			p.pickTab(a, model.NewsTab(idx))
+		}
 	}
 	v := p.currentList()
 	v.poll(p.tab)

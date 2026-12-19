@@ -1460,6 +1460,7 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	a.news.interests.poll(a)
+	a.news.pollSettings(a)
 	if a.section.kind == sectionNews {
 		if a.newsAvailable() {
 			a.news.update(gtx, a)

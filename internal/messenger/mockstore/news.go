@@ -69,6 +69,14 @@ func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPositio
 		if i < 0 {
 			continue
 		}
+		// For You leaves the hidden channels out; Added, the archived ones
+		// when its sources say so.
+		if tab == model.NewsForYou && s.newsChannelHidden(id) {
+			continue
+		}
+		if settings, _ := s.NewsSettings(); tab == model.NewsAdded && settings.ExcludeArchive && channels[i].Archived {
+			continue
+		}
 		h := s.History(id)
 		for j := len(h.Messages) - 1; j >= 0; j-- {
 			m := h.Messages[j]
@@ -164,14 +172,22 @@ func (s *Store) HoldNewsDislike(m model.Message) uint64 {
 	return s.newsHeldNext
 }
 
+// ReleaseNewsDislike tells the held answer: the post's channel is hidden
+// from For You, as feed.setChannelHidden hides it.
 func (s *Store) ReleaseNewsDislike(id uint64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	m, ok := s.newsHeld[id]
 	delete(s.newsHeld, id)
+	s.mu.Unlock()
+	if ok {
+		_ = s.SetNewsChannelHidden(context.Background(), m.Key.ChatID, true)
+	}
 }
 
 func (s *Store) DropNewsDislike(id uint64) {
-	s.ReleaseNewsDislike(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.newsHeld, id)
 }
 
 // ReportNewsEvent takes the demo's feed events: Telegram would be told in

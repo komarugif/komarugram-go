@@ -2,7 +2,10 @@
 
 package model
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 type NewsTab int
 
@@ -138,4 +141,56 @@ type NewsSnapshot struct {
 type NewsSnapshots interface {
 	NewsSnapshot(tab NewsTab) NewsSnapshot
 	SaveNewsSnapshot(tab NewsTab, snapshot NewsSnapshot)
+}
+
+// NewsSettings are the feed's settings Telegram keeps for the account
+// (FeedSettings, layer 237): the tab News opens on, the sources of the
+// Added feed and For You's translation. The client keeps the last answer
+// and shows it until the next one.
+type NewsSettings struct {
+	// OpenAdded opens News on the Added tab rather than For You.
+	OpenAdded bool
+	// ExcludeArchive leaves the archived channels out of Added.
+	ExcludeArchive bool
+	// Folders are the chat folders Added reads its channels from; none:
+	// every channel. A channel added to News alone always stays.
+	Folders []int64
+	// ExpandedView is the other clients' choice of expanded posts;
+	// KomaruGram's are always expanded, and it only keeps the value.
+	ExpandedView bool
+	// TranslateTo is For You's target language, empty while it is off;
+	// DoNotTranslate the languages it never translates.
+	TranslateTo    string
+	DoNotTranslate []string
+}
+
+// NewsHiddenChannels is a page of the channels Not interested hid from
+// For You, the newest first. Count is all of them, not the page's or the
+// search's; Next is the offset of the page after it, empty at the end.
+type NewsHiddenChannels struct {
+	Count    int
+	Channels []Chat
+	Next     string
+}
+
+// ErrHiddenChannelsLimit is Telegram's refusal to hide one more channel
+// from For You: the hidden list is full.
+var ErrHiddenChannelsLimit = errors.New("hidden channels limit reached")
+
+// NewsSettingsSource keeps the feed's settings on Telegram. NewsSettings
+// is the kept copy, ok once Telegram has told it; LoadNewsSettings asks
+// again. The setters answer the settings Telegram keeps after them.
+type NewsSettingsSource interface {
+	NewsSettings() (settings NewsSettings, ok bool)
+	LoadNewsSettings(context.Context) (NewsSettings, error)
+	// SetNewsTab keeps the tab the user picked, off the frame: the copy
+	// at once, Telegram after it.
+	SetNewsTab(NewsTab)
+	SetNewsSources(ctx context.Context, excludeArchive bool, folders []int64) (NewsSettings, error)
+	// HiddenNewsChannels pages the hidden channels from offset ("" for
+	// the first page), those whose title or username match query when
+	// it is not empty.
+	HiddenNewsChannels(ctx context.Context, query, offset string, limit int) (NewsHiddenChannels, error)
+	// SetNewsChannelHidden hides a channel from For You or brings it back.
+	SetNewsChannelHidden(ctx context.Context, channel int64, hidden bool) error
 }

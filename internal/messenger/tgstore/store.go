@@ -109,6 +109,7 @@ type Store struct {
 	newsAccess    string
 	newsRead      newsReadState
 	newsHeld      newsHeld
+	newsSettings  newsSettingsState
 	newsEvents    newsEvents
 	wallet        model.WalletConfig
 	folders       []model.Folder

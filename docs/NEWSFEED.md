@@ -82,14 +82,45 @@ fields. What the layer offers is adopted in stages:
    `HIDDEN_CHANNELS_LIMIT` included, is only logged: Android's toast for
    the limit waits for the list of stage 4, where a slot can be freed.
    The posts of that channel already loaded stay until the next refresh.
-3. **Server settings.** Restore the tab from `open_added` and save it with
-   `feed.setSelectedTab`; Added's sources (`filter_ids`,
-   `exclude_archive`) in the feed's settings; `updateForYouSettings` and
-   the `settings` of every Added answer keep the cached copy fresh.
-   Whether to sync `expanded_view` with the posts KomaruGram always shows
-   expanded is still open.
-4. **Hidden channels.** A list in the feed's settings, with search, that
-   brings a channel back with `feed.setChannelHidden(false)`.
+3. **Server settings.** Done, `expanded_view` aside. The store keeps
+   Telegram's `FeedSettings` beside the account's history cache
+   (`news/settings`) and replaces it with every answer that carries them:
+   `feed.getSettings` as News opens, the `settings` of every Added page,
+   the setters and `updateForYouSettings`. News opens on the kept tab and
+   moves to Telegram's answer unless the user picked a tab meanwhile; a
+   tab the user picks goes with `feed.setSelectedTab`. The feed's settings
+   show Added's sources: the archived channels' switch and, as Android
+   offers them, the user's folders of picked chats (no chat kinds, not
+   leaving out the read or the muted) that hold a channel, as chips after
+   an All channels chip, no folder kept. Android ticks every folder for
+   every channel and keeps the last one ticked, so that with one folder
+   nothing can be chosen, and the folders picked never limit Added to
+   them: here a folder picked leaves All channels, and the last one
+   unpicked comes back to it. The caption says that the channels added
+   to News without joining show whatever the folders: Telegram keeps them
+   in Added, as Android does (`in_news`), and no folder can hold them.
+   They go as the settings close, in a `feed.getFeed` of one
+   post with `settings: FeedSourcesSettings` — the layer has no setter of
+   its own for them, and Android saves them so — and Added loads again.
+   `expanded_view` is kept but not used: KomaruGram's posts are always
+   expanded, and whether to sync it is still open.
+4. **Hidden channels.** Done. The feed's settings show how many channels
+   are hidden (`feed.getHiddenChannels` of one), only while some are, and
+   open them in the chat picker the forwards and the folders use
+   (`chatPickerList`): the whole list, loaded page after page as it opens
+   so the picker's search finds in all of it, every channel checked;
+   Done brings back the unchecked with `feed.setChannelHidden(false)`.
+   The store tells `HIDDEN_CHANNELS_LIMIT` apart
+   (`model.ErrHiddenChannelsLimit`), but nothing shows it yet: a hide
+   goes from a held dislike, off the frame.
+
+   **Channels added without joining** have no list. Neither Telegram
+   Desktop nor Android shows one, the layer has no method for it, and
+   `messages.getDialogs` does not send them: a reading of a whole dialog
+   list (844 dialogs, 291 broadcast channels) found none with `left` or
+   `in_news`. A list gathered from what this client joins and leaves, or
+   from the channels of posts Added loaded, would look whole and never
+   be, so there is none.
 5. **Translation.** `feed.translatePosts` for a post, then For You's
    automatic translation; detecting a post's language needs a dependency
    the maintainer chooses.

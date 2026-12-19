@@ -66,6 +66,10 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 		if err != nil {
 			return batch, err
 		}
+		// Every answer carries the feed's settings, kept or changed.
+		if settings, ok := feedMessagesSettings(response); ok {
+			s.applyNewsSettings(settings)
+		}
 		page, ok := response.(*tg.FeedFeedMessages)
 		if !ok {
 			return batch, nil
@@ -377,13 +381,7 @@ func (s *Store) ReleaseNewsDislike(id uint64) {
 		if peer.Kind != "channel" {
 			return err
 		}
-		hidden, hideErr := api.FeedSetChannelHidden(ctx, &tg.FeedSetChannelHiddenRequest{
-			Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash},
-			Hidden:  true,
-		})
-		if hideErr == nil && !hidden {
-			hideErr = errors.New("Telegram declined to hide the channel")
-		}
+		hideErr := s.setChannelHidden(ctx, api, peer, true)
 		if hideErr != nil {
 			log.Printf("tgstore: news hide channel: %v", hideErr)
 		}
