@@ -370,10 +370,25 @@ messages (keep edits, table `edits`) cannot be downloaded again. They are
 - Media whose origin is not known yet (old rows before the backfill)
   are treated as protected by automatic removal until known.
 
-**Today this does not hold:** the fixed budget evicts by last use alone,
-so the media of a deleted message kept in the history can already be
-evicted and lost. Phase 1 must mark protected media before anything else
-relies on eviction.
+**Eviction respects this** since 2026-12-20 (`historycache/refs.go`):
+the budgets of the table and of the files skip protected media and stay
+over the limit by their size; nothing is evicted until the references of
+an old cache are backfilled.
+
+**Switching the database's protection does not.** Enabling or disabling
+protection drops every media file of the account, protected ones too:
+`Cache.Protect` and `Cache.Unprotect` call `dropFilesLocked` (the files'
+key is derived from the protection, `security.Manager.DeriveKey`, and
+goes with it), and `ProtectFile`, for an account with no live store,
+removes the media directory. The small media in the database survive,
+copied with it; the files of a deleted message's video or document are
+lost for good. To mend before this rule is relied on: re-seal the
+protected files under the new key while the old one is still at hand
+(they are few: read each chunk with the old key, write it with the new,
+then swap the directories), or at least those, and drop only the
+ordinary ones, which download again. A switch interrupted halfway must
+leave either set of files whole. Tests: a kept deleted message's file
+survives both switches, in both directions, and a restart halfway.
 
 - A plan first, revalidated when run: media, account, eligibility,
   references, leases. Files open (`refs`), playback, the viewer, pending
@@ -554,7 +569,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | Phase | Work | Done when |
 |---|---|---|
 | 0. Inventory and measurements | Done; the media store built the files, last use on reads and compaction | — |
-| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts | Offline totals by category and chat reconcile with synthetic fixtures; Unknown and shared media stay visible; upgrade survives a restart halfway |
+| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts (see "Phase 1: where it stands") | Offline totals by category and chat reconcile with synthetic fixtures; Unknown and shared media stay visible; upgrade survives a restart halfway |
 | 2. Read-only Storage Usage | Data and Storage section, device bars, chart, categories, Chats tab, a chat's breakdown; demo store and renders | Questions 1–3 answered; no clearing shown before phase 3 |
 | 3. Clearing | One engine: plans, leases, late writes, invalidation, compaction; clearing by category, by chats and in a chat | Selected media cleared locally; shared media kept when only one chat is cleared; history stays readable; the reported space matches the disk |
 | 4. Media explorer | Media/Files/Music tabs, local previews, paging, multi-selection, single-file cleanup | Large caches stay responsive; browsing downloads nothing; selections do not double-count |
@@ -563,6 +578,66 @@ Storage; 8–9 are the full disk and clearing messages.
 | 7. Automatic downloads | Gates for preview/full download and prefetch by kind, size and peer type; manual override | A denied automatic request never starts; an explicit one still fetches |
 | 8. Full disk | "When the disk is full": the error told apart, messages shown from memory, spans and update state not advanced past what was not written, ordinary media freed, the user told, compaction gated on free space. Independent of the others; can come first | On a file system filled on purpose, new messages and history pages still show, nothing protected is lost, and after space is freed the cache catches up without holes |
 | 9. Clearing messages | "Clearing messages": the action, spans cut, protected messages kept, the scenario above | The scenario's tests pass offline and online, in both protection modes |
+
+### Phase 1: where it stands
+
+Done (2026-12-20, `9447a80`):
+
+- `model.MediaKind` and `model.StorageCategory`, with the categories
+  agreed; `model.MediaObject`, the object a key belongs to (`photo/5`,
+  `document/7`, `avatar/1/2`, `emoji/9`); `Message.EachMedia`, every
+  medium of a message, link previews, gifts and instant views included.
+- `media_refs` in the history database: which message references which
+  object, its kind, and whether it is protected; kept by `SaveMessages`,
+  `Delete`, `MarkDeleted`, `Reconcile` and the edits kept. Columns
+  `object` and `kind` on `media` and `media_files`.
+- Protected media out of both evictions, the budgets soft for them.
+- The backfill of old caches, in batches, before which nothing is
+  evicted.
+
+Left, in this order:
+
+1. **Kinds from the writers.** `media.kind` and `media_files.kind` hold
+   only what a key tells (avatars, custom emoji). The media that no
+   message references (stickers and GIFs of the pickers, inline results,
+   wallpapers, gift patterns, sticker set thumbnails) need their kind from
+   whoever writes them: `tgstore`'s `MediaProgress` and `MediaStream` know
+   the `model.Message` they serve, and `collections.go`, `inline.go`,
+   `history.go` (inline previews), `webm_first.go` and
+   `outgoing_messages.go` write previews. A `SaveMedia` and `MediaFile`
+   that take the kind, or the message, and the index of files keeping it
+   in memory beside its entry.
+2. **Stories.** A story's medium is told by `StoryOf` only on messages
+   that carry one; stories opened from a profile or the list of stories
+   are not messages here: their writes must say so.
+3. **References of media not in history.** Search results and lookups
+   are not saved as history (the rule of `AGENTS.md`), so their media
+   have no reference; the plan wants one recorded without the message.
+   Decide whether a reference of a message not in the history is kept,
+   and how it goes when the medium is evicted.
+4. **The snapshot.** `model.StorageSnapshot` and a query in
+   `historycache`: payload by category (the table's `length(data)` and
+   the files' chunks present, which the index keeps in memory), by chat
+   (each object once in a chat, the union across chats), protected
+   bytes, Unknown, the database's size, its free pages, the size of
+   messages and the search index apart. Without reading a BLOB; measured
+   on a synthetic cache of 100,000 media rows and 10,000 chats.
+5. **Volumes.** The capacity and free space of the volume of a path:
+   `statfs` on Linux, macOS and the BSDs, `GetDiskFreeSpaceEx` on
+   Windows (`golang.org/x/sys`), unknown elsewhere (Haiku, until checked);
+   the volumes of the configuration and the cache told apart; allocated
+   size of the files where the system gives it.
+6. **The service.** A process-level storage service, wired in
+   `cmd/messenger/account_host.go`: the snapshots of all accounts, the
+   shared roots of the inventory (emoji packs, WASM modules, Mini App
+   profiles, crash reports), counted once; accounts not running read
+   without starting Telegram; locked ones with file sizes only;
+   snapshots stamped with a generation; nothing scanned in a frame.
+7. **The mock store's side,** for the demo and the renders of phase 2.
+
+Not in phase 1, but found on the way: the protection switch dropping
+protected files ("Protected media" above), to mend before phase 3 relies
+on protection.
 
 Phase 6: look at what transport hooks the current gotd offers before
 choosing; include main, media and CDN connections and direct HTTP
