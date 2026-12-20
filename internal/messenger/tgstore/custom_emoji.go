@@ -37,6 +37,11 @@ type emojiAnswer struct {
 	err error
 }
 
+// emojiAfter starts the wait of a batch: time.AfterFunc, or a test's own,
+// which flushes it when every request it waits for has come, however
+// slowly the machine starts them.
+var emojiAfter = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+
 // emojiBatch gathers the custom emoji asked for until they are asked of
 // Telegram.
 type emojiBatch struct {
@@ -63,7 +68,7 @@ func (s *Store) askEmoji(ctx context.Context, id int64) (model.Message, error) {
 	b.waiting[id] = append(b.waiting[id], answer)
 	if !b.pending {
 		b.pending = true
-		time.AfterFunc(emojiBatchWait, s.flushEmoji)
+		emojiAfter(emojiBatchWait, s.flushEmoji)
 	}
 	b.mu.Unlock()
 	select {
