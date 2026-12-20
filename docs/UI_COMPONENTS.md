@@ -1173,7 +1173,8 @@ size-stability fixes remain in place.
   the compressed module were checked live by the maintainer on 2026-10-13.
   Every FFmpeg the client runs, voice messages' and the `ffprobe` beside it
   for videos sent as media included, is `video.ResolveFFmpeg` of the path in
-  the settings, else PATH. Without one, the microphone (`composer_voice.go`)
+  the settings, then PATH, then on macOS the Homebrew directories
+  `/opt/homebrew/bin` and `/usr/local/bin`. Without one, the microphone (`composer_voice.go`)
   opens the system's file chooser for Opus in OGG, MP3 or M4A
   (`voice.FileExtensions`) and sends the file as a voice message, its
   duration read from its headers (`voice.FileDuration`), without a waveform;

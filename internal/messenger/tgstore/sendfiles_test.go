@@ -712,7 +712,7 @@ func TestSendingVideoShowsItsPicture(t *testing.T) {
 // Sending as a file asks nothing of FFmpeg: without one, or with a video it
 // cannot read, the file goes without a thumbnail.
 func TestSendVideoFileWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	s, server := filesStore(t)
 	path := filepath.Join(t.TempDir(), "clip.mp4")
 	if err := os.WriteFile(path, []byte("not a video"), 0o600); err != nil {

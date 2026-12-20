@@ -40,7 +40,7 @@ func TestCustomFFmpegPlayer(t *testing.T) {
 	if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=16x16:d=0.2", "-c:v", "mpeg4", media).CombinedOutput(); err != nil {
 		t.Fatalf("fixture: %v %s", err, out)
 	}
-	t.Setenv("PATH", dir)
+	testenv.WithoutIntegrations(t)
 	if ResolveFFmpeg("") != "" {
 		t.Fatal("unexpected system FFmpeg")
 	}

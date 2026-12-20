@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"komarugram/internal/ffmpegtest"
+	"komarugram/internal/testenv"
 	"komarugram/pkg/video"
 )
 
@@ -39,7 +40,7 @@ func realWebM(t *testing.T, ffmpeg string) string {
 
 // Without FFmpeg nothing is offered: a WebM goes as it is.
 func TestBoxOffersNoConversionWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	h := newMenuHarness(t, nil)
 	c := h.page.composer
 	paths := boxPaths(t, "webm")

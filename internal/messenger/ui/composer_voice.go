@@ -34,7 +34,7 @@ type voiceRecorder interface {
 }
 
 // voiceTools record the microphone and encode what it recorded, with the
-// FFmpeg the user set or else the one on PATH; without one, they choose an
+// FFmpeg the user set or one found on the system; without one, they choose an
 // audio file to send instead. Tests replace them.
 type voiceTools struct {
 	// record fails with voice.ErrNoFFmpeg when there is no FFmpeg.
@@ -100,7 +100,7 @@ func (c *messageComposer) canRecord(d *messageDraft) bool {
 	return c.permissions(c.chat).Allows(model.SendVoice) && c.voice.record != nil && c.source != nil && c.recording == nil && !d.sending && d.pending == nil && d.editor.Text() == ""
 }
 
-// ffmpegPath is the FFmpeg the user set, or "" for the one on PATH.
+// ffmpegPath is the FFmpeg the user set, or "" for automatic discovery.
 func (c *messageComposer) ffmpegPath() string {
 	if c.ffmpeg == nil {
 		return ""

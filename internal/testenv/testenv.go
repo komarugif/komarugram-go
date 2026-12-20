@@ -5,7 +5,20 @@
 // a browser, FFmpeg, a player (AGENTS.md, "Tests").
 package testenv
 
-import "testing"
+import (
+	"testing"
+
+	"komarugram/pkg/program"
+)
+
+// WithoutIntegrations disables system program discovery, including searches
+// outside PATH. Explicitly configured executables still work.
+func WithoutIntegrations(t testing.TB) {
+	t.Helper()
+	searching := program.Searching()
+	program.SetSearching(false)
+	t.Cleanup(func() { program.SetSearching(searching) })
+}
 
 // Integration skips the test, which does what, when go test runs with
 // -short.
