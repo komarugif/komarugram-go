@@ -1905,6 +1905,11 @@ type settingsItem struct {
 	label string
 	// name is the row's title, which names it when label is not set.
 	name string
+	// trailing, when set, is drawn at the end of the row, a square of
+	// trailingPx inside its plate, after the chevron: a control of its
+	// own, such as a check mark, which takes the clicks over it.
+	trailing   layout.Widget
+	trailingPx int
 }
 
 func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, subtitle string) layout.Dimensions {
@@ -1944,21 +1949,27 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 	if style.button == "" {
 		style.button = it.name
 	}
-	return it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		pad := gtx.Dp(14)
+	pad := gtx.Dp(14)
+	// The trailing control sits inside the plate, its end where the
+	// chevron's would be; the chevron moves before it.
+	end := 0
+	if it.trailing != nil {
+		end = it.trailingPx + gtx.Dp(4)
+	}
+	dims := it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		iconPx := gtx.Dp(24)
 		offset(gtx, image.Pt(pad, (size.Y-leadingPx)/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(leadingPx, leadingPx))
 			return leading(gtx)
 		})
-		offset(gtx, image.Pt(size.X-pad-iconPx, (size.Y-iconPx)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(size.X-pad-iconPx-end, (size.Y-iconPx)/2), func(gtx layout.Context) layout.Dimensions {
 			return exact(gtx, image.Pt(iconPx, iconPx), func(gtx layout.Context) layout.Dimensions {
 				return iconChevron(gtx, sc.SurfaceVariant.OnColor)
 			})
 		})
 		textX := pad + leadingPx + gtx.Dp(16)
 		textGtx := gtx
-		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-2*pad-iconPx, 0), size.Y)}
+		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-2*pad-iconPx-end, 0), size.Y)}
 		macro := op.Record(gtx.Ops)
 		titleDims := title(textGtx)
 		titleCall := macro.Stop()
@@ -1976,6 +1987,15 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 		})
 		return layout.Dimensions{Size: size}
 	})
+	// Drawn after the row's own clickable, so that it takes the clicks
+	// over it.
+	if it.trailing != nil {
+		offset(gtx, image.Pt(size.X-pad/2-it.trailingPx, (size.Y-it.trailingPx)/2), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(it.trailingPx, it.trailingPx))
+			return it.trailing(gtx)
+		})
+	}
+	return dims
 }
 
 // premiumText is the subtitle of the Premium section.

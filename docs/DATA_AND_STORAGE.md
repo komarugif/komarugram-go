@@ -626,7 +626,13 @@ never a thumbnail request. Leaving the section cancels its scan.
 
 Run `go test ./internal/messenger/historycache -run TestStorage -bench
 BenchmarkStorage -benchmem` for fixtures and the 100,000-row, 10,000-chat
-measurement. For the visual suite use `go run ./cmd/render-all -only
+measurement. On the Linux machine of 2026-12-20 (i5-12500H), a scan of a
+live cache took 0.23 s and allocated 37 MB with each object in one chat
+(`BenchmarkStorage`), and 1.0 s and 65 MB with each in four chats and one
+in all 10,000 (`BenchmarkStorageShared`, 400,000 references): the time
+follows the number of references, and one object shared by every chat
+costs no more than its references. A scan runs off the frame and is
+cancelled with the page; nothing in it was measured on Windows. For the visual suite use `go run ./cmd/render-all -only
 'settings-(data|storage)|storage-usage'`. Its variable is `USAGE_PNG_DIR`.
 
 Not in phase 1, but found on the way: the protection switch dropping

@@ -13,12 +13,15 @@ import (
 	"strings"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
+	"gio-mw/widget/search"
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
@@ -51,11 +54,15 @@ type usageView struct {
 	selected      map[string]map[int64]bool
 	selectedBytes int64
 	detail        *model.ChatStorage
-	filter        *textField
-	query         string
-	limit         int
-	hover         int
-	diameter      int
+	filter        *search.Search
+	// turn turns the arrow of Other as it opens; unfold is the height of
+	// the categories under it.
+	turn     wdk.FloatTween
+	unfold   heightTransition
+	query    string
+	limit    int
+	hover    int
+	diameter int
 }
 
 func (u *usageView) leave() {
@@ -107,7 +114,8 @@ func (u *usageView) rebuild() {
 	u.chats = nil
 	u.selected = map[string]map[int64]bool{}
 	u.selectedBytes = 0
-	u.filter = newTextField(0, "")
+	u.filter = search.Bar()
+	u.filter.LeadingIcon.Icon = iconSearch
 	u.query = ""
 	u.limit = 20
 	if u.snap != nil {
@@ -239,7 +247,11 @@ func (p *settingsPage) updateUsage(gtx layout.Context) {
 		return
 	}
 	u.filter.Submitted(gtx)
-	q := strings.ToLower(strings.TrimSpace(u.filter.Text()))
+	if u.filter.TrailingIcon.Clickable.Clicked(gtx) {
+		u.filter.ClearText()
+		u.filter.Focus(gtx)
+	}
+	q := strings.ToLower(strings.TrimSpace(u.filter.GetText()))
 	if p.isPrivate() {
 		q = ""
 	}
@@ -297,6 +309,7 @@ func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dime
 	size := image.Pt(d, d)
 	defer clip.Ellipse{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &u.diameter)
+	semantic.DescriptionOp(l.T("usage.chart")).Add(gtx.Ops)
 	start := -math.Pi / 2
 	var picked int64
 	for _, k := range u.categories {
@@ -369,28 +382,78 @@ func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dime
 func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model.StorageCategory) layout.Dimensions {
 	t := u.summary()
 	a := t.Categories[k]
-	sc := scheme(gtx)
 	title := l.T(usageKeys[k])
 	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, a.Bytes), 100*float64(a.Bytes)/float64(t.Bytes))
+	style := surfaceStyle{button: title + ", " + value, role: semantic.CheckBox, checkable: true, selected: u.picked[k]}
+	return u.legendRow(gtx, &u.rows[k], style, func(gtx layout.Context) layout.Dimensions {
+		d := gtx.Dp(12)
+		paint.FillShape(gtx.Ops, usageColors[k], clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+		return layout.Dimensions{Size: image.Pt(d, d)}
+	}, title, value, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), u.picked[k]) })
+	})
+}
+
+// otherRow is the head of the categories folded under Other, as the
+// collapsible blocks of a message are (article_blocks.go): its arrow turns
+// from down to up as they open.
+func (u *usageView) otherRow(gtx layout.Context, l localization.Catalog, n int64) layout.Dimensions {
+	t := u.summary()
+	title := l.T("usage.other")
+	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, n), 100*float64(n)/float64(t.Bytes))
+	key := "text.expand_quote"
+	target := float32(0)
+	if u.expanded {
+		key, target = "text.collapse_quote", 1
+	}
+	u.turn.Duration, u.turn.Easing = heightDuration, &token.EasingStandard
+	turn := u.turn.AnimateFor(gtx, wdk.AnimationHeight, target)
+	sc := scheme(gtx)
+	style := surfaceStyle{button: title + ", " + value + ", " + l.T(key)}
+	return u.legendRow(gtx, &u.other.surface, style, nil, title, value, func(gtx layout.Context) layout.Dimensions {
+		icon := gtx.Dp(24)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			center := f32.Pt(float32(icon)/2, float32(icon)/2)
+			defer op.Affine(f32.AffineId().Rotate(center, turn*math.Pi)).Push(gtx.Ops).Pop()
+			return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions { return iconExpandMore(gtx, sc.SurfaceVariant.OnColor) })
+		})
+	})
+}
+
+// legendRow is a row of the legend: its mark, its name over its size,
+// and what ends it, centred in a plate of 52 dp that takes the clicks.
+func (u *usageView) legendRow(gtx layout.Context, s *surface, style surfaceStyle, mark layout.Widget, title, value string, end layout.Widget) layout.Dimensions {
+	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(52))
-	return u.rows[k].Layout(gtx, size, surfaceStyle{button: title + ", " + value, role: semantic.CheckBox, checkable: true, selected: u.picked[k], radius: gtx.Dp(12), content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
+	style.radius, style.content = gtx.Dp(12), sc.Surface.OnColor
+	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(size)
 		return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					d := gtx.Dp(12)
-					paint.FillShape(gtx.Ops, usageColors[k], clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
-					return layout.Dimensions{Size: image.Pt(gtx.Dp(26), d)}
-				}),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
-						}))
-				}),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), u.picked[k]) }))
+			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				// A Flex hands its minimum height down: the text would
+				// take the whole plate, at its top.
+				gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						w := gtx.Dp(26)
+						if mark != nil {
+							mark(gtx)
+						}
+						return layout.Dimensions{Size: image.Pt(w, gtx.Dp(12))}
+					}),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return label(gtx, value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+							}))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return exact(gtx, image.Pt(gtx.Dp(24), gtx.Dp(24)), end)
+					}))
+			})
 		})
 	})
 }
@@ -400,26 +463,41 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	sc := scheme(gtx)
 	size := func(n int64) string { return usageSize(l, n) }
 	private := p.isPrivate()
-	var rows []layout.FlexChild
+	// The page is two cards: what the storage holds, and its chats.
+	var rows, chatRows []layout.FlexChild
 	add := func(w layout.Widget) { rows = append(rows, layout.Rigid(w)) }
-	note := func(s string) {
-		add(func(gtx layout.Context) layout.Dimensions {
+	noteWidget := func(s string) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return label(gtx, s, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 			})
-		})
+		}
 	}
-	heading := func(s string) {
-		add(func(gtx layout.Context) layout.Dimensions {
+	note := func(s string) { add(noteWidget(s)) }
+	headingWidget := func(s string) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 10, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return label(gtx, s, token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
 			})
-		})
+		}
+	}
+	heading := func(s string) { add(headingWidget(s)) }
+	cardOf := func(children []layout.FlexChild) layout.Widget {
+		return func(gtx layout.Context) layout.Dimensions {
+			return card(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+			}, 8)
+		}
 	}
 	body := func(gtx layout.Context) layout.Dimensions {
-		return card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-		}, 8)
+		if len(chatRows) == 0 {
+			return cardOf(rows)(gtx)
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Bottom: 12}.Layout(gtx, cardOf(rows))
+			}),
+			layout.Rigid(cardOf(chatRows)))
 	}
 	if p.section == settingsData {
 		text := l.T("usage.loading")
@@ -455,6 +533,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	names := map[string]string{}
 	var known int
 	var database, messages, index, reusable int64
+	// What could not be read is told in a plate of its own under the tabs,
+	// a line an account.
+	var problems []string
 	for accountIndex, a := range snap.Accounts {
 		name := a.Name
 		if private || name == "" {
@@ -469,7 +550,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 			if a.Locked {
 				why = l.T("usage.locked")
 			}
-			note(name + " · " + why + " · " + size(a.Footprint))
+			problems = append(problems, name+" · "+why+" · "+size(a.Footprint))
 			continue
 		}
 		known++
@@ -477,6 +558,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		messages += a.Messages
 		index += a.Search
 		reusable += a.Reusable
+	}
+	if snap.Partial && len(problems) == 0 {
+		problems = append(problems, l.T("usage.failure"))
 	}
 	title := func(c model.ChatStorage) string {
 		if private {
@@ -495,8 +579,22 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 				})
 			})
 		}
-		if snap.Partial {
-			note(l.T("usage.failure"))
+		if len(problems) > 0 {
+			add(func(gtx layout.Context) layout.Dimensions {
+				return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return cardIn(gtx, sc.Surface.OnColor.SetOpacity(.06), func(gtx layout.Context) layout.Dimensions {
+						lines := make([]layout.FlexChild, len(problems))
+						for i, s := range problems {
+							lines[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return layout.Inset{Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return label(gtx, s, token.TypestyleBodySmall, sc.Surface.OnColor, 0)
+								})
+							})
+						}
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
+					}, 10)
+				})
+			})
 		}
 		for i, v := range snap.Volumes {
 			name := l.T("usage.device")
@@ -540,7 +638,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	}
 	t := u.summary()
 	if known == 0 {
-		if !snap.Partial && (len(snap.Accounts) == 0 || u.scope == 0 && names[u.current] == "") {
+		if len(problems) == 0 && (len(snap.Accounts) == 0 || u.scope == 0 && names[u.current] == "") {
 			note(l.T("usage.failure"))
 		}
 	} else if t.Bytes == 0 {
@@ -551,23 +649,43 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.ring(gtx, l) })
 		})
 		rows = append(rows, vspace(12))
+		const shown = 4
 		for j, k := range u.categories {
-			if j == 4 && !u.expanded {
+			if j == shown && len(u.categories) > shown+1 {
 				break
 			}
 			add(func(gtx layout.Context) layout.Dimensions { return u.category(gtx, l, k) })
 		}
-		if len(u.categories) > 4 {
+		// Past five, the four largest stay and the rest fold under Other,
+		// as Android's.
+		if len(u.categories) > shown+1 {
 			var n int64
-			for _, k := range u.categories[4:] {
+			for _, k := range u.categories[shown:] {
 				n += t.Categories[k].Bytes
 			}
+			add(func(gtx layout.Context) layout.Dimensions { return u.otherRow(gtx, l, n) })
+			folded := u.categories[shown:]
 			add(func(gtx layout.Context) layout.Dimensions {
-				text := l.T("usage.other")
-				if u.expanded {
-					text = l.T("usage.less")
+				macro := op.Record(gtx.Ops)
+				inner := gtx
+				inner.Constraints.Min.Y = 0
+				children := make([]layout.FlexChild, len(folded))
+				for i, k := range folded {
+					children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.category(gtx, l, k) })
 				}
-				return u.other.Layout(gtx, iconFolder, text, size(n))
+				dims := layout.Flex{Axis: layout.Vertical}.Layout(inner, children...)
+				call := macro.Stop()
+				target := 0
+				if u.expanded {
+					target = dims.Size.Y
+				}
+				h := min(u.unfold.Value(gtx, target, true), dims.Size.Y)
+				if h > 0 {
+					area := clip.Rect{Max: image.Pt(dims.Size.X, h)}.Push(gtx.Ops)
+					call.Add(gtx.Ops)
+					area.Pop()
+				}
+				return layout.Dimensions{Size: image.Pt(dims.Size.X, h)}
 			})
 		}
 		if t.Protected > 0 {
@@ -577,57 +695,66 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 			note(l.T("usage.overlap") + " " + size(t.Shared))
 		}
 	}
-	if u.detail == nil {
-		if database > 0 {
-			heading(l.T("usage.database") + " · " + size(database))
-			note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
+	if u.detail != nil {
+		return body(gtx)
+	}
+	if database > 0 {
+		heading(l.T("usage.database") + " · " + size(database))
+		note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
+	}
+	add(func(gtx layout.Context) layout.Dimensions {
+		return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
+	})
+	if len(u.chats) == 0 {
+		return body(gtx)
+	}
+	chat := func(w layout.Widget) { chatRows = append(chatRows, layout.Rigid(w)) }
+	chat(headingWidget(l.T("search.chats")))
+	if u.selectedBytes > 0 {
+		chat(noteWidget(l.T("usage.selected") + " · " + size(u.selectedBytes)))
+	}
+	if !private {
+		u.filter.SupportingText = l.T("usage.filter")
+		if u.filter.GetText() != "" {
+			u.filter.TrailingIcon.Icon, u.filter.TrailingIcon.Label = iconClear, l.T("chat.clear")
+		} else {
+			u.filter.TrailingIcon.Icon, u.filter.TrailingIcon.Label = nil, ""
 		}
-		add(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
+		chat(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 4, Bottom: 8, Left: 4, Right: 4}.Layout(gtx, u.filter.Layout)
 		})
-		if len(u.chats) > 0 {
-			heading(l.T("search.chats"))
-			if u.selectedBytes > 0 {
-				note(l.T("usage.selected") + " · " + size(u.selectedBytes))
-			}
-			if !private {
-				add(func(gtx layout.Context) layout.Dimensions {
-					return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.filter.Layout(gtx, l.T("usage.filter"), false) })
-				})
-			}
-			for j, i := range u.visible {
-				if j >= u.limit {
-					add(func(gtx layout.Context) layout.Dimensions {
-						return u.more.Layout(gtx, iconAllChats, l.T("usage.more"), "")
-					})
-					break
-				}
-				c := u.chats[i]
-				add(func(gtx layout.Context) layout.Dimensions {
-					sub := size(c.Bytes)
-					if u.scope == 1 {
-						sub += " · " + names[c.Account]
-					}
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return u.chatRows[j].layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								id := c.ID
-								if private {
-									id = 0
-								}
-								return avatar(gtx, id, 0, title(c), 36)
-							}, gtx.Dp(36), title(c), sub)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							picked := u.selected[c.Account][c.ID]
-							d := gtx.Dp(44)
-							return u.marks[j].Layout(gtx, image.Pt(d, d), surfaceStyle{button: title(c) + ", " + sub, role: semantic.CheckBox, checkable: true, selected: picked, radius: d / 2, content: sc.Primary.Color}, func(gtx layout.Context) layout.Dimensions {
-								return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), picked) })
-							})
-						}))
-				})
-			}
+	}
+	for j, i := range u.visible {
+		if j >= u.limit {
+			chat(func(gtx layout.Context) layout.Dimensions {
+				return u.more.Layout(gtx, iconAllChats, l.T("usage.more"), "")
+			})
+			break
 		}
+		c := u.chats[i]
+		chat(func(gtx layout.Context) layout.Dimensions {
+			sub := size(c.Bytes)
+			if u.scope == 1 {
+				sub += " · " + names[c.Account]
+			}
+			picked := u.selected[c.Account][c.ID]
+			row := u.chatRows[j]
+			// The check mark is inside the row's plate, a control of its own.
+			row.trailingPx = gtx.Dp(40)
+			row.trailing = func(gtx layout.Context) layout.Dimensions {
+				d := gtx.Constraints.Max.X
+				return u.marks[j].Layout(gtx, image.Pt(d, d), surfaceStyle{button: title(c) + ", " + sub, role: semantic.CheckBox, checkable: true, selected: picked, radius: d / 2, content: sc.Primary.Color}, func(gtx layout.Context) layout.Dimensions {
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), picked) })
+				})
+			}
+			return row.layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				id := c.ID
+				if private {
+					id = 0
+				}
+				return avatar(gtx, id, 0, title(c), 36)
+			}, gtx.Dp(36), title(c), sub)
+		})
 	}
 	return body(gtx)
 }

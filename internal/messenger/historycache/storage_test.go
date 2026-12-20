@@ -75,6 +75,36 @@ func BenchmarkStorage(b *testing.B) {
 	}
 }
 
+// BenchmarkStorageShared is BenchmarkStorage with media shared between
+// chats, as forwards make them: each of the 100,000 objects in four chats,
+// and one, as a popular sticker, in all 10,000. The snapshot keeps the chats
+// of every shared object for the union of a selection.
+func BenchmarkStorageShared(b *testing.B) {
+	c, err := Open(filepath.Join(b.TempDir(), "history"), "test", nil)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer c.Close()
+	for _, q := range []string{
+		`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000)
+ INSERT INTO media(key,object,data,kind) SELECT 'photo/'||i,'photo/'||i,zeroblob(16),1 FROM n`,
+		`WITH RECURSIVE k(j) AS (VALUES(0) UNION ALL SELECT j+1 FROM k WHERE j<3)
+ INSERT INTO media_refs(object,chat,message,source,kind) SELECT object,(rowid*7+j*2503)%10000+1,rowid*4+j,0,1 FROM media,k`,
+		`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10000)
+ INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind) SELECT 'photo/1',i,1000000+i,0,1 FROM n`,
+	} {
+		if _, err = c.db.Exec(q); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for b.Loop() {
+		var a model.AccountStorage
+		if err = c.Storage(context.Background(), &a); err != nil || len(a.Chats) != 10000 || a.Bytes != 1600000 || a.Shared != 1600000 {
+			b.Fatal(err, len(a.Chats), a.Bytes, a.Shared)
+		}
+	}
+}
+
 // A saved checkpoint, as after a process exit, resumes without reading
 // earlier messages again or opening a second Telegram session.
 func TestStorageRestart(t *testing.T) {

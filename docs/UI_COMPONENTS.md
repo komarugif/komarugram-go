@@ -140,7 +140,7 @@ the list of what takes clicks there without a class or a name.
 | `scrollPage` (`pages.go`) | A centered scrollable column for a page, such as the profile. |
 | `shortcutSettings` (`settings_shortcuts.go`) | Context-grouped command cards, physical-key recording and manual-entry dialog, local collision validation and asynchronous desktop collision checks. |
 | `menuSettings` (`settings_menus.go`) | One card per menu, stable action IDs, drag handles and hide/show controls. Applies user order only after host availability checks; unknown contributions keep their saved position. |
-| `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and subtitle; a card with a title, choices and a hint. |
+| `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and subtitle (and, as `trailing`, a control of its own inside its plate after the chevron, such as a check mark, which takes the clicks over it); a card with a title, choices and a hint. |
 | `graphicsView` (`settings_graphics.go`) | The section of hardware acceleration, beside Power Saving: the graphics API, the device and the driver the windows are drawn with (`app.GPUInfo`), and where there is a choice (Wayland, `app.GraphicsChoice`) the API, the automatic one telling what it drew with ("Automatic (Vulkan)", `autoAPILabel`: Vulkan first, OpenGL where Vulkan fails), and the Vulkan device (`app.SetGraphics` through `ApplyGraphics`, at start and on a change). The devices known from the last listing (`preferences.Graphics.Known`) are offered at once; they are listed anew (`app.VulkanDevices`, in the background, once) only when Vulkan is chosen, since listing loads every driver and wakes a discrete GPU asleep, and the listing replaces them when done. The automatic choice is the device it last drew with (`Graphics.Auto`, remembered by `rememberVulkan` from `app.GPUInfo`), loaded with its driver alone. The cards have no hints; the device's tells only that a start takes longer while a discrete GPU sleeps, when one draws (`drawsOnDiscrete`), and the first listing and its error. A device chosen is drawn with its driver alone loaded. A change of the API, or of the device while Vulkan may draw, chosen or automatically (`graphicsChanged`), applies at once: every window makes its GPU anew (`app.ResetGPUs`), the window itself staying. On Windows (`app.D3D11AdapterChoice`) there is no choice of the API, Direct3D 11 drawing: the card of the D3D11 device offers the system's default, named as the first adapter, and the adapters `app.D3D11Adapters` lists, once, the first time it is shown, since listing them wakes no GPU (`layoutAdapters`); the one chosen is kept in `preferences.Graphics.D3D11` and applies at once as the Vulkan device does, an adapter gone keeping its place as not found. The note of a discrete GPU asleep is told when one draws, chosen or the default (`drawsOnDiscreteAdapter`). |
 | `buttonRow` (`security.go`) | A secondary action at the start of a row and the main one at its end. |
 | `navButton`, `sidebar` | The sidebar's sections and folders. |
@@ -626,6 +626,18 @@ size-stability fixes remain in place.
   can then take the whole list, with a warning. Its `progressRows` dialog is
   locked, and shows by itself when a pass goes on after a restart or runs from
   another window. `STORAGE_PNG_DIR` renders the pages.
+- **Storage usage** (`settings_usage.go`): Data and Storage → Storage
+  Usage (docs/DATA_AND_STORAGE.md). Two cards: what the storage holds (the
+  scopes as a `tabRow`, a plate of the accounts that could not be read, a
+  bar a volume, the ring of categories with a semantic description, the
+  legend, the history database) and its chats (a `search.Bar` as the chat
+  list's, `settingsItem` rows). A legend row is a `surface` of 52 dp with
+  its text centred in it, and its check mark inside the plate; a chat's
+  check mark is the row's `trailing` control, inside its plate too. Past
+  five categories the rest fold under Other, whose arrow turns and whose
+  rows unfold as a message's collapsible block does. `USAGE_PNG_DIR`
+  renders the page in both themes, narrow, a chat, a selection, its
+  states, and the pointer over the ring, a legend row and a chat.
 - **Devices** (`sessions.go`): the settings section of the account's
   sessions, grouped as Telegram Desktop's Active Sessions, with a dialog of a
   session's details; it asks again every minute while it is open.

@@ -2862,7 +2862,7 @@
 "usage.capacity" = "Capacity unavailable";
 "usage.filter" = "Find a chat";
 "usage.more" = "Show more chats";
-"usage.less" = "Show less";
+"usage.chart" = "Chart of cached media by type";
 "usage.selected" = "Selected";
 "usage.cached" = "Cached media";
 "usage.chat" = "Chat";

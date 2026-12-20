@@ -29,7 +29,7 @@ func TestUsageNavigation(t *testing.T) {
 	if p.section != settingsStorage || u.totals.Bytes == 0 {
 		t.Fatal("missing account totals")
 	}
-	u.filter.editor.SetText("week")
+	u.filter.SetText("week")
 	h.frame(nil)
 	if len(u.visible) != 1 {
 		t.Fatal(u.visible)
@@ -122,8 +122,10 @@ func TestRenderStorageUsage(t *testing.T) {
 					}
 					frame()
 					if variant == "ring" {
-						b := semanticsOf(&router).node(t, h.app.catalog().T("usage.cached")).Desc.Bounds
-						pos := image.Pt(size.X/2+u.diameter/2-15, b.Max.Y)
+						// Over the ring's right, a quarter of the way round
+						// from its top: the largest category starts there.
+						b := semanticsOf(&router).node(t, h.app.catalog().T("usage.chart")).Desc.Bounds
+						pos := image.Pt(b.Max.X-u.diameter/16, (b.Min.Y+b.Max.Y)/2)
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
 					} else if variant == "row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.videos"))

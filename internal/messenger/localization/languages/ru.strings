@@ -2983,7 +2983,7 @@
 "usage.capacity" = "Объём диска неизвестен";
 "usage.filter" = "Найти чат";
 "usage.more" = "Ещё чаты";
-"usage.less" = "Свернуть";
+"usage.chart" = "Диаграмма медиа в кеше по типам";
 "usage.selected" = "Выбрано";
 "usage.cached" = "Медиа в кеше";
 "usage.chat" = "Чат";
