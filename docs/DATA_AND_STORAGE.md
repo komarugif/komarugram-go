@@ -165,11 +165,14 @@ the maintainer.
 
 ### Data and Storage
 
-A new settings section, its rows those of Android's Data Settings that
-work here: Storage Usage first; Network Usage and Automatic Media Download
-as phases 6–7 bring them. Storage Usage's subtitle is the last snapshot's
-total, never a scan in `Layout`. Playback and integration choices that
-exist elsewhere are linked, not duplicated.
+A settings section whose rows will be those of Android's Data Settings
+that work here: Storage Usage, then Network Usage and Automatic Media
+Download as phases 6–7 bring them. While Storage Usage is its only page,
+the main settings' row opens it at once, and back returns to the main
+page (`settingsPage.show`); the row's subtitle is all the application
+keeps at the last scan, never a scan in `Layout`. No row links to other
+sections for the sake of it: the integrations are reached from the
+decoders' row, where they matter (below).
 
 ### Storage Usage
 
@@ -618,11 +621,25 @@ cache trees count once, grouped by volume, with estimated sizes where
 allocation is unavailable. Neither user downloads nor temporary files
 outside the owned trees are counted.
 
-Settings → Data and Storage → Storage Usage shows the current account
-or all accounts. The bars always include the whole application. Category
+Settings → Data and Storage opens Storage Usage, which shows the current
+account or all accounts. The bars always include the whole application. Category
 selection and chat selection are independent measurements. Opening a chat
 shows its own breakdown. The list uses initials and locally saved titles,
 never a thumbnail request. Leaving the section cancels its scan.
+
+What the application keeps beside the accounts (`StorageSnapshot.Shares`)
+is told by owner under "App data", below the legend of media: the Mini
+App browser profiles, under a head of their own that opens to one row a
+bot (by the name the account's cache knows, else its id), site, username
+or account's shared profile, and one a profile of earlier versions
+(`miniapp/apps/<app>`, every account's); the decoders, whose row opens
+the integrations and whose back comes back; emoji packs, wallpapers,
+languages, crash reports, settings and accounts, and other files. The
+service tells them by their path in the application's roots
+(`storage.share`); a profile's account is known by its directory, the
+demo's empty id being `default` as `pkg/miniapp` names it. Clearing any
+of them is phase 3's: a profile in use by a running browser cannot go,
+and one that goes signs the user out of its web apps.
 
 Run `go test ./internal/messenger/historycache -run TestStorage -bench
 BenchmarkStorage -benchmem` for fixtures and the 100,000-row, 10,000-chat

@@ -141,6 +141,9 @@ func motionShort(l localization.Catalog) map[powersave.Mode]string {
 
 // settingsPage shows the main settings page or one of its sections.
 type settingsPage struct {
+	// from is the section that opened this one, when back goes there
+	// rather than to the main page.
+	from        settingsSection
 	usage       usageView
 	folders     *folderSettings
 	shortcuts   *shortcutSettings
@@ -627,7 +630,7 @@ func (p *settingsPage) open() {
 		p.cloudPrivacy.leave()
 	}
 	p.usage.leave()
-	p.section = settingsMain
+	p.section, p.from = settingsMain, settingsMain
 	p.confirmingLogOut = false
 	p.list.Position = layout.Position{}
 	p.players.refresh()
@@ -637,6 +640,13 @@ func (p *settingsPage) open() {
 
 // show opens section, as a click on its row does.
 func (p *settingsPage) show(section settingsSection) {
+	// Data and Storage has one page yet: its row opens it. Network usage
+	// and automatic downloads will make it a page of rows again
+	// (docs/DATA_AND_STORAGE.md, phases 6 and 7).
+	if section == settingsData {
+		section = settingsStorage
+	}
+	p.from = settingsMain
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
@@ -709,13 +719,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		}
 	}
 	if p.back.Clicked(gtx) {
-		if p.section == settingsStorage {
-			p.backUsage()
-		} else if p.section == settingsFolders && p.folders.draft {
-			p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
-		} else {
-			p.open()
-		}
+		p.goBack(gtx)
 	}
 	if p.subscribe.Clicked(gtx) && p.premium != nil {
 		if bot := p.premium.Premium().Bot; bot != "" {
@@ -1296,7 +1300,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 	}
 	subtitles := map[settingsSection]string{
 		settingsAppearance:   l.T("settings.theme") + ": " + themeText,
-		settingsData:         l.T("usage.usage"),
+		settingsData:         p.usageSubtitle(l),
 		settingsPrivacy:      privacyText(securityText, p.isPrivate(), l),
 		settingsPower:        animationsText,
 		settingsPremium:      p.premiumText(l),
@@ -2243,4 +2247,21 @@ func (p *settingsPage) cardHeight(key string) *heightTransition {
 		p.cardHeights[key] = new(heightTransition)
 	}
 	return p.cardHeights[key]
+}
+
+// goBack is the back button: a page within a section goes back to the
+// section, a section to the one that opened it or to the main page.
+func (p *settingsPage) goBack(gtx layout.Context) {
+	if p.section == settingsStorage {
+		p.backUsage()
+	} else if p.from == settingsStorage {
+		// Opened from Storage Usage, as the decoders' integrations are:
+		// back goes there, as it was left.
+		p.section, p.from = settingsStorage, settingsMain
+		p.list.Position = layout.Position{}
+	} else if p.section == settingsFolders && p.folders.draft {
+		p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
+	} else {
+		p.open()
+	}
 }

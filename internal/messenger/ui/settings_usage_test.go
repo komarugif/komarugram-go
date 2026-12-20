@@ -18,12 +18,14 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
+// Data and Storage opens Storage Usage at once; a chat opens its
+// breakdown, the decoders their integrations, and back comes back the way
+// it went, to the main page last.
 func TestUsageNavigation(t *testing.T) {
-	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 920))
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
 	p := h.app.settings
 	p.items[settingsData].click.Click()
-	h.until("usage subtitle", func() bool { return p.usage.snap != nil })
-	p.items[settingsStorage].click.Click()
+	h.until("usage", func() bool { return p.usage.snap != nil })
 	h.frame(nil)
 	u := &p.usage
 	if p.section != settingsStorage || u.totals.Bytes == 0 {
@@ -44,10 +46,23 @@ func TestUsageNavigation(t *testing.T) {
 	if u.detail != nil || p.section != settingsStorage {
 		t.Fatal("lost storage page")
 	}
+	u.decoders.click.Click()
+	h.frame(nil)
+	if p.section != settingsIntegrations {
+		t.Fatal("the decoders did not open their integrations")
+	}
+	p.goBack(h.context())
+	h.frame(nil)
+	if p.section != settingsStorage || u.snap == nil {
+		t.Fatal("back from the integrations did not come to the storage")
+	}
 	p.backUsage()
 	h.frame(nil)
-	if p.section != settingsData {
-		t.Fatal("lost data page")
+	if p.section != settingsMain {
+		t.Fatal("back did not reach the main page")
+	}
+	if got := p.usageSubtitle(h.app.catalog()); got == h.app.catalog().T("usage.usage") {
+		t.Fatalf("the row of Data and Storage forgot the total: %q", got)
 	}
 }
 
@@ -59,7 +74,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "ring", "row", "chats"} {
+	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -102,6 +117,14 @@ func TestRenderStorageUsage(t *testing.T) {
 					u.snap.Volumes = append(u.snap.Volumes, model.StorageVolume{Capacity: 8 << 40, Free: 3 << 40, Used: 2 << 40, Estimated: true})
 					u.scope = 1
 					u.rebuild()
+				case "apps":
+					// The Mini App profiles of both accounts, and one of
+					// earlier versions, under their open head.
+					u.scope = 1
+					u.rebuild()
+					u.appsOpen = true
+					size.Y = 2300
+					h.size = size
 				case "chat":
 					u.breakdown(&u.chats[0])
 					u.expanded = true

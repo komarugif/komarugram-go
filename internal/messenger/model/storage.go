@@ -12,8 +12,46 @@ type StorageSnapshot struct {
 	Generation uint64
 	Accounts   []AccountStorage
 	Volumes    []StorageVolume
-	Shared     int64
-	Partial    bool
+	// Shared is what the application keeps beside the accounts' own data;
+	// Shares is the same by owner.
+	Shared  int64
+	Shares  []StorageShare
+	Partial bool
+}
+
+// StorageShareKind is whose the data the application keeps beside the
+// accounts' is.
+type StorageShareKind uint8
+
+const (
+	ShareOther StorageShareKind = iota
+	// ShareMiniApps is the browser profiles of Mini Apps and of sites.
+	ShareMiniApps
+	// ShareDecoders is the decoders fetched and their compiled code.
+	ShareDecoders
+	ShareEmoji
+	ShareLanguages
+	ShareWallpapers
+	ShareCrashes
+	// ShareSettings is the settings, the registry of accounts, the proxies
+	// and the keys.
+	ShareSettings
+)
+
+// StorageShare is a part of the data the application keeps beside the
+// accounts': one a kind, and one a profile of Mini Apps.
+type StorageShare struct {
+	Kind StorageShareKind
+	// Account and App name a profile of Mini Apps: the account's id, and
+	// the bot's id, its username or a site's host; App is "" for the
+	// profile all of an account's Mini Apps share.
+	Account, App string
+	// Legacy marks a profile of earlier versions, which every account
+	// shared: it has an App and no Account.
+	Legacy bool
+	// Name is the bot's, when its account's cache knows it.
+	Name  string
+	Bytes int64
 }
 
 type StorageVolume struct {
@@ -29,6 +67,10 @@ type AccountStorage struct {
 	StorageTotals
 	Chats    []ChatStorage
 	Overlaps []StorageOverlap
+	// Names are the names of peers the snapshot asks of the account's cache
+	// beyond its chats: the bots of its Mini App profiles. The keys are set
+	// before the scan, the names by it.
+	Names map[int64]string
 }
 
 type ChatStorage struct {

@@ -10,6 +10,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gio-mw/token"
@@ -57,19 +58,28 @@ type usageView struct {
 	filter        *search.Search
 	// turn turns the arrow of Other as it opens; unfold is the height of
 	// the categories under it.
-	turn     wdk.FloatTween
-	unfold   heightTransition
-	query    string
-	limit    int
-	hover    int
-	diameter int
+	turn   wdk.FloatTween
+	unfold heightTransition
+	// apps is the head of the Mini App profiles, open when appsOpen;
+	// decoders opens the integrations, where they are set.
+	apps, decoders surface
+	appsOpen       bool
+	appsTurn       wdk.FloatTween
+	appsUnfold     heightTransition
+	// footprint is all the application keeps, at the last scan, which the
+	// row of the main settings shows; leaving the page keeps it.
+	footprint int64
+	query     string
+	limit     int
+	hover     int
+	diameter  int
 }
 
 func (u *usageView) leave() {
 	if u.cancel != nil {
 		u.cancel()
 	}
-	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1}
+	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint}
 }
 
 // Each scan publishes only to its own channel. A late reply cannot reach
@@ -176,7 +186,7 @@ func (p *settingsPage) backUsage() {
 	if p.usage.detail != nil {
 		p.usage.breakdown(nil)
 	} else {
-		p.section = settingsData
+		p.open()
 	}
 	p.list.Position = layout.Position{}
 }
@@ -188,16 +198,16 @@ func (p *settingsPage) updateUsage(gtx layout.Context) {
 		u.pending = nil
 		if u.snap == nil || snap.Generation >= u.snap.Generation || snap.Partial && snap.Generation == 0 {
 			u.snap = &snap
+			u.footprint = 0
+			for _, v := range snap.Volumes {
+				u.footprint += v.Used
+			}
 			u.rebuild()
 		}
 	default:
 	}
 	if e, ok := gtx.Event(key.Filter{Name: key.NameEscape}); ok && e.(key.Event).State == key.Press {
-		if p.section == settingsData {
-			p.open()
-		} else {
-			p.backUsage()
-		}
+		p.backUsage()
 		return
 	}
 	if p.section != settingsStorage {
@@ -215,6 +225,15 @@ func (p *settingsPage) updateUsage(gtx layout.Context) {
 	}
 	if u.other.Clicked(gtx) {
 		u.expanded = !u.expanded
+	}
+	if u.apps.Clicked(gtx) {
+		u.appsOpen = !u.appsOpen
+	}
+	if u.decoders.Clicked(gtx) {
+		// The decoders are set in the integrations; back comes here.
+		p.show(settingsIntegrations)
+		p.from = settingsStorage
+		return
 	}
 	for i := range u.rows {
 		if u.rows[i].Clicked(gtx) {
@@ -402,22 +421,57 @@ func (u *usageView) otherRow(gtx layout.Context, l localization.Catalog, n int64
 	title := l.T("usage.other")
 	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, n), 100*float64(n)/float64(t.Bytes))
 	key := "text.expand_quote"
-	target := float32(0)
 	if u.expanded {
-		key, target = "text.collapse_quote", 1
+		key = "text.collapse_quote"
 	}
-	u.turn.Duration, u.turn.Easing = heightDuration, &token.EasingStandard
-	turn := u.turn.AnimateFor(gtx, wdk.AnimationHeight, target)
-	sc := scheme(gtx)
 	style := surfaceStyle{button: title + ", " + value + ", " + l.T(key)}
-	return u.legendRow(gtx, &u.other.surface, style, nil, title, value, func(gtx layout.Context) layout.Dimensions {
+	return u.legendRow(gtx, &u.other.surface, style, nil, title, value, turningArrow(&u.turn, u.expanded))
+}
+
+// turningArrow is the arrow of an accordion's head, which turns from down
+// to up as it opens, as a message's collapsible block's does.
+func turningArrow(tween *wdk.FloatTween, open bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		target := float32(0)
+		if open {
+			target = 1
+		}
+		tween.Duration, tween.Easing = heightDuration, &token.EasingStandard
+		turn := tween.AnimateFor(gtx, wdk.AnimationHeight, target)
 		icon := gtx.Dp(24)
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			center := f32.Pt(float32(icon)/2, float32(icon)/2)
 			defer op.Affine(f32.AffineId().Rotate(center, turn*math.Pi)).Push(gtx.Ops).Pop()
-			return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions { return iconExpandMore(gtx, sc.SurfaceVariant.OnColor) })
+			return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions {
+				return iconExpandMore(gtx, scheme(gtx).SurfaceVariant.OnColor)
+			})
 		})
-	})
+	}
+}
+
+// unfolding draws rows under an accordion's head, as tall as transition
+// lets them be: none when closed, all when open, and between as it moves.
+func unfolding(gtx layout.Context, transition *heightTransition, open bool, rows []layout.Widget) layout.Dimensions {
+	macro := op.Record(gtx.Ops)
+	inner := gtx
+	inner.Constraints.Min.Y = 0
+	children := make([]layout.FlexChild, len(rows))
+	for i, w := range rows {
+		children[i] = layout.Rigid(w)
+	}
+	dims := layout.Flex{Axis: layout.Vertical}.Layout(inner, children...)
+	call := macro.Stop()
+	target := 0
+	if open {
+		target = dims.Size.Y
+	}
+	h := min(transition.Value(gtx, target, true), dims.Size.Y)
+	if h > 0 {
+		area := clip.Rect{Max: image.Pt(dims.Size.X, h)}.Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		area.Pop()
+	}
+	return layout.Dimensions{Size: image.Pt(dims.Size.X, h)}
 }
 
 // legendRow is a row of the legend: its mark, its name over its size,
@@ -426,35 +480,53 @@ func (u *usageView) legendRow(gtx layout.Context, s *surface, style surfaceStyle
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(52))
 	style.radius, style.content = gtx.Dp(12), sc.Surface.OnColor
+	if s == nil {
+		// A row that does nothing is drawn without a plate that would say
+		// it does.
+		gtx.Constraints = layout.Exact(size)
+		return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return legendContent(gtx, mark, title, value, end)
+		})
+	}
 	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
 		return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				// A Flex hands its minimum height down: the text would
-				// take the whole plate, at its top.
-				gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						w := gtx.Dp(26)
-						if mark != nil {
-							mark(gtx)
-						}
-						return layout.Dimensions{Size: image.Pt(w, gtx.Dp(12))}
-					}),
-					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
-							}),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return label(gtx, value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
-							}))
-					}),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return exact(gtx, image.Pt(gtx.Dp(24), gtx.Dp(24)), end)
-					}))
-			})
+			return legendContent(gtx, mark, title, value, end)
 		})
+	})
+}
+
+// legendContent is what a legend row holds: its mark, its name over its
+// size, and what ends it, centred in the height it is given.
+func legendContent(gtx layout.Context, mark layout.Widget, title, value string, end layout.Widget) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		// A Flex hands its minimum height down: the text would
+		// take the whole plate, at its top.
+		gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				w := gtx.Dp(26)
+				if mark != nil {
+					mark(gtx)
+				}
+				return layout.Dimensions{Size: image.Pt(w, gtx.Dp(12))}
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+					}))
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if end == nil {
+					return layout.Dimensions{}
+				}
+				return exact(gtx, image.Pt(gtx.Dp(24), gtx.Dp(24)), end)
+			}))
 	})
 }
 
@@ -498,28 +570,6 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 				return layout.Inset{Bottom: 12}.Layout(gtx, cardOf(rows))
 			}),
 			layout.Rigid(cardOf(chatRows)))
-	}
-	if p.section == settingsData {
-		text := l.T("usage.loading")
-		if u.snap != nil {
-			text = l.T("usage.failure")
-			for _, a := range u.snap.Accounts {
-				if a.ID == u.current {
-					if a.Locked {
-						text = l.T("usage.locked")
-					} else if !a.Failed {
-						text = size(a.Bytes)
-					}
-				}
-			}
-		}
-		add(func(gtx layout.Context) layout.Dimensions {
-			return p.items[settingsStorage].Layout(gtx, iconFolder, l.T("usage.usage"), text)
-		})
-		add(func(gtx layout.Context) layout.Dimensions {
-			return p.items[settingsIntegrations].Layout(gtx, iconIntegrations, l.T("settings.integrations"), p.players.subtitle(l))
-		})
-		return body(gtx)
 	}
 	if u.pending != nil {
 		add(func(gtx layout.Context) layout.Dimensions {
@@ -630,9 +680,6 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 			}
 			note(text)
 		}
-		if snap.Shared > 0 {
-			note(l.T("usage.shared") + " · " + size(snap.Shared))
-		}
 	} else {
 		heading(title(*u.detail))
 	}
@@ -664,29 +711,11 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 				n += t.Categories[k].Bytes
 			}
 			add(func(gtx layout.Context) layout.Dimensions { return u.otherRow(gtx, l, n) })
-			folded := u.categories[shown:]
-			add(func(gtx layout.Context) layout.Dimensions {
-				macro := op.Record(gtx.Ops)
-				inner := gtx
-				inner.Constraints.Min.Y = 0
-				children := make([]layout.FlexChild, len(folded))
-				for i, k := range folded {
-					children[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions { return u.category(gtx, l, k) })
-				}
-				dims := layout.Flex{Axis: layout.Vertical}.Layout(inner, children...)
-				call := macro.Stop()
-				target := 0
-				if u.expanded {
-					target = dims.Size.Y
-				}
-				h := min(u.unfold.Value(gtx, target, true), dims.Size.Y)
-				if h > 0 {
-					area := clip.Rect{Max: image.Pt(dims.Size.X, h)}.Push(gtx.Ops)
-					call.Add(gtx.Ops)
-					area.Pop()
-				}
-				return layout.Dimensions{Size: image.Pt(dims.Size.X, h)}
-			})
+			var folded []layout.Widget
+			for _, k := range u.categories[shown:] {
+				folded = append(folded, func(gtx layout.Context) layout.Dimensions { return u.category(gtx, l, k) })
+			}
+			add(func(gtx layout.Context) layout.Dimensions { return unfolding(gtx, &u.unfold, u.expanded, folded) })
 		}
 		if t.Protected > 0 {
 			note(l.T("usage.protected") + " · " + size(t.Protected))
@@ -698,6 +727,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	if u.detail != nil {
 		return body(gtx)
 	}
+	u.layoutShares(gtx, l, snap, names, add, heading)
 	if database > 0 {
 		heading(l.T("usage.database") + " · " + size(database))
 		note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
@@ -757,4 +787,112 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		})
 	}
 	return body(gtx)
+}
+
+// layoutShares adds the rows of what the application keeps beside the
+// accounts, by owner: the Mini App profiles under a head of their own,
+// one a bot, site or account, the decoders with the way to their
+// integrations, and the rest as they are.
+func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, snap *model.StorageSnapshot, names map[string]string, add func(layout.Widget), heading func(string)) {
+	kinds := map[model.StorageShareKind]int64{}
+	var apps []model.StorageShare
+	for _, sh := range snap.Shares {
+		if sh.Kind == model.ShareMiniApps {
+			// The current account's profiles, and those of earlier
+			// versions, which were every account's.
+			if u.scope == 0 && !sh.Legacy && sh.Account != u.current {
+				continue
+			}
+			apps = append(apps, sh)
+		}
+		kinds[sh.Kind] += sh.Bytes
+	}
+	var total int64
+	for _, n := range kinds {
+		total += n
+	}
+	if total == 0 {
+		return
+	}
+	heading(l.T("usage.shared") + " · " + usageSize(l, total))
+	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
+	slices.SortStableFunc(order, func(a, b model.StorageShareKind) int { return cmp.Compare(kinds[b], kinds[a]) })
+	keys := map[model.StorageShareKind]string{
+		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji",
+		model.ShareLanguages: "usage.share_languages", model.ShareWallpapers: "usage.share_wallpapers", model.ShareCrashes: "usage.share_crashes",
+		model.ShareSettings: "usage.share_settings", model.ShareOther: "usage.share_other",
+	}
+	for _, kind := range order {
+		n := kinds[kind]
+		if n == 0 {
+			continue
+		}
+		title, value := l.T(keys[kind]), usageSize(l, n)
+		switch kind {
+		case model.ShareMiniApps:
+			key := "text.expand_quote"
+			if u.appsOpen {
+				key = "text.collapse_quote"
+			}
+			add(func(gtx layout.Context) layout.Dimensions {
+				return u.legendRow(gtx, &u.apps, surfaceStyle{button: title + ", " + value + ", " + l.T(key)}, nil, title, value, turningArrow(&u.appsTurn, u.appsOpen))
+			})
+			var rows []layout.Widget
+			for _, sh := range apps {
+				name := profileName(l, sh)
+				if u.scope == 1 && !sh.Legacy {
+					name += " · " + names[sh.Account]
+				}
+				size := usageSize(l, sh.Bytes)
+				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return u.legendRow(gtx, nil, surfaceStyle{}, nil, name, size, nil)
+					})
+				})
+			}
+			add(func(gtx layout.Context) layout.Dimensions { return unfolding(gtx, &u.appsUnfold, u.appsOpen, rows) })
+		case model.ShareDecoders:
+			add(func(gtx layout.Context) layout.Dimensions {
+				return u.legendRow(gtx, &u.decoders, surfaceStyle{button: title + ", " + value}, nil, title, value, func(gtx layout.Context) layout.Dimensions {
+					return iconChevron(gtx, scheme(gtx).SurfaceVariant.OnColor)
+				})
+			})
+		default:
+			add(func(gtx layout.Context) layout.Dimensions {
+				return u.legendRow(gtx, nil, surfaceStyle{}, nil, title, value, nil)
+			})
+		}
+	}
+}
+
+// profileName names a Mini App profile: its bot by the name its account's
+// cache knows, or by its id; a site by its host; a username with its @.
+func profileName(l localization.Catalog, sh model.StorageShare) string {
+	if sh.App == "" {
+		return l.T("usage.profile_shared")
+	}
+	name := sh.Name
+	if name == "" {
+		if _, err := strconv.ParseInt(sh.App, 10, 64); err == nil {
+			name = l.Format("usage.bot", map[string]string{"id": sh.App})
+		} else if strings.Contains(sh.App, ".") {
+			name = sh.App
+		} else {
+			name = "@" + sh.App
+		}
+	}
+	if sh.Legacy {
+		// A profile of earlier versions, which every account shared.
+		name += " · " + l.T("usage.profile_old")
+	}
+	return name
+}
+
+// usageSubtitle is the row of Data and Storage: all the application keeps,
+// as the last scan found it.
+func (p *settingsPage) usageSubtitle(l localization.Catalog) string {
+	if p.usage.footprint > 0 {
+		return l.T("usage.usage") + ": " + usageSize(l, p.usage.footprint)
+	}
+	return l.T("usage.usage")
 }

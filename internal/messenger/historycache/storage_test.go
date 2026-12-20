@@ -140,3 +140,21 @@ func TestStorageRestart(t *testing.T) {
 		}
 	}
 }
+
+// The bots of an account's Mini App profiles are named from its cache,
+// though no chat with them holds media.
+func TestStorageNamesBots(t *testing.T) {
+	c := openProtected(t, t.TempDir(), nil)
+	defer c.Close()
+	ctx := context.Background()
+	if err := c.Put(ctx, "peers", map[int64]struct{ Name string }{777: {Name: "Shop bot"}}); err != nil {
+		t.Fatal(err)
+	}
+	a := model.AccountStorage{Names: map[int64]string{777: "", 778: ""}}
+	if err := c.Storage(ctx, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.Names[777] != "Shop bot" || a.Names[778] != "" {
+		t.Fatalf("names %v", a.Names)
+	}
+}

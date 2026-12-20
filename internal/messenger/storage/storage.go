@@ -4,15 +4,19 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
-	"os"
-	"path/filepath"
-	"strings"
-	"sync/atomic"
 )
 
 type Source struct {
@@ -25,6 +29,15 @@ type Service struct{ generation atomic.Uint64 }
 
 func (s *Service) Scan(ctx context.Context, sources []Source, p *security.Manager) model.StorageSnapshot {
 	snap := model.StorageSnapshot{Generation: s.generation.Add(1)}
+	roots := []string{}
+	for _, dir := range []func() (string, error){os.UserConfigDir, os.UserCacheDir} {
+		base, err := dir()
+		if err != nil {
+			snap.Partial = true
+			continue
+		}
+		roots = append(roots, filepath.Join(base, "komarugram-go"))
+	}
 	owners := map[string]*model.AccountStorage{}
 	snap.Accounts = make([]model.AccountStorage, len(sources))
 	for i, src := range sources {
@@ -38,6 +51,18 @@ func (s *Service) Scan(ctx context.Context, sources []Source, p *security.Manage
 		if a.Locked {
 			continue
 		}
+		// The bots of the account's Mini App profiles, for their names.
+		for _, root := range roots {
+			entries, _ := os.ReadDir(filepath.Join(root, "miniapp", "apps", profileDir(a.ID)))
+			for _, e := range entries {
+				if id, err := strconv.ParseInt(e.Name(), 10, 64); err == nil && e.IsDir() {
+					if a.Names == nil {
+						a.Names = map[int64]string{}
+					}
+					a.Names[id] = ""
+				}
+			}
+		}
 		var err error
 		if src.Cache != nil {
 			err = src.Cache.Storage(ctx, a)
@@ -49,23 +74,97 @@ func (s *Service) Scan(ctx context.Context, sources []Source, p *security.Manage
 			snap.Partial = true
 		}
 	}
-	roots := []string{}
-	for _, dir := range []func() (string, error){os.UserConfigDir, os.UserCacheDir} {
-		base, err := dir()
-		if err != nil {
-			snap.Partial = true
+	inventory(ctx, &snap, roots, owners)
+	for i := range snap.Shares {
+		sh := &snap.Shares[i]
+		if sh.Kind != model.ShareMiniApps || sh.Legacy {
 			continue
 		}
-		roots = append(roots, filepath.Join(base, "komarugram-go"))
+		id, err := strconv.ParseInt(sh.App, 10, 64)
+		if err != nil {
+			continue
+		}
+		for _, a := range snap.Accounts {
+			if a.ID == sh.Account {
+				sh.Name = a.Names[id]
+			}
+		}
 	}
-	inventory(ctx, &snap, roots, owners)
 	return snap
+}
+
+// shareKey is a part of the shared data, as share tells it.
+type shareKey struct {
+	kind         model.StorageShareKind
+	account, app string
+	legacy       bool
+}
+
+// profileDir is the name pkg/miniapp gives an account's directory of
+// profiles: an empty id, as the demo's, is "default".
+func profileDir(id string) string {
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+// share tells whose a file of the shared data is, by its path inside one
+// of the application's roots, in either: the configuration's and the
+// cache's hold different names. accounts are the ids of the accounts by
+// the names of their directories of profiles.
+func share(rel string, accounts map[string]string) shareKey {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	switch parts[0] {
+	case "miniapp":
+		// miniapp/apps/<account>/<app>/…, miniapp/shared/<account>/…; of
+		// earlier versions, miniapp/apps/<app>/… for every account.
+		k := shareKey{kind: model.ShareMiniApps}
+		account, known := "", false
+		if len(parts) >= 3 {
+			account, known = accounts[parts[2]]
+		}
+		switch {
+		case len(parts) >= 4 && parts[1] == "shared":
+			k.account = account
+		case len(parts) >= 5 && parts[1] == "apps" && known:
+			k.account, k.app = account, parts[3]
+		case len(parts) >= 4 && parts[1] == "apps":
+			k.app, k.legacy = parts[2], true
+		}
+		return k
+	case "wasm-cache":
+		return shareKey{kind: model.ShareDecoders}
+	case "emoji":
+		return shareKey{kind: model.ShareEmoji}
+	case "language":
+		return shareKey{kind: model.ShareLanguages}
+	case "wallpapers":
+		return shareKey{kind: model.ShareWallpapers}
+	case "crashes":
+		return shareKey{kind: model.ShareCrashes}
+	}
+	if len(parts) == 1 {
+		name := parts[0]
+		switch {
+		case strings.HasSuffix(name, ".wasm") || strings.HasSuffix(name, ".wasm.zst"):
+			return shareKey{kind: model.ShareDecoders}
+		case name == "settings.json" || name == "proxies.json" || name == "security.json" || name == "wasm-cache.key" || strings.HasPrefix(name, "accounts.db"):
+			return shareKey{kind: model.ShareSettings}
+		}
+	}
+	return shareKey{kind: model.ShareOther}
 }
 
 // Walk only owned roots, never following links into downloads or other apps.
 func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, owners map[string]*model.AccountStorage) {
 	volumes := map[string]int{}
 	seen := map[string]bool{}
+	shares := map[shareKey]int64{}
+	accounts := map[string]string{}
+	for _, a := range owners {
+		accounts[profileDir(a.ID)] = a.ID
+	}
 	for _, root := range roots {
 		if seen[root] {
 			continue
@@ -111,10 +210,21 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 				}
 			}
 			s.Shared += n
+			if rel, err := filepath.Rel(root, path); err == nil {
+				shares[share(rel, accounts)] += n
+			} else {
+				shares[shareKey{}] += n
+			}
 			return nil
 		})
 		if err != nil {
 			s.Partial = true
 		}
 	}
+	for k, n := range shares {
+		s.Shares = append(s.Shares, model.StorageShare{Kind: k.kind, Account: k.account, App: k.app, Legacy: k.legacy, Bytes: n})
+	}
+	slices.SortFunc(s.Shares, func(a, b model.StorageShare) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Kind, b.Kind), strings.Compare(a.Account, b.Account), strings.Compare(a.App, b.App))
+	})
 }

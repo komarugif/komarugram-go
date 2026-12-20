@@ -148,7 +148,12 @@ func (w *settingsWindow) open(s settingsSection, title string) {
 	if !w.frames(title, 4) {
 		return
 	}
-	if a.settings.section != s {
+	want := s
+	if s == settingsData {
+		// Data and Storage has one page yet, which its row opens.
+		want = settingsStorage
+	}
+	if a.settings.section != want {
 		w.t.Errorf("%s: its row opened section %d", title, a.settings.section)
 		return
 	}

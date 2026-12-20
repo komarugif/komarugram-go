@@ -2847,7 +2847,7 @@
 "usage.free" = "Free";
 "usage.other" = "Other";
 "usage.total" = "Total";
-"usage.shared" = "Shared app files";
+"usage.shared" = "App data";
 "usage.protected" = "Protected media";
 "usage.overlap" = "Media used by several chats counts once in the total.";
 "usage.database" = "History database";
@@ -2863,6 +2863,17 @@
 "usage.filter" = "Find a chat";
 "usage.more" = "Show more chats";
 "usage.chart" = "Chart of cached media by type";
+"usage.share_miniapps" = "Mini App browsers";
+"usage.share_decoders" = "Decoders";
+"usage.share_emoji" = "Emoji packs";
+"usage.share_languages" = "Languages";
+"usage.share_wallpapers" = "Wallpapers";
+"usage.share_crashes" = "Crash reports";
+"usage.share_settings" = "Settings and accounts";
+"usage.share_other" = "Other files";
+"usage.profile_shared" = "Profile shared by all Mini Apps";
+"usage.profile_old" = "Profile of earlier versions";
+"usage.bot" = "Bot {id}";
 "usage.selected" = "Selected";
 "usage.cached" = "Cached media";
 "usage.chat" = "Chat";

@@ -2968,7 +2968,7 @@
 "usage.free" = "Свободно";
 "usage.other" = "Другое";
 "usage.total" = "Всего";
-"usage.shared" = "Общие файлы приложения";
+"usage.shared" = "Данные приложения";
 "usage.protected" = "Защищённые медиа";
 "usage.overlap" = "Общие для нескольких чатов медиа учитываются в общем объёме один раз.";
 "usage.database" = "База истории";
@@ -2984,6 +2984,17 @@
 "usage.filter" = "Найти чат";
 "usage.more" = "Ещё чаты";
 "usage.chart" = "Диаграмма медиа в кеше по типам";
+"usage.share_miniapps" = "Браузеры Mini App";
+"usage.share_decoders" = "Декодеры";
+"usage.share_emoji" = "Наборы эмодзи";
+"usage.share_languages" = "Языки";
+"usage.share_wallpapers" = "Обои";
+"usage.share_crashes" = "Отчёты о сбоях";
+"usage.share_settings" = "Настройки и аккаунты";
+"usage.share_other" = "Прочие файлы";
+"usage.profile_shared" = "Общий профиль всех Mini App";
+"usage.profile_old" = "Профиль прежних версий";
+"usage.bot" = "Бот {id}";
 "usage.selected" = "Выбрано";
 "usage.cached" = "Медиа в кеше";
 "usage.chat" = "Чат";

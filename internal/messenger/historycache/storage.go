@@ -228,13 +228,16 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if len(chats) > 0 && db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key='peers'").Scan(&b) == nil {
+	if (len(chats) > 0 || len(a.Names) > 0) && db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key='peers'").Scan(&b) == nil {
 		var peers map[int64]struct{ Name string }
 		if json.Unmarshal(b, &peers) == nil {
 			for id, c := range chats {
 				if c.Title == "" {
 					c.Title = peers[id].Name
 				}
+			}
+			for id := range a.Names {
+				a.Names[id] = peers[id].Name
 			}
 		}
 	}
