@@ -34,6 +34,13 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 		if e.State == key.Press {
 			types := []string{clipboard.TypeText}
 			if c.permissions(c.chat).Any(model.SendAttachments) {
+				if c.clipboardAttachment != nil {
+					typ, content := c.clipboardAttachment()
+					if handled, err := c.pasteAttachment(typ, content); handled {
+						saveErr = err
+						continue
+					}
+				}
 				types = []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
 			}
 			gtx.Execute(clipboard.ReadCmd{Tag: target, Types: types})
@@ -58,19 +65,13 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 		if err != nil {
 			continue
 		}
+		if handled, err := c.pasteAttachment(e.Type, content); handled {
+			saveErr = err
+			continue
+		}
 		switch e.Type {
 		case clipboard.TypeURIList:
-			if paths := localPaths(string(content)); len(paths) > 0 {
-				c.files.addPaths(c, paths, false)
-			} else {
-				gtx.Execute(clipboard.ReadCmd{Tag: target, Types: []string{clipboard.TypePNG, clipboard.TypeText}})
-			}
-		case clipboard.TypePNG:
-			if path, err := c.savePasted(content); err == nil {
-				c.files.addPaths(c, []string{path}, false)
-			} else {
-				saveErr = err
-			}
+			gtx.Execute(clipboard.ReadCmd{Tag: target, Types: []string{clipboard.TypePNG, clipboard.TypeText}})
 		case clipboard.TypeText:
 			if editor.Insert(string(content)) > 0 {
 				changed = true
@@ -78,6 +79,23 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 		}
 	}
 	return changed, saveErr
+}
+
+func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, error) {
+	switch typ {
+	case clipboard.TypeURIList:
+		if paths := localPaths(string(content)); len(paths) > 0 {
+			c.files.addPaths(c, paths, false)
+			return true, nil
+		}
+	case clipboard.TypePNG:
+		path, err := c.savePasted(content)
+		if err == nil {
+			c.files.addPaths(c, []string{path}, false)
+		}
+		return true, err
+	}
+	return false, nil
 }
 
 // localPaths are the files of a text/uri-list, nil unless all are local.

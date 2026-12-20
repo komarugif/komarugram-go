@@ -987,6 +987,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.menus = a.menuPrefs
 	p.shortcuts = a.shortcutPrefs
 	p.composer.shortcuts = a.shortcutPrefs
+	p.composer.clipboardAttachment = w.ClipboardAttachment
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
 	p.membershipNotice = a.chats.toast.Show

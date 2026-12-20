@@ -229,6 +229,7 @@ type messageComposer struct {
 	voicePicks            chan voicePick
 	recorded              map[string]bool
 	paste                 struct{}
+	clipboardAttachment   func() (string, []byte)
 	pasted                map[string]<-chan struct{} // temporary attachments and their pending inspection, if any
 	uploading             map[string]bool
 	micClick, voiceCancel surface
