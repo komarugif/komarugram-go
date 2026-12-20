@@ -1308,3 +1308,34 @@ func TestCustomEmojiTextColored(t *testing.T) {
 		m.Close()
 	}
 }
+
+type clearingSource struct {
+	fakeSource
+	activity model.MediaActivity
+}
+
+func (s *clearingSource) MediaActivity() *model.MediaActivity { return &s.activity }
+
+func TestCleanupInEveryWindow(t *testing.T) {
+	s := new(clearingSource)
+	windows := []*Manager{New(s, func() {}), New(s, func() {})}
+	msg := model.Message{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "photo/55/s"}}
+	for _, m := range windows {
+		defer m.Close()
+		m.entries[msg.Media.ID] = &entry{frame: image.NewRGBA(image.Rect(0, 0, 8, 8)), cancel: func() {}}
+	}
+	if err := s.activity.Clear([]string{"photo/55"}, func([]string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range windows {
+		m.BeginFrame()
+		st := m.Status(msg, false)
+		m.EndFrame()
+		if !st.Cancelled || st.Frame != nil {
+			t.Fatal("stale image or automatic reload")
+		}
+	}
+	if s.calls.Load() != 0 {
+		t.Fatal("cleanup fetched media")
+	}
+}

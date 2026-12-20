@@ -55,11 +55,12 @@ const logOutTimeout = 30 * time.Second
 // and adds those given with -tdata, and then becomes the window of one of
 // them, or signs in to a new one.
 type accountWindows struct {
-	storage storage.Service
-	mu      sync.Mutex
-	process *appwindow.Host
-	options appwindow.Options
-	manager *account.Manager
+	storage   storage.Service
+	storageMu sync.Mutex
+	mu        sync.Mutex
+	process   *appwindow.Host
+	options   appwindow.Options
+	manager   *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
 	proxies    *proxy.Store
 	peerBadges *peerbadges.Registry
@@ -492,7 +493,10 @@ func (h *accountWindows) LogOut(id string) {
 		if err != nil {
 			log.Printf("account %s: log out in Telegram: %v", id, err)
 		}
-		if err := h.manager.Remove(a); err != nil {
+		h.storageMu.Lock()
+		removeErr := h.manager.Remove(a)
+		h.storageMu.Unlock()
+		if err := removeErr; err != nil {
 			log.Printf("account %s: %v", id, err)
 			h.mu.Lock()
 			delete(h.leaving, id)
@@ -986,7 +990,10 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
-	if err := store.Configure(ctx, a.ID, a.HistoryPath(), h.security); err != nil {
+	h.storageMu.Lock()
+	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
+	h.storageMu.Unlock()
+	if err := configureErr; err != nil {
 		return err
 	}
 	defer store.Disconnect()
@@ -1018,6 +1025,12 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 // Storage takes the account list under the host lock, then releases it
 // before asking any store or filesystem for data.
 func (h *accountWindows) Storage(ctx context.Context, current string) model.StorageSnapshot {
+	return h.storage.Scan(ctx, h.storageSources(), h.security)
+}
+func (h *accountWindows) PlanCleanup(ctx context.Context, req model.CleanupRequest) model.CleanupPlan {
+	return storage.PlanCleanup(ctx, req, h.security, &h.storageMu, h.storageSources)
+}
+func (h *accountWindows) storageSources() []storage.Source {
 	h.mu.Lock()
 	var sources []storage.Source
 	var sessions []*accountSession
@@ -1040,7 +1053,15 @@ func (h *accountWindows) Storage(ctx context.Context, current string) model.Stor
 		if s != nil {
 			sources[i].Locked = locked || s.locked.Load()
 			sources[i].Cache = s.store.Cache()
+			sources[i].Activity = s.store.MediaActivity()
+			sources[i].Invalidate = s.invalidate
 		}
 	}
-	return h.storage.Scan(ctx, sources, h.security)
+	return sources
+}
+
+func (h *accountWindows) ClearProfile(ctx context.Context, sh model.StorageShare) model.CleanupResult {
+	h.storageMu.Lock()
+	defer h.storageMu.Unlock()
+	return storage.ClearProfile(ctx, sh, h.storageSources())
 }

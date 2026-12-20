@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package storage
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"komarugram/internal/messenger/historycache"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/security"
+	"komarugram/pkg/miniapp"
+)
+
+func (s Source) cleanup(p *security.Manager, write bool, fn func(*historycache.Cache) error) error {
+	if s.Locked || p != nil && p.State().Busy {
+		return historycache.ErrBusy
+	}
+	if s.Cache != nil {
+		return fn(s.Cache)
+	}
+	return historycache.OfflineCleanup(s.History, s.Media, s.ID, p, write, fn)
+}
+
+// PlanCleanup binds confirmation to the original sessions. Reopening,
+// removing or locking an account between the two passes skips its work.
+func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Manager, gate *sync.Mutex, sources func() []Source) model.CleanupPlan {
+	gate.Lock()
+	defer gate.Unlock()
+	type job struct {
+		source Source
+		plan   *historycache.Cleanup
+	}
+	jobs := map[string]job{}
+	var total model.CleanupPlan
+	for _, s := range sources() {
+		if _, ok := req.Accounts[s.ID]; !ok || ctx.Err() != nil {
+			continue
+		}
+		if s.Activity == nil {
+			s.Activity = new(model.MediaActivity)
+		}
+		err := s.cleanup(p, false, func(c *historycache.Cache) error {
+			plan, err := c.PlanCleanup(ctx, req, s.Activity, &total)
+			if err == nil {
+				jobs[s.ID] = job{s, plan}
+			}
+			return err
+		})
+		if err != nil {
+			total.Partial = true
+		}
+	}
+	total.Partial = total.Partial || len(jobs) != len(req.Accounts)
+	total.Run = func(ctx context.Context, include bool, progress func(int64)) model.CleanupResult {
+		gate.Lock()
+		defer gate.Unlock()
+		result := model.CleanupResult{Partial: total.Partial}
+		for _, s := range sources() {
+			j, ok := jobs[s.ID]
+			if !ok || s.Cache != j.source.Cache || s.History != j.source.History || s.Media != j.source.Media || ctx.Err() != nil {
+				continue
+			}
+			delete(jobs, s.ID)
+			before := result.Removed.Count
+			err := s.cleanup(p, true, func(c *historycache.Cache) error {
+				return c.RunCleanup(ctx, j.plan, j.source.Activity, include, allocated, progress, &result)
+			})
+			if err != nil {
+				result.Partial = true
+			}
+			if result.Removed.Count > before && s.Invalidate != nil {
+				s.Invalidate()
+			}
+		}
+		result.Cancelled = ctx.Err() != nil
+		result.Partial = result.Partial || len(jobs) > 0
+		result.Freed = max(result.Freed, 0)
+		return result
+	}
+	return total
+}
+
+// ClearProfile is independent of media cleanup. Only the browser owner
+// knows which of its directories can go and which are still in use.
+func ClearProfile(ctx context.Context, sh model.StorageShare, sources []Source) model.CleanupResult {
+	failure := model.CleanupResult{Partial: true}
+	if sh.Kind != model.ShareMiniApps {
+		return failure
+	}
+	found := false
+	for _, s := range sources {
+		if sh.Legacy && strings.EqualFold(profileDir(s.ID), sh.App) {
+			return failure
+		}
+		if sh.Account == s.ID && !s.Locked {
+			found = true
+		}
+	}
+	if !sh.Legacy && !found {
+		return failure
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return failure
+	}
+	profile := miniapp.Profile{Root: filepath.Join(base, "komarugram-go", "miniapp"), Account: sh.Account, App: sh.App, Storage: miniapp.PerApp}
+	if sh.App == "" {
+		profile.Storage = miniapp.Shared
+	}
+	n, err := profile.Clear(ctx, sh.Legacy, allocated)
+	if err != nil {
+		failure.Cancelled = ctx.Err() != nil
+		return failure
+	}
+	return model.CleanupResult{Freed: n, Removed: model.StorageAmount{Bytes: n, Count: 1}}
+}

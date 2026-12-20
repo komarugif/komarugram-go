@@ -17,7 +17,9 @@ import (
 )
 
 type Store struct {
-	recentInline []model.InlineBot
+	clearedProfiles map[model.StorageShare]bool
+	clearedMedia    map[demoMedia]bool
+	recentInline    []model.InlineBot
 	// gifts are what the demo's own gifts became: shown or hidden, and
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts

@@ -54,6 +54,11 @@ type Cache struct {
 	heightLimits      heightLimits
 	heightsChecked    map[int64]time.Time
 	heightsCheckedAll time.Time
+	// mediaGate orders download commits and migration writes against cleanup.
+	// A move that read the table before the epoch changed retries its read.
+	mediaGate sync.RWMutex
+	epoch     atomic.Uint64
+	cleaning  atomic.Bool
 	// filesMu guards the media files, opened at their first use, and the
 	// directory they are in; it is taken before mu.
 	filesMu    sync.Mutex
@@ -582,6 +587,11 @@ func (c *Cache) SaveMedia(ctx context.Context, key string, b []byte) error {
 }
 
 func (c *Cache) SaveMediaKind(ctx context.Context, key string, b []byte, kind model.MediaKind) error {
+	c.mediaGate.RLock()
+	defer c.mediaGate.RUnlock()
+	if model.ClearedDuringDownload(ctx, key) {
+		return nil
+	}
 	if len(b) > smallMedia {
 		return c.saveFileMedia(key, b, kind)
 	}

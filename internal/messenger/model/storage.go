@@ -129,3 +129,29 @@ func (a *AccountStorage) SelectedBytes(ids map[int64]bool) int64 {
 	}
 	return n
 }
+
+// CleanupRequest scopes each account to all chats (nil) or a selection.
+// Only explicitly requested categories are eligible.
+type CleanupRequest struct {
+	Current    string
+	Accounts   map[string]map[int64]bool
+	Categories [StorageMisc + 1]bool
+}
+type StorageCleaner interface {
+	PlanCleanup(context.Context, CleanupRequest) CleanupPlan
+}
+type CleanupPlan struct {
+	Ordinary, Protected StorageAmount
+	Shared, Busy        int64
+	Partial             bool
+	Run                 func(ctx context.Context, includeProtected bool, progress func(int64)) CleanupResult
+}
+type CleanupResult struct {
+	Removed            StorageAmount
+	Freed              int64
+	Partial, Cancelled bool
+}
+
+type ProfileCleaner interface {
+	ClearProfile(context.Context, StorageShare) CleanupResult
+}

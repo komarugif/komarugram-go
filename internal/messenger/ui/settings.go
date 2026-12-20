@@ -678,7 +678,7 @@ func (p *settingsPage) show(section settingsSection) {
 func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language string) {
 	p.players.receive()
 	if p.section == settingsData || p.section == settingsStorage {
-		p.updateUsage(gtx)
+		p.updateUsage(gtx, localization.For(language))
 	} else if p.section == settingsNetwork {
 		p.updateNetwork(gtx, localization.For(language))
 	}
@@ -1196,6 +1196,8 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	p.followLogOut(gtx)
 	if p.section == settingsNetwork {
 		p.network.overlay(gtx, l)
+	} else if p.section == settingsStorage {
+		p.usage.cleanup.overlay(gtx, l)
 	}
 	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
 		p.cloudPrivacy.overlay(gtx, l)

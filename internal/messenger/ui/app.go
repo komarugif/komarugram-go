@@ -55,7 +55,9 @@ import (
 
 // App is the messenger window content.
 type App struct {
-	images imageOps
+	mediaLeases   [3]mediaLease
+	mediaRevision uint64
+	images        imageOps
 	// sprites are avatars as pictures, for motion blur.
 	sprites avatarSprites
 	// effects are the particles of the window's spoilers.
@@ -1116,6 +1118,9 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	for i := range a.mediaLeases {
+		a.mediaLeases[i].drop()
+	}
 	if a.settings != nil {
 		a.settings.usage.leave()
 	}
@@ -1782,6 +1787,9 @@ func (a *App) openForwarded(chat model.Chat) {
 
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
+	if src, ok := a.store.(model.MediaActivitySource); ok {
+		defer a.trackMedia(src.MediaActivity())
+	}
 	transparent, _ := a.window.Translucency()
 	a.layoutWindow(gtx, transparent)
 	a.panics = 0

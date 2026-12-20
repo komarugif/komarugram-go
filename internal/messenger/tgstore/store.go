@@ -38,6 +38,7 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	mediaActivity      model.MediaActivity
 	localInbox         localInbox // guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
@@ -947,3 +948,5 @@ func (s *Store) liveFromDialogs(ctx context.Context, tops map[int64]int, liveEpo
 	}
 	return nil
 }
+
+func (s *Store) MediaActivity() *model.MediaActivity { return &s.mediaActivity }

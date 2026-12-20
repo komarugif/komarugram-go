@@ -2912,3 +2912,24 @@
 "network.unsaved" = "Statistics could not be saved on this device.";
 "network.missing" = "Statistics are unavailable for this account.";
 "network.done" = "Network statistics reset";
+
+"cleanup.title" = "Clear Cache";
+"cleanup.all" = "All categories";
+"cleanup.about" = "Messages will stay. Telegram will download media again when you open them.";
+"cleanup.shared" = "Kept for other chats";
+"cleanup.busy" = "Currently in use";
+"cleanup.include" = "Include protected media…";
+"cleanup.warning" = "Media from deleted messages and previous edits will be permanently deleted. They cannot be restored.";
+"cleanup.confirm" = "Clear";
+"cleanup.forever" = "Delete forever";
+"cleanup.running" = "Clearing…";
+"cleanup.cancelled" = "Cleanup stopped.";
+"cleanup.partial" = "Some media were skipped.";
+"cleanup.nothing" = "No ordinary media to clear.";
+"cleanup.removed" = "Removed from cache";
+"cleanup.freed" = "Freed on disk";
+"cleanup.profile" = "Clear profile";
+"cleanup.signout" = "You will be signed out of all web apps in this profile. Site data will be deleted.";
+"cleanup.profile_failed" = "Could not clear this profile. Close its web apps and try again.";
+"cleanup.all_button" = "Clear all cache";
+"cleanup.chats" = "Clear chat cache";

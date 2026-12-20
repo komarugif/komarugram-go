@@ -67,6 +67,10 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if cache == nil {
 		return nil, errors.New("media: connection not ready")
 	}
+	ctx = s.mediaActivity.DownloadContext(ctx)
+	if model.ClearedDuringDownload(ctx, m.Media.ID) {
+		return nil, context.Canceled
+	}
 	retain := func(b []byte) error {
 		cache.NoteMedia(ctx, &m)
 		pinned, err := cache.LocalMediaPinned(ctx, m.Media.ID)

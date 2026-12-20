@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync"
 
 	"komarugram/internal/messenger/securedb"
 	"komarugram/internal/messenger/security"
@@ -71,7 +72,13 @@ func UnprotectFile(path, dir, account string, p *security.Manager) error {
 	return switchFile(path, dir, account, p, false)
 }
 
+// Offline cleanup and protection must never open the same inactive
+// database for writing at the same time.
+var offlineMu sync.Mutex
+
 func switchFile(path, dir, account string, p *security.Manager, encrypt bool) error {
+	offlineMu.Lock()
+	defer offlineMu.Unlock()
 	c := &Cache{path: path, mediaDir: dir, account: account, protection: p, encrypted: !encrypt}
 	m := c.migration(encrypt)
 	if _, err := os.Stat(m.source); errors.Is(err, os.ErrNotExist) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -105,6 +106,14 @@ func TestStorageModes(t *testing.T) {
 	other := miniapp.Profile{Storage: miniapp.PerApp, Root: root, App: "other_bot"}
 	if visits := launchAndCount(ctx, t, demo, other); visits != "1" {
 		t.Errorf("another app read the first app's storage: reported %q launches, want 1", visits)
+	}
+
+	// After explicit cleanup the same profile starts a new session.
+	if _, err := kept.Clear(ctx, false, func(_ string, info os.FileInfo) (int64, bool) { return info.Size(), true }); err != nil {
+		t.Fatal(err)
+	}
+	if visits := launchAndCount(ctx, t, demo, kept); visits != "1" {
+		t.Errorf("a cleared profile reported %q launches, want 1", visits)
 	}
 
 	// The throwaway profile keeps nothing, however often it is opened.

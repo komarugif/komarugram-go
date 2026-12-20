@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -91,7 +92,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
+	for _, variant := range []string{"progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -113,6 +114,34 @@ func TestRenderStorageUsage(t *testing.T) {
 				h.until("usage", func() bool { return u.snap != nil })
 				path := filepath.Join(dir, "usage-"+variant+".png")
 				switch variant {
+				case "progress":
+					h.size = image.Pt(410, 850)
+					v := &u.cleanup
+					v.progress = new(atomic.Int64)
+					v.progress.Store(63)
+					v.plan.Ordinary.Count = 104
+					v.running = make(chan model.CleanupResult)
+					v.open()
+				case "chat-clear":
+					h.size = image.Pt(410, 850)
+					u.breakdown(&u.chats[0])
+					u.picked[model.StoragePhotos] = true
+					u.cleanup.clear.click.Click()
+					h.until("chat plan", func() bool { return u.cleanup.plan.Run != nil })
+				case "profile-clear":
+					u.appsOpen = true
+					h.ready()
+					u.profiles[u.snap.Shares[0]].click.Click()
+					h.frame(nil)
+					h.size = image.Pt(410, 850)
+				case "cleanup", "protected":
+					h.size = image.Pt(410, 850)
+					u.cleanup.clear.click.Click()
+					h.until("cleanup", func() bool { return u.cleanup.plan.Run != nil })
+					if variant == "protected" {
+						u.cleanup.include.click.Click()
+						h.frame(nil)
+					}
 				case "loading":
 					u.snap = nil
 					u.pending = make(chan model.StorageSnapshot)
@@ -196,4 +225,76 @@ func TestRenderStorageUsage(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestUsageCleanup(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
+	h.show(settingsStorage)
+	u := &h.app.settings.usage
+	h.until("usage", func() bool { return u.snap != nil })
+	before := u.totals
+	u.picked[model.StoragePhotos] = true
+	v := &u.cleanup
+	v.clear.click.Click()
+	h.until("plan", func() bool { return v.plan.Run != nil })
+	if v.plan.Ordinary != before.Categories[model.StoragePhotos] {
+		t.Fatal(v.plan)
+	}
+	v.confirm.click.Click()
+	h.until("refresh", func() bool { return !v.dialog.Shown() && u.pending == nil && u.totals.Bytes < before.Bytes })
+	if u.totals.Bytes != before.Bytes-before.Categories[model.StoragePhotos].Bytes {
+		t.Fatal(u.totals)
+	}
+	v.clear.click.Click()
+	h.until("plan", func() bool { return v.plan.Run != nil })
+	v.confirm.click.Click()
+	h.until("protected only", func() bool { return !v.dialog.Shown() && u.totals.Bytes == before.Protected })
+	v.clear.click.Click()
+	h.until("last plan", func() bool { return v.plan.Run != nil })
+	v.include.click.Click()
+	h.frame(nil)
+	if !v.irreversible || v.running != nil {
+		t.Fatal("missing separate confirmation")
+	}
+	v.confirm.click.Click()
+	h.until("empty", func() bool { return u.totals.Bytes == 0 })
+}
+
+func TestUsageCleanupChats(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
+	h.show(settingsStorage)
+	u := &h.app.settings.usage
+	h.until("usage", func() bool { return u.snap != nil })
+	v := &u.cleanup
+	before := u.totals.Bytes
+	// The chat action ignores category boxes in the account's overview.
+	u.picked[model.StorageVoice] = true
+	u.marks[0].click.Click()
+	u.marks[1].click.Click()
+	h.frame(nil)
+	expected := u.chats[0].Bytes + u.chats[1].Bytes
+	v.chats.click.Click()
+	h.until("chat plan", func() bool { return v.plan.Run != nil })
+	if v.plan.Ordinary.Bytes+v.plan.Protected.Bytes != expected {
+		t.Fatal(v.plan)
+	}
+	v.cancel.click.Click()
+	h.until("cancel", func() bool { return !v.dialog.Shown() })
+	if u.totals.Bytes != before {
+		t.Fatal("cancel cleared data")
+	}
+	u.chatRows[0].click.Click()
+	h.frame(nil)
+	if u.detail == nil {
+		t.Fatal("chat did not open")
+	}
+	n := u.detail.Categories[model.StoragePhotos].Bytes
+	u.picked[model.StoragePhotos] = true
+	v.clear.click.Click()
+	h.until("single chat plan", func() bool { return v.plan.Run != nil })
+	if v.plan.Ordinary.Bytes != n {
+		t.Fatal(v.plan)
+	}
+	v.confirm.click.Click()
+	h.until("single chat cleared", func() bool { return u.totals.Bytes == before-n })
 }

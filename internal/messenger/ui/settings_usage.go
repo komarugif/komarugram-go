@@ -32,6 +32,8 @@ import (
 )
 
 type usageView struct {
+	profiles      map[model.StorageShare]*surface
+	cleanup       cleanupView
 	loading       loadingIndicator
 	service       model.StorageService
 	invalidate    func()
@@ -79,6 +81,7 @@ type usageView struct {
 }
 
 func (u *usageView) leave() {
+	u.cleanup.dismiss()
 	if u.cancel != nil {
 		u.cancel()
 	}
@@ -126,6 +129,7 @@ func (u *usageView) rebuild() {
 	u.totals = model.StorageTotals{}
 	u.chats = nil
 	u.selected = map[string]map[int64]bool{}
+	u.profiles = map[model.StorageShare]*surface{}
 	u.selectedBytes = 0
 	u.filter = search.Bar()
 	u.filter.LeadingIcon.Icon = iconSearch
@@ -193,6 +197,10 @@ func (u *usageView) filterChats() {
 }
 
 func (p *settingsPage) backUsage() {
+	if p.usage.cleanup.dialog.Shown() {
+		p.usage.cleanup.dismiss()
+		return
+	}
 	if p.usage.detail != nil {
 		p.usage.breakdown(nil)
 	} else if p.section == settingsStorage {
@@ -204,7 +212,11 @@ func (p *settingsPage) backUsage() {
 	p.list.Position = layout.Position{}
 }
 
-func (p *settingsPage) updateUsage(gtx layout.Context) {
+func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
+	if p.usage.cleanup.dialog.Shown() {
+		p.updateCleanup(gtx, l)
+		return
+	}
 	u := &p.usage
 	select {
 	case snap := <-u.pending:
@@ -224,6 +236,39 @@ func (p *settingsPage) updateUsage(gtx layout.Context) {
 		return
 	}
 	if p.section != settingsStorage {
+		return
+	}
+	if cleaner, ok := u.service.(model.ProfileCleaner); ok && u.appsOpen && u.pending == nil {
+		for sh, button := range u.profiles {
+			if button.Clicked(gtx) {
+				v := &u.cleanup
+				v.profile = true
+				v.irreversible = false
+				v.planning = nil
+				v.scope = profileName(l, sh)
+				if p.isPrivate() {
+					v.scope = l.T("usage.share_miniapps")
+				} else if !sh.Legacy {
+					for _, a := range u.snap.Accounts {
+						if a.ID == sh.Account {
+							v.scope += " · " + a.Name
+						}
+					}
+				}
+				v.plan = model.CleanupPlan{Ordinary: model.StorageAmount{Bytes: sh.Bytes, Count: 1}, Run: func(ctx context.Context, _ bool, _ func(int64)) model.CleanupResult {
+					return cleaner.ClearProfile(ctx, sh)
+				}}
+				v.open()
+				return
+			}
+		}
+	}
+	if u.cleanup.clear.Clicked(gtx) {
+		p.askCleanup(l, false)
+		return
+	}
+	if u.cleanup.chats.Clicked(gtx) {
+		p.askCleanup(l, true)
 		return
 	}
 	if u.refresh.Clicked(gtx) {
@@ -739,6 +784,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		if t.Shared > 0 {
 			note(l.T("usage.overlap") + " " + size(t.Shared))
 		}
+		add(u.clearButton(l, false))
 	}
 	if u.detail != nil {
 		return body(gtx)
@@ -747,7 +793,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
 	})
 	newCard()
-	u.layoutShares(gtx, l, snap, names, add, heading)
+	u.layoutShares(gtx, l, snap, names, private, add, heading)
 	if database > 0 {
 		heading(l.T("usage.database") + " · " + size(database))
 		note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
@@ -759,7 +805,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	chat := add
 	chat(headingWidget(l.T("search.chats")))
 	if u.selectedBytes > 0 {
-		chat(noteWidget(l.T("usage.selected") + " · " + size(u.selectedBytes)))
+		chat(u.clearButton(l, true))
 	}
 	if !private {
 		u.filter.SupportingText = l.T("usage.filter")
@@ -811,7 +857,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 // accounts, by owner: the Mini App profiles under a head of their own,
 // one a bot, site or account, the decoders with the way to their
 // integrations, and the rest as they are.
-func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, snap *model.StorageSnapshot, names map[string]string, add func(layout.Widget), heading func(string)) {
+func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, snap *model.StorageSnapshot, names map[string]string, private bool, add func(layout.Widget), heading func(string)) {
 	kinds := map[model.StorageShareKind]int64{}
 	var apps []model.StorageShare
 	for _, sh := range snap.Shares {
@@ -856,14 +902,25 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 				return u.legendRow(gtx, &u.apps, surfaceStyle{button: title + ", " + value + ", " + l.T(key)}, nil, title, value, turningArrow(&u.appsTurn, u.appsOpen))
 			})
 			var rows []layout.Widget
-			for _, sh := range apps {
+			for i, sh := range apps {
 				name := profileName(l, sh)
+				if private {
+					name = fmt.Sprintf("%s %d", l.T("usage.share_miniapps"), i+1)
+				}
 				if u.scope == 1 && !sh.Legacy {
 					name += " · " + names[sh.Account]
 				}
 				size := usageSize(l, sh.Bytes)
 				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						if _, ok := u.service.(model.ProfileCleaner); ok {
+							if u.profiles[sh] == nil {
+								u.profiles[sh] = new(surface)
+							}
+							return u.legendRow(gtx, u.profiles[sh], surfaceStyle{button: name + ", " + l.T("cleanup.profile")}, nil, name, size, func(gtx layout.Context) layout.Dimensions {
+								return iconChevron(gtx, scheme(gtx).SurfaceVariant.OnColor)
+							})
+						}
 						return u.legendRow(gtx, nil, surfaceStyle{}, nil, name, size, nil)
 					})
 				})

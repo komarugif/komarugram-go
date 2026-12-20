@@ -64,6 +64,9 @@ func (c *Cache) Storage(ctx context.Context, a *model.AccountStorage) error {
 }
 
 type storedObject struct {
+	used      int64
+	busy      bool
+	files     []*mediaEntry
 	size      int64
 	kind      model.MediaKind
 	protected bool
@@ -87,8 +90,15 @@ func (o *storedObject) add(t *model.StorageTotals) {
 // object once, with all its renditions, even if a chat references it twice.
 func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.AccountStorage) error {
 	objects := map[string]*storedObject{}
-	add := func(key string, n int64, k model.MediaKind) {
-		if n <= 0 {
+	if err := scanObjects(ctx, db, f, objects); err != nil {
+		return err
+	}
+	return summarize(ctx, db, objects, a)
+}
+
+func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[string]*storedObject) error {
+	add := func(key string, n int64, k model.MediaKind, used int64, file *mediaEntry) {
+		if n <= 0 && file == nil {
 			return
 		}
 		id := model.MediaObject(key)
@@ -98,6 +108,11 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 			objects[id] = o
 		}
 		o.size += n
+		o.used = max(o.used, used)
+		if file != nil {
+			o.busy = o.busy || file.refs > 0
+			o.files = append(o.files, file)
+		}
 		if o.kind == 0 || k == model.MediaStory || (k != 0 && k < o.kind && o.kind != model.MediaStory) {
 			o.kind = k
 		}
@@ -105,18 +120,18 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 	if f != nil {
 		f.mu.Lock()
 		for _, e := range f.entries {
-			add(e.id, e.present, e.kind)
+			add(e.id, e.present, e.kind, e.used, e)
 		}
 		f.mu.Unlock()
 	} else {
-		rows, err := db.QueryContext(ctx, `SELECT id,size,chunks,kind FROM media_files`)
+		rows, err := db.QueryContext(ctx, `SELECT id,size,chunks,kind,used,name FROM media_files`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var e mediaEntry
-			if err = rows.Scan(&e.id, &e.size, &e.chunks, &e.kind); err != nil {
+			if err = rows.Scan(&e.id, &e.size, &e.chunks, &e.kind, &e.used, &e.name); err != nil {
 				return err
 			}
 			if e.size <= 0 || len(e.chunks) != (e.count()+7)/8 {
@@ -127,7 +142,7 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 					e.present += e.chunkLen(i)
 				}
 			}
-			add(e.id, e.present, e.kind)
+			add(e.id, e.present, e.kind, e.used, &e)
 		}
 		if err = rows.Err(); err != nil {
 			return err
@@ -136,20 +151,20 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 	const batch = 1024
 	var last int64
 	for {
-		rows, err := db.QueryContext(ctx, `SELECT rowid,key,length(data),kind FROM media WHERE rowid>? ORDER BY rowid LIMIT ?`, last, batch)
+		rows, err := db.QueryContext(ctx, `SELECT rowid,key,length(data),kind,used FROM media WHERE rowid>? ORDER BY rowid LIMIT ?`, last, batch)
 		if err != nil {
 			return err
 		}
 		n := 0
 		for rows.Next() {
 			var key string
-			var size int64
+			var size, used int64
 			var k model.MediaKind
-			if err = rows.Scan(&last, &key, &size, &k); err != nil {
+			if err = rows.Scan(&last, &key, &size, &k, &used); err != nil {
 				rows.Close()
 				return err
 			}
-			add(key, size, k)
+			add(key, size, k, used, nil)
 			n++
 		}
 		if err = rows.Err(); err != nil {
@@ -194,10 +209,16 @@ func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.Accoun
 			break
 		}
 	}
+	return nil
+}
+func summarize(ctx context.Context, db *sql.DB, objects map[string]*storedObject, a *model.AccountStorage) error {
 	chats := map[int64]*model.ChatStorage{}
 	for _, o := range objects {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if o.size == 0 {
+			continue
 		}
 		o.add(&a.StorageTotals)
 		if len(o.chats) > 1 {

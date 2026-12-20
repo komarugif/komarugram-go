@@ -216,12 +216,13 @@ func profileKey(id string) string {
 // Bridge is one running Mini App: a browser process, a connection to it and
 // the two halves of the Telegram transport.
 type Bridge struct {
-	browser   *exec.Cmd
-	profile   string
-	ephemeral bool
-	exited    chan struct{}
-	proto     protocol
-	cancel    context.CancelFunc
+	releaseProfile func()
+	browser        *exec.Cmd
+	profile        string
+	ephemeral      bool
+	exited         chan struct{}
+	proto          protocol
+	cancel         context.CancelFunc
 	// handsOff says the process started handed its work to another and
 	// is gone: Firefox on Windows starts as a launcher that spawns the
 	// browser and exits. The browser is held by a job (holdTree), its
@@ -344,11 +345,12 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 			return nil, err
 		}
 	}
-	dir, ephemeral, err := profile.resolve(tmp)
+	dir, ephemeral, release, err := profile.acquire(tmp)
 	if err != nil {
 		return nil, err
 	}
 	discard := func() {
+		release()
 		if ephemeral {
 			os.RemoveAll(dir)
 		}
@@ -360,6 +362,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 			discard()
 			return nil, err
 		}
+		bridge.releaseProfile = release
 		return bridge, nil
 	}
 
@@ -389,10 +392,11 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 
 	ctx, cancel := context.WithCancel(ctx)
 	bridge := &Bridge{
-		profile:   dir,
-		ephemeral: ephemeral,
-		exited:    make(chan struct{}),
-		cancel:    cancel,
+		profile:        dir,
+		releaseProfile: release,
+		ephemeral:      ephemeral,
+		exited:         make(chan struct{}),
+		cancel:         cancel,
 	}
 	prog, pre := chosen.command(dir)
 	bridge.browser = program.Command(prog, append(pre, args...)...)
@@ -599,6 +603,9 @@ func (b *Bridge) Close() {
 		// A tree already gone is nothing; one that stayed is ended.
 		b.endTree()
 		b.endTree = nil
+	}
+	if b.releaseProfile != nil {
+		b.releaseProfile()
 	}
 	if b.ephemeral {
 		_ = os.RemoveAll(b.profile)

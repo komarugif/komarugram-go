@@ -63,7 +63,7 @@ func (c *Cache) lockUnlessCompacting() bool {
 	c.compaction.mu.Lock()
 	running := c.compaction.state.Running
 	c.compaction.mu.Unlock()
-	if running {
+	if running || c.cleaning.Load() {
 		return false
 	}
 	c.mu.Lock()
@@ -78,6 +78,9 @@ func (c *Cache) lockUnlessCompacting() bool {
 func (c *Cache) compact() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.compactLocked()
+}
+func (c *Cache) compactLocked() {
 	if c.closed {
 		return
 	}

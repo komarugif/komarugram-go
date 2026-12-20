@@ -209,6 +209,7 @@ func (c *Cache) moveLargeMedia() {
 			return
 		default:
 		}
+		epoch := c.epoch.Load()
 		var key string
 		var data []byte
 		var kind model.MediaKind
@@ -225,7 +226,14 @@ func (c *Cache) moveLargeMedia() {
 		if err != nil {
 			return
 		}
-		if err := c.saveFileMedia(key, data, kind); err != nil {
+		c.mediaGate.RLock()
+		if epoch != c.epoch.Load() {
+			c.mediaGate.RUnlock()
+			continue
+		}
+		err = c.saveFileMedia(key, data, kind)
+		c.mediaGate.RUnlock()
+		if err != nil {
 			return
 		}
 		c.locked(func() {

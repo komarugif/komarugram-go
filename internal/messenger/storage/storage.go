@@ -20,6 +20,8 @@ import (
 )
 
 type Source struct {
+	Activity                 *model.MediaActivity
+	Invalidate               func()
 	ID, Name, History, Media string
 	Cache                    *historycache.Cache
 	Locked                   bool

@@ -142,6 +142,8 @@ func (e *entry) setPosition(at time.Duration) {
 }
 
 type Manager struct {
+	activity *model.MediaActivity
+	revision uint64
 	// loadingSeen counts the media asked for that were still loading,
 	// since LoadingSeen was last called.
 	loadingSeen int
@@ -232,6 +234,10 @@ type Manager struct {
 func New(source Source, changed func()) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
+	if src, ok := source.(model.MediaActivitySource); ok {
+		m.activity = src.MediaActivity()
+		m.revision = m.activity.Revision()
+	}
 	m.lottie.open = lottie.NewRuntime
 	m.vp9.open = vp9.NewRuntime
 	m.avc.open = newAVCRuntime
@@ -405,6 +411,9 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 			preview = m.held[key]
 		}
 		ctx, cancel := context.WithCancel(m.ctx)
+		if m.activity != nil {
+			ctx = m.activity.DownloadContext(ctx)
+		}
 		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
@@ -675,6 +684,23 @@ func (m *Manager) BeginFrameAt(now time.Time) {
 }
 
 func (m *Manager) begin(now time.Time) {
+	if m.activity != nil {
+		if rev := m.activity.Revision(); rev != m.revision {
+			for key := range m.entries {
+				if m.activity.Cleared(key, m.revision) {
+					m.Forget([]string{key})
+					m.cancelled[key] = true
+				}
+			}
+			for key := range m.held {
+				if m.activity.Cleared(key, m.revision) {
+					delete(m.held, key)
+					m.cancelled[key] = true
+				}
+			}
+			m.revision = rev
+		}
+	}
 	m.generation++
 	m.now, m.next = now, time.Time{}
 }

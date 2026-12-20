@@ -86,12 +86,15 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 	}
 	if m.Media.Size <= streamPartSize {
 		// A small medium is in the database whole, when it is there.
+		release := s.mediaActivity.Hold(m.Media.ID)
 		if b, e := cache.Media(ctx, m.Media.ID); e != nil {
+			release()
 			return nil, 0, nil, e
 		} else if len(b) > 0 {
 			cache.NoteMedia(ctx, &m)
-			return bytes.NewReader(b), int64(len(b)), func() {}, nil
+			return bytes.NewReader(b), int64(len(b)), release, nil
 		}
+		release()
 	}
 	file, e := cache.MediaFileKind(ctx, m.Media.ID, m.Media.Size, m.CachedKind(m.Media.ID))
 	if e != nil {

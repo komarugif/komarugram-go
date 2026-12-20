@@ -4,7 +4,8 @@ Status: plan, revised 2026-12-20 against the code and the references. Phase
 0 (inventory and measurements) is done; the media store
 ([MEDIA_STORE.md](MEDIA_STORE.md)) has since built part of what phases 1
 and 3 asked for: large media in sealed files, last use counted on reads,
-the database compacted in place. Data and Storage now shows local usage without offering cleanup.
+the database compacted in place. Storage Usage now offers local cleanup
+by category, by chat and within a chat. Network Usage is also available.
 Follow the porting rules in [TECH_DEBT.md](TECH_DEBT.md) and the component
 rules in [UI_COMPONENTS.md](UI_COMPONENTS.md).
 
@@ -667,9 +668,9 @@ the integrations and whose back comes back; emoji packs, wallpapers,
 languages, crash reports, settings and accounts, and other files. The
 service tells them by their path in the application's roots
 (`storage.share`); a profile's account is known by its directory, the
-demo's empty id being `default` as `pkg/miniapp` names it. Clearing any
-of them is phase 3's: a profile in use by a running browser cannot go,
-and one that goes signs the user out of its web apps.
+demo's empty id being `default` as `pkg/miniapp` names it. Clearing a browser
+profile has its own confirmation because it signs the user out of the
+web apps sharing that profile. Media cleanup leaves app data alone.
 
 Run `go test ./internal/messenger/historycache -run TestStorage -bench
 BenchmarkStorage -benchmem` for fixtures and the 100,000-row, 10,000-chat
@@ -682,8 +683,40 @@ costs no more than its references. A scan runs off the frame and is
 cancelled with the page; nothing in it was measured on Windows. For the visual suite use `go run ./cmd/render-all -only
 'settings-(data|storage)|storage-usage'`. Its variable is `USAGE_PNG_DIR`.
 
-The protection switch prerequisite for phase 3 is complete. See
-"Protected media" above for the recovery protocol and tests.
+### Manual cleanup (phase 3)
+
+Storage Usage passes a category mask and a chat selection for each
+account to `storage.PlanCleanup`. With no boxes checked, the category
+button explicitly offers the entire cache. The button above selected
+chats works independently of the category boxes. In a chat the category
+selection applies only to that chat. A shared object stays until all
+referencing chats are selected. The confirmation shows busy, shared and
+protected amounts separately. Including protected media requires a second
+confirmation. See "Protected media" above for the protection switch.
+
+The plan holds the database identity and the objects seen at planning
+time. Execution checks the sessions, the index and the leases again.
+An account still backfilling its references is skipped. Inactive accounts
+use their existing SQLite files without starting a session. Cancellation
+leaves committed batches of up to 128 objects cleared. The index commits
+before segment removal, so a crash can leave an orphan for normal file
+startup to collect. The result separates payload from the change in
+allocated space, including database compaction. A small deletion can
+return no space to the filesystem.
+
+Each account shares a media revision across windows. Downloads remember
+their starting revision so a late result for a cleared object cannot
+repopulate the cache. Managers discard affected frames on their next
+frame and suppress automatic reloads. Streams and the current viewer and
+audio items hold leases. Browser profiles use their own launch leases
+and are cleared separately under the Mini App owner. Legacy directories
+need recognizable browser files. Unrecognized or locked profiles stay.
+
+Check `TestCleanup` in historycache, storage and chatmedia,
+`TestUsageCleanup` in ui and `TestClearProfile` in miniapp. The
+`storage-usage` render group includes confirmations and progress.
+
+### Later phases
 
 Phase 6 is implemented above under Network Usage. Check the counters
 with `TestAccountPeriods`, `TestWireUsage` and `TestDownloadBytesRead`,
