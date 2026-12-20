@@ -538,9 +538,12 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	sc := scheme(gtx)
 	size := func(n int64) string { return usageSize(l, n) }
 	private := p.isPrivate()
-	// The page is two cards: what the storage holds, and its chats.
-	var rows, chatRows []layout.FlexChild
-	add := func(w layout.Widget) { rows = append(rows, layout.Rigid(w)) }
+	// The page is cards: what the storage holds, the data of the
+	// application and the history's database, and the chats. add adds to
+	// the last; newCard starts another.
+	cards := [][]layout.FlexChild{nil}
+	add := func(w layout.Widget) { cards[len(cards)-1] = append(cards[len(cards)-1], layout.Rigid(w)) }
+	newCard := func() { cards = append(cards, nil) }
 	noteWidget := func(s string) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -565,14 +568,17 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 	}
 	body := func(gtx layout.Context) layout.Dimensions {
-		if len(chatRows) == 0 {
-			return cardOf(rows)(gtx)
+		var children []layout.FlexChild
+		for _, rows := range cards {
+			if len(rows) == 0 {
+				continue
+			}
+			if len(children) > 0 {
+				children = append(children, layout.Rigid(layout.Spacer{Height: 12}.Layout))
+			}
+			children = append(children, layout.Rigid(cardOf(rows)))
 		}
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Bottom: 12}.Layout(gtx, cardOf(rows))
-			}),
-			layout.Rigid(cardOf(chatRows)))
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	}
 	if u.pending != nil {
 		add(func(gtx layout.Context) layout.Dimensions {
@@ -694,11 +700,11 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	} else if t.Bytes == 0 {
 		heading(l.T("usage.empty"))
 	} else {
-		rows = append(rows, vspace(12))
+		cards[len(cards)-1] = append(cards[len(cards)-1], vspace(12))
 		add(func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.ring(gtx, l) })
 		})
-		rows = append(rows, vspace(12))
+		cards[len(cards)-1] = append(cards[len(cards)-1], vspace(12))
 		const shown = 4
 		for j, k := range u.categories {
 			if j == shown && len(u.categories) > shown+1 {
@@ -730,18 +736,20 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	if u.detail != nil {
 		return body(gtx)
 	}
+	add(func(gtx layout.Context) layout.Dimensions {
+		return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
+	})
+	newCard()
 	u.layoutShares(gtx, l, snap, names, add, heading)
 	if database > 0 {
 		heading(l.T("usage.database") + " · " + size(database))
 		note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
 	}
-	add(func(gtx layout.Context) layout.Dimensions {
-		return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
-	})
 	if len(u.chats) == 0 {
 		return body(gtx)
 	}
-	chat := func(w layout.Widget) { chatRows = append(chatRows, layout.Rigid(w)) }
+	newCard()
+	chat := add
 	chat(headingWidget(l.T("search.chats")))
 	if u.selectedBytes > 0 {
 		chat(noteWidget(l.T("usage.selected") + " · " + size(u.selectedBytes)))

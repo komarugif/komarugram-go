@@ -627,13 +627,14 @@ size-stability fixes remain in place.
   locked, and shows by itself when a pass goes on after a restart or runs from
   another window. `STORAGE_PNG_DIR` renders the pages.
 - **Storage usage** (`settings_usage.go`): Data and Storage → Storage
-  Usage (docs/DATA_AND_STORAGE.md). Two cards: what the storage holds (the
-  scopes as a `tabRow`, a plate of the accounts that could not be read, a
-  bar a volume, the ring of categories with a semantic description, the
-  legend, the data of the application by owner, with the Mini App
+  Usage (docs/DATA_AND_STORAGE.md). Three cards: the media (the scopes as
+  a `tabRow`, a plate of the accounts that could not be read, a bar a
+  volume, the ring of categories with a semantic description, the legend,
+  Refresh); the data of the application by owner, with the Mini App
   profiles under an accordion and the decoders leading to their
-  integrations, the history database) and its chats (a `search.Bar` as the chat
-  list's, `settingsItem` rows). A legend row is a `surface` of 52 dp with
+  integrations, and the history database; and the chats (a `search.Bar`
+  as the chat list's, `settingsItem` rows with the chats' photos). A
+  chat's own page is the first card alone. A legend row is a `surface` of 52 dp with
   its text centred in it, and its check mark inside the plate; a chat's
   check mark is the row's `trailing` control, inside its plate too. Past
   five categories the rest fold under Other, whose arrow turns and whose
