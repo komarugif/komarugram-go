@@ -58,15 +58,18 @@ func (c *messageComposer) pickerAllowed(tab model.PickerTab) bool {
 }
 func (c *messageComposer) checkMessage(chat int64, msg model.OutgoingMessage) error {
 	p := c.permissions(chat)
+	if choice := msg.InlineChoice(); choice != nil {
+		if err := p.Check(model.SendInline); err != nil {
+			return err
+		}
+		if msg.Inline != nil {
+			return p.Check(model.InlineSendKind(*choice))
+		}
+	}
 	switch {
 	case msg.Voice != nil:
 		return p.Check(model.SendVoice)
 	case msg.Item != nil:
-		if msg.Item.ResultID != "" {
-			if err := p.Check(model.SendInline); err != nil {
-				return err
-			}
-		}
 		return p.Check(model.ItemSendKind(*msg.Item))
 	case msg.Path != "" || msg.Files != nil:
 		if !p.Any(model.SendAttachments) {

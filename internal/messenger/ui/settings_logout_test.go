@@ -33,6 +33,7 @@ func TestLogOutConfirmationInView(t *testing.T) {
 	size := image.Pt(900, 600)
 	now := time.Unix(1000, 0)
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		p.Update(gtx, themeAuto, "ru")

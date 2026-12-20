@@ -55,11 +55,7 @@ func (s *Store) EditMessage(ctx context.Context, key model.MessageKey, text stri
 	h.Revision++
 	s.histories[key.ChatID] = h
 	if at == len(h.Messages)-1 {
-		for i := range s.chats {
-			if s.chats[i].ID == key.ChatID {
-				s.chats[i].Last.Text = text
-			}
-		}
+		s.setLast(key.ChatID, h.Messages)
 	}
 	s.mu.Unlock()
 	s.tellChanged()

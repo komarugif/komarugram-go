@@ -7,9 +7,9 @@
 //	go run ./cmd/render-all [-only regexp] [-compare directory] [-timeout d] [directory]
 //
 // The directory defaults to komarugram-renders in the system's temporary
-// directory, outside the tree, and its PNGs are removed first. The tests
-// compile once; a test that fails, or that is skipped or not found, is
-// reported and the others still run.
+// directory, outside the tree, and its PNGs, those of its directories too,
+// are removed first. The tests compile once; a test that fails, or that
+// is skipped or not found, is reported and the others still run.
 //
 // The tests draw on a clock of their own, the same in every run, so that
 // two runs of the same code draw the same pixels. -compare names the
@@ -62,6 +62,9 @@ func renders() []render {
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
 		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
+		render{"news-settings", "TestRenderNewsSettings", []string{"NEWS_SETTINGS_PNG_DIR={out}"}},
+		render{"news-translate", "TestRenderNewsTranslate", []string{"NEWS_TRANSLATE_PNG={out}/news-translate.png"}},
+		render{"translation", "TestRenderTranslation", []string{"TRANSLATE_PNG_DIR={out}"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},
@@ -122,6 +125,9 @@ func renders() []render {
 		render{"chat-previews", "TestRenderChatPreviews", []string{"CHAT_PREVIEW_PNG={out}/chat-previews.png"}},
 		render{"unwrapped", "TestRenderUnwrapped", []string{"UNWRAPPED_PNG={out}/unwrapped.png"}},
 		render{"service", "TestRenderService", []string{"SERVICE_PNG={out}/service.png"}},
+		render{"inline", "TestRenderInline", []string{"INLINE_PNG_DIR={out}/inline"}},
+		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
+		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
@@ -146,6 +152,7 @@ func renders() []render {
 		render{"profile-links-inactive", "TestLinksEditFirstInactiveCollectible", []string{"PROFILE_PNG_DIR={out}"}},
 		render{"saved-empty", "TestRenderEmptySavedMessages", []string{"SAVED_EMPTY_PNG={out}/saved-empty.png"}},
 		render{"shared", "TestRenderSharedMediaAndThemes", []string{"SHARED_PNG={out}/shared"}},
+		render{"own-gifts", "TestRenderOwnGifts", []string{"SHARED_PNG={out}/shared"}},
 		render{"registration-offer", "TestRenderRegistrationOffer", []string{"REGISTRATION_OFFER_PNG={out}/registration-offer"}},
 		render{"storage-offer", "TestRenderStorageOffer", []string{"STORAGE_PNG_DIR={out}"}},
 		render{"toasts", "TestRenderToasts", []string{"TOAST_PNG_DIR={out}"}},
@@ -200,7 +207,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	old, _ := filepath.Glob(filepath.Join(out, "*.png"))
+	old, _ := listPNGs(out)
 	for _, f := range old {
 		os.Remove(f)
 	}
@@ -252,7 +259,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 			fmt.Println("    " + line)
 		}
 	}
-	pngs, _ := filepath.Glob(filepath.Join(out, "*.png"))
+	pngs, _ := listPNGs(out)
 	fmt.Printf("%d PNGs in %s\n", len(pngs), out)
 	if compare != "" {
 		diffs, err := compareRenders(out, compare)

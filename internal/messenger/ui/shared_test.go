@@ -72,6 +72,7 @@ func TestGiftCardPlaysOnHoverWithoutAutoplay(t *testing.T) {
 			size := image.Pt(160, 160)
 			var art image.Image
 			frame := func() {
+				settleBubble()
 				now = now.Add(time.Second / 60)
 				ops.Reset()
 				gtx := sharedContext(&ops, size)
@@ -133,6 +134,7 @@ func TestGiftDialogKeepsDisplayFramesRunningDuringPlayback(t *testing.T) {
 	p.gift = newGiftDialog(page.Messages[0])
 	l := localization.For("en")
 	frame := func(animate bool) bool {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(800, 800))
 		gtx.Source = router.Source()
@@ -176,6 +178,7 @@ func TestGiftCardsRestorePointerStateAfterScrimCloses(t *testing.T) {
 			var router input.Router
 			now := time.Unix(1000, 0)
 			frame := func() {
+				settleBubble()
 				ops := new(op.Ops)
 				gtx := sharedContext(ops, image.Pt(1000, 800))
 				gtx.Now, gtx.Source = now, router.Source()
@@ -266,6 +269,7 @@ func TestChatHeaderClickableAndDialogBlocksOutside(t *testing.T) {
 	var router input.Router
 	clicked := false
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()
@@ -492,8 +496,14 @@ func sharedMediaAndThemesRender(t *testing.T) {
 	awaitShared(t, info)
 	info.messages[0].Gift.SenderHidden = true
 	render("gifts")
+	// A unique gift its owner has, one kept on the blockchain that an
+	// account hosts, and one that is not unique, with the terms of Stars.
 	info.gift = newGiftDialog(info.messages[1])
 	render("gift-details")
+	info.gift = newGiftDialog(info.messages[3])
+	render("gift-details-blockchain")
+	info.gift = newGiftDialog(info.messages[0])
+	render("gift-details-regular")
 	info.gift = nil
 	info.selectSection(model.SharedPolls)
 	awaitShared(t, info)
@@ -525,6 +535,7 @@ func TestInfoThumbDragStableAcrossUnequalContent(t *testing.T) {
 	var router input.Router
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(640, 360))
 		gtx.Source = router.Source()
@@ -633,6 +644,7 @@ func TestChatInfoCopiesUsername(t *testing.T) {
 	defer p.Destroy()
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()
@@ -683,6 +695,7 @@ func TestChatInfoDetails(t *testing.T) {
 	}
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()
@@ -708,6 +721,7 @@ func TestChatInfoIDAndPhone(t *testing.T) {
 	l := localization.For("en")
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 2000))
 		gtx.Source = router.Source()
@@ -819,6 +833,7 @@ func TestChatInfoChannelIDAndCreation(t *testing.T) {
 	l := localization.For("en")
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 2000))
 		gtx.Source = router.Source()
@@ -917,6 +932,7 @@ func TestChatInfoSavesMessagesToTheCache(t *testing.T) {
 	l := localization.For("en")
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 2000))
 		gtx.Source = router.Source()

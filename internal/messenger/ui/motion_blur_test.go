@@ -151,6 +151,7 @@ func TestCoverStreaks(t *testing.T) {
 	now := time.Now()
 	var router input.Router
 	frame := func() (next bool) {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Now = now

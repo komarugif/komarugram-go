@@ -117,7 +117,9 @@ type Global struct {
 	// NewsBrowser opens the links of the feed's posts beside it, in the
 	// feed's own site panel, where the machine can host one; elsewhere
 	// they open the way they do without it.
-	NewsBrowser        bool               `json:"news_browser,omitempty"`
+	NewsBrowser bool `json:"news_browser,omitempty"`
+	// Translation is the chats' automatic translation (docs/TRANSLATION.md).
+	Translation        Translation        `json:"translation,omitzero"`
 	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
 	Menus              Menus              `json:"menus,omitempty"`
 	Theme              Theme              `json:"theme"`
@@ -568,6 +570,35 @@ type Account struct {
 	Visibility *Visibility `json:"visibility,omitempty"`
 	// StorageChannel is where Local Premium keeps its lists: model.StorageBinding.
 	StorageChannel *StorageChannel `json:"storage_channel,omitempty"`
+	// NewsTranslateAnswered: the user answered For You's offer to
+	// translate its posts, and it is not shown again, as both official
+	// clients keep the answer on the device.
+	NewsTranslateAnswered bool `json:"news_translate_answered,omitempty"`
+	// ChatTranslations are the chats the user turned translation on or
+	// off in, as Telegram for Android keeps its translatingDialogs.
+	ChatTranslations map[int64]ChatTranslation `json:"chat_translations,omitempty"`
+}
+
+// Translation is the chats' automatic translation, the same for every
+// account, as Telegram Desktop keeps it in the app's settings.
+type Translation struct {
+	// Off turns the translation bar of the chats off: Translate Entire
+	// Chats, on by default.
+	Off bool `json:"off,omitempty"`
+	// To is the language the chats are translated into; empty: the
+	// interface's.
+	To string `json:"to,omitempty"`
+	// Skip are the languages never translated, the Do Not Translate list;
+	// empty: the interface's language.
+	Skip []string `json:"skip,omitempty"`
+}
+
+// ChatTranslation is a chat's translation, as the user left it: On shows
+// it translated, into To when set; off is the original, also in a channel
+// that translates itself.
+type ChatTranslation struct {
+	On bool   `json:"on,omitempty"`
+	To string `json:"to,omitempty"`
 }
 
 // StorageChannel is model.StorageBinding as it is kept.
@@ -645,7 +676,9 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
-		set("storage_channel", a.StorageChannel != nil, a.StorageChannel))
+		set("storage_channel", a.StorageChannel != nil, a.StorageChannel),
+		set("news_translate_answered", a.NewsTranslateAnswered, a.NewsTranslateAnswered),
+		set("chat_translations", len(a.ChatTranslations) > 0, a.ChatTranslations))
 	var entry []byte
 	if err == nil {
 		entry, err = json.Marshal(fields)
@@ -1760,6 +1793,45 @@ func (s *Store) NewsBrowser() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.global.NewsBrowser
+}
+
+// SetTranslation changes the chats' automatic translation.
+func (s *Store) SetTranslation(t Translation) error {
+	t.Skip = slices.Clone(t.Skip)
+	return s.change(func(g *Global) { g.Translation = t })
+}
+
+// NewsTranslateAnswered reports whether account id answered For You's
+// offer to translate.
+func (s *Store) NewsTranslateAnswered(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountLocked(id).NewsTranslateAnswered
+}
+
+// AnswerNewsTranslate keeps that account id answered it.
+func (s *Store) AnswerNewsTranslate(id string) error {
+	return s.changeAccount(id, func(a *Account) { a.NewsTranslateAnswered = true })
+}
+
+// ChatTranslation is how account id left the translation of chat, ok when
+// the user chose.
+func (s *Store) ChatTranslation(id string, chat int64) (ChatTranslation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.accountLocked(id).ChatTranslations[chat]
+	return t, ok
+}
+
+// SetChatTranslation keeps the user's choice for chat.
+func (s *Store) SetChatTranslation(id string, chat int64, t ChatTranslation) error {
+	return s.changeAccount(id, func(a *Account) {
+		a.ChatTranslations = maps.Clone(a.ChatTranslations)
+		if a.ChatTranslations == nil {
+			a.ChatTranslations = map[int64]ChatTranslation{}
+		}
+		a.ChatTranslations[chat] = t
+	})
 }
 
 // SetNewsBrowser chooses whether the links of the news feed's posts open

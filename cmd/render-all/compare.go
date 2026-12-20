@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,19 +23,23 @@ type difference struct {
 	note string
 }
 
-// compareRenders compares the PNGs of out with those of the same names in
+// compareRenders compares the PNGs of out with those of the same paths in
 // base, pixel by pixel, and reports the ones that differ. The render
 // tests draw on a clock of their own (rendering in internal/messenger/ui),
 // so that a render differs only where what it draws changed.
 func compareRenders(out, base string) ([]difference, error) {
 	names := map[string]bool{}
 	for _, dir := range []string{out, base} {
-		pngs, err := filepath.Glob(filepath.Join(dir, "*.png"))
+		pngs, err := listPNGs(dir)
 		if err != nil {
 			return nil, err
 		}
 		for _, p := range pngs {
-			names[filepath.Base(p)] = true
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				return nil, err
+			}
+			names[rel] = true
 		}
 	}
 	sorted := make([]string, 0, len(names))
@@ -64,6 +69,22 @@ func compareRenders(out, base string) ([]difference, error) {
 		}
 	}
 	return diffs, nil
+}
+
+// listPNGs lists the PNGs of dir and of the directories in it, where
+// some tests put theirs (inline/, gifts/).
+func listPNGs(dir string) ([]string, error) {
+	var pngs []string
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && filepath.Ext(path) == ".png" {
+			pngs = append(pngs, path)
+		}
+		return nil
+	})
+	return pngs, err
 }
 
 func readPNG(path string) (image.Image, error) {

@@ -2,7 +2,10 @@
 
 package model
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 type NewsTab int
 
@@ -86,11 +89,27 @@ type NewsReactor interface {
 // collapsed card releases it or undoes it, as Telegram Desktop holds it
 // in its events outbox. An album is rated under its lowest message id,
 // the stable id of the post.
+// NewsTranslator translates posts of the feed (feed.translatePosts),
+// those of channels the user is not in too. Texts answers one text for
+// each post asked, in their order: an empty one is a post Telegram did
+// not translate.
+type NewsTranslator interface {
+	TranslateNewsPosts(ctx context.Context, posts []Message, to string) ([]TranslatedText, error)
+}
+
+// TranslatedText is a post's text in another language, with its
+// formatting.
+type TranslatedText struct {
+	Text     string
+	Entities []Entity
+}
+
 type NewsRater interface {
 	RateNewsPost(context.Context, Message, bool) error
 	// HoldNewsDislike queues a Not interested and answers the id the
-	// card owns. ReleaseNewsDislike tells the held answer; DropNewsDislike
-	// cancels it, no request made.
+	// card owns. ReleaseNewsDislike tells the held answer and hides the
+	// post's channel from For You; DropNewsDislike cancels it, no request
+	// made.
 	HoldNewsDislike(Message) uint64
 	ReleaseNewsDislike(uint64)
 	DropNewsDislike(uint64)
@@ -137,4 +156,60 @@ type NewsSnapshot struct {
 type NewsSnapshots interface {
 	NewsSnapshot(tab NewsTab) NewsSnapshot
 	SaveNewsSnapshot(tab NewsTab, snapshot NewsSnapshot)
+}
+
+// NewsSettings are the feed's settings Telegram keeps for the account
+// (FeedSettings, layer 237): the tab News opens on, the sources of the
+// Added feed and For You's translation. The client keeps the last answer
+// and shows it until the next one.
+type NewsSettings struct {
+	// OpenAdded opens News on the Added tab rather than For You.
+	OpenAdded bool
+	// ExcludeArchive leaves the archived channels out of Added.
+	ExcludeArchive bool
+	// Folders are the chat folders Added reads its channels from; none:
+	// every channel. A channel added to News alone always stays.
+	Folders []int64
+	// ExpandedView is the other clients' choice of expanded posts;
+	// KomaruGram's are always expanded, and it only keeps the value.
+	ExpandedView bool
+	// TranslateTo is For You's target language, empty while it is off;
+	// DoNotTranslate the languages it never translates.
+	TranslateTo    string
+	DoNotTranslate []string
+}
+
+// NewsHiddenChannels is a page of the channels Not interested hid from
+// For You, the newest first. Count is all of them, not the page's or the
+// search's; Next is the offset of the page after it, empty at the end.
+type NewsHiddenChannels struct {
+	Count    int
+	Channels []Chat
+	Next     string
+}
+
+// ErrHiddenChannelsLimit is Telegram's refusal to hide one more channel
+// from For You: the hidden list is full.
+var ErrHiddenChannelsLimit = errors.New("hidden channels limit reached")
+
+// NewsSettingsSource keeps the feed's settings on Telegram. NewsSettings
+// is the kept copy, ok once Telegram has told it; LoadNewsSettings asks
+// again. The setters answer the settings Telegram keeps after them.
+type NewsSettingsSource interface {
+	NewsSettings() (settings NewsSettings, ok bool)
+	LoadNewsSettings(context.Context) (NewsSettings, error)
+	// SetNewsTab keeps the tab the user picked, off the frame: the copy
+	// at once, Telegram after it.
+	SetNewsTab(NewsTab)
+	SetNewsSources(ctx context.Context, excludeArchive bool, folders []int64) (NewsSettings, error)
+	// HiddenNewsChannels pages the hidden channels from offset ("" for
+	// the first page), those whose title or username match query when
+	// it is not empty.
+	HiddenNewsChannels(ctx context.Context, query, offset string, limit int) (NewsHiddenChannels, error)
+	// SetNewsChannelHidden hides a channel from For You or brings it back.
+	SetNewsChannelHidden(ctx context.Context, channel int64, hidden bool) error
+	// SetNewsTranslation saves For You's translation: the target
+	// language, empty to turn it off, and the languages it never
+	// translates.
+	SetNewsTranslation(ctx context.Context, to string, skip []string) (NewsSettings, error)
 }

@@ -56,6 +56,7 @@ func musicPlayerRender(t *testing.T) {
 		theme := testTheme(gtx, sc)
 		full, small := image.Pt(420, 820), image.Pt(320, 460)
 		frame := func(size image.Point, delta time.Duration) {
+			settleBubble()
 			gtx.Ops.Reset()
 			gtx.Constraints = layout.Exact(size)
 			gtx.Now = gtx.Now.Add(delta)

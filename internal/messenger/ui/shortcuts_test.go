@@ -31,6 +31,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 	p := &settingsPage{}
 	now := time.Unix(1000, 0)
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: now, Constraints: layout.Exact(image.Pt(900, 1800)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		view.Update(gtx, localization.For("en"))

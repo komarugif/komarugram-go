@@ -25,15 +25,18 @@ import (
 // history forwards, what the media viewer shows, and the song the music
 // player plays. Who opens it sends, with prepare and forwardTo.
 type forwardPicker struct {
-	shareURL     string
-	folders      func() []model.Folder
-	goToMessage  bool
-	goTo         *checkbox.Checkboxes[string]
-	navigate     func(model.Chat)
-	confirming   bool
-	hasMedia     bool
-	allowOptions bool
-	options      model.ForwardOptions
+	shareURL string
+	// Inline queries use the same search and folders, with a single
+	// selection. Prepared messages also ask before sending.
+	inline, prepared bool
+	folders          func() []model.Folder
+	goToMessage      bool
+	goTo             *checkbox.Checkboxes[string]
+	navigate         func(model.Chat)
+	confirming       bool
+	hasMedia         bool
+	allowOptions     bool
+	options          model.ForwardOptions
 	// Non-nil for a partial album selection. The IDs identify the subsets
 	// that need captions removed by the server.
 	omitAlbumCaptions        map[model.MessageID]bool
@@ -234,6 +237,9 @@ func (f *forwardPicker) layout(gtx layout.Context, l localization.Catalog, targe
 			f.modal.Close()
 		}
 		if c, ok := f.clicked(gtx, targets); ok {
+			if f.inline && !f.prepared {
+				return c, true
+			}
 			f.target, f.confirming = c, true
 			f.modal.field, f.modal.focus = nil, true
 		}
@@ -251,6 +257,9 @@ func (f *forwardPicker) layout(gtx layout.Context, l localization.Catalog, targe
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					heading := l.T("history.forward_to")
+					if f.inline {
+						heading = l.T("inline.switch_choose")
+					}
 					if f.shareURL != "" {
 						heading = l.T("folder_links.share_to")
 					}
@@ -318,6 +327,9 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 					if f.shareURL != "" {
 						return label(gtx, l.Format("folder_links.share_confirm", map[string]string{"chat": l.ChatTitle(f.target), "url": f.shareURL}), token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
 					}
+					if f.prepared {
+						return label(gtx, l.Format("inline.send_to", map[string]string{"chat": l.ChatTitle(f.target)}), token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
+					}
 					return label(gtx, l.Format("history.forward_confirm", map[string]string{"chat": l.ChatTitle(f.target)}), token.TypestyleTitleMedium, sc.Surface.OnColor, 0)
 				}),
 				vspace(16),
@@ -362,7 +374,7 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 						return f.loader.centered(gtx, l, 24)
 					}
 					text := l.T("history.select_forward")
-					if f.options.DropAuthor || f.shareURL != "" {
+					if f.options.DropAuthor || f.shareURL != "" || f.prepared {
 						text = l.T("composer.send")
 					}
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X

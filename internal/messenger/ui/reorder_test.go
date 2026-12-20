@@ -25,6 +25,7 @@ func TestChipDragPinsTheImmovableLinks(t *testing.T) {
 	// The chips are laid out in one line, 50 px wide, 60 px apart: the
 	// drag takes a chip across the others by the pointer alone.
 	frame := func(ids []string, active int) []string {
+		settleBubble()
 		ops.Reset()
 		gtx := sharedContext(ops, image.Pt(400, 100))
 		gtx.Source = router.Source()

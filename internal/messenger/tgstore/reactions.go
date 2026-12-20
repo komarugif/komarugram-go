@@ -5,7 +5,6 @@ package tgstore
 import (
 	"cmp"
 	"context"
-	"errors"
 	"math"
 	"slices"
 	"sync"
@@ -26,7 +25,7 @@ const (
 	reactionsLimitPremium = 3
 )
 
-var errNotConnected = errors.New("not connected to Telegram")
+var errNotConnected = model.ErrNotConnected
 
 // reactionState is what the store knows of the reactions allowed.
 type reactionState struct {

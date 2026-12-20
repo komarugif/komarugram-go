@@ -104,6 +104,7 @@ func viewerOpeningRender(t *testing.T) {
 	metric := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	theme := testTheme(layout.Context{Metric: metric}, appColors{}.scheme(a.dark()))
 	frame := func(at time.Time) {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: at, Constraints: layout.Exact(size), Metric: metric, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, theme)

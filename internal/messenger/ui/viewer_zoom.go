@@ -242,6 +242,12 @@ func (v *mediaViewer) wheel(gtx layout.Context, e pointer.Event, items []model.M
 		z.panBy(d.Mul(-1), native, view)
 		return
 	}
+	v.wheelItems(gtx, e, items, i, d)
+}
+
+func (v *mediaViewer) wheelItems(gtx layout.Context, e pointer.Event, items []model.Message, i int, d f32.Point) {
+	z := &v.zoom
+	notch := scroll.NotchDistance(gtx.Metric)
 	// An item for each notch of the wheel, at once however fast it turns, as
 	// in Telegram Desktop, and for each notch's distance on a touchpad.
 	step := d.Y

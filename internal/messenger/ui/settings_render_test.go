@@ -100,6 +100,7 @@ func TestFolderSettingsActions(t *testing.T) {
 	// settings scroll container does after transforming input to the card.
 	l := localization.For("ru")
 	frame := func() {
+		settleBubble()
 		gtx := h.context()
 		gtx.Source = router.Source()
 		v.update(gtx, p, l)
@@ -566,6 +567,7 @@ func settingsAccountsRender(t *testing.T) {
 	case "folders-hover":
 		var router input.Router
 		frame := func() {
+			settleBubble()
 			gtx := h.context()
 			gtx.Source = router.Source()
 			h.draw(gtx)

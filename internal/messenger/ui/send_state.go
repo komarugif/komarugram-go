@@ -111,12 +111,17 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // 25 and 26, before the layouts of the history were once more not to be
 // trusted by the heights kept; 27 and 28, before revised messages kept
 // their final heights separately from their animated heights; 29 and 30
-// predate the GRAM transfer card in the history; 31 and 32, the space
-// after an emoji, which go-text v0.3.4 shaped 0 wide and the text now
-// takes its width. 33 to 42 were taken on other branches.
+// predate the GRAM transfer card in the history; 31 and 32, the line
+// "via @bot" of messages sent through an inline bot; 33 and 34, the cards
+// of locations, contacts and gifts; 35 and 36, a contact's card before it
+// was a quote with its buttons; 37 and 38, replies on two lines and parts
+// quoted on one. 39 and 40 had read-only labels on switch-inline keys;
+// 41 and 42, the space after an emoji, which go-text v0.3.4 shaped 0 wide
+// and the text now takes its width. 43 and 44 were that change on a branch
+// without the cards above.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 43
+		return 45
 	}
-	return 44
+	return 46
 }

@@ -232,6 +232,7 @@ func TestForumHeaderBack(t *testing.T) {
 	var router input.Router
 	info := false
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(700, 500)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		a.updateReturn(gtx)
@@ -268,6 +269,7 @@ func TestCommentsBackDrawsChannel(t *testing.T) {
 	}
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(500, 600)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		a.layoutPage(gtx)

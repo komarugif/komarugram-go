@@ -4,7 +4,6 @@ package tgstore
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"maps"
@@ -169,57 +168,9 @@ func (s *Store) pickerItemsOf(ctx context.Context, docs []tg.DocumentClass, save
 func (s *Store) Picker(ctx context.Context, req model.PickerRequest) (model.PickerPage, error) {
 	s.history.mu.Lock()
 	api := s.history.api
-	peer := s.history.peers[req.ChatID]
 	s.history.mu.Unlock()
 	if req.Tab == model.PickerGIF && req.Query != "" {
-		if api == nil {
-			return model.PickerPage{}, errors.New("picker unavailable offline")
-		}
-		// Use the account's configured GIF provider, like Telegram Desktop.
-		cfg, err := api.HelpGetConfig(ctx)
-		if err != nil {
-			return model.PickerPage{}, err
-		}
-		username := cfg.GifSearchUsername
-		if username == "" {
-			username = "gif"
-		}
-		resolved, err := api.ContactsResolveUsername(ctx, &tg.ContactsResolveUsernameRequest{Username: username})
-		if err != nil {
-			return model.PickerPage{}, err
-		}
-		var bot tg.InputUserClass
-		for _, u := range resolved.Users {
-			if u, ok := u.(*tg.User); ok && u.Bot {
-				bot = &tg.InputUser{UserID: u.ID, AccessHash: u.AccessHash}
-				break
-			}
-		}
-		if bot == nil {
-			return model.PickerPage{}, errors.New("GIF search provider unavailable")
-		}
-		res, err := api.MessagesGetInlineBotResults(ctx, &tg.MessagesGetInlineBotResultsRequest{Bot: bot, Peer: peer.input(), Query: req.Query, Offset: req.Offset})
-		if err != nil {
-			return model.PickerPage{}, err
-		}
-		page := model.PickerPage{Next: res.NextOffset}
-		for _, raw := range res.Results {
-			if r, ok := raw.(*tg.BotInlineResult); ok && r.Content != nil {
-				item := s.pickerWebItem(ctx, r, cfg.WebfileDCID)
-				item.QueryID = res.QueryID
-				item.ResultID = r.ID
-				page.Items = append(page.Items, item)
-			}
-			if r, ok := raw.(*tg.BotInlineMediaResult); ok {
-				items := s.pickerItems(ctx, []tg.DocumentClass{r.Document})
-				for _, item := range items {
-					item.QueryID = res.QueryID
-					item.ResultID = r.ID
-					page.Items = append(page.Items, item)
-				}
-			}
-		}
-		return page, nil
+		return s.searchGIFs(ctx, api, req)
 	}
 	// The saved GIFs, or the catalogue of sets: as kept, while Telegram is
 	// asked what changed, offline too.
@@ -620,18 +571,10 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 	if msg.Files != nil {
 		return s.sendFiles(ctx, api, shown, peer, replyTo, msg, outgoing)
 	}
+	if c := msg.InlineChoice(); c != nil {
+		return s.sendInline(ctx, api, peer, replyTo, msg, *c, outgoing)
+	}
 	if msg.Item != nil {
-		if msg.Item.ResultID != "" {
-			res, err := api.MessagesSendInlineBotResult(ctx, &tg.MessagesSendInlineBotResultRequest{Peer: peer.input(), RandomID: msg.RandomID, QueryID: msg.Item.QueryID, ID: msg.Item.ResultID, ReplyTo: replyTo})
-			if err != nil {
-				return err
-			}
-			if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}); err != nil {
-				return err
-			}
-			_ = s.Handle(ctx, res)
-			return nil
-		}
 		s.history.mu.Lock()
 		ref, ok := s.history.refs[msg.Item.ID]
 		s.history.mu.Unlock()
@@ -770,32 +713,34 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 	return nil
 }
 
-func (s *Store) pickerWebItem(ctx context.Context, r *tg.BotInlineResult, dc int) model.PickerItem {
-	doc := r.Content
-	id := fmt.Sprintf("inline/%x", sha256.Sum256([]byte(doc.GetURL())))
-	m := &model.MessageMedia{ID: id, MIMEType: doc.GetMimeType(), Size: int64(doc.GetSize())}
-	for _, attr := range doc.GetAttributes() {
-		switch a := attr.(type) {
-		case *tg.DocumentAttributeVideo:
-			m.Width, m.Height = a.W, a.H
-		case *tg.DocumentAttributeImageSize:
-			m.Width, m.Height = a.W, a.H
+// searchGIFs is a page of the GIF search: the results of the bot the
+// configuration names, asked from the chat, as Telegram Desktop asks it;
+// they are sent without "via @bot" (hide_via), as Telegram Desktop sends
+// them.
+func (s *Store) searchGIFs(ctx context.Context, api *tg.Client, req model.PickerRequest) (model.PickerPage, error) {
+	if api == nil {
+		return model.PickerPage{}, errors.New("picker unavailable offline")
+	}
+	bot, err := s.gifSearchBot(ctx, api)
+	if err != nil {
+		return model.PickerPage{}, err
+	}
+	a, err := s.InlineResults(ctx, model.InlineQuery{Chat: req.ChatID, Bot: bot.ID, Query: req.Query, Offset: req.Offset})
+	if err != nil {
+		return model.PickerPage{}, err
+	}
+	page := model.PickerPage{Next: a.Next}
+	for _, r := range a.Results {
+		if r.Content == nil {
+			continue
 		}
+		page.Items = append(page.Items, model.PickerItem{
+			ID: r.Content.ID, DocumentID: r.DocumentID,
+			Media:  model.Message{Kind: r.ContentKind, Media: r.Content},
+			Inline: &model.InlineChoice{Bot: a.Bot, BotName: bot.Username, QueryID: a.QueryID, ResultID: r.ID, HideVia: true},
+		})
 	}
-	ref := fileLocation{WebURL: doc.GetURL(), DC: dc}
-	if d, ok := doc.(*tg.WebDocument); ok {
-		ref.WebHash = d.AccessHash
-	} else {
-		ref.WebNoProxy = true
-	}
-	s.history.mu.Lock()
-	s.history.refs[id] = ref
-	cache := s.history.cache
-	s.history.mu.Unlock()
-	if cache != nil {
-		_ = cache.Put(ctx, "ref/"+id, ref)
-	}
-	return model.PickerItem{ID: id, Media: model.Message{Kind: model.MessageGIF, Media: m}}
+	return page, nil
 }
 
 func (s *Store) RememberPicker(ctx context.Context, tab model.PickerTab, item model.PickerItem) error {

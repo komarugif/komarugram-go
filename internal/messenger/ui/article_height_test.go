@@ -106,6 +106,7 @@ func TestArticleLoadsMediaNearTheView(t *testing.T) {
 	p.images = &imageOps{}
 	t.Cleanup(p.Close)
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: now, Constraints: layout.Exact(image.Pt(500, 600)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		p.images.BeginFrame()
@@ -164,6 +165,7 @@ func BenchmarkLongArticleFrame(b *testing.B) {
 	base := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(image.Pt(700, 800)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	theme := testTheme(base, schemes.SchemeBaselineLight())
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(image.Pt(700, 800)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, theme)

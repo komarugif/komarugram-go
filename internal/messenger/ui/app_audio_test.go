@@ -48,6 +48,7 @@ func TestAudioBarOverOtherPages(t *testing.T) {
 
 	var page image.Point
 	frame := func(gtx layout.Context) {
+		settleBubble()
 		a.withAudioBar(gtx, a.catalog(), func(gtx layout.Context) layout.Dimensions {
 			page = gtx.Constraints.Max
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), a.catalog())

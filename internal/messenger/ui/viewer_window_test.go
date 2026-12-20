@@ -62,6 +62,7 @@ func TestViewerWindowOpensAndClosesWithItsAccount(t *testing.T) {
 
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(900, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, content.Theme(gtx))
 		content.Layout(gtx)

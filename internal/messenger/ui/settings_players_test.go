@@ -40,6 +40,7 @@ func TestSettingsOpenDoesNotWaitForPlayers(t *testing.T) {
 	gtx := layout.Context{Ops: ops, Constraints: layout.Exact(image.Pt(800, 1600)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx.Now = time.Now()
 		p.Update(gtx, themeAuto, "ru")

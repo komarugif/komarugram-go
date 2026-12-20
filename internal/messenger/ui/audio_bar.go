@@ -161,6 +161,10 @@ func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 		v.musicStepLocked(1, true)
 		return
 	}
+	if v.pages != nil {
+		v.voiceStepLocked(1, true)
+		return
+	}
 	page, list, queue := v.page, v.list, v.queue
 	v.mu.Unlock()
 	// This runs on the player's goroutine: the page's own list is not
@@ -170,7 +174,7 @@ func (v *audioPlayer) advance(m model.Message, playback audioPlayback) {
 		messages = page.audioMessages(list)
 	}
 	if next, ok := nextAudio(messages, m); ok {
-		v.start(page, list, next, nil, -1, m.Key)
+		v.start(page, list, next, nil, -1, audioStep{m.Key, 1})
 	} else {
 		v.mu.Lock()
 		if v.key == m.Key {
@@ -201,12 +205,12 @@ func neighborAudio(messages []model.Message, m model.Message, delta int) (model.
 				if before == nil {
 					return model.Message{}, false
 				}
-				return *before, internalAudio(*before)
+				return *before, true
 			}
 			after = true
-		case audioKind(other.Kind) != audioKind(m.Kind) || other.Media == nil || other.Deleted:
+		case audioKind(other.Kind) != audioKind(m.Kind) || other.Deleted || !internalAudio(other):
 		case after:
-			return other, internalAudio(other)
+			return other, true
 		default:
 			before = &messages[i]
 		}
@@ -220,13 +224,21 @@ func (v *audioPlayer) skip(delta int) { v.skipFrom(model.MessageKey{}, delta) }
 
 func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 	v.mu.Lock()
-	if v.music != nil && (key == (model.MessageKey{}) || key == v.key) {
+	if key != (model.MessageKey{}) && key != v.key {
+		v.mu.Unlock()
+		return
+	}
+	if v.music != nil {
 		v.musicStepLocked(delta, false)
+		return
+	}
+	if v.pages != nil {
+		v.voiceStepLocked(delta, false)
 		return
 	}
 	m, page, list, queue := v.msg, v.page, v.list, v.queue
 	v.mu.Unlock()
-	if page == nil || key != (model.MessageKey{}) && key != m.Key {
+	if page == nil {
 		return
 	}
 	messages := queue
@@ -234,7 +246,7 @@ func (v *audioPlayer) skipFrom(key model.MessageKey, delta int) {
 		messages = page.audioMessages(list)
 	}
 	if to, ok := neighborAudio(messages, m, delta); ok {
-		v.start(page, list, to, nil, -1, m.Key)
+		v.start(page, list, to, nil, -1, audioStep{m.Key, delta})
 	}
 }
 
@@ -253,6 +265,11 @@ func (v *audioPlayer) neighbors(refresh bool) (before, after bool) {
 	if v.music != nil {
 		v.refreshMusicLocked(refresh)
 		return v.music.canStep(v.key, -1), v.music.canStep(v.key, 1)
+	}
+	if v.pages != nil {
+		v.refreshAudioPagesLocked(refresh)
+		i := songIndex(v.pages.items, v.key)
+		return i > 0, i >= 0 && i+1 < len(v.pages.items)
 	}
 	var messages []model.Message
 	if source, ok := v.page.source.(interface {
@@ -492,6 +509,8 @@ func (p *chatPage) audioBarInput(gtx layout.Context, away bool) {
 		// Over the chat of what plays, the history goes to it; over
 		// another, or another page, that chat opens at it.
 		switch {
+		case inlineAudioMessage(m):
+			p.jumpToInlineAudio(gtx, m.Key)
 		case m.Playlist:
 			// A song of a profile's playlist is in no chat: the
 			// playlist opens.
@@ -519,6 +538,13 @@ func audioTitle(m model.Message, now time.Time, l localization.Catalog) (string,
 			title = l.T("history.file")
 		}
 		return title, m.Media.Performer
+	}
+	if inlineAudioMessage(m) {
+		title := m.Media.Title
+		if title == "" {
+			title = l.T("history.voice")
+		}
+		return title, m.SenderName
 	}
 	name := m.SenderName
 	if m.Outgoing {

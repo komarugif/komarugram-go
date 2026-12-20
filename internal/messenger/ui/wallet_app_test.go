@@ -90,6 +90,7 @@ func (h *walletApp) context() layout.Context {
 
 // draw draws the section as the window does.
 func (h *walletApp) draw(gtx layout.Context) {
+	settleBubble()
 	a := h.app
 	l := localization.For(h.prefs.Global().Language)
 	a.images.BeginFrame()
@@ -103,6 +104,7 @@ func (h *walletApp) draw(gtx layout.Context) {
 
 // frame draws a frame, after before when it is set.
 func (h *walletApp) frame(before func(gtx layout.Context)) {
+	settleBubble()
 	gtx := h.context()
 	if before != nil {
 		before(gtx)
@@ -151,6 +153,11 @@ func (h *walletApp) render(path string, draw func(layout.Context)) {
 		h.t.Fatal(err)
 	}
 	defer win.Release()
+	// The pictures the frames before asked for (avatars, covers) are
+	// there in the one shot, as on the screen a moment later.
+	for range 2 {
+		draw(h.context())
+	}
 	gtx := h.context()
 	draw(gtx)
 	if err := win.Frame(gtx.Ops); err != nil {

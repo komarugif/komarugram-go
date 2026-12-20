@@ -15,7 +15,7 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	case 8:
 		return model.SendPermissions{Unavailable: true, Broadcast: true}
 	case 7:
-		return model.SendPermissions{Default: model.SendPhoto | model.SendVoice | model.SendGIF}
+		return model.SendPermissions{Default: model.SendPhoto | model.SendVoice | model.SendGIF | model.SendInline}
 	case 10:
 		return model.SendPermissions{Personal: model.SendText, Until: s.created.Add(24 * time.Hour).Unix()}
 	default:

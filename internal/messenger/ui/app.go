@@ -194,7 +194,8 @@ type App struct {
 	drop fileDrop
 	// mini runs the Mini Apps of bots; nil when the store cannot ask for
 	// them.
-	mini *webApps
+	mini   *webApps
+	inline inlineActions
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -516,6 +517,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.keep = func() preferences.Keep { return a.visibility().Keep }
 	a.settings.setKeep = func(k preferences.Keep) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Keep = k })
+	}
+	a.settings.translation = &translationSettings{
+		get: func() preferences.Translation { return a.preferences.Global().Translation },
+		set: a.preferences.SetTranslation,
+		premium: func() bool {
+			ps, ok := a.store.(model.PremiumSource)
+			return ok && ps.Premium().Active
+		},
+		toast: &a.settings.toast,
 	}
 	a.settings.notifyView.get = func() preferences.Notify { return a.preferences.Global().Notify }
 	a.settings.notifyView.set = func(n preferences.Notify) {
@@ -959,6 +969,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
+	p.prefs, p.account = a.preferences, a.accountID
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -1041,12 +1052,25 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
 	}
+	p.previewInline = a.viewer.openInline
+	p.openRounds = func(m model.Message) {
+		var known []model.Message
+		if p.chat == m.Key.ChatID {
+			known = p.messages
+		}
+		a.viewer.OpenRounds(m, known)
+	}
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
 		a.openBoxFiles(p, media, chat, current, items, closed)
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.startInline = a.startInline
+	p.switchInline = a.switchInline
+	p.openViaBot = a.openViaBot
+	p.inlineOrigin = a.inlineOrigin
+	p.openInlineAudio = a.openInlineAudio
 	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
@@ -1355,6 +1379,10 @@ func (a *App) Update(gtx layout.Context) {
 	if a.compacting() {
 		return
 	}
+	if d := a.inline.dialog; d != nil {
+		d.picker.modal.Update(gtx, d.picker.busy)
+		gtx = gtx.Disabled()
+	}
 	a.sessionEnded.Update(gtx, a.store)
 	a.connectionFailed.Update(gtx, a.store)
 	a.settings.emojiView.drain()
@@ -1460,6 +1488,7 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	a.news.interests.poll(a)
+	a.news.pollSettings(a)
 	if a.section.kind == sectionNews {
 		if a.newsAvailable() {
 			a.news.update(gtx, a)
@@ -1892,6 +1921,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	} else {
 		a.updateMiniApps(gtx, a.history, a.catalog())
 	}
+	a.updateInlineActions()
+	inlineGtx := gtx
+	if a.inline.dialog != nil {
+		gtx = gtx.Disabled()
+	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
 	// Leaving can remove the selected dialog before its history is laid out.
 	// Drain the completed operation even when the right pane is now empty.
@@ -2135,6 +2169,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
+	a.settings.translation.layoutDialog(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
 	a.sessionEnded.Layout(overlayGtx, a.catalog())
 	a.connectionFailed.Layout(overlayGtx, a.catalog())
@@ -2146,6 +2181,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	if a.storageOffer != nil {
 		a.storageOffer.Layout(overlayGtx, a.catalog())
+	}
+	if d := a.inline.dialog; d != nil {
+		d.layout(inlineGtx, a, a.catalog())
 	}
 	a.toast.bd = nil
 	if overlays.toasts {

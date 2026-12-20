@@ -116,6 +116,7 @@ func TestChatHeaderAvatarOpensPhoto(t *testing.T) {
 	var router input.Router
 	var avatar, header int
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()
@@ -170,6 +171,7 @@ func TestViewerOpensProfilePhotos(t *testing.T) {
 	}
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		gtx := sharedContext(new(op.Ops), image.Pt(800, 600))
 		gtx.Source = router.Source()
 		images.BeginFrame()
@@ -280,6 +282,7 @@ func TestChatInfoAvatarOpensPhoto(t *testing.T) {
 	}
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()

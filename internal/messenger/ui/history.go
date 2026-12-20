@@ -115,6 +115,13 @@ type messageRow struct {
 	comments surface
 	// reply is the quote of the message replied to, which shows it.
 	reply surface
+	// place is the card of the message's location, which opens the map,
+	// or of its contact, which opens the contact's chat; gift, the card of
+	// its gift.
+	place surface
+	gift  *giftCard
+	// contactButtons are the buttons under a contact: write, add.
+	contactButtons [2]surface
 	// preview is the card of the link preview, and instantView its
 	// Instant View button.
 	preview, instantView surface
@@ -141,6 +148,7 @@ type messageRow struct {
 	// forward is the line of whom the message was forwarded from, which
 	// opens their chat when Telegram told who they are.
 	forward  widget.Clickable
+	via      *widget.Clickable
 	sticker  surface
 	audio    audioRow
 	revealed bool
@@ -216,9 +224,17 @@ type chatPage struct {
 	// closed.
 	polls     map[model.MessageID]*pollState
 	pollVotes pollVotesDialog
-	pollStop  pollStop
+	// gift is the dialog of a gift of the history, opened by its card.
+	gift     *giftDialog
+	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
+	// chatTr is the chat's translation as a whole (chat_translate.go);
+	// prefs keeps its settings, and account names the account they are
+	// kept under.
+	chatTr  chatTranslation
+	prefs   *preferences.Store
+	account func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
 	chatSearch chatSearch
 	chatMenu   chatMenu
@@ -434,9 +450,11 @@ type chatPage struct {
 	// player, which goes on when another chat is shown. audioBar shows
 	// what it plays over the history. sharedAudio says it is the
 	// account's (Music), which goes on when the page closes.
-	audio       *audioPlayer
-	sharedAudio bool
-	audioBar    audioBar
+	audio         *audioPlayer
+	sharedAudio   bool
+	audioBar      audioBar
+	floatingRound floatingRound
+	openRounds    func(model.Message)
 	// audioList, when set, is the list of messages that plays on from one
 	// of this page's, in place of the chat's history: the section of the
 	// info that is open.
@@ -466,7 +484,13 @@ type chatPage struct {
 	openStory   func(model.Message)
 	openStoryOf func(model.StoryRef)
 	// openGIF opens a GIF in the viewer, among the chat's GIFs.
-	openGIF func(model.Message)
+	openGIF         func(model.Message)
+	previewInline   func(*inlinePreview)
+	startInline     func(bot int64, param string)
+	switchInline    func(layout.Context, int64, model.InlineQueryButton)
+	openViaBot      func(layout.Context, int64, string)
+	inlineOrigin    func() chatReturn
+	openInlineAudio func(chatReturn) *messageComposer
 	// openBoxFiles shows files of the box of files in the viewer, isolated
 	// from the chat; closed is told when it closes.
 	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func())
@@ -694,6 +718,7 @@ func (p *chatPage) Close() {
 	if !p.sharedAudio {
 		p.audio.stop()
 	}
+	p.chatTr.stopDetecting()
 	p.media.Close()
 	if p.files != nil && !p.files.shared {
 		p.files.Close()
@@ -779,9 +804,13 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 	p.sourceEvents(l)
 	p.htmlEvents(l)
 	playing := p.audioBarSize(gtx)
-	bar := playing + p.pinnedHeight(gtx, c.ID)
+	pinned := p.pinnedHeight(gtx, c.ID)
+	translate := p.translationBarHeight(gtx)
+	bar := playing + pinned + translate
 	if bar == 0 {
-		return p.layoutHistory(gtx, c, l, animate)
+		dims := p.layoutHistory(gtx, c, l, animate)
+		p.layoutTranslationOverlays(gtx, 0, l)
+		return dims
 	}
 	size := gtx.Constraints.Max
 	body := gtx
@@ -794,9 +823,16 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 		p.layoutPinned(gtx, c.ID, l)
 		return layout.Dimensions{}
 	})
+	if translate > 0 {
+		offset(gtx, image.Pt(0, playing+pinned), func(gtx layout.Context) layout.Dimensions {
+			p.layoutTranslationBar(gtx, l)
+			return layout.Dimensions{}
+		})
+	}
 	if playing > 0 {
 		p.layoutAudioBar(gtx, l, false)
 	}
+	p.layoutTranslationOverlays(gtx, playing+pinned, l)
 	return layout.Dimensions{Size: size}
 }
 
@@ -852,6 +888,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.emojiPacks.stop()
 			p.reacted.stop()
 			p.pollVotes.stop()
+			p.gift = nil
 			p.pollStop.modal.Hide()
 			p.edits.stop()
 			p.shot.stop()
@@ -898,6 +935,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if w, ok := p.source.(model.ChatWatcher); ok {
 		w.WatchChat(p, c.ID)
 	}
+	p.updateTranslation(gtx, l)
 	snapshotEnd := p.trace.Begin("history.snapshot+albums")
 	if p.filterShown != p.filter {
 		// Other filters: the history is read and filtered again.
@@ -933,6 +971,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				}
 			}
 		}
+		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
 	} else {
@@ -1197,6 +1236,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.menuArea(gtx, top)
 		return dims
 	})
+	p.layoutFloatingRound(body, cover, l, animate)
 	var composerBackdrop *blurBackdrop
 	if recording {
 		call := record.Stop()
@@ -1285,6 +1325,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.stickers.layout(gtx, p, l)
 	p.reacted.layout(gtx, p, l)
 	p.pollVotes.layout(gtx, p, l)
+	if d := p.gift; d != nil && (d.update(gtx, p) || !d.layout(gtx, p, l, p.animated)) && p.gift == d {
+		p.gift = nil
+	}
 	p.pollStop.layout(gtx, p, l)
 	p.edits.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)

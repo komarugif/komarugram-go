@@ -213,6 +213,7 @@ func newViewerEditHarness(t *testing.T, want func(model.Message) bool) *viewerEd
 }
 
 func (h *viewerEditHarness) frame() {
+	settleBubble()
 	h.t.Helper()
 	h.ops.Reset()
 	h.gtx = layout.Context{Ops: h.ops, Now: time.Now(), Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}, Source: h.router.Source()}

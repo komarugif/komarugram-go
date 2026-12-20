@@ -277,6 +277,7 @@ func TestChatHeaderCommunityBadge(t *testing.T) {
 	}
 	now := time.Now()
 	frame := func(chat int64) bool {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: now, Constraints: layout.Exact(image.Pt(500, 300)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		clicked := page.communityBadge.Clicked(gtx)
@@ -338,6 +339,7 @@ func TestCommunitySwitchWithoutRow(t *testing.T) {
 	a.openCommunity(mockstore.DemoPhotoCommunity)
 	l := localization.For("ru")
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: time.Now(), Constraints: layout.Exact(image.Pt(600, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		c, ok := a.selectedChat()

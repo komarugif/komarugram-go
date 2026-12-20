@@ -38,6 +38,7 @@ import (
 )
 
 type composerHarness struct {
+	light      bool
 	p          *chatPage
 	router     input.Router
 	now        time.Time
@@ -74,9 +75,14 @@ func newComposerHarness(t *testing.T) *composerHarness {
 	return h
 }
 func (h *composerHarness) frame() *op.Ops {
+	settleBubble()
 	ops := new(op.Ops)
 	gtx := layout.Context{Ops: ops, Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+	palette := schemes.SchemeBaselineDark()
+	if h.light {
+		palette = schemes.SchemeBaselineLight()
+	}
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, palette))
 	wdk.SetAnimationsEnabled(gtx, !h.still)
 	if h.transparency > 0 {
 		withWindowSurfaceOpacity(gtx, h.transparency, true)

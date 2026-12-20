@@ -53,6 +53,7 @@ func TestViewerAvatarButtons(t *testing.T) {
 	var told string
 	v.told = func(text string) { told = text }
 	frame := func() {
+		settleBubble()
 		gtx := sharedContext(new(op.Ops), image.Pt(800, 600))
 		images.BeginFrame()
 		v.Layout(gtx, localization.For("en"), false)

@@ -420,10 +420,20 @@ func (s *Store) ChatGIFs(ctx context.Context, chat int64, anchor model.MessageID
 	return s.gallery(ctx, model.SharedGIFs, (*historycache.Cache).GIFs, chat, anchor, dir, limit)
 }
 
+// ChatRounds filters the voice section on the server, in either direction.
+func (s *Store) ChatRounds(ctx context.Context, chat int64, anchor model.MessageID, dir, limit int) (model.GalleryPage, error) {
+	return s.gallery(ctx, model.SharedRounds, (*historycache.Cache).Rounds, chat, anchor, dir, limit)
+}
+
 // gallery pages the chat's media of kind from Telegram, and from the cache
 // with cached when Telegram cannot be asked.
 func (s *Store) gallery(ctx context.Context, kind model.SharedKind, cached func(*historycache.Cache, context.Context, int64, int, int, int) ([]model.Message, error), chat int64, anchor model.MessageID, dir, limit int) (model.GalleryPage, error) {
 	page, err := s.searchMedia(ctx, chat, kind, anchor, dir, limit)
+	// A full page may consist entirely of deleted or unsupported items.
+	// Advance by the raw cursor before handing control back to the strip.
+	for kind == model.SharedRounds && err == nil && page.More && len(page.Messages) == 0 {
+		page, err = s.searchMedia(ctx, chat, kind, page.Next, dir, limit)
+	}
 	if err == nil {
 		sort.Slice(page.Messages, func(i, j int) bool { return page.Messages[i].Key.MessageID < page.Messages[j].Key.MessageID })
 		return model.GalleryPage{Messages: page.Messages, Total: page.Total, More: page.More}, nil

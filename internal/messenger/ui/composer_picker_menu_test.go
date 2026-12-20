@@ -59,6 +59,7 @@ func (h *pickerMenuHarness) show(tab model.PickerTab, query string) {
 }
 
 func (h *pickerMenuHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(372, 488)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	wdk.SetAnimationsEnabled(gtx, false)

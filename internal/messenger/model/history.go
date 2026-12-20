@@ -127,7 +127,11 @@ func (m *MessageMedia) Variant(w, h int) *MessageMedia {
 type Message struct {
 	WebPage *WebPreview `json:",omitempty"`
 	Gift    *Gift       `json:",omitempty"`
-	Poll    *Poll       `json:",omitempty"`
+	// Place is the location or venue the message shows; Contact, the
+	// contact it shares.
+	Place   *Place   `json:",omitempty"`
+	Contact *Contact `json:",omitempty"`
+	Poll    *Poll    `json:",omitempty"`
 	// Todo is the message's checklist.
 	Todo *Todo `json:",omitempty"`
 	// Service is what a service message tells. Messages cached before
@@ -154,8 +158,12 @@ type Message struct {
 	Outgoing         bool
 	ReplyToMessageID MessageID
 	ReplyQuote       string `json:",omitempty"`
-	ForwardFromID    int64
-	ForwardDate      time.Time
+	// ReplyQuoted: the reply quotes a part of the message the sender chose
+	// (messageReplyHeader.quote), ReplyQuote, which its quote shows whole
+	// with a quote mark, as Telegram Desktop's manualQuote.
+	ReplyQuoted   bool `json:",omitempty"`
+	ForwardFromID int64
+	ForwardDate   time.Time
 	// ForwardPostID is the post of ForwardFromID, a channel, the message
 	// was forwarded from (fwd_from.channel_post), 0 for none.
 	ForwardPostID   MessageID `json:",omitempty"`
@@ -174,6 +182,9 @@ type Message struct {
 	ForwardName string `json:",omitempty"`
 	// Forwards counts how often a channel post was shared.
 	Forwards int `json:",omitempty"`
+	// ViaBotID and ViaBot name the inline bot that sent the message.
+	ViaBotID int64  `json:",omitempty"`
+	ViaBot   string `json:",omitempty"`
 	// Views counts who saw a channel post; PostAuthor signs it.
 	Views      int    `json:",omitempty"`
 	PostAuthor string `json:",omitempty"`
@@ -513,6 +524,7 @@ const (
 // keyboard's button, which sends its own Text) or "action" for what this
 // client does not do: it shows the button disabled.
 type MessageButton struct {
+	Switch          *InlineQueryButton `json:",omitempty"` // Kind "switch_inline".
 	Text, URL, Kind string
 	Data            []byte `json:",omitempty"`
 	Copy            string `json:",omitempty"`

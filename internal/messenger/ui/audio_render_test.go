@@ -228,6 +228,7 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 	theme := testTheme(gtx, schemes.SchemeBaselineLight())
 	film := image.NewRGBA(image.Rect(0, 0, size.X*4, 290))
 	frame := func(delta time.Duration, shot int) {
+		settleBubble()
 		t.Helper()
 		gtx.Now = gtx.Now.Add(delta)
 		ops.Reset()

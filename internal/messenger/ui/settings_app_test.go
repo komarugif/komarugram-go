@@ -93,6 +93,7 @@ func (h *settingsApp) context() layout.Context {
 
 // draw draws the settings as the window does, with the dialogs over them.
 func (h *settingsApp) draw(gtx layout.Context) {
+	settleBubble()
 	a := h.app
 	l := localization.For(h.prefs.Global().Language)
 	if a.history != nil {
@@ -111,6 +112,7 @@ func (h *settingsApp) draw(gtx layout.Context) {
 
 // frame draws a frame, after before when it is set.
 func (h *settingsApp) frame(before func(gtx layout.Context)) {
+	settleBubble()
 	gtx := h.context()
 	if before != nil {
 		before(gtx)

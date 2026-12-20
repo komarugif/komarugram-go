@@ -159,6 +159,7 @@ func newMenuHarnessOn(t *testing.T, edit func(*menuStore, []model.Message), wrap
 	return h
 }
 func (h *menuHarness) frame() {
+	settleBubble()
 	width := h.width
 	if width == 0 {
 		width = 500

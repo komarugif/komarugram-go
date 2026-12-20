@@ -17,12 +17,21 @@ import (
 )
 
 type Store struct {
-	newsInterests   []int
-	newsRead        model.NewsPosition
-	newsHeld        map[uint64]model.Message
-	newsHeldNext    uint64
-	folderTags      bool
-	dismissedFolder map[int64]bool
+	recentInline []model.InlineBot
+	// gifts are what the demo's own gifts became: shown or hidden, and
+	// those pinned, in their order (gifts.go).
+	gifts         demoGifts
+	newsInterests []int
+	newsRead      model.NewsPosition
+	newsHeld      map[uint64]model.Message
+	newsHeldNext  uint64
+	newsSettings  model.NewsSettings
+	newsHidden    []model.Chat
+	newsHiddenSet bool
+	// translationHidden are the chats whose translation bar the demo hid.
+	translationHidden map[int64]bool
+	folderTags        bool
+	dismissedFolder   map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
@@ -127,7 +136,7 @@ func New(now time.Time, extra int) *Store {
 	chats = append(chats, generate(now, extra, int64(len(chats)+1))...)
 	chats = withDemoCommunities(chats)
 	model.Renumbered(chats)
-	return &Store{chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
+	return &Store{recentInline: []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot}, chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
 		// A chat of the demo has a theme set for all in it, as from Telegram.
 		chatThemes: map[int64]string{2: "🌷"}, me: model.Profile{
 			ID:        5000000001,

@@ -147,6 +147,7 @@ func TestFilesBoxDropShowsTheNewOrderAtOnce(t *testing.T) {
 	const step = 100
 	slot := func(i int) image.Point { return image.Pt(i*step, 0) }
 	frame := func() []*boxFile {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: r.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(3*step, step)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}}
 		order := b.dragTiles(gtx, slices.Clone(b.files), 3, step, slot)
 		area := clip.Rect{Max: image.Pt(3*step, step)}.Push(gtx.Ops)

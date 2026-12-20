@@ -79,6 +79,7 @@ func newStickerHover(t *testing.T, codec, view string, count int) *stickerHover 
 
 // frame draws a frame and returns the image of a sticker shown in it.
 func (h *stickerHover) frame() image.Image {
+	settleBubble()
 	p := h.p
 	if h.scroll != nil {
 		h.scroll()

@@ -175,6 +175,7 @@ func TestDownloadsDelete(t *testing.T) {
 	// time at a time, however fast the frames are drawn.
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(760, 900))
 		gtx.Now, now = now, now.Add(time.Second/60)

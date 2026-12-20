@@ -35,7 +35,6 @@ func horizontalStripInput(gtx layout.Context, width int, drag *stripDrag, list *
 	event.Op(gtx.Ops, drag)
 	pass.Pop()
 	area.Pop()
-	slop := float32(gtx.Dp(6))
 	filter := pointer.Filter{Target: drag, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel}
 	if wheel {
 		filter.Kinds |= pointer.Scroll
@@ -50,33 +49,43 @@ func horizontalStripInput(gtx layout.Context, width int, drag *stripDrag, list *
 		if !ok {
 			continue
 		}
-		d := drag
-		switch e.Kind {
-		case pointer.Press:
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonPrimary {
-				*d = stripDrag{pressed: true, id: e.PointerID, last: e.Position.X}
-			}
-		case pointer.Drag:
-			if !d.pressed || e.PointerID != d.id {
-				break
-			}
-			dx := e.Position.X - d.last
-			d.last = e.Position.X
-			d.moved += float32(math.Abs(float64(dx)))
-			if !d.dragging && d.moved > slop {
-				d.dragging = true
-				gtx.Execute(pointer.GrabCmd{Tag: drag, ID: e.PointerID})
-			}
-			if d.dragging {
-				scrollHorizontalStrip(drag, list, invalidate, -dx)
-			}
-		case pointer.Release, pointer.Cancel:
-			d.pressed, d.dragging = false, false
-		case pointer.Scroll:
+		if e.Kind == pointer.Scroll {
 			// As far as a list would scroll, the same on every platform.
 			scrollHorizontalStrip(drag, list, invalidate, scroll.Distance(gtx.Metric, e).Y)
+		} else if dx := drag.move(gtx, e, false); dx != 0 {
+			scrollHorizontalStrip(drag, list, invalidate, dx)
 		}
 	}
+}
+
+// move leaves taps to the items and takes the pointer once it moves
+// far enough. A strip without a layout.List handles touch here too.
+func (d *stripDrag) move(gtx layout.Context, e pointer.Event, touch bool) float32 {
+	switch e.Kind {
+	case pointer.Press:
+		if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonPrimary || touch && e.Source == pointer.Touch {
+			*d = stripDrag{pressed: true, id: e.PointerID, last: e.Position.X}
+		}
+	case pointer.Drag:
+		if !d.pressed || e.PointerID != d.id {
+			break
+		}
+		dx := d.last - e.Position.X
+		d.last = e.Position.X
+		d.moved += float32(math.Abs(float64(dx)))
+		if !d.dragging && d.moved > float32(gtx.Dp(6)) {
+			d.dragging = true
+			gtx.Execute(pointer.GrabCmd{Tag: d, ID: e.PointerID})
+		}
+		if d.dragging {
+			return dx
+		}
+	case pointer.Release, pointer.Cancel:
+		if e.Kind == pointer.Cancel || e.PointerID == d.id {
+			d.pressed, d.dragging = false, false
+		}
+	}
+	return 0
 }
 
 // scrollStrip moves the strip by px, keeping fractions of a pixel for the

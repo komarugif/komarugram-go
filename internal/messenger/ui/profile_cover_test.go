@@ -36,6 +36,7 @@ func TestChatInfoProfile(t *testing.T) {
 	var router input.Router
 	l := localization.For("en")
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Source = router.Source()
@@ -192,6 +193,7 @@ func (s slowProfiles) PeerProfile(ctx context.Context, chat int64) (model.PeerPr
 func TestCoverFadesInOnlyWhenNotCached(t *testing.T) {
 	now := time.Now()
 	frame := func(p *chatInfo) {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Now = now
@@ -271,6 +273,7 @@ func TestInfoHeaderAvatar(t *testing.T) {
 	var router input.Router
 	size := image.Pt(700, 700)
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, size)
 		gtx.Source = router.Source()
@@ -329,6 +332,7 @@ func TestGiftsWaitForTheDialog(t *testing.T) {
 	defer p.Destroy()
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Now = now

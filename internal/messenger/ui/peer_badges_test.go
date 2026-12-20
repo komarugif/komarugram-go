@@ -286,6 +286,7 @@ func TestBadgeClickTellsWhereAsked(t *testing.T) {
 		t.Helper()
 		var r input.Router
 		frame := func() {
+			settleBubble()
 			ops := new(op.Ops)
 			gtx := layout.Context{Ops: ops, Source: r.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(100, 16))}
 			_, after := badges(b, "Ada", 16, true)

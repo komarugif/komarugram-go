@@ -126,6 +126,7 @@ func TestMusicLyricsFollowContinuity(t *testing.T) {
 	}
 	l.result.Song = song
 	frame := func(delta time.Duration, line int) layout.Position {
+		settleBubble()
 		gtx.Now = gtx.Now.Add(delta)
 		gtx.Ops.Reset()
 		w.lyricLines(gtx, time.Duration(line)*time.Second)
@@ -172,6 +173,7 @@ func TestMusicLyricsGlideBackAfterScroll(t *testing.T) {
 	}
 	l.result.Song = song
 	frame := func(delta time.Duration) {
+		settleBubble()
 		gtx.Now = gtx.Now.Add(delta)
 		gtx.Ops.Reset()
 		w.lyricLines(gtx, 60*time.Second)

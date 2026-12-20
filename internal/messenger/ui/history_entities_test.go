@@ -103,6 +103,7 @@ func newEntityHarness(t *testing.T, m model.Message, kind model.ChatKind) *entit
 }
 
 func (h *entityHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Constraints{Max: image.Pt(400, 400)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	h.page.entityMenu.watch(gtx)

@@ -102,7 +102,7 @@ func PickerSendKind(tab PickerTab) SendKind {
 	}
 }
 func ItemSendKind(item PickerItem) SendKind {
-	if item.Media.Kind == MessageGIF || item.ResultID != "" {
+	if item.Media.Kind == MessageGIF || item.Inline != nil {
 		return SendGIF
 	}
 	return SendSticker

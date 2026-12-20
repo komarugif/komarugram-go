@@ -109,7 +109,8 @@ func (s *Store) SharedCollection(ctx context.Context, chat int64, kind model.Sha
 			out.Next = strconv.Itoa(last)
 		}
 	case model.SharedGifts:
-		res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Offset: cursor, Limit: limit, ExcludeUnsaved: true})
+		// Hidden gifts are their owner's to see, as Telegram Desktop shows them.
+		res, e := api.PaymentsGetSavedStarGifts(ctx, &tg.PaymentsGetSavedStarGiftsRequest{Peer: peer.input(), Offset: cursor, Limit: limit, ExcludeUnsaved: !s.managesGifts(peer)})
 		if e != nil {
 			return out, e
 		}

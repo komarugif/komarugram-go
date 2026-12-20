@@ -229,7 +229,7 @@ func (p *chatInfo) coverColors(gtx layout.Context) []uint32 {
 func (p *chatInfo) layoutCover(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	for i := range p.cover.gifts {
 		if p.gift == nil && i < len(p.profile.Gifts) && p.cover.gifts[i].Clicked(gtx) {
-			p.gift = newGiftDialog(p.profile.Gifts[i])
+			p.openGift(p.profile.Gifts[i])
 		}
 	}
 	width := gtx.Constraints.Max.X
@@ -621,7 +621,7 @@ func (p *chatInfo) layoutCoverGifts(gtx layout.Context, userpic image.Rectangle,
 				if blurred && frame != nil {
 					return layout.Dimensions{Size: gtx.Constraints.Max}
 				}
-				p.drawGiftArt(gtx, m, &p.cover.gifts[i], animate, p.cover.gifts[i].Hovered())
+				p.renderer.drawGiftArt(gtx, m, &p.cover.gifts[i], animate, p.cover.gifts[i].Hovered())
 				return layout.Dimensions{Size: gtx.Constraints.Max}
 			})
 		})
