@@ -59,6 +59,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
@@ -183,7 +184,8 @@ func (x *xconn) findWindow(pid int) C.Window {
 	return best
 }
 
-// children lists the windows w keeps, on a slice the caller must not keep.
+// children copies the window IDs before XFree releases XQueryTree's
+// array. Walking the tree recursively makes more Xlib calls.
 //
 // It runs with xmu held.
 func (x *xconn) children(w C.Window) []C.Window {
@@ -194,7 +196,7 @@ func (x *xconn) children(w C.Window) []C.Window {
 		return nil
 	}
 	defer C.XFree(unsafe.Pointer(kids))
-	return unsafe.Slice(kids, int(n))
+	return slices.Clone(unsafe.Slice(kids, int(n)))
 }
 
 // windowPID reads the process id a window tells of itself by _NET_WM_PID,
