@@ -1230,7 +1230,10 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 						if c.control.mac {
 							tip = "record.hold"
 						}
+						// inRect offsets the slot without clipping its pointer area.
+						slot := clip.Rect{Max: size}.Push(gtx.Ops)
 						c.control.tips.target(gtx, &click.click, label+" · "+l.T(tip))
+						slot.Pop()
 					}
 				}
 				return click.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
