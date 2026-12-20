@@ -12,9 +12,10 @@
 // that did not build, the compiler's; and lines that are not events, as
 // go test prints when it cannot start. Last comes a line of counts. A
 // parent test whose subtests failed is named, without repeating their
-// output. -o keeps the whole stream in a file as well, events as they
-// came. It exits 1 when something failed, 0 otherwise, so that it can end
-// a script as go test would.
+// output. The whole stream, events as they came, is kept in a file of the
+// system's temporary directory, whose path the last line names, to read
+// again rather than run again; -o names another. It exits 1 when something
+// failed, 0 otherwise, so that it can end a script as go test would.
 package main
 
 import (
@@ -159,24 +160,28 @@ func (rep *report) write(w io.Writer) bool {
 }
 
 func main() {
-	out := flag.String("o", "", "keep the whole stream in this file too")
+	out := flag.String("o", "", "keep the whole stream in this file, rather than in one of the system's temporary directory")
 	flag.Parse()
-	var raw io.Writer
+	var f *os.File
+	var err error
 	if *out != "" {
-		f, err := os.Create(*out)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
-		}
-		defer f.Close()
-		raw = f
+		f, err = os.Create(*out)
+	} else {
+		f, err = os.CreateTemp("", "komarugram-test-*.json")
 	}
-	rep, err := read(os.Stdin, raw)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if rep.write(os.Stdout) {
+	rep, err := read(os.Stdin, f)
+	f.Close()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	failed := rep.write(os.Stdout)
+	fmt.Printf("the whole run is in %s\n", f.Name())
+	if failed {
 		os.Exit(1)
 	}
 }

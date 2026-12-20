@@ -64,7 +64,9 @@ Russian; code, comments and docs are in English.
 ```sh
 go build -o /dev/null ./cmd/messenger          # never leave binaries in the tree
 go vet ./internal/... ./cmd/... ./pkg/...
-go test -short ./internal/... ./cmd/... ./pkg/...  # between commits; the whole set before a push ("Tests")
+# every run of tests goes through cmd/test-failures ("Tests"):
+# -short between commits, without it before a push
+go test -json -short ./internal/... ./cmd/... ./pkg/... | go run ./cmd/test-failures
 gofmt -l internal cmd pkg
 go vet gioui.org/app                           # the Gio fork, by its import path
 go run ./cmd/messenger -demo                   # no account needed
@@ -144,7 +146,8 @@ Agents run what a change needs, and work out the command for it; the
 maintainer runs the whole set, on a machine faster than an agent's.
 
 - **Between local commits:** the build (and the cross-builds that code of
-  a platform needs), `go vet`, `go test -short`, and the tests and the
+  a platform needs), `go vet`, `go test -short` (through
+  `cmd/test-failures`, as every run below), and the tests and the
   renders of the place changed, by name (`-run`, `SETTINGS_SECTION=…`).
   Not the whole set.
 - **Before a push or a pull request:** the whole set: `go test` without
@@ -163,15 +166,19 @@ maintainer runs the whole set, on a machine faster than an agent's.
   them, and a package killed by a panic in a goroutine or a timeout says
   why under the test it was running, not under `--- FAIL`: `tail`, `head`
   and a `grep` of the text lose it, and the run must then be made again,
-  often without failing again. Run a set of packages as
-  `go test -json [flags] [packages] | go run ./cmd/test-failures -o FILE`
-  (in a POSIX shell and in PowerShell alike): it prints each failed test
+  often without failing again. Every run of tests goes through
+  `cmd/test-failures`, whatever its flags and packages, the whole set
+  and one package alike:
+  `go test -json [flags] [packages] | go run ./cmd/test-failures`
+  (in a POSIX shell and in PowerShell alike). It prints each failed test
   with all it printed, the output of the tests a dying package was
   running, the builds that failed and a line of counts, exits 1 on a
-  failure, and keeps the whole stream in `FILE` (outside the tree) to read
-  again rather than run again. Do not cut its output. A test that failed
-  once and passed after is flaky, not fixed: name it, with what it
-  printed, and find why.
+  failure, and keeps the whole stream in a file of the system's
+  temporary directory, which its last line names (`-o` names another,
+  outside the tree): read that file again rather than run again. Do not
+  cut its output. Only `-v` of one test, read as it runs, goes without
+  it. A test that failed once and passed after is flaky, not fixed:
+  name it, with what it printed, and find why.
 
 Writing them:
 
