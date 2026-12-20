@@ -261,11 +261,8 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	// stays open, and what it holds is read anew.
 	cache, e := c.cache, error(nil)
 	if cache == nil {
-		if cache, e = historycache.Open(path, account, p); e != nil {
+		if cache, e = historycache.OpenWithMediaDir(path, c.mediaDir, account, p); e != nil {
 			return e
-		}
-		if c.mediaDir != "" {
-			cache.SetMediaDir(c.mediaDir)
 		}
 		// The notices come on goroutines of their own, in any order: each
 		// reads the state as it is then, and the last one keeps the last.

@@ -272,8 +272,7 @@ func TestMediaMoveToFiles(t *testing.T) {
 	c.Close()
 }
 
-// Media files kept as they are go when the cache is protected, and those
-// sealed go when it no longer is.
+// Ordinary media can be fetched again after either protection switch.
 func TestMediaFilesFollowProtection(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -286,6 +285,7 @@ func TestMediaFilesFollowProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	waitRefs(t, c)
 	plain := randomMedia(2*MediaChunk, 5)
 	if err := c.SaveMedia(ctx, "m", plain); err != nil {
 		t.Fatal(err)

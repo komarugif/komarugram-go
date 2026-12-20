@@ -20,7 +20,6 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/historycache"
-	"komarugram/internal/messenger/securedb"
 	"komarugram/internal/messenger/security"
 )
 
@@ -693,32 +692,8 @@ func (m *Manager) unprotectSessions() error {
 		if err := account.storage.unprotect(); err != nil {
 			return fmt.Errorf("account %s: %w", account.ID, err)
 		}
-		path := account.HistoryPath()
-		plain := path + ".plain"
-		if _, err := os.Stat(path + ".secure"); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return err
-		}
-		if _, err := os.Stat(plain); errors.Is(err, os.ErrNotExist) {
-			db, err := securedb.Open(m.security, path+".secure", account.ID)
-			if err != nil {
-				return err
-			}
-			err = securedb.CopyPlain(db, plain)
-			if closeErr := db.Close(); err == nil {
-				err = closeErr
-			}
-			if err != nil {
-				return fmt.Errorf("account %s: history: %w", account.ID, err)
-			}
-		} else if err != nil {
-			return err
-		}
-	}
-	for _, account := range m.Accounts() {
-		if err := removeDatabase(account.HistoryPath() + ".secure"); err != nil {
-			return err
+		if err := historycache.UnprotectFile(account.HistoryPath(), account.MediaPath(), account.ID, m.security); err != nil {
+			return fmt.Errorf("account %s: history: %w", account.ID, err)
 		}
 	}
 	return removeDatabase(m.registry.securePath())

@@ -70,7 +70,18 @@ type Cache struct {
 }
 
 func Open(path, account string, protection *security.Manager) (*Cache, error) {
-	c := &Cache{path: path, account: account, protection: protection, mediaBudget: mediaBudget, stop: make(chan struct{}), envIDs: map[model.RenderEnvironment]int64{}, heightLimits: defaultHeightLimits, heightsChecked: map[int64]time.Time{}}
+	return OpenWithMediaDir(path, "", account, protection)
+}
+
+// OpenWithMediaDir knows the media directory before opening SQLite, so
+// recovery cannot mistake a separate cache volume for path+".media".
+func OpenWithMediaDir(path, dir, account string, protection *security.Manager) (*Cache, error) {
+	if protection != nil && protection.Enabled() && !protection.Disabling() {
+		if err := ProtectFile(path, dir, account, protection); err != nil {
+			return nil, err
+		}
+	}
+	c := &Cache{path: path, mediaDir: dir, account: account, protection: protection, mediaBudget: mediaBudget, stop: make(chan struct{}), envIDs: map[model.RenderEnvironment]int64{}, heightLimits: defaultHeightLimits, heightsChecked: map[int64]time.Time{}}
 	if err := c.open(); err != nil {
 		return nil, err
 	}
@@ -94,12 +105,6 @@ func (c *Cache) open() error {
 		}
 	}
 	if c.encrypted {
-		if !c.protection.Disabling() {
-			err = removePlain(c.path)
-		}
-		if err != nil {
-			return err
-		}
 		c.db, err = securedb.Open(c.protection, c.path+".secure", c.account)
 	} else {
 		// Create with restrictive permissions before SQLite opens it.
@@ -209,92 +214,6 @@ func removeSecure(path string) error {
 // PurgePlain removes an old unencrypted cache; kept for explicit cleanup.
 func PurgePlain(path string) error { return removePlain(path) }
 
-// Protect copies a live plaintext history cache to encrypted SQLite.
-func (c *Cache) Protect() error {
-	c.filesMu.Lock()
-	defer c.filesMu.Unlock()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || c.encrypted {
-		return nil
-	}
-	// Media files kept as they are must not outlive the protection.
-	defer c.dropFilesLocked()
-
-	if err := securedb.CopyEncrypted(c.db, c.path+".secure", c.account, c.protection); err != nil {
-		return err
-	}
-	if err := c.db.Close(); err != nil {
-		return err
-	}
-	c.db = nil
-	return c.open()
-}
-
-// ProtectFile encrypts a cache that has no active Store and preserves all
-// tables, including messages and media; its media files in mediaDir (beside
-// the database when empty), kept as they are, are removed.
-func ProtectFile(path, mediaDir, account string, protection *security.Manager) error {
-	plain, secure := path+".plain", path+".secure"
-	if _, err := os.Stat(plain); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if _, err := os.Stat(secure); err == nil {
-		return removePlain(path)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	db, err := sql.Open("sqlite3", plain)
-	if err != nil {
-		return err
-	}
-	err = securedb.CopyEncrypted(db, secure, account, protection)
-	if closeErr := db.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if mediaDir == "" {
-		mediaDir = path + ".media"
-	}
-	if err := os.RemoveAll(mediaDir); err != nil {
-		return err
-	}
-	return removePlain(path)
-}
-
-// Unprotect switches a live history cache to its plaintext copy under the
-// cache mutex, so writes cannot go to the old database after the copy.
-func (c *Cache) Unprotect() error {
-	c.filesMu.Lock()
-	defer c.filesMu.Unlock()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || !c.encrypted {
-		return nil
-	}
-	// The key of the media files goes with the protection.
-	defer c.dropFilesLocked()
-	// The secrets of protectedPrefixes were the encryption's own: they go
-	// before the plaintext copy is made, so the copy never carries them.
-	if err := c.dropProtectedLocked(); err != nil {
-		return err
-	}
-	if err := securedb.CopyPlain(c.db, c.path+".plain"); err != nil {
-		return err
-	}
-	if err := c.db.Close(); err != nil {
-		return err
-	}
-	c.db = nil
-	if err := c.open(); err != nil {
-		return err
-	}
-	return removeSecure(c.path)
-}
 func (c *Cache) Close() error {
 	if c.unregister != nil {
 		c.unregister()
@@ -321,24 +240,6 @@ func (c *Cache) Close() error {
 	return c.db.Close()
 }
 
-// dropFilesLocked removes the media files, which their key or their being
-// sealed no longer fits; they are made again as media come. It runs with
-// filesMu and mu held.
-func (c *Cache) dropFilesLocked() {
-	if c.mediaFiles != nil {
-		_ = c.mediaFiles.drop()
-		c.mediaFiles = nil
-		return
-	}
-	dir := c.mediaDir
-	if dir == "" {
-		dir = c.path + ".media"
-	}
-	_ = os.RemoveAll(dir)
-	if c.db != nil {
-		_, _ = c.db.Exec(`DELETE FROM media_files`)
-	}
-}
 func (c *Cache) Put(ctx context.Context, key string, value any) error {
 	b, err := json.Marshal(value)
 	if err != nil {

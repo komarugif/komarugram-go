@@ -55,12 +55,15 @@ var (
 // mediaFiles keeps the large media of an account in dir, their index in
 // the table media_files of the cache.
 type mediaFiles struct {
-	c       *Cache
-	dir     string
-	key     []byte
-	alg     sealedfile.Algorithm
-	nameKey []byte
-	budget  int64
+	// A protection switch drains in-flight operations before saving the
+	// final chunk map. Normal file operations can proceed in parallel.
+	operations sync.RWMutex
+	c          *Cache
+	dir        string
+	key        []byte
+	alg        sealedfile.Algorithm
+	nameKey    []byte
+	budget     int64
 
 	// mu guards what follows; no file is read or written with it held,
 	// and the cache's mutex is never taken with it held.
@@ -155,18 +158,8 @@ func (c *Cache) files() (*mediaFiles, error) {
 	if closed {
 		return nil, errClosed
 	}
-	if encrypted {
-		key, err := c.protection.DeriveKey("media/" + c.account)
-		if err != nil {
-			return nil, err
-		}
-		f.key, f.alg = key, sealedfile.Fastest()
-		f.nameKey, err = c.protection.DeriveKey("media-names/" + c.account)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		f.alg, f.nameKey = sealedfile.Plain, []byte("komarugram media names")
+	if err := f.setKeys(encrypted); err != nil {
+		return nil, err
 	}
 	if err := f.load(); err != nil {
 		return nil, err
@@ -177,6 +170,23 @@ func (c *Cache) files() (*mediaFiles, error) {
 		c.moving.Go(c.moveLargeMedia)
 	}
 	return f, nil
+}
+
+func (f *mediaFiles) setKeys(encrypted bool) error {
+	if encrypted {
+		key, err := f.c.protection.DeriveKey("media/" + f.c.account)
+		if err != nil {
+			return err
+		}
+		f.key, f.alg = key, sealedfile.Fastest()
+		f.nameKey, err = f.c.protection.DeriveKey("media-names/" + f.c.account)
+		if err != nil {
+			return err
+		}
+	} else {
+		f.alg, f.nameKey = sealedfile.Plain, []byte("komarugram media names")
+	}
+	return nil
 }
 
 // moveLargeMedia moves the large media the table kept before media files,
@@ -399,6 +409,8 @@ func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
 	return f.acquireKind(id, size, model.KindOfKey(id))
 }
 func (f *mediaFiles) acquireKind(id string, size int64, kind model.MediaKind) (*mediaEntry, error) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -430,6 +442,8 @@ func (f *mediaFiles) acquireKind(id string, size int64, kind model.MediaKind) (*
 // release lets e be evicted again; the last to let go closes its files and
 // saves its entry.
 func (f *mediaFiles) release(e *mediaEntry) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	e.refs--
 	last := e.refs == 0
@@ -438,12 +452,14 @@ func (f *mediaFiles) release(e *mediaEntry) {
 	}
 	f.mu.Unlock()
 	if last {
-		f.flush()
+		f.flush(false)
 	}
 }
 
 // read opens chunk i of e into buf.
 func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
@@ -476,6 +492,8 @@ func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
 
 // write seals data, chunk i of e, into its file.
 func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
@@ -502,7 +520,7 @@ func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
 	evicted := f.evictLocked()
 	f.mu.Unlock()
 	if flush || len(evicted) > 0 {
-		f.flush()
+		f.flush(false)
 	}
 	return nil
 }
@@ -557,7 +575,7 @@ func (f *mediaFiles) removeLocked(e *mediaEntry) {
 // it saves nothing: the last reader of a medium flushes, and a transaction
 // of the encrypted database for each read of a list of GIFs took as long as
 // reading them.
-func (f *mediaFiles) flush() {
+func (f *mediaFiles) flush(all bool) error {
 	type record struct {
 		name, id   string
 		size, used int64
@@ -567,19 +585,19 @@ func (f *mediaFiles) flush() {
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
-		return
+		return nil
 	}
 	var records []record
 	for _, e := range f.entries {
-		if e.dirty {
+		if all || e.dirty {
 			records = append(records, record{e.name, e.id, e.size, e.used, append([]byte(nil), e.chunks...), e.kind})
 			e.dirty = false
 		}
 	}
-	removed := f.removed
+	removed := all || f.removed
 	if len(records) == 0 && !removed {
 		f.mu.Unlock()
-		return
+		return nil
 	}
 	var names string
 	if removed {
@@ -593,53 +611,40 @@ func (f *mediaFiles) flush() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return
+		return nil
 	}
 	tx, err := c.db.Begin()
 	if err != nil {
-		return
+		return err
 	}
 	defer tx.Rollback()
 	for _, r := range records {
 		if _, err = tx.Exec(`INSERT INTO media_files(name,id,size,chunks,used,object,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET id=excluded.id,size=excluded.size,chunks=excluded.chunks,used=excluded.used,object=excluded.object,kind=CASE WHEN media_files.kind=0 THEN excluded.kind ELSE media_files.kind END`, r.name, r.id, r.size, r.chunks, r.used, model.MediaObject(r.id), r.kind); err != nil {
-			return
+			return err
 		}
 	}
 	if removed {
 		if _, err = tx.Exec(`DELETE FROM media_files WHERE name NOT IN (SELECT value FROM json_each(?))`, names); err != nil {
-			return
+			return err
 		}
 	}
-	_ = tx.Commit()
+	return tx.Commit()
 }
 
 // close saves the index and closes the files; nothing reads or writes them
 // after.
 func (f *mediaFiles) close() {
-	f.flush()
+	f.flush(false)
+	f.closeSegments()
+}
+
+func (f *mediaFiles) closeSegments() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
 	for _, e := range f.entries {
 		e.closeFiles()
 	}
-}
-
-// drop removes every media file and its entry: their key, or their being
-// sealed at all, no longer holds. It runs with the cache's mutex held.
-func (f *mediaFiles) drop() error {
-	f.mu.Lock()
-	f.closed = true
-	for _, e := range f.entries {
-		e.closeFiles()
-	}
-	f.entries = nil
-	f.mu.Unlock()
-	if err := os.RemoveAll(f.dir); err != nil {
-		return err
-	}
-	_, err := f.c.db.Exec(`DELETE FROM media_files`)
-	return err
 }
 
 // MediaFile is a medium kept as a file, read and written by chunk, in any

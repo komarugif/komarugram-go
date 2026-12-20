@@ -93,8 +93,10 @@ no file-wide lock, so streaming, full downloads and readers run at once.
 The index is written in batches (every 32 chunks, when a file completes,
 when the last reader lets go), not a transaction a chunk; a chunk whose
 bit was saved but whose write did not finish fails to open and is fetched
-again. Protection enabled or disabled removes the files: those kept as
-they are must not outlive it, those sealed lose their key.
+again. Switching protection rewrites protected files chunk by chunk under
+the new mode before retiring the old directory. Until the reference
+backfill completes, it preserves all indexed files. See
+[Protected media](DATA_AND_STORAGE.md#protected-media).
 
 Measured with `TestStorageProbe` (600 media of 512 KiB): 25.7 s plain and
 1 min 36 s encrypted in the table before; 6.0 s and 2.9 s as files, the

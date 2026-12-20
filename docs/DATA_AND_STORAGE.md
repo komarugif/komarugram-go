@@ -403,20 +403,25 @@ the budgets of the table and of the files skip protected media and stay
 over the limit by their size; nothing is evicted until the references of
 an old cache are backfilled.
 
-**Switching the database's protection does not.** Enabling or disabling
-protection drops every media file of the account, protected ones too:
-`Cache.Protect` and `Cache.Unprotect` call `dropFilesLocked` (the files'
-key is derived from the protection, `security.Manager.DeriveKey`, and
-goes with it), and `ProtectFile`, for an account with no live store,
-removes the media directory. The small media in the database survive,
-copied with it; the files of a deleted message's video or document are
-lost for good. To mend before this rule is relied on: re-seal the
-protected files under the new key while the old one is still at hand
-(they are few: read each chunk with the old key, write it with the new,
-then swap the directories), or at least those, and drop only the
-ordinary ones, which download again. A switch interrupted halfway must
-leave either set of files whole. Tests: a kept deleted message's file
-survives both switches, in both directions, and a restart halfway.
+**Switching database protection** keeps the files of protected objects
+(`historycache/protection.go`). Until reference backfill finishes, the
+switch keeps every indexed file. Ordinary files can be downloaded again
+and are discarded after the switch. Small media travel with SQLite.
+
+Both active and inactive accounts use the same migration. A live cache
+drains file operations and checkpoints the chunk maps first. The switch
+copies the database to a staging file, rewrites the names in its index
+and copies only present chunks into a sibling directory, using the new
+protection mode. This requires temporary space for the new database and
+the retained files. A read or write error aborts the switch.
+
+The destination database's rename commits the switch. Until then the
+original directory can be restored, even between the two directory
+renames. After publication only cleanup remains. On restart the account
+manager retries the switch on unlock before releasing the old key.
+`TestKeptFilesRestart` exercises both directions at four interruption
+points. `TestKeptFilesFollowProtection` covers kept deletions, edits,
+sparse segments and handles held across a switch.
 
 - A plan first, revalidated when run: media, account, eligibility,
   references, leases. Files open (`refs`), playback, the viewer, pending
@@ -677,9 +682,8 @@ costs no more than its references. A scan runs off the frame and is
 cancelled with the page; nothing in it was measured on Windows. For the visual suite use `go run ./cmd/render-all -only
 'settings-(data|storage)|storage-usage'`. Its variable is `USAGE_PNG_DIR`.
 
-Not in phase 1, but found on the way: the protection switch dropping
-protected files ("Protected media" above), to mend before phase 3 relies
-on protection.
+The protection switch prerequisite for phase 3 is complete. See
+"Protected media" above for the recovery protocol and tests.
 
 Phase 6 is implemented above under Network Usage. Check the counters
 with `TestAccountPeriods`, `TestWireUsage` and `TestDownloadBytesRead`,
