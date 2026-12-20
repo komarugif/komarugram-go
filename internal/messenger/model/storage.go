@@ -61,6 +61,7 @@ type StorageVolume struct {
 }
 
 type AccountStorage struct {
+	Items                                           []StorageItem
 	ID, Name                                        string
 	Locked, Failed                                  bool
 	Database, Reusable, Messages, Search, Footprint int64
@@ -133,6 +134,8 @@ func (a *AccountStorage) SelectedBytes(ids map[int64]bool) int64 {
 // CleanupRequest scopes each account to all chats (nil) or a selection.
 // Only explicitly requested categories are eligible.
 type CleanupRequest struct {
+	// A non-nil selection further restricts cleanup to exact account/object pairs.
+	Objects    map[StorageKey]bool
 	Current    string
 	Accounts   map[string]map[int64]bool
 	Categories [StorageMisc + 1]bool

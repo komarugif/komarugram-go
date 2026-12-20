@@ -284,3 +284,12 @@ func (p *chatPage) stickyAvatars(gtx layout.Context, cover int) {
 		}
 	}
 }
+
+// Storage usage must not populate the cache just by listing chats.
+func (a *App) cachedAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+	if a.avatars != nil {
+		a.avatars.media.SetQuiet(true)
+		defer a.avatars.media.SetQuiet(false)
+	}
+	return a.avatars.layout(gtx, &a.images, false, id, kind, title, size)
+}

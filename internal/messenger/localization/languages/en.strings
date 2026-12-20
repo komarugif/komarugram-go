@@ -2933,3 +2933,6 @@
 "cleanup.profile_failed" = "Could not clear this profile. Close its web apps and try again.";
 "cleanup.all_button" = "Clear all cache";
 "cleanup.chats" = "Clear chat cache";
+"usage.media" = "Media";
+"usage.prev" = "Previous";
+"usage.next" = "Next";

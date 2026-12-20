@@ -4,6 +4,8 @@ package mockstore
 
 import (
 	"context"
+	"fmt"
+
 	"komarugram/internal/messenger/model"
 )
 
@@ -46,12 +48,19 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 		for j, title := range []string{"Design Studio", "KomaruGram", "Night photography", "Книжный клуб", "Weekend plans"} {
 			c := model.ChatStorage{Account: a.ID, ID: int64(j + 1), Title: title}
 			for k, size := range []int64{3, 295, 467, 52, 84, 78, 32, 28, 21, 8, 2} {
-				if s.clearedMedia[demoMedia{a.ID, c.ID, k}] {
-					continue
-				}
 				n := size * mb / int64((j+1)*(i+1))
-				c.Categories[k] = model.StorageAmount{Bytes: n, Count: int64(size)}
-				c.Bytes += n
+				count := min(size, 6)
+				for part := range count {
+					key := model.StorageKey{Account: a.ID, Object: fmt.Sprintf("%d/%d/%d", c.ID, k, part)}
+					if s.clearedMedia[key] {
+						continue
+					}
+					bytes := n*(part+1)/count - n*part/count
+					a.Items = append(a.Items, model.StorageItem{Key: key, Bytes: bytes, Category: model.StorageCategory(k), Chats: []int64{c.ID}, Protected: k == int(model.StorageStories)})
+					c.Categories[k].Bytes += bytes
+					c.Categories[k].Count++
+					c.Bytes += bytes
+				}
 			}
 			if c.Bytes == 0 {
 				continue
@@ -66,36 +75,49 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 	return snap
 }
 
-type demoMedia struct {
-	account  string
-	chat     int64
-	category int
+func (s *Store) StorageDetails(ctx context.Context, keys []model.StorageKey) map[model.StorageKey]model.StorageDetail {
+	out := map[model.StorageKey]model.StorageDetail{}
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			break
+		}
+		var chat, k, i int
+		if _, err := fmt.Sscanf(key.Object, "%d/%d/%d", &chat, &k, &i); err != nil {
+			continue
+		}
+		var d model.StorageDetail
+		switch model.StorageCategory(k) {
+		case model.StorageFiles:
+			d.Name = []string{"Studio brief.pdf", "Typography.zip", "Notes.txt", "Sketches.pdf", "Palette.png", "Project plan.xlsx"}[i]
+		case model.StorageMusic:
+			d.Name = []string{"Mira — Morning Light", "Relay — Southbound", "Noon — Glass", "Mira — Horizon", "Sora — Bloom", "Relay — Night train"}[i]
+		default:
+			d.Preview, _ = demoPhotoJPEG(chat*7+i+k, 128, 96)
+		}
+		out[key] = d
+	}
+	return out
 }
 
 func (s *Store) PlanCleanup(ctx context.Context, req model.CleanupRequest) model.CleanupPlan {
 	var plan model.CleanupPlan
-	items := map[demoMedia]model.StorageAmount{}
+	var items []model.StorageItem
 	for _, a := range s.Storage(ctx, req.Current).Accounts {
 		chats, ok := req.Accounts[a.ID]
 		if !ok {
 			continue
 		}
-		for _, c := range a.Chats {
-			if chats != nil && !chats[c.ID] {
+		for _, item := range a.Items {
+			if chats != nil && !chats[item.Chats[0]] || !req.Categories[item.Category] || req.Objects != nil && !req.Objects[item.Key] {
 				continue
 			}
-			for k, amount := range c.Categories {
-				if !req.Categories[k] || amount.Bytes == 0 {
-					continue
-				}
-				items[demoMedia{a.ID, c.ID, k}] = amount
-				t := &plan.Ordinary
-				if k == int(model.StorageStories) {
-					t = &plan.Protected
-				}
-				t.Bytes += amount.Bytes
-				t.Count += amount.Count
+			items = append(items, item)
+			t := &plan.Ordinary
+			if item.Protected {
+				t = &plan.Protected
 			}
+			t.Bytes += item.Bytes
+			t.Count++
 		}
 	}
 	plan.Run = func(ctx context.Context, include bool, progress func(int64)) model.CleanupResult {
@@ -103,19 +125,20 @@ func (s *Store) PlanCleanup(ctx context.Context, req model.CleanupRequest) model
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.clearedMedia == nil {
-			s.clearedMedia = map[demoMedia]bool{}
+			s.clearedMedia = map[model.StorageKey]bool{}
 		}
-		for key, a := range items {
+		for _, a := range items {
+			key := a.Key
 			if ctx.Err() != nil {
 				r.Cancelled = true
 				break
 			}
-			if key.category == int(model.StorageStories) && !include || s.clearedMedia[key] {
+			if a.Protected && !include || s.clearedMedia[key] {
 				continue
 			}
 			s.clearedMedia[key] = true
 			r.Removed.Bytes += a.Bytes
-			r.Removed.Count += a.Count
+			r.Removed.Count++
 		}
 		r.Freed = r.Removed.Bytes
 		return r

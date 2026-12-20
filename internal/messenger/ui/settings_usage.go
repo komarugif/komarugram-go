@@ -32,6 +32,7 @@ import (
 )
 
 type usageView struct {
+	browser       storageBrowser
 	profiles      map[model.StorageShare]*surface
 	cleanup       cleanupView
 	loading       loadingIndicator
@@ -81,6 +82,7 @@ type usageView struct {
 }
 
 func (u *usageView) leave() {
+	u.browser.stop()
 	u.cleanup.dismiss()
 	if u.cancel != nil {
 		u.cancel()
@@ -165,6 +167,7 @@ func (u *usageView) breakdown(chat *model.ChatStorage) {
 			u.categories = append(u.categories, model.StorageCategory(k))
 		}
 	}
+	u.resetBrowser()
 	slices.SortStableFunc(u.categories, func(i, j model.StorageCategory) int { return cmp.Compare(t.Categories[j].Bytes, t.Categories[i].Bytes) })
 }
 
@@ -320,7 +323,7 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 			}
 		}
 	}
-	if u.detail != nil {
+	if p.updateBrowser(gtx, l) || u.detail != nil {
 		return
 	}
 	u.filter.Submitted(gtx)
@@ -615,10 +618,14 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 	}
 	heading := func(s string) { add(headingWidget(s)) }
+	browserCard := -1
 	cardOf := func(index int, children []layout.FlexChild) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
 			content := func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+			}
+			if index == browserCard {
+				return u.browser.tabs.card(gtx, u.browser.labels(l), u.browser.active, layout.UniformInset(8), content)
 			}
 			if index == 0 && u.detail == nil && u.snap != nil && len(u.snap.Accounts) > 1 {
 				return u.scopes.card(gtx, []string{l.T("usage.current"), l.T("usage.all")}, u.scope, layout.UniformInset(8), content)
@@ -786,24 +793,27 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 		add(u.clearButton(l, false))
 	}
-	if u.detail != nil {
+	if u.detail == nil {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
+		})
+		newCard()
+		u.layoutShares(gtx, l, snap, names, private, add, heading)
+		if database > 0 {
+			heading(l.T("usage.database") + " · " + size(database))
+			note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
+		}
+	}
+	if len(u.browser.kinds) == 0 {
 		return body(gtx)
 	}
-	add(func(gtx layout.Context) layout.Dimensions {
-		return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
-	})
 	newCard()
-	u.layoutShares(gtx, l, snap, names, private, add, heading)
-	if database > 0 {
-		heading(l.T("usage.database") + " · " + size(database))
-		note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
-	}
-	if len(u.chats) == 0 {
+	browserCard = len(cards) - 1
+	if u.browser.browsing() {
+		u.layoutFiles(l, names, private, add)
 		return body(gtx)
 	}
-	newCard()
 	chat := add
-	chat(headingWidget(l.T("search.chats")))
 	if u.selectedBytes > 0 {
 		chat(u.clearButton(l, true))
 	}
@@ -843,7 +853,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 				if private {
 					id = 0
 				}
-				if u.avatar == nil || private {
+				if u.avatar == nil || private || c.Account != u.current {
 					return avatar(gtx, id, 0, title(c), 36)
 				}
 				return u.avatar(gtx, id, 0, title(c), 36)

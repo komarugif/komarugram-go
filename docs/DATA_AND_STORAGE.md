@@ -5,7 +5,7 @@ Status: plan, revised 2026-12-20 against the code and the references. Phase
 ([MEDIA_STORE.md](MEDIA_STORE.md)) has since built part of what phases 1
 and 3 asked for: large media in sealed files, last use counted on reads,
 the database compacted in place. Storage Usage now offers local cleanup
-by category, by chat and within a chat. Network Usage is also available.
+by category, by chat and by individual media object. Network Usage is also available.
 Follow the porting rules in [TECH_DEBT.md](TECH_DEBT.md) and the component
 rules in [UI_COMPONENTS.md](UI_COMPONENTS.md).
 
@@ -639,9 +639,8 @@ without touching references from history or kept edits.
 
 `historycache.Storage` groups renditions by object. The row sizes come
 from SQLite lengths and the file payload from present chunks, including
-the shorter last chunk. A chat counts an object once. Only objects shared
-by several chats need their membership retained in the snapshot for a
-selection's union. Messages and FTS blocks are logical sizes inside the
+the shorter last chunk. A chat counts an object once. The file list retains membership for each
+object. The chat selection uses only the overlaps for its union. Messages and FTS blocks are logical sizes inside the
 database, not additional files. The scan releases the connection between
 batches, so it can observe concurrent writes. Refresh for a new snapshot.
 
@@ -715,6 +714,31 @@ need recognizable browser files. Unrecognized or locked profiles stay.
 Check `TestCleanup` in historycache, storage and chatmedia,
 `TestUsageCleanup` in ui and `TestClearProfile` in miniapp. The
 `storage-usage` render group includes confirmations and progress.
+
+### Media explorer (phase 4)
+
+The tabs below the overview list chats, media, files and music. A chat
+has the same file tabs scoped to its own references. Empty tabs stay
+hidden. Media includes photos, videos, GIFs, stories and profile photos.
+Music has its own tab. Files covers everything else, including voice and
+video messages, stickers and objects of unknown origin.
+
+Each snapshot keeps one item per account and Telegram object. Sorting and
+filtering run off the UI thread, largest first with account and object
+as tie breakers. The view requests names and local stills for twelve
+items at a time. It reads messages, edits, small media and complete sealed
+renditions up to 512 KiB without touching last use or starting a download.
+Missing previews fall back to a type icon. Changing tabs or leaving the
+page cancels the previous request.
+
+Selection spans pages and file tabs within the current scope. Cleanup
+matches the exact account and object keys through the phase 3 engine.
+All renditions count once together. A chat keeps objects referenced by
+another chat. The account-wide list can clear them across chats.
+
+Check `TestBrowseAndClearObject`, `TestOfflineSealedPreview` and
+`TestUsageBrowser`. The `storage-usage` renders cover media, files,
+music across accounts and the file confirmation.
 
 ### Later phases
 

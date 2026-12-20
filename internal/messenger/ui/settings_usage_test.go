@@ -92,12 +92,12 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
+	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
 				size := image.Pt(820, 2400)
-				if variant == "dark" || variant == "chat" || variant == "large" {
+				if variant == "music" || variant == "dark" || variant == "chat" || variant == "large" {
 					if err := prefs.SetTheme(preferences.ThemeDark); err != nil {
 						t.Fatal(err)
 					}
@@ -114,6 +114,28 @@ func TestRenderStorageUsage(t *testing.T) {
 				h.until("usage", func() bool { return u.snap != nil })
 				path := filepath.Join(dir, "usage-"+variant+".png")
 				switch variant {
+				case "media", "files", "music", "file-clear":
+					h.size = image.Pt(620, 3000)
+					if variant == "files" {
+						h.size.X = 410
+					}
+					if variant == "music" {
+						u.scope = 1
+						u.rebuild()
+					}
+					h.frame(nil)
+					b := &u.browser
+					tab := map[string]int{"media": 1, "files": 2, "music": 3, "file-clear": 2}[variant]
+					b.tabs.tabs[tab].click.Click()
+					h.until("browser page", func() bool { return len(b.page.rows) > 0 })
+					b.marks[0].click.Click()
+					b.marks[2].click.Click()
+					h.frame(nil)
+					if variant == "file-clear" {
+						h.size = image.Pt(410, 850)
+						b.clear.click.Click()
+						h.until("file plan", func() bool { return u.cleanup.plan.Run != nil })
+					}
 				case "progress":
 					h.size = image.Pt(410, 850)
 					v := &u.cleanup
@@ -297,4 +319,44 @@ func TestUsageCleanupChats(t *testing.T) {
 	}
 	v.confirm.click.Click()
 	h.until("single chat cleared", func() bool { return u.totals.Bytes == before-n })
+}
+
+func TestUsageBrowser(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
+	h.show(settingsStorage)
+	u := &h.app.settings.usage
+	h.until("usage", func() bool { return u.snap != nil })
+	h.frame(nil)
+	before := u.totals.Bytes
+	b := &u.browser
+	b.tabs.tabs[1].click.Click()
+	h.until("media page", func() bool { return len(b.page.rows) == storagePageSize })
+	if !b.page.rows[0].hasPreview {
+		t.Fatal("missing local thumbnail")
+	}
+	first := b.page.rows[0].item
+	b.marks[0].click.Click()
+	h.frame(nil)
+	b.next.click.Click()
+	h.until("next page", func() bool { return b.page.start == storagePageSize })
+	second := b.page.rows[0].item
+	b.marks[0].click.Click()
+	h.frame(nil)
+	b.prev.click.Click()
+	h.until("first page", func() bool { return len(b.page.rows) > 0 && b.page.start == 0 })
+	if b.page.rows[0].item.Key != first.Key || b.bytes != first.Bytes+second.Bytes {
+		t.Fatal("unstable selection")
+	}
+	b.tabs.tabs[3].click.Click()
+	h.until("music", func() bool { return len(b.page.rows) > 0 && b.page.rows[0].item.Category == model.StorageMusic })
+	b.marks[0].click.Click()
+	h.frame(nil)
+	want := b.bytes
+	b.clear.click.Click()
+	h.until("file selection", func() bool { return u.cleanup.plan.Run != nil })
+	if u.cleanup.plan.Ordinary.Count != 3 || u.cleanup.plan.Ordinary.Bytes != want {
+		t.Fatal(u.cleanup.plan)
+	}
+	u.cleanup.confirm.click.Click()
+	h.until("selection cleared", func() bool { return u.totals.Bytes == before-want })
 }

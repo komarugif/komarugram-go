@@ -420,7 +420,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	// The chats of Storage Usage show their photos as the chat list does,
 	// from the avatars the window keeps.
 	a.settings.network.init(store, currentAccount)
-	a.settings.usage.avatar = a.layoutAvatar
+	a.settings.usage.avatar = a.cachedAvatar
 	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
 	if a.settings.usage.service == nil {
 		a.settings.usage.service, _ = store.(model.StorageService)

@@ -132,11 +132,54 @@ func (p *settingsPage) askCleanup(l localization.Catalog, chats bool) {
 		}
 		kinds = []string{l.T("cleanup.all")}
 	}
+	p.startCleanup(cleaner, req, scope, strings.Join(kinds, ", "), partial)
+}
+
+func (p *settingsPage) askFileCleanup(l localization.Catalog) {
+	u := &p.usage
+	cleaner, ok := u.service.(model.StorageCleaner)
+	if !ok {
+		return
+	}
+	req := model.CleanupRequest{Current: u.current, Accounts: map[string]map[int64]bool{}, Objects: map[model.StorageKey]bool{}}
+	for key, item := range u.browser.selected {
+		req.Objects[key] = true
+		req.Categories[item.Category] = true
+		req.Accounts[key.Account] = nil
+		if u.detail != nil {
+			req.Accounts[key.Account] = map[int64]bool{u.detail.ID: true}
+		}
+	}
+	var names, kinds []string
+	for i, a := range u.snap.Accounts {
+		if _, ok := req.Accounts[a.ID]; !ok {
+			continue
+		}
+		name := a.Name
+		if p.isPrivate() || name == "" {
+			name = fmt.Sprintf("%s %d", l.T("settings.account"), i+1)
+		}
+		names = append(names, name)
+	}
+	if u.detail != nil && !p.isPrivate() {
+		names = append(names, u.detail.Title)
+	}
+	for k, selected := range req.Categories {
+		if selected {
+			kinds = append(kinds, l.T(usageKeys[k]))
+		}
+	}
+	scope := fmt.Sprintf("%s · %s %d", strings.Join(names, ", "), l.T("usage.selected"), len(req.Objects))
+	p.startCleanup(cleaner, req, scope, strings.Join(kinds, ", "), false)
+}
+
+func (p *settingsPage) startCleanup(cleaner model.StorageCleaner, req model.CleanupRequest, scope, kinds string, partial bool) {
+	u := &p.usage
 	ctx, stop := context.WithCancel(context.Background())
 	ch := make(chan model.CleanupPlan, 1)
 	v := &u.cleanup
 	v.profile = false
-	v.planning, v.stop, v.scope, v.kinds, v.irreversible = ch, stop, scope, strings.Join(kinds, ", "), false
+	v.planning, v.stop, v.scope, v.kinds, v.irreversible = ch, stop, scope, kinds, false
 	v.plan = model.CleanupPlan{}
 	v.open()
 	invalidate := u.invalidate

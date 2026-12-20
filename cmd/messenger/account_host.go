@@ -27,6 +27,7 @@ import (
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/favicons"
+	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -1064,4 +1065,27 @@ func (h *accountWindows) ClearProfile(ctx context.Context, sh model.StorageShare
 	h.storageMu.Lock()
 	defer h.storageMu.Unlock()
 	return storage.ClearProfile(ctx, sh, h.storageSources())
+}
+
+func (h *accountWindows) StorageDetails(ctx context.Context, keys []model.StorageKey) map[model.StorageKey]model.StorageDetail {
+	h.storageMu.Lock()
+	defer h.storageMu.Unlock()
+	out := make(map[model.StorageKey]model.StorageDetail)
+	byAccount := map[string][]model.StorageKey{}
+	for _, k := range keys {
+		byAccount[k.Account] = append(byAccount[k.Account], k)
+	}
+	for _, src := range h.storageSources() {
+		page := byAccount[src.ID]
+		if len(page) == 0 || src.Locked || ctx.Err() != nil {
+			continue
+		}
+		read := func(c *historycache.Cache) error { return c.StorageDetails(ctx, page, out) }
+		if src.Cache != nil {
+			_ = read(src.Cache)
+		} else {
+			_ = historycache.OfflineCleanup(src.History, src.Media, src.ID, h.security, false, read)
+		}
+	}
+	return out
 }

@@ -124,7 +124,7 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 		}
 		f.mu.Unlock()
 	} else {
-		rows, err := db.QueryContext(ctx, `SELECT id,size,chunks,kind,used,name FROM media_files`)
+		rows, err := db.QueryContext(ctx, `SELECT id,size,chunks,kind,coalesce(used,0),name FROM media_files`)
 		if err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 	const batch = 1024
 	var last int64
 	for {
-		rows, err := db.QueryContext(ctx, `SELECT rowid,key,length(data),kind,used FROM media WHERE rowid>? ORDER BY rowid LIMIT ?`, last, batch)
+		rows, err := db.QueryContext(ctx, `SELECT rowid,key,length(data),kind,coalesce(used,0) FROM media WHERE rowid>? ORDER BY rowid LIMIT ?`, last, batch)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,8 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 }
 func summarize(ctx context.Context, db *sql.DB, objects map[string]*storedObject, a *model.AccountStorage) error {
 	chats := map[int64]*model.ChatStorage{}
-	for _, o := range objects {
+	a.Items = make([]model.StorageItem, 0, len(objects))
+	for id, o := range objects {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -221,6 +222,7 @@ func summarize(ctx context.Context, db *sql.DB, objects map[string]*storedObject
 			continue
 		}
 		o.add(&a.StorageTotals)
+		a.Items = append(a.Items, model.StorageItem{Key: model.StorageKey{Account: a.ID, Object: id}, Category: o.kind.Category(), Bytes: o.size, Protected: o.protected, Chats: o.chats})
 		if len(o.chats) > 1 {
 			a.Overlaps = append(a.Overlaps, model.StorageOverlap{Chats: o.chats, Bytes: o.size})
 		}

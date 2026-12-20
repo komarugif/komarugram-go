@@ -98,6 +98,9 @@ func (c *Cache) PlanCleanup(ctx context.Context, req model.CleanupRequest, activ
 	}
 	plan := &Cleanup{account: c.account, db: info, objects: map[string]*storedObject{}}
 	for id, o := range items {
+		if req.Objects != nil && !req.Objects[model.StorageKey{Account: c.account, Object: id}] {
+			continue
+		}
 		if o.size == 0 || !req.Categories[o.kind.Category()] || strings.HasPrefix(id, "outbox/") {
 			continue
 		}

@@ -955,3 +955,4 @@
 "usage.free" = "lng_local_storage_device_free";
 "usage.total" = "lng_local_storage_device_total";
 "cleanup.title" = "lng_logout_clear_cache";
+"usage.media" = "lng_media_type_media";
