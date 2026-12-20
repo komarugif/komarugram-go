@@ -108,6 +108,8 @@ func (s *Store) checkSend(chat int64, msg model.OutgoingMessage) error {
 	}
 	switch {
 	case msg.Inline != nil:
+	case msg.Round != nil:
+		k = model.SendRoundVideo
 	case msg.Voice != nil:
 		k = model.SendVoice
 	case msg.Item != nil:

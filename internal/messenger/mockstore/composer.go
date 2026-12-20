@@ -186,7 +186,21 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 			m.ViaBotID, m.ViaBot = c.Bot, c.BotName
 		}
 	}
-	if out.Voice != nil {
+	if r := out.Round; r != nil {
+		data, err := os.ReadFile(out.Path)
+		if err != nil {
+			delete(s.sent, out.RandomID)
+			return err
+		}
+		if s.files == nil {
+			s.files = map[string][]byte{}
+		}
+		key := fmt.Sprintf("demo/sent/%d/%d", chat, id)
+		s.files[key], s.files[key+"/thumb"] = data, r.Thumbnail
+		m.Kind = model.MessageRound
+		m.Media = &model.MessageMedia{ID: key, MIMEType: "video/mp4", Width: r.Side, Height: r.Side, Size: int64(len(data)), Duration: r.Duration,
+			Thumbnail: &model.MessageMedia{ID: key + "/thumb", MIMEType: "image/jpeg", Size: int64(len(r.Thumbnail))}}
+	} else if out.Voice != nil {
 		// A voice message, as Telegram returns one: no name, its duration.
 		m.Kind = model.MessageVoice
 		m.Media = &model.MessageMedia{ID: fmt.Sprintf("demo/sent/%d/%d", chat, id), MIMEType: "audio/ogg", Duration: out.Voice.Duration, Waveform: out.Voice.Waveform}

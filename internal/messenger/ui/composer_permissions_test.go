@@ -68,8 +68,8 @@ func TestComposerSeparateMediaPermissions(t *testing.T) {
 	h := newComposerHarness(t)
 	c := h.p.composer
 	restrictComposer(h, model.SendPermissions{Default: model.SendVoice | model.SendSticker | model.SendGIF})
-	if c.canRecord(c.draft(h.chat)) {
-		t.Fatal("forbidden microphone available")
+	if !c.canRecord(c.draft(h.chat)) || !c.videoMode() {
+		t.Fatal("only video messages should be available")
 	}
 	if !c.pickerAllowed(model.PickerEmoji) || c.pickerAllowed(model.PickerStickers) || c.pickerAllowed(model.PickerGIF) {
 		t.Fatal("incorrect picker tabs")

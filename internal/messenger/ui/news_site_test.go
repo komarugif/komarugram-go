@@ -257,6 +257,17 @@ func TestNewsSitePanel(t *testing.T) {
 	p.menuOpen = false
 	frame()
 
+	a.roundLayer.opacity = 1
+	p.placeSite(a, host.bounds.Sub(a.pageOrigin).Sub(image.Pt(0, a.nativeCaption)))
+	if host.visible {
+		t.Fatal("video recording left the webview over the window")
+	}
+	a.roundLayer.opacity = 0
+	frame()
+	if !host.visible {
+		t.Fatal("webview stayed hidden after video recording")
+	}
+
 	// A preview of a post covers the whole window, panel included: the
 	// webview stands aside while it is shown, and comes back where it
 	// was once it is dismissed.

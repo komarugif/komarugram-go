@@ -74,12 +74,13 @@ type voicePick struct {
 	err  error
 }
 
-// voiceRecording is a voice message being recorded, as Telegram Desktop's
+// voiceRecording holds one voice or video message, as Telegram Desktop's
 // locked recording: the composer shows its time and loudness, the cross
 // drops it and Send sends it.
 type voiceRecording struct {
-	rec  voiceRecorder
-	chat int64
+	round *roundSession
+	rec   voiceRecorder
+	chat  int64
 	// levels are the loudness of the latest moments, oldest first, and
 	// sampled when the last was taken.
 	levels  []float32
@@ -97,7 +98,7 @@ type voiceResult struct {
 // canRecord reports whether the composer offers to record: its text is
 // empty and nothing is on its way.
 func (c *messageComposer) canRecord(d *messageDraft) bool {
-	return c.permissions(c.chat).Allows(model.SendVoice) && c.voice.record != nil && c.source != nil && c.recording == nil && !d.sending && d.pending == nil && d.editor.Text() == ""
+	return c.permissions(c.chat).Any(model.SendVoice|model.SendRoundVideo) && !c.choosing && d.editing == nil && c.voice.record != nil && c.source != nil && c.recording == nil && !d.sending && d.pending == nil && d.editor.Text() == ""
 }
 
 // ffmpegPath is the FFmpeg the user set, or "" for automatic discovery.
@@ -108,9 +109,14 @@ func (c *messageComposer) ffmpegPath() string {
 	return c.ffmpeg()
 }
 
-// startRecording starts recording a voice message for the open chat.
+// startRecording starts the selected recording for the open chat.
 // Without an FFmpeg, it asks for an audio file to send instead.
 func (c *messageComposer) startRecording(l localization.Catalog) {
+	if c.videoMode() {
+		c.draft(c.chat).err = nil
+		c.startRound()
+		return
+	}
 	if !c.permissions(c.chat).Allows(model.SendVoice) {
 		return
 	}
@@ -127,6 +133,7 @@ func (c *messageComposer) startRecording(l localization.Catalog) {
 	}
 	d.err = nil
 	c.pickerOpen, c.attachOpen, c.form = false, false, 0
+	c.control.phase = recordActive
 	c.recording = &voiceRecording{rec: rec, chat: c.chat}
 }
 
@@ -173,9 +180,19 @@ func (c *messageComposer) chooseVoiceFile(l localization.Catalog) {
 
 // cancelRecording drops the recording.
 func (c *messageComposer) cancelRecording() {
+	c.control.cancelHold()
 	if r := c.recording; r != nil {
+		c.control.phase = recordIdle
 		c.recording = nil
-		go r.rec.Cancel()
+		if s := r.round; s != nil {
+			s.cancel()
+			if s.ready != nil {
+				c.recorded[s.ready.Path] = true
+				c.removeRecording(s.ready.Path)
+			}
+		} else {
+			recordingWorkers.Go(func() { defer crash.Recover("cancel microphone", nil); r.rec.Cancel() })
+		}
 	}
 }
 
@@ -240,14 +257,7 @@ func encodeVoice(ctx context.Context, encode func(context.Context, []int16, stri
 // updateRecording follows the recording: it ends when the chat changes,
 // the microphone fails or the time is up, and the cross and Escape drop it.
 func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Catalog) {
-	if c.micClick.Clicked(gtx) && c.canRecord(c.draft(c.chat)) {
-		c.startRecording(l)
-		if c.recording != nil {
-			// Nothing is typed while it records, and Escape reaches it
-			// rather than the field.
-			gtx.Execute(key.FocusCmd{})
-		}
-	}
+	c.updateButton(gtx, l)
 	r := c.recording
 	if r == nil {
 		return
@@ -261,12 +271,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 		c.cancelRecording()
 		return
 	}
-	if err := r.rec.Failed(); err != nil {
-		log.Printf("record voice: %v", err)
-		c.recording = nil
-		c.draft(r.chat).err = errors.New(l.T("record.problem"))
-		return
-	}
+
 	if c.voiceCancel.Clicked(gtx) {
 		c.cancelRecording()
 		return
@@ -281,14 +286,32 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			return
 		}
 	}
-	if c.send.Clicked(gtx) || r.rec.Full() {
-		c.finishRecording()
-		return
+	send := c.send.Clicked(gtx)
+	var level float32
+	if r.round != nil {
+		c.updateRound(gtx, l, send)
+		if c.recording == nil {
+			return
+		}
+		level = r.round.frame.Level
+	} else {
+		if err := r.rec.Failed(); err != nil {
+			log.Printf("record voice: %v", err)
+			c.cancelRecording()
+			c.control.phase = recordError
+			c.draft(r.chat).err = errors.New(l.T("record.problem"))
+			return
+		}
+		if send || r.rec.Full() {
+			c.finishRecording()
+			return
+		}
+		level = r.rec.Level()
 	}
 	// The bars move on every 50 ms.
 	if gtx.Now.Sub(r.sampled) >= 50*time.Millisecond {
 		r.sampled = gtx.Now
-		r.levels = append(r.levels, r.rec.Level())
+		r.levels = append(r.levels, level)
 		if len(r.levels) > 200 {
 			r.levels = r.levels[len(r.levels)-200:]
 		}
@@ -323,7 +346,18 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 		gtx.Constraints.Min = image.Pt(0, size.Y)
 		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min = image.Point{}
-			dims := label(gtx, voiceTime(r.rec.Duration()), token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
+			var duration time.Duration
+			if r.round != nil {
+				duration = r.round.frame.Duration
+			} else {
+				duration = r.rec.Duration()
+			}
+			text := voiceTime(duration)
+			switch c.control.phase {
+			case recordStarting, recordFinalizing:
+				text = c.recordLabel
+			}
+			dims := label(gtx, text, token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
 			timeWidth = dims.Size.X
 			return dims
 		})

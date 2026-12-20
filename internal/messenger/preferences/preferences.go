@@ -183,6 +183,7 @@ type Global struct {
 	Composer        ComposerStyle `json:"composer,omitempty"`
 	// DeleteEffect is how a deleted message leaves the history.
 	DeleteEffect DeleteEffect `json:"delete_effect,omitempty"`
+	RoundVideo   bool         `json:"round_video,omitempty"`
 	// SilentVideoAsVideo sends a video without sound as a video: left to itself,
 	// Telegram makes a GIF of one, as it does by default here.
 	SilentVideoAsVideo bool `json:"silent_video_as_video,omitempty"`
@@ -1855,6 +1856,8 @@ func (s *Store) SetComposer(value ComposerStyle) error {
 func (s *Store) SetDeleteEffect(value DeleteEffect) error {
 	return s.change(func(g *Global) { g.DeleteEffect = value })
 }
+
+func (s *Store) SetRoundVideo(on bool) error { return s.change(func(g *Global) { g.RoundVideo = on }) }
 
 // SetSilentVideoAsVideo chooses how a video without sound goes: as a video, or
 // as Telegram takes it, a GIF.

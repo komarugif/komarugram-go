@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"os"
 	"reflect"
 	"strings"
 	"time"
@@ -224,6 +223,8 @@ type messageComposer struct {
 	// files chosen instead for want of an FFmpeg, and recorded the
 	// temporary files of recordings, removed once sent.
 	voice                 voiceTools
+	control               recordControl
+	recordLabel           string
 	recording             *voiceRecording
 	voiceResults          chan voiceResult
 	voicePicks            chan voicePick
@@ -255,7 +256,7 @@ type messageComposer struct {
 
 func newMessageComposer(source model.ConversationStore, invalidate func()) *messageComposer {
 	ctx, cancel := context.WithCancel(context.Background())
-	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
+	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, control: newRecordControl(), voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
 	c.source, _ = source.(model.ComposerStore)
 	c.muted = map[int64]bool{}
 	c.discussions = make(chan discussionResult, 2)
@@ -494,6 +495,9 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	caret, _ := d.editor.Selection()
 	d.entities = shiftEntities(d.text, next, d.entities, caret)
 	d.text = next
+	if d.pending != nil && !d.sending {
+		c.removeRecording(d.pending.Path)
+	}
 	d.pending = nil
 	d.err = nil
 	if g, ok := c.source.(model.GhostStore); ok && strings.TrimSpace(next) != "" {
@@ -509,6 +513,10 @@ func (c *messageComposer) tellAction(chat int64) {
 	g, ok := c.source.(model.GhostStore)
 	switch {
 	case !ok:
+	case c.recording != nil && c.recording.round != nil:
+		if c.control.phase == recordActive {
+			g.SendAction(c.recording.chat, model.ActionRecordRound)
+		}
 	case c.recording != nil:
 		g.SendAction(c.recording.chat, model.ActionRecordVoice)
 	case c.pickerOpen && c.tab == model.PickerStickers:
@@ -569,6 +577,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.cancelRecording()
 		c.inline.reset()
 		c.inlineDismissed = ""
 		c.suggestions.text = ""
@@ -608,6 +617,12 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			d := c.draft(r.chat)
 			d.sending = false
 			d.err = r.err
+			if r.request.Round != nil && r.chat == chat {
+				c.control.phase = recordIdle
+				if r.err != nil {
+					c.control.phase = recordError
+				}
+			}
 			if r.err != nil {
 				c.forgetSent(r.chat)
 			}
@@ -625,10 +640,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				if r.request.Files != nil {
 					c.forgetPasted(r.request.Files.Paths)
 				}
-				if c.recorded[r.request.Path] {
-					delete(c.recorded, r.request.Path)
-					os.Remove(r.request.Path)
-				}
+				c.removeRecording(r.request.Path)
 				if r.chat == c.chat {
 					c.form = 0
 				}
@@ -686,7 +698,14 @@ drained:
 	c.enforcePermissions(gtx)
 	permissions := c.permissions(chat)
 	d := c.draft(chat)
+	if p.frozen.Frozen() {
+		c.cancelRecording()
+		return
+	}
 	c.updateRecording(gtx, l)
+	if c.recording != nil {
+		return
+	}
 	c.updateEdit(chat, p, l)
 	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
 	if jump := c.audioReturn; jump != nil && jump.chat == chat {
@@ -1010,9 +1029,13 @@ func (c *messageComposer) farIcon(gtx layout.Context, chat int64, send bool) wdk
 		c.farSend, c.farSwitched = send, gtx.Now
 	}
 	sc := scheme(gtx)
-	to, from, fromColor := iconMic, iconSend, sc.Primary.Color
+	mic := iconMic
+	if c.videoMode() {
+		mic = iconVideoNote
+	}
+	to, from, fromColor := mic, iconSend, sc.Primary.Color
 	if send {
-		to, from, fromColor = iconSend, iconMic, sc.SurfaceVariant.OnColor
+		to, from, fromColor = iconSend, mic, sc.SurfaceVariant.OnColor
 	}
 	if c.farSwitched.IsZero() {
 		return to
@@ -1125,7 +1148,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		})
 		return layout.Dimensions{Size: size}
 	}
-	if !c.permissions(chat).Any(model.SendText | model.SendAttachments | model.SendVoice | model.SendSticker) {
+	if !c.permissions(chat).Any(model.SendText | model.SendAttachments | model.SendVoice | model.SendRoundVideo | model.SendSticker) {
 		inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 			s := gtx.Constraints.Max
 			radius := s.Y / 2
@@ -1182,7 +1205,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(x, 0, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				rights := c.permissions(chat)
-				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Allows(model.SendVoice) ||
+				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
 					click == &c.send && c.recording == nil && (d.sending || !rights.Allows(model.SendText))
 				if disabled {
 					gtx = gtx.Disabled()
@@ -1200,6 +1223,16 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 					content = content.SetOpacity(0.38)
 				}
 				style := surfaceStyle{area: circle, radius: d / 2, background: content.SetOpacity(0), content: content, button: label}
+				if click == &c.micClick && !disabled {
+					defer c.layoutRecordButton(gtx, circle)
+					if !c.videoMode() {
+						tip := "record.tip"
+						if c.control.mac {
+							tip = "record.hold"
+						}
+						c.control.tips.target(gtx, &click.click, label+" · "+l.T(tip))
+					}
+				}
 				return click.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, content) })
 				})
@@ -1209,8 +1242,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			// While it records, the cross drops the recording and Send
 			// sends it.
 			c.forgetFar()
+			c.recordLabel = l.T("record.starting")
+			if c.control.phase == recordFinalizing {
+				c.recordLabel = l.T("record.finalizing")
+			}
 			button(0, &c.voiceCancel, iconClear, l.T("record.cancel"))
-			button(s.X-iconWidth, &c.send, iconSend, l.T("composer.send"))
+			if c.control.phase != recordStarting && c.control.phase != recordFinalizing {
+				button(s.X-iconWidth, &c.send, iconSend, l.T("composer.send"))
+			}
 			inRect(gtx, image.Rect(iconWidth, 0, max(iconWidth, s.X-iconWidth), s.Y), c.layoutRecording)
 			return layout.Dimensions{Size: s}
 		}
@@ -1247,11 +1286,15 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			c.forgetFar()
 			button(s.X-iconWidth, &c.stopDraft, iconStop, l.T("rich.stop_draft"))
 			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if c.canRecord(d) || !c.permissions(chat).Allows(model.SendVoice) && !d.sending && d.pending == nil && d.editor.Text() == "" {
+		} else if c.canRecord(d) || !c.permissions(chat).Any(model.SendVoice|model.SendRoundVideo) && !d.sending && d.pending == nil && d.editor.Text() == "" {
 			// With nothing written, the microphone takes the far right, as
 			// in Telegram Desktop, and the emoji button moves left of it.
 			sendWidth = iconWidth
-			button(s.X-iconWidth, &c.micClick, c.farIcon(gtx, chat, false), l.T("record.voice"))
+			name := "record.voice"
+			if c.videoMode() {
+				name = "record.video"
+			}
+			button(s.X-iconWidth, &c.micClick, c.farIcon(gtx, chat, false), l.T(name))
 			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
 		} else if strings.TrimSpace(d.editor.Text()) != "" || d.sending || d.pending != nil {
 			// Send takes the microphone's place, the emoji button stays

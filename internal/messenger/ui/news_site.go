@@ -407,7 +407,7 @@ func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 	// over them and the interests of the feed, which cover the panel too. The feed's own
 	// menus are clipped to the feed column and cannot reach the panel —
 	// they leave the webview alone.
-	visible := p.panelOpen && !p.preview.active &&
+	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 &&
 		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown()
 	if site.visible != visible {
 		site.visible = visible

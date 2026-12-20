@@ -593,11 +593,12 @@ func windowOptions(prefs *preferences.Store) appwindow.Options {
 func newProcess(profile bool, profileDir string, catalog localization.Catalog, quit func()) *appwindow.Host {
 	process := new(appwindow.Host)
 	process.EnableCrashDialogs()
+	process.BeforeExit = ui.WaitForRecordings
 	if quit == nil {
 		quit = process.CloseAll
 	}
 	if r := diagnostics.Current(); r != nil {
-		process.BeforeExit = r.Close
+		process.BeforeExit = func() { ui.WaitForRecordings(); r.Close() }
 		signals := make(chan os.Signal, 1)
 		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 		go func() { <-signals; quit() }()

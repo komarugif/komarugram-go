@@ -67,6 +67,8 @@ func (c *messageComposer) checkMessage(chat int64, msg model.OutgoingMessage) er
 		}
 	}
 	switch {
+	case msg.Round != nil:
+		return p.Check(model.SendRoundVideo)
 	case msg.Voice != nil:
 		return p.Check(model.SendVoice)
 	case msg.Item != nil:
@@ -85,7 +87,7 @@ func (c *messageComposer) enforcePermissions(gtx layout.Context) {
 	if !c.pickerAllowed(c.sendConfirm.tab) {
 		c.sendConfirm.modal.Hide()
 	}
-	if !p.Allows(model.SendVoice) {
+	if c.recording != nil && !p.Allows(c.recording.kind()) {
 		c.cancelRecording()
 	}
 	if !p.Any(model.SendAttachments) {

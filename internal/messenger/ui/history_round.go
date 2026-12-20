@@ -97,6 +97,10 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 					p.openRounds(m)
 				}
 			case !s.down:
+			case m.Sending:
+				if _, ok := p.uploading(gtx, m); ok && distance <= s.radius {
+					p.cancelUpload(m)
+				}
 			case s.seeking:
 				p.audio.toggle(p, m, s.at)
 			case !inside:
@@ -180,6 +184,9 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		diameter := min(gtx.Dp(48), d)
 		offset(gtx, image.Pt((d-diameter)/2, (d-diameter)/2), func(gtx layout.Context) layout.Dimensions {
 			paint.FillShape(gtx.Ops, color.NRGBA{A: 145}, clip.Ellipse{Max: image.Pt(diameter, diameter)}.Op(gtx.Ops))
+			if upload, ok := p.uploading(gtx, m); ok {
+				return r.ring.layout(gtx, diameter, true, uploadProgress(upload), iconClear, white, animate)
+			}
 			if state.loading {
 				return r.ring.layout(gtx, diameter, true, -1, iconClear, white, animate)
 			}
