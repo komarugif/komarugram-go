@@ -26,13 +26,14 @@ import (
 // below the window, to scroll to.
 func TestLogOutConfirmationInView(t *testing.T) {
 	accounts := staticAccounts{{ID: "1", UserID: 1, Name: "Ада Лавлейс", Username: "ada"}}
-	p := newSettingsPage(motion.New(func() {}), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, accounts,
+	p := newSettingsPage(motion.Unwatched(), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, accounts,
 		func() string { return "1" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 	p.images = new(imageOps)
 	l := localization.For("ru")
 	size := image.Pt(900, 600)
 	now := time.Unix(1000, 0)
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		p.Update(gtx, themeAuto, "ru")

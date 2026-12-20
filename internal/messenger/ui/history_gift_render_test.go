@@ -35,7 +35,9 @@ import (
 // a reply quoting a part of a message in the history, light and dark: the cards as they are, with the pointer
 // over a gift's button and over a location, and the dialog the button
 // opens: GIFT_PNG_DIR=/tmp/gifts.
-func TestRenderGiftsAndPlaces(t *testing.T) {
+func TestRenderGiftsAndPlaces(t *testing.T) { rendering(t, giftsAndPlacesRender) }
+
+func giftsAndPlacesRender(t *testing.T) {
 	dir := os.Getenv("GIFT_PNG_DIR")
 	if dir == "" {
 		t.Skip("set GIFT_PNG_DIR to a directory")
@@ -66,7 +68,7 @@ func renderGiftsAndPlaces(t *testing.T, dir, theme string, dark bool) {
 		t.Fatal(err)
 	}
 	defer window.Release()
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	w.Motion.SetMode(powersave.ModeOn)
 	epoch := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -79,6 +81,7 @@ func renderGiftsAndPlaces(t *testing.T, dir, theme string, dark bool) {
 	metric := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	scheme := testTheme(layout.Context{Metric: metric}, appColors{}.scheme(dark))
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: now, Constraints: layout.Exact(size), Metric: metric, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, scheme)

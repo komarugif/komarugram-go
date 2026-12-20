@@ -141,6 +141,7 @@ the list of what takes clicks there without a class or a name.
 | `shortcutSettings` (`settings_shortcuts.go`) | Context-grouped command cards, physical-key recording and manual-entry dialog, local collision validation and asynchronous desktop collision checks. |
 | `menuSettings` (`settings_menus.go`) | One card per menu, stable action IDs, drag handles and hide/show controls. Applies user order only after host availability checks; unknown contributions keep their saved position. |
 | `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and subtitle; a card with a title, choices and a hint. |
+| `graphicsView` (`settings_graphics.go`) | The section of hardware acceleration, beside Power Saving: the graphics API, the device and the driver the windows are drawn with (`app.GPUInfo`), and where there is a choice (Wayland, `app.GraphicsChoice`) the API, the automatic one telling what it drew with ("Automatic (Vulkan)", `autoAPILabel`: Vulkan first, OpenGL where Vulkan fails), and the Vulkan device (`app.SetGraphics` through `ApplyGraphics`, at start and on a change). The devices known from the last listing (`preferences.Graphics.Known`) are offered at once; they are listed anew (`app.VulkanDevices`, in the background, once) only when Vulkan is chosen, since listing loads every driver and wakes a discrete GPU asleep, and the listing replaces them when done. The automatic choice is the device it last drew with (`Graphics.Auto`, remembered by `rememberVulkan` from `app.GPUInfo`), loaded with its driver alone. The cards have no hints; the device's tells only that a start takes longer while a discrete GPU sleeps, when one draws (`drawsOnDiscrete`), and the first listing and its error. A device chosen is drawn with its driver alone loaded. A change of the API, or of the device while Vulkan may draw, chosen or automatically (`graphicsChanged`), applies at once: every window makes its GPU anew (`app.ResetGPUs`), the window itself staying. On Windows (`app.D3D11AdapterChoice`) there is no choice of the API, Direct3D 11 drawing: the card of the D3D11 device offers the system's default, named as the first adapter, and the adapters `app.D3D11Adapters` lists, once, the first time it is shown, since listing them wakes no GPU (`layoutAdapters`); the one chosen is kept in `preferences.Graphics.D3D11` and applies at once as the Vulkan device does, an adapter gone keeping its place as not found. The note of a discrete GPU asleep is told when one draws, chosen or the default (`drawsOnDiscreteAdapter`). |
 | `buttonRow` (`security.go`) | A secondary action at the start of a row and the main one at its end. |
 | `navButton`, `sidebar` | The sidebar's sections and folders. |
 | `walletPage` (`wallet_page.go`) | The Money section. The card displays its address in the configured monospace font, on two lines in groups of four characters, alternating between bold white and regular muted text. The balance and address copy their exact values when clicked. Visual privacy rounds the displayed balance to whole Grams and covers both address lines with one spoiler. Populated lists keep their rows during refresh. `WALLET_SECTION=private` renders the covered card, and `WALLET_SECTION=navigation` renders the sidebar before and after opening Money. |
@@ -1066,7 +1067,12 @@ size-stability fixes remain in place.
   with pages. With the animations off, by the setting or the window, or
   when the history is not at its end, the message is in its place at once.
 - **Composer picker** (`composer_picker.go`): installed sticker/emoji packs and
-  a Trending section for server-featured packs. A featured sticker is sent
+  a Trending section for server-featured packs. The saved GIFs play a row
+  with one FFmpeg (`chatmedia.GIFRow`): each tile draws its still, and over
+  it its part of the row's picture (`drawRowTile`); where a row cannot play
+  so (GIFs in the sandbox, animations off, a row that failed) its GIFs play
+  one by one as before. `COMPOSER_VIEW=gif-playing` renders the rows
+  playing. A featured sticker is sent
   like an installed one; the pack's title row opens the sticker set dialog.
   The emoji tab has Telegram Desktop's seven static sections (people, nature,
   food, activity, travel, objects, symbols and flags), each with a title, and a
@@ -1380,6 +1386,13 @@ new piece sits next to its neighbours.
   `SETTINGS_SECTION=power` with `SETTINGS_PNG` shows Power Saving: the
   animation mode, the switch that pauses media in an inactive window, and
   the card that enables or disables individual effects.
+  `SETTINGS_SECTION=graphics` with `SETTINGS_PNG` shows Hardware
+  Acceleration on Wayland with two GPUs, the automatic choice of Vulkan
+  having remembered the Intel one; `graphics-discrete`, the NVIDIA one
+  chosen, with the note that a start takes longer while it sleeps;
+  `graphics-auto`, the API chosen automatically, "Automatic (Vulkan)";
+  `graphics-d3d11`, Windows with two GPUs, the NVIDIA one chosen as the
+  D3D11 device.
   `SETTINGS_SECTION=integrations` with `SETTINGS_PNG` shows the choice of the
   external player; `PLAYER_PNG`, the dialog that asks for it. `MENU_PNG` also
   saves the menu with reactions (`-reactions*.png`), and the menu of a
@@ -1388,6 +1401,39 @@ new piece sits next to its neighbours.
   and calls; `POLL_PNG`, polls, a quiz and checklists in their states (and
   `.2.png`, the rest of them; `.reveal.png`, a poll a moment after a vote, its
   results coming in; `.votes.png`, the dialog of who voted).
+- **Renders that compare.** `cmd/render-all -compare DIR` lists the renders
+  that differ from those of an earlier run in `DIR`; it works because two
+  runs draw the same pixels. A render test's body runs in `rendering`
+  (`render_clock_test.go`), a `testing/synctest` bubble: `time.Now` starts
+  at 2000-01-01 00:00 UTC and moves only when every goroutine of the test
+  waits, so the dates, the hours and an animation's phase are the same in
+  every run, and the local zone is UTC. A test that also checks behaviour
+  and saves PNGs only when its variable is set goes in it by
+  `renderingWith` (`renderingRun` for a subtest: the bubble takes no
+  `t.Run`). What keeps a render the same:
+  - **Nothing waits on the world outside.** A goroutine that reads a pipe,
+    a socket or D-Bus stops the bubble's clock for good, and the test
+    hangs until its `-timeout`. `rendering` turns off looking for
+    programs (FFmpeg, players, browsers), as `-no-integrations` does, and
+    the window's motion settings are `motion.Unwatched()`, which reads
+    no power state. A render of what such a program draws runs outside
+    the bubble (`COMPOSER_VIEW=gif-playing`), and is not one to compare.
+  - **A frame waits for what the last one started.** `settleBubble` lets
+    every goroutine of the bubble finish before the frame is drawn: a
+    picture decoded, a page loaded, a frame of an animation. A harness
+    calls it before each frame (`renderFrames`, `renderPNG`, `imageOf`,
+    `sharedContext`, `walletApp.context`, `settingsApp.context`), and
+    `waitFor` before each look.
+  - **No chance and no clock read at start-up.** What is random each
+    time (the order of a profile cover's gifts) takes a fixed seed in
+    the bubble (`coverPerm`); a clock read when the package starts (the
+    ticks animations share, `chatmedia.clockEpoch`) is aligned to its
+    own ticks, so that the bubble's clock meets them alike. What the
+    process keeps for good is made before the first bubble (the zstd
+    decoder of the embedded modules): one made in a bubble may not be
+    used from the next.
+  - **The process's own numbers are made up.** The profiler's render takes
+    its memory samples from `diagnostics.EnableSampled`.
 - **The app itself.** `go run ./cmd/messenger -demo` runs without an account.
   On Linux under X11, `xdotool` drives a window (`mousemove --window … click`)
   and `xfce4-screenshooter -w` saves the active one.

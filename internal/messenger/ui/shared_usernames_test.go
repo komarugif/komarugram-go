@@ -54,6 +54,7 @@ func testProfileLinkGesture(t *testing.T, variant string, size image.Point, sour
 	p.Open(model.Chat{ID: 8, Title: "Material Design", Kind: model.KindChannel})
 	l := localization.For("en")
 	frame := func() {
+		settleBubble()
 		now = now.Add(frameStep)
 		ops.Reset()
 		gtx := sharedContext(&ops, size)
@@ -183,6 +184,7 @@ func TestLinksEditFirstInactiveCollectible(t *testing.T) {
 	size := image.Pt(760, 660)
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		now = now.Add(frameStep)
 		ops.Reset()
 		gtx := sharedContext(&ops, size)
@@ -239,7 +241,9 @@ func TestLinksEditIsNotOfferedForAnotherOneChannel(t *testing.T) {
 // light theme and a dark one, for looking at them:
 //
 //	go run ./cmd/render-all -only profile-links
-func TestRenderProfileLinksEdit(t *testing.T) {
+func TestRenderProfileLinksEdit(t *testing.T) { rendering(t, profileLinksEditRender) }
+
+func profileLinksEditRender(t *testing.T) {
 	dir := os.Getenv("PROFILE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set PROFILE_PNG_DIR to a directory")

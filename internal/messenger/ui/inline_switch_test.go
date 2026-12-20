@@ -315,7 +315,9 @@ func inlineRenderDir(t *testing.T) string {
 	return dir
 }
 
-func TestInlineSwitchAndShare(t *testing.T) {
+func TestInlineSwitchAndShare(t *testing.T) { renderingWith(t, "INLINE_PNG_DIR", inlineSwitchAndShare) }
+
+func inlineSwitchAndShare(t *testing.T) {
 	dir := inlineRenderDir(t)
 	for _, theme := range []string{"light", "dark"} {
 		if theme == "dark" && dir == "" {

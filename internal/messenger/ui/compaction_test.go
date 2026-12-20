@@ -51,7 +51,7 @@ func TestCompactionCoversTheWindow(t *testing.T) {
 	skipFrames(t)
 	store := &compactingStore{Store: mockstore.New(time.Now(), 0)}
 	store.state.Store(&model.Compaction{})
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, store, Services{})
 	defer a.Close()

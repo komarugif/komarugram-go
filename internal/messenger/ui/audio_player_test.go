@@ -213,6 +213,7 @@ func TestAudioButtonCancelsOpening(t *testing.T) {
 	var router input.Router
 	vr := &audioRow{}
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(100, 100)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		state, _ := vr.update(gtx, p, m)

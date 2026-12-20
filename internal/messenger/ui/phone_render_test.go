@@ -25,7 +25,9 @@ import (
 // them, for looking at them:
 //
 //	PHONE_PNG_DIR=/some/dir go test ./internal/messenger/ui -run RenderPhoneStep
-func TestRenderPhoneStep(t *testing.T) {
+func TestRenderPhoneStep(t *testing.T) { rendering(t, phoneStepRender) }
+
+func phoneStepRender(t *testing.T) {
 	dir := os.Getenv("PHONE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set PHONE_PNG_DIR to a directory")

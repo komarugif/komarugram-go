@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -47,10 +46,8 @@ func TestCheck(t *testing.T) {
 			}
 		}
 	}
-	if ls, err := exec.LookPath("ls"); err == nil {
-		if _, err := player.Check(ctx, player.VLC, ls); !errors.Is(err, player.ErrWrongProgram) {
-			t.Errorf("ls as vlc: got %v, want ErrWrongProgram", err)
-		}
+	if _, err := player.Check(ctx, player.VLC, script(t, "unrelated program 1.0")); !errors.Is(err, player.ErrWrongProgram) {
+		t.Errorf("non-player as VLC: got %v, want ErrWrongProgram", err)
 	}
 	var old *player.VersionError
 	if _, err := player.Check(ctx, player.VLC, script(t, "VLC version 2.2.8 Weatherwax")); !errors.As(err, &old) {

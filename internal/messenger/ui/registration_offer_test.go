@@ -175,7 +175,9 @@ func TestRegistrationOfferNotNow(t *testing.T) {
 
 // TestRenderRegistrationOffer saves the dialog, with the warning ticked or
 // not, for looking at.
-func TestRenderRegistrationOffer(t *testing.T) {
+func TestRenderRegistrationOffer(t *testing.T) { rendering(t, registrationOfferRender) }
+
+func registrationOfferRender(t *testing.T) {
 	prefix := os.Getenv("REGISTRATION_OFFER_PNG")
 	if prefix == "" {
 		t.Skip("set REGISTRATION_OFFER_PNG to a path prefix")

@@ -50,6 +50,7 @@ func newSharedHarness(t *testing.T, kind model.SharedKind) *sharedHarness {
 }
 
 func (h *sharedHarness) frame() {
+	settleBubble()
 	ops := new(op.Ops)
 	gtx := sharedContext(ops, image.Pt(1000, 800))
 	gtx.Source, gtx.Now = h.router.Source(), h.now

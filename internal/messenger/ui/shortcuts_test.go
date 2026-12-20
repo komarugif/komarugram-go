@@ -31,6 +31,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 	p := &settingsPage{}
 	now := time.Unix(1000, 0)
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: now, Constraints: layout.Exact(image.Pt(900, 1800)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		view.Update(gtx, localization.For("en"))
@@ -78,7 +79,7 @@ func TestShortcutRecordingConflictAndManualSystemCollision(t *testing.T) {
 	view.rows["example.count"].edit.click.Click()
 	frame()
 	frame()
-	router.Queue(key.Event{Name: "C", Physical: "C", Modifiers: key.ModCtrl, State: key.Press})
+	router.Queue(key.Event{Name: "C", Physical: "C", Modifiers: key.ModShortcut, State: key.Press})
 	frame()
 	settle()
 	view.save.click.Click()

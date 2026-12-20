@@ -582,6 +582,74 @@ func TestDefaultVideoExternalKeepsChoice(t *testing.T) {
 	}
 }
 
+// The lists of GIFs are decoded on the graphics card out of the box. The
+// graphics card chosen in settings of before GIFDecoder stays chosen, and
+// is written as GIFDecoder from then on.
+func TestGIFsOnTheGraphicsCardByDefault(t *testing.T) {
+	if !Memory().Global().Graphics.HardwareGIFs() {
+		t.Fatal("the graphics card is not the default")
+	}
+	for _, c := range []struct {
+		file string
+		want string
+	}{
+		{`{"version":1,"global":{}}`, GIFDecoderAuto},
+		{`{"version":1,"global":{"graphics":{"hardware_gifs":true}}}`, GIFDecoderHardware},
+		{`{"version":1,"global":{"graphics":{"gif_decoder":"software"}}}`, GIFDecoderSoftware},
+	} {
+		path := filepath.Join(t.TempDir(), "settings.json")
+		if err := os.WriteFile(path, []byte(c.file), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := OpenPath(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Global().Graphics.GIFDecoder; got != c.want {
+			t.Fatalf("%s: decoder %q, want %q", c.file, got, c.want)
+		}
+		if err := s.SetPauseInactive(!s.Global().PauseInactive); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(saved), "hardware_gifs") {
+			t.Fatalf("%s: saved the old switch: %s", c.file, saved)
+		}
+		if loaded, err := OpenPath(path); err != nil || loaded.Global().Graphics.GIFDecoder != c.want {
+			t.Fatalf("%s: read back %q, %v", c.file, loaded.Global().Graphics.GIFDecoder, err)
+		}
+	}
+	if _, err := MemoryFrom([]byte(`{"global":{"graphics":{"gif_decoder":"gpu"}}}`)); err == nil {
+		t.Fatal("a decoder the client does not know was taken")
+	}
+}
+
+// Drawn by a software rasterizer, the lists of GIFs are decoded in
+// software, unless the user chose their decoder.
+func TestDefaultGIFsSoftwareKeepsChoice(t *testing.T) {
+	s := Memory()
+	if err := s.DefaultGIFsSoftware(); err != nil {
+		t.Fatal(err)
+	}
+	if g := s.Global().Graphics; g.HardwareGIFs() {
+		t.Fatalf("software default: %q", g.GIFDecoder)
+	}
+	g := s.Global().Graphics
+	g.GIFDecoder = GIFDecoderHardware
+	if err := s.SetGraphics(g); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DefaultGIFsSoftware(); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().Graphics.GIFDecoder; got != GIFDecoderHardware {
+		t.Fatalf("decoder chosen by the user: %q after DefaultGIFsSoftware, want hardware", got)
+	}
+}
+
 func TestPremiumMediaIsKeptAndOffByDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	s, err := OpenPath(path)

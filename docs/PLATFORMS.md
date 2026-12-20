@@ -249,8 +249,8 @@ from korli's `go1.26.1-haiku1` release; it took the cause for the VM's I/O.
      [`haiku/gioui-shader-v1.0.9.patch`](haiku/gioui-shader-v1.0.9.patch):
      it fills in the GLSL 1.50 sources, which Gio's desktop OpenGL uses,
      on macOS only; on Haiku they were empty.
-   - `github.com/go-text/typesetting` v0.3.4,
-     [`haiku/go-text-typesetting-v0.3.4.patch`](haiku/go-text-typesetting-v0.3.4.patch):
+   - `github.com/go-text/typesetting` v0.3.5,
+     [`haiku/go-text-typesetting-v0.3.5.patch`](haiku/go-text-typesetting-v0.3.5.patch):
      `fontscan` knows no font directories of Haiku and fails, so Gio found
      no system font and drew everything with the Go fonts it carries: no
      CJK, Thai or most symbols, and not Haiku's own Noto Sans. The patch

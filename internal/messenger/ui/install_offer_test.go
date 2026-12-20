@@ -205,7 +205,7 @@ func TestUninstallSwitchTurns(t *testing.T) {
 func TestSettingsOpenTheUninstaller(t *testing.T) {
 	accounts := staticAccounts{{ID: "1", UserID: 1, Name: "Ада Лавлейс"}}
 	for _, given := range []bool{true, false} {
-		p := newSettingsPage(motion.New(func() {}), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, accounts,
+		p := newSettingsPage(motion.Unwatched(), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, accounts,
 			func() string { return "1" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 		opened := 0
 		if given {

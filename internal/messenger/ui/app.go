@@ -25,6 +25,7 @@ import (
 	"gio-mw/widget/overlay"
 
 	"gioui.org/app"
+	"gioui.org/gpu"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -78,6 +79,12 @@ type App struct {
 	// softwareChecked is set once the window was found drawn by a software
 	// rasterizer, and animations were turned off if their mode was not set.
 	softwareChecked bool
+	// gpuInfo is what the windows were last seen drawn with, for the
+	// Vulkan device the automatic choice drew with to be remembered.
+	gpuInfo gpu.DeviceInfo
+	// vulkanFailed is whether Gio was last seen to tell that Vulkan could
+	// not draw a window (app.Graphics.VulkanFailed).
+	vulkanFailed bool
 	// ownUsers are the users of the accounts signed in here, which Local
 	// Premium marks.
 	ownUsers atomic.Pointer[map[int64]string]
@@ -653,6 +660,17 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.setPauseInactive = func(on bool) {
 		if err := services.Preferences.SetPauseInactive(on); err != nil {
 			log.Printf("save settings: %v", err)
+		}
+	}
+	a.settings.graphics.get = func() preferences.Graphics { return a.preferences.Global().Graphics }
+	a.settings.graphics.set = func(g preferences.Graphics) {
+		before := a.preferences.Global().Graphics
+		if err := services.Preferences.SetGraphics(g); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+		ApplyGraphics(g)
+		if graphicsChanged(before, g) {
+			app.ResetGPUs()
 		}
 	}
 	a.settings.windowBlur = func() bool { return a.preferences.Global().WindowBlur }
@@ -1757,6 +1775,16 @@ func (a *App) Layout(gtx layout.Context) {
 
 // layoutWindow paints the main window using the transparency granted by the backend.
 func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
+	if info := app.GPUInfo(); info != a.gpuInfo {
+		a.gpuInfo = info
+		rememberVulkan(a.preferences, info, app.VulkanDriver(), app.VulkanDevices, app.ResetGPUs)
+	}
+	// A window that tried Vulkan again, chosen in the settings, may fail
+	// with the GPU drawing with OpenGL as before.
+	if failed := app.CurrentGraphics().VulkanFailed; failed != a.vulkanFailed {
+		a.vulkanFailed = failed
+		rememberVulkanFailed(a.preferences, failed)
+	}
 	if !a.softwareChecked && app.SoftwareRendered() {
 		a.softwareChecked = true
 		// The rasterizer takes much of the CPU the decoders of stickers and
@@ -1766,6 +1794,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			log.Printf("save settings: %v", err)
 		}
 		if err := a.preferences.DefaultVideoExternal(); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+		// Its graphics card, if it shows one, decodes no video: the GIFs
+		// are not tried on it.
+		if err := a.preferences.DefaultGIFsSoftware(); err != nil {
 			log.Printf("save settings: %v", err)
 		}
 	}
@@ -1804,6 +1837,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	withEffects(gtx, &a.effects, paused)
 	configureMedia := func(m *chatmedia.Manager) {
 		m.ConfigureDecoders(decoderPrefs.StickerPlayer == "wasm", decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
+		m.SetHardware(hardwareVideoFor(decoderPrefs.Graphics))
 		m.SetPaused(paused)
 	}
 	if a.info != nil {

@@ -55,6 +55,7 @@ func renderPNG(t *testing.T, path string, size image.Point, frames int, draw fun
 	defer win.Release()
 	ops := new(op.Ops)
 	for i := 0; i < frames; i++ {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: time.Now(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
@@ -82,7 +83,9 @@ func renderPNG(t *testing.T, path string, size image.Point, frames int, draw fun
 // account and saves them, for looking at them:
 //
 //	ACCOUNTS_PNG_DIR=/some/dir go test ./internal/messenger/ui -run RenderAccountScreens
-func TestRenderAccountScreens(t *testing.T) {
+func TestRenderAccountScreens(t *testing.T) { rendering(t, accountScreensRender) }
+
+func accountScreensRender(t *testing.T) {
 	dir := os.Getenv("ACCOUNTS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set ACCOUNTS_PNG_DIR to a directory")

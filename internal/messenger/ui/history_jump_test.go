@@ -280,7 +280,9 @@ func TestNoButtonToTheStartOfAChatOfOneRequest(t *testing.T) {
 // TestRenderJumpButtons saves the buttons over the history, for looking at
 // them: JUMP_PNG_DIR=/tmp/jump. In the middle of a chat with older and newer
 // messages, with a load on its way and with one failed.
-func TestRenderJumpButtons(t *testing.T) {
+func TestRenderJumpButtons(t *testing.T) { rendering(t, jumpButtonsRender) }
+
+func jumpButtonsRender(t *testing.T) {
 	dir := os.Getenv("JUMP_PNG_DIR")
 	if dir == "" {
 		t.Skip("set JUMP_PNG_DIR to a directory")

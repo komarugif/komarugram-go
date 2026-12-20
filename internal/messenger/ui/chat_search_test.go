@@ -158,7 +158,9 @@ func TestChatSearchAndMenu(t *testing.T) {
 
 // TestRenderChatSearch saves the header searching, for looking at it:
 // CHAT_SEARCH_PNG=/tmp/search.png.
-func TestRenderChatSearch(t *testing.T) {
+func TestRenderChatSearch(t *testing.T) { rendering(t, chatSearchRender) }
+
+func chatSearchRender(t *testing.T) {
 	path := os.Getenv("CHAT_SEARCH_PNG")
 	if path == "" {
 		t.Skip("set CHAT_SEARCH_PNG to a file")

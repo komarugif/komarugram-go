@@ -24,7 +24,9 @@ import (
 
 // TestRenderCommentsHead saves the header of the comments page, for looking
 // at it: COMMENTS_PNG=/tmp/comments.png.
-func TestRenderCommentsHead(t *testing.T) {
+func TestRenderCommentsHead(t *testing.T) { rendering(t, commentsHeadRender) }
+
+func commentsHeadRender(t *testing.T) {
 	path := os.Getenv("COMMENTS_PNG")
 	if path == "" {
 		t.Skip("set COMMENTS_PNG to a file")
@@ -43,7 +45,7 @@ func TestRenderCommentsHead(t *testing.T) {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}, nil)
 	})
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{})

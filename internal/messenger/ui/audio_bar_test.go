@@ -254,6 +254,7 @@ func TestAudioBarClosesWithWhatItShowed(t *testing.T) {
 	background := color.NRGBA{R: 255, B: 255, A: 255}
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))

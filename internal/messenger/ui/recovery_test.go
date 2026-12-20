@@ -15,7 +15,7 @@ import (
 )
 
 func TestSettingsLayoutPanicRecovery(t *testing.T) {
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, mockstore.New(time.Now(), 0), Services{})
 	defer a.Close()
@@ -74,7 +74,7 @@ func TestSettingsLayoutPanicRecovery(t *testing.T) {
 // once nothing is left to close, the panic screen stays, not redrawn in a
 // loop.
 func TestRepeatedPanicLeavesToChats(t *testing.T) {
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, mockstore.New(time.Now(), 0), Services{})
 	defer a.Close()

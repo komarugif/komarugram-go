@@ -1096,6 +1096,35 @@
 "gift.visible_hint" = "This gift is visible on your page.";
 "gift.visible_hint_channel" = "This gift is visible in your channel's Gifts.";
 
+"graphics.adapter" = "D3D11 device";
+"graphics.adapter_auto" = "Automatic: the system's default";
+"graphics.adapter_failed" = "The chosen graphics card could not draw the windows; the default one draws them instead.";
+"graphics.api" = "Graphics API";
+"graphics.api_auto" = "Automatic";
+"graphics.api_auto_chosen" = "Automatic ({api})";
+"graphics.apple_driver" = "Apple system driver";
+"graphics.device" = "Vulkan device";
+"graphics.device_auto" = "Automatic: the first that can draw";
+"graphics.device_auto_remembered" = "Automatic: {name}";
+"graphics.device_error" = "Could not list the devices: {error}";
+"graphics.device_listing" = "Looking for devices; every graphics card wakes up meanwhile…";
+"graphics.device_missing" = "{name} (not found)";
+"graphics.discrete_note" = "When the discrete graphics card is asleep, KomaruGram takes longer than usual to start.";
+"graphics.driver_version" = "driver {version}";
+"graphics.gifs" = "Sections with lists of GIFs";
+"graphics.gifs_failed" = "The graphics card could not decode them: they play in software. Choose again to retry.";
+"graphics.gifs_hardware" = "Decode on the graphics card";
+"graphics.gifs_hint" = "Saved GIFs and the GIFs section of a profile show many videos at once. The graphics card decodes them in a separate process, sparing the processor.";
+"graphics.gifs_software" = "Decode in software";
+"graphics.info" = "What draws the windows";
+"graphics.info_api" = "Graphics API";
+"graphics.info_device" = "Graphics card";
+"graphics.info_driver" = "Driver";
+"graphics.kind_discrete" = "discrete";
+"graphics.kind_integrated" = "integrated";
+"graphics.kind_virtual" = "virtual";
+"graphics.unknown" = "unknown";
+
 "history.actions_disabled" = "Bot actions are unavailable in read-only mode";
 "history.cancel" = "Cancel";
 "history.deleted_mark" = "🧹";
@@ -2198,6 +2227,7 @@
 "settings.delete_effect" = "Deleting messages";
 "settings.delete_effect_hint" = "How a deleted message leaves the chat while animations are on.";
 "settings.delete_fade" = "Fade and move";
+"settings.graphics" = "Hardware acceleration";
 "settings.input" = "Input";
 "settings.input_manual_focus" = "Focus the message field only on click";
 "settings.input_picker_click" = "Open the emoji panel only on click";

@@ -60,7 +60,7 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 	// A system that tells its scheme, light, as most do, and its accent
 	// color, as KDE Plasma and Windows do: Breeze's blue.
 	system := appearance.Fixed(appearance.Light).WithAccent(color.NRGBA{R: 61, G: 174, B: 233, A: 255})
-	w := &appwindow.Window{Motion: motion.New(func() {}), Appearance: system}
+	w := &appwindow.Window{Motion: motion.Unwatched(), Appearance: system}
 	t.Cleanup(w.Motion.Close)
 	w.SetTranslucency(false, false)
 	prefs := newSettingsPrefs(t)
@@ -80,6 +80,7 @@ func newWalletApp(t *testing.T, size image.Point) *walletApp {
 
 // context is a frame's context, the theme as the window's.
 func (h *walletApp) context() layout.Context {
+	settleBubble()
 	h.ops.Reset()
 	h.now = h.now.Add(time.Second / 60)
 	gtx := layout.Context{Ops: &h.ops, Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
@@ -89,6 +90,7 @@ func (h *walletApp) context() layout.Context {
 
 // draw draws the section as the window does.
 func (h *walletApp) draw(gtx layout.Context) {
+	settleBubble()
 	a := h.app
 	l := localization.For(h.prefs.Global().Language)
 	a.images.BeginFrame()
@@ -102,6 +104,7 @@ func (h *walletApp) draw(gtx layout.Context) {
 
 // frame draws a frame, after before when it is set.
 func (h *walletApp) frame(before func(gtx layout.Context)) {
+	settleBubble()
 	gtx := h.context()
 	if before != nil {
 		before(gtx)
@@ -150,6 +153,11 @@ func (h *walletApp) render(path string, draw func(layout.Context)) {
 		h.t.Fatal(err)
 	}
 	defer win.Release()
+	// The pictures the frames before asked for (avatars, covers) are
+	// there in the one shot, as on the screen a moment later.
+	for range 2 {
+		draw(h.context())
+	}
 	gtx := h.context()
 	draw(gtx)
 	if err := win.Frame(gtx.Ops); err != nil {

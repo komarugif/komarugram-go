@@ -42,7 +42,7 @@ func TestCountryListHidesFlagsThatAreBoxes(t *testing.T) {
 	}
 
 	// The window's own fonts, where there is an emoji font: flags or letters.
-	window := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	window := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	a := New(window, mockstore.New(time.Now(), 0), Services{Preferences: preferences.Memory(), MiniApps: miniappprefs.New(miniapp.Ephemeral)})
 	defer func() {
 		a.Close()

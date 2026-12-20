@@ -52,6 +52,7 @@ func TestInfoStatusIsCurrentAndOpensItsSet(t *testing.T) {
 	defer p.Destroy()
 	l := localization.For("en")
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		p.Layout(sharedContext(ops, image.Pt(900, 800)), l, false)
 	}

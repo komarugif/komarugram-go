@@ -51,6 +51,7 @@ func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folde
 	gtx := layout.Context{Ops: &ops, Source: w.router.Source(), Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	theme := testTheme(gtx, schemes.SchemeBaselineLight())
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx.Now = gtx.Now.Add(time.Second / 60)
 		wdk.InitMaterialThemeInContext(gtx, theme)
@@ -113,7 +114,7 @@ func TestFolderContextMenu(t *testing.T) {
 	}{
 		{"sidebar", image.Pt(1150, 850), false}, {"tabs", image.Pt(900, 600), true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		renderingRun(t, tc.name, "FOLDER_MENU_PNG_DIR", func(t *testing.T) {
 			f := newFolderMenuFixture(t, tc.name, tc.size)
 			a, frame, click, capture := f.app, f.frame, f.click, f.capture
 			frame()

@@ -94,8 +94,10 @@ type chatTranslation struct {
 	langs    map[model.MessageID]string
 	jobs     chan chatDetectJob
 	detected chan chatDetected
-	pending  map[model.MessageID]bool
-	retry    time.Time
+	// stop ends the detector's goroutine (stopDetecting).
+	stop    context.CancelFunc
+	pending map[model.MessageID]bool
+	retry   time.Time
 	// offered is the language the bar offers to translate from, "" while
 	// it offers nothing.
 	offered string
@@ -137,9 +139,9 @@ const (
 
 // reset forgets the chat's translation for another chat's.
 func (t *chatTranslation) reset(chat int64) {
-	jobs, detected, results, hidden := t.jobs, t.detected, t.results, t.hiddenAnswer
+	jobs, detected, stop, results, hidden := t.jobs, t.detected, t.stop, t.results, t.hiddenAnswer
 	settings, picker := t.settings, t.picker
-	*t = chatTranslation{chat: chat, jobs: jobs, detected: detected, results: results, hiddenAnswer: hidden, settings: settings, picker: picker}
+	*t = chatTranslation{chat: chat, jobs: jobs, detected: detected, stop: stop, results: results, hiddenAnswer: hidden, settings: settings, picker: picker}
 }
 
 // translator is the store's, nil without one.
@@ -395,20 +397,12 @@ func (p *chatPage) detectChatLanguage(gtx layout.Context, m model.Message) {
 	}
 	if t.jobs == nil {
 		jobs, detected := make(chan chatDetectJob, 64), make(chan chatDetected, 64)
-		t.jobs, t.detected = jobs, detected
-		invalidate := p.invalidate
-		go func() {
-			for job := range jobs {
-				func() {
-					defer crash.Recover("detect chat language", func(err *crash.Panic) { detected <- chatDetected{chat: job.chat, id: job.id, err: err} })
-					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-					defer cancel()
-					lang, err := detectLanguage(ctx, job.text)
-					detected <- chatDetected{chat: job.chat, id: job.id, lang: lang, err: err}
-				}()
-				invalidate()
-			}
-		}()
+		ctx, stop := context.WithCancel(context.Background())
+		t.jobs, t.detected, t.stop = jobs, detected, stop
+		go runDetector(ctx, "detect chat language", jobs, detected, func(job chatDetectJob) string { return job.text },
+			func(job chatDetectJob, lang string, err error) chatDetected {
+				return chatDetected{chat: job.chat, id: job.id, lang: lang, err: err}
+			}, p.invalidate)
 	}
 	if t.pending == nil {
 		t.pending = map[model.MessageID]bool{}
@@ -417,6 +411,49 @@ func (p *chatPage) detectChatLanguage(gtx layout.Context, m model.Message) {
 	case t.jobs <- chatDetectJob{chat: p.chat, id: id, text: m.Text}:
 		t.pending[id] = true
 	default:
+	}
+}
+
+// runDetector tells the languages of the texts of jobs, and gives the
+// answers to the page, until ctx ends: when the page closes, which waits
+// for no answer, and the detection under way ends with it. A detector
+// left waiting for jobs, or to give an answer nobody takes, stays for ever.
+func runDetector[J, A any](ctx context.Context, where string, jobs <-chan J, answers chan<- A, text func(J) string, answer func(J, string, error) A, invalidate func()) {
+	tell := func(a A) bool {
+		select {
+		case answers <- a:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	for {
+		var job J
+		select {
+		case job = <-jobs:
+		case <-ctx.Done():
+			return
+		}
+		told := func() (told bool) {
+			defer crash.Recover(where, func(err *crash.Panic) { told = tell(answer(job, "", err)) })
+			ctx, cancel := context.WithTimeout(ctx, time.Minute)
+			defer cancel()
+			lang, err := detectLanguage(ctx, text(job))
+			return tell(answer(job, lang, err))
+		}()
+		if !told {
+			return
+		}
+		invalidate()
+	}
+}
+
+// stopDetecting ends the detector's goroutine, with the detection it is
+// in: it would wait for jobs for ever.
+func (t *chatTranslation) stopDetecting() {
+	if t.stop != nil {
+		t.stop()
+		t.jobs, t.detected, t.stop, t.pending = nil, nil, nil, nil
 	}
 }
 

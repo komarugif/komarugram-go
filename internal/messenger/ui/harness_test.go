@@ -72,11 +72,19 @@ func skipFrames(t testing.TB) {
 // goroutine no time between them.
 func waitFor(t testing.TB, what string, frame func(), done func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !done(); {
+	for deadline := time.Now().Add(5 * time.Second); settled(done); {
 		if time.Now().After(deadline) {
 			t.Fatalf("waited for %s", what)
 		}
 		frame()
 		time.Sleep(time.Millisecond)
 	}
+}
+
+// settled is !done(), once what the bubble's goroutines were doing is done
+// (settleBubble): one that ends at the instant the wait looks would end
+// before it in one run and after it in another.
+func settled(done func() bool) bool {
+	settleBubble()
+	return !done()
 }

@@ -136,6 +136,7 @@ func (a *App) newsAvailable() bool {
 func (p *newsPage) close(a *App) {
 	p.actionPost = nil
 	p.closeSite()
+	p.stopDetecting()
 	p.results.reset()
 	p.interests.stop()
 	// The cards are gone with the page: their held dislikes are told, as

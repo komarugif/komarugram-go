@@ -42,6 +42,7 @@ func newSearchHarness(t *testing.T) *searchHarness {
 }
 
 func (h *searchHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(image.Pt(360, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	l := localization.For("ru")

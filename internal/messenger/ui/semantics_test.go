@@ -38,6 +38,7 @@ func TestSemanticsWalletProfileCard(t *testing.T) {
 	size := image.Pt(760, 660)
 	now := time.Now()
 	frame := func() {
+		settleBubble()
 		now = now.Add(frameStep)
 		ops.Reset()
 		gtx := sharedContext(&ops, size)

@@ -54,7 +54,7 @@ func TestModuleDownload(t *testing.T) {
 	}
 
 	// A module of the user's at a URL is fetched once per process.
-	isolateCache(t, t.TempDir())
+	isolateCache(t)
 	requests = 0
 	for range 2 {
 		if module, err := testModule.load(context.Background(), srv.URL); err != nil || !bytes.Equal(module, body) {
@@ -99,8 +99,7 @@ func TestTestedBuildReplacesOlder(t *testing.T) {
 	packed := e.EncodeAll(module, nil)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(packed) }))
 	defer srv.Close()
-	cache := t.TempDir()
-	isolateCache(t, cache)
+	cache := isolateCache(t)
 	t.Setenv("KOMARUGRAM_TEST_TESTED", "")
 	m := Module{Name: "test", Env: "KOMARUGRAM_TEST_TESTED", URL: srv.URL + "/pinned/test.wasm.zst", SHA256: sha256Hex(packed)}
 	dir := filepath.Join(cache, "komarugram-go")
@@ -132,10 +131,17 @@ func TestTestedBuildReplacesOlder(t *testing.T) {
 	}
 }
 
-// isolateCache points os.UserCacheDir at dir: Windows reads LocalAppData,
-// the others XDG_CACHE_HOME.
-func isolateCache(t *testing.T, dir string) {
+// isolateCache returns the cache directory as resolved by the platform.
+// On macOS os.UserCacheDir uses Library/Caches under HOME.
+func isolateCache(t *testing.T) string {
 	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("LocalAppData", dir)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cache
 }

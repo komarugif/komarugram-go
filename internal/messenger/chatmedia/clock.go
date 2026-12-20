@@ -26,7 +26,16 @@ func ticksPer(period time.Duration, fullRate bool) int64 {
 // ticks of it came as much more or less often than the frames. The ticks
 // keep the monotonic reading, which comparisons with time.Now use; a time
 // without one, as a test's made-up clock, is counted on the wall clock.
-var clockEpoch = time.Now()
+// The epoch is on a tick of every second one counted from the zero time,
+// so that such a clock sees the same ticks whenever the process started:
+// renders draw an animation at the same picture in every run.
+var clockEpoch = onTicks(time.Now())
+
+// onTicks moves t back to the last time before it that is a whole number
+// of every second tick from the zero time, keeping its monotonic reading.
+func onTicks(t time.Time) time.Time {
+	return t.Add(-t.Sub(t.Truncate(2 * frameTick)))
+}
 
 // tickCeil is the first of every k-th tick at or after t.
 func tickCeil(t time.Time, k int64) time.Time {

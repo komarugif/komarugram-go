@@ -1153,6 +1153,35 @@
 "gift.visible_hint" = "Этот подарок виден на вашей странице.";
 "gift.visible_hint_channel" = "Этот подарок виден в разделе «Подарки» канала.";
 
+"graphics.adapter" = "Устройство D3D11";
+"graphics.adapter_auto" = "Автоматически: по умолчанию в системе";
+"graphics.adapter_failed" = "Выбранная видеокарта не смогла рисовать окна, вместо неё рисует видеокарта по умолчанию.";
+"graphics.api" = "Графический API";
+"graphics.api_auto" = "Автоматически";
+"graphics.api_auto_chosen" = "Автоматически ({api})";
+"graphics.apple_driver" = "системный драйвер Apple";
+"graphics.device" = "Устройство Vulkan";
+"graphics.device_auto" = "Автоматически: первое, которое может рисовать";
+"graphics.device_auto_remembered" = "Автоматически: {name}";
+"graphics.device_error" = "Не удалось перечислить устройства: {error}";
+"graphics.device_listing" = "Ищем устройства: на это время просыпаются все видеокарты…";
+"graphics.device_missing" = "{name} (не найдено)";
+"graphics.discrete_note" = "Когда дискретная видеокарта находится в спящем режиме, для запуска KomaruGram требуется больше времени, чем обычно.";
+"graphics.driver_version" = "драйвер {version}";
+"graphics.gifs" = "Разделы со списком GIF";
+"graphics.gifs_failed" = "Видеокарта не смогла их декодировать: они играют программно. Выберите ещё раз, чтобы повторить.";
+"graphics.gifs_hardware" = "Декодировать на видеокарте";
+"graphics.gifs_hint" = "Сохранённые GIF и раздел GIF в профиле показывают много видео сразу. Видеокарта декодирует их в отдельном процессе и разгружает процессор.";
+"graphics.gifs_software" = "Декодировать программно";
+"graphics.info" = "Чем рисуются окна";
+"graphics.info_api" = "Графический API";
+"graphics.info_device" = "Видеокарта";
+"graphics.info_driver" = "Драйвер";
+"graphics.kind_discrete" = "дискретная";
+"graphics.kind_integrated" = "встроенная";
+"graphics.kind_virtual" = "виртуальная";
+"graphics.unknown" = "неизвестно";
+
 "history.actions_disabled" = "Действия бота недоступны в режиме чтения";
 "history.cancel" = "Отмена";
 "history.deleted_mark" = "🧹";
@@ -2298,6 +2327,7 @@
 "settings.delete_effect" = "Удаление сообщений";
 "settings.delete_effect_hint" = "Как исчезает удалённое сообщение, пока включены анимации.";
 "settings.delete_fade" = "Затухание и сдвиг";
+"settings.graphics" = "Аппаратное ускорение";
 "settings.input" = "Ввод";
 "settings.input_manual_focus" = "Фокус поля ввода только по клику";
 "settings.input_picker_click" = "Открывать панель эмодзи только по клику";

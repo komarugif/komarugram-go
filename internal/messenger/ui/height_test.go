@@ -68,6 +68,7 @@ func TestAnimatedCardClipsHiddenInput(t *testing.T) {
 	now := time.Unix(1000, 0)
 	height, clicks := 80, 0
 	frame := func() {
+		settleBubble()
 		gtx := heightContext(now)
 		gtx.Source = router.Source()
 		h.Card(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -106,6 +107,7 @@ func TestContextMenuResizeKeepsBottomAnchor(t *testing.T) {
 	rect := image.Rect(10, 200, 220, 300)
 	var drawn image.Point
 	frame := func() {
+		settleBubble()
 		gtx := heightContext(now)
 		m.Layout(gtx, true, rect, menuFromBottomLeft, 12, func(gtx layout.Context) layout.Dimensions {
 			drawn = gtx.Constraints.Max
@@ -187,6 +189,7 @@ func TestContextMenuExpansionAtWindowEdge(t *testing.T) {
 			viewport, at := image.Pt(400, 500), image.Pt(x, y)
 			height := 100
 			frame := func() (image.Rectangle, menuCorner) {
+				settleBubble()
 				gtx := heightContext(now)
 				gtx.Constraints.Max = viewport
 				rect, corner := m.Place(gtx, at, viewport, image.Pt(200, height))
@@ -240,6 +243,7 @@ func TestContextMenuWindowResizeDoesNotAnimate(t *testing.T) {
 	at := image.Pt(300, 260)
 	var drawn image.Point
 	frame := func() image.Rectangle {
+		settleBubble()
 		gtx := heightContext(now)
 		gtx.Constraints.Max = viewport
 		rect, corner := m.Place(gtx, at, viewport, body)

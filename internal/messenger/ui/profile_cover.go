@@ -47,11 +47,15 @@ const (
 // chance, as Telegram Desktop gives them each time a profile opens.
 func shuffledPlaces() [model.MaxCoverGifts]int {
 	var places [model.MaxCoverGifts]int
-	for i, j := range rand.Perm(model.MaxCoverGifts) {
+	for i, j := range coverPerm(model.MaxCoverGifts) {
 		places[i] = j
 	}
 	return places
 }
+
+// coverPerm shuffles the cover's places; renders put a chance of their own
+// in its place, the same in every run.
+var coverPerm = rand.Perm
 
 // coverMotion follows what moves in the cover and its header, for the
 // streaks their motion leaves: see motionTrack.

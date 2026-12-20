@@ -232,6 +232,7 @@ func TestGIFShowsThumbnailFirst(t *testing.T) {
 // frames NextFrame asks for, on the ticks of the clock every animation
 // shares, are no more than 30 a second.
 func TestGIFsShareTheFrameClock(t *testing.T) {
+	testenv.Waits(t, "measures two seconds of GIF playback")
 	cases := []struct {
 		name string
 		msg  model.Message
@@ -300,7 +301,7 @@ func TestGIFsShareTheFrameClock(t *testing.T) {
 				end := time.Now().Add(d)
 				last := wakes.Load()
 				draw(counting)
-				for time.Now().Before(end) {
+				for time.Now().Before(end) && (counting || shown == nil || m.NextFrame().IsZero()) {
 					next := m.NextFrame()
 					if w := wakes.Load(); w != last || !next.IsZero() && !time.Now().Before(next) {
 						last = w
@@ -309,7 +310,12 @@ func TestGIFsShareTheFrameClock(t *testing.T) {
 					time.Sleep(200 * time.Microsecond)
 				}
 			}
-			run(2*time.Second, false)
+			// A still can arrive before the decoder starts. Wait until the
+			// window has a picture and knows when to draw again.
+			run(15*time.Second, false)
+			if shown == nil || m.NextFrame().IsZero() {
+				t.Fatal("playback did not schedule a frame in 15 s")
+			}
 			before := wakes.Load()
 			run(2*time.Second, true)
 			woke := wakes.Load() - before

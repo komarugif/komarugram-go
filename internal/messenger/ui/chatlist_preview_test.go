@@ -47,6 +47,7 @@ func TestPreviewThumbFailureWaits(t *testing.T) {
 	var ops op.Ops
 	catalog := localization.For("en")
 	frame := func(now time.Time) {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: &ops, Now: now, Constraints: layout.Exact(image.Pt(360, 200)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))

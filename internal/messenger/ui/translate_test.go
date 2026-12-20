@@ -136,7 +136,9 @@ func TestChatTranslation(t *testing.T) {
 // with the pointer over what reacts to it: For You's offer and its
 // languages, a post translated by the feed, the feed's settings, a chat's
 // bar, its menu and the language picker.
-func TestRenderTranslation(t *testing.T) {
+func TestRenderTranslation(t *testing.T) { rendering(t, translationRender) }
+
+func translationRender(t *testing.T) {
 	dir := os.Getenv("TRANSLATE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set TRANSLATE_PNG_DIR to a directory")

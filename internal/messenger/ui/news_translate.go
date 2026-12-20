@@ -101,6 +101,8 @@ type newsDetected struct {
 type newsAutoTranslation struct {
 	jobs     chan newsDetectJob
 	detected chan newsDetected
+	// stop ends the detector's goroutine (stopDetecting).
+	stop context.CancelFunc
 	// busy while a batch is on its way; paused after Telegram refused
 	// for a quota, Premium or a flood wait, for the session, as Android
 	// stops; retry is when the detector is asked again after it failed.
@@ -359,6 +361,23 @@ func (p *newsPage) applyTranslation(gtx layout.Context, a *App, r newsTranslated
 	}
 }
 
+// stopDetecting ends the detector's goroutine with the page: the posts it
+// was asked for are asked for again when the page shows them.
+func (p *newsPage) stopDetecting() {
+	if p.auto.stop == nil {
+		return
+	}
+	p.auto.stop()
+	p.auto.jobs, p.auto.detected, p.auto.stop = nil, nil, nil
+	for _, list := range []*newsList{&p.lists[0], &p.lists[1], &p.results} {
+		for _, post := range list.posts {
+			if post.langState == newsLangDetecting {
+				post.langState = newsLangUnknown
+			}
+		}
+	}
+}
+
 // queueDetect asks the detector for the post's language, off the frame.
 func (p *newsPage) queueDetect(gtx layout.Context, a *App, post *newsPost) {
 	if post.langState != newsLangUnknown || gtx.Now.Before(p.auto.retry) {
@@ -371,20 +390,12 @@ func (p *newsPage) queueDetect(gtx layout.Context, a *App, post *newsPost) {
 	}
 	if p.auto.jobs == nil {
 		jobs, detected := make(chan newsDetectJob, 64), make(chan newsDetected, 64)
-		p.auto.jobs, p.auto.detected = jobs, detected
-		invalidate := a.window.Invalidate
-		go func() {
-			for job := range jobs {
-				func() {
-					defer crash.Recover("detect news language", func(err *crash.Panic) { detected <- newsDetected{post: job.post, err: err} })
-					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-					defer cancel()
-					lang, err := detectLanguage(ctx, job.text)
-					detected <- newsDetected{post: job.post, lang: lang, err: err}
-				}()
-				invalidate()
-			}
-		}()
+		ctx, stop := context.WithCancel(context.Background())
+		p.auto.jobs, p.auto.detected, p.auto.stop = jobs, detected, stop
+		go runDetector(ctx, "detect news language", jobs, detected, func(job newsDetectJob) string { return job.text },
+			func(job newsDetectJob, lang string, err error) newsDetected {
+				return newsDetected{post: job.post, lang: lang, err: err}
+			}, a.window.Invalidate)
 	}
 	select {
 	case p.auto.jobs <- newsDetectJob{post: post, text: text}:

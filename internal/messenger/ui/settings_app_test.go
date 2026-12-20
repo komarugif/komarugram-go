@@ -66,7 +66,7 @@ func newSettingsApp(t *testing.T, prefs *preferences.Store, services Services, t
 	// A system that tells its scheme, light, as most do, and its accent
 	// color, as KDE Plasma and Windows do: Breeze's blue.
 	system := appearance.Fixed(appearance.Light).WithAccent(color.NRGBA{R: 61, G: 174, B: 233, A: 255})
-	w := &appwindow.Window{Motion: motion.New(func() {}), Appearance: system}
+	w := &appwindow.Window{Motion: motion.Unwatched(), Appearance: system}
 	t.Cleanup(w.Motion.Close)
 	w.SetTranslucency(transparent, false)
 	services.Preferences = prefs
@@ -84,6 +84,7 @@ func newSettingsApp(t *testing.T, prefs *preferences.Store, services Services, t
 
 // context is a frame's context, the theme as the window's.
 func (h *settingsApp) context() layout.Context {
+	settleBubble()
 	h.ops.Reset()
 	gtx := layout.Context{Ops: &h.ops, Now: time.Now(), Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, appColors{h.app.accent(), h.prefs.Global().NeutralSurfaces}.scheme(h.app.dark())))
@@ -92,6 +93,7 @@ func (h *settingsApp) context() layout.Context {
 
 // draw draws the settings as the window does, with the dialogs over them.
 func (h *settingsApp) draw(gtx layout.Context) {
+	settleBubble()
 	a := h.app
 	l := localization.For(h.prefs.Global().Language)
 	if a.history != nil {
@@ -110,6 +112,7 @@ func (h *settingsApp) draw(gtx layout.Context) {
 
 // frame draws a frame, after before when it is set.
 func (h *settingsApp) frame(before func(gtx layout.Context)) {
+	settleBubble()
 	gtx := h.context()
 	if before != nil {
 		before(gtx)

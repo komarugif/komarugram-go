@@ -104,7 +104,9 @@ func TestPinnedBarClicks(t *testing.T) {
 
 // TestRenderPinned saves the pinned bar over a history, for looking at it:
 // PINNED_PNG=/tmp/pinned.png.
-func TestRenderPinned(t *testing.T) {
+func TestRenderPinned(t *testing.T) { rendering(t, pinnedRender) }
+
+func pinnedRender(t *testing.T) {
 	path := os.Getenv("PINNED_PNG")
 	if path == "" {
 		t.Skip("set PINNED_PNG to a file")

@@ -102,6 +102,10 @@ func TestDialogKeepsTypingFromTheField(t *testing.T) {
 
 // Folder chips use the same recipient filtering as the media viewer.
 func TestForwardFolderFilter(t *testing.T) {
+	renderingWith(t, "FORWARD_PICKER_PNG_DIR", forwardFolderFilter)
+}
+
+func forwardFolderFilter(t *testing.T) {
 	h := newMenuHarness(t, nil)
 	h.still = true
 	demo := mockstore.New(time.Now(), 0)

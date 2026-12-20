@@ -120,7 +120,9 @@ func TestMenuReactionStrip(t *testing.T) {
 
 // TestRenderReactionMenu saves the menu with its reactions, collapsed and
 // expanded: MENU_PNG=/tmp/menu.png writes menu-reactions*.png beside it.
-func TestRenderReactionMenu(t *testing.T) {
+func TestRenderReactionMenu(t *testing.T) { rendering(t, reactionMenuRender) }
+
+func reactionMenuRender(t *testing.T) {
 	path := os.Getenv("MENU_PNG")
 	if path == "" {
 		t.Skip("set MENU_PNG to a file")
@@ -311,7 +313,9 @@ func TestReactedOpens(t *testing.T) {
 
 // TestRenderReacted saves the list of who reacted, for looking at it:
 // REACTED_PNG=/tmp/reacted.png.
-func TestRenderReacted(t *testing.T) {
+func TestRenderReacted(t *testing.T) { rendering(t, reactedRender) }
+
+func reactedRender(t *testing.T) {
 	path := os.Getenv("REACTED_PNG")
 	if path == "" {
 		t.Skip("set REACTED_PNG to a file")

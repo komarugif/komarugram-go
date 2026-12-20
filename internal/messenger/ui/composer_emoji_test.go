@@ -183,6 +183,7 @@ func TestPreviewEmojiKeepsPlaying(t *testing.T) {
 	line.update(model.Chat{ID: 1, Last: model.Preview{Text: "😀", Entities: emoji}}, "x", localization.For("en"), 24)
 	pm := &previewMedia{media: media, images: images}
 	frame := func(now time.Time) *image.RGBA {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Constraints{Max: image.Pt(200, 40)}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))

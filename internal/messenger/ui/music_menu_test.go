@@ -36,6 +36,7 @@ func TestMusicMenuButtonLetsGoOnOpen(t *testing.T) {
 	gtx := layout.Context{Source: router.Source(), Now: time.Unix(100, 0), Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	theme := testTheme(gtx, schemes.SchemeBaselineDark())
 	frame := func() {
+		settleBubble()
 		gtx.Ops.Reset()
 		gtx.Constraints = layout.Exact(image.Pt(420, 820))
 		gtx.Now = gtx.Now.Add(frameStep)

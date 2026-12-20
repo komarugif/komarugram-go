@@ -167,7 +167,9 @@ func TestStorageOfferProgressCannotBeClosed(t *testing.T) {
 }
 
 // TestRenderStorageOffer saves each page of the dialog, for looking at.
-func TestRenderStorageOffer(t *testing.T) {
+func TestRenderStorageOffer(t *testing.T) { rendering(t, storageOfferRender) }
+
+func storageOfferRender(t *testing.T) {
 	dir := os.Getenv("STORAGE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set STORAGE_PNG_DIR to a directory")

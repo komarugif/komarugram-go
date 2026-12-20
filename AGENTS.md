@@ -111,8 +111,16 @@ settings' About section takes the mascot's scenes, a folder or a URL with
 `go run ./cmd/render-all [dir]` renders all of them, every
 variant, into one directory (about a minute; `komarugram-renders` in the
 system's temporary directory by default; `-only composer` for some of
-them). Nothing compares them with references: the project is in active
-development, and the renders are for looking at.
+them). Two runs draw the same pixels, so `-compare DIR` lists the renders
+that differ from an earlier run's in `DIR`, each with the box of what
+changed: the renders of a change against those of the commit before it
+show what the change reached. Nothing keeps references: the project is in
+active development, and a difference is for looking at, not a failure.
+A render test draws inside `rendering` (`render_clock_test.go`): a clock
+of the test's own from 2000-01-01 UTC, no programs of the system, no
+D-Bus. What a new one draws must not hang on the world outside the
+clock, or on chance: see `docs/UI_COMPONENTS.md`, "Renders that
+compare".
 
 When a change reaches much of the UI at once (a shared component such as
 `surface`, `modal`, `toast` or `pill`, the theme, typography, spacing,

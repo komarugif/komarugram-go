@@ -1133,29 +1133,53 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 			}
 		}
 		background, content := reactionChipColors(sc, reaction.Chosen, m.Outgoing)
-		macro := op.Record(gtx.Ops)
+		count := shortCount(reaction.Count)
 		cgtx := gtx
 		cgtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))}
-		dims := layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 10}.Layout(cgtx, func(gtx layout.Context) layout.Dimensions {
-			// An emoji of the fonts sits on the count's baseline, which puts
-			// its middle at the digits', as in Telegram Desktop; a picture
-			// is centered on them.
-			align := layout.Baseline
-			if reaction.DocumentID != 0 {
-				align = layout.Middle
-			}
-			return layout.Flex{Alignment: align}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.reactionIcon(gtx, reaction, animate)
-				}),
-				layout.Rigid(layout.Spacer{Width: 5}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, shortCount(reaction.Count), token.TypestyleLabelLargeEmphasized, content, 1)
-				}),
-			)
+		// The chip is as high as its count's line, whatever font draws the
+		// emoji: one that the text's fonts lack comes from a font of other
+		// metrics (Noto Sans Symbols 2 on Haiku, which has no emoji font),
+		// whose taller line made its chips taller than the rest, their rows
+		// uneven, and the row's height other than what its profile tells.
+		measure := op.Record(gtx.Ops)
+		line := label(cgtx, count, token.TypestyleLabelLargeEmphasized, content, 1)
+		measure.Stop()
+		top, side, end := gtx.Dp(4), gtx.Dp(8), gtx.Dp(10)
+		height := line.Size.Y + 2*top
+		inner := op.Record(gtx.Ops)
+		// An emoji of the fonts sits on the count's baseline, which puts
+		// its middle at the digits', as in Telegram Desktop; a picture
+		// is centered on them.
+		align := layout.Baseline
+		if reaction.DocumentID != 0 {
+			align = layout.Middle
+		}
+		fgtx := cgtx
+		fgtx.Constraints.Max.X = max(0, cgtx.Constraints.Max.X-side-end)
+		dims := layout.Flex{Alignment: align}.Layout(fgtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.reactionIcon(gtx, reaction, animate)
+			}),
+			layout.Rigid(layout.Spacer{Width: 5}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, count, token.TypestyleLabelLargeEmphasized, content, 1)
+			}),
+		)
+		call := inner.Stop()
+		// The count's baseline where it is in a chip of the count alone; a
+		// picture's row centered.
+		y := top + line.Size.Y - line.Baseline - (dims.Size.Y - dims.Baseline)
+		if align == layout.Middle {
+			y = (height - dims.Size.Y) / 2
+		}
+		macro := op.Record(gtx.Ops)
+		offset(gtx, image.Pt(side, y), func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return dims
 		})
-		name := strings.TrimSpace(reaction.Emoji + " " + shortCount(reaction.Count))
-		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
+		size := image.Pt(side+dims.Size.X+end, height)
+		name := strings.TrimSpace(reaction.Emoji + " " + count)
+		chips = append(chips, reactionChip{call: macro.Stop(), size: size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
 	}
 	r.chips = chips
 	return chips

@@ -151,7 +151,7 @@ func TestAppOverlayPrefs(t *testing.T) {
 		mode  powersave.Mode
 		blurs bool
 	}{{powersave.ModeOn, true}, {powersave.ModeOff, false}} {
-		w := &appwindow.Window{Motion: motion.New(func() {})}
+		w := &appwindow.Window{Motion: motion.Unwatched()}
 		store := preferences.Memory()
 		if err := store.SetMotion(tc.mode, powersave.DefaultLowBattery); err != nil {
 			t.Fatal(err)

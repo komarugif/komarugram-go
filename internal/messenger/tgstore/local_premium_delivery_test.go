@@ -291,10 +291,13 @@ func TestLocalPremiumMediaOffShowsWhatTelegramHas(t *testing.T) {
 		t.Fatalf("on: %d messages", len(got))
 	}
 	s.SetLocalPremium(model.LocalPremium{})
-	waitStorage(t, "the overlay to go", func() bool {
-		got := s.History(chat).Messages
-		return len(got) == 1 && !got[0].LocalPremium && !slices.Contains(got[0].Entities, emoji)
-	})
+	// The worker updates each history separately, in no particular order.
+	for _, id := range []int64{chat, plain} {
+		waitStorage(t, "the overlay to go", func() bool {
+			got := s.History(id).Messages
+			return len(got) == 1 && !got[0].LocalPremium && !slices.Contains(got[0].Entities, emoji)
+		})
+	}
 	got := s.History(chat)
 	if !slices.Contains(got.Messages[0].Entities, free) || got.Messages[0].Text != text {
 		t.Fatalf("off: what Telegram has went too: %+v", got.Messages[0])

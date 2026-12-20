@@ -34,7 +34,9 @@ import (
 // the dark theme:
 //
 //	PROFILE_PNG_DIR=/tmp/profiles go test ./internal/messenger/ui -run RenderProfiles
-func TestRenderProfiles(t *testing.T) {
+func TestRenderProfiles(t *testing.T) { rendering(t, profilesRender) }
+
+func profilesRender(t *testing.T) {
 	dir := os.Getenv("PROFILE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set PROFILE_PNG_DIR to a directory")

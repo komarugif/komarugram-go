@@ -43,7 +43,7 @@ type appForum struct {
 func newAppForum(t *testing.T) *appForum {
 	t.Helper()
 	skipFrames(t)
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})

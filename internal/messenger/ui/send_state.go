@@ -115,10 +115,15 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // "via @bot" of messages sent through an inline bot; 33 and 34, the cards
 // of locations, contacts and gifts; 35 and 36, a contact's card before it
 // was a quote with its buttons; 37 and 38, replies on two lines and parts
-// quoted on one. 39 and 40 had read-only labels on switch-inline keys.
+// quoted on one. 39 and 40 had read-only labels on switch-inline keys;
+// 41 and 42, the space after an emoji, which go-text v0.3.4 shaped 0 wide
+// and the text now takes its width. 43 and 44 were that change on a branch
+// without the cards above. 45 and 46, reaction chips as high as their
+// emoji's font made them: one of a fallback font of a taller line (Haiku,
+// without an emoji font) made its row of chips taller than the others.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 41
+		return 47
 	}
-	return 42
+	return 48
 }

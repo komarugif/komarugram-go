@@ -159,6 +159,7 @@ func newMenuHarnessOn(t *testing.T, edit func(*menuStore, []model.Message), wrap
 	return h
 }
 func (h *menuHarness) frame() {
+	settleBubble()
 	width := h.width
 	if width == 0 {
 		width = 500
@@ -577,7 +578,9 @@ func TestMessageMenuCopiesSelectedText(t *testing.T) {
 // TestRenderMessageMenu saves a message's menu, its emoji packs item
 // included, over a chat replying to a message, for visual review when
 // requested.
-func TestRenderMessageMenu(t *testing.T) {
+func TestRenderMessageMenu(t *testing.T) { rendering(t, messageMenuRender) }
+
+func messageMenuRender(t *testing.T) {
 	path := os.Getenv("MENU_PNG")
 	if path == "" {
 		t.Skip("set MENU_PNG to a file")

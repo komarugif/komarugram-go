@@ -27,7 +27,7 @@ import (
 // connected through route, directly where it is empty.
 func premiumPageHeight(t *testing.T, premium model.PremiumSource, lever bool, route proxy.Proxy) int {
 	t.Helper()
-	p := newSettingsPage(motion.New(func() {}), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
+	p := newSettingsPage(motion.Unwatched(), miniappprefs.New(miniapp.Ephemeral), nil, func() {}, nil,
 		func() string { return "" }, themeAuto, "ru", func(themeMode) {}, func(string) {})
 	p.section = settingsPremium
 	p.premium = premium

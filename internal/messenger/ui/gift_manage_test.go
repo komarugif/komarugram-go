@@ -47,6 +47,7 @@ func TestOwnGiftsShowHideAndPin(t *testing.T) {
 	var router input.Router
 	now := time.Unix(1000, 0)
 	frame := func() {
+		settleBubble()
 		ops := new(op.Ops)
 		gtx := sharedContext(ops, image.Pt(1000, 800))
 		gtx.Now, gtx.Source = now, router.Source()
@@ -252,7 +253,9 @@ func TestOwnGiftsShowHideAndPin(t *testing.T) {
 // TestRenderOwnGifts saves the account's own gifts, one hidden and one
 // pinned, and the dialogs that show, hide and pin them, with SHARED_PNG:
 // SHARED_PNG=/tmp/shared saves /tmp/shared-own-gifts.png and the others.
-func TestRenderOwnGifts(t *testing.T) {
+func TestRenderOwnGifts(t *testing.T) { rendering(t, ownGiftsRender) }
+
+func ownGiftsRender(t *testing.T) {
 	prefix := os.Getenv("SHARED_PNG")
 	if prefix == "" {
 		t.Skip("set SHARED_PNG to a path prefix")

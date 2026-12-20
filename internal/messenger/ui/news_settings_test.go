@@ -45,6 +45,7 @@ func newNewsSettingsApp(t *testing.T) *newsSettingsApp {
 }
 
 func (h *newsSettingsApp) draw(gtx layout.Context) {
+	settleBubble()
 	gtx.Source = h.router.Source()
 	h.app.window.Motion.Frame(gtx)
 	h.app.Update(gtx)
@@ -228,7 +229,9 @@ func TestNewsSourceFolders(t *testing.T) {
 // NEWS_SETTINGS_PNG_DIR saves the feed's settings, with the pointer over
 // the hidden channels' row, and the hidden channels, with it over a
 // channel's button.
-func TestRenderNewsSettings(t *testing.T) {
+func TestRenderNewsSettings(t *testing.T) { rendering(t, newsSettingsRender) }
+
+func newsSettingsRender(t *testing.T) {
 	dir := os.Getenv("NEWS_SETTINGS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set NEWS_SETTINGS_PNG_DIR to a directory")

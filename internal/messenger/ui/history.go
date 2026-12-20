@@ -465,6 +465,14 @@ type chatPage struct {
 	// videoTimeOnly marks a page of videos alone, as the info's section of
 	// them: the plate of a video tells its time, not that it is one.
 	videoTimeOnly bool
+	// rowTile, while mediaTile draws a GIF of a row played by one FFmpeg
+	// (chatmedia's GIFRow), is its part of the row's picture: the tile
+	// draws its still under it and plays nothing of its own.
+	rowTile *gifRowTile
+	// ownGIFs are the GIFs, by media ID, the user paused or moved along
+	// their bar: they play from where they were put, each on its own, and
+	// a row of GIFs plays them no more. UI thread only.
+	ownGIFs map[string]bool
 	// openPhoto shows a photo in the viewer; nil leaves photos inline.
 	openPhoto    func(model.Message)
 	openAlone    func(model.Message)
@@ -710,6 +718,7 @@ func (p *chatPage) Close() {
 	if !p.sharedAudio {
 		p.audio.stop()
 	}
+	p.chatTr.stopDetecting()
 	p.media.Close()
 	if p.files != nil && !p.files.shared {
 		p.files.Close()

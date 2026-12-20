@@ -50,6 +50,7 @@ func renderFrames(t *testing.T, size image.Point, path string, frame func(gtx la
 	ops := new(op.Ops)
 	now := time.Now()
 	for range 30 {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
 		theme := testTheme(gtx, schemes.SchemeBaselineLight())
@@ -81,7 +82,9 @@ func renderFrames(t *testing.T, size image.Point, path string, frame func(gtx la
 // screenshots, for looking at them:
 //
 //	SESSION_PNG_DIR=/tmp/session go test ./internal/messenger/ui -run RenderSessionEnded
-func TestRenderSessionEnded(t *testing.T) {
+func TestRenderSessionEnded(t *testing.T) { rendering(t, sessionEndedRender) }
+
+func sessionEndedRender(t *testing.T) {
 	dir := os.Getenv("SESSION_PNG_DIR")
 	if dir == "" {
 		t.Skip("set SESSION_PNG_DIR to a directory")

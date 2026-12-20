@@ -464,7 +464,9 @@ func TestInlineAudioGallery(t *testing.T) {
 	}
 }
 
-func TestRenderInline(t *testing.T) {
+func TestRenderInline(t *testing.T) { rendering(t, inlineRender) }
+
+func inlineRender(t *testing.T) {
 	dir := os.Getenv("INLINE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set INLINE_PNG_DIR")

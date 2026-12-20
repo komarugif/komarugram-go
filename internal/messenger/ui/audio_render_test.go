@@ -35,7 +35,9 @@ import (
 // theme, into AUDIO_PNG_DIR; and a tooltip of the bar's:
 //
 //	AUDIO_PNG_DIR=/tmp/voice go test ./internal/messenger/ui -run RenderAudio
-func TestRenderAudio(t *testing.T) {
+func TestRenderAudio(t *testing.T) { rendering(t, audioRender) }
+
+func audioRender(t *testing.T) {
 	dir := os.Getenv("AUDIO_PNG_DIR")
 	if dir == "" {
 		t.Skip("set AUDIO_PNG_DIR to a directory")
@@ -182,7 +184,9 @@ func TestRenderAudio(t *testing.T) {
 }
 
 // TestRenderMusicQueue captures the profile queue and its reorder animation.
-func TestRenderMusicQueue(t *testing.T) {
+func TestRenderMusicQueue(t *testing.T) { rendering(t, musicQueueRender) }
+
+func musicQueueRender(t *testing.T) {
 	dir := os.Getenv("AUDIO_PNG_DIR")
 	if dir == "" {
 		t.Skip("set AUDIO_PNG_DIR to a directory")
@@ -224,6 +228,7 @@ func renderQueueReorder(t *testing.T, dir string, w *musicWindow) {
 	theme := testTheme(gtx, schemes.SchemeBaselineLight())
 	film := image.NewRGBA(image.Rect(0, 0, size.X*4, 290))
 	frame := func(delta time.Duration, shot int) {
+		settleBubble()
 		t.Helper()
 		gtx.Now = gtx.Now.Add(delta)
 		ops.Reset()

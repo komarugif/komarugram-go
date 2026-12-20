@@ -429,7 +429,9 @@ func TestAlbumCaptionWraps(t *testing.T) {
 
 // TestRenderBubbleFit saves bubbles whose reactions or quote would make them
 // wide, for looking at them: BUBBLE_FIT_PNG=/tmp/fit.png.
-func TestRenderBubbleFit(t *testing.T) {
+func TestRenderBubbleFit(t *testing.T) { rendering(t, bubbleFitRender) }
+
+func bubbleFitRender(t *testing.T) {
 	path := os.Getenv("BUBBLE_FIT_PNG")
 	if path == "" {
 		t.Skip("set BUBBLE_FIT_PNG to a file")

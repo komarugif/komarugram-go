@@ -39,7 +39,9 @@ func (s outgoingRenderSource) UploadStatus(key model.MessageKey) (model.UploadSt
 
 func (s outgoingRenderSource) CancelUpload(model.MessageKey) {}
 
-func TestRenderOutgoingDelivery(t *testing.T) {
+func TestRenderOutgoingDelivery(t *testing.T) { rendering(t, outgoingDeliveryRender) }
+
+func outgoingDeliveryRender(t *testing.T) {
 	path := os.Getenv("OUTBOX_PNG")
 	if path == "" {
 		t.Skip("set OUTBOX_PNG to render")
