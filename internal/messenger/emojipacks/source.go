@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"komarugram/internal/traffic"
 )
 
 // Source is where a catalog is read from.
@@ -68,7 +70,7 @@ func openURL(ctx context.Context, address string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := downloads.Do(req)
+	resp, err := traffic.Do(downloads, req, traffic.Resources)
 	if err != nil {
 		return nil, err
 	}

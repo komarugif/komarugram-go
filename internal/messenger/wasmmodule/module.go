@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 
+	"komarugram/internal/traffic"
 	"komarugram/pkg/unpack"
 )
 
@@ -150,7 +151,7 @@ func (m Module) download(ctx context.Context, url, want, path string) ([]byte, e
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := traffic.Do(http.DefaultClient, req, traffic.Resources)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", m.Name, err)
 	}

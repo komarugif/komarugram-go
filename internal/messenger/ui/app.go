@@ -417,6 +417,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings = newSettingsPage(w.Motion, services.MiniApps, services.Security, w.Invalidate, services.Accounts, currentAccount, themeMode(global.Theme), global.Language, a.setThemeMode, a.setLanguage)
 	// The chats of Storage Usage show their photos as the chat list does,
 	// from the avatars the window keeps.
+	a.settings.network.init(store, currentAccount)
 	a.settings.usage.avatar = a.layoutAvatar
 	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
 	if a.settings.usage.service == nil {

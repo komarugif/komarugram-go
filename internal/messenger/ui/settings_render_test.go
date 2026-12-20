@@ -16,6 +16,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/gpu"
+	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -353,6 +354,22 @@ func settingsAccountsRender(t *testing.T) {
 	size := image.Pt(900, 1300)
 	var show settingsSection
 	switch section {
+	case "data":
+		show, size.Y = settingsData, 440
+	case "network", "network-hover", "network-dark", "network-reset", "network-empty", "network-narrow":
+		show, size = settingsNetwork, image.Pt(640, 1100)
+		switch section {
+		case "network-reset":
+			size.Y = 1300
+		case "network-dark":
+			size.Y = 1200
+			must(prefs.SetTheme(preferences.ThemeDark))
+			must(prefs.SetLanguage("en"))
+		case "network-narrow":
+			size = image.Pt(360, 1580)
+		case "network-empty":
+			size.Y = 620
+		}
 	case "storage":
 		show, size.Y = settingsStorage, 1900
 	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
@@ -503,6 +520,15 @@ func settingsAccountsRender(t *testing.T) {
 		}
 	}
 	switch section {
+	case "network-dark", "network-reset":
+		p.network.scopes.tabs[1].click.Click()
+		h.frame(nil)
+		if section == "network-reset" {
+			p.network.reset.click.Click()
+			h.frame(nil)
+		}
+	case "network-empty":
+		p.network.meter.Reset(p.accountID(), false, time.Now())
 	case "privacy-phone", "privacy-phone-compact", "privacy-phone-small", "privacy-exceptions":
 		v := p.cloudPrivacy
 		v.rows[0].click.Click()
@@ -569,7 +595,8 @@ func settingsAccountsRender(t *testing.T) {
 			v.links.revoke.click.Click()
 			h.frame(nil)
 		}
-	case "folders-hover":
+	case "folders-hover", "network-hover":
+		h.ready()
 		var router input.Router
 		frame := func() {
 			settleBubble()
@@ -579,6 +606,24 @@ func settingsAccountsRender(t *testing.T) {
 			router.Frame(gtx.Ops)
 		}
 		frame()
+		if section == "network-hover" {
+			pos := center(semanticsOf(&router).control(t, semantic.Button, h.app.catalog().T("network.reset")).Desc.Bounds)
+			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos})
+			frame()
+			frame()
+			if !p.network.reset.click.Hovered() {
+				t.Fatalf("no reset hover at %v", pos)
+			}
+			time.Sleep(300 * time.Millisecond)
+			frame()
+			win, err := headless.NewWindow(size.X, size.Y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer win.Release()
+			saveInfoFrame(t, win, &h.ops, size, out)
+			return
+		}
 		f := h.store.Folders()[2]
 		// The full-width navigation button exposes the row, including its handle.
 		b := semanticsOf(&router).control(t, semantic.Button, f.Title).Desc.Bounds

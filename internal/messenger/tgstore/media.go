@@ -10,6 +10,7 @@ import (
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
 	"sort"
 	"strings"
@@ -45,7 +46,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	c := s.history
 	c.mu.Lock()
-	cache, pool := c.cache, c.pool
+	cache, pool, account := c.cache, c.pool, c.account
 	ref, ok := c.refs[m.Media.ID]
 	c.mu.Unlock()
 	if strings.HasPrefix(m.Media.ID, "outbox/") {
@@ -137,7 +138,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	download := func() ([]byte, error) {
 		if ref.WebURL != "" {
-			return downloadPickerWeb(ctx, pool, ref)
+			return downloadPickerWeb(traffic.WithAccount(ctx, account), pool, ref)
 		}
 		out := &cappedFile{progress: func(n int64) {
 			if progress != nil {

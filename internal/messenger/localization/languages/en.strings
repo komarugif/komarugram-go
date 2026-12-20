@@ -2890,3 +2890,25 @@
 "usage.misc" = "Miscellaneous";
 "usage.gb" = "GB";
 "usage.tb" = "TB";
+
+"network.title" = "Network Usage";
+"network.telegram" = "Messages and other Telegram data";
+"network.files" = "Files and media";
+"network.cdn" = "Media via CDN";
+"network.service" = "Service messages";
+"network.web" = "Direct downloads";
+"network.resources" = "App resources";
+"network.received" = "Received";
+"network.sent" = "Sent";
+"network.since" = "Counting since";
+"network.mixed" = "Accounts have different reset dates. The earliest is shown.";
+"network.shared" = "Includes shared downloads and sign-in";
+"network.about" = "Counts MTProto message bodies and HTTP downloads. Outgoing attempts count even if sending fails. Network headers and external apps are excluded.";
+"network.reset" = "Reset statistics";
+"network.confirm" = "Reset";
+"network.ask" = "Reset the network statistics for this account? Messages and cached files will be kept.";
+"network.ask_all" = "Reset network statistics for all accounts, including shared downloads and sign-in? Messages and cached files will be kept.";
+"network.empty" = "No traffic recorded yet";
+"network.unsaved" = "Statistics could not be saved on this device.";
+"network.missing" = "Statistics are unavailable for this account.";
+"network.done" = "Network statistics reset";

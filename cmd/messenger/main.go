@@ -48,6 +48,7 @@ import (
 	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
+	"komarugram/internal/traffic"
 	"komarugram/internal/tray"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/miniapp"
@@ -255,12 +256,15 @@ func main() {
 		}
 	}
 	// The settings come first: they tell the language of what follows.
+	stopTraffic := func() {}
 	var sharedPreferences *preferences.Store
 	if !*check {
 		var err error
 		if sharedPreferences, err = preferences.Open(); err != nil {
 			fail("settings: ", err)
 		}
+		stopTraffic = traffic.App.Start(sharedPreferences.DataDir(""))
+		defer stopTraffic()
 		followLanguage(sharedPreferences)
 		ui.ApplyGraphics(sharedPreferences.Global().Graphics)
 		catalog = localization.For(sharedPreferences.Global().Language)
@@ -352,6 +356,7 @@ func main() {
 		if icon != nil {
 			icon.Close()
 		}
+		stopTraffic()
 		releaseInstance()
 		if flush != nil {
 			flush()

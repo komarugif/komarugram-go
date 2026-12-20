@@ -165,14 +165,39 @@ the maintainer.
 
 ### Data and Storage
 
-A settings section whose rows will be those of Android's Data Settings
-that work here: Storage Usage, then Network Usage and Automatic Media
-Download as phases 6–7 bring them. While Storage Usage is its only page,
-the main settings' row opens it at once, and back returns to the main
-page (`settingsPage.show`); the row's subtitle is all the application
-keeps at the last scan, never a scan in `Layout`. No row links to other
-sections for the sake of it: the integrations are reached from the
-decoders' row, where they matter (below).
+Data and Storage opens a page with Storage Usage and Network Usage.
+Back from either returns to this page. The storage total comes from the
+last scan. Opening the parent or Network Usage starts no scan.
+
+### Network Usage
+
+The first tab shows the current account. All accounts adds the other
+registered accounts, even those offline, and a single shared period for
+sign-in and application resources. The shared amount is included in the
+total. When the periods differ, the page shows the earliest start and
+explains the difference. Reset requires confirmation and affects only
+the selected scope. Resetting all accounts includes shared traffic.
+
+Each account directory holds its own `network.json`. The shared file
+lives beside settings.json. These private files contain only the start
+time and byte counters. One writer checkpoints changes every 15 seconds,
+on reset and at shutdown. Removing an account drops its counters.
+A reset never reads or clears media.
+
+The unit is application payload. gotd v0.180.0 passes its WireTracer
+to main, media, other DC and CDN connections. No dcpool, RPC or cache
+counter is added. Incoming message bodies count after decryption,
+outgoing attempts before encryption, including retries. Container
+headers and protocol messages count as service. Recognizable file and
+CDN constructors, including results inside rpc_result, count separately.
+Opaque compressed bodies remain in the general Telegram category.
+The tracer retains no message data.
+
+Direct HTTP downloads count response bytes read by the application
+(after automatic decompression), including partial reads. Picker media
+and lyrics belong to the requesting account. External players, browsers,
+network framing and transport overhead are outside this measure.
+No connection-cost split is inferred.
 
 ### Storage Usage
 
@@ -656,11 +681,10 @@ Not in phase 1, but found on the way: the protection switch dropping
 protected files ("Protected media" above), to mend before phase 3 relies
 on protection.
 
-Phase 6: look at what transport hooks the current gotd offers before
-choosing; include main, media and CDN connections and direct HTTP
-downloads; keep service traffic apart; name a payload-only measure as
-such. Traffic of an external player or browser is outside the process.
-Offer metered/unmetered only where the system tells it.
+Phase 6 is implemented above under Network Usage. Check the counters
+with `TestAccountPeriods`, `TestWireUsage` and `TestDownloadBytesRead`,
+navigation and reset with `TestNetworkUsage`, and the screens with
+`go run ./cmd/render-all -only '^settings-(data|network.*)$' /tmp/network`.
 
 Phase 7: tell downloading from autoplay and streaming; put the gate where
 `chatmedia`/`tgstore` start network work, not in the UI.

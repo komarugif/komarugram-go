@@ -188,6 +188,9 @@ func (u *usageView) filterChats() {
 func (p *settingsPage) backUsage() {
 	if p.usage.detail != nil {
 		p.usage.breakdown(nil)
+	} else if p.section == settingsStorage {
+		p.usage.leave()
+		p.show(settingsData)
 	} else {
 		p.open()
 	}

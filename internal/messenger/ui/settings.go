@@ -86,11 +86,12 @@ const (
 	settingsGraphics
 	settingsData
 	settingsStorage
+	settingsNetwork
 )
 
 func settingsTitles(l localization.Catalog) map[settingsSection]string {
 	return map[settingsSection]string{
-		settingsData: l.T("usage.data"), settingsStorage: l.T("usage.usage"),
+		settingsNetwork: l.T("network.title"), settingsData: l.T("usage.data"), settingsStorage: l.T("usage.usage"),
 		settingsMain: l.T("settings.title"), settingsAppearance: l.T("settings.appearance"),
 		settingsPrivacy: l.T("settings.privacy"), settingsPower: l.T("settings.power"),
 		settingsPremium: l.T("premium.title"), settingsIntegrations: l.T("settings.integrations"),
@@ -107,7 +108,7 @@ func settingsTitles(l localization.Catalog) map[settingsSection]string {
 
 var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsAppearance: iconPalette,
-	settingsData:       iconDataCenter, settingsStorage: iconFolder,
+	settingsNetwork:    iconNetworkUsage, settingsData: iconDataCenter, settingsStorage: iconFolder,
 	settingsPrivacy: iconPrivacy,
 	settingsPower:   iconPower,
 	settingsPremium: iconPremium,
@@ -141,6 +142,7 @@ func motionShort(l localization.Catalog) map[powersave.Mode]string {
 
 // settingsPage shows the main settings page or one of its sections.
 type settingsPage struct {
+	network networkView
 	// from is the section that opened this one, when back goes there
 	// rather than to the main page.
 	from        settingsSection
@@ -392,7 +394,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		about:    newAboutView(invalidate),
 		graphics: newGraphicsView(invalidate),
 		items: map[settingsSection]*settingsItem{
-			settingsData: new(settingsItem), settingsStorage: new(settingsItem),
+			settingsNetwork: new(settingsItem), settingsData: new(settingsItem), settingsStorage: new(settingsItem),
 			settingsAppearance:   new(settingsItem),
 			settingsPrivacy:      new(settingsItem),
 			settingsPower:        new(settingsItem),
@@ -629,6 +631,7 @@ func (p *settingsPage) open() {
 	if p.cloudPrivacy != nil {
 		p.cloudPrivacy.leave()
 	}
+	p.network.dialog.Hide()
 	p.usage.leave()
 	p.section, p.from = settingsMain, settingsMain
 	p.confirmingLogOut = false
@@ -640,17 +643,14 @@ func (p *settingsPage) open() {
 
 // show opens section, as a click on its row does.
 func (p *settingsPage) show(section settingsSection) {
-	// Data and Storage has one page yet: its row opens it. Network usage
-	// and automatic downloads will make it a page of rows again
-	// (docs/DATA_AND_STORAGE.md, phases 6 and 7).
-	if section == settingsData {
-		section = settingsStorage
-	}
 	p.from = settingsMain
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
-	case settingsData, settingsStorage:
+	case settingsNetwork:
+		p.network.scope = 0
+		p.network.dialog.Hide()
+	case settingsStorage:
 		if p.usage.snap == nil && p.usage.pending == nil {
 			p.scanUsage()
 		}
@@ -679,6 +679,8 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 	p.players.receive()
 	if p.section == settingsData || p.section == settingsStorage {
 		p.updateUsage(gtx)
+	} else if p.section == settingsNetwork {
+		p.updateNetwork(gtx, localization.For(language))
 	}
 	// The browser of Mini Apps, shown in the privacy section, is looked for
 	// with the players; it may be unknown again when another one was picked.
@@ -984,7 +986,7 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					}
 					text = l.T(key)
 				}
-				if p.section == settingsStorage || p.section == settingsData {
+				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork {
 					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
 				}
 				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
@@ -1002,7 +1004,11 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		})
 		var content layout.Widget
 		switch p.section {
-		case settingsData, settingsStorage:
+		case settingsData:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutData(gtx, l) }
+		case settingsNetwork:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutNetwork(gtx, l) }
+		case settingsStorage:
 			content = func(gtx layout.Context) layout.Dimensions { return p.layoutUsage(gtx, l) }
 		case settingsShortcuts:
 			content = func(gtx layout.Context) layout.Dimensions {
@@ -1188,6 +1194,9 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	})
 	p.layingOut = false
 	p.followLogOut(gtx)
+	if p.section == settingsNetwork {
+		p.network.overlay(gtx, l)
+	}
 	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
 		p.cloudPrivacy.overlay(gtx, l)
 	}
@@ -2252,7 +2261,13 @@ func (p *settingsPage) cardHeight(key string) *heightTransition {
 // goBack is the back button: a page within a section goes back to the
 // section, a section to the one that opened it or to the main page.
 func (p *settingsPage) goBack(gtx layout.Context) {
-	if p.section == settingsStorage {
+	if p.section == settingsNetwork {
+		if p.network.dialog.Shown() {
+			p.network.dialog.Close()
+			return
+		}
+		p.show(settingsData)
+	} else if p.section == settingsStorage {
 		p.backUsage()
 	} else if p.from == settingsStorage {
 		// Opened from Storage Usage, as the decoders' integrations are:

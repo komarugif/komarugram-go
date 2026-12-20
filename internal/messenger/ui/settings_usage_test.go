@@ -18,13 +18,18 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
-// Data and Storage opens Storage Usage at once; a chat opens its
+// Data and Storage opens Storage Usage from its first row; a chat opens its
 // breakdown, the decoders their integrations, and back comes back the way
 // it went, to the main page last.
 func TestUsageNavigation(t *testing.T) {
 	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 1400))
 	p := h.app.settings
 	p.items[settingsData].click.Click()
+	h.frame(nil)
+	if p.section != settingsData {
+		t.Fatal("missing data page")
+	}
+	p.items[settingsStorage].click.Click()
 	h.until("usage", func() bool { return p.usage.snap != nil })
 	h.frame(nil)
 	u := &p.usage
@@ -60,6 +65,11 @@ func TestUsageNavigation(t *testing.T) {
 		t.Fatal("back from the integrations did not come to the storage")
 	}
 	p.backUsage()
+	h.frame(nil)
+	if p.section != settingsData {
+		t.Fatal("back skipped data page")
+	}
+	p.goBack(h.context())
 	h.frame(nil)
 	if p.section != settingsMain {
 		t.Fatal("back did not reach the main page")

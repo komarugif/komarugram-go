@@ -5,8 +5,10 @@ package tgstore
 import (
 	"context"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/traffic"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/tg"
 )
@@ -72,6 +74,8 @@ func TestMediaClassificationAttributeOrder(t *testing.T) {
 	}
 }
 func TestOfflineMediaAndCachedPages(t *testing.T) {
+	traffic.App.Register("a", "", time.Now())
+	t.Cleanup(func() { traffic.App.Remove("a") })
 	s := testStore(t)
 	ctx := context.Background()
 	m := model.Message{Key: model.MessageKey{AccountID: "a", ChatID: 4, MessageID: 10}, Media: &model.MessageMedia{ID: "test"}}
@@ -84,6 +88,9 @@ func TestOfflineMediaAndCachedPages(t *testing.T) {
 	b, e := s.Media(ctx, m)
 	if e != nil || string(b) != "bytes" {
 		t.Fatal("offline media", e)
+	}
+	if got := traffic.App.Snapshot("a", false); got.Missing || got.Counts != (traffic.Counts{}) {
+		t.Fatal("cache hit counted as traffic", got)
 	}
 	s.history.histories[4] = &model.History{Messages: []model.Message{{Key: model.MessageKey{AccountID: "a", ChatID: 4, MessageID: 20}}}, LoadingOlder: true}
 	s.fetch(4, -1, 20)
