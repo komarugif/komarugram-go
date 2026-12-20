@@ -50,7 +50,7 @@ var modules = []patched{
 	{"golang.org/x/sys", "x-sys", "v0.48.0"},
 	{"github.com/tetratelabs/wazero", "wazero", "v1.12.0"},
 	{"gioui.org/shader", "gioui-shader", "v1.0.9"},
-	{"github.com/go-text/typesetting", "go-text-typesetting", "v0.3.4"},
+	{"github.com/go-text/typesetting", "go-text-typesetting", "v0.3.5"},
 	{"github.com/ebitengine/oto/v3", "oto", "v3.5.1"},
 }
 
