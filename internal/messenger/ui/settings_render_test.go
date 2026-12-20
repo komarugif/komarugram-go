@@ -356,7 +356,7 @@ func settingsAccountsRender(t *testing.T) {
 	switch section {
 	case "data":
 		show, size.Y = settingsData, 440
-	case "network", "network-hover", "network-dark", "network-reset", "network-empty", "network-narrow":
+	case "network", "network-hover", "network-tab-hover", "network-dark", "network-reset", "network-empty", "network-narrow":
 		show, size = settingsNetwork, image.Pt(640, 1100)
 		switch section {
 		case "network-reset":
@@ -370,7 +370,7 @@ func settingsAccountsRender(t *testing.T) {
 		case "network-empty":
 			size.Y = 620
 		}
-	case "storage":
+	case "storage", "storage-tab-hover":
 		show, size.Y = settingsStorage, 1900
 	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
 		if section == "folder-link-card" {
@@ -595,7 +595,7 @@ func settingsAccountsRender(t *testing.T) {
 			v.links.revoke.click.Click()
 			h.frame(nil)
 		}
-	case "folders-hover", "network-hover":
+	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover":
 		h.ready()
 		var router input.Router
 		frame := func() {
@@ -606,13 +606,20 @@ func settingsAccountsRender(t *testing.T) {
 			router.Frame(gtx.Ops)
 		}
 		frame()
-		if section == "network-hover" {
-			pos := center(semanticsOf(&router).control(t, semantic.Button, h.app.catalog().T("network.reset")).Desc.Bounds)
+		if section != "folders-hover" {
+			target, key := &p.network.reset, "network.reset"
+			switch section {
+			case "network-tab-hover":
+				target, key = &p.network.scopes.tabs[1], "usage.all"
+			case "storage-tab-hover":
+				target, key = &p.usage.scopes.tabs[1], "usage.all"
+			}
+			pos := center(semanticsOf(&router).control(t, semantic.Button, h.app.catalog().T(key)).Desc.Bounds)
 			router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos})
 			frame()
 			frame()
-			if !p.network.reset.click.Hovered() {
-				t.Fatalf("no reset hover at %v", pos)
+			if !target.click.Hovered() {
+				t.Fatalf("no hover on %s at %v", key, pos)
 			}
 			time.Sleep(300 * time.Millisecond)
 			frame()

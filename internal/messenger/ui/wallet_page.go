@@ -444,25 +444,13 @@ func walletRetry(gtx layout.Context, retry *surface, message, action string) lay
 // the client's dialogs with tabs hold them, and what the chosen tab shows
 // under them, in every phase: the tabs stay while their content loads.
 func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
-	return card(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
-				radius := gtx.Dp(16)
-				defer (clip.RRect{Rect: image.Rectangle{Max: size}, NW: radius, NE: radius}).Push(gtx.Ops).Pop()
-				gtx.Constraints = layout.Exact(size)
-				return p.tab.Layout(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					if p.active == walletTabCollectibles {
-						return p.layoutCollectibles(gtx, account, l)
-					}
-					return p.layoutActivity(gtx, account, l)
-				})
-			}),
-		)
-	}, 0)
+	return p.tab.card(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active,
+		layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}, func(gtx layout.Context) layout.Dimensions {
+			if p.active == walletTabCollectibles {
+				return p.layoutCollectibles(gtx, account, l)
+			}
+			return p.layoutActivity(gtx, account, l)
+		})
 }
 
 // layoutCard draws the balance card: the Money section's own, with all

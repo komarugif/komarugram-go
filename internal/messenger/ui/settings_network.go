@@ -132,16 +132,10 @@ func (p *settingsPage) layoutNetwork(gtx layout.Context, l localization.Catalog)
 	}
 	var rows []layout.FlexChild
 	rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return exact(gtx, image.Pt(gtx.Constraints.Max.X, gtx.Dp(48)), func(gtx layout.Context) layout.Dimensions {
-			return n.scopes.Layout(gtx, []string{l.T("usage.current"), l.T("usage.all")}, n.scope)
-		})
-	}), vspace(14))
-	if s.Missing {
-		rows = append(rows, note(l.T("network.missing")))
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
-	}
-	rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return card(gtx, func(gtx layout.Context) layout.Dimensions {
+		return n.scopes.card(gtx, []string{l.T("usage.current"), l.T("usage.all")}, n.scope, layout.UniformInset(defaultCardPadding), func(gtx layout.Context) layout.Dimensions {
+			if s.Missing {
+				return label(gtx, l.T("network.missing"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
+			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return centeredLabel(gtx, size(total.Sent+total.Received), token.TypestyleHeadlineMedium, sc.Surface.OnColor, 1)
@@ -152,10 +146,13 @@ func (p *settingsPage) layoutNetwork(gtx layout.Context, l localization.Catalog)
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{}.Layout(gtx,
 						networkDirection(l.T("network.received"), size(total.Received), sc.Primary.Color),
-						networkDirection(l.T("network.sent"), size(total.Sent), sc.Tertiary.Color))
+						networkDirection(l.T("network.sent"), size(total.Sent), sc.Primary.Color))
 				}))
-		}, defaultCardPadding)
+		})
 	}))
+	if s.Missing {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	}
 	if s.Mixed {
 		rows = append(rows, vspace(8), note(l.T("network.mixed")))
 	}
@@ -188,9 +185,9 @@ func (p *settingsPage) layoutNetwork(gtx layout.Context, l localization.Catalog)
 						w, h := gtx.Constraints.Max.X, gtx.Dp(6)
 						defer clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Push(gtx.Ops).Pop()
 						received := int(float64(w) * float64(b.Received) / float64(b.Received+b.Sent))
-						fillRect(gtx, sc.Tertiary.Color, image.Pt(w, h))
+						fillRect(gtx, sc.Surface.OnColor.SetOpacity(.09), image.Pt(w, h))
 						if received > 0 {
-							fillRect(gtx, sc.Primary.Color, image.Pt(received, h))
+							fillRect(gtx, sc.Primary.Color.SetOpacity(.33), image.Pt(received, h))
 						}
 						return layout.Dimensions{Size: image.Pt(w, h)}
 					}), vspace(4), note(l.T("network.received")+" "+size(b.Received)+directionSep+l.T("network.sent")+" "+size(b.Sent)))

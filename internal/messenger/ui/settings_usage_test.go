@@ -12,6 +12,7 @@ import (
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
@@ -90,7 +91,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats"} {
+	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -150,7 +151,7 @@ func TestRenderStorageUsage(t *testing.T) {
 					h.frame(nil)
 					u.picked[model.StorageVideos] = true
 					u.picked[model.StoragePhotos] = true
-				case "ring", "row", "chats":
+				case "ring", "row", "chats", "mark":
 					h.ready()
 					var router input.Router
 					frame := func() {
@@ -166,6 +167,9 @@ func TestRenderStorageUsage(t *testing.T) {
 						b := semanticsOf(&router).node(t, h.app.catalog().T("usage.chart")).Desc.Bounds
 						pos := image.Pt(b.Max.X-u.diameter/16, (b.Min.Y+b.Max.Y)/2)
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
+					} else if variant == "mark" {
+						b := semanticsOf(&router).control(t, semantic.CheckBox, u.chats[0].Title+", "+usageSize(h.app.catalog(), u.chats[0].Bytes)).Desc.Bounds
+						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
 					} else if variant == "row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.videos"))
 					} else {
@@ -174,6 +178,9 @@ func TestRenderStorageUsage(t *testing.T) {
 					frame()
 					time.Sleep(300 * time.Millisecond)
 					frame()
+					if variant == "mark" && !u.marks[0].click.Hovered() {
+						t.Fatal("chat mark did not receive hover")
+					}
 					if variant == "ring" && u.hover < 0 {
 						t.Fatal("ring did not see the pointer")
 					}

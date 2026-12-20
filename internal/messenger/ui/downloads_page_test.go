@@ -153,11 +153,15 @@ func downloadsRender(t *testing.T) {
 // clickLabel clicks the n-th button labeled label, from the top.
 func clickLabel(t *testing.T, r *input.Router, label string, n int) {
 	t.Helper()
+	clickControlLabel(t, r, semantic.Button, label, n)
+}
+func clickControlLabel(t *testing.T, r *input.Router, role semantic.ClassOp, label string, n int) {
+	t.Helper()
 	tree := semanticsOf(r)
-	found := tree.controls(semantic.Button, label)
+	found := tree.controls(role, label)
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Desc.Bounds.Min.Y < found[j].Desc.Bounds.Min.Y })
 	if n >= len(found) {
-		t.Fatalf("%d buttons labeled %q, not %d:\n%s", len(found), label, n+1, tree)
+		t.Fatalf("%d controls labeled %q, not %d:\n%s", len(found), label, n+1, tree)
 	}
 	queueClick(r, center(found[n].Desc.Bounds))
 }
@@ -187,9 +191,9 @@ func TestDownloadsDelete(t *testing.T) {
 	frame()
 	frame()
 	// The newest first: the first and the third, picked.
-	clickLabel(t, &router, l.T("downloads.select"), 0)
+	clickControlLabel(t, &router, semantic.CheckBox, l.T("downloads.select"), 0)
 	frame()
-	clickLabel(t, &router, l.T("downloads.select"), 2)
+	clickControlLabel(t, &router, semantic.CheckBox, l.T("downloads.select"), 2)
 	frame()
 	if len(p.selected) != 2 || !p.selected[1] || !p.selected[3] {
 		t.Fatal("picked:", p.selected)

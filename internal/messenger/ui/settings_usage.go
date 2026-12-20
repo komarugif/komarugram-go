@@ -45,13 +45,13 @@ type usageView struct {
 	other, more   settingsItem
 	totals        model.StorageTotals
 	categories    []model.StorageCategory
-	rows          [model.StorageMisc + 1]surface
+	rows          [model.StorageMisc + 1]selectionControl
 	picked        [model.StorageMisc + 1]bool
 	expanded      bool
 	chats         []model.ChatStorage
 	visible       []int
 	chatRows      []*settingsItem
-	marks         []*surface
+	marks         []*selectionControl
 	selected      map[string]map[int64]bool
 	selectedBytes int64
 	detail        *model.ChatStorage
@@ -151,6 +151,9 @@ func (u *usageView) breakdown(chat *model.ChatStorage) {
 	u.expanded = false
 	u.hover = -1
 	clear(u.picked[:])
+	for i := range u.rows {
+		u.rows[i].selection = wdk.FloatTween{}
+	}
 	u.categories = nil
 	t := u.summary()
 	for k, a := range t.Categories {
@@ -169,6 +172,10 @@ func (u *usageView) summary() *model.StorageTotals {
 }
 
 func (u *usageView) filterChats() {
+	// Filtering can put another chat in the same visible row.
+	for _, m := range u.marks {
+		m.selection = wdk.FloatTween{}
+	}
 	u.visible = nil
 	for i, c := range u.chats {
 		if !strings.Contains(strings.ToLower(c.Title), u.query) {
@@ -181,7 +188,7 @@ func (u *usageView) filterChats() {
 	}
 	for len(u.chatRows) < len(u.visible) {
 		u.chatRows = append(u.chatRows, new(settingsItem))
-		u.marks = append(u.marks, new(surface))
+		u.marks = append(u.marks, new(selectionControl))
 	}
 }
 
@@ -410,12 +417,12 @@ func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model
 	title := l.T(usageKeys[k])
 	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, a.Bytes), 100*float64(a.Bytes)/float64(t.Bytes))
 	style := surfaceStyle{button: title + ", " + value, role: semantic.CheckBox, checkable: true, selected: u.picked[k]}
-	return u.legendRow(gtx, &u.rows[k], style, func(gtx layout.Context) layout.Dimensions {
+	return u.legendRow(gtx, &u.rows[k].surface, style, func(gtx layout.Context) layout.Dimensions {
 		d := gtx.Dp(12)
 		paint.FillShape(gtx.Ops, usageColors[k], clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
 		return layout.Dimensions{Size: image.Pt(d, d)}
 	}, title, value, func(gtx layout.Context) layout.Dimensions {
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), u.picked[k]) })
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.rows[k].mark(gtx, u.picked[k]) })
 	})
 }
 
@@ -563,23 +570,27 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 	}
 	heading := func(s string) { add(headingWidget(s)) }
-	cardOf := func(children []layout.FlexChild) layout.Widget {
+	cardOf := func(index int, children []layout.FlexChild) layout.Widget {
 		return func(gtx layout.Context) layout.Dimensions {
-			return card(gtx, func(gtx layout.Context) layout.Dimensions {
+			content := func(gtx layout.Context) layout.Dimensions {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
-			}, 8)
+			}
+			if index == 0 && u.detail == nil && u.snap != nil && len(u.snap.Accounts) > 1 {
+				return u.scopes.card(gtx, []string{l.T("usage.current"), l.T("usage.all")}, u.scope, layout.UniformInset(8), content)
+			}
+			return card(gtx, content, 8)
 		}
 	}
 	body := func(gtx layout.Context) layout.Dimensions {
 		var children []layout.FlexChild
-		for _, rows := range cards {
+		for i, rows := range cards {
 			if len(rows) == 0 {
 				continue
 			}
 			if len(children) > 0 {
 				children = append(children, layout.Rigid(layout.Spacer{Height: 12}.Layout))
 			}
-			children = append(children, layout.Rigid(cardOf(rows)))
+			children = append(children, layout.Rigid(cardOf(i, rows)))
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	}
@@ -634,13 +645,6 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		return c.Title
 	}
 	if u.detail == nil {
-		if len(snap.Accounts) > 1 {
-			add(func(gtx layout.Context) layout.Dimensions {
-				return exact(gtx, image.Pt(gtx.Constraints.Max.X, gtx.Dp(48)), func(gtx layout.Context) layout.Dimensions {
-					return u.scopes.Layout(gtx, []string{l.T("usage.current"), l.T("usage.all")}, u.scope)
-				})
-			})
-		}
 		if len(problems) > 0 {
 			add(func(gtx layout.Context) layout.Dimensions {
 				return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -784,12 +788,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 			picked := u.selected[c.Account][c.ID]
 			row := u.chatRows[j]
 			// The check mark is inside the row's plate, a control of its own.
-			row.trailingPx = gtx.Dp(40)
+			row.trailingPx = gtx.Dp(selectionButtonSize)
 			row.trailing = func(gtx layout.Context) layout.Dimensions {
-				d := gtx.Constraints.Max.X
-				return u.marks[j].Layout(gtx, image.Pt(d, d), surfaceStyle{button: title(c) + ", " + sub, role: semantic.CheckBox, checkable: true, selected: picked, radius: d / 2, content: sc.Primary.Color}, func(gtx layout.Context) layout.Dimensions {
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), picked) })
-				})
+				return u.marks[j].button(gtx, title(c)+", "+sub, picked)
 			}
 			return row.layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				id := c.ID

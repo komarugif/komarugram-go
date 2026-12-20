@@ -151,3 +151,22 @@ func (r *tabRow) Slide(gtx layout.Context, area image.Rectangle, w layout.Widget
 	defer paint.PushOpacity(gtx.Ops, slide).Pop()
 	inRect(gtx, area.Add(image.Pt(dx, 0)), w)
 }
+
+// card puts the tabs against the rounded top edge. Only the content
+// below them is inset. Clip the hover and ripple to the card's corners.
+func (r *tabRow) card(gtx layout.Context, labels []string, active int, inset layout.Inset, content layout.Widget) layout.Dimensions {
+	return card(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+				radius := gtx.Dp(16)
+				defer (clip.RRect{Rect: image.Rectangle{Max: size}, NW: radius, NE: radius}).Push(gtx.Ops).Pop()
+				gtx.Constraints = layout.Exact(size)
+				return r.Layout(gtx, labels, active)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return inset.Layout(gtx, content)
+			}),
+		)
+	}, 0)
+}
