@@ -29,12 +29,48 @@ func TestDeviceLists(t *testing.T) {
 	}
 }
 
-func TestCapture(t *testing.T) {
+func captureFFmpeg(t *testing.T) string {
+	t.Helper()
 	testenv.Integration(t, "FFmpeg video and audio capture")
 	ff := video.ResolveFFmpeg("")
 	if ff == "" || video.ResolveFFprobe(ff) == "" || !video.HasEncoder(ff, "libx264") {
 		t.Skip("needs FFmpeg with libx264 and ffprobe")
 	}
+	return ff
+}
+
+func TestPreviewKeepsUpWithRecording(t *testing.T) {
+	ff := captureFFmpeg(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	// Model a single DirectShow input whose camera starts 18 frames
+	// after the mic. Give FFmpeg enough cores to queue the duplicates.
+	input := []string{
+		"-cpucount", "24", "-re", "-f", "lavfi", "-i",
+		"testsrc2=size=640x480:rate=15,setpts=PTS+18[out0];sine=frequency=440[out1]",
+	}
+	cam := camera{inputs: [][]string{input}, audio: "0:a"}
+	commands := make(chan Command, 1)
+	var stopped time.Duration
+	res, err := record(ctx, ff, []camera{cam}, commands, func(f Frame) {
+		if stopped == 0 && f.Duration >= 2*time.Second {
+			stopped = f.Duration
+			commands <- Finish
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(res.Path)
+	// Compare media times, allowing for the fps filter and FFmpeg
+	// polling stdin for the stop command.
+	if res.Duration-stopped > 700*time.Millisecond {
+		t.Fatalf("stopped at %v in the preview, recorded %v", stopped, res.Duration)
+	}
+}
+
+func TestCapture(t *testing.T) {
+	ff := captureFFmpeg(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
 	cam := camera{inputs: [][]string{{"-re", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=30", "-re", "-f", "lavfi", "-i", "sine=frequency=440"}}, audio: "1:a"}
@@ -68,11 +104,7 @@ func TestCapture(t *testing.T) {
 }
 
 func TestLimitAndCancellation(t *testing.T) {
-	testenv.Integration(t, "FFmpeg automatic stop and cleanup")
-	ff := video.ResolveFFmpeg("")
-	if ff == "" || video.ResolveFFprobe(ff) == "" || !video.HasEncoder(ff, "libx264") {
-		t.Skip("needs FFmpeg with libx264 and ffprobe")
-	}
+	ff := captureFFmpeg(t)
 	dir := t.TempDir()
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(key, dir)

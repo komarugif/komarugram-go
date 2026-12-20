@@ -196,7 +196,9 @@ func segment(ctx context.Context, ff, path string, input []string, audio string,
 		fmt.Sprintf("[0:v]crop='min(iw,ih)':'min(iw,ih)',scale=%d:%d,setsar=1,hflip,split[v][p];[p]fps=15,scale=%d:%d,format=rgba[preview]", Side, Side, preview, preview),
 		"-map", "[v]", "-map", audio, "-af", "aresample=48000:async=1000:first_pts=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=Peak_level,ametadata=mode=print:key=lavfi.astats.Overall.Peak_level",
 		"-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-pix_fmt", "yuv420p", "-crf", "23", "-fpsmax", "30", "-c:a", "aac", "-ac", "1", "-b:a", "64k", "-video_track_timescale", "90000", "-movflags", "+faststart", "-t", limit, path,
-		"-map", "[preview]", "-c:v", "rawvideo", "-pix_fmt", "rgba", "-f", "rawvideo", "-t", limit, "pipe:1")
+		// Frame threading queues the first burst of preview frames when the
+		// camera starts after the mic. At 15 fps each queued frame costs 67 ms.
+		"-map", "[preview]", "-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "-t", limit, "pipe:1")
 	cmd := program.CommandContext(ctx, ff, args...)
 	program.Group(cmd)
 	stdin, err := cmd.StdinPipe()
