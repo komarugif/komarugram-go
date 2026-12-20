@@ -37,8 +37,16 @@ type Cache struct {
 	// mediaBudget bounds the media table; mediaBytes is its size, -1 until
 	// counted.
 	mediaBudget, mediaBytes int64
-	unregister              func()
-	unregisterPlain         func()
+	// mediaSlack is what stayed over mediaBudget at the last eviction, of
+	// media it could not evict (refs.go): the next eviction waits for an
+	// eighth of the budget more.
+	mediaSlack int64
+	// refs is the protection of the media (refs.go); filesSlackReset
+	// tells the media files to try evicting again once it is known.
+	refs            refs
+	filesSlackReset atomic.Bool
+	unregister      func()
+	unregisterPlain func()
 	// envIDs are the ids of environments in row_envs; heightsChecked, when
 	// the heights of each chat, and heightsCheckedAll of all chats, were
 	// last held to heightLimits (heights.go). mu guards them.
@@ -71,6 +79,7 @@ func Open(path, account string, protection *security.Manager) (*Cache, error) {
 		c.unregisterPlain = protection.AddUnmigration(c.Unprotect)
 	}
 	go c.indexExisting()
+	go c.backfillRefs()
 	return c, nil
 }
 func (c *Cache) open() error {
@@ -122,6 +131,7 @@ func (c *Cache) open() error {
  CREATE INDEX IF NOT EXISTS downloads_media ON downloads(media);
  CREATE TABLE IF NOT EXISTS edits(chat INTEGER,id INTEGER,at INTEGER,payload BLOB,PRIMARY KEY(chat,id,at));
  CREATE TABLE IF NOT EXISTS spans(chat INTEGER,low INTEGER,high INTEGER,PRIMARY KEY(chat,low));
+ ` + refsSchema + `
  CREATE TABLE IF NOT EXISTS verified(chat INTEGER,low INTEGER,high INTEGER,chain INTEGER,PRIMARY KEY(chat,low));
  DROP INDEX IF EXISTS photos;
  DELETE FROM kv WHERE key >= 'language/' AND key < 'language0';
@@ -129,10 +139,17 @@ func (c *Cache) open() error {
  CREATE INDEX IF NOT EXISTS gifs ON messages(chat,id) WHERE ` + gifWhere + `;
  CREATE INDEX IF NOT EXISTS chat_audio ON messages(chat,id) WHERE ` + audioWhere + `;
  CREATE INDEX IF NOT EXISTS chat_stories ON messages(chat,id) WHERE ` + storyWhere + `;`)
-	for _, col := range [][2]string{{"topic", "INTEGER NOT NULL DEFAULT 0"}, {"kind", "INTEGER NOT NULL DEFAULT 0"}, {"thumb", "BLOB"}} {
+	for _, col := range [][3]string{{"downloads", "topic", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "kind", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "thumb", "BLOB"},
+		// The object a medium belongs to and its kind (refs.go); NULL until
+		// the backfill gives rows of before them.
+		{"media", "object", "TEXT"}, {"media", "kind", "INTEGER NOT NULL DEFAULT 0"},
+		{"media_files", "object", "TEXT"}, {"media_files", "kind", "INTEGER NOT NULL DEFAULT 0"}} {
 		if err == nil {
-			err = c.addColumn("downloads", col[0], col[1])
+			err = c.addColumn(col[0], col[1], col[2])
 		}
+	}
+	if err == nil {
+		err = c.loadProtectedLocked()
 	}
 	if err == nil {
 		err = c.initSearch()
@@ -436,6 +453,7 @@ func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 		return err
 	}
 	defer tx.Rollback()
+	edited := false
 	for _, m := range msgs {
 		if m.Key.AccountID != c.account {
 			return errors.New("historycache: wrong account")
@@ -450,21 +468,38 @@ func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 			}
 		}
 		if c.keepEdits.Load() && !m.Outgoing {
-			if err = keepEdit(ctx, tx, m); err != nil {
+			kept, err := keepEdit(ctx, tx, m)
+			if err != nil {
 				return err
 			}
+			edited = edited || kept
 		}
 		b, err := json.Marshal(m)
 		if err != nil {
 			return err
 		}
 		// Tombstones prevent a late history response from resurrecting a deletion.
-		_, err = tx.ExecContext(ctx, `INSERT INTO messages(chat,id,payload) VALUES(?,?,?) ON CONFLICT(chat,id) DO UPDATE SET payload=excluded.payload WHERE messages.deleted=0`, m.Key.ChatID, m.Key.MessageID, b)
+		res, err := tx.ExecContext(ctx, `INSERT INTO messages(chat,id,payload) VALUES(?,?,?) ON CONFLICT(chat,id) DO UPDATE SET payload=excluded.payload WHERE messages.deleted=0`, m.Key.ChatID, m.Key.MessageID, b)
 		if err != nil {
 			return err
 		}
+		// A message deleted before is left as it is, and so are its
+		// references.
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n > 0 {
+			if err = refMessageTx(ctx, tx, &m, refMessage, false); err != nil {
+				return err
+			}
+		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if edited {
+		return c.loadProtectedLocked()
+	}
+	return nil
 }
 func (c *Cache) Delete(ctx context.Context, chat int64, ids []int) error {
 	c.mu.Lock()
@@ -480,8 +515,14 @@ func (c *Cache) Delete(ctx context.Context, chat int64, ids []int) error {
 				return e
 			}
 			_, e = tx.ExecContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE id=? AND chat > -1000000000000`, id)
+			if e == nil {
+				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE message=? AND chat > -1000000000000 AND source=?`, id, refMessage)
+			}
 		} else {
 			_, e = tx.ExecContext(ctx, `INSERT INTO messages(chat,id,deleted) VALUES(?,?,1) ON CONFLICT(chat,id) DO UPDATE SET payload=NULL,deleted=1`, chat, id)
+			if e == nil {
+				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, chat, id, refMessage)
+			}
 		}
 		if e != nil {
 			return e
@@ -650,23 +691,26 @@ func (c *Cache) SaveMedia(ctx context.Context, key string, b []byte) error {
 	if e := c.db.QueryRowContext(ctx, `SELECT length(data) FROM media WHERE key=?`, key).Scan(&replaced); e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return e
 	}
-	if _, e := c.db.ExecContext(ctx, `INSERT OR REPLACE INTO media VALUES(?,?,?)`, key, b, time.Now().UnixNano()); e != nil {
+	if _, e := c.db.ExecContext(ctx, `INSERT INTO media(key,data,used,object,kind) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,used=excluded.used,object=excluded.object,kind=CASE WHEN media.kind=0 THEN excluded.kind ELSE media.kind END`, key, b, time.Now().UnixNano(), model.MediaObject(key), model.KindOfKey(key)); e != nil {
 		return e
 	}
 	c.mediaBytes += int64(len(b)) - replaced
-	if c.mediaBytes <= c.mediaBudget {
+	if c.mediaBytes <= c.mediaBudget+c.mediaSlack || !c.refs.ready.Load() {
 		return nil
 	}
 	// The oldest go until an eighth of the budget is free, so that the
-	// writes after this one do not each evict again.
+	// writes after this one do not each evict again. Protected media stay
+	// (refs.go): the budget is soft for them, and what stays over it is
+	// the slack the next eviction waits past.
 	keep := c.mediaBudget - c.mediaBudget/8
-	if _, e := c.db.ExecContext(ctx, `DELETE FROM media WHERE key IN (SELECT key FROM (SELECT key,SUM(length(data)) OVER (ORDER BY used DESC) AS total FROM media) WHERE total>?)`, keep); e != nil {
+	if _, e := c.db.ExecContext(ctx, `DELETE FROM media WHERE key IN (SELECT key FROM (SELECT key,SUM(length(data)) OVER (ORDER BY used DESC) AS total FROM media WHERE object IS NOT NULL AND object NOT IN (SELECT object FROM media_refs WHERE protected=1)) WHERE total>?-(SELECT coalesce(sum(length(data)),0) FROM media WHERE object IS NULL OR object IN (SELECT object FROM media_refs WHERE protected=1)))`, keep); e != nil {
 		c.mediaBytes = -1
 		return e
 	}
 	if e := c.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(data)),0) FROM media`).Scan(&c.mediaBytes); e != nil {
 		c.mediaBytes = -1
 	}
+	c.mediaSlack = max(0, c.mediaBytes-keep)
 	return nil
 }
 
@@ -812,22 +856,43 @@ func (c *Cache) Reconcile(ctx context.Context, chat int64, low, high int, keep [
 				kept = append(kept, m)
 			}
 		}
-		return nil, kept, tx.Commit()
+		if e = tx.Commit(); e != nil {
+			return nil, nil, e
+		}
+		if len(kept) > 0 {
+			// Their media may not download again: they are protected now.
+			e = c.loadProtectedLocked()
+		}
+		return nil, kept, e
 	}
-	rows, e := c.db.QueryContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE chat=? AND deleted=0 AND id>=? AND id<=? AND id NOT IN (SELECT value FROM json_each(?)) RETURNING id`, chat, low, high, string(b))
+	tx, e := c.db.BeginTx(ctx, nil)
 	if e != nil {
 		return nil, nil, e
 	}
-	defer rows.Close()
+	defer tx.Rollback()
+	rows, e := tx.QueryContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE chat=? AND deleted=0 AND id>=? AND id<=? AND id NOT IN (SELECT value FROM json_each(?)) RETURNING id`, chat, low, high, string(b))
+	if e != nil {
+		return nil, nil, e
+	}
 	var ids []int
 	for rows.Next() {
 		var id int
 		if e = rows.Scan(&id); e != nil {
+			rows.Close()
 			return nil, nil, e
 		}
 		ids = append(ids, id)
 	}
-	return ids, nil, rows.Err()
+	rows.Close()
+	if e = rows.Err(); e != nil {
+		return nil, nil, e
+	}
+	for _, id := range ids {
+		if _, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, chat, id, refMessage); e != nil {
+			return nil, nil, e
+		}
+	}
+	return ids, nil, tx.Commit()
 }
 
 // KeysWithPrefix are the keys of the values Put keeps that start with

@@ -185,6 +185,7 @@ func TestMediaFilesBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitRefs(t, c)
 	files.budget = 8 * MediaChunk
 	inUse, err := c.MediaFile(ctx, "in use", MediaChunk)
 	if err != nil {
@@ -224,12 +225,12 @@ func TestMediaMoveToFiles(t *testing.T) {
 	dir := t.TempDir()
 	c := openProtected(t, dir, nil)
 	large := randomMedia(2*MediaChunk, 4)
-	if _, err := c.db.Exec(`INSERT INTO media VALUES('old', ?, 1), ('v/range/0', ?, 1), ('thumb', ?, 1)`, large, large[:MediaChunk], large[:100]); err != nil {
+	if _, err := c.db.Exec(`INSERT INTO media(key,data,used) VALUES('old', ?, 1), ('v/range/0', ?, 1), ('thumb', ?, 1)`, large, large[:MediaChunk], large[:100]); err != nil {
 		t.Fatal(err)
 	}
 	// Media enough to leave more than compactFree free once moved.
 	for i := range compactFree/(1<<20) + 8 {
-		if _, err := c.db.Exec(`INSERT INTO media VALUES(?, ?, 1)`, fmt.Sprintf("big/%d", i), randomMedia(1<<20, int64(i))); err != nil {
+		if _, err := c.db.Exec(`INSERT INTO media(key,data,used) VALUES(?, ?, 1)`, fmt.Sprintf("big/%d", i), randomMedia(1<<20, int64(i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -408,6 +409,7 @@ func TestReadingMediaSavesNothing(t *testing.T) {
 		t.Fatalf("20 reads saved the index %d times", after-saves)
 	}
 	// A medium evicted is dropped from the index.
+	waitRefs(t, c)
 	files.budget = 3 * MediaChunk
 	if err := c.SaveMedia(ctx, "next", randomMedia(2*MediaChunk, 4)); err != nil {
 		t.Fatal(err)

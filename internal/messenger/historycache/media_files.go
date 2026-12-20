@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/model"
 	"komarugram/pkg/sealedfile"
 )
 
@@ -74,6 +75,9 @@ type mediaFiles struct {
 	// saved, for it to drop them; saves counts the times it was saved.
 	removed bool
 	saves   int
+	// slack is what stayed over the budget at the last eviction, of media
+	// it could not evict.
+	slack int64
 }
 
 // mediaEntry is a medium kept in files, a segment each: which of its chunks
@@ -499,19 +503,28 @@ func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
 // until an eighth of the budget is free, when it is over. It runs with mu
 // held.
 func (f *mediaFiles) evictLocked() []string {
-	if f.bytes <= f.budget {
+	if f.c.filesSlackReset.Swap(false) {
+		f.slack = 0
+	}
+	if f.bytes <= f.budget+f.slack {
 		return nil
 	}
+	keep := f.budget - f.budget/8
+	// Protected media stay, and so does everything while it is not known
+	// which are: the budget is soft for them. What stays over it is the
+	// slack, so that the next eviction waits for an eighth of the budget
+	// more rather than sort the entries again at every chunk.
+	defer func() { f.slack = max(0, f.bytes-keep) }()
 	var idle []*mediaEntry
 	for _, e := range f.entries {
-		if e.refs == 0 {
+		if e.refs == 0 && !f.c.refs.isProtected(e.id) {
 			idle = append(idle, e)
 		}
 	}
 	sort.Slice(idle, func(i, j int) bool { return idle[i].used < idle[j].used })
 	var names []string
 	for _, e := range idle {
-		if f.bytes <= f.budget-f.budget/8 {
+		if f.bytes <= keep {
 			break
 		}
 		names = append(names, e.name)
@@ -579,7 +592,7 @@ func (f *mediaFiles) flush() {
 	}
 	defer tx.Rollback()
 	for _, r := range records {
-		if _, err = tx.Exec(`INSERT OR REPLACE INTO media_files VALUES(?,?,?,?,?)`, r.name, r.id, r.size, r.chunks, r.used); err != nil {
+		if _, err = tx.Exec(`INSERT INTO media_files(name,id,size,chunks,used,object,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET id=excluded.id,size=excluded.size,chunks=excluded.chunks,used=excluded.used,object=excluded.object,kind=CASE WHEN media_files.kind=0 THEN excluded.kind ELSE media_files.kind END`, r.name, r.id, r.size, r.chunks, r.used, model.MediaObject(r.id), model.KindOfKey(r.id)); err != nil {
 			return
 		}
 	}
