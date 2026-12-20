@@ -35,6 +35,7 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/storage"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
 	"komarugram/internal/miniappprefs"
@@ -54,6 +55,7 @@ const logOutTimeout = 30 * time.Second
 // and adds those given with -tdata, and then becomes the window of one of
 // them, or signs in to a new one.
 type accountWindows struct {
+	storage storage.Service
 	mu      sync.Mutex
 	process *appwindow.Host
 	options appwindow.Options
@@ -1011,4 +1013,34 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 		// its pts falls behind after each read, deletion or message sent,
 		// and the next update waits for a getDifference.
 		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+}
+
+// Storage takes the account list under the host lock, then releases it
+// before asking any store or filesystem for data.
+func (h *accountWindows) Storage(ctx context.Context, current string) model.StorageSnapshot {
+	h.mu.Lock()
+	var sources []storage.Source
+	var sessions []*accountSession
+	for i, id := range h.order {
+		a := h.accounts[id]
+		if a == nil || h.leaving[id] {
+			continue
+		}
+		sources = append(sources, storage.Source{ID: id, Name: h.nameLocked(id, i+1), History: a.HistoryPath(), Media: a.MediaPath()})
+		sessions = append(sessions, h.sessions[id])
+	}
+	h.mu.Unlock()
+	locked := false
+	if h.security != nil {
+		state := h.security.State()
+		locked = state.Enabled && !state.Unlocked
+	}
+	for i, s := range sessions {
+		sources[i].Locked = locked
+		if s != nil {
+			sources[i].Locked = locked || s.locked.Load()
+			sources[i].Cache = s.store.Cache()
+		}
+	}
+	return h.storage.Scan(ctx, sources, h.security)
 }

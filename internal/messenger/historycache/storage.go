@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package historycache
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"slices"
+
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/securedb"
+	"komarugram/internal/messenger/security"
+)
+
+// OfflineStorage avoids Open's migrations, indexing and background writers.
+func OfflineStorage(ctx context.Context, path string, p *security.Manager, a *model.AccountStorage) error {
+	secure := p != nil && p.Enabled()
+	suffix := ".plain"
+	if secure {
+		suffix = ".secure"
+	}
+	if _, err := os.Stat(path + suffix); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if _, other := os.Stat(path + map[bool]string{true: ".plain", false: ".secure"}[secure]); errors.Is(other, os.ErrNotExist) {
+				return nil
+			}
+		}
+		return err
+	}
+	var db *sql.DB
+	var err error
+	if secure {
+		db, err = securedb.OpenReadOnly(p, path+suffix, a.ID)
+	} else {
+		uri, e := securedb.FileURI(path+suffix, url.Values{"mode": {"ro"}})
+		if e != nil {
+			return e
+		}
+		db, err = sql.Open("sqlite3", uri)
+	}
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return scanStorage(ctx, db, nil, a)
+}
+
+func (c *Cache) Storage(ctx context.Context, a *model.AccountStorage) error {
+	c.filesMu.Lock()
+	f := c.mediaFiles
+	c.filesMu.Unlock()
+	c.mu.Lock()
+	db, closed := c.db, c.closed
+	c.mu.Unlock()
+	if closed {
+		return errClosed
+	}
+	return scanStorage(ctx, db, f, a)
+}
+
+type storedObject struct {
+	size      int64
+	kind      model.MediaKind
+	protected bool
+	chats     []int64
+}
+
+func (o *storedObject) add(t *model.StorageTotals) {
+	t.Bytes += o.size
+	if o.protected {
+		t.Protected += o.size
+	}
+	if len(o.chats) > 1 {
+		t.Shared += o.size
+	}
+	a := &t.Categories[o.kind.Category()]
+	a.Bytes += o.size
+	a.Count++
+}
+
+// Release the single database connection between batches. Count a Telegram
+// object once, with all its renditions, even if a chat references it twice.
+func scanStorage(ctx context.Context, db *sql.DB, f *mediaFiles, a *model.AccountStorage) error {
+	objects := map[string]*storedObject{}
+	add := func(key string, n int64, k model.MediaKind) {
+		if n <= 0 {
+			return
+		}
+		id := model.MediaObject(key)
+		o := objects[id]
+		if o == nil {
+			o = &storedObject{}
+			objects[id] = o
+		}
+		o.size += n
+		if o.kind == 0 || k == model.MediaStory || (k != 0 && k < o.kind && o.kind != model.MediaStory) {
+			o.kind = k
+		}
+	}
+	if f != nil {
+		f.mu.Lock()
+		for _, e := range f.entries {
+			add(e.id, e.present, e.kind)
+		}
+		f.mu.Unlock()
+	} else {
+		rows, err := db.QueryContext(ctx, `SELECT id,size,chunks,kind FROM media_files`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e mediaEntry
+			if err = rows.Scan(&e.id, &e.size, &e.chunks, &e.kind); err != nil {
+				return err
+			}
+			if e.size <= 0 || len(e.chunks) != (e.count()+7)/8 {
+				continue
+			}
+			for i := range e.count() {
+				if e.has(i) {
+					e.present += e.chunkLen(i)
+				}
+			}
+			add(e.id, e.present, e.kind)
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+	}
+	const batch = 1024
+	var last int64
+	for {
+		rows, err := db.QueryContext(ctx, `SELECT rowid,key,length(data),kind FROM media WHERE rowid>? ORDER BY rowid LIMIT ?`, last, batch)
+		if err != nil {
+			return err
+		}
+		n := 0
+		for rows.Next() {
+			var key string
+			var size int64
+			var k model.MediaKind
+			if err = rows.Scan(&last, &key, &size, &k); err != nil {
+				rows.Close()
+				return err
+			}
+			add(key, size, k)
+			n++
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		if n < batch {
+			break
+		}
+	}
+	var id string
+	var chat, msg, source int64
+	for {
+		rows, err := db.QueryContext(ctx, `SELECT object,chat,message,source,kind,protected FROM media_refs WHERE (object,chat,message,source)>(?,?,?,?) ORDER BY object,chat,message,source LIMIT ?`, id, chat, msg, source, batch)
+		if err != nil {
+			return err
+		}
+		n := 0
+		for rows.Next() {
+			var k model.MediaKind
+			var protected bool
+			if err = rows.Scan(&id, &chat, &msg, &source, &k, &protected); err != nil {
+				rows.Close()
+				return err
+			}
+			n++
+			o := objects[id]
+			if o == nil {
+				continue
+			}
+			if o.kind == 0 || o.kind == model.MediaOther || k == model.MediaStory {
+				o.kind = k
+			}
+			o.protected = o.protected || protected
+			if chat != 0 && (len(o.chats) == 0 || o.chats[len(o.chats)-1] != chat) {
+				o.chats = append(o.chats, chat)
+			}
+		}
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		if n < batch {
+			break
+		}
+	}
+	chats := map[int64]*model.ChatStorage{}
+	for _, o := range objects {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		o.add(&a.StorageTotals)
+		if len(o.chats) > 1 {
+			a.Overlaps = append(a.Overlaps, model.StorageOverlap{Chats: o.chats, Bytes: o.size})
+		}
+		for _, id := range o.chats {
+			c := chats[id]
+			if c == nil {
+				c = &model.ChatStorage{ID: id, Account: a.ID}
+				chats[id] = c
+			}
+			o.add(&c.StorageTotals)
+		}
+	}
+	var b []byte
+	if err := db.QueryRowContext(ctx, `SELECT value FROM kv WHERE key='dialogs'`).Scan(&b); err == nil {
+		var titles []struct {
+			ID    int64
+			Title string
+		}
+		if json.Unmarshal(b, &titles) == nil {
+			for _, t := range titles {
+				if c := chats[t.ID]; c != nil {
+					c.Title = t.Title
+				}
+			}
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if len(chats) > 0 && db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key='peers'").Scan(&b) == nil {
+		var peers map[int64]struct{ Name string }
+		if json.Unmarshal(b, &peers) == nil {
+			for id, c := range chats {
+				if c.Title == "" {
+					c.Title = peers[id].Name
+				}
+			}
+		}
+	}
+	for _, c := range chats {
+		a.Chats = append(a.Chats, *c)
+	}
+	slices.SortFunc(a.Chats, func(x, y model.ChatStorage) int {
+		return cmp.Or(cmp.Compare(y.Bytes, x.Bytes), cmp.Compare(x.ID, y.ID))
+	})
+	return db.QueryRowContext(ctx, `SELECT page_count*page_size,freelist_count*page_size,
+ (SELECT coalesce(sum(length(payload)),0) FROM messages),
+ (SELECT coalesce(sum(length(block)),0) FROM message_text_data)
+ FROM pragma_page_count,pragma_page_size,pragma_freelist_count`).Scan(&a.Database, &a.Reusable, &a.Messages, &a.Search)
+}

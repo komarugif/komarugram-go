@@ -1,0 +1,633 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"slices"
+	"strings"
+
+	"gio-mw/token"
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+
+	"komarugram/internal/crash"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+type usageView struct {
+	loading       loadingIndicator
+	service       model.StorageService
+	invalidate    func()
+	cancel        context.CancelFunc
+	pending       chan model.StorageSnapshot
+	snap          *model.StorageSnapshot
+	current       string
+	scopes        tabRow
+	scope         int
+	refresh       surface
+	other, more   settingsItem
+	totals        model.StorageTotals
+	categories    []model.StorageCategory
+	rows          [model.StorageMisc + 1]surface
+	picked        [model.StorageMisc + 1]bool
+	expanded      bool
+	chats         []model.ChatStorage
+	visible       []int
+	chatRows      []*settingsItem
+	marks         []*surface
+	selected      map[string]map[int64]bool
+	selectedBytes int64
+	detail        *model.ChatStorage
+	filter        *textField
+	query         string
+	limit         int
+	hover         int
+	diameter      int
+}
+
+func (u *usageView) leave() {
+	if u.cancel != nil {
+		u.cancel()
+	}
+	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1}
+}
+
+// Each scan publishes only to its own channel. A late reply cannot reach
+// a reopened page or replace the result of a more recent refresh.
+func (p *settingsPage) scanUsage() {
+	u := &p.usage
+	if u.service == nil {
+		return
+	}
+	if u.cancel != nil {
+		u.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan model.StorageSnapshot, 1)
+	u.pending, u.cancel = ch, cancel
+	if p.accountID != nil {
+		u.current = p.accountID()
+	}
+	service, current, invalidate := u.service, u.current, u.invalidate
+	go func() {
+		defer crash.Recover("storage usage", func(*crash.Panic) {
+			select {
+			case ch <- model.StorageSnapshot{Partial: true}:
+			default:
+			}
+			if invalidate != nil {
+				invalidate()
+			}
+		})
+		snap := service.Storage(ctx, current)
+		if ctx.Err() == nil {
+			ch <- snap
+			if invalidate != nil {
+				invalidate()
+			}
+		}
+	}()
+}
+
+func (u *usageView) rebuild() {
+	u.totals = model.StorageTotals{}
+	u.chats = nil
+	u.selected = map[string]map[int64]bool{}
+	u.selectedBytes = 0
+	u.filter = newTextField(0, "")
+	u.query = ""
+	u.limit = 20
+	if u.snap != nil {
+		for _, a := range u.snap.Accounts {
+			if a.Locked || a.Failed || u.scope == 0 && a.ID != u.current {
+				continue
+			}
+			u.selected[a.ID] = map[int64]bool{}
+			u.totals.Add(a.StorageTotals)
+			u.chats = append(u.chats, a.Chats...)
+		}
+	}
+	slices.SortStableFunc(u.chats, func(a, b model.ChatStorage) int { return cmp.Compare(b.Bytes, a.Bytes) })
+	u.breakdown(nil)
+	u.filterChats()
+}
+
+func (u *usageView) breakdown(chat *model.ChatStorage) {
+	u.detail = chat
+	u.expanded = false
+	u.hover = -1
+	clear(u.picked[:])
+	u.categories = nil
+	t := u.summary()
+	for k, a := range t.Categories {
+		if a.Bytes > 0 {
+			u.categories = append(u.categories, model.StorageCategory(k))
+		}
+	}
+	slices.SortStableFunc(u.categories, func(i, j model.StorageCategory) int { return cmp.Compare(t.Categories[j].Bytes, t.Categories[i].Bytes) })
+}
+
+func (u *usageView) summary() *model.StorageTotals {
+	if u.detail != nil {
+		return &u.detail.StorageTotals
+	}
+	return &u.totals
+}
+
+func (u *usageView) filterChats() {
+	u.visible = nil
+	for i, c := range u.chats {
+		if !strings.Contains(strings.ToLower(c.Title), u.query) {
+			continue
+		}
+		u.visible = append(u.visible, i)
+		if len(u.visible) > u.limit {
+			break
+		}
+	}
+	for len(u.chatRows) < len(u.visible) {
+		u.chatRows = append(u.chatRows, new(settingsItem))
+		u.marks = append(u.marks, new(surface))
+	}
+}
+
+func (p *settingsPage) backUsage() {
+	if p.usage.detail != nil {
+		p.usage.breakdown(nil)
+	} else {
+		p.section = settingsData
+	}
+	p.list.Position = layout.Position{}
+}
+
+func (p *settingsPage) updateUsage(gtx layout.Context) {
+	u := &p.usage
+	select {
+	case snap := <-u.pending:
+		u.pending = nil
+		if u.snap == nil || snap.Generation >= u.snap.Generation || snap.Partial && snap.Generation == 0 {
+			u.snap = &snap
+			u.rebuild()
+		}
+	default:
+	}
+	if e, ok := gtx.Event(key.Filter{Name: key.NameEscape}); ok && e.(key.Event).State == key.Press {
+		if p.section == settingsData {
+			p.open()
+		} else {
+			p.backUsage()
+		}
+		return
+	}
+	if p.section != settingsStorage {
+		return
+	}
+	if u.refresh.Clicked(gtx) {
+		p.scanUsage()
+	}
+	if u.snap == nil {
+		return
+	}
+	if i, ok := u.scopes.Clicked(gtx, u.scope, 2); ok {
+		u.scope = i
+		u.rebuild()
+	}
+	if u.other.Clicked(gtx) {
+		u.expanded = !u.expanded
+	}
+	for i := range u.rows {
+		if u.rows[i].Clicked(gtx) {
+			u.picked[i] = !u.picked[i]
+		}
+	}
+	for {
+		e, ok := gtx.Event(pointer.Filter{Target: &u.diameter, Kinds: pointer.Move | pointer.Enter | pointer.Leave})
+		if !ok {
+			break
+		}
+		ev := e.(pointer.Event)
+		u.hover = -1
+		x, y := float64(ev.Position.X)-float64(u.diameter)/2, float64(ev.Position.Y)-float64(u.diameter)/2
+		r := math.Hypot(x, y)
+		if ev.Kind == pointer.Leave || r < float64(u.diameter)/2-float64(gtx.Dp(25)) {
+			continue
+		}
+		fraction := math.Mod(math.Atan2(y, x)+2.5*math.Pi, 2*math.Pi) / (2 * math.Pi)
+		t := u.summary()
+		for _, k := range u.categories {
+			fraction -= float64(t.Categories[k].Bytes) / float64(t.Bytes)
+			if fraction <= 0 {
+				u.hover = int(k)
+				break
+			}
+		}
+	}
+	if u.detail != nil {
+		return
+	}
+	u.filter.Submitted(gtx)
+	q := strings.ToLower(strings.TrimSpace(u.filter.Text()))
+	if p.isPrivate() {
+		q = ""
+	}
+	if q != u.query {
+		u.query = q
+		u.limit = 20
+		u.filterChats()
+	}
+	if u.more.Clicked(gtx) {
+		u.limit += 20
+		u.filterChats()
+	}
+	for j, i := range u.visible {
+		if u.marks[j].Clicked(gtx) {
+			c := u.chats[i]
+			ids := u.selected[c.Account]
+			if ids[c.ID] {
+				delete(ids, c.ID)
+			} else {
+				ids[c.ID] = true
+			}
+			u.selectedBytes = 0
+			for i := range u.snap.Accounts {
+				a := &u.snap.Accounts[i]
+				u.selectedBytes += a.SelectedBytes(u.selected[a.ID])
+			}
+		}
+		if u.chatRows[j].Clicked(gtx) {
+			u.breakdown(&u.chats[i])
+			p.list.Position = layout.Position{}
+			break
+		}
+	}
+}
+
+func usageSize(l localization.Catalog, n int64) string {
+	if n >= 1<<40 {
+		return fmt.Sprintf("%.1f %s", float64(n)/(1<<40), l.T("usage.tb"))
+	}
+	if n >= 1<<30 {
+		return fmt.Sprintf("%.1f %s", float64(n)/(1<<30), l.T("usage.gb"))
+	}
+	return sizeText(l, n)
+}
+
+var usageKeys = [...]string{"usage.unknown", "usage.photos", "usage.videos", "usage.gifs", "usage.files", "usage.music", "usage.voice", "usage.stories", "usage.stickers", "usage.avatars", "usage.misc"}
+var usageColors = [...]color.NRGBA{
+	{137, 145, 162, 255}, {62, 154, 236, 255}, {133, 102, 228, 255}, {229, 92, 158, 255}, {242, 160, 52, 255}, {42, 183, 146, 255}, {223, 100, 77, 255}, {42, 185, 211, 255}, {173, 189, 62, 255}, {101, 119, 216, 255}, {164, 122, 103, 255},
+}
+
+func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	d := min(gtx.Dp(196), gtx.Constraints.Max.X)
+	u.diameter = d
+	t := u.summary()
+	size := image.Pt(d, d)
+	defer clip.Ellipse{Max: size}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &u.diameter)
+	start := -math.Pi / 2
+	var picked int64
+	for _, k := range u.categories {
+		a := t.Categories[k]
+		sweep := 2 * math.Pi * float64(a.Bytes) / float64(t.Bytes)
+		ink := usageColors[k]
+		if u.picked[k] {
+			picked += a.Bytes
+		}
+		inset := gtx.Dp(4)
+		if u.hover == int(k) || u.rows[k].click.Hovered() || u.picked[k] {
+			inset = 0
+		}
+		gap := min(.025, sweep*.12)
+		if len(u.categories) == 1 {
+			gap = 0
+		}
+		// A stroked arc has round caps that hide the smallest categories.
+		var path clip.Path
+		path.Begin(gtx.Ops)
+		center := float64(d) / 2
+		steps := max(2, int(math.Ceil(sweep*24)))
+		point := func(i, inset int) f32.Point {
+			angle := start + gap/2 + (sweep-gap)*float64(i)/float64(steps)
+			r := center - float64(inset)
+			return f32.Pt(float32(center+r*math.Cos(angle)), float32(center+r*math.Sin(angle)))
+		}
+		path.MoveTo(point(0, inset))
+		for i := 1; i <= steps; i++ {
+			path.LineTo(point(i, inset))
+		}
+		for i := steps; i >= 0; i-- {
+			path.LineTo(point(i, gtx.Dp(23)))
+		}
+		path.Close()
+		paint.FillShape(gtx.Ops, ink, clip.Outline{Path: path.End()}.Op())
+		start += sweep
+	}
+	title, value := l.T("usage.cached"), t.Bytes
+	if picked > 0 {
+		title, value = l.T("usage.selected"), picked
+	}
+	var detail string
+	if u.hover >= 0 && t.Categories[u.hover].Bytes > 0 {
+		a := t.Categories[u.hover]
+		title, value = l.T(usageKeys[u.hover]), a.Bytes
+		detail = fmt.Sprintf("%d · %.1f%%", a.Count, 100*float64(a.Bytes)/float64(t.Bytes))
+	}
+	sc := scheme(gtx)
+	return exact(gtx, size, func(gtx layout.Context) layout.Dimensions {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max.X = d * 2 / 3
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return centeredLabel(gtx, title, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return centeredLabel(gtx, usageSize(l, value), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if detail == "" {
+						return layout.Dimensions{}
+					}
+					return centeredLabel(gtx, detail, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+				}))
+		})
+	})
+}
+
+func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model.StorageCategory) layout.Dimensions {
+	t := u.summary()
+	a := t.Categories[k]
+	sc := scheme(gtx)
+	title := l.T(usageKeys[k])
+	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, a.Bytes), 100*float64(a.Bytes)/float64(t.Bytes))
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(52))
+	return u.rows[k].Layout(gtx, size, surfaceStyle{button: title + ", " + value, role: semantic.CheckBox, checkable: true, selected: u.picked[k], radius: gtx.Dp(12), content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
+		return layout.Inset{Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					d := gtx.Dp(12)
+					paint.FillShape(gtx.Ops, usageColors[k], clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
+					return layout.Dimensions{Size: image.Pt(gtx.Dp(26), d)}
+				}),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, title, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, value, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+						}))
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), u.picked[k]) }))
+		})
+	})
+}
+
+func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	u := &p.usage
+	sc := scheme(gtx)
+	size := func(n int64) string { return usageSize(l, n) }
+	private := p.isPrivate()
+	var rows []layout.FlexChild
+	add := func(w layout.Widget) { rows = append(rows, layout.Rigid(w)) }
+	note := func(s string) {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, s, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
+			})
+		})
+	}
+	heading := func(s string) {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Top: 10, Bottom: 6, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, s, token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
+			})
+		})
+	}
+	body := func(gtx layout.Context) layout.Dimensions {
+		return card(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+		}, 8)
+	}
+	if p.section == settingsData {
+		text := l.T("usage.loading")
+		if u.snap != nil {
+			text = l.T("usage.failure")
+			for _, a := range u.snap.Accounts {
+				if a.ID == u.current {
+					if a.Locked {
+						text = l.T("usage.locked")
+					} else if !a.Failed {
+						text = size(a.Bytes)
+					}
+				}
+			}
+		}
+		add(func(gtx layout.Context) layout.Dimensions {
+			return p.items[settingsStorage].Layout(gtx, iconFolder, l.T("usage.usage"), text)
+		})
+		add(func(gtx layout.Context) layout.Dimensions {
+			return p.items[settingsIntegrations].Layout(gtx, iconIntegrations, l.T("settings.integrations"), p.players.subtitle(l))
+		})
+		return body(gtx)
+	}
+	if u.pending != nil {
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.loading.sized(gtx, l, 32) })
+		})
+	}
+	if u.snap == nil {
+		return body(gtx)
+	}
+	snap := u.snap
+	names := map[string]string{}
+	var known int
+	var database, messages, index, reusable int64
+	for accountIndex, a := range snap.Accounts {
+		name := a.Name
+		if private || name == "" {
+			name = fmt.Sprintf("%s %d", l.T("settings.account"), accountIndex+1)
+		}
+		names[a.ID] = name
+		if u.scope == 0 && a.ID != u.current {
+			continue
+		}
+		if a.Locked || a.Failed {
+			why := l.T("usage.failure")
+			if a.Locked {
+				why = l.T("usage.locked")
+			}
+			note(name + " · " + why + " · " + size(a.Footprint))
+			continue
+		}
+		known++
+		database += a.Database
+		messages += a.Messages
+		index += a.Search
+		reusable += a.Reusable
+	}
+	title := func(c model.ChatStorage) string {
+		if private {
+			return l.T("usage.chat")
+		}
+		if c.Title == "" {
+			return fmt.Sprintf("%s %d", l.T("usage.chat"), c.ID)
+		}
+		return c.Title
+	}
+	if u.detail == nil {
+		if len(snap.Accounts) > 1 {
+			add(func(gtx layout.Context) layout.Dimensions {
+				return exact(gtx, image.Pt(gtx.Constraints.Max.X, gtx.Dp(48)), func(gtx layout.Context) layout.Dimensions {
+					return u.scopes.Layout(gtx, []string{l.T("usage.current"), l.T("usage.all")}, u.scope)
+				})
+			})
+		}
+		if snap.Partial {
+			note(l.T("usage.failure"))
+		}
+		for i, v := range snap.Volumes {
+			name := l.T("usage.device")
+			if len(snap.Volumes) > 1 {
+				name += fmt.Sprintf(" %d", i+1)
+			}
+			if v.Capacity > 0 {
+				name += " · " + l.T("usage.total") + " " + size(v.Capacity)
+			}
+			heading(name)
+			used := size(v.Used)
+			if v.Estimated {
+				used = "≈ " + used
+			}
+			text := "KomaruGram " + used
+			if v.Capacity > 0 {
+				add(func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: 4, Bottom: 4, Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						w, h := gtx.Constraints.Max.X, gtx.Dp(10)
+						defer clip.UniformRRect(image.Rect(0, 0, w, h), h/2).Push(gtx.Ops).Pop()
+						px := func(n int64) int { return int(float64(w) * float64(n) / float64(v.Capacity)) }
+						fillRounded(gtx, sc.Surface.OnColor.SetOpacity(.09), image.Pt(w, h), 0)
+						fillRounded(gtx, sc.Primary.Color.SetOpacity(.33), image.Pt(px(v.Capacity-v.Free), h), 0)
+						if v.Used > 0 {
+							fillRounded(gtx, sc.Primary.Color, image.Pt(max(1, px(v.Used)), h), 0)
+						}
+						return layout.Dimensions{Size: image.Pt(w, h)}
+					})
+				})
+				text += "   ·   " + l.T("usage.other") + " " + size(max(0, v.Capacity-v.Free-v.Used)) + "   ·   " + l.T("usage.free") + " " + size(v.Free)
+			} else {
+				text += " · " + l.T("usage.capacity")
+			}
+			note(text)
+		}
+		if snap.Shared > 0 {
+			note(l.T("usage.shared") + " · " + size(snap.Shared))
+		}
+	} else {
+		heading(title(*u.detail))
+	}
+	t := u.summary()
+	if known == 0 {
+		if !snap.Partial && (len(snap.Accounts) == 0 || u.scope == 0 && names[u.current] == "") {
+			note(l.T("usage.failure"))
+		}
+	} else if t.Bytes == 0 {
+		heading(l.T("usage.empty"))
+	} else {
+		rows = append(rows, vspace(12))
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.ring(gtx, l) })
+		})
+		rows = append(rows, vspace(12))
+		for j, k := range u.categories {
+			if j == 4 && !u.expanded {
+				break
+			}
+			add(func(gtx layout.Context) layout.Dimensions { return u.category(gtx, l, k) })
+		}
+		if len(u.categories) > 4 {
+			var n int64
+			for _, k := range u.categories[4:] {
+				n += t.Categories[k].Bytes
+			}
+			add(func(gtx layout.Context) layout.Dimensions {
+				text := l.T("usage.other")
+				if u.expanded {
+					text = l.T("usage.less")
+				}
+				return u.other.Layout(gtx, iconFolder, text, size(n))
+			})
+		}
+		if t.Protected > 0 {
+			note(l.T("usage.protected") + " · " + size(t.Protected))
+		}
+		if t.Shared > 0 {
+			note(l.T("usage.overlap") + " " + size(t.Shared))
+		}
+	}
+	if u.detail == nil {
+		if database > 0 {
+			heading(l.T("usage.database") + " · " + size(database))
+			note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
+		}
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
+		})
+		if len(u.chats) > 0 {
+			heading(l.T("search.chats"))
+			if u.selectedBytes > 0 {
+				note(l.T("usage.selected") + " · " + size(u.selectedBytes))
+			}
+			if !private {
+				add(func(gtx layout.Context) layout.Dimensions {
+					return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.filter.Layout(gtx, l.T("usage.filter"), false) })
+				})
+			}
+			for j, i := range u.visible {
+				if j >= u.limit {
+					add(func(gtx layout.Context) layout.Dimensions {
+						return u.more.Layout(gtx, iconAllChats, l.T("usage.more"), "")
+					})
+					break
+				}
+				c := u.chats[i]
+				add(func(gtx layout.Context) layout.Dimensions {
+					sub := size(c.Bytes)
+					if u.scope == 1 {
+						sub += " · " + names[c.Account]
+					}
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return u.chatRows[j].layout(gtx, func(gtx layout.Context) layout.Dimensions {
+								id := c.ID
+								if private {
+									id = 0
+								}
+								return avatar(gtx, id, 0, title(c), 36)
+							}, gtx.Dp(36), title(c), sub)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							picked := u.selected[c.Account][c.ID]
+							d := gtx.Dp(44)
+							return u.marks[j].Layout(gtx, image.Pt(d, d), surfaceStyle{button: title(c) + ", " + sub, role: semantic.CheckBox, checkable: true, selected: picked, radius: d / 2, content: sc.Primary.Color}, func(gtx layout.Context) layout.Dimensions {
+								return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return selectionMark(gtx, gtx.Dp(20), picked) })
+							})
+						}))
+				})
+			}
+		}
+	}
+	return body(gtx)
+}

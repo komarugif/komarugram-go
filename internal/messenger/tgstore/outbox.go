@@ -124,7 +124,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		for index, msg := range e.Messages {
 			if !e.Cancelled[index] {
-				s.restoreOutgoingPreview(ctx, msg.Media)
+				s.restoreOutgoingPreview(ctx, msg.Media, msg.Kind)
 			}
 		}
 		s.history.mu.Lock()

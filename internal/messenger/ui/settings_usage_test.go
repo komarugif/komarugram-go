@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"image"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
+)
+
+func TestUsageNavigation(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 920))
+	p := h.app.settings
+	p.items[settingsData].click.Click()
+	h.until("usage subtitle", func() bool { return p.usage.snap != nil })
+	p.items[settingsStorage].click.Click()
+	h.frame(nil)
+	u := &p.usage
+	if p.section != settingsStorage || u.totals.Bytes == 0 {
+		t.Fatal("missing account totals")
+	}
+	u.filter.editor.SetText("week")
+	h.frame(nil)
+	if len(u.visible) != 1 {
+		t.Fatal(u.visible)
+	}
+	u.chatRows[0].click.Click()
+	h.frame(nil)
+	if u.detail == nil || u.detail.Title != "Weekend plans" {
+		t.Fatal(u.detail)
+	}
+	p.backUsage()
+	h.frame(nil)
+	if u.detail != nil || p.section != settingsStorage {
+		t.Fatal("lost storage page")
+	}
+	p.backUsage()
+	h.frame(nil)
+	if p.section != settingsData {
+		t.Fatal("lost data page")
+	}
+}
+
+func TestRenderStorageUsage(t *testing.T) {
+	dir := os.Getenv("USAGE_PNG_DIR")
+	if dir == "" {
+		t.Skip("set USAGE_PNG_DIR")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, variant := range []string{"dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "ring", "row", "chats"} {
+		t.Run(variant, func(t *testing.T) {
+			rendering(t, func(t *testing.T) {
+				prefs := newSettingsPrefs(t)
+				size := image.Pt(820, 1850)
+				if variant == "dark" || variant == "chat" || variant == "large" {
+					if err := prefs.SetTheme(preferences.ThemeDark); err != nil {
+						t.Fatal(err)
+					}
+					if err := prefs.SetLanguage("en"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if variant == "narrow" {
+					size.X = 410
+				}
+				h := newSettingsApp(t, prefs, Services{}, false, size)
+				h.show(settingsStorage)
+				u := &h.app.settings.usage
+				h.until("usage", func() bool { return u.snap != nil })
+				path := filepath.Join(dir, "usage-"+variant+".png")
+				switch variant {
+				case "loading":
+					u.snap = nil
+					u.pending = make(chan model.StorageSnapshot)
+				case "empty":
+					u.snap.Accounts[0] = model.AccountStorage{ID: u.current}
+					u.rebuild()
+				case "failure":
+					u.snap.Partial = true
+					u.snap.Accounts[0].Locked = true
+					u.snap.Accounts[1].Failed = true
+					u.scope = 1
+					u.rebuild()
+				case "unknown":
+					u.snap.Volumes[0].Capacity = 0
+					u.expanded = true
+					size.Y = 2300
+					h.size = size
+				case "large":
+					u.snap.Volumes = append(u.snap.Volumes, model.StorageVolume{Capacity: 8 << 40, Free: 3 << 40, Used: 2 << 40, Estimated: true})
+					u.scope = 1
+					u.rebuild()
+				case "chat":
+					u.breakdown(&u.chats[0])
+					u.expanded = true
+				case "selected":
+					u.marks[0].click.Click()
+					u.marks[1].click.Click()
+					h.frame(nil)
+					u.picked[model.StorageVideos] = true
+					u.picked[model.StoragePhotos] = true
+				case "ring", "row", "chats":
+					h.ready()
+					var router input.Router
+					frame := func() {
+						gtx := h.context()
+						gtx.Source = router.Source()
+						h.draw(gtx)
+						router.Frame(gtx.Ops)
+					}
+					frame()
+					if variant == "ring" {
+						b := semanticsOf(&router).node(t, h.app.catalog().T("usage.cached")).Desc.Bounds
+						pos := image.Pt(size.X/2+u.diameter/2-15, b.Max.Y)
+						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
+					} else if variant == "row" {
+						hoverLabel(t, &router, h.app.catalog().T("usage.videos"))
+					} else {
+						hoverLabel(t, &router, u.chats[0].Title)
+					}
+					frame()
+					time.Sleep(300 * time.Millisecond)
+					frame()
+					if variant == "ring" && u.hover < 0 {
+						t.Fatal("ring did not see the pointer")
+					}
+					win, err := headless.NewWindow(size.X, size.Y)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer win.Release()
+					saveInfoFrame(t, win, &h.ops, size, path)
+					return
+				}
+				h.render(path)
+			})
+		})
+	}
+}

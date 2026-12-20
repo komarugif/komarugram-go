@@ -96,7 +96,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 						m.Kind = model.MessageGIF
 					}
 					if strings.HasPrefix(f.MIME, "video/") && (m.Kind == model.MessageVideo || m.Kind == model.MessageGIF) {
-						s.showOutgoingVideo(ctx, media, f, msg.FFmpeg)
+						s.showOutgoingVideo(ctx, media, f, msg.FFmpeg, m.Kind)
 					}
 				}
 				if f.Kind == sendfiles.KindMusic {
@@ -104,7 +104,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 					// What its button shows until Telegram has it: the file's
 					// own cover may be many times larger.
 					if thumb, err := sendfiles.DocumentThumbnail(f.Cover); err == nil {
-						media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, thumb)
+						media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, thumb, m.Kind)
 						if media.LocalPreview == nil {
 							media.Preview = thumb
 						}
@@ -118,7 +118,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 				if f.Kind == sendfiles.KindPhoto || m.Kind == model.MessageGIF && f.MIME == "image/gif" {
 					if photo, err := sendfiles.PreparePhoto(f.Path, way.HighQuality); err == nil {
 						if m.Kind != model.MessageFile {
-							media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, photo.JPEG)
+							media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, photo.JPEG, m.Kind)
 						}
 						if media.LocalPreview == nil {
 							media.Preview = photo.JPEG
@@ -165,7 +165,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 const outgoingVideoPatience = 5 * time.Second
 
 // showOutgoingVideo records the shape, length and first picture of a video.
-func (s *Store) showOutgoingVideo(ctx context.Context, media *model.MessageMedia, f sendfiles.File, ffmpeg string) {
+func (s *Store) showOutgoingVideo(ctx context.Context, media *model.MessageMedia, f sendfiles.File, ffmpeg string, kind model.MessageKind) {
 	ctx, cancel := context.WithTimeout(ctx, outgoingVideoPatience)
 	defer cancel()
 	if v, err := videoAttribute(ctx, f.Path, ffmpeg); err == nil {
@@ -174,32 +174,32 @@ func (s *Store) showOutgoingVideo(ctx context.Context, media *model.MessageMedia
 	}
 	thumb, err := sendfiles.VideoDocumentThumbnail(ctx, video.ResolveFFmpeg(ffmpeg), f.Path)
 	if err == nil {
-		media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, thumb)
+		media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, thumb, kind)
 		media.Thumbnail = media.LocalPreview
 	}
 }
 
-func (s *Store) saveOutgoingPreview(ctx context.Context, mediaID string, thumb []byte) *model.MessageMedia {
+func (s *Store) saveOutgoingPreview(ctx context.Context, mediaID string, thumb []byte, kind model.MessageKind) *model.MessageMedia {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(thumb))
 	if err != nil {
 		return nil
 	}
 	id := "outbox-thumb/" + strings.TrimPrefix(mediaID, "outbox/")
-	if cache := s.Cache(); cache == nil || cache.SaveMedia(ctx, id, thumb) != nil {
+	if cache := s.Cache(); cache == nil || cache.SaveMediaKind(ctx, id, thumb, model.KindOfMessage(kind)) != nil {
 		return nil
 	}
 	return &model.MessageMedia{ID: id, MIMEType: "image/jpeg", Size: int64(len(thumb)), Width: cfg.Width, Height: cfg.Height}
 }
 
 // restoreOutgoingPreview upgrades the presentation of older queued files.
-func (s *Store) restoreOutgoingPreview(ctx context.Context, media *model.MessageMedia) {
+func (s *Store) restoreOutgoingPreview(ctx context.Context, media *model.MessageMedia, kind model.MessageKind) {
 	if media == nil || media.LocalPreview != nil || !strings.HasPrefix(media.ID, "outbox/") {
 		return
 	}
 	if media.Thumbnail != nil {
 		media.LocalPreview = media.Thumbnail
 	} else if len(media.Preview) > 0 {
-		media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, media.Preview)
+		media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, media.Preview, kind)
 	}
 }
 

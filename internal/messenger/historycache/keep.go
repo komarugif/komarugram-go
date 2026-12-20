@@ -57,7 +57,7 @@ func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip fun
 				if _, err = tx.ExecContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE chat=? AND id=?`, one, id); err != nil {
 					return nil, err
 				}
-				if _, err = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, one, id, refMessage); err != nil {
+				if _, err = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, one, id); err != nil {
 					return nil, err
 				}
 				continue

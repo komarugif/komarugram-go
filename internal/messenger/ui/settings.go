@@ -84,10 +84,13 @@ const (
 	// drawn with, and the graphics API and Vulkan device where there is a
 	// choice.
 	settingsGraphics
+	settingsData
+	settingsStorage
 )
 
 func settingsTitles(l localization.Catalog) map[settingsSection]string {
 	return map[settingsSection]string{
+		settingsData: l.T("usage.data"), settingsStorage: l.T("usage.usage"),
 		settingsMain: l.T("settings.title"), settingsAppearance: l.T("settings.appearance"),
 		settingsPrivacy: l.T("settings.privacy"), settingsPower: l.T("settings.power"),
 		settingsPremium: l.T("premium.title"), settingsIntegrations: l.T("settings.integrations"),
@@ -104,9 +107,10 @@ func settingsTitles(l localization.Catalog) map[settingsSection]string {
 
 var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsAppearance: iconPalette,
-	settingsPrivacy:    iconPrivacy,
-	settingsPower:      iconPower,
-	settingsPremium:    iconPremium,
+	settingsData:       iconDataCenter, settingsStorage: iconFolder,
+	settingsPrivacy: iconPrivacy,
+	settingsPower:   iconPower,
+	settingsPremium: iconPremium,
 	// The section holds what the app hands over to other programs.
 	settingsIntegrations: iconIntegrations,
 	settingsDevices:      iconDevices,
@@ -137,6 +141,7 @@ func motionShort(l localization.Catalog) map[powersave.Mode]string {
 
 // settingsPage shows the main settings page or one of its sections.
 type settingsPage struct {
+	usage       usageView
 	folders     *folderSettings
 	shortcuts   *shortcutSettings
 	menus       *menuSettings
@@ -384,6 +389,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		about:    newAboutView(invalidate),
 		graphics: newGraphicsView(invalidate),
 		items: map[settingsSection]*settingsItem{
+			settingsData: new(settingsItem), settingsStorage: new(settingsItem),
 			settingsAppearance:   new(settingsItem),
 			settingsPrivacy:      new(settingsItem),
 			settingsPower:        new(settingsItem),
@@ -611,6 +617,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		p.about.animate = m.AnimationsEnabled
 	}
 	p.players.invalidate = invalidate
+	p.usage.invalidate = invalidate
 	return p
 }
 
@@ -619,6 +626,7 @@ func (p *settingsPage) open() {
 	if p.cloudPrivacy != nil {
 		p.cloudPrivacy.leave()
 	}
+	p.usage.leave()
 	p.section = settingsMain
 	p.confirmingLogOut = false
 	p.list.Position = layout.Position{}
@@ -632,6 +640,10 @@ func (p *settingsPage) show(section settingsSection) {
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
+	case settingsData, settingsStorage:
+		if p.usage.snap == nil && p.usage.pending == nil {
+			p.scanUsage()
+		}
 	case settingsPrivacy:
 		if p.cloudPrivacy != nil {
 			p.cloudPrivacy.refresh()
@@ -655,6 +667,9 @@ func (p *settingsPage) show(section settingsSection) {
 
 func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language string) {
 	p.players.receive()
+	if p.section == settingsData || p.section == settingsStorage {
+		p.updateUsage(gtx)
+	}
 	// The browser of Mini Apps, shown in the privacy section, is looked for
 	// with the players; it may be unknown again when another one was picked.
 	if _, known := miniapp.KnownBrowser(); !known && !p.players.looking {
@@ -694,7 +709,9 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		}
 	}
 	if p.back.Clicked(gtx) {
-		if p.section == settingsFolders && p.folders.draft {
+		if p.section == settingsStorage {
+			p.backUsage()
+		} else if p.section == settingsFolders && p.folders.draft {
 			p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
 		} else {
 			p.open()
@@ -963,6 +980,9 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					}
 					text = l.T(key)
 				}
+				if p.section == settingsStorage || p.section == settingsData {
+					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
+				}
 				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
 			}
 			if p.section == settingsMain {
@@ -978,6 +998,8 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		})
 		var content layout.Widget
 		switch p.section {
+		case settingsData, settingsStorage:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutUsage(gtx, l) }
 		case settingsShortcuts:
 			content = func(gtx layout.Context) layout.Dimensions {
 				if p.shortcuts == nil {
@@ -1274,6 +1296,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 	}
 	subtitles := map[settingsSection]string{
 		settingsAppearance:   l.T("settings.theme") + ": " + themeText,
+		settingsData:         l.T("usage.usage"),
 		settingsPrivacy:      privacyText(securityText, p.isPrivate(), l),
 		settingsPower:        animationsText,
 		settingsPremium:      p.premiumText(l),
@@ -1376,7 +1399,11 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 				if p.notifyView.get != nil {
 					sections = append(sections, settingsNotify)
 				}
-				sections = append(sections, settingsPrivacy, settingsPower, settingsGraphics)
+				sections = append(sections, settingsPrivacy)
+				if p.usage.service != nil {
+					sections = append(sections, settingsData)
+				}
+				sections = append(sections, settingsPower, settingsGraphics)
 				if p.proxy != nil {
 					sections = append(sections, settingsProxy)
 				}

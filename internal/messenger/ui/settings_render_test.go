@@ -353,6 +353,10 @@ func settingsAccountsRender(t *testing.T) {
 	size := image.Pt(900, 1300)
 	var show settingsSection
 	switch section {
+	case "data":
+		show, size.Y = settingsData, 440
+	case "storage":
+		show, size.Y = settingsStorage, 1900
 	case "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke":
 		if section == "folder-link-card" {
 			t.Chdir("../../..")
@@ -496,6 +500,9 @@ func settingsAccountsRender(t *testing.T) {
 
 	if show != settingsMain {
 		h.show(show)
+		if show == settingsStorage || show == settingsData {
+			h.until("storage", func() bool { return p.usage.snap != nil })
+		}
 	}
 	switch section {
 	case "privacy-phone", "privacy-phone-compact", "privacy-phone-small", "privacy-exceptions":

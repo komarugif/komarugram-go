@@ -89,10 +89,11 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 		if b, e := cache.Media(ctx, m.Media.ID); e != nil {
 			return nil, 0, nil, e
 		} else if len(b) > 0 {
+			cache.NoteMedia(ctx, &m)
 			return bytes.NewReader(b), int64(len(b)), func() {}, nil
 		}
 	}
-	file, e := cache.MediaFile(ctx, m.Media.ID, m.Media.Size)
+	file, e := cache.MediaFileKind(ctx, m.Media.ID, m.Media.Size, m.CachedKind(m.Media.ID))
 	if e != nil {
 		return nil, 0, nil, e
 	}
@@ -112,6 +113,7 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 			return nil, 0, nil, e
 		}
 	}
+	cache.NoteMedia(ctx, &m)
 	ctx, cancel := context.WithCancel(ctx)
 	r := &rangeReader{file: file, download: download, ctx: ctx, cancel: cancel, store: s, message: m, location: ref, size: m.Media.Size,
 		chunks: map[int64][]byte{}, pending: map[int64]*pendingPart{}, ahead: make(chan struct{}, streamParallel)}

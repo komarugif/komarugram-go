@@ -173,7 +173,7 @@ func (m *Message) EachMedia(visit func(key string, kind MediaKind)) {
 		each(media.Motion, kind)
 	}
 	kind := KindOfMessage(m.Kind)
-	if m.StoryOf != nil {
+	if m.Story != nil || m.StoryOf != nil {
 		kind = MediaStory
 	}
 	if kind == MediaUnknown && m.Media != nil {
@@ -207,4 +207,24 @@ func (m *Message) EachMedia(visit func(key string, kind MediaKind)) {
 		}
 		blocks(m.Rich.Blocks)
 	}
+}
+
+// CachedKind classifies a rendition, including previews saved separately.
+func (m *Message) CachedKind(key string) MediaKind {
+	if k := KindOfKey(key); k != MediaUnknown {
+		return k
+	}
+	kind := MediaUnknown
+	m.EachMedia(func(id string, k MediaKind) {
+		if id == key && kind == MediaUnknown {
+			kind = k
+		}
+	})
+	if kind == MediaUnknown {
+		kind = KindOfMessage(m.Kind)
+	}
+	if kind == MediaUnknown {
+		kind = MediaOther
+	}
+	return kind
 }

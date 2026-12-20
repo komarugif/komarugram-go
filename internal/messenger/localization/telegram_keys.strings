@@ -944,3 +944,13 @@
 "news.translate_failed" = "lng_news_translate_offer_error";
 "news.translate_posts" = "lng_news_settings_translate";
 "news.translate_to" = "lng_news_settings_translate_to";
+
+"usage.photos" = "lng_media_type_photos";
+"usage.videos" = "lng_media_type_videos";
+"usage.gifs" = "lng_local_storage_animation_title";
+"usage.files" = "lng_media_type_files";
+"usage.music" = "lng_all_music";
+"usage.stickers" = "lng_local_storage_sticker_title";
+"usage.stories" = "lng_media_type_stories";
+"usage.free" = "lng_local_storage_device_free";
+"usage.total" = "lng_local_storage_device_total";

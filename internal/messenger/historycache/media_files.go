@@ -84,6 +84,7 @@ type mediaFiles struct {
 // are there, and who uses it now.
 type mediaEntry struct {
 	id, name string
+	kind     model.MediaKind
 	size     int64
 	chunks   []byte
 	present  int64
@@ -200,9 +201,10 @@ func (c *Cache) moveLargeMedia() {
 		}
 		var key string
 		var data []byte
+		var kind model.MediaKind
 		var err error
 		if !c.locked(func() {
-			err = c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
+			err = c.db.QueryRow(`SELECT key, data,kind FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data, &kind)
 		}) {
 			return
 		}
@@ -213,7 +215,7 @@ func (c *Cache) moveLargeMedia() {
 		if err != nil {
 			return
 		}
-		if err := c.saveFileMedia(key, data); err != nil {
+		if err := c.saveFileMedia(key, data, kind); err != nil {
 			return
 		}
 		c.locked(func() {
@@ -247,14 +249,14 @@ func (f *mediaFiles) load() error {
 	}
 	c := f.c
 	c.mu.Lock()
-	rows, err := c.db.Query(`SELECT name, id, size, chunks, used FROM media_files`)
+	rows, err := c.db.Query(`SELECT name, id, size, chunks, used, kind FROM media_files`)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
 	for rows.Next() {
 		e := &mediaEntry{}
-		if err = rows.Scan(&e.name, &e.id, &e.size, &e.chunks, &e.used); err != nil {
+		if err = rows.Scan(&e.name, &e.id, &e.size, &e.chunks, &e.used, &e.kind); err != nil {
 			break
 		}
 		if e.size <= 0 || len(e.chunks) != (e.count()+7)/8 || e.name != f.nameOf(e.id) {
@@ -394,6 +396,9 @@ func (f *mediaFiles) forgetLocked(e *mediaEntry, i int) {
 // release; a size other than its own starts the file over. A size of 0
 // only finds an entry that is there.
 func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
+	return f.acquireKind(id, size, model.KindOfKey(id))
+}
+func (f *mediaFiles) acquireKind(id string, size int64, kind model.MediaKind) (*mediaEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -411,6 +416,9 @@ func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
 		e = &mediaEntry{id: id, name: f.nameOf(id), size: size}
 		e.chunks = make([]byte, (e.count()+7)/8)
 		f.entries[id] = e
+	}
+	if e.kind == model.MediaUnknown && kind != model.MediaUnknown {
+		e.kind, e.dirty = kind, true
 	}
 	e.refs++
 	if now := time.Now().UnixNano(); now-e.used > int64(time.Minute) {
@@ -554,6 +562,7 @@ func (f *mediaFiles) flush() {
 		name, id   string
 		size, used int64
 		chunks     []byte
+		kind       model.MediaKind
 	}
 	f.mu.Lock()
 	if f.closed {
@@ -563,7 +572,7 @@ func (f *mediaFiles) flush() {
 	var records []record
 	for _, e := range f.entries {
 		if e.dirty {
-			records = append(records, record{e.name, e.id, e.size, e.used, append([]byte(nil), e.chunks...)})
+			records = append(records, record{e.name, e.id, e.size, e.used, append([]byte(nil), e.chunks...), e.kind})
 			e.dirty = false
 		}
 	}
@@ -592,7 +601,7 @@ func (f *mediaFiles) flush() {
 	}
 	defer tx.Rollback()
 	for _, r := range records {
-		if _, err = tx.Exec(`INSERT INTO media_files(name,id,size,chunks,used,object,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET id=excluded.id,size=excluded.size,chunks=excluded.chunks,used=excluded.used,object=excluded.object,kind=CASE WHEN media_files.kind=0 THEN excluded.kind ELSE media_files.kind END`, r.name, r.id, r.size, r.chunks, r.used, model.MediaObject(r.id), model.KindOfKey(r.id)); err != nil {
+		if _, err = tx.Exec(`INSERT INTO media_files(name,id,size,chunks,used,object,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET id=excluded.id,size=excluded.size,chunks=excluded.chunks,used=excluded.used,object=excluded.object,kind=CASE WHEN media_files.kind=0 THEN excluded.kind ELSE media_files.kind END`, r.name, r.id, r.size, r.chunks, r.used, model.MediaObject(r.id), r.kind); err != nil {
 			return
 		}
 	}
@@ -644,6 +653,9 @@ type MediaFile struct {
 // MediaFile opens the file of medium id, of size bytes, made if there is
 // none; its chunks are written as they come.
 func (c *Cache) MediaFile(ctx context.Context, id string, size int64) (*MediaFile, error) {
+	return c.MediaFileKind(ctx, id, size, model.KindOfKey(id))
+}
+func (c *Cache) MediaFileKind(ctx context.Context, id string, size int64, kind model.MediaKind) (*MediaFile, error) {
 	if size <= 0 {
 		return nil, fmt.Errorf("historycache: media of %d bytes", size)
 	}
@@ -651,7 +663,7 @@ func (c *Cache) MediaFile(ctx context.Context, id string, size int64) (*MediaFil
 	if err != nil {
 		return nil, err
 	}
-	e, err := files.acquire(id, size)
+	e, err := files.acquireKind(id, size, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -731,12 +743,12 @@ func (c *Cache) fileMedia(id string) ([]byte, error) {
 }
 
 // saveFileMedia keeps b, medium id whole, as a file.
-func (c *Cache) saveFileMedia(id string, b []byte) error {
+func (c *Cache) saveFileMedia(id string, b []byte, kind model.MediaKind) error {
 	files, err := c.files()
 	if err != nil {
 		return err
 	}
-	e, err := files.acquire(id, int64(len(b)))
+	e, err := files.acquireKind(id, int64(len(b)), kind)
 	if err != nil {
 		return err
 	}

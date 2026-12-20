@@ -4,7 +4,7 @@ Status: plan, revised 2026-12-20 against the code and the references. Phase
 0 (inventory and measurements) is done; the media store
 ([MEDIA_STORE.md](MEDIA_STORE.md)) has since built part of what phases 1
 and 3 asked for: large media in sealed files, last use counted on reads,
-the database compacted in place. No Data and Storage section exists yet.
+the database compacted in place. Data and Storage now shows local usage without offering cleanup.
 Follow the porting rules in [TECH_DEBT.md](TECH_DEBT.md) and the component
 rules in [UI_COMPONENTS.md](UI_COMPONENTS.md).
 
@@ -595,45 +595,39 @@ Done (2026-12-20, `9447a80`):
 - The backfill of old caches, in batches, before which nothing is
   evicted.
 
-Left, in this order:
+### Storage snapshots and the read-only section (phases 1–2)
 
-1. **Kinds from the writers.** `media.kind` and `media_files.kind` hold
-   only what a key tells (avatars, custom emoji). The media that no
-   message references (stickers and GIFs of the pickers, inline results,
-   wallpapers, gift patterns, sticker set thumbnails) need their kind from
-   whoever writes them: `tgstore`'s `MediaProgress` and `MediaStream` know
-   the `model.Message` they serve, and `collections.go`, `inline.go`,
-   `history.go` (inline previews), `webm_first.go` and
-   `outgoing_messages.go` write previews. A `SaveMedia` and `MediaFile`
-   that take the kind, or the message, and the index of files keeping it
-   in memory beside its entry.
-2. **Stories.** A story's medium is told by `StoryOf` only on messages
-   that carry one; stories opened from a profile or the list of stories
-   are not messages here: their writes must say so.
-3. **References of media not in history.** Search results and lookups
-   are not saved as history (the rule of `AGENTS.md`), so their media
-   have no reference; the plan wants one recorded without the message.
-   Decide whether a reference of a message not in the history is kept,
-   and how it goes when the medium is evicted.
-4. **The snapshot.** `model.StorageSnapshot` and a query in
-   `historycache`: payload by category (the table's `length(data)` and
-   the files' chunks present, which the index keeps in memory), by chat
-   (each object once in a chat, the union across chats), protected
-   bytes, Unknown, the database's size, its free pages, the size of
-   messages and the search index apart. Without reading a BLOB; measured
-   on a synthetic cache of 100,000 media rows and 10,000 chats.
-5. **Volumes.** The capacity and free space of the volume of a path:
-   `statfs` on Linux, macOS and the BSDs, `GetDiskFreeSpaceEx` on
-   Windows (`golang.org/x/sys`), unknown elsewhere (Haiku, until checked);
-   the volumes of the configuration and the cache told apart; allocated
-   size of the files where the system gives it.
-6. **The service.** A process-level storage service, wired in
-   `cmd/messenger/account_host.go`: the snapshots of all accounts, the
-   shared roots of the inventory (emoji packs, WASM modules, Mini App
-   profiles, crash reports), counted once; accounts not running read
-   without starting Telegram; locked ones with file sizes only;
-   snapshots stamped with a generation; nothing scanned in a frame.
-7. **The mock store's side,** for the demo and the renders of phase 2.
+The writers now keep the kind beside the medium, including a story
+opened from a profile. For media of messages outside contiguous history,
+source 2 in `media_refs` records a lookup or cache hit. Saving the
+message replaces it. Deleting the last stored rendition drops the lookup
+without touching references from history or kept edits.
+
+`historycache.Storage` groups renditions by object. The row sizes come
+from SQLite lengths and the file payload from present chunks, including
+the shorter last chunk. A chat counts an object once. Only objects shared
+by several chats need their membership retained in the snapshot for a
+selection's union. Messages and FTS blocks are logical sizes inside the
+database, not additional files. The scan releases the connection between
+batches, so it can observe concurrent writes. Refresh for a new snapshot.
+
+The account host hands the service active caches and paths. Inactive
+accounts use read-only SQLite connections and the saved chunk maps.
+A locked account contributes only its footprint. The configuration and
+cache trees count once, grouped by volume, with estimated sizes where
+allocation is unavailable. Neither user downloads nor temporary files
+outside the owned trees are counted.
+
+Settings → Data and Storage → Storage Usage shows the current account
+or all accounts. The bars always include the whole application. Category
+selection and chat selection are independent measurements. Opening a chat
+shows its own breakdown. The list uses initials and locally saved titles,
+never a thumbnail request. Leaving the section cancels its scan.
+
+Run `go test ./internal/messenger/historycache -run TestStorage -bench
+BenchmarkStorage -benchmem` for fixtures and the 100,000-row, 10,000-chat
+measurement. For the visual suite use `go run ./cmd/render-all -only
+'settings-(data|storage)|storage-usage'`. Its variable is `USAGE_PNG_DIR`.
 
 Not in phase 1, but found on the way: the protection switch dropping
 protected files ("Protected media" above), to mend before phase 3 relies

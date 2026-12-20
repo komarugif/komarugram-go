@@ -1610,7 +1610,7 @@ func (s *Store) ingest(ctx context.Context, raw []tg.MessageClass, live bool, st
 	c := s.history
 	c.apply.Lock()
 	defer c.apply.Unlock()
-	msgs, err := s.convert(ctx, raw, live, start)
+	msgs, err := s.convertMessages(ctx, raw, live, start)
 	if err != nil {
 		return nil, err
 	}
@@ -1656,6 +1656,18 @@ func addMediaRefs(refs map[string]fileLocation, media *model.MessageMedia, ref f
 // can be downloaded from. Messages deleted, or changed by an update newer
 // than start, are left out. The caller holds c.apply.
 func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, start uint64) ([]model.Message, error) {
+	msgs, err := s.convertMessages(ctx, raw, live, start)
+	if err == nil && len(msgs) > 0 {
+		if cache := s.Cache(); cache != nil {
+			err = cache.NoteLookups(ctx, msgs)
+		}
+	}
+	return msgs, err
+}
+
+// Ingest writes references together with the messages. Other callers only
+// remember references to objects already held locally.
+func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live bool, start uint64) ([]model.Message, error) {
 	c := s.history
 	self := s.Me().ID
 	c.mu.Lock()
@@ -1745,7 +1757,7 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 				}
 			}
 			for _, inline := range inlines {
-				if e := cache.SaveMedia(ctx, inline.ID, inline.Preview); e != nil {
+				if e := cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID)); e != nil {
 					return nil, e
 				}
 			}

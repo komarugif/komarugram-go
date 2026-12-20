@@ -415,6 +415,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.frozen = newFrozenView(store)
 	a.profile.frozen = a.frozen
 	a.settings = newSettingsPage(w.Motion, services.MiniApps, services.Security, w.Invalidate, services.Accounts, currentAccount, themeMode(global.Theme), global.Language, a.setThemeMode, a.setLanguage)
+	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
+	if a.settings.usage.service == nil {
+		a.settings.usage.service, _ = store.(model.StorageService)
+	}
 	a.proxies = newProxyView(services.Proxies, services.PingProxy, w.Invalidate)
 	a.settings.proxy = a.proxies
 	a.settings.uninstall = services.Uninstall
@@ -1108,6 +1112,9 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	if a.settings != nil {
+		a.settings.usage.leave()
+	}
 	a.news.close(a)
 	if a.wallet != nil {
 		a.wallet.dismissOverlays()
@@ -1626,6 +1633,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	if a.section.kind == sectionSettings && a.settings != nil && a.settings.section == settingsFolders && a.settings.folders != nil && a.settings.folders.draft {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
 		return
+	}
+	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings != nil {
+		a.settings.usage.leave()
 	}
 	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings.cloudPrivacy != nil {
 		a.settings.cloudPrivacy.leave()

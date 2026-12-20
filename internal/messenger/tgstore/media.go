@@ -67,6 +67,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 		return nil, errors.New("media: connection not ready")
 	}
 	retain := func(b []byte) error {
+		cache.NoteMedia(ctx, &m)
 		pinned, err := cache.LocalMediaPinned(ctx, m.Media.ID)
 		if err != nil {
 			return err
@@ -96,7 +97,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	if b := mediaFromDownload(ctx, cache, m); b != nil {
 		// The user's download of it, every chunk as it was tagged.
-		if err := cache.SaveMedia(ctx, m.Media.ID, b); err != nil {
+		if err := cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID)); err != nil {
 			return nil, err
 		}
 		return b, retain(b)
@@ -174,7 +175,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if m.Media.Size > 0 && int64(len(b)) != m.Media.Size {
 		return nil, fmt.Errorf("media size mismatch: received %d, expected %d", len(b), m.Media.Size)
 	}
-	if e = cache.SaveMedia(ctx, m.Media.ID, b); e != nil {
+	if e = cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID)); e != nil {
 		return nil, e
 	}
 	if e = retain(b); e != nil {

@@ -50,7 +50,7 @@ func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.
 		if r.Thumb != "inline" {
 			refs[thumb.ID] = r
 		} else if cache != nil {
-			if err := cache.SaveMedia(ctx, thumb.ID, thumb.Preview); err != nil {
+			if err := cache.SaveMediaKind(ctx, thumb.ID, thumb.Preview, m.CachedKind(thumb.ID)); err != nil {
 				return m, err
 			}
 		}

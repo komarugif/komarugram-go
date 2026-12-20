@@ -328,7 +328,7 @@ func TestShortSentVideoKeepsLocalPreview(t *testing.T) {
 	if err := jpeg.Encode(&jpegData, image.NewRGBA(image.Rect(0, 0, 32, 18)), nil); err != nil {
 		t.Fatal(err)
 	}
-	preview := s.saveOutgoingPreview(ctx, "outbox/130/0", jpegData.Bytes())
+	preview := s.saveOutgoingPreview(ctx, "outbox/130/0", jpegData.Bytes(), model.MessagePhoto)
 	if preview == nil {
 		t.Fatal("missing first frame")
 	}

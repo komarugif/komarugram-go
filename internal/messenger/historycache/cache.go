@@ -149,6 +149,9 @@ func (c *Cache) open() error {
 		}
 	}
 	if err == nil {
+		_, err = c.db.Exec(storageSchema)
+	}
+	if err == nil {
 		err = c.loadProtectedLocked()
 	}
 	if err == nil {
@@ -516,12 +519,12 @@ func (c *Cache) Delete(ctx context.Context, chat int64, ids []int) error {
 			}
 			_, e = tx.ExecContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE id=? AND chat > -1000000000000`, id)
 			if e == nil {
-				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE message=? AND chat > -1000000000000 AND source=?`, id, refMessage)
+				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE message=? AND chat > -1000000000000 AND source IN (0,2)`, id)
 			}
 		} else {
 			_, e = tx.ExecContext(ctx, `INSERT INTO messages(chat,id,deleted) VALUES(?,?,1) ON CONFLICT(chat,id) DO UPDATE SET payload=NULL,deleted=1`, chat, id)
 			if e == nil {
-				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, chat, id, refMessage)
+				_, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, chat, id)
 			}
 		}
 		if e != nil {
@@ -674,8 +677,12 @@ func (c *Cache) Media(ctx context.Context, key string) ([]byte, error) {
 const mediaBudget = 64 << 20
 
 func (c *Cache) SaveMedia(ctx context.Context, key string, b []byte) error {
+	return c.SaveMediaKind(ctx, key, b, model.KindOfKey(key))
+}
+
+func (c *Cache) SaveMediaKind(ctx context.Context, key string, b []byte, kind model.MediaKind) error {
 	if len(b) > smallMedia {
-		return c.saveFileMedia(key, b)
+		return c.saveFileMedia(key, b, kind)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -691,7 +698,7 @@ func (c *Cache) SaveMedia(ctx context.Context, key string, b []byte) error {
 	if e := c.db.QueryRowContext(ctx, `SELECT length(data) FROM media WHERE key=?`, key).Scan(&replaced); e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return e
 	}
-	if _, e := c.db.ExecContext(ctx, `INSERT INTO media(key,data,used,object,kind) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,used=excluded.used,object=excluded.object,kind=CASE WHEN media.kind=0 THEN excluded.kind ELSE media.kind END`, key, b, time.Now().UnixNano(), model.MediaObject(key), model.KindOfKey(key)); e != nil {
+	if _, e := c.db.ExecContext(ctx, `INSERT INTO media(key,data,used,object,kind) VALUES(?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data,used=excluded.used,object=excluded.object,kind=CASE WHEN media.kind=0 THEN excluded.kind ELSE media.kind END`, key, b, time.Now().UnixNano(), model.MediaObject(key), kind); e != nil {
 		return e
 	}
 	c.mediaBytes += int64(len(b)) - replaced
@@ -888,7 +895,7 @@ func (c *Cache) Reconcile(ctx context.Context, chat int64, low, high int, keep [
 		return nil, nil, e
 	}
 	for _, id := range ids {
-		if _, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, chat, id, refMessage); e != nil {
+		if _, e = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, chat, id); e != nil {
 			return nil, nil, e
 		}
 	}

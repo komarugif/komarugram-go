@@ -83,7 +83,7 @@ func objectsOf(m *model.Message) map[string]model.MediaKind {
 // own references replace those it had; an edit's are added.
 func refMessageTx(ctx context.Context, tx *sql.Tx, m *model.Message, source int, protected bool) error {
 	if source == refMessage {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source=?`, m.Key.ChatID, m.Key.MessageID, source); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, m.Key.ChatID, m.Key.MessageID); err != nil {
 			return err
 		}
 	}
@@ -301,4 +301,64 @@ func (c *Cache) refsReadyLocked() error {
 		c.filesSlackReset.Store(true)
 	}
 	return nil
+}
+
+// Source 2 belongs only to a lookup. History replaces it, and eviction
+// forgets it once neither the table nor a file holds the object.
+const forgetLookup = `
+ DELETE FROM media_refs WHERE source=2 AND object=old.object
+ AND NOT EXISTS(SELECT 1 FROM media WHERE object=old.object)
+ AND NOT EXISTS(SELECT 1 FROM media_files WHERE object=old.object);
+ END;`
+const storageSchema = `
+ CREATE INDEX IF NOT EXISTS media_object ON media(object);
+ CREATE INDEX IF NOT EXISTS files_object ON media_files(object);
+ CREATE TRIGGER IF NOT EXISTS forget_media AFTER DELETE ON media BEGIN` + forgetLookup + `
+ CREATE TRIGGER IF NOT EXISTS forget_file AFTER DELETE ON media_files BEGIN` + forgetLookup
+
+// NoteMedia also runs on a hit in another chat. Never put search results
+// into the contiguous message history.
+func (c *Cache) NoteMedia(ctx context.Context, m *model.Message) {
+	if m.Key.ChatID == 0 || m.Key.MessageID == 0 || m.Media == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	_, _ = c.db.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
+ SELECT ?,?,?,2,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=? AND id=?)`,
+		model.MediaObject(m.Media.ID), m.Key.ChatID, m.Key.MessageID, m.CachedKind(m.Media.ID), m.Key.ChatID, m.Key.MessageID)
+}
+
+// NoteLookups attaches cached media, including inline previews and hits
+// from other chats, without retaining an index of every search result.
+func (c *Cache) NoteLookups(ctx context.Context, msgs []model.Message) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return errClosed
+	}
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i := range msgs {
+		m := &msgs[i]
+		if m.Key.ChatID == 0 || m.Key.MessageID == 0 {
+			continue
+		}
+		for object, kind := range objectsOf(m) {
+			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
+ SELECT ?1,?2,?3,2,?4 WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=?2 AND id=?3)
+ AND (EXISTS(SELECT 1 FROM media WHERE object=?1) OR EXISTS(SELECT 1 FROM media_files WHERE object=?1))`,
+				object, m.Key.ChatID, m.Key.MessageID, kind)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
 }
