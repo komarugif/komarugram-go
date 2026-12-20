@@ -11,4 +11,12 @@ import (
 
 // The browsers the tests start leave their temporary files in a directory
 // removed after the run.
-func TestMain(m *testing.M) { os.Exit(testenv.RunInTempDir(m)) }
+func TestMain(m *testing.M) {
+	if runWithAppKit != nil {
+		runWithAppKit(m)
+		return
+	}
+	os.Exit(testenv.RunInTempDir(m))
+}
+
+var runWithAppKit func(*testing.M)

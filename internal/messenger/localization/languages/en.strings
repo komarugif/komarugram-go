@@ -159,7 +159,7 @@
 "bot.start" = "Start";
 
 "browserchoice.auto" = "Choose automatically";
-"browserchoice.hint" = "The best browser found runs Mini Apps: WebView2, then a Chromium-based one, then Firefox.";
+"browserchoice.hint" = "Automatic selection prefers WebKit on macOS or WebView2 on Windows, followed by Chromium and Firefox.";
 "browserchoice.none" = "No browser to run Mini Apps in was found: point at one above.";
 "browserchoice.title" = "The browser of Mini Apps";
 

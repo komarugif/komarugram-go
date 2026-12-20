@@ -168,7 +168,7 @@
 "bot.start" = "Запустить";
 
 "browserchoice.auto" = "Выбирать автоматически";
-"browserchoice.hint" = "Mini Apps открываются в лучшем из найденных браузеров: WebView2, затем Chromium, затем Firefox.";
+"browserchoice.hint" = "Для Mini Apps автоматически выбирается WebKit на macOS или WebView2 на Windows. Если они недоступны, используется Chromium или Firefox.";
 "browserchoice.none" = "Браузер для Mini Apps не найден — укажите его выше.";
 "browserchoice.title" = "Браузер Mini Apps";
 

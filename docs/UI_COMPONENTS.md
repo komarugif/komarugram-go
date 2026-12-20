@@ -947,6 +947,17 @@ size-stability fixes remain in place.
   translucent caption, and the border covers it. A maximized window has no
   line and no border. `TestOwnFrameIsDrawn`
   draws the frame, and saves both themes with `FRAME_PNG_DIR`.
+- **WebKit on macOS** (`pkg/miniapp/webkit_darwin.go` and `.m`): the news
+  panel places a WKWebView inside the NSView from Gio's AppKitViewEvent.
+  The panel has its own data store and no Telegram transport. On macOS 14
+  and later, the messenger and kitchen also offer WebKit for Mini Apps
+  and trusted sites in separate windows. WebKit manages named stores
+  identified by the profile directory, or a fresh nonpersistent store for
+  each ephemeral launch. Earlier systems use a nonpersistent news panel
+  and keep external browsers for Mini Apps. Commands run asynchronously
+  on AppKit's main queue. A frame must never wait for the queue.
+  Run `KOMARUGRAM_TEST_WEBKIT=1 go test -count=1 ./pkg/miniapp` on macOS
+  to open test windows with a local site and the bundled Telegram SDK.
 - **Mini Apps** (`webapp.go`, `internal/messenger/miniapps`): the window's
   `webApps` owns a `miniapps.Runner`, which asks the store for the link, opens
   it with `pkg/miniapp` and answers the app's events on its own goroutines;

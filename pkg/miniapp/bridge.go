@@ -1,20 +1,10 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-// Package miniapp runs a Telegram Mini App in the user's own browser and
-// speaks to it over the browser's automation protocol: the Chrome DevTools
-// Protocol of a Chromium-based browser, or WebDriver BiDi of Firefox.
-//
-// Official clients embed a webview and inject an object into it. There is no
-// webview here and no intention of shipping one, but the interface a Mini App
-// expects is small enough to provide from the outside: the page reaches the
-// client through TelegramWebviewProxy.postEvent, the client reaches the page
-// through Telegram.WebView.receiveEvent, and the launch parameters arrive in
-// the URL fragment. Both protocols can do all three — a script that runs
-// before the page's own with a way to call the client for the first, an
-// evaluation for the second, a navigation for the third.
-//
-// The browser runs as a separate process with its own profile, so a Mini App
-// never sees the user's cookies and cannot touch this process's memory.
+// Package miniapp drives Telegram Mini Apps through Chromium, Firefox,
+// Edge WebView2 or Apple WebKit. A script installed at document start
+// provides TelegramWebviewProxy.postEvent. The client sends events back
+// through Telegram.WebView.receiveEvent and launch parameters in the URL
+// fragment. App profiles are isolated from the user's browser.
 package miniapp
 
 import (
@@ -228,6 +218,9 @@ type Bridge struct {
 	// life told by the connection ending, and it is closed by the
 	// protocol, not by a signal to a process that is already dead.
 	handsOff bool
+	// AppKit runs on the thread that may be waiting for this Gio window.
+	// Its close is queued by proto.close, with no child process to wait on.
+	mainThread bool
 	// endTree drops the job that holds the browser's process tree.
 	endTree func()
 
@@ -354,6 +347,13 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		}
 	}
 
+	if chosen.engine == engineWebKit {
+		bridge, err := launchWebKit(ctx, url, dir, ephemeral, page, transport)
+		if err != nil {
+			discard()
+		}
+		return bridge, err
+	}
 	if chosen.engine == engineWebView2 {
 		bridge, err := launchWebView2(ctx, chosen, url, dir, ephemeral, page, transport, 0)
 		if err != nil {
@@ -590,7 +590,9 @@ func (b *Bridge) Close() {
 	b.closed = true
 	b.mu.Unlock()
 
-	b.stopBrowser()
+	if !b.mainThread {
+		b.stopBrowser()
+	}
 	b.cancel()
 	if b.proto != nil {
 		b.proto.close()
