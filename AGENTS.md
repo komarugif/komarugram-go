@@ -17,6 +17,7 @@ Russian; code, comments and docs are in English.
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
+| `cmd/test-full` | The run before a push: fetches the decoders' modules and, where the system has none, FFmpeg, then runs every test without `-short` and tells what failed as `cmd/test-failures` ("Tests") |
 | `cmd/haiku-build` | Builds the messenger on Haiku itself, patching the modules that need it (`docs/BUILD_HAIKU.md`) |
 | `cmd/msix-build` | Builds the Windows client as an MSIX package and signs it, by default with a self-signed certificate it keeps (`docs/BUILD_MSIX.md`) |
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; `docs/TESTING_LIVE.md`) |
@@ -64,9 +65,10 @@ Russian; code, comments and docs are in English.
 ```sh
 go build -o /dev/null ./cmd/messenger          # never leave binaries in the tree
 go vet ./internal/... ./cmd/... ./pkg/...
-# every run of tests goes through cmd/test-failures ("Tests"):
-# -short between commits, without it before a push
+# every run of tests goes through cmd/test-failures ("Tests"), -short
+# between commits; the whole set before a push is cmd/test-full
 go test -json -short ./internal/... ./cmd/... ./pkg/... | go run ./cmd/test-failures
+go run ./cmd/test-full                          # before a push: every test, what they need fetched
 gofmt -l internal cmd pkg
 go vet gioui.org/app                           # the Gio fork, by its import path
 go run ./cmd/messenger -demo                   # no account needed
@@ -134,6 +136,8 @@ When a change reaches much of the UI at once (a shared component such as
 the history's layout), run `cmd/render-all`, look over the PNGs of the
 places it touches, and remind the maintainer to look them over too.
 
+`cmd/test-full` makes all of these ready by itself; the variables are for
+a run of `go test` of its own, or for a build of one's own.
 `pkg/h264`'s test needs `KOMARUGRAM_AVCDEC` set to the absolute path of an
 `avcdec.wasm` ([libavcodec-wasm](https://github.com/komarugif/libavcodec-wasm)),
 `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
@@ -154,10 +158,14 @@ maintainer runs the whole set, on a machine faster than an agent's.
   `cmd/test-failures`, as every run below), and the tests and the
   renders of the place changed, by name (`-run`, `SETTINGS_SECTION=…`).
   Not the whole set.
-- **Before a push or a pull request:** the whole set: `go test` without
-  `-short`, `go run ./cmd/render-all` and a look at the renders of the
-  places touched, and the integration tests by their variables. Where
-  memory is short, with the settings of `docs/BUILD_LOW_MEMORY.md`.
+- **Before a push or a pull request:** the whole set: `go run
+  ./cmd/test-full`, which fetches what the integration tests need (the
+  modules of the decoders and the wallet, and FFmpeg with ffprobe where
+  the system has none) and runs every test without `-short`, then
+  `go run ./cmd/render-all` and a look at the renders of the places
+  touched. Nothing is to be set up by hand: what it could not make
+  ready it lists first. Where memory is short, with the settings of
+  `docs/BUILD_LOW_MEMORY.md`.
 - **`-short` skips what is dear.** A test that draws frames, starts a
   program of the system (a browser, FFmpeg, a player) or waits on the
   clock skips itself when `testing.Short()`, in its harness's constructor
@@ -171,8 +179,9 @@ maintainer runs the whole set, on a machine faster than an agent's.
   why under the test it was running, not under `--- FAIL`: `tail`, `head`
   and a `grep` of the text lose it, and the run must then be made again,
   often without failing again. Every run of tests goes through
-  `cmd/test-failures`, whatever its flags and packages, the whole set
-  and one package alike:
+  `cmd/test-failures` (or `cmd/test-full`, which reads them the same
+  way), whatever its flags and packages, the whole set and one package
+  alike:
   `go test -json [flags] [packages] | go run ./cmd/test-failures`
   (in a POSIX shell and in PowerShell alike). It prints each failed test
   with all it printed, the output of the tests a dying package was

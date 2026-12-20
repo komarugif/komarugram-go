@@ -173,9 +173,8 @@ mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 unset KOMARUGRAM_FONT_EMOJI
-xvfb-run -a -s '-screen 0 1280x900x24' \
-  go test -json -mod=readonly -p 2 -count=1 -timeout=20m ./... |
-  go run -mod=readonly ./cmd/test-failures
+GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
+  go run ./cmd/test-full -timeout=20m ./...
 GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
   go run ./cmd/render-all /workspace/komarugram-renders
 ```
