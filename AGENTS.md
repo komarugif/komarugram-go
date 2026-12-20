@@ -120,8 +120,10 @@ places it touches, and remind the maintainer to look them over too.
 
 `pkg/h264`'s test needs `KOMARUGRAM_AVCDEC` set to the absolute path of an
 `avcdec.wasm` ([libavcodec-wasm](https://github.com/komarugif/libavcodec-wasm)),
-and `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
-`aacdec.wasm` ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)): these
+`pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
+`aacdec.wasm` ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)), and
+`pkg/langid`'s `KOMARUGRAM_LANGID`, of a `langid.wasm`
+([fasttext-wasm](https://github.com/komarugif/fasttext-wasm)): these
 modules are not in this repository, and the client fetches them
 (`internal/messenger/wasmmodule`; the client also takes them as `.wasm.zst`,
 the tests as they are).

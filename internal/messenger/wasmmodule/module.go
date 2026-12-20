@@ -3,7 +3,8 @@
 // Package wasmmodule fetches the WebAssembly modules the client does not
 // carry in its binary: the decoders whose license asks for their sources beside
 // them, or leaves them for a distribution to leave out — FFmpeg's H.264
-// decoder (LGPL), fdk-aac (patents), and the Gram Wallet engine. Each lives
+// decoder (LGPL), fdk-aac (patents), the Gram Wallet engine, and fastText's
+// language identification (its model under CC BY-SA). Each lives
 // with its sources in its own repository and is fetched on first use from the
 // commit this version was tested with, checked against its SHA-256 and
 // kept in the cache directory as it came. A variable of the environment
@@ -210,6 +211,18 @@ var AACDec = Module{
 	Env:    "KOMARUGRAM_AACDEC",
 	URL:    "https://raw.githubusercontent.com/komarugif/fdk-aac-wasm/1a5f63b8a2782161bd9b4c2fcb6bb2a600463415/aacdec.wasm.zst",
 	SHA256: "508c2f14030fa74206d74ab6927f36b9edf3194d2b00c264c049885bbb9d9ffe",
+}
+
+// LangID is fastText's language identification with its model lid.176.ftz
+// inside, from fasttext-wasm, which tells the language of a post or a
+// message (pkg/langid). The model is under CC BY-SA, and the module is
+// fetched, not carried; KOMARUGRAM_LANGID names another build, or another
+// detector with its exports.
+var LangID = Module{
+	Name:   "langid",
+	Env:    "KOMARUGRAM_LANGID",
+	URL:    "https://raw.githubusercontent.com/komarugif/fasttext-wasm/41d9833b960135a2853b599bb3160f4e3937544a/langid.wasm.zst",
+	SHA256: "d1fae5ff89e7edf9a41bb380a424a0a64e80d8a24b26c658af012ce5bc50bcbd",
 }
 
 // GramWallet is Telegram's wallet engine behind the gram-wallet-wasm bridge.
