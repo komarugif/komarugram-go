@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"image"
+	"strings"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -64,10 +65,14 @@ func (post *newsPost) actions(a *App, ratable bool) []newsAction {
 	// the rail is short.
 	if post.translatable(a) {
 		title := l.T("menu.translate")
-		if post.translationShown(l.Language()) {
+		if post.translationShown() {
 			title = l.T("news.show_original")
 		}
 		actions = append(actions, newsAction{&post.translate, iconTranslate, title, -1})
+	}
+	if lang := post.dontTranslateLanguage(a); lang != "" {
+		title := strings.ReplaceAll(l.T("translate.dont"), "{name}", languageInText(l, lang))
+		actions = append(actions, newsAction{&post.dontTranslate, iconFrozenTerms, title, -1})
 	}
 	return actions
 }

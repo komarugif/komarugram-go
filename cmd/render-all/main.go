@@ -58,6 +58,7 @@ func renders() []render {
 		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
 		render{"news-settings", "TestRenderNewsSettings", []string{"NEWS_SETTINGS_PNG_DIR={out}"}},
 		render{"news-translate", "TestRenderNewsTranslate", []string{"NEWS_TRANSLATE_PNG={out}/news-translate.png"}},
+		render{"translation", "TestRenderTranslation", []string{"TRANSLATE_PNG_DIR={out}"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},

@@ -511,6 +511,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.setKeep = func(k preferences.Keep) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Keep = k })
 	}
+	a.settings.translation = &translationSettings{
+		get: func() preferences.Translation { return a.preferences.Global().Translation },
+		set: a.preferences.SetTranslation,
+		premium: func() bool {
+			ps, ok := a.store.(model.PremiumSource)
+			return ok && ps.Premium().Active
+		},
+		toast: &a.settings.toast,
+	}
 	a.settings.notifyView.get = func() preferences.Notify { return a.preferences.Global().Notify }
 	a.settings.notifyView.set = func(n preferences.Notify) {
 		if err := services.Preferences.SetNotify(n); err != nil {
@@ -942,6 +951,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
+	p.prefs, p.account = a.preferences, a.accountID
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -2125,6 +2135,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
+	a.settings.translation.layoutDialog(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
 	a.sessionEnded.Layout(overlayGtx, a.catalog())
 	a.connectionFailed.Layout(overlayGtx, a.catalog())

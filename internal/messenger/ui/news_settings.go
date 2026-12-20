@@ -112,6 +112,7 @@ func (p *newsPage) openSettings(a *App) {
 		}
 	})
 	p.openSources(a)
+	p.openTranslation(a)
 	p.settings.Open()
 }
 
@@ -288,21 +289,29 @@ func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
 	if p.sources.dirty && (!p.settings.Shown() || p.settings.closing) {
 		p.saveSources(a)
 	}
+	if p.translateDraft.dirty && (!p.settings.Shown() || p.settings.closing) {
+		p.saveTranslation(a)
+	}
 	if !p.settings.Shown() {
 		p.hidden.layout(gtx, a)
 		return
 	}
-	// The hidden channels over the settings take the keys and clicks
-	// first.
+	// The hidden channels and the language picker over the settings take
+	// the keys and clicks first.
 	settingsGtx := gtx
-	if p.hidden.modal.Shown() {
+	switch {
+	case p.hidden.modal.Shown():
 		p.hidden.modal.Update(gtx, false)
 		settingsGtx = gtx.Disabled()
-	} else {
+	case p.translateDraft.picker.Shown():
+		p.translateDraft.picker.modal.Update(gtx, false)
+		settingsGtx = gtx.Disabled()
+	default:
 		if p.settingsClose.Clicked(gtx) {
 			p.settings.Close()
 		}
 		p.updateSources(gtx, a)
+		p.updateTranslation(gtx, a)
 	}
 	l := a.catalog()
 	p.settings.Layout(settingsGtx, false, func(gtx layout.Context) layout.Dimensions {
@@ -323,6 +332,21 @@ func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
 					})
 				}),
 			}
+			// For You comes before the Added tab's sources, as the tabs
+			// stand: its translation, and the channels Not interested hid
+			// from it.
+			forYou := p.translationRows(a)
+			if s.switches != nil && s.hidden > 0 {
+				if len(forYou) == 0 {
+					forYou = append(forYou, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, l.T("news.for_you"), token.TypestyleTitleSmall, sc.Primary.Color, 1)
+					}))
+				}
+				forYou = append(forYou, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return p.hiddenRow(gtx, a)
+				}))
+			}
+			children = append(children, forYou...)
 			if s.switches != nil {
 				children = append(children,
 					vspace(16),
@@ -344,13 +368,6 @@ func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
 						vspace(8),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.folderChips(gtx, a) }))
 				}
-				if s.hidden > 0 {
-					children = append(children,
-						vspace(12),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return p.hiddenRow(gtx, a)
-						}))
-				}
 			}
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -361,6 +378,7 @@ func (p *newsPage) layoutSettings(gtx layout.Context, a *App) {
 		}, defaultCardPadding)
 	})
 	p.hidden.layout(gtx, a)
+	p.layoutTranslatePicker(gtx, a)
 }
 
 // folderChips are All channels and the folders offered as Added's

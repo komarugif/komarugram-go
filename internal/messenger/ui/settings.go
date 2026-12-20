@@ -210,6 +210,9 @@ type settingsPage struct {
 	keepOpts *toggle.Toggle[string]
 	// notifyView changes notifications; hidden without its functions.
 	notifyView *notifySettings
+	// translation is the chats' translation; hidden without its
+	// functions.
+	translation *translationSettings
 	// filtersView edits the message filters; hidden without its functions.
 	filtersView *filterSettings
 	// lookView changes how messages and avatars are drawn.
@@ -1519,6 +1522,11 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 				return p.language.Layout(gtx, radio.LeadingKind, languageNames())
 			})
 		}),
+	}
+	if p.translation.available() {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.cardHeight("choice-translation").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.translation.Layout(gtx, l) }, defaultCardPadding)
+		}))
 	}
 	if p.composerBlur != nil {
 		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutOverlays(gtx, l) }))

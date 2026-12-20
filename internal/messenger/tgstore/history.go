@@ -105,6 +105,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
+	// AutoTranslation: a channel whose owner turned autotranslation on,
+	// translated without Premium.
+	AutoTranslation bool `json:",omitempty"`
 	// A news-only participant has both Left and InNews set.
 	InNews bool `json:",omitempty"`
 	Left   bool `json:",omitempty"`

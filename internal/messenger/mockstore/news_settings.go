@@ -38,6 +38,7 @@ func (s *Store) NewsSettings() (model.NewsSettings, bool) {
 	defer s.mu.Unlock()
 	settings := s.newsSettings
 	settings.Folders = slices.Clone(settings.Folders)
+	settings.DoNotTranslate = slices.Clone(settings.DoNotTranslate)
 	return settings, true
 }
 
@@ -59,6 +60,19 @@ func (s *Store) SetNewsSources(ctx context.Context, excludeArchive bool, folders
 	s.mu.Lock()
 	s.newsSettings.ExcludeArchive = excludeArchive
 	s.newsSettings.Folders = slices.Clone(folders)
+	s.mu.Unlock()
+	settings, _ := s.NewsSettings()
+	return settings, nil
+}
+
+// SetNewsTranslation keeps For You's translation, as Telegram would.
+func (s *Store) SetNewsTranslation(ctx context.Context, to string, skip []string) (model.NewsSettings, error) {
+	if err := ctx.Err(); err != nil {
+		return model.NewsSettings{}, err
+	}
+	s.mu.Lock()
+	s.newsSettings.TranslateTo = to
+	s.newsSettings.DoNotTranslate = slices.Clone(skip)
 	s.mu.Unlock()
 	settings, _ := s.NewsSettings()
 	return settings, nil

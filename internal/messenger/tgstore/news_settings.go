@@ -126,6 +126,28 @@ func (s *Store) SetNewsSources(ctx context.Context, excludeArchive bool, folders
 	return s.applyNewsSettings(settings), nil
 }
 
+// SetNewsTranslation saves For You's translation with
+// feed.setForYouSettings: the target, empty to turn it off, and the
+// languages never translated, as Telegram Desktop's ForYouRequest sends
+// them, the target left out when it is off.
+func (s *Store) SetNewsTranslation(ctx context.Context, to string, skip []string) (model.NewsSettings, error) {
+	ctx, api, done, err := s.folderLinkSession(ctx)
+	if err != nil {
+		return model.NewsSettings{}, err
+	}
+	defer done()
+	req := &tg.FeedSetForYouSettingsRequest{}
+	if to != "" {
+		req.SetTranslateToLang(to)
+	}
+	req.SetDoNotTranslateLangs(append([]string{}, skip...))
+	settings, err := api.FeedSetForYouSettings(ctx, req)
+	if err != nil {
+		return model.NewsSettings{}, err
+	}
+	return s.applyNewsSettings(settings), nil
+}
+
 // newsHiddenPage is how many hidden channels a page asks for, as
 // Telegram for Android's list does.
 const newsHiddenPage = 50

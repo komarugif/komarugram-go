@@ -27,6 +27,23 @@ type BlockedSource interface {
 	Blocked(peer int64) bool
 }
 
+// ChatTranslator translates a chat as a whole, as the official clients'
+// translation bar does (docs/TRANSLATION.md).
+type ChatTranslator interface {
+	// TranslateMessages translates messages of chat by their ids, with
+	// messages.translateText: a text for each id, in their order; an
+	// empty one Telegram did not translate.
+	TranslateMessages(ctx context.Context, chat int64, ids []MessageID, to string) ([]TranslatedText, error)
+	// ChatAutoTranslated tells a channel whose owner turned
+	// autotranslation on: translated without Premium, and at once.
+	ChatAutoTranslated(chat int64) bool
+	// ChatTranslationHidden tells whether the user hid the chat's
+	// translation bar (translations_disabled), which Telegram keeps.
+	ChatTranslationHidden(ctx context.Context, chat int64) (bool, error)
+	// SetChatTranslationHidden hides the bar, or shows it again.
+	SetChatTranslationHidden(ctx context.Context, chat int64, hidden bool) error
+}
+
 // Translator translates messages, as Telegram Desktop's translate box does.
 type Translator interface {
 	// Translate translates message id of chat, or text when id is 0, to

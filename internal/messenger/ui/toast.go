@@ -26,6 +26,9 @@ var (
 	toastColor     = token.NewMatColorFromHexRGBA(0x3c3c40eb)
 	toastDarkColor = token.NewMatColorFromHexRGBA(0x5a5a60f2)
 	toastTextColor = token.NewMatColorFromHexRGB(0xf2f2f4)
+	// toastActionColor is a toast's button, light on its grey plate as
+	// Telegram Desktop's historyPremiumViewSet.
+	toastActionColor = token.NewMatColorFromHexRGB(0x8ccbff)
 )
 
 // toastMinOpacity is the least opaque a blurring toast is, whatever the
@@ -44,15 +47,39 @@ type toast struct {
 	// bd is what the toast blurs behind it, nil for an opaque plate; its
 	// owner sets it before each layout.
 	bd *blurBackdrop
+	// action is the text of the toast's button, "" for none; button is
+	// the button.
+	action string
+	button surface
 }
 
 // Show shows text, replacing what the toast showed.
 func (t *toast) Show(text string) {
-	t.text, t.start = text, time.Time{}
+	t.text, t.action, t.start = text, "", time.Time{}
 }
 
+// ShowAction shows text with a button at its end, as Telegram Desktop's
+// toasts with Undo or Settings: ActionClicked tells the press. Such a
+// toast takes the clicks over its plate.
+func (t *toast) ShowAction(text, action string) {
+	t.text, t.action, t.start = text, action, time.Time{}
+}
+
+// ActionClicked reports a press of the toast's button, which takes the
+// toast away.
+func (t *toast) ActionClicked(gtx layout.Context) bool {
+	if t.text == "" || t.action == "" || !t.button.Clicked(gtx) {
+		return false
+	}
+	t.text, t.action = "", ""
+	return true
+}
+
+// ShowsAction reports whether the toast shows a button.
+func (t *toast) ShowsAction() bool { return t.text != "" && t.action != "" }
+
 // Hide takes the toast away at once.
-func (t *toast) Hide() { t.text = "" }
+func (t *toast) Hide() { t.text, t.action = "", "" }
 
 // Text is what the toast shows, "" when nothing.
 func (t *toast) Text() string { return t.text }
@@ -98,7 +125,17 @@ func (t *toast) layout(gtx layout.Context, area, below image.Rectangle) {
 	gtx.Constraints = layout.Constraints{Max: image.Pt(max(0, min(area.Dx()-2*margin, gtx.Dp(420))), max(0, area.Dy()-2*margin))}
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 8, Bottom: 8, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return centeredLabel(gtx, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
+		if t.action == "" {
+			return centeredLabel(gtx, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, t.text, token.TypestyleBodyMedium, toastTextColor, 4)
+			}),
+			layout.Rigid(layout.Spacer{Width: 8}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return textButtonColor(gtx, &t.button, t.action, toastActionColor)
+			}))
 	})
 	call := macro.Stop()
 	at := image.Pt(area.Min.X+(area.Dx()-dims.Size.X)/2, area.Max.Y-margin-dims.Size.Y)

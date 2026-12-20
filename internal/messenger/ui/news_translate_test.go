@@ -28,12 +28,12 @@ func TestNewsTranslatePost(t *testing.T) {
 	if !post.translation.loading || post.translationNote(l) != l.T("news.translating") {
 		t.Fatal("the post does not say it is being translated")
 	}
-	waitFor(t, "the translation", h.frame, func() bool { return post.translationShown(l.Language()) })
+	waitFor(t, "the translation", h.frame, func() bool { return post.translationShown() })
 	for _, m := range post.messages {
 		if m.Text == "" {
 			continue
 		}
-		r, ok := post.translated(m.Key.MessageID, l.Language())
+		r, ok := post.translated(m.Key.MessageID)
 		if !ok || !strings.HasPrefix(r.message.Text, "["+string(l.Language())+"] ") {
 			t.Fatalf("message %d shows no translation", m.Key.MessageID)
 		}
@@ -41,15 +41,15 @@ func TestNewsTranslatePost(t *testing.T) {
 			t.Fatal("a translated article kept its blocks")
 		}
 	}
-	if post.translationNote(l) != l.T("translate.to") {
-		t.Fatal("the translated post does not say so")
+	if note := post.translationNote(l); note != l.T("news.translated") && !strings.HasPrefix(note, strings.Split(l.T("news.translated_from"), "{")[0]) {
+		t.Fatalf("the translated post says %q", note)
 	}
 	p.toggleTranslation(h.app, post)
-	if post.translationShown(l.Language()) || post.translationNote(l) != "" {
+	if post.translationShown() || post.translationNote(l) != "" {
 		t.Fatal("Show Original kept the translation")
 	}
 	p.toggleTranslation(h.app, post)
-	if !post.translationShown(l.Language()) || post.translation.loading {
+	if !post.translationShown() || post.translation.loading {
 		t.Fatal("the kept translation was asked for again")
 	}
 	h.frame()
@@ -81,7 +81,7 @@ func TestRenderNewsTranslate(t *testing.T) {
 		t.Fatal("no post with text in the feed")
 	}
 	p.toggleTranslation(h.app, post)
-	waitFor(t, "the translation", h.frame, func() bool { return post.translationShown(l.Language()) })
+	waitFor(t, "the translation", h.frame, func() bool { return post.translationShown() })
 	for range 30 {
 		h.frame()
 	}

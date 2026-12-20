@@ -208,4 +208,8 @@ type NewsSettingsSource interface {
 	HiddenNewsChannels(ctx context.Context, query, offset string, limit int) (NewsHiddenChannels, error)
 	// SetNewsChannelHidden hides a channel from For You or brings it back.
 	SetNewsChannelHidden(ctx context.Context, channel int64, hidden bool) error
+	// SetNewsTranslation saves For You's translation: the target
+	// language, empty to turn it off, and the languages it never
+	// translates.
+	SetNewsTranslation(ctx context.Context, to string, skip []string) (NewsSettings, error)
 }
