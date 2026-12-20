@@ -16,6 +16,7 @@ Russian; code, comments and docs are in English.
 |---|---|
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
+| `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/haiku-build` | Builds the messenger on Haiku itself, patching the modules that need it (`docs/BUILD_HAIKU.md`) |
 | `cmd/msix-build` | Builds the Windows client as an MSIX package and signs it, by default with a self-signed certificate it keeps (`docs/BUILD_MSIX.md`) |
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; "Testing the app live") |
@@ -91,7 +92,7 @@ otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `STICKER_SET_PNG_DIR`, `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with
 `VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`, `VIEWER_HOVER`, `VIEWER_SPEED`), `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`,
 `SERVICE_PNG`, `INLINE_PNG_DIR` (inline bot results), `GIFT_PNG_DIR` (gifts, locations and contacts in the history), `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
-`SAVED_EMPTY_PNG`, `SHARED_PNG`, `REGISTRATION_OFFER_PNG`, `STORAGE_PNG_DIR`, `USAGE_PNG_DIR` (Data and Storage → Storage Usage: themes, widths, a chat, selection, the states, the pointer over the ring, a legend row and a chat), `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`,
+`SAVED_EMPTY_PNG`, `SHARED_PNG`, `REGISTRATION_OFFER_PNG`, `STORAGE_PNG_DIR`, `USAGE_PNG_DIR` (Data and Storage → Storage Usage: themes, widths, a chat, selection, the states, the Mini App profiles, the pointer over the ring, a legend row and a chat), `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`,
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
 `FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
 `docs/UI_COMPONENTS.md`). Run the one of the screen you changed, and look
@@ -157,6 +158,20 @@ maintainer runs the whole set, on a machine faster than an agent's.
   `testenv.Integration(t, …)` and `testenv.Waits(t, …)`
   (`internal/testenv`) elsewhere. A test that takes over about a second
   needs a reason.
+- **Read the failures from events, not from the tail of the text.** A run
+  of many packages prints thousands of lines, tests in parallel interleave
+  them, and a package killed by a panic in a goroutine or a timeout says
+  why under the test it was running, not under `--- FAIL`: `tail`, `head`
+  and a `grep` of the text lose it, and the run must then be made again,
+  often without failing again. Run a set of packages as
+  `go test -json [flags] [packages] | go run ./cmd/test-failures -o FILE`
+  (in a POSIX shell and in PowerShell alike): it prints each failed test
+  with all it printed, the output of the tests a dying package was
+  running, the builds that failed and a line of counts, exits 1 on a
+  failure, and keeps the whole stream in `FILE` (outside the tree) to read
+  again rather than run again. Do not cut its output. A test that failed
+  once and passed after is flaky, not fixed: name it, with what it
+  printed, and find why.
 
 Writing them:
 
