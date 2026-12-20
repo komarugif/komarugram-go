@@ -281,3 +281,23 @@ func TestChatTranslationOfferStays(t *testing.T) {
 		t.Fatalf("offers %q for a chat mostly in the interface's language", p.chatTr.offered)
 	}
 }
+
+func TestTranslationMenuSeparator(t *testing.T) {
+	var p chatPage
+	p.chatTr.offered = "en"
+	ru := localization.For("ru").WithPack(nil)
+	pack := localization.NewPack("ru", "", "ru", false, 1, map[string]string{
+		"lng_translate_menu_to": "Перевод:",
+	})
+	for _, tc := range []struct {
+		catalog localization.Catalog
+		want    string
+	}{
+		{ru, "Перевести на: Русский"},
+		{ru.WithPack(pack), "Перевод: Русский"},
+	} {
+		if got := p.translationMenuLabel(chatTrTo, tc.catalog); got != tc.want {
+			t.Errorf("translation menu label = %q, want %q", got, tc.want)
+		}
+	}
+}
