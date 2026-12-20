@@ -1419,7 +1419,9 @@ new piece sits next to its neighbours.
   results coming in; `.votes.png`, the dialog of who voted).
 - **Renders that compare.** `cmd/render-all -compare DIR` lists the renders
   that differ from those of an earlier run in `DIR`; it works because two
-  runs draw the same pixels. A render test's body runs in `rendering`
+  runs draw the same pixels. It is for a regression, or a shared change
+  whose reach cannot be named, not for every change: two full runs of the
+  renders, where a look at those of the places touched does (AGENTS.md). A render test's body runs in `rendering`
   (`render_clock_test.go`), a `testing/synctest` bubble: `time.Now` starts
   at 2000-01-01 00:00 UTC and moves only when every goroutine of the test
   waits, so the dates, the hours and an animation's phase are the same in

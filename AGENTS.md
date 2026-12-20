@@ -19,7 +19,7 @@ Russian; code, comments and docs are in English.
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/haiku-build` | Builds the messenger on Haiku itself, patching the modules that need it (`docs/BUILD_HAIKU.md`) |
 | `cmd/msix-build` | Builds the Windows client as an MSIX package and signs it, by default with a self-signed certificate it keeps (`docs/BUILD_MSIX.md`) |
-| `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; "Testing the app live") |
+| `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; `docs/TESTING_LIVE.md`) |
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
 | `cmd/language-names` | Writes the names of the languages Telegram translates into, in every language CLDR names them in, packed with zstd (`internal/messenger/langnames/names.zst`), from `golang.org/x/text`'s tables, which the client does not link |
@@ -116,9 +116,13 @@ variant, into one directory (about a minute; `komarugram-renders` in the
 system's temporary directory by default; `-only composer` for some of
 them). Two runs draw the same pixels, so `-compare DIR` lists the renders
 that differ from an earlier run's in `DIR`, each with the box of what
-changed: the renders of a change against those of the commit before it
-show what the change reached. Nothing keeps references: the project is in
-active development, and a difference is for looking at, not a failure.
+changed. It takes two full runs, one of them of the code before, and is
+not a step of every change: looking at the renders of the places a
+change touches is. Compare only when that cannot answer: to find which
+commit brought a regression, or what a change to a shared component
+reached when the places it touches cannot be named. Nothing keeps
+references: the project is in active development, and a difference is
+for looking at, not a failure.
 A render test draws inside `rendering` (`render_clock_test.go`): a clock
 of the test's own from 2000-01-01 UTC, no programs of the system, no
 D-Bus. What a new one draws must not hang on the world outside the
@@ -238,8 +242,9 @@ Writing them:
   choose.
 - **Root causes, not workarounds.** Measure before and after; say what was
   verified and what was not.
-- **Live-test on the operating system you work on.** The project is
-  developed on Linux, Windows and macOS alike: keep code and tools portable (Go,
+- **What must be checked live is checked on the operating system you
+  work on** (what a render test shows is not: "Testing the app live").
+  The project is developed on Linux, Windows and macOS alike: keep code and tools portable (Go,
   not shell, for tools in `cmd`), and say which systems a change touches
   and was not checked on, for someone who uses them. macOS is
   supported as well.
@@ -256,6 +261,11 @@ Writing them:
 - **Accounts on a developer's machine are their real ones.** Read-only calls are fine for
   testing; never send, edit or delete. Don't search public posts: each search
   spends one of the day's free searches.
+- **The client's local data is not moved, copied or deleted from an
+  agent's shell.** Under Claude Desktop on Windows such a shell writes
+  into a layer of its own over `%AppData%` and `%LocalAppData%`, which the
+  maintainer's programs do not see (`docs/TESTING_LIVE.md`): give the
+  steps instead.
 - **Found messages are not saved to history.** The cache keeps each chat's
   history without gaps; single messages from search would break that.
 - **A change to how high messages are laid out bumps `rendererRevision`**
@@ -354,142 +364,16 @@ keeps it from coming back:
 
 ## Testing the app live
 
-- `-demo` runs on made-up data, without an account; nothing it does
-  reaches Telegram. `-demo-open` opens a chat at a message, by
-  `CHAT/MESSAGE` or by the name of one of the demo's (`album`, `sticker`,
-  `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
-  skips the demo's emoji pack offer:
-  `messenger -demo -demo-quiet -demo-open sticker`.
-- **Set the demo's settings with a file, not through its Settings page:**
-  `-demo-settings FILE` takes JSON of `settings.json`'s form over the
-  defaults, in memory alone (nothing is saved), with only what it
-  changes: `{"global": {"theme": 2, "language": "en", "video_player":
-  "internal"}}`; the demo's account is `""` under `"accounts"`.
-  `messenger -demo-settings-defaults` prints every setting at its
-  default, in that form, to copy from; what each means is in
-  `internal/messenger/preferences` (`Global`, its comments and
-  constants). A field the client does not know, a value it does not
-  take, or a bad version stops the demo with the reason (inside
-  `ghost`, whose reader is its own, an unknown field passes unseen).
-  The demo starts with them, as a user's saved settings would; the
-  settings it changes while it runs are lost when it ends.
-- `-no-integrations` makes the client find no FFmpeg, player or browser on
-  the system, only the paths set in the settings: the way to see it as on a
-  machine without them.
-- Run the built binary from a scratch directory in the background. The
-  demo's sticker and video, and the kitchen's pages, read `assets/` from
-  the working directory: start those from the repository's root, the
-  binary still built outside the tree.
-- Local data is in the user's configuration directory, `komarugram-go` in
-  it (accounts, sessions, `history.db.*`), crash reports in the cache
-  directory's `komarugram-go/crashes`: `~/.config` and `~/.cache` on Linux,
-  `%AppData%` and `%LocalAppData%` on Windows.
-- **Claude Desktop on Windows sees `%AppData%` and `%LocalAppData%` through a
-  layer of its own.** It is an MSIX package, and a shell it starts reads the
-  real profile but writes, renames and deletes into
-  `%LocalAppData%\Packages\Claude_*\LocalCache`: what an agent did to
-  `%AppData%\komarugram-go` is there only, and the maintainer's Explorer and
-  programs do not see it (a "moved" account was a fresh profile to the
-  maintainer, and `sign-in returned no user`). Do not move, copy or delete
-  the client's local data from an agent's shell, and do not take your own
-  listing of it for the maintainer's: give the steps, or put the files in a
-  folder outside AppData (the Desktop, the repository) to move. An auth key
-  left in the layer is a copy of the real one: remove it. The same goes for
-  `-tdata` imports and live checks with the maintainer's account run from
-  an agent's shell: they write there too.
-
-On Linux under X11 (checked on XFCE):
-
-- Stop the client with `pkill -x messenger`: `pkill -f <path>` also
-  matches, and kills, the shell that runs it.
-- Drive a window with `xdotool mousemove --window <id> x y click 1` (client
-  coordinates) and `xdotool type`; find it by its title with `wmctrl -l`
-  (Gio's windows carry no PID there, `wmctrl -lp` shows 0); screenshot the
-  active window with `xfce4-screenshooter -w -s file.png`. The screenshot
-  has the window's title bar, about 24 px, above the client area: take it
-  off a point read from it before clicking there.
-- What the client saves goes into the user's downloads and pictures, which
-  `user-dirs.dirs` names: run it with `XDG_CONFIG_HOME` at a directory
-  whose `user-dirs.dirs` names scratch ones (`XDG_DOWNLOAD_DIR`,
-  `XDG_PICTURES_DIR`).
-- Close windows with `wmctrl -i -c <id>`, not `xdotool windowclose`: Gio never
-  sees a `DestroyEvent` then.
-- The tray (SNI) can be called over D-Bus: `busctl --user call
-  org.kde.StatusNotifierItem-<pid>-1 /StatusNotifierItem
-  org.kde.StatusNotifierItem Activate ii 0 0`.
-- The instance socket is `$XDG_RUNTIME_DIR/komarugram-go.sock`; a path over 107
-  bytes fails, so point `XDG_RUNTIME_DIR` at a short symlink when needed.
-
-On KDE Plasma under Wayland (checked on Plasma 6.8, KDE neon, in a VM): the
-points above on stopping the client, scratch downloads, the tray and the
-socket hold here too. Find out which session you are in with
-`echo $XDG_SESSION_TYPE $XDG_CURRENT_DESKTOP`. The tools come from the
-distribution: `sudo apt install xdotool wmctrl imagemagick ydotool kdotool`
-(`kdotool` from KDE neon's repository; `spectacle`, `qdbus6` and
-`kscreen-doctor` come with Plasma).
-
-- **Drive the client through XWayland by default**: started without
-  `WAYLAND_DISPLAY`, Gio opens an X11 window, and the X11 tools above
-  work on it; XTEST's input reaches XWayland's clients only, not the
-  user's Wayland windows:
-  `env -u WAYLAND_DISPLAY <binary> -demo -demo-quiet`. A crash leaves a
-  report in `~/.cache/komarugram-go/crashes`, which the next start shows
-  in a dialog: remove the reports of your own runs.
-- Its window: `xdotool search --classname '^messenger$'` (Gio's X11
-  windows carry no PID: with other agents' clients open, yours is the
-  one not in the list taken before starting it). Activate it
-  before typing (`xdotool windowactivate --sync <id>`), click in client
-  coordinates (`xdotool mousemove --window <id> x y click 1`, `click 4`
-  and `5` for the wheel), and screenshot its client area, without the
-  title bar, with `import -window <id> file.png` (ImageMagick): a point
-  read from the PNG is the point to click. `xwininfo -id <id>` gives its
-  place and size, and `wmctrl -i -c <id>` closes it.
-- `xdotool type` of Cyrillic switches the session's layout to the
-  Russian one, and what it types before the switch comes out as Latin
-  keys (`привет` as `ghbdtn`, `Анна` as `Fyyf`), at `--delay 30` and at
-  `--delay 150` alike; typed again, it comes out right. Look at the
-  result, and put the layout back afterwards: see the layout point
-  below.
-- XTEST's input goes to whatever X window is under it: once the client's
-  window is gone, `windowactivate` fails, and what follows lands
-  elsewhere. Check that the window is there (`wmctrl -l`) before a run
-  of clicks and keys.
-- `-demo` is one window with no account host behind it: closing the main
-  window ends the process, the music player's window too.
-  What must go on without the main window is checked by the tests, not
-  in the demo.
-- **Natively under Wayland**, for what depends on it (the surface's size,
-  scaling, the clipboard, decorations): `kdotool` finds windows through
-  KWin (`kdotool search --all --pid <pid> --class messenger`, by the PID
-  of the client you started: other agents' clients may be open too;
-  `getwindowgeometry`, `windowactivate`, `windowclose`,
-  `getmouselocation`), and
-  `spectacle -b -n -a -e -S -o file.png` saves the active window's client
-  area. KWin draws the title bar, 28 px here: the client's origin on the
-  screen is the window's position from `getwindowgeometry` plus that
-  bar's height.
-- Native input goes through `/dev/uinput`, which the user's session may
-  write to (`getfacl /dev/uinput`), as a real device, in screen
-  coordinates, with the user's own pointer: say so before using it.
-  `ydotool key` and `ydotool type` work; `ydotool mousemove` of Ubuntu's
-  0.1.8 does not: it moves the pointer to the corner and then by x, y,
-  and KWin keeps only the first move, so the pointer stays at (1, 1).
-  `cmd/uinput-pointer` moves and clicks instead: a uinput mouse of
-  absolute position, the size of the screen (`kscreen-doctor -o`), that
-  does the actions given and goes. Build it outside the tree, and give
-  points of the client with `-origin` at its origin on the screen:
-  `uinput-pointer -origin 360,87 move 250 258 click`; `glide X Y MS`
-  between `down` and `up` drags, `click right`, `wheel N` (up for N > 0).
-  Each run adds a mouse, which KWin takes ~100 ms to use (it waits
-  500 ms): give a run all the actions of a step.
-- `ydotool` sends key codes, which the active layout turns into text:
-  with the Russian layout `hello` came out as `руддщ`. The layout is
-  `qdbus6 org.kde.keyboard /Layouts org.kde.KeyboardLayouts.getLayout`
-  (an index into the layouts in `~/.config/kxkbrc`) and `setLayout <n>`;
-  put back the layout found.
-- Not tried here, and said not to work on KWin: `grim` (wlroots' screen
-  capture only) and `wtype` (a virtual keyboard protocol KWin does not
-  offer to clients).
+What a render test can check, check with the render test, not live: a
+screen in its states, both themes, widths, the pointer over an element
+(`cmd/render-all`, "Commands"; `docs/UI_COMPONENTS.md`). Live checks are
+for what only the running client shows: its windows, real input, the
+system's integrations (tray, notifications, players, browsers), a
+platform's own behaviour. How to run and drive the client on Linux under
+X11 and under Wayland, the demo's flags and its settings by file, and
+where the client keeps its data (with Claude Desktop's layer over
+`%AppData%` on Windows) are in [`docs/TESTING_LIVE.md`](docs/TESTING_LIVE.md):
+read it when a check must be live.
 
 ## Telegram sources
 

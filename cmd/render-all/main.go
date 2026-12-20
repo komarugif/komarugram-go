@@ -15,7 +15,9 @@
 // two runs of the same code draw the same pixels. -compare names the
 // directory of an earlier run, of the code before a change, and the renders
 // that differ from its are listed with the box of what changed: those are
-// the ones to look at.
+// the ones to look at. It costs a run of the code before as well, so it is
+// for finding a regression, or what a shared change reached, not for every
+// change.
 package main
 
 import (
