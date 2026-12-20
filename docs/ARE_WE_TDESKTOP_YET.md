@@ -1612,7 +1612,7 @@ klauspost/compress v1.21.0 (слой 237). Лента: «Не интересно
 
 ### gio-faster
 
-63 коммита поверх main (`git log --no-merges main..origin/gio-faster`,
+65 коммитов поверх main (`git log --no-merges main..origin/gio-faster`,
 11 ноября — 20 декабря) и два слияния main в ветку, последнее —
 после `layer-237`; диф с main — 243 файла, +16,5 тыс. строк. Gio — форк
 `komarugif/gio` на коммите `8467bb3` (ветка `gio-faster` форка). Ветка
@@ -1753,7 +1753,7 @@ Windows-обвязка — нативные WinRT-уведомления с кр
 | Ветка | Коммитов (20 декабря) | Ключевые пакеты | Готовность на вид |
 |---|---|---|---|
 | `layer-237` | 8 | `ui` (лента, перевод), `tgstore`, `pkg/langid`, `langdetect`, `langnames` | Слита в main (PR #60) |
-| `gio-faster` | 63 | форк Gio, `pkg/hwvideo`, `pkg/video`, `chatmedia`, `cmd/render-all` | PR #61; вживую — Linux NVIDIA, Windows AMD, macOS, тесты на Haiku; Linux AMD после переноса не перепроверен |
+| `gio-faster` | 65 | форк Gio, `pkg/hwvideo`, `pkg/video`, `chatmedia`, `cmd/render-all` | PR #61; вживую — Linux NVIDIA, Windows AMD, macOS, тесты на Haiku; Linux AMD после переноса не перепроверен |
 | `html-widgets` | 13 | `pkg/widget`, `pkg/litehtml`, `pkg/quickjs` | Рабочая цепочка sandbox→render→history; диф поверх main не проверен на конфликты |
 | `neon/vibecode` | 103 | `pkg/tray`, `pkg/notify`, `pkg/miniapp`, `ui` | Включает `gio-faster` и `html-widgets`. Последние правки затрагивают значки и ярлыки на Windows |
 
