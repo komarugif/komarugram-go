@@ -229,6 +229,12 @@ type chatPage struct {
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
+	// chatTr is the chat's translation as a whole (chat_translate.go);
+	// prefs keeps its settings, and account names the account they are
+	// kept under.
+	chatTr  chatTranslation
+	prefs   *preferences.Store
+	account func() string
 	// chatSearch searches the chat; chatMenu is the menu of its header.
 	chatSearch chatSearch
 	chatMenu   chatMenu
@@ -789,9 +795,13 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 	p.sourceEvents(l)
 	p.htmlEvents(l)
 	playing := p.audioBarSize(gtx)
-	bar := playing + p.pinnedHeight(gtx, c.ID)
+	pinned := p.pinnedHeight(gtx, c.ID)
+	translate := p.translationBarHeight(gtx)
+	bar := playing + pinned + translate
 	if bar == 0 {
-		return p.layoutHistory(gtx, c, l, animate)
+		dims := p.layoutHistory(gtx, c, l, animate)
+		p.layoutTranslationOverlays(gtx, 0, l)
+		return dims
 	}
 	size := gtx.Constraints.Max
 	body := gtx
@@ -804,9 +814,16 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 		p.layoutPinned(gtx, c.ID, l)
 		return layout.Dimensions{}
 	})
+	if translate > 0 {
+		offset(gtx, image.Pt(0, playing+pinned), func(gtx layout.Context) layout.Dimensions {
+			p.layoutTranslationBar(gtx, l)
+			return layout.Dimensions{}
+		})
+	}
 	if playing > 0 {
 		p.layoutAudioBar(gtx, l, false)
 	}
+	p.layoutTranslationOverlays(gtx, playing+pinned, l)
 	return layout.Dimensions{Size: size}
 }
 
@@ -909,6 +926,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if w, ok := p.source.(model.ChatWatcher); ok {
 		w.WatchChat(p, c.ID)
 	}
+	p.updateTranslation(gtx, l)
 	snapshotEnd := p.trace.Begin("history.snapshot+albums")
 	if p.filterShown != p.filter {
 		// Other filters: the history is read and filtered again.
@@ -944,6 +962,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				}
 			}
 		}
+		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
 	} else {

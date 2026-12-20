@@ -105,6 +105,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
+	// AutoTranslation: a channel whose owner turned autotranslation on,
+	// translated without Premium.
+	AutoTranslation bool `json:",omitempty"`
 	// A news-only participant has both Left and InNews set.
 	InNews bool `json:",omitempty"`
 	Left   bool `json:",omitempty"`
@@ -1828,6 +1831,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setUnread(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.StillUnreadCount, u.MaxID)
 		case *tg.UpdateReadFeed:
 			s.applyReadFeed(u)
+		case *tg.UpdateForYouSettings:
+			s.applyNewsSettings(&u.Settings)
 		case *tg.UpdateReadHistoryOutbox:
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:

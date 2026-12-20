@@ -109,16 +109,19 @@ type Store struct {
 	newsAccess    string
 	newsRead      newsReadState
 	newsHeld      newsHeld
-	newsEvents    newsEvents
-	wallet        model.WalletConfig
-	folders       []model.Folder
-	chats         []model.Chat
-	reactions     reactionState
-	recent        recentChats
-	ghost         ghostState
-	presence      presences
-	blocked       blockedState
-	bots          botState
+	newsSettings  newsSettingsState
+	// chatTranslations keeps the chats' translation bars hidden, as read.
+	chatTranslations chatTranslations
+	newsEvents       newsEvents
+	wallet           model.WalletConfig
+	folders          []model.Folder
+	chats            []model.Chat
+	reactions        reactionState
+	recent           recentChats
+	ghost            ghostState
+	presence         presences
+	blocked          blockedState
+	bots             botState
 	// dialogsLoading: loadDialogs runs.
 	dialogsLoading atomic.Bool
 	// Both main and archived dialogs have been enumerated at least once.

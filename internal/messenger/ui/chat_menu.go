@@ -36,6 +36,9 @@ const (
 	// chatMenuRemoveChats moves the channel's subscription into News:
 	// Telegram Desktop's "Remove from Chats".
 	chatMenuRemoveChats
+	// chatMenuTranslate shows the translation bar the user hid: Telegram
+	// Desktop's Translate (Filler::addTranslate).
+	chatMenuTranslate
 	chatMenuActions
 )
 
@@ -70,6 +73,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	}
 	if p.filtered > 0 {
 		out = append(out, chatMenuFiltered)
+	}
+	if p.chatTranslateRestorable() {
+		out = append(out, chatMenuTranslate)
 	}
 	if s := p.membershipSource(); s != nil {
 		m := s.Membership(p.chat)
@@ -109,6 +115,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_menu.profile")
 	case chatMenuTheme:
 		return l.T("chat_theme.title")
+	case chatMenuTranslate:
+		return l.T("menu.translate")
 	case chatMenuBeginning:
 		return l.T("chat_menu.beginning")
 	case chatMenuFiltered:
@@ -134,6 +142,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconFilter
 	case chatMenuTheme:
 		return iconPalette
+	case chatMenuTranslate:
+		return iconTranslate
 	}
 	return iconToTop
 }
@@ -241,6 +251,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.infoAsked = true
 		case chatMenuTheme:
 			p.infoAsked, p.themeAsked = true, true
+		case chatMenuTranslate:
+			p.setTranslationHidden(false)
 		case chatMenuBeginning:
 			// The chat's first message, or the history around where it was.
 			p.jumpTo(1)

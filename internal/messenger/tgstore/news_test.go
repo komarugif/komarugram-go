@@ -3,6 +3,7 @@
 package tgstore
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -253,20 +254,30 @@ func TestNewsRatings(t *testing.T) {
 }
 
 // A Not interested answer waits in the store's queue until its post card
-// releases it; an undo drops it without a request.
+// releases it, and then hides its channel from For You too, even when the
+// dislike itself fails; an undo drops it without a request.
 func TestNewsDislikeHold(t *testing.T) {
 	s := testStore(t)
 	id := peerID(&tg.PeerChannel{ChannelID: 8})
 	s.history.peers[id] = peerRecord{Kind: "channel", ID: 8, Hash: 88}
-	dislikes := make(chan *tg.FeedDislikePostRequest, 4)
+	requests := make(chan bin.Encoder, 4)
 	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
-		req, ok := in.(*tg.FeedDislikePostRequest)
-		if !ok {
-			t.Fatalf("unexpected request %T", in)
+		requests <- in
+		if _, ok := in.(*tg.FeedDislikePostRequest); ok {
+			return nil, errors.New("FLOOD_WAIT_5")
 		}
-		dislikes <- req
 		return &tg.BoolTrue{}, nil
 	})
+	next := func(what string) bin.Encoder {
+		t.Helper()
+		select {
+		case req := <-requests:
+			return req
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s was not told", what)
+			return nil
+		}
+	}
 	post := model.Message{Key: model.MessageKey{ChatID: id, MessageID: 3}}
 	held, undone := s.HoldNewsDislike(post), s.HoldNewsDislike(post)
 	if held == undone {
@@ -274,18 +285,20 @@ func TestNewsDislikeHold(t *testing.T) {
 	}
 	s.DropNewsDislike(undone)
 	select {
-	case req := <-dislikes:
-		t.Fatalf("the undone dislike was told: %+v", req)
+	case req := <-requests:
+		t.Fatalf("the undone dislike was told: %T", req)
 	default:
 	}
 	s.ReleaseNewsDislike(held)
-	select {
-	case req := <-dislikes:
-		if req.MsgID != 3 {
-			t.Fatalf("wrong post told: %+v", req)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the released dislike was not told")
+	if req, ok := next("the released dislike").(*tg.FeedDislikePostRequest); !ok || req.MsgID != 3 {
+		t.Fatalf("wrong dislike told: %+v", req)
+	}
+	hide, ok := next("hiding the channel").(*tg.FeedSetChannelHiddenRequest)
+	if !ok {
+		t.Fatalf("not a hide of the channel: %T", hide)
+	}
+	if channel, _ := hide.Channel.(*tg.InputChannel); channel == nil || channel.ChannelID != 8 || channel.AccessHash != 88 || !hide.Hidden {
+		t.Fatalf("wrong channel hidden: %+v", hide)
 	}
 	// Releasing what is no longer held tells nothing, and the undone
 	// answer stays dropped.
@@ -293,8 +306,8 @@ func TestNewsDislikeHold(t *testing.T) {
 	s.ReleaseNewsDislike(held + 100)
 	time.Sleep(20 * time.Millisecond)
 	select {
-	case req := <-dislikes:
-		t.Fatalf("a released dislike told again: %+v", req)
+	case req := <-requests:
+		t.Fatalf("a released dislike told again: %T", req)
 	default:
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"unicode"
 
 	"komarugram/internal/messenger/preferences"
 	"komarugram/pkg/sandbox"
@@ -29,6 +30,7 @@ func TestMain(m *testing.M) {
 		return nil
 	}
 	fetchSmall = func(context.Context, string) ([]byte, error) { return nil, errors.New("tests reach no server") }
+	detectLanguage = scriptLanguage
 	// Nothing a test saves lands in the downloads or the pictures of the
 	// one who runs it.
 	saved, err := os.MkdirTemp("", "komarugram-ui-saved-")
@@ -44,3 +46,21 @@ func TestMain(m *testing.M) {
 
 // browserOpened is the last link a test would have opened in the browser.
 var browserOpened atomic.Value
+
+// scriptLanguage stands for the detector in the tests: Cyrillic is
+// Russian, Latin letters English, anything else no language told.
+func scriptLanguage(_ context.Context, text string) (string, error) {
+	latin := 0
+	for _, r := range text {
+		switch {
+		case unicode.Is(unicode.Cyrillic, r):
+			return "ru", nil
+		case unicode.Is(unicode.Latin, r):
+			latin++
+		}
+	}
+	if latin > 0 {
+		return "en", nil
+	}
+	return "", nil
+}

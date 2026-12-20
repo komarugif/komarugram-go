@@ -43,13 +43,18 @@ type newsPost struct {
 	title, indexRow                            surface
 	comments, react, forward, overflow, avatar surface
 	like, dislike                              surface
-	undo                                       surface
-	collapsed                                  bool
-	held                                       uint64
-	reactionsOpen                              bool
-	resize                                     heightTransition
-	height, visibleActions                     int
-	anchor                                     image.Point
+	undo, translate, dontTranslate             surface
+	translation                                newsTranslation
+	// lang is the post's language, as the detector told it; langState,
+	// whether it told.
+	lang                   string
+	langState              byte
+	collapsed              bool
+	held                   uint64
+	reactionsOpen          bool
+	resize                 heightTransition
+	height, visibleActions int
+	anchor                 image.Point
 }
 type newsResult struct {
 	batch model.NewsBatch
@@ -93,6 +98,9 @@ type newsPage struct {
 	actionDismiss, actionPanel                                byte
 	reactionDone                                              chan newsReactionResult
 	ratingDone                                                chan error
+	translated                                                chan newsTranslated
+	auto                                                      newsAutoTranslation
+	translateDraft                                            newsTranslateDraft
 	hydrated                                                  bool
 	savedRevisions                                            [2]int
 	savedFirst, savedOffset                                   [2]int
@@ -110,6 +118,14 @@ type newsPage struct {
 	due                                                       time.Time
 	results                                                   newsList
 	interests                                                 newsInterestDialog
+	// sources and hidden are the settings Telegram keeps for the feed:
+	// the Added feed's sources and the channels hidden from For You.
+	sources        newsSources
+	hidden         newsHiddenDialog
+	settingsAnswer chan newsSettingsAnswer
+	// tabPicked says the user switched tabs since News opened: Telegram's
+	// word of the tab no longer moves it.
+	tabPicked bool
 }
 
 func (a *App) newsAvailable() bool {
@@ -250,6 +266,7 @@ func (p *newsPage) hydrate(a *App) {
 		return
 	}
 	p.hydrated = true
+	p.restoreTab(a)
 	store, ok := a.store.(model.NewsSnapshots)
 	if !ok {
 		return
@@ -339,9 +356,11 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 	a.history.htmlEvents(a.catalog())
 	p.finishReaction(a)
 	p.finishRating(a)
+	p.finishTranslations(gtx, a)
+	p.autoTranslate(gtx, a)
 	p.releaseFoldedNews(gtx, a)
 	a.history.updateForward(a.catalog())
-	if p.settings.Shown() || p.interests.modal.Shown() || a.history.forwarding.modal.Shown() {
+	if p.settings.Shown() || p.hidden.modal.Shown() || p.interests.modal.Shown() || p.translateDraft.picker.Shown() || a.history.forwarding.modal.Shown() {
 		return
 	}
 	if p.actionPost != nil {
@@ -386,11 +405,13 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 			p.menuOpen = true
 			return
 		}
-		idx, _ := p.tabs.Clicked(gtx, int(p.tab), 2)
-		p.tab = model.NewsTab(idx)
+		if idx, ok := p.tabs.Clicked(gtx, int(p.tab), 2); ok {
+			p.pickTab(a, model.NewsTab(idx))
+		}
 	}
 	v := p.currentList()
 	v.poll(p.tab)
+	p.updateOffer(gtx, a)
 	if v.result == nil && (!v.loaded || v.next.Clicked(gtx)) {
 		v.load(a.store.(model.NewsSource), p.tab, p.query, a.window.Invalidate)
 	}
@@ -444,6 +465,16 @@ func (p *newsPage) update(gtx layout.Context, a *App) {
 		if post.dislike.Clicked(gtx) {
 			p.actionPost = nil
 			p.collapseNews(a, post)
+			return
+		}
+		if post.translate.Clicked(gtx) {
+			p.actionPost = nil
+			p.toggleTranslation(a, post)
+			return
+		}
+		if post.dontTranslate.Clicked(gtx) {
+			p.actionPost = nil
+			p.dontTranslate(a, post.dontTranslateLanguage(a))
 			return
 		}
 		if post.undo.Clicked(gtx) {
@@ -752,8 +783,25 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	w := min(gtx.Constraints.Max.X, gtx.Dp(680))
 	left := (gtx.Constraints.Max.X - w) / 2
 	gutter := gtx.Dp(64)
+	offerAt := p.offerIndex(a)
+	if offerAt < 0 {
+		p.auto.offer.height = 0
+	}
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			// The offer to translate stands over its post, in the same
+			// row: the rows stay the posts.
+			above := 0
+			if i == offerAt {
+				d := offset(gtx, image.Pt(left+gutter, 0), func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min.X = max(1, w-gtx.Dp(24)-gutter)
+					gtx.Constraints.Max.X = gtx.Constraints.Min.X
+					return p.layoutOffer(gtx, a)
+				})
+				above = d.Size.Y + gtx.Dp(12)
+				p.auto.offer.height = above
+				defer op.Offset(image.Pt(0, above)).Push(gtx.Ops).Pop()
+			}
 			if i < len(v.posts) {
 				post := v.posts[i]
 				d := offset(gtx, image.Pt(left+gutter, 0), func(gtx layout.Context) layout.Dimensions {
@@ -768,7 +816,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 				if !post.collapsed {
 					post.height = max(d.Size.Y, gtx.Dp(112))
 				}
-				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, post.height)}
+				return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, above+post.height)}
 			}
 			// Leave enough trailing scroll range for even the last short post to reach the top.
 			if p.panelOpen && p.follow {
@@ -777,9 +825,11 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 			if p.indexShown && len(v.posts) > 0 {
 				gtx.Constraints.Min.Y = max(gtx.Constraints.Min.Y, viewport-v.posts[len(v.posts)-1].height-gtx.Dp(24))
 			}
-			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			d := layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return v.footer(gtx, a.catalog(), p.tab, p.searching)
 			})
+			d.Size.Y += above
+			return d
 		})
 	})
 	pos := v.list.Position
@@ -803,6 +853,9 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
 	for i := pos.First; i < len(v.posts) && y < gtx.Constraints.Max.Y; i++ {
 		y += gtx.Dp(12)
+		if i == offerAt {
+			y += p.auto.offer.height
+		}
 		post := v.posts[i]
 		post.layoutActions(gtx, a, left+gtx.Dp(12), y, p.ratable())
 		y += post.height
@@ -971,7 +1024,15 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 				return a.history.replyQuote(gtx, member.row, m, l, width, p.channel.Title)
 			}))
 		}
-		if member.row.article != nil {
+		if t, ok := p.translated(m.Key.MessageID); ok {
+			if len(parts) > 0 {
+				parts = append(parts, vspace(6))
+			}
+			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				t.row.refreshDates(gtx, t.message, l)
+				return a.history.richText(gtx, t.row, l, animate)
+			}))
+		} else if member.row.article != nil {
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return a.history.articleLayout(gtx, member.row, m, l, animate)
 			}))
@@ -981,6 +1042,12 @@ func (p *newsPost) content(gtx layout.Context, a *App) layout.Dimensions {
 			}
 			parts = append(parts, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return a.history.richText(gtx, member.row, l, animate) }))
 		}
+	}
+	// The post says it is translated, or being translated.
+	if note := p.translationNote(l); note != "" {
+		parts = append(parts, vspace(6), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, note, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
+		}))
 	}
 	if (a.news.showReactionsUnder || p.reactionsOpen) && len(p.messages[0].Reactions) > 0 {
 		m := p.messages[0]

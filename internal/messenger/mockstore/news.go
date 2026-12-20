@@ -69,6 +69,14 @@ func (s *Store) News(ctx context.Context, tab model.NewsTab, _ model.NewsPositio
 		if i < 0 {
 			continue
 		}
+		// For You leaves the hidden channels out; Added, the archived ones
+		// when its sources say so.
+		if tab == model.NewsForYou && s.newsChannelHidden(id) {
+			continue
+		}
+		if settings, _ := s.NewsSettings(); tab == model.NewsAdded && settings.ExcludeArchive && channels[i].Archived {
+			continue
+		}
 		h := s.History(id)
 		for j := len(h.Messages) - 1; j >= 0; j-- {
 			m := h.Messages[j]
@@ -145,6 +153,28 @@ func (s *Store) ToggleNewsReaction(ctx context.Context, m model.Message, r model
 	return model.ToggleReaction(m.Reactions, r, 1), nil
 }
 
+// TranslateNewsPosts has no translator in the demo: it marks each text
+// with the language asked, its formatting moved past the mark, so that
+// the post shows that it changed.
+func (s *Store) TranslateNewsPosts(ctx context.Context, posts []model.Message, to string) ([]model.TranslatedText, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]model.TranslatedText, len(posts))
+	for i, m := range posts {
+		if m.Text == "" {
+			continue
+		}
+		mark := "[" + to + "] "
+		entities := slices.Clone(m.Entities)
+		for j := range entities {
+			entities[j].Offset += len(mark)
+		}
+		out[i] = model.TranslatedText{Text: mark + m.Text, Entities: entities}
+	}
+	return out, nil
+}
+
 // RateNewsPost accepts the demo's ratings: Telegram would be told with
 // feed.likePost or feed.dislikePost.
 func (s *Store) RateNewsPost(ctx context.Context, m model.Message, interesting bool) error {
@@ -164,14 +194,22 @@ func (s *Store) HoldNewsDislike(m model.Message) uint64 {
 	return s.newsHeldNext
 }
 
+// ReleaseNewsDislike tells the held answer: the post's channel is hidden
+// from For You, as feed.setChannelHidden hides it.
 func (s *Store) ReleaseNewsDislike(id uint64) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	m, ok := s.newsHeld[id]
 	delete(s.newsHeld, id)
+	s.mu.Unlock()
+	if ok {
+		_ = s.SetNewsChannelHidden(context.Background(), m.Key.ChatID, true)
+	}
 }
 
 func (s *Store) DropNewsDislike(id uint64) {
-	s.ReleaseNewsDislike(id)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.newsHeld, id)
 }
 
 // ReportNewsEvent takes the demo's feed events: Telegram would be told in

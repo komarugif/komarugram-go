@@ -20,13 +20,18 @@ type Store struct {
 	recentInline []model.InlineBot
 	// gifts are what the demo's own gifts became: shown or hidden, and
 	// those pinned, in their order (gifts.go).
-	gifts           demoGifts
-	newsInterests   []int
-	newsRead        model.NewsPosition
-	newsHeld        map[uint64]model.Message
-	newsHeldNext    uint64
-	folderTags      bool
-	dismissedFolder map[int64]bool
+	gifts         demoGifts
+	newsInterests []int
+	newsRead      model.NewsPosition
+	newsHeld      map[uint64]model.Message
+	newsHeldNext  uint64
+	newsSettings  model.NewsSettings
+	newsHidden    []model.Chat
+	newsHiddenSet bool
+	// translationHidden are the chats whose translation bar the demo hid.
+	translationHidden map[int64]bool
+	folderTags        bool
+	dismissedFolder   map[int64]bool
 	// ProfileVideos makes the first photo of each profile one that plays a video, as
 	// the client's demo has it: tests of profiles do not read and decode it.
 	ProfileVideos bool
