@@ -415,6 +415,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.frozen = newFrozenView(store)
 	a.profile.frozen = a.frozen
 	a.settings = newSettingsPage(w.Motion, services.MiniApps, services.Security, w.Invalidate, services.Accounts, currentAccount, themeMode(global.Theme), global.Language, a.setThemeMode, a.setLanguage)
+	// The chats of Storage Usage show their photos as the chat list does,
+	// from the avatars the window keeps.
+	a.settings.usage.avatar = a.layoutAvatar
 	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
 	if a.settings.usage.service == nil {
 		a.settings.usage.service, _ = store.(model.StorageService)

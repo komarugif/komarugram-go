@@ -69,17 +69,20 @@ type usageView struct {
 	// footprint is all the application keeps, at the last scan, which the
 	// row of the main settings shows; leaving the page keeps it.
 	footprint int64
-	query     string
-	limit     int
-	hover     int
-	diameter  int
+	// avatar draws a chat's photo, as the chat list does; nil draws its
+	// initials. Leaving the page keeps it.
+	avatar   avatarLayout
+	query    string
+	limit    int
+	hover    int
+	diameter int
 }
 
 func (u *usageView) leave() {
 	if u.cancel != nil {
 		u.cancel()
 	}
-	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint}
+	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar}
 }
 
 // Each scan publishes only to its own channel. A late reply cannot reach
@@ -782,7 +785,10 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 				if private {
 					id = 0
 				}
-				return avatar(gtx, id, 0, title(c), 36)
+				if u.avatar == nil || private {
+					return avatar(gtx, id, 0, title(c), 36)
+				}
+				return u.avatar(gtx, id, 0, title(c), 36)
 			}, gtx.Dp(36), title(c), sub)
 		})
 	}

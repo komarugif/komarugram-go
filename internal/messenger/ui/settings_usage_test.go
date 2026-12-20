@@ -31,6 +31,9 @@ func TestUsageNavigation(t *testing.T) {
 	if p.section != settingsStorage || u.totals.Bytes == 0 {
 		t.Fatal("missing account totals")
 	}
+	if u.avatar == nil {
+		t.Fatal("the chats have no photos, only initials")
+	}
 	u.filter.SetText("week")
 	h.frame(nil)
 	if len(u.visible) != 1 {
@@ -61,6 +64,9 @@ func TestUsageNavigation(t *testing.T) {
 	if p.section != settingsMain {
 		t.Fatal("back did not reach the main page")
 	}
+	if u.avatar == nil {
+		t.Fatal("leaving the page dropped the chats' photos")
+	}
 	if got := p.usageSubtitle(h.app.catalog()); got == h.app.catalog().T("usage.usage") {
 		t.Fatalf("the row of Data and Storage forgot the total: %q", got)
 	}
@@ -78,7 +84,7 @@ func TestRenderStorageUsage(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
-				size := image.Pt(820, 1850)
+				size := image.Pt(820, 2400)
 				if variant == "dark" || variant == "chat" || variant == "large" {
 					if err := prefs.SetTheme(preferences.ThemeDark); err != nil {
 						t.Fatal(err)
@@ -111,7 +117,7 @@ func TestRenderStorageUsage(t *testing.T) {
 				case "unknown":
 					u.snap.Volumes[0].Capacity = 0
 					u.expanded = true
-					size.Y = 2300
+					size.Y = 2900
 					h.size = size
 				case "large":
 					u.snap.Volumes = append(u.snap.Volumes, model.StorageVolume{Capacity: 8 << 40, Free: 3 << 40, Used: 2 << 40, Estimated: true})
@@ -123,7 +129,7 @@ func TestRenderStorageUsage(t *testing.T) {
 					u.scope = 1
 					u.rebuild()
 					u.appsOpen = true
-					size.Y = 2300
+					size.Y = 2900
 					h.size = size
 				case "chat":
 					u.breakdown(&u.chats[0])
