@@ -24,6 +24,11 @@ func TestNewsTranslatePost(t *testing.T) {
 	if post == nil {
 		t.Fatal("no post with text in the feed")
 	}
+	// The target follows the post's language once the detector tells it:
+	// told while the translation is on its way, it made the one kept for
+	// another language, and Translate asked again.
+	waitFor(t, "the post's language", h.frame, func() bool { return post.langState == newsLangKnown })
+	to := p.translateTarget(h.app, post)
 	p.toggleTranslation(h.app, post)
 	if !post.translation.loading || post.translationNote(l) != l.T("news.translating") {
 		t.Fatal("the post does not say it is being translated")
@@ -34,7 +39,7 @@ func TestNewsTranslatePost(t *testing.T) {
 			continue
 		}
 		r, ok := post.translated(m.Key.MessageID)
-		if !ok || !strings.HasPrefix(r.message.Text, "["+string(l.Language())+"] ") {
+		if !ok || !strings.HasPrefix(r.message.Text, "["+to+"] ") {
 			t.Fatalf("message %d shows no translation", m.Key.MessageID)
 		}
 		if r.message.Rich != nil {
