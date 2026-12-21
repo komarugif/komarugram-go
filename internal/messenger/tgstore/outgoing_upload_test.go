@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +40,12 @@ type heldServer struct {
 	// is moved by it rather than slept on.
 	pause time.Duration
 	clock *patienceClock
+	// told, when set, is how much of the file the store knows went: a part
+	// takes its time once the one before it, of answered, is known to have.
+	// Several come at once, and on a loaded machine all their time passed
+	// before the first was told of.
+	told     func() int64
+	answered int64
 }
 
 // patienceClock is a clock of the test's own for the timer of
@@ -118,6 +126,10 @@ func (h *heldServer) invoke(ctx context.Context, in bin.Encoder, out bin.Decoder
 	case *tg.UploadSaveFilePartRequest:
 		h.mu.Lock()
 		if h.clock != nil {
+			for h.told != nil && h.told() < h.answered && ctx.Err() == nil {
+				time.Sleep(time.Millisecond)
+			}
+			h.answered += int64(len(r.Bytes))
 			h.clock.advance(h.pause)
 		} else {
 			time.Sleep(h.pause)
@@ -366,7 +378,9 @@ func TestCancelEveryFileEndsTheMessage(t *testing.T) {
 		done <- s.Send(context.Background(), 5, model.OutgoingMessage{RandomID: 1000, Files: &model.OutgoingFiles{Group: true, Paths: []string{picture(t, dir, "a.png", 30, 20), picture(t, dir, "b.png", 30, 20)}}})
 	}()
 	waitEntered(t, server)
-	for _, key := range pendingKeys(s) {
+	// The one held last: cancelled first, it would let the other go up, and
+	// be sent before its own cancel.
+	for _, key := range slices.Backward(pendingKeys(s)) {
 		s.CancelUpload(key)
 	}
 	select {
@@ -482,6 +496,13 @@ func TestUploadOutlastsPatienceWhileItMoves(t *testing.T) {
 	t.Cleanup(func() { outgoingPatience, outgoingAfter = patience, after })
 	s, server := heldStore(t)
 	server.pause, server.clock = 100*time.Millisecond, clock
+	server.told = func() int64 {
+		for _, key := range pendingKeys(s) {
+			status, _ := s.UploadStatus(key)
+			return status.Done
+		}
+		return math.MaxInt64
+	}
 	close(server.release)
 	// Parts of 512 KB, one by one: far longer than the patience in all.
 	queueFiles(t, s, "", false, bigFile(t, "big.bin", 4<<20))

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gotd/td/bin"
@@ -118,8 +119,11 @@ func waitStream(t *testing.T, reader io.ReaderAt) {
 
 // A video read as it plays, over a connection with a round trip of 50 ms,
 // does not wait for each part in turn: the parts after the one read are
-// fetched meanwhile, several at once.
-func TestVideoRangesAhead(t *testing.T) {
+// fetched meanwhile, several at once. The round trips are of the test's clock:
+// a loaded machine takes no longer.
+func TestVideoRangesAhead(t *testing.T) { synctest.Test(t, videoRangesAhead) }
+
+func videoRangesAhead(t *testing.T) {
 	s := testStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
