@@ -5,17 +5,17 @@ package storage
 import (
 	"context"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
+	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 )
 
 func TestCleanupAccounts(t *testing.T) {
 	ctx := context.Background()
-	var gate sync.Mutex
+	var locks keylock.Locks
 	var accounts []Source
 	req := model.CleanupRequest{Accounts: map[string]map[int64]bool{}}
 	req.Categories[model.StoragePhotos] = true
@@ -57,7 +57,7 @@ func TestCleanupAccounts(t *testing.T) {
 		}
 		accounts = append(accounts, src)
 	}
-	plan := PlanCleanup(ctx, req, nil, &gate, func() []Source { return accounts })
+	plan := PlanCleanup(ctx, req, nil, &locks, func() []Source { return accounts })
 	if plan.Ordinary.Count != 4 || plan.Partial {
 		t.Fatal(plan)
 	}

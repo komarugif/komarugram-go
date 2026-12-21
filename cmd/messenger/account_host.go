@@ -25,9 +25,9 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
+	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/favicons"
-	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -56,12 +56,14 @@ const logOutTimeout = 30 * time.Second
 // and adds those given with -tdata, and then becomes the window of one of
 // them, or signs in to a new one.
 type accountWindows struct {
-	storage   storage.Service
-	storageMu sync.Mutex
-	mu        sync.Mutex
-	process   *appwindow.Host
-	options   appwindow.Options
-	manager   *account.Manager
+	storage storage.Service
+	// storageLocks keep an account, by its id, from being opened, removed or
+	// cleared at once.
+	storageLocks keylock.Locks
+	mu           sync.Mutex
+	process      *appwindow.Host
+	options      appwindow.Options
+	manager      *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
 	proxies    *proxy.Store
 	peerBadges *peerbadges.Registry
@@ -494,9 +496,9 @@ func (h *accountWindows) LogOut(id string) {
 		if err != nil {
 			log.Printf("account %s: log out in Telegram: %v", id, err)
 		}
-		h.storageMu.Lock()
+		unlock := h.storageLocks.Lock(a.ID)
 		removeErr := h.manager.Remove(a)
-		h.storageMu.Unlock()
+		unlock()
 		if err := removeErr; err != nil {
 			log.Printf("account %s: %v", id, err)
 			h.mu.Lock()
@@ -991,9 +993,9 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
-	h.storageMu.Lock()
+	unlock := h.storageLocks.Lock(a.ID)
 	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
-	h.storageMu.Unlock()
+	unlock()
 	if err := configureErr; err != nil {
 		return err
 	}
@@ -1029,7 +1031,7 @@ func (h *accountWindows) Storage(ctx context.Context, current string) model.Stor
 	return h.storage.Scan(ctx, h.storageSources(), h.security)
 }
 func (h *accountWindows) PlanCleanup(ctx context.Context, req model.CleanupRequest) model.CleanupPlan {
-	return storage.PlanCleanup(ctx, req, h.security, &h.storageMu, h.storageSources)
+	return storage.PlanCleanup(ctx, req, h.security, &h.storageLocks, h.storageSources)
 }
 func (h *accountWindows) storageSources() []storage.Source {
 	h.mu.Lock()
@@ -1062,30 +1064,9 @@ func (h *accountWindows) storageSources() []storage.Source {
 }
 
 func (h *accountWindows) ClearProfile(ctx context.Context, sh model.StorageShare) model.CleanupResult {
-	h.storageMu.Lock()
-	defer h.storageMu.Unlock()
 	return storage.ClearProfile(ctx, sh, h.storageSources())
 }
 
 func (h *accountWindows) StorageDetails(ctx context.Context, keys []model.StorageKey) map[model.StorageKey]model.StorageDetail {
-	h.storageMu.Lock()
-	defer h.storageMu.Unlock()
-	out := make(map[model.StorageKey]model.StorageDetail)
-	byAccount := map[string][]model.StorageKey{}
-	for _, k := range keys {
-		byAccount[k.Account] = append(byAccount[k.Account], k)
-	}
-	for _, src := range h.storageSources() {
-		page := byAccount[src.ID]
-		if len(page) == 0 || src.Locked || ctx.Err() != nil {
-			continue
-		}
-		read := func(c *historycache.Cache) error { return c.StorageDetails(ctx, page, out) }
-		if src.Cache != nil {
-			_ = read(src.Cache)
-		} else {
-			_ = historycache.OfflineCleanup(src.History, src.Media, src.ID, h.security, false, read)
-		}
-	}
-	return out
+	return storage.Details(ctx, keys, h.security, &h.storageLocks, h.storageSources)
 }

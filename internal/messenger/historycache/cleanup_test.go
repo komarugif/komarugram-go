@@ -216,6 +216,72 @@ func TestCleanupEncryptedOffline(t *testing.T) {
 	}
 }
 
+// The media directory is in the user's cache, which they may have emptied,
+// and an entry may be another key's: the index alone goes, open or not, and
+// the clearing does not stop at them.
+func TestCleanupWithoutFiles(t *testing.T) {
+	for _, live := range []bool{true, false} {
+		t.Run(fmt.Sprintf("live=%v", live), func(t *testing.T) {
+			ctx := t.Context()
+			c := keepCache(t)
+			waitRefs(t, c)
+			for i := range 3 {
+				if err := c.SaveMediaKind(ctx, fmt.Sprintf("photo/%d/", i+1), randomMedia(2*MediaChunk, int64(i)), model.MediaPhoto); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := c.SaveMediaKind(ctx, "photo/9/s", []byte("small"), model.MediaPhoto); err != nil {
+				t.Fatal(err)
+			}
+			dir := c.MediaDir()
+			run := func(write bool, fn func(*Cache) error) error {
+				if live {
+					return fn(c)
+				}
+				return OfflineCleanup(c.path, dir, "a", nil, write, fn)
+			}
+			count := int64(4)
+			if !live {
+				if _, err := c.db.Exec("INSERT INTO media_files(name,id,size,chunks,object,kind) VALUES('../x','photo/10/',10,x'01','photo/10',1)"); err != nil {
+					t.Fatal(err)
+				}
+				count++
+				// Closing would drop the entry: the index is left as it is.
+				f, err := c.files()
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.removed = false
+				if err := c.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.RemoveAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			var activity model.MediaActivity
+			var plan *Cleanup
+			if err := run(false, func(c *Cache) (err error) {
+				plan, err = c.PlanCleanup(ctx, cleanupRequest(nil), &activity, new(model.CleanupPlan))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var result model.CleanupResult
+			err := run(true, func(c *Cache) error {
+				return c.RunCleanup(ctx, plan, &activity, false, fileSize, nil, &result)
+			})
+			if err != nil || result.Partial || result.Removed.Count != count || result.Freed != 0 {
+				t.Fatalf("%+v %v", result, err)
+			}
+			left := model.AccountStorage{ID: "a"}
+			if err := OfflineStorage(ctx, c.path, nil, &left); err != nil || left.Bytes != 0 {
+				t.Fatal("still counted", left.Bytes, err)
+			}
+		})
+	}
+}
+
 func TestCleanupRejectsLinkedSegmentDirectory(t *testing.T) {
 	c := keepCache(t)
 	waitRefs(t, c)

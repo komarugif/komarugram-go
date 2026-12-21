@@ -716,7 +716,11 @@ An account still backfilling its references is skipped. Inactive accounts
 use their existing SQLite files without starting a session. Cancellation
 leaves committed batches of up to 128 objects cleared. The index commits
 before segment removal, so a crash can leave an orphan for normal file
-startup to collect. The result separates payload from the change in
+startup to collect. With the media directory gone, or an entry of another
+key's, the index alone is cleared. An account is planned, cleared, opened
+and removed under a lock of its own (`internal/keylock`), so the others
+open and connect again while one is cleared. The result separates
+payload from the change in
 allocated space, including database compaction. A small deletion can
 return no space to the filesystem.
 

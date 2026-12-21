@@ -92,7 +92,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark"} {
+	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -202,7 +202,15 @@ func TestRenderStorageUsage(t *testing.T) {
 					h.frame(nil)
 					u.picked[model.StorageVideos] = true
 					u.picked[model.StoragePhotos] = true
-				case "ring", "row", "chats", "mark":
+				case "ring", "row", "chats", "mark", "file":
+					if variant == "file" {
+						size = image.Pt(620, 3000)
+						h.size = size
+						h.frame(nil)
+						u.browser.tabs.tabs[1].click.Click()
+						h.until("browser page", func() bool { return len(u.browser.page.rows) > 0 })
+						u.browser.marks[0].click.Click()
+					}
 					h.ready()
 					var router input.Router
 					frame := func() {
@@ -221,6 +229,12 @@ func TestRenderStorageUsage(t *testing.T) {
 					} else if variant == "mark" {
 						b := semanticsOf(&router).control(t, semantic.CheckBox, u.chats[0].Title+", "+usageSize(h.app.catalog(), u.chats[0].Bytes)).Desc.Bounds
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
+					} else if variant == "file" {
+						// The second row, whose name starts as the first's.
+						l := h.app.catalog()
+						item := u.browser.page.rows[1].item
+						b := semanticsOf(&router).control(t, semantic.CheckBox, l.T(usageKeys[item.Category])+" · 2, "+usageSize(l, item.Bytes)).Desc.Bounds
+						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
 					} else if variant == "row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.videos"))
 					} else {
@@ -231,6 +245,9 @@ func TestRenderStorageUsage(t *testing.T) {
 					frame()
 					if variant == "mark" && !u.marks[0].click.Hovered() {
 						t.Fatal("chat mark did not receive hover")
+					}
+					if variant == "file" && !u.browser.marks[1].click.Hovered() {
+						t.Fatal("file row did not receive hover")
 					}
 					if variant == "ring" && u.hover < 0 {
 						t.Fatal("ring did not see the pointer")

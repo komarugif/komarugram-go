@@ -290,6 +290,9 @@ func (u *usageView) layoutFiles(l localization.Catalog, names map[string]string,
 							return layout.UniformInset(9).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return icon(gtx, sc.Primary.Color) })
 						}),
 						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							// The text takes its own height, for the row to
+							// center it: the row's own put it at the top.
+							gtx.Constraints.Min.Y = 0
 							return layout.Inset{Left: 12, Right: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 								return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 									layout.Rigid(func(gtx layout.Context) layout.Dimensions {

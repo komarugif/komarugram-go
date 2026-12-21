@@ -21,8 +21,7 @@ import (
 // OfflineCleanup opens only an existing index. In particular it never
 // starts migration, eviction, orphan collection or a Telegram session.
 func OfflineCleanup(path, dir, id string, p *security.Manager, write bool, fn func(*Cache) error) error {
-	offlineMu.Lock()
-	defer offlineMu.Unlock()
+	defer offline.Lock(path)()
 	c := &Cache{path: path, account: id, mediaDir: dir, protection: p, encrypted: p != nil && p.Enabled()}
 	file := c.databaseFile()
 	info, err := os.Lstat(file)
@@ -228,22 +227,30 @@ func (c *Cache) RunCleanup(ctx context.Context, plan *Cleanup, activity *model.M
 // Commit the index first. If interrupted after commit, normal startup
 // collects orphan segments. Never unlink a file still needed by a rollback.
 func (c *Cache) deleteObjects(ctx context.Context, f *mediaFiles, keys []string, items map[string]*storedObject, allocated Allocation, result *model.CleanupResult) error {
+	// The directory is in the user's cache, which they may have emptied:
+	// then the index alone goes.
 	var root *os.Root
+	st, err := os.Lstat(f.dir)
+	if err == nil && !st.IsDir() {
+		return errors.New("invalid media directory")
+	}
+	if err == nil {
+		if root, err = os.OpenRoot(f.dir); err == nil {
+			defer root.Close()
+		}
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, id := range keys {
+		if root == nil {
+			break
+		}
 		for _, e := range items[id].files {
 			if e.name != f.nameOf(e.id) {
-				return errors.New("invalid media index")
-			}
-			if root == nil {
-				st, err := os.Lstat(f.dir)
-				if err != nil || !st.IsDir() {
-					return errors.New("invalid media directory")
-				}
-				root, err = os.OpenRoot(f.dir)
-				if err != nil {
-					return err
-				}
-				defer root.Close()
+				// Another key's: its name is not to be trusted with a
+				// path. Opening the files collects what it left.
+				continue
 			}
 			st, err := root.Lstat(e.name[:2])
 			if err != nil && !errors.Is(err, os.ErrNotExist) || err == nil && !st.IsDir() {
@@ -277,6 +284,9 @@ func (c *Cache) deleteObjects(ctx context.Context, f *mediaFiles, keys []string,
 			f.bytes -= e.present
 			f.slack = 0
 			f.mu.Unlock()
+			if root == nil || e.name != f.nameOf(e.id) {
+				continue
+			}
 			for k := range e.segments() {
 				name := filepath.Join(e.name[:2], e.name+"-"+strconv.Itoa(k))
 				st, err := root.Lstat(name)

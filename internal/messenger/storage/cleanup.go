@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
+	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
@@ -28,10 +28,10 @@ func (s Source) cleanup(p *security.Manager, write bool, fn func(*historycache.C
 }
 
 // PlanCleanup binds confirmation to the original sessions. Reopening,
-// removing or locking an account between the two passes skips its work.
-func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Manager, gate *sync.Mutex, sources func() []Source) model.CleanupPlan {
-	gate.Lock()
-	defer gate.Unlock()
+// removing or locking an account between the two passes skips its work. Each
+// account is worked on under its lock, by its id: the others open, and
+// connect again, meanwhile.
+func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Manager, locks *keylock.Locks, sources func() []Source) model.CleanupPlan {
 	type job struct {
 		source Source
 		plan   *historycache.Cleanup
@@ -42,41 +42,53 @@ func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Mana
 		if _, ok := req.Accounts[s.ID]; !ok || ctx.Err() != nil {
 			continue
 		}
-		if s.Activity == nil {
-			s.Activity = new(model.MediaActivity)
-		}
-		err := s.cleanup(p, false, func(c *historycache.Cache) error {
-			plan, err := c.PlanCleanup(ctx, req, s.Activity, &total)
-			if err == nil {
-				jobs[s.ID] = job{s, plan}
+		func() {
+			defer locks.Lock(s.ID)()
+			s, ok := current(sources, s.ID)
+			if !ok {
+				return
 			}
-			return err
-		})
-		if err != nil {
-			total.Partial = true
-		}
+			if s.Activity == nil {
+				s.Activity = new(model.MediaActivity)
+			}
+			err := s.cleanup(p, false, func(c *historycache.Cache) error {
+				plan, err := c.PlanCleanup(ctx, req, s.Activity, &total)
+				if err == nil {
+					jobs[s.ID] = job{s, plan}
+				}
+				return err
+			})
+			if err != nil {
+				total.Partial = true
+			}
+		}()
 	}
 	total.Partial = total.Partial || len(jobs) != len(req.Accounts)
 	total.Run = func(ctx context.Context, include bool, progress func(int64)) model.CleanupResult {
-		gate.Lock()
-		defer gate.Unlock()
 		result := model.CleanupResult{Partial: total.Partial}
 		for _, s := range sources() {
 			j, ok := jobs[s.ID]
-			if !ok || s.Cache != j.source.Cache || s.History != j.source.History || s.Media != j.source.Media || ctx.Err() != nil {
+			if !ok || ctx.Err() != nil {
 				continue
 			}
-			delete(jobs, s.ID)
-			before := result.Removed.Count
-			err := s.cleanup(p, true, func(c *historycache.Cache) error {
-				return c.RunCleanup(ctx, j.plan, j.source.Activity, include, allocated, progress, &result)
-			})
-			if err != nil {
-				result.Partial = true
-			}
-			if result.Removed.Count > before && s.Invalidate != nil {
-				s.Invalidate()
-			}
+			func() {
+				defer locks.Lock(s.ID)()
+				s, ok := current(sources, s.ID)
+				if !ok || s.Cache != j.source.Cache || s.History != j.source.History || s.Media != j.source.Media || ctx.Err() != nil {
+					return
+				}
+				delete(jobs, s.ID)
+				before := result.Removed.Count
+				err := s.cleanup(p, true, func(c *historycache.Cache) error {
+					return c.RunCleanup(ctx, j.plan, j.source.Activity, include, allocated, progress, &result)
+				})
+				if err != nil {
+					result.Partial = true
+				}
+				if result.Removed.Count > before && s.Invalidate != nil {
+					s.Invalidate()
+				}
+			}()
 		}
 		result.Cancelled = ctx.Err() != nil
 		result.Partial = result.Partial || len(jobs) > 0
@@ -84,6 +96,38 @@ func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Mana
 		return result
 	}
 	return total
+}
+
+// current is the source of the account id as it is now: under its lock, a
+// session opened while the lock was waited for is seen.
+func current(sources func() []Source, id string) (Source, bool) {
+	for _, s := range sources() {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Source{}, false
+}
+
+// Details reads the names and previews of a page of cached media from what
+// the accounts keep, each under its lock.
+func Details(ctx context.Context, keys []model.StorageKey, p *security.Manager, locks *keylock.Locks, sources func() []Source) map[model.StorageKey]model.StorageDetail {
+	out := make(map[model.StorageKey]model.StorageDetail)
+	accounts := map[string][]model.StorageKey{}
+	for _, k := range keys {
+		accounts[k.Account] = append(accounts[k.Account], k)
+	}
+	for id, page := range accounts {
+		func() {
+			defer locks.Lock(id)()
+			s, ok := current(sources, id)
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			_ = s.cleanup(p, false, func(c *historycache.Cache) error { return c.StorageDetails(ctx, page, out) })
+		}()
+	}
+	return out
 }
 
 // ClearProfile is independent of media cleanup. Only the browser owner
