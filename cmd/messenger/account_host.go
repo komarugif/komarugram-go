@@ -999,6 +999,7 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
+	store.SetAutoPolicy(storage.AutoPolicy(h.preferences.Global().AutoDownload))
 	unlock := h.storageLocks.Lock(a.ID)
 	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
 	unlock()
@@ -1047,6 +1048,23 @@ func (h *accountWindows) SetStorageException(ctx context.Context, account string
 
 // ApplyStoragePolicy implements model.StorageKeeper: the settings changed.
 func (h *accountWindows) ApplyStoragePolicy(ctx context.Context) { h.sweep(ctx, true) }
+
+// followAutoDownload has the accounts running download on their own what the
+// settings say, as they change.
+func (h *accountWindows) followAutoDownload() {
+	h.preferences.Subscribe(func() {
+		policy := storage.AutoPolicy(h.preferences.Global().AutoDownload)
+		h.mu.Lock()
+		stores := make([]*tgstore.Store, 0, len(h.sessions))
+		for _, s := range h.sessions {
+			stores = append(stores, s.store)
+		}
+		h.mu.Unlock()
+		for _, store := range stores {
+			store.SetAutoPolicy(policy)
+		}
+	})
+}
 
 func (h *accountWindows) sweep(ctx context.Context, all bool) {
 	policy := storage.Policy(h.preferences.Global().MediaRules)

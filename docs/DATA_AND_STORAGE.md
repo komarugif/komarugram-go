@@ -168,7 +168,8 @@ the maintainer.
 
 ### Data and Storage
 
-Data and Storage opens a page with Storage Usage and Network Usage.
+Data and Storage opens a page with Storage Usage, Network Usage and, in a
+card of its own, Automatic media download (see "Automatic downloads").
 Back from either returns to this page. The storage total comes from the
 last scan. Opening the parent or Network Usage starts no scan.
 
@@ -201,6 +202,47 @@ Direct HTTP downloads count response bytes read by the application
 and lyrics belong to the requesting account. External players, browsers,
 network framing and transport overhead are outside this measure.
 No connection-cost split is inferred.
+
+### Automatic downloads
+
+An automatic download is one nobody asked for: of the media the history, the
+feed or the shared media show, as they come to the screen. Which start is said
+by type of chats (private, groups with supergroups, channels), as in Telegram
+Desktop's "Automatic media download", for every account:
+
+| Kind | By default | Where it is refused |
+|---|---|---|
+| Photos | On | The tile keeps the blurred preview, with a mark to load it and its size |
+| GIFs read whole (64 MiB at most) | On | The same, over the still |
+| Videos, and larger GIFs, up to the size chosen (10 MB) | Off | As before: the video streams when played |
+| Files up to the same size | Off | As before: the file downloads when opened |
+
+The defaults are what the client did before there was a choice. Android's (15
+MB of videos and 3 MB of files over Wi-Fi) would go through a cache of 512 MB
+quickly. Thumbnails, stickers and emoji are not under the settings; music and
+voice messages come as they are played. Autoplay is apart: it says what plays
+of what is there.
+
+The gate is in the store, between the cache and the network. `chatmedia` marks
+the request (`model.AutomaticDownload`) of media its view shows unasked
+(`Manager.SetAutomatic`); `tgstore.MediaProgress` answers from the cache or the
+user's downloads, and else, against the policy, with `model.ErrNotAutomatic`,
+asking Telegram nothing. The tile then waits as a cancelled one does, and a
+click (`Manager.Retry`) asks without the mark, for every size of that photo.
+Changing the settings asks again (`AutoRevision`).
+
+Videos and files are fetched by the store itself (`tgstore/autodownload.go`),
+through `MediaStream`, so that the parts played already are not asked for
+again: two at once, shared by the account's windows. One waiting for its turn
+is dropped two seconds after it was last on the screen; one started goes on.
+Not fetched: what the cache or the user's downloads have, what was sent from
+here, what is larger than half the maximum of the cache, anything on a full
+disk. Its progress shows as a download's does (`downloadMark`, the file's row),
+and is cancelled the same way, for as long as the client runs. What the user
+or the limit removed from the cache does not come back by itself either, until
+the client starts again.
+
+Exceptions for single chats, which Telegram Desktop has, are not made.
 
 ### Storage Usage
 
@@ -680,7 +722,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | 4. Media explorer | Media/Files/Music tabs, local previews, paging, multi-selection, single-file cleanup | Large caches stay responsive; browsing downloads nothing; selections do not double-count |
 | 5. Retention and size | Done: "Retention" | Fake-clock tests show expiry, refresh on use, exception precedence and protected media across restarts |
 | 6. Network usage | Sent/received counters by category, reset date, confirmed reset | Cache hits add nothing; bytes counted once, at a declared layer; resetting keeps the cache |
-| 7. Automatic downloads | Gates for preview/full download and prefetch by kind, size and peer type; manual override | A denied automatic request never starts; an explicit one still fetches |
+| 7. Automatic downloads | Done: "Automatic downloads" | A denied automatic request never starts; an explicit one still fetches |
 | 8. Full disk | Done: "When the disk is full" | On a file system filled on purpose, new messages and history pages still show, nothing protected is lost, and after space is freed the cache catches up without holes |
 | 9. Clearing messages | "Clearing messages": the action, spans cut, protected messages kept, the scenario above | The scenario's tests pass offline and online, in both protection modes |
 
@@ -854,8 +896,10 @@ with `TestAccountPeriods`, `TestWireUsage` and `TestDownloadBytesRead`,
 navigation and reset with `TestNetworkUsage`, and the screens with
 `go run ./cmd/render-all -only '^settings-(data|network.*)$' /tmp/network`.
 
-Phase 7: tell downloading from autoplay and streaming; put the gate where
-`chatmedia`/`tgstore` start network work, not in the UI.
+Phase 7 is implemented under "Automatic downloads". Check it with
+`TestAutomaticMediaRefused`, `TestAutoDownload`, `TestAutoDownloadStops`,
+`TestRefusedMediaWait` and `TestAutoDownloadSettings`, and the screens with
+`go run ./cmd/render-all -only '^(download-mark|settings-data.*)$' /tmp/auto`.
 
 ## Verification
 

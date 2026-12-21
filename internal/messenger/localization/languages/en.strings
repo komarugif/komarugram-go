@@ -2919,6 +2919,21 @@
 "usage.gb" = "GB";
 "usage.tb" = "TB";
 
+"autoload.title" = "Automatic media download";
+"autoload.private" = "In private chats";
+"autoload.groups" = "In groups";
+"autoload.channels" = "In channels";
+"autoload.photos" = "Photos";
+"autoload.gifs" = "GIFs";
+"autoload.videos" = "Videos";
+"autoload.files" = "Files";
+"autoload.nothing" = "Nothing";
+"autoload.limit" = "Limit by size";
+"autoload.up_to" = "up to {size}";
+"autoload.pick" = "Media download into the cache when they come to the screen. The size limits videos and files.";
+"autoload.over_cache" = "The cache holds {size} at most: a video or a file larger than half of it does not download by itself.";
+"autoload.note" = "What does not download by itself waits for a click. Videos, music and voice messages also download as you play them.";
+
 "network.title" = "Network Usage";
 "network.telegram" = "Messages and other Telegram data";
 "network.files" = "Files and media";

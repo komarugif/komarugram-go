@@ -1377,3 +1377,68 @@ func TestClearedAvatarComesBack(t *testing.T) {
 		t.Fatal("the avatar stays gone", s.calls.Load())
 	}
 }
+
+// refusingSource refuses what nobody asked for until allowed.
+type refusingSource struct {
+	fakeSource
+	allowed  atomic.Bool
+	revision atomic.Uint64
+}
+
+func (s *refusingSource) AutoRevision() uint64 { return s.revision.Load() }
+
+func (s *refusingSource) Media(ctx context.Context, m model.Message) ([]byte, error) {
+	if model.IsAutomatic(ctx) && !s.allowed.Load() {
+		return nil, model.ErrNotAutomatic
+	}
+	return s.fakeSource.Media(ctx, m)
+}
+
+// Media the settings do not download on their own wait as those cancelled,
+// without an error, until the user asks for them, which stays asked for at
+// another size; or until the settings change.
+func TestRefusedMediaWait(t *testing.T) {
+	var b bytes.Buffer
+	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8)))
+	source := &refusingSource{fakeSource: fakeSource{data: b.Bytes()}}
+	m := New(source, func() {})
+	t.Cleanup(m.Close)
+	photo := func(id string) model.Message {
+		return model.Message{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: id, MIMEType: "image/png"}}
+	}
+	status := func(msg model.Message) Status {
+		m.BeginFrame()
+		defer m.EndFrame()
+		m.SetAutomatic(true)
+		defer m.SetAutomatic(false)
+		return m.Status(msg, false)
+	}
+	until := func(what string, msg model.Message, done func(Status) bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+			st := status(msg)
+			if done(st) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %+v", what, st)
+			}
+		}
+	}
+	refused := func(st Status) bool { return st.Cancelled && !st.Loading && st.Err == nil }
+	loaded := func(st Status) bool { return st.Frame != nil && !st.Cancelled }
+	until("refused", photo("photo/1/m"), refused)
+	until("another refused", photo("photo/2/m"), refused)
+	if n := source.calls.Load(); n != 0 {
+		t.Fatalf("%d downloads", n)
+	}
+	m.Retry(photo("photo/1/m"))
+	until("asked for", photo("photo/1/m"), loaded)
+	until("larger", photo("photo/1/x"), loaded)
+	source.allowed.Store(true)
+	if !refused(status(photo("photo/2/m"))) {
+		t.Fatal("asked for again with the settings as they were")
+	}
+	source.revision.Add(1)
+	until("allowed", photo("photo/2/m"), loaded)
+}

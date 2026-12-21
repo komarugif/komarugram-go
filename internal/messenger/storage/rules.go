@@ -32,6 +32,19 @@ func Policy(r preferences.MediaRules) model.StoragePolicy {
 	return p
 }
 
+// AutoPolicy is which media the settings a download on their own.
+func AutoPolicy(a preferences.AutoDownload) model.AutoPolicy {
+	var p model.AutoPolicy
+	for i, r := range a.Rules() {
+		limit := r.LimitMB
+		if limit == 0 {
+			limit = preferences.AutoLimitDefault
+		}
+		p[i] = model.AutoRule{Photos: !r.NoPhotos, GIFs: !r.NoGIFs, Videos: r.Videos, Files: r.Files, Limit: int64(limit) << 20}
+	}
+	return p
+}
+
 // sweepEvery is how long an account's media go between the times what is not
 // to be kept is looked for: the ages are of days.
 const sweepEvery = 6 * time.Hour

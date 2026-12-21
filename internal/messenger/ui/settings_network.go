@@ -50,7 +50,7 @@ func (p *settingsPage) layoutData(gtx layout.Context, l localization.Catalog) la
 	if n := p.usage.footprint; n > 0 {
 		storage = usageSize(l, n) + " · " + l.T("usage.all")
 	}
-	return card(gtx, func(gtx layout.Context) layout.Dimensions {
+	usage := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return p.items[settingsStorage].Layout(gtx, iconFolder, l.T("usage.usage"), storage)
@@ -58,7 +58,14 @@ func (p *settingsPage) layoutData(gtx layout.Context, l localization.Catalog) la
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return p.items[settingsNetwork].Layout(gtx, iconNetworkUsage, l.T("network.title"), network)
 			}))
-	}, 6)
+	}
+	if p.autoload.prefs == nil {
+		return card(gtx, usage, 6)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return card(gtx, usage, 6) }),
+		vspace(12),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.autoload.layout(gtx, l) }))
 }
 
 func (p *settingsPage) updateNetwork(gtx layout.Context, l localization.Catalog) {

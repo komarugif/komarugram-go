@@ -354,8 +354,18 @@ func settingsAccountsRender(t *testing.T) {
 	size := image.Pt(900, 1300)
 	var show settingsSection
 	switch section {
-	case "data":
-		show, size.Y = settingsData, 440
+	case "data", "data-auto-hover":
+		show, size.Y = settingsData, 860
+	case "data-auto", "data-auto-dark":
+		show, size = settingsData, image.Pt(640, 1000)
+		must(prefs.SetAutoDownload(preferences.AutoDownload{
+			Private:  preferences.AutoDownloadRule{Videos: true, Files: true, LimitMB: 500},
+			Channels: preferences.AutoDownloadRule{NoPhotos: true, NoGIFs: true},
+		}))
+		if section == "data-auto-dark" {
+			must(prefs.SetTheme(preferences.ThemeDark))
+			must(prefs.SetLanguage("en"))
+		}
 	case "network", "network-hover", "network-tab-hover", "network-dark", "network-reset", "network-empty", "network-narrow":
 		show, size = settingsNetwork, image.Pt(640, 1100)
 		switch section {
@@ -520,6 +530,8 @@ func settingsAccountsRender(t *testing.T) {
 		}
 	}
 	switch section {
+	case "data-auto", "data-auto-dark":
+		p.autoload.rows[model.AutoPrivate].click.Click()
 	case "network-dark", "network-reset":
 		p.network.scopes.tabs[1].click.Click()
 		h.frame(nil)
@@ -595,7 +607,7 @@ func settingsAccountsRender(t *testing.T) {
 			v.links.revoke.click.Click()
 			h.frame(nil)
 		}
-	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover":
+	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover", "data-auto-hover":
 		h.ready()
 		var router input.Router
 		frame := func() {
@@ -609,6 +621,8 @@ func settingsAccountsRender(t *testing.T) {
 		if section != "folders-hover" {
 			target, key := &p.network.reset, "network.reset"
 			switch section {
+			case "data-auto-hover":
+				target, key = &p.autoload.rows[model.AutoGroups].surface, "autoload.groups"
 			case "network-tab-hover":
 				target, key = &p.network.scopes.tabs[1], "usage.all"
 			case "storage-tab-hover":

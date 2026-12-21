@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
 	"komarugram/pkg/mp4"
 
 	"gio-mw/token"
@@ -114,9 +115,19 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	// A video or a GIF on its way into the user's downloads draws the ring
 	// of it, which takes its own clicks: the rest of the tile plays it
 	// meanwhile, and stays hovered under the ring.
+	// One on its way into the cache on its own does the same.
 	down, downTotal, downloading := p.downloading(m)
+	auto := false
+	if !downloading && (m.Kind == model.MessageVideo || m.Kind == model.MessageGIF) {
+		down, downTotal, auto = p.autoDownloading(gtx, m)
+		downloading = auto
+	}
 	if downloading && r.cancel.Clicked(gtx) {
-		p.files.cancelDownload(m.Key)
+		if auto {
+			p.cancelAuto(m)
+		} else {
+			p.files.cancelDownload(m.Key)
+		}
 		downloading = false
 	}
 	if !downloading && r.cancel.click.Hovered() {
@@ -188,6 +199,10 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		}
 	}
 	if !useLocal && target.Media != nil {
+		// Nobody asked for a photo or a GIF that comes to the screen: the
+		// settings say whether it downloads. The poster of a video and a
+		// sticker are not theirs to say.
+		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker)
 		// An inline GIF may fetch frames for playback. Keep the local still
 		// visible while those frames start arriving.
 		if spoiler {
@@ -205,6 +220,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			}
 			status = p.media.StatusHover(target, size, crop, hover)
 		}
+		p.media.SetAutomatic(false)
 		if inline && local != nil {
 			status.Preview = local
 		}
@@ -216,6 +232,10 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	frame, preview, err := status.Frame, status.Preview, status.Err
 	loading, cancelled := status.Loading, status.Cancelled
+	// A GIF tells how it comes over the still it shows, once it is one to
+	// wait for.
+	fetching := inline && status.Fetching && status.Total >= transferTold
+	loading = loading || fetching
 	// progress is below 0 while the size is not known.
 	progress := float32(-1)
 	if status.Total > 0 {
@@ -356,7 +376,8 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
 			}()
 		}
-		if uploading || !downloading && !spoiler && (video || loading && (!inline || local == nil) || cancelled || err != nil) {
+		marked := uploading || !downloading && !spoiler && (video || fetching || loading && (!inline || local == nil) || cancelled || err != nil)
+		if marked {
 			diameter := min(gtx.Dp(48), min(size.X, size.Y))
 			origin := image.Pt((size.X-diameter)/2, (size.Y-diameter)/2)
 			offset(gtx, origin, func(gtx layout.Context) layout.Dimensions {
@@ -390,10 +411,18 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// known; bottom is where that plate ends.
 		bottom := 0
 		way := transferText(upload.Done, upload.Total)
-		if !uploading {
+		switch {
+		case uploading:
+		case downloading:
 			way = transferText(down, downTotal)
+		case !marked || video:
+		case cancelled && target.Media != nil && target.Media.Size > 0:
+			// What a click on the mark downloads.
+			way = sendfiles.Size(target.Media.Size)
+		case loading && status.Total >= transferTold:
+			way = transferText(status.Downloaded, status.Total)
 		}
-		if (uploading || downloading) && way != "" {
+		if way != "" {
 			macro := op.Record(gtx.Ops)
 			pgtx := gtx
 			pgtx.Constraints = layout.Constraints{Max: size}
@@ -531,6 +560,10 @@ func videoPlateText(m model.Message, gif, timeOnly bool, l localization.Catalog)
 	}
 	return text
 }
+
+// transferTold is the least a photo or a GIF on its way into the cache tells
+// the size of: the plate of a smaller one would be gone as soon as seen.
+const transferTold = 1 << 20
 
 // mediaPlateGap is the least space between two plates side by side at the
 // bottom of a tile.

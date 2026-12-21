@@ -109,7 +109,16 @@ func (p *chatPage) webPreview(gtx layout.Context, r *messageRow, m model.Message
 			offset(gtx, image.Pt(size.X-pad.X-thumb, pad.Y), func(gtx layout.Context) layout.Dimensions {
 				defer clip.UniformRRect(image.Rectangle{Max: image.Pt(thumb, thumb)}, gtx.Dp(4)).Push(gtx.Ops).Pop()
 				photo := model.Message{Key: m.Key, Kind: model.MessagePhoto, Media: w.Photo}
-				if frame, _ := p.media.Frame(photo, animate); frame != nil {
+				p.media.SetAutomatic(true)
+				status := p.media.Status(photo, animate)
+				p.media.SetAutomatic(false)
+				frame := status.Frame
+				if frame == nil && status.Cancelled {
+					// The settings download no photos: a click opens the
+					// link, not the photo.
+					frame = status.Preview
+				}
+				if frame != nil {
 					gtx.Constraints = layout.Exact(image.Pt(thumb, thumb))
 					return widget.Image{Src: p.images.Op(frame), Fit: widget.Cover}.Layout(gtx)
 				}

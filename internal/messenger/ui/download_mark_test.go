@@ -134,9 +134,75 @@ func TestAlbumDownloadCancels(t *testing.T) {
 	}
 }
 
+// autoStore downloads the videos and the files it is shown into its cache, as
+// far as half of them, until they are cancelled.
+type autoStore struct {
+	haltedStore
+	cancelled map[model.MessageKey]bool
+}
+
+func (s autoStore) AutoDownload(m model.Message, _ bool) (done, total int64, ok bool) {
+	if m.Kind != model.MessageVideo && m.Kind != model.MessageFile || s.cancelled[m.Key] {
+		return 0, 0, false
+	}
+	return m.Media.Size / 2, m.Media.Size, true
+}
+
+func (s autoStore) CancelAutoDownload(m model.Message) { s.cancelled[m.Key] = true }
+
+// MediaProgress refuses the photos nobody asked for, and is halfway through
+// the GIFs.
+func (s autoStore) MediaProgress(ctx context.Context, m model.Message, progress func(done, total int64)) ([]byte, error) {
+	switch {
+	case m.Kind == model.MessageGIF:
+		progress(m.Media.Size/2, m.Media.Size)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	case model.IsAutomatic(ctx):
+		return nil, model.ErrNotAutomatic
+	}
+	return s.Media(ctx, m)
+}
+
+// A video and a file on their way into the cache on their own show it as
+// those the user downloads do, and are cancelled the same way: the video by
+// its ring, which does not open it, the file by its row.
+func TestAutoDownloadCancels(t *testing.T) {
+	store := autoStore{cancelled: map[model.MessageKey]bool{}}
+	h := newMenuHarnessOn(t, func(_ *menuStore, messages []model.Message) {
+		wideVideo(&messages[1], 10<<20)
+		messages[2].Kind, messages[2].Text = model.MessageFile, ""
+		messages[2].Media = &model.MessageMedia{ID: "document/9", MIMEType: "application/zip", Size: 10 << 20, FileName: "build.zip"}
+	}, func(s *menuStore) model.ConversationStore {
+		store.haltedStore = haltedStore{menuStore: s}
+		return store
+	})
+	opened := 0
+	h.page.videoEngine = func(model.Message) string { return videoWASM }
+	h.page.openVideo = func(model.Message, time.Duration) { opened++ }
+	h.frames(30)
+	ring := center(semanticsOf(&h.router).node(t, localization.For("en").T("menu.cancel_download")).Desc.Bounds)
+	h.press(pointer.ButtonPrimary, ring)
+	h.press(pointer.ButtonPrimary, h.messageAt(3))
+	h.frames(2)
+	for _, id := range []model.MessageID{2, 3} {
+		if !store.cancelled[model.MessageKey{ChatID: 1, MessageID: id}] {
+			t.Fatalf("message %d goes on", id)
+		}
+	}
+	if opened != 0 || h.page.files != nil && len(h.page.files.active()) != 0 {
+		t.Fatal("cancelled, and opened")
+	}
+	h.press(pointer.ButtonPrimary, ring)
+	h.frames(2)
+	if opened != 1 {
+		t.Fatal("the video does not open where its ring was")
+	}
+}
+
 // TestRenderDownloadMark saves videos on their way into the downloads, alone
-// and in an album, with the pointer away and over the ring, for looking at
-// them:
+// and in an album, with the pointer away and over the ring, and what comes
+// into the cache on its own or waits for a click, for looking at them:
 //
 //	DOWNLOAD_MARK_PNG_DIR=/tmp/marks go test ./internal/messenger/ui -run RenderDownloadMark
 func TestRenderDownloadMark(t *testing.T) { rendering(t, downloadMarkRender) }
@@ -156,8 +222,22 @@ func downloadMarkRender(t *testing.T) {
 	if err := png.Encode(&encoded, picture); err != nil {
 		t.Fatal(err)
 	}
-	for _, view := range []string{"download-mark", "download-mark-hover"} {
+	for _, view := range []string{"download-mark", "download-mark-hover", "download-mark-auto"} {
+		auto := view == "download-mark-auto"
 		h := newMenuHarnessOn(t, func(_ *menuStore, messages []model.Message) {
+			if auto {
+				thumb := &model.MessageMedia{ID: "thumb", MIMEType: "image/png", Width: 240, Height: 135, Preview: encoded.Bytes()}
+				for i := range 3 {
+					wideVideo(&messages[i], 24<<20)
+					messages[i].Media.Width, messages[i].Media.Height = 420, 150
+					messages[i].Media.Thumbnail, messages[i].Media.Preview = thumb, encoded.Bytes()
+				}
+				messages[1].Kind, messages[1].Media.MIMEType, messages[1].Media.Size = model.MessagePhoto, "image/png", 180<<10
+				messages[2].Kind = model.MessageGIF
+				messages[3].Kind, messages[3].Text = model.MessageFile, ""
+				messages[3].Media = &model.MessageMedia{ID: "document/9", MIMEType: "application/zip", Size: 24 << 20, FileName: "build.zip"}
+				return
+			}
 			for i := range 4 {
 				if i == 1 {
 					continue
@@ -168,13 +248,20 @@ func downloadMarkRender(t *testing.T) {
 					messages[i].GroupedID = 7
 				}
 			}
-		}, func(s *menuStore) model.ConversationStore { return haltedStore{s, encoded.Bytes()} })
+		}, func(s *menuStore) model.ConversationStore {
+			if auto {
+				return autoStore{haltedStore: haltedStore{s, encoded.Bytes()}}
+			}
+			return haltedStore{s, encoded.Bytes()}
+		})
 		h.page.files = newAttachmentFiles()
 		defer h.page.files.Close()
 		h.animate = true
 		l := localization.For("en")
-		h.page.saveMessage(h.page.messages[0], saveToDownloads, l)
-		h.page.saveAlbum(h.page.messages[2].Attachments, l)
+		if !auto {
+			h.page.saveMessage(h.page.messages[0], saveToDownloads, l)
+			h.page.saveAlbum(h.page.messages[2].Attachments, l)
+		}
 		h.frames(40)
 		if view == "download-mark-hover" {
 			hoverLabel(t, &h.router, l.T("menu.cancel_download"))

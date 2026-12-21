@@ -37,6 +37,17 @@
 "audio.volume" = "lng_ringtones_box_volume";
 "audio.yesterday" = "lng_player_message_yesterday";
 
+"autoload.channels" = "lng_media_auto_in_channels";
+"autoload.files" = "lng_media_file_title";
+"autoload.gifs" = "lng_media_animation_title";
+"autoload.groups" = "lng_media_auto_in_groups";
+"autoload.limit" = "lng_media_size_limit";
+"autoload.photos" = "lng_media_photo_title";
+"autoload.private" = "lng_media_auto_in_private";
+"autoload.title" = "lng_media_auto_settings";
+"autoload.up_to" = "lng_media_size_up_to";
+"autoload.videos" = "lng_media_video_title";
+
 "bot.hide_keyboard" = "lng_bot_keyboard_hide";
 "bot.show_keyboard" = "lng_bot_keyboard_show";
 "bot.start" = "lng_bot_start";

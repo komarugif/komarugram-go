@@ -72,6 +72,13 @@ type entry struct {
 	lastProgress      time.Time
 	lastVisible       time.Time
 	cancelled         bool
+	// automatic is set for media nobody asked for (SetAutomatic), and
+	// refused once the source would not download them so: they wait for
+	// Retry, as cancelled ones do.
+	automatic, refused bool
+	// fetching is set while its data come from the network, whatever shows
+	// meanwhile.
+	fetching bool
 	// offered is set by OfferLoad; UI thread only.
 	offered bool
 	// waiting is set once a GIF is ready to play; one with no thumbnail
@@ -199,6 +206,13 @@ type Manager struct {
 	// Deferred was last called. UI thread only.
 	deferring bool
 	deferred  int
+	// automatic marks the media asked for as asked for by nobody
+	// (SetAutomatic); wanted are those the user asked for since, by object.
+	// autoRevision is the source's when the media refused were asked for.
+	// UI thread only.
+	automatic    bool
+	wanted       map[string]bool
+	autoRevision uint64
 	// held keeps the blurred previews of the media deferring held back,
 	// by id: they cost no download, and show meanwhile.
 	held map[string]image.Image
@@ -239,6 +253,9 @@ func New(source Source, changed func()) *Manager {
 	if src, ok := source.(model.MediaActivitySource); ok {
 		m.activity = src.MediaActivity()
 		m.revision = m.activity.Revision()
+	}
+	if src, ok := source.(model.AutoRevision); ok {
+		m.autoRevision = src.AutoRevision()
 	}
 	m.lottie.open = lottie.NewRuntime
 	m.vp9.open = vp9.NewRuntime
@@ -416,7 +433,7 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		if m.activity != nil {
 			ctx = m.activity.DownloadContext(ctx)
 		}
-		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
+		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], automatic: m.asksNobody(msg), frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
 			delete(m.seeks, key)
@@ -585,6 +602,11 @@ func (m *Manager) SetHolding(holding bool) { m.holding = holding }
 // to be measured, ask so. It runs on the UI goroutine.
 func (m *Manager) SetQuiet(quiet bool) { m.quiet = quiet }
 
+// Quiet tells what SetQuiet set, and Deferring what SetDeferring did, for
+// loads that are not the manager's own.
+func (m *Manager) Quiet() bool     { return m.quiet }
+func (m *Manager) Deferring() bool { return m.deferring }
+
 // SetDeferring makes the media asked for until SetDeferring(false), that
 // were not asked for before, start no load: they show as loading, ring
 // and all, and start when it is off. Media already on their way go on, and
@@ -592,6 +614,18 @@ func (m *Manager) SetQuiet(quiet bool) { m.quiet = quiet }
 // anything to be read, when what is on screen is off it in a moment. It
 // runs on the UI goroutine.
 func (m *Manager) SetDeferring(deferring bool) { m.deferring = deferring }
+
+// SetAutomatic makes the media asked for until SetAutomatic(false) those the
+// view shows without being asked: the source downloads them only where the
+// settings say (model.AutomaticDownload), and one refused shows as cancelled,
+// for Retry to download it all the same. It runs on the UI goroutine.
+func (m *Manager) SetAutomatic(automatic bool) { m.automatic = automatic }
+
+// asksNobody tells whether msg is asked for by nobody: SetAutomatic is on,
+// and the user has not asked for it.
+func (m *Manager) asksNobody(msg model.Message) bool {
+	return m.automatic && !m.wanted[model.MediaObject(msg.Media.ID)]
+}
 
 // Deferred tells how many media asked for since it was last called were
 // held back by SetDeferring, and starts counting anew: they are asked for
@@ -704,6 +738,20 @@ func (m *Manager) begin(now time.Time) {
 				}
 			}
 			m.revision = rev
+		}
+	}
+	if src, ok := m.source.(model.AutoRevision); ok {
+		if rev := src.AutoRevision(); rev != m.autoRevision {
+			m.autoRevision = rev
+			for key, e := range m.entries {
+				e.mu.Lock()
+				refused := e.refused
+				e.mu.Unlock()
+				if refused {
+					delete(m.entries, key)
+				}
+			}
+			clear(m.rowsFailed)
 		}
 	}
 	m.generation++
@@ -882,6 +930,10 @@ func (m *Manager) shrink(key string) (freed int64) {
 }
 func (m *Manager) Retry(msg model.Message) {
 	if msg.Media != nil {
+		if m.wanted == nil {
+			m.wanted = map[string]bool{}
+		}
+		m.wanted[model.MediaObject(msg.Media.ID)] = true
 		delete(m.cancelled, msg.Media.ID)
 		if e := m.entries[msg.Media.ID]; e != nil {
 			e.cancel()
@@ -1032,12 +1084,16 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 	}
 	var data []byte
 	if err == nil {
+		ctx := ctx
+		if e.automatic {
+			ctx = model.AutomaticDownload(ctx)
+		}
 		if source, ok := m.source.(interface {
 			MediaProgress(context.Context, model.Message, func(int64, int64)) ([]byte, error)
 		}); ok {
 			data, err = source.MediaProgress(ctx, msg, func(done, total int64) {
 				e.mu.Lock()
-				e.downloaded, e.total = done, total
+				e.downloaded, e.total, e.fetching = done, total, true
 				notify := time.Since(e.lastProgress) > 100*time.Millisecond
 				if notify {
 					e.lastProgress = time.Now()
@@ -1050,6 +1106,17 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		} else {
 			data, err = m.source.Media(ctx, msg)
 		}
+		e.mu.Lock()
+		e.fetching = false
+		e.mu.Unlock()
+	}
+	if errors.Is(err, model.ErrNotAutomatic) {
+		release()
+		e.mu.Lock()
+		e.refused = true
+		e.mu.Unlock()
+		m.changed()
+		return
 	}
 	if err != nil {
 		release()
@@ -1976,6 +2043,9 @@ type Status struct {
 	Err                error
 	Downloaded, Total  int64
 	Loading, Cancelled bool
+	// Fetching is set while the media come from the network: Loading ends
+	// for a GIF once its still shows.
+	Fetching bool
 	// PlayingFullRate reports active playback on the 60 Hz media clock.
 	PlayingFullRate bool
 }
@@ -2014,7 +2084,7 @@ func (m *Manager) status(msg model.Message, animate bool, want image.Point, cove
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st := Status{Frame: frame, Preview: e.preview, Err: e.err, Downloaded: e.downloaded, Total: e.total, Loading: e.frame == nil && e.err == nil && !e.cancelled && !e.waiting, Cancelled: e.cancelled}
+	st := Status{Frame: frame, Preview: e.preview, Err: e.err, Downloaded: e.downloaded, Total: e.total, Loading: e.frame == nil && e.err == nil && !e.cancelled && !e.refused && !e.waiting, Cancelled: e.cancelled || e.refused, Fetching: e.fetching && !e.cancelled}
 	st.PlayingFullRate = fullRate && animate && !m.quiet && !m.paused && !m.holding &&
 		e.worker && e.every == 1 && e.played == m.generation && !m.stopped[msg.Media.ID]
 	if st.Loading && !m.quiet {

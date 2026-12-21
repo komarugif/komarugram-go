@@ -40,7 +40,8 @@ const pagePause = 300 * time.Millisecond
 type Store struct {
 	mediaActivity      model.MediaActivity
 	diskFull           atomic.Bool // see full.go
-	localInbox         localInbox  // guarded by mu
+	auto               autoDownloads
+	localInbox         localInbox // guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
 	outbox             outgoingQueue

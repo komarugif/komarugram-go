@@ -808,3 +808,27 @@ func (c *Cache) saveFileMedia(id string, b []byte, kind model.MediaKind) error {
 	}
 	return nil
 }
+
+// MediaWhole reports whether medium id is in the cache whole. It is no use of
+// it, as opening it is: what is only looked at ages on.
+func (c *Cache) MediaWhole(ctx context.Context, id string) (bool, error) {
+	c.mu.Lock()
+	var one int
+	err := c.db.QueryRowContext(ctx, `SELECT 1 FROM media WHERE key=?`, id).Scan(&one)
+	c.mu.Unlock()
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err == nil, err
+	}
+	f, err := c.files()
+	if err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e := f.entries[id]
+	return e != nil && e.complete(), nil
+}
+
+// MediaLimit is the maximum set with SetMediaLimit, model.NoMediaLimit for
+// none.
+func (c *Cache) MediaLimit() int64 { return c.mediaLimit.Load() }

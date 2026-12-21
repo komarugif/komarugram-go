@@ -131,6 +131,9 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if strings.HasSuffix(m.Media.ID, webmFirstSuffix) {
 		return s.webmFirstPicture(ctx, m)
 	}
+	if model.IsAutomatic(ctx) && !s.autoAllows(m) {
+		return nil, model.ErrNotAutomatic
+	}
 	// Telegram said to wait before this file again: asked meanwhile, it
 	// says so again, on every show of what draws it.
 	c.mu.Lock()

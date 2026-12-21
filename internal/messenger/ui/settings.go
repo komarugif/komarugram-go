@@ -142,7 +142,8 @@ func motionShort(l localization.Catalog) map[powersave.Mode]string {
 
 // settingsPage shows the main settings page or one of its sections.
 type settingsPage struct {
-	network networkView
+	network  networkView
+	autoload autoDownloadView
 	// from is the section that opened this one, when back goes there
 	// rather than to the main page.
 	from        settingsSection
@@ -647,6 +648,8 @@ func (p *settingsPage) show(section settingsSection) {
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
+	case settingsData:
+		p.autoload.dialog.Hide()
 	case settingsNetwork:
 		p.network.scope = 0
 		p.network.dialog.Hide()
@@ -677,7 +680,9 @@ func (p *settingsPage) show(section settingsSection) {
 
 func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language string) {
 	p.players.receive()
-	if p.section == settingsData || p.section == settingsStorage {
+	if p.section == settingsData && p.autoload.update(gtx) {
+		// Its dialog is over the page, and takes the keys.
+	} else if p.section == settingsData || p.section == settingsStorage {
 		p.updateUsage(gtx, localization.For(language))
 	} else if p.section == settingsNetwork {
 		p.updateNetwork(gtx, localization.For(language))
@@ -1196,6 +1201,8 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	p.followLogOut(gtx)
 	if p.section == settingsNetwork {
 		p.network.overlay(gtx, l)
+	} else if p.section == settingsData {
+		p.autoload.overlay(gtx, l)
 	} else if p.section == settingsStorage {
 		p.usage.cleanup.overlay(gtx, l)
 		p.overlayRules(gtx, l)
@@ -2270,6 +2277,8 @@ func (p *settingsPage) goBack(gtx layout.Context) {
 			return
 		}
 		p.show(settingsData)
+	} else if p.section == settingsData && p.autoload.dialog.Shown() {
+		p.autoload.dialog.Close()
 	} else if p.section == settingsStorage {
 		p.backUsage()
 	} else if p.from == settingsStorage {

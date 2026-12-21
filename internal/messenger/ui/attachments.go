@@ -25,6 +25,7 @@ import (
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 )
 
 // Exported attachments live in a private temporary directory only while this
@@ -164,6 +165,27 @@ func (p *chatPage) downloading(m model.Message) (done, total int64, ok bool) {
 	return d.done, d.total, true
 }
 
+// autoDownloading tells how far the video or the file of m went on its way
+// into the cache, downloaded on its own as the settings say, and puts it on
+// its way if they do: m is on the screen. The page draws again while it goes.
+func (p *chatPage) autoDownloading(gtx layout.Context, m model.Message) (done, total int64, ok bool) {
+	source, is := p.source.(model.AutoDownloader)
+	if !is || p.snapshotting || p.media == nil || p.media.Quiet() {
+		return 0, 0, false
+	}
+	done, total, ok = source.AutoDownload(m, !p.media.Deferring())
+	if ok {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+	}
+	return done, total, ok
+}
+
+func (p *chatPage) cancelAuto(m model.Message) {
+	if source, ok := p.source.(model.AutoDownloader); ok {
+		source.CancelAutoDownload(m)
+	}
+}
+
 // progressWriter counts what goes through it into d, and has the page drawn
 // again at most 30 times a second.
 type progressWriter struct {
@@ -248,6 +270,8 @@ func (p *chatPage) downloadFile(m model.Message, open bool, saved string) {
 		f.cancelDownload(m.Key)
 		return
 	}
+	// It comes once, on the way the user chose.
+	p.cancelAuto(m)
 	p.reportMedia(nil)
 	f.wg.Go(func() {
 		defer end()
@@ -351,9 +375,20 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 	}
 	playing := m.Kind == model.MessageVoice || m.Kind == model.MessageMusic
 	upload, uploading := p.uploading(gtx, m)
+	var done, total int64
+	downloading, auto := false, false
+	if p.files != nil {
+		done, total, downloading = p.files.download(m.Key)
+	}
+	if !uploading && !downloading {
+		done, total, auto = p.autoDownloading(gtx, m)
+	}
 	if r.media.Clicked(gtx) {
 		if uploading {
 			p.cancelUpload(m)
+		} else if auto {
+			p.cancelAuto(m)
+			auto = false
 		} else if playing {
 			p.play(gtx, m, p.reportMedia, l)
 		} else if markdownFile(m) {
@@ -375,11 +410,7 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 	if title == "" {
 		title = l.T("history.file")
 	}
-	var done, total int64
-	downloading := false
-	if p.files != nil {
-		done, total, downloading = p.files.download(m.Key)
-	}
+	downloading = downloading || auto
 	if uploading {
 		// Going up, it draws what going down does.
 		done, total, downloading = upload.Done, upload.Total, true

@@ -377,6 +377,7 @@ func main() {
 	windows.Store(accounts)
 	if sharedPreferences != nil {
 		go accounts.keepStorage()
+		accounts.followAutoDownload()
 	}
 	process.Open(accounts.startSpec())
 	process.Main()

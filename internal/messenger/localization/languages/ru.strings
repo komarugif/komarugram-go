@@ -3042,6 +3042,21 @@
 "usage.gb" = "ГБ";
 "usage.tb" = "ТБ";
 
+"autoload.title" = "Автозагрузка медиа";
+"autoload.private" = "В личных чатах";
+"autoload.groups" = "В группах";
+"autoload.channels" = "В каналах";
+"autoload.photos" = "Фото";
+"autoload.gifs" = "GIF";
+"autoload.videos" = "Видео";
+"autoload.files" = "Файлы";
+"autoload.nothing" = "Ничего";
+"autoload.limit" = "Ограничение по размеру";
+"autoload.up_to" = "до {size}";
+"autoload.pick" = "Медиа загружаются в кеш, когда появляются на экране. Размер ограничивает видео и файлы.";
+"autoload.over_cache" = "Кеш вмещает не больше {size}: видео или файл больше его половины сам не загрузится.";
+"autoload.note" = "Что не загружается само, ждёт клика. Видео, музыка и голосовые загружаются и при воспроизведении.";
+
 "network.title" = "Использование сети";
 "network.telegram" = "Сообщения и другие данные Telegram";
 "network.files" = "Файлы и медиа";

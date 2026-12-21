@@ -2596,6 +2596,7 @@ func (s *Store) Disconnect() {
 	clear(c.live)
 	c.mu.Unlock()
 	historylog.Printf("disconnect: offline, histories read from the cache only")
+	s.stopAuto()
 	if pool != nil {
 		pool.Close()
 	}
