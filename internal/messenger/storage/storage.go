@@ -17,6 +17,7 @@ import (
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
+	"komarugram/pkg/miniapp"
 )
 
 type Source struct {
@@ -55,13 +56,15 @@ func (s *Service) Scan(ctx context.Context, sources []Source, p *security.Manage
 		}
 		// The bots of the account's Mini App profiles, for their names.
 		for _, root := range roots {
-			entries, _ := os.ReadDir(filepath.Join(root, "miniapp", "apps", profileDir(a.ID)))
-			for _, e := range entries {
-				if id, err := strconv.ParseInt(e.Name(), 10, 64); err == nil && e.IsDir() {
-					if a.Names == nil {
-						a.Names = map[int64]string{}
+			for _, profiles := range miniapp.Roots(filepath.Join(root, "miniapp")) {
+				entries, _ := os.ReadDir(filepath.Join(profiles, "apps", profileDir(a.ID)))
+				for _, e := range entries {
+					if id, err := strconv.ParseInt(e.Name(), 10, 64); err == nil && e.IsDir() {
+						if a.Names == nil {
+							a.Names = map[int64]string{}
+						}
+						a.Names[id] = ""
 					}
-					a.Names[id] = ""
 				}
 			}
 		}
@@ -167,7 +170,23 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 	for _, a := range owners {
 		accounts[profileDir(a.ID)] = a.ID
 	}
+	// A browser run by snap keeps its profiles among the snap's own files:
+	// they are the application's as those of root's miniapp are.
+	type place struct{ dir, as string }
+	var places []place
 	for _, root := range roots {
+		places = append(places, place{root, "."})
+		for _, dir := range miniapp.Roots(filepath.Join(root, "miniapp"))[1:] {
+			// Chromium's caches are in the application's own cache
+			// directory, counted with it.
+			if slices.ContainsFunc(roots, func(r string) bool { return strings.HasPrefix(dir, r+string(filepath.Separator)) }) {
+				continue
+			}
+			places = append(places, place{dir, "miniapp"})
+		}
+	}
+	for _, p := range places {
+		root := p.dir
 		if seen[root] {
 			continue
 		}
@@ -213,7 +232,7 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 			}
 			s.Shared += n
 			if rel, err := filepath.Rel(root, path); err == nil {
-				shares[share(rel, accounts)] += n
+				shares[share(filepath.Join(p.as, rel), accounts)] += n
 			} else {
 				shares[shareKey{}] += n
 			}

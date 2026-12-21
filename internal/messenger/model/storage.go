@@ -150,6 +150,9 @@ type CleanupPlan struct {
 	Run                 func(ctx context.Context, includeProtected bool, progress func(int64)) CleanupResult
 }
 type CleanupResult struct {
+	// Err is why a profile was not cleared, nil when it is in use or was
+	// refused.
+	Err                error
 	Removed            StorageAmount
 	Freed              int64
 	Partial, Cancelled bool

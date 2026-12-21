@@ -4,6 +4,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,10 +113,28 @@ func ClearProfile(ctx context.Context, sh model.StorageShare, sources []Source) 
 	if sh.App == "" {
 		profile.Storage = miniapp.Shared
 	}
+	name := profile.App
+	if name == "" {
+		name = "shared by the account's Mini Apps"
+	}
+	if sh.Legacy {
+		name += ", of an earlier version"
+	}
+	places := profile.Places(sh.Legacy)
+	log.Printf("storage: clear the Mini App profile %s, account %q, in %d places", name, sh.Account, len(places))
+	for _, p := range places {
+		log.Printf("storage:   %v", p)
+	}
 	n, err := profile.Clear(ctx, sh.Legacy, allocated)
 	if err != nil {
-		failure.Cancelled = ctx.Err() != nil
+		log.Printf("storage: the Mini App profile %s was not cleared, %d bytes freed: %v", name, n, err)
+		// What went before the failure, of a profile in several places.
+		failure.Freed, failure.Cancelled = n, ctx.Err() != nil
+		if !errors.Is(err, miniapp.ErrProfileBusy) && !failure.Cancelled {
+			failure.Err = err
+		}
 		return failure
 	}
+	log.Printf("storage: the Mini App profile %s is cleared, %d bytes freed", name, n)
 	return model.CleanupResult{Freed: n, Removed: model.StorageAmount{Bytes: n, Count: 1}}
 }

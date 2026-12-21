@@ -2931,6 +2931,7 @@
 "cleanup.profile" = "Clear profile";
 "cleanup.signout" = "You will be signed out of all web apps in this profile. Site data will be deleted.";
 "cleanup.profile_failed" = "Could not clear this profile. Close its web apps and try again.";
+"cleanup.profile_error" = "The profile was not cleared completely:";
 "cleanup.all_button" = "Clear all cache";
 "cleanup.chats" = "Clear chat cache";
 "usage.media" = "Media";

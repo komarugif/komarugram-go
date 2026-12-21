@@ -221,6 +221,12 @@ Writing them:
   text shaper each frame, and lays all text out from scratch, five times as
   slow. A frame on the real clock passes or fails by how fast frames are
   drawn; some harnesses still draw on it.
+- **A test leaves nothing behind, and opens nothing of the user's.** What
+  it writes is under `t.TempDir()`, and what a program it starts writes
+  elsewhere is removed in a `t.Cleanup`: a snap browser keeps a profile
+  among the snap's own files, 100 MB each (`TempRoot` and
+  `removeSnapRoots` in `pkg/miniapp`'s tests). A default directory of the
+  client's (`Profile{}` without a `Root`) is the user's own.
 - **A test waits for what it needs, not for a number of frames**
   (`waitFor`): what a goroutine does comes when it comes, later on a
   machine of one core. Check a test that waits with `GOMAXPROCS=1`.

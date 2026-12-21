@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -90,14 +89,19 @@ func TestEmbedX11(t *testing.T) {
 	}
 	for _, chosen := range engines {
 		t.Run(filepath.Base(chosen.ref), func(t *testing.T) {
-			// The browser the panel embeds in is the one the
-			// environment names, and the search's answer is kept
-			// for the choice it ran for: it starts over for this
-			// one.
-			t.Setenv(BrowserEnv, chosen.ref)
-			browserOnce = sync.Once{}
-			browserFound = browser{}
-			browserSearched.Store(false)
+			useBrowser(t, chosen)
+			// The panel keeps its sites in the cache directory: one of
+			// the test's own, not the user's.
+			cache := t.TempDir()
+			t.Setenv("XDG_CACHE_HOME", cache)
+			root, err := Profile{}.root()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(root, cache) {
+				t.Fatal("the test would open the user's own profile", root)
+			}
+			removeSnapRoots(t, root)
 			testEmbedX11(t, conn)
 		})
 	}

@@ -667,7 +667,12 @@ the integrations and whose back comes back; emoji packs, wallpapers,
 languages, crash reports, settings and accounts, and other files. The
 service tells them by their path in the application's roots
 (`storage.share`); a profile's account is known by its directory, the
-demo's empty id being `default` as `pkg/miniapp` names it. Clearing a browser
+demo's empty id being `default` as `pkg/miniapp` names it. A browser run
+by snap keeps its profiles among the snap's own files
+(`~/snap/<name>/common/komarugram-go/miniapp`), and Chromium the caches of
+a profile in the configuration directory at the same path in the cache
+directory: `miniapp.Roots` names those directories, and a bot's profile
+counts them all as one. Clearing a browser
 profile has its own confirmation because it signs the user out of the
 web apps sharing that profile. Media cleanup leaves app data alone.
 
@@ -709,10 +714,20 @@ repopulate the cache. Managers discard affected frames on their next
 frame and suppress automatic reloads. Streams and the current viewer and
 audio items hold leases. Browser profiles use their own launch leases
 and are cleared separately under the Mini App owner. Legacy directories
-need recognizable browser files. Unrecognized or locked profiles stay.
+need recognizable browser files, and stay without them. A profile goes from
+every place it is in (`miniapp.Roots`), whichever browser is used now, or
+stays in all of them while a browser runs on one: this process's by its
+lease, one an earlier run left by its debugging port. The browsers' lock
+files tell nothing: Firefox leaves `.parentlock` and `lock` when it quits,
+Chromium `SingletonLock` when it is killed.
+Directories the browser left read-only are opened for it first. Why a
+profile that no browser runs on did not go is told, with the file that
+stays. The log names each profile cleared, the directories it was in, whose
+browser's they are and how it ended (`miniapp.Places`).
 
 Check `TestCleanup` in historycache, storage and chatmedia,
-`TestUsageCleanup` in ui and `TestClearProfile` in miniapp. The
+`TestUsageCleanup` in ui, and `TestClearProfile`, `TestClearSnapProfile`
+and `TestStorageModes` (each browser engine of the system) in miniapp. The
 `storage-usage` render group includes confirmations and progress.
 
 ### Media explorer (phase 4)

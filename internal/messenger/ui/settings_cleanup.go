@@ -238,6 +238,9 @@ func (p *settingsPage) updateCleanup(gtx layout.Context, l localization.Catalog)
 			msg = l.T("cleanup.freed") + " " + usageSize(l, result.Freed)
 			if result.Partial {
 				msg = l.T("cleanup.profile_failed")
+				if result.Err != nil {
+					msg = l.T("cleanup.profile_error") + " " + result.Err.Error()
+				}
 			}
 		}
 		p.toast.Show(msg)

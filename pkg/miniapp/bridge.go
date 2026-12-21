@@ -323,24 +323,18 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		}
 		return nil, fmt.Errorf("no Chromium-based browser or Firefox found")
 	}
-	// A snap sees a /tmp of its own and no hidden directory of the home, the
-	// cache and the configuration among them: the profile goes where the
-	// snap keeps its own files, ~/snap/<name>/common, or the browser would
-	// open one of its own nobody here can read.
 	tmp := ""
 	if name := snapName(chosen.ref); !chosen.flatpak && name != "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		snapRoot := filepath.Join(home, "snap", name, "common", "komarugram-go", "miniapp")
-		tmp = filepath.Join(snapRoot, "tmp")
-		// Each root the caller asks for gets one of its own there.
 		root, err := profile.root()
 		if err != nil {
 			return nil, err
 		}
-		profile.Root = filepath.Join(snapRoot, profileKey(root))
+		profile.Root = snapRoot(home, name, root)
+		tmp = filepath.Join(filepath.Dir(profile.Root), "tmp")
 		if err := os.MkdirAll(tmp, 0o700); err != nil {
 			return nil, err
 		}
