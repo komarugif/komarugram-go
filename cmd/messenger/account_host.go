@@ -60,10 +60,12 @@ type accountWindows struct {
 	// storageLocks keep an account, by its id, from being opened, removed or
 	// cleared at once.
 	storageLocks keylock.Locks
-	mu           sync.Mutex
-	process      *appwindow.Host
-	options      appwindow.Options
-	manager      *account.Manager
+	// sweeper removes the media the settings say are not to be kept.
+	sweeper storage.Sweeper
+	mu      sync.Mutex
+	process *appwindow.Host
+	options appwindow.Options
+	manager *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
 	proxies    *proxy.Store
 	peerBadges *peerbadges.Registry
@@ -996,6 +998,7 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
+	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
 	unlock := h.storageLocks.Lock(a.ID)
 	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
 	unlock()
@@ -1036,6 +1039,32 @@ func (h *accountWindows) Storage(ctx context.Context, current string) model.Stor
 func (h *accountWindows) PlanCleanup(ctx context.Context, req model.CleanupRequest) model.CleanupPlan {
 	return storage.PlanCleanup(ctx, req, h.security, &h.storageLocks, h.storageSources)
 }
+
+// SetStorageException implements model.StorageKeeper.
+func (h *accountWindows) SetStorageException(ctx context.Context, account string, chat int64, keep *model.KeepMedia) error {
+	return storage.SetException(ctx, account, chat, keep, h.security, &h.storageLocks, h.storageSources)
+}
+
+// ApplyStoragePolicy implements model.StorageKeeper: the settings changed.
+func (h *accountWindows) ApplyStoragePolicy(ctx context.Context) { h.sweep(ctx, true) }
+
+func (h *accountWindows) sweep(ctx context.Context, all bool) {
+	policy := storage.Policy(h.preferences.Global().MediaRules)
+	h.sweeper.Sweep(ctx, all, time.Now(), policy, h.security, &h.storageLocks, h.storageSources)
+}
+
+// keepStorage removes what the settings say is not to be kept of the media of
+// the accounts, for as long as the process runs: not at once, while it starts,
+// and then as often as the sweeper finds an account due, one unlocked
+// meanwhile too.
+func (h *accountWindows) keepStorage() {
+	defer crash.Recover("remove media not used for long", nil)
+	for {
+		time.Sleep(2 * time.Minute)
+		h.sweep(context.Background(), false)
+	}
+}
+
 func (h *accountWindows) storageSources() []storage.Source {
 	h.mu.Lock()
 	var sources []storage.Source

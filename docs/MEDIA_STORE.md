@@ -48,10 +48,11 @@ table `media`), behind one connection and one mutex:
   (`docs/PLATFORMS.md`, Haiku).
 - **An index** in the history database (encrypted with it), table
   `media_files`: name, media id, size, chunks present (a bitmap), last
-  use. The budget is 512 MiB (it was 256 MiB for the database alone): 64
-  MiB for the small media in the database, 448 MiB for the files, summed
+  use. The budget is the maximum the user chose, 512 MiB at first
+  ([DATA_AND_STORAGE.md](DATA_AND_STORAGE.md), "Retention"): 64 MiB at most
+  for the small media in the database, the rest for the files, summed
   from the index and kept in memory; past it, files no one reads go, the
-  oldest first, until an eighth of it is free.
+  oldest first, until an eighth of it is free, 128 MiB at most.
 
 ## Cache file format
 

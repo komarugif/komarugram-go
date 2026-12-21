@@ -186,7 +186,7 @@ func TestMediaFilesBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitRefs(t, c)
-	files.budget = 8 * MediaChunk
+	c.SetMediaLimit(8 * MediaChunk)
 	inUse, err := c.MediaFile(ctx, "in use", MediaChunk)
 	if err != nil {
 		t.Fatal(err)
@@ -200,8 +200,8 @@ func TestMediaFilesBudget(t *testing.T) {
 		files.mu.Lock()
 		used := files.bytes
 		files.mu.Unlock()
-		if used > files.budget {
-			t.Fatalf("%d bytes over a budget of %d", used, files.budget)
+		if used > 8*MediaChunk {
+			t.Fatalf("%d bytes over a budget of %d", used, 8*MediaChunk)
 		}
 	}
 	if b, _ := c.Media(ctx, "a"); b != nil {
@@ -410,7 +410,7 @@ func TestReadingMediaSavesNothing(t *testing.T) {
 	}
 	// A medium evicted is dropped from the index.
 	waitRefs(t, c)
-	files.budget = 3 * MediaChunk
+	c.SetMediaLimit(3 * MediaChunk)
 	if err := c.SaveMedia(ctx, "next", randomMedia(2*MediaChunk, 4)); err != nil {
 		t.Fatal(err)
 	}

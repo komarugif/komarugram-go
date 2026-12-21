@@ -138,7 +138,9 @@ func (p peerRecord) input() tg.InputPeerClass {
 
 type conversation struct {
 	// mediaDir is where the cache keeps large media, beside it when empty.
-	mediaDir      string
+	mediaDir string
+	// mediaLimit is the maximum of the media (SetMediaLimit).
+	mediaLimit    int64
 	persist       sync.Mutex
 	avatars       map[int64]avatarSnapshot
 	goneAvatars   map[int64]bool        // photos Telegram no longer has: avatarGone
@@ -241,6 +243,19 @@ func newConversation() *conversation {
 	return c
 }
 
+// SetMediaLimit sets the maximum size of the account's cached media, as
+// model.StoragePolicy.Limit has it; it is called before Configure, or a write
+// would hold them to the default.
+func (s *Store) SetMediaLimit(limit int64) {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.mediaLimit = limit
+	if c.cache != nil {
+		c.cache.SetMediaLimit(limit)
+	}
+}
+
 // SetMediaDir keeps the account's large media in dir; it is called before
 // Configure.
 func (s *Store) SetMediaDir(dir string) {
@@ -271,6 +286,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		if cache, e = historycache.OpenWithMediaDir(path, c.mediaDir, account, p); e != nil {
 			return e
 		}
+		cache.SetMediaLimit(c.mediaLimit)
 		// The notices come on goroutines of their own, in any order: each
 		// reads the state as it is then, and the last one keeps the last.
 		var compactionMu sync.Mutex

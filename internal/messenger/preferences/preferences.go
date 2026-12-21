@@ -278,6 +278,8 @@ type Global struct {
 	// Keep is what the cache keeps that Telegram takes back, as AyuGram's
 	// saved deleted messages and edits history.
 	Keep Keep `json:"keep"`
+	// MediaRules is what goes from the cached media on its own.
+	MediaRules MediaRules `json:"media_rules,omitzero"`
 	// Filters hide messages, as AyuGram's message filters.
 	Filters Filters `json:"filters"`
 	// Look is how messages and avatars are drawn, as AyuGram's
@@ -444,6 +446,27 @@ type Keep struct {
 	Deleted bool `json:"deleted"`
 	Edits   bool `json:"edits"`
 }
+
+// MediaRules is what goes from the cached media of every account on its own:
+// see model.StoragePolicy. The zero value removes nothing for its age, and
+// keeps an account's media to 512 MB.
+type MediaRules struct {
+	// Private, Groups, Channels and Stories are the days media stay after
+	// they were used last; 0 is for ever.
+	Private  int `json:"private,omitempty"`
+	Groups   int `json:"groups,omitempty"`
+	Channels int `json:"channels,omitempty"`
+	Stories  int `json:"stories,omitempty"`
+	// MaxGB is the maximum size of an account's media, 0 for 512 MB and
+	// MediaNoLimit for none.
+	MaxGB int `json:"max_gb,omitempty"`
+}
+
+// MediaNoLimit is a MediaRules.MaxGB of no maximum.
+const MediaNoLimit = -1
+
+// Days are the rules by age, in the order of model.StorageRule.
+func (r *MediaRules) Days() [4]*int { return [4]*int{&r.Private, &r.Groups, &r.Channels, &r.Stories} }
 
 // Notify is how new messages are told of. All is on by default, as in
 // Telegram Desktop; the fields are saved even when false. The kinds of
@@ -1196,6 +1219,14 @@ func validate(g Global) error {
 	if g.WindowTransparency < 0 || g.WindowTransparency > TransparencyMax {
 		return errors.New("invalid window transparency")
 	}
+	for _, days := range g.MediaRules.Days() {
+		if *days < 0 || *days > 365 {
+			return errors.New("invalid age of cached media")
+		}
+	}
+	if g.MediaRules.MaxGB < MediaNoLimit || g.MediaRules.MaxGB > 1<<20 {
+		return errors.New("invalid cache size")
+	}
 	if g.AutoLockMinutes < 0 || g.AutoLockMinutes > 120 {
 		return errors.New("invalid automatic lock delay")
 	}
@@ -1623,6 +1654,11 @@ func (s *Store) SetGhost(g Ghost) error {
 // SetKeep changes what the cache keeps that Telegram takes back.
 func (s *Store) SetKeep(k Keep) error {
 	return s.change(func(global *Global) { global.Keep = k })
+}
+
+// SetMediaRules changes what goes from the cached media on its own.
+func (s *Store) SetMediaRules(r MediaRules) error {
+	return s.change(func(global *Global) { global.MediaRules = r })
 }
 
 // SetFilters changes the message filters.

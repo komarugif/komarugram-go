@@ -35,6 +35,7 @@ type usageView struct {
 	browser       storageBrowser
 	profiles      map[model.StorageShare]*surface
 	cleanup       cleanupView
+	rules         mediaRules
 	loading       loadingIndicator
 	service       model.StorageService
 	invalidate    func()
@@ -89,7 +90,7 @@ func (u *usageView) leave() {
 	if u.cancel != nil {
 		u.cancel()
 	}
-	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar, left: u.left}
+	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar, left: u.left, rules: mediaRules{prefs: u.rules.prefs, chats: u.rules.chats}}
 	if u.left != nil {
 		u.left()
 	}
@@ -209,6 +210,14 @@ func (p *settingsPage) backUsage() {
 		p.usage.cleanup.dismiss()
 		return
 	}
+	if v := &p.usage.rules; v.shown() {
+		if v.picker.Shown() {
+			v.picker.Close()
+		} else {
+			v.dialog.Close()
+		}
+		return
+	}
 	if p.usage.detail != nil {
 		p.usage.breakdown(nil)
 	} else if p.section == settingsStorage {
@@ -226,6 +235,9 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	u := &p.usage
+	if p.updateRules(gtx, l) {
+		return
+	}
 	select {
 	case snap := <-u.pending:
 		u.pending = nil
@@ -235,7 +247,17 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 			for _, v := range snap.Volumes {
 				u.footprint += v.Used
 			}
+			detail := u.detail
 			u.rebuild()
+			if detail != nil {
+				// The chat open stays open, while it has anything.
+				for i := range u.chats {
+					if c := &u.chats[i]; c.Account == detail.Account && c.ID == detail.ID {
+						u.breakdown(c)
+						break
+					}
+				}
+			}
 		}
 	default:
 	}
@@ -651,7 +673,7 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	}
-	if u.pending != nil {
+	if u.pending != nil || u.rules.applying != nil {
 		add(func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.loading.sized(gtx, l, 32) })
 		})
@@ -798,10 +820,17 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 		add(u.clearButton(l, false))
 	}
+	if u.detail != nil && u.keeper() != nil {
+		add(u.chatRule(l))
+	}
 	if u.detail == nil {
 		add(func(gtx layout.Context) layout.Dimensions {
 			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
 		})
+		if u.keeper() != nil {
+			newCard()
+			u.layoutRules(l, private, add, heading, note)
+		}
 		newCard()
 		u.layoutShares(gtx, l, snap, names, private, add, heading)
 		if database > 0 {

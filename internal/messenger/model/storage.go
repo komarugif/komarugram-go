@@ -74,6 +74,11 @@ type AccountStorage struct {
 	StorageTotals
 	Chats    []ChatStorage
 	Overlaps []StorageOverlap
+	// Exceptions are the chats with a KeepMedia of their own, by title.
+	Exceptions []StorageException
+	// Held is the media nothing removes on its own: the protected, and
+	// those of chats whose exception is KeepForever.
+	Held int64
 	// Names are the names of peers the snapshot asks of the account's cache
 	// beyond its chats: the bots of its Mini App profiles. The keys are set
 	// before the scan, the names by it.
@@ -83,6 +88,8 @@ type AccountStorage struct {
 type ChatStorage struct {
 	Account, Title string
 	ID             int64
+	// Rule is the type of the chat.
+	Rule StorageRule
 	StorageTotals
 }
 

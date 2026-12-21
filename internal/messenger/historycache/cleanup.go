@@ -22,7 +22,8 @@ import (
 // starts migration, eviction, orphan collection or a Telegram session.
 func OfflineCleanup(path, dir, id string, p *security.Manager, write bool, fn func(*Cache) error) error {
 	defer offline.Lock(path)()
-	c := &Cache{path: path, account: id, mediaDir: dir, protection: p, encrypted: p != nil && p.Enabled()}
+	// Its files, should fn open them (Sweep), move no media from the table.
+	c := &Cache{path: path, account: id, mediaDir: dir, protection: p, encrypted: p != nil && p.Enabled(), mediaBudget: mediaBudget, mediaBytes: -1, movingStarted: true}
 	file := c.databaseFile()
 	info, err := os.Lstat(file)
 	if err != nil {
@@ -52,6 +53,11 @@ func OfflineCleanup(path, dir, id string, p *security.Manager, write bool, fn fu
 		return err
 	}
 	defer c.db.Close()
+	defer func() {
+		if c.mediaFiles != nil {
+			c.mediaFiles.close()
+		}
+	}()
 	c.db.SetMaxOpenConns(1)
 	b, err := c.getLocked(refsProgress)
 	if err != nil {

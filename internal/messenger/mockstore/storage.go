@@ -3,8 +3,10 @@
 package mockstore
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"komarugram/internal/messenger/model"
 )
@@ -49,7 +51,7 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 			a.ID = "demo-second"
 		}
 		for j, title := range []string{"Design Studio", "KomaruGram", "Night photography", "Книжный клуб", "Weekend plans"} {
-			c := model.ChatStorage{Account: a.ID, ID: int64(j + 1), Title: title}
+			c := model.ChatStorage{Account: a.ID, ID: int64(j + 1), Title: title, Rule: []model.StorageRule{model.RuleGroups, model.RuleChannels, model.RuleChannels, model.RuleGroups, model.RulePrivate}[j]}
 			for k, size := range []int64{3, 295, 467, 52, 84, 78, 32, 28, 21, 8, 2} {
 				n := size * mb / int64((j+1)*(i+1))
 				count := min(size, 6)
@@ -73,6 +75,28 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 			a.Chats = append(a.Chats, c)
 		}
 		a.Footprint = a.Bytes + a.Database
+		a.Held = a.Protected
+		for chat, keep := range s.exceptions[a.ID] {
+			e := model.StorageException{Chat: chat, Keep: keep}
+			for _, c := range s.chats {
+				if c.ID == chat {
+					e.Title = c.Title
+					switch c.Kind {
+					case model.KindGroup:
+						e.Rule = model.RuleGroups
+					case model.KindChannel:
+						e.Rule = model.RuleChannels
+					}
+				}
+			}
+			for _, c := range a.Chats {
+				if c.ID == chat {
+					e.Title, e.Rule = c.Title, c.Rule
+				}
+			}
+			a.Exceptions = append(a.Exceptions, e)
+		}
+		slices.SortFunc(a.Exceptions, func(x, y model.StorageException) int { return cmp.Compare(x.Chat, y.Chat) })
 		snap.Accounts = append(snap.Accounts, a)
 	}
 	return snap
@@ -158,3 +182,24 @@ func (s *Store) ClearProfile(ctx context.Context, sh model.StorageShare) model.C
 	s.clearedProfiles[sh] = true
 	return model.CleanupResult{Freed: sh.Bytes, Removed: model.StorageAmount{Bytes: sh.Bytes, Count: 1}}
 }
+
+// SetStorageException implements model.StorageKeeper.
+func (s *Store) SetStorageException(_ context.Context, account string, chat int64, keep *model.KeepMedia) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if keep == nil {
+		delete(s.exceptions[account], chat)
+		return nil
+	}
+	if s.exceptions == nil {
+		s.exceptions = map[string]map[int64]model.KeepMedia{}
+	}
+	if s.exceptions[account] == nil {
+		s.exceptions[account] = map[int64]model.KeepMedia{}
+	}
+	s.exceptions[account][chat] = *keep
+	return nil
+}
+
+// ApplyStoragePolicy implements model.StorageKeeper: the demo's media stay.
+func (s *Store) ApplyStoragePolicy(context.Context) {}

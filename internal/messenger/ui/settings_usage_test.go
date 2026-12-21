@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -92,12 +93,12 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file"} {
+	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file", "rules", "rules-row", "rule-type", "rule-limit", "rule-chat", "rule-exceptions", "rule-exceptions-row", "rule-picker"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
-				size := image.Pt(820, 2400)
-				if variant == "music" || variant == "dark" || variant == "chat" || variant == "large" {
+				size := image.Pt(820, 3100)
+				if variant == "music" || variant == "rule-exceptions" || variant == "rule-type" || variant == "dark" || variant == "chat" || variant == "large" {
 					if err := prefs.SetTheme(preferences.ThemeDark); err != nil {
 						t.Fatal(err)
 					}
@@ -108,7 +109,20 @@ func TestRenderStorageUsage(t *testing.T) {
 				if variant == "narrow" {
 					size.X = 410
 				}
+				rules := strings.HasPrefix(variant, "rule")
+				if rules {
+					size = image.Pt(410, 850)
+					if err := prefs.SetMediaRules(preferences.MediaRules{Groups: 30, Channels: 7, Stories: 2}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				h := newSettingsApp(t, prefs, Services{}, false, size)
+				if rules {
+					week, forever := model.KeepWeek, model.KeepForever
+					account := h.app.settings.accountID()
+					h.store.SetStorageException(t.Context(), account, 1, &forever)
+					h.store.SetStorageException(t.Context(), account, 5, &week)
+				}
 				h.show(settingsStorage)
 				u := &h.app.settings.usage
 				h.until("usage", func() bool { return u.snap != nil })
@@ -179,7 +193,7 @@ func TestRenderStorageUsage(t *testing.T) {
 				case "unknown":
 					u.snap.Volumes[0].Capacity = 0
 					u.expanded = true
-					size.Y = 2900
+					size.Y = 3600
 					h.size = size
 				case "large":
 					u.snap.Volumes = append(u.snap.Volumes, model.StorageVolume{Capacity: 8 << 40, Free: 3 << 40, Used: 2 << 40, Estimated: true})
@@ -191,7 +205,7 @@ func TestRenderStorageUsage(t *testing.T) {
 					u.scope = 1
 					u.rebuild()
 					u.appsOpen = true
-					size.Y = 2900
+					size.Y = 3600
 					h.size = size
 				case "chat":
 					u.breakdown(&u.chats[0])
@@ -202,7 +216,36 @@ func TestRenderStorageUsage(t *testing.T) {
 					h.frame(nil)
 					u.picked[model.StorageVideos] = true
 					u.picked[model.StoragePhotos] = true
-				case "ring", "row", "chats", "mark", "file":
+				case "rules":
+					h.size = image.Pt(410, 2700)
+					u.snap.Accounts[0].Held = 700 << 20
+				case "rule-type":
+					u.rules.rows[model.RuleGroups].click.Click()
+					h.frame(nil)
+				case "rule-limit":
+					u.rules.limit.click.Click()
+					h.frame(nil)
+				case "rule-chat":
+					u.breakdown(&u.chats[0])
+					h.frame(nil)
+					u.rules.chat.click.Click()
+					h.frame(nil)
+				case "rule-exceptions", "rule-picker":
+					u.rules.exceptions.click.Click()
+					h.frame(nil)
+					if variant == "rule-picker" {
+						u.rules.add.click.Click()
+						h.frame(nil)
+					}
+				case "ring", "row", "chats", "mark", "file", "rules-row", "rule-exceptions-row":
+					switch variant {
+					case "rules-row":
+						size = image.Pt(410, 2700)
+						h.size = size
+					case "rule-exceptions-row":
+						u.rules.exceptions.click.Click()
+						h.frame(nil)
+					}
 					if variant == "file" {
 						size = image.Pt(620, 3000)
 						h.size = size
@@ -235,6 +278,11 @@ func TestRenderStorageUsage(t *testing.T) {
 						item := u.browser.page.rows[1].item
 						b := semanticsOf(&router).control(t, semantic.CheckBox, l.T(usageKeys[item.Category])+" · 2, "+usageSize(l, item.Bytes)).Desc.Bounds
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
+					} else if variant == "rules-row" {
+						hoverLabel(t, &router, h.app.catalog().T("usage.limit"))
+					} else if variant == "rule-exceptions-row" {
+						e := u.exceptionRows(h.app.catalog(), false)[1]
+						hoverLabel(t, &router, e.Title+", "+e.name)
 					} else if variant == "row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.videos"))
 					} else {
@@ -243,6 +291,9 @@ func TestRenderStorageUsage(t *testing.T) {
 					frame()
 					time.Sleep(300 * time.Millisecond)
 					frame()
+					if variant == "rule-exceptions-row" && !u.rules.listed[1].click.Hovered() {
+						t.Fatal("exception row did not receive hover")
+					}
 					if variant == "mark" && !u.marks[0].click.Hovered() {
 						t.Fatal("chat mark did not receive hover")
 					}

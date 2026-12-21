@@ -33,9 +33,9 @@ const (
 	// MediaChunk is the size of a chunk of a media file: a part of a
 	// Telegram download.
 	MediaChunk = sealedfile.ChunkSize
-	// filesBudget bounds the media files; with mediaBudget, the small
-	// media in the database, an account's cache takes 512 MiB.
-	filesBudget = 448 << 20
+	// evictStep is the most an eviction frees beyond what the media are
+	// over their maximum: an eighth of a small one.
+	evictStep = 128 << 20
 	// flushEvery chunks written, the index of the files is saved.
 	flushEvery = 32
 	// segmentChunks chunks make a segment, a file of its own: a medium
@@ -63,7 +63,6 @@ type mediaFiles struct {
 	key        []byte
 	alg        sealedfile.Algorithm
 	nameKey    []byte
-	budget     int64
 
 	// mu guards what follows; no file is read or written with it held,
 	// and the cache's mutex is never taken with it held.
@@ -151,9 +150,12 @@ func (c *Cache) files() (*mediaFiles, error) {
 	if dir == "" {
 		dir = c.path + ".media"
 	}
-	f := &mediaFiles{c: c, dir: dir, budget: filesBudget, entries: map[string]*mediaEntry{}}
+	f := &mediaFiles{c: c, dir: dir, entries: map[string]*mediaEntry{}}
 	c.mu.Lock()
 	closed, encrypted := c.closed, c.encrypted
+	if !closed {
+		_ = c.countSmallLocked(context.Background())
+	}
 	c.mu.Unlock()
 	if closed {
 		return nil, errClosed
@@ -198,8 +200,8 @@ func (c *Cache) moveLargeMedia() {
 	c.locked(func() {
 		var parts int64
 		if err := c.db.QueryRow(`SELECT coalesce(sum(length(data)),0) FROM media WHERE key GLOB '*/range/*'`).Scan(&parts); err == nil && parts > 0 {
-			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil && c.mediaBytes >= 0 {
-				c.mediaBytes -= parts
+			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil {
+				c.mediaBytes = -1
 			}
 		}
 	})
@@ -239,6 +241,7 @@ func (c *Cache) moveLargeMedia() {
 		c.locked(func() {
 			if _, err = c.db.Exec(`DELETE FROM media WHERE key=?`, key); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= int64(len(data))
+				c.smallBytes.Store(c.mediaBytes)
 			}
 		})
 		if err != nil {
@@ -542,24 +545,30 @@ func (f *mediaFiles) writeOnce(e *mediaEntry, i int, data []byte) error {
 }
 
 // evictLocked removes the files used longest ago, of those no one uses now,
-// until an eighth of the budget is free, when it is over. It runs with mu
-// held.
+// until some of their budget is free, when they are over it: what the media in
+// the table leave of the maximum. It runs with mu held.
 func (f *mediaFiles) evictLocked() []string {
 	if f.c.filesSlackReset.Swap(false) {
 		f.slack = 0
 	}
-	if f.bytes <= f.budget+f.slack {
+	budget := f.c.mediaLimit.Load()
+	if budget < 0 {
 		return nil
 	}
-	keep := f.budget - f.budget/8
-	// Protected media stay, and so does everything while it is not known
-	// which are: the budget is soft for them. What stays over it is the
-	// slack, so that the next eviction waits for an eighth of the budget
-	// more rather than sort the entries again at every chunk.
+	budget = max(0, budget-f.c.smallBytes.Load())
+	if f.bytes <= budget+f.slack {
+		return nil
+	}
+	keep := budget - min(budget/8, evictStep)
+	// Protected media stay, those of chats kept for ever too, and so does
+	// everything while it is not known which are: the budget is soft for
+	// them. What stays over it is the slack, so that the next eviction
+	// waits for as much more rather than sort the entries again at every
+	// chunk.
 	defer func() { f.slack = max(0, f.bytes-keep) }()
 	var idle []*mediaEntry
 	for _, e := range f.entries {
-		if e.refs == 0 && !f.c.refs.isProtected(e.id) {
+		if e.refs == 0 && !f.c.refs.stays(e.id) {
 			idle = append(idle, e)
 		}
 	}

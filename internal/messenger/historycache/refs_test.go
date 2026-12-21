@@ -67,16 +67,10 @@ func TestProtectedMediaStay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files, err := c.files()
-	if err != nil {
-		t.Fatal(err)
-	}
 	c.mu.Lock()
 	c.mediaBudget = 1500
 	c.mu.Unlock()
-	files.mu.Lock()
-	files.budget = 3 * MediaChunk
-	files.mu.Unlock()
+	c.SetMediaLimit(3*MediaChunk + 1500)
 	// Media written after them push them out, but for the protected.
 	for i := range 4 {
 		if err := c.SaveMedia(ctx, fmt.Sprintf("photo/%d/s", 80+i), small); err != nil {

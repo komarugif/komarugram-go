@@ -9,6 +9,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -55,6 +56,38 @@ type refs struct {
 	ready atomic.Bool
 	// protected is the set of protected objects.
 	protected atomic.Pointer[map[string]bool]
+	// exempt is the chats whose media are kept for ever, and the objects
+	// they reference (retention.go).
+	exempt struct {
+		sync.RWMutex
+		chats   map[int64]bool
+		objects map[string]bool
+	}
+}
+
+// stays tells whether nothing but the user removes the medium of key: it is
+// protected, or of a chat whose media are kept for ever.
+func (r *refs) stays(key string) bool {
+	if r.isProtected(key) {
+		return true
+	}
+	r.exempt.RLock()
+	defer r.exempt.RUnlock()
+	return r.exempt.objects[model.MediaObject(key)]
+}
+
+// hold keeps the media of m from now on, when its chat's are kept for ever.
+// It may run before m is saved: an object too many stays until the exempt are
+// read again.
+func (r *refs) hold(m *model.Message) {
+	r.exempt.Lock()
+	defer r.exempt.Unlock()
+	if !r.exempt.chats[m.Key.ChatID] {
+		return
+	}
+	for object := range objectsOf(m) {
+		r.exempt.objects[object] = true
+	}
 }
 
 // isProtected tells whether the medium of key may not be evicted: it is
@@ -327,6 +360,7 @@ func (c *Cache) NoteMedia(ctx context.Context, m *model.Message) {
 	if c.closed {
 		return
 	}
+	c.refs.hold(m)
 	_, _ = c.db.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
  SELECT ?,?,?,2,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=? AND id=?)`,
 		model.MediaObject(m.Media.ID), m.Key.ChatID, m.Key.MessageID, m.CachedKind(m.Media.ID), m.Key.ChatID, m.Key.MessageID)
@@ -348,6 +382,7 @@ func (c *Cache) noteLookups(ctx context.Context, msgs []model.Message) error {
 		if m.Key.ChatID == 0 || m.Key.MessageID == 0 {
 			continue
 		}
+		c.refs.hold(m)
 		for object, kind := range objectsOf(m) {
 			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
  SELECT ?1,?2,?3,2,?4 WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=?2 AND id=?3)

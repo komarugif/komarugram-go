@@ -6,7 +6,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -235,33 +234,36 @@ func summarize(ctx context.Context, db *sql.DB, objects map[string]*storedObject
 			o.add(&c.StorageTotals)
 		}
 	}
-	var b []byte
-	if err := db.QueryRowContext(ctx, `SELECT value FROM kv WHERE key='dialogs'`).Scan(&b); err == nil {
-		var titles []struct {
-			ID    int64
-			Title string
-		}
-		if json.Unmarshal(b, &titles) == nil {
-			for _, t := range titles {
-				if c := chats[t.ID]; c != nil {
-					c.Title = t.Title
-				}
-			}
-		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
+	exceptions, err := exceptionsOf(ctx, db)
+	if err != nil {
 		return err
 	}
-	if (len(chats) > 0 || len(a.Names) > 0) && db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key='peers'").Scan(&b) == nil {
-		var peers map[int64]struct{ Name string }
-		if json.Unmarshal(b, &peers) == nil {
-			for id, c := range chats {
-				if c.Title == "" {
-					c.Title = peers[id].Name
-				}
-			}
-			for id := range a.Names {
-				a.Names[id] = peers[id].Name
-			}
+	if len(chats) > 0 || len(a.Names) > 0 || len(exceptions) > 0 {
+		known, err := readChats(ctx, db)
+		if err != nil {
+			return err
+		}
+		for id, c := range chats {
+			c.Title = known.titles[id]
+			c.Rule, _ = known.rule(id)
+		}
+		for id := range a.Names {
+			a.Names[id] = known.titles[id]
+		}
+		for id, keep := range exceptions {
+			rule, _ := known.rule(id)
+			a.Exceptions = append(a.Exceptions, model.StorageException{Chat: id, Title: known.titles[id], Rule: rule, Keep: keep})
+		}
+		slices.SortFunc(a.Exceptions, func(x, y model.StorageException) int {
+			return cmp.Or(cmp.Compare(x.Title, y.Title), cmp.Compare(x.Chat, y.Chat))
+		})
+	}
+	for _, o := range objects {
+		if o.protected || slices.ContainsFunc(o.chats, func(chat int64) bool {
+			keep, ok := exceptions[chat]
+			return ok && keep == model.KeepForever
+		}) {
+			a.Held += o.size
 		}
 	}
 	for _, c := range chats {

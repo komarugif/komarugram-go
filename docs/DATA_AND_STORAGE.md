@@ -5,7 +5,8 @@ Status: plan, revised 2026-12-20 against the code and the references. Phase
 ([MEDIA_STORE.md](MEDIA_STORE.md)) has since built part of what phases 1
 and 3 asked for: large media in sealed files, last use counted on reads,
 the database compacted in place. Storage Usage now offers local cleanup
-by category, by chat and by individual media object. Network Usage is also available.
+by category, by chat and by individual media object, and removes media not
+used for long on its own. Network Usage is also available.
 Follow the porting rules in [TECH_DEBT.md](TECH_DEBT.md) and the component
 rules in [UI_COMPONENTS.md](UI_COMPONENTS.md).
 
@@ -131,8 +132,9 @@ The Storage Usage page of Android, top to bottom (`updateRows`):
    the media directories only (`ImageLoader.createMediaPaths`: images,
    audio, video, documents and the cache of thumbnails and stickers), not
    the database of messages. `AutoDeleteMediaTask` sums them and deletes
-   files by last use until under the limit, skipping files whose chat
-   keeps media forever (private chats, by default) and files never used.
+   files by last use until under the limit, skipping files of a chat whose
+   exception is "never" and files never used. The rule of a type does not
+   spare them: `lookupFiles` sets `keepMedia` from the exceptions alone.
 7. Tabs Chats, Media, Files, Music (Stories and Voice exist but are
    commented out), each shown only when not empty; Chats lists dialogs by
    cached size, and one opens its breakdown (`DialogCacheBottomSheet`)
@@ -151,8 +153,8 @@ the maintainer.
 |---|---|---|
 | Settings | `ui/settings.go`: sections Appearance, Privacy, Power, Premium, Integrations, Devices, Chats, Notifications, Proxy, About, Menus, Shortcuts, Visibility (incl. what the cache keeps: deleted messages and edits), Folders, Graphics. No storage section, no cache clearing anywhere | A Storage section, with its own view and controller |
 | Small media | Table `media(key, data, used)` in `history.db.*`: thumbnails, previews, avatars, stickers up to 64 KiB (`smallMedia`); budget 64 MiB (`mediaBudget`), size kept in memory | A kind per row |
-| Large media | Sealed files in `<cache>/komarugram-go/media/<account>/`, named by HMAC of the media id, 8 MiB segments of 128 KiB chunks; index `media_files(name, id, size, chunks, used)` with a bitmap of the chunks present; budget 448 MiB (`filesBudget`); bytes present summed in memory | A kind per row; the payload is already known exactly from the bitmaps |
-| Budget | 512 MiB an account, fixed, of two parts: 64 MiB of small media in the database (`mediaBudget`) and 448 MiB of files (`filesBudget`). Past either, the media used longest ago are deleted (not moved) down to 7/8 of it; files open (`refs`) are never evicted. Messages, edits and the search index have no limit: they are the archive | Two limits: see "Limits" |
+| Large media | Sealed files in `<cache>/komarugram-go/media/<account>/`, named by HMAC of the media id, 8 MiB segments of 128 KiB chunks; index `media_files(name, id, size, chunks, used)` with a bitmap of the chunks present; budget what the small media leave of the maximum; bytes present summed in memory | A kind per row; the payload is already known exactly from the bitmaps |
+| Budget | The maximum the user chose, 512 MiB an account at first: 64 MiB of it for small media in the database (`mediaBudget`), the rest for files. Past either, the media used longest ago are deleted (not moved) down to 7/8 of it; files open (`refs`) are never evicted. Messages, edits and the search index have no limit: they are the archive | Two limits: see "Limits" |
 | Last use | Updated on reads: small media at most once an hour (`mediaTouch`), files once a minute, the index saved when changed | Enough for LRU and for retention by age; listing statistics must not touch it |
 | Streaming | Into the medium's file (`tgstore/stream.go`); the old `range` rows were removed by the migration | — |
 | Attribution | None. Neither table says which chat, message or kind a medium belongs to; a media id is reached from several messages | Kinds (phase 1), then a reference table (phase 3) |
@@ -230,8 +232,9 @@ Android's page, in its order, drawn with KomaruGram's components (`card`,
    apart; statistics refreshed from the results, not from the estimate.
 6. **Auto-delete cached media:** private chats, groups, channels, stories,
    each with its age and exceptions, and **Maximum cache size**, as
-   Android (see "Limits"). Migration keeps today's behavior: no age
-   removal and 512 MiB, until the user changes them.
+   Android (see "Limits" and "Retention"). Each is a row that opens a dialog;
+   a chat's page has its own. No age removal and 512 MiB, until the user
+   changes them.
 7. **Tabs** Chats, Media, Files, Music, each shown when not empty. Chats:
    avatar, name, cached size, multi-selection, a local title filter, a
    stable order for equal sizes; a forum's topics count in their chat; an
@@ -326,8 +329,8 @@ Two limits, as decided with the maintainer (2026-12-20):
 - **The database's own limit on small media**, as today (64 MiB,
   `mediaBudget`), not shown to the user: it keeps the database small
   whatever the user chooses, and it counts within the maximum, not on top
-  of it. Protected media (below) are outside both: neither evicts them. The files have no limit of their own any more: `filesBudget`
-  becomes what the maximum leaves.
+  of it. Protected media (below) are outside both: neither evicts them. The files have no limit of
+  their own: they have what the maximum leaves.
 
 Messages, edits, spans and the search index are not under either limit:
 they are the offline archive, never evicted to make room for media (as
@@ -335,10 +338,11 @@ Android leaves its message database out of `cache_limit`). The device bar
 and the technical detail show their size apart, so that a user who sets
 512 MiB is not surprised by a larger total.
 
-To settle when phase 5 is built: whether the size limit, like Android's,
-skips media of chats whose retention is "forever" (private chats, by
-Android's defaults), which can leave the cache over the limit; or evicts
-them too, with "forever" meaning only no removal by age.
+Settled in phase 5, as Android's code does it: a chat whose **exception** is
+"never" is spared by the size limit too, and the cache may stay over it by its
+media; "never" as the rule of a type means only that no age removes them. (The
+first reading of Android here, that the rule spared private chats, was wrong,
+and would have left the default, "never" for every type, without a limit.)
 
 ## Backend
 
@@ -358,7 +362,7 @@ Names are proposed, not existing.
   through `cmd/messenger/account_host.go`: all accounts' caches, shared
   roots, volume queries, one mutation job an account. Inactive accounts
   are read without starting Telegram; locked ones give only file sizes.
-- `preferences`: retention by chat type and the maximum size, versioned;
+- `preferences`: retention by chat type and the maximum size (done);
   exceptions per account. Chat ids
   and names stay in the account's protected database, not in a plaintext
   index across accounts.
@@ -454,12 +458,43 @@ is lost, both ways, and `TestKeptFilesCopyError` what can be tried again.
 - After deleting small media, run the existing compaction; report the
   shrink as measured.
 
-Retention uses last use (now kept on reads), not the message date or the
-file time. Policy resolves as chat exception, then chat-type default; a
-shared medium follows its most protective reference. Age removal stays
-off on migration. A limit lower than what is protected or in use reports
-the excess and defers optional writes rather than evict protected data or
-spin.
+### Retention
+
+Done (phase 5): `historycache/retention.go`, `storage/rules.go`,
+`ui/settings_media_rules.go`.
+
+- **What is kept where.** The ages by type of chat and the maximum size are
+  settings of the application (`preferences.MediaRules`), the same for every
+  account; the exceptions name chats, and are in the account's own database
+  (`media_exceptions`), encrypted with it and gone with it. Out of the box no
+  age removes anything, and the maximum is 512 MiB, as it was.
+- **Ages** count from the last use, not from the message's date: a day, a
+  week, a month or never, for stories a day, two days, a week or never. A
+  chat's exception goes over the rule of its type; a medium of several chats
+  is kept as the one that keeps it longest says. A story follows the rule of
+  stories in whatever chat, but where that chat's exception is never. A
+  supergroup is a group (Android counts it as a channel). Of a chat neither
+  the dialogs nor the peers know, the longer of the two rules is taken.
+- **No age** for what no chat has (profile photos, packs' stickers), for a
+  medium without a time of use, for the protected and for one in use. All
+  renditions of an object go together, by the latest use of any.
+- **The maximum** is of the table and of the files together: the small media
+  keep their own 64 MiB, and the files have what they leave. An eviction frees
+  an eighth of it, 128 MiB at most. Protected media, and those of chats whose
+  exception is never, go neither for it nor for a full disk; the page says how
+  much they take when they alone are over it.
+- **When.** `storage.Sweeper` goes over every account, running or not, each
+  six hours, and at once when a rule is saved in the settings. A locked
+  account, and one still backfilling its references, wait. An account not
+  running is opened by its database alone (`OfflineCleanup`), without a
+  session.
+- What was removed downloads again when it is shown, as after any eviction:
+  unlike a cleanup, which the user asked for, a sweep leaves the frames in
+  memory alone.
+
+`TestSweepAges`, `TestSweepLimit` and `TestStorageExceptions` in historycache,
+`TestSweeper` in storage, `TestMediaRules` and `TestMediaExceptions` in ui; the
+`rule…` variants of `USAGE_PNG_DIR`.
 
 ### When the disk is full
 
@@ -635,7 +670,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | 2. Read-only Storage Usage | Data and Storage section, device bars, chart, categories, Chats tab, a chat's breakdown; demo store and renders | Questions 1–3 answered; no clearing shown before phase 3 |
 | 3. Clearing | One engine: plans, leases, late writes, invalidation, compaction; clearing by category, by chats and in a chat | Selected media cleared locally; shared media kept when only one chat is cleared; history stays readable; the reported space matches the disk |
 | 4. Media explorer | Media/Files/Music tabs, local previews, paging, multi-selection, single-file cleanup | Large caches stay responsive; browsing downloads nothing; selections do not double-count |
-| 5. Retention and size | Ages by chat type, exceptions, the maximum cache size over the database's small media and the files (the database's own limit kept), background enforcement | Fake-clock tests show expiry, refresh on use, exception precedence and protected media across restarts |
+| 5. Retention and size | Done: "Retention" | Fake-clock tests show expiry, refresh on use, exception precedence and protected media across restarts |
 | 6. Network usage | Sent/received counters by category, reset date, confirmed reset | Cache hits add nothing; bytes counted once, at a declared layer; resetting keeps the cache |
 | 7. Automatic downloads | Gates for preview/full download and prefetch by kind, size and peer type; manual override | A denied automatic request never starts; an explicit one still fetches |
 | 8. Full disk | Done: "When the disk is full" | On a file system filled on purpose, new messages and history pages still show, nothing protected is lost, and after space is freed the cache catches up without holes |

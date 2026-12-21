@@ -37,6 +37,10 @@ type Cache struct {
 	// mediaBudget bounds the media table; mediaBytes is its size, -1 until
 	// counted.
 	mediaBudget, mediaBytes int64
+	// mediaLimit is the maximum of all the media, the files with the table
+	// (SetMediaLimit); smallBytes is mediaBytes as last counted, for the
+	// files, which are not under mu.
+	mediaLimit, smallBytes atomic.Int64
 	// mediaSlack is what stayed over mediaBudget at the last eviction, of
 	// media it could not evict (refs.go): the next eviction waits for an
 	// eighth of the budget more.
@@ -89,6 +93,7 @@ func OpenWithMediaDir(path, dir, account string, protection *security.Manager) (
 		}
 	}
 	c := &Cache{path: path, mediaDir: dir, account: account, protection: protection, mediaBudget: mediaBudget, stop: make(chan struct{}), envIDs: map[model.RenderEnvironment]int64{}, heightLimits: defaultHeightLimits, heightsChecked: map[int64]time.Time{}}
+	c.SetMediaLimit(0)
 	if err := c.open(); err != nil {
 		return nil, err
 	}
@@ -143,7 +148,7 @@ func (c *Cache) open() error {
  CREATE INDEX IF NOT EXISTS downloads_media ON downloads(media);
  CREATE TABLE IF NOT EXISTS edits(chat INTEGER,id INTEGER,at INTEGER,payload BLOB,PRIMARY KEY(chat,id,at));
  CREATE TABLE IF NOT EXISTS spans(chat INTEGER,low INTEGER,high INTEGER,PRIMARY KEY(chat,low));
- ` + refsSchema + `
+ ` + refsSchema + exceptionsSchema + `
  CREATE TABLE IF NOT EXISTS verified(chat INTEGER,low INTEGER,high INTEGER,chain INTEGER,PRIMARY KEY(chat,low));
  DROP INDEX IF EXISTS photos;
  DELETE FROM kv WHERE key >= 'language/' AND key < 'language0';
@@ -165,6 +170,9 @@ func (c *Cache) open() error {
 	}
 	if err == nil {
 		err = c.loadProtectedLocked()
+	}
+	if err == nil {
+		err = c.loadExemptLocked()
 	}
 	if err == nil {
 		err = c.initSearch()
@@ -399,6 +407,7 @@ func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 			if err = refMessageTx(ctx, tx, &m, refMessage, false); err != nil {
 				return err
 			}
+			c.refs.hold(&m)
 		}
 	}
 	if err = tx.Commit(); err != nil {
@@ -578,7 +587,8 @@ func (c *Cache) Media(ctx context.Context, key string) ([]byte, error) {
 }
 
 // mediaBudget bounds the small media in the database: thumbnails, previews,
-// avatars, stickers. The larger are files (filesBudget).
+// avatars, stickers. The larger are files, which take what is left of the
+// maximum of both (mediaLimit).
 const mediaBudget = 64 << 20
 
 func (c *Cache) SaveMedia(ctx context.Context, key string, b []byte) error {
@@ -605,11 +615,8 @@ func (c *Cache) saveSmallMedia(ctx context.Context, key string, b []byte, kind m
 	defer c.mu.Unlock()
 	// The table's size is counted once and then kept: summing it on every
 	// write took longer the fuller it was, with the cache locked meanwhile.
-	if c.mediaBytes < 0 {
-		if e := c.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(data)),0) FROM media`).Scan(&c.mediaBytes); e != nil {
-			c.mediaBytes = -1
-			return e
-		}
+	if e := c.countSmallLocked(ctx); e != nil {
+		return e
 	}
 	var replaced int64
 	if e := c.db.QueryRowContext(ctx, `SELECT length(data) FROM media WHERE key=?`, key).Scan(&replaced); e != nil && !errors.Is(e, sql.ErrNoRows) {
@@ -619,21 +626,41 @@ func (c *Cache) saveSmallMedia(ctx context.Context, key string, b []byte, kind m
 		return e
 	}
 	c.mediaBytes += int64(len(b)) - replaced
+	c.smallBytes.Store(c.mediaBytes)
+	return c.evictSmallLocked(ctx)
+}
+
+// countSmallLocked counts the media in the table, unless they are.
+func (c *Cache) countSmallLocked(ctx context.Context) error {
+	if c.mediaBytes >= 0 {
+		return nil
+	}
+	if e := c.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(data)),0) FROM media`).Scan(&c.mediaBytes); e != nil {
+		c.mediaBytes = -1
+		return e
+	}
+	c.smallBytes.Store(c.mediaBytes)
+	return nil
+}
+
+// evictSmallLocked drops the media of the table used longest ago when they
+// are over their budget.
+func (c *Cache) evictSmallLocked(ctx context.Context) error {
 	if c.mediaBytes <= c.mediaBudget+c.mediaSlack || !c.refs.ready.Load() {
 		return nil
 	}
 	// The oldest go until an eighth of the budget is free, so that the
 	// writes after this one do not each evict again. Protected media stay
-	// (refs.go): the budget is soft for them, and what stays over it is
-	// the slack the next eviction waits past.
+	// (refs.go), and those of chats kept for ever (retention.go): the
+	// budget is soft for them, and what stays over it is the slack the
+	// next eviction waits past.
 	keep := c.mediaBudget - c.mediaBudget/8
-	if _, e := c.db.ExecContext(ctx, `DELETE FROM media WHERE key IN (SELECT key FROM (SELECT key,SUM(length(data)) OVER (ORDER BY used DESC) AS total FROM media WHERE object IS NOT NULL AND object NOT IN (SELECT object FROM media_refs WHERE protected=1)) WHERE total>?-(SELECT coalesce(sum(length(data)),0) FROM media WHERE object IS NULL OR object IN (SELECT object FROM media_refs WHERE protected=1)))`, keep); e != nil {
+	if _, e := c.db.ExecContext(ctx, `DELETE FROM media WHERE key IN (SELECT key FROM (SELECT key,SUM(length(data)) OVER (ORDER BY used DESC) AS total FROM media WHERE object IS NOT NULL AND object NOT IN (`+heldObjects+`)) WHERE total>?-(SELECT coalesce(sum(length(data)),0) FROM media WHERE object IS NULL OR object IN (`+heldObjects+`)))`, keep); e != nil {
 		c.mediaBytes = -1
 		return e
 	}
-	if e := c.db.QueryRowContext(ctx, `SELECT coalesce(sum(length(data)),0) FROM media`).Scan(&c.mediaBytes); e != nil {
-		c.mediaBytes = -1
-	}
+	c.mediaBytes = -1
+	_ = c.countSmallLocked(ctx)
 	c.mediaSlack = max(0, c.mediaBytes-keep)
 	return nil
 }

@@ -184,7 +184,8 @@ func (c *Cache) mediaRoom(size int64) bool {
 
 // makeRoom frees size bytes at least, roomStep in any case, of ordinary
 // media used longest ago, and reports whether anything was. Protected media
-// stay, and all of them do while it is not known which they are.
+// stay, and those of chats kept for ever; all of them do while it is not known
+// which they are.
 func (c *Cache) makeRoom(size int64) bool {
 	c.disk.making.Lock()
 	defer c.disk.making.Unlock()
@@ -222,7 +223,7 @@ func (f *mediaFiles) free(size int64) int64 {
 	if !f.closed {
 		var idle []*mediaEntry
 		for _, e := range f.entries {
-			if e.refs == 0 && !f.c.refs.isProtected(e.id) {
+			if e.refs == 0 && !f.c.refs.stays(e.id) {
 				idle = append(idle, e)
 			}
 		}
@@ -253,7 +254,7 @@ func (c *Cache) freeSmall(size int64) int64 {
 	if c.closed || !c.refs.ready.Load() {
 		return 0
 	}
-	const ordinary = `object IS NOT NULL AND object NOT IN (SELECT object FROM media_refs WHERE protected=1)`
+	const ordinary = `object IS NOT NULL AND object NOT IN (` + heldObjects + `)`
 	var freed int64
 	rows, err := c.db.Query(`DELETE FROM media WHERE key IN (SELECT key FROM (SELECT key,SUM(length(data)) OVER (ORDER BY used,key) AS total FROM media WHERE `+ordinary+`) WHERE total<=?) RETURNING length(data)`, size)
 	if err != nil {

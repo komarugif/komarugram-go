@@ -425,6 +425,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	// from the avatars the window keeps.
 	a.settings.network.init(store, currentAccount)
 	a.settings.usage.avatar = a.cachedAvatar
+	a.settings.usage.rules.prefs, a.settings.usage.rules.chats = a.preferences, a.folderDialogs
 	a.settings.usage.left = func() {
 		if a.cachedAvatars != nil {
 			// What was missing may come to the cache meanwhile.

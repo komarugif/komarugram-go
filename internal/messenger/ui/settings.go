@@ -1198,6 +1198,7 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		p.network.overlay(gtx, l)
 	} else if p.section == settingsStorage {
 		p.usage.cleanup.overlay(gtx, l)
+		p.overlayRules(gtx, l)
 	}
 	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
 		p.cloudPrivacy.overlay(gtx, l)

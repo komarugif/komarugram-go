@@ -375,6 +375,9 @@ func main() {
 		}
 	}
 	windows.Store(accounts)
+	if sharedPreferences != nil {
+		go accounts.keepStorage()
+	}
 	process.Open(accounts.startSpec())
 	process.Main()
 }

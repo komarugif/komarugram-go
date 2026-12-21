@@ -18,6 +18,7 @@ import (
 
 type Store struct {
 	clearedProfiles map[model.StorageShare]bool
+	exceptions      map[string]map[int64]model.KeepMedia
 	clearedMedia    map[model.StorageKey]bool
 	recentInline    []model.InlineBot
 	// gifts are what the demo's own gifts became: shown or hidden, and
