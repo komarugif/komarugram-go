@@ -15,7 +15,10 @@ import (
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
+	"gioui.org/f32"
 	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -122,6 +125,22 @@ func sessionEndedRender(t *testing.T) {
 			f.Update(gtx)
 			f.Layout(gtx, l)
 		})
+		for _, hover := range []bool{false, true} {
+			name, b := lang+"-disk-full.png", new(diskFullBar)
+			var router input.Router
+			if hover {
+				name = lang + "-disk-full-hover.png"
+				router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(180, 28)})
+			}
+			renderFrames(t, image.Pt(400, 70), filepath.Join(dir, name), func(gtx layout.Context) {
+				gtx.Source = router.Source()
+				b.Layout(gtx, l)
+				router.Frame(gtx.Ops)
+				if hover {
+					router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(180, 28)})
+				}
+			})
+		}
 		f = newFrozenView(frozen)
 		renderFrames(t, image.Pt(360, 150), filepath.Join(dir, lang+"-frozen-bars.png"), func(gtx layout.Context) {
 			f.layoutBar(gtx, l)

@@ -251,7 +251,9 @@ type App struct {
 	visualLock   *visualLockView
 	// compaction covers the window while the account's cache is compacted.
 	compaction compactionView
-	lastInput  time.Time
+	// disk tells of a disk without room for the cache.
+	disk      diskFullBar
+	lastInput time.Time
 	// panics counts the frames in a row that panicked, for RecoverFrame.
 	panics      int
 	unsubscribe []func()
@@ -1427,6 +1429,7 @@ func (a *App) Update(gtx layout.Context) {
 	a.takeMusicAction(gtx)
 	a.watchWalletDappRequests(gtx)
 	a.frozen.Update(gtx)
+	a.updateDiskFull(gtx)
 	if id := a.requestedFolder.Swap(0); id != 0 {
 		a.openSection(gtx, folderSection(id, false))
 	}
@@ -2060,6 +2063,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
 	a.news.indexShown = newsIndex
 	hasList := a.section.showsChats() || newsIndex
+	diskTold := false
 	if hasList {
 		available := toDp(size.X - x)
 		if newsIndex {
@@ -2086,6 +2090,14 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
+		if !newsIndex && !narrow && a.diskFull() {
+			bar := gtx.Dp(diskFullBarHeight)
+			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
+				return a.disk.Layout(gtx, a.catalog())
+			})
+			top += bar
+			diskTold = true
+		}
 		if a.section.folder != 0 && a.sharedFolders.watching.ID == a.section.folder && len(a.sharedFolders.offer) > 0 {
 			h := min(gtx.Dp(48), max(0, size.Y-top))
 			column(x, top, listPx, h, func(gtx layout.Context) layout.Dimensions {
@@ -2107,6 +2119,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		})
 		x += gtx.Dp(1)
 	}
+	a.tellDiskFull(diskTold)
 
 	splitterX := x
 	if newsIndex {

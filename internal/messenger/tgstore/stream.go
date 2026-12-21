@@ -292,7 +292,7 @@ func (r *rangeReader) load(offset int64) ([]byte, error) {
 	r.download.open(r.ctx, cache, r.message, r.size)
 	if b := r.download.chunk(chunk); b != nil {
 		// The cache has it again, from the disk.
-		return b, r.file.WriteChunk(chunk, b)
+		return b, ifRoom(r.file.WriteChunk(chunk, b))
 	}
 	if pool == nil {
 		return nil, errors.New("video range is not cached; reconnect to Telegram")
@@ -367,7 +367,7 @@ func (r *rangeReader) load(offset int64) ([]byte, error) {
 	if want := min(int64(streamPartSize), r.size-offset); int64(len(b)) != want {
 		return nil, fmt.Errorf("video range of %d bytes, %d expected", len(b), want)
 	}
-	if e = r.file.WriteChunk(chunk, b); e != nil {
+	if e = ifRoom(r.file.WriteChunk(chunk, b)); e != nil {
 		return nil, e
 	}
 	return b, nil

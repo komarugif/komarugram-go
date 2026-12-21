@@ -679,6 +679,18 @@ func (m *Manager) protectSessions() error {
 	return nil
 }
 
+// switchRoom tells whether the disk has the room to switch the protection
+// of the accounts: one is copied at a time, and its old data go before the
+// next.
+func (m *Manager) switchRoom(enable bool) error {
+	for _, account := range m.Accounts() {
+		if need, free, ok := historycache.SwitchRoom(account.HistoryPath(), enable); ok && free < need {
+			return &security.RoomError{Need: need, Free: free}
+		}
+	}
+	return nil
+}
+
 // unprotectSessions completes the reverse transition before security.json is
 // removed. Completed plaintext files are authoritative on retry.
 func (m *Manager) unprotectSessions() error {

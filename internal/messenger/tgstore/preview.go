@@ -346,5 +346,5 @@ func (s *Store) keepPreviewRefs(ctx context.Context, refs map[string]fileLocatio
 	if cache == nil || len(fresh) == 0 {
 		return nil
 	}
-	return cache.PutAll(ctx, fresh)
+	return ifRoom(cache.PutAll(ctx, fresh))
 }

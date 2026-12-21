@@ -318,7 +318,7 @@ func (s *Store) handleOutgoingMedia(ctx context.Context, e *outgoingEntry, res t
 		if e.Request.ReplyTo != 0 {
 			m.ReplyTo = &tg.MessageReplyHeader{ReplyToMsgID: int(e.Request.ReplyTo)}
 		}
-		if messages, err := s.ingest(ctx, []tg.MessageClass{m}, true, 0); err == nil {
+		if messages, err := s.ingest(ctx, []tg.MessageClass{m}, true, 0); ifRoom(err) == nil {
 			for _, m := range messages {
 				s.mergeUpdate(m)
 			}

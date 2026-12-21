@@ -332,9 +332,7 @@ func (c *Cache) NoteMedia(ctx context.Context, m *model.Message) {
 		model.MediaObject(m.Media.ID), m.Key.ChatID, m.Key.MessageID, m.CachedKind(m.Media.ID), m.Key.ChatID, m.Key.MessageID)
 }
 
-// NoteLookups attaches cached media, including inline previews and hits
-// from other chats, without retaining an index of every search result.
-func (c *Cache) NoteLookups(ctx context.Context, msgs []model.Message) error {
+func (c *Cache) noteLookups(ctx context.Context, msgs []model.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {

@@ -222,6 +222,7 @@ func newManager(identity Identity, protection *security.Manager, dir, lockDir st
 	if protection != nil {
 		protection.SetMigration(m.protectSessions)
 		protection.SetUnmigration(m.unprotectSessions)
+		protection.SetRoomCheck(m.switchRoom)
 	}
 	return m, nil
 }

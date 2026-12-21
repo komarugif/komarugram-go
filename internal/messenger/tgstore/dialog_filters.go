@@ -78,7 +78,7 @@ func (s *Store) storeDialogFilters(ctx context.Context, self int64, filters *tg.
 	}
 	s.changed()
 	if cache != nil {
-		return cache.Put(ctx, dialogFiltersKey, keptDialogFilters{Self: self, TL: b.Buf})
+		return ifRoom(cache.Put(ctx, dialogFiltersKey, keptDialogFilters{Self: self, TL: b.Buf}))
 	}
 	return nil
 }

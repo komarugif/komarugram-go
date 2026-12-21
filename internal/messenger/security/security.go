@@ -61,6 +61,9 @@ type State struct {
 	Encrypting bool
 	Busy       bool
 	Problem    string
+	// NoRoom is how many bytes the disk lacked for the switch of the
+	// protection that Problem tells of, 0 for any other problem.
+	NoRoom int64
 }
 
 type config struct {
@@ -104,6 +107,8 @@ type Manager struct {
 	problem      string
 	migrate      func() error
 	unmigrate    func() error
+	roomCheck    func(enable bool) error
+	noRoom       int64
 	migrations   map[uint64]func() error
 	unmigrations map[uint64]func() error
 	subs         map[uint64]func()
@@ -203,6 +208,7 @@ func (m *Manager) stateLocked() State {
 		Encrypting: m.encrypting,
 		Busy:       m.busy,
 		Problem:    m.problem,
+		NoRoom:     m.noRoom,
 	}
 }
 
@@ -234,6 +240,9 @@ func (m *Manager) Enable(ctx context.Context, password string) error {
 
 func (m *Manager) enable(ctx context.Context, password string, sealer TPM) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := m.checkRoom(true); err != nil {
 		return err
 	}
 	// A completed plaintext transition leaves its authenticated marker until
@@ -397,7 +406,10 @@ func (m *Manager) Disable(ctx context.Context, password string) error {
 		m.finish(err)
 		return err
 	}
-	err := m.writeDisableMarker()
+	err := m.checkRoom(false)
+	if err == nil {
+		err = m.writeDisableMarker()
+	}
 	if err == nil {
 		m.mu.Lock()
 		m.disabling = true
@@ -549,6 +561,7 @@ func (m *Manager) unlock(ctx context.Context, password string, cfg *config, seal
 func (m *Manager) finish(err error) {
 	m.mu.Lock()
 	m.busy = false
+	m.noRoom = missingRoom(err)
 	if err != nil {
 		m.problem = err.Error()
 	} else {

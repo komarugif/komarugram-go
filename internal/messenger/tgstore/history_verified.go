@@ -45,7 +45,7 @@ func (c *conversation) chainOf(chat int64) (int64, bool) {
 	if !channelChat(chat) {
 		return c.commonChain, c.commonChain != 0
 	}
-	if p := c.peers[chat]; p.Kind == "" || p.Rights.Left {
+	if p := c.peers[chat]; p.Kind == "" || p.Rights.Left || c.uncounted {
 		return 0, false
 	}
 	if v, ok := c.channelChains[chat]; ok {
@@ -84,7 +84,7 @@ func (s *Store) keepCommonChain() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := cache.Put(ctx, historycache.VerifiedChainKey, chain); err != nil {
+	if err := ifRoom(cache.Put(ctx, historycache.VerifiedChainKey, chain)); err != nil {
 		log.Printf("tgstore: verified chain not kept: %v", err)
 	}
 }
@@ -111,7 +111,11 @@ func (c *conversation) loadChains(ctx context.Context) error {
 		return err
 	}
 	run++
-	if err = c.cache.Put(ctx, historycache.VerifiedRunKey, run); err != nil {
+	if err = c.cache.Put(ctx, historycache.VerifiedRunKey, run); noRoom(err) {
+		// The next run would count itself as this one, and vouch for what
+		// this one verified: the channels go without for the run.
+		c.uncounted = true
+	} else if err != nil {
 		return err
 	}
 	// A run ends a chain at most once per update gap: 1<<32 of them

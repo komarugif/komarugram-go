@@ -28,13 +28,9 @@ func (c *Cache) KeepsDeleted() bool {
 	return c.keepDeleted.Load()
 }
 
-// MarkDeleted keeps messages Telegram deleted in the history, marked
-// Deleted, and returns them; chat 0 is the ids of every chat but channels,
-// which share their ids. A message of a chat skip returns true for, or any
-// when deleted messages are not kept, is deleted as by Delete.
-func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip func(chat int64) bool) ([]model.Message, error) {
+func (c *Cache) markDeletedOnce(ctx context.Context, chat int64, ids []int, skip func(chat int64) bool) ([]model.Message, error) {
 	if !c.keepDeleted.Load() {
-		return nil, c.Delete(ctx, chat, ids)
+		return nil, c.delete(ctx, chat, ids)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

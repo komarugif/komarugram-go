@@ -99,7 +99,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 			return err
 		}
 		if m.LocalPremium || pinned {
-			return cache.SaveLocalMedia(ctx, m.Media.ID, b)
+			return ifRoom(cache.SaveLocalMedia(ctx, m.Media.ID, b))
 		}
 		return nil
 	}
@@ -123,7 +123,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	if b := mediaFromDownload(ctx, cache, m); b != nil {
 		// The user's download of it, every chunk as it was tagged.
-		if err := cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID)); err != nil {
+		if err := ifRoom(cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID))); err != nil {
 			return nil, err
 		}
 		return b, retain(b)
@@ -201,7 +201,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if m.Media.Size > 0 && int64(len(b)) != m.Media.Size {
 		return nil, fmt.Errorf("media size mismatch: received %d, expected %d", len(b), m.Media.Size)
 	}
-	if e = cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID)); e != nil {
+	if e = ifRoom(cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID))); e != nil {
 		return nil, e
 	}
 	if e = retain(b); e != nil {
@@ -387,7 +387,7 @@ func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
 		return fmt.Errorf("message unavailable")
 	}
 	_, e = s.ingest(ctx, mod.GetMessages(), false, start)
-	return e
+	return ifRoom(e)
 }
 
 // CustomEmoji is the document of custom emoji id: kept, or asked of

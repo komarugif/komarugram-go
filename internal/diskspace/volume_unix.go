@@ -2,7 +2,7 @@
 
 //go:build linux || darwin || freebsd || dragonfly || openbsd || netbsd
 
-package storage
+package diskspace
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 	"syscall"
 )
 
-func volume(path string) (string, int64, int64) {
+func Volume(path string) (string, int64, int64) {
 	var st unix.Stat_t
 	if unix.Stat(path, &st) != nil {
 		return "", 0, 0
@@ -19,7 +19,7 @@ func volume(path string) (string, int64, int64) {
 	total, free := capacity(path)
 	return fmt.Sprint(st.Dev), total, free
 }
-func allocated(_ string, info os.FileInfo) (int64, bool) {
+func Allocated(_ string, info os.FileInfo) (int64, bool) {
 	if st, ok := info.Sys().(*syscall.Stat_t); ok {
 		return int64(st.Blocks) * 512, false
 	}

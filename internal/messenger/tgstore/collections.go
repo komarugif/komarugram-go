@@ -50,7 +50,7 @@ func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.
 		if r.Thumb != "inline" {
 			refs[thumb.ID] = r
 		} else if cache != nil {
-			if err := cache.SaveMediaKind(ctx, thumb.ID, thumb.Preview, m.CachedKind(thumb.ID)); err != nil {
+			if err := ifRoom(cache.SaveMediaKind(ctx, thumb.ID, thumb.Preview, m.CachedKind(thumb.ID))); err != nil {
 				return m, err
 			}
 		}
@@ -62,7 +62,7 @@ func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.
 	c.mu.Unlock()
 	if cache != nil {
 		for id, r := range refs {
-			if err := cache.Put(ctx, "ref/"+id, r); err != nil {
+			if err := ifRoom(cache.Put(ctx, "ref/"+id, r)); err != nil {
 				return m, err
 			}
 		}
@@ -224,7 +224,7 @@ func (s *Store) savedMusicMessage(ctx context.Context, peer peerRecord, doc tg.D
 	cache := c.cache
 	c.mu.Unlock()
 	if cache != nil && len(values) > 0 {
-		err = cache.PutAll(ctx, values)
+		err = ifRoom(cache.PutAll(ctx, values))
 	}
 	return m, err
 }

@@ -663,6 +663,9 @@ func (v *securityView) problem(l localization.Catalog, state security.State) str
 	case "failed":
 		return l.T(passwordOnly(state, "security.failed"))
 	}
+	if state.NoRoom > 0 {
+		return l.Format("security.no_room", map[string]string{"size": sizeText(l, state.NoRoom)})
+	}
 	if state.Problem != "" {
 		return l.T(passwordOnly(state, "security.failed"))
 	}

@@ -498,8 +498,16 @@ func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
 	return b, err
 }
 
-// write seals data, chunk i of e, into its file.
+// write seals data, chunk i of e, into its file: ErrFull, where the disk has
+// no room for media.
 func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
+	if !f.c.mediaRoom(int64(len(data))) {
+		return ErrFull
+	}
+	return f.c.roomy(func() error { return f.writeOnce(e, i, data) })
+}
+
+func (f *mediaFiles) writeOnce(e *mediaEntry, i int, data []byte) error {
 	f.operations.RLock()
 	defer f.operations.RUnlock()
 	f.mu.Lock()
@@ -583,7 +591,7 @@ func (f *mediaFiles) removeLocked(e *mediaEntry) {
 // it saves nothing: the last reader of a medium flushes, and a transaction
 // of the encrypted database for each read of a list of GIFs took as long as
 // reading them.
-func (f *mediaFiles) flush(all bool) error {
+func (f *mediaFiles) flush(all bool) (err error) {
 	type record struct {
 		name, id   string
 		size, used int64
@@ -615,11 +623,28 @@ func (f *mediaFiles) flush(all bool) error {
 	f.written = 0
 	f.saves++
 	f.mu.Unlock()
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Not saved, on a full disk: the next save has it.
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.removed = f.removed || removed
+		for _, r := range records {
+			if e := f.entries[r.id]; e != nil {
+				e.dirty = true
+			}
+		}
+	}()
 	c := f.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return nil
+	}
+	if c.disk.simulated.Load() {
+		return ErrFull
 	}
 	tx, err := c.db.Begin()
 	if err != nil {

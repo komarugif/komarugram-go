@@ -154,7 +154,7 @@ func (s *Store) RemoveRecentSticker(ctx context.Context, item model.PickerItem) 
 		return err
 	}
 	if kept := model.WithoutItem(local, item.ID); len(kept) != len(local) {
-		return cache.Put(ctx, key, kept)
+		return ifRoom(cache.Put(ctx, key, kept))
 	}
 	return nil
 }

@@ -119,6 +119,8 @@
 "audio.repeat_one" = "Repeat track";
 "compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";
 "compaction.done" = "Local storage optimized: {size} freed";
+"disk.full" = "The disk is full.";
+"disk.full_details" = "New messages are not being saved.";
 "compaction.title" = "Optimizing local storage";
 "lyrics.title" = "Lyrics";
 "lyrics.enable" = "Enable online lyrics";
@@ -2016,6 +2018,7 @@
 "security.explanation_password" = "Sessions, the account list and history are encrypted with a random key that the master password encrypts: no TPM is available to this application. The password is all the protection: whoever copies the files can try passwords on their own computer.";
 "security.failed" = "The operation failed. Check the password, TPM access and system log.";
 "security.failed_password" = "Wrong master password.";
+"security.no_room" = "Not enough disk space: {size} more is needed. Free it up and try again.";
 "security.forgotten" = "The master password cannot be recovered. If it is forgotten, the accounts have to be added again.";
 "security.local_title" = "Local data protection";
 "security.lock_on_close" = "Lock when closed to the tray";

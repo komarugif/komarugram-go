@@ -2,7 +2,7 @@
 
 //go:build netbsd
 
-package storage
+package diskspace
 
 import "golang.org/x/sys/unix"
 

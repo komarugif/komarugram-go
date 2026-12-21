@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"komarugram/internal/crash"
@@ -197,7 +198,13 @@ type conversation struct {
 	// this run, channelChains theirs, and chainSeq the last chain given
 	// out: see chainOf.
 	commonChain, channelChain, chainSeq int64
-	channelChains                       map[int64]int64
+	// uncounted is set when the run could not be counted in the cache: the
+	// channels have no chain then. It is guarded by mu.
+	uncounted bool
+	// held is set once an update was not kept, for want of room on the
+	// disk: the state of the updates kept stays before it (full.go).
+	held          atomic.Bool
+	channelChains map[int64]int64
 	// checks are the ranges shown before they were checked: see
 	// history_check.go.
 	checks historyChecks
@@ -274,6 +281,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 			compactionMu.Unlock()
 			s.changed()
 		})
+		cache.OnFull(s.diskChanged)
 		var rating inlineRating
 		if _, e = cache.Get(ctx, inlineRatingKey, &rating); e != nil {
 			cache.Close()
@@ -431,7 +439,10 @@ func (s *Store) Attach(client *telegram.Client) {
 // updateChannelTooLong, and for the channel open; the manager starts a
 // channel when an update of it comes, from the pts kept for it, which the
 // dialogs keep current (keepChannelPts).
-type lazyChannels struct{ *historycache.Cache }
+type lazyChannels struct {
+	*historycache.Cache
+	held *atomic.Bool
+}
 
 // ForEachChannels names no channel: see lazyChannels.
 func (lazyChannels) ForEachChannels(context.Context, int64, func(context.Context, int64, int) error) error {
@@ -439,7 +450,9 @@ func (lazyChannels) ForEachChannels(context.Context, int64, func(context.Context
 }
 
 func (s *Store) Updates() *updates.Manager {
-	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: lazyChannels{s.Cache()}, AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
+	// It starts from the state kept, and brings what was missed since.
+	s.history.held.Store(false)
+	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: lazyChannels{s.Cache(), &s.history.held}, AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
 			s.reloadDialogs()
@@ -1208,18 +1221,29 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 	}
 	s.rememberPeers(modified.GetUsers(), modified.GetChats())
 	trace.at("reconcile (waits for apply)")
-	if e = s.reconcile(ctx, chat, modified.GetMessages(), start, dir, anchor, req.Limit); e != nil {
+	// unkept is set when the disk had no room for the page: it shows, and
+	// the cache does not vouch for it.
+	unkept := false
+	if e = s.reconcile(ctx, chat, modified.GetMessages(), start, dir, anchor, req.Limit); noRoom(e) {
+		unkept = true
+	} else if e != nil {
 		s.finishPageAt(epoch, chat, dir, nil, false, e)
 		return
 	}
 	s.endTop(chat, modified.GetMessages(), dir, anchor, req.Limit, top)
 	trace.at("ingest (waits for apply)")
 	msgs, e := s.ingest(ctx, modified.GetMessages(), false, start)
-	if e == nil {
-		trace.at("persist dialogs")
-		e = s.persistDialogs(ctx)
+	if noRoom(e) {
+		unkept, e = true, nil
 	}
 	if e == nil {
+		trace.at("persist dialogs")
+		e = ifRoom(s.persistDialogs(ctx))
+	}
+	if e == nil && unkept {
+		trace.note("NOT KEPT: the disk is full")
+		s.dropAround(epoch, chat, modified.GetMessages(), dir, anchor, req.Limit)
+	} else if e == nil {
 		trace.at("keep span")
 		e = s.keepSpan(ctx, epoch, liveEpoch, chat, modified.GetMessages(), start, dir, anchor, req.Limit, chain, chained)
 	}
@@ -1461,12 +1485,16 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 		return nil
 	}
 	span, e := cache.AddSpan(ctx, chat, low, high)
+	if noRoom(e) {
+		s.dropAround(epoch, chat, raw, dir, anchor, limit)
+		return nil
+	}
 	if e != nil {
 		return e
 	}
 	// Read whole from Telegram, the page is as Telegram has it.
 	if chained {
-		if e = s.verify(ctx, cache, chat, low, high, chain); e != nil {
+		if e = ifRoom(s.verify(ctx, cache, chat, low, high, chain)); e != nil {
 			return e
 		}
 	}
@@ -1476,20 +1504,50 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 	if end {
 		c.startLive(chat, liveEpoch)
 	}
-	if h := c.histories[chat]; dir == 0 && h != nil && c.epochs[chat] == epoch {
-		out := h.Messages[:0]
-		for _, m := range h.Messages {
-			if id := int(m.Key.MessageID); id >= span.Low && id <= span.High {
-				out = append(out, m)
-			}
-		}
-		if len(out) != len(h.Messages) {
-			historylog.Printf("span chat=%d: %d messages outside %d..%d dropped from the history", chat, len(h.Messages)-len(out), span.Low, span.High)
-			h.Messages = out
-			h.Revision++
-		}
+	if dir == 0 && c.epochs[chat] == epoch {
+		c.dropOutside(chat, span.Low, span.High)
 	}
 	return nil
+}
+
+// dropOutside takes the messages outside low..high out of chat's history,
+// what lies between them and it not being known. The caller holds c.mu.
+func (c *conversation) dropOutside(chat int64, low, high int) {
+	h := c.histories[chat]
+	if h == nil {
+		return
+	}
+	out := h.Messages[:0]
+	for _, m := range h.Messages {
+		if id := int(m.Key.MessageID); id >= low && id <= high {
+			out = append(out, m)
+		}
+	}
+	if len(out) != len(h.Messages) {
+		historylog.Printf("span chat=%d: %d messages outside %d..%d dropped from the history", chat, len(h.Messages)-len(out), low, high)
+		h.Messages = out
+		h.Revision++
+	}
+}
+
+// dropAround is what keepSpan does to the history shown, for the first page
+// of one, raw, that the disk had no room for: no span joins it to what the
+// cache showed before it.
+func (s *Store) dropAround(epoch uint64, chat int64, raw []tg.MessageClass, dir, anchor, limit int) {
+	if dir != 0 {
+		return
+	}
+	ids := make([]int, 0, len(raw))
+	for _, m := range raw {
+		ids = append(ids, m.GetID())
+	}
+	low, high, _, ok := pageSpan(ids, dir, anchor, limit)
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ok && c.epochs[chat] == epoch {
+		c.dropOutside(chat, low, high)
+	}
 }
 func (s *Store) finishPage(chat int64, dir int, msgs []model.Message, more bool, err error, generation ...uint64) {
 	s.history.mu.Lock()
@@ -1614,16 +1672,22 @@ func (s *Store) ingest(ctx context.Context, raw []tg.MessageClass, live bool, st
 	c.mu.Lock()
 	cache := c.cache
 	c.mu.Unlock()
+	var unkept error
 	if cache != nil {
 		keepResolvedStories(ctx, cache, msgs)
-		if e := cache.SaveMessages(ctx, msgs); e != nil {
+		if e := cache.SaveMessages(ctx, msgs); noRoom(e) {
+			if live {
+				s.missedMessages(msgs)
+			}
+			unkept = e
+		} else if e != nil {
 			return nil, e
 		}
 	}
 	sort.Slice(msgs, func(i, j int) bool { return msgs[i].Key.MessageID < msgs[j].Key.MessageID })
 	s.goResolveChatStories(msgs)
 	s.gifsMet(ctx, msgs)
-	return msgs, nil
+	return msgs, unkept
 }
 
 // addMediaRefs keeps in refs where media, its sizes and its thumbnail
@@ -1656,7 +1720,7 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 	msgs, err := s.convertMessages(ctx, raw, live, start)
 	if err == nil && len(msgs) > 0 {
 		if cache := s.Cache(); cache != nil {
-			err = cache.NoteLookups(ctx, msgs)
+			err = ifRoom(cache.NoteLookups(ctx, msgs))
 		}
 	}
 	return msgs, err
@@ -1749,12 +1813,12 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		// state mutex held across I/O; apply still serializes edits and tombstones.
 		if cache != nil {
 			for id, ref := range refs {
-				if e := cache.Put(ctx, "ref/"+id, ref); e != nil {
+				if e := ifRoom(cache.Put(ctx, "ref/"+id, ref)); e != nil {
 					return nil, e
 				}
 			}
 			for _, inline := range inlines {
-				if e := cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID)); e != nil {
+				if e := ifRoom(cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID))); e != nil {
 					return nil, e
 				}
 			}
@@ -1950,7 +2014,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		}
 	}
 	s.changed()
-	return errors.Join(filterErr, s.persistDialogs(ctx))
+	return errors.Join(filterErr, ifRoom(s.persistDialogs(ctx)))
 }
 
 // albumUpdates gathers the consecutive members of an album in one envelope.
@@ -1989,11 +2053,11 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 		}
 	}
 	ms, err := s.ingest(ctx, raw, true, 0)
-	if err != nil {
+	if ifRoom(err) != nil {
 		return err
 	}
-	if fresh {
-		if err := s.extendLive(ctx, ms); err != nil {
+	if fresh && err == nil {
+		if err := ifRoom(s.extendLive(ctx, ms)); err != nil {
 			return err
 		}
 	}
@@ -2137,6 +2201,13 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 // the chats whose last message was among them, with that message's ID.
 // A zero chat means IDs shared by private chats and basic groups.
 func (s *Store) deleteMessages(ctx context.Context, chat int64, ids []int) (map[int64]int, error) {
+	return s.dropMessages(ctx, chat, ids, true)
+}
+
+// dropMessages is deleteMessages, from the histories alone unless kept: a
+// message the cache was to keep marked deleted, and had no room to mark, is
+// not to be deleted from it.
+func (s *Store) dropMessages(ctx context.Context, chat int64, ids []int, kept bool) (map[int64]int, error) {
 	c := s.history
 	c.apply.Lock()
 	defer c.apply.Unlock()
@@ -2145,8 +2216,12 @@ func (s *Store) deleteMessages(ctx context.Context, chat int64, ids []int) (map[
 	cache := c.cache
 	c.mu.Unlock()
 	var deleteErr error
-	if cache != nil {
+	if cache != nil && kept {
 		deleteErr = cache.Delete(ctx, chat, ids)
+	}
+	if noRoom(deleteErr) {
+		s.missed(chat)
+		deleteErr = nil
 	}
 	c.mu.Lock()
 	if deleteErr != nil {
@@ -2245,7 +2320,7 @@ func (s *Store) replaceDeletedPreviews(ctx context.Context, tops map[int64]int) 
 			}
 			s.rememberPeers(modified.GetUsers(), modified.GetChats())
 			msgs, e := s.ingest(ctx, modified.GetMessages(), false, start)
-			if e != nil {
+			if ifRoom(e) != nil {
 				return
 			}
 			s.replacePreview(chat, top, lastAlbum(msgs))

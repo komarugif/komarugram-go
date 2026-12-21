@@ -23,9 +23,7 @@ type Span struct {
 	Low, High int
 }
 
-// AddSpan records low..high of chat as complete, joined with the spans it
-// overlaps or touches, and returns the span that holds it now.
-func (c *Cache) AddSpan(ctx context.Context, chat int64, low, high int) (Span, error) {
+func (c *Cache) addSpan(ctx context.Context, chat int64, low, high int) (Span, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if low > high {

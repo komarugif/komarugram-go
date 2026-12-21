@@ -140,7 +140,7 @@ func (s *Store) flushEmoji() {
 			keep["ref/"+meta.ID] = ref
 			keep[emojiKey(d.ID)] = m
 		}
-		err = cache.PutAll(ctx, keep)
+		err = ifRoom(cache.PutAll(ctx, keep))
 		for _, id := range part {
 			if m, ok := found[id]; ok {
 				answer(id, emojiAnswer{m, err})

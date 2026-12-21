@@ -148,7 +148,7 @@ func (s *Store) savedGiftMessage(ctx context.Context, peer peerRecord, saved tg.
 		cache := c.cache
 		c.mu.Unlock()
 		if cache != nil {
-			if e := cache.Put(ctx, "ref/"+media.ID, ref); e != nil {
+			if e := ifRoom(cache.Put(ctx, "ref/"+media.ID, ref)); e != nil {
 				return m, e
 			}
 		}

@@ -258,53 +258,70 @@ func (c *Cache) deleteObjects(ctx context.Context, f *mediaFiles, keys []string,
 			}
 		}
 	}
-	tx, err := c.db.BeginTx(ctx, nil)
+	index := func() error {
+		tx, err := c.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		for _, id := range keys {
+			for _, q := range []string{"DELETE FROM media WHERE object=?", "DELETE FROM media_files WHERE object=?"} {
+				if _, err := tx.ExecContext(ctx, q, id); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Commit()
+	}
+	files := func() {
+		for _, id := range keys {
+			for _, e := range items[id].files {
+				f.mu.Lock()
+				e.closeFiles()
+				if f.entries[e.id] != nil {
+					delete(f.entries, e.id)
+					f.bytes -= e.present
+				}
+				f.slack = 0
+				f.mu.Unlock()
+				if root == nil || e.name != f.nameOf(e.id) {
+					continue
+				}
+				for k := range e.segments() {
+					name := filepath.Join(e.name[:2], e.name+"-"+strconv.Itoa(k))
+					st, err := root.Lstat(name)
+					if errors.Is(err, os.ErrNotExist) {
+						continue
+					}
+					if err != nil || !st.Mode().IsRegular() {
+						result.Partial = true
+						continue
+					}
+					n, _ := allocated(filepath.Join(f.dir, name), st)
+					if root.Remove(name) != nil {
+						result.Partial = true
+						continue
+					}
+					result.Freed += n
+				}
+			}
+		}
+	}
+	err = index()
+	if c.diskFull(err) {
+		// The index has no room even to shrink, on the disk the user clears
+		// for want of it: the files go first. It names files that are gone
+		// should this end here, which reading it finds.
+		files()
+		err = index()
+	}
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	files()
 	for _, id := range keys {
-		for _, q := range []string{"DELETE FROM media WHERE object=?", "DELETE FROM media_files WHERE object=?"} {
-			if _, err := tx.ExecContext(ctx, q, id); err != nil {
-				return err
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	for _, id := range keys {
-		o := items[id]
 		result.Removed.Count++
-		result.Removed.Bytes += o.size
-		for _, e := range o.files {
-			f.mu.Lock()
-			e.closeFiles()
-			delete(f.entries, e.id)
-			f.bytes -= e.present
-			f.slack = 0
-			f.mu.Unlock()
-			if root == nil || e.name != f.nameOf(e.id) {
-				continue
-			}
-			for k := range e.segments() {
-				name := filepath.Join(e.name[:2], e.name+"-"+strconv.Itoa(k))
-				st, err := root.Lstat(name)
-				if errors.Is(err, os.ErrNotExist) {
-					continue
-				}
-				if err != nil || !st.Mode().IsRegular() {
-					result.Partial = true
-					continue
-				}
-				n, _ := allocated(filepath.Join(f.dir, name), st)
-				if root.Remove(name) != nil {
-					result.Partial = true
-					continue
-				}
-				result.Freed += n
-			}
-		}
+		result.Removed.Bytes += items[id].size
 	}
 	return nil
 }

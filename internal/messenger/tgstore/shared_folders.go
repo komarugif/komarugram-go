@@ -335,7 +335,7 @@ func (s *Store) LeaveSharedFolder(ctx context.Context, f model.Folder, ids []int
 		s.publish(func() {
 			s.chats = slices.DeleteFunc(slices.Clone(s.chats), func(c model.Chat) bool { return left[c.ID] })
 		})
-		err = errors.Join(err, s.persistDialogs(ctx))
+		err = errors.Join(err, ifRoom(s.persistDialogs(ctx)))
 	}
 	if slices.ContainsFunc(s.Folders(), func(cur model.Folder) bool { return cur.ID == f.ID }) {
 		err = errors.Join(err, s.loadDialogFilters(ctx, api, s.Me().ID))

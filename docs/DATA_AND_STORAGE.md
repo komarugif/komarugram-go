@@ -423,8 +423,8 @@ marked missing, the rest is copied, and the log tells how many were left
 behind. Stopping there locked the user out: enabling writes the protection
 down first, and every unlock runs the switch again. Any other error, a
 file that does not open or a copy that is not written (no permission, a
-full disk), aborts the switch with the old set whole, and the next unlock
-tries again: with a full disk the account opens only once there is room.
+full disk even without the ordinary media), aborts the switch with the old
+set whole, and the next unlock tries again.
 
 The destination database's rename commits the switch. Until then the
 original directory can be restored, even between the two directory
@@ -463,43 +463,59 @@ spin.
 
 ### When the disk is full
 
-Today nothing handles it (checked from the code, not on a full disk):
+Done (phase 8): `historycache/full.go`, `tgstore/full.go`.
 
-- `SaveMessages` writes a batch in one transaction; SQLite's "disk full"
-  rolls it back, and the database stays whole.
-- The error goes up unchanged: `tgstore`'s `ingest` returns it instead of
-  the messages, so a history page received from Telegram is not shown,
-  and `applyMessageUpdates` returns before `deliver`, so new messages do
-  not reach the window. What gotd then does with the update was not
-  checked.
-- The media budget counts its own bytes, not the disk: it frees nothing
-  when the disk fills under it. Media files, the update state, row heights
-  and viewports fail to save too.
-- `VACUUM` needs free space of about the database's size; `compact.go`
-  ignores its error.
+- **One error.** A write the disk had no room for is `historycache.ErrFull`,
+  whatever it was: `SQLITE_FULL`, `ENOSPC`, the user's quota,
+  `ERROR_DISK_FULL`. go-sqlite3 v0.35.5 looks for `ENOSPC` where `os.File`
+  wraps it, and tells of a disk that really is full as of any I/O error: a
+  failed write on a volume with next to no room is taken for a full one.
+- **Ordinary media make room.** The writes that matter (messages, spans,
+  deletions, the state, what the user queued) go through `Cache.roomy`: it
+  frees 32 MB of ordinary files used longest ago, small media where there
+  are none, and tries once more. Protected media never go. When that did not
+  help another program fills the disk, and media are left alone for 30
+  seconds. The last 64 MB of the volume (a twentieth of a small one) are for
+  messages: media are not kept past them.
+- **What came is shown.** Messages, pages, media and profiles Telegram sent
+  reach the window from memory: the cache is a copy of them, not a gate
+  (`ifRoom`). What the user made here alone (the outbox, local pins and
+  GIFs, the wallet's journal) fails with an error, as before.
+- **The cache does not vouch for what it lacks.** A message not kept ends
+  its chat's live span, or the next one would join over the hole; a page not
+  kept adds no span, and stands apart from what the cache showed of the
+  chat; the chains end. The state of the updates kept stays before the first
+  one missed (`lazyChannels`), so that they come again after a reconnection
+  or a restart. Once there is room the dialogs and the histories open are
+  read again.
+- **Deletions.** A message to be kept marked deleted, that there was no room
+  to mark, leaves the history shown and stays in the cache as it was; it is
+  marked when Telegram tells of the deletion again.
+- **The user is told** by a bar over the chat list for as long as it lasts,
+  a click on which opens Storage Usage, or by one toast where the list is
+  too narrow for it. Clearing the cache works then: the files go before the
+  index, which has no room even to shrink.
+- **No compaction** without the room it takes, for the database written
+  again and its journal; it is tried at the next occasion.
+- **Protection.** Enabling and disabling check the room for a copy of the
+  largest database before anything begins (`security.SetRoomCheck`), and say
+  how much is missing. Should the disk fill meanwhile, the ordinary media,
+  which go with the switch anyway, go before it.
 
-What it should do:
+Not kept while the disk is full, and not told apart from other failures of
+theirs: row heights, viewports, the caches of pickers and catalogues, which
+are all made again.
 
-1. **Tell the error apart** (`SQLITE_FULL`, `ENOSPC`,
-   `ERROR_DISK_FULL`) from other failures, in `historycache` and in the
-   media files, as one error the callers can test.
-2. **Show what came anyway.** Messages from Telegram reach the window
-   from memory when they cannot be written: the cache is a copy, not a
-   gate. Spans are not extended over what was not written, so the next
-   start loads it again rather than showing a hole as complete. The
-   update state is not advanced past updates not saved, so that they come
-   again.
-3. **Free the cache of media first**, ordinary media used longest ago,
-   enough for the write and a margin; never protected media. Then retry
-   once.
-4. **Tell the user** when that was not enough: a toast or a bar, once,
-   not one a failed write, with a link to Storage Usage. Messages are
-   never removed on their own; clearing them is the user's (below).
-5. **No compaction** without free space of the database's size; a skipped
-   one is tried later.
+`TestFullDatabaseMakesRoom`, `TestFullDisk…` in tgstore and
+`TestSwitchChecksRoom` run anywhere. The tests on a volume that really fills
+are skipped unless `KOMARUGRAM_SMALL_DISK` names a directory on one of some
+48 to 256 MB; on Linux, without root:
 
-This does not wait for the Storage section: steps 1–3 and 5 can come
-first, step 4 links to the section once it exists.
+```sh
+go test -c -o /tmp/hc.test ./internal/messenger/historycache
+unshare -rm sh -c 'mkdir -p /tmp/full && mount -t tmpfs -o size=48m tmpfs /tmp/full &&
+  KOMARUGRAM_SMALL_DISK=/tmp/full TMPDIR=/tmp/full /tmp/hc.test -test.run SmallDisk -test.v'
+```
 
 ### Clearing messages
 
@@ -622,7 +638,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | 5. Retention and size | Ages by chat type, exceptions, the maximum cache size over the database's small media and the files (the database's own limit kept), background enforcement | Fake-clock tests show expiry, refresh on use, exception precedence and protected media across restarts |
 | 6. Network usage | Sent/received counters by category, reset date, confirmed reset | Cache hits add nothing; bytes counted once, at a declared layer; resetting keeps the cache |
 | 7. Automatic downloads | Gates for preview/full download and prefetch by kind, size and peer type; manual override | A denied automatic request never starts; an explicit one still fetches |
-| 8. Full disk | "When the disk is full": the error told apart, messages shown from memory, spans and update state not advanced past what was not written, ordinary media freed, the user told, compaction gated on free space. Independent of the others; can come first | On a file system filled on purpose, new messages and history pages still show, nothing protected is lost, and after space is freed the cache catches up without holes |
+| 8. Full disk | Done: "When the disk is full" | On a file system filled on purpose, new messages and history pages still show, nothing protected is lost, and after space is freed the cache catches up without holes |
 | 9. Clearing messages | "Clearing messages": the action, spans cut, protected messages kept, the scenario above | The scenario's tests pass offline and online, in both protection modes |
 
 ### Phase 1: where it stands

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"komarugram/internal/diskspace"
 	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
@@ -80,7 +81,7 @@ func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Mana
 				delete(jobs, s.ID)
 				before := result.Removed.Count
 				err := s.cleanup(p, true, func(c *historycache.Cache) error {
-					return c.RunCleanup(ctx, j.plan, j.source.Activity, include, allocated, progress, &result)
+					return c.RunCleanup(ctx, j.plan, j.source.Activity, include, diskspace.Allocated, progress, &result)
 				})
 				if err != nil {
 					result.Partial = true
@@ -169,7 +170,7 @@ func ClearProfile(ctx context.Context, sh model.StorageShare, sources []Source) 
 	for _, p := range places {
 		log.Printf("storage:   %v", p)
 	}
-	n, err := profile.Clear(ctx, sh.Legacy, allocated)
+	n, err := profile.Clear(ctx, sh.Legacy, diskspace.Allocated)
 	if err != nil {
 		log.Printf("storage: the Mini App profile %s was not cleared, %d bytes freed: %v", name, n, err)
 		// What went before the failure, of a profile in several places.

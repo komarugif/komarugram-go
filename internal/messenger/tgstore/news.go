@@ -139,7 +139,7 @@ func (s *Store) news(ctx context.Context, tab model.NewsTab, offset model.NewsPo
 	// in a pending forward without marking any channel history as loaded.
 	if err == nil && cache != nil {
 		for _, m := range batch.Messages {
-			if err = cache.Put(ctx, fmt.Sprintf("lookup/%d/%d", m.Key.ChatID, m.Key.MessageID), m); err != nil {
+			if err = ifRoom(cache.Put(ctx, fmt.Sprintf("lookup/%d/%d", m.Key.ChatID, m.Key.MessageID), m)); err != nil {
 				break
 			}
 		}

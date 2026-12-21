@@ -9,7 +9,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
+
+	"komarugram/internal/diskspace"
 )
 
 // LocalMedia is media explicitly retained by a device-only Premium message.
@@ -25,7 +28,7 @@ func (c *Cache) LocalMedia(ctx context.Context, key string) ([]byte, error) {
 	return b, err
 }
 
-func (c *Cache) SaveLocalMedia(ctx context.Context, key string, data []byte) error {
+func (c *Cache) saveLocalMedia(ctx context.Context, key string, data []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, err := c.db.ExecContext(ctx, `INSERT INTO local_media(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data`, key, data)
@@ -71,6 +74,15 @@ func (c *Cache) PutOutgoing(ctx context.Context, id int64, value any, paths []st
 		if err := c.dropOutgoingFiles(ctx, id); err != nil {
 			return err
 		}
+		var size int64
+		for _, path := range paths {
+			if info, err := os.Stat(path); err == nil {
+				size += info.Size()
+			}
+		}
+		if free, _, ok := diskspace.Free(filepath.Dir(c.path)); ok && free < size+roomStep {
+			c.makeRoom(size + roomStep - free)
+		}
 		for i, path := range paths {
 			if err := c.copyOutgoingFile(ctx, id, i, path); err != nil {
 				// With a context of its own: ctx may be why it failed.
@@ -80,10 +92,12 @@ func (c *Cache) PutOutgoing(ctx context.Context, id int64, value any, paths []st
 			}
 		}
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, err = c.db.ExecContext(ctx, `INSERT INTO outbox(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`, id, b)
-	return err
+	return c.roomy(func() error {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, err := c.db.ExecContext(ctx, `INSERT INTO outbox(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload`, id, b)
+		return err
+	})
 }
 
 func (c *Cache) copyOutgoingFile(ctx context.Context, id int64, file int, path string) error {

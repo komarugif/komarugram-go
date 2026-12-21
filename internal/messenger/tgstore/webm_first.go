@@ -95,13 +95,13 @@ func (s *Store) webmFirstPicture(ctx context.Context, m model.Message) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if err := cache.SaveMediaKind(ctx, m.Media.ID, picture, m.CachedKind(m.Media.ID)); err != nil {
+	if err := ifRoom(cache.SaveMediaKind(ctx, m.Media.ID, picture, m.CachedKind(m.Media.ID))); err != nil {
 		return nil, err
 	}
 	cache.NoteMedia(ctx, &m)
 	shape := webmShape{Width: meta.Width, Height: meta.Height, Duration: meta.Duration}
 	if shape.Width > 0 && shape.Height > 0 {
-		if err := cache.Put(ctx, webmShapeKey(video), shape); err != nil {
+		if err := ifRoom(cache.Put(ctx, webmShapeKey(video), shape)); err != nil {
 			return nil, err
 		}
 		if m.Key.MessageID > 0 {

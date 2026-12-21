@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package storage
+package diskspace
 
 import (
 	"encoding/binary"
@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func volume(path string) (string, int64, int64) {
+func Volume(path string) (string, int64, int64) {
 	p, err := windows.UTF16PtrFromString(path)
 	var root [windows.MAX_PATH]uint16
 	if err != nil || windows.GetVolumePathName(p, &root[0], uint32(len(root))) != nil {
@@ -26,7 +26,7 @@ func volume(path string) (string, int64, int64) {
 
 // FILE_STANDARD_INFO starts with the allocation size. A file in use may
 // deny even a metadata handle, in which case report an estimate.
-func allocated(path string, info os.FileInfo) (int64, bool) {
+func Allocated(path string, info os.FileInfo) (int64, bool) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return info.Size(), true

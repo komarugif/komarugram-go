@@ -216,13 +216,62 @@ func (m mediaMigration) prepare() (err error) {
 			err = errors.Join(err, m.rollback(), cleanStage())
 		}
 	}()
-	if err = m.stage(stage); err != nil {
+	if err = m.stage(stage); m.c.diskFull(err) && m.dropOrdinary() {
+		if err = errors.Join(os.RemoveAll(m.next), cleanStage()); err == nil {
+			err = m.stage(stage)
+		}
+	}
+	if m.c.diskFull(err) {
+		need, free, _ := SwitchRoom(m.c.path, m.encrypt)
+		err = fmt.Errorf("%w: %w: %w", ErrFull, &security.RoomError{Need: need, Free: free}, err)
+	}
+	if err != nil {
 		return err
 	}
 	if err = m.install(); err != nil {
 		return err
 	}
 	return os.Rename(stage, m.target)
+}
+
+// dropOrdinary removes the files of the media the switch leaves behind
+// before it is done, for the copies to have their room, and reports whether
+// there were any. The index names files that are gone then, should the
+// switch fail after all, which reading it finds.
+func (m mediaMigration) dropOrdinary() bool {
+	c := m.c
+	progress, err := c.getLocked(refsProgress)
+	if err != nil || string(progress) != refsDone {
+		return false
+	}
+	f := &mediaFiles{c: c, dir: m.dir}
+	if f.setKeys(!m.encrypt) != nil {
+		return false
+	}
+	defer clear(f.key)
+	defer clear(f.nameKey)
+	rows, err := c.db.Query(`SELECT name,id,size FROM media_files WHERE object IS NOT NULL AND NOT EXISTS
+ (SELECT 1 FROM media_refs WHERE media_refs.object=media_files.object AND protected=1)`)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	dropped := 0
+	for rows.Next() {
+		var e mediaEntry
+		if rows.Scan(&e.name, &e.id, &e.size) != nil || e.size <= 0 || e.name != f.nameOf(e.id) {
+			continue
+		}
+		for k := range e.segments() {
+			if os.Remove(f.pathOf(e.name, k)) == nil {
+				dropped++
+			}
+		}
+	}
+	if dropped > 0 {
+		log.Printf("historycache: the disk of %s is full: %d files of ordinary media make room for the switch of its protection", c.path, dropped)
+	}
+	return dropped > 0
 }
 
 func (m mediaMigration) install() error {

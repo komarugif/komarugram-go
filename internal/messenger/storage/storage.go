@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"komarugram/internal/diskspace"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
@@ -194,7 +195,7 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 		if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		id, total, free := volume(root)
+		id, total, free := diskspace.Volume(root)
 		if id == "" {
 			id = root
 		}
@@ -221,7 +222,7 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 				s.Partial = true
 				return nil
 			}
-			n, estimated := allocated(path, info)
+			n, estimated := diskspace.Allocated(path, info)
 			v.Used += n
 			v.Estimated = v.Estimated || estimated
 			for dir, a := range owners {

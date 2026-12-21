@@ -84,7 +84,7 @@ func (s *Store) ChatThemes(ctx context.Context) ([]model.ChatTheme, error) {
 		}
 	}
 	if cache != nil {
-		if err := cache.Put(ctx, themeCatalogueKey, out); err != nil {
+		if err := ifRoom(cache.Put(ctx, themeCatalogueKey, out)); err != nil {
 			return nil, err
 		}
 	}
@@ -139,7 +139,7 @@ func (s *Store) ChatWallpapers(ctx context.Context) ([]model.ChatWallpaper, erro
 		}
 	}
 	if cache != nil {
-		if err := cache.Put(ctx, wallpaperCatalogueKey, out); err != nil {
+		if err := ifRoom(cache.Put(ctx, wallpaperCatalogueKey, out)); err != nil {
 			return nil, err
 		}
 	}
@@ -372,7 +372,7 @@ func (s *Store) fetchAppearance(ctx context.Context, chat int64) (model.ChatAppe
 	}
 	result.Wallpaper = s.wallpaper(ctx, wallpaper)
 	if cache := s.Cache(); cache != nil {
-		if err := cache.Put(ctx, appearanceKey(chat), result); err != nil {
+		if err := ifRoom(cache.Put(ctx, appearanceKey(chat), result)); err != nil {
 			return result, err
 		}
 	}

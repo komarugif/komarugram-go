@@ -71,7 +71,9 @@ type Cache struct {
 	movingStarted bool
 	// compaction is where the compaction of the database stands (compact.go).
 	compaction compaction
-	stop       chan struct{}
+	// disk is what the cache knows of the room on its volume (full.go).
+	disk fullDisk
+	stop chan struct{}
 }
 
 func Open(path, account string, protection *security.Manager) (*Cache, error) {
@@ -245,7 +247,7 @@ func (c *Cache) Close() error {
 	return c.db.Close()
 }
 
-func (c *Cache) Put(ctx context.Context, key string, value any) error {
+func (c *Cache) put(ctx context.Context, key string, value any) error {
 	b, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -312,10 +314,7 @@ func (c *Cache) dropProtectedLocked() error {
 	return nil
 }
 
-// PutAll is Put of each value by its key, in one transaction: thousands of
-// them, as the stickers of a picker's sets, are written in one go and not
-// one by one.
-func (c *Cache) PutAll(ctx context.Context, values map[string]any) error {
+func (c *Cache) putAll(ctx context.Context, values map[string]any) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -354,7 +353,7 @@ func (c *Cache) Get(ctx context.Context, key string, value any) (bool, error) {
 	}
 	return true, json.Unmarshal(b, value)
 }
-func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
+func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -410,7 +409,7 @@ func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 	}
 	return nil
 }
-func (c *Cache) Delete(ctx context.Context, chat int64, ids []int) error {
+func (c *Cache) delete(ctx context.Context, chat int64, ids []int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tx, e := c.db.BeginTx(ctx, nil)
@@ -595,6 +594,13 @@ func (c *Cache) SaveMediaKind(ctx context.Context, key string, b []byte, kind mo
 	if len(b) > smallMedia {
 		return c.saveFileMedia(key, b, kind)
 	}
+	if !c.mediaRoom(int64(len(b))) {
+		return ErrFull
+	}
+	return c.roomy(func() error { return c.saveSmallMedia(ctx, key, b, kind) })
+}
+
+func (c *Cache) saveSmallMedia(ctx context.Context, key string, b []byte, kind model.MediaKind) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// The table's size is counted once and then kept: summing it on every
@@ -734,10 +740,7 @@ func (c *Cache) gallery(ctx context.Context, where string, chat int64, anchor, d
 	return out, rows.Err()
 }
 
-// Reconcile removes messages absent from an authoritative server interval,
-// or keeps them marked deleted when deleted messages are kept.
-// IDs touched by newer live updates must be included in keep by the caller.
-func (c *Cache) Reconcile(ctx context.Context, chat int64, low, high int, keep []int) (removed []int, kept []model.Message, err error) {
+func (c *Cache) reconcile(ctx context.Context, chat int64, low, high int, keep []int) (removed []int, kept []model.Message, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	b, e := json.Marshal(keep)

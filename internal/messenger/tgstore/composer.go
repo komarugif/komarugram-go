@@ -700,7 +700,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		// The short acknowledgement contains the server ID and media. Publish it
 		// immediately; a failed follow-up read must never invite a duplicate send.
 		messages, e := s.ingest(ctx, []tg.MessageClass{accepted}, true, 0)
-		if e == nil {
+		if ifRoom(e) == nil {
 			for _, m := range messages {
 				s.mergeUpdate(m)
 			}
@@ -760,5 +760,5 @@ func (s *Store) RememberPicker(ctx context.Context, tab model.PickerTab, item mo
 	if len(items) > 40 {
 		items = items[:40]
 	}
-	return cache.Put(ctx, key, items)
+	return ifRoom(cache.Put(ctx, key, items))
 }

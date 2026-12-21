@@ -194,8 +194,8 @@ func (s *Store) avatarVideo(parent context.Context, key string, fresh bool) (mod
 	c.refs[meta.ID] = ref
 	c.mu.Unlock()
 	message = model.Message{Kind: model.MessageGIF, Media: meta}
-	if e := cache.Put(ctx, "ref/"+meta.ID, ref); e != nil {
+	if e := ifRoom(cache.Put(ctx, "ref/"+meta.ID, ref)); e != nil {
 		return message, e
 	}
-	return message, cache.Put(ctx, key, message)
+	return message, ifRoom(cache.Put(ctx, key, message))
 }
