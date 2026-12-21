@@ -125,25 +125,15 @@ func (d *Decoder) Decode(ctx context.Context, packet []byte) ([]int16, error) {
 		return nil, fmt.Errorf("opus: packet of %d bytes", len(packet))
 	}
 	started := time.Now()
-	if !d.module.Memory().Write(uint32(d.in), packet) {
-		return nil, fmt.Errorf("opus: packet does not fit in sandbox memory")
-	}
-	n, err := d.call(ctx, "opusw_decode", d.handle, d.in, uint64(len(packet)), d.out, maxSamples)
+	raw, err := d.decodePacket(ctx, packet)
 	if err != nil {
 		return nil, err
 	}
 	if err := d.runtime.sandbox.Check(ctx, d.module, started); err != nil {
 		return nil, fmt.Errorf("opus: %w", err)
 	}
-	count := int32(n)
-	if count < 0 || count > maxSamples {
-		return nil, fmt.Errorf("opus: decode failed with status %d", count)
-	}
-	raw, ok := d.module.Memory().Read(uint32(d.out), uint32(2*count))
-	if !ok {
-		return nil, fmt.Errorf("opus: samples lie outside sandbox memory")
-	}
-	for i := range int(count) {
+	count := len(raw) / 2
+	for i := range count {
 		d.pcm[i] = int16(binary.LittleEndian.Uint16(raw[2*i:]))
 	}
 	return d.pcm[:count], nil

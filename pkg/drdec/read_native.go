@@ -6,6 +6,8 @@ package drdec
 
 import (
 	"context"
+	"errors"
+	"io"
 	"time"
 
 	"komarugram/pkg/sandbox"
@@ -38,4 +40,27 @@ func hostRead(ctx context.Context, m sandbox.Module, offset int64, ptr, n int32)
 		return -1
 	}
 	return int32(k)
+}
+
+func (d *Decoder) readPCM() ([]byte, error) {
+	n, err := d.call("drw_read", d.handle)
+	if err != nil {
+		return nil, err
+	}
+	frames := int(int32(n))
+	if frames <= 0 {
+		return nil, io.EOF
+	}
+	if frames > chunk {
+		return nil, errors.New("drdec: read too much")
+	}
+	ptr, err := d.call("drw_pcm", d.handle)
+	if err != nil {
+		return nil, err
+	}
+	raw, ok := d.module.Memory().Read(uint32(ptr), uint32(2*frames*d.channels))
+	if !ok {
+		return nil, errors.New("drdec: samples lie outside sandbox memory")
+	}
+	return raw, nil
 }

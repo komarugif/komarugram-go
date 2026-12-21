@@ -61,6 +61,17 @@ globalThis.decoderSandbox = (() => {
 				size,
 				lottie(handle, index, width, height) { return send({op: "lottie", handle, index, width, height}); },
 				vp9(handle, bytes, maxSide) { return send({op: "vp9", handle, bytes, maxSide}, [bytes.buffer]); },
+				voice(handle, input, output, limit, packets, skip, count, port) {
+					const transfers = packets.map(p => p.buffer);
+					if (port) transfers.push(port);
+					return send({op: "voice", handle, input, output, limit, packets, skip, count, port}, transfers);
+				},
+				pcm(codec, handle, bytes, input, output, limit, channels) {
+					return send({op: "pcm", codec, handle, bytes, input, output, limit, channels}, bytes ? [bytes.buffer] : []);
+				},
+				avc(handle, bytes, maxSide, chroma) {
+					return send({op: "avc", handle, bytes, maxSide, chroma}, bytes ? [bytes.buffer] : []);
+				},
 				call(name, args) { return send({op: "call", name, args}); },
 				write(at, bytes) { return send({op: "write", at, bytes}, [bytes.buffer]); },
 				read(at, length) { return send({op: "read", at, length}); },

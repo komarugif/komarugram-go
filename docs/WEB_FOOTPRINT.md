@@ -185,3 +185,119 @@ build ran once for 30 seconds with `?demo&demo-quiet&demo-open=sticker`.
 The patched run had already made all four calls by the first sample
 at three seconds. These byte totals measure cumulative allocation
 requests. They do not measure resident memory or the size of the Go heap.
+
+## Playback and frame scheduling
+
+The maintainer observed that scrolling a playing message off screen
+reduced audio gaps. Video also sped up when its controls faded out.
+On Windows, headless Chrome reproduced both effects with the demo in a
+1000 × 660 viewport. The test used the local web build, the original
+80 ms Oto blocks and muted output. CDP supplied the page and files in
+memory. The video run copied `assets/video.mp4` into the demo filesystem
+and supplied the pinned AVC and AAC downloads after checking their hashes.
+
+### Video
+
+In `?demo&demo-quiet&demo-open=video`, start the video, wait for the
+controls to fade, then move the pointer once over the video. The table
+uses two-second intervals relative to that movement in a single run.
+The worker recorded timestamps around `run(data)` in `decoder.js`.
+The page recorded delivery at the worker's message listener. Both used
+`performance.timeOrigin + performance.now()` to compare clocks.
+
+| Controls | Seconds | Replies | Mean worker time | Mean time from completion to delivery | H.264 frame queries |
+|---|---:|---:|---:|---:|---:|
+| Hidden | −2.5 to −0.5 | 1,245 | 0.32 ms | 0.67 ms | 62 |
+| Visible | +0.5 to +2.5 | 77 | 0.75 ms | 51.22 ms | 1 |
+| Hidden again | +4 to +6 | 1,560 | 0.37 ms | 0.50 ms | 80 |
+
+Replies include memory transfers and calls to both codecs. One
+`h264w_yuv420` query marks a frame being read by Go. This counts
+decoded frames, including catch-up, not presentations. With controls
+visible, 76 of 77 reply delays overlapped a page animation callback.
+Those callbacks lasting over 1 ms averaged 15.3 ms. The remaining
+delay can include browser scheduling, rendering and message transfer.
+The measurements cannot attribute all of it to Go execution.
+
+### Audio
+
+On the `voice` demo screen, start the first Opus message or the MP3
+row. Count frames of silence inserted by the worklet for lack of input
+over roughly three seconds from the first non-silent block. These counts
+exclude silence already present in buffers from Go. For a control run,
+keep the same rows visible and delay each requestAnimationFrame request
+by 150 ms for Opus or 140 ms for MP3 in the test harness.
+
+| Source | Visible | Scrolled away after 0.5 s | Visible with slower redraws |
+|---|---:|---:|---:|
+| Opus | 1,112 ms | 112 ms | 104 ms |
+| MP3 | 1,088 ms | 40 ms | 51 ms |
+
+Individual runs varied considerably. A repeat with the rows visible
+measured 440 ms for Opus and 400 ms for MP3. In a separate Opus trace
+all 41 worker replies delayed by over 10 ms overlapped animation callbacks.
+Delaying redraws was a diagnostic experiment only.
+
+### Before the playback changes
+
+`seekWavePhase` in `internal/messenger/ui/seekbar.go` requests another
+frame immediately for the moving wave in a music row or video controls.
+The voice waveform is static, but its playing row requests an update
+every 50 ms. The top audio bar keeps its own 100 ms timer.
+In Go's js/wasm runtime, the page must regain control from Go before it
+can deliver the next worker event. Oto also needs the page to refill
+the worklet. A single Opus packet takes a write, a call and a read.
+H.264 takes 13 exchanges just to receive and inspect a 4:2:0 frame.
+The video clock follows audio playback position, so audio starvation
+can slow pictures too.
+
+### Follow-up with scheduled redraws and batched decoder operations
+
+On the web the seek wave now follows playback updates and newly presented
+video frames. Playing voice and song rows request the same 100 ms
+interval as the top bar. Other input and animations can still redraw
+the window sooner. The desktop keeps its original animation timing.
+
+The same demo and timing windows gave these results. The counts in
+each column are decoded pictures over two seconds. With batching the
+trace counted successful picture replies instead of individual YUV
+queries. Replies in the last column include audio. Runs are sequential
+samples on a shared Windows machine, not sustained frame rate estimates.
+
+| Build | Hidden | Visible | Hidden again | Replies while visible |
+|---|---:|---:|---:|---:|
+| Original | 62 | 1 | 80 | 77 |
+| Scheduled redraws | 59 | 64 | 58 | 1,262 |
+| Scheduled redraws and batched decoding | 55 | 56 | 60 | 96 |
+| Repeat after the Opus worklet change | 61 | 43 | 56 | 80 |
+
+Scheduling alone removed the large drop while the controls were visible.
+Batching reduced the number of messages per picture. The time to execute
+one request increased because a request now does more work.
+
+For normal-speed Ogg Opus voice messages a MessageChannel now carries
+PCM from the decoder worker to the audio worklet. In one complete demo
+playback the worklet consumed 350,400 samples (7.3 seconds). Between
+its first report at sample 1,920 and its final report, 348,544 frames
+elapsed on the audio thread for 348,480 samples played. The 64-frame
+difference fits the final partial render quantum. The next message
+started automatically. Pause, resume, seeking, closing and reopening,
+and switching to the mixer at 1.5× were checked separately.
+
+The regular mixer still needs timely delivery from the page. In the
+two batched runs the MP3 row lost 141 and 115 ms to worklet underruns
+over about three seconds. The video's audio lost 501 and 640 ms over
+its first three seconds after the first non-silent block. These tests
+counted missing samples with device output muted. They do not establish
+glitch-free playback for music, video or speech at a changed speed.
+
+### Live account retest
+
+After these changes, the maintainer tested playback with a real account
+in the web client. At 1×, Opus voice messages played in real time and
+responded to seeks about as quickly as in the native client. MP3 playback
+still skipped both on its own and while a video was playing. Video ran
+faster than before but still fell behind real time.
+
+These are listening and viewing observations. No frame rate or underrun
+count was recorded during this check.

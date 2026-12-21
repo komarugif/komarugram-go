@@ -260,24 +260,9 @@ func (d *Decoder) Read(out []audio.Frame) (int, error) {
 
 // decode reads the next frames into ready.
 func (d *Decoder) decode() error {
-	n, err := d.call("drw_read", d.handle)
+	raw, err := d.readPCM()
 	if err != nil {
 		return err
-	}
-	frames := int(int32(n))
-	if frames <= 0 {
-		return io.EOF
-	}
-	if frames > chunk {
-		return errors.New("drdec: read too much")
-	}
-	ptr, err := d.call("drw_pcm", d.handle)
-	if err != nil {
-		return err
-	}
-	raw, ok := d.module.Memory().Read(uint32(ptr), uint32(2*frames*d.channels))
-	if !ok {
-		return errors.New("drdec: samples lie outside sandbox memory")
 	}
 	d.ready = audio.Downmix(d.pcm, raw, d.channels)
 	return nil

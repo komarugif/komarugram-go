@@ -131,7 +131,7 @@ func (r *inlineAudioRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel,
 		action = l.T("audio.close")
 	} else if state.playing {
 		action = l.T("audio.pause")
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(audioRowInterval())})
 	}
 	style.button = action + " " + title
 	d := min(gtx.Dp(48), size.Y, size.X)

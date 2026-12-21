@@ -28,6 +28,12 @@ channel closes when the context is running and the node is connected,
 or when module loading fails. In the latter case Context.Err reports
 the failure.
 
+The js driver also exposes `Context.NewWorklet` to connect a second
+processor on the same AudioContext. At normal speed Ogg Opus voice
+messages receive PCM directly from the decoder worker. The browser
+mixes their output with ordinary Oto players. The client keeps the
+same suspend and resume accounting for both paths.
+
 ## Suspend lets go of the system's stream
 
 Upstream, `Context.Suspend` on PulseAudio and on WASAPI only stops feeding

@@ -379,3 +379,27 @@ func (m *instance) Request(ctx context.Context, op string, args ...any) (js.Valu
 	}
 	return res, err
 }
+
+// PCM decodes one packet (or reads one block from a file) in a single
+// worker request. The worker checks the codec's count before copying.
+func (m *instance) PCM(ctx context.Context, codec string, handle uint64, packet []byte, input, output uint64, limit, channels int) ([]byte, error) {
+	var data js.Value
+	if packet != nil {
+		data = typed(packet)
+	}
+	res, err := m.Request(ctx, "pcm", codec, handle, data, input, output, limit, channels)
+	if err != nil {
+		return nil, err
+	}
+	bytes := res.Get("bytes")
+	if bytes.IsUndefined() {
+		return nil, nil
+	}
+	n := bytes.Length()
+	if n > 2*limit*channels || n%2 != 0 {
+		return nil, errors.New("sandbox: invalid PCM length")
+	}
+	raw := make([]byte, n)
+	js.CopyBytesToGo(raw, bytes)
+	return raw, nil
+}

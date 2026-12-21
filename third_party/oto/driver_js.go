@@ -188,3 +188,17 @@ func float32SliceToTypedArray(s []float32) js.Value {
 	buf := a.Get("buffer")
 	return js.Global().Get("Float32Array").New(buf, a.Get("byteOffset"), a.Get("byteLength").Int()/4)
 }
+
+// NewWorklet connects a second processor from oto-worklet.js to the same
+// output. The browser mixes its signal with the regular Oto players.
+func (c *Context) NewWorklet(name string) js.Value {
+	ctx := c.context.audioContext
+	if !ctx.Get("audioWorklet").Truthy() {
+		return js.Undefined()
+	}
+	node := js.Global().Get("AudioWorkletNode").New(ctx, name, map[string]any{
+		"numberOfInputs": 0, "outputChannelCount": []any{2},
+	})
+	node.Call("connect", ctx.Get("destination"))
+	return node
+}

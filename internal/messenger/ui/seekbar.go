@@ -5,6 +5,8 @@ package ui
 import (
 	"image"
 	"math"
+	"runtime"
+	"time"
 
 	"gio-mw/token"
 	"gioui.org/f32"
@@ -81,14 +83,25 @@ func drawSeekBar(gtx layout.Context, size image.Point, progress, wave, drag floa
 	paint.FillShape(gtx.Ops, st.heard.AsNRGBA(), clip.Stroke{Path: path.End(), Width: float32(stroke)}.Op())
 }
 
+// In the browser the page also delivers decoder replies and fills the
+// audio worklet. Share the top bar's tick instead of competing with it.
+func audioRowInterval() time.Duration {
+	if runtime.GOOS == "js" {
+		return 100 * time.Millisecond
+	}
+	return 50 * time.Millisecond
+}
+
 // seekWavePhase is where the wave of a bar outside the music player is,
 // on the frame's clock, travelling as the player's does at normal speed;
-// a frame that draws a wave asks for the next.
+// on the web it follows playback updates and new video frames.
 func seekWavePhase(gtx layout.Context, wave float32) float64 {
 	if wave <= 0 || gtx.Now.IsZero() {
 		return 0
 	}
-	gtx.Execute(op.InvalidateCmd{})
+	if runtime.GOOS != "js" {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	seconds := float64(gtx.Now.UnixNano()%int64(1e12)) / 1e9
 	return math.Mod(seconds*2*math.Pi*24/40, 2*math.Pi)
 }

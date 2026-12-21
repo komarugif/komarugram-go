@@ -77,7 +77,7 @@ type audioPlayer struct {
 	music *musicQueue
 	// Short songs and voice/podcast playback keep separate tempo preferences.
 	// Zero means the original tempo for either.
-	stretch        *audio.Stretched
+	stretch        tempoControl
 	speed          float64
 	saveSpeed      func(float64)
 	musicSpeed     float64
@@ -133,6 +133,11 @@ type audioPlayer struct {
 	manualFade, manualOverlap time.Duration
 	arriving                  time.Duration
 	fading                    []*fadingTrack
+}
+
+type tempoControl interface {
+	SetTempo(float64)
+	Tempo() float64
 }
 
 // audioPlayback is an *audio.Playback, or what a test gives instead.
@@ -621,17 +626,23 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 			source.setFade(samplesOf(fadeIn), samplesOf(fadeOut), samples)
 			source.setDelay(samplesOf(delay))
 		}
-		if prepare == nil {
-			prepare = func(src audio.Source) (audioPlayback, error) {
-				p, err := audio.Prepare(src)
-				if err != nil {
-					// Not a nil *audio.Playback in an audioPlayback.
-					return nil, err
-				}
-				return p, nil
+		switch {
+		case prepare != nil:
+			playback, err = prepare(source)
+		case m.Kind == model.MessageVoice:
+			if voice, ok := reader.(*opus.Reader); ok {
+				playback, err = prepareVoice(ctx, voice, source, stretch, samples, func(err error) {
+					v.fail(ctx, m, p, 0, err)
+				})
 			}
 		}
-		playback, err = prepare(source)
+		if prepare == nil && playback == nil && err == nil {
+			if out, e := audio.Prepare(source); e != nil {
+				err = e
+			} else {
+				playback = out
+			}
+		}
 	}
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil || v.key != m.Key {
@@ -647,7 +658,10 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	v.lyricsFile = f
 	v.stretch, v.video = stretch, video
 	playback.SetVolume(v.volume)
-	stretch.SetTempo(v.tempoLocked())
+	if tempo, ok := playback.(tempoControl); ok {
+		v.stretch = tempo
+	}
+	v.stretch.SetTempo(v.tempoLocked())
 	// A replacement may have been selected while the output was opening.
 	// Only the current request reaches the mixer, serialized with stopLocked.
 	playback.Resume()
@@ -1089,7 +1103,7 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 	state.uploading, state.uploaded = uploading, uploadProgress(upload)
 	if state.playing || state.loading {
 		// The time and the progress move while it plays.
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(audioRowInterval())})
 	}
 	return state, vr.progress(state)
 }

@@ -95,8 +95,12 @@ func Prepare(src Source) (*Playback, error) {
 	if err != nil {
 		return nil, err
 	}
+	return prepare(ctx, src), nil
+}
+
+func prepare(ctx *oto.Context, src Source) *Playback {
 	s := newStereo(src)
-	return &Playback{player: ctx.NewPlayer(s), src: s, paused: true}, nil
+	return &Playback{player: ctx.NewPlayer(s), src: s, paused: true}
 }
 
 // sync notices the sound ended: it is paused then, and holds the output no

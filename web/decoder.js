@@ -66,31 +66,104 @@ function vp9(ex, {bytes, handle, maxSide}) {
 		if (status) throw new Error("vp9: decode failed with status " + status);
 		const width = ex.vpxw_width(handle), height = ex.vpxw_height(handle);
 		if (ex.vpxw_subsampling(handle) !== 11) throw new Error("vp9: unsupported chroma subsampling");
-		if (width <= 0 || height <= 0 || width > maxSide || height > maxSide) {
-			throw new Error("vp9: frame size over the limit");
-		}
-		const cw = Math.ceil(width / 2), ch = Math.ceil(height / 2);
-		const pixels = new Uint8Array(width * height + 2 * cw * ch);
-		let offset = 0;
-		for (let plane = 0; plane < 3; plane++) {
-			const ptr = ex.vpxw_plane(handle, plane) >>> 0, stride = ex.vpxw_stride(handle, plane);
-			const w = plane ? cw : width, h = plane ? ch : height;
-			if (!ptr || stride < w) throw new Error("vp9: invalid plane");
-			const src = new Uint8Array(ex.memory.buffer, ptr, (h - 1) * stride + w);
-			for (let row = 0; row < h; row++) {
-				pixels.set(src.subarray(row * stride, row * stride + w), offset);
-				offset += w;
-			}
-		}
+		const pixels = packYUV(ex, handle, width, height, maxSide, 1, ex.vpxw_plane, ex.vpxw_stride);
 		return {bytes: pixels, width, height};
 	} finally {
 		ex.vpxw_dealloc(packet);
 	}
 }
 
+function packYUV(ex, handle, width, height, maxSide, chroma, planeAt, strideAt) {
+	if (width <= 0 || height <= 0 || width > maxSide || height > maxSide) {
+		throw new Error("video: frame size over the limit");
+	}
+	const cw = chroma === 3 ? width : Math.ceil(width / 2);
+	const ch = chroma === 1 ? Math.ceil(height / 2) : height;
+	const pixels = new Uint8Array(width * height + 2 * cw * ch);
+	let offset = 0;
+	for (let plane = 0; plane < 3; plane++) {
+		const ptr = planeAt(handle, plane) >>> 0, stride = strideAt(handle, plane);
+		const w = plane ? cw : width, h = plane ? ch : height;
+		if (!ptr || stride < w) throw new Error("video: invalid plane");
+		const src = new Uint8Array(ex.memory.buffer, ptr, (h - 1) * stride + w);
+		if (stride === w) {
+			pixels.set(src, offset);
+			offset += src.length;
+			continue;
+		}
+		for (let row = 0; row < h; row++) {
+			pixels.set(src.subarray(row * stride, row * stride + w), offset);
+			offset += w;
+		}
+	}
+	return pixels;
+}
+
+// Drain available pictures before sending another sample. Only consume
+// the offered packet on EAGAIN. Keep the end marker distinct from a poll.
+function avc(ex, {handle, bytes, maxSide, chroma}) {
+	const again = 1, eof = 2;
+	let status = ex.h264w_receive(handle);
+	let consumed = false;
+	if (status === again) {
+		if (!bytes) throw new Error("h264: decoder requested input after the end");
+		let ptr = 0;
+		if (bytes.length) {
+			ptr = ex.h264w_alloc(bytes.length) >>> 0;
+			if (!ptr) throw new Error("h264: sandbox out of memory");
+		}
+		try {
+			if (ptr) new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes);
+			const sent = ex.h264w_send(handle, ptr, bytes.length);
+			if (sent === again || (sent === eof && ptr)) throw new Error("h264: decoder takes no samples");
+			if (!ptr && sent !== 0 && sent !== eof) return {status: sent, consumed: true};
+			// As on desktop, let FFmpeg conceal a damaged input sample.
+			consumed = true;
+		} finally {
+			if (ptr) ex.h264w_dealloc(ptr);
+		}
+		status = ex.h264w_receive(handle);
+	}
+	if (status) return {status, consumed};
+	const width = ex.h264w_width(handle), height = ex.h264w_height(handle);
+	const is420 = ex.h264w_yuv420(handle) === 1;
+	if (!is420 && chroma !== 2 && chroma !== 3) throw new Error("h264: unsupported chroma format");
+	const pixels = packYUV(ex, handle, width, height, maxSide, is420 ? 1 : chroma, ex.h264w_plane, ex.h264w_stride);
+	return {bytes: pixels, width, height, is420, status, consumed};
+}
+
+// Transfer only the samples produced, never a view of module memory.
+// Opus and AAC return sample counts. dr_libs returns interleaved frames.
+async function pcm(state, {codec, handle, bytes, input, output, limit, channels}) {
+	const ex = state.exports;
+	let count;
+	if (codec === "dr") {
+		const frames = state.suspending ? await WebAssembly.promising(ex.drw_read)(handle) : ex.drw_read(handle);
+		if (frames <= 0) return {};
+		if (frames > limit) throw new Error("drdec: invalid frame count");
+		count = frames * channels;
+		output = ex.drw_pcm(handle) >>> 0;
+	} else {
+		new Uint8Array(ex.memory.buffer, input, bytes.length).set(bytes);
+		if (codec === "opus") {
+			count = ex.opusw_decode(handle, input, bytes.length, output, limit);
+			if (count < 0 || count > limit) throw new Error("opus: decode failed with status " + count);
+		} else if (codec === "aac") {
+			count = ex.aacw_decode(handle, input, bytes.length, output);
+			// A broken unit is concealed by Go using its duration.
+			if (count <= 0 || count > limit) return {};
+		} else {
+			throw new Error("unknown audio codec");
+		}
+	}
+	if (!output) throw new Error("decoder returned no samples");
+	return {bytes: new Uint8Array(ex.memory.buffer, output, count * 2).slice()};
+}
+
 async function run(msg) {
 	const {id, op, module, name, args, serial} = msg;
 	if (op === "close") {
+		instances.get(id)?.voice?.close();
 		instances.delete(id);
 		return {};
 	}
@@ -122,6 +195,38 @@ async function run(msg) {
 		reply.bytes = pixels;
 		break;
 	}
+	case "voice": {
+		// Transfer mono 48 kHz PCM straight to the worklet. Each seek
+		// replaces the channel so stale samples cannot enter a new queue.
+		const {input, output, handle, limit, packets, skip, count, port} = msg;
+		if (port) {
+			state.voice?.close();
+			state.voice = port;
+			ex.opusw_reset(handle);
+		}
+		const samples = new Int16Array(count);
+		let discard = skip, written = 0;
+		for (const bytes of packets) {
+			new Uint8Array(ex.memory.buffer, input, bytes.length).set(bytes);
+			const n = ex.opusw_decode(handle, input, bytes.length, output, limit);
+			if (n <= 0 || n > limit) throw new Error("opus: invalid voice packet");
+			const start = Math.min(n, discard);
+			discard -= start;
+			const take = Math.min(count - written, n - start);
+			samples.set(new Int16Array(ex.memory.buffer, output + 2 * start, take), written);
+			written += take;
+		}
+		if (written !== count) throw new Error("opus: short voice batch");
+		state.voice.postMessage(samples, [samples.buffer]);
+		break;
+	}
+	case "avc":
+		Object.assign(reply, avc(ex, msg));
+		break;
+	case "pcm":
+		state.serial = serial;
+		Object.assign(reply, await pcm(state, msg));
+		break;
 	case "vp9":
 		Object.assign(reply, vp9(ex, msg));
 		break;
@@ -159,6 +264,7 @@ onmessage = async ({data}) => {
 		const result = await run(data);
 		postMessage({serial, ...result}, result.bytes ? [result.bytes.buffer] : []);
 	} catch (err) {
+		instances.get(data.id)?.voice?.close();
 		instances.delete(data.id);
 		postMessage({serial, error: String(err)});
 	}

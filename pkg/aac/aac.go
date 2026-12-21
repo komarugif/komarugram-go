@@ -233,19 +233,16 @@ func (d *Decoder) decode(i int) (int, error) {
 	}
 	d.unit = unit
 	started := time.Now()
-	if !d.module.Memory().Write(uint32(d.in), unit) {
-		return 0, errors.New("aac: unit does not fit in sandbox memory")
-	}
-	res, err := d.call("aacw_decode", d.handle, d.in, uint64(len(unit)), d.out)
+	raw, err := d.decodeUnit(unit)
 	if err != nil {
 		return 0, err
 	}
 	if err := d.runtime.sandbox.Check(d.ctx, d.module, started); err != nil {
 		return 0, fmt.Errorf("aac: %w", err)
 	}
-	total := int(int32(res))
+	total := len(raw) / 2
 	channels := max(1, d.channels)
-	if total <= 0 || total > maxOut {
+	if total == 0 {
 		// Concealed: silence as long as the unit.
 		frames := 1024
 		if i+1 < len(d.starts) && d.starts != nil {
@@ -263,10 +260,6 @@ func (d *Decoder) decode(i int) (int, error) {
 		channels = max(1, int(int32(ch)))
 	}
 	frames := total / channels
-	raw, ok := d.module.Memory().Read(uint32(d.out), uint32(2*total))
-	if !ok {
-		return 0, errors.New("aac: samples lie outside sandbox memory")
-	}
 	audio.Downmix(d.pcm[:frames], raw, channels)
 	return frames, nil
 }

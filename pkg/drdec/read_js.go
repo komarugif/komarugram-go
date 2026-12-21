@@ -23,3 +23,18 @@ func (f *fileState) ReadAt(p []byte, off int64) (int, error) {
 	f.spent += time.Since(started)
 	return n, err
 }
+
+func (d *Decoder) readPCM() ([]byte, error) {
+	started, spent := time.Now(), d.file.spent
+	raw, err := d.module.PCM(d.ctx, "dr", d.handle, nil, 0, 0, chunk, d.channels)
+	if err != nil {
+		return nil, err
+	}
+	if err := d.runtime.sandbox.Check(d.ctx, d.module, started.Add(d.file.spent-spent)); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return nil, io.EOF
+	}
+	return raw, nil
+}

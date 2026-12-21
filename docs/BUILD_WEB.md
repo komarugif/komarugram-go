@@ -98,7 +98,8 @@ there for when sessions are kept.
 
 ## Decoder workers
 
-Ship `sandbox.js` and `decoder.js` from the same build beside the loader.
+Ship `sandbox.js`, `decoder.js` and `oto-worklet.js` from the same build
+beside the loader.
 Allow workers from the page's origin. The server's existing script policy
 allows this. The decoder bridge needs neither shared memory nor isolation
 headers. Try `/?demo&demo-quiet&demo-open=sticker` and
@@ -110,6 +111,11 @@ are bundled for the web demo because its filesystem starts empty.
   modules to two dedicated workers. Each decoder has a separate instance.
   Go waits on the reply while the page can handle events. Lottie rendering
   and VP9 decoding each return a complete frame in one worker round trip.
+  The H.264 video loop offers a sample and polls for a picture together.
+  A delayed picture can come back without consuming the offered sample.
+  The worker checks dimensions, packs the planes and transfers one buffer.
+  Opus and AAC decode a packet and return PCM in one request. MP3, FLAC
+  and WAV return a block of PCM per request plus any file reads.
   The desktop keeps its wazero implementation and compilation cache.
 - A per-instance memory maximum applies during execution. Shared budgets
   charge initial pages before opening and reconcile growth after each
@@ -139,12 +145,9 @@ their SHA-256 digests.
 
 Follow-up checks:
 
-- For H.264, a successful 4:2:0 frame takes 13 sequential worker round
-  trips in `pkg/h264/decoder.go` and `pkg/sandbox/runtime_js.go`:
-  receive, three format queries, then pointer, stride and read for each
-  of three planes. This excludes submitting the sample and drawing the
-  frame. Measure worker execution and time waiting for replies separately.
-  VP9 already returns a complete frame in one round trip.
+- The old H.264 loop needed 13 sequential worker exchanges to receive
+  a single 4:2:0 frame, in addition to sending a sample. The current
+  loop and timing results are described in [WEB_FOOTPRINT.md](WEB_FOOTPRINT.md#playback-and-frame-scheduling).
 - The browser console confirmed that the script policy blocked Oto's
   blob URL. Ship `oto-worklet.js` beside the page from the same build.
   Oto now loads it from the page's origin without changing the CSP.
@@ -152,7 +155,28 @@ Follow-up checks:
   measured the expected test signal after one click through `pkg/audio`
   and the worklet. A missing script reported an error to Go.
   The maintainer confirmed that a Telegram track was then audible,
-  with frequent interruptions. Their cause has not been measured.
+  with frequent interruptions. See the [timing experiment](WEB_FOOTPRINT.md#playback-and-frame-scheduling)
+  for the effect of UI redraws on audio and video.
+
+### Voice playback
+
+For an Ogg Opus voice message at 1×, Go groups about 120 ms of compressed
+packets per sandbox request. A MessageChannel carries mono 48 kHz PCM
+from the decoder worker to a separate processor on Oto's AudioContext.
+The page handles controls and sends more input when the queue falls below
+250 ms. Only frames actually consumed advance the position. Seeking
+replaces the channel and discards decoder pre-roll and old queued samples.
+The first speed change away from 1× hands the position to the regular Go
+mixer for the rest of that playback. Music, video sound and other voice
+formats keep the regular path for resampling, mixing and effects.
+
+The [live account retest](WEB_FOOTPRINT.md#live-account-retest) confirmed
+real-time Opus playback at 1× and responsive seeking. MP3 still skips and
+video still runs below real time.
+
+In `/?demo&demo-quiet&demo-open=voice`, play the first voice row, pause
+and resume it, seek along the waveform and change the speed. Let it
+advance to the next message. The MP3 music row exercises the mixer.
 
 For a complete encoded track in memory, a browser player can use a
 [Blob URL](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static)
@@ -212,6 +236,9 @@ then open
 `http://127.0.0.1:8080/test.html?bin=account.test.wasm&arg=-test.short&arg=-test.v`.
 The output is in the console, and `window.goExit` is the exit code. Tests
 that read `testdata` find nothing: the page's file system starts empty.
+The Opus channel test embeds its own tone. Build `./pkg/opus` instead
+of `./internal/messenger/account` and use `arg=-test.run=TestVoiceChannel`
+to compare worker PCM with the regular reader after seeks.
 Checked so: `account` (the Web Locks tests, `lock_js_test.go`, run only
 here), `preferences`, `historycache`.
 

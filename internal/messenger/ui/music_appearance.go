@@ -5,6 +5,7 @@ package ui
 import (
 	"image"
 	"math"
+	"runtime"
 	"time"
 
 	"gio-mw/token"
@@ -164,7 +165,7 @@ func (p *musicWindow) background(gtx layout.Context, state audioState, speed flo
 	p.meter(motion && (particles || !v.prefs.NoRhythm))
 	if state.playing && !v.suspended {
 		interval := 100 * time.Millisecond
-		if motion {
+		if motion && runtime.GOOS != "js" {
 			interval = time.Second / 30
 		}
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(interval)})

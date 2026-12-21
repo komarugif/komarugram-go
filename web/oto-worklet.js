@@ -62,3 +62,62 @@ class OtoWorkletProcessor extends AudioWorkletProcessor {
 	}
 }
 registerProcessor('oto-worklet-processor', OtoWorkletProcessor);
+
+// A voice message at its original speed needs only mono to stereo and
+// volume. The decoder owns the other end of the PCM port. The page sends
+// controls and gets the number of frames actually played, including
+// neither silence on underrun nor time paused.
+class VoiceProcessor extends AudioWorkletProcessor {
+	constructor() {
+		super();
+		this.volume = 1;
+		this.playing = false;
+		this.queue = [];
+		this.port.onmessage = ({data}) => {
+			if (data.close) {
+				this.input?.close();
+				this.closed = true;
+			} else if (data.clear) {
+				this.input?.close();
+				this.input = null;
+				this.queue = [];
+			} else if (data.input) {
+				this.input?.close();
+				this.input = data.input;
+				this.queue = [];
+				this.offset = 0;
+				this.generation = data.generation;
+				this.position = this.reported = data.position;
+				this.input.onmessage = e => {
+					if (this.input === data.input) this.queue.push(e.data);
+				};
+			} else if ("volume" in data) {
+				this.volume = data.volume;
+			} else {
+				this.playing = data.playing;
+			}
+		};
+	}
+
+	process(inputs, outputs) {
+		if (this.closed) return false;
+		if (!this.playing || !this.queue.length) return true;
+		const [left, right] = outputs[0];
+		const gain = this.volume / 32768;
+		for (let i = 0; i < left.length && this.queue.length; i++) {
+			const samples = this.queue[0];
+			left[i] = right[i] = samples[this.offset++] * gain;
+			this.position++;
+			if (this.offset === samples.length) {
+				this.queue.shift();
+				this.offset = 0;
+			}
+		}
+		if (this.position - this.reported >= 1920 || !this.queue.length) {
+			this.reported = this.position;
+			this.port.postMessage([this.generation, this.position]);
+		}
+		return true;
+	}
+}
+registerProcessor("komarugram-voice", VoiceProcessor);
