@@ -68,9 +68,6 @@
 			HOME: "/home/web",
 			LANG: (navigator.language || "en").replace("-", "_") + ".UTF-8",
 		};
-		go.exit = (code) => {
-			show(code === 0 ? "KomaruGram закрыт. Обновите страницу, чтобы открыть его снова." : "KomaruGram завершился с ошибкой (" + code + "). Подробности в консоли браузера.");
-		};
 		const { instance } = await WebAssembly.instantiateStreaming(fetchCounted("messenger.wasm"), go.importObject);
 		statusText.textContent = "Запуск…";
 		progress.removeAttribute("value");
@@ -90,8 +87,18 @@
 			event.preventDefault();
 			return "";
 		};
-		await go.run(instance);
-		window.onbeforeunload = null;
+		await runClient(go, instance, (code, report) => {
+			watch.disconnect();
+			window.onbeforeunload = null;
+			document.getElementById("giowindow").hidden = true;
+			if (code === 0) {
+				show("KomaruGram закрыт. Обновите страницу, чтобы открыть его снова.");
+				return;
+			}
+			show(code === null ? "Ошибка при выполнении WebAssembly." : "KomaruGram завершился с ошибкой (" + code + ").");
+			document.getElementById("download").href = URL.createObjectURL(report);
+			document.getElementById("crash").hidden = false;
+		});
 	};
 	start().catch((err) => {
 		console.error(err);

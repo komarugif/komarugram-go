@@ -9,15 +9,19 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #f0f4f8; font: 15px system-ui, sans-serif; color: #222; }
 @media (prefers-color-scheme: dark) { html, body { background: #17212b; color: #ddd; } }
 #giowindow { position: fixed; inset: 0; }
-#status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
+#status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; background: inherit; overflow: auto; gap: 12px; text-align: center; padding: 24px; }
 #status[hidden] { display: none; }
 #status progress { width: 240px; }
 #status-note { max-width: 420px; font-size: 13px; opacity: .75; }
-#status pre { max-width: 90vw; white-space: pre-wrap; text-align: left; font-size: 13px; }
+#crash { max-width: 380px; font-size: 13px; }
+#crash a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #126da5; color: white; text-decoration: none; font-weight: 600; font-size: 15px; }
+#crash a:hover { background: #095888; }
+#status pre { overflow-wrap: anywhere; max-height: 35vh; overflow: auto; max-width: 90vw; white-space: pre-wrap; text-align: left; font-size: 13px; }
 </style>
 <script src="memfs.js"></script>
 <script src="wasm_exec.js"></script>
 <script src="sandbox.js"></script>
+<script src="crash.js"></script>
 <script src="loader.js" defer></script>
 </head>
 <body>
@@ -26,6 +30,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f0f4f8; fon
 <div id="status-text">Загрузка KomaruGram…</div>
 <progress id="status-progress"></progress>
 <pre id="status-detail" hidden></pre>
+<div id="crash" hidden>
+<a id="download" download="crash.log">Скачать crash.log</a>
+<p>Отчёт хранится только в этой вкладке. В нём могут быть личные данные. Проверьте файл перед отправкой.</p>
+</div>
 <p id="status-note">Экспериментальная версия для браузера: сессия, история и черновики живут только в памяти этой вкладки и пропадут при её закрытии или перезагрузке. Чтобы завершить сеанс на стороне Telegram, выйдите из аккаунта в настройках.</p>
 </div>
 <noscript>KomaruGram needs JavaScript and WebAssembly.</noscript>

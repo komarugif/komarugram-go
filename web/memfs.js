@@ -100,10 +100,12 @@
 	});
 
 	// Standard output and error go to the console, a line at a time.
-	const decoder = new TextDecoder("utf-8");
+	const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
 	const lines = { 1: "", 2: "" };
 	const writeConsole = (fd, buf) => {
-		lines[fd] += decoder.decode(buf, { stream: true });
+		const text = decoders[fd].decode(buf, { stream: true });
+		if (fd === 2) fs.onStderr?.(buf);
+		lines[fd] += text;
 		const nl = lines[fd].lastIndexOf("\n");
 		if (nl !== -1) {
 			(fd === 2 ? console.warn : console.log)(lines[fd].substring(0, nl));

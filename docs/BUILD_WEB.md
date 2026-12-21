@@ -50,6 +50,26 @@ and stacks in the browser's developer tools. In a virtual machine Chrome
 may have no WebGL: start it with `--use-angle=swiftshader
 --enable-unsafe-swiftshader`, which draws on the CPU.
 
+## Crash reports
+
+If Go exits with a nonzero code or the client traps in WebAssembly, use
+**Скачать crash.log** before reloading. The report stays in the tab until
+you save it. Check it for personal data before sharing it. A browser that
+kills the tab outright leaves no opportunity to save a report.
+
+The file records the UTC time, exit code or exception stack, the size of
+the client's WebAssembly linear memory in bytes and Go's stderr. Linear
+memory includes space outside the Go heap. It excludes GPU resources and
+the decoder workers. The last 2 MiB of stderr are kept in memory. When a
+Go panic or fatal error starts, the buffer preserves the beginning of the
+dump and some preceding context. Markers identify omitted output.
+
+After an exit, the loader clears pending Go timers and ignores later
+callbacks. This uses `_scheduledTimeouts` and `_resume` in Go's
+`wasm_exec.js`. Check both when upgrading Go. Run the buffer and exit
+tests with `node --test web/crash.test.js`. The demo's `demo-panic`
+exercises a recovered panic, so the client keeps running.
+
 ## Signing in with a real account
 
 Every sign-in is a new authorization of the account, listed in Telegram's
