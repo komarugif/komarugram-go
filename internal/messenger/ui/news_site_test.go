@@ -175,13 +175,16 @@ func TestNewsSitePanel(t *testing.T) {
 	site := &siteView{url: "https://example.com/"}
 	site.address.SingleLine = true
 	site.address.Submit = true
-	site.mu.Lock()
-	site.host = host
 	site.page = host.state
-	site.mu.Unlock()
 	p.site = site
 	p.panelOpen = true
+	// Opening the native view can take longer than the first frame.
 	frame()
+	site.host = host
+	frame()
+	if host.bounds.Empty() || !host.visible {
+		t.Fatal("late webview did not receive the panel's placement")
+	}
 	if p.site == nil || !p.wide {
 		t.Fatalf("the site panel was closed instead of shown: site=%v wide=%v", p.site != nil, p.wide)
 	}
@@ -253,6 +256,17 @@ func TestNewsSitePanel(t *testing.T) {
 	}
 	p.menuOpen = false
 	frame()
+
+	a.roundLayer.opacity = 1
+	p.placeSite(a, host.bounds.Sub(a.pageOrigin).Sub(image.Pt(0, a.nativeCaption)))
+	if host.visible {
+		t.Fatal("video recording left the webview over the window")
+	}
+	a.roundLayer.opacity = 0
+	frame()
+	if !host.visible {
+		t.Fatal("webview stayed hidden after video recording")
+	}
 
 	// A preview of a post covers the whole window, panel included: the
 	// webview stands aside while it is shown, and comes back where it

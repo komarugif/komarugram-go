@@ -19,7 +19,7 @@ type EmbedState struct {
 }
 
 // Embed is a site shown inside a window of the application's own, hosted
-// by the platform's web view: Edge WebView2 on Windows. The caller places
+// by WebView2 on Windows, WebKit on macOS or a browser on X11. The caller places
 // it over the window it is embedded in, in the coordinates of that
 // window's client area, physical pixels, and hides it while it would draw
 // something over it: nothing the window draws can cover the webview.

@@ -66,6 +66,16 @@ var flatpakBrowsers = []string{
 	"app.zen_browser.zen",
 }
 
+const webKitRef = "WebKit"
+
+var webKitBrowser = browser{ref: webKitRef, banner: "Apple WebKit", engine: engineWebKit, found: true}
+var webKitEnabled atomic.Bool
+
+// EnableWebKit lets a GUI application with an AppKit event loop offer
+// system WebKit. Call it before browser discovery. Command line users
+// without a main run loop keep using external browsers.
+func EnableWebKit() { webKitEnabled.Store(webKitAvailable()) }
+
 // engine is what a browser is built on, which decides how it is driven.
 type engine int
 
@@ -78,12 +88,13 @@ const (
 	// engineWebView2 is Microsoft Edge WebView2 on Windows, hosted in-process
 	// via EmbeddedBrowserWebView.dll (webview2_windows.go).
 	engineWebView2
+	engineWebKit
 )
 
 // rank orders engines by preference: lower is preferred.
 func (e engine) rank() int {
 	switch e {
-	case engineWebView2:
+	case engineWebView2, engineWebKit:
 		return 0
 	case engineChromium:
 		return 1
@@ -204,6 +215,10 @@ func customBrowser() browser {
 	defer customMu.Unlock()
 	if custom == "" {
 		return browser{}
+	}
+	if custom == webKitRef && webKitEnabled.Load() {
+		customProbed, customFound = custom, webKitBrowser
+		return customFound
 	}
 	if customProbed != custom {
 		customProbed = custom
@@ -363,6 +378,9 @@ func geckoVersion(b browser) version {
 // file the user picked off the frame, and a launch, or the choice of the
 // player, asks again about the same file on it.
 func CheckBrowser(ctx context.Context, path string) (string, error) {
+	if path == webKitRef && webKitEnabled.Load() {
+		return webKitBrowser.banner, nil
+	}
 	if !filepath.IsAbs(path) || !program.IsExecutable(path) {
 		return "", ErrNotExecutable
 	}
@@ -511,7 +529,9 @@ func autoBrowser() browser {
 	browserOnce.Do(func() {
 		defer browserSearched.Store(true)
 		if choice := BrowserChoice(); choice != "" {
-			if strings.Contains(choice, ".") && flatpakInstalled(choice) {
+			if choice == webKitRef && webKitEnabled.Load() {
+				browserFound = webKitBrowser
+			} else if strings.Contains(choice, ".") && flatpakInstalled(choice) {
 				browserFound = probe(browser{ref: choice, flatpak: true, found: true})
 			} else if path, err := exec.LookPath(choice); err == nil {
 				browserFound = probe(browser{ref: path, found: true})
@@ -571,6 +591,9 @@ func candidates() []browser {
 		})
 	}
 	wg.Wait()
+	if webKitEnabled.Load() {
+		found = append(found, webKitBrowser)
+	}
 	return found
 }
 

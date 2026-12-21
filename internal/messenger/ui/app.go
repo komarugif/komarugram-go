@@ -55,7 +55,9 @@ import (
 
 // App is the messenger window content.
 type App struct {
-	images imageOps
+	roundLayer recordingLayer
+	modeSaved  <-chan struct{}
+	images     imageOps
 	// sprites are avatars as pictures, for motion blur.
 	sprites avatarSprites
 	// effects are the particles of the window's spoilers.
@@ -987,6 +989,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.menus = a.menuPrefs
 	p.shortcuts = a.shortcutPrefs
 	p.composer.shortcuts = a.shortcutPrefs
+	p.composer.clipboardAttachment = w.ClipboardAttachment
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
 	p.membershipNotice = a.chats.toast.Show
@@ -1084,6 +1087,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			g := a.preferences.Global()
 			return g.ManualFocus, g.PickerOnClick
 		}
+		p.composer.control.window = &a.roundLayer
+		p.composer.control.video = a.preferences.Global().RoundVideo
+		p.composer.control.save = a.saveRecordMode
 		p.composer.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
 		p.composer.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
 	}
@@ -1617,6 +1623,9 @@ func (a *App) openNavigation(gtx layout.Context, sec section) {
 }
 
 func (a *App) openSection(gtx layout.Context, sec section) {
+	if !sec.showsChats() {
+		a.cancelRecordings()
+	}
 	if sec.kind == sectionArchive && !a.chatArchiveEnabled() {
 		return
 	}
@@ -1720,7 +1729,18 @@ func (a *App) selectedChat() (model.Chat, bool) {
 
 // open opens the chat picked in the chat list, at the message picked when a
 // search found one.
+func (a *App) cancelRecordings() {
+	for _, p := range []*chatPage{a.history, a.comments} {
+		if p != nil && p.composer != nil {
+			p.composer.cancelRecording()
+		}
+	}
+}
+
 func (a *App) open(pick chatPick) {
+	if a.selected != pick.ID {
+		a.cancelRecordings()
+	}
 	if pick.End {
 		if a.thread != nil && !a.thread.news {
 			a.closeComments()
@@ -1768,8 +1788,20 @@ func (a *App) openForwarded(chat model.Chat) {
 
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
+	pages := [...]*chatPage{a.history, a.comments}
+	for _, p := range pages {
+		if p != nil && p.composer != nil {
+			p.composer.control.visible = false
+		}
+	}
 	transparent, _ := a.window.Translucency()
 	a.layoutWindow(gtx, transparent)
+	// A hidden history no longer gets frames to check its chat and permissions.
+	for _, p := range pages {
+		if p != nil && p.composer != nil && !p.composer.control.visible {
+			p.composer.cancelRecording()
+		}
+	}
 	a.panics = 0
 }
 
@@ -2104,6 +2136,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		audio = a.history.audioBarSize(gtx)
 	}
 	a.pageOrigin = image.Pt(x, pageTop+audio)
+	a.roundLayer = recordingLayer{}
 	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
 
 	// The splitter goes last so that it takes the pointer over the columns.
@@ -2123,6 +2156,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.folderMenu.layout(gtx, menuBackdrop, a.catalog())
 	a.sharedFolders.layout(gtx, a, a.catalog())
 	a.drop.layout(gtx, a.catalog())
+	a.roundLayer.draw(gtx)
 	if !a.overlayUpdated {
 		// A window locked or signing in returns from Update before the
 		// overlay's: it has to be updated once before it is drawn.
@@ -2362,6 +2396,7 @@ func (a *App) SetSuspended(hidden bool) {
 	// X11 and Wayland can report a minimized window as suspended while its
 	// mode still says Windowed. Lock on either hidden-window signal.
 	a.SetMinimized(true)
+	a.cancelRecordings()
 	if a.history != nil {
 		a.history.save(true)
 		// Hidden, the window may be closed for good: the field's text is
@@ -2443,6 +2478,13 @@ func (a *App) Showing() (chat int64, focused bool) {
 // the focus: the account shows online while it has it, if Ghost allows, and
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
+	if !focused {
+		for _, p := range []*chatPage{a.history, a.comments} {
+			if p != nil && p.composer != nil {
+				p.composer.control.cancelHold()
+			}
+		}
+	}
 	if !focused && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}

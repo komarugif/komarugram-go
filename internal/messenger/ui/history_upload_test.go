@@ -40,10 +40,10 @@ func (s *uploadingStore) CancelUpload(key model.MessageKey) { s.cancelled <- key
 func TestClickCancelsUpload(t *testing.T) {
 	media := func(kind model.MessageKind) *model.MessageMedia {
 		return &model.MessageMedia{ID: "outbox/1/0", MIMEType: map[model.MessageKind]string{
-			model.MessagePhoto: "image/png", model.MessageVideo: "video/mp4", model.MessageFile: "text/plain", model.MessageMusic: "audio/mpeg", model.MessageVoice: "audio/ogg",
+			model.MessagePhoto: "image/png", model.MessageVideo: "video/mp4", model.MessageFile: "text/plain", model.MessageMusic: "audio/mpeg", model.MessageVoice: "audio/ogg", model.MessageRound: "video/mp4",
 		}[kind], FileName: "a", Size: 1000, Width: 100, Height: 100}
 	}
-	for _, kind := range []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageFile, model.MessageMusic, model.MessageVoice} {
+	for _, kind := range []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageFile, model.MessageMusic, model.MessageVoice, model.MessageRound} {
 		store := &uploadingStore{Store: mockstore.New(time.Now(), 0), status: model.UploadStatus{Done: 400, Total: 1000}, cancelled: make(chan model.MessageKey, 4)}
 		p := newChatPage(store, func() {})
 		t.Cleanup(p.Close)
@@ -68,7 +68,11 @@ func TestClickCancelsUpload(t *testing.T) {
 		click := func(m model.Message) {
 			frame(m)
 			for _, k := range []pointer.Kind{pointer.Press, pointer.Release} {
-				router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(22, 22)})
+				pos := f32.Pt(22, 22)
+				if kind == model.MessageRound {
+					pos = r.audio.round.center.Add(f32.Pt(float32(roundPad), float32(roundPad)))
+				}
+				router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos})
 				frame(m)
 			}
 		}

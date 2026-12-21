@@ -35,8 +35,7 @@ const (
 // ErrNoFFmpeg is returned when ffmpeg is not installed.
 var ErrNoFFmpeg = errors.New("ffmpeg is not installed")
 
-// FFmpeg finds ffmpeg: custom, the one the user set, or else the one on
-// PATH.
+// FFmpeg finds the configured executable or a system installation.
 func FFmpeg(custom string) (string, error) {
 	path := video.ResolveFFmpeg(custom)
 	if path == "" {

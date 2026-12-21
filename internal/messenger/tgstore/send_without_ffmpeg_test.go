@@ -13,13 +13,14 @@ import (
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
+	"komarugram/internal/testenv"
 )
 
 const repoVideo = "../../../assets/video.mp4"
 
 // Without FFmpeg an MP4 still goes as a video, with what its file says.
 func TestVideoAttributesWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	attrs, err := uploadAttributes(context.Background(), repoVideo, "video/mp4", true, "")
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestVideoAttributesWithoutFFmpeg(t *testing.T) {
 // What nothing can read goes as a file, not refused, and this is told once. Asked
 // as documents, it is no news.
 func TestUnreadableVideoGoesAsFile(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	clip := filepath.Join(t.TempDir(), "clip.avi")
 	if err := os.WriteFile(clip, []byte("RIFF....AVI LIST and the rest of it"), 0o600); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func TestUnreadableVideoGoesAsFile(t *testing.T) {
 
 // An MP4 goes shown as a video, with nothing to tell of.
 func TestReadableVideoShownAsVideo(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	s := testStore(t)
 	msg := model.OutgoingMessage{RandomID: 1, Files: &model.OutgoingFiles{Paths: []string{repoVideo}}}
 	pending, err := s.outgoingMessages(context.Background(), 5, msg, time.Now())
@@ -93,7 +94,7 @@ func TestReadableVideoShownAsVideo(t *testing.T) {
 
 // A video known to have no sound says so without FFmpeg too; one with sound does not.
 func TestSilenceKnownWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	if videoHasNoSound(context.Background(), repoVideo, "") {
 		t.Fatal("the video in the repository has sound")
 	}

@@ -461,7 +461,7 @@ func TestVideoAttributesUseChosenFFmpeg(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	clip := filepath.Join(t.TempDir(), "clip.mp4")
 	if err := os.WriteFile(clip, []byte("video"), 0o600); err != nil {
 		t.Fatal(err)

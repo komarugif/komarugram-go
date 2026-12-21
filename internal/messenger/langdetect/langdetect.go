@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
 // Package langdetect tells the language of a message for the automatic
-// translation of the feed and the chats (docs/TRANSLATION.md). It shares
-// one detector, fastText's lid.176 in pkg/langid, among the windows and
-// accounts of the process: the module is fetched and the model loaded on
-// the first text, and the instance goes after a while without texts, as
-// memory is a feature.
+// translation of the feed and the chats (docs/TRANSLATION.md).
+// All windows and accounts share a cache of detection results.
 package langdetect
 
 import (
@@ -13,10 +10,7 @@ import (
 	"hash/maphash"
 	"strings"
 	"sync"
-	"time"
-
-	"komarugram/internal/messenger/wasmmodule"
-	"komarugram/pkg/langid"
+	"unicode/utf8"
 )
 
 // MinProbability is the least probability of a language told: a text
@@ -25,9 +19,6 @@ import (
 // unknown texts.
 const MinProbability = 0.5
 
-// idle is how long the detector stays loaded after its last text.
-const idle = 2 * time.Minute
-
 // cacheSize bounds the languages kept by text: a chat asked again as it
 // scrolls back finds them there.
 const cacheSize = 4096
@@ -35,19 +26,16 @@ const cacheSize = 4096
 var shared = &detector{}
 
 // Detect tells the language of text, a Telegram code ("en", "ru", "zh"),
-// or "" when it cannot tell. An error is the detector's: the module could
-// not be fetched or failed.
+// or "" when it cannot tell.
 func Detect(ctx context.Context, text string) (string, error) {
 	return shared.detect(ctx, text)
 }
 
 type detector struct {
-	mu     sync.Mutex
-	d      *langid.Detector
-	failed time.Time
-	timer  *time.Timer
-	seed   maphash.Seed
-	cache  map[uint64]string
+	mu sync.Mutex
+	backend
+	seed  maphash.Seed
+	cache map[uint64]string
 }
 
 func (s *detector) detect(ctx context.Context, text string) (string, error) {
@@ -55,11 +43,18 @@ func (s *detector) detect(ctx context.Context, text string) (string, error) {
 	if text == "" {
 		return "", nil
 	}
-	if len(text) > langid.MaxText {
-		text = text[:langid.MaxText]
+	if len(text) > maxText {
+		cut := maxText
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut]
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if s.cache == nil {
 		s.seed = maphash.MakeSeed()
 		s.cache = make(map[uint64]string)
@@ -68,33 +63,11 @@ func (s *detector) detect(ctx context.Context, text string) (string, error) {
 	if lang, ok := s.cache[key]; ok {
 		return lang, nil
 	}
-	if s.d == nil {
-		// A module that could not be fetched is not asked for again on
-		// every text: offline, each would wait for the network.
-		if !s.failed.IsZero() && time.Since(s.failed) < time.Minute {
-			return "", errUnavailable
-		}
-		module, err := wasmmodule.LangID.Load(ctx)
-		if err == nil {
-			s.d, err = langid.New(ctx, module)
-		}
-		if err != nil {
-			if ctx.Err() == nil {
-				s.failed = time.Now()
-			}
-			return "", err
-		}
-		s.failed = time.Time{}
-	}
-	s.arm()
-	guesses, err := s.d.Detect(ctx, text, 1)
+	lang, err := s.identify(ctx, text)
 	if err != nil {
 		return "", err
 	}
-	lang := ""
-	if len(guesses) > 0 && guesses[0].Probability >= MinProbability {
-		lang = Normalize(guesses[0].Language)
-	}
+	lang = Normalize(lang)
 	if len(s.cache) >= cacheSize {
 		clear(s.cache)
 	}
@@ -102,31 +75,7 @@ func (s *detector) detect(ctx context.Context, text string) (string, error) {
 	return lang, nil
 }
 
-// arm closes the detector after idle without texts. The caller holds
-// s.mu.
-func (s *detector) arm() {
-	if s.timer != nil {
-		s.timer.Reset(idle)
-		return
-	}
-	s.timer = time.AfterFunc(idle, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.d != nil {
-			s.d.Close()
-			s.d = nil
-		}
-		s.timer = nil
-	})
-}
-
-type unavailable struct{}
-
-func (unavailable) Error() string { return "language detector unavailable" }
-
-var errUnavailable error = unavailable{}
-
-// Normalize turns a code of lid.176, or one a client sends, into the one
+// Normalize turns a detector code, or one a client sends, into the one
 // Telegram translates by: Hebrew's old "iw" is "he", the Norwegians are
 // "no", Serbo-Croatian is Serbian, a region is dropped ("zh-CN", "pt_BR").
 func Normalize(code string) string {

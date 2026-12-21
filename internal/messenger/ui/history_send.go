@@ -116,7 +116,12 @@ func (p *chatPage) sentByUser(m model.Message) bool {
 // it is. It does nothing with animations off, or when prev did not show the
 // history's end.
 func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animate bool) {
-	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) || p.composer == nil || len(prev) == 0 {
+	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) || p.composer == nil {
+		return
+	}
+	a := &p.composer.control.departure
+	launch := a.chat == p.chat && a.flight == nil && gtx.Now.Before(a.until)
+	if len(prev) == 0 && !(launch && len(p.messages) == 1 && p.messages[0].Kind == model.MessageRound) {
 		return
 	}
 	var prevLast model.MessageID
@@ -175,6 +180,13 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 			continue
 		case mine && p.composer.takeSent(p.chat):
 			f = newFlight(gtx, false)
+			if launch && m.Kind == model.MessageRound {
+				launch = false
+				// Move and shrink together with the round strip's timing.
+				f.tween.Easing = nil
+				a.flight = f
+				a.until = gtx.Now.Add(f.tween.Duration)
+			}
 		case gtx.Now.Sub(m.Date) < arrivalAge:
 			f = newFlight(gtx, true)
 		default:
@@ -205,6 +217,17 @@ func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func
 		delete(p.flights, p.messages[i].Key.MessageID)
 		call.Add(gtx.Ops)
 		return dims
+	}
+	if p.composer != nil {
+		a := &p.composer.control.departure
+		if a.flight == f && gtx.Now.Before(a.until) {
+			a.index, a.progress = i, t
+			if alpha := a.reveal(); alpha > 0 {
+				defer paint.PushOpacity(gtx.Ops, alpha).Pop()
+				call.Add(gtx.Ops)
+			}
+			return dims
+		}
 	}
 	rise := gtx.Dp(arrivalRise)
 	if !f.arrival {

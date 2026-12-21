@@ -159,7 +159,7 @@
 "bot.start" = "Start";
 
 "browserchoice.auto" = "Choose automatically";
-"browserchoice.hint" = "The best browser found runs Mini Apps: WebView2, then a Chromium-based one, then Firefox.";
+"browserchoice.hint" = "Automatic selection prefers WebKit on macOS or WebView2 on Windows, followed by Chromium and Firefox.";
 "browserchoice.none" = "No browser to run Mini Apps in was found: point at one above.";
 "browserchoice.title" = "The browser of Mini Apps";
 
@@ -1892,11 +1892,28 @@
 "reacted.all" = "All";
 "reacted.failed" = "Could not load the list";
 
+"record.access" = "Allow camera and microphone access in system settings.";
 "record.audio_files" = "Audio files";
 "record.bad_file" = "This file cannot be sent as a voice message: it must be Opus in OGG, MP3 or M4A.";
+"record.busy" = "The camera or microphone is in use.";
+"record.camera" = "Switch camera";
+"record.camera_missing" = "No camera found.";
 "record.cancel" = "Cancel recording";
+"record.encoder" = "Video messages require FFmpeg with libx264, AAC and ffprobe. Check external integrations.";
+"record.finalizing" = "Finishing…";
+"record.hold" = "Hold for half a second to record. Click to switch modes.";
+"record.mic_missing" = "No microphone found.";
 "record.no_ffmpeg" = "Recording voice messages needs ffmpeg: install it, or set its path in the external integrations.";
 "record.problem" = "Could not start audio recording. Please check your microphone.";
+"record.review_problem" = "Could not play this recording. You can still send or discard it.";
+"record.short" = "Video message too short.";
+"record.space" = "Not enough space to save the video message.";
+"record.starting" = "Starting camera…";
+"record.to_video" = "Switch to video messages";
+"record.to_voice" = "Switch to voice messages";
+"record.unsupported" = "Video capture is unavailable on this system.";
+"record.video" = "Record video message";
+"record.video_problem" = "Could not record video. Check your camera and microphone.";
 "record.voice" = "Record voice message";
 
 "registration_points.agree" = "I understand that the file tells who my contacts are";

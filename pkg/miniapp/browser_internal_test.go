@@ -73,7 +73,7 @@ func TestFindBrowser(t *testing.T) {
 		t.Skip("no Chromium-based browser found")
 	}
 	t.Logf("chosen: %s (%s)", chosen.ref, chosen.banner)
-	if chosen.version == nil && chosen.engine != engineFirefox {
+	if chosen.version == nil && chosen.engine != engineFirefox && chosen.engine != engineWebKit {
 		t.Errorf("%s did not report a version", chosen.ref)
 	}
 }

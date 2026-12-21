@@ -11,6 +11,7 @@ import "komarugram/internal/messenger/model"
 // for its list of chats: what panics in every frame cannot keep the window
 // on its panic screen.
 func (a *App) RecoverFrame() bool {
+	a.cancelRecordings()
 	if a.wallet != nil && a.wallet.dismissOverlays() {
 		return true
 	}
