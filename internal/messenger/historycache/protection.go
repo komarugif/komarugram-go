@@ -6,9 +6,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 
@@ -307,80 +310,144 @@ func (m mediaMigration) copyFiles(db *sql.DB) error {
 	}
 	defer rows.Close()
 	var entries []mediaEntry
+	var broken []string
 	for rows.Next() {
 		var e mediaEntry
 		if err = rows.Scan(&e.name, &e.id, &e.size, &e.chunks); err != nil {
 			return err
 		}
 		if e.name != old.nameOf(e.id) || e.size <= 0 || len(e.chunks) != (e.count()+7)/8 {
-			return errors.New("historycache: invalid protected media index")
+			// Another key's, or broken: no file of it can be read, and
+			// opening the files drops it as well (load).
+			broken = append(broken, e.name)
+			continue
 		}
 		entries = append(entries, e)
 	}
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	for _, name := range broken {
+		if _, err = tx.Exec("DELETE FROM media_files WHERE name=?", name); err != nil {
+			return err
+		}
+	}
 	buf := make([]byte, MediaChunk)
 	defer clear(buf)
+	lost := 0
 	for i := range entries {
 		e := &entries[i]
 		name := next.nameOf(e.id)
 		for k := range e.segments() {
-			if err := copySegment(old, next, e, name, k, buf); err != nil {
+			n, err := copySegment(old, next, e, name, k, buf)
+			if err != nil {
 				return fmt.Errorf("historycache: migrate segment %d: %w", k, err)
 			}
+			lost += n
 		}
-		if _, err = tx.Exec("UPDATE media_files SET name=? WHERE name=?", name, e.name); err != nil {
+		if !slices.ContainsFunc(e.chunks, func(b byte) bool { return b != 0 }) {
+			_, err = tx.Exec("DELETE FROM media_files WHERE name=?", e.name)
+		} else {
+			_, err = tx.Exec("UPDATE media_files SET name=?,chunks=? WHERE name=?", name, e.chunks, e.name)
+		}
+		if err != nil {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	if lost > 0 || len(broken) > 0 {
+		log.Printf("historycache: switching the protection left behind %d chunks of media that could not be read and %d broken entries", lost, len(broken))
+	}
+	return nil
 }
 
-// Only copy chunks listed in the bitmap. Unlike a normal cache read,
-// migration must fail on corruption instead of forgetting the segment.
-func copySegment(old, next *mediaFiles, e *mediaEntry, name string, k int, buf []byte) (err error) {
+// lostChunk reports whether err says that what was read is gone, and not
+// that it cannot be read just now. The map of chunks may be ahead of the
+// files: a write cut short by a crash (docs/MEDIA_STORE.md), or the cache
+// directory cleaned by the user. Giving up on one would leave the account
+// locked for good, as every unlock runs the switch again. A disk that went
+// away is not taken for it: the copy is written beside, and fails.
+func lostChunk(err error) bool {
+	var path *fs.PathError
+	return errors.Is(err, sealedfile.ErrCorrupt) || errors.Is(err, fs.ErrNotExist) ||
+		errors.As(err, &path) && path.Op == "read"
+}
+
+// copySegment copies the chunks of segment k that e lists, and forgets
+// those that are lost, which it counts. The file is made with the first
+// chunk read. Another error, to open the segment or to write its copy,
+// stops the switch, which can be tried again: nothing is lost yet.
+func copySegment(old, next *mediaFiles, e *mediaEntry, name string, k int, buf []byte) (lost int, err error) {
 	start := k * segmentChunks
 	end := min(start+segmentChunks, e.count())
+	forget := func(i int) {
+		if e.has(i) {
+			e.chunks[i/8] &^= 1 << (i % 8)
+			lost++
+		}
+	}
 	first := start
 	for first < end && !e.has(first) {
 		first++
 	}
 	if first == end {
-		return nil
+		return 0, nil
 	}
 	suffix := "/" + strconv.Itoa(k)
 	src, err := sealedfile.Open(old.pathOf(e.name, k), old.key, e.name+suffix)
-	if err != nil {
-		return err
+	if err == nil {
+		defer src.Close()
+		if src.Size() != e.segmentSize(k) || (src.Algorithm() == sealedfile.Plain) != (old.alg == sealedfile.Plain) {
+			err = sealedfile.ErrCorrupt
+		}
 	}
-	defer src.Close()
-	if src.Size() != e.segmentSize(k) || (src.Algorithm() == sealedfile.Plain) != (old.alg == sealedfile.Plain) {
-		return sealedfile.ErrCorrupt
+	if err != nil {
+		if !lostChunk(err) {
+			return 0, err
+		}
+		for i := first; i < end; i++ {
+			forget(i)
+		}
+		return lost, nil
 	}
 	path := next.pathOf(name, k)
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	dst, err := sealedfile.Create(path, next.key, next.alg, src.Size(), name+suffix)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, dst.Close()) }()
+	var dst *sealedfile.File
+	defer func() {
+		if dst != nil {
+			err = errors.Join(err, dst.Close())
+		}
+	}()
 	for i := first; i < end; i++ {
 		if !e.has(i) {
 			continue
 		}
 		data, err := src.ReadChunk(i-start, buf)
 		if err != nil {
-			return err
+			if !lostChunk(err) {
+				return lost, err
+			}
+			forget(i)
+			continue
+		}
+		if dst == nil {
+			if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				return lost, err
+			}
+			if dst, err = sealedfile.Create(path, next.key, next.alg, src.Size(), name+suffix); err != nil {
+				return lost, err
+			}
 		}
 		if err = dst.WriteChunk(i-start, data); err != nil {
-			return err
+			return lost, err
 		}
 	}
-	if err = dst.Sync(); err != nil {
-		return err
+	if dst == nil {
+		return lost, nil
 	}
-	return syncDir(filepath.Dir(path))
+	if err = dst.Sync(); err != nil {
+		return lost, err
+	}
+	return lost, syncDir(filepath.Dir(path))
 }

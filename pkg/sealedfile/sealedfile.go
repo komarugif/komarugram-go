@@ -183,6 +183,11 @@ func openFile(f *os.File, key []byte, context string) (*File, error) {
 		f.Close()
 		return nil, ErrCorrupt
 	}
+	if len(key) == 0 && Algorithm(h[4]) != Plain {
+		// Sealed, where files are kept as they are: another's.
+		f.Close()
+		return nil, ErrCorrupt
+	}
 	if err := file.init(key, context); err != nil {
 		f.Close()
 		return nil, err

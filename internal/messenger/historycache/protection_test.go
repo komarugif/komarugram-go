@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -251,8 +252,8 @@ func TestKeptFilesRestart(t *testing.T) {
 	}
 }
 
-// A read error must not turn a protected file into a cache miss. The
-// previous set and the decryption key stay available for the retry.
+// What cannot be read just now must not turn a protected file into a cache
+// miss. The previous set and the decryption key stay for the retry.
 func TestKeptFilesCopyError(t *testing.T) {
 	dir := t.TempDir()
 	p := protection(t, dir, true)
@@ -264,16 +265,17 @@ func TestKeptFilesCopyError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A directory in the segment's place does not open, and is not missing:
+	// as a file whose permissions are gone, for root and on Windows too.
 	path := f.pathOf(f.nameOf("photo/50/"), 0)
-	raw, err := os.ReadFile(path)
-	if err != nil {
+	if err = os.Rename(path, path+".away"); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Truncate(path, int64(len(raw)-1)); err != nil {
+	if err = os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.Disable(t.Context(), "test"); err == nil {
-		t.Fatal("published incomplete plaintext")
+		t.Fatal("published without a file that could be read later")
 	}
 	if !p.Enabled() || !c.Encrypted() {
 		t.Fatal("lost old protection")
@@ -284,16 +286,151 @@ func TestKeptFilesCopyError(t *testing.T) {
 			t.Fatal(file, err)
 		}
 	}
-	if b, err := c.Media(t.Context(), "photo/70/s"); err != nil || !bytes.Equal(b, data) {
-		t.Fatal("unaffected file was lost", err)
+	if err = os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
-	if err = os.WriteFile(path, raw, 0600); err != nil {
+	if err = os.Rename(path+".away", path); err != nil {
 		t.Fatal(err)
 	}
 	if err = p.Disable(t.Context(), "test"); err != nil {
 		t.Fatal(err)
 	}
 	checkKeptFiles(t, c, data, false)
+}
+
+// Kept media whose files a crash cut short, or a cleaner of the cache
+// directory took, are lost already: they must not keep the user out. Both
+// switches go through, in an open cache and in one on the disk alone, and
+// what can be read is kept.
+func TestKeptFilesLost(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// whole tells whether the media photo/70 is untouched.
+		whole bool
+		harm  func(t *testing.T, c *Cache, f *mediaFiles)
+	}{
+		{"cut short", true, func(t *testing.T, _ *Cache, f *mediaFiles) {
+			// Past the first chunk: the second is lost, the first is not.
+			if err := os.Truncate(f.pathOf(f.nameOf("photo/50/"), 0), MediaChunk+100); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no header", true, func(t *testing.T, _ *Cache, f *mediaFiles) {
+			if err := os.Truncate(f.pathOf(f.nameOf("photo/50/"), 0), 3); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"segment gone", true, func(t *testing.T, _ *Cache, f *mediaFiles) {
+			if err := os.Remove(f.pathOf(f.nameOf("photo/50/"), 0)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"cache wiped", false, func(t *testing.T, _ *Cache, f *mediaFiles) {
+			if err := os.RemoveAll(f.dir); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"another key's entry", true, func(t *testing.T, c *Cache, _ *mediaFiles) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if _, err := c.db.Exec("INSERT INTO media_files(name,id,size,chunks,object) VALUES('00ff','photo/50/x',10,x'01','photo/50')"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		for _, encrypt := range []bool{true, false} {
+			for _, live := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/encrypt=%v/live=%v", tc.name, encrypt, live), func(t *testing.T) {
+					// Deriving the password's key is most of the time.
+					t.Parallel()
+					dir := t.TempDir()
+					tpm := new(fakeTPM)
+					open := func() *security.Manager {
+						p, err := security.OpenPath(filepath.Join(dir, "security"), tpm)
+						if err != nil {
+							t.Fatal(err)
+						}
+						path := filepath.Join(dir, "history")
+						p.SetMigration(func() error { return ProtectFile(path, "", "a", p) })
+						p.SetUnmigration(func() error { return UnprotectFile(path, "", "a", p) })
+						return p
+					}
+					p := open()
+					if !encrypt {
+						if err := p.Enable(t.Context(), "test"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					c := openProtected(t, dir, p)
+					data := seedKeptFiles(t, c)
+					f, err := c.files()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !live {
+						// Closed first: closing saves the index.
+						if err := c.Close(); err != nil {
+							t.Fatal(err)
+						}
+						if tc.name == "another key's entry" {
+							c = openProtected(t, dir, p)
+							tc.harm(t, c, f)
+							if err := c.Close(); err != nil {
+								t.Fatal(err)
+							}
+						} else {
+							tc.harm(t, c, f)
+						}
+					} else {
+						tc.harm(t, c, f)
+					}
+					if encrypt {
+						err = p.Enable(t.Context(), "test")
+					} else {
+						err = p.Disable(t.Context(), "test")
+					}
+					if err != nil {
+						t.Fatal("the switch failed for good:", err)
+					}
+					if live {
+						if err := c.Close(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					p = open()
+					if encrypt {
+						if err := p.Unlock(t.Context(), "test"); err != nil {
+							t.Fatal("locked out:", err)
+						}
+					}
+					c = openProtected(t, dir, p)
+					defer c.Close()
+					if c.Encrypted() != encrypt {
+						t.Fatal("wrong protection mode")
+					}
+					b, err := c.Media(t.Context(), "photo/70/s")
+					if err != nil || tc.whole != bytes.Equal(b, data) {
+						t.Fatalf("the other kept photo: %d bytes, %v", len(b), err)
+					}
+					b, err = c.Media(t.Context(), "photo/50/")
+					if err != nil || tc.name != "another key's entry" && b != nil {
+						t.Fatalf("the harmed photo: %d bytes, %v", len(b), err)
+					}
+					if tc.name != "cut short" {
+						return
+					}
+					file, err := c.MediaFile(t.Context(), "photo/50/", int64(len(data)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer file.Close()
+					if b, err := file.ReadChunk(0, nil); err != nil || !bytes.Equal(b, data[:MediaChunk]) || file.Has(1) {
+						t.Fatal("the chunk that could be read is gone", err, file.Has(1))
+					}
+				})
+			}
+		}
+	}
 }
 
 func TestKeptFilesBeforeBackfill(t *testing.T) {

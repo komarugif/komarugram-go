@@ -414,7 +414,17 @@ drains file operations and checkpoints the chunk maps first. The switch
 copies the database to a staging file, rewrites the names in its index
 and copies only present chunks into a sibling directory, using the new
 protection mode. This requires temporary space for the new database and
-the retained files. A read or write error aborts the switch.
+the retained files.
+
+A chunk that is lost already does not stop the switch: its file is gone
+(the files are in the cache directory, which users and cleaners empty), was
+cut short by a crash, is another key's, or the disk fails to read it. It is
+marked missing, the rest is copied, and the log tells how many were left
+behind. Stopping there locked the user out: enabling writes the protection
+down first, and every unlock runs the switch again. Any other error, a
+file that does not open or a copy that is not written (no permission, a
+full disk), aborts the switch with the old set whole, and the next unlock
+tries again: with a full disk the account opens only once there is room.
 
 The destination database's rename commits the switch. Until then the
 original directory can be restored, even between the two directory
@@ -422,7 +432,8 @@ renames. After publication only cleanup remains. On restart the account
 manager retries the switch on unlock before releasing the old key.
 `TestKeptFilesRestart` exercises both directions at four interruption
 points. `TestKeptFilesFollowProtection` covers kept deletions, edits,
-sparse segments and handles held across a switch.
+sparse segments and handles held across a switch, `TestKeptFilesLost` what
+is lost, both ways, and `TestKeptFilesCopyError` what can be tried again.
 
 - A plan first, revalidated when run: media, account, eligibility,
   references, leases. Files open (`refs`), playback, the viewer, pending

@@ -94,7 +94,8 @@ The index is written in batches (every 32 chunks, when a file completes,
 when the last reader lets go), not a transaction a chunk; a chunk whose
 bit was saved but whose write did not finish fails to open and is fetched
 again. Switching protection rewrites protected files chunk by chunk under
-the new mode before retiring the old directory. Until the reference
+the new mode before retiring the old directory, leaving out the chunks
+that cannot be read. Until the reference
 backfill completes, it preserves all indexed files. See
 [Protected media](DATA_AND_STORAGE.md#protected-media).
 
