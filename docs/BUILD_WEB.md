@@ -8,8 +8,10 @@ or reloading the tab loses the session, the history and the drafts. Why
 it is built this way, and what is still to do, is in
 [PORT_BROWSER.md](PORT_BROWSER.md).
 
-Checked in Chrome 159 on Linux (headless, SwiftShader). Firefox, Safari
-and mobile browsers are not checked.
+The demo ran in Chrome 159 on Linux (headless, SwiftShader). On Windows,
+Chrome 159 stayed responsive after sign-in with the home-DC fix below.
+Firefox 162 hung on the previous build and needs a retest. Safari and
+mobile browsers remain untested.
 
 ## Build and run
 
@@ -36,10 +38,10 @@ compressed copy it keeps beside it (`messenger.wasm.gz`).
 be HTTPS, or the browser withholds Web Locks and the client does not
 connect (below).
 
-**After sign-in.** The previous build could stop answering after login.
-[Decoder workers](#decoder-workers) remove the interpreted decoding observed
-in the demo. The real-account case still needs a retest. See the
-[original investigation](PORT_BROWSER.md#after-sign-in).
+**After sign-in.** The browser shares the main connection for downloads
+from the account's own DC. This avoids a retry loop when gotd's WebSocket
+resolver rejects media-only connections. See the [Windows retest and
+Chrome stacks](PORT_BROWSER.md#after-sign-in).
 
 `-names` keeps the names of the functions in the WebAssembly, for profiles
 and stacks in the browser's developer tools. In a virtual machine Chrome

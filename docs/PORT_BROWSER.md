@@ -16,7 +16,7 @@ real account in Chrome. In order:
 | 2. A page and a build tool | Done. `cmd/web-build` builds and serves; `web` holds the page, its loader (progress, errors outside the canvas, the demo's flags only) and a CSP |
 | 3. Storage | Done for memory only, differently from the study's proposal: rather than a memory connection under `historycache`, `web/memfs.js` is a file system in memory under Go's `os`, so every store (settings, account registry, `session.json`, SQLite with FTS5) runs its desktop code unchanged. SQLite is built with `sqlite3_dotlk`. The tests of `preferences` and `historycache` pass in Chrome |
 | 4. The demo in Chrome | Done: chats, history, typing in Cyrillic, sending |
-| 5. Direct transport | Proven: the client signs in by QR as far as the code, which needs `auth.exportLoginToken` answered over `wss://*.web.telegram.org` from a localhost origin. Signing in, history and updates with a real account are left to the maintainer |
+| 5. Direct transport | Telegram answered `auth.exportLoginToken` over `wss://*.web.telegram.org` from localhost. A real account reached the chat list in Firefox before the [hang](#after-sign-in). History and live updates remain unverified |
 | 6. One tab per auth key | Done: a Web Lock per key, refused at once to a second tab (checked across two tabs), fail closed without Web Locks |
 | 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
 | 8. Files and tdata | The client's file chooser opens the page's in a browser (`<input type=file>`), and the files chosen are copied into its memory, so whatever asks for a file gets a path as on the desktop. The sign-in's corner adds the accounts of a tdata zip, on the desktop as in a browser ([BUILD_WEB.md](BUILD_WEB.md#signing-in-with-a-real-account)) |
@@ -44,12 +44,57 @@ Node does, and that test takes 6 s, as against 9 s on Node's real files.
 
 ### After sign-in
 
+**Windows retest, 2026-12-21.** Both browsers stopped responding after
+sign-in with a real account on the same build (`8b2b4f58`, Go 1.27.3,
+`cmd/web-build -names`, decoder workers enabled).
+
+- **Firefox 162.0.1** was the first run in which the maintainer saw the
+  chat list on screen. The tab froze with the list visible. During the
+  freeze a Firefox content process used 3.98 CPU seconds in 4.01 seconds
+  of wall time. We could not map that process to the tab directly.
+- **Chrome 159.0.8154.112** froze before the maintainer saw the chat list.
+  A CDP probe went unanswered for at least 260 seconds. The renderer used
+  2.97 CPU seconds in a three-second sample. The local server still
+  returned HTTP 200. Chrome would not close normally and the maintainer
+  ended it in Task Manager.
+
+**Second Chrome run, same build.** The maintainer saw the chat list this
+time. With CDP `Debugger.enable` issued before navigation, repeated
+`Debugger.pause` samples during the stall showed gotd v0.177.0 creating
+and discarding connections in `pool.(*DC).acquire`. A breakpoint on
+`dcs.(*ws).MediaOnly` fired five times in 9 ms through
+`mtproto.(*Conn).connect` and `telegram.(*Client).mediaOnlyDC.func1`.
+These are debugger observation times, not a throughput measurement.
+
+Before the fix, `pkg/dcpool` chose the home pool using only the DC's
+advertised media-only addresses.
+The WebSocket resolver rejects every media-only dial synchronously
+(`telegram/dcs/websocket.go`). The pool can be created successfully
+before the dial fails, so the fallback on a pool creation error misses
+it. When the connection dies before becoming ready, `pool.(*DC).acquire`
+retries without a delay. This can keep Go running without returning
+control to the page. The Firefox run has no stack confirming the same
+cause.
+
+The browser now shares the existing main connection for home-DC
+downloads. It skips media-only pool creation even when the server
+advertises media-only addresses. Other DCs and native builds keep their
+previous routing.
+
+**Chrome verification, 2026-12-21.** On Windows with the same account
+test, the maintainer confirmed the client stayed usable after sign-in.
+The breakpoint on `dcs.(*ws).MediaOnly` recorded zero hits in 90 seconds.
+The tab continued to answer CDP probes. Stickers timed out while the
+debugger was pausing execution. After detaching it, the maintainer
+confirmed that stickers worked. All 119 measured Lottie frame calls
+succeeded, with a maximum round trip of 96 ms. The sandbox deadlines
+were unchanged. Firefox still needs a retest.
+
 **Update, 2026-12-14.** The browser now executes the decoder modules in
 [dedicated workers](BUILD_WEB.md#decoder-workers). The dependency graph
 of the web messenger no longer includes wazero. Headless Chromium 156
 ran the sample TGS and WebM, recovered from a worker stuck in a loop and
-passed the in-memory audio range-read checks. The account hang described
-below still needs a test with an authorized account.
+passed the in-memory audio range-read checks.
 
 On the same Linux machine in headless Chromium 156, the mean time per
 Lottie `FrameAt` call was 31.47 and 32.74 ms on `6b233fa`, and 0.83 and

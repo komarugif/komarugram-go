@@ -3,6 +3,7 @@ package dcpool
 import (
 	"context"
 	"errors"
+	"runtime"
 	"sync"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 )
 
 // Pool hands out connections for file transfers: those to the account's own
-// DC go to its media-only addresses (see homePool), which serve nothing else.
+// DC use media-only addresses when available, or share the main connection.
 type Pool interface {
 	Client(ctx context.Context, dc int) *tg.Client
 	Takeout(ctx context.Context, dc int) *tg.Client
@@ -102,7 +103,7 @@ func (p *pool) invoker(ctx context.Context, dc int) tg.Invoker {
 }
 
 func (p *pool) homePool(ctx context.Context, dc int) telegram.CloseInvoker {
-	if !hasMediaOnly(p.api.Config().DCOptions, dc) {
+	if !useMediaOnly(p.api.Config().DCOptions, dc) {
 		return sharedInvoker{p.api}
 	}
 	invoker, err := p.api.MediaOnly(context.WithValue(ctx, ownAuthorization{}, true), dc, p.size)
@@ -126,7 +127,13 @@ func OnTransfer(ctx context.Context, _ *telegram.Client, transfer func(context.C
 	return transfer(ctx)
 }
 
-func hasMediaOnly(options []tg.DCOption, dc int) bool {
+func useMediaOnly(options []tg.DCOption, dc int) bool {
+	// gotd's browser WebSocket resolver rejects MediaOnly at dial time,
+	// after pool creation succeeds. The pool then retries without yielding
+	// to the page, even when Telegram advertises media-only addresses.
+	if runtime.GOOS == "js" {
+		return false
+	}
 	for _, o := range options {
 		if o.ID == dc && o.MediaOnly && !o.CDN {
 			return true

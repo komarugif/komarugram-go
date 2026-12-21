@@ -2,12 +2,14 @@ package dcpool
 
 import (
 	"context"
-	"github.com/gotd/td/bin"
-	"github.com/gotd/td/telegram"
-	"github.com/gotd/td/tg"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/tg"
 )
 
 func TestTakeoutDoesNotRelockPool(t *testing.T) {
@@ -47,16 +49,16 @@ func TestOnTransferSkipsOnlyOwnDC(t *testing.T) {
 	}
 }
 
-func TestHasMediaOnly(t *testing.T) {
+func TestUseMediaOnly(t *testing.T) {
 	options := []tg.DCOption{
 		{ID: 2, IPAddress: "149.154.167.41"},
 		{ID: 2, IPAddress: "149.154.167.151", MediaOnly: true},
 		{ID: 203, IPAddress: "91.105.192.100", MediaOnly: true, CDN: true},
 	}
-	if !hasMediaOnly(options, 2) {
-		t.Error("DC 2 has a media-only address")
+	if got, want := useMediaOnly(options, 2), runtime.GOOS != "js"; got != want {
+		t.Errorf("use advertised media-only address on %s = %v, want %v", runtime.GOOS, got, want)
 	}
-	if hasMediaOnly(options, 203) || hasMediaOnly(options, 4) {
+	if useMediaOnly(options, 203) || useMediaOnly(options, 4) {
 		t.Error("a CDN or missing DC is not a media-only address")
 	}
 }
