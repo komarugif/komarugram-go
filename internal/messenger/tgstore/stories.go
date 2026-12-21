@@ -705,7 +705,7 @@ func (s *Store) keepStoryRefs(ctx context.Context, stories []model.Message) erro
 	for id, r := range refs {
 		fresh["ref/"+id] = r
 	}
-	return cache.PutAll(ctx, fresh)
+	return ifRoom(cache.PutAll(ctx, fresh))
 }
 
 // mediaOf reports whether id is media's, one of its sizes or its

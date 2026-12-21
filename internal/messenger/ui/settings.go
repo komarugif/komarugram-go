@@ -84,10 +84,14 @@ const (
 	// drawn with, and the graphics API and Vulkan device where there is a
 	// choice.
 	settingsGraphics
+	settingsData
+	settingsStorage
+	settingsNetwork
 )
 
 func settingsTitles(l localization.Catalog) map[settingsSection]string {
 	return map[settingsSection]string{
+		settingsNetwork: l.T("network.title"), settingsData: l.T("usage.data"), settingsStorage: l.T("usage.usage"),
 		settingsMain: l.T("settings.title"), settingsAppearance: l.T("settings.appearance"),
 		settingsPrivacy: l.T("settings.privacy"), settingsPower: l.T("settings.power"),
 		settingsPremium: l.T("premium.title"), settingsIntegrations: l.T("settings.integrations"),
@@ -104,9 +108,10 @@ func settingsTitles(l localization.Catalog) map[settingsSection]string {
 
 var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsAppearance: iconPalette,
-	settingsPrivacy:    iconPrivacy,
-	settingsPower:      iconPower,
-	settingsPremium:    iconPremium,
+	settingsNetwork:    iconNetworkUsage, settingsData: iconDataCenter, settingsStorage: iconFolder,
+	settingsPrivacy: iconPrivacy,
+	settingsPower:   iconPower,
+	settingsPremium: iconPremium,
 	// The section holds what the app hands over to other programs.
 	settingsIntegrations: iconIntegrations,
 	settingsDevices:      iconDevices,
@@ -137,6 +142,12 @@ func motionShort(l localization.Catalog) map[powersave.Mode]string {
 
 // settingsPage shows the main settings page or one of its sections.
 type settingsPage struct {
+	network  networkView
+	autoload autoDownloadView
+	// from is the section that opened this one, when back goes there
+	// rather than to the main page.
+	from        settingsSection
+	usage       usageView
 	folders     *folderSettings
 	shortcuts   *shortcutSettings
 	menus       *menuSettings
@@ -384,6 +395,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		about:    newAboutView(invalidate),
 		graphics: newGraphicsView(invalidate),
 		items: map[settingsSection]*settingsItem{
+			settingsNetwork: new(settingsItem), settingsData: new(settingsItem), settingsStorage: new(settingsItem),
 			settingsAppearance:   new(settingsItem),
 			settingsPrivacy:      new(settingsItem),
 			settingsPower:        new(settingsItem),
@@ -611,6 +623,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		p.about.animate = m.AnimationsEnabled
 	}
 	p.players.invalidate = invalidate
+	p.usage.invalidate = invalidate
 	return p
 }
 
@@ -619,7 +632,9 @@ func (p *settingsPage) open() {
 	if p.cloudPrivacy != nil {
 		p.cloudPrivacy.leave()
 	}
-	p.section = settingsMain
+	p.network.dialog.Hide()
+	p.usage.leave()
+	p.section, p.from = settingsMain, settingsMain
 	p.confirmingLogOut = false
 	p.list.Position = layout.Position{}
 	p.players.refresh()
@@ -629,9 +644,19 @@ func (p *settingsPage) open() {
 
 // show opens section, as a click on its row does.
 func (p *settingsPage) show(section settingsSection) {
+	p.from = settingsMain
 	p.section = section
 	p.list.Position = layout.Position{}
 	switch section {
+	case settingsData:
+		p.autoload.dialog.Hide()
+	case settingsNetwork:
+		p.network.scope = 0
+		p.network.dialog.Hide()
+	case settingsStorage:
+		if p.usage.snap == nil && p.usage.pending == nil {
+			p.scanUsage()
+		}
 	case settingsPrivacy:
 		if p.cloudPrivacy != nil {
 			p.cloudPrivacy.refresh()
@@ -655,6 +680,13 @@ func (p *settingsPage) show(section settingsSection) {
 
 func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language string) {
 	p.players.receive()
+	if p.section == settingsData && p.autoload.update(gtx) {
+		// Its dialog is over the page, and takes the keys.
+	} else if p.section == settingsData || p.section == settingsStorage {
+		p.updateUsage(gtx, localization.For(language))
+	} else if p.section == settingsNetwork {
+		p.updateNetwork(gtx, localization.For(language))
+	}
 	// The browser of Mini Apps, shown in the privacy section, is looked for
 	// with the players; it may be unknown again when another one was picked.
 	if _, known := miniapp.KnownBrowser(); !known && !p.players.looking {
@@ -694,11 +726,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		}
 	}
 	if p.back.Clicked(gtx) {
-		if p.section == settingsFolders && p.folders.draft {
-			p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
-		} else {
-			p.open()
-		}
+		p.goBack(gtx)
 	}
 	if p.subscribe.Clicked(gtx) && p.premium != nil {
 		if bot := p.premium.Premium().Bot; bot != "" {
@@ -963,6 +991,9 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 					}
 					text = l.T(key)
 				}
+				if p.section == settingsStorage || p.section == settingsData || p.section == settingsNetwork {
+					return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 2)
+				}
 				return label(gtx, text, token.TypestyleHeadlineSmall, sc.Surface.OnColor, 1)
 			}
 			if p.section == settingsMain {
@@ -978,6 +1009,12 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 		})
 		var content layout.Widget
 		switch p.section {
+		case settingsData:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutData(gtx, l) }
+		case settingsNetwork:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutNetwork(gtx, l) }
+		case settingsStorage:
+			content = func(gtx layout.Context) layout.Dimensions { return p.layoutUsage(gtx, l) }
 		case settingsShortcuts:
 			content = func(gtx layout.Context) layout.Dimensions {
 				if p.shortcuts == nil {
@@ -1162,6 +1199,15 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 	})
 	p.layingOut = false
 	p.followLogOut(gtx)
+	if p.section == settingsNetwork {
+		p.network.overlay(gtx, l)
+	} else if p.section == settingsData {
+		p.autoload.overlay(gtx, l)
+	} else if p.section == settingsStorage {
+		p.usage.cleanup.overlay(gtx, l)
+		p.usage.overlayMessages(gtx, l)
+		p.overlayRules(gtx, l)
+	}
 	if p.section == settingsPrivacy && p.cloudPrivacy != nil {
 		p.cloudPrivacy.overlay(gtx, l)
 	}
@@ -1274,6 +1320,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 	}
 	subtitles := map[settingsSection]string{
 		settingsAppearance:   l.T("settings.theme") + ": " + themeText,
+		settingsData:         p.usageSubtitle(l),
 		settingsPrivacy:      privacyText(securityText, p.isPrivate(), l),
 		settingsPower:        animationsText,
 		settingsPremium:      p.premiumText(l),
@@ -1376,7 +1423,11 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 				if p.notifyView.get != nil {
 					sections = append(sections, settingsNotify)
 				}
-				sections = append(sections, settingsPrivacy, settingsPower, settingsGraphics)
+				sections = append(sections, settingsPrivacy)
+				if p.usage.service != nil {
+					sections = append(sections, settingsData)
+				}
+				sections = append(sections, settingsPower, settingsGraphics)
 				if p.proxy != nil {
 					sections = append(sections, settingsProxy)
 				}
@@ -1878,6 +1929,11 @@ type settingsItem struct {
 	label string
 	// name is the row's title, which names it when label is not set.
 	name string
+	// trailing, when set, is drawn at the end of the row, a square of
+	// trailingPx inside its plate, after the chevron: a control of its
+	// own, such as a check mark, which takes the clicks over it.
+	trailing   layout.Widget
+	trailingPx int
 }
 
 func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, subtitle string) layout.Dimensions {
@@ -1917,21 +1973,27 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 	if style.button == "" {
 		style.button = it.name
 	}
-	return it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		pad := gtx.Dp(14)
+	pad := gtx.Dp(14)
+	// The trailing control sits inside the plate, its end where the
+	// chevron's would be; the chevron moves before it.
+	end := 0
+	if it.trailing != nil {
+		end = it.trailingPx + gtx.Dp(4)
+	}
+	dims := it.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		iconPx := gtx.Dp(24)
 		offset(gtx, image.Pt(pad, (size.Y-leadingPx)/2), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(leadingPx, leadingPx))
 			return leading(gtx)
 		})
-		offset(gtx, image.Pt(size.X-pad-iconPx, (size.Y-iconPx)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(size.X-pad-iconPx-end, (size.Y-iconPx)/2), func(gtx layout.Context) layout.Dimensions {
 			return exact(gtx, image.Pt(iconPx, iconPx), func(gtx layout.Context) layout.Dimensions {
 				return iconChevron(gtx, sc.SurfaceVariant.OnColor)
 			})
 		})
 		textX := pad + leadingPx + gtx.Dp(16)
 		textGtx := gtx
-		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-2*pad-iconPx, 0), size.Y)}
+		textGtx.Constraints = layout.Constraints{Max: image.Pt(max(size.X-textX-2*pad-iconPx-end, 0), size.Y)}
 		macro := op.Record(gtx.Ops)
 		titleDims := title(textGtx)
 		titleCall := macro.Stop()
@@ -1949,6 +2011,15 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 		})
 		return layout.Dimensions{Size: size}
 	})
+	// Drawn after the row's own clickable, so that it takes the clicks
+	// over it.
+	if it.trailing != nil {
+		offset(gtx, image.Pt(size.X-pad/2-it.trailingPx, (size.Y-it.trailingPx)/2), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(it.trailingPx, it.trailingPx))
+			return it.trailing(gtx)
+		})
+	}
+	return dims
 }
 
 // premiumText is the subtitle of the Premium section.
@@ -2196,4 +2267,29 @@ func (p *settingsPage) cardHeight(key string) *heightTransition {
 		p.cardHeights[key] = new(heightTransition)
 	}
 	return p.cardHeights[key]
+}
+
+// goBack is the back button: a page within a section goes back to the
+// section, a section to the one that opened it or to the main page.
+func (p *settingsPage) goBack(gtx layout.Context) {
+	if p.section == settingsNetwork {
+		if p.network.dialog.Shown() {
+			p.network.dialog.Close()
+			return
+		}
+		p.show(settingsData)
+	} else if p.section == settingsData && p.autoload.dialog.Shown() {
+		p.autoload.dialog.Close()
+	} else if p.section == settingsStorage {
+		p.backUsage()
+	} else if p.from == settingsStorage {
+		// Opened from Storage Usage, as the decoders' integrations are:
+		// back goes there, as it was left.
+		p.section, p.from = settingsStorage, settingsMain
+		p.list.Position = layout.Position{}
+	} else if p.section == settingsFolders && p.folders.draft {
+		p.folders.leaveDraft(gtx, p.worded, func(layout.Context) { p.list.Position = layout.Position{} })
+	} else {
+		p.open()
+	}
 }

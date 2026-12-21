@@ -48,6 +48,7 @@ import (
 	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
+	"komarugram/internal/traffic"
 	"komarugram/internal/tray"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/miniapp"
@@ -256,16 +257,25 @@ func main() {
 		}
 	}
 	// The settings come first: they tell the language of what follows.
+	stopTraffic := func() {}
 	var sharedPreferences *preferences.Store
 	if !*check {
 		var err error
 		if sharedPreferences, err = preferences.Open(); err != nil {
 			fail("settings: ", err)
 		}
+		stopTraffic = traffic.App.Start(sharedPreferences.DataDir(""))
+		defer stopTraffic()
 		followLanguage(sharedPreferences)
 		ui.ApplyGraphics(sharedPreferences.Global().Graphics)
 		catalog = localization.For(sharedPreferences.Global().Language)
 		reportLastCrash(catalog)
+		go func() {
+			defer crash.Recover("move the profile of sites", nil)
+			if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+				log.Printf("%v", err)
+			}
+		}()
 	}
 
 	protection, err := security.Open()
@@ -353,6 +363,7 @@ func main() {
 		if icon != nil {
 			icon.Close()
 		}
+		stopTraffic()
 		releaseInstance()
 		if flush != nil {
 			flush()
@@ -365,6 +376,10 @@ func main() {
 		}
 	}
 	windows.Store(accounts)
+	if sharedPreferences != nil {
+		go accounts.keepStorage()
+		accounts.followAutoDownload()
+	}
 	process.Open(accounts.startSpec())
 	process.Main()
 }

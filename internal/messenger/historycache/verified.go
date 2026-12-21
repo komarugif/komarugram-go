@@ -30,12 +30,13 @@ const VerifiedChainKey = "verified-chain"
 // meanwhile.
 const VerifiedRunKey = "verified-run"
 
-// AddVerified records low..high of chat as verified at chain, joined with
-// the ranges of chain it overlaps or touches, and drops the chat's ranges
-// of older chains; nothing, when the chat has a range of a newer one.
-func (c *Cache) AddVerified(ctx context.Context, chat int64, low, high int, chain int64) error {
+func (c *Cache) addVerified(ctx context.Context, since Mark, low, high int, chain int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	chat := since.chat
+	if !c.heldLocked(since) {
+		return ErrCut
+	}
 	if low > high {
 		return errors.New("historycache: empty verified range")
 	}

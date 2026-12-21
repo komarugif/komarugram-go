@@ -8,7 +8,8 @@ is built for Windows 7, which Go itself no longer runs on.
 **What is checked stays Linux, Windows and macOS.** A native build for FreeBSD,
 and likely OpenBSD, is possible and cheap to port, but nobody runs it;
 Haiku runs the demo, with the steps below and patches kept out of
-`go.mod`. Live checks, the tests and the cross-builds in `AGENTS.md` are
+`go.mod`. Live checks (`docs/TESTING_LIVE.md`), the tests and the
+cross-builds in `AGENTS.md` are
 for Linux, Windows and macOS only. A
 change need not be checked on these systems, and nothing here is a
 promise that they work.

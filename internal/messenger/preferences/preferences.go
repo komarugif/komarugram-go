@@ -279,6 +279,10 @@ type Global struct {
 	// Keep is what the cache keeps that Telegram takes back, as AyuGram's
 	// saved deleted messages and edits history.
 	Keep Keep `json:"keep"`
+	// MediaRules is what goes from the cached media on its own.
+	MediaRules MediaRules `json:"media_rules,omitzero"`
+	// AutoDownload is which media download on their own.
+	AutoDownload AutoDownload `json:"auto_download,omitzero"`
 	// Filters hide messages, as AyuGram's message filters.
 	Filters Filters `json:"filters"`
 	// Look is how messages and avatars are drawn, as AyuGram's
@@ -444,6 +448,59 @@ type FilterPattern struct {
 type Keep struct {
 	Deleted bool `json:"deleted"`
 	Edits   bool `json:"edits"`
+}
+
+// MediaRules is what goes from the cached media of every account on its own:
+// see model.StoragePolicy. The zero value removes nothing for its age, and
+// keeps an account's media to 512 MB.
+type MediaRules struct {
+	// Private, Groups, Channels and Stories are the days media stay after
+	// they were used last; 0 is for ever.
+	Private  int `json:"private,omitempty"`
+	Groups   int `json:"groups,omitempty"`
+	Channels int `json:"channels,omitempty"`
+	Stories  int `json:"stories,omitempty"`
+	// MaxGB is the maximum size of an account's media, 0 for 512 MB and
+	// MediaNoLimit for none.
+	MaxGB int `json:"max_gb,omitempty"`
+}
+
+// MediaNoLimit is a MediaRules.MaxGB of no maximum.
+const MediaNoLimit = -1
+
+// Days are the rules by age, in the order of model.StorageRule.
+func (r *MediaRules) Days() [4]*int { return [4]*int{&r.Private, &r.Groups, &r.Channels, &r.Stories} }
+
+// AutoDownload is which media of the chats of every account download as they
+// come to the screen, by the type of the chat: see model.AutoPolicy. The zero
+// value downloads the photos and the GIFs, as before there was a choice.
+type AutoDownload struct {
+	Private  AutoDownloadRule `json:"private,omitzero"`
+	Groups   AutoDownloadRule `json:"groups,omitzero"`
+	Channels AutoDownloadRule `json:"channels,omitzero"`
+}
+
+// AutoDownloadRule is that of one type of chats.
+type AutoDownloadRule struct {
+	NoPhotos bool `json:"no_photos,omitempty"`
+	NoGIFs   bool `json:"no_gifs,omitempty"`
+	Videos   bool `json:"videos,omitempty"`
+	Files    bool `json:"files,omitempty"`
+	// LimitMB is the largest video or file downloaded so, in mebibytes; 0
+	// is AutoLimitDefault.
+	LimitMB int `json:"limit_mb,omitempty"`
+}
+
+// AutoLimitDefault is an AutoDownloadRule.LimitMB of 0, and AutoLimitMax the
+// largest.
+const (
+	AutoLimitDefault = 10
+	AutoLimitMax     = 2000
+)
+
+// Rules are the rules, in the order of model.AutoPeer.
+func (a *AutoDownload) Rules() [3]*AutoDownloadRule {
+	return [3]*AutoDownloadRule{&a.Private, &a.Groups, &a.Channels}
 }
 
 // Notify is how new messages are told of. All is on by default, as in
@@ -1197,6 +1254,19 @@ func validate(g Global) error {
 	if g.WindowTransparency < 0 || g.WindowTransparency > TransparencyMax {
 		return errors.New("invalid window transparency")
 	}
+	for _, days := range g.MediaRules.Days() {
+		if *days < 0 || *days > 365 {
+			return errors.New("invalid age of cached media")
+		}
+	}
+	if g.MediaRules.MaxGB < MediaNoLimit || g.MediaRules.MaxGB > 1<<20 {
+		return errors.New("invalid cache size")
+	}
+	for _, rule := range g.AutoDownload.Rules() {
+		if rule.LimitMB < 0 || rule.LimitMB > AutoLimitMax {
+			return errors.New("invalid size of automatic downloads")
+		}
+	}
 	if g.AutoLockMinutes < 0 || g.AutoLockMinutes > 120 {
 		return errors.New("invalid automatic lock delay")
 	}
@@ -1624,6 +1694,16 @@ func (s *Store) SetGhost(g Ghost) error {
 // SetKeep changes what the cache keeps that Telegram takes back.
 func (s *Store) SetKeep(k Keep) error {
 	return s.change(func(global *Global) { global.Keep = k })
+}
+
+// SetAutoDownload changes which media download on their own.
+func (s *Store) SetAutoDownload(a AutoDownload) error {
+	return s.change(func(global *Global) { global.AutoDownload = a })
+}
+
+// SetMediaRules changes what goes from the cached media on its own.
+func (s *Store) SetMediaRules(r MediaRules) error {
+	return s.change(func(global *Global) { global.MediaRules = r })
 }
 
 // SetFilters changes the message filters.

@@ -50,7 +50,7 @@ func (s *Store) PeerProfile(ctx context.Context, chat int64) (model.PeerProfile,
 	s.refreshDialogMetadata(chat)
 	s.changed()
 	if cache != nil {
-		if e := cache.Put(ctx, profileKey(chat), profile); e != nil {
+		if e := ifRoom(cache.Put(ctx, profileKey(chat), profile)); e != nil {
 			return profile, e
 		}
 	}

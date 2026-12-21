@@ -48,10 +48,11 @@ table `media`), behind one connection and one mutex:
   (`docs/PLATFORMS.md`, Haiku).
 - **An index** in the history database (encrypted with it), table
   `media_files`: name, media id, size, chunks present (a bitmap), last
-  use. The budget is 512 MiB (it was 256 MiB for the database alone): 64
-  MiB for the small media in the database, 448 MiB for the files, summed
+  use. The budget is the maximum the user chose, 512 MiB at first
+  ([DATA_AND_STORAGE.md](DATA_AND_STORAGE.md), "Retention"): 64 MiB at most
+  for the small media in the database, the rest for the files, summed
   from the index and kept in memory; past it, files no one reads go, the
-  oldest first, until an eighth of it is free.
+  oldest first, until an eighth of it is free, 128 MiB at most.
 
 ## Cache file format
 
@@ -93,8 +94,11 @@ no file-wide lock, so streaming, full downloads and readers run at once.
 The index is written in batches (every 32 chunks, when a file completes,
 when the last reader lets go), not a transaction a chunk; a chunk whose
 bit was saved but whose write did not finish fails to open and is fetched
-again. Protection enabled or disabled removes the files: those kept as
-they are must not outlive it, those sealed lose their key.
+again. Switching protection rewrites protected files chunk by chunk under
+the new mode before retiring the old directory, leaving out the chunks
+that cannot be read. Until the reference
+backfill completes, it preserves all indexed files. See
+[Protected media](DATA_AND_STORAGE.md#protected-media).
 
 Measured with `TestStorageProbe` (600 media of 512 KiB): 25.7 s plain and
 1 min 36 s encrypted in the table before; 6.0 s and 2.9 s as files, the

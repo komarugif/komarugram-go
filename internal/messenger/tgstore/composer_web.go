@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
 	"net/http"
 	"net/url"
@@ -41,7 +42,7 @@ func downloadPickerWeb(ctx context.Context, pool dcpool.Pool, ref fileLocation) 
 	if err != nil {
 		return nil, err
 	}
-	res, err := client.Do(req)
+	res, err := traffic.Do(&client, req, traffic.Web)
 	if err != nil {
 		return nil, err
 	}

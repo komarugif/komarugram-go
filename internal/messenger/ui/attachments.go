@@ -25,6 +25,7 @@ import (
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 )
 
 // Exported attachments live in a private temporary directory only while this
@@ -74,8 +75,12 @@ func (f *attachmentFiles) active() []activeDownload {
 	return out
 }
 
-// cancelDownload stops the download of key, which then tells nothing.
+// cancelDownload stops the download of key, if it is on its way, which then
+// tells nothing.
 func (f *attachmentFiles) cancelDownload(key model.MessageKey) {
+	if f == nil {
+		return
+	}
 	f.mu.Lock()
 	d := f.downloads[key]
 	f.mu.Unlock()
@@ -107,6 +112,78 @@ func (f *attachmentFiles) download(key model.MessageKey) (done, total int64, ok 
 		return 0, 0, false
 	}
 	return d.done, d.total, true
+}
+
+// begin puts the file of m among those on their way, for it to download in
+// ctx until end is called, which may be called again; false when it is there
+// already.
+func (f *attachmentFiles) begin(m model.Message, invalidate func()) (ctx context.Context, d *fileDownload, end func(), ok bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.downloads[m.Key] != nil {
+		return nil, nil, nil, false
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	d = &fileDownload{message: m, started: time.Now(), total: m.Media.Size, cancel: cancel}
+	if f.downloads == nil {
+		f.downloads = map[model.MessageKey]*fileDownload{}
+	}
+	f.downloads[m.Key] = d
+	return ctx, d, sync.OnceFunc(func() {
+		cancel()
+		f.mu.Lock()
+		delete(f.downloads, m.Key)
+		f.mu.Unlock()
+		f.finished.Add(1)
+		invalidate()
+	}), true
+}
+
+// ownFiles are the files of p on their way: its window's, or its own when
+// it has none.
+func (p *chatPage) ownFiles() *attachmentFiles {
+	if p.files == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		p.files = &attachmentFiles{ctx: ctx, cancel: cancel}
+	}
+	return p.files
+}
+
+// downloading tells how far the file of m went on its way into the user's
+// downloads, false when it is not on its way. The media of an article share
+// its message's key: only the one downloaded is.
+func (p *chatPage) downloading(m model.Message) (done, total int64, ok bool) {
+	if p.files == nil || m.Media == nil || p.snapshotting {
+		return 0, 0, false
+	}
+	p.files.mu.Lock()
+	defer p.files.mu.Unlock()
+	d := p.files.downloads[m.Key]
+	if d == nil || d.message.Media.ID != m.Media.ID {
+		return 0, 0, false
+	}
+	return d.done, d.total, true
+}
+
+// autoDownloading tells how far the video or the file of m went on its way
+// into the cache, downloaded on its own as the settings say, and puts it on
+// its way if they do: m is on the screen. The page draws again while it goes.
+func (p *chatPage) autoDownloading(gtx layout.Context, m model.Message) (done, total int64, ok bool) {
+	source, is := p.source.(model.AutoDownloader)
+	if !is || p.snapshotting || p.media == nil || p.media.Quiet() {
+		return 0, 0, false
+	}
+	done, total, ok = source.AutoDownload(m, !p.media.Deferring())
+	if ok {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
+	}
+	return done, total, ok
+}
+
+func (p *chatPage) cancelAuto(m model.Message) {
+	if source, ok := p.source.(model.AutoDownloader); ok {
+		source.CancelAutoDownload(m)
+	}
 }
 
 // progressWriter counts what goes through it into d, and has the page drawn
@@ -187,35 +264,17 @@ func (p *chatPage) openAttachment(m model.Message) {
 // opens it after when open is set, or tells saved, a text with {path}, in
 // the toast; while it downloads, it cancels that instead.
 func (p *chatPage) downloadFile(m model.Message, open bool, saved string) {
-	if p.files == nil {
-		ctx, cancel := context.WithCancel(context.Background())
-		p.files = &attachmentFiles{ctx: ctx, cancel: cancel}
-	}
-	f := p.files
-	f.mu.Lock()
-	if d := f.downloads[m.Key]; d != nil {
-		f.mu.Unlock()
-		d.cancelled.Store(true)
-		d.cancel()
+	f := p.ownFiles()
+	ctx, d, end, ok := f.begin(m, p.invalidate)
+	if !ok {
+		f.cancelDownload(m.Key)
 		return
 	}
-	ctx, cancel := context.WithCancel(f.ctx)
-	d := &fileDownload{message: m, started: time.Now(), total: m.Media.Size, cancel: cancel}
-	if f.downloads == nil {
-		f.downloads = map[model.MessageKey]*fileDownload{}
-	}
-	f.downloads[m.Key] = d
-	f.mu.Unlock()
+	// It comes once, on the way the user chose.
+	p.cancelAuto(m)
 	p.reportMedia(nil)
 	f.wg.Go(func() {
-		defer func() {
-			cancel()
-			f.mu.Lock()
-			delete(f.downloads, m.Key)
-			f.mu.Unlock()
-			f.finished.Add(1)
-			p.invalidate()
-		}()
+		defer end()
 		defer crash.Recover("open attachment", func(e *crash.Panic) { p.reportMedia(e) })
 		if downloader, ok := p.source.(model.Downloader); ok {
 			// As Telegram Desktop does: into the user's downloads, where
@@ -316,9 +375,20 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 	}
 	playing := m.Kind == model.MessageVoice || m.Kind == model.MessageMusic
 	upload, uploading := p.uploading(gtx, m)
+	var done, total int64
+	downloading, auto := false, false
+	if p.files != nil {
+		done, total, downloading = p.files.download(m.Key)
+	}
+	if !uploading && !downloading {
+		done, total, auto = p.autoDownloading(gtx, m)
+	}
 	if r.media.Clicked(gtx) {
 		if uploading {
 			p.cancelUpload(m)
+		} else if auto {
+			p.cancelAuto(m)
+			auto = false
 		} else if playing {
 			p.play(gtx, m, p.reportMedia, l)
 		} else if markdownFile(m) {
@@ -340,11 +410,7 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 	if title == "" {
 		title = l.T("history.file")
 	}
-	var done, total int64
-	downloading := false
-	if p.files != nil {
-		done, total, downloading = p.files.download(m.Key)
-	}
+	downloading = downloading || auto
 	if uploading {
 		// Going up, it draws what going down does.
 		done, total, downloading = upload.Done, upload.Total, true
@@ -355,14 +421,13 @@ func (p *chatPage) fileLayout(gtx layout.Context, r *messageRow, m model.Message
 		details = m.Media.Duration.Round(time.Second).String()
 		icon = iconPlayFile
 	}
-	// progress is below 0 while the size is not known.
-	progress := float32(-1)
-	// Waiting for its turn to go up, it still tells its size.
-	if downloading && (!uploading || total > 0) {
-		details = sendfiles.Size(done)
-		if total > 0 {
-			progress = min(1, float32(done)/float32(total))
-			details += " / " + sendfiles.Size(total)
+	progress := transferShare(done, total)
+	if downloading {
+		// Waiting for its turn to go up, it still tells its size.
+		if text := transferText(done, total); text != "" {
+			details = text
+		} else if !uploading {
+			details = sendfiles.Size(done)
 		}
 	}
 	// As materialgram draws files: a round button in the primary color,

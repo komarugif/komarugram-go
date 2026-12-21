@@ -89,7 +89,8 @@ type downloadsPage struct {
 }
 
 type downloadRow struct {
-	row, mark, chat surface
+	row, chat surface
+	mark      selectionControl
 }
 
 type activeRow struct {
@@ -495,7 +496,7 @@ func (p *downloadsPage) layoutRow(gtx layout.Context, d model.DownloadedFile, no
 		background = sc.SecondaryContainer.Color
 	}
 	style := surfaceStyle{radius: gtx.Dp(12), background: background, content: sc.Surface.OnColor, button: d.Name}
-	markSize, pic, buttons := gtx.Dp(40), gtx.Dp(40), gtx.Dp(48)
+	markSize, pic, buttons := gtx.Dp(selectionButtonSize), gtx.Dp(40), gtx.Dp(48)
 	r.row.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		x := gtx.Dp(4) + markSize + gtx.Dp(6)
 		fg, bg := sc.Primary.OnColor, sc.Primary.Color
@@ -530,14 +531,7 @@ func (p *downloadsPage) layoutRow(gtx layout.Context, d model.DownloadedFile, no
 	// The mark and the buttons over the row, which takes no click of
 	// theirs.
 	offset(gtx, image.Pt(gtx.Dp(4), (size.Y-markSize)/2), func(gtx layout.Context) layout.Dimensions {
-		markStyle := surfaceStyle{radius: markSize / 2, background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("downloads.select")}
-		return r.mark.Layout(gtx, image.Pt(markSize, markSize), markStyle, func(gtx layout.Context) layout.Dimensions {
-			mark := gtx.Dp(22)
-			offset(gtx, image.Pt((markSize-mark)/2, (markSize-mark)/2), func(gtx layout.Context) layout.Dimensions {
-				return selectionMark(gtx, mark, picked)
-			})
-			return layout.Dimensions{Size: image.Pt(markSize, markSize)}
-		})
+		return r.mark.button(gtx, l.T("downloads.select"), picked)
 	})
 	offset(gtx, image.Pt(size.X-buttons-gtx.Dp(4), (size.Y-gtx.Dp(48))/2), func(gtx layout.Context) layout.Dimensions {
 		return navigationButtonColor(gtx, &r.chat, iconViewInChat, l.T("downloads.view_in_chat"), sc.SurfaceVariant.OnColor)

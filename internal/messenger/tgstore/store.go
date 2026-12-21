@@ -38,6 +38,10 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	mediaActivity      model.MediaActivity
+	diskFull           atomic.Bool // see full.go
+	auto               autoDownloads
+	cacheFaults        cacheFaults
 	localInbox         localInbox // guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu
@@ -275,7 +279,7 @@ func (s *Store) loadDialogs(ctx context.Context, api *tg.Client, self int64) (er
 	if mainComplete && archiveComplete && !s.dialogsComplete.Swap(true) {
 		s.changed()
 	}
-	if err := s.persistDialogs(ctx); err != nil {
+	if err := ifRoom(s.persistDialogs(ctx)); err != nil {
 		return err
 	}
 	s.dialogsRead()
@@ -417,7 +421,7 @@ func (s *Store) ingestDialogPage(ctx context.Context, l *list, page interface {
 		}
 	}
 	s.history.mu.Unlock()
-	if err := s.keepChannelPts(ctx, l.self, pts); err != nil {
+	if err := ifRoom(s.keepChannelPts(ctx, l.self, pts)); err != nil {
 		return nil, err
 	}
 	if err := s.liveFromDialogs(ctx, tops, liveEpoch); err != nil {
@@ -935,15 +939,18 @@ func (s *Store) liveFromDialogs(ctx context.Context, tops map[int64]int, liveEpo
 		return nil
 	}
 	for chat, top := range tops {
+		mark := cache.MarkOf(chat)
 		span, ok, _, err := cache.SpanOf(ctx, chat, 0)
 		if err != nil {
 			return err
 		}
 		if ok && span.High >= top {
 			c.mu.Lock()
-			c.startLive(chat, liveEpoch)
+			c.startLive(chat, liveEpoch, mark)
 			c.mu.Unlock()
 		}
 	}
 	return nil
 }
+
+func (s *Store) MediaActivity() *model.MediaActivity { return &s.mediaActivity }

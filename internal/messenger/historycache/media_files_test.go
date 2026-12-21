@@ -185,7 +185,8 @@ func TestMediaFilesBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files.budget = 8 * MediaChunk
+	waitRefs(t, c)
+	c.SetMediaLimit(8 * MediaChunk)
 	inUse, err := c.MediaFile(ctx, "in use", MediaChunk)
 	if err != nil {
 		t.Fatal(err)
@@ -199,8 +200,8 @@ func TestMediaFilesBudget(t *testing.T) {
 		files.mu.Lock()
 		used := files.bytes
 		files.mu.Unlock()
-		if used > files.budget {
-			t.Fatalf("%d bytes over a budget of %d", used, files.budget)
+		if used > 8*MediaChunk {
+			t.Fatalf("%d bytes over a budget of %d", used, 8*MediaChunk)
 		}
 	}
 	if b, _ := c.Media(ctx, "a"); b != nil {
@@ -224,12 +225,12 @@ func TestMediaMoveToFiles(t *testing.T) {
 	dir := t.TempDir()
 	c := openProtected(t, dir, nil)
 	large := randomMedia(2*MediaChunk, 4)
-	if _, err := c.db.Exec(`INSERT INTO media VALUES('old', ?, 1), ('v/range/0', ?, 1), ('thumb', ?, 1)`, large, large[:MediaChunk], large[:100]); err != nil {
+	if _, err := c.db.Exec(`INSERT INTO media(key,data,used) VALUES('old', ?, 1), ('v/range/0', ?, 1), ('thumb', ?, 1)`, large, large[:MediaChunk], large[:100]); err != nil {
 		t.Fatal(err)
 	}
 	// Media enough to leave more than compactFree free once moved.
 	for i := range compactFree/(1<<20) + 8 {
-		if _, err := c.db.Exec(`INSERT INTO media VALUES(?, ?, 1)`, fmt.Sprintf("big/%d", i), randomMedia(1<<20, int64(i))); err != nil {
+		if _, err := c.db.Exec(`INSERT INTO media(key,data,used) VALUES(?, ?, 1)`, fmt.Sprintf("big/%d", i), randomMedia(1<<20, int64(i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -271,8 +272,7 @@ func TestMediaMoveToFiles(t *testing.T) {
 	c.Close()
 }
 
-// Media files kept as they are go when the cache is protected, and those
-// sealed go when it no longer is.
+// Ordinary media can be fetched again after either protection switch.
 func TestMediaFilesFollowProtection(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -285,6 +285,7 @@ func TestMediaFilesFollowProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	waitRefs(t, c)
 	plain := randomMedia(2*MediaChunk, 5)
 	if err := c.SaveMedia(ctx, "m", plain); err != nil {
 		t.Fatal(err)
@@ -408,7 +409,8 @@ func TestReadingMediaSavesNothing(t *testing.T) {
 		t.Fatalf("20 reads saved the index %d times", after-saves)
 	}
 	// A medium evicted is dropped from the index.
-	files.budget = 3 * MediaChunk
+	waitRefs(t, c)
+	c.SetMediaLimit(3 * MediaChunk)
 	if err := c.SaveMedia(ctx, "next", randomMedia(2*MediaChunk, 4)); err != nil {
 		t.Fatal(err)
 	}

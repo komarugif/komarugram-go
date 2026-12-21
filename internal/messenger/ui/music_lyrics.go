@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/lyrics"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/audiotag"
 )
 
@@ -129,7 +130,7 @@ func (p *musicWindow) loadLyrics(m model.Message, state audioState, choice *lyri
 	if l.cancel != nil {
 		l.cancel()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(traffic.WithAccount(context.Background(), m.Key.AccountID), 30*time.Second)
 	ch := make(chan lyrics.Result, 1)
 	l.cancel, l.reply = cancel, ch
 	l.key, l.mediaID = m.Key, m.Media.ID

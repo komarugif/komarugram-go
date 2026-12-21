@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
 	"komarugram/pkg/mp4"
 
 	"gio-mw/token"
@@ -111,6 +112,28 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		mediaClick = &r.sticker.click
 	}
 	clicked := mediaClick.Clicked(gtx)
+	// A video or a GIF on its way into the user's downloads draws the ring
+	// of it, which takes its own clicks: the rest of the tile plays it
+	// meanwhile, and stays hovered under the ring.
+	// One on its way into the cache on its own does the same.
+	down, downTotal, downloading := p.downloading(m)
+	auto := false
+	if !downloading && (m.Kind == model.MessageVideo || m.Kind == model.MessageGIF) {
+		down, downTotal, auto = p.autoDownloading(gtx, m)
+		downloading = auto
+	}
+	if downloading && r.cancel.Clicked(gtx) {
+		if auto {
+			p.cancelAuto(m)
+		} else {
+			p.files.cancelDownload(m.Key)
+		}
+		downloading = false
+	}
+	if !downloading && r.cancel.click.Hovered() {
+		r.cancel = surface{}
+	}
+	hovered := r.media.Hovered() || r.cancel.click.Hovered()
 	revealed := r.mediaRevealed
 	if p.snapshotting {
 		revealed = p.snapshotRevealSpoilers
@@ -176,13 +199,17 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		}
 	}
 	if !useLocal && target.Media != nil {
+		// Nobody asked for a photo or a GIF that comes to the screen: the
+		// settings say whether it downloads. The poster of a video and a
+		// sticker are not theirs to say.
+		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker)
 		// An inline GIF may fetch frames for playback. Keep the local still
 		// visible while those frames start arriving.
 		if spoiler {
 			status = p.media.StatusFit(target, false, size, crop)
 		} else {
 			autoplay := mediaAutoplays(gtx, m, animate)
-			play := tileAnimates(gtx, m, animate, r.media.Hovered() || r.sticker.click.Hovered())
+			play := tileAnimates(gtx, m, animate, hovered || r.sticker.click.Hovered())
 			hover := mediaHover(gtx, r, autoplay, play && !autoplay)
 			// As Telegram Desktop plays stickers in messages: up to 60
 			// pictures a second.
@@ -193,12 +220,22 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			}
 			status = p.media.StatusHover(target, size, crop, hover)
 		}
+		p.media.SetAutomatic(false)
 		if inline && local != nil {
 			status.Preview = local
 		}
 	}
+	if !spoiler && !video && m.Kind != model.MessageSticker {
+		// The tile draws a mark to load it. A video's opens the video, a
+		// spoiler covers it, and a sticker is worth no click.
+		p.media.OfferLoad(target)
+	}
 	frame, preview, err := status.Frame, status.Preview, status.Err
 	loading, cancelled := status.Loading, status.Cancelled
+	// A GIF tells how it comes over the still it shows, once it is one to
+	// wait for.
+	fetching := inline && status.Fetching && status.Total >= transferTold
+	loading = loading || fetching
 	// progress is below 0 while the size is not known.
 	progress := float32(-1)
 	if status.Total > 0 {
@@ -208,7 +245,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	// whatever reads its picture meanwhile; a click cancels it.
 	upload, uploading := p.uploading(gtx, m)
 	if uploading {
-		err, loading, cancelled, progress = nil, true, false, uploadProgress(upload)
+		err, loading, cancelled, progress = nil, true, false, transferShare(upload.Done, upload.Total)
 		if clicked {
 			p.cancelUpload(m)
 			clicked = false
@@ -222,7 +259,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	r.mediaTold = err
 	if clicked {
-		if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
+		if cancelled && !video && !spoiler {
+			// The mark on the tile loads it here, a photo too: opened in
+			// the viewer, it would stay empty in the history.
+			p.media.Retry(target)
+		} else if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
 			// The stories of the history go through the viewer apart.
 			p.openStory(m)
 		} else if video {
@@ -335,7 +376,8 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
 			}()
 		}
-		if uploading || !spoiler && (video || loading && (!inline || local == nil) || cancelled || err != nil) {
+		marked := uploading || !downloading && !spoiler && (video || fetching || loading && (!inline || local == nil) || cancelled || err != nil)
+		if marked {
 			diameter := min(gtx.Dp(48), min(size.X, size.Y))
 			origin := image.Pt((size.X-diameter)/2, (size.Y-diameter)/2)
 			offset(gtx, origin, func(gtx layout.Context) layout.Dimensions {
@@ -368,13 +410,25 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// How far a file on its way went, under its ring, once its size is
 		// known; bottom is where that plate ends.
 		bottom := 0
-		if text := uploadPlateText(upload); uploading && text != "" {
+		way := transferText(upload.Done, upload.Total)
+		switch {
+		case uploading:
+		case downloading:
+			way = transferText(down, downTotal)
+		case !marked || video:
+		case cancelled && target.Media != nil && target.Media.Size > 0:
+			// What a click on the mark downloads.
+			way = sendfiles.Size(target.Media.Size)
+		case loading && status.Total >= transferTold:
+			way = transferText(status.Downloaded, status.Total)
+		}
+		if way != "" {
 			macro := op.Record(gtx.Ops)
 			pgtx := gtx
 			pgtx.Constraints = layout.Constraints{Max: size}
-			dims := mediaPlate(pgtx, text)
+			dims := mediaPlate(pgtx, way)
 			call := macro.Stop()
-			at := uploadPlateAt(size, dims.Size, min(gtx.Dp(48), min(size.X, size.Y)), gtx.Dp(4))
+			at := transferPlateAt(size, dims.Size, min(gtx.Dp(48), min(size.X, size.Y)), gtx.Dp(4))
 			offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
 				call.Add(gtx.Ops)
 				return dims
@@ -387,20 +441,21 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		}
 		lift := 0
 		if inline && !spoiler && !loading && !cancelled && err == nil {
-			paused := p.media.GIFPaused(m)
+			// The ring of its download is where its mark to play goes.
+			paused := p.media.GIFPaused(m) && !downloading
 			position := p.media.GIFPosition(m)
 			if p.rowTile != nil {
 				position = p.rowTile.position
 			}
-			lift = r.gif.layout(gtx, size, paused, r.media.Hovered(), position, m.Media.Duration, reserve)
+			lift = r.gif.layout(gtx, size, paused, hovered, position, m.Media.Duration, reserve)
 		}
 		if t.drawn {
 			// It fades out while the pointer is over the tile, for the
 			// picture to be seen whole, as a video's plate does; on a GIF
 			// that plays here it fades in, as the GIF's time does.
-			target := boolFloat(!r.media.Hovered())
+			target := boolFloat(!hovered)
 			if inline && !spoiler {
-				target = boolFloat(r.media.Hovered() || r.gif.seeking)
+				target = boolFloat(hovered || r.gif.seeking)
 			}
 			r.timeFade.Duration = token.DurationShort2
 			if shown := r.timeFade.AnimateFor(gtx, wdk.AnimationMessage, target); shown > 0 {
@@ -418,7 +473,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		shown := float32(0)
 		if video {
 			shown = 1
-			if r.media.Hovered() {
+			if hovered {
 				shown = 0
 			}
 			r.plate.Duration = token.DurationShort2
@@ -471,7 +526,26 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	if observe {
 		trackViewerRelease(gtx, &r.viewerRelease, dims.Size)
 	}
+	if downloading && !uploading {
+		p.downloadMark(gtx, r, size, transferShare(down, downTotal), l, animate)
+	}
 	return dims
+}
+
+// downloadMark draws, over a tile of size, the ring of its file's download,
+// progress of it there, as a button that cancels it. It lies over the tile,
+// not in it: the tile would take its clicks.
+func (p *chatPage) downloadMark(gtx layout.Context, r *messageRow, size image.Point, progress float32, l localization.Catalog, animate bool) {
+	diameter := min(gtx.Dp(48), min(size.X, size.Y))
+	circle := image.Pt(diameter, diameter)
+	// White on a dark circle in either theme, as the tile's other marks.
+	white := token.NewMatColorFromHexRGB(0xffffff)
+	style := surfaceStyle{radius: diameter / 2, background: token.NewMatColorFromHexRGB(0).SetOpacity(token.OpacityLevel(145. / 255)), content: white, button: l.T("menu.cancel_download")}
+	offset(gtx, size.Sub(circle).Div(2), func(gtx layout.Context) layout.Dimensions {
+		return r.cancel.Layout(gtx, circle, style, func(gtx layout.Context) layout.Dimensions {
+			return r.ring.layout(gtx, diameter, true, progress, iconClear, white, animate)
+		})
+	})
 }
 
 // videoPlateText is what the plate of m, a video or a GIF played as one,
@@ -486,6 +560,10 @@ func videoPlateText(m model.Message, gif, timeOnly bool, l localization.Catalog)
 	}
 	return text
 }
+
+// transferTold is the least a photo or a GIF on its way into the cache tells
+// the size of: the plate of a smaller one would be gone as soon as seen.
+const transferTold = 1 << 20
 
 // mediaPlateGap is the least space between two plates side by side at the
 // bottom of a tile.

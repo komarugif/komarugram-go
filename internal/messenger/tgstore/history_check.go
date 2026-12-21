@@ -222,6 +222,7 @@ func (s *Store) check(r rangeCheck) {
 			return
 		}
 	}
+	mark := cache.MarkOf(r.chat)
 	cached, err := cache.Range(ctx, r.chat, r.low, r.high, checkLimit)
 	if err != nil {
 		historylog.Printf("check chat=%d %d..%d: cache: %v", r.chat, r.low, r.high, err)
@@ -246,7 +247,7 @@ func (s *Store) check(r rangeCheck) {
 	if !ok {
 		historylog.Printf("check chat=%d %d..%d: not modified", r.chat, r.low, r.high)
 		if r.chained {
-			_ = s.verify(ctx, cache, r.chat, r.low, r.high, r.chain)
+			_ = s.verify(ctx, cache, mark, r.chat, r.low, r.high, r.chain)
 		}
 		return
 	}
@@ -264,7 +265,7 @@ func (s *Store) check(r rangeCheck) {
 		return
 	}
 	if r.chained {
-		_ = s.verify(ctx, cache, r.chat, r.low, r.high, r.chain)
+		_ = s.verify(ctx, cache, mark, r.chat, r.low, r.high, r.chain)
 	}
 	s.mergeChecked(r.chat, msgs, start)
 }

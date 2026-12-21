@@ -33,6 +33,7 @@ import (
 	"github.com/srwiley/oksvg"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/traffic"
 )
 
 const (
@@ -306,7 +307,7 @@ func (s *Store) getBytes(address string) (body []byte, contentType string) {
 	if err != nil {
 		return nil, ""
 	}
-	resp, err := s.client.Do(req)
+	resp, err := traffic.Do(s.client, req, traffic.Resources)
 	if err != nil {
 		return nil, ""
 	}

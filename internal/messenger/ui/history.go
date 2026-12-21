@@ -142,6 +142,9 @@ type messageRow struct {
 	// how much the plate over its video shows, which hovering hides.
 	ring  downloadRing
 	plate wdk.FloatTween
+	// cancel is the ring of a video or a GIF on its way into the user's
+	// downloads: a click on it cancels that, one beside it plays the tile.
+	cancel surface
 	// avatar is the sender's avatar the row draws for its group of
 	// messages, which opens the chat with them.
 	avatar widget.Clickable

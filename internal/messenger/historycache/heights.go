@@ -73,7 +73,7 @@ func (c *Cache) envID(ctx context.Context, tx *sql.Tx, env model.RenderEnvironme
 // their bounds, the history of v.ChatID viewed at v. c.mu is held.
 func (c *Cache) saveHeights(ctx context.Context, tx *sql.Tx, v model.Viewport, ls []model.MessageLayout) error {
 	now := time.Now()
-	if _, e := tx.ExecContext(ctx, `INSERT INTO row_chats VALUES(?,?,?) ON CONFLICT(chat) DO UPDATE SET used=excluded.used, anchor=excluded.anchor`, v.ChatID, now.UnixNano(), v.AnchorMessageID); e != nil {
+	if _, e := tx.ExecContext(ctx, `INSERT INTO row_chats(chat,used,anchor) VALUES(?,?,?) ON CONFLICT(chat) DO UPDATE SET used=excluded.used, anchor=excluded.anchor`, v.ChatID, now.UnixNano(), v.AnchorMessageID); e != nil {
 		return e
 	}
 	used := map[int64]bool{}
@@ -84,7 +84,7 @@ func (c *Cache) saveHeights(ctx context.Context, tx *sql.Tx, v model.Viewport, l
 			return e
 		}
 		// Replaced, not updated, so that the rowid tells when it was written.
-		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_heights VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.HeightPx); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_heights(chat,env,id,revision,height) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.HeightPx); e != nil {
 			return e
 		}
 		used[env] = true
@@ -97,7 +97,7 @@ func (c *Cache) saveHeights(ctx context.Context, tx *sql.Tx, v model.Viewport, l
 		if env, e = c.envID(ctx, tx, unwidth); e != nil {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_profiles VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.Profile); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_profiles(chat,env,id,revision,data) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.Profile); e != nil {
 			return e
 		}
 		used[env] = true

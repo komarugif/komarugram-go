@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/model"
 	"komarugram/pkg/sealedfile"
 )
 
@@ -32,9 +33,9 @@ const (
 	// MediaChunk is the size of a chunk of a media file: a part of a
 	// Telegram download.
 	MediaChunk = sealedfile.ChunkSize
-	// filesBudget bounds the media files; with mediaBudget, the small
-	// media in the database, an account's cache takes 512 MiB.
-	filesBudget = 448 << 20
+	// evictStep is the most an eviction frees beyond what the media are
+	// over their maximum: an eighth of a small one.
+	evictStep = 128 << 20
 	// flushEvery chunks written, the index of the files is saved.
 	flushEvery = 32
 	// segmentChunks chunks make a segment, a file of its own: a medium
@@ -54,12 +55,14 @@ var (
 // mediaFiles keeps the large media of an account in dir, their index in
 // the table media_files of the cache.
 type mediaFiles struct {
-	c       *Cache
-	dir     string
-	key     []byte
-	alg     sealedfile.Algorithm
-	nameKey []byte
-	budget  int64
+	// A protection switch drains in-flight operations before saving the
+	// final chunk map. Normal file operations can proceed in parallel.
+	operations sync.RWMutex
+	c          *Cache
+	dir        string
+	key        []byte
+	alg        sealedfile.Algorithm
+	nameKey    []byte
 
 	// mu guards what follows; no file is read or written with it held,
 	// and the cache's mutex is never taken with it held.
@@ -74,12 +77,16 @@ type mediaFiles struct {
 	// saved, for it to drop them; saves counts the times it was saved.
 	removed bool
 	saves   int
+	// slack is what stayed over the budget at the last eviction, of media
+	// it could not evict.
+	slack int64
 }
 
 // mediaEntry is a medium kept in files, a segment each: which of its chunks
 // are there, and who uses it now.
 type mediaEntry struct {
 	id, name string
+	kind     model.MediaKind
 	size     int64
 	chunks   []byte
 	present  int64
@@ -143,25 +150,18 @@ func (c *Cache) files() (*mediaFiles, error) {
 	if dir == "" {
 		dir = c.path + ".media"
 	}
-	f := &mediaFiles{c: c, dir: dir, budget: filesBudget, entries: map[string]*mediaEntry{}}
+	f := &mediaFiles{c: c, dir: dir, entries: map[string]*mediaEntry{}}
 	c.mu.Lock()
 	closed, encrypted := c.closed, c.encrypted
+	if !closed {
+		_ = c.countSmallLocked(context.Background())
+	}
 	c.mu.Unlock()
 	if closed {
 		return nil, errClosed
 	}
-	if encrypted {
-		key, err := c.protection.DeriveKey("media/" + c.account)
-		if err != nil {
-			return nil, err
-		}
-		f.key, f.alg = key, sealedfile.Fastest()
-		f.nameKey, err = c.protection.DeriveKey("media-names/" + c.account)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		f.alg, f.nameKey = sealedfile.Plain, []byte("komarugram media names")
+	if err := f.setKeys(encrypted); err != nil {
+		return nil, err
 	}
 	if err := f.load(); err != nil {
 		return nil, err
@@ -174,6 +174,23 @@ func (c *Cache) files() (*mediaFiles, error) {
 	return f, nil
 }
 
+func (f *mediaFiles) setKeys(encrypted bool) error {
+	if encrypted {
+		key, err := f.c.protection.DeriveKey("media/" + f.c.account)
+		if err != nil {
+			return err
+		}
+		f.key, f.alg = key, sealedfile.Fastest()
+		f.nameKey, err = f.c.protection.DeriveKey("media-names/" + f.c.account)
+		if err != nil {
+			return err
+		}
+	} else {
+		f.alg, f.nameKey = sealedfile.Plain, []byte("komarugram media names")
+	}
+	return nil
+}
+
 // moveLargeMedia moves the large media the table kept before media files,
 // a few at a time, to files, and drops the parts of videos it kept: a video
 // streams into a file now. Nothing waits on it: a panic in it, as SQLite's
@@ -183,8 +200,8 @@ func (c *Cache) moveLargeMedia() {
 	c.locked(func() {
 		var parts int64
 		if err := c.db.QueryRow(`SELECT coalesce(sum(length(data)),0) FROM media WHERE key GLOB '*/range/*'`).Scan(&parts); err == nil && parts > 0 {
-			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil && c.mediaBytes >= 0 {
-				c.mediaBytes -= parts
+			if _, err := c.db.Exec(`DELETE FROM media WHERE key GLOB '*/range/*'`); err == nil {
+				c.mediaBytes = -1
 			}
 		}
 	})
@@ -194,11 +211,13 @@ func (c *Cache) moveLargeMedia() {
 			return
 		default:
 		}
+		epoch := c.epoch.Load()
 		var key string
 		var data []byte
+		var kind model.MediaKind
 		var err error
 		if !c.locked(func() {
-			err = c.db.QueryRow(`SELECT key, data FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data)
+			err = c.db.QueryRow(`SELECT key, data,kind FROM media WHERE length(data) > ? LIMIT 1`, smallMedia).Scan(&key, &data, &kind)
 		}) {
 			return
 		}
@@ -209,12 +228,20 @@ func (c *Cache) moveLargeMedia() {
 		if err != nil {
 			return
 		}
-		if err := c.saveFileMedia(key, data); err != nil {
+		c.mediaGate.RLock()
+		if epoch != c.epoch.Load() {
+			c.mediaGate.RUnlock()
+			continue
+		}
+		err = c.saveFileMedia(key, data, kind)
+		c.mediaGate.RUnlock()
+		if err != nil {
 			return
 		}
 		c.locked(func() {
 			if _, err = c.db.Exec(`DELETE FROM media WHERE key=?`, key); err == nil && c.mediaBytes >= 0 {
 				c.mediaBytes -= int64(len(data))
+				c.smallBytes.Store(c.mediaBytes)
 			}
 		})
 		if err != nil {
@@ -243,14 +270,14 @@ func (f *mediaFiles) load() error {
 	}
 	c := f.c
 	c.mu.Lock()
-	rows, err := c.db.Query(`SELECT name, id, size, chunks, used FROM media_files`)
+	rows, err := c.db.Query(`SELECT name, id, size, chunks, used, kind FROM media_files`)
 	if err != nil {
 		c.mu.Unlock()
 		return err
 	}
 	for rows.Next() {
 		e := &mediaEntry{}
-		if err = rows.Scan(&e.name, &e.id, &e.size, &e.chunks, &e.used); err != nil {
+		if err = rows.Scan(&e.name, &e.id, &e.size, &e.chunks, &e.used, &e.kind); err != nil {
 			break
 		}
 		if e.size <= 0 || len(e.chunks) != (e.count()+7)/8 || e.name != f.nameOf(e.id) {
@@ -390,6 +417,11 @@ func (f *mediaFiles) forgetLocked(e *mediaEntry, i int) {
 // release; a size other than its own starts the file over. A size of 0
 // only finds an entry that is there.
 func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
+	return f.acquireKind(id, size, model.KindOfKey(id))
+}
+func (f *mediaFiles) acquireKind(id string, size int64, kind model.MediaKind) (*mediaEntry, error) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
@@ -408,6 +440,9 @@ func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
 		e.chunks = make([]byte, (e.count()+7)/8)
 		f.entries[id] = e
 	}
+	if e.kind == model.MediaUnknown && kind != model.MediaUnknown {
+		e.kind, e.dirty = kind, true
+	}
 	e.refs++
 	if now := time.Now().UnixNano(); now-e.used > int64(time.Minute) {
 		e.used, e.dirty = now, true
@@ -418,6 +453,8 @@ func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
 // release lets e be evicted again; the last to let go closes its files and
 // saves its entry.
 func (f *mediaFiles) release(e *mediaEntry) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	e.refs--
 	last := e.refs == 0
@@ -426,12 +463,14 @@ func (f *mediaFiles) release(e *mediaEntry) {
 	}
 	f.mu.Unlock()
 	if last {
-		f.flush()
+		f.flush(false)
 	}
 }
 
 // read opens chunk i of e into buf.
 func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
@@ -462,8 +501,18 @@ func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
 	return b, err
 }
 
-// write seals data, chunk i of e, into its file.
+// write seals data, chunk i of e, into its file: ErrFull, where the disk has
+// no room for media.
 func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
+	if !f.c.mediaRoom(int64(len(data))) {
+		return ErrFull
+	}
+	return f.c.roomy(func() error { return f.writeOnce(e, i, data) })
+}
+
+func (f *mediaFiles) writeOnce(e *mediaEntry, i int, data []byte) error {
+	f.operations.RLock()
+	defer f.operations.RUnlock()
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
@@ -490,28 +539,43 @@ func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
 	evicted := f.evictLocked()
 	f.mu.Unlock()
 	if flush || len(evicted) > 0 {
-		f.flush()
+		f.flush(false)
 	}
 	return nil
 }
 
 // evictLocked removes the files used longest ago, of those no one uses now,
-// until an eighth of the budget is free, when it is over. It runs with mu
-// held.
+// until some of their budget is free, when they are over it: what the media in
+// the table leave of the maximum. It runs with mu held.
 func (f *mediaFiles) evictLocked() []string {
-	if f.bytes <= f.budget {
+	if f.c.filesSlackReset.Swap(false) {
+		f.slack = 0
+	}
+	budget := f.c.mediaLimit.Load()
+	if budget < 0 {
 		return nil
 	}
+	budget = max(0, budget-f.c.smallBytes.Load())
+	if f.bytes <= budget+f.slack {
+		return nil
+	}
+	keep := budget - min(budget/8, evictStep)
+	// Protected media stay, those of chats kept for ever too, and so does
+	// everything while it is not known which are: the budget is soft for
+	// them. What stays over it is the slack, so that the next eviction
+	// waits for as much more rather than sort the entries again at every
+	// chunk.
+	defer func() { f.slack = max(0, f.bytes-keep) }()
 	var idle []*mediaEntry
 	for _, e := range f.entries {
-		if e.refs == 0 {
+		if e.refs == 0 && !f.c.refs.stays(e.id) {
 			idle = append(idle, e)
 		}
 	}
 	sort.Slice(idle, func(i, j int) bool { return idle[i].used < idle[j].used })
 	var names []string
 	for _, e := range idle {
-		if f.bytes <= f.budget-f.budget/8 {
+		if f.bytes <= keep {
 			break
 		}
 		names = append(names, e.name)
@@ -536,28 +600,29 @@ func (f *mediaFiles) removeLocked(e *mediaEntry) {
 // it saves nothing: the last reader of a medium flushes, and a transaction
 // of the encrypted database for each read of a list of GIFs took as long as
 // reading them.
-func (f *mediaFiles) flush() {
+func (f *mediaFiles) flush(all bool) (err error) {
 	type record struct {
 		name, id   string
 		size, used int64
 		chunks     []byte
+		kind       model.MediaKind
 	}
 	f.mu.Lock()
 	if f.closed {
 		f.mu.Unlock()
-		return
+		return nil
 	}
 	var records []record
 	for _, e := range f.entries {
-		if e.dirty {
-			records = append(records, record{e.name, e.id, e.size, e.used, append([]byte(nil), e.chunks...)})
+		if all || e.dirty {
+			records = append(records, record{e.name, e.id, e.size, e.used, append([]byte(nil), e.chunks...), e.kind})
 			e.dirty = false
 		}
 	}
-	removed := f.removed
+	removed := all || f.removed
 	if len(records) == 0 && !removed {
 		f.mu.Unlock()
-		return
+		return nil
 	}
 	var names string
 	if removed {
@@ -567,57 +632,61 @@ func (f *mediaFiles) flush() {
 	f.written = 0
 	f.saves++
 	f.mu.Unlock()
+	defer func() {
+		if err == nil {
+			return
+		}
+		// Not saved, on a full disk: the next save has it.
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.removed = f.removed || removed
+		for _, r := range records {
+			if e := f.entries[r.id]; e != nil {
+				e.dirty = true
+			}
+		}
+	}()
 	c := f.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return
+		return nil
+	}
+	if c.disk.simulated.Load() {
+		return ErrFull
 	}
 	tx, err := c.db.Begin()
 	if err != nil {
-		return
+		return err
 	}
 	defer tx.Rollback()
 	for _, r := range records {
-		if _, err = tx.Exec(`INSERT OR REPLACE INTO media_files VALUES(?,?,?,?,?)`, r.name, r.id, r.size, r.chunks, r.used); err != nil {
-			return
+		if _, err = tx.Exec(`INSERT INTO media_files(name,id,size,chunks,used,object,kind) VALUES(?,?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET id=excluded.id,size=excluded.size,chunks=excluded.chunks,used=excluded.used,object=excluded.object,kind=CASE WHEN media_files.kind=0 THEN excluded.kind ELSE media_files.kind END`, r.name, r.id, r.size, r.chunks, r.used, model.MediaObject(r.id), r.kind); err != nil {
+			return err
 		}
 	}
 	if removed {
 		if _, err = tx.Exec(`DELETE FROM media_files WHERE name NOT IN (SELECT value FROM json_each(?))`, names); err != nil {
-			return
+			return err
 		}
 	}
-	_ = tx.Commit()
+	return tx.Commit()
 }
 
 // close saves the index and closes the files; nothing reads or writes them
 // after.
 func (f *mediaFiles) close() {
-	f.flush()
+	f.flush(false)
+	f.closeSegments()
+}
+
+func (f *mediaFiles) closeSegments() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
 	for _, e := range f.entries {
 		e.closeFiles()
 	}
-}
-
-// drop removes every media file and its entry: their key, or their being
-// sealed at all, no longer holds. It runs with the cache's mutex held.
-func (f *mediaFiles) drop() error {
-	f.mu.Lock()
-	f.closed = true
-	for _, e := range f.entries {
-		e.closeFiles()
-	}
-	f.entries = nil
-	f.mu.Unlock()
-	if err := os.RemoveAll(f.dir); err != nil {
-		return err
-	}
-	_, err := f.c.db.Exec(`DELETE FROM media_files`)
-	return err
 }
 
 // MediaFile is a medium kept as a file, read and written by chunk, in any
@@ -631,6 +700,9 @@ type MediaFile struct {
 // MediaFile opens the file of medium id, of size bytes, made if there is
 // none; its chunks are written as they come.
 func (c *Cache) MediaFile(ctx context.Context, id string, size int64) (*MediaFile, error) {
+	return c.MediaFileKind(ctx, id, size, model.KindOfKey(id))
+}
+func (c *Cache) MediaFileKind(ctx context.Context, id string, size int64, kind model.MediaKind) (*MediaFile, error) {
 	if size <= 0 {
 		return nil, fmt.Errorf("historycache: media of %d bytes", size)
 	}
@@ -638,7 +710,7 @@ func (c *Cache) MediaFile(ctx context.Context, id string, size int64) (*MediaFil
 	if err != nil {
 		return nil, err
 	}
-	e, err := files.acquire(id, size)
+	e, err := files.acquireKind(id, size, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -718,12 +790,12 @@ func (c *Cache) fileMedia(id string) ([]byte, error) {
 }
 
 // saveFileMedia keeps b, medium id whole, as a file.
-func (c *Cache) saveFileMedia(id string, b []byte) error {
+func (c *Cache) saveFileMedia(id string, b []byte, kind model.MediaKind) error {
 	files, err := c.files()
 	if err != nil {
 		return err
 	}
-	e, err := files.acquire(id, int64(len(b)))
+	e, err := files.acquireKind(id, int64(len(b)), kind)
 	if err != nil {
 		return err
 	}
@@ -736,3 +808,27 @@ func (c *Cache) saveFileMedia(id string, b []byte) error {
 	}
 	return nil
 }
+
+// MediaWhole reports whether medium id is in the cache whole. It is no use of
+// it, as opening it is: what is only looked at ages on.
+func (c *Cache) MediaWhole(ctx context.Context, id string) (bool, error) {
+	c.mu.Lock()
+	var one int
+	err := c.db.QueryRowContext(ctx, `SELECT 1 FROM media WHERE key=?`, id).Scan(&one)
+	c.mu.Unlock()
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err == nil, err
+	}
+	f, err := c.files()
+	if err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e := f.entries[id]
+	return e != nil && e.complete(), nil
+}
+
+// MediaLimit is the maximum set with SetMediaLimit, model.NoMediaLimit for
+// none.
+func (c *Cache) MediaLimit() int64 { return c.mediaLimit.Load() }

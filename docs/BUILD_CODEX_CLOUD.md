@@ -96,8 +96,12 @@ go vet -mod=readonly -p 4 gioui.org/app
 mkdir -p /workspace/.komarugram-dev/mesa-cache
 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
   MESA_SHADER_CACHE_DIR=/workspace/.komarugram-dev/mesa-cache \
-  go test -mod=readonly -p 4 -count=1 -short ./internal/... ./cmd/... ./pkg/... ./assets
+  go test -json -mod=readonly -p 4 -count=1 -short ./internal/... ./cmd/... ./pkg/... ./assets |
+  go run -mod=readonly ./cmd/test-failures
 ```
+
+`cmd/test-failures` prints each failed test with all it printed, and
+keeps the whole run in a file it names (AGENTS.md, "Tests").
 
 ### Full test run
 
@@ -169,8 +173,8 @@ mkdir -p "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 export EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1
 unset KOMARUGRAM_FONT_EMOJI
-xvfb-run -a -s '-screen 0 1280x900x24' \
-  go test -mod=readonly -p 2 -count=1 -timeout=20m ./...
+GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
+  go run ./cmd/test-full -timeout=20m ./...
 GOFLAGS='-mod=readonly -p=2' xvfb-run -a -s '-screen 0 1280x900x24' \
   go run ./cmd/render-all /workspace/komarugram-renders
 ```

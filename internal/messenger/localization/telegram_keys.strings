@@ -37,6 +37,17 @@
 "audio.volume" = "lng_ringtones_box_volume";
 "audio.yesterday" = "lng_player_message_yesterday";
 
+"autoload.channels" = "lng_media_auto_in_channels";
+"autoload.files" = "lng_media_file_title";
+"autoload.gifs" = "lng_media_animation_title";
+"autoload.groups" = "lng_media_auto_in_groups";
+"autoload.limit" = "lng_media_size_limit";
+"autoload.photos" = "lng_media_photo_title";
+"autoload.private" = "lng_media_auto_in_private";
+"autoload.title" = "lng_media_auto_settings";
+"autoload.up_to" = "lng_media_size_up_to";
+"autoload.videos" = "lng_media_video_title";
+
 "bot.hide_keyboard" = "lng_bot_keyboard_hide";
 "bot.show_keyboard" = "lng_bot_keyboard_show";
 "bot.start" = "lng_bot_start";
@@ -470,6 +481,7 @@
 "membership.sure_channel" = "lng_sure_leave_channel";
 "membership.sure_group" = "lng_sure_leave_group";
 
+"menu.cancel_download" = "lng_context_cancel_download";
 "menu.clear_selection" = "lng_context_clear_selection";
 "menu.copy_message_link" = "lng_context_copy_message_link";
 "menu.copy_post_link" = "lng_context_copy_post_link";
@@ -944,3 +956,15 @@
 "news.translate_failed" = "lng_news_translate_offer_error";
 "news.translate_posts" = "lng_news_settings_translate";
 "news.translate_to" = "lng_news_settings_translate_to";
+
+"usage.photos" = "lng_media_type_photos";
+"usage.videos" = "lng_media_type_videos";
+"usage.gifs" = "lng_local_storage_animation_title";
+"usage.files" = "lng_media_type_files";
+"usage.music" = "lng_all_music";
+"usage.stickers" = "lng_local_storage_sticker_title";
+"usage.stories" = "lng_media_type_stories";
+"usage.free" = "lng_local_storage_device_free";
+"usage.total" = "lng_local_storage_device_total";
+"cleanup.title" = "lng_logout_clear_cache";
+"usage.media" = "lng_media_type_media";

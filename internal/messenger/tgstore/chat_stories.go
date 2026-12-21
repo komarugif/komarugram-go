@@ -183,7 +183,7 @@ func (s *Store) keepRefs(ctx context.Context, refs map[string]fileLocation) erro
 	for id, r := range refs {
 		fresh["ref/"+id] = r
 	}
-	return cache.PutAll(ctx, fresh)
+	return ifRoom(cache.PutAll(ctx, fresh))
 }
 
 // Story implements model.StorySource: from the stories over the list when

@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/traffic"
 )
 
 // Where the lists are. AyuGram's is asked first, and exteraGram's when it
@@ -259,7 +260,7 @@ func (r *Registry) get(ctx context.Context, address string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := r.client.Do(req)
+	resp, err := traffic.Do(r.client, req, traffic.Resources)
 	if err != nil {
 		return nil, err
 	}

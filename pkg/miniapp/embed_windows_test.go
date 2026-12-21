@@ -258,7 +258,13 @@ func writeEmbedPage(t *testing.T, red, green, blue byte) string {
 // for it to come up, places it and shows it: the panel's own doing, once.
 func openEmbeddedPage(t *testing.T, url string, parent uintptr, red, green, blue byte) (*Embed, uintptr) {
 	t.Helper()
-	embed, err := OpenEmbedded(t.Context(), url, parent, image.Rectangle{}, func(EmbedState) {})
+	// The webview's processes may hold its files a moment after it closes.
+	root, err := os.MkdirTemp("", "komarugram-sites-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	embed, err := OpenEmbedded(t.Context(), root, url, parent, image.Rectangle{}, func(EmbedState) {})
 	if err != nil {
 		t.Fatalf("open the site beside the feed: %v", err)
 	}

@@ -81,6 +81,7 @@ type siteTestBMI struct {
 // is told of: the panel of the news feed's site in miniature.
 type siteTestContent struct {
 	url    string
+	root   string
 	window *Window
 
 	mu      sync.Mutex
@@ -156,7 +157,7 @@ func (c *siteTestContent) SetNativeView(view uintptr, caption int) {
 		return
 	}
 	c.opened = true
-	embed, err := miniapp.OpenEmbedded(tContext{}, c.url, view, image.Rectangle{}, func(miniapp.EmbedState) {})
+	embed, err := miniapp.OpenEmbedded(tContext{}, c.root, c.url, view, image.Rectangle{}, func(miniapp.EmbedState) {})
 	if err != nil {
 		c.err = err
 		return
@@ -309,7 +310,14 @@ func openSiteTestWindow(t *testing.T, url string) (*siteTestContent, *Host, func
 	t.Helper()
 	procSiteSetProcessDPIAware.Call()
 
-	content := &siteTestContent{url: url, placedCh: make(chan struct{})}
+	// The webview's processes may hold its files a moment after it closes:
+	// what cannot go then is left to the system's temporary directory.
+	root, err := os.MkdirTemp("", "komarugram-sites-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(root) })
+	content := &siteTestContent{url: url, root: root, placedCh: make(chan struct{})}
 	host := new(Host)
 	closed := make(chan struct{})
 	host.Open(Spec{

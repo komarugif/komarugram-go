@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"komarugram/internal/traffic"
 )
 
 const UserAgent = "komarugram-go/0.1 (https://github.com/komarugif/komarugram-go; komarugif@gmail.com)"
@@ -67,7 +69,7 @@ func (c *Client) get(ctx context.Context, path string, limit int64) ([]byte, err
 		return nil, err
 	}
 	req.Header.Set("User-Agent", UserAgent)
-	res, err := c.http.Do(req)
+	res, err := traffic.Do(c.http, req, traffic.Resources)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

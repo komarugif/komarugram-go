@@ -107,6 +107,10 @@ const (
 	// Shared keeps one profile for every Mini App of an account, which is what
 	// an official client does.
 	Shared
+	// Sites keeps the sites shown inside the client's window (OpenEmbedded),
+	// one profile for each engine, every account's. It is no choice for a
+	// Mini App.
+	Sites
 )
 
 // Profile says where a Mini App's browsing data lives.
@@ -171,6 +175,8 @@ func (p Profile) resolve(tmp string) (dir string, ephemeral bool, err error) {
 		dir = filepath.Join(root, "apps", profileKey(p.Account), profileKey(p.App))
 	case Shared:
 		dir = filepath.Join(root, "shared", profileKey(p.Account))
+	case Sites:
+		dir = filepath.Join(root, "sites", profileKey(p.App))
 	default:
 		return "", false, fmt.Errorf("unknown storage mode %d", p.Storage)
 	}
@@ -206,12 +212,13 @@ func profileKey(id string) string {
 // Bridge is one running Mini App: a browser process, a connection to it and
 // the two halves of the Telegram transport.
 type Bridge struct {
-	browser   *exec.Cmd
-	profile   string
-	ephemeral bool
-	exited    chan struct{}
-	proto     protocol
-	cancel    context.CancelFunc
+	releaseProfile func()
+	browser        *exec.Cmd
+	profile        string
+	ephemeral      bool
+	exited         chan struct{}
+	proto          protocol
+	cancel         context.CancelFunc
 	// handsOff says the process started handed its work to another and
 	// is gone: Firefox on Windows starts as a launcher that spawns the
 	// browser and exits. The browser is held by a job (holdTree), its
@@ -315,33 +322,28 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		}
 		return nil, fmt.Errorf("no Chromium-based browser or Firefox found")
 	}
-	// A snap sees a /tmp of its own and no hidden directory of the home, the
-	// cache and the configuration among them: the profile goes where the
-	// snap keeps its own files, ~/snap/<name>/common, or the browser would
-	// open one of its own nobody here can read.
 	tmp := ""
 	if name := snapName(chosen.ref); !chosen.flatpak && name != "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		snapRoot := filepath.Join(home, "snap", name, "common", "komarugram-go", "miniapp")
-		tmp = filepath.Join(snapRoot, "tmp")
-		// Each root the caller asks for gets one of its own there.
 		root, err := profile.root()
 		if err != nil {
 			return nil, err
 		}
-		profile.Root = filepath.Join(snapRoot, profileKey(root))
+		profile.Root = snapRoot(home, name, root)
+		tmp = filepath.Join(filepath.Dir(profile.Root), "tmp")
 		if err := os.MkdirAll(tmp, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	dir, ephemeral, err := profile.resolve(tmp)
+	dir, ephemeral, release, err := profile.acquire(tmp)
 	if err != nil {
 		return nil, err
 	}
 	discard := func() {
+		release()
 		if ephemeral {
 			os.RemoveAll(dir)
 		}
@@ -360,6 +362,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 			discard()
 			return nil, err
 		}
+		bridge.releaseProfile = release
 		return bridge, nil
 	}
 
@@ -389,10 +392,11 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 
 	ctx, cancel := context.WithCancel(ctx)
 	bridge := &Bridge{
-		profile:   dir,
-		ephemeral: ephemeral,
-		exited:    make(chan struct{}),
-		cancel:    cancel,
+		profile:        dir,
+		releaseProfile: release,
+		ephemeral:      ephemeral,
+		exited:         make(chan struct{}),
+		cancel:         cancel,
 	}
 	prog, pre := chosen.command(dir)
 	bridge.browser = program.Command(prog, append(pre, args...)...)
@@ -601,6 +605,9 @@ func (b *Bridge) Close() {
 		// A tree already gone is nothing; one that stayed is ended.
 		b.endTree()
 		b.endTree = nil
+	}
+	if b.releaseProfile != nil {
+		b.releaseProfile()
 	}
 	if b.ephemeral {
 		_ = os.RemoveAll(b.profile)

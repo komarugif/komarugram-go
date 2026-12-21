@@ -279,8 +279,17 @@ func (s *Store) inlineAnswer(ctx context.Context, bot int64, res *tg.MessagesBot
 	c.mu.Unlock()
 	refs := map[string]fileLocation{}
 	var inlines []*model.MessageMedia
+	kinds := map[string]model.MediaKind{}
 	for _, raw := range res.Results {
+		start := len(inlines)
 		if r, ok := inlineResult(account, raw, webDC, names, refs, &inlines); ok {
+			for _, item := range inlines[start:] {
+				k := model.KindOfMessage(r.ContentKind)
+				if k == model.MediaUnknown {
+					k = r.Message.CachedKind(item.ID)
+				}
+				kinds[item.ID] = k
+			}
 			a.Results = append(a.Results, r)
 		}
 	}
@@ -298,7 +307,7 @@ func (s *Store) inlineAnswer(ctx context.Context, bot int64, res *tg.MessagesBot
 			_ = cache.PutAll(ctx, values)
 		}
 		for _, inline := range inlines {
-			_ = cache.SaveMedia(ctx, inline.ID, inline.Preview)
+			_ = cache.SaveMediaKind(ctx, inline.ID, inline.Preview, kinds[inline.ID])
 		}
 	}
 	return a

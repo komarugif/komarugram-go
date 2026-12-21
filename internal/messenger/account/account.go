@@ -39,6 +39,7 @@ import (
 
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
 	"komarugram/pkg/tdata"
 )
@@ -221,6 +222,7 @@ func newManager(identity Identity, protection *security.Manager, dir, lockDir st
 	if protection != nil {
 		protection.SetMigration(m.protectSessions)
 		protection.SetUnmigration(m.unprotectSessions)
+		protection.SetRoomCheck(m.switchRoom)
 	}
 	return m, nil
 }
@@ -257,6 +259,7 @@ func (m *Manager) loadLocked() error {
 }
 
 func (m *Manager) account(rec record, dir string) *Account {
+	traffic.App.Register(rec.ID, dir, time.Now())
 	return &Account{
 		ID: rec.ID, UserID: rec.UserID, DC: rec.DC, keyID: rec.KeyID, dir: dir, media: filepath.Join(m.mediaDir, rec.ID),
 		storage: m.fileStorage(filepath.Join(dir, "session.json")),
@@ -499,6 +502,7 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	identity := m.identity.withTimeZone(time.Now())
 	resolver := m.resolverOf(a.ID)
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
+		WireTracer:     wireUsage{traffic.App, a.ID},
 		DC:             a.DC,
 		SessionStorage: a.storage,
 		Device:         identity.Device,
@@ -531,6 +535,7 @@ func (m *Manager) Add(ctx context.Context, p Prompter) (*Account, error) {
 	resolver, proxyChanged := m.proxyState()
 	updates, tokenAccepted := onLoginToken()
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
+		WireTracer:     wireUsage{traffic.App, traffic.Shared},
 		SessionStorage: storage,
 		Middlewares:    diagnostics.Middleware("sign-in", 0),
 		Device:         identity.Device,
@@ -645,6 +650,7 @@ func (m *Manager) Remove(a *Account) error {
 			break
 		}
 	}
+	traffic.App.Remove(a.ID)
 	os.Remove(filepath.Join(m.lockDir, a.keyID+".lock"))
 	if err := os.RemoveAll(a.dir); err != nil {
 		return fmt.Errorf("account %s: remove local data: %w", a.ID, err)

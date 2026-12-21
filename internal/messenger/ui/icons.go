@@ -41,7 +41,6 @@ var (
 	iconPersonal      = wdk.RequireIconWidget(icons.SocialPerson)
 	iconGroups        = wdk.RequireIconWidget(icons.SocialGroup)
 	iconNews          = wdk.RequireIconWidget(icons.CommunicationRSSFeed)
-	iconChannels      = wdk.RequireIconWidget(icons.ActionAnnouncement)
 	iconBots          = wdk.RequireIconWidget(icons.ActionExtension)
 	iconSearch        = wdk.RequireIconWidget(icons.ActionSearch)
 	iconProfile       = wdk.RequireIconWidget(icons.ActionAccountCircle)
@@ -90,6 +89,7 @@ var (
 	iconSwitchCamera  = wdk.RequireIconWidget(icons.ImageSwitchCamera)
 	iconMic           = wdk.RequireIconWidget(icons.AVMic)
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
+	iconNetworkUsage  = wdk.RequireIconWidget(icons.EditorInsertChart)
 	iconDataCenter    = wdk.RequireIconWidget(icons.ActionDNS)
 	iconUserID        = wdk.RequireIconWidget(icons.ActionPermIdentity)
 	iconMessages      = wdk.RequireIconWidget(icons.CommunicationChatBubbleOutline)
@@ -182,7 +182,7 @@ func folderIcon(f model.Folder) wdk.IconWidget {
 	case f.Groups:
 		return iconGroups
 	case f.Channels:
-		return iconChannels
+		return iconKindChannel
 	case f.Bots:
 		return iconBots
 	default:

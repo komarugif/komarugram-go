@@ -15,6 +15,6 @@ func embeddedRuntime() (ok, known bool) { return false, true }
 
 func embeddedRuntimeSearch() {}
 
-func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
+func openEmbedded(ctx context.Context, root, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
 	return nil, ErrNoWebView
 }

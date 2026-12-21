@@ -1543,7 +1543,9 @@ func (p *chatInfo) gifRow(gtx layout.Context, msgs []model.Message, widths []int
 	if len(in) == 0 {
 		return nil
 	}
+	media.SetAutomatic(true)
 	picture, plays := media.GIFRow(in, inWidths, height)
+	media.SetAutomatic(false)
 	if !plays {
 		return nil
 	}

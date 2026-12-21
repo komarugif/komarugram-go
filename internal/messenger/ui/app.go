@@ -55,9 +55,11 @@ import (
 
 // App is the messenger window content.
 type App struct {
-	roundLayer recordingLayer
-	modeSaved  <-chan struct{}
-	images     imageOps
+	mediaLeases   [3]mediaLease
+	mediaRevision uint64
+	roundLayer    recordingLayer
+	modeSaved     <-chan struct{}
+	images        imageOps
 	// sprites are avatars as pictures, for motion blur.
 	sprites avatarSprites
 	// effects are the particles of the window's spoilers.
@@ -166,9 +168,11 @@ type App struct {
 	listRequest unit.Dp
 	profile     *profilePage
 	avatars     *avatarImages
-	info        *chatInfo
-	themes      *chatThemeController
-	history     *chatPage
+	// cachedAvatars are those Storage Usage draws, from the cache alone.
+	cachedAvatars *avatarImages
+	info          *chatInfo
+	themes        *chatThemeController
+	history       *chatPage
 	// comments is the page of the comments to a channel post, which thread
 	// shows over its channel while it is set.
 	comments *chatPage
@@ -249,7 +253,9 @@ type App struct {
 	visualLock   *visualLockView
 	// compaction covers the window while the account's cache is compacted.
 	compaction compactionView
-	lastInput  time.Time
+	// disk tells of a disk without room for the cache.
+	disk      diskFullBar
+	lastInput time.Time
 	// panics counts the frames in a row that panicked, for RecoverFrame.
 	panics      int
 	unsubscribe []func()
@@ -417,6 +423,22 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.frozen = newFrozenView(store)
 	a.profile.frozen = a.frozen
 	a.settings = newSettingsPage(w.Motion, services.MiniApps, services.Security, w.Invalidate, services.Accounts, currentAccount, themeMode(global.Theme), global.Language, a.setThemeMode, a.setLanguage)
+	// The chats of Storage Usage show their photos as the chat list does,
+	// from the avatars the window keeps.
+	a.settings.network.init(store, currentAccount)
+	a.settings.usage.avatar = a.cachedAvatar
+	a.settings.autoload.prefs = a.preferences
+	a.settings.usage.rules.prefs, a.settings.usage.rules.chats = a.preferences, a.folderDialogs
+	a.settings.usage.left = func() {
+		if a.cachedAvatars != nil {
+			// What was missing may come to the cache meanwhile.
+			a.cachedAvatars.media.Clear()
+		}
+	}
+	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
+	if a.settings.usage.service == nil {
+		a.settings.usage.service, _ = store.(model.StorageService)
+	}
 	a.proxies = newProxyView(services.Proxies, services.PingProxy, w.Invalidate)
 	a.settings.proxy = a.proxies
 	a.settings.uninstall = services.Uninstall
@@ -829,6 +851,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.info.hideWalletBalance = a.private
 		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
+		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
 		a.chats.animate = func() bool { return a.window.Motion.AnimationsEnabled() }
@@ -1114,6 +1137,12 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	for i := range a.mediaLeases {
+		a.mediaLeases[i].drop()
+	}
+	if a.settings != nil {
+		a.settings.usage.leave()
+	}
 	a.news.close(a)
 	if a.wallet != nil {
 		a.wallet.dismissOverlays()
@@ -1152,6 +1181,9 @@ func (a *App) Close() {
 	}
 	if a.avatars != nil {
 		a.avatars.media.Close()
+	}
+	if a.cachedAvatars != nil {
+		a.cachedAvatars.media.Close()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
@@ -1405,6 +1437,7 @@ func (a *App) Update(gtx layout.Context) {
 	a.takeMusicAction(gtx)
 	a.watchWalletDappRequests(gtx)
 	a.frozen.Update(gtx)
+	a.updateDiskFull(gtx)
 	if id := a.requestedFolder.Swap(0); id != 0 {
 		a.openSection(gtx, folderSection(id, false))
 	}
@@ -1636,6 +1669,9 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 		a.settings.folders.leaveDraft(gtx, a.catalog(), func(current layout.Context) { a.openSection(current, sec) })
 		return
 	}
+	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings != nil {
+		a.settings.usage.leave()
+	}
 	if a.section.kind == sectionSettings && sec.kind != sectionSearch && a.settings.cloudPrivacy != nil {
 		a.settings.cloudPrivacy.leave()
 	}
@@ -1788,6 +1824,9 @@ func (a *App) openForwarded(chat model.Chat) {
 
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
+	if src, ok := a.store.(model.MediaActivitySource); ok {
+		defer a.trackMedia(src.MediaActivity())
+	}
 	pages := [...]*chatPage{a.history, a.comments}
 	for _, p := range pages {
 		if p != nil && p.composer != nil {
@@ -1883,6 +1922,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.avatars != nil {
 		configureMedia(a.avatars.media)
 		defer mediaFrame(gtx, a.avatars.media)()
+	}
+	if a.cachedAvatars != nil {
+		defer mediaFrame(gtx, a.cachedAvatars.media)()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		configureMedia(a.chats.previews.media)
@@ -2055,6 +2097,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
 	a.news.indexShown = newsIndex
 	hasList := a.section.showsChats() || newsIndex
+	diskTold := false
 	if hasList {
 		available := toDp(size.X - x)
 		if newsIndex {
@@ -2081,6 +2124,14 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			})
 			top += bar
 		}
+		if !newsIndex && !narrow && a.diskFull() {
+			bar := gtx.Dp(diskFullBarHeight)
+			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
+				return a.disk.Layout(gtx, a.catalog())
+			})
+			top += bar
+			diskTold = true
+		}
 		if a.section.folder != 0 && a.sharedFolders.watching.ID == a.section.folder && len(a.sharedFolders.offer) > 0 {
 			h := min(gtx.Dp(48), max(0, size.Y-top))
 			column(x, top, listPx, h, func(gtx layout.Context) layout.Dimensions {
@@ -2102,6 +2153,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		})
 		x += gtx.Dp(1)
 	}
+	a.tellDiskFull(diskTold)
 
 	splitterX := x
 	if newsIndex {
@@ -2427,6 +2479,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.avatars != nil {
 		a.avatars.media.Release()
+	}
+	if a.cachedAvatars != nil {
+		a.cachedAvatars.media.Release()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Release()

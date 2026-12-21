@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/tg"
@@ -71,12 +72,38 @@ func TestCustomEmojiAskedTogether(t *testing.T) {
 		}
 		return &tg.DocumentClassVector{Elems: docs}, nil
 	})
+	// The batch goes when the test lets it, once all four wait: on the
+	// real clock a loaded machine started one of them after the batch had
+	// gone.
+	flush := make(chan func(), 1)
+	after := emojiAfter
+	emojiAfter = func(_ time.Duration, f func()) { flush <- f }
+	t.Cleanup(func() { emojiAfter = after })
 	ctx := context.Background()
 	var wg sync.WaitGroup
 	errs := make([]error, 4)
 	for i, id := range []int64{5, 6, 5, 9} {
 		wg.Go(func() { _, errs[i] = s.CustomEmoji(ctx, id) })
 	}
+	release := <-flush
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s.emoji.mu.Lock()
+		waiting := 0
+		for _, answers := range s.emoji.waiting {
+			waiting += len(answers)
+		}
+		s.emoji.mu.Unlock()
+		if waiting == 4 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of 4 asked", waiting)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	emojiAfter = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+	release()
 	wg.Wait()
 	if errs[0] != nil || errs[1] != nil || errs[2] != nil || errs[3] == nil {
 		t.Fatalf("errors %v", errs)

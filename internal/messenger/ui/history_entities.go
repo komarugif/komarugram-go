@@ -682,11 +682,7 @@ func (p *chatPage) entityMenuLayout(gtx layout.Context, l localization.Catalog) 
 // Telegram Desktop does: an hour long, named by the date, with the
 // message's text, in an iCalendar file it opens.
 func (p *chatPage) addToCalendar(date int64, summary, text string, l localization.Catalog) {
-	if p.files == nil {
-		ctx, cancel := context.WithCancel(context.Background())
-		p.files = &attachmentFiles{ctx: ctx, cancel: cancel}
-	}
-	f := p.files
+	f := p.ownFiles()
 	content := calendarEvent(date, summary, text, time.Now())
 	f.wg.Go(func() {
 		dir, err := f.directory()
