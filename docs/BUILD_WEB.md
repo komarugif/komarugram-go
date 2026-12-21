@@ -50,6 +50,23 @@ and stacks in the browser's developer tools. In a virtual machine Chrome
 may have no WebGL: start it with `--use-angle=swiftshader
 --enable-unsafe-swiftshader`, which draws on the CPU.
 
+## Windows in the tab
+
+The first Gio window fills the tab. Each later window has its own canvas,
+text input and title bar above it. Drag the title to move it, drag a side
+or corner to resize it, or double-click the title to maximize and restore.
+The minus button folds the window into a movable title bar. The plus
+button restores it, including its maximized state. The close button sends
+Gio a close request. Try `/?demo&demo-quiet&demo-panic` to open a child
+window without signing in.
+
+The page installs `gioCreateWindow` on `#giowindow` before Go starts.
+`web/windows.js` manages stacking, focus and geometry in CSS pixels.
+The Gio fork's `app/windowhost_js.go` converts these dimensions to device
+pixels and routes window actions and events. Keep `windows.css` and
+`windows.js` beside the loader when deploying. Maximizing or requesting
+fullscreen stays inside the tab.
+
 ## Crash reports
 
 If Go exits with a nonzero code or the client traps in WebAssembly, use
@@ -270,6 +287,11 @@ to compare worker PCM with the regular reader after seeks.
 Checked so: `account` (the Web Locks tests, `lock_js_test.go`, run only
 here), `preferences`, `historycache`.
 
+
+For the window manager, build `./web` as `web.test.wasm` with the same
+command and open `/test.html?bin=web.test.wasm&arg=-test.v`. The test
+opens three Gio windows and checks raising, changing titles, minimizing,
+restoring and closing from both the page and the application.
 
 To exercise worker recovery and both bundled sticker formats under the
 same CSP, build a second test binary in the directory served above.

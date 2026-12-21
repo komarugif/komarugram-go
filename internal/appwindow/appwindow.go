@@ -780,6 +780,13 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				w.layoutPanic(&ops, e, theme, title, window, p, &fallback, recovered)
 				continue
 			} else if quit {
+				if runtime.GOOS == "js" {
+					// Drain the close events so Gio removes the canvas and its listeners.
+					ops.Reset()
+					e.Frame(&ops)
+					w.Perform(system.ActionClose)
+					continue
+				}
 				return nil
 			}
 			if trace != nil {

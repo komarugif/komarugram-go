@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: Unlicense OR MIT */
+#giowindow { isolation: isolate; }
+.gio-main, .gio-view { position: absolute; inset: 0; }
+.gio-view canvas { inset: 0; touch-action: none; }
+.gio-view textarea { pointer-events: none; }
+.gio-frame {
+	--surface: #f1f5f9;
+	--ink: #263648;
+	--accent: #2585c2;
+	position: absolute;
+	background: var(--surface);
+	color: var(--ink);
+	border-radius: 10px;
+	box-shadow: 0 0 0 1px #0002, 0 6px 24px #0002;
+}
+.gio-frame.active { box-shadow: 0 0 0 1px #0002, 0 12px 48px #0e22364a; }
+.gio-frame.expanded { border-radius: 0; box-shadow: none; }
+.gio-frame .gio-view { top: 36px; overflow: hidden; border-radius: 0 0 10px 10px; }
+.gio-frame.expanded .gio-view { border-radius: 0; }
+.gio-bar {
+	display: flex;
+	align-items: center;
+	height: 36px;
+	padding-left: 14px;
+	overflow: hidden;
+	border-radius: inherit;
+	cursor: grab;
+	user-select: none;
+	touch-action: none;
+}
+.gio-bar:active { cursor: grabbing; }
+.expanded .gio-bar { cursor: default; }
+.gio-caption {
+	flex: 1;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+	font: 600 13px system-ui, sans-serif;
+	opacity: .68;
+}
+.active .gio-caption { opacity: 1; }
+.gio-bar button {
+	display: grid;
+	place-items: center;
+	position: relative;
+	width: 42px;
+	height: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+.gio-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.gio-bar button:hover { background: #8297aa33; }
+.gio-bar .gio-close:hover { background: #c93743; color: white; }
+.gio-bar button::before, .gio-close::after {
+	content: "";
+	position: absolute;
+	width: 12px;
+	height: 1.5px;
+	background: currentColor;
+}
+.gio-close::before { transform: rotate(45deg); }
+.gio-close::after { transform: rotate(-45deg); }
+.gio-bar .gio-zoom::before { width: 10px; height: 9px; background: none; border: 1.5px solid; }
+.expanded .gio-zoom::before { transform: translate(-2px,2px); box-shadow: 2px -2px var(--surface), 3px -3px currentColor; }
+.folded .gio-fold::after { content: ""; height: 12px; width: 1.5px; background: currentColor; }
+.gio-edge { position: absolute; z-index: 1; touch-action: none; }
+.gio-edge.n, .gio-edge.s { left: 7px; right: 7px; height: 8px; cursor: ns-resize; }
+.gio-edge.w, .gio-edge.e { top: 7px; bottom: 7px; width: 8px; cursor: ew-resize; }
+.gio-edge.n { top: -4px; }
+.gio-edge.s { bottom: -4px; }
+.gio-edge.w { left: -4px; }
+.gio-edge.e { right: -4px; }
+.gio-edge:is(.nw,.sw,.ne,.se) { width: 14px; height: 14px; }
+.gio-edge.nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.gio-edge.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.gio-edge.ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.gio-edge.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+.expanded .gio-edge, .folded .gio-edge, .folded .gio-view { display: none; }
+@media (prefers-color-scheme: dark) {
+	.gio-frame { --surface: #253445; --ink: #edf4fa; }
+}

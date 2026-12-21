@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+// Gio owns each canvas and its input element. The page owns the frames,
+// stacking and geometry in CSS pixels. Never reparent a live canvas.
+(() => {
+	"use strict";
+	const root = document.getElementById("giowindow");
+	const windows = [];
+	let active;
+	const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
+	const element = (parent, tag, cls) => {
+		const el = document.createElement(tag);
+		el.className = cls;
+		parent.append(el);
+		return el;
+	};
+
+	function restack() {
+		for (const [i, w] of windows.entries()) {
+			w.frame.style.zIndex = w.primary ? 0 : i + (w.topMost ? windows.length : 0);
+		}
+	}
+
+	function activate(win) {
+		if (win === active) return;
+		active = win;
+		if (win && !win.primary) {
+			windows.splice(windows.indexOf(win), 1);
+			windows.push(win);
+		}
+		restack();
+		for (const w of windows) {
+			w.frame.classList.toggle("active", w === active);
+			w.update();
+		}
+	}
+
+	class Frame {
+		constructor() {
+			this.primary = !windows.length;
+			this.frame = element(root, "div", this.primary ? "gio-main" : "gio-frame");
+			if (!this.primary) this.decorate();
+			const view = this.view = element(this.frame, "div", "gio-view");
+			view.gioPrimary = this.primary;
+			view.gioMode = "windowed";
+			view.gioFocused = false;
+			view.gioConfigure = opts => this.configure(opts);
+			view.gioPerform = action => this.perform(action);
+			view.gioDispose = () => this.dispose();
+			this.frame.addEventListener("pointerdown", e => {
+				activate(this);
+				if (!this.frame.contains(document.activeElement)) document.activeElement?.blur();
+				if (e.target.tagName === "CANVAS") {
+					this.press = e;
+					if (e.pointerType === "mouse") e.target.setPointerCapture(e.pointerId);
+				}
+			}, true);
+
+			this.frame.addEventListener("focusin", () => activate(this));
+			this.frame.addEventListener("pointermove", e => this.drag(e));
+			for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+				this.frame.addEventListener(type, e => {
+					if (this.press?.pointerId === e.pointerId) this.press = null;
+					if (this.gesture?.id === e.pointerId) this.gesture = null;
+				});
+			}
+			windows.push(this);
+			activate(this);
+		}
+
+		decorate() {
+			const bar = this.bar = element(this.frame, "div", "gio-bar");
+			const caption = this.caption = element(bar, "span", "gio-caption");
+			const button = (name, title, action) => {
+				const b = element(bar, "button", "gio-" + name);
+				b.type = "button";
+				b.title = title;
+				b.setAttribute("aria-label", title);
+				b.addEventListener("click", action);
+				return b;
+			};
+			this.fold = button("fold", "Свернуть в заголовок", () => {
+				this.setMode(this.folded ? this.beforeFold : "minimized");
+			});
+			const toggle = () => this.setMode(this.expanded ? "windowed" : "maximized");
+			this.zoom = button("zoom", "Развернуть", toggle);
+			button("close", "Закрыть", () => this.view.dispatchEvent(new Event("gioclose")));
+			bar.addEventListener("dblclick", e => {
+				if (!e.target.closest("button")) this.folded ? this.setMode(this.beforeFold) : toggle();
+			});
+			bar.addEventListener("pointerdown", e => {
+				if (e.target === bar || e.target === caption) this.begin(e, "move");
+			});
+			for (const edge of ["n", "s", "e", "w", "ne", "se", "sw", "nw"]) {
+				const handle = element(this.frame, "div", "gio-edge " + edge);
+				handle.addEventListener("pointerdown", e => this.begin(e, edge));
+			}
+		}
+
+		get folded() { return this.view.gioMode === "minimized"; }
+		get expanded() { return ["maximized", "fullscreen"].includes(this.view.gioMode); }
+
+		configure(opts) {
+			if (this.primary) return;
+			this.options = opts;
+			this.caption.textContent = opts.title;
+			this.topMost = opts.topMost;
+			if (opts.width) {
+				this.width = opts.width;
+				this.height = opts.height;
+			}
+			if (this.x === undefined) this.center();
+			this.setMode(opts.mode);
+			restack();
+		}
+
+		center() {
+			this.x = Math.round((root.clientWidth - this.width) / 2);
+			this.y = Math.round((root.clientHeight - this.height - this.bar.offsetHeight) / 2);
+		}
+
+		setMode(mode) {
+			if (mode === "minimized" && !this.folded) this.beforeFold = this.view.gioMode;
+			this.view.gioMode = mode;
+			this.frame.classList.toggle("folded", this.folded);
+			this.frame.classList.toggle("expanded", this.expanded);
+			this.fold.title = this.folded ? "Восстановить" : "Свернуть в заголовок";
+			this.zoom.title = this.expanded ? "Восстановить" : "Развернуть";
+			for (const b of [this.fold, this.zoom]) b.setAttribute("aria-label", b.title);
+			this.layout();
+		}
+
+		perform(action) {
+			if (action === "raise") {
+				if (this.folded) this.setMode(this.beforeFold);
+				activate(this);
+			} else if (!this.primary && action === "center") {
+				this.center();
+				this.layout();
+			} else if (!this.primary && action === "move" && this.press) {
+				this.begin(this.press, "move");
+			}
+		}
+
+		begin(e, edge) {
+			if (e.button !== 0 || this.expanded || this.gesture) return;
+			if (!e.buttons || (e === this.press && !e.target.hasPointerCapture(e.pointerId))) return;
+			e.preventDefault();
+			e.target.setPointerCapture(e.pointerId);
+			this.gesture = { edge, id: e.pointerId, x: e.clientX, y: e.clientY,
+				left: this.x, top: this.y, width: this.frame.offsetWidth, height: this.view.offsetHeight };
+		}
+
+		drag(e) {
+			const g = this.gesture;
+			if (!g || g.id !== e.pointerId) return;
+			const dx = e.clientX - g.x, dy = e.clientY - g.y;
+			if (g.edge === "move") {
+				this.x = g.left + dx;
+				this.y = g.top + dy;
+			} else {
+				const west = g.edge.includes("w"), north = g.edge.includes("n");
+				const { minW, minH, maxW, maxH } = this.limits();
+				if (west || g.edge.includes("e")) {
+					this.width = clamp(g.width + (west ? -dx : dx), minW,
+						Math.min(maxW, west ? g.left + g.width : root.clientWidth - g.left));
+					if (west) this.x = g.left + g.width - this.width;
+				}
+				if (north || g.edge.includes("s")) {
+					this.height = clamp(g.height + (north ? -dy : dy), minH,
+						Math.min(maxH, north ? g.top + g.height : root.clientHeight - this.bar.offsetHeight - g.top));
+					if (north) this.y = g.top + g.height - this.height;
+				}
+			}
+			this.layout();
+		}
+
+		limits() {
+			const o = this.options;
+			return {
+				minW: Math.max(220, o.minWidth), minH: Math.max(96, o.minHeight),
+				maxW: Math.min(root.clientWidth, o.maxWidth || Infinity),
+				maxH: Math.max(1, Math.min(root.clientHeight - this.bar.offsetHeight, o.maxHeight || Infinity)),
+			};
+		}
+
+		layout() {
+			if (!this.primary) {
+				const { minW, minH, maxW, maxH } = this.limits();
+				const w = this.expanded ? root.clientWidth : clamp(this.width, minW, maxW);
+				const h = this.folded ? 0 : this.expanded ? root.clientHeight - this.bar.offsetHeight : clamp(this.height, minH, maxH);
+				if (!this.expanded) {
+					this.x = clamp(this.x, 0, root.clientWidth - w);
+					this.y = clamp(this.y, 0, Math.max(0, root.clientHeight - this.bar.offsetHeight - h));
+				}
+				Object.assign(this.frame.style, {
+					left: (this.expanded ? 0 : this.x) + "px", top: (this.expanded ? 0 : this.y) + "px",
+					width: w + "px", height: (h + this.bar.offsetHeight) + "px",
+				});
+			}
+			this.update();
+		}
+
+		update() {
+			this.view.gioFocused = this === active && !this.folded && document.hasFocus();
+			// Do not re-enter Go while Configure or Perform is on the stack.
+			if (!this.pending) this.pending = requestAnimationFrame(() => {
+				this.pending = 0;
+				if (this === active && root.contains(document.activeElement) &&
+					!this.frame.contains(document.activeElement)) document.activeElement.blur();
+				this.view.dispatchEvent(new Event("giochange"));
+			});
+		}
+
+		dispose() {
+			cancelAnimationFrame(this.pending);
+			windows.splice(windows.indexOf(this), 1);
+			this.frame.remove();
+			if (active === this) activate(windows.slice().reverse().find(w => !w.folded));
+		}
+	}
+
+	root.gioCreateWindow = () => new Frame().view;
+	window.addEventListener("resize", () => windows.forEach(w => w.layout()));
+	for (const type of ["focus", "blur"]) window.addEventListener(type, () => active?.update());
+})();
