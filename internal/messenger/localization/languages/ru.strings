@@ -1490,6 +1490,7 @@
 "menu.album_saved#many" = "Сохранено {count} файлов: {path}";
 "menu.album_saved#one" = "Сохранён {count} файл: {path}";
 "menu.album_saved#other" = "Сохранено {count} файла: {path}";
+"menu.cancel_download" = "Отменить загрузку";
 "menu.clear_selection" = "Отменить выделение";
 "menu.copy_message_link" = "Копировать ссылку";
 "menu.copy_post_link" = "Копировать ссылку";

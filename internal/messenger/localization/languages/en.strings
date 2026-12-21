@@ -1424,6 +1424,7 @@
 
 "menu.album_saved#one" = "Saved {count} file: {path}";
 "menu.album_saved#other" = "Saved {count} files: {path}";
+"menu.cancel_download" = "Cancel Download";
 "menu.clear_selection" = "Clear Selection";
 "menu.copy_message_link" = "Copy Message Link";
 "menu.copy_post_link" = "Copy Post Link";

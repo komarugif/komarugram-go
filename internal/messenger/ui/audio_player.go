@@ -1086,7 +1086,7 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 		}
 	}
 	state := p.audio.state(m)
-	state.uploading, state.uploaded = uploading, uploadProgress(upload)
+	state.uploading, state.uploaded = uploading, transferShare(upload.Done, upload.Total)
 	if state.playing || state.loading {
 		// The time and the progress move while it plays.
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})

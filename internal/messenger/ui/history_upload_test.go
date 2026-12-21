@@ -92,29 +92,29 @@ func TestClickCancelsUpload(t *testing.T) {
 // The plate tells how far a file went once its size is known, under the ring,
 // and stays inside a tile too low for it to lie clear of the ring.
 func TestUploadPlate(t *testing.T) {
-	if got := uploadPlateText(model.UploadStatus{}); got != "" {
+	if got := transferText(0, 0); got != "" {
 		t.Fatalf("no size known: %q", got)
 	}
-	if got := uploadPlateText(model.UploadStatus{Done: 1 << 20, Total: 5 << 20}); got != "1.0 MB / 5.0 MB" {
+	if got := transferText(1<<20, 5<<20); got != "1.0 MB / 5.0 MB" {
 		t.Fatalf("midway: %q", got)
 	}
 	plate := image.Pt(100, 20)
-	if got := uploadPlateAt(image.Pt(300, 300), plate, 48, 4); got != image.Pt(100, 178) {
+	if got := transferPlateAt(image.Pt(300, 300), plate, 48, 4); got != image.Pt(100, 178) {
 		t.Fatalf("in a large tile: %v", got)
 	}
-	if got := uploadPlateAt(image.Pt(90, 90), plate, 48, 4); got != image.Pt(0, 66) {
+	if got := transferPlateAt(image.Pt(90, 90), plate, 48, 4); got != image.Pt(0, 66) {
 		t.Fatalf("in a small tile: %v", got)
 	}
 }
 
 func TestUploadProgressShare(t *testing.T) {
-	if got := uploadProgress(model.UploadStatus{}); got >= 0 {
+	if got := transferShare(0, 0); got >= 0 {
 		t.Fatalf("no size known: %v", got)
 	}
-	if got := uploadProgress(model.UploadStatus{Done: 1, Total: 4}); got != .25 {
+	if got := transferShare(1, 4); got != .25 {
 		t.Fatalf("a quarter: %v", got)
 	}
-	if got := uploadProgress(model.UploadStatus{Done: 5, Total: 4}); got != 1 {
+	if got := transferShare(5, 4); got != 1 {
 		t.Fatalf("over: %v", got)
 	}
 }

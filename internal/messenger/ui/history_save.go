@@ -73,6 +73,34 @@ func saveLabel(way saveWay, l localization.Catalog) string {
 	return l.T("menu.save_as")
 }
 
+// menuDownloads are the files the menu of m would save that are on their way
+// into the downloads already: its item cancels them instead.
+func (p *chatPage) menuDownloads(m model.Message) (keys []model.MessageKey) {
+	parts := messageParts(m)
+	if part, ok := p.menuPart(m); ok {
+		parts = []model.Message{part}
+	}
+	return p.downloadsOf(parts)
+}
+
+// downloadsOf are the keys of parts whose files are on their way into the
+// downloads.
+func (p *chatPage) downloadsOf(parts []model.Message) (keys []model.MessageKey) {
+	for _, part := range parts {
+		if _, _, ok := p.downloading(part); ok {
+			keys = append(keys, part.Key)
+		}
+	}
+	return keys
+}
+
+// cancelDownloads stops those of keys still on their way.
+func (p *chatPage) cancelDownloads(keys []model.MessageKey) {
+	for _, key := range keys {
+		p.files.cancelDownload(key)
+	}
+}
+
 // saveMessage saves m's file as way has it, in the background, and tells
 // where it went.
 func (p *chatPage) saveMessage(m model.Message, way saveWay, l localization.Catalog) {

@@ -103,18 +103,43 @@ func (p *chatPage) albumWayOf(part model.Message) saveWay {
 	}
 }
 
-// saveAlbum saves the files of parts in the background, and tells how
-// many and where.
+// saveAlbum saves the files of parts in the background, one after another,
+// and tells how many and where. Those that go into the downloads are on
+// their way from the start, each to be cancelled by itself.
 func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 	ways := make([]saveWay, len(parts))
 	for i, part := range parts {
 		ways[i] = p.albumWayOf(part)
 	}
+	f := p.ownFiles()
+	type download struct {
+		ctx context.Context
+		d   *fileDownload
+		end func()
+	}
+	downloads := make([]download, len(parts))
+	for i, part := range parts {
+		if ways[i] != saveToDownloads {
+			continue
+		}
+		ctx, d, end, ok := f.begin(part, p.invalidate)
+		if !ok {
+			// It is on its way alone, and tells of itself.
+			ways[i] = saveNone
+			continue
+		}
+		downloads[i] = download{ctx, d, end}
+	}
 	source := p.source
-	go func() {
+	f.wg.Go(func() {
+		defer func() {
+			for _, one := range downloads {
+				if one.end != nil {
+					one.end()
+				}
+			}
+		}()
 		defer crash.Recover("save album", func(e *crash.Panic) { p.reportMedia(e) })
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
-		defer cancel()
 		var dirs []string
 		saved := 0
 		var failed error
@@ -125,12 +150,25 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 			case saveNone:
 				continue
 			case saveToPictures:
+				ctx, cancel := context.WithTimeout(f.ctx, time.Minute)
 				var data []byte
 				if data, err = source.Media(ctx, part); err == nil {
 					path, err = savePhoto(data, part)
 				}
+				cancel()
 			case saveToDownloads:
-				path, err = source.(model.Downloader).Download(ctx, part, appDownloadsDir(), nil)
+				one := downloads[i]
+				if one.d.cancelled.Load() {
+					one.end()
+					continue
+				}
+				path, err = source.(model.Downloader).Download(one.ctx, part, appDownloadsDir(), func(done, total int64) {
+					f.progress(one.d, done, total, p.invalidate)
+				})
+				one.end()
+				if err != nil && one.d.cancelled.Load() {
+					continue
+				}
 			}
 			if err != nil {
 				if failed == nil {
@@ -149,7 +187,7 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 		if saved > 0 {
 			p.reportNotice(l.Count("menu.album_saved", saved, map[string]string{"path": strings.Join(dirs, ", ")}))
 		}
-	}()
+	})
 }
 
 func containsString(list []string, s string) bool {
