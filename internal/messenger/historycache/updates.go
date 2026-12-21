@@ -14,7 +14,7 @@ func (c *Cache) GetState(ctx context.Context, id int64) (s updates.State, found 
 func (c *Cache) SetState(ctx context.Context, id int64, s updates.State) error {
 	return c.Put(ctx, fmt.Sprintf("state/%d", id), s)
 }
-func (c *Cache) changeState(ctx context.Context, id int64, f func(*updates.State)) error {
+func (c *Cache) changeStateOnce(ctx context.Context, id int64, f func(*updates.State)) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	key := fmt.Sprintf("state/%d", id)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -73,12 +74,17 @@ func TestBridge(t *testing.T) {
 
 // TestStorageModes checks the difference the profile makes: a Mini App opened
 // on a per-app profile finds what it stored last time, and one opened on a
-// throwaway profile does not.
+// throwaway profile does not. A cleared profile finds nothing either, though
+// the browser that quit left its lock files in it.
 func TestStorageModes(t *testing.T) {
 	testenv.Integration(t, "starts a browser")
 	if !miniapp.Available() {
 		t.Skip("no Chromium-based browser or Firefox found")
 	}
+	miniapp.EachBrowser(t, testStorageModes)
+}
+
+func testStorageModes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
@@ -90,7 +96,7 @@ func TestStorageModes(t *testing.T) {
 	}
 	defer demo.Close()
 
-	root := t.TempDir()
+	root := miniapp.TempRoot(t)
 	kept := miniapp.Profile{Storage: miniapp.PerApp, Root: root, App: "kitchen_bot"}
 
 	// The demo counts its launches in localStorage.
@@ -105,6 +111,14 @@ func TestStorageModes(t *testing.T) {
 	other := miniapp.Profile{Storage: miniapp.PerApp, Root: root, App: "other_bot"}
 	if visits := launchAndCount(ctx, t, demo, other); visits != "1" {
 		t.Errorf("another app read the first app's storage: reported %q launches, want 1", visits)
+	}
+
+	// After explicit cleanup the same profile starts a new session.
+	if _, err := kept.Clear(ctx, false, func(_ string, info os.FileInfo) (int64, bool) { return info.Size(), true }); err != nil {
+		t.Fatal(err)
+	}
+	if visits := launchAndCount(ctx, t, demo, kept); visits != "1" {
+		t.Errorf("a cleared profile reported %q launches, want 1", visits)
 	}
 
 	// The throwaway profile keeps nothing, however often it is opened.
@@ -183,7 +197,7 @@ func TestProfileInUse(t *testing.T) {
 	}
 	defer demo.Close()
 
-	profile := miniapp.Profile{Storage: miniapp.PerApp, Root: t.TempDir(), App: "kitchen_bot"}
+	profile := miniapp.Profile{Storage: miniapp.PerApp, Root: miniapp.TempRoot(t), App: "kitchen_bot"}
 	first, err := miniapp.Open(ctx, demo.URL, demo.Params, profile)
 	if err != nil {
 		t.Fatal(err)

@@ -88,7 +88,7 @@ func (f *frozenView) layoutBar(gtx layout.Context, l localization.Catalog) layou
 	fillRect(gtx, sc.SurfaceContainerLow, size)
 	style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("frozen.bar_title")}
 	f.bar.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		return f.layoutNotice(gtx, l.T("frozen.bar_title"), l.T("frozen.details"), size)
+		return layoutNotice(gtx, l.T("frozen.bar_title"), l.T("frozen.details"), size)
 	})
 	fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
 	return layout.Dimensions{Size: size}
@@ -99,24 +99,7 @@ func (f *frozenView) layoutComposer(gtx layout.Context, l localization.Catalog, 
 	sc := scheme(gtx)
 	style := surfaceStyle{radius: radius, background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("frozen.restrict_title")}
 	return f.composer.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-		return f.layoutNotice(gtx, l.T("frozen.restrict_title"), l.T("frozen.details"), size)
-	})
-}
-
-// layoutNotice draws title in the error color over details, centered in size.
-func (f *frozenView) layoutNotice(gtx layout.Context, title, details string, size image.Point) layout.Dimensions {
-	sc := scheme(gtx)
-	gtx.Constraints = layout.Exact(size)
-	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Min = image.Point{}
-		return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return centeredLabel(gtx, title, token.TypestyleTitleSmall, sc.Error.Color, 1)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return centeredLabel(gtx, details, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
-			}),
-		)
+		return layoutNotice(gtx, l.T("frozen.restrict_title"), l.T("frozen.details"), size)
 	})
 }
 

@@ -11,9 +11,11 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/kitchen/app_shell"
 	"komarugram/internal/kitchen/services"
+	"komarugram/pkg/miniapp"
 )
 
 func main() {
+	miniapp.EnableWebKit()
 	opts := appwindow.Options{
 		Title:        "Material Example",
 		Width:        unit.Dp(1280),

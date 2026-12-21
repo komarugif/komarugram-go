@@ -108,8 +108,12 @@ func (m *Manager) GIFRow(msgs []model.Message, widths []int, height int) (im *im
 		r = &gifRow{cancel: cancel}
 		r.seen.Store(time.Now().UnixNano())
 		m.rows[key] = r
+		automatic := make([]bool, len(msgs))
+		for i, msg := range msgs {
+			automatic[i] = m.asksNobody(msg)
+		}
 		m.wg.Add(1)
-		go m.playRow(ctx, r, msgs, widths, height)
+		go m.playRow(ctx, r, msgs, automatic, widths, height)
 	}
 	r.seen.Store(time.Now().UnixNano())
 	r.mu.Lock()
@@ -119,7 +123,9 @@ func (m *Manager) GIFRow(msgs []model.Message, widths []int, height int) (im *im
 		im, err = p.Frame()
 	}
 	if err != nil {
-		log.Printf("GIFs play one by one: their row failed: %v", err)
+		if !errors.Is(err, model.ErrNotAutomatic) {
+			log.Printf("GIFs play one by one: their row failed: %v", err)
+		}
 		m.rowsFailed[rowIDs(msgs)] = true
 		m.stopRow(key, r)
 		return nil, false
@@ -136,8 +142,10 @@ func (m *Manager) GIFRow(msgs []model.Message, widths []int, height int) (im *im
 	return im, true
 }
 
-// playRow reads the GIFs of a row, whole, and plays them with one FFmpeg.
-func (m *Manager) playRow(ctx context.Context, r *gifRow, msgs []model.Message, widths []int, height int) {
+// playRow reads the GIFs of a row, whole, and plays them with one FFmpeg;
+// automatic are those asked for by nobody, one of which refused fails the row,
+// for each to wait for the user alone.
+func (m *Manager) playRow(ctx context.Context, r *gifRow, msgs []model.Message, automatic []bool, widths []int, height int) {
 	defer m.wg.Done()
 	fail := func(err error) {
 		r.mu.Lock()
@@ -163,7 +171,11 @@ func (m *Manager) playRow(ctx context.Context, r *gifRow, msgs []model.Message, 
 		m.releaseRowFiles(held)
 	}()
 	for i, msg := range msgs {
-		f, err := m.rowFile(ctx, msg)
+		read := ctx
+		if automatic[i] {
+			read = model.AutomaticDownload(ctx)
+		}
+		f, err := m.rowFile(read, msg)
 		if err != nil {
 			if ctx.Err() == nil {
 				fail(err)

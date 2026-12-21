@@ -57,15 +57,21 @@ type webApps struct {
 	connectWin  *appwindow.Window
 }
 
+// MiniAppRoot is where the browser profiles of Mini Apps and of the sites
+// shown in the window are kept, "" when the system tells no directory.
+func MiniAppRoot() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "komarugram-go", "miniapp")
+}
+
 // initMiniApps makes the window's runner, if the store can ask for Mini Apps.
 func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, account func() string) {
 	source, ok := store.(model.WebViewStore)
 	if !ok {
 		return
-	}
-	root := ""
-	if dir, err := os.UserConfigDir(); err == nil {
-		root = filepath.Join(dir, "komarugram-go", "miniapp")
 	}
 	w := &webApps{account: account, me: store.Me}
 	w.runner = miniapps.New(source, miniapps.Hooks{
@@ -121,7 +127,7 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
-	}, storage, root)
+	}, storage, MiniAppRoot())
 	a.mini = w
 }
 

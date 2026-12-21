@@ -238,6 +238,7 @@ func (s *Store) searchMedia(ctx context.Context, chat int64, kind model.SharedKi
 		}
 	} else {
 		page.Messages, err = s.ingest(ctx, raw, false, generation)
+		err = ifRoom(err)
 	}
 	sort.Slice(page.Messages, func(i, j int) bool { return page.Messages[i].Key.MessageID > page.Messages[j].Key.MessageID })
 	return page, err

@@ -124,7 +124,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		for index, msg := range e.Messages {
 			if !e.Cancelled[index] {
-				s.restoreOutgoingPreview(ctx, msg.Media)
+				s.restoreOutgoingPreview(ctx, msg.Media, msg.Kind)
 			}
 		}
 		s.history.mu.Lock()
@@ -431,7 +431,7 @@ func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err erro
 	// However long it takes, delivery goes on while it moves; out of time, it
 	// is an attempt that may have sent a whole upload (outgoingRetry).
 	var stalled atomic.Bool
-	timer := time.AfterFunc(outgoingPatience, func() {
+	timer := outgoingAfter(outgoingPatience, func() {
 		stalled.Store(true)
 		cancel()
 	})

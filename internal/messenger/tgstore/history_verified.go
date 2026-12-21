@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -45,7 +46,7 @@ func (c *conversation) chainOf(chat int64) (int64, bool) {
 	if !channelChat(chat) {
 		return c.commonChain, c.commonChain != 0
 	}
-	if p := c.peers[chat]; p.Kind == "" || p.Rights.Left {
+	if p := c.peers[chat]; p.Kind == "" || p.Rights.Left || c.uncounted {
 		return 0, false
 	}
 	if v, ok := c.channelChains[chat]; ok {
@@ -84,7 +85,7 @@ func (s *Store) keepCommonChain() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := cache.Put(ctx, historycache.VerifiedChainKey, chain); err != nil {
+	if err := ifRoom(cache.Put(ctx, historycache.VerifiedChainKey, chain)); err != nil {
 		log.Printf("tgstore: verified chain not kept: %v", err)
 	}
 }
@@ -111,7 +112,11 @@ func (c *conversation) loadChains(ctx context.Context) error {
 		return err
 	}
 	run++
-	if err = c.cache.Put(ctx, historycache.VerifiedRunKey, run); err != nil {
+	if err = c.cache.Put(ctx, historycache.VerifiedRunKey, run); noRoom(err) {
+		// The next run would count itself as this one, and vouch for what
+		// this one verified: the channels go without for the run.
+		c.uncounted = true
+	} else if err != nil {
 		return err
 	}
 	// A run ends a chain at most once per update gap: 1<<32 of them
@@ -159,8 +164,8 @@ func (s *Store) endChannelChains(channels []int64) {
 
 // verify records low..high of chat as verified at chain, when chain is
 // still the chat's: a chain that ended while the page was asked for tells
-// nothing of it.
-func (s *Store) verify(ctx context.Context, cache *historycache.Cache, chat int64, low, high int, chain int64) error {
+// nothing of it, nor does one whose messages were cleared since mark.
+func (s *Store) verify(ctx context.Context, cache *historycache.Cache, mark historycache.Mark, chat int64, low, high int, chain int64) error {
 	c := s.history
 	c.mu.Lock()
 	now, ok := c.chainOf(chat)
@@ -169,7 +174,10 @@ func (s *Store) verify(ctx context.Context, cache *historycache.Cache, chat int6
 		return nil
 	}
 	historylog.Printf("verified chat=%d %d..%d chain %d", chat, low, high, chain)
-	return cache.AddVerified(ctx, chat, low, high, chain)
+	if err := cache.AddVerifiedSince(ctx, mark, low, high, chain); !errors.Is(err, historycache.ErrCut) {
+		return s.unkept("keep a verified range", err)
+	}
+	return nil
 }
 
 // verifiedPage tells whether cached, the cache's page of chat next to

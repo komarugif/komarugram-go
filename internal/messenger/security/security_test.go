@@ -231,3 +231,43 @@ func TestFailedEnableIsNotEncrypting(t *testing.T) {
 		t.Fatalf("state after a failed encryption: %+v", st)
 	}
 }
+
+// Without the room to copy the local data, protection is neither enabled
+// nor disabled, and nothing is begun that would keep the user out.
+func TestSwitchChecksRoom(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "security")
+	m, err := OpenPath(path, &fakeTPM{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetMigration(func() error { return nil })
+	m.SetUnmigration(func() error { return nil })
+	full := true
+	m.SetRoomCheck(func(bool) error {
+		if full {
+			return &RoomError{Need: 100 << 20, Free: 30 << 20}
+		}
+		return nil
+	})
+	if err := m.Enable(t.Context(), "test"); err == nil {
+		t.Fatal("enabled without room")
+	}
+	if st := m.State(); st.Enabled || !st.Unlocked || st.NoRoom != 70<<20 {
+		t.Fatalf("%+v", st)
+	}
+	full = false
+	if err := m.Enable(t.Context(), "test"); err != nil {
+		t.Fatal(err)
+	}
+	full = true
+	if err := m.Disable(t.Context(), "test"); err == nil {
+		t.Fatal("disabled without room")
+	}
+	if st := m.State(); !st.Enabled || !st.Unlocked || m.Disabling() || st.NoRoom == 0 {
+		t.Fatalf("%+v", st)
+	}
+	full = false
+	if err := m.Disable(t.Context(), "test"); err != nil || m.State().NoRoom != 0 {
+		t.Fatal(err)
+	}
+}

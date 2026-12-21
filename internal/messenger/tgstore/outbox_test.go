@@ -22,6 +22,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/testenv"
 )
 
 func waitOutgoing(t *testing.T, s *Store, want int) {
@@ -554,7 +555,7 @@ func TestSendFailureNotToldWhileRetrying(t *testing.T) {
 
 // Without ffprobe a video fails by the error that tells what would help.
 func TestNoFFprobeError(t *testing.T) {
-	t.Setenv("PATH", "")
+	testenv.WithoutIntegrations(t)
 	clip := filepath.Join(t.TempDir(), "clip.mp4")
 	if err := os.WriteFile(clip, []byte("not read"), 0o600); err != nil {
 		t.Fatal(err)

@@ -128,7 +128,7 @@ func Open(protection *security.Manager, path, accountID string) (*sql.DB, error)
 	if accountID == "" {
 		return nil, errors.New("securedb: empty account id")
 	}
-	return open(protection, path, "sqlite/"+accountID)
+	return open(protection, path, "sqlite/"+accountID, false)
 }
 
 // OpenShared opens a database that belongs to no single account, such as the
@@ -138,10 +138,10 @@ func OpenShared(protection *security.Manager, path, name string) (*sql.DB, error
 	if name == "" {
 		return nil, errors.New("securedb: empty database name")
 	}
-	return open(protection, path, "sqlite-shared/"+name)
+	return open(protection, path, "sqlite-shared/"+name, false)
 }
 
-func open(protection *security.Manager, path, purpose string) (*sql.DB, error) {
+func open(protection *security.Manager, path, purpose string, readOnly bool) (*sql.DB, error) {
 	if protection == nil {
 		return nil, security.ErrNotProtected
 	}
@@ -151,7 +151,11 @@ func open(protection *security.Manager, path, purpose string) (*sql.DB, error) {
 	}
 	defer clear(key)
 	hexKey := hex.EncodeToString(key)
-	uri, err := FileURI(path, url.Values{"vfs": {"adiantum"}, "hexkey": {hexKey}})
+	q := url.Values{"vfs": {"adiantum"}, "hexkey": {hexKey}}
+	if readOnly {
+		q.Set("mode", "ro")
+	}
+	uri, err := FileURI(path, q)
 	if err != nil {
 		return nil, err
 	}
@@ -193,3 +197,11 @@ func (e redactedError) Error() string {
 }
 
 func (e redactedError) Unwrap() error { return e.err }
+
+// OpenReadOnly never creates a database for an inactive account.
+func OpenReadOnly(p *security.Manager, path, accountID string) (*sql.DB, error) {
+	if accountID == "" {
+		return nil, errors.New("securedb: empty account id")
+	}
+	return open(p, path, "sqlite/"+accountID, true)
+}

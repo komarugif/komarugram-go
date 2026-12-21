@@ -48,6 +48,7 @@ import (
 	"komarugram/internal/messenger/wallet"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
+	"komarugram/internal/traffic"
 	"komarugram/internal/tray"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/miniapp"
@@ -64,6 +65,7 @@ func (p *pathsFlag) Set(value string) error {
 }
 
 func main() {
+	miniapp.EnableWebKit()
 	demo := flag.Bool("demo", false, "run on demo data instead of signing in")
 	demoChats := flag.Int("demo-chats", 0, "run on demo data with this many generated chats added")
 	demoPanic := flag.Bool("demo-panic", false, "show the recovered-panic dialog once on demo data")
@@ -255,16 +257,25 @@ func main() {
 		}
 	}
 	// The settings come first: they tell the language of what follows.
+	stopTraffic := func() {}
 	var sharedPreferences *preferences.Store
 	if !*check {
 		var err error
 		if sharedPreferences, err = preferences.Open(); err != nil {
 			fail("settings: ", err)
 		}
+		stopTraffic = traffic.App.Start(sharedPreferences.DataDir(""))
+		defer stopTraffic()
 		followLanguage(sharedPreferences)
 		ui.ApplyGraphics(sharedPreferences.Global().Graphics)
 		catalog = localization.For(sharedPreferences.Global().Language)
 		reportLastCrash(catalog)
+		go func() {
+			defer crash.Recover("move the profile of sites", nil)
+			if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+				log.Printf("%v", err)
+			}
+		}()
 	}
 
 	protection, err := security.Open()
@@ -352,6 +363,7 @@ func main() {
 		if icon != nil {
 			icon.Close()
 		}
+		stopTraffic()
 		releaseInstance()
 		if flush != nil {
 			flush()
@@ -364,6 +376,10 @@ func main() {
 		}
 	}
 	windows.Store(accounts)
+	if sharedPreferences != nil {
+		go accounts.keepStorage()
+		accounts.followAutoDownload()
+	}
 	process.Open(accounts.startSpec())
 	process.Main()
 }
@@ -592,11 +608,12 @@ func windowOptions(prefs *preferences.Store) appwindow.Options {
 func newProcess(profile bool, profileDir string, catalog localization.Catalog, quit func()) *appwindow.Host {
 	process := new(appwindow.Host)
 	process.EnableCrashDialogs()
+	process.BeforeExit = ui.WaitForRecordings
 	if quit == nil {
 		quit = process.CloseAll
 	}
 	if r := diagnostics.Current(); r != nil {
-		process.BeforeExit = r.Close
+		process.BeforeExit = func() { ui.WaitForRecordings(); r.Close() }
 		signals := make(chan os.Signal, 1)
 		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 		go func() { <-signals; quit() }()

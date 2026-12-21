@@ -50,6 +50,13 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 		if peer.Kind == "channel" {
 			scope = chat
 		}
+		// The cache alone has them: that it had no room to delete them is
+		// an error, unlike for what Telegram tells of again.
+		if cache := s.Cache(); cache != nil {
+			if err := cache.Delete(ctx, scope, kept); err != nil {
+				return err
+			}
+		}
 		tops, err := s.deleteMessages(ctx, scope, kept)
 		if err != nil {
 			return err
@@ -81,7 +88,7 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 		s.changed()
 		all = all[n:]
 	}
-	return s.persistDialogs(ctx)
+	return ifRoom(s.persistDialogs(ctx))
 }
 
 // keptDeleted reports whether message id of chat is one Telegram deleted

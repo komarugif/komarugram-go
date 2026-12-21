@@ -83,6 +83,9 @@ type messageMenu struct {
 	corner  menuCorner
 	rect    image.Rectangle
 	shown   []menuAction
+	// cancels are the files on their way that saving would save, as the
+	// open menu was drawn last: its item cancels them instead.
+	cancels []model.MessageKey
 	items   [menuActions]surface
 	packs   emojiPackLookup
 	// reactions is the strip at the top, when the chat allows reactions;
@@ -428,6 +431,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 	case actionSaveHTML:
 		p.saveHTML(m, l)
 	case actionSave:
+		if len(p.messageMenu.cancels) > 0 {
+			p.cancelDownloads(p.messageMenu.cancels)
+			return
+		}
 		switch part, ok := p.menuPart(m); {
 		case ok:
 			p.albumSave.open(m, part)
@@ -558,6 +565,9 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 	case actionSaveMusic:
 		return l.T("menu.save_music")
 	case actionSave:
+		if len(p.messageMenu.cancels) > 0 {
+			return l.T("menu.cancel_download")
+		}
 		if m, ok := p.menuMessage(); ok {
 			if _, ok := p.menuPart(m); ok {
 				return l.T("menu.save")
@@ -680,6 +690,7 @@ func (p *chatPage) menuLayout(gtx layout.Context, l localization.Catalog) {
 			p.closeMenu()
 		} else {
 			m.shown = p.menuActions(msg)
+			m.cancels = p.menuDownloads(msg)
 			m.reactions.shown = p.menuReactions(msg)
 			m.reactedOf = msg.Reactions
 			if len(m.shown) == 0 && len(m.reactions.shown) == 0 {
@@ -724,7 +735,11 @@ func (p *chatPage) menuLayout(gtx layout.Context, l localization.Catalog) {
 				height = gtx.Dp(menuPackHeight)
 			}
 			inRect(gtx, image.Rect(0, y, menuSize.X, y+height), func(gtx layout.Context) layout.Dimensions {
-				return menuRow(gtx, m.item(a), menuIcon(a), p.menuLabel(a, l), a == actionEmojiPacks)
+				icon := menuIcon(a)
+				if a == actionSave && len(m.cancels) > 0 {
+					icon = iconClear
+				}
+				return menuRow(gtx, m.item(a), icon, p.menuLabel(a, l), a == actionEmojiPacks)
 			})
 			y += height
 			return layout.Dimensions{Size: image.Pt(menuSize.X, y)}

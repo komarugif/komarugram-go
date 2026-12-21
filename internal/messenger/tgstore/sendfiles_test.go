@@ -328,7 +328,7 @@ func TestShortSentVideoKeepsLocalPreview(t *testing.T) {
 	if err := jpeg.Encode(&jpegData, image.NewRGBA(image.Rect(0, 0, 32, 18)), nil); err != nil {
 		t.Fatal(err)
 	}
-	preview := s.saveOutgoingPreview(ctx, "outbox/130/0", jpegData.Bytes())
+	preview := s.saveOutgoingPreview(ctx, "outbox/130/0", jpegData.Bytes(), model.MessagePhoto)
 	if preview == nil {
 		t.Fatal("missing first frame")
 	}
@@ -712,7 +712,7 @@ func TestSendingVideoShowsItsPicture(t *testing.T) {
 // Sending as a file asks nothing of FFmpeg: without one, or with a video it
 // cannot read, the file goes without a thumbnail.
 func TestSendVideoFileWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	s, server := filesStore(t)
 	path := filepath.Join(t.TempDir(), "clip.mp4")
 	if err := os.WriteFile(path, []byte("not a video"), 0o600); err != nil {
@@ -777,4 +777,63 @@ func TestUploadScrubbedVideo(t *testing.T) {
 	if on, _ := os.ReadFile(path); !bytes.Equal(on, video) {
 		t.Fatal("the file on the disk changed")
 	}
+}
+
+func TestOutgoingRound(t *testing.T) {
+	s, server := filesStore(t)
+	s.history.histories[5] = &model.History{}
+	path := filepath.Join(t.TempDir(), "round.mp4")
+	if err := os.WriteFile(path, []byte("video bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var thumb bytes.Buffer
+	if err := jpeg.Encode(&thumb, image.NewRGBA(image.Rect(0, 0, 20, 20)), nil); err != nil {
+		t.Fatal(err)
+	}
+	msg := model.OutgoingMessage{Path: path, RandomID: 43, ReplyTo: 7, Round: &model.RoundNote{Side: 400, Duration: 1500 * time.Millisecond, Thumbnail: thumb.Bytes()}}
+	topic := s.history.topicChat(5, model.Topic{ID: 3})
+	e, err := s.enqueueOutgoing(t.Context(), 5, msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	pending := s.History(5).Messages
+	if len(pending) != 1 || pending[0].Kind != model.MessageRound || pending[0].Media.Thumbnail == nil || pending[0].ReplyToMessageID != 7 {
+		t.Fatalf("pending: %+v", pending)
+	}
+	s.startOutgoing()
+	if err := s.waitOutgoingResult(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.singles) != 1 || server.uploads != 2 {
+		t.Fatalf("%d sends and %d parts", len(server.singles), server.uploads)
+	}
+	req := server.singles[0]
+	doc := req.Media.(*tg.InputMediaUploadedDocument)
+	if doc.MimeType != "video/mp4" || doc.ForceFile || doc.Thumb == nil || req.ReplyTo.(*tg.InputReplyToMessage).ReplyToMsgID != 7 {
+		t.Fatalf("round: %+v", doc)
+	}
+	msg.RandomID++
+	msg.Path = filepath.Join(t.TempDir(), "topic.mp4")
+	if err := os.WriteFile(msg.Path, []byte("topic bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Send(t.Context(), topic.ID, msg); err != nil {
+		t.Fatal(err)
+	}
+	if len(server.singles) != 2 {
+		t.Fatal("missing topic message")
+	}
+	reply := server.singles[1].ReplyTo.(*tg.InputReplyToMessage)
+	if reply.TopMsgID != 3 || reply.ReplyToMsgID != 7 {
+		t.Fatalf("topic reply: %+v", reply)
+	}
+	for _, a := range doc.Attributes {
+		if v, ok := a.(*tg.DocumentAttributeVideo); ok && v.RoundMessage && v.SupportsStreaming && v.W == 400 && v.H == 400 && v.Duration == 1.5 {
+			return
+		}
+	}
+	t.Fatal("missing video message attribute")
 }

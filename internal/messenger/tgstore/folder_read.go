@@ -120,7 +120,7 @@ func (s *Store) ReadFolderChats(ctx context.Context, chats []model.FolderReadCha
 	}
 	saveCtx, stopSave := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stopSave()
-	return errors.Join(failure, s.persistDialogs(saveCtx))
+	return errors.Join(failure, ifRoom(s.persistDialogs(saveCtx)))
 }
 
 func (s *Store) readFolderChat(ctx context.Context, api *tg.Client, chat *model.FolderReadChat) error {

@@ -35,28 +35,28 @@ func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadS
 	return status, ok
 }
 
-// uploadProgress is the share of status a ring draws, below 0 before its
-// file's size is known.
-func uploadProgress(status model.UploadStatus) float32 {
-	if status.Total <= 0 {
+// transferShare is the share of a file on its way, up or down, that a ring
+// draws, below 0 before its size is known.
+func transferShare(done, total int64) float32 {
+	if total <= 0 {
 		return -1
 	}
-	return min(1, float32(status.Done)/float32(status.Total))
+	return min(1, float32(done)/float32(total))
 }
 
-// uploadPlateText is what the plate under a ring tells of status, as a file's
-// row tells of a download; nothing before its size is known.
-func uploadPlateText(status model.UploadStatus) string {
-	if status.Total <= 0 {
+// transferText is what the plate under a ring tells of a file on its way, as
+// a file's row does; nothing before its size is known.
+func transferText(done, total int64) string {
+	if total <= 0 {
 		return ""
 	}
-	return sendfiles.Size(status.Done) + " / " + sendfiles.Size(status.Total)
+	return sendfiles.Size(done) + " / " + sendfiles.Size(total)
 }
 
-// uploadPlateAt is where a plate lies under a ring of diameter in the middle
+// transferPlateAt is where a plate lies under a ring of diameter in the middle
 // of a tile: gap below it, in the middle, and inside the tile, over the ring's
 // edge if it must be.
-func uploadPlateAt(tile, plate image.Point, diameter, gap int) image.Point {
+func transferPlateAt(tile, plate image.Point, diameter, gap int) image.Point {
 	y := min((tile.Y+diameter)/2+gap, tile.Y-plate.Y-gap)
 	return image.Pt(max(0, (tile.X-plate.X)/2), max(0, y))
 }

@@ -22,6 +22,17 @@ var errOutgoingCancelled = errors.New("outbox: cancelled")
 // moving: an upload may take as long as its size asks.
 var outgoingPatience = 10 * time.Minute
 
+// patienceTimer runs out when nothing moved for outgoingPatience; a
+// *time.Timer, or a test's, which runs on a clock of its own rather than
+// on how fast the machine is.
+type patienceTimer interface {
+	Stop() bool
+	Reset(time.Duration) bool
+}
+
+// outgoingAfter starts the timer of outgoingPatience.
+var outgoingAfter = func(d time.Duration, f func()) patienceTimer { return time.AfterFunc(d, f) }
+
 // uploadTable is how far each file on its way went. It has a lock of its
 // own: the history reads it in every frame, and the queue's is held across
 // writes to the database.

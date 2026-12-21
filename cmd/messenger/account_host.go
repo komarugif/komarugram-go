@@ -25,6 +25,7 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
+	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/install"
@@ -35,6 +36,7 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/storage"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
 	"komarugram/internal/miniappprefs"
@@ -54,6 +56,12 @@ const logOutTimeout = 30 * time.Second
 // and adds those given with -tdata, and then becomes the window of one of
 // them, or signs in to a new one.
 type accountWindows struct {
+	storage storage.Service
+	// storageLocks keep an account, by its id, from being opened, removed or
+	// cleared at once.
+	storageLocks keylock.Locks
+	// sweeper removes the media the settings say are not to be kept.
+	sweeper storage.Sweeper
 	mu      sync.Mutex
 	process *appwindow.Host
 	options appwindow.Options
@@ -490,13 +498,19 @@ func (h *accountWindows) LogOut(id string) {
 		if err != nil {
 			log.Printf("account %s: log out in Telegram: %v", id, err)
 		}
-		if err := h.manager.Remove(a); err != nil {
+		unlock := h.storageLocks.Lock(a.ID)
+		removeErr := h.manager.Remove(a)
+		unlock()
+		if err := removeErr; err != nil {
 			log.Printf("account %s: %v", id, err)
 			h.mu.Lock()
 			delete(h.leaving, id)
 			h.mu.Unlock()
 			h.notify()
 			return
+		}
+		if err := storage.LeaveAccount(context.Background(), a.ID); err != nil {
+			log.Printf("account %s: remove its browser profiles: %v", id, err)
 		}
 		h.mu.Lock()
 		delete(h.accounts, id)
@@ -1066,7 +1080,12 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	store.SetMediaDir(a.MediaPath())
-	if err := store.Configure(ctx, a.ID, a.HistoryPath(), h.security); err != nil {
+	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
+	store.SetAutoPolicy(storage.AutoPolicy(h.preferences.Global().AutoDownload))
+	unlock := h.storageLocks.Lock(a.ID)
+	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
+	unlock()
+	if err := configureErr; err != nil {
 		return err
 	}
 	defer store.Disconnect()
@@ -1093,4 +1112,99 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 		// its pts falls behind after each read, deletion or message sent,
 		// and the next update waits for a getDifference.
 		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+}
+
+// Storage takes the account list under the host lock, then releases it
+// before asking any store or filesystem for data.
+func (h *accountWindows) Storage(ctx context.Context, current string) model.StorageSnapshot {
+	return h.storage.Scan(ctx, h.storageSources(), h.security)
+}
+func (h *accountWindows) PlanCleanup(ctx context.Context, req model.CleanupRequest) model.CleanupPlan {
+	return storage.PlanCleanup(ctx, req, h.security, &h.storageLocks, h.storageSources)
+}
+
+// PlanMessages implements model.MessagesCleaner.
+func (h *accountWindows) PlanMessages(ctx context.Context, req model.MessagesRequest) model.MessagesPlan {
+	return storage.PlanMessages(ctx, req, time.Now(), h.security, &h.storageLocks, h.storageSources)
+}
+
+// SetStorageException implements model.StorageKeeper.
+func (h *accountWindows) SetStorageException(ctx context.Context, account string, chat int64, keep *model.KeepMedia) error {
+	return storage.SetException(ctx, account, chat, keep, h.security, &h.storageLocks, h.storageSources)
+}
+
+// ApplyStoragePolicy implements model.StorageKeeper: the settings changed.
+func (h *accountWindows) ApplyStoragePolicy(ctx context.Context) { h.sweep(ctx, true) }
+
+// followAutoDownload has the accounts running download on their own what the
+// settings say, as they change.
+func (h *accountWindows) followAutoDownload() {
+	h.preferences.Subscribe(func() {
+		policy := storage.AutoPolicy(h.preferences.Global().AutoDownload)
+		h.mu.Lock()
+		stores := make([]*tgstore.Store, 0, len(h.sessions))
+		for _, s := range h.sessions {
+			stores = append(stores, s.store)
+		}
+		h.mu.Unlock()
+		for _, store := range stores {
+			store.SetAutoPolicy(policy)
+		}
+	})
+}
+
+func (h *accountWindows) sweep(ctx context.Context, all bool) {
+	policy := storage.Policy(h.preferences.Global().MediaRules)
+	h.sweeper.Sweep(ctx, all, time.Now(), policy, h.security, &h.storageLocks, h.storageSources)
+}
+
+// keepStorage removes what the settings say is not to be kept of the media of
+// the accounts, for as long as the process runs: not at once, while it starts,
+// and then as often as the sweeper finds an account due, one unlocked
+// meanwhile too.
+func (h *accountWindows) keepStorage() {
+	defer crash.Recover("remove media not used for long", nil)
+	for {
+		time.Sleep(2 * time.Minute)
+		h.sweep(context.Background(), false)
+	}
+}
+
+func (h *accountWindows) storageSources() []storage.Source {
+	h.mu.Lock()
+	var sources []storage.Source
+	var sessions []*accountSession
+	for i, id := range h.order {
+		a := h.accounts[id]
+		if a == nil || h.leaving[id] {
+			continue
+		}
+		sources = append(sources, storage.Source{ID: id, Name: h.nameLocked(id, i+1), History: a.HistoryPath(), Media: a.MediaPath()})
+		sessions = append(sessions, h.sessions[id])
+	}
+	h.mu.Unlock()
+	locked := false
+	if h.security != nil {
+		state := h.security.State()
+		locked = state.Enabled && !state.Unlocked
+	}
+	for i, s := range sessions {
+		sources[i].Locked = locked
+		if s != nil {
+			sources[i].Locked = locked || s.locked.Load()
+			sources[i].Cache = s.store.Cache()
+			sources[i].Activity = s.store.MediaActivity()
+			sources[i].Invalidate = s.invalidate
+			sources[i].MessagesCleared = s.store.MessagesCleared
+		}
+	}
+	return sources
+}
+
+func (h *accountWindows) ClearProfile(ctx context.Context, sh model.StorageShare) model.CleanupResult {
+	return storage.ClearProfile(ctx, sh, h.storageSources())
+}
+
+func (h *accountWindows) StorageDetails(ctx context.Context, keys []model.StorageKey) map[model.StorageKey]model.StorageDetail {
+	return storage.Details(ctx, keys, h.security, &h.storageLocks, h.storageSources)
 }

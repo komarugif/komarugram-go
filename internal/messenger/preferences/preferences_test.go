@@ -971,3 +971,18 @@ func TestTrustedSitesPersist(t *testing.T) {
 		t.Fatalf("emptied list came back as %v", got)
 	}
 }
+
+func TestRoundVideoPreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	s, err := OpenPath(path)
+	if err != nil || s.Global().RoundVideo {
+		t.Fatalf("default recording mode: %v", err)
+	}
+	if err := s.SetRoundVideo(true); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenPath(path)
+	if err != nil || !again.Global().RoundVideo {
+		t.Fatalf("lost video mode: %v", err)
+	}
+}

@@ -59,6 +59,8 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
@@ -183,7 +185,8 @@ func (x *xconn) findWindow(pid int) C.Window {
 	return best
 }
 
-// children lists the windows w keeps, on a slice the caller must not keep.
+// children copies the window IDs before XFree releases XQueryTree's
+// array. Walking the tree recursively makes more Xlib calls.
 //
 // It runs with xmu held.
 func (x *xconn) children(w C.Window) []C.Window {
@@ -194,7 +197,7 @@ func (x *xconn) children(w C.Window) []C.Window {
 		return nil
 	}
 	defer C.XFree(unsafe.Pointer(kids))
-	return unsafe.Slice(kids, int(n))
+	return slices.Clone(unsafe.Slice(kids, int(n)))
 }
 
 // windowPID reads the process id a window tells of itself by _NET_WM_PID,
@@ -410,7 +413,7 @@ type embedProto interface {
 // the window keeps handling events, and the site appears in the panel once
 // the browser's window is taken into it. What is asked of the Embed before
 // the browser is there is kept, and applied as soon as it is.
-func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
+func openEmbedded(ctx context.Context, root, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
 	chosen := findBrowser()
 	if !chosen.found || (chosen.engine != engineChromium && chosen.engine != engineFirefox) || chosen.usable() != nil {
 		return nil, fmt.Errorf("no Chromium-based browser or Firefox found to embed a site in")
@@ -434,21 +437,22 @@ func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.
 		bounds:    bounds,
 		visible:   true,
 	}
-	go e.start(ctx, url, parent, size, chosen)
+	go e.start(ctx, root, url, parent, size, chosen)
 	return e, nil
 }
 
 // start brings the browser up and takes its window into the client's own,
 // on a goroutine of openEmbedded's.
-func (e *x11Embed) start(ctx context.Context, url string, parent uintptr, size image.Point, chosen browser) {
+func (e *x11Embed) start(ctx context.Context, root, url string, parent uintptr, size image.Point, chosen browser) {
 	// What the news feed opens keeps what the site keeps between
 	// launches: its own persistent profile, apart from the Mini Apps',
-	// and apart between the engines, whose profiles nothing of the
-	// other's can read.
-	profile := Profile{Storage: PerApp, App: "news-sites"}
+	// and apart between the engines.
+	if err := MoveSites(root); err != nil {
+		log.Printf("miniapp: %v", err)
+	}
+	profile := Profile{Storage: Sites, Root: root, App: siteApp(chosen.engine)}
 	page := Page{Width: size.X, Height: size.Y}
 	if chosen.engine == engineFirefox {
-		profile.App = "news-sites-firefox"
 		page.Env = []string{"GDK_BACKEND=x11"}
 	} else {
 		page.Args = []string{"--ozone-platform=x11"}

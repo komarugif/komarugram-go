@@ -35,7 +35,7 @@ const (
 // and the parts that follow them, into the medium's file in the cache.
 // The decrypted working set is bounded independently of the file's total size.
 type rangeReader struct {
-	file *historycache.MediaFile
+	file mediaFile
 	// download reads the user's download of the medium in place of
 	// Telegram.
 	download *standIn
@@ -65,6 +65,34 @@ type rangeReader struct {
 	refreshed int
 }
 
+// mediaFile is the file a medium is kept in, nil where the cache failed to
+// open it: the parts then come from Telegram each time, and are kept nowhere.
+type mediaFile struct{ *historycache.MediaFile }
+
+func (f mediaFile) complete() bool { return f.MediaFile != nil && f.Complete() }
+
+func (f mediaFile) has(i int) bool { return f.MediaFile != nil && f.Has(i) }
+
+func (f mediaFile) read(i int) ([]byte, error) {
+	if f.MediaFile == nil {
+		return nil, historycache.ErrMissing
+	}
+	return f.ReadChunk(i, nil)
+}
+
+func (f mediaFile) write(i int, b []byte) error {
+	if f.MediaFile == nil {
+		return nil
+	}
+	return f.WriteChunk(i, b)
+}
+
+func (f mediaFile) close() {
+	if f.MediaFile != nil {
+		f.MediaFile.Close()
+	}
+}
+
 // pendingPart is a part being fetched: done closes when b or err is set.
 type pendingPart struct {
 	done chan struct{}
@@ -86,38 +114,44 @@ func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, 
 	}
 	if m.Media.Size <= streamPartSize {
 		// A small medium is in the database whole, when it is there.
-		if b, e := cache.Media(ctx, m.Media.ID); e != nil {
+		release := s.mediaActivity.Hold(m.Media.ID)
+		if b, e := cache.Media(ctx, m.Media.ID); s.spare("read media", e) != nil {
+			release()
 			return nil, 0, nil, e
 		} else if len(b) > 0 {
-			return bytes.NewReader(b), int64(len(b)), func() {}, nil
+			cache.NoteMedia(ctx, &m)
+			return bytes.NewReader(b), int64(len(b)), release, nil
 		}
+		release()
 	}
-	file, e := cache.MediaFile(ctx, m.Media.ID, m.Media.Size)
-	if e != nil {
+	opened, e := cache.MediaFileKind(ctx, m.Media.ID, m.Media.Size, m.CachedKind(m.Media.ID))
+	if e = s.spare("open a medium's file", e); e != nil {
 		return nil, 0, nil, e
 	}
+	file := mediaFile{opened}
 	download := new(standIn)
-	if !ok && !file.Complete() {
+	if !ok && !file.complete() {
 		download.open(ctx, cache, m, m.Media.Size)
 	}
-	if !ok && !file.Complete() && download.file == nil {
+	if !ok && !file.complete() && download.file == nil {
 		var e error
 		ok, e = cache.Get(ctx, "ref/"+m.Media.ID, &ref)
 		if e == nil && !ok {
 			e = errors.New("video location unavailable")
 		}
 		if e != nil {
-			file.Close()
+			file.close()
 			download.close()
 			return nil, 0, nil, e
 		}
 	}
+	cache.NoteMedia(ctx, &m)
 	ctx, cancel := context.WithCancel(ctx)
 	r := &rangeReader{file: file, download: download, ctx: ctx, cancel: cancel, store: s, message: m, location: ref, size: m.Media.Size,
 		chunks: map[int64][]byte{}, pending: map[int64]*pendingPart{}, ahead: make(chan struct{}, streamParallel)}
 	return r, r.size, func() {
 		cancel()
-		r.file.Close()
+		r.file.close()
 		r.download.close()
 		r.cdnMu.Lock()
 		defer r.cdnMu.Unlock()
@@ -280,14 +314,17 @@ func (r *rangeReader) load(offset int64) ([]byte, error) {
 	cache, pool := c.cache, c.pool
 	c.mu.Unlock()
 	chunk := int(offset / streamPartSize)
-	b, e := r.file.ReadChunk(chunk, nil)
+	b, e := r.file.read(chunk)
 	if !errors.Is(e, historycache.ErrMissing) {
-		return b, e
+		if e = r.store.spare("read a part of a medium", e); e == nil {
+			return b, nil
+		}
+		return nil, e
 	}
 	r.download.open(r.ctx, cache, r.message, r.size)
 	if b := r.download.chunk(chunk); b != nil {
 		// The cache has it again, from the disk.
-		return b, r.file.WriteChunk(chunk, b)
+		return b, r.store.spare("keep a part of a medium", r.file.write(chunk, b))
 	}
 	if pool == nil {
 		return nil, errors.New("video range is not cached; reconnect to Telegram")
@@ -362,7 +399,7 @@ func (r *rangeReader) load(offset int64) ([]byte, error) {
 	if want := min(int64(streamPartSize), r.size-offset); int64(len(b)) != want {
 		return nil, fmt.Errorf("video range of %d bytes, %d expected", len(b), want)
 	}
-	if e = r.file.WriteChunk(chunk, b); e != nil {
+	if e = r.store.spare("keep a part of a medium", r.file.write(chunk, b)); e != nil {
 		return nil, e
 	}
 	return b, nil

@@ -17,7 +17,12 @@ import (
 )
 
 type Store struct {
-	recentInline []model.InlineBot
+	clearedProfiles map[model.StorageShare]bool
+	// clearedMessages are 1 for the accounts whose messages were cleared.
+	clearedMessages [2]int64
+	exceptions      map[string]map[int64]model.KeepMedia
+	clearedMedia    map[model.StorageKey]bool
+	recentInline    []model.InlineBot
 	// gifts are what the demo's own gifts became: shown or hidden, and
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts

@@ -28,13 +28,9 @@ func (c *Cache) KeepsDeleted() bool {
 	return c.keepDeleted.Load()
 }
 
-// MarkDeleted keeps messages Telegram deleted in the history, marked
-// Deleted, and returns them; chat 0 is the ids of every chat but channels,
-// which share their ids. A message of a chat skip returns true for, or any
-// when deleted messages are not kept, is deleted as by Delete.
-func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip func(chat int64) bool) ([]model.Message, error) {
+func (c *Cache) markDeletedOnce(ctx context.Context, chat int64, ids []int, skip func(chat int64) bool) ([]model.Message, error) {
 	if !c.keepDeleted.Load() {
-		return nil, c.Delete(ctx, chat, ids)
+		return nil, c.delete(ctx, chat, ids)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -57,6 +53,9 @@ func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip fun
 				if _, err = tx.ExecContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE chat=? AND id=?`, one, id); err != nil {
 					return nil, err
 				}
+				if _, err = tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, one, id); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			m, ok, err := markDeleted(ctx, tx, one, id)
@@ -68,7 +67,16 @@ func (c *Cache) MarkDeleted(ctx context.Context, chat int64, ids []int, skip fun
 			}
 		}
 	}
-	return kept, tx.Commit()
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	if len(kept) > 0 {
+		// Their media may not download again: they are protected now.
+		if err = c.loadProtectedLocked(); err != nil {
+			return kept, err
+		}
+	}
+	return kept, nil
 }
 
 // chatsOf are the chats, channels aside, that have a message of id.
@@ -108,35 +116,45 @@ func markDeleted(ctx context.Context, tx *sql.Tx, chat int64, id int) (model.Mes
 	if b, err = json.Marshal(m); err != nil {
 		return model.Message{}, false, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE messages SET payload=?,deleted=? WHERE chat=? AND id=?`, b, deletedKept, chat, id)
-	return m, err == nil, err
+	if _, err = tx.ExecContext(ctx, `UPDATE messages SET payload=?,deleted=? WHERE chat=? AND id=?`, b, deletedKept, chat, id); err != nil {
+		return model.Message{}, false, err
+	}
+	return m, true, refMessageTx(ctx, tx, &m, refMessage, true)
 }
 
 // keepEdit keeps the message m replaces when m changes its text, as its
 // version before the edit.
-func keepEdit(ctx context.Context, tx *sql.Tx, m model.Message) error {
+// It tells whether it kept one.
+func keepEdit(ctx context.Context, tx *sql.Tx, m model.Message) (bool, error) {
 	var b []byte
 	err := tx.QueryRowContext(ctx, `SELECT payload FROM messages WHERE chat=? AND id=? AND deleted=0 AND payload IS NOT NULL`, m.Key.ChatID, m.Key.MessageID).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	var old model.Message
 	if err = json.Unmarshal(b, &old); err != nil {
-		return err
+		return false, err
 	}
 	// As AyuGram does, only a text that changed, from something.
 	if old.Text == "" || old.Text == m.Text || m.EditedAt.IsZero() || old.EditedAt.Equal(m.EditedAt) {
-		return nil
+		return false, nil
 	}
 	at := old.EditedAt
 	if at.IsZero() {
 		at = old.Date
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload) VALUES(?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, at.Unix(), b)
-	return err
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload) VALUES(?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, at.Unix(), b)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return false, err
+	}
+	// An earlier version is gone from Telegram: its media are protected.
+	return true, refMessageTx(ctx, tx, &old, refEdit, true)
 }
 
 // Edits are the versions message id of chat had before its edits, oldest

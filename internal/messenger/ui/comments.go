@@ -176,6 +176,9 @@ func (a *App) openTopicAt(forum model.Chat, topic model.Topic, at model.MessageI
 
 // closeComments goes back from the comments to their channel.
 func (a *App) closeComments() {
+	if a.comments != nil && a.comments.composer != nil {
+		a.comments.composer.cancelRecording()
+	}
 	if a.thread == nil {
 		return
 	}

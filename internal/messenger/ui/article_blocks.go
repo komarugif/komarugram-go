@@ -857,7 +857,7 @@ func (a *articleDraw) cardPlate(gtx layout.Context, s *surface, c articleCardDat
 	case "place":
 		icon = iconPlace
 	case "channel":
-		icon = iconChannels
+		icon = iconKindChannel
 	}
 	px := gtx.Dp(22)
 	textX := pad + px + gtx.Dp(10)

@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 
 	"gio-mw/wdk"
@@ -25,6 +26,9 @@ type avatarSource interface {
 type avatarImages struct {
 	source avatarSource
 	media  *chatmedia.Manager
+	// whole leaves the blurred previews out: the letters show until the
+	// photo itself is there.
+	whole bool
 }
 
 func newAvatarImages(source model.ConversationStore, changed func()) *avatarImages {
@@ -32,7 +36,7 @@ func newAvatarImages(source model.ConversationStore, changed func()) *avatarImag
 	if !ok {
 		return nil
 	}
-	return &avatarImages{s, chatmedia.NewAvatars(source, changed)}
+	return &avatarImages{source: s, media: chatmedia.NewAvatars(source, changed)}
 }
 
 // avatarPhoto is the picture of id's avatar as it shows now, a frame of
@@ -55,7 +59,7 @@ func (s *avatarImages) photo(id int64, animate bool) image.Image {
 	}
 	status := s.media.Status(msg, false)
 	im := status.Frame
-	if im == nil {
+	if im == nil && !s.whole {
 		im = status.Preview
 	}
 	if msg.Media.Thumbnail != nil && animate {
@@ -283,4 +287,40 @@ func (p *chatPage) stickyAvatars(gtx layout.Context, cover int) {
 			})
 		}
 	}
+}
+
+// cachedSource reads media from what the account keeps on the disk.
+type cachedSource interface {
+	model.MediaActivitySource
+	CachedMedia(context.Context, model.Message) ([]byte, error)
+}
+
+// cachedOnly is a source of media which downloads nothing.
+type cachedOnly struct{ cachedSource }
+
+func (s cachedOnly) Media(ctx context.Context, m model.Message) ([]byte, error) {
+	return s.CachedMedia(ctx, m)
+}
+
+// newCachedAvatars are the avatars source keeps, nil for a store that does
+// not tell them from those it would download.
+func newCachedAvatars(source model.ConversationStore, changed func()) *avatarImages {
+	s, ok := source.(avatarSource)
+	cached, local := source.(cachedSource)
+	if !ok || !local {
+		return nil
+	}
+	return &avatarImages{source: s, media: chatmedia.NewAvatars(cachedOnly{cached}, changed), whole: true}
+}
+
+// cachedAvatar draws the avatars of Storage Usage: those in the cache, and
+// the letters of the rest. A blurred preview would stay blurred there, as
+// nothing is on its way to replace it. Listing the chats must not
+// fill the cache they are listed to clear.
+func (a *App) cachedAvatar(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
+	avatars := a.cachedAvatars
+	if avatars == nil {
+		avatars = a.avatars
+	}
+	return avatars.layout(gtx, &a.images, false, id, kind, title, size)
 }

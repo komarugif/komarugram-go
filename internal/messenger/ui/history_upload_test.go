@@ -40,10 +40,10 @@ func (s *uploadingStore) CancelUpload(key model.MessageKey) { s.cancelled <- key
 func TestClickCancelsUpload(t *testing.T) {
 	media := func(kind model.MessageKind) *model.MessageMedia {
 		return &model.MessageMedia{ID: "outbox/1/0", MIMEType: map[model.MessageKind]string{
-			model.MessagePhoto: "image/png", model.MessageVideo: "video/mp4", model.MessageFile: "text/plain", model.MessageMusic: "audio/mpeg", model.MessageVoice: "audio/ogg",
+			model.MessagePhoto: "image/png", model.MessageVideo: "video/mp4", model.MessageFile: "text/plain", model.MessageMusic: "audio/mpeg", model.MessageVoice: "audio/ogg", model.MessageRound: "video/mp4",
 		}[kind], FileName: "a", Size: 1000, Width: 100, Height: 100}
 	}
-	for _, kind := range []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageFile, model.MessageMusic, model.MessageVoice} {
+	for _, kind := range []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageFile, model.MessageMusic, model.MessageVoice, model.MessageRound} {
 		store := &uploadingStore{Store: mockstore.New(time.Now(), 0), status: model.UploadStatus{Done: 400, Total: 1000}, cancelled: make(chan model.MessageKey, 4)}
 		p := newChatPage(store, func() {})
 		t.Cleanup(p.Close)
@@ -68,7 +68,11 @@ func TestClickCancelsUpload(t *testing.T) {
 		click := func(m model.Message) {
 			frame(m)
 			for _, k := range []pointer.Kind{pointer.Press, pointer.Release} {
-				router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(22, 22)})
+				pos := f32.Pt(22, 22)
+				if kind == model.MessageRound {
+					pos = r.audio.round.center.Add(f32.Pt(float32(roundPad), float32(roundPad)))
+				}
+				router.Queue(pointer.Event{Kind: k, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos})
 				frame(m)
 			}
 		}
@@ -92,29 +96,29 @@ func TestClickCancelsUpload(t *testing.T) {
 // The plate tells how far a file went once its size is known, under the ring,
 // and stays inside a tile too low for it to lie clear of the ring.
 func TestUploadPlate(t *testing.T) {
-	if got := uploadPlateText(model.UploadStatus{}); got != "" {
+	if got := transferText(0, 0); got != "" {
 		t.Fatalf("no size known: %q", got)
 	}
-	if got := uploadPlateText(model.UploadStatus{Done: 1 << 20, Total: 5 << 20}); got != "1.0 MB / 5.0 MB" {
+	if got := transferText(1<<20, 5<<20); got != "1.0 MB / 5.0 MB" {
 		t.Fatalf("midway: %q", got)
 	}
 	plate := image.Pt(100, 20)
-	if got := uploadPlateAt(image.Pt(300, 300), plate, 48, 4); got != image.Pt(100, 178) {
+	if got := transferPlateAt(image.Pt(300, 300), plate, 48, 4); got != image.Pt(100, 178) {
 		t.Fatalf("in a large tile: %v", got)
 	}
-	if got := uploadPlateAt(image.Pt(90, 90), plate, 48, 4); got != image.Pt(0, 66) {
+	if got := transferPlateAt(image.Pt(90, 90), plate, 48, 4); got != image.Pt(0, 66) {
 		t.Fatalf("in a small tile: %v", got)
 	}
 }
 
 func TestUploadProgressShare(t *testing.T) {
-	if got := uploadProgress(model.UploadStatus{}); got >= 0 {
+	if got := transferShare(0, 0); got >= 0 {
 		t.Fatalf("no size known: %v", got)
 	}
-	if got := uploadProgress(model.UploadStatus{Done: 1, Total: 4}); got != .25 {
+	if got := transferShare(1, 4); got != .25 {
 		t.Fatalf("a quarter: %v", got)
 	}
-	if got := uploadProgress(model.UploadStatus{Done: 5, Total: 4}); got != 1 {
+	if got := transferShare(5, 4); got != 1 {
 		t.Fatalf("over: %v", got)
 	}
 }

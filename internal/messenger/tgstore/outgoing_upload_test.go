@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -34,8 +36,80 @@ type heldServer struct {
 	sending chan struct{}
 	files   map[int64]int
 	stopped bool
-	// pause is how long each part takes, one at a time.
+	// pause is how long each part takes, one at a time; clock, when set,
+	// is moved by it rather than slept on.
 	pause time.Duration
+	clock *patienceClock
+	// told, when set, is how much of the file the store knows went: a part
+	// takes its time once the one before it, of answered, is known to have.
+	// Several come at once, and on a loaded machine all their time passed
+	// before the first was told of.
+	told     func() int64
+	answered int64
+}
+
+// patienceClock is a clock of the test's own for the timer of
+// outgoingPatience: time passes only when the test moves it, however
+// loaded the machine is.
+type patienceClock struct {
+	mu     sync.Mutex
+	now    time.Duration
+	timers []*patienceClockTimer
+}
+
+type patienceClockTimer struct {
+	clock *patienceClock
+	at    time.Duration
+	f     func()
+	// done is set once it fired or was stopped.
+	done bool
+}
+
+func (c *patienceClock) after(d time.Duration, f func()) patienceTimer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t := &patienceClockTimer{clock: c, at: c.now + d, f: f}
+	c.timers = append(c.timers, t)
+	return t
+}
+
+// advance moves the clock by d, and fires the timers it reaches.
+func (c *patienceClock) advance(d time.Duration) {
+	c.mu.Lock()
+	c.now += d
+	var due []func()
+	for _, t := range c.timers {
+		if !t.done && t.at <= c.now {
+			t.done = true
+			due = append(due, t.f)
+		}
+	}
+	c.mu.Unlock()
+	for _, f := range due {
+		f()
+	}
+}
+
+func (c *patienceClock) elapsed() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (t *patienceClockTimer) Stop() bool {
+	t.clock.mu.Lock()
+	defer t.clock.mu.Unlock()
+	was := !t.done
+	t.done = true
+	return was
+}
+
+func (t *patienceClockTimer) Reset(d time.Duration) bool {
+	t.clock.mu.Lock()
+	defer t.clock.mu.Unlock()
+	was := !t.done
+	t.at, t.done = t.clock.now+d, false
+	return was
 }
 
 func newHeldServer() *heldServer {
@@ -51,7 +125,15 @@ func (h *heldServer) invoke(ctx context.Context, in bin.Encoder, out bin.Decoder
 	switch r := in.(type) {
 	case *tg.UploadSaveFilePartRequest:
 		h.mu.Lock()
-		time.Sleep(h.pause)
+		if h.clock != nil {
+			for h.told != nil && h.told() < h.answered && ctx.Err() == nil {
+				time.Sleep(time.Millisecond)
+			}
+			h.answered += int64(len(r.Bytes))
+			h.clock.advance(h.pause)
+		} else {
+			time.Sleep(h.pause)
+		}
 		if h.held == 0 {
 			h.held = r.FileID
 		}
@@ -296,7 +378,9 @@ func TestCancelEveryFileEndsTheMessage(t *testing.T) {
 		done <- s.Send(context.Background(), 5, model.OutgoingMessage{RandomID: 1000, Files: &model.OutgoingFiles{Group: true, Paths: []string{picture(t, dir, "a.png", 30, 20), picture(t, dir, "b.png", 30, 20)}}})
 	}()
 	waitEntered(t, server)
-	for _, key := range pendingKeys(s) {
+	// The one held last: cancelled first, it would let the other go up, and
+	// be sent before its own cancel.
+	for _, key := range slices.Backward(pendingKeys(s)) {
 		s.CancelUpload(key)
 	}
 	select {
@@ -402,14 +486,23 @@ func TestCancelledFileStaysCancelledAfterRestart(t *testing.T) {
 // An upload goes on for as long as its file moves, however long that is; one
 // that stops is an attempt out of time.
 func TestUploadOutlastsPatienceWhileItMoves(t *testing.T) {
-	patience := outgoingPatience
-	// The pause between two parts is well within the patience, with room for a
-	// slow machine to read and send a part in it, as Haiku in a virtual
-	// machine does; the parts take far longer than it in all.
-	outgoingPatience = 400 * time.Millisecond
-	t.Cleanup(func() { outgoingPatience = patience })
+	patience, after := outgoingPatience, outgoingAfter
+	// Time passes on the test's clock, by a part's pause as each part is
+	// sent: a slow or loaded machine takes no more of the patience than a
+	// fast one. The pause is well within the patience; the parts take far
+	// longer than it in all.
+	clock := new(patienceClock)
+	outgoingPatience, outgoingAfter = 400*time.Millisecond, clock.after
+	t.Cleanup(func() { outgoingPatience, outgoingAfter = patience, after })
 	s, server := heldStore(t)
-	server.pause = 100 * time.Millisecond
+	server.pause, server.clock = 100*time.Millisecond, clock
+	server.told = func() int64 {
+		for _, key := range pendingKeys(s) {
+			status, _ := s.UploadStatus(key)
+			return status.Done
+		}
+		return math.MaxInt64
+	}
 	close(server.release)
 	// Parts of 512 KB, one by one: far longer than the patience in all.
 	queueFiles(t, s, "", false, bigFile(t, "big.bin", 4<<20))
@@ -419,6 +512,9 @@ func TestUploadOutlastsPatienceWhileItMoves(t *testing.T) {
 	waitOutgoing(t, s, 0)
 	if e.Attempts != 0 || len(server.singles) != 1 {
 		t.Fatalf("%d attempts lost, %d sent", e.Attempts, len(server.singles))
+	}
+	if clock.elapsed() <= outgoingPatience {
+		t.Fatalf("the upload took %v, within the patience", clock.elapsed())
 	}
 }
 

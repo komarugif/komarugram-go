@@ -53,7 +53,10 @@ type sharedMenu struct {
 	id    model.MessageID
 	at    image.Point
 	shown []sharedAction
-	items [sharedActions]surface
+	// cancels are the files on their way that saving would save, as when
+	// the open menu was updated last: its item cancels them instead.
+	cancels []model.MessageKey
+	items   [sharedActions]surface
 	// press takes the right clicks over the dialog, for where the menu
 	// opens; dismiss, the clicks around the open menu; panel, those on it.
 	press, dismiss, panel byte
@@ -261,6 +264,7 @@ func (p *chatInfo) openSharedMenu(gtx layout.Context, m model.Message) {
 	}
 	p.sharedMenu.open, p.sharedMenu.id, p.sharedMenu.at, p.sharedMenu.shown = true, m.Key.MessageID, p.sharedMenu.pressAt, shown
 	p.sharedMenu.menu = contextMenu{}
+	p.sharedMenu.cancels = p.renderer.downloadsOf(messageParts(m))
 	gtx.Execute(op.InvalidateCmd{})
 }
 
@@ -309,6 +313,9 @@ func (p *chatInfo) sharedMenuUpdate(gtx layout.Context, l localization.Catalog) 
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
+	if m.open {
+		m.cancels = p.renderer.downloadsOf(messageParts(msg))
+	}
 }
 
 func (p *chatInfo) sharedDo(gtx layout.Context, a sharedAction, m model.Message, l localization.Catalog) {
@@ -320,7 +327,9 @@ func (p *chatInfo) sharedDo(gtx layout.Context, a sharedAction, m model.Message,
 		p.modal.Close()
 		open(m)
 	case sharedSave:
-		if len(m.Attachments) > 1 {
+		if cancels := p.sharedMenu.cancels; len(cancels) > 0 {
+			r.cancelDownloads(cancels)
+		} else if len(m.Attachments) > 1 {
 			r.saveAlbum(m.Attachments, l)
 		} else {
 			r.saveMessage(m, r.saveWayOf(m), l)
@@ -347,6 +356,9 @@ func (a sharedAction) label(p *chatInfo, l localization.Catalog) string {
 	case sharedGoTo:
 		return l.T("menu.go_to_message")
 	case sharedSave:
+		if len(p.sharedMenu.cancels) > 0 {
+			return l.T("menu.cancel_download")
+		}
 		if m, ok := p.sharedMenuMessage(); ok {
 			if len(m.Attachments) > 1 {
 				return l.T("menu.save_album")
@@ -398,7 +410,11 @@ func (p *chatInfo) sharedMenuLayout(gtx layout.Context, l localization.Catalog) 
 	}()
 	items := make([]infoMenuItem, 0, len(m.shown))
 	for _, a := range m.shown {
-		items = append(items, infoMenuItem{item: &m.items[a], icon: a.icon(), text: a.label(p, l)})
+		icon := a.icon()
+		if a == sharedSave && len(m.cancels) > 0 {
+			icon = iconClear
+		}
+		items = append(items, infoMenuItem{item: &m.items[a], icon: icon, text: a.label(p, l)})
 	}
 	p.layoutInfoMenu(gtx, &m.menu, m.open, m.at, &m.dismiss, &m.panel, items, nil, 0)
 	p.layoutModeMenu(gtx, l)

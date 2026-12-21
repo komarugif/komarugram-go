@@ -86,7 +86,7 @@ func (s *Store) webmFirstPicture(ctx context.Context, m model.Message) ([]byte, 
 		return nil, errors.New("video size unavailable")
 	}
 	video := strings.TrimSuffix(m.Media.ID, webmFirstSuffix)
-	r, size, closeStream, err := s.MediaStream(ctx, model.Message{Key: m.Key, Media: &model.MessageMedia{ID: video, MIMEType: "video/webm", Size: ref.FileSize}})
+	r, size, closeStream, err := s.MediaStream(ctx, model.Message{Key: m.Key, Kind: m.Kind, Story: m.Story, StoryOf: m.StoryOf, Media: &model.MessageMedia{ID: video, MIMEType: "video/webm", Size: ref.FileSize}})
 	if err != nil {
 		return nil, err
 	}
@@ -95,12 +95,13 @@ func (s *Store) webmFirstPicture(ctx context.Context, m model.Message) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if err := cache.SaveMedia(ctx, m.Media.ID, picture); err != nil {
+	if err := s.spare("keep a video sticker's picture", cache.SaveMediaKind(ctx, m.Media.ID, picture, m.CachedKind(m.Media.ID))); err != nil {
 		return nil, err
 	}
+	cache.NoteMedia(ctx, &m)
 	shape := webmShape{Width: meta.Width, Height: meta.Height, Duration: meta.Duration}
 	if shape.Width > 0 && shape.Height > 0 {
-		if err := cache.Put(ctx, webmShapeKey(video), shape); err != nil {
+		if err := ifRoom(cache.Put(ctx, webmShapeKey(video), shape)); err != nil {
 			return nil, err
 		}
 		if m.Key.MessageID > 0 {

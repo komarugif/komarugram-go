@@ -110,6 +110,8 @@ func (p *newsPage) openSite(a *App, link string) bool {
 		// was being written.
 		site.editing = false
 		switch {
+		case host != nil && host.Err() != nil:
+			p.closeSite()
 		case host != nil:
 			host.Navigate(link)
 		case starting:
@@ -136,7 +138,7 @@ func (p *newsPage) openSite(a *App, link string) bool {
 				site.mu.Unlock()
 				a.window.Invalidate()
 			})
-			host, err := miniapp.OpenEmbedded(context.Background(), link, view, image.Rectangle{}, func(page miniapp.EmbedState) {
+			host, err := miniapp.OpenEmbedded(context.Background(), MiniAppRoot(), link, view, image.Rectangle{}, func(page miniapp.EmbedState) {
 				// The webview's own thread: what it tells is kept, and
 				// the frame reads it as it draws the panel.
 				site.mu.Lock()
@@ -146,20 +148,18 @@ func (p *newsPage) openSite(a *App, link string) bool {
 			})
 			site.mu.Lock()
 			site.starting = false
-			switch {
-			case err != nil:
+			keep := err == nil && !site.closed && site.host == nil
+			if err != nil {
 				site.failed, site.err = true, err
-			case site.closed:
-				host.Close()
-			case site.host == nil:
+			} else if keep {
 				site.host = host
-			default:
-				host.Close()
 			}
 			// A link was clicked while the webview came up.
 			want := site.url
 			site.mu.Unlock()
-			if want != link {
+			if !keep && host != nil {
+				host.Close()
+			} else if keep && want != link {
 				host.Navigate(want)
 			}
 			a.window.Invalidate()
@@ -222,13 +222,10 @@ func (p *newsPage) layoutSite(gtx layout.Context, a *App, area image.Rectangle) 
 	site.mu.Lock()
 	host := site.host
 	starting := site.starting
-	failed := site.failed
-	var failure error
+	failure := site.err
 	site.mu.Unlock()
-	if failed && host == nil {
-		if err := site.hostErr(); err != nil {
-			failure = err
-		}
+	if host != nil {
+		failure = host.Err()
 	}
 	page := site.state()
 	ready := host != nil && host.Ready()
@@ -328,13 +325,6 @@ func (p *newsPage) layoutSite(gtx layout.Context, a *App, area image.Rectangle) 
 	return layout.Dimensions{Size: gtx.Constraints.Max}
 }
 
-// hostErr is why the webview never came up.
-func (s *siteView) hostErr() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.err
-}
-
 // siteControlButton is one of the panel's page controls: the navigation
 // button, or its icon alone, in a muted color, where there is no page the
 // control would go to.
@@ -400,30 +390,28 @@ func siteAddressField(gtx layout.Context, field *widget.Editor, hint string) lay
 func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 	rect := body.Add(a.pageOrigin).Add(image.Pt(0, a.nativeCaption))
 	site := p.site
+	site.mu.Lock()
+	host := site.host
+	site.mu.Unlock()
+	// A frame may precede the asynchronous launch. Only remember what
+	// has actually been sent to the host.
+	if host == nil {
+		return
+	}
 	if site.rect != rect {
 		site.rect = rect
-		site.mu.Lock()
-		host := site.host
-		site.mu.Unlock()
-		if host != nil {
-			host.SetBounds(rect)
-		}
+		host.SetBounds(rect)
 	}
 	// The overlays drawn over the whole window hide the webview: the
 	// preview, the settings, the hidden channels and the language picker
 	// over them and the interests of the feed, which cover the panel too. The feed's own
 	// menus are clipped to the feed column and cannot reach the panel —
 	// they leave the webview alone.
-	visible := p.panelOpen && !p.preview.active &&
+	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 &&
 		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown()
 	if site.visible != visible {
 		site.visible = visible
-		site.mu.Lock()
-		host := site.host
-		site.mu.Unlock()
-		if host != nil {
-			host.SetVisible(visible)
-		}
+		host.SetVisible(visible)
 	}
 }
 

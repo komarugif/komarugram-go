@@ -131,3 +131,45 @@ func TestLocalPaths(t *testing.T) {
 		t.Fatalf("a list with a link gave %q", got)
 	}
 }
+
+// A native attachment can also have a text representation. Asking Gio for
+// it as well would paste the Finder display name into the draft.
+func TestComposerNativePaste(t *testing.T) {
+	h := newComposerHarness(t)
+	c := h.p.composer
+	h.click(150, 680)
+	paste := func(typ string, content []byte) {
+		t.Helper()
+		c.clipboardAttachment = func() (string, []byte) { return typ, content }
+		h.router.Queue(key.Event{Name: "V", Modifiers: key.ModShortcut, State: key.Press})
+		h.frame()
+		_, requested := h.router.ClipboardRequested()
+		if requested != (typ == "") {
+			t.Fatalf("Gio clipboard request after %q: %v", typ, requested)
+		}
+	}
+	paste("", nil)
+	h.router.Queue(pasteData(clipboard.TypeText, "caption"))
+	h.frame()
+	path := filepath.Join(t.TempDir(), "тест #1.txt")
+	if err := os.WriteFile(path, []byte("one"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	paste(clipboard.TypeURIList, []byte(fileURI(path).String()))
+	if !c.files.Shown() || len(c.files.files) != 1 || c.files.files[0].Path != path {
+		t.Fatal("native file did not open the attachment box")
+	}
+	h.frame()
+	var pic bytes.Buffer
+	if err := png.Encode(&pic, image.NewNRGBA(image.Rect(0, 0, 4, 3))); err != nil {
+		t.Fatal(err)
+	}
+	paste(clipboard.TypePNG, pic.Bytes())
+	if len(c.files.files) != 2 || c.files.caption.Text() != "caption" {
+		t.Fatal("pasting a picture should keep the file and caption")
+	}
+	if data, err := os.ReadFile(c.files.files[1].Path); err != nil || !bytes.Equal(data, pic.Bytes()) {
+		t.Fatalf("native picture: %v", err)
+	}
+	c.files.close()
+}

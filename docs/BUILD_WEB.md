@@ -84,6 +84,12 @@ there for when sessions are kept.
   `web/memfs.js`, loaded before it, is a file system in memory in its
   place, so the client's settings, accounts, `session.json` and SQLite
   databases are where they are on the desktop (`HOME` is `/home/web`).
+- **Data and Storage.** Cache cleanup operates on the tab's in-memory
+  files. Network usage counters and automatic download settings also
+  disappear on reload. Downloads through the relay count as resources.
+- **Video messages.** The composer shares the desktop recording controls.
+  Holding the camera button reports that capture is unavailable. The page
+  cannot start the host's FFmpeg and has no browser camera backend yet.
 - **SQLite** is built with the tag `sqlite3_dotlk`: a browser has no file
   locks of a system, and SQLite locks a database with a directory beside
   it instead.

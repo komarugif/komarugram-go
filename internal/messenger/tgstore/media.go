@@ -10,6 +10,7 @@ import (
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
 	"sort"
 	"strings"
@@ -36,6 +37,27 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 func (s *Store) Media(ctx context.Context, m model.Message) ([]byte, error) {
 	return s.MediaProgress(ctx, m, nil)
 }
+
+// errNotCached is media the account does not keep.
+var errNotCached = errors.New("media: not in the cache")
+
+// CachedMedia is Media from what the account keeps on the disk alone: it
+// downloads nothing.
+func (s *Store) CachedMedia(ctx context.Context, m model.Message) ([]byte, error) {
+	cache := s.Cache()
+	if m.Media == nil || cache == nil {
+		return nil, errNotCached
+	}
+	b, err := cache.LocalMedia(ctx, m.Media.ID)
+	if err == nil && len(b) == 0 {
+		b, err = cache.Media(ctx, m.Media.ID)
+	}
+	if err == nil && len(b) == 0 {
+		err = errNotCached
+	}
+	return b, err
+}
+
 func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress func(int64, int64)) ([]byte, error) {
 	if m.Media == nil {
 		return nil, errors.New("no media")
@@ -45,7 +67,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	c := s.history
 	c.mu.Lock()
-	cache, pool := c.cache, c.pool
+	cache, pool, account := c.cache, c.pool, c.account
 	ref, ok := c.refs[m.Media.ID]
 	c.mu.Unlock()
 	if strings.HasPrefix(m.Media.ID, "outbox/") {
@@ -66,21 +88,31 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if cache == nil {
 		return nil, errors.New("media: connection not ready")
 	}
+	ctx = s.mediaActivity.DownloadContext(ctx)
+	if model.ClearedDuringDownload(ctx, m.Media.ID) {
+		return nil, context.Canceled
+	}
 	retain := func(b []byte) error {
+		cache.NoteMedia(ctx, &m)
 		pinned, err := cache.LocalMediaPinned(ctx, m.Media.ID)
 		if err != nil {
-			return err
+			return s.spare("read local media", err)
 		}
 		if m.LocalPremium || pinned {
-			return cache.SaveLocalMedia(ctx, m.Media.ID, b)
+			return s.spare("keep local media", cache.SaveLocalMedia(ctx, m.Media.ID, b))
 		}
 		return nil
 	}
 	start := diagnostics.Start()
-	if b, err := cache.LocalMedia(ctx, m.Media.ID); err != nil || len(b) > 0 {
-		return b, err
+	if b, err := cache.LocalMedia(ctx, m.Media.ID); len(b) > 0 {
+		return b, nil
+	} else if err = s.spare("read local media", err); err != nil {
+		return nil, err
 	}
 	b, e := cache.Media(ctx, m.Media.ID)
+	if e = s.spare("read media", e); e != nil {
+		return nil, e
+	}
 	if !start.IsZero() {
 		name := "media.cache-miss"
 		if len(b) > 0 {
@@ -88,21 +120,21 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 		}
 		s.profileHistory(name, m.Key.ChatID, 0, 0, len(b), start, e)
 	}
-	if e != nil || len(b) > 0 {
-		if e == nil {
-			e = retain(b)
-		}
-		return b, e
+	if len(b) > 0 {
+		return b, retain(b)
 	}
 	if b := mediaFromDownload(ctx, cache, m); b != nil {
 		// The user's download of it, every chunk as it was tagged.
-		if err := cache.SaveMedia(ctx, m.Media.ID, b); err != nil {
+		if err := s.spare("keep media", cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID))); err != nil {
 			return nil, err
 		}
 		return b, retain(b)
 	}
 	if strings.HasSuffix(m.Media.ID, webmFirstSuffix) {
 		return s.webmFirstPicture(ctx, m)
+	}
+	if model.IsAutomatic(ctx) && !s.autoAllows(m) {
+		return nil, model.ErrNotAutomatic
 	}
 	// Telegram said to wait before this file again: asked meanwhile, it
 	// says so again, on every show of what draws it.
@@ -117,7 +149,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	if !ok {
 		ok, e = cache.Get(ctx, "ref/"+m.Media.ID, &ref)
-		if e != nil {
+		if e = s.spare("read where media download from", e); e != nil {
 			return nil, e
 		}
 		if !ok && m.Key.MessageID == 0 && m.Media.StickerSet != nil {
@@ -136,7 +168,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	}
 	download := func() ([]byte, error) {
 		if ref.WebURL != "" {
-			return downloadPickerWeb(ctx, pool, ref)
+			return downloadPickerWeb(traffic.WithAccount(ctx, account), pool, ref)
 		}
 		out := &cappedFile{progress: func(n int64) {
 			if progress != nil {
@@ -174,7 +206,7 @@ func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress fun
 	if m.Media.Size > 0 && int64(len(b)) != m.Media.Size {
 		return nil, fmt.Errorf("media size mismatch: received %d, expected %d", len(b), m.Media.Size)
 	}
-	if e = cache.SaveMedia(ctx, m.Media.ID, b); e != nil {
+	if e = s.spare("keep media", cache.SaveMediaKind(ctx, m.Media.ID, b, m.CachedKind(m.Media.ID))); e != nil {
 		return nil, e
 	}
 	if e = retain(b); e != nil {
@@ -360,7 +392,7 @@ func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
 		return fmt.Errorf("message unavailable")
 	}
 	_, e = s.ingest(ctx, mod.GetMessages(), false, start)
-	return e
+	return ifRoom(e)
 }
 
 // CustomEmoji is the document of custom emoji id: kept, or asked of

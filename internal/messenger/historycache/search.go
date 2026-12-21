@@ -95,7 +95,7 @@ func (c *Cache) getLocked(key string) ([]byte, error) {
 }
 
 func (c *Cache) putLocked(key string, value []byte) error {
-	_, err := c.db.Exec(`INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
+	_, err := c.db.Exec(`INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, value)
 	return err
 }
 

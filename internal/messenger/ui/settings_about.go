@@ -30,6 +30,7 @@ import (
 	"komarugram/internal/buildinfo"
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/traffic"
 	"komarugram/pkg/deviceinfo"
 )
 
@@ -150,7 +151,7 @@ func httpGetSmall(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := traffic.Do(http.DefaultClient, req, traffic.Resources)
 	if err != nil {
 		return nil, err
 	}

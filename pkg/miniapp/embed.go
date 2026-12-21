@@ -19,7 +19,7 @@ type EmbedState struct {
 }
 
 // Embed is a site shown inside a window of the application's own, hosted
-// by the platform's web view: Edge WebView2 on Windows. The caller places
+// by WebView2 on Windows, WebKit on macOS or a browser on X11. The caller places
 // it over the window it is embedded in, in the coordinates of that
 // window's client area, physical pixels, and hides it while it would draw
 // something over it: nothing the window draws can cover the webview.
@@ -64,18 +64,19 @@ func EmbeddedRuntime() (ok, known bool) { return embeddedRuntime() }
 // whoever asks next, once it is there.
 func EmbeddedRuntimeSearch() { embeddedRuntimeSearch() }
 
-// OpenEmbedded opens url inside the window whose native handle is parent,
+// OpenEmbedded opens url, on the profile of sites kept in root (Sites),
+// inside the window whose native handle is parent,
 // over bounds, in that window's client area, telling onNavigated of every
 // page the webview moves to, on the webview's own thread. The webview is
 // brought up on that thread, which talks to the window's: the window's own
 // thread must keep handling events while it comes up, and OpenEmbedded
 // does not wait for it. It returns an error only where no webview could
 // be started at all, and the caller opens the site the other way it does.
-func OpenEmbedded(ctx context.Context, url string, parent uintptr, bounds image.Rectangle, onNavigated func(state EmbedState)) (*Embed, error) {
+func OpenEmbedded(ctx context.Context, root, url string, parent uintptr, bounds image.Rectangle, onNavigated func(state EmbedState)) (*Embed, error) {
 	if parent == 0 {
 		return nil, errors.New("no native window to host a site in")
 	}
-	driver, err := openEmbedded(ctx, url, parent, bounds, onNavigated)
+	driver, err := openEmbedded(ctx, root, url, parent, bounds, onNavigated)
 	if err != nil {
 		return nil, err
 	}

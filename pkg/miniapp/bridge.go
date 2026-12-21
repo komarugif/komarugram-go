@@ -1,20 +1,10 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-// Package miniapp runs a Telegram Mini App in the user's own browser and
-// speaks to it over the browser's automation protocol: the Chrome DevTools
-// Protocol of a Chromium-based browser, or WebDriver BiDi of Firefox.
-//
-// Official clients embed a webview and inject an object into it. There is no
-// webview here and no intention of shipping one, but the interface a Mini App
-// expects is small enough to provide from the outside: the page reaches the
-// client through TelegramWebviewProxy.postEvent, the client reaches the page
-// through Telegram.WebView.receiveEvent, and the launch parameters arrive in
-// the URL fragment. Both protocols can do all three — a script that runs
-// before the page's own with a way to call the client for the first, an
-// evaluation for the second, a navigation for the third.
-//
-// The browser runs as a separate process with its own profile, so a Mini App
-// never sees the user's cookies and cannot touch this process's memory.
+// Package miniapp drives Telegram Mini Apps through Chromium, Firefox,
+// Edge WebView2 or Apple WebKit. A script installed at document start
+// provides TelegramWebviewProxy.postEvent. The client sends events back
+// through Telegram.WebView.receiveEvent and launch parameters in the URL
+// fragment. App profiles are isolated from the user's browser.
 package miniapp
 
 import (
@@ -117,6 +107,10 @@ const (
 	// Shared keeps one profile for every Mini App of an account, which is what
 	// an official client does.
 	Shared
+	// Sites keeps the sites shown inside the client's window (OpenEmbedded),
+	// one profile for each engine, every account's. It is no choice for a
+	// Mini App.
+	Sites
 )
 
 // Profile says where a Mini App's browsing data lives.
@@ -181,6 +175,8 @@ func (p Profile) resolve(tmp string) (dir string, ephemeral bool, err error) {
 		dir = filepath.Join(root, "apps", profileKey(p.Account), profileKey(p.App))
 	case Shared:
 		dir = filepath.Join(root, "shared", profileKey(p.Account))
+	case Sites:
+		dir = filepath.Join(root, "sites", profileKey(p.App))
 	default:
 		return "", false, fmt.Errorf("unknown storage mode %d", p.Storage)
 	}
@@ -216,18 +212,22 @@ func profileKey(id string) string {
 // Bridge is one running Mini App: a browser process, a connection to it and
 // the two halves of the Telegram transport.
 type Bridge struct {
-	browser   *exec.Cmd
-	profile   string
-	ephemeral bool
-	exited    chan struct{}
-	proto     protocol
-	cancel    context.CancelFunc
+	releaseProfile func()
+	browser        *exec.Cmd
+	profile        string
+	ephemeral      bool
+	exited         chan struct{}
+	proto          protocol
+	cancel         context.CancelFunc
 	// handsOff says the process started handed its work to another and
 	// is gone: Firefox on Windows starts as a launcher that spawns the
 	// browser and exits. The browser is held by a job (holdTree), its
 	// life told by the connection ending, and it is closed by the
 	// protocol, not by a signal to a process that is already dead.
 	handsOff bool
+	// AppKit runs on the thread that may be waiting for this Gio window.
+	// Its close is queued by proto.close, with no child process to wait on.
+	mainThread bool
 	// endTree drops the job that holds the browser's process tree.
 	endTree func()
 
@@ -322,44 +322,47 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		}
 		return nil, fmt.Errorf("no Chromium-based browser or Firefox found")
 	}
-	// A snap sees a /tmp of its own and no hidden directory of the home, the
-	// cache and the configuration among them: the profile goes where the
-	// snap keeps its own files, ~/snap/<name>/common, or the browser would
-	// open one of its own nobody here can read.
 	tmp := ""
 	if name := snapName(chosen.ref); !chosen.flatpak && name != "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return nil, err
 		}
-		snapRoot := filepath.Join(home, "snap", name, "common", "komarugram-go", "miniapp")
-		tmp = filepath.Join(snapRoot, "tmp")
-		// Each root the caller asks for gets one of its own there.
 		root, err := profile.root()
 		if err != nil {
 			return nil, err
 		}
-		profile.Root = filepath.Join(snapRoot, profileKey(root))
+		profile.Root = snapRoot(home, name, root)
+		tmp = filepath.Join(filepath.Dir(profile.Root), "tmp")
 		if err := os.MkdirAll(tmp, 0o700); err != nil {
 			return nil, err
 		}
 	}
-	dir, ephemeral, err := profile.resolve(tmp)
+	dir, ephemeral, release, err := profile.acquire(tmp)
 	if err != nil {
 		return nil, err
 	}
 	discard := func() {
+		release()
 		if ephemeral {
 			os.RemoveAll(dir)
 		}
 	}
 
+	if chosen.engine == engineWebKit {
+		bridge, err := launchWebKit(ctx, url, dir, ephemeral, page, transport)
+		if err != nil {
+			discard()
+		}
+		return bridge, err
+	}
 	if chosen.engine == engineWebView2 {
 		bridge, err := launchWebView2(ctx, chosen, url, dir, ephemeral, page, transport, 0)
 		if err != nil {
 			discard()
 			return nil, err
 		}
+		bridge.releaseProfile = release
 		return bridge, nil
 	}
 
@@ -389,10 +392,11 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 
 	ctx, cancel := context.WithCancel(ctx)
 	bridge := &Bridge{
-		profile:   dir,
-		ephemeral: ephemeral,
-		exited:    make(chan struct{}),
-		cancel:    cancel,
+		profile:        dir,
+		releaseProfile: release,
+		ephemeral:      ephemeral,
+		exited:         make(chan struct{}),
+		cancel:         cancel,
 	}
 	prog, pre := chosen.command(dir)
 	bridge.browser = program.Command(prog, append(pre, args...)...)
@@ -590,7 +594,9 @@ func (b *Bridge) Close() {
 	b.closed = true
 	b.mu.Unlock()
 
-	b.stopBrowser()
+	if !b.mainThread {
+		b.stopBrowser()
+	}
 	b.cancel()
 	if b.proto != nil {
 		b.proto.close()
@@ -599,6 +605,9 @@ func (b *Bridge) Close() {
 		// A tree already gone is nothing; one that stayed is ended.
 		b.endTree()
 		b.endTree = nil
+	}
+	if b.releaseProfile != nil {
+		b.releaseProfile()
 	}
 	if b.ephemeral {
 		_ = os.RemoveAll(b.profile)

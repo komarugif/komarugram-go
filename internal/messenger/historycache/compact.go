@@ -5,9 +5,13 @@ package historycache
 import (
 	"context"
 	"errors"
+	"log"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/diskspace"
 	"komarugram/internal/messenger/model"
 )
 
@@ -63,7 +67,7 @@ func (c *Cache) lockUnlessCompacting() bool {
 	c.compaction.mu.Lock()
 	running := c.compaction.state.Running
 	c.compaction.mu.Unlock()
-	if running {
+	if running || c.cleaning.Load() {
 		return false
 	}
 	c.mu.Lock()
@@ -78,6 +82,9 @@ func (c *Cache) lockUnlessCompacting() bool {
 func (c *Cache) compact() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.compactLocked()
+}
+func (c *Cache) compactLocked() {
 	if c.closed {
 		return
 	}
@@ -88,6 +95,9 @@ func (c *Cache) compact() {
 		return
 	}
 	pages := c.pageCount()
+	if !c.compactRoom(pages*page, free*page, auto != 2) {
+		return
+	}
 	c.setCompaction(func(s *model.Compaction) { s.Running = true })
 	if auto == 2 {
 		_, _ = c.db.Exec(`PRAGMA incremental_vacuum`)
@@ -96,6 +106,32 @@ func (c *Cache) compact() {
 	}
 	freed := max(0, pages-c.pageCount()) * page
 	c.setCompaction(func(s *model.Compaction) { s.Running, s.Done, s.Freed = false, s.Done+1, freed })
+}
+
+// compactRoom reports whether the disk has the room compacting takes: the
+// database written again, in a temporary file and in its journal, by
+// VACUUM; the pages moved, in its journal, by the incremental one, which
+// frees them after. Without it the pages stay the database's, to be written
+// to, until the next compaction.
+func (c *Cache) compactRoom(size, freed int64, whole bool) bool {
+	need, dirs := min(size, freed), []string{filepath.Dir(c.path)}
+	if whole {
+		need = size
+		dirs = append(dirs, os.TempDir())
+	}
+	volumes := map[string]int64{}
+	for _, dir := range dirs {
+		id, _, free := diskspace.Volume(dir)
+		if id == "" {
+			continue
+		}
+		volumes[id] += need
+		if free < volumes[id]+roomStep {
+			log.Printf("historycache: %s is not compacted: %d bytes free, %d needed", c.path, free, volumes[id]+roomStep)
+			return false
+		}
+	}
+	return true
 }
 
 // pageCount is the number of pages of the database, 0 when not known.

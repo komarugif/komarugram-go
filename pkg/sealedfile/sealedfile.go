@@ -152,6 +152,19 @@ func Open(path string, key []byte, context string) (*File, error) {
 	if err != nil {
 		return nil, err
 	}
+	return openFile(f, key, context)
+}
+
+// OpenReadOnly reads a sealed file below root without opening it for writing.
+func OpenReadOnly(root *os.Root, path string, key []byte, context string) (*File, error) {
+	f, err := root.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	return openFile(f, key, context)
+}
+
+func openFile(f *os.File, key []byte, context string) (*File, error) {
 	file := &File{f: f}
 	if _, err := io.ReadFull(io.NewSectionReader(f, 0, HeaderSize), file.header[:]); err != nil {
 		f.Close()
@@ -167,6 +180,11 @@ func Open(path string, key []byte, context string) (*File, error) {
 	}
 	file.size = int64(binary.BigEndian.Uint64(h[12:]))
 	if file.size < 0 {
+		f.Close()
+		return nil, ErrCorrupt
+	}
+	if len(key) == 0 && Algorithm(h[4]) != Plain {
+		// Sealed, where files are kept as they are: another's.
 		f.Close()
 		return nil, ErrCorrupt
 	}
