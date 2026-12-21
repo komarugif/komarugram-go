@@ -62,7 +62,7 @@
 }
 .gio-close::before { transform: rotate(45deg); }
 .gio-close::after { transform: rotate(-45deg); }
-.gio-bar .gio-zoom::before { width: 10px; height: 9px; background: none; border: 1.5px solid; }
+.gio-bar .gio-zoom::before { width: 10px; height: 9px; background: none; border: 2px solid; }
 .expanded .gio-zoom::before { transform: translate(-2px,2px); box-shadow: 2px -2px var(--surface), 3px -3px currentColor; }
 .folded .gio-fold::after { content: ""; height: 12px; width: 1.5px; background: currentColor; }
 .gio-edge { position: absolute; z-index: 1; touch-action: none; }
