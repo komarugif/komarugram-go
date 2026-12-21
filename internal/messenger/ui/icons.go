@@ -85,6 +85,8 @@ var (
 	iconRepeatOne     = wdk.RequireIconWidget(icons.AVRepeatOne)
 	iconQueue         = wdk.RequireIconWidget(icons.AVQueueMusic)
 	iconRepeat        = wdk.RequireIconWidget(icons.AVRepeat)
+	iconVideoNote     = wdk.RequireIconWidget(icons.AVVideocam)
+	iconSwitchCamera  = wdk.RequireIconWidget(icons.ImageSwitchCamera)
 	iconMic           = wdk.RequireIconWidget(icons.AVMic)
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
 	iconNetworkUsage  = wdk.RequireIconWidget(icons.EditorInsertChart)

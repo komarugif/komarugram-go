@@ -45,6 +45,9 @@ func (r *roundStrip) align(items []model.Message) {
 	r.first = first
 }
 
+// Recording and playback share the maximum active video diameter in dp.
+const activeRoundSize = 480
+
 type roundStripSize struct {
 	large, small, gap int
 }
@@ -55,7 +58,7 @@ func roundStripMetrics(gtx layout.Context) roundStripSize {
 	// playback starts, so the circle stays put when the controls appear.
 	line := gtx.Sp(wdk.GetMaterialTheme(gtx).Typescale[token.TypestyleBodyLarge].LineHeight)
 	below := gtx.Dp(videoPlate+12) + gtx.Dp(40) + line
-	d := max(1, min(gtx.Dp(480), size.X*43/100, max(size.Y/3, size.Y-2*below)))
+	d := max(1, min(gtx.Dp(activeRoundSize), size.X*43/100, max(size.Y/3, size.Y-2*below)))
 	return roundStripSize{large: d, small: max(1, d*2/5), gap: min(gtx.Dp(16), d/20)}
 }
 

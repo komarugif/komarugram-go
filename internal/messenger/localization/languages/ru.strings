@@ -170,7 +170,7 @@
 "bot.start" = "Запустить";
 
 "browserchoice.auto" = "Выбирать автоматически";
-"browserchoice.hint" = "Mini Apps открываются в лучшем из найденных браузеров: WebView2, затем Chromium, затем Firefox.";
+"browserchoice.hint" = "Для Mini Apps автоматически выбирается WebKit на macOS или WebView2 на Windows. Если они недоступны, используется Chromium или Firefox.";
 "browserchoice.none" = "Браузер для Mini Apps не найден — укажите его выше.";
 "browserchoice.title" = "Браузер Mini Apps";
 
@@ -1983,11 +1983,28 @@
 "reacted.all" = "Все";
 "reacted.failed" = "Не удалось загрузить список";
 
+"record.access" = "Разрешите доступ к камере и микрофону в настройках системы.";
 "record.audio_files" = "Аудиофайлы";
 "record.bad_file" = "Этот файл не отправить голосовым сообщением: нужен Opus в OGG, MP3 или M4A.";
+"record.busy" = "Камера или микрофон заняты другим приложением.";
+"record.camera" = "Сменить камеру";
+"record.camera_missing" = "Камера не найдена.";
 "record.cancel" = "Отменить запись";
+"record.encoder" = "Для видеосообщений нужны FFmpeg с libx264 и AAC, а также ffprobe. Проверьте настройки внешних программ.";
+"record.finalizing" = "Завершение…";
+"record.hold" = "Удерживайте полсекунды для записи. Нажмите для смены режима.";
+"record.mic_missing" = "Микрофон не найден.";
 "record.no_ffmpeg" = "Для записи голосовых сообщений нужен ffmpeg: установите его или укажите путь к нему во внешних интеграциях.";
 "record.problem" = "Не удалось начать запись звука. Пожалуйста, проверьте микрофон.";
+"record.review_problem" = "Не удалось воспроизвести запись. Её можно отправить или удалить.";
+"record.short" = "Видеосообщение слишком короткое.";
+"record.space" = "Недостаточно места для видеосообщения.";
+"record.starting" = "Запуск камеры…";
+"record.to_video" = "Перейти к видеосообщениям";
+"record.to_voice" = "Перейти к голосовым";
+"record.unsupported" = "На этой системе запись видео недоступна.";
+"record.video" = "Записать видеосообщение";
+"record.video_problem" = "Не удалось записать видео. Проверьте камеру и микрофон.";
 "record.voice" = "Записать голосовое сообщение";
 
 "registration_points.agree" = "Понимаю, что файл показывает, кто у меня в контактах";

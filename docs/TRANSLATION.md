@@ -4,8 +4,8 @@ How Telegram's clients translate a feed or a chat without being asked
 for each message, and what KomaruGram takes from them. The translation
 of one message on request (the translate box, a post's Translate
 button) is not covered here. The For You side of the protocol is in
-[NEWSFEED.md](NEWSFEED.md); the language detector is `pkg/langid`
-(fastText's `lid.176` in `pkg/sandbox`).
+[NEWSFEED.md](NEWSFEED.md). Both use `internal/messenger/langdetect`
+to identify the source language on the device.
 
 The sources read are the local clones of Telegram Desktop and Telegram
 for Android (see AGENTS.md, "Telegram sources"), December 2026. The
@@ -170,12 +170,17 @@ Code:
 
 ## KomaruGram
 
-The language detector is `internal/messenger/langdetect`. It wraps
-`pkg/langid` and shares one instance among all windows and accounts. The
-module is fetched on the first text, and the instance is closed after
-two minutes without texts. Results are cached by text. A guess below a
-probability of 0.5 counts as no language. The names of languages come
-from `internal/messenger/langnames`, described below.
+Chat and feed workers share a cache keyed by the first 2,000 bytes
+of each trimmed text, ending at a UTF-8 character boundary. A guess
+below 0.5 counts as unknown. Telegram performs the translation.
+
+- macOS builds with cgo use Apple's [NLLanguageRecognizer](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer)
+  independently for each message. For texts under 30 code points the
+  threshold is 0.8 because isolated words can easily be misclassified.
+  No fastText module is loaded, even for an unknown language.
+- Other builds share one fastText `lid.176` instance in `pkg/langid`.
+  The sandboxed module is fetched on the first text and the instance
+  closed after two minutes without texts.
 
 ### Language names
 

@@ -751,7 +751,12 @@ func (p *chatPage) translationMenuItems() []int {
 func (p *chatPage) translationMenuLabel(item int, l localization.Catalog) string {
 	switch item {
 	case chatTrTo:
-		return l.T("translate.choose_to") + ": " + languageName(l, p.translateTo(l))
+		// Telegram language packs may already include the separator.
+		label := strings.TrimSpace(l.T("translate.choose_to"))
+		if !strings.HasSuffix(label, ":") && !strings.HasSuffix(label, "：") {
+			label += ":"
+		}
+		return label + " " + languageName(l, p.translateTo(l))
 	case chatTrDont:
 		return strings.ReplaceAll(l.T("translate.dont"), "{name}", languageInText(l, p.chatTr.offered))
 	}

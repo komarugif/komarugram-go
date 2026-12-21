@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/voice"
 
+	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
 	"golang.org/x/sync/errgroup"
 )
@@ -627,6 +628,8 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		}
 		action := model.ActionUploadFile
 		switch {
+		case msg.Round != nil:
+			action = model.ActionUploadRound
 		case msg.Voice != nil:
 			action = model.ActionUploadVoice
 		case asMedia && (typ == "image/jpeg" || typ == "image/png"):
@@ -638,7 +641,13 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		if err != nil {
 			return err
 		}
-		if asMedia && (typ == "image/jpeg" || typ == "image/png") {
+		if r := msg.Round; r != nil {
+			thumb, err := uploader.NewUploader(api).FromBytes(ctx, "thumb.jpg", r.Thumbnail)
+			if err != nil {
+				return err
+			}
+			media = roundDocument(file, thumb, r)
+		} else if asMedia && (typ == "image/jpeg" || typ == "image/png") {
 			media = &tg.InputMediaUploadedPhoto{File: file}
 		} else {
 			media = &tg.InputMediaUploadedDocument{File: file, MimeType: typ, ForceFile: !asMedia && msg.Voice == nil, Attributes: attrs}
@@ -761,4 +770,11 @@ func (s *Store) RememberPicker(ctx context.Context, tab model.PickerTab, item mo
 		items = items[:40]
 	}
 	return ifRoom(cache.Put(ctx, key, items))
+}
+
+func roundDocument(file, thumb tg.InputFileClass, r *model.RoundNote) *tg.InputMediaUploadedDocument {
+	return &tg.InputMediaUploadedDocument{File: file, Thumb: thumb, MimeType: "video/mp4", Attributes: []tg.DocumentAttributeClass{
+		&tg.DocumentAttributeFilename{FileName: "video.mp4"},
+		&tg.DocumentAttributeVideo{RoundMessage: true, SupportsStreaming: true, W: r.Side, H: r.Side, Duration: r.Duration.Seconds()},
+	}}
 }

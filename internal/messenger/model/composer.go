@@ -89,6 +89,7 @@ type OutgoingMessage struct {
 	// Voice makes the file at Path, Opus in OGG, MP3 or M4A, a voice
 	// message.
 	Voice *VoiceNote
+	Round *RoundNote `json:",omitempty"`
 	// FFmpeg is the FFmpeg the user set, beside which ffprobe inspects a
 	// video sent as media; empty for the one on PATH.
 	FFmpeg string
@@ -149,9 +150,19 @@ type VoiceNote struct {
 	Waveform []byte
 }
 
+// RoundNote describes a square MP4 and the JPEG sent alongside it.
+type RoundNote struct {
+	Duration  time.Duration
+	Side      int
+	Thumbnail []byte
+}
+
 func (m OutgoingMessage) Validate() error {
 	if m.RandomID == 0 {
 		return errors.New("missing message identity")
+	}
+	if r := m.Round; r != nil && (m.Path == "" || m.Files != nil || m.Voice != nil || m.Item != nil || m.Inline != nil || m.Text != "" || len(m.Tasks) > 0 || r.Side <= 0 || r.Duration <= 0 || r.Duration > time.Minute || len(r.Thumbnail) == 0) {
+		return errors.New("invalid video message")
 	}
 	if m.Files != nil && len(m.Files.Paths) == 0 {
 		return errors.New("no files to send")

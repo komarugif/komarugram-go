@@ -714,7 +714,11 @@ func (p *chatPage) Close() {
 	p.closeMenu()
 	if p.composer != nil {
 		p.composer.wallet.close()
+		p.composer.cancelRecording()
 		p.composer.cancel()
+		for path := range p.composer.recorded {
+			p.composer.removeRecording(path)
+		}
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
@@ -801,6 +805,7 @@ func (p *chatPage) save(force bool) {
 func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animated = animate
 	if p.composer != nil {
+		defer p.composer.control.local.draw(gtx)
 		free := gtx.Focused(nil) || gtx.Focused(&p.keyboard) && !p.holdsKeyboard()
 		p.composer.takeKeyboard(gtx, c.ID, free)
 	}
@@ -841,6 +846,9 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 
 func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animate = animate
+	if p.composer != nil {
+		defer p.composer.control.tips.begin(gtx).Pop()
+	}
 	p.entityMenu.watch(gtx)
 	if id := p.jumpPending; id != 0 {
 		p.jumpPending = 0
@@ -1024,7 +1032,8 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		// A message the composer sent, at the end of a history that shows its
 		// end, flies to its place.
 		var prev []model.Message
-		if p.restored && !p.list.Position.BeforeEnd {
+		// Sending a recording also jumps a scrolled history to its end.
+		if p.restored && (!p.list.Position.BeforeEnd || p.composer != nil && p.composer.control.departure.chat == c.ID) {
 			prev = p.messages
 		}
 		p.olderAbove, p.newerNow = history.HasOlder, history.HasNewer
@@ -1251,7 +1260,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	end := size.Y
 	if p.composer != nil {
-		p.composer.Layout(gtx, c.ID, l, p, animate, composerBackdrop)
+		p.layoutComposer(gtx, c.ID, l, animate, composerBackdrop, top)
 		end = p.composer.top
 		if classic && p.newsDiscussion {
 			newsPanelEdge(gtx, image.Rect(0, end, size.X, size.Y), true)

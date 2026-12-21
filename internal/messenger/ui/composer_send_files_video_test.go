@@ -5,11 +5,13 @@ package ui
 import (
 	"context"
 	"testing"
+
+	"komarugram/internal/testenv"
 )
 
 // The box tells a video's shape and length without FFmpeg too.
 func TestBoxFileWithoutFFmpeg(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
+	testenv.WithoutIntegrations(t)
 	t.Setenv("KOMARUGRAM_AVCDEC", t.TempDir()+"/none.wasm")
 	_, _, shown, long, err := readBoxFile(context.Background(), "", "../../../assets/video.mp4")
 	if err != nil {

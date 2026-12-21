@@ -17,13 +17,21 @@ var (
 	ErrWrongProgram  = errors.New("the program is not FFmpeg")
 )
 
-// ResolveFFmpeg prefers a custom executable, falling back to PATH. It is ""
-// when there is neither.
+// ResolveFFmpeg prefers a custom executable, then PATH, then the standard
+// Homebrew locations on macOS. It returns "" if none is available.
 func ResolveFFmpeg(custom string) string {
 	if filepath.IsAbs(custom) && program.IsExecutable(custom) {
 		return custom
 	}
-	path, _ := program.LookPath("ffmpeg")
+	path, err := program.LookPath("ffmpeg")
+	// Apps launched from Finder do not inherit the shell's Homebrew PATH.
+	if runtime.GOOS == "darwin" && err != nil && program.Searching() {
+		for _, candidate := range []string{"/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"} {
+			if found, err := program.LookPath(candidate); err == nil {
+				return found
+			}
+		}
+	}
 	return path
 }
 

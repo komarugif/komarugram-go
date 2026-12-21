@@ -536,6 +536,8 @@ func composerRender(t *testing.T) {
 		kinds := map[string][]string{"drop-photos": {"photo", "photo"}, "drop-media": {"photo", "video"}, "drop-files": {"photo", "file"}}[os.Getenv("COMPOSER_VIEW")]
 		h.drop = &fileDrop{page: h.p}
 		h.drop.take(app.DropEvent{Kind: app.DropEnter, Position: f32.Pt(340, 600), Paths: boxPaths(t, kinds...)})
+	case "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow":
+		renderRecord(t, h, os.Getenv("COMPOSER_VIEW"))
 	case "voice":
 		// A voice message being recorded.
 		h.p.composer.pickerOpen = false
@@ -605,6 +607,16 @@ func composerRender(t *testing.T) {
 		h.p.folderInvite.rows[-2].click.Click()
 		h.frame()
 		h.now = h.now.Add(35 * time.Millisecond)
+	}
+	switch os.Getenv("COMPOSER_VIEW") {
+	case "round-send":
+		renderRoundSend(t, h)
+	case "round-press":
+		h.now = h.p.composer.control.held.Add(80 * time.Millisecond)
+	case "round-hold":
+		h.now = h.p.composer.control.held.Add(400 * time.Millisecond)
+	case "round-hover":
+		h.now = h.now.Add(time.Second)
 	}
 	im := h.screenshot(t)
 	f, err := os.Create(os.Getenv("COMPOSER_PNG"))

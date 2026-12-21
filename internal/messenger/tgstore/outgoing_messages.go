@@ -110,6 +110,12 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 						}
 					}
 				}
+				if r := msg.Round; r != nil {
+					m.Kind = model.MessageRound
+					media.MIMEType, media.Width, media.Height, media.Duration = "video/mp4", r.Side, r.Side, r.Duration
+					media.LocalPreview = s.saveOutgoingPreview(ctx, media.ID, r.Thumbnail, m.Kind)
+					media.Thumbnail = media.LocalPreview
+				}
 				if msg.Voice != nil {
 					m.Kind = model.MessageVoice
 					media.Duration = msg.Voice.Duration
@@ -207,7 +213,7 @@ func (s *Store) restoreOutgoingPreview(ctx context.Context, media *model.Message
 // History refreshes retain it while the message refers to the same media.
 func (s *Store) keepOutgoingPreview(ctx context.Context, cache *historycache.Cache, m model.Message, own bool) {
 	switch m.Kind {
-	case model.MessagePhoto, model.MessageVideo, model.MessageGIF, model.MessageMusic:
+	case model.MessagePhoto, model.MessageVideo, model.MessageRound, model.MessageGIF, model.MessageMusic:
 	default:
 		return
 	}

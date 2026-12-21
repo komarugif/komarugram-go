@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows && !(((linux && !android) || freebsd || openbsd) && !nox11 && cgo)
+//go:build !windows && !(darwin && !ios && cgo) && !(((linux && !android) || freebsd || openbsd) && !nox11 && cgo)
 
 package miniapp
 
