@@ -175,7 +175,7 @@ func (s *Store) verify(ctx context.Context, cache *historycache.Cache, mark hist
 	}
 	historylog.Printf("verified chat=%d %d..%d chain %d", chat, low, high, chain)
 	if err := cache.AddVerifiedSince(ctx, mark, low, high, chain); !errors.Is(err, historycache.ErrCut) {
-		return err
+		return s.unkept("keep a verified range", err)
 	}
 	return nil
 }

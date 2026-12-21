@@ -5,6 +5,10 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
+	"sync"
+	"time"
 
 	"github.com/gotd/td/telegram/updates"
 
@@ -26,8 +30,29 @@ import (
 // What the user made here, and Telegram has no copy of, is not of these:
 // that it is not kept is an error they are told.
 
-// noRoom reports whether err is of a write the disk had no room for.
-func noRoom(err error) bool { return errors.Is(err, historycache.ErrFull) }
+// noRoom reports whether err is of a write the disk had no room for, or one
+// the cache failed otherwise (unkept): what it was of is shown all the same,
+// as on a full disk, and Telegram tells of it again.
+func noRoom(err error) bool {
+	return errors.Is(err, historycache.ErrFull) || errors.Is(err, errUnkept)
+}
+
+// errUnkept is a write of a copy of what Telegram has that the cache failed,
+// as unkept tells of it.
+var errUnkept = errors.New("tgstore: not kept")
+
+// unkept is err of the cache, writing a copy of what Telegram has, or reading
+// what may be asked of Telegram instead: one noRoom takes, the failure logged,
+// as on a full disk. A cancel is left as it is. A history whose cache a build
+// of before or after changed, or that fails otherwise, is read from Telegram,
+// as one that has no room: it failed on every page.
+func (s *Store) unkept(op string, err error) error {
+	if err == nil || noRoom(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, historycache.ErrCut) {
+		return err
+	}
+	s.cacheFaults.tell(op, err)
+	return fmt.Errorf("%w: %w", errUnkept, err)
+}
 
 // ifRoom is err, but nil for a copy of what Telegram has that the disk had
 // no room for.
@@ -36,6 +61,35 @@ func ifRoom(err error) error {
 		return nil
 	}
 	return err
+}
+
+// spare is err of the cache, reading or writing what Telegram has or what can
+// be made again, when the caller is to go on without the cache: nil, the
+// failure logged, but for a cancel. A medium that came is shown whether or not
+// it was kept: a database an older or a newer build changed, or one that
+// fails otherwise, hid every attachment and sticker that did not download.
+func (s *Store) spare(op string, err error) error {
+	return ifRoom(s.unkept(op, err))
+}
+
+// cacheFaults tells of each kind of failure of the cache at most once a
+// minute: a broken table fails each medium shown.
+type cacheFaults struct {
+	mu   sync.Mutex
+	told map[string]time.Time
+}
+
+func (f *cacheFaults) tell(op string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.told == nil {
+		f.told = map[string]time.Time{}
+	}
+	if time.Since(f.told[op]) < time.Minute {
+		return
+	}
+	f.told[op] = time.Now()
+	log.Printf("tgstore: the cache failed to %s, which goes on without it: %v", op, err)
 }
 
 // missed notes that the cache lacks what an update brought to chat, a

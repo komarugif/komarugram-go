@@ -555,6 +555,14 @@ Done (phase 8): `historycache/full.go`, `tgstore/full.go`.
   `ERROR_DISK_FULL`. go-sqlite3 v0.35.5 looks for `ENOSPC` where `os.File`
   wraps it, and tells of a disk that really is full as of any I/O error: a
   failed write on a volume with next to no room is taken for a full one.
+- **Any other failure of the cache is taken as a full disk** (`Store.unkept`,
+  `Store.spare`): a table a build of before or after changed ("table media
+  has 5 columns but 3 values were supplied"), or one that fails otherwise.
+  What Telegram sent is shown and not vouched for, media come from Telegram
+  each time, and each kind of failure is logged once a minute.
+  `TestHistoryWithoutTheCache` and `TestMediaWithoutTheCache` break the
+  tables. Every `INSERT` names its columns (`TestInsertsNameTheirColumns`),
+  so that a table grown by a column does not break the builds of before.
 - **Ordinary media make room.** The writes that matter (messages, spans,
   deletions, the state, what the user queued) go through `Cache.roomy`: it
   frees 32 MB of ordinary files used longest ago, small media where there

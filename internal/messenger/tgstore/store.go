@@ -41,6 +41,7 @@ type Store struct {
 	mediaActivity      model.MediaActivity
 	diskFull           atomic.Bool // see full.go
 	auto               autoDownloads
+	cacheFaults        cacheFaults
 	localInbox         localInbox // guarded by mu
 	folderOffers       folderOffers
 	folderUpdatePeriod time.Duration // guarded by mu

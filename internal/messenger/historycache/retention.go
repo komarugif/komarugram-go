@@ -81,7 +81,7 @@ func (c *Cache) SetException(ctx context.Context, chat int64, keep *model.KeepMe
 		if keep == nil {
 			_, err = c.db.ExecContext(ctx, `DELETE FROM media_exceptions WHERE chat=?`, chat)
 		} else {
-			_, err = c.db.ExecContext(ctx, `INSERT INTO media_exceptions VALUES(?,?) ON CONFLICT DO UPDATE SET keep=excluded.keep`, chat, int(*keep))
+			_, err = c.db.ExecContext(ctx, `INSERT INTO media_exceptions(chat,keep) VALUES(?,?) ON CONFLICT DO UPDATE SET keep=excluded.keep`, chat, int(*keep))
 		}
 		if err != nil {
 			return err

@@ -265,7 +265,7 @@ func (c *Cache) put(ctx context.Context, key string, value any) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, err = c.db.ExecContext(ctx, `INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, b)
+	_, err = c.db.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, b)
 	return err
 }
 
@@ -345,7 +345,7 @@ func (c *Cache) putAll(ctx context.Context, values map[string]any) error {
 	}
 	defer tx.Rollback()
 	for key, b := range encoded {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO kv VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, b); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, b); err != nil {
 			return err
 		}
 	}
@@ -431,7 +431,7 @@ func (c *Cache) delete(ctx context.Context, chat int64, ids []int) error {
 	defer tx.Rollback()
 	for _, id := range ids {
 		if chat == 0 { // Non-channel message IDs are account-wide; channels are a separate namespace.
-			if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO global_deletions VALUES(?)`, id); e != nil {
+			if _, e = tx.ExecContext(ctx, `INSERT OR IGNORE INTO global_deletions(id) VALUES(?)`, id); e != nil {
 				return e
 			}
 			_, e = tx.ExecContext(ctx, `UPDATE messages SET payload=NULL,deleted=1 WHERE id=? AND chat > -1000000000000`, id)

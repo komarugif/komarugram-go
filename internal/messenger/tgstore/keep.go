@@ -45,6 +45,7 @@ func (s *Store) deleteFromUpdate(ctx context.Context, chat int64, ids []int) (ma
 	}
 	c.apply.Lock()
 	kept, err := cache.MarkDeleted(ctx, chat, ids, s.isBotChat)
+	err = s.unkept("keep deleted messages", err)
 	if noRoom(err) {
 		// They leave the histories, and stay in the cache as they were:
 		// Telegram tells of the deletion again, and it marks them then.

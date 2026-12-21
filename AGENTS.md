@@ -289,6 +289,11 @@ Writing them:
   heights kept. Paddings, wraps, what goes on a line of its own: a height
   kept from before is wrong, and the history jumps when the row is laid
   out. Both of its values change, to ones not used before.
+- **A database of the client only grows, for builds of before to read it.**
+  Tables get columns with defaults, never lose or change them, and every
+  `INSERT` names its columns (`TestInsertsNameTheirColumns`): one without
+  failed once its table had a column more, in every build of before, after
+  a newer one had opened the cache.
 - **SQLite payloads are JSON BLOBs:** `json_extract(CAST(payload AS TEXT), …)`.
   FTS5 is registered for every connection in `historycache` (`AutoExtension`);
   its triggers need it.

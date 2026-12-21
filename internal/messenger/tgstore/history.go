@@ -528,7 +528,7 @@ func (s *Store) extendLive(ctx context.Context, msgs []model.Message) error {
 		id := int(m.Key.MessageID)
 		top, ok, _, e := cache.SpanOf(ctx, m.Key.ChatID, 0)
 		if e != nil {
-			return e
+			return s.unkept("read a span", e)
 		}
 		low := id
 		if ok {
@@ -541,8 +541,8 @@ func (s *Store) extendLive(ctx context.Context, msgs []model.Message) error {
 		if !still {
 			continue
 		}
-		if _, e = cache.AddSpanSince(ctx, mark, low, max(id, low)); errors.Is(e, historycache.ErrCut) {
-			// Cleared, the span is not there to be extended.
+		if _, e = cache.AddSpanSince(ctx, mark, low, max(id, low)); errors.Is(e, historycache.ErrCut) || s.unkept("keep a span", e) != nil {
+			// Cleared, or not kept, the span is not there to be extended.
 			c.mu.Lock()
 			if c.live[m.Key.ChatID] == mark {
 				delete(c.live, m.Key.ChatID)
@@ -711,7 +711,7 @@ func (s *Store) persistDialogs(ctx context.Context) error {
 	if localInbox != nil {
 		values[localInboxKey] = localInbox
 	}
-	return cache.PutAll(ctx, values)
+	return s.unkept("keep the dialogs", cache.PutAll(ctx, values))
 }
 func (s *Store) OpenChat(chat int64) {
 	if isThread(chat) {
@@ -736,7 +736,7 @@ func (s *Store) OpenChat(chat int64) {
 		var v model.Viewport
 		unread := false
 		found, e := c.cache.Get(c.ctx, fmt.Sprintf("viewport/%d", chat), &v)
-		if e != nil {
+		if e = s.spare("read where a chat was left", e); e != nil {
 			s.finishPageAt(epoch, chat, 0, nil, false, e)
 			return
 		}
@@ -754,6 +754,7 @@ func (s *Store) OpenChat(chat int64) {
 			anchor = int(v.AnchorMessageID)
 		}
 		msgs, e := c.cache.Around(c.ctx, chat, anchor, 200)
+		e = s.spare("read a history", e)
 		for i, m := range msgs {
 			msgs[i] = s.applyLocalEmoji(c.ctx, m)
 		}
@@ -1188,6 +1189,9 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		cacheStart := diagnostics.Start()
 		trace.at("cache page")
 		cached, err = c.cache.Page(ctx, chat, anchor, dir, limit)
+		if err = s.spare("read a page", err); err != nil {
+			cached = nil
+		}
 		trace.note("cache page: %d messages, err=%v", len(cached), err)
 		s.profileHistory("cache.page-read", chat, dir, anchor, len(cached), cacheStart, err)
 		if err != nil {
@@ -1346,7 +1350,7 @@ func (s *Store) withDeleted(ctx context.Context, chat int64, msgs []model.Messag
 func (s *Store) addKept(ctx context.Context, chat int64, msgs []model.Message, low, high int) ([]model.Message, error) {
 	kept, err := s.history.cache.KeptDeleted(ctx, chat, low, high, keptPage)
 	if err != nil {
-		return msgs, err
+		return msgs, s.spare("read deleted messages kept", err)
 	}
 	have := make(map[model.MessageKey]bool, len(msgs))
 	for _, m := range msgs {
@@ -1596,6 +1600,7 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 		return nil
 	}
 	span, e := cache.AddSpanSince(ctx, mark, low, high)
+	e = s.unkept("keep a span", e)
 	if noRoom(e) || errors.Is(e, historycache.ErrCut) {
 		s.dropAround(epoch, chat, raw, dir, anchor, limit)
 		return nil
@@ -1786,7 +1791,7 @@ func (s *Store) ingest(ctx context.Context, raw []tg.MessageClass, live bool, st
 	var unkept error
 	if cache != nil {
 		keepResolvedStories(ctx, cache, msgs)
-		if e := cache.SaveMessages(ctx, msgs); noRoom(e) {
+		if e := s.unkept("keep messages", cache.SaveMessages(ctx, msgs)); noRoom(e) {
 			if live {
 				s.missedMessages(msgs)
 			}
@@ -1831,7 +1836,7 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 	msgs, err := s.convertMessages(ctx, raw, live, start)
 	if err == nil && len(msgs) > 0 {
 		if cache := s.Cache(); cache != nil {
-			err = ifRoom(cache.NoteLookups(ctx, msgs))
+			err = s.spare("keep the media of messages found", cache.NoteLookups(ctx, msgs))
 		}
 	}
 	return msgs, err
@@ -1924,12 +1929,12 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		// state mutex held across I/O; apply still serializes edits and tombstones.
 		if cache != nil {
 			for id, ref := range refs {
-				if e := ifRoom(cache.Put(ctx, "ref/"+id, ref)); e != nil {
+				if e := s.spare("keep where media download from", cache.Put(ctx, "ref/"+id, ref)); e != nil {
 					return nil, e
 				}
 			}
 			for _, inline := range inlines {
-				if e := ifRoom(cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID))); e != nil {
+				if e := s.spare("keep a preview", cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID))); e != nil {
 					return nil, e
 				}
 			}
@@ -2328,7 +2333,7 @@ func (s *Store) dropMessages(ctx context.Context, chat int64, ids []int, kept bo
 	c.mu.Unlock()
 	var deleteErr error
 	if cache != nil && kept {
-		deleteErr = cache.Delete(ctx, chat, ids)
+		deleteErr = s.unkept("delete messages", cache.Delete(ctx, chat, ids))
 	}
 	if noRoom(deleteErr) {
 		s.missed(chat)
@@ -2653,6 +2658,7 @@ func (s *Store) reconcileRange(ctx context.Context, chat int64, raw []tg.Message
 	cache := c.cache
 	c.mu.Unlock()
 	ids, kept, e := cache.Reconcile(ctx, chat, low, high, keep)
+	e = s.unkept("reconcile a page", e)
 	c.mu.Lock()
 	if historylog.On() && (len(ids) > 0 || len(kept) > 0 || e != nil) {
 		historylog.Printf("reconcile chat=%d range %d..%d page %d: %d gone, %d kept deleted, err=%v", chat, low, high, len(raw), len(ids), len(kept), e)

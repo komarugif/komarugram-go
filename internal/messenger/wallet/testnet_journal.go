@@ -85,7 +85,7 @@ func (j *testnetJournal) CompareExchange(m JournalMutation) (JournalResult, erro
 	version := strconv.FormatUint(m.Replacement.Version, 10)
 	var write sql.Result
 	if m.ExpectedVersion == nil {
-		write, err = tx.Exec(`INSERT INTO journal VALUES (?, ?, ?, ?)
+		write, err = tx.Exec(`INSERT INTO journal(record_id, slot, version, payload) VALUES (?, ?, ?, ?)
 			ON CONFLICT (record_id, slot) DO NOTHING`, m.RecordID, m.Slot, version, m.Replacement.Payload)
 	} else {
 		write, err = tx.Exec(`UPDATE journal SET version = ?, payload = ?

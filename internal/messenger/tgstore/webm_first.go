@@ -95,7 +95,7 @@ func (s *Store) webmFirstPicture(ctx context.Context, m model.Message) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if err := ifRoom(cache.SaveMediaKind(ctx, m.Media.ID, picture, m.CachedKind(m.Media.ID))); err != nil {
+	if err := s.spare("keep a video sticker's picture", cache.SaveMediaKind(ctx, m.Media.ID, picture, m.CachedKind(m.Media.ID))); err != nil {
 		return nil, err
 	}
 	cache.NoteMedia(ctx, &m)

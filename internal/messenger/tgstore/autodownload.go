@@ -283,6 +283,10 @@ func (s *Store) autoFetch(ctx context.Context, f *autoFile) error {
 	}
 	defer closeStream()
 	stream, _ := r.(*rangeReader)
+	if stream != nil && stream.file.MediaFile == nil {
+		// Nothing would keep what came.
+		return errors.New("automatic download: the cache failed")
+	}
 	buf := make([]byte, streamPartSize)
 	for off := int64(0); off < size; off += streamPartSize {
 		if err := ctx.Err(); err != nil {
@@ -292,7 +296,7 @@ func (s *Store) autoFetch(ctx context.Context, f *autoFile) error {
 			return errAutoFull
 		}
 		n := min(int64(streamPartSize), size-off)
-		if stream == nil || !stream.file.Has(int(off/streamPartSize)) {
+		if stream == nil || !stream.file.has(int(off/streamPartSize)) {
 			if _, err := r.ReadAt(buf[:n], off); err != nil && !(errors.Is(err, io.EOF) && off+n == size) {
 				return err
 			}
