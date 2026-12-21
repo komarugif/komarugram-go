@@ -1226,13 +1226,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				if click == &c.micClick && !disabled {
 					defer c.layoutRecordButton(gtx, circle)
 					if !c.videoMode() {
-						tip := "record.tip"
-						if c.control.mac {
-							tip = "record.hold"
-						}
 						// inRect offsets the slot without clipping its pointer area.
 						slot := clip.Rect{Max: size}.Push(gtx.Ops)
-						c.control.tips.target(gtx, &click.click, label+" · "+l.T(tip))
+						c.control.tips.target(gtx, &click.click, label+" · "+l.T("record.hold"))
 						slot.Pop()
 					}
 				}

@@ -614,7 +614,7 @@ func composerRender(t *testing.T) {
 	case "round-press":
 		h.now = h.p.composer.control.held.Add(80 * time.Millisecond)
 	case "round-hold":
-		h.now = h.p.composer.control.held.Add(630 * time.Millisecond)
+		h.now = h.p.composer.control.held.Add(400 * time.Millisecond)
 	case "round-hover":
 		h.now = h.now.Add(time.Second)
 	}

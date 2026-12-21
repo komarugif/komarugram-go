@@ -39,12 +39,11 @@ func releaseRecord(h *composerHarness, pos f32.Point) {
 }
 
 func TestRecordGesture(t *testing.T) {
-	for _, test := range []string{"short", "hold", "leave", "focus", "immediate", "menu"} {
+	for _, test := range []string{"short", "hold", "leave", "focus", "menu"} {
 		t.Run(test, func(t *testing.T) {
 			h := newComposerHarness(t)
 			c := h.p.composer
 			b := &c.control
-			b.mac = test != "immediate"
 			starts := 0
 			c.voice.record = func(context.Context, string) (voiceRecorder, error) { starts++; return &fakeRecorder{}, nil }
 			if test == "menu" {
@@ -65,15 +64,15 @@ func TestRecordGesture(t *testing.T) {
 				if b.phase != recordHolding {
 					t.Fatal("press did not start hold")
 				}
-				h.now = b.held.Add(999 * time.Millisecond)
+				h.now = b.held.Add(recordHoldDelay - time.Millisecond)
 				h.frame()
 				if starts != 0 {
 					t.Fatal("early start")
 				}
-				h.now = b.held.Add(time.Second)
+				h.now = b.held.Add(recordHoldDelay)
 				h.frame()
 				if starts != 1 {
-					t.Fatal("did not start at one second")
+					t.Fatal("did not start after the hold")
 				}
 			case "leave":
 				h.router.Queue(pointer.Event{Kind: pointer.Move, Buttons: pointer.ButtonPrimary, Source: pointer.Mouse, Position: f32.Point{}})
@@ -87,7 +86,7 @@ func TestRecordGesture(t *testing.T) {
 			if (test == "short") != b.video {
 				t.Fatalf("video=%v", b.video)
 			}
-			if test == "hold" || test == "immediate" {
+			if test == "hold" {
 				if starts != 1 || c.recording == nil {
 					t.Fatalf("starts=%d recording=%v", starts, c.recording)
 				}
@@ -208,7 +207,6 @@ func renderRecord(t *testing.T, h *composerHarness, view string) {
 	h.chat = 2
 	c := h.p.composer
 	c.pickerOpen = false
-	c.control.mac = true
 	c.control.video = view != "round-mic"
 	h.light = view == "round-light"
 	h.animate = view == "round-send"

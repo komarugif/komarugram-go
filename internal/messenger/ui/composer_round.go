@@ -10,7 +10,6 @@ import (
 	"log"
 	"math"
 	"os"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -40,6 +39,10 @@ var recordingWorkers sync.WaitGroup
 
 // WaitForRecordings runs only after all application windows have closed.
 func WaitForRecordings() { recordingWorkers.Wait() }
+
+// recordHoldDelay is how long the record button is held to start recording;
+// a shorter press switches between voice and video.
+const recordHoldDelay = 500 * time.Millisecond
 
 type recordPhase uint8
 
@@ -106,7 +109,7 @@ type recordControl struct {
 	local                       recordingLayer
 	dim                         wdk.FloatTween
 	shade                       float32
-	mac, video, visible         bool
+	video, visible              bool
 	save                        func(bool)
 	capture                     roundCapture
 	released                    <-chan struct{}
@@ -124,7 +127,7 @@ type recordControl struct {
 }
 
 func newRecordControl() recordControl {
-	return recordControl{mac: runtime.GOOS == "darwin", capture: roundvideo.Record}
+	return recordControl{capture: roundvideo.Record}
 }
 
 type roundSession struct {
@@ -213,7 +216,7 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 				b.cancelHold()
 				p := c.permissions(c.chat)
 				b.open = p.Allows(model.SendVoice) && p.Allows(model.SendRoundVideo)
-			} else if b.mac && e.Buttons == pointer.ButtonPrimary && b.phase != recordHolding {
+			} else if e.Buttons == pointer.ButtonPrimary && b.phase != recordHolding {
 				b.held, b.pointer, b.holdVideo = gtx.Now, e.PointerID, c.videoMode()
 				b.phase = recordHolding
 				b.suppressed = true
@@ -225,7 +228,7 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 		case pointer.Release:
 			if b.phase == recordHolding && e.PointerID == b.pointer {
 				b.phase = recordIdle
-				if gtx.Now.Sub(b.held) >= time.Second {
+				if gtx.Now.Sub(b.held) >= recordHoldDelay {
 					start = true
 				} else {
 					c.toggleMode()
@@ -234,7 +237,7 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 		}
 	}
 	if b.phase == recordHolding {
-		if gtx.Now.Sub(b.held) >= time.Second {
+		if gtx.Now.Sub(b.held) >= recordHoldDelay {
 			start = true
 		} else {
 			gtx.Execute(op.InvalidateCmd{})
@@ -406,7 +409,7 @@ func (c *messageComposer) layoutRecordButton(gtx layout.Context, circle image.Re
 	pass.Pop()
 	if b.phase == recordHolding {
 		offset(gtx, circle.Min, func(gtx layout.Context) layout.Dimensions {
-			arc(gtx, circle.Dx(), 0, float32(gtx.Dp(2)), -math.Pi/2, 2*math.Pi*min(1, gtx.Now.Sub(b.held).Seconds()), scheme(gtx).Primary.Color.AsNRGBA())
+			arc(gtx, circle.Dx(), 0, float32(gtx.Dp(2)), -math.Pi/2, 2*math.Pi*min(1, gtx.Now.Sub(b.held).Seconds()/recordHoldDelay.Seconds()), scheme(gtx).Primary.Color.AsNRGBA())
 			return layout.Dimensions{Size: circle.Size()}
 		})
 	}

@@ -1901,7 +1901,7 @@
 "record.cancel" = "Cancel recording";
 "record.encoder" = "Video messages require FFmpeg with libx264, AAC and ffprobe. Check external integrations.";
 "record.finalizing" = "Finishing…";
-"record.hold" = "Hold for 1 second to record. Click to switch modes.";
+"record.hold" = "Hold for half a second to record. Click to switch modes.";
 "record.mic_missing" = "No microphone found.";
 "record.no_ffmpeg" = "Recording voice messages needs ffmpeg: install it, or set its path in the external integrations.";
 "record.problem" = "Could not start audio recording. Please check your microphone.";
@@ -1909,7 +1909,6 @@
 "record.short" = "Video message too short.";
 "record.space" = "Not enough space to save the video message.";
 "record.starting" = "Starting camera…";
-"record.tip" = "Right-click to switch recording mode.";
 "record.to_video" = "Switch to video messages";
 "record.to_voice" = "Switch to voice messages";
 "record.unsupported" = "Video capture is unavailable on this system.";

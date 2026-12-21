@@ -1,10 +1,9 @@
 # Recording video messages
 
-On macOS, click the microphone or camera to switch modes. Hold for one
-second to start. Moving off the button or losing window focus cancels a
-hold. On other desktops a click starts the selected recorder. Right-click
-to switch modes. The global preference is `round_video`. A chat allowing
-only one type temporarily selects it.
+Click the microphone or camera to switch modes. Hold for half a second to
+start. Moving off the button or losing window focus cancels a hold.
+Right-click opens a menu that switches modes too. The global preference is
+`round_video`. A chat allowing only one type temporarily selects it.
 
 Send finishes the MP4 and hands it to the outbox. Escape and the cross
 discard it. At one minute the camera stops and the composer offers
