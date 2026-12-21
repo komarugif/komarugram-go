@@ -5,6 +5,7 @@ package historycache
 import (
 	"context"
 	"komarugram/internal/messenger/model"
+	"maps"
 	"path/filepath"
 	"testing"
 )
@@ -32,7 +33,7 @@ func TestStorageAccounting(t *testing.T) {
 	must(f.WriteChunk(1, []byte("abc")))
 	must(f.Close())
 	check := func(s model.AccountStorage) {
-		if s.SelectedBytes(map[int64]bool{1: true, 2: true}) != 5 || s.Bytes != 9 || s.Protected != 5 || s.Shared != 5 || s.Categories[model.StorageUnknown].Bytes != 1 || s.Categories[model.StorageStories].Bytes != 3 || s.Categories[model.StoragePhotos].Count != 1 || len(s.Chats) != 2 || s.Chats[0].Bytes != 5 || s.Chats[1].Bytes != 5 || s.Messages == 0 || s.Database == 0 {
+		if s.SelectedBytes(map[int64]bool{1: true, 2: true}) != 5 || s.Bytes != 9 || s.Protected != 5 || s.Shared != 5 || s.Categories[model.StorageMisc].Bytes != 1 || s.Categories[model.StorageStories].Bytes != 3 || s.Categories[model.StoragePhotos].Count != 1 || len(s.Chats) != 2 || s.Chats[0].Bytes != 5 || s.Chats[1].Bytes != 5 || s.Messages == 0 || s.Database == 0 {
 			t.Fatalf("%+v", s)
 		}
 	}
@@ -156,5 +157,81 @@ func TestStorageNamesBots(t *testing.T) {
 	}
 	if a.Names[777] != "Shop bot" || a.Names[778] != "" {
 		t.Fatalf("names %v", a.Names)
+	}
+}
+
+// What an object is, is told by its message, and not by its poster, which is
+// asked for as a photo: a video counted among the photos with all it takes.
+func TestStorageKinds(t *testing.T) {
+	c := keepCache(t)
+	waitRefs(t, c)
+	ctx := t.Context()
+	video := func(chat int64, id int, object string, kind model.MessageKind) model.Message {
+		m := msg(chat, id, "")
+		m.Kind, m.Media = kind, &model.MessageMedia{ID: object, Size: MediaChunk, Thumbnail: &model.MessageMedia{ID: object + "/thumb"}}
+		return m
+	}
+	// The poster first, as the history draws it, then the file.
+	draw := func(m model.Message) {
+		t.Helper()
+		poster := m
+		poster.Kind, poster.Media = model.MessagePhoto, m.Media.Thumbnail
+		for _, part := range []struct {
+			m    model.Message
+			size int
+		}{{poster, 100}, {m, MediaChunk}} {
+			if err := c.SaveMediaKind(ctx, part.m.Media.ID, make([]byte, part.size), part.m.CachedKind(part.m.Media.ID)); err != nil {
+				t.Fatal(err)
+			}
+			c.NoteMedia(ctx, &part.m)
+		}
+	}
+	history, round := video(1, 1, "document/1", model.MessageVideo), video(1, 2, "document/2", model.MessageRound)
+	if err := c.SaveMessages(ctx, []model.Message{history, round}); err != nil {
+		t.Fatal(err)
+	}
+	draw(history)
+	// The viewer plays a video message as a video.
+	played := round
+	played.Kind = model.MessageVideo
+	draw(played)
+	// One found by the search, which the history lacks.
+	draw(video(5, 9, "document/3", model.MessageVideo))
+	link := msg(1, 4, "")
+	link.WebPage = &model.WebPreview{Photo: &model.MessageMedia{ID: "photo/4/"}}
+	if err := c.SaveMessages(ctx, []model.Message{link}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SaveMediaKind(ctx, "photo/4/", make([]byte, 100), model.MediaWebPreview); err != nil {
+		t.Fatal(err)
+	}
+	// As versions before kept them: the poster as a photo, and a sticker of
+	// a pack without a kind, until it is drawn again.
+	if _, err := c.db.Exec(`UPDATE media SET kind=1 WHERE key='document/1/thumb'; UPDATE media_refs SET kind=1 WHERE object='document/3'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SaveMedia(ctx, "document/5", make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	count := func() map[model.StorageCategory]int64 {
+		t.Helper()
+		a := model.AccountStorage{ID: "a"}
+		if err := c.Storage(ctx, &a); err != nil {
+			t.Fatal(err)
+		}
+		out := map[model.StorageCategory]int64{}
+		for k, amount := range a.Categories {
+			if amount.Count > 0 {
+				out[model.StorageCategory(k)] = amount.Count
+			}
+		}
+		return out
+	}
+	if got, want := count(), (map[model.StorageCategory]int64{model.StorageVideos: 2, model.StorageVoice: 1, model.StoragePhotos: 1, model.StorageMisc: 1}); !maps.Equal(got, want) {
+		t.Fatalf("by category %v, want %v", got, want)
+	}
+	c.NoteMedia(ctx, &model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "document/5"}})
+	if got := count(); got[model.StorageStickers] != 1 || got[model.StorageMisc] != 0 {
+		t.Fatalf("the sticker drawn again is %v", got)
 	}
 }

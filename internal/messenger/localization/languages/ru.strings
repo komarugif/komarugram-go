@@ -3027,7 +3027,7 @@
 "usage.selected" = "Выбрано";
 "usage.cached" = "Медиа в кеше";
 "usage.chat" = "Чат";
-"usage.unknown" = "Неизвестно";
+"usage.more_categories" = "Остальные категории";
 "usage.photos" = "Фотографии";
 "usage.videos" = "Видео";
 "usage.gifs" = "GIF";

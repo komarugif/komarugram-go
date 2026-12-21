@@ -222,7 +222,7 @@ Android's page, in its order, drawn with KomaruGram's components (`card`,
    selected amount when some are selected; hovering a segment shows its
    count, size and percentage.
 4. **Categories:** sorted by size, empty ones hidden, the four largest
-   shown and the rest under an expandable Other, as Android; each with
+   shown and the rest under an expandable row, as Android's Other; each with
    color, name, size, percentage and checkbox, usable by keyboard and
    without telling colors apart. A category keeps its color when the
    order changes.
@@ -280,9 +280,17 @@ UI says so. Global totals and multi-chat cleanup use the union. Clearing
 one chat keeps media still referenced by chats not selected, and shows
 that amount; clearing by kind removes a medium for all its chats.
 
-Old rows without a kind count under Unknown until a backfill finds it in
-the local messages (by media id, in bounded batches); nothing is fetched
-to complete the totals, and the counts add up while it runs.
+What an object is comes from the messages of the history that have it, then
+from what was drawn of it for a message the history lacks (search, another
+chat's hit), then from what its renditions were saved as (`storedObject.tell`).
+A document's own picture, the poster of a video, is asked for as a photo and
+tells nothing of the document (`model.KindOf`): until 2026-12-21 it made the
+whole video a photo. A photo of Telegram's nothing else tells of, a link
+preview's too, is a photo.
+
+Rows of before the kinds that no message explains count under Miscellaneous,
+not under a category of their own, until the medium is drawn again; nothing is
+fetched to complete the totals.
 
 **Categories** are Android's, with two changes decided with the
 maintainer (2026-12-20): GIFs are a category of their own, as in
@@ -301,7 +309,7 @@ of their own. Each medium stores a finer kind, which the UI groups:
 | Stories | a story's photo or video | as photos and videos today: needs the origin recorded |
 | Stickers | sticker, custom emoji, a set's thumbnail | `media` mostly |
 | Profile photos | avatars of users, chats and channels | `media` |
-| Miscellaneous | wallpapers' and webpages' previews, anything without a message | `media` |
+| Miscellaneous | wallpapers' previews, gifts' patterns, anything of unknown kind | `media` |
 | Logs | crash reports and exported diagnostics, if the maintainer wants them here | `<cache>/komarugram-go/crashes` |
 
 A preview counts with its medium's category. Emoji packs installed in
@@ -666,7 +674,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | Phase | Work | Done when |
 |---|---|---|
 | 0. Inventory and measurements | Done; the media store built the files, last use on reads and compaction | — |
-| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts (see "Phase 1: where it stands") | Offline totals by category and chat reconcile with synthetic fixtures; Unknown and shared media stay visible; upgrade survives a restart halfway |
+| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts (see "Phase 1: where it stands") | Offline totals by category and chat reconcile with synthetic fixtures; Shared media stay visible; upgrade survives a restart halfway |
 | 2. Read-only Storage Usage | Data and Storage section, device bars, chart, categories, Chats tab, a chat's breakdown; demo store and renders | Questions 1–3 answered; no clearing shown before phase 3 |
 | 3. Clearing | One engine: plans, leases, late writes, invalidation, compaction; clearing by category, by chats and in a chat | Selected media cleared locally; shared media kept when only one chat is cleared; history stays readable; the reported space matches the disk |
 | 4. Media explorer | Media/Files/Music tabs, local previews, paging, multi-selection, single-file cleanup | Large caches stay responsive; browsing downloads nothing; selections do not double-count |
@@ -852,7 +860,7 @@ Destructive tests use disposable caches, never the maintainer's data.
 
 - **Accounting:** empty cache; every kind; preview with its medium; files
   in part; one medium in several messages and chats; two accounts; shared
-  assets; Unknown rows; volumes without statistics. Compare with the
+  assets; rows without a kind; volumes without statistics. Compare with the
   fixture's known bytes.
 - **Migration:** plaintext and encrypted databases; backfill interrupted;
   restart; idempotence; messages, edits, deletion marks, FTS kept; search

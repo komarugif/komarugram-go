@@ -52,7 +52,7 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 		}
 		for j, title := range []string{"Design Studio", "KomaruGram", "Night photography", "Книжный клуб", "Weekend plans"} {
 			c := model.ChatStorage{Account: a.ID, ID: int64(j + 1), Title: title, Rule: []model.StorageRule{model.RuleGroups, model.RuleChannels, model.RuleChannels, model.RuleGroups, model.RulePrivate}[j]}
-			for k, size := range []int64{3, 295, 467, 52, 84, 78, 32, 28, 21, 8, 2} {
+			for k, size := range []int64{295, 467, 52, 84, 78, 32, 28, 21, 8, 2} {
 				n := size * mb / int64((j+1)*(i+1))
 				count := min(size, 6)
 				for part := range count {

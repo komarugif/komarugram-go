@@ -404,9 +404,9 @@ func usageSize(l localization.Catalog, n int64) string {
 	return sizeText(l, n)
 }
 
-var usageKeys = [...]string{"usage.unknown", "usage.photos", "usage.videos", "usage.gifs", "usage.files", "usage.music", "usage.voice", "usage.stories", "usage.stickers", "usage.avatars", "usage.misc"}
+var usageKeys = [...]string{"usage.photos", "usage.videos", "usage.gifs", "usage.files", "usage.music", "usage.voice", "usage.stories", "usage.stickers", "usage.avatars", "usage.misc"}
 var usageColors = [...]color.NRGBA{
-	{137, 145, 162, 255}, {62, 154, 236, 255}, {133, 102, 228, 255}, {229, 92, 158, 255}, {242, 160, 52, 255}, {42, 183, 146, 255}, {223, 100, 77, 255}, {42, 185, 211, 255}, {173, 189, 62, 255}, {101, 119, 216, 255}, {164, 122, 103, 255},
+	{62, 154, 236, 255}, {133, 102, 228, 255}, {229, 92, 158, 255}, {242, 160, 52, 255}, {42, 183, 146, 255}, {223, 100, 77, 255}, {42, 185, 211, 255}, {173, 189, 62, 255}, {101, 119, 216, 255}, {164, 122, 103, 255},
 }
 
 func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -506,7 +506,7 @@ func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model
 // from down to up as they open.
 func (u *usageView) otherRow(gtx layout.Context, l localization.Catalog, n int64) layout.Dimensions {
 	t := u.summary()
-	title := l.T("usage.other")
+	title := l.T("usage.more_categories")
 	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, n), 100*float64(n)/float64(t.Bytes))
 	key := "text.expand_quote"
 	if u.expanded {

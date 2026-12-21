@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/securedb"
@@ -63,13 +64,55 @@ func (c *Cache) Storage(ctx context.Context, a *model.AccountStorage) error {
 }
 
 type storedObject struct {
-	used      int64
+	used int64
+	// told is who told the kind (tell).
+	told      teller
 	busy      bool
 	files     []*mediaEntry
 	size      int64
 	kind      model.MediaKind
 	protected bool
 	chats     []int64
+}
+
+// teller is who tells what an object is, by how much is known of it there.
+type teller uint8
+
+const (
+	// tellsNothing is no one, or a preview's and an instant view's
+	// message, which says where the medium is and not what it is.
+	tellsNothing teller = iota
+	// tellsRow is what a rendition was saved as.
+	tellsRow
+	// tellsLookup is a message the history lacks, by what was drawn of it.
+	tellsLookup
+	// tellsMessage is a message of the history.
+	tellsMessage
+)
+
+// tell takes that object id is of kind k when by knows better than who told
+// before. A story is one whoever says it.
+func (o *storedObject) tell(id string, k model.MediaKind, by teller) {
+	k = model.KindOf(id, k)
+	switch k {
+	case model.MediaUnknown:
+		return
+	case model.MediaWebPreview, model.MediaOther:
+		by = tellsNothing
+	}
+	switch {
+	case o.kind == model.MediaStory:
+	case k == model.MediaStory, o.kind == model.MediaUnknown, by > o.told, by == o.told && k < o.kind:
+		o.kind, o.told = k, by
+	}
+}
+
+// settle names what nothing told of: a photo of Telegram's is one, a link's
+// too.
+func (o *storedObject) settle(id string) {
+	if o.told == tellsNothing && o.kind != model.MediaStory && strings.HasPrefix(id, "photo/") {
+		o.kind = model.MediaPhoto
+	}
 }
 
 func (o *storedObject) add(t *model.StorageTotals) {
@@ -112,9 +155,7 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 			o.busy = o.busy || file.refs > 0
 			o.files = append(o.files, file)
 		}
-		if o.kind == 0 || k == model.MediaStory || (k != 0 && k < o.kind && o.kind != model.MediaStory) {
-			o.kind = k
-		}
+		o.tell(id, k, tellsRow)
 	}
 	if f != nil {
 		f.mu.Lock()
@@ -193,9 +234,11 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 			if o == nil {
 				continue
 			}
-			if o.kind == 0 || o.kind == model.MediaOther || k == model.MediaStory {
-				o.kind = k
+			by := tellsMessage
+			if source == 2 {
+				by = tellsLookup
 			}
+			o.tell(id, k, by)
 			o.protected = o.protected || protected
 			if chat != 0 && (len(o.chats) == 0 || o.chats[len(o.chats)-1] != chat) {
 				o.chats = append(o.chats, chat)
@@ -207,6 +250,9 @@ func scanObjects(ctx context.Context, db *sql.DB, f *mediaFiles, objects map[str
 		if n < batch {
 			break
 		}
+	}
+	for id, o := range objects {
+		o.settle(id)
 	}
 	return nil
 }

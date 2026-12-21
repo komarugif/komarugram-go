@@ -38,8 +38,7 @@ const (
 type StorageCategory uint8
 
 const (
-	StorageUnknown StorageCategory = iota
-	StoragePhotos
+	StoragePhotos StorageCategory = iota
 	StorageVideos
 	StorageGIFs
 	StorageFiles
@@ -49,6 +48,8 @@ const (
 	StorageStories
 	StorageStickers
 	StorageProfilePhotos
+	// StorageMisc is all else, and what is cached without it being known
+	// what it is.
 	StorageMisc
 )
 
@@ -73,10 +74,8 @@ func (k MediaKind) Category() StorageCategory {
 		return StorageStickers
 	case MediaAvatar:
 		return StorageProfilePhotos
-	case MediaWebPreview, MediaOther:
-		return StorageMisc
 	}
-	return StorageUnknown
+	return StorageMisc
 }
 
 // KindOfMessage is the kind of the medium of a message of kind k.
@@ -112,6 +111,17 @@ func KindOfKey(key string) MediaKind {
 		return MediaEmoji
 	}
 	return MediaUnknown
+}
+
+// KindOf is what the medium of key is, told by the message it is drawn with to
+// be of kind k: a document's own picture, the poster of a video, is asked for
+// as a photo, and says nothing of what the document is. Telegram's photos are
+// objects of their own.
+func KindOf(key string, k MediaKind) MediaKind {
+	if k == MediaPhoto && strings.HasPrefix(key, "document/") {
+		return MediaUnknown
+	}
+	return k
 }
 
 // MediaObject is the object a medium's key belongs to: the photo or the
@@ -210,7 +220,9 @@ func (m *Message) EachMedia(visit func(key string, kind MediaKind)) {
 }
 
 // CachedKind classifies a rendition, including previews saved separately.
-func (m *Message) CachedKind(key string) MediaKind {
+func (m *Message) CachedKind(key string) MediaKind { return KindOf(key, m.cachedKind(key)) }
+
+func (m *Message) cachedKind(key string) MediaKind {
 	if k := KindOfKey(key); k != MediaUnknown {
 		return k
 	}

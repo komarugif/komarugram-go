@@ -2904,7 +2904,7 @@
 "usage.selected" = "Selected";
 "usage.cached" = "Cached media";
 "usage.chat" = "Chat";
-"usage.unknown" = "Unknown";
+"usage.more_categories" = "Other categories";
 "usage.photos" = "Photos";
 "usage.videos" = "Videos";
 "usage.gifs" = "GIFs";

@@ -350,20 +350,30 @@ const storageSchema = `
  CREATE TRIGGER IF NOT EXISTS forget_file AFTER DELETE ON media_files BEGIN` + forgetLookup
 
 // NoteMedia also runs on a hit in another chat. Never put search results
-// into the contiguous message history.
+// into the contiguous message history. A medium saved before its kind was kept
+// has it from now on.
 func (c *Cache) NoteMedia(ctx context.Context, m *model.Message) {
-	if m.Key.ChatID == 0 || m.Key.MessageID == 0 || m.Media == nil {
+	if m.Media == nil {
 		return
 	}
+	id, kind := m.Media.ID, m.CachedKind(m.Media.ID)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
 		return
 	}
+	if kind != model.MediaUnknown {
+		_, _ = c.db.ExecContext(ctx, `UPDATE media SET kind=? WHERE key=? AND kind=0`, kind, id)
+	}
+	if m.Key.ChatID == 0 || m.Key.MessageID == 0 {
+		return
+	}
 	c.refs.hold(m)
-	_, _ = c.db.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
- SELECT ?,?,?,2,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=? AND id=?)`,
-		model.MediaObject(m.Media.ID), m.Key.ChatID, m.Key.MessageID, m.CachedKind(m.Media.ID), m.Key.ChatID, m.Key.MessageID)
+	// A video's poster, noted first, does not tell that it is a video.
+	_, _ = c.db.ExecContext(ctx, `INSERT INTO media_refs(object,chat,message,source,kind)
+ SELECT ?,?,?,2,? WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=? AND id=?)
+ ON CONFLICT DO UPDATE SET kind=excluded.kind WHERE media_refs.kind IN (0,1) AND excluded.kind NOT IN (0,1)`,
+		model.MediaObject(id), m.Key.ChatID, m.Key.MessageID, kind, m.Key.ChatID, m.Key.MessageID)
 }
 
 func (c *Cache) noteLookups(ctx context.Context, msgs []model.Message) error {
