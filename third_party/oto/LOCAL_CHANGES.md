@@ -14,6 +14,20 @@ copy: it patches oto v3.5.1 from the module cache with
 `replace` wins over go.mod's. Haiku's driver is the patch's own, and has
 no PulseAudio or WASAPI in it.
 
+## Browser audio worklet
+
+The page's script policy blocks the blob URL upstream creates in
+`driver_js.go`. The processor now lives in the client's
+`web/oto-worklet.js`, served beside the page by `cmd/web-build`.
+The driver passes the channel count and buffer size in frames through
+`processorOptions`. Keep the script and driver together when updating Oto.
+
+The driver tries to resume immediately in case the initiating input
+event has already passed. It retries on input while suspended. The ready
+channel closes when the context is running and the node is connected,
+or when module loading fails. In the latter case Context.Err reports
+the failure.
+
 ## Suspend lets go of the system's stream
 
 Upstream, `Context.Suspend` on PulseAudio and on WASAPI only stops feeding

@@ -121,11 +121,47 @@ are bundled for the web demo because its filesystem starts empty.
   For MP3, FLAC and WAV, WebAssembly JavaScript Promise Integration (JSPI)
   suspends the instance during range reads from Go. Without JSPI these
   formats require a complete input of at most 8 MiB. An outstanding host
-  read relies on its source for cancellation. Downloaded AVC and AAC
-  binaries remain subject to the page's connection policy.
+  read relies on its source for cancellation. The pinned AVC and AAC
+  binaries are available through the [relay](#the-relay).
 - The browser wallet engine is unavailable. Its host requires access to
   secrets, the journal and provider calls. Decoder workers get none of
   those capabilities. The memory filesystem and SQLite path are unchanged.
+
+### Playback after enabling the relay
+
+In the maintainer's browser retest, emoji appeared and video displayed
+frames, but the picture stayed still most of the time. The native client
+using wazero played video visibly more smoothly. Music tracks remained
+silent. These are observations from the session. No frame rate, codec
+trace or audio error was captured. A separate in-process relay check
+verified all four module downloads and nine distinct emoji files against
+their SHA-256 digests.
+
+Follow-up checks:
+
+- For H.264, a successful 4:2:0 frame takes 13 sequential worker round
+  trips in `pkg/h264/decoder.go` and `pkg/sandbox/runtime_js.go`:
+  receive, three format queries, then pointer, stride and read for each
+  of three planes. This excludes submitting the sample and drawing the
+  frame. Measure worker execution and time waiting for replies separately.
+  VP9 already returns a complete frame in one round trip.
+- The browser console confirmed that the script policy blocked Oto's
+  blob URL. Ship `oto-worklet.js` beside the page from the same build.
+  Oto now loads it from the page's origin without changing the CSP.
+  A headless Chrome check with the server's CSP and an in-memory page
+  measured the expected test signal after one click through `pkg/audio`
+  and the worklet. A missing script reported an error to Go.
+  The maintainer confirmed that a Telegram track was then audible,
+  with frequent interruptions. Their cause has not been measured.
+
+For a complete encoded track in memory, a browser player can use a
+[Blob URL](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static)
+as the audio source and revoke it when the track is released. This
+requires browser support for the container and codec. Starting before
+the whole file arrives is a separate problem. Media Source Extensions
+accept [buffers](https://developer.mozilla.org/en-US/docs/Web/API/SourceBuffer/appendBuffer)
+in supported byte stream formats. Telegram download boundaries alone
+do not establish a playable stream.
 
 ## Serving it elsewhere
 
@@ -138,32 +174,29 @@ Any static server will do, given:
 - The headers `cmd/web-build` sends (`contentSecurity` in its source):
   scripts of the origin and `'wasm-unsafe-eval'`, connections to the
   origin and `wss://*.web.telegram.org`, no frames. The page has no
-  inline script. What the client fetches from elsewhere on the desktop
-  (emoji packs, fonts, favicons) is refused under it, and the client goes
-  on without it; the badges' lists come through the relay below.
+  inline script. External fonts and favicons remain blocked. Public files
+  needed by the client are available through the relay below.
 
 ## The relay
 
-A browser refuses a page what other sites do not allow it (CORS), and the
-page's CSP refuses the rest. The lists of the badges beside names
-(`internal/messenger/peerbadges`) are read from AyuGram's, exteraGram's
-and KomaruGram's servers, as the desktop client reads them, so with
-`-serve` the server fetches them for the page:
+With `-serve`, the browser client requests public files from
+`relay/HOST/PATH` beside the page. The server fetches `https://HOST/PATH`.
+There is no discovery request at startup or global fetch override.
+The server accepts GET and HEAD for exact files only, without query
+strings. It checks redirects against the same list and forwards no cookies.
 
-- `GET /relay/` lists the addresses it fetches: `peerbadges.Sources()`,
-  AyuGram's and exteraGram's lists, and the files of KomaruGram's gist.
-- `GET /relay/https/HOST/PATH` is `https://HOST/PATH`, when it is one of
-  them. Anything else is refused before the site is asked: another file
-  of the site, a step out of the gist (`..`, escaped dots or slashes),
-  another method than GET and HEAD, a redirect elsewhere. It passes on
-  the body (at most 8 MiB), its type and its validators, no cookies.
+- Badge lists come from `peerbadges.Sources()`, including three named
+  files in the KomaruGram gist. The relay caps each response at 8 MiB.
+- The H.264 and AAC decoders, fastText and Gram Wallet come from the
+  pinned URLs in `wasmmodule` (up to 64 MiB per download).
+- The emoji list and WebP sheets come from the URLs in the built-in
+  emoji catalog, each limited to its listed size. Packs with a Telegram
+  archive still fetch that archive through the signed-in account.
 
-The loader asks `relay/` before it starts the client, and sends the
-client's fetches of those addresses there (`window.fetch`, which Go's
-`net/http` calls for each request). A server without a relay, or
-`-no-relay`, answers no list, and the client goes without the badges.
-The relay is not a proxy for anything else; what it fetches is public,
-and the sites see the server's address instead of the browser's.
+The client checks the SHA-256 of modules and emoji files as on desktop.
+The sites see the server's IP address. Static hosting without a relay
+and `-no-relay` leave these downloads unavailable. Deploy the server and
+page together when updating the pinned files.
 
 ## Tests in a browser
 
