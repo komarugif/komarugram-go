@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"komarugram/internal/webrelay"
 )
 
 // Source is where a catalog is read from.
@@ -64,7 +66,7 @@ var downloads = &http.Client{Timeout: 10 * time.Minute}
 
 // openURL opens what is at an address.
 func openURL(ctx context.Context, address string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, webrelay.Address(address), nil)
 	if err != nil {
 		return nil, err
 	}

@@ -21,17 +21,15 @@ real account in Chrome. In order:
 | 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
 | 8. Files and tdata | The client's file chooser opens the page's in a browser (`<input type=file>`), and the files chosen are copied into its memory, so whatever asks for a file gets a path as on the desktop. The sign-in's corner adds the accounts of a tdata zip, on the desktop as in a browser ([BUILD_WEB.md](BUILD_WEB.md#signing-in-with-a-real-account)) |
 
-Not in the MVP, in the order the study gives: emoji (the page has no color
-emoji font, and the catalogs of packs are fetched from elsewhere), media
+Not in the MVP, in the order the study gives: a built-in color emoji font, media
 (players are programs of the system; thumbnails and photos are the next
 step), persistence (OPFS or IndexedDB under `memfs.js` is now an option
 beside the SQLite worker below), a browser-specific text for an account
 in use in another tab, proxies (only WebSocket ones can work), the
-fetches CORS and the CSP refuse other than the badges' lists, Firefox and
-Safari.
+other fetches CORS and the CSP refuse, Firefox and Safari.
 
-The badges' lists come through a relay of `cmd/web-build`'s server, which
-fetches only their addresses (`peerbadges.Sources()`) for the page
+The web server relays the badges' lists, pinned external WASM modules
+and HTTPS files of the built-in emoji catalog
 ([BUILD_WEB.md](BUILD_WEB.md#the-relay)).
 
 Found on the way: Go's js/wasm port returns from a JavaScript callback

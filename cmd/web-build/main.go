@@ -4,7 +4,7 @@
 // WebAssembly (GOOS=js GOARCH=wasm), Go's wasm_exec.js and the page of
 // package web, in one directory a web server serves as it is. With -serve
 // it also serves that directory, for trying the client on this machine,
-// and fetches for the page the badges' lists other sites refuse it (relay.go);
+// and fetches for the page public files from other origins (relay.go);
 // see docs/BUILD_WEB.md.
 //
 //	go run ./cmd/web-build -serve 127.0.0.1:8080
@@ -23,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 
-	"komarugram/internal/messenger/peerbadges"
 	"komarugram/pkg/program"
 	"komarugram/web"
 )
@@ -41,7 +40,7 @@ func main() {
 	serve := flag.String("serve", "", "serve the output at this address once built, for example 127.0.0.1:8080")
 	noBuild := flag.Bool("no-build", false, "serve the output as it is, without building it again")
 	names := flag.Bool("names", false, "keep the names of the functions in the WebAssembly, for profiles and stacks in the browser's developer tools (some 2% larger)")
-	noRelay := flag.Bool("no-relay", false, "serve no relay: the client then goes without what it reads from other sites (the badges' lists)")
+	noRelay := flag.Bool("no-relay", false, "disable the relay for badges, external WASM modules and emoji files")
 	flag.Parse()
 	if !*noBuild {
 		if err := build(*out, *names); err != nil {
@@ -53,7 +52,11 @@ func main() {
 		log.Printf("serving %s at http://%s/ (?demo for the demo)", *out, *serve)
 		var r *relay
 		if !*noRelay {
-			r = newRelay(peerbadges.Sources())
+			var err error
+			r, err = newRelay()
+			if err != nil {
+				log.Fatal(err)
+			}
 		}
 		log.Fatal(http.ListenAndServe(*serve, handler(*out, r)))
 	}
