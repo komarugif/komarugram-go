@@ -22,8 +22,11 @@ import (
 )
 
 type Source struct {
-	Activity                 *model.MediaActivity
-	Invalidate               func()
+	Activity   *model.MediaActivity
+	Invalidate func()
+	// MessagesCleared is told of a chat whose messages were cleared, nil for
+	// an account that is not running.
+	MessagesCleared          func(chat int64)
 	ID, Name, History, Media string
 	Cache                    *historycache.Cache
 	Locked                   bool

@@ -1041,6 +1041,11 @@ func (h *accountWindows) PlanCleanup(ctx context.Context, req model.CleanupReque
 	return storage.PlanCleanup(ctx, req, h.security, &h.storageLocks, h.storageSources)
 }
 
+// PlanMessages implements model.MessagesCleaner.
+func (h *accountWindows) PlanMessages(ctx context.Context, req model.MessagesRequest) model.MessagesPlan {
+	return storage.PlanMessages(ctx, req, time.Now(), h.security, &h.storageLocks, h.storageSources)
+}
+
 // SetStorageException implements model.StorageKeeper.
 func (h *accountWindows) SetStorageException(ctx context.Context, account string, chat int64, keep *model.KeepMedia) error {
 	return storage.SetException(ctx, account, chat, keep, h.security, &h.storageLocks, h.storageSources)
@@ -1108,6 +1113,7 @@ func (h *accountWindows) storageSources() []storage.Source {
 			sources[i].Cache = s.store.Cache()
 			sources[i].Activity = s.store.MediaActivity()
 			sources[i].Invalidate = s.invalidate
+			sources[i].MessagesCleared = s.store.MessagesCleared
 		}
 	}
 	return sources

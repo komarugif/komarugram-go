@@ -938,13 +938,14 @@ func (s *Store) liveFromDialogs(ctx context.Context, tops map[int64]int, liveEpo
 		return nil
 	}
 	for chat, top := range tops {
+		mark := cache.MarkOf(chat)
 		span, ok, _, err := cache.SpanOf(ctx, chat, 0)
 		if err != nil {
 			return err
 		}
 		if ok && span.High >= top {
 			c.mu.Lock()
-			c.startLive(chat, liveEpoch)
+			c.startLive(chat, liveEpoch, mark)
 			c.mu.Unlock()
 		}
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 )
 
 type peerRecord struct {
@@ -184,8 +185,9 @@ type conversation struct {
 	// live are the chats whose newest span (historycache.Span) reaches
 	// their newest message, so each new message that comes as an update
 	// extends it: the updates come in order and without gaps, or say they
-	// cannot (too long), and liveEpoch counts those times.
-	live      map[int64]bool
+	// cannot (too long), and liveEpoch counts those times. The mark is the
+	// cache's when the span reached it: clearing the span ends it too.
+	live      map[int64]historycache.Mark
 	liveEpoch uint64
 	// firsts are the chats' first messages, when known: see noteFirst.
 	firsts map[int64]int
@@ -239,7 +241,7 @@ type viewSave struct {
 }
 
 func newConversation() *conversation {
-	c := &conversation{pageNormal: pageNormal, pageActive: pageActive, top: map[int64]int{}, globalDeleted: map[int]bool{}, ctx: context.Background(), peers: map[int64]peerRecord{}, histories: map[int64]*model.History{}, epochs: map[int64]uint64{}, reveals: map[int64]model.MessageID{}, views: map[int64]model.Viewport{}, refs: map[string]fileLocation{}, touched: map[model.MessageKey]uint64{}, deleted: map[model.MessageKey]bool{}, saves: make(chan viewSave, 64), live: map[int64]bool{}, firsts: map[int64]int{}}
+	c := &conversation{pageNormal: pageNormal, pageActive: pageActive, top: map[int64]int{}, globalDeleted: map[int]bool{}, ctx: context.Background(), peers: map[int64]peerRecord{}, histories: map[int64]*model.History{}, epochs: map[int64]uint64{}, reveals: map[int64]model.MessageID{}, views: map[int64]model.Viewport{}, refs: map[string]fileLocation{}, touched: map[model.MessageKey]uint64{}, deleted: map[model.MessageKey]bool{}, saves: make(chan viewSave, 64), live: map[int64]historycache.Mark{}, firsts: map[int64]int{}}
 	return c
 }
 
@@ -504,9 +506,9 @@ func (s *Store) endLive(chat int64) {
 // startLive marks chat live when the history read at liveEpoch epoch
 // reached its newest message: see conversation.live. A channel the account
 // is not in sends no updates, and is never live.
-func (c *conversation) startLive(chat int64, epoch uint64) {
+func (c *conversation) startLive(chat int64, epoch uint64, mark historycache.Mark) {
 	if c.liveEpoch == epoch && !c.peers[chat].Rights.Left {
-		c.live[chat] = true
+		c.live[chat] = mark.Tail()
 	}
 }
 
@@ -516,7 +518,8 @@ func (s *Store) extendLive(ctx context.Context, msgs []model.Message) error {
 	for _, m := range msgs {
 		c := s.history
 		c.mu.Lock()
-		live, cache, epoch := c.live[m.Key.ChatID], c.cache, c.liveEpoch
+		mark, live := c.live[m.Key.ChatID]
+		cache, epoch := c.cache, c.liveEpoch
 		chain, chained := c.chainOf(m.Key.ChatID)
 		c.mu.Unlock()
 		if !live || cache == nil {
@@ -532,12 +535,21 @@ func (s *Store) extendLive(ctx context.Context, msgs []model.Message) error {
 			low = min(top.High, id)
 		}
 		c.mu.Lock()
-		still := c.live[m.Key.ChatID] && c.liveEpoch == epoch
+		_, still := c.live[m.Key.ChatID]
+		still = still && c.liveEpoch == epoch
 		c.mu.Unlock()
 		if !still {
 			continue
 		}
-		if _, e = cache.AddSpan(ctx, m.Key.ChatID, low, max(id, low)); e != nil {
+		if _, e = cache.AddSpanSince(ctx, mark, low, max(id, low)); errors.Is(e, historycache.ErrCut) {
+			// Cleared, the span is not there to be extended.
+			c.mu.Lock()
+			if c.live[m.Key.ChatID] == mark {
+				delete(c.live, m.Key.ChatID)
+			}
+			c.mu.Unlock()
+			continue
+		} else if e != nil {
 			return e
 		}
 		// A live span verified up to its newest message stays verified:
@@ -546,7 +558,7 @@ func (s *Store) extendLive(ctx context.Context, msgs []model.Message) error {
 			if verified, e := cache.Verified(ctx, m.Key.ChatID, top.High, top.High, chain); e != nil {
 				return e
 			} else if verified {
-				if e = s.verify(ctx, cache, m.Key.ChatID, low, max(id, low), chain); e != nil {
+				if e = s.verify(ctx, cache, mark, m.Key.ChatID, low, max(id, low), chain); e != nil {
 					return e
 				}
 			}
@@ -1085,6 +1097,23 @@ func (s *Store) resync(chat int64) {
 		s.changed()
 	}
 }
+
+// MessagesCleared is told that messages of chat were cleared from the cache:
+// a history loaded whose end went with them is read again, or let go, as after
+// updates missed.
+func (s *Store) MessagesCleared(chat int64) {
+	c := s.history
+	c.mu.Lock()
+	cache, ctx, top, loaded := c.cache, c.ctx, c.top[chat], c.histories[chat] != nil
+	c.mu.Unlock()
+	if cache == nil || !loaded {
+		return
+	}
+	if span, ok, _, err := cache.SpanOf(ctx, chat, 0); err == nil && (!ok || span.High < top) {
+		s.resync(chat)
+	}
+}
+
 func (s *Store) Reload(chat int64) {
 	c := s.history
 	c.mu.Lock()
@@ -1216,6 +1245,8 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		trace.note("messages.getHistory offset=%d add=%d failed: %v; %d from the cache instead", req.OffsetID, req.AddOffset, e, len(cached))
 		if len(cached) > 0 {
 			s.finishPageAt(epoch, chat, dir, cached, true, nil, start)
+		} else if left := s.keptOfGone(ctx, epoch, chat, dir, e); len(left) > 0 {
+			s.finishPageAt(epoch, chat, dir, left, false, nil, start)
 		} else {
 			s.finishPageAt(epoch, chat, dir, nil, false, e)
 		}
@@ -1240,6 +1271,7 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 	// unkept is set when the disk had no room for the page: it shows, and
 	// the cache does not vouch for it.
 	unkept := false
+	mark := c.cache.MarkOf(chat)
 	if e = s.reconcile(ctx, chat, modified.GetMessages(), start, dir, anchor, req.Limit); noRoom(e) {
 		unkept = true
 	} else if e != nil {
@@ -1261,7 +1293,7 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		s.dropAround(epoch, chat, modified.GetMessages(), dir, anchor, req.Limit)
 	} else if e == nil {
 		trace.at("keep span")
-		e = s.keepSpan(ctx, epoch, liveEpoch, chat, modified.GetMessages(), start, dir, anchor, req.Limit, chain, chained)
+		e = s.keepSpan(ctx, epoch, liveEpoch, chat, modified.GetMessages(), start, dir, anchor, req.Limit, chain, chained, mark)
 	}
 	if e == nil && dir <= 0 {
 		trace.at("note first")
@@ -1281,8 +1313,71 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 			msgs = append(msgs, m)
 		}
 	}
+	if e == nil {
+		msgs, e = s.withDeleted(ctx, chat, msgs, modified.GetMessages(), dir, anchor, req.Limit)
+	}
 	s.finishPageAt(epoch, chat, dir, msgs, pageMore(modified.GetMessages(), dir, anchor, req.Limit), e, start)
 }
+
+// keptPage bounds the messages kept deleted that a page brings at once.
+const keptPage = 1000
+
+// withDeleted adds to msgs, a page of chat's history, the messages of the run it
+// covers that Telegram deleted and the cache keeps. The cache's own page has
+// those of its span; the others lay outside every one, their neighbours
+// cleared, and take their places now that these are back.
+func (s *Store) withDeleted(ctx context.Context, chat int64, msgs []model.Message, page []tg.MessageClass, dir, anchor, limit int) ([]model.Message, error) {
+	ids := make([]int, 0, len(page))
+	for _, m := range page {
+		ids = append(ids, m.GetID())
+	}
+	low, high, end, ok := pageSpan(ids, dir, anchor, limit)
+	switch {
+	case !ok && end:
+		// Telegram has nothing of the chat: all there is of it is here.
+		low, high = 1, math.MaxInt
+	case !ok:
+		return msgs, nil
+	}
+	return s.addKept(ctx, chat, msgs, low, high)
+}
+
+// addKept adds to msgs the messages of chat in low..high kept deleted.
+func (s *Store) addKept(ctx context.Context, chat int64, msgs []model.Message, low, high int) ([]model.Message, error) {
+	kept, err := s.history.cache.KeptDeleted(ctx, chat, low, high, keptPage)
+	if err != nil {
+		return msgs, err
+	}
+	have := make(map[model.MessageKey]bool, len(msgs))
+	for _, m := range msgs {
+		have[m.Key] = true
+	}
+	for _, m := range kept {
+		if !have[m.Key] {
+			msgs = append(msgs, m)
+		}
+	}
+	return msgs, nil
+}
+
+// keptOfGone are the messages kept deleted of a chat that err says is gone,
+// when they are all its history has: cleared, it cannot be read again, and
+// they would be shown nowhere.
+func (s *Store) keptOfGone(ctx context.Context, epoch uint64, chat int64, dir int, err error) []model.Message {
+	c := s.history
+	c.mu.Lock()
+	h := c.histories[chat]
+	empty := h != nil && len(h.Messages) == 0 && c.epochs[chat] == epoch
+	c.mu.Unlock()
+	if dir != 0 || !empty || !tgerr.Is(err, goneChat...) {
+		return nil
+	}
+	kept, _ := s.addKept(ctx, chat, nil, 1, math.MaxInt)
+	return kept
+}
+
+// goneChat are the errors of a chat Telegram gives the account no more.
+var goneChat = []string{"CHANNEL_PRIVATE", "CHANNEL_INVALID", "CHAT_ID_INVALID", "PEER_ID_INVALID", "CHAT_FORBIDDEN"}
 
 // pageMore tells whether the history goes on past a page of
 // messages.getHistory, as fetchAt asks for it, the way the page was asked
@@ -1472,7 +1567,7 @@ func pageSpan(ids []int, dir, anchor, limit int) (low, high int, end, ok bool) {
 // keepSpan records the span a page read at epoch covers, and drops from a
 // history started again (dir 0) what lies outside it: messages from an
 // older part of the history, which the page does not reach.
-func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int64, raw []tg.MessageClass, start uint64, dir, anchor, limit int, chain int64, chained bool) error {
+func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int64, raw []tg.MessageClass, start uint64, dir, anchor, limit int, chain int64, chained bool, mark historycache.Mark) error {
 	ids := make([]int, 0, len(raw))
 	for _, m := range raw {
 		ids = append(ids, m.GetID())
@@ -1495,13 +1590,13 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 	if !ok {
 		if end {
 			c.mu.Lock()
-			c.startLive(chat, liveEpoch)
+			c.startLive(chat, liveEpoch, mark)
 			c.mu.Unlock()
 		}
 		return nil
 	}
-	span, e := cache.AddSpan(ctx, chat, low, high)
-	if noRoom(e) {
+	span, e := cache.AddSpanSince(ctx, mark, low, high)
+	if noRoom(e) || errors.Is(e, historycache.ErrCut) {
 		s.dropAround(epoch, chat, raw, dir, anchor, limit)
 		return nil
 	}
@@ -1510,7 +1605,7 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 	}
 	// Read whole from Telegram, the page is as Telegram has it.
 	if chained {
-		if e = ifRoom(s.verify(ctx, cache, chat, low, high, chain)); e != nil {
+		if e = ifRoom(s.verify(ctx, cache, mark, chat, low, high, chain)); e != nil {
 			return e
 		}
 	}
@@ -1518,7 +1613,7 @@ func (s *Store) keepSpan(ctx context.Context, epoch, liveEpoch uint64, chat int6
 	defer c.mu.Unlock()
 	historylog.Printf("span chat=%d dir=%d anchor=%d: %d..%d end=%t -> kept %d..%d", chat, dir, anchor, low, high, end, span.Low, span.High)
 	if end {
-		c.startLive(chat, liveEpoch)
+		c.startLive(chat, liveEpoch, mark)
 	}
 	if dir == 0 && c.epochs[chat] == epoch {
 		c.dropOutside(chat, span.Low, span.High)

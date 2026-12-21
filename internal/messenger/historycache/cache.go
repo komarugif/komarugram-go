@@ -73,6 +73,9 @@ type Cache struct {
 	downloadKeyMu sync.Mutex
 	moving        sync.WaitGroup
 	movingStarted bool
+	// cuts are the times messages of each chat were cleared
+	// (messages_clear.go); mu guards them.
+	cuts map[int64]cuts
 	// compaction is where the compaction of the database stands (compact.go).
 	compaction compaction
 	// disk is what the cache knows of the room on its volume (full.go).
@@ -540,11 +543,14 @@ func (c *Cache) SenderMessage(ctx context.Context, sender int64) (key model.Mess
 	return key, false, nil
 }
 
+// viewportKey is where a chat's Viewport is kept.
+func viewportKey(chat int64) string { return fmt.Sprintf("viewport/%d", chat) }
+
 func (c *Cache) SaveView(ctx context.Context, v model.Viewport, ls []model.MessageLayout) error {
 	if v.AccountID != c.account {
 		return errors.New("historycache: wrong viewport account")
 	}
-	if err := c.Put(ctx, fmt.Sprintf("viewport/%d", v.ChatID), v); err != nil {
+	if err := c.Put(ctx, viewportKey(v.ChatID), v); err != nil {
 		return err
 	}
 	c.mu.Lock()

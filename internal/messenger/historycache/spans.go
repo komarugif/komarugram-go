@@ -18,14 +18,19 @@ import (
 // new, with the ones between missing for good.
 //
 // A chat without spans was cached before spans were kept; its messages are
-// read as one run, as they were, until Telegram's first page of it.
+// read as one run, as they were, until Telegram's first page of it. One
+// whose spans were all cleared has the span 0..0, of no message.
 type Span struct {
 	Low, High int
 }
 
-func (c *Cache) addSpan(ctx context.Context, chat int64, low, high int) (Span, error) {
+func (c *Cache) addSpan(ctx context.Context, since Mark, low, high int) (Span, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	chat := since.chat
+	if !c.heldLocked(since) {
+		return Span{}, ErrCut
+	}
 	if low > high {
 		return Span{}, errors.New("historycache: empty span")
 	}

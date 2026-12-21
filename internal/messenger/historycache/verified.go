@@ -30,9 +30,13 @@ const VerifiedChainKey = "verified-chain"
 // meanwhile.
 const VerifiedRunKey = "verified-run"
 
-func (c *Cache) addVerified(ctx context.Context, chat int64, low, high int, chain int64) error {
+func (c *Cache) addVerified(ctx context.Context, since Mark, low, high int, chain int64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	chat := since.chat
+	if !c.heldLocked(since) {
+		return ErrCut
+	}
 	if low > high {
 		return errors.New("historycache: empty verified range")
 	}

@@ -2919,6 +2919,26 @@
 "usage.gb" = "GB";
 "usage.tb" = "TB";
 
+"messages.clear" = "Clear messages";
+"messages.of_chat" = "This chat's, on this device";
+"messages.about" = "Messages are removed from this device only. Telegram sends them again when you open the chat. Until then they are not found offline.";
+"messages.keep_month" = "Keep the last month";
+"messages.keep_quarter" = "Keep the last three months";
+"messages.keep_year" = "Keep the last year";
+"messages.keep_none" = "Keep nothing";
+"messages.ask#one" = "Clear {count} message?";
+"messages.ask#other" = "Clear {count} messages?";
+"messages.status" = "{done} of {total} messages cleared";
+"messages.size" = "They take {size}.";
+"messages.kept#one" = "{count} message deleted in Telegram and kept here stays.";
+"messages.kept#other" = "{count} messages deleted in Telegram and kept here stay.";
+"messages.gone#one" = "{count} message of a chat you have no access to stays: Telegram would not send it again.";
+"messages.gone#other" = "{count} messages of chats you have no access to stay: Telegram would not send them again.";
+"messages.nothing" = "There are no messages to clear.";
+"messages.done#one" = "{count} message cleared.";
+"messages.done#other" = "{count} messages cleared.";
+"messages.partial" = "Some messages were skipped.";
+
 "autoload.title" = "Automatic media download";
 "autoload.private" = "In private chats";
 "autoload.groups" = "In groups";

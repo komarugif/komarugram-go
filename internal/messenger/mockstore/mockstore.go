@@ -18,6 +18,8 @@ import (
 
 type Store struct {
 	clearedProfiles map[model.StorageShare]bool
+	// clearedMessages are 1 for the accounts whose messages were cleared.
+	clearedMessages [2]int64
 	exceptions      map[string]map[int64]model.KeepMedia
 	clearedMedia    map[model.StorageKey]bool
 	recentInline    []model.InlineBot

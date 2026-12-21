@@ -46,7 +46,7 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 	}
 	snap.Shares = shown
 	for i, name := range []string{"Ada", "Charles"} {
-		a := model.AccountStorage{ID: id, Name: name, Database: 240 * mb, Messages: 123 * mb, Search: 28 * mb, Reusable: 14 * mb}
+		a := model.AccountStorage{ID: id, Name: name, Database: 240 * mb, Messages: (123 - s.clearedMessages[i]*100) * mb, Search: 28 * mb, Reusable: 14 * mb}
 		if i == 1 {
 			a.ID = "demo-second"
 		}
@@ -169,6 +169,40 @@ func (s *Store) PlanCleanup(ctx context.Context, req model.CleanupRequest) model
 		}
 		r.Freed = r.Removed.Bytes
 		return r
+	}
+	return plan
+}
+
+// PlanMessages implements model.MessagesCleaner: of an account, 100 of its 123
+// MB, but for a chat's, once.
+func (s *Store) PlanMessages(ctx context.Context, req model.MessagesRequest) model.MessagesPlan {
+	var plan model.MessagesPlan
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var clear []int
+	for id, chats := range req.Accounts {
+		i := 0
+		if id == "demo-second" {
+			i = 1
+		}
+		switch {
+		case chats != nil:
+			plan.Clear.Add(model.StorageAmount{Bytes: 3 << 20, Count: 4210})
+			plan.Kept += 3
+		case s.clearedMessages[i] == 0:
+			plan.Clear.Add(model.StorageAmount{Bytes: 100 << 20, Count: 128451})
+			plan.Kept += 212
+			plan.Gone += 1804
+			clear = append(clear, i)
+		}
+	}
+	plan.Run = func(ctx context.Context, progress func(int64)) model.CleanupResult {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, i := range clear {
+			s.clearedMessages[i] = 1
+		}
+		return model.CleanupResult{Removed: plan.Clear, Freed: plan.Clear.Bytes}
 	}
 	return plan
 }

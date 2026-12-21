@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"gio-mw/widget/indicator"
+
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
@@ -93,7 +95,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file", "page-last", "rules", "rules-row", "rule-type", "rule-limit", "rule-chat", "rule-exceptions", "rule-exceptions-row", "rule-picker"} {
+	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file", "page-last", "rules", "rules-row", "rule-type", "rule-limit", "rule-chat", "rule-exceptions", "rule-exceptions-row", "rule-picker", "messages", "messages-ask", "messages-progress", "messages-row"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -178,6 +180,24 @@ func TestRenderStorageUsage(t *testing.T) {
 						u.cleanup.include.click.Click()
 						h.frame(nil)
 					}
+				case "messages", "messages-ask", "messages-progress":
+					h.size = image.Pt(410, 850)
+					if variant == "messages-progress" {
+						u.breakdown(&u.chats[0])
+						h.frame(nil)
+					}
+					u.messages.row.click.Click()
+					h.frame(nil)
+					if variant != "messages" {
+						u.messages.keep.SetValue(365)
+						u.messages.next.click.Click()
+						h.until("messages plan", func() bool { return u.messages.plan.Run != nil })
+					}
+					if variant == "messages-progress" {
+						u.messages.progress = new(atomic.Int64)
+						u.messages.progress.Store(1500)
+						u.messages.running, u.messages.stop, u.messages.bar = make(chan model.CleanupResult), func() {}, indicator.Linear()
+					}
 				case "loading":
 					u.snap = nil
 					u.pending = make(chan model.StorageSnapshot)
@@ -245,10 +265,13 @@ func TestRenderStorageUsage(t *testing.T) {
 						u.rules.add.click.Click()
 						h.frame(nil)
 					}
-				case "ring", "row", "chats", "mark", "file", "rules-row", "rule-exceptions-row":
+				case "ring", "row", "chats", "mark", "file", "rules-row", "rule-exceptions-row", "messages-row":
 					switch variant {
-					case "rules-row":
+					case "rules-row", "messages-row":
 						size = image.Pt(410, 2700)
+						if variant == "messages-row" {
+							size.Y = 3300
+						}
 						h.size = size
 					case "rule-exceptions-row":
 						u.rules.exceptions.click.Click()
@@ -288,6 +311,8 @@ func TestRenderStorageUsage(t *testing.T) {
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
 					} else if variant == "rules-row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.limit"))
+					} else if variant == "messages-row" {
+						hoverLabel(t, &router, h.app.catalog().T("messages.clear"))
 					} else if variant == "rule-exceptions-row" {
 						e := u.exceptionRows(h.app.catalog(), false)[1]
 						hoverLabel(t, &router, e.Title+", "+e.name)

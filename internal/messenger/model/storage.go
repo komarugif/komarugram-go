@@ -102,6 +102,11 @@ type StorageAmount struct {
 	Bytes, Count int64
 }
 
+func (a *StorageAmount) Add(b StorageAmount) {
+	a.Bytes += b.Bytes
+	a.Count += b.Count
+}
+
 func (s *StorageTotals) Add(t StorageTotals) {
 	s.Bytes += t.Bytes
 	s.Protected += t.Protected

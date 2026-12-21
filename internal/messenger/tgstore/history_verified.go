@@ -4,6 +4,7 @@ package tgstore
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -163,8 +164,8 @@ func (s *Store) endChannelChains(channels []int64) {
 
 // verify records low..high of chat as verified at chain, when chain is
 // still the chat's: a chain that ended while the page was asked for tells
-// nothing of it.
-func (s *Store) verify(ctx context.Context, cache *historycache.Cache, chat int64, low, high int, chain int64) error {
+// nothing of it, nor does one whose messages were cleared since mark.
+func (s *Store) verify(ctx context.Context, cache *historycache.Cache, mark historycache.Mark, chat int64, low, high int, chain int64) error {
 	c := s.history
 	c.mu.Lock()
 	now, ok := c.chainOf(chat)
@@ -173,7 +174,10 @@ func (s *Store) verify(ctx context.Context, cache *historycache.Cache, chat int6
 		return nil
 	}
 	historylog.Printf("verified chat=%d %d..%d chain %d", chat, low, high, chain)
-	return cache.AddVerified(ctx, chat, low, high, chain)
+	if err := cache.AddVerifiedSince(ctx, mark, low, high, chain); !errors.Is(err, historycache.ErrCut) {
+		return err
+	}
+	return nil
 }
 
 // verifiedPage tells whether cached, the cache's page of chat next to

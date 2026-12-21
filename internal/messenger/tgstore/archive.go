@@ -5,7 +5,6 @@ package tgstore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"time"
 
@@ -136,6 +135,7 @@ func (s *Store) ArchiveChat(ctx context.Context, chat int64, report func(model.A
 				return e
 			}
 		}
+		mark := cache.MarkOf(chat)
 		if e = s.archiveSave(ctx, chat, raw, start, dir, anchor); e != nil {
 			return e
 		}
@@ -148,10 +148,10 @@ func (s *Store) ArchiveChat(ctx context.Context, chat int64, report func(model.A
 			for _, run := range subtractSpans(low, high, spans) {
 				ranges = ranges.add(run[0], run[1])
 			}
-			if e = cache.Put(ctx, archivedKey(chat), ranges); e != nil {
+			if e = cache.Put(ctx, historycache.ArchivedKey(chat), ranges); e != nil {
 				return e
 			}
-			if _, e = cache.AddSpan(ctx, chat, low, high); e != nil {
+			if _, e = cache.AddSpanSince(ctx, mark, low, high); e != nil {
 				return e
 			}
 		}
@@ -241,11 +241,9 @@ func subtractSpans(low, high int, spans []historycache.Span) [][2]int {
 // in the cache, whole, by their low and high ends, in order, apart.
 type archiveRanges [][2]int
 
-func archivedKey(chat int64) string { return fmt.Sprintf("archive/%d", chat) }
-
 func loadArchived(ctx context.Context, cache *historycache.Cache, chat int64) (archiveRanges, error) {
 	var r archiveRanges
-	_, err := cache.Get(ctx, archivedKey(chat), &r)
+	_, err := cache.Get(ctx, historycache.ArchivedKey(chat), &r)
 	return r, err
 }
 

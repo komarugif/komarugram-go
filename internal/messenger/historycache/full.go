@@ -334,7 +334,13 @@ func (c *Cache) PutAll(ctx context.Context, values map[string]any) error {
 // AddSpan records low..high of chat as complete, joined with the spans it
 // overlaps or touches, and returns the span that holds it now.
 func (c *Cache) AddSpan(ctx context.Context, chat int64, low, high int) (span Span, err error) {
-	err = c.roomy(func() (e error) { span, e = c.addSpan(ctx, chat, low, high); return })
+	return c.AddSpanSince(ctx, c.MarkOf(chat), low, high)
+}
+
+// AddSpanSince is AddSpan for messages saved after since: ErrCut once some of
+// the chat's were cleared after it.
+func (c *Cache) AddSpanSince(ctx context.Context, since Mark, low, high int) (span Span, err error) {
+	err = c.roomy(func() (e error) { span, e = c.addSpan(ctx, since, low, high); return })
 	return span, err
 }
 
@@ -342,7 +348,13 @@ func (c *Cache) AddSpan(ctx context.Context, chat int64, low, high int) (span Sp
 // the ranges of chain it overlaps or touches, and drops the chat's ranges
 // of older chains; nothing, when the chat has a range of a newer one.
 func (c *Cache) AddVerified(ctx context.Context, chat int64, low, high int, chain int64) error {
-	return c.roomy(func() error { return c.addVerified(ctx, chat, low, high, chain) })
+	return c.AddVerifiedSince(ctx, c.MarkOf(chat), low, high, chain)
+}
+
+// AddVerifiedSince is AddVerified for messages read or saved after since:
+// ErrCut once some of the chat's were cleared after it.
+func (c *Cache) AddVerifiedSince(ctx context.Context, since Mark, low, high int, chain int64) error {
+	return c.roomy(func() error { return c.addVerified(ctx, since, low, high, chain) })
 }
 
 // NoteLookups attaches cached media, including inline previews and hits

@@ -3042,6 +3042,34 @@
 "usage.gb" = "ГБ";
 "usage.tb" = "ТБ";
 
+"messages.clear" = "Очистить сообщения";
+"messages.of_chat" = "Из этого чата, на этом устройстве";
+"messages.about" = "Сообщения удалятся только с этого устройства. Telegram пришлёт их снова, когда вы откроете чат. До этого без сети их не найти.";
+"messages.keep_month" = "Оставить последний месяц";
+"messages.keep_quarter" = "Оставить последние три месяца";
+"messages.keep_year" = "Оставить последний год";
+"messages.keep_none" = "Не оставлять ничего";
+"messages.ask#one" = "Очистить {count} сообщение?";
+"messages.ask#few" = "Очистить {count} сообщения?";
+"messages.ask#many" = "Очистить {count} сообщений?";
+"messages.ask#other" = "Очистить {count} сообщения?";
+"messages.status" = "Удалено {done} из {total} сообщений";
+"messages.size" = "Они занимают {size}.";
+"messages.kept#one" = "Останется {count} сообщение, удалённое в Telegram и сохранённое здесь.";
+"messages.kept#few" = "Останутся {count} сообщения, удалённые в Telegram и сохранённые здесь.";
+"messages.kept#many" = "Останутся {count} сообщений, удалённых в Telegram и сохранённых здесь.";
+"messages.kept#other" = "Останутся {count} сообщения, удалённые в Telegram и сохранённые здесь.";
+"messages.gone#one" = "Останется {count} сообщение из чата, к которому нет доступа: Telegram не пришлёт его снова.";
+"messages.gone#few" = "Останутся {count} сообщения из чатов, к которым нет доступа: Telegram не пришлёт их снова.";
+"messages.gone#many" = "Останутся {count} сообщений из чатов, к которым нет доступа: Telegram не пришлёт их снова.";
+"messages.gone#other" = "Останутся {count} сообщения из чатов, к которым нет доступа: Telegram не пришлёт их снова.";
+"messages.nothing" = "Нет сообщений для очистки.";
+"messages.done#one" = "Удалено {count} сообщение.";
+"messages.done#few" = "Удалено {count} сообщения.";
+"messages.done#many" = "Удалено {count} сообщений.";
+"messages.done#other" = "Удалено {count} сообщения.";
+"messages.partial" = "Часть сообщений пропущена.";
+
 "autoload.title" = "Автозагрузка медиа";
 "autoload.private" = "В личных чатах";
 "autoload.groups" = "В группах";

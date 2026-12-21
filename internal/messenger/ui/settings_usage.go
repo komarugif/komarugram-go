@@ -36,6 +36,7 @@ type usageView struct {
 	profiles      map[model.StorageShare]*surface
 	cleanup       cleanupView
 	rules         mediaRules
+	messages      clearMessages
 	loading       loadingIndicator
 	service       model.StorageService
 	invalidate    func()
@@ -87,6 +88,7 @@ type usageView struct {
 func (u *usageView) leave() {
 	u.browser.stop()
 	u.cleanup.dismiss()
+	u.messages.dismiss()
 	if u.cancel != nil {
 		u.cancel()
 	}
@@ -210,6 +212,10 @@ func (p *settingsPage) backUsage() {
 		p.usage.cleanup.dismiss()
 		return
 	}
+	if p.usage.messages.dialog.Shown() {
+		p.usage.messages.dismiss()
+		return
+	}
 	if v := &p.usage.rules; v.shown() {
 		if v.picker.Shown() {
 			v.picker.Close()
@@ -232,6 +238,10 @@ func (p *settingsPage) backUsage() {
 func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 	if p.usage.cleanup.dialog.Shown() {
 		p.updateCleanup(gtx, l)
+		return
+	}
+	if p.usage.messages.dialog.Shown() {
+		p.updateMessages(gtx, l)
 		return
 	}
 	u := &p.usage
@@ -312,6 +322,10 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 	}
 	if u.cleanup.chats.Clicked(gtx) {
 		p.askCleanup(l, true)
+		return
+	}
+	if u.messages.row.Clicked(gtx) {
+		p.askMessages(l)
 		return
 	}
 	if u.refresh.Clicked(gtx) {
@@ -871,6 +885,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 	if u.detail != nil && u.keeper() != nil {
 		add(u.chatRule(l))
 	}
+	if u.detail != nil && u.messagesCleaner() != nil {
+		add(u.clearMessagesRow(l, l.T("messages.of_chat")))
+	}
 	if u.detail == nil {
 		if u.keeper() != nil {
 			newCard()
@@ -881,6 +898,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		if database > 0 {
 			heading(l.T("usage.database") + " · " + size(database))
 			note(l.T("usage.messages") + " " + size(messages) + "   ·   " + l.T("usage.index") + " " + size(index) + "   ·   " + l.T("usage.reusable") + " " + size(reusable))
+			if u.messagesCleaner() != nil {
+				add(u.clearMessagesRow(l, size(messages)))
+			}
 		}
 	}
 	if len(u.browser.kinds) == 0 {

@@ -13,6 +13,7 @@ import (
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 
+	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 )
 
@@ -321,13 +322,13 @@ func TestNewMessagesExtendTheLiveSpan(t *testing.T) {
 	if e := s.liveFromDialogs(ctx, map[int64]int{chat: 104}, s.history.liveEpoch); e != nil {
 		t.Fatal(e)
 	}
-	if s.history.live[chat] {
+	if _, live := s.history.live[chat]; live {
 		t.Fatal("a chat whose span does not reach its newest message is live")
 	}
 	if e := s.liveFromDialogs(ctx, map[int64]int{chat: 102}, s.history.liveEpoch); e != nil {
 		t.Fatal(e)
 	}
-	if !s.history.live[chat] {
+	if _, live := s.history.live[chat]; !live {
 		t.Fatal("a chat whose span reaches its newest message is not live")
 	}
 }
@@ -339,17 +340,17 @@ func TestLeftChannelIsNotLive(t *testing.T) {
 	chat := int64(-1000000000005)
 	c := s.history
 	c.peers[chat] = peerRecord{ID: 5, Hash: 1, Kind: "channel", Rights: peerRights{Left: true}}
-	c.startLive(chat, c.liveEpoch)
-	if c.live[chat] {
+	c.startLive(chat, c.liveEpoch, historycache.Mark{})
+	if _, live := c.live[chat]; live {
 		t.Fatal("a channel the account is not in is live")
 	}
 	c.peers[chat] = peerRecord{ID: 5, Hash: 1, Kind: "channel"}
-	c.startLive(chat, c.liveEpoch-1)
-	if c.live[chat] {
+	c.startLive(chat, c.liveEpoch-1, historycache.Mark{})
+	if _, live := c.live[chat]; live {
 		t.Fatal("a chat read before updates were missed is live")
 	}
-	c.startLive(chat, c.liveEpoch)
-	if !c.live[chat] {
+	c.startLive(chat, c.liveEpoch, historycache.Mark{})
+	if _, live := c.live[chat]; !live {
 		t.Fatal("a channel read to its end is not live")
 	}
 }
