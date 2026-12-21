@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 
 	"gio-mw/token"
@@ -14,6 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -22,7 +24,10 @@ import (
 	"komarugram/pkg/resample"
 )
 
-const storagePageSize = 12
+const (
+	storagePageSize  = 12
+	storageRowHeight = unit.Dp(62)
+)
 
 type storageBrowser struct {
 	tabs              tabRow
@@ -34,7 +39,11 @@ type storageBrowser struct {
 	bytes             int64
 	cancel            context.CancelFunc
 	pending           chan storageFilePage
-	page              storageFilePage
+	// page is the page shown, the one before while the next is read: start
+	// is the one asked for. The card keeps its height meanwhile, for the
+	// place scrolled to not to move.
+	page  storageFilePage
+	start int
 }
 type storageFilePage struct {
 	list  []*model.StorageItem
@@ -75,6 +84,53 @@ func (u *usageView) resetBrowser() {
 		u.loadPage(0, nil)
 	}
 }
+
+// browserState is what a refresh keeps of the browser: the tab open and the
+// page of it.
+type browserState struct {
+	tab   model.StorageTab
+	tabs  tabRow
+	page  storageFilePage
+	start int
+	shown bool
+}
+
+func (b *storageBrowser) state() browserState {
+	if len(b.kinds) == 0 {
+		return browserState{}
+	}
+	return browserState{tab: b.kinds[b.active], tabs: b.tabs, page: b.page, start: b.start, shown: true}
+}
+
+// restore opens the tab and the page of s again, read anew.
+func (u *usageView) restoreBrowser(s browserState) {
+	b := &u.browser
+	i := slices.Index(b.kinds, s.tab)
+	if !s.shown || i < 0 {
+		return
+	}
+	b.active, b.tabs = i, s.tabs
+	if b.browsing() {
+		b.page = s.page
+		u.loadPage(s.start, nil)
+	}
+}
+
+// total is how many media the open tab has.
+func (u *usageView) tabTotal() int {
+	b := &u.browser
+	if b.page.list != nil {
+		return len(b.page.list)
+	}
+	var n int64
+	for k, a := range u.summary().Categories {
+		if model.StorageCategory(k).Tab() == b.kinds[b.active] {
+			n += a.Count
+		}
+	}
+	return int(n)
+}
+
 func (b *storageBrowser) browsing() bool {
 	return len(b.kinds) > 0 && b.kinds[b.active] != model.TabChats
 }
@@ -111,8 +167,7 @@ func (u *usageView) loadPage(start int, list []*model.StorageItem) {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := make(chan storageFilePage, 1)
 	b.cancel, b.pending = cancel, ch
-	b.page = storageFilePage{}
-	b.marks = [storagePageSize]selectionControl{}
+	b.start = start
 	snap, current, all, chat, tab := u.snap, u.current, u.scope == 1, u.detail, b.kinds[b.active]
 	service := u.service.(model.StorageBrowser)
 	invalidate := u.invalidate
@@ -126,6 +181,10 @@ func (u *usageView) loadPage(start int, list []*model.StorageItem) {
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		if start >= len(list) {
+			// Cleared meanwhile: the last page there is.
+			start = max(0, (len(list)-1)/storagePageSize*storagePageSize)
 		}
 		page := storageFilePage{list: list, start: start}
 		var keys []model.StorageKey
@@ -167,7 +226,8 @@ func (p *settingsPage) updateBrowser(gtx layout.Context, l localization.Catalog)
 	}
 	select {
 	case page := <-b.pending:
-		b.page = page
+		b.page, b.start = page, page.start
+		b.marks = [storagePageSize]selectionControl{}
 		b.pending = nil
 		b.stop()
 	default:
@@ -177,12 +237,13 @@ func (p *settingsPage) updateBrowser(gtx layout.Context, l localization.Catalog)
 		return true
 	}
 	page := b.page
-	if b.prev.Clicked(gtx) && page.start > 0 {
-		u.loadPage(page.start-storagePageSize, page.list)
+	// From the page asked for, for clicks quicker than the pages are read.
+	if b.prev.Clicked(gtx) && b.start > 0 {
+		u.loadPage(b.start-storagePageSize, page.list)
 		return true
 	}
-	if b.next.Clicked(gtx) && page.start+storagePageSize < len(page.list) {
-		u.loadPage(page.start+storagePageSize, page.list)
+	if b.next.Clicked(gtx) && b.start+storagePageSize < len(page.list) {
+		u.loadPage(b.start+storagePageSize, page.list)
 		return true
 	}
 	for i, row := range page.rows {
@@ -200,20 +261,19 @@ func (p *settingsPage) updateBrowser(gtx layout.Context, l localization.Catalog)
 	return true
 }
 
-func (b *storageBrowser) paging(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	page := b.page
+func (b *storageBrowser) paging(gtx layout.Context, l localization.Catalog, total int) layout.Dimensions {
 	return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if page.start == 0 {
+			if b.start == 0 {
 				gtx = gtx.Disabled()
 			}
 			return textButton(gtx, &b.prev, l.T("usage.prev"))
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, fmt.Sprintf("%d / %d", page.start/storagePageSize+1, (len(page.list)+storagePageSize-1)/storagePageSize), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 1)
+			return label(gtx, fmt.Sprintf("%d / %d", b.start/storagePageSize+1, (total+storagePageSize-1)/storagePageSize), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 1)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if page.start+storagePageSize >= len(page.list) {
+			if b.start+storagePageSize >= total || b.page.list == nil {
 				gtx = gtx.Disabled()
 			}
 			return textButton(gtx, &b.next, l.T("usage.next"))
@@ -232,21 +292,31 @@ func (u *usageView) layoutFiles(l localization.Catalog, names map[string]string,
 			})
 		})
 	}
-	if b.pending != nil {
-		add(func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.loading.sized(gtx, l, 32) })
-		})
-		return
-	}
-	if len(b.page.rows) == 0 {
+	total := u.tabTotal()
+	paged := total > storagePageSize
+	if b.pending == nil && len(b.page.rows) == 0 {
 		add(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.T("usage.failure"), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 2)
 		})
 		return
 	}
-	if len(b.page.list) > storagePageSize {
-		add(func(gtx layout.Context) layout.Dimensions { return b.paging(gtx, l) })
+	if paged {
+		add(func(gtx layout.Context) layout.Dimensions { return b.paging(gtx, l, total) })
 	}
+	// The rows not there, of a last page or of one not read yet, keep their
+	// place: the card is as high for every page.
+	missing := min(total, storagePageSize) - len(b.page.rows)
+	if paged {
+		missing = storagePageSize - len(b.page.rows)
+	}
+	defer func() {
+		if missing <= 0 {
+			return
+		}
+		add(func(gtx layout.Context) layout.Dimensions {
+			return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, missing*gtx.Dp(storageRowHeight))}
+		})
+	}()
 	for i, row := range b.page.rows {
 		item := row.item
 		title := row.name
@@ -267,7 +337,7 @@ func (u *usageView) layoutFiles(l localization.Catalog, names map[string]string,
 			picked := b.selected[item.Key] != nil
 			mark := &b.marks[i]
 			sc := scheme(gtx)
-			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(62))
+			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(storageRowHeight))
 			style := surfaceStyle{radius: gtx.Dp(12), content: sc.Surface.OnColor, button: title + ", " + sub, role: semantic.CheckBox, checkable: true, selected: picked}
 			return mark.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(size)

@@ -53,9 +53,13 @@ func (u *usageView) clearButton(l localization.Catalog, chats bool) layout.Widge
 		if u.pending != nil {
 			gtx = gtx.Disabled()
 		}
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		draw := func(gtx layout.Context) layout.Dimensions {
 			return textButton(gtx, button, l.T(action)+" · "+usageSize(l, n))
-		})
+		}
+		if chats {
+			return layout.Center.Layout(gtx, draw)
+		}
+		return draw(gtx)
 	}
 }
 

@@ -93,7 +93,7 @@ func TestRenderStorageUsage(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file", "rules", "rules-row", "rule-type", "rule-limit", "rule-chat", "rule-exceptions", "rule-exceptions-row", "rule-picker"} {
+	for _, variant := range []string{"media", "files", "music", "file-clear", "progress", "chat-clear", "profile-clear", "cleanup", "protected", "dark", "narrow", "chat", "selected", "loading", "empty", "unknown", "failure", "large", "apps", "ring", "row", "chats", "mark", "file", "page-last", "rules", "rules-row", "rule-type", "rule-limit", "rule-chat", "rule-exceptions", "rule-exceptions-row", "rule-picker"} {
 		t.Run(variant, func(t *testing.T) {
 			rendering(t, func(t *testing.T) {
 				prefs := newSettingsPrefs(t)
@@ -216,6 +216,14 @@ func TestRenderStorageUsage(t *testing.T) {
 					h.frame(nil)
 					u.picked[model.StorageVideos] = true
 					u.picked[model.StoragePhotos] = true
+				case "page-last":
+					h.size = image.Pt(620, 3200)
+					b := &u.browser
+					h.frame(nil)
+					b.tabs.tabs[1].click.Click()
+					h.until("browser page", func() bool { return len(b.page.rows) > 0 })
+					u.loadPage((len(b.page.list)-1)/storagePageSize*storagePageSize, b.page.list)
+					h.until("last page", func() bool { return b.pending == nil })
 				case "rules":
 					h.size = image.Pt(410, 2700)
 					u.snap.Accounts[0].Held = 700 << 20
@@ -427,4 +435,57 @@ func TestUsageBrowser(t *testing.T) {
 	}
 	u.cleanup.confirm.click.Click()
 	h.until("selection cleared", func() bool { return u.totals.Bytes == before-want })
+}
+
+// The page stays where it is scrolled to while a page of files is read, a
+// short last one included, and while the storage is counted again, which
+// leaves open what was.
+func TestUsageStays(t *testing.T) {
+	h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(640, 900))
+	h.show(settingsStorage)
+	p := h.app.settings
+	u := &p.usage
+	h.until("usage", func() bool { return u.snap != nil })
+	h.frame(nil)
+	b := &u.browser
+	b.tabs.tabs[1].click.Click()
+	h.frame(nil)
+	length := p.list.Position.Length
+	p.list.Position.BeforeEnd, p.list.Position.Offset = true, length
+	h.frame(nil)
+	still := func(what string, done func() bool) {
+		t.Helper()
+		offset := -1
+		h.until(what, func() bool {
+			if p.list.Position.Length != length {
+				t.Fatalf("%s: the page is %d high, it was %d", what, p.list.Position.Length, length)
+			}
+			if offset >= 0 && p.list.Position.Offset != offset {
+				t.Fatalf("%s: scrolled from %d to %d", what, offset, p.list.Position.Offset)
+			}
+			offset = p.list.Position.Offset
+			return done()
+		})
+	}
+	still("first page", func() bool { return b.pending == nil && len(b.page.rows) == storagePageSize })
+	last := (len(b.page.list) - 1) / storagePageSize * storagePageSize
+	if len(b.page.list)%storagePageSize == 0 {
+		t.Fatal("the demo's last page is a full one")
+	}
+	for b.start < last {
+		b.next.click.Click()
+		h.frame(nil)
+		start := b.start
+		still("next page", func() bool { return b.pending == nil && b.page.start == start })
+	}
+	if n := len(b.page.rows); n == 0 || n >= storagePageSize {
+		t.Fatalf("%d rows on the last page", n)
+	}
+	generation := u.snap
+	u.refresh.click.Click()
+	h.frame(nil)
+	still("refresh", func() bool { return u.pending == nil && b.pending == nil && u.snap != generation })
+	if !b.browsing() || b.page.start != last || len(b.page.rows) == 0 {
+		t.Fatalf("the refresh left the page: at %d, it was %d", b.page.start, last)
+	}
 }

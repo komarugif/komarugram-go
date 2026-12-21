@@ -247,16 +247,29 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 			for _, v := range snap.Volumes {
 				u.footprint += v.Used
 			}
-			detail := u.detail
+			// What is open stays so, or the page would move under the
+			// pointer: the chat, the categories, the search and the page
+			// of files. What was picked to be cleared may be gone.
+			first := u.filter == nil
+			detail, expanded, files := u.detail, u.expanded, u.browser.state()
+			filter, query, limit := u.filter, u.query, u.limit
 			u.rebuild()
+			if !first {
+				u.filter, u.query, u.limit = filter, query, limit
+				u.filterChats()
+			}
 			if detail != nil {
-				// The chat open stays open, while it has anything.
+				// While it has anything.
 				for i := range u.chats {
 					if c := &u.chats[i]; c.Account == detail.Account && c.ID == detail.ID {
 						u.breakdown(c)
 						break
 					}
 				}
+			}
+			if (detail != nil) == (u.detail != nil) {
+				u.expanded = expanded
+				u.restoreBrowser(files)
 			}
 		}
 	default:
@@ -407,6 +420,43 @@ func usageSize(l localization.Catalog, n int64) string {
 var usageKeys = [...]string{"usage.photos", "usage.videos", "usage.gifs", "usage.files", "usage.music", "usage.voice", "usage.stories", "usage.stickers", "usage.avatars", "usage.misc"}
 var usageColors = [...]color.NRGBA{
 	{62, 154, 236, 255}, {133, 102, 228, 255}, {229, 92, 158, 255}, {242, 160, 52, 255}, {42, 183, 146, 255}, {223, 100, 77, 255}, {42, 185, 211, 255}, {173, 189, 62, 255}, {101, 119, 216, 255}, {164, 122, 103, 255},
+}
+
+// actions are the buttons under the categories: what clears the cache at the
+// start and, over the whole account, what counts it again at the end, or one
+// under the other where they do not fit.
+func (u *usageView) actions(l localization.Catalog, cached bool) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		record := func(w layout.Widget) (op.CallOp, image.Point) {
+			macro := op.Record(gtx.Ops)
+			inner := gtx
+			inner.Constraints.Min = image.Point{}
+			dims := w(inner)
+			return macro.Stop(), dims.Size
+		}
+		var start, end op.CallOp
+		var a, b image.Point
+		if cached {
+			start, a = record(u.clearButton(l, false))
+		}
+		if u.detail == nil {
+			end, b = record(func(gtx layout.Context) layout.Dimensions {
+				return textButton(gtx, &u.refresh, l.T("usage.refresh"))
+			})
+		}
+		size := image.Pt(gtx.Constraints.Max.X, max(a.Y, b.Y))
+		at := image.Pt(size.X-b.X, 0)
+		if a.X+b.X+gtx.Dp(8) > size.X {
+			at = image.Pt(0, a.Y)
+			size.Y = a.Y + b.Y
+		}
+		start.Add(gtx.Ops)
+		offset(gtx, at, func(layout.Context) layout.Dimensions {
+			end.Add(gtx.Ops)
+			return layout.Dimensions{Size: b}
+		})
+		return layout.Dimensions{Size: size}
+	}
 }
 
 func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -673,12 +723,10 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	}
-	if u.pending != nil || u.rules.applying != nil {
-		add(func(gtx layout.Context) layout.Dimensions {
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.loading.sized(gtx, l, 32) })
-		})
-	}
 	if u.snap == nil {
+		if u.pending != nil {
+			add(func(gtx layout.Context) layout.Dimensions { return u.loading.centered(gtx, l, 32) })
+		}
 		return body(gtx)
 	}
 	snap := u.snap
@@ -818,15 +866,12 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		if t.Shared > 0 {
 			note(l.T("usage.overlap") + " " + size(t.Shared))
 		}
-		add(u.clearButton(l, false))
 	}
+	add(u.actions(l, t.Bytes > 0 && known > 0))
 	if u.detail != nil && u.keeper() != nil {
 		add(u.chatRule(l))
 	}
 	if u.detail == nil {
-		add(func(gtx layout.Context) layout.Dimensions {
-			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &u.refresh, l.T("usage.refresh")) })
-		})
 		if u.keeper() != nil {
 			newCard()
 			u.layoutRules(l, private, add, heading, note)

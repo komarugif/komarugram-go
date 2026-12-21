@@ -674,7 +674,7 @@ Storage; 8–9 are the full disk and clearing messages.
 | Phase | Work | Done when |
 |---|---|---|
 | 0. Inventory and measurements | Done; the media store built the files, last use on reads and compaction | — |
-| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts (see "Phase 1: where it stands") | Offline totals by category and chat reconcile with synthetic fixtures; Shared media stay visible; upgrade survives a restart halfway |
+| 1. Metadata and service | `kind` and `media_refs` on every media write, migration and backfill from local messages; protected media marked and kept out of today's eviction first; `StorageSnapshot`; volume statistics; the storage service over all accounts (see "Phase 1: where it stands") | Offline totals by category and chat reconcile with synthetic fixtures; shared media stay visible; upgrade survives a restart halfway |
 | 2. Read-only Storage Usage | Data and Storage section, device bars, chart, categories, Chats tab, a chat's breakdown; demo store and renders | Questions 1–3 answered; no clearing shown before phase 3 |
 | 3. Clearing | One engine: plans, leases, late writes, invalidation, compaction; clearing by category, by chats and in a chat | Selected media cleared locally; shared media kept when only one chat is cleared; history stays readable; the reported space matches the disk |
 | 4. Media explorer | Media/Files/Music tabs, local previews, paging, multi-selection, single-file cleanup | Large caches stay responsive; browsing downloads nothing; selections do not double-count |
@@ -832,7 +832,10 @@ filtering run off the UI thread, largest first with account and object
 as tie breakers. The view requests names and local stills for twelve
 items at a time. It reads messages, edits, small media and complete sealed
 renditions up to 512 KiB without touching last use or starting a download.
-Missing previews fall back to a type icon. Changing tabs or leaving the
+The page before stays until the next one is read, and every page is as high as a full one: the list is at the end of
+the page, which would otherwise scroll away. Counting the storage again keeps
+the chat, tab, page, search and categories open (`TestUsageStays`). Neither
+shows an indicator, which only the first count of all has. Missing previews fall back to a type icon. Changing tabs or leaving the
 page cancels the previous request.
 
 Selection spans pages and file tabs within the current scope. Cleanup
