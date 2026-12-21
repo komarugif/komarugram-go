@@ -16,7 +16,7 @@ real account in Chrome. In order:
 | 2. A page and a build tool | Done. `cmd/web-build` builds and serves; `web` holds the page, its loader (progress, errors outside the canvas, the demo's flags only) and a CSP |
 | 3. Storage | Done for memory only, differently from the study's proposal: rather than a memory connection under `historycache`, `web/memfs.js` is a file system in memory under Go's `os`, so every store (settings, account registry, `session.json`, SQLite with FTS5) runs its desktop code unchanged. SQLite is built with `sqlite3_dotlk`. The tests of `preferences` and `historycache` pass in Chrome |
 | 4. The demo in Chrome | Done: chats, history, typing in Cyrillic, sending |
-| 5. Direct transport | Telegram answered `auth.exportLoginToken` over `wss://*.web.telegram.org` from localhost. A real account reached the chat list in Firefox before the [hang](#after-sign-in). History and live updates remain unverified |
+| 5. Direct transport | Telegram answered `auth.exportLoginToken` over `wss://*.web.telegram.org` from localhost. Chats loaded normally in the [post-merge retest](#after-sign-in) with a real account. Live updates remain unverified |
 | 6. One tab per auth key | Done: a Web Lock per key, refused at once to a second tab (checked across two tabs), fail closed without Web Locks |
 | 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
 | 8. Files and tdata | The client's file chooser opens the page's in a browser (`<input type=file>`), and the files chosen are copied into its memory, so whatever asks for a file gets a path as on the desktop. The sign-in's corner adds the accounts of a tdata zip, on the desktop as in a browser ([BUILD_WEB.md](BUILD_WEB.md#signing-in-with-a-real-account)) |
@@ -26,7 +26,7 @@ Not in the MVP, in the order the study gives: a built-in color emoji font, media
 step), persistence (OPFS or IndexedDB under `memfs.js` is now an option
 beside the SQLite worker below), a browser-specific text for an account
 in use in another tab, proxies (only WebSocket ones can work), the
-other fetches CORS and the CSP refuse, Firefox and Safari.
+other fetches CORS and the CSP refuse, and Safari.
 
 The web server relays the badges' lists, pinned external WASM modules
 and HTTPS files of the built-in emoji catalog
@@ -41,6 +41,12 @@ good on one that polled without waiting (`historycache`'s
 Node does, and that test takes 6 s, as against 9 s on Node's real files.
 
 ### After sign-in
+
+**Post-merge retest (`885b5cd5`).** After merging `main` into
+`browser-port`, the maintainer confirmed that chats loaded normally
+and noticed no regression. Firefox showed rendering artifacts in the
+virtual machine. On physical hardware the maintainer saw no such
+artifacts and found Firefox as responsive as Chrome.
 
 **Windows retest, 2026-12-21.** Both browsers stopped responding after
 sign-in with a real account on the same build (`8b2b4f58`, Go 1.27.3,
@@ -86,7 +92,7 @@ The tab continued to answer CDP probes. Stickers timed out while the
 debugger was pausing execution. After detaching it, the maintainer
 confirmed that stickers worked. All 119 measured Lottie frame calls
 succeeded, with a maximum round trip of 96 ms. The sandbox deadlines
-were unchanged. Firefox still needs a retest.
+were unchanged.
 
 **Update, 2026-12-14.** The browser now executes the decoder modules in
 [dedicated workers](BUILD_WEB.md#decoder-workers). The dependency graph

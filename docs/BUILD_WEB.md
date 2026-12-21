@@ -10,8 +10,10 @@ it is built this way, and what is still to do, is in
 
 The demo ran in Chrome 159 on Linux (headless, SwiftShader). On Windows,
 Chrome 159 stayed responsive after sign-in with the home-DC fix below.
-Firefox 162 hung on the previous build and needs a retest. Safari and
-mobile browsers remain untested.
+In the [post-merge retest](PORT_BROWSER.md#after-sign-in), chats loaded
+normally. Firefox felt as responsive as Chrome on physical hardware.
+The maintainer saw rendering artifacts only in the virtual machine.
+Safari and mobile browsers remain untested.
 
 ## Build and run
 
