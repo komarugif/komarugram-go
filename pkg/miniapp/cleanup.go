@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -108,6 +109,56 @@ func inUse(dir string) bool {
 	return checkNotRunning(dir) != nil || checkFirefoxNotRunning(dir) != nil
 }
 
+// anyInUse is inUse for a directory of profiles.
+func anyInUse(dir string) bool {
+	entries, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(entries, func(e os.DirEntry) bool { return e.IsDir() && inUse(filepath.Join(dir, e.Name())) })
+}
+
+// IsProfile reports whether dir is a browser's profile, or the caches of
+// one, by what is in it, and not a directory of profiles.
+func IsProfile(dir string) bool { return browserOf(dir) != "" }
+
+// ClearAccount removes every profile of account from Roots of root, as Clear
+// does one: for an account that is gone, whose Mini Apps would stay signed
+// in. It returns what they took, 0 without any.
+func ClearAccount(ctx context.Context, root, account string, allocation func(string, os.FileInfo) (int64, bool)) (int64, error) {
+	if root == "" {
+		return 0, fs.ErrInvalid
+	}
+	profilesMu.Lock()
+	defer profilesMu.Unlock()
+	type found struct{ root, rel string }
+	var dirs []found
+	for _, root := range Roots(root) {
+		for _, kind := range []string{"apps", "shared"} {
+			parts := []string{kind, profileKey(account)}
+			there, err := clearable(root, parts, false)
+			if err != nil {
+				return 0, err
+			}
+			dir := filepath.Join(parts...)
+			if !there || kind == "apps" && IsProfile(filepath.Join(root, dir)) {
+				// Of an earlier version, a Mini App's named as the account.
+				continue
+			}
+			if kind == "apps" && anyInUse(filepath.Join(root, dir)) {
+				return 0, ErrProfileBusy
+			}
+			dirs = append(dirs, found{root, dir})
+		}
+	}
+	var bytes int64
+	for _, d := range dirs {
+		n, err := clearProfile(ctx, d.root, d.rel, allocation)
+		bytes += n
+		if err != nil {
+			return bytes, err
+		}
+	}
+	return bytes, nil
+}
+
 // parts is the path of a persistent profile inside its root, nil for none.
 func (p Profile) parts(legacy bool) []string {
 	switch {
@@ -115,6 +166,8 @@ func (p Profile) parts(legacy bool) []string {
 		return nil
 	case p.Storage == Shared && !legacy:
 		return []string{"shared", profileKey(p.Account)}
+	case p.Storage == Sites && p.App != "" && !legacy:
+		return []string{"sites", profileKey(p.App)}
 	case p.Storage == PerApp && p.App != "" && legacy:
 		return []string{"apps", profileKey(p.App)}
 	case p.Storage == PerApp && p.App != "":

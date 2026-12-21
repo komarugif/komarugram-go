@@ -83,7 +83,7 @@ func (s *Service) Scan(ctx context.Context, sources []Source, p *security.Manage
 	inventory(ctx, &snap, roots, owners)
 	for i := range snap.Shares {
 		sh := &snap.Shares[i]
-		if sh.Kind != model.ShareMiniApps || sh.Legacy {
+		if sh.Kind != model.ShareMiniApps || sh.Legacy || sh.Sites || sh.Gone {
 			continue
 		}
 		id, err := strconv.ParseInt(sh.App, 10, 64)
@@ -104,6 +104,7 @@ type shareKey struct {
 	kind         model.StorageShareKind
 	account, app string
 	legacy       bool
+	sites, gone  bool
 }
 
 // profileDir is the name pkg/miniapp gives an account's directory of
@@ -118,23 +119,30 @@ func profileDir(id string) string {
 // share tells whose a file of the shared data is, by its path inside one
 // of the application's roots, in either: the configuration's and the
 // cache's hold different names. accounts are the ids of the accounts by
-// the names of their directories of profiles.
-func share(rel string, accounts map[string]string) shareKey {
+// the names of their directories of profiles, and legacy tells whether a
+// directory of miniapp/apps is a Mini App's own profile.
+func share(rel string, accounts map[string]string, legacy func(dir string) bool) shareKey {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	switch parts[0] {
 	case "miniapp":
-		// miniapp/apps/<account>/<app>/…, miniapp/shared/<account>/…; of
-		// earlier versions, miniapp/apps/<app>/… for every account.
+		// miniapp/apps/<account>/<app>/…, miniapp/shared/<account>/…,
+		// miniapp/sites/<engine>/…; of earlier versions,
+		// miniapp/apps/<app>/… for every account, told from the directory
+		// of an account that is gone by what is in it.
 		k := shareKey{kind: model.ShareMiniApps}
 		account, known := "", false
 		if len(parts) >= 3 {
 			account, known = accounts[parts[2]]
 		}
 		switch {
-		case len(parts) >= 4 && parts[1] == "shared":
+		case len(parts) >= 4 && parts[1] == "sites":
+			k.app, k.sites = parts[2], true
+		case len(parts) >= 4 && parts[1] == "shared" && known:
 			k.account = account
 		case len(parts) >= 5 && parts[1] == "apps" && known:
 			k.account, k.app = account, parts[3]
+		case len(parts) >= 4 && (parts[1] == "shared" || parts[1] == "apps" && !known && !legacy(parts[2])):
+			k.account, k.gone = parts[2], true
 		case len(parts) >= 4 && parts[1] == "apps":
 			k.app, k.legacy = parts[2], true
 		}
@@ -186,6 +194,22 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 			places = append(places, place{dir, "miniapp"})
 		}
 	}
+	// Told once for a directory, in any of the places.
+	old := map[string]bool{}
+	legacy := func(name string) bool {
+		is, known := old[name]
+		if !known {
+			for _, p := range places {
+				dir := p.dir
+				if p.as == "." {
+					dir = filepath.Join(dir, "miniapp")
+				}
+				is = is || miniapp.IsProfile(filepath.Join(dir, "apps", name))
+			}
+			old[name] = is
+		}
+		return is
+	}
 	for _, p := range places {
 		root := p.dir
 		if seen[root] {
@@ -233,7 +257,7 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 			}
 			s.Shared += n
 			if rel, err := filepath.Rel(root, path); err == nil {
-				shares[share(filepath.Join(p.as, rel), accounts)] += n
+				shares[share(filepath.Join(p.as, rel), accounts, legacy)] += n
 			} else {
 				shares[shareKey{}] += n
 			}
@@ -244,7 +268,7 @@ func inventory(ctx context.Context, s *model.StorageSnapshot, roots []string, ow
 		}
 	}
 	for k, n := range shares {
-		s.Shares = append(s.Shares, model.StorageShare{Kind: k.kind, Account: k.account, App: k.app, Legacy: k.legacy, Bytes: n})
+		s.Shares = append(s.Shares, model.StorageShare{Kind: k.kind, Account: k.account, App: k.app, Legacy: k.legacy, Sites: k.sites, Gone: k.gone, Bytes: n})
 	}
 	slices.SortFunc(s.Shares, func(a, b model.StorageShare) int {
 		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), cmp.Compare(a.Kind, b.Kind), strings.Compare(a.Account, b.Account), strings.Compare(a.App, b.App))

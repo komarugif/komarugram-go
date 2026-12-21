@@ -49,6 +49,12 @@ type StorageShare struct {
 	// Legacy marks a profile of earlier versions, which every account
 	// shared: it has an App and no Account.
 	Legacy bool
+	// Sites marks the profile of the sites shown in the window, every
+	// account's; App is the browser engine it is of.
+	Sites bool
+	// Gone marks the profiles of an account that is not here any more,
+	// all of them together: Account is its id, and App is "".
+	Gone bool
 	// Name is the bot's, when its account's cache knows it.
 	Name  string
 	Bytes int64

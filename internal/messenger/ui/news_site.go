@@ -136,7 +136,7 @@ func (p *newsPage) openSite(a *App, link string) bool {
 				site.mu.Unlock()
 				a.window.Invalidate()
 			})
-			host, err := miniapp.OpenEmbedded(context.Background(), link, view, image.Rectangle{}, func(page miniapp.EmbedState) {
+			host, err := miniapp.OpenEmbedded(context.Background(), MiniAppRoot(), link, view, image.Rectangle{}, func(page miniapp.EmbedState) {
 				// The webview's own thread: what it tells is kept, and
 				// the frame reads it as it draws the panel.
 				site.mu.Lock()

@@ -269,6 +269,12 @@ func main() {
 		ui.ApplyGraphics(sharedPreferences.Global().Graphics)
 		catalog = localization.For(sharedPreferences.Global().Language)
 		reportLastCrash(catalog)
+		go func() {
+			defer crash.Recover("move the profile of sites", nil)
+			if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+				log.Printf("%v", err)
+			}
+		}()
 	}
 
 	protection, err := security.Open()

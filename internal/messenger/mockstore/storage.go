@@ -14,17 +14,20 @@ func (s *Store) Storage(ctx context.Context, id string) model.StorageSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	snap := model.StorageSnapshot{Generation: 1, Volumes: []model.StorageVolume{{Capacity: 128 << 30, Free: 42 << 30, Used: 5080 * mb}}}
-	// What the application keeps beside the accounts, 80 MB in all: the
-	// Mini App profiles of both accounts, one of earlier versions, and the
-	// rest by owner.
+	// What the application keeps beside the accounts, 95 MB in all: the
+	// Mini App profiles of both accounts, the sites of the feed, one
+	// profile of earlier versions, those of an account that is gone, and
+	// the rest by owner.
 	snap.Shares = []model.StorageShare{
 		{Kind: model.ShareMiniApps, Account: id, App: "777", Name: "Shop bot", Bytes: 21 * mb},
+		{Kind: model.ShareMiniApps, App: "chromium", Sites: true, Bytes: 12 * mb},
 		{Kind: model.ShareDecoders, Bytes: 18 * mb},
 		{Kind: model.ShareMiniApps, Account: id, App: "news.example.com", Bytes: 9 * mb},
 		{Kind: model.ShareEmoji, Bytes: 9 * mb},
 		{Kind: model.ShareMiniApps, Account: "demo-second", App: "wallet", Bytes: 6 * mb},
 		{Kind: model.ShareMiniApps, Account: id, Bytes: 5 * mb},
 		{Kind: model.ShareMiniApps, App: "555", Legacy: true, Bytes: 4 * mb},
+		{Kind: model.ShareMiniApps, Account: "a1b2c3", Gone: true, Bytes: 3 * mb},
 		{Kind: model.ShareWallpapers, Bytes: 3 * mb},
 		{Kind: model.ShareLanguages, Bytes: 2 * mb},
 		{Kind: model.ShareCrashes, Bytes: mb},

@@ -140,46 +140,82 @@ func ClearProfile(ctx context.Context, sh model.StorageShare, sources []Source) 
 	}
 	found := false
 	for _, s := range sources {
-		if sh.Legacy && strings.EqualFold(profileDir(s.ID), sh.App) {
+		// The directory of an account that is here is not one Mini App's,
+		// nor of an account that is gone.
+		if sh.Legacy && strings.EqualFold(profileDir(s.ID), sh.App) || sh.Gone && strings.EqualFold(profileDir(s.ID), sh.Account) {
 			return failure
 		}
 		if sh.Account == s.ID && !s.Locked {
 			found = true
 		}
 	}
-	if !sh.Legacy && !found {
+	if !sh.Legacy && !sh.Sites && !sh.Gone && !found {
 		return failure
 	}
-	base, err := os.UserConfigDir()
-	if err != nil {
+	root := profileRoot()
+	if root == "" {
 		return failure
 	}
-	profile := miniapp.Profile{Root: filepath.Join(base, "komarugram-go", "miniapp"), Account: sh.Account, App: sh.App, Storage: miniapp.PerApp}
-	if sh.App == "" {
-		profile.Storage = miniapp.Shared
+	if sh.Gone {
+		n, err := clearAccountProfiles(ctx, root, sh.Account)
+		return cleared(ctx, n, err)
 	}
+	profile := miniapp.Profile{Root: root, Account: sh.Account, App: sh.App, Storage: miniapp.PerApp}
 	name := profile.App
-	if name == "" {
+	switch {
+	case sh.Sites:
+		profile.Storage = miniapp.Sites
+		name = "of the sites shown in the window, " + name
+	case sh.App == "":
+		profile.Storage = miniapp.Shared
 		name = "shared by the account's Mini Apps"
-	}
-	if sh.Legacy {
+	case sh.Legacy:
 		name += ", of an earlier version"
 	}
 	places := profile.Places(sh.Legacy)
-	log.Printf("storage: clear the Mini App profile %s, account %q, in %d places", name, sh.Account, len(places))
+	log.Printf("storage: clear the browser profile %s, account %q, in %d places", name, sh.Account, len(places))
 	for _, p := range places {
 		log.Printf("storage:   %v", p)
 	}
 	n, err := profile.Clear(ctx, sh.Legacy, diskspace.Allocated)
 	if err != nil {
-		log.Printf("storage: the Mini App profile %s was not cleared, %d bytes freed: %v", name, n, err)
-		// What went before the failure, of a profile in several places.
-		failure.Freed, failure.Cancelled = n, ctx.Err() != nil
-		if !errors.Is(err, miniapp.ErrProfileBusy) && !failure.Cancelled {
-			failure.Err = err
-		}
-		return failure
+		log.Printf("storage: the browser profile %s was not cleared, %d bytes freed: %v", name, n, err)
+	} else {
+		log.Printf("storage: the browser profile %s is cleared, %d bytes freed", name, n)
 	}
-	log.Printf("storage: the Mini App profile %s is cleared, %d bytes freed", name, n)
-	return model.CleanupResult{Freed: n, Removed: model.StorageAmount{Bytes: n, Count: 1}}
+	return cleared(ctx, n, err)
+}
+
+// cleared is what the clearing of a profile, which freed n bytes, tells the
+// user.
+func cleared(ctx context.Context, n int64, err error) model.CleanupResult {
+	if err == nil {
+		return model.CleanupResult{Freed: n, Removed: model.StorageAmount{Bytes: n, Count: 1}}
+	}
+	// What went before the failure, of a profile in several places.
+	failure := model.CleanupResult{Partial: true, Freed: n, Cancelled: ctx.Err() != nil}
+	if !errors.Is(err, miniapp.ErrProfileBusy) && !failure.Cancelled {
+		failure.Err = err
+	}
+	return failure
+}
+
+// profileRoot is where the browser profiles are kept (ui.MiniAppRoot).
+func profileRoot() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(base, "komarugram-go", "miniapp")
+}
+
+func clearAccountProfiles(ctx context.Context, root, account string) (int64, error) {
+	n, err := miniapp.ClearAccount(ctx, root, account, diskspace.Allocated)
+	switch {
+	case err != nil:
+		log.Printf("storage: the browser profiles of account %q, which is gone, were not cleared, %d bytes freed: %v", account, n, err)
+	case n > 0:
+		log.Printf("storage: the browser profiles of account %q, which is gone, are cleared, %d bytes freed", account, n)
+	}
+	return n, err
 }

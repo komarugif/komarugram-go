@@ -117,6 +117,10 @@ const (
 	// Shared keeps one profile for every Mini App of an account, which is what
 	// an official client does.
 	Shared
+	// Sites keeps the sites shown inside the client's window (OpenEmbedded),
+	// one profile for each engine, every account's. It is no choice for a
+	// Mini App.
+	Sites
 )
 
 // Profile says where a Mini App's browsing data lives.
@@ -181,6 +185,8 @@ func (p Profile) resolve(tmp string) (dir string, ephemeral bool, err error) {
 		dir = filepath.Join(root, "apps", profileKey(p.Account), profileKey(p.App))
 	case Shared:
 		dir = filepath.Join(root, "shared", profileKey(p.Account))
+	case Sites:
+		dir = filepath.Join(root, "sites", profileKey(p.App))
 	default:
 		return "", false, fmt.Errorf("unknown storage mode %d", p.Storage)
 	}

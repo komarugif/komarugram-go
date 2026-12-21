@@ -8,7 +8,7 @@ import (
 	"context"
 	"fmt"
 	"image"
-	"os"
+	"log"
 	"sync"
 	"time"
 )
@@ -38,18 +38,14 @@ func embeddedRuntimeSearch() {
 // window's thread must keep handling events while the webview comes up, so
 // the launch is left to a goroutine and what the Embed is asked meanwhile
 // is applied once the webview is there.
-func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
+func openEmbedded(ctx context.Context, root, url string, parent uintptr, bounds image.Rectangle, onNavigated func(EmbedState)) (embedDriver, error) {
 	chosen := findBrowser()
 	if !chosen.found || chosen.engine != engineWebView2 || chosen.usable() != nil {
 		return nil, fmt.Errorf("no Edge WebView2 runtime found")
 	}
 	// What the news feed opens keeps what the site keeps between launches:
 	// its own persistent profile, apart from the Mini Apps'.
-	profile := Profile{Storage: PerApp, App: "news-sites"}
-	dir, ephemeral, err := profile.resolve("")
-	if err != nil {
-		return nil, err
-	}
+	profile := Profile{Storage: Sites, Root: root, App: siteApp(chosen.engine)}
 	size := bounds.Size()
 	if size.X <= 0 {
 		size.X = 1
@@ -62,18 +58,25 @@ func openEmbedded(ctx context.Context, url string, parent uintptr, bounds image.
 		notified:  onNavigated,
 	}
 	go func() {
-		bridge, err := launchWebView2(ctx, chosen, url, dir, ephemeral, Page{Width: size.X, Height: size.Y}, false, parent)
+		if err := MoveSites(root); err != nil {
+			log.Printf("miniapp: %v", err)
+		}
+		dir, ephemeral, release, err := profile.acquire("")
+		var bridge *Bridge
+		if err == nil {
+			if bridge, err = launchWebView2(ctx, chosen, url, dir, ephemeral, Page{Width: size.X, Height: size.Y}, false, parent); err != nil {
+				release()
+			}
+		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
 		if err != nil {
 			e.failed = true
 			e.err = err
-			if ephemeral {
-				_ = os.RemoveAll(dir)
-			}
 			e.closeDone()
 			return
 		}
+		bridge.releaseProfile = release
 		e.bridge = bridge
 		// Closed before it came up: it goes as soon as it is here.
 		if e.closed {

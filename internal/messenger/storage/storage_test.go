@@ -30,6 +30,10 @@ func TestInventory(t *testing.T) {
 		"miniapp/apps/acc/example.com/Local State": 4096,
 		"miniapp/shared/acc/Default/Preferences":   4096,
 		"miniapp/apps/555/Default/Cookies":         4096,
+		"miniapp/apps/555/Local State":             4096,
+		"miniapp/apps/gone/777/Local State":        4096,
+		"miniapp/shared/gone/Local State":          4096,
+		"miniapp/sites/firefox/cookies.sqlite":     4096,
 		"miniapp/apps/default/42/Default/Cookies":  4096,
 		"avcdec-1.wasm.zst":                        4096,
 		"wasm-cache/linux-amd64-1/2a":              4096,
@@ -67,7 +71,7 @@ func TestInventory(t *testing.T) {
 	got := map[shareKey]bool{}
 	var sum int64
 	for _, sh := range s.Shares {
-		got[shareKey{sh.Kind, sh.Account, sh.App, sh.Legacy}] = sh.Bytes > 0
+		got[shareKey{sh.Kind, sh.Account, sh.App, sh.Legacy, sh.Sites, sh.Gone}] = sh.Bytes > 0
 		if sh.App == "777" && sh.Bytes <= 1<<20 {
 			t.Errorf("the bot's profiles make %d bytes, one of them only", sh.Bytes)
 		}
@@ -77,17 +81,18 @@ func TestInventory(t *testing.T) {
 		t.Fatalf("the shares make %d of %d", sum, s.Shared)
 	}
 	for _, k := range []shareKey{
-		{model.ShareMiniApps, "acc", "777", false}, {model.ShareMiniApps, "acc", "888", false}, {model.ShareMiniApps, "acc", "example.com", false},
-		{model.ShareMiniApps, "acc", "", false}, {model.ShareMiniApps, "", "555", true},
-		{model.ShareMiniApps, "", "42", false},
+		{kind: model.ShareMiniApps, account: "acc", app: "777", legacy: false}, {kind: model.ShareMiniApps, account: "acc", app: "888", legacy: false}, {kind: model.ShareMiniApps, account: "acc", app: "example.com", legacy: false},
+		{kind: model.ShareMiniApps, account: "acc", app: "", legacy: false}, {kind: model.ShareMiniApps, account: "", app: "555", legacy: true},
+		{kind: model.ShareMiniApps, account: "", app: "42", legacy: false},
 		{kind: model.ShareDecoders}, {kind: model.ShareEmoji}, {kind: model.ShareCrashes},
 		{kind: model.ShareSettings}, {kind: model.ShareOther},
+		{kind: model.ShareMiniApps, app: "firefox", sites: true}, {kind: model.ShareMiniApps, account: "gone", gone: true},
 	} {
 		if !got[k] {
 			t.Errorf("no share %+v in %+v", k, s.Shares)
 		}
 	}
-	if len(got) != 11 {
+	if len(got) != 13 {
 		t.Errorf("shares %+v", s.Shares)
 	}
 }

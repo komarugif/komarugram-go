@@ -256,7 +256,7 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 				v.scope = profileName(l, sh)
 				if p.isPrivate() {
 					v.scope = l.T("usage.share_miniapps")
-				} else if !sh.Legacy {
+				} else if !sh.Legacy && !sh.Sites {
 					for _, a := range u.snap.Accounts {
 						if a.ID == sh.Account {
 							v.scope += " · " + a.Name
@@ -877,9 +877,9 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 	var apps []model.StorageShare
 	for _, sh := range snap.Shares {
 		if sh.Kind == model.ShareMiniApps {
-			// The current account's profiles, and those of earlier
-			// versions, which were every account's.
-			if u.scope == 0 && !sh.Legacy && sh.Account != u.current {
+			// The current account's profiles, and those which are every
+			// account's or no one's any more.
+			if u.scope == 0 && !sh.Legacy && !sh.Sites && !sh.Gone && sh.Account != u.current {
 				continue
 			}
 			apps = append(apps, sh)
@@ -922,8 +922,8 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 				if private {
 					name = fmt.Sprintf("%s %d", l.T("usage.share_miniapps"), i+1)
 				}
-				if u.scope == 1 && !sh.Legacy {
-					name += " · " + names[sh.Account]
+				if n := names[sh.Account]; u.scope == 1 && !sh.Legacy && !sh.Sites && n != "" {
+					name += " · " + n
 				}
 				size := usageSize(l, sh.Bytes)
 				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
@@ -958,6 +958,21 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 // profileName names a Mini App profile: its bot by the name its account's
 // cache knows, or by its id; a site by its host; a username with its @.
 func profileName(l localization.Catalog, sh model.StorageShare) string {
+	if sh.Sites {
+		name := l.T("usage.profile_sites")
+		switch sh.App {
+		case "chromium":
+			name += " · Chromium"
+		case "firefox":
+			name += " · Firefox"
+		case "webview2":
+			name += " · WebView2"
+		}
+		return name
+	}
+	if sh.Gone {
+		return l.T("usage.profile_gone") + " · " + sh.Account
+	}
 	if sh.App == "" {
 		return l.T("usage.profile_shared")
 	}

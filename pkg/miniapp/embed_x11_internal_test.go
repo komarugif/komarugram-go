@@ -90,18 +90,9 @@ func TestEmbedX11(t *testing.T) {
 	for _, chosen := range engines {
 		t.Run(filepath.Base(chosen.ref), func(t *testing.T) {
 			useBrowser(t, chosen)
-			// The panel keeps its sites in the cache directory: one of
-			// the test's own, not the user's.
-			cache := t.TempDir()
-			t.Setenv("XDG_CACHE_HOME", cache)
-			root, err := Profile{}.root()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !strings.HasPrefix(root, cache) {
-				t.Fatal("the test would open the user's own profile", root)
-			}
-			removeSnapRoots(t, root)
+			// Earlier versions kept the profile in the cache directory,
+			// where the user's would be moved from.
+			t.Setenv("XDG_CACHE_HOME", t.TempDir())
 			testEmbedX11(t, conn)
 		})
 	}
@@ -118,7 +109,7 @@ func testEmbedX11(t *testing.T, conn *xconn) {
 	defer site.Close()
 
 	bounds := image.Rect(20, 10, 720, 510)
-	embed, err := OpenEmbedded(context.Background(), site.URL+"/one", uintptr(parent), bounds, nil)
+	embed, err := OpenEmbedded(context.Background(), TempRoot(t), site.URL+"/one", uintptr(parent), bounds, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

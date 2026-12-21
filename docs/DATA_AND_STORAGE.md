@@ -690,7 +690,11 @@ is told by owner under "App data", below the legend of media: the Mini
 App browser profiles, under a head of their own that opens to one row a
 bot (by the name the account's cache knows, else its id), site, username
 or account's shared profile, and one a profile of earlier versions
-(`miniapp/apps/<app>`, every account's); the decoders, whose row opens
+(`miniapp/apps/<app>`, every account's); the sites shown beside the news
+feed, one profile an engine (`miniapp/sites/<engine>`, every account's,
+moved from `gio-kitchen` in the cache directory by `miniapp.MoveSites`);
+the profiles of an account that is not here any more, all in one row, told
+from an earlier version's by what is in the directory; the decoders, whose row opens
 the integrations and whose back comes back; emoji packs, wallpapers,
 languages, crash reports, settings and accounts, and other files. The
 service tells them by their path in the application's roots

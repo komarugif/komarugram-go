@@ -2997,6 +2997,8 @@
 "usage.share_other" = "Прочие файлы";
 "usage.profile_shared" = "Общий профиль всех Mini App";
 "usage.profile_old" = "Профиль прежних версий";
+"usage.profile_sites" = "Сайты из ленты";
+"usage.profile_gone" = "Профили удалённого аккаунта";
 "usage.bot" = "Бот {id}";
 "usage.selected" = "Выбрано";
 "usage.cached" = "Медиа в кеше";
