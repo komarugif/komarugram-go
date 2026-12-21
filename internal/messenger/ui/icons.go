@@ -41,7 +41,6 @@ var (
 	iconPersonal      = wdk.RequireIconWidget(icons.SocialPerson)
 	iconGroups        = wdk.RequireIconWidget(icons.SocialGroup)
 	iconNews          = wdk.RequireIconWidget(icons.CommunicationRSSFeed)
-	iconChannels      = wdk.RequireIconWidget(icons.ActionAnnouncement)
 	iconBots          = wdk.RequireIconWidget(icons.ActionExtension)
 	iconSearch        = wdk.RequireIconWidget(icons.ActionSearch)
 	iconProfile       = wdk.RequireIconWidget(icons.ActionAccountCircle)
@@ -181,7 +180,7 @@ func folderIcon(f model.Folder) wdk.IconWidget {
 	case f.Groups:
 		return iconGroups
 	case f.Channels:
-		return iconChannels
+		return iconKindChannel
 	case f.Bots:
 		return iconBots
 	default:
