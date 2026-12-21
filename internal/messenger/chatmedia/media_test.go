@@ -1316,6 +1316,8 @@ type clearingSource struct {
 
 func (s *clearingSource) MediaActivity() *model.MediaActivity { return &s.activity }
 
+// Cleared, a photo whose tile has a button to load it waits for the click,
+// in each window.
 func TestCleanupInEveryWindow(t *testing.T) {
 	s := new(clearingSource)
 	windows := []*Manager{New(s, func() {}), New(s, func() {})}
@@ -1323,6 +1325,7 @@ func TestCleanupInEveryWindow(t *testing.T) {
 	for _, m := range windows {
 		defer m.Close()
 		m.entries[msg.Media.ID] = &entry{frame: image.NewRGBA(image.Rect(0, 0, 8, 8)), cancel: func() {}}
+		m.OfferLoad(msg)
 	}
 	if err := s.activity.Clear([]string{"photo/55"}, func([]string) error { return nil }); err != nil {
 		t.Fatal(err)
@@ -1337,5 +1340,40 @@ func TestCleanupInEveryWindow(t *testing.T) {
 	}
 	if s.calls.Load() != 0 {
 		t.Fatal("cleanup fetched media")
+	}
+}
+
+// Cleared, an avatar, which has no button to load it, loads again when it
+// is drawn: it was gone until the window was opened anew.
+func TestClearedAvatarComesBack(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	s := new(clearingSource)
+	s.data = b.Bytes()
+	m := NewAvatars(s, func() {})
+	defer m.Close()
+	msg := model.Message{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "avatar/7/1", MIMEType: "image/png"}}
+	drawn := func() bool {
+		for range 500 {
+			m.BeginFrame()
+			st := m.Status(msg, false)
+			m.EndFrame()
+			if st.Frame != nil {
+				return true
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		return false
+	}
+	if !drawn() {
+		t.Fatal("the avatar did not load")
+	}
+	if err := s.activity.Clear([]string{"avatar/7/1"}, func([]string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if !drawn() || s.calls.Load() != 2 {
+		t.Fatal("the avatar stays gone", s.calls.Load())
 	}
 }

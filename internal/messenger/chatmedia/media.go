@@ -72,6 +72,8 @@ type entry struct {
 	lastProgress      time.Time
 	lastVisible       time.Time
 	cancelled         bool
+	// offered is set by OfferLoad; UI thread only.
+	offered bool
 	// waiting is set once a GIF is ready to play; one with no thumbnail
 	// shows nothing until then, and is not loading.
 	waiting bool
@@ -686,16 +688,19 @@ func (m *Manager) BeginFrameAt(now time.Time) {
 func (m *Manager) begin(now time.Time) {
 	if m.activity != nil {
 		if rev := m.activity.Revision(); rev != m.revision {
-			for key := range m.entries {
+			for key, e := range m.entries {
 				if m.activity.Cleared(key, m.revision) {
+					// With a button to load it, it waits for the user;
+					// without one nothing would bring it back.
+					if e.offered {
+						m.cancelled[key] = true
+					}
 					m.Forget([]string{key})
-					m.cancelled[key] = true
 				}
 			}
 			for key := range m.held {
 				if m.activity.Cleared(key, m.revision) {
 					delete(m.held, key)
-					m.cancelled[key] = true
 				}
 			}
 			m.revision = rev
@@ -2026,6 +2031,21 @@ func (m *Manager) LoadingSeen() int {
 	m.loadingSeen = 0
 	return n
 }
+
+// OfferLoad tells that the view asking for msg draws a button to load it
+// (Status.Cancelled, Retry): cleared from the cache while shown, it waits
+// for a click rather than download again what the user has just cleared.
+// The rest, avatars, stickers, emoji and small pictures, loads again when
+// drawn. It runs on the UI goroutine, after the media was asked for.
+func (m *Manager) OfferLoad(msg model.Message) {
+	if msg.Media == nil {
+		return
+	}
+	if e := m.entries[msg.Media.ID]; e != nil {
+		e.offered = true
+	}
+}
+
 func (m *Manager) Cancel(msg model.Message) {
 	if msg.Media == nil {
 		return

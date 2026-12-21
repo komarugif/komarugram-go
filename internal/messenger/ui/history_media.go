@@ -197,6 +197,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			status.Preview = local
 		}
 	}
+	if !spoiler && !video && m.Kind != model.MessageSticker {
+		// The tile draws a mark to load it. A video's opens the video, a
+		// spoiler covers it, and a sticker is worth no click.
+		p.media.OfferLoad(target)
+	}
 	frame, preview, err := status.Frame, status.Preview, status.Err
 	loading, cancelled := status.Loading, status.Cancelled
 	// progress is below 0 while the size is not known.
@@ -222,7 +227,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	r.mediaTold = err
 	if clicked {
-		if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
+		if cancelled && !video && !spoiler {
+			// The mark on the tile loads it here, a photo too: opened in
+			// the viewer, it would stay empty in the history.
+			p.media.Retry(target)
+		} else if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
 			// The stories of the history go through the viewer apart.
 			p.openStory(m)
 		} else if video {

@@ -166,9 +166,11 @@ type App struct {
 	listRequest unit.Dp
 	profile     *profilePage
 	avatars     *avatarImages
-	info        *chatInfo
-	themes      *chatThemeController
-	history     *chatPage
+	// cachedAvatars are those Storage Usage draws, from the cache alone.
+	cachedAvatars *avatarImages
+	info          *chatInfo
+	themes        *chatThemeController
+	history       *chatPage
 	// comments is the page of the comments to a channel post, which thread
 	// shows over its channel while it is set.
 	comments *chatPage
@@ -421,6 +423,12 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	// from the avatars the window keeps.
 	a.settings.network.init(store, currentAccount)
 	a.settings.usage.avatar = a.cachedAvatar
+	a.settings.usage.left = func() {
+		if a.cachedAvatars != nil {
+			// What was missing may come to the cache meanwhile.
+			a.cachedAvatars.media.Clear()
+		}
+	}
 	a.settings.usage.service, _ = services.Accounts.(model.StorageService)
 	if a.settings.usage.service == nil {
 		a.settings.usage.service, _ = store.(model.StorageService)
@@ -837,6 +845,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.info.hideWalletBalance = a.private
 		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
+		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
 		a.chats.animate = func() bool { return a.window.Motion.AnimationsEnabled() }
@@ -1162,6 +1171,9 @@ func (a *App) Close() {
 	}
 	if a.avatars != nil {
 		a.avatars.media.Close()
+	}
+	if a.cachedAvatars != nil {
+		a.cachedAvatars.media.Close()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
@@ -1874,6 +1886,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.avatars.media)
 		defer mediaFrame(gtx, a.avatars.media)()
 	}
+	if a.cachedAvatars != nil {
+		defer mediaFrame(gtx, a.cachedAvatars.media)()
+	}
 	if a.chats != nil && a.chats.previews != nil {
 		configureMedia(a.chats.previews.media)
 		defer mediaFrame(gtx, a.chats.previews.media)()
@@ -2414,6 +2429,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.avatars != nil {
 		a.avatars.media.Release()
+	}
+	if a.cachedAvatars != nil {
+		a.cachedAvatars.media.Release()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Release()

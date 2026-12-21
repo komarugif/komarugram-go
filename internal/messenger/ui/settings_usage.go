@@ -74,7 +74,9 @@ type usageView struct {
 	footprint int64
 	// avatar draws a chat's photo, as the chat list does; nil draws its
 	// initials. Leaving the page keeps it.
-	avatar   avatarLayout
+	avatar avatarLayout
+	// left is told when the page is left, for the photos to be let go.
+	left     func()
 	query    string
 	limit    int
 	hover    int
@@ -87,7 +89,10 @@ func (u *usageView) leave() {
 	if u.cancel != nil {
 		u.cancel()
 	}
-	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar}
+	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar, left: u.left}
+	if u.left != nil {
+		u.left()
+	}
 }
 
 // Each scan publishes only to its own channel. A late reply cannot reach

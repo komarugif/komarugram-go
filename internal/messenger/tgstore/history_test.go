@@ -89,6 +89,12 @@ func TestOfflineMediaAndCachedPages(t *testing.T) {
 	if e != nil || string(b) != "bytes" {
 		t.Fatal("offline media", e)
 	}
+	if b, e = s.CachedMedia(ctx, m); e != nil || string(b) != "bytes" {
+		t.Fatal("cached media", e)
+	}
+	if b, e = s.CachedMedia(ctx, m.WithMedia(&model.MessageMedia{ID: "avatar/1/2"})); e == nil {
+		t.Fatal("media the cache lacks", b)
+	}
 	if got := traffic.App.Snapshot("a", false); got.Missing || got.Counts != (traffic.Counts{}) {
 		t.Fatal("cache hit counted as traffic", got)
 	}

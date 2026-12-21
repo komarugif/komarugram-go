@@ -439,7 +439,8 @@ is lost, both ways, and `TestKeptFilesCopyError` what can be tried again.
   references, leases. Files open (`refs`), playback, the viewer, pending
   sends (`outbox*`, `local_media`) and recordings keep their data. A
   download finishing late must not silently restore a medium just
-  cleared (an epoch or tombstone); clearing triggers no re-download.
+  cleared (an epoch or tombstone); clearing triggers no re-download of what
+  the user can load with a click.
   Decoded caches are invalidated in every window of the account.
 - Downloads in the user's directory are the user's files and stay. The
   open question of [MEDIA_STORE.md](MEDIA_STORE.md) — whether a
@@ -722,7 +723,12 @@ return no space to the filesystem.
 Each account shares a media revision across windows. Downloads remember
 their starting revision so a late result for a cleared object cannot
 repopulate the cache. Managers discard affected frames on their next
-frame and suppress automatic reloads. Streams and the current viewer and
+frame. What the history's tiles draw a button for (`Manager.OfferLoad`:
+photos, GIFs) waits for a click; the rest, avatars, stickers, emoji and
+small pictures, has no button and loads again when it is drawn. The photos
+of the chats listed in Storage Usage come from the cache alone
+(`tgstore.CachedMedia`), so that listing them fills nothing. Streams and
+the current viewer and
 audio items hold leases. Browser profiles use their own launch leases
 and are cleared separately under the Mini App owner. Legacy directories
 need recognizable browser files, and stay without them. A profile goes from

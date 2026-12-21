@@ -37,6 +37,27 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 func (s *Store) Media(ctx context.Context, m model.Message) ([]byte, error) {
 	return s.MediaProgress(ctx, m, nil)
 }
+
+// errNotCached is media the account does not keep.
+var errNotCached = errors.New("media: not in the cache")
+
+// CachedMedia is Media from what the account keeps on the disk alone: it
+// downloads nothing.
+func (s *Store) CachedMedia(ctx context.Context, m model.Message) ([]byte, error) {
+	cache := s.Cache()
+	if m.Media == nil || cache == nil {
+		return nil, errNotCached
+	}
+	b, err := cache.LocalMedia(ctx, m.Media.ID)
+	if err == nil && len(b) == 0 {
+		b, err = cache.Media(ctx, m.Media.ID)
+	}
+	if err == nil && len(b) == 0 {
+		err = errNotCached
+	}
+	return b, err
+}
+
 func (s *Store) MediaProgress(ctx context.Context, m model.Message, progress func(int64, int64)) ([]byte, error) {
 	if m.Media == nil {
 		return nil, errors.New("no media")
