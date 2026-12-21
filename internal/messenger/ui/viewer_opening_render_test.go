@@ -47,7 +47,9 @@ func (s viewerAvatarRenderStore) PeerStoryRing(int64) (model.StoryPeer, bool) {
 
 // TestRenderViewerOpening clicks the demo's album or avatar and saves the
 // source, travel, fade and the open viewer on the same frame clock.
-func TestRenderViewerOpening(t *testing.T) {
+func TestRenderViewerOpening(t *testing.T) { rendering(t, viewerOpeningRender) }
+
+func viewerOpeningRender(t *testing.T) {
 	dir := os.Getenv("VIEWER_OPEN_PNG_DIR")
 	if dir == "" {
 		t.Skip("set VIEWER_OPEN_PNG_DIR to render")
@@ -62,7 +64,7 @@ func TestRenderViewerOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer window.Release()
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	w.Motion.SetMode(powersave.ModeOn)
 	epoch := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -102,6 +104,7 @@ func TestRenderViewerOpening(t *testing.T) {
 	metric := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	theme := testTheme(layout.Context{Metric: metric}, appColors{}.scheme(a.dark()))
 	frame := func(at time.Time) {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: at, Constraints: layout.Exact(size), Metric: metric, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, theme)

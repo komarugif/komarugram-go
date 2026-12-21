@@ -155,6 +155,7 @@ func newViewerHarness(t *testing.T) *viewerHarness {
 }
 
 func (h *viewerHarness) frame() {
+	settleBubble()
 	// Every frame has a time of its own, one that panicked too: a list whose
 	// child panicked starts again only in a frame of another time, as it does
 	// in the window, and a frame of the same time is a nested Layout to it.

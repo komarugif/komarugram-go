@@ -113,7 +113,9 @@ func (h *menuHarness) rowBox(id model.MessageID) image.Rectangle {
 // scales, for looking at them:
 //
 //	EFFECTS_PNG_DIR=/tmp/effects go test ./internal/messenger/ui -run RenderSpoilerDust
-func TestRenderSpoilerDust(t *testing.T) {
+func TestRenderSpoilerDust(t *testing.T) { rendering(t, spoilerDustRender) }
+
+func spoilerDustRender(t *testing.T) {
 	dir := os.Getenv("EFFECTS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set EFFECTS_PNG_DIR to a directory")
@@ -232,7 +234,9 @@ func (h *menuHarness) awaitDust(t *testing.T) *leaving {
 // into their places, for looking at them:
 //
 //	EFFECTS_PNG_DIR=/tmp/effects go test ./internal/messenger/ui -run RenderMessageLeaves
-func TestRenderMessageLeaves(t *testing.T) {
+func TestRenderMessageLeaves(t *testing.T) { rendering(t, messageLeavesRender) }
+
+func messageLeavesRender(t *testing.T) {
 	dir := os.Getenv("EFFECTS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set EFFECTS_PNG_DIR to a directory")
@@ -451,7 +455,9 @@ func TestMediaDustKeepsNativeResolution(t *testing.T) {
 // than the dust's square, for looking at them:
 //
 //	EFFECTS_PNG_DIR=/tmp/effects go test ./internal/messenger/ui -run RenderMediaDust
-func TestRenderMediaDust(t *testing.T) {
+func TestRenderMediaDust(t *testing.T) { rendering(t, mediaDustRender) }
+
+func mediaDustRender(t *testing.T) {
 	dir := os.Getenv("EFFECTS_PNG_DIR")
 	if dir == "" {
 		t.Skip("set EFFECTS_PNG_DIR to a directory")
@@ -492,5 +498,5 @@ func TestRenderMediaDust(t *testing.T) {
 	s := &effectsShots{t: t, dir: dir}
 	s.save("media-dust", frames[0])
 	s.save("media-dust-drift", strip(frames, image.Rect(10, 10, 210, 160)))
-	t.Run("history", func(t *testing.T) { checkHistoryMediaSpoilers(t, dir, true) })
+	checkHistoryMediaSpoilers(t, dir, true)
 }

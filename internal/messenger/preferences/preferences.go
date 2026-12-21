@@ -117,7 +117,9 @@ type Global struct {
 	// NewsBrowser opens the links of the feed's posts beside it, in the
 	// feed's own site panel, where the machine can host one; elsewhere
 	// they open the way they do without it.
-	NewsBrowser        bool               `json:"news_browser,omitempty"`
+	NewsBrowser bool `json:"news_browser,omitempty"`
+	// Translation is the chats' automatic translation (docs/TRANSLATION.md).
+	Translation        Translation        `json:"translation,omitzero"`
 	Shortcuts          shortcuts.Bindings `json:"shortcuts,omitempty"`
 	Menus              Menus              `json:"menus,omitempty"`
 	Theme              Theme              `json:"theme"`
@@ -143,6 +145,10 @@ type Global struct {
 	// NeutralSurfaces makes the surfaces of the application's colors gray,
 	// not tinted with the accent.
 	NeutralSurfaces bool `json:"neutral_surfaces,omitempty"`
+	// Graphics is how windows are drawn where there is a choice: on
+	// Wayland, the graphics API and the Vulkan device; on Windows, the
+	// Direct3D 11 adapter.
+	Graphics Graphics `json:"graphics,omitzero"`
 	// VisualPrivacy hides phone numbers from the interface and covers the
 	// account's identifiers in its profile with spoilers, for showing the
 	// screen to others: streams, recordings, screenshots.
@@ -564,6 +570,35 @@ type Account struct {
 	Visibility *Visibility `json:"visibility,omitempty"`
 	// StorageChannel is where Local Premium keeps its lists: model.StorageBinding.
 	StorageChannel *StorageChannel `json:"storage_channel,omitempty"`
+	// NewsTranslateAnswered: the user answered For You's offer to
+	// translate its posts, and it is not shown again, as both official
+	// clients keep the answer on the device.
+	NewsTranslateAnswered bool `json:"news_translate_answered,omitempty"`
+	// ChatTranslations are the chats the user turned translation on or
+	// off in, as Telegram for Android keeps its translatingDialogs.
+	ChatTranslations map[int64]ChatTranslation `json:"chat_translations,omitempty"`
+}
+
+// Translation is the chats' automatic translation, the same for every
+// account, as Telegram Desktop keeps it in the app's settings.
+type Translation struct {
+	// Off turns the translation bar of the chats off: Translate Entire
+	// Chats, on by default.
+	Off bool `json:"off,omitempty"`
+	// To is the language the chats are translated into; empty: the
+	// interface's.
+	To string `json:"to,omitempty"`
+	// Skip are the languages never translated, the Do Not Translate list;
+	// empty: the interface's language.
+	Skip []string `json:"skip,omitempty"`
+}
+
+// ChatTranslation is a chat's translation, as the user left it: On shows
+// it translated, into To when set; off is the original, also in a channel
+// that translates itself.
+type ChatTranslation struct {
+	On bool   `json:"on,omitempty"`
+	To string `json:"to,omitempty"`
 }
 
 // StorageChannel is model.StorageBinding as it is kept.
@@ -641,7 +676,9 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
-		set("storage_channel", a.StorageChannel != nil, a.StorageChannel))
+		set("storage_channel", a.StorageChannel != nil, a.StorageChannel),
+		set("news_translate_answered", a.NewsTranslateAnswered, a.NewsTranslateAnswered),
+		set("chat_translations", len(a.ChatTranslations) > 0, a.ChatTranslations))
 	var entry []byte
 	if err == nil {
 		entry, err = json.Marshal(fields)
@@ -1096,6 +1133,9 @@ func validate(g Global) error {
 	if g.MotionMode < powersave.ModeAuto || g.MotionMode > powersave.ModeOff {
 		return errors.New("invalid animation mode")
 	}
+	if g.Graphics.API != GraphicsAuto && g.Graphics.API != GraphicsOpenGL && g.Graphics.API != GraphicsVulkan {
+		return errors.New("invalid graphics API")
+	}
 	if g.LowBattery < 0 || g.LowBattery > 100 {
 		return errors.New("invalid low-battery threshold")
 	}
@@ -1140,6 +1180,9 @@ func validate(g Global) error {
 	}
 	if g.VideoPlayer != "" && g.VideoPlayer != "internal" && g.VideoPlayer != "external" {
 		return errors.New("invalid video player")
+	}
+	if d := g.Graphics.GIFDecoder; d != GIFDecoderAuto && d != GIFDecoderHardware && d != GIFDecoderSoftware {
+		return errors.New("invalid GIF decoder")
 	}
 	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium {
 		return errors.New("invalid external player")
@@ -1344,10 +1387,149 @@ func (s *Store) DefaultVideoExternal() error {
 	})
 }
 
+// DefaultGIFsSoftware leaves the GIFs of the lists of them to the software
+// decoders unless their decoder was chosen: for windows drawn by a software
+// rasterizer, as in a virtual machine, whose graphics card, if it shows
+// one, decodes no video, and trying it only costs the helper's start.
+func (s *Store) DefaultGIFsSoftware() error {
+	return s.change(func(g *Global) {
+		if g.Graphics.GIFDecoder == GIFDecoderAuto {
+			g.Graphics.GIFDecoder = GIFDecoderSoftware
+		}
+	})
+}
+
 // SetPauseInactive switches whether media animations stop while the window
 // is not active.
 func (s *Store) SetPauseInactive(on bool) error {
 	return s.change(func(g *Global) { g.PauseInactive = on })
+}
+
+// The graphics APIs of Graphics.API.
+const (
+	GraphicsAuto   = ""
+	GraphicsOpenGL = "opengl"
+	GraphicsVulkan = "vulkan"
+)
+
+// Graphics is how windows are drawn where there is a choice (Gio's
+// app.Graphics).
+type Graphics struct {
+	// API is GraphicsAuto, GraphicsOpenGL or GraphicsVulkan.
+	API string `json:"api,omitempty"`
+	// Vulkan is the device chosen to draw with by Vulkan; the zero value
+	// is the automatic choice, Auto.
+	Vulkan VulkanDevice `json:"vulkan,omitzero"`
+	// Auto is the device the automatic choice drew with, kept so that the
+	// next start loads its driver alone instead of every driver, which
+	// wakes every GPU up. Another is taken only where it cannot draw.
+	Auto VulkanDevice `json:"auto_vulkan,omitzero"`
+	// Known is the devices last listed, shown before they are listed anew.
+	Known []VulkanDevice `json:"known_vulkan,omitempty"`
+	// VulkanFailed is that Vulkan could not draw a window with any device
+	// (Gio's app.Graphics.VulkanFailed), kept so that the next starts draw
+	// with OpenGL at once instead of loading every driver to fail again.
+	// A choice made in the settings tries Vulkan again.
+	VulkanFailed bool `json:"vulkan_failed,omitempty"`
+	// GIFDecoder is what decodes the GIFs of the lists of them, the saved
+	// ones and a profile's section of GIFs: GIFDecoderAuto and
+	// GIFDecoderHardware the video decoder of the graphics card, in a
+	// process of its own (docs/HW_VIDEO.md), where there is one;
+	// GIFDecoderSoftware FFmpeg or the sandbox, as every other GIF.
+	GIFDecoder string `json:"gif_decoder,omitempty"`
+	// D3D11 is the adapter chosen to draw with by Direct3D 11, on Windows;
+	// the zero value is the system's default.
+	D3D11 D3D11Adapter `json:"d3d11,omitzero"`
+}
+
+// The decoders of Graphics.GIFDecoder. Auto is the graphics card's, as
+// Hardware, until windows are found drawn by a software rasterizer, which
+// makes it Software (DefaultGIFsSoftware); Hardware and Software are the
+// user's choice.
+const (
+	GIFDecoderAuto     = ""
+	GIFDecoderHardware = "hardware"
+	GIFDecoderSoftware = "software"
+)
+
+// HardwareGIFs reports whether the GIFs of the lists of them are to be
+// decoded on the graphics card, where the system has a decoder.
+func (g Graphics) HardwareGIFs() bool { return g.GIFDecoder != GIFDecoderSoftware }
+
+// UnmarshalJSON reads also hardware_gifs, the switch settings before
+// GIFDecoder kept the choice in: on, the graphics card was chosen; off was
+// no choice, the default then.
+func (g *Graphics) UnmarshalJSON(b []byte) error {
+	type plain Graphics
+	v := struct {
+		*plain
+		HardwareGIFs bool `json:"hardware_gifs"`
+	}{plain: (*plain)(g)}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	if v.HardwareGIFs && g.GIFDecoder == GIFDecoderAuto {
+		g.GIFDecoder = GIFDecoderHardware
+	}
+	return nil
+}
+
+// D3D11Adapter is a Direct3D 11 adapter, a GPU, by its ids (Gio's
+// app.D3D11Adapter). Its name and kind are kept to show it where it is not
+// listed any more.
+type D3D11Adapter struct {
+	VendorID uint32 `json:"vendor_id,omitempty"`
+	DeviceID uint32 `json:"device_id,omitempty"`
+	Name     string `json:"name,omitempty"`
+	// Kind is Gio's app.VulkanDeviceKind: integrated, discrete or other.
+	Kind uint8 `json:"kind,omitempty"`
+}
+
+// IsZero reports whether a is no adapter: the system's default.
+func (a D3D11Adapter) IsZero() bool {
+	return a.VendorID == 0 && a.DeviceID == 0
+}
+
+// Same reports whether a and b are the same adapter.
+func (a D3D11Adapter) Same(b D3D11Adapter) bool {
+	return a.VendorID == b.VendorID && a.DeviceID == b.DeviceID
+}
+
+// VulkanDevice is a Vulkan device, by the manifest of its driver and its
+// ids. The others are kept to show it before the devices are listed.
+type VulkanDevice struct {
+	Driver   string `json:"driver,omitempty"`
+	VendorID uint32 `json:"vendor_id,omitempty"`
+	DeviceID uint32 `json:"device_id,omitempty"`
+	Name     string `json:"name,omitempty"`
+	// Kind is Gio's app.VulkanDeviceKind: integrated, discrete, virtual.
+	Kind    uint8  `json:"kind,omitempty"`
+	API     string `json:"api,omitempty"`
+	Version string `json:"version,omitempty"`
+}
+
+// IsZero reports whether d is no device: the automatic choice.
+func (d VulkanDevice) IsZero() bool {
+	return d.Driver == "" && d.VendorID == 0 && d.DeviceID == 0
+}
+
+// Same reports whether d and e are the same device of the same driver.
+func (d VulkanDevice) Same(e VulkanDevice) bool {
+	return d.Driver == e.Driver && d.VendorID == e.VendorID && d.DeviceID == e.DeviceID
+}
+
+// Effective is the device windows are drawn with by Vulkan: the one chosen,
+// or the one the automatic choice drew with.
+func (g Graphics) Effective() VulkanDevice {
+	if !g.Vulkan.IsZero() {
+		return g.Vulkan
+	}
+	return g.Auto
+}
+
+// SetGraphics sets how windows are drawn.
+func (s *Store) SetGraphics(g Graphics) error {
+	return s.change(func(global *Global) { global.Graphics = g })
 }
 
 // SetVisualPrivacy switches visual privacy mode for every window.
@@ -1611,6 +1793,45 @@ func (s *Store) NewsBrowser() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.global.NewsBrowser
+}
+
+// SetTranslation changes the chats' automatic translation.
+func (s *Store) SetTranslation(t Translation) error {
+	t.Skip = slices.Clone(t.Skip)
+	return s.change(func(g *Global) { g.Translation = t })
+}
+
+// NewsTranslateAnswered reports whether account id answered For You's
+// offer to translate.
+func (s *Store) NewsTranslateAnswered(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.accountLocked(id).NewsTranslateAnswered
+}
+
+// AnswerNewsTranslate keeps that account id answered it.
+func (s *Store) AnswerNewsTranslate(id string) error {
+	return s.changeAccount(id, func(a *Account) { a.NewsTranslateAnswered = true })
+}
+
+// ChatTranslation is how account id left the translation of chat, ok when
+// the user chose.
+func (s *Store) ChatTranslation(id string, chat int64) (ChatTranslation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.accountLocked(id).ChatTranslations[chat]
+	return t, ok
+}
+
+// SetChatTranslation keeps the user's choice for chat.
+func (s *Store) SetChatTranslation(id string, chat int64, t ChatTranslation) error {
+	return s.changeAccount(id, func(a *Account) {
+		a.ChatTranslations = maps.Clone(a.ChatTranslations)
+		if a.ChatTranslations == nil {
+			a.ChatTranslations = map[int64]ChatTranslation{}
+		}
+		a.ChatTranslations[chat] = t
+	})
 }
 
 // SetNewsBrowser chooses whether the links of the news feed's posts open

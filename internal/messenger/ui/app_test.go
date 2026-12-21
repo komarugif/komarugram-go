@@ -49,7 +49,7 @@ func (s noSavedDialogStore) HistorySince(chat int64, revision uint64) (model.His
 }
 
 func TestSavedMessagesOpensBeforeDialogExists(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	store := noSavedDialogStore{mockstore.New(time.Now(), 0)}
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
@@ -65,7 +65,7 @@ func TestSavedMessagesOpensBeforeDialogExists(t *testing.T) {
 }
 
 func TestSearchToggle(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, mockstore.New(time.Now(), 0), Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	t.Cleanup(a.Close)
@@ -103,7 +103,7 @@ func TestSearchToggle(t *testing.T) {
 // its whole view, until another window replaced it (a window closed to the
 // tray stayed in memory).
 func TestClosedWindowIsCollected(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	gone := weak.Make(w)
 	a := New(w, mockstore.New(time.Now(), 0), Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	a.Close()
@@ -121,7 +121,7 @@ func TestClosedWindowIsCollected(t *testing.T) {
 // chat does: in the viewer, when the settings choose it, not always in
 // the external player.
 func TestSharedVideoPlaysInViewer(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, mockstore.New(time.Now(), 0), Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	t.Cleanup(a.Close)

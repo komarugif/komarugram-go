@@ -44,7 +44,9 @@ func TestPlayerFor(t *testing.T) {
 // videos in, for looking at it:
 //
 //	PLAYER_PNG=/tmp/player.png go test ./internal/messenger/ui -run RenderPlayerChoice
-func TestRenderPlayerChoice(t *testing.T) {
+func TestRenderPlayerChoice(t *testing.T) { rendering(t, playerChoiceRender) }
+
+func playerChoiceRender(t *testing.T) {
 	path := os.Getenv("PLAYER_PNG")
 	if path == "" {
 		t.Skip("set PLAYER_PNG to a file name")

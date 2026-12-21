@@ -38,6 +38,7 @@ func TestViewerClosesWithAnimation(t *testing.T) {
 		start := time.Unix(0, 0)
 		gtx := sharedContext(new(op.Ops), image.Pt(800, 600))
 		frame := func(at time.Time) bool {
+			settleBubble()
 			gtx.Ops.Reset()
 			gtx.Source, gtx.Now = router.Source(), at
 			images.BeginFrame()
@@ -126,6 +127,7 @@ func TestViewerClosingPassesInput(t *testing.T) {
 	gtx := sharedContext(new(op.Ops), size)
 	start := time.Unix(0, 0)
 	frame := func(elapsed time.Duration) {
+		settleBubble()
 		gtx.Ops.Reset()
 		gtx.Source, gtx.Now = router.Source(), start.Add(elapsed)
 		if under.Clicked(gtx) {

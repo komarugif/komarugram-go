@@ -378,6 +378,7 @@ func english() localization.Catalog { return localization.For("en") }
 // what is set of its title, performer and cover.
 func mp3Song(title, performer string, cover []byte) []byte {
 	frame := func(id string, data []byte) []byte {
+		settleBubble()
 		return append(append([]byte(id), byte(len(data)>>24), byte(len(data)>>16), byte(len(data)>>8), byte(len(data)), 0, 0), data...)
 	}
 	var body []byte

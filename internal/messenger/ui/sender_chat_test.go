@@ -74,7 +74,7 @@ func TestSenderChannelOpens(t *testing.T) {
 		if closed {
 			store.err = model.ErrChatInaccessible
 		}
-		w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+		w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 		a := New(w, store, Services{})
 		const group = 3
 		a.open(chatPick{ID: group})
@@ -102,7 +102,7 @@ func TestSenderChannelOpens(t *testing.T) {
 // opens their info over the group, which goes to the chat.
 func TestSenderChatAndBack(t *testing.T) {
 	store := mockstore.New(time.Now(), 0)
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	defer w.Motion.Close()
 	a := New(w, store, Services{})
 	defer a.Close()

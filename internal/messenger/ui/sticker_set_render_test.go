@@ -17,7 +17,9 @@ import (
 )
 
 // TestRenderStickerSet saves the dialog for visual review when requested.
-func TestRenderStickerSet(t *testing.T) {
+func TestRenderStickerSet(t *testing.T) { rendering(t, stickerSetRender) }
+
+func stickerSetRender(t *testing.T) {
 	dir := os.Getenv("STICKER_SET_PNG_DIR")
 	if dir == "" {
 		t.Skip("set STICKER_SET_PNG_DIR to a directory")

@@ -38,6 +38,7 @@ type webApps struct {
 	mu sync.Mutex
 	// links, failure, auths and logins are what the runner's goroutines ask
 	// the window to show on its next frame.
+	inline  *miniapps.InlineRequest
 	links   []string
 	failure error
 	auths   []authAsk
@@ -68,6 +69,18 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 	}
 	w := &webApps{account: account, me: store.Me}
 	w.runner = miniapps.New(source, miniapps.Hooks{
+		Inline: func(req miniapps.InlineRequest) {
+			w.mu.Lock()
+			if w.inline == nil {
+				w.inline = &req
+				// A minimized window may not draw another frame until raised.
+				a.window.PerformLater(system.ActionRaise)
+			} else if req.Result != nil {
+				req.Result <- "USER_DECLINED"
+			}
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
 		Link: func(link string) {
 			w.mu.Lock()
 			w.links = append(w.links, link)
@@ -192,11 +205,16 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 		return
 	}
 	w.mu.Lock()
+	inline := w.inline
+	w.inline = nil
 	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
 	connects, connected := w.connects, w.connected
 	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
 	w.connects, w.connected = nil, nil
 	w.mu.Unlock()
+	if inline != nil {
+		a.handleInlineApp(gtx, *inline)
+	}
 	if failure != nil {
 		p.toast.Show(webAppErrorText(failure, l))
 	}

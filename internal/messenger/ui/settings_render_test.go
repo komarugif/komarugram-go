@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gioui.org/f32"
+	"gioui.org/gpu"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -98,6 +100,7 @@ func TestFolderSettingsActions(t *testing.T) {
 	// settings scroll container does after transforming input to the card.
 	l := localization.For("ru")
 	frame := func() {
+		settleBubble()
 		gtx := h.context()
 		gtx.Source = router.Source()
 		v.update(gtx, p, l)
@@ -295,7 +298,9 @@ func (staticAccounts) Subscribe(func()) func()    { return func() {} }
 // The window is the client's (newSettingsApp): what a section shows is
 // set in the preferences, as the user sets it, and only what comes from
 // the system or from Telegram is set on the page.
-func TestRenderSettingsAccounts(t *testing.T) {
+func TestRenderSettingsAccounts(t *testing.T) { rendering(t, settingsAccountsRender) }
+
+func settingsAccountsRender(t *testing.T) {
 	out := os.Getenv("SETTINGS_PNG")
 	if out == "" {
 		t.Skip("set SETTINGS_PNG to a file name")
@@ -419,6 +424,10 @@ func TestRenderSettingsAccounts(t *testing.T) {
 	case "power":
 		show, size.Y = settingsPower, 2140
 		must(prefs.SetPauseInactive(true))
+	case "graphics", "graphics-discrete", "graphics-auto":
+		show, size.Y = settingsGraphics, 1340
+	case "graphics-d3d11":
+		show, size.Y = settingsGraphics, 900
 	case "about":
 		show = settingsAbout
 	}
@@ -450,6 +459,39 @@ func TestRenderSettingsAccounts(t *testing.T) {
 	p.windowColor.system = func() uint32 { return wallpaper.WindowColors[0] }
 	if p.about.openCommunity == nil {
 		p.about.openCommunity = func() {}
+	}
+
+	switch section {
+	case "graphics", "graphics-discrete", "graphics-auto":
+		// Wayland on a laptop with two GPUs, Vulkan with the automatic
+		// choice, which remembered the Intel one, the devices listed;
+		// graphics-discrete, the NVIDIA one chosen; graphics-auto, the API
+		// chosen automatically, which drew with Vulkan.
+		g := preferences.Graphics{API: preferences.GraphicsVulkan, Auto: toVulkanDevice(testIntel)}
+		switch section {
+		case "graphics-discrete":
+			g.Vulkan = toVulkanDevice(testNVIDIA)
+		case "graphics-auto":
+			g.API = preferences.GraphicsAuto
+		}
+		var listings atomic.Int32
+		p.graphics = newTestGraphicsView(&g, &listings)
+		p.graphics.info = func() gpu.DeviceInfo {
+			return gpu.DeviceInfo{API: "Vulkan 1.4.354", Device: "Intel(R) Graphics (ADL GT2) (8086:4626)", Driver: "26.1.6"}
+		}
+		p.graphics.list()
+		h.until("graphics devices listed", func() bool {
+			p.graphics.mu.Lock()
+			defer p.graphics.mu.Unlock()
+			return p.graphics.done
+		})
+	case "graphics-d3d11":
+		// Windows on a laptop with two GPUs, the NVIDIA one chosen.
+		g := preferences.Graphics{D3D11: preferences.D3D11Adapter{VendorID: testD3D11NVIDIA.VendorID, DeviceID: testD3D11NVIDIA.DeviceID, Name: testD3D11NVIDIA.Name, Kind: uint8(testD3D11NVIDIA.Kind)}}
+		p.graphics = newTestAdapterView(&g, new(atomic.Int32))
+		p.graphics.info = func() gpu.DeviceInfo {
+			return gpu.DeviceInfo{API: "Direct3D 11", Device: "NVIDIA GeForce RTX 3050 Laptop GPU (10de:25a5)", Driver: "32.0.15.6109"}
+		}
 	}
 
 	if show != settingsMain {
@@ -525,6 +567,7 @@ func TestRenderSettingsAccounts(t *testing.T) {
 	case "folders-hover":
 		var router input.Router
 		frame := func() {
+			settleBubble()
 			gtx := h.context()
 			gtx.Source = router.Source()
 			h.draw(gtx)

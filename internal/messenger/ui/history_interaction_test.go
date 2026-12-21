@@ -43,6 +43,7 @@ func newInteractionHarness(t *testing.T, runs []model.TextRun) *interactionHarne
 	return h
 }
 func (h *interactionHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Constraints{Max: h.size}, Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	h.page.keyboardEvents(gtx)

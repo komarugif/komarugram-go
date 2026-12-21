@@ -16,6 +16,8 @@ const LandmarkChat = 2
 // (-demo-open), each found by what it is, so that they stay found when the
 // history changes.
 var landmarks = map[string]func(model.Message) bool{
+	"inline":        func(m model.Message) bool { return m.ViaBotID == DemoInlineBot },
+	"photo":         mediaIs("demo/photo", model.MessagePhoto),
 	"album":         func(m model.Message) bool { return m.GroupedID != 0 },
 	"sticker":       mediaIs("demo/tgs", model.MessageSticker),
 	"video-sticker": mediaIs("demo/webm", model.MessageSticker),
@@ -32,6 +34,13 @@ var landmarks = map[string]func(model.Message) bool{
 	"article":       func(m model.Message) bool { return m.Rich != nil },
 	"service":       func(m model.Message) bool { return m.Kind == model.MessageService },
 	"story":         func(m model.Message) bool { return m.StoryShown() && !m.StoryOf.Mention },
+	"via":           func(m model.Message) bool { return m.ViaBotID != 0 },
+	"quote":         func(m model.Message) bool { return m.ReplyQuoted },
+	"location":      func(m model.Message) bool { return m.Place != nil && m.Place.Title == "" },
+	"venue":         func(m model.Message) bool { return m.Place != nil && m.Place.Title != "" },
+	"contact":       func(m model.Message) bool { return m.Contact != nil },
+	"gift":          func(m model.Message) bool { return m.Gift != nil && !m.Gift.Unique },
+	"unique-gift":   func(m model.Message) bool { return m.Gift != nil && m.Gift.Unique },
 }
 
 func mediaIs(id string, kind model.MessageKind) func(model.Message) bool {

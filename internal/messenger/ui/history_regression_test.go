@@ -55,6 +55,7 @@ func newChatInputHarnessOf(t *testing.T, n int, source func(model.History) model
 	return h
 }
 func (h *chatInputHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(image.Pt(500, 600)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	if h.sibling.Clicked(gtx) {

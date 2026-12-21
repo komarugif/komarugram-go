@@ -23,6 +23,7 @@ func TestToastGoesByItself(t *testing.T) {
 	var tt toast
 	now := time.Now()
 	frame := func(at time.Duration) {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: now.Add(at), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		tt.Layout(gtx, image.Rect(0, 0, 400, 300))

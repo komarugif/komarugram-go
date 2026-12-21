@@ -39,10 +39,11 @@ func (p *chatPage) webPreview(gtx layout.Context, r *messageRow, m model.Message
 		p.openInstantView(m)
 	}
 	sc := scheme(gtx)
-	col := sc.Primary.Color
+	look := quoteLook{accent: sc.Primary.Color}
 	if !m.Outgoing && m.SenderID != 0 {
-		col = senderColor(gtx, m.SenderID)
+		look = p.peerLook(gtx, m.SenderID)
 	}
+	col := look.accent
 	gtx.Constraints.Min = image.Point{}
 	thumb := 0
 	if w.Photo != nil && w.Video == nil && p.media != nil && p.images != nil {
@@ -99,10 +100,10 @@ func (p *chatPage) webPreview(gtx layout.Context, r *messageRow, m model.Message
 		size.X = min(size.X, dims.Size.X+2*pad.X)
 	}
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: col.SetOpacity(.12), content: col, button: site}
-	card := r.preview.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	card := r.preview.Layout(gtx, size, quoteStyle(radius, look, site), func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
-		fillRect(gtx, col, image.Pt(gtx.Dp(3), size.Y))
+		// The pattern under the photo, whose corner it would cover.
+		p.drawQuote(gtx, size, look)
 		call.Add(gtx.Ops)
 		if thumb > 0 {
 			offset(gtx, image.Pt(size.X-pad.X-thumb, pad.Y), func(gtx layout.Context) layout.Dimensions {

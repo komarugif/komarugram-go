@@ -77,7 +77,9 @@ func TestUnwrappedHeight(t *testing.T) {
 
 // TestRenderUnwrapped saves stickers and lone emoji over the chat's
 // background, for looking at them: UNWRAPPED_PNG=/tmp/unwrapped.png.
-func TestRenderUnwrapped(t *testing.T) {
+func TestRenderUnwrapped(t *testing.T) { rendering(t, unwrappedRender) }
+
+func unwrappedRender(t *testing.T) {
 	path := os.Getenv("UNWRAPPED_PNG")
 	if path == "" {
 		t.Skip("set UNWRAPPED_PNG to a file")
@@ -91,6 +93,9 @@ func TestRenderUnwrapped(t *testing.T) {
 			}
 		}
 		messages[19].Reactions = []model.Reaction{{Emoji: "❤", Count: 2}}
+		// A sticker sent through an inline bot: the bot named beside it.
+		messages[12].Text, messages[12].Kind, messages[12].ViaBotID, messages[12].ViaBot = "", model.MessageSticker, 77, "sticker"
+		messages[12].Media = &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}
 		// A custom emoji under a spoiler: one band, as high as the line.
 		messages[13].Text = "Ответ: это был 🔥 дворецкий"
 		messages[13].Entities = []model.Entity{{Kind: "spoiler", Offset: 7, Length: 20}, {Kind: "emoji", Offset: 15, Length: 2, DocumentID: 7}}
@@ -98,7 +103,7 @@ func TestRenderUnwrapped(t *testing.T) {
 	p := h.page
 	p.list.Position.BeforeEnd = false
 	l := localization.For("ru")
-	renderFrames(t, image.Pt(500, 900), path, func(gtx layout.Context) {
+	renderFrames(t, image.Pt(500, 1300), path, func(gtx layout.Context) {
 		p.images.BeginFrame()
 		p.media.BeginFrame()
 		p.Layout(gtx, model.Chat{ID: 1, Title: "Чат", Kind: model.KindGroup}, l, false)

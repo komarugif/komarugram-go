@@ -9,6 +9,7 @@ import (
 	"image"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"komarugram/pkg/program"
@@ -70,6 +71,31 @@ var idleArgs = []string{"-hide_banner", "-loglevel", "quiet", "-i", "pipe:0"}
 // sound under 256 MiB about a hundred.
 func Limits(path string, memory uint64) program.Limits {
 	return program.Limits{Memory: memory, Reserved: program.Reserved(path, idleArgs...)}
+}
+
+// ended ends an FFmpeg that writes its standard error to stderr, once:
+// exec copies stderr there in a goroutine of its own, done only when Wait
+// returns, so what FFmpeg said is read after it (said), never before.
+type ended struct {
+	cmd    *exec.Cmd
+	stderr *strings.Builder
+	done   bool
+}
+
+// end kills the FFmpeg, if it still runs, and waits for it.
+func (e *ended) end() {
+	if e.done {
+		return
+	}
+	e.done = true
+	_ = e.cmd.Process.Kill()
+	_ = e.cmd.Wait()
+}
+
+// said is what the FFmpeg wrote to its standard error, once it ended.
+func (e *ended) said() string {
+	e.end()
+	return strings.TrimSpace(e.stderr.String())
 }
 
 // startLimited starts cmd with its memory bounded to memory.

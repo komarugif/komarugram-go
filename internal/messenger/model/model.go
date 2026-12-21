@@ -89,7 +89,9 @@ func (p Preview) Equal(o Preview) bool {
 // PreviewThumb is a small picture of media a last message carries.
 type PreviewThumb struct {
 	// ID is the media of the picture: the smallest size of a photo that
-	// covers a list's, or the thumbnail of a video or a file.
+	// covers a list's, or the thumbnail of a video or a file. It is empty
+	// when Telegram sent only the inline picture, Blurred: there is
+	// nothing to download.
 	ID string
 	// Message is the message the media is of, by which its file reference
 	// is renewed.
@@ -310,6 +312,10 @@ func (m Message) PreviewMediaKey() string {
 		return "preview.poll"
 	case m.Todo != nil:
 		return "preview.todo"
+	case m.Place != nil:
+		return "preview.location"
+	case m.Contact != nil:
+		return "preview.contact"
 	}
 	switch m.Kind {
 	case MessagePhoto:

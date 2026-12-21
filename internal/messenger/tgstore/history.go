@@ -40,8 +40,18 @@ type peerRecord struct {
 	// Rights is what the account may do in a group or channel.
 	Rights   peerRights   `json:",omitempty"`
 	Metadata peerMetadata `json:",omitempty"`
-	// Username is a public channel's or supergroup's, for links.
+	// Username is a user's, or a public channel's or supergroup's, for
+	// links and "via @bot".
 	Username string `json:",omitempty"`
+	// Contact: a user among the account's contacts, as the last full user
+	// object told.
+	Contact bool `json:",omitempty"`
+	// Color is the color of the peer's name and quotes it chose, nil for
+	// none (model.PeerColor; its Index -1 when it chose a pattern only).
+	Color *model.PeerColor `json:",omitempty"`
+	// InlinePlaceholder is a bot's of inline mode, empty for any other:
+	// what the field shows greyed after `@bot `.
+	InlinePlaceholder string `json:",omitempty"`
 	// StoriesHidden: the account moved the peer's stories to the archive,
 	// out of the list over the chats.
 	StoriesHidden bool `json:",omitempty"`
@@ -95,6 +105,9 @@ type peerRights struct {
 	// none; Monoforum marks that chat.
 	DirectMessagesID int64 `json:",omitempty"`
 	Monoforum        bool  `json:",omitempty"`
+	// AutoTranslation: a channel whose owner turned autotranslation on,
+	// translated without Premium.
+	AutoTranslation bool `json:",omitempty"`
 	// A news-only participant has both Left and InNews set.
 	InNews bool `json:",omitempty"`
 	Left   bool `json:",omitempty"`
@@ -264,6 +277,14 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 			compactionMu.Unlock()
 			s.changed()
 		})
+		var rating inlineRating
+		if _, e = cache.Get(ctx, inlineRatingKey, &rating); e != nil {
+			cache.Close()
+			return e
+		}
+		s.inline.recent.mu.Lock()
+		s.inline.recent.data = rating
+		s.inline.recent.mu.Unlock()
 		c.cache = cache
 		c.wg.Go(func() {
 			for save := range c.saves {
@@ -526,7 +547,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
 			if old, ok := c.peers[key]; !u.Min || !ok {
-				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
 			} else {
 				old.Name = personName(u)
 				if name := userUsername(u); name != "" {
@@ -538,6 +559,14 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				s.setPresence(u.ID, u.Status)
 			}
 			p := c.peers[key]
+			if color, ok := u.GetColor(); ok {
+				p.Color = colorOf(color)
+			} else if !u.Min {
+				p.Color = nil
+			}
+			if !u.Min {
+				p.Contact = u.Contact
+			}
 			if u.Contact || u.MutualContact {
 				p.NonContact = false
 			}
@@ -580,6 +609,11 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 				c.peers[key] = p
 			}
 			p := c.peers[key]
+			if color, ok := ch.GetColor(); ok {
+				p.Color = colorOf(color)
+			} else if !ch.Min {
+				p.Color = nil
+			}
 			p.rememberChannelMetadata(ch)
 			if !ch.Min && !ch.StoriesHiddenMin {
 				p.StoriesHidden = ch.StoriesHidden
@@ -1627,8 +1661,12 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 	c.mu.Lock()
 	account, cache := c.account, c.cache
 	names := make(map[int64]string, len(c.peers))
+	usernames := make(map[int64]string, len(c.peers))
 	for id, p := range c.peers {
 		names[id] = p.Name
+		if p.Username != "" {
+			usernames[id] = p.Username
+		}
 	}
 	c.mu.Unlock()
 	var msgs []model.Message
@@ -1637,12 +1675,30 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 			continue
 		}
 		m, ref := convertMessage(account, r, names)
+		if m.ViaBotID != 0 {
+			if u := usernames[m.ViaBotID]; u != "" {
+				m.ViaBot = u
+			} else if name := names[m.ViaBotID]; name != "" {
+				m.ViaBot = name
+			}
+		}
 		s.applyWebMShape(ctx, m.Media)
 		refs := map[string]fileLocation{}
 		var inlines []*model.MessageMedia
 		if raw, ok := r.(*tg.Message); ok {
 			if rich, ok := raw.GetRichMessage(); ok {
 				inlines = richRefs(rich, refs)
+			}
+		}
+		if raw, ok := r.(*tg.MessageService); ok && m.Gift != nil && m.Gift.Pattern != nil {
+			// A unique gift's pattern, renewed by its message as its picture.
+			if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
+				if d, ok := pattern.(*tg.Document); ok {
+					_, _, pref := documentMedia(d)
+					if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
+						inlines = append(inlines, inline)
+					}
+				}
 			}
 		}
 		c.mu.Lock()
@@ -1657,6 +1713,9 @@ func (s *Store) convert(ctx context.Context, raw []tg.MessageClass, live bool, s
 		own := m.Outgoing || m.Post || m.Key.ChatID == self
 		c.notePendingAlbumPart(m, ref, own)
 		media := m.Media
+		if media == nil && m.Gift != nil {
+			media = m.Gift.Sticker
+		}
 		if media == nil && m.WebPage != nil {
 			media = m.WebPage.Photo
 			if m.WebPage.Video != nil {
@@ -1772,6 +1831,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setUnread(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.StillUnreadCount, u.MaxID)
 		case *tg.UpdateReadFeed:
 			s.applyReadFeed(u)
+		case *tg.UpdateForYouSettings:
+			s.applyNewsSettings(&u.Settings)
 		case *tg.UpdateReadHistoryOutbox:
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:

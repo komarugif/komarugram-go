@@ -46,7 +46,9 @@ func TestChannelHeaderUsesRefreshedCount(t *testing.T) {
 
 // TestRenderChannelHeader draws the same channel before and after the
 // full peer response brings its subscriber count.
-func TestRenderChannelHeader(t *testing.T) {
+func TestRenderChannelHeader(t *testing.T) { rendering(t, channelHeaderRender) }
+
+func channelHeaderRender(t *testing.T) {
 	path := os.Getenv("CHANNEL_HEADER_PNG")
 	if path == "" {
 		t.Skip("set CHANNEL_HEADER_PNG to render")

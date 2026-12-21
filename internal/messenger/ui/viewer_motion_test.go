@@ -253,6 +253,7 @@ func TestProfileVideoPlays(t *testing.T) {
 	item, _ := v.profiles.ProfilePhoto(2)
 	motion, _ := motionOf(item)
 	frame := func() {
+		settleBubble()
 		gtx := sharedContext(new(op.Ops), image.Pt(800, 600))
 		images.BeginFrame()
 		v.Layout(gtx, localization.For("en"), true)

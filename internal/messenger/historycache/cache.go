@@ -127,6 +127,7 @@ func (c *Cache) open() error {
  DELETE FROM kv WHERE key >= 'language/' AND key < 'language0';
  CREATE INDEX IF NOT EXISTS photo_videos ON messages(chat,id) WHERE ` + photoWhere + `;
  CREATE INDEX IF NOT EXISTS gifs ON messages(chat,id) WHERE ` + gifWhere + `;
+ CREATE INDEX IF NOT EXISTS chat_audio ON messages(chat,id) WHERE ` + audioWhere + `;
  CREATE INDEX IF NOT EXISTS chat_stories ON messages(chat,id) WHERE ` + storyWhere + `;`)
 	for _, col := range [][2]string{{"topic", "INTEGER NOT NULL DEFAULT 0"}, {"kind", "INTEGER NOT NULL DEFAULT 0"}, {"thumb", "BLOB"}} {
 		if err == nil {
@@ -703,6 +704,10 @@ const photoWhere = `json_extract(CAST(payload AS TEXT),'$.Kind') IN (1,2)`
 // index of its own.
 const gifWhere = `json_extract(CAST(payload AS TEXT),'$.Kind')=7`
 
+// One partial index serves both player queues and the video message strip.
+const audioKind = `json_extract(CAST(payload AS TEXT),'$.Kind')`
+const audioWhere = audioKind + ` IN (4,8,10)`
+
 // Photos reads a page of cached photo messages next to anchor, oldest
 // first: before it when dir is negative, after it otherwise.
 func (c *Cache) Photos(ctx context.Context, chat int64, anchor, dir, limit int) ([]model.Message, error) {
@@ -724,6 +729,19 @@ func (c *Cache) Stories(ctx context.Context, chat int64, anchor, dir, limit int)
 // GIFs reads a page of cached GIFs next to anchor, as Photos does photos.
 func (c *Cache) GIFs(ctx context.Context, chat int64, anchor, dir, limit int) ([]model.Message, error) {
 	return c.gallery(ctx, gifWhere, chat, anchor, dir, limit)
+}
+
+// Rounds reads cached video messages, excluding ordinary voice recordings.
+func (c *Cache) Rounds(ctx context.Context, chat int64, anchor, dir, limit int) ([]model.Message, error) {
+	return c.gallery(ctx, audioWhere+" AND "+audioKind+"=10", chat, anchor, dir, limit)
+}
+
+func (c *Cache) Audio(ctx context.Context, chat int64, music bool, anchor, dir, limit int) ([]model.Message, error) {
+	where := audioWhere + " AND " + audioKind + " IN (4,10)"
+	if music {
+		where = audioWhere + " AND " + audioKind + "=8"
+	}
+	return c.gallery(ctx, where, chat, anchor, dir, limit)
 }
 
 // gallery reads a page of the messages where selects next to anchor.

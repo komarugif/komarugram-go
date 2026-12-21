@@ -178,7 +178,9 @@ func TestPollMenu(t *testing.T) {
 
 // TestRenderPolls saves polls and checklists in their states, to look at:
 // POLL_PNG=/tmp/polls.png.
-func TestRenderPolls(t *testing.T) {
+func TestRenderPolls(t *testing.T) { rendering(t, pollsRender) }
+
+func pollsRender(t *testing.T) {
 	path := os.Getenv("POLL_PNG")
 	if path == "" {
 		t.Skip("set POLL_PNG to a file")

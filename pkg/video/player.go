@@ -12,6 +12,8 @@ import (
 	"image"
 	"io"
 	"komarugram/pkg/program"
+	"komarugram/pkg/resample"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +38,18 @@ type Info struct {
 // String describes the decoded stream, e.g. "404x720 · 29.97 fps".
 func (i Info) String() string {
 	return fmt.Sprintf("%dx%d · %.2f fps", i.Width, i.Height, i.FPS)
+}
+
+// Fit is info with its pictures scaled down to fit box, or to cover it
+// (resample.Fit), never up: a player decodes no more pixels than its view
+// shows. The sizes stay even, for ffmpeg's scaler.
+func (i Info) Fit(box image.Point, cover bool) Info {
+	size := resample.Fit(i.Width, i.Height, box, cover)
+	if i.source == (image.Point{}) {
+		i.source = image.Pt(i.Width, i.Height)
+	}
+	i.Width, i.Height = max(2, size.X&^1), max(2, size.Y&^1)
+	return i
 }
 
 // Probe reads the dimensions and frame rate of the first video stream.
@@ -96,6 +110,9 @@ type Player struct {
 	path         string
 	ffmpeg       string
 	info         Info
+
+	// row are the videos of a row played as one (NewRowPlayer).
+	row []RowInput
 
 	mu    sync.Mutex
 	frame *image.RGBA
@@ -222,6 +239,75 @@ func (p *Player) decode() error {
 	start := p.start
 	p.start, p.base, p.decoded = 0, start, 0
 	p.mu.Unlock()
+	args, files, memory := p.args(start)
+	cmd := program.CommandContext(ctx, p.ffmpeg, args...)
+	cmd.ExtraFiles = files
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	limit, err := startLimited(cmd, memory)
+	if err != nil {
+		return fmt.Errorf("start ffmpeg: %w", err)
+	}
+	run := &ended{cmd: cmd, stderr: &stderr}
+	defer run.end()
+
+	frameSize := p.info.Width * p.info.Height * 4
+	for {
+		if stop := p.waitWhilePaused(); stop {
+			return nil
+		}
+
+		// Gio caches uploaded textures by image identity, so each frame is
+		// an image of its own, over pixels given back if there are any.
+		frame := p.newFrame(frameSize)
+		if _, err := io.ReadFull(stdout, frame.Pix[:frameSize]); err != nil {
+			if limit.exceeded.Load() {
+				return limit.explain(err)
+			}
+			if p.row != nil {
+				// A row loops for ever: its FFmpeg ended on an error, a
+				// file it could not read.
+				if msg := run.said(); msg != "" {
+					return fmt.Errorf("ffmpeg: %s", msg)
+				}
+				return fmt.Errorf("ffmpeg ended a row: %w", err)
+			}
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return nil // the stream ended: the caller starts it again
+			}
+			if msg := run.said(); msg != "" {
+				return fmt.Errorf("ffmpeg: %s", msg)
+			}
+			return err
+		}
+
+		p.mu.Lock()
+		stopped := p.stopped
+		if !stopped {
+			// A frame nobody took is nobody's: its pixels serve again.
+			if p.frame != nil && !p.taken {
+				p.recycleLocked(p.frame.Pix)
+			}
+			p.frame, p.taken = frame, false
+			p.decoded++
+		}
+		p.mu.Unlock()
+		if stopped {
+			return nil
+		}
+	}
+}
+
+// args are the arguments of the FFmpeg that decodes from start, the files
+// it is handed, and the memory it may take.
+func (p *Player) args(start time.Duration) ([]string, []*os.File, uint64) {
+	if p.row != nil {
+		return p.rowArgs()
+	}
 	source := p.info.source
 	if source == (image.Point{}) {
 		source = image.Pt(p.info.Width, p.info.Height)
@@ -246,60 +332,7 @@ func (p *Player) decode() error {
 		"-an",
 		"-vf", fmt.Sprintf("scale=%d:%d", p.info.Width, p.info.Height),
 	)
-	args = append(args, rawOutputArgs("rgba")...)
-	cmd := program.CommandContext(ctx, p.ffmpeg, args...)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	limit, err := startLimited(cmd, memory)
-	if err != nil {
-		return fmt.Errorf("start ffmpeg: %w", err)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
-
-	frameSize := p.info.Width * p.info.Height * 4
-	for {
-		if stop := p.waitWhilePaused(); stop {
-			return nil
-		}
-
-		// Gio caches uploaded textures by image identity, so each frame is
-		// an image of its own, over pixels given back if there are any.
-		frame := p.newFrame(frameSize)
-		if _, err := io.ReadFull(stdout, frame.Pix[:frameSize]); err != nil {
-			if limit.exceeded.Load() {
-				return limit.explain(err)
-			}
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				return nil // the stream ended: the caller starts it again
-			}
-			if msg := strings.TrimSpace(stderr.String()); msg != "" {
-				return fmt.Errorf("ffmpeg: %s", msg)
-			}
-			return err
-		}
-
-		p.mu.Lock()
-		stopped := p.stopped
-		if !stopped {
-			// A frame nobody took is nobody's: its pixels serve again.
-			if p.frame != nil && !p.taken {
-				p.recycleLocked(p.frame.Pix)
-			}
-			p.frame, p.taken = frame, false
-			p.decoded++
-		}
-		p.mu.Unlock()
-		if stopped {
-			return nil
-		}
-	}
+	return append(args, rawOutputArgs("rgba")...), nil, memory
 }
 
 // waitWhilePaused blocks until playback resumes, reporting whether the player

@@ -114,10 +114,8 @@ func DecodeClip(path string, maxHeight int, fps float64, maxFrames int, format F
 	if err != nil {
 		return nil, fmt.Errorf("start ffmpeg: %w", err)
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
+	run := &ended{cmd: cmd, stderr: &stderr}
+	defer run.end()
 
 	frameSize := format.bytesPerFrame(size)
 	clip := &Clip{
@@ -143,7 +141,7 @@ func DecodeClip(path string, maxHeight int, fps float64, maxFrames int, format F
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				break
 			}
-			if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			if msg := run.said(); msg != "" {
 				return nil, fmt.Errorf("ffmpeg: %s", msg)
 			}
 			return nil, err

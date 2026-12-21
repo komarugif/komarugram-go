@@ -135,6 +135,9 @@ func (r *Runtime) Check(ctx context.Context, module Module, started time.Time) e
 type Budget struct {
 	mu          sync.Mutex
 	limit, used uint64
+	// grew is how large the memory freed last grew, of the memories of
+	// each module, which are told apart by the most they may hold.
+	grew map[uint64]uint64
 }
 
 // NewBudget returns a budget of the given size in bytes.

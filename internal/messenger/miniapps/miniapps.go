@@ -29,7 +29,7 @@ import (
 const (
 	// version and platform are what Mini Apps are told, unless Telegram's
 	// link says otherwise. Apps know Telegram's own platform names.
-	version  = "7.0"
+	version  = "8.0"
 	platform = "tdesktop"
 	// poll is how often the events of a running app are looked at, and
 	// prolongEvery how often Telegram is told an inline app is still open
@@ -66,6 +66,9 @@ type App interface {
 // Hooks are what the runner asks of the messenger's UI. They are called from
 // the runner's goroutines.
 type Hooks struct {
+	// Inline routes the two inline SDK requests to the account window.
+	Inline func(InlineRequest)
+
 	// Link asks to open a link the app wants opened.
 	Link func(url string)
 	// Failed tells that an app did not open or stopped, with why.
@@ -245,11 +248,17 @@ func (r *Runner) launch(l Launch) error {
 		return err
 	}
 	base, params := LaunchParams(view.URL, l.Request.Theme)
+	if view.BotInline && !strings.Contains(params.Extra, "tgWebAppBotInline=") {
+		params.Extra = strings.TrimPrefix(params.Extra+"&tgWebAppBotInline=1", "&")
+	}
 	profile := miniapp.Profile{Storage: r.storage(), Root: r.root, Account: l.Account}
 	if l.Request.Bot != 0 {
 		profile.App = itoa(l.Request.Bot)
 	} else {
 		profile.App = l.Request.BotUsername
+	}
+	if view.Bot != 0 {
+		l.Request.Bot = view.Bot
 	}
 	app, err := r.open(r.ctx, base, params, profile)
 	if err != nil {

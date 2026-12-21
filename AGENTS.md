@@ -23,6 +23,7 @@ Russian; code, comments and docs are in English.
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; "Testing the app live") |
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
+| `cmd/language-names` | Writes the names of the languages Telegram translates into, in every language CLDR names them in, packed with zstd (`internal/messenger/langnames/names.zst`), from `golang.org/x/text`'s tables, which the client does not link |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
@@ -43,6 +44,7 @@ Russian; code, comments and docs are in English.
 
 - Where we stand: `docs/ARE_WE_TDESKTOP_YET.md` — an honest, section-by-section inventory of what the client covers against the current Telegram Desktop, and where it does not. Porting rules now live in `docs/TECH_DEBT.md`; so do the open tails.
 - The wallet (should it ever come in): `docs/GRAM_WALLET.md` — what Telegram's Money/Gram wallet is, how `wallet-engine` and the `wallet.*`/`toncenter.*` TL layer work, and what porting it here would take.
+- Inline bots (`@bot query`): `docs/INLINE_BOTS.md` — the protocol, how Telegram Desktop, Android, iOS and WebK differ, what the client has, and the plan in stages.
 - UI work: `docs/UI_COMPONENTS.md`. Reuse `surface`, `tabRow`, `folderChip`,
   `modal`… instead of new widgets; check the result by looking at it.
 - Telegram behavior (errors, limits, flows): how Telegram Desktop and the
@@ -87,10 +89,10 @@ it does not require cgo, whereas the other builds do—though they are not manda
 Render tests save PNGs when their variable is set, and are skipped
 otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `COMPOSER_VIEW`), `COMPOSER_MOTION_PNG`, `SETTINGS_PNG` (with
-`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
+`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
 `STICKER_SET_PNG_DIR`, `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with
 `VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`, `VIEWER_HOVER`, `VIEWER_SPEED`), `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`,
-`SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
+`SERVICE_PNG`, `INLINE_PNG_DIR` (inline bot results), `GIFT_PNG_DIR` (gifts, locations and contacts in the history), `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
 `SAVED_EMPTY_PNG`, `SHARED_PNG`, `REGISTRATION_OFFER_PNG`, `STORAGE_PNG_DIR`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`,
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
 `FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
@@ -111,8 +113,16 @@ settings' About section takes the mascot's scenes, a folder or a URL with
 `go run ./cmd/render-all [dir]` renders all of them, every
 variant, into one directory (about a minute; `komarugram-renders` in the
 system's temporary directory by default; `-only composer` for some of
-them). Nothing compares them with references: the project is in active
-development, and the renders are for looking at.
+them). Two runs draw the same pixels, so `-compare DIR` lists the renders
+that differ from an earlier run's in `DIR`, each with the box of what
+changed: the renders of a change against those of the commit before it
+show what the change reached. Nothing keeps references: the project is in
+active development, and a difference is for looking at, not a failure.
+A render test draws inside `rendering` (`render_clock_test.go`): a clock
+of the test's own from 2000-01-01 UTC, no programs of the system, no
+D-Bus. What a new one draws must not hang on the world outside the
+clock, or on chance: see `docs/UI_COMPONENTS.md`, "Renders that
+compare".
 
 When a change reaches much of the UI at once (a shared component such as
 `surface`, `modal`, `toast` or `pill`, the theme, typography, spacing,
@@ -121,8 +131,10 @@ places it touches, and remind the maintainer to look them over too.
 
 `pkg/h264`'s test needs `KOMARUGRAM_AVCDEC` set to the absolute path of an
 `avcdec.wasm` ([libavcodec-wasm](https://github.com/komarugif/libavcodec-wasm)),
-and `pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
-`aacdec.wasm` ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)): these
+`pkg/aac`'s and the M4A voice message's `KOMARUGRAM_AACDEC`, of an
+`aacdec.wasm` ([fdk-aac-wasm](https://github.com/komarugif/fdk-aac-wasm)), and
+`pkg/langid`'s `KOMARUGRAM_LANGID`, of a `langid.wasm`
+([fasttext-wasm](https://github.com/komarugif/fasttext-wasm)): these
 modules are not in this repository, and the client fetches them
 (`internal/messenger/wasmmodule`; the client also takes them as `.wasm.zst`,
 the tests as they are).

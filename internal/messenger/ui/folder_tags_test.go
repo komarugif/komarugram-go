@@ -11,7 +11,9 @@ import (
 	"komarugram/internal/messenger/preferences"
 )
 
-func TestFolderTags(t *testing.T) {
+func TestFolderTags(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", folderTags) }
+
+func folderTags(t *testing.T) {
 	h := newFolderMenuFixture(t, "list", image.Pt(1100, 760))
 	a := h.app
 	s := a.store.(*mockstore.Store)

@@ -4,13 +4,18 @@
 // internal/messenger/ui draw, every variant, into one directory, to look
 // them over after a change that touches much of the UI:
 //
-//	go run ./cmd/render-all [-only regexp] [directory]
+//	go run ./cmd/render-all [-only regexp] [-compare directory] [-timeout d] [directory]
 //
 // The directory defaults to komarugram-renders in the system's temporary
-// directory, outside the tree, and its PNGs are removed first. The tests
-// compile once; a test that fails, or that is skipped or not found, is
-// reported and the others still run. Nothing is compared: the PNGs are for
-// looking at.
+// directory, outside the tree, and its PNGs, those of its directories too,
+// are removed first. The tests compile once; a test that fails, or that
+// is skipped or not found, is reported and the others still run.
+//
+// The tests draw on a clock of their own, the same in every run, so that
+// two runs of the same code draw the same pixels. -compare names the
+// directory of an earlier run, of the code before a change, and the renders
+// that differ from its are listed with the box of what changed: those are
+// the ones to look at.
 package main
 
 import (
@@ -23,6 +28,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // render is one run of a render test: its name in the report, the test,
@@ -43,7 +49,7 @@ func renders() []render {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"outgoing-delivery", "TestRenderOutgoingDelivery", []string{"OUTBOX_PNG={out}/outgoing-delivery.png"}})
-	for _, section := range []string{"main", "appearance", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power"} {
+	for _, section := range []string{"main", "appearance", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power", "graphics", "graphics-discrete", "graphics-auto"} {
 		all = append(all, render{"settings-" + section, "TestRenderSettingsAccounts", []string{"SETTINGS_SECTION=" + section, "SETTINGS_PNG={out}/settings-" + section + ".png"}})
 	}
 	return append(all,
@@ -56,6 +62,9 @@ func renders() []render {
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
 		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
+		render{"news-settings", "TestRenderNewsSettings", []string{"NEWS_SETTINGS_PNG_DIR={out}"}},
+		render{"news-translate", "TestRenderNewsTranslate", []string{"NEWS_TRANSLATE_PNG={out}/news-translate.png"}},
+		render{"translation", "TestRenderTranslation", []string{"TRANSLATE_PNG_DIR={out}"}},
 		render{"downloads", "TestRenderDownloads", []string{"DOWNLOADS_PNG={out}/downloads.png"}},
 		render{"wallet", "TestRenderWallet", []string{"WALLET_PNG={out}/wallet.png"}},
 		render{"wallet-receive", "TestRenderWallet", []string{"WALLET_SECTION=receive", "WALLET_PNG={out}/wallet.png"}},
@@ -116,6 +125,9 @@ func renders() []render {
 		render{"chat-previews", "TestRenderChatPreviews", []string{"CHAT_PREVIEW_PNG={out}/chat-previews.png"}},
 		render{"unwrapped", "TestRenderUnwrapped", []string{"UNWRAPPED_PNG={out}/unwrapped.png"}},
 		render{"service", "TestRenderService", []string{"SERVICE_PNG={out}/service.png"}},
+		render{"inline", "TestRenderInline", []string{"INLINE_PNG_DIR={out}/inline"}},
+		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
+		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
@@ -140,6 +152,7 @@ func renders() []render {
 		render{"profile-links-inactive", "TestLinksEditFirstInactiveCollectible", []string{"PROFILE_PNG_DIR={out}"}},
 		render{"saved-empty", "TestRenderEmptySavedMessages", []string{"SAVED_EMPTY_PNG={out}/saved-empty.png"}},
 		render{"shared", "TestRenderSharedMediaAndThemes", []string{"SHARED_PNG={out}/shared"}},
+		render{"own-gifts", "TestRenderOwnGifts", []string{"SHARED_PNG={out}/shared"}},
 		render{"registration-offer", "TestRenderRegistrationOffer", []string{"REGISTRATION_OFFER_PNG={out}/registration-offer"}},
 		render{"storage-offer", "TestRenderStorageOffer", []string{"STORAGE_PNG_DIR={out}"}},
 		render{"toasts", "TestRenderToasts", []string{"TOAST_PNG_DIR={out}"}},
@@ -156,18 +169,20 @@ func renders() []render {
 
 func main() {
 	only := flag.String("only", "", "render only the runs whose name matches this regular expression, as composer or settings-")
+	compare := flag.String("compare", "", "list the renders that differ from those of an earlier run in this directory")
+	timeout := flag.Duration("timeout", 5*time.Minute, "fail a render test that runs longer, with the stacks of its goroutines")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "usage: go run ./cmd/render-all [-only regexp] [directory]")
+		fmt.Fprintln(flag.CommandLine.Output(), "usage: go run ./cmd/render-all [-only regexp] [-compare directory] [-timeout d] [directory]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if err := run(*only, flag.Arg(0)); err != nil {
+	if err := run(*only, *compare, *timeout, flag.Arg(0)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(only, out string) error {
+func run(only, compare string, timeout time.Duration, out string) error {
 	match, err := regexp.Compile(only)
 	if err != nil {
 		return err
@@ -178,10 +193,21 @@ func run(only, out string) error {
 	if out, err = filepath.Abs(out); err != nil {
 		return err
 	}
+	if compare != "" {
+		if compare, err = filepath.Abs(compare); err != nil {
+			return err
+		}
+		if compare == out {
+			return fmt.Errorf("-compare names the directory renders go to, whose PNGs are removed first")
+		}
+		if _, err := os.Stat(compare); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	old, _ := filepath.Glob(filepath.Join(out, "*.png"))
+	old, _ := listPNGs(out)
 	for _, f := range old {
 		os.Remove(f)
 	}
@@ -212,7 +238,8 @@ func run(only, out string) error {
 		}
 		fmt.Printf("%-28s", r.name)
 		// From the package's directory, as go test runs it.
-		cmd := exec.Command(bin, "-test.run", "^"+r.test+"$", "-test.count=1", "-test.v")
+		// A test that hangs fails with the stacks of its goroutines.
+		cmd := exec.Command(bin, "-test.run", "^"+r.test+"$", "-test.count=1", "-test.v", "-test.timeout="+timeout.String())
 		cmd.Dir = filepath.Join(root, "internal", "messenger", "ui")
 		cmd.Env = os.Environ()
 		for _, v := range r.env {
@@ -232,8 +259,28 @@ func run(only, out string) error {
 			fmt.Println("    " + line)
 		}
 	}
-	pngs, _ := filepath.Glob(filepath.Join(out, "*.png"))
+	pngs, _ := listPNGs(out)
 	fmt.Printf("%d PNGs in %s\n", len(pngs), out)
+	if compare != "" {
+		diffs, err := compareRenders(out, compare)
+		if err != nil {
+			return err
+		}
+		if only != "" {
+			// The renders not run now are not in out.
+			kept := diffs[:0]
+			for _, d := range diffs {
+				if d.note != "gone" {
+					kept = append(kept, d)
+				}
+			}
+			diffs = kept
+		}
+		for _, d := range diffs {
+			fmt.Println(d)
+		}
+		fmt.Printf("%d differ from %s\n", len(diffs), compare)
+	}
 	if failed > 0 {
 		return fmt.Errorf("%d failed", failed)
 	}

@@ -25,6 +25,7 @@ import (
 	"gio-mw/widget/overlay"
 
 	"gioui.org/app"
+	"gioui.org/gpu"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -78,6 +79,12 @@ type App struct {
 	// softwareChecked is set once the window was found drawn by a software
 	// rasterizer, and animations were turned off if their mode was not set.
 	softwareChecked bool
+	// gpuInfo is what the windows were last seen drawn with, for the
+	// Vulkan device the automatic choice drew with to be remembered.
+	gpuInfo gpu.DeviceInfo
+	// vulkanFailed is whether Gio was last seen to tell that Vulkan could
+	// not draw a window (app.Graphics.VulkanFailed).
+	vulkanFailed bool
 	// ownUsers are the users of the accounts signed in here, which Local
 	// Premium marks.
 	ownUsers atomic.Pointer[map[int64]string]
@@ -187,7 +194,8 @@ type App struct {
 	drop fileDrop
 	// mini runs the Mini Apps of bots; nil when the store cannot ask for
 	// them.
-	mini *webApps
+	mini   *webApps
+	inline inlineActions
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -518,6 +526,15 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.setKeep = func(k preferences.Keep) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Keep = k })
 	}
+	a.settings.translation = &translationSettings{
+		get: func() preferences.Translation { return a.preferences.Global().Translation },
+		set: a.preferences.SetTranslation,
+		premium: func() bool {
+			ps, ok := a.store.(model.PremiumSource)
+			return ok && ps.Premium().Active
+		},
+		toast: &a.settings.toast,
+	}
 	a.settings.notifyView.get = func() preferences.Notify { return a.preferences.Global().Notify }
 	a.settings.notifyView.set = func(n preferences.Notify) {
 		if err := services.Preferences.SetNotify(n); err != nil {
@@ -651,6 +668,17 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.setPauseInactive = func(on bool) {
 		if err := services.Preferences.SetPauseInactive(on); err != nil {
 			log.Printf("save settings: %v", err)
+		}
+	}
+	a.settings.graphics.get = func() preferences.Graphics { return a.preferences.Global().Graphics }
+	a.settings.graphics.set = func(g preferences.Graphics) {
+		before := a.preferences.Global().Graphics
+		if err := services.Preferences.SetGraphics(g); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+		ApplyGraphics(g)
+		if graphicsChanged(before, g) {
+			app.ResetGPUs()
 		}
 	}
 	a.settings.windowBlur = func() bool { return a.preferences.Global().WindowBlur }
@@ -949,6 +977,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
 	p.walletPrivate = a.private
+	p.prefs, p.account = a.preferences, a.accountID
 	if a.attachments == nil {
 		a.attachments = newAttachmentFiles()
 	}
@@ -1031,12 +1060,25 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenGIF(p.chat, m, p.viewerItems())
 	}
+	p.previewInline = a.viewer.openInline
+	p.openRounds = func(m model.Message) {
+		var known []model.Message
+		if p.chat == m.Key.ChatID {
+			known = p.messages
+		}
+		a.viewer.OpenRounds(m, known)
+	}
 	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
 		a.openBoxFiles(p, media, chat, current, items, closed)
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
 	p.openWebApp = a.launchWebApp
+	p.startInline = a.startInline
+	p.switchInline = a.switchInline
+	p.openViaBot = a.openViaBot
+	p.inlineOrigin = a.inlineOrigin
+	p.openInlineAudio = a.openInlineAudio
 	p.openNewsSite = a.openNewsSite
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
@@ -1348,6 +1390,10 @@ func (a *App) Update(gtx layout.Context) {
 	if a.compacting() {
 		return
 	}
+	if d := a.inline.dialog; d != nil {
+		d.picker.modal.Update(gtx, d.picker.busy)
+		gtx = gtx.Disabled()
+	}
 	a.sessionEnded.Update(gtx, a.store)
 	a.connectionFailed.Update(gtx, a.store)
 	a.settings.emojiView.drain()
@@ -1453,6 +1499,7 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	a.news.interests.poll(a)
+	a.news.pollSettings(a)
 	if a.section.kind == sectionNews {
 		if a.newsAvailable() {
 			a.news.update(gtx, a)
@@ -1739,6 +1786,16 @@ func (a *App) Layout(gtx layout.Context) {
 
 // layoutWindow paints the main window using the transparency granted by the backend.
 func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
+	if info := app.GPUInfo(); info != a.gpuInfo {
+		a.gpuInfo = info
+		rememberVulkan(a.preferences, info, app.VulkanDriver(), app.VulkanDevices, app.ResetGPUs)
+	}
+	// A window that tried Vulkan again, chosen in the settings, may fail
+	// with the GPU drawing with OpenGL as before.
+	if failed := app.CurrentGraphics().VulkanFailed; failed != a.vulkanFailed {
+		a.vulkanFailed = failed
+		rememberVulkanFailed(a.preferences, failed)
+	}
 	if !a.softwareChecked && app.SoftwareRendered() {
 		a.softwareChecked = true
 		// The rasterizer takes much of the CPU the decoders of stickers and
@@ -1748,6 +1805,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			log.Printf("save settings: %v", err)
 		}
 		if err := a.preferences.DefaultVideoExternal(); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+		// Its graphics card, if it shows one, decodes no video: the GIFs
+		// are not tried on it.
+		if err := a.preferences.DefaultGIFsSoftware(); err != nil {
 			log.Printf("save settings: %v", err)
 		}
 	}
@@ -1786,6 +1848,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	withEffects(gtx, &a.effects, paused)
 	configureMedia := func(m *chatmedia.Manager) {
 		m.ConfigureDecoders(decoderPrefs.StickerPlayer == "wasm", decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
+		m.SetHardware(hardwareVideoFor(decoderPrefs.Graphics))
 		m.SetPaused(paused)
 	}
 	if a.info != nil {
@@ -1868,6 +1931,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.updateMiniApps(gtx, a.comments, a.catalog())
 	} else {
 		a.updateMiniApps(gtx, a.history, a.catalog())
+	}
+	a.updateInlineActions()
+	inlineGtx := gtx
+	if a.inline.dialog != nil {
+		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
 	// Leaving can remove the selected dialog before its history is laid out.
@@ -2112,6 +2180,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
+	a.settings.translation.layoutDialog(overlayGtx, a.catalog())
 	a.frozen.Layout(overlayGtx, a.catalog())
 	a.sessionEnded.Layout(overlayGtx, a.catalog())
 	a.connectionFailed.Layout(overlayGtx, a.catalog())
@@ -2123,6 +2192,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	if a.storageOffer != nil {
 		a.storageOffer.Layout(overlayGtx, a.catalog())
+	}
+	if d := a.inline.dialog; d != nil {
+		d.layout(inlineGtx, a, a.catalog())
 	}
 	a.toast.bd = nil
 	if overlays.toasts {

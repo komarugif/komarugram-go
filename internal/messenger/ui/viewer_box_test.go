@@ -111,6 +111,7 @@ func TestBoxViewerIsIsolated(t *testing.T) {
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 	l := localization.For("en")
 	frame := func() {
+		settleBubble()
 		gtx.Ops.Reset()
 		images.BeginFrame()
 		v.Layout(gtx, l, false)
@@ -200,6 +201,7 @@ type boxHarness struct {
 }
 
 func (h *boxHarness) frame() {
+	settleBubble()
 	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(image.Pt(500, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	l := localization.For("en")

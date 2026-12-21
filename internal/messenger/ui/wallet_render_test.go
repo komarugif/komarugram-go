@@ -37,7 +37,9 @@ import (
 // in All Chats and Money with the More menu and the compact drawer, and dark the home screen of a dark theme. The
 // names beside the path (WALLET_PNG=wallet.png) save those too:
 // /tmp/wallet-<section>.png.
-func TestRenderWallet(t *testing.T) {
+func TestRenderWallet(t *testing.T) { rendering(t, walletRender) }
+
+func walletRender(t *testing.T) {
 	path := os.Getenv("WALLET_PNG")
 	if path == "" {
 		t.Skip("set WALLET_PNG to a file name")

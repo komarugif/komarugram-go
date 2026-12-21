@@ -260,7 +260,7 @@ func TestGIFSearchWebResultsAndSavedOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Items) != 1 || p.Items[0].QueryID != 42 || p.Items[0].Media.Media.Width != 320 || p.Next != "more" {
+	if len(p.Items) != 1 || p.Items[0].Inline == nil || p.Items[0].Inline.QueryID != 42 || !p.Items[0].Inline.HideVia || p.Items[0].Media.Media.Width != 320 || p.Next != "more" {
 		t.Fatalf("lost web GIF %+v", p)
 	}
 }

@@ -87,10 +87,14 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			out.SenderID = peerID(m.FromID)
 			out.SenderName = names[out.SenderID]
 		}
+		if viaID, ok := m.GetViaBotID(); ok && viaID != 0 {
+			out.ViaBotID = peerID(&tg.PeerUser{UserID: viaID})
+		}
 		switch r := m.ReplyTo.(type) {
 		case *tg.MessageReplyHeader:
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
 			out.ReplyQuote = r.QuoteText
+			out.ReplyQuoted = r.Quote && r.QuoteText != ""
 			out.ForumTopic = r.ForumTopic
 			if top, ok := r.GetReplyToTopID(); ok {
 				out.ReplyToTopID = model.MessageID(top)
@@ -175,6 +179,23 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 			}
 		case *tg.MessageMediaStory:
 			loc = storyInMessage(&out, media, names)
+		case *tg.MessageMediaGeo:
+			out.Place = geoPlace(media.Geo)
+		case *tg.MessageMediaGeoLive:
+			if out.Place = geoPlace(media.Geo); out.Place != nil {
+				out.Place.Live = time.Duration(media.Period) * time.Second
+			}
+		case *tg.MessageMediaVenue:
+			if out.Place = geoPlace(media.Geo); out.Place != nil {
+				out.Place.Title, out.Place.Address = media.Title, media.Address
+			}
+		case *tg.MessageMediaContact:
+			if media.PhoneNumber != "" || media.FirstName != "" || media.LastName != "" {
+				out.Contact = &model.Contact{FirstName: media.FirstName, LastName: media.LastName, Phone: media.PhoneNumber}
+				if media.UserID != 0 {
+					out.Contact.UserID = peerID(&tg.PeerUser{UserID: media.UserID})
+				}
+			}
 		}
 		switch markup := m.ReplyMarkup.(type) {
 		case *tg.ReplyInlineMarkup:
@@ -200,11 +221,22 @@ func convertMessage(account string, m tg.MessageClass, names map[int64]string) (
 		if r, ok := m.ReplyTo.(*tg.MessageReplyHeader); ok {
 			out.ReplyToMessageID = model.MessageID(r.ReplyToMsgID)
 			out.ReplyQuote = r.QuoteText
+			out.ReplyQuoted = r.Quote && r.QuoteText != ""
 		}
 		if reactions, ok := m.GetReactions(); ok {
 			out.Reactions = convertReactions(reactions)
 		}
 		out.Service = serviceAction(m.Action, names)
+		// A gift: what the history draws of it, its picture animated.
+		if g, doc, pattern := actionGift(m.Action, names); g != nil {
+			out.Gift = g.Gift
+			if d, ok := doc.(*tg.Document); ok {
+				_, g.Sticker, loc = documentMedia(d)
+			}
+			if d, ok := pattern.(*tg.Document); ok {
+				_, g.Pattern, _ = documentMedia(d)
+			}
+		}
 	}
 	b, _ := json.Marshal(out)
 	h := fnv.New64a()
@@ -533,6 +565,9 @@ func inlineButton(text string, t tg.InlineButtonTypeClass) model.MessageButton {
 		}
 	case *tg.InlineButtonTypeCopy:
 		btn.Kind, btn.Copy = "copy", t.CopyText
+	case *tg.InlineButtonTypeSwitchInline:
+		btn.Kind = "switch_inline"
+		btn.Switch = &model.InlineQueryButton{SamePeer: t.SamePeer, Query: t.Query, Peers: inlinePeers(t.PeerTypes)}
 	case *tg.InlineButtonTypeWebView:
 		btn.Kind, btn.URL = "webview", t.URL
 	}

@@ -15,11 +15,13 @@ import (
 
 	"gioui.org/gesture"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+	"gioui.org/widget"
 	"golang.org/x/exp/shiny/materialdesign/icons"
 
 	"komarugram/internal/crash"
@@ -194,6 +196,10 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if r.forward.Clicked(gtx) && p.forwardOpens(m) {
 		p.openSender(forwardSender(m))
 	}
+	if r.via != nil && r.via.Clicked(gtx) && p.openViaBot != nil && p.selectionCount() == 0 {
+		p.openViaBot(gtx, m.ViaBotID, m.ViaBot)
+	}
+	p.updatePlace(gtx, r, m)
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {
 		p.jumpPending = m.ReplyToMessageID
 		p.invalidate()
@@ -253,7 +259,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				}
 				if m.ServicePill() {
 					dims := layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return p.servicePill(gtx, r, m, l)
+						return p.servicePill(gtx, r, m, l, animate)
 					})
 					r.bodySize = dims.Size
 					return dims
@@ -496,6 +502,9 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 			return p.forwardLine(gtx, r, *msg, l)
 		}), bubbleGap(4))
 	}
+	if msg.ViaBot != "" {
+		parts = append(parts, bubbleWidget(p.viaLine(r, msg.ViaBot, l)), bubbleGap(4))
+	}
 	// In a thread, as the comments to a post, what replies to its root
 	// quotes nothing, as in Telegram Desktop: all of it does.
 	if msg.ReplyToMessageID != 0 && msg.ReplyToMessageID != p.threadRoot || msg.ReplyToStory != nil {
@@ -511,6 +520,11 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	}
 	if msg.Todo != nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.todoLayout(gtx, msg, l) }))
+	}
+	if msg.Place != nil {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.placeLayout(gtx, r, msg, l) }))
+	} else if msg.Contact != nil {
+		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions { return p.contactLayout(gtx, r, msg, l) }))
 	}
 	if r.article != nil {
 		parts = append(parts, bubblePart{kind: partArticle, widget: func(gtx layout.Context) layout.Dimensions { return p.articleLayout(gtx, r, *msg, l, animate) }})
@@ -538,7 +552,7 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 		parts = append(parts, bubblePart{kind: partText, widget: func(gtx layout.Context) layout.Dimensions { return p.richText(gtx, r, l, animate) }})
 		// The time may go on its last line; not while a bot streams it.
 		r.textLast = !msg.Streaming
-	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil {
+	} else if msg.Media == nil && msg.Poll == nil && msg.Todo == nil && msg.Place == nil && msg.Contact == nil {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
 			if msg.Kind == model.MessageService {
 				return label(gtx, p.serviceText(*msg, l), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
@@ -1119,29 +1133,53 @@ func (p *chatPage) measureReactions(gtx layout.Context, r *messageRow, m model.M
 			}
 		}
 		background, content := reactionChipColors(sc, reaction.Chosen, m.Outgoing)
-		macro := op.Record(gtx.Ops)
+		count := shortCount(reaction.Count)
 		cgtx := gtx
 		cgtx.Constraints = layout.Constraints{Max: image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))}
-		dims := layout.Inset{Top: 4, Bottom: 4, Left: 8, Right: 10}.Layout(cgtx, func(gtx layout.Context) layout.Dimensions {
-			// An emoji of the fonts sits on the count's baseline, which puts
-			// its middle at the digits', as in Telegram Desktop; a picture
-			// is centered on them.
-			align := layout.Baseline
-			if reaction.DocumentID != 0 {
-				align = layout.Middle
-			}
-			return layout.Flex{Alignment: align}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return p.reactionIcon(gtx, reaction, animate)
-				}),
-				layout.Rigid(layout.Spacer{Width: 5}.Layout),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, shortCount(reaction.Count), token.TypestyleLabelLargeEmphasized, content, 1)
-				}),
-			)
+		// The chip is as high as its count's line, whatever font draws the
+		// emoji: one that the text's fonts lack comes from a font of other
+		// metrics (Noto Sans Symbols 2 on Haiku, which has no emoji font),
+		// whose taller line made its chips taller than the rest, their rows
+		// uneven, and the row's height other than what its profile tells.
+		measure := op.Record(gtx.Ops)
+		line := label(cgtx, count, token.TypestyleLabelLargeEmphasized, content, 1)
+		measure.Stop()
+		top, side, end := gtx.Dp(4), gtx.Dp(8), gtx.Dp(10)
+		height := line.Size.Y + 2*top
+		inner := op.Record(gtx.Ops)
+		// An emoji of the fonts sits on the count's baseline, which puts
+		// its middle at the digits', as in Telegram Desktop; a picture
+		// is centered on them.
+		align := layout.Baseline
+		if reaction.DocumentID != 0 {
+			align = layout.Middle
+		}
+		fgtx := cgtx
+		fgtx.Constraints.Max.X = max(0, cgtx.Constraints.Max.X-side-end)
+		dims := layout.Flex{Alignment: align}.Layout(fgtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return p.reactionIcon(gtx, reaction, animate)
+			}),
+			layout.Rigid(layout.Spacer{Width: 5}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, count, token.TypestyleLabelLargeEmphasized, content, 1)
+			}),
+		)
+		call := inner.Stop()
+		// The count's baseline where it is in a chip of the count alone; a
+		// picture's row centered.
+		y := top + line.Size.Y - line.Baseline - (dims.Size.Y - dims.Baseline)
+		if align == layout.Middle {
+			y = (height - dims.Size.Y) / 2
+		}
+		macro := op.Record(gtx.Ops)
+		offset(gtx, image.Pt(side, y), func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return dims
 		})
-		name := strings.TrimSpace(reaction.Emoji + " " + shortCount(reaction.Count))
-		chips = append(chips, reactionChip{call: macro.Stop(), size: dims.Size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
+		size := image.Pt(side+dims.Size.X+end, height)
+		name := strings.TrimSpace(reaction.Emoji + " " + count)
+		chips = append(chips, reactionChip{call: macro.Stop(), size: size, background: background, content: content, still: !canReact || reaction.Paid, label: name, chosen: reaction.Chosen})
 	}
 	r.chips = chips
 	return chips
@@ -1407,10 +1445,12 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 	return label(gtx, emoji, token.TypestyleBodyLarge, scheme(gtx).Surface.OnColor, 1)
 }
 
-// replyQuote draws the message a message replies to, as a quote with a bar
-// in its sender's color; a click shows it. Its text takes one line, cut
-// where it ends, as in Telegram Desktop; two, where one would make the
-// bubble much wider than the rest of what it holds, within wide.
+// replyQuote draws the message a message replies to, as a quote in its
+// sender's color with their pattern; a click shows it. As Telegram
+// Desktop's Reply: a reply's text takes one line, cut where it ends, and
+// widens the bubble by maxSignatureSize at most; a part of the message
+// quoted (ReplyQuoted) takes its lines, up to replyQuoteLines, with a
+// quote mark.
 func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message, l localization.Catalog, within int, channelTitle string) layout.Dimensions {
 	if m.ReplyToStory != nil && m.ReplyToMessageID == 0 {
 		return p.storyQuote(gtx, r, *m.ReplyToStory, l)
@@ -1424,10 +1464,11 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	case known && state == model.LookupGone:
 		text = l.T("service.deleted_message")
 	}
-	color := scheme(gtx).Primary.Color
+	look := quoteLook{accent: scheme(gtx).Primary.Color}
 	if state == model.LookupFound {
-		if replied.SenderName != "" {
-			name = replied.SenderName
+		sender, senderName := p.quotedSender(replied)
+		if senderName != "" {
+			name = senderName
 		} else if replied.Post && channelTitle != "" {
 			// A channel post, as the post at the top of its comments.
 			name = channelTitle
@@ -1435,9 +1476,16 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 			name = l.T("history.you")
 		}
 		if !replied.Outgoing {
-			color = senderColor(gtx, replied.SenderID)
+			look = p.peerLook(gtx, sender)
+		}
+		if m.Outgoing {
+			look = look.inOutgoing(gtx)
 		}
 		runs = quoteRuns(replied, l)
+	}
+	quoted := m.ReplyQuoted && !r.news
+	if quoted {
+		runs = []model.TextRun{{Text: m.ReplyQuote}}
 	}
 	if r.news {
 		if quote := strings.Join(strings.Fields(m.ReplyQuote), " "); quote != "" {
@@ -1449,23 +1497,28 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	}
 
 	inset := layout.Inset{Top: 5, Bottom: 5, Left: 11, Right: 10}
+	if quoted {
+		// Room for the quote mark, as Telegram Desktop's blockquote.
+		inset.Right = 20
+	}
 	least := gtx.Dp(120)
 	lines := 1
 	if r.news {
 		lines = 2
+	} else if quoted {
+		lines = replyQuoteLines
 	} else if len(runs) > 0 {
 		var w int
 		var named, line, lineHeight int
-		if lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within); lines > 1 {
-			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, w)
-		}
+		lines, w, named, line, lineHeight = p.replyLines(gtx, name, runs, inset, least, within)
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, w)
 		if r.capture.on {
 			// As wide as they are, which a narrower bubble cuts.
 			_ = named
 			natural := gtx
 			natural.Constraints = layout.Constraints{Max: image.Pt(1<<20, gtx.Constraints.Max.Y)}
 			macro := op.Record(gtx.Ops)
-			named = label(natural, name, token.TypestyleLabelLargeEmphasized, color, 1).Size.X
+			named = label(natural, name, token.TypestyleLabelLargeEmphasized, look.accent, 1).Size.X
 			line = p.quoteLines(natural, runs, scheme(gtx).Surface.OnColor, 1).Size.X
 			macro.Stop()
 			r.capture.reply = replyProfile{named: named, line: line, lineHeight: lineHeight, lines: lines, pad: gtx.Dp(inset.Left + inset.Right), least: least}
@@ -1475,7 +1528,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 	dims := inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, name, token.TypestyleLabelLargeEmphasized, color, 1)
+				return label(gtx, name, token.TypestyleLabelLargeEmphasized, look.accent, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if runs != nil {
@@ -1495,19 +1548,41 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		r.capture.reply.size = size
 	}
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
-	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	return r.reply.Layout(gtx, size, quoteStyle(radius, look, name), func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
-		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))
+		p.drawQuote(gtx, size, look)
+		if quoted {
+			mark := gtx.Dp(14)
+			offset(gtx, image.Pt(size.X-mark-gtx.Dp(4), gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(image.Pt(mark, mark))
+				return iconQuote(gtx, look.accent)
+			})
+		}
 		call.Add(gtx.Ops)
 		return layout.Dimensions{Size: size}
 	})
 }
 
-// replyLines is how many lines the text of a quote takes, and how wide the
-// quote is then: two when one, as wide as it is, would make the bubble
-// wider than within by a good deal, and the two, about half as wide, save
-// it. The name stays on its line whole.
+// replyQuoteLines is how many lines a part quoted takes at most, Telegram
+// Desktop's kNonExpandedLinesLimit.
+const replyQuoteLines = 5
+
+// replyTextMost is how much a reply's text widens its bubble at most,
+// Telegram Desktop's maxSignatureSize; the name widens it whole.
+const replyTextMost = 144
+
+// quotedSender is who wrote replied, a message of the open chat, and their
+// name: its sender, or in a chat with one person that person, whom
+// Telegram does not name in the messages they send there.
+func (p *chatPage) quotedSender(replied model.Message) (int64, string) {
+	if replied.SenderID == 0 && !replied.Outgoing && (p.kind == model.KindUser || p.kind == model.KindBot) {
+		return replied.Key.ChatID, p.title
+	}
+	return replied.SenderID, replied.SenderName
+}
+
+// replyLines is how many lines the text of a reply takes, one, and how
+// wide its quote is (replyLineCount). The name stays on its line whole.
 //
 // named and line are how wide the name and one line of the text are,
 // lineHeight how high the line is.
@@ -1524,29 +1599,24 @@ func (p *chatPage) replyLines(gtx layout.Context, name string, runs []model.Text
 	return lines, width, named, line, lineHeight
 }
 
-// replyLineCount is replyLines' choice for a quote whose name is named wide
-// and text, on one line, line wide, pad its padding, least the narrowest
-// it is: one line, or two where they save a good deal of the width within
-// which one would go past.
+// replyLineCount is replyLines' choice for a reply whose name is named
+// wide and text, on one line, line wide, pad its padding, least the
+// narrowest it is: one line, as wide as it is where the rest of the bubble
+// is within wide; otherwise as wide as the rest, its name, or its text cut
+// at replyTextMost, as Telegram Desktop's Reply::updateName.
 func replyLineCount(m unit.Metric, named, line, pad, least, within int) (lines, width int) {
 	one := max(named, line) + pad
 	if one <= within {
 		return 1, one
 	}
-	// Half the line, and room for a word that does not fit at the end of
-	// the first.
-	two := max(within, named+pad, least, line/2+m.Dp(24)+pad)
-	// A line of small text is a fair price for an eighth of the width.
-	if two > one-max(m.Dp(48), one/8) {
-		return 1, one
-	}
-	return 2, two
+	return 1, min(one, max(within, named+pad, least, min(line, m.Dp(replyTextMost))+pad))
 }
 
 // storyQuote draws the story a message replies to, as Telegram Desktop's
 // reply to one: whose it is and the word; a click opens it.
 func (p *chatPage) storyQuote(gtx layout.Context, r *messageRow, story model.StoryRef, l localization.Catalog) layout.Dimensions {
-	color := senderColor(gtx, story.Peer)
+	look := p.peerLook(gtx, story.Peer)
+	color := look.accent
 	name := story.From
 	if name == "" {
 		name = l.T("history.story")
@@ -1565,10 +1635,9 @@ func (p *chatPage) storyQuote(gtx layout.Context, r *messageRow, story model.Sto
 	call := macro.Stop()
 	size := image.Pt(max(dims.Size.X, gtx.Dp(120)), dims.Size.Y)
 	radius := gtx.Dp(6)
-	style := surfaceStyle{radius: radius, background: color.SetOpacity(.12), content: color, button: name}
-	return r.reply.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+	return r.reply.Layout(gtx, size, quoteStyle(radius, look, name), func(gtx layout.Context) layout.Dimensions {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
-		fillRect(gtx, color, image.Pt(gtx.Dp(3), size.Y))
+		p.drawQuote(gtx, size, look)
 		call.Add(gtx.Ops)
 		return layout.Dimensions{Size: size}
 	})
@@ -1714,12 +1783,33 @@ func (p *chatPage) forwardLine(gtx layout.Context, r *messageRow, m model.Messag
 	})
 }
 
+func (p *chatPage) viaLine(r *messageRow, bot string, l localization.Catalog) layout.Widget {
+	text := l.Format("history.via_bot", map[string]string{"bot": bot})
+	line := func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, text, token.TypestyleLabelMedium, scheme(gtx).Primary.Color, 1)
+	}
+	if p.openViaBot == nil || p.selectionCount() > 0 || p.snapshotting || r.news {
+		return line
+	}
+	if r.via == nil {
+		r.via = new(widget.Clickable)
+	}
+	return func(gtx layout.Context) layout.Dimensions {
+		return r.via.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			semantic.Button.Add(gtx.Ops)
+			semantic.LabelOp(text).Add(gtx.Ops)
+			pointer.CursorPointer.Add(gtx.Ops)
+			return line(gtx)
+		})
+	}
+}
+
 // layoutSenderName draws the name of msg's sender over the message, in the
 // sender's color, with all the marks beside it a chat's name has in the
 // list: Telegram Desktop shows only the emoji status or the Premium star.
 func (p *chatPage) layoutSenderName(gtx layout.Context, msg *model.Message) layout.Dimensions {
 	name := func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, msg.SenderName, token.TypestyleLabelLargeEmphasized, senderColor(gtx, msg.SenderID), 1)
+		return label(gtx, msg.SenderName, token.TypestyleLabelLargeEmphasized, p.peerAccent(gtx, msg.SenderID), 1)
 	}
 	if p.senderBadges == nil {
 		return name(gtx)

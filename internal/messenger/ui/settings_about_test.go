@@ -55,7 +55,7 @@ func TestAboutOpensTheCommunity(t *testing.T) {
 	for _, found := range []bool{true, false} {
 		mock := mockstore.New(time.Now(), 0)
 		store := &communityStore{linkStore: &linkStore{Store: mock}, chat: model.Chat{ID: 4242, Title: "KomaruGram"}, found: found}
-		w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+		w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 		a := New(w, store, Services{})
 		a.section = section{kind: sectionSettings}
 		a.settings.section = settingsAbout

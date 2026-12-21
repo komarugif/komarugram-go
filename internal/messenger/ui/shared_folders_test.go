@@ -11,7 +11,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-func TestSharedFolderFlows(t *testing.T) {
+func TestSharedFolderFlows(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", sharedFolderFlows) }
+
+func sharedFolderFlows(t *testing.T) {
 	fixture := newFolderMenuFixture(t, "folder", image.Pt(1080, 800))
 	a, frame := fixture.app, fixture.frame
 	s := a.store.(*mockstore.Store)

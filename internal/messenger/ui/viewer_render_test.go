@@ -45,7 +45,9 @@ import (
 // VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
 // its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
 // KOMARUGRAM_AACDEC): see below.
-func TestRenderMediaViewer(t *testing.T) {
+func TestRenderMediaViewer(t *testing.T) { rendering(t, mediaViewerRender) }
+
+func mediaViewerRender(t *testing.T) {
 	out := os.Getenv("VIEWER_PNG")
 	if out == "" {
 		t.Skip("set VIEWER_PNG to a file name")
@@ -108,6 +110,22 @@ func TestRenderMediaViewer(t *testing.T) {
 		}
 		start, _ = store.ProfilePhoto(profile)
 		v.OpenProfile(profile)
+	} else if os.Getenv("VIEWER_ROUNDS") != "" {
+		// Give the demo's chat several video messages with distinct posters.
+		var rounds []model.Message
+		for _, m := range h.Messages {
+			if m.Kind == model.MessagePhoto && m.Media != nil && len(m.Media.Variants) > 0 {
+				m.Kind, m.Text, m.Entities = model.MessageRound, "", nil
+				m.Media = &model.MessageMedia{ID: "demo/round", Width: 240, Height: 240, MIMEType: "video/mp4", Thumbnail: &m.Media.Variants[0]}
+				rounds = append(rounds, m)
+				if len(rounds) == 7 {
+					break
+				}
+			}
+		}
+		start = rounds[len(rounds)/2]
+		v.OpenRounds(start, rounds)
+		start.Kind = model.MessageVideo
 	} else if os.Getenv("VIEWER_GIFS") != "" {
 		for _, m := range h.Messages {
 			if m.Kind == model.MessageGIF && m.Media != nil && m.Media.ID == "demo/gif" {
@@ -157,6 +175,7 @@ func TestRenderMediaViewer(t *testing.T) {
 	// Input as a window has it: what is disabled shows no tooltip.
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1.25, PxPerSp: 1.25}, Values: map[string]any{}}
 		scheme := schemes.SchemeBaselineLight()

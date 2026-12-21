@@ -23,7 +23,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-func TestRenderMusicLyrics(t *testing.T) {
+func TestRenderMusicLyrics(t *testing.T) { rendering(t, musicLyricsRender) }
+
+func musicLyricsRender(t *testing.T) {
 	dir := os.Getenv("AUDIO_PNG_DIR")
 	if dir == "" {
 		t.Skip("set AUDIO_PNG_DIR to a directory")
@@ -124,6 +126,7 @@ func TestMusicLyricsFollowContinuity(t *testing.T) {
 	}
 	l.result.Song = song
 	frame := func(delta time.Duration, line int) layout.Position {
+		settleBubble()
 		gtx.Now = gtx.Now.Add(delta)
 		gtx.Ops.Reset()
 		w.lyricLines(gtx, time.Duration(line)*time.Second)
@@ -170,6 +173,7 @@ func TestMusicLyricsGlideBackAfterScroll(t *testing.T) {
 	}
 	l.result.Song = song
 	frame := func(delta time.Duration) {
+		settleBubble()
 		gtx.Now = gtx.Now.Add(delta)
 		gtx.Ops.Reset()
 		w.lyricLines(gtx, 60*time.Second)

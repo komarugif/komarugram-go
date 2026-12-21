@@ -187,6 +187,10 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			// As Telegram Desktop plays stickers in messages: up to 60
 			// pictures a second.
 			hover.FullRate = m.Kind == model.MessageSticker
+			if p.rowTile != nil {
+				// The row plays it: the tile shows its still alone.
+				hover = chatmedia.HoverPlayback{}
+			}
 			status = p.media.StatusHover(target, size, crop, hover)
 		}
 		if inline && local != nil {
@@ -233,6 +237,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			p.gifUnplayable(m, l)
 		} else if inline && err == nil && !cancelled && !loading {
 			p.media.ToggleGIF(m)
+			if row := p.rowTile; row != nil {
+				// Paused where its row played it; it plays on alone.
+				p.media.SeekGIF(m, row.position, false)
+				p.ownGIF(m)
+			}
 			gtx.Execute(op.InvalidateCmd{})
 		} else if err != nil || cancelled {
 			p.media.Retry(target)
@@ -303,6 +312,15 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		}
 		if !spoiler {
 			picture(im)
+			if row := p.rowTile; row != nil && row.picture != nil {
+				// The tile's part of its row's picture, over the still,
+				// as the picker draws its GIFs (drawRowTile).
+				offset(gtx, image.Pt(-row.x, 0), func(gtx layout.Context) layout.Dimensions {
+					p.images.Op(row.picture).Add(gtx.Ops)
+					paint.PaintOp{}.Add(gtx.Ops)
+					return layout.Dimensions{}
+				})
+			}
 		} else {
 			func() {
 				if revealRadius > 0 {
@@ -370,7 +388,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		lift := 0
 		if inline && !spoiler && !loading && !cancelled && err == nil {
 			paused := p.media.GIFPaused(m)
-			lift = r.gif.layout(gtx, size, paused, r.media.Hovered(), p.media.GIFPosition(m), m.Media.Duration, reserve)
+			position := p.media.GIFPosition(m)
+			if p.rowTile != nil {
+				position = p.rowTile.position
+			}
+			lift = r.gif.layout(gtx, size, paused, r.media.Hovered(), position, m.Media.Duration, reserve)
 		}
 		if t.drawn {
 			// It fades out while the pointer is over the tile, for the

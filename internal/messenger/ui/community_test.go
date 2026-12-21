@@ -153,7 +153,9 @@ func TestCommunityItems(t *testing.T) {
 // beside it the list of all chats with its row, and -apart the list with
 // it shown apart, its chats with the badge that opens it. Search results
 // and recent chats (-search and -recent) have no community badges.
-func TestRenderCommunity(t *testing.T) {
+func TestRenderCommunity(t *testing.T) { rendering(t, communityRender) }
+
+func communityRender(t *testing.T) {
 	path := os.Getenv("COMMUNITY_PNG")
 	if path == "" {
 		t.Skip("set COMMUNITY_PNG to a file")
@@ -244,7 +246,7 @@ func (s apartStore) FolderDialogs() []model.Chat { return s.Chats() }
 // list opens all the same, from a chat's menu or its badge: its page, with
 // the name the store knows.
 func TestOpenCommunityWithoutRow(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	a := New(w, apartStore{mockstore.New(time.Now(), 0)}, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
 	t.Cleanup(a.Close)
@@ -275,6 +277,7 @@ func TestChatHeaderCommunityBadge(t *testing.T) {
 	}
 	now := time.Now()
 	frame := func(chat int64) bool {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: now, Constraints: layout.Exact(image.Pt(500, 300)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		clicked := page.communityBadge.Clicked(gtx)
@@ -309,7 +312,7 @@ func TestChatHeaderCommunityBadge(t *testing.T) {
 // opened from its row stays open when the community is shown apart, and
 // its row, as Telegram lists it, goes.
 func TestCommunityPageStaysOnUngroup(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
@@ -328,7 +331,7 @@ func TestCommunityPageStaysOnUngroup(t *testing.T) {
 // apart, which has no row, stays as it was clicked while the store is asked,
 // and shows what the store has after: the community has its row then.
 func TestCommunitySwitchWithoutRow(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})
@@ -336,6 +339,7 @@ func TestCommunitySwitchWithoutRow(t *testing.T) {
 	a.openCommunity(mockstore.DemoPhotoCommunity)
 	l := localization.For("ru")
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Now: time.Now(), Constraints: layout.Exact(image.Pt(600, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 		c, ok := a.selectedChat()
@@ -370,7 +374,7 @@ func TestCommunitySwitchWithoutRow(t *testing.T) {
 // for Android opens it: a hidden bot all the same, a hidden group only
 // telling, in the toast, that it cannot.
 func TestOpenCommunityPeer(t *testing.T) {
-	w := &appwindow.Window{Motion: motion.New(func() {})}
+	w := &appwindow.Window{Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	store := mockstore.New(time.Now(), 0)
 	a := New(w, store, Services{MiniApps: miniappprefs.New(miniapp.Shared)})

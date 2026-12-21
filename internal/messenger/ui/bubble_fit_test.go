@@ -105,27 +105,49 @@ func TestReactionsUnderLongText(t *testing.T) {
 	}
 }
 
-// A quote of a long message replied to takes two lines rather than make a
-// short reply as wide as the history; one that is short keeps to one.
+// A reply to a long message keeps to one line, cut, and widens a short
+// reply by Telegram Desktop's maxSignatureSize at most; a part of it quoted
+// takes its lines, as wide as the bubble lets it be.
 func TestReplyQuoteWraps(t *testing.T) {
+	long := strings.Repeat("What was said at length before. ", 8)
 	h := newMenuHarness(t, func(_ *menuStore, m []model.Message) {
-		m[0].Text = strings.Repeat("What was said at length before. ", 8)
+		m[0].Text = long
 		m[1].Text = "Short"
 		m[2].Text, m[2].ReplyToMessageID = "a", 1
 		m[3].Text, m[3].ReplyToMessageID = "a", 2
 		m[4].Text = strings.Repeat("A long message that fills the bubble. ", 6)
+		m[5].Text, m[5].ReplyToMessageID, m[5].ReplyQuote, m[5].ReplyQuoted = "a", 1, long, true
 	})
 	h.frames(2)
-	long, short, full := h.page.rows[3], h.page.rows[4], h.page.rows[5]
-	if long == nil || short == nil || full == nil {
+	reply, short, full, quoted := h.page.rows[3], h.page.rows[4], h.page.rows[5], h.page.rows[6]
+	if reply == nil || short == nil || full == nil || quoted == nil {
 		t.Fatal("rows not laid out")
 	}
-	if long.bodySize.X > full.bodySize.X*2/3 {
-		t.Fatalf("a reply to a long message is %d px wide, a full bubble %d", long.bodySize.X, full.bodySize.X)
+	if reply.bodySize.X > full.bodySize.X*2/3 {
+		t.Fatalf("a reply to a long message is %d px wide, a full bubble %d", reply.bodySize.X, full.bodySize.X)
 	}
-	// The second line of the quote is all it adds.
-	if extra := long.bodySize.Y - short.bodySize.Y; extra <= 0 || extra > 24 {
-		t.Fatalf("a quote on two lines adds %d px", extra)
+	if reply.bodySize.Y != short.bodySize.Y {
+		t.Fatalf("a reply to a long message is %d px high, to a short one %d", reply.bodySize.Y, short.bodySize.Y)
+	}
+	// The part quoted wraps, over the width of a full bubble.
+	if quoted.bodySize.X < full.bodySize.X*9/10 || quoted.bodySize.Y < short.bodySize.Y+30 {
+		t.Fatalf("a quote of a long part is %v, a full bubble %v, a short reply %v", quoted.bodySize, full.bodySize, short.bodySize)
+	}
+}
+
+// In a chat with one person, a reply to their message names them, whom
+// Telegram does not name in their messages, and takes their color.
+func TestReplyNamesThePersonOfAChat(t *testing.T) {
+	p := &chatPage{kind: model.KindUser, title: "Naix"}
+	if id, name := p.quotedSender(model.Message{Key: model.MessageKey{ChatID: 77, MessageID: 1}}); id != 77 || name != "Naix" {
+		t.Fatalf("their message is of %d, %q", id, name)
+	}
+	if id, name := p.quotedSender(model.Message{Key: model.MessageKey{ChatID: 77}, Outgoing: true}); id != 0 || name != "" {
+		t.Fatalf("the account's own is of %d, %q", id, name)
+	}
+	p.kind = model.KindGroup
+	if id, name := p.quotedSender(model.Message{Key: model.MessageKey{ChatID: 77}, SenderID: 5, SenderName: "Ann"}); id != 5 || name != "Ann" {
+		t.Fatalf("a member's is of %d, %q", id, name)
 	}
 }
 
@@ -407,7 +429,9 @@ func TestAlbumCaptionWraps(t *testing.T) {
 
 // TestRenderBubbleFit saves bubbles whose reactions or quote would make them
 // wide, for looking at them: BUBBLE_FIT_PNG=/tmp/fit.png.
-func TestRenderBubbleFit(t *testing.T) {
+func TestRenderBubbleFit(t *testing.T) { rendering(t, bubbleFitRender) }
+
+func bubbleFitRender(t *testing.T) {
 	path := os.Getenv("BUBBLE_FIT_PNG")
 	if path == "" {
 		t.Skip("set BUBBLE_FIT_PNG to a file")
@@ -448,10 +472,16 @@ func TestRenderBubbleFit(t *testing.T) {
 			m[15].Attachments = append(m[15].Attachments, part)
 		}
 		m[15].Reactions = someReactions(10)
+		// Sent through an inline bot, with its buttons; and such a
+		// message forwarded.
+		m[16].Text, m[16].ViaBotID, m[16].ViaBot = "Завтра +18°, без осадков", 77, "weather_bot"
+		m[16].Buttons = [][]model.MessageButton{{{Text: "Подробнее", Kind: "callback", Data: []byte("more")}}}
+		m[17].Text, m[17].ViaBotID, m[17].ViaBot = "Завтра +18°, без осадков", 77, "weather_bot"
+		m[17].ForwardDate, m[17].ForwardName = m[17].Date, "Ольга"
 	})
 	p := h.page
 	l := localization.For("ru")
-	renderFrames(t, image.Pt(700, 6800), path, func(gtx layout.Context) {
+	renderFrames(t, image.Pt(700, 7200), path, func(gtx layout.Context) {
 		p.images.BeginFrame()
 		p.media.BeginFrame()
 		p.Layout(gtx, model.Chat{ID: 1, Title: "Чат", Kind: model.KindGroup}, l, false)

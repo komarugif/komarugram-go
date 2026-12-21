@@ -12,6 +12,10 @@ import (
 )
 
 func TestChatRowFolderActions(t *testing.T) {
+	renderingWith(t, "FOLDER_MENU_PNG_DIR", chatRowFolderActions)
+}
+
+func chatRowFolderActions(t *testing.T) {
 	f := newFolderMenuFixture(t, "chat-row", image.Pt(1100, 850))
 	a := f.app
 	a.section = section{kind: sectionAll}

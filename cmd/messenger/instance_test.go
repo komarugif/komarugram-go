@@ -11,8 +11,16 @@ import (
 	"time"
 )
 
+// A test's full temporary path can exceed the Unix socket path limit.
+// Keep the socket and the loopback port file relative to a private directory.
+func isolateInstance(t *testing.T) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", ".")
+}
+
 func TestSecondInstanceActivatesFirst(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	isolateInstance(t)
 	tokens := make(chan string, 1)
 	release, err := claimInstance("", func(token string) { tokens <- token }, func(string) { t.Error("notice opened") })
 	if err != nil {
@@ -44,7 +52,7 @@ func TestSecondInstanceActivatesFirst(t *testing.T) {
 // notification, as Haiku's notify makes, hands its tag to the running
 // instance rather than only showing its windows.
 func TestSecondInstanceOpensNotice(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	isolateInstance(t)
 	tags := make(chan string, 1)
 	release, err := claimInstance("", func(string) { t.Error("activated instead") }, func(tag string) { tags <- tag })
 	if err != nil {
@@ -69,7 +77,7 @@ func TestSecondInstanceOpensNotice(t *testing.T) {
 // made, as on Windows 7: a second start reaches the first on the loopback,
 // and a message without the token of the port file is not taken.
 func TestInstanceOverLoopback(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	isolateInstance(t)
 	noUnixSockets = true
 	defer func() { noUnixSockets = false }()
 	tags := make(chan string, 2)

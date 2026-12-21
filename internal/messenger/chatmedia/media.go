@@ -24,6 +24,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/h264"
+	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/lottie"
 	"komarugram/pkg/player"
 	"komarugram/pkg/resample"
@@ -45,6 +46,9 @@ type entry struct {
 	still     image.Image
 	wasm      bool
 	ffmpeg    string
+	// hardwareGIF plays the GIF with the decoder of the GPU, in the helper
+	// (playGIFHardware), before any other: a GIF of the list of saved ones.
+	hardwareGIF bool
 	// sandboxGIF plays the GIF with the H.264 decoder in its sandbox, for
 	// want of an FFmpeg.
 	sandboxGIF bool
@@ -211,11 +215,23 @@ type Manager struct {
 	// for NextFrame: workers then leave their pictures for the frames due,
 	// instead of waking the window for each.
 	clocked atomic.Bool
+	// rows are the rows of GIFs played by one FFmpeg each (GIFRow), by
+	// rowKey, and rowsFailed those that failed, by rowIDs, whose GIFs play
+	// one by one; UI thread only.
+	rows       map[string]*gifRow
+	rowsFailed map[string]bool
+	rowFiles   rowFiles
+	// hardware decodes the GIFs of the list of saved ones on the GPU, nil
+	// when it does not; hardwareGIFs are those GIFs, by media ID, UI thread
+	// only (hardware.go).
+	hardware       *hwvideo.Client
+	hardwareGIFs   map[string]bool
+	hardwareFailed sync.Map
 }
 
 func New(source Source, changed func()) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4)}
+	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
 	m.lottie.open = lottie.NewRuntime
 	m.vp9.open = vp9.NewRuntime
 	m.avc.open = newAVCRuntime
@@ -336,12 +352,16 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 	if e != nil {
 		e.mu.Lock()
 		// A smaller decoded image is replaced when the view grows; the old
-		// frame stays on screen meanwhile.
-		grown = (!e.animated || animatedSticker) && (box.X > e.box.X || box.Y > e.box.Y || cover && !e.cover)
+		// frame stays on screen meanwhile. A GIF too: it is decoded to the
+		// size of its view, and the tile of the panel of GIFs, which shares
+		// the manager, asked for it first when it was sent from there.
+		grown = (!e.animated || animatedSticker || msg.Kind == model.MessageGIF) && (box.X > e.box.X || box.Y > e.box.Y || cover && !e.cover)
 		restart = e.expired || grown && (e.frame != nil || e.err != nil)
-		if grown && msg.Kind == model.MessagePhoto {
-			// A single photo and an album tile may share a cache entry.
-			// Keep both size requests when upgrading from fit to cover.
+		if grown {
+			// Decoded for both views, the smaller and the larger, the one
+			// that covers and the one that fits: decoded for the last to
+			// ask, two views of it would start it over in turn, for ever.
+			// A single photo and an album tile may share a cache entry so.
 			box = image.Pt(max(box.X, e.box.X), max(box.Y, e.box.Y))
 			cover = cover || e.cover
 		}
@@ -351,11 +371,16 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		var previous, preview, still image.Image
 		var clip *stickerClip
 		var textColor bool
+		// position is where a GIF decoded again for a larger view was.
+		var position time.Duration
 		wasm := m.wasm
 		if restart {
 			e.cancel()
 			e.mu.Lock()
 			previous, preview, still = e.frame, e.preview, e.still
+			if grown {
+				position = e.position
+			}
 			// A clip kept is played without the emoji asked for again,
 			// which alone tells its color.
 			textColor = e.textColor
@@ -380,11 +405,14 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 			preview = m.held[key]
 		}
 		ctx, cancel := context.WithCancel(m.ctx)
-		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
+		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
 			delete(m.seeks, key)
 			e.seekTo, e.seekSet = at, true
+		} else if position > 0 {
+			// It plays on from there, not from its start.
+			e.seekTo, e.seekSet, e.position = position, true, position
 		}
 		// The loader takes a copy of its own: captured, msg itself would be
 		// moved to the heap on every call, every frame, for each picture.
@@ -680,6 +708,7 @@ func (m *Manager) SandboxGIFs() bool {
 	return m.sandboxGIFs
 }
 func (m *Manager) EndFrame() {
+	defer m.trimRows()
 	defer m.trimBytes()
 	defer m.trimAnimations()
 	for target, run := range m.hoverLoops {
@@ -897,6 +926,7 @@ func (m *Manager) Release() {
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
+	m.closeRowFiles()
 	m.lottie.retire()
 	m.vp9.retire()
 	m.avc.retire()
@@ -910,11 +940,9 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 	}
 	if e.clip != nil {
 		e.mu.Lock()
-		e.loopFrames = int64(len(e.clip.frames))
+		e.loopFrames = int64(len(e.clip.frames) + len(e.clip.planes))
 		e.mu.Unlock()
-		m.playAnimation(ctx, e, func(t time.Duration) (image.Image, error) {
-			return e.clip.FrameAt(t), nil
-		}, e.clip.frameDuration, publish)
+		m.playAnimation(ctx, e, m.clipPictures(e, e.clip), e.clip.frameDuration, publish)
 		return
 	}
 	if im := previewImage(msg.Media.Preview); im != nil {
@@ -1082,12 +1110,15 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 				e.mu.Lock()
 				animate := e.animate
 				e.mu.Unlock()
-				if animate && stickerClipFits(a, e.box) {
+				// A loop the view plays itself is of pictures: it shows them
+				// as they are.
+				planes := !stickerClipFits(a, e.box) && !m.uiClips && stickerPlanesFit(a, e.box)
+				if animate && (planes || stickerClipFits(a, e.box)) {
 					e.mu.Lock()
 					e.animated, e.caching = true, true
 					e.mu.Unlock()
 					var clip *stickerClip
-					clip, err = decodeStickerClip(ctx, a, e.box, func(im *image.RGBA) { publish(im, nil) })
+					clip, err = decodeStickerClip(ctx, a, e.box, planes, func(im *image.RGBA) { publish(im, nil) })
 					a.Close(context.Background())
 					done()
 					e.mu.Lock()
@@ -1097,7 +1128,7 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 					}
 					e.mu.Unlock()
 					if err == nil && clip != nil {
-						frame = func(t time.Duration) (image.Image, error) { return clip.FrameAt(t), nil }
+						frame = m.clipPictures(e, clip)
 						period = clip.frameDuration
 					}
 				} else {
@@ -1144,6 +1175,17 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 			if im, er := gif.Decode(bytes.NewReader(data)); er == nil {
 				publish(toRGBA(im), nil)
 			}
+		}
+		if e.hardwareGIF && msg.Media.MIMEType != "image/gif" {
+			e.mu.Lock()
+			e.waiting = true
+			e.mu.Unlock()
+			m.changed()
+			release()
+			if m.playGIFHardware(ctx, e, msg.Media.ID, data, publish) {
+				return
+			}
+			// Not decoded in hardware: played as any other GIF is.
 		}
 		if e.sandboxGIF {
 			e.mu.Lock()
@@ -1310,7 +1352,11 @@ func (m *Manager) playGIF(ctx context.Context, e *entry, url string, long time.D
 				publish(nil, err)
 				return
 			}
-			info = p.Info()
+			// Decoded to the size of its view, as the H.264 sandbox
+			// decodes it: a list of GIFs read and uploaded frames
+			// several times the size of its tiles.
+			info = p.Info().Fit(e.box, e.cover)
+			p = video.NewPlayerAs(url, info, e.ffmpeg)
 		} else {
 			p = video.NewPlayerAs(url, info, e.ffmpeg)
 		}
@@ -1408,8 +1454,12 @@ func showStill(e *entry, im image.Image, publish func(image.Image, error)) {
 // while the GIF animates, and returns once it has not for gifIdle. Asked to
 // go elsewhere, it goes on from there; standing still, it shows the picture
 // there.
-func (m *Manager) playVideoFrames(ctx context.Context, e *entry, v *h264.Video, from time.Duration, publish func(image.Image, error)) error {
+func (m *Manager) playVideoFrames(ctx context.Context, e *entry, v gifVideo, from time.Duration, publish func(image.Image, error)) error {
 	size := resample.Fit(v.Size().X, v.Size().Y, e.box, e.cover)
+	if roughlyDecoded(v.Size(), size) {
+		// A module without the setting decodes as it did.
+		_ = v.SetFast(ctx, true)
+	}
 	defer m.byWorker(e)()
 	var ring pictureRing
 	var idle, start time.Time
@@ -1426,7 +1476,11 @@ func (m *Manager) playVideoFrames(ctx context.Context, e *entry, v *h264.Video, 
 				return err
 			}
 			e.setPosition(v.Time(i))
-			showStill(e, v.Picture(size), publish)
+			still := v.Picture(size)
+			if still == nil {
+				return noPicture(v)
+			}
+			showStill(e, still, publish)
 			// Played on, it goes on from there.
 			from, start, idle = -1, time.Time{}, time.Now()
 		}
@@ -1462,18 +1516,28 @@ func (m *Manager) playVideoFrames(ctx context.Context, e *entry, v *h264.Video, 
 			return err
 		}
 		e.setPosition(v.Time(i))
-		var im *image.RGBA
-		if dst := ring.next(m, e, size); dst != nil {
-			im = v.PictureInto(dst)
-		} else {
-			im = v.Picture(size)
-		}
 		soonest := tickCeil(time.Now().Add(time.Nanosecond), 2)
 		if i == 0 || start.IsZero() {
 			// A loop, or a pause, starts the clock again.
 			start = soonest.Add(-v.Time(i))
 		}
 		at := tickCeil(start.Add(v.Time(i)-frameTick/2), 2)
+		if i+1 < v.Pictures() && !tickCeil(start.Add(v.Time(i+1)-frameTick/2), 2).After(at) {
+			// The next picture is due on the same tick, as every other one
+			// of a GIF of 60 a second is: this one is never seen, and is
+			// neither scaled nor waited for. Shown for a tick each, the
+			// GIF played at half its speed.
+			continue
+		}
+		var im *image.RGBA
+		if dst := ring.next(m, e, size); dst != nil {
+			im = v.PictureInto(dst)
+		} else {
+			im = v.Picture(size)
+		}
+		if im == nil {
+			return noPicture(v)
+		}
 		if at.Before(soonest) {
 			// Behind time, the next picture follows at once: a slow machine
 			// plays slower rather than skipping, which H.264 cannot.
@@ -1486,9 +1550,18 @@ func (m *Manager) playVideoFrames(ctx context.Context, e *entry, v *h264.Video, 
 	}
 }
 
+// roughlyDecoded reports whether a video of source, shown in size, is
+// decoded without the deblocking filter: shown four times smaller or more,
+// as in a tile of the panel of GIFs, where every pixel is the average of the
+// blocks the filter smooths the edges of. A list of such tiles decodes
+// video of high definition for each, and that is most of what it costs.
+func roughlyDecoded(source, size image.Point) bool {
+	return size.X > 0 && size.Y > 0 && source.X >= 4*size.X && source.Y >= 4*size.Y
+}
+
 // seekPicture decodes the picture of v that shows at at, or the last one,
 // and returns its index.
-func seekPicture(ctx context.Context, v *h264.Video, at time.Duration) (int, error) {
+func seekPicture(ctx context.Context, v gifVideo, at time.Duration) (int, error) {
 	if last := v.Pictures() - 1; last >= 0 && at > v.Time(last) {
 		at = v.Time(last)
 	}
@@ -1569,7 +1642,17 @@ func (m *Manager) playGIFFrames(ctx context.Context, e *entry, p *video.Player, 
 func (m *Manager) byWorker(e *entry) func() {
 	e.mu.Lock()
 	e.animated, e.worker = true, true
+	// A GIF announces the download before it opens its decoder. A window
+	// that drew then saw no worker and scheduled no tick. Wake it once
+	// now that it can schedule playback, even if a still is already shown.
+	startGIF := e.waiting && e.animate && m.clocked.Load()
+	if startGIF {
+		e.every = 2
+	}
 	e.mu.Unlock()
+	if startGIF {
+		m.changed()
+	}
 	return func() {
 		e.mu.Lock()
 		e.worker, e.pending = false, nil
@@ -1982,7 +2065,7 @@ func (e *entry) bytes() (bytes int64) {
 	if e.pending != nil && e.pending != e.frame && e.clip == nil {
 		bytes += imageBytes(e.pending)
 	}
-	if e.still != nil && e.still != e.frame && (e.clip == nil || e.still != e.clip.frames[0]) {
+	if e.still != nil && e.still != e.frame && (e.clip == nil || len(e.clip.frames) == 0 || e.still != e.clip.frames[0]) {
 		frames = append(frames, e.still)
 	}
 	if e.clip != nil {

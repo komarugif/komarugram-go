@@ -19,6 +19,8 @@ const (
 	// SharedPhotoVideos is the media viewer's gallery of photos and videos, not
 	// a section.
 	SharedPhotoVideos SharedKind = "photo_videos"
+	// SharedRounds is the round-video subset of SharedVoice, for the viewer.
+	SharedRounds SharedKind = "rounds"
 )
 
 var SharedKinds = []SharedKind{SharedSaved, SharedPhotos, SharedVideos, SharedFiles, SharedMusic, SharedLinks, SharedPolls, SharedVoice, SharedGIFs}
@@ -32,6 +34,18 @@ type SharedPage struct {
 type SharedMediaSource interface {
 	SharedCounts(context.Context, int64) (map[SharedKind]int, error)
 	SharedMedia(context.Context, int64, SharedKind, MessageID, int) (SharedPage, error)
+}
+
+// RoundGallery searches both ways from a video message without fetching
+// the intervening voice recordings.
+type RoundGallery interface {
+	ChatRounds(ctx context.Context, chat int64, anchor MessageID, dir, limit int) (GalleryPage, error)
+}
+
+// AudioGallery pages SharedMusic or SharedVoice on either side of the
+// playing message. Next is the raw boundary, including unplayable rows.
+type AudioGallery interface {
+	ChatAudio(ctx context.Context, chat int64, kind SharedKind, anchor MessageID, dir, limit int) (SharedPage, error)
 }
 
 const (

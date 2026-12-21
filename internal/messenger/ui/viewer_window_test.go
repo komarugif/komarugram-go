@@ -27,7 +27,7 @@ import (
 // testWindow is a window without an OS window behind it: Perform is kept
 // for later, which is enough to see that closing was asked for.
 func testWindow(t *testing.T) *appwindow.Window {
-	w := &appwindow.Window{Window: new(app.Window), Motion: motion.New(func() {})}
+	w := &appwindow.Window{Window: new(app.Window), Motion: motion.Unwatched()}
 	t.Cleanup(w.Motion.Close)
 	return w
 }
@@ -62,6 +62,7 @@ func TestViewerWindowOpensAndClosesWithItsAccount(t *testing.T) {
 
 	var router input.Router
 	frame := func() {
+		settleBubble()
 		gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(900, 700)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, content.Theme(gtx))
 		content.Layout(gtx)

@@ -99,6 +99,7 @@ func imageOf(t *testing.T, size image.Point, frames int, draw func(gtx layout.Co
 	defer win.Release()
 	ops := new(op.Ops)
 	for range frames {
+		settleBubble()
 		ops.Reset()
 		gtx := layout.Context{Ops: ops, Now: time.Now(), Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))

@@ -17,7 +17,9 @@ import (
 // skeletons of the reserve, with the bars their profiles tell, and laid
 // out, for looking at how the messages fall on their skeletons:
 // SKELETON_PNG_DIR=/tmp/skeletons.
-func TestRenderSkeletonBars(t *testing.T) {
+func TestRenderSkeletonBars(t *testing.T) { rendering(t, skeletonBarsRender) }
+
+func skeletonBarsRender(t *testing.T) {
 	dir := os.Getenv("SKELETON_PNG_DIR")
 	if dir == "" {
 		t.Skip("set SKELETON_PNG_DIR to a directory")

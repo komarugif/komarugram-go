@@ -49,6 +49,7 @@ func TestThemedValuesAreReusedAcrossFrames(t *testing.T) {
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	edit := func(sc *token.Scheme) { sc.Primary.Color = token.MatColor{R: 1, A: 255} }
 	frame := func() {
+		settleBubble()
 		gtx.Now = gtx.Now.Add(time.Second / 60)
 		themed := ctl.themed(gtx, historyValues, edit)
 		if wdk.GetMaterialTheme(themed).Scheme.Primary.Color.R != 1 {

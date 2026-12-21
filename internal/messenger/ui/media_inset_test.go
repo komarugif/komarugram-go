@@ -174,7 +174,9 @@ func checkInsets(t *testing.T, img *image.RGBA, box image.Rectangle, tile, bubbl
 
 // TestRenderMediaInset saves bubbles of media, for looking at their insets:
 // MEDIA_INSET_PNG=/tmp/inset.png.
-func TestRenderMediaInset(t *testing.T) {
+func TestRenderMediaInset(t *testing.T) { rendering(t, mediaInsetRender) }
+
+func mediaInsetRender(t *testing.T) {
 	path := os.Getenv("MEDIA_INSET_PNG")
 	if path == "" {
 		t.Skip("set MEDIA_INSET_PNG to a file")

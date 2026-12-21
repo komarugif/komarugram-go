@@ -54,6 +54,7 @@ func TestClickCancelsUpload(t *testing.T) {
 		var router input.Router
 		l := localization.For("en")
 		frame := func(m model.Message) {
+			settleBubble()
 			gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(300, 300)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 			wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 			p.images.BeginFrame()

@@ -9,6 +9,7 @@
 package resample
 
 import (
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/draw"
@@ -55,21 +56,58 @@ func Resize(src image.Image, w, h int) *image.RGBA {
 // is also filtered rather than repeated, as image.YCbCr.At would. Colors says
 // how the planes are read: the zero value is JPEG's.
 func resizeYCbCr(dst *image.RGBA, im *image.YCbCr, colors Colors) {
+	resizePlanes(dst, im, colors, nil, false)
+}
+
+// planeScalers are the filters of the three planes of frames of one size
+// scaled to one size, kept from one frame to the next.
+type planeScalers struct {
+	size    [7]int
+	filters [3]*scaler
+}
+
+// resizePlanes is resizeYCbCr with the filters of kept, when it is not nil,
+// for the next frame of the same sizes; linear, the filters take the two
+// samples a pixel lies between, not all that Catmull-Rom spans.
+func resizePlanes(dst *image.RGBA, im *image.YCbCr, colors Colors, kept *planeScalers, linear bool) {
 	c := colors.conversion()
 	w, h := dst.Rect.Dx(), dst.Rect.Dy()
 	sw, sh := im.Rect.Dx(), im.Rect.Dy()
 	cw, ch := chromaSize(im.SubsampleRatio, sw, sh)
+	size := [7]int{sw, sh, cw, ch, w, h, 0}
+	if linear {
+		size[6] = 1
+	}
+	fresh := kept == nil || kept.size != size
+	n := 0
 	plane := func(pix []uint8, stride, pw, ph int) *scaler {
-		return newScaler(1, pw, ph, w, h, func(y int, line []float32) {
+		read := func(y int, line []float32) {
 			row := pix[y*stride : y*stride+pw]
 			for i, v := range row {
 				line[i] = float32(v)
 			}
-		})
+		}
+		n++
+		if fresh {
+			sc := newScaler(1, pw, ph, w, h, read)
+			if linear {
+				sc.xs, sc.ys = linearWeights(pw, w), linearWeights(ph, h)
+			}
+			if kept != nil {
+				kept.filters[n-1] = sc
+			}
+			return sc
+		}
+		sc := kept.filters[n-1]
+		sc.next, sc.read = 0, read
+		return sc
 	}
 	ys := plane(im.Y, im.YStride, sw, sh)
 	cbs := plane(im.Cb, im.CStride, cw, ch)
 	crs := plane(im.Cr, im.CStride, cw, ch)
+	if kept != nil {
+		kept.size = size
+	}
 	for y := range h {
 		yr, cb, cr := ys.row(y), cbs.row(y), crs.row(y)
 		pix := dst.Pix[y*dst.Stride : y*dst.Stride+w*4]
@@ -106,7 +144,9 @@ type scaler struct {
 	ch     int
 	xs, ys []taps
 	read   func(y int, line []float32)
-	line   []float32
+	// rows, when set, gives a source row as it is kept, in place of read.
+	rows func(y int) []float32
+	line []float32
 	// Source row r, filtered horizontally, lives in ring[r%len(ring)].
 	// Windows only move down, so a slot is reused after its row is needed.
 	ring [][]float32
@@ -115,7 +155,14 @@ type scaler struct {
 }
 
 func newScaler(ch, sw, sh, w, h int, read func(y int, line []float32)) *scaler {
-	s := &scaler{ch: ch, xs: weights(sw, w), ys: weights(sh, h), read: read, line: make([]float32, sw*ch), acc: make([]float32, w*ch)}
+	return newScalerOf(ch, sw, sh, float64(sw), float64(sh), w, h, read)
+}
+
+// newScalerOf is newScaler for a source whose sw×sh pixels cover ex×ey of
+// them: the last column and row may be a part of a pixel, as the last block
+// of an averaged picture is.
+func newScalerOf(ch, sw, sh int, ex, ey float64, w, h int, read func(y int, line []float32)) *scaler {
+	s := &scaler{ch: ch, xs: weights(sw, ex, w), ys: weights(sh, ey, h), read: read, line: make([]float32, sw*ch), acc: make([]float32, w*ch)}
 	taps := 0
 	for _, t := range s.ys {
 		taps = max(taps, len(t.w))
@@ -130,12 +177,17 @@ func newScaler(ch, sw, sh, w, h int, read func(y int, line []float32)) *scaler {
 func (s *scaler) row(y int) []float32 {
 	ty := s.ys[y]
 	for ; s.next < ty.start+len(ty.w); s.next++ {
-		s.read(s.next, s.line)
+		line := s.line
+		if s.rows != nil {
+			line = s.rows(s.next)
+		} else {
+			s.read(s.next, line)
+		}
 		out := s.ring[s.next%len(s.ring)]
 		if s.ch == 1 {
 			for x, tx := range s.xs {
 				var v float32
-				px := s.line[tx.start : tx.start+len(tx.w)]
+				px := line[tx.start : tx.start+len(tx.w)]
 				for i, k := range tx.w {
 					v += k * px[i]
 				}
@@ -145,7 +197,7 @@ func (s *scaler) row(y int) []float32 {
 		}
 		for x, tx := range s.xs {
 			var r, g, b, a float32
-			px := s.line[tx.start*4 : (tx.start+len(tx.w))*4]
+			px := line[tx.start*4 : (tx.start+len(tx.w))*4]
 			for i, k := range tx.w {
 				p := px[i*4 : i*4+4]
 				r += k * p[0]
@@ -206,8 +258,10 @@ type taps struct {
 	w     []float32
 }
 
-func weights(src, dst int) []taps {
-	scale := float64(src) / float64(dst)
+// weights are the taps of dst pixels over src pixels, which cover extent of
+// them.
+func weights(src int, extent float64, dst int) []taps {
+	scale := extent / float64(dst)
 	// Downscaling stretches the kernel over the source; upscaling keeps it.
 	stretch := max(scale, 1)
 	support := 2 * stretch
@@ -227,6 +281,26 @@ func weights(src, dst int) []taps {
 			ws[j] = float32(float64(ws[j]) / sum)
 		}
 		out[i] = taps{start: lo, w: ws}
+	}
+	return out
+}
+
+// linearWeights are the taps of dst pixels over src, each between the two
+// samples it lies between: for what blocks have averaged already, down to
+// less than twice dst, where every sample still counts.
+func linearWeights(src, dst int) []taps {
+	scale := float64(src) / float64(dst)
+	out := make([]taps, dst)
+	for i := range out {
+		center := (float64(i)+.5)*scale - .5
+		lo := min(max(int(math.Floor(center)), 0), src-1)
+		hi := min(lo+1, src-1)
+		k := float32(min(max(center-float64(lo), 0), 1))
+		if hi == lo {
+			out[i] = taps{start: lo, w: []float32{1}}
+			continue
+		}
+		out[i] = taps{start: lo, w: []float32{1 - k, k}}
 	}
 	return out
 }
@@ -291,15 +365,26 @@ type VideoScaler struct {
 	// Colors says how the frames are read, as their stream tells: the zero value is
 	// JPEG's, not a video's.
 	Colors Colors
+	// Rough scales video without alpha cheaper: what is left after the
+	// blocks are averaged is filtered between two samples, not with
+	// Catmull-Rom. For pictures shown several times smaller than they
+	// are, where it is not seen, and the filter was half of the work.
+	Rough  bool
 	small  []float32
 	sums   []uint32
+	lanes  []uint64
 	opaque *image.YCbCr
+	// filter is the filter of the frame before, for sizes filterSize.
+	filter     *scaler
+	filterSize [6]float64
+	// planes are the filters of video without alpha.
+	planes planeScalers
 }
 
 // Resize returns im scaled to w×h, with the luma of alpha as its alpha, or
 // opaque when alpha is nil. It never converts the frame at its own size: it
-// first averages blocks of 2ⁿ×2ⁿ pixels while that leaves at least twice
-// the destination, then filters with Catmull-Rom as Resize does, and
+// first averages blocks of 2ⁿ×2ⁿ pixels while that leaves at least the
+// destination, then filters what is left with Catmull-Rom as Resize does, and
 // converts to RGB only the destination pixels. Premultiplied colour is
 // linear in the planes it averages (alpha, alpha×luma, alpha×chroma), so
 // only colours out of the RGB gamut come out other than when converting
@@ -316,15 +401,10 @@ func (s *VideoScaler) ResizeInto(dst *image.RGBA, im, alpha *image.YCbCr) *image
 	if w <= 0 || h <= 0 || sw <= 0 || sh <= 0 {
 		return dst
 	}
-	// Blocks stay within 16×16, so that their sums fit in 32 bits.
-	fx, fy := 1, 1
-	for fx < 16 && sw/(fx*2) >= 2*w {
-		fx *= 2
-	}
-	for fy < 16 && sh/(fy*2) >= 2*h {
-		fy *= 2
-	}
+	fx, fy := blocks(sw, w), blocks(sh, h)
 	if alpha == nil && im.SubsampleRatio == image.YCbCrSubsampleRatio420 {
+		// Plan describes this path for the GPU's scaler (pkg/hwvideo,
+		// scale.comp): a change here is one there.
 		if w == sw && h == sh {
 			if s.Colors == (Colors{}) {
 				draw.Draw(dst, dst.Rect, im, im.Rect.Min, draw.Src)
@@ -333,42 +413,82 @@ func (s *VideoScaler) ResizeInto(dst *image.RGBA, im, alpha *image.YCbCr) *image
 			Convert(dst, im, s.Colors)
 			return dst
 		}
-		// Video without alpha averages blocks down to the destination
-		// itself, rather than to twice it: moving pictures hide the softer
-		// filter, and video is where the work is. Each plane is scaled at
-		// its own resolution, chroma at a quarter of the work.
-		for fx < 16 && sw/(fx*2) >= w {
-			fx *= 2
-		}
-		for fy < 16 && sh/(fy*2) >= h {
-			fy *= 2
-		}
+		// Each plane is scaled at its own resolution, chroma at a quarter
+		// of the work.
 		if fx > 1 || fy > 1 {
 			im = s.shrink(im, fx, fy, (sw+fx-1)/fx, (sh+fy-1)/fy)
 		}
-		resizeYCbCr(dst, im, s.Colors)
+		resizePlanes(dst, im, s.Colors, &s.planes, s.Rough && (fx > 1 || fy > 1))
 		return dst
 	}
 	c := s.Colors.conversion()
-	bw, bh := (sw+fx-1)/fx, (sh+fy-1)/fy
-	s.average(im, alpha, fx, fy, bw, bh)
-	small := s.small
-	sc := newScaler(4, bw, bh, w, h, func(y int, line []float32) { copy(line, small[y*bw*4:(y+1)*bw*4]) })
+	row := s.premultiplied(im, alpha, fx, fy, w, h)
 	for y := range h {
-		acc := sc.row(y)
-		pix := dst.Pix[y*dst.Stride : y*dst.Stride+w*4]
-		for x := 0; x < w*4; x += 4 {
-			// On premultiplied planes, black being premultiplied too; colour
-			// stays within its alpha, as Catmull-Rom may overshoot.
-			a := clamp(acc[x+3], 255)
-			l, u, v := (acc[x]-c.black*acc[x+3]/255)*c.gain, acc[x+1], acc[x+2]
-			pix[x] = uint8(clamp(l+c.rv*v, a) + .5)
-			pix[x+1] = uint8(clamp(l-c.gu*u-c.gv*v, a) + .5)
-			pix[x+2] = uint8(clamp(l+c.bu*u, a) + .5)
-			pix[x+3] = uint8(a + .5)
-		}
+		premultipliedRow(dst.Pix[y*dst.Stride:y*dst.Stride+w*4], row(y), c)
 	}
 	return dst
+}
+
+// blocks is how many pixels of src a block takes, a power of two up to 16,
+// so that the sums of blocks fit in 32 bits: blocks are averaged down to
+// the destination itself, rather than to twice it, as moving pictures hide
+// the softer filter, and video is where the work is.
+func blocks(src, dst int) int {
+	f := 1
+	for f < 16 && src/(f*2) >= dst {
+		f *= 2
+	}
+	return f
+}
+
+// premultiplied averages im, with alpha, in blocks of fx×fy and returns
+// what gives row y of it scaled to w×h, the rows asked for in order, as
+// premultiplied planes: alpha×luma, alpha×chroma from 128, and alpha, in
+// 0…255. A row is good until the next one is asked for.
+func (s *VideoScaler) premultiplied(im, alpha *image.YCbCr, fx, fy, w, h int) func(y int) []float32 {
+	sw, sh := im.Rect.Dx(), im.Rect.Dy()
+	bw, bh := (sw+fx-1)/fx, (sh+fy-1)/fy
+	s.average(im, alpha, fx, fy, bw, bh)
+	if bw == w && bh == h {
+		// The blocks are the destination's pixels: nothing is left to filter.
+		small := s.small
+		return func(y int) []float32 { return small[y*w*4 : (y+1)*w*4] }
+	}
+	return s.filterFor(bw, bh, float64(sw)/float64(fx), float64(sh)/float64(fy), w, h).row
+}
+
+// premultipliedRow converts a row of premultiplied planes (alpha×luma,
+// alpha×chroma and alpha, in 0…255) to premultiplied RGBA. Black is
+// premultiplied too, and colour stays within its alpha, as Catmull-Rom may
+// overshoot.
+func premultipliedRow(pix []uint8, acc []float32, c conversion) {
+	acc = acc[:len(pix)]
+	black := c.black / 255
+	for x := 0; x+3 < len(pix); x += 4 {
+		p, q := pix[x:x+4:x+4], acc[x:x+4:x+4]
+		a := clamp(q[3], 255)
+		l, u, v := (q[0]-black*q[3])*c.gain, q[1], q[2]
+		p[0] = uint8(clamp(l+c.rv*v, a) + .5)
+		p[1] = uint8(clamp(l-c.gu*u-c.gv*v, a) + .5)
+		p[2] = uint8(clamp(l+c.bu*u, a) + .5)
+		p[3] = uint8(a + .5)
+	}
+}
+
+// filterFor is the filter of the averaged blocks, bw×bh of them over ex×ey
+// (the last ones may be cut by the frame's edge), to w×h. It is kept from
+// one frame to the next: its weights are those of the sizes alone.
+func (s *VideoScaler) filterFor(bw, bh int, ex, ey float64, w, h int) *scaler {
+	size := [6]float64{float64(bw), float64(bh), ex, ey, float64(w), float64(h)}
+	if s.filter == nil || s.filterSize != size {
+		s.filter = newScalerOf(4, bw, bh, ex, ey, w, h, nil)
+		s.filterSize = size
+	}
+	sc := s.filter
+	sc.next = 0
+	small := s.small
+	sc.rows = func(y int) []float32 { return small[y*bw*4 : (y+1)*bw*4] }
+	return sc
 }
 
 // shrink averages blocks of fx×fy pixels of every plane of a 4:2:0 frame
@@ -397,22 +517,68 @@ func (s *VideoScaler) shrinkPlane(dst []uint8, dstride, dw, dh int, src []uint8,
 	for by := range dh {
 		clear(sums)
 		y0, y1 := by*fy, min(by*fy+fy, sh)
+		// Eight samples of a row are added at once, in pairs, to four sums
+		// of 16 bits in a word: the 16 rows of a block at most do not fill
+		// them. The words are taken apart into the blocks' sums after.
+		words := 0
+		if fx > 1 {
+			words = sw / 8
+		}
+		if cap(s.lanes) < words {
+			s.lanes = make([]uint64, words)
+		}
+		lanes := s.lanes[:words]
+		clear(lanes)
 		for y := y0; y < y1; y++ {
 			row := src[y*sstride : y*sstride+sw]
-			for bx := range dw {
-				var sum uint32
-				for _, v := range row[bx*fx : min(bx*fx+fx, sw)] {
-					sum += uint32(v)
-				}
-				sums[bx] += sum
+			for i := range lanes {
+				v := binary.LittleEndian.Uint64(row[i*8 : i*8+8])
+				lanes[i] += v&0x00ff00ff00ff00ff + v>>8&0x00ff00ff00ff00ff
+			}
+			for x := words * 8; x < sw; x++ {
+				sums[x/fx] += uint32(row[x])
 			}
 		}
+		// A sum of a word is of two samples: shift is from its number to
+		// its block's.
+		shift := bits.TrailingZeros(uint(fx)) - 1
+		for i, v := range lanes {
+			p := i * 4
+			sums[p>>shift] += uint32(v & 0xffff)
+			sums[(p+1)>>shift] += uint32(v >> 16 & 0xffff)
+			sums[(p+2)>>shift] += uint32(v >> 32 & 0xffff)
+			sums[(p+3)>>shift] += uint32(v >> 48)
+		}
 		out := dst[by*dstride : by*dstride+dw]
-		for bx, sum := range sums {
+		// whole blocks, of a size that is a power of two, are divided by a
+		// shift; the last one, cut by the plane's edge, as it comes.
+		whole := 0
+		if rows := y1 - y0; rows&(rows-1) == 0 {
+			whole = sw / fx
+			n := uint32(rows * fx)
+			by := bits.TrailingZeros32(n)
+			for bx, sum := range sums[:whole] {
+				out[bx] = uint8((sum + n/2) >> by)
+			}
+		}
+		for bx := whole; bx < dw; bx++ {
 			n := uint32((y1 - y0) * (min(bx*fx+fx, sw) - bx*fx))
-			out[bx] = uint8((sum + n/2) / n)
+			out[bx] = uint8((sums[bx] + n/2) / n)
 		}
 	}
+}
+
+// sum8 is the sum of the eight bytes of v, and sum4 of the four: added in
+// pairs, then the pairs, within the word.
+func sum8(v uint64) uint32 {
+	v = v&0x00ff00ff00ff00ff + v>>8&0x00ff00ff00ff00ff
+	v = v&0x0000ffff0000ffff + v>>16&0x0000ffff0000ffff
+	return uint32(v) + uint32(v>>32)
+}
+
+func sum4(v uint32) uint32 {
+	v = v&0x00ff00ff + v>>8&0x00ff00ff
+	return v&0xffff + v>>16
 }
 
 // average fills small with bw×bh blocks of fx×fy source pixels, each the
@@ -443,6 +609,10 @@ func (s *VideoScaler) average(im, alpha *image.YCbCr, fx, fy, bw, bh int) {
 			if y < ah {
 				mask = alpha.Y[y*alpha.YStride : y*alpha.YStride+aw]
 			}
+			if fx == 1 && fy == 1 && cx == 1 && len(mask) == sw {
+				premultiplyRow(s.small[by*bw*4:(by+1)*bw*4], luma, mask, cb, cr)
+				continue
+			}
 			if cx == 1 && fx >= 2 && sw%2 == 0 && len(mask) == sw {
 				averagePairs(sums, luma, mask, cb[:sw/2], cr[:sw/2], fx)
 				continue
@@ -467,6 +637,9 @@ func (s *VideoScaler) average(im, alpha *image.YCbCr, fx, fy, bw, bh int) {
 				sums[o+3] += sa
 			}
 		}
+		if fx == 1 && fy == 1 && cx == 1 && aw == sw && by < ah {
+			continue // premultiplyRow wrote the row.
+		}
 		rows := y1 - y0
 		out := s.small[by*bw*4 : (by+1)*bw*4]
 		for bx := range bw {
@@ -481,21 +654,77 @@ func (s *VideoScaler) average(im, alpha *image.YCbCr, fx, fy, bw, bh int) {
 	}
 }
 
+// premultiplyRow writes a row of video with its alpha, the chroma of which
+// is half as wide, as blocks of one pixel: alpha×luma, alpha×(chroma-128)
+// and alpha, in 0…255.
+func premultiplyRow(out []float32, luma, mask, cb, cr []uint8) {
+	mask = mask[:len(luma)]
+	out = out[:len(luma)*4]
+	for x, l := range luma {
+		a := float32(mask[x]) * (1.0 / 255)
+		o := out[x*4 : x*4+4 : x*4+4]
+		o[0] = a * float32(l)
+		o[1] = a * float32(int(cb[x>>1])-128)
+		o[2] = a * float32(int(cr[x>>1])-128)
+		o[3] = float32(mask[x])
+	}
+}
+
 // averagePairs adds a row of 4:2:0 video with its alpha to the sums of
 // blocks fx pixels wide, fx a power of two: each pair of pixels shares a
 // chroma sample, which is weighed by their alpha together.
 func averagePairs(sums []uint32, luma, mask, cb, cr []uint8, fx int) {
-	shift := bits.TrailingZeros(uint(fx)) - 1
-	for c := range cb {
-		x := c * 2
-		a0, a1 := uint32(mask[x]), uint32(mask[x+1])
-		la := a0 + a1
-		o := (c >> shift) * 4
+	// pairs is how many pairs of pixels a block is wide.
+	pairs := fx / 2
+	luma, mask, cr = luma[:len(cb)*2], mask[:len(cb)*2], cr[:len(cb)]
+	for c, o := 0, 0; c < len(cb); o += 4 {
+		end := min(c+pairs, len(cb))
+		// The sums of a block are kept out of memory until it is whole.
+		var sy, su, sv, sa uint32
+		for c < end {
+			x := c * 2
+			// Much of a sticker is clear, and most of the rest opaque:
+			// eight pixels of either, or four, are told and added at once.
+			if c+4 <= end {
+				switch binary.LittleEndian.Uint64(mask[x:]) {
+				case 0:
+					c += 4
+					continue
+				case 1<<64 - 1:
+					sy += 255 * sum8(binary.LittleEndian.Uint64(luma[x:]))
+					su += 510 * sum4(binary.LittleEndian.Uint32(cb[c:]))
+					sv += 510 * sum4(binary.LittleEndian.Uint32(cr[c:]))
+					sa += 8 * 255
+					c += 4
+					continue
+				}
+			} else if c+2 <= end {
+				switch binary.LittleEndian.Uint32(mask[x:]) {
+				case 0:
+					c += 2
+					continue
+				case 1<<32 - 1:
+					sy += 255 * sum4(binary.LittleEndian.Uint32(luma[x:]))
+					su += 510 * (uint32(cb[c]) + uint32(cb[c+1]))
+					sv += 510 * (uint32(cr[c]) + uint32(cr[c+1]))
+					sa += 4 * 255
+					c += 2
+					continue
+				}
+			}
+			a0, a1 := uint32(mask[x]), uint32(mask[x+1])
+			la := a0 + a1
+			sy += a0*uint32(luma[x]) + a1*uint32(luma[x+1])
+			su += la * uint32(cb[c])
+			sv += la * uint32(cr[c])
+			sa += la
+			c++
+		}
 		s := sums[o : o+4 : o+4]
-		s[0] += a0*uint32(luma[x]) + a1*uint32(luma[x+1])
-		s[1] += la * uint32(cb[c])
-		s[2] += la * uint32(cr[c])
-		s[3] += la
+		s[0] += sy
+		s[1] += su
+		s[2] += sv
+		s[3] += sa
 	}
 }
 

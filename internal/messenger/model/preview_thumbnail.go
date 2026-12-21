@@ -50,11 +50,13 @@ func (m Message) PreviewThumbnail() (PreviewThumb, bool) {
 		t.Blurred = media.Preview
 	}
 	if strings.HasSuffix(media.ID, "/inline") {
-		// Only its inline picture came: there is nothing to download.
+		// Only its inline picture came: there is nothing to download, and
+		// the picture is drawn as Telegram Desktop's list draws it, under
+		// a spoiler only when the message puts its media under one.
 		if t.Blurred == nil {
 			return PreviewThumb{}, false
 		}
-		t.Spoiler = true
+		return t, true
 	}
 	t.ID = media.ID
 	return t, true

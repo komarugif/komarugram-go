@@ -38,6 +38,7 @@ import (
 )
 
 type composerHarness struct {
+	light      bool
 	p          *chatPage
 	router     input.Router
 	now        time.Time
@@ -74,9 +75,14 @@ func newComposerHarness(t *testing.T) *composerHarness {
 	return h
 }
 func (h *composerHarness) frame() *op.Ops {
+	settleBubble()
 	ops := new(op.Ops)
 	gtx := layout.Context{Ops: ops, Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+	palette := schemes.SchemeBaselineDark()
+	if h.light {
+		palette = schemes.SchemeBaselineLight()
+	}
+	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, palette))
 	wdk.SetAnimationsEnabled(gtx, !h.still)
 	if h.transparency > 0 {
 		withWindowSurfaceOpacity(gtx, h.transparency, true)
@@ -287,6 +293,15 @@ func TestComposerRetryKeepsIdentity(t *testing.T) {
 	}
 }
 func TestRenderComposer(t *testing.T) {
+	if os.Getenv("COMPOSER_VIEW") == "gif-playing" {
+		// FFmpeg plays the GIFs, outside rendering's bubble.
+		composerRender(t)
+		return
+	}
+	rendering(t, composerRender)
+}
+
+func composerRender(t *testing.T) {
 	if os.Getenv("COMPOSER_PNG") == "" {
 		t.Skip("set COMPOSER_PNG to render")
 	}
@@ -353,8 +368,10 @@ func TestRenderComposer(t *testing.T) {
 		h.p.composer.page.Featured = []model.PickerPack{{ID: 42, Title: "Коты и собаки",
 			Ref:   model.StickerSetRef{Type: "id", ID: 42, AccessHash: 4},
 			Items: []model.PickerItem{{ID: "preview/1", Emoji: "🐈"}, {ID: "preview/2", Emoji: "🐕"}, {ID: "preview/3", Emoji: "🐱"}}}}
-	case "gif":
+	case "gif", "gif-playing":
+		// gif-playing, the GIFs playing, a row of them with one FFmpeg.
 		h.p.composer.tab = model.PickerGIF
+		h.animate = os.Getenv("COMPOSER_VIEW") == "gif-playing"
 	case "emoji-search":
 		// The emoji of the picker found for a word, before Telegram answers.
 		h.p.composer.search.SetText("кот")
@@ -543,6 +560,13 @@ func TestRenderComposer(t *testing.T) {
 		h.frame()
 		time.Sleep(15 * time.Millisecond)
 	}
+	if os.Getenv("COMPOSER_VIEW") == "gif-playing" {
+		// The rows' FFmpeg start, and play a while.
+		for range 120 {
+			h.frame()
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
 	if os.Getenv("COMPOSER_VIEW") == "files-spoiler" {
 		// The tooltip of the first picture's spoiler button, once the box has
 		// settled: a button that moves leaves the pointer, and its tooltip goes.
@@ -713,7 +737,9 @@ func TestComposerSmallWindows(t *testing.T) {
 // of a picker tab switch, part way through, for looking at them:
 //
 //	COMPOSER_MOTION_PNG=/tmp/motion go test ./internal/messenger/ui -run RenderComposerMotion
-func TestRenderComposerMotion(t *testing.T) {
+func TestRenderComposerMotion(t *testing.T) { rendering(t, composerMotionRender) }
+
+func composerMotionRender(t *testing.T) {
 	prefix := os.Getenv("COMPOSER_MOTION_PNG")
 	if prefix == "" {
 		t.Skip("set COMPOSER_MOTION_PNG to a path prefix")

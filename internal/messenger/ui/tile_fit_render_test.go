@@ -26,7 +26,9 @@ func (s *tileStore) Media(context.Context, model.Message) ([]byte, error) { retu
 // TestRenderTileFit saves photos whose pictures are of about their tiles'
 // proportions, and of others, for looking at their sides:
 // TILE_FIT_PNG=/tmp/tiles.png.
-func TestRenderTileFit(t *testing.T) {
+func TestRenderTileFit(t *testing.T) { rendering(t, tileFitRender) }
+
+func tileFitRender(t *testing.T) {
 	path := os.Getenv("TILE_FIT_PNG")
 	if path == "" {
 		t.Skip("set TILE_FIT_PNG to a file")

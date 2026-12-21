@@ -132,7 +132,9 @@ func (articleStore) Media(_ context.Context, m model.Message) ([]byte, error) {
 // TestRenderArticle draws rich messages as articles in their bubbles: the
 // demo's, whole and as the part Telegram sends, and one with every kind of
 // block, narrow and wide, in both themes: ARTICLE_PNG_DIR=/tmp/article.
-func TestRenderArticle(t *testing.T) {
+func TestRenderArticle(t *testing.T) { rendering(t, articleRender) }
+
+func articleRender(t *testing.T) {
 	dir := os.Getenv("ARTICLE_PNG_DIR")
 	if dir == "" {
 		t.Skip("set ARTICLE_PNG_DIR to a directory")
