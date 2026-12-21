@@ -766,6 +766,11 @@ profile that no browser runs on did not go is told, with the file that
 stays. The log names each profile cleared, the directories it was in, whose
 browser's they are and how it ended (`miniapp.Places`).
 
+Logging out of an account removes its browser profiles
+(`storage.LeaveAccount`), whose Mini Apps and sites would stay signed in.
+What a browser still closing keeps past 15 seconds stays, and is listed as
+an account's that is gone.
+
 Check `TestCleanup` in historycache, storage and chatmedia,
 `TestUsageCleanup` in ui, and `TestClearProfile`, `TestClearSnapProfile`
 and `TestStorageModes` (each browser engine of the system) in miniapp. The

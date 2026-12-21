@@ -507,6 +507,9 @@ func (h *accountWindows) LogOut(id string) {
 			h.notify()
 			return
 		}
+		if err := storage.LeaveAccount(context.Background(), a.ID); err != nil {
+			log.Printf("account %s: remove its browser profiles: %v", id, err)
+		}
 		h.mu.Lock()
 		delete(h.accounts, id)
 		h.order = slices.DeleteFunc(h.order, func(other string) bool { return other == id })

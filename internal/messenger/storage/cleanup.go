@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"komarugram/internal/diskspace"
 	"komarugram/internal/keylock"
@@ -218,4 +219,32 @@ func clearAccountProfiles(ctx context.Context, root, account string) (int64, err
 		log.Printf("storage: the browser profiles of account %q, which is gone, are cleared, %d bytes freed", account, n)
 	}
 	return n, err
+}
+
+// leaveWait is how long the browsers of an account that is left are waited
+// for to close.
+const leaveWait = 15 * time.Second
+
+// LeaveAccount removes the browser profiles of an account logged out of,
+// whose Mini Apps and sites would stay signed in. Their windows close with
+// the account's: a browser that takes its time to quit is waited for. What
+// stays is listed in Storage Usage, to be cleared there.
+func LeaveAccount(ctx context.Context, account string) error {
+	root := profileRoot()
+	if root == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, leaveWait)
+	defer cancel()
+	for {
+		_, err := miniapp.ClearAccount(ctx, root, account, diskspace.Allocated)
+		if !errors.Is(err, miniapp.ErrProfileBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
 }
