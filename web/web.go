@@ -11,5 +11,5 @@ import "embed"
 
 // Files are the page's own files, at the root of the site.
 //
-//go:embed index.html windows.js windows.css sandbox.js decoder.js cells.js stills.js oto-worklet.js loader.js crash.js memfs.js test.html test.js
+//go:embed index.html windows.js windows.css sandbox.js decoder.js cells.js stills.js stream.js oto-worklet.js loader.js crash.js memfs.js test.html test.js
 var Files embed.FS

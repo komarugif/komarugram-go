@@ -39,7 +39,7 @@ func TestViewerPlateBlursWhatIsUnderIt(t *testing.T) {
 			}
 			defer op.Offset(origin).Push(gtx.Ops).Pop()
 			defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-			v.plateFill(gtx, size, origin, color.NRGBA{A: 150})
+			v.plateFill(gtx, size, origin, color.NRGBA{A: 150}, 1)
 		})
 		f, err := os.Open(path)
 		if err != nil {

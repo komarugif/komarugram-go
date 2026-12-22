@@ -30,11 +30,13 @@ import (
 
 // Where a video plays: in the external player, or in the viewer, its
 // pictures and its sound decoded in the WASM sandboxes or by FFmpeg, as the
-// settings choose (videoEngineOf).
+// settings choose (videoEngineOf). In a browser it is the page's own <video>
+// that plays there (viewer_page.go).
 const (
 	videoExternal = "external"
 	videoWASM     = "wasm"
 	videoFFmpeg   = "ffmpeg"
+	videoPage     = "page"
 )
 
 // videoHD tells whether a video of width by height is HD at most, the
@@ -315,13 +317,16 @@ type viewerVideo struct {
 	loading  bool
 	err      error
 	playback audioPlayback
-	stretch  *audio.Stretched
+	stretch  interface{ SetTempo(float64) }
 	source   *audioSource
 	samples  int64
 	pictures videoPictures
-	cancel   context.CancelFunc
-	work     *sync.WaitGroup
-	release  func()
+	// page is the playback too when the page's <video> plays, nil for the
+	// others.
+	page    pageVideo
+	cancel  context.CancelFunc
+	work    *sync.WaitGroup
+	release func()
 	// volume is how loud it plays, unmuted what muting brings back, speed
 	// how fast; saveVolume keeps the volume chosen.
 	volume, unmuted, speed float64
@@ -352,6 +357,19 @@ func (v *viewerVideo) open(source model.ConversationStore, m model.Message, engi
 		defer work.Done()
 		defer crash.Recover("video", func(e *crash.Panic) { v.fail(m, e) })
 		err := v.load(ctx, source, m, engine, ffmpeg, max(start, 0), work)
+		if engine == videoPage && err != nil && ctx.Err() == nil {
+			// A codec the browser lacks, or no way to give it the file.
+			log.Printf("video in the page: %v", err)
+			v.mu.Lock()
+			mine := v.key == m.Key
+			if mine {
+				v.engine, engine = videoWASM, videoWASM
+			}
+			v.mu.Unlock()
+			if mine {
+				err = v.load(ctx, source, m, engine, ffmpeg, max(start, 0), work)
+			}
+		}
 		if engine == videoWASM && errors.Is(err, errFormat) && ctx.Err() == nil && video.ResolveFFmpeg(ffmpeg) != "" {
 			// A codec the sandbox does not decode, and an FFmpeg to.
 			v.mu.Lock()
@@ -388,6 +406,9 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	f, err := openFile(ctx, source, m)
 	if err != nil {
 		return err
+	}
+	if engine == videoPage {
+		return v.loadPage(ctx, m, f, start)
 	}
 	var pictures videoPictures
 	var sound audio.Source
@@ -605,7 +626,9 @@ func (v *viewerVideo) stopLocked() {
 	if release, source, work := v.release, v.source, v.work; release != nil {
 		go func() {
 			defer crash.Recover("video release", nil)
-			source.close()
+			if source != nil {
+				source.close()
+			}
 			if work != nil {
 				work.Wait()
 			}
@@ -613,7 +636,7 @@ func (v *viewerVideo) stopLocked() {
 		}()
 	}
 	v.key, v.loading, v.playback, v.release, v.source, v.work, v.samples, v.cancel = model.MessageKey{}, false, nil, nil, nil, nil, 0, nil
-	v.stretch, v.pictures = nil, nil
+	v.stretch, v.pictures, v.page = nil, nil, nil
 }
 
 // state is what the player tells of m.
@@ -631,6 +654,9 @@ func (v *viewerVideo) state(m model.Message) videoState {
 			pos = v.samples
 		}
 		s.playing = v.playback.Playing() && !s.ended
+		if v.page != nil && s.playing {
+			s.loading = v.page.buffering()
+		}
 		s.position = time.Duration(pos) * time.Second / audio.Rate
 		s.duration = time.Duration(v.samples) * time.Second / audio.Rate
 	}
@@ -762,6 +788,9 @@ func configureViewerDecoders(v *mediaViewer, stickersWASM bool, ffmpeg string) {
 // videoEngine is where m plays, as the settings choose.
 func (a *App) videoEngine(m model.Message) string {
 	g := a.preferences.Global()
+	if pageVideos && g.VideoPlayer != videoExternal && m.Kind == model.MessageVideo && m.Media != nil {
+		return videoPage
+	}
 	found := video.ResolveFFmpeg(g.FFmpegPath) != "" && video.ResolveFFprobe(g.FFmpegPath) != ""
 	return videoEngineOf(m, g.VideoPlayer, g.AnimationPlayer == "wasm" || !found, found)
 }
@@ -769,6 +798,7 @@ func (a *App) videoEngine(m model.Message) string {
 // configureViewer lets v play videos as the settings choose, at the volume
 // the client's sound has, pausing the window's audio player as one starts.
 func (a *App) configureViewer(v *mediaViewer) {
+	v.window = a.window
 	v.share.picker.navigate = a.openForwarded
 	v.videoEngine = a.videoEngine
 	// Its plates blur with the toasts.

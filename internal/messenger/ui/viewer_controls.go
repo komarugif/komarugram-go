@@ -338,7 +338,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		// plate hid under the pointer, came back as the pointer met it
 		// again, and hid again.
 		area := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops)
-		v.plateFill(gtx, size, plate.Min, color.NRGBA{A: 160})
+		v.plateFill(gtx, size, plate.Min, color.NRGBA{A: 160}, shown)
 		event.Op(gtx.Ops, &c.plate)
 		d := gtx.Dp(40)
 		x := gtx.Dp(4)

@@ -211,6 +211,33 @@ up to 64×64 pixels, what the worker cannot decode, and browsers without
 `OffscreenCanvas` are left to Go. To compare the two decoders, build
 `./internal/messenger/stills` as a test and open it in `test.html`.
 
+### Videos in the viewer
+
+The page's own `<video>` plays the videos of the media viewer: decoded on
+Go's thread, they fell behind the sound. The element lies under the window's
+canvas, which the viewer clears where the picture is
+(`paint.PushWindowMask` of the Gio fork), so the controls, the caption and
+the menus are drawn over it as over any picture. Gio cannot blur what is
+under its canvas: below each plate lies an element with a `backdrop-filter`.
+While the viewer closes, and in the editor, the canvas draws a still of the
+video instead. This is `internal/messenger/ui/viewer_page.go` and
+`viewer_page_js.go`.
+
+The file is not downloaded first. `stream.js`, a service worker, answers the
+element's requests for `stream/<token>/…` with what Go reads
+(`pkg/player/stream_js.go`), up to 1 MiB at a time. It passes all other
+requests by, stores nothing, and is registered when the first video opens.
+Service workers need HTTPS or `localhost`. The server must give `stream.js`
+at the root of the client, as JavaScript, and the Content-Security-Policy
+must allow `'self'` for scripts and media, as that of `cmd/web-build` does.
+
+Without a service worker, or for a codec the browser does not decode, the
+video plays in the decoder workers as before; the console says why. Video
+messages and GIFs in the chats always play so. The external player, when the
+settings choose it, stays the choice.
+
+`TestServeAnswersRanges` of `./pkg/player` checks the worker in `test.html`.
+
 ### Emoji packs
 
 Installing an emoji pack cuts its sprites into cells. `cells.js`, shipped

@@ -81,3 +81,7 @@
 #giowindow[data-theme="dark"] .gio-frame { --surface: #253445; --ink: #edf4fa; }
 .gio-leaving { pointer-events: none; }
 .gio-leaving canvas { width: 100%; height: 100%; display: block; }
+/* What plays under a window's canvas, which is clear over it. */
+.gio-under { position: absolute; inset: 0; overflow: hidden; background: #08090c; }
+.gio-under > * { position: absolute; }
+.gio-under > video { object-fit: fill; }

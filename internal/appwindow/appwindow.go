@@ -88,6 +88,8 @@ type Spec struct {
 type Window struct {
 	*app.Window
 	host *Host
+	// page is where the window is in a page, in a browser.
+	page pageView
 	// Motion decides whether widgets animate; the window applies it to
 	// every frame.
 	Motion *motion.Settings
@@ -624,6 +626,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			w.view, w.captureApplied = handle, false
 			w.guardViewClose()
 		}
+		w.page.take(ev)
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
 		}

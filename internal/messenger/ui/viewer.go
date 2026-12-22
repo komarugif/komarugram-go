@@ -31,6 +31,7 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
+	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
@@ -67,6 +68,10 @@ const (
 // its neighbours and a strip of thumbnails below. It pages the chat's photos and videos, its
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
+	// window is the one it is drawn in, and under what is of a video of the
+	// page there: see viewer_page.go.
+	window       *appwindow.Window
+	under        videoUnder
 	inline       *inlinePreview
 	rounds       *roundStrip
 	inlineButton widget.Clickable
@@ -1160,6 +1165,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		v.edit.placeStage(gtx, size)
 	}
 	v.behind = nil
+	v.under.begin(closeGone > 0 || editing)
 	func() {
 		// A picture that is closing shrinks and fades where it is.
 		if closeGone > 0 {
@@ -1182,6 +1188,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 			call := recording.Stop()
 			call.Add(gtx.Ops)
 			v.behind = &call
+			v.under.blur = true
 		}
 	}()
 	captionTop := math.MaxInt
@@ -1192,6 +1199,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		chromeGtx = gtx.Disabled()
 	}
 	if chrome > 0 {
+		v.under.chrome = chrome
+		over := op.Record(gtx.Ops)
 		fading := paint.PushOpacity(gtx.Ops, chrome)
 		if rounds != nil {
 			rounds.area(chromeGtx, view)
@@ -1215,7 +1224,11 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		// The controls' menus open over all of it.
 		menus.Add(gtx.Ops)
 		fading.Pop()
+		call := over.Stop()
+		v.under.clearPlates(gtx)
+		call.Add(gtx.Ops)
 	}
+	v.video.place(v.window, v.under.videoPlace)
 	// The strip goes down out of the window, and comes back up: for the editor,
 	// and as the viewer opens and closes, when it comes up from below the
 	// window instead of fading in.
@@ -1426,8 +1439,17 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 	// ring while it opens.
 	vs := v.video.state(item)
 	if video && vs.active {
+		v.under.picture = image.Rectangle{Min: origin, Max: origin.Add(shown)}
 		if picture := v.video.picture(item, gtx.Now, shown); picture != nil {
 			im = picture
+		} else if page := v.video.onPage(item); page != nil && page.ready() {
+			if v.under.covered {
+				if still := page.still(shown); still != nil {
+					im = still
+				}
+			} else {
+				v.under.hole = true
+			}
 		}
 	}
 	showRing = (showRing || vs.loading) && !holding
@@ -1457,7 +1479,9 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 				pointer.CursorPointer.Add(gtx.Ops)
 			}
 			gtx.Constraints = layout.Exact(shown)
-			if im == nil {
+			if v.under.hole {
+				clearWindow(gtx, clip.Rect{Max: shown}.Op(), 1)
+			} else if im == nil {
 				fillRect(gtx, token.NewMatColorFromHexRGB(0x1d2127), shown)
 			} else if round {
 				widget.Image{Src: v.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
@@ -1591,7 +1615,7 @@ func (v *mediaViewer) layoutCaption(gtx layout.Context, m model.Message, stage i
 		if v.inline != nil {
 			semantic.LabelOp(m.Text).Add(gtx.Ops)
 		}
-		v.plateFill(gtx, size, at, color.NRGBA{A: 150})
+		v.plateFill(gtx, size, at, color.NRGBA{A: 150}, 1)
 		plate.Pop()
 		offset(gtx, image.Pt(pad, gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
 			call.Add(gtx.Ops)
@@ -1611,8 +1635,15 @@ func (v *mediaViewer) layoutCaption(gtx layout.Context, m model.Message, stage i
 // top left corner is at origin in the viewer, with the dark fill its white
 // text is read on: over what is under the plate, blurred, when the plates
 // blur (the toasts' switch), which shows through the fill as it did sharp.
-func (v *mediaViewer) plateFill(gtx layout.Context, size, origin image.Point, fill color.NRGBA) {
-	if v.behind != nil {
+// Over a video of the page, the page blurs it. shown is how much of the plate
+// is seen, of the viewer's controls.
+func (v *mediaViewer) plateFill(gtx layout.Context, size, origin image.Point, fill color.NRGBA, shown float32) {
+	if v.under.hole {
+		fill.A = pageShade(fill.A)
+		if v.under.blur {
+			v.under.plates = append(v.under.plates, pagePlate{area: image.Rectangle{Min: origin, Max: origin.Add(size)}, shown: shown * v.under.chrome})
+		}
+	} else if v.behind != nil {
 		// Around the picture is the viewer's backdrop, which may be
 		// translucent itself: opaque here, not to blur the desktop in.
 		base := v.backdropColor
