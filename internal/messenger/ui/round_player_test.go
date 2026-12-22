@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image"
 	"io"
 	"os"
 	"slices"
@@ -242,4 +243,45 @@ func TestRoundWithOpusSound(t *testing.T) {
 	}
 	defer sound.(*opusSound).close()
 	check(sound, samples)
+}
+
+// A video message of VP9 in MP4, as Firefox may record it, plays in the client:
+// in the history and in the viewer, moved as well.
+func TestRoundOfVP9(t *testing.T) {
+	data, err := os.ReadFile("../../../pkg/mp4/testdata/vp9.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, open := range map[string]func() (*roundVideo, error){
+		"history": func() (*roundVideo, error) { return openRound(t.Context(), data) },
+		"viewer":  func() (*roundVideo, error) { return openVideoFile(t.Context(), fileOf(data)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			round, err := open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer round.close()
+			if d := round.duration(); d != time.Second {
+				t.Errorf("it lasts %v", d)
+			}
+			// Red for half a second, then blue.
+			look := func(red bool) {
+				t.Helper()
+				if _, err := round.video.Next(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				round.show()
+				c := round.takeIn(time.Now(), image.Pt(32, 32)).(*image.RGBA).RGBAAt(16, 16)
+				if red && (c.R < 200 || c.B > 60) || !red && (c.B < 200 || c.R > 60) {
+					t.Errorf("the picture is %v", c)
+				}
+			}
+			look(true)
+			if i, err := round.video.Seek(t.Context(), 700*time.Millisecond); err != nil || i != 5 {
+				t.Fatalf("moved to picture %d: %v", i, err)
+			}
+			look(false)
+		})
+	}
 }

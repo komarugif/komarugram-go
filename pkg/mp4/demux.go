@@ -42,8 +42,8 @@ const MaxAudioSamples = 1 << 22
 var ErrNotMP4 = errors.New("mp4: not an MP4 file")
 
 // ErrUnsupported is returned for an MP4 file without a video track of a
-// codec read here: H.264 or MPEG-4 Part 2.
-var ErrUnsupported = errors.New("mp4: no H.264 or MPEG-4 video track")
+// codec read here: H.264, MPEG-4 Part 2 or VP9.
+var ErrUnsupported = errors.New("mp4: no H.264, MPEG-4 or VP9 video track")
 
 // Codec is the codec of a video track.
 type Codec int
@@ -57,6 +57,10 @@ const (
 	// object layer headers, which may be empty when the samples carry
 	// them; its samples are the bitstream as it is.
 	MPEG4
+	// VP9 is VP9 of 8 bits, 4:2:0 (vp09), which video messages recorded in
+	// some browsers are. Its samples tell all its decoder needs (pkg/vp9):
+	// it has no configuration.
+	VP9
 )
 
 // Sample is one coded picture in decoding order, as length-prefixed NAL units.
@@ -72,7 +76,7 @@ type File struct {
 	Codec Codec
 	// Config is, for H.264, the AVCDecoderConfigurationRecord (avcC): the
 	// parameter sets and the length of the NAL unit prefixes of the
-	// samples; for MPEG-4, see MPEG4.
+	// samples; for the others, see MPEG4 and VP9.
 	Config []byte
 	// Samples are in decoding order, which is also the order to feed them;
 	// a file read where it lies (DemuxAt) has none, its samples read with
@@ -146,7 +150,9 @@ type track struct {
 	config        []byte
 	// mpeg4 is set for an mp4v entry of MPEG-4 Visual, whose config may
 	// be empty.
-	mpeg4                bool
+	mpeg4 bool
+	// vp9 is set for a vp09 entry of a profile decoded here.
+	vp9                  bool
 	deltas, offsets      []uint32 // stts and ctts, expanded per sample
 	sizes                []uint32
 	chunkOffsets         []uint64
@@ -166,13 +172,13 @@ type track struct {
 
 // playable tells whether t is a video track of a codec read here.
 func (t *track) playable() bool {
-	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.codec == "mp4v" && t.mpeg4)
+	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.codec == "mp4v" && t.mpeg4 || t.vp9)
 }
 
 // chunkRun is an stsc entry: from chunk first on, chunks hold samples each.
 type chunkRun struct{ first, samples uint32 }
 
-// Demux parses data and returns its first H.264 video track.
+// Demux parses data and returns its first video track of a codec read here.
 func Demux(data []byte) (*File, error) {
 	var moov []byte
 	sawFtyp := false
@@ -219,8 +225,8 @@ func Demux(data []byte) (*File, error) {
 }
 
 // DemuxAt parses the file of size bytes that r reads, and returns its first
-// H.264 video track, whose samples are read from r as they are fed: of the
-// file it reads the box headers and the movie box, where it is. It takes
+// video track of a codec read here, whose samples are read from r as they
+// are fed: of the file it reads the box headers and the movie box, where it is. It takes
 // videos of up to MaxVideoSamples pictures.
 func DemuxAt(r io.ReaderAt, size int64) (*File, error) {
 	moov, err := readMoov(r, size)
@@ -407,7 +413,7 @@ func parseTable(kind string, body []byte, t *track) error {
 			if kind == "Opus" {
 				return parseOpus(body, t)
 			}
-			if kind != "avc1" && kind != "avc3" && kind != "mp4v" {
+			if kind != "avc1" && kind != "avc3" && kind != "mp4v" && kind != "vp09" {
 				return nil
 			}
 			// A VisualSampleEntry: 8 bytes of SampleEntry, 16 reserved, the
@@ -434,7 +440,18 @@ func parseTable(kind string, body []byte, t *track) error {
 					// 0x6a) and the rest are left out.
 					t.mpeg4, t.config = object == 0x20, info
 				}
-				if kind == "avcC" && t.config == nil && t.codec != "mp4v" {
+				if kind == "vpcC" && t.codec == "vp09" {
+					_, rest, err := fullBox(body)
+					if err != nil {
+						return err
+					}
+					if len(rest) < 3 {
+						return fmt.Errorf("mp4: bad vpcC")
+					}
+					// Profile 0 is what pkg/vp9 decodes.
+					t.vp9 = rest[0] == 0
+				}
+				if kind == "avcC" && t.config == nil && (t.codec == "avc1" || t.codec == "avc3") {
 					if len(body) < 7 || body[0] != 1 {
 						return fmt.Errorf("mp4: bad avcC")
 					}
@@ -592,8 +609,11 @@ func (t *track) timing(file *File) error {
 		return fmt.Errorf("mp4: size %dx%d", t.width, t.height)
 	}
 	file.Width, file.Height, file.Config = t.width, t.height, t.config
-	if t.codec == "mp4v" {
+	switch t.codec {
+	case "mp4v":
 		file.Codec = MPEG4
+	case "vp09":
+		file.Codec = VP9
 	}
 	t.colors(file)
 	if !file.Keyframe(0) {

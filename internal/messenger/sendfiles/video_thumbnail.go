@@ -47,7 +47,7 @@ func decodedThumbnail(ctx context.Context, path string, side int) (*image.RGBA, 
 	size := image.Pt(w, h)
 	index, err := webm.ReadFirstPicture(f, info.Size())
 	if err == nil {
-		return vp9Thumbnail(ctx, index, size)
+		return vp9Thumbnail(ctx, size, func(rt *vp9.Runtime) (*vp9.Video, error) { return rt.OpenFile(ctx, index) })
 	}
 	if !errors.Is(err, webm.ErrNotWebM) {
 		return nil, err
@@ -55,6 +55,13 @@ func decodedThumbnail(ctx context.Context, path string, side int) (*image.RGBA, 
 	file, err := mp4.DemuxAt(f, info.Size())
 	if err != nil {
 		return nil, err
+	}
+	if file.Codec == mp4.VP9 {
+		im, err := vp9Thumbnail(ctx, size, func(rt *vp9.Runtime) (*vp9.Video, error) { return rt.OpenMP4(ctx, file) })
+		if err != nil {
+			return nil, err
+		}
+		return toRGBA(orient(im, exifTurn(c.Turn))), nil
 	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {
@@ -76,14 +83,14 @@ func decodedThumbnail(ctx context.Context, path string, side int) (*image.RGBA, 
 	return toRGBA(orient(v.Picture(size), exifTurn(c.Turn))), nil
 }
 
-// vp9Thumbnail decodes the first picture of index at size.
-func vp9Thumbnail(ctx context.Context, index *webm.Index, size image.Point) (*image.RGBA, error) {
+// vp9Thumbnail decodes the first picture of the video that open opens, at size.
+func vp9Thumbnail(ctx context.Context, size image.Point, open func(*vp9.Runtime) (*vp9.Video, error)) (*image.RGBA, error) {
 	rt, err := vp9.NewRuntimeWithLimits(ctx, vp9.PictureLimits)
 	if err != nil {
 		return nil, err
 	}
 	defer rt.Close(context.Background())
-	v, err := rt.OpenFile(ctx, index)
+	v, err := open(rt)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +123,7 @@ func WebMFirstPicture(ctx context.Context, r io.ReaderAt, size int64) ([]byte, w
 		return picture, webm.Meta{}, err
 	}
 	w, h := fitted(index.Width, index.Height, thumbSide)
-	img, err := vp9Thumbnail(ctx, index, image.Pt(w, h))
+	img, err := vp9Thumbnail(ctx, image.Pt(w, h), func(rt *vp9.Runtime) (*vp9.Video, error) { return rt.OpenFile(ctx, index) })
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, webm.Meta{}, ctx.Err()

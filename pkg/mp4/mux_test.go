@@ -123,3 +123,37 @@ func TestMuxPlaysInFFmpeg(t *testing.T) {
 		}
 	}
 }
+
+func TestMuxVP9(t *testing.T) {
+	data, err := os.ReadFile("testdata/vp9.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Demux(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want.Codec != VP9 || want.Width != 64 || want.Height != 64 || len(want.Samples) != 10 {
+		t.Fatalf("codec %d, %dx%d, %d samples", want.Codec, want.Width, want.Height, len(want.Samples))
+	}
+	track := MuxTrack{Codec: MuxVP9, Config: []byte{0, 21}, Width: 64, Height: 64, Timescale: 10, Length: 10}
+	for _, s := range want.Samples {
+		track.Samples = append(track.Samples, MuxSample{Data: s.Data, Duration: 1, Keyframe: s.Keyframe})
+	}
+	var out bytes.Buffer
+	if err := Mux(&out, track); err != nil {
+		t.Fatal(err)
+	}
+	got, err := DemuxAt(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Codec != VP9 || got.Len() != len(want.Samples) || got.Duration != time.Second {
+		t.Fatalf("codec %d, %d samples in %v", got.Codec, got.Len(), got.Duration)
+	}
+	for i, s := range want.Samples {
+		if b, err := got.Sample(i, nil); err != nil || !bytes.Equal(b, s.Data) || got.Keyframe(i) != s.Keyframe {
+			t.Fatalf("picture %d changed: %v", i, err)
+		}
+	}
+}

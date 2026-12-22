@@ -21,19 +21,32 @@ const opusCodec = "A_OPUS"
 // openWebMVideo starts decoding the VP9 video of index. One over HD, as for the
 // H.264 sandbox, or in another codec, goes to the external player: errFormat.
 func openWebMVideo(ctx context.Context, index *webm.Index) (*roundVideo, error) {
-	if !videoHD(index.Width, index.Height) {
-		return nil, fmt.Errorf("%w: a WebM of %dx%d", errFormat, index.Width, index.Height)
+	round, err := openVP9Video(ctx, index.Width, index.Height, func(rt *vp9.Runtime) (*vp9.Video, error) {
+		return rt.OpenFile(ctx, index)
+	})
+	if err != nil {
+		return nil, err
+	}
+	round.index = index
+	return round, nil
+}
+
+// openVP9Video starts a decoder of VP9 for a video of width×height, which open
+// opens with it.
+func openVP9Video(ctx context.Context, width, height int, open func(*vp9.Runtime) (*vp9.Video, error)) (*roundVideo, error) {
+	if !videoHD(width, height) {
+		return nil, fmt.Errorf("%w: a VP9 video of %dx%d", errFormat, width, height)
 	}
 	rt, err := vp9.NewRuntimeWithLimits(ctx, vp9.VideoLimits)
 	if err != nil {
 		return nil, err
 	}
-	v, err := rt.OpenFile(ctx, index)
+	v, err := open(rt)
 	if err != nil {
 		rt.Close(context.Background())
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
 	}
-	return &roundVideo{rt: rt, video: v, index: index}, nil
+	return &roundVideo{rt: rt, video: v}, nil
 }
 
 // openWebMSound opens the sound of index: Opus decoded in its sandbox, read from

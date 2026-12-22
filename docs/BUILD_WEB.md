@@ -288,8 +288,8 @@ that it has some that then fail. The first that works is taken:
   context of the page is lost ("CONTEXT_LOST_WEBGL: loseContext: context lost"
   in the console). The recording goes on over such a loss. Firefox reorders the pictures of
   High, which the file does not tell, so it records Baseline. Firefox on Linux
-  encodes no H.264 in a locale whose decimals have a comma, and records VP9;
-  the client outside a browser does not play VP9 in MP4 by itself.
+  encodes no H.264 in a locale whose decimals have a comma, and records VP9,
+  which `pkg/vp9` plays outside a browser.
 - sound: AAC, or Opus where the browser has no AAC encoder, as Chrome and
   Firefox on Linux have not. The client plays both.
 
