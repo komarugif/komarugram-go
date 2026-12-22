@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -81,6 +82,8 @@ type Cache struct {
 	// disk is what the cache knows of the room on its volume (full.go).
 	disk fullDisk
 	stop chan struct{}
+	// batch is how many messages are saved in one transaction, 0 for all.
+	batch int
 }
 
 func Open(path, account string, protection *security.Manager) (*Cache, error) {
@@ -96,6 +99,9 @@ func OpenWithMediaDir(path, dir, account string, protection *security.Manager) (
 		}
 	}
 	c := &Cache{path: path, mediaDir: dir, account: account, protection: protection, mediaBudget: mediaBudget, stop: make(chan struct{}), envIDs: map[model.RenderEnvironment]int64{}, heightLimits: defaultHeightLimits, heightsChecked: map[int64]time.Time{}}
+	if runtime.GOOS == "js" {
+		c.batch = webBatch
+	}
 	c.SetMediaLimit(0)
 	if err := c.open(); err != nil {
 		return nil, err
@@ -364,7 +370,35 @@ func (c *Cache) Get(ctx context.Context, key string, value any) (bool, error) {
 	}
 	return true, json.Unmarshal(b, value)
 }
+
+// webBatch is how many messages are saved at once in a browser.
+const webBatch = 10
+
+// saveMessages saves msgs, in batches where the cache has a batch. A page
+// has one thread: a hundred messages saved in one go held it for most of a
+// second, longer than the sound queued. Between the batches the page and
+// the readers of the cache have their turn. A failure leaves the batches
+// before it saved: the span of a page is added only once all of it is, and
+// messages saved again stay as they are.
 func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
+	for i := range msgs {
+		if msgs[i].Key.AccountID != c.account {
+			return errors.New("historycache: wrong account")
+		}
+	}
+	for c.batch > 0 && len(msgs) > c.batch {
+		if err := c.saveBatch(ctx, msgs[:c.batch]); err != nil {
+			return err
+		}
+		msgs = msgs[c.batch:]
+		// Only a timer gives the page its turn: Gosched stays in Go.
+		time.Sleep(time.Millisecond)
+	}
+	return c.saveBatch(ctx, msgs)
+}
+
+// saveBatch saves msgs, all or none.
+func (c *Cache) saveBatch(ctx context.Context, msgs []model.Message) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tx, err := c.db.BeginTx(ctx, nil)
@@ -373,13 +407,11 @@ func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 	}
 	defer tx.Rollback()
 	edited := false
+	q := prepared(tx)
 	for _, m := range msgs {
-		if m.Key.AccountID != c.account {
-			return errors.New("historycache: wrong account")
-		}
 		if m.Key.ChatID > -1000000000000 {
 			var deleted int
-			if err = tx.QueryRowContext(ctx, `SELECT count(*) FROM global_deletions WHERE id=?`, m.Key.MessageID).Scan(&deleted); err != nil {
+			if err = q.QueryRowContext(ctx, `SELECT count(*) FROM global_deletions WHERE id=?`, m.Key.MessageID).Scan(&deleted); err != nil {
 				return err
 			}
 			if deleted != 0 {
@@ -387,7 +419,7 @@ func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 			}
 		}
 		if c.keepEdits.Load() && !m.Outgoing {
-			kept, err := keepEdit(ctx, tx, m)
+			kept, err := keepEdit(ctx, q, m)
 			if err != nil {
 				return err
 			}
@@ -398,7 +430,7 @@ func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 			return err
 		}
 		// Tombstones prevent a late history response from resurrecting a deletion.
-		res, err := tx.ExecContext(ctx, `INSERT INTO messages(chat,id,payload) VALUES(?,?,?) ON CONFLICT(chat,id) DO UPDATE SET payload=excluded.payload WHERE messages.deleted=0`, m.Key.ChatID, m.Key.MessageID, b)
+		res, err := q.ExecContext(ctx, `INSERT INTO messages(chat,id,payload) VALUES(?,?,?) ON CONFLICT(chat,id) DO UPDATE SET payload=excluded.payload WHERE messages.deleted=0`, m.Key.ChatID, m.Key.MessageID, b)
 		if err != nil {
 			return err
 		}
@@ -407,7 +439,7 @@ func (c *Cache) saveMessages(ctx context.Context, msgs []model.Message) error {
 		if n, err := res.RowsAffected(); err != nil {
 			return err
 		} else if n > 0 {
-			if err = refMessageTx(ctx, tx, &m, refMessage, false); err != nil {
+			if err = refMessageTx(ctx, q, &m, refMessage, false); err != nil {
 				return err
 			}
 			c.refs.hold(&m)

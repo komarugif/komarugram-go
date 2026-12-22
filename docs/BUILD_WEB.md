@@ -158,6 +158,9 @@ there for when sessions are kept.
   draws nothing. A call from JavaScript into Go returns only once every
   goroutine waits, so `memfs.js` answers Go's calls in a microtask, as
   Node does, never from inside the call.
+  Messages are saved in transactions of ten with a timer between them
+  (`webBatch` in `historycache`), so that a page of history does not hold
+  the thread; other systems save all in one.
 
 ## Decoder workers
 

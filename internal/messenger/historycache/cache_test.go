@@ -81,6 +81,50 @@ func TestPersistencePagingDeletionAndLayouts(t *testing.T) {
 		t.Fatal("bad forward cache page", e)
 	}
 }
+
+// A browser saves a page in batches: all of it is there after, a deletion
+// stays one, and a page with a message of another account saves nothing.
+func TestMessagesAreSavedInBatches(t *testing.T) {
+	ctx := context.Background()
+	c, err := Open(filepath.Join(t.TempDir(), "history"), "a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.batch = 3
+	page := func(chat int64, n int) (msgs []model.Message) {
+		for i := 1; i <= n; i++ {
+			msgs = append(msgs, model.Message{Key: model.MessageKey{AccountID: "a", ChatID: chat, MessageID: model.MessageID(i)}, Text: "text",
+				Media: &model.MessageMedia{ID: fmt.Sprintf("document/%d", i)}})
+		}
+		return msgs
+	}
+	if err := c.Delete(ctx, 7, []int{5}); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{10, 9, 2} {
+		if err := c.SaveMessages(ctx, page(7, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := c.Range(ctx, 7, 1, 100, 100)
+	if err != nil || len(got) != 9 {
+		t.Fatalf("%d messages kept, want 9: %v", len(got), err)
+	}
+	var refs int
+	if err := c.db.QueryRow(`SELECT count(*) FROM media_refs WHERE chat=7`).Scan(&refs); err != nil || refs != 9 {
+		t.Errorf("%d references kept, want 9: %v", refs, err)
+	}
+	other := page(8, 10)
+	other[9].Key.AccountID = "b"
+	if err := c.SaveMessages(ctx, other); err == nil {
+		t.Error("a message of another account was saved")
+	}
+	if n, err := c.Count(ctx, 8); err != nil || n != 0 {
+		t.Errorf("%d messages of a page refused were kept: %v", n, err)
+	}
+}
+
 func TestAccountAndChannelIsolation(t *testing.T) {
 	ctx := context.Background()
 	c, e := Open(filepath.Join(t.TempDir(), "h"), "a", nil)
