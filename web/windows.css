@@ -17,6 +17,12 @@
 .gio-frame.expanded { border-radius: 0; box-shadow: none; }
 .gio-frame .gio-view { top: 36px; overflow: hidden; border-radius: 0 0 10px 10px; }
 .gio-frame.expanded .gio-view { border-radius: 0; }
+/* A window that lets show what is behind it keeps its title bar opaque. */
+.gio-frame.clear { background: none; }
+.gio-frame.clear .gio-bar { background: var(--surface); border-radius: 10px 10px 0 0; }
+.gio-frame.clear.folded .gio-bar { border-radius: 10px; }
+.gio-frame.clear.expanded .gio-bar { border-radius: 0; }
+.gio-frame.blurred { -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
 .gio-bar {
 	display: flex;
 	align-items: center;

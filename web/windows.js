@@ -8,6 +8,7 @@
 	const windows = [];
 	let active;
 	let animate = false;
+	const blurs = ["", "-webkit-"].some(p => CSS.supports(p + "backdrop-filter", "blur(1px)"));
 
 	// The messenger resolves automatic theme, power saving and the
 	// individual dialog switch. Apply changes to folded windows too.
@@ -64,6 +65,7 @@
 			view.gioPrimary = this.primary;
 			view.gioMode = "windowed";
 			view.gioFocused = false;
+			view.gioBlurs = blurs;
 			view.gioConfigure = opts => this.configure(opts);
 			view.gioPerform = action => this.perform(action);
 			view.gioDispose = () => this.dispose();
@@ -125,6 +127,9 @@
 			this.options = opts;
 			this.caption.textContent = opts.title;
 			this.topMost = opts.topMost;
+			// What lies behind shows where the canvas is clear, blurred or not.
+			this.frame.classList.toggle("clear", !!opts.transparent);
+			this.frame.classList.toggle("blurred", !!(opts.transparent && opts.blur));
 			if (opts.width) {
 				this.width = opts.width;
 				this.height = opts.height;
@@ -234,9 +239,9 @@
 					this.frame.style.opacity = "";
 					if (!this.folded && this.frame.isConnected) {
 						this.opening = this.frame.animate([
-							{ opacity: 0, transform: "translateY(8px)" },
+							{ opacity: 0, transform: "scale(.9)" },
 							{ opacity: 1, transform: "none" },
-						], { duration: 180, fill: "backwards", easing: "cubic-bezier(.2,0,0,1)" });
+						], { duration: 250, fill: "backwards", easing: "cubic-bezier(0,0,0,1)" });
 					}
 				}
 			});
@@ -256,7 +261,9 @@
 				image.height = canvas.height;
 				// A lost WebGL context must never prevent window teardown.
 				try {
-					image.getContext("2d")?.drawImage(canvas, 0, 0);
+					const context = image.getContext("2d");
+					context?.drawImage(canvas, 0, 0);
+					this.fillHoles(context, canvas);
 				} catch {
 					return;
 				}
@@ -264,9 +271,21 @@
 			const style = getComputedStyle(this.frame);
 			const start = { opacity: style.opacity, transform: style.transform };
 			root.append(copy);
-			const exit = copy.animate([start, { opacity: 0, transform: "translateY(6px)" }],
-				{ duration: 130, easing: "ease-in", fill: "forwards" });
+			const exit = copy.animate([start, { opacity: 0, transform: "scale(.9)" }],
+				{ duration: 150, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" });
 			exit.onfinish = exit.oncancel = () => copy.remove();
+		}
+
+		// fillHoles draws the videos under the canvas where it is clear for
+		// them: what is behind the window would show there.
+		fillHoles(context, canvas) {
+			const at = canvas.getBoundingClientRect(), scale = canvas.width / at.width;
+			context.globalCompositeOperation = "destination-over";
+			for (const video of this.view.querySelectorAll(".gio-under > video")) {
+				const r = video.getBoundingClientRect();
+				if (video.readyState < 2 || getComputedStyle(video).visibility === "hidden") continue;
+				context.drawImage(video, (r.left - at.left) * scale, (r.top - at.top) * scale, r.width * scale, r.height * scale);
+			}
 		}
 
 		dispose() {

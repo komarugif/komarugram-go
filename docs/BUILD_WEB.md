@@ -62,10 +62,14 @@ window without signing in.
 
 Title bars follow the messenger's color theme, including changes while a
 window is open or folded. Automatic mode follows the browser's
-`prefers-color-scheme`. Child windows animate on entry and exit when both
+`prefers-color-scheme`. Child windows grow in and shrink out, fading, when both
 the current power policy and the dialog animation setting allow it.
-The main window stays fixed. Closing releases the Gio view immediately.
-Only a non-interactive copy of its last frame remains during the fade.
+A window that asks for transparency shows the page and the windows behind it
+where its canvas is clear, blurred with `backdrop-filter` if it asks for that
+too: the media viewer's does, as the setting of its blur says. The title bar
+stays opaque. The main window stays fixed. Closing releases the Gio view
+immediately. Only a non-interactive copy of its last frame, and of the videos
+under it, remains during the fade.
 
 The page installs `gioCreateWindow` on `#giowindow` before Go starts.
 `web/windows.js` manages stacking, focus and geometry in CSS pixels.

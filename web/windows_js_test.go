@@ -3,10 +3,14 @@
 package web
 
 import (
+	"image"
 	"syscall/js"
 	"testing"
 
 	"gioui.org/app"
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/op"
 )
@@ -171,5 +175,146 @@ func TestPageFrameEffects(t *testing.T) {
 	view.Call("gioDispose")
 	if root.Call("querySelector", ".gio-frame").Truthy() {
 		t.Fatal("closing should be immediate")
+	}
+}
+
+// A window that asks for transparency lets show what is behind it, blurred
+// when it asks so, and an opaque one nothing; the options may change while
+// it is open.
+func TestTransparentWindow(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("needs the browser test page")
+	}
+	next := func(w *app.Window) app.Config {
+		t.Helper()
+		for {
+			switch e := w.Event().(type) {
+			case app.ConfigEvent:
+				return e.Config
+			case app.DestroyEvent:
+				t.Fatalf("closed: %v", e.Err)
+			case app.FrameEvent:
+				e.Frame(new(op.Ops))
+			}
+		}
+	}
+	open := func(opts ...app.Option) (*app.Window, js.Value) {
+		w := new(app.Window)
+		w.Option(append(opts, app.Size(360, 220))...)
+		for {
+			switch e := w.Event().(type) {
+			case app.JSViewEvent:
+				return w, e.Element.Get("parentElement")
+			case app.FrameEvent:
+				e.Frame(new(op.Ops))
+			}
+		}
+	}
+	shows := func(frame js.Value) (clear, blurred bool) {
+		style := js.Global().Call("getComputedStyle", frame)
+		return style.Get("backgroundColor").String() == "rgba(0, 0, 0, 0)", style.Get("backdropFilter").String() != "none"
+	}
+	main, _ := open()
+	defer main.Perform(system.ActionClose)
+	w, frame := open(app.Transparent(true), app.BlurBehind(true))
+	defer w.Perform(system.ActionClose)
+	for _, c := range []struct{ transparent, blur bool }{{true, true}, {true, false}, {false, true}, {false, false}, {true, true}} {
+		w.Option(app.Transparent(c.transparent), app.BlurBehind(c.blur))
+		for cnf := next(w); cnf.Transparent != c.transparent || cnf.BlurBehind != c.blur; {
+			cnf = next(w)
+		}
+		if clear, blurred := shows(frame); clear != c.transparent || blurred != (c.transparent && c.blur) {
+			t.Errorf("asked for %+v: clear %v, blurred %v", c, clear, blurred)
+		}
+	}
+}
+
+// A window grows as it opens: what it is told meanwhile must not leave it
+// with the size it is shown at, nor its clicks where they are not.
+func TestOpeningWindowSize(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("needs the browser test page")
+	}
+	root := doc.Call("getElementById", "giowindow")
+	ops := new(op.Ops)
+	var size image.Point
+	var pressed []f32.Point
+	// frames handles the events of w until done, asked after each.
+	frames := func(w *app.Window, done func(js.Value) bool) {
+		t.Helper()
+		var view js.Value
+		for {
+			switch e := w.Event().(type) {
+			case app.JSViewEvent:
+				view = e.Element
+			case app.DestroyEvent:
+				t.Fatalf("closed: %v", e.Err)
+			case app.FrameEvent:
+				size = e.Size
+				gtx := app.NewContext(ops, e)
+				event.Op(gtx.Ops, w)
+				for {
+					ev, ok := gtx.Event(pointer.Filter{Target: w, Kinds: pointer.Press})
+					if !ok {
+						break
+					}
+					pressed = append(pressed, ev.(pointer.Event).Position)
+				}
+				gtx.Execute(op.InvalidateCmd{})
+				e.Frame(gtx.Ops)
+				if done(view) {
+					return
+				}
+			}
+		}
+	}
+	main := new(app.Window)
+	frames(main, func(js.Value) bool { return true })
+	defer main.Perform(system.ActionClose)
+	root.Call("gioPreferences", false, true)
+	defer root.Call("gioPreferences", false, false)
+
+	w := new(app.Window)
+	w.Option(app.Size(400, 200))
+	defer w.Perform(system.ActionClose)
+	var opening js.Value
+	step := 0
+	var laidOut image.Point
+	frames(w, func(view js.Value) bool {
+		frame := view.Get("parentElement")
+		canvas := view.Call("querySelector", "canvas")
+		switch {
+		case !opening.Truthy():
+			if a := frame.Call("getAnimations"); a.Length() > 0 {
+				// Held at its start, where the window is the smallest.
+				opening = a.Index(0)
+				opening.Call("pause")
+				opening.Set("currentTime", 0)
+				laidOut = size
+				view.Call("dispatchEvent", js.Global().Get("Event").New("giochange"))
+				rect := canvas.Call("getBoundingClientRect")
+				if shown := rect.Get("width").Float(); shown > 370 {
+					t.Errorf("the window is shown %v wide: it does not grow", shown)
+				}
+				at := map[string]any{
+					"button": 0, "buttons": 1, "bubbles": true,
+					"clientX": rect.Get("left").Float() + rect.Get("width").Float()*3/4,
+					"clientY": rect.Get("top").Float() + rect.Get("height").Float()/4,
+				}
+				canvas.Call("dispatchEvent", js.Global().Get("MouseEvent").New("mousedown", at))
+			}
+		default:
+			step++
+		}
+		return step > 3
+	})
+	if size != laidOut {
+		t.Errorf("the window is %v, laid out at %v", size, laidOut)
+	}
+	want := f32.Pt(float32(laidOut.X)*3/4, float32(laidOut.Y)/4)
+	if len(pressed) != 1 || max(pressed[0].X-want.X, want.X-pressed[0].X, pressed[0].Y-want.Y, want.Y-pressed[0].Y) > 2 {
+		t.Errorf("pressed at %v, want %v", pressed, want)
 	}
 }
