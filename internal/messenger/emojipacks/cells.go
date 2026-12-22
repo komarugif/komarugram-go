@@ -29,9 +29,12 @@ import (
 //	       one of the pixel before it in the row
 
 const (
-	cellsName    = ".cells"
-	cellsMagic   = "KGEC"
-	cellsVersion = 2
+	cellsName  = ".cells"
+	cellsMagic = "KGEC"
+	// cellsVersion goes up when the same sprites are cut into other cells;
+	// a pack installed before has them cut anew (Store.rebuildCells). 3:
+	// WebP decoded in its own colours, no longer paler.
+	cellsVersion = 3
 )
 
 // cellsHeader is the size of what precedes the table of offsets.
@@ -49,6 +52,16 @@ type cells struct {
 // buildCells cuts the cells of the sprite pack p, whose files are in dir,
 // into the file of cells there.
 func buildCells(ctx context.Context, dir string, p Pack) error {
+	tmp := filepath.Join(dir, cellsName+".tmp")
+	if err := writeCells(ctx, tmp, dir, p); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, cellsName))
+}
+
+// writeCells cuts the cells of the sprite pack p, whose files are in dir,
+// into the file at path.
+func writeCells(ctx context.Context, path, dir string, p Pack) error {
 	set, err := OpenSprites(dir, p)
 	if err != nil {
 		return err
@@ -67,11 +80,7 @@ func buildCells(ctx context.Context, dir string, p Pack) error {
 	binary.Write(&head, binary.LittleEndian, uint32(set.layout.Cell))
 	binary.Write(&head, binary.LittleEndian, uint32(set.count))
 	binary.Write(&head, binary.LittleEndian, offsets)
-	tmp := filepath.Join(dir, cellsName+".tmp")
-	if err := os.WriteFile(tmp, append(head.Bytes(), body...), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, cellsName))
+	return os.WriteFile(path, append(head.Bytes(), body...), 0o600)
 }
 
 // cutCellsHere cuts and packs the cells of a set on the caller's

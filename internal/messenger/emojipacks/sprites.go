@@ -12,11 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp" // Telegram Desktop's sprites are WebP
 
 	"gioui.org/text"
+
+	_ "komarugram/pkg/webp" // Telegram Desktop's sprites are WebP
 )
 
 // selector is U+FE0F, which asks for the emoji presentation of the
@@ -43,7 +45,8 @@ type SpriteSet struct {
 
 	// cells are the cells cut out of the pictures when the pack was
 	// installed, nil for a pack that was not: its pictures are decoded.
-	cells *cells
+	// Store.rebuildCells puts them in later, while windows draw.
+	cells atomic.Pointer[cells]
 
 	mu sync.Mutex
 	// decoded are the pictures decoded last, for a set without cells: a
@@ -113,7 +116,9 @@ func OpenSprites(dir string, p Pack) (*SpriteSet, error) {
 	if s.layout.List != "" && s.count <= cells-s.layout.Columns {
 		return nil, fmt.Errorf("%d emoji are listed for %d cells: the list is of another version of the set than the sprites", s.count, cells)
 	}
-	s.cells, _ = openCells(dir, s)
+	if c, err := openCells(dir, s); err == nil {
+		s.cells.Store(c)
+	}
 	return s, nil
 }
 
@@ -221,8 +226,8 @@ func (s *SpriteSet) Image(id, size int) image.Image {
 		return nil
 	}
 	out := image.NewRGBA(image.Rect(0, 0, size, size))
-	if s.cells != nil {
-		if cell, err := s.cells.read(id); err == nil {
+	if c := s.cells.Load(); c != nil {
+		if cell, err := c.read(id); err == nil {
 			draw.CatmullRom.Scale(out, out.Bounds(), cell, cell.Bounds(), draw.Src, nil)
 			return out
 		}
@@ -268,4 +273,11 @@ func (s *SpriteSet) sprite(n int) (image.Image, error) {
 	}
 	s.decoded[oldest] = decodedSprite{index: n, img: img, used: s.uses}
 	return img, nil
+}
+
+// dropDecoded gives back the memory of the pictures decoded.
+func (s *SpriteSet) dropDecoded() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.decoded = [decodedSprites]decodedSprite{}
 }
