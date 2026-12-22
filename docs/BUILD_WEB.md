@@ -196,6 +196,15 @@ are bundled for the web demo because its filesystem starts empty.
   secrets, the journal and provider calls. Decoder workers get none of
   those capabilities. The memory filesystem and SQLite path are unchanged.
 
+### Emoji packs
+
+Installing an emoji pack cuts its sprites into cells. `cells.js`, shipped
+beside the loader, does it in a worker of its own: the browser decodes
+each sprite and compresses its cells, and Go checks and writes the file.
+The worker ends with the installation, or when it is cancelled or silent
+for 30 s. A browser that cannot do this (no `OffscreenCanvas` or
+`CompressionStream`) leaves it to Go, which holds the page for seconds.
+
 ### Playback after enabling the relay
 
 In the maintainer's browser retest, emoji appeared and video displayed

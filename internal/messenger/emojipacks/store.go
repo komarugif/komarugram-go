@@ -177,7 +177,7 @@ func (s *Store) Install(ctx context.Context, src Source, p Pack, progress func(d
 		// The cells are cut out here, off the frame: a second or two for a
 		// set of Telegram Desktop's. A pack whose sprites are not what it
 		// says they are is turned down.
-		if err := buildCells(tmp, p); err != nil {
+		if err := buildCells(ctx, tmp, p); err != nil {
 			return err
 		}
 	}

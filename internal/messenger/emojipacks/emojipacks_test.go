@@ -544,7 +544,7 @@ func TestInstalledSpritesAreReadFromCells(t *testing.T) {
 func TestCellsOfAnotherPackAreNotUsed(t *testing.T) {
 	catalog, sprites, _ := testCatalog(t)
 	dir := filepath.Join(catalog, "sprites")
-	if err := buildCells(dir, sprites); err != nil {
+	if err := buildCells(context.Background(), dir, sprites); err != nil {
 		t.Fatal(err)
 	}
 	if set, err := OpenSprites(dir, sprites); err != nil || set.cells == nil {
