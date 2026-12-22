@@ -7,11 +7,11 @@ package ui
 import (
 	"context"
 
+	"komarugram/internal/messenger/model"
 	"komarugram/pkg/audio"
-	"komarugram/pkg/opus"
 )
 
 // Native playback always uses the shared mixer.
-func prepareVoice(context.Context, *opus.Reader, *audioSource, *audio.Stretched, int64, func(error)) (audioPlayback, error) {
+func prepareWorklet(context.Context, model.MessageKind, audio.Source, *audioSource, *audio.Stretched, int64, func(error)) (audioPlayback, error) {
 	return nil, nil
 }

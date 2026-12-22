@@ -63,40 +63,62 @@ class OtoWorkletProcessor extends AudioWorkletProcessor {
 }
 registerProcessor('oto-worklet-processor', OtoWorkletProcessor);
 
-// A voice message at its original speed needs only mono to stereo and
-// volume. The decoder owns the other end of the PCM port. The page sends
-// controls and gets the number of frames actually played, including
-// neither silence on underrun nor time paused.
-class VoiceProcessor extends AudioWorkletProcessor {
+// The page sends interleaved stereo after resampling, stretching and fades.
+// Count output frames for backpressure, but report source positions for
+// the seek bar. A delayed start can play silence without advancing it.
+class StereoProcessor extends AudioWorkletProcessor {
 	constructor() {
 		super();
 		this.volume = 1;
 		this.playing = false;
-		this.queue = [];
+		this.reset(0, 0);
 		this.port.onmessage = ({data}) => {
 			if (data.close) {
 				this.input?.close();
 				this.closed = true;
+				this.queue.length = 0;
 			} else if (data.clear) {
-				this.input?.close();
-				this.input = null;
-				this.queue = [];
-			} else if (data.input) {
-				this.input?.close();
-				this.input = data.input;
-				this.queue = [];
-				this.offset = 0;
-				this.generation = data.generation;
-				this.position = this.reported = data.position;
-				this.input.onmessage = e => {
-					if (this.input === data.input) this.queue.push(e.data);
-				};
+				this.reset(data.generation, data.position);
 			} else if ("volume" in data) {
 				this.volume = data.volume;
-			} else {
+			} else if ("playing" in data) {
 				this.playing = data.playing;
+				if (!this.playing && this.consumed !== this.reported) this.report();
+			} else if (data.generation === this.generation) {
+				if (data.input) {
+					// The decoder worker sends mono Opus directly at 1×.
+					this.input = data.input;
+					let next = data.position;
+					this.input.onmessage = ({data: samples}) => {
+						if (this.closed || this.input !== data.input) return;
+						const from = next;
+						next += samples.length;
+						this.queue.push({samples, from, to: next, mono: true});
+						this.eof = next >= data.samples;
+					};
+				} else if (data.eof) {
+					this.eof = true;
+					if (!this.queue.length) this.report();
+				} else {
+					this.queue.push({samples: new Int16Array(data.pcm), from: data.from, to: data.to});
+				}
 			}
 		};
+	}
+
+	reset(generation, position) {
+		this.input?.close();
+		this.input = null;
+		this.generation = generation;
+		this.position = position;
+		this.queue = [];
+		this.offset = this.consumed = this.reported = 0;
+		this.eof = false;
+	}
+
+	report() {
+		this.reported = this.consumed;
+		this.port.postMessage([this.generation, this.position, this.consumed, this.eof && !this.queue.length]);
 	}
 
 	process(inputs, outputs) {
@@ -104,20 +126,28 @@ class VoiceProcessor extends AudioWorkletProcessor {
 		if (!this.playing || !this.queue.length) return true;
 		const [left, right] = outputs[0];
 		const gain = this.volume / 32768;
-		for (let i = 0; i < left.length && this.queue.length; i++) {
-			const samples = this.queue[0];
-			left[i] = right[i] = samples[this.offset++] * gain;
-			this.position++;
-			if (this.offset === samples.length) {
+		let i = 0;
+		while (i < left.length && this.queue.length) {
+			const {samples, from, to, mono} = this.queue[0];
+			const frames = mono ? samples.length : samples.length / 2;
+			const n = Math.min(left.length - i, frames - this.offset);
+			for (let j = 0; j < n; j++, i++, this.offset++) {
+				if (mono) {
+					left[i] = right[i] = samples[this.offset] * gain;
+				} else {
+					left[i] = samples[2 * this.offset] * gain;
+					right[i] = samples[2 * this.offset + 1] * gain;
+				}
+			}
+			this.consumed += n;
+			this.position = from + Math.floor((to - from) * this.offset / frames);
+			if (this.offset === frames) {
 				this.queue.shift();
 				this.offset = 0;
 			}
 		}
-		if (this.position - this.reported >= 1920 || !this.queue.length) {
-			this.reported = this.position;
-			this.port.postMessage([this.generation, this.position]);
-		}
+		if (this.consumed - this.reported >= 1920 || !this.queue.length) this.report();
 		return true;
 	}
 }
-registerProcessor("komarugram-voice", VoiceProcessor);
+registerProcessor("komarugram-stereo", StereoProcessor);

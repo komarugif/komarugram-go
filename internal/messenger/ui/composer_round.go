@@ -668,7 +668,7 @@ func (r *roundReview) run(parent context.Context, path string) error {
 	file := fileOf(data)
 	defer file.close()
 	m := model.Message{Kind: model.MessageRound, Media: &model.MessageMedia{MIMEType: "video/mp4"}}
-	source, _, release, err := openAudio(ctx, m, file)
+	source, samples, release, err := openAudio(ctx, m, file)
 	if err != nil {
 		return err
 	}
@@ -676,14 +676,22 @@ func (r *roundReview) run(parent context.Context, path string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	playback, err := audio.Play(source)
+	stretch := audio.Stretch(source)
+	src := &audioSource{reader: stretch}
+	defer src.close()
+	failed := make(chan error, 1)
+	playback, err := preparePlayback(ctx, m.Kind, source, src, stretch, samples, func(err error) {
+		failed <- err
+		cancel()
+	})
 	if err != nil {
 		return err
 	}
 	defer playback.Close()
+	playback.Resume()
 	r.video.Store(v)
 	paused := false
-	return v.run(ctx, func() time.Duration {
+	err = v.run(ctx, func() time.Duration {
 		if playback.Ended() {
 			cancel()
 		}
@@ -697,4 +705,10 @@ func (r *roundReview) run(parent context.Context, path string) error {
 		}
 		return time.Duration(playback.Position()) * time.Second / audio.Rate
 	}, func() {})
+	select {
+	case failure := <-failed:
+		return failure
+	default:
+		return err
+	}
 }

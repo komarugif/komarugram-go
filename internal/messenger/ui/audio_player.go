@@ -152,6 +152,20 @@ type audioPlayback interface {
 	Close()
 }
 
+// preparePlayback opens a paused output for tracks, messages and the video
+// viewer. Native builds and browsers without AudioWorklet use Oto's mixer.
+func preparePlayback(ctx context.Context, kind model.MessageKind, reader audio.Source, src *audioSource, stretch *audio.Stretched, samples int64, fail func(error)) (audioPlayback, error) {
+	out, err := prepareWorklet(ctx, kind, reader, src, stretch, samples, fail)
+	if err != nil || out != nil {
+		return out, err
+	}
+	mixed, err := audio.Prepare(src)
+	if err != nil {
+		return nil, err
+	}
+	return mixed, nil
+}
+
 // audioState is what the player tells of a message.
 type audioState struct {
 	rate, bytes              int64
@@ -626,22 +640,12 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 			source.setFade(samplesOf(fadeIn), samplesOf(fadeOut), samples)
 			source.setDelay(samplesOf(delay))
 		}
-		switch {
-		case prepare != nil:
+		if prepare != nil {
 			playback, err = prepare(source)
-		case m.Kind == model.MessageVoice:
-			if voice, ok := reader.(*opus.Reader); ok {
-				playback, err = prepareVoice(ctx, voice, source, stretch, samples, func(err error) {
-					v.fail(ctx, m, p, 0, err)
-				})
-			}
-		}
-		if prepare == nil && playback == nil && err == nil {
-			if out, e := audio.Prepare(source); e != nil {
-				err = e
-			} else {
-				playback = out
-			}
+		} else {
+			playback, err = preparePlayback(ctx, m.Kind, reader, source, stretch, samples, func(err error) {
+				v.fail(ctx, m, p, 0, err)
+			})
 		}
 	}
 	v.mu.Lock()

@@ -330,7 +330,7 @@ type viewerVideo struct {
 	// from a time; changed asks for a frame.
 	external func(model.Message, time.Duration)
 	changed  func()
-	// play puts a source out: audio.Play, which tests replace.
+	// Tests can replace the output with an already playing source.
 	play func(audio.Source) (audioPlayback, error)
 }
 
@@ -464,16 +464,16 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	v.mu.Lock()
 	play := v.play
 	v.mu.Unlock()
-	if play == nil {
-		play = func(src audio.Source) (audioPlayback, error) {
-			p, err := audio.Play(src)
-			if err != nil {
-				return nil, err
+	var playback audioPlayback
+	if play != nil {
+		playback, err = play(src)
+	} else {
+		playback, err = preparePlayback(ctx, m.Kind, sound, src, stretch, samples, func(err error) {
+			if ctx.Err() == nil {
+				v.fail(m, err)
 			}
-			return p, nil
-		}
+		})
 	}
-	playback, err := play(src)
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil {
 		v.mu.Unlock()
@@ -488,6 +488,9 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	v.stretch, v.pictures = stretch, pictures
 	playback.SetVolume(v.volume)
 	stretch.SetTempo(v.speed)
+	if play == nil {
+		playback.Resume()
+	}
 	v.mu.Unlock()
 	clock := func() time.Duration {
 		if playback.Ended() {

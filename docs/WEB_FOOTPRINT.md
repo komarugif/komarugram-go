@@ -301,3 +301,55 @@ faster than before but still fell behind real time.
 
 These are listening and viewing observations. No frame rate or underrun
 count was recorded during this check.
+
+### MP3 stereo queue
+
+The regular Oto processor asks the page for another 80 ms block once
+less than 40 ms remains. A long page callback can exhaust that reserve
+even when the decoder has samples ready. The [stereo processor](BUILD_WEB.md#audio-playback)
+keeps about 250 ms of processed MP3 audio on the audio thread instead.
+
+A temporary Node.js harness on Windows ran the Go js/wasm player with
+the demo music track, the decoder worker and the processors from
+`oto-worklet.js`. Separate threads simulated the audio clock at 48 kHz
+in 128-frame quanta. After playback started, the harness occupied the
+page thread for 64 ms every 100 ms for roughly three seconds. Each pair
+played the track through the regular mixer first, then through the new
+queue. Only underruns of the processor carrying the track were counted.
+
+| Run | Missing audio via the mixer | Missing audio via the stereo queue |
+|---|---:|---:|
+| 1 | 595 ms | 0 ms |
+| 2 | 656 ms | 0 ms |
+| 3 | 432 ms | 0 ms |
+
+This tests scheduling under artificial load. It does not measure a
+browser's audio device, real network stalls or playback alongside video.
+
+### Live MP3 retest
+
+With the stereo queue enabled, the maintainer heard uninterrupted MP3
+playback while leaving the web client idle. Opening a dialog or switching
+chats could still interrupt the sound. Queue depth and page response times
+during those actions have yet to be measured.
+
+### Shared worklet path for all supported formats
+
+The same Node.js setup ran the Go player with MP3, FLAC, WAV, M4A/AAC,
+Ogg Opus as music and as a voice message, and the AAC track of a video
+message. The playback processor missed no frames in the three-second
+load windows. Pause, rapid seeks, tempo changes, end and replay also
+passed. The clock and audio device were simulated.
+
+The viewer played the demo H.264/AAC MP4 with the same artificial page
+stalls. The sound queue stayed supplied. At the end of the first window
+the audio position was 3.24 s and the last picture was at 2.84 s. After
+seeking to 6 s, the corresponding readings were 9.00 s and 8.68 s.
+Without the stalls the gaps at those two observations were about 64 and
+51 ms. These are individual samples, not average synchronization errors.
+Smooth sound does not guarantee that picture decoding keeps up.
+
+A VP9/Opus WebM with matching track lengths also played through a seek.
+With a 6 s audio track in a 12 s video, playback ended at the shorter
+track and the picture jumped to the end. The viewer still uses the
+audio duration as its clock when a soundtrack exists.

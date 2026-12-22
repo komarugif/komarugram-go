@@ -221,25 +221,47 @@ Follow-up checks:
   with frequent interruptions. See the [timing experiment](WEB_FOOTPRINT.md#playback-and-frame-scheduling)
   for the effect of UI redraws on audio and video.
 
-### Voice playback
+### Audio playback
+
+Each active playback gets a dedicated `komarugram-stereo` processor on
+Oto's AudioContext. This includes music, voice and video messages, and
+the viewer's MP4/AAC and WebM/Opus soundtracks. The browser mixes the
+processors, so tracks can overlap. Browsers without AudioWorklet and
+native builds keep the regular mixer.
 
 For an Ogg Opus voice message at 1×, Go groups about 120 ms of compressed
 packets per sandbox request. A MessageChannel carries mono 48 kHz PCM
-from the decoder worker to a separate processor on Oto's AudioContext.
+from the decoder worker to the processor, which duplicates it to stereo.
 The page handles controls and sends more input when the queue falls below
 250 ms. Only frames actually consumed advance the position. Seeking
 replaces the channel and discards decoder pre-roll and old queued samples.
-The first speed change away from 1× hands the position to the regular Go
-mixer for the rest of that playback. Music, video sound and other voice
-formats keep the regular path for resampling, mixing and effects.
+The first speed change away from 1× closes that channel. The feeder
+finishes any pending decoder request, seeks to the last reported
+position and sends time-stretched stereo to the same processor for
+the rest of that playback.
+
+MP3, FLAC, WAV, AAC in MP4 or M4A, and Opus outside the direct voice
+path use the stereo queue. Go reads the stream, resamples to 48 kHz and
+applies tempo, fades and rhythm analysis. It transfers blocks of up to
+2,048 stereo frames and refills when less than 250 ms of output remains.
+The processor tracks output frames for refills and source positions for
+the progress bar and video clock. Pause and volume changes apply to
+queued sound. A seek discards the queue, including late replies from
+before the seek. Playback ends when the processor drains the final block.
 
 The [live account retest](WEB_FOOTPRINT.md#live-account-retest) confirmed
-real-time Opus playback at 1× and responsive seeking. MP3 still skips and
-video still runs below real time.
+real-time Opus playback at 1× and responsive seeking. Video ran below
+real time. In the [live MP3 retest](WEB_FOOTPRINT.md#live-mp3-retest)
+with the stereo processor, music played smoothly while the client was
+idle. Opening a dialog or switching chats could still interrupt playback.
 
 In `/?demo&demo-quiet&demo-open=voice`, play the first voice row, pause
 and resume it, seek along the waveform and change the speed. Let it
-advance to the next message. The MP3 music row exercises the mixer.
+advance to the next message. Try the MP3 music row with its progress bar
+visible, then scroll it out of view. Check rapid seeks, pause, volume,
+speed changes and the transition to the next track. Try the M4A voice
+message and a video, including a seek while paused. Run the processor
+tests with `node --test web/oto-worklet.test.js`.
 
 For a complete encoded track in memory, a browser player can use a
 [Blob URL](https://developer.mozilla.org/en-US/docs/Web/API/URL/createObjectURL_static)
