@@ -148,9 +148,8 @@ there for when sessions are kept.
 - **Data and Storage.** Cache cleanup operates on the tab's in-memory
   files. Network usage counters and automatic download settings also
   disappear on reload. Downloads through the relay count as resources.
-- **Video messages.** The composer shares the desktop recording controls.
-  Holding the camera button reports that capture is unavailable. The page
-  cannot start the host's FFmpeg and has no browser camera backend yet.
+- **Recording.** Voice and video messages are recorded and encoded by the
+  browser: see "Recording" below.
 - **SQLite** is built with the tag `sqlite3_dotlk`: a browser has no file
   locks of a system, and SQLite locks a database with a directory beside
   it instead.
@@ -263,7 +262,41 @@ still is what shows:
 
 One GIF in several places has an element for each. An element out of sight is
 paused, and removed after 3 s. A video the browser does not decode plays in the
-decoder workers. So does the review of a video message just recorded.
+decoder workers. A video message just recorded is reviewed the same way, and
+the camera is shown while it records (`pagevideo.OpenStream`).
+
+### Recording
+
+There is no FFmpeg in a page: `recorder.js` asks for the microphone and the
+camera, and `recorder-worker.js` encodes with WebCodecs. The sound comes through
+an AudioWorklet, `recorder-worklet.js`, never through the page's thread, so that
+a busy frame drops none of it. Go makes the files: OGG for a voice message
+(`opus.WriteOGG`), MP4 for a video message (`mp4.Mux`), which MediaRecorder
+would give each browser's own way. Ship the three files beside the loader.
+
+A camera, a microphone and WebCodecs need HTTPS or `localhost`. Without them a
+voice message is chosen from a file, and a video message says that it cannot be
+recorded. `Permissions-Policy`, if the server sends it, must allow `camera` and
+`microphone`.
+
+Encoders are tried with a few pictures and a bit of sound, as a browser says
+that it has some that then fail. The first that works is taken:
+
+- pictures: H.264 High, H.264 Baseline, VP9; of H.264 the browser's own
+  encoder before the graphics card's, and the pictures are cropped in memory.
+  What the GPU process does while it records can end it, and then every WebGL
+  context of the page is lost ("CONTEXT_LOST_WEBGL: loseContext: context lost"
+  in the console). The recording goes on over such a loss. Firefox reorders the pictures of
+  High, which the file does not tell, so it records Baseline. Firefox on Linux
+  encodes no H.264 in a locale whose decimals have a comma, and records VP9;
+  the client outside a browser does not play VP9 in MP4 by itself.
+- sound: AAC, or Opus where the browser has no AAC encoder, as Chrome and
+  Firefox on Linux have not. The client plays both.
+
+To try it without a camera, start Chrome with
+`--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, or
+Firefox with `media.navigator.streams.fake` and
+`media.navigator.permission.disabled` set.
 
 ### WebM stickers
 

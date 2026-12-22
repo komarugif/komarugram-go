@@ -66,7 +66,7 @@ func TestWebMPlaysInTheSandbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer sound.(*webmSound).close()
+	defer sound.(*opusSound).close()
 	if d := time.Duration(samples) * time.Second / audio.Rate; d < 2900*time.Millisecond || d > 3100*time.Millisecond {
 		t.Fatalf("%v of sound", d)
 	}

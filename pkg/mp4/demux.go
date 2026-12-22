@@ -404,6 +404,9 @@ func parseTable(kind string, body []byte, t *track) error {
 			if kind == "mp4a" {
 				return parseMP4A(body, t)
 			}
+			if kind == "Opus" {
+				return parseOpus(body, t)
+			}
 			if kind != "avc1" && kind != "avc3" && kind != "mp4v" {
 				return nil
 			}
@@ -685,14 +688,16 @@ func (t *track) samples(data []byte) ([][]byte, error) {
 // ErrNoAudio is returned for an MP4 file without a sound track.
 var ErrNoAudio = errors.New("mp4: no sound track")
 
-// ErrUnsupportedAudio is returned for an MP4 file whose sound track is not
-// AAC.
+// ErrUnsupportedAudio is returned for an MP4 file whose sound track is of
+// another codec than the one asked for.
 var ErrUnsupportedAudio = errors.New("mp4: no AAC sound track")
 
-// Audio is the AAC sound track of an MP4 (M4A) file, read from where the
-// file is, as it plays: the file need not be all there.
+// Audio is the AAC sound track of an MP4 (M4A) file, or its Opus one
+// (DemuxOpusAt), read from where the file is, as it plays: the file need not
+// be all there.
 type Audio struct {
-	// Config is the AudioSpecificConfig of the decoder, from esds.
+	// Config is the AudioSpecificConfig of the decoder, from esds; of Opus
+	// it is the OpusHead packet an OGG file has.
 	Config []byte
 	// Channels and Rate are what the sample entry states; the decoder
 	// tells what it puts out, which SBR can double.
@@ -738,6 +743,16 @@ func DemuxAudio(data []byte) (*Audio, error) {
 // first AAC sound track. Of the file it reads the box headers and the
 // movie box, where it is, the start or the end.
 func DemuxAudioAt(r io.ReaderAt, size int64) (*Audio, error) {
+	return demuxAudio(r, size, "mp4a")
+}
+
+// DemuxOpusAt is DemuxAudioAt for the first Opus sound track, which video
+// messages recorded in a browser may have.
+func DemuxOpusAt(r io.ReaderAt, size int64) (*Audio, error) {
+	return demuxAudio(r, size, "Opus")
+}
+
+func demuxAudio(r io.ReaderAt, size int64, codec string) (*Audio, error) {
 	moov, err := readMoov(r, size)
 	if err != nil {
 		return nil, err
@@ -753,7 +768,7 @@ func DemuxAudioAt(r io.ReaderAt, size int64) (*Audio, error) {
 			return err
 		}
 		sound = sound || t.audio
-		if t.audio && t.codec == "mp4a" && t.config != nil {
+		if t.audio && t.codec == codec && t.config != nil {
 			found = t
 		}
 		return nil
@@ -915,6 +930,30 @@ func parseMP4A(body []byte, t *track) error {
 			})
 			return err
 		}
+		return nil
+	})
+}
+
+// parseOpus reads the AudioSampleEntry of Opus, and makes of its dOps box the
+// OpusHead packet of an OGG file, which holds the same in another order.
+func parseOpus(body []byte, t *track) error {
+	if len(body) < 28 {
+		return fmt.Errorf("mp4: truncated Opus entry")
+	}
+	t.channels = int(binary.BigEndian.Uint16(body[16:]))
+	t.rate = binary.BigEndian.Uint32(body[24:]) >> 16
+	return walk(body[28:], func(kind string, body []byte) error {
+		if kind != "dOps" || t.config != nil {
+			return nil
+		}
+		if len(body) < 11 || body[0] != 0 {
+			return fmt.Errorf("mp4: bad dOps")
+		}
+		head := append([]byte("OpusHead"), 1, body[1])
+		head = binary.LittleEndian.AppendUint16(head, binary.BigEndian.Uint16(body[2:]))
+		head = binary.LittleEndian.AppendUint32(head, binary.BigEndian.Uint32(body[4:]))
+		head = binary.LittleEndian.AppendUint16(head, binary.BigEndian.Uint16(body[8:]))
+		t.config = append(head, body[10:]...)
 		return nil
 	})
 }

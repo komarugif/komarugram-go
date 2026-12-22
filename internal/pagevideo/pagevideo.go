@@ -262,6 +262,14 @@ func (c *Clip) keep(el element, size image.Point) {
 	c.changed()
 }
 
+// Keep takes a still, for a place of size, of what a clip with an element of
+// its own shows now.
+func (c *Clip) Keep(size image.Point) {
+	if c.own != nil && !c.closed {
+		c.keep(c.own, size)
+	}
+}
+
 // cover is the size video is scaled to, to cover a place, no larger than it is.
 func cover(video, place image.Point) image.Point {
 	if video.X <= 0 || video.Y <= 0 {

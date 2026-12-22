@@ -34,8 +34,8 @@ type voiceRecorder interface {
 }
 
 // voiceTools record the microphone and encode what it recorded, with the
-// FFmpeg the user set or one found on the system; without one, they choose an
-// audio file to send instead. Tests replace them.
+// FFmpeg the user set or one found on the system, or with the browser; without
+// one, they choose an audio file to send instead. Tests replace them.
 type voiceTools struct {
 	// record fails with voice.ErrNoFFmpeg when there is no FFmpeg.
 	record func(ctx context.Context, ffmpeg string) (voiceRecorder, error)
@@ -299,7 +299,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			log.Printf("record voice: %v", err)
 			c.cancelRecording()
 			c.control.phase = recordError
-			c.draft(r.chat).err = errors.New(l.T("record.problem"))
+			c.draft(r.chat).err = errors.New(l.T(voiceError(err)))
 			return
 		}
 		if send || r.rec.Full() {
@@ -317,6 +317,16 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 		}
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+}
+
+// voiceError is the text of why the microphone gives no sound.
+func voiceError(err error) string {
+	for _, known := range []error{voice.ErrAccess, voice.ErrMic, voice.ErrBusy} {
+		if errors.Is(err, known) {
+			return roundError(err)
+		}
+	}
+	return "record.problem"
 }
 
 // voiceTime is how long a recording is, as Telegram Desktop shows it:

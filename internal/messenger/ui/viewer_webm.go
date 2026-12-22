@@ -57,6 +57,11 @@ func openWebMSound(ctx context.Context, index *webm.Index, long time.Duration) (
 	if err != nil {
 		return nil, 0, fmt.Errorf("%w: %w", errFormat, err)
 	}
+	return openOpusSound(ctx, stream)
+}
+
+// openOpusSound opens stream, the sound of a video.
+func openOpusSound(ctx context.Context, stream *opus.Stream) (audio.Source, int64, error) {
 	rt, err := opus.NewRuntime(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -73,7 +78,7 @@ func openWebMSound(ctx context.Context, index *webm.Index, long time.Duration) (
 		rt.Close(reading)
 		return nil, 0, err
 	}
-	return &webmSound{Reader: r, release: func() { rt.Close(reading) }}, stream.Samples(), nil
+	return &opusSound{Reader: r, release: func() { rt.Close(reading) }}, stream.Samples(), nil
 }
 
 // webmLengthRead is how large a WebM has its blocks read for its length before
@@ -93,10 +98,10 @@ func webmLength(m model.Message, f *audioFile, media video.Media) video.Media {
 	return media
 }
 
-// webmSound is the sound of a WebM, whose decoder close frees.
-type webmSound struct {
+// opusSound is the sound of a WebM, whose decoder close frees.
+type opusSound struct {
 	*opus.Reader
 	release func()
 }
 
-func (s *webmSound) close() { s.release() }
+func (s *opusSound) close() { s.release() }

@@ -59,6 +59,10 @@ func (h *hostPage) under() js.Value {
 type Options struct {
 	// Loop plays it over and over, Muted without its sound.
 	Loop, Muted bool
+	// Stream, a MediaStream, is what it shows in place of a file, and Mirror
+	// shows it as in a mirror.
+	Stream js.Value
+	Mirror bool
 	// Changed is called as it starts, stops, waits or has its first picture;
 	// Seeked as it shows the place it was moved to; Failed on an error after
 	// it opened.
@@ -103,7 +107,11 @@ func NewElement(url string, at time.Duration, o Options, release func()) *Elemen
 			o.Changed()
 		}
 	})
-	v.video.Set("src", url)
+	if o.Stream.Truthy() {
+		v.video.Set("srcObject", o.Stream)
+	} else {
+		v.video.Set("src", url)
+	}
 	if at > 0 {
 		v.SeekTime(at)
 	}
@@ -260,6 +268,9 @@ func (v *Element) Still(size image.Point) image.Image {
 	if !context.Truthy() {
 		return nil
 	}
+	if v.options.Mirror {
+		context.Call("setTransform", -1, 0, 0, 1, size.X, 0)
+	}
 	context.Call("drawImage", v.video, 0, 0, size.X, size.Y)
 	im := image.NewRGBA(image.Rectangle{Max: size})
 	js.CopyBytesToGo(im.Pix, js.Global().Get("Uint8Array").New(context.Call("getImageData", 0, 0, size.X, size.Y).Get("data").Get("buffer")))
@@ -310,6 +321,9 @@ func (v *Element) show(h *Host, at placing) {
 	if at.radius > 0 {
 		css += fmt.Sprintf(";border-radius:%.2fpx", float64(at.radius)/js.Global().Get("devicePixelRatio").Float())
 	}
+	if v.options.Mirror {
+		css += ";transform:scaleX(-1)"
+	}
 	v.SetStyle(css)
 }
 
@@ -332,6 +346,7 @@ func (v *Element) Close() {
 	}
 	time.AfterFunc(leaves, func() {
 		v.video.Call("remove")
+		v.video.Set("srcObject", nil)
 		v.video.Call("removeAttribute", "src")
 		v.video.Call("load")
 		for _, f := range v.funcs {
@@ -393,4 +408,21 @@ func OpenSound(ctx context.Context, data []byte, mime string, box image.Point, l
 		kept(im)
 	}
 	return c, el, nil
+}
+
+// OpenStream shows stream, a MediaStream of a camera, without its sound, until
+// the clip is closed; the camera is its owner's. kept is given its stills, the
+// first of them, within box, before OpenStream returns.
+func OpenStream(ctx context.Context, stream js.Value, mirror bool, box image.Point, kept func(image.Image), changed func()) (*Clip, error) {
+	c := &Clip{changed: changed, kept: kept}
+	el := NewElement("", 0, Options{Muted: true, Stream: stream, Mirror: mirror, Changed: changed}, nil)
+	el.Resume()
+	// A camera has no length.
+	if err := el.Open(ctx, time.Second, true); err != nil {
+		return nil, err
+	}
+	c.own, c.size = el, el.Size()
+	c.drop = el.Close
+	c.Keep(box)
+	return c, nil
 }

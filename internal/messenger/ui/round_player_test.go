@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -206,4 +207,39 @@ func TestSilence(t *testing.T) {
 	if n, _ := s.Read(pcm); n != audio.Rate/3 || s.Position() != audio.Rate/2+audio.Rate/3 {
 		t.Fatalf("after a move to the middle, %d read, at %d", n, s.Position())
 	}
+}
+
+// A video message recorded in a browser may have its sound in Opus: it plays
+// in the history and in the viewer, without the decoder of AAC.
+func TestRoundWithOpusSound(t *testing.T) {
+	data, err := os.ReadFile("../../../pkg/mp4/testdata/opus.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model.Message{Kind: model.MessageRound, Media: &model.MessageMedia{MIMEType: "video/mp4"}}
+	check := func(source audio.Source, samples int64) {
+		t.Helper()
+		if d := samples - audio.Rate; d < 0 || d > audio.Rate/20 {
+			t.Errorf("a second of sound is %d samples", samples)
+		}
+		frames := make([]audio.Frame, audio.Rate/2)
+		if n, err := source.Read(frames); err != nil || n != len(frames) {
+			t.Fatalf("read %d frames: %v", n, err)
+		}
+		if !slices.ContainsFunc(frames, func(f audio.Frame) bool { return f != audio.Frame{} }) {
+			t.Error("the sound is silent")
+		}
+	}
+	source, samples, release, err := openAudio(t.Context(), m, fileOf(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	check(source, samples)
+	sound, samples, err := openVideoSound(t.Context(), fileOf(data), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sound.(*opusSound).close()
+	check(sound, samples)
 }

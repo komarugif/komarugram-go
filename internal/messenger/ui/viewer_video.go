@@ -550,13 +550,16 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	return nil
 }
 
-// openVideoSound opens the sound of the video in f, AAC decoded in its
+// openVideoSound opens the sound of the video in f, AAC or Opus decoded in its
 // sandbox, or silence as long as the video when it has none. Other sound
 // goes to the external player: errFormat.
 func openVideoSound(ctx context.Context, f *audioFile, long time.Duration) (audio.Source, int64, error) {
 	if _, err := mp4.DemuxAudioAt(f.r, f.size); errors.Is(err, mp4.ErrNoAudio) {
 		s := silenceOf(long)
 		return s, s.samples, nil
+	}
+	if stream, err := mp4Opus(f); err == nil {
+		return openOpusSound(ctx, stream)
 	}
 	module, err := wasmmodule.AACDec.Load(ctx)
 	if err != nil {

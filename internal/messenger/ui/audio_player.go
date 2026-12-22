@@ -290,6 +290,11 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 	}
 	switch audioFormat(m) {
 	case "aac", "round":
+		if stream, err := mp4Opus(f); err == nil {
+			return playOpus(ctx, stream)
+		} else if !errors.Is(err, mp4.ErrUnsupportedAudio) {
+			return nil, 0, nil, fmt.Errorf("%w: %w", errFormat, err)
+		}
 		module, err := wasmmodule.AACDec.Load(ctx)
 		if err != nil {
 			// No decoder to fetch, offline say: the external player may
@@ -330,6 +335,26 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 		// Vorbis, say.
 		return nil, 0, nil, fmt.Errorf("%w: %w", errFormat, err)
 	}
+	return playOpus(ctx, stream)
+}
+
+// mp4Opus is the Opus sound of the MP4 file f, which video messages recorded
+// in a browser without an AAC encoder have; mp4.ErrUnsupportedAudio when its
+// sound is of another codec.
+func mp4Opus(f *audioFile) (*opus.Stream, error) {
+	track, err := mp4.DemuxOpusAt(f.r, f.size)
+	if err != nil {
+		return nil, err
+	}
+	// Opus has 48000 units a second in MP4, whatever it was made of.
+	if track.Timescale != opus.Rate {
+		return nil, fmt.Errorf("Opus of %d units a second", track.Timescale)
+	}
+	return opus.NewTimedStream(track.Config, track.Starts, track.Unit)
+}
+
+// playOpus is openAudio for an Opus stream.
+func playOpus(ctx context.Context, stream *opus.Stream) (audio.Source, int64, func(), error) {
 	rt, err := opus.NewRuntime(ctx)
 	if err != nil {
 		return nil, 0, nil, err

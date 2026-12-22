@@ -41,14 +41,14 @@ Two applications built on the same base:
 | `pkg/cmark`                 | Markdown: cmark-gfm compiled to wasm, run by wazero; `internal/messenger/markdown` makes an article of its tree |
 | `pkg/webm`                  | Matroska/WebM demuxer written in Go                                 |
 | `pkg/vp9`                   | VP9 decoder: libvpx compiled to wasm, run by wazero                 |
-| `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed in Go, seekable |
+| `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed and written in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
 | `pkg/audio`                 | Sound output through oto (`third_party/oto`): PulseAudio/PipeWire or ALSA, WASAPI; let go of 500 ms after the last sound; resampling to 48 kHz |
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
-| `pkg/voice`                 | Voice messages: the microphone through ffmpeg, Opus encoding, Telegram's waveform |
+| `pkg/voice`                 | Voice messages: the microphone and Opus encoding through ffmpeg or the browser, Telegram's waveform |
 | `pkg/program`               | Running external programs: `--version` checks, process groups, flatpak launchers |
 | `pkg/tdata`                 | Telegram Desktop tdata (and Telethon/Pyrogram sessions): read and write |
 | `pkg/set`, `pkg/helpers`    | Small generic helpers used by `pkg/tdata`                          |

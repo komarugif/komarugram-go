@@ -162,6 +162,28 @@ func NewStream(head []byte, tocs [][2]byte, read func(i int, buf []byte) ([]byte
 	return s, nil
 }
 
+// NewTimedStream is NewStream for packets whose times are known, as those of an
+// MP4 file: packet i starts at sample starts[i], at 48 kHz, from 0, and starts has
+// one more, the end. No packet is read for it.
+func NewTimedStream(head []byte, starts []int64, read func(i int, buf []byte) ([]byte, error)) (*Stream, error) {
+	s := &Stream{read: read, starts: starts}
+	if err := s.head(head); err != nil {
+		return nil, err
+	}
+	if len(starts) < 2 || starts[0] != 0 {
+		return nil, ErrFormat
+	}
+	end := starts[len(starts)-1]
+	if end > maxLength {
+		return nil, errors.New("opus: stream too long")
+	}
+	s.length = end - s.preSkip
+	if s.length <= 0 {
+		return nil, errors.New("opus: no sound")
+	}
+	return s, nil
+}
+
 // count is how many packets the stream has.
 func (s *Stream) count() int { return len(s.starts) - 1 }
 

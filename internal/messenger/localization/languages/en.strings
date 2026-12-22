@@ -1900,6 +1900,7 @@
 "reacted.failed" = "Could not load the list";
 
 "record.access" = "Allow camera and microphone access in system settings.";
+"record.access_browser" = "Allow this site to use the camera and microphone in the browser.";
 "record.audio_files" = "Audio files";
 "record.bad_file" = "This file cannot be sent as a voice message: it must be Opus in OGG, MP3 or M4A.";
 "record.busy" = "The camera or microphone is in use.";

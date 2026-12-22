@@ -18,14 +18,6 @@ func metaBox(kind string, parts ...[]byte) []byte {
 	return append(out, body...)
 }
 
-func be32(values ...uint32) []byte {
-	var out []byte
-	for _, v := range values {
-		out = binary.BigEndian.AppendUint32(out, v)
-	}
-	return out
-}
-
 // metaFile describes a file to build.
 type metaFile struct {
 	codec         string

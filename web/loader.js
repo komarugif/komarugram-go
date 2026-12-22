@@ -66,8 +66,10 @@
 		go.argv = ["messenger", ...args];
 		go.env = {
 			HOME: "/home/web",
+			TMPDIR: "/tmp",
 			LANG: (navigator.language || "en").replace("-", "_") + ".UTF-8",
 		};
+		await new Promise((done) => fs.mkdir("/tmp", 0o777, done));
 		const { instance } = await WebAssembly.instantiateStreaming(fetchCounted("messenger.wasm"), go.importObject);
 		statusText.textContent = "Запуск…";
 		progress.removeAttribute("value");
