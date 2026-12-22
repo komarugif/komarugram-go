@@ -70,6 +70,10 @@ replace gio-mw => ./third_party/gio-mw
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
 replace gioui.org => github.com/komarugif/gio v0.0.0-20261221232155-272b7f25a70c
 
+// gotd with a key exchange fast enough for a browser's one thread; its
+// LOCAL_CHANGES.md: https://github.com/komarugif/td
+replace github.com/gotd/td => github.com/komarugif/td v0.0.0-20261222041501-a3e5d144e2ba
+
 // Oto with outputs that let go of the system's stream when suspended:
 // third_party/oto/LOCAL_CHANGES.md.
 replace github.com/ebitengine/oto/v3 => ./third_party/oto
