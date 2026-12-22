@@ -321,9 +321,25 @@ func Apply(files Files, packs *emojipacks.Store) error {
 		rev = sum.Sum32() | 2
 	}
 	revision.Store(rev)
+	packSprites.Store(sprites)
 	defaults.SetFonts(out)
 	dropUnused(files)
 	return errors.Join(errs...)
+}
+
+// packSprites are the sprites of the themes created from now on.
+var packSprites atomic.Pointer[emojipacks.SpriteSet]
+
+// Pictured reports whether the emoji pack of the themes has emoji, whole, as
+// one picture: it is drawn so, before any font.
+func Pictured(emoji string) bool {
+	s := packSprites.Load()
+	if s == nil || emoji == "" {
+		return false
+	}
+	runes := []rune(emoji)
+	_, length := s.Match(runes)
+	return length == len(runes)
 }
 
 // dropUnused forgets the parsed files that no role uses any more, so that

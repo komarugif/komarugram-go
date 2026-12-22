@@ -419,6 +419,9 @@ func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalo
 	// Emoji the theme's fonts do not draw are left out.
 	c.drawn.use(wdk.GetMaterialTheme(gtx))
 	rows := c.pickerRows(max(0, body.Dx()), cell, l)
+	if c.emojiSectionsShown() && c.drawn.asking() {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if tile, at, ok := c.preview.Menu(); ok {
 		c.openItemMenu(gtx, tile, at.Add(body.Min), rows)
 	}
@@ -655,8 +658,9 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 				c.cancelFeatured()
 				if e.section != 0 {
 					// The list keeps all its sections, and goes to this one.
-					if c.selectedPack != 0 {
+					if c.selectedPack != 0 || c.drawn.asking() {
 						c.selectedPack = 0
+						c.drawn.askAll()
 						rows = c.pickerRows(max(0, body.Dx()), cell, l)
 					}
 					c.list.Position = layout.Position{First: max(0, sectionRow(rows, e.section))}

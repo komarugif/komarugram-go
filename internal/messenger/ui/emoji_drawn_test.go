@@ -132,3 +132,68 @@ func TestPickerLeavesOutEmojiNotDrawn(t *testing.T) {
 		t.Errorf("without a theme %d of %d emoji are offered", n, len(all[0]))
 	}
 }
+
+// TestEmojiAskedInSlices checks that the sections asked a few emoji at a
+// time grow in order, to what they are when asked at once.
+func TestEmojiAskedInSlices(t *testing.T) {
+	theme := testTheme(layout.Context{}, schemes.SchemeBaselineLight())
+	var whole, sliced emojiDrawn
+	whole.use(theme)
+	sliced.use(theme)
+	want := whole.staticSections()
+	if whole.asking() {
+		t.Fatal("asked at once, it has more to ask")
+	}
+	sliced.slice = 100
+	calls := 0
+	for before := 0; sliced.asking(); calls++ {
+		n := 0
+		for i, items := range sliced.staticSections() {
+			n += len(items)
+			for j, item := range items {
+				if item.ID != want[i][j].ID {
+					t.Fatalf("call %d: item %d of section %d is %s, want %s", calls, j, i, item.ID, want[i][j].ID)
+				}
+			}
+		}
+		if n < before || n-before > sliced.slice {
+			t.Fatalf("call %d: %d emoji after %d", calls, n, before)
+		}
+		before = n
+	}
+	if calls < 2 {
+		t.Errorf("asked in %d calls", calls)
+	}
+	for i, items := range sliced.staticSections() {
+		if len(items) != len(want[i]) {
+			t.Errorf("section %d has %d emoji, want %d", i, len(items), len(want[i]))
+		}
+	}
+}
+
+// TestPackAnswersForItsEmoji checks that what an emoji pack has is told by
+// the pack, as the shaper lays it out: as one picture.
+func TestPackAnswersForItsEmoji(t *testing.T) {
+	withEmojiPack(t)
+	var d emojiDrawn
+	d.use(testTheme(layout.Context{}, schemes.SchemeBaselineLight()))
+	for _, items := range emojiSectionItems() {
+		for _, item := range items {
+			if !fonts.Pictured(item.Emoji) {
+				t.Errorf("the pack does not tell of %q", item.Emoji)
+				continue
+			}
+			if !d.draws(item.Emoji) || len(d.known) > 0 {
+				t.Fatalf("%q was laid out to be told of", item.Emoji)
+			}
+			if !d.layOut(item.Emoji) {
+				t.Errorf("%q is not laid out as one picture", item.Emoji)
+			}
+		}
+	}
+	for _, emoji := range []string{"", "a", "1", "\U0001F600a", "\U0001F600\U0001F600", "\U0010FFFD"} {
+		if fonts.Pictured(emoji) {
+			t.Errorf("%q is told to be one picture", emoji)
+		}
+	}
+}
