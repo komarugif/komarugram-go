@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -370,6 +371,9 @@ type settingsPage struct {
 	setPremiumMedia    func(bool)
 	premiumMediaToggle *toggle.Toggle[string]
 	subscribe          *button.Button
+	// inBrowser is set in a browser's page, which picks the graphics itself and
+	// starts no programs: the sections of both are not shown.
+	inBrowser bool
 	// players chooses the external player for videos and audio; browser,
 	// the browser Mini Apps run in; browsers, which of those found runs
 	// them.
@@ -392,8 +396,9 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	privacy := miniappprefs.NewView(miniapps, viewtexts.MiniApps(l))
 	privacy.TitleStyle = token.TypestyleTitleMedium
 	p := &settingsPage{
-		about:    newAboutView(invalidate),
-		graphics: newGraphicsView(invalidate),
+		about:     newAboutView(invalidate),
+		graphics:  newGraphicsView(invalidate),
+		inBrowser: runtime.GOOS == "js",
 		items: map[settingsSection]*settingsItem{
 			settingsNetwork: new(settingsItem), settingsData: new(settingsItem), settingsStorage: new(settingsItem),
 			settingsAppearance:   new(settingsItem),
@@ -624,6 +629,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	}
 	p.players.invalidate = invalidate
 	p.usage.invalidate = invalidate
+	p.usage.plainDecoders = p.inBrowser
 	return p
 }
 
@@ -1427,14 +1433,19 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 				if p.usage.service != nil {
 					sections = append(sections, settingsData)
 				}
-				sections = append(sections, settingsPower, settingsGraphics)
+				sections = append(sections, settingsPower)
+				if !p.inBrowser {
+					sections = append(sections, settingsGraphics)
+				}
 				if p.proxy != nil {
 					sections = append(sections, settingsProxy)
 				}
 				if p.sessions != nil {
 					sections = append(sections, settingsDevices)
 				}
-				sections = append(sections, settingsIntegrations)
+				if !p.inBrowser {
+					sections = append(sections, settingsIntegrations)
+				}
 				if p.premium != nil {
 					sections = append([]settingsSection{settingsPremium}, sections...)
 				}

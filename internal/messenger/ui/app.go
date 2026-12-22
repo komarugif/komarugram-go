@@ -1038,7 +1038,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.player = a.settings.players.chosen
 	p.setPlayer = a.settings.players.choose
 	p.playerPaths = a.settings.players.paths
-	p.audioExternal = func() bool { return a.preferences.Global().AudioPlayer == "external" }
+	p.audioExternal = func() bool { return !pagevideo.Supported && a.preferences.Global().AudioPlayer == "external" }
 	p.appearance = a.themes
 	p.avatar = a.layoutAvatar
 	p.forwarding.navigate = a.openForwarded

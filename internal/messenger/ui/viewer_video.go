@@ -789,10 +789,12 @@ func configureViewerDecoders(v *mediaViewer, stickersWASM bool, ffmpeg string) {
 	}
 }
 
-// videoEngine is where m plays, as the settings choose.
+// videoEngine is where m plays, as the settings choose. A browser starts no
+// player and does not offer the choice: one kept from before, or made for a
+// software rasterizer (DefaultVideoExternal), says nothing there.
 func (a *App) videoEngine(m model.Message) string {
 	g := a.preferences.Global()
-	if pagevideo.Supported && g.VideoPlayer != videoExternal && m.Kind == model.MessageVideo && m.Media != nil {
+	if pagevideo.Supported && m.Kind == model.MessageVideo && m.Media != nil {
 		return videoPage
 	}
 	found := video.ResolveFFmpeg(g.FFmpegPath) != "" && video.ResolveFFprobe(g.FFmpegPath) != ""

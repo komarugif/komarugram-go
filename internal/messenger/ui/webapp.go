@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/miniapp"
 )
 
@@ -140,10 +141,15 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	}
 	l := a.catalog()
 	if !miniapps.Available() {
+		text := "miniapp.no_browser"
+		if pagevideo.Supported {
+			// A page starts no browser, and its settings offer none.
+			text = "miniapp.in_page"
+		}
 		if p != nil {
-			p.toast.Show(l.T("miniapp.no_browser"))
+			p.toast.Show(l.T(text))
 		} else {
-			a.toast.Show(l.T("miniapp.no_browser"))
+			a.toast.Show(l.T(text))
 		}
 		return
 	}
