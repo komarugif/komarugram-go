@@ -106,3 +106,70 @@ func TestBrowserWindows(t *testing.T) {
 	main.Perform(system.ActionClose)
 	closed(main, base)
 }
+
+// TestPageFrameEffects drives the same host interface the messenger calls.
+func TestPageFrameEffects(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("needs the browser test page")
+	}
+	root := doc.Call("getElementById", "giowindow")
+	primary := root.Call("gioCreateWindow")
+	defer primary.Call("gioDispose")
+	defer root.Call("gioPreferences", false, false)
+	opacity := func(el js.Value) string {
+		return js.Global().Call("getComputedStyle", el).Get("opacity").String()
+	}
+	child := func(initial string) (js.Value, js.Value) {
+		view := root.Call("gioCreateWindow")
+		view.Call("gioConfigure", map[string]any{
+			"title": "Child", "width": 320, "height": 160, "mode": "windowed",
+			"minWidth": 0, "minHeight": 0,
+		})
+		// Check before the first requestAnimationFrame. Counting animations
+		// after it missed a fully opaque frame before the fade started.
+		if got := opacity(view.Get("parentElement")); got != initial {
+			t.Errorf("initial opacity %s, want %s", got, initial)
+		}
+		ready := make(chan struct{})
+		frame := js.FuncOf(func(js.Value, []js.Value) any { close(ready); return nil })
+		defer frame.Release()
+		js.Global().Call("requestAnimationFrame", frame)
+		<-ready
+		return view, view.Get("parentElement")
+	}
+	root.Call("gioPreferences", true, true)
+	view, frame := child("0")
+	if frame.Call("getAnimations").Length() != 1 || primary.Get("parentElement").Call("getAnimations").Length() != 0 {
+		t.Fatal("only the child should animate on entry")
+	}
+	color := func() string {
+		return js.Global().Call("getComputedStyle", frame).Get("backgroundColor").String()
+	}
+	frame.Call("getAnimations").Index(0).Call("finish")
+	if opacity(frame) != "1" {
+		t.Fatal("child did not become opaque after entry")
+	}
+	dark := color()
+	root.Call("gioPreferences", false, true)
+	if color() == dark {
+		t.Fatal("open title bar did not follow theme change")
+	}
+	view.Call("gioDispose")
+	copy := root.Call("querySelector", ".gio-leaving")
+	if !copy.Truthy() || !copy.Get("inert").Bool() || copy.Call("getAnimations").Length() != 1 {
+		t.Fatal("missing inert closing animation")
+	}
+	root.Call("gioPreferences", false, false)
+	if copy.Get("isConnected").Bool() {
+		t.Fatal("disabling animations should stop an active exit")
+	}
+	view, frame = child("1")
+	if frame.Call("getAnimations").Length() != 0 {
+		t.Fatal("unexpected opening animation")
+	}
+	view.Call("gioDispose")
+	if root.Call("querySelector", ".gio-frame").Truthy() {
+		t.Fatal("closing should be immediate")
+	}
+}

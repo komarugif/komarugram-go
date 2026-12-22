@@ -60,6 +60,13 @@ button restores it, including its maximized state. The close button sends
 Gio a close request. Try `/?demo&demo-quiet&demo-panic` to open a child
 window without signing in.
 
+Title bars follow the messenger's color theme, including changes while a
+window is open or folded. Automatic mode follows the browser's
+`prefers-color-scheme`. Child windows animate on entry and exit when both
+the current power policy and the dialog animation setting allow it.
+The main window stays fixed. Closing releases the Gio view immediately.
+Only a non-interactive copy of its last frame remains during the fade.
+
 The page installs `gioCreateWindow` on `#giowindow` before Go starts.
 `web/windows.js` manages stacking, focus and geometry in CSS pixels.
 The Gio fork's `app/windowhost_js.go` converts these dimensions to device

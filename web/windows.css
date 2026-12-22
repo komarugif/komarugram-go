@@ -78,6 +78,6 @@
 .gio-edge.ne { top: -6px; right: -6px; cursor: nesw-resize; }
 .gio-edge.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
 .expanded .gio-edge, .folded .gio-edge, .folded .gio-view { display: none; }
-@media (prefers-color-scheme: dark) {
-	.gio-frame { --surface: #253445; --ink: #edf4fa; }
-}
+#giowindow[data-theme="dark"] .gio-frame { --surface: #253445; --ink: #edf4fa; }
+.gio-leaving { pointer-events: none; }
+.gio-leaving canvas { width: 100%; height: 100%; display: block; }

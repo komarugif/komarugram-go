@@ -138,6 +138,7 @@ type App struct {
 	// and themeColors the colors they were made of.
 	themeFonts  uint64
 	themeColors appColors
+	pageWindows pageWindows
 	// emojiPacks keeps the emoji packs installed, beside the settings.
 	emojiPacks *emojipacks.Store
 
@@ -1322,7 +1323,8 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 		a.themeColors, a.darkTheme, a.lightTheme = colors, nil, nil
 	}
 	theme := a.lightTheme
-	if a.dark() {
+	dark := a.dark()
+	if dark {
 		if a.darkTheme == nil {
 			a.darkTheme = defaults.NewTheme(gtx, a.themeColors.scheme(true))
 		}
@@ -1333,7 +1335,8 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 		}
 		theme = a.lightTheme
 	}
-	a.window.SetFrameDark(a.dark())
+	a.syncPageWindows(dark)
+	a.window.SetFrameDark(dark)
 	a.window.SetFrameColor(theme.Scheme.Surface.Color.AsNRGBA())
 	a.window.SetTheme(hostTheme(a.themeMode()))
 	return theme

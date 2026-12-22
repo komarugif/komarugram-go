@@ -7,6 +7,22 @@
 	const root = document.getElementById("giowindow");
 	const windows = [];
 	let active;
+	let animate = false;
+
+	// The messenger resolves automatic theme, power saving and the
+	// individual dialog switch. Apply changes to folded windows too.
+	root.gioPreferences = (dark, motion) => {
+		root.dataset.theme = dark ? "dark" : "light";
+		animate = motion;
+		if (!animate) {
+			for (const w of windows) {
+				w.enter = false;
+				w.frame.style.opacity = "";
+				w.opening?.cancel();
+			}
+			for (const el of root.querySelectorAll(".gio-leaving")) el.remove();
+		}
+	};
 	const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 	const element = (parent, tag, cls) => {
 		const el = document.createElement(tag);
@@ -39,6 +55,10 @@
 		constructor() {
 			this.primary = !windows.length;
 			this.frame = element(root, "div", this.primary ? "gio-main" : "gio-frame");
+			// Gio can create the window during a frame and spend a long time
+			// drawing its first canvas before the next animation callback.
+			this.enter = !this.primary && animate;
+			if (this.enter) this.frame.style.opacity = "0";
 			if (!this.primary) this.decorate();
 			const view = this.view = element(this.frame, "div", "gio-view");
 			view.gioPrimary = this.primary;
@@ -209,11 +229,50 @@
 				if (this === active && root.contains(document.activeElement) &&
 					!this.frame.contains(document.activeElement)) document.activeElement.blur();
 				this.view.dispatchEvent(new Event("giochange"));
+				if (this.enter) {
+					this.enter = false;
+					this.frame.style.opacity = "";
+					if (!this.folded && this.frame.isConnected) {
+						this.opening = this.frame.animate([
+							{ opacity: 0, transform: "translateY(8px)" },
+							{ opacity: 1, transform: "none" },
+						], { duration: 180, fill: "backwards", easing: "cubic-bezier(.2,0,0,1)" });
+					}
+				}
 			});
+		}
+
+		// Gio removes its canvas as soon as dispose returns. Animate an
+		// inert copy of the last frame so the Go window can close at once.
+		leave() {
+			const copy = this.frame.cloneNode(false);
+			copy.classList.add("gio-leaving");
+			copy.inert = true;
+			copy.append(this.bar.cloneNode(true));
+			const canvas = this.view.querySelector("canvas");
+			if (!this.folded && canvas?.width && canvas.height) {
+				const image = element(element(copy, "div", "gio-view"), "canvas", "");
+				image.width = canvas.width;
+				image.height = canvas.height;
+				// A lost WebGL context must never prevent window teardown.
+				try {
+					image.getContext("2d")?.drawImage(canvas, 0, 0);
+				} catch {
+					return;
+				}
+			}
+			const style = getComputedStyle(this.frame);
+			const start = { opacity: style.opacity, transform: style.transform };
+			root.append(copy);
+			const exit = copy.animate([start, { opacity: 0, transform: "translateY(6px)" }],
+				{ duration: 130, easing: "ease-in", fill: "forwards" });
+			exit.onfinish = exit.oncancel = () => copy.remove();
 		}
 
 		dispose() {
 			cancelAnimationFrame(this.pending);
+			if (!this.primary && animate && !this.enter) this.leave();
+			this.opening?.cancel();
 			windows.splice(windows.indexOf(this), 1);
 			this.frame.remove();
 			if (active === this) activate(windows.slice().reverse().find(w => !w.folded));
