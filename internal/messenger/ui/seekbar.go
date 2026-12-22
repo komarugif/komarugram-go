@@ -94,7 +94,8 @@ func audioRowInterval() time.Duration {
 
 // seekWavePhase is where the wave of a bar outside the music player is,
 // on the frame's clock, travelling as the player's does at normal speed;
-// on the web it follows playback updates and new video frames.
+// on the web it follows playback updates and the video frames decoded
+// here, and the viewer moves it over a video the page plays.
 func seekWavePhase(gtx layout.Context, wave float32) float64 {
 	if wave <= 0 || gtx.Now.IsZero() {
 		return 0

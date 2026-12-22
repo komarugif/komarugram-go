@@ -124,6 +124,17 @@ func (v *mediaViewer) playState(m model.Message) videoState {
 	return v.video.state(m)
 }
 
+// pagePlays is whether the page's own <video> may be playing m, with
+// nothing decoded here for frames of the window to compete with.
+func (v *mediaViewer) pagePlays(m model.Message) bool {
+	if m.Kind == model.MessageGIF {
+		return true
+	}
+	v.video.mu.Lock()
+	defer v.video.mu.Unlock()
+	return v.video.page != nil
+}
+
 // togglePlay pauses m, or plays it on.
 func (v *mediaViewer) togglePlay(m model.Message) {
 	if m.Kind == model.MessageGIF {
@@ -434,6 +445,11 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 					heard:  token.MatColor{R: 255, G: 255, B: 255, A: 235},
 					rest:   token.MatColor{R: 255, G: 255, B: 255, A: 80},
 					stroke: 4, gap: 5, thumb: 18,
+				}
+				if wave > 0 && v.pagePlays(m) {
+					// Its frames do not draw the window, and leave the bar
+					// to move on its own.
+					gtx.Execute(op.InvalidateCmd{})
 				}
 				drawSeekBar(gtx, bsize, progress, wave, boolAmount(c.seeking), seekWavePhase(gtx, wave), style)
 				return layout.Dimensions{Size: bsize}
