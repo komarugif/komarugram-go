@@ -19,7 +19,7 @@ import (
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
-	_ "golang.org/x/image/webp"
+	_ "komarugram/pkg/webp"
 )
 
 const MaxBytes = 16 << 20

@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+
+	"komarugram/internal/crash"
 )
 
 // manifestName is the file of an installed pack that describes it: the
@@ -36,6 +38,9 @@ type Store struct {
 	busy map[string]bool
 	// sprites are the sprite sets opened, by pack.
 	sprites map[string]*SpriteSet
+	// rebuilt are the packs whose cells were cut anew, or are being: once
+	// in a run, whatever came of it.
+	rebuilt map[string]bool
 }
 
 var (
@@ -48,14 +53,14 @@ var (
 // store that keeps nothing.
 func Open(dir string) *Store {
 	if dir == "" {
-		return &Store{busy: map[string]bool{}, sprites: map[string]*SpriteSet{}}
+		return &Store{busy: map[string]bool{}, sprites: map[string]*SpriteSet{}, rebuilt: map[string]bool{}}
 	}
 	storesMu.Lock()
 	defer storesMu.Unlock()
 	if s := stores[dir]; s != nil {
 		return s
 	}
-	s := &Store{dir: dir, busy: map[string]bool{}, sprites: map[string]*SpriteSet{}}
+	s := &Store{dir: dir, busy: map[string]bool{}, sprites: map[string]*SpriteSet{}, rebuilt: map[string]bool{}}
 	stores[dir] = s
 	return s
 }
@@ -347,7 +352,53 @@ func (s *Store) Sprites(id string) (*SpriteSet, error) {
 		return nil, err
 	}
 	s.sprites[id] = set
+	if set.cells.Load() == nil && !s.rebuilt[id] {
+		s.rebuilt[id] = true
+		go s.rebuildCells(p, set)
+	}
 	return set, nil
+}
+
+// rebuildCells cuts the cells of an installed pack anew, for one installed
+// by a build that cut them otherwise (cellsVersion), or whose file of them
+// is damaged. It takes a second or two; until then, and if it fails, set
+// draws from the sprites, slower and the same.
+func (s *Store) rebuildCells(p Pack, set *SpriteSet) {
+	defer crash.Recover("cutting the cells of an emoji pack", nil)
+	// Beside the packs, not in the pack: it may be removed meanwhile.
+	f, err := os.CreateTemp(s.dir, ".tmp-"+p.ID+"-cells-")
+	if err != nil {
+		return
+	}
+	f.Close()
+	defer os.Remove(f.Name())
+	if err := writeCells(f.Name(), filepath.Join(s.dir, p.ID), p); err != nil {
+		return
+	}
+	if s.putCells(f.Name(), p.ID, set) {
+		set.dropDecoded()
+	}
+}
+
+// putCells moves the file of cells at path into pack id, for set to draw
+// from, unless the pack was installed anew or removed since set was opened,
+// or is being now.
+func (s *Store) putCells(path, id string, set *SpriteSet) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy[id] || s.sprites[id] != set {
+		return false
+	}
+	dir := filepath.Join(s.dir, id)
+	if err := os.Rename(path, filepath.Join(dir, cellsName)); err != nil {
+		return false
+	}
+	c, err := openCells(dir, set)
+	if err != nil {
+		return false
+	}
+	set.cells.Store(c)
+	return true
 }
 
 // ReadDir describes the pack in a directory: an installed one, by its

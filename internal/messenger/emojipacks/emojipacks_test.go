@@ -3,6 +3,7 @@
 package emojipacks
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // testLayout is a grid of two columns and two rows of cells of 8 pixels.
@@ -511,7 +513,7 @@ func TestInstalledSpritesAreReadFromCells(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if set.cells == nil {
+	if set.cells.Load() == nil {
 		t.Fatal("an installed pack has no cells cut out")
 	}
 	// The pictures come from the cells: the sprites are not decoded, and
@@ -533,8 +535,8 @@ func TestInstalledSpritesAreReadFromCells(t *testing.T) {
 	}
 	// The catalog's own directory is left as published: no cells there.
 	published, err := OpenSprites(filepath.Join(catalog, "sprites"), sprites)
-	if err != nil || published.cells != nil {
-		t.Errorf("a pack of a catalog: cells %v, %v", published.cells != nil, err)
+	if err != nil || published.cells.Load() != nil {
+		t.Errorf("a pack of a catalog: cells %v, %v", published.cells.Load() != nil, err)
 	}
 	if _, err := os.Stat(filepath.Join(catalog, "sprites", cellsName)); !errors.Is(err, os.ErrNotExist) {
 		t.Error("cells were written into the catalog")
@@ -547,23 +549,23 @@ func TestCellsOfAnotherPackAreNotUsed(t *testing.T) {
 	if err := buildCells(dir, sprites); err != nil {
 		t.Fatal(err)
 	}
-	if set, err := OpenSprites(dir, sprites); err != nil || set.cells == nil {
+	if set, err := OpenSprites(dir, sprites); err != nil || set.cells.Load() == nil {
 		t.Fatalf("cells just made: %v", err)
 	}
 	// The pack described otherwise is another pack.
 	other := sprites
 	other.Files = append([]File(nil), sprites.Files...)
 	other.Files[0].SHA256 = strings.Repeat("0", 64)
-	if set, err := OpenSprites(dir, other); err != nil || set.cells != nil {
-		t.Errorf("cells of another revision: used %v, %v", set != nil && set.cells != nil, err)
+	if set, err := OpenSprites(dir, other); err != nil || set.cells.Load() != nil {
+		t.Errorf("cells of another revision: used %v, %v", set != nil && set.cells.Load() != nil, err)
 	}
 	// A file cut short is not cells, and the set draws from its sprites.
 	path := filepath.Join(dir, cellsName)
 	data, _ := os.ReadFile(path)
 	os.WriteFile(path, data[:len(data)-3], 0o600)
 	set, err := OpenSprites(dir, sprites)
-	if err != nil || set.cells != nil {
-		t.Fatalf("cells cut short: used %v, %v", set != nil && set.cells != nil, err)
+	if err != nil || set.cells.Load() != nil {
+		t.Fatalf("cells cut short: used %v, %v", set != nil && set.cells.Load() != nil, err)
 	}
 	if got, want := color.NRGBAModel.Convert(set.Image(2, 8).At(4, 4)).(color.NRGBA), cellColor(2); got != want {
 		t.Errorf("without cells emoji 2 is %v, want %v", got, want)
@@ -574,11 +576,50 @@ func TestCellsOfAnotherPackAreNotUsed(t *testing.T) {
 	}
 	os.WriteFile(path, data, 0o600)
 	set, err = OpenSprites(dir, sprites)
-	if err != nil || set.cells == nil {
+	if err != nil || set.cells.Load() == nil {
 		t.Fatalf("cells with a bad end: %v", err)
 	}
 	last := len(testOrder) - 1
 	if got, want := color.NRGBAModel.Convert(set.Image(last, 8).At(4, 4)).(color.NRGBA), cellColor(last); got != want {
 		t.Errorf("with a cell that does not unpack emoji %d is %v, want %v", last, got, want)
+	}
+}
+
+// A pack installed by a build before keeps the cells it cut, whose colours
+// were paler: they are cut anew, once, and drawn from.
+func TestCellsOfAnotherVersionAreCutAnew(t *testing.T) {
+	catalog, sprites, _ := testCatalog(t)
+	store := Open(filepath.Join(t.TempDir(), "emoji"))
+	if err := store.Install(context.Background(), NewSource(catalog), sprites, nil); err != nil {
+		t.Fatal(err)
+	}
+	path := store.Path("sprites", cellsName)
+	made, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := bytes.Clone(made)
+	old[4]--
+	if err := os.WriteFile(path, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set, err := store.Sprites("sprites")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whether the cells are there yet or not, the picture is the same.
+	if got, want := color.NRGBAModel.Convert(set.Image(2, 8).At(4, 4)).(color.NRGBA), cellColor(2); got != want {
+		t.Errorf("while the cells are cut emoji 2 is %v, want %v", got, want)
+	}
+	for deadline := time.Now().Add(10 * time.Second); set.cells.Load() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the cells were not cut anew")
+		}
+	}
+	if got, _ := os.ReadFile(path); !bytes.Equal(got, made) {
+		t.Error("the cells cut anew are not those of an installation")
+	}
+	if got, want := color.NRGBAModel.Convert(set.Image(2, 8).At(4, 4)).(color.NRGBA), cellColor(2); got != want {
+		t.Errorf("from the cells cut anew emoji 2 is %v, want %v", got, want)
 	}
 }

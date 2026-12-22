@@ -31,7 +31,7 @@ import (
 	"komarugram/pkg/video"
 	"komarugram/pkg/vp9"
 
-	_ "golang.org/x/image/webp"
+	_ "komarugram/pkg/webp"
 )
 
 type Source interface {

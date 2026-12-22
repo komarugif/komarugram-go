@@ -20,8 +20,9 @@ import (
 	_ "golang.org/x/image/bmp"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
-	_ "golang.org/x/image/webp"
+
 	"komarugram/pkg/program"
+	_ "komarugram/pkg/webp"
 )
 
 // jpegQuality is Telegram Desktop's, for the photos it recompresses.
