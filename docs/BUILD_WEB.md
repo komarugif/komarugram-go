@@ -259,8 +259,29 @@ still is what shows:
 
 One GIF in several places has an element for each. An element out of sight is
 paused, and removed after 3 s. A video the browser does not decode plays in the
-decoder workers. So do WebM stickers and the review of a video message just
-recorded.
+decoder workers. So does the review of a video message just recorded.
+
+### WebM stickers
+
+A sticker is transparent and lies over the wallpaper, which the canvas draws:
+a hole would show the page instead. The browser decodes it all the same, with
+WebCodecs in a worker, `stickers.js`, and the canvas draws the pictures. The
+colours and the alpha of a sticker are two streams of plain VP9, decoded
+apart, so the browser needs no support of alpha in WebM. The worker scales the
+frames and puts them together as `pkg/resample` does, up to three ahead of the
+one shown; Go's thread is left with a copy of the pixels. Opening the stickers
+panel full of video stickers held that thread for 3.1 s of 6 before, and 0.3 s
+now (Chrome, software rendering).
+
+Chrome gives frames as YUV. Firefox gives them converted to RGB, the alpha's
+gray too, which the worker converts back. WebCodecs needs HTTPS or
+`localhost`. Without it, or for a sticker the browser fails on, `pkg/vp9`
+decodes in the decoder workers and scales on Go's thread as before; the
+console says why a sticker failed. The worker ends after 30 s with no sticker
+open.
+
+To compare the two decoders, build `./pkg/vp9` as a test and open it in
+`test.html` with `arg=-test.run=TestPage`.
 
 ### Emoji packs
 

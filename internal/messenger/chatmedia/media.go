@@ -1231,8 +1231,9 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 				animate := e.animate
 				e.mu.Unlock()
 				// A loop the view plays itself is of pictures: it shows them
-				// as they are.
-				planes := !stickerClipFits(a, e.box) && !m.uiClips && stickerPlanesFit(a, e.box)
+				// as they are. One the browser decodes comes as pictures, for
+				// less than planes take to become them.
+				planes := !stickerClipFits(a, e.box) && !m.uiClips && !a.InPage() && stickerPlanesFit(a, e.box)
 				if animate && (planes || stickerClipFits(a, e.box)) {
 					e.mu.Lock()
 					e.animated, e.caching = true, true
