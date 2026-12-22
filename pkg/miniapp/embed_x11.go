@@ -552,8 +552,9 @@ func (e *x11Embed) watchEmbed(stop <-chan struct{}) {
 		state, err := e.proto.state(ctx)
 		cancel()
 		if err != nil {
-			// The browser is gone, or its connection: so is the site.
-			return
+			// Busy, or between two pages: it is asked again. A browser
+			// that is gone closes stop.
+			continue
 		}
 		e.mu.Lock()
 		bounds := e.bounds
