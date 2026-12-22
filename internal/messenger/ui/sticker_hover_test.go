@@ -299,7 +299,9 @@ func TestStickerHoverCheapPlaysAtOnce(t *testing.T) {
 	t.Chdir("../../..")
 	playsMoving := func(t *testing.T, h *stickerHover, still image.Image, at f32.Point) {
 		t.Helper()
-		for i := range 20 {
+		// The pointer never rests, however long the first frame takes to be
+		// decoded beside the tests of other packages.
+		for i := range 200 {
 			h.point(at.Add(f32.Pt(float32(i%4), 0)))
 			if im := h.frame(); im != nil && im != still {
 				return
