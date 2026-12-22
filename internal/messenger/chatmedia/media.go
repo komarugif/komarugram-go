@@ -23,6 +23,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/stills"
 	"komarugram/pkg/h264"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/lottie"
@@ -1310,33 +1311,19 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		m.playGIF(ctx, e, stream.URL(), msg.Media.Duration, publish)
 		return
 	default:
-		var cfg image.Config
-		cfg, _, err = image.DecodeConfig(bytes.NewReader(data))
-		if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 8192 || cfg.Height > 8192 || int64(cfg.Width)*int64(cfg.Height) > 24_000_000) {
-			err = errors.New("image dimensions exceed limit")
-		}
-		if err == nil {
-			var im image.Image
-			im, _, err = image.Decode(bytes.NewReader(data))
-			// Scale and normalize decoded JPEG/WebP off the UI thread. Gio can
-			// then upload an immutable RGBA frame without copying pixels in Layout.
-			if err == nil && im != nil {
-				bounds := im.Bounds()
-				size := resample.Fit(bounds.Dx(), bounds.Dy(), e.box, e.cover)
-				// Covering a narrow box can ask for a long side past the limit.
-				size = resample.Fit(size.X, size.Y, image.Pt(m.imageSize, m.imageSize), false)
-				if size != bounds.Size() {
-					im = resample.Resize(im, size.X, size.Y)
-				} else if _, ok := im.(*image.RGBA); !ok {
-					rgba := image.NewRGBA(image.Rectangle{Max: size})
-					draw.Draw(rgba, rgba.Bounds(), im, bounds.Min, draw.Src)
-					im = rgba
-				}
-			}
-			publish(im, err)
+		// Decoded and scaled off the UI thread. Gio can then upload an
+		// immutable RGBA frame without copying pixels in Layout.
+		im, er := stills.Decode(ctx, data, func(w, h int) image.Point {
+			size := resample.Fit(w, h, e.box, e.cover)
+			// Covering a narrow box can ask for a long side past the limit.
+			return resample.Fit(size.X, size.Y, image.Pt(m.imageSize, m.imageSize), false)
+		})
+		if er == nil {
+			publish(im, nil)
 			release()
 			return
 		}
+		err = er
 	}
 	release()
 	if err != nil {
@@ -1398,8 +1385,8 @@ func (m *Manager) gifThumbnail(ctx context.Context, msg model.Message) image.Ima
 		target.Kind = model.MessagePhoto
 		data, err := m.source.Media(ctx, target)
 		if err == nil {
-			if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-				return toRGBA(im)
+			if im, err := stills.Decode(ctx, data, nil); err == nil {
+				return im
 			}
 		}
 	}

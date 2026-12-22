@@ -199,6 +199,18 @@ are bundled for the web demo because its filesystem starts empty.
   secrets, the journal and provider calls. Decoder workers get none of
   those capabilities. The memory filesystem and SQLite path are unchanged.
 
+### Photos
+
+Photos, stickers that are pictures, avatars and thumbnails are decoded and
+scaled by the browser in a worker, `stills.js`, for
+`internal/messenger/stills`. On Go's thread one photo of 2560×1707 held the
+page for 150 to 300 ms, and the media viewer opens several at once; now it
+is held for the copy of the pixels, 4 to 26 ms (Chrome, software
+rendering). The worker ends after 30 s with nothing to decode. Pictures of
+up to 64×64 pixels, what the worker cannot decode, and browsers without
+`OffscreenCanvas` are left to Go. To compare the two decoders, build
+`./internal/messenger/stills` as a test and open it in `test.html`.
+
 ### Emoji packs
 
 Installing an emoji pack cuts its sprites into cells. `cells.js`, shipped

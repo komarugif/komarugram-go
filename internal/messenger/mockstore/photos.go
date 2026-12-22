@@ -68,12 +68,30 @@ func demoPhotoJPEG(n, w, h int) ([]byte, error) {
 	im := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
 	hue := float64(n) * 0.61
 	sunX, sunY := 0.25+0.5*math.Mod(float64(n)*0.37, 1), 0.22+0.1*math.Sin(float64(n))
+	// What hangs on the column alone, or the row alone, is worked out once.
+	tops := make([][3]float64, w)
+	for x := range tops {
+		for ridge := range tops[x] {
+			tops[x][ridge] = 0.52 + 0.1*float64(ridge) + 0.06*math.Sin(float64(x)/float64(w)*(5+float64(ridge)*3)+float64(n+ridge))
+		}
+	}
+	green, aspect := 90+30*math.Sin(hue), float64(w)/float64(h)
+	// Small pictures are painted at once: many are, as the store is made.
+	const atOnce = 1 << 15
+	if w*h > atOnce {
+		defer paintAlone()()
+	}
+	painted := 0
 	for y := 0; y < h; y++ {
+		if painted += w; painted >= atOnce {
+			painted = 0
+			breathe()
+		}
 		fy := float64(y) / float64(h)
+		skyR, skyG, skyB := sky(fy, hue)
 		for x := 0; x < w; x++ {
 			fx := float64(x) / float64(w)
-			r, g, b := sky(fy, hue)
-			aspect := float64(w) / float64(h)
+			r, g, b := skyR, skyG, skyB
 			if d := math.Hypot((fx-sunX)*aspect, fy-sunY); d < 0.07 {
 				r, g, b = 255, 236, 180
 			} else if d < 0.16 {
@@ -81,10 +99,9 @@ func demoPhotoJPEG(n, w, h int) ([]byte, error) {
 				r, g, b = mix(r, 255, k), mix(g, 220, k), mix(b, 160, k)
 			}
 			for ridge := 0; ridge < 3; ridge++ {
-				top := 0.52 + 0.1*float64(ridge) + 0.06*math.Sin(fx*(5+float64(ridge)*3)+float64(n+ridge))
-				if fy > top {
+				if fy > tops[x][ridge] {
 					shade := 0.25 + 0.2*float64(ridge)
-					r, g, b = mix(40, 20, shade)*1.1, mix(90+30*math.Sin(hue), 40, shade), mix(70, 50, shade)
+					r, g, b = mix(40, 20, shade)*1.1, mix(green, 40, shade), mix(70, 50, shade)
 				}
 			}
 			if fy > 0.86 {
@@ -103,9 +120,23 @@ func demoPhotoJPEG(n, w, h int) ([]byte, error) {
 			}
 		}
 	}
-	var out bytes.Buffer
+	var out breathingBuffer
 	err := jpeg.Encode(&out, im, &jpeg.Options{Quality: 88})
 	return out.Bytes(), err
+}
+
+// breathingBuffer gives the page its turn while a picture is encoded into it.
+type breathingBuffer struct {
+	bytes.Buffer
+	unbroken int
+}
+
+func (b *breathingBuffer) Write(p []byte) (int, error) {
+	if b.unbroken += len(p); b.unbroken >= 16<<10 {
+		b.unbroken = 0
+		breathe()
+	}
+	return b.Buffer.Write(p)
 }
 
 func sky(fy, hue float64) (r, g, b float64) {
