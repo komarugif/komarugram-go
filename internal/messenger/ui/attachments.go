@@ -245,6 +245,11 @@ func (f *attachmentFiles) directory() (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.dir == "" {
+		if browserDownloads {
+			if err := os.MkdirAll(os.TempDir(), 0700); err != nil {
+				return "", err
+			}
+		}
 		dir, err := os.MkdirTemp("", "komarugram-go-attachments-")
 		if err != nil {
 			return "", err
@@ -285,8 +290,11 @@ func (p *chatPage) downloadFile(m model.Message, open bool, saved string) {
 			if err == nil {
 				err = ctx.Err()
 			}
-			if err == nil && open {
-				err = openBrowser(path)
+			if err == nil && (open || browserDownloads) {
+				err = openLocalFile(path, filepath.Base(path))
+				if browserDownloads {
+					path = filepath.Base(path)
+				}
 			}
 			if d.cancelled.Load() {
 				err = nil
@@ -339,7 +347,7 @@ func (p *chatPage) downloadFile(m model.Message, open bool, saved string) {
 			err = ctx.Err()
 		}
 		if err == nil {
-			err = openBrowser(path)
+			err = openLocalFile(path, name)
 		} else {
 			_ = os.Remove(path)
 		}

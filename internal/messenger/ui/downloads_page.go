@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -244,7 +245,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 			path := d.Path
 			go func() {
 				defer crash.Recover("open download", func(e *crash.Panic) { p.tell(mediaErrorText(e)) })
-				if err := openBrowser(path); err != nil {
+				if err := openLocalFile(path, filepath.Base(path)); err != nil {
 					p.tell(mediaErrorText(err))
 				}
 			}()
@@ -256,7 +257,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 			delete(p.selected, id)
 		}
 	}
-	if p.folder.Clicked(gtx) {
+	if !browserDownloads && p.folder.Clicked(gtx) {
 		dir := p.dir()
 		go func() {
 			defer crash.Recover("open downloads folder", func(e *crash.Panic) { p.tell(mediaErrorText(e)) })
@@ -446,10 +447,13 @@ func (p *downloadsPage) layoutHeader(gtx layout.Context, count int, total int64,
 				return label(gtx, title, token.TypestyleTitleSmall, sc.Primary.Color, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if browserDownloads {
+					return layout.Dimensions{}
+				}
 				return navigationButtonColor(gtx, &p.folder, iconShowFolder, l.T("downloads.show_in_folder"), sc.SurfaceVariant.OnColor)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if empty {
+				if empty || browserDownloads {
 					return layout.Dimensions{}
 				}
 				return layout.Spacer{Width: 8}.Layout(gtx)

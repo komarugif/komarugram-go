@@ -219,9 +219,9 @@ Safari, mobile devices, real Telegram connectivity and the full UI remain unveri
 Of 83 local packages in the messenger's js dependency graph, 33 directly
 import os, 8 os/exec and 11 pkg/program. These sets overlap. Some imports
 are harmless. Trace the calls actually reached at startup. For example,
-[panic_issue.go](../internal/appwindow/panic_issue.go) opens a URL with
-xdg-open on the default branch, so even the window host pulls in process
-management. mockstore imports sendfiles, miniapp and voice. Disabling the
+the panic dialog now opens its GitHub link through
+[OpenURL](../pkg/program/open_js.go) on the web. The desktop's xdg-open
+command is excluded from that build. mockstore imports sendfiles, miniapp and voice. Disabling the
 buttons alone leaves all these packages in the build.
 
 ## First window and text conversation

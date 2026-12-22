@@ -5,8 +5,6 @@ package ui
 import (
 	"context"
 	"image"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
@@ -306,12 +304,7 @@ func renderSnapshot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
 
 // saveSnapshot saves a snapshot's PNG as name in the user's pictures.
 func saveSnapshot(png []byte, name string) (string, error) {
-	dir := picturesDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, name)
-	return path, os.WriteFile(path, png, 0o644)
+	return savePicture(name, png)
 }
 
 // picturesDir and downloadsDir are the user's pictures and downloads

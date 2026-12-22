@@ -130,6 +130,17 @@ there for when sessions are kept.
   `web/memfs.js`, loaded before it, is a file system in memory in its
   place, so the client's settings, accounts, `session.json` and SQLite
   databases are where they are on the desktop (`HOME` is `/home/web`).
+- **Links and downloads.** External HTTP(S) links open in a separate tab,
+  including the GitHub panic form. Mail links use the browser's mail
+  handler. Explicit saves and file opens use a Blob and an anchor with
+  `download`. The browser chooses the destination and can prompt or block
+  downloads. Each album downloads as a single ZIP with numbered files in
+  message order. Saving one item still downloads it directly. The client cannot
+  tell whether the browser finished saving. HTML messages download as ZIP
+  archives with their media. Downloads lists the tab's in-memory copies.
+  Clicking one downloads it again. Removing a copy or closing the tab
+  leaves files saved by the browser alone. There is no folder button.
+  Run `node --test web/*.test.js` to check the file handoff and crash log.
 - **Data and Storage.** Cache cleanup operates on the tab's in-memory
   files. Network usage counters and automatic download settings also
   disappear on reload. Downloads through the relay count as resources.

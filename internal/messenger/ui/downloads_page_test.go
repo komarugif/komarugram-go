@@ -237,6 +237,12 @@ func TestDownloadsDelete(t *testing.T) {
 	if len(opened) != 1 || opened[0] != (model.MessageKey{ChatID: 1, MessageID: 11}) {
 		t.Fatal("opened:", opened)
 	}
+	if browserDownloads {
+		if len(semanticsOf(&router).controls(semantic.Button, l.T("downloads.show_in_folder"))) != 0 {
+			t.Fatal("folder button in a browser")
+		}
+		return
+	}
 	// The header's folder, made if it is not there.
 	folder := filepath.Join(t.TempDir(), "komarugram")
 	p.dir = func() string { return folder }

@@ -6,14 +6,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 
 	"komarugram/internal/buildinfo"
 	"komarugram/internal/crash"
-	"komarugram/pkg/program"
 )
 
 const (
@@ -77,18 +75,4 @@ func privateTrimmed(report string) string {
 		report = strings.ReplaceAll(report, h, "~")
 	}
 	return report
-}
-
-// openBrowser opens link in the system's browser.
-func openBrowser(link string) error {
-	var command *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin", "haiku":
-		command = program.Command("open", link)
-	case "windows":
-		command = program.Command("rundll32", "url.dll,FileProtocolHandler", link)
-	default:
-		command = program.Command("xdg-open", link)
-	}
-	return command.Run()
 }

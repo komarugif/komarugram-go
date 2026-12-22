@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"archive/zip"
+	"os"
+	"path/filepath"
+	"syscall/js"
+)
+
+// openLocalFile passes a path only to our in-memory file system, never to a URL handler.
+func openLocalFile(path, name string) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			if e, ok := v.(js.Error); ok {
+				err = e
+				return
+			}
+			panic(v)
+		}
+	}()
+	js.Global().Get("fs").Call("download", path, name)
+	return nil
+}
+
+// Keep the page and its relative media links together in one download.
+func exportHTML(path string) (string, error) {
+	dir := filepath.Dir(path)
+	defer os.RemoveAll(dir)
+	dst, err := exportPath(filepath.Base(dir) + ".zip")
+	if err != nil {
+		return "", err
+	}
+	return finishExport(dst, zipPage(dst, dir))
+}
+
+func zipPage(dst, dir string) error {
+	f, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	w := zip.NewWriter(f)
+	err = w.AddFS(os.DirFS(dir))
+	if closeErr := w.Close(); err == nil {
+		err = closeErr
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}

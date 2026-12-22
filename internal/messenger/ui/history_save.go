@@ -66,6 +66,9 @@ func lottieSticker(m model.Message) bool {
 func saveLabel(way saveWay, l localization.Catalog) string {
 	switch way {
 	case saveToPictures:
+		if browserDownloads {
+			return l.T("menu.download")
+		}
 		return l.T("menu.save_to_pictures")
 	case saveToDownloads:
 		return l.T("menu.download")
@@ -137,7 +140,7 @@ func (p *chatPage) saveMessage(m model.Message, way saveWay, l localization.Cata
 			defer cancel()
 			path, err := chooseSavePath(ctx, name, kind)
 			if err == nil && path != "" {
-				err = p.writeMedia(ctx, m, path)
+				path, err = finishExport(path, p.writeMedia(ctx, m, path))
 			}
 			switch {
 			case err != nil:

@@ -5,7 +5,7 @@
 // stub there that fails every call. This one keeps files and directories in
 // the page's memory, so that the client's settings, accounts and SQLite
 // databases live where they do on the desktop. Everything is gone when the
-// page is: nothing is written anywhere else.
+// page is. Explicit downloads hand a snapshot to the browser.
 //
 // It must be loaded before wasm_exec.js, which keeps a globalThis.fs it
 // finds.
@@ -133,6 +133,25 @@
 
 	const fs = {
 		constants,
+		// Snapshot just the written bytes, without copying a large attachment
+		// back through Wasm. Never navigate to untrusted content on our origin.
+		download(path, name) {
+			const node = lookup(path);
+			if (isDir(node)) throw fail("EISDIR", path);
+			const blob = new Blob([node.data.subarray(0, node.size)], { type: "application/octet-stream" });
+			const a = document.createElement("a");
+			a.download = name;
+			const url = URL.createObjectURL(blob);
+			try {
+				a.href = url;
+				document.body.appendChild(a);
+				a.click();
+			} finally {
+				a.remove();
+				// Give the browser time to consume the URL after the click.
+				setTimeout(() => URL.revokeObjectURL(url), 60000);
+			}
+		},
 		writeSync(fd, buf) {
 			if (fd === 1 || fd === 2) return writeConsole(fd, buf);
 			return fs._write(fd, buf, 0, buf.length, null);

@@ -19,6 +19,9 @@ import (
 // extension in the dialog's filter ("ZIP archives"). An empty path means the
 // user cancelled. A path chosen without the extension gets it.
 func chooseSavePath(ctx context.Context, name, kind string) (string, error) {
+	if browserDownloads {
+		return exportPath(name)
+	}
 	dir := downloadsDir()
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		dir, _ = os.UserHomeDir()

@@ -166,7 +166,7 @@ func (p *chatPage) writeHTML(ctx context.Context, m model.Message, page model.Ri
 		return "", err
 	}
 	written = true
-	return path, nil
+	return exportHTML(path)
 }
 
 // saveMediaFile saves the media of m in folder's media/, named after its

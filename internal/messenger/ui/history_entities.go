@@ -689,7 +689,7 @@ func (p *chatPage) addToCalendar(date int64, summary, text string, l localizatio
 		if err == nil {
 			path := filepath.Join(dir, fmt.Sprintf("event_%d.ics", date))
 			if err = os.WriteFile(path, []byte(content), 0o600); err == nil {
-				err = openBrowser(path)
+				err = openLocalFile(path, filepath.Base(path))
 			}
 		}
 		if err != nil {

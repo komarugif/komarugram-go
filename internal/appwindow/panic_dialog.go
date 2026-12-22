@@ -25,6 +25,7 @@ import (
 
 	"komarugram/internal/buildinfo"
 	"komarugram/internal/crash"
+	"komarugram/pkg/program"
 )
 
 const panicDialogWhere = "crash dialog"
@@ -138,7 +139,7 @@ func (d *panicDialog) Update(gtx layout.Context) {
 		d.opening, d.issueFilled = true, filled
 		go func() {
 			defer crash.Recover(panicDialogWhere, func(e *crash.Panic) { d.opened <- e; d.w.Invalidate() })
-			d.opened <- openBrowser(link)
+			d.opened <- program.OpenURL(link)
 			d.w.Invalidate()
 		}()
 	}

@@ -8,8 +8,6 @@ package ui
 import (
 	"fmt"
 	"image"
-	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -213,22 +211,7 @@ func chatStatus(c model.Chat, l localization.Catalog) string {
 // openBrowser opens target in the user's browser. It blocks until the
 // system has taken the link. The tests replace it: a test that clicks
 // would open the user's browser.
-var openBrowser = openSystemBrowser
-
-// openSystemBrowser is openBrowser. macOS and Haiku both have open, which
-// takes a link or a file to the program the system names for it.
-func openSystemBrowser(target string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin", "haiku":
-		cmd = program.Command("open", target)
-	case "windows":
-		cmd = program.Command("rundll32", "url.dll,FileProtocolHandler", target)
-	default:
-		cmd = program.Command("xdg-open", target)
-	}
-	return cmd.Run()
-}
+var openBrowser = program.OpenURL
 
 // pill draws text on a rounded plate, like service messages in chats.
 func pill(gtx layout.Context, txt string) layout.Dimensions {
