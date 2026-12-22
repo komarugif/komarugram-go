@@ -1497,10 +1497,11 @@
 "miniapp.hint_ephemeral" = "Cookies and site data are deleted when the Mini App window closes.";
 "miniapp.hint_per_app" = "Every Mini App finds its own data again, and no app can read another's.";
 "miniapp.hint_shared" = "All Mini Apps of the account share one profile, as Telegram Desktop does.";
-"miniapp.in_page" = "Mini Apps do not open in the web version yet.";
+"miniapp.new_tab" = "Open in a new tab";
 "miniapp.no_browser" = "Mini Apps need a Chromium-based browser or Firefox: choose one in the settings, under External integrations.";
 "miniapp.none_seen" = "no Chromium-based browser or Firefox found";
 "miniapp.open_in_browser" = "Open in the Mini Apps browser";
+"miniapp.silent" = "The app does not respond. Its site may not allow opening it inside other pages.";
 "miniapp.storage_ephemeral" = "Keep nothing";
 "miniapp.storage_per_app" = "Separate storage for each app";
 "miniapp.storage_shared" = "One storage for all apps of the account";

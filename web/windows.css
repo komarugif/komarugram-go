@@ -56,6 +56,9 @@
 	color: inherit;
 	cursor: pointer;
 }
+.gio-bar button[hidden] { display: none; }
+.gio-bar .gio-back { margin-left: -14px; }
+.gio-bar .gio-back::before { width: 8px; height: 8px; background: none; border: solid; border-width: 0 0 2px 2px; transform: translateX(2px) rotate(45deg); }
 .gio-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .gio-bar button:hover { background: #8297aa33; }
 .gio-bar .gio-close:hover { background: #c93743; color: white; }
@@ -91,3 +94,19 @@
 .gio-under { position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
 .gio-under > * { position: absolute; }
 .gio-under > video { object-fit: fill; }
+/* A Mini App and what is around it (miniapp.js). A page of another site takes
+   the pointer to itself, so none has it while a window is moved or resized. */
+.gio-gesture iframe { pointer-events: none; }
+.mini-app { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+.mini-app iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+.mini-app [hidden] { display: none; }
+.mini-wait { position: absolute; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; box-sizing: border-box; border: 3px solid; border-color: var(--accent) transparent; border-radius: 50%; animation: mini-wait 1.2s linear infinite; pointer-events: none; }
+@keyframes mini-wait { to { transform: rotate(1turn); } }
+.mini-silent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-top: 1px solid #8297aa55; }
+.mini-silent span { flex: 1 1 260px; }
+.mini-app button { border: 0; border-radius: 10px; padding: 0 16px; min-height: 40px; font: 600 14px system-ui, sans-serif; background: var(--accent); color: white; cursor: pointer; }
+.mini-app button:focus-visible { outline: 2px solid; outline-offset: -4px; }
+.mini-buttons { display: flex; gap: 8px; padding: 8px; }
+.mini-buttons.column { flex-direction: column; }
+.mini-buttons button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mini-buttons button:disabled { opacity: .5; cursor: default; }

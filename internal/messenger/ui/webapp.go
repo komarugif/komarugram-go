@@ -19,7 +19,6 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/pagevideo"
 	"komarugram/pkg/miniapp"
 )
 
@@ -141,23 +140,29 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 	}
 	l := a.catalog()
 	if !miniapps.Available() {
-		text := "miniapp.no_browser"
-		if pagevideo.Supported {
-			// A page starts no browser, and its settings offer none.
-			text = "miniapp.in_page"
-		}
 		if p != nil {
-			p.toast.Show(l.T(text))
+			p.toast.Show(l.T("miniapp.no_browser"))
 		} else {
-			a.toast.Show(l.T(text))
+			a.toast.Show(l.T("miniapp.no_browser"))
 		}
 		return
+	}
+	// The app is the bot's, and its button may say no more than "Open".
+	title := button
+	for _, c := range a.store.Chats() {
+		if req.Bot != 0 && c.ID == req.Bot {
+			title = l.ChatTitle(c)
+		}
+	}
+	if title == "" {
+		title = l.T("miniapp.title")
 	}
 	account := ""
 	if w.account != nil {
 		account = w.account()
 	}
-	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account}, webAppTheme(gtx))
+	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account,
+		Title: title, Silent: l.T("miniapp.silent"), NewTab: l.T("miniapp.new_tab")}, webAppTheme(gtx))
 }
 
 // openTrustedSite opens link in the browser the Mini Apps run in, if its
@@ -166,7 +171,7 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 // instead.
 func (a *App) openTrustedSite(link string) bool {
 	w := a.mini
-	if w == nil || !miniapps.Available() {
+	if w == nil || !miniapps.SitesAvailable() {
 		return false
 	}
 	if !miniapps.TrustedSite(link, a.preferences.Global().TrustedSites) {
@@ -183,7 +188,7 @@ func (a *App) openTrustedSite(link string) bool {
 // siteBrowser reports whether there is a browser to open a site in, as the
 // Mini Apps do.
 func (a *App) siteBrowser() bool {
-	return a.mini != nil && miniapps.Available()
+	return a.mini != nil && miniapps.SitesAvailable()
 }
 
 // trustSite opens link in the browser the Mini Apps run in, and trusts its

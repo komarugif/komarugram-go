@@ -9,7 +9,9 @@
 //
 // Official clients draw the app's header and its main and back buttons around
 // a webview. The app here lives in a window of the browser, which cannot be
-// drawn around, so those two buttons are drawn inside the page.
+// drawn around, so those two buttons are drawn inside the page. In a browser
+// the client is a page itself: an app is in a frame of it, in a window of the
+// page's (page_js.go), and sites and logins are the browser's own.
 package miniapps
 
 import (
@@ -27,10 +29,10 @@ import (
 )
 
 const (
-	// version and platform are what Mini Apps are told, unless Telegram's
-	// link says otherwise. Apps know Telegram's own platform names.
-	version  = "8.0"
-	platform = "tdesktop"
+	// version and platform (page_other.go) are what Mini Apps are told,
+	// unless Telegram's link says otherwise. Apps know Telegram's own
+	// platform names.
+	version = "8.0"
 	// poll is how often the events of a running app are looked at, and
 	// prolongEvery how often Telegram is told an inline app is still open
 	// (it asks for at least once a minute).
@@ -137,6 +139,10 @@ type Launch struct {
 	Button string
 	// Account identifies whose apps share a profile.
 	Account string
+	// Title is of the app's window, where that is the client's to name, as
+	// in a browser. Silent is shown there when the app's page says nothing,
+	// with NewTab on the button that opens it in a tab of its own.
+	Title, Silent, NewTab string
 }
 
 // Runner opens Mini Apps and keeps the ones running.
@@ -149,8 +155,9 @@ type Runner struct {
 	hooks   Hooks
 	storage func() miniapp.Storage
 	root    string
-	// open starts an app; miniapp.Open, which tests replace.
-	open func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile) (App, error)
+	// open starts the app of a launch: miniapp.Open, or a window of the page
+	// (openInPage). Tests replace it.
+	open func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile, l Launch) (App, error)
 	// openSite starts a page of a trusted site; miniapp.OpenSite, which
 	// tests replace.
 	openSite func(ctx context.Context, url string, profile miniapp.Profile) (App, error)
@@ -169,13 +176,21 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &Runner{
 		store: store, hooks: hooks, storage: storage, root: root,
-		open: func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile) (App, error) {
+		open: func(ctx context.Context, url string, params miniapp.Params, profile miniapp.Profile, l Launch) (App, error) {
+			if inPage {
+				return openInPage(url, params, l)
+			}
 			return miniapp.Open(ctx, url, params, profile)
 		},
 		openSite: func(ctx context.Context, url string, profile miniapp.Profile) (App, error) {
 			return miniapp.OpenSite(ctx, url, profile, miniapp.Page{Width: 420, Height: 720})
 		},
 		ctx: ctx, cancel: cancel, running: map[*run]bool{},
+	}
+	if inPage {
+		// A page of another site cannot be told from the one that took its
+		// place, so none is logged in or given the wallet.
+		return r
 	}
 	if auth, ok := store.(model.URLAuthStore); ok {
 		r.auth = auth
@@ -186,8 +201,11 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 	return r
 }
 
-// Available reports whether there is a browser to run apps in.
-func Available() bool { return miniapp.Available() }
+// Available reports whether there is something to run apps in.
+func Available() bool { return inPage || miniapp.Available() }
+
+// SitesAvailable reports whether there is a browser to open sites in.
+func SitesAvailable() bool { return miniapp.Available() }
 
 // Close closes every running app and stops the runner.
 func (r *Runner) Close() {
@@ -260,7 +278,7 @@ func (r *Runner) launch(l Launch) error {
 	if view.Bot != 0 {
 		l.Request.Bot = view.Bot
 	}
-	app, err := r.open(r.ctx, base, params, profile)
+	app, err := r.open(r.ctx, base, params, profile, l)
 	if err != nil {
 		return err
 	}

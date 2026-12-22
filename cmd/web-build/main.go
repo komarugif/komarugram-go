@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 
+	"komarugram/pkg/miniapp"
 	"komarugram/pkg/program"
 	"komarugram/web"
 )
@@ -89,11 +90,22 @@ func build(out string, names bool) error {
 	if err := copyFile(filepath.Join(out, "wasm_exec.js"), filepath.Join(root, "lib", "wasm", "wasm_exec.js")); err != nil {
 		return err
 	}
-	return fs.WalkDir(web.Files, ".", func(path string, d fs.DirEntry, err error) error {
+	if err := writeFiles(out, web.Files); err != nil {
+		return err
+	}
+	// The Mini App of -demo, which a page cannot serve itself.
+	return writeFiles(filepath.Join(out, miniapp.DemoPath), miniapp.DemoFiles())
+}
+
+func writeFiles(out string, files fs.FS) error {
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return err
+	}
+	return fs.WalkDir(files, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		b, err := web.Files.ReadFile(path)
+		b, err := fs.ReadFile(files, path)
 		if err != nil {
 			return err
 		}
@@ -147,10 +159,12 @@ func copyFile(dst, src string) error {
 
 // contentSecurity is what the page may load and connect to: its own files,
 // and Telegram's WebSocket servers. The client compiles WebAssembly, and
-// Gio sets the style of the elements it makes.
+// Gio sets the style of the elements it makes. A Mini App is a page of any
+// site, in a frame that keeps it from the client (web/miniapp.js); no other
+// site may have the client in a frame.
 const contentSecurity = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; " +
-	"connect-src 'self' wss://*.web.telegram.org; frame-src 'none'; object-src 'none'; base-uri 'none'"
+	"connect-src 'self' wss://*.web.telegram.org; frame-src 'self' https:; frame-ancestors 'self'; object-src 'none'; base-uri 'none'"
 
 // handler serves dir, the client's WebAssembly compressed when the browser
 // takes it so, and nothing cached: a build replaces the files. With relay

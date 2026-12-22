@@ -1083,6 +1083,9 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   Wallet может открывать главное приложение кошелька через
   `messages.requestMainWebView`, если собственный экран кошелька недоступен
   в store (`ui/app.go`, `tgstore/webapp.go`).
+  В веб-версии приложение открывается в `<iframe>` в окне страницы, без
+  входов через Telegram и TON Connect (`web/miniapp.js`,
+  `miniapps/page_js.go`, `docs/BUILD_WEB.md`).
 - ✅ **Mini Apps: протокол** — 🟡. Работают: `web_app_close`,
   `open_link`, `open_tg_link` (в подтверждение ссылки), `request_theme`,
   `request_viewport`, `setup_main_button`, `setup_back_button` (кнопки рисует

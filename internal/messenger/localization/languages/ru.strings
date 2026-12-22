@@ -1565,10 +1565,11 @@
 "miniapp.hint_ephemeral" = "Cookies и данные сайтов удаляются, когда окно Mini App закрывается.";
 "miniapp.hint_per_app" = "Каждое приложение находит свои данные снова, и ни одно не видит чужие.";
 "miniapp.hint_shared" = "Все Mini Apps аккаунта используют один профиль, как в Telegram Desktop.";
-"miniapp.in_page" = "Mini Apps пока не открываются в веб-версии.";
+"miniapp.new_tab" = "Открыть в новой вкладке";
 "miniapp.no_browser" = "Для Mini Apps нужен браузер на основе Chromium или Firefox: укажите его в настройках, в разделе «Внешние интеграции».";
 "miniapp.none_seen" = "браузер на основе Chromium не найден";
 "miniapp.open_in_browser" = "Открывать в браузере Mini Apps";
+"miniapp.silent" = "Приложение не отвечает. Возможно, его сайт не разрешает открывать себя внутри других страниц.";
 "miniapp.storage_ephemeral" = "Ничего не хранить";
 "miniapp.storage_per_app" = "Отдельное хранилище для каждого приложения";
 "miniapp.storage_shared" = "Общее хранилище для всех приложений аккаунта";

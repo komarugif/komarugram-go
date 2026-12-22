@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"runtime"
 	"strings"
 	"time"
 
@@ -17,7 +18,12 @@ import (
 
 // webPlatform is the name this client gives Mini Apps as its platform. Apps
 // tell desktop from mobile by it, and know only Telegram's own names.
-const webPlatform = "tdesktop"
+var webPlatform = func() string {
+	if runtime.GOOS == "js" {
+		return "web"
+	}
+	return "tdesktop"
+}()
 
 // bot returns the bot as an input user, and the chat's peer.
 func (s *Store) webViewPeers(ctx context.Context, req model.WebViewRequest) (api *tg.Client, bot tg.InputUserClass, chat tg.InputPeerClass, err error) {

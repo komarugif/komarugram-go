@@ -460,6 +460,42 @@ accept [buffers](https://developer.mozilla.org/en-US/docs/Web/API/SourceBuffer/a
 in supported byte stream formats. Telegram download boundaries alone
 do not establish a playable stream.
 
+## Mini Apps
+
+A bot's app opens in an `<iframe>` in a window of the page's
+(`web/miniapp.js`), and talks to the client as in Telegram's web clients:
+its SDK posts JSON to the parent. `internal/messenger/miniapps`
+(`page_js.go`) serves it with the runner of the desktop client.
+
+- **What the page does.** The main and the secondary button are under the
+  app, Back is in the window's title bar with the header's color, for
+  nothing can be drawn in another site's page. The app is told the frame's
+  size, and full screen is the window filling the page.
+- **What the client does.** The rest: inline queries, sharing a message,
+  `sendData`, Telegram links. The client asks in its own window, so the
+  app's folds to its title bar before it. A link to a site opens in a tab
+  at once when the app was clicked.
+- **What keeps it apart.** The frame is sandboxed: the app cannot replace
+  the client's page, and one of the client's own origin is given none. A
+  message counts only from the frame's own window, and is answered at the
+  origin it came from. Camera, microphone, location and the clipboard are
+  asked for by the browser.
+- **Sites that refuse.** A site may forbid frames (`X-Frame-Options`,
+  `frame-ancestors`), or allow only `web.telegram.org`: fragment.com and
+  @BotFather's app do. The browser tells the page nothing of it, so an app
+  silent for 6 s after loading gets a bar with a button that opens it in a
+  tab. There it has its launch data, but no client to talk to.
+- **What it keeps.** The browser keeps an app's data, apart from what the
+  same site keeps in a tab. The accounts of the client share it, and the
+  settings of Mini App storage do not reach it.
+- **Not in a browser:** logging in to sites with Telegram, TON Connect, and
+  trusted sites in a window of the client's. What the desktop client lacks
+  (popups, the phone number, cloud storage) is not here either.
+
+The demo's app is `miniapp-demo/` beside the client, which `cmd/web-build`
+writes from `pkg/miniapp`'s assets. It has the client's origin, so its frame
+has none, and its `localStorage` is unavailable.
+
 ## Serving it elsewhere
 
 Any static server will do, given:
@@ -470,7 +506,9 @@ Any static server will do, given:
 - HTTPS.
 - The headers `cmd/web-build` sends (`contentSecurity` in its source):
   scripts of the origin and `'wasm-unsafe-eval'`, connections to the
-  origin and `wss://*.web.telegram.org`, no frames. The page has no
+  origin and `wss://*.web.telegram.org`, frames of the origin and of any
+  HTTPS site for the [Mini Apps](#mini-apps), and no other site with the
+  client in a frame of its own. The page has no
   inline script. External fonts and favicons remain blocked. Public files
   needed by the client are available through the relay below.
 

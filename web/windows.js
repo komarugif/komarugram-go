@@ -41,6 +41,9 @@
 	function activate(win) {
 		if (win === active) return;
 		active = win;
+		// The keys go to a page in another window until it loses the focus.
+		const focused = document.activeElement;
+		if (focused?.tagName === "IFRAME" && !win?.frame.contains(focused)) focused.blur();
 		if (win && !win.primary) {
 			windows.splice(windows.indexOf(win), 1);
 			windows.push(win);
@@ -83,7 +86,10 @@
 			for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
 				this.frame.addEventListener(type, e => {
 					if (this.press?.pointerId === e.pointerId) this.press = null;
-					if (this.gesture?.id === e.pointerId) this.gesture = null;
+					if (this.gesture?.id === e.pointerId) {
+						this.gesture = null;
+						root.classList.remove("gio-gesture");
+					}
 				});
 			}
 			windows.push(this);
@@ -92,6 +98,13 @@
 
 		decorate() {
 			const bar = this.bar = element(this.frame, "div", "gio-bar");
+			// Only what a window holds of others' pages asks for it (miniapp.js).
+			const back = this.back = element(bar, "button", "gio-back");
+			back.type = "button";
+			back.title = "Назад";
+			back.setAttribute("aria-label", back.title);
+			back.hidden = true;
+			back.addEventListener("click", () => this.view.dispatchEvent(new Event("gioback")));
 			const caption = this.caption = element(bar, "span", "gio-caption");
 			const button = (name, title, action) => {
 				const b = element(bar, "button", "gio-" + name);
@@ -127,6 +140,11 @@
 			this.options = opts;
 			this.caption.textContent = opts.title;
 			this.topMost = opts.topMost;
+			this.back.hidden = !opts.back;
+			for (const name of ["surface", "ink"]) {
+				if (opts[name]) this.frame.style.setProperty("--" + name, opts[name]);
+				else this.frame.style.removeProperty("--" + name);
+			}
 			// What lies behind shows where the canvas is clear, blurred or not.
 			this.frame.classList.toggle("clear", !!opts.transparent);
 			this.frame.classList.toggle("blurred", !!(opts.transparent && opts.blur));
@@ -159,6 +177,11 @@
 			if (action === "raise") {
 				if (this.folded) this.setMode(this.beforeFold);
 				activate(this);
+			} else if (!this.primary && action === "fold") {
+				// Out of the way of what is asked in another window.
+				if (!this.folded) this.setMode("minimized");
+				if (this.frame.contains(document.activeElement)) document.activeElement.blur();
+				if (active === this) this.next();
 			} else if (!this.primary && action === "center") {
 				this.center();
 				this.layout();
@@ -172,6 +195,7 @@
 			if (!e.buttons || (e === this.press && !e.target.hasPointerCapture(e.pointerId))) return;
 			e.preventDefault();
 			e.target.setPointerCapture(e.pointerId);
+			root.classList.add("gio-gesture");
 			this.gesture = { edge, id: e.pointerId, x: e.clientX, y: e.clientY,
 				left: this.x, top: this.y, width: this.frame.offsetWidth, height: this.view.offsetHeight };
 		}
@@ -231,8 +255,11 @@
 			// Do not re-enter Go while Configure or Perform is on the stack.
 			if (!this.pending) this.pending = requestAnimationFrame(() => {
 				this.pending = 0;
-				if (this === active && root.contains(document.activeElement) &&
-					!this.frame.contains(document.activeElement)) document.activeElement.blur();
+				// A page in a window is given the focus by a click before the
+				// window is active: miniapp.js sees it, and raises the window.
+				const focused = document.activeElement;
+				if (this === active && root.contains(focused) && focused.tagName !== "IFRAME" &&
+					!this.frame.contains(focused)) focused.blur();
 				this.view.dispatchEvent(new Event("giochange"));
 				if (this.enter) {
 					this.enter = false;
@@ -294,7 +321,12 @@
 			this.opening?.cancel();
 			windows.splice(windows.indexOf(this), 1);
 			this.frame.remove();
-			if (active === this) activate(windows.slice().reverse().find(w => !w.folded));
+			if (this.gesture) root.classList.remove("gio-gesture");
+			if (active === this) this.next();
+		}
+
+		next() {
+			activate(windows.slice().reverse().find(w => !w.folded));
 		}
 	}
 

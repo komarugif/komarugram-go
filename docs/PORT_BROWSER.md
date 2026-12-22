@@ -573,10 +573,9 @@ separate security review.
   MPRIS, global hotkeys and external player settings. Use in-page notices.
   Background push would require permission, a service worker and a push
   sender with a separate metadata and trust model.
-- **Mini Apps.** Defer pkg/miniapp's browser automation and native hosting.
-  A later sandboxed cross-origin iframe needs an explicit bridge with
-  source, origin, message and capability validation. Some sites forbid
-  embedding. Never expose the Telegram session to the frame.
+- **Mini Apps.** Done, in a sandboxed iframe in a window of the page's:
+  [BUILD_WEB.md, "Mini Apps"](BUILD_WEB.md#mini-apps). Logins and TON
+  Connect are not. Never expose the Telegram session to the frame.
 
 ## Suggested order and release checks
 

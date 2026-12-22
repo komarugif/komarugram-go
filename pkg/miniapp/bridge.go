@@ -273,7 +273,7 @@ type protocol interface {
 func Open(ctx context.Context, url string, params Params, profile Profile) (*Bridge, error) {
 	// The fragment carries the launch parameters, exactly as a webview would
 	// receive them.
-	return launch(ctx, url+"#"+params.fragment(), profile, Page{Width: 420, Height: 720}, true)
+	return launch(ctx, url+"#"+params.Fragment(), profile, Page{Width: 420, Height: 720}, true)
 }
 
 // Page is how OpenPage shows a page of the client's own.
@@ -433,7 +433,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	return bridge, nil
 }
 
-func (p Params) fragment() string {
+func (p Params) Fragment() string {
 	fields := []string{}
 	add := func(key, value string) {
 		if value != "" {

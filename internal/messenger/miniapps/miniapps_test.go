@@ -291,7 +291,7 @@ func newHarness(t *testing.T) *harness {
 			h.mu.Unlock()
 		},
 	}, func() miniapp.Storage { return miniapp.PerApp }, "/profiles")
-	h.r.open = func(_ context.Context, u string, p miniapp.Params, prof miniapp.Profile) (App, error) {
+	h.r.open = func(_ context.Context, u string, p miniapp.Params, prof miniapp.Profile, _ Launch) (App, error) {
 		h.mu.Lock()
 		h.url, h.params, h.prof = u, p, prof
 		h.mu.Unlock()
@@ -303,6 +303,8 @@ func newHarness(t *testing.T) *harness {
 		h.mu.Unlock()
 		return h.site, nil
 	}
+	// New leaves these out in a browser, where the harness's windows are not.
+	h.r.auth, h.r.connect = h.store, h.store
 	t.Cleanup(h.r.Close)
 	return h
 }
@@ -329,7 +331,7 @@ func TestLaunchParams(t *testing.T) {
 	if base != "https://app.example/x?a=1" {
 		t.Fatalf("base %q", base)
 	}
-	if p.InitData != "query_id%3D1" || p.Version != "8.0" || p.Platform != "tdesktop" || p.ThemeParams != "%7B%22a%22%3A1%7D" || p.Extra != "tgWebAppStartParam=go" {
+	if p.InitData != "query_id%3D1" || p.Version != "8.0" || p.Platform != platform || p.ThemeParams != "%7B%22a%22%3A1%7D" || p.Extra != "tgWebAppStartParam=go" {
 		t.Fatalf("params %+v", p)
 	}
 	base, p = LaunchParams("https://app.example/", "")
