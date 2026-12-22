@@ -10,6 +10,7 @@ import (
 
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -53,9 +54,15 @@ func (a *App) layoutAvatar(gtx layout.Context, id int64, kind model.ChatKind, ti
 // video when it plays and animate is set; nil without one, or until it has
 // loaded.
 func (s *avatarImages) photo(id int64, animate bool) image.Image {
+	im, _ := s.picture(id, animate)
+	return im
+}
+
+// picture is photo, and what shows the video over it where the page plays it.
+func (s *avatarImages) picture(id int64, animate bool) (image.Image, pagevideo.Hole) {
 	msg, ok := s.source.Avatar(id)
 	if !ok {
-		return nil
+		return nil, pagevideo.Hole{}
 	}
 	status := s.media.Status(msg, false)
 	im := status.Frame
@@ -64,11 +71,11 @@ func (s *avatarImages) photo(id int64, animate bool) image.Image {
 	}
 	if msg.Media.Thumbnail != nil && animate {
 		video := model.Message{Kind: model.MessageGIF, Media: msg.Media.Thumbnail}
-		if frame, _ := s.media.Frame(video, true); frame != nil {
-			im = frame
+		if playing := s.media.Status(video, true); playing.Frame != nil {
+			return playing.Frame, playing.Hole
 		}
 	}
-	return im
+	return im, pagevideo.Hole{}
 }
 
 // layout draws id's avatar of size, its picture through images once it
@@ -79,7 +86,7 @@ func (s *avatarImages) layout(gtx layout.Context, images *imageOps, animate bool
 	if s == nil || kind == model.KindSaved {
 		return avatar(gtx, id, kind, title, size)
 	}
-	im := s.photo(id, animate)
+	im, hole := s.picture(id, animate)
 	if im == nil {
 		return avatar(gtx, id, kind, title, size)
 	}
@@ -87,6 +94,7 @@ func (s *avatarImages) layout(gtx layout.Context, images *imageOps, animate bool
 	defer avatarShape(gtx, bounds.Max).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(dims.Size)
 	widget.Image{Src: images.Op(im), Fit: widget.Cover}.Layout(gtx)
+	hole.Draw(gtx, dims.Size, pagevideo.Style{Radius: avatarRadius(gtx, dims.Size.X)})
 	return dims
 }
 

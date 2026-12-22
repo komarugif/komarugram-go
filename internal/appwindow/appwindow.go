@@ -36,6 +36,7 @@ import (
 
 	"komarugram/internal/appicon"
 	"komarugram/internal/motion"
+	"komarugram/internal/pagevideo"
 	"komarugram/internal/wallpaper"
 )
 
@@ -88,8 +89,9 @@ type Spec struct {
 type Window struct {
 	*app.Window
 	host *Host
-	// page is where the window is in a page, in a browser.
-	page pageView
+	// Page is the window in the page of a browser, for the videos the page
+	// plays under it.
+	Page *pagevideo.Host
 	// Motion decides whether widgets animate; the window applies it to
 	// every frame.
 	Motion *motion.Settings
@@ -593,6 +595,8 @@ func (h *Host) EnableCrashDialogs() {
 }
 
 func run(w *Window, opts Options, build func(w *Window) Content, activated func()) error {
+	w.Page = pagevideo.NewHost()
+	defer w.Page.Close()
 	w.profileName = opts.ProfileName
 	w.Motion = motion.New(w.Invalidate)
 	defer w.Motion.Close()
@@ -626,7 +630,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			w.view, w.captureApplied = handle, false
 			w.guardViewClose()
 		}
-		w.page.take(ev)
+		w.Page.Attach(ev)
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
 		}
@@ -705,6 +709,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				// Drain an already queued frame without running the UI or requesting more.
 				ops.Reset()
 				e.Frame(&ops)
+				w.Page.End()
 				if r := diagnostics.Current(); r != nil && opts.ProfileName != "" {
 					r.Count(opts.ProfileName, "window.frame-skipped")
 				}
@@ -720,6 +725,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			w.applyCapture()
 			gtx := app.NewContext(&ops, e)
 			gtx.Values = make(map[string]any)
+			pagevideo.With(gtx, w.Page)
 			if !frame.At.IsZero() {
 				trace = diagnostics.NewTrace(r, opts.ProfileName, gtx.Values)
 				frame.Width, frame.Height = gtx.Constraints.Max.X, gtx.Constraints.Max.Y
@@ -799,7 +805,9 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			below.Pop()
 			w.frame.layoutBorder(gtx, window)
 			area.Pop()
+			w.Page.Begin()
 			e.Frame(gtx.Ops)
+			w.Page.End()
 			if trace != nil {
 				frame.Submit = time.Since(phase)
 				frame.Total = time.Since(frame.At)
@@ -865,6 +873,7 @@ func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, 
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	e.Frame(gtx.Ops)
+	w.Page.End()
 }
 
 // handleKeys processes the window keys and reports whether to quit. It

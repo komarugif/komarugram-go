@@ -12,6 +12,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 )
 
 // sendConfirm asks before a sticker or a GIF is sent, as AyuGram's
@@ -94,11 +95,13 @@ func (p *chatPage) confirmPreview(gtx layout.Context, item model.PickerItem) lay
 	if item.Media.Media == nil || p.media == nil || p.images == nil {
 		return layout.Dimensions{Size: size}
 	}
-	frame, _ := p.media.Frame(item.Media, mediaAutoplays(gtx, item.Media, p.animate))
-	if frame == nil {
+	status := p.media.Status(item.Media, mediaAutoplays(gtx, item.Media, p.animate))
+	if status.Frame == nil {
 		return layout.Dimensions{Size: size}
 	}
 	return exact(gtx, size, func(gtx layout.Context) layout.Dimensions {
-		return widget.Image{Src: p.images.Op(frame), Fit: widget.Contain}.Layout(gtx)
+		dims := widget.Image{Src: p.images.Op(status.Frame), Fit: widget.Contain}.Layout(gtx)
+		status.Hole.Draw(gtx, size, pagevideo.Style{Contain: true, Above: true})
+		return dims
 	})
 }

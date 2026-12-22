@@ -35,7 +35,7 @@ func shownNear(t *testing.T, p *chatPage, m model.Message, side int, want time.D
 	video := p.audio.video
 	p.audio.mu.Unlock()
 	waitAudio(t, "the picture is not the sound's", func() bool {
-		if p.audio.roundPicture(m, time.Now(), side) == nil {
+		if im, _ := p.audio.roundPicture(m, time.Now(), side); im == nil {
 			return false
 		}
 		at := time.Duration(video.shownAt.Load())
@@ -63,7 +63,8 @@ func TestRoundPlays(t *testing.T) {
 	}
 	shownNear(t, p, m, 240, s.elapsed)
 	// assets/video.mp4 is 720×1280: it covers 240×240 at 240×427.
-	if b := p.audio.roundPicture(m, time.Now(), 240).Bounds(); b.Dx() != 240 || b.Dy() != 427 {
+	im, _ := p.audio.roundPicture(m, time.Now(), 240)
+	if b := im.Bounds(); b.Dx() != 240 || b.Dy() != 427 {
 		t.Fatalf("a picture of %v for a circle 240 across", b)
 	}
 	// Back, and the picture follows.
@@ -73,7 +74,7 @@ func TestRoundPlays(t *testing.T) {
 	video := p.audio.video
 	p.audio.mu.Unlock()
 	p.audio.stop()
-	if p.audio.roundPicture(m, time.Now(), 240) != nil {
+	if im, _ := p.audio.roundPicture(m, time.Now(), 240); im != nil {
 		t.Fatal("a picture of a video message that stopped")
 	}
 	if !played(0).isClosed() {

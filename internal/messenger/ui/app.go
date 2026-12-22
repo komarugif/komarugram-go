@@ -47,6 +47,7 @@ import (
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/miniappprefs"
+	"komarugram/internal/pagevideo"
 	"komarugram/internal/wallpaper"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
@@ -2062,6 +2063,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.info != nil && a.info.visible {
 		gtx = gtx.Disabled()
 	}
+	// What takes all of the window lies on a shade over the rest: the videos
+	// the page plays stand still there.
+	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.holdsPreview() || a.comments.holdsPreview()
+	pagevideo.Cover(overlayGtx, shaded || a.info != nil && a.info.visible)
 	// The window's toast, when toasts blur, blurs all that is drawn under
 	// it: recorded while it is drawn, as a chat's rows are for its overlays.
 	overlays := a.overlayPrefs()
@@ -2230,6 +2235,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.overlayUpdated = true
 	}
 	a.overlay.Layout(gtx)
+	pagevideo.Cover(overlayGtx, shaded)
 	if a.info != nil {
 		// The wallet card view blurs the window behind the info, as the
 		// menus do: the page's recording, to which the info adds its own.
@@ -2241,6 +2247,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 		a.info.Layout(infoGtx, a.catalog(), animate)
 	}
+	pagevideo.Cover(overlayGtx, false)
 	if a.viewer != nil {
 		if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
 			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)

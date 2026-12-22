@@ -35,6 +35,7 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/proxy` | The proxies the user keeps (MTProto, SOCKS5, Telegram over WebSocket): links, the resolvers that connect through them, ping, the saved list |
 | `internal/messenger/model` | Data types and the interfaces the UI reads |
 | `internal/messenger/stills` | Decodes still pictures at the size shown; in a browser a worker does it (`web/stills.js`) |
+| `internal/pagevideo` | Videos of the page under the window's canvas, in a browser: GIFs, video messages, avatars (`docs/BUILD_WEB.md`) |
 | `internal/messenger/photoedit` | The media editor without its interface: what was done to a picture, and how it is drawn, the same for the view, a photo and FFmpeg |
 | `internal/messenger/{security,securedb}` | TPM-sealed key, encrypted SQLite (Adiantum VFS) |
 | `internal/messenger/mockstore` | Demo store for `-demo` |

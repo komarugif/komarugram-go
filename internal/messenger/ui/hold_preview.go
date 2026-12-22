@@ -19,6 +19,7 @@ import (
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 )
 
 // holdPreviewDelay is how long an emoji, a sticker or a GIF is held before
@@ -184,6 +185,11 @@ func (h *holdPreview) area(gtx layout.Context, size image.Point, list *layout.Li
 // Shown reports whether it shows an item.
 func (h *holdPreview) Shown() bool { return h.active }
 
+// holdsPreview tells whether an item is held over the window.
+func (p *chatPage) holdsPreview() bool {
+	return p != nil && (p.composer != nil && p.composer.preview.Shown() || p.stickers.preview.Shown())
+}
+
 // layoutHoldPreview draws over the whole window the item of the composer's
 // picker or of the box of a set held, if any.
 func (p *chatPage) layoutHoldPreview(gtx layout.Context) {
@@ -255,7 +261,9 @@ func (h *holdPreview) Layout(gtx layout.Context, p *chatPage) {
 		if h.gif {
 			defer clip.UniformRRect(image.Rectangle{Max: shown}, gtx.Dp(12)).Push(gtx.Ops).Pop()
 		}
-		return widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		dims := widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		status.Hole.Draw(gtx, shown, pagevideo.Style{Radius: gtx.Dp(12), Above: true})
+		return dims
 	})
 	if item.Emoji != "" && !h.gif {
 		// The sticker's emoji over it, as Telegram Desktop's.

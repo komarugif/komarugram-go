@@ -36,6 +36,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/resample"
 )
 
@@ -1333,8 +1334,10 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 	// it was asked for.
 	motion, moving := v.motionPlaying(item)
 	var motionFrame image.Image
+	hole := status.Hole
 	if moving {
-		motionFrame = v.full.StatusFit(motion, true, box, false).Frame
+		playing := v.full.StatusFit(motion, true, box, false)
+		motionFrame, hole = playing.Frame, playing.Hole
 	}
 	w, h := m.Media.Width, m.Media.Height
 	if status.Frame != nil && (w <= 0 || h <= 0) {
@@ -1487,6 +1490,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 				widget.Image{Src: v.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
 			} else {
 				widget.Image{Src: v.images.Op(im), Fit: widget.Fill}.Layout(gtx)
+				hole.Draw(gtx, shown, pagevideo.Style{Above: true})
 			}
 			if opened <= 0 {
 				return layout.Dimensions{Size: shown}

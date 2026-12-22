@@ -23,6 +23,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 )
 
 // roundSize is the diameter of a video message, Telegram Desktop's
@@ -144,8 +145,9 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	circleAt := op.Offset(image.Pt(pad, pad)).Push(gtx.Ops)
 
 	var im image.Image
+	var hole pagevideo.Hole
 	if state.active {
-		im = p.audio.roundPicture(m, gtx.Now, d)
+		im, hole = p.audio.roundPicture(m, gtx.Now, d)
 	}
 	var thumbErr error
 	if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
@@ -164,7 +166,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 
 	sc := scheme(gtx)
 	white := token.NewMatColorFromHexRGB(0xffffff)
-	p.roundFrame(gtx, size, im, s, l)
+	p.roundFrame(gtx, size, im, hole, false, s, l)
 	if state.active && !state.loading {
 		// The part seen, clockwise from the top, as Telegram Desktop's,
 		// with a knob where it is while the ring is dragged.
@@ -239,7 +241,9 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 // roundPad is the space around a video message's circle in its square.
 const roundPad unit.Dp = 8
 
-func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, im image.Image, tag event.Tag, l localization.Catalog) {
+// roundFrame draws the circle of a video message: im, and over it hole, where
+// the page plays it; above is set for the player that floats over the history.
+func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, im image.Image, hole pagevideo.Hole, above bool, tag event.Tag, l localization.Catalog) {
 	circle := clip.Ellipse{Max: size}
 	defer circle.Push(gtx.Ops).Pop()
 	semantic.Button.Add(gtx.Ops)
@@ -248,6 +252,7 @@ func (p *chatPage) roundFrame(gtx layout.Context, size image.Point, im image.Ima
 	if im != nil {
 		gtx.Constraints = layout.Exact(size)
 		widget.Image{Src: p.images.Op(im), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+		hole.Draw(gtx, size, pagevideo.Style{Radius: size.X / 2, Above: above})
 	}
 	event.Op(gtx.Ops, tag)
 	pointer.CursorPointer.Add(gtx.Ops)

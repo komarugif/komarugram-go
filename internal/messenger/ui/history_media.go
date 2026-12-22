@@ -14,6 +14,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/mp4"
 
 	"gio-mw/token"
@@ -353,6 +354,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		}
 		if !spoiler {
 			picture(im)
+			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: fit == widget.Contain})
 			if row := p.rowTile; row != nil && row.picture != nil {
 				// The tile's part of its row's picture, over the still,
 				// as the picker draws its GIFs (drawRowTile).

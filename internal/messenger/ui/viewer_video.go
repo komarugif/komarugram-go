@@ -21,6 +21,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/wasmmodule"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/mp4"
@@ -788,7 +789,7 @@ func configureViewerDecoders(v *mediaViewer, stickersWASM bool, ffmpeg string) {
 // videoEngine is where m plays, as the settings choose.
 func (a *App) videoEngine(m model.Message) string {
 	g := a.preferences.Global()
-	if pageVideos && g.VideoPlayer != videoExternal && m.Kind == model.MessageVideo && m.Media != nil {
+	if pagevideo.Supported && g.VideoPlayer != videoExternal && m.Kind == model.MessageVideo && m.Media != nil {
 		return videoPage
 	}
 	found := video.ResolveFFmpeg(g.FFmpegPath) != "" && video.ResolveFFprobe(g.FFmpegPath) != ""

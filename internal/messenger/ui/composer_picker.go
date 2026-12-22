@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -808,7 +809,9 @@ func (c *messageComposer) drawItem(gtx layout.Context, item model.PickerItem, p 
 			if c.tab == model.PickerGIF {
 				fit = widget.Cover
 			}
-			return widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			dims := widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: fit == widget.Contain})
+			return dims
 		}
 	}
 	if c.tab == model.PickerGIF {

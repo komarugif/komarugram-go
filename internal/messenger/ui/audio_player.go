@@ -22,6 +22,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/messenger/wasmmodule"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/drdec"
@@ -100,6 +101,8 @@ type audioPlayer struct {
 	release  func()
 	// video makes the pictures of a video message that plays.
 	video *roundVideo
+	// pageRound is it where the page plays it, sound and all.
+	pageRound *pageRound
 	// work counts what else uses the decoder or the file: they are freed
 	// once it is done.
 	work    *sync.WaitGroup
@@ -385,16 +388,22 @@ func (v *audioPlayer) waveform(m model.Message) []byte {
 }
 
 // roundPicture is the picture of video message m to draw, side pixels
-// across, while m plays; nil otherwise, and before its first picture.
-func (v *audioPlayer) roundPicture(m model.Message, now time.Time, side int) image.Image {
+// across, while m plays; nil otherwise, and before its first picture. Where
+// the page plays it that is a still, and the hole shows the video over it.
+func (v *audioPlayer) roundPicture(m model.Message, now time.Time, side int) (image.Image, pagevideo.Hole) {
 	v.mu.Lock()
-	video := v.video
+	video, page := v.video, v.pageRound
 	playing := v.key == m.Key && v.key != (model.MessageKey{})
 	v.mu.Unlock()
-	if video == nil || !playing {
-		return nil
+	switch {
+	case !playing:
+		return nil, pagevideo.Hole{}
+	case page != nil:
+		return page.still, page.clip.Hole(true)
+	case video == nil:
+		return nil, pagevideo.Hole{}
 	}
-	return video.take(now, side)
+	return video.take(now, side), pagevideo.Hole{}
 }
 
 // takeExternal is the message to open in the external player, once, and
@@ -598,6 +607,13 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 		f.close()
 		if err != nil {
 			return err
+		}
+		if pagevideo.Supported {
+			err := v.loadPageRound(ctx, p, m, data, seek, work)
+			if !errors.Is(err, pagevideo.ErrFormat) {
+				return err
+			}
+			// Decoded here, then.
 		}
 		f = fileOf(data)
 		if video, err = openRound(ctx, data); err != nil {
@@ -930,6 +946,10 @@ func (v *audioPlayer) stopLocked() {
 	}
 	if v.playback != nil {
 		v.playback.Close()
+	}
+	if v.pageRound != nil {
+		v.pageRound.clip.Close()
+		v.pageRound = nil
 	}
 	if release, source, work := v.release, v.source, v.work; release != nil {
 		// The output may be reading the source: its decoder is freed once

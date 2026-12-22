@@ -232,11 +232,35 @@ at the root of the client, as JavaScript, and the Content-Security-Policy
 must allow `'self'` for scripts and media, as that of `cmd/web-build` does.
 
 Without a service worker, or for a codec the browser does not decode, the
-video plays in the decoder workers as before; the console says why. Video
-messages and GIFs in the chats always play so. The external player, when the
-settings choose it, stays the choice.
+video plays in the decoder workers as before; the console says why. The
+external player, when the settings choose it, stays the choice.
 
 `TestServeAnswersRanges` of `./pkg/player` checks the worker in `test.html`.
+
+### GIFs, video messages and avatars
+
+The page's `<video>` also plays the MP4 GIFs (in chats, the panel, the results
+of inline bots and the viewer), the videos of avatars and profile photos, and
+video messages, sound and all. `internal/pagevideo` puts them under the canvas.
+Their files are in memory already, so each plays from a `blob:` address, with
+no service worker; the Content-Security-Policy must allow `blob:` for media.
+
+Laying a frame out does not tell where in the window a picture lands: the hole
+is asked as the frame is drawn (`paint.PushWindowHole` of the Gio fork), and
+the element is moved there. The frame always draws a still under the hole. The
+still is what shows:
+
+- while the place moves, as in a list that scrolls, and for 200 ms after. The
+  page and the canvas do not move together. The video is paused meanwhile; a
+  video message is heard on;
+- inside a layer that fades or is blurred, where the canvas cannot be cleared;
+- paused, and under the viewer, the info of a chat or an item held: the page
+  shades what is under the canvas darker than Gio shades the rest.
+
+One GIF in several places has an element for each. An element out of sight is
+paused, and removed after 3 s. A video the browser does not decode plays in the
+decoder workers. So do WebM stickers and the review of a video message just
+recorded.
 
 ### Emoji packs
 

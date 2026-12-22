@@ -24,6 +24,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/stills"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/h264"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/lottie"
@@ -119,6 +120,9 @@ type entry struct {
 	position time.Duration
 	seekTo   time.Duration
 	seekSet  bool
+	// page plays a GIF with a <video> of the page, in a browser; frame is
+	// then the still under it (page_gif.go).
+	page *pagevideo.Clip
 }
 
 // resumeAt is where a GIF's worker that starts plays from: where it was
@@ -381,7 +385,8 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		// frame stays on screen meanwhile. A GIF too: it is decoded to the
 		// size of its view, and the tile of the panel of GIFs, which shares
 		// the manager, asked for it first when it was sent from there.
-		grown = (!e.animated || animatedSticker || msg.Kind == model.MessageGIF) && (box.X > e.box.X || box.Y > e.box.Y || cover && !e.cover)
+		// One the page plays is of no size.
+		grown = e.page == nil && (!e.animated || animatedSticker || msg.Kind == model.MessageGIF) && (box.X > e.box.X || box.Y > e.box.Y || cover && !e.cover)
 		restart = e.expired || grown && (e.frame != nil || e.err != nil)
 		if grown {
 			// Decoded for both views, the smaller and the larger, the one
@@ -568,8 +573,16 @@ func (m *Manager) SeekGIF(msg model.Message, at time.Duration, play bool) {
 		return
 	}
 	e.mu.Lock()
-	e.seekTo, e.seekSet, e.position = at, true, at
+	page := e.page
+	if page == nil {
+		e.seekTo, e.seekSet = at, true
+	}
+	e.position = at
 	e.mu.Unlock()
+	if page != nil {
+		page.Seek(at)
+		return
+	}
 	select {
 	case e.wake <- struct{}{}:
 	default:
@@ -588,6 +601,9 @@ func (m *Manager) GIFPosition(msg model.Message) time.Duration {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.page != nil {
+		return e.page.Position()
+	}
 	return e.position
 }
 
@@ -805,7 +821,12 @@ func (m *Manager) EndFrame() {
 			e.held = e.heldAt == m.generation
 		}
 		stops := e.caching || e.clip != nil || m.retainAnimations == 0
-		if e.animated && !e.expired && e.seen+1 < m.generation && (stops || time.Since(e.lastVisible) > m.retainAnimations) {
+		retain := m.retainAnimations
+		if e.page != nil {
+			// Paused by itself; opened again, its file is read again.
+			stops, retain = false, max(retain, pageGIFRetained)
+		}
+		if e.animated && !e.expired && e.seen+1 < m.generation && (stops || time.Since(e.lastVisible) > retain) {
 			e.cancel()
 			e.expired = true
 		}
@@ -1292,7 +1313,7 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 			e.mu.Unlock()
 			m.changed()
 			release()
-			if msg.Media.MIMEType != "image/gif" {
+			if msg.Media.MIMEType != "image/gif" && !m.playGIFPage(ctx, e, msg, data, publish) {
 				m.playGIFSandbox(ctx, e, data, publish)
 			}
 			return
@@ -2035,6 +2056,9 @@ type Status struct {
 	Fetching bool
 	// PlayingFullRate reports active playback on the 60 Hz media clock.
 	PlayingFullRate bool
+	// Hole shows the media over Frame, once that is drawn, where the page
+	// plays it: the zero one elsewhere.
+	Hole pagevideo.Hole
 }
 
 func (m *Manager) Status(msg model.Message, animate bool) Status {
@@ -2076,6 +2100,9 @@ func (m *Manager) status(msg model.Message, animate bool, want image.Point, cove
 		e.worker && e.every == 1 && e.played == m.generation && !m.stopped[msg.Media.ID]
 	if st.Loading && !m.quiet {
 		m.loadingSeen++
+	}
+	if animate && !m.quiet {
+		st.Hole = e.page.Hole(!m.paused && !m.holding && !m.stopped[msg.Media.ID])
 	}
 	return st
 }
@@ -2170,6 +2197,9 @@ func (e *entry) bytes() (bytes int64) {
 	}
 	if e.still != nil && e.still != e.frame && (e.clip == nil || len(e.clip.frames) == 0 || e.still != e.clip.frames[0]) {
 		frames = append(frames, e.still)
+	}
+	if e.page != nil {
+		bytes += e.page.Bytes()
 	}
 	if e.clip != nil {
 		bytes += e.clip.bytes
