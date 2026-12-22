@@ -688,9 +688,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 							return context.Canceled
 						}
 					}
-					// In a browser the local data are the page's memory,
-					// gone with it: there is nothing on a disk to protect.
-					if offered || h.security == nil || h.security.Enabled() || inBrowser {
+					// In a page's memory the local data are gone with it:
+					// there is nothing on a disk to protect.
+					if offered || h.security == nil || h.security.Enabled() || !storeKept() {
 						return nil
 					}
 					offered = true
@@ -880,6 +880,7 @@ func (h *accountWindows) bind(a *account.Account, session *accountSession, w *ap
 	h.mu.Unlock()
 	w.SetTitle(title)
 	h.notify()
+	persistStore()
 }
 
 // windowClosed forgets window w, of account id if it had one.

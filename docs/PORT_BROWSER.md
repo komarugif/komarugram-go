@@ -14,18 +14,16 @@ real account in Chrome. In order:
 |---|---|
 | 1. The build for js/wasm | Done. `pkg/program` has a js variant that starts nothing; the WebSocket resolver's dial options are split by target; `account.lockFile` is a Web Lock (below). `cmd/messenger`, `cmd/kitchen`, `./internal/...` and `./pkg/...` build |
 | 2. A page and a build tool | Done. `cmd/web-build` builds and serves; `web` holds the page, its loader (progress, errors outside the canvas, the demo's flags only) and a CSP |
-| 3. Storage | Done for memory only, differently from the study's proposal: rather than a memory connection under `historycache`, `web/memfs.js` is a file system in memory under Go's `os`, so every store (settings, account registry, `session.json`, SQLite with FTS5) runs its desktop code unchanged. SQLite is built with `sqlite3_dotlk`. The tests of `preferences` and `historycache` pass in Chrome |
+| 3. Storage | Done, first in memory, then on the browser's disk: `/home/web` is in OPFS, written by a worker ([BUILD_WEB.md](BUILD_WEB.md#storage)). Differently from the study's proposal: rather than a memory connection under `historycache`, `web/memfs.js` is a file system in memory under Go's `os`, so every store (settings, account registry, `session.json`, SQLite with FTS5) runs its desktop code unchanged. SQLite is built with `sqlite3_dotlk`. The tests of `preferences` and `historycache` pass in Chrome |
 | 4. The demo in Chrome | Done: chats, history, typing in Cyrillic, sending |
 | 5. Direct transport | Telegram answered `auth.exportLoginToken` over `wss://*.web.telegram.org` from localhost. Chats loaded normally in the [post-merge retest](#after-sign-in) with a real account. Live updates remain unverified |
 | 6. One tab per auth key | Done: a Web Lock per key, refused at once to a second tab (checked across two tabs), fail closed without Web Locks |
-| 7. Leaving the page | The page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is not made in a browser, which keeps nothing |
+| 7. Leaving the page | The sign-in is kept, and the next page opens it. Where the browser gives no storage, the page asks before it is left: the session is lost with it, the authorization is not. The offer to protect local data is made only where they are kept |
 | 8. Files and tdata | The client's file chooser opens the page's in a browser (`<input type=file>`), and the files chosen are copied into its memory, so whatever asks for a file gets a path as on the desktop. The sign-in's corner adds the accounts of a tdata zip, on the desktop as in a browser ([BUILD_WEB.md](BUILD_WEB.md#signing-in-with-a-real-account)) |
 
 Not in the MVP, in the order the study gives: a built-in color emoji font, media
 (players are programs of the system; thumbnails and photos are the next
-step), persistence (OPFS or IndexedDB under `memfs.js` is now an option
-beside the SQLite worker below), a browser-specific text for an account
-in use in another tab, proxies (only WebSocket ones can work), the
+step), proxies (only WebSocket ones can work), the
 other fetches CORS and the CSP refuse, and Safari.
 
 The web server relays the badges' lists, pinned external WASM modules

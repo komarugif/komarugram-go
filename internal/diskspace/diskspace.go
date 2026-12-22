@@ -6,7 +6,8 @@
 // Volume names the volume path is on, and its capacity and free space,
 // which the user may use; "" and 0 where the system does not tell. Allocated
 // is what the file at path takes on the disk, and whether that is only a
-// guess by its length.
+// guess by its length. In a browser the volume is the site's own storage, and
+// its capacity the quota the browser gives it.
 package diskspace
 
 // Free is the room left on the volume of path, and its capacity; ok is false

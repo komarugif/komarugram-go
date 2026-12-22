@@ -3,8 +3,9 @@
 Experimental. The same `cmd/messenger`, built for `GOOS=js GOARCH=wasm`,
 runs in a browser's page: Gio draws it into a WebGL canvas, gotd connects
 to Telegram over WebSocket, and SQLite keeps the history as it does on the
-desktop. Everything the client keeps lives in the page's memory: closing
-or reloading the tab loses the session, the history and the drafts. Why
+desktop. What the client keeps, the sign-ins, the settings, the history
+and the media, is on the browser's disk ("Storage" below), and is there
+after the tab or the browser was closed. Why
 it is built this way, and what is still to do, is in
 [PORT_BROWSER.md](PORT_BROWSER.md).
 
@@ -102,14 +103,15 @@ exercises a recovered panic, so the client keeps running.
 
 Every sign-in is a new authorization of the account, listed in Telegram's
 Devices, and closing the tab does not end it: log out in the client's
-settings first, or end it from another device. The page asks before it is
-left or reloaded.
+settings first, or end it from another device. The sign-in stays in the
+browser, and the next page opens the account. Where the browser gives no
+storage it is gone with the page, which then asks before it is left or
+reloaded.
 
 **Without a code.** The button in the sign-in's corner beside the proxy
 adds the accounts of a Telegram Desktop tdata zip, as `-tdata` does on the
 desktop: the page's file chooser copies the archive into its memory, and
-the first account opens at once. As everything else, it is gone with the
-page: the next one takes the archive again, not a code. The key is the
+the first account opens at once, and all of them are kept. The key is the
 one of the client the archive came from, and the two must not be connected
 at once: Telegram ends a key used from two places
 (`AUTH_KEY_DUPLICATED`). Take the archive of a client that is closed, or
@@ -124,16 +126,68 @@ shares and the browser lets go with the tab, however it ends
 (`internal/messenger/account/lock_js.go`). A second tab on the key is
 refused at once with `ErrInUse`, and shows that the account is connected
 elsewhere. Where Web Locks are missing the client does not connect at all.
-While everything is in memory two tabs never share a key, but the lock is
-there for when sessions are kept.
+A second tab does not come that far: the store is one tab's too
+("Storage").
+
+## Storage
+
+What is under the client's home (`/home/web`) is in the origin private
+file system of the site
+([OPFS](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system)):
+one place for all of it, sign-ins included. A second copy of the
+sign-ins in `localStorage` would be no safer: Firefox and Safari evict it
+together with the rest, and Safari deletes both after seven days without a
+visit. `/tmp` stays in the page's memory: recordings, exports and the
+files chosen for sending.
+
+- **What it takes.** HTTPS or localhost, and a browser that lets a site
+  have files. Otherwise (a private window of some browsers, plain HTTP) the
+  page says so, and goes on in memory if the user presses the button. The
+  demo is always in memory.
+- **How it works.** `memfs.js` keeps the tree of names and the sizes, so
+  `stat` and `readdir` answer at once; the bytes are in the worker
+  `web/store-worker.js`, the only place where OPFS has synchronous
+  handles. `web/store.js` is between the two. A write is handed over and
+  not waited for; a read and an `fsync` wait. A write that failed is told
+  by the file's next write, `fsync` or `close`.
+- **On the disk** a file is a numbered one in `komarugram/data`, and the
+  names are in a log (`log0` and `log1` in turn: the whole tree, then its
+  changes, each with a checksum). Opening hundreds of files by name cost
+  Firefox seconds, and OPFS has no atomic rename over a file everywhere.
+  A number is given to another file only after the log that freed it is on
+  the disk, and emptied: a journal of SQLite's from before must not come
+  back under a new name.
+- **A cut-off** (the tab killed, the power gone) leaves what an `fsync`
+  had put on the disk, as on a desktop, so SQLite's journal works as it
+  does there. What was written without one goes to the disk within a
+  fifth of a second. `web/store.test.js` cuts a disk made up at random
+  moments, losing any of the writes not flushed.
+- **Locks of files are not kept.** SQLite's (`*.lock`) are in memory: one
+  left on the disk by a killed tab would lock the database for good. The
+  whole store is held by a Web Lock, `komarugram-go/store`, instead: a
+  second tab says that the client is open in another one.
+- **Room.** The browser gives a site a share of the disk: 60 % of it in
+  Chrome, 10 % and at most 10 GB in Firefox. `internal/diskspace` takes
+  it for the volume, so the client stops keeping media before it is full,
+  as on a disk. Once an account is signed in the page asks the browser
+  not to delete its data when room is short (`navigator.storage.persist`);
+  Firefox asks the user, Chrome and Safari decide themselves.
+- **Protection.** The files are not encrypted by the browser. The master
+  password works as on a computer without a TPM.
+- **A store that cannot be read** is told by the page, with a button that
+  erases it; one of a newer version is left alone. The client never starts
+  empty over accounts it cannot read.
+- **Clearing the site's data** in the browser deletes everything, and ends
+  no session: log out first.
 
 ## How it runs
 
 - **Files.** Go's `os` calls `globalThis.fs` in a browser, as Node's `fs`
   module; `wasm_exec.js` puts there a stub that fails every call.
-  `web/memfs.js`, loaded before it, is a file system in memory in its
-  place, so the client's settings, accounts, `session.json` and SQLite
-  databases are where they are on the desktop (`HOME` is `/home/web`).
+  `web/memfs.js`, loaded before it, is a file system in its place, in
+  memory but for `HOME`, `/home/web`, which is on the browser's disk
+  ("Storage"), so the client's settings, accounts, `session.json` and
+  SQLite databases are where they are on the desktop.
 - **Links and downloads.** External HTTP(S) links open in a separate tab,
   including the GitHub panic form. Mail links use the browser's mail
   handler. Explicit saves and file opens use a Blob and an anchor with
@@ -141,13 +195,12 @@ there for when sessions are kept.
   downloads. Each album downloads as a single ZIP with numbered files in
   message order. Saving one item still downloads it directly. The client cannot
   tell whether the browser finished saving. HTML messages download as ZIP
-  archives with their media. Downloads lists the tab's in-memory copies.
-  Clicking one downloads it again. Removing a copy or closing the tab
+  archives with their media. Downloads lists the client's own copies, in
+  its storage. Clicking one downloads it again. Removing a copy
   leaves files saved by the browser alone. There is no folder button.
   Run `node --test web/*.test.js` to check the file handoff and crash log.
-- **Data and Storage.** Cache cleanup operates on the tab's in-memory
-  files. Network usage counters and automatic download settings also
-  disappear on reload. Downloads through the relay count as resources.
+- **Data and Storage.** Cache cleanup operates on the client's files in
+  the browser's storage. Downloads through the relay count as resources.
 - **Recording.** Voice and video messages are recorded and encoded by the
   browser: see "Recording" below.
 - **SQLite** is built with the tag `sqlite3_dotlk`: a browser has no file

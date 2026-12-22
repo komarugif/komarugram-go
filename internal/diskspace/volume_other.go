@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows && !linux && !darwin && !freebsd && !dragonfly && !openbsd && !netbsd
+//go:build !js && !windows && !linux && !darwin && !freebsd && !dragonfly && !openbsd && !netbsd
 
 package diskspace
 
