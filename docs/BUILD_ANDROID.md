@@ -75,8 +75,8 @@ refused, with a line in `logcat`.
 
 ## The system's bars
 
-The status bar and the navigation bar have the color of the theme's surface
-(`appwindow.Window.SetFrameColor`), and Android draws their icons dark or
+The status bar and the navigation bar have the color at the edges of the
+window (`App.edgeColor`, `appwindow.Window.SetFrameColor`), and Android draws their icons dark or
 light by it. Android 15 and later ignore the color and show the window under
 the bars: `paintUnderBars` fills it with the same.
 

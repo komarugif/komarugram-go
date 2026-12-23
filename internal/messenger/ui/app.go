@@ -1361,9 +1361,28 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 	}
 	a.syncPageWindows(dark)
 	a.window.SetFrameDark(dark)
-	a.window.SetFrameColor(theme.Scheme.Surface.Color.AsNRGBA())
+	a.window.SetFrameColor(a.edgeColor(theme.Scheme))
 	a.window.SetTheme(hostTheme(a.themeMode()))
 	return theme
+}
+
+// edgeColor is the color at the window's edges: the surface, or what the
+// screens that take the whole window over (sign-in, both locks) are filled
+// with.
+func (a *App) edgeColor(sc *token.Scheme) color.NRGBA {
+	if a.dataLocked() || a.windowLocked != nil && a.windowLocked.Load() || a.signingIn() {
+		return sc.SurfaceContainerLow.AsNRGBA()
+	}
+	return sc.Surface.Color.AsNRGBA()
+}
+
+// dataLocked reports whether the local data waits for the master password.
+func (a *App) dataLocked() bool {
+	if a.security == nil || a.security.manager == nil {
+		return false
+	}
+	state := a.security.manager.State()
+	return state.Enabled && !state.Unlocked
 }
 
 // accent returns the system's accent color when the application's colors
@@ -2018,13 +2037,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if !transparent || a.preferences.Global().WindowTransparency == 0 {
 		opaqueBackground()
 	}
-	if a.security != nil && a.security.manager != nil {
-		state := a.security.manager.State()
-		if state.Enabled && !state.Unlocked {
-			opaqueBackground()
-			a.security.UnlockLayout(gtx, a.catalog())
-			return
-		}
+	if a.dataLocked() {
+		opaqueBackground()
+		a.security.UnlockLayout(gtx, a.catalog())
+		return
 	}
 	if a.windowLocked != nil && a.windowLocked.Load() {
 		opaqueBackground()
