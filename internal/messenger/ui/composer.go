@@ -278,7 +278,7 @@ func newMessageComposer(source model.ConversationStore, invalidate func()) *mess
 func (c *messageComposer) draft(chat int64) *messageDraft {
 	d := c.drafts[chat]
 	if d == nil {
-		d = &messageDraft{editor: widget.Editor{Submit: true}}
+		d = &messageDraft{editor: widget.Editor{Submit: true, QuietFocus: quietFocus}}
 		c.drafts[chat] = d
 	}
 	return d
@@ -556,7 +556,7 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 		}
 		return
 	}
-	if !c.editorWasLaid || manualFocus || c.touch.byFinger() {
+	if !c.editorWasLaid || manualFocus || c.fingerKeepsFocus() {
 		return
 	}
 	if d := c.drafts[chat]; d != nil && !gtx.Focused(&d.editor) {
@@ -837,7 +837,7 @@ drained:
 	c.hoverPicker(gtx, l, pickerAllowed)
 	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
-		if c.attachOpen && !c.touch.byFinger() {
+		if c.attachOpen && !c.fingerKeepsFocus() {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		}
 		c.pickerOpen = false

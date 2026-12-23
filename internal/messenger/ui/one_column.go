@@ -77,6 +77,24 @@ func (a *App) leaveChat() {
 // as an Escape: it goes back in a wide window too then, a tablet's.
 var systemBack = runtime.GOOS == "android"
 
+// systemBackPressed takes the system's Back in a frame, for a screen that
+// is not a page of the chats. It is asked after all that closes on Escape.
+func systemBackPressed(gtx layout.Context) bool {
+	if !systemBack {
+		return false
+	}
+	pressed := false
+	for {
+		ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+		if !ok {
+			return pressed
+		}
+		if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			pressed = true
+		}
+	}
+}
+
 // updateBackKey takes an Escape, which the browser's and Android's Back is
 // too, that nothing in the frame asked for: it goes back from the comments,
 // from a chat to the one it was opened from, from the chat to the list, and

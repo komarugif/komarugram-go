@@ -14,6 +14,8 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -221,5 +223,61 @@ func TestRenderSettingsSecurity(t *testing.T) {
 				return card(gtx, func(gtx layout.Context) layout.Dimensions { return view.SettingsLayout(gtx, l) }, defaultCardPadding)
 			})
 		})
+	}
+}
+
+// The system's Back goes to the first step of the sign-in, which is the QR
+// code or, on a phone with a SIM card, the number; there nothing takes it.
+func TestSignInBack(t *testing.T) {
+	old := systemBack
+	systemBack = true
+	t.Cleanup(func() { systemBack = old })
+	l := localization.For("ru")
+	for _, phoneFirst := range []bool{false, true} {
+		signIn := login.New(nil)
+		if phoneFirst {
+			signIn.StartWithPhone()
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		go func() {
+			for ctx.Err() == nil {
+				signIn.QR(ctx, "", nil)
+				signIn.Phone(ctx, nil)
+			}
+		}()
+		page := newLoginPage(signIn, newSecurityView(nil, func() {}), nil)
+		var router input.Router
+		ops := new(op.Ops)
+		frame := func() {
+			ops.Reset()
+			gtx := layout.Context{Ops: ops, Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(390, 844)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+			wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
+			page.Update(gtx, l)
+			page.Layout(gtx, l, false)
+			router.Frame(ops)
+		}
+		at := func(step login.Step) {
+			t.Helper()
+			waitFor(t, "the step", frame, func() bool { return signIn.State().Step == step && !signIn.State().Busy })
+			frame()
+			frame()
+		}
+		press := key.Event{Name: key.NameEscape, State: key.Press}
+		first, second, there := login.StepQR, login.StepPhone, signIn.UsePhone
+		if phoneFirst {
+			first, second, there = login.StepPhone, login.StepQR, signIn.UseQR
+		}
+		at(first)
+		if router.WantsKey(press) {
+			t.Fatalf("phone first %v: the first step takes Back", phoneFirst)
+		}
+		there()
+		at(second)
+		if !router.WantsKey(press) {
+			t.Fatalf("phone first %v: the second step does not take Back", phoneFirst)
+		}
+		router.Queue(press, key.Event{Name: key.NameEscape, State: key.Release})
+		at(first)
 	}
 }

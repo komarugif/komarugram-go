@@ -14,6 +14,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/f32"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -470,5 +471,48 @@ func TestTwoColumnsBack(t *testing.T) {
 		if left := a.section.kind == sectionAll; left != systemBack {
 			t.Fatalf("system's Back %v: the settings left: %v", systemBack, left)
 		}
+	}
+}
+
+// On a phone the message field takes the focus of an opened chat for a
+// keyboard of keys, and leaves the one of the screen closed until the field
+// is tapped or a reply is begun.
+func TestQuietMessageField(t *testing.T) {
+	old := quietFocus
+	quietFocus = true
+	t.Cleanup(func() { quietFocus = old })
+	h := newColumnHarness(t, phoneSize)
+	opened := func(do func()) bool {
+		h.router.TextInputState()
+		open := false
+		do()
+		for range 6 {
+			h.frame()
+			switch h.router.TextInputState() {
+			case input.TextInputOpen:
+				open = true
+			case input.TextInputClose:
+				open = false
+			}
+		}
+		return open
+	}
+	// No frame but those of opened, which see what each asks for.
+	if opened(func() { h.a.open(chatPick{ID: 5}) }) {
+		t.Fatal("opening a chat opened the keyboard of the screen")
+	}
+	p := h.a.history
+	d := p.composer.draft(5)
+	if !h.router.Source().Focused(&d.editor) {
+		t.Fatal("the message field of the chat opened has no focus")
+	}
+	before := d.editor.Text()
+	h.router.Queue(key.EditEvent{Text: "ы"})
+	h.frames(2)
+	if d.editor.Text() == before {
+		t.Fatal("a key typed nothing in the field")
+	}
+	if !opened(func() { p.composer.replyTo(h.context(), 5, p.messages[0]) }) {
+		t.Fatal("a reply did not open the keyboard of the screen")
 	}
 }

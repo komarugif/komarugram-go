@@ -3,10 +3,12 @@
 package ui
 
 import (
+	"runtime"
 	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -63,6 +65,25 @@ func (t *touchInput) press(e pointer.Event) {
 }
 
 func (t *touchInput) byFinger() bool { return t != nil && t.finger }
+
+// quietFocus is whether the message field takes the focus without opening the
+// keyboard of the screen, which covers what is read: a keyboard of keys types
+// in it at once, and that of the screen comes with a tap on the field.
+var quietFocus = runtime.GOOS == "android"
+
+// fingerKeepsFocus reports whether the message field is not to take the
+// focus by itself, as after a finger's press it would open the keyboard of
+// the screen.
+func (c *messageComposer) fingerKeepsFocus() bool {
+	return !quietFocus && c.touch.byFinger()
+}
+
+// write gives the field the focus with the keyboard of the screen, for what
+// is asked in order to write: a reply, an edit.
+func (d *messageDraft) write(gtx layout.Context) {
+	gtx.Execute(key.FocusCmd{Tag: &d.editor})
+	gtx.Execute(key.SoftKeyboardCmd{Show: true})
+}
 
 // menuPress tells when what is under a pointer is asked for its menu: at a
 // press of the mouse's right button, or once a finger has been held on it

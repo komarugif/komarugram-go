@@ -11,7 +11,6 @@ import (
 
 	"gio-mw/token"
 
-	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -51,7 +50,7 @@ func (c *messageComposer) replyTo(gtx layout.Context, chat int64, m model.Messag
 	reply := m
 	d.reply = &reply
 	if !d.sending && c.source != nil {
-		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		d.write(gtx)
 	}
 	gtx.Execute(op.InvalidateCmd{})
 }

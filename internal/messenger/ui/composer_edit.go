@@ -70,7 +70,7 @@ func (c *messageComposer) startEdit(gtx layout.Context, chat int64, m model.Mess
 	d.pending, d.err = nil, nil
 	c.fieldMenu.open = false
 	if c.source != nil {
-		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		d.write(gtx)
 	}
 	gtx.Execute(op.InvalidateCmd{})
 }

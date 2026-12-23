@@ -93,6 +93,20 @@ closes, and then goes a step at a time to the list of all chats
 should close by Back takes `key.NameEscape`; one that has nowhere to go must
 not ask for it, or Back does nothing there.
 
+## The keyboard of the screen
+
+The message field takes the focus of an opened chat, so that a keyboard of
+keys types in it at once, but does not open the one of the screen: a tap on
+the field does, a reply and an edit (`quietFocus`, the Gio fork's
+`Editor.QuietFocus`). Other fields open it as they take the focus.
+
+## The sign-in with a SIM card
+
+On a device with a SIM card (`hasSIM`, `TelephonyManager.getSimState`, no
+permission needed) the sign-in starts with the phone number, and the QR code
+is a button under it; elsewhere it is the other way round. A SIM that is not
+ready yet counts as none. The demo shows it with `-demo -demo-signin -demo-sim`.
+
 ## Code for Linux in the APK
 
 To Go, Android is Linux too: a file named `*_linux.go` and the build tag

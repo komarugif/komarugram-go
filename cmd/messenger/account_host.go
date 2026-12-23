@@ -670,6 +670,11 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			}
 			h.mu.Unlock()
 			signIn := login.New(w.Invalidate)
+			if hasSIM() {
+				// The number is at hand, and the device is likely the one
+				// that would scan the QR code.
+				signIn.StartWithPhone()
+			}
 			content.RequireLogin(signIn)
 			session.start(func(ctx context.Context) {
 				if h.security != nil {
