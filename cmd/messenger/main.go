@@ -65,6 +65,7 @@ func (p *pathsFlag) Set(value string) error {
 }
 
 func main() {
+	useTempDir()
 	miniapp.EnableWebKit()
 	demo := flag.Bool("demo", false, "run on demo data instead of signing in")
 	demoChats := flag.Int("demo-chats", 0, "run on demo data with this many generated chats added")

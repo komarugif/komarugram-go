@@ -107,6 +107,11 @@ permission needed) the sign-in starts with the phone number, and the QR code
 is a button under it; elsewhere it is the other way round. A SIM that is not
 ready yet counts as none. The demo shows it with `-demo -demo-signin -demo-sim`.
 
+## Temporary files
+
+They are in `tmp` of the app's cache (`useTempDir`), emptied at each start:
+Go's own directory on Android, `/data/local/tmp`, is closed to apps.
+
 ## Code for Linux in the APK
 
 To Go, Android is Linux too: a file named `*_linux.go` and the build tag
