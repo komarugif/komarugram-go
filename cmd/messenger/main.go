@@ -65,6 +65,7 @@ func (p *pathsFlag) Set(value string) error {
 }
 
 func main() {
+	useTimeZone()
 	useTempDir()
 	miniapp.EnableWebKit()
 	demo := flag.Bool("demo", false, "run on demo data instead of signing in")

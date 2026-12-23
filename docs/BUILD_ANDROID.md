@@ -124,6 +124,12 @@ ready yet counts as none. The demo shows it with `-demo -demo-signin -demo-sim`.
 They are in `tmp` of the app's cache (`useTempDir`), emptied at each start:
 Go's own directory on Android, `/data/local/tmp`, is closed to apps.
 
+## The time zone
+
+Go's local time is UTC on Android. The client takes the zone from the
+property `persist.sys.timezone` as it starts (`useTimeZone`); one changed
+while it runs shows after a restart, as on other systems.
+
 ## Code for Linux in the APK
 
 To Go, Android is Linux too: a file named `*_linux.go` and the build tag
