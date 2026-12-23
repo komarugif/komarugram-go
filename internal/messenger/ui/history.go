@@ -312,8 +312,11 @@ type chatPage struct {
 	selection      messageSelection
 	keyboard       struct{}
 	activeText     *messageRow
-	actions        selectionBar
-	forwarding     forwardPicker
+	// escaped is set for the frame an Escape came to the history's keyboard
+	// and had nothing to clear there (App.updateBackKey).
+	escaped    bool
+	actions    selectionBar
+	forwarding forwardPicker
 	// toast tells, over the end of the history, what was done in the chat
 	// and what failed there.
 	toast    toast

@@ -126,6 +126,37 @@ Nothing may be reached by hover alone. Text in messages is selected with the
 mouse only; a finger copies it from the menu. Tests send touches with `finger`
 (`touch_test.go`).
 
+A control that its click takes off the screen reads the click through
+`clickedAway`: a finger lifted leaves the control in the same frame, and one
+no longer laid out would miss that and look hovered when it is back.
+
+## One column
+
+A window narrower than the list and a page need side by side (`listMinWidth` +
+`pageMinWidth`, 580 dp) shows one of them over its whole width, on every
+system, as Telegram Desktop's `OneColumn` does (`one_column.go`,
+`App.oneColumn`):
+
+- **The chat is shown while one is open** (`App.chatOpen`), the list
+  otherwise. There is no other state: Back leaves the chat (`App.leaveChat`),
+  and a window made wide again has both columns. A list the user dragged down
+  to its avatars stays one only where both fit.
+- **The way back** is the button in the headers of chats, forums and
+  communities (`App.returnButton`), and Escape. Both go a step at a time: out
+  of the comments or a topic, to the chat this one was opened from, to the
+  list, or to what the search found.
+- **Escape is asked for last** (`App.updateBackKey`, at the end of the frame):
+  a key goes to who asks for it first. Whatever closes on Escape asks for it
+  in its own `Update` or `Layout`, and needs nothing more.
+- **Asking for a list** (a folder, the archive, the search) leaves the chat,
+  which would cover it.
+- **Settings, news and the other sections** take the whole width as in any
+  window without a sidebar. The index beside the news is not shown.
+- **The bar of what plays** is over the list too.
+
+`ONE_COLUMN_PNG_DIR` renders a phone's window: the list, a chat and what opens
+in it, and the widths on both sides of the limit.
+
 ## Building blocks (`common.go`, `surface.go`, `buttons.go`)
 
 | Component | Use it for |
@@ -180,7 +211,7 @@ mouse only; a finger copies it from the menu. Tests send touches with `finger`
 | `buttonRow` (`security.go`) | A secondary action at the start of a row and the main one at its end. |
 | `navButton`, `sidebar` | The sidebar's sections and folders. |
 | `walletPage` (`wallet_page.go`) | The Money section. The card displays its address in the configured monospace font, on two lines in groups of four characters, alternating between bold white and regular muted text. The balance and address copy their exact values when clicked. Visual privacy rounds the displayed balance to whole Grams and covers both address lines with one spoiler. Populated lists keep their rows during refresh. `WALLET_SECTION=private` renders the covered card, and `WALLET_SECTION=navigation` renders the sidebar before and after opening Money. |
-| `splitter` | The draggable edge between the chat list and the page. |
+| `splitter` | The draggable edge between the chat list and the page, where both fit ("One column"). |
 | `spoiler` | Covering a value, such as a phone number in visual privacy mode, until it is clicked. |
 | `paintSpoiler`, `paintLineSpoiler` (`history_text.go`) | The cover of a text under a spoiler, in a message, a `richLabel` or the `spoiler` above: a rounded plate, the dust of `paintDust` drifting over it in the text's color, cut by the circle of the wave that uncovers it. The chat list's previews draw the same plate and dust. |
 | `effects`, `paintDust`, `paintMediaDust` (`spoiler_dust.go`) | The particles of spoilers, as Telegram for Android's (`docs/PORT_ANDROID_EFFECTS.md`): a dust of points over text, one square of 150 dp that repeats, drawn in the color asked; and white points a slow flow carries over media, one square of 320 dp repeated at native resolution over each attachment, turned or mirrored by its index. Both are moved and drawn by the CPU about 30 times a second into one picture a window, kept in its `effects` (`withEffects` puts them in the frame's `Values`; a window without them shows plain covers) and let go of five seconds after the last spoiler drew them. With animations off the text has no dust and the media's stands still. In a window paused while inactive both stand still. Message snapshots own a frozen copy of the particles, and pictures of deleted messages use `withoutEffects`. `paintMediaDust` goes inside the clip of the media, over its blurred picture: the tiles of the box of files, the history's attachments and the chat list's thumbnails have it. In the history a click reveals one attachment with the same circular wave as the text. `EFFECTS_PNG_DIR` saves frames of both. |

@@ -164,7 +164,10 @@ type App struct {
 	// When the window is too small for the sidebar, its items move to a
 	// drawer opened by the menu button, and the folders to a bar over the
 	// chat list.
-	compact   bool
+	compact bool
+	// oneColumn is set when it is too narrow for the list and the page side
+	// by side too: one of them takes the window (one_column.go).
+	oneColumn bool
 	menu      *button.Button
 	drawer    *drawer
 	folderBar *folderBar
@@ -1722,10 +1725,20 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 	}
 	if sec.kind == sectionSearch {
 		if a.section.kind == sectionSearch {
+			if a.oneColumn && a.chatOpen() {
+				// The search is under the chat it found.
+				a.leaveChat()
+				a.chats.search.Focus(gtx)
+				return
+			}
 			a.closeSearch()
 			return
 		}
 		a.beforeSearch = a.section
+	}
+	if a.oneColumn && sec.showsChats() && sec.kind != sectionSaved {
+		// The list asked for is under the chat.
+		a.leaveChat()
 	}
 	if a.chats != nil && sec != a.section && (sec.kind == sectionArchive || a.section.kind == sectionArchive) {
 		a.chats.list.Position = layout.Position{}
@@ -2121,6 +2134,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// The sidebar needs room for itself, the list and the page across,
 	// and for all its buttons down.
 	a.compact = toDp(size.X) < sidebarWidth+listMinWidth+pageMinWidth
+	a.oneColumn = fitsOneColumn(toDp(size.X))
 	x := 0
 	if !a.compact {
 		slots := a.navigationSlots()
@@ -2139,28 +2153,41 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 
 	var listAt image.Point
-	newsIndex := a.section.kind == sectionNews && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
+	newsIndex := a.section.kind == sectionNews && !a.oneColumn && size.X-x >= gtx.Dp(listNarrowWidth+pageMinWidth)+gtx.Dp(1)+gtx.Dp(newsColumnGap)
 	a.news.indexShown = newsIndex
 	hasList := a.section.showsChats() || newsIndex
+	// In one column the list and the chat take turns.
+	listShown := hasList && !(a.oneColumn && a.chatOpen())
+	pageShown := !(a.oneColumn && hasList && listShown)
 	diskTold := false
-	if hasList {
+	if hasList && !listShown && a.chats.menu.open {
+		a.chats.menu.close()
+	}
+	if listShown {
 		available := toDp(size.X - x)
 		if newsIndex {
 			available -= newsColumnGap
 		}
 		width, narrow := listWidth(a.listRequest, available)
 		listPx := gtx.Dp(width)
-		if edge, ok := a.splitter.Update(gtx, x+listPx); ok {
+		top := 0
+		if a.oneColumn {
+			listPx, narrow = size.X, false
+			// The bar of what plays, which the page draws otherwise.
+			if a.history != nil {
+				top = a.history.audioBarSize(gtx)
+			}
+		} else if edge, ok := a.splitter.Update(gtx, x+listPx); ok {
 			a.listRequest = toDp(edge - x)
 			width, narrow = listWidth(a.listRequest, available)
 			listPx = gtx.Dp(width)
 		}
-		top := 0
 		if a.compact {
-			top = gtx.Dp(compactBarHeight)
-			column(x, 0, listPx, top, func(gtx layout.Context) layout.Dimensions {
+			bar := gtx.Dp(compactBarHeight)
+			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.layoutCompactBar(gtx, folders, chats, narrow || newsIndex)
 			})
+			top += bar
 		}
 		if !newsIndex && a.frozen.Frozen() && !narrow {
 			bar := gtx.Dp(56)
@@ -2192,11 +2219,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
 		})
 		x += listPx
-		column(x, 0, gtx.Dp(1), size.Y, func(gtx layout.Context) layout.Dimensions {
-			fillRect(gtx, sc.OutlineVariant, gtx.Constraints.Max)
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})
-		x += gtx.Dp(1)
+		if !a.oneColumn {
+			column(x, 0, gtx.Dp(1), size.Y, func(gtx layout.Context) layout.Dimensions {
+				fillRect(gtx, sc.OutlineVariant, gtx.Constraints.Max)
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			})
+			x += gtx.Dp(1)
+		}
 	}
 	a.tellDiskFull(diskTold)
 
@@ -2234,10 +2263,18 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.pageOrigin = image.Pt(x, pageTop+audio)
 	a.roundLayer = recordingLayer{}
-	column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
+	if pageShown {
+		column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
+	} else if audio > 0 {
+		// Over the list, which its volume and tooltips reach over.
+		column(0, 0, size.X, size.Y, func(gtx layout.Context) layout.Dimensions {
+			a.history.layoutAudioBar(gtx, a.catalog(), true)
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		})
+	}
 
 	// The splitter goes last so that it takes the pointer over the columns.
-	if hasList {
+	if hasList && !a.oneColumn {
 		a.splitter.Layout(gtx, splitterX, size.Y)
 	}
 	var menuBackdrop *blurBackdrop
@@ -2246,7 +2283,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		call.Add(gtx.Ops)
 		menuBackdrop = newBackdrop(call, overlays.opacity)
 	}
-	if a.section.showsChats() {
+	if a.section.showsChats() && listShown {
 		a.chats.layoutMenu(gtx, listAt, menuBackdrop, a.catalog())
 	}
 	a.sidebar.layoutMore(gtx, a.section, menuBackdrop)
@@ -2328,6 +2365,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.toast.bd = newBackdrop(call, overlays.opacity)
 	}
 	a.toast.Layout(overlayGtx, image.Rectangle{Max: size})
+	a.updateBackKey(gtx)
 }
 
 // relayListToast moves what the chat list tells, and what tells through

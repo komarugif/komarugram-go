@@ -95,8 +95,12 @@ Wayland and Windows. Of the browser's own:
   Gio fork gives it at the end of the tap that asked for it.
 - The windows in the tab are moved by the bar, and resized by edges that reach
   16 px out of them where there is a touch screen.
-- A narrow page keeps the column of avatars beside the chat, as a narrow window
-  does: there is no layout of one column for phones.
+- A page narrower than 580 px shows the list of chats or the open chat over its
+  whole width, as a narrow window does
+  ([UI_COMPONENTS.md](UI_COMPONENTS.md#one-column)).
+- The browser's Back does what Escape does: closes what is open in the chat,
+  then leaves the chat for the list. With nothing to close it leaves the page.
+  The Gio fork keeps an entry of its own in the tab's history for this.
 
 Checked with touches Chrome was sent through its debugging protocol, not on a
 phone or a tablet.

@@ -12,7 +12,6 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
-	"gio-mw/widget/button"
 	"gio-mw/widget/scroll"
 	"gio-mw/widget/toggle"
 	"gioui.org/f32"
@@ -532,9 +531,6 @@ func (p *newsPage) openChannelAt(a *App, post *newsPost, id model.MessageID) {
 	}
 	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: id})
 	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
-	if a.returnBack == nil {
-		a.returnBack = button.Text()
-	}
 }
 
 // updateSearch lets an empty or superseded query cancel its own result list.

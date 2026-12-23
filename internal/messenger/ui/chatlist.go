@@ -255,13 +255,13 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		}
 		for _, it := range l.items {
 			switch {
-			case it.chat != nil && l.row(it.chat.ID).click.Clicked(gtx):
+			case it.chat != nil && clickedAway(gtx, &l.row(it.chat.ID).click):
 				c := *it.chat
 				if typed || it.recent {
 					remember(c)
 				}
 				return chatPick{ID: c.ID, Chat: &c}, true
-			case it.found != nil && l.panel.foundRow(it.found.Message.Key).click.Clicked(gtx):
+			case it.found != nil && clickedAway(gtx, &l.panel.foundRow(it.found.Message.Key).click):
 				c := it.found.Chat
 				if typed {
 					remember(c)
@@ -271,10 +271,10 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		}
 	}
 	for _, id := range l.shown {
-		if b := l.communityBadges[id]; b != nil && b.community != 0 && b.click.Clicked(gtx) {
+		if b := l.communityBadges[id]; b != nil && b.community != 0 && clickedAway(gtx, &b.click) {
 			return chatPick{ID: b.community, Community: true}, true
 		}
-		if l.row(id).click.Clicked(gtx) {
+		if clickedAway(gtx, &l.row(id).click) {
 			return chatPick{ID: id}, true
 		}
 	}
