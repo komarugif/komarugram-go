@@ -93,6 +93,9 @@ func main() {
 	videoDecoder := flag.Bool(hwvideo.Flag, false, "used by the client itself: decode the videos sent on the standard input with the graphics card, and answer on the standard output")
 	uninstallSystem := flag.String(install.FlagUninstallSystem, "", "used by the uninstallation itself, with the administrator's rights: remove the program registered for every user from this folder")
 	flag.Parse()
+	if err := parseDemoArgs(flag.CommandLine, demoArgs()); err != nil {
+		log.Printf("the demo's arguments: %v", err)
+	}
 	switch {
 	case *videoDecoder:
 		// The helper of hardware decoding: no window, no account, nothing

@@ -33,6 +33,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 
 	"komarugram/internal/appicon"
@@ -224,16 +225,39 @@ func (w *Window) SetFrameDark(dark bool) {
 	}
 }
 
-// SetFrameColor colors the system's window frame (macOS) as the content, so
-// that the two match. Setting the color it has does nothing.
+// SetFrameColor colors the system's window frame (macOS), or its bars over
+// and under the window (Android), as the content, so that the two match.
+// Android picks dark or light icons for the bars by the color. Setting the
+// color it has does nothing.
 func (w *Window) SetFrameColor(c color.NRGBA) {
 	w.titleMu.Lock()
 	same := w.frameColor == c
 	w.frameColor = c
 	w.titleMu.Unlock()
-	if !same && w.Window != nil && runtime.GOOS == "darwin" {
-		w.Option(app.FrameColor(c))
+	if same || w.Window == nil {
+		return
 	}
+	switch runtime.GOOS {
+	case "darwin":
+		w.Option(app.FrameColor(c))
+	case "android":
+		w.Option(app.StatusColor(c), app.NavigationColor(c))
+	}
+}
+
+// paintUnderBars fills the window, of size, with the frame's color, for the
+// system's bars that insets leave room for: Android 15 and later ignore the
+// color asked for them, and show what the window has there. The content is
+// drawn over it, inside the insets.
+func (w *Window) paintUnderBars(gtx layout.Context, size image.Point, insets app.Insets) {
+	if insets == (app.Insets{}) {
+		return
+	}
+	w.titleMu.Lock()
+	c := w.frameColor
+	w.titleMu.Unlock()
+	corner := image.Pt(gtx.Dp(insets.Left), gtx.Dp(insets.Top))
+	paint.FillShape(gtx.Ops, c, clip.Rect(image.Rectangle{Max: size}.Sub(corner)).Op())
 }
 
 // ResizeWindowed sets the client size on the window's own goroutine.
@@ -753,6 +777,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				wdk.InitMaterialThemeInContext(gtx, theme)
 				w.Motion.Frame(gtx)
 
+				w.paintUnderBars(gtx, e.Size, e.Insets)
 				area = clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 				event.Op(gtx.Ops, w.Window)
 				w.layoutBackdrop(gtx, gtx.Constraints.Max)

@@ -55,6 +55,31 @@ It needs about 5 GB: Java 17, and an Android SDK with a platform,
 build-tools and the NDK, named by `ANDROID_HOME`. Then run what the step
 "Build" of the workflow runs.
 
+## The demo
+
+The client's `-demo` flags ([TESTING_LIVE.md](TESTING_LIVE.md)) come from a
+system property, as Android starts an app without a command line. Only
+`adb` can set it, not an app or the user, and the client says nothing of it:
+
+```sh
+adb shell setprop debug.komarugram.args "'-demo -demo-quiet -demo-open sticker'"
+adb shell am force-stop io.github.komarugif.komarugram
+adb shell am start -n io.github.komarugif.komarugram/org.gioui.GioActivity
+```
+
+It is read when the process starts, hence the `force-stop`. Back to the
+accounts, which the demo does not touch: `adb shell setprop
+debug.komarugram.args "''"` and the same two commands, or a restart of the
+device. The value has at most 91 bytes, and any flag but the demo's is
+refused, with a line in `logcat`.
+
+## The system's bars
+
+The status bar and the navigation bar have the color of the theme's surface
+(`appwindow.Window.SetFrameColor`), and Android draws their icons dark or
+light by it. Android 15 and later ignore the color and show the window under
+the bars: `paintUnderBars` fills it with the same.
+
 ## Code for Linux in the APK
 
 To Go, Android is Linux too: a file named `*_linux.go` and the build tag
