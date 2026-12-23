@@ -177,7 +177,8 @@ of stickers, stay in the sandbox, whose decoders of them are built in.
 HEVC, which phones record, has no sandbox: one the codec refuses opens in a
 player. So does HEVC in HDR (PQ or HLG, told by the file's `colr` box): shown as
 it is, its colors would be grey, and players map them. Pictures of 10 bits
-without HDR are shown in 8.
+without HDR are shown in 8, where the codec takes them: Waydroid's does not
+(`omxError 0x80001019`), and such a video goes to the player.
 
 ## Players
 
@@ -198,6 +199,10 @@ Telegram for Android does; that client gives a file downloaded in full, by a
 - Nobody tells when the player is done. The stream lives until another file is
   handed over, or for an hour with nothing asked of it, and while the client's
   process does: Android may end that one in the background.
+- A video that stands still at its start in every player, the client's own
+  too, is Waydroid's sound that hangs: the players go by its clock. `adb shell
+  dumpsys media.audio_flinger` then has "Blocked in write: yes" and a "Total
+  writes" that does not grow.
 - What VLC and mpv keep in their history of what they played stays there: an
   intent cannot tell them not to.
 
