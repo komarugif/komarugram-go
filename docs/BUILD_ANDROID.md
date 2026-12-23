@@ -121,12 +121,19 @@ To Go, Android is Linux too: a file named `*_linux.go` and the build tag
 Linux desktop alone says `//go:build !android`, as the installer's does
 (`internal/messenger/install`), and its `_other.go` takes Android in.
 
+## Decoders in the sandbox
+
+wazero compiles the modules of the decoders to machine code on Android from
+the commit `go.mod` names, which no release has yet (1.12.0 interprets
+there). Where a system forbids an app executable memory, wazero interprets
+as before. In Waydroid (x86-64) a frame of a Lottie sticker took 0.2 ms
+compiled and 6 to 8 ms interpreted, a frame of a 512x512 VP9 sticker 2 ms and
+27 ms.
+
 ## What is known to be missing
 
 From reading the code, not from running it:
 
-- **Decoders in the sandbox are slow.** wazero 1.12 compiles on Linux and
-  not on Android, where it interprets (`compilerPlatformSupports`).
 - **No hardware decoder of videos.** It is the client started again as a
   process of its own, which an Android app cannot do (`pkg/hwvideo`).
 - **Choosing and saving files** starts `kdialog` or `zenity`.

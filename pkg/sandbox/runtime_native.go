@@ -105,7 +105,7 @@ func (r *Runtime) CompileModule(ctx context.Context, binary []byte) (wazero.Comp
 }
 
 // compiling holds a lock for each module compiled now, by the hash of its
-// binary. wazero (1.12) shares a module it reads from its file cache with
+// binary. wazero (1.12, and main of December 2026) shares a module it reads from its file cache with
 // every runtime of the cache before it made the module's entries into its
 // code (engine.getCompiledModule: addCompiledModuleToMemory, then
 // compileEntryPreambles): a runtime that compiled the same module then took
