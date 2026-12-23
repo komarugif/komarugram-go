@@ -1362,7 +1362,9 @@ size-stability fixes remain in place.
   machine, makes the external player the default, as it turns animations
   off (`preferences.DefaultVideoExternal`), unless the user chose. The
   sound is the clock the pictures follow (`roundVideo`, for
-  the sandbox, `ffmpegVideo`), a silent video's silence as long as it;
+  the sandbox, `ffmpegVideo`), a silent video's silence as long as it. It
+  goes on evenly between the pieces an output takes the sound in, large ones
+  on Android (`clock` in `pkg/audio`);
   one video plays at a time, and it pauses what the window's audio
   player plays. `videoControls` are a plate over the bottom of the stage:
   play, the time, the bar that moves it, the speed, the volume (the

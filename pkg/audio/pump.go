@@ -5,6 +5,7 @@ package audio
 import (
 	"errors"
 	"io"
+	"slices"
 	"sync"
 )
 
@@ -42,7 +43,20 @@ type pump struct {
 	eof    bool
 	err    error
 	closed bool
+	// given counts the samples read has given, from the first on, and start
+	// is what it was at the last move; spans are where in the source those
+	// given last came from.
+	given, start int64
+	spans        []pumpSpan
 }
+
+// pumpSpan is a chunk given from sample at of the pump's count on: n samples,
+// put out by the source between from and to.
+type pumpSpan struct{ at, n, from, to int64 }
+
+// spansKept is how many samples back place knows where they came from: more
+// than the player holds, half a second, and the clock is behind.
+const spansKept = 2 * Rate
 
 // pumpChunk is samples of the sound put out by the source between the
 // positions from and to, of which taken have gone to the output.
@@ -120,6 +134,9 @@ func (p *pump) read(out []Frame) (int, error) {
 	n := 0
 	for n < len(out) && len(p.ring) > 0 {
 		c := &p.ring[0]
+		if c.taken == 0 {
+			p.spans = append(p.spans, pumpSpan{at: p.given + int64(n), n: int64(len(c.pcm)), from: c.from, to: c.to})
+		}
 		k := copy(out[n:], c.pcm[c.taken:])
 		n += k
 		c.taken += k
@@ -129,6 +146,12 @@ func (p *pump) read(out []Frame) (int, error) {
 			p.ring = p.ring[:copy(p.ring, p.ring[1:])]
 		}
 	}
+	p.given += int64(n)
+	old := 0
+	for old < len(p.spans) && p.spans[old].at+p.spans[old].n < p.given-spansKept {
+		old++
+	}
+	p.spans = p.spans[:copy(p.spans, p.spans[old:])]
 	if p.queued < pumpAhead {
 		p.cond.Signal()
 	}
@@ -153,7 +176,32 @@ func (p *pump) seek(pos int64) {
 	p.ring, p.queued = p.ring[:0], 0
 	p.seeking, p.target, p.end = true, pos, pos
 	p.eof, p.err = false, nil
+	p.start, p.spans = p.given, p.spans[:0]
 	p.cond.Signal()
+}
+
+// count is how many samples read has given, and how many of them before the
+// last move.
+func (p *pump) count() (given, start int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.given, p.start
+}
+
+// place is where in the source sample i of those given came from; for one
+// not given yet, where the next one comes from.
+func (p *pump) place(i int64) int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if i >= p.given || len(p.spans) == 0 {
+		return p.positionLocked()
+	}
+	for _, s := range slices.Backward(p.spans) {
+		if i >= s.at {
+			return s.from + (s.to-s.from)*min(i-s.at, s.n)/s.n
+		}
+	}
+	return p.spans[0].from
 }
 
 // position is the sample the output takes next, or the one it will take
@@ -161,6 +209,10 @@ func (p *pump) seek(pos int64) {
 func (p *pump) position() int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.positionLocked()
+}
+
+func (p *pump) positionLocked() int64 {
 	if len(p.ring) == 0 {
 		return p.end
 	}

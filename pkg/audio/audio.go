@@ -75,6 +75,8 @@ func hold(delta int) { outputKeeper.hold(delta) }
 type Playback struct {
 	player *oto.Player
 	src    *stereo
+	// clock is what is heard of the sound the output took.
+	clock *clock
 	// mu guards paused and closed.
 	mu             sync.Mutex
 	paused, closed bool
@@ -100,7 +102,7 @@ func Prepare(src Source) (*Playback, error) {
 
 func prepare(ctx *oto.Context, src Source) *Playback {
 	s := newStereo(src)
-	return &Playback{player: ctx.NewPlayer(s), src: s, paused: true}
+	return &Playback{player: ctx.NewPlayer(s), src: s, clock: newClock(), paused: true}
 }
 
 // sync notices the sound ended: it is paused then, and holds the output no
@@ -112,6 +114,8 @@ func (p *Playback) sync() {
 		p.src.mu.Lock()
 		p.src.ended = true
 		p.src.mu.Unlock()
+		taken, _ := p.taken()
+		p.clock.end(taken)
 	}
 }
 
@@ -124,6 +128,8 @@ func (p *Playback) Pause() {
 		return
 	}
 	p.player.Pause()
+	taken, start := p.taken()
+	p.clock.run(false, taken, start)
 	p.paused = true
 	hold(-1)
 }
@@ -141,6 +147,8 @@ func (p *Playback) Resume() {
 	}
 	p.paused = false
 	hold(1)
+	taken, start := p.taken()
+	p.clock.run(true, taken, start)
 	p.player.Play()
 }
 
@@ -160,10 +168,18 @@ func (p *Playback) Ended() bool {
 	return p.src.ended
 }
 
-// Position is the sample being heard.
+// Position is the sample being heard. It goes on evenly while the sound
+// plays, though the output takes it in pieces (clock): pictures follow it.
 func (p *Playback) Position() int64 {
-	buffered := int64(p.player.BufferedSize() / 4)
-	return max(0, p.src.pump.position()-buffered)
+	taken, start := p.taken()
+	return max(0, p.src.pump.place(p.clock.heard(taken, start)))
+}
+
+// taken is how many frames the output took from the first on, and how many
+// of them before the sound was last moved.
+func (p *Playback) taken() (taken, start int64) {
+	given, start := p.src.pump.count()
+	return max(start, given-int64(p.player.BufferedSize()/4)), start
 }
 
 // SeekSample moves the sound to sample pos, playing or paused as it was.
