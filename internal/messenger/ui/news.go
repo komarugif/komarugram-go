@@ -533,16 +533,20 @@ func (p *newsPage) openChannelAt(a *App, post *newsPost, id model.MessageID) {
 	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
 }
 
+// leaveSearch goes from the search back to the feed.
+func (p *newsPage) leaveSearch() {
+	p.results.reset()
+	p.searching = false
+	p.query = ""
+	p.field.SetText("")
+	p.due = time.Time{}
+}
+
 // updateSearch lets an empty or superseded query cancel its own result list.
 func (p *newsPage) updateSearch(gtx layout.Context) bool {
 	_, escape := gtx.Event(key.Filter{Focus: &p.field, Name: key.NameEscape})
 	if escape || p.closeSearch.Clicked(gtx) {
-		p.results.reset()
-		p.searching = false
-		p.query = ""
-		p.field.SetText("")
-		p.due = time.Time{}
-
+		p.leaveSearch()
 		return true
 	}
 	submit := false

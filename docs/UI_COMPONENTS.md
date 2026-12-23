@@ -144,7 +144,10 @@ system, as Telegram Desktop's `OneColumn` does (`one_column.go`,
 - **The way back** is the button in the headers of chats, forums and
   communities (`App.returnButton`), and Escape. Both go a step at a time: out
   of the comments or a topic, to the chat this one was opened from, to the
-  list, or to what the search found.
+  list, or to what the search found. Escape goes on from the other sections,
+  a page of the settings at a time, to the list of all chats
+  (`App.leaveSection`), where nothing takes it: Android's Back leaves the
+  client there ([BUILD_ANDROID.md](BUILD_ANDROID.md)).
 - **Escape is asked for last** (`App.updateBackKey`, at the end of the frame):
   a key goes to who asks for it first. Whatever closes on Escape asks for it
   in its own `Update` or `Layout`, and needs nothing more.

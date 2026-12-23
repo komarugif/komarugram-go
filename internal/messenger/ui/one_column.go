@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"runtime"
+
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/unit"
@@ -71,18 +73,31 @@ func (a *App) leaveChat() {
 	a.window.Invalidate()
 }
 
-// updateBackKey takes an Escape, which the browser's Back is too, that
-// nothing in the frame asked for: it goes back from the comments, from a chat
-// to the one it was opened from, and from the chat to the list. It is called
-// at the end of the frame, after all that closes on Escape itself, as a key
-// goes to who asks for it first. With two columns there is nowhere to go.
+// systemBack is whether the system has a Back button or gesture, which comes
+// as an Escape: it goes back in a wide window too then, a tablet's.
+var systemBack = runtime.GOOS == "android"
+
+// updateBackKey takes an Escape, which the browser's and Android's Back is
+// too, that nothing in the frame asked for: it goes back from the comments,
+// from a chat to the one it was opened from, from the chat to the list, and
+// from another section to the chats. It is called at the end of the frame,
+// after all that closes on Escape itself, as a key goes to who asks for it
+// first. On the list of all chats it asks for none, and Android's Back leaves
+// the client. With two columns there is nowhere to go, but by systemBack.
 func (a *App) updateBackKey(gtx layout.Context) {
-	if !a.oneColumn || !a.chatOpen() || a.viewer != nil && a.viewer.open || a.boxViewer != nil {
+	if !a.oneColumn && !systemBack || a.viewer != nil && a.viewer.open || a.boxViewer != nil {
 		return
 	}
-	page := a.history
-	if a.thread != nil {
-		page = a.comments
+	chat := a.chatOpen()
+	if !chat && a.section == (section{kind: sectionAll}) {
+		return
+	}
+	var page *chatPage
+	if chat {
+		page = a.history
+		if a.thread != nil {
+			page = a.comments
+		}
 	}
 	back := page != nil && page.escaped
 	for {
@@ -100,10 +115,29 @@ func (a *App) updateBackKey(gtx layout.Context) {
 	switch {
 	case page != nil && page.selectionCount() > 0:
 		page.clearSelection()
+	case !chat:
+		a.leaveSection(gtx)
 	case a.thread != nil:
 		a.closeComments()
 	default:
 		a.goBack()
 	}
 	a.window.Invalidate()
+}
+
+// leaveSection goes a step back in a section with no chat open: within the
+// settings and the feed first, then to all chats.
+func (a *App) leaveSection(gtx layout.Context) {
+	switch {
+	case a.section.kind == sectionSearch:
+		a.closeSearch()
+	case a.section.kind == sectionSettings && a.settings.section != settingsMain:
+		a.settings.goBack(gtx)
+	case a.section.kind == sectionNews && a.news.searching:
+		a.news.leaveSearch()
+	case a.section.kind == sectionNews && a.news.panelOpen:
+		a.news.panelOpen = false
+	default:
+		a.openSection(gtx, section{kind: sectionAll})
+	}
 }

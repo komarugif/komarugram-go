@@ -80,6 +80,19 @@ window (`App.edgeColor`, `appwindow.Window.SetFrameColor`), and Android draws th
 light by it. Android 15 and later ignore the color and show the window under
 the bars: `paintUnderBars` fills it with the same.
 
+## The system's theme and Back
+
+The theme "Auto" follows Android's dark theme (`gio-mw/exp/appearance`, from
+the Gio fork's `app.NightMode`). Android makes the activity again when it is
+switched; the client goes on in the new one, where it was.
+
+Back, the button or the gesture, comes as an Escape where something on the
+screen takes one, and otherwise leaves the client. So it closes what Escape
+closes, and then goes a step at a time to the list of all chats
+(`App.updateBackKey`), in a wide window too (`systemBack`). A screen that
+should close by Back takes `key.NameEscape`; one that has nowhere to go must
+not ask for it, or Back does nothing there.
+
 ## Code for Linux in the APK
 
 To Go, Android is Linux too: a file named `*_linux.go` and the build tag

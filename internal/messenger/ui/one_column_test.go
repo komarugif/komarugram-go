@@ -400,3 +400,75 @@ func TestRenderOneColumn(t *testing.T) {
 		})
 	}
 }
+
+// Back from a section other than the chats goes a step at a time to the list
+// of all chats, where nothing takes it: Android leaves the client then.
+func TestOneColumnSectionsBack(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	a := h.a
+	taken := func() bool {
+		return h.router.WantsKey(key.Event{Name: key.NameEscape, State: key.Press})
+	}
+	all := section{kind: sectionAll}
+	for _, sec := range []section{
+		{kind: sectionSettings}, {kind: sectionDownloads}, {kind: sectionProfile}, {kind: sectionMoney},
+		{kind: sectionNews}, {kind: sectionArchive}, {kind: sectionFolder, folder: 2},
+	} {
+		a.openSection(h.context(), sec)
+		h.frames(2)
+		if a.section != sec || !taken() {
+			t.Fatalf("section %+v: at %+v, Back taken: %v", sec, a.section, taken())
+		}
+		h.escape()
+		if a.section != all {
+			t.Fatalf("Back from %+v is to %+v", sec, a.section)
+		}
+	}
+	h.list("the sections left")
+	if taken() {
+		t.Fatal("the list of all chats takes Back")
+	}
+
+	a.openSection(h.context(), section{kind: sectionSettings})
+	a.settings.show(settingsData)
+	a.settings.show(settingsNetwork)
+	h.frames(2)
+	for _, want := range []settingsSection{settingsData, settingsMain} {
+		h.escape()
+		if a.section.kind != sectionSettings || a.settings.section != want {
+			t.Fatalf("section %+v, settings at %v, want %v", a.section, a.settings.section, want)
+		}
+	}
+	// The search goes back to where it was opened.
+	a.openSection(h.context(), section{kind: sectionSearch})
+	h.frames(2)
+	h.escape()
+	if a.section.kind != sectionSettings {
+		t.Fatalf("Back from the search is to %+v", a.section)
+	}
+	h.escape()
+	h.list("the settings left")
+}
+
+// In a wide window Escape leaves neither a chat nor a section, but the
+// system's Back does.
+func TestTwoColumnsBack(t *testing.T) {
+	old := systemBack
+	t.Cleanup(func() { systemBack = old })
+	for _, systemBack = range []bool{false, true} {
+		h := newColumnHarness(t, image.Pt(1200, 800))
+		a := h.a
+		a.open(chatPick{ID: 5})
+		h.frames(2)
+		h.escape()
+		if left := a.selected == 0; left != systemBack {
+			t.Fatalf("system's Back %v: the chat left: %v", systemBack, left)
+		}
+		a.openSection(h.context(), section{kind: sectionSettings})
+		h.frames(2)
+		h.escape()
+		if left := a.section.kind == sectionAll; left != systemBack {
+			t.Fatalf("system's Back %v: the settings left: %v", systemBack, left)
+		}
+	}
+}

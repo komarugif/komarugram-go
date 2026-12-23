@@ -15,6 +15,7 @@ import (
 	"gio-mw/widget/button"
 	"gio-mw/widget/scroll"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -150,10 +151,24 @@ func (p *loginPage) Update(gtx layout.Context, l localization.Catalog) {
 			p.login.Continue()
 		}
 	}
-	if p.back.Clicked(gtx) {
+	back, useQR := p.back.Clicked(gtx), p.useQR.Clicked(gtx)
+	if systemBack && (st.Step == login.StepPhone || st.Step == login.StepCode || st.Step == login.StepPassword) {
+		// The system's Back does what the button at the start of the row
+		// does. After the corner, whose dialogs close on Escape.
+		for {
+			ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
+			if !ok {
+				break
+			}
+			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+				back, useQR = st.Step != login.StepPhone, st.Step == login.StepPhone
+			}
+		}
+	}
+	if back {
 		p.login.Back()
 	}
-	if p.useQR.Clicked(gtx) {
+	if useQR {
 		p.login.UseQR()
 	}
 	if p.retry.Clicked(gtx) {
