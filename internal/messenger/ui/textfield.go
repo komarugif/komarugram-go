@@ -50,6 +50,21 @@ func newPasswordField() *textField {
 	return f
 }
 
+// newNumberField is newTextField for a number, which the keyboard of a screen
+// opens its digits for: hint is key.HintNumeric or key.HintTelephone.
+func newNumberField(filter string, hint key.InputHint) *textField {
+	f := newTextField(0, filter)
+	f.editor.InputHint = hint
+	return f
+}
+
+// fillField puts text in e with the caret after it, where typing goes on:
+// Editor.SetText leaves the caret before the text.
+func fillField(e *widget.Editor, text string) {
+	e.SetText(text)
+	e.SetCaret(e.Len(), e.Len())
+}
+
 func (f *textField) Text() string { return f.editor.Text() }
 
 func (f *textField) Clear() { f.editor.SetText("") }

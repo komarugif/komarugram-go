@@ -742,7 +742,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 func (p *newsPage) searchTag(gtx layout.Context, tag string) {
 	p.searching = true
 	p.field.SingleLine, p.field.Submit = true, true
-	p.field.SetText(tag)
+	fillField(&p.field, tag)
 	if p.query != tag {
 		p.results.reset()
 	}

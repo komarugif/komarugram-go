@@ -241,7 +241,7 @@ func (v *folderSettings) updateFields(gtx layout.Context, l localization.Catalog
 		}
 		if suggestion != v.autoName {
 			v.autoName = suggestion
-			v.name.editor.SetText(suggestion)
+			fillField(&v.name.editor, suggestion)
 		}
 	}
 	if len(selected)+len(v.working.Pinned)+len(v.working.Included) > 0 {

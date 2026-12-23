@@ -42,7 +42,7 @@ func (c *messageComposer) takeDraft(chat int64) {
 		return
 	}
 	d.cloud = cloud.Date
-	d.editor.SetText(cloud.Text)
+	fillField(&d.editor, cloud.Text)
 	// As the field had it already: putting it there is not typing.
 	d.text, d.entities = cloud.Text, slices.Clone(cloud.Entities)
 }

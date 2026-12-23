@@ -692,7 +692,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 					c.files.addPaths(c, f.paths, f.form == 2)
 				}
 			case f.form == c.form && f.path != "":
-				c.path.SetText(f.path)
+				fillField(&c.path, f.path)
 			}
 		default:
 			goto drained

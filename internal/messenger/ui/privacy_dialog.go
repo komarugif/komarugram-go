@@ -12,6 +12,7 @@ import (
 	"gio-mw/widget/radio"
 	"gio-mw/widget/scroll"
 	"gio-mw/widget/toggle"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/widget"
 
@@ -112,12 +113,13 @@ func (d *privacyDialog) init(settings model.PrivacySettings, caps model.PrivacyC
 	case model.PrivacyMessages:
 		d.stars.SingleLine = true
 		d.stars.Filter = "0123456789"
+		d.stars.InputHint = key.HintNumeric
 		d.stars.MaxLen = 10
 		price := settings.Stars
 		if price < 1 {
 			price = max(1, min(10, caps.MaxMessageStars))
 		}
-		d.stars.SetText(strconv.FormatInt(price, 10))
+		fillField(&d.stars, strconv.FormatInt(price, 10))
 	}
 }
 

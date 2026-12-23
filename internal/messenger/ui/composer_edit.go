@@ -518,9 +518,9 @@ func (k *linkDialog) open(gtx layout.Context, d *messageDraft, text string, star
 		k.text, k.url = newTextField(0, ""), newTextField(0, "")
 	}
 	runes := []rune(text)
-	k.text.editor.SetText(string(runes[start:end]))
+	fillField(&k.text.editor, string(runes[start:end]))
 	link := linkAt(d.entities, runeToU16(text, start), runeToU16(text, end))
-	k.url.editor.SetText(link)
+	fillField(&k.url.editor, link)
 	k.edits = link != ""
 	k.draft, k.start, k.end = d, start, end
 	k.focus = true

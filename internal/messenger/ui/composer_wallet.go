@@ -10,6 +10,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -110,7 +111,7 @@ func (d *chatWalletDialog) openAddress(source model.WalletAddressSender, invalid
 func (d *chatWalletDialog) openTransfer(ctx context.Context, invalidate func(), title string) {
 	d.close()
 	d.ctx, d.invalidate, d.title = ctx, invalidate, title
-	d.amount = newTextField(0, "")
+	d.amount = newNumberField("", key.HintNumeric)
 	d.amount.editor.MaxLen = 32
 	d.modal.Open()
 }

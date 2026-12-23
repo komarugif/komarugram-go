@@ -99,6 +99,8 @@ The message field takes the focus of an opened chat, so that a keyboard of
 keys types in it at once, but does not open the one of the screen: a tap on
 the field does, a reply and an edit (`quietFocus`, the Gio fork's
 `Editor.QuietFocus`). Other fields open it as they take the focus.
+A field of a number is made with `newNumberField`, or has an `InputHint`: the
+keyboard opens on its digits, in a browser too.
 
 ## The sign-in with a SIM card
 
