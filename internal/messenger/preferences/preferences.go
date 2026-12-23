@@ -1248,7 +1248,7 @@ func validate(g Global) error {
 	if d := g.Graphics.GIFDecoder; d != GIFDecoderAuto && d != GIFDecoderHardware && d != GIFDecoderSoftware {
 		return errors.New("invalid GIF decoder")
 	}
-	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium {
+	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium && g.Player != player.System {
 		return errors.New("invalid external player")
 	}
 	if g.Overlays.Transparency < 0 || g.Overlays.Transparency > TransparencyMax {

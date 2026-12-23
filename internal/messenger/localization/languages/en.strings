@@ -1604,10 +1604,12 @@
 "player.duration" = "Duration";
 "player.fade" = "Fade on auto-advance";
 "player.fallback" = "Neither mpv nor VLC was found, so videos and audio open in a window of the browser Mini Apps run in. It may not play some formats.";
+"player.fallback_app" = "Android offers every app that opens such files. They play before they have downloaded in full.";
 "player.fallback_no_mpv" = "VLC was not found, so videos and audio open in a window of the browser Mini Apps run in. It may not play some formats.";
 "player.file" = "File name";
 "player.format" = "Format";
 "player.hint" = "Videos and audio open in a separate player window.";
+"player.hint_app" = "Videos and audio open in another app and play before they have downloaded in full.";
 "player.horizontal" = "Left to right";
 "player.kbps" = "%d kbps";
 "player.line" = "Line progress";
@@ -1615,6 +1617,7 @@
 "player.manual_overlap" = "Overlap on manual skip";
 "player.menu" = "More actions";
 "player.none" = "Neither mpv, VLC nor a Chromium-based browser or Firefox was found: install one of them to watch videos and listen to audio.";
+"player.none_app" = "No app on this device opens such files. Install VLC or mpv.";
 "player.none_no_mpv" = "Neither VLC nor a Chromium-based browser or Firefox was found: install one of them to watch videos and listen to audio.";
 "player.not_chosen" = "not chosen";
 "player.not_installed" = "not installed";
@@ -1623,6 +1626,7 @@
 "player.online_hint" = "Send the title and artist to LRC.RED";
 "player.only" = "Only {player} was found. Install the other player to choose.";
 "player.only_no_mpv" = "{player} was found: there is no other player for this version of Windows.";
+"player.other_app" = "Another app";
 "player.overlap" = "Overlap on auto-advance";
 "player.own" = "Your playlist";
 "player.particles" = "Particles";
@@ -2455,9 +2459,12 @@
 "status.user_online" = "online";
 
 "sticker_player.audio_hint" = "The WASM sandbox can play Opus, MP3, FLAC, WAV and M4A without other programs; anything else opens in the external player.";
-"sticker_player.audio_hint_system" = "Android's codecs play M4A, and the WASM sandbox Opus, MP3, FLAC and WAV, and M4A too, with a decoder downloaded from GitHub when first used; anything else opens in the external player.";
+"sticker_player.audio_hint_system" = "Android's codecs play M4A only: Opus, MP3, FLAC and WAV play in the WASM sandbox either way. Without Android's codecs, the sandbox's M4A decoder is downloaded from GitHub when first used. Anything else opens in the external player.";
+"sticker_player.audio_system" = "Android codecs and the sandbox";
 "sticker_player.audio_title" = "Player of voice messages and music";
+"sticker_player.audio_wasm" = "WASM sandbox only";
 "sticker_player.external" = "External player (mpv, VLC or the browser)";
+"sticker_player.external_app" = "External player (mpv, VLC or another)";
 "sticker_player.external_no_mpv" = "External player (VLC or the browser)";
 "sticker_player.internal" = "WASM sandbox or FFmpeg";
 "sticker_player.internal_system" = "Built-in player";

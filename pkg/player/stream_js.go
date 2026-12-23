@@ -68,6 +68,9 @@ func (s *Stream) URL() string { return s.url }
 // Requests counts how many times data was asked for.
 func (s *Stream) Requests() int64 { return s.requests.Load() }
 
+// Idle is for the streams handed to other apps, which there are none of here.
+func (s *Stream) Idle() time.Duration { return 0 }
+
 // Close stops serving.
 func (s *Stream) Close() error {
 	streams.Lock()

@@ -23,6 +23,9 @@ env:
   APP_ID: io.github.komarugif.komarugram
   # Android 7.0, the first with Vulkan.
   MIN_SDK: 24
+  # The players the settings name (pkg/player): Android tells only of the apps
+  # the manifest asks after.
+  QUERIES: org.videolan.vlc,is.xyz.mpv
   # The SHA-256 of the certificate the APKs are signed with. An app updates
   # only from one signed with the same.
   SIGN_CERT: 317f7e9b5ae94ef45791360dc69ba8715e5a6671b3aef8cabf3369e14bd3f7bc
@@ -72,7 +75,7 @@ jobs:
           go install "gioui.org/cmd/gogio@$GOGIO_VERSION"
           mkdir -p "$RUNNER_TEMP/apk"
           "$(go env GOPATH)/bin/gogio" "${sign[@]}" -target android -arch ${{ matrix.arch }} \
-            -minsdk "$MIN_SDK" -appid "$APP_ID" -name KomaruGram \
+            -minsdk "$MIN_SDK" -appid "$APP_ID" -name KomaruGram -queries "$QUERIES" \
             -version "0.1.0.$GITHUB_RUN_NUMBER" -icon assets/logo.png \
             -o "$RUNNER_TEMP/apk/KomaruGram-${{ matrix.arch }}.apk" ./cmd/messenger
 

@@ -55,6 +55,13 @@ var (
 // and trusts to be a program, not for any file: on Windows, where players
 // print nothing for --version, it reads the version resource instead.
 func Check(ctx context.Context, kind Kind, path string) (string, error) {
+	if HandsOver {
+		version, ok := appVersion(kind)
+		if !ok {
+			return "", ErrNotExecutable
+		}
+		return kind.Title() + " " + version, nil
+	}
 	if kind == Chromium {
 		return miniapp.CheckBrowser(ctx, path)
 	}

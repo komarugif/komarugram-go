@@ -32,7 +32,10 @@ type decoderChoice struct {
 	height heightTransition
 	// title and hint are localization keys; hint may be empty.
 	title, hint string
-	program     *programSetting
+	// labels are the localization keys of the options that go by another
+	// name here than in the other choices.
+	labels  map[string]string
+	program *programSetting
 	// options are the values to choose from, "ffmpeg", or "system" where the
 	// system has decoders, and "wasm" unless set,
 	// and fallback the one that holds when none was chosen and FFmpeg's
@@ -63,11 +66,17 @@ func newDecoderSettings() *decoderSettings {
 	if mediacodec.Supported {
 		audio = []string{"external", "wasm", "system"}
 	}
+	sounds := newDecoderChoice(program, "sticker_player.audio_title", systemText("sticker_player.audio_hint"), audio...)
+	if mediacodec.Supported {
+		// The system's codecs take over only the M4A: the sandbox plays the
+		// rest either way.
+		sounds.labels = map[string]string{"wasm": "sticker_player.audio_wasm", "system": "sticker_player.audio_system"}
+	}
 	return &decoderSettings{
 		program:    program,
 		stickers:   newDecoderChoice(program, "sticker_player.title", ""),
 		animations: newDecoderChoice(program, "sticker_player.mp4_title", "sticker_player.mp4_hint"),
-		audio:      newDecoderChoice(program, "sticker_player.audio_title", systemText("sticker_player.audio_hint"), audio...),
+		audio:      sounds,
 		video:      newDecoderChoice(program, "sticker_player.video_title", systemText("sticker_player.video_hint"), "external", "internal"),
 	}
 }
@@ -134,6 +143,10 @@ func (s *decoderSettings) Update(gtx layout.Context) {
 func (c *decoderChoice) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	labels := make(map[string]string, len(c.options))
 	for _, option := range c.options {
+		if key := c.labels[option]; key != "" {
+			labels[option] = l.T(key)
+			continue
+		}
 		switch option {
 		case "ffmpeg":
 			labels[option] = "FFmpeg"

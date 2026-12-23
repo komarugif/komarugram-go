@@ -49,8 +49,11 @@ func playerFor(chosen player.Kind, installed []player.Kind) (kind player.Kind, a
 
 // playerText is key's text, or where mpv does not run (Windows 7) its
 // variant without mpv, key_no_mpv: it would be offered where it cannot be
-// installed.
+// installed. Where players are apps (Android) it is key_app.
 func playerText(l localization.Catalog, key string) string {
+	if player.HandsOver {
+		return l.T(key + "_app")
+	}
 	if !slices.Contains(player.Kinds, player.MPV) {
 		return l.T(key + "_no_mpv")
 	}
@@ -61,6 +64,9 @@ func playerText(l localization.Catalog, key string) string {
 // player.Chromium, plays in whatever browser Mini Apps run in, Firefox among
 // them, so it is named after them.
 func playerTitle(kind player.Kind, l localization.Catalog) string {
+	if kind == player.System {
+		return l.T("player.other_app")
+	}
 	if kind.Fallback() {
 		return l.T("program.browser")
 	}
@@ -77,6 +83,16 @@ func dedicatedPlayers(kinds []player.Kind) []player.Kind {
 		}
 	}
 	return players
+}
+
+// askedPlayers are the kinds to ask among: the players, and after them any
+// other app where Android offers those.
+func askedPlayers(installed []player.Kind) []player.Kind {
+	kinds := dedicatedPlayers(installed)
+	if slices.Contains(installed, player.System) {
+		kinds = append(kinds, player.System)
+	}
+	return kinds
 }
 
 // playerChoice asks which of the installed players to open media in, the
@@ -118,7 +134,7 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 	switch {
 	case ask:
 		c := &p.playerChoice
-		c.kinds, c.msg, c.start, c.report, c.media = dedicatedPlayers(installed), m, start, report, media
+		c.kinds, c.msg, c.start, c.report, c.media = askedPlayers(installed), m, start, report, media
 		c.modal.Open()
 		gtx.Execute(op.InvalidateCmd{})
 	case kind == "":
@@ -134,6 +150,9 @@ func playerReport(report func(error), l localization.Catalog) func(error) {
 	return func(err error) {
 		if errors.Is(err, player.ErrCannotPlay) {
 			err = errors.New(playerText(l, "player.browser_cannot_play"))
+		}
+		if errors.Is(err, player.ErrNoApp) {
+			err = errors.New(playerText(l, "player.none"))
 		}
 		report(err)
 	}
@@ -196,7 +215,11 @@ func (p *chatPage) playerDialog(gtx layout.Context, l localization.Catalog) {
 					})}
 					for _, kind := range c.kinds {
 						buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return textButton(gtx, c.pick[kind], kind.Title())
+							title := kind.Title()
+							if kind == player.System {
+								title = playerTitle(kind, l)
+							}
+							return textButton(gtx, c.pick[kind], title)
 						}))
 					}
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -387,10 +410,16 @@ func (s *playerSettings) subtitle(l localization.Catalog) string {
 func (s *playerSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	kind, ask := s.current()
 	hint := l.T("player.hint")
+	if player.HandsOver {
+		hint = playerText(l, "player.hint")
+	}
 	switch {
 	case !s.checked:
 	case ask:
 		hint = l.T("player.undecided")
+	case kind == player.System:
+		hint = playerText(l, "player.fallback")
+	case player.HandsOver:
 	case kind == "":
 		hint = playerText(l, "player.none")
 	case kind.Fallback() && len(dedicatedPlayers(s.installed)) == 0:
@@ -456,8 +485,9 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 		return p.decoders.video.Layout(gtx, l)
 	})}
 	for _, kind := range []player.Kind{player.VLC, player.MPV} {
-		// Where it does not run, as mpv on Windows 7, it is not offered.
-		if !slices.Contains(player.Kinds, kind) {
+		// Where it does not run, as mpv on Windows 7, it is not offered, and
+		// an app has no file to point at.
+		if player.HandsOver || !slices.Contains(player.Kinds, kind) {
 			continue
 		}
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

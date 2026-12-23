@@ -187,6 +187,8 @@ type Manager struct {
 	// player once it is open, for a timestamp to move it; playMu guards
 	// both.
 	playMu sync.Mutex
+	// handed stops serving the file handed to another app last (handOver).
+	handed context.CancelFunc
 	played model.MessageKey
 	player player.Player
 	// dropLoops, when set, drops the loops of stickers off screen at the
@@ -1972,6 +1974,12 @@ func (m *Manager) Play(msg model.Message, kind player.Kind, path string, report 
 // from the start, or, when msg plays already, from where it is. A
 // message that plays already moves to start.
 func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, start time.Duration, report func(error)) {
+	if player.HandsOver {
+		m.handOver(msg, start, report, func(source string, media player.Media) error {
+			return player.HandOver(kind, source, media)
+		})
+		return
+	}
 	if !m.playing.CompareAndSwap(false, true) {
 		m.playMu.Lock()
 		p, played := m.player, m.played
@@ -1995,32 +2003,12 @@ func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, sta
 		}()
 		defer crash.Recover("chatmedia play", func(p *crash.Panic) { report(p) })
 
-		var reader io.ReaderAt
-		var size int64
-		var close func()
-		var err error
-		if source, ok := m.source.(interface {
-			MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
-		}); ok {
-			reader, size, close, err = source.MediaStream(m.ctx, msg)
-		} else {
-			var data []byte
-			data, err = m.source.Media(m.ctx, msg)
-			reader = bytes.NewReader(data)
-			size = int64(len(data))
-			close = func() {}
-		}
+		stream, done, err := m.serve(m.ctx, msg, report)
 		if err != nil {
 			report(err)
 			return
 		}
-		defer close()
-		stream, err := player.Serve("video", reportReader{reader, report}, size)
-		if err != nil {
-			report(err)
-			return
-		}
-		defer stream.Close()
+		defer done()
 		args := kind.PrivateArgs()
 		if msg.Media != nil {
 			args = append(args, kind.SizeArgs(msg.Media.Width, msg.Media.Height)...)
@@ -2055,6 +2043,35 @@ func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, sta
 			}
 		}
 	})
+}
+
+// serve publishes msg's file for a player, until done is called.
+func (m *Manager) serve(ctx context.Context, msg model.Message, report func(error)) (stream *player.Stream, done func(), err error) {
+	var reader io.ReaderAt
+	var size int64
+	release := func() {}
+	if source, ok := m.source.(interface {
+		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
+	}); ok {
+		reader, size, release, err = source.MediaStream(ctx, msg)
+	} else {
+		var data []byte
+		data, err = m.source.Media(ctx, msg)
+		reader = bytes.NewReader(data)
+		size = int64(len(data))
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	stream, err = player.Serve("video", reportReader{reader, report}, size)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return stream, func() {
+		stream.Close()
+		release()
+	}, nil
 }
 
 type reportReader struct {

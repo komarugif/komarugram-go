@@ -157,7 +157,7 @@ compiled and 6 to 8 ms interpreted, a frame of a 512x512 VP9 sticker 2 ms and
 ### Android's codecs
 
 `pkg/mediacodec` decodes with the codecs of the system, by the NDK
-(`libmediandk`): H.264, MPEG-4 Part 2 and VP9 for GIFs, animated avatars,
+(`libmediandk`): H.264, HEVC, MPEG-4 Part 2 and VP9 for GIFs, animated avatars,
 video messages and the viewer's videos, VP9 with its alpha for video
 stickers, and AAC. They stand in FFmpeg's place in Settings → External
 integrations, and are what plays unless the WASM sandbox is chosen there.
@@ -172,8 +172,34 @@ adb logcat -d | grep mediacodec
 
 What a codec fails on, or has no instance left for, the sandbox plays, up to
 HD; the log tells that too. Opus, MP3, FLAC and WAV, and the still pictures
-of stickers, stay in the sandbox, whose decoders of them are built in. HEVC
-is not read (`pkg/mp4`).
+of stickers, stay in the sandbox, whose decoders of them are built in.
+
+HEVC, which phones record, has no sandbox: one the codec refuses opens in a
+player. So does HEVC in HDR (PQ or HLG, told by the file's `colr` box): shown as
+it is, its colors would be grey, and players map them. Pictures of 10 bits
+without HDR are shown in 8.
+
+## Players
+
+Another player is an app, not a program: there is nothing to start it with but
+an intent (`pkg/intent`), and nothing to drive it by. `player.HandOver` gives it
+the address of the same stream on 127.0.0.1 the desktop's players get, with a
+title and where to start (the extras `title` and `position`), so a video plays
+before it has downloaded. The settings offer mpv (`is.xyz.mpv`), VLC
+(`org.videolan.vlc`) and any other app, which Android asks the user to pick, as
+Telegram for Android does; that client gives a file downloaded in full, by a
+`content://` address, and never names the app.
+
+- mpv and VLC are looked for by name, and Android tells only of the apps the
+  manifest asks after: `-queries` of gogio in the workflow.
+- VLC's `VideoPlayerActivity` is named for videos. The activity its intents go
+  to asks for access to all files first, a stream or not; for sound it still
+  does.
+- Nobody tells when the player is done. The stream lives until another file is
+  handed over, or for an hour with nothing asked of it, and while the client's
+  process does: Android may end that one in the background.
+- What VLC and mpv keep in their history of what they played stays there: an
+  intent cannot tell them not to.
 
 ## What is known to be missing
 

@@ -8,6 +8,9 @@ import "golang.org/x/sys/windows"
 // builds need Windows 8.1 (SHCORE.dll), and none was found for Windows 7
 // (docs/PLATFORMS.md).
 func unsupported(k Kind) bool {
+	if k == System {
+		return true
+	}
 	v := windows.RtlGetVersion()
 	return k == MPV && !atLeast81(v.MajorVersion, v.MinorVersion)
 }
