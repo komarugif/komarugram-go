@@ -284,6 +284,7 @@ func (s *Store) History(chat int64) model.History {
 	if s.isBot(chat) {
 		messages = append(messages, demoBotMenu(chat, messages[len(messages)-1].Key.MessageID+1, start.Add(30*24*time.Hour)))
 	}
+	s.dir.fit(messages)
 	h := model.History{Messages: messages, Revision: 1}
 	if s.histories == nil {
 		s.histories = map[int64]model.History{}
@@ -304,6 +305,17 @@ func (s *Store) Media(ctx context.Context, m model.Message) ([]byte, error) {
 // MediaStream streams m's media, of any size, as Telegram's store does a
 // video or a file to open.
 func (s *Store) MediaStream(ctx context.Context, m model.Message) (io.ReaderAt, int64, func(), error) {
+	// A file of the demo's directory may be larger than is held whole.
+	if f, err := s.dir.open(m.Media.ID); err != nil {
+		return nil, 0, nil, err
+	} else if f != nil {
+		info, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return nil, 0, nil, err
+		}
+		return f, info.Size(), func() { f.Close() }, nil
+	}
 	data, err := s.media(ctx, m)
 	if err != nil {
 		return nil, 0, nil, err
@@ -334,6 +346,12 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 		// The picker's saved GIFs, each of its own ID, are all the one.
 		id = "demo/gif"
 	}
+	if f, err := s.dir.open(id); err != nil {
+		return nil, err
+	} else if f != nil {
+		defer f.Close()
+		return io.ReadAll(f)
+	}
 	switch id {
 	case "demo/markdown":
 		return []byte(demoMarkdown), nil
@@ -344,11 +362,11 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 	case "demo/voice-m4a":
 		return demoVoiceM4A, nil
 	case "demo/tgs":
-		return demoSticker("sample.tgs")
+		return demoSticker(assetTGS)
 	case "demo/webm":
-		return demoSticker("circle.webm")
+		return demoSticker(assetWebM)
 	case "demo/video", "demo/gifv", "demo/round":
-		return os.ReadFile("assets/video.mp4")
+		return os.ReadFile("assets/" + assetVideo)
 	case "demo/photo":
 		e := png.Encode(&b, gradient(640, 360))
 		return b.Bytes(), e

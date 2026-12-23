@@ -43,6 +43,9 @@ type Store struct {
 	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
 	walletDappDisconnected bool
 
+	// dir is the directory of files the demo shows, nil for none (UseDir).
+	dir *demoDir
+
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil
 	// until it does (ownMusicLocked).

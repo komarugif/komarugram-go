@@ -112,6 +112,10 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 	if r.Tab == model.PickerEmoji {
 		return page, nil
 	}
+	if s.dir != nil {
+		page.Packs = append(page.Packs, s.dir.packs...)
+	}
+	own := len(page.Packs)
 	for n := 1; n <= 12; n++ {
 		p := model.PickerPack{ID: int64(n), Title: fmt.Sprintf("Demo %d", n)}
 		for i := 0; i < 20; i++ {
@@ -122,7 +126,7 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 		page.Packs = append(page.Packs, p)
 	}
 	s.mu.Lock()
-	for _, item := range page.Packs[0].Items[:5] {
+	for _, item := range page.Packs[own].Items[:5] {
 		if !s.recentGone[item.ID] {
 			page.Recent = append(page.Recent, item)
 		}

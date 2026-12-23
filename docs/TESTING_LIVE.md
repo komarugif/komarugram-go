@@ -14,6 +14,15 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- **Files of your own in the demo:** `-demo-dir DIR` (or
+  `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
+  read where they are, nothing built in. They are the messages of a chat named
+  as the directory, `-demo-open dir`; `.tgs`, silent VP9 `.webm` and `.webp`
+  with a longer side of 512 are stickers, and each directory that has some is
+  a pack of the picker. A file named as one the demo reads from `assets/`
+  (`stickers/sample.tgs`, `stickers/circle.webm`, `video.mp4`) is shown in its
+  place. Names that start with a dot and links are left out, as is all after
+  the first 1000 files. A test does the same with `mockstore.Store.UseDir`.
 - **Set the demo's settings with a file, not through its Settings page:**
   `-demo-settings FILE` takes JSON of `settings.json`'s form over the
   defaults, in memory alone (nothing is saved), with only what it

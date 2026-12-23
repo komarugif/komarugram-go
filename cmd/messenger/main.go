@@ -73,6 +73,7 @@ func main() {
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
 	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
+	demoDir := flag.String("demo-dir", os.Getenv("KOMARUGRAM_DEMO_DIR"), "on demo data, show the files of this directory: in a chat of their own (-demo-open dir), its stickers in the picker, and a file named as one of the demo's (stickers/sample.tgs, stickers/circle.webm, video.mp4) in its place (default: $KOMARUGRAM_DEMO_DIR)")
 	demoSettings := flag.String("demo-settings", "", "on demo data, take the settings from this JSON file over the defaults, in memory alone: settings.json's form, {\"global\": {...}, \"accounts\": {\"\": {...}}} (the demo's account is \"\"), with only what it changes; -demo-settings-defaults prints them all")
 	demoSettingsDefaults := flag.Bool("demo-settings-defaults", false, "print the settings out of the box as JSON, the form -demo-settings takes, and exit")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
@@ -229,7 +230,7 @@ func main() {
 
 	if demoMode {
 		reportLastCrash(catalog)
-		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoSIM, *demoOpen, *demoQuiet, *demoSettings)
+		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoSIM, *demoOpen, *demoQuiet, *demoSettings, *demoDir)
 		return
 	}
 	// A second start brings the running instance back from the tray.
@@ -439,7 +440,7 @@ func reportLastCrash(catalog localization.Catalog) {
 // neither reads nor changes the user's settings, accounts or local-data
 // protection. With signIn the window starts at the sign-in that comes before
 // the first account (demo_signin.go), and the demo's data show once it is done.
-func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn, sim bool, open string, quiet bool, settings string) {
+func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn, sim bool, open string, quiet bool, settings, dir string) {
 	prefs, err := demoPreferences(settings)
 	if err != nil {
 		log.Fatalf("-demo-settings: %v", err)
@@ -469,6 +470,11 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	opts.DemoPanic = panicDemo
 	store := mockstore.New(time.Now(), chats)
 	store.ProfileVideos = true
+	if dir != "" {
+		if err := store.UseDir(demoDirPath(dir)); err != nil {
+			log.Fatalf("-demo-dir: %v", err)
+		}
+	}
 	openAt, err := demoMessage(store, open)
 	if err != nil {
 		log.Fatalf("-demo-open: %v", err)
@@ -834,8 +840,9 @@ func followLanguage(p *preferences.Store) {
 	p.Subscribe(func() { appwindow.SetLanguage(p.Global().Language) })
 }
 
-// demoMessage is the message -demo-open names: "CHAT", "CHAT/MESSAGE" or a
-// landmark of the demo's history; none for an empty value.
+// demoMessage is the message -demo-open names: "CHAT", "CHAT/MESSAGE", "dir",
+// the chat of -demo-dir's files, or a landmark of the demo's history; none for
+// an empty value.
 func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error) {
 	if value == "" {
 		return model.MessageKey{}, nil
@@ -851,6 +858,12 @@ func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error)
 			key.MessageID = model.MessageID(n)
 		}
 		return key, nil
+	}
+	if value == "dir" {
+		if !store.HasDir() {
+			return model.MessageKey{}, errors.New("dir is the chat of -demo-dir, which is not given")
+		}
+		return model.MessageKey{ChatID: mockstore.DemoDirChat}, nil
 	}
 	if key, ok := store.Landmark(value); ok {
 		return key, nil

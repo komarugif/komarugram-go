@@ -24,9 +24,16 @@ func TestDemoMessage(t *testing.T) {
 			t.Errorf("%q: %+v, %v; want %+v", value, got, err, want)
 		}
 	}
-	for _, value := range []string{"3/x", "3/0", "nothing"} {
+	for _, value := range []string{"3/x", "3/0", "nothing", "dir"} {
 		if _, err := demoMessage(store, value); err == nil {
 			t.Errorf("%q taken", value)
 		}
+	}
+	// The chat of -demo-dir is there once a directory is.
+	if err := store.UseDir("."); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := demoMessage(store, "dir"); err != nil || got.ChatID != mockstore.DemoDirChat {
+		t.Errorf("dir: %+v, %v", got, err)
 	}
 }
