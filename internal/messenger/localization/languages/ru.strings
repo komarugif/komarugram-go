@@ -1694,6 +1694,7 @@
 "player.online_hint" = "Отправлять название и исполнителя на LRC.RED";
 "player.only" = "Найден только {player}. Установите второй плеер, чтобы выбирать.";
 "player.only_no_mpv" = "Найден {player}: другого плеера для этой версии Windows нет.";
+"player.other" = "Другое";
 "player.other_app" = "Другое приложение";
 "player.overlap" = "Наложение при автопереходе";
 "player.own" = "Ваш плейлист";

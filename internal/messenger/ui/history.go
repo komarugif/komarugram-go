@@ -1345,7 +1345,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
 	p.membershipDialog(gtx, l)
-	p.playerDialog(gtx, l)
+	if p.playerChoice.viewer == nil {
+		p.playerDialog(gtx, l)
+	}
 	p.forwardDialog(gtx, l)
 	p.emojiPacks.layout(gtx, p, l)
 	p.stickers.layout(gtx, p, l)

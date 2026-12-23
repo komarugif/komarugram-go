@@ -5,11 +5,14 @@ package ui
 import (
 	"image"
 	"os"
+	"slices"
 	"testing"
 
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
 	"komarugram/pkg/player"
 )
 
@@ -57,4 +60,33 @@ func playerChoiceRender(t *testing.T) {
 	renderFrames(t, image.Pt(700, 500), path, func(gtx layout.Context) {
 		p.playerDialog(gtx, localization.For("ru"))
 	})
+}
+
+// A viewer that asks for a player lies over the page: the choice is over the
+// viewer, and takes Back and clicks before it.
+func TestPlayerChoiceOverViewer(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	messages := h.a.store.(*mockstore.Store).History(mockstore.LandmarkChat).Messages
+	msg := messages[slices.IndexFunc(messages, func(m model.Message) bool { return m.Kind == model.MessageVideo })]
+	h.a.viewer.Open(mockstore.LandmarkChat, msg, []model.Message{msg})
+	h.frames(30)
+	c := &h.a.history.playerChoice
+	for _, dismiss := range []func(){
+		h.escape,
+		func() { clickLabel(t, &h.router, localization.For("ru").T("history.cancel"), 0) },
+	} {
+		c.kinds, c.viewer = []player.Kind{player.MPV, player.VLC}, h.a.viewer
+		c.modal.Open()
+		h.frames(30)
+		dismiss()
+		h.frames(30)
+		if c.modal.Shown() || !h.a.viewer.open {
+			t.Fatalf("the choice is shown: %v, the viewer is open: %v", c.modal.Shown(), h.a.viewer.open)
+		}
+	}
+	h.escape()
+	h.frames(60)
+	if h.a.viewer.open {
+		t.Error("the viewer has no keyboard after the choice")
+	}
 }

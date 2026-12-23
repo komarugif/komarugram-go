@@ -1626,6 +1626,7 @@
 "player.online_hint" = "Send the title and artist to LRC.RED";
 "player.only" = "Only {player} was found. Install the other player to choose.";
 "player.only_no_mpv" = "{player} was found: there is no other player for this version of Windows.";
+"player.other" = "Another";
 "player.other_app" = "Another app";
 "player.overlap" = "Overlap on auto-advance";
 "player.own" = "Your playlist";

@@ -98,6 +98,10 @@ func askedPlayers(installed []player.Kind) []player.Kind {
 // playerChoice asks which of the installed players to open media in, the
 // first time there is more than one to choose from.
 type playerChoice struct {
+	// viewer is the media viewer that asks, nil for the page itself. The
+	// viewer lies over the page's dialogs, so the window draws the choice
+	// after it: layoutPlayerChoice.
+	viewer *mediaViewer
 	modal  modal
 	kinds  []player.Kind
 	msg    model.Message
@@ -135,12 +139,44 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 	case ask:
 		c := &p.playerChoice
 		c.kinds, c.msg, c.start, c.report, c.media = askedPlayers(installed), m, start, report, media
+		c.viewer = nil
 		c.modal.Open()
 		gtx.Execute(op.InvalidateCmd{})
 	case kind == "":
 		report(errors.New(playerText(l, "player.none")))
 	default:
 		media.PlayFrom(m, kind, kind.Resolve(p.customPlayers()[kind]), start, report)
+	}
+}
+
+// playFromViewer is playWith for v, which lies over the page.
+func (p *chatPage) playFromViewer(gtx layout.Context, v *mediaViewer, media *chatmedia.Manager, m model.Message, start time.Duration, l localization.Catalog) {
+	p.playWith(gtx, media, m, start, v.reportPlay, l)
+	if p.playerChoice.modal.Shown() {
+		p.playerChoice.viewer = v
+	}
+}
+
+// playerAskedOver is the page whose choice of a player lies over a viewer,
+// nil when none does: the viewer takes no input meanwhile.
+func (a *App) playerAskedOver() *chatPage {
+	for _, p := range []*chatPage{a.history, a.comments} {
+		if p != nil && p.playerChoice.viewer != nil && p.playerChoice.modal.Shown() {
+			return p
+		}
+	}
+	return nil
+}
+
+// layoutPlayerChoice draws the choice of p over the viewer that asks, which
+// gets the keyboard back after it.
+func (a *App) layoutPlayerChoice(gtx layout.Context, p *chatPage) {
+	c := &p.playerChoice
+	p.playerDialog(gtx, a.catalog())
+	if !c.modal.Shown() {
+		c.viewer.focus = c.viewer.open
+		c.viewer = nil
+		a.window.Invalidate()
 	}
 }
 
@@ -217,7 +253,8 @@ func (p *chatPage) playerDialog(gtx layout.Context, l localization.Catalog) {
 						buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							title := kind.Title()
 							if kind == player.System {
-								title = playerTitle(kind, l)
+								// playerTitle's is too long for a phone.
+								title = l.T("player.other")
 							}
 							return textButton(gtx, c.pick[kind], title)
 						}))

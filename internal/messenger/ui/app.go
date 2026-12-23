@@ -922,7 +922,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.playlists = make(chan model.Chat, 1)
 		a.downloads.openMessage = a.openDownloaded
 		a.viewer.play = func(gtx layout.Context, m model.Message, start time.Duration, l localization.Catalog) {
-			a.history.playFrom(gtx, m, start, a.viewer.reportPlay, l)
+			a.history.playFromViewer(gtx, a.viewer, a.history.media, m, start, l)
 		}
 		a.configureViewer(a.viewer)
 		// A window of the viewer's own draws the chats' avatars plainly:
@@ -2328,13 +2328,20 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.info.Layout(infoGtx, a.catalog(), animate)
 	}
 	pagevideo.Cover(overlayGtx, false)
+	asked, viewerGtx := a.playerAskedOver(), overlayGtx
+	if asked != nil {
+		viewerGtx = viewerGtx.Disabled()
+	}
 	if a.viewer != nil {
 		if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
 			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)
 		}
-		a.viewer.Layout(overlayGtx, a.catalog(), animate)
+		a.viewer.Layout(viewerGtx, a.catalog(), animate)
 	}
-	a.layoutBoxViewer(overlayGtx)
+	a.layoutBoxViewer(viewerGtx)
+	if asked != nil {
+		a.layoutPlayerChoice(overlayGtx, asked)
+	}
 	// An emoji, a sticker or a GIF held, over everything, taking nothing.
 	a.history.layoutHoldPreview(overlayGtx)
 	if a.comments != nil {
@@ -2348,6 +2355,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			a.history.linkDialog(overlayGtx, a.catalog())
 		}
 		a.history.tgLinkDialog(overlayGtx, a.catalog())
+		if a.history.playerChoice.viewer == nil {
+			a.history.playerDialog(overlayGtx, a.catalog())
+		}
 		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
 		a.history.forwardDialog(overlayGtx, a.catalog())
 		a.news.interests.layout(overlayGtx, a)
