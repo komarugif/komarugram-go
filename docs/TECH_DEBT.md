@@ -459,6 +459,27 @@ docs-research; у каждого пункта — статус открытос�
     `hwvk_linux.c`): написано 14 ноября 2026 на Windows, не собрано и
     не запущено. Проверить сборку, затем `TestDecodesAsFFmpeg` на
     машине с Vulkan Video (Intel ADL, NVIDIA).
+  - [ ] То же на Android: отложено 23 декабря 2026 решением мейнтейнера.
+    - Путь — MediaCodec из NDK (`libmediandk`), а не Vulkan Video. Кодеки
+      Android и так работают в процессе системы, поэтому помощник
+      (`-video-decoder`) не нужен, и декодировать можно все GIF, а не
+      только списки. Поток H.264 разбирает сам кодек, так что это не
+      `device` из `pkg/hwvideo`, а свой путь под `Client` и `Video`.
+      Программный кодек (`OMX.google.*`, `c2.android.*`) ускорением не
+      считать.
+    - В Waydroid проверить нельзя (образ LineageOS 20 от 9 августа 2025,
+      Mesa 25.1.6, Intel ADL). MediaCodec там только программный:
+      `media_codecs.xml` ссылается на `media_codecs_ffmpeg.xml`, а
+      `media.sf.omx-plugin` — на `libffmpeg_omx.so`, и обоих файлов в
+      образе нет. Vulkan Video драйвер Intel прячет за
+      `ANV_DEBUG=video-decode` (на Android — свойство
+      `debug.mesa.anv.debug`): с ним появляется очередь декодирования,
+      но расширений `VK_KHR_video_*` всё равно нет — в сборках Mesa для
+      Android их не пропускает `ALLOWED_ANDROID_VERSION`
+      (`vk_extensions.py`), и `vkCreateDevice` с ними тоже откажет.
+      На ноутбуке мейнтейнера и сам Linux декодирует видео на NVIDIA, а
+      не на Intel, а NVIDIA Waydroid не поддерживает. Нужен настоящий
+      телефон.
   - Профили сняты 13 ноября 2026 (NVIDIA, Vulkan, `snapshots`):
     - FFmpeg: кадр окна 20–28 мс при загрузке процесса всего 1,35 ядра.
       FFmpeg отдаёт кадры высотой 384 (`videoHeight`), а не размером
