@@ -21,6 +21,7 @@ import (
 // The types of what is decoded, as Android names them.
 const (
 	H264  = "video/avc"
+	HEVC  = "video/hevc"
 	MPEG4 = "video/mp4v-es"
 	VP9   = "video/x-vnd.on2.vp9"
 	AAC   = "audio/mp4a-latm"

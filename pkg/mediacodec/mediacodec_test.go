@@ -257,3 +257,104 @@ func TestDecodeFrameByFrame(t *testing.T) {
 		t.Errorf("another sticker is given to it: %v", err)
 	}
 }
+
+// A decoder gets HEVC with start codes in place of the lengths, all three of
+// its parameter sets first.
+func TestHEVCBitstream(t *testing.T) {
+	data, err := os.ReadFile("../mp4/testdata/hevc.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := mp4.Demux(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sets, err := readHEVCConfig(file.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := func(stream []byte) (out []byte) {
+		for _, unit := range bytes.Split(stream, startCode)[1:] {
+			out = append(out, unit[0]>>1)
+		}
+		return out
+	}
+	// VPS, SPS and PPS.
+	if len(sets.csd) != 1 || !bytes.HasPrefix(types(sets.csd[0]), []byte{32, 33, 34}) {
+		t.Errorf("the sets are of types %v", types(sets.csd[0]))
+	}
+	for i, s := range file.Samples {
+		out, err := sets.annexB(s.Data, i == 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			if !bytes.HasPrefix(out, sets.csd[0]) {
+				t.Error("the stream starts without its sets")
+			}
+			out = out[len(sets.csd[0]):]
+		}
+		if len(out) != len(s.Data) {
+			t.Errorf("sample %d is of %d bytes, was of %d", i, len(out), len(s.Data))
+		}
+	}
+	for n := range len(file.Config) {
+		if _, err := readHEVCConfig(file.Config[:n]); err == nil {
+			t.Fatalf("a record cut at %d is read", n)
+		}
+	}
+}
+
+func TestHDRIsLeftToPlayers(t *testing.T) {
+	data, err := os.ReadFile("../mp4/testdata/hevc-hlg.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := mp4.Demux(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenMP4(context.Background(), file); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("HDR: %v", err)
+	}
+	if _, err := readHEVCConfig(file.Config); err != nil {
+		t.Errorf("its 10 bits alone are no reason: %v", err)
+	}
+}
+
+func TestLayoutOf10Bits(t *testing.T) {
+	const w, h = 5, 3
+	l := layout{color: colorP010, width: w, height: h, stride: 20, rows: 8, left: 2, top: 2}
+	data := make([]byte, l.stride*(l.rows+l.rows/2))
+	put := func(x, y int, v byte) { data[y*l.stride+2*x], data[y*l.stride+2*x+1] = 0xc0, v }
+	for y := range h {
+		for x := range w {
+			put(l.left+x, l.top+y, byte(16*y+x+1))
+		}
+	}
+	for y := range (h + 1) / 2 {
+		for x := range (w + 1) / 2 {
+			put(l.left+2*x, l.rows+l.top/2+y, byte(100+10*y+x))
+			put(l.left+2*x+1, l.rows+l.top/2+y, byte(200+10*y+x))
+		}
+	}
+	var got image.YCbCr
+	if err := l.copy(&got, data); err != nil {
+		t.Fatal(err)
+	}
+	for y := range h {
+		for x := range w {
+			c, o := got.YCbCrAt(x, y), got.COffset(x, y)
+			if c.Y != byte(16*y+x+1) || got.Cb[o] != byte(100+10*(y/2)+x/2) || got.Cr[o] != byte(200+10*(y/2)+x/2) {
+				t.Fatalf("at %d,%d: %v", x, y, c)
+			}
+		}
+	}
+	for n := range len(data) {
+		l.copy(&got, data[:n]) // Must not panic.
+	}
+	l.stride = 12
+	if l.copy(&got, data) == nil {
+		t.Error("rows shorter than the picture are read")
+	}
+}

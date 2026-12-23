@@ -71,12 +71,17 @@ func OpenMP4(ctx context.Context, file *mp4.File) (*File, error) {
 		if err != nil {
 			return nil, err
 		}
-		t.format.MIME, t.format.Config = H264, [][]byte{sets.sps, sets.pps}
-		if sets.length < len(startCode) {
-			// Each of its units grows.
-			t.format.MaxSample *= 2
+		t.nalUnits(H264, sets)
+	case mp4.HEVC:
+		if file.Transfer == transferPQ || file.Transfer == transferHLG {
+			// Shown as they are, its colors would be grey: a player maps them.
+			return nil, unsupported("HEVC in HDR")
 		}
-		t.bitstream = sets.annexB
+		sets, err := readHEVCConfig(file.Config)
+		if err != nil {
+			return nil, err
+		}
+		t.nalUnits(HEVC, sets)
 	case mp4.MPEG4:
 		t.format.MIME, t.format.Config = MPEG4, [][]byte{file.Config}
 		var buf []byte
@@ -93,6 +98,22 @@ func OpenMP4(ctx context.Context, file *mp4.File) (*File, error) {
 		return nil, mp4.ErrUnsupported
 	}
 	return openFile(ctx, t, colors)
+}
+
+// The transfer functions of HDR, by H.273's codes.
+const (
+	transferPQ  = 16
+	transferHLG = 18
+)
+
+// nalUnits makes the bitstream of samples of NAL units, of the codec mime.
+func (t *track) nalUnits(mime string, sets *nalConfig) {
+	t.format.MIME, t.format.Config = mime, sets.csd
+	if sets.length < len(startCode) {
+		// Each of its units grows.
+		t.format.MaxSample *= 2
+	}
+	t.bitstream = sets.annexB
 }
 
 // OpenWebM is OpenMP4 for the video of index.
@@ -291,24 +312,64 @@ func (f *File) Close(context.Context) {
 	f.video.Close()
 }
 
-// startCode is before each NAL unit of an H.264 bitstream (Annex B).
+// startCode is before each NAL unit of an H.264 or HEVC bitstream (Annex B).
 var startCode = []byte{0, 0, 0, 1}
 
-// avcConfig is an AVCDecoderConfigurationRecord: the parameter sets, each
-// after a start code, and how long the length before each NAL unit is.
-type avcConfig struct {
-	sps, pps []byte
-	length   int
-	buf      []byte
+// nalConfig is an AVCDecoderConfigurationRecord or an HEVC one: the parameter
+// sets, each after a start code, in the parts Android takes them in, and how
+// long the length before each NAL unit is.
+type nalConfig struct {
+	csd    [][]byte
+	length int
+	buf    []byte
 }
 
-var errAVCConfig = errors.New("mediacodec: a broken avcC record")
+var (
+	errAVCConfig  = errors.New("mediacodec: a broken avcC record")
+	errHEVCConfig = errors.New("mediacodec: a broken hvcC record")
+)
 
-func readAVCConfig(record []byte) (*avcConfig, error) {
+// readHEVCConfig reads an HEVCDecoderConfigurationRecord (ISO/IEC 14496-15,
+// 8.3.3.1.2), whose sets are one part; one of pictures other than 4:2:0 in 8
+// or 10 bits is not decoded.
+func readHEVCConfig(record []byte) (*nalConfig, error) {
+	if len(record) < 23 {
+		return nil, errHEVCConfig
+	}
+	chroma, luma, depth := record[16]&3, record[17]&7+8, record[18]&7+8
+	if chroma != 1 || luma > 10 || depth != luma {
+		return nil, unsupported("HEVC of chroma format %d and %d bits", chroma, luma)
+	}
+	c := &nalConfig{length: int(record[21]&3) + 1}
+	var sets []byte
+	rest := record[23:]
+	for range record[22] {
+		if len(rest) < 3 {
+			return nil, errHEVCConfig
+		}
+		n := binary.BigEndian.Uint16(rest[1:])
+		rest = rest[3:]
+		for range n {
+			if len(rest) < 2 {
+				return nil, errHEVCConfig
+			}
+			size := int(binary.BigEndian.Uint16(rest))
+			if rest = rest[2:]; size > len(rest) {
+				return nil, errHEVCConfig
+			}
+			sets = append(append(sets, startCode...), rest[:size]...)
+			rest = rest[size:]
+		}
+	}
+	c.csd = [][]byte{sets}
+	return c, nil
+}
+
+func readAVCConfig(record []byte) (*nalConfig, error) {
 	if len(record) < 7 {
 		return nil, errAVCConfig
 	}
-	c := &avcConfig{length: int(record[4]&3) + 1}
+	c := &nalConfig{length: int(record[4]&3) + 1}
 	rest := record[5:]
 	sets := func(mask byte) ([]byte, error) {
 		if len(rest) == 0 {
@@ -330,21 +391,24 @@ func readAVCConfig(record []byte) (*avcConfig, error) {
 		}
 		return out, nil
 	}
-	var err error
-	if c.sps, err = sets(0x1f); err != nil {
+	sps, err := sets(0x1f)
+	if err != nil {
 		return nil, err
 	}
-	c.pps, err = sets(0xff)
+	pps, err := sets(0xff)
+	c.csd = [][]byte{sps, pps}
 	return c, err
 }
 
 // annexB is sample, NAL units with their lengths before them, with start
 // codes in their place, after the parameter sets at a start: a decoder
 // flushed before it put a picture out has forgotten those it was made with.
-func (c *avcConfig) annexB(sample []byte, start bool) ([]byte, error) {
+func (c *nalConfig) annexB(sample []byte, start bool) ([]byte, error) {
 	c.buf = c.buf[:0]
 	if start {
-		c.buf = append(append(c.buf, c.sps...), c.pps...)
+		for _, part := range c.csd {
+			c.buf = append(c.buf, part...)
+		}
 	}
 	for len(sample) > 0 {
 		if len(sample) < c.length {

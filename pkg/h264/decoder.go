@@ -128,7 +128,7 @@ func (r *Runtime) NewDecoder(ctx context.Context, config []byte) (*Decoder, erro
 // NewDecoderOf starts a decoder of codec for samples described by config
 // (see mp4.File.Config). A module built without MPEG-4 Part 2, as those
 // before 2026-10, gives mp4.ErrUnsupported for it, as a file of a codec
-// read nowhere here does; VP9, which is for pkg/vp9, gives it too.
+// read nowhere here does; VP9, which is for pkg/vp9, and HEVC give it too.
 func (r *Runtime) NewDecoderOf(ctx context.Context, codec mp4.Codec, config []byte) (*Decoder, error) {
 	if codec != mp4.H264 && codec != mp4.MPEG4 {
 		return nil, mp4.ErrUnsupported

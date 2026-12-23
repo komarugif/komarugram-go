@@ -129,6 +129,10 @@ func openMP4Video(ctx context.Context, file *mp4.File) (*roundVideo, error) {
 			return rt.OpenMP4(ctx, file)
 		})
 	}
+	if file.Codec == mp4.HEVC {
+		// No sandbox plays it: nothing is fetched for it.
+		return nil, fmt.Errorf("%w: %w", errFormat, mp4.ErrUnsupported)
+	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)

@@ -19,6 +19,8 @@ const (
 	colorNV12      = 0x15
 	colorNV12Qcom  = 0x7fa30c00
 	colorNV12Qcom2 = 0x7fa30c04
+	// colorP010 is as colorNV12 with 10 bits a sample, in the top of 16.
+	colorP010 = 0x36
 )
 
 // MaxSide bounds the pictures decoded.
@@ -36,7 +38,7 @@ type layout struct {
 
 // VideoFormat is a video to decode.
 type VideoFormat struct {
-	// MIME is H264, MPEG4 or VP9.
+	// MIME is H264, HEVC, MPEG4 or VP9.
 	MIME          string
 	Width, Height int
 	// Config are the codec's headers, each as the bitstream has it.
@@ -164,6 +166,9 @@ func (l layout) copy(dst *image.YCbCr, data []byte) error {
 		l.stride < l.left+l.width || l.stride > 4*MaxSide || l.rows < l.top+l.height || l.rows > 4*MaxSide {
 		return fmt.Errorf("mediacodec: a picture laid out as %+v", l)
 	}
+	if l.color == colorP010 {
+		return l.copyP010(dst, data)
+	}
 	cw, ch := (l.width+1)/2, (l.height+1)/2
 	// The chroma starts after the rows of luma. An odd place of the picture
 	// would lie between two samples of it: decoders cut at even ones.
@@ -199,6 +204,36 @@ func (l layout) copy(dst *image.YCbCr, data []byte) error {
 		}
 		copy(b, data[cb+at:])
 		copy(r, data[cr+at:])
+	}
+	return nil
+}
+
+// copyP010 is copy for pictures of 10 bits, of which it keeps the top 8: what
+// shows them has no more. The stride is in bytes, as every row's is.
+func (l layout) copyP010(dst *image.YCbCr, data []byte) error {
+	cw, ch := (l.width+1)/2, (l.height+1)/2
+	left, top := l.left/2, l.top/2
+	chroma := l.stride * l.rows
+	end := max(l.stride*(l.top+l.height-1)+2*(l.left+l.width), chroma+l.stride*(top+ch-1)+4*(left+cw))
+	if max(2*(l.left+l.width), 4*(left+cw)) > l.stride || end > len(data) {
+		return fmt.Errorf("mediacodec: a picture laid out as %+v in %d bytes", l, len(data))
+	}
+	planes.Size(dst, l.width, l.height)
+	// In little endian the top byte is the second.
+	for y := range l.height {
+		row, from := dst.Y[y*l.width:(y+1)*l.width], data[(l.top+y)*l.stride+2*l.left:]
+		from = from[:2*len(row)]
+		for x := range row {
+			row[x] = from[2*x+1]
+		}
+	}
+	for y := range ch {
+		b, r := dst.Cb[y*cw:(y+1)*cw], dst.Cr[y*cw:(y+1)*cw]
+		from := data[chroma+(top+y)*l.stride+4*left:]
+		from = from[:4*cw]
+		for x := range b {
+			b[x], r[x] = from[4*x+1], from[4*x+3]
+		}
 	}
 	return nil
 }

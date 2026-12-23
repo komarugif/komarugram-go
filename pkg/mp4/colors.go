@@ -7,7 +7,7 @@ import "encoding/binary"
 // matrixUnknown is H.273's code for a matrix not told.
 const matrixUnknown = 2
 
-// readColr reads a colr box of a sample entry: the matrix of its pictures and, in an
+// readColr reads a colr box of a sample entry: the transfer function and the matrix of its pictures and, in an
 // nclx one, whether they use the full range.
 func (t *track) readColr(body []byte) {
 	if len(body) < 10 {
@@ -15,24 +15,27 @@ func (t *track) readColr(body []byte) {
 	}
 	switch string(body[:4]) {
 	case "nclx":
+		t.colrTransfer = int(binary.BigEndian.Uint16(body[6:]))
 		t.colrMatrix = int(binary.BigEndian.Uint16(body[8:]))
 		t.colrRange = len(body) >= 11
 		t.colrFull = t.colrRange && body[10]&0x80 != 0
 	case "nclc":
+		t.colrTransfer = int(binary.BigEndian.Uint16(body[6:]))
 		t.colrMatrix = int(binary.BigEndian.Uint16(body[8:]))
 	}
 }
 
 // colors gives file how its pictures are to be read: as H.264's own parameter set says
 // (ITU-T H.264, E.1.1), which a decoder goes by, or where that says nothing, as the
-// container does.
+// container does. HEVC's is not read: phones, which record it, write the container's.
 func (t *track) colors(file *File) {
 	file.Matrix = matrixUnknown
 	if t.colrMatrix != 0 {
 		file.Matrix = t.colrMatrix
 	}
+	file.Transfer = t.colrTransfer
 	file.FullRange = t.colrRange && t.colrFull
-	if t.codec == "mp4v" {
+	if t.codec == "mp4v" || t.hevc() {
 		return
 	}
 	matrix, full, told := avcColors(t.config)

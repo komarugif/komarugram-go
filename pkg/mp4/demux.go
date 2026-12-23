@@ -43,8 +43,8 @@ const MaxAudioSamples = 1 << 22
 var ErrNotMP4 = errors.New("mp4: not an MP4 file")
 
 // ErrUnsupported is returned for an MP4 file without a video track of a
-// codec read here: H.264, MPEG-4 Part 2 or VP9.
-var ErrUnsupported = errors.New("mp4: no H.264, MPEG-4 or VP9 video track")
+// codec read here: H.264, HEVC, MPEG-4 Part 2 or VP9.
+var ErrUnsupported = errors.New("mp4: no H.264, HEVC, MPEG-4 or VP9 video track")
 
 // Codec is the codec of a video track.
 type Codec int
@@ -62,6 +62,10 @@ const (
 	// some browsers are. Its samples tell all its decoder needs (pkg/vp9):
 	// it has no configuration.
 	VP9
+	// HEVC is H.265 (hvc1, hev1), as phones record it, configured by its
+	// hvcC record, its samples laid out as H.264's. No sandbox decodes it,
+	// only a decoder of the system (pkg/mediacodec).
+	HEVC
 )
 
 // Sample is one coded picture in decoding order, as length-prefixed NAL units.
@@ -77,7 +81,8 @@ type File struct {
 	Codec Codec
 	// Config is, for H.264, the AVCDecoderConfigurationRecord (avcC): the
 	// parameter sets and the length of the NAL unit prefixes of the
-	// samples; for the others, see MPEG4 and VP9.
+	// samples; for HEVC, the HEVCDecoderConfigurationRecord (hvcC), which
+	// is the same of it; for the others, see MPEG4 and VP9.
 	Config []byte
 	// Samples are in decoding order, which is also the order to feed them;
 	// a file read where it lies (DemuxAt) has none, its samples read with
@@ -95,9 +100,11 @@ type File struct {
 	order []int32
 	// Duration is how long one loop lasts.
 	Duration time.Duration
-	// Matrix is H.273's code of the matrix of the pictures, 2 for one not told, and
-	// FullRange tells levels in the full range.
+	// Matrix is H.273's code of the matrix of the pictures, 2 for one not told,
+	// Transfer, of their transfer function as the container tells it, 0 where it
+	// does not, and FullRange tells levels in the full range.
 	Matrix    int
+	Transfer  int
 	FullRange bool
 }
 
@@ -182,16 +189,21 @@ type track struct {
 	// MaxVideoSamples pictures.
 	long bool
 
-	// colrMatrix and colrFull are what a colr box tells, colrRange that it tells the
-	// range too.
+	// colrMatrix, colrTransfer and colrFull are what a colr box tells, colrRange that
+	// it tells the range too.
 	colrMatrix          int
+	colrTransfer        int
 	colrFull, colrRange bool
 }
 
 // playable tells whether t is a video track of a codec read here.
 func (t *track) playable() bool {
-	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.codec == "mp4v" && t.mpeg4 || t.vp9)
+	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.hevc() && t.config != nil || t.codec == "mp4v" && t.mpeg4 || t.vp9)
 }
+
+// hevc tells whether t is of HEVC: hvc1 has its parameter sets in the record,
+// hev1 may have them in the samples.
+func (t *track) hevc() bool { return t.codec == "hvc1" || t.codec == "hev1" }
 
 // chunkRun is an stsc entry: from chunk first on, chunks hold samples each.
 type chunkRun struct{ first, samples uint32 }
@@ -431,7 +443,7 @@ func parseTable(kind string, body []byte, t *track) error {
 			if kind == "Opus" {
 				return parseOpus(body, t)
 			}
-			if kind != "avc1" && kind != "avc3" && kind != "mp4v" && kind != "vp09" {
+			if kind != "avc1" && kind != "avc3" && kind != "mp4v" && kind != "vp09" && !t.hevc() {
 				return nil
 			}
 			// A VisualSampleEntry: 8 bytes of SampleEntry, 16 reserved, the
@@ -468,6 +480,12 @@ func parseTable(kind string, body []byte, t *track) error {
 					}
 					// Profile 0 is what pkg/vp9 decodes.
 					t.vp9 = rest[0] == 0
+				}
+				if kind == "hvcC" && t.config == nil && t.hevc() {
+					if len(body) < 23 {
+						return fmt.Errorf("mp4: bad hvcC")
+					}
+					t.config = body
 				}
 				if kind == "avcC" && t.config == nil && (t.codec == "avc1" || t.codec == "avc3") {
 					if len(body) < 7 || body[0] != 1 {
@@ -632,6 +650,8 @@ func (t *track) timing(file *File) error {
 		file.Codec = MPEG4
 	case "vp09":
 		file.Codec = VP9
+	case "hvc1", "hev1":
+		file.Codec = HEVC
 	}
 	t.colors(file)
 	if !file.Keyframe(0) {

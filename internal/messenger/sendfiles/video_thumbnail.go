@@ -71,6 +71,9 @@ func decodedThumbnail(ctx context.Context, path string, side int) (*image.RGBA, 
 			return toRGBA(orient(v.Picture(size), exifTurn(c.Turn))), nil
 		}
 	}
+	if file.Codec == mp4.HEVC {
+		return nil, mp4.ErrUnsupported
+	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {
 		return nil, err
