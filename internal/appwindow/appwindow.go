@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gio-mw/defaults"
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -602,6 +603,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 	defer w.Motion.Close()
 	w.Appearance = appearance.Start(func(appearance.Scheme) { w.Invalidate() })
 	defer w.Appearance.Close()
+	defer defaults.SubscribeFonts(w.Invalidate)()
 	content := build(w)
 	if closer, ok := content.(interface{ Close() }); ok {
 		defer closer.Close()

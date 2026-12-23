@@ -1174,7 +1174,9 @@ size-stability fixes remain in place.
   it for any new external program. `fontSettings` (`settings_fonts.go`) is
   the same for font files, a row per role in one card of the appearance
   settings: a file is kept once `internal/messenger/fonts` loaded it, and
-  the windows' themes are made anew (`defaults.FontsVersion`).
+  the windows' themes are made anew (`defaults.FontsVersion`). In a browser
+  the file is copied beside the settings, and fonts of scripts come by
+  themselves (`docs/BUILD_WEB.md`, "Fonts").
   `emojiSettings` (`settings_emoji.go`) is the card of the emoji packs, the
   emoji sets of Telegram Desktop of the catalog built in (those of
   Telegram's cloud are left out where there is no account to download them

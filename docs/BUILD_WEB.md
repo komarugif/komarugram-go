@@ -423,6 +423,52 @@ The worker ends with the installation, or when it is cancelled or silent
 for 30 s. A browser that cannot do this (no `OffscreenCanvas` or
 `CompressionStream`) leaves it to Go, which holds the page for seconds.
 
+### Fonts
+
+A page sees no font of the system. The client carries the Go fonts: Latin,
+Greek and Cyrillic, less some letters, as Vietnamese's.
+
+**Fonts of other scripts** are downloaded when a text first needs one
+(`internal/messenger/scriptfonts`): 71 Noto fonts, 31 MB together, most of them
+under 200 KB, the four of Chinese, Japanese and Korean 4.5 to 8.3 MB.
+
+- **What is asked for.** The shaper shows every text to the pictures of emoji
+  before it looks for fonts (`text.EmojiImages`), and there the loader sees its
+  characters. One that neither the client's fonts, nor the user's, nor those
+  here have asks for the first font of the catalog with it. `index.json` tells
+  what each has, so a character of no font asks for nothing, nor does an emoji.
+- **Chinese, Japanese and Korean** write many characters alike in Unicode and
+  differently on paper. The first of these languages in
+  `navigator.languages` chooses the font; the client's own language is only
+  Russian or English. Without one, kana in the text choose the Japanese font
+  and hangul the Korean, otherwise it is the Simplified Chinese. A font that is
+  here and has the character is used before another is downloaded, unless the
+  user's languages prefer that one.
+- **Where they are kept.** `~/.cache/komarugram-go/fonts`, checked against
+  their size and SHA-256 before they are written. `used.json` beside them names
+  the fonts of the last days: those needed within seven are read before the
+  first frame, so that the history opens with the heights it had. The others
+  wait for a text.
+- **New fonts and the layout.** The themes are made anew with them, and all
+  text on the screen is laid out once more, so they come in sets: at most one in
+  two seconds. The set is a part of `fonts.Revision`, which the heights of
+  messages are kept under.
+- **No network.** A failed download is tried again after 15 s, then twice as
+  long each time, up to half an hour, and once the browser is online. A
+  file that is not the one of the catalog, or a server without the
+  [relay](#the-relay), is not asked again before the next start.
+- **Not there:** bold and italic, drawn regular; the shapes of Hong Kong, for
+  which the Traditional Chinese font stands in.
+
+`go run ./cmd/script-fonts` makes the catalog, from the commits of Noto's
+repositories it names.
+
+**Fonts of the user's own**, chosen in the settings, are copied to
+`~/.config/komarugram-go/fonts/<hash>/<name>`: the page's file chooser gives a
+copy in memory only. The copy goes when another font is chosen or the choice is
+reset. No other setting keeps the path of a chosen file here: wallpapers and
+themes are read at once, and programs are not offered.
+
 ### Playback after enabling the relay
 
 In the maintainer's browser retest, emoji appeared and video displayed
@@ -614,8 +660,10 @@ strings. It checks redirects against the same list and forwards no cookies.
 - The emoji list and WebP sheets come from the URLs in the built-in
   emoji catalog, each limited to its listed size. Packs with a Telegram
   archive still fetch that archive through the signed-in account.
+- The [fonts](#fonts) of scripts come from the pinned URLs in the catalog
+  of `scriptfonts`, each limited to its size.
 
-The client checks the SHA-256 of modules and emoji files as on desktop.
+The client checks the SHA-256 of modules, emoji files and fonts.
 The sites see the server's IP address. Static hosting without a relay
 and `-no-relay` leave these downloads unavailable. Deploy the server and
 page together when updating the pinned files.

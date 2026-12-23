@@ -11,6 +11,7 @@ import (
 
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/peerbadges"
+	"komarugram/internal/messenger/scriptfonts"
 	"komarugram/internal/messenger/wasmmodule"
 )
 
@@ -42,6 +43,9 @@ func TestRelayAllowsOnlyItsAddresses(t *testing.T) {
 				urls = append(urls, f.URL)
 			}
 		}
+	}
+	for _, f := range scriptfonts.Catalog() {
+		urls = append(urls, f.URL)
 	}
 	for _, address := range urls {
 		r.client.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {

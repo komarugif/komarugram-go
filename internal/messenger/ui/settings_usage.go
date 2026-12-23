@@ -990,10 +990,10 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 		return
 	}
 	heading(l.T("usage.shared") + " · " + usageSize(l, total))
-	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
+	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareFonts, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
 	slices.SortStableFunc(order, func(a, b model.StorageShareKind) int { return cmp.Compare(kinds[b], kinds[a]) })
 	keys := map[model.StorageShareKind]string{
-		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji",
+		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji", model.ShareFonts: "usage.share_fonts",
 		model.ShareLanguages: "usage.share_languages", model.ShareWallpapers: "usage.share_wallpapers", model.ShareCrashes: "usage.share_crashes",
 		model.ShareSettings: "usage.share_settings", model.ShareOther: "usage.share_other",
 	}

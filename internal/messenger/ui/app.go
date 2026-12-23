@@ -38,6 +38,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/favicons"
+	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/formula"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
@@ -526,9 +527,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 	}
 	a.settings.fontsView.files = func() preferences.Fonts { return a.preferences.Global().Fonts }
+	if inPage {
+		a.settings.fontsView.copies = services.Preferences.DataDir("fonts")
+	}
 	a.settings.fontsView.setFiles = func(f preferences.Fonts) {
 		if err := services.Preferences.SetFonts(f); err != nil {
 			log.Printf("save settings: %v", err)
+		} else if copies := a.settings.fontsView.copies; copies != "" {
+			fonts.Prune(copies, f)
 		}
 	}
 	a.emojiPacks = emojipacks.Open(emojiPackDir(services.Preferences))

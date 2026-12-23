@@ -154,6 +154,8 @@ func share(rel string, accounts map[string]string, legacy func(dir string) bool)
 		return shareKey{kind: model.ShareDecoders}
 	case "emoji":
 		return shareKey{kind: model.ShareEmoji}
+	case "fonts":
+		return shareKey{kind: model.ShareFonts}
 	case "language":
 		return shareKey{kind: model.ShareLanguages}
 	case "wallpapers":

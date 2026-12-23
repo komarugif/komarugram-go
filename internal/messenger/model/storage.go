@@ -36,6 +36,9 @@ const (
 	// ShareSettings is the settings, the registry of accounts, the proxies
 	// and the keys.
 	ShareSettings
+	// ShareFonts is, in a browser, the font files the user chose and those
+	// fetched for scripts.
+	ShareFonts
 )
 
 // StorageShare is a part of the data the application keeps beside the

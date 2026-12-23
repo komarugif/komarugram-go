@@ -13,6 +13,7 @@ import (
 
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/peerbadges"
+	"komarugram/internal/messenger/scriptfonts"
 	"komarugram/internal/messenger/wasmmodule"
 )
 
@@ -43,6 +44,9 @@ func newRelay() (*relay, error) {
 				files[file.URL] = file.Size
 			}
 		}
+	}
+	for _, f := range scriptfonts.Catalog() {
+		files[f.URL] = f.Size
 	}
 	client := &http.Client{
 		Timeout: 2 * time.Minute,

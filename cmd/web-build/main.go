@@ -41,7 +41,7 @@ func main() {
 	serve := flag.String("serve", "", "serve the output at this address once built, for example 127.0.0.1:8080")
 	noBuild := flag.Bool("no-build", false, "serve the output as it is, without building it again")
 	names := flag.Bool("names", false, "keep the names of the functions in the WebAssembly, for profiles and stacks in the browser's developer tools (some 2% larger)")
-	noRelay := flag.Bool("no-relay", false, "disable the relay for badges, external WASM modules and emoji files")
+	noRelay := flag.Bool("no-relay", false, "disable the relay for badges, external WASM modules, emoji files and fonts")
 	flag.Parse()
 	if !*noBuild {
 		if err := build(*out, *names); err != nil {

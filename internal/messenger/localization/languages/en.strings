@@ -964,6 +964,7 @@
 "folders.types_required" = "Choose at least one chat or chat type.";
 "folders.unknown" = "Chat {id}";
 "fonts.body" = "Font files of your own (TTF, OTF and their collections) are used before the system's. A file stays where it is: once it is gone, the system's font is back. One file is one style: without a bold file of its own, bold text is drawn regular.";
+"fonts.body_page" = "Font files of your own (TTF, OTF and their collections) are used before the built-in ones. The browser keeps a copy of the file. One file is one style: without a bold file of its own, bold text is drawn regular. Fonts of the scripts the built-in ones lack are downloaded when a text needs them.";
 "fonts.choose" = "Choose a File";
 "fonts.emoji" = "Emoji Font";
 "fonts.emoji_hint" = "Emoji in text, reactions and the picker.";
@@ -978,6 +979,7 @@
 "fonts.rejected" = "The file was turned down";
 "fonts.reset" = "Reset";
 "fonts.system" = "The system's";
+"fonts.system_page" = "Built-in";
 "fonts.text" = "Text Font";
 "fonts.text_hint" = "All the text of the interface and of messages.";
 "fonts.title" = "Fonts";
@@ -2917,6 +2919,7 @@
 "usage.share_miniapps" = "Mini App browsers";
 "usage.share_decoders" = "Decoders";
 "usage.share_emoji" = "Emoji packs";
+"usage.share_fonts" = "Fonts";
 "usage.share_languages" = "Languages";
 "usage.share_wallpapers" = "Wallpapers";
 "usage.share_crashes" = "Crash reports";

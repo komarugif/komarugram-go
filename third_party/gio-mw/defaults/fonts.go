@@ -4,6 +4,7 @@ package defaults
 
 import (
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"gioui.org/font"
@@ -44,8 +45,41 @@ func SetFonts(f Fonts) {
 			next.version = old.version + 1
 		}
 		if fonts.CompareAndSwap(old, next) {
-			return
+			break
 		}
+	}
+	for _, notify := range subscribed() {
+		notify()
+	}
+}
+
+var (
+	subscribersMu sync.Mutex
+	subscribers   = map[*func()]struct{}{}
+)
+
+func subscribed() []func() {
+	subscribersMu.Lock()
+	defer subscribersMu.Unlock()
+	out := make([]func(), 0, len(subscribers))
+	for fn := range subscribers {
+		out = append(out, *fn)
+	}
+	return out
+}
+
+// SubscribeFonts has notify called after every SetFonts, on its goroutine,
+// until the function returned is called: a window draws itself anew then,
+// though nothing else happened to it.
+func SubscribeFonts(notify func()) (unsubscribe func()) {
+	key := &notify
+	subscribersMu.Lock()
+	defer subscribersMu.Unlock()
+	subscribers[key] = struct{}{}
+	return func() {
+		subscribersMu.Lock()
+		defer subscribersMu.Unlock()
+		delete(subscribers, key)
 	}
 }
 

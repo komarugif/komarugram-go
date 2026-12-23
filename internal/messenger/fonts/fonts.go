@@ -128,7 +128,19 @@ var (
 type appliedKey struct {
 	files   Files
 	sprites string
+	// scripts are the fonts fetched for the scripts the others lack.
+	scripts string
 }
+
+// applyMu has one Apply at a time, and guards last, what it was called
+// with: fonts of more scripts are applied with the same.
+var (
+	applyMu sync.Mutex
+	last    struct {
+		files Files
+		packs *emojipacks.Store
+	}
+)
 
 // SetEnv names the variable that names the directory of an emoji pack to
 // draw emoji with, over the settings: a pack of a catalog, or one
@@ -248,7 +260,18 @@ func checkEmoji(f Font) error {
 // takes the place of the emoji font's file, or sprites, which draw the
 // emoji they have before any font. SetEnv names a pack's directory over
 // the settings.
+//
+// In a browser, which shows no font of the system, the themes also have the
+// fonts of the scripts met in the text so far (scripts).
 func Apply(files Files, packs *emojipacks.Store) error {
+	applyMu.Lock()
+	defer applyMu.Unlock()
+	last.files, last.packs = files, packs
+	return apply(files, packs)
+}
+
+// apply is Apply with applyMu held.
+func apply(files Files, packs *emojipacks.Store) error {
 	files = WithEnv(files)
 	var (
 		out     defaults.Fonts
@@ -274,7 +297,7 @@ func Apply(files Files, packs *emojipacks.Store) error {
 			sprites = nil
 		}
 	}
-	key := appliedKey{files: files}
+	key := appliedKey{files: files, scripts: scriptsKey()}
 	if sprites != nil {
 		key.sprites = dir + "\x00" + pack.Revision()
 	}
@@ -313,6 +336,15 @@ func Apply(files Files, packs *emojipacks.Store) error {
 			out.Preformatted = append(out.Preformatted, f.Families...)
 		case Emoji:
 			out.Emoji = f.Family
+		}
+	}
+	if scripts != nil {
+		scripts.Configure(coverage(out.Collection), languages())
+		out.EmojiImages = scripts.Watch(out.EmojiImages)
+		// After the user's: they draw what those lack.
+		out.Collection = append(out.Collection, scripts.Faces()...)
+		if key.scripts != "" {
+			fmt.Fprintf(sum, "scripts\x00%s\x00", key.scripts)
 		}
 	}
 	rev := uint32(1)
