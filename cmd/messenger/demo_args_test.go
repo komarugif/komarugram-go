@@ -16,6 +16,9 @@ func TestDemoArgsTakeOnlyTheDemosFlags(t *testing.T) {
 		{line: "", ok: true},
 		{line: "-demo", demo: true, ok: true},
 		{line: " -demo  -demo-open sticker ", demo: true, open: "sticker", ok: true},
+		{line: "-demo -profile-capture cpu,trace", demo: true, ok: true},
+		{line: "-demo -profile-dir /sdcard"},
+		{line: "-profile-capture cpu"},
 		{line: "-demo -tdata /sdcard/tdata.zip"},
 		{line: "-proxy=socks5://host:1"},
 		{line: "--tdata x"},
@@ -25,6 +28,8 @@ func TestDemoArgsTakeOnlyTheDemosFlags(t *testing.T) {
 		flags.SetOutput(io.Discard)
 		demo := flags.Bool("demo", false, "")
 		open := flags.String("demo-open", "", "")
+		flags.String("profile-capture", "", "")
+		flags.String("profile-dir", "", "")
 		tdata := flags.String("tdata", "", "")
 		proxy := flags.String("proxy", "", "")
 		err := parseDemoArgs(flags, c.line)

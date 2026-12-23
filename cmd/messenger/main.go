@@ -85,7 +85,7 @@ func main() {
 	check := flag.Bool("check", false, "import/load accounts without windows, print counts and exit")
 	proxyLink := flag.String("proxy", os.Getenv("KOMARUGRAM_PROXY"), "connect through this proxy, over the ones kept in the settings: tg://proxy?server=…&port=…&secret=… for MTProto, socks5://user:pass@host:port or socks5://host:port for SOCKS5, wss://web.telegram.org for Telegram over WebSocket (default: $KOMARUGRAM_PROXY)")
 	profile := flag.Bool("profile", false, "open performance profiler in a separate window")
-	profileDir := flag.String("profile-dir", "profiles", "directory for explicitly exported profiler artifacts")
+	profileDir := flag.String("profile-dir", profilesDir, "directory for explicitly exported profiler artifacts")
 	profileExport := flag.Duration("profile-export", 0, "automatically export JSON at this interval (e.g. 2s); enables collection without profiler UI")
 	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine")
 	scrollLog := flag.String("scroll-log", "", "write every scroll event of the lists to this file, for measuring what the wheel and the touchpad send")

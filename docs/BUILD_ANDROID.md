@@ -83,6 +83,14 @@ adb push my-files /data/local/tmp/demo
 adb shell setprop debug.komarugram.args "'-demo -demo-quiet -demo-dir /data/local/tmp/demo -demo-open dir'"
 ```
 
+With `-profile-capture cpu,trace` too, the client records its profiles
+([PROFILING.md](PROFILING.md)) as it starts, 15 s of the first and then 5 s of the
+second, for `adb` to fetch:
+
+```sh
+adb pull /sdcard/Android/data/io.github.komarugif.komarugram/files/profiles
+```
+
 ## The system's bars
 
 The status bar and the navigation bar have the color at the edges of the
