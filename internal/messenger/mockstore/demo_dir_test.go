@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -150,5 +151,41 @@ func TestDemoDirRefused(t *testing.T) {
 		if name == "empty" && !errors.Is(err, errDirEmpty) {
 			t.Errorf("empty: %v", err)
 		}
+	}
+}
+
+// A sticker of the directory opens the set of those beside it, which reads its
+// own files, and which the picker shows while it is added.
+func TestDemoDirStickerSet(t *testing.T) {
+	s := New(time.Now(), 0)
+	files := map[string][]byte{"rigby/1.tgs": []byte("one"), "rigby/2.tgs": []byte("two"), "other/3.tgs": []byte("three")}
+	if err := s.UseDir(demoDirOf(t, files)); err != nil {
+		t.Fatal(err)
+	}
+	var ref model.StickerSetRef
+	for _, m := range s.History(DemoDirChat).Messages {
+		if m.Media.FileName == "2.tgs" {
+			ref = *m.Media.StickerSet
+		}
+	}
+	set, err := s.StickerSet(t.Context(), ref)
+	if err != nil || set.Title != "rigby" || len(set.Items) != 2 || !set.Installed {
+		t.Fatalf("%+v, %v", set, err)
+	}
+	if data, err := s.Media(t.Context(), set.Items[1].Media); err != nil || string(data) != "two" {
+		t.Errorf("the second sticker is %q, %v", data, err)
+	}
+	added := func() bool {
+		page, err := s.Picker(t.Context(), model.PickerRequest{Tab: model.PickerStickers})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(page.Packs, func(p model.PickerPack) bool { return p.Ref == ref })
+	}
+	if !added() {
+		t.Error("the set is not in the picker")
+	}
+	if err := s.SetStickerSetInstalled(t.Context(), ref, false); err != nil || added() {
+		t.Errorf("removed: %v, in the picker %v", err, added())
 	}
 }

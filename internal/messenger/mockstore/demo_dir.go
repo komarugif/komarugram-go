@@ -110,9 +110,11 @@ func (s *Store) UseDir(dir string) error {
 				if of == "." {
 					title = filepath.Base(root)
 				}
-				// Apart from the IDs of the demo's own packs.
-				d.packs = append(d.packs, model.PickerPack{ID: int64(1000 + i), Title: title})
+				id := int64(dirPacks + i)
+				d.packs = append(d.packs, model.PickerPack{ID: id, Title: title, Ref: *demoSetRef(id)})
 			}
+			// A click on the sticker shows the rest of its directory.
+			m.Media.StickerSet = demoSetRef(d.packs[i].ID)
 			d.packs[i].Items = append(d.packs[i].Items, model.PickerItem{ID: m.Media.ID, Emoji: "🙂", Media: model.Message{Kind: m.Kind, Media: m.Media}})
 		}
 		return nil
@@ -231,6 +233,9 @@ func (d *demoDir) open(id string) (*os.File, error) {
 	}
 	return f, err
 }
+
+// has tells whether media id is a file of the directory.
+func (d *demoDir) has(id string) bool { return d != nil && d.paths[id] != "" }
 
 // fit gives the messages that show the demo's video the size and the length
 // of the one in its place.

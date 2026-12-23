@@ -111,6 +111,8 @@ type Store struct {
 	gifs       []model.PickerItem
 	gifsKept   bool
 	recentGone map[string]bool
+	// packsChanged are the sticker sets added or removed since the start.
+	packsChanged map[int64]bool
 	// gifsMade counts the GIFs made of videos, which name them; gifsOf
 	// are those made, by the media ID of their video (gif_maker.go).
 	gifsMade int

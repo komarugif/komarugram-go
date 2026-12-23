@@ -87,9 +87,6 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 	if err := ctx.Err(); err != nil {
 		return model.PickerPage{}, err
 	}
-	sticker := func(id, emoji string) model.PickerItem {
-		return model.PickerItem{ID: id, Emoji: emoji, Media: model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: id, MIMEType: "application/x-tgsticker", Width: 512, Height: 512}}}
-	}
 	page := model.PickerPage{}
 	if r.Tab == model.PickerGIF {
 		if r.Query != "" {
@@ -112,21 +109,14 @@ func (s *Store) Picker(ctx context.Context, r model.PickerRequest) (model.Picker
 	if r.Tab == model.PickerEmoji {
 		return page, nil
 	}
-	if s.dir != nil {
-		page.Packs = append(page.Packs, s.dir.packs...)
-	}
-	own := len(page.Packs)
-	for n := 1; n <= 12; n++ {
-		p := model.PickerPack{ID: int64(n), Title: fmt.Sprintf("Demo %d", n)}
-		for i := 0; i < 20; i++ {
-			item := sticker("demo/tgs", "🙂")
-			item.ID = fmt.Sprintf("demo/sticker/%d/%d", n, i)
-			p.Items = append(p.Items, item)
-		}
-		page.Packs = append(page.Packs, p)
-	}
+	packs := s.packs()
 	s.mu.Lock()
-	for _, item := range page.Packs[own].Items[:5] {
+	for _, p := range packs {
+		if s.packAdded(p.ID) {
+			page.Packs = append(page.Packs, p)
+		}
+	}
+	for _, item := range demoPack(1).Items[:5] {
 		if !s.recentGone[item.ID] {
 			page.Recent = append(page.Recent, item)
 		}

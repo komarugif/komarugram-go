@@ -103,8 +103,8 @@ func (s *Store) History(chat int64) model.History {
 	add(demoPhotoCaption, model.MessagePhoto, &model.MessageMedia{ID: "demo/photo", MIMEType: "image/png", Width: 640, Height: 360}, demoEntities(demoPhotoCaption, [][2]string{{"bold", "Изображение"}, {"italic", "кеша"}, {"spoiler", "сюрприз"}, {"emoji", "☀"}}), nil)
 	// A GIF, as Telegram keeps them: a silent MP4, assets/video.mp4, 720×1280.
 	add("GIF воспроизводится прямо в чате", model.MessageGIF, &model.MessageMedia{ID: "demo/gifv", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
-	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}, nil, nil)
-	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/webm", MIMEType: "video/webm", Width: 512, Height: 512}, nil, nil)
+	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512, StickerSet: demoSetRef(1)}, nil, nil)
+	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/webm", MIMEType: "video/webm", Width: 512, Height: 512, StickerSet: demoSetRef(demoVideoPack)}, nil, nil)
 	add("Видео играет в просмотрщике", model.MessageVideo, &model.MessageMedia{ID: "demo/video", MIMEType: "video/mp4", Width: 720, Height: 1280, Size: 7789765, Duration: 36 * time.Second, Thumbnail: &model.MessageMedia{ID: "demo/portrait", MIMEType: "image/png", Width: 180, Height: 320}}, nil, nil)
 	// Voice messages: one with the waveform Telegram sends, one without,
 	// whose waveform the player works out.
@@ -148,7 +148,7 @@ func (s *Store) History(chat int64) model.History {
 	add("❤", model.MessageText, nil, nil, nil)
 	messages[len(messages)-1].Outgoing = true
 	add("😀😀", model.MessageText, nil, nil, nil)
-	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}, nil, nil)
+	add("", model.MessageSticker, &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512, StickerSet: demoSetRef(1)}, nil, nil)
 	messages[len(messages)-1].ReplyToMessageID = messages[len(messages)-2].Key.MessageID
 	add("Следующая дата остаётся у верхнего края при прокрутке.", model.MessageText, nil, nil, nil)
 	// Service messages: what happened in the chat, worded by the UI.
@@ -204,7 +204,7 @@ func (s *Store) History(chat int64) model.History {
 		// Gifts: one received, a limited one sent with words, and a unique
 		// one; before the messages that end the history, whose cards would
 		// fill the screen a chat opens on.
-		sticker := &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512}
+		sticker := &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512, StickerSet: demoSetRef(1)}
 		gift := func(g model.Gift, stars int64, outgoing bool) {
 			add("", model.MessageService, nil, nil, nil)
 			m := &messages[len(messages)-1]
@@ -339,7 +339,7 @@ func (s *Store) media(ctx context.Context, m model.Message) ([]byte, error) {
 	}
 	id := m.Media.ID
 	// Model remote stickers in the offline demo with its own test animation.
-	if m.Kind == model.MessageSticker && m.Media.StickerSet != nil && m.Media.MIMEType == "application/x-tgsticker" {
+	if m.Kind == model.MessageSticker && m.Media.StickerSet != nil && m.Media.MIMEType == "application/x-tgsticker" && !s.dir.has(id) {
 		id = "demo/tgs"
 	}
 	if strings.HasPrefix(id, demoSavedGIF) {
