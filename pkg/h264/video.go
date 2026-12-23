@@ -49,12 +49,12 @@ func (r *Runtime) OpenFile(ctx context.Context, file *mp4.File) (*Video, error) 
 		return nil, err
 	}
 	v := &Video{File: file, decoder: decoder}
-	v.scaler.Colors = fileColors(file)
+	v.scaler.Colors = FileColors(file)
 	return v, nil
 }
 
-// fileColors is how the pictures of file are read: as it tells, or as players guess.
-func fileColors(file *mp4.File) resample.Colors {
+// FileColors is how the pictures of file are read: as it tells, or as players guess.
+func FileColors(file *mp4.File) resample.Colors {
 	colors := resample.Colors{Limited: !file.FullRange}
 	switch file.Matrix {
 	case 1, 7: // BT.709, SMPTE 240M, which lies near it

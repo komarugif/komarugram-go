@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package hwvideo
+package planes
 
 import (
 	"testing"
 )
 
-// splitUVBytes is splitUV a byte at a time, as the readback did.
+// splitUVBytes is SplitUV a byte at a time, as the readback did.
 func splitUVBytes(cb, cr, uv []byte) {
 	for x := range cb {
 		cb[x], cr[x] = uv[2*x], uv[2*x+1]
@@ -21,7 +21,7 @@ func TestSplitUV(t *testing.T) {
 		}
 		cb, cr := make([]byte, n), make([]byte, n)
 		wantCb, wantCr := make([]byte, n), make([]byte, n)
-		splitUV(cb, cr, uv)
+		SplitUV(cb, cr, uv)
 		splitUVBytes(wantCb, wantCr, uv)
 		if string(cb) != string(wantCb) || string(cr) != string(wantCr) {
 			t.Fatalf("%d samples: %v %v, want %v %v", n, cb, cr, wantCb, wantCr)
@@ -41,5 +41,5 @@ func benchmarkSplit(b *testing.B, split func(cb, cr, uv []byte)) {
 	}
 }
 
-func BenchmarkSplitUV(b *testing.B)      { benchmarkSplit(b, splitUV) }
+func BenchmarkSplitUV(b *testing.B)      { benchmarkSplit(b, SplitUV) }
 func BenchmarkSplitUVBytes(b *testing.B) { benchmarkSplit(b, splitUVBytes) }

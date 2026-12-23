@@ -2565,14 +2565,18 @@
 "status.user_online" = "в сети";
 
 "sticker_player.audio_hint" = "WASM-песочница умеет играть Opus, MP3, FLAC, WAV и M4A без внешних программ; остальное открывается во внешнем плеере.";
+"sticker_player.audio_hint_system" = "Кодеки Android играют M4A, а WASM-песочница — Opus, MP3, FLAC и WAV, да и M4A тоже, с декодером, который загружается с GitHub при первом использовании; остальное открывается во внешнем плеере.";
 "sticker_player.audio_title" = "Плеер голосовых сообщений и музыки";
 "sticker_player.external" = "Внешний плеер (mpv, VLC или браузер)";
 "sticker_player.external_no_mpv" = "Внешний плеер (VLC или браузер)";
 "sticker_player.internal" = "WASM-песочница или FFmpeg";
+"sticker_player.internal_system" = "Встроенный плеер";
 "sticker_player.mp4_hint" = "GIF и анимированные аватары. Декодер для песочницы загружается с GitHub при первом использовании.";
 "sticker_player.mp4_title" = "Внутренний плеер MP4-анимаций";
+"sticker_player.system" = "Кодеки Android";
 "sticker_player.title" = "Внутренний плеер WebM-стикеров";
 "sticker_player.video_hint" = "Видео играют в просмотрщике так, как выбран внутренний плеер MP4-анимаций: WASM-песочница играет MP4 до HD, FFmpeg — любое видео; остальное открывается во внешнем плеере.";
+"sticker_player.video_hint_system" = "Видео играют в просмотрщике так, как выбран внутренний плеер MP4-анимаций: кодеки Android играют MP4 и WebM любого размера, WASM-песочница — до HD; остальное открывается во внешнем плеере.";
 "sticker_player.video_title" = "Плеер видео";
 "sticker_player.wasm" = "WASM-песочница";
 

@@ -45,10 +45,10 @@ func openPage(file *webm.File, maxSide int) *page {
 		sizes = binary.LittleEndian.AppendUint32(sizes, uint32(len(f.Data)))
 		sizes = binary.LittleEndian.AppendUint32(sizes, uint32(len(f.Alpha)))
 	}
-	colors, _ := packetColors(file.Frames[0].Data, file.Width, file.Height)
+	colors, _ := PacketColors(file.Frames[0].Data, file.Width, file.Height)
 	// The alpha is luma as it is coded, whatever range its stream names, by
 	// which a browser may convert it.
-	alpha, _ := packetColors(file.Frames[0].Alpha, file.Width, file.Height)
+	alpha, _ := PacketColors(file.Frames[0].Alpha, file.Width, file.Height)
 	c := (&resample.VideoScaler{Colors: colors}).Plan(1, 1, 1, 1)
 
 	w := &stickerWorker

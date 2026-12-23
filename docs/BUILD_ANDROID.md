@@ -154,12 +154,31 @@ as before. In Waydroid (x86-64) a frame of a Lottie sticker took 0.2 ms
 compiled and 6 to 8 ms interpreted, a frame of a 512x512 VP9 sticker 2 ms and
 27 ms.
 
+### Android's codecs
+
+`pkg/mediacodec` decodes with the codecs of the system, by the NDK
+(`libmediandk`): H.264, MPEG-4 Part 2 and VP9 for GIFs, animated avatars,
+video messages and the viewer's videos, VP9 with its alpha for video
+stickers, and AAC. They stand in FFmpeg's place in Settings → External
+integrations, and are what plays unless the WASM sandbox is chosen there.
+Android runs them in a process of its own, so a file that breaks one does not
+reach the client. The device picks the codec: a phone's is most often its
+hardware's; Waydroid has only `OMX.google.*`, in software. The log names each
+once:
+
+```sh
+adb logcat -d | grep mediacodec
+```
+
+What a codec fails on, or has no instance left for, the sandbox plays, up to
+HD; the log tells that too. Opus, MP3, FLAC and WAV, and the still pictures
+of stickers, stay in the sandbox, whose decoders of them are built in. HEVC
+is not read (`pkg/mp4`).
+
 ## What is known to be missing
 
 From reading the code, not from running it:
 
-- **No hardware decoder of videos.** It is the client started again as a
-  process of its own, which an Android app cannot do (`pkg/hwvideo`).
 - **Choosing and saving files** starts `kdialog` or `zenity`.
 - **Notifications** show nothing (`internal/notify`).
 - **The microphone, the camera, Mini Apps and opening links** start

@@ -28,6 +28,8 @@ import (
 	"komarugram/pkg/h264"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/lottie"
+	"komarugram/pkg/mediacodec"
+	"komarugram/pkg/mp4"
 	"komarugram/pkg/player"
 	"komarugram/pkg/resample"
 	"komarugram/pkg/video"
@@ -51,6 +53,9 @@ type entry struct {
 	// hardwareGIF plays the GIF with the decoder of the GPU, in the helper
 	// (playGIFHardware), before any other: a GIF of the list of saved ones.
 	hardwareGIF bool
+	// systemGIF plays the GIF with a decoder of the system's, and systemSticker
+	// a video sticker; what one fails on plays in the sandbox.
+	systemGIF, systemSticker bool
 	// sandboxGIF plays the GIF with the H.264 decoder in its sandbox, for
 	// want of an FFmpeg.
 	sandboxGIF bool
@@ -190,6 +195,11 @@ type Manager struct {
 	lottie    codec[*lottie.Runtime]
 	vp9       codec[*vp9.Runtime]
 	avc       codec[*h264.Runtime]
+	// openSystem starts a decoder of the system's for an MP4 GIF, nil where
+	// there are none: Android's codecs. systemFailed are the media, by ID,
+	// the log has told it failed on.
+	openSystem   func(ctx context.Context, file *mp4.File) (gifVideo, error)
+	systemFailed sync.Map
 	// sandboxGIFs is set when GIFs play in the H.264 sandbox, one at a
 	// time, on hover: when chosen, or when no FFmpeg is found.
 	// ffmpegChecked is whether the search was made for the FFmpeg
@@ -265,6 +275,9 @@ func New(source Source, changed func()) *Manager {
 	m.lottie.open = lottie.NewRuntime
 	m.vp9.open = vp9.NewRuntime
 	m.avc.open = newAVCRuntime
+	if mediacodec.Supported {
+		m.openSystem = openSystemVideo
+	}
 	return m
 }
 
@@ -439,7 +452,7 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		if m.activity != nil {
 			ctx = m.activity.DownloadContext(ctx)
 		}
-		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], automatic: m.asksNobody(msg), frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
+		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, systemGIF: m.systemGIFs(), systemSticker: m.openSystem != nil && !wasm, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: (m.systemGIFs() || m.SandboxGIFs()) && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], automatic: m.asksNobody(msg), frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
 			delete(m.seeks, key)
@@ -782,7 +795,7 @@ func (m *Manager) NextFrame() time.Time { return m.next }
 
 // ConfigureDecoders runs on the UI goroutine. New workers capture these settings.
 // wasm and gifWASM choose the sandboxes for video stickers and for GIFs over
-// an FFmpeg.
+// an FFmpeg, or over the system's decoders where there are any.
 func (m *Manager) ConfigureDecoders(wasm, gifWASM bool, ffmpeg string) {
 	if m.wasm == wasm && m.gifWASM == gifWASM && m.ffmpeg == ffmpeg {
 		return
@@ -1225,7 +1238,7 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		defer done()
 		if err == nil {
 			var a *vp9.Sticker
-			a, err = rt.OpenSticker(ctx, msg.Media.ID, data)
+			a, err = m.openSticker(ctx, rt, e, msg.Media.ID, data)
 			if err == nil {
 				e.mu.Lock()
 				animate := e.animate
@@ -1295,6 +1308,16 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 			// A real GIF file has its first frame decoded in the process.
 			if im, er := gif.Decode(bytes.NewReader(data)); er == nil {
 				publish(toRGBA(im), nil)
+			}
+		}
+		if e.systemGIF && msg.Media.MIMEType != "image/gif" {
+			e.mu.Lock()
+			e.waiting = true
+			e.mu.Unlock()
+			m.changed()
+			release()
+			if m.playGIFSystem(ctx, e, msg.Media.ID, data, publish) {
+				return
 			}
 		}
 		if e.hardwareGIF && msg.Media.MIMEType != "image/gif" {

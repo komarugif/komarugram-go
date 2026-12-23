@@ -18,6 +18,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
 )
@@ -463,9 +464,13 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 			return p.players.programs[kind].Layout(gtx, l)
 		}))
 	}
+	if !mediacodec.Supported {
+		// Where the system's decoders stand in its place, no FFmpeg runs.
+		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.decoders.program.Layout(gtx, l)
+		}))
+	}
 	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.program.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.browser.Layout(gtx, l)
 	}))
 	// The choice of which browser runs Mini Apps, under the card of the

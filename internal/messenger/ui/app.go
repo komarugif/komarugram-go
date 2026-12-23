@@ -1979,6 +1979,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	decoderPrefs := a.preferences.Global()
 	paused := decoderPrefs.PauseInactive && !a.focused
 	withEffects(gtx, &a.effects, paused)
+	configureSystemDecoding(decoderPrefs)
 	configureMedia := func(m *chatmedia.Manager) {
 		m.ConfigureDecoders(decoderPrefs.StickerPlayer == "wasm", decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
 		m.SetHardware(hardwareVideoFor(decoderPrefs.Graphics))

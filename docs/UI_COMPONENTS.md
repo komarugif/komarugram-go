@@ -1259,7 +1259,9 @@ size-stability fixes remain in place.
   through WASM, then close the decoder instances. FFmpeg only starts for
   playback; dormant previews wait for an event without a frame timer. The
   choice does not affect Lottie, GIFs or avatars. Stickers do not require
-  `ffprobe`. The internal MP4 animation player (`decoderSettings.animations`,
+  `ffprobe`. On Android the codecs of the system (`pkg/mediacodec`,
+  `system_decoders.go`) stand in FFmpeg's place in these choices, and M4A
+  sound has them too (`docs/BUILD_ANDROID.md`, "Android's codecs"). The internal MP4 animation player (`decoderSettings.animations`,
   `sticker_player.go`) is the same choice for GIFs and animated avatars:
   FFmpeg when found, otherwise, or when chosen, FFmpeg's H.264 decoder in a
   WASM sandbox, one GIF at a time on hover, and its MPEG-4 Part 2 one for

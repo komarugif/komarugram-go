@@ -63,7 +63,7 @@ func TestViewerGIFsStayInTheSandbox(t *testing.T) {
 	var images imageOps
 	v := newMediaViewer(mockstore.New(time.Now(), 0), &images, func() {})
 	defer v.Destroy()
-	configureViewerDecoders(v, false, "")
+	configureViewerDecoders(v, false, true, "")
 	for _, m := range []*chatmedia.Manager{v.full, v.mid, v.thumbs} {
 		if !m.SandboxGIFs() {
 			t.Fatal("a GIF of the viewer goes to FFmpeg")

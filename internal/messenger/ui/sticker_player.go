@@ -4,12 +4,14 @@ package ui
 
 import (
 	"context"
+	"slices"
 
 	"gio-mw/widget/radio"
 
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/video"
 )
 
@@ -18,6 +20,8 @@ import (
 // it and a WASM sandbox; for voice messages and music, the choice between
 // the WASM sandboxes and the external player; and for videos, between the
 // external player and the viewer, which plays them as MP4 animations play.
+// Where the system has decoders, Android's codecs, they stand in FFmpeg's
+// place, and M4A sound is offered them too.
 type decoderSettings struct {
 	program                            *programSetting
 	stickers, animations, audio, video *decoderChoice
@@ -29,7 +33,8 @@ type decoderChoice struct {
 	// title and hint are localization keys; hint may be empty.
 	title, hint string
 	program     *programSetting
-	// options are the values to choose from, "ffmpeg" and "wasm" unless set,
+	// options are the values to choose from, "ffmpeg", or "system" where the
+	// system has decoders, and "wasm" unless set,
 	// and fallback the one that holds when none was chosen and FFmpeg's
 	// presence does not decide: the last given, the client's own player,
 	// as an empty setting plays.
@@ -54,21 +59,43 @@ func newDecoderSettings() *decoderSettings {
 			return path, about, err
 		},
 	}
+	audio := []string{"external", "wasm"}
+	if mediacodec.Supported {
+		audio = []string{"external", "wasm", "system"}
+	}
 	return &decoderSettings{
 		program:    program,
 		stickers:   newDecoderChoice(program, "sticker_player.title", ""),
 		animations: newDecoderChoice(program, "sticker_player.mp4_title", "sticker_player.mp4_hint"),
-		audio:      newDecoderChoice(program, "sticker_player.audio_title", "sticker_player.audio_hint", "external", "wasm"),
-		video:      newDecoderChoice(program, "sticker_player.video_title", "sticker_player.video_hint", "external", "internal"),
+		audio:      newDecoderChoice(program, "sticker_player.audio_title", systemText("sticker_player.audio_hint"), audio...),
+		video:      newDecoderChoice(program, "sticker_player.video_title", systemText("sticker_player.video_hint"), "external", "internal"),
 	}
 }
 
-// newDecoderChoice is a choice among options, FFmpeg and the WASM sandbox
-// when none are given.
+// systemText is the key of the text that tells of the system's decoders in
+// place of FFmpeg, where there are any.
+func systemText(key string) string {
+	if mediacodec.Supported {
+		return key + "_system"
+	}
+	return key
+}
+
+// ownDecoder is the option in place of the sandbox: FFmpeg, or the system's
+// decoders.
+func ownDecoder() string {
+	if mediacodec.Supported {
+		return "system"
+	}
+	return "ffmpeg"
+}
+
+// newDecoderChoice is a choice among options, FFmpeg or the system's decoders
+// and the WASM sandbox when none are given.
 func newDecoderChoice(program *programSetting, title, hint string, options ...string) *decoderChoice {
 	c := &decoderChoice{title: title, hint: hint, program: program, options: options}
 	if len(options) == 0 {
-		c.options = []string{"ffmpeg", "wasm"}
+		c.options = []string{ownDecoder(), "wasm"}
 	} else {
 		c.fallback = options[len(options)-1]
 	}
@@ -81,11 +108,14 @@ func newDecoderChoice(program *programSetting, title, hint string, options ...st
 }
 
 func (c *decoderChoice) current() string {
-	if c.chosen != nil && c.chosen() != "" {
+	if c.chosen != nil && slices.Contains(c.options, c.chosen()) {
 		return c.chosen()
 	}
 	if c.fallback != "" {
 		return c.fallback
+	}
+	if mediacodec.Supported {
+		return "system"
 	}
 	if video.ResolveFFmpeg(c.program.custom()) != "" {
 		return "ffmpeg"
@@ -108,9 +138,12 @@ func (c *decoderChoice) Layout(gtx layout.Context, l localization.Catalog) layou
 		case "ffmpeg":
 			labels[option] = "FFmpeg"
 		default:
-			if option == "external" {
+			switch option {
+			case "external":
 				labels[option] = playerText(l, "sticker_player.external")
-			} else {
+			case "internal":
+				labels[option] = l.T(systemText("sticker_player.internal"))
+			default:
 				labels[option] = l.T("sticker_player." + option)
 			}
 		}

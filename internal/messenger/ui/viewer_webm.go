@@ -9,6 +9,7 @@ import (
 
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/audio"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/opus"
 	"komarugram/pkg/video"
 	"komarugram/pkg/vp9"
@@ -21,9 +22,14 @@ const opusCodec = "A_OPUS"
 // openWebMVideo starts decoding the VP9 video of index. One over HD, as for the
 // H.264 sandbox, or in another codec, goes to the external player: errFormat.
 func openWebMVideo(ctx context.Context, index *webm.Index) (*roundVideo, error) {
-	round, err := openVP9Video(ctx, index.Width, index.Height, func(rt *vp9.Runtime) (*vp9.Video, error) {
-		return rt.OpenFile(ctx, index)
+	round, err := openSystemVideo(ctx, index.Width, index.Height, func() (*mediacodec.File, error) {
+		return mediacodec.OpenWebM(ctx, index)
 	})
+	if round == nil && err == nil {
+		round, err = openVP9Video(ctx, index.Width, index.Height, func(rt *vp9.Runtime) (*vp9.Video, error) {
+			return rt.OpenFile(ctx, index)
+		})
+	}
 	if err != nil {
 		return nil, err
 	}

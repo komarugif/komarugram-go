@@ -73,7 +73,7 @@ func rowIDs(msgs []model.Message) string {
 // goroutine.
 //
 // ok is false where a row is not played so, and the GIFs play one by one:
-// GIFs in the sandbox, no FFmpeg, or a row that failed (a file FFmpeg
+// GIFs in the sandbox or decoded by the system, no FFmpeg, or a row that failed (a file FFmpeg
 // cannot read, or past the memory a row may take), which a GIF of its own
 // would have failed alone. im is nil while the row loads, the GIFs showing
 // their stills meanwhile.
@@ -82,7 +82,7 @@ func (m *Manager) GIFRow(msgs []model.Message, widths []int, height int) (im *im
 		// Each GIF is decoded on the GPU, one by one.
 		return nil, false
 	}
-	if len(msgs) == 0 || len(msgs) != len(widths) || height <= 0 || m.SandboxGIFs() || m.paused || m.quiet {
+	if len(msgs) == 0 || len(msgs) != len(widths) || height <= 0 || m.systemGIFs() || m.SandboxGIFs() || m.paused || m.quiet {
 		return nil, false
 	}
 	for i, msg := range msgs {

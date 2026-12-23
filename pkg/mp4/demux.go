@@ -14,6 +14,7 @@ package mp4
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -90,6 +91,8 @@ type File struct {
 	// Times are when the pictures show, from the first one, in the order a
 	// decoder puts them out: the k-th picture out shows at Times[k].
 	Times []time.Duration
+	// order[i] is where the picture of sample i is among Times.
+	order []int32
 	// Duration is how long one loop lasts.
 	Duration time.Duration
 	// Matrix is H.273's code of the matrix of the pictures, 2 for one not told, and
@@ -137,6 +140,21 @@ func (f *File) Sample(i int, buf []byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf, nil
+}
+
+// SampleTime is when the picture of sample i, in decoding order, shows.
+func (f *File) SampleTime(i int) time.Duration { return f.Times[f.order[i]] }
+
+// MaxSample is the size of the largest sample.
+func (f *File) MaxSample() int {
+	most := 0
+	for _, u := range f.units {
+		most = max(most, int(u.Size))
+	}
+	for _, s := range f.Samples {
+		most = max(most, len(s.Data))
+	}
+	return most
 }
 
 // track is what is read of one trak box.
@@ -631,6 +649,15 @@ func (t *track) timing(file *File) error {
 		}
 		dts += int64(t.deltas[i])
 		end = max(end, pts[i]+int64(t.deltas[i]))
+	}
+	file.order = make([]int32, n)
+	turns := make([]int32, n)
+	for i := range turns {
+		turns[i] = int32(i)
+	}
+	slices.SortStableFunc(turns, func(a, b int32) int { return cmp.Compare(pts[a], pts[b]) })
+	for k, i := range turns {
+		file.order[i] = int32(k)
 	}
 	slices.Sort(pts)
 	// Hostile tables may add up to more than time.Duration holds in

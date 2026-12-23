@@ -13,6 +13,7 @@ import (
 
 	"komarugram/internal/messenger/wasmmodule"
 	"komarugram/pkg/h264"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/video"
 	"komarugram/pkg/vp9"
@@ -62,6 +63,13 @@ func decodedThumbnail(ctx context.Context, path string, side int) (*image.RGBA, 
 			return nil, err
 		}
 		return toRGBA(orient(im, exifTurn(c.Turn))), nil
+	}
+	if mediacodec.Supported {
+		// Nothing to fetch, and a video of any size.
+		if v, err := mediacodec.OpenMP4(ctx, file); err == nil {
+			defer v.Close(context.Background())
+			return toRGBA(orient(v.Picture(size), exifTurn(c.Turn))), nil
+		}
 	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {

@@ -231,13 +231,16 @@ type Global struct {
 	// miniapp.CheckBrowser accepted; empty for the one found.
 	BrowserPath string `json:"browser_path,omitempty"`
 	FFmpegPath  string `json:"ffmpeg_path,omitempty"`
-	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm.
+	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm; system
+	// for the system's decoders where there are any (pkg/mediacodec), which
+	// are taken there in place of ffmpeg, and elsewhere is as empty.
 	StickerPlayer string `json:"sticker_player,omitempty"`
 	// AnimationPlayer plays GIFs and animated avatars, which are MP4: empty
-	// for automatic selection, or ffmpeg/wasm.
+	// for automatic selection, or ffmpeg/wasm/system.
 	AnimationPlayer string `json:"animation_player,omitempty"`
 	// AudioPlayer plays voice messages and music: empty or wasm for the
-	// client's own, external for mpv or VLC.
+	// client's own, external for mpv or VLC, system for the system's decoder
+	// of M4A, which an empty one takes too where there is one.
 	AudioPlayer string `json:"audio_player,omitempty"`
 	// VideoPlayer plays videos: empty or internal for the viewer, which
 	// plays them in the sandbox or with FFmpeg as AnimationPlayer chooses,
@@ -1209,10 +1212,10 @@ func validate(g Global) error {
 	if g.Look.BubbleRadius < 0 || g.Look.BubbleRadius > BubbleRadiusMax || g.Look.AvatarCorners < 0 || g.Look.AvatarCorners > AvatarRound {
 		return errors.New("invalid look")
 	}
-	if g.StickerPlayer != "" && g.StickerPlayer != "ffmpeg" && g.StickerPlayer != "wasm" {
+	if g.StickerPlayer != "" && g.StickerPlayer != "ffmpeg" && g.StickerPlayer != "system" && g.StickerPlayer != "wasm" {
 		return errors.New("invalid sticker player")
 	}
-	if g.AnimationPlayer != "" && g.AnimationPlayer != "ffmpeg" && g.AnimationPlayer != "wasm" {
+	if g.AnimationPlayer != "" && g.AnimationPlayer != "ffmpeg" && g.AnimationPlayer != "system" && g.AnimationPlayer != "wasm" {
 		return errors.New("invalid animation player")
 	}
 	if g.AudioVolume < 0 || g.AudioVolume > 100 {
@@ -1236,7 +1239,7 @@ func validate(g Global) error {
 	if g.SharedColumns != 0 && (g.SharedColumns < SharedColumnsMin || g.SharedColumns > SharedColumnsMax) {
 		return errors.New("invalid shared columns")
 	}
-	if g.AudioPlayer != "" && g.AudioPlayer != "wasm" && g.AudioPlayer != "external" {
+	if g.AudioPlayer != "" && g.AudioPlayer != "wasm" && g.AudioPlayer != "system" && g.AudioPlayer != "external" {
 		return errors.New("invalid audio player")
 	}
 	if g.VideoPlayer != "" && g.VideoPlayer != "internal" && g.VideoPlayer != "external" {

@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/wasmmodule"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/h264"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/resample"
 	"komarugram/pkg/vp9"
@@ -22,7 +23,8 @@ import (
 )
 
 // pictureDecoder decodes the pictures of a video in its sandbox, a picture at a
-// time: h264.Video, vp9.Video.
+// time: h264.Video, vp9.Video; or with a decoder of the system's:
+// mediacodec.File.
 type pictureDecoder interface {
 	Size() image.Point
 	Duration() time.Duration
@@ -40,6 +42,7 @@ type pictureDecoder interface {
 // sound comes to it. The sound is the clock, as in Telegram Desktop: a
 // pause, a move or another speed of the sound moves the picture with it.
 type roundVideo struct {
+	// rt is the sandbox of the decoder, nil for one of the system's.
 	rt    interface{ Close(context.Context) error }
 	video pictureDecoder
 	// index is the WebM it plays, nil for an MP4.
@@ -116,6 +119,11 @@ func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 
 // openMP4Video starts the decoder of file's codec.
 func openMP4Video(ctx context.Context, file *mp4.File) (*roundVideo, error) {
+	if round, err := openSystemVideo(ctx, file.Width, file.Height, func() (*mediacodec.File, error) {
+		return mediacodec.OpenMP4(ctx, file)
+	}); round != nil || err != nil {
+		return round, err
+	}
 	if file.Codec == mp4.VP9 {
 		return openVP9Video(ctx, file.Width, file.Height, func(rt *vp9.Runtime) (*vp9.Video, error) {
 			return rt.OpenMP4(ctx, file)
@@ -143,7 +151,9 @@ func (r *roundVideo) duration() time.Duration { return r.video.Duration() }
 // close frees the decoder and the pictures; run must have returned.
 func (r *roundVideo) close() {
 	r.video.Close(context.Background())
-	r.rt.Close(context.Background())
+	if r.rt != nil {
+		r.rt.Close(context.Background())
+	}
 	r.mu.Lock()
 	r.picture, r.taken, r.pix = nil, nil, nil
 	r.mu.Unlock()
