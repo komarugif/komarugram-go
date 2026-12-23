@@ -5,12 +5,15 @@ package ui
 import (
 	"slices"
 
+	"gio-mw/token"
+	"gio-mw/widget/button"
 	"gio-mw/widget/toggle"
 
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/notify"
 )
 
 // notifySwitch is what the switch named by key turns on and off; its text
@@ -52,13 +55,19 @@ type notifySettings struct {
 	get    func() preferences.Notify
 	set    func(preferences.Notify)
 	groups []*notifyGroup
+	// allowed is what the browser lets the client show, and ask has it ask
+	// the user; elsewhere all is allowed.
+	allowed      func() notify.Permission
+	ask          func()
+	allow        *button.Button
+	permitHeight heightTransition
 	// texts are the switches' texts in language.
 	texts   map[string]string
 	catalog localization.Catalog
 }
 
 func newNotifySettings() *notifySettings {
-	s := &notifySettings{}
+	s := &notifySettings{allowed: notify.Allowed, ask: func() { notify.Ask(func() {}) }, allow: button.Filled()}
 	for _, g := range []notifyGroup{
 		{title: "notify.global", keys: []string{"desktop", "sound"}},
 		{title: "notify.shown", keys: []string{"name", "text"}},
@@ -81,7 +90,7 @@ func newNotifySettings() *notifySettings {
 }
 
 func (s *notifySettings) subtitle(l localization.Catalog) string {
-	if s.get != nil && !s.get().Desktop {
+	if s.get != nil && (!s.get().Desktop || s.allowed() != notify.Granted) {
 		return l.T("notify.off")
 	}
 	return l.T("notify.on")
@@ -100,6 +109,10 @@ func (s *notifySettings) Layout(gtx layout.Context, l localization.Catalog, acco
 				s.texts[key] = l.T("notify." + key)
 			}
 		}
+	}
+	if p := s.allowed(); p != notify.Granted {
+		// The switches change nothing until the browser allows it.
+		return s.layoutPermission(gtx, p, l)
 	}
 	n := s.get()
 	var children []layout.FlexChild
@@ -130,4 +143,30 @@ func (s *notifySettings) Layout(gtx layout.Context, l localization.Catalog, acco
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+}
+
+// layoutPermission says that the browser shows no notifications of the
+// client, and what can be done about it.
+func (s *notifySettings) layoutPermission(gtx layout.Context, p notify.Permission, l localization.Catalog) layout.Dimensions {
+	text := "notify.unsupported"
+	switch p {
+	case notify.Askable:
+		text = "notify.askable"
+		if s.allow.Clicked(gtx) {
+			s.ask()
+		}
+	case notify.Denied:
+		text = "notify.denied"
+	}
+	return settingsChoiceCard(gtx, &s.permitHeight, l.T("notify.browser"), "", func(gtx layout.Context) layout.Dimensions {
+		rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T(text), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
+		})}
+		if p == notify.Askable {
+			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return s.allow.Layout(gtx, l.T("notify.allow"))
+			}))
+		}
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+	})
 }

@@ -36,6 +36,10 @@ compressed copy it keeps beside it (`messenger.wasm.gz`).
   `demo-quiet`, `demo-open`, `demo-chats`, `demo-signin`, `demo-panic`,
   `demo-notify`), and no other: a link someone sends must not choose a
   proxy, say.
+- http://127.0.0.1:8080/?no-worker takes away the service worker and the files
+  it kept, and starts the client from the network
+  ("[Without a network](#without-a-network)"). The accounts and the history
+  stay.
 
 `127.0.0.1` and `localhost` are secure contexts; any other address must
 be HTTPS, or the browser withholds Web Locks and the client does not
@@ -180,6 +184,81 @@ files chosen for sending.
 - **Clearing the site's data** in the browser deletes everything, and ends
   no session: log out first.
 
+## Without a network
+
+The page opens with no network, and can be installed as an application
+(`manifest.json`, `web/offline.js`, `web/stream.js`). The client then shows
+what its own cache has, as on the desktop. This takes HTTPS or localhost, a
+service worker, Cache Storage and `DecompressionStream`; without them all goes
+on from the network.
+
+- **What is kept.** The files in the output directory, which `cmd/web-build`
+  lists at the end of a build in `files.js`, with a digest of each and an id
+  of the whole: a file added to the page is kept with no further step. Not
+  kept: the relay's answers, `test.html`, binaries of tests, the demo's Mini
+  App, requests for a part of a file. The client is kept once and compressed,
+  `messenger.wasm.gz`, 25 MB; the page decompresses it as it compiles.
+- **When.** The first visit compiles the client while it comes and puts it
+  into the cache at the same time. The service worker is registered once the
+  client draws, and keeps the rest. Cut off, it goes on from there at the next
+  visit; what is not whole is not used, and the page comes from the network.
+- **One build at a time.** Each build has a cache of its own, and only a file
+  with the digest listed goes into it. A worker serves its own build alone. If
+  the server gets a new build while the client downloads, the page is loaded
+  again, once.
+- **A new build** is looked for at every load, before the client starts, for
+  3 s at most. If there is one, the page shows its download, then loads again
+  with it. The user can go on with the old one meanwhile, and the page does by
+  itself when nothing comes for 20 s: the download goes on in the background,
+  and a later load takes it. A page in use is never reloaded nor given another
+  worker, so with a second tab of the client open the new build waits for a
+  load without it.
+- **No room**, or a server that gives other files than those listed: the new
+  build is used from the network and not kept, and the old one is deleted.
+- **To get rid of it**, open `?no-worker`; if a broken page does not come that
+  far, reload with Shift first. To withdraw the worker from everyone, serve
+  this as `stream.js`:
+
+  ```js
+  self.oninstall = () => self.skipWaiting();
+  self.onactivate = event => event.waitUntil((async () => {
+    for (const name of await caches.keys()) if (name.startsWith("komarugram ")) await caches.delete(name);
+    await self.registration.unregister();
+  })());
+  ```
+
+- **A file changed by hand** in the output directory is not seen by a page
+  that is kept: build again, or open `?no-worker`.
+
+`node --test web/offline.test.js` runs the worker over a made-up server: a
+cut-off update, a mix of two builds, a full disk.
+
+## Notifications
+
+`internal/notify/notify_js.go` shows them with the browser's
+[Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API),
+by the client's own settings, as on the desktop. The page shows them itself.
+Chrome on Android and pages on an iPhone's home screen leave that to the
+service worker, which passes the click on.
+
+- **Permission.** A browser asks only after a click. The client offers it
+  once, a little after sign-in, and not again after a refusal; the button
+  stays in Settings → Notifications and Sounds. Until the browser allows it
+  that section says so, and has no switches.
+- **A tab in the background** draws no frames, and nothing of a notification
+  waits for one: it is shown from the store's goroutine. That the window lost
+  the focus, and that it is due to lock, is known without a frame too. Go's
+  timers could run as seldom as once a minute there, and the connection would
+  be lost for want of a ping: a small worker, `ticker.js`, wakes Go every
+  second while the page is hidden.
+- **The count** of unmuted chats with unread messages is in the page's title,
+  and on the icon of an installed page where the browser has badges.
+- **Only while the page is open.** With the tab closed, or frozen by a phone,
+  none come. That takes Web Push: a server that is told of the messages and
+  pushes them. The client has none.
+
+To try them: `/?demo&demo-notify=10s`, then another tab.
+
 ## How it runs
 
 - **Files.** Go's `os` calls `globalThis.fs` in a browser, as Node's `fs`
@@ -318,10 +397,11 @@ While the viewer closes, and in the editor, the canvas draws a still of the
 video instead. This is `internal/messenger/ui/viewer_page.go` and
 `viewer_page_js.go`.
 
-The file is not downloaded first. `stream.js`, a service worker, answers the
-element's requests for `stream/<token>/…` with what Go reads
-(`pkg/player/stream_js.go`), up to 1 MiB at a time. It passes all other
-requests by, stores nothing, and is registered when the first video opens.
+The file is not downloaded first. `stream.js`, the page's service worker,
+answers the element's requests for `stream/<token>/…` with what Go reads
+(`pkg/player/stream_js.go`), up to 1 MiB at a time, and stores nothing of it.
+It also keeps the page's own files ("[Without a network](#without-a-network)").
+The page registers it once the client draws, or when the first video opens.
 Service workers need HTTPS or `localhost`. The server must give `stream.js`
 at the root of the client, as JavaScript, and the Content-Security-Policy
 must allow `'self'` for scripts and media, as that of `cmd/web-build` does.
@@ -636,6 +716,12 @@ Any static server will do, given:
 - `messenger.wasm` as `application/wasm`; compressed if the server can
   (`Content-Encoding: gzip`, or Brotli). The loader's progress bar reads
   `X-Uncompressed-Length` when the length of the body is not the file's.
+- `messenger.wasm.gz` as the file it is, with no `Content-Encoding`: the page
+  downloads it first, and keeps it. Without it the page takes
+  `messenger.wasm`, and does not open without a network.
+- All files of one build and unchanged, by an optimizer of a CDN too, for they
+  are checked; `files.js` and `stream.js` put there last; and
+  `Cache-Control: no-cache`, so that a new build is seen.
 - HTTPS.
 - The headers `cmd/web-build` sends (`contentSecurity` in its source):
   scripts of the origin and `'wasm-unsafe-eval'`, connections to the

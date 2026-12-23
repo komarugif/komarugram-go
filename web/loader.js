@@ -3,7 +3,8 @@
 // Starts the client: downloads messenger.wasm with a progress bar, runs it
 // with Go's wasm_exec.js over the page's file system (memfs.js), with what
 // the client keeps on the browser's disk (store.js), and shows why when it
-// cannot. The page's own errors are drawn outside the
+// cannot. offline.js keeps the page's own files, and changes them to a newer
+// build's before the client starts. The page's own errors are drawn outside the
 // canvas, which shows nothing until the client draws its first frame.
 (() => {
 	"use strict";
@@ -29,7 +30,11 @@
 	// a link someone sends change where the client connects.
 	const allowed = new Set(["demo", "demo-quiet", "demo-open", "demo-chats", "demo-signin", "demo-panic", "demo-notify"]);
 	const args = [];
-	for (const [name, value] of new URLSearchParams(location.search)) {
+	const offline = komarugramOffline;
+	const query = new URLSearchParams(location.search);
+	for (const [name, value] of query) {
+		// The page past its service worker (offline.js), not the client's.
+		if (name === "no-worker") continue;
 		if (!allowed.has(name)) {
 			console.warn("komarugram: ignored the parameter", name);
 			continue;
@@ -46,18 +51,22 @@
 		return;
 	}
 
+	const showProgress = (done, total) => {
+		progress.max = total;
+		progress.value = Math.min(done, total);
+	};
+
 	// The download, counted as it comes, for the progress bar.
 	const fetchCounted = async (url) => {
 		const response = await fetch(url);
 		if (!response.ok) throw new Error(url + ": " + response.status + " " + response.statusText);
 		const total = Number(response.headers.get("X-Uncompressed-Length") || response.headers.get("Content-Length")) || 0;
 		if (!response.body || total === 0) return response;
-		progress.max = total;
 		let loaded = 0;
 		const counted = response.body.pipeThrough(new TransformStream({
 			transform(chunk, controller) {
 				loaded += chunk.byteLength;
-				progress.value = Math.min(loaded, total);
+				showProgress(loaded, total);
 				controller.enqueue(chunk);
 			},
 		}));
@@ -69,6 +78,22 @@
 		action.className = danger ? "danger" : "";
 		action.hidden = false;
 		action.onclick = act;
+	};
+
+	// compile downloads and compiles the client. offline.js has it from the
+	// browser's disk, or keeps it there; without that it is only downloaded.
+	const compile = async (go) => {
+		const kept = await offline.client(showProgress);
+		if (kept) try {
+			return await WebAssembly.instantiateStreaming(kept, go.importObject);
+		} catch (err) {
+			// The server has got a new build since the page was loaded: the
+			// page is loaded again, once, for all of its files to be of one.
+			if (!offline.isMismatched()) throw err;
+			console.warn("komarugram: " + err);
+			if (offline.reload()) return new Promise(() => {});
+		}
+		return WebAssembly.instantiateStreaming(fetchCounted("messenger.wasm"), go.importObject);
 	};
 
 	// openStore mounts the disk where the client keeps its files, and tells
@@ -138,7 +163,7 @@
 			LANG: (navigator.language || "en").replace("-", "_") + ".UTF-8",
 		};
 		await new Promise((done) => fs.mkdir("/tmp", 0o777, done));
-		const { instance } = await WebAssembly.instantiateStreaming(fetchCounted("messenger.wasm"), go.importObject);
+		const { instance } = await compile(go);
 		statusText.textContent = "Запуск…";
 		progress.removeAttribute("value");
 		// The canvas is drawn on from here; the status goes once it is there.
@@ -146,6 +171,7 @@
 			if (document.querySelector("#giowindow canvas")) {
 				statusBox.hidden = true;
 				watch.disconnect();
+				offline.start();
 			}
 		});
 		watch.observe(document.getElementById("giowindow"), { childList: true, subtree: true });
@@ -157,8 +183,10 @@
 			event.preventDefault();
 			return "";
 		};
+		komarugramBackground.keepTimers(go);
 		await runClient(go, instance, (code, report) => {
 			watch.disconnect();
+			komarugramBackground.unread(0);
 			window.onbeforeunload = null;
 			document.getElementById("giowindow").hidden = true;
 			if (code === 0) {
@@ -174,5 +202,26 @@
 		console.error(err);
 		show("Не удалось запустить KomaruGram.", String(err && err.stack || err));
 	});
-	run(false);
+
+	// A newer build is taken before the client starts, never under a client
+	// in use. The user need not wait for its download.
+	const updating = (done, total, skip) => {
+		show("Загрузка новой версии KomaruGram…");
+		progress.hidden = false;
+		showProgress(done, total);
+		note.textContent = "Она откроется сама. Если не ждать, она загрузится в фоне и откроется в следующий раз.";
+		offer("Открыть прежнюю версию", false, skip);
+	};
+	(async () => {
+		if (query.has("no-worker")) await offline.remove();
+		else if (await offline.update(updating)) return;
+		if (!action.hidden) {
+			action.hidden = true;
+			show("Загрузка KomaruGram…");
+			note.textContent = "Экспериментальная версия для браузера.";
+		}
+		progress.hidden = false;
+		progress.removeAttribute("value");
+		run(false);
+	})();
 })();

@@ -5,6 +5,7 @@ package main
 import (
 	"strconv"
 	"strings"
+	"time"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -38,6 +39,7 @@ type noticeView struct {
 func viewOf(app *ui.App, locked bool) noticeView {
 	v := noticeView{locked: locked}
 	if app != nil {
+		v.locked = locked || app.LockDue(time.Now())
 		v.chat, v.focused = app.Showing()
 	}
 	return v

@@ -156,6 +156,7 @@ func renders() []render {
 		render{"saved-empty", "TestRenderEmptySavedMessages", []string{"SAVED_EMPTY_PNG={out}/saved-empty.png"}},
 		render{"shared", "TestRenderSharedMediaAndThemes", []string{"SHARED_PNG={out}/shared"}},
 		render{"own-gifts", "TestRenderOwnGifts", []string{"SHARED_PNG={out}/shared"}},
+		render{"notify-permission", "TestRenderNotifyPermission", []string{"NOTIFY_PNG_DIR={out}"}},
 		render{"registration-offer", "TestRenderRegistrationOffer", []string{"REGISTRATION_OFFER_PNG={out}/registration-offer"}},
 		render{"storage-usage", "TestRenderStorageUsage", []string{"USAGE_PNG_DIR={out}"}},
 		render{"storage-offer", "TestRenderStorageOffer", []string{"STORAGE_PNG_DIR={out}"}},

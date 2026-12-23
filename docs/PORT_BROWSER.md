@@ -568,10 +568,10 @@ separate security review.
   catalogs, favicons, lyrics and module downloads. Verify redirects,
   hashes, licenses and origin policy. Bundle essential resources locally
   where permitted. Do not silently introduce a proxy for private URLs.
-- **Desktop integration.** Reuse unsupported tray and notification paths
-  initially. Hide autostart, installer, wallpaper capture, native blur,
-  MPRIS, global hotkeys and external player settings. Use in-page notices.
-  Background push would require permission, a service worker and a push
+- **Desktop integration.** Reuse unsupported tray paths. Hide autostart,
+  installer, wallpaper capture, native blur, MPRIS, global hotkeys and
+  external player settings. Notifications are done, while the page is open:
+  [BUILD_WEB.md, "Notifications"](BUILD_WEB.md#notifications). Background push would require permission, a service worker and a push
   sender with a separate metadata and trust model.
 - **Mini Apps.** Done, in a sandboxed iframe in a window of the page's:
   [BUILD_WEB.md, "Mini Apps"](BUILD_WEB.md#mini-apps). Logins and TON

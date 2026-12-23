@@ -16,6 +16,14 @@ const inBrowser = true
 // HTTPS, it is in the page's memory. The page's loader tells.
 func storeKept() bool { return os.Getenv("KOMARUGRAM_STORE") == "disk" }
 
+// showUnread puts the count of unread chats in the page's title and on the
+// icon of an installed page (web/background.js).
+func showUnread(n int) {
+	if page := js.Global().Get("komarugramBackground"); page.Truthy() {
+		page.Call("unread", n)
+	}
+}
+
 // persistStore asks the browser not to delete the client's data when room is
 // short. It is asked once there is an account to lose: Firefox shows the
 // user a question.

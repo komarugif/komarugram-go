@@ -1528,9 +1528,13 @@
 
 "notify.all_accounts" = "All accounts";
 "notify.all_accounts_hint" = "Turn this off if you want to receive notifications only from the account you are currently using.";
+"notify.allow" = "Allow";
+"notify.askable" = "KomaruGram can tell of new messages while its tab is in the background. The browser will ask for permission first.";
+"notify.browser" = "Notifications in the browser";
 "notify.channels" = "Channels";
 "notify.chats" = "Notifications for chats";
 "notify.chats_hint" = "Muted chats stay silent.";
+"notify.denied" = "The browser blocks notifications from this site. Allow them in the site's settings: they open from the icon beside the address.";
 "notify.desktop" = "Desktop notifications";
 "notify.from" = "Show notifications from";
 "notify.global" = "Global settings";
@@ -1538,11 +1542,15 @@
 "notify.name" = "Name";
 "notify.new_message" = "You have a new message";
 "notify.off" = "Off";
+"notify.offer_body" = "KomaruGram can tell of new messages while its tab is in the background. Notifications come only while the tab is open. This can be changed later in Settings → Notifications and Sounds.";
+"notify.offer_later" = "Not Now";
+"notify.offer_title" = "Turn On Notifications?";
 "notify.on" = "On";
 "notify.private" = "Private chats";
 "notify.shown" = "Show in notifications";
 "notify.sound" = "Allow sound";
 "notify.text" = "Text";
+"notify.unsupported" = "This browser shows no notifications from this page. They need HTTPS, and on an iPhone or iPad the page must be added to the Home Screen.";
 
 "number.decimal" = ".";
 

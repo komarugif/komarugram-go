@@ -5,6 +5,11 @@
 <title>KomaruGram</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0f4f8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17212b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-apple.png">
 <link rel="stylesheet" href="windows.css">
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #f0f4f8; font: 15px system-ui, sans-serif; color: #222; }
@@ -22,6 +27,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #f0f4f8; fon
 #crash a:hover { background: #095888; }
 #status pre { overflow-wrap: anywhere; max-height: 35vh; overflow: auto; max-width: 90vw; white-space: pre-wrap; text-align: left; font-size: 13px; }
 </style>
+<script src="files.js"></script>
+<script src="offline.js"></script>
+<script src="background.js"></script>
 <script src="memfs.js"></script>
 <script src="store.js"></script>
 <script src="wasm_exec.js"></script>

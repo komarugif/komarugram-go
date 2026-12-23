@@ -94,7 +94,14 @@ func build(out string, names bool) error {
 		return err
 	}
 	// The Mini App of -demo, which a page cannot serve itself.
-	return writeFiles(filepath.Join(out, miniapp.DemoPath), miniapp.DemoFiles())
+	if err := writeFiles(filepath.Join(out, miniapp.DemoPath), miniapp.DemoFiles()); err != nil {
+		return err
+	}
+	if err := writeIcons(out); err != nil {
+		return err
+	}
+	// The last of the build: it lists the others.
+	return writeList(out)
 }
 
 func writeFiles(out string, files fs.FS) error {
@@ -161,13 +168,15 @@ func copyFile(dst, src string) error {
 // and Telegram's WebSocket servers. The client compiles WebAssembly, and
 // Gio sets the style of the elements it makes. A Mini App is a page of any
 // site, in a frame that keeps it from the client (web/miniapp.js); no other
-// site may have the client in a frame.
+// site may have the client in a frame. Workers, the service worker too, are
+// allowed by script-src, and the manifest by default-src.
 const contentSecurity = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; " +
 	"style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; " +
 	"connect-src 'self' wss://*.web.telegram.org; frame-src 'self' https:; frame-ancestors 'self'; object-src 'none'; base-uri 'none'"
 
 // handler serves dir, the client's WebAssembly compressed when the browser
-// takes it so, and nothing cached: a build replaces the files. With relay
+// takes it so, and nothing cached without asking: a build replaces the files,
+// and what the page keeps of one (web/offline.js) is its own. With relay
 // set it also fetches for the page what other sites refuse it.
 func handler(dir string, relay *relay) http.Handler {
 	files := http.FileServer(http.Dir(dir))

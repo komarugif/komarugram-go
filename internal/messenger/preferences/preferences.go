@@ -519,6 +519,9 @@ type Notify struct {
 	// AllAccounts tells of every account's messages, not only of the one
 	// used last.
 	AllAccounts bool `json:"all_accounts"`
+	// Offered is set once a browser's client has offered to ask the browser
+	// for its permission: it does not offer again.
+	Offered bool `json:"offered,omitempty"`
 }
 
 // Ghost is what the accounts tell others: see model.Ghost. Everything is

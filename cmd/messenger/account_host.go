@@ -107,6 +107,8 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
+	// unread counts the unread chats for a browser's page, nil elsewhere.
+	unread *unreadCounter
 	// media are the desktop's media controls, nil where there are none.
 	media    *ui.MediaControls
 	quitting bool
@@ -407,6 +409,7 @@ func (h *accountWindows) forgetSession(id string, s *accountSession) {
 		delete(h.sessions, id)
 	}
 	h.mu.Unlock()
+	h.unread.Changed()
 }
 
 // hold keeps the process running for background work.
@@ -421,6 +424,7 @@ func (h *accountWindows) newSession() *accountSession {
 	s := newSession(h.hold(), func(s *accountSession) {
 		if id := s.accountID(); id != "" {
 			h.updateProfile(id, s.store.Me(), s.window.Load())
+			h.unread.Changed()
 		}
 		s.invalidate()
 	}, func(s *accountSession) {
@@ -642,6 +646,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				OfferEmoji:     true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
+				OfferNotifications:      inBrowser,
 				Uninstall:               h.uninstaller(),
 				ImportTData: func(ctx context.Context, archive []byte) error {
 					return h.importTData(ctx, archive, imported)

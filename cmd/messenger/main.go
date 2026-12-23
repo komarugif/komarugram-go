@@ -336,6 +336,10 @@ func main() {
 	balloon := &trayBalloon{}
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
+	if inBrowser {
+		accounts.unread = &unreadCounter{count: accounts.unreadChats, show: showUnread}
+		sharedPreferences.Subscribe(accounts.unread.Changed)
+	}
 	media, closeMedia := startMediaControls(sharedPreferences, catalog.T("app.title"))
 	accounts.media = media
 	icon, err := tray.Start(tray.Options{
@@ -518,7 +522,13 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			}
 		})
 	})
+	var unread *unreadCounter
+	if inBrowser {
+		unread = &unreadCounter{count: func() int { return ui.UnreadChats(store.Chats()) }, show: showUnread}
+		unread.Changed()
+	}
 	store.SetChanged(func() {
+		unread.Changed()
 		if w := window.Load(); w != nil {
 			w.Invalidate()
 		}
@@ -529,6 +539,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			defer crash.Recover("demo receive", nil)
 			for range time.Tick(receive) {
 				store.Receive()
+				unread.Changed()
 				if w := window.Load(); w != nil {
 					w.Invalidate()
 				}
@@ -555,6 +566,8 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			OpenWindow:    process.Open,
 			OfferEmoji:    !quiet,
 			MediaControls: media,
+			// The demo's messages come only with -demo-notify.
+			OfferNotifications: inBrowser && receive > 0 && !quiet,
 		})
 		window.Store(w)
 		app.Store(content)

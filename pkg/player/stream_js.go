@@ -83,6 +83,9 @@ func startWorker() error {
 	if !workers.Truthy() {
 		return errors.New("the browser has no service workers here")
 	}
+	if js.Global().Get("komarugramNoWorker").Truthy() {
+		return errors.New("the page was opened without its service worker")
+	}
 	streams.Lock()
 	if !streams.listens {
 		streams.listens = true
@@ -93,8 +96,9 @@ func startWorker() error {
 	if workers.Get("controller").Truthy() {
 		return nil
 	}
-	// Registered before, it is not again: that would wait for what the worker
-	// still does for a page just left. The browser updates it by itself.
+	// Registered before, by the page once the client ran (web/offline.js), it
+	// is not again: that would wait for what the worker still does for a page
+	// just left.
 	registration, err := await(workers.Call("getRegistration"))
 	if err != nil {
 		return err
@@ -107,7 +111,12 @@ func startWorker() error {
 			return err
 		}
 	}
-	registration.Get("active").Call("postMessage", "claim")
+	// The worker serves pages of its own build only (web/stream.js).
+	build := ""
+	if list := js.Global().Get("komarugramBuild"); list.Truthy() {
+		build = list.Get("id").String()
+	}
+	registration.Get("active").Call("postMessage", map[string]any{"claim": build})
 	for wait := time.Now().Add(workerTimeout); !workers.Get("controller").Truthy(); {
 		if time.Now().After(wait) {
 			return errors.New("the service worker does not serve the page")

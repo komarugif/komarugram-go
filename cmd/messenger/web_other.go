@@ -10,5 +10,8 @@ const inBrowser = false
 // storeKept is set when what the client keeps outlives it.
 func storeKept() bool { return true }
 
+// showUnread shows the count of unread chats, in a browser's page only.
+func showUnread(int) {}
+
 // persistStore asks the browser to keep the client's data.
 func persistStore() {}

@@ -48,6 +48,7 @@ import (
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/miniappprefs"
+	"komarugram/internal/notify"
 	"komarugram/internal/pagevideo"
 	"komarugram/internal/wallpaper"
 	"komarugram/pkg/miniapp"
@@ -239,6 +240,8 @@ type App struct {
 	emojiOffer *emojiOffer
 	// registrationOffer asks to send the registration points of the chats.
 	registrationOffer *registrationOffer
+	// notifyOffer offers to have the browser allow notifications.
+	notifyOffer *notifyOffer
 	// storageOffer asks where Local Premium keeps its lists.
 	storageOffer *storageOffer
 	// storageTold is the account whose channel the store was told of.
@@ -286,6 +289,9 @@ type Services struct {
 	// registration points the account's chats tell (registration_offer.go),
 	// where the store collects them; tests and renders leave it off.
 	OfferRegistrationPoints bool
+	// OfferNotifications lets the window offer to have the browser ask for
+	// its permission to show notifications (notify_offer.go).
+	OfferNotifications bool
 	// PeerBadges knows who wears the marks of exteraGram, AyuGram and
 	// KomaruGram beside a name; nil shows none, as in tests and the demo,
 	// which reach no one.
@@ -423,6 +429,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.connectionFailed = newConnectionFailedDialog()
 	if services.OfferEmoji {
 		a.emojiOffer = newEmojiOffer()
+	}
+	if services.OfferNotifications {
+		a.notifyOffer = newNotifyOffer()
 	}
 	if source, ok := store.(model.RegistrationPointSource); ok && services.OfferRegistrationPoints {
 		a.registrationOffer = newRegistrationOffer(source)
@@ -573,6 +582,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			log.Printf("save settings: %v", err)
 		}
 	}
+	a.settings.notifyView.ask = func() { notify.Ask(w.Invalidate) }
 	a.settings.ghost = func() preferences.Ghost { return a.visibility().Ghost }
 	a.settings.setGhost = func(g preferences.Ghost) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Ghost = g })
@@ -1454,6 +1464,12 @@ func (a *App) Update(gtx layout.Context) {
 	if a.storageOffer != nil {
 		a.storageOffer.Update(gtx, a.chats.toast.Show, a.catalog(), a.window.Invalidate)
 	}
+	if a.notifyOffer != nil {
+		busy := a.emojiOffer != nil && a.emojiOffer.modal.Shown() ||
+			a.registrationOffer != nil && a.registrationOffer.modal.Shown() ||
+			a.storageOffer != nil && a.storageOffer.modal.Shown()
+		a.notifyOffer.Update(gtx, a.settings.notifyView, busy)
+	}
 	tellSendFailure(a.store, a.chats.toast.Show, a.catalog())
 	a.takeMusicAction(gtx)
 	a.watchWalletDappRequests(gtx)
@@ -2295,6 +2311,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.storageOffer != nil {
 		a.storageOffer.Layout(overlayGtx, a.catalog())
 	}
+	if a.notifyOffer != nil {
+		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
+	}
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -2715,6 +2734,18 @@ func (a *App) checkWindowLock(gtx layout.Context) bool {
 		gtx.Execute(op.InvalidateCmd{At: deadline})
 	}
 	return false
+}
+
+// LockDue reports whether the window has not been used for as long as it
+// takes to lock, from any goroutine. A window locks as it draws, and a hidden
+// one, as a browser's tab in the background, does not draw: what is told of
+// its messages meanwhile must tell no more than of a locked one.
+func (a *App) LockDue(now time.Time) bool {
+	if a.security == nil || a.security.manager == nil || !a.security.manager.Enabled() {
+		return false
+	}
+	minutes, last := a.preferences.Global().AutoLockMinutes, a.window.LastInput()
+	return minutes > 0 && !last.IsZero() && now.Sub(last) >= time.Duration(minutes)*time.Minute
 }
 
 func (a *App) restoreAccountTitle() {

@@ -2,7 +2,8 @@
 
 // Package notify shows desktop notifications: through the freedesktop
 // Notifications service on Linux and FreeBSD, the notify command on Haiku,
-// and as the tray icon's balloon on Windows, which shows them as toasts.
+// as the tray icon's balloon on Windows, which shows them as toasts, and as
+// the browser's own from a page.
 package notify
 
 import "unicode/utf8"
@@ -32,6 +33,22 @@ type Notifier interface {
 	Clicked(token string)
 	Close()
 }
+
+// Permission is whether the client may show notifications. Only a browser
+// asks the user; elsewhere it is always Granted.
+type Permission uint8
+
+const (
+	Granted Permission = iota
+	// Askable is before the user was asked, by Ask.
+	Askable
+	// Denied is the user's or the browser's refusal, which only the
+	// browser's settings of the site take back.
+	Denied
+	// Unsupported is a page the browser shows no notifications of: one
+	// without HTTPS, or, on an iPhone, one not on the home screen.
+	Unsupported
+)
 
 // clip shortens s to n runes, with an ellipsis.
 func clip(s string, n int) string {

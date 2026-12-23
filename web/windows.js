@@ -253,8 +253,9 @@
 		update() {
 			this.view.gioFocused = this === active && !this.folded && document.hasFocus();
 			// Do not re-enter Go while Configure or Perform is on the stack.
-			if (!this.pending) this.pending = requestAnimationFrame(() => {
-				this.pending = 0;
+			if (this.pending) return;
+			const tell = () => {
+				this.pending = null;
 				// A page in a window is given the focus by a click before the
 				// window is active: miniapp.js sees it, and raises the window.
 				const focused = document.activeElement;
@@ -271,7 +272,15 @@
 						], { duration: 250, fill: "backwards", easing: "cubic-bezier(0,0,0,1)" });
 					}
 				}
-			});
+			};
+			// A hidden page gets no animation frames.
+			if (document.hidden) {
+				const timer = setTimeout(tell);
+				this.pending = () => clearTimeout(timer);
+			} else {
+				const frame = requestAnimationFrame(tell);
+				this.pending = () => cancelAnimationFrame(frame);
+			}
 		}
 
 		// Gio removes its canvas as soon as dispose returns. Animate an
@@ -316,7 +325,7 @@
 		}
 
 		dispose() {
-			cancelAnimationFrame(this.pending);
+			this.pending?.();
 			if (!this.primary && animate && !this.enter) this.leave();
 			this.opening?.cancel();
 			windows.splice(windows.indexOf(this), 1);
@@ -342,4 +351,16 @@
 	}
 	window.addEventListener("resize", () => windows.forEach(w => w.layout()));
 	for (const type of ["focus", "blur"]) window.addEventListener(type, () => active?.update());
+	// A tab left loses the focus and is hidden before the next frame: the
+	// client would take itself for the window in use until the tab is shown
+	// again, and tell of no message in the chat it shows.
+	document.addEventListener("visibilitychange", () => {
+		for (const w of windows) {
+			if (!w.pending) continue;
+			w.pending();
+			w.pending = null;
+			w.update();
+		}
+		active?.update();
+	});
 })();
