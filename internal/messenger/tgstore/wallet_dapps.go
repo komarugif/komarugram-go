@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -731,6 +732,11 @@ func (s *Store) WalletDappAbandon(ask model.WalletDappAsk) {
 // that wait: once the wallet stands ready, after a connect, on the
 // server's own word of a session, and after a request is answered.
 func (s *Store) pollWalletDapps() {
+	if runtime.GOOS == "js" {
+		// A page has no TON Connect yet (docs/BUILD_WEB.md, "The wallet"):
+		// a request is left for the user's other clients to answer.
+		return
+	}
 	c := s.history
 	c.mu.Lock()
 	w := &s.money

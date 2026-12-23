@@ -2852,6 +2852,7 @@
 "wallet.chat_failed" = "Не удалось начать перевод. Попробуйте ещё раз.";
 "wallet.chat_loading" = "Ищем кошелёк получателя…";
 "wallet.chat_minimum" = "Минимальная сумма перевода — {amount}.";
+"wallet.chat_not_kept" = "Браузер не хранит данные клиента, и запись о переводе пропала бы вместе со вкладкой. Откройте KomaruGram там, где данные сохраняются.";
 "wallet.chat_password" = "Облачный пароль Telegram";
 "wallet.chat_password_note" = "Введите облачный пароль Telegram, чтобы подтвердить перевод.";
 "wallet.chat_password_invalid" = "Неверный облачный пароль Telegram.";

@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +47,10 @@ func checkTelegramTransfer(t *testing.T, gasless bool) {
 				return []byte(`{"ok":true,"result":{"balance":"150000000","state":"uninitialized","sync_utime":1730000000}}`), nil
 			}
 			return []byte(`{"ok":true,"result":{"balance":"1000000000","state":"uninitialized","sync_utime":1730000000}}`), nil
+		case !req.Post && strings.Contains(req.URL, "/api/v3/walletStates"):
+			return []byte(`{"wallets":[{"address":"x","balance":"1000000000","is_wallet":true,"seqno":0,"status":"uninit","wallet_id":0,"last_transaction_hash":"","last_transaction_lt":"0","code_hash":""}]}`), nil
+		case !req.Post && strings.Contains(req.URL, "/api/v3/"):
+			return []byte(`{"transactions":[]}`), nil
 		case req.Post && req.URL == mainnetEmulate:
 			_, from := model.WalletAddressForms(source)
 			_, to := model.WalletAddressForms(destination)
@@ -112,8 +118,10 @@ func checkTelegramTransfer(t *testing.T, gasless bool) {
 		}
 	}
 	calls := 0
+	cut := &mapJournal{}
 	result, err := engine.SendChatTransfer(ctx, "chat-send", destination, amount, gasless, func(_ context.Context, signed, relayed []byte) error {
 		calls++
+		cut.values = maps.Clone(journal.values)
 		magic := []byte{0xb5, 0xee, 0x9c, 0x72}
 		entry, found, err := journal.Load("chat-wallet", "outgoing-transfer")
 		if !bytes.HasPrefix(signed, magic) || err != nil || !found ||
@@ -130,5 +138,22 @@ func checkTelegramTransfer(t *testing.T, gasless bool) {
 	})
 	if err != nil || result.Phase != "submitted" || calls != 1 || len(secrets.reads) == before {
 		t.Fatalf("chat submission: %+v, callbacks %d, error %v", result, calls, err)
+	}
+
+	// The client ended while Telegram had the transfer and had not answered:
+	// the next one finds it in the journal, open, and signs no other.
+	reads := len(secrets.reads)
+	next, err := NewEngine(ctx, Host{Provider: provider, Journal: cut, Secrets: secrets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close(context.Background())
+	if err := next.OpenClient(ctx, kept); err != nil {
+		t.Fatal(err)
+	}
+	status, err := next.ResolveChatTransfer(ctx)
+	if err != nil || status.OperationID != "chat-send" || len(secrets.reads) != reads || calls != 1 ||
+		slices.Contains([]string{"", "idle", "confirmed", "expired", "replaced", "sequenceNumberConsumed", "failed", "cancelled"}, status.Phase) {
+		t.Fatalf("an interrupted transfer came back as %+v, error %v", status, err)
 	}
 }

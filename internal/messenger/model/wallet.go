@@ -293,6 +293,7 @@ var (
 	ErrWalletChatBackup       = errors.New("the sender has no recoverable wallet backup")
 	ErrWalletChatPending      = errors.New("a prior wallet transfer is awaiting resolution")
 	ErrWalletChatQuote        = errors.New("the wallet transfer quote has expired")
+	ErrWalletNotKept          = errors.New("nothing to keep the record of a transfer in")
 	ErrWalletAddressRecipient = errors.New("invalid or own wallet destination address")
 	ErrWalletMinimumTransfer  = errors.New("transfer amount is below the wallet minimum")
 	ErrWalletGaslessChanged   = errors.New("Telegram's sponsored transfer terms have changed")

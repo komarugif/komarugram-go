@@ -12,17 +12,26 @@ import (
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/wasmmodule"
-	"komarugram/pkg/sandbox"
 )
 
-// Engine is the wallet engine module running in the project's sandbox:
+// engineSlow is how long the engine may take over one operation. The
+// operations wait on the provider, which is the client's own MTProto
+// request: the limit must cover it, and the caller may not use the engine
+// on the frame goroutine anyway.
+const engineSlow = 2 * time.Minute
+
+// engineMemory is the most memory an engine may hold.
+const engineMemory = 128 << 20
+
+// Engine is the wallet engine module running in the project's sandbox, or
+// in a browser in a worker of its own (engine_js.go):
 // one instance per account, with that account's host. The engine's
 // operations are blocking, and its host callbacks are called within
 // them; start them on a goroutine of their own and show what they
 // answer when it arrives.
 type Engine struct {
-	runtime     *sandbox.Runtime
-	module      sandbox.Module
+	runtime     engineRuntime
+	module      engineModule
 	host        Host
 	scratchSize int
 	network     string
@@ -36,6 +45,26 @@ var errScratchTooLarge = errors.New("wallet: response exceeds the engine's scrat
 // time it is needed, as the decoders are.
 func NewEngine(ctx context.Context, host Host) (*Engine, error) {
 	return newEngine(ctx, host, wasmmodule.GramWallet)
+}
+
+// checkHost refuses a host with a part missing: the engine calls them all.
+func checkHost(host Host) error {
+	if host.Provider == nil || host.Secrets == nil || host.Journal == nil {
+		return errors.New("wallet: the host must provide the provider, the secrets and the journal")
+	}
+	return nil
+}
+
+// start readies a module just instantiated.
+func (e *Engine) start(ctx context.Context) (err error) {
+	e.scratchSize, err = e.call(ctx, "shim_scratch_len")
+	if err != nil {
+		return err
+	}
+	if e.scratchSize < 4 {
+		return errors.New("wallet: invalid engine scratch buffer size")
+	}
+	return e.callJSON(ctx, "shim_init", nil, nil)
 }
 
 // Close tears the engine's sandbox down.
@@ -109,9 +138,11 @@ func (e *Engine) writeScratch(data []byte) error {
 	if err != nil {
 		return err
 	}
-	header := make([]byte, 4, 4+len(data))
-	binary.LittleEndian.PutUint32(header, uint32(len(data)))
-	if !e.module.Memory().Write(ptr, append(header, data...)) {
+	answer := make([]byte, 4+len(data))
+	defer clear(answer)
+	binary.LittleEndian.PutUint32(answer, uint32(len(data)))
+	copy(answer[4:], data)
+	if !e.module.Memory().Write(ptr, answer) {
 		return errors.New("wallet: scratch write out of memory")
 	}
 	return nil
@@ -149,7 +180,8 @@ func (e *Engine) result() []byte {
 	// The buffer has carried the host's answers — a secret among them —
 	// and what the module answered with; now that the answer is read,
 	// neither is to sit in it until the next call overwrites them.
-	_ = e.module.Memory().Write(ptr, make([]byte, e.scratchSize))
+	wipeMemory(e.module, ptr, uint32(e.scratchSize))
+	clear(body) // In a browser it is a copy.
 	return answer
 }
 
@@ -167,7 +199,7 @@ func (e *Engine) string(ptr, length uint32) string {
 // The host imports
 // ---------------------------------------------------------------------------
 
-func (e *Engine) onHTTP(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onHTTP(ctx context.Context, mod engineModule, stack []uint64) {
 	post, urlPtr, urlLen, bodyPtr, bodyLen := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
 	var body []byte
 	if bodyLen > 0 {
@@ -202,7 +234,7 @@ func (e *Engine) onHTTP(ctx context.Context, mod sandbox.Module, stack []uint64)
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretRead(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onSecretRead(ctx context.Context, mod engineModule, stack []uint64) {
 	reason, promptPtr, promptLen, refPtr, refLen := Reason(uint32(stack[0])), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), uint32(stack[4])
 	secret, err := e.host.Secrets.Read(reason, e.string(promptPtr, promptLen), e.string(refPtr, refLen))
 	if err != nil {
@@ -218,7 +250,7 @@ func (e *Engine) onSecretRead(ctx context.Context, mod sandbox.Module, stack []u
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretStore(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onSecretStore(ctx context.Context, mod engineModule, stack []uint64) {
 	refPtr, refLen, dataPtr, dataLen, presence := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3]), stack[4]
 	data, _ := mod.Memory().Read(dataPtr, dataLen)
 	if err := e.host.Secrets.Store(e.string(refPtr, refLen), data, presence != 0); err != nil {
@@ -229,7 +261,7 @@ func (e *Engine) onSecretStore(ctx context.Context, mod sandbox.Module, stack []
 	stack[0] = 0
 }
 
-func (e *Engine) onSecretDelete(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onSecretDelete(ctx context.Context, mod engineModule, stack []uint64) {
 	refPtr, refLen := uint32(stack[0]), uint32(stack[1])
 	if err := e.host.Secrets.Delete(e.string(refPtr, refLen)); err != nil {
 		stack[0] = uint64(secretErrorKind(err))
@@ -266,7 +298,7 @@ func journalRecordToWire(record JournalRecord) journalWireRecord {
 	return journalWireRecord{Version: record.Version, Payload: payload}
 }
 
-func (e *Engine) onJournalLoad(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onJournalLoad(ctx context.Context, mod engineModule, stack []uint64) {
 	recordIDPtr, recordIDLen, slotPtr, slotLen := uint32(stack[0]), uint32(stack[1]), uint32(stack[2]), uint32(stack[3])
 	record, ok, err := e.host.Journal.Load(e.string(recordIDPtr, recordIDLen), e.string(slotPtr, slotLen))
 	switch {
@@ -290,7 +322,7 @@ func (e *Engine) onJournalLoad(ctx context.Context, mod sandbox.Module, stack []
 	stack[0] = 0
 }
 
-func (e *Engine) onJournalCompareExchange(ctx context.Context, mod sandbox.Module, stack []uint64) {
+func (e *Engine) onJournalCompareExchange(ctx context.Context, mod engineModule, stack []uint64) {
 	mutationPtr, mutationLen := uint32(stack[0]), uint32(stack[1])
 	var mutation struct {
 		Key struct {

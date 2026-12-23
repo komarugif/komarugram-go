@@ -283,6 +283,8 @@ func (d *chatWalletDialog) apply(result chatWalletReply) {
 		d.err = "wallet.chat_backup"
 	case errors.Is(result.err, model.ErrWalletChatPending):
 		d.err = "wallet.chat_pending"
+	case errors.Is(result.err, model.ErrWalletNotKept):
+		d.err = "wallet.chat_not_kept"
 	case errors.Is(result.err, model.ErrWalletChatQuote):
 		d.err = "wallet.chat_quote_expired"
 	case errors.Is(result.err, model.ErrWalletGaslessChanged):

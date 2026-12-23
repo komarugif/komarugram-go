@@ -10,9 +10,11 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"runtime"
 	"time"
 
 	"github.com/gotd/td/tg"
+	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/wallet"
 )
@@ -306,6 +308,9 @@ func (s *Store) walletChatEngine(ctx context.Context, api *tg.Client, address st
 	if cache == nil {
 		return nil, errors.New("wallet: account journal is unavailable")
 	}
+	if err := settleWalletJournal(cache); err != nil {
+		return nil, err
+	}
 	// Rust represents the public key's byte vector as a JSON array.
 	keyArray := make([]int, len(key))
 	for i, b := range key {
@@ -319,7 +324,7 @@ func (s *Store) walletChatEngine(ctx context.Context, api *tg.Client, address st
 		return nil, err
 	}
 	engine, err := wallet.NewEngine(ctx, wallet.Host{
-		Provider: wallet.MainnetReadProvider{Telegram: wallet.ToncenterProvider{API: api}},
+		Provider: wallet.MainnetReadProvider{Telegram: wallet.ToncenterProvider{API: s.toncenterAPI(ctx, api)}},
 		Secrets:  secret, Journal: chatWalletJournal{ctx: ctx, cache: cache},
 	})
 	if err != nil {
@@ -377,7 +382,8 @@ func (*chatWalletSecret) Store(string, []byte, bool) error { return wallet.ErrNo
 func (*chatWalletSecret) Delete(string) error              { return wallet.ErrNoSecret }
 
 // The store's walletChatMu serializes all engine calls to this account's
-// journal. SQLite commits each replacement before the engine may submit.
+// journal. SQLite commits each replacement before the engine may submit, and
+// a browser has it on the disk by then (settleWalletJournal).
 type chatWalletJournal struct {
 	ctx   context.Context
 	cache historyCache
@@ -397,10 +403,50 @@ func (j chatWalletJournal) CompareExchange(m wallet.JournalMutation) (wallet.Jou
 		if err := j.cache.Put(j.ctx, "wallet-journal/"+m.RecordID+"/"+m.Slot, m.Replacement); err != nil {
 			return wallet.JournalResult{}, err
 		}
+		if err := settleWalletJournal(j.cache); err != nil {
+			return wallet.JournalResult{}, err
+		}
 		return wallet.JournalResult{Applied: true, Current: &m.Replacement}, nil
 	}
 	if found {
 		return wallet.JournalResult{Current: &current}, nil
 	}
 	return wallet.JournalResult{}, nil
+}
+
+// settleWalletJournal has what the journal was told outlive the client from
+// here on, even a tab closed at once. A cache that goes with the page keeps
+// no journal, and nothing is sent without one.
+func settleWalletJournal(cache historyCache) error {
+	c, ok := cache.(interface{ Settle() error })
+	if !ok {
+		return nil
+	}
+	err := c.Settle()
+	if errors.Is(err, historycache.ErrNotKept) {
+		return model.ErrWalletNotKept
+	}
+	return err
+}
+
+// toncenterAPI is the connection to ask Toncenter through. On the desktop it
+// is the account's own, with a direct request where that fails
+// (wallet.MainnetReadProvider). A page has no other way than Telegram, so it
+// asks where the official clients do: Telegram's proxy is on the DC of web
+// files.
+func (s *Store) toncenterAPI(ctx context.Context, api *tg.Client) *tg.Client {
+	if runtime.GOOS != "js" {
+		return api
+	}
+	config, err := s.inlineConfig(ctx, api)
+	if err != nil || config.webDC == 0 || config.webDC == s.Me().DC {
+		return api
+	}
+	s.history.mu.Lock()
+	pool := s.history.pool
+	s.history.mu.Unlock()
+	if pool == nil {
+		return api
+	}
+	return pool.Client(ctx, config.webDC)
 }

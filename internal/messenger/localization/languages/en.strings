@@ -2737,6 +2737,7 @@
 "wallet.chat_failed" = "The transfer could not be started. Try again.";
 "wallet.chat_loading" = "Looking up the recipient’s wallet…";
 "wallet.chat_minimum" = "The minimum transfer is {amount}.";
+"wallet.chat_not_kept" = "This browser does not keep the client’s data, so the record of a transfer would be lost with the tab. Open KomaruGram where its data is kept.";
 "wallet.chat_password" = "Telegram cloud password";
 "wallet.chat_password_note" = "Enter your Telegram cloud password to authorize this transfer.";
 "wallet.chat_password_invalid" = "The Telegram cloud password is incorrect.";

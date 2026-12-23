@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -93,12 +94,7 @@ func (j *mapJournal) CompareExchange(mutation JournalMutation) (JournalResult, e
 // the secret store, the refresh crosses the provider interface, and the
 // section reads the engine's snapshot in the model's own types.
 func TestEngineCreatesRefreshesAndMaps(t *testing.T) {
-	if testing.Short() {
-		t.Skip("needs the wallet engine module")
-	}
-	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
-		t.Skip("set KOMARUGRAM_WALLET_WASM to the module build")
-	}
+	needEngine(t)
 	provider := &fixtureProvider{}
 	secrets := &mapSecrets{values: map[string][]byte{}}
 	host := Host{Provider: provider, Secrets: secrets, Journal: &mapJournal{values: map[string]JournalRecord{}}}
@@ -202,6 +198,21 @@ func TestActivityItemMaps(t *testing.T) {
 	}
 	if got.Comment != "" {
 		t.Fatalf("comment: %q", got.Comment)
+	}
+}
+
+// needEngine skips a test without the module's build. A browser has no
+// environment to name one in, and takes the pinned one from the relay.
+func needEngine(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs the wallet engine module")
+	}
+	if runtime.GOOS == "js" {
+		return
+	}
+	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
+		t.Skip("set KOMARUGRAM_WALLET_WASM to the module build")
 	}
 }
 

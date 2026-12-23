@@ -7,9 +7,7 @@ package wallet
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
-	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -19,22 +17,28 @@ import (
 	"komarugram/pkg/sandbox"
 )
 
+type (
+	engineRuntime = *sandbox.Runtime
+	engineModule  = sandbox.Module
+)
+
+// wipeMemory zeroes length bytes of the module's memory at ptr, which Read
+// answers a view into.
+func wipeMemory(module engineModule, ptr, length uint32) {
+	if memory, ok := module.Memory().Read(ptr, length); ok {
+		clear(memory)
+	}
+}
+
 func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engine, error) {
-	if host.Provider == nil || host.Secrets == nil || host.Journal == nil {
-		return nil, errors.New("wallet: the host must provide the provider, the secrets and the journal")
+	if err := checkHost(host); err != nil {
+		return nil, err
 	}
 	module, err := source.Load(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("wallet: engine module: %w", err)
 	}
-	rt, err := sandbox.NewRuntime(ctx, sandbox.Limits{
-		Memory: 128 << 20,
-		// The engine's operations wait on the provider, which is the
-		// client's own MTProto request: the sandbox's slow-operation
-		// limit must cover it, and the caller may not use the engine on
-		// the frame goroutine anyway.
-		Slow: 2 * time.Minute,
-	})
+	rt, err := sandbox.NewRuntime(ctx, sandbox.Limits{Memory: engineMemory, Slow: engineSlow})
 	if err != nil {
 		return nil, err
 	}
@@ -75,16 +79,7 @@ func newEngine(ctx context.Context, host Host, source wasmmodule.Module) (*Engin
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wallet: instantiate: %w", err)
 	}
-	e.scratchSize, err = e.call(ctx, "shim_scratch_len")
-	if err != nil {
-		_ = rt.Close(ctx)
-		return nil, err
-	}
-	if e.scratchSize < 4 {
-		_ = rt.Close(ctx)
-		return nil, errors.New("wallet: invalid engine scratch buffer size")
-	}
-	if err := e.callJSON(ctx, "shim_init", nil, nil); err != nil {
+	if err := e.start(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, err
 	}

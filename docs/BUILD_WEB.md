@@ -258,8 +258,8 @@ as well.
 
 ## Decoder workers
 
-Ship `sandbox.js`, `decoder.js` and `oto-worklet.js` from the same build
-beside the loader.
+Ship `sandbox.js`, `decoder.js`, `wallet-worker.js` and `oto-worklet.js`
+from the same build beside the loader.
 Allow workers from the page's origin. The server's existing script policy
 allows this. The decoder bridge needs neither shared memory nor isolation
 headers. Try `/?demo&demo-quiet&demo-open=sticker` and
@@ -289,9 +289,10 @@ are bundled for the web demo because its filesystem starts empty.
   formats require a complete input of at most 8 MiB. An outstanding host
   read relies on its source for cancellation. The pinned AVC and AAC
   binaries are available through the [relay](#the-relay).
-- The browser wallet engine is unavailable. Its host requires access to
-  secrets, the journal and provider calls. Decoder workers get none of
-  those capabilities. The memory filesystem and SQLite path are unchanged.
+- The wallet's engine does not run in these workers, and they get none of
+  what it is given: secrets, the journal, requests to Telegram. It has a
+  worker of its own ([The wallet](#the-wallet)). The memory filesystem and
+  SQLite path are unchanged.
 
 ### Photos
 
@@ -534,6 +535,54 @@ The demo's app is `miniapp-demo/` beside the client, which `cmd/web-build`
 writes from `pkg/miniapp`'s assets. It has the client's origin, so its frame
 has none, and its `localStorage` is unavailable.
 
+## The wallet
+
+Money works as on the desktop: the balance and the history, the recovery
+phrase, transfers from Money and from a chat. The engine is the same pinned
+module, taken through the [relay](#the-relay); without a relay what needs
+the engine fails, and the balance and the history still show.
+
+- **A worker for each engine** (`web/wallet-worker.js`, started by
+  `internal/messenger/wallet/engine_js.go`). It runs nothing else and ends
+  with the engine, which wipes its memory first. The client compiles the
+  very bytes whose SHA-256 it checked and hands the worker the compiled
+  module, which is kept for a minute for the next engine. The limits are the
+  desktop's: 128 MiB of memory, 2 minutes of computing. An engine that hangs
+  or fails is ended with its worker, and the operation fails.
+- **Waiting for the client.** The engine's imports are synchronous, and
+  their answers (Telegram, the journal, the secret) are not. The worker
+  leaves the call by an exception, asks, and runs the call again from its
+  start in a new instance, with the memory of before it and with all answers
+  given so far, the clock and randomness among them. So the client does each
+  thing once, a submission too, and an engine that does not ask the same
+  again is stopped. This needs neither JSPI, which Firefox lacks, nor shared
+  memory, whose headers would break the frames of Mini Apps. It holds while
+  the module has one changing global, its stack pointer:
+  `TestEngineModuleCanRunAgain` guards a new build.
+- **Requests** go through Telegram alone (`toncenter.performApiRequest`, on
+  the DC of web files, as WebK does; `wallet.sendTransfer`). The desktop's
+  direct request to toncenter.com, where Telegram's way fails, is left out:
+  the page may not connect there, and it would tell that site who asks. The
+  testnet is reached directly, so it is not here either.
+- **A tab closed during a transfer.** The journal has the signed transfer
+  before it is sent, and the client waits until the browser's disk has the
+  journal (`historycache.Settle`). The next start finds the transfer open
+  and asks for its outcome before it allows another. Where the client goes on
+  in memory ([Storage](#storage)), transfers are refused. A private window
+  that does give files, and data cleared or evicted by the browser, lose the
+  journal with everything else.
+- **What protects the secret.** The client keeps no recovery phrase: Telegram
+  hands over the parts of the backup for each transfer, after the cloud
+  password where the account has one, and the phrase is wiped after it. WebK
+  keeps it on the device, sealed with a passcode or with a key of the
+  browser's. What is kept here is the Telegram session, encrypted only with a
+  master password set. For an account without a cloud password, whoever has
+  the browser's profile has the session, and with it may get the phrase.
+  Scripts of the page's origin can read all the client has in memory, as
+  anywhere on the web.
+- **Not in a browser:** TON Connect, for sites, Mini Apps and connected apps
+  alike. Their requests are left for other clients to answer.
+
 ## Serving it elsewhere
 
 Any static server will do, given:
@@ -591,6 +640,11 @@ to compare worker PCM with the regular reader after seeks.
 Checked so: `account` (the Web Locks tests, `lock_js_test.go`, run only
 here), `preferences`, `historycache`.
 
+The wallet's engine: build `./internal/messenger/wallet` the same way as
+`wallet.test.wasm` and open `/test.html?bin=wallet.test.wasm&arg=-test.v`,
+without `-test.short`. The module comes through the relay; the keys are made
+in the tests, and the provider is a fake. The worker alone, without a
+browser: `node --test web/wallet-worker.test.js`.
 
 For the window manager, build `./web` as `web.test.wasm` with the same
 command and open `/test.html?bin=web.test.wasm&arg=-test.v`. The test

@@ -155,7 +155,8 @@ func transferBOC(encoded string) []byte {
 // is a deliberate decision of the maintainer's (GRAM_WALLET.md, §2.2): the
 // official clients carry every request through MTProto, and a direct request
 // ties the machine's address to the wallet's — when that becomes
-// unacceptable, the fallback goes and the Telegram route answers alone.
+// unacceptable, the fallback goes and the Telegram route answers alone, as
+// it does in a browser (mainnet_js.go).
 // Only reads and unsigned emulation are permitted on either route.
 type MainnetReadProvider struct{ Telegram Provider }
 
@@ -171,12 +172,7 @@ func (p MainnetReadProvider) Perform(ctx context.Context, req Request) ([]byte, 
 			return nil, &HostError{Kind: PolicyViolation, Diagnostic: "wallet: mainnet provider is read-only"}
 		}
 	}
-	if p.Telegram != nil {
-		if result, err := p.Telegram.Perform(ctx, req); err == nil {
-			return result, nil
-		}
-	}
-	return performPublicToncenter(ctx, req, "toncenter.com")
+	return p.read(ctx, req)
 }
 
 // EstimateTonConnectSend estimates the full debit of the transfer a
