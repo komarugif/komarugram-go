@@ -21,6 +21,7 @@ Russian; code, comments and docs are in English.
 | `cmd/haiku-build` | Builds the messenger on Haiku itself, patching the modules that need it (`docs/BUILD_HAIKU.md`) |
 | `cmd/msix-build` | Builds the Windows client as an MSIX package and signs it, by default with a self-signed certificate it keeps (`docs/BUILD_MSIX.md`) |
 | `cmd/web-build` | Builds the messenger for a browser (js/wasm) with its page, and serves it (`docs/BUILD_WEB.md`) |
+| `.github/workflows/android.yml` | Builds the APKs for Android on GitHub, at a push to `android-port` (`docs/BUILD_ANDROID.md`) |
 | `web` | The page that runs the messenger in a browser: its loader, and the file system Go's `os` writes to there, the client's home kept on the browser's disk (`docs/BUILD_WEB.md`, "Storage") |
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; `docs/TESTING_LIVE.md`) |
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |

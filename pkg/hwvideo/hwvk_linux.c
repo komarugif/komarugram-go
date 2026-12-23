@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build linux && !novulkan
+//go:build linux && !android && !novulkan
 
 #define VK_NO_PROTOTYPES 1
 #include <vulkan/vulkan.h>

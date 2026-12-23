@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build linux && cgo && !novulkan
+//go:build linux && !android && cgo && !novulkan
 
 //go:generate go run ./shaders/gen.go
 
