@@ -1,7 +1,8 @@
 # The messenger on Android
 
-At its start: the APKs build, and what works in them is still to be
-found out. The same `cmd/messenger`, as a library in an app that Gio
+At its start: the APKs build, install and start, and in Waydroid
+(Android 13) the client gets as far as the sign-in's QR code. What works
+past it is still to be found out. The same `cmd/messenger`, as a library in an app that Gio
 makes, laid out in one column where the window is narrow
 ([UI_COMPONENTS.md](UI_COMPONENTS.md), "One column").
 
@@ -53,6 +54,13 @@ signed with one made for each run.
 It needs about 5 GB: Java 17, and an Android SDK with a platform,
 build-tools and the NDK, named by `ANDROID_HOME`. Then run what the step
 "Build" of the workflow runs.
+
+## Code for Linux in the APK
+
+To Go, Android is Linux too: a file named `*_linux.go` and the build tag
+`linux` are for both, while `runtime.GOOS` is `"android"`. A file for a
+Linux desktop alone says `//go:build !android`, as the installer's does
+(`internal/messenger/install`), and its `_other.go` takes Android in.
 
 ## What is known to be missing
 

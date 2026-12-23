@@ -136,6 +136,8 @@ animate as Material 3 describes, and every animation can be turned off.
   tried before the system's families. With an emoji font of its own the
   families no longer name Noto Color Emoji, whose digits would otherwise be
   drawn for all text on a system without the text fonts named before it.
+  On Android, which has none of those, the families name its own Source
+  Sans Pro and Roboto instead.
   `SubscribeFonts` tells the windows of a change that comes on its own, as
   a font fetched in a browser.
 - `wdk/require.go`: `RequireIconWidget` keeps the four colors and sizes an
