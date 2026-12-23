@@ -23,6 +23,9 @@ env:
   APP_ID: io.github.komarugif.komarugram
   # Android 7.0, the first with Vulkan.
   MIN_SDK: 24
+  # The SHA-256 of the certificate the APKs are signed with. An app updates
+  # only from one signed with the same.
+  SIGN_CERT: 317f7e9b5ae94ef45791360dc69ba8715e5a6671b3aef8cabf3369e14bd3f7bc
 
 jobs:
   apk:
@@ -54,20 +57,36 @@ jobs:
           restore-keys: android-${{ matrix.arch }}-
 
       - name: Build
+        env:
+          SIGN_KEY: ${{ secrets.ANDROID_SIGN_KEY }}
+          GOGIO_SIGNPASS: ${{ secrets.ANDROID_SIGN_PASSWORD }}
         run: |
+          sign=()
+          if [ -n "$SIGN_KEY" ]; then
+            trap 'rm -f "$RUNNER_TEMP/sign.p12"' EXIT
+            (umask 077; base64 -d <<< "$SIGN_KEY" > "$RUNNER_TEMP/sign.p12")
+            sign=(-signkey "$RUNNER_TEMP/sign.p12")
+          else
+            echo "::warning::no ANDROID_SIGN_KEY, as in a fork: signed with a key of this run alone"
+          fi
           go install "gioui.org/cmd/gogio@$GOGIO_VERSION"
           mkdir -p "$RUNNER_TEMP/apk"
-          "$(go env GOPATH)/bin/gogio" -x -target android -arch ${{ matrix.arch }} \
+          "$(go env GOPATH)/bin/gogio" "${sign[@]}" -target android -arch ${{ matrix.arch }} \
             -minsdk "$MIN_SDK" -appid "$APP_ID" -name KomaruGram \
             -version "0.1.0.$GITHUB_RUN_NUMBER" -icon assets/logo.png \
             -o "$RUNNER_TEMP/apk/KomaruGram-${{ matrix.arch }}.apk" ./cmd/messenger
 
       - name: Check
+        env:
+          SIGNED: ${{ secrets.ANDROID_SIGN_KEY != '' }}
         run: |
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           cd "$RUNNER_TEMP/apk"
           ls -l
-          "$tools/apksigner" verify --print-certs *.apk
+          "$tools/apksigner" verify --print-certs *.apk | tee "$RUNNER_TEMP/certs.txt"
+          if [ "$SIGNED" = true ]; then
+            grep -q "certificate SHA-256 digest: $SIGN_CERT" "$RUNNER_TEMP/certs.txt"
+          fi
           "$tools/aapt2" dump badging *.apk
           unzip -lv *.apk
 

@@ -32,9 +32,21 @@ file is on the main branch.
 
 Install one with `adb install <apk>`, or `waydroid app install <apk>`.
 
-**An APK does not install over the one of another run.** Each run signs
-with a key of its own, as no key is kept yet: uninstall the app first,
-and its sign-ins and history go with it.
+A newer APK installs over an older one and keeps its data.
+
+### The key
+
+Every APK is signed with one key: Android updates an app only from an APK
+signed as the installed one was. The key is in the repository's secrets,
+`ANDROID_SIGN_KEY` (a PKCS #12 file in base64) and
+`ANDROID_SIGN_PASSWORD`, which GitHub shows to nobody afterwards, so the
+maintainer keeps a copy. Lost, it cannot be made again: users would have to
+remove the app, with its sign-ins and history, to install the next one.
+Each run compares the APK's certificate with `SIGN_CERT` of the workflow.
+
+The APKs of the first two runs, 1 and 2, had keys of their own: remove the
+app before installing a newer one. A fork has no key, and its APKs are
+signed with one made for each run.
 
 ## The build on one's own machine
 
