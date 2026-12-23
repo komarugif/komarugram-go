@@ -52,8 +52,8 @@ static media_status_t mc_open(AMediaCodec **out, const char *mime, int32_t width
 		// COLOR_FormatYUV420Flexible: in memory, in planes the format put
 		// out tells of.
 		AMediaFormat_setInt32(f, "color-format", 0x7f420888);
-		// No picture is held back for speed's sake, from Android 11 on.
-		AMediaFormat_setInt32(f, "low-latency", 1);
+		// Not "low-latency": a codec that has no such mode refuses to be
+		// configured with it, as Android's own in software do.
 	} else {
 		AMediaFormat_setInt32(f, "sample-rate", rate);
 		AMediaFormat_setInt32(f, "channel-count", channels);
