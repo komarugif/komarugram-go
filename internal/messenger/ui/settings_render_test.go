@@ -57,7 +57,7 @@ func TestFolderSettingsActions(t *testing.T) {
 	drawPage()
 	toggle := func(label string) {
 		t.Helper()
-		point := layout.FPt(semanticsOf(&router).node(t, label).Desc.Bounds.Min.Add(image.Pt(4, 4)))
+		point := layout.FPt(semanticsOf(&router).control(t, semantic.CheckBox, label).Desc.Bounds.Min.Add(image.Pt(4, 4)))
 		for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {
 			router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: point})
 			drawPage()
