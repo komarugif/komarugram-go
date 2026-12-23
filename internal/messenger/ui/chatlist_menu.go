@@ -93,6 +93,8 @@ type chatRowMenu struct {
 	press f32.Point
 	rect  image.Rectangle
 	rows  map[int64]*byte
+	holds map[int64]*menuPress
+	touch *touchInput
 	items [chatRowActions]surface
 	area  byte
 	// dismiss takes the presses around the open menu, and focus the keyboard
@@ -226,7 +228,19 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 	return iconPinChat
 }
 
-// update opens the menu on a right click and does what its items are
+// show opens the menu of chat id where it was pressed, if it has one.
+func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, id int64) {
+	c, ok := chatByID(chats, id)
+	if !ok || m.folderChoice.modal.Shown() || len(m.actions(c, sec)) == 0 {
+		return
+	}
+	m.open, m.id, m.focus, m.section = true, id, true, sec
+	m.menu = contextMenu{}
+	m.at = image.Pt(int(m.press.X), int(m.press.Y))
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+// update opens the menu on a right click or a held finger and does what its items are
 // clicked for. chats are the list, whose chat the menu is about.
 func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat, shown []int64, toast *toast, l localization.Catalog) {
 	if m.store == nil {
@@ -247,24 +261,15 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		}
 		if e, ok := ev.(pointer.Event); ok {
 			m.press = e.Position
+			m.touch.press(e)
 		}
 	}
 	for _, id := range shown {
 		for {
-			ev, ok := gtx.Event(pointer.Filter{Target: m.row(id), Kinds: pointer.Press})
-			if !ok {
+			if _, ok := menuHold(&m.holds, id).Update(gtx, m.row(id)); !ok {
 				break
 			}
-			e, ok := ev.(pointer.Event)
-			if !ok || e.Source != pointer.Mouse || e.Buttons != pointer.ButtonSecondary {
-				continue
-			}
-			if c, ok := chatByID(chats, id); ok && !m.folderChoice.modal.Shown() && len(m.actions(c, sec)) > 0 {
-				m.open, m.id, m.focus, m.section = true, id, true, sec
-				m.menu = contextMenu{}
-				m.at = image.Pt(int(m.press.X), int(m.press.Y))
-				gtx.Execute(op.InvalidateCmd{})
-			}
+			m.show(gtx, sec, chats, id)
 		}
 	}
 	if m.folderChoice.modal.Shown() {

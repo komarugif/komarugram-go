@@ -86,6 +86,16 @@
 .gio-edge.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
 .gio-edge.ne { top: -6px; right: -6px; cursor: nesw-resize; }
 .gio-edge.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+/* A finger takes hold of more, outside the window. */
+@media (any-pointer: coarse) {
+	.gio-edge.n, .gio-edge.s { height: 20px; }
+	.gio-edge.w, .gio-edge.e { width: 20px; }
+	.gio-edge:is(.nw,.sw,.ne,.se) { width: 28px; height: 28px; }
+	.gio-edge:is(.n,.nw,.ne) { top: -16px; }
+	.gio-edge:is(.s,.sw,.se) { bottom: -16px; }
+	.gio-edge:is(.w,.nw,.sw) { left: -16px; }
+	.gio-edge:is(.e,.ne,.se) { right: -16px; }
+}
 .expanded .gio-edge, .folded .gio-edge, .folded .gio-view { display: none; }
 #giowindow[data-theme="dark"] .gio-frame { --surface: #253445; --ink: #edf4fa; }
 .gio-leaving { pointer-events: none; }

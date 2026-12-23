@@ -213,11 +213,11 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 		}
 		switch e.Kind {
 		case pointer.Press:
-			if e.Buttons == pointer.ButtonSecondary {
+			if secondaryPress(e) {
 				b.cancelHold()
 				p := c.permissions(c.chat)
 				b.open = p.Allows(model.SendVoice) && p.Allows(model.SendRoundVideo)
-			} else if e.Buttons == pointer.ButtonPrimary && b.phase != recordHolding {
+			} else if primaryPress(e) && b.phase != recordHolding {
 				b.held, b.pointer, b.holdVideo = gtx.Now, e.PointerID, c.videoMode()
 				b.phase = recordHolding
 				b.suppressed = true

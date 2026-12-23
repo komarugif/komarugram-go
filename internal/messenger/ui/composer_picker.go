@@ -359,7 +359,10 @@ func (c *messageComposer) chooseIn(gtx layout.Context, tab model.PickerTab, item
 		d.text = next
 		d.pending = nil
 		d.err = nil
-		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		if !c.touch.byFinger() {
+			// The keyboard of the screen would cover the picker.
+			gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		}
 	} else if c.asksConfirmation(tab) {
 		c.sendConfirm.ask(tab, item)
 		c.pickerOpen = false

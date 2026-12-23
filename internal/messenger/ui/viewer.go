@@ -149,6 +149,7 @@ type mediaViewer struct {
 	kept       chan viewerFile
 	toast      toast
 	zoom       viewerZoom
+	touch      viewerTouch
 	// popout, when set, is what the button beside ✕ calls to show the
 	// gallery in a window of its own; the viewer then closes.
 	popout func(chat int64, current model.Message, known mediaList)
@@ -480,6 +481,7 @@ func (v *mediaViewer) showList(chat int64, current model.MessageID) {
 	// A GIF plays by itself: its controls show for a moment, as a video's do.
 	v.controls.wake(time.Now())
 	v.zoom.reset()
+	v.touch = viewerTouch{}
 	v.chat, v.current = chat, current
 	v.strip.Position = layout.Position{}
 	clear(v.thumbState)
@@ -914,6 +916,7 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 		v.previous, v.current = v.current, items[i].Key.MessageID
 		v.since = time.Time{}
 		v.zoom.reset()
+		v.touch.shift = f32.Point{}
 		v.controls.wake(time.Now())
 		v.center = v.center || center
 	}
@@ -1147,6 +1150,10 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if v.zoom.step(gtx.Now, animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewer), fit, photo, view.Size()) {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	// A picture swiped away leaves from where it was let go.
+	if !v.closing.requested && v.touch.step(gtx.Now, animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewer)) {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
 	defer area.Pop()
@@ -1362,6 +1369,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 		center := layout.FPt(view.Min.Add(view.Max)).Mul(.5).Add(v.zoom.offset)
 		origin = image.Pt(int(math.Round(float64(center.X)-float64(shown.X)/2)), int(math.Round(float64(center.Y)-float64(shown.Y)/2)))
 	}
+	origin = origin.Add(v.touch.shift.Round())
 	if travel < 1 {
 		v.opening.tile.layout(gtx, v.images, image.Rectangle{Min: origin, Max: origin.Add(shown)}, travel)
 		return

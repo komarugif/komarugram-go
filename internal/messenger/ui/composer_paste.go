@@ -32,18 +32,9 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 			break
 		}
 		if e.State == key.Press {
-			types := []string{clipboard.TypeText}
-			if c.permissions(c.chat).Any(model.SendAttachments) {
-				if c.clipboardAttachment != nil {
-					typ, content := c.clipboardAttachment()
-					if handled, err := c.pasteAttachment(typ, content); handled {
-						saveErr = err
-						continue
-					}
-				}
-				types = []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
+			if handled, err := c.readClipboard(gtx, target); handled {
+				saveErr = err
 			}
-			gtx.Execute(clipboard.ReadCmd{Tag: target, Types: types})
 		}
 	}
 	for {
@@ -79,6 +70,23 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 		}
 	}
 	return changed, saveErr
+}
+
+// readClipboard asks for what is to be pasted, which comes to target, or
+// takes the files the system gives at once, and reports whether it did.
+func (c *messageComposer) readClipboard(gtx layout.Context, target event.Tag) (bool, error) {
+	types := []string{clipboard.TypeText}
+	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if c.clipboardAttachment != nil {
+			typ, content := c.clipboardAttachment()
+			if handled, err := c.pasteAttachment(typ, content); handled {
+				return true, err
+			}
+		}
+		types = []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
+	}
+	gtx.Execute(clipboard.ReadCmd{Tag: target, Types: types})
+	return false, nil
 }
 
 func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, error) {

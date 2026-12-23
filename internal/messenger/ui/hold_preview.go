@@ -45,10 +45,16 @@ type holdPreview struct {
 	pressed, active bool
 	since           time.Time
 	at              f32.Point
+	// touch is set for a finger, which takes the grid from its scroll once
+	// the item shows, and asks for its menu when lifted, as in Telegram
+	// for Android; id is the pointer, start where it was pressed.
+	touch bool
+	id    pointer.ID
+	start f32.Point
 	// swallow is set in the frame of the release that closed it: the
 	// click of the tile under it chooses nothing.
 	swallow bool
-	// menu is the tile right-clicked in this frame, at menuAt, -1 for
+	// menu is the tile right-clicked, or held and let go, in this frame, at menuAt, -1 for
 	// none: the grid opens its menu.
 	menu   int
 	menuAt f32.Point
@@ -86,24 +92,41 @@ func (h *holdPreview) Update(gtx layout.Context) {
 		}
 		switch e.Kind {
 		case pointer.Press:
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonPrimary {
+			if h.pressed && h.touch {
+				break // A second finger.
+			}
+			if primaryPress(e) {
 				h.pressed, h.active, h.since, h.at = true, false, gtx.Now, e.Position
+				h.touch, h.id, h.start = e.Source == pointer.Touch, e.PointerID, e.Position
 				gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(holdPreviewDelay)})
 			}
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary && !h.pressed {
+			if secondaryPress(e) && !h.pressed {
 				h.menu, h.menuAt = h.tileAt(e.Position), e.Position
 			}
 		case pointer.Drag:
-			if h.pressed {
-				h.at = e.Position
+			if !h.pressed || e.PointerID != h.id {
+				break
+			}
+			h.at = e.Position
+			if h.touch && !h.active && movedOff(gtx, h.start, h.at) {
+				h.pressed = false
 			}
 		case pointer.Release, pointer.Cancel:
+			if e.Kind == pointer.Release && e.PointerID != h.id {
+				break
+			}
 			h.swallow = h.active
+			if h.active && h.touch && e.Kind == pointer.Release {
+				h.menu, h.menuAt = h.tileAt(e.Position), e.Position
+			}
 			h.pressed, h.active = false, false
 		}
 	}
 	if h.pressed && !h.active && !gtx.Now.Before(h.since.Add(holdPreviewDelay)) {
 		h.active = h.under() >= 0
+		if h.active && h.touch {
+			gtx.Execute(pointer.GrabCmd{Tag: h, ID: h.id})
+		}
 	}
 	if h.active {
 		if i := h.under(); i >= 0 {

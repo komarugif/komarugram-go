@@ -34,10 +34,11 @@ const (
 type folderContextMenu struct {
 	store                model.FolderActions
 	hits                 map[int64]*byte
+	holds                map[int64]*menuPress
 	area, dismiss, panel byte
 	menu                 contextMenu
 	open, focus          bool
-	at                   image.Point
+	at, press            image.Point
 	folder               model.Folder
 	archive              bool
 	items                []infoMenuItem
@@ -103,14 +104,14 @@ func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.F
 		}
 		return
 	}
-	// Record only secondary presses: a later primary press cannot retarget the menu.
+	// A later press, which opens no menu, does not move the open one.
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &m.area, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonSecondary {
-			m.at = e.Position.Round()
+		if e, ok := ev.(pointer.Event); ok && maybeMenuPress(e) {
+			m.press = e.Position.Round()
 		}
 	}
 	for _, f := range folders {
@@ -119,12 +120,11 @@ func (m *folderContextMenu) update(gtx layout.Context, a *App, folders []model.F
 			continue
 		}
 		for {
-			ev, ok := gtx.Event(pointer.Filter{Target: tag, Kinds: pointer.Press})
-			if !ok {
+			if _, ok := menuHold(&m.holds, f.ID).Update(gtx, tag); !ok {
 				break
 			}
-			e, ok := ev.(pointer.Event)
-			if ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary && m.pending == nil {
+			if m.pending == nil {
+				m.at = m.press
 				m.show(f, a.section.kind == sectionArchive, l)
 				gtx.Execute(op.InvalidateCmd{})
 			}

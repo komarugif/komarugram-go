@@ -116,6 +116,9 @@ type messageComposer struct {
 	pickerPointer                                          struct{}
 	sendConfirm                                            sendConfirm
 	editorHit                                              struct{}
+	editorHold                                             menuPress
+	// touch tells whether the window is used with fingers.
+	touch *touchInput
 	// editorChat is the chat whose field was laid out last, editorLaid
 	// whether it was in this frame, with room to type, and editorWasLaid
 	// whether in the frame before.
@@ -259,6 +262,7 @@ func newMessageComposer(source model.ConversationStore, invalidate func()) *mess
 	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, control: newRecordControl(), voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
 	c.source, _ = source.(model.ComposerStore)
 	c.muted = map[int64]bool{}
+	c.setTouch(new(touchInput))
 	c.discussions = make(chan discussionResult, 2)
 	c.edits = make(chan editResult, 2)
 	c.mutes = make(chan error, 1)
@@ -547,12 +551,12 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if c.pickerOpen {
 		// A picker the pointer opened leaves the keyboard where it is, to
 		// go on typing; a click on it gives it to the search.
-		if !c.pickerHovered && c.pickerDrawn && !gtx.Focused(&c.search) {
+		if !c.pickerHovered && c.pickerDrawn && !gtx.Focused(&c.search) && !c.touch.byFinger() {
 			gtx.Execute(key.FocusCmd{Tag: &c.search})
 		}
 		return
 	}
-	if !c.editorWasLaid || manualFocus {
+	if !c.editorWasLaid || manualFocus || c.touch.byFinger() {
 		return
 	}
 	if d := c.drafts[chat]; d != nil && !gtx.Focused(&d.editor) {
@@ -714,18 +718,25 @@ drained:
 			c.showInlineAudio(gtx, d, jump)
 		}
 	}
+	writes := !d.sending && c.source != nil && permissions.Allows(model.SendText)
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.editorHit, Kinds: pointer.Press})
+		e, ok := c.editorHold.next(gtx, &c.editorHit)
 		if !ok {
 			break
 		}
-		if !d.sending && c.source != nil && permissions.Allows(model.SendText) {
+		if e.Kind != pointer.Press {
+			continue
+		}
+		if writes {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
-			if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-				c.openFieldMenu(gtx, d, e.Position.Round())
+			if secondaryPress(e) {
+				c.openFieldMenu(gtx, d, e.Position.Round(), false)
 			}
 		}
 		c.attachOpen = false
+	}
+	if e, ok := c.editorHold.held(gtx, &c.editorHit); ok && writes {
+		c.openFieldMenu(gtx, d, e.Position.Round(), true)
 	}
 	for _, i := range c.attachmentOrder() {
 		if !c.attachmentActions[i].Clicked(gtx) {
@@ -826,7 +837,7 @@ drained:
 	c.hoverPicker(gtx, l, pickerAllowed)
 	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
-		if c.attachOpen {
+		if c.attachOpen && !c.touch.byFinger() {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		}
 		c.pickerOpen = false
@@ -949,6 +960,9 @@ func floatingComposerCover(gtx layout.Context, size image.Point) int {
 // pointer left it and its button, Telegram Desktop's kHideTimeoutMs: long
 // enough to cross the gap between them.
 const pickerHideDelay = 300 * time.Millisecond
+
+// setTouch has the composer share what tells of fingers with the window.
+func (c *messageComposer) setTouch(t *touchInput) { c.touch, c.editorHold.input = t, t }
 
 // inputPrefs tells whether the field takes the keyboard only when clicked,
 // and the picker opens only by a click.

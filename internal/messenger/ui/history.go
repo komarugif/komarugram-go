@@ -656,6 +656,7 @@ func newChatPage(source model.ConversationStore, changed func()) *chatPage {
 	p.forwarding.presence, _ = source.(model.PresenceSource)
 	p.forwarding.usernames, _ = source.(model.UsernameSource)
 	p.stories, _ = source.(model.PeerStoryRing)
+	p.setTouch(p.composer.touch)
 	return p
 }
 

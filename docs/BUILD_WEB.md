@@ -83,6 +83,24 @@ pixels and routes window actions and events. Keep `windows.css` and
 `windows.js` beside the loader when deploying. Maximizing or requesting
 fullscreen stays inside the tab.
 
+## Touch screens
+
+Fingers do what [UI_COMPONENTS.md](UI_COMPONENTS.md#fingers) tells, the same on
+Wayland and Windows. Of the browser's own:
+
+- A page gets one move of a finger for each frame, however long the client took
+  to draw it: the fling is estimated from moves up to 100 ms apart, and a
+  finger that rested that long before it was lifted leaves none.
+- iOS shows its keyboard only for a focus given inside an event of a touch: the
+  Gio fork gives it at the end of the tap that asked for it.
+- The windows in the tab are moved by the bar, and resized by edges that reach
+  16 px out of them where there is a touch screen.
+- A narrow page keeps the column of avatars beside the chat, as a narrow window
+  does: there is no layout of one column for phones.
+
+Checked with touches Chrome was sent through its debugging protocol, not on a
+phone or a tablet.
+
 ## Screen readers
 
 A canvas is one empty picture to a screen reader, so the client's controls

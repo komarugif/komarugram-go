@@ -38,6 +38,9 @@ type messageSelection struct {
 	// pending is a press beside a message with nothing selected: it
 	// starts selecting only once the mouse moves away, from origin.
 	pending bool
+	// tapping is a finger on a message with some selected, which it selects
+	// or unselects if lifted where it is.
+	tapping bool
 	origin  f32.Point
 	// clicked and clickedAt are the message and the time of the last
 	// press beside one, to tell a double click, which replies to it.
@@ -240,8 +243,24 @@ func (p *chatPage) selectionEvents(gtx layout.Context) {
 				continue
 			}
 			s.anchor = id
+			if e.Source == pointer.Touch {
+				// A tap selects; the finger moved scrolls the history, and
+				// held opens the menu.
+				s.tapping, s.pointer, s.origin = true, e.PointerID, e.Position
+				continue
+			}
 			p.startSelection(gtx, e)
 		case pointer.Drag, pointer.Release:
+			if s.tapping && e.PointerID == s.pointer {
+				if movedOff(gtx, s.origin, e.Position) {
+					s.tapping = false
+				} else if e.Kind == pointer.Release {
+					s.tapping = false
+					p.startSelection(gtx, e)
+					s.dragging = false
+				}
+				continue
+			}
 			if s.pending && e.PointerID == s.pointer {
 				if e.Kind == pointer.Release {
 					s.pending = false
@@ -267,7 +286,7 @@ func (p *chatPage) selectionEvents(gtx layout.Context) {
 				s.dragging = false
 			}
 		case pointer.Cancel:
-			s.pending = false
+			s.pending, s.tapping = false, false
 			if s.dragging {
 				s.selected, s.parts = s.before, s.beforeParts
 				s.dragging = false

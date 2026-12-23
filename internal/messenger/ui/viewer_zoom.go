@@ -179,7 +179,8 @@ func (v *mediaViewer) zoomArea(gtx layout.Context, view image.Rectangle, native 
 // zoomEvents handles the pointer over the picture's view: Ctrl with the wheel
 // (or a pinch, which touchpads send as Ctrl and scroll) zooms, the wheel
 // switches items or moves an enlarged one, and a drag moves it. It runs
-// before anything is drawn, since it may change the item.
+// before anything is drawn, since it may change the item. Fingers are
+// touchEvents'.
 func (v *mediaViewer) zoomEvents(gtx layout.Context, items []model.Message, i int, view image.Rectangle, native image.Point, fit float32) {
 	z := &v.zoom
 	center := layout.FPt(view.Min.Add(view.Max)).Mul(.5)
@@ -196,6 +197,14 @@ func (v *mediaViewer) zoomEvents(gtx layout.Context, items []model.Message, i in
 		}
 		e, ok := ev.(pointer.Event)
 		if !ok {
+			continue
+		}
+		if e.Source == pointer.Touch || e.Kind == pointer.Cancel && len(v.touch.fingers) > 0 {
+			v.touchEvents(gtx, e, items, i, view, native, fit)
+			if v.closing.requested || !v.open {
+				return
+			}
+			i = v.currentIndex(items)
 			continue
 		}
 		switch e.Kind {

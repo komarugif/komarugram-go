@@ -32,17 +32,16 @@ import (
 // follows the pointer among the pinned ones, which slide out of its way as
 // it passes half of them, and where it is let go it slides into its place
 // and the order is saved (savePinnedOrder), unless a chat was pinned or
-// unpinned meanwhile. A touch lifts the row only by the hold: its drag
-// scrolls the list. This drag saves the main list's order and is enabled only there.
+// unpinned meanwhile. A finger scrolls the list instead: held for touchHold
+// it opens the chat's menu, and moved on from there it lifts the row. This drag saves the main list's order and is enabled only there.
 
 const (
 	// reorderThreshold is how far a mouse press on a pinned chat goes up
 	// or down before its row is lifted: kStartReorderThreshold.
 	reorderThreshold = unit.Dp(30)
-	// reorderHold is how long a press held in place lifts the row.
+	// reorderHold is how long a press of the mouse held in place lifts the
+	// row.
 	reorderHold = 400 * time.Millisecond
-	// reorderSlop is how far a touch may move and still be held.
-	reorderSlop = unit.Dp(8)
 	// reorderSlide is how long the rows slide to their places:
 	// st::stickersRowDuration.
 	reorderSlide = 200 * time.Millisecond
@@ -74,6 +73,10 @@ type pinReorder struct {
 	source    pointer.Source
 	start, at f32.Point
 	since     time.Time
+	// held is set once the finger was held, and menu is the chat whose menu
+	// it asks for then, until the list has opened it.
+	held bool
+	menu int64
 	// lifted is the chat dragged, or sliding back into its place after it
 	// was let go; dragging tells whether it is held still.
 	lifted   int64
@@ -151,6 +154,7 @@ func (r *pinReorder) update(gtx layout.Context, sec section, chats []model.Chat,
 			}
 			r.pressed, r.pointer, r.source = hit, e.PointerID, e.Source
 			r.start, r.at, r.since = e.Position, e.Position, gtx.Now
+			r.held = false
 		case pointer.Drag:
 			if r.pressed == 0 || e.PointerID != r.pointer {
 				continue
@@ -163,9 +167,13 @@ func (r *pinReorder) update(gtx layout.Context, sec section, chats []model.Chat,
 			switch {
 			case r.source == pointer.Mouse && abs32(moved.Y) >= float32(gtx.Dp(reorderThreshold)):
 				r.lift(gtx, arranged)
-			case r.source != pointer.Mouse && max(abs32(moved.X), abs32(moved.Y)) > float32(gtx.Dp(reorderSlop)):
-				// The touch scrolls the list.
-				r.pressed = 0
+			case r.source != pointer.Mouse && movedOff(gtx, r.start, r.at):
+				if r.held {
+					r.lift(gtx, arranged)
+				} else {
+					// The touch scrolls the list.
+					r.pressed = 0
+				}
 			}
 		case pointer.Release, pointer.Cancel:
 			if r.pressed == 0 || e.PointerID != r.pointer {
@@ -183,9 +191,16 @@ func (r *pinReorder) update(gtx layout.Context, sec section, chats []model.Chat,
 			r.pressed = 0
 		}
 	}
-	if r.pressed != 0 && !r.dragging {
-		if at := r.since.Add(reorderHold); gtx.Now.Before(at) {
+	if r.pressed != 0 && !r.dragging && !r.held {
+		hold := reorderHold
+		if r.source != pointer.Mouse {
+			hold = touchHold
+		}
+		if at := r.since.Add(hold); gtx.Now.Before(at) {
 			gtx.Execute(op.InvalidateCmd{At: at})
+		} else if r.source != pointer.Mouse {
+			r.held, r.menu = true, r.pressed
+			gtx.Execute(pointer.GrabCmd{Tag: &r.area, ID: r.pointer})
 		} else {
 			r.lift(gtx, arranged)
 		}

@@ -19,6 +19,7 @@ import (
 type inlineMenu struct {
 	menu                   contextMenu
 	target, dismiss, panel byte
+	hold                   menuPress
 	open                   bool
 	at                     image.Point
 	index                  int
@@ -47,16 +48,14 @@ func (c *messageComposer) layoutInlineMenu(gtx layout.Context, p *chatPage, body
 	b := &c.inline
 	m := &b.menu
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &m.target, Kinds: pointer.Press})
+		e, ok := m.hold.Update(gtx, &m.target)
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-			at := e.Position.Round()
-			if i := b.resultAt(at.Sub(body.Min)); i >= 0 {
-				*m = inlineMenu{open: true, index: i, at: at}
-				gtx.Execute(op.InvalidateCmd{})
-			}
+		at := e.Position.Round()
+		if i := b.resultAt(at.Sub(body.Min)); i >= 0 {
+			*m = inlineMenu{open: true, index: i, at: at}
+			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
 	pass := pointer.PassOp{}.Push(gtx.Ops)

@@ -81,12 +81,16 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 				p.list.CancelAutoscroll()
 				continue
 			}
-			if distance > s.radius || e.Buttons != pointer.ButtonPrimary {
+			if distance > s.radius || !primaryPress(e) {
 				continue
 			}
 			s.down = true
 			s.seeking = inside && state.active && !state.loading && distance >= s.radius-float32(gtx.Dp(roundGrab))
 			s.at = s.angleAt(e.Position)
+			if s.seeking && e.Source == pointer.Touch {
+				// The finger goes round the ring, and scrolls nothing.
+				gtx.Execute(pointer.GrabCmd{Tag: s, ID: e.PointerID})
+			}
 		case pointer.Drag:
 			if s.seeking {
 				s.at = s.angleAt(e.Position)

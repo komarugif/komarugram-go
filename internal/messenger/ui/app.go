@@ -61,8 +61,10 @@ type App struct {
 	mediaLeases   [3]mediaLease
 	mediaRevision uint64
 	roundLayer    recordingLayer
-	modeSaved     <-chan struct{}
-	images        imageOps
+	// touch tells whether the window is used with fingers.
+	touch     touchInput
+	modeSaved <-chan struct{}
+	images    imageOps
 	// sprites are avatars as pictures, for motion blur.
 	sprites avatarSprites
 	// effects are the particles of the window's spoilers.
@@ -360,6 +362,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
 	a.chats.menu.archiveStore, _ = store.(model.ChatArchiveActions)
 	a.chats.menu.archiveOn = a.chatArchiveEnabled
+	a.chats.menu.touch = &a.touch
 	a.chats.archiveEnabled = a.chatArchiveEnabled
 	a.chats.menu.premium, _ = store.(model.PremiumSource)
 	a.chats.menu.invalidate = w.Invalidate
@@ -1127,6 +1130,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
 	p.siteBrowser = a.siteBrowser
+	p.setTouch(&a.touch)
 	if p.composer != nil {
 		p.composer.confirmations = func() (bool, bool) {
 			g := a.preferences.Global()

@@ -35,8 +35,10 @@ import (
 type giftRow struct {
 	seen  uint64
 	click widget.Clickable
-	// menu takes the right clicks that open the gift's menu.
+	// menu takes the right clicks and held fingers that open the gift's
+	// menu.
 	menu                       byte
+	hold                       menuPress
 	background                 image.Image
 	patternSource, patternTint image.Image
 }

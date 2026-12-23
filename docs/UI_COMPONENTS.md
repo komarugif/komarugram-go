@@ -98,6 +98,34 @@ so a lost subtree is caught. A screen that gains a control adds it to
 (`SEMANTICS_DIR`) saves the trees of the window's screens as text, with
 the list of what takes clicks there without a class or a name.
 
+## Fingers
+
+A touch has no buttons (`pointer.Event.Buttons` is empty for it), no right
+click and no hover. What a widget takes from the mouse it takes from a finger
+through `touch.go`:
+
+- **A press** is `primaryPress(e)`, not `e.Buttons == pointer.ButtonPrimary`.
+- **A menu** opens by `menuPress`: at a right click, or once a finger has been
+  held in place for `touchHold`. It takes the pointer then, so lifting it
+  clicks nothing. Its tag is laid out over what has the menu, under a
+  `pointer.PassOp`; the lists keep one for each row (`menuHold`). What only
+  notes where a menu would open asks `maybeMenuPress(e)`.
+- **A drag** in a list waits for the hold as well (`pinReorder`, `dragTiles`):
+  a finger that moves at once scrolls. On a pinned chat the hold opens the
+  menu, and moving on closes it and lifts the row.
+- **The keyboard** is on the screen, over what is read. `touchInput` tells that
+  the window is used with fingers: a chat opened and the picker leave it down
+  until a field is tapped.
+- **The field's menu** opened by a finger also cuts, copies, pastes and selects
+  all. Other fields have no menu, for the mouse neither.
+- **The viewer** (`viewer_touch.go`): two fingers zoom and move the picture; one
+  moves an enlarged one, and swipes to a neighbour or down or up to close; a
+  double tap on a photo enlarges it there, or fits it again.
+
+Nothing may be reached by hover alone. Text in messages is selected with the
+mouse only; a finger copies it from the menu. Tests send touches with `finger`
+(`touch_test.go`).
+
 ## Building blocks (`common.go`, `surface.go`, `buttons.go`)
 
 | Component | Use it for |

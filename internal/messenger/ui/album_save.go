@@ -32,13 +32,14 @@ import (
 // whole album. Its photos go into the user's pictures, the rest into the
 // downloads, as each alone would.
 
-// albumPart is the part of an album pressed with the right button last.
+// albumPart is the part of an album pressed last with the right button, or
+// with a finger, which may be held for the menu.
 type albumPart struct {
 	album, id model.MessageID
 	at        time.Duration
 }
 
-// partPresses notes the right presses on member, a part of album, laid out
+// partPresses notes the presses that may open the menu on member, a part of album, laid out
 // in child.
 func (p *chatPage) partPresses(gtx layout.Context, album model.Message, child *messageRow, member model.Message) {
 	for {
@@ -46,7 +47,7 @@ func (p *chatPage) partPresses(gtx layout.Context, album model.Message, child *m
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonSecondary {
+		if e, ok := ev.(pointer.Event); ok && maybeMenuPress(e) {
 			p.messageMenu.part = albumPart{album: album.Key.MessageID, id: member.Key.MessageID, at: e.Time}
 		}
 	}

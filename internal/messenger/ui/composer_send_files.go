@@ -71,6 +71,11 @@ type boxDrag struct {
 	// start and at are where it was pressed and where the pointer is, grab
 	// where in the picture it was taken, in the grid's pixels.
 	start, at, grab f32.Point
+	// touch is set for a finger, which lifts the picture once held since
+	// since: moving at once, it scrolls the files.
+	touch bool
+	id    pointer.ID
+	since time.Time
 }
 
 // boxFile is a file in the box.
@@ -864,16 +869,22 @@ func (b *filesBox) dragTiles(gtx layout.Context, tiles []*boxFile, columns, step
 		}
 		switch e.Kind {
 		case pointer.Press:
-			if e.Buttons != pointer.ButtonPrimary {
+			if !primaryPress(e) || d.file != nil {
 				break
 			}
 			i := placeAt(e.Position)
-			*d = boxDrag{file: tiles[i], target: i, start: e.Position, at: e.Position, grab: e.Position.Sub(layout.FPt(slot(i)))}
+			*d = boxDrag{file: tiles[i], target: i, start: e.Position, at: e.Position, grab: e.Position.Sub(layout.FPt(slot(i))), touch: e.Source == pointer.Touch, id: e.PointerID, since: gtx.Now}
 		case pointer.Drag:
-			if d.file == nil {
+			if d.file == nil || e.PointerID != d.id {
 				break
 			}
 			d.at = e.Position
+			if d.touch && !d.active {
+				if movedOff(gtx, d.start, d.at) {
+					*d = boxDrag{}
+				}
+				break
+			}
 			if moved := d.at.Sub(d.start); !d.active && moved.X*moved.X+moved.Y*moved.Y > slop*slop {
 				d.active = true
 			}
@@ -881,6 +892,9 @@ func (b *filesBox) dragTiles(gtx layout.Context, tiles []*boxFile, columns, step
 				d.target = placeAt(e.Position)
 			}
 		case pointer.Release:
+			if e.PointerID != d.id {
+				break
+			}
 			if d.active {
 				if from := slices.Index(tiles, d.file); from >= 0 {
 					b.files = reorderTiles(b.files, tiles, from, d.target)
@@ -894,6 +908,14 @@ func (b *filesBox) dragTiles(gtx layout.Context, tiles []*boxFile, columns, step
 	}
 	if dropped != nil {
 		return dropped
+	}
+	if d.touch && !d.active {
+		if at := d.since.Add(touchHold); gtx.Now.Before(at) {
+			gtx.Execute(op.InvalidateCmd{At: at})
+		} else {
+			d.active = true
+			gtx.Execute(pointer.GrabCmd{Tag: d, ID: d.id})
+		}
 	}
 	from := slices.Index(tiles, d.file)
 	if from < 0 {

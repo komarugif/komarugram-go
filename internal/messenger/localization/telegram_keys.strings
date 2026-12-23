@@ -266,6 +266,10 @@
 
 "emoji_packs.title" = "lng_custom_emoji_used_sets";
 
+"field.copy" = "lng_mac_menu_copy";
+"field.cut" = "lng_mac_menu_cut";
+"field.paste" = "lng_mac_menu_paste";
+"field.select_all" = "lng_mac_menu_select_all";
 "file.open" = "lng_markdown_preview_open_file";
 
 "files.caption" = "lng_photo_caption";

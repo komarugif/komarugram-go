@@ -348,6 +348,13 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		chats = communityRows(chats, catalog)
 	}
 	chats = l.reorder.update(gtx, sec, chats, l.shown, &l.toast, catalog)
+	if id := l.reorder.menu; id != 0 {
+		l.reorder.menu = 0
+		l.menu.show(gtx, sec, chats, id)
+	}
+	if l.reorder.dragging {
+		l.menu.open = false
+	}
 	visible := l.visible(sec, folders, chats, catalog)
 	listGtx := gtx
 	listGtx.Constraints = layout.Exact(image.Pt(size.X, max(size.Y-headerHeight, 0)))
