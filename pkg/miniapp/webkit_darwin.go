@@ -93,7 +93,7 @@ func (v *wkView) open(parent uintptr, raw, profile, script string, page Page) {
 	C.kgOpen(v.key, C.uintptr_t(parent), address, store, source, C.int(page.Width), C.int(page.Height))
 }
 
-func openEmbedded(ctx context.Context, raw string, parent uintptr, bounds image.Rectangle, notify func(EmbedState)) (embedDriver, error) {
+func openEmbedded(ctx context.Context, _, raw string, parent uintptr, bounds image.Rectangle, notify func(EmbedState)) (embedDriver, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
