@@ -73,13 +73,14 @@ debug.komarugram.args "''"` and the same two commands, or a restart of the
 device. The value has at most 91 bytes, and any flag but the demo's is
 refused, with a line in `logcat`.
 
-Files of your own ([TESTING_LIVE.md](TESTING_LIVE.md), `-demo-dir`) go in the
-app's directory of the shared storage, which `adb` writes and the app reads
-without a permission. A relative `-demo-dir` is from there:
+Files of your own ([TESTING_LIVE.md](TESTING_LIVE.md), `-demo-dir`) go in
+`/data/local/tmp`, which `adb` writes and Android lets an app read. In the
+app's directory of the shared storage, `/sdcard/Android/data/…`, what `adb`
+makes is closed to the app.
 
 ```sh
-adb push my-files /sdcard/Android/data/io.github.komarugif.komarugram/files/demo
-adb shell setprop debug.komarugram.args "'-demo -demo-quiet -demo-dir demo -demo-open dir'"
+adb push my-files /data/local/tmp/demo
+adb shell setprop debug.komarugram.args "'-demo -demo-quiet -demo-dir /data/local/tmp/demo -demo-open dir'"
 ```
 
 ## The system's bars

@@ -13,7 +13,8 @@ var demoPinned = []model.MessageID{35, 140, 240, 330}
 func (s *Store) PinnedMessages(chat int64) []model.MessageID {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.pinnedHidden[chat] {
+	// The chat of a directory has its files alone.
+	if s.pinnedHidden[chat] || chat == DemoDirChat {
 		return nil
 	}
 	return demoPinned

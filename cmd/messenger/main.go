@@ -471,7 +471,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	store := mockstore.New(time.Now(), chats)
 	store.ProfileVideos = true
 	if dir != "" {
-		if err := store.UseDir(demoDirPath(dir)); err != nil {
+		if err := store.UseDir(dir); err != nil {
 			log.Fatalf("-demo-dir: %v", err)
 		}
 	}

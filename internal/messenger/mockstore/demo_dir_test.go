@@ -100,6 +100,9 @@ func TestDemoDir(t *testing.T) {
 	if !hasChat(s, DemoDirChat, "my files") {
 		t.Error("no chat of the directory in the list")
 	}
+	if pinned := s.PinnedMessages(DemoDirChat); len(pinned) != 0 {
+		t.Errorf("messages pinned over the files: %v", pinned)
+	}
 	page, err := s.Picker(t.Context(), model.PickerRequest{Tab: model.PickerStickers})
 	if err != nil {
 		t.Fatal(err)
