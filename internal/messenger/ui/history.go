@@ -48,6 +48,12 @@ type messageRow struct {
 	// bubbleBody laid them out, kept to be filled again.
 	parts []bubblePart
 	laid  []laidPart
+	// spoken is the text for screen readers, kept with textBlocks, and
+	// whether its spoilers are revealed there.
+	spoken struct {
+		text     string
+		revealed bool
+	}
 	// mediaTold is the failure to load the row's media told in the toast
 	// last, so that a failure is told once, not on every frame.
 	mediaTold error
@@ -963,6 +969,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		history = p.source.History(c.ID)
 	}
 	p.threadRoot = history.ThreadRoot
+	known := p.newest
 	if fresh {
 		p.newest = 0
 		for _, m := range history.Messages {
@@ -985,6 +992,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
+		if p.restored && !p.newerBelow && !history.HasNewer {
+			p.announceNew(history.Messages, known, l)
+		}
 	} else {
 		history.Messages = p.messages
 	}

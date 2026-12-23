@@ -1675,6 +1675,7 @@ func sideZone(gtx layout.Context, tips *tooltips, c *widget.Clickable, r image.R
 		size := r.Size()
 		gtx.Constraints = layout.Exact(size)
 		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 			tips.target(gtx, c, tip)
 			if gtx.Enabled() {
 				pointer.CursorPointer.Add(gtx.Ops)
@@ -1711,6 +1712,7 @@ func viewerIcon(gtx layout.Context, hovered bool, icon wdk.IconWidget, d int) la
 // viewerButton is a round button of the viewer, whose tooltip tells tip.
 func viewerButton(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.IconWidget, d int, tip string) layout.Dimensions {
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 		tips.target(gtx, c, tip)
 		if gtx.Enabled() {
 			pointer.CursorPointer.Add(gtx.Ops)

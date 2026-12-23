@@ -50,6 +50,7 @@ func (h *hostPage) under() js.Value {
 	if !h.layer.Truthy() && h.view.Truthy() {
 		h.layer = js.Global().Get("document").Call("createElement", "div")
 		h.layer.Set("className", "gio-under")
+		h.layer.Call("setAttribute", "aria-hidden", "true")
 		h.view.Call("prepend", h.layer)
 	}
 	return h.layer

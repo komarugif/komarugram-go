@@ -15,6 +15,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -277,6 +278,7 @@ func editIcon(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		tgtx := gtx
 		tgtx.Source = source
+		wdk.Semantic{Class: semantic.Button, Label: tip, Checkable: lit, Selected: lit}.Add(gtx.Ops)
 		tips.target(tgtx, c, tip)
 		if enabled {
 			pointer.CursorPointer.Add(gtx.Ops)

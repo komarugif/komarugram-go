@@ -3036,3 +3036,15 @@
 "usage.media" = "Media";
 "usage.prev" = "Previous";
 "usage.next" = "Next";
+"page.back" = "Back";
+"page.fold" = "Fold into the title bar";
+"page.restore" = "Restore";
+"page.maximize" = "Maximize";
+"page.close" = "Close";
+"page.reader_on" = "Turn on screen reader support";
+"page.reader_off" = "Turn off screen reader support";
+"page.earlier" = "Scroll back";
+"page.later" = "Scroll further";
+"page.space" = "space";
+"page.line" = "new line";
+"page.end" = "end of text";

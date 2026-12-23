@@ -83,6 +83,77 @@ pixels and routes window actions and events. Keep `windows.css` and
 `windows.js` beside the loader when deploying. Maximizing or requesting
 fullscreen stays inside the tab.
 
+## Screen readers
+
+A canvas is one empty picture to a screen reader, so the client's controls
+and texts are shown to it as elements of the page: for each a transparent
+element over its picture, with its role, name, description, state and place.
+Nobody else sees them, except as the outline of the focus.
+
+- **It is turned on by a button**, "Turn on screen reader support", the
+  first thing in the page, which shows only while it has the focus. A reader
+  finds it from the top of the page. The first Tab outside a text field, once
+  in a browser, goes to it too, as Gio takes Tab for itself. The choice is
+  kept in the browser (`localStorage`, `komarugram-reader`), and the button
+  turns the support off as well. A page is not told whether a reader runs. The
+  elements change what has the focus, put the text of chats into the page,
+  where extensions read it, and cost time with every change, so they are for
+  those who asked.
+- **What there is.** `app/internal/mirror` in the Gio fork makes a flat list
+  of the semantic tree of a frame ("Semantics" in `docs/UI_COMPONENTS.md`), in
+  the order drawn. The texts in a control become its name or description: a
+  chat's row is one button with its last message, time and count. A message's
+  text is a text that takes clicks. What an opaque area covers, as a dialog
+  does the page under it, is left out, and what is over a dialog's scrim is in
+  an element of the role `dialog`. A folded window has nothing. A list that
+  goes on past what is drawn has a button before or after its items that
+  scrolls it.
+- **What it does.** A click, Enter or Space on an element clicks it in Gio, the
+  menu key or a right click opens its menu, and other keys go to Gio. The focus
+  a reader sets goes to Gio, and Gio's focus, as Tab moves it, to the element.
+- **Editors.** An editor without the focus is an element of the role `textbox`
+  with its text. With the focus it is the `textarea` that Gio types through,
+  which gets its name, and its text as the description. The `textarea` holds
+  only what is being typed, so where the caret comes to by the arrows, and what
+  is selected, is said through a live region. A masked field's text is told to
+  nobody.
+- **New messages** of others at the end of the open chat are said through the
+  same region, the last three of those that come at once.
+- **Secrets.** A spoiler is "[•••]" until it is revealed, as when it is copied.
+  A locked client draws no chats, so there is nothing of them to tell.
+- **The pointer** goes through the elements to the canvas once a mouse, a pen
+  or a finger has been seen in the page. Until then they take it, for readers
+  that explore by touch and ask the page what is under the finger.
+- **Cost.** A frame is not told at once: 40 ms after the last time when the
+  user did something, otherwise 150 ms, and later if telling takes more than a
+  twentieth of the time. Only what changed goes to the page, as one JSON text.
+  With the support off a frame costs one comparison.
+
+`web/semantics.js` has the page's part, and `app/semantics_js.go` in the fork
+the driver's, with the protocol between them. The words are the keys `page.…`,
+which the client gives the page (`page_windows_js.go`).
+
+Not covered: links in a message are no elements of their own, the name, text
+and time of a message are separate ones, and pictures and stickers in the
+history have no words.
+
+### HTML in canvas
+
+Looked at on 2026-12-23, after
+<https://developer.chrome.com/blog/html-in-canvas>
+([proposal](https://github.com/WICG/html-in-canvas)). A canvas with
+`content="drawable"` lays out its children, draws those marked `drawable`
+with `drawElementImage` or `texElementSubImage2D`, and tells the browser where
+they are with `updateElementGeometry`, for clicks and accessibility. Chrome
+ships it from version 157. WebKit supports the idea and has not shipped it, and
+Firefox has no position that could be found.
+
+It is not used. Its gain is that a picture on the canvas and its element are
+one thing, for what is drawn from HTML; Gio draws by itself, and would still
+need an element made for each control and its place told. That is what the layer
+over the canvas does, with real places, in every browser. The children of a
+canvas without the new attribute have no layout, and so no place, elsewhere.
+
 ## Crash reports
 
 If Go exits with a nonzero code or the client traps in WebAssembly, use
@@ -784,6 +855,8 @@ For the window manager, build `./web` as `web.test.wasm` with the same
 command and open `/test.html?bin=web.test.wasm&arg=-test.v`. The test
 opens three Gio windows and checks raising, changing titles, minimizing,
 restoring and closing from both the page and the application.
+`TestPageSemantics` turns the support of screen readers on and presses a
+switch through its element.
 
 To exercise worker recovery and both bundled sticker formats under the
 same CSP, build a second test binary in the directory served above.

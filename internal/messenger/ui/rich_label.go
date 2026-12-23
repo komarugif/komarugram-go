@@ -18,6 +18,8 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -99,6 +101,16 @@ func markedRuns(s string) []model.TextRun {
 }
 
 func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
+	dims := r.layout(gtx)
+	// The text is for screen readers too. Its area takes no pointer from
+	// what lies under it.
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	semantic.LabelOp(spokenRuns(r.runs, r.revealed)).Add(gtx.Ops)
+	return dims
+}
+
+func (r richLabel) layout(gtx layout.Context) layout.Dimensions {
 	theme := wdk.GetMaterialTheme(gtx)
 	ty := theme.Typescale[r.style]
 	fg := r.color.AsNRGBA()
@@ -245,7 +257,7 @@ func (r richLabel) cutLast(gtx layout.Context, t styledtext.TextStyle) (layout.D
 	stack.Pop()
 	rest := r
 	rest.runs, rest.maxLines = runsFrom(r.runs, cut), 1
-	last := offset(gtx, image.Pt(0, cutTop), rest.Layout)
+	last := offset(gtx, image.Pt(0, cutTop), rest.layout)
 	return layout.Dimensions{Size: image.Pt(max(widest, last.Size.X), cutTop+last.Size.Y)}, true
 }
 

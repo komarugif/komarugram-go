@@ -24,6 +24,24 @@
 			for (const el of root.querySelectorAll(".gio-leaving")) el.remove();
 		}
 	};
+	// The words of the page: the browser's language until the client tells
+	// its own (page_windows_js.go).
+	let texts = /^ru\b/i.test(navigator.language) ? {
+		lang: "ru", back: "Назад", fold: "Свернуть в заголовок", restore: "Восстановить", maximize: "Развернуть", close: "Закрыть",
+		reader_on: "Включить поддержку программ чтения с экрана", reader_off: "Выключить поддержку программ чтения с экрана",
+		earlier: "Прокрутить назад", later: "Прокрутить дальше", space: "пробел", line: "новая строка", end: "конец текста",
+	} : {
+		lang: "en", back: "Back", fold: "Fold into the title bar", restore: "Restore", maximize: "Maximize", close: "Close",
+		reader_on: "Turn on screen reader support", reader_off: "Turn off screen reader support",
+		earlier: "Scroll back", later: "Scroll further", space: "space", line: "new line", end: "end of text",
+	};
+	root.gioText = name => texts[name] ?? "";
+	root.gioTexts = next => {
+		texts = { ...texts, ...next };
+		document.documentElement.lang = texts.lang;
+		for (const w of windows) w.relabel();
+		root.dispatchEvent(new Event("giotexts"));
+	};
 	const clamp = (n, low, high) => Math.min(high, Math.max(low, n));
 	const element = (parent, tag, cls) => {
 		const el = document.createElement(tag);
@@ -97,29 +115,26 @@
 		}
 
 		decorate() {
+			this.frame.setAttribute("role", "dialog");
 			const bar = this.bar = element(this.frame, "div", "gio-bar");
 			// Only what a window holds of others' pages asks for it (miniapp.js).
 			const back = this.back = element(bar, "button", "gio-back");
 			back.type = "button";
-			back.title = "Назад";
-			back.setAttribute("aria-label", back.title);
 			back.hidden = true;
 			back.addEventListener("click", () => this.view.dispatchEvent(new Event("gioback")));
 			const caption = this.caption = element(bar, "span", "gio-caption");
-			const button = (name, title, action) => {
+			const button = (name, action) => {
 				const b = element(bar, "button", "gio-" + name);
 				b.type = "button";
-				b.title = title;
-				b.setAttribute("aria-label", title);
 				b.addEventListener("click", action);
 				return b;
 			};
-			this.fold = button("fold", "Свернуть в заголовок", () => {
+			this.fold = button("fold", () => {
 				this.setMode(this.folded ? this.beforeFold : "minimized");
 			});
 			const toggle = () => this.setMode(this.expanded ? "windowed" : "maximized");
-			this.zoom = button("zoom", "Развернуть", toggle);
-			button("close", "Закрыть", () => this.view.dispatchEvent(new Event("gioclose")));
+			this.zoom = button("zoom", toggle);
+			this.quit = button("close", () => this.view.dispatchEvent(new Event("gioclose")));
 			bar.addEventListener("dblclick", e => {
 				if (!e.target.closest("button")) this.folded ? this.setMode(this.beforeFold) : toggle();
 			});
@@ -132,6 +147,16 @@
 			}
 		}
 
+		relabel() {
+			if (this.primary) return;
+			const names = [[this.back, "back"], [this.fold, this.folded ? "restore" : "fold"],
+				[this.zoom, this.expanded ? "restore" : "maximize"], [this.quit, "close"]];
+			for (const [b, name] of names) {
+				b.title = texts[name];
+				b.setAttribute("aria-label", b.title);
+			}
+		}
+
 		get folded() { return this.view.gioMode === "minimized"; }
 		get expanded() { return ["maximized", "fullscreen"].includes(this.view.gioMode); }
 
@@ -139,6 +164,7 @@
 			if (this.primary) return;
 			this.options = opts;
 			this.caption.textContent = opts.title;
+			this.frame.setAttribute("aria-label", opts.title);
 			this.topMost = opts.topMost;
 			this.back.hidden = !opts.back;
 			for (const name of ["surface", "ink"]) {
@@ -167,9 +193,7 @@
 			this.view.gioMode = mode;
 			this.frame.classList.toggle("folded", this.folded);
 			this.frame.classList.toggle("expanded", this.expanded);
-			this.fold.title = this.folded ? "Восстановить" : "Свернуть в заголовок";
-			this.zoom.title = this.expanded ? "Восстановить" : "Развернуть";
-			for (const b of [this.fold, this.zoom]) b.setAttribute("aria-label", b.title);
+			this.relabel();
 			this.layout();
 		}
 

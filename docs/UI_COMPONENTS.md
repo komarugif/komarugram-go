@@ -71,13 +71,20 @@ enabled, so a clickable that says nothing else is a node too, a nameless
 - **An editor is named by its `Label`.** `widget.Editor` pushes its own
   area, so nothing outside can name it: set `Editor.Label` (the fork's,
   `komarugif/gio/LOCAL_CHANGES.md`) to its hint or the field's title, or
-  `wdk.EditorPresentation.Label`.
+  `wdk.EditorPresentation.Label`. Its text is its description, unless it
+  has a `Mask`.
+- **Text drawn as runs declares itself.** `chatPage.richText` and `richLabel`
+  label their areas with `spokenRuns`, where a covered spoiler is "[•••]".
+  Whatever else draws text without `label` has to say it too, and never what
+  it hides.
 - **Labels are keys of the catalog** or data (a chat's title, an emoji),
   never literals.
 - **A handler that only takes keys or Enter and Leave adds nothing**, and
   takes nothing away: a label survives it (the fork's
   `pointerQueue.Frame`; before, such a handler on the root dropped whole
   overlays from the tree).
+- **In a browser the tree is what a screen reader gets**, as elements of the
+  page: `docs/BUILD_WEB.md`, "Screen readers".
 
 Tests read the tree through `semanticTree` (`semantics_helpers_test.go`),
 not walks of their own: `semanticsOf(router)` after a frame;

@@ -9,8 +9,10 @@ import (
 	"image/color"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -188,6 +190,7 @@ func layoutLike(gtx layout.Context, tips *tooltips, c *widget.Clickable, story m
 		if story.Liked {
 			tip = l.T("viewer.tip_unlike")
 		}
+		wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 		tips.target(gtx, c, tip)
 		if gtx.Enabled() {
 			pointer.CursorPointer.Add(gtx.Ops)
