@@ -4,14 +4,23 @@ package web
 
 import (
 	"image"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
 	"gioui.org/app"
 	"gioui.org/f32"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
+	"gioui.org/io/transfer"
 	"gioui.org/op"
 )
 
@@ -316,5 +325,192 @@ func TestOpeningWindowSize(t *testing.T) {
 	want := f32.Pt(float32(laidOut.X)*3/4, float32(laidOut.Y)/4)
 	if len(pressed) != 1 || max(pressed[0].X-want.X, want.X-pressed[0].X, pressed[0].Y-want.Y, want.Y-pressed[0].Y) > 2 {
 		t.Errorf("pressed at %v, want %v", pressed, want)
+	}
+}
+
+// Run in test.html, after the tests that make the first window. Pasted text and files, files dropped, and shortcuts of
+// another layout reach a window as on the desktop, and the browser is kept
+// from its own at the keys the window takes, and at nothing else.
+func TestPageInput(t *testing.T) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() {
+		t.Skip("needs the browser test page")
+	}
+	w := new(app.Window)
+	ops := new(op.Ops)
+	tag := new(byte)
+	var view js.Value
+	var pasted []transfer.DataEvent
+	var contents []string
+	var drops []app.DropEvent
+	// frames draws until done, asked after each frame.
+	frames := func(what string, done func() bool) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; {
+			switch e := w.Event().(type) {
+			case app.JSViewEvent:
+				view = e.Element
+			case app.DropEvent:
+				drops = append(drops, e)
+			case app.DestroyEvent:
+				t.Fatalf("closed: %v", e.Err)
+			case app.FrameEvent:
+				gtx := app.NewContext(ops, e)
+				event.Op(gtx.Ops, tag)
+				if !gtx.Focused(tag) {
+					gtx.Execute(key.FocusCmd{Tag: tag})
+				}
+				types := []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
+				filters := []event.Filter{
+					key.FocusFilter{Target: tag},
+					key.Filter{Focus: tag, Name: "V", Required: key.ModShortcut},
+					key.Filter{Focus: tag, Physical: "K", Required: key.ModShortcut},
+				}
+				for _, typ := range types {
+					filters = append(filters, transfer.TargetFilter{Target: tag, Type: typ})
+				}
+				for {
+					ev, ok := gtx.Event(filters...)
+					if !ok {
+						break
+					}
+					switch ev := ev.(type) {
+					case key.Event:
+						if ev.Name == "V" && ev.State == key.Press {
+							gtx.Execute(clipboard.ReadCmd{Tag: tag, Types: types})
+						}
+					case transfer.DataEvent:
+						r := ev.Open()
+						b, err := io.ReadAll(r)
+						r.Close()
+						if err != nil {
+							t.Fatal(err)
+						}
+						pasted, contents = append(pasted, ev), append(contents, string(b))
+					}
+				}
+				gtx.Execute(op.InvalidateCmd{})
+				e.Frame(gtx.Ops)
+				if done() {
+					return
+				}
+				if time.Now().After(end) {
+					t.Fatalf("no %s", what)
+				}
+			}
+		}
+	}
+	wait := func(n int) func() bool {
+		return func() bool { n--; return n < 0 }
+	}
+	frames("window", wait(3))
+	defer w.Perform(system.ActionClose)
+	area, canvas := view.Call("querySelector", "textarea"), view.Call("querySelector", "canvas")
+
+	// send dispatches an event, and tells whether the page took it.
+	send := func(target js.Value, class, typ string, init map[string]any) bool {
+		init["bubbles"], init["cancelable"] = true, true
+		return !target.Call("dispatchEvent", js.Global().Get(class).New(typ, init)).Bool()
+	}
+	press := func(name, code string) bool {
+		init := map[string]any{"key": name, "code": code}
+		if key.ModShortcut == key.ModCommand {
+			init["metaKey"] = true
+		} else {
+			init["ctrlKey"] = true
+		}
+		return send(area, "KeyboardEvent", "keydown", init)
+	}
+	transferOf := func(text string, names ...string) js.Value {
+		data := js.Global().Get("DataTransfer").New()
+		if text != "" {
+			data.Call("setData", "text/plain", text)
+		}
+		for _, name := range names {
+			file := js.Global().Get("File").New([]any{"in " + name}, name, map[string]any{"type": "text/plain"})
+			data.Get("items").Call("add", file)
+		}
+		return data
+	}
+	paste := func(data js.Value) {
+		t.Helper()
+		// Firefox makes no ClipboardEvent with data given to it.
+		e := js.Global().Get("Event").New("paste", map[string]any{"bubbles": true, "cancelable": true})
+		e.Set("clipboardData", data)
+		if area.Call("dispatchEvent", e).Bool() {
+			t.Error("the browser pastes too")
+		}
+	}
+	// one waits for one answer, and that no other follows.
+	one := func(what, typ string) string {
+		t.Helper()
+		frames(what, func() bool { return len(pasted) > 0 })
+		frames("frames", wait(5))
+		if len(pasted) != 1 || pasted[0].Type != typ {
+			t.Fatalf("%s: %d answers, the first of type %q", what, len(pasted), pasted[0].Type)
+		}
+		content := contents[0]
+		pasted, contents = nil, nil
+		return content
+	}
+	check := func(what string, paths []string, names ...string) {
+		t.Helper()
+		if len(paths) != len(names) {
+			t.Fatalf("%s: %q", what, paths)
+		}
+		for i, path := range paths {
+			b, err := os.ReadFile(path)
+			if err != nil || filepath.Base(path) != names[i] || string(b) != "in "+names[i] {
+				t.Errorf("%s: %s holds %q, %v", what, path, b, err)
+			}
+			os.RemoveAll(filepath.Dir(path))
+		}
+	}
+
+	if press("м", "KeyV") {
+		t.Error("the paste key was kept from the browser, which then pastes nothing")
+	}
+	paste(transferOf("привет"))
+	if got := one("text pasted in the Russian layout", clipboard.TypeText); got != "привет" {
+		t.Errorf("pasted %q", got)
+	}
+	paste(transferOf("menu"))
+	if got := one("text pasted from a menu", clipboard.TypeText); got != "menu" {
+		t.Errorf("pasted %q", got)
+	}
+	press("v", "KeyV")
+	paste(transferOf("", "a b.txt", "ф.txt"))
+	var paths []string
+	for _, line := range strings.Fields(one("files pasted", clipboard.TypeURIList)) {
+		u, err := url.Parse(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, u.Path)
+	}
+	check("pasted", paths, "a b.txt", "ф.txt")
+
+	if !press("л", "KeyK") {
+		t.Error("the browser is given a key of the window")
+	}
+	if press("r", "KeyR") {
+		t.Error("the browser is not given its own key")
+	}
+
+	rect := canvas.Call("getBoundingClientRect")
+	drag := map[string]any{
+		"dataTransfer": transferOf("", "drop.txt"),
+		"clientX":      rect.Get("left").Float() + 20, "clientY": rect.Get("top").Float() + 20,
+	}
+	if !send(canvas, "DragEvent", "dragover", drag) || !send(canvas, "DragEvent", "drop", drag) {
+		t.Error("the browser takes the files dropped on the window")
+	}
+	frames("drop", func() bool { return len(drops) > 0 && drops[len(drops)-1].Kind == app.Drop })
+	if drops[0].Kind != app.DropEnter || len(drops[0].Types) != 1 {
+		t.Errorf("a drag began with %+v", drops[0])
+	}
+	check("dropped", drops[len(drops)-1].Paths, "drop.txt")
+	if !send(doc.Get("body"), "DragEvent", "drop", map[string]any{"dataTransfer": transferOf("", "out.txt")}) {
+		t.Error("a file dropped beside the windows leaves the page")
 	}
 }

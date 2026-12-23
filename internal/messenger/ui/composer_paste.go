@@ -85,6 +85,7 @@ func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, err
 	switch typ {
 	case clipboard.TypeURIList:
 		if paths := localPaths(string(content)); len(paths) > 0 {
+			c.ownPageCopies(paths)
 			c.files.addPaths(c, paths, false)
 			return true, nil
 		}
@@ -126,6 +127,29 @@ func localPaths(list string) []string {
 		paths = append(paths, path)
 	}
 	return paths
+}
+
+// pageCopies says that files pasted and dropped are copies the browser's page
+// made of them, each in a temporary directory of its own.
+const pageCopies = runtime.GOOS == "js"
+
+// ownPageCopies makes the copies the composer's, to remove like the pictures
+// pasted.
+func (c *messageComposer) ownPageCopies(paths []string) {
+	if pageCopies {
+		for _, path := range paths {
+			c.pasted[path] = nil
+		}
+	}
+}
+
+// removePageCopies removes copies that nothing took.
+func removePageCopies(paths []string) {
+	if pageCopies {
+		for _, path := range paths {
+			removePasted(path, nil)
+		}
+	}
 }
 
 // savePasted writes a pasted picture to image.png in a directory of its own.

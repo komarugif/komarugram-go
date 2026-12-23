@@ -242,7 +242,7 @@ buttons alone leaves all these packages in the build.
   the canvas for unavailable WebGL or failed WASM startup. Test resize,
   device pixel ratio, context loss, touch scroll, mobile keyboard, Cyrillic,
   composition, emoji selection, Back and browser shortcut conflicts.
-  Text clipboard support does not cover pasted files. Check keyboard focus
+  Pasted and dropped files are done ([BUILD_WEB.md](BUILD_WEB.md#clipboard-dropped-files-and-hot-keys)). Check keyboard focus
   and screen-reader output explicitly. Canvas pixels convey no semantics.
 - Keep Gio on the main thread initially. Return from JS callbacks promptly,
   dispatch asynchronous work and invalidate on completion. Waiting inside

@@ -218,6 +218,44 @@ files chosen for sending.
   (`webBatch` in `historycache`), so that a page of history does not hold
   the thread; other systems save all in one.
 
+## Clipboard, dropped files and hot keys
+
+This is in the Gio fork: `app/clipboard_js.go`, `drop_js.go`, `keys_js.go` and
+`pagefiles_js.go`.
+
+- **Pasting.** What is pasted comes with the page's "paste" event, which every
+  browser gives without asking, over plain HTTP too. A read without such an
+  event (a paste shortcut of the user's own) asks `navigator.clipboard`:
+  Chrome asks for a permission, and Firefox shows a button of its own.
+- **Files**, pasted or dropped, have no path in a page. They are copied to
+  `/tmp`, in the page's memory, 4 MB at a time, and removed once sent or given
+  up. A folder is not taken.
+- **Copying.** Text, HTML beside it and PNG pictures. A browser lets a page
+  write only shortly after a click or a key; one refused is told in the
+  console. Safari wants it inside the event itself: only Ctrl+C and Ctrl+X are
+  drawn so, and a "Copy" of a menu may fail there.
+- **Dropping.** The browser gives the files only with the drop. Before it
+  Chrome tells their types, and the areas are those of the desktop; Firefox
+  and Safari tell none, and the area for media is offered as well. What is
+  dropped beside a window is refused, or it would open in place of the client
+  (`web/windows.js`). A Mini App's frame is another site's page: what is
+  dropped there is between it and the browser.
+- **Hot keys** go by the place of the key in a layout without Latin letters,
+  as on the desktop. The browser is kept from its own at a combination only
+  while something on the screen takes it, the user's own combinations
+  included: Ctrl+K makes a link in the message field, and is the browser's
+  elsewhere. F11 is the browser's in the main window.
+- **What a browser keeps.** Ctrl+T, Ctrl+N, Ctrl+W, with Shift too, and
+  Ctrl+Tab never reach a page in Chrome, so Ctrl+Shift+N, which clears the
+  formatting, opens an incognito window there. Firefox keeps Ctrl+T, Ctrl+N,
+  Ctrl+W and Ctrl+Shift+P, so the spoiler's shortcut opens a private window.
+  Both are in the message field's formatting menu. Such combinations cannot be
+  recorded in the settings either.
+
+`TestPageInput` of `./web` checks these in `test.html` ("Tests in a browser").
+Events made by a script are not the user's: try pasting and dropping by hand
+as well.
+
 ## Decoder workers
 
 Ship `sandbox.js`, `decoder.js` and `oto-worklet.js` from the same build

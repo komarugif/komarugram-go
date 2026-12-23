@@ -678,7 +678,8 @@ size-stability fixes remain in place.
   says the files are pictures, or pictures and videos. A drop goes to the
   box above with the Attachment or File tab selected by the drop area. Files
   dropped over an open box join it in its current mode. Where the page is
-  comes from the last frame.
+  comes from the last frame. A browser tells the types of the files at most
+  before the drop (`sendfiles.DropStateOfTypes`).
 - **Editing a message** (`composer_edit.go`): "Edit" in the message menu, or
   the Up arrow in an empty field (the last message `model.Editable` allows),
   puts the message in the field as Telegram Desktop does: the reply strip

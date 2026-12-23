@@ -331,6 +331,15 @@
 	}
 
 	root.gioCreateWindow = () => new Frame().view;
+	// The windows take the files dropped on them (Gio's drop_js.go). Dropped
+	// anywhere else, a file, a link or a text would open in place of the client.
+	for (const type of ["dragenter", "dragover", "drop"]) {
+		window.addEventListener(type, e => {
+			if (e.defaultPrevented) return;
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+		});
+	}
 	window.addEventListener("resize", () => windows.forEach(w => w.layout()));
 	for (const type of ["focus", "blur"]) window.addEventListener(type, () => active?.update());
 })();
