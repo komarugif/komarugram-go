@@ -345,6 +345,11 @@ and so do logins and the sites the user trusts.
 - **A change of theme** makes the activity anew; the page moves to the next one
   (`Pages.host`) and goes on.
 
+- **Memory.** The WebView keeps up to two processes of its own after the last page
+  closed, for the next one: Android may end them when it wants the memory
+  (`WPRI` in `dumpsys activity services`). Five apps opened in turn left the
+  client no bigger than one.
+
 The demo's app is that of the weather bot. Its page lies on
 `https://demo.miniapp.invalid`, which `Page.java` answers for itself: Android
 lets no page use plain HTTP.

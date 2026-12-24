@@ -47,6 +47,9 @@ final class Page {
 	private static final String BRIDGE = "komarugramBridge";
 	/** DEMO is the host of the demo's Mini App, which no network has. */
 	private static final String DEMO = "demo.miniapp.invalid";
+	/** SHOW_FIELD scrolls the field with the focus into sight. */
+	private static final String SHOW_FIELD = "(function () { var e = document.activeElement;"
+		+ " if (e && (e.isContentEditable || /^(INPUT|TEXTAREA)$/.test(e.tagName))) e.scrollIntoView({block: 'nearest'}); })()";
 	/** FRAMES is how many messages can still be answered. */
 	private static final int FRAMES = 128;
 	private static final Set<String> EVERY_ORIGIN = Collections.singleton("*");
@@ -187,12 +190,23 @@ final class Page {
 	}
 
 	void place(int x, int y, int width, int height) {
+		boolean lower = height < this.height;
 		this.x = x;
 		this.y = y;
 		this.width = width;
 		this.height = height;
 		if (view != null && view.getParent() != null) {
 			view.setLayoutParams(params());
+			if (lower && view.hasFocus()) {
+				// The keyboard took the room: what is typed in stays seen.
+				view.postDelayed(new Runnable() {
+					@Override public void run() {
+						if (!closed) {
+							view.evaluateJavascript(SHOW_FIELD, null);
+						}
+					}
+				}, 100);
+			}
 		}
 	}
 
