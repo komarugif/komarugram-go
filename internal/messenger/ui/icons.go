@@ -116,6 +116,7 @@ var (
 	iconLink          = wdk.RequireIconWidget(icons.ContentLink)
 	iconMusic         = wdk.RequireIconWidget(icons.ImageMusicNote)
 	iconPlace         = wdk.RequireIconWidget(icons.MapsPlace)
+	iconSnapshot      = wdk.RequireIconWidget(icons.ImagePhotoCamera)
 	iconForward       = wdk.RequireIconWidget(icons.ContentForward)
 	iconDelete        = wdk.RequireIconWidget(icons.ActionDelete)
 	iconCheck         = wdk.RequireIconWidget(icons.NavigationCheck)

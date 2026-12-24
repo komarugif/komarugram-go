@@ -16,6 +16,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -393,6 +394,10 @@ func TestRenderOneColumn(t *testing.T) {
 				p.closeChatSearch()
 				p.selection.selected = map[model.MessageID]bool{p.messages[0].Key.MessageID: true}
 				save("selection")
+				// After the frames that settle: the tooltip waits half a second.
+				at := hoverLabel(t, &h.router, "Удалить")
+				save("selection-hover")
+				h.router.Queue(pointer.Event{Kind: pointer.Cancel, Source: pointer.Mouse, Position: at})
 				p.clearSelection()
 				c, _ := a.selectedChat()
 				a.info.Open(c)
@@ -415,6 +420,36 @@ func TestRenderOneColumn(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// The bar over selected messages keeps every action inside a phone's window,
+// and each does what its icon says.
+func TestSelectionBarFitsPhone(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(360, 640))
+	h.a.open(chatPick{ID: 3})
+	h.frames(2)
+	p := h.a.history
+	pick := func() {
+		p.selection.selected = map[model.MessageID]bool{p.messages[0].Key.MessageID: true}
+		h.frames(2)
+	}
+	pick()
+	window := image.Rectangle{Max: h.size}
+	for _, name := range []string{"Отмена", "Снимок", "Переслать", "Удалить"} {
+		if r := semanticsOf(&h.router).node(t, name).Desc.Bounds; !r.In(window) || r.Dx() < 40 {
+			t.Errorf("%s is at %v in a window of %v", name, r, h.size)
+		}
+	}
+	h.tap("Переслать")
+	if !p.forwarding.modal.Shown() {
+		t.Fatal("forward did not open the picker")
+	}
+	h.escape()
+	h.frames(40)
+	h.tap("Отмена")
+	if p.selectionCount() != 0 {
+		t.Fatal("the cross did not close the selection")
 	}
 }
 
