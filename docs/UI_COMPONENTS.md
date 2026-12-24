@@ -1485,6 +1485,26 @@ size-stability fixes remain in place.
   pinned message above the history's bottom (`model.PinnedSource`); a click
   goes to it and shows the one before, as Telegram Desktop's does. Its line
   has a segment for each pinned message, up to four.
+- **Composer's bar** (`composer_bar.go`): as tall as the text of its field,
+  56 dp with one line and a line more with each, in the floating composer and
+  the classic one. Over a limit the text scrolls: 224 dp of text, as in
+  Telegram Desktop, six lines in a page narrower than 480 dp, as in Telegram
+  for Android, and never so much that less than 48 dp of the history is left
+  over the bar and its strips; whole lines always. `barHeight` measures the
+  text before the history is laid out (`fieldText.measure`, by the same
+  parameters as the field's editor, only when the text, the width or the
+  theme changed) and animates the height (`heightTransition`), so the
+  history, the strips and the bar have one height in a frame; a chat opens
+  with the bar at the height of its draft. `composer.Layout` draws the bar at
+  `bar.value`. The buttons stay in a row of 56 dp at the bottom, and the text
+  stands on the bar's bottom, so the line written does not move while the bar
+  does. What stands over the composer starts from its top (`composer.top`);
+  a `contextMenu`, which animates its own place, is given where the composer
+  comes to rest (`bar.target` and the targets of the strips), or it lags
+  behind. What takes room from the field, a new button beside it, goes in
+  `fieldSides`, which both the measure and the drawing read.
+  `COMPOSER_VIEW=lines-two`, `lines-many`, `lines-limit`, `lines-reply` (each
+  also with `-classic`) and `lines-picker` render it.
 - **Reply strip** (`composer_reply.go`): the message a draft replies to, over
   the composer; the history's end and what opens from the composer move up by
   its height (`replyHeight`).
