@@ -201,6 +201,15 @@ once:
 adb logcat -d | grep mediacodec
 ```
 
+A GIF is shown much smaller than it is, and many play at once, so its pictures
+stay in the GPU's memory (`mediacodec.OpenGIF`, `surface_android.go`): the codec
+draws into an `AImageReader`, OpenGL ES reads each picture as a texture, scales
+it and makes it RGBA, and only what is shown comes back to the client. One small
+context does it for every GIF, there while one plays. Android 7 has not the
+calls for it, and a GPU may refuse; the processor scales the pictures then, as it
+does those of every other video, and the log tells "GIFs are scaled by the
+processor".
+
 What a codec fails on, or has no instance left for, the sandbox plays, up to
 HD; the log tells that too. Opus, MP3, FLAC and WAV, and the still pictures
 of stickers, stay in the sandbox, whose decoders of them are built in.

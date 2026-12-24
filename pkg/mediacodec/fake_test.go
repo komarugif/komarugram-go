@@ -96,7 +96,7 @@ func (f *fake) data(o output) ([]byte, error) {
 	return f.make(o.at), nil
 }
 
-func (f *fake) release(index int) error {
+func (f *fake) release(index int, _ bool) error {
 	if _, ok := f.out[index]; !ok {
 		f.t.Errorf("output buffer %d released twice", index)
 	}

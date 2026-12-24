@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"komarugram/pkg/h264"
@@ -34,6 +36,8 @@ type File struct {
 	peeked  bool
 	picture *image.YCbCr
 	sample  []byte
+	// failed is why the GPU gave no picture.
+	failed error
 }
 
 // track is what a container tells of the video.
@@ -56,9 +60,46 @@ type track struct {
 
 // OpenMP4 starts a decoder for the video of file, and decodes its first
 // picture: a decoder that cannot play it most often tells so only there.
-func OpenMP4(ctx context.Context, file *mp4.File) (*File, error) {
+func OpenMP4(ctx context.Context, file *mp4.File) (*File, error) { return openMP4(ctx, file, false) }
+
+// gpuFailed is set once the GPU could not show what a decoder decoded: it
+// would not for the next video either.
+var gpuFailed atomic.Bool
+
+// OpenGIF is OpenMP4 for a video shown smaller than it is, as GIFs are, many
+// at once: its pictures stay in the GPU's memory, which scales them and makes
+// them RGBA, and only what is shown comes back. Where the GPU cannot, it is
+// OpenMP4.
+func OpenGIF(ctx context.Context, file *mp4.File) (*File, error) {
+	if gpuFailed.Load() {
+		return OpenMP4(ctx, file)
+	}
+	f, err := openMP4(ctx, file, true)
+	if err == nil {
+		// Whether the GPU reads this decoder's pictures shows only here.
+		if f.Picture(image.Pt(16, 16)) != nil {
+			return f, nil
+		}
+		err = f.failed
+		f.Close(ctx)
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	f, plain := OpenMP4(ctx, file)
+	if plain != nil {
+		// It is the file, or every decoder is in use: not the GPU.
+		return nil, plain
+	}
+	if !gpuFailed.Swap(true) {
+		log.Printf("mediacodec: GIFs are scaled by the processor: %v", err)
+	}
+	return f, nil
+}
+
+func openMP4(ctx context.Context, file *mp4.File, gpu bool) (*File, error) {
 	t := track{
-		format:   VideoFormat{Width: file.Width, Height: file.Height, MaxSample: file.MaxSample()},
+		format:   VideoFormat{Width: file.Width, Height: file.Height, MaxSample: file.MaxSample(), gpu: gpu},
 		duration: file.Duration, times: file.Times, at: file.SampleTime, key: file.Keyframe, read: file.Sample,
 	}
 	colors := h264.FileColors(file)
@@ -291,6 +332,9 @@ func (f *File) SetFast(_ context.Context, fast bool) error {
 
 // Picture is the last picture decoded, scaled to size, as a new image.
 func (f *File) Picture(size image.Point) *image.RGBA {
+	if f.video.surface != nil {
+		return f.render(image.NewRGBA(image.Rectangle{Max: size}))
+	}
 	if f.picture == nil {
 		return nil
 	}
@@ -300,11 +344,26 @@ func (f *File) Picture(size image.Point) *image.RGBA {
 // PictureInto is Picture scaled into dst, an image at the origin of the size
 // to scale to.
 func (f *File) PictureInto(dst *image.RGBA) *image.RGBA {
+	if f.video.surface != nil {
+		return f.render(dst)
+	}
 	if f.picture == nil {
 		return nil
 	}
 	return f.scaler.ResizeInto(dst, f.picture, nil)
 }
+
+// render is PictureInto by the GPU, nil where it fails: Err tells why.
+func (f *File) render(dst *image.RGBA) *image.RGBA {
+	if err := f.video.surface.render(dst); err != nil {
+		f.failed = err
+		return nil
+	}
+	return dst
+}
+
+// Err is why Picture or PictureInto gave no picture.
+func (f *File) Err() error { return f.failed }
 
 // Close gives the decoder back to the system.
 func (f *File) Close(context.Context) {

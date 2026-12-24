@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
 // Package mediacodec decodes video and sound with the decoders of the
-// system: Android's MediaCodec, by the NDK. They run in a process of the
+// system, and encodes what the client records (encoder.go): Android's
+// MediaCodec, by the NDK. They run in a process of the
 // system's, not the client's, so what a stranger's file does to one stays
 // there. The device picks the decoder: a phone's is most often its
 // hardware's, Waydroid has only Android's own in software.
@@ -15,6 +16,7 @@ package mediacodec
 import (
 	"errors"
 	"fmt"
+	"image"
 	"time"
 )
 
@@ -25,6 +27,7 @@ const (
 	MPEG4 = "video/mp4v-es"
 	VP9   = "video/x-vnd.on2.vp9"
 	AAC   = "audio/mp4a-latm"
+	Opus  = "audio/opus"
 )
 
 var (
@@ -58,6 +61,19 @@ type format struct {
 	config [][]byte
 	// maxInput is the size of the largest sample, 0 where it is not known.
 	maxInput int
+	// surface takes the pictures in the GPU's memory; nil for pictures in
+	// the client's own.
+	surface surface
+}
+
+// surface is where a decoder leaves its pictures for the GPU, one at a time.
+type surface interface {
+	// take waits for the picture released to it, which replaces the last.
+	take(wait time.Duration) error
+	// render scales the picture taken last into dst, an image at the origin,
+	// and makes it RGBA.
+	render(dst *image.RGBA) error
+	close()
 }
 
 // backend is a decoder of the system. A wait of 0 does not wait.
@@ -71,7 +87,9 @@ type backend interface {
 	output(wait time.Duration) (output, error)
 	// data is what lies in an output buffer, until it is released.
 	data(o output) ([]byte, error)
-	release(index int) error
+	// release gives an output buffer back; with show its picture goes to the
+	// surface the decoder was made with.
+	release(index int, show bool) error
 	// picture is how the pictures lie in the buffers put out now, and sound
 	// what the samples in them are.
 	picture() (layout, error)
@@ -85,6 +103,9 @@ type output struct {
 	index, offset, size int
 	at                  time.Duration
 	end                 bool
+	// config and key are of an encoder: headers for the decoder, not a
+	// sample, and a sample that needs none before it.
+	config, key bool
 }
 
 // stream feeds a decoder and takes what it puts out. The decoder works on
@@ -175,7 +196,14 @@ func (s *stream) letGo() error {
 	}
 	index := s.held
 	s.held = -1
-	return s.b.release(index)
+	return s.b.release(index, false)
+}
+
+// show gives the buffer read back, its picture to the surface.
+func (s *stream) show() error {
+	index := s.held
+	s.held = -1
+	return s.b.release(index, true)
 }
 
 // flush forgets everything sent and not put out: every buffer is the

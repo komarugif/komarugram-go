@@ -45,6 +45,8 @@ type VideoFormat struct {
 	Config [][]byte
 	// MaxSample is the size of the largest sample, 0 where it is not known.
 	MaxSample int
+	// gpu leaves the pictures in the GPU's memory, for surface.render.
+	gpu bool
 }
 
 // Video decodes the pictures of a video.
@@ -53,6 +55,9 @@ type Video struct {
 	// picture is the picture decoded last, copied out of the decoder's
 	// memory: the decoder waits for each buffer it lends.
 	picture image.YCbCr
+	// surface has the picture instead, in the GPU's memory, where it is not
+	// nil.
+	surface surface
 }
 
 // OpenVideo starts a decoder for f, ErrUnsupported where the system has none.
@@ -60,11 +65,21 @@ func OpenVideo(f VideoFormat) (*Video, error) {
 	if f.Width <= 0 || f.Height <= 0 || f.Width > MaxSide || f.Height > MaxSide {
 		return nil, unsupported("a video of %dx%d", f.Width, f.Height)
 	}
-	b, err := open(format{mime: f.MIME, width: f.Width, height: f.Height, config: f.Config, maxInput: f.MaxSample})
+	var to surface
+	if f.gpu {
+		var err error
+		if to, err = openSurface(f.Width, f.Height); err != nil {
+			return nil, err
+		}
+	}
+	b, err := open(format{mime: f.MIME, width: f.Width, height: f.Height, config: f.Config, maxInput: f.MaxSample, surface: to})
 	if err != nil {
+		if to != nil {
+			to.close()
+		}
 		return nil, err
 	}
-	return &Video{s: newStream(b)}, nil
+	return &Video{s: newStream(b), surface: to}, nil
 }
 
 // Send sends the next sample, in decoding order, which shows at at. It is
@@ -81,15 +96,28 @@ func (v *Video) Receive() (*image.YCbCr, error) {
 	return picture, err
 }
 
-// receive is Receive with when the picture shows.
+// receive is Receive with when the picture shows. The picture is nil where
+// the surface has it.
 func (v *Video) receive() (*image.YCbCr, time.Duration, error) {
 	o, err := v.s.next()
 	if err != nil {
 		return nil, 0, err
 	}
+	if v.surface != nil {
+		if err := v.s.show(); err != nil {
+			return nil, 0, err
+		}
+		if err := v.surface.take(min(taking, v.s.stuck)); err != nil {
+			return nil, 0, err
+		}
+		return nil, o.at, nil
+	}
 	picture, err := v.read(o)
 	return picture, o.at, err
 }
+
+// taking is how long a picture released to a surface may take to come there.
+const taking = time.Second
 
 // lagging is how long Decode waits for the picture of a sample.
 const lagging = time.Second
@@ -242,4 +270,11 @@ func (l layout) copyP010(dst *image.YCbCr, data []byte) error {
 func (v *Video) Flush() error { return v.s.flush() }
 
 // Close gives the decoder back to the system.
-func (v *Video) Close() { v.s.close() }
+func (v *Video) Close() {
+	// The decoder first: it draws on the surface.
+	v.s.close()
+	if v.surface != nil {
+		v.surface.close()
+		v.surface = nil
+	}
+}
