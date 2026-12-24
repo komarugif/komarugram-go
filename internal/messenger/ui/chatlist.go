@@ -681,22 +681,11 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 			return layout.Dimensions{} // A chat found by a search.
 		}
 		state := c.LastSendState()
-		if calmOf(gtx)&calmRead != 0 && state != model.SendSending && state != model.SendFailed {
+		if line != nil && shownDraft(c) != nil && state != model.SendFailed {
+			// The mark is of the message whose place the draft takes.
 			state = model.SendNone
 		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if state == model.SendNone {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return sendStateMark(gtx, state, sendStateMarkSize, accent)
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, chatTime(c.LastTime, now, catalog), token.TypestyleLabelSmall, textColor, 1)
-			}),
-		)
+		return markedTime(gtx, state, chatTime(c.LastTime, now, catalog), textColor, accent)
 	})
 	titleGtx := gtx
 	titleGtx.Constraints.Max.X = max(width-timeDims.Size.X-gtx.Dp(8), 0)

@@ -706,7 +706,7 @@ func (l *list) chat(d *tg.Dialog) (model.Chat, entry) {
 	if m, ok := l.messages[[2]int64{id, int64(d.TopMessage)}]; ok {
 		chat.Last, chat.LastTime = preview(m)
 		if service, ok := m.(*tg.MessageService); ok {
-			chat.Last = model.Preview{Service: l.serviceMessage(service)}
+			chat.Last = model.Preview{Service: l.serviceMessage(service), Sent: service.Out}
 		}
 		chat.Last.ID = model.MessageID(d.TopMessage)
 		if msg, ok := m.(*tg.Message); ok {

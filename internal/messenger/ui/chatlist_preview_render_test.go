@@ -113,7 +113,13 @@ func previewChats(now time.Time, inline func(n int) []byte) []model.Chat {
 	long := text("Очень длинное сообщение, которое не помещается в строку списка и обрезается многоточием в самом конце, где бы ни кончилось")
 	long.Entities = []model.Entity{{Kind: "italic", Offset: 6, Length: 7}}
 	service := model.Message{Kind: model.MessageService, SenderName: "Игорь", Service: &model.ServiceAction{Kind: model.ServiceAddUser, Peers: []model.ServicePeer{{ID: 5, Name: "Анна"}}}, Key: model.MessageKey{ChatID: 18}}
+	gift := model.Message{Kind: model.MessageService, Outgoing: true, Service: &model.ServiceAction{Kind: model.ServiceStarGift, Count: 15}, Key: model.MessageKey{ChatID: 40, MessageID: 5}}
+	own := func(p model.Preview) model.Preview { p.Sent, p.ID = true, 5; return p }
 	return []model.Chat{
+		{ID: 40, Kind: model.KindUser, Title: "Подарок, прочитан", Last: own(model.Preview{Service: &gift}), ReadOutbox: 5, LastTime: ago(time.Minute)},
+		{ID: 41, Kind: model.KindUser, Title: "Подарок, не прочитан", Last: own(model.Preview{Service: &gift}), LastTime: ago(time.Minute)},
+		{ID: 42, Kind: model.KindChannel, Title: "Свой пост", Last: own(text("Новый выпуск")), LastTime: ago(time.Minute)},
+		{ID: 43, Kind: model.KindUser, Title: "Черновик после своего", Last: own(text("Последнее сообщение")), LastTime: ago(time.Minute), Draft: &model.Draft{Text: "Ещё одно"}},
 		{ID: 1, Kind: model.KindUser, Title: "Обычный текст", Last: text("До встречи в субботу!"), LastTime: ago(2 * time.Minute), Unread: 2},
 		{ID: 2, Kind: model.KindGroup, Title: "Форматирование", Last: formatted, LastTime: ago(5 * time.Minute), Unread: 14},
 		{ID: 3, Kind: model.KindGroup, Title: "Спойлер, свой", Last: spoiler, LastTime: ago(9 * time.Minute)},

@@ -77,6 +77,28 @@ func (p *chatPage) sendState(gtx layout.Context, m model.Message) model.SendStat
 	return state
 }
 
+// markedTime draws the time of a list's row, text, after the mark of how far
+// its last message has gone, in accent; while the checks are hidden, only
+// that of one on its way or failed.
+func markedTime(gtx layout.Context, state model.SendState, text string, color, accent token.MatColor) layout.Dimensions {
+	if calmOf(gtx)&calmRead != 0 && state != model.SendSending && state != model.SendFailed {
+		state = model.SendNone
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if state == model.SendNone {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Right: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return sendStateMark(gtx, state, sendStateMarkSize, accent)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, text, token.TypestyleLabelSmall, color, 1)
+		}),
+	)
+}
+
 // previewSendState is the mark of a message of the previews of the
 // settings: read, for one of the account's.
 func previewSendState(gtx layout.Context, m model.Message) model.SendState {

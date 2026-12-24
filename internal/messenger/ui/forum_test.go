@@ -147,3 +147,24 @@ func TestTopicReadsWhatItShows(t *testing.T) {
 		}
 	}
 }
+
+// An open topic marks the account's messages by how far the topic was read,
+// not its forum.
+func TestOpenTopicKnowsWhatWasRead(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	h.a.open(chatPick{ID: mockstore.DemoForum})
+	h.frames(2)
+	forum, _ := h.a.selectedChat()
+	for _, topic := range h.a.store.(model.ForumSource).Topics(forum.ID).Topics {
+		if topic.ReadOutbox == 0 {
+			continue
+		}
+		h.a.openTopic(forum, topic)
+		h.frames(2)
+		if h.a.comments.readOutbox != topic.ReadOutbox {
+			t.Fatalf("read up to %d, not %d", h.a.comments.readOutbox, topic.ReadOutbox)
+		}
+		return
+	}
+	t.Fatal("the demo has no topic read")
+}

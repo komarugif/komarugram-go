@@ -174,11 +174,11 @@ func (s *Store) topicsRead(chat int64, res *tg.MessagesForumTopics, more bool) {
 			switch m := m.(type) {
 			case *tg.MessageService:
 				converted, _ := convertMessage("", m, names)
-				e.Last = model.Preview{Service: &converted}
+				e.Last = model.Preview{Service: &converted, Sent: m.Out}
 			case *tg.Message:
 				switch {
 				case m.Out:
-					e.Last.Outgoing = true
+					e.Last.Outgoing, e.Last.Sent = true, true
 				default:
 					if from, ok := m.GetFromID(); ok {
 						if user, ok := from.(*tg.PeerUser); ok && user.UserID != me {
@@ -190,6 +190,7 @@ func (s *Store) topicsRead(chat int64, res *tg.MessagesForumTopics, more bool) {
 				}
 			}
 		}
+		e.Last.ID = model.MessageID(t.TopMessage)
 		page = append(page, e)
 	}
 	c.mu.Lock()
@@ -223,10 +224,28 @@ func convertTopic(t *tg.ForumTopic) model.Topic {
 	out := model.Topic{
 		ID: t.ID, Title: t.Title, IconColor: t.IconColor, General: t.ID == model.GeneralTopic,
 		Closed: t.Closed, Pinned: t.Pinned, Unread: t.UnreadCount, Mentions: t.UnreadMentionsCount,
+		ReadOutbox: model.MessageID(t.ReadOutboxMaxID),
 	}
 	out.IconEmoji, _ = t.GetIconEmojiID()
 	out.Muted = mutedNow(t.NotifySettings)
 	return out
+}
+
+// setTopicReadOutbox notes that others read the account's messages in a topic
+// of the forum chat up to upTo.
+func (s *Store) setTopicReadOutbox(chat int64, topic, upTo int) {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.forums[chat]
+	if f == nil {
+		return
+	}
+	for i := range f.topics {
+		if t := &f.topics[i]; t.ID == topic {
+			t.ReadOutbox = max(t.ReadOutbox, model.MessageID(upTo))
+		}
+	}
 }
 
 // noteTopic keeps a forum's list of topics up to date with a message that

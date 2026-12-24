@@ -190,6 +190,30 @@ func TestForumTopics(t *testing.T) {
 	}
 }
 
+// The account's last message of a topic is marked as far as the topic was
+// read, which comes with it and by updates of its own.
+func TestTopicReadOutbox(t *testing.T) {
+	s, server, chat := forumStore(t)
+	server.topics[1].(*tg.ForumTopic).ReadOutboxMaxID = 48
+	s.OpenForum(chat)
+	list := waitTopics(t, s, chat, func(l model.TopicList) bool { return len(l.Topics) > 0 })
+	if release, own := list.Topics[0], list.Topics[1]; release.LastSendState() != model.SendNone || own.ReadOutbox != 48 || own.LastSendState() != model.SendSent {
+		t.Fatalf("marks %v and %v", release.LastSendState(), own.LastSendState())
+	}
+	read := func(upTo int) model.SendState {
+		if err := s.Handle(context.Background(), &tg.UpdateShort{Update: &tg.UpdateReadChannelDiscussionOutbox{ChannelID: 30, TopMsgID: 9, ReadMaxID: upTo}}); err != nil {
+			t.Fatal(err)
+		}
+		return s.Topics(chat).Topics[1].LastSendState()
+	}
+	if got := read(50); got != model.SendRead {
+		t.Fatalf("read: %v", got)
+	}
+	if got := read(47); got != model.SendRead {
+		t.Fatalf("an older update: %v", got)
+	}
+}
+
 // A forum with more topics than a page has says so, and the next page is
 // asked for after the last topic.
 func TestForumTopicsPages(t *testing.T) {
