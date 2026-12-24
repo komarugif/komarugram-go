@@ -19,7 +19,7 @@ import (
 )
 
 // The peers of a gift's table are their avatars and names, and a click on
-// one opens their info, as Telegram Desktop's MakePeerTableValue does: who
+// one opens their info in the gift's place (info_steps.go), as Telegram Desktop's MakePeerTableValue does: who
 // sent the gift, who owns or hosts a unique one, and, which Telegram Desktop
 // shows of a channel's gift only, who got a gift the account sent.
 
@@ -135,19 +135,29 @@ type giftPeerResult struct {
 // account's own is its profile page. One the store does not have is asked
 // for by the gift's message, one at a time.
 func (a *App) openGiftPeer(dialog *giftDialog, peer giftPeer) {
-	if a.giftPeers.busy || a.info == nil {
+	// While the gift is shown or hidden, its dialog waits for what became
+	// of it.
+	if a.giftPeers.busy || a.info == nil || dialog.manage.busy() {
 		return
 	}
 	if me := a.store.Me(); peer.id == me.ID {
+		// The page is a section of the window, not a step of the info: the
+		// gift goes at once, for the page under it is not drawn any more.
+		a.giftStep(dialog)
 		a.info.Close()
-		dialog.modal.Close()
-		a.section = section{kind: sectionProfile}
-		a.profile.open(me)
+		if own := a.profile.info; a.section.kind == sectionProfile && own != nil {
+			if own.section != "" {
+				own.goBack()
+			}
+		} else {
+			a.section = section{kind: sectionProfile}
+			a.profile.open(me)
+		}
 		a.window.Invalidate()
 		return
 	}
 	if chat, ok := chatByID(a.store.Chats(), peer.id); ok {
-		a.showGiftPeer(chat)
+		a.showGiftPeer(dialog, chat)
 		return
 	}
 	source, ok := a.store.(model.SenderChatSource)
@@ -191,7 +201,9 @@ func (a *App) takeGiftPeer() {
 	l := a.catalog()
 	switch {
 	case errors.Is(r.err, model.ErrChatInaccessible) && r.chat.ID != 0:
-		a.info.OpenClosed(r.chat, l.T("links.channel_not_accessible"))
+		if from, ok := a.giftStep(r.dialog); ok {
+			a.info.openStep(from, func() { a.info.OpenClosed(r.chat, l.T("links.channel_not_accessible")) })
+		}
 	case errors.Is(r.err, model.ErrLinkNotFound) && r.peer.kind() == model.KindChannel:
 		r.dialog.modal.Toast(l.T("links.channel_not_accessible"))
 	case errors.Is(r.err, model.ErrLinkNotFound):
@@ -199,17 +211,31 @@ func (a *App) takeGiftPeer() {
 	case r.err != nil:
 		r.dialog.modal.Toast(mediaErrorText(r.err))
 	default:
-		a.showGiftPeer(r.chat)
+		a.showGiftPeer(r.dialog, r.chat)
 	}
 }
 
-// showGiftPeer opens the info of chat over the gift, with the way to the
-// chat unless it is the one open.
-func (a *App) showGiftPeer(chat model.Chat) {
-	if chat.ID == a.selected {
-		a.info.Open(chat)
-	} else {
-		a.info.OpenOver(chat, func() { a.openFromHere(chatPick{ID: chat.ID, Chat: &chat}) })
+// showGiftPeer opens the info of chat in place of the gift of dialog, with a
+// step back to it, and with the way to the chat unless it is the one open.
+// The profile the gift was opened from is there already: the gift leaves it.
+func (a *App) showGiftPeer(dialog *giftDialog, chat model.Chat) {
+	defer a.window.Invalidate()
+	if a.info.visible && a.info.gift == dialog && a.info.chat.ID == chat.ID {
+		a.info.gift = nil
+		if a.info.section != "" {
+			a.info.goBack()
+		}
+		return
 	}
-	a.window.Invalidate()
+	from, ok := a.giftStep(dialog)
+	if !ok {
+		return
+	}
+	a.info.openStep(from, func() {
+		if chat.ID == a.selected {
+			a.info.Open(chat)
+			return
+		}
+		a.info.OpenOver(chat, func() { a.openFromHere(chatPick{ID: chat.ID, Chat: &chat}) })
+	})
 }

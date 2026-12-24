@@ -4,8 +4,11 @@ package ui
 
 import (
 	"context"
+	"runtime"
 	"testing"
+	"weak"
 
+	"gioui.org/io/input"
 	"gioui.org/io/semantic"
 
 	"komarugram/internal/messenger/localization"
@@ -47,8 +50,8 @@ func (h *columnHarness) pressPeer(name string) {
 }
 
 // The table of a gift names who sent it and who got it, and a click on
-// either opens their info: over the gift, which is there once it closes. The
-// account's own is its profile page.
+// either opens their info in the gift's place: Back goes to the gift, and the
+// cross closes it all. The account's own is its profile page.
 func TestGiftPeersOpenProfiles(t *testing.T) {
 	t.Chdir(assetsRoot)
 	l := localization.For("ru")
@@ -65,17 +68,35 @@ func TestGiftPeersOpenProfiles(t *testing.T) {
 	}
 	h.pressPeer("Анна Смирнова")
 	h.frames(3)
-	if !a.info.visible || a.info.chat.ID != 2 || a.info.openChat != nil {
-		t.Fatalf("the info is open %v, of %d", a.info.visible, a.info.chat.ID)
+	if !a.info.visible || a.info.chat.ID != 2 || a.info.openChat != nil || a.history.gift != nil {
+		t.Fatalf("the info is open %v, of %d, over the gift %v", a.info.visible, a.info.chat.ID, a.history.gift != nil)
 	}
-	h.escape()
-	if a.info.visible || a.history.gift != d {
+	h.press(l.T("settings.back"))
+	h.frames(3)
+	if a.info.visible || a.history.gift != d || !d.modal.Shown() {
 		t.Fatalf("after Back the info is open %v, the gift %v", a.info.visible, a.history.gift != nil)
 	}
+	// Escape is Back too, and the cross closes the gift with the info.
+	h.pressPeer("Анна Смирнова")
+	h.frames(3)
+	h.escape()
+	h.frames(2)
+	if a.info.visible || a.history.gift != d {
+		t.Fatal("Escape did not go back to the gift")
+	}
+	h.pressPeer("Анна Смирнова")
+	h.frames(3)
+	h.press(l.T("viewer.close"))
+	h.frames(3)
+	if a.info.visible || a.history.gift != nil || len(a.info.steps) != 0 {
+		t.Fatalf("after the cross the info is open %v, the gift %v, %d steps", a.info.visible, a.history.gift != nil, len(a.info.steps))
+	}
+
+	h.openGiftOf(2, "Ракета")
 	h.pressPeer(me.Name())
 	h.frames(3)
-	if a.section.kind != sectionProfile {
-		t.Fatalf("the account's own profile is not open: %v", a.section)
+	if a.section.kind != sectionProfile || a.history.gift != nil {
+		t.Fatalf("the account's own profile is not open: %v, the gift %v", a.section, a.history.gift != nil)
 	}
 
 	// One the account has no chat with is asked for.
@@ -86,6 +107,148 @@ func TestGiftPeersOpenProfiles(t *testing.T) {
 	if a.info.chat.Title != "Демонстрация" || a.info.openChat == nil {
 		t.Fatalf("the info is of %+v", a.info.chat)
 	}
+}
+
+// openProfileGift opens the info of chat, its gifts, and the dialog of one
+// from from.
+func (h *columnHarness) openProfileGift(chat, from int64, name string) *giftDialog {
+	h.t.Helper()
+	info := h.a.info
+	if !info.visible {
+		c, _ := chatByID(h.a.store.Chats(), chat)
+		info.Open(c)
+	}
+	info.selectSection(model.SharedGifts)
+	waitFor(h.t, "the gifts of the profile", h.frame, func() bool { return !info.loading && len(info.messages) > 0 })
+	m := info.messages[0]
+	g := *m.Gift
+	g.Unique, g.SenderID, g.SenderName, g.SenderHidden = false, from, name, false
+	m.Gift = &g
+	info.openGift(m)
+	h.frames(3)
+	return info.gift
+}
+
+// A profile opened from a gift of another's takes its place in the one
+// dialog, and Back shows that profile again as it was: its section, where it
+// was scrolled, and its gift. Each step goes back one.
+func TestInfoStepsBack(t *testing.T) {
+	t.Chdir(assetsRoot)
+	h := newColumnHarness(t, phoneSize)
+	a := h.a
+	back := localization.For("ru").T("settings.back")
+	a.open(chatPick{ID: 3})
+	h.frames(2)
+	first := h.openProfileGift(2, 9, "Дмитрий Козлов")
+	loaded := len(a.info.messages)
+	h.pressPeer("Дмитрий Козлов")
+	h.frames(3)
+	if a.info.chat.ID != 9 || a.info.section != "" || a.info.gift != nil || len(a.info.steps) != 1 {
+		t.Fatalf("shown %d, section %q, %d steps", a.info.chat.ID, a.info.section, len(a.info.steps))
+	}
+	h.openProfileGift(9, 5, "Мама")
+	h.pressPeer("Мама")
+	h.frames(3)
+	if a.info.chat.ID != 5 || len(a.info.steps) != 2 {
+		t.Fatalf("shown %d, %d steps", a.info.chat.ID, len(a.info.steps))
+	}
+	h.press(back)
+	h.frames(3)
+	if a.info.chat.ID != 9 || a.info.section != model.SharedGifts || a.info.gift == nil {
+		t.Fatalf("a step back: %d, section %q, the gift %v", a.info.chat.ID, a.info.section, a.info.gift != nil)
+	}
+	// The gift, its section and the profile close by Back in turn, and the
+	// next step is under them.
+	h.escape()
+	waitFor(t, "the gift to close", h.frame, func() bool { return a.info.gift == nil })
+	h.escape()
+	if a.info.chat.ID != 9 || a.info.section != "" {
+		t.Fatalf("out of the section: %d, %q", a.info.chat.ID, a.info.section)
+	}
+	h.escape()
+	h.frames(2)
+	if a.info.chat.ID != 2 || a.info.section != model.SharedGifts || a.info.gift != first || len(a.info.messages) != loaded || len(a.info.steps) != 0 {
+		t.Fatalf("the first: %d, section %q, %d messages of %d, %d steps", a.info.chat.ID, a.info.section, len(a.info.messages), loaded, len(a.info.steps))
+	}
+	if h.a.info.loading {
+		t.Fatal("what the step had loaded is loaded again")
+	}
+
+	// The profile the gift was opened from is there already.
+	g := h.openProfileGift(2, 2, "Анна Смирнова")
+	h.pressPeer("Анна Смирнова")
+	h.frames(3)
+	if a.info.gift == g || a.info.section != "" || len(a.info.steps) != 0 {
+		t.Fatalf("the same profile again: section %q, %d steps", a.info.section, len(a.info.steps))
+	}
+}
+
+// letGo waits for what w points to to be collected: that nothing of the
+// client holds it. Gio's router keeps the tags of the last frames in the
+// spare room of its arrays until others are written over them, so the last
+// dialog closed, of any kind, stays there: the test takes a new router.
+func (h *columnHarness) letGo(what string, w weak.Pointer[giftDialog]) {
+	h.t.Helper()
+	h.router = input.Router{}
+	waitFor(h.t, what+" to be collected", func() { h.frame(); runtime.GC() }, func() bool { return w.Value() == nil })
+}
+
+// Once there is no way back to them, the gift and the profile a step kept
+// are collected: after the cross, a profile opened for something else, and
+// the gift's chat left under the info.
+func TestInfoStepsAreLetGo(t *testing.T) {
+	t.Chdir(assetsRoot)
+	for name, leave := range map[string]func(*columnHarness){
+		"the cross": func(h *columnHarness) {
+			h.press(localization.For("ru").T("viewer.close"))
+			waitFor(h.t, "the info to close", h.frame, func() bool { return !h.a.info.visible })
+		},
+		"another profile": func(h *columnHarness) {
+			c, _ := chatByID(h.a.store.Chats(), 12)
+			h.a.info.Open(c)
+		},
+		"another chat": func(h *columnHarness) { h.a.open(chatPick{ID: 3}) },
+		"the chat's messages": func(h *columnHarness) {
+			c := h.a.info.chat
+			h.a.openForwarded(c)
+			waitFor(h.t, "the info to close", h.frame, func() bool { return !h.a.info.visible })
+		},
+	} {
+		h := newColumnHarness(t, phoneSize)
+		dialog := weak.Make(h.openGiftOf(2, "Ракета"))
+		h.pressPeer("Анна Смирнова")
+		h.frames(3)
+		if dialog.Value() == nil || len(h.a.info.steps) != 1 {
+			t.Fatalf("%s: the step does not keep the gift", name)
+		}
+		leave(h)
+		h.frames(5)
+		if n := len(h.a.info.steps); n != 0 {
+			t.Errorf("%s: %d steps are kept", name, n)
+		}
+		h.letGo(name+": the gift's dialog", dialog)
+	}
+
+	// The way back is no longer than its limit, and the array of the steps
+	// does not hold those dropped.
+	h := newColumnHarness(t, phoneSize)
+	a := h.a
+	a.open(chatPick{ID: 3})
+	h.frames(2)
+	peers := []giftPeer{{9, "Дмитрий Козлов"}, {5, "Мама"}}
+	oldest := weak.Make(h.openProfileGift(2, 12, "Екатерина"))
+	h.pressPeer("Екатерина")
+	h.frames(2)
+	for i := range infoStepsMax {
+		to := peers[i%2]
+		h.openProfileGift(a.info.chat.ID, to.id, to.name)
+		h.pressPeer(to.name)
+		h.frames(2)
+	}
+	if n := len(a.info.steps); n != infoStepsMax {
+		t.Fatalf("%d steps", n)
+	}
+	h.letGo("the oldest step", oldest)
 }
 
 // giftStranger is a store that knows no sender.

@@ -683,10 +683,19 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 	}
 	content := lerpColor(p.cover.text, sc.Surface.OnColor, own)
 	pad, slot := gtx.Dp(12), gtx.Dp(48)
+	// The way back to the profile before stays at the header's start, and
+	// what else is there goes after it.
+	step := 0
+	if len(p.steps) > 0 {
+		step = slot
+		offset(gtx, image.Pt(pad, (header-slot)/2), func(gtx layout.Context) layout.Dimensions {
+			return navigationButtonColor(gtx, &p.stepButton, iconBack, l.T("settings.back"), content)
+		})
+	}
 	if p.loading && own < 1 {
 		ringSize := gtx.Dp(32)
 		opacity := paint.PushOpacity(gtx.Ops, 1-own)
-		offset(withSize(gtx, image.Pt(ringSize, ringSize)), image.Pt(pad+(slot-ringSize)/2, (header-ringSize)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(withSize(gtx, image.Pt(ringSize, ringSize)), image.Pt(pad+step+(slot-ringSize)/2, (header-ringSize)/2), func(gtx layout.Context) layout.Dimensions {
 			return p.loader.Layout(gtx, l)
 		})
 		opacity.Pop()
@@ -697,7 +706,7 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 			buttonGtx = gtx.Disabled()
 		}
 		opacity := paint.PushOpacity(gtx.Ops, 1-own)
-		offset(buttonGtx, image.Pt(pad, (header-slot)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(buttonGtx, image.Pt(pad+step, (header-slot)/2), func(gtx layout.Context) layout.Dimensions {
 			return navigationButtonColor(gtx, &p.qr.open, iconQRCode, l.T("info.qr"), content)
 		})
 		opacity.Pop()
@@ -705,7 +714,7 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 
 	// The avatar, from its place in the cover to the header's corner.
 	small := gtx.Dp(headerAvatarSize)
-	to := image.Rectangle{Min: image.Pt(gtx.Dp(16), (header-small)/2)}
+	to := image.Rectangle{Min: image.Pt(gtx.Dp(16)+step, (header-small)/2)}
 	to.Max = to.Min.Add(image.Pt(small, small))
 	from := p.cover.avatar
 	if from.Empty() {

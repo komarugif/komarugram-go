@@ -76,9 +76,13 @@ type chatInfo struct {
 	result            chan sharedResult
 	close, back       surface
 	retry, moreButton surface
-	modal             modal
-	sections          map[model.SharedKind]*settingsItem
-	themesButton      settingsItem
+	// steps are the ways back to what the info showed before the profile it
+	// shows, and stepButton the header's that goes back one (info_steps.go).
+	steps        []infoStep
+	stepButton   surface
+	modal        modal
+	sections     map[model.SharedKind]*settingsItem
+	themesButton settingsItem
 	// username copies the chat's @username, and usernameLink its link, as
 	// AyuGram's Copy Username and Copy Username as Link.
 	usernames              model.UsernameSource
@@ -258,7 +262,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 			return true
 		}
 		if p.section == "" && !p.themePage && !p.qr.shown {
-			return false
+			return p.stepBack()
 		}
 		p.goBack()
 		return true
@@ -267,7 +271,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 }
 func (p *chatInfo) Open(c model.Chat) {
 	p.stop()
-	p.openChat, p.closed = nil, false
+	p.openChat, p.closed, p.steps = nil, false, nil
 	p.visible = true
 	p.modal.Open()
 	p.chat = c
@@ -353,6 +357,7 @@ func (p *chatInfo) Close() {
 	p.stop()
 	p.resetMessages()
 	p.visible = false
+	p.steps = nil
 	p.qr.reset()
 	p.modal.Hide()
 	p.renderer.media.Clear()
@@ -662,6 +667,10 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	}
 	if p.back.Clicked(gtx) {
 		p.goBack()
+	}
+	p.trimSteps()
+	if p.stepButton.Clicked(gtx) && p.section == "" && !p.themePage && !p.qr.shown {
+		p.stepBack()
 	}
 	for k, c := range p.sections {
 		if c.click.Clicked(gtx) {
