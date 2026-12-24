@@ -515,3 +515,70 @@ func TestForumUnreadIsOfItsTopics(t *testing.T) {
 		time.Sleep(2 * time.Millisecond)
 	}
 }
+
+// A message that came as an update before its topic was first opened in the
+// run is in the topic's history: the list of topics showed it, and the topic
+// opened without it until the client started again. The page asked for last,
+// as by the button to the end, has the messages that came as well.
+func TestTopicOpensWithMessagesThatCameBefore(t *testing.T) {
+	s, server, chat := forumStore(t)
+	server.replyPage = func(*tg.MessagesGetRepliesRequest) []tg.MessageClass {
+		return []tg.MessageClass{topicMessage(60, 7, false, "came live"), topicMessage(46, 7, false, "second"), topicMessage(45, 7, false, "first")}
+	}
+	s.OpenForum(chat)
+	waitTopics(t, s, chat, func(l model.TopicList) bool { return len(l.Topics) > 0 })
+	came := &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateNewChannelMessage{Message: topicMessage(60, 7, false, "came live"), Pts: 2, PtsCount: 1}}}
+	if err := s.Handle(context.Background(), came); err != nil {
+		t.Fatal(err)
+	}
+	if got := topicText(s.Topics(chat).Topics[0]); got != "came live" {
+		t.Fatalf("the list of topics shows %q", got)
+	}
+	texts := func(h model.History) string {
+		out := ""
+		for _, m := range h.Messages {
+			out += m.Text + ";"
+		}
+		return out
+	}
+	const want = "first;second;came live;"
+	thread := openedTopic(t, s, chat, 7)
+	if got := texts(s.History(thread.ID)); got != want {
+		t.Errorf("the topic opened with %q, want %q", got, want)
+	}
+	// Opened again, it is not asked for again: what it lacked it would lack.
+	if again := openedTopic(t, s, chat, 7); texts(s.History(again.ID)) != want {
+		t.Errorf("the topic opened again with %q, want %q", texts(s.History(again.ID)), want)
+	}
+	s.RevealLast(thread.ID)
+	if got := texts(waitThread(t, s, thread.ID, func(h model.History) bool { return len(h.Messages) > 0 })); got != want {
+		t.Errorf("the topic read again at its end has %q, want %q", got, want)
+	}
+}
+
+// An edit that comes while the topic's page is on its way is not undone by
+// the page, which has the message as it was, and a message deleted does not
+// come back with it.
+func TestTopicPageKeepsWhatCameMeanwhile(t *testing.T) {
+	s, server, chat := forumStore(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	server.replyPage = func(*tg.MessagesGetRepliesRequest) []tg.MessageClass {
+		close(asked)
+		<-answer
+		return []tg.MessageClass{topicMessage(46, 7, false, "deleted"), topicMessage(45, 7, false, "before")}
+	}
+	thread := s.OpenTopic(chat, model.Topic{ID: 7, Title: "Release"})
+	<-asked
+	err := s.Handle(context.Background(), &tg.Updates{Updates: []tg.UpdateClass{
+		&tg.UpdateEditChannelMessage{Message: topicMessage(45, 7, false, "edited"), Pts: 2, PtsCount: 1},
+		&tg.UpdateDeleteChannelMessages{ChannelID: 30, Messages: []int{46}, Pts: 3, PtsCount: 1},
+	}})
+	close(answer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := waitThread(t, s, thread.ID, func(h model.History) bool { return h.Counted })
+	if len(h.Messages) != 1 || h.Messages[0].Text != "edited" {
+		t.Fatalf("after the page: %+v", h.Messages)
+	}
+}

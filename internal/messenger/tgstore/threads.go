@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"sort"
 	"time"
@@ -159,12 +160,14 @@ func (s *Store) openThread(ctx context.Context, id int64) error {
 }
 
 // threadMessages converts messages of a thread without saving them to the
-// cache's history.
+// cache's history. Those that came as updates are converted too, at whatever
+// time they came: an update goes only into the threads loaded by then
+// (mergeThreads), and for one opened later its page is all that brings them.
 func (s *Store) threadMessages(ctx context.Context, raw []tg.MessageClass) ([]model.Message, error) {
 	c := s.history
 	c.apply.Lock()
 	defer c.apply.Unlock()
-	msgs, err := s.convert(ctx, raw, false, 0)
+	msgs, err := s.convert(ctx, raw, false, math.MaxUint64)
 	sort.Slice(msgs, func(i, j int) bool { return msgs[i].Key.MessageID < msgs[j].Key.MessageID })
 	return msgs, err
 }
