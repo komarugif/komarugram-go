@@ -153,3 +153,79 @@ distribution: `sudo apt install xdotool wmctrl imagemagick ydotool kdotool`
 - Not tried here, and said not to work on KWin: `grim` (wlroots' screen
   capture only) and `wtype` (a virtual keyboard protocol KWin does not
   offer to clients).
+
+## A Plasma of its own, with no screen
+
+For what depends on the desktop and not on the user's hands: the panel, the
+tray, the task manager, a light and a dark theme, a copy "installed" by its
+desktop file. KWin draws a whole desktop into memory (`--virtual`), beside
+the user's session and unseen by it, so nothing of theirs is switched or
+clicked. Checked on Plasma 6.8.
+
+Save the two scripts into a scratch directory, not into the tree, and run
+`./nested.sh NAME org.kde.breeze.desktop /path/to/messenger -demo -demo-quiet -demo-notify 1h`
+(the demo has a tray only with `-demo-notify`); the dark theme is
+`org.kde.breezedark.desktop`. The picture is `NAME.png` beside them, some
+20 s later.
+
+`nested.sh` makes the surroundings, and takes down what is left after:
+
+```sh
+#!/bin/bash
+D=$(dirname "$(realpath "$0")"); H=$D/home
+rm -rf "$H"; mkdir -p "$H"/{config,cache,data,state,run}; chmod 700 "$H/run"
+env -i PATH="$PATH" LANG="$LANG" USER="$USER" HOME="$H" \
+  XDG_CONFIG_HOME="$H/config" XDG_CACHE_HOME="$H/cache" XDG_DATA_HOME="$H/data" \
+  XDG_STATE_HOME="$H/state" XDG_RUNTIME_DIR="$H/run" XDG_DATA_DIRS=/usr/local/share:/usr/share \
+  XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 \
+  KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
+  timeout -k 5 80 dbus-run-session -- "$D/session.sh" "$@" >"$D/bus.log" 2>&1
+for p in $(pgrep -u "$USER"); do
+  grep -qzxF "XDG_RUNTIME_DIR=$H/run" "/proc/$p/environ" 2>/dev/null && kill "$p"
+done
+true
+```
+
+`session.sh` is the session itself:
+
+```sh
+#!/bin/bash
+D=$(dirname "$(realpath "$0")"); name=$1 look=$2; shift 2
+kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen --socket nested --xwayland >"$D/kwin.log" 2>&1 &
+sleep 3
+export WAYLAND_DISPLAY=nested QT_QPA_PLATFORM=wayland
+dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM
+plasma-apply-lookandfeel -a "$look"
+kbuildsycoca6
+kded6 >"$D/kded.log" 2>&1 &
+sleep 1
+plasmashell >"$D/shell.log" 2>&1 &
+sleep 9
+"$@" >"$D/client.log" 2>&1 &
+sleep 7
+spectacle -b -n -f -o "$D/$name.png"
+```
+
+- **`dbus-update-activation-environment` before anything of Plasma.** The
+  services D-Bus starts (the activity manager, the portal) have the bus's
+  environment, which knows no display: without it they crash one after
+  another, a core dump each, and `plasmashell` waits for them with no panel
+  and no word in its log.
+- **`kded6` is the tray**: the watcher of StatusNotifierItem is in it.
+- **`env -i`, and every `XDG_*` directory apart.** Without them the services
+  take the user's `WAYLAND_DISPLAY`, read the user's configuration, and write
+  there. The settings of the client are apart too, so the real client may be
+  started, not only the demo: it has no account there.
+- **Services outlive the session** (`kdeconnectd`, `ksecretd`,
+  `kactivitymanagerd`, the portal), and the user's own have the same names:
+  tell them apart by the environment, as the loop does, never by the name.
+  `kdeconnectd` starts because `kded6` asks for it.
+- To see a change, take more pictures from `session.sh`, with `sleep` between
+  them. Nothing clicks there: `xdotool`, `kdotool` and `/dev/uinput` reach
+  the user's session, not this one. What needs a click is set by
+  `-demo-settings`, or done by a small program of your own.
+- An installed copy: a desktop file in `home/data/applications`, written by
+  `session.sh` before `kbuildsycoca6`, since `nested.sh` starts from an empty
+  home. Plasma shows its icon for the windows of the program its `Exec` names,
+  whatever icon the window sets.
+- It draws without a GPU: do not measure speed there.
