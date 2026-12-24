@@ -809,7 +809,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.overlays = a.overlayPrefs
 	a.settings.decoders.stickers.chosen = func() string { return a.preferences.Global().StickerPlayer }
 	a.settings.decoders.stickers.choose = func(value string) {
-		if err := services.Preferences.SetStickerPlayer(value); err != nil {
+		if err := services.Preferences.SetStickerPlayer(stickerSetting(value)); err != nil {
 			log.Printf("save settings: %v", err)
 		}
 	}
@@ -2008,7 +2008,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	withEffects(gtx, &a.effects, paused)
 	configureSystemDecoding(decoderPrefs)
 	configureMedia := func(m *chatmedia.Manager) {
-		m.ConfigureDecoders(decoderPrefs.StickerPlayer == "wasm", decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
+		m.ConfigureDecoders(stickersInSandbox(decoderPrefs.StickerPlayer), decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
 		m.SetHardware(hardwareVideoFor(decoderPrefs.Graphics))
 		m.SetPaused(paused)
 	}

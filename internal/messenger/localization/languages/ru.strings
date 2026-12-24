@@ -2603,9 +2603,11 @@
 "sticker_player.audio_system" = "Кодеки Android и песочница";
 "sticker_player.audio_title" = "Плеер голосовых сообщений и музыки";
 "sticker_player.audio_wasm" = "Только WASM-песочница";
+"sticker_player.auto" = "Авто";
 "sticker_player.external" = "Внешний плеер (mpv, VLC или браузер)";
 "sticker_player.external_app" = "Внешний плеер (mpv, VLC или другой)";
 "sticker_player.external_no_mpv" = "Внешний плеер (VLC или браузер)";
+"sticker_player.hint_system" = "«Авто» — это WASM-песочница, а если система не даёт ей компилировать декодер — кодеки Android.";
 "sticker_player.internal" = "WASM-песочница или FFmpeg";
 "sticker_player.internal_system" = "Встроенный плеер";
 "sticker_player.mp4_hint" = "GIF и анимированные аватары. Декодер для песочницы загружается с GitHub при первом использовании.";

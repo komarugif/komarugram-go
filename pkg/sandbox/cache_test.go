@@ -286,3 +286,14 @@ func TestRuntimeCloseLetsCompiledGo(t *testing.T) {
 		t.Fatalf("%d compiled modules kept after Close", len(rt.compiled))
 	}
 }
+
+func TestCompiles(t *testing.T) {
+	if got := Compiles(); got != compiles() {
+		t.Fatalf("Compiles() is %v on %s", got, runtime.GOARCH)
+	}
+	Interpret(true)
+	defer Interpret(false)
+	if Compiles() {
+		t.Fatal("it compiles while it interprets")
+	}
+}

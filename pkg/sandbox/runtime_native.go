@@ -82,6 +82,20 @@ const interpreterSlowdown = 20
 // Runtimes made before keep how they run.
 func Interpret(on bool) { interpreted.Store(on) }
 
+// Compiles reports whether modules run as machine code here, and not in the
+// interpreter, over ten times slower: on a processor wazero has no compiler
+// for, or where the system forbids a program to make code, as an Android may.
+func Compiles() bool { return !interpreted.Load() && compiler() }
+
+// compiler tries the compiler once: making its engine puts code of its own in
+// executable memory, and panics where it cannot.
+var compiler = sync.OnceValue(func() (ok bool) {
+	defer func() { ok = recover() == nil }()
+	ctx := context.Background()
+	_ = wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler()).Close(ctx)
+	return
+})
+
 // Wazero returns the underlying runtime, for setting up host modules.
 // Modules must be compiled with CompileModule and sandboxes started with
 // Instantiate, which is what charges them to the budget.

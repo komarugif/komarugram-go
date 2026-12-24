@@ -227,10 +227,19 @@ compiled and 6 to 8 ms interpreted, a frame of a 512x512 VP9 sticker 2 ms and
 
 `pkg/mediacodec` decodes with the codecs of the system, by the NDK
 (`libmediandk`): H.264, HEVC, MPEG-4 Part 2 and VP9 for GIFs, animated avatars,
-video messages and the viewer's videos, VP9 with its alpha for video
-stickers, and AAC. They stand in FFmpeg's place in Settings → External
-integrations, and are what plays unless the WASM sandbox is chosen there.
-Android runs them in a process of its own, so a file that breaks one does not
+video messages and the viewer's videos, and AAC. They stand in FFmpeg's
+place in Settings → External integrations, and are what plays unless the WASM
+sandbox is chosen there.
+
+Video stickers are the other way round: VP9 with its alpha plays in the
+sandbox. That is "Auto" there, which takes the codecs where the system forbids
+the app executable memory and the sandbox would interpret
+(`sandbox.Compiles`); either can be chosen for good too. A sticker is small
+and most often decoded once, then shown from memory; for the codecs it takes
+two instances, of which a phone has few, and a set shown makes and ends dozens
+in a second.
+
+Android runs its codecs in a process of its own, so a file that breaks one does not
 reach the client. The device picks the codec: a phone's is most often its
 hardware's; Waydroid has only `OMX.google.*`, in software. The log names each
 once:

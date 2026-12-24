@@ -236,7 +236,8 @@ type Global struct {
 	FFmpegPath  string `json:"ffmpeg_path,omitempty"`
 	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm; system
 	// for the system's decoders where there are any (pkg/mediacodec), which
-	// are taken there in place of ffmpeg, and elsewhere is as empty.
+	// are offered there in place of ffmpeg, and elsewhere is as empty. Empty
+	// is the sandbox there, if it compiles its decoder.
 	StickerPlayer string `json:"sticker_player,omitempty"`
 	// AnimationPlayer plays GIFs and animated avatars, which are MP4: empty
 	// for automatic selection, or ffmpeg/wasm/system.

@@ -830,7 +830,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
 	v.configureDecoders = func() {
 		g := a.preferences.Global()
-		configureViewerDecoders(v, g.StickerPlayer == "wasm", !systemMP4(g.AnimationPlayer), g.FFmpegPath)
+		configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
 	}
 	if store := a.store; store != nil {
 		// What the viewer forwards goes to the account's chats.

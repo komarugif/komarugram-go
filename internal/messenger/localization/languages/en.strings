@@ -2493,9 +2493,11 @@
 "sticker_player.audio_system" = "Android codecs and the sandbox";
 "sticker_player.audio_title" = "Player of voice messages and music";
 "sticker_player.audio_wasm" = "WASM sandbox only";
+"sticker_player.auto" = "Auto";
 "sticker_player.external" = "External player (mpv, VLC or the browser)";
 "sticker_player.external_app" = "External player (mpv, VLC or another)";
 "sticker_player.external_no_mpv" = "External player (VLC or the browser)";
+"sticker_player.hint_system" = "Auto is the WASM sandbox, and Android's codecs where the system does not let the sandbox compile its decoder.";
 "sticker_player.internal" = "WASM sandbox or FFmpeg";
 "sticker_player.internal_system" = "Built-in player";
 "sticker_player.mp4_hint" = "GIFs and animated avatars. The sandbox's decoder is downloaded from GitHub when first used.";

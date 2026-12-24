@@ -74,11 +74,35 @@ func newDecoderSettings() *decoderSettings {
 	}
 	return &decoderSettings{
 		program:    program,
-		stickers:   newDecoderChoice(program, "sticker_player.title", ""),
+		stickers:   newStickerChoice(program, mediacodec.Supported),
 		animations: newDecoderChoice(program, "sticker_player.mp4_title", "sticker_player.mp4_hint"),
 		audio:      sounds,
 		video:      newDecoderChoice(program, "sticker_player.video_title", systemText("sticker_player.video_hint"), "external", "internal"),
 	}
+}
+
+// stickersAuto is the option for video stickers that stands for the setting
+// left empty, where the system has decoders: stickersWASM tells what it plays
+// with.
+const stickersAuto = "auto"
+
+// newStickerChoice is the choice for video stickers: with system, whether the
+// system has decoders, it offers to leave it to the client.
+func newStickerChoice(program *programSetting, system bool) *decoderChoice {
+	if !system {
+		return newDecoderChoice(program, "sticker_player.title", "")
+	}
+	c := newDecoderChoice(program, "sticker_player.title", "sticker_player.hint_system", stickersAuto, "wasm", "system")
+	c.fallback = stickersAuto
+	return c
+}
+
+// stickerSetting is what the settings keep for option of the video stickers.
+func stickerSetting(option string) string {
+	if option == stickersAuto {
+		return ""
+	}
+	return option
 }
 
 // systemText is the key of the text that tells of the system's decoders in

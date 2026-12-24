@@ -11,6 +11,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/pkg/mediacodec"
+	"komarugram/pkg/sandbox"
 )
 
 // systemDecoding tells which media play with the system's decoders, Android's
@@ -20,9 +21,28 @@ import (
 var systemDecoding struct{ video, audio atomic.Bool }
 
 // systemMP4 reports whether the system's decoders play what the setting of
-// MP4 animations, or of video stickers, is value: unless the sandbox was
-// chosen, where there are any.
+// MP4 animations is value: unless the sandbox was chosen, where there are any.
 func systemMP4(value string) bool { return mediacodec.Supported && value != "wasm" }
+
+// stickersWASM reports whether video stickers play in the sandbox, value
+// being what the settings choose. With nothing chosen a system with decoders
+// of its own (system) leaves them to the sandbox that compiles its decoder: a
+// sticker is small and decoded once, takes two decoders with its alpha, and a
+// set shown makes and ends dozens in a second, which Android's codecs died of.
+// An interpreted decoder is too slow for them.
+func stickersWASM(value string, system bool, compiles func() bool) bool {
+	switch value {
+	case "wasm":
+		return true
+	case "system":
+		return false
+	}
+	return system && compiles()
+}
+
+func stickersInSandbox(value string) bool {
+	return stickersWASM(value, mediacodec.Supported, sandbox.Compiles)
+}
 
 // configureSystemDecoding makes videos, video messages and sounds play as g
 // chooses.
