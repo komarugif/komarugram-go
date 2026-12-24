@@ -46,6 +46,9 @@ type thread struct {
 	// root are known from the start, and its messages are those of the
 	// topic.
 	topic bool
+	// late: a message came to the thread, or updates of it were missed, since
+	// the page being loaded was asked for, which may not have it.
+	late bool
 }
 
 func isThread(chat int64) bool { return chat <= threadBase }
@@ -88,18 +91,14 @@ func (s *Store) OpenComments(post model.Message) model.Chat {
 		chat.ID = id
 		// Opened again, it opens at its end, not where a search went.
 		delete(c.views, id)
-		if h := c.histories[id]; h != nil && h.Err == nil {
-			return chat
-		}
 	} else {
 		chat.ID = threadBase - int64(len(c.threadIDs))
 		c.threadIDs[post.Key] = chat.ID
 		c.threads[chat.ID] = &thread{post: post.Key}
 	}
-	if c.closing {
+	if !c.startThread(chat.ID) {
 		return chat
 	}
-	c.histories[chat.ID] = &model.History{LoadingOlder: true, HasOlder: true}
 	c.wg.Go(func() {
 		defer crash.Recover("comments", func(p *crash.Panic) { s.threadFailed(chat.ID, p) })
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
@@ -109,6 +108,42 @@ func (s *Store) OpenComments(post model.Message) model.Chat {
 		}
 	})
 	return chat
+}
+
+// startThread starts the history of thread id for its newest page, as the
+// thread is opened, and reports false when the one loaded is to be shown: it
+// reaches the thread's end, or cannot be loaded now. The caller holds c.mu.
+func (c *conversation) startThread(id int64) bool {
+	h := c.histories[id]
+	if c.closing || h != nil && h.Err == nil && (!h.HasNewer || h.LoadingOlder || h.LoadingNewer || c.api == nil) {
+		return false
+	}
+	fresh := &model.History{LoadingOlder: true, HasOlder: true}
+	if h != nil {
+		// A page that showed the thread before tells the new history by
+		// its revision.
+		fresh.Revision = h.Revision + 1
+	}
+	c.histories[id] = fresh
+	return true
+}
+
+// missedInThread notes that updates of the thread whose history is h were
+// missed, as Telegram Desktop does (RepliesList::applyDifferenceTooLong):
+// messages may follow the newest one loaded. Shown, the thread pages down to
+// them; opened again, it is read anew (startThread). A thread is not in the
+// cache, nor in the dialogs, so nothing else would tell. It reports whether
+// the history is empty, with nothing to page from. The caller holds c.mu.
+func (c *conversation) missedInThread(id int64, h *model.History) (empty bool) {
+	if t := c.threads[id]; t != nil {
+		t.late = true
+	}
+	if len(h.Messages) == 0 && !h.LoadingOlder && !h.LoadingNewer {
+		return true
+	}
+	h.HasNewer = true
+	h.Revision++
+	return false
 }
 
 func (s *Store) threadFailed(id int64, err error) {
@@ -272,6 +307,7 @@ func (c *conversation) mergeThreads(m model.Message, isNew bool) {
 			// The General topic's messages have no header to say so.
 			in = m.TopicID() == t.top
 		}
+		t.late = t.late || in && isNew
 		found := false
 		for i := range h.Messages {
 			if h.Messages[i].Key == m.Key {
@@ -319,7 +355,7 @@ func (s *Store) revealThread(id int64, first bool) bool {
 		c.mu.Unlock()
 		return false
 	}
-	h.LoadingOlder, h.HasNewer, h.Err = true, false, nil
+	h.LoadingOlder, h.HasNewer, h.Err, t.late = true, false, nil, false
 	h.Messages = nil
 	h.Revision++
 	// The page opens at its end, or its start, not at a message a search
@@ -350,7 +386,7 @@ func (s *Store) revealThreadAt(id int64, at model.MessageID) {
 		c.mu.Unlock()
 		return
 	}
-	h.LoadingOlder, h.HasNewer, h.Err = true, false, nil
+	h.LoadingOlder, h.HasNewer, h.Err, t.late = true, false, nil, false
 	h.Messages = nil
 	h.Revision++
 	c.views[id] = model.Viewport{AccountID: c.account, ChatID: id, AnchorMessageID: at, UpdatedAt: time.Now()}
@@ -396,7 +432,7 @@ func (s *Store) threadAround(ctx context.Context, id int64, at model.MessageID) 
 		page = append(append([]model.Message(nil), t.root...), page...)
 	}
 	h.Messages = dedupe(page)
-	h.HasOlder, h.HasNewer = older, after >= newer
+	h.HasOlder, h.HasNewer = older, after >= newer || t.late
 	h.LoadingOlder, h.Err = false, nil
 	h.ThreadRoot = model.MessageID(t.top)
 	h.Count, h.Counted = count, true
@@ -423,7 +459,7 @@ func (s *Store) threadWindow(ctx context.Context, id int64, first bool) error {
 	}
 	// Nothing is older than the oldest page, and the root comes first.
 	h.Messages = dedupe(append(append([]model.Message(nil), t.root...), page...))
-	h.HasOlder, h.HasNewer = false, len(page) >= threadPage
+	h.HasOlder, h.HasNewer = false, len(page) >= threadPage || t.late
 	h.LoadingOlder, h.Err = false, nil
 	h.ThreadRoot = model.MessageID(t.top)
 	h.Count, h.Counted = count, true
@@ -483,7 +519,7 @@ func (s *Store) loadNewerComments(id int64) {
 		c.mu.Unlock()
 		return
 	}
-	h.LoadingNewer = true
+	h.LoadingNewer, t.late = true, false
 	after := int(h.Messages[len(h.Messages)-1].Key.MessageID)
 	c.mu.Unlock()
 	c.wg.Go(func() {
@@ -500,7 +536,7 @@ func (s *Store) loadNewerComments(id int64) {
 		c.mu.Lock()
 		if h := c.histories[id]; h != nil {
 			h.Messages = dedupe(append(h.Messages, page...))
-			h.HasNewer, h.LoadingNewer, h.Err = len(page) >= threadPage, false, nil
+			h.HasNewer, h.LoadingNewer, h.Err = len(page) >= threadPage || t.late, false, nil
 			h.Count, h.Counted = count, true
 			h.Revision++
 		}

@@ -336,13 +336,9 @@ func (s *Store) OpenTopic(chat int64, topic model.Topic) model.Chat {
 	out := c.topicChat(chat, topic)
 	// Opened again, it opens at its end, not where a search went.
 	delete(c.views, out.ID)
-	if h := c.histories[out.ID]; h != nil && h.Err == nil {
+	if !c.startThread(out.ID) {
 		return out
 	}
-	if c.closing {
-		return out
-	}
-	c.histories[out.ID] = &model.History{LoadingOlder: true, HasOlder: true}
 	c.wg.Go(func() {
 		defer crash.Recover("topic", func(p *crash.Panic) { s.threadFailed(out.ID, p) })
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)

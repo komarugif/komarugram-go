@@ -981,6 +981,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		history = p.source.History(c.ID)
 	}
 	p.threadRoot = history.ThreadRoot
+	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
+		// The thread is read anew, as after updates missed: it opens at its
+		// end, not where the messages let go of were scrolled to.
+		p.restored = false
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+	}
 	known := p.newest
 	if fresh {
 		p.newest = 0

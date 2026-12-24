@@ -168,3 +168,31 @@ func TestOpenTopicKnowsWhatWasRead(t *testing.T) {
 	}
 	t.Fatal("the demo has no topic read")
 }
+
+// A topic read anew, as after updates missed, opens at its end, wherever it
+// was scrolled to before.
+func TestTopicReadAnewOpensAtItsEnd(t *testing.T) {
+	var store *ghostStore
+	h := newMenuHarnessOn(t, nil, func(s *menuStore) model.ConversationStore {
+		store = &ghostStore{menuStore: s}
+		return store
+	})
+	bench := &h.store.benchmarkHistory.h
+	h.page.thread, h.page.topic = true, true
+	h.frames(3)
+	h.page.list.Position = layout.Position{BeforeEnd: true}
+	h.frames(3)
+	if !h.page.list.Position.BeforeEnd {
+		t.Fatal("the topic did not stay where it was scrolled to")
+	}
+	messages := bench.Messages
+	bench.Messages, bench.LoadingOlder = nil, true
+	bench.Revision++
+	h.frames(2)
+	bench.Messages, bench.LoadingOlder = messages, false
+	bench.Revision++
+	h.frames(4)
+	if h.page.list.Position.BeforeEnd {
+		t.Fatalf("read anew, the topic is at %+v of %d messages", h.page.list.Position, len(messages))
+	}
+}

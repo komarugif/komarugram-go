@@ -582,3 +582,52 @@ func TestTopicPageKeepsWhatCameMeanwhile(t *testing.T) {
 		t.Fatalf("after the page: %+v", h.Messages)
 	}
 }
+
+// A message that comes while a page of the topic is on its way, which was
+// answered before it, is not lost with the page: the topic has more to page
+// down to, and stops once it has it.
+func TestTopicPageMissesWhatCameAfterIt(t *testing.T) {
+	s, server, chat := forumStore(t)
+	last := 45
+	var hold chan struct{}
+	asked := make(chan struct{}, 8)
+	server.replyPage = func(req *tg.MessagesGetRepliesRequest) []tg.MessageClass {
+		page := repliesOf(7, 44, last)(req)
+		if gate := hold; gate != nil {
+			asked <- struct{}{}
+			<-gate
+		}
+		return page
+	}
+	s.OpenForum(chat)
+	waitTopics(t, s, chat, func(l model.TopicList) bool { return len(l.Topics) > 0 })
+	thread := openedTopic(t, s, chat, 7)
+	// Updates were missed: the topic pages down.
+	s.resync(chat)
+	if h := s.History(thread.ID); !h.HasNewer {
+		t.Fatal("the topic does not know it may lack messages")
+	}
+	server.mu.Lock()
+	hold = make(chan struct{})
+	server.mu.Unlock()
+	s.LoadNewer(thread.ID)
+	<-asked
+	last = 46 // The page was answered; the server is held in it.
+	if err := s.Handle(context.Background(), &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateNewChannelMessage{Message: topicMessage(46, 7, false, "meanwhile"), Pts: 2, PtsCount: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	gate := hold
+	hold = nil
+	close(gate)
+	h := waitThread(t, s, thread.ID, func(h model.History) bool { return !h.LoadingNewer })
+	for range 3 {
+		if !h.HasNewer {
+			break
+		}
+		s.LoadNewer(thread.ID)
+		h = waitThread(t, s, thread.ID, func(h model.History) bool { return !h.LoadingNewer })
+	}
+	if got := historyIDs(h); h.HasNewer || got[len(got)-1] != 46 {
+		t.Fatalf("the topic has %v, more to load %v", got, h.HasNewer)
+	}
+}

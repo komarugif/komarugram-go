@@ -1065,14 +1065,25 @@ func (s *Store) page(chat int64, dir int) {
 // updates were missed, or the dialogs were read again. A history on screen
 // is read again where it is; one opened before and hidden now is dropped,
 // to be read when it is opened again (UI asks for it on each frame), since
-// reading every chat opened in the session at once floods Telegram.
+// reading every chat opened in the session at once floods Telegram. The
+// threads of a chat, shown or not, only learn that messages may follow
+// theirs: see missedInThread.
 func (s *Store) resync(chat int64) {
 	c := s.history
 	c.mu.Lock()
-	var ids []int64
+	var ids, empty []int64
 	dropped := false
 	for id, h := range c.histories {
-		if isThread(id) || chat != 0 && id != chat {
+		if isThread(id) {
+			if group, _ := c.threadChat(id); chat == 0 || group == chat {
+				if c.missedInThread(id, h) {
+					empty = append(empty, id)
+				}
+				dropped = true
+			}
+			continue
+		}
+		if chat != 0 && id != chat {
 			continue
 		}
 		if c.watch.shown(id) {
@@ -1093,6 +1104,9 @@ func (s *Store) resync(chat int64) {
 	c.mu.Unlock()
 	for _, id := range ids {
 		s.Reload(id)
+	}
+	for _, id := range empty {
+		s.revealThread(id, false)
 	}
 	if dropped {
 		s.changed()
