@@ -522,6 +522,9 @@ type Notify struct {
 	// AllAccounts tells of every account's messages, not only of the one
 	// used last.
 	AllAccounts bool `json:"all_accounts"`
+	// Background keeps the client running out of sight, where the system
+	// would stop it: on Android, at the price of a notification that stays.
+	Background bool `json:"background"`
 	// Offered is set once a browser's client has offered to ask the browser
 	// for its permission: it does not offer again.
 	Offered bool `json:"offered,omitempty"`
@@ -993,7 +996,7 @@ func defaults() Global {
 		Overlays:       Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault},
 		Ghost:          Ghost{ReadOnInteract: true},
 		Keep:           Keep{Deleted: true, Edits: true},
-		Notify:         Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true},
+		Notify:         Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true, Background: true},
 		Look:           Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound},
 	}
 }

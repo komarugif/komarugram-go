@@ -293,8 +293,18 @@ desktop.
   starts with that account and chat (`accountWindows.openNotice`).
 - **A chat that was read**, here or on another device, loses its notification
   (`notify.Shade`, `Withdraw`), as does an account logged out of.
-- **Only while the client runs.** Out of sight, it runs for as long as Android
-  lets it: no service keeps it running, and no push of a server starts it.
+- **The client keeps running** out of sight, and once swept from the recent
+  apps, where Android would freeze it and soon end it: `KeepService`, a
+  foreground service, is there while an account runs and notifications are
+  allowed (`notify.Shade`, `Keep`). Android asks for a notification that stays
+  for it, and the switch is in the same settings, on by default. Its kind is
+  `specialUse`: `dataSync` ends after six hours from Android 15 on. Gio has
+  such a service (`app.StartForeground`), but gogio does not know its
+  permission, and its notification has the colored icon. Android starts none
+  once the client is out of sight: one refused is asked for again later.
+- **No push of a server** starts a client that was stopped, by the user or for
+  want of memory. In a deep sleep of the device messages may be late: the
+  client holds no lock on the processor.
 
 To try them: `-demo -demo-notify 15s` among the flags of the demo, then
 another app.
@@ -328,7 +338,7 @@ of a panic.
 
 From reading the code, not from running it:
 
-- **Notifications** come only while the client runs, and have no pictures, no
+- **Notifications** come only while the client runs (no pushes), and have no pictures, no
   answer in place and no "mark as read".
 - **The microphone, the camera and Mini Apps** start programs of a desktop.
 - **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,

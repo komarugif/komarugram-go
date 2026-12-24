@@ -39,8 +39,8 @@ func call(method, a, b string, id int64) (string, error) {
 }
 
 // New returns the notifier of Android: its NotificationManager, through
-// Notices.java. They come while the client runs, and Android may stop it once
-// its window is gone: nothing here keeps it running, or is told by a server.
+// Notices.java. They come while the client runs, which KeepService.java sees
+// to where it is asked to (Keep): no server tells of them.
 func New(app string, _ Balloon) Notifier {
 	n := &androidNotifier{}
 	// Some may be there from a process before this one.
@@ -49,29 +49,35 @@ func New(app string, _ Balloon) Notifier {
 }
 
 type androidNotifier struct {
-	// icon has Java given the picture of the status bar.
-	icon sync.Once
 	// some is false while none is known to be shown.
 	some atomic.Bool
+}
+
+// giveIcon gives Java the picture of the status bar.
+var giveIcon = sync.OnceFunc(func() {
+	if _, err := call("icon", base64.StdEncoding.EncodeToString(statusIcon(96)), "", 0); err != nil {
+		log.Printf("notify: %v", err)
+	}
+})
+
+// joined are texts for Java, with zeros between them: none may have its own.
+func joined(texts ...string) string {
+	for i, s := range texts {
+		texts[i] = strings.ReplaceAll(clip(s, 1000), "\x00", "")
+	}
+	return strings.Join(texts, "\x00")
 }
 
 func (a *androidNotifier) Show(n Notification) {
 	if Allowed() != Granted {
 		return
 	}
-	a.icon.Do(func() {
-		if _, err := call("icon", base64.StdEncoding.EncodeToString(statusIcon(96)), "", 0); err != nil {
-			log.Printf("notify: %v", err)
-		}
-	})
+	giveIcon()
 	sound := int64(0)
 	if n.Sound {
 		sound = 1
 	}
-	// Zeros part the fields: none may have its own.
-	field := func(s string, most int) string { return strings.ReplaceAll(clip(s, most), "\x00", "") }
-	fields := strings.Join([]string{field(n.Title, 200), field(n.Kind, 100), field(n.KindName, 100), field(n.Body, 1000)}, "\x00")
-	if _, err := call("show", n.Tag, fields, sound); err != nil {
+	if _, err := call("show", n.Tag, joined(clip(n.Title, 200), n.Kind, n.KindName, n.Body), sound); err != nil {
 		log.Printf("notify: %v", err)
 	}
 	a.some.Store(true)
@@ -151,6 +157,58 @@ func (a *androidNotifier) Withdraw(read func(tag string) bool) {
 	}
 }
 
+// kept is what keeps the process running.
+var kept struct {
+	sync.Mutex
+	// wanted is the notification asked for, and is the one there is; nil for
+	// none.
+	wanted, is *Standing
+	// failed is the last problem told.
+	failed string
+}
+
+func (a *androidNotifier) Keep(s *Standing) {
+	kept.Lock()
+	if s == nil {
+		kept.wanted = nil
+	} else {
+		copied := *s
+		kept.wanted = &copied
+	}
+	kept.Unlock()
+	keep()
+}
+
+// keep brings what there is to what is wanted. Android refuses it while the
+// client is out of sight; the next call tries again.
+func keep() {
+	yes := Allowed() == Granted
+	kept.Lock()
+	defer kept.Unlock()
+	wanted := kept.wanted
+	if !yes {
+		wanted = nil
+	}
+	if wanted == kept.is || wanted != nil && kept.is != nil && *wanted == *kept.is {
+		return
+	}
+	var err error
+	if wanted == nil {
+		_, err = call("drop", "", "", 0)
+	} else {
+		giveIcon()
+		_, err = call("keep", joined(wanted.Title, wanted.Text, wanted.KindName), "", 0)
+	}
+	if err != nil {
+		if told := err.Error(); told != kept.failed {
+			kept.failed = told
+			log.Printf("notify: keep running: %v", err)
+		}
+		return
+	}
+	kept.is, kept.failed = wanted, ""
+}
+
 // allowed is what Android last told, kept for a while: the settings ask at
 // each frame, and the user may have changed it in Android's own meanwhile.
 var allowed struct {
@@ -164,12 +222,20 @@ var allowed struct {
 func Allowed() Permission {
 	allowed.Lock()
 	defer allowed.Unlock()
+	was := allowed.is
 	if allowed.at.IsZero() || time.Since(allowed.at) > time.Second {
 		allowed.at, allowed.is = time.Now(), Askable
 		if yes, err := call("allowed", "", "", 0); err != nil {
 			log.Printf("notify: %v", err)
 		} else if yes != "" {
 			allowed.is = Granted
+		}
+		if allowed.is != was {
+			// What waited for it may start.
+			go func() {
+				defer crash.Recover("keep running", nil)
+				keep()
+			}()
 		}
 	}
 	return allowed.is
@@ -185,6 +251,7 @@ func Ask(done func()) {
 			allowed.Lock()
 			allowed.at = time.Time{}
 			allowed.Unlock()
+			keep()
 		}()
 		// Before Android 13 there is nothing to ask for: they were turned off.
 		answer := intent.NotAsked

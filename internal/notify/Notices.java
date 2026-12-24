@@ -62,6 +62,30 @@ final class Notices {
 		return "";
 	}
 
+	static synchronized Icon icon() {
+		return Icon.createWithBitmap(icon);
+	}
+
+	/**
+	 * keep has KeepService keep the client running; fields are the title and
+	 * the text of its notification and the name of its channel.
+	 */
+	static String keep(Context ctx, String fields, String unused, long id) {
+		try {
+			String[] f = fields.split("\0", 3);
+			KeepService.keep(ctx, f[0], f[1], f[2]);
+			return "";
+		} catch (RuntimeException e) {
+			// From Android 12 on, none may be started once out of sight.
+			return "!" + e;
+		}
+	}
+
+	static String drop(Context ctx, String unused, String unused2, long id) {
+		KeepService.drop();
+		return "";
+	}
+
 	private static NotificationManager manager(Context ctx) {
 		return (NotificationManager)ctx.getSystemService(Context.NOTIFICATION_SERVICE);
 	}
@@ -132,7 +156,7 @@ final class Notices {
 			for (String line : lines) {
 				all.append(all.length() > 0 ? "\n" : "").append(line);
 			}
-			b.setSmallIcon(Icon.createWithBitmap(icon))
+			b.setSmallIcon(icon())
 				.setContentTitle(title)
 				.setContentText(text)
 				.setStyle(new Notification.BigTextStyle().bigText(all))

@@ -120,10 +120,33 @@ func (h *accountWindows) takeNotice(id string) int64 {
 }
 
 // keepNotices has the shade open the chats of its notifications, and lose
-// those that were read, here or on another device.
+// those that were read, here or on another device; and keep the client
+// running while an account does, if the settings ask for it.
 func (h *accountWindows) keepNotices(shade notify.Shade) {
 	shade.Opens(h.openNotice)
-	h.unread = &unreadCounter{tell: func() { shade.Withdraw(h.noticeReader()) }}
+	h.unread = &unreadCounter{tell: func() {
+		shade.Withdraw(h.noticeReader())
+		// Again where Android refused before: the window was out of sight.
+		h.keepRunning(shade)
+	}}
+	h.preferences.Subscribe(func() { h.keepRunning(shade) })
+}
+
+func (h *accountWindows) keepRunning(shade notify.Shade) {
+	h.mu.Lock()
+	runs := len(h.sessions) > 0 && !h.quitting
+	h.mu.Unlock()
+	shade.Keep(standing(h.preferences.Global(), runs))
+}
+
+// standing is the notification to keep the client running with, nil for not
+// to: without messages to tell of, there is no use in it.
+func standing(g preferences.Global, runs bool) *notify.Standing {
+	if !runs || !g.Notify.Desktop || !g.Notify.Background {
+		return nil
+	}
+	l := localization.For(g.Language)
+	return &notify.Standing{Title: l.T("notify.standing_title"), Text: l.T("notify.standing_text"), KindName: l.T("notify.background_title")}
 }
 
 // noticeReader tells whether the notification with a tag is of a chat read

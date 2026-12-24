@@ -554,6 +554,10 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 				return ok && chatRead(store.Chats(), chat)
 			})
 		}}
+		// The demo's messages come only with -demo-notify.
+		keep := func() { shade.Keep(standing(prefs.Global(), receive > 0)) }
+		prefs.Subscribe(keep)
+		keep()
 	}
 	if inBrowser {
 		unread = &unreadCounter{tell: func() { showUnread(ui.UnreadChats(store.Chats())) }}

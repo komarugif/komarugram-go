@@ -49,6 +49,8 @@ func notifySwitch(n *preferences.Notify, key string) *bool {
 		return &n.Channels
 	case "all_accounts":
 		return &n.AllAccounts
+	case "background":
+		return &n.Background
 	}
 	return new(bool)
 }
@@ -80,13 +82,17 @@ type notifySettings struct {
 }
 
 func newNotifySettings() *notifySettings {
-	s := &notifySettings{allowed: notify.Allowed, ask: func() { notify.Ask(func() {}) }, allow: button.Filled()}
-	for _, g := range []notifyGroup{
+	groups := []notifyGroup{
 		{title: "notify.global", keys: []string{"desktop", "sound"}},
 		{title: "notify.shown", keys: []string{"name", "text"}},
 		{title: "notify.chats", hint: "notify.chats_hint", keys: []string{"private", "groups", "channels"}},
 		{title: "notify.from", hint: "notify.all_accounts_hint", keys: []string{"all_accounts"}, accounts: true},
-	} {
+	}
+	if notifyAndroid {
+		groups = slices.Insert(groups, 1, notifyGroup{title: "notify.background_title", hint: "notify.background_hint", keys: []string{"background"}})
+	}
+	s := &notifySettings{allowed: notify.Allowed, ask: func() { notify.Ask(func() {}) }, allow: button.Filled()}
+	for _, g := range groups {
 		g.toggle = toggle.NewToggle(g.keys, nil, func(values []string) {
 			if s.get == nil || s.set == nil {
 				return

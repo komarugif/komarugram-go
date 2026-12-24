@@ -1536,6 +1536,9 @@
 "notify.allow" = "Allow";
 "notify.askable" = "KomaruGram can tell of new messages while its tab is in the background. The browser will ask for permission first.";
 "notify.askable_android" = "KomaruGram can tell of new messages while it is running. Android has to allow it first.";
+"notify.background" = "Keep running in the background";
+"notify.background_hint" = "Messages come while another app is open. Android asks for a notification that stays for it, and the battery drains a little faster. Without it, Android soon stops the client.";
+"notify.background_title" = "Background connection";
 "notify.browser" = "Notifications in the browser";
 "notify.browser_android" = "Notifications in Android";
 "notify.channels" = "Channels";
@@ -1551,13 +1554,15 @@
 "notify.new_message" = "You have a new message";
 "notify.off" = "Off";
 "notify.offer_body" = "KomaruGram can tell of new messages while its tab is in the background. Notifications come only while the tab is open. This can be changed later in Settings → Notifications and Sounds.";
-"notify.offer_body_android" = "KomaruGram can tell of new messages while another app is open. Notifications come only while KomaruGram is running: Android may stop it in the background. This can be changed later in Settings → Notifications and Sounds.";
+"notify.offer_body_android" = "KomaruGram can tell of new messages while another app is open. For that it keeps running in the background, with a notification that stays. This can be changed later in Settings → Notifications and Sounds.";
 "notify.offer_later" = "Not Now";
 "notify.offer_title" = "Turn On Notifications?";
 "notify.on" = "On";
 "notify.private" = "Private chats";
 "notify.shown" = "Show in notifications";
 "notify.sound" = "Allow sound";
+"notify.standing_text" = "Waiting for new messages";
+"notify.standing_title" = "KomaruGram is running";
 "notify.text" = "Text";
 "notify.unsupported" = "This browser shows no notifications from this page. They need HTTPS, and on an iPhone or iPad the page must be added to the Home Screen.";
 "open.no_app" = "No app on the device opens this.";

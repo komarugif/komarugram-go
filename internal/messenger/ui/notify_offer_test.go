@@ -95,9 +95,13 @@ func notifyPermissionRender(t *testing.T) {
 	draw := func(lang, name string, p notify.Permission) {
 		l := localization.For(lang)
 		s := newNotifySettings()
-		s.get = func() preferences.Notify { return preferences.Notify{Desktop: true} }
+		s.get = func() preferences.Notify { return preferences.Notify{Desktop: true, Background: true} }
 		s.allowed = func() notify.Permission { return p }
-		renderFrames(t, image.Pt(560, 320), filepath.Join(dir, lang+"-notify-"+name+".png"), func(gtx layout.Context) {
+		size := image.Pt(560, 320)
+		if p == notify.Granted {
+			size.Y = 820
+		}
+		renderFrames(t, size, filepath.Join(dir, lang+"-notify-"+name+".png"), func(gtx layout.Context) {
 			layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return s.Layout(gtx, l, 1) })
 		})
 		if p != notify.Askable {

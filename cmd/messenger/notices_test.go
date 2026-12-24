@@ -112,3 +112,18 @@ func TestNoticeStartsTheClient(t *testing.T) {
 		t.Error("read chats are told wrongly")
 	}
 }
+
+// The client asks to be kept running only while an account runs, and there
+// are messages to tell of.
+func TestStanding(t *testing.T) {
+	on := preferences.Notify{Desktop: true, Background: true}
+	for _, c := range []struct {
+		n    preferences.Notify
+		runs bool
+		want bool
+	}{{on, true, true}, {on, false, false}, {preferences.Notify{Desktop: true}, true, false}, {preferences.Notify{Background: true}, true, false}} {
+		if s := standing(preferences.Global{Notify: c.n, Language: "en"}, c.runs); (s != nil) != c.want || s != nil && (s.Title == "" || s.KindName == "") {
+			t.Errorf("%+v, runs %v: %+v", c.n, c.runs, s)
+		}
+	}
+}

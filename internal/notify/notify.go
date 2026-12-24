@@ -48,6 +48,18 @@ type Shade interface {
 	Opens(open func(tag string))
 	// Withdraw takes away those that read reports to be out of date.
 	Withdraw(read func(tag string) bool)
+	// Keep has the system let the process run out of sight, for messages to
+	// go on coming, with a standing notification of s; nil no longer. It
+	// waits until notifications are allowed, and may be called again and
+	// again.
+	Keep(s *Standing)
+}
+
+// Standing is the notification that stays while a Shade keeps the process.
+type Standing struct {
+	Title, Text string
+	// KindName is what Android's settings call it.
+	KindName string
 }
 
 // Permission is whether the client may show notifications. Only a browser
