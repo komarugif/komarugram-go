@@ -112,15 +112,18 @@ func Image(size int) *image.NRGBA {
 }
 
 // Symbol draws tray_monochrome.svg, the lines of the logo in white on nothing,
-// size pixels square.
+// size pixels square, sharp up to the SVG's own 217. It is drawn at that size
+// and scaled down: at another, oksvg keeps the width of the lines, and shifts
+// them by the origin of the view box.
 func Symbol(size int) *image.RGBA {
 	icon, err := oksvg.ReadIconStream(bytes.NewReader(assets.TrayMonochrome))
 	if err != nil {
 		// Built in as well.
 		panic(err)
 	}
-	im := image.NewRGBA(image.Rect(0, 0, size, size))
-	icon.SetTarget(0, 0, float64(size), float64(size))
-	icon.Draw(rasterx.NewDasher(size, size, rasterx.NewScannerGV(size, size, im, im.Bounds())), 1)
-	return im
+	w, h := icon.ViewBox.W, icon.ViewBox.H
+	im := image.NewRGBA(image.Rect(0, 0, int(w), int(h)))
+	icon.SetTarget(0, 0, w, h)
+	icon.Draw(rasterx.NewDasher(im.Rect.Dx(), im.Rect.Dy(), rasterx.NewScannerGV(im.Rect.Dx(), im.Rect.Dy(), im, im.Rect)), 1)
+	return resample.Resize(im, size, size)
 }

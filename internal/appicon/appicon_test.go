@@ -31,21 +31,24 @@ func TestImages(t *testing.T) {
 	}
 }
 
-// The lines alone: a filled shape would be a blot in a panel.
+// The lines of the whole cat, and nothing between them: a filled shape would be
+// a blot in a panel.
 func TestSymbol(t *testing.T) {
-	const size = 48
-	im := Symbol(size)
-	clear, solid := 0, 0
-	for i := 3; i < len(im.Pix); i += 4 {
-		switch a := im.Pix[i]; {
-		case a < 0x20:
-			clear++
-		case a > 0xc0:
-			solid++
+	for _, size := range []int{24, 48, 96} {
+		im := Symbol(size)
+		alpha := func(x, y float64) uint8 { return im.RGBAAt(int(x*float64(size)), int(y*float64(size))).A }
+		// In parts of the picture: the eyes, the mouth and the ends of the
+		// whiskers; the forehead, the cheeks and the corners.
+		for _, p := range [][2]float64{{.36, .525}, {.64, .525}, {.5, .85}, {.06, .577}, {.94, .577}} {
+			if a := alpha(p[0], p[1]); a < 0xc0 {
+				t.Errorf("%dpx: alpha %d at %v, want a line", size, a, p)
+			}
 		}
-	}
-	if clear < size*size/2 || solid < size*size/10 {
-		t.Errorf("%d clear pixels, %d solid", clear, solid)
+		for _, p := range [][2]float64{{.5, .4}, {.35, .7}, {.65, .7}, {.02, .02}, {.98, .02}, {.02, .98}, {.98, .98}} {
+			if a := alpha(p[0], p[1]); a > 0x20 {
+				t.Errorf("%dpx: alpha %d at %v, want nothing", size, a, p)
+			}
+		}
 	}
 }
 
