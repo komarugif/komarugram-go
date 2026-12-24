@@ -39,6 +39,9 @@ const (
 	// chatMenuTranslate shows the translation bar the user hid: Telegram
 	// Desktop's Translate (Filler::addTranslate).
 	chatMenuTranslate
+	// chatMenuGift is Telegram Desktop's Send a Gift (Filler::addSendGift),
+	// which its profile's menu has.
+	chatMenuGift
 	chatMenuActions
 )
 
@@ -67,6 +70,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	out = append(out, chatMenuInfo)
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {
 		out = append(out, chatMenuTheme)
+	}
+	if p.takesGifts() {
+		out = append(out, chatMenuGift)
 	}
 	if _, ok := p.source.(model.MessageRevealer); ok && p.threadRoot == 0 {
 		out = append(out, chatMenuBeginning)
@@ -117,6 +123,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_theme.title")
 	case chatMenuTranslate:
 		return l.T("menu.translate")
+	case chatMenuGift:
+		return l.T("gift_send.title")
 	case chatMenuBeginning:
 		return l.T("chat_menu.beginning")
 	case chatMenuFiltered:
@@ -144,6 +152,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconPalette
 	case chatMenuTranslate:
 		return iconTranslate
+	case chatMenuGift:
+		return iconGift
 	}
 	return iconToTop
 }
@@ -253,6 +263,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.infoAsked, p.themeAsked = true, true
 		case chatMenuTranslate:
 			p.setTranslationHidden(false)
+		case chatMenuGift:
+			p.sendGift()
 		case chatMenuBeginning:
 			// The chat's first message, or the history around where it was.
 			p.jumpTo(1)
@@ -267,6 +279,19 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		p.invalidate()
 	}
 }
+
+// giftTaker is what the open chat takes as gifts, nothing where the client
+// cannot send them, and in a thread.
+func (p *chatPage) giftTaker(chat int64) model.GiftTaker {
+	source, ok := p.source.(model.GiftSender)
+	if !ok || p.sendGift == nil || p.threadRoot != 0 {
+		return model.GiftTaker{}
+	}
+	return source.GiftTaker(chat)
+}
+
+// takesGifts tells whether a gift may be offered to the open chat.
+func (p *chatPage) takesGifts() bool { return p.giftTaker(p.chat).Offered }
 
 // takeInfoAsked reports, once, whether the menu asked for the chat's info.
 func (p *chatPage) takeInfoAsked() bool {

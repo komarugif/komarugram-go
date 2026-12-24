@@ -404,6 +404,26 @@
 "gift.visible_hint" = "lng_gift_visible_hint";
 "gift.visible_hint_channel" = "lng_gift_visible_hint_channel";
 
+"gift_send.about_channel" = "lng_gift_channel_about";
+"gift_send.button" = "lng_gift_send_button";
+"gift_send.hide_name" = "lng_gift_send_anonymous";
+"gift_send.hide_name_about" = "lng_gift_send_anonymous_about";
+"gift_send.hide_name_about_channel" = "lng_gift_send_anonymous_about_channel";
+"gift_send.hide_name_about_paid" = "lng_gift_send_anonymous_about_paid";
+"gift_send.left" = "lng_gift_send_limited_left";
+"gift_send.limited" = "lng_gift_stars_limited";
+"gift_send.message" = "lng_gift_send_message";
+"gift_send.premium" = "lng_gift_stars_premium";
+"gift_send.refused" = "lng_edit_privacy_gifts_restricted";
+"gift_send.sold" = "lng_gift_send_limited_sold";
+"gift_send.sold_out" = "lng_gift_stars_sold_out";
+"gift_send.sold_out_all" = "lng_gift_sold_out_text";
+"gift_send.tab_all" = "lng_gift_stars_tabs_all";
+"gift_send.tab_collectibles" = "lng_gift_stars_tabs_collectibles";
+"gift_send.title" = "lng_gift_send_title";
+"gift_send.upgrade" = "lng_gift_send_unique";
+"gift_send.words_refused" = "lng_gift_send_message_restricted";
+
 "history.cancel" = "lng_cancel";
 "history.contact_add" = "lng_contact_add";
 "history.contact_message" = "lng_contact_send_message";
@@ -713,6 +733,8 @@
 "service.gift_for_stars" = "lng_action_gift_for_stars";
 "service.gift_received" = "lng_action_gift_received";
 "service.gift_sent" = "lng_action_gift_sent";
+"service.gift_sent_channel" = "lng_action_gift_sent_channel";
+"service.gift_sent_self_channel" = "lng_action_gift_sent_self_channel";
 "service.gift_unique_received" = "lng_action_gift_unique_received";
 "service.gift_unique_sent" = "lng_action_gift_unique_sent";
 "service.group_call_finished" = "lng_action_group_call_finished";

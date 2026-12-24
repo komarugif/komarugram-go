@@ -23,6 +23,14 @@ platforms' own behaviour.
   the demo reads from `assets/` (`stickers/sample.tgs`, `stickers/circle.webm`,
   `video.mp4`) is shown in its place. Names that start with a dot and links are left out, as is all after
   the first 1000 files. A test does the same with `mockstore.Store.UseDir`.
+- **Sending gifts in the demo** (`mockstore/gift_send.go`) spends made-up
+  Stars, 1000 of them: Мама has a birthday, Дмитрий Козлов refuses gifts,
+  Екатерина takes them without words, Сергей Иванов takes limited ones only
+  made unique and shows the button in the message field, the channel
+  Новости Go takes them. The gift for 100 costs 125 once it is sent. An
+  error of Telegram's as the gift's message (`FORM_SUBMIT_DUPLICATE`,
+  `API_GIFT_RESTRICTED_UPDATE_APP`…: `DemoGiftRefusals`) has the demo refuse
+  with it. On an account a gift spends real Stars: only its owner sends one.
 - **Set the demo's settings with a file, not through its Settings page:**
   `-demo-settings FILE` takes JSON of `settings.json`'s form over the
   defaults, in memory alone (nothing is saved), with only what it

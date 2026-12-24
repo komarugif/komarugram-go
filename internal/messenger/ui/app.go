@@ -212,6 +212,9 @@ type App struct {
 	// them.
 	mini   *webApps
 	inline inlineActions
+	// gifts sends gifts, in dialogs over the window; nil where the store
+	// cannot.
+	gifts *giftSend
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -1022,6 +1025,17 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				a.comments.openSender = func(m model.Message) { a.openSender(senders, m, a.thread) }
 			}
 		}
+		if sender, ok := store.(model.GiftSender); ok {
+			a.gifts = newGiftSend(source, sender, store.Me, &a.images, w.Invalidate)
+			a.gifts.openChat = a.openGifted
+			// In the chat that opens, over its message field.
+			a.gifts.toast = a.chats.toast.Show
+			a.history.sendGift = func() {
+				if c, ok := a.selectedChat(); ok {
+					a.openGiftSend(c)
+				}
+			}
+		}
 		a.configureInfo(a.info, store)
 		a.configureInfo(a.profile.info, store)
 		a.music.attach(a)
@@ -1242,6 +1256,10 @@ func (a *App) Close() {
 	}
 	if a.cachedAvatars != nil {
 		a.cachedAvatars.media.Close()
+	}
+	if a.gifts != nil {
+		a.gifts.dismiss()
+		a.gifts.page.media.Close()
 	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
@@ -1502,6 +1520,9 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	if d := a.inline.dialog; d != nil {
 		d.picker.modal.Update(gtx, d.picker.busy)
+		gtx = gtx.Disabled()
+	}
+	if a.gifts.shown() {
 		gtx = gtx.Disabled()
 	}
 	a.sessionEnded.Update(gtx, a.store)
@@ -1921,6 +1942,29 @@ func (a *App) openForwarded(chat model.Chat) {
 	a.window.Invalidate()
 }
 
+// openGiftSend opens the dialog that sends a gift to chat.
+func (a *App) openGiftSend(chat model.Chat) {
+	if a.gifts == nil || a.gifts.shown() {
+		return
+	}
+	if t := a.gifts.store.GiftTaker(chat.ID); t.Known && (!t.Offered || t.TakesNothing()) {
+		key := "gift_send.refused"
+		if chat.Kind == model.KindChannel {
+			key = "gift_send.refused_channel"
+		}
+		a.chats.toast.Show(a.catalog().T(key))
+		return
+	}
+	a.gifts.open(chat)
+	a.window.Invalidate()
+}
+
+// openGifted opens chat at its end, where the gift sent to it is.
+func (a *App) openGifted(chat model.Chat) {
+	a.openChat.Store(&chatPick{ID: chat.ID, Chat: &chat, End: true})
+	a.window.Invalidate()
+}
+
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
 	if src, ok := a.store.(model.MediaActivitySource); ok {
@@ -2042,6 +2086,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	if a.gifts.shown() {
+		configureMedia(a.gifts.page.media)
+		defer mediaFrame(gtx, a.gifts.page.media)()
+	}
 	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
 		if a.news.panelOpen {
 			a.comments.save(true)
@@ -2095,7 +2143,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.updateInlineActions()
 	inlineGtx := gtx
-	if a.inline.dialog != nil {
+	if a.inline.dialog != nil || a.gifts.shown() {
 		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
@@ -2409,6 +2457,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.notifyOffer != nil {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
+	a.gifts.layout(inlineGtx, a.catalog(), animate)
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -2634,6 +2683,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.wallet != nil && a.wallet.media != nil {
 		a.wallet.media.Release()
+	}
+	if a.gifts != nil {
+		a.gifts.page.media.Release()
 	}
 	a.images.Release()
 	a.effects = effects{}
@@ -2961,6 +3013,9 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.viewer.OpenShared(m.Key.ChatID, m, p.messages, p.section, at)
 	}
 	p.renderer.videoEngine = a.videoEngine
+	if a.gifts != nil {
+		p.giftTaker, p.sendGift = a.gifts.store.GiftTaker, a.openGiftSend
+	}
 	p.openAvatar = func(gtx layout.Context, chat model.Chat) {
 		if a.viewer.OpenProfile(chat.ID) {
 			a.animateAvatarOpening(gtx, &p.avatar, chat, a.window.Motion.AnimationsEnabled())

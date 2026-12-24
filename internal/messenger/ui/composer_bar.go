@@ -167,6 +167,14 @@ func barSlot(gtx layout.Context, size image.Point) int {
 	return min(gtx.Dp(composerBarSize), size.Y, size.X/3)
 }
 
+// offersGift tells whether the field has the button of gifts, left of the
+// emoji button: the chat's user or the account asked Telegram for it, or it
+// is the user's birthday. As in Telegram Desktop, it leaves the field once
+// something is written, for the text to have the room.
+func (c *messageComposer) offersGift(p *chatPage, chat int64, d *messageDraft) bool {
+	return d.editing == nil && d.editor.Len() == 0 && p.giftTaker(chat).Button
+}
+
 // fieldSides are the left and the right edge of the field in a bar of width,
 // whose slots are slot wide, between its buttons.
 func (c *messageComposer) fieldSides(gtx layout.Context, p *chatPage, chat int64, d *messageDraft, width, slot int) (left, right int) {
@@ -174,6 +182,9 @@ func (c *messageComposer) fieldSides(gtx layout.Context, p *chatPage, chat int64
 	// again left of the emoji button, as in Telegram Desktop.
 	right = width - 2*slot
 	if p.bot.offered {
+		right -= slot
+	}
+	if c.offersGift(p, chat, d) {
 		right -= slot
 	}
 	left = slot + p.botMenuWidth(gtx, chat, right-slot)

@@ -86,9 +86,13 @@ type messageComposer struct {
 	shortcuts       shortcutPreferences
 	menus           menuPreferences
 	join, addNews   surface
+	// addNewsIcon is addNews where its text does not fit.
+	addNewsIcon revealButton
 	// The actions of a channel's bottom bar: icons whose text shows on
 	// hover.
 	mute, discussion, directMessages, gift revealButton
+	// giftClick is the button in the message field that sends a gift.
+	giftClick surface
 	// muted is what Mute set where the store cannot mute a chat.
 	muted map[int64]bool
 	// mutes tells what came of a mute or an unmute; muting, that one runs.
@@ -817,6 +821,9 @@ drained:
 	}
 	c.updatePickerSearch(gtx)
 	pickerAllowed := permissions.Any(model.SendText | model.SendSticker | model.SendGIF)
+	if c.giftClick.Clicked(gtx) && p.giftTaker(chat).Button {
+		p.sendGift()
+	}
 	if c.smile.Clicked(gtx) && pickerAllowed {
 		switch {
 		case c.pickerOpen && c.pickerHovered:
@@ -1324,6 +1331,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		if p.bot.offered {
 			icon, label := p.toggleKeyboard(gtx, chat, l)
 			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
+		}
+		if c.offersGift(p, chat, d) {
+			button(fieldRight, &c.giftClick, iconGift, l.T("gift_send.title"))
 		}
 		inRect(gtx, image.Rect(fieldLeft, 0, fieldRight, s.Y), func(gtx layout.Context) layout.Dimensions {
 			if !c.permissions(chat).Allows(model.SendText) {

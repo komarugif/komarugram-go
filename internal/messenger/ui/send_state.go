@@ -120,10 +120,11 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // and the text now takes its width. 43 and 44 were that change on a branch
 // without the cards above. 45 and 46, reaction chips as high as their
 // emoji's font made them: one of a fallback font of a taller line (Haiku,
-// without an emoji font) made its row of chips taller than the others.
+// without an emoji font) made its row of chips taller than the others. 47
+// and 48, the line of a gift sent to a channel, which did not name it.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 47
+		return 49
 	}
-	return 48
+	return 50
 }

@@ -234,7 +234,10 @@ type chatPage struct {
 	polls     map[model.MessageID]*pollState
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
-	gift     *giftDialog
+	gift *giftDialog
+	// sendGift opens the dialog that sends a gift to the open chat; nil
+	// where the client cannot.
+	sendGift func()
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog

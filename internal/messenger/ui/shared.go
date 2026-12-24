@@ -42,7 +42,7 @@ type sharedResult struct {
 }
 type chatInfo struct {
 	summaryHeight  heightTransition
-	cardHeights    [5]heightTransition
+	cardHeights    [6]heightTransition
 	loader         loadingIndicator
 	giftGeneration uint64
 	drawAvatar     avatarLayout
@@ -107,6 +107,12 @@ type chatInfo struct {
 	// info of a group's member who has no chat with the account yet.
 	openChat func()
 	goToChat settingsItem
+	// sendGift opens the dialog that sends a gift to the chat, which
+	// giftTaker tells to take them; nil where the client cannot. giftButton
+	// is its row.
+	sendGift   func(model.Chat)
+	giftTaker  func(chat int64) model.GiftTaker
+	giftButton settingsItem
 	// closed is set for a chat the account may not read: its info has none
 	// of its media.
 	closed bool
@@ -723,6 +729,9 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.themesButton.click.Clicked(gtx) {
 		p.OpenTheme()
 	}
+	if p.giftButton.click.Clicked(gtx) && p.offersGift() {
+		p.sendGift(p.chat)
+	}
 	if p.retry.Clicked(gtx) {
 		p.load(p.section == "")
 	}
@@ -1020,6 +1029,16 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				}, 6)
 			}), vspace(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !p.offersGift() {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return p.cardHeights[5].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.giftButton.Layout(gtx, iconGift, l.T("gift_send.title"), l.T("gift_send.row_about"))
+					}, 6)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				kinds := p.visibleKinds()
 				if len(kinds) == 0 {
 					return layout.Dimensions{}
@@ -1041,6 +1060,11 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 			}),
 		)
 	})
+}
+
+// offersGift tells whether a gift may be sent to the chat shown.
+func (p *chatInfo) offersGift() bool {
+	return p.own == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
 }
 
 // layoutSummary is the shared song, channel and bio card for both profile
