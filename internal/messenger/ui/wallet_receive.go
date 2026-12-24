@@ -61,8 +61,7 @@ func (d *walletReceiveDialog) update(gtx layout.Context, l localization.Catalog)
 		d.modal.Toast(l.T("info.copied"))
 	}
 	if d.copyQR.Clicked(gtx) {
-		copyPicture(gtx, d.code.PNG())
-		d.modal.Toast(l.T("info.qr_copied"))
+		d.modal.Toast(copyPicture(gtx, d.code.PNG(), l.T("info.qr_copied")))
 	}
 }
 

@@ -66,9 +66,10 @@ func (t *touchInput) press(e pointer.Event) {
 
 func (t *touchInput) byFinger() bool { return t != nil && t.finger }
 
-// quietFocus is whether the message field takes the focus without opening the
+// quietFocus is whether the message field, and the caption of files to send,
+// take the focus without opening the
 // keyboard of the screen, which covers what is read: a keyboard of keys types
-// in it at once, and that of the screen comes with a tap on the field.
+// in them at once, and that of the screen comes with a tap on the field.
 var quietFocus = runtime.GOOS == "android"
 
 // fingerKeepsFocus reports whether the message field is not to take the

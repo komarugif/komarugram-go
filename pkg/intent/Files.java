@@ -193,7 +193,15 @@ final class Files {
 	static String copy(Context ctx, String path, String unused, long id) {
 		try {
 			ClipboardManager m = (ClipboardManager)ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-			m.setPrimaryClip(ClipData.newUri(ctx.getContentResolver(), "KomaruGram", SharedFiles.address(ctx, new File(path))));
+			Uri uri = SharedFiles.address(ctx, new File(path));
+			ClipData clip = ClipData.newUri(ctx.getContentResolver(), "KomaruGram", uri);
+			try {
+				m.setPrimaryClip(clip);
+			} catch (NullPointerException e) {
+				// Waydroid's clipboard hands its text to the desktop's, and
+				// fails on one of no text.
+				m.setPrimaryClip(new ClipData(clip.getDescription(), new ClipData.Item("", null, uri)));
+			}
 			return "";
 		} catch (RuntimeException e) {
 			return "!" + problem(e);

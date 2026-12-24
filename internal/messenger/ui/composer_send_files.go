@@ -129,6 +129,7 @@ const (
 func newFilesBox() filesBox {
 	b := filesBox{results: make(chan boxResult, 32)}
 	b.caption.Submit = true
+	b.caption.QuietFocus = quietFocus
 	b.group = checkbox.NewCheckboxes([]string{"group"}, nil, nil)
 	b.quality = checkbox.NewCheckboxes([]string{"quality"}, nil, nil)
 	return b

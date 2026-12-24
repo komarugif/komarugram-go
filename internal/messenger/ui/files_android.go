@@ -5,12 +5,10 @@ package ui
 import (
 	"context"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"sync"
 
-	"komarugram/internal/crash"
 	"komarugram/pkg/intent"
 )
 
@@ -116,12 +114,4 @@ func handOffExport(path string, err error) (string, error) {
 
 // copySystemPicture puts a PNG picture on the clipboard, which Gio fills with
 // text alone here.
-func copySystemPicture(png []byte) bool {
-	go func() {
-		defer crash.Recover("copy picture", nil)
-		if err := intent.CopyPicture(png); err != nil {
-			log.Printf("copy picture: %v", err)
-		}
-	}()
-	return true
-}
+func copySystemPicture(png []byte) (bool, error) { return true, intent.CopyPicture(png) }

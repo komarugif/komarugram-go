@@ -5,4 +5,4 @@
 package ui
 
 // copySystemPicture is for where Gio's clipboard takes no picture.
-func copySystemPicture([]byte) bool { return false }
+func copySystemPicture([]byte) (bool, error) { return false, nil }

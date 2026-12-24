@@ -167,8 +167,7 @@ func (d *shotDialog) layout(gtx layout.Context, p *chatPage, l localization.Cata
 		}
 		if d.copy.Clicked(gtx) && d.image != nil {
 			if b, err := d.png(); err == nil {
-				copyPicture(gtx, b)
-				d.modal.Toast(l.T("shot.copied"))
+				d.modal.Toast(copyPicture(gtx, b, l.T("shot.copied")))
 			}
 		}
 		d.themes.Update(gtx)

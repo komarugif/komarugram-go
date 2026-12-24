@@ -133,7 +133,7 @@ func (v *mediaViewer) updateKept(gtx layout.Context) {
 		select {
 		case r := <-v.kept:
 			if r.png != nil {
-				copyPicture(gtx, r.png)
+				r.notice = copyPicture(gtx, r.png, r.notice)
 			}
 			v.toast.Show(r.notice)
 			continue

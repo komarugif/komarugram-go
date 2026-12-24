@@ -152,8 +152,7 @@ func (p *chatInfo) updateQR(gtx layout.Context, l localization.Catalog) {
 			p.modal.Toast(l.T("history.snapshot_failed") + ": " + mediaErrorText(r.err))
 			break
 		}
-		copyPicture(gtx, r.png)
-		p.modal.Toast(l.T("info.qr_copied"))
+		p.modal.Toast(copyPicture(gtx, r.png, l.T("info.qr_copied")))
 	default:
 	}
 	if q.open.Clicked(gtx) && !q.shown {
