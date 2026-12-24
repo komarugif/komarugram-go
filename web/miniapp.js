@@ -142,6 +142,48 @@
 			return true;
 		};
 
+		// popup shows a popup of the app's over its page, one at a time: its
+		// Escape and the shade close it with no button.
+		const shade = element(box, "div", "mini-shade");
+		shade.hidden = true;
+		let answer = null;
+		const popup = (p) => {
+			const buttons = Array.isArray(p.buttons) ? p.buttons.slice(0, 3) : [];
+			const text = typeof p.message === "string" ? p.message.trim() : "";
+			if (answer || !text || !buttons.length) {
+				send("popup_closed", {});
+				return;
+			}
+			const before = document.activeElement;
+			answer = (button) => {
+				answer = null;
+				shade.hidden = true;
+				shade.replaceChildren();
+				before?.focus?.();
+				send("popup_closed", button ? { button_id: String(button.id ?? "") } : {});
+			};
+			const card = element(shade, "div", "mini-popup");
+			card.setAttribute("role", "alertdialog");
+			card.setAttribute("aria-modal", "true");
+			if (p.title) element(card, "b", "").textContent = String(p.title);
+			element(card, "p", "").textContent = text;
+			const actions = element(card, "div", "mini-actions");
+			for (const b of buttons) {
+				const el = element(actions, "button", b?.type === "destructive" ? "destructive" : "");
+				el.type = "button";
+				el.textContent = { ok: texts.ok, close: texts.close, cancel: texts.cancel }[b?.type] ?? String(b?.text ?? "");
+				el.onclick = () => answer?.(b);
+			}
+			shade.hidden = false;
+			actions.lastElementChild.focus();
+		};
+		shade.addEventListener("click", (e) => { if (e.target === shade) answer?.(null); });
+		shade.addEventListener("keydown", (e) => {
+			if (e.key !== "Escape") return;
+			e.stopPropagation();
+			answer?.(null);
+		});
+
 		// asked does what is the window's to do, and reports whether it was.
 		const asked = (type, data) => {
 			switch (type) {
@@ -175,6 +217,9 @@
 				return true;
 			case "web_app_set_bottom_bar_color":
 				row.style.background = color(data.color);
+				return true;
+			case "web_app_open_popup":
+				popup(data);
 				return true;
 			case "web_app_request_fullscreen":
 				fullscreen(true);

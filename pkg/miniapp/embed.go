@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 )
 
 // ErrNoWebView means this platform has no web view to host a site in.
@@ -93,6 +94,14 @@ func (e *Embed) SetBounds(rect image.Rectangle) { e.driver.setBounds(rect) }
 func (e *Embed) SetCorner(radius int) {
 	if d, ok := e.driver.(interface{ setCorner(radius int) }); ok {
 		d.setCorner(radius)
+	}
+}
+
+// SetBackground is the color a page that has none is on, where the platform
+// can: on Android.
+func (e *Embed) SetBackground(c color.NRGBA) {
+	if d, ok := e.driver.(interface{ setBackground(color.NRGBA) }); ok {
+		d.setBackground(c)
 	}
 }
 

@@ -322,10 +322,12 @@ and so do logins and the sites the user trusts.
 - **The page is a view over Gio's**, in the same window, and nothing Gio draws
   covers it. So the client draws around it (`miniAppWindow`,
   `internal/messenger/ui/webapp_window.go`): the title with the app's back
-  button, its main button, and, under the page, questions about links and how
-  a login ended. `Placed` of the content tells the page its place, and hides it
+  button, its two buttons, and, under the page, the app's popups, questions
+  about links, the phone number and the clipboard, and how a login ended. The
+  colors the app asks for are the title's and the system bars'. Full screen
+  fills the window and hides those bars; the title stays. `Placed` of the content tells the page its place, and hides it
   once anything else is over the window.
-- **Back** is the app's when it shows a back button, and puts the app away
+- **Back** closes the question asked, is the app's when it shows a back button, and puts the app away
   otherwise, as does a touch beside its card: it runs on, under a bar at the
   bottom of the client that brings it back. The cross closes it. What the app
   asks of the chats (a link to Telegram, a message to send) puts it away too.

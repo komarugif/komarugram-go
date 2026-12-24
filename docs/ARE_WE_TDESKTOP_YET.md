@@ -1091,13 +1091,20 @@ WebView на Android. Покрытие
   (`webview_android.go`, `ui/webapp_window.go`, `docs/BUILD_ANDROID.md`).
 - ✅ **Mini Apps: протокол** — 🟡. Работают: `web_app_close`,
   `open_link`, `open_tg_link` (в подтверждение ссылки), `request_theme`,
-  `request_viewport`, `setup_main_button`, `setup_back_button` (кнопки рисует
-  страница), `data_send` (`messages.sendWebViewData`, приложение закрывается),
+  `request_viewport`, `setup_main_button`, `setup_secondary_button`,
+  `setup_back_button`, цвета шапки, фона и нижней панели, полный экран,
+  `open_popup` (рисует страница, на Android и в вебе — клиент вокруг неё),
+  `invoke_custom_method` (`CloudStorage`, `bots.invokeWebViewCustomMethod`),
+  `request_write_access`, `request_phone`, `read_text_from_clipboard`, `data_send` (`messages.sendWebViewData`, приложение закрывается),
   `switch_inline_query`, `send_prepared_message` и продление
-  `messages.prolongWebView` (`miniapps/run.go`, `miniapps/inline.go`). Отказы
-  вместо заглушек: `invoke_custom_method` → `METHOD_INVALID`,
-  `request_write_access`/`request_phone` → `cancelled`, `open_popup` →
-  `popup_closed` пустой, `read_text_from_clipboard` → `null`.
+  `messages.prolongWebView` (`miniapps/run.go`, `miniapps/inline.go`,
+  `miniapps/asks.go`, `miniapps/look.go`). О номере, праве писать и буфере
+  обмена спрашивает клиент своим окном, по одному вопросу за раз и только для
+  самого приложения бота, не для чужой рамки в нём. Буфер, как в Telegram,
+  отдаётся только ботам из меню; tdesktop даёт его молча сразу после нажатия,
+  мы спрашиваем. Проверено на демо, не на настоящих ботах. Нет: QR-сканера,
+  датчиков, геолокации, биометрии, `DeviceStorage`/`SecureStorage`, скачивания
+  файлов, ярлыка на домашнем экране, эмодзи-статуса.
 - ✅ **Вход через Telegram в браузере Mini Apps** — [td/ta]. Виджет
   oauth.telegram.org, встроенный страницей доверенного сайта (fragment.com),
   или сама страница/Mini App шлёт `oauth_request`: сперва пустой (поддержка?)
@@ -1122,7 +1129,6 @@ WebView на Android. Покрытие
 - ❌ **Mini Apps: остальное из PLAN** — не сделано: общий запуск главного
   приложения из меню вложений, ссылки `t.me/бот/приложение`
   (`startapp` — не разбираются, `ParseTelegramLink` отдаёт их браузеру),
-  `CloudStorage`, настоящий `showPopup`, буфер обмена, шапка/цвета окна,
   вторая копия окна одного приложения (профиль занят). PLAN здесь актуален.
 - ✅ **Браузер и его профили** — [own]: автоматический выбор или конкретный
   бэкенд в настройках, профили «не хранить / на приложение / общий на
@@ -1173,8 +1179,8 @@ WebView на Android. Покрытие
    `t.me/бот/приложение?startapp=…` (`data/data_bot_app.cpp`).
 5. **Кнопки `request_phone`/`request_geo`/`request_poll` и `url_auth`** —
    работают у tdesktop, у нас выключены.
-6. **`CloudStorage`, `showPopup`, буфер обмена** внутри Mini Apps —
-   отвечаем отказом (см. протокол выше).
+6. **QR-сканер, датчики, биометрия, скачивание файлов** внутри Mini Apps
+   (см. протокол выше).
 7. **`?start=` и широкий набор путей глубинных ссылок** (share, proxy,
    тема, язык, passport, boost, invoice, iv/msg, media_timestamp…), плюс
    регистрация схем в ОС.

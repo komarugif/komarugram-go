@@ -89,6 +89,10 @@ type Store struct {
 	created time.Time
 	// miniApp is the bundled Mini App the demo's bots open, served once asked.
 	miniApp *miniapp.Demo
+	// appStorage is what the demo's Mini App keeps in the cloud, and botWrites
+	// whether the user let its bot message them.
+	appStorage map[string]string
+	botWrites  bool
 	// notices tells of what Receive brings, the received-th message.
 	notices  func(model.MessageNotice)
 	received int

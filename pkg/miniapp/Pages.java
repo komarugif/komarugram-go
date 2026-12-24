@@ -135,6 +135,16 @@ final class Pages {
 		return "";
 	}
 
+	/** background is the color, as Android has it, of a page that has none. */
+	static String background(Context ctx, final String color, String unused, long id) {
+		main.post(new Work(id) {
+			@Override void with(Page page) {
+				page.background(Integer.parseInt(color));
+			}
+		});
+		return "";
+	}
+
 	/** show shows the page, or hides it where on is "". */
 	static String show(Context ctx, final String on, String unused, long id) {
 		main.post(new Work(id) {

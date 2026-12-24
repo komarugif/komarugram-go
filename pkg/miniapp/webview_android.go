@@ -59,6 +59,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"io/fs"
 	"log"
 	"os"
@@ -410,6 +411,11 @@ func (v *androidView) setBounds(r image.Rectangle) {
 }
 
 func (v *androidView) setCorner(radius int) { v.post("corner", strconv.Itoa(radius), "") }
+
+func (v *androidView) setBackground(c color.NRGBA) {
+	argb := uint32(c.A)<<24 | uint32(c.R)<<16 | uint32(c.G)<<8 | uint32(c.B)
+	v.post("background", strconv.Itoa(int(int32(argb))), "")
+}
 
 func (v *androidView) setVisible(on bool) {
 	shown := ""

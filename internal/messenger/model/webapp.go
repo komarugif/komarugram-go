@@ -62,6 +62,29 @@ type WebViewStore interface {
 	SendWebViewData(ctx context.Context, bot int64, buttonText, data string) error
 }
 
+// WebAppStore is a Store that does what a running Mini App asks of Telegram.
+type WebAppStore interface {
+	// InvokeWebAppMethod calls a method Telegram keeps for Mini Apps, such as
+	// those of CloudStorage. params and the result are JSON; what Telegram
+	// refuses is a WebAppError.
+	InvokeWebAppMethod(ctx context.Context, bot int64, method, params string) (string, error)
+	// BotMayWrite tells whether the bot may message the user already, and
+	// LetBotWrite lets it.
+	BotMayWrite(ctx context.Context, bot int64) (bool, error)
+	LetBotWrite(ctx context.Context, bot int64) error
+	// SharePhone sends the bot the user's own contact.
+	SharePhone(ctx context.Context, bot int64) error
+	// BotInMenu tells whether the user added the bot to the menu of
+	// attachments, or the main one: only such bots are given the clipboard.
+	BotInMenu(ctx context.Context, bot int64) (bool, error)
+}
+
+// WebAppError is what Telegram answers a Mini App's method with when it
+// refuses it, as the app is told it.
+type WebAppError string
+
+func (e WebAppError) Error() string { return string(e) }
+
 // URLAuthRequest is what a login with Telegram asks of the user: what
 // Telegram answers messages.requestUrlAuth with, for the user to confirm.
 // Sites ask for it with the login widget of oauth.telegram.org, which a

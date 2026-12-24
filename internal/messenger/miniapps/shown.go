@@ -5,6 +5,7 @@ package miniapps
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"sync"
 
 	"komarugram/internal/crash"
@@ -25,7 +26,9 @@ type Shown struct {
 
 	mu      sync.Mutex
 	changed func()
-	main    MainButton
+	buttons Buttons
+	colors  Colors
+	full    bool
 	back    bool
 	// height is that of the page in its own pixels, and theme the colors of
 	// the window; toldHeight and toldTheme are what the page was told.
@@ -37,17 +40,10 @@ type Shown struct {
 type PageView interface {
 	SetBounds(image.Rectangle)
 	SetCorner(radius int)
+	SetBackground(color.NRGBA)
 	SetVisible(on bool)
 	Ready() bool
 	Done() <-chan struct{}
-}
-
-// MainButton is the button an app has the client draw under its page.
-type MainButton struct {
-	Visible, Active, Progress bool
-	Text                      string
-	// Color and TextColor are "#rrggbb", "" for the client's own.
-	Color, TextColor string
 }
 
 // pageView is the page of app as the client's window has it, nil where the
@@ -92,11 +88,35 @@ func (s *Shown) redraw() {
 	}
 }
 
-// Main is the app's main button, and Back whether it asks for a back button.
-func (s *Shown) Main() MainButton {
+// Buttons are the app's under its page, Back is whether it asks for a back
+// button, and Fullscreen for the whole screen.
+func (s *Shown) Buttons() Buttons {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.main
+	return s.buttons
+}
+
+// Colors are what the app asked for, "#rrggbb" or "".
+func (s *Shown) Colors() Colors {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.colors.in(s.theme)
+}
+
+func (s *Shown) Fullscreen() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.full
+}
+
+// setFullscreen reports whether it was otherwise.
+func (s *Shown) setFullscreen(on bool) bool {
+	s.mu.Lock()
+	was := s.full
+	s.full = on
+	s.mu.Unlock()
+	s.redraw()
+	return was != on
 }
 
 func (s *Shown) Back() bool {
@@ -105,14 +125,15 @@ func (s *Shown) Back() bool {
 	return s.back
 }
 
-// PressMain and PressBack tell the app that its button was pressed. They do
+// PressMain and the like tell the app that its button was pressed. They do
 // not wait for the page.
-func (s *Shown) PressMain() { s.press("main_button_pressed") }
-func (s *Shown) PressBack() { s.press("back_button_pressed") }
+func (s *Shown) PressMain()      { s.press("main_button_pressed") }
+func (s *Shown) PressSecondary() { s.press("secondary_button_pressed") }
+func (s *Shown) PressBack()      { s.press("back_button_pressed") }
 
-// ShownForTest is an app with no page behind it, with the buttons given.
-func ShownForTest(title string, view PageView, main MainButton, back bool) *Shown {
-	return &Shown{Title: title, View: view, main: main, back: back}
+// ShownForTest is an app with no page behind it, with what it asked for.
+func ShownForTest(title string, view PageView, buttons Buttons, colors Colors, back bool) *Shown {
+	return &Shown{Title: title, View: view, buttons: buttons, colors: colors, back: back}
 }
 
 func (s *Shown) press(event string) {

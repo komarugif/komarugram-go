@@ -11,6 +11,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/app"
 	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
@@ -33,6 +34,8 @@ import (
 const (
 	awayBarHeight = unit.Dp(48)
 	mainButtonBar = unit.Dp(64)
+	appWidth      = unit.Dp(420)
+	appHeight     = unit.Dp(720)
 	// noteTime is how long what became of a login is told under the page.
 	noteTime = 5 * time.Second
 )
@@ -44,6 +47,7 @@ type overWindow interface {
 	Away() bool
 	Corner() unit.Dp
 	SetFrameColor(color.NRGBA)
+	Option(...app.Option)
 }
 
 // miniAppWindow shows one app around its page.
@@ -52,7 +56,7 @@ type miniAppWindow struct {
 	app  *App
 	page *miniapps.Shown
 
-	backButton, minimize, leave, main surface
+	backButton, minimize, leave, main, secondary surface
 	// note is told under the page until noteEnd, which the frame that first
 	// shows it sets.
 	note    string
@@ -62,6 +66,12 @@ type miniAppWindow struct {
 	link                 string
 	openLink             func(string)
 	linkCancel, linkOpen surface
+	// question is what the app asks of the user, under the page too.
+	question *appQuestion
+	// full is whether the app has the whole screen, and background the color
+	// its page was given.
+	full       bool
+	background color.NRGBA
 
 	// body is the page's place in the content, and at the content's in the
 	// window; rect and visible are what the page was told.
@@ -92,7 +102,7 @@ func (a *App) takeMiniApps() {
 		}
 		var x *miniAppWindow
 		a.openWindow(appwindow.Spec{
-			Options: appwindow.Options{Title: page.Title, Width: 420, Height: 720, PutAway: true, Locale: a.Locale()},
+			Options: appwindow.Options{Title: page.Title, Width: appWidth, Height: appHeight, PutAway: true, Locale: a.Locale()},
 			Build: func(win *appwindow.Window) appwindow.Content {
 				x = &miniAppWindow{w: win, app: a, page: page}
 				w.windows = append(w.windows, x)
@@ -138,7 +148,11 @@ func (w *webApps) putAway() *miniAppWindow {
 // Theme is the main window's: the app was told its colors.
 func (x *miniAppWindow) Theme(gtx layout.Context) *token.Theme {
 	theme := x.app.Theme(gtx)
-	x.w.SetFrameColor(theme.Scheme.Surface.Color.AsNRGBA())
+	header := theme.Scheme.Surface.Color
+	if c, ok := hexColor(x.page.Colors().Header); ok {
+		header = c
+	}
+	x.w.SetFrameColor(header.AsNRGBA())
 	return theme
 }
 
@@ -149,20 +163,46 @@ func (x *miniAppWindow) Update(gtx layout.Context) {
 		return
 	default:
 	}
-	if x.page.Back() {
-		// The app's own step back comes before the window's.
+	if d := x.question; d != nil {
+		d.Update(gtx)
+		if d.answered {
+			x.question = nil
+		}
+	}
+	if x.question != nil || x.page.Back() {
+		// The question, and then the app's own step back, come before the
+		// window's.
 		for {
 			ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
 			if !ok {
 				break
 			}
-			if e, ok := ev.(key.Event); ok && e.State == key.Press {
+			if e, ok := ev.(key.Event); !ok || e.State != key.Press {
+				continue
+			}
+			if x.question != nil {
+				x.question.refuse()
+				x.question = nil
+			} else {
 				x.page.PressBack()
 			}
 		}
 	}
-	if x.main.Clicked(gtx) && x.page.Main().Active {
+	buttons := x.page.Buttons()
+	if x.main.Clicked(gtx) && buttons.Main.Active {
 		x.page.PressMain()
+	}
+	if x.secondary.Clicked(gtx) && buttons.Secondary.Active {
+		x.page.PressSecondary()
+	}
+	if full := x.page.Fullscreen(); full != x.full {
+		// A card larger than any window takes all of it.
+		x.full = full
+		size := app.Size(appWidth, appHeight)
+		if full {
+			size = app.Size(1<<14, 1<<14)
+		}
+		x.w.Option(size)
 	}
 	x.page.SetTheme(webAppTheme(gtx))
 }
@@ -181,23 +221,28 @@ func (x *miniAppWindow) LayoutTitle(gtx layout.Context, closeWindow func()) {
 		x.page.PressBack()
 	}
 	back := x.page.Back()
+	fill, ink := scheme(gtx).Surface.Color, scheme(gtx).Surface.OnColor
+	if c, ok := hexColor(x.page.Colors().Header); ok {
+		fill, ink = c, inkOn(c)
+	}
+	fillRect(gtx, fill, gtx.Constraints.Max)
 	layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !back {
 					return layout.Dimensions{Size: image.Pt(gtx.Dp(16), 0)}
 				}
-				return navigationButton(gtx, &x.backButton, iconBack, l.T("settings.back"))
+				return navigationButtonColor(gtx, &x.backButton, iconBack, l.T("settings.back"), ink)
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Pt(gtx.Constraints.Max.X, 0)
-				return label(gtx, x.page.Title, token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 1)
+				return label(gtx, x.page.Title, token.TypestyleTitleMedium, ink, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return navigationButton(gtx, &x.minimize, iconExpandMore, l.T("miniapp.minimize"))
+				return navigationButtonColor(gtx, &x.minimize, iconExpandMore, l.T("miniapp.minimize"), ink)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return navigationButton(gtx, &x.leave, iconClose, l.T("window.close"))
+				return navigationButtonColor(gtx, &x.leave, iconClose, l.T("window.close"), ink)
 			}),
 		)
 	})
@@ -206,20 +251,27 @@ func (x *miniAppWindow) LayoutTitle(gtx layout.Context, closeWindow func()) {
 func (x *miniAppWindow) Layout(gtx layout.Context) {
 	size := gtx.Constraints.Max
 	bottom := size.Y
-	if main := x.page.Main(); main.Visible {
-		bottom = max(bottom-gtx.Dp(mainButtonBar), 0)
-		offset(gtx, image.Pt(0, bottom), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(size.X, size.Y-bottom))
-			return x.layoutMain(gtx, main)
-		})
+	bottom = x.layoutButtons(gtx, bottom)
+	bottom = x.layoutLink(gtx, bottom)
+	if d := x.question; d != nil {
+		bottom = x.layoutPanel(gtx, bottom, scheme(gtx).SurfaceContainerHigh, d.Layout)
 	}
-	bottom = x.layoutNote(gtx, x.layoutLink(gtx, bottom))
+	bottom = x.layoutNote(gtx, bottom)
 	x.body = image.Rect(0, 0, size.X, bottom)
+	background := scheme(gtx).Surface.Color
+	if c, ok := hexColor(x.page.Colors().Background); ok {
+		background = c
+	}
+	if c := background.AsNRGBA(); c != x.background {
+		x.background = c
+		x.page.View.SetBackground(c)
+	}
+	fillRect(gtx, background, x.body.Max)
 	if !x.page.View.Ready() {
 		at := gtx
 		at.Constraints = layout.Exact(x.body.Max)
 		layout.Center.Layout(at, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, x.app.catalog().T("forum.loading"), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 1)
+			return label(gtx, x.app.catalog().T("forum.loading"), token.TypestyleBodyMedium, inkOn(background), 1)
 		})
 	}
 	x.page.SetHeight(int(float32(bottom) / gtx.Metric.PxPerDp))
@@ -319,8 +371,61 @@ func (x *miniAppWindow) tell(text string) {
 	x.app.window.Invalidate()
 }
 
-// layoutMain draws the app's main button, in the colors it asks for.
-func (x *miniAppWindow) layoutMain(gtx layout.Context, b miniapps.MainButton) layout.Dimensions {
+// layoutButtons draws the app's buttons over bottom, the secondary one beside
+// the main one or over or under it, and returns where they begin.
+func (x *miniAppWindow) layoutButtons(gtx layout.Context, bottom int) int {
+	b := x.page.Buttons()
+	type entry struct {
+		click *surface
+		b     miniapps.Button
+	}
+	var shown []entry
+	if b.Main.Visible {
+		shown = append(shown, entry{&x.main, b.Main})
+	}
+	if b.Secondary.Visible {
+		second := entry{&x.secondary, b.Secondary}
+		if at := b.Secondary.Position; at == "right" || at == "bottom" {
+			shown = append(shown, second)
+		} else {
+			shown = append([]entry{second}, shown...)
+		}
+	}
+	if len(shown) == 0 {
+		return bottom
+	}
+	column := len(shown) > 1 && (b.Secondary.Position == "top" || b.Secondary.Position == "bottom")
+	width := gtx.Constraints.Max.X
+	height := gtx.Dp(mainButtonBar)
+	inset, gap := gtx.Dp(16), gtx.Dp(8)
+	size := image.Pt(max(width-2*inset, 0), gtx.Dp(40))
+	step := image.Pt(0, size.Y+gap)
+	if column {
+		height += step.Y
+	} else if n := len(shown); n > 1 {
+		size.X = max(size.X-gap*(n-1), 0) / n
+		step = image.Pt(size.X+gap, 0)
+	}
+	top := max(bottom-height, 0)
+	offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+		if c, ok := hexColor(x.page.Colors().Bottom); ok {
+			fillRect(gtx, c, image.Pt(width, bottom-top))
+		}
+		at := image.Pt(inset, gtx.Dp(12))
+		for _, e := range shown {
+			offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(size)
+				return layoutAppButton(gtx, e.click, e.b)
+			})
+			at = at.Add(step)
+		}
+		return layout.Dimensions{Size: image.Pt(width, bottom-top)}
+	})
+	return top
+}
+
+// layoutAppButton draws one of the app's buttons, in the colors it asks for.
+func layoutAppButton(gtx layout.Context, click *surface, b miniapps.Button) layout.Dimensions {
 	colors := scheme(gtx).Primary
 	if c, ok := hexColor(b.Color); ok {
 		colors.Color = c
@@ -328,7 +433,7 @@ func (x *miniAppWindow) layoutMain(gtx layout.Context, b miniapps.MainButton) la
 	if c, ok := hexColor(b.TextColor); ok {
 		colors.OnColor = c
 	}
-	if !b.Active {
+	if !b.Active || b.Progress {
 		gtx = gtx.Disabled()
 		// The app's colors may not be told apart once they are faint.
 		on := scheme(gtx).Surface.OnColor
@@ -338,11 +443,17 @@ func (x *miniAppWindow) layoutMain(gtx layout.Context, b miniapps.MainButton) la
 	if b.Progress {
 		text += " …"
 	}
-	return layout.Inset{Top: 12, Bottom: 12, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return captionButton(gtx, &x.main, text, 0, colors, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, text, token.TypestyleLabelLarge, colors.OnColor, 1)
-		})
+	return captionButton(gtx, click, text, 0, colors, func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, text, token.TypestyleLabelLarge, colors.OnColor, 1)
 	})
+}
+
+// inkOn is black or white, whichever is read on c.
+func inkOn(c token.MatColor) token.MatColor {
+	if n := c.AsNRGBA(); 299*int(n.R)+587*int(n.G)+114*int(n.B) > 150_000 {
+		return token.NewMatColorFromHexRGB(0x1b1b1f)
+	}
+	return token.NewMatColorFromHexRGB(0xffffff)
 }
 
 // hexColor reads "#rrggbb".
@@ -379,6 +490,20 @@ func (x *miniAppWindow) place() {
 	if visible := !rect.Empty(); visible != x.visible {
 		x.visible = visible
 		x.page.View.SetVisible(visible)
+	}
+}
+
+// fillScreen hides the system's bars while the app shown has the whole screen.
+func (a *App) fillScreen() {
+	w := a.mini
+	front := w.front()
+	if full := front != nil && front.page.Fullscreen(); full != w.full {
+		w.full = full
+		mode := app.Windowed
+		if full {
+			mode = app.Fullscreen
+		}
+		a.window.Option(mode.Option())
 	}
 }
 

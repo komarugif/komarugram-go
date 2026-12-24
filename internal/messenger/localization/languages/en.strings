@@ -1410,6 +1410,14 @@
 "membership.apply" = "Apply to Join Group";
 "membership.changed" = "The owner or successor changed. Retry to review the consequences of leaving.";
 "membership.full" = "Sorry, this group is full.";
+"miniapp.clipboard" = "The app asks to read the text on your clipboard.";
+"miniapp.clipboard_title" = "Clipboard";
+"miniapp.phone" = "Do you want to share your phone number with this bot?";
+"miniapp.phone_share" = "Share";
+"miniapp.phone_title" = "Phone number";
+"miniapp.write" = "Do you want to allow this bot to send you messages?";
+"miniapp.write_allow" = "Allow";
+"miniapp.write_title" = "Allow messaging";
 "news.add_channel" = "Add to News";
 "news.remove_channel" = "Remove from News";
 "news.remove_from_chats" = "Remove from Chats";

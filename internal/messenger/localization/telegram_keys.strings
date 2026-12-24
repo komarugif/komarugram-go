@@ -510,6 +510,11 @@
 "menu.translate" = "lng_context_translate";
 "menu.translate_selected" = "lng_context_translate_selected";
 
+"miniapp.phone" = "lng_bot_share_phone";
+"miniapp.phone_share" = "lng_bot_share_phone_confirm";
+"miniapp.write" = "lng_bot_allow_write";
+"miniapp.write_allow" = "lng_bot_allow_write_confirm";
+"miniapp.write_title" = "lng_bot_allow_write_title";
 "nav.archive" = "lng_archived_name";
 "nav.downloads" = "lng_downloads_section";
 "nav.more" = "lng_profile_action_short_more";

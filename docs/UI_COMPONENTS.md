@@ -159,7 +159,10 @@ system, as Telegram Desktop's `OneColumn` does (`one_column.go`,
 
 `miniAppWindow` (`webapp_window.go`) shows a Mini App there and on any Android
 device: the title, the app's buttons and what the user is asked or told, around
-a page that covers all Gio draws. `awayApp` is the bar of one put away.
+a page that covers all Gio draws. What the app asks of the user (its popup, the
+phone number, the clipboard) is an `appQuestion` (`webapp_question.go`): under
+the page there, and in a window of its own, `questionWindow`, over a browser.
+`awayApp` is the bar of one put away.
 `MINIAPP_PNG_DIR` renders both.
 
 `ONE_COLUMN_PNG_DIR` renders a phone's window: the list, a chat and what opens

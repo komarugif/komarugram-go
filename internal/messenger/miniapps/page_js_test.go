@@ -39,7 +39,7 @@ func TestAppInPage(t *testing.T) {
 	doc.Call("getElementById", "giowindow").Call("gioCreateWindow")
 	params := demo.Params
 	params.ThemeParams = ""
-	app, err := openInPage(demo.URL, params, Launch{Request: model.WebViewRequest{Theme: `{"bg_color":"#102030"}`}, Title: "Weather"})
+	app, err := openInPage(demo.URL, params, Launch{Request: model.WebViewRequest{Theme: `{"bg_color":"#102030"}`}, Title: "Weather", Words: Words{Cancel: "No"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +70,14 @@ func TestAppInPage(t *testing.T) {
 	say(`{"eventType":"web_app_setup_main_button","eventData":{"is_visible":false,"text":"Pay"}}`)
 	if !find(".gio-frame .mini-buttons").Get("hidden").Bool() {
 		t.Fatal("the app's button is still shown")
+	}
+	say(`{"eventType":"web_app_open_popup","eventData":{"title":"T","message":"Pay?","buttons":[{"id":"a","type":"default","text":"Yes"},{"type":"cancel"}]}}`)
+	if p := find(".gio-frame .mini-popup"); !p.Truthy() || p.Get("textContent").String() != "TPay?YesNo" {
+		t.Fatal("the app's popup is not shown")
+	}
+	find(".gio-frame .mini-popup button").Call("click")
+	if find(".gio-frame .mini-popup").Truthy() || !find(".gio-frame .mini-shade").Get("hidden").Bool() {
+		t.Fatal("the app's popup stays after its answer")
 	}
 	// The client answers a link of Telegram's in its own window, which the
 	// app's gets out of the way of.

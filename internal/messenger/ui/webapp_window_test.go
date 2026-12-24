@@ -6,13 +6,19 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
+	"gioui.org/app"
+	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/unit"
 
@@ -21,24 +27,36 @@ import (
 
 // fakePage is the page of a Mini App over the window.
 type fakePage struct {
-	bounds  image.Rectangle
-	visible bool
-	loading bool
-	done    chan struct{}
+	bounds     image.Rectangle
+	visible    bool
+	loading    bool
+	done       chan struct{}
+	background color.NRGBA
 }
 
 func (p *fakePage) SetBounds(r image.Rectangle) { p.bounds = r }
 func (p *fakePage) SetCorner(int)               {}
+func (p *fakePage) SetBackground(c color.NRGBA) { p.background = c }
 func (p *fakePage) SetVisible(on bool)          { p.visible = on }
 func (p *fakePage) Ready() bool                 { return !p.loading }
 func (p *fakePage) Done() <-chan struct{}       { return p.done }
 
 // fakeOver is the content over the window an app is shown in.
-type fakeOver struct{ away, closed bool }
+type fakeOver struct {
+	away, closed bool
+	size         image.Point
+}
 
 func (o *fakeOver) Away() bool                { return o.away }
 func (o *fakeOver) Corner() unit.Dp           { return 0 }
 func (o *fakeOver) SetFrameColor(color.NRGBA) {}
+func (o *fakeOver) Option(opts ...app.Option) {
+	var cnf app.Config
+	for _, opt := range opts {
+		opt(unit.Metric{PxPerDp: 1, PxPerSp: 1}, &cnf)
+	}
+	o.size = cnf.Size
+}
 func (o *fakeOver) Perform(a system.Action) {
 	switch {
 	case a&system.ActionClose != 0:
@@ -53,9 +71,9 @@ func (o *fakeOver) Perform(a system.Action) {
 const appTitle = 56 // the bar over a content, in dp: appwindow's
 
 // addApp shows an app over h's window, as takeMiniApps does.
-func addApp(h *columnHarness, title string, main miniapps.MainButton, back bool) (*miniAppWindow, *fakePage, *fakeOver) {
+func addApp(h *columnHarness, title string, buttons miniapps.Buttons, colors miniapps.Colors, back bool) (*miniAppWindow, *fakePage, *fakeOver) {
 	page, over := &fakePage{done: make(chan struct{})}, &fakeOver{}
-	x := &miniAppWindow{w: over, app: h.a, page: miniapps.ShownForTest(title, page, main, back)}
+	x := &miniAppWindow{w: over, app: h.a, page: miniapps.ShownForTest(title, page, buttons, colors, back)}
 	h.a.mini.windows = append(h.a.mini.windows, x)
 	h.over = func(gtx layout.Context) bool { return layoutApp(gtx, x) }
 	return x, page, over
@@ -92,7 +110,7 @@ func layoutApp(gtx layout.Context, x *miniAppWindow) bool {
 
 func TestMiniAppWindow(t *testing.T) {
 	h := newColumnHarness(t, phoneSize)
-	x, page, over := addApp(h, "Погода", miniapps.MainButton{Visible: true, Active: true, Text: "Готово"}, false)
+	x, page, over := addApp(h, "Погода", mainButton(miniapps.Button{Visible: true, Active: true, Text: "Готово"}), miniapps.Colors{}, false)
 	draw := func() { h.frames(2) }
 	press := func(label string) {
 		t.Helper()
@@ -143,7 +161,7 @@ func TestMiniAppWindow(t *testing.T) {
 func TestMiniAppBack(t *testing.T) {
 	for _, back := range []bool{true, false} {
 		h := newColumnHarness(t, phoneSize)
-		x, _, _ := addApp(h, "Погода", miniapps.MainButton{}, back)
+		x, _, _ := addApp(h, "Погода", miniapps.Buttons{}, miniapps.Colors{}, back)
 		left := false
 		h.over = func(gtx layout.Context) bool {
 			layoutApp(gtx, x)
@@ -163,6 +181,92 @@ func TestMiniAppBack(t *testing.T) {
 		if left == back {
 			t.Errorf("the app asks for Back: %v, and it is left for the window: %v", back, left)
 		}
+	}
+}
+
+func mainButton(b miniapps.Button) miniapps.Buttons { return miniapps.Buttons{Main: b} }
+
+// askedBy has the app ask q of the user.
+func askedBy(q *miniapps.Question) func(*miniAppWindow, *fakePage, *fakeOver) {
+	return func(x *miniAppWindow, _ *fakePage, _ *fakeOver) {
+		q.Shown = x.page
+		x.question = newAppQuestion(q, x.app.catalog(), "+7 900 123-45-67")
+	}
+}
+
+// What the app asks is asked under its page, which gives it the place, and is
+// answered by the button pressed; Back refuses it before the app hears of it.
+func TestMiniAppQuestion(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	x, page, _ := addApp(h, "Погода", miniapps.Buttons{}, miniapps.Colors{}, true)
+	replies := make(chan miniapps.Reply, 1)
+	reply := func() miniapps.Reply {
+		t.Helper()
+		select {
+		case r := <-replies:
+			return r
+		case <-time.After(3 * time.Second):
+			t.Fatal("the question is not answered")
+			return miniapps.Reply{}
+		}
+	}
+	ask := func(q *miniapps.Question) {
+		q = miniapps.QuestionForTest(q, func(r miniapps.Reply) { replies <- r })
+		askedBy(q)(x, nil, nil)
+		h.frames(2)
+		if page.bounds.Max.Y >= phoneSize.Y {
+			t.Errorf("the page, at %v, covers the question", page.bounds)
+		}
+	}
+	press := func(label string) {
+		t.Helper()
+		pos := center(semanticsOf(&h.router).node(t, label).Desc.Bounds)
+		h.router.Queue(
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos},
+		)
+		h.frames(2)
+	}
+	h.frames(2)
+	l := h.a.catalog()
+
+	popup := func() *miniapps.Question {
+		return &miniapps.Question{Kind: miniapps.AskPopup, Text: "Pay?", Buttons: []miniapps.PopupButton{{ID: "pay", Type: "default", Text: "Yes"}, {ID: "no", Type: "cancel"}}}
+	}
+	ask(popup())
+	press("Yes")
+	if r := reply(); r.No || r.Button != "pay" {
+		t.Errorf("answered %+v", r)
+	}
+	if page.bounds.Max.Y != phoneSize.Y {
+		t.Errorf("the page, at %v, does not take its place back", page.bounds)
+	}
+	// A popup's own Cancel is one of its buttons, and has an id.
+	ask(popup())
+	press(l.T("history.cancel"))
+	if r := reply(); r.No || r.Button != "no" {
+		t.Errorf("answered %+v", r)
+	}
+	ask(popup())
+	h.escape()
+	if r := reply(); !r.No {
+		t.Errorf("closed, it is answered %+v", r)
+	}
+	// The client's own Cancel gives the app nothing.
+	ask(&miniapps.Question{Kind: miniapps.AskPhone})
+	press(l.T("history.cancel"))
+	if r := reply(); !r.No {
+		t.Errorf("refused, it is answered %+v", r)
+	}
+	ask(&miniapps.Question{Kind: miniapps.AskClipboard})
+	press(l.T("miniapp.write_allow"))
+	if len(replies) > 0 {
+		t.Error("answered before the clipboard is read")
+	}
+	h.router.Queue(transfer.DataEvent{Type: clipboard.TypeText, Open: func() io.ReadCloser { return io.NopCloser(strings.NewReader("copied")) }})
+	h.frames(2)
+	if r := reply(); r.No || r.Text != "copied" {
+		t.Errorf("answered %+v", r)
 	}
 }
 
@@ -190,16 +294,34 @@ func TestRenderMiniApp(t *testing.T) {
 		dark  bool
 		size  image.Point
 		hover string
-		main  miniapps.MainButton
-		set   func(x *miniAppWindow, page *fakePage, over *fakeOver)
+		main  miniapps.Button
+		// second is the secondary button.
+		second miniapps.Button
+		colors miniapps.Colors
+		set    func(x *miniAppWindow, page *fakePage, over *fakeOver)
 	}{
 		{name: "loading", size: phoneSize, set: func(_ *miniAppWindow, p *fakePage, _ *fakeOver) { p.loading = true }},
-		{name: "buttons", size: phoneSize, hover: "Свернуть", main: miniapps.MainButton{Visible: true, Active: true, Text: "Показать прогноз"}},
-		{name: "buttons-dark", dark: true, size: phoneSize, hover: "Показать прогноз", main: miniapps.MainButton{Visible: true, Active: true, Text: "Показать прогноз", Color: "#2e7d32", TextColor: "#ffffff"}},
-		{name: "inactive", size: phoneSize, main: miniapps.MainButton{Visible: true, Progress: true, Text: "Показать прогноз"}},
+		{name: "buttons", size: phoneSize, hover: "Свернуть", main: miniapps.Button{Visible: true, Active: true, Text: "Показать прогноз"}},
+		{name: "buttons-dark", dark: true, size: phoneSize, hover: "Показать прогноз", main: miniapps.Button{Visible: true, Active: true, Text: "Показать прогноз", Color: "#2e7d32", TextColor: "#ffffff"}},
+		{name: "inactive", size: phoneSize, main: miniapps.Button{Visible: true, Progress: true, Text: "Показать прогноз"}},
 		{name: "link", size: phoneSize, hover: "Отмена", set: func(x *miniAppWindow, _ *fakePage, _ *fakeOver) {
 			x.ask("https://example.com/a/rather/long/address?of=a&page=1", func(string) {})
 		}},
+		{name: "two-buttons", size: phoneSize, hover: "Отменить", main: miniapps.Button{Visible: true, Active: true, Text: "Показать прогноз"},
+			second: miniapps.Button{Visible: true, Active: true, Text: "Отменить", Color: "#e0e0e0", TextColor: "#c62828"}},
+		{name: "two-buttons-over-dark", dark: true, size: phoneSize, hover: "Показать прогноз", main: miniapps.Button{Visible: true, Active: true, Text: "Показать прогноз"},
+			second: miniapps.Button{Visible: true, Active: true, Text: "Отменить", Position: "top"}, colors: miniapps.Colors{Bottom: "#37474f"}},
+		{name: "colors", size: phoneSize, hover: "Закрыть", main: miniapps.Button{Visible: true, Active: true, Text: "Готово"},
+			colors: miniapps.Colors{Header: "#2e7d32", Background: "#1b5e20", Bottom: "#2e7d32"},
+			set:    func(_ *miniAppWindow, p *fakePage, _ *fakeOver) { p.loading = true }},
+		{name: "colors-light-on-dark", dark: true, size: phoneSize, hover: "Свернуть", colors: miniapps.Colors{Header: "#fff59d"}},
+		{name: "popup", size: phoneSize, hover: "Не сейчас", set: askedBy(&miniapps.Question{Kind: miniapps.AskPopup, Title: "Оплата", Text: "Списать 10 ⭐ за прогноз на неделю?",
+			Buttons: []miniapps.PopupButton{{ID: "never", Type: "destructive", Text: "Никогда"}, {Type: "default", Text: "Не сейчас"}, {Type: "ok"}}})},
+		{name: "popup-long-dark", dark: true, size: phoneSize, hover: "Удалить все сохранённые города", set: askedBy(&miniapps.Question{Kind: miniapps.AskPopup, Text: "Что сделать с городами, которые вы сохранили раньше?",
+			Buttons: []miniapps.PopupButton{{Type: "destructive", Text: "Удалить все сохранённые города"}, {Type: "default", Text: "Оставить и больше не спрашивать"}, {Type: "cancel"}}})},
+		{name: "phone", size: phoneSize, hover: "Отправить", set: askedBy(&miniapps.Question{Kind: miniapps.AskPhone})},
+		{name: "write-dark", dark: true, size: phoneSize, hover: "Отмена", set: askedBy(&miniapps.Question{Kind: miniapps.AskWrite})},
+		{name: "clipboard", size: phoneSize, hover: "Разрешить", set: askedBy(&miniapps.Question{Kind: miniapps.AskClipboard})},
 		{name: "note-dark", dark: true, size: phoneSize, set: func(x *miniAppWindow, _ *fakePage, _ *fakeOver) { x.tell("Вход на example.com выполнен") }},
 		{name: "away", size: phoneSize, hover: "Погода", set: func(_ *miniAppWindow, _ *fakePage, o *fakeOver) { o.away = true }},
 		{name: "away-dark", dark: true, size: image.Pt(1280, 800), hover: "Закрыть", set: func(_ *miniAppWindow, _ *fakePage, o *fakeOver) { o.away = true }},
@@ -207,7 +329,7 @@ func TestRenderMiniApp(t *testing.T) {
 		renderingRun(t, c.name, "MINIAPP_PNG_DIR", func(t *testing.T) {
 			h := newColumnHarness(t, c.size)
 			h.dark = c.dark
-			x, page, over := addApp(h, "Погода", c.main, true)
+			x, page, over := addApp(h, "Погода", miniapps.Buttons{Main: c.main, Secondary: c.second}, c.colors, true)
 			if c.set != nil {
 				c.set(x, page, over)
 			}

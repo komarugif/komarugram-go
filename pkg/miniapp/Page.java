@@ -223,6 +223,12 @@ final class Page {
 		view.setClipToOutline(radius > 0);
 	}
 
+	void background(int color) {
+		if (view != null) {
+			view.setBackgroundColor(color);
+		}
+	}
+
 	void show(boolean on) {
 		shown = on;
 		update();

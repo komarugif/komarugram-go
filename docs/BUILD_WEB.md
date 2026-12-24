@@ -736,10 +736,13 @@ its SDK posts JSON to the parent. `internal/messenger/miniapps`
 - **What the page does.** The main and the secondary button are under the
   app, Back is in the window's title bar with the header's color, for
   nothing can be drawn in another site's page. The app is told the frame's
-  size, and full screen is the window filling the page.
+  size, and full screen is the window filling the page. A popup of the app's
+  is drawn over its page, inside its window.
 - **What the client does.** The rest: inline queries, sharing a message,
   `sendData`, Telegram links. The client asks in its own window, so the
-  app's folds to its title bar before it. A link to a site opens in a tab
+  app's folds to its title bar before it. The phone number, messages from
+  the bot and the clipboard are asked about in a window over the app's; the
+  browser may ask for the clipboard once more. A link to a site opens in a tab
   at once when the app was clicked.
 - **What keeps it apart.** The frame is sandboxed: the app cannot replace
   the client's page, and one of the client's own origin is given none. A
@@ -755,8 +758,7 @@ its SDK posts JSON to the parent. `internal/messenger/miniapps`
   same site keeps in a tab. The accounts of the client share it, and the
   settings of Mini App storage do not reach it.
 - **Not in a browser:** logging in to sites with Telegram, TON Connect, and
-  trusted sites in a window of the client's. What the desktop client lacks
-  (popups, the phone number, cloud storage) is not here either.
+  trusted sites in a window of the client's.
 
 The demo's app is `miniapp-demo/` beside the client, which `cmd/web-build`
 writes from `pkg/miniapp`'s assets. It has the client's origin, so its frame

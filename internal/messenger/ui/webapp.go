@@ -41,6 +41,7 @@ type webApps struct {
 	// the window to show on its next frame.
 	inline  *miniapps.InlineRequest
 	shown   []*miniapps.Shown
+	asks    []*miniapps.Question
 	links   []string
 	failure error
 	auths   []authAsk
@@ -64,6 +65,8 @@ type webApps struct {
 	windows []*miniAppWindow
 	away    awayApp
 	again   *miniAppWindow
+	// full is whether the app shown has the whole screen.
+	full bool
 }
 
 // MiniAppRoot is where the browser profiles of Mini Apps and of the sites
@@ -102,6 +105,12 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 			w.mu.Unlock()
 			a.window.Invalidate()
 			return a.window.Invalidate
+		},
+		Ask: func(q *miniapps.Question) {
+			w.mu.Lock()
+			w.asks = append(w.asks, q)
+			w.mu.Unlock()
+			a.window.Invalidate()
 		},
 		Link: func(link string) {
 			w.mu.Lock()
@@ -178,7 +187,8 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 		account = w.account()
 	}
 	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account,
-		Title: title, Silent: l.T("miniapp.silent"), NewTab: l.T("miniapp.new_tab")}, webAppTheme(gtx))
+		Title: title, Silent: l.T("miniapp.silent"), NewTab: l.T("miniapp.new_tab"),
+		Words: miniapps.Words{OK: "OK", Close: l.T("window.close"), Cancel: l.T("history.cancel")}}, webAppTheme(gtx))
 }
 
 // openTrustedSite opens link in the browser the Mini Apps run in, if its
@@ -239,9 +249,10 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	}
 	a.takeMiniApps()
 	a.returnToApp()
+	a.fillScreen()
 	w.mu.Lock()
-	inline := w.inline
-	w.inline = nil
+	inline, asks := w.inline, w.asks
+	w.inline, w.asks = nil, nil
 	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
 	connects, connected := w.connects, w.connected
 	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
@@ -257,6 +268,9 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	}
 	if failure != nil {
 		a.appToast(p, webAppErrorText(failure, l))
+	}
+	for _, q := range asks {
+		a.askForApp(gtx, q)
 	}
 	for _, ask := range auths {
 		a.openAuthorize(gtx, ask)

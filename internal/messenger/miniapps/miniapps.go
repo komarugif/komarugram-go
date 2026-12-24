@@ -75,6 +75,8 @@ type Hooks struct {
 	// Show has the window show an app whose page lies in it, and returns what
 	// is called when anything of it changes, which does not wait.
 	Show func(*Shown) (changed func())
+	// Ask asks the user what the app asks of them: q.Reply answers it.
+	Ask func(q *Question)
 	// Link asks to open a link the app wants opened.
 	Link func(url string)
 	// Failed tells that an app did not open or stopped, with why.
@@ -147,6 +149,8 @@ type Launch struct {
 	// in a browser. Silent is shown there when the app's page says nothing,
 	// with NewTab on the button that opens it in a tab of its own.
 	Title, Silent, NewTab string
+	// Words are on the buttons of the app's popups.
+	Words Words
 }
 
 // Runner opens Mini Apps and keeps the ones running.
@@ -156,6 +160,8 @@ type Runner struct {
 	// connect connects the wallet to dApps the pages ask, when it can.
 	auth    model.URLAuthStore
 	connect model.WalletConnectStore
+	// methods does what apps ask of Telegram, when the store can.
+	methods model.WebAppStore
 	hooks   Hooks
 	storage func() miniapp.Storage
 	root    string
@@ -194,6 +200,9 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 		},
 		view: pageView,
 		ctx:  ctx, cancel: cancel, running: map[*run]bool{},
+	}
+	if methods, ok := store.(model.WebAppStore); ok {
+		r.methods = methods
 	}
 	if inPage {
 		// A page of another site cannot be told from the one that took its
@@ -291,7 +300,8 @@ func (r *Runner) launch(l Launch) error {
 		return err
 	}
 	runCtx, runCancel := context.WithCancel(r.ctx)
-	run := &run{r: r, ctx: runCtx, cancel: runCancel, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme}
+	run := &run{r: r, ctx: runCtx, cancel: runCancel, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme,
+		methods: make(chan struct{}, methodsAtOnce)}
 	run.show(l.Title)
 	r.track(app, run)
 	return nil
