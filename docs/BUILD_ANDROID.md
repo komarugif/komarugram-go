@@ -136,7 +136,10 @@ It is read when the process starts, hence the `force-stop`. Back to the
 accounts, which the demo does not touch: `adb shell setprop
 debug.komarugram.args "''"` and the same two commands, or a restart of the
 device. The value has at most 91 bytes, and any flag but the demo's is
-refused, with a line in `logcat`.
+refused, with a line in `logcat`. So is one the build does not know, or a
+value it cannot use: the demo opens without it, and without the flags after
+an unknown one. Builds up to 0.1.0.36 ended there instead, and Android
+started them again without end: nothing but the icon showed.
 
 Files of your own ([TESTING_LIVE.md](TESTING_LIVE.md), `-demo-dir`) go in
 `/data/local/tmp`, which `adb` writes and Android lets an app read. In the

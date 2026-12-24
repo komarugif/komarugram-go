@@ -163,7 +163,7 @@ func main() {
 		case "cpu", "heap", "allocs", "trace", "goroutine":
 			captures = append(captures, kind)
 		default:
-			fail(fmt.Sprintf("unknown profile capture %q", kind))
+			wrongDemoArg(fail, "-profile-capture", fmt.Errorf("unknown profile capture %q", kind))
 		}
 	}
 	profiling := *profile || *profileExport > 0 || len(captures) > 0
@@ -447,7 +447,8 @@ func reportLastCrash(catalog localization.Catalog) {
 func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn, sim bool, open string, quiet bool, settings, dir string) {
 	prefs, err := demoPreferences(settings)
 	if err != nil {
-		log.Fatalf("-demo-settings: %v", err)
+		wrongDemoArg(log.Fatal, "-demo-settings", err)
+		prefs = preferences.Memory()
 	}
 	followLanguage(prefs)
 	ui.ApplyGraphics(prefs.Global().Graphics)
@@ -475,12 +476,12 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	store.ProfileVideos = true
 	if dir != "" {
 		if err := store.UseDir(dir); err != nil {
-			log.Fatalf("-demo-dir: %v", err)
+			wrongDemoArg(log.Fatal, "-demo-dir", err)
 		}
 	}
 	openAt, err := demoMessage(store, open)
 	if err != nil {
-		log.Fatalf("-demo-open: %v", err)
+		wrongDemoArg(log.Fatal, "-demo-open", err)
 	}
 	var window atomic.Pointer[appwindow.Window]
 	var app atomic.Pointer[ui.App]
