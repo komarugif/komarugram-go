@@ -272,6 +272,9 @@ Java where only an activity or a provider of the app can (`Files.java`).
   downloads.
 - **A picture on the clipboard** is an address too: of the last one copied, in
   `cache/shared`. Pasting takes a picture of any app's.
+  Waydroid shares its clipboard with the desktop as text alone: a picture
+  copied there cannot be pasted, in any app, so pasting is checked on another
+  device.
 
 ## One window
 
