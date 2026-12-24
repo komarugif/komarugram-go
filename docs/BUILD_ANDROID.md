@@ -252,6 +252,14 @@ What a codec fails on, or has no instance left for, the sandbox plays, up to
 HD; the log tells that too. Opus, MP3, FLAC and WAV, and the still pictures
 of stickers, stay in the sandbox, whose decoders of them are built in.
 
+Codecs are made one at a time (`opening`): Android 13's client of `OMX.*`
+codecs dies when several threads make them at once, and the process with it, a
+SIGSEGV in the thread `CodecLooper`. It took 7 or 8 quick openings of a set of
+video stickers in Waydroid, and a program of 50 lines that does nothing else
+dies of it too. The service behind them, `media.codec`, may hang after some
+crashes, and answers nobody until Waydroid is started again; the client then
+goes on in the sandbox.
+
 HEVC, which phones record, has no sandbox: one the codec refuses opens in a
 player. So does HEVC in HDR (PQ or HLG, told by the file's `colr` box): shown as
 it is, its colors would be grey, and players map them. Pictures of 10 bits

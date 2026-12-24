@@ -223,6 +223,27 @@ func (s *stream) close() {
 	}
 }
 
+// turns lets one through at a time, those behind waiting for as long as they
+// choose.
+type turns chan struct{}
+
+func newTurns() turns { return make(turns, 1) }
+
+// enter waits for its turn, wait at most, and reports whether it came: leave
+// ends it.
+func (q turns) enter(wait time.Duration) bool {
+	timeout := time.NewTimer(wait)
+	defer timeout.Stop()
+	select {
+	case q <- struct{}{}:
+		return true
+	case <-timeout.C:
+		return false
+	}
+}
+
+func (q turns) leave() { <-q }
+
 // Supported tells whether this system has decoders to ask.
 const Supported = supported
 

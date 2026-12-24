@@ -358,3 +358,21 @@ func TestLayoutOf10Bits(t *testing.T) {
 		t.Error("rows shorter than the picture are read")
 	}
 }
+
+// Codecs are made one at a time, and one the system never finishes making
+// does not hold the others for ever.
+func TestTurns(t *testing.T) {
+	q := newTurns()
+	if !q.enter(0) && !q.enter(time.Minute) {
+		t.Fatal("no turn where nobody is before")
+	}
+	if q.enter(time.Millisecond) {
+		t.Fatal("two at a time")
+	}
+	came := make(chan bool)
+	go func() { came <- q.enter(time.Minute) }()
+	q.leave()
+	if !<-came {
+		t.Fatal("no turn after the one before left")
+	}
+}

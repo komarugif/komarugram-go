@@ -186,6 +186,27 @@ type ndk struct {
 	rate, channels int
 }
 
+// opening has the codecs made, configured and started one after another.
+// Android 13's client of its OMX codecs dies when several threads do that at
+// once, as the stickers of a set shown together did, and the process with it
+// (SIGSEGV in the thread CodecLooper). They may end at the same time.
+//
+// The wait for a turn has an end: a service of the system's that hangs keeps
+// the codec being made for ever, and what comes after goes on in the sandbox.
+var opening = newTurns()
+
+// inTurn makes a codec with start in its turn.
+func inTurn(start func() C.media_status_t) error {
+	if !opening.enter(stuck) {
+		return unsupported("the system is still making another codec")
+	}
+	defer opening.leave()
+	if status := start(); status != C.AMEDIA_OK {
+		return unsupported("status %d", int(status))
+	}
+	return nil
+}
+
 // told holds the types whose decoder the log has named.
 var told sync.Map
 
@@ -210,10 +231,12 @@ func open(f format) (backend, error) {
 	if s, ok := f.surface.(*glSurface); ok {
 		window = s.window()
 	}
-	status := C.mc_open(&d.codec, mime, C.int32_t(f.width), C.int32_t(f.height), C.int32_t(f.rate), C.int32_t(f.channels), C.int32_t(room),
-		(*C.uint8_t)(unsafe.SliceData(config)), unsafe.SliceData(sizes), C.int32_t(len(sizes)), window)
-	if status != C.AMEDIA_OK {
-		return nil, unsupported("%s of %dx%d: status %d", f.mime, f.width, f.height, int(status))
+	err := inTurn(func() C.media_status_t {
+		return C.mc_open(&d.codec, mime, C.int32_t(f.width), C.int32_t(f.height), C.int32_t(f.rate), C.int32_t(f.channels), C.int32_t(room),
+			(*C.uint8_t)(unsafe.SliceData(config)), unsafe.SliceData(sizes), C.int32_t(len(sizes)), window)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s of %dx%d: %w", f.mime, f.width, f.height, err)
 	}
 	if _, known := told.LoadOrStore(f.mime, true); !known {
 		log.Printf("mediacodec: %s is decoded by %q", f.mime, d.name())

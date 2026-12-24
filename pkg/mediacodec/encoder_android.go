@@ -94,6 +94,7 @@ static size_t enc_header(AMediaCodec *codec, int i, uint8_t *out, size_t room) {
 import "C"
 
 import (
+	"fmt"
 	"log"
 	"unsafe"
 )
@@ -112,12 +113,14 @@ func openEncoder(f EncoderFormat) (encoder, error) {
 		// Every encoder takes one of the two.
 		colors = []int{colorNV12, colorI420}
 	}
-	var status C.media_status_t
+	var err error
 	for _, color := range colors {
 		e := &ndkEncoder{ndk: ndk{changed: true}}
-		status = C.enc_open(&e.codec, mime, C.int32_t(f.Width), C.int32_t(f.Height), C.int32_t(f.FrameRate), C.int32_t(color),
-			C.int32_t(f.Rate), C.int32_t(f.Channels), C.int32_t(f.BitRate))
-		if status != C.AMEDIA_OK {
+		err = inTurn(func() C.media_status_t {
+			return C.enc_open(&e.codec, mime, C.int32_t(f.Width), C.int32_t(f.Height), C.int32_t(f.FrameRate), C.int32_t(color),
+				C.int32_t(f.Rate), C.int32_t(f.Channels), C.int32_t(f.BitRate))
+		})
+		if err != nil {
 			continue
 		}
 		var stride, rows C.int32_t
@@ -130,7 +133,7 @@ func openEncoder(f EncoderFormat) (encoder, error) {
 		}
 		return e, nil
 	}
-	return nil, unsupported("no encoder of %s: status %d", f.MIME, int(status))
+	return nil, fmt.Errorf("no encoder of %s: %w", f.MIME, err)
 }
 
 func (e *ndkEncoder) takes() layout { return e.in }
