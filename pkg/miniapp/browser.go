@@ -89,12 +89,15 @@ const (
 	// via EmbeddedBrowserWebView.dll (webview2_windows.go).
 	engineWebView2
 	engineWebKit
+	// engineAndroid is the system's WebView on Android, over the client's
+	// own view (webview_android.go).
+	engineAndroid
 )
 
 // rank orders engines by preference: lower is preferred.
 func (e engine) rank() int {
 	switch e {
-	case engineWebView2, engineWebKit:
+	case engineWebView2, engineWebKit, engineAndroid:
 		return 0
 	case engineChromium:
 		return 1
@@ -276,6 +279,9 @@ var (
 	ErrNotBrowser = errors.New("not a Chromium-based browser or Firefox")
 	// ErrOldFirefox means the program is a Firefox older than minFirefox.
 	ErrOldFirefox = fmt.Errorf("Firefox %d or later is needed", minFirefox)
+	// ErrOldWebView means Android's WebView lacks what the pages stand on:
+	// profiles, which it has had since 2024, are the last of it.
+	ErrOldWebView = errors.New("the system's WebView is too old")
 )
 
 // chromiumVersion is the four-part version every Chromium-based browser
@@ -528,6 +534,10 @@ func AutoBrowser() (ref, banner string) {
 func autoBrowser() browser {
 	browserOnce.Do(func() {
 		defer browserSearched.Store(true)
+		if b := systemWebView(); b.found {
+			browserFound = b
+			return
+		}
 		if choice := BrowserChoice(); choice != "" {
 			if choice == webKitRef && webKitEnabled.Load() {
 				browserFound = webKitBrowser
@@ -553,6 +563,9 @@ func autoBrowser() browser {
 // asked for its version. The questions run at once: a flatpak takes about a
 // second to answer.
 func candidates() []browser {
+	if b := systemWebView(); b.found {
+		return []browser{b}
+	}
 	var found []browser
 	seen := map[string]bool{}
 	for _, name := range nativeBrowsers {

@@ -1924,6 +1924,7 @@ func (a *App) Layout(gtx layout.Context) {
 		}
 	}
 	transparent, _ := a.window.Translucency()
+	a.layoutAwayApp(&gtx)
 	a.layoutWindow(gtx, transparent)
 	// A hidden history no longer gets frames to check its chat and permissions.
 	for _, p := range pages {
@@ -2563,6 +2564,7 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 // handle where the platform has none to give, or once the window is gone.
 func (a *App) SetNativeView(view uintptr, caption int) {
 	a.nativeView, a.nativeCaption = view, caption
+	miniapp.SetHostView(view)
 	if view == 0 {
 		// The window is gone: its hosted web view cannot stay in it.
 		a.news.closeSite()

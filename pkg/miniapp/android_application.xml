@@ -1,0 +1,7 @@
+		<!-- Of pkg/miniapp; .github/android/gogio.patch puts it into the manifest. -->
+		<activity android:name="komarugram.miniapp.UploadActivity"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|uiMode"
+			android:exported="false" />
+		<!-- What pages open stays with the client: no statistics of the WebView go to Google. -->
+		<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />

@@ -19,8 +19,11 @@ import (
 // webPlatform is the name this client gives Mini Apps as its platform. Apps
 // tell desktop from mobile by it, and know only Telegram's own names.
 var webPlatform = func() string {
-	if runtime.GOOS == "js" {
+	switch runtime.GOOS {
+	case "js":
 		return "web"
+	case "android":
+		return "android"
 	}
 	return "tdesktop"
 }()

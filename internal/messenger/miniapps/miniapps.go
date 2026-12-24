@@ -11,7 +11,8 @@
 // a webview. The app here lives in a window of the browser, which cannot be
 // drawn around, so those two buttons are drawn inside the page. In a browser
 // the client is a page itself: an app is in a frame of it, in a window of the
-// page's (page_js.go), and sites and logins are the browser's own.
+// page's (page_js.go), and sites and logins are the browser's own. On Android
+// the page lies in the client's own window, which draws around it (Shown).
 package miniapps
 
 import (
@@ -71,6 +72,9 @@ type Hooks struct {
 	// Inline routes the two inline SDK requests to the account window.
 	Inline func(InlineRequest)
 
+	// Show has the window show an app whose page lies in it, and returns what
+	// is called when anything of it changes, which does not wait.
+	Show func(*Shown) (changed func())
 	// Link asks to open a link the app wants opened.
 	Link func(url string)
 	// Failed tells that an app did not open or stopped, with why.
@@ -161,6 +165,9 @@ type Runner struct {
 	// openSite starts a page of a trusted site; miniapp.OpenSite, which
 	// tests replace.
 	openSite func(ctx context.Context, url string, profile miniapp.Profile) (App, error)
+	// view is the page of an app in the client's window; pageView, which
+	// tests replace.
+	view func(app App, changed func()) PageView
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -185,7 +192,8 @@ func New(store model.WebViewStore, hooks Hooks, storage func() miniapp.Storage, 
 		openSite: func(ctx context.Context, url string, profile miniapp.Profile) (App, error) {
 			return miniapp.OpenSite(ctx, url, profile, miniapp.Page{Width: 420, Height: 720})
 		},
-		ctx: ctx, cancel: cancel, running: map[*run]bool{},
+		view: pageView,
+		ctx:  ctx, cancel: cancel, running: map[*run]bool{},
 	}
 	if inPage {
 		// A page of another site cannot be told from the one that took its
@@ -284,6 +292,7 @@ func (r *Runner) launch(l Launch) error {
 	}
 	runCtx, runCancel := context.WithCancel(r.ctx)
 	run := &run{r: r, ctx: runCtx, cancel: runCancel, app: app, launch: l, queryID: view.QueryID, theme: l.Request.Theme}
+	run.show(l.Title)
 	r.track(app, run)
 	return nil
 }
@@ -302,6 +311,7 @@ func (r *Runner) launchSite(link, account string) error {
 	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	run := &run{r: r, ctx: ctx, cancel: cancel, app: app}
+	run.show(host)
 	r.track(app, run)
 	return nil
 }

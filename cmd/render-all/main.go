@@ -124,6 +124,7 @@ func renders() []render {
 		render{"comments", "TestRenderCommentsHead", []string{"COMMENTS_PNG={out}/comments.png"}},
 		render{"channel-header", "TestRenderChannelHeader", []string{"CHANNEL_HEADER_PNG={out}/channel-header.png"}},
 		render{"loading", "TestRenderLoadingIndicator", []string{"LOADING_PNG={out}/loading.png"}},
+		render{"miniapp", "TestRenderMiniApp", []string{"MINIAPP_PNG_DIR={out}"}},
 		render{"one-column", "TestRenderOneColumn", []string{"ONE_COLUMN_PNG_DIR={out}/one-column"}},
 		render{"forum", "TestRenderForum", []string{"FORUM_PNG={out}/forum.png"}},
 		render{"community", "TestRenderCommunity", []string{"COMMUNITY_PNG={out}/community.png"}},

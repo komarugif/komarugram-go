@@ -219,6 +219,8 @@ func programErrorText(err error, name string, l localization.Catalog) string {
 		return l.T("program.not_browser")
 	case errors.Is(err, miniapp.ErrOldFirefox):
 		return l.T("program.old_firefox")
+	case errors.Is(err, miniapp.ErrOldWebView):
+		return l.T("program.old_webview")
 	case errors.Is(err, player.ErrSnap):
 		return l.T("program.snap")
 	case errors.Is(err, player.ErrUnsupportedSystem):

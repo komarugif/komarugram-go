@@ -52,8 +52,8 @@ signed with one made for each run.
 ## The build on one's own machine
 
 It needs about 5 GB: Java 17, and an Android SDK with a platform,
-build-tools and the NDK, named by `ANDROID_HOME`. Then run what the step
-"Build" of the workflow runs.
+build-tools and the NDK, named by `ANDROID_HOME`. Then run what the steps
+"Fetch androidx.webkit" and "Build" of the workflow run.
 
 ### gogio's patch
 
@@ -66,11 +66,15 @@ to the APK what lies beside its Go files:
 | File | Where it goes |
 |---|---|
 | `*.java` | compiled into the APK |
+| `*.jar` | what the Java is compiled against, and into the APK with it; gogio itself knows them |
 | `android_application.xml` | inside the manifest's `<application>`: activities, services, providers, receivers |
 | `android_manifest.xml` | inside its `<manifest>`: `<uses-permission>`, `<uses-feature>` |
 
-`${applicationId}` in the two is the app's id. `pkg/intent` has the first
-two, `internal/notify` all three. A new `GOGIO_VERSION` needs the patch made anew when it does not apply,
+`${applicationId}` in the two is the app's id. `pkg/intent` has Java and
+the first part of the manifest, `internal/notify` both parts. The one jar,
+`pkg/miniapp/webkit.jar`, is not in the repository: the workflow takes it out
+of the release of androidx.webkit named by `WEBKIT_VERSION`, whose SHA-256 it
+checks. A new `GOGIO_VERSION` needs the patch made anew when it does not apply,
 which stops the build.
 
 So a permission is a line in the `android_manifest.xml` of the package that
@@ -309,6 +313,42 @@ desktop.
 To try them: `-demo -demo-notify 15s` among the flags of the demo, then
 another app.
 
+## Mini Apps
+
+They open in the system's WebView, by [androidx.webkit](https://developer.android.com/jetpack/androidx/releases/webkit)
+(`pkg/miniapp`: `Pages.java` and `Page.java`, driven by `webview_android.go`),
+and so do logins and the sites the user trusts.
+
+- **The page is a view over Gio's**, in the same window, and nothing Gio draws
+  covers it. So the client draws around it (`miniAppWindow`,
+  `internal/messenger/ui/webapp_window.go`): the title with the app's back
+  button, its main button, and, under the page, questions about links and how
+  a login ended. `Placed` of the content tells the page its place, and hides it
+  once anything else is over the window.
+- **Back** is the app's when it shows a back button, and puts the app away
+  otherwise, as does a touch beside its card: it runs on, under a bar at the
+  bottom of the client that brings it back. The cross closes it. What the app
+  asks of the chats (a link to Telegram, a message to send) puts it away too.
+- **The WebView has to be new enough**: messages that name the frame they are
+  of (`WEB_MESSAGE_LISTENER`), a script that runs before the page's
+  (`DOCUMENT_START_SCRIPT`) and profiles (`MULTI_PROFILE`). One without them
+  opens nothing, and the client says to update it. Telegram for Android wants the
+  first two, and keeps all bots in one profile.
+- **What sites keep** is in profiles of the WebView, by the choice in Settings
+  → Privacy, as on the desktop. Android keeps them; the client's directory of
+  the profile holds only a mark, and a profile whose directory is gone is
+  deleted (`Pages.keep`). One used since the client started is emptied, and
+  deleted at the next page after a restart. The sizes the settings show do not count what
+  Android keeps.
+- **Files** for a page are chosen in Android's dialog (`UploadActivity`).
+  The camera, the microphone and the place of the device are refused.
+- **A change of theme** makes the activity anew; the page moves to the next one
+  (`Pages.host`) and goes on.
+
+The demo's app is that of the weather bot. Its page lies on
+`https://demo.miniapp.invalid`, which `Page.java` answers for itself: Android
+lets no page use plain HTTP.
+
 ## One window
 
 Android gives the application one window: Gio shows one view, and a second
@@ -340,7 +380,9 @@ From reading the code, not from running it:
 
 - **Notifications** come only while the client runs (no pushes), and have no pictures, no
   answer in place and no "mark as read".
-- **The microphone, the camera and Mini Apps** start programs of a desktop.
+- **The microphone and the camera** start programs of a desktop.
+- **Sites beside the news feed, and embeds of articles** (YouTube) do not show
+  in a WebView yet: they open in the browser.
 - **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,
   and nothing can be shared to it from them.
 - **The icon's whiskers are cut.** gogio gives the whole picture as an

@@ -301,3 +301,53 @@ func TestRenderLayers(t *testing.T) {
 		window.Release()
 	}
 }
+
+// placedContent is told its place in the window.
+type placedContent struct {
+	plainContent
+	at image.Rectangle
+}
+
+func (c *placedContent) Placed(at image.Rectangle) { c.at = at }
+
+// A content that is put away stays, out of sight, until it is raised, and
+// what lies over its drawing is told so.
+func TestLayerPutAway(t *testing.T) {
+	h := newLayerHarness(t, image.Pt(1280, 800))
+	c := &placedContent{}
+	closed := h.open(&c.plainContent, Options{Width: 420, Height: 600, PutAway: true})
+	_ = h.frame()
+	// The harness opens plain contents: this one is told places.
+	h.w.over.list[0].content = c
+	draw := func() *layer {
+		l := h.frame()
+		h.w.tellPlaces(h.w.topLayer())
+		return l
+	}
+	l := draw()
+	shown := c.at
+	if shown.Size() != c.size || shown.Empty() {
+		t.Fatalf("shown, the content is told %v, its size %v", shown, c.size)
+	}
+	for name, away := range map[string]func(){
+		"Back":              h.back,
+		"a click beside it": func() { h.click(image.Pt(20, 20)) },
+		"minimize":          func() { l.w.Perform(system.ActionMinimize) },
+	} {
+		away()
+		draw()
+		draw()
+		if !l.w.Away() || h.w.covered() || *closed != 0 || !c.at.Empty() {
+			t.Errorf("%s: away %v, covers %v, closed %d times, told %v", name, l.w.Away(), h.w.covered(), *closed, c.at)
+		}
+		l.w.Perform(system.ActionRaise)
+		if draw() != l || l.w.Away() || c.at != shown {
+			t.Errorf("%s: raised, it is not shown again; told %v", name, c.at)
+		}
+	}
+	l.w.Perform(system.ActionClose)
+	draw()
+	if draw(); *closed != 1 {
+		t.Errorf("closed %d times", *closed)
+	}
+}

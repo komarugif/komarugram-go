@@ -26,6 +26,9 @@ env:
   # The players the settings name (pkg/player): Android tells only of the apps
   # the manifest asks after.
   QUERIES: org.videolan.vlc,is.xyz.mpv
+  # The WebView of the Mini Apps (pkg/miniapp), of Google's Maven repository.
+  WEBKIT_VERSION: 1.14.0
+  WEBKIT_SHA256: 265604786ea1c9679e3f860f7f13072375c141f46db9092ed8ef5ecd599a516d
   # The SHA-256 of the certificate the APKs are signed with. An app updates
   # only from one signed with the same.
   SIGN_CERT: 317f7e9b5ae94ef45791360dc69ba8715e5a6671b3aef8cabf3369e14bd3f7bc
@@ -58,6 +61,14 @@ jobs:
             ~/go/pkg/mod
           key: android-${{ matrix.arch }}-${{ hashFiles('go.sum') }}
           restore-keys: android-${{ matrix.arch }}-
+
+      # gogio takes the jars that lie beside a package's Go files.
+      - name: Fetch androidx.webkit
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/webkit.aar" \
+            "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/$WEBKIT_VERSION/webkit-$WEBKIT_VERSION.aar"
+          echo "$WEBKIT_SHA256  $RUNNER_TEMP/webkit.aar" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/webkit.aar" classes.jar > pkg/miniapp/webkit.jar
 
       - name: Build
         env:
@@ -98,7 +109,7 @@ jobs:
           "$tools/aapt2" dump badging *.apk
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml *.apk | tee "$RUNNER_TEMP/manifest.txt"
           for name in komarugram.intent.ChooserActivity komarugram.intent.PermissionActivity \
-            komarugram.notify.OpenActivity komarugram.notify.KeepService android.permission.POST_NOTIFICATIONS "$APP_ID.files"; do
+            komarugram.notify.OpenActivity komarugram.notify.KeepService komarugram.miniapp.UploadActivity android.permission.POST_NOTIFICATIONS "$APP_ID.files"; do
             grep -qF "\"$name\"" "$RUNNER_TEMP/manifest.txt"
           done
           unzip -lv *.apk

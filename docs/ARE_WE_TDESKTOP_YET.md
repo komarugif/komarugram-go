@@ -1007,7 +1007,8 @@ inline-бота, заданного серверной конфигурацие�
 Главные дыры: оплаты, игры, кнопки `request_phone/geo/poll` и
 `url_auth`, общий запуск главного приложения бота из меню вложений и по
 ссылкам `t.me/бот/приложение`. Mini Apps работают через Chromium (CDP),
-Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрытие
+Firefox 140+ (WebDriver BiDi), Edge WebView2 на Windows или системный
+WebView на Android. Покрытие
 протокола пока уже, чем у tdesktop. Глубинные ссылки покрывают базу (имя, пост, тема,
 `t.me/c/`, наборы, приглашения, `tg://user?id=`), остальное — в браузер.
 
@@ -1085,7 +1086,9 @@ Firefox 140+ (WebDriver BiDi) или Edge WebView2 на Windows. Покрыти�
   в store (`ui/app.go`, `tgstore/webapp.go`).
   В веб-версии приложение открывается в `<iframe>` в окне страницы, без
   входов через Telegram и TON Connect (`web/miniapp.js`,
-  `miniapps/page_js.go`, `docs/BUILD_WEB.md`).
+  `miniapps/page_js.go`, `docs/BUILD_WEB.md`). На Android страница лежит в
+  системном WebView внутри окна клиента, а шапку и кнопки рисует клиент
+  (`webview_android.go`, `ui/webapp_window.go`, `docs/BUILD_ANDROID.md`).
 - ✅ **Mini Apps: протокол** — 🟡. Работают: `web_app_close`,
   `open_link`, `open_tg_link` (в подтверждение ссылки), `request_theme`,
   `request_viewport`, `setup_main_button`, `setup_back_button` (кнопки рисует

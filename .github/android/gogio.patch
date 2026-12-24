@@ -1,14 +1,15 @@
 --- a/gogio/androidbuild.go
 +++ b/gogio/androidbuild.go
-@@ -39,6 +39,31 @@
+@@ -39,6 +39,32 @@
  
  var exeSuffix string
  
-+// What lies beside the Go files of the packages built: Java sources, and parts
-+// of the manifest, for its <manifest> element (android_manifest.xml, such as
-+// permissions) and for its <application> one (android_application.xml).
++// What lies beside the Go files of the packages built: Java sources, the jars
++// they are compiled against, and parts of the manifest, for its <manifest>
++// element (android_manifest.xml) and its <application> (android_application.xml).
 +var (
 +	packageJava        []string
++	packageJars        []string
 +	packageManifest    strings.Builder
 +	packageApplication strings.Builder
 +)
@@ -32,7 +33,7 @@
  type manifestData struct {
  	AppID          string
  	Version        Semver
-@@ -128,6 +153,19 @@
+@@ -128,6 +154,20 @@
  			return err
  		}
  		extraJars = append(extraJars, jars...)
@@ -42,6 +43,7 @@
 +				return err
 +			}
 +			packageJava = append(packageJava, java...)
++			packageJars = append(packageJars, jars...)
 +			if err := addManifestPart(&packageManifest, filepath.Join(dir, "android_manifest.xml"), bi.appID); err != nil {
 +				return err
 +			}
@@ -52,15 +54,19 @@
  		switch {
  		case p.PkgPath == "net":
  			perms = append(perms, "network")
-@@ -264,6 +302,7 @@
+@@ -263,7 +303,11 @@
+ 			"-bootclasspath", tools.androidjar,
  			"-d", classes,
  		)
++		if len(packageJars) > 0 {
++			javac.Args = append(javac.Args, "-classpath", strings.Join(packageJars, string(os.PathListSeparator)))
++		}
  		javac.Args = append(javac.Args, javaFiles...)
 +		javac.Args = append(javac.Args, packageJava...)
  		builds.Go(func() error {
  			_, err := runCmd(javac)
  			return err
-@@ -464,7 +503,7 @@
+@@ -464,7 +508,7 @@
  	<uses-sdk android:minSdkVersion="{{.MinSDK}}" android:targetSdkVersion="{{.TargetSDK}}" />
  {{range .Permissions}}	<uses-permission android:name="{{.}}"/>
  {{end}}{{range .Features}}	<uses-feature android:{{.}} android:required="false"/>
@@ -69,7 +75,7 @@
  		<activity android:name="org.gioui.GioActivity"
  			android:label="{{.AppName}}"
  			android:theme="@style/Theme.GioApp"
-@@ -485,7 +524,7 @@
+@@ -485,7 +529,7 @@
  			</intent-filter>
  			{{end}}
  		</activity>

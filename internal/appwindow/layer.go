@@ -56,7 +56,7 @@ type layers struct {
 	ops op.Ops
 }
 
-// layer is a content over a window. All but closing, size and its place
+// layer is a content over a window. All but closing, away, size and its place
 // among the layers is of the window's goroutine.
 type layer struct {
 	w, parent *Window
@@ -64,6 +64,8 @@ type layer struct {
 	// content is nil until the window's next frame builds it.
 	content Content
 	closing atomic.Bool
+	// away is whether the layer waits out of sight; see Options.PutAway.
+	away atomic.Bool
 	// size is the card's, in dp.
 	size    image.Point
 	entered bool
@@ -71,6 +73,9 @@ type layer struct {
 	outside gesture.Click
 	// fills is whether the layer covered the window in the last frame.
 	fills bool
+	// at is where the content was in the window in the last frame, and told
+	// what the content was told of it.
+	at, told image.Rectangle
 }
 
 // openOver opens spec over window w.
@@ -84,11 +89,14 @@ func (h *Host) openOver(w *Window, spec Spec) {
 	w.Invalidate()
 }
 
-// perform closes the layer, or brings it over the others.
+// perform closes the layer, puts it away, or brings it over the others.
 func (l *layer) perform(actions system.Action) {
 	if actions&system.ActionClose != 0 {
 		l.closing.Store(true)
+	} else if actions&system.ActionMinimize != 0 {
+		l.away.Store(true)
 	} else if actions&system.ActionRaise != 0 {
+		l.away.Store(false)
 		over := &l.parent.over
 		over.mu.Lock()
 		if i := slices.Index(over.list, l); i >= 0 {
@@ -118,6 +126,40 @@ func (l *layer) option(opts []app.Option) {
 // size the user changes; a content over another window has not.
 func (w *Window) Resizable() bool { return w.layer == nil }
 
+// top is the layer shown, nil when there is none; mu is held.
+func (o *layers) top() *layer {
+	for _, l := range slices.Backward(o.list) {
+		if !l.away.Load() {
+			return l
+		}
+	}
+	return nil
+}
+
+// Away reports whether the content waits out of sight over another window:
+// Perform with ActionRaise shows it again.
+func (w *Window) Away() bool { return w.layer != nil && w.layer.away.Load() }
+
+// tellPlaces tells the contents over the window that ask for it where they
+// are in it: top is the one shown.
+func (w *Window) tellPlaces(top *layer) {
+	w.over.mu.Lock()
+	list := slices.Clone(w.over.list)
+	w.over.mu.Unlock()
+	for _, l := range list {
+		var at image.Rectangle
+		if l == top && !l.closing.Load() {
+			at = l.at
+		} else {
+			l.entered = false
+		}
+		if placed, ok := l.content.(interface{ Placed(image.Rectangle) }); ok && at != l.told {
+			l.told = at
+			crash.Guard(l.where(), func() { placed.Placed(at) })
+		}
+	}
+}
+
 // topLayer closes the layers that are to close, builds the one shown if it
 // is new, and returns it; nil when there is none.
 func (w *Window) topLayer() *layer {
@@ -131,10 +173,7 @@ func (w *Window) topLayer() *layer {
 			}
 			return false
 		})
-		var top *layer
-		if n := len(w.over.list); n > 0 {
-			top = w.over.list[n-1]
-		}
+		top := w.over.top()
 		w.over.mu.Unlock()
 		for _, l := range closed {
 			l.end()
@@ -149,7 +188,7 @@ func (w *Window) topLayer() *layer {
 func (w *Window) covered() bool {
 	w.over.mu.Lock()
 	defer w.over.mu.Unlock()
-	return len(w.over.list) > 0
+	return w.over.top() != nil
 }
 
 // closeLayers closes every layer of w, with w.
@@ -281,7 +320,7 @@ func (l *layer) layout(gtx layout.Context, size image.Point, insets app.Insets) 
 		}
 		// What asks the user something is not answered by a stray touch.
 		if e.Kind == gesture.KindClick && !l.spec.Options.TopMost {
-			l.closing.Store(true)
+			l.leaveSight()
 		}
 	}
 
@@ -316,6 +355,7 @@ func (l *layer) layout(gtx layout.Context, size image.Point, insets app.Insets) 
 	if header > 0 {
 		l.layoutHeader(gtx, image.Pt(place.Dx(), header))
 	}
+	l.at = image.Rectangle{Min: place.Min.Add(image.Pt(0, header)), Max: place.Max}.Add(image.Pt(gtx.Dp(insets.Left), gtx.Dp(insets.Top)))
 	body := gtx
 	body.Constraints = layout.Exact(image.Pt(place.Dx(), place.Dy()-header))
 	below := op.Offset(image.Pt(0, header)).Push(gtx.Ops)
@@ -335,17 +375,33 @@ func (l *layer) layout(gtx layout.Context, size image.Point, insets app.Insets) 
 			break
 		}
 		if e, ok := ev.(key.Event); ok && e.State == key.Press {
-			l.closing.Store(true)
+			l.leaveSight()
 		}
 	}
-	if l.closing.Load() {
+	if l.closing.Load() || l.away.Load() {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+}
+
+// leaveSight is what Back does: it closes the layer, or puts away one that is
+// to wait.
+func (l *layer) leaveSight() {
+	if l.spec.Options.PutAway {
+		l.away.Store(true)
+		return
+	}
+	l.closing.Store(true)
 }
 
 // layoutHeader draws the title and the button that closes the layer.
 func (l *layer) layoutHeader(gtx layout.Context, size image.Point) {
 	gtx.Constraints = layout.Exact(size)
+	if own, ok := l.content.(interface {
+		LayoutTitle(gtx layout.Context, close func())
+	}); ok {
+		own.LayoutTitle(gtx, func() { l.closing.Store(true) })
+		return
+	}
 	on := wdk.GetMaterialTheme(gtx).Scheme.Surface.OnColor
 	l.w.titleMu.Lock()
 	title := l.w.title

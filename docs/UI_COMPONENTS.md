@@ -157,6 +157,11 @@ system, as Telegram Desktop's `OneColumn` does (`one_column.go`,
   window without a sidebar. The index beside the news is not shown.
 - **The bar of what plays** is over the list too.
 
+`miniAppWindow` (`webapp_window.go`) shows a Mini App there and on any Android
+device: the title, the app's buttons and what the user is asked or told, around
+a page that covers all Gio draws. `awayApp` is the bar of one put away.
+`MINIAPP_PNG_DIR` renders both.
+
 `ONE_COLUMN_PNG_DIR` renders a phone's window: the list, a chat and what opens
 in it, and the widths on both sides of the limit.
 
@@ -1024,6 +1029,9 @@ size-stability fixes remain in place.
   elsewhere: `Perform` closes and raises it, `Option(app.Size)` resizes the
   card, `Resizable` is false. An Escape its own `Layout` does not take
   closes it. `PANIC_PNG_DIR` saves it on a phone and on a tablet.
+  `Options.PutAway` has Back put it away rather than close it, until
+  `system.ActionRaise`; `Placed` tells the content its place in the window, for
+  a view of the system's over it, and `LayoutTitle` draws a title of its own.
 - **The window's own frame** (`internal/appwindow/frame.go`): on Windows blur
   is acrylic, which is drawn right only behind a window without the system's
   frame, so a window that blurs has none and `appwindow` draws one: a caption

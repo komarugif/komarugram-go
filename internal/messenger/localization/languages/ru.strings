@@ -1572,6 +1572,7 @@
 "miniapp.hint_ephemeral" = "Cookies и данные сайтов удаляются, когда окно Mini App закрывается.";
 "miniapp.hint_per_app" = "Каждое приложение находит свои данные снова, и ни одно не видит чужие.";
 "miniapp.hint_shared" = "Все Mini Apps аккаунта используют один профиль, как в Telegram Desktop.";
+"miniapp.minimize" = "Свернуть";
 "miniapp.new_tab" = "Открыть в новой вкладке";
 "miniapp.no_browser" = "Для Mini Apps нужен браузер на основе Chromium или Firefox: укажите его в настройках, в разделе «Внешние интеграции».";
 "miniapp.none_seen" = "браузер на основе Chromium не найден";
@@ -1975,6 +1976,7 @@
 "program.not_found" = "Не найден на этом компьютере.";
 "program.old_firefox" = "нужен Firefox 140 или новее";
 "program.old_version" = "версия {version} не поддерживается, нужна {want}";
+"program.old_webview" = "Обновите «Android System WebView» в магазине приложений: установленная версия слишком старая.";
 "program.rejected" = "Файл не подошёл";
 "program.reset" = "Искать автоматически";
 "program.searching" = "ищем…";

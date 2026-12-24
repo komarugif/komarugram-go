@@ -36,6 +36,9 @@ type run struct {
 	// main and back are the last state of the buttons drawn in the page.
 	main, back string
 	prepared   <-chan string
+	// shown is the app as the client's window shows it, nil where it has a
+	// window of the browser's.
+	shown *Shown
 }
 
 // loop serves the app until its window closes: it answers what the page
@@ -62,6 +65,7 @@ func (a *run) loop() {
 			if !a.app.Running() {
 				return
 			}
+			a.tellShown()
 			a.navigated()
 			a.windowAsks()
 			events := a.app.Events()
@@ -145,7 +149,7 @@ func (a *run) handle(e miniapp.Event) (done bool) {
 		// can, then to log in.
 		a.oauth(e.Frame, e.Origin, str("url"))
 	case "web_app_request_viewport":
-		a.send("viewport_changed", `{"height":720,"is_state_stable":true,"is_expanded":true}`)
+		a.send("viewport_changed", viewport(a.pageHeight()))
 	case "web_app_request_theme":
 		a.send("theme_changed", `{"theme_params":`+a.theme+`}`)
 	case "web_app_open_link":
@@ -201,7 +205,8 @@ func jsonString(s string) string {
 	return string(b)
 }
 
-// setMain draws the app's main button at the bottom of the page.
+// setMain draws the app's main button at the bottom of the page, or has the
+// client's window do it.
 func (a *run) setMain(data map[string]any) {
 	visible, _ := data["is_visible"].(bool)
 	state := map[string]any{"is_visible": visible}
@@ -215,6 +220,18 @@ func (a *run) setMain(data map[string]any) {
 			state[key] = b
 		}
 	}
+	if s := a.shown; s != nil {
+		str := func(key string) string { v, _ := state[key].(string); return v }
+		progress, _ := state["is_progress_visible"].(bool)
+		// Active unless told otherwise, as in the page.
+		inactive := state["is_active"] == false
+		s.mu.Lock()
+		s.main = MainButton{Visible: visible, Active: !inactive, Progress: progress,
+			Text: str("text"), Color: str("color"), TextColor: str("text_color")}
+		s.mu.Unlock()
+		s.redraw()
+		return
+	}
 	js, _ := json.Marshal(state)
 	if string(js) == a.main {
 		return
@@ -223,8 +240,16 @@ func (a *run) setMain(data map[string]any) {
 	a.eval(mainButtonScript + "(" + string(js) + ")")
 }
 
-// setBack draws the app's back button at the top of the page.
+// setBack draws the app's back button at the top of the page, or has the
+// client's window do it.
 func (a *run) setBack(visible bool) {
+	if s := a.shown; s != nil {
+		s.mu.Lock()
+		s.back = visible
+		s.mu.Unlock()
+		s.redraw()
+		return
+	}
 	state := "hidden"
 	if visible {
 		state = "shown"

@@ -1504,6 +1504,7 @@
 "miniapp.hint_ephemeral" = "Cookies and site data are deleted when the Mini App window closes.";
 "miniapp.hint_per_app" = "Every Mini App finds its own data again, and no app can read another's.";
 "miniapp.hint_shared" = "All Mini Apps of the account share one profile, as Telegram Desktop does.";
+"miniapp.minimize" = "Minimize";
 "miniapp.new_tab" = "Open in a new tab";
 "miniapp.no_browser" = "Mini Apps need a Chromium-based browser or Firefox: choose one in the settings, under External integrations.";
 "miniapp.none_seen" = "no Chromium-based browser or Firefox found";
@@ -1887,6 +1888,7 @@
 "program.not_found" = "Not found on this computer.";
 "program.old_firefox" = "Firefox 140 or later is needed";
 "program.old_version" = "version {version} is not supported, {want} is needed";
+"program.old_webview" = "Update Android System WebView in the app store: the installed version is too old.";
 "program.rejected" = "The file was not accepted";
 "program.reset" = "Find automatically";
 "program.searching" = "looking…";

@@ -46,6 +46,12 @@ import (
 // to leave or rebuild a failed view after its Update or Layout panics.
 // Recovery runs after the frame's operations have been discarded; returning
 // true schedules an immediate frame. See recoverContent.
+//
+// What is shown over another window (Host.Overlay) may implement
+// Placed(image.Rectangle), told after each frame of the place the content has
+// in the window, in pixels, empty while it is out of sight, for what lies over
+// the drawing; and LayoutTitle(gtx, close), which draws the bar over the
+// content in place of the title and the button that closes it.
 type Content interface {
 	// Theme returns the Material theme of the frame. It may create the theme
 	// on its first call, which needs a frame context.
@@ -62,6 +68,10 @@ type Options struct {
 	// QuitOnEscape closes the window when Escape is released.
 	QuitOnEscape bool
 	TopMost      bool
+	// PutAway has Back, and a touch beside the content, put a content over
+	// another window away rather than close it: it waits, out of sight,
+	// until it is raised.
+	PutAway bool
 	// DemoPanic raises one recoverable panic before the first UI update.
 	DemoPanic bool
 	// panicDialog marks the standalone crash window so its own failures do
@@ -837,6 +847,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			if over != nil {
 				overlay = w.layoutLayer(app.NewContext(&w.over.ops, e), over, e.Size, e.Insets)
 			}
+			w.tellPlaces(over)
 			tellFocus(over != nil)
 			gtx := app.NewContext(&ops, e)
 			if over != nil {
