@@ -309,6 +309,16 @@ func RequestPermission(ctx context.Context, permission string) (Answer, error) {
 	return Refused, nil
 }
 
+// Permit reports whether the client has permission, asking the user for one it
+// does not have.
+func Permit(ctx context.Context, permission string) (bool, error) {
+	if granted, err := call("granted", permission, "", 0); err != nil || granted != "" {
+		return granted != "", err
+	}
+	answer, err := RequestPermission(ctx, permission)
+	return answer == Allowed, err
+}
+
 // Folder is the directory "Download" or "Pictures" that the user sees and the
 // client writes to: the one all apps share from Android 11 on, the client's
 // own before it. It is "" where there is none.
