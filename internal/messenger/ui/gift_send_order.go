@@ -33,11 +33,15 @@ type giftOrderDialog struct {
 	// row keeps the preview's card.
 	row              messageRow
 	close, pay, open surface
+	// buy opens the page that sells Stars.
+	buy surface
 	// paying: the payment going on (giftSend.paid) is this dialog's.
 	paying bool
 	// over: the gift cannot be sent any more, as Telegram told; unknown: it
 	// may have been sent.
 	over, unknown bool
+	// short: Telegram told that the Stars are too few.
+	short bool
 	// note is why the gift was not sent, over the button: a toast would lie
 	// on the button in a low window, and on the new price there.
 	note string
@@ -78,6 +82,19 @@ func (g *giftSend) ordered() model.GiftOrder {
 	return o
 }
 
+// orderPrice is what the gift costs as the dialog has it, 0 with no dialog.
+func (g *giftSend) orderPrice() int64 {
+	if !g.order.modal.Shown() {
+		return 0
+	}
+	return g.ordered().Price
+}
+
+// tooFew tells whether the balance is known not to be enough for the gift.
+func (g *giftSend) tooFew() bool {
+	return g.order.short || g.offer.BalanceKnown && g.offer.Balance < g.orderPrice()
+}
+
 // send pays for the gift, off the frame, unless a payment goes on already.
 // The payment has a time of its own: it does not end with the dialog.
 func (g *giftSend) send(l localization.Catalog) {
@@ -89,7 +106,7 @@ func (g *giftSend) send(l localization.Catalog) {
 		d.note = l.T("gift_send.busy")
 		return
 	}
-	d.note = ""
+	d.note, d.short = "", false
 	paid := make(chan giftPaid, 1)
 	g.paid, d.paying = paid, true
 	store, chat, order, invalidate := g.store, g.chat, g.ordered(), g.invalidate
@@ -141,6 +158,8 @@ func (g *giftSend) settle(r giftPaid, l localization.Catalog) {
 		reload = true
 	case model.GiftSoldOut, model.GiftLimitReached, model.GiftRefused:
 		d.over, reload = true, true
+	case model.GiftNoStars:
+		d.short, reload = true, true
 	case model.GiftClientRefused, model.GiftUnconfirmed:
 		d.over = true
 	case model.GiftUnknown:
@@ -221,6 +240,16 @@ func (g *giftSend) updateOrder(gtx layout.Context, l localization.Catalog) {
 		d.modal.Close()
 		g.modal.Close()
 		g.openChat(g.chat)
+	}
+	if d.buy.Clicked(gtx) && g.tooFew() {
+		g.buyStars()
+	}
+	g.page.errorMu.Lock()
+	problem := g.page.mediaError
+	g.page.mediaError = nil
+	g.page.errorMu.Unlock()
+	if problem != nil {
+		d.modal.Toast(mediaErrorText(problem))
 	}
 	if d.pay.Clicked(gtx) {
 		g.send(l)
@@ -411,6 +440,16 @@ func (g *giftSend) layoutPay(gtx layout.Context, l localization.Catalog) layout.
 			}
 			return layout.Inset{Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return giftBalance(gtx, g.offer.Balance, l)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if d.unknown || !g.tooFew() {
+				return layout.Dimensions{}
+			}
+			gtx.Constraints.Min.X = gtx.Constraints.Max.X
+			return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Point{}
+				return textButton(gtx, &d.buy, l.T("gift_send.buy_stars"))
 			})
 		}),
 	)

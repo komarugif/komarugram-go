@@ -1109,6 +1109,7 @@
 "gift_send.balance" = "Your balance: {stars}";
 "gift_send.busy" = "Another gift is being sent. Wait for it.";
 "gift_send.button" = "Send a Gift for {cost}";
+"gift_send.buy_stars" = "Buy Stars on Fragment";
 "gift_send.client_refused" = "Telegram does not let this app send gifts. Nothing was paid: send the gift from an official app.";
 "gift_send.empty" = "There are no gifts to send now.";
 "gift_send.expired" = "The payment took too long and was not made. Press the button again.";

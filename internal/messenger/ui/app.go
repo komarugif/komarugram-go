@@ -1033,6 +1033,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		if sender, ok := store.(model.GiftSender); ok {
 			a.gifts = newGiftSend(source, sender, store.Me, &a.images, w.Invalidate)
 			a.gifts.openChat = a.openGifted
+			a.gifts.page.openSite, a.gifts.page.trustSite, a.gifts.page.siteBrowser = a.openTrustedSite, a.trustSite, a.siteBrowser
 			// In the chat that opens, over its message field.
 			a.gifts.toast = a.chats.toast.Show
 			a.history.sendGift = func() {
@@ -2755,6 +2756,9 @@ func (a *App) SetFocused(focused bool) {
 	}
 	a.focused = focused
 	a.shownFocus.Store(focused)
+	if focused {
+		a.gifts.returned()
+	}
 	a.tellGhost()
 	// A frame drawn now pauses the animations, or plays them again.
 	a.window.Invalidate()

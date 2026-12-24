@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/widget/checkbox"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/f32"
@@ -85,6 +86,11 @@ type giftSend struct {
 	// it is read whether a dialog is shown or not.
 	paid chan giftPaid
 
+	// buying: the page that sells Stars was opened, and the balance is asked
+	// for again once the window has the focus back; bought, that request,
+	// after which a refusal for too few Stars may no longer hold.
+	buying, bought bool
+
 	// layingOut tells RecoverFrame that a panic was in these dialogs.
 	layingOut bool
 }
@@ -103,7 +109,8 @@ type giftChecked struct {
 }
 
 func newGiftSend(source model.ConversationStore, store model.GiftSender, me func() model.Profile, images *imageOps, invalidate func()) *giftSend {
-	page := &chatPage{source: source, media: chatmedia.New(source, invalidate), images: images, invalidate: invalidate, rows: map[model.MessageID]*messageRow{}}
+	page := &chatPage{source: source, media: chatmedia.New(source, invalidate), images: images, invalidate: invalidate, rows: map[model.MessageID]*messageRow{},
+		linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil)}
 	return &giftSend{store: store, me: me, invalidate: invalidate, page: page}
 }
 
@@ -149,10 +156,32 @@ func (g *giftSend) dismiss() {
 		g.stop()
 		g.stop = nil
 	}
-	g.offers, g.checks = nil, nil
+	g.offers, g.checks, g.buying, g.bought = nil, nil, false, false
 	g.modal.Hide()
 	g.order = giftOrderDialog{}
+	g.page.link = ""
 	g.page.media.Release()
+}
+
+// starsShop is where Telegram sells Stars: Fragment, a site the client
+// trusts, whose page logs in with the account in the browser of the Mini Apps
+// (App.openTrustedSite); a site not trusted is asked about first.
+const starsShop = "https://fragment.com/stars/buy"
+
+// buyStars opens the page that sells Stars.
+func (g *giftSend) buyStars() {
+	g.buying = true
+	g.page.askLink(starsShop)
+}
+
+// returned asks for the balance again when the window has the focus back
+// from the page that sells Stars.
+func (g *giftSend) returned() {
+	if g == nil || !g.buying || !g.shown() || g.order.paying {
+		return
+	}
+	g.buying, g.bought = false, true
+	g.load()
 }
 
 // recoverFrame closes the dialogs whose layout panicked.
@@ -196,6 +225,11 @@ func (g *giftSend) drain(l localization.Catalog) {
 			break
 		}
 		g.offer, g.err, g.loaded = r.offer, r.err, r.err == nil
+		if d := &g.order; g.bought && d.short && r.offer.BalanceKnown && r.offer.Balance >= g.orderPrice() {
+			// The Stars missing are there now.
+			d.short, d.note = false, ""
+		}
+		g.bought = false
 		if g.loaded && len(giftCollectibles(g.offer.Options)) == 0 {
 			g.tab = 0
 		}
@@ -299,7 +333,15 @@ func (g *giftSend) layout(gtx layout.Context, l localization.Catalog, animate bo
 		}, 0)
 	})
 	if g.order.modal.Shown() {
-		g.layoutOrder(gtx, l, animate)
+		over := gtx
+		if g.page.link != "" {
+			g.page.linkModal.Update(gtx, false)
+			over = gtx.Disabled()
+		}
+		g.layoutOrder(over, l, animate)
+	}
+	if g.page.link != "" {
+		g.page.linkDialog(gtx, l)
 	}
 	if wasShown && !shown && !g.order.modal.Shown() {
 		g.dismiss()

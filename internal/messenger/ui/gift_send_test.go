@@ -379,3 +379,56 @@ func TestGiftFooterFits(t *testing.T) {
 		}
 	}
 }
+
+// With too few Stars the dialog leads to where they are sold, and asks for
+// the balance again once the window is back from there.
+func TestGiftBuyStars(t *testing.T) {
+	h, gate := giftWindow(t, phoneSize, 5)
+	l := localization.For("ru")
+	var opened []string
+	h.a.gifts.page.openSite = func(link string) bool { opened = append(opened, link); return true }
+	h.chooseGift("Мишка")
+	if h.shows(l.T("gift_send.buy_stars")) {
+		t.Fatal("Stars are offered with enough of them")
+	}
+	h.escape()
+	h.a.gifts.choose(model.GiftOption{Gift: model.Gift{ID: "107", Stars: 2500}})
+	h.frames(2)
+	h.press(l.T("gift_send.buy_stars"))
+	h.frames(1)
+	if len(opened) != 1 || opened[0] != starsShop {
+		t.Fatalf("opened %v", opened)
+	}
+	// A refusal holds until then.
+	h.press(giftButtonText(2500))
+	h.settleGift()
+	waitFor(t, "the gifts after the refusal", h.frame, func() bool { return h.a.gifts.offers == nil })
+	if h.a.gifts.order.note == "" || !h.a.gifts.order.short {
+		t.Fatal("the refusal is not told")
+	}
+	h.a.gifts.order.option.Gift.Stars = 900
+	h.a.gifts.offer.Balance = 0
+	h.a.SetFocused(false)
+	h.a.SetFocused(true)
+	waitFor(t, "the balance", h.frame, func() bool { return h.a.gifts.offer.Balance == 1000 })
+	if h.a.gifts.order.note != "" || h.a.gifts.order.short {
+		t.Fatalf("with enough Stars told %q", h.a.gifts.order.note)
+	}
+	h.a.gifts.order.option.Gift.Stars = 2500
+	h.frames(2)
+	if n := gate.payments.Load(); n != 1 {
+		t.Fatalf("%d payments", n)
+	}
+	// Of a site the user no longer trusts, the link is asked about first, and
+	// Back closes that dialog alone.
+	h.a.gifts.page.openSite = func(string) bool { return false }
+	h.press(l.T("gift_send.buy_stars"))
+	h.frames(2)
+	if h.a.gifts.page.link != starsShop {
+		t.Fatalf("asked about %q", h.a.gifts.page.link)
+	}
+	h.escape()
+	if h.a.gifts.page.link != "" || !h.a.gifts.order.modal.Shown() {
+		t.Fatalf("after Back the link is %q, the gift open %v", h.a.gifts.page.link, h.a.gifts.order.modal.Shown())
+	}
+}
