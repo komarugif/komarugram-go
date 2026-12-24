@@ -128,7 +128,7 @@ func (p *chatPage) giftCard(gtx layout.Context, r *messageRow, m model.Message, 
 	}
 	card := r.gift
 	if card.view.Clicked(gtx) && p.gift == nil {
-		p.gift = newGiftDialog(giftShown(m))
+		p.openGift(m)
 	}
 	sc := scheme(gtx)
 	unique := g.Unique && g.HasBackdrop

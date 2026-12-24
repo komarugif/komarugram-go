@@ -158,6 +158,25 @@ func renderGiftsAndPlaces(t *testing.T, dir, theme string, dark bool) {
 		t.Fatal("the gift's button opened no dialog")
 	}
 	save("gift-dialog")
+	// Who sent it, whose info a click opens over the gift.
+	pos = hover("Демонстрация")
+	settle(400 * time.Millisecond)
+	save("gift-dialog-hover")
+	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos})
+	frame()
+	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos})
+	settle(time.Second)
+	save("gift-sender")
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	settle(600 * time.Millisecond)
+	// One the account sent, with who got it.
+	for _, m := range store.History(2).Messages {
+		if m.Gift != nil && m.Outgoing {
+			a.history.openGift(m)
+		}
+	}
+	settle(time.Second)
+	save("gift-dialog-sent")
 	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
 	settle(600 * time.Millisecond)
 

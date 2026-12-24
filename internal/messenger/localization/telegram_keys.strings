@@ -398,6 +398,7 @@
 "gift.terms" = "lng_credits_box_out_about";
 "gift.terms_link" = "lng_credits_summary_options_about_link";
 "gift.title" = "lng_gift_link_label_gift";
+"gift.to" = "lng_credits_box_history_entry_peer";
 "gift.unpin" = "lng_context_unpin_from_top";
 "gift.value" = "lng_gift_link_label_value";
 "gift.view" = "lng_sticker_premium_view";

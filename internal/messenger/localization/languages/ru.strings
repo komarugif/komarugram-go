@@ -1154,6 +1154,7 @@
 "gift.terms" = "Ознакомьтесь с {link} Telegram Stars.";
 "gift.terms_link" = "условиями использования";
 "gift.title" = "Подарок";
+"gift.to" = "Получатель";
 "gift.unpin" = "Открепить";
 "gift.value" = "Стоимость";
 "gift.view" = "Посмотреть";

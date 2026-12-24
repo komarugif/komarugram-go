@@ -1097,6 +1097,7 @@
 "gift.terms" = "Please review the Telegram Stars {link}.";
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";
+"gift.to" = "Recipient";
 "gift.unpin" = "Unpin";
 "gift.value" = "Value";
 "gift.view" = "View";

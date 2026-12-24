@@ -235,6 +235,11 @@ type chatPage struct {
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
 	gift *giftDialog
+	// openGiftPeer opens the info of a peer the gift's dialog names; nil
+	// where there is none to open. me is the account, who sent the gifts
+	// outgoing.
+	openGiftPeer func(*giftDialog, giftPeer)
+	me           func() model.Profile
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
 	sendGift func()

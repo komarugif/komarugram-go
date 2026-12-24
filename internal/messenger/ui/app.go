@@ -215,6 +215,11 @@ type App struct {
 	// gifts sends gifts, in dialogs over the window; nil where the store
 	// cannot.
 	gifts *giftSend
+	// giftPeers brings the chat of a peer of a gift's table, one at a time.
+	giftPeers struct {
+		results chan giftPeerResult
+		busy    bool
+	}
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -1080,6 +1085,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			return a.clickedBadges(b, name, senderBadgeSize, false, badgeClicks{openStatus: p.openStatusSet})
 		}
 	}
+	p.openGiftPeer, p.me = a.openGiftPeer, store.Me
 	p.menus = a.menuPrefs
 	p.shortcuts = a.shortcutPrefs
 	p.composer.shortcuts = a.shortcutPrefs
@@ -1564,6 +1570,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.takeSender(r)
 	default:
 	}
+	a.takeGiftPeer()
 	select {
 	case r := <-a.downloadMessages:
 		a.takeDownloadMessage(r)
@@ -2975,6 +2982,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.openForwarded(chat)
 	}
 	p.renderer.avatar = a.layoutAvatar
+	p.renderer.openGiftPeer = a.openGiftPeer
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
 	p.renderer.files = a.attachments

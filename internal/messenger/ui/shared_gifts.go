@@ -60,6 +60,12 @@ type giftDialog struct {
 	// menu (giftMenu).
 	manage           *giftManage
 	toggleShow, more surface
+	// to is who got a gift the account sent, or the channel it is in, of
+	// the history; peers, the clicks on the peers of the table, whose rows
+	// drawn last are fields.
+	to     giftPeer
+	peers  map[int64]*surface
+	fields []infoRow
 }
 
 // newGiftDialog opens the dialog of the gift of m.
@@ -439,6 +445,7 @@ func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 		page.media.Retry(d.message)
 	}
 	d.updateManage(gtx, page)
+	d.updatePeers(gtx, page, d.fields)
 	d.modal.Update(gtx, page.link != "")
 	if d.modal.closing {
 		d.modal.advanceVisibility(gtx)
@@ -587,7 +594,9 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 				})
 			}))
 		}
-		fields := giftFields(m, d.manage != nil, l)
+		fields := giftFields(m, d.manage != nil, d.to, l)
+		d.linkPeers(p, fields)
+		d.fields = fields
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return infoTable(gtx, fields)
 		}))
@@ -624,30 +633,34 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 // giftFields are the rows of the table of the gift of m, as Telegram
 // Desktop's AddCreditsHistoryEntryTable: a unique gift's owner (a peer,
 // else the name or the address Telegram gives) and the account that hosts
-// it, or who sent one that is not (a hidden name to its owner, own); the date, the value in Stars of one that
-// is not unique, and a unique one's attributes with their rarity.
-func giftFields(m model.Message, own bool, l localization.Catalog) []infoRow {
+// it, or who sent one that is not (a hidden name to its owner, own) and who
+// got it (to, when known); the date, the value in Stars of one that is not
+// unique, and a unique one's attributes with their rarity.
+func giftFields(m model.Message, own bool, to giftPeer, l localization.Catalog) []infoRow {
 	g := m.Gift
 	var fields []infoRow
 	if g.Unique {
 		switch {
 		case g.OwnerID != 0 && g.OwnerPeer != "":
-			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerPeer, accent: true})
+			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerPeer, accent: true, peer: giftPeer{g.OwnerID, g.OwnerPeer}})
 		case g.OwnerName != "":
 			fields = append(fields, infoRow{label: l.T("gift.owner"), value: g.OwnerName})
 		case g.OwnerAddress != "":
 			fields = append(fields, infoRow{label: l.T("gift.owner"), value: shortTonAddress(g.OwnerAddress), accent: true})
 		}
 		if g.HostID != 0 && g.HostName != "" {
-			fields = append(fields, infoRow{label: l.T("gift.telegram"), value: g.HostName, accent: true})
+			fields = append(fields, infoRow{label: l.T("gift.telegram"), value: g.HostName, accent: true, peer: giftPeer{g.HostID, g.HostName}})
 		}
 	} else {
 		// The sender of a hidden name, told to its owner only.
-		from := g.SenderName
-		if from == "" || g.SenderHidden && !own {
-			from = l.T("gift.hidden_sender")
+		row := infoRow{label: l.T("gift.from"), value: g.SenderName, peer: giftPeer{g.SenderID, g.SenderName}}
+		if g.SenderName == "" || g.SenderHidden && !own {
+			row.value, row.peer = l.T("gift.hidden_sender"), giftPeer{}
 		}
-		fields = append(fields, infoRow{label: l.T("gift.from"), value: from})
+		fields = append(fields, row)
+		if to.id != 0 {
+			fields = append(fields, infoRow{label: l.T("gift.to"), value: to.name, peer: to})
+		}
 	}
 	fields = append(fields, infoRow{label: l.T("gift.date"), value: m.Date.Local().Format("02.01.2006 15:04")})
 	if !g.Unique {
