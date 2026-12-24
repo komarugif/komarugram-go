@@ -191,6 +191,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 	}
 	s.rememberPeers(full.Users, full.Chats)
 	if c, ok := full.FullChat.(*tg.ChannelFull); ok {
+		s.rememberGiftChannel(chat, c)
 		s.history.mu.Lock()
 		p := s.history.peers[chat]
 		p.Metadata.rememberCount(c.GetParticipantsCount())

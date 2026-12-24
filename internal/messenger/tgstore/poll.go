@@ -200,9 +200,9 @@ func (s *Store) channelDifference(ctx context.Context, api *tg.Client, chat int6
 		return d.Pts, timeout(d.GetTimeout()), nil
 	case *tg.UpdatesChannelDifferenceTooLong:
 		// Too much happened to replay: take the history again from the
-		// server, as after a gap.
+		// server, as after a gap, with the threads open of it.
 		s.rememberPeers(d.Users, d.Chats)
-		s.Reload(chat)
+		s.resync(chat)
 		next := pts
 		if dialog, ok := d.Dialog.(*tg.Dialog); ok {
 			if p, ok := dialog.GetPts(); ok {

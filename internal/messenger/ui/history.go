@@ -234,7 +234,15 @@ type chatPage struct {
 	polls     map[model.MessageID]*pollState
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
-	gift     *giftDialog
+	gift *giftDialog
+	// openGiftPeer opens the info of a peer the gift's dialog names; nil
+	// where there is none to open. me is the account, who sent the gifts
+	// outgoing.
+	openGiftPeer func(*giftDialog, giftPeer)
+	me           func() model.Profile
+	// sendGift opens the dialog that sends a gift to the open chat; nil
+	// where the client cannot.
+	sendGift func()
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
@@ -973,6 +981,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		history = p.source.History(c.ID)
 	}
 	p.threadRoot = history.ThreadRoot
+	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
+		// The thread is read anew, as after updates missed: it opens at its
+		// end, not where the messages let go of were scrolled to.
+		p.restored = false
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+	}
 	known := p.newest
 	if fresh {
 		p.newest = 0

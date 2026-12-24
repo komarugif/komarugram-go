@@ -131,7 +131,9 @@ type commentsView struct {
 	// titles.
 	topic bool
 	name  string
-	back  *button.Button
+	// topicID is the topic's, for how far others read it.
+	topicID int
+	back    *button.Button
 }
 
 // openComments shows the comments to the channel post m.
@@ -158,7 +160,7 @@ func (a *App) openTopic(forum model.Chat, topic model.Topic) {
 		return
 	}
 	a.closeComments()
-	a.thread = &commentsView{chat: store.OpenTopic(forum.ID, topic), from: a.selected, title: forum.Title, topic: true, name: topic.Title, back: button.Text()}
+	a.thread = &commentsView{chat: store.OpenTopic(forum.ID, topic), from: a.selected, title: forum.Title, topic: true, name: topic.Title, topicID: topic.ID, back: button.Text()}
 }
 
 // openTopicAt shows the topic of the forum, which is open, at message at,
@@ -170,7 +172,7 @@ func (a *App) openTopicAt(forum model.Chat, topic model.Topic, at model.MessageI
 		return
 	}
 	a.closeComments()
-	a.thread = &commentsView{chat: store.OpenTopicAt(forum.ID, topic, at), from: a.selected, title: forum.Title, topic: true, name: topic.Title, back: button.Text()}
+	a.thread = &commentsView{chat: store.OpenTopicAt(forum.ID, topic, at), from: a.selected, title: forum.Title, topic: true, name: topic.Title, topicID: topic.ID, back: button.Text()}
 	a.comments.highlight, a.comments.highlightUntil = at, time.Now().Add(highlightTime)
 }
 
@@ -235,8 +237,16 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 	if t.topic {
 		head.title, head.subtitle = t.name, topicCount(history, l)
 	}
+	chat := t.chat
+	if forum, ok := a.store.(model.ForumSource); ok && t.topic {
+		for _, topic := range forum.Topics(t.from).Topics {
+			if topic.ID == t.topicID {
+				chat.ReadOutbox = topic.ReadOutbox
+			}
+		}
+	}
 	return layoutChatPageHead(gtx, t.chat, l, a.layoutAvatar, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
-		dims := h.Layout(gtx, t.chat, l, a.window.Motion.AnimationsEnabled())
+		dims := h.Layout(gtx, chat, l, a.window.Motion.AnimationsEnabled())
 		if emptyTopic {
 			layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}

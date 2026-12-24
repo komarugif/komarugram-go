@@ -279,6 +279,11 @@ func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
 			ref.SavedGIF = true
 		}
 	}
+	if m.Key.MessageID == 0 {
+		if ok, e := s.renewCatalogGift(ctx, api, m.Media.ID); ok {
+			return e
+		}
+	}
 	if ref.WallpaperID != 0 {
 		wall, e := api.AccountGetWallPaper(ctx, &tg.InputWallPaper{ID: ref.WallpaperID, AccessHash: ref.WallpaperHash})
 		if e != nil {

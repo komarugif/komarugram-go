@@ -24,6 +24,9 @@ type Topic struct {
 	// Unread counts the messages not read, Mentions those that name the
 	// account.
 	Unread, Mentions int
+	// ReadOutbox is the newest of the account's messages in the topic that
+	// others read: a topic counts them apart from its forum.
+	ReadOutbox MessageID
 	// Last is the topic's last message, as the list shows it.
 	Last     Preview
 	LastTime time.Time

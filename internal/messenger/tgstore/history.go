@@ -1065,14 +1065,25 @@ func (s *Store) page(chat int64, dir int) {
 // updates were missed, or the dialogs were read again. A history on screen
 // is read again where it is; one opened before and hidden now is dropped,
 // to be read when it is opened again (UI asks for it on each frame), since
-// reading every chat opened in the session at once floods Telegram.
+// reading every chat opened in the session at once floods Telegram. The
+// threads of a chat, shown or not, only learn that messages may follow
+// theirs: see missedInThread.
 func (s *Store) resync(chat int64) {
 	c := s.history
 	c.mu.Lock()
-	var ids []int64
+	var ids, empty []int64
 	dropped := false
 	for id, h := range c.histories {
-		if isThread(id) || chat != 0 && id != chat {
+		if isThread(id) {
+			if group, _ := c.threadChat(id); chat == 0 || group == chat {
+				if c.missedInThread(id, h) {
+					empty = append(empty, id)
+				}
+				dropped = true
+			}
+			continue
+		}
+		if chat != 0 && id != chat {
 			continue
 		}
 		if c.watch.shown(id) {
@@ -1093,6 +1104,9 @@ func (s *Store) resync(chat int64) {
 	c.mu.Unlock()
 	for _, id := range ids {
 		s.Reload(id)
+	}
+	for _, id := range empty {
+		s.revealThread(id, false)
 	}
 	if dropped {
 		s.changed()
@@ -2026,6 +2040,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:
 			s.setReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.MaxID)
+		case *tg.UpdateReadChannelDiscussionOutbox:
+			s.setTopicReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.TopMsgID, u.ReadMaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
 		case *tg.UpdatePrivacy:
@@ -2512,9 +2528,9 @@ func setPreview(chat *model.Chat, m model.Message) {
 func messagePreview(m model.Message, group bool) model.Preview {
 	if m.Kind == model.MessageService {
 		if m.Service == nil {
-			return model.Preview{Media: "preview.service", ID: m.Key.MessageID}
+			return model.Preview{Media: "preview.service", ID: m.Key.MessageID, Sent: m.Outgoing}
 		}
-		return model.Preview{Service: &m, ID: m.Key.MessageID}
+		return model.Preview{Service: &m, ID: m.Key.MessageID, Sent: m.Outgoing}
 	}
 	p := model.Preview{Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
 	if m.Kind == model.MessageSticker && m.Media != nil {

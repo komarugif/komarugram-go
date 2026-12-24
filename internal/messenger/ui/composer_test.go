@@ -351,6 +351,7 @@ func composerRender(t *testing.T) {
 		h.p.chatMenu.open = inNews
 	case "channel-readonly", "channel-readonly-hover":
 		restrictComposer(h, model.SendPermissions{Unavailable: true, Broadcast: true, DiscussionID: 9, DirectMessagesID: 40})
+		h.p.source, h.p.sendGift = giftTakingStore{h.p.source.(*mockstore.Store)}, func() {}
 		h.p.composer.pickerOpen = false
 	case "restricted-text":
 		restrictComposer(h, model.SendPermissions{Personal: model.SendText, Until: 1800000000})

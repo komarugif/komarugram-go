@@ -53,7 +53,7 @@ func readEntries(kept map[int64]keptEntry) map[int64]entry {
 // the one kept (k, ke), as far as the list shows.
 func sameChat(c model.Chat, e entry, k model.Chat, ke entry) bool {
 	return c.Archived == k.Archived && c.UnreadMentions == k.UnreadMentions && c.Unread == k.Unread && c.ReadInbox == k.ReadInbox && c.ReadOutbox == k.ReadOutbox &&
-		c.Pinned == k.Pinned && c.Muted == k.Muted && c.Last.ID == k.Last.ID && e == ke &&
+		c.Pinned == k.Pinned && c.Muted == k.Muted && c.Last.ID == k.Last.ID && c.Last.Sent == k.Last.Sent && e == ke &&
 		c.Community == k.Community && c.Collapsed == k.Collapsed
 }
 

@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/motion"
 	"komarugram/pkg/miniapp"
@@ -158,6 +159,37 @@ func renderGiftsAndPlaces(t *testing.T, dir, theme string, dark bool) {
 		t.Fatal("the gift's button opened no dialog")
 	}
 	save("gift-dialog")
+	// Who sent it, whose info a click opens over the gift.
+	pos = hover("Демонстрация")
+	settle(400 * time.Millisecond)
+	save("gift-dialog-hover")
+	router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: pos})
+	frame()
+	router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos})
+	settle(time.Second)
+	save("gift-sender")
+	// The way back to the gift: under the pointer, and in the header of
+	// the info scrolled.
+	a.info.Open(model.Chat{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"})
+	a.info.steps = []infoStep{{chat: model.Chat{ID: 2}, gift: &giftDialog{}}}
+	settle(time.Second)
+	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(semanticsOf(&router).control(t, semantic.Button, l.T("settings.back")).Desc.Bounds)})
+	settle(400 * time.Millisecond)
+	save("gift-sender-back")
+	a.info.list.Position.Offset = 400
+	settle(600 * time.Millisecond)
+	save("gift-sender-scrolled")
+	a.info.steps = nil
+	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
+	settle(600 * time.Millisecond)
+	// One the account sent, with who got it.
+	for _, m := range store.History(2).Messages {
+		if m.Gift != nil && m.Outgoing {
+			a.history.openGift(m)
+		}
+	}
+	settle(time.Second)
+	save("gift-dialog-sent")
 	router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
 	settle(600 * time.Millisecond)
 

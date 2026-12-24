@@ -98,16 +98,21 @@ type previewLine struct {
 	act activityLine
 }
 
+// shownDraft is the draft of c that takes its last message's place, as
+// Telegram Desktop's list shows it: none while there are messages unread, and
+// none of a forum, whose are its topics'.
+func shownDraft(c model.Chat) *model.Draft {
+	if c.Unread > 0 || c.Forum {
+		return nil
+	}
+	return c.Draft
+}
+
 // update makes the line again when c's last message, or what it is worded
 // with, changed since it was made.
 func (p *previewLine) update(c model.Chat, title string, catalog localization.Catalog, emojiPx int) {
 	channel := c.Kind == model.KindChannel
-	// A draft takes the message's place, as Telegram Desktop's list shows
-	// it, unless there are messages unread; a forum's are its topics'.
-	draft := c.Draft
-	if c.Unread > 0 || c.Forum {
-		draft = nil
-	}
+	draft := shownDraft(c)
 	if p.ok && p.made.Equal(c.Last) && p.draft.Equal(draft) && p.catalog == catalog && p.chat == title && p.channel == channel && p.emojiPx == emojiPx {
 		return
 	}

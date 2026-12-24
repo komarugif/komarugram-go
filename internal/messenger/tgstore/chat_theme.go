@@ -322,6 +322,7 @@ func (s *Store) fetchAppearance(ctx context.Context, chat int64) (model.ChatAppe
 		if e != nil {
 			return result, e
 		}
+		s.rememberGiftTaker(chat, &full.FullUser)
 		selected = full.FullUser.Theme
 		wallpaper = full.FullUser.Wallpaper
 	case "channel":

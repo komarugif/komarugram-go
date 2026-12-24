@@ -52,7 +52,7 @@ var phoneRenders = regexp.MustCompile(`^(composer-(` +
 	`folders|folder-edit|folder-peers|folder-icons|folder-links|folder-link-edit|folder-link-card|folder-save|folder-tag-colors|` +
 	`visibility|notify|power|premium|privacy|graphics|integrations)` +
 	`|wallet(-(receive|send|collectibles|explorers|keys|phrase))?` +
-	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|` +
+	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|gift-send|` +
 	`snapshot|profiles|shared|own-gifts|notify-permission|toasts)$`)
 
 // renders are all the runs: every screen, then those of phoneRenders at a
@@ -178,6 +178,7 @@ func screens() []render {
 		render{"inline", "TestRenderInline", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
+		render{"gift-send", "TestRenderGiftSending", []string{"GIFT_SEND_PNG_DIR={out}/gift-send"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
