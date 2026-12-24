@@ -939,3 +939,22 @@ func (walletPhases) WalletTransactions() []model.WalletTransaction { return nil 
 func (walletPhases) WalletCollectibles() []model.WalletCollectible { return nil }
 func (walletPhases) WalletAddresses() []model.WalletAddress        { return nil }
 func (walletPhases) WalletRefresh()                                {}
+
+// The avatar of a transfer is as large as the marks of the other rows,
+// whatever the screen's density: its size went to pixels twice, and the
+// avatars reached the names beside them.
+func TestWalletAvatarSize(t *testing.T) {
+	h := newWalletApp(t, image.Pt(800, 1125))
+	seen := 0
+	h.app.wallet.avatar = func(gtx layout.Context, _ int64, _ model.ChatKind, _ string, size unit.Dp) layout.Dimensions {
+		seen++
+		if size != walletAvatarSize {
+			t.Errorf("an avatar of %v dp, the marks are of %v", size, walletAvatarSize)
+		}
+		return layout.Dimensions{Size: image.Pt(gtx.Dp(size), gtx.Dp(size))}
+	}
+	h.frame(nil)
+	if seen == 0 {
+		t.Fatal("no transfer with an avatar was drawn")
+	}
+}

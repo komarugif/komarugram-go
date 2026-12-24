@@ -692,7 +692,7 @@ func (p *walletPage) layoutWalletRow(gtx layout.Context, l localization.Catalog,
 					return p.transferLoading.sized(gtx, l, walletAvatarSize-18)
 				})
 			}
-			return p.layoutPeerMark(gtx, c, avatarPx)
+			return p.layoutPeerMark(gtx, c)
 		})
 		// The title and the lines under it, in the room the amount and the
 		// date leave.
@@ -757,10 +757,11 @@ func walletRowLines(gtx layout.Context, c walletRowContent) []layout.FlexChild {
 // layoutPeerMark draws the round mark a row starts with: the peer's avatar,
 // the arrow of a transfer, the key of a rotation, or the gift of a
 // collectible move.
-func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent, size int) layout.Dimensions {
+func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layout.Dimensions {
 	sc := scheme(gtx)
+	size := gtx.Dp(walletAvatarSize)
 	if c.chat != nil && p.avatar != nil {
-		return p.avatar(gtx, c.chat.ID, c.chat.Kind, c.chat.Title, unit.Dp(size))
+		return p.avatar(gtx, c.chat.ID, c.chat.Kind, c.chat.Title, walletAvatarSize)
 	}
 	fillRounded(gtx, sc.SurfaceContainerHighest, image.Pt(size, size), size/2)
 	icon := size / 2
