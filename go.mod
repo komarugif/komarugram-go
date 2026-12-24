@@ -68,7 +68,7 @@ require (
 replace gio-mw => ./third_party/gio-mw
 
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
-replace gioui.org => github.com/komarugif/gio v0.0.0-20261224102415-fbf63efa6158
+replace gioui.org => github.com/komarugif/gio v0.0.0-20261224151457-75eb8fac8bb6
 
 // gotd with a key exchange fast enough for a browser's one thread; its
 // LOCAL_CHANGES.md: https://github.com/komarugif/td
