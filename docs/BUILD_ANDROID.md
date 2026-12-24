@@ -220,6 +220,32 @@ it is, its colors would be grey, and players map them. Pictures of 10 bits
 without HDR are shown in 8, where the codec takes them: Waydroid's does not
 (`omxError 0x80001019`), and such a video goes to the player.
 
+## Recording
+
+There is no FFmpeg to record with: the system does it all, with nothing added
+to the build. The client asks for the microphone and the camera when the first
+recording starts (`intent.Permit`); their permissions are in the
+`android_manifest.xml` of `pkg/voice` and `pkg/roundvideo`.
+
+- **Voice messages** (`pkg/voice/input_android.go`): OpenSL ES, which every
+  Android has, gives 48 kHz mono, and MediaCodec encodes it to Opus, written as
+  OGG by `pkg/opus`. Android has an encoder of Opus from 10 on; before it the
+  message is AAC in M4A (`voice.Extension`), which Telegram takes too.
+- **Video messages** (`pkg/roundvideo/record_android.go`): the NDK's Camera2
+  gives pictures of 480 lines or the next more there are; Go cuts the square out
+  of the middle, turns it upright and scales it to 400×400 (`picture.go`), and
+  MediaCodec encodes H.264 as it records. The sound is that of the voice
+  messages, encoded to AAC at the end, and `mp4.Mux` makes the file. The sound is
+  the clock, and goes on while the camera is changed.
+- A camera may take from 15 to 30 pictures a second, where it has such a range,
+  to see more in the dark.
+- The camera on the front records as it is seen, in a mirror, as the desktop's
+  does; the one on the back does not. Of several on a side the first is taken.
+  The NDK does not tell of cameras with a driver from before Camera2, which some
+  phones of Android 7 have.
+- Android takes the camera from an app out of sight, and gives it silence for
+  sound: the recording then ends with an error, or is silent from there.
+
 ## Players
 
 Another player is an app, not a program: there is nothing to start it with but
@@ -349,7 +375,7 @@ From reading the code, not from running it:
 
 - **Notifications** come only while the client runs (no pushes), and have no pictures, no
   answer in place and no "mark as read".
-- **The microphone, the camera and Mini Apps** start programs of a desktop.
+- **Mini Apps** start programs of a desktop.
 - **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,
   and nothing can be shared to it from them.
 - **The icon's whiskers are cut.** gogio gives the whole picture as an

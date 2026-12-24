@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !js
+//go:build !js && (!android || !cgo)
 
 package roundvideo
 

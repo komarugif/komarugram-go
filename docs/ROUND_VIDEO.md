@@ -34,6 +34,10 @@ The capture inputs are AVFoundation on macOS, DirectShow on Windows and
 V4L2 with PulseAudio or ALSA on Linux. Haiku's FFmpeg lacks a camera
 input. Its Media Kit voice helper only provides sound.
 
+Android records with its own camera and codecs, with no FFmpeg:
+[BUILD_ANDROID.md](BUILD_ANDROID.md), "Recording". The rest of this section
+is of FFmpeg.
+
 The encoder crops the center to a square and mirrors it, following
 Telegram Desktop's `ui/controls/round_video_recorder.cpp`. One process
 produces the 400 × 400 H.264/AAC recording and the 15 fps preview. The
