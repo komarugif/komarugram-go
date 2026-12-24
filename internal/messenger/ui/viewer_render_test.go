@@ -45,7 +45,8 @@ import (
 // VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
 // its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
 // KOMARUGRAM_AACDEC): see below. VIEWER_PHONE draws any of them in the window of
-// a phone, and VIEWER_SWIPE in the middle of a swipe to the next one.
+// a phone, VIEWER_SWIPE in the middle of a swipe to the next one, and
+// VIEWER_MORE with the menu of a phone's bar open, the pointer over a row.
 func TestRenderMediaViewer(t *testing.T) { rendering(t, mediaViewerRender) }
 
 func mediaViewerRender(t *testing.T) {
@@ -296,6 +297,17 @@ func mediaViewerRender(t *testing.T) {
 		frame()
 		hoverLabel(t, &router, localization.For("ru").T("viewer.tip_pause"))
 		for range 20 {
+			frame()
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	// VIEWER_MORE: the menu of a phone's bar, the pointer over its second row.
+	if os.Getenv("VIEWER_MORE") != "" {
+		v.more.open = true
+		for i := range 60 {
+			if i == 30 {
+				hoverLabel(t, &router, localization.For("ru").T("viewer.tip_copy"))
+			}
 			frame()
 			time.Sleep(15 * time.Millisecond)
 		}

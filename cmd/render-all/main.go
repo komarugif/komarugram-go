@@ -105,6 +105,8 @@ func renders() []render {
 		render{"viewer-speed", "TestRenderMediaViewer", []string{"VIEWER_SPEED=1", "VIEWER_PNG={out}/viewer-speed.png"}},
 		render{"viewer-swipe", "TestRenderMediaViewer", []string{"VIEWER_SWIPE=1", "VIEWER_PNG={out}/viewer-swipe.png"}},
 		render{"viewer-phone", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_PNG={out}/viewer-phone.png"}},
+		render{"viewer-phone-more", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_MORE=1", "VIEWER_PNG={out}/viewer-phone-more.png"}},
+		render{"viewer-phone-more-dark", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_MORE=1", "VIEWER_DARK=1", "VIEWER_PNG={out}/viewer-phone-more-dark.png"}},
 		render{"viewer-phone-swipe", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_SWIPE=1", "VIEWER_PNG={out}/viewer-phone-swipe.png"}},
 		render{"viewer-phone-gifs", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_GIFS=1", "VIEWER_PNG={out}/viewer-phone-gifs.png"}},
 		render{"viewer-phone-speed", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_SPEED=1", "VIEWER_PNG={out}/viewer-phone-speed.png"}},

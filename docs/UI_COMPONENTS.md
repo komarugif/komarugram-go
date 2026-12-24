@@ -128,8 +128,11 @@ through `touch.go`:
   player's motions between covers, on its spring (`playerSpring`); a key held
   shows each at once. A window narrower than 600 dp (`viewerSides`) has no
   buttons beside the picture, which takes all of the width, and a video's bar
-  has a row of its own where the buttons leave it under 180 dp. `VIEWER_PHONE`
-  and `VIEWER_SWIPE` render these.
+  has a row of its own where the buttons leave it under 180 dp. Of its bar's
+  buttons such a window keeps Forward (Send for an inline result), a story's
+  heart and Close; the rest are in a menu (`viewer_more.go`), when they are two
+  or more. A new button goes into `barActions`, which both the bar and the menu
+  are made of. `VIEWER_PHONE`, `VIEWER_SWIPE` and `VIEWER_MORE` render these.
 
 Nothing may be reached by hover alone. Text in messages is selected with the
 mouse only; a finger copies it from the menu. Tests send touches with `finger`

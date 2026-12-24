@@ -222,6 +222,9 @@ type mediaViewer struct {
 	alone bool
 	// share is what the viewer forwards: see viewer_share.go.
 	share viewerShare
+	// more holds the buttons a narrow window's bar does not: see
+	// viewer_more.go.
+	more viewerMore
 	// gif saves a video as a GIF: see viewer_gif.go.
 	gif viewerGIF
 	// edit edits what is shown: see viewer_edit.go.
@@ -581,6 +584,7 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 	v.closeEdit()
 	v.replaced = viewerReplaced{}
 	v.touch = viewerTouch{}
+	v.more = viewerMore{}
 	v.autoplay = 0
 	// A closed viewer keeps no decoded pixels.
 	v.full.Clear()
@@ -909,6 +913,7 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 		v.video.stop()
 		v.opening = viewerOpening{}
 		v.touch.turn(i - v.currentIndex(items))
+		v.more.open = false
 		if v.gallery == galleryNews {
 			v.previousFeedIndex, v.feedIndex = v.feedIndex, i
 			if v.news != nil {
@@ -1057,6 +1062,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		}
 	}
 	v.updateKept(gtx)
+	v.updateMore(gtx, items[v.currentIndex(items)], l)
 	v.updateShare(gtx, items[v.currentIndex(items)], l)
 	if !v.open {
 		return
@@ -1266,6 +1272,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if editing {
 		v.layoutEdit(gtx, l, animate)
 		return
+	}
+	if opened == 1 {
+		v.layoutMore(chromeGtx, items[i], l)
 	}
 	// Decode the neighbours ahead, so that the arrows switch at once.
 	for _, j := range []int{i - 1, i + 1} {
@@ -1730,6 +1739,10 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 	dim := token.NewMatColorFromHexRGB(0xb8bec8)
 	m := v.storyNow(items[i])
 	d := gtx.Dp(40)
+	actions, more := splitActions(gtx, v.barActions(m, l), gtx.Constraints.Max.X)
+	if len(more) > 0 {
+		actions = append(actions, viewerAction{click: &v.more.button, icon: iconMore, tip: l.T("chat_menu.more")})
+	}
 	barGtx := gtx
 	barGtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, bar))
 	layout.Inset{Left: 20, Right: 12}.Layout(barGtx, func(gtx layout.Context) layout.Dimensions {
@@ -1770,73 +1783,15 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canForward(m) {
-					return layout.Dimensions{}
+				row := make([]layout.FlexChild, 0, len(actions))
+				for _, a := range actions {
+					row = append(row, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return viewerButton(gtx, &v.tips, a.click, a.icon, d, a.tip)
+						})
+					}))
 				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.share.forward, iconForward, d, l.T("viewer.tip_forward"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canMakeGIF(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.gif.button, iconGIF, d, l.T("viewer.gif_title"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canEdit(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.edit.button, iconEditBrush, d, l.T("viewer.tip_edit"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canMakeAvatarMain(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.avatar.main, iconCheck, d, l.T("viewer.avatar_main"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canDeleteAvatar(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.avatar.remove, iconDelete, d, l.T("viewer.avatar_delete"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !canKeep(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.copy, iconCopy, d, l.T("viewer.tip_copy"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canSave(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.save, iconDownload, d, l.T("viewer.tip_save"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if v.inline != nil {
-					return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return viewerButton(gtx, &v.tips, &v.inlineButton, iconSend, d, l.T("composer.send"))
-					})
-				}
-				if v.popout == nil {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.detach, iconOpenInNew, d, l.T("viewer.tip_window"))
-				})
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, row...)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return viewerButton(gtx, &v.tips, &v.close, iconClear, d, l.T("viewer.close"))
