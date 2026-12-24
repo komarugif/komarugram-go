@@ -14,6 +14,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
 	"gioui.org/layout"
+	"gioui.org/unit"
 
 	"komarugram/internal/messenger/miniapps"
 )
@@ -27,6 +28,7 @@ type fakePage struct {
 }
 
 func (p *fakePage) SetBounds(r image.Rectangle) { p.bounds = r }
+func (p *fakePage) SetCorner(int)               {}
 func (p *fakePage) SetVisible(on bool)          { p.visible = on }
 func (p *fakePage) Ready() bool                 { return !p.loading }
 func (p *fakePage) Done() <-chan struct{}       { return p.done }
@@ -35,6 +37,7 @@ func (p *fakePage) Done() <-chan struct{}       { return p.done }
 type fakeOver struct{ away, closed bool }
 
 func (o *fakeOver) Away() bool                { return o.away }
+func (o *fakeOver) Corner() unit.Dp           { return 0 }
 func (o *fakeOver) SetFrameColor(color.NRGBA) {}
 func (o *fakeOver) Perform(a system.Action) {
 	switch {
@@ -62,8 +65,14 @@ func addApp(h *columnHarness, title string, main miniapps.MainButton, back bool)
 // whether it is there.
 func layoutApp(gtx layout.Context, x *miniAppWindow) bool {
 	size := gtx.Constraints.Max
+	// As there, told only when it is another one.
+	placed := func(at image.Rectangle) {
+		if at != x.at {
+			x.Placed(at)
+		}
+	}
 	if x.w.Away() {
-		x.Placed(image.Rectangle{})
+		placed(image.Rectangle{})
 		return false
 	}
 	x.Update(gtx)
@@ -77,7 +86,7 @@ func layoutApp(gtx layout.Context, x *miniAppWindow) bool {
 		x.Layout(gtx)
 		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
-	x.Placed(image.Rectangle{Min: image.Pt(0, title), Max: size})
+	placed(image.Rectangle{Min: image.Pt(0, title), Max: size})
 	return true
 }
 

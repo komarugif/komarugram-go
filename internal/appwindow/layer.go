@@ -140,6 +140,16 @@ func (o *layers) top() *layer {
 // Perform with ActionRaise shows it again.
 func (w *Window) Away() bool { return w.layer != nil && w.layer.away.Load() }
 
+// Corner is the radius of the corners of the card the content over another
+// window is in, 0 where it fills the window: what lies over the drawing is
+// not clipped by them.
+func (w *Window) Corner() unit.Dp {
+	if w.layer == nil || w.layer.fills {
+		return 0
+	}
+	return layerRadius
+}
+
 // tellPlaces tells the contents over the window that ask for it where they
 // are in it: top is the one shown.
 func (w *Window) tellPlaces(top *layer) {

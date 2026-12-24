@@ -125,6 +125,16 @@ final class Pages {
 		return "";
 	}
 
+	/** corner rounds the page's bottom corners by radius, in pixels. */
+	static String corner(Context ctx, final String radius, String unused, long id) {
+		main.post(new Work(id) {
+			@Override void with(Page page) {
+				page.corner(Integer.parseInt(radius));
+			}
+		});
+		return "";
+	}
+
 	/** show shows the page, or hides it where on is "". */
 	static String show(Context ctx, final String on, String unused, long id) {
 		main.post(new Work(id) {

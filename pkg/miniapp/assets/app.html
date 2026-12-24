@@ -18,6 +18,9 @@
   section { margin-bottom: 20px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em;
        color: var(--tg-theme-hint-color, #777); margin: 0 0 8px; }
+  input { font: inherit; display: block; margin: 0 0 8px; max-width: 100%; color: inherit;
+          background: color-mix(in srgb, currentColor 8%, transparent);
+          border: 0; border-radius: 10px; padding: 10px 14px; box-sizing: border-box; }
   button {
     font: inherit; padding: 10px 14px; margin: 0 8px 8px 0; cursor: pointer;
     border: 0; border-radius: 10px;
@@ -64,6 +67,12 @@
       <button id="choose-group">Choose group</button>
       <button id="share-forecast">Share forecast</button>
     </div>
+  </section>
+
+  <section>
+    <h2>Its own input</h2>
+    <input id="text" type="text" placeholder="Text">
+    <input id="files" type="file" multiple>
   </section>
 
   <section>

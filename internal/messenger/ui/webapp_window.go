@@ -42,6 +42,7 @@ const (
 type overWindow interface {
 	Perform(system.Action)
 	Away() bool
+	Corner() unit.Dp
 	SetFrameColor(color.NRGBA)
 }
 
@@ -66,6 +67,9 @@ type miniAppWindow struct {
 	// window; rect and visible are what the page was told.
 	body, at, rect image.Rectangle
 	visible        bool
+	// radius is of the card the content is in, in pixels, and corner what
+	// the page was told of it: 0 while something is drawn under it.
+	radius, corner int
 }
 
 // awayApp is the bar that stands for an app put away.
@@ -219,6 +223,10 @@ func (x *miniAppWindow) Layout(gtx layout.Context) {
 		})
 	}
 	x.page.SetHeight(int(float32(bottom) / gtx.Metric.PxPerDp))
+	// Placed comes only when the content moves, not when what is around the
+	// page takes more of it.
+	x.radius = gtx.Dp(x.w.Corner())
+	x.place()
 }
 
 // ask asks the user under the page whether to open link.
@@ -359,6 +367,14 @@ func (x *miniAppWindow) place() {
 	if !rect.Empty() && rect != x.rect {
 		x.rect = rect
 		x.page.View.SetBounds(rect)
+	}
+	corner := 0
+	if rect.Max.Y == x.at.Max.Y {
+		corner = x.radius
+	}
+	if !rect.Empty() && corner != x.corner {
+		x.corner = corner
+		x.page.View.SetCorner(corner)
 	}
 	if visible := !rect.Empty(); visible != x.visible {
 		x.visible = visible

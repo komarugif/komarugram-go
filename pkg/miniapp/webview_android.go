@@ -409,6 +409,8 @@ func (v *androidView) setBounds(r image.Rectangle) {
 	v.post("place", fmt.Sprintf("%d %d %d %d", r.Min.X, r.Min.Y, r.Dx(), r.Dy()), "")
 }
 
+func (v *androidView) setCorner(radius int) { v.post("corner", strconv.Itoa(radius), "") }
+
 func (v *androidView) setVisible(on bool) {
 	shown := ""
 	if on {

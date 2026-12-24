@@ -88,6 +88,14 @@ func OpenEmbedded(ctx context.Context, root, url string, parent uintptr, bounds 
 // the window it is embedded in.
 func (e *Embed) SetBounds(rect image.Rectangle) { e.driver.setBounds(rect) }
 
+// SetCorner rounds the bottom corners of a page that lies at the bottom of a
+// card of the window's, where the platform can: on Android.
+func (e *Embed) SetCorner(radius int) {
+	if d, ok := e.driver.(interface{ setCorner(radius int) }); ok {
+		d.setCorner(radius)
+	}
+}
+
 // SetVisible shows or hides the webview without closing its page: hidden,
 // it lets the window draw where it was, covered by nothing.
 func (e *Embed) SetVisible(on bool) { e.driver.setVisible(on) }

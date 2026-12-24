@@ -6,12 +6,15 @@ import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.MutableContextWrapper;
+import android.graphics.Outline;
 import android.net.Uri;
 import android.os.Message;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.DownloadListener;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -191,6 +194,19 @@ final class Page {
 		if (view != null && view.getParent() != null) {
 			view.setLayoutParams(params());
 		}
+	}
+
+	void corner(final int radius) {
+		if (view == null) {
+			return;
+		}
+		view.setOutlineProvider(new ViewOutlineProvider() {
+			@Override public void getOutline(View v, Outline outline) {
+				// The top corners are above the page, which begins under a title.
+				outline.setRoundRect(0, -radius, v.getWidth(), v.getHeight(), radius);
+			}
+		});
+		view.setClipToOutline(radius > 0);
 	}
 
 	void show(boolean on) {
@@ -378,6 +394,12 @@ final class Page {
 			});
 			((WebView.WebViewTransport) result.obj).setWebView(next);
 			result.sendToTarget();
+			return true;
+		}
+
+		@Override public boolean onConsoleMessage(ConsoleMessage message) {
+			// Not to the system's log, which would keep what an app says of
+			// its user.
 			return true;
 		}
 

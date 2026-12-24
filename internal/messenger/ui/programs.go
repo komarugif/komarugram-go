@@ -27,6 +27,8 @@ type programSetting struct {
 	height heightTransition
 	// title names the program in the settings.
 	title string
+	// only says that the system has no other to point at.
+	only bool
 	// custom is the path the user gave, "" for none; save keeps a new one.
 	custom func() string
 	save   func(string)
@@ -188,6 +190,9 @@ func (s *programSetting) Layout(gtx layout.Context, l localization.Catalog) layo
 		rows = append(rows, vspace(4))
 		add(l.T("program.rejected")+": "+programErrorText(s.pickErr, s.title, l), token.TypestyleBodyMedium, true)
 	}
+	if s.only && custom == "" {
+		return s.card(gtx, rows)
+	}
 	rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		buttons := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if s.picking {
@@ -202,6 +207,10 @@ func (s *programSetting) Layout(gtx layout.Context, l localization.Catalog) layo
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, buttons...)
 	}))
+	return s.card(gtx, rows)
+}
+
+func (s *programSetting) card(gtx layout.Context, rows []layout.FlexChild) layout.Dimensions {
 	return s.height.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	}, defaultCardPadding)

@@ -145,6 +145,10 @@ func (b browser) command(profile string) (string, []string) {
 // Available reports whether a browser to drive was found.
 func Available() bool { return findBrowser().found }
 
+// OnlyBrowser reports whether the system has one browser for the pages, and
+// no others to choose from: Android's WebView.
+func OnlyBrowser() bool { return runtime.GOOS == "android" }
+
 // Browser names what a launch will run: the path of a program, or the
 // application id of a flatpak. It is empty when nothing was found.
 func Browser() string {

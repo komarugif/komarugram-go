@@ -16,6 +16,7 @@ import (
 type fakeView struct{ done chan struct{} }
 
 func (fakeView) SetBounds(image.Rectangle) {}
+func (fakeView) SetCorner(int)             {}
 func (fakeView) SetVisible(bool)           {}
 func (fakeView) Ready() bool               { return true }
 func (v fakeView) Done() <-chan struct{}   { return v.done }

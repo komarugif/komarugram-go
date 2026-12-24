@@ -301,8 +301,8 @@ func (a *App) appToast(p *chatPage, text string) {
 }
 
 // openAppLink opens a link an app asked for. One of Telegram's leads
-// somewhere in the main window, and the app is put away for it; for another
-// the user is asked under the app's page first.
+// somewhere in the main window, and the app is put away for it; for another,
+// or one that leads nowhere here, the user is asked under the app's page.
 func (a *App) openAppLink(p *chatPage, link string) {
 	w := a.mini
 	front := w.front()
@@ -310,9 +310,8 @@ func (a *App) openAppLink(p *chatPage, link string) {
 		p.askLink(link)
 		return
 	}
-	if _, ok := model.ParseTelegramLink(link); ok {
+	if to, ok := model.ParseTelegramLink(link); ok && p.openTelegramLink(to) {
 		w.putAway()
-		p.askLink(link)
 		return
 	}
 	if target, ok := safeURL(link); ok && (p.openSite == nil || !p.openSite(target)) {

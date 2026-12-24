@@ -510,6 +510,7 @@ func (p *settingsPage) refreshPrograms() {
 
 func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p.browser.title = l.T("program.browser")
+	p.browser.only = miniapp.OnlyBrowser()
 	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.players.Layout(gtx, l)
 	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -540,6 +541,9 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.browser.Layout(gtx, l)
 	}))
+	if p.browser.only {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}
 	// The choice of which browser runs Mini Apps, under the card of the
 	// browser found: it tells what the automatic one is.
 	p.browsers.chosen, p.browsers.save = p.browser.custom, p.browser.save

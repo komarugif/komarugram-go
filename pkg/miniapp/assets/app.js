@@ -23,6 +23,15 @@ $('log-in-with-telegram').hidden = !window.TelegramWebviewProxy;
 
 $('inline-actions').hidden = !location.hash.includes('tgWebAppBotInline=1');
 
+$('text').onchange = () => log('text → ' + $('text').value);
+$('files').onchange = async () => {
+  for (const f of $('files').files) {
+    // Read, since a client may name a file its page cannot open.
+    try { log(`file → ${f.name}, ${(await f.arrayBuffer()).byteLength} of ${f.size} bytes`); }
+    catch (e) { log(`file → ${f.name}: ${e}`); }
+  }
+};
+
 function refresh() {
   $('version').textContent = app.version;
   $('platform').textContent = app.platform;

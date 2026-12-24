@@ -36,6 +36,7 @@ type Shown struct {
 // PageView is a page over the client's window: a *miniapp.Embed.
 type PageView interface {
 	SetBounds(image.Rectangle)
+	SetCorner(radius int)
 	SetVisible(on bool)
 	Ready() bool
 	Done() <-chan struct{}
