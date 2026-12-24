@@ -588,10 +588,11 @@ size-stability fixes remain in place.
   over the whole window on the viewer's backdrop, as Telegram Desktop's
   MediaPreviewWidget; moved over the grid with the button held, it shows
   the item under the pointer, and the release closes it and chooses
-  nothing. It takes no pointer: a pass-through area over the grid reads
-  it, and the grid tells its rows' heights and its items' places, Gio
-  telling no item of the pointer over it while the button is held on
-  another. A grid that uses it calls `Update`, `row`, `tile` and `area`;
+  nothing. A pass-through area over the grid reads the pointer, and takes it
+  from the grid once the item shows, for the grid not to scroll by it: by a
+  finger, and on Android by the mouse as well. The grid tells its rows'
+  heights and its items' places, Gio telling no item of the pointer over it
+  while the button is held on another. A grid that uses it calls `Update`, `row`, `tile` and `area`;
   `Menu` tells the tile right-clicked, by the same places.
 - **Menu of an item of the picker** (`composer_picker_menu.go`): a right
   click on a GIF or a recent sticker of the panel opens a `contextMenu`
