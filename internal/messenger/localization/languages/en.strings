@@ -2279,6 +2279,11 @@
 "settings.add_account_here" = "Sign in with a phone number or a QR code";
 "settings.add_account_hint" = "Sign in with a phone number in a new window";
 "settings.animations" = "Animations";
+"settings.app_icon" = "App icon";
+"settings.app_icon_auto" = "Automatic";
+"settings.app_icon_default" = "Standard";
+"settings.app_icon_hint" = "Automatic shows the New Year icon from December 1 to January 1.";
+"settings.app_icon_newyear" = "New Year";
 "settings.appearance" = "Appearance";
 "settings.auto_dark" = "Auto, currently dark";
 "settings.auto_light" = "Auto, currently light";

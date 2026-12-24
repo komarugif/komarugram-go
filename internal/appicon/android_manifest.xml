@@ -1,0 +1,2 @@
+	<!-- Of internal/appicon; .github/android/gogio.patch puts it into the manifest. -->
+	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

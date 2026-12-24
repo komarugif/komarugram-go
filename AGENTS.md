@@ -26,6 +26,7 @@ Russian; code, comments and docs are in English.
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; `docs/TESTING_LIVE.md`) |
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
+| `cmd/launcher-icons` | Draws the layers of Android's launcher icons as vector drawables (`internal/appicon/android_res`) from the SVGs of `assets` (`docs/BUILD_ANDROID.md`, "The launcher's icon") |
 | `cmd/language-names` | Writes the names of the languages Telegram translates into, in every language CLDR names them in, packed with zstd (`internal/messenger/langnames/names.zst`), from `golang.org/x/text`'s tables, which the client does not link |
 | `cmd/script-fonts` | Makes the catalog of the Noto fonts a browser's client downloads for scripts its own fonts lack (`internal/messenger/scriptfonts/index.json`), pinned to commits |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |

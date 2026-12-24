@@ -220,6 +220,9 @@ type Global struct {
 	// windows draw by themselves and, with SystemAccent, the accent. 0 is
 	// the system's, the color the theme wrote.
 	WindowColor uint32 `json:"window_color,omitempty"`
+	// AppIcon is the application's icon, a name of appicon: "" is the
+	// default one, and the New Year's in its days.
+	AppIcon string `json:"app_icon,omitempty"`
 	// Player is the external player videos open in; empty until the user
 	// chooses one, which is asked only when more than one is installed.
 	Player player.Kind `json:"player,omitempty"`
@@ -1984,6 +1987,11 @@ func (s *Store) SetViewerBlur(on bool) error {
 // the window itself, or the compositor.
 func (s *Store) SetWindowBlurOwn(own bool) error {
 	return s.change(func(g *Global) { g.WindowBlurOwn = own })
+}
+
+// SetAppIcon chooses the application's icon, one of appicon.Choices.
+func (s *Store) SetAppIcon(name string) error {
+	return s.change(func(g *Global) { g.AppIcon = name })
 }
 
 // SetWindowColor chooses the color of the windows on Windows 7 without

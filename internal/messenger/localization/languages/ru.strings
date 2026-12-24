@@ -2379,6 +2379,11 @@
 "settings.add_account_here" = "Войти по номеру телефона или QR-коду";
 "settings.add_account_hint" = "Войти по номеру телефона в новом окне";
 "settings.animations" = "Анимации";
+"settings.app_icon" = "Иконка приложения";
+"settings.app_icon_auto" = "Автоматически";
+"settings.app_icon_default" = "Обычная";
+"settings.app_icon_hint" = "В автоматическом режиме новогодняя иконка появляется с 1 декабря по 1 января.";
+"settings.app_icon_newyear" = "Новогодняя";
 "settings.appearance" = "Оформление";
 "settings.auto_dark" = "Авто, сейчас тёмная";
 "settings.auto_light" = "Авто, сейчас светлая";

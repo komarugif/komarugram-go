@@ -330,6 +330,7 @@ func main() {
 			w.Quit()
 		}
 	})
+	followAppIcon(process, sharedPreferences, true)
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
 	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
@@ -451,6 +452,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	followLanguage(prefs)
 	ui.ApplyGraphics(prefs.Global().Graphics)
 	process := newProcess(profile, profileDir, localization.For(prefs.Global().Language), nil)
+	followAppIcon(process, prefs, false)
 	var protection *security.Manager
 	if signIn {
 		manager, remove, err := demoProtection()

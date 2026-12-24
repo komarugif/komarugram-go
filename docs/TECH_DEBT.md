@@ -220,6 +220,13 @@ docs-research; у каждого пункта — статус открытос�
 - **Прозрачность окна на X11:** 32-битный visual и EGL-конфиг под него
   (`internal/egl`, общий с Android — проверять вместе со сборкой под
   Android).
+- **Новый набор иконок не доведён до Windows, macOS и Haiku** (24 декабря
+  2026). `assets/logo_round.*`, новогодняя и одноцветная иконки взяты из
+  ветки svatoshgpt (`neon/vibecode`); выбор и смена по дате есть на Linux,
+  FreeBSD и Android. На Windows и macOS иконка окна берётся из файла
+  программы (`appicon.Offered` — false), код Windows остался в той ветке;
+  на Haiku `logo_round.hvif` и `messenger.rdef` со старым рисунком: его
+  переделывают на самой Haiku (`docs/PLATFORMS.md`).
 - **Превью WebM-стикеров на Haiku иногда не приходит** (15 ноября 2026).
   В тестах UI на Haiku в VirtualBox (`TestStickerHover…`,
   `TestClosed…KeepsFirstFrames`) превью стикера не появлялось за 20 с.
@@ -248,6 +255,8 @@ docs-research; у каждого пункта — статус открытос�
 
 ## Ждёт проверки вживую
 
+- Иконка: трей и панель задач в GNOME, Xfce и wlroots, выбор на FreeBSD;
+  на Android — лаунчеры кроме Launcher3 (Waydroid) и настоящий телефон.
 - Загрузчик истории: матрица пагинации прогнана тестами; живой аккаунт и UI
   (UI в контейнере не собирается) — не проверялись.
 - Updates-хуки (`cmd/messenger`): только сборка и `go vet` под Windows.

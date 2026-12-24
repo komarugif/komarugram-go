@@ -69,6 +69,11 @@ to the APK what lies beside its Go files:
 | `*.jar` | what the Java is compiled against, and into the APK with it; gogio itself knows them |
 | `android_application.xml` | inside the manifest's `<application>`: activities, services, providers, receivers |
 | `android_manifest.xml` | inside its `<manifest>`: `<uses-permission>`, `<uses-feature>` |
+| `android_res/*/*` | the APK's resources, over gogio's own of the same name |
+
+When a package brings the launcher's intent filter (`internal/appicon`'s
+aliases do), the activity of the template loses its own, for the launcher not
+to show the client twice.
 
 `${applicationId}` in the two is the app's id. `pkg/intent` has Java and
 the first part of the manifest, `internal/notify` both parts. The one jar,
@@ -80,6 +85,32 @@ which stops the build.
 So a permission is a line in the `android_manifest.xml` of the package that
 needs it, as `internal/notify` has one for notifications: a build without the
 package does not ask for it.
+
+### The launcher's icon
+
+The APK carries two icons, the default one and the New Year's, each an
+`activity-alias` of the one activity (`internal/appicon/android_application.xml`).
+One is enabled at a time, and the launcher shows that one; a build always
+starts with the default. Settings → Appearance → App icon chooses: Automatic
+shows the New Year's from December 1 to January 1. `LauncherIcon.java` keeps
+the choice and switches the aliases, when the client starts, when the choice
+changes, and in `DayReceiver`: at an inexact alarm for the next day that
+changes the icon, after a restart, an update, and a change of the clock or the
+time zone. So the client need not run on the day.
+
+The icons are adaptive: a background, the cat, and, for Android 13 and later,
+a one-color layer the launcher colors as its theme ("themed icons"). The
+layers in `internal/appicon/android_res/drawable` are drawn by
+`go run ./cmd/launcher-icons` from `assets/tray_monochrome.svg` and
+`assets/logo_newyear.svg`: change those, not the layers. Android 7 shows
+pictures: gogio's from `-icon`, and `mipmap-xxxhdpi/ic_launcher_newyear.png`.
+
+To look at the state:
+
+```sh
+adb shell dumpsys package io.github.komarugif.komarugram | grep -A3 "Components:"
+adb shell dumpsys alarm | grep -A3 komarugram.appicon
+```
 
 That is all for permissions Android gives at the installation. The ones the
 user is asked for (notifications from Android 13 on, the microphone, the
@@ -392,5 +423,3 @@ From reading the code, not from running it:
   in a WebView yet: they open in the browser.
 - **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,
   and nothing can be shared to it from them.
-- **The icon's whiskers are cut.** gogio gives the whole picture as an
-  adaptive icon, of which Android shows the middle two thirds.

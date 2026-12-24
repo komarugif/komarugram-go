@@ -990,6 +990,17 @@ size-stability fixes remain in place.
   blurs by itself whatever the radio buttons say; the Classic theme's
   glass has no streaks. Other systems keep acrylic: the glass of Windows 7
   is its own, and Plasma's blur is close enough to acrylic.
+- **The application's icon** (`settings_app_icon.go`,
+  `preferences.Global.AppIcon`): a card of the Appearance section with a tile
+  (`surface`) for each of `appicon.Choices`: Automatic, which shows the icon of
+  the day, the default and the New Year's. It is there where the icon can be
+  changed (`appicon.Offered`): the windows' on X11 and Wayland, the launcher's
+  on Android (`docs/BUILD_ANDROID.md`). `followAppIcon` (`cmd/messenger`)
+  applies the choice, and the days. Plasma shows the desktop file's icon for
+  the windows of an installed copy, not theirs, so `install.ShowIcon` changes
+  that too. What is built into packages (`appicon.Images`) is always the
+  default: a build of December must not wear the snow in June. Renders:
+  `appearance` and `app-icon-hover`.
 - **The color of the windows without Aero** (`settings_window_color.go`,
   `preferences.Global.WindowColor`): under Windows 7's Basic and Classic
   themes Windows offers no color for the windows (Window Color is the

@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"log"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -125,6 +126,8 @@ type Window struct {
 	frameColor              color.NRGBA
 	// barsColor is the color the system's bars were given last (Android).
 	barsColor color.NRGBA
+	// iconMu has the last to set the icon set the newest.
+	iconMu sync.Mutex
 	// blurAsked is whether blur was asked for last; frame is the window's
 	// own frame, drawn where the blur leaves it without the system's.
 	blurAsked bool
@@ -350,6 +353,8 @@ type Host struct {
 	// main is the window the others are shown over, with Overlay.
 	main    *Window
 	windows map[*Window]struct{}
+	// icon is what appicon calls the windows' icon; see SetIcon.
+	icon string
 	// hidden are the windows minimized or not presented. When they are all
 	// of them, release gives the memory they dropped back to the system.
 	hidden  map[*Window]struct{}
@@ -603,7 +608,7 @@ func (h *Host) Open(spec Spec) {
 	go func() {
 		opts := spec.Options
 		w.Option(app.Title(opts.Title), app.Size(opts.Width, opts.Height))
-		w.Option(windowIcon())
+		w.setIcon()
 		w.Option(effectOptions(opts.Transparent, opts.BlurBehind, opts.OwnFrame)...)
 		if opts.TopMost {
 			w.Option(app.TopMost(true))
@@ -1076,10 +1081,42 @@ func (h *Host) CloseAll() {
 	}
 }
 
+// SetIcon gives the windows, those open and those to come, the icon that
+// appicon calls name.
+func (h *Host) SetIcon(name string) {
+	h.mu.Lock()
+	same := h.icon == name
+	h.icon = name
+	windows := slices.Collect(maps.Keys(h.windows))
+	h.mu.Unlock()
+	if same {
+		return
+	}
+	for _, w := range windows {
+		// It waits for the window, whose goroutine may be the caller's.
+		go func() {
+			defer crash.Recover("set the icon of a window", nil)
+			w.setIcon()
+			// Wayland shows it with the next frame.
+			w.Window.Invalidate()
+		}()
+	}
+}
+
+// setIcon gives the window the host's icon.
+func (w *Window) setIcon() {
+	w.iconMu.Lock()
+	defer w.iconMu.Unlock()
+	w.Window.Option(w.host.windowIcon())
+}
+
 // windowIcon is the application's icon for a window, at the sizes desktops
 // show it. Gio does not keep the images.
-func windowIcon() app.Option {
-	images := appicon.Images(appicon.WindowSizes...)
+func (h *Host) windowIcon() app.Option {
+	h.mu.Lock()
+	name := h.icon
+	h.mu.Unlock()
+	images := appicon.ImagesOf(name, appicon.WindowSizes...)
 	icons := make([]image.Image, len(images))
 	for i, im := range images {
 		icons[i] = im

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"komarugram/internal/appicon"
 )
 
 // home makes a home of the test's own, with a desktop named as
@@ -184,5 +186,47 @@ func TestUninstallKeepsTheUsersFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Errorf("the user's folder was removed: %v", err)
+	}
+}
+
+// The entry's icon changes, and nothing else of it; what is not there is not
+// made, and the icon goes with the program.
+func TestEntryIcon(t *testing.T) {
+	home(t)
+	dir := filepath.Join(t.TempDir(), appName)
+	if _, err := Install(context.Background(), Options{Dir: dir, Menu: true}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(entryPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This process is not the installed copy, whose entry it is.
+	if err := ShowIcon(appicon.NewYear); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := os.ReadFile(entryPath()); string(now) != string(before) {
+		t.Errorf("another copy changed the entry:\n%s", now)
+	}
+	icon, snow := filepath.Join(dir, iconName), filepath.Join(dir, newYearIconName)
+	if changed, err := setEntryIcon(entryPath(), snow); !changed || err != nil {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	want := strings.Replace(string(before), "Icon="+icon+"\n", "Icon="+snow+"\n", 1)
+	if now, _ := os.ReadFile(entryPath()); string(now) != want {
+		t.Errorf("the entry:\n%s\nwant:\n%s", now, want)
+	}
+	if changed, err := setEntryIcon(shortcutPath(), snow); changed || err != nil {
+		t.Errorf("no launcher on the desktop: changed %v, %v", changed, err)
+	}
+	if err := os.WriteFile(snow, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inst, _ := Find()
+	if err := Uninstall(context.Background(), inst, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder is left: %v", err)
 	}
 }

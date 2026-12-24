@@ -34,6 +34,7 @@ import (
 
 	"gio-mw/exp/appearance"
 
+	"komarugram/internal/appicon"
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
@@ -788,6 +789,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.settings.windowColor.system = wallpaper.SystemWindowColor
 	a.settings.windowColor.offered = appwindow.WindowColorOffered
+	if appicon.Offered() {
+		a.settings.appIcon.choice = func() string { return a.preferences.Global().AppIcon }
+		a.settings.appIcon.choose = func(name string) {
+			if err := services.Preferences.SetAppIcon(name); err != nil {
+				log.Printf("save settings: %v", err)
+			}
+		}
+	}
 	a.settings.windowBlurChoice = func() bool {
 		return w.OwnBlurSupported() && w.CompositorBlurs()
 	}

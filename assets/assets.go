@@ -13,6 +13,16 @@ import (
 //go:embed logo_round.png
 var LogoRound []byte
 
+// LogoRoundNewYear is logo_round_newyear.png, the icon of the New Year.
+//
+//go:embed logo_round_newyear.png
+var LogoRoundNewYear []byte
+
+// TrayMonochrome is tray_monochrome.svg, the lines of the logo in white.
+//
+//go:embed tray_monochrome.svg
+var TrayMonochrome []byte
+
 // Logo is logo.svg, the square logo, for drawing at any size. Its shapes
 // are what oksvg reads: a gradient keeps its stops itself, not through
 // xlink:href.
