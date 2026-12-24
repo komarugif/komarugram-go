@@ -107,6 +107,13 @@ func TestAccountSubtitleHidesIdentifiers(t *testing.T) {
 	if got := accountSubtitle(a, "1", false, true, l); got != l.T("settings.current") {
 		t.Errorf("private subtitle %q", got)
 	}
+	// Where the accounts take turns in one window, none is a window.
+	if got := accountSubtitle(a, "1", true, true, l); got != l.T("settings.current_account") {
+		t.Errorf("open subtitle in one window %q", got)
+	}
+	if got := accountSubtitle(a, "2", true, true, l); got != l.T("settings.switch_to") {
+		t.Errorf("subtitle of another in one window %q", got)
+	}
 }
 
 func TestLimitValue(t *testing.T) {

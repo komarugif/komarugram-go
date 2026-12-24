@@ -2382,6 +2382,7 @@
 "settings.input_picker_click" = "Открывать панель эмодзи только по клику";
 "settings.input_hint" = "По умолчанию поле ввода само держит клавиатуру, а панель эмодзи, стикеров и GIF открывается при наведении на её кнопку.";
 "settings.current" = "Текущее окно";
+"settings.current_account" = "Открыт сейчас";
 "settings.devices" = "Устройства";
 "settings.devices_hint" = "Сеансы на других устройствах";
 "settings.integrations" = "Внешние интеграции";

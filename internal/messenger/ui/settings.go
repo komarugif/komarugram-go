@@ -1914,6 +1914,9 @@ func accountSubtitle(account model.AccountInfo, currentID string, takeTurns, pri
 	action := l.T("settings.open_new")
 	if account.ID == currentID {
 		action = l.T("settings.current")
+		if takeTurns {
+			action = l.T("settings.current_account")
+		}
 	} else if takeTurns {
 		action = l.T("settings.switch_to")
 	} else if account.Open {

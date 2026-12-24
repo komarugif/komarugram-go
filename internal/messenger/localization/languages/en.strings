@@ -2282,6 +2282,7 @@
 "settings.input_picker_click" = "Open the emoji panel only on click";
 "settings.input_hint" = "By default the message field holds the keyboard, and the panel of emoji, stickers and GIFs opens when the pointer is over its button.";
 "settings.current" = "Current window";
+"settings.current_account" = "Open now";
 "settings.devices" = "Devices";
 "settings.devices_hint" = "Sessions on other devices";
 "settings.integrations" = "External integrations";

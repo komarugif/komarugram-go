@@ -27,7 +27,7 @@ platforms' own behaviour.
   `-demo-settings FILE` takes JSON of `settings.json`'s form over the
   defaults, in memory alone (nothing is saved), with only what it
   changes: `{"global": {"theme": 2, "language": "en", "video_player":
-  "internal"}}`; the demo's account is `""` under `"accounts"`.
+  "internal"}}`; the demo's account is `"demo"` under `"accounts"`.
   `messenger -demo-settings-defaults` prints every setting at its
   default, in that form, to copy from; what each means is in
   `internal/messenger/preferences` (`Global`, its comments and
