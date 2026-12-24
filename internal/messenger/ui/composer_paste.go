@@ -5,6 +5,7 @@ package ui
 import (
 	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -93,7 +94,7 @@ func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, err
 	switch typ {
 	case clipboard.TypeURIList:
 		if paths := localPaths(string(content)); len(paths) > 0 {
-			c.ownPageCopies(paths)
+			c.ownCopies(paths)
 			c.files.addPaths(c, paths, false)
 			return true, nil
 		}
@@ -137,37 +138,43 @@ func localPaths(list string) []string {
 	return paths
 }
 
-// pageCopies says that files pasted and dropped are copies the browser's page
-// made of them, each in a temporary directory of its own.
-const pageCopies = runtime.GOOS == "js"
-
-// ownPageCopies makes the copies the composer's, to remove like the pictures
-// pasted.
-func (c *messageComposer) ownPageCopies(paths []string) {
-	if pageCopies {
+// ownCopies makes copies of files chosen, pasted and dropped (chosenCopies) the
+// composer's, to remove like the pictures pasted.
+func (c *messageComposer) ownCopies(paths []string) {
+	if chosenCopies {
 		for _, path := range paths {
 			c.pasted[path] = nil
 		}
 	}
 }
 
-// removePageCopies removes copies that nothing took.
-func removePageCopies(paths []string) {
-	if pageCopies {
+// removeCopies removes copies that nothing took.
+func removeCopies(paths []string) {
+	if chosenCopies {
 		for _, path := range paths {
 			removePasted(path, nil)
 		}
 	}
 }
 
-// savePasted writes a pasted picture to image.png in a directory of its own.
-func (c *messageComposer) savePasted(png []byte) (string, error) {
+// savePasted writes a pasted picture to image.png, or another extension where
+// the system gave another format, in a directory of its own.
+func (c *messageComposer) savePasted(picture []byte) (string, error) {
 	dir, err := os.MkdirTemp("", "komarugram-paste-")
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "image.png")
-	if err := os.WriteFile(path, png, 0o600); err != nil {
+	name := "image.png"
+	switch http.DetectContentType(picture) {
+	case "image/jpeg":
+		name = "image.jpg"
+	case "image/webp":
+		name = "image.webp"
+	case "image/gif":
+		name = "image.gif"
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, picture, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}

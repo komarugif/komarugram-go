@@ -556,7 +556,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 	}
 	a.settings.fontsView.files = func() preferences.Fonts { return a.preferences.Global().Fonts }
-	if inPage {
+	if chosenCopies {
 		a.settings.fontsView.copies = services.Preferences.DataDir("fonts")
 	}
 	a.settings.fontsView.setFiles = func(f preferences.Fonts) {

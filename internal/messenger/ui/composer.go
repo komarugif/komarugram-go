@@ -676,6 +676,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		case f := <-c.fileResults:
 			c.choosing = false
 			if f.chat != c.chat {
+				removeCopies(f.paths)
 				continue
 			}
 			switch {
@@ -689,6 +690,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			case f.menu:
 				// Chosen from the attachment menu or the box itself.
 				if len(f.paths) > 0 {
+					c.ownCopies(f.paths)
 					c.files.addPaths(c, f.paths, f.form == 2)
 				}
 			case f.form == c.form && f.path != "":

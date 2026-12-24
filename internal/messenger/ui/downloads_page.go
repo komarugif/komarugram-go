@@ -246,7 +246,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 			go func() {
 				defer crash.Recover("open download", func(e *crash.Panic) { p.tell(mediaErrorText(e)) })
 				if err := openLocalFile(path, filepath.Base(path)); err != nil {
-					p.tell(mediaErrorText(err))
+					p.tell(openErrorText(err, l))
 				}
 			}()
 		}
@@ -267,7 +267,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 				err = openBrowser(dir)
 			}
 			if err != nil {
-				p.tell(mediaErrorText(err))
+				p.tell(openErrorText(err, l))
 			}
 		}()
 	}

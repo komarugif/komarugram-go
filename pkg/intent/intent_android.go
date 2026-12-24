@@ -3,48 +3,10 @@
 package intent
 
 /*
-#include <jni.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-// An env for the calling thread, attached for the call where it was not.
-static JNIEnv *enter(JavaVM *vm, int *attached) {
-	JNIEnv *env = NULL;
-	*attached = 0;
-	if (vm == NULL) {
-		return NULL;
-	}
-	if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
-		if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) {
-			return NULL;
-		}
-		*attached = 1;
-	}
-	if ((*env)->PushLocalFrame(env, 24) != 0) {
-		(*env)->ExceptionClear(env);
-		if (*attached) {
-			(*vm)->DetachCurrentThread(vm);
-		}
-		return NULL;
-	}
-	return env;
-}
-
-static void leave(JavaVM *vm, JNIEnv *env, int attached) {
-	(*env)->PopLocalFrame(env, NULL);
-	if (attached) {
-		(*vm)->DetachCurrentThread(vm);
-	}
-}
-
-static int threw(JNIEnv *env) {
-	if (!(*env)->ExceptionCheck(env)) {
-		return 0;
-	}
-	(*env)->ExceptionClear(env);
-	return 1;
-}
+#include "jni_android.h"
 
 enum { text_uri, text_type, text_package, text_class, text_title, texts };
 
@@ -52,7 +14,7 @@ enum { text_uri, text_type, text_package, text_class, text_title, texts };
 // lets itself be started, -1 where the calls fail. The texts, in UTF-16, lie
 // one after another in text; one of no length is not given. position is in
 // milliseconds, below 0 for none.
-static int view(uintptr_t vmPtr, uintptr_t ctxPtr, const uint16_t *text, const int32_t *lengths, int32_t position) {
+static int view(uintptr_t vmPtr, uintptr_t ctxPtr, const uint16_t *text, const int32_t *lengths, int32_t position, int32_t flags) {
 	JavaVM *vm = (JavaVM *)vmPtr;
 	jobject ctx = (jobject)ctxPtr;
 	int attached;
@@ -102,8 +64,7 @@ static int view(uintptr_t vmPtr, uintptr_t ctxPtr, const uint16_t *text, const i
 	} else if (s[text_package] != NULL) {
 		(*env)->CallObjectMethod(env, intent, setPackage, s[text_package]);
 	}
-	// FLAG_ACTIVITY_NEW_TASK: it is not started from an activity.
-	(*env)->CallObjectMethod(env, intent, addFlags, 0x10000000);
+	(*env)->CallObjectMethod(env, intent, addFlags, (jint)flags);
 	if ((*env)->ExceptionCheck(env)) {
 		goto done;
 	}
@@ -173,6 +134,12 @@ import (
 	"gioui.org/app"
 )
 
+const (
+	// It is not started from an activity.
+	flagNewTask   = 0x10000000
+	flagGrantRead = 0x1
+)
+
 // Start opens v, ErrNoApp where no app does.
 func Start(v View) error {
 	if v.URI == "" || v.Class != "" && v.Package == "" {
@@ -190,7 +157,11 @@ func Start(v View) error {
 	if ms := v.Position.Milliseconds(); ms > 0 && ms <= math.MaxInt32 {
 		position = C.int32_t(ms)
 	}
-	switch C.view(C.uintptr_t(app.JavaVM()), C.uintptr_t(app.AppContext()), (*C.uint16_t)(unsafe.SliceData(text)), &lengths[0], position) {
+	flags := C.int32_t(flagNewTask)
+	if v.Read {
+		flags |= flagGrantRead
+	}
+	switch C.view(C.uintptr_t(app.JavaVM()), C.uintptr_t(app.AppContext()), (*C.uint16_t)(unsafe.SliceData(text)), &lengths[0], position, flags) {
 	case 0:
 		return nil
 	case 1:

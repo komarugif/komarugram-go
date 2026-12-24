@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows
+//go:build !windows && !android
 
 package userdirs
 
@@ -15,7 +15,7 @@ import (
 // own (WebPositive saves to the desktop).
 func xdg() bool {
 	switch runtime.GOOS {
-	case "darwin", "ios", "haiku", "android":
+	case "darwin", "ios", "haiku":
 		return false
 	}
 	return true

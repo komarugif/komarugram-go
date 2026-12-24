@@ -243,7 +243,7 @@ func (a *articleWindow) layout(gtx layout.Context, animate bool) {
 	p.mediaError = nil
 	p.errorMu.Unlock()
 	if mediaErr != nil {
-		p.toast.Show(mediaErrorText(mediaErr))
+		p.toast.Show(openErrorText(mediaErr, l))
 	}
 	p.toast.Layout(gtx, image.Rectangle{Max: size})
 	p.entityMenuLayout(gtx, l)

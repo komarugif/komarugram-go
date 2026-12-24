@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"bytes"
 	"image"
 	"io"
 	"strings"
@@ -62,7 +61,7 @@ func (d *walletReceiveDialog) update(gtx layout.Context, l localization.Catalog)
 		d.modal.Toast(l.T("info.copied"))
 	}
 	if d.copyQR.Clicked(gtx) {
-		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(d.code.PNG()))})
+		copyPicture(gtx, d.code.PNG())
 		d.modal.Toast(l.T("info.qr_copied"))
 	}
 }

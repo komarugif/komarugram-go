@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !darwin || ios || !cgo
+//go:build !android && (!darwin || ios || !cgo)
 
 package appwindow
 

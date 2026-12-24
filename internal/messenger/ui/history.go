@@ -1288,7 +1288,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.mediaError, p.notice = nil, ""
 	p.errorMu.Unlock()
 	if mediaErr != nil {
-		p.toast.Show(mediaErrorText(mediaErr))
+		p.toast.Show(openErrorText(mediaErr, l))
 	}
 	if notice != "" {
 		p.toast.Show(notice)

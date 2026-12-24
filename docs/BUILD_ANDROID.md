@@ -55,6 +55,38 @@ It needs about 5 GB: Java 17, and an Android SDK with a platform,
 build-tools and the NDK, named by `ANDROID_HOME`. Then run what the step
 "Build" of the workflow runs.
 
+### gogio's patch
+
+gogio compiles the Java of `gioui.org/app` alone, and writes a manifest of
+one activity with the permissions of Gio's own `app/permission/*`. The
+workflow builds it from the release `GOGIO_VERSION` names with
+`.github/android/gogio.patch`, after which a package the client imports adds
+to the APK what lies beside its Go files:
+
+| File | Where it goes |
+|---|---|
+| `*.java` | compiled into the APK |
+| `android_application.xml` | inside the manifest's `<application>`: activities, services, providers, receivers |
+| `android_manifest.xml` | inside its `<manifest>`: `<uses-permission>`, `<uses-feature>` |
+
+`${applicationId}` in the two is the app's id. `pkg/intent` has the first
+two. A new `GOGIO_VERSION` needs the patch made anew when it does not apply,
+which stops the build.
+
+So a permission is a line in the `android_manifest.xml` of the package that
+needs it: a build without the package does not ask for it. For
+notifications it would be
+
+```xml
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+```
+
+That is all for permissions Android gives at the installation. The ones the
+user is asked for (notifications from Android 13 on, the microphone, the
+camera) also need `requestPermissions` of an activity while the client runs;
+nothing does that yet. An activity of the package's own can, as
+`ChooserActivity.java` has the answer of a dialog: Gio's tells of none.
+
 ## The demo
 
 The client's `-demo` flags ([TESTING_LIVE.md](TESTING_LIVE.md)) come from a
@@ -129,7 +161,8 @@ ready yet counts as none. The demo shows it with `-demo -demo-signin -demo-sim`.
 
 ## Temporary files
 
-They are in `tmp` of the app's cache (`useTempDir`), emptied at each start:
+They are in `tmp` of the app's cache (`useTempDir`), which other apps are
+let read files of ("Links and files"), emptied at each start:
 Go's own directory on Android, `/data/local/tmp`, is closed to apps.
 
 ## The time zone
@@ -206,6 +239,40 @@ Telegram for Android does; that client gives a file downloaded in full, by a
 - What VLC and mpv keep in their history of what they played stays there: an
   intent cannot tell them not to.
 
+## Links and files
+
+Android names no files to apps, and lets them read none of each other's:
+they hand over open files and `content:` addresses. `pkg/intent` does it, in
+Java where only an activity or a provider of the app can (`Files.java`).
+
+- **Links** open in the app that takes them (`program.OpenURL`). Addresses of
+  things on the device (`file:`, `content:`, `intent:`) are refused: a message
+  could name them.
+- **Choosing files** is Android's own dialog (`ACTION_GET_CONTENT`), which
+  needs no permission: `ChooserActivity`, which draws nothing, shows it and
+  gives Go the files open. They are copied into the temporary directory
+  (`chosenCopies`), as a browser's are, since the client works with paths;
+  the composer removes its copies once they are sent, and fonts are kept in the
+  client's data. A big video takes its size twice until then. An answer with
+  an address of the client's own is refused, or another app could have it send
+  its own data.
+- **Downloads and pictures** go to the directories all apps share,
+  `Download/komarugram` and `Pictures` (`pkg/userdirs`), from Android 11 on,
+  where files of one's own need no permission there. In `Pictures` Android
+  lets only pictures and videos be made, under names that say so: no `.part`
+  file. Before Android 11 they go to the app's directory of the shared
+  storage, `Android/data/…/files`, and leave with the app.
+- **Save as** asks first (`ACTION_CREATE_DOCUMENT`), and the file, written to
+  a temporary one, goes there once whole (`finishExport`); if it fails, the
+  empty one is removed.
+- **A file opens** in the app of its kind by an address of `SharedFiles`, which
+  that app alone may read, and only until it is closed. The provider reads
+  the shared storage and the temporary files, never the client's data.
+  "Show in Folder" opens the system's app of files at the directory, or its
+  downloads.
+- **A picture on the clipboard** is an address too: of the last one copied, in
+  `cache/shared`. Pasting takes a picture of any app's.
+
 ## One window
 
 Android gives the application one window: Gio shows one view, and a second
@@ -235,9 +302,9 @@ of a panic.
 
 From reading the code, not from running it:
 
-- **Choosing and saving files** starts `kdialog` or `zenity`.
 - **Notifications** show nothing (`internal/notify`).
-- **The microphone, the camera, Mini Apps and opening links** start
-  programs of a desktop.
+- **The microphone, the camera and Mini Apps** start programs of a desktop.
+- **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,
+  and nothing can be shared to it from them.
 - **The icon's whiskers are cut.** gogio gives the whole picture as an
   adaptive icon, of which Android shows the middle two thirds.

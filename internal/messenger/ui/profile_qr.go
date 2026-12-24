@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"io"
 	"strconv"
 	"strings"
 
@@ -19,7 +18,6 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/font"
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -154,7 +152,7 @@ func (p *chatInfo) updateQR(gtx layout.Context, l localization.Catalog) {
 			p.modal.Toast(l.T("history.snapshot_failed") + ": " + mediaErrorText(r.err))
 			break
 		}
-		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(r.png))})
+		copyPicture(gtx, r.png)
 		p.modal.Toast(l.T("info.qr_copied"))
 	default:
 	}

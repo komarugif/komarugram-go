@@ -8,6 +8,7 @@ import (
 	"komarugram/pkg/program"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -52,11 +53,11 @@ func chooseFile(ctx context.Context, filter *fileFilter) fileChoice {
 
 // chooseFiles is chooseFile that may take several files, as the attachment
 // menu does. The chooser is the system's own: kdialog or zenity on Linux,
-// filepanel on Haiku, the Windows and macOS dialogs elsewhere, the page's
-// in a browser. Haiku's filepanel has no filter, so it shows every file.
+// filepanel on Haiku, the Windows and macOS dialogs elsewhere, Android's
+// documents, the page's in a browser. Haiku's filepanel has no filter, so it shows every file.
 func chooseFiles(ctx context.Context, filter *fileFilter, several bool) fileChoice {
-	if runtime.GOOS == "js" {
-		return choosePageFiles(ctx, filter, several)
+	if chosenCopies {
+		return chooseCopies(ctx, filter, several)
 	}
 	var patterns []string
 	if filter != nil {
@@ -183,6 +184,30 @@ func splitPaths(out string) []string {
 		}
 	}
 	return paths
+}
+
+// chosenCopies says that a chooser gives no file of the user's, but a copy of
+// it, each in a temporary directory of its own: a browser's page and an app
+// on Android cannot read the files by path. What takes a file for good keeps
+// a copy of its own.
+const chosenCopies = runtime.GOOS == "js" || runtime.GOOS == "android"
+
+// copyPath makes the directory for a copy of a file called name, and returns
+// the path of the copy in it. The name is anything at all, never a path: one
+// of slashes or dots would leave the directory.
+func copyPath(name string) (string, error) {
+	if err := os.MkdirAll(os.TempDir(), 0o700); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "chosen-")
+	if err != nil {
+		return "", err
+	}
+	name = strings.NewReplacer("/", "_", "\\", "_", "\x00", "_").Replace(name)
+	if name == "" || name == "." || name == ".." {
+		name = "file"
+	}
+	return filepath.Join(dir, name), nil
 }
 
 // errNoChooser is a system without a file chooser the client can open.

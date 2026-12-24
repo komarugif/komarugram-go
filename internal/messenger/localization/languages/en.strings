@@ -1556,6 +1556,7 @@
 "notify.sound" = "Allow sound";
 "notify.text" = "Text";
 "notify.unsupported" = "This browser shows no notifications from this page. They need HTTPS, and on an iPhone or iPad the page must be added to the Home Screen.";
+"open.no_app" = "No app on the device opens this.";
 
 "number.decimal" = ".";
 

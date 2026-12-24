@@ -7,12 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"syscall/js"
 )
 
-// choosePageFiles is the file chooser of a browser's page: an <input
+// chooseCopies is the file chooser of a browser's page: an <input
 // type=file> the page opens. A page cannot read the user's files by path:
 // the files chosen are copied into the page's file system in memory, under
 // the temporary directory, and their paths there are the choice. A
@@ -20,7 +19,7 @@ import (
 //
 // The browser opens a chooser only shortly after the user's click or key,
 // which the frame that handles it is: called later, it fails at once.
-func choosePageFiles(ctx context.Context, filter *fileFilter, several bool) fileChoice {
+func chooseCopies(ctx context.Context, filter *fileFilter, several bool) fileChoice {
 	input := js.Global().Get("document").Call("createElement", "input")
 	input.Set("type", "file")
 	input.Set("multiple", several)
@@ -58,13 +57,6 @@ func choosePageFiles(ctx context.Context, filter *fileFilter, several bool) file
 	if files.IsNull() || files.IsUndefined() || files.Length() == 0 {
 		return fileChoice{}
 	}
-	if err := os.MkdirAll(os.TempDir(), 0o700); err != nil {
-		return fileChoice{err: err}
-	}
-	dir, err := os.MkdirTemp("", "chosen-")
-	if err != nil {
-		return fileChoice{err: err}
-	}
 	var choice fileChoice
 	for i := range files.Length() {
 		file := files.Index(i)
@@ -74,13 +66,10 @@ func choosePageFiles(ctx context.Context, filter *fileFilter, several bool) file
 		}
 		b := make([]byte, data.Get("byteLength").Int())
 		js.CopyBytesToGo(b, js.Global().Get("Uint8Array").New(data))
-		// The name is the file's own, never a path: a name of slashes or
-		// dots would leave the directory.
-		name := strings.NewReplacer("/", "_", "\\", "_").Replace(file.Get("name").String())
-		if name == "" || name == "." || name == ".." {
-			name = fmt.Sprintf("file-%d", i)
+		path, err := copyPath(file.Get("name").String())
+		if err != nil {
+			return fileChoice{err: err}
 		}
-		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			return fileChoice{err: err}
 		}
