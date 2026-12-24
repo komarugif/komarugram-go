@@ -70,7 +70,7 @@ func newComposerHarness(t *testing.T) *composerHarness {
 	p := newChatPage(s, func() {})
 	p.images = &imageOps{}
 	t.Cleanup(p.Close)
-	h := &composerHarness{p: p, now: time.Now(), size: image.Pt(680, 720), chat: 1}
+	h := &composerHarness{p: p, now: time.Now(), size: renderSize(image.Pt(680, 720), 1), chat: 1}
 	h.frame()
 	return h
 }
@@ -449,10 +449,10 @@ func composerRender(t *testing.T) {
 		h.chat, h.kind = mockstore.DemoNotesBot, model.KindBot
 		h.frame()
 		waitBotPage(t, h, "the empty chat of a bot", func() bool { return h.p.bot.empty })
-		h.click(340, 680)
+		h.click(float32(h.size.X/2), float32(h.size.Y-40))
 		waitBotPage(t, h, "the keyboard the bot sets", func() bool { return h.p.bot.keyboard != nil })
 		if os.Getenv("COMPOSER_VIEW") == "bot-keyboard-hidden" {
-			h.click(530, 680)
+			h.click(float32(h.size.X-150), float32(h.size.Y-40))
 			waitBotPage(t, h, "the keyboard hidden", func() bool { return h.p.bot.keyboard == nil })
 		}
 	case "blur":

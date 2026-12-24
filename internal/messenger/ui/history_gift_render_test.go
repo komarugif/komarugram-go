@@ -62,7 +62,7 @@ func giftsAndPlacesRender(t *testing.T) {
 }
 
 func renderGiftsAndPlaces(t *testing.T, dir, theme string, dark bool) {
-	size := image.Pt(960, 900)
+	size := renderSize(image.Pt(960, 900), 1)
 	window, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

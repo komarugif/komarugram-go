@@ -463,6 +463,10 @@ func settingsAccountsRender(t *testing.T) {
 		show = settingsAbout
 	}
 
+	if phone := renderSize(size, 1.25); phone != size {
+		// The sections are drawn whole, and wrap to more in it.
+		size = image.Pt(phone.X, max(phone.Y, size.Y*3/2))
+	}
 	h := newSettingsApp(t, prefs, services, true, size)
 	p := h.app.settings
 	// What Telegram says of the account: the premium section draws it

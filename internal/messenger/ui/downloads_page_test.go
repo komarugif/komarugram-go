@@ -105,7 +105,7 @@ func downloadsRender(t *testing.T) {
 	}
 	base := strings.TrimSuffix(path, ".png")
 	l := localization.For("ru")
-	size := image.Pt(760, 640)
+	size := renderSize(image.Pt(760, 640), 1)
 	p := loadedDownloads(t, sampleDownloads())
 	files := newAttachmentFiles()
 	defer files.Close()

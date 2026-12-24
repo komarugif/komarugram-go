@@ -45,6 +45,7 @@ func (s endedStore) Reconnect()                     {}
 // renderFrames draws frame until animations settle and saves the last one.
 func renderFrames(t *testing.T, size image.Point, path string, frame func(gtx layout.Context)) {
 	t.Helper()
+	size = renderSize(size, 1.25)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

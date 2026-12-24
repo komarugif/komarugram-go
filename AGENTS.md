@@ -125,9 +125,11 @@ settings' About section takes the mascot's scenes, a folder or a URL with
 `index.json`, over their repository
 ([clawd-animations](https://github.com/komarugif/clawd-animations)).
 `go run ./cmd/render-all [dir]` renders all of them, every
-variant, into one directory (about a minute; `komarugram-renders` in the
+variant, into one directory (several minutes; `komarugram-renders` in the
 system's temporary directory by default; `-only composer` for some of
-them). Two runs draw the same pixels, so `-compare DIR` lists the renders
+them). The screens a phone shows are drawn once more
+at a phone's width, into its `phone` directory: `RENDER_PHONE=1` does the
+same for one test (`docs/UI_COMPONENTS.md`, "A phone's width"). Two runs draw the same pixels, so `-compare DIR` lists the renders
 that differ from an earlier run's in `DIR`, each with the box of what
 changed. It takes two full runs, one of them of the code before, and is
 not a step of every change: looking at the renders of the places a

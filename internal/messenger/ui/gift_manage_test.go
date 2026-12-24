@@ -270,7 +270,7 @@ func ownGiftsRender(t *testing.T) {
 	p.OpenOwn(store.Me())
 	p.selectSection(model.SharedGifts)
 	awaitShared(t, p)
-	size := image.Pt(1000, 800)
+	size := renderSize(image.Pt(1000, 800), 1)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

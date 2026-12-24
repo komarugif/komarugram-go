@@ -40,7 +40,39 @@ type render struct {
 	env        []string
 }
 
+// phoneRenders are the runs, by their names, drawn once more at a phone's
+// width (RENDER_PHONE), into the directory phone: the screens a phone shows,
+// one state of each. What draws whole windows of a phone's size already, as
+// one-column, miniapp and viewer-phone, is not among them.
+var phoneRenders = regexp.MustCompile(`^(composer-(` +
+	`text|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-many|files-convert|tasks|voice|round-menu|toast|` +
+	`forward|forward-confirm|folder-invite|channel-readonly|channel-news-add|channel-news-remove|restricted-text|bot-keyboard)` +
+	`|settings-(` +
+	`main|data|data-auto|storage|network|network-reset|appearance|chats|wallpapers|menus|shortcuts|shortcut-record|` +
+	`folders|folder-edit|folder-peers|folder-icons|folder-links|folder-link-edit|folder-link-card|folder-save|folder-tag-colors|` +
+	`visibility|notify|power|premium|privacy|graphics|integrations)` +
+	`|wallet(-(receive|send|collectibles|explorers|keys|phrase))?` +
+	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|` +
+	`snapshot|profiles|shared|own-gifts|notify-permission|toasts)$`)
+
+// renders are all the runs: every screen, then those of phoneRenders at a
+// phone's width.
 func renders() []render {
+	all := screens()
+	for _, r := range all {
+		if !phoneRenders.MatchString(r.name) {
+			continue
+		}
+		env := []string{"RENDER_PHONE=1"}
+		for _, v := range r.env {
+			env = append(env, strings.ReplaceAll(v, "{out}", "{out}/phone"))
+		}
+		all = append(all, render{"phone-" + r.name, r.test, env})
+	}
+	return all
+}
+
+func screens() []render {
 	var all []render
 	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
@@ -224,7 +256,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(out, "phone"), 0o755); err != nil {
 		return err
 	}
 	old, _ := listPNGs(out)
@@ -256,7 +288,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 		if !match.MatchString(r.name) {
 			continue
 		}
-		fmt.Printf("%-28s", r.name)
+		fmt.Printf("%-40s", r.name)
 		// From the package's directory, as go test runs it.
 		// A test that hangs fails with the stacks of its goroutines.
 		cmd := exec.Command(bin, "-test.run", "^"+r.test+"$", "-test.count=1", "-test.v", "-test.timeout="+timeout.String())

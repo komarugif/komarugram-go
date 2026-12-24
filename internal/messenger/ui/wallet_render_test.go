@@ -158,7 +158,7 @@ func walletRender(t *testing.T) {
 		renderDrawer("nav-drawer-reordered", "nav.profile", "nav.settings", "nav.wallet")
 		return
 	}
-	size := image.Pt(640, 900)
+	size := renderSize(image.Pt(640, 900), 1.25)
 	dark := variant == "dark"
 	h := newWalletApp(t, size)
 	if dark {
