@@ -538,7 +538,13 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	var unread *unreadCounter
 	if shade, ok := notifier.(notify.Shade); ok {
 		shade.Opens(func(tag string) {
-			if _, chat, ok := readNoticeTag(tag); ok {
+			_, chat, ok := readNoticeTag(tag)
+			switch {
+			case !ok:
+			case app.Load() == nil:
+				// Its touch started the client: the first window opens it.
+				openAt = model.MessageKey{ChatID: chat}
+			default:
 				openChat(chat, "")
 			}
 		})
