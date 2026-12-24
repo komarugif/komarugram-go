@@ -206,6 +206,31 @@ Telegram for Android does; that client gives a file downloaded in full, by a
 - What VLC and mpv keep in their history of what they played stays there: an
   intent cannot tell them not to.
 
+## One window
+
+Android gives the application one window: Gio shows one view, and a second
+`app.Window` would wait for it, then take the main window's place for good
+the next time Android makes the activity anew (a change of theme does).
+So `appwindow` opens none there:
+
+- **What has a window of its own elsewhere shows over the main one**
+  (`appwindow.Host.Overlay`, `internal/appwindow/layer.go`): the music, an
+  article, a question of a site or a wallet, the report of a panic. It fills
+  a phone and is a card on a wider screen, one at a time, the last opened on
+  top; what is under it is drawn and gets no input. Back, the cross and a
+  touch beside the card close it, but for a question
+  (`Options.TopMost`), which only its own buttons and Back do. This is no
+  window manager, as the page of a browser has (`docs/BUILD_WEB.md`).
+- **The accounts take turns in it** (`accountWindows.takeTurns`,
+  `appwindow.Host.Replace`), and so does a sign-in, with a way back to the
+  account it was opened from. The account that leaves runs on, as one closed
+  to the tray does on a desktop. The browser's client does the same.
+- **The media viewer offers no window of its own** (`Services.OneWindow`).
+
+The demo has a second account to try it with: Add account in the settings
+goes through the sign-in of `-demo-signin`. `-demo-panic` shows the report
+of a panic.
+
 ## What is known to be missing
 
 From reading the code, not from running it:

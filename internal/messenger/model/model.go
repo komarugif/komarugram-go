@@ -287,7 +287,8 @@ type Accounts interface {
 	All() []AccountInfo
 	Open(id string)
 	// Add opens a window that signs in to another account, or shows the one
-	// already doing it.
+	// already doing it. Where the client has one window, the accounts and
+	// the sign-in take turns in it.
 	Add()
 	// LogOut ends the account's session in Telegram, closes its window and
 	// deletes its data from this computer.

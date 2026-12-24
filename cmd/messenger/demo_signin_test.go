@@ -47,7 +47,7 @@ func TestDemoSignInGoesThroughEveryStep(t *testing.T) {
 	defer cancel()
 	l := login.New(nil)
 	done := make(chan error, 1)
-	go func() { done <- demoSignIn(ctx, l, 0) }()
+	go func() { done <- demoSignIn(ctx, l, true, 0) }()
 
 	// The offers come first, and each waits to be answered.
 	waitStep(t, l, login.StepInstall)
@@ -111,7 +111,7 @@ func TestDemoSignInEndsWithItsWindow(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	l := login.New(nil)
 	done := make(chan error, 1)
-	go func() { done <- demoSignIn(ctx, l, 0) }()
+	go func() { done <- demoSignIn(ctx, l, true, 0) }()
 	waitStep(t, l, login.StepInstall)
 	cancel()
 	select {

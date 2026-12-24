@@ -36,7 +36,6 @@ import (
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/localization"
-	"komarugram/internal/messenger/login"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/peerbadges"
@@ -464,8 +463,6 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			}
 		}
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
 	opts := windowOptions(prefs)
 	opts.ProfileName = "demo"
 	opts.DemoPanic = panicDemo
@@ -568,42 +565,42 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			flushMedia()
 		}
 	}
-	process.Open(appwindow.Spec{Options: opts, Closed: stop, Build: func(w *appwindow.Window) appwindow.Content {
-		content := ui.New(w, store, ui.Services{
+	accounts := &demoAccounts{
+		process: process, options: opts, phoneFirst: sim || hasSIM(),
+		services: ui.Services{
 			Preferences:   prefs,
 			Proxies:       proxies,
 			PingProxy:     demoPing,
 			MiniApps:      miniApps(prefs),
 			Security:      protection,
 			OpenWindow:    process.Open,
+			OneWindow:     process.Overlay,
 			OfferEmoji:    !quiet,
 			MediaControls: media,
 			// The demo's messages come only with -demo-notify.
 			OfferNotifications: inBrowser && receive > 0 && !quiet,
-		})
-		window.Store(w)
-		app.Store(content)
-		if openAt.ChatID != 0 {
-			// The first window only: one opened again from the tray
-			// stays where the user is.
-			content.OpenMessage(openAt.ChatID, openAt.MessageID)
-			openAt = model.MessageKey{}
-		}
-		if signIn {
-			l := login.New(w.Invalidate)
-			if sim || hasSIM() {
-				l.StartWithPhone()
+		},
+		opened: func(a *demoAccount, w *appwindow.Window, content *ui.App) {
+			window.Store(w)
+			if a.store != store {
+				a.store.SetChanged(w.Invalidate)
+				return
 			}
-			content.RequireDemoLogin(l)
-			go func() {
-				defer crash.Recover("demo sign-in", nil)
-				if err := demoSignIn(ctx, l, demoPause); err != nil && !errors.Is(err, context.Canceled) {
-					log.Print(err)
-				}
-			}()
-		}
-		return content
-	}})
+			app.Store(content)
+			if openAt.ChatID != 0 {
+				// The first window only: one opened again from the tray
+				// stays where the user is.
+				content.OpenMessage(openAt.ChatID, openAt.MessageID)
+				openAt = model.MessageKey{}
+			}
+		},
+		closed: func(w *appwindow.Window) { window.CompareAndSwap(w, nil) },
+	}
+	first := &demoAccount{id: demoAccountID, store: store}
+	if !signIn {
+		accounts.list = []*demoAccount{first}
+	}
+	process.Open(accounts.spec(first, signIn))
 	process.Main()
 }
 
@@ -634,7 +631,7 @@ func windowOptions(prefs *preferences.Store) appwindow.Options {
 // asked, in the language of catalog. quit ends the process, nil for closing
 // every window.
 func newProcess(profile bool, profileDir string, catalog localization.Catalog, quit func()) *appwindow.Host {
-	process := new(appwindow.Host)
+	process := &appwindow.Host{Overlay: runtime.GOOS == "android"}
 	process.EnableCrashDialogs()
 	process.BeforeExit = ui.WaitForRecordings
 	if quit == nil {

@@ -929,6 +929,7 @@
 "wallet.send" = "lng_wallet_send_title";
 "wallet.state_error" = "lng_wallet_state_error";
 "wallet.unavailable" = "lng_wallet_unavailable";
+"window.close" = "lng_close";
 "nav.news" = "lng_menu_news";
 "news.for_you" = "lng_news_for_you";
 "news.added" = "lng_news_added";

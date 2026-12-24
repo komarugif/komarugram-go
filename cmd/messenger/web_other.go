@@ -4,8 +4,14 @@
 
 package main
 
+import "runtime"
+
 // inBrowser is set when the client runs in a browser's page; see web_js.go.
 const inBrowser = false
+
+// oneWindow is whether the accounts take turns in one window: Android has
+// one, and a browser's page is one.
+const oneWindow = runtime.GOOS == "android"
 
 // storeKept is set when what the client keeps outlives it.
 func storeKept() bool { return true }

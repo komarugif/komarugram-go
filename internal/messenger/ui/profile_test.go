@@ -101,10 +101,10 @@ func TestProfileEditShowsTakenUsername(t *testing.T) {
 func TestAccountSubtitleHidesIdentifiers(t *testing.T) {
 	l := localization.For("ru")
 	a := model.AccountInfo{ID: "1", Username: "ada", Phone: "+100"}
-	if got := accountSubtitle(a, "1", false, l); got != "@ada · "+l.T("settings.current") {
+	if got := accountSubtitle(a, "1", false, false, l); got != "@ada · "+l.T("settings.current") {
 		t.Errorf("open subtitle %q", got)
 	}
-	if got := accountSubtitle(a, "1", true, l); got != l.T("settings.current") {
+	if got := accountSubtitle(a, "1", false, true, l); got != l.T("settings.current") {
 		t.Errorf("private subtitle %q", got)
 	}
 }

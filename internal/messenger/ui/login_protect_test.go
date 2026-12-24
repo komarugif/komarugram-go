@@ -22,6 +22,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
+	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 )
 
@@ -279,5 +280,21 @@ func TestSignInBack(t *testing.T) {
 		}
 		router.Queue(press, key.Event{Name: key.NameEscape, State: key.Release})
 		at(first)
+		// Opened from an account, the sign-in goes back to it from there.
+		left := 0
+		page.corner = &loginCorner{
+			mode: func() themeMode { return themeLight }, language: func() string { return "ru" },
+			proxy: newProxyDialog(newProxyView(proxy.NewStore("", nil), nil, func() {})),
+			leave: func() { left++ },
+		}
+		frame()
+		if !router.WantsKey(press) {
+			t.Fatalf("phone first %v: Back does not go to the account", phoneFirst)
+		}
+		router.Queue(press, key.Event{Name: key.NameEscape, State: key.Release})
+		frame()
+		if left != 1 {
+			t.Fatalf("phone first %v: went back to the account %d times", phoneFirst, left)
+		}
 	}
 }

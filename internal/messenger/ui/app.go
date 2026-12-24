@@ -260,6 +260,7 @@ type App struct {
 	// proxies are the proxies of the window, for its settings and its sign-in.
 	proxies      *proxyView
 	importTData  func(ctx context.Context, archive []byte) error
+	leaveSignIn  func()
 	security     *securityView
 	windowLocked *atomic.Bool
 	visualLock   *visualLockView
@@ -287,6 +288,17 @@ type Services struct {
 	// OpenWindow opens another window in this process, such as a photo
 	// viewer of its own. Without it, the viewer offers no such button.
 	OpenWindow func(appwindow.Spec)
+	// OneWindow tells that what OpenWindow opens shows over this window, as
+	// on Android: a photo has nothing to gain from it over the viewer.
+	OneWindow bool
+	// LeaveSignIn goes back to the account the user added another one from,
+	// where the sign-in took its window's place; nil where the sign-in has
+	// a window of its own, to close, or no account to go back to.
+	LeaveSignIn func()
+	// AccountsTakeTurns tells that the accounts, and a sign-in, take turns
+	// in this window rather than open windows of their own: the settings
+	// word their list so.
+	AccountsTakeTurns bool
 	// OfferEmoji lets the window offer an emoji pack where no font of the
 	// system has emoji (emoji_offer.go); tests and renders leave it off.
 	OfferEmoji bool
@@ -468,6 +480,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.proxy = a.proxies
 	a.settings.uninstall = services.Uninstall
 	a.importTData = services.ImportTData
+	a.leaveSignIn = services.LeaveSignIn
 	a.settings.shortcuts = newShortcutSettings(a.shortcutPrefs, a.preferences.SetShortcuts, a.shortcutCatalog, w.Invalidate, &a.settings.toast)
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
@@ -534,6 +547,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		a.visibilityChanged()
 	}
+	a.settings.accountsTakeTurns = services.AccountsTakeTurns
 	a.settings.hasAccount = func() bool { return a.accountID() != "" }
 	a.settings.lookView.look = func() preferences.Look { return a.preferences.Global().Look }
 	a.settings.lookView.setLook = func(l preferences.Look) {
@@ -1005,7 +1019,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		if services.OpenWindow != nil {
 			a.openWindow = services.OpenWindow
 			a.history.openMusic = a.openMusicWindow
-			a.viewer.popout = a.openViewerWindow
+			if !services.OneWindow {
+				a.viewer.popout = a.openViewerWindow
+			}
 			a.history.openArticle = a.openArticleWindow
 			a.history.openSourceWindow = a.openSourceWindow
 			if a.comments != nil {
@@ -1266,6 +1282,7 @@ func (a *App) RequireLogin(l *login.Login) {
 		language:    func() string { return a.preferences.Global().Language },
 		setLanguage: a.setLanguage,
 		proxy:       newProxyDialog(a.proxies),
+		leave:       a.leaveSignIn,
 	}
 	if a.importTData != nil {
 		a.signIn.corner.tdata = newTDataImport(a.importTData, a.window.Invalidate)

@@ -1429,6 +1429,7 @@
 "login.hint" = "Подсказка: {password_hint}.";
 "login.in_use" = "Этот сеанс уже открыт в другом окне приложения.";
 "login.language" = "Язык";
+"login.leave" = "Вернуться к аккаунту";
 "login.locked" = "Локальные данные заблокированы.";
 "login.next" = "Далее";
 "login.no_account" = "Для этого номера нет аккаунта Telegram. Регистрация здесь не поддерживается.";
@@ -2355,6 +2356,7 @@
 "settings.about" = "О приложении";
 "settings.account" = "Аккаунт";
 "settings.add_account" = "Добавить аккаунт";
+"settings.add_account_here" = "Войти по номеру телефона или QR-коду";
 "settings.add_account_hint" = "Войти по номеру телефона в новом окне";
 "settings.animations" = "Анимации";
 "settings.appearance" = "Оформление";
@@ -2414,6 +2416,7 @@
 "settings.storage_none" = "ничего не хранить";
 "settings.storage_per_app" = "отдельно для каждого приложения";
 "settings.storage_shared" = "общее хранилище аккаунта";
+"settings.switch_to" = "Перейти";
 "settings.system_accent" = "Системный акцентный цвет";
 "settings.system_dark" = "Система сообщает тёмную тему.";
 "settings.system_light" = "Система сообщает светлую тему.";
@@ -2944,6 +2947,7 @@
 "weekday.5" = "пт";
 "weekday.6" = "сб";
 
+"window.close" = "Закрыть";
 "window.copied" = "Отчёт скопирован";
 "window.copy" = "Скопировать";
 "window.error_title" = "Ошибка приложения";

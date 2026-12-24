@@ -25,28 +25,28 @@ func (t *fakeTray) Available() bool { return t.available }
 
 func TestKeepInBackground(t *testing.T) {
 	h := newAccountWindows(nil, appwindow.Options{}, nil, nil, nil, preferences.Memory(), nil, nil)
-	if h.keepInBackground("a") {
+	if h.keepInBackground("a", false) {
 		t.Fatal("kept without a tray")
 	}
 	icon := &fakeTray{available: true}
 	h.tray = icon
-	if !h.keepInBackground("a") {
+	if !h.keepInBackground("a", false) {
 		t.Fatal("account not kept with the icon shown")
 	}
-	if h.keepInBackground("") {
+	if h.keepInBackground("", false) {
 		t.Fatal("a window without an account kept its session")
 	}
 	icon.available = false
-	if h.keepInBackground("a") {
+	if h.keepInBackground("a", false) {
 		t.Fatal("kept although no panel shows the icon")
 	}
 	icon.available = true
 	h.leaving["a"] = true
-	if h.keepInBackground("a") {
+	if h.keepInBackground("a", false) {
 		t.Fatal("an account being logged out of kept running")
 	}
 	h.Quit()
-	if h.keepInBackground("b") {
+	if h.keepInBackground("b", false) {
 		t.Fatal("kept while quitting")
 	}
 }

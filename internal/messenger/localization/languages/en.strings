@@ -1365,6 +1365,7 @@
 "login.hint" = "Hint: {password_hint}.";
 "login.in_use" = "This session is open in another window of the app.";
 "login.language" = "Language";
+"login.leave" = "Back to the account";
 "login.locked" = "Local data is locked.";
 "login.next" = "Next";
 "login.no_account" = "There is no Telegram account for this number. Signing up is not supported here.";
@@ -2255,6 +2256,7 @@
 "settings.about" = "About";
 "settings.account" = "Account";
 "settings.add_account" = "Add account";
+"settings.add_account_here" = "Sign in with a phone number or a QR code";
 "settings.add_account_hint" = "Sign in with a phone number in a new window";
 "settings.animations" = "Animations";
 "settings.appearance" = "Appearance";
@@ -2314,6 +2316,7 @@
 "settings.storage_none" = "store nothing";
 "settings.storage_per_app" = "separate for every app";
 "settings.storage_shared" = "shared account storage";
+"settings.switch_to" = "Switch";
 "settings.system_accent" = "System accent color";
 "settings.system_dark" = "The system reports a dark theme.";
 "settings.system_light" = "The system reports a light theme.";
@@ -2827,6 +2830,7 @@
 "weekday.5" = "Fri";
 "weekday.6" = "Sat";
 
+"window.close" = "Close";
 "window.copied" = "Report copied";
 "window.copy" = "Copy";
 "window.error_title" = "Application error";

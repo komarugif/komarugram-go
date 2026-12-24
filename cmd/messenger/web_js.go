@@ -11,6 +11,10 @@ import (
 // the page's file system (web/memfs.js).
 const inBrowser = true
 
+// oneWindow has the accounts take turns in the page's window; see
+// web_other.go.
+const oneWindow = true
+
 // storeKept reports whether what the client keeps is on the browser's disk
 // (web/store.js), and outlives the page. Without one, as in a page without
 // HTTPS, it is in the page's memory. The page's loader tells.

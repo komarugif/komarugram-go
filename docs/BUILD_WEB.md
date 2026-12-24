@@ -196,6 +196,14 @@ callbacks. This uses `_scheduledTimeouts` and `_resume` in Go's
 tests with `node --test web/crash.test.js`. The demo's `demo-panic`
 exercises a recovered panic, so the client keeps running.
 
+## Accounts
+
+The accounts take turns in the page's main window, and a sign-in to another
+one does too, with a button back (`accountWindows.takeTurns`,
+`appwindow.Host.Replace`; Android does the same). The one that leaves stays
+connected, tells of its messages and counts in the title, until the page is
+closed; the page then opens with the one used last.
+
 ## Signing in with a real account
 
 Every sign-in is a new authorization of the account, listed in Telegram's

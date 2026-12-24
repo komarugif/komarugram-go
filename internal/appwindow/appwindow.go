@@ -113,6 +113,8 @@ type Window struct {
 	transparent, blurred    bool
 	frameDark, frameDarkSet bool
 	frameColor              color.NRGBA
+	// barsColor is the color the system's bars were given last (Android).
+	barsColor color.NRGBA
 	// blurAsked is whether blur was asked for last; frame is the window's
 	// own frame, drawn where the blur leaves it without the system's.
 	blurAsked bool
@@ -136,6 +138,14 @@ type Window struct {
 	// backdrop is the desktop the window draws behind its content, when it
 	// blurs it by itself.
 	backdrop backdrop
+	// focused and minimized are what the system told of the window last, and
+	// taken is whether the window was another content's before; see Replace.
+	focused, minimized, taken bool
+	turn                      turn
+	// over are the contents over this one, and layer is this one's place
+	// over another window, nil for a window of the system; see Host.Overlay.
+	over  layers
+	layer *layer
 }
 
 // Translucency reports whether the window is transparent and whether the
@@ -234,13 +244,23 @@ func (w *Window) SetFrameColor(c color.NRGBA) {
 	same := w.frameColor == c
 	w.frameColor = c
 	w.titleMu.Unlock()
-	if same || w.Window == nil {
+	if !same && w.Window != nil && runtime.GOOS == "darwin" {
+		w.Option(app.FrameColor(c))
+	}
+}
+
+// colorBars gives the system's bars (Android) the frame's color, or the one
+// of l, which is over the window. It runs in every frame, on the window's
+// goroutine.
+func (w *Window) colorBars(l *layer) {
+	if runtime.GOOS != "android" || w.Window == nil {
 		return
 	}
-	switch runtime.GOOS {
-	case "darwin":
-		w.Option(app.FrameColor(c))
-	case "android":
+	w.titleMu.Lock()
+	c := w.frameColor
+	w.titleMu.Unlock()
+	if c = l.barsUnder(c); c != w.barsColor {
+		w.barsColor = c
 		w.Option(app.StatusColor(c), app.NavigationColor(c))
 	}
 }
@@ -313,7 +333,13 @@ func MainMany(specs []Spec) {
 type Host struct {
 	// BeforeExit flushes process-scoped diagnostics after all windows close.
 	BeforeExit func()
-	windows    map[*Window]struct{}
+	// Overlay has a window opened while another is shown appear over that
+	// one, inside it, where the system gives the application one window
+	// (Android). It is set before the first window opens.
+	Overlay bool
+	// main is the window the others are shown over, with Overlay.
+	main    *Window
+	windows map[*Window]struct{}
 	// hidden are the windows minimized or not presented. When they are all
 	// of them, release gives the memory they dropped back to the system.
 	hidden  map[*Window]struct{}
@@ -543,9 +569,15 @@ func releaseMemory() {
 	}
 }
 
-// Open starts a window asynchronously.
+// Open starts a window asynchronously, or with Overlay shows it over the one
+// there is.
 func (h *Host) Open(spec Spec) {
 	h.mu.Lock()
+	if main := h.main; main != nil {
+		h.mu.Unlock()
+		h.openOver(main, spec)
+		return
+	}
 	h.remaining++
 	w := &Window{Window: new(app.Window), host: h, title: spec.Options.Title}
 	w.blurAsked = spec.Options.Transparent && spec.Options.BlurBehind
@@ -554,6 +586,9 @@ func (h *Host) Open(spec Spec) {
 		h.windows = map[*Window]struct{}{}
 	}
 	h.windows[w] = struct{}{}
+	if h.Overlay {
+		h.main = w
+	}
 	h.mu.Unlock()
 	go func() {
 		opts := spec.Options
@@ -563,14 +598,25 @@ func (h *Host) Open(spec Spec) {
 		if opts.TopMost {
 			w.Option(app.TopMost(true))
 		}
-		err := runSafely(w, opts, spec.Build, spec.Activated)
-		if err != nil {
-			log.Println(err)
-			h.failed.Store(true)
+		w.Page = pagevideo.NewHost()
+		var err error
+		for {
+			var replaced bool
+			replaced, err = runSafely(w, spec.Options, spec.Build, spec.Activated)
+			if err != nil {
+				log.Println(err)
+				h.failed.Store(true)
+			}
+			if spec.Closed != nil {
+				spec.Closed()
+			}
+			if !replaced {
+				break
+			}
+			w, spec = h.succeed(w)
 		}
-		if spec.Closed != nil {
-			spec.Closed()
-		}
+		w.Page.Close()
+		opts = spec.Options
 		// A panic has its own dialog. What else ends a window is the system
 		// refusing it, a GPU context mostly, and another window would fail
 		// the same way: the system's message box tells it, before the
@@ -583,6 +629,9 @@ func (h *Host) Open(spec Spec) {
 		h.releaseLaterLocked()
 		delete(h.windows, w)
 		delete(h.hidden, w)
+		if h.main == w {
+			h.main = nil
+		}
 		// The windows left may all be hidden.
 		h.scheduleReleaseLocked()
 		h.mu.Unlock()
@@ -590,12 +639,12 @@ func (h *Host) Open(spec Spec) {
 	}()
 }
 
-func runSafely(w *Window, opts Options, build func(*Window) Content, activated func()) (err error) {
+func runSafely(w *Window, opts Options, build func(*Window) Content, activated func()) (replaced bool, err error) {
 	where := "window " + opts.Title
 	if opts.panicDialog {
 		where = panicDialogWhere
 	}
-	defer crash.Recover(where, func(p *crash.Panic) { err = p })
+	defer crash.Recover(where, func(p *crash.Panic) { replaced, err = false, p })
 	return run(w, opts, build, activated)
 }
 
@@ -619,9 +668,9 @@ func (h *Host) EnableCrashDialogs() {
 	h.crashOnce.Do(func() { crash.Subscribe(h.showPanic) })
 }
 
-func run(w *Window, opts Options, build func(w *Window) Content, activated func()) error {
-	w.Page = pagevideo.NewHost()
-	defer w.Page.Close()
+// run shows the content in w until the window is closed, or reports that
+// another content is to take its place.
+func run(w *Window, opts Options, build func(w *Window) Content, activated func()) (replaced bool, err error) {
 	w.profileName = opts.ProfileName
 	w.Motion = motion.New(w.Invalidate)
 	defer w.Motion.Close()
@@ -632,12 +681,12 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 	if closer, ok := content.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
+	defer w.closeLayers()
 	defer w.setDesktopView(wallpaper.View{})
 
 	var ops op.Ops
 	var fallback panicScreen
 	demoPanicked := false
-	focused := false
 	where := "window " + opts.Title
 	if opts.panicDialog {
 		where = panicDialogWhere
@@ -649,7 +698,35 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 	// theme is the content's theme of the last frame that had one, for
 	// the window's frame around a panic, without asking the content again.
 	var theme *token.Theme
+	// tellFocus tells the content whether it has the keyboard: not while
+	// another is over it.
+	focused := false
+	tellFocus := func(covered bool) {
+		has := w.focused && !covered
+		if observer, ok := content.(interface{ SetFocused(bool) }); ok && has != focused {
+			tell(func() { observer.SetFocused(has) })
+		}
+		focused = has
+	}
+	if w.taken {
+		// The system told the content before this one of the window, and
+		// does not tell it again.
+		if observer, ok := content.(interface{ SetMinimized(bool) }); ok && w.minimized {
+			tell(func() { observer.SetMinimized(true) })
+		}
+		if observer, ok := content.(interface{ SetSuspended(bool) }); ok && w.suspended.Load() {
+			tell(func() { observer.SetSuspended(true) })
+		}
+		if w.focused && activated != nil {
+			tell(activated)
+		}
+		tellFocus(false)
+		w.Window.Invalidate()
+	}
 	for {
+		if w.Replaced() {
+			return true, nil
+		}
 		ev := w.Event()
 		w.applyTitle()
 		if handle, ok := viewHandle(ev); ok {
@@ -664,7 +741,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 		w.desktopEvent(ev)
 		switch e := ev.(type) {
 		case app.DestroyEvent:
-			return e.Err
+			return false, e.Err
 		case app.ConfigEvent:
 			wasFullscreen := w.fullscreen
 			w.fullscreen = e.Config.Mode == app.Fullscreen
@@ -692,6 +769,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				}
 			}
 			hidden := e.Config.Suspended || e.Config.Mode == app.Minimized
+			w.minimized = hidden
 			if observer, ok := content.(interface{ SetMinimized(bool) }); ok {
 				tell(func() { observer.SetMinimized(hidden) })
 			}
@@ -699,6 +777,11 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				if observer, ok := content.(interface{ SetSuspended(bool) }); ok {
 					tell(func() { observer.SetSuspended(hidden) })
 				}
+				w.tellLayers(func(c Content) {
+					if observer, ok := c.(interface{ SetSuspended(bool) }); ok {
+						observer.SetSuspended(hidden)
+					}
+				})
 				if hidden {
 					// Reset keeps the buffers of the last frame; a hidden
 					// window gives them back.
@@ -716,13 +799,11 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 					w.Invalidate()
 				}
 			}
-			if e.Config.Focused && !focused && activated != nil {
+			if e.Config.Focused && !w.focused && activated != nil {
 				tell(activated)
 			}
-			if observer, ok := content.(interface{ SetFocused(bool) }); ok && e.Config.Focused != focused {
-				tell(func() { observer.SetFocused(e.Config.Focused) })
-			}
-			focused = e.Config.Focused
+			w.focused = e.Config.Focused
+			tellFocus(w.covered())
 		case app.DropEvent:
 			// Files dragged from other programs, where the content is.
 			if target, ok := content.(interface{ Drop(app.DropEvent) }); ok {
@@ -749,7 +830,18 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				frame.Window = opts.ProfileName
 			}
 			w.applyCapture()
+			// What is over the window takes its input: it is drawn first,
+			// and what is under it as it stands.
+			over := w.topLayer()
+			var overlay op.CallOp
+			if over != nil {
+				overlay = w.layoutLayer(app.NewContext(&w.over.ops, e), over, e.Size, e.Insets)
+			}
+			tellFocus(over != nil)
 			gtx := app.NewContext(&ops, e)
+			if over != nil {
+				gtx = gtx.Disabled()
+			}
 			gtx.Values = make(map[string]any)
 			pagevideo.With(gtx, w.Page)
 			if !frame.At.IsZero() {
@@ -813,7 +905,8 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				// A panic leaves clip/transform stacks unbalanced and the frame
 				// half recorded, so it is dropped as a whole.
 				recovered := recoverContent(content)
-				w.layoutPanic(&ops, e, theme, title, window, p, &fallback, recovered)
+				w.layoutPanic(&ops, e, theme, title, window, p, &fallback, recovered, overlay)
+				w.colorBars(over)
 				continue
 			} else if quit {
 				if runtime.GOOS == "js" {
@@ -823,7 +916,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 					w.Perform(system.ActionClose)
 					continue
 				}
-				return nil
+				return false, nil
 			}
 			if trace != nil {
 				frame.Layout = time.Since(phase)
@@ -832,6 +925,8 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			below.Pop()
 			w.frame.layoutBorder(gtx, window)
 			area.Pop()
+			overlay.Add(gtx.Ops)
+			w.colorBars(over)
 			w.Page.Begin()
 			e.Frame(gtx.Ops)
 			w.Page.End()
@@ -870,8 +965,9 @@ func (w *Window) tellNativeView(content Content, tell func(fn func())) {
 // window's frame, with the theme of the last frame that had one, around
 // the panic's text. The window's frame is drawn only when it does not
 // panic in turn, and the text alone otherwise. With recovered, the content
-// recovered, and is drawn again at once.
-func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, title string, window image.Point, p *crash.Panic, fallback *panicScreen, recovered bool) {
+// recovered, and is drawn again at once. What is over the window, overlay,
+// stays there: it may be what tells of the panic.
+func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, title string, window image.Point, p *crash.Panic, fallback *panicScreen, recovered bool, overlay op.CallOp) {
 	ops.Reset()
 	gtx := app.NewContext(ops, e)
 	gtx.Values = make(map[string]any)
@@ -899,6 +995,7 @@ func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, 
 	if recovered {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	overlay.Add(gtx.Ops)
 	e.Frame(gtx.Ops)
 	w.Page.End()
 }
@@ -934,6 +1031,10 @@ func (w *Window) handleKeys(gtx layout.Context, opts Options) bool {
 
 // Invalidate counts external redraw requests only while diagnostics is enabled.
 func (w *Window) Invalidate() {
+	if w.layer != nil {
+		w.layer.parent.Invalidate()
+		return
+	}
 	if w.suspended.Load() {
 		if r := diagnostics.Current(); r != nil && w.profileName != "" {
 			r.Count(w.profileName, "window.invalidate-suppressed")

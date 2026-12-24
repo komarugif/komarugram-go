@@ -175,11 +175,13 @@ type settingsPage struct {
 	trusted  *trustedSitesView
 	security *securityView
 	// proxy is the proxies; nil hides their section.
-	proxy       *proxyView
-	accounts    model.Accounts
-	accountID   func() string
-	accountRows map[string]*settingsItem
-	addAccount  settingsItem
+	proxy    *proxyView
+	accounts model.Accounts
+	// accountsTakeTurns is Services.AccountsTakeTurns.
+	accountsTakeTurns bool
+	accountID         func() string
+	accountRows       map[string]*settingsItem
+	addAccount        settingsItem
 	// logOut asks to leave the window's account; confirmLogOut does it.
 	logOut           settingsItem
 	confirmingLogOut bool
@@ -1387,10 +1389,14 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 						}
 						return row.layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return p.layoutAccountAvatar(gtx, account, name)
-						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.isPrivate(), l))
+						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.accountsTakeTurns, p.isPrivate(), l))
 					}))
 				}
 				if p.accounts != nil {
+					addHint := "settings.add_account_hint"
+					if p.accountsTakeTurns {
+						addHint = "settings.add_account_here"
+					}
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						// The icon takes an avatar's place, so that the text lines up with the names.
 						slot, iconPx := gtx.Dp(accountAvatarSize), gtx.Dp(24)
@@ -1400,7 +1406,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 									return iconAddAccount(gtx, sc.Primary.Color)
 								})
 							})
-						}, slot, l.T("settings.add_account"), l.T("settings.add_account_hint"))
+						}, slot, l.T("settings.add_account"), l.T(addHint))
 					}))
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -1895,7 +1901,7 @@ func privacyText(security string, private bool, l localization.Catalog) string {
 }
 
 // accountSubtitle says who the account is and what a click on it does.
-func accountSubtitle(account model.AccountInfo, currentID string, private bool, l localization.Catalog) string {
+func accountSubtitle(account model.AccountInfo, currentID string, takeTurns, private bool, l localization.Catalog) string {
 	// Visual privacy leaves the name only: the list is not the place to
 	// uncover the phone number or the username one by one.
 	who := account.Phone
@@ -1908,6 +1914,8 @@ func accountSubtitle(account model.AccountInfo, currentID string, private bool, 
 	action := l.T("settings.open_new")
 	if account.ID == currentID {
 		action = l.T("settings.current")
+	} else if takeTurns {
+		action = l.T("settings.switch_to")
 	} else if account.Open {
 		action = l.T("settings.show_open")
 	}
