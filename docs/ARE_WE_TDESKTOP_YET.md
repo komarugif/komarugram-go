@@ -697,7 +697,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 
 | Что | tdesktop 7.3.1 | KomaruGram-Go | Статус |
 |---|---|---|---|
-| Звук (Opus/AAC/MP3/FLAC) | нативный ffmpeg в процессе | wasm-декодеры (`pkg/opus`, `pkg/drdec` в бинарнике, `pkg/aac` скачивается); на Android M4A — кодек системы | ✅ эквивалент |
+| Звук (Opus/AAC/MP3/FLAC) | нативный ffmpeg в процессе | wasm-декодеры (`pkg/opus`, `pkg/drdec` в бинарнике, `pkg/aac` скачивается); на Android M4A — кодек системы | ✅ эквивалент; M4A в песочнице на слух не проверен |
 | Видео H.264/VP9 | нативный, кадры в окне | внешний ffmpeg, кадры через Gio; H.264 — `pkg/h264` (wasm), VP9 — `pkg/vp9` (wasm); на Android — кодеки системы, в браузере — `<video>` | 🟡 подход иной, поведение то же |
 | GIF/TGS | нативный | `pkg/tgswebm` (wasm) | ✅ |
 | Кружки | нативный + float | `pkg/h264` (wasm) в окне + плавающий кружок | ✅ |
