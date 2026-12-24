@@ -292,10 +292,15 @@ func mediaViewerRender(t *testing.T) {
 		}
 	}
 	// VIEWER_HOVER: the pointer over the play button of the controls of a
-	// video or a GIF (VIEWER_GIFS), its hover faded in.
+	// video or a GIF (VIEWER_GIFS), or over the editor's Cancel, its hover
+	// faded in.
 	if os.Getenv("VIEWER_HOVER") != "" {
+		over := "viewer.tip_pause"
+		if edit != "" {
+			over = "editor.cancel"
+		}
 		frame()
-		hoverLabel(t, &router, localization.For("ru").T("viewer.tip_pause"))
+		hoverLabel(t, &router, localization.For("ru").T(over))
 		for range 20 {
 			frame()
 			time.Sleep(15 * time.Millisecond)

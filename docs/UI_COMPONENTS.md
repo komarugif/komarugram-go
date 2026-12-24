@@ -686,7 +686,12 @@ size-stability fixes remain in place.
   The viewer's picture stays until the editor's has come and is over it, a
   video being paused for it and played on after; with animations off all of it
   is at once.
-  `VIEWER_EDIT` renders it: paint, crop, text, shapes, turned, stickers, opening, opening-late, choice,
+  A window under 600 dp (`viewerSides`) has rows of its own
+  (`viewer_edit_narrow.go`): Undo and Redo over the picture, the colors in a row
+  apart, the size as long as the tools leave it, Cancel and Done as icons. A
+  tool added goes into `toolsNow`, which both are made of, and must fit 360 dp
+  (`TestEditFitsPhone`).
+  `VIEWER_EDIT` renders it, with `VIEWER_PHONE` the narrow one: paint, crop, text, shapes, turned, stickers, opening, opening-late, choice,
   work, failed, discard, with `VIEWER_DARK` for dialogs of a dark theme.
 - **A profile photo that plays** stays a photo in the viewer (`model.MessagePhoto`, its
   video in `MessageMedia.Motion`, of which `motionOf` makes a GIF): the video's pictures
