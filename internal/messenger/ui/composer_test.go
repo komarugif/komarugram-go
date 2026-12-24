@@ -383,6 +383,29 @@ func composerRender(t *testing.T) {
 		h.chat = 2
 		h.frame()
 		h.p.composer.draft(2).editor.SetText("Встречаемся в субботу у фонтана")
+	case "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker":
+		// The bar as tall as its text: two lines, four, more than it makes
+		// room for, a reply's strip over them, and the picker over the bar.
+		h.p.composer.pickerOpen = false
+		view := os.Getenv("COMPOSER_VIEW")
+		classic := strings.HasSuffix(view, "-classic")
+		h.p.classic = func() bool { return classic }
+		h.chat = 2
+		h.frame()
+		lines := 4
+		switch {
+		case strings.HasPrefix(view, "lines-two"):
+			lines = 2
+		case strings.HasPrefix(view, "lines-limit"):
+			lines = 14
+		}
+		d := h.p.composer.draft(2)
+		fillField(&d.editor, composerLines(lines))
+		if strings.HasPrefix(view, "lines-reply") {
+			m := h.p.messages[len(h.p.messages)-1]
+			d.reply = &m
+		}
+		h.p.composer.pickerOpen = view == "lines-picker"
 	case "custom-emoji":
 		h.p.composer.pickerOpen = false
 		h.chat = 2

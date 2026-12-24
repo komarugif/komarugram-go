@@ -1099,15 +1099,24 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	top, bottom, tail := 0, 0, gtx.Dp(80)
 	// cover is how much of the history's bottom the composer hides.
 	cover := 0
+	reply, bar := 0, composerBarHeight(gtx, size)
+	if p.composer != nil {
+		if !p.frozen.Frozen() {
+			// The strip of the message replied to takes room over the
+			// composer.
+			reply = p.composer.replyHeight(gtx, c.ID, classic) + p.keyboardHeight(gtx, classic, size)
+		}
+		// The bar's height leaves room for the strip.
+		bar = p.composer.barHeight(gtx, p, c.ID, size, classic)
+	}
 	if p.composer != nil && !classic {
-		cover = floatingComposerCover(gtx, size)
+		cover = floatingComposerCover(gtx, size, bar)
+		tail += bar - composerBarHeight(gtx, size)
 	}
 	if classic {
-		bottom, tail = composerBarHeight(gtx, size), gtx.Dp(8)
+		bottom, tail = bar, gtx.Dp(8)
 	}
-	if p.composer != nil && !p.frozen.Frozen() {
-		// The strip of the message replied to takes room over the composer.
-		reply := p.composer.replyHeight(gtx, c.ID, classic) + p.keyboardHeight(gtx, classic, size)
+	if reply > 0 {
 		if classic {
 			bottom += reply
 		} else {
