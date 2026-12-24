@@ -70,22 +70,20 @@ to the APK what lies beside its Go files:
 | `android_manifest.xml` | inside its `<manifest>`: `<uses-permission>`, `<uses-feature>` |
 
 `${applicationId}` in the two is the app's id. `pkg/intent` has the first
-two. A new `GOGIO_VERSION` needs the patch made anew when it does not apply,
+two, `internal/notify` all three. A new `GOGIO_VERSION` needs the patch made anew when it does not apply,
 which stops the build.
 
 So a permission is a line in the `android_manifest.xml` of the package that
-needs it: a build without the package does not ask for it. For
-notifications it would be
-
-```xml
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-```
+needs it, as `internal/notify` has one for notifications: a build without the
+package does not ask for it.
 
 That is all for permissions Android gives at the installation. The ones the
 user is asked for (notifications from Android 13 on, the microphone, the
-camera) also need `requestPermissions` of an activity while the client runs;
-nothing does that yet. An activity of the package's own can, as
-`ChooserActivity.java` has the answer of a dialog: Gio's tells of none.
+camera) also need `intent.RequestPermission` while the client runs: its
+`PermissionActivity`, which draws nothing, asks and has the answer, since
+Gio's activity tells of none. After two refusals Android asks no more, and
+says so only by refusing at once (`intent.NotAsked`): what is left is its
+settings of the app.
 
 ## The demo
 
@@ -276,6 +274,31 @@ Java where only an activity or a provider of the app can (`Files.java`).
   copied there cannot be pasted, in any app, so pasting is checked on another
   device.
 
+## Notifications
+
+`internal/notify/notify_android.go` shows them with Android's
+NotificationManager (`Notices.java`), by the client's own settings, as on the
+desktop.
+
+- **Permission.** Android 13 and later ask the user. The client offers it
+  once, a little after sign-in; the button stays in Settings → Notifications
+  and Sounds, which has no switches until it is given, and opens Android's own
+  settings where Android asks no more.
+- **One for a chat**, with up to seven of its last messages. The kinds of
+  chats are Android's channels: their sound, or that they show at all, is
+  also set in Android. A message sent without sound, or the client's own
+  setting, makes one come quietly.
+- **A touch** opens the chat, through `OpenActivity`, which shows nothing. It
+  may be of a notification from before Android ended the client: it then
+  starts with that account and chat (`accountWindows.openNotice`).
+- **A chat that was read**, here or on another device, loses its notification
+  (`notify.Shade`, `Withdraw`), as does an account logged out of.
+- **Only while the client runs.** Out of sight, it runs for as long as Android
+  lets it: no service keeps it running, and no push of a server starts it.
+
+To try them: `-demo -demo-notify 15s` among the flags of the demo, then
+another app.
+
 ## One window
 
 Android gives the application one window: Gio shows one view, and a second
@@ -305,7 +328,8 @@ of a panic.
 
 From reading the code, not from running it:
 
-- **Notifications** show nothing (`internal/notify`).
+- **Notifications** come only while the client runs, and have no pictures, no
+  answer in place and no "mark as read".
 - **The microphone, the camera and Mini Apps** start programs of a desktop.
 - **Links to Telegram** (`tg:`, `t.me`) of other apps do not open the client,
   and nothing can be shared to it from them.

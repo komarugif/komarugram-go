@@ -1,0 +1,7 @@
+		<!-- Of internal/notify; .github/android/gogio.patch puts it into the manifest. -->
+		<activity android:name="komarugram.notify.OpenActivity"
+			android:theme="@android:style/Theme.NoDisplay"
+			android:excludeFromRecents="true"
+			android:noHistory="true"
+			android:taskAffinity=""
+			android:exported="false" />

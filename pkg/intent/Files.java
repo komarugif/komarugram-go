@@ -37,7 +37,10 @@ final class Files {
 
 	private Files() {}
 
-	/** chosen tells Go which files a dialog chose: numbers, names, or why not. */
+	/**
+	 * chosen tells Go which files a dialog chose: numbers, names, or why not;
+	 * of PermissionActivity, the answer is in place of the names.
+	 */
 	static native void chosen(long id, String files, String names, String problem);
 
 	static String problem(Throwable e) {
@@ -99,6 +102,20 @@ final class Files {
 		i.putExtra(ChooserActivity.ID, id);
 		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
 		ctx.startActivity(i);
+	}
+
+	/** permission has Android ask the user for the permission called name. */
+	static String permission(Context ctx, String name, String unused, long id) {
+		try {
+			Intent i = new Intent(ctx, PermissionActivity.class);
+			i.putExtra(PermissionActivity.PERMISSION, name);
+			i.putExtra(PermissionActivity.ID, id);
+			i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+			ctx.startActivity(i);
+			return "";
+		} catch (RuntimeException e) {
+			return "!" + problem(e);
+		}
 	}
 
 	/**

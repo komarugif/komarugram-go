@@ -1268,7 +1268,8 @@ data storage, calls, notifications, devices…); состав шире (см. «
 
 `internal/messenger/notify`: Linux/FreeBSD — freedesktop
 (`org.freedesktop.Notifications`, звук подсказкой `sound-name`), Windows —
-balloon в трее (тост на 10+). В настройках — карточки-переключатели
+balloon в трее (тост на 10+), Android — NotificationManager, пока клиент
+работает (`docs/BUILD_ANDROID.md`). В настройках — карточки-переключатели
 (`settings_notify.go`): desktop, sound, name, text, private, groups,
 channels, all_accounts. **Исключений по отдельным чатам нет** — в PLAN
 значилось «намечено», в коде не появилось. Звук — только вкл/выкл, файлов

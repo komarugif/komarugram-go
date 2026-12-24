@@ -2,8 +2,8 @@
 
 // Package notify shows desktop notifications: through the freedesktop
 // Notifications service on Linux and FreeBSD, the notify command on Haiku,
-// as the tray icon's balloon on Windows, which shows them as toasts, and as
-// the browser's own from a page.
+// as the tray icon's balloon on Windows, which shows them as toasts, as the
+// browser's own from a page, and through Android's NotificationManager.
 package notify
 
 import "unicode/utf8"
@@ -15,8 +15,12 @@ type Notification struct {
 	// Tag names what the notification is about; a new one with the same tag
 	// takes the place of the old.
 	Tag string
+	// Kind names the notifications it is one of, KindName in words: Android's
+	// settings have the sound and more for each kind.
+	Kind, KindName string
 	// Open runs on a goroutine of its own when the notification is clicked,
-	// with the activation token the desktop gave, if any.
+	// with the activation token the desktop gave, if any. A Shade tells of
+	// the click by Opens instead.
 	Open func(token string)
 }
 
@@ -34,13 +38,26 @@ type Notifier interface {
 	Close()
 }
 
+// Shade is the notifier of a system that keeps notifications until they are
+// touched or swept away, past the process that showed them: Android.
+type Shade interface {
+	Notifier
+	// Opens sets what a touch of the notification tagged tag does, of one
+	// from before this process too. It is called at once for the touch that
+	// started the process.
+	Opens(open func(tag string))
+	// Withdraw takes away those that read reports to be out of date.
+	Withdraw(read func(tag string) bool)
+}
+
 // Permission is whether the client may show notifications. Only a browser
-// asks the user; elsewhere it is always Granted.
+// and Android ask the user; elsewhere it is always Granted.
 type Permission uint8
 
 const (
 	Granted Permission = iota
-	// Askable is before the user was asked, by Ask.
+	// Askable is before the user was asked, by Ask; on Android also after a
+	// refusal.
 	Askable
 	// Denied is the user's or the browser's refusal, which only the
 	// browser's settings of the site take back.

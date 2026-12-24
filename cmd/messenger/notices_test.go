@@ -3,8 +3,11 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 
+	"komarugram/internal/appwindow"
+	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
@@ -74,5 +77,38 @@ func TestNoticeFor(t *testing.T) {
 	b, _ := noticeFor(with(same), "b", noticeView{}, group, l)
 	if a.Tag == b.Tag || a.Tag == "" {
 		t.Error("tags", a.Tag, b.Tag)
+	}
+}
+
+// A notification that started the client chooses the account that opens, and
+// its chat: Android keeps them past the process that showed them.
+func TestNoticeStartsTheClient(t *testing.T) {
+	settings, err := preferences.OpenPath(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newAccountWindows(nil, appwindow.Options{}, nil, nil, nil, settings, nil, nil)
+	h.openNotice("nothing of ours")
+	h.openNotice(noticeTag("b", -7))
+	h.addAccounts(&account.Account{ID: "a"}, &account.Account{ID: "b"})
+	if id := h.InitialAccountID(); id != "b" {
+		t.Errorf("opens account %q", id)
+	}
+	if chat := h.takeNotice("a"); chat != 0 {
+		t.Errorf("another account opens chat %d", chat)
+	}
+	if chat := h.takeNotice("b"); chat != -7 {
+		t.Errorf("opens chat %d", chat)
+	}
+	if h.takeNotice("b") != 0 || h.InitialAccountID() != "a" {
+		t.Error("the notification is opened twice")
+	}
+	read := h.noticeReader()
+	if read(noticeTag("a", 1)) || !read(noticeTag("gone", 1)) {
+		t.Error("only the notifications of an account that is gone are taken away before it runs")
+	}
+	chats := []model.Chat{{ID: 1, Unread: 2}, {ID: 2}}
+	if chatRead(chats, 1) || !chatRead(chats, 2) || chatRead(chats, 3) {
+		t.Error("read chats are told wrongly")
 	}
 }

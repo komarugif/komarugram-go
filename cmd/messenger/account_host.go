@@ -114,7 +114,11 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
-	// unread counts the unread chats for a browser's page, nil elsewhere.
+	// clicked is the notification that an account is to open its chat of,
+	// once it runs.
+	clicked startNotice
+	// unread counts the unread chats for a browser's page, and has Android's
+	// notifications of read ones taken away; nil elsewhere.
 	unread *unreadCounter
 	// media are the desktop's media controls, nil where there are none.
 	media    *ui.MediaControls
@@ -581,11 +585,15 @@ func (h *accountWindows) LogOut(id string) {
 	}()
 }
 
-// InitialAccountID chooses the single account restored at process startup.
+// InitialAccountID chooses the single account restored at process startup:
+// that of the notification clicked to start it, or the one used last.
 // Unknown or removed IDs safely fall back to the first saved account.
 func (h *accountWindows) InitialAccountID() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if id := h.clicked.account; h.accounts[id] != nil {
+		return id
+	}
 	last := h.preferences.Global().LastAccountID
 	if h.accounts[last] != nil {
 		return last
@@ -731,7 +739,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				OfferEmoji:        true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
-				OfferNotifications:      inBrowser,
+				OfferNotifications:      asksToNotify,
 				Uninstall:               h.uninstaller(),
 				ImportTData: func(ctx context.Context, archive []byte) error {
 					return h.importTData(ctx, archive, imported)
@@ -745,6 +753,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			if a != nil {
 				session.id.Store(a.ID)
 				h.bind(a, session, w)
+				if chat := h.takeNotice(a.ID); chat != 0 {
+					content.OpenChat(chat)
+				}
 				session.start(func(ctx context.Context) { h.runAccount(ctx, a, session.store) })
 				return content
 			}
@@ -827,6 +838,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 					h.bind(chosen, session, w)
 					h.remember(chosen.ID)
 					signIn.Finish()
+					if chat := h.takeNotice(chosen.ID); chat != 0 {
+						content.OpenChat(chat)
+					}
 					// The sign-in is over: what fails from here on is told
 					// by the account's window, not by the sign-in. The
 					// account runs on without this worker, which holds the

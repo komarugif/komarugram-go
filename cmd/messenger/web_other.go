@@ -13,6 +13,10 @@ const inBrowser = false
 // one, and a browser's page is one.
 const oneWindow = runtime.GOOS == "android"
 
+// asksToNotify is whether the system asks the user before the client may
+// show notifications, as Android and browsers do.
+const asksToNotify = runtime.GOOS == "android"
+
 // storeKept is set when what the client keeps outlives it.
 func storeKept() bool { return true }
 

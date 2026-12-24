@@ -8,10 +8,10 @@ package intent
 #include <string.h>
 #include "jni_android.h"
 
-// Calls a method of Files.java, all of which take a context, two texts and a
-// number and return a text. The texts are UTF-16. The answer is malloc'ed,
-// NULL where the call fails.
-static uint16_t *files_call(uintptr_t vmPtr, uintptr_t ctxPtr, const char *method, const uint16_t *a, int32_t aLen, const uint16_t *b, int32_t bLen, int64_t id, int32_t *outLen) {
+// Calls a static method of a class of the client's that takes a context, two
+// texts and a number and returns a text. The texts are UTF-16. The answer is
+// malloc'ed, NULL where the call fails.
+static uint16_t *java_call(uintptr_t vmPtr, uintptr_t ctxPtr, const char *className, const char *method, const uint16_t *a, int32_t aLen, const uint16_t *b, int32_t bLen, int64_t id, int32_t *outLen) {
 	static const uint16_t none = 0;
 	JavaVM *vm = (JavaVM *)vmPtr;
 	jobject ctx = (jobject)ctxPtr;
@@ -29,18 +29,18 @@ static uint16_t *files_call(uintptr_t vmPtr, uintptr_t ctxPtr, const char *metho
 		goto done;
 	}
 	jmethodID load = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, loader), "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;");
-	jstring name = load != NULL ? (*env)->NewStringUTF(env, "komarugram.intent.Files") : NULL;
-	jclass files = name != NULL ? (jclass)(*env)->CallObjectMethod(env, loader, load, name) : NULL;
-	if ((*env)->ExceptionCheck(env) || files == NULL) {
+	jstring name = load != NULL ? (*env)->NewStringUTF(env, className) : NULL;
+	jclass class = name != NULL ? (jclass)(*env)->CallObjectMethod(env, loader, load, name) : NULL;
+	if ((*env)->ExceptionCheck(env) || class == NULL) {
 		goto done;
 	}
-	jmethodID m = (*env)->GetStaticMethodID(env, files, method, "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;");
+	jmethodID m = (*env)->GetStaticMethodID(env, class, method, "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;");
 	jstring ja = m != NULL ? (*env)->NewString(env, (const jchar *)(a != NULL ? a : &none), aLen) : NULL;
 	jstring jb = ja != NULL ? (*env)->NewString(env, (const jchar *)(b != NULL ? b : &none), bLen) : NULL;
 	if (jb == NULL) {
 		goto done;
 	}
-	jstring got = (jstring)(*env)->CallStaticObjectMethod(env, files, m, ctx, ja, jb, (jlong)id);
+	jstring got = (jstring)(*env)->CallStaticObjectMethod(env, class, m, ctx, ja, jb, (jlong)id);
 	if ((*env)->ExceptionCheck(env) || got == NULL) {
 		goto done;
 	}
@@ -105,11 +105,20 @@ var dialogs = struct {
 
 // call calls method of Files.java.
 func call(method, a, b string, id int64) (string, error) {
+	return Call("komarugram.intent.Files", method, a, b, id)
+}
+
+// Call calls a static method of a Java class of the client's, one that lies
+// beside the Go files of its package: it takes the application's context, two
+// texts and a number, and returns a text, a problem after "!".
+func Call(class, method, a, b string, id int64) (string, error) {
+	className := C.CString(class)
+	defer C.free(unsafe.Pointer(className))
 	name := C.CString(method)
 	defer C.free(unsafe.Pointer(name))
 	ua, ub := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
 	var n C.int32_t
-	out := C.files_call(C.uintptr_t(app.JavaVM()), C.uintptr_t(app.AppContext()), name,
+	out := C.java_call(C.uintptr_t(app.JavaVM()), C.uintptr_t(app.AppContext()), className, name,
 		(*C.uint16_t)(unsafe.SliceData(ua)), C.int32_t(len(ua)), (*C.uint16_t)(unsafe.SliceData(ub)), C.int32_t(len(ub)), C.int64_t(id), &n)
 	if out == nil {
 		return "", fmt.Errorf("intent: %s: Android's calls failed", method)
@@ -271,6 +280,33 @@ func (f *File) Finish(err error) error {
 		_, _ = call("done", f.address, failed, 0)
 	}
 	return err
+}
+
+// Answer is what came of asking the user for a permission.
+type Answer uint8
+
+const (
+	Refused Answer = iota
+	Allowed
+	// NotAsked is Android's own refusal, after the user's: only the settings
+	// of the app give the permission then.
+	NotAsked
+)
+
+// RequestPermission has Android ask the user for permission, one of the
+// manifest's, and waits for the answer.
+func RequestPermission(ctx context.Context, permission string) (Answer, error) {
+	got, err := ask(ctx, "permission", permission, "")
+	if err != nil || len(got.names) == 0 {
+		return Refused, err
+	}
+	switch got.names[0] {
+	case "allowed":
+		return Allowed, nil
+	case "not asked":
+		return NotAsked, nil
+	}
+	return Refused, nil
 }
 
 // Folder is the directory "Download" or "Pictures" that the user sees and the

@@ -20,9 +20,9 @@ import (
 // offer comes, the chat list there by then.
 const notifyOfferDelay = 5 * time.Second
 
-// notifyOffer offers, in a browser, to have it ask for its permission to show
-// notifications: a browser asks only after a click, and a page that asks as
-// it opens is refused for good. It comes once: answered either way, it does
+// notifyOffer offers, in a browser and on Android, to have it ask for its
+// permission to show notifications: a browser asks only after a click, and a
+// page that asks as it opens is refused for good; Android asks twice at most. It comes once: answered either way, it does
 // not come back, and the button stays in the notification settings.
 type notifyOffer struct {
 	modal        modal
@@ -30,7 +30,7 @@ type notifyOffer struct {
 	// at is when it comes; asking is set until it is answered.
 	at     time.Time
 	asking bool
-	// done is set once the browser has an answer.
+	// done is set once the user has answered the system.
 	done bool
 }
 
@@ -99,7 +99,7 @@ func (o *notifyOffer) Layout(gtx layout.Context, s *notifySettings, l localizati
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("notify.offer_body"), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
+					return label(gtx, notifyText(l, "notify.offer_body"), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 				}),
 				vspace(16),
 				storageButtons(

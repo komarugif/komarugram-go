@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"runtime"
 	"slices"
 
 	"gio-mw/token"
@@ -15,6 +16,18 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/notify"
 )
+
+// notifyAndroid has Android's words in place of a browser's and a desktop's.
+var notifyAndroid = runtime.GOOS == "android"
+
+// notifyText is the text of key, one of those Android has words of its own
+// for.
+func notifyText(l localization.Catalog, key string) string {
+	if notifyAndroid {
+		key += "_android"
+	}
+	return l.T(key)
+}
 
 // notifySwitch is what the switch named by key turns on and off; its text
 // is "notify." and the key.
@@ -55,8 +68,8 @@ type notifySettings struct {
 	get    func() preferences.Notify
 	set    func(preferences.Notify)
 	groups []*notifyGroup
-	// allowed is what the browser lets the client show, and ask has it ask
-	// the user; elsewhere all is allowed.
+	// allowed is what the browser, or Android, lets the client show, and ask
+	// has it ask the user; elsewhere all is allowed.
 	allowed      func() notify.Permission
 	ask          func()
 	allow        *button.Button
@@ -109,9 +122,10 @@ func (s *notifySettings) Layout(gtx layout.Context, l localization.Catalog, acco
 				s.texts[key] = l.T("notify." + key)
 			}
 		}
+		s.texts["desktop"] = notifyText(l, "notify.desktop")
 	}
 	if p := s.allowed(); p != notify.Granted {
-		// The switches change nothing until the browser allows it.
+		// The switches change nothing until it is allowed.
 		return s.layoutPermission(gtx, p, l)
 	}
 	n := s.get()
@@ -145,22 +159,22 @@ func (s *notifySettings) Layout(gtx layout.Context, l localization.Catalog, acco
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
-// layoutPermission says that the browser shows no notifications of the
+// layoutPermission says that the browser, or Android, shows no notifications of the
 // client, and what can be done about it.
 func (s *notifySettings) layoutPermission(gtx layout.Context, p notify.Permission, l localization.Catalog) layout.Dimensions {
-	text := "notify.unsupported"
+	text := l.T("notify.unsupported")
 	switch p {
 	case notify.Askable:
-		text = "notify.askable"
+		text = notifyText(l, "notify.askable")
 		if s.allow.Clicked(gtx) {
 			s.ask()
 		}
 	case notify.Denied:
-		text = "notify.denied"
+		text = l.T("notify.denied")
 	}
-	return settingsChoiceCard(gtx, &s.permitHeight, l.T("notify.browser"), "", func(gtx layout.Context) layout.Dimensions {
+	return settingsChoiceCard(gtx, &s.permitHeight, notifyText(l, "notify.browser"), "", func(gtx layout.Context) layout.Dimensions {
 		rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.T(text), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
+			return label(gtx, text, token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
 		})}
 		if p == notify.Askable {
 			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

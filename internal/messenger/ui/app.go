@@ -306,8 +306,8 @@ type Services struct {
 	// registration points the account's chats tell (registration_offer.go),
 	// where the store collects them; tests and renders leave it off.
 	OfferRegistrationPoints bool
-	// OfferNotifications lets the window offer to have the browser ask for
-	// its permission to show notifications (notify_offer.go).
+	// OfferNotifications lets the window offer to have the browser, or
+	// Android, ask for the permission to show notifications (notify_offer.go).
 	OfferNotifications bool
 	// PeerBadges knows who wears the marks of exteraGram, AyuGram and
 	// KomaruGram beside a name; nil shows none, as in tests and the demo,

@@ -343,8 +343,11 @@ func main() {
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
 	if inBrowser {
-		accounts.unread = &unreadCounter{count: accounts.unreadChats, show: showUnread}
+		accounts.unread = &unreadCounter{tell: func() { showUnread(accounts.unreadChats()) }}
 		sharedPreferences.Subscribe(accounts.unread.Changed)
+	}
+	if shade, ok := notifier.(notify.Shade); ok {
+		accounts.keepNotices(shade)
 	}
 	media, closeMedia := startMediaControls(sharedPreferences, catalog.T("app.title"))
 	accounts.media = media
@@ -522,18 +525,32 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			log.Print(err)
 		}
 	}
+	openChat := func(chat int64, token string) {
+		if a, w := app.Load(), window.Load(); a != nil && w != nil {
+			a.OpenChat(chat)
+			w.Activate(token)
+		}
+	}
 	store.SetNotices(func(n model.MessageNotice) {
 		chat := n.Chat.ID
-		showNotice(notifier, prefs.Global(), "demo", viewOf(app.Load(), false), n, func(token string) {
-			if a, w := app.Load(), window.Load(); a != nil && w != nil {
-				a.OpenChat(chat)
-				w.Activate(token)
-			}
-		})
+		showNotice(notifier, prefs.Global(), demoAccountID, viewOf(app.Load(), false), n, func(token string) { openChat(chat, token) })
 	})
 	var unread *unreadCounter
+	if shade, ok := notifier.(notify.Shade); ok {
+		shade.Opens(func(tag string) {
+			if _, chat, ok := readNoticeTag(tag); ok {
+				openChat(chat, "")
+			}
+		})
+		unread = &unreadCounter{tell: func() {
+			shade.Withdraw(func(tag string) bool {
+				_, chat, ok := readNoticeTag(tag)
+				return ok && chatRead(store.Chats(), chat)
+			})
+		}}
+	}
 	if inBrowser {
-		unread = &unreadCounter{count: func() int { return ui.UnreadChats(store.Chats()) }, show: showUnread}
+		unread = &unreadCounter{tell: func() { showUnread(ui.UnreadChats(store.Chats())) }}
 		unread.Changed()
 	}
 	store.SetChanged(func() {
@@ -578,7 +595,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			OfferEmoji:    !quiet,
 			MediaControls: media,
 			// The demo's messages come only with -demo-notify.
-			OfferNotifications: inBrowser && receive > 0 && !quiet,
+			OfferNotifications: asksToNotify && receive > 0 && !quiet,
 		},
 		opened: func(a *demoAccount, w *appwindow.Window, content *ui.App) {
 			window.Store(w)

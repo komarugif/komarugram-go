@@ -15,6 +15,9 @@ const inBrowser = true
 // web_other.go.
 const oneWindow = true
 
+// asksToNotify is whether the browser asks the user first; see web_other.go.
+const asksToNotify = true
+
 // storeKept reports whether what the client keeps is on the browser's disk
 // (web/store.js), and outlives the page. Without one, as in a page without
 // HTTPS, it is in the page's memory. The page's loader tells.

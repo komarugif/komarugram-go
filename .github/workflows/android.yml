@@ -97,7 +97,8 @@ jobs:
           fi
           "$tools/aapt2" dump badging *.apk
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml *.apk | tee "$RUNNER_TEMP/manifest.txt"
-          for name in komarugram.intent.ChooserActivity "$APP_ID.files"; do
+          for name in komarugram.intent.ChooserActivity komarugram.intent.PermissionActivity \
+            komarugram.notify.OpenActivity android.permission.POST_NOTIFICATIONS "$APP_ID.files"; do
             grep -qF "\"$name\"" "$RUNNER_TEMP/manifest.txt"
           done
           unzip -lv *.apk

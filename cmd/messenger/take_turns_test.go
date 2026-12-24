@@ -118,9 +118,13 @@ func TestAccountsTakeTurns(t *testing.T) {
 	p.show(h.windowSpec(h.accounts[a], nil, false))
 	shown(a)
 	first := h.sessions[a]
-	h.Open(b)
+	// A notification of an account that does not run brings it.
+	h.openNotice(noticeTag(b, 7))
 	p.next()
 	shown(b)
+	if h.clicked != (startNotice{}) {
+		t.Fatal("the chat of the notification was not opened")
+	}
 	if h.sessions[a] != first || first.ctx.Err() != nil || h.windows[a] != nil {
 		t.Fatal("the account that left the window stopped")
 	}
