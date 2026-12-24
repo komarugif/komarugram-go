@@ -633,8 +633,9 @@ largest size by default:
 - clicking a loaded photo opens the viewer over the whole window: the photo at
   its own size or smaller, with the neighbouring photos of the chat on either
   side — a click anywhere in the zone beside the photo, ←/→, Home/End or the
-  wheel switch to them — and a strip of thumbnails below, which scrolls with
-  a swipe, the wheel or a mouse drag. Escape, ✕ or a click on the background
+  wheel switch to them, as do a swipe and a drag of the mouse; a window under
+  600 dp has no zones — and a strip of thumbnails below, which scrolls with a
+  swipe, the wheel or a mouse drag. Escape, ✕ or a click on the background
   close it; the button beside ✕ moves it into a window of its own, which
   closes with its account window.
   On Wayland that window is translucent, and where the compositor supports

@@ -120,7 +120,16 @@ through `touch.go`:
   all. Other fields have no menu, for the mouse neither.
 - **The viewer** (`viewer_touch.go`): two fingers zoom and move the picture; one
   moves an enlarged one, and swipes to a neighbour or down or up to close; a
-  double tap on a photo enlarges it there, or fits it again.
+  double tap on a photo enlarges it there, or fits it again. The mouse drags to
+  a neighbour too. The pictures lie in a row a window apart (`viewer_swipe.go`):
+  the neighbour comes in with the finger, a swipe past the edge of an enlarged
+  one reaches it, and an arrow, a key or a thumbnail moves the row the same way.
+  To a picture further off, the two crossfade in place. Both are the music
+  player's motions between covers, on its spring (`playerSpring`); a key held
+  shows each at once. A window narrower than 600 dp (`viewerSides`) has no
+  buttons beside the picture, which takes all of the width, and a video's bar
+  has a row of its own where the buttons leave it under 180 dp. `VIEWER_PHONE`
+  and `VIEWER_SWIPE` render these.
 
 Nothing may be reached by hover alone. Text in messages is selected with the
 mouse only; a finger copies it from the menu. Tests send touches with `finger`

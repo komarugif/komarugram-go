@@ -117,7 +117,7 @@ func videoViewer(t *testing.T, engine string) (*viewerHarness, model.Message, *[
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &viewerHarness{t: t, store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
+	h := &viewerHarness{t: t, size: image.Pt(800, 600), store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
 	m := &h.store.photos[1]
 	m.Kind = model.MessageVideo
 	m.Media = &model.MessageMedia{ID: "v20/file", MIMEType: "video/mp4", Width: 720, Height: 1280, Duration: 36 * time.Second, Size: int64(len(data)),

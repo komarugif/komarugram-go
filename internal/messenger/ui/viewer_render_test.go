@@ -44,7 +44,8 @@ import (
 // VIEWER_PROFILE=group opens a group's photos, which the account may change;
 // VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
 // its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
-// KOMARUGRAM_AACDEC): see below.
+// KOMARUGRAM_AACDEC): see below. VIEWER_PHONE draws any of them in the window of
+// a phone, and VIEWER_SWIPE in the middle of a swipe to the next one.
 func TestRenderMediaViewer(t *testing.T) { rendering(t, mediaViewerRender) }
 
 func mediaViewerRender(t *testing.T) {
@@ -171,6 +172,10 @@ func mediaViewerRender(t *testing.T) {
 	}
 	edit := os.Getenv("VIEWER_EDIT")
 	size := image.Pt(1280, 800)
+	// VIEWER_PHONE: the window of a phone held upright.
+	if os.Getenv("VIEWER_PHONE") != "" {
+		size = image.Pt(411*5/4, 860*5/4)
+	}
 	ops := new(op.Ops)
 	// Input as a window has it: what is disabled shows no tooltip.
 	var router input.Router
@@ -293,6 +298,14 @@ func mediaViewerRender(t *testing.T) {
 		for range 20 {
 			frame()
 			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	// VIEWER_SWIPE: a finger has the photo two fifths of the window to the left.
+	if os.Getenv("VIEWER_SWIPE") != "" {
+		v.touch.axis, v.touch.shift = swipeItems, f32.Pt(-float32(size.X)*.4, 0)
+		for range 10 {
+			frame()
+			time.Sleep(30 * time.Millisecond)
 		}
 	}
 	frame()
