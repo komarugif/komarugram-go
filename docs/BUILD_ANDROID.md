@@ -264,8 +264,9 @@ recording starts (`intent.Permit`); their permissions are in the
 
 - **Voice messages** (`pkg/voice/input_android.go`): OpenSL ES, which every
   Android has, gives 48 kHz mono, and MediaCodec encodes it to Opus, written as
-  OGG by `pkg/opus`. Android has an encoder of Opus from 10 on; before it the
-  message is AAC in M4A (`voice.Extension`), which Telegram takes too.
+  OGG by `pkg/opus`. Phones have an encoder of Opus from Android 10 on; before
+  it, and in Waydroid, whose Android 13 has none, the message is AAC in M4A
+  (`voice.Extension`), which Telegram takes too.
 - **Video messages** (`pkg/roundvideo/record_android.go`): the NDK's Camera2
   gives pictures of 480 lines or the next more there are; Go cuts the square out
   of the middle, turns it upright and scales it to 400×400 (`picture.go`), and
