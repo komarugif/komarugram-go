@@ -1,0 +1,212 @@
+# External integrations
+
+Settings → External integrations says what plays stickers, GIFs, sound and
+videos, which other programs the client may start, and what opens Mini Apps.
+The section grew up on the desktop, where all of this was about programs of the
+user's: FFmpeg, mpv, VLC, a browser. Android has none of them and a browser
+starts no programs, so the same section means different things there. This
+document says what it does on each system; what a decoder does inside is in the
+documents linked.
+
+Three things play media, and most of the section chooses between them:
+
+- **The WASM sandbox**, decoders compiled to WebAssembly that the client runs in
+  itself. It is there on every system. Its VP9, Opus, MP3, FLAC and WAV decoders
+  are in the binary; the one of H.264 and MPEG-4 Part 2, and the one of AAC, are
+  downloaded from GitHub when first needed.
+- **The system's own**: FFmpeg on a desktop, if the user has it, and Android's
+  codecs (`pkg/mediacodec`) on Android. Never both: where there are system
+  codecs, no FFmpeg is looked for or offered.
+- **The external player**: mpv, VLC, or what stands in for them.
+
+## What the section shows
+
+| Card | Linux, FreeBSD, macOS, Haiku | Windows | Android | Browser |
+|---|---|---|---|---|
+| External player | mpv, VLC, the browser of Mini Apps, ask | the same; no mpv on Windows 7 and 8 | the apps mpv and VLC, another app, ask | – |
+| Internal WebM sticker player | FFmpeg, WASM sandbox | the same | **Auto**, WASM sandbox, Android codecs | – |
+| Internal MP4 animation player | FFmpeg, WASM sandbox | the same | Android codecs, WASM sandbox | – |
+| Player of voice messages and music | external player, WASM sandbox | the same | external player, WASM sandbox only, Android codecs and the sandbox | – |
+| Video player | external player, WASM sandbox or FFmpeg | the same | external player, built-in player | – |
+| VLC, mpv: the program to run | yes | yes; no mpv on Windows 7 and 8 | – | – |
+| FFmpeg: the program to run | yes | yes | – | – |
+| Browser for Mini Apps | yes | yes | the WebView, nothing to choose | – |
+| The browser of Mini Apps: which one | yes | yes | – | – |
+
+**In a browser the section is not shown.** The page plays media itself
+("[In a browser](#in-a-browser)"), and a choice kept from before is not used.
+
+"Ask" can be chosen only while more than one player is installed.
+
+## With nothing chosen
+
+Until the user chooses, the setting is empty, and the card shows as chosen what
+the client takes by itself:
+
+| Setting (`settings.json`) | Desktop | Android |
+|---|---|---|
+| `sticker_player` | FFmpeg if there is one, else the sandbox | Auto |
+| `animation_player` | FFmpeg if there is one, else the sandbox | Android codecs |
+| `audio_player` | the sandbox | Android codecs and the sandbox |
+| `video_player` | the viewer; the external player where a software rasterizer draws the windows | the same |
+| `player` | the only player installed; with both, asks at the first video and keeps the answer; with none, the browser of Mini Apps | the only one of the two apps installed; with both, asks; with none, Android offers its apps |
+| `browser_path` | found by itself | the WebView |
+
+The values are `ffmpeg`, `wasm`, `system` (Android's codecs), `external` and
+`internal`. One that a system does not offer counts as empty there, so that
+settings carried from one system to another do no harm: `ffmpeg` on Android is
+Auto or the codecs, `system` on a desktop is FFmpeg or the sandbox.
+
+Only the stickers on Android have a card with "Auto" in it, which empties the
+setting. Elsewhere a choice once made stays: there is no option that goes back
+to choosing by itself.
+
+## What plays what
+
+### Video stickers (WebM, VP9 with alpha)
+
+- **Desktop, FFmpeg:** decodes the whole loop once, with libvpx, as FFmpeg's own
+  VP9 decoder loses the alpha. Loops that do not fit the limits (512 px, 180
+  frames, 4 s, 16 MB decoded) and those it fails on play in the sandbox.
+- **Android, Auto:** the sandbox, if it compiles its decoder to machine code
+  (`sandbox.Compiles`), else Android's codecs. The codecs are second here, unlike
+  for everything else, for the reasons in
+  [BUILD_ANDROID.md](BUILD_ANDROID.md), "Android's codecs".
+- **Android codecs, chosen:** a codec for the colors and one for the alpha. What
+  they fail on plays in the sandbox.
+
+The still a sticker shows before it plays is always the sandbox's. Lottie
+stickers (`.tgs`) have a renderer of their own, which nothing here changes.
+
+### GIFs and animated avatars (MP4)
+
+- **Desktop, FFmpeg:** many at once.
+- **Sandbox:** several times as costly, so on a desktop a GIF plays only under
+  the pointer. One in a codec it does not decode asks whether to play with FFmpeg or in the external player,
+  whichever there are (`gif_fallback.go`).
+- **Android codecs:** many at once, scaled by the GPU. What they fail on plays in
+  the sandbox.
+- The lists of GIFs (the panel's saved ones, a profile's) may be decoded by the
+  graphics card on a desktop. That is chosen in Settings → Hardware acceleration
+  ([HW_VIDEO.md](HW_VIDEO.md)), not here.
+
+### Video messages
+
+There is no card for them. On a desktop the sandbox plays them, with FFmpeg or
+without. On Android they follow the MP4 animation player: the codecs, unless the
+sandbox is chosen there; so does their sound. With the external player chosen for
+voice messages and music they open in it too, on every system but a browser.
+
+### Videos
+
+With "external player" chosen every video goes there. Otherwise the viewer plays
+it, with what the **MP4 animation player** is set to, not a setting of its own:
+
+1. Android, unless the sandbox is chosen for animations: Android's codecs, for
+   MP4, MOV, 3GP, WebM and MKV of any size.
+2. Desktop with FFmpeg (and the `ffprobe` beside it), unless the sandbox is
+   chosen for animations: FFmpeg, for any video.
+3. The sandbox: up to HD (1280×720, either way up), H.264, MPEG-4 Part 2 and VP9.
+4. What the sandbox does not take goes to FFmpeg, if there is one, even with the
+   sandbox chosen for animations.
+5. What is left goes to the external player.
+
+So a system with neither FFmpeg nor a player still shows HD videos. HEVC has no
+sandbox: it needs Android's codecs, FFmpeg or a player. HDR on Android goes to the
+player, as the client maps no tones.
+
+### Voice messages and music
+
+- **Sandbox:** Opus, MP3, FLAC, WAV and M4A, on every system.
+- **Android codecs and the sandbox:** the codecs take M4A only, so that its
+  decoder need not be downloaded; the rest is the sandbox's either way.
+- **External player:** all of them, and video messages, one file at a time, with
+  none of what the client's player does: the bar, the queue, the speed.
+- Another format (Vorbis, say) opens in the external player whatever is chosen.
+
+## The external player
+
+On a desktop the client starts the player, gives it a loopback address that
+serves the file as it downloads, and drives it over its IPC (`player.Open`). A
+video moved to a timestamp moves in the player too. The browser of Mini Apps can
+play as well, in a window of its own: a fallback, taken only when neither mpv nor
+VLC is there, or when chosen.
+
+On Android a player is an app, and there is nothing to drive: it is handed the
+address, a title and a place to start from (`player.HandOver`), and plays by
+itself. "Another app" has Android ask among all that open such a file; it is the
+fallback in place of the browser.
+
+mpv for Windows needs Windows 8.1, so the client offers none before it.
+
+## Programs the user points at
+
+A card of a program shows the one found, or one picked by the user, which is kept
+only after it answered as the program it was picked as (`programSetting`).
+Programs are looked for:
+
+| | Where |
+|---|---|
+| Any system | `PATH` |
+| Windows | the App Paths of the registry too; VLC in the Program Files; the browsers Windows has registered |
+| Linux | flatpaks of the players and browsers; players installed as snaps are not taken |
+| macOS | FFmpeg in Homebrew's directories, as a program started from Finder has another `PATH` |
+| Android | the two apps by their package names, which the manifest lists; nothing to point at |
+
+`-no-integrations` turns the search off, leaving the paths of the settings
+([TESTING_LIVE.md](TESTING_LIVE.md)). `KOMARUGRAM_MINIAPP_BROWSER` names a browser
+over the settings, and `KOMARUGRAM_AVCDEC` and `KOMARUGRAM_AACDEC` decoders for
+the sandbox ([ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
+
+## The browser of Mini Apps
+
+| System | Taken first | Others |
+|---|---|---|
+| Windows | WebView2, inside the client | Chromium-based browsers, then Firefox and its kin |
+| macOS | WebKit, inside the client | the same |
+| Linux, FreeBSD | the newest Chromium-based browser | Firefox and its kin |
+| Haiku | Firefox | – |
+| Android | the system's WebView, over the client's window | none, and no choice is shown |
+| Browser | frames of the page itself | none |
+
+Firefox is taken from version 140 on.
+
+## What uses FFmpeg besides these choices
+
+The program of the FFmpeg card also does work no card tells of:
+
+| Work | Desktop | Android | Browser |
+|---|---|---|---|
+| Recording voice messages | FFmpeg; without it, an audio file is asked for instead. Not on FreeBSD | the microphone and the encoder of the system | the page |
+| Recording video messages | FFmpeg and `ffprobe`. Not on Haiku and FreeBSD | the camera and the encoders of the system | the page |
+| Previews of videos sent as files | FFmpeg; without it, the sandbox | the codecs, and the sandbox for VP9 | the sandbox |
+| Converting a video to MP4 before it is sent, editing a video, a GIF made of one | FFmpeg | not there | not there |
+
+Choosing the sandbox in every card does not keep the client from starting FFmpeg
+for these: `-no-integrations` does, unless a path is set.
+
+## In a browser
+
+A page starts no programs, so it plays with the browser's own means ([BUILD_WEB.md](BUILD_WEB.md)): videos, GIFs, avatars and video messages in
+`<video>` elements under the canvas, video stickers through WebCodecs in a worker.
+Where the browser does not take a file, the same WASM decoders play it in
+workers. There is no external player to fall back to.
+
+## In the code
+
+| What | Where |
+|---|---|
+| The section | `settingsPage.layoutIntegrations` (`ui/player.go`), shown unless `inBrowser` (`ui/settings.go`) |
+| The players' cards, their defaults | `ui/sticker_player.go` |
+| What Android's codecs take | `ui/system_decoders.go`, `stickersWASM` for Auto |
+| What plays a video | `App.videoEngine`, `videoEngineOf` (`ui/viewer_video.go`) |
+| GIFs and stickers | `chatmedia.Manager.ConfigureDecoders`, `SandboxGIFs` |
+| The external player | `pkg/player`: `Kinds`, `HandsOver`; `playerFor` (`ui/player.go`) |
+| Programs | `ui/programs.go`, `pkg/program`, `video.ResolveFFmpeg` |
+| Browsers | `ui/settings_browsers.go`, `pkg/miniapp/browser.go` |
+| What the settings keep | `preferences.Global`: `StickerPlayer`, `AnimationPlayer`, `AudioPlayer`, `VideoPlayer`, `Player`, `MPVPath`, `VLCPath`, `FFmpegPath`, `BrowserPath` |
+
+`ui` is `internal/messenger/ui`. What a system lacks is told by four switches:
+`mediacodec.Supported` (codecs in FFmpeg's place), `player.HandsOver` (players are
+apps), `pagevideo.Supported` (the page plays), `miniapp.OnlyBrowser` (no choice of a
+browser). A card or a default added for one system belongs in the tables above.

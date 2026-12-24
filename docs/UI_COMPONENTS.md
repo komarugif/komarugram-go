@@ -1264,7 +1264,8 @@ size-stability fixes remain in place.
   lets clicks through. Actions reuse the selection's forward and delete
   dialogs (`openForwardParts`, `openDeleteParts`, `rightsFor`). The emoji
   packs item lists several sets in `emojiPacksDialog` (`emoji_packs.go`).
-- **External player** (`player.go`): media opens through `chatPage.play`,
+- **External player** (`player.go`; what the whole section of external
+  integrations does on each system is in `docs/EXTERNAL_INTEGRATIONS.md`): media opens through `chatPage.play`,
   which asks once in a `modal` when both mpv and VLC are installed and none
   is chosen; `playerSettings` is the same choice in the settings.
   `programSetting` (`programs.go`) is a card for a program the app runs — the
@@ -1290,7 +1291,9 @@ size-stability fixes remain in place.
   choice does not affect Lottie, GIFs or avatars. Stickers do not require
   `ffprobe`. On Android the codecs of the system (`pkg/mediacodec`,
   `system_decoders.go`) stand in FFmpeg's place in these choices, and M4A
-  sound has them too (`docs/BUILD_ANDROID.md`, "Android's codecs"). The internal MP4 animation player (`decoderSettings.animations`,
+  sound has them too (`docs/BUILD_ANDROID.md`, "Android's codecs"); stickers
+  there have a choice "Auto" besides, the default, which takes the sandbox
+  first. The internal MP4 animation player (`decoderSettings.animations`,
   `sticker_player.go`) is the same choice for GIFs and animated avatars:
   FFmpeg when found, otherwise, or when chosen, FFmpeg's H.264 decoder in a
   WASM sandbox, one GIF at a time on hover, and its MPEG-4 Part 2 one for

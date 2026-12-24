@@ -510,8 +510,9 @@ must allow `'self'` for scripts and media, as that of `cmd/web-build` does.
 Without a service worker, or for a codec the browser does not decode, the
 video plays in the decoder workers as before; the console says why. A page
 starts no programs and picks no graphics card, so the settings have no
-"External integrations" and no "Hardware acceleration" here, and an external
-player chosen earlier is not used.
+"External integrations" ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md))
+and no "Hardware acceleration" here, and an external player chosen earlier is
+not used.
 
 `TestServeAnswersRanges` of `./pkg/player` checks the worker in `test.html`.
 

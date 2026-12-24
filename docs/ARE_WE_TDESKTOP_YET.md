@@ -592,7 +592,8 @@ claude/*, animation-switches, better-chats) изменений списка ча
 ### Плеер: голосовые, кружки, музыка
 
 - **Голосовые** ✅ [own]: запись через внешний `ffmpeg` (`pkg/voice`,
-  PulseAudio/PipeWire → ALSA, DirectShow, AVFoundation), Opus/OGG c волной
+  PulseAudio/PipeWire → ALSA, DirectShow, AVFoundation; на Android и в
+  браузере — средствами системы и страницы), Opus/OGG c волной
   из 100 полос по 5 бит (`pkg/voice/voice.go: WaveformBars`); воспроизведение
   — встроенное: `pkg/opus` (libopus в wasm) → `pkg/audio` → oto. Скорость
   1×/1,5×/2×, «прослушано» (`messages.readMessageContents`), волна
@@ -641,8 +642,10 @@ claude/*, animation-switches, better-chats) изменений списка ча
 - **Внешний плеер** ✅ [own]: mpv, VLC или окно браузера Mini Apps
   (`pkg/player`: MPV/VLC/Chromium-Kind, IPC вместо перезапуска аргументами);
   на Windows 7 mpv недоступен (`pkg/player/supported_windows.go`, нужен
-  8.1+ из-за SHCORE.dll) — остаётся VLC или браузер. Без ffmpeg и внешнего
-  плеера звук есть только у голосовых и кружков в окне.
+  8.1+ из-за SHCORE.dll) — остаётся VLC или браузер. На Android файл
+  отдаётся приложению (mpv, VLC или любому другому). Без ffmpeg и внешнего
+  плеера играют голосовые, музыка, кружки и видео до HD в H.264, MPEG-4
+  Part 2 и VP9. По системам — [EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md).
 - **Браузерный плеер** ✅ [own]: наш собственный подход — окно Chromium
   под Mini Apps работает как плеер (IPC-канал, управление через
   `pkg/player/chromium.go`); фича была разработана в ветке
@@ -662,7 +665,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
   H.264 сам — кадр остаётся серым, файл уходит во внешний плеер или
   конвертируется (диалог спрашивает «MP4 или файлом», как в tdesktop при
   неподдерживаемом видео). Форматы, которые не играют без FFmpeg: MP4/MOV
-  с HEVC, MKV, AVI, WebM c VP9 без модуля (`pkg/vp9` скачивается отдельно),
+  с HEVC (на Android их играют кодеки системы), AVI, видео больше HD;
   GIF — играют (`pkg/gif.go` → `pkg/video/gif.go`).
 
 ### Аватарки
@@ -694,15 +697,16 @@ claude/*, animation-switches, better-chats) изменений списка ча
 
 | Что | tdesktop 7.3.1 | KomaruGram-Go | Статус |
 |---|---|---|---|
-| Звук (Opus/AAC/MP3/FLAC) | нативный ffmpeg в процессе | wasm-декодеры (`pkg/drdec`), модуль скачивается | ✅ эквивалент, кроме M4A (не проверен) |
-| Видео H.264/VP9 | нативный, кадры в окне | внешний ffmpeg, кадры через Gio; H.264 — `pkg/h264` (wasm), VP9 — `pkg/vp9` (wasm) | 🟡 подход иной, поведение то же |
+| Звук (Opus/AAC/MP3/FLAC) | нативный ffmpeg в процессе | wasm-декодеры (`pkg/opus`, `pkg/drdec` в бинарнике, `pkg/aac` скачивается); на Android M4A — кодек системы | ✅ эквивалент |
+| Видео H.264/VP9 | нативный, кадры в окне | внешний ffmpeg, кадры через Gio; H.264 — `pkg/h264` (wasm), VP9 — `pkg/vp9` (wasm); на Android — кодеки системы, в браузере — `<video>` | 🟡 подход иной, поведение то же |
 | GIF/TGS | нативный | `pkg/tgswebm` (wasm) | ✅ |
 | Кружки | нативный + float | `pkg/h264` (wasm) в окне + плавающий кружок | ✅ |
 | Ограничение памяти чужому файлу | есть | `program.StartLimited` (`pkg/video/limit.go`) | ✅ |
 
-➖ Собственный путь декодирования — ограничение: без FFmpeg HEVC/MKV и
-видеоаватарки без модулей не играют (серый кадр); всё скачивается
-(`vpxdec/vpxenc/opusdec/drdec.wasm.zst`). Это осознанный обмен: изолировать
+➖ Собственный путь декодирования — ограничение: без FFmpeg на десктопе не
+играют HEVC и видео больше HD, а GIF и видеоаватарки — пока не скачан
+модуль H.264. Скачиваются только `avcdec` и `aacdec`; VP9, Opus, MP3, FLAC
+и WAV — в бинарнике. Это осознанный обмен: изолировать
 чужой код в песочнице против скорости нативного ffmpeg.
 
 ### Загрузка медиа и офлайн-кеш

@@ -420,10 +420,12 @@ Premium, as do two demo contacts.
 History opens around the saved message anchor, loads older/newer pages as needed,
 and caches messages, viewport and layout measurements in SQLite. Visible photos,
 GIFs, stickers, custom emoji and avatars load automatically; video opens on
-click in an external player, mpv or VLC. Voice messages and music play in the
-client, with their waveform: see "Voice messages". With both installed, the first
-video asks which one to use; the choice is kept and can be changed in Settings →
-External integrations. Links ask for confirmation before opening in an external
+click in the media viewer, and what it cannot decode in an external player, mpv or
+VLC. Voice messages and music play in the client, with their waveform: see "Voice
+messages". With both players installed, the first video that needs one asks which
+to use; the choice is kept and can be changed in Settings → External
+integrations. What plays what on each system is in
+[EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md). Links ask for confirmation before opening in an external
 browser.
 
 - Drag inside message text to select it. **Ctrl/Cmd+C** copies the selection;

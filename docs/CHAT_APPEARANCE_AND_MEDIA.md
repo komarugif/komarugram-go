@@ -6,9 +6,10 @@ are hidden; a failed count remains unknown rather than being shown as zero.
 
 ## Browsing
 
-- Photos and videos use a padded grid. Photos open the existing viewer;
-  videos and audio stream to the external player (mpv or VLC). GIFs use aspect-aware rows and follow the
-  application's animation preference.
+- Photos and videos use a padded grid and open in the existing viewer. Music
+  and voice messages play in the client. What they play with, and what goes to an
+  external player, is as in the chat: [EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md).
+  GIFs use aspect-aware rows and follow the application's animation preference.
 - Files open through the system application after downloading to a private
   temporary directory, removed when the owning window is destroyed.
 - Links use a dedicated list: Telegram's `WebPage` title and photo, plain
