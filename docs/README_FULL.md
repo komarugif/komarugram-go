@@ -48,7 +48,7 @@ Two applications built on the same base:
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
-| `pkg/voice`                 | Voice messages: the microphone and Opus encoding through ffmpeg or the browser, Telegram's waveform |
+| `pkg/voice`                 | Voice messages: the microphone and Opus encoding through ffmpeg, the browser or Android, Telegram's waveform |
 | `pkg/program`               | Running external programs: `--version` checks, process groups, flatpak launchers |
 | `pkg/tdata`                 | Telegram Desktop tdata (and Telethon/Pyrogram sessions): read and write |
 | `pkg/set`, `pkg/helpers`    | Small generic helpers used by `pkg/tdata`                          |

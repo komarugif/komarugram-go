@@ -268,3 +268,12 @@ func TestSplitChosenPaths(t *testing.T) {
 		}
 	}
 }
+
+// The bars tell a voice from the noise of a room as a phone's microphone gives
+// them, both quiet.
+func TestQuietVoiceMovesTheBars(t *testing.T) {
+	room, voice, shout := loudnessShown(250./32768), loudnessShown(2000./32768), loudnessShown(1)
+	if loudnessShown(0) != 0 || room > 0.2 || voice < 0.4 || shout != 1 {
+		t.Errorf("silence %v, a room %v, a voice %v, a shout %v", loudnessShown(0), room, voice, shout)
+	}
+}

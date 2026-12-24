@@ -13,7 +13,7 @@ import (
 )
 
 func openSystemVideo(ctx context.Context, file *mp4.File) (gifVideo, error) {
-	v, err := mediacodec.OpenMP4(ctx, file)
+	v, err := mediacodec.OpenGIF(ctx, file)
 	if err != nil {
 		return nil, err // Not a nil *mediacodec.File in an interface.
 	}

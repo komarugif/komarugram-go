@@ -26,7 +26,8 @@ static void *symbol(const char *name) {
 
 typedef struct {
 	int64_t at_us;
-	int32_t index, offset, size, end;
+	int32_t index, offset, size;
+	uint32_t flags;
 } mc_output;
 
 typedef struct {
@@ -38,7 +39,7 @@ typedef struct {
 
 // Makes and starts a decoder. config is n parts one after another, of sizes.
 static media_status_t mc_open(AMediaCodec **out, const char *mime, int32_t width, int32_t height, int32_t rate, int32_t channels,
-		int32_t max_input, const uint8_t *config, const int32_t *sizes, int32_t n) {
+		int32_t max_input, const uint8_t *config, const int32_t *sizes, int32_t n, ANativeWindow *window) {
 	*out = NULL;
 	AMediaCodec *codec = AMediaCodec_createDecoderByType(mime);
 	if (!codec) {
@@ -51,7 +52,10 @@ static media_status_t mc_open(AMediaCodec **out, const char *mime, int32_t width
 		AMediaFormat_setInt32(f, "height", height);
 		// COLOR_FormatYUV420Flexible: in memory, in planes the format put
 		// out tells of.
-		AMediaFormat_setInt32(f, "color-format", 0x7f420888);
+		// Pictures for a surface are laid out as the GPU likes.
+		if (!window) {
+			AMediaFormat_setInt32(f, "color-format", 0x7f420888);
+		}
 		// Not "low-latency": a codec that has no such mode refuses to be
 		// configured with it, as Android's own in software do.
 	} else {
@@ -66,7 +70,7 @@ static media_status_t mc_open(AMediaCodec **out, const char *mime, int32_t width
 		AMediaFormat_setBuffer(f, keys[i], (void *)config, sizes[i]);
 		config += sizes[i];
 	}
-	media_status_t status = AMediaCodec_configure(codec, f, NULL, NULL, 0);
+	media_status_t status = AMediaCodec_configure(codec, f, window, NULL, 0);
 	AMediaFormat_delete(f);
 	if (status == AMEDIA_OK) {
 		status = AMediaCodec_start(codec);
@@ -115,7 +119,7 @@ static int32_t mc_dequeue(AMediaCodec *codec, int64_t wait_us, mc_output *out) {
 	out->offset = info.offset;
 	out->size = info.size;
 	out->at_us = info.presentationTimeUs;
-	out->end = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
+	out->flags = info.flags;
 	return out->index;
 }
 
@@ -165,6 +169,10 @@ import (
 
 const supported = true
 
+// flagKey is BUFFER_FLAG_KEY_FRAME, which the NDK names only from Android 14
+// on.
+const flagKey = 1
+
 // ndk is a decoder of Android's.
 type ndk struct {
 	codec *C.AMediaCodec
@@ -198,17 +206,26 @@ func open(f format) (backend, error) {
 	if f.maxInput > 0 {
 		room = max(f.maxInput+len(config)+64, 64<<10)
 	}
+	var window *C.ANativeWindow
+	if s, ok := f.surface.(*glSurface); ok {
+		window = s.window()
+	}
 	status := C.mc_open(&d.codec, mime, C.int32_t(f.width), C.int32_t(f.height), C.int32_t(f.rate), C.int32_t(f.channels), C.int32_t(room),
-		(*C.uint8_t)(unsafe.SliceData(config)), unsafe.SliceData(sizes), C.int32_t(len(sizes)))
+		(*C.uint8_t)(unsafe.SliceData(config)), unsafe.SliceData(sizes), C.int32_t(len(sizes)), window)
 	if status != C.AMEDIA_OK {
 		return nil, unsupported("%s of %dx%d: status %d", f.mime, f.width, f.height, int(status))
 	}
 	if _, known := told.LoadOrStore(f.mime, true); !known {
-		var name [128]C.char
-		C.mc_name(d.codec, &name[0], C.size_t(len(name)))
-		log.Printf("mediacodec: %s is decoded by %q", f.mime, C.GoString(&name[0]))
+		log.Printf("mediacodec: %s is decoded by %q", f.mime, d.name())
 	}
 	return d, nil
+}
+
+// name is what the system calls the codec, "" before Android 9.
+func (d *ndk) name() string {
+	var name [128]C.char
+	C.mc_name(d.codec, &name[0], C.size_t(len(name)))
+	return C.GoString(&name[0])
 }
 
 func (d *ndk) input(wait time.Duration) (int, error) {
@@ -238,14 +255,15 @@ func (d *ndk) output(wait time.Duration) (output, error) {
 		var o C.mc_output
 		switch i := C.mc_dequeue(d.codec, C.int64_t(wait.Microseconds()), &o); {
 		case i >= 0:
-			return output{index: int(i), offset: int(o.offset), size: int(o.size), at: time.Duration(o.at_us) * time.Microsecond, end: o.end != 0}, nil
+			return output{index: int(i), offset: int(o.offset), size: int(o.size), at: time.Duration(o.at_us) * time.Microsecond,
+				end: o.flags&C.AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM != 0, config: o.flags&C.AMEDIACODEC_BUFFER_FLAG_CODEC_CONFIG != 0, key: o.flags&flagKey != 0}, nil
 		case i == C.AMEDIACODEC_INFO_TRY_AGAIN_LATER:
 			return output{index: -1}, nil
 		case i == C.AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED:
 			d.changed = true
 		case i == C.AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED:
 		default:
-			return output{index: -1}, fmt.Errorf("mediacodec: decoding failed: %d", int(i))
+			return output{index: -1}, fmt.Errorf("mediacodec: the codec failed: %d", int(i))
 		}
 	}
 }
@@ -259,8 +277,8 @@ func (d *ndk) data(o output) ([]byte, error) {
 	return unsafe.Slice((*byte)(unsafe.Pointer(p)), int(size))[o.offset : o.offset+o.size], nil
 }
 
-func (d *ndk) release(index int) error {
-	if s := C.AMediaCodec_releaseOutputBuffer(d.codec, C.size_t(index), false); s != C.AMEDIA_OK {
+func (d *ndk) release(index int, show bool) error {
+	if s := C.AMediaCodec_releaseOutputBuffer(d.codec, C.size_t(index), C.bool(show)); s != C.AMEDIA_OK {
 		return fmt.Errorf("mediacodec: an output buffer not released: %d", int(s))
 	}
 	return nil

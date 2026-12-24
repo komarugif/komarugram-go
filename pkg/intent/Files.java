@@ -10,6 +10,7 @@ import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -102,6 +103,11 @@ final class Files {
 		i.putExtra(ChooserActivity.ID, id);
 		i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
 		ctx.startActivity(i);
+	}
+
+	/** granted is "yes" where the client has the permission called name. */
+	static String granted(Context ctx, String name, String unused, long id) {
+		return ctx.checkSelfPermission(name) == PackageManager.PERMISSION_GRANTED ? "yes" : "";
 	}
 
 	/** permission has Android ask the user for the permission called name. */

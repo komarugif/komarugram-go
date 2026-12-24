@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"math"
 	"os"
 	"time"
 
@@ -237,9 +238,9 @@ func (c *messageComposer) finishRecording() {
 	}()
 }
 
-// encodeVoice writes pcm to a temporary OGG file, removed once it is sent.
+// encodeVoice writes pcm to a temporary file, removed once it is sent.
 func encodeVoice(ctx context.Context, encode func(context.Context, []int16, string) error, pcm []int16) (string, error) {
-	f, err := os.CreateTemp("", "komarugram-voice-*.ogg")
+	f, err := os.CreateTemp("", "komarugram-voice-*"+voice.Extension())
 	if err != nil {
 		return "", err
 	}
@@ -329,6 +330,17 @@ func voiceError(err error) string {
 	return "record.problem"
 }
 
+// loudnessShown is how much of its height a bar of level, a peak from 0 to 1,
+// fills. It goes by decibels, as the ear does: the microphone of a phone gives
+// speech peaks of a sixteenth, which would not rise above the lowest bar.
+func loudnessShown(level float32) float32 {
+	const quietest = -50
+	if level <= 0 {
+		return 0
+	}
+	return min(1, max(0, 1-float32(20*math.Log10(float64(level)))/quietest))
+}
+
 // voiceTime is how long a recording is, as Telegram Desktop shows it:
 // minutes, seconds and tenths.
 func voiceTime(d time.Duration) string {
@@ -379,7 +391,7 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 	n := max(0, (size.X-x)/(bar+gap))
 	levels := r.levels[max(0, len(r.levels)-n):]
 	for i, level := range levels {
-		h := max(bar, int(float32(height)*min(1, level*1.5)))
+		h := max(bar, int(float32(height)*loudnessShown(level)))
 		offset(gtx, image.Pt(x+i*(bar+gap), (size.Y-h)/2), func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, sc.Primary.Color, image.Pt(bar, h), bar/2)
 			return layout.Dimensions{Size: image.Pt(bar, h)}
