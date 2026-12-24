@@ -454,15 +454,12 @@ func (e *viewerEdit) toolsNow(gtx layout.Context, tips *tooltips, l localization
 }
 
 // layoutToolRow is the row of the tools, with the size and the colors after
-// them; in a narrow window the colors have a row of their own (layoutColorRow).
+// them; in a narrow window those are elsewhere (layoutUndoRow, layoutColorRow).
 func (e *viewerEdit) layoutToolRow(gtx layout.Context, tips *tooltips, l localization.Catalog, narrow bool) layout.Dimensions {
 	tools := e.toolsNow(gtx, tips, l)
-	if narrow && tools.size {
-		return e.layoutSizedTools(gtx, tools.widgets)
-	}
 	widgets := tools.widgets
 	gap := layout.Spacer{Width: 10}.Layout
-	if tools.size {
+	if tools.size && !narrow {
 		widgets = append(widgets, gap, func(gtx layout.Context) layout.Dimensions { return e.layoutSizeSlider(gtx, gtx.Dp(120)) })
 	}
 	if tools.colors && !narrow {

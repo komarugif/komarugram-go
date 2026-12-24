@@ -13,12 +13,12 @@ import (
 	"komarugram/internal/messenger/photoedit"
 )
 
-// On the narrowest phones every button of the editor is in the window and none
+// On a phone 340 dp wide every button of the editor is in the window and none
 // lies over another, and Undo, Redo and Cancel, which are elsewhere than in a wide
 // window, do what they say.
 func TestEditFitsPhone(t *testing.T) {
 	h := newViewerEditHarness(t, anyPhoto)
-	h.size = image.Pt(360, 640)
+	h.size = image.Pt(340, 640)
 	e := h.load()
 	l := localization.For("ru")
 	fits := func(what string, labels ...string) {

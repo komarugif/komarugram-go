@@ -17,8 +17,8 @@ import (
 
 // In a window without room for the buttons beside a picture (viewerSides),
 // the editor's rows do not hold what a wide window's do. There Undo and Redo go
-// over the picture, as in Telegram for Android, the colors take a row of
-// their own, the size fills what the tools leave, and Cancel and Done are icons.
+// over the picture, as in Telegram for Android, with the size at the other end,
+// the colors take a row of their own, and Cancel and Done are icons.
 const (
 	editUndoRow  = unit.Dp(48)
 	editColorRow = unit.Dp(44)
@@ -26,13 +26,15 @@ const (
 	editSizeMax = unit.Dp(200)
 )
 
-// layoutUndoRow draws Undo and Redo over the picture, in paint mode as in a
-// wide window.
+// layoutUndoRow draws Undo and Redo over the picture, and the size where the
+// tool has one, in paint mode as in a wide window. The size is not beside the
+// tools: the figures would leave it 30 dp of a small phone.
 func (e *viewerEdit) layoutUndoRow(gtx layout.Context, tips *tooltips, l localization.Catalog) {
 	if e.mode == editCrop {
 		return
 	}
 	area := image.Rect(gtx.Dp(12), gtx.Dp(4), gtx.Constraints.Max.X, gtx.Dp(4)+gtx.Dp(editUndoRow))
+	sized := e.toolsNow(gtx, tips, l).size
 	inRect(gtx, area, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -40,6 +42,16 @@ func (e *viewerEdit) layoutUndoRow(gtx layout.Context, tips *tooltips, l localiz
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return editIcon(gtx, tips, &e.redo, iconEditRedo, false, e.scene.CanRedo(), l.T("editor.tip_redo"))
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if !sized {
+					return layout.Dimensions{}
+				}
+				return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 24, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return e.layoutSizeSlider(gtx, min(gtx.Constraints.Max.X, gtx.Dp(editSizeMax)))
+					})
+				})
 			}),
 		)
 	})
@@ -57,22 +69,6 @@ func (e *viewerEdit) layoutColorRow(gtx layout.Context, l localization.Catalog) 
 			swatches[i] = layout.Rigid(func(gtx layout.Context) layout.Dimensions { return e.layoutSwatch(gtx, i) })
 		}
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, swatches...)
-	})
-}
-
-// layoutSizedTools draws the tools and the size after them, as long as there
-// is room.
-func (e *viewerEdit) layoutSizedTools(gtx layout.Context, tools []layout.Widget) layout.Dimensions {
-	return layout.Inset{Left: 12, Right: 24}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		children := make([]layout.FlexChild, 0, len(tools)+2)
-		for _, w := range tools {
-			children = append(children, layout.Rigid(w))
-		}
-		children = append(children, layout.Rigid(layout.Spacer{Width: 16}.Layout), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return e.layoutSizeSlider(gtx, min(gtx.Constraints.Max.X, gtx.Dp(editSizeMax)))
-		}))
-		gtx.Constraints.Min.X = 0
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 	})
 }
 

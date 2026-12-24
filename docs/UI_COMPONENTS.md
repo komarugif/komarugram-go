@@ -687,9 +687,9 @@ size-stability fixes remain in place.
   video being paused for it and played on after; with animations off all of it
   is at once.
   A window under 600 dp (`viewerSides`) has rows of its own
-  (`viewer_edit_narrow.go`): Undo and Redo over the picture, the colors in a row
-  apart, the size as long as the tools leave it, Cancel and Done as icons. A
-  tool added goes into `toolsNow`, which both are made of, and must fit 360 dp
+  (`viewer_edit_narrow.go`): Undo, Redo and the size over the picture, the
+  colors in a row apart, Cancel and Done as icons. A
+  tool added goes into `toolsNow`, which both are made of, and must fit 340 dp
   (`TestEditFitsPhone`).
   `VIEWER_EDIT` renders it, with `VIEWER_PHONE` the narrow one: paint, crop, text, shapes, turned, stickers, opening, opening-late, choice,
   work, failed, discard, with `VIEWER_DARK` for dialogs of a dark theme.
