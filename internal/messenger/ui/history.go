@@ -310,6 +310,8 @@ type chatPage struct {
 	// header's avatar is drawn in and which a click on it opens; nil for a
 	// store without them.
 	stories model.PeerStoryRing
+	// quotes are the runs of the quotes drawn: see quoteRuns.
+	quotes map[model.MessageKey]quotedRuns
 	// sizing is set while a caption is laid out for its size alone
 	// (captionWidth): its glyphs are left out.
 	sizing bool

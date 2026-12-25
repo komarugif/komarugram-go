@@ -151,7 +151,7 @@ func (c *messageComposer) replyLayout(gtx layout.Context, chat int64, bar image.
 								return label(gtx, title, token.TypestyleLabelLargeEmphasized, sc.Primary.Color, 1)
 							}),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-								return p.quoteLine(gtx, quoteRuns(reply, l), sc.Surface.OnColor)
+								return p.quoteLine(gtx, p.quoteRuns(reply, l), sc.Surface.OnColor)
 							}),
 						)
 						if c.replies.lines != dims.Size.Y {

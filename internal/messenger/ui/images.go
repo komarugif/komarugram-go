@@ -6,6 +6,8 @@ import (
 	"image"
 	"image/color"
 
+	"komarugram/internal/messenger/model"
+
 	"gioui.org/op/paint"
 )
 
@@ -21,6 +23,32 @@ type imageOps struct {
 	entries    map[image.Image]imageTexture
 	colored    map[coloredKey]cachedImage
 	blurred    map[image.Image]cachedImage
+	// emoji are the media of the custom emoji drawn: see emojiMessage.
+	emoji map[emojiSize]model.Message
+}
+
+// emojiSize is a custom emoji at a size in pixels.
+type emojiSize struct {
+	id int64
+	px int
+}
+
+// maxEmojiMessages is how many media of custom emoji are kept.
+const maxEmojiMessages = 512
+
+// emojiMessage is customEmojiMessage made once: every emoji on screen is
+// asked for in every frame.
+func (c *imageOps) emojiMessage(id int64, px int) model.Message {
+	key := emojiSize{id, px}
+	msg, ok := c.emoji[key]
+	if !ok {
+		if c.emoji == nil || len(c.emoji) >= maxEmojiMessages {
+			c.emoji = map[emojiSize]model.Message{}
+		}
+		msg = customEmojiMessage(id, px)
+		c.emoji[key] = msg
+	}
+	return msg
 }
 
 // coloredKey is a picture in a color: see Colored.
@@ -99,7 +127,7 @@ func (c *imageOps) Op(im image.Image) paint.ImageOp {
 
 // Release forgets every image, so that a hidden window keeps no pixels
 // alive through its texture handles.
-func (c *imageOps) Release() { c.entries, c.colored, c.blurred = nil, nil, nil }
+func (c *imageOps) Release() { c.entries, c.colored, c.blurred, c.emoji = nil, nil, nil, nil }
 func (c *imageOps) EndFrame() {
 	for im, texture := range c.entries {
 		if texture.seen+1 < c.generation {
