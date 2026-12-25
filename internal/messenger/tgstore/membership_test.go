@@ -311,8 +311,8 @@ func TestJoinPreservesPeerMetadata(t *testing.T) {
 			if len(dialogs) != 1 || dialogs[0].Members != wantCount || dialogs[0].Badges != before.Badges {
 				t.Fatalf("incomplete dialog persisted: %+v", dialogs)
 			}
-			var peers map[int64]peerRecord
-			if _, err := s.Cache().Get(context.Background(), "peers", &peers); err != nil {
+			peers, _, err := keptPeers(context.Background(), s.Cache())
+			if err != nil {
 				t.Fatal(err)
 			}
 			restored := New(nil)

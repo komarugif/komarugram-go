@@ -197,8 +197,11 @@ func (c *Cache) reachable(ctx context.Context) (map[int64]bool, error) {
 		Kind, Username string
 		Rights         struct{ Known, Left bool }
 	}
-	if _, err := c.Get(ctx, "peers", &peers); err != nil {
-		return nil, err
+	// Those changed since are read into the same map, over the others.
+	for _, key := range []string{PeersKey, NewPeersKey} {
+		if _, err := c.Get(ctx, key, &peers); err != nil {
+			return nil, err
+		}
 	}
 	out := make(map[int64]bool, len(peers))
 	for id, p := range peers {

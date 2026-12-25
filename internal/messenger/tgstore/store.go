@@ -456,6 +456,11 @@ func (s *Store) keepChannelPts(ctx context.Context, self int64, pts map[int64]in
 	if cache == nil || len(pts) == 0 {
 		return nil
 	}
+	// The pts not kept yet are kept first: behind them, a channel would seem
+	// to have missed what lies between.
+	if err := ifRoom(s.keepNow(ctx, false)); err != nil {
+		return err
+	}
 	skipped, err := cache.RaiseChannelPts(ctx, self, pts)
 	// What came before the pts raised never comes: their caches cannot be
 	// vouched for from here on (history_verified.go).

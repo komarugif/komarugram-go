@@ -1002,6 +1002,13 @@ bug, a failed test or a wrong first guess at least once.
   was never destroyed, and it kept its `Display`, xcb connection, keymap and
   GPU context. It is fixed in the fork (`komarugif/gio/LOCAL_CHANGES.md`).
   When RSS grows while the Go heap does not, look at the native side.
+- *Check X11 and Wayland apart.* On Wayland each closed window stayed whole
+  in the Go heap, 23 MB of it: the clipboard's and drops' listener had a key
+  in Gio's `callbackMap` that nothing deleted, and it held the seat, the
+  display and the window. The checks of the leak above ran on X11 and did not
+  see it. Fifteen windows closed left 533 MB of RSS in the tray, 180 MB with
+  the fix. Count the windows alive (`weak.Pointer`) after closing them, on
+  both.
 - *Freed is not returned.* glibc keeps what C code frees in per-thread arenas,
   and a GPU driver frees tens of MB when a window closes. `appwindow` calls
   `malloc_trim` after `debug.FreeOSMemory`, 2 s and 10 s after a window
@@ -1038,6 +1045,16 @@ bug, a failed test or a wrong first guess at least once.
   one the fields hold (`text.Shaper.Detach` of the Gio fork). Shown again
   within four seconds it takes them back; later its first frame is about
   90 ms longer.
+- *Updates cost what they change, not what is known.* After each update, one
+  that somebody types among them, the store kept all its peers and dialogs
+  anew: with 6000 people known, 35 MB of garbage and 45 ms for a message, 22 MB
+  for a typing, all day long in the tray. They are kept every ten seconds now
+  (`tgstore/kept_later.go`), the peers changed apart from the others under a
+  key of their own, and a message leaves about 130 KB. The state of the updates
+  is kept after the dialogs, never before: ended in between, the client is told
+  of the same updates again. Peers are set with `conversation.setPeer`, which
+  tells what is to be kept; what is only told, as typing, is named in
+  `changesDialogs`.
 - *A goroutine that goes on to other work keeps what its frame holds.* The
   sign-in worker of the first window ran the account on after sign-in, as
   long as the account lived, and held that window and its sign-in form all
