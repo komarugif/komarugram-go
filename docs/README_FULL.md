@@ -1002,6 +1002,13 @@ bug, a failed test or a wrong first guess at least once.
   was never destroyed, and it kept its `Display`, xcb connection, keymap and
   GPU context. It is fixed in the fork (`komarugif/gio/LOCAL_CHANGES.md`).
   When RSS grows while the Go heap does not, look at the native side.
+- *Check X11 and Wayland apart.* On Wayland each closed window stayed whole
+  in the Go heap, 23 MB of it: the clipboard's and drops' listener had a key
+  in Gio's `callbackMap` that nothing deleted, and it held the seat, the
+  display and the window. The checks of the leak above ran on X11 and did not
+  see it. Fifteen windows closed left 533 MB of RSS in the tray, 180 MB with
+  the fix. Count the windows alive (`weak.Pointer`) after closing them, on
+  both.
 - *Freed is not returned.* glibc keeps what C code frees in per-thread arenas,
   and a GPU driver frees tens of MB when a window closes. `appwindow` calls
   `malloc_trim` after `debug.FreeOSMemory`, 2 s and 10 s after a window
