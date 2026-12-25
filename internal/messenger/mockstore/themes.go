@@ -4,6 +4,8 @@ package mockstore
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 
 	"komarugram/internal/messenger/chattheme"
@@ -115,6 +117,18 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 		}
 	}
 	return model.ChatAppearance{}, nil
+}
+
+// CachedChatAppearances implements model.CachedChatThemeSource.
+func (s *Store) CachedChatAppearances(ctx context.Context, visit func(int64, model.ChatAppearance)) {
+	s.mu.Lock()
+	chats := slices.AppendSeq(slices.Collect(maps.Keys(s.themes)), maps.Keys(s.chatThemes))
+	s.mu.Unlock()
+	for _, chat := range chats {
+		if a, err := s.ChatAppearance(ctx, chat); err == nil {
+			visit(chat, a)
+		}
+	}
 }
 
 // SetChatTheme sets the theme for all in the chat, which the one set here

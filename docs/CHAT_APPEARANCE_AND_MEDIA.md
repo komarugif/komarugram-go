@@ -82,14 +82,16 @@ again in the background once a session (`tgstore.ChatAppearance`); a
 service message that changed it is waited for.
 
 The wallpaper is decoded once (`chattheme.Prepare`) and rendered off the
-frame at the size the history takes (`Background.Render`, up to 2048 px a
-side): colors, a freeform gradient of up to four colors, a picture cut to
-cover or tiled, or a pattern (PNG or TGV) over the colors, darkening them
+frame at the size of the chat's page, the bars over the history included
+(`Background.Render`, up to 2048 px a side): colors, a freeform gradient
+of up to four colors, a picture cut to cover or tiled, or a pattern (PNG or TGV) over the colors, darkening them
 as a soft light, or, for dark wallpapers, showing them through the pattern
 only. SVG patterns are rasterized within each path's bounds
 (`chattheme/scanner.go`); rasterx's scanner covers the whole image for
 every path. Dates, service messages and the times of stickers lie on
-plates of the wallpaper's average hue. A hidden window drops its wallpaper.
+plates of the wallpaper's average hue. The last few wallpapers drawn
+are kept, up to 32 MB, for the chats switched between; a hidden window
+drops them all.
 The freeform gradient is implemented independently after Telegram's
 published behavior; it is not a pixel-exact reproduction of its shaders.
 Device-tilt motion has no input on this desktop UI.

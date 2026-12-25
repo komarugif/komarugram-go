@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +448,46 @@ func TestMediaDustKeepsNativeResolution(t *testing.T) {
 	}
 	if !foundDust {
 		t.Fatal("the cover drew no dust")
+	}
+}
+
+// The dust over media covers it evenly however long it drifts: no part of
+// its square thins out into a hole.
+func TestMediaDustStaysEven(t *testing.T) {
+	gtx := layout.Context{
+		Ops: new(op.Ops), Now: time.Unix(1000, 0), Constraints: layout.Exact(image.Pt(320, 320)),
+		Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{},
+	}
+	fx := new(effects)
+	withEffects(gtx, fx, false)
+	paintMediaDust(gtx, gtx.Constraints.Max, 0)
+	d := &fx.media
+	// How much dust the thinnest of 8×8 parts of the square has, of what
+	// they have on average.
+	thinnest := func() float64 {
+		const parts = 8
+		var dust [parts * parts]float64
+		total := 0.0
+		for y := range d.side {
+			for x := range d.side {
+				a := float64(d.img.RGBAAt(x, y).A)
+				dust[y*parts/d.side*parts+x*parts/d.side] += a
+				total += a
+			}
+		}
+		return slices.Min(dust[:]) / (total / float64(len(dust)))
+	}
+	const least = 0.4
+	for second := 0; second <= 60; second += 10 {
+		if got := thinnest(); got < least {
+			t.Errorf("after %d s a part of the square has %.2f of the average dust, want at least %.2f", second, got, least)
+		} else {
+			t.Logf("after %d s the thinnest part has %.2f of the average dust", second, got)
+		}
+		for range 10 * time.Second / dustStep {
+			d.step(float32(dustStep.Seconds()))
+		}
+		d.draw()
 	}
 }
 

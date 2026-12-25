@@ -203,3 +203,27 @@ func TestCachedAppearanceComesAtOnceAndIsCheckedInBackground(t *testing.T) {
 		t.Fatal("update not asked for", a, err)
 	}
 }
+
+// The looks of the chats in the cache are told without asking Telegram, a
+// theme set only here over the chat's own.
+func TestCachedAppearancesAreToldOffline(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	for chat, id := range map[int64]string{42: "🌿", -7: "🌷", 8: ""} {
+		if err := s.Cache().Put(ctx, appearanceKey(chat), model.ChatAppearance{Theme: model.ChatTheme{ID: id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetLocalChatTheme(ctx, 42, &model.ChatTheme{Title: "Local"}); err != nil {
+		t.Fatal(err)
+	}
+	// One taken back leaves the chat its own.
+	if err := s.SetLocalChatTheme(ctx, -7, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]model.ChatAppearance{}
+	s.CachedChatAppearances(ctx, func(chat int64, a model.ChatAppearance) { got[chat] = a })
+	if len(got) != 3 || got[42].Theme.Title != "Local" || !got[42].Local || got[-7].Theme.ID != "🌷" || got[8].Theme.ID != "" {
+		t.Fatal(got)
+	}
+}
