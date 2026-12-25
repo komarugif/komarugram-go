@@ -489,10 +489,25 @@ func TestGiftDialogsCloseByTheScrim(t *testing.T) {
 	}
 	// Over the scrim, and over the gifts, where one is chosen.
 	send(pointer.Move, 0, f32.Pt(60, 400))
-	send(pointer.Move, 0, f32.Pt(600, 400))
+	h.chooseGift("Мишка")
+	h.escape()
+	var card *surface
+	for _, o := range g.offer.Options {
+		if o.Gift.Title == "Мишка" {
+			card = g.cards[o.Gift.ID]
+			send(pointer.Move, 0, center(semanticsOf(&h.router).control(t, semantic.Button, giftOptionName(o, localization.For("ru"))).Desc.Bounds))
+		}
+	}
+	h.frames(2)
+	if !card.click.Hovered() {
+		t.Fatal("the gift under the pointer is not hovered")
+	}
 	h.chooseGift("Мишка")
 	send(pointer.Move, 0, f32.Pt(60, 400))
 	click()
+	if card.click.Hovered() {
+		t.Fatal("the gift the pointer left while it was covered is still hovered")
+	}
 	if g.order.modal.Shown() || !g.modal.Shown() {
 		t.Fatalf("after a click the gift is open %v, the gifts %v", g.order.modal.Shown(), g.modal.Shown())
 	}
