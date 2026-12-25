@@ -146,6 +146,40 @@ func (c *conversation) missedInThread(id int64, h *model.History) (empty bool) {
 	return false
 }
 
+// retryThread asks again for what of the thread failed to load: the whole of
+// it when nothing had come, its discussion too, and otherwise the page, which
+// the thread's page asks for itself once there is no error.
+func (s *Store) retryThread(id int64) {
+	c := s.history
+	c.mu.Lock()
+	h, t := c.histories[id], c.threads[id]
+	if c.closing || h == nil || t == nil || h.Err == nil || h.LoadingOlder || h.LoadingNewer {
+		c.mu.Unlock()
+		return
+	}
+	h.Err = nil
+	h.Revision++
+	empty, found := len(h.Messages) == 0, t.group != 0
+	h.LoadingOlder = empty
+	c.mu.Unlock()
+	s.changed()
+	if !empty {
+		return
+	}
+	c.wg.Go(func() {
+		defer crash.Recover("thread again", func(p *crash.Panic) { s.threadFailed(id, p) })
+		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
+		defer cancel()
+		load := s.openThread
+		if found {
+			load = func(ctx context.Context, id int64) error { return s.threadPage(ctx, id, 0) }
+		}
+		if err := load(ctx, id); err != nil {
+			s.threadFailed(id, err)
+		}
+	})
+}
+
 func (s *Store) threadFailed(id int64, err error) {
 	c := s.history
 	c.mu.Lock()
@@ -239,6 +273,7 @@ func (s *Store) threadPage(ctx context.Context, id int64, offset int) error {
 		c.mu.Unlock()
 		return nil
 	}
+	c.notePts(t.group, pagePts(res))
 	older := len(page.GetMessages()) >= threadPage
 	merged := append(msgs, h.Messages...)
 	if !older {
@@ -307,6 +342,11 @@ func (c *conversation) mergeThreads(m model.Message, isNew bool) {
 			// The General topic's messages have no header to say so.
 			in = m.TopicID() == t.top
 		}
+		// One before the first message loaded is among the older pages, which
+		// bring it, and counted with them: here there would be a hole after
+		// it.
+		below := h.HasOlder && len(h.Messages) > 0 && m.Key.MessageID < h.Messages[0].Key.MessageID
+		in = in && !below
 		t.late = t.late || in && isNew
 		found := false
 		for i := range h.Messages {
@@ -491,6 +531,9 @@ func (s *Store) threadReplies(ctx context.Context, id int64, offset, add int) ([
 		return nil, 0, errors.New("unexpected replies")
 	}
 	s.rememberPeers(page.GetUsers(), page.GetChats())
+	c.mu.Lock()
+	c.notePts(t.group, pagePts(res))
+	c.mu.Unlock()
 	msgs, err := s.threadMessages(ctx, page.GetMessages())
 	return msgs, repliesCount(res), err
 }

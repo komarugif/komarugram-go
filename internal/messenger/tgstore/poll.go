@@ -42,6 +42,36 @@ type channelPolls struct {
 	// chat.
 	watched map[any]int64
 	polls   map[int64]context.CancelFunc
+	// pts is how far the updates of a channel the account is not in are
+	// known, for a poll to go on from: what was loaded of it first, then what
+	// the polls brought. A poll that began from where the channel stood by
+	// then, as each did, missed what came since the page, or since the last
+	// poll. polled are the channels a poll asked for before.
+	pts    map[int64]int
+	polled map[int64]bool
+}
+
+// notePts notes that messages of chat came from Telegram as of pts. The
+// earliest is kept: what a poll brings again is what is there already. The
+// caller holds c.mu.
+func (c *conversation) notePts(chat int64, pts int) {
+	w := &c.watch
+	if peer := c.peers[chat]; pts <= 0 || w.pts[chat] != 0 || peer.Kind != "channel" || !peer.Rights.Left {
+		return
+	}
+	if w.pts == nil {
+		w.pts = map[int64]int{}
+	}
+	w.pts[chat] = pts
+}
+
+// pagePts is the state of the channel's updates a page of its messages was
+// answered at, 0 for a page of another chat.
+func pagePts(res tg.MessagesMessagesClass) int {
+	if page, ok := res.(*tg.MessagesChannelMessages); ok {
+		return page.Pts
+	}
+	return 0
 }
 
 // WatchChat implements model.ChatWatcher: viewer, such as a window's history,
@@ -109,7 +139,13 @@ func (w *channelPolls) stopPolls() {
 // in, until ctx ends.
 func (s *Store) pollChannel(ctx context.Context, chat int64) {
 	wait, retry := pollFirst, pollRetry
-	pts := 0
+	h := s.history
+	h.mu.Lock()
+	if h.watch.polled[chat] {
+		// Shown again: what came meanwhile is asked for at once.
+		wait = 0
+	}
+	h.mu.Unlock()
 	for {
 		select {
 		case <-ctx.Done():
@@ -118,7 +154,7 @@ func (s *Store) pollChannel(ctx context.Context, chat int64) {
 		}
 		c := s.history
 		c.mu.Lock()
-		api, peer := c.api, c.peers[chat]
+		api, peer, pts := c.api, c.peers[chat], c.watch.pts[chat]
 		c.mu.Unlock()
 		if api == nil {
 			wait = pollRetry
@@ -129,11 +165,20 @@ func (s *Store) pollChannel(ctx context.Context, chat int64) {
 		if pts == 0 {
 			pts, err = channelPts(ctx, api, channel)
 		} else {
-			var next int
-			next, wait, err = s.channelDifference(ctx, api, chat, channel, pts)
-			if err == nil {
-				pts = next
+			pts, wait, err = s.channelDifference(ctx, api, chat, channel, pts)
+		}
+		if err == nil {
+			c.mu.Lock()
+			w := &c.watch
+			if w.pts == nil {
+				w.pts = map[int64]int{}
 			}
+			if w.polled == nil {
+				w.polled = map[int64]bool{}
+			}
+			// A poll that ended as this one began may tell of less.
+			w.pts[chat], w.polled[chat] = max(w.pts[chat], pts), true
+			c.mu.Unlock()
 		}
 		if ctx.Err() != nil {
 			return

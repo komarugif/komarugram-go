@@ -1130,6 +1130,10 @@ func (s *Store) MessagesCleared(chat int64) {
 }
 
 func (s *Store) Reload(chat int64) {
+	if isThread(chat) {
+		s.retryThread(chat)
+		return
+	}
 	c := s.history
 	c.mu.Lock()
 	h := c.histories[chat]
@@ -1285,6 +1289,9 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		trace.note("messages.getHistory offset=%d add=%d limit=%d: %d messages (%T) span %d..%d end=%t ok=%t", req.OffsetID, req.AddOffset, req.Limit, len(ids), result, low, high, end, spanned)
 	}
 	s.rememberPeers(modified.GetUsers(), modified.GetChats())
+	c.mu.Lock()
+	c.notePts(chat, pagePts(result))
+	c.mu.Unlock()
 	trace.at("reconcile (waits for apply)")
 	// unkept is set when the disk had no room for the page: it shows, and
 	// the cache does not vouch for it.
