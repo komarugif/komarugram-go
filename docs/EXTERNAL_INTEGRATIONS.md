@@ -84,8 +84,9 @@ stickers (`.tgs`) have a renderer of their own, which nothing here changes.
 - **Sandbox:** several times as costly, so on a desktop a GIF plays only under
   the pointer. One in a codec it does not decode asks whether to play with FFmpeg or in the external player,
   whichever there are (`gif_fallback.go`).
-- **Android codecs:** many at once, scaled by the GPU. What they fail on plays in
-  the sandbox.
+- **Android codecs:** many at once, scaled by the GPU, or by the processor where
+  it cannot, and always in Waydroid ([BUILD_ANDROID.md](BUILD_ANDROID.md)). What
+  they fail on plays in the sandbox.
 - The lists of GIFs (the panel's saved ones, a profile's) may be decoded by the
   graphics card on a desktop. That is chosen in Settings → Hardware acceleration
   ([HW_VIDEO.md](HW_VIDEO.md)), not here.

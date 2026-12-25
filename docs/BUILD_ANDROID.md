@@ -258,6 +258,14 @@ calls for it, and a GPU may refuse; the processor scales the pictures then, as i
 does those of every other video, and the log tells "GIFs are scaled by the
 processor".
 
+Waydroid over Mesa is never asked (`buffers_race`): its service of graphic
+buffers (`ro.hardware.gralloc` is `minigbm_gbm_mesa`) answers in several
+threads, by its crashes with one context of Mesa's between them, and two GIFs
+starting at once, as the animated avatars on a channel's gifts, hung it. The
+client waited for a buffer and did not answer, and some seconds later the
+service died in `dri_flush` (`adb logcat -b crash -d`) and took all of Android
+with it: Waydroid seemed to start again. A phone has an allocator of its maker's.
+
 What a codec fails on, or has no instance left for, the sandbox plays, up to
 HD; the log tells that too. Opus, MP3, FLAC and WAV, and the still pictures
 of stickers, stay in the sandbox, whose decoders of them are built in.

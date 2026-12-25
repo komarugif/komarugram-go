@@ -13,6 +13,7 @@ package mediacodec
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/system_properties.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -61,6 +62,17 @@ static void find_calls(void) {
 	calls.create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
 	calls.destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
 	calls.target = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+}
+
+// Whether the system's service of graphic buffers is the one of Waydroid over
+// Mesa. Decoders of two GIFs asking it at once, as those of animated avatars
+// shown together do, hang a thread of it, and with it whoever waits for a
+// buffer; then it dies in dri_flush, and Android starts anew. By its crashes,
+// its threads share a context of Mesa's that is made for one.
+static int buffers_race(void) {
+	char name[PROP_VALUE_MAX] = "";
+	__system_property_get("ro.hardware.gralloc", name);
+	return strcmp(name, "minigbm_gbm_mesa") == 0;
 }
 
 static int have_calls(void) {
@@ -447,6 +459,9 @@ import (
 type glSurface struct{ s *C.gl_surface }
 
 func openSurface(width, height int) (surface, error) {
+	if C.buffers_race() != 0 {
+		return nil, unsupported("graphic buffers are not safe to ask for here (minigbm_gbm_mesa)")
+	}
 	s := C.surface_open(C.int32_t(width), C.int32_t(height))
 	if s == nil {
 		return nil, unsupported("pictures of %dx%d in the GPU's memory", width, height)
