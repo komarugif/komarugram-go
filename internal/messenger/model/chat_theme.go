@@ -50,6 +50,12 @@ type ChatThemeSource interface {
 	SetChatTheme(context.Context, int64, string) error
 }
 
+// CachedChatThemeSource tells the appearances it has at hand, without asking
+// Telegram, so that a chat is drawn in its own from the first frame.
+type CachedChatThemeSource interface {
+	CachedChatAppearances(ctx context.Context, visit func(chat int64, a ChatAppearance))
+}
+
 // LocalChatThemeSource persists an appearance override in the account cache.
 type LocalChatThemeSource interface {
 	SetLocalChatTheme(context.Context, int64, *ChatTheme) error

@@ -1455,10 +1455,17 @@ size-stability fixes remain in place.
   `settings_chats.go`, `wallpaper_thumbs.go`; how they are chosen:
   `docs/CHAT_APPEARANCE_AND_MEDIA.md`). `chatThemeController`, one a window,
   is what the open chat is drawn in: `Background` draws its wallpaper,
-  rendered off the frame at the history's size, `Backdrop` the same for a
-  view of another size, `historyContext` gives the plates of dates and
-  service messages the wallpaper's hue, and `messageContext` a bubble's
-  colors; both make their values once a frame, not once a message.
+  rendered off the frame at the size of the page, which the bars over the
+  history cover (`barsHeight`): it does not move when they come and go.
+  A chat opened is drawn in its own look from the first frame, not in the
+  last chat's until its own is made: its colors are known (`known`, from the
+  store's cache by `model.CachedChatThemeSource`), its wallpaper is one of
+  the last few kept (`keep`, bounded by `keptWallpaperBytes`), or its colors
+  without the picture (`chattheme.Plain`) until the picture is rendered; a
+  chat whose look only Telegram knows is drawn as the settings say until it
+  answers. `Backdrop` draws the same for a view of another size,
+  `historyContext` gives the plates of dates and service messages the
+  wallpaper's hue, and `messageContext` a bubble's colors; both make their values once a frame, not once a message.
   `themeScene` draws a chat as a theme will make it look (a date and a
   message each way), `themePreview` a theme small, as the cards of themes,
   and `wallpaperThumbs` renders wallpapers small in the background for

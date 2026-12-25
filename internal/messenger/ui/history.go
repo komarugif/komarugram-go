@@ -310,6 +310,8 @@ type chatPage struct {
 	// header's avatar is drawn in and which a click on it opens; nil for a
 	// store without them.
 	stories model.PeerStoryRing
+	// barsHeight is the height of the bars over the history, on its page.
+	barsHeight int
 	// communityOf is the community a chat is one of, 0 for none, whose
 	// badge over the header's avatar communityBadge clicks; nil for none.
 	communityOf    func(chat int64) int64
@@ -833,6 +835,7 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 	pinned := p.pinnedHeight(gtx, c.ID)
 	translate := p.translationBarHeight(gtx)
 	bar := playing + pinned + translate
+	p.barsHeight = bar
 	if bar == 0 {
 		dims := p.layoutHistory(gtx, c, l, animate)
 		p.layoutTranslationOverlays(gtx, 0, l)
@@ -1031,7 +1034,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if recording {
 		record = op.Record(gtx.Ops)
 	}
+	// The wallpaper is the page's, as Telegram Desktop's is the window's: the
+	// bars over the history cover its top, and it neither moves nor changes
+	// its scale when a chat has other ones, or they come and go.
+	page := image.Pt(size.X, size.Y+p.barsHeight)
 	if p.appearance != nil {
+		p.appearance.SetPage(page)
 		p.appearance.Update(c.ID, token.IsDarkColorSet(sc.Surface))
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
@@ -1153,7 +1161,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		area := clip.Rect{Max: image.Pt(size.X, max(0, size.Y-bottom))}.Push(gtx.Ops)
 		fillRect(gtx, sc.SurfaceContainerLow, size)
 		if p.appearance != nil {
-			p.appearance.Background(gtx)
+			paper := gtx
+			paper.Constraints = layout.Exact(page)
+			offset(paper, image.Pt(0, -p.barsHeight), func(gtx layout.Context) layout.Dimensions {
+				p.appearance.Background(gtx)
+				return layout.Dimensions{Size: page}
+			})
 		}
 		area.Pop()
 	}
