@@ -28,8 +28,12 @@ type giftOrderDialog struct {
 	list    scroll.List
 	option  model.GiftOption
 	message *textField
-	hide    *toggle.Toggle[string]
-	upgrade *toggle.Toggle[string]
+	// follow keeps message in view, which lies from messageTop to
+	// messageBottom of what the list scrolls.
+	follow                    fieldFollower
+	messageTop, messageBottom int
+	hide                      *toggle.Toggle[string]
+	upgrade                   *toggle.Toggle[string]
 	// row keeps the preview's card.
 	row              messageRow
 	close, pay, open surface
@@ -274,11 +278,15 @@ func (g *giftSend) layoutOrder(gtx layout.Context, l localization.Catalog, anima
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					// As high as what it holds, up to the room there is.
 					gtx.Constraints.Min.Y = 0
-					return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+					dims := d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 						return layout.Inset{Left: giftSendPadding, Right: giftSendPadding, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return g.layoutOrderBody(gtx, l, animate)
 						})
 					})
+					if !g.offer.Taker.NoMessage {
+						d.follow.Layout(gtx, &d.list, d.message, d.messageTop, d.messageBottom, dims.Size.Y)
+					}
+					return dims
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: giftSendPadding, Right: giftSendPadding, Top: 8, Bottom: giftSendPadding}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -305,18 +313,25 @@ func (g *giftSend) layoutOrderBody(gtx layout.Context, l localization.Catalog, a
 		})
 	}
 	user := map[string]string{"user": g.chat.Title, "recipient": g.chat.Title}
-	rows := []layout.FlexChild{
+	above := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return g.layoutPreview(gtx, l, animate) }),
 		vspace(12),
 	}
 	if d.option.Gift.Limited() {
-		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return giftStock(gtx, d.option, l) }), vspace(12))
+		above = append(above, layout.Rigid(func(gtx layout.Context) layout.Dimensions { return giftStock(gtx, d.option, l) }), vspace(12))
 	}
+	rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		dims := layout.Flex{Axis: layout.Vertical}.Layout(gtx, above...)
+		d.messageTop = dims.Size.Y
+		return dims
+	})}
 	if taker.NoMessage {
 		rows = append(rows, about(l.T("gift_send.no_message")))
 	} else {
 		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return d.message.Layout(gtx, l.T("gift_send.message"), false)
+			dims := d.message.Layout(gtx, l.T("gift_send.message"), false)
+			d.messageBottom = d.messageTop + dims.Size.Y
+			return dims
 		}), vspace(8))
 	}
 	switch {

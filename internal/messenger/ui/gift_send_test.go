@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"gioui.org/io/key"
 	"gioui.org/io/semantic"
 
 	"komarugram/internal/messenger/localization"
@@ -430,5 +431,39 @@ func TestGiftBuyStars(t *testing.T) {
 	h.escape()
 	if h.a.gifts.page.link != "" || !h.a.gifts.order.modal.Shown() {
 		t.Fatalf("after Back the link is %q, the gift open %v", h.a.gifts.page.link, h.a.gifts.order.modal.Shown())
+	}
+}
+
+// The keyboard of a phone leaves the dialog little room, and the message
+// tapped was under the end of what it showed: it is scrolled to, and stays
+// where the user scrolls it.
+func TestGiftMessageOverKeyboard(t *testing.T) {
+	h, _ := giftWindow(t, phoneSize, 5)
+	h.chooseGift("Ракета")
+	d := &h.a.gifts.order
+	box := func() image.Rectangle {
+		return semanticsOf(&h.router).control(t, semantic.Editor, localization.For("ru").T("gift_send.message")).Desc.Bounds
+	}
+	h.finger().tap(center(box()))
+	h.size.Y = phoneSize.Y * 3 / 5
+	h.frames(4)
+	inView := func() bool {
+		pay := semanticsOf(&h.router).control(t, semantic.Button, giftButtonText(50)).Desc.Bounds
+		at := box()
+		return at.Min.Y > h.size.Y/8 && at.Max.Y <= pay.Min.Y && at.Dy() > 30
+	}
+	if !inView() {
+		t.Fatalf("the message is at %v of a window %d high", box(), h.size.Y)
+	}
+	// Away from it, to see the gift, and back with what is typed.
+	d.list.Position.Offset = 0
+	h.frames(4)
+	if d.list.Position.Offset != 0 {
+		t.Fatal("the dialog does not stay where it was scrolled")
+	}
+	h.router.Queue(key.EditEvent{Text: "С днём рождения"})
+	h.frames(4)
+	if !inView() {
+		t.Fatalf("typed in, the message is at %v", box())
 	}
 }

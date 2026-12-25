@@ -16,6 +16,7 @@ import (
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
 	"gioui.org/io/input"
+	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
@@ -32,8 +33,9 @@ import (
 )
 
 // TestRenderGiftSending saves the dialogs that send a gift, light and dark:
-// the gifts, with the pointer over one; the dialog that sends one, with the
-// pointer over its button, for a user, a channel, a user whose messages are
+// the gifts, with the pointer over one; the dialog that sends one, with a
+// keyboard under it as its message is written, and with the pointer over its
+// button, for a user, a channel, a user whose messages are
 // paid and one who takes a limited gift only made unique; what they tell of
 // a changed price, of too few Stars and of an unknown outcome; the gift in
 // the chat; and the places the gifts are opened from:
@@ -82,10 +84,12 @@ func renderGiftSending(t *testing.T, dir, theme string, dark bool) {
 	var ops op.Ops
 	metric := unit.Metric{PxPerDp: 1, PxPerSp: 1}
 	scheme := testTheme(layout.Context{Metric: metric}, appColors{}.scheme(dark))
+	// room is what of the window the client has, less under a keyboard.
+	room := size
 	frame := func() {
 		settleBubble()
 		ops.Reset()
-		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: now, Constraints: layout.Exact(size), Metric: metric, Values: map[string]any{}}
+		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: now, Constraints: layout.Exact(room), Metric: metric, Values: map[string]any{}}
 		wdk.InitMaterialThemeInContext(gtx, scheme)
 		a.Update(gtx)
 		a.Layout(gtx)
@@ -190,6 +194,14 @@ func renderGiftSending(t *testing.T, dir, theme string, dark bool) {
 	choose("Ракета")
 	write("С днём рождения! Пусть всё получится")
 	save("order")
+	room.Y = size.Y * 3 / 5
+	router.Source().Execute(key.FocusCmd{Tag: &a.gifts.order.message.editor})
+	settle(500 * time.Millisecond)
+	save("order-keyboard")
+	room = size
+	router.Source().Execute(key.FocusCmd{})
+	a.gifts.order.list.Position = layout.Position{}
+	settle(500 * time.Millisecond)
 	move(button(price(50)))
 	save("order-hover")
 	router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(1, 1)})
