@@ -10,8 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gotd/td/telegram/updates"
-
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/model"
@@ -131,42 +129,3 @@ func (s *Store) diskChanged(full bool) {
 
 // DiskFull implements model.DiskState.
 func (s *Store) DiskFull() bool { return s.diskFull.Load() }
-
-// The state of the updates stays as it was kept once one of them was not.
-
-func (l lazyChannels) SetState(ctx context.Context, id int64, state updates.State) error {
-	return l.keep(func() error { return l.Cache.SetState(ctx, id, state) })
-}
-
-func (l lazyChannels) SetPts(ctx context.Context, id int64, v int) error {
-	return l.keep(func() error { return l.Cache.SetPts(ctx, id, v) })
-}
-
-func (l lazyChannels) SetQts(ctx context.Context, id int64, v int) error {
-	return l.keep(func() error { return l.Cache.SetQts(ctx, id, v) })
-}
-
-func (l lazyChannels) SetDate(ctx context.Context, id int64, v int) error {
-	return l.keep(func() error { return l.Cache.SetDate(ctx, id, v) })
-}
-
-func (l lazyChannels) SetSeq(ctx context.Context, id int64, v int) error {
-	return l.keep(func() error { return l.Cache.SetSeq(ctx, id, v) })
-}
-
-func (l lazyChannels) SetDateSeq(ctx context.Context, id int64, date, seq int) error {
-	return l.keep(func() error { return l.Cache.SetDateSeq(ctx, id, date, seq) })
-}
-
-func (l lazyChannels) SetChannelPts(ctx context.Context, user, channel int64, v int) error {
-	return l.keep(func() error { return l.Cache.SetChannelPts(ctx, user, channel, v) })
-}
-
-func (l lazyChannels) keep(write func() error) error {
-	if l.held.Load() {
-		return nil
-	}
-	return write()
-}
-
-var _ updates.StateStorage = lazyChannels{}

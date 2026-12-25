@@ -35,7 +35,7 @@ func TestFullDiskShowsNewMessages(t *testing.T) {
 	s.history.top[chat] = 100
 	s.history.api = tg.NewClient(telegram.InvokeFunc(serveIDs(all)))
 	cache := s.history.cache
-	storage := lazyChannels{cache, &s.history.held}
+	storage := s.newUpdateStates()
 	if err := storage.SetState(ctx, 1, updates.State{Pts: 10}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,12 +66,18 @@ func TestFullDiskShowsNewMessages(t *testing.T) {
 	if err != nil || !ok || span.High != 100 {
 		t.Fatalf("the span runs to %d over a message the cache lacks (%v)", span.High, err)
 	}
+	if err := s.keepNow(ctx, false); err != nil {
+		t.Fatal(err)
+	}
 	if state, ok, err := cache.GetState(ctx, 1); err != nil || !ok || state.Pts != 10 {
 		t.Fatalf("the state kept went past what was missed: %+v %v", state, err)
 	}
 	// The manager of the next connection starts there, and keeps on.
 	s.Updates()
-	if err := storage.SetPts(ctx, 1, 12); err != nil {
+	if err := s.history.later.states.Load().SetPts(ctx, 1, 12); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.keepNow(ctx, false); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _ := cache.GetState(ctx, 1); state.Pts != 12 {

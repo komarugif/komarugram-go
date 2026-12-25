@@ -180,10 +180,7 @@ func peerNamesOf(users []tg.UserClass, chats []tg.ChatClass) map[int64]string {
 func (s *Store) applyPoll(u *tg.UpdateMessagePoll) {
 	c := s.history
 	c.mu.Lock()
-	names := make(map[int64]string, len(c.peers))
-	for id, p := range c.peers {
-		names[id] = p.Name
-	}
+	names, _ := c.peerNames()
 	var keys []model.MessageKey
 	if u.Peer != nil && u.MsgID != 0 {
 		keys = append(keys, model.MessageKey{ChatID: peerID(u.Peer), MessageID: model.MessageID(u.MsgID)})

@@ -1038,6 +1038,16 @@ bug, a failed test or a wrong first guess at least once.
   one the fields hold (`text.Shaper.Detach` of the Gio fork). Shown again
   within four seconds it takes them back; later its first frame is about
   90 ms longer.
+- *Updates cost what they change, not what is known.* After each update, one
+  that somebody types among them, the store kept all its peers and dialogs
+  anew: with 6000 people known, 35 MB of garbage and 45 ms for a message, 22 MB
+  for a typing, all day long in the tray. They are kept every ten seconds now
+  (`tgstore/kept_later.go`), the peers changed apart from the others under a
+  key of their own, and a message leaves about 130 KB. The state of the updates
+  is kept after the dialogs, never before: ended in between, the client is told
+  of the same updates again. Peers are set with `conversation.setPeer`, which
+  tells what is to be kept; what is only told, as typing, is named in
+  `changesDialogs`.
 - *A goroutine that goes on to other work keeps what its frame holds.* The
   sign-in worker of the first window ran the account on after sign-in, as
   long as the account lived, and held that window and its sign-in form all

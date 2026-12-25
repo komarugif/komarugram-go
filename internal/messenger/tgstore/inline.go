@@ -272,10 +272,7 @@ func (s *Store) inlineAnswer(ctx context.Context, bot int64, res *tg.MessagesBot
 	c := s.history
 	c.mu.Lock()
 	account, cache := c.account, c.cache
-	names := make(map[int64]string, len(c.peers))
-	for id, p := range c.peers {
-		names[id] = p.Name
-	}
+	names, _ := c.peerNames()
 	c.mu.Unlock()
 	refs := map[string]fileLocation{}
 	var inlines []*model.MessageMedia
