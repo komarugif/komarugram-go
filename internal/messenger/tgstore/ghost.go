@@ -41,8 +41,10 @@ type actionKey struct {
 
 // ghostState is what the account may tell, and what it told last.
 type ghostState struct {
-	mu    sync.Mutex
-	ghost model.Ghost
+	mu sync.Mutex
+	// silent is what SetReadOnly asked for.
+	silent bool
+	ghost  model.Ghost
 	// read is what each chat was told, or is being told, it is read up
 	// to; retry, until when a read that failed waits; again, until when
 	// a read told already is not told again (see MarkRead).
@@ -57,11 +59,23 @@ type ghostState struct {
 	toldOnline bool
 }
 
+// SetReadOnly has the store tell Telegram nothing of what the account does,
+// whatever the settings say: with a client that only reads the telling would
+// fail, and be tried again and again. It is called before the account runs.
+func (s *Store) SetReadOnly() {
+	s.ghost.mu.Lock()
+	defer s.ghost.mu.Unlock()
+	s.ghost.silent, s.ghost.ghost = true, model.Ghost{}
+}
+
 // SetGhost implements model.GhostStore. Turning online off while online
 // tells Telegram the account went offline.
 func (s *Store) SetGhost(g model.Ghost) {
 	gs := &s.ghost
 	gs.mu.Lock()
+	if gs.silent {
+		g = model.Ghost{}
+	}
 	was := gs.ghost
 	gs.ghost = g
 	offline := was.SendOnline && !g.SendOnline && gs.toldOnline

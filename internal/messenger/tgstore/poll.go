@@ -95,6 +95,9 @@ func (s *Store) WatchChat(viewer any, chat int64) {
 		delete(w.watched, viewer)
 	} else {
 		w.watched[viewer] = chat
+		if chat != old {
+			c.noteShown(chat)
+		}
 	}
 	if old != 0 && old != chat && !w.shown(old) {
 		if cancel := w.polls[old]; cancel != nil {

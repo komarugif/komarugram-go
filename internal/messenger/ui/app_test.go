@@ -12,9 +12,11 @@ import (
 	"gioui.org/op"
 
 	"komarugram/internal/appwindow"
+	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/motion"
 	"komarugram/pkg/miniapp"
@@ -101,11 +103,21 @@ func TestSearchToggle(t *testing.T) {
 // A closed window is not kept by what outlives it: the formula cache of the
 // process took the window's ReleaseMemoryLater, and with it the window and
 // its whole view, until another window replaced it (a window closed to the
-// tray stayed in memory).
+// tray stayed in memory). So did the icons of sites it had subscribed to, and
+// the account's store with what keeps its storage channel, each one more
+// window for every time it was closed.
 func TestClosedWindowIsCollected(t *testing.T) {
+	// What the client keeps with no window: here for as long as the test, or
+	// it would go with the window, and hold it unseen.
+	store := &rememberingStore{Store: mockstore.New(time.Now(), 0)}
+	services := Services{Preferences: preferences.Memory(), MiniApps: miniappprefs.New(miniapp.Shared), Favicons: favicons.New(""), CurrentAccount: func() string { return "1" }}
 	w := &appwindow.Window{Motion: motion.Unwatched()}
 	gone := weak.Make(w)
-	a := New(w, mockstore.New(time.Now(), 0), Services{MiniApps: miniappprefs.New(miniapp.Shared)})
+	a := New(w, store, services)
+	a.SetFocused(true)
+	if store.save == nil {
+		t.Fatal("the store was not told what keeps its channel")
+	}
 	a.Close()
 	w.Motion.Close()
 	a, w = nil, nil
@@ -115,6 +127,20 @@ func TestClosedWindowIsCollected(t *testing.T) {
 	if gone.Value() != nil {
 		t.Fatal("the window of a closed view is still referenced")
 	}
+	runtime.KeepAlive(store)
+	runtime.KeepAlive(services)
+}
+
+// rememberingStore keeps what it is told to keep its channel with, as the
+// account's does.
+type rememberingStore struct {
+	*mockstore.Store
+	fakeStorage
+	save func(model.StorageBinding)
+}
+
+func (s *rememberingStore) RememberStorage(_ model.StorageBinding, save func(model.StorageBinding)) {
+	s.save = save
 }
 
 // A video of the info's section of videos plays where the same one of the

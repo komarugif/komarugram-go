@@ -87,6 +87,7 @@ func main() {
 	profileDir := flag.String("profile-dir", profilesDir, "directory for explicitly exported profiler artifacts")
 	profileExport := flag.Duration("profile-export", 0, "automatically export JSON at this interval (e.g. 2s); enables collection without profiler UI")
 	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine")
+	readOnly := flag.Bool("read-only", false, "send Telegram only requests that read: nothing is marked as read, no status is told, and what would send, edit or delete fails; for measurements on a real account")
 	scrollLog := flag.String("scroll-log", "", "write every scroll event of the lists to this file, for measuring what the wheel and the touchpad send")
 	historyLog := flag.String("history-log", os.Getenv("KOMARUGRAM_HISTORY_LOG"), "add to this file how the histories load: each page asked for and what it changed, and why the history view asked for none (default: $KOMARUGRAM_HISTORY_LOG)")
 	notified := flag.String("notified", "", "open the chat of the notification with this tag in the running messenger; Haiku's notifications start it so when clicked")
@@ -293,6 +294,9 @@ func main() {
 		fail(err)
 	}
 	defer manager.Close()
+	if *readOnly {
+		manager.SetReadOnly()
+	}
 	if sharedPreferences != nil {
 		manager.SetPremiumMedia(sharedPreferences.PremiumMediaOf)
 	}
@@ -332,6 +336,7 @@ func main() {
 	})
 	followAppIcon(process, sharedPreferences, true)
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
+	accounts.readOnly = *readOnly
 	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
 		var ids []string

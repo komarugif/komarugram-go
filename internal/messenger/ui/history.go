@@ -310,6 +310,11 @@ type chatPage struct {
 	// header's avatar is drawn in and which a click on it opens; nil for a
 	// store without them.
 	stories model.PeerStoryRing
+	// quotes are the runs of the quotes drawn: see quoteRuns.
+	quotes map[model.MessageKey]quotedRuns
+	// sizing is set while a caption is laid out for its size alone
+	// (captionWidth): its glyphs are left out.
+	sizing bool
 	// barsHeight is the height of the bars over the history, on its page.
 	barsHeight int
 	// communityOf is the community a chat is one of, 0 for none, whose
@@ -1829,6 +1834,8 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 	if capture {
 		text.Advances, text.Extents, text.Ends = &sc.advances, &sc.extents, &sc.ends
 	}
+	// Nobody sees a row laid out off screen either.
+	text.Measure = p.sizing || p.measuring
 	text.Alignment = block.style.align
 	if runs[0].Pre {
 		text.WrapPolicy = styledtext.WrapGraphemes

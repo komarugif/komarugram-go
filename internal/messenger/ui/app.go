@@ -29,6 +29,7 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -142,7 +143,9 @@ type App struct {
 	darkTheme  *token.Theme
 	// themeFonts is the version of the fonts the themes were made with,
 	// and themeColors the colors they were made of.
-	themeFonts  uint64
+	themeFonts uint64
+	// away are the themes of a window hidden a moment ago: putThemesAway.
+	away        atomic.Pointer[awayThemes]
 	themeColors appColors
 	pageWindows pageWindows
 	// emojiPacks keeps the emoji packs installed, beside the settings.
@@ -494,6 +497,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
 	a.settings.trusted = newTrustedSitesView(services.Preferences, services.Favicons, &a.images, w.Invalidate)
+	if stop := a.settings.trusted.unsubscribe; stop != nil {
+		a.unsubscribe = append(a.unsubscribe, stop)
+	}
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.PrivacyStore); ok {
@@ -1169,6 +1175,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
+	if p.media != nil {
+		p.media.SetRelease(w.MemoryReleaser())
+	}
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
@@ -1298,6 +1307,7 @@ func (a *App) Close() {
 	if a.attachments != nil {
 		a.attachments.Close()
 	}
+	a.releaseHistories()
 	if a.downloads != nil && a.downloads.media != nil {
 		a.downloads.media.Close()
 	}
@@ -1390,6 +1400,7 @@ func (a *App) dark() bool {
 
 // Theme implements appwindow.Content.
 func (a *App) Theme(gtx layout.Context) *token.Theme {
+	a.takeThemesBack()
 	// Themes keep the fonts they were made with.
 	if v := defaults.FontsVersion(); v != a.themeFonts {
 		a.themeFonts, a.darkTheme, a.lightTheme = v, nil, nil
@@ -1397,19 +1408,20 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 	if colors := (appColors{a.accent(), a.preferences.Global().NeutralSurfaces}); colors != a.themeColors {
 		a.themeColors, a.darkTheme, a.lightTheme = colors, nil, nil
 	}
-	theme := a.lightTheme
 	dark := a.dark()
+	current, other := &a.lightTheme, a.darkTheme
 	if dark {
-		if a.darkTheme == nil {
-			a.darkTheme = defaults.NewTheme(gtx, a.themeColors.scheme(true))
-		}
-		theme = a.darkTheme
-	} else {
-		if a.lightTheme == nil {
-			a.lightTheme = defaults.NewTheme(gtx, a.themeColors.scheme(false))
-		}
-		theme = a.lightTheme
+		current, other = &a.darkTheme, a.lightTheme
 	}
+	if *current == nil {
+		*current = defaults.NewTheme(gtx, a.themeColors.scheme(dark))
+		if other != nil {
+			// The fonts are the same: loaded for each theme, they were in
+			// memory twice once the theme had changed.
+			(*current).TextShaper = other.TextShaper
+		}
+	}
+	theme := *current
 	a.syncPageWindows(dark)
 	a.window.SetFrameDark(dark)
 	a.window.SetFrameColor(a.edgeColor(theme.Scheme))
@@ -2697,6 +2709,58 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	a.images.Release()
 	a.effects = effects{}
+	a.putThemesAway()
+	a.releaseHistories()
+}
+
+// themesAwayFor is how long a hidden window keeps its themes: a little less
+// than it takes appwindow to give the memory back, so that they go with the
+// rest.
+const themesAwayFor = 4 * time.Second
+
+// awayThemes are the themes of a hidden window, to show it with again.
+type awayThemes struct{ light, dark *token.Theme }
+
+// putThemesAway lets go of the themes, unless the window is shown again
+// soon. They hold the fonts loaded for the text drawn, their glyphs and the
+// lines laid out: tens of MB, which a frame makes anew in about 100 ms.
+func (a *App) putThemesAway() {
+	if a.lightTheme == nil && a.darkTheme == nil {
+		return
+	}
+	away := &awayThemes{}
+	// The fields keep the shaper they were drawn with: they are left an
+	// empty one.
+	shapers := map[*text.Shaper]*text.Shaper{}
+	detached := func(theme *token.Theme) *token.Theme {
+		if theme == nil {
+			return nil
+		}
+		if shapers[theme.TextShaper] == nil {
+			shapers[theme.TextShaper] = theme.TextShaper.Detach()
+		}
+		moved := *theme
+		moved.TextShaper = shapers[theme.TextShaper]
+		return &moved
+	}
+	away.light, away.dark = detached(a.lightTheme), detached(a.darkTheme)
+	a.lightTheme, a.darkTheme = nil, nil
+	a.away.Store(away)
+	time.AfterFunc(themesAwayFor, func() { a.away.CompareAndSwap(away, nil) })
+}
+
+// takeThemesBack takes the themes put away, if they are still there.
+func (a *App) takeThemesBack() {
+	if away := a.away.Swap(nil); away != nil {
+		a.lightTheme, a.darkTheme = away.light, away.dark
+	}
+}
+
+// releaseHistories has the store let go of the chats not on screen.
+func (a *App) releaseHistories() {
+	if s, ok := a.store.(model.HistoryReleaser); ok {
+		s.ReleaseHistories()
+	}
 }
 
 // mediaFrame begins the frame of m on the frame's clock and returns what
@@ -2806,8 +2870,11 @@ func (a *App) tellGhost() {
 		// Before Local Premium: it starts looking for a channel.
 		if id := a.accountID(); id != "" && id != a.storageTold {
 			a.storageTold = id
-			storage.RememberStorage(model.StorageBinding(a.preferences.StorageChannelOf(id)), func(b model.StorageBinding) {
-				if err := a.preferences.SetStorageChannelOf(id, preferences.StorageChannel(b)); err != nil {
+			// The store keeps the function for as long as the account runs:
+			// with a in it, it kept a window closed to the tray.
+			prefs := a.preferences
+			storage.RememberStorage(model.StorageBinding(prefs.StorageChannelOf(id)), func(b model.StorageBinding) {
+				if err := prefs.SetStorageChannelOf(id, preferences.StorageChannel(b)); err != nil {
 					log.Printf("save settings: %v", err)
 				}
 			})

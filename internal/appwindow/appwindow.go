@@ -577,6 +577,9 @@ func allHidden() {
 
 func releaseMemory() {
 	start := time.Now()
+	// What a sync.Pool or a finalizer holds is freed by the second
+	// collection, which FreeOSMemory makes.
+	runtime.GC()
 	debug.FreeOSMemory()
 	trimCHeap()
 	if r := diagnostics.Current(); r != nil {
@@ -801,6 +804,9 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 					// Reset keeps the buffers of the last frame; a hidden
 					// window gives them back.
 					ops = op.Ops{}
+					// The content may let go of its theme, whose fonts
+					// are most of what it keeps.
+					theme = nil
 				}
 				w.host.setHidden(w, hidden)
 				if r := diagnostics.Current(); r != nil && opts.ProfileName != "" {

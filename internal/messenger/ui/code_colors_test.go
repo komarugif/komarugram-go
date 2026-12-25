@@ -4,6 +4,7 @@ package ui
 
 import (
 	"image"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,26 +51,35 @@ func TestCodeBlockColorsKeepSelection(t *testing.T) {
 		{Kind: "pre", Offset: start, Length: utf16Length(code), Language: "go"},
 		{Kind: "bold", Offset: start + 5, Length: 4},
 	})
-	var invalidated atomic.Bool
-	h := &interactionHarness{page: newChatPage(benchmarkHistory{}, func() { invalidated.Store(true) }), now: time.Unix(1000, 0), size: image.Pt(320, 500), row: &messageRow{runs: runs}, animate: false}
-	t.Cleanup(h.page.Close)
-	h.frame()
-	var pre *messageTextBlock
-	for i := range h.row.textBlocks {
-		if b := &h.row.textBlocks[i]; h.row.runs[b.first].Pre {
-			pre = b
+	// codeFragments counts the spans of the code in what h drew last.
+	codeFragments := func(h *interactionHarness) (pre *messageTextBlock, n int) {
+		for i := range h.row.textBlocks {
+			if b := &h.row.textBlocks[i]; h.row.runs[b.first].Pre {
+				pre = b
+			}
 		}
-	}
-	codeFragments := func() int {
-		n := 0
 		for _, f := range h.row.text.fragments {
 			if f.Index >= pre.first && f.Index < pre.end {
 				n++
 			}
 		}
-		return n
+		return pre, n
 	}
-	plain := codeFragments()
+	// The same code in no language never has colors; the block's own may be
+	// there in its first frame already.
+	uncolored := slices.Clone(runs)
+	for i := range uncolored {
+		uncolored[i].Language = ""
+	}
+	without := &interactionHarness{page: newChatPage(benchmarkHistory{}, nil), now: time.Unix(1000, 0), size: image.Pt(320, 500), row: &messageRow{runs: uncolored}}
+	t.Cleanup(without.page.Close)
+	without.frame()
+	_, plain := codeFragments(without)
+	var invalidated atomic.Bool
+	h := &interactionHarness{page: newChatPage(benchmarkHistory{}, func() { invalidated.Store(true) }), now: time.Unix(1000, 0), size: image.Pt(320, 500), row: &messageRow{runs: runs}, animate: false}
+	t.Cleanup(h.page.Close)
+	h.frame()
+	pre, _ := codeFragments(h)
 	deadline := time.Now().Add(10 * time.Second)
 	for !pre.code.ready {
 		if time.Now().After(deadline) {
@@ -78,10 +88,13 @@ func TestCodeBlockColorsKeepSelection(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 		h.frame()
 	}
-	if len(pre.code.spans) == 0 || !invalidated.Load() {
-		t.Fatalf("colors %v, window redrawn %v", pre.code.spans, invalidated.Load())
+	waitFor(t, "the window is redrawn for the colors", func() {}, invalidated.Load)
+	if len(pre.code.spans) == 0 {
+		t.Fatal("the code has no colors")
 	}
-	if colored := codeFragments(); colored <= plain {
+	// Colors that came while the last frame was drawn are in the next.
+	h.frame()
+	if _, colored := codeFragments(h); colored <= plain {
 		t.Fatalf("%d spans of code with colors, %d without", colored, plain)
 	}
 	first := h.row.text.fragments[0].Bounds

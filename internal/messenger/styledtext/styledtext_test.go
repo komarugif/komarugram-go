@@ -2,6 +2,7 @@ package styledtext
 
 import (
 	"image"
+	"image/color"
 	"os"
 	"reflect"
 	"slices"
@@ -330,6 +331,34 @@ func TestAdvancesOfSpacesAfterSymbolsDoNotDependOnTheWidth(t *testing.T) {
 			if a != wide[i] {
 				t.Fatalf("at %d px rune %d (%q) moves the pen %v, %v in one line", width, i, []rune(span.Content)[i], a, wide[i])
 			}
+		}
+	}
+}
+
+// Measured, a text is as large as drawn, and its fragments are where the
+// drawn ones are.
+func TestMeasureIsAsLargeAsDrawn(t *testing.T) {
+	shaper := text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	spans := []SpanStyle{
+		{Font: gofont.Collection()[0].Font, Size: 16, Content: "Several words of a caption that wraps at ", Color: color.NRGBA{A: 255}},
+		{Font: gofont.Collection()[1].Font, Size: 20, Content: "a few lines\nand has a line break", Color: color.NRGBA{A: 255}},
+	}
+	for _, width := range []int{1, 60, 137, 300, 2000} {
+		lay := func(measure bool) (size layout.Dimensions, fragments []image.Rectangle) {
+			gtx := layout.Context{Ops: new(op.Ops), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Constraints{Max: image.Pt(width, 1e6)}}
+			style := Text(shaper, spans...)
+			style.Measure = measure
+			style.Decorate = func(_ layout.Context, f Fragment, draw func()) {
+				fragments = append(fragments, f.Bounds, f.Line)
+				draw()
+			}
+			size = style.Layout(gtx, nil)
+			return size, fragments
+		}
+		drawn, at := lay(false)
+		size, measuredAt := lay(true)
+		if size != drawn || !slices.Equal(at, measuredAt) {
+			t.Errorf("%d wide: measured %v, drawn %v", width, size, drawn)
 		}
 	}
 }

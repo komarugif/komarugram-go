@@ -123,6 +123,8 @@ type accountWindows struct {
 	// media are the desktop's media controls, nil where there are none.
 	media    *ui.MediaControls
 	quitting bool
+	// readOnly has the accounts tell Telegram nothing (-read-only).
+	readOnly bool
 }
 
 func newAccountWindows(process *appwindow.Host, options appwindow.Options, manager *account.Manager, proxies *proxy.Store, protection *security.Manager, preferences *preferences.Store, miniapps *miniappprefs.Settings, imports []*account.TData) *accountWindows {
@@ -489,6 +491,9 @@ func (h *accountWindows) newSession() *accountSession {
 			h.Open(id)
 		}
 	})
+	if h.readOnly {
+		s.store.SetReadOnly()
+	}
 	s.store.SetNotices(func(n model.MessageNotice) { h.notice(s, n) })
 	return s
 }
