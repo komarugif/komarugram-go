@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -986,7 +987,11 @@ func TestStatusLoopsPlayOnTheFrameClock(t *testing.T) {
 // wake the window no more, and the frames NextFrame asks for, one per tick
 // for them all, show 30 pictures a second, or 60 at full rate.
 func TestAnimationsShareTheFrameClock(t *testing.T) {
-	testenv.Waits(t, "for seconds of play")
+	synctest.Test(t, testAnimationsShareTheFrameClock)
+}
+
+// The clock is synctest's: a busy machine draws no fewer pictures a second.
+func testAnimationsShareTheFrameClock(t *testing.T) {
 	data, err := os.ReadFile("../../../assets/stickers/sample.tgs")
 	if err != nil {
 		t.Fatal(err)
