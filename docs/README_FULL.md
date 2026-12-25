@@ -1024,6 +1024,20 @@ bug, a failed test or a wrong first guess at least once.
   Give what outlives a window something bound to the process
   (`appwindow.Window.MemoryReleaser`), never a closure or method of the
   window.
+  The same goes for a callback given to a store: `App.tellGhost` gave the
+  account's store a closure over the `App`, and the settings subscribed to the
+  sites' icons and never unsubscribed. Each window closed to the tray stayed
+  in memory, one more for every time: 30 MB each. A closure for something that
+  outlives the window takes the one value it needs, and a subscription's
+  cancel goes into `App.unsubscribe`. `TestClosedWindowIsCollected` keeps the
+  stores alive for this reason: let go with the window, they hid the leak.
+- *Widgets keep the shaper they were drawn with.* An `Editor` holds it until its
+  next layout, and the shaper holds every font file read, the glyphs parsed
+  and a thousand lines laid out: 38 to 90 MB. A hidden window lets go of its
+  themes (`App.putThemesAway`), which detaches the shaper's contents from the
+  one the fields hold (`text.Shaper.Detach` of the Gio fork). Shown again
+  within four seconds it takes them back; later its first frame is about
+  90 ms longer.
 - *A goroutine that goes on to other work keeps what its frame holds.* The
   sign-in worker of the first window ran the account on after sign-in, as
   long as the account lived, and held that window and its sign-in form all
@@ -1039,7 +1053,9 @@ bug, a failed test or a wrong first guess at least once.
   keeps it. A root in `.bss`/`.data` is named by its address with
   `go tool nm -n -size <binary>`, a frame by its function. Nothing in the
   repository parses the dump: the format is in the Go wiki's
-  `heapdump15-through-heapdump17`, and a short script does it. Measure over
+  `heapdump15-through-heapdump17`, and a short script does it. With
+  `GODEBUG=memprofilerate=1` the dump has the stack each object was allocated
+  at too, which names what has no type in it. Measure over
   a dozen cycles of closing and opening (`-profile-export`, see
   `docs/PROFILING.md`): a second connection of `dcpool`, made once, is
   not a leak.

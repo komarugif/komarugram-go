@@ -36,6 +36,8 @@ type trustedSitesView struct {
 	// vectors are the sites' vector icons, parsed once and drawn at the
 	// sizes the rows asked, keyed by host.
 	vectors map[string]*vectorIcon
+	// unsubscribe ends what the view hears of icons: they outlive its window.
+	unsubscribe func()
 }
 
 // vectors are the sites' vector icons, keyed by host: the SVG as it came
@@ -55,7 +57,7 @@ func newTrustedSitesView(prefs *preferences.Store, icons *favicons.Store, images
 	v := &trustedSitesView{prefs: prefs, icons: icons, images: images, remove: map[string]*surface{}, vectors: map[string]*vectorIcon{}}
 	if icons != nil && invalidate != nil {
 		// An icon arrives after its row was drawn; the window draws again.
-		icons.Subscribe(func() { invalidate() })
+		v.unsubscribe = icons.Subscribe(invalidate)
 	}
 	return v
 }

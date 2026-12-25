@@ -167,11 +167,13 @@ type chatThemeController struct {
 	// generation tells the results of a load from the ones of loads
 	// before it.
 	generation uint64
-	result     chan themeResult
-	cancel     context.CancelFunc
-	loading    bool
-	rendering  chan renderResult
-	problem    error
+	// released is set by Release until the next Update.
+	released  bool
+	result    chan themeResult
+	cancel    context.CancelFunc
+	loading   bool
+	rendering chan renderResult
+	problem   error
 	// told is the problem handed to be told last: see newProblem.
 	told error
 	// selected is the theme previewed on the chat's page; saving, while it
@@ -231,14 +233,25 @@ func (t *chatThemeController) Close() {
 	t.page.close()
 }
 
-// Release drops the wallpapers of a hidden window; the chat's is made
-// again when the window shows.
+// Release drops the wallpapers of a hidden window, and what is on its way
+// to be one; the chat's is made again by the first frame of the window shown
+// (Update), not before: made here, it was held for as long as the window
+// was hidden.
 func (t *chatThemeController) Release() {
-	t.image, t.background, t.key, t.whole = nil, nil, "", false
+	// A theme on its way to Telegram goes on; a wallpaper being made does not.
+	if !t.saving {
+		if t.cancel != nil {
+			t.cancel()
+		}
+		t.generation++
+		t.result, t.loading = nil, false
+	}
+	t.rendering = nil
+	t.image, t.background, t.key, t.size, t.whole = nil, nil, "", image.Point{}, false
 	t.kept = nil
 	t.bubble = nil
 	t.contexts, t.used = nil, 0
-	t.reload()
+	t.released = true
 	t.page.release()
 }
 
@@ -261,12 +274,15 @@ func (t *chatThemeController) Update(chat int64, dark bool) {
 	}
 	mode := t.modeFor(dark)
 	entered, turned, changed := chat != t.chat, dark != t.dark, !sameChatMode(mode, t.mode)
-	if !entered && !turned && (t.selected != nil || revision == t.revision && !changed) {
+	released := t.released && !t.saving
+	t.released = t.released && t.saving
+	if !entered && !turned && !released && (t.selected != nil || revision == t.revision && !changed) {
 		return
 	}
 	if entered || turned {
 		t.selected = nil
 	}
+	entered = entered || released && t.selected == nil
 	t.chat, t.dark, t.revision, t.mode = chat, dark, revision, mode
 	if t.known == nil || turned || changed {
 		t.learn()
