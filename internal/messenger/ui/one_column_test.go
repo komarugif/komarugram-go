@@ -42,6 +42,8 @@ type columnHarness struct {
 	// over is drawn over the window, which then takes no input, as a
 	// content over it does; nil for none, and it tells whether it is there.
 	over func(gtx layout.Context) bool
+	// animated leaves the animations on.
+	animated bool
 }
 
 func newColumnHarness(t *testing.T, size image.Point) *columnHarness {
@@ -63,7 +65,9 @@ func (h *columnHarness) frame() {
 		colors = schemes.SchemeBaselineDark()
 	}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, colors))
-	wdk.SetAnimationsEnabled(gtx, false)
+	if !h.animated {
+		wdk.SetAnimationsEnabled(gtx, false)
+	}
 	call, covered := op.CallOp{}, false
 	if h.over != nil {
 		macro := op.Record(gtx.Ops)
@@ -85,6 +89,18 @@ func (h *columnHarness) frame() {
 func (h *columnHarness) frames(n int) {
 	for range n {
 		h.frame()
+	}
+}
+
+// idle lets d pass with the frames that are asked for alone, as a window with
+// nothing moving over it does.
+func (h *columnHarness) idle(d time.Duration) {
+	for end := h.now.Add(d); h.now.Before(end); {
+		if at, ok := h.router.WakeupTime(); ok && !at.After(h.now) {
+			h.frame()
+			continue
+		}
+		h.now = h.now.Add(time.Second / 60)
 	}
 }
 

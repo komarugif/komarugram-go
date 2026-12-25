@@ -177,7 +177,9 @@ screen takes one, and otherwise leaves the client. So it closes what Escape
 closes, and then goes a step at a time to the list of all chats
 (`App.updateBackKey`), in a wide window too (`systemBack`). A screen that
 should close by Back takes `key.NameEscape`; one that has nowhere to go must
-not ask for it, or Back does nothing there.
+not ask for it, or Back does nothing there. The Escape of a keyboard is an
+Escape alone, and never leaves the client: the Gio fork's view takes it, or
+Android would make a Back of it too.
 
 ## The keyboard of the screen
 

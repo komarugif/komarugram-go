@@ -121,6 +121,9 @@ func (m *modal) advanceVisibility(gtx layout.Context) {
 	m.visible = m.animate(gtx)
 	if m.closing && m.visible == 0 {
 		m.Hide()
+		// What the dialog covered was laid out with no input in this frame,
+		// and takes it from the next one.
+		gtx.Execute(op.InvalidateCmd{})
 	}
 }
 

@@ -10,8 +10,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
 
 	"komarugram/internal/messenger/localization"
@@ -465,5 +468,69 @@ func TestGiftMessageOverKeyboard(t *testing.T) {
 	h.frames(4)
 	if !inView() {
 		t.Fatalf("typed in, the message is at %v", box())
+	}
+}
+
+// A mouse that stays over the scrim closes the dialog that sends a gift, and
+// then the gifts under it, a click each. They got no events while they were
+// covered, so their scrim took the pointer for having left it, and dropped
+// each click until the pointer went away and came back.
+func TestGiftDialogsCloseByTheScrim(t *testing.T) {
+	h, _ := giftWindow(t, image.Pt(1200, 800), 5)
+	g := h.a.gifts
+	send := func(kind pointer.Kind, buttons pointer.Buttons, at f32.Point) {
+		h.router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: buttons, Position: at})
+		h.frame()
+	}
+	click := func() {
+		send(pointer.Press, pointer.ButtonPrimary, f32.Pt(60, 400))
+		send(pointer.Release, 0, f32.Pt(60, 400))
+		h.frames(3)
+	}
+	// Over the scrim, and over the gifts, where one is chosen.
+	send(pointer.Move, 0, f32.Pt(60, 400))
+	send(pointer.Move, 0, f32.Pt(600, 400))
+	h.chooseGift("Мишка")
+	send(pointer.Move, 0, f32.Pt(60, 400))
+	click()
+	if g.order.modal.Shown() || !g.modal.Shown() {
+		t.Fatalf("after a click the gift is open %v, the gifts %v", g.order.modal.Shown(), g.modal.Shown())
+	}
+	click()
+	if g.modal.Shown() {
+		t.Fatal("a click of the pointer that stayed did not close the gifts")
+	}
+}
+
+// Each Escape closes a dialog, and a tap then reaches the chat, with no frame
+// but those asked for: the last frame of a dialog animating out was the last
+// one, and what it covered was laid out in it with no input.
+func TestGiftDialogsCloseOneAfterAnother(t *testing.T) {
+	h, _ := giftWindow(t, phoneSize, 5)
+	g := h.a.gifts
+	h.escape()
+	h.frames(3)
+	h.tap("Мама")
+	h.openGifts(5)
+	h.animated = true
+	h.chooseGift("Мишка")
+	h.idle(2 * time.Second)
+	escape := func() {
+		h.router.Queue(key.Event{Name: key.NameEscape, State: key.Press}, key.Event{Name: key.NameEscape, State: key.Release})
+		h.frame()
+		h.idle(time.Second)
+	}
+	escape()
+	if g.order.modal.Shown() || !g.modal.Shown() {
+		t.Fatalf("after Escape the gift is open %v, the gifts %v", g.order.modal.Shown(), g.modal.Shown())
+	}
+	escape()
+	if g.modal.Shown() {
+		t.Fatal("the second Escape did not close the gifts")
+	}
+	h.finger().tap(center(semanticsOf(&h.router).labeled("Назад")[0].Desc.Bounds))
+	h.idle(time.Second)
+	if h.a.chatOpen() {
+		t.Fatal("the tap after the dialogs did not leave the chat")
 	}
 }
