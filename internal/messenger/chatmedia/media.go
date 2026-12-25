@@ -181,8 +181,13 @@ type Manager struct {
 	entries                       map[string]*entry // UI thread only
 	cancelled                     map[string]bool
 	sem                           chan struct{}
-	wg                            sync.WaitGroup
-	playing                       atomic.Bool
+	// loops are the slots of small Lottie loops being drawn: apart from sem,
+	// which downloads hold too.
+	loops chan struct{}
+	// drewLoop is what SetRelease gave.
+	drewLoop func()
+	wg       sync.WaitGroup
+	playing  atomic.Bool
 	// played is the message the external player plays, and player the
 	// player once it is open, for a timestamp to move it; playMu guards
 	// both.
@@ -266,7 +271,7 @@ type Manager struct {
 
 func New(source Source, changed func()) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
+	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), loops: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
 	if src, ok := source.(model.MediaActivitySource); ok {
 		m.activity = src.MediaActivity()
 		m.revision = m.activity.Revision()
@@ -282,6 +287,13 @@ func New(source Source, changed func()) *Manager {
 	}
 	return m
 }
+
+// SetRelease sets what gives memory back to the system a while after it was
+// called last, as appwindow's MemoryReleaser does. It is called for each
+// small Lottie loop drawn: a chat of many custom emoji leaves hundreds of
+// megabytes of garbage of their sandboxes in a moment, which the Go runtime
+// returns only gradually. It is called before any media is asked for.
+func (m *Manager) SetRelease(release func()) { m.drewLoop = release }
 
 // TextColored tells whether msg's custom emoji is drawn in the color of
 // the text around it: its frames are its shape, for the caller to color.
@@ -1188,9 +1200,16 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 				publish(clone(im), nil)
 				return
 			}
-			if err == nil && m.uiClips && lottieClipFits(a) {
-				close = func() { a.Close(context.Background()) }
-				err = m.decodeLottieLoop(ctx, e, a, release, publish)
+			e.mu.Lock()
+			fullRate := e.fullRate
+			e.mu.Unlock()
+			if err == nil && lottieClipFits(a) && (m.uiClips || !fullRate && smallLottieLoop(a)) {
+				var clip *stickerClip
+				clip, err = m.decodeLottieLoop(ctx, e, rt, a, data, release, publish)
+				done()
+				if clip != nil {
+					frame, period = m.clipPictures(e, clip), clip.frameDuration
+				}
 			} else if err == nil {
 				var ring pictureRing
 				frame = func(t time.Duration) (image.Image, error) {

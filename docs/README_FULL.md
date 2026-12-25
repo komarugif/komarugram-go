@@ -1098,6 +1098,18 @@ bug, a failed test or a wrong first guess at least once.
   frames of the sets shown in its dialog, not those of the picker, which is
   the same in every chat. Decoders left off screen ask for the frames that
   stop them: once a view closed, nothing else may draw for a while.
+- *A playing Lottie holds its sandbox, 2.5 to 8 MB, whatever its size on
+  screen.* A channel shows dozens of custom emoji and reactions at a time:
+  170 MB of sandboxes for pictures of 26 pixels. A loop of up to 2 MB of
+  pictures (`maxSmallLoopBytes`) is drawn once, four at a time, and its
+  sandbox closed; the first picture shows at once. Larger stickers still play
+  from theirs. The garbage of a burst goes back to the system five seconds
+  after its last loop (`Manager.SetRelease`).
+- *One playing emoji draws the window 30 times a second.* What a frame makes
+  anew is then made for ever: the bar of pinned messages parsed and laid out
+  a whole post for its one line. `chatPage.quoteRuns` keeps the runs,
+  `lineRuns` cuts them to what a line can hold, and the emoji past it are
+  neither loaded nor played.
 
 **Sound**
 

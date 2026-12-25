@@ -1175,6 +1175,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
+	if p.media != nil {
+		p.media.SetRelease(w.MemoryReleaser())
+	}
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
