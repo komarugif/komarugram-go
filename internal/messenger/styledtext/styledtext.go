@@ -141,6 +141,9 @@ type TextStyle struct {
 	// MaxLines limits the visible lines; zero means all. Hidden lines are
 	// neither drawn nor exposed to hit testing.
 	MaxLines int
+	// Measure lays the text out without its glyphs, for its size alone:
+	// making their outlines takes several times what laying them out does.
+	Measure bool
 	// Clusters, when not nil, is reused as the storage of Fragment.Clusters.
 	// A text laid out every frame then allocates nothing per glyph; fragments
 	// from an earlier Layout with the same buffer are overwritten.
@@ -206,6 +209,7 @@ func (t TextStyle) iterateSpan(gtx layout.Context, maxWidth int, span SpanStyle,
 	ti := textIterator{
 		color:    span.Color,
 		hidden:   span.Color.A == 0,
+		measure:  t.Measure,
 		viewport: image.Rectangle{Max: gtx.Constraints.Max},
 		maxLines: 1,
 	}

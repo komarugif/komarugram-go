@@ -633,6 +633,9 @@ func (p *chatPage) captionWidth(gtx layout.Context, r *messageRow, l localizatio
 		mgtx := gtx
 		mgtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Constraints.Max.Y)}
 		keep := len(r.text.fragments)
+		p.sizing = true
+		// In a defer: a panic must not leave the texts after it unseen.
+		defer func() { p.sizing = false }()
 		macro := op.Record(gtx.Ops)
 		h := 0
 		for i := range r.textBlocks {
