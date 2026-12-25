@@ -52,6 +52,8 @@ type giftDialog struct {
 	blockchain widget.Clickable
 	artHover   gesture.Hover
 	modal      modal
+	// shown is the size of the dialog drawn last, over viewport.
+	shown, viewport image.Point
 	// told is the failure to load the gift told in the toast last.
 	told error
 	// manage shows, hides and pins the gift, of a profile the account
@@ -454,25 +456,35 @@ func (d *giftDialog) update(gtx layout.Context, page *chatPage) bool {
 	return false
 }
 
-const giftDialogRadius = unit.Dp(20)
-
-func giftDialogSize(gtx layout.Context, viewport image.Point) image.Point {
+// giftDialogMax is the most room the dialog of a gift takes of viewport: it is
+// as high as what it shows, which scrolls past that.
+func giftDialogMax(gtx layout.Context, viewport image.Point) image.Point {
 	return image.Pt(min(viewport.X, gtx.Dp(500)), min(viewport.Y, gtx.Dp(710)))
+}
+
+// covers is the size of the dialog over viewport, for what is under it not to
+// be drawn there; false while its height changes, or is not known yet.
+func (d *giftDialog) covers(viewport image.Point) (image.Point, bool) {
+	h := &d.modal.height
+	return d.shown, d.modal.Entered() && d.viewport == viewport && h.initialized && h.value == h.target
 }
 
 // layoutGiftUnderlay draws only the parts of the info that an opaque gift
 // dialog leaves visible. The full view is laid out once so its list keeps
 // the same viewport. Rectangular clips avoid a stencil mask on the grid.
 func (p *chatInfo) layoutGiftUnderlay(gtx layout.Context, viewport image.Point, l localization.Catalog, animate bool) layout.Dimensions {
-	if p.gift == nil || !p.gift.modal.Entered() || scheme(gtx).Surface.Color.A != 255 {
+	if p.gift == nil || scheme(gtx).Surface.Color.A != 255 {
+		return p.layoutBody(gtx, l, animate)
+	}
+	giftSize, still := p.gift.covers(viewport)
+	if !still {
 		return p.layoutBody(gtx, l, animate)
 	}
 	size := gtx.Constraints.Max
-	giftSize := giftDialogSize(gtx, viewport)
 	at := viewport.Sub(giftSize).Div(2).Sub(viewport.Sub(size).Div(2))
 	// Keep the rounded corners and an extra pixel for edge antialiasing.
 	bounds := image.Rectangle{Max: size}
-	covered := image.Rectangle{Min: at, Max: at.Add(giftSize)}.Inset(gtx.Dp(giftDialogRadius) + 1).Intersect(bounds)
+	covered := image.Rectangle{Min: at, Max: at.Add(giftSize)}.Inset(gtx.Dp(modalRadius) + 1).Intersect(bounds)
 	if covered.Empty() {
 		return p.layoutBody(gtx, l, animate)
 	}
@@ -504,38 +516,50 @@ func (p *chatInfo) layoutGiftDialog(gtx layout.Context, l localization.Catalog, 
 func (d *giftDialog) layout(gtx layout.Context, page *chatPage, l localization.Catalog, animate bool) bool {
 	covered := page.link != ""
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
-		size := giftDialogSize(gtx, gtx.Constraints.Max)
-		gtx.Constraints = layout.Exact(size)
-		defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(giftDialogRadius)).Push(gtx.Ops).Pop()
-		fillRect(gtx, scheme(gtx).Surface.Color, size)
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Inset{Left: 16, Right: 8, Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, l.T("gift.title"), token.TypestyleTitleLarge, scheme(gtx).Surface.OnColor, 1)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							// The gift's menu, as Telegram Desktop's dots of a
-							// unique gift, while it has items.
-							if d.manage == nil || len(giftMenuActions(*d.message.Gift, false)) == 0 {
-								return layout.Dimensions{}
-							}
-							return navigationButton(gtx, &d.more, iconMore, l.T("chat_menu.more"))
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return navigationButton(gtx, &d.close, iconClear, l.T("viewer.close"))
-						}),
-					)
-				})
-			}),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return d.details(gtx, page, l, animate) })
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.layoutAction(gtx, l) }),
-		)
+		viewport := gtx.Constraints.Max
+		size := giftDialogMax(gtx, viewport)
+		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}
+		dims := d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions { return d.contents(gtx, page, l, animate) }, 0)
+		if d.viewport != viewport || d.shown != dims.Size {
+			d.viewport, d.shown = viewport, dims.Size
+			// What is under the dialog was drawn around it as it was.
+			gtx.Execute(op.InvalidateCmd{})
+		}
+		return dims
 	})
 	return shown
+}
+
+// contents are the title and its buttons, the details, which scroll where
+// there is no room for all of them, and the action.
+func (d *giftDialog) contents(gtx layout.Context, page *chatPage, l localization.Catalog, animate bool) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Inset{Left: 16, Right: 8, Top: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, l.T("gift.title"), token.TypestyleTitleLarge, scheme(gtx).Surface.OnColor, 1)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						// The gift's menu, as Telegram Desktop's dots of a
+						// unique gift, while it has items.
+						if d.manage == nil || len(giftMenuActions(*d.message.Gift, false)) == 0 {
+							return layout.Dimensions{}
+						}
+						return navigationButton(gtx, &d.more, iconMore, l.T("chat_menu.more"))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return navigationButton(gtx, &d.close, iconClear, l.T("viewer.close"))
+					}),
+				)
+			})
+		}),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = 0
+			return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return d.details(gtx, page, l, animate) })
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.layoutAction(gtx, l) }),
+	)
 }
 
 func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Catalog, animate bool) layout.Dimensions {
@@ -616,13 +640,15 @@ func (d *giftDialog) details(gtx layout.Context, p *chatPage, l localization.Cat
 				})
 			}))
 		}
-		rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			if art.Err != nil && art.Err != d.told {
 				d.modal.Toast(mediaErrorText(art.Err))
 			}
 			d.told = art.Err
 			if art.Err != nil {
-				return textButton(gtx, &d.retry, l.T("history.retry"))
+				return layout.Inset{Top: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return textButton(gtx, &d.retry, l.T("history.retry"))
+				})
 			}
 			return layout.Dimensions{}
 		}))
