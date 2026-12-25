@@ -23,6 +23,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
 	"komarugram/pkg/dcpool"
+	"komarugram/pkg/middlewares/readonly"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/updates"
@@ -157,6 +158,9 @@ type conversation struct {
 	pool          dcpool.Pool
 	peers         map[int64]peerRecord
 	histories     map[int64]*model.History
+	// recent are the chats shown whose histories are loaded, the one shown
+	// last at the end: see letGoHistories.
+	recent []int64
 	// epochs count the times a chat's history was started again at another
 	// message (see Reveal); a page asked for in an earlier epoch is dropped.
 	epochs map[int64]uint64
@@ -436,11 +440,20 @@ func (s *Store) Attach(client *telegram.Client) {
 	self := s.me.ID
 	s.mu.Unlock()
 	s.endChainsWithoutState(self)
+	s.ghost.mu.Lock()
+	silent := s.ghost.silent
+	s.ghost.mu.Unlock()
 	c := s.history
 	c.mu.Lock()
 	c.api = client.API()
-	if diagnostics.Current() != nil {
-		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware { return diagnostics.Middleware(c.account, dc) })
+	if diagnostics.Current() != nil || silent {
+		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware {
+			observed := diagnostics.Middleware(c.account, dc)
+			if silent {
+				return append([]telegram.Middleware{readonly.Middleware()}, observed...)
+			}
+			return observed
+		})
 	} else {
 		c.pool = dcpool.NewPool(client, 4)
 	}

@@ -287,7 +287,8 @@ Writing them:
   addresses, make Telegram kill the key with `AUTH_KEY_DUPLICATED`. `dcpool`
   sends downloads from the home DC to its media-only addresses for this.
 - **Accounts on a developer's machine are their real ones.** Read-only calls are fine for
-  testing; never send, edit or delete. Don't search public posts: each search
+  testing; never send, edit or delete: run the client with `-read-only`, which
+  refuses all else (`docs/TESTING_LIVE.md`). Don't search public posts: each search
   spends one of the day's free searches.
 - **The client's local data is not moved, copied or deleted from an
   agent's shell.** Under Claude Desktop on Windows such a shell writes

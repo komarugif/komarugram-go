@@ -44,6 +44,13 @@ platforms' own behaviour.
   `ghost`, whose reader is its own, an unknown field passes unseen).
   The demo starts with them, as a user's saved settings would; the
   settings it changes while it runs are lost when it ends.
+- **A check on a real account runs with `-read-only`:** Telegram gets only
+  requests that read (`pkg/middlewares/readonly`), so that opening and
+  scrolling chats marks nothing as read, the account does not show online,
+  and a click on the wrong place sends nothing: a script's click at a photo
+  met a reaction, which was refused. The toast then says that the client only
+  reads, and the log names each method refused. The account's local data
+  changes as in any run.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.
