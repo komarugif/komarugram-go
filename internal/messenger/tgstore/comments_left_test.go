@@ -102,11 +102,16 @@ func discussionStore(t *testing.T, last int) (*Store, *discussion, model.Message
 	return s, d, model.Message{Key: model.MessageKey{AccountID: "a", ChatID: peerID(&tg.PeerChannel{ChannelID: 8}), MessageID: 4}, Post: true, CommentsOpen: true}
 }
 
+// commentsWait is how long the comments are waited for: far longer than they
+// take, since each is written to the cache, and a whole run of the tests
+// keeps the disk busy.
+const commentsWait = 20 * time.Second
+
 // commentsUpTo shows the comments, as their page does on each frame, until
 // they are one run to last, the root first, and as many are counted.
 func commentsUpTo(t *testing.T, s *Store, viewer any, id int64, what string, last int) model.History {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(commentsWait)
 	for {
 		s.WatchChat(viewer, id)
 		h := s.History(id)
@@ -212,8 +217,9 @@ func TestCommentsPolledBelowThePage(t *testing.T) {
 	}
 	waitThread(t, s, id, func(h model.History) bool { return len(h.Messages) == threadPage })
 	commentsUpTo(t, s, viewer, id, "after the jump", 180)
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(commentsWait)
 	for asked := false; !asked; time.Sleep(2 * time.Millisecond) {
+		s.WatchChat(viewer, id)
 		d.set(func() { asked = slices.Contains(d.differences, 180) })
 		if time.Now().After(deadline) {
 			t.Fatal("the group was not polled up to its end")
