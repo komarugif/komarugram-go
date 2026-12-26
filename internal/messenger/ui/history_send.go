@@ -241,18 +241,14 @@ func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func
 }
 
 // endTop is where row i, h high, lies down from the top of the history's
-// view at its end: the rows end at the view's bottom, or, too few to fill
-// it, begin at its top, as a short history, a new Saved Messages', does.
-// Its own height is h, which its measure may not be yet.
+// view at its end: the rows end at the view's bottom, those too few to fill
+// it too. Its own height is h, which its measure may not be yet.
 func (p *chatPage) endTop(i, h int) int {
 	if p.heights == nil || p.list.Position.BeforeEnd {
 		// As the last row at the bottom of the view.
 		return p.viewHeight - h
 	}
-	row := len(p.above) + i
-	before := int(p.heights.Prefix(row))
-	after := int(p.heights.Total() - p.heights.Prefix(row+1))
-	return before - max(0, before+h+after-p.viewHeight)
+	return p.viewHeight - h - int(p.heights.Total()-p.heights.Prefix(len(p.above)+i+1))
 }
 
 // tellSendFailure tells of a message that failed, in what toast shows: the
