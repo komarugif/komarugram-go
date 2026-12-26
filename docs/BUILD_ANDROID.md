@@ -494,7 +494,11 @@ The memory is the system's at once because the workflow builds with
 is another system, and there it gives pages back with `MADV_FREE`: they count
 as the process's until the system is short of memory. "Private Clean" of
 "Unknown" in `dumpsys meminfo` was those, 148 MB of 202. No `//go:debug` line
-sets it, and an app has no environment to set `GODEBUG` in.
+sets it, and an app has no environment to set `GODEBUG` in. In Waydroid the
+client took 230 MB (PSS) as the demo started and 370 after ten chats four times
+over, and 153 to 156 in the background after each of the four rounds; before
+all this it kept 350 to 380 there. About 65 MB of it are the program's own
+files.
 
 To look for a leak, repeat something, send the client to the background, wait
 twenty seconds (Android tells of the stop late) and read `adb shell dumpsys

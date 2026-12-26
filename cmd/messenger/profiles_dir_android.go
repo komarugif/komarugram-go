@@ -18,6 +18,6 @@ const profilesDir = "/sdcard/Android/data/io.github.komarugif.komarugram/files/p
 func makeProfilesDir() {
 	if intent.OwnFolder() != "" && os.MkdirAll(profilesDir, 0o770) == nil {
 		// Past the umask of an app.
-		_ = os.Chmod(profilesDir, 0o770|os.ModeSetgid)
+		_ = os.Chmod(profilesDir, 0o770)
 	}
 }

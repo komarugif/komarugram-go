@@ -99,8 +99,9 @@ func (r *Recorder) Capture(directory, kind string) (paths []string, err error) {
 		err = file.Sync()
 	}
 	if err == nil && runtime.GOOS == "android" {
-		// For adb, which is of the directory's group. Other apps are not.
-		err = file.Chmod(0o640)
+		// For adb, which Android lets into the app's directory of the shared
+		// storage, and other apps not. The group may be the app's alone.
+		err = file.Chmod(0o644)
 	}
 	paths = []string{path}
 	<-childrenDone
