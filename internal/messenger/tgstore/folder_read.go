@@ -286,6 +286,7 @@ func (s *Store) readFolderForum(ctx context.Context, api *tg.Client, peer peerRe
 				if err := readFolderMentions(ctx, api, peer, topic.ID); err != nil {
 					return err
 				}
+				s.clearMarks(markKey{chat: peer.key(), topic: topic.ID, kind: model.UnreadMentions})
 			}
 			s.history.mu.Lock()
 			s.history.readTopic(peer.key(), topic.ID, until)

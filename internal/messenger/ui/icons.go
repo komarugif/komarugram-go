@@ -121,6 +121,7 @@ var (
 	iconDelete        = wdk.RequireIconWidget(icons.ActionDelete)
 	iconBlock         = wdk.RequireIconWidget(icons.ContentBlock)
 	iconUnblock       = wdk.RequireIconWidget(icons.ActionLockOpen)
+	iconHeart         = wdk.RequireIconWidget(icons.ActionFavorite)
 	iconCheck         = wdk.RequireIconWidget(icons.NavigationCheck)
 	iconGIF           = wdk.RequireIconWidget(icons.ActionGIF)
 	iconEditBrush     = wdk.RequireIconWidget(icons.ImageBrush)

@@ -219,6 +219,8 @@ type chatPage struct {
 	shortcuts  shortcutPreferences
 	menus      menuPreferences
 	membership membershipControl
+	// marks are the buttons to the unread mentions and reactions.
+	marks markButtons
 	// membershipNotice reports outcomes in the chat list after the dialog is removed.
 	membershipNotice      func(string)
 	newsMembershipChanged func()
@@ -1323,6 +1325,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			newsPanelEdge(gtx, image.Rect(0, end, size.X, size.Y), true)
 		}
 	}
+	p.updateMarks(gtx, l)
 	p.jumpButtons(gtx, size, end, max(0, size.Y-top-bottom), history, l)
 	// Taken under the lock and told after it: a panic while it is held
 	// would hang every frame after.
@@ -1344,6 +1347,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if m, at := p.audio.takeExternal(); m != nil {
 		p.playFrom(gtx, *m, at, p.reportMedia, l)
 	}
+	p.layoutMarkMenu(gtx, l)
 	p.menuLayout(gtx, l)
 	p.entityMenuLayout(gtx, l)
 	p.logPaging(history)

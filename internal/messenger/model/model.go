@@ -130,8 +130,11 @@ type PreviewAlbum struct {
 type Chat struct {
 	Archived       bool `json:",omitempty"`
 	UnreadMentions int  `json:",omitempty"`
-	ID             int64
-	Kind           ChatKind
+	// UnreadReactions counts the account's messages with reactions it has
+	// not seen.
+	UnreadReactions int `json:",omitempty"`
+	ID              int64
+	Kind            ChatKind
 	// Title is the chat's name; empty for Saved Messages and a deleted
 	// account, which the interface names.
 	Title string

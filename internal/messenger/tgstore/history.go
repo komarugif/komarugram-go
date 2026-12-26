@@ -485,6 +485,8 @@ func (s *Store) Updates() *updates.Manager {
 			chat := peerID(&tg.PeerChannel{ChannelID: id})
 			s.endLive(chat)
 			s.resync(chat)
+			// Mentions and reactions may be among what was missed.
+			s.refreshMarks(chat)
 		}})
 }
 
@@ -2052,9 +2054,11 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			msg, fresh = u.Message, true
 		case *tg.UpdateEditMessage:
 			msg = u.Message
+			s.noteEdit(u.Message)
 		case *tg.UpdateEditChannelMessage:
 			msg = u.Message
 			s.storageEdited(u.Message)
+			s.noteEdit(u.Message)
 		case *tg.UpdateDeleteMessages:
 			ids = u.Messages
 		case *tg.UpdateDeleteChannelMessages:
@@ -2062,6 +2066,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 		case *tg.UpdateMessageReactions:
 			s.applyReactions(peerID(u.Peer), u.MsgID, u.Reactions)
+			s.noteReaction(peerID(u.Peer), u.MsgID, u.Reactions)
 		case *tg.UpdateMessagePoll:
 			s.applyPoll(u)
 		case *tg.UpdateLangPack:
@@ -2123,6 +2128,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			if e != nil {
 				return e
 			}
+			s.marksGone(chat, ids)
 			s.replaceDeletedPreviews(ctx, tops)
 		}
 	}
@@ -2207,13 +2213,18 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 	s.history.mergeHistoryUpdates(ms, merged)
 	for i, m := range ms {
 		chat := s.mergeDialogUpdate(m, merged[i], fresh)
-		if fresh && merged[i].isNew {
-			for _, r := range raw {
-				if r.GetID() == int(m.Key.MessageID) {
-					s.notice(m, chat, r)
-					break
-				}
+		if !fresh {
+			continue
+		}
+		for _, r := range raw {
+			if r.GetID() != int(m.Key.MessageID) {
+				continue
 			}
+			s.noteMention(r, m, merged[i].isNew)
+			if merged[i].isNew {
+				s.notice(m, chat, r)
+			}
+			break
 		}
 	}
 	return nil

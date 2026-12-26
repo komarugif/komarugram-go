@@ -640,8 +640,12 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			badgeBackground, badgeText = sc.Outline, sc.Surface.Color
 		}
 		if narrow {
+			right := image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16))
 			if c.Unread > 0 {
-				drawBadgeRight(gtx, image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16)), c.Unread, badgeBackground, badgeText)
+				right.X -= drawBadgeRight(gtx, right, c.Unread, badgeBackground, badgeText) + gtx.Dp(2)
+			}
+			if kind, ok := shownMark(c.Marks); ok {
+				drawMarkBadge(gtx, right, kind, chatMarkMuted(c, kind))
 			}
 		} else {
 			textX := avatarX + avatarPx + pad
@@ -719,13 +723,14 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 		return timeDims
 	})
 
-	// Bottom line: sender, message and the unread counter.
+	// Bottom line: sender, message, the unread counter and the mark of an
+	// unread mention or reaction.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
+	taken := 0
 	switch {
 	case c.Unread > 0:
-		badgeWidth := drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
-		messageWidth -= badgeWidth + gtx.Dp(8)
+		taken = drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
 	case c.Pinned:
 		// A pinned chat with nothing unread shows the pin where the counter
 		// would be, as Telegram Desktop's list does.
@@ -733,7 +738,16 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 		offset(gtx, image.Pt(area.Max.X-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
 			return drawPin(gtx, px, textColor)
 		})
-		messageWidth -= px + gtx.Dp(8)
+		taken = px
+	}
+	if kind, ok := shownMark(c.Marks); ok {
+		if taken > 0 {
+			taken += gtx.Dp(4)
+		}
+		taken += drawMarkBadge(gtx, image.Pt(area.Max.X-taken, lineY+gtx.Dp(1)), kind, chatMarkMuted(c, kind))
+	}
+	if taken > 0 {
+		messageWidth -= taken + gtx.Dp(8)
 	}
 	x := area.Min.X
 	if line != nil {

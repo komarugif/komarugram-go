@@ -148,3 +148,40 @@ func blockFromInfoFlow(t *testing.T) {
 		return !store.Blocked(6) && len(messages) > 0 && slices.ContainsFunc(messages, func(m model.Message) bool { return m.Outgoing && m.Text == "/start" })
 	})
 }
+
+func TestUnreadMarks(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", unreadMarksFlow) }
+
+func unreadMarksFlow(t *testing.T) {
+	c := newChatActions(t)
+	marker := c.app.store.(model.UnreadMarker)
+	ids := func(kind model.UnreadMark) []model.MessageID { _, ids := marker.Marked(3, kind); return ids }
+	c.app.open(chatPick{ID: 3})
+	c.wait("the history", func() bool { return c.app.history.restored })
+	c.frame()
+	hoverLabel(t, c.router, "К упоминанию")
+	c.frame()
+	c.frame()
+	c.capture("unread-marks")
+	if got := ids(model.UnreadMentions); !slices.Equal(got, []model.MessageID{150, 260}) {
+		t.Fatalf("mentions %v before any was seen", got)
+	}
+
+	// The button goes to the oldest, which is read as it shows.
+	c.click("К упоминанию", pointer.ButtonPrimary)
+	c.wait("the first mention", func() bool { return slices.Equal(ids(model.UnreadMentions), []model.MessageID{260}) })
+	c.click("К реакции", pointer.ButtonPrimary)
+	c.wait("the reaction", func() bool { return len(ids(model.UnreadReactions)) == 0 })
+	if c.has("К реакции") {
+		t.Fatal("the last reaction seen, its button stays")
+	}
+
+	// Its menu reads all.
+	c.click("К упоминанию", pointer.ButtonSecondary)
+	c.frame()
+	c.capture("read-mentions")
+	c.click("Прочитать все упоминания", pointer.ButtonPrimary)
+	c.wait("all read", func() bool { return len(ids(model.UnreadMentions)) == 0 })
+	if chat, _ := c.chat(3); chat.UnreadMentions != 0 {
+		t.Fatalf("the list still counts %d mentions", chat.UnreadMentions)
+	}
+}

@@ -127,6 +127,7 @@ type Store struct {
 	ghost            ghostState
 	presence         presences
 	blocked          blockedState
+	marks            unreadMarks
 	bots             botState
 	// dialogsLoading: loadDialogs runs.
 	dialogsLoading atomic.Bool
@@ -654,13 +655,14 @@ func messagePeer(m tg.MessageClass) (tg.PeerClass, bool) {
 func (l *list) chat(d *tg.Dialog) (model.Chat, entry) {
 	id := peerID(d.Peer)
 	chat := model.Chat{
-		ID:             id,
-		Unread:         d.UnreadCount,
-		Archived:       d.FolderID == 1,
-		UnreadMentions: d.UnreadMentionsCount,
-		Pinned:         d.Pinned && d.FolderID != 1,
-		ReadOutbox:     model.MessageID(d.ReadOutboxMaxID),
-		ReadInbox:      model.MessageID(d.ReadInboxMaxID),
+		ID:              id,
+		Unread:          d.UnreadCount,
+		Archived:        d.FolderID == 1,
+		UnreadMentions:  d.UnreadMentionsCount,
+		UnreadReactions: d.UnreadReactionsCount,
+		Pinned:          d.Pinned && d.FolderID != 1,
+		ReadOutbox:      model.MessageID(d.ReadOutboxMaxID),
+		ReadInbox:       model.MessageID(d.ReadInboxMaxID),
 	}
 	chat.Muted = mutedNow(d.NotifySettings)
 	chat.Draft = draftOf(d.Draft)

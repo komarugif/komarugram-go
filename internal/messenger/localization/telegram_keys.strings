@@ -1019,3 +1019,7 @@
 "blocked.title" = "lng_settings_blocked_users";
 "blocked.unblock" = "lng_blocked_list_unblock";
 "blocked.unknown_phone" = "lng_blocked_list_unknown_phone";
+"marks.read_mentions" = "lng_context_mark_read_mentions_all";
+"marks.read_reactions" = "lng_context_mark_read_reactions_all";
+"marks.to_mention" = "lng_jump_to_mention";
+"marks.to_reaction" = "lng_jump_to_reaction";

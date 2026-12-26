@@ -22,8 +22,8 @@ type Topic struct {
 	// messages from members; Pinned ones come first.
 	General, Closed, Pinned, Muted bool
 	// Unread counts the messages not read, Mentions those that name the
-	// account.
-	Unread, Mentions int
+	// account, Reactions the account's own with reactions not seen.
+	Unread, Mentions, Reactions int
 	// ReadOutbox is the newest of the account's messages in the topic that
 	// others read: a topic counts them apart from its forum.
 	ReadOutbox MessageID

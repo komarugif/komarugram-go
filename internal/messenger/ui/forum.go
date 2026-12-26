@@ -331,26 +331,17 @@ func (f *forumPage) layoutTopicText(gtx layout.Context, t model.Topic, line *pre
 		w := drawBadgeRight(gtx, image.Pt(right, lineY+gtx.Dp(1)), t.Unread, badgeBackground, badgeText)
 		messageWidth -= w + gtx.Dp(8)
 		right -= w + gtx.Dp(4)
-		if t.Mentions > 0 {
-			d := gtx.Dp(18)
-			offset(gtx, image.Pt(right-d, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-				fillRounded(gtx, sc.Primary.Color, image.Pt(d, d), d/2)
-				return offset(gtx, image.Pt(0, 0), func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Exact(image.Pt(d, d))
-					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min = image.Point{}
-						return label(gtx, "@", token.TypestyleLabelSmallEmphasized, sc.Primary.OnColor, 1)
-					})
-				})
-			})
-			messageWidth -= d + gtx.Dp(4)
-		}
 	case t.Pinned:
 		px := gtx.Dp(16)
 		offset(gtx, image.Pt(right-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
 			return drawPin(gtx, px, text)
 		})
 		messageWidth -= px + gtx.Dp(8)
+		right -= px + gtx.Dp(4)
+	}
+	if kind, ok := shownMark(t.Marks); ok {
+		w := drawMarkBadge(gtx, image.Pt(right, lineY+gtx.Dp(1)), kind, t.Muted && kind == model.UnreadReactions)
+		messageWidth -= w + gtx.Dp(8)
 	}
 	x := area.Min.X
 	if line != nil && !t.Last.IsZero() {
