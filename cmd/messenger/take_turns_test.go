@@ -60,6 +60,11 @@ func TestAccountsTakeTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := manager.Close(); err != nil {
+			t.Errorf("close account manager: %v", err)
+		}
+	})
 	// Nothing listens where the accounts connect through.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
