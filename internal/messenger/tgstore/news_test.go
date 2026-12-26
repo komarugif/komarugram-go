@@ -171,8 +171,11 @@ func TestNewsReadFeed(t *testing.T) {
 	newer := model.NewsPosition{Date: 105, ChatID: id, ID: 5}
 	s.ReadNewsFeed(newer)
 	wait(newer)
-	if unread := s.NewsUnread(); unread != 5 {
-		t.Fatalf("unread after the server's counts: %d, want 5", unread)
+	// The answer moves the frontier first, then its update brings the counts.
+	for deadline := time.Now().Add(2 * time.Second); s.NewsUnread() != 5; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("unread after the server's counts: %d, want 5", s.NewsUnread())
+		}
 	}
 	// Telegram's word of an older position does not move the frontier back.
 	stale := &tg.UpdateReadFeed{MaxPosition: tg.FeedPosition{Date: 103, Peer: &tg.PeerChannel{ChannelID: 8}, ID: 3}}
