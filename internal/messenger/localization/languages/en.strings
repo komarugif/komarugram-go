@@ -2140,6 +2140,7 @@
 "security.forgotten" = "The master password cannot be recovered. If it is forgotten, the accounts have to be added again.";
 "security.local_title" = "Local data protection";
 "security.lock_on_close" = "Lock when closed to the tray";
+"security.lock_on_leave_tab" = "Lock when you leave the tab";
 "security.lock_on_minimize" = "Lock when minimized";
 "security.locked" = "Local data is locked";
 "security.mismatch" = "The passwords do not match.";

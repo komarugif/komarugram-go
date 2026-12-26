@@ -350,6 +350,7 @@ func main() {
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
 	if inBrowser {
+		onTabLeft(accounts.lockHidden)
 		accounts.unread = &unreadCounter{tell: func() { showUnread(accounts.unreadChats()) }}
 		sharedPreferences.Subscribe(accounts.unread.Changed)
 	}
@@ -569,6 +570,10 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 		keep()
 	}
 	if inBrowser {
+		onTabLeft(func() bool {
+			content := app.Load()
+			return content != nil && content.LockHidden()
+		})
 		unread = &unreadCounter{tell: func() { showUnread(ui.UnreadChats(store.Chats())) }}
 		unread.Changed()
 	}
@@ -609,6 +614,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			PingProxy:     demoPing,
 			MiniApps:      miniApps(prefs),
 			Security:      protection,
+			WindowLocked:  new(atomic.Bool),
 			OpenWindow:    process.Open,
 			OneWindow:     process.Overlay,
 			OfferEmoji:    !quiet,

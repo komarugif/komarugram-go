@@ -29,6 +29,23 @@ globalThis.komarugramBackground = (() => {
 			told?.catch(() => {});
 		},
 
+		// cover hides what the client drew last until it draws again: it
+		// locked while the page is hidden, which gets no frame to show that
+		// in. The focus stays where it is, as it would not in an element
+		// that is not visible.
+		cover() {
+			if (!document.hidden) return;
+			const root = document.getElementById("giowindow");
+			root.style.opacity = "0";
+			const seen = () => {
+				if (document.hidden) return;
+				document.removeEventListener("visibilitychange", seen);
+				// The client draws in the first frame, or the second.
+				requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => { root.style.opacity = ""; })));
+			};
+			document.addEventListener("visibilitychange", seen);
+		},
+
 		// keepTimers wakes Go once a second while the page is hidden. The
 		// browser lets a hidden page's timers go once a minute, later than
 		// Telegram waits for a ping (60 s), and the connection that brings

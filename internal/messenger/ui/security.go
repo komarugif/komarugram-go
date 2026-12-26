@@ -8,6 +8,7 @@ import (
 	"image"
 	"io"
 	"log"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -58,12 +59,26 @@ type securityView struct {
 	focused bool
 }
 
+// What a window goes out of sight by, which the settings offer to lock at.
+// Android and a browser's page have no tray, and close no window to one; and
+// what is minimized in a browser is not the client but its tab, left for
+// another.
+var (
+	noTray = runtime.GOOS == "android" || runtime.GOOS == "js"
+	inTab  = runtime.GOOS == "js"
+)
+
 func (v *securityView) SetPreferences(p *preferences.Store) {
 	v.preferences = p
 	v.setAutoLockSlider(p.Global().AutoLockMinutes)
-	v.lockOptions = checkbox.NewCheckboxes([]string{"minimize", "close"}, nil, func(values []string) {
+	options := []string{"minimize"}
+	if !noTray {
+		options = append(options, "close")
+	}
+	v.lockOptions = checkbox.NewCheckboxes(options, nil, func(values []string) {
 		g := p.Global()
-		minimize, close := false, false
+		// What is not offered stays as it was saved.
+		minimize, close := false, noTray && g.LockOnClose
 		for _, value := range values {
 			if value == "minimize" {
 				minimize = true
@@ -131,7 +146,7 @@ func (v *securityView) UpdateSettings(gtx layout.Context) {
 		if g.LockOnMinimize {
 			values = append(values, "minimize")
 		}
-		if g.LockOnClose {
+		if g.LockOnClose && !noTray {
 			values = append(values, "close")
 		}
 		v.lockOptions.SetValues(values)
@@ -369,9 +384,15 @@ func (v *securityView) WindowLockLayout(gtx layout.Context, l localization.Catal
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.autoLock.Layout(gtx) }),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return v.lockOptions.Layout(gtx, map[string]string{
-				"minimize": l.T("security.lock_on_minimize"), "close": l.T("security.lock_on_close"),
-			})
+			minimize := "security.lock_on_minimize"
+			if inTab {
+				minimize = "security.lock_on_leave_tab"
+			}
+			labels := map[string]string{"minimize": l.T(minimize)}
+			if !noTray {
+				labels["close"] = l.T("security.lock_on_close")
+			}
+			return v.lockOptions.Layout(gtx, labels)
 		}),
 	)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)

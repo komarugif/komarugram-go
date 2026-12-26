@@ -352,6 +352,14 @@ service worker, which passes the click on.
   timers could run as seldom as once a minute there, and the connection would
   be lost for want of a ping: a small worker, `ticker.js`, wakes Go every
   second while the page is hidden.
+- **A tab left** locks the client if Settings → Privacy and Security →
+  Window lock asks for it ("Lock when you leave the tab", where the desktop
+  has "when minimized"): another tab in front, the window minimized, on some
+  systems covered whole by another. The page tells of it (`onTabLeft`), and
+  covers what was drawn last until the lock is, for a hidden page draws
+  nothing. Videos, music and a recording go on, unlike in a window minimized.
+  There is no lock at closing to the tray, here and on Android: neither has
+  one.
 - **The count** of unmuted chats with unread messages is in the page's title,
   and on the icon of an installed page where the browser has badges.
 - **Only while the page is open.** With the tab closed, or frozen by a phone,

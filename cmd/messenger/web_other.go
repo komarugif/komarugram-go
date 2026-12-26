@@ -23,5 +23,8 @@ func storeKept() bool { return true }
 // showUnread shows the count of unread chats, in a browser's page only.
 func showUnread(int) {}
 
+// onTabLeft calls hidden as the tab of a browser's page is left for another.
+func onTabLeft(func() bool) {}
+
 // persistStore asks the browser to keep the client's data.
 func persistStore() {}

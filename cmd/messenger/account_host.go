@@ -448,6 +448,25 @@ func (h *accountWindows) Quit() {
 	}
 }
 
+// lockHidden locks the windows, all out of sight at once, if the settings ask
+// for it, and reports whether one is locked.
+func (h *accountWindows) lockHidden() (locked bool) {
+	h.mu.Lock()
+	var apps []*ui.App
+	for _, s := range h.sessions {
+		if a := s.app.Load(); a != nil {
+			apps = append(apps, a)
+		}
+	}
+	h.mu.Unlock()
+	for _, a := range apps {
+		if a.LockHidden() {
+			locked = true
+		}
+	}
+	return locked
+}
+
 // keepInBackground reports whether account id keeps running when its window
 // closes, or when another account takes its turn there.
 func (h *accountWindows) keepInBackground(id string, replaced bool) bool {

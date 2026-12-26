@@ -5,6 +5,8 @@ package main
 import (
 	"os"
 	"syscall/js"
+
+	"komarugram/internal/crash"
 )
 
 // inBrowser is set when the client runs in a browser's page (GOOS=js), on
@@ -29,6 +31,28 @@ func showUnread(n int) {
 	if page := js.Global().Get("komarugramBackground"); page.Truthy() {
 		page.Call("unread", n)
 	}
+}
+
+// onTabLeft calls hidden as the page goes out of sight, its tab left for
+// another or its window minimized: Gio tells of neither. Where hidden says that
+// the client is locked, the page is covered (web/background.js): it draws
+// nothing while it is hidden, and would come back with the chats it showed.
+func onTabLeft(hidden func() bool) {
+	document := js.Global().Get("document")
+	document.Call("addEventListener", "visibilitychange", js.FuncOf(func(js.Value, []js.Value) any {
+		if !document.Get("hidden").Bool() {
+			return nil
+		}
+		// Not here: a lock another goroutine holds over a write to the
+		// browser's disk would never be let go.
+		go func() {
+			defer crash.Recover("tab left", nil)
+			if page := js.Global().Get("komarugramBackground"); hidden() && page.Truthy() {
+				page.Call("cover")
+			}
+		}()
+		return nil
+	}))
 }
 
 // persistStore asks the browser not to delete the client's data when room is

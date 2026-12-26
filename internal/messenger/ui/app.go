@@ -2902,16 +2902,32 @@ func (a *App) SetMinimized(minimized bool) {
 	if minimized && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
-	if minimized && a.windowLocked != nil && a.security != nil &&
-		a.security.manager != nil && a.security.manager.State().Unlocked &&
-		a.security.manager.Enabled() && !a.signingIn() &&
-		a.preferences.Global().LockOnMinimize {
-		a.windowLocked.Store(true)
-		a.window.SetTitle(a.catalog().T("app.title"))
-		a.music.CloseWindow()
-		a.viewerWindows.closeAll()
-		a.articleWindows.closeAll()
+	if minimized {
+		a.LockHidden()
 	}
+}
+
+// LockHidden locks the window as it goes out of sight, if the settings ask
+// for it, and reports whether it is locked. A browser's page calls it for a
+// tab left: the window is not minimized then, and what it plays goes on.
+func (a *App) LockHidden() bool {
+	if a.windowLocked == nil || a.security == nil || a.security.manager == nil ||
+		!a.security.manager.State().Unlocked || !a.security.manager.Enabled() || a.signingIn() {
+		return false
+	}
+	if a.windowLocked.Load() {
+		return true
+	}
+	if !a.preferences.Global().LockOnMinimize {
+		return false
+	}
+	a.windowLocked.Store(true)
+	a.window.SetTitle(a.catalog().T("app.title"))
+	a.music.CloseWindow()
+	a.viewerWindows.closeAll()
+	a.articleWindows.closeAll()
+	a.window.Invalidate()
+	return true
 }
 
 // updateVisualLock returns true only while the lock screen still owns this
