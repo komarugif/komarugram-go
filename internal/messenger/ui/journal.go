@@ -112,8 +112,11 @@ type accountJournal struct {
 	answered bool
 	err      error
 	events   []model.JournalEvent
-	rows     []int // a negative index is the date above that event
-	buttons  map[int64]*surface
+	// shown are the events as the list has them (joinVisits), and rows its
+	// rows: an index in shown, a negative one for the date above that event.
+	shown   []model.JournalEvent
+	rows    []int
+	buttons map[int64]*surface
 }
 
 func (a *App) openJournal() {
@@ -168,8 +171,8 @@ func (j *accountJournal) update(gtx layout.Context, a *App) {
 		if !b.Clicked(gtx) {
 			continue
 		}
-		for _, e := range j.events {
-			if e.ID == id {
+		for _, e := range j.shown {
+			if firstVisit(e) == id {
 				pick := chatPick{ID: e.ChatID}
 				if _, ok := chatByID(a.folderDialogs(), e.ChatID); !ok {
 					pick.Chat = &model.Chat{ID: e.ChatID, Kind: e.ChatKind, Title: e.Name}
@@ -201,7 +204,7 @@ func (j *accountJournal) take(r journalResult) {
 	refilter := j.refilter
 	j.err, j.result, j.refilter, j.answered = r.err, nil, false, true
 	if refilter {
-		j.rows, j.events = nil, nil
+		j.rows, j.events, j.shown = nil, nil, nil
 		clear(j.buttons)
 		j.list.Position = layout.Position{}
 	}
@@ -214,15 +217,8 @@ func (j *accountJournal) take(r journalResult) {
 	// Newer events come over those in view, which stay where they are,
 	// unless the list is at its top.
 	pos := &j.list.Position
-	var seen int64
-	date := false
-	if !j.older && (pos.First > 0 || pos.Offset > 0) && pos.First < len(j.rows) {
-		n := j.rows[pos.First]
-		if date = n < 0; date {
-			n = ^n
-		}
-		seen = j.events[n].ID
-	}
+	scrolled := !j.older && (pos.First > 0 || pos.Offset > 0)
+	shown, rows := j.shown, j.rows
 	if !j.older {
 		// Keep already loaded older pages on a refresh.
 		if j.more && len(j.events) > 0 {
@@ -232,21 +228,31 @@ func (j *accountJournal) take(r journalResult) {
 				r.events = append(r.events, j.events[i:]...)
 			}
 		}
-		j.events, j.rows = nil, nil
+		j.events = nil
 	}
-	for _, e := range r.events {
-		i := len(j.events)
-		if i == 0 || !sameDay(j.events[i-1].At, e.At) {
+	j.events = append(j.events, r.events...)
+	j.shown, j.rows = joinVisits(j.events), nil
+	at := make(map[int64]int, len(j.shown))
+	for i, e := range j.shown {
+		if i == 0 || !sameDay(j.shown[i-1].At, e.At) {
 			j.rows = append(j.rows, ^i)
 		}
+		at[e.ID] = len(j.rows)
 		j.rows = append(j.rows, i)
-		if e.ID == seen && seen != 0 {
-			pos.First = len(j.rows) - 1
-			if date && pos.First > 0 && j.rows[pos.First-1] < 0 {
-				pos.First--
-			}
+	}
+	if !scrolled {
+		return
+	}
+	// By the first row in view that is still there: the newest one may have
+	// taken another session.
+	for i := pos.First; i < len(rows); i++ {
+		if rows[i] < 0 {
+			continue
 		}
-		j.events = append(j.events, e)
+		if row, ok := at[shown[rows[i]].ID]; ok {
+			pos.First = max(0, row-(i-pos.First))
+			return
+		}
 	}
 }
 
@@ -296,11 +302,11 @@ func (j *accountJournal) layout(gtx layout.Context, avatar avatarLayout, l local
 					if n < 0 {
 						return layout.Inset{Top: 8, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return datePill(gtx, j.events[^n].At.Local().Format("02.01.2006"))
+								return datePill(gtx, j.shown[^n].At.Local().Format("02.01.2006"))
 							})
 						})
 					}
-					return j.row(gtx, avatar, l, j.events[n])
+					return j.row(gtx, avatar, l, j.shown[n])
 				})
 			}))
 	})
@@ -319,38 +325,51 @@ func (j *accountJournal) row(gtx layout.Context, avatar avatarLayout, l localiza
 			body = sender + ": " + text
 		}
 	}
-	draw := func(gtx layout.Context) layout.Dimensions {
-		px, x, pad := gtx.Dp(chatAvatarSize), gtx.Dp(chatAvatarInset), gtx.Dp(chatRowPadding)
-		offset(gtx, image.Pt(x, (size.Y-px)/2), func(gtx layout.Context) layout.Dimensions {
-			return avatar(gtx, e.ChatID, e.ChatKind, e.Name, chatAvatarSize)
-		})
-		x += px + pad
-		area := gtx
-		area.Constraints = layout.Constraints{Max: image.Pt(max(0, size.X-x-pad), size.Y)}
-		offset(area, image.Pt(x, pad), func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, e.Name, token.TypestyleTitleSmallEmphasized, sc.Surface.OnColor, 1)
-						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, journalRowTime(e), token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
-						}))
+	lines := 1
+	if len(e.Visits) > 1 {
+		lines = 0 // the row is as high as its sessions
+	}
+	px, x, pad := gtx.Dp(chatAvatarSize), gtx.Dp(chatAvatarInset), gtx.Dp(chatRowPadding)
+	left := x + px + pad
+	area := gtx
+	area.Constraints = layout.Constraints{Max: image.Pt(max(0, size.X-left-pad), gtx.Constraints.Max.Y)}
+	record := op.Record(gtx.Ops)
+	text := layout.Flex{Axis: layout.Vertical}.Layout(area,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, e.Name, token.TypestyleTitleSmallEmphasized, sc.Surface.OnColor, 1)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, body, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
+					return label(gtx, journalRowTime(e), token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
 				}))
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, body, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, lines)
+		}))
+	words := record.Stop()
+	avatarY := (size.Y - px) / 2
+	if lines == 0 {
+		size.Y = max(size.Y, text.Size.Y+2*pad)
+	}
+	draw := func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(x, avatarY), func(gtx layout.Context) layout.Dimensions {
+			return avatar(gtx, e.ChatID, e.ChatKind, e.Name, chatAvatarSize)
+		})
+		offset(gtx, image.Pt(left, pad), func(gtx layout.Context) layout.Dimensions {
+			words.Add(gtx.Ops)
+			return text
 		})
 		return layout.Dimensions{Size: size}
 	}
 	if e.Kind == model.JournalChatDeleted {
 		return draw(gtx)
 	}
-	b := j.buttons[e.ID]
+	id := firstVisit(e)
+	b := j.buttons[id]
 	if b == nil {
 		b = new(surface)
-		j.buttons[e.ID] = b
+		j.buttons[id] = b
 	}
 	return b.Layout(gtx, size, surfaceStyle{button: e.Name, content: sc.Surface.OnColor}, draw)
 }

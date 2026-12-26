@@ -3,6 +3,8 @@
 package localization
 
 import (
+	"strconv"
+	"strings"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -17,19 +19,20 @@ func (c Catalog) Journal(e model.JournalEvent) string {
 		if e.Name == "" {
 			suffix = "_row"
 		}
-		args := map[string]string{"start": e.At.Local().Format("15:04"), "name": e.Name}
-		if e.Until.IsZero() {
-			return c.Format("journal.since"+suffix, args)
+		if e.Part == model.VisitTime {
+			return c.visit(e, "_line")
 		}
-		if !e.Until.After(e.At) {
-			return c.Format("journal.seen"+suffix, args)
+		if len(e.Visits) < 2 {
+			return c.visit(e, suffix)
 		}
-		args["end"] = e.Until.Local().Format("15:04")
-		args["duration"] = c.Count("journal.minutes", int(e.Until.Sub(e.At)/time.Minute), nil)
-		if e.Until.Sub(e.At) < time.Minute {
-			args["duration"] = c.T("journal.short")
+		lines := []string{c.Format("journal.visits"+suffix, map[string]string{"name": e.Name})}
+		if e.Part == model.VisitName {
+			return lines[0]
 		}
-		return c.Format("journal.session"+suffix, args)
+		for _, v := range e.Visits {
+			lines = append(lines, c.visit(v, "_line"))
+		}
+		return strings.Join(lines, "\n")
 	case model.JournalMention:
 		if e.Message != nil {
 			name := e.Message.SenderName
@@ -73,4 +76,34 @@ func (c Catalog) Journal(e model.JournalEvent) string {
 		}
 	}
 	return c.T("journal.unknown")
+}
+
+// visit words one session, by the strings that end with suffix.
+func (c Catalog) visit(e model.JournalEvent, suffix string) string {
+	args := map[string]string{"start": e.At.Local().Format(time.TimeOnly), "name": e.Name}
+	switch {
+	case e.Until.IsZero():
+		return c.Format("journal.since"+suffix, args)
+	case !e.Until.After(e.At):
+		return c.Format("journal.seen"+suffix, args)
+	}
+	args["end"] = e.Until.Local().Format(time.TimeOnly)
+	args["duration"] = c.span(e.Until.Sub(e.At))
+	return c.Format("journal.session"+suffix, args)
+}
+
+// span is d to the second, in short units, those of zero left out.
+func (c Catalog) span(d time.Duration) string {
+	left := int(d / time.Second)
+	var parts []string
+	for _, unit := range []struct {
+		key     string
+		seconds int
+	}{{"journal.hours", 3600}, {"journal.minutes", 60}, {"journal.seconds", 1}} {
+		if n := left / unit.seconds; n > 0 {
+			parts = append(parts, c.Format(unit.key, map[string]string{"count": strconv.Itoa(n)}))
+			left %= unit.seconds
+		}
+	}
+	return strings.Join(parts, " ")
 }

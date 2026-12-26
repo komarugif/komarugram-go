@@ -44,12 +44,18 @@ func (s *Store) Journal(ctx context.Context, q model.JournalQuery) ([]model.Jour
 		out = append(out, e)
 	}
 	ago := func(m int) time.Time { return s.created.Add(-time.Duration(m) * time.Minute) }
-	add(model.JournalEvent{ID: 8, Kind: model.JournalOnline, At: ago(10), Until: ago(2), ChatID: 2})
+	// One person comes and goes, then another, then the first again.
+	add(model.JournalEvent{ID: 13, Kind: model.JournalOnline, At: ago(1).Add(20 * time.Second), ChatID: 2})
+	add(model.JournalEvent{ID: 12, Kind: model.JournalOnline, At: ago(10), Until: ago(2).Add(11 * time.Second), ChatID: 2})
+	add(model.JournalEvent{ID: 11, Kind: model.JournalOnline, At: ago(16).Add(4 * time.Second), Until: ago(15).Add(-9 * time.Second), ChatID: 2})
 	for _, chat := range []int64{3, 7} {
 		if q.ChatID == chat || chat == 3 {
 			add(model.JournalEvent{ID: 7, Kind: model.JournalMention, At: ago(17), ChatID: chat, Message: s.journalMessage(chat, 1, "@purple глянь сборку", 17*time.Minute)})
 		}
 	}
+	add(model.JournalEvent{ID: 10, Kind: model.JournalOnline, At: ago(20).Add(7 * time.Second), Until: ago(19), ChatID: 9})
+	add(model.JournalEvent{ID: 9, Kind: model.JournalOnline, At: ago(23), Until: ago(23), ChatID: 9})
+	add(model.JournalEvent{ID: 8, Kind: model.JournalOnline, At: ago(30), Until: ago(26).Add(31 * time.Second), ChatID: 2})
 	if q.Edits && q.ChatID != 0 {
 		before := s.journalMessage(q.ChatID, 2, "Встречаемся в пятницу", 50*time.Minute)
 		after := s.journalMessage(q.ChatID, 2, "Встречаемся в четверг", 50*time.Minute)

@@ -1221,7 +1221,10 @@ size-stability fixes remain in place.
   for newer events tells nothing of itself. Events of other filters take
   the place of those shown in one frame, once they come
   (`journalHistory.replace`, `replaced`). The ring is for a read the user
-  waits for that takes over `ringDelay`. `JOURNAL_PNG_DIR` saves the lists, tabs, filter,
+  waits for that takes over `ringDelay`. The online sessions of one user
+  that follow one another within a day, with nothing at all between them
+  in the list, are together (`joinVisits`): in the account's journal one row lists them all, in a
+  chat's each has a plate of its own under one with the name. `JOURNAL_PNG_DIR` saves the lists, tabs, filter,
   hover, empty and offline states at desktop and phone widths.
 - **Communities** (`community.go`, `model.CommunitySource`): a community
   shown as one chat (`Chat.Collapsed`) has one row in the list of all

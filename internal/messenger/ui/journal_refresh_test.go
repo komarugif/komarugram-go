@@ -122,12 +122,15 @@ func TestJournalChatReplacesQuietly(t *testing.T) {
 	h.asked(slow, 2)
 	h.steady("filter", false, same)
 	slow.answer <- struct{}{}
-	replaced := func() bool { return !same() }
-	for !replaced() {
-		h.frame()
-		if h.loading() || len(page.messages) == 0 {
-			t.Fatal("an empty frame between the lists")
-		}
+	// The answer comes with no frame drawn, whose clock would bring the ring.
+	waitFor(t, "the answer", func() {}, func() bool {
+		v.source.mu.Lock()
+		defer v.source.mu.Unlock()
+		return len(v.source.arrived) > 0
+	})
+	h.frame()
+	if h.loading() || len(page.messages) == 0 || same() {
+		t.Fatal("the lists were not swapped in one frame")
 	}
 	if len(page.flights) != 0 {
 		t.Fatal("filtered events flew in")
@@ -203,20 +206,20 @@ func TestJournalAccountReplacesQuietly(t *testing.T) {
 	slow := slowly(j.source)
 	j.source = slow
 	n := len(j.events)
-	same := func() bool { return len(j.events) == n && len(j.rows) > n }
+	same := func() bool { return len(j.events) == n && len(j.rows) > len(j.shown) }
 
 	// The event in view stays there as a newer one comes over it.
 	j.list.Position.First, j.list.Position.Offset = 2, 5
 	h.frame()
 	pos := j.list.Position
-	seen := j.events[j.rows[pos.First]].ID
+	seen := j.shown[j.rows[pos.First]].ID
 	slow.extra.Store(true)
 	slow.revision.Add(1)
 	h.asked(slow, 1)
 	h.steady("refresh", true, same)
 	slow.answer <- struct{}{}
 	waitFor(t, "the new event", h.frame, func() bool { return len(j.events) == n+1 })
-	if now := j.list.Position; now.Offset != pos.Offset || j.events[j.rows[now.First]].ID != seen {
+	if now := j.list.Position; now.Offset != pos.Offset || j.shown[j.rows[now.First]].ID != seen {
 		t.Fatal("the list moved", pos, now)
 	}
 	slow.extra.Store(false)

@@ -224,6 +224,7 @@ type journalHistory struct {
 	q                     model.JournalQuery
 	events                []model.JournalEvent // newest first
 	ids                   map[int64]model.MessageID
+	leads                 map[int64]bool // see lead
 	low, high             model.MessageID
 }
 
@@ -254,7 +255,7 @@ func (h *journalHistory) forget() {
 	h.events = nil
 	h.disk, h.offline, h.notice = false, false, false
 	h.oldest, h.newest = 0, 0
-	h.ids = make(map[int64]model.MessageID)
+	h.ids, h.leads = make(map[int64]model.MessageID), make(map[int64]bool)
 	h.low, h.high = journalBase, journalBase
 }
 
@@ -400,26 +401,53 @@ func (h *journalHistory) merge(page []model.JournalEvent, older bool) {
 			h.ids[e.ID] = h.low
 		}
 	}
+	for _, e := range slices.Backward(h.events) {
+		if _, ok := h.ids[e.ID]; !ok {
+			h.ids[e.ID] = h.high
+			h.high += journalStride
+		}
+	}
 	var ms []model.Message
-	for i := len(h.events) - 1; i >= 0; i-- {
-		e := h.events[i]
+	for _, e := range slices.Backward(joinVisits(h.events)) {
 		if e.Name == "" {
 			e.Name, e.ChatKind = h.title, h.kind
 		}
-		first, ok := h.ids[e.ID]
-		if !ok {
-			first = h.high
-			h.high += journalStride
-			h.ids[e.ID] = first
+		if e.Kind != model.JournalOnline {
+			ms = appendJournal(ms, e, h.ids[e.ID])
+			continue
 		}
-		ms = appendJournal(ms, e, first)
+		// Who was online is said once, over a plate for each session. The
+		// first session stays the same row when others join it, and what is
+		// put over it, of a lower key, does not fly in.
+		if len(e.Visits) == 0 {
+			ms = appendJournal(ms, e, h.ids[e.ID]+1)
+			continue
+		}
+		name := e
+		name.Part = model.VisitName
+		ms = appendJournal(ms, name, h.ids[h.lead(e)])
+		for _, v := range slices.Backward(e.Visits) {
+			v.Name, v.ChatKind, v.Part = e.Name, e.ChatKind, model.VisitTime
+			ms = appendJournal(ms, v, h.ids[v.ID]+1)
+		}
 	}
 	h.h.Messages = ms
 }
 
+// lead is the session of e whose key the row over all of them has: the one
+// it had already, whether newer or older ones join, or the oldest.
+func (h *journalHistory) lead(e model.JournalEvent) int64 {
+	i := slices.IndexFunc(e.Visits, func(v model.JournalEvent) bool { return h.leads[v.ID] })
+	if i < 0 {
+		i = len(e.Visits) - 1
+	}
+	h.leads[e.Visits[i].ID] = true
+	return e.Visits[i].ID
+}
+
 func appendJournal(out []model.Message, e model.JournalEvent, first model.MessageID) []model.Message {
 	service := model.Message{Key: model.MessageKey{ChatID: e.ChatID, MessageID: first}, Date: e.At, Kind: model.MessageService, Service: &model.ServiceAction{Kind: model.ServiceJournal}, Journal: &e}
-	service.ContentRevision = model.Revision(service) ^ uint64(e.ID) ^ uint64(e.Until.Unix())
+	service.ContentRevision = model.Revision(service) ^ uint64(e.ID) ^ uint64(e.Until.Unix()) ^ uint64(e.Part)<<56
 	out = append(out, service)
 	id := first
 	before, after := e.Before, e.Message

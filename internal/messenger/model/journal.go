@@ -20,6 +20,18 @@ const (
 	JournalAdmin
 )
 
+// VisitPart tells what of the sessions of a user an event is drawn as.
+type VisitPart uint8
+
+const (
+	// VisitWhole is who was online, and each session.
+	VisitWhole VisitPart = iota
+	// VisitName is who was online, over the sessions.
+	VisitName
+	// VisitTime is a session under that.
+	VisitTime
+)
+
 type JournalEvent struct {
 	ID        int64
 	Kind      JournalKind
@@ -30,9 +42,13 @@ type JournalEvent struct {
 	Message   *Message `json:",omitempty"`
 	Own       bool
 	// Expected is the expiry Telegram gave an online status.
-	Expected time.Time   `json:",omitzero"`
-	Before   *Message    `json:",omitempty"`
-	Admin    *AdminEvent `json:",omitempty"`
+	Expected time.Time `json:",omitzero"`
+	// Visits are the sessions a list shows as one event, newest first, its
+	// own among them; none for a single one. Part is what of them it says.
+	Visits []JournalEvent `json:"-"`
+	Part   VisitPart      `json:"-"`
+	Before *Message       `json:",omitempty"`
+	Admin  *AdminEvent    `json:",omitempty"`
 }
 
 // AdminKind groups actions by the filters channels.getAdminLog accepts.
