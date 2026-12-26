@@ -53,6 +53,7 @@ const (
 	actionReacted
 	actionRead
 	actionEdits
+	actionJournalShow
 	actionFilter
 	actionTranslate
 	actionRepeat
@@ -337,6 +338,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 // is done to the message on Telegram.
 func (p *chatPage) versionActions(m model.Message) []menuAction {
 	var out []menuAction
+	if journalTarget(m) != 0 {
+		out = append(out, actionJournalShow)
+	}
 	protected := false
 	for _, part := range messageParts(m) {
 		protected = protected || part.NoForwards
@@ -522,6 +526,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		p.clearSelection()
 	case actionReacted:
 		p.reacted.open(p, m)
+	case actionJournalShow:
+		if id := journalTarget(m); id != 0 && p.showJournal != nil {
+			p.showJournal(id)
+		}
 	case actionEdits:
 		p.openEdits(m)
 	case actionTranslate:
@@ -652,6 +660,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("menu.clear_selection")
 	case actionRead:
 		return l.T("menu.read")
+	case actionJournalShow:
+		return l.T("journal.show")
 	case actionEdits:
 		return l.T("menu.edits")
 	case actionFilter:
@@ -729,6 +739,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconReacted
 	case actionRead:
 		return iconRead
+	case actionJournalShow:
+		return iconViewInChat
 	case actionEdits:
 		return iconHistory
 	case actionFilter:

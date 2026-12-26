@@ -1170,6 +1170,14 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.window.Invalidate()
 	}
 	p.openFolder = a.openInviteFolder
+	if p == a.history || a.history == nil {
+		p.journalPrefs = a.visibility
+		p.showJournal = func(id model.MessageID) {
+			chat := p.chat
+			p.journal.close()
+			a.openFromHere(chatPick{ID: chat, Message: id})
+		}
+	}
 	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
 		// What plays among the versions of a message is of that message.
@@ -1299,7 +1307,7 @@ func (a *App) editsOver() *chatPage {
 	case !a.section.showsChats():
 		return nil
 	}
-	if p == nil || !p.edits.open() {
+	if p == nil || p.top() == p {
 		return nil
 	}
 	return p

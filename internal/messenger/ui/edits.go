@@ -68,6 +68,7 @@ func (p *chatPage) openEdits(m model.Message) {
 	if !ok || p.newEditsPage == nil {
 		return
 	}
+	p.journal.close()
 	v := &p.edits
 	if v.page == nil {
 		v.source = &editsHistory{keep: keep, changed: p.invalidate}
@@ -83,6 +84,7 @@ func (p *chatPage) openEdits(m model.Message) {
 
 // closeEdits goes back from the history of edits to the chat.
 func (p *chatPage) closeEdits() {
+	p.journal.close()
 	v := &p.edits
 	if !v.open() {
 		return
@@ -106,6 +108,11 @@ func (v *overlayView) close() {
 // recoverEdits closes the history of edits whose layout panicked, and tells
 // whether it did.
 func (p *chatPage) recoverEdits() bool {
+	if p.journal.layingOut {
+		p.journal.layingOut = false
+		p.journal.close()
+		return true
+	}
 	if !p.edits.layingOut {
 		return false
 	}
@@ -116,6 +123,9 @@ func (p *chatPage) recoverEdits() bool {
 
 // top is the page seen where p is: the history of edits open over it, or p.
 func (p *chatPage) top() *chatPage {
+	if p != nil && p.journal.open() {
+		return p.journal.page
+	}
 	if p != nil && p.edits.open() {
 		return p.edits.page
 	}

@@ -43,7 +43,7 @@ func (p *chatPage) servicePill(gtx layout.Context, r *messageRow, m model.Messag
 	pin := m.Service != nil && m.Service.Kind == model.ServicePin && m.ReplyToMessageID != 0
 	// A mention in a story opens it, as Telegram Desktop's View Story.
 	story := m.Service != nil && m.Service.Kind == model.ServiceStoryMention && m.StoryShown()
-	if pin || story {
+	if pin || story || journalTarget(m) != 0 {
 		target = &r.reply
 	}
 	return servicePlate(gtx, p.serviceText(m, l), target)

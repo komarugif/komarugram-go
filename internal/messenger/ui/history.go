@@ -234,6 +234,9 @@ type chatPage struct {
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
 	edits                       editsView
+	journal                     journalView
+	journalPrefs                func() preferences.Visibility
+	showJournal                 func(model.MessageID)
 	newEditsPage                func(model.ConversationStore) *chatPage
 	overChat                    *chatPage
 	overlayEmpty, overlayFailed string
@@ -756,6 +759,10 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.journal.page != nil {
+		p.journal.close()
+		p.journal.page.Close()
+	}
 	if p.edits.page != nil {
 		p.edits.source.clear()
 		p.edits.page.Close()

@@ -61,7 +61,7 @@ type chatHead struct {
 func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog, drawAvatar avatarLayout, badges badgesLayout, head *chatHead, back *button.Button, body layout.Widget, selection *chatPage) layout.Dimensions {
 	sc := scheme(gtx)
 	size := gtx.Constraints.Max
-	if selection != nil && selection.layoutEdits(gtx, c, l) {
+	if selection != nil && (selection.layoutJournal(gtx, c, l) || selection.layoutEdits(gtx, c, l)) {
 		return layout.Dimensions{Size: size}
 	}
 	header := image.Pt(size.X, gtx.Dp(chatHeaderSize))

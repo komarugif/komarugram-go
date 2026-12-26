@@ -27,6 +27,7 @@ type chatMenuAction int
 const (
 	chatMenuSearch chatMenuAction = iota
 	chatMenuInfo
+	chatMenuJournal
 	// chatMenuTheme is Telegram Desktop's Change Colors: the chat's theme.
 	chatMenuTheme
 	chatMenuBeginning
@@ -72,6 +73,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
+	if p.canJournal() {
+		out = append(out, chatMenuJournal)
+	}
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {
 		out = append(out, chatMenuTheme)
 	}
@@ -121,6 +125,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return removalLabel(p.kind, a == chatMenuLeave, l)
 	case chatMenuSearch:
 		return l.T("chat_menu.search")
+	case chatMenuJournal:
+		return l.T("journal.menu")
 	case chatMenuInfo:
 		switch p.kind {
 		case model.KindGroup:
@@ -158,6 +164,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconLogOut
 	case chatMenuSearch:
 		return iconSearch
+	case chatMenuJournal:
+		return iconJournal
 	case chatMenuInfo:
 		return iconInfo
 	case chatMenuFiltered:
@@ -271,6 +279,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.removeChat(p.chatShown(), a == chatMenuClear)
 		case chatMenuSearch:
 			p.openChatSearch(gtx)
+		case chatMenuJournal:
+			p.openJournal()
 		case chatMenuInfo:
 			p.infoAsked = true
 		case chatMenuTheme:
