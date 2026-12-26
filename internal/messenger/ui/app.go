@@ -1803,9 +1803,8 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 func (a *App) navigationSlots() []drawerEntry {
 	slots := navigationSlots(a.dark(), a.visibility().Ghost.On, a.catalog())
 	if !a.newsAvailable() {
-		return slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
-	}
-	if source, ok := a.store.(model.NewsSource); ok {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
+	} else if source, ok := a.store.(model.NewsSource); ok {
 		if unread := source.NewsUnread(); unread > 0 {
 			for i := range slots {
 				if slots[i].key.section.kind == sectionNews {

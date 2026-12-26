@@ -19,6 +19,7 @@ import (
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 )
@@ -164,5 +165,44 @@ func TestNavigationFolderBlock(t *testing.T) {
 				t.Fatalf("row %d opens %v, want %v", i+1, got, want)
 			}
 		}
+	}
+}
+
+// noNewsStore is the demo of an account Telegram gives no news feed, as one
+// without Premium.
+type noNewsStore struct{ *mockstore.Store }
+
+func (noNewsStore) NewsAvailable() bool { return false }
+
+// An account without the news feed used to have the sidebar in the default
+// order, with the entries hidden shown and deaf to clicks.
+func TestNavigationOrderWithoutNews(t *testing.T) {
+	f := newFolderMenuFixture(t, "no-news", image.Pt(1150, 850))
+	a := f.app
+	a.store = noNewsStore{a.store.(*mockstore.Store)}
+	if err := a.preferences.SetMenus(preferences.Menus{menuSidebar: {
+		Order:  []string{"ghost", "folders", "news", "settings"},
+		Hidden: []string{"search", "theme"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	f.frame()
+	ids := func(entries []drawerEntry) (out []string) {
+		for _, e := range entries {
+			if e.folder == nil {
+				out = append(out, navigationID(e))
+			}
+		}
+		return out
+	}
+	if navigationID(a.sidebar.shown[0]) != "ghost" {
+		t.Fatalf("the sidebar starts with %q", navigationID(a.sidebar.shown[0]))
+	}
+	if got, want := ids(append(slices.Clone(a.sidebar.shown), a.sidebar.overflow...)), []string{"ghost", "settings", "profile", "saved", "wallet", "downloads"}; !slices.Equal(got, want) {
+		t.Fatalf("the sidebar has %v, want %v", got, want)
+	}
+	f.click(a.catalog().T("nav.ghost"), pointer.ButtonPrimary)
+	if !a.visibility().Ghost.On {
+		t.Fatal("the entry moved up does not answer")
 	}
 }
