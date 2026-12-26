@@ -59,6 +59,7 @@ func (s *Store) setPresence(user int64, status tg.UserStatusClass) {
 		s.presence.known = map[int64]model.Presence{}
 	}
 	s.presence.known[id] = p
+	s.journal.status(id, status)
 }
 
 func (s *Store) Presence(chat int64) (model.Presence, bool) {

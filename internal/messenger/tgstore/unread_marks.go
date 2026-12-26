@@ -262,6 +262,14 @@ func (s *Store) loadMarks(ctx context.Context, api *tg.Client, key markKey, peer
 	var ids []model.MessageID
 	for _, m := range modified.GetMessages() {
 		if rawMarked(m, key.kind) {
+			if key.kind == model.UnreadMentions && s.journal.on.Load() {
+				if raw, ok := m.(*tg.Message); ok {
+					copy := *raw
+					if msg, err := s.collectionMessage(ctx, peer, &copy); err == nil {
+						s.journal.mention(peer.withMetadata(model.Chat{ID: key.chat}), msg)
+					}
+				}
+			}
 			ids = append(ids, model.MessageID(m.GetID()))
 		}
 	}

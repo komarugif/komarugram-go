@@ -264,6 +264,7 @@ func (s *Store) addDialogs(chats []int64) {
 				if i := slices.IndexFunc(chats, func(c model.Chat) bool { return c.ID == added.ID }); i >= 0 {
 					chats[i] = added
 				} else {
+					s.journal.chat(added, model.JournalChatNew, false)
 					chats = append(chats, added)
 				}
 				entries[added.ID] = l.entries[added.ID]

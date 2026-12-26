@@ -249,6 +249,7 @@ func (s *Store) setMembership(ctx context.Context, chat int64, left, inNews bool
 	s.history.mu.Unlock()
 	s.publish(func() {
 		if left {
+			s.journal.removed(s.chats, chat)
 			s.chats = slices.DeleteFunc(slices.Clone(s.chats), func(c model.Chat) bool { return c.ID == chat })
 			return
 		}
@@ -259,6 +260,7 @@ func (s *Store) setMembership(ctx context.Context, chat int64, left, inNews bool
 				return
 			}
 		}
+		s.journal.chat(added, model.JournalChatNew, true)
 		s.chats = append(slices.Clone(s.chats), added)
 		model.SortChats(s.chats)
 	})

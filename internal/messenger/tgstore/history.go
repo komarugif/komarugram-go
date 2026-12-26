@@ -327,6 +327,14 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		s.inline.recent.data = rating
 		s.inline.recent.mu.Unlock()
 		c.cache = cache
+		j := &s.journal
+		j.mu.Lock()
+		j.wake, j.stop = make(chan struct{}, 1), make(chan struct{})
+		if j.days > 0 {
+			j.wake <- struct{}{}
+		}
+		j.mu.Unlock()
+		c.wg.Go(func() { s.journalWriter(cache) })
 		c.wg.Go(func() {
 			for save := range c.saves {
 				saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -418,6 +426,9 @@ func (s *Store) Close() (err error) {
 	langpack.Unwatch(s)
 	c.watch.stopPolls()
 	close(c.saves)
+	if s.journal.stop != nil {
+		close(s.journal.stop)
+	}
 	pool, cache := c.pool, c.cache
 	c.mu.Unlock()
 	c.wg.Wait()
@@ -2076,7 +2087,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			ids = u.Messages
 		case *tg.UpdateChannelAvailableMessages:
 			// The account cleared a supergroup's history elsewhere.
-			if e := s.historyCleared(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID); e != nil {
+			if e := s.clearJournalHistory(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID, false); e != nil {
 				return e
 			}
 		case *tg.UpdateDeleteChannelMessages:
@@ -2233,6 +2244,7 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 	for i, m := range ms {
 		chat := s.mergeDialogUpdate(m, merged[i], fresh)
 		if !fresh {
+			s.journal.revision.Add(1)
 			continue
 		}
 		for _, r := range raw {
@@ -2240,6 +2252,9 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 				continue
 			}
 			s.noteMention(r, m, merged[i].isNew)
+			if merged[i].isNew && rawMarked(r, model.UnreadMentions) {
+				s.journal.mention(chat, m)
+			}
 			if merged[i].isNew {
 				s.notice(m, chat, r)
 			}
@@ -2343,6 +2358,7 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 			s.localInbox.mark(chat.ID)
 		}
 		chats = append(chats, chat)
+		s.journal.chat(chat, model.JournalChatNew, false)
 	}
 	model.SortChats(chats)
 	s.chats = chats
@@ -2434,6 +2450,16 @@ func (s *Store) dropMessages(ctx context.Context, chat int64, ids []int, kept bo
 func (s *Store) replaceDeletedPreviews(ctx context.Context, tops map[int64]int) {
 	c := s.history
 	for chat, top := range tops {
+		if chat > 0 && s.journal.on.Load() {
+			s.mu.RLock()
+			for _, ch := range s.chats {
+				if ch.ID == chat && ch.Kind == model.KindUser {
+					s.journal.check(ch)
+					break
+				}
+			}
+			s.mu.RUnlock()
+		}
 		c.mu.Lock()
 		// A message kept deleted is not the chat's last one.
 		var last []model.Message
