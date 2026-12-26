@@ -1853,6 +1853,49 @@ func addMediaRefs(refs map[string]fileLocation, media *model.MessageMedia, ref f
 	return nil
 }
 
+// messageRefs is where the media of m download from: its own, a gift's, a
+// link preview's and an article's. raw is what m was converted from, and ref
+// what the conversion gave with it. inlines are the thumbnails whose bytes
+// came with the message, to be kept as they are.
+func messageRefs(raw tg.MessageClass, m model.Message, ref *fileLocation) (refs map[string]fileLocation, inlines []*model.MessageMedia) {
+	refs = map[string]fileLocation{}
+	switch raw := raw.(type) {
+	case *tg.Message:
+		if rich, ok := raw.GetRichMessage(); ok {
+			inlines = richRefs(rich, refs)
+		}
+	case *tg.MessageService:
+		if m.Gift == nil || m.Gift.Pattern == nil {
+			break
+		}
+		// A unique gift's pattern, renewed by its message as its picture.
+		if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
+			if d, ok := pattern.(*tg.Document); ok {
+				_, _, pref := documentMedia(d)
+				if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
+					inlines = append(inlines, inline)
+				}
+			}
+		}
+	}
+	media := m.Media
+	if media == nil && m.Gift != nil {
+		media = m.Gift.Sticker
+	}
+	if media == nil && m.WebPage != nil {
+		media = m.WebPage.Photo
+		if m.WebPage.Video != nil {
+			media = m.WebPage.Video
+		}
+	}
+	if ref != nil && media != nil {
+		if inline := addMediaRefs(refs, media, *ref); inline != nil {
+			inlines = append(inlines, inline)
+		}
+	}
+	return refs, inlines
+}
+
 // convert turns raw messages into the model's, and keeps where their media
 // can be downloaded from. Messages deleted, or changed by an update newer
 // than start, are left out. The caller holds c.apply.
@@ -1889,24 +1932,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 			}
 		}
 		s.applyWebMShape(ctx, m.Media)
-		refs := map[string]fileLocation{}
-		var inlines []*model.MessageMedia
-		if raw, ok := r.(*tg.Message); ok {
-			if rich, ok := raw.GetRichMessage(); ok {
-				inlines = richRefs(rich, refs)
-			}
-		}
-		if raw, ok := r.(*tg.MessageService); ok && m.Gift != nil && m.Gift.Pattern != nil {
-			// A unique gift's pattern, renewed by its message as its picture.
-			if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
-				if d, ok := pattern.(*tg.Document); ok {
-					_, _, pref := documentMedia(d)
-					if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
-						inlines = append(inlines, inline)
-					}
-				}
-			}
-		}
+		refs, inlines := messageRefs(r, m, ref)
 		c.mu.Lock()
 		if c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
 			c.mu.Unlock()
@@ -1922,21 +1948,6 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		}
 		own := m.Outgoing || m.Post || m.Key.ChatID == self
 		c.notePendingAlbumPart(m, ref, own)
-		media := m.Media
-		if media == nil && m.Gift != nil {
-			media = m.Gift.Sticker
-		}
-		if media == nil && m.WebPage != nil {
-			media = m.WebPage.Photo
-			if m.WebPage.Video != nil {
-				media = m.WebPage.Video
-			}
-		}
-		if ref != nil && media != nil {
-			if inline := addMediaRefs(refs, media, *ref); inline != nil {
-				inlines = append(inlines, inline)
-			}
-		}
 		// A page ArchiveChat saves is kept in the cache's refs alone, which
 		// find them when they are asked for: a chat of a million messages
 		// would fill the memory.

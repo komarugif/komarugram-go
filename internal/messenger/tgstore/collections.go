@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -32,54 +31,44 @@ func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.
 	return s.detachedMessage(ctx, peer, raw, true)
 }
 
-// detachedMessage remembers where to fetch a file, without saving its
-// message or consulting deletion marks. A transient admin log keeps
-// even the references and preview bytes in memory only.
-func (s *Store) detachedMessage(ctx context.Context, peer peerRecord, raw *tg.Message, persist bool) (model.Message, error) {
+// detachedMessage remembers where to fetch the files of a message, without
+// saving the message or consulting deletion marks. A transient admin log
+// keeps even the references and preview bytes in memory only.
+func (s *Store) detachedMessage(ctx context.Context, peer peerRecord, raw tg.MessageClass, persist bool) (model.Message, error) {
 	c := s.history
 	c.mu.Lock()
 	names, _ := c.peerNames()
 	account, cache := c.account, c.cache
-	if !persist {
-		cache = nil
-	}
 	c.mu.Unlock()
-	raw.PeerID = peer.output()
+	switch raw := raw.(type) {
+	case *tg.Message:
+		raw.PeerID = peer.output()
+	case *tg.MessageService:
+		raw.PeerID = peer.output()
+	}
 	m, ref := convertMessage(account, raw, names)
-	if ref == nil {
-		return m, nil
-	}
-	refs := map[string]fileLocation{m.Media.ID: *ref}
-	for _, v := range m.Media.Variants {
-		r := *ref
-		r.Thumb = v.ID[strings.LastIndexByte(v.ID, '/')+1:]
-		refs[v.ID] = r
-	}
-	if thumb := m.Media.Thumbnail; thumb != nil {
-		r := *ref
-		r.Thumb = thumb.ID[strings.LastIndexByte(thumb.ID, '/')+1:]
-		if r.Thumb != "inline" {
-			refs[thumb.ID] = r
-		} else if cache != nil {
-			if err := s.spare("keep a preview", cache.SaveMediaKind(ctx, thumb.ID, thumb.Preview, m.CachedKind(thumb.ID))); err != nil {
-				return m, err
-			}
-		}
-	}
+	refs, inlines := messageRefs(raw, m, ref)
 	c.mu.Lock()
 	for id, r := range refs {
 		c.refs[id] = r
 	}
 	c.mu.Unlock()
-	if cache != nil {
-		for id, r := range refs {
-			if err := ifRoom(cache.Put(ctx, "ref/"+id, r)); err != nil {
-				return m, err
-			}
+	if cache == nil || !persist {
+		return m, nil
+	}
+	for _, inline := range inlines {
+		if err := s.spare("keep a preview", cache.SaveMediaKind(ctx, inline.ID, inline.Preview, m.CachedKind(inline.ID))); err != nil {
+			return m, err
+		}
+	}
+	for id, r := range refs {
+		if err := ifRoom(cache.Put(ctx, "ref/"+id, r)); err != nil {
+			return m, err
 		}
 	}
 	return m, nil
 }
+
 func (s *Store) SharedCollection(ctx context.Context, chat int64, kind model.SharedKind, cursor string, limit int) (model.SharedCollectionPage, error) {
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
 	if err != nil {

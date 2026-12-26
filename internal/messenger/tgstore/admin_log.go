@@ -84,7 +84,6 @@ func (s *Store) adminPage(ctx context.Context, q model.AdminQuery, limit int) ([
 	}
 	s.history.mu.Lock()
 	names, _ := s.history.peerNames()
-	account := s.history.account
 	s.history.mu.Unlock()
 	var out []model.AdminEvent
 	for _, raw := range res.Events {
@@ -94,18 +93,13 @@ func (s *Store) adminPage(ctx context.Context, q model.AdminQuery, limit int) ([
 		}
 		before, after := adminAction(&e, raw.Action, names)
 		for i, part := range []tg.MessageClass{before, after} {
-			if part == nil {
+			// An unpinned message comes empty, with nothing but its id.
+			if _, empty := part.(*tg.MessageEmpty); empty || part == nil {
 				continue
 			}
-			var m model.Message
-			if msg, ok := part.(*tg.Message); ok {
-				copy := *msg
-				m, err = s.detachedMessage(ctx, peer, &copy, keep && s.journal.on.Load())
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				m, _ = convertMessage(account, part, names)
+			m, err := s.detachedMessage(ctx, peer, part, keep && s.journal.on.Load())
+			if err != nil {
+				return nil, err
 			}
 			if m.Key.MessageID == 0 {
 				continue
@@ -215,10 +209,15 @@ func (s *Store) refreshAdminReference(ctx context.Context, m model.Message) erro
 	if len(events) != 1 || events[0].ID != m.AdminEventID {
 		return errors.New("admin log event expired")
 	}
+	object, found := model.MediaObject(m.Media.ID), false
 	for _, msg := range []*model.Message{events[0].Before, events[0].After} {
-		if msg != nil && msg.Media != nil && model.MediaObject(msg.Media.ID) == model.MediaObject(m.Media.ID) {
-			return nil
+		if msg != nil {
+			// A link's preview, a gift's or an article's are media too.
+			msg.EachMedia(func(key string, _ model.MediaKind) { found = found || model.MediaObject(key) == object })
 		}
+	}
+	if found {
+		return nil
 	}
 	return errors.New("media no longer available from the admin log")
 }

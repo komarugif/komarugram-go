@@ -453,14 +453,16 @@ type FilterPattern struct {
 	Chat            int64  `json:"chat,omitempty"`
 }
 
-// Keep is what the cache keeps: see model.Keep. Both are on by default,
-// as in AyuGram.
+// Journal is the event journal: whether it is recorded, whether it has an
+// entry in the sidebar, and for how many days its events are kept.
 type Journal struct {
 	On      bool `json:"on"`
 	Sidebar bool `json:"sidebar"`
 	Days    int  `json:"days"`
 }
 
+// Keep is what the cache keeps: see model.Keep. Both are on by default,
+// as in AyuGram.
 type Keep struct {
 	Deleted bool `json:"deleted"`
 	Edits   bool `json:"edits"`
