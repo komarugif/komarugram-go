@@ -303,6 +303,7 @@ func TestGhostFromSwitchesOfTelling(t *testing.T) {
 		{`{"send_read":true,"send_online":true,"send_typing":true,"read_on_interact":true}`, Ghost{ReadOnInteract: true}},
 		{`{"send_read":false,"send_online":true,"send_typing":false,"read_on_interact":false}`, Ghost{On: true, KeepOnline: true}},
 		{`{"on":true,"keep_online":true,"read_on_interact":true}`, Ghost{On: true, KeepOnline: true, ReadOnInteract: true}},
+		{`{"on":true,"read_on_interact":true,"send_later":true}`, Ghost{On: true, ReadOnInteract: true, SendLater: true}},
 	} {
 		var g Ghost
 		if err := json.Unmarshal([]byte(c.saved), &g); err != nil {

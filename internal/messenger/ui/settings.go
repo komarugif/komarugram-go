@@ -224,6 +224,7 @@ type settingsPage struct {
 	setGhost      func(preferences.Ghost)
 	ghostToggle   *toggle.Toggle[string]
 	ghostBoxes    *checkbox.Checkboxes[string]
+	ghostSending  *radio.Radios[bool]
 	ghostInteract *checkbox.Checkboxes[string]
 	// keep and setKeep read and change what the cache keeps.
 	keep     func() preferences.Keep
@@ -510,6 +511,13 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.ghostBoxes = checkbox.NewCheckboxes(ghostHidden, nil, func(values []string) {
 		if p.setGhost != nil {
 			p.setGhost(ghostWithHidden(p.ghost(), values))
+		}
+	})
+	p.ghostSending = radio.NewRadios([]bool{false, true}, false, func(later bool) {
+		if p.setGhost != nil {
+			g := p.ghost()
+			g.SendLater = later
+			p.setGhost(g)
 		}
 	})
 	p.ghostInteract = checkbox.NewCheckboxes([]string{"interact"}, nil, func(values []string) {
@@ -949,6 +957,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		}
 		if p.ghost != nil {
 			p.ghostBoxes.Update(gtx)
+			p.ghostSending.Update(gtx)
 			p.ghostInteract.Update(gtx)
 		}
 		if p.keepPeerBadges != nil {

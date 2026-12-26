@@ -263,12 +263,21 @@ func (s *Store) keepOutgoingPreview(ctx context.Context, cache *historycache.Cac
 
 // acceptOutgoing records an acknowledgement before applying updates or sending
 // the next file. Retrying a partially delivered batch skips accepted groups.
-func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.UpdatesClass, randomIDs []int64) error {
+// date is the time the request was scheduled for, 0 for none.
+func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.UpdatesClass, randomIDs []int64, date int) error {
 	if len(e.pending) == 0 {
 		return fmt.Errorf("outbox: missing pending message")
 	}
 	q := &s.outbox
 	confirmed := make([]int, len(e.pending))
+	var scheduled map[int]int
+	if date != 0 {
+		scheduled = scheduledMessages(res)
+		if len(scheduled) == 0 {
+			// It was due by the time it came, and Telegram sent it at once.
+			s.wentOnline()
+		}
+	}
 	for _, random := range randomIDs {
 		id := sentID(res, random)
 		index := 0
@@ -278,7 +287,16 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 				break
 			}
 		}
+		due, later := scheduled[id]
 		q.mu.Lock()
+		if later {
+			// Its id is one of the scheduled, not of the chat's messages.
+			if e.Scheduled == nil {
+				e.Scheduled = map[int64]int{}
+			}
+			e.Scheduled[random], e.Due = id, max(e.Due, due)
+			id = 0
+		}
 		e.Done[random] = id
 		q.mu.Unlock()
 		q.uploads.remove(e.pending[index].msg.Key)

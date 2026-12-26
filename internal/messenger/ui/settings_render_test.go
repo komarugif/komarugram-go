@@ -429,12 +429,12 @@ func settingsAccountsRender(t *testing.T) {
 			size = image.Pt(650, 760)
 		}
 	case "visibility":
-		show, size.Y = settingsVisibility, 2500
+		show, size.Y = settingsVisibility, 2800
 		must(prefs.PinVisibility("1", true))
 		must(prefs.ChangeVisibility("1", func(v *preferences.Visibility) {
 			v.Calm = preferences.Calm{On: true, KeepOnline: true, HidePaid: true}
 			v.HidePeerBadges, v.KeepPeerArrows, v.KeepPeerFaces = true, false, true
-			v.Ghost = preferences.Ghost{On: true, KeepOnline: true, ReadOnInteract: true}
+			v.Ghost = preferences.Ghost{On: true, KeepTyping: true, ReadOnInteract: true, SendLater: true}
 			v.Keep = preferences.Keep{Deleted: true, Edits: true}
 			v.Filters = preferences.Filters{Enabled: true, Patterns: []preferences.FilterPattern{{Text: "реклама|промокод", CaseInsensitive: true}, {Text: "^#", Reversed: true, Chat: 5}}}
 		}))

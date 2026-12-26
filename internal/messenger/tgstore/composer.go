@@ -655,6 +655,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 	}
 	var res tg.UpdatesClass
 	var err error
+	var date int
 	clearDraft := s.outgoingClearDraft(outgoing)
 	wireEntities := outgoing.wireEntities(msg.Entities)
 	if media != nil {
@@ -666,16 +667,27 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 			caption = ""
 			wireEntities = nil
 		}
-		res, err = api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft})
+		req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: caption, Entities: inputEntities(wireEntities), Media: media, ReplyTo: replyTo, ClearDraft: clearDraft}
+		after := sendLaterAfter
+		if msg.Path != "" {
+			after = sendLaterFileAfter
+		}
+		if date = s.laterDate(outgoing, after); date != 0 {
+			req.SetScheduleDate(date)
+		}
+		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
 		req := &tg.MessagesSendMessageRequest{Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
+		if date = s.laterDate(outgoing, sendLaterAfter); date != 0 {
+			req.SetScheduleDate(date)
+		}
 		res, err = api.MessagesSendMessage(ctx, req)
 	}
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
-	if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}); err != nil {
+	if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}, date); err != nil {
 		return err
 	}
 	if clearDraft && s.outgoingClearDraft(outgoing) {
@@ -683,7 +695,9 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		s.setDraft(chat, nil)
 	}
 	// Once the message is in the history, the chat may be read up to it.
-	defer s.readOnInteract(chat)
+	if date == 0 {
+		defer s.readOnInteract(chat)
+	}
 	if short, ok := res.(*tg.UpdateShortSentMessage); ok {
 		var destination tg.PeerClass
 		switch peer.Kind {

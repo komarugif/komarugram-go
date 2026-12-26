@@ -141,7 +141,10 @@ type conversation struct {
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).
-	mediaLimit    int64
+	mediaLimit int64
+	// serverOffset tells Telegram's clock minus this device's, nil before
+	// the account connected.
+	serverOffset  func() time.Duration
 	persist       sync.Mutex
 	avatars       map[int64]avatarSnapshot
 	goneAvatars   map[int64]bool        // photos Telegram no longer has: avatarGone
@@ -402,10 +405,10 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 }
 func (s *Store) Close() (err error) {
 	s.stopOutgoing()
+	s.stopOffline()
 	c := s.history
 	c.mu.Lock()
 	if c.closing {
-	s.stopOffline()
 		c.mu.Unlock()
 		return nil
 	}
@@ -461,6 +464,7 @@ func (s *Store) Attach(client *telegram.Client) {
 	c := s.history
 	c.mu.Lock()
 	c.api = client.API()
+	c.serverOffset = client.ServerTimeOffset
 	if diagnostics.Current() != nil || silent {
 		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware {
 			observed := diagnostics.Middleware(c.account, dc)
@@ -1977,6 +1981,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
+	s.sentLater(ctx, all)
 	refreshFilters := false
 	for i := 0; i < len(all); i++ {
 		u := all[i]
@@ -2145,6 +2150,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.replaceDeletedPreviews(ctx, tops)
 		}
 	}
+	s.settleLater()
 	var filterErr error
 	if refreshFilters {
 		if api, self := s.api(), s.Me().ID; api != nil && self != 0 {

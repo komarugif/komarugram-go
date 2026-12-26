@@ -343,7 +343,7 @@ func TestShortSentVideoKeepsLocalPreview(t *testing.T) {
 		Document: &tg.Document{ID: 300, MimeType: "video/mp4", Size: 8000,
 			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeVideo{W: 640, H: 360, Duration: 3}}},
 	}}
-	if err := s.acceptOutgoing(ctx, e, res, []int64{130}); err != nil {
+	if err := s.acceptOutgoing(ctx, e, res, []int64{130}, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.handleOutgoingMedia(ctx, e, res, 130, "")

@@ -20,8 +20,10 @@ func TestMain(m *testing.M) {
 	// their order and their number are as ever.
 	outgoingBackoff = 10 * time.Millisecond
 	storagePace, storageDebounce = storagePace/100, storageDebounce/100
-	// The status after a request.
+	// The status after a request, and the messages scheduled that Telegram
+	// told nothing of.
 	offlineAfter, offlineRetry = 100*time.Millisecond, 20*time.Millisecond
+	sendLaterCheck = 50 * time.Millisecond
 	// A scroll that goes on asks within a tenth of the time.
 	pageActiveGap /= 10
 	os.Exit(m.Run())

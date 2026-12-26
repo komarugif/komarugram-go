@@ -177,7 +177,7 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 		req.DropAuthor, req.DropMediaCaptions = dropAuthor, dropCaptions
 		for i := start; i < end; i++ {
 			identity := outgoingRandomID(e.Request.RandomID, i)
-			if _, done := e.Done[identity]; done {
+			if _, done := s.part(e, identity); done {
 				continue
 			}
 			req.ID = append(req.ID, int(ids[i]))
@@ -187,11 +187,15 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 		if len(req.ID) == 0 {
 			continue
 		}
+		date := s.laterDate(e, sendLaterAfter)
+		if date != 0 {
+			req.SetScheduleDate(date)
+		}
 		res, err := api.MessagesForwardMessages(ctx, req)
 		if err != nil {
 			return fmt.Errorf("forward: %w", err)
 		}
-		if err := s.acceptOutgoing(ctx, e, res, req.RandomID); err != nil {
+		if err := s.acceptOutgoing(ctx, e, res, req.RandomID, date); err != nil {
 			return err
 		}
 		_ = s.Handle(ctx, res)

@@ -252,7 +252,8 @@ func (s *Store) tellRead(chat int64, id model.MessageID, send func(context.Conte
 }
 
 // readOnInteract marks chat read up to its last message after the account
-// sent to it or reacted in it, when Ghost.ReadOnInteract asks for that.
+// sent to it or reacted in it, when Ghost.ReadOnInteract asks for that. A
+// message sent later reads nothing: a read would show the account online.
 func (s *Store) readOnInteract(chat int64) {
 	g := s.ghostSettings()
 	if g.SendRead || !g.ReadOnInteract {

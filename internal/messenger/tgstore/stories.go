@@ -846,7 +846,11 @@ func (s *Store) ShareStory(ctx context.Context, peer int64, id model.MessageID, 
 	if !okFrom || !okTo {
 		return errors.New("unknown chat")
 	}
-	res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{Peer: target.input(), Media: &tg.InputMediaStory{Peer: source.input(), ID: model.StoryID(id)}, RandomID: newRandomID()})
+	req := &tg.MessagesSendMediaRequest{Peer: target.input(), Media: &tg.InputMediaStory{Peer: source.input(), ID: model.StoryID(id)}, RandomID: newRandomID()}
+	if date := s.laterDate(&outgoingEntry{Peer: target}, sendLaterAfter); date != 0 {
+		req.SetScheduleDate(date)
+	}
+	res, err := api.MessagesSendMedia(ctx, req)
 	if err != nil {
 		return err
 	}

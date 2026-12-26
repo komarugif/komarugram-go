@@ -557,6 +557,9 @@ type Ghost struct {
 	// ReadOnInteract marks a chat read on sending to it or reacting in
 	// it, while reads are hidden.
 	ReadOnInteract bool `json:"read_on_interact"`
+	// SendLater has messages sent a few seconds after they are written,
+	// which does not show the account online, instead of at once.
+	SendLater bool `json:"send_later,omitempty"`
 }
 
 // Told is what the accounts tell others: see Ghost's Keep switches.

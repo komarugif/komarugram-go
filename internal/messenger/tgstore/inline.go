@@ -571,6 +571,10 @@ func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord,
 	if replyTo != nil {
 		req.SetReplyTo(replyTo)
 	}
+	date := s.laterDate(outgoing, sendLaterFileAfter)
+	if date != 0 {
+		req.SetScheduleDate(date)
+	}
 	res, err := api.MessagesSendInlineBotResult(ctx, req)
 	if inlineExpired(err) {
 		return fmt.Errorf("%w: %w", model.ErrInlineExpired, err)
@@ -578,7 +582,7 @@ func (s *Store) sendInline(ctx context.Context, api *tg.Client, peer peerRecord,
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
-	if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}); err != nil {
+	if err := s.acceptOutgoing(ctx, outgoing, res, []int64{msg.RandomID}, date); err != nil {
 		return err
 	}
 	if req.ClearDraft && s.outgoingClearDraft(outgoing) {
