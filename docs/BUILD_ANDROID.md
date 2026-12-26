@@ -489,8 +489,12 @@ later the memory to the system (`appwindow.Host`). Android ends first the
 processes that hold the most. What hangs on a window minimized works too: the
 lock, a recording cancelled, the text of the field kept as a draft.
 
-In Waydroid, after ten chats of the demo, the client took 350 to 380 MB (PSS)
-in the background before, and 85 to 125 MB in most measurements since.
+The memory is the system's at once because the workflow builds with
+`-X=runtime.godebugDefault=madvdontneed=1`, as Go is on Linux. To Go, Android
+is another system, and there it gives pages back with `MADV_FREE`: they count
+as the process's until the system is short of memory. "Private Clean" of
+"Unknown" in `dumpsys meminfo` was those, 148 MB of 202. No `//go:debug` line
+sets it, and an app has no environment to set `GODEBUG` in.
 
 To look for a leak, repeat something, send the client to the background, wait
 twenty seconds (Android tells of the stop late) and read `adb shell dumpsys

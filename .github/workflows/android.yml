@@ -90,7 +90,9 @@ jobs:
           patch -d "$RUNNER_TEMP/gogio" -p1 < .github/android/gogio.patch
           go build -C "$RUNNER_TEMP/gogio" -o "$RUNNER_TEMP/gogio-patched" ./gogio
           mkdir -p "$RUNNER_TEMP/apk"
-          "$RUNNER_TEMP/gogio-patched" "${sign[@]}" -target android -arch ${{ matrix.arch }} \
+          # Memory given back is the system's at once, as Go has it on Linux:
+          # docs/BUILD_ANDROID.md, "In the background".
+          "$RUNNER_TEMP/gogio-patched" "${sign[@]}" -ldflags "-X=runtime.godebugDefault=madvdontneed=1" -target android -arch ${{ matrix.arch }} \
             -minsdk "$MIN_SDK" -appid "$APP_ID" -name KomaruGram -queries "$QUERIES" \
             -version "0.1.0.$GITHUB_RUN_NUMBER" -icon assets/logo_round.png \
             -o "$RUNNER_TEMP/apk/KomaruGram-${{ matrix.arch }}.apk" ./cmd/messenger
