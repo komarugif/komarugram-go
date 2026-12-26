@@ -435,6 +435,7 @@ func TestMediaReadIsKept(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer c.Close()
+	waitRefs(t, c)
 	c.mediaBudget = 1 << 20
 	blob := make([]byte, smallMedia-1)
 	for _, key := range []string{"avatar", "m/0", "m/1", "m/2", "m/3", "m/4", "m/5", "m/6", "m/7", "m/8", "m/9"} {
@@ -479,6 +480,7 @@ func TestMediaBudget(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer c.Close()
+	waitRefs(t, c)
 	c.mediaBudget = 1 << 20
 	size := func() int64 {
 		var n int64
