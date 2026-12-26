@@ -364,7 +364,7 @@ type settingsPage struct {
 	peerBadgeBoxes       *checkbox.Checkboxes[string]
 	// calm and setCalm read and change the hiding of what distracts: who
 	// is online, and whether messages were read; without them the switch is
-	// hidden. calmBoxes choose which of the two it hides.
+	// hidden. calmBoxes choose what of it it hides.
 	calm       func() preferences.Calm
 	setCalm    func(preferences.Calm)
 	calmToggle *toggle.Toggle[string]
@@ -486,11 +486,12 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			p.setCalm(c)
 		}
 	})
-	p.calmBoxes = checkbox.NewCheckboxes([]string{"online", "read", "paid"}, nil, func(values []string) {
+	p.calmBoxes = checkbox.NewCheckboxes([]string{"online", "read", "mentions", "reactions", "paid"}, nil, func(values []string) {
 		if p.setCalm != nil {
 			c := p.calm()
 			c.KeepOnline, c.KeepRead = !slices.Contains(values, "online"), !slices.Contains(values, "read")
 			c.HidePaid = slices.Contains(values, "paid")
+			c.HideMentions, c.HideReactions = slices.Contains(values, "mentions"), slices.Contains(values, "reactions")
 			p.setCalm(c)
 		}
 	})

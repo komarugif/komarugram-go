@@ -60,6 +60,12 @@ func (p *settingsPage) layoutCalm(gtx layout.Context, l localization.Catalog) la
 	if !c.KeepRead {
 		hidden = append(hidden, "read")
 	}
+	if c.HideMentions {
+		hidden = append(hidden, "mentions")
+	}
+	if c.HideReactions {
+		hidden = append(hidden, "reactions")
+	}
 	if c.HidePaid {
 		hidden = append(hidden, "paid")
 	}
@@ -76,7 +82,7 @@ func (p *settingsPage) layoutCalm(gtx layout.Context, l localization.Catalog) la
 		}),
 		vspace(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.calmBoxes.Layout(gtx, map[string]string{"online": l.T("visibility.calm_online"), "read": l.T("visibility.calm_read"), "paid": l.T("visibility.calm_paid")})
+			return p.calmBoxes.Layout(gtx, map[string]string{"online": l.T("visibility.calm_online"), "read": l.T("visibility.calm_read"), "mentions": l.T("visibility.calm_mentions"), "reactions": l.T("visibility.calm_reactions"), "paid": l.T("visibility.calm_paid")})
 		}),
 	)
 }

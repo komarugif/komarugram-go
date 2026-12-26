@@ -229,7 +229,7 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 	// history too, and the retry, which comes and goes.
 	for kind := range model.UnreadMarks {
 		count, ids := p.marked(kind)
-		if len(ids) == 0 {
+		if len(ids) == 0 || markHidden(gtx, kind) {
 			continue
 		}
 		if p.marks.buttons[kind].Clicked(gtx) {

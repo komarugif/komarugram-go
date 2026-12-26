@@ -31,11 +31,20 @@ import (
 // markBadge is the side of a badge, a counter's height.
 const markBadge = 18
 
+// markHidden reports whether the frame hides the marks of kind.
+func markHidden(gtx layout.Context, kind model.UnreadMark) bool {
+	hide := calmMentions
+	if kind == model.UnreadReactions {
+		hide = calmReactions
+	}
+	return calmOf(gtx)&hide != 0
+}
+
 // shownMark is the mark a row shows, of those it has: a mention before a
 // reaction, never both, as Telegram Desktop's list; ok is false for none.
-func shownMark(marks func(model.UnreadMark) int) (kind model.UnreadMark, ok bool) {
+func shownMark(gtx layout.Context, marks func(model.UnreadMark) int) (kind model.UnreadMark, ok bool) {
 	for kind := range model.UnreadMarks {
-		if marks(kind) > 0 {
+		if marks(kind) > 0 && !markHidden(gtx, kind) {
 			return kind, true
 		}
 	}

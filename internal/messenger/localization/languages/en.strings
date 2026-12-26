@@ -2782,6 +2782,8 @@
 "viewer.views#one" = "{count} view";
 "viewer.window" = "Photo";
 
+"visibility.calm_mentions" = "Badges and buttons of unread mentions";
+"visibility.calm_reactions" = "Badges and buttons of unread reactions";
 "visibility.pin" = "Keep this section's settings for this account only";
 "visibility.pin_body" = "It starts from the current shared settings; changes to this section then stay with this account and don't affect the others. Switched off, the account follows the shared settings again.";
 "visibility.calm" = "Hide events that distract attention";

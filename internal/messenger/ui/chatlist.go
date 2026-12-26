@@ -644,7 +644,7 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			if c.Unread > 0 {
 				right.X -= drawBadgeRight(gtx, right, c.Unread, badgeBackground, badgeText) + gtx.Dp(2)
 			}
-			if kind, ok := shownMark(c.Marks); ok {
+			if kind, ok := shownMark(gtx, c.Marks); ok {
 				drawMarkBadge(gtx, right, kind, chatMarkMuted(c, kind))
 			}
 		} else {
@@ -740,7 +740,7 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 		})
 		taken = px
 	}
-	if kind, ok := shownMark(c.Marks); ok {
+	if kind, ok := shownMark(gtx, c.Marks); ok {
 		if taken > 0 {
 			taken += gtx.Dp(4)
 		}

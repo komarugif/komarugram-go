@@ -339,7 +339,7 @@ func (f *forumPage) layoutTopicText(gtx layout.Context, t model.Topic, line *pre
 		messageWidth -= px + gtx.Dp(8)
 		right -= px + gtx.Dp(4)
 	}
-	if kind, ok := shownMark(t.Marks); ok {
+	if kind, ok := shownMark(gtx, t.Marks); ok {
 		w := drawMarkBadge(gtx, image.Pt(right, lineY+gtx.Dp(1)), kind, t.Muted && kind == model.UnreadReactions)
 		messageWidth -= w + gtx.Dp(8)
 	}

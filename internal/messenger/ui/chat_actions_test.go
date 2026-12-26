@@ -12,6 +12,7 @@ import (
 	"gioui.org/io/semantic"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 )
 
 // chatActions is a window of the demo with its list of chats, driven by the
@@ -173,6 +174,21 @@ func unreadMarksFlow(t *testing.T) {
 	c.wait("the reaction", func() bool { return len(ids(model.UnreadReactions)) == 0 })
 	if c.has("К реакции") {
 		t.Fatal("the last reaction seen, its button stays")
+	}
+
+	// Hidden by the settings, the mentions are there all the same.
+	calm := func(v preferences.Calm) {
+		c.app.changeVisibility(func(s *preferences.Visibility) { s.Calm = v })
+		c.frame()
+		c.frame()
+	}
+	calm(preferences.Calm{On: true, HideMentions: true})
+	if c.has("К упоминанию") {
+		t.Fatal("the button shows though mentions are hidden")
+	}
+	calm(preferences.Calm{On: true, HideReactions: true})
+	if !c.has("К упоминанию") {
+		t.Fatal("hiding the reactions hid the mentions")
 	}
 
 	// Its menu reads all.

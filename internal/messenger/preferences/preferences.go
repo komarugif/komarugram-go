@@ -1660,6 +1660,11 @@ type Calm struct {
 	// cannot be sent. Unlike what it keeps above, off by default: those who had
 	// this on before it came keep their panel.
 	HidePaid bool `json:"hide_paid,omitempty"`
+	// HideMentions and HideReactions hide that a chat has unread mentions or
+	// reactions: the badges of the list and the buttons over the history. Off
+	// by default, as HidePaid.
+	HideMentions  bool `json:"hide_mentions,omitempty"`
+	HideReactions bool `json:"hide_reactions,omitempty"`
 }
 
 // HidesOnline reports whether who is online is hidden.
@@ -1671,6 +1676,12 @@ func (c Calm) HidesRead() bool { return c.On && !c.KeepRead }
 // HidesPaid reports whether paid stickers and emoji that cannot be sent are out
 // of the panel.
 func (c Calm) HidesPaid() bool { return c.On && c.HidePaid }
+
+// HidesMentions reports whether unread mentions are not shown.
+func (c Calm) HidesMentions() bool { return c.On && c.HideMentions }
+
+// HidesReactions reports whether unread reactions are not shown.
+func (c Calm) HidesReactions() bool { return c.On && c.HideReactions }
 
 // SetCalm changes what of others is hidden.
 func (s *Store) SetCalm(c Calm) error {
