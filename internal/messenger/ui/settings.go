@@ -1622,11 +1622,6 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 			return p.appIcon.Layout(gtx, p.cardHeight("choice-app-icon"), l)
 		}))
 	}
-	if p.translation.available() {
-		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.cardHeight("choice-translation").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.translation.Layout(gtx, l) }, defaultCardPadding)
-		}))
-	}
 	if p.composerBlur != nil {
 		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutOverlays(gtx, l) }))
 	}
@@ -1652,7 +1647,7 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 }
 
 // layoutChats draws the section of the chats: their theme and wallpaper,
-// the composer and how messages look.
+// the composer, the translation and how messages look.
 func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	var cards []layout.FlexChild
 	if p.chats.available() {
@@ -1727,6 +1722,11 @@ func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) l
 					preferences.DeleteFade:     l.T("settings.delete_fade"),
 				})
 			})
+		}))
+	}
+	if p.translation.available() {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.cardHeight("choice-translation").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.translation.Layout(gtx, l) }, defaultCardPadding)
 		}))
 	}
 	if p.lookView.look != nil {

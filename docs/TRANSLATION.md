@@ -237,7 +237,7 @@ takes them from the CLDR tables of `golang.org/x/text/language/display`.
 
 - **Who.** Every kind of chat but Saved Messages. It needs Premium, or a
   channel with `autotranslation`, and Translate Entire Chats on. The
-  switch is in Settings, Appearance, under the interface language. It is
+  switch is in Settings, Chat Settings, above how messages look. It is
   locked without Premium.
 - **When the bar is offered.** By Android's rule, over every message
   whose language was detected while the chat is open. Detection starts
