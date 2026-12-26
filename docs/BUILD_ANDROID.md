@@ -488,7 +488,7 @@ gives back the GPU context, its pictures, loops and fonts, and five seconds
 later the memory to the system (`appwindow.Host`). Android ends first the
 processes that hold the most. What hangs on a window minimized works too: the
 lock, a recording cancelled, the text of the field kept as a draft. Android
-tells of the stop up to a few seconds late, and the lock comes then.
+tells of the stop within half a second of leaving.
 
 The memory is the system's at once because the workflow builds with
 `-X=runtime.godebugDefault=madvdontneed=1`, as Go is on Linux. To Go, Android
@@ -502,7 +502,7 @@ all this it kept 350 to 380 there. About 65 MB of it are the program's own
 files.
 
 To look for a leak, repeat something, send the client to the background, wait
-twenty seconds (Android tells of the stop late) and read `adb shell dumpsys
+twenty seconds and read `adb shell dumpsys
 meminfo` of its process id; the Go heap
 is in "Unknown", with what the system has swapped out counted apart. What grows
 with each round leaks; what stops after the first is a cache. The C heap is
