@@ -188,6 +188,8 @@ func screens() []render {
 		render{"folder-menu", "TestFolderContextMenu", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-row-folders", "TestChatRowFolderActions", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-archive", "TestChatArchive", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"block-info", "TestBlockFromInfo", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"forward-picker", "TestForwardFolderFilter", []string{"FORWARD_PICKER_PNG_DIR={out}"}},
 		render{"album-selection", "TestRenderAlbumSelection", []string{"ALBUM_SELECTION_PNG_DIR={out}"}},
 		render{"profiler", "TestRenderProfiler", []string{"PROFILER_PNG_DIR={out}"}},

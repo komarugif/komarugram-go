@@ -51,6 +51,7 @@ const (
 	chatRowRemoveFolder
 	chatRowArchive
 	chatRowUnarchive
+	chatRowBlock
 	chatRowActions
 )
 
@@ -74,6 +75,11 @@ type chatRowMenu struct {
 	archiveSave  chan error
 	archiveMove  chatRowAction
 	section      section
+	// blocker tells what may be done about a chat's user, and block does it.
+	blocker model.Blocker
+	block   func(chat model.Chat)
+	// frozen is the account's, which changes nothing then.
+	frozen *frozenView
 	// premium tells the pin limit; nil skips the check.
 	premium model.PremiumSource
 	// invalidate redraws the window when a pin is answered.
@@ -181,7 +187,27 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if c.Community != 0 && c.Kind != model.KindCommunity && m.openCommunity != nil {
 		out = append(out, chatRowCommunity)
 	}
-	return arrangeMenu(m.menus, menuChatRow, out, chatRowActionID)
+	return arrangeMenu(m.menus, menuChatRow, append(out, m.blocking(c)...), chatRowActionID)
+}
+
+// blocking is the item that blocks c's user, or unblocks, as Telegram
+// Desktop's list offers it: only for users who are no contacts.
+func (m *chatRowMenu) blocking(c model.Chat) []chatRowAction {
+	if c.Kind == model.KindCommunity || m.frozen.Frozen() || m.blocker == nil || m.block == nil {
+		return nil
+	}
+	if r := m.blocker.BlockRights(c.ID); r.Can && !r.Contact {
+		return []chatRowAction{chatRowBlock}
+	}
+	return nil
+}
+
+// label names a in the menu of c.
+func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
+	if a == chatRowBlock {
+		return blockLabel(m.blocker.BlockRights(m.id), l)
+	}
+	return chatRowLabel(a, l)
 }
 
 func chatRowLabel(a chatRowAction, l localization.Catalog) string {
@@ -224,6 +250,8 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 		return iconUngroup
 	case chatRowCommunity:
 		return iconKindCommunity
+	case chatRowBlock:
+		return iconBlock
 	}
 	return iconPinChat
 }
@@ -339,6 +367,8 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 					m.store.MarkChatRead(member.ID)
 				}
 			}
+		case chatRowBlock:
+			m.block(c)
 		case chatRowUngroup:
 			m.ungroup(c.ID)
 		case chatRowCommunity:
@@ -514,7 +544,7 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		y := gtx.Dp(menuPadding)
 		for _, a := range actions {
 			height := gtx.Dp(menuItemHeight)
-			text := chatRowLabel(a, l)
+			text := m.label(a, l)
 			inRect(gtx, image.Rect(0, y, menuSize.X, y+height), func(gtx layout.Context) layout.Dimensions {
 				row := gtx.Constraints.Max
 				style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: text}

@@ -117,6 +117,30 @@
 "audio.repeat_off" = "Repeat off";
 "audio.repeat_all" = "Repeat queue";
 "audio.repeat_one" = "Repeat track";
+"block.bot" = "Stop and block bot";
+"block.confirm" = "Block";
+"block.done" = "{user} is now blocked";
+"block.failed" = "Could not change the blocked list";
+"block.restart_bot" = "Restart bot";
+"block.row_about" = "They won't be able to message you or see when you are online";
+"block.row_blocked" = "Blocked now";
+"block.sure" = "Do you want to block {name} from messaging and calling you on Telegram?";
+"block.title" = "Block {name}";
+"block.unblock_user" = "Unblock user";
+"block.undone" = "{user} is no longer blocked";
+"block.user" = "Block user";
+
+"blocked.about" = "Blocked users can't send you messages or add you to groups. They will not see your profile photos, stories, online and last seen status.";
+"blocked.add" = "Block user";
+"blocked.add_title" = "Select user to block";
+"blocked.empty" = "No blocked users";
+"blocked.empty_about" = "You haven't blocked anyone yet.";
+"blocked.group" = "group";
+"blocked.none" = "None";
+"blocked.title" = "Blocked users";
+"blocked.unblock" = "Unblock";
+"blocked.unknown_phone" = "unknown phone number";
+
 "compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";
 "compaction.done" = "Local storage optimized: {size} freed";
 "disk.full" = "The disk is full.";

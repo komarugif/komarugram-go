@@ -86,6 +86,8 @@ type messageComposer struct {
 	shortcuts       shortcutPreferences
 	menus           menuPreferences
 	join, addNews   surface
+	// unblock is the button in the place of the field of a user blocked.
+	unblock surface
 	// addNewsIcon is addNews where its text does not fit.
 	addNewsIcon revealButton
 	// The actions of a channel's bottom bar: icons whose text shows on
@@ -1187,6 +1189,21 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			defer clip.UniformRRect(image.Rectangle{Max: s}, radius).Push(gtx.Ops).Pop()
 			composerFill(gtx, classic, backdrop, s, rect.Min, scheme(gtx).SurfaceContainerHigh, radius)
 			return c.layoutReadOnly(gtx, p, l)
+		})
+		return layout.Dimensions{Size: size}
+	}
+	if p.blockedChat() {
+		// Telegram Desktop's Unblock, or Restart bot.
+		inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
+			s := gtx.Constraints.Max
+			radius := s.Y / 2
+			if classic {
+				radius = 0
+			}
+			composerShadow(gtx, classic, image.Rectangle{Max: s}, radius)
+			defer clip.UniformRRect(image.Rectangle{Max: s}, radius).Push(gtx.Ops).Pop()
+			composerFill(gtx, classic, backdrop, s, rect.Min, scheme(gtx).SurfaceContainerHigh, radius)
+			return c.layoutUnblock(gtx, p, l)
 		})
 		return layout.Dimensions{Size: size}
 	}

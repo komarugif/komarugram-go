@@ -42,7 +42,7 @@ type sharedResult struct {
 }
 type chatInfo struct {
 	summaryHeight  heightTransition
-	cardHeights    [6]heightTransition
+	cardHeights    [7]heightTransition
 	loader         loadingIndicator
 	giftGeneration uint64
 	drawAvatar     avatarLayout
@@ -117,6 +117,11 @@ type chatInfo struct {
 	sendGift   func(model.Chat)
 	giftTaker  func(chat int64) model.GiftTaker
 	giftButton settingsItem
+	// block blocks the user, or unblocks, as blocker tells; blockButton is its
+	// row.
+	blocker     model.Blocker
+	block       func(model.Chat)
+	blockButton settingsItem
 	// closed is set for a chat the account may not read: its info has none
 	// of its media.
 	closed bool
@@ -741,6 +746,9 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.giftButton.click.Clicked(gtx) && p.offersGift() {
 		p.sendGift(p.chat)
 	}
+	if p.blockButton.click.Clicked(gtx) && p.blockRights().Can {
+		p.block(p.chat)
+	}
 	if p.retry.Clicked(gtx) {
 		p.load(p.section == "")
 	}
@@ -1067,8 +1075,31 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 				}, 6)
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				r := p.blockRights()
+				if !r.Can {
+					return layout.Dimensions{}
+				}
+				icon, about := iconBlock, "block.row_about"
+				if r.Blocked {
+					icon, about = iconUnblock, "block.row_blocked"
+				}
+				return layout.Inset{Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return p.cardHeights[6].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.blockButton.Layout(gtx, icon, blockLabel(r, l), l.T(about))
+					}, 6)
+				})
+			}),
 		)
 	})
+}
+
+// blockRights are what may be done about the user shown.
+func (p *chatInfo) blockRights() model.BlockRights {
+	if p.own != nil || p.blocker == nil || p.block == nil {
+		return model.BlockRights{}
+	}
+	return p.blocker.BlockRights(p.chat.ID)
 }
 
 // offersGift tells whether a gift may be sent to the chat shown.

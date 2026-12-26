@@ -85,6 +85,9 @@ func (a *App) leaveToChats() {
 	if a.info != nil {
 		a.info.Close()
 	}
+	if a.blocking != nil {
+		a.blocking.modal.Hide()
+	}
 	a.closeComments()
 	for _, p := range []*chatPage{a.history, a.comments} {
 		if p != nil {

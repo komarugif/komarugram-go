@@ -110,6 +110,9 @@ type Store struct {
 	stories map[int64]*demoStories
 	// erased are the messages deleted (delete.go).
 	erased map[model.MessageKey]bool
+	// blocked are the peers blocked, made when first asked for.
+	blocked     []model.BlockedPeer
+	blockedMade bool
 
 	// gifs are the saved GIFs, once one was saved or deleted; recentGone,
 	// the recent stickers taken off the list (composer.go).

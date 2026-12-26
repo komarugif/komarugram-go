@@ -124,6 +124,9 @@ func (d *privacyDialog) init(settings model.PrivacySettings, caps model.PrivacyC
 }
 
 func (v *privacySettings) overlay(gtx layout.Context, l localization.Catalog) {
+	if v.blocked != nil {
+		v.blocked.overlay(gtx, v, l)
+	}
 	if v.dialog == nil {
 		return
 	}

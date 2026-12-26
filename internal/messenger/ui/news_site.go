@@ -408,7 +408,7 @@ func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 	// as the dialog that sends a gift does. The feed's own
 	// menus are clipped to the feed column and cannot reach the panel —
 	// they leave the webview alone.
-	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 && !a.gifts.shown() &&
+	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 && !a.gifts.shown() && !a.chatDialogShown() &&
 		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown()
 	if site.visible != visible {
 		site.visible = visible

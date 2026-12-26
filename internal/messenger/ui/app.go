@@ -266,6 +266,8 @@ type App struct {
 	storageTold string
 	// frozen tells that Telegram froze the account.
 	frozen *frozenView
+	// blocking blocks users, nil for a store that cannot.
+	blocking *userBlocking
 
 	// signIn is the sign-in window shown instead of everything else until
 	// the account is signed in; nil when no sign-in is needed.
@@ -391,6 +393,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	editor, _ := store.(model.ProfileEditor)
 	a.profile = newProfilePage(editor)
 	a.profile.premium, _ = store.(model.PremiumSource)
+	if blocker, ok := store.(model.Blocker); ok {
+		a.blocking = newUserBlocking(blocker, w.Invalidate)
+		a.chats.menu.blocker, a.chats.menu.block = blocker, a.askBlock
+	}
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
@@ -478,6 +484,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.frozen = newFrozenView(store)
 	a.profile.frozen = a.frozen
+	a.chats.menu.frozen = a.frozen
 	a.settings = newSettingsPage(w.Motion, services.MiniApps, services.Security, w.Invalidate, services.Accounts, currentAccount, themeMode(global.Theme), global.Language, a.setThemeMode, a.setLanguage)
 	// The chats of Storage Usage show their photos as the chat list does,
 	// from the avatars the window keeps.
@@ -513,6 +520,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		v := newPrivacySettings(source, w.Invalidate)
 		v.dialogs, v.avatar = a.folderDialogs, a.layoutAvatar
 		v.usernames, _ = store.(model.UsernameSource)
+		if b := a.blocking; b != nil {
+			v.blocked = &blockedSettings{store: b.store, invalidate: w.Invalidate, set: b.set, busy: func(peer int64) bool { return b.busy[peer] },
+				openChat: func(chat model.Chat) { a.openFromHere(chatPick{ID: chat.ID, Chat: &chat}) }}
+		}
 		a.settings.cloudPrivacy = v
 	}
 	if source, ok := store.(model.FolderManager); ok {
@@ -1107,6 +1118,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
 	p.membershipNotice = a.chats.toast.Show
+	p.blockUser = a.askBlock
 	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
 	p.frozen = a.frozen
 	p.chats = a.folderDialogs
@@ -2180,6 +2192,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// Leaving can remove the selected dialog before its history is laid out.
 	// Drain the completed operation even when the right pane is now empty.
 	a.history.updateMembership(a.selected, a.catalog())
+	a.updateChatDialogs(gtx)
 	a.history.filter = a.messageFilter()
 	if a.comments != nil {
 		a.comments.filter = a.history.filter
@@ -2468,6 +2481,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.news.interests.layout(overlayGtx, a)
 		a.news.layoutSettings(overlayGtx, a)
 		a.news.layoutPreview(overlayGtx, a)
+	}
+	if a.blocking != nil {
+		a.blocking.layout(overlayGtx, a.catalog())
 	}
 	a.settings.sessions.layoutDialog(overlayGtx, a.catalog())
 	a.settings.chats.layoutDialog(overlayGtx, a.catalog())
@@ -3122,6 +3138,9 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.viewer.OpenShared(m.Key.ChatID, m, p.messages, p.section, at)
 	}
 	p.renderer.videoEngine = a.videoEngine
+	if a.blocking != nil {
+		p.blocker, p.block = a.blocking.store, a.askBlock
+	}
 	if a.gifts != nil {
 		p.giftTaker, p.sendGift = a.gifts.store.GiftTaker, a.openGiftSend
 	}

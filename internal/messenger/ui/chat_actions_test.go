@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"image"
+	"slices"
+	"testing"
+
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+
+	"komarugram/internal/messenger/model"
+)
+
+// chatActions is a window of the demo with its list of chats, driven by the
+// labels a person reads. FOLDER_MENU_PNG_DIR saves what it shows.
+type chatActions struct {
+	*folderMenuFixture
+	t *testing.T
+}
+
+func newChatActions(t *testing.T) *chatActions {
+	f := newFolderMenuFixture(t, "chat-actions", image.Pt(1100, 850))
+	f.app.section = section{kind: sectionAll}
+	f.app.selected = 2
+	f.frame()
+	f.frame()
+	return &chatActions{folderMenuFixture: f, t: t}
+}
+
+// menu opens the menu of the chat titled title in the list: the open chat's
+// header, and the row of stories, name it too.
+func (c *chatActions) menu(title string) {
+	c.t.Helper()
+	for _, n := range semanticsOf(c.router).controls(semantic.Button, title) {
+		if r := n.Desc.Bounds; r.Dy() == c.gtx.Dp(chatRowHeight) {
+			for _, e := range []pointer.Event{{Kind: pointer.Press, Buttons: pointer.ButtonSecondary}, {Kind: pointer.Release}} {
+				e.Source, e.Position = pointer.Mouse, center(r)
+				c.router.Queue(e)
+				c.frame()
+			}
+			return
+		}
+	}
+	c.t.Fatalf("no row of %q", title)
+}
+
+// choose picks item of the menu of the chat titled title.
+func (c *chatActions) choose(title, item string) {
+	c.t.Helper()
+	c.menu(title)
+	c.click(item, pointer.ButtonPrimary)
+	c.frame()
+}
+
+func (c *chatActions) has(label string) bool {
+	return len(semanticsOf(c.router).labeled(label)) > 0
+}
+
+func (c *chatActions) wait(what string, done func() bool) {
+	c.t.Helper()
+	waitFor(c.t, what, c.frame, done)
+	c.frame()
+}
+
+func (c *chatActions) chat(id int64) (model.Chat, bool) { return chatByID(c.app.folderDialogs(), id) }
+
+func TestBlockUser(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", blockUserFlow) }
+
+func blockUserFlow(t *testing.T) {
+	c := newChatActions(t)
+	store := c.app.blocking.store
+	c.app.open(chatPick{ID: 9})
+	c.choose("Дмитрий Козлов", "Заблокировать")
+	c.capture("block-user")
+	if store.Blocked(9) {
+		t.Fatal("blocked before the answer")
+	}
+	c.click("Заблокировать", pointer.ButtonPrimary)
+	c.wait("the block", func() bool { return store.Blocked(9) && !c.app.blocking.modal.Shown() })
+	c.frame()
+	c.capture("blocked-chat")
+	// The field gives way to the button that unblocks.
+	c.click("Разблокировать", pointer.ButtonPrimary)
+	c.wait("the unblock", func() bool { return !store.Blocked(9) })
+	if c.has("Разблокировать") {
+		t.Fatal("unblocked, the chat still has the button")
+	}
+
+	// The settings' list: one goes, another is chosen.
+	c.app.section = section{kind: sectionSettings}
+	c.app.settings.show(settingsPrivacy)
+	c.frame()
+	c.frame()
+	c.click("Заблокированные пользователи", pointer.ButtonPrimary)
+	c.frame()
+	hoverLabel(t, c.router, "Казино Бот")
+	c.frame()
+	c.frame()
+	c.capture("blocked-list")
+	c.click("Разблокировать", pointer.ButtonPrimary)
+	c.wait("one to go", func() bool { return len(store.BlockedPeers().Peers) == 2 })
+	c.click("Заблокировать пользователя", pointer.ButtonPrimary)
+	c.frame()
+	c.frame()
+	c.capture("block-picker")
+	c.click("Екатерина", pointer.ButtonPrimary)
+	c.wait("one more", func() bool { return store.Blocked(12) })
+	if c.app.blockedView().picker != nil && c.app.blockedView().picker.modal.Shown() {
+		t.Fatal("the choice is still open")
+	}
+	for _, p := range store.BlockedPeers().Peers {
+		if err := store.SetBlocked(t.Context(), p.Chat.ID, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.frame()
+	c.capture("blocked-none")
+}
+
+func TestBlockFromInfo(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", blockFromInfoFlow) }
+
+// The info of a bot stops and blocks it at once, and starts it again.
+func blockFromInfoFlow(t *testing.T) {
+	c := newChatActions(t)
+	store := c.app.blocking.store
+	bot, _ := c.chat(6)
+	c.app.open(chatPick{ID: 6})
+	c.frame()
+	c.app.info.Open(bot)
+	c.wait("the info's row", func() bool { return c.has("Остановить и заблокировать") })
+	// It is the last of them.
+	c.router.Queue(pointer.Event{Kind: pointer.Scroll, Source: pointer.Mouse, Position: f32.Pt(550, 600), Scroll: f32.Pt(0, 5000)})
+	c.frame()
+	c.frame()
+	hoverLabel(t, c.router, "Остановить и заблокировать")
+	c.frame()
+	c.frame()
+	c.capture("info-block")
+	c.click("Остановить и заблокировать", pointer.ButtonPrimary)
+	c.wait("the block", func() bool { return store.Blocked(6) })
+	c.capture("info-blocked")
+	c.click("Перезапустить бота", pointer.ButtonPrimary)
+	c.wait("the bot to start", func() bool {
+		messages := c.app.history.source.History(6).Messages
+		return !store.Blocked(6) && len(messages) > 0 && slices.ContainsFunc(messages, func(m model.Message) bool { return m.Outgoing && m.Text == "/start" })
+	})
+}
