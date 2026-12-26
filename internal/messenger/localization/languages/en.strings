@@ -3272,3 +3272,9 @@
 "journal.admin.call" = "{name} changed a live stream";
 "journal.admin.topic" = "{name} changed a topic";
 "journal.admin.send" = "{name} posted a message";
+"journal.session_row" = "Online {start}–{end}, {duration}";
+"journal.seen_row" = "Last seen at {start}";
+"journal.since_row" = "Online since {start}";
+"journal.edit_other" = "Message edited";
+"journal.mention_other" = "You were mentioned";
+"journal.admin.poll" = "{name} stopped a poll";

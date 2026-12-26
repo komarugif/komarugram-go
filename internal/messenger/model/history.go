@@ -241,11 +241,14 @@ type Message struct {
 	SendError string `json:"-"`
 	// LocalPremium marks content kept only on this device.
 	LocalPremium bool `json:",omitempty"`
+	// Journal identifies local rows, including the service plate. AdminEventID
+	// lets media renew a file reference without looking up a deleted message.
+	AdminEventID int64         `json:",omitempty"`
+	Journal      *JournalEvent `json:"-"`
 	// VersionOf is set for an earlier version of an edited message, or the
 	// message as it is among them, in the history of its edits (Versions):
 	// the id of that message, whose own is made up.
-	Journal   *JournalEvent `json:"-"`
-	VersionOf MessageID     `json:"-"`
+	VersionOf MessageID `json:"-"`
 }
 
 // Local reports whether m is not a message of Telegram's yet, but one the

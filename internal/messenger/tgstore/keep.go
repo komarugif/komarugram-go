@@ -12,7 +12,18 @@ import (
 // SetKeep implements model.KeepStore.
 func (s *Store) SetKeep(k model.Keep) {
 	if cache := s.Cache(); cache != nil {
+		changed := cache.KeepsDeleted() != k.Deleted
 		cache.SetKeep(k.Deleted, k.Edits)
+		if changed {
+			j := &s.journal
+			j.mu.Lock()
+			j.protect = j.on.Load() && k.Deleted
+			select {
+			case j.wake <- struct{}{}:
+			default:
+			}
+			j.mu.Unlock()
+		}
 	}
 }
 

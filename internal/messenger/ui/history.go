@@ -235,6 +235,7 @@ type chatPage struct {
 	// set for such a page: the one it is over.
 	edits                       editsView
 	journal                     journalView
+	journalVisible              func() bool
 	journalPrefs                func() preferences.Visibility
 	showJournal                 func(model.MessageID)
 	newEditsPage                func(model.ConversationStore) *chatPage

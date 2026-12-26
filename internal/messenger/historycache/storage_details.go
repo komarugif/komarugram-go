@@ -59,6 +59,7 @@ func messageDetail(ctx context.Context, db *sql.DB, id string) model.StorageDeta
 	for _, q := range []string{
 		`SELECT m.payload FROM media_refs r JOIN messages m ON m.chat=r.chat AND m.id=r.message WHERE r.object=? AND r.source=0 AND length(m.payload)<=1048576 LIMIT 2`,
 		`SELECT m.payload FROM media_refs r JOIN edits m ON m.chat=r.chat AND m.id=r.message WHERE r.object=? AND r.source=1 AND length(m.payload)<=1048576 LIMIT 4`,
+		`SELECT json_extract(CAST(a.payload AS TEXT),'$.Before') FROM media_refs r JOIN admin_log a ON a.chat=r.chat AND a.id=r.message WHERE r.object=? AND r.source=3 AND length(a.payload)<=1048576 LIMIT 4`,
 	} {
 		rows, err := db.QueryContext(ctx, q, id)
 		if err != nil {

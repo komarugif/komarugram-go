@@ -11,6 +11,7 @@ import (
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
 )
@@ -115,6 +116,13 @@ func TestJournalDialogs(t *testing.T) {
 	d.chats[1050] = &fakeDialog{date: 120000, top: 15}
 	d.mu.Unlock()
 	d.load(t, s)
+	// A folder change and an archive move leave the same dialogs.
+	if err := s.Handle(context.Background(), &tg.Updates{Updates: []tg.UpdateClass{
+		&tg.UpdateFolderPeers{FolderPeers: []tg.FolderPeer{{Peer: &tg.PeerUser{UserID: 1000}, FolderID: 1}}},
+		&tg.UpdateDialogFilters{},
+	}}); err != nil {
+		t.Fatal(err)
+	}
 	s.checkMissing(context.Background(), map[int64]model.Chat{1001: {ID: 1001}})
 	s.setMembership(context.Background(), 1001, true, false)
 	if err := s.chatDeleted(context.Background(), 1001); err != nil {

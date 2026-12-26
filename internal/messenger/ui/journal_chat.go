@@ -4,10 +4,12 @@ package ui
 
 import (
 	"context"
+	"image"
 	"slices"
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -16,10 +18,16 @@ import (
 
 type journalView struct {
 	overlayView
-	source   *journalHistory
-	filters  journalFilters
-	revision uint64
-	edits    bool
+	source            *journalHistory
+	filters           journalFilters
+	revision          uint64
+	edits             bool
+	jump              model.MessageID
+	tabs              tabRow
+	telegram          journalFilters
+	admin             model.AdminLogStore
+	remote, recording bool
+	next              time.Time
 }
 
 func (p *chatPage) canJournal() bool {
@@ -28,7 +36,8 @@ func (p *chatPage) canJournal() bool {
 	}
 	v := p.journalPrefs()
 	_, ok := p.source.(model.JournalStore)
-	return ok && (v.Journal.On || v.Keep.Edits)
+	admin, _ := p.source.(model.AdminLogStore)
+	return ok && (v.Journal.On || v.Keep.Edits || admin != nil && admin.AdminLogAvailable(p.chat))
 }
 func (p *chatPage) openJournal() {
 	if !p.canJournal() {
@@ -39,8 +48,9 @@ func (p *chatPage) openJournal() {
 	if v.page == nil {
 		v.source = &journalHistory{store: p.source.(model.JournalStore), changed: p.invalidate}
 	}
+	v.jump = 0
 	v.start(p, v.source, "journal.empty", "journal.failed")
-	v.page.showJournal = p.showJournal
+	v.page.showJournal = func(id model.MessageID) { v.jump = id }
 	switch p.kind {
 	case model.KindUser:
 		v.filters = filtersFor("online", "edits", "chat")
@@ -49,6 +59,10 @@ func (p *chatPage) openJournal() {
 	default:
 		v.filters = filtersFor("edits", "chat")
 	}
+	v.admin, _ = p.source.(model.AdminLogStore)
+	v.remote = v.admin != nil && v.admin.AdminLogAvailable(p.chat)
+	v.tabs = tabRow{}
+	v.telegram = filtersFor("delete", "edit", "pin", "join", "leave", "ban", "promote", "settings", "invite", "call")
 	v.reset(p)
 	p.invalidate()
 }
@@ -59,7 +73,22 @@ func (v *journalView) reset(p *chatPage) {
 	v.source.clear()
 	v.edits = p.journalPrefs().Keep.Edits
 	v.revision = v.source.store.JournalRevision(p.chat)
+	v.source.title = p.title
+	v.source.kind = p.kind
 	v.source.q = model.JournalQuery{ChatID: p.chat, Kinds: v.filters.kinds(), Edits: v.edits}
+	v.recording = p.journalPrefs().Journal.On
+	v.source.admin = nil
+	if v.remote {
+		v.source.admin = v.admin
+		v.source.visible = p.journalVisible
+		v.source.adminKinds = v.telegram.adminKinds()
+		v.revision = v.admin.AdminRevision(p.chat)
+		v.next = time.Time{}
+		if p.journalVisible != nil && !p.journalVisible() {
+			v.next = time.Unix(1, 0)
+			return
+		}
+	}
 	v.source.load(false)
 }
 
@@ -73,33 +102,97 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 		return false
 	}
 	v.layingOut = true
-	if v.filters.update(gtx) || v.edits != p.journalPrefs().Keep.Edits {
+	var tabs *tabRow
+	active := 1
+	reset := false
+	if v.admin != nil && v.admin.AdminLogAvailable(p.chat) {
+		tabs = &v.tabs
+		if v.remote {
+			active = 0
+		}
+		if n, ok := tabs.Clicked(gtx, active, 2); ok {
+			active = n
+			v.remote = n == 0
+			reset = true
+		}
+	} else if v.remote {
+		v.remote = false
+		reset = true
+	}
+	f := &v.filters
+	if v.remote {
+		if c.Forum && len(v.telegram.keys) == 10 {
+			v.telegram = filtersFor("delete", "edit", "pin", "join", "leave", "ban", "promote", "settings", "invite", "call", "topic")
+		}
+		f = &v.telegram
+	}
+	opts := p.journalPrefs()
+	if f.update(gtx) || reset || v.edits != opts.Keep.Edits || v.recording != opts.Journal.On {
 		v.reset(p)
 	}
-	if rev := v.source.store.JournalRevision(c.ID); rev != v.revision && v.source.load(false) {
+	if v.remote {
+		if p.journalVisible == nil || p.journalVisible() {
+			rev := v.admin.AdminRevision(c.ID)
+			if v.next.IsZero() {
+				v.next = gtx.Now.Add(15 * time.Second)
+			}
+			if (rev != v.revision || !gtx.Now.Before(v.next)) && v.source.load(false) {
+				v.revision = rev
+				v.next = gtx.Now.Add(15 * time.Second)
+			}
+			// An outstanding request invalidates the window when it returns.
+			if v.next.After(gtx.Now) {
+				gtx.Execute(op.InvalidateCmd{At: v.next})
+			}
+		}
+		if v.source.takeOffline() {
+			v.page.toast.Show(l.T("journal.offline"))
+		}
+	} else if rev := v.source.store.JournalRevision(c.ID); rev != v.revision && v.source.load(false) {
 		v.revision = rev
 	}
 	head := chatHead{back: v.back, title: l.T("journal.menu"), subtitle: l.ChatTitle(c)}
 	layoutChatPageHead(gtx, c, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return v.filters.header(gtx, l, nil, 0) }),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return v.page.Layout(gtx, c, l, p.animated) }))
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.header(gtx, l, tabs, active) }),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				draw := func(gtx layout.Context) layout.Dimensions { return v.page.Layout(gtx, c, l, p.animated) }
+				if tabs == nil {
+					return draw(gtx)
+				}
+				size := gtx.Constraints.Max
+				tabs.Slide(gtx, image.Rectangle{Max: size}, draw)
+				return layout.Dimensions{Size: size}
+			}))
 	}, v.page)
 	v.layingOut = false
+	if v.jump != 0 {
+		target := v.jump
+		v.jump = 0
+		p.showJournal(target)
+	}
 	return true
 }
 
 type journalHistory struct {
 	overlayHistory
-	store     model.JournalStore
-	changed   func()
-	q         model.JournalQuery
-	events    []model.JournalEvent // newest first
-	ids       map[int64]model.MessageID
-	low, high model.MessageID
+	store                 model.JournalStore
+	admin                 model.AdminLogStore
+	adminKinds            []model.AdminKind
+	offline, notice, disk bool
+	oldest, newest        int64
+	visible               func() bool
+	changed               func()
+	title                 string
+	kind                  model.ChatKind
+	q                     model.JournalQuery
+	events                []model.JournalEvent // newest first
+	ids                   map[int64]model.MessageID
+	low, high             model.MessageID
 }
 
 const journalBase model.MessageID = -1 << 28
+const journalStride = 32
 
 func (h *journalHistory) clear() {
 	h.mu.Lock()
@@ -110,6 +203,8 @@ func (h *journalHistory) clear() {
 	h.asked++
 	h.h = model.History{Revision: h.h.Revision + 1}
 	h.events = nil
+	h.disk, h.offline, h.notice = false, false, false
+	h.oldest, h.newest = 0, 0
 	h.ids = make(map[int64]model.MessageID)
 	h.low, h.high = journalBase, journalBase
 }
@@ -117,7 +212,7 @@ func (h *journalHistory) clear() {
 func (h *journalHistory) LoadOlder(int64) { h.load(true) }
 func (h *journalHistory) load(older bool) bool {
 	h.mu.Lock()
-	if h.h.LoadingOlder {
+	if h.h.LoadingOlder || h.admin != nil && h.visible != nil && !h.visible() {
 		h.mu.Unlock()
 		return false
 	}
@@ -128,6 +223,23 @@ func (h *journalHistory) load(older bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	h.cancel, h.h.LoadingOlder, h.h.Err = cancel, true, nil
 	h.asked++
+	if h.admin != nil {
+		request := adminRequest{store: h.admin, query: model.AdminQuery{ChatID: q.ChatID, Kinds: h.adminKinds}, older: older, initial: len(h.events) == 0, asked: h.asked}
+		if older {
+			request.query.MaxID = h.oldest
+			request.query.Disk = h.disk
+		} else if h.offline {
+			// Recover from a partial disk page by starting at the head.
+			// A MinID poll alone would never fill gaps behind that page.
+			request.initial = true
+		} else {
+			request.query.MinID = h.newest
+		}
+		h.h.Revision++
+		h.mu.Unlock()
+		go h.loadAdmin(ctx, cancel, request)
+		return true
+	}
 	h.h.Revision++
 	asked := h.asked
 	h.mu.Unlock()
@@ -170,24 +282,26 @@ func (h *journalHistory) merge(page []model.JournalEvent, older bool) {
 	}
 	h.h.HasOlder = more
 	// One service message and up to two ten-part Telegram albums.
-	const stride = 32
 	for i := range h.events {
 		e := h.events[i]
 		if _, ok := h.ids[e.ID]; ok {
 			continue
 		}
 		if older {
-			h.low -= stride
+			h.low -= journalStride
 			h.ids[e.ID] = h.low
 		}
 	}
 	var ms []model.Message
 	for i := len(h.events) - 1; i >= 0; i-- {
 		e := h.events[i]
+		if e.Name == "" {
+			e.Name, e.ChatKind = h.title, h.kind
+		}
 		first, ok := h.ids[e.ID]
 		if !ok {
 			first = h.high
-			h.high += stride
+			h.high += journalStride
 			h.ids[e.ID] = first
 		}
 		ms = appendJournal(ms, e, first)
@@ -200,7 +314,11 @@ func appendJournal(out []model.Message, e model.JournalEvent, first model.Messag
 	service.ContentRevision = model.Revision(service) ^ uint64(e.ID) ^ uint64(e.Until.Unix())
 	out = append(out, service)
 	id := first
-	for _, original := range []*model.Message{e.Before, e.Message} {
+	before, after := e.Before, e.Message
+	if a := e.Admin; a != nil {
+		before, after = a.Before, a.After
+	}
+	for _, original := range []*model.Message{before, after} {
 		if original == nil {
 			continue
 		}
@@ -227,6 +345,9 @@ func appendJournal(out []model.Message, e model.JournalEvent, first model.Messag
 
 func journalTarget(m model.Message) model.MessageID {
 	e := m.Journal
+	if e != nil && e.Admin != nil && e.Admin.After != nil {
+		return e.Admin.After.Original().Key.MessageID
+	}
 	if e == nil || e.Message == nil || e.Message.Deleted {
 		return 0
 	}

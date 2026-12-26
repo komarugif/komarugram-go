@@ -202,7 +202,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		p.openViaBot(gtx, m.ViaBotID, m.ViaBot)
 	}
 	p.updatePlace(gtx, r, m)
-	if id := journalTarget(m); id != 0 && m.Kind == model.MessageService && p.showJournal != nil && r.reply.Clicked(gtx) {
+	if id := journalPillTarget(m); id != 0 && m.Kind == model.MessageService && p.showJournal != nil && r.reply.Clicked(gtx) {
 		p.showJournal(id)
 	}
 	if m.ReplyToMessageID != 0 && r.reply.Clicked(gtx) {

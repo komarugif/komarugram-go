@@ -3,8 +3,9 @@
 package localization
 
 import (
-	"komarugram/internal/messenger/model"
 	"time"
+
+	"komarugram/internal/messenger/model"
 )
 
 // Journal words both a line of the account journal and the service
@@ -12,26 +13,44 @@ import (
 func (c Catalog) Journal(e model.JournalEvent) string {
 	switch e.Kind {
 	case model.JournalOnline:
+		suffix := ""
+		if e.Name == "" {
+			suffix = "_row"
+		}
 		args := map[string]string{"start": e.At.Local().Format("15:04"), "name": e.Name}
 		if e.Until.IsZero() {
-			return c.Format("journal.since", args)
+			return c.Format("journal.since"+suffix, args)
 		}
 		if !e.Until.After(e.At) {
-			return c.Format("journal.seen", args)
+			return c.Format("journal.seen"+suffix, args)
 		}
 		args["end"] = e.Until.Local().Format("15:04")
 		args["duration"] = c.Count("journal.minutes", int(e.Until.Sub(e.At)/time.Minute), nil)
 		if e.Until.Sub(e.At) < time.Minute {
 			args["duration"] = c.T("journal.short")
 		}
-		return c.Format("journal.session", args)
+		return c.Format("journal.session"+suffix, args)
 	case model.JournalMention:
 		if e.Message != nil {
-			return c.Format("journal.mentioned", map[string]string{"name": e.Message.SenderName})
+			name := e.Message.SenderName
+			if name == "" && e.ChatKind == model.KindUser {
+				name = e.Name
+			}
+			if name == "" {
+				return c.T("journal.mention_other")
+			}
+			return c.Format("journal.mentioned", map[string]string{"name": name})
 		}
 	case model.JournalEdit:
 		if e.Message != nil {
-			return c.Format("journal.edited", map[string]string{"name": e.Message.SenderName})
+			name := e.Message.SenderName
+			if name == "" && e.ChatKind == model.KindUser {
+				name = e.Name
+			}
+			if name == "" {
+				return c.T("journal.edit_other")
+			}
+			return c.Format("journal.edited", map[string]string{"name": name})
 		}
 	case model.JournalChatNew:
 		return c.T("journal.new")

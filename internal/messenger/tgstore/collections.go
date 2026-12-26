@@ -29,12 +29,23 @@ func (p peerRecord) output() tg.PeerClass {
 // collectionMessage registers downloads without putting story/gift IDs in the
 // message history table, where Telegram's message IDs have different semantics.
 func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.Message) (model.Message, error) {
+	return s.detachedMessage(ctx, peer, raw, true)
+}
+
+// detachedMessage remembers where to fetch a file, without saving its
+// message or consulting deletion marks. A transient admin log keeps
+// even the references and preview bytes in memory only.
+func (s *Store) detachedMessage(ctx context.Context, peer peerRecord, raw *tg.Message, persist bool) (model.Message, error) {
 	c := s.history
 	c.mu.Lock()
+	names, _ := c.peerNames()
 	account, cache := c.account, c.cache
+	if !persist {
+		cache = nil
+	}
 	c.mu.Unlock()
 	raw.PeerID = peer.output()
-	m, ref := convertMessage(account, raw, nil)
+	m, ref := convertMessage(account, raw, names)
 	if ref == nil {
 		return m, nil
 	}

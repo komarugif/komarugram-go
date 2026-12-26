@@ -29,6 +29,7 @@ type journalFilters struct {
 func filtersFor(keys ...string) journalFilters {
 	return journalFilters{list: scroll.List{List: layout.List{Axis: layout.Horizontal}}, keys: keys, chips: make([]folderChip, len(keys)), selected: make([]bool, len(keys))}
 }
+
 func (f *journalFilters) update(gtx layout.Context) bool {
 	changed := false
 	for i := range f.chips {
@@ -39,6 +40,7 @@ func (f *journalFilters) update(gtx layout.Context) bool {
 	}
 	return changed
 }
+
 func (f *journalFilters) kinds() []model.JournalKind {
 	var kinds []model.JournalKind
 	for i, on := range f.selected {
@@ -64,6 +66,7 @@ func (f *journalFilters) kinds() []model.JournalKind {
 	}
 	return kinds
 }
+
 func (f *journalFilters) header(gtx layout.Context, l localization.Catalog, row *tabRow, active int) layout.Dimensions {
 	h := gtx.Dp(searchChipsHeight)
 	if row != nil {
@@ -110,6 +113,7 @@ func (a *App) openJournal() {
 	a.journal = j
 	j.load(false)
 }
+
 func (a *App) closeJournal() {
 	if j := a.journal; j != nil {
 		if j.cancel != nil {
@@ -157,6 +161,9 @@ func (j *accountJournal) update(gtx layout.Context, a *App) {
 		for _, e := range j.events {
 			if e.ID == id {
 				pick := chatPick{ID: e.ChatID}
+				if _, ok := chatByID(a.folderDialogs(), e.ChatID); !ok {
+					pick.Chat = &model.Chat{ID: e.ChatID, Kind: e.ChatKind, Title: e.Name}
+				}
 				if e.Message != nil {
 					pick.Message = e.Message.Original().Key.MessageID
 				}
@@ -236,7 +243,9 @@ func (j *accountJournal) layout(gtx layout.Context, avatar avatarLayout, l local
 func (j *accountJournal) row(gtx layout.Context, avatar avatarLayout, l localization.Catalog, e model.JournalEvent) layout.Dimensions {
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatRowHeight))
 	sc := scheme(gtx)
-	body := l.Journal(e)
+	summary := e
+	summary.Name = ""
+	body := l.Journal(summary)
 	if e.Kind == model.JournalMention && e.Message != nil {
 		sender, text := l.Preview(model.Preview{Sender: e.Message.SenderName, Text: e.Message.Text, Media: e.Message.PreviewMediaKey()}, e.Name, false)
 		body = text
@@ -260,7 +269,7 @@ func (j *accountJournal) row(gtx layout.Context, avatar avatarLayout, l localiza
 							return label(gtx, e.Name, token.TypestyleTitleSmallEmphasized, sc.Surface.OnColor, 1)
 						}),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, e.At.Local().Format("15:04"), token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
+							return label(gtx, journalRowTime(e), token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
 						}))
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -278,4 +287,12 @@ func (j *accountJournal) row(gtx layout.Context, avatar avatarLayout, l localiza
 		j.buttons[e.ID] = b
 	}
 	return b.Layout(gtx, size, surfaceStyle{button: e.Name, content: sc.Surface.OnColor}, draw)
+}
+
+func journalRowTime(e model.JournalEvent) string {
+	at := e.At
+	if e.Kind == model.JournalOnline && !e.Until.IsZero() {
+		at = e.Until
+	}
+	return at.Local().Format("15:04")
 }

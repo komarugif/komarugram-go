@@ -2080,6 +2080,9 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			msg = u.Message
 			s.noteEdit(u.Message)
 		case *tg.UpdateEditChannelMessage:
+			if m, ok := u.Message.(*tg.Message); ok {
+				s.adminChanged(peerID(m.PeerID))
+			}
 			msg = u.Message
 			s.storageEdited(u.Message)
 			s.noteEdit(u.Message)
@@ -2091,6 +2094,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 				return e
 			}
 		case *tg.UpdateDeleteChannelMessages:
+			s.adminChanged(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}))
 			ids = u.Messages
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 		case *tg.UpdateMessageReactions:
@@ -2358,7 +2362,9 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 			s.localInbox.mark(chat.ID)
 		}
 		chats = append(chats, chat)
-		s.journal.chat(chat, model.JournalChatNew, false)
+		if fresh {
+			s.journal.chat(chat, model.JournalChatNew, false)
+		}
 	}
 	model.SortChats(chats)
 	s.chats = chats

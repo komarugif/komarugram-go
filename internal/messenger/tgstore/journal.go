@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
+
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/model"
@@ -18,16 +19,17 @@ import (
 // journalQueue can be fed with any of the store locks held. Only its
 // writer looks up peers, asks Telegram and enters the cache.
 type journalQueue struct {
-	mu       sync.Mutex
-	on       atomic.Bool
-	days     int
-	protect  bool
-	pending  []model.JournalEvent
-	missing  map[int64]model.Chat
-	wake     chan struct{}
-	stop     chan struct{}
-	revision atomic.Uint64
-	clock    func() time.Time
+	adminChanges map[int64]uint64
+	mu           sync.Mutex
+	on           atomic.Bool
+	days         int
+	protect      bool
+	pending      []model.JournalEvent
+	missing      map[int64]model.Chat
+	wake         chan struct{}
+	stop         chan struct{}
+	revision     atomic.Uint64
+	clock        func() time.Time
 
 	// Owned by the writer.
 	seen   map[int64]time.Time
@@ -66,6 +68,7 @@ func (s *Store) SetJournal(on bool, days int) {
 }
 
 func (s *Store) JournalRevision(int64) uint64 { return s.journal.revision.Load() }
+
 func (s *Store) Journal(ctx context.Context, q model.JournalQuery) ([]model.JournalEvent, error) {
 	cache := s.Cache()
 	if cache == nil {
@@ -111,6 +114,7 @@ func (j *journalQueue) chat(c model.Chat, kind model.JournalKind, own bool) {
 	}
 	j.enqueue(model.JournalEvent{ChatID: c.ID, Name: c.Title, ChatKind: c.Kind, Kind: kind, Own: own, At: j.now()})
 }
+
 func (j *journalQueue) removed(chats []model.Chat, id int64) {
 	for _, c := range chats {
 		if c.ID == id {
@@ -119,6 +123,7 @@ func (j *journalQueue) removed(chats []model.Chat, id int64) {
 		}
 	}
 }
+
 func (j *journalQueue) mention(c model.Chat, m model.Message) {
 	if !m.Outgoing {
 		j.enqueue(model.JournalEvent{Kind: model.JournalMention, ChatID: m.Key.ChatID, Name: c.Title, ChatKind: c.Kind, Message: &m, At: m.Date})

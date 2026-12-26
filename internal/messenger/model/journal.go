@@ -76,6 +76,7 @@ type JournalCursor struct {
 }
 
 func (e JournalEvent) Cursor() JournalCursor { return JournalCursor{e.At, e.ID} }
+
 func (c JournalCursor) Includes(e JournalEvent) bool {
 	return c.At.IsZero() || e.At.Before(c.At) || e.At.Equal(c.At) && e.ID < c.ID
 }

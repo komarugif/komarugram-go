@@ -1171,6 +1171,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openFolder = a.openInviteFolder
 	if p == a.history || a.history == nil {
+		p.journalVisible = func() bool { return !a.outOfSight && !a.mediaLocked && a.section.showsChats() }
 		p.journalPrefs = a.visibility
 		p.showJournal = func(id model.MessageID) {
 			chat := p.chat

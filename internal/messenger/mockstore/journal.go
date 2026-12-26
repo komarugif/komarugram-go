@@ -10,9 +10,12 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-func (s *Store) SetJournal(bool, int)              {}
-func (s *Store) JournalRevision(int64) uint64      { return 1 }
-func (s *Store) AdminRevision(int64) uint64        { return 1 }
+func (s *Store) SetJournal(bool, int) {}
+
+func (s *Store) JournalRevision(int64) uint64 { return 1 }
+
+func (s *Store) AdminRevision(int64) uint64 { return 1 }
+
 func (s *Store) AdminLogAvailable(chat int64) bool { return chat == 3 }
 
 func (s *Store) journalMessage(chat int64, id model.MessageID, text string, ago time.Duration) *model.Message {
@@ -78,6 +81,11 @@ func (s *Store) AdminLog(ctx context.Context, q model.AdminQuery) ([]model.Admin
 	add(4, model.AdminPromote, "promote", nil, nil)
 	a, b := msg(4, ""), msg(5, "")
 	a.Kind, b.Kind, a.Media, b.Media = model.MessagePhoto, model.MessagePhoto, demoPhoto(1), demoPhoto(2)
+	for _, m := range []*model.Message{a, b} {
+		photo := *m.Media
+		photo.Width, photo.Height = 500, 245
+		m.Media = &photo
+	}
 	a.Attachments = []model.Message{*a, *b}
 	add(3, model.AdminDelete, "delete", a, nil)
 	add(2, model.AdminJoin, "join", nil, nil)

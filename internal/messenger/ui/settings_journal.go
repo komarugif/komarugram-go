@@ -3,13 +3,15 @@
 package ui
 
 import (
+	"slices"
+
 	"gio-mw/token"
 	"gio-mw/widget/slider"
 	"gio-mw/widget/toggle"
 	"gioui.org/layout"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
-	"slices"
 )
 
 type journalSettings struct {

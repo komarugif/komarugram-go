@@ -735,7 +735,7 @@ func (s *Store) accountLocked(id string) Account {
 	if s.parsed == nil {
 		s.parsed = map[string]Account{}
 	}
-	if a.Visibility != nil && a.Visibility.Journal.Days == 0 {
+	if a.Visibility != nil && (a.Visibility.Journal.Days < 1 || a.Visibility.Journal.Days > 365) {
 		a.Visibility.Journal.Days = 30
 	}
 	s.parsed[id] = a

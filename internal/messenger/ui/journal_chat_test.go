@@ -89,3 +89,50 @@ func TestJournalRecovery(t *testing.T) {
 		t.Fatal("journal failed to recover")
 	}
 }
+
+func TestJournalFlight(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 800))
+	h.animated = true
+	page := h.chatEvents(2)
+	if len(page.flights) != 0 {
+		t.Fatal("the initial page flew in")
+	}
+	history := h.a.history.journal.source
+	history.mu.Lock()
+	event := model.JournalEvent{ID: 99, Kind: model.JournalChatCleared, ChatID: 2, At: history.events[0].At.Add(time.Minute)}
+	history.merge(append([]model.JournalEvent{event}, history.events...), false)
+	history.h.Revision++
+	history.mu.Unlock()
+	waitFor(t, "new journal event", h.frame, func() bool { return len(page.messages) > 0 && page.messages[len(page.messages)-1].Journal.ID == 99 })
+	if len(page.flights) != 1 {
+		t.Fatalf("%d flights for a single new event", len(page.flights))
+	}
+}
+
+func TestJournalViewport(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	p := h.chatEvents(2)
+	history := h.a.history.journal.source
+	add := func(newest, n int64, older bool) {
+		var events []model.JournalEvent
+		for i := newest; i > newest-n; i-- {
+			events = append(events, model.JournalEvent{ID: i, At: time.Unix(i, 0), ChatID: 2, Kind: model.JournalChatNew})
+		}
+		history.mu.Lock()
+		history.merge(events, older)
+		history.h.Revision++
+		history.mu.Unlock()
+	}
+	add(200, 80, false)
+	waitFor(t, "first page", h.frame, func() bool { return len(p.messages) == 80 })
+	p.list.Position.BeforeEnd, p.list.Position.First, p.list.Position.Offset = true, 20, 7
+	h.frame()
+	pos := p.list.Position
+	key := p.messages[pos.First].Key
+	add(120, 20, true)
+	waitFor(t, "older page", h.frame, func() bool { return len(p.messages) == 100 })
+	after := p.list.Position
+	if p.messages[after.First].Key != key || after.Offset != pos.Offset {
+		t.Fatal("older events moved the visible row", pos, after)
+	}
+}

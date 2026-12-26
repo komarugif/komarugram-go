@@ -49,10 +49,10 @@ const (
 	ServiceTTL ServiceKind = "ttl"
 	// ServiceChatTheme: the chat's theme is the emoji Title, or none.
 	ServiceChatTheme ServiceKind = "chat_theme"
+	ServiceJournal   ServiceKind = "journal"
 	// ServiceTopicCreate and ServiceTopicEdit: a forum topic named Title
 	// was created, or renamed to Title, or closed or reopened (Reason is
 	// "closed" or "reopened").
-	ServiceJournal     ServiceKind = "journal"
 	ServiceTopicCreate ServiceKind = "topic_create"
 	ServiceTopicEdit   ServiceKind = "topic_edit"
 	// ServiceBoost: the sender boosted the group Count times.
