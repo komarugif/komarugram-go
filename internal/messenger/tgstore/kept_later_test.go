@@ -5,11 +5,13 @@ package tgstore
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
 
@@ -173,6 +175,66 @@ func TestPeersChangedAreKeptApart(t *testing.T) {
 	var whole map[int64]peerRecord
 	if _, err := s.Cache().Get(ctx, historycache.PeersKey, &whole); err != nil || whole[3].Name != "Bob" {
 		t.Errorf("a build of before reads %q (%v)", whole[3].Name, err)
+	}
+}
+
+// What is changed of a peer outside the updates is kept too: a group left, or
+// the discussion of a channel, was as before after a restart.
+func TestPeersChangedOfThemselvesAreKept(t *testing.T) {
+	s := testStore(t)
+	ctx := context.Background()
+	ch := &tg.Channel{ID: 8, Title: "News", Broadcast: true, HasLink: true, Photo: &tg.ChatPhotoEmpty{}}
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	id := peerID(&tg.PeerChannel{ChannelID: 8})
+	full := &tg.ChannelFull{ID: 8, ChatPhoto: &tg.PhotoEmpty{}}
+	full.SetParticipantsCount(101)
+	full.SetLinkedChatID(9)
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		if _, ok := in.(*tg.ChannelsGetFullChannelRequest); !ok {
+			return nil, fmt.Errorf("unexpected RPC %T", in)
+		}
+		return &tg.MessagesChatFull{FullChat: full, Chats: []tg.ChatClass{ch}}, nil
+	})
+	if err := s.keepNow(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	was, _, err := keptPeers(ctx, s.Cache())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct {
+		name string
+		make func() error
+	}{
+		{"its discussion found", func() error { return s.RefreshSendPermissions(ctx, id) }},
+		{"its members counted", func() error {
+			full.SetParticipantsCount(102)
+			s.rememberProfileCount(id, full)
+			return nil
+		}},
+		{"left", func() error { s.setMembership(ctx, id, true, false); return nil }},
+		{"back in the news alone", func() error { s.setMembership(ctx, id, true, true); return nil }},
+	} {
+		if err := change.make(); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.keepNow(ctx, false); err != nil {
+			t.Fatal(err)
+		}
+		kept, _, err := keptPeers(ctx, s.Cache())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reflect.DeepEqual(kept[id], was[id]) {
+			t.Errorf("%s: nothing of it is kept", change.name)
+		}
+		s.history.mu.Lock()
+		p := s.history.peers[id]
+		s.history.mu.Unlock()
+		if kept[id].Rights != p.Rights || kept[id].Metadata.Members != p.Metadata.Members {
+			t.Errorf("%s: kept as %+v with %d members, want %+v with %d", change.name, kept[id].Rights, kept[id].Metadata.Members, p.Rights, p.Metadata.Members)
+		}
+		was = kept
 	}
 }
 

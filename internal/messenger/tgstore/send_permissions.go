@@ -201,7 +201,7 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		}
 		p.Rights.HasDiscussion = c.LinkedChatID != 0
 		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
-		s.history.peers[chat] = p
+		s.history.setPeer(chat, p)
 		s.history.mu.Unlock()
 	}
 	s.refreshDialogMetadata(chat)

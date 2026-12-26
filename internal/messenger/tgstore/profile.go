@@ -369,5 +369,5 @@ func (s *Store) rememberProfileCount(id int64, full *tg.ChannelFull) {
 	defer s.history.mu.Unlock()
 	p := s.history.peers[id]
 	p.Metadata.rememberCount(full.GetParticipantsCount())
-	s.history.peers[id] = p
+	s.history.setPeer(id, p)
 }

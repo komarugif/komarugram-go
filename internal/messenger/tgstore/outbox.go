@@ -129,7 +129,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		s.history.mu.Lock()
 		if _, ok := s.history.peers[e.Peer.key()]; !ok {
-			s.history.peers[e.Peer.key()] = e.Peer
+			s.history.setPeer(e.Peer.key(), e.Peer)
 		}
 		if isThread(e.Chat) {
 			if s.history.threads == nil {
