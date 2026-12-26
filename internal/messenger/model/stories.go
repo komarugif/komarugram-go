@@ -44,6 +44,12 @@ type StoryRef struct {
 	Expired bool `json:",omitempty"`
 }
 
+// StoryOf is what a message that carries story, one as the viewer shows it,
+// tells of it; from is the name of who posted it.
+func StoryOf(story Message, from string) *StoryRef {
+	return &StoryRef{Peer: story.Key.ChatID, ID: StoryID(story.Key.MessageID), From: from, Video: story.Kind == MessageVideo}
+}
+
 // StoryShown reports whether the story m carries is there to show: told, with
 // its media, and not gone.
 func (m Message) StoryShown() bool {

@@ -22,11 +22,6 @@ type outgoingForward struct {
 	Options model.ForwardOptions
 }
 
-func (f *outgoingForward) flags(id model.MessageID) (dropAuthor, dropCaptions bool) {
-	forced := f.Options.DropAlbumCaptions[id]
-	return f.Options.DropAuthor || forced, (f.Options.DropAuthor && f.Options.DropCaptions) || forced
-}
-
 func (s *Store) queueForward(ctx context.Context, from int64, ids []model.MessageID, to int64, wait bool, options model.ForwardOptions) error {
 	options.DropCaptions = options.DropCaptions && options.DropAuthor
 	options.DropAlbumCaptions = maps.Clone(options.DropAlbumCaptions)
@@ -70,7 +65,7 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	if !knownSource || !knownTarget || cache == nil {
 		return errors.New("unknown forwarding peer")
 	}
-	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
+	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id, Paced: options.Paced}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
 	if threadCopy != nil {
 		e.ThreadPost, e.Topic, e.ThreadTop = threadCopy.post, threadCopy.topic, threadCopy.top
 	}
@@ -90,29 +85,15 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 		if m.NoForwards {
 			return errors.New("message forwarding is protected")
 		}
-		dropAuthor, dropCaptions := e.Forward.flags(messageID)
-		text, entities := m.Text, m.Entities
-		if dropCaptions && m.Media != nil {
-			text, entities = "", nil
-		}
-		pending, err := s.outgoingMessages(ctx, to, model.OutgoingMessage{Text: text, Entities: entities}, e.Created)
+		f := m.Forwarded(model.ForwardSource{Chat: from, Name: source.Name, Saved: source.Rights.Self || s.savedChat(from)}, options)
+		pending, err := s.outgoingMessages(ctx, to, model.OutgoingMessage{Text: f.Text, Entities: f.Entities}, e.Created)
 		if err != nil {
 			return err
 		}
 		p := pending[0]
-		p.msg.Kind, p.msg.Media, p.msg.Todo, p.msg.Poll = m.Kind, m.Media, m.Todo, m.Poll
-		p.msg.ForwardFromID, p.msg.ForwardName, p.msg.ForwardPostID = m.ForwardFromID, m.ForwardName, m.ForwardPostID
-		if p.msg.ForwardFromID == 0 && p.msg.ForwardName == "" {
-			p.msg.ForwardFromID = m.SenderID
-			p.msg.ForwardName = m.SenderName
-		}
-		if p.msg.ForwardFromID == 0 && p.msg.ForwardName == "" {
-			p.msg.ForwardFromID = from
-			p.msg.ForwardName = source.Name
-		}
-		if dropAuthor {
-			p.msg.ForwardFromID, p.msg.ForwardName, p.msg.ForwardPostID = 0, "", 0
-		}
+		p.msg.Kind, p.msg.Media, p.msg.Todo, p.msg.Poll = f.Kind, f.Media, f.Todo, f.Poll
+		p.msg.ForwardFromID, p.msg.ForwardName, p.msg.ForwardPostID = f.ForwardFromID, f.ForwardName, f.ForwardPostID
+		p.msg.ForwardDate = f.ForwardDate
 		if m.GroupedID != 0 {
 			p.msg.GroupedID = id ^ m.GroupedID
 			if p.msg.GroupedID == 0 {
@@ -160,14 +141,14 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 	if !s.CanSend(e.Chat) {
 		return errors.New("cannot forward to this chat")
 	}
-	ids := e.Forward.IDs
+	ids, asked := e.Forward.IDs, false
 	for start := 0; start < len(ids); {
-		dropAuthor, dropCaptions := e.Forward.flags(ids[start])
+		dropAuthor, dropCaptions := e.Forward.Options.Drops(ids[start])
 		// Caption flags apply to the whole RPC. Split at flag changes
 		// without changing message order or retry identities.
 		end := start + 1
 		for end < min(start+100, len(ids)) {
-			author, captions := e.Forward.flags(ids[end])
+			author, captions := e.Forward.Options.Drops(ids[end])
 			if author != dropAuthor || captions != dropCaptions {
 				break
 			}
@@ -191,6 +172,14 @@ func (s *Store) deliverForward(ctx context.Context, e *outgoingEntry) error {
 		if date != 0 {
 			req.SetScheduleDate(date)
 		}
+		if asked && e.Request.Paced {
+			select {
+			case <-time.After(outgoingPace):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		asked = true
 		res, err := api.MessagesForwardMessages(ctx, req)
 		if err != nil {
 			return fmt.Errorf("forward: %w", err)

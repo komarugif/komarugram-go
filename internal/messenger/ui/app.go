@@ -2253,6 +2253,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			configureMedia(p.media)
 			defer mediaFrame(gtx, p.media)()
 		}
+		if preview := p.forwarding.preview.page; preview != nil {
+			configureMedia(preview.media) // its frame is the dialog's
+		}
 	}
 	if a.gifts.shown() {
 		configureMedia(a.gifts.page.media)
@@ -2835,6 +2838,9 @@ func (a *App) SetSuspended(hidden bool) {
 	for _, p := range a.chatPages() {
 		if p.overChat != nil {
 			p.media.Release()
+		}
+		if preview := p.forwarding.preview.page; preview != nil {
+			preview.media.Release()
 		}
 	}
 	if a.boxViewer != nil {

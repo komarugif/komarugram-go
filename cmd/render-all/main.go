@@ -201,6 +201,7 @@ func screens() []render {
 		render{"read-marks", "TestReadMarksFromList", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"unread-marks", "TestUnreadMarks", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"forward-picker", "TestForwardFolderFilter", []string{"FORWARD_PICKER_PNG_DIR={out}"}},
+		render{"forward-several", "TestRenderForwardSeveral", []string{"FORWARD_SEVERAL_PNG_DIR={out}"}},
 		render{"album-selection", "TestRenderAlbumSelection", []string{"ALBUM_SELECTION_PNG_DIR={out}"}},
 		render{"profiler", "TestRenderProfiler", []string{"PROFILER_PNG_DIR={out}"}},
 		render{"pinned", "TestRenderPinned", []string{"PINNED_PNG={out}/pinned.png"}},

@@ -589,6 +589,15 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		}
 		media = &tg.InputMediaDocument{ID: &tg.InputDocument{ID: ref.ID, AccessHash: ref.Hash, FileReference: ref.Reference}}
 	}
+	if msg.Story != nil {
+		s.history.mu.Lock()
+		owner, ok := s.history.peers[msg.Story.Key.ChatID]
+		s.history.mu.Unlock()
+		if !ok {
+			return errors.New("story of an unknown peer")
+		}
+		media = &tg.InputMediaStory{Peer: owner.input(), ID: model.StoryID(msg.Story.Key.MessageID)}
+	}
 	if len(msg.Tasks) > 0 {
 		todo := tg.TodoList{Title: tg.TextWithEntities{Text: msg.Text}}
 		for n, t := range msg.Tasks {

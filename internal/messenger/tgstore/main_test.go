@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 	// Retries, and the channel of the storage's pace, a hundredth as long:
 	// their order and their number are as ever.
 	outgoingBackoff = 10 * time.Millisecond
+	outgoingPace /= 100
 	storagePace, storageDebounce = storagePace/100, storageDebounce/100
 	// The status after a request, and the messages scheduled that Telegram
 	// told nothing of.

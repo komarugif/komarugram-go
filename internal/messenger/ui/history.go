@@ -687,6 +687,7 @@ func (p *chatPage) blurComposer() bool {
 
 func newChatPage(source model.ConversationStore, changed func()) *chatPage {
 	p := &chatPage{composer: newMessageComposer(source, changed), source: source, media: chatmedia.New(source, changed), invalidate: changed, audio: newAudioPlayer(), linkSite: checkbox.NewCheckboxes([]string{"site"}, nil, nil)}
+	p.forwarding.invalidate = changed
 	p.forwarding.presence, _ = source.(model.PresenceSource)
 	p.forwarding.usernames, _ = source.(model.UsernameSource)
 	p.stories, _ = source.(model.PeerStoryRing)
@@ -771,6 +772,7 @@ func (p *chatPage) Close() {
 		p.edits.source.clear()
 		p.edits.page.Close()
 	}
+	p.forwarding.preview.close()
 	if !p.sharedAudio {
 		p.audio.stop()
 	}

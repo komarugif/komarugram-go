@@ -35,6 +35,10 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 	if msg.Item != nil {
 		base.Kind, base.Media = msg.Item.Media.Kind, msg.Item.Media.Media
 	}
+	if story := msg.Story; story != nil {
+		base.Kind, base.Media, base.Text, base.Entities = story.Kind, story.Media, story.Text, story.Entities
+		base.StoryOf = model.StoryOf(*story, story.SenderName)
+	}
 	if choice := msg.InlineChoice(); choice != nil {
 		// A bot's result shows what it sends, signed by the bot unless it
 		// goes without.

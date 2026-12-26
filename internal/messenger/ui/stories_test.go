@@ -203,6 +203,8 @@ func TestViewerStories(t *testing.T) {
 	h.frame()
 	v.share.picker.rows[9].click.Click()
 	h.frame()
+	v.share.picker.next.click.Click()
+	h.frame()
 	if !v.share.picker.confirming || slices.Contains(src.recorded(), "share 8 1 to 9") {
 		t.Fatal("a story was shared before confirmation")
 	}
