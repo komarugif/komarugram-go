@@ -52,6 +52,9 @@ const (
 	chatRowArchive
 	chatRowUnarchive
 	chatRowBlock
+	chatRowClear
+	chatRowDelete
+	chatRowLeave
 	chatRowActions
 )
 
@@ -75,7 +78,10 @@ type chatRowMenu struct {
 	archiveSave  chan error
 	archiveMove  chatRowAction
 	section      section
-	// blocker tells what may be done about a chat's user, and block does it.
+	// remover tells what of a chat can be taken away, and remove asks before
+	// it is; blocker and block are the same of blocking its user.
+	remover model.ChatRemover
+	remove  func(chat model.Chat, clear bool)
 	blocker model.Blocker
 	block   func(chat model.Chat)
 	// frozen is the account's, which changes nothing then.
@@ -95,6 +101,7 @@ type chatRowMenu struct {
 	menu  contextMenu
 	open  bool
 	id    int64
+	kind  model.ChatKind
 	at    image.Point
 	press f32.Point
 	rect  image.Rectangle
@@ -187,25 +194,45 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if c.Community != 0 && c.Kind != model.KindCommunity && m.openCommunity != nil {
 		out = append(out, chatRowCommunity)
 	}
-	return arrangeMenu(m.menus, menuChatRow, append(out, m.blocking(c)...), chatRowActionID)
+	return arrangeMenu(m.menus, menuChatRow, append(out, m.removals(c)...), chatRowActionID)
 }
 
-// blocking is the item that blocks c's user, or unblocks, as Telegram
-// Desktop's list offers it: only for users who are no contacts.
-func (m *chatRowMenu) blocking(c model.Chat) []chatRowAction {
-	if c.Kind == model.KindCommunity || m.frozen.Frozen() || m.blocker == nil || m.block == nil {
+// removals are the items that block c's user, clear its history, delete it and
+// leave it, in Telegram Desktop's order: the list offers to block only users
+// who are no contacts.
+func (m *chatRowMenu) removals(c model.Chat) []chatRowAction {
+	if c.Kind == model.KindCommunity || m.frozen.Frozen() {
 		return nil
 	}
-	if r := m.blocker.BlockRights(c.ID); r.Can && !r.Contact {
-		return []chatRowAction{chatRowBlock}
+	var out []chatRowAction
+	if m.blocker != nil && m.block != nil {
+		if r := m.blocker.BlockRights(c.ID); r.Can && !r.Contact {
+			out = append(out, chatRowBlock)
+		}
 	}
-	return nil
+	if m.remover == nil || m.remove == nil {
+		return out
+	}
+	can := m.remover.Removals(c.ID)
+	if can.Clear {
+		out = append(out, chatRowClear)
+	}
+	if can.Delete {
+		out = append(out, chatRowDelete)
+	}
+	if can.Leave {
+		out = append(out, chatRowLeave)
+	}
+	return out
 }
 
 // label names a in the menu of c.
 func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
-	if a == chatRowBlock {
+	switch a {
+	case chatRowBlock:
 		return blockLabel(m.blocker.BlockRights(m.id), l)
+	case chatRowDelete, chatRowLeave:
+		return removalLabel(m.kind, a == chatRowLeave, l)
 	}
 	return chatRowLabel(a, l)
 }
@@ -232,6 +259,8 @@ func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 		return l.T("chat_row.ungroup")
 	case chatRowCommunity:
 		return l.T("chat_row.community")
+	case chatRowClear:
+		return l.T("removal.clear")
 	}
 	return l.T("chat_row.read")
 }
@@ -252,6 +281,12 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 		return iconKindCommunity
 	case chatRowBlock:
 		return iconBlock
+	case chatRowClear:
+		return iconClearHistory
+	case chatRowDelete:
+		return iconDelete
+	case chatRowLeave:
+		return iconLogOut
 	}
 	return iconPinChat
 }
@@ -262,7 +297,7 @@ func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, 
 	if !ok || m.folderChoice.modal.Shown() || len(m.actions(c, sec)) == 0 {
 		return
 	}
-	m.open, m.id, m.focus, m.section = true, id, true, sec
+	m.open, m.id, m.kind, m.focus, m.section = true, id, c.Kind, true, sec
 	m.menu = contextMenu{}
 	m.at = image.Pt(int(m.press.X), int(m.press.Y))
 	gtx.Execute(op.InvalidateCmd{})
@@ -369,6 +404,8 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			}
 		case chatRowBlock:
 			m.block(c)
+		case chatRowClear, chatRowDelete, chatRowLeave:
+			m.remove(c, a == chatRowClear)
 		case chatRowUngroup:
 			m.ungroup(c.ID)
 		case chatRowCommunity:
@@ -545,9 +582,13 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		for _, a := range actions {
 			height := gtx.Dp(menuItemHeight)
 			text := m.label(a, l)
+			content, iconColor := sc.Surface.OnColor, sc.SurfaceVariant.OnColor
+			if a == chatRowDelete || a == chatRowLeave {
+				content, iconColor = sc.Error.Color, sc.Error.Color
+			}
 			inRect(gtx, image.Rect(0, y, menuSize.X, y+height), func(gtx layout.Context) layout.Dimensions {
 				row := gtx.Constraints.Max
-				style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: text}
+				style := surfaceStyle{background: content.SetOpacity(0), content: content, button: text}
 				return m.items[a].Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.Y = row.Y
@@ -555,14 +596,14 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								px := gtx.Dp(20)
 								return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions {
-									return chatRowIcon(a)(gtx, sc.SurfaceVariant.OnColor)
+									return chatRowIcon(a)(gtx, iconColor)
 								})
 							}),
 							layout.Rigid(layout.Spacer{Width: 12}.Layout),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 								return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									gtx.Constraints.Min = image.Point{}
-									return label(gtx, text, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+									return label(gtx, text, token.TypestyleBodyMedium, content, 1)
 								})
 							}),
 						)

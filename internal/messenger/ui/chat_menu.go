@@ -42,6 +42,10 @@ const (
 	// chatMenuGift is Telegram Desktop's Send a Gift (Filler::addSendGift),
 	// which its profile's menu has.
 	chatMenuGift
+	// chatMenuClear is Telegram Desktop's Clear history, chatMenuDelete its
+	// Delete chat, or a basic group's Delete and leave.
+	chatMenuClear
+	chatMenuDelete
 	chatMenuActions
 )
 
@@ -92,7 +96,14 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 			out = append(out, chatMenuRemoveChats)
 		}
 	}
-	if p.canLeaveChat() {
+	can := p.removals()
+	if can.Clear {
+		out = append(out, chatMenuClear)
+	}
+	if can.Delete {
+		out = append(out, chatMenuDelete)
+	}
+	if can.Leave {
 		out = append(out, chatMenuLeave)
 	}
 	return arrangeMenu(p.menus, menuChatHeader, out, chatHeaderActionID)
@@ -104,11 +115,10 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("news.remove_channel")
 	case chatMenuRemoveChats:
 		return l.T("news.remove_from_chats")
-	case chatMenuLeave:
-		if p.kind == model.KindChannel {
-			return l.T("membership.leave_channel")
-		}
-		return l.T("membership.leave_group")
+	case chatMenuClear:
+		return l.T("removal.clear")
+	case chatMenuDelete, chatMenuLeave:
+		return removalLabel(p.kind, a == chatMenuLeave, l)
 	case chatMenuSearch:
 		return l.T("chat_menu.search")
 	case chatMenuInfo:
@@ -140,6 +150,10 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
 	case chatMenuRemoveNews, chatMenuRemoveChats:
 		return iconClose
+	case chatMenuClear:
+		return iconClearHistory
+	case chatMenuDelete:
+		return iconDelete
 	case chatMenuLeave:
 		return iconLogOut
 	case chatMenuSearch:
@@ -253,8 +267,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.startMembership(p.chat, membershipRemoveNews)
 		case chatMenuRemoveChats:
 			p.startMembership(p.chat, membershipToNews)
-		case chatMenuLeave:
-			p.askLeave()
+		case chatMenuClear, chatMenuDelete, chatMenuLeave:
+			p.removeChat(p.chatShown(), a == chatMenuClear)
 		case chatMenuSearch:
 			p.openChatSearch(gtx)
 		case chatMenuInfo:
@@ -335,7 +349,7 @@ func (p *chatPage) layoutChatMenu(gtx layout.Context, l localization.Catalog) {
 				row := gtx.Constraints.Max
 				text := p.chatMenuLabel(a, l)
 				content, iconColor := sc.Surface.OnColor, sc.SurfaceVariant.OnColor
-				if a == chatMenuLeave {
+				if a == chatMenuLeave || a == chatMenuDelete {
 					content, iconColor = sc.Error.Color, sc.Error.Color
 				}
 				style := surfaceStyle{background: content.SetOpacity(0), content: content, button: text}

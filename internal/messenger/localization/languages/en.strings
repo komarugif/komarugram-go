@@ -2060,6 +2060,19 @@
 "registration_points.title" = "Help date registrations";
 "registration_points.warning" = "The file holds the IDs of these users and the days they joined, and shows that they are in your contacts. Names, numbers and messages are not in it.";
 
+"removal.clear" = "Clear history";
+"removal.cleared" = "History cleared";
+"removal.delete" = "Delete chat";
+"removal.delete_leave" = "Delete and leave";
+"removal.deleted" = "Chat deleted";
+"removal.for_all" = "Delete for everyone";
+"removal.for_me" = "This will clear history just for you, not for other participants of the chat.";
+"removal.for_user" = "Also delete for {user}";
+"removal.sure_channel_history" = "Are you sure you want to delete all messages in \"{channel}\"?\n\nThis action cannot be undone.";
+"removal.sure_group_history" = "Are you sure you want to delete all messages in \"{group}\"?\n\nThis action cannot be undone.";
+"removal.sure_history" = "Are you sure you want to delete all message history with {contact}?\n\nThis action cannot be undone.";
+"removal.sure_saved" = "Are you sure you want to delete all your saved messages?\n\nThis action cannot be undone.";
+
 "restriction.files" = "You are not allowed to send files";
 "restriction.files.all" = "Sending files is not allowed in this group";
 "restriction.files.until" = "You are not allowed to send files until {date}, {time}";

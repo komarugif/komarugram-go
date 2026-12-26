@@ -180,9 +180,11 @@ type conversation struct {
 	touchedChecked time.Time
 	deleted        map[model.MessageKey]bool
 	generation     uint64
-	wg             sync.WaitGroup
-	saves          chan viewSave
-	closing        bool
+	// cleared are the chats whose histories were cleared: see historyCleared.
+	cleared map[int64]clearedHistory
+	wg      sync.WaitGroup
+	saves   chan viewSave
+	closing bool
 	// watch polls the channels on screen that push no updates.
 	watch channelPolls
 	// threads are the discussions of channel posts, by their chat ids, and
@@ -1894,6 +1896,11 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 			c.mu.Unlock()
 			continue
 		}
+		if cut := c.cleared[m.Key.ChatID]; !live && start < cut.at && int(m.Key.MessageID) <= cut.upTo {
+			// Asked for before the history was cleared.
+			c.mu.Unlock()
+			continue
+		}
 		if live {
 			c.touch(m.Key)
 		}
@@ -2061,6 +2068,11 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.noteEdit(u.Message)
 		case *tg.UpdateDeleteMessages:
 			ids = u.Messages
+		case *tg.UpdateChannelAvailableMessages:
+			// The account cleared a supergroup's history elsewhere.
+			if e := s.historyCleared(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID); e != nil {
+				return e
+			}
 		case *tg.UpdateDeleteChannelMessages:
 			ids = u.Messages
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})

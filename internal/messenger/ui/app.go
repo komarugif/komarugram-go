@@ -266,7 +266,9 @@ type App struct {
 	storageTold string
 	// frozen tells that Telegram froze the account.
 	frozen *frozenView
-	// blocking blocks users, nil for a store that cannot.
+	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
+	// store that cannot.
+	removal  chatRemoval
 	blocking *userBlocking
 
 	// signIn is the sign-in window shown instead of everything else until
@@ -393,10 +395,13 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	editor, _ := store.(model.ProfileEditor)
 	a.profile = newProfilePage(editor)
 	a.profile.premium, _ = store.(model.PremiumSource)
+	a.removal.store, _ = store.(model.ChatRemover)
+	a.removal.invalidate, a.removal.avatar, a.removal.removed = w.Invalidate, a.layoutAvatar, a.chatRemoved
 	if blocker, ok := store.(model.Blocker); ok {
 		a.blocking = newUserBlocking(blocker, w.Invalidate)
 		a.chats.menu.blocker, a.chats.menu.block = blocker, a.askBlock
 	}
+	a.chats.menu.remover, a.chats.menu.remove = a.removal.store, a.removal.open
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
@@ -1117,8 +1122,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.composer.clipboardAttachment = w.ClipboardAttachment
 	p.composer.menus = a.menuPrefs
 	p.stickers.menus = a.menuPrefs
-	p.membershipNotice = a.chats.toast.Show
-	p.blockUser = a.askBlock
+	p.removeChat, p.blockUser = a.removal.open, a.askBlock
 	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
 	p.frozen = a.frozen
 	p.chats = a.folderDialogs
@@ -2482,6 +2486,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.news.layoutSettings(overlayGtx, a)
 		a.news.layoutPreview(overlayGtx, a)
 	}
+	a.removal.layout(overlayGtx, a.catalog())
 	if a.blocking != nil {
 		a.blocking.layout(overlayGtx, a.catalog())
 	}

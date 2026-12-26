@@ -220,12 +220,12 @@ type chatPage struct {
 	menus      menuPreferences
 	membership membershipControl
 	// marks are the buttons to the unread mentions and reactions.
-	marks markButtons
-	// membershipNotice reports outcomes in the chat list after the dialog is removed.
-	membershipNotice      func(string)
+	marks                 markButtons
 	newsMembershipChanged func()
-	// blockUser opens the dialog that blocks a user, or unblocks at once.
-	blockUser func(chat model.Chat)
+	// removeChat opens the dialog that clears chat, or deletes or leaves it;
+	// blockUser, the one that blocks a user, or unblocks at once.
+	removeChat func(chat model.Chat, clear bool)
+	blockUser  func(chat model.Chat)
 	// pinned is the bar of the chat's pinned messages.
 	pinned pinnedBar
 	// reacted lists who reacted to a message; edits, the versions of an
@@ -1391,7 +1391,6 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
-	p.membershipDialog(gtx, l)
 	if p.playerChoice.viewer == nil {
 		p.playerDialog(gtx, l)
 	}

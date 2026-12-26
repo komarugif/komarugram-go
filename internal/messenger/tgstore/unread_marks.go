@@ -109,6 +109,17 @@ func (u *unreadMarks) add(key markKey, id model.MessageID) {
 	}
 }
 
+// forget drops what is known of chat's marked messages.
+func (u *unreadMarks) forget(chat int64) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	for key, l := range u.lists {
+		if key.chat == chat {
+			l.ids = nil
+		}
+	}
+}
+
 // tracksMarks reports whether peer has marks of kind, as Telegram Desktop's
 // trackMentions and trackReactions: channels have none, and private chats and
 // a channel's direct messages have no mentions.

@@ -2161,6 +2161,19 @@
 "registration_points.title" = "Помочь уточнить даты регистрации";
 "registration_points.warning" = "В файле ID этих пользователей и дни их регистрации, и по нему видно, что они есть у вас в контактах. Имён, номеров и переписки в нём нет.";
 
+"removal.clear" = "Очистить историю";
+"removal.cleared" = "История очищена";
+"removal.delete" = "Удалить чат";
+"removal.delete_leave" = "Удалить и выйти";
+"removal.deleted" = "Чат удалён";
+"removal.for_all" = "Удалить для всех";
+"removal.for_me" = "История будет очищена только у вас, но не у других участников чата.";
+"removal.for_user" = "Также удалить для {user}";
+"removal.sure_channel_history" = "Удалить все сообщения в канале «{channel}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_group_history" = "Удалить все сообщения в группе «{group}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_history" = "Удалить всю переписку в чате «{contact}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_saved" = "Удалить все сообщения из «Избранного»?\n\nЭто действие нельзя отменить.";
+
 "restriction.files" = "Вам запрещена отправка файлов";
 "restriction.files.all" = "В этой группе запрещена отправка файлов";
 "restriction.files.until" = "Вам запрещена отправка файлов до {date}, {time}";

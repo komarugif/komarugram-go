@@ -119,6 +119,7 @@ var (
 	iconSnapshot      = wdk.RequireIconWidget(icons.ImagePhotoCamera)
 	iconForward       = wdk.RequireIconWidget(icons.ContentForward)
 	iconDelete        = wdk.RequireIconWidget(icons.ActionDelete)
+	iconClearHistory  = wdk.RequireIconWidget(icons.ContentDeleteSweep)
 	iconBlock         = wdk.RequireIconWidget(icons.ContentBlock)
 	iconUnblock       = wdk.RequireIconWidget(icons.ActionLockOpen)
 	iconHeart         = wdk.RequireIconWidget(icons.ActionFavorite)

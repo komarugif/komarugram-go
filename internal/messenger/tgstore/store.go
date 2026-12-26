@@ -128,6 +128,7 @@ type Store struct {
 	presence         presences
 	blocked          blockedState
 	marks            unreadMarks
+	revokePrivate    atomic.Int32 // Whether a private chat clears for both: see canRevokePrivate.
 	bots             botState
 	// dialogsLoading: loadDialogs runs.
 	dialogsLoading atomic.Bool

@@ -1023,3 +1023,13 @@
 "marks.read_reactions" = "lng_context_mark_read_reactions_all";
 "marks.to_mention" = "lng_jump_to_mention";
 "marks.to_reaction" = "lng_jump_to_reaction";
+"removal.clear" = "lng_profile_clear_history";
+"removal.delete" = "lng_profile_delete_conversation";
+"removal.delete_leave" = "lng_profile_clear_and_exit";
+"removal.for_all" = "lng_delete_for_everyone_check";
+"removal.for_me" = "lng_delete_clear_for_me";
+"removal.for_user" = "lng_delete_for_other_check";
+"removal.sure_channel_history" = "lng_sure_delete_channel_history";
+"removal.sure_group_history" = "lng_sure_delete_group_history";
+"removal.sure_history" = "lng_sure_delete_history";
+"removal.sure_saved" = "lng_sure_delete_saved_messages";

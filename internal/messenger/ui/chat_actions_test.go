@@ -68,6 +68,77 @@ func (c *chatActions) wait(what string, done func() bool) {
 
 func (c *chatActions) chat(id int64) (model.Chat, bool) { return chatByID(c.app.folderDialogs(), id) }
 
+func TestChatRemoval(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", chatRemovalFlow) }
+
+func chatRemovalFlow(t *testing.T) {
+	c := newChatActions(t)
+	d := &c.app.removal
+	ready := func() bool { return d.ready && !d.busy }
+
+	// The menu of a person's chat, the pointer over an item of it.
+	c.menu("Анна Смирнова")
+	hoverLabel(t, c.router, "Удалить чат")
+	c.frame()
+	c.frame()
+	c.capture("chat-menu")
+	c.click("Очистить историю", pointer.ButtonPrimary)
+	c.wait("the plan", ready)
+	c.capture("clear-history")
+	c.click("Отмена", pointer.ButtonPrimary)
+	c.wait("the dialog to close", func() bool { return !d.modal.Shown() })
+	if len(c.app.history.messages) == 0 {
+		t.Fatal("cancelled, the history was cleared")
+	}
+
+	// Cleared, the open chat stays, empty.
+	c.choose("Анна Смирнова", "Очистить историю")
+	c.wait("the plan", ready)
+	c.click("Удалить", pointer.ButtonPrimary)
+	c.wait("the history to go", func() bool { return !d.modal.Shown() && len(c.app.history.messages) == 0 })
+	if chat, ok := c.chat(2); !ok || !chat.Last.IsZero() || chat.Unread != 0 || c.app.selected != 2 {
+		t.Fatalf("after clearing: %+v, in the list %v, %d open", chat, ok, c.app.selected)
+	}
+
+	// Deleted, it closes, and what was begun in its field does not come back.
+	fillField(&c.app.history.composer.draft(2).editor, "Недописанное")
+	c.choose("Анна Смирнова", "Удалить чат")
+	c.wait("the plan", ready)
+	c.click("Удалить", pointer.ButtonPrimary)
+	c.wait("the chat to go", func() bool { _, ok := c.chat(2); return !ok && !d.modal.Shown() })
+	if c.app.selected != 0 {
+		t.Fatal("the chat deleted is still open")
+	}
+	if left := c.app.history.composer.drafts[2]; left != nil {
+		t.Fatal("the draft outlived its chat")
+	}
+
+	// A bot is blocked with its chat when that is ticked.
+	c.choose("Погодный бот", "Удалить чат")
+	c.wait("the plan", ready)
+	c.click("Остановить и заблокировать", pointer.ButtonPrimary)
+	c.capture("delete-bot")
+	c.click("Удалить", pointer.ButtonPrimary)
+	c.wait("the bot to go", func() bool { _, ok := c.chat(6); return !ok })
+	if !c.app.blocking.store.Blocked(6) {
+		t.Fatal("the bot was not blocked")
+	}
+
+	// A group the account created tells who it is left to, until it is to
+	// be deleted for everyone.
+	c.choose("Команда разработки", "Выйти из группы")
+	c.wait("the plan", ready)
+	if !c.has("Выйти") {
+		t.Fatal("the button does not say it leaves")
+	}
+	c.capture("leave-group")
+	c.click("Удалить для всех", pointer.ButtonPrimary)
+	c.frame()
+	if c.has("Выйти") || !c.has("Удалить") {
+		t.Fatal("ticked for everyone, the button does not say it deletes")
+	}
+	c.capture("delete-group")
+}
+
 func TestBlockUser(t *testing.T) { renderingWith(t, "FOLDER_MENU_PNG_DIR", blockUserFlow) }
 
 func blockUserFlow(t *testing.T) {

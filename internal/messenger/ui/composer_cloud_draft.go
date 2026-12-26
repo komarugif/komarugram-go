@@ -76,3 +76,15 @@ func (c *messageComposer) keepDraft(chat int64) {
 		}
 	}
 }
+
+// dropDraft empties chat's field, whose chat is gone: what was begun in it is
+// not kept.
+func (c *messageComposer) dropDraft(chat int64) {
+	if d := c.drafts[chat]; d != nil && !d.sending {
+		delete(c.drafts, chat)
+	}
+	if c.chat == chat {
+		// The next chat's field is taken without keeping this one's.
+		c.chat = 0
+	}
+}

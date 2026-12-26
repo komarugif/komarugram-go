@@ -85,6 +85,7 @@ func (a *App) leaveToChats() {
 	if a.info != nil {
 		a.info.Close()
 	}
+	a.removal.modal.Hide()
 	if a.blocking != nil {
 		a.blocking.modal.Hide()
 	}
