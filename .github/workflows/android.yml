@@ -4,7 +4,7 @@ name: Android
 
 on:
   push:
-    branches: [android-port]
+    branches: [main]
     paths-ignore: ['docs/**', '*.md']
   # The button "Run workflow", shown once this file is on the main branch.
   workflow_dispatch:

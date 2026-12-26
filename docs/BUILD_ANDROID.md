@@ -10,7 +10,8 @@ makes, laid out in one column where the window is narrow
 
 `.github/workflows/android.yml` builds two APKs with
 [gogio](https://gioui.org/doc/install/android) at each push to
-`android-port` that changes more than documents. GitHub's machine has the
+`main` that changes more than documents, and of any branch by the button "Run
+workflow" of the Actions tab. GitHub's machine has the
 Android SDK, the NDK and Java; nothing is installed here.
 
 | Artifact | For |
