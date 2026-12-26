@@ -40,6 +40,9 @@ func (a *App) RecoverFrame() bool {
 		if p != nil && p.recoverLeaving() {
 			return true
 		}
+		if p != nil && p.recoverEdits() {
+			return true
+		}
 	}
 	a.panics++
 	switch a.panics {
@@ -90,6 +93,9 @@ func (a *App) leaveToChats() {
 		a.blocking.modal.Hide()
 	}
 	a.closeComments()
+	if a.history != nil {
+		a.history.closeEdits()
+	}
 	for _, p := range []*chatPage{a.history, a.comments} {
 		if p != nil {
 			p.abandon()

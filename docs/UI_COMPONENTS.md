@@ -1190,6 +1190,23 @@ size-stability fixes remain in place.
   topic's row draws its last one; a click opens the topic at the message
   (`OpenTopicAt`), tinted. Going back finds the search as it was.
   `FORUM_PNG` saves the list.
+- **The history of a message's edits** (`edits.go`, `editsView`): a page of
+  versions over the page of the chat, in its header's and history's place,
+  as the comments are over their channel. It is a `chatPage` like any other,
+  without a composer, over a store of its own (`editsSourceOf`): its history
+  is `model.Versions`, the versions the cache kept as messages of a chat, so
+  that whatever a message can be is drawn by what draws it in the chat. Its
+  other methods are the account's store's, only those that draw a message
+  and open what it links to (`editsParts`, `editsOnline`): what a page may do
+  to a message it finds by asking its store for an interface, and finds none
+  here. A version has an id of its own, below zero, and `VersionOf` the
+  message's: it is `Local()`, and `Original()` is what to ask Telegram about.
+  Every `chatPage` has the view (`openEdits`, `closeEdits`), and
+  `layoutChatPageHead` draws it, so it opens over a chat, comments, a topic
+  and the discussion beside the feed alike; `top()` is the page seen, and
+  `App.chatPages()` are all of them, for what goes over the pages of a
+  window. A page that shows messages of its own making is made the same way.
+  `EDITS_PNG_DIR` saves it.
 - **Communities** (`community.go`, `model.CommunitySource`): a community
   shown as one chat (`Chat.Collapsed`) has one row in the list of all
   chats in place of its chats (`communityRows`), where the newest of them
@@ -1222,7 +1239,9 @@ size-stability fixes remain in place.
   Telegram makes of it goes on with the same flight. Any other message that
   comes at the end (of other users, from another device) rises 24 dp to its
   place as it fades in, when it is less than two minutes old: older ones come
-  with pages. With the animations off, by the setting or the window, or
+  with pages. A new version of a message flies so to the history of its
+  edits while it is open, from the bottom of the page, which has no
+  composer (`flyVersions`). With the animations off, by the setting or the window, or
   when the history is not at its end, the message is in its place at once.
 - **Composer picker** (`composer_picker.go`): installed sticker/emoji packs and
   a Trending section for server-featured packs. The saved GIFs play a row
@@ -1550,7 +1569,7 @@ new piece sits next to its neighbours.
   and emoji pack states; `TestRenderMessageMenu`, the message menu over a
   reply, with a floating and a classic composer. They are skipped unless their
   variable (`COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
-  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
+  `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`
   with `COMPOSER_PNG` shows the picker's recommendations; `COMPOSER_VIEW=voice`,

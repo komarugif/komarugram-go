@@ -1167,7 +1167,10 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.window.Invalidate()
 	}
 	p.openFolder = a.openInviteFolder
+	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
+		// What plays among the versions of a message is of that message.
+		m = m.Original()
 		a.openFromHere(chatPick{ID: m.Key.ChatID, Message: m.Key.MessageID})
 		a.window.Invalidate()
 	}
@@ -1250,6 +1253,51 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			v.Filters.Patterns = append(slices.Clone(v.Filters.Patterns), pattern)
 			v.Filters.Enabled = true
 		})
+	}
+	return p
+}
+
+// newEditsPage is the page of the edits of p's messages, which its links, its
+// avatars and its media open as p's do.
+func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
+	e := a.newChatPage(source, store, w)
+	if p.openSender != nil {
+		e.openSender = func(m model.Message) { p.openSender(m.Original()) }
+	}
+	e.openMusic, e.openArticle, e.openSourceWindow = p.openMusic, p.openArticle, p.openSourceWindow
+	// The next version is no next song.
+	e.audioList = func() []model.Message { return nil }
+	return e
+}
+
+// chatPages are the pages of chats the window has: the chat's, its comments'
+// or topic's, and the histories of edits open over them.
+func (a *App) chatPages() []*chatPage {
+	var out []*chatPage
+	for _, p := range []*chatPage{a.history, a.comments} {
+		if p == nil {
+			continue
+		}
+		out = append(out, p)
+		if top := p.top(); top != p {
+			out = append(out, top)
+		}
+	}
+	return out
+}
+
+// editsOver is the page the history of edits is open over where it is seen,
+// nil for none.
+func (a *App) editsOver() *chatPage {
+	p := a.history
+	switch {
+	case a.thread != nil && (a.thread.news || a.section.showsChats()):
+		p = a.comments
+	case !a.section.showsChats():
+		return nil
+	}
+	if p == nil || !p.edits.open() {
+		return nil
 	}
 	return p
 }
@@ -1978,6 +2026,10 @@ func (a *App) cancelRecordings() {
 }
 
 func (a *App) open(pick chatPick) {
+	if a.history != nil {
+		// Over the same chat too: its message is what is asked for.
+		a.history.closeEdits()
+	}
 	if a.selected != pick.ID {
 		a.cancelRecordings()
 	}
@@ -2170,6 +2222,12 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	for _, p := range a.chatPages() {
+		if p.editsOf != nil {
+			configureMedia(p.media)
+			defer mediaFrame(gtx, p.media)()
+		}
+	}
 	if a.gifts.shown() {
 		configureMedia(a.gifts.page.media)
 		defer mediaFrame(gtx, a.gifts.page.media)()
@@ -2282,7 +2340,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	// What takes all of the window lies on a shade over the rest: the videos
 	// the page plays stand still there.
-	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.holdsPreview() || a.comments.holdsPreview()
+	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
 	pagevideo.Cover(overlayGtx, shaded || a.info != nil && a.info.visible)
 	// The window's toast, when toasts blur, blurs all that is drawn under
 	// it: recorded while it is drawn, as a chat's rows are for its overlays.
@@ -2504,9 +2562,8 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.layoutPlayerChoice(overlayGtx, asked)
 	}
 	// An emoji, a sticker or a GIF held, over everything, taking nothing.
-	a.history.layoutHoldPreview(overlayGtx)
-	if a.comments != nil {
-		a.comments.layoutHoldPreview(overlayGtx)
+	for _, p := range a.chatPages() {
+		p.layoutHoldPreview(overlayGtx)
 	}
 	if a.chats.panel != nil {
 		a.chats.panel.recent.layoutConfirm(overlayGtx, a.catalog())
@@ -2585,10 +2642,10 @@ func (a *App) pageToast() *toast {
 		return nil
 	}
 	if a.thread != nil && a.comments != nil {
-		return &a.comments.toast
+		return &a.comments.top().toast
 	}
 	if c, chat := a.selectedChat(); chat && !a.listPage(c) && a.history != nil {
-		return &a.history.toast
+		return &a.history.top().toast
 	}
 	return nil
 }
@@ -2740,6 +2797,11 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.comments != nil {
 		a.comments.media.Release()
+	}
+	for _, p := range a.chatPages() {
+		if p.editsOf != nil {
+			p.media.Release()
+		}
 	}
 	if a.boxViewer != nil {
 		a.boxViewer.Release()

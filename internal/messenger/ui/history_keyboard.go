@@ -93,7 +93,9 @@ func (p *chatPage) inlineKeys(gtx layout.Context, r *messageRow, m model.Message
 
 func (p *chatPage) inlineKey(gtx layout.Context, r *messageRow, m model.Message, y, x int, b model.MessageButton, size image.Point, shape bubbleShape, l localization.Catalog) layout.Dimensions {
 	s := &r.buttons[y][x]
-	if s.Clicked(gtx) {
+	// A version of an edited message has its buttons to look at: a bot
+	// answers those of the message.
+	if s.Clicked(gtx) && (m.VersionOf == 0 || b.Kind == "url" || b.Kind == "copy") {
 		switch b.Kind {
 		case "url":
 			p.askLink(b.URL)

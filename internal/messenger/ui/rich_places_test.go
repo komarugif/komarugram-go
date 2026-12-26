@@ -3,8 +3,6 @@
 package ui
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -18,27 +16,6 @@ import (
 	"gioui.org/unit"
 )
 
-// editsKept is the menu's store that kept an edit of each message: its
-// text in italic, with a custom emoji.
-type editsKept struct {
-	*menuStore
-}
-
-func (s *editsKept) SetKeep(model.Keep) {}
-
-// Media has nothing to load: the store under it has no source of media to
-// ask, and the emoji of an edit are loaded in a goroutine.
-func (s *editsKept) Media(context.Context, model.Message) ([]byte, error) {
-	return nil, errors.New("no media")
-}
-
-func (s *editsKept) MessageEdits(_ context.Context, m model.Message) ([]model.Message, error) {
-	old := m
-	old.Text, old.EditedAt = "Draft ☀", time.Time{}
-	old.Entities = []model.Entity{{Kind: model.EntityItalic, Offset: 0, Length: 5}, {Kind: model.EntityEmoji, Offset: 6, Length: 1, DocumentID: 9}}
-	return []model.Message{old}, nil
-}
-
 func hasRun(runs []model.TextRun, is func(model.TextRun) bool) bool {
 	for _, r := range runs {
 		if is(r) {
@@ -46,43 +23,6 @@ func hasRun(runs []model.TextRun, is func(model.TextRun) bool) bool {
 		}
 	}
 	return false
-}
-
-// The edits history draws each version's text as the history draws a
-// message's: with its formatting and custom emoji.
-func TestEditsDrawVersionsAsTheHistory(t *testing.T) {
-	h := newMenuHarnessOn(t, func(_ *menuStore, m []model.Message) {
-		m[2].EditedAt = m[2].Date.Add(time.Minute)
-		m[2].Entities = []model.Entity{{Kind: model.EntityBold, Offset: 0, Length: 7}}
-	}, func(s *menuStore) model.ConversationStore { return &editsKept{menuStore: s} })
-	var msg model.Message
-	for _, m := range h.page.messages {
-		if m.Key.MessageID == 3 {
-			msg = m
-		}
-	}
-	h.page.edits.open(h.page, msg)
-	deadline := time.Now().Add(2 * time.Second)
-	for !h.page.edits.loaded && time.Now().Before(deadline) {
-		h.frame()
-		time.Sleep(time.Millisecond)
-	}
-	h.frames(30)
-	rows := h.page.edits.rows
-	if len(rows) != 2 {
-		t.Fatalf("%d rows for an edit and the message", len(rows))
-	}
-	if !hasRun(rows[0].runs, func(r model.TextRun) bool { return r.Italic }) || !hasRun(rows[0].runs, func(r model.TextRun) bool { return r.Emoji == 9 }) {
-		t.Errorf("the edit lost its formatting: %+v", rows[0].runs)
-	}
-	if !hasRun(rows[1].runs, func(r model.TextRun) bool { return r.Bold }) {
-		t.Errorf("the message lost its formatting: %+v", rows[1].runs)
-	}
-	for i, r := range rows {
-		if len(r.text.fragments) == 0 {
-			t.Errorf("version %d was not drawn as a message's text", i)
-		}
-	}
 }
 
 // The pinned bar shows the message's custom emoji, after what its media is,

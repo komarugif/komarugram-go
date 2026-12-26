@@ -98,6 +98,11 @@ func (m *Music) detach(a *App) {
 	}
 	m.mu.Unlock()
 	pages := []*chatPage{a.history, a.comments}
+	for _, p := range pages[:2] {
+		if p != nil && p.edits.page != nil {
+			pages = append(pages, p.edits.page)
+		}
+	}
 	if a.info != nil {
 		pages = append(pages, a.info.renderer)
 	}

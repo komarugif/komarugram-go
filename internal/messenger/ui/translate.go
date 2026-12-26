@@ -52,6 +52,9 @@ func (d *translateDialog) open(p *chatPage, m model.Message, selected string, to
 	id := m.Key.MessageID
 	if selected != "" {
 		d.text, id = selected, 0
+	} else if m.VersionOf != 0 {
+		// By its id Telegram translates the message as it is now.
+		id = 0
 	}
 	d.modal.Open()
 	chat, text := m.Key.ChatID, d.text

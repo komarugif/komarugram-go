@@ -101,9 +101,11 @@ func systemBackPressed(gtx layout.Context) bool {
 // from another section to the chats. It is called at the end of the frame,
 // after all that closes on Escape itself, as a key goes to who asks for it
 // first. On the list of all chats it asks for none, and Android's Back leaves
-// the client. With two columns there is nowhere to go, but by systemBack.
+// the client. With two columns there is nowhere to go, but by systemBack and
+// from the history of a message's edits, which closes as a dialog does.
 func (a *App) updateBackKey(gtx layout.Context) {
-	if !a.oneColumn && !systemBack || a.viewer != nil && a.viewer.open || a.boxViewer != nil {
+	edits := a.editsOver()
+	if !a.oneColumn && !systemBack && edits == nil || a.viewer != nil && a.viewer.open || a.boxViewer != nil {
 		return
 	}
 	chat := a.chatOpen()
@@ -116,6 +118,9 @@ func (a *App) updateBackKey(gtx layout.Context) {
 		if a.thread != nil {
 			page = a.comments
 		}
+	}
+	if edits != nil {
+		page = edits.top()
 	}
 	back := page != nil && page.escaped
 	for {
@@ -133,6 +138,8 @@ func (a *App) updateBackKey(gtx layout.Context) {
 	switch {
 	case page != nil && page.selectionCount() > 0:
 		page.clearSelection()
+	case edits != nil:
+		edits.closeEdits()
 	case !chat:
 		a.leaveSection(gtx)
 	case a.thread != nil:

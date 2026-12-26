@@ -796,9 +796,10 @@
 "editor.title_video" = "Edited video";
 "editor.to_saved" = "Save to Saved Messages";
 
-"edits.current" = "now";
+"edits.count#one" = "{count} version";
+"edits.count#other" = "{count} versions";
 "edits.failed" = "Could not read the edits history";
-"edits.none" = "No earlier versions were kept: the message was edited before it was cached, or without changing its text.";
+"edits.none" = "No earlier versions were kept: the message was edited before it was cached, or while the edits history was not saved.";
 "edits.title" = "Edits History";
 
 "emoji_packs.failed" = "Could not load the sets";

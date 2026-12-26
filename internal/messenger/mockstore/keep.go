@@ -13,23 +13,44 @@ import (
 
 var _ model.KeepStore = (*Store)(nil)
 
-// SetKeep implements model.KeepStore: the demo keeps the one edit it has
+// SetKeep implements model.KeepStore: the demo keeps the edits it has
 // whatever is asked.
 func (s *Store) SetKeep(model.Keep) {}
 
-// MessageEdits implements model.KeepStore: the message of formatted text
-// was written otherwise first, with formatting and a custom emoji of its
-// own, which the edits history draws as the history does.
+// MessageEdits implements model.KeepStore. The message of formatted text was
+// written otherwise first, with formatting and a custom emoji of its own, and
+// had a photo for a while; the bot's had other buttons; and the album,
+// another first photo and no caption to it. The edits history draws each as
+// the history does.
 func (s *Store) MessageEdits(ctx context.Context, msg model.Message) ([]model.Message, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if msg.EditedAt.IsZero() || !strings.HasPrefix(msg.Text, demoRichText) {
+	old := msg
+	old.Attachments = nil
+	if len(msg.Attachments) > 0 {
+		old = msg.Attachments[0]
+	}
+	if old.EditedAt.IsZero() {
 		return nil, nil
 	}
-	old := msg
-	old.Text, old.Entities = demoRichFirst, demoEntities(demoRichFirst, [][2]string{{"bold", "Черновик"}, {"strike", "без"}, {"underline", "форматирования"}, {"emoji", "☀"}})
 	old.EditedAt = time.Time{}
+	switch {
+	case strings.HasPrefix(msg.Text, demoRichText):
+		old.WebPage = nil
+		photo := old
+		photo.Kind, photo.Media, photo.EditedAt = model.MessagePhoto, demoPhoto(1), msg.Date.Add(time.Minute)
+		photo.Entities = nil
+		old.Text, old.Entities = demoRichFirst, demoEntities(demoRichFirst, [][2]string{{"bold", "Черновик"}, {"strike", "без"}, {"underline", "форматирования"}, {"emoji", "☀"}})
+		return []model.Message{old, photo}, nil
+	case len(msg.Attachments) > 1:
+		old.Text, old.Media = "", demoPhoto(1)
+	case len(msg.Buttons) > 0:
+		old.Text = "Кнопки бота."
+		old.Buttons = [][]model.MessageButton{{{Text: "Начать", Kind: "callback", Data: []byte("start")}}}
+	default:
+		return nil, nil
+	}
 	return []model.Message{old}, nil
 }
 

@@ -130,10 +130,14 @@ func (s *Store) History(chat int64) model.History {
 	})
 	// Sent through an inline bot, as its messages with buttons often are.
 	messages[len(messages)-1].ViaBotID, messages[len(messages)-1].ViaBot = DemoInlineBot, demoInlineBot.Username
+	// The bot changed its buttons, and the album after it a photo and its
+	// caption (MessageEdits).
+	messages[len(messages)-1].EditedAt = messages[len(messages)-1].Date.Add(5 * time.Minute)
 	for i := 0; i < 3; i++ {
 		add("Альбом: несколько вложений в одном сообщении", model.MessagePhoto, demoPhoto(len(demoPhotoSizes)-3+i), nil, nil)
 		messages[len(messages)-1].GroupedID = 99
 	}
+	messages[len(messages)-3].EditedAt = messages[len(messages)-3].Date.Add(8 * time.Minute)
 	// Stories in the history: forwarded, one gone, a mention of the
 	// account, and a reply to one; the viewer goes through those there.
 	for _, story := range s.demoChatStories() {
