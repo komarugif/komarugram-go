@@ -81,11 +81,12 @@ KomaruGram Go can be ported to a wide range of operating systems thanks to its a
 | Linux (Wayland) | ✅ First-class support |
 | Linux (X11) | ✅ Supported |
 | MacOS | ✅ First-class support |
+| Android | ✅ Supported  |
 | Haiku | ✅ Supported |
+| Web | ✅ Supported  |
 | FreeBSD | ⚠️ Should build; not tested in practice |
 | OpenBSD | ⚠️ Should build in theory; not tested |
 | NetBSD | ❓ Porting possible, with some caveats |
-| Android | ❓ Porting possible, with some caveats |
 
 ## Thanks
 
