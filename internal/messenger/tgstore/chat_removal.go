@@ -264,6 +264,9 @@ func (s *Store) deleteHistoryPart(ctx context.Context, chat int64, clear, all bo
 // historyCleared takes the messages of chat up to upTo out of what is shown
 // and kept here, those kept deleted too, and reads the history again.
 func (s *Store) historyCleared(ctx context.Context, chat int64, upTo int) error {
+	return s.clearJournalHistory(ctx, chat, upTo, true)
+}
+func (s *Store) clearJournalHistory(ctx context.Context, chat int64, upTo int, own bool) error {
 	if upTo <= 0 {
 		return nil
 	}
@@ -273,6 +276,7 @@ func (s *Store) historyCleared(ctx context.Context, chat int64, upTo int) error 
 	chats := slices.Clone(s.chats)
 	for i := range chats {
 		if ch := &chats[i]; ch.ID == chat && int(ch.Last.ID) <= upTo {
+			s.journal.chat(*ch, model.JournalChatCleared, own)
 			// The time keeps the chat's place in the list.
 			ch.Last = model.Preview{}
 			ch.Unread, ch.UnreadMentions, ch.UnreadReactions = 0, 0, 0
@@ -303,6 +307,7 @@ func (s *Store) chatDeleted(ctx context.Context, chat int64) error {
 	}
 	c.mu.Unlock()
 	s.publish(func() {
+		s.journal.removed(s.chats, chat)
 		s.chats = slices.DeleteFunc(slices.Clone(s.chats), func(c model.Chat) bool { return c.ID == chat })
 		if e, ok := s.entries[chat]; ok && e.unreadMark {
 			entries := maps.Clone(s.entries)

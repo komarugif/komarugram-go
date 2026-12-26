@@ -60,6 +60,7 @@ func (a *App) takeSender(r senderResult) {
 	if r.thread != nil {
 		page = a.comments
 	}
+	page = page.top()
 	switch {
 	case errors.Is(r.err, model.ErrChatInaccessible) && r.chat.ID != 0 && a.info != nil:
 		a.info.OpenClosed(r.chat, l.T("links.channel_not_accessible"))

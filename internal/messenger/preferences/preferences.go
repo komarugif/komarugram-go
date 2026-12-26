@@ -287,7 +287,8 @@ type Global struct {
 	Notify Notify `json:"notify"`
 	// Keep is what the cache keeps that Telegram takes back, as AyuGram's
 	// saved deleted messages and edits history.
-	Keep Keep `json:"keep"`
+	Keep    Keep    `json:"keep"`
+	Journal Journal `json:"journal"`
 	// MediaRules is what goes from the cached media on its own.
 	MediaRules MediaRules `json:"media_rules,omitzero"`
 	// AutoDownload is which media download on their own.
@@ -450,6 +451,14 @@ type FilterPattern struct {
 	Reversed        bool   `json:"reversed,omitempty"`
 	CaseInsensitive bool   `json:"case_insensitive,omitempty"`
 	Chat            int64  `json:"chat,omitempty"`
+}
+
+// Journal is the event journal: whether it is recorded, whether it has an
+// entry in the sidebar, and for how many days its events are kept.
+type Journal struct {
+	On      bool `json:"on"`
+	Sidebar bool `json:"sidebar"`
+	Days    int  `json:"days"`
 }
 
 // Keep is what the cache keeps: see model.Keep. Both are on by default,
@@ -695,6 +704,7 @@ type Visibility struct {
 	Ghost          Ghost   `json:"ghost"`
 	Filters        Filters `json:"filters"`
 	Keep           Keep    `json:"keep"`
+	Journal        Journal `json:"journal"`
 }
 
 // HidesPeerArrows reports whether the arrows of exteraGram and AyuGram are hidden.
@@ -704,12 +714,13 @@ func (v Visibility) HidesPeerArrows() bool { return v.HidePeerBadges && !v.KeepP
 func (v Visibility) HidesPeerFaces() bool { return v.HidePeerBadges && !v.KeepPeerFaces }
 
 func (g Global) visibility() Visibility {
-	return Visibility{Calm: g.Calm, ChatArchive: g.ChatArchive, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep}
+	return Visibility{Calm: g.Calm, ChatArchive: g.ChatArchive, HidePeerBadges: g.HidePeerBadges, KeepPeerArrows: g.KeepPeerArrows, KeepPeerFaces: g.KeepPeerFaces, Ghost: g.Ghost, Filters: g.Filters, Keep: g.Keep, Journal: g.Journal}
 }
 
 func (v Visibility) applyTo(g *Global) {
 	g.ChatArchive = v.ChatArchive
 	g.Calm, g.HidePeerBadges, g.KeepPeerArrows, g.KeepPeerFaces = v.Calm, v.HidePeerBadges, v.KeepPeerArrows, v.KeepPeerFaces
+	g.Journal = v.Journal
 	g.Ghost, g.Filters, g.Keep = v.Ghost, v.Filters, v.Keep
 }
 
@@ -725,6 +736,9 @@ func (s *Store) accountLocked(id string) Account {
 	}
 	if s.parsed == nil {
 		s.parsed = map[string]Account{}
+	}
+	if a.Visibility != nil && (a.Visibility.Journal.Days < 1 || a.Visibility.Journal.Days > 365) {
+		a.Visibility.Journal.Days = 30
 	}
 	s.parsed[id] = a
 	return a
@@ -1004,9 +1018,9 @@ func defaults() Global {
 		ViewerBlur:     true,
 		Overlays:       Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault},
 		Ghost:          Ghost{ReadOnInteract: true},
-		Keep:           Keep{Deleted: true, Edits: true},
-		Notify:         Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true, Background: true},
-		Look:           Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound},
+		Journal:        Journal{Days: 30}, Keep: Keep{Deleted: true, Edits: true},
+		Notify: Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true, Background: true},
+		Look:   Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound},
 	}
 }
 
@@ -1136,6 +1150,9 @@ func parse(b []byte, strict bool) (fileData, error) {
 	if data.Version != version && !(strict && data.Version == 0) {
 		return fileData{}, fmt.Errorf("unsupported settings version %d", data.Version)
 	}
+	if data.Global.Journal.Days == 0 {
+		data.Global.Journal.Days = 30
+	}
 	data.Global.Menus.migrateNavigation()
 	if !settingsAccessible(data.Global) {
 		// The separate drawer may have been the last way to open Settings.
@@ -1194,6 +1211,9 @@ func settingsAccessible(g Global) bool {
 }
 
 func validate(g Global) error {
+	if g.Journal.Days < 1 || g.Journal.Days > 365 {
+		return errors.New("journal retention must be 1–365 days")
+	}
 	if err := shortcuts.ValidateBindings(g.Shortcuts); err != nil {
 		return err
 	}

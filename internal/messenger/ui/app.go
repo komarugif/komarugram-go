@@ -60,6 +60,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	journal       *accountJournal
 	quit          func()
 	mediaLeases   [3]mediaLease
 	mediaRevision uint64
@@ -631,6 +632,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		applyFonts(a.preferences.Global().Fonts, a.emojiPacks)
 		w.Invalidate()
 	}
+	a.settings.journal.get = func() preferences.Journal { return a.visibility().Journal }
+	a.settings.journal.set = func(j preferences.Journal) { a.changeVisibility(func(v *preferences.Visibility) { v.Journal = j }) }
 	a.settings.keep = func() preferences.Keep { return a.visibility().Keep }
 	a.settings.setKeep = func(k preferences.Keep) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Keep = k })
@@ -1167,7 +1170,19 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		a.window.Invalidate()
 	}
 	p.openFolder = a.openInviteFolder
+	if p == a.history || a.history == nil {
+		p.journalVisible = func() bool { return !a.outOfSight && !a.mediaLocked && a.section.showsChats() }
+		p.journalPrefs = a.visibility
+		p.showJournal = func(id model.MessageID) {
+			chat := p.chat
+			p.journal.close()
+			a.openFromHere(chatPick{ID: chat, Message: id})
+		}
+	}
+	p.newEditsPage = func(source model.ConversationStore) *chatPage { return a.newEditsPage(p, source, store, w) }
 	p.openAudio = func(m model.Message) {
+		// What plays among the versions of a message is of that message.
+		m = m.Original()
 		a.openFromHere(chatPick{ID: m.Key.ChatID, Message: m.Key.MessageID})
 		a.window.Invalidate()
 	}
@@ -1254,6 +1269,51 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	return p
 }
 
+// newEditsPage is the page of the edits of p's messages, which its links, its
+// avatars and its media open as p's do.
+func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
+	e := a.newChatPage(source, store, w)
+	if p.openSender != nil {
+		e.openSender = func(m model.Message) { p.openSender(m.Original()) }
+	}
+	e.openMusic, e.openArticle, e.openSourceWindow = p.openMusic, p.openArticle, p.openSourceWindow
+	// The next version is no next song.
+	e.audioList = func() []model.Message { return nil }
+	return e
+}
+
+// chatPages are the pages of chats the window has: the chat's, its comments'
+// or topic's, and the histories of edits open over them.
+func (a *App) chatPages() []*chatPage {
+	var out []*chatPage
+	for _, p := range []*chatPage{a.history, a.comments} {
+		if p == nil {
+			continue
+		}
+		out = append(out, p)
+		if top := p.top(); top != p {
+			out = append(out, top)
+		}
+	}
+	return out
+}
+
+// editsOver is the page the history of edits is open over where it is seen,
+// nil for none.
+func (a *App) editsOver() *chatPage {
+	p := a.history
+	switch {
+	case a.thread != nil && (a.thread.news || a.section.showsChats()):
+		p = a.comments
+	case !a.section.showsChats():
+		return nil
+	}
+	if p == nil || p.top() == p {
+		return nil
+	}
+	return p
+}
+
 // messageFilter is the filter the settings ask for, compiled again only
 // when they change.
 func (a *App) messageFilter() *messageFilter {
@@ -1266,6 +1326,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.closeJournal()
 	for i := range a.mediaLeases {
 		a.mediaLeases[i].drop()
 	}
@@ -1727,6 +1788,16 @@ func (a *App) Update(gtx layout.Context) {
 		global := a.preferences.Global()
 		a.settings.Update(gtx, themeMode(global.Theme), global.Language)
 	}
+	if a.section.kind == sectionJournal {
+		if !a.visibility().Journal.Sidebar {
+			a.openSection(gtx, section{kind: sectionAll})
+		} else if a.journal != nil {
+			a.journal.update(gtx, a)
+		}
+	}
+	if a.section.kind != sectionJournal && a.journal != nil {
+		a.closeJournal()
+	}
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
@@ -1823,6 +1894,9 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 
 func (a *App) navigationSlots() []drawerEntry {
 	slots := navigationSlots(a.dark(), a.visibility().Ghost.On, a.catalog())
+	if !a.visibility().Journal.Sidebar {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionJournal })
+	}
 	if !a.newsAvailable() {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
 	} else if source, ok := a.store.(model.NewsSource); ok {
@@ -1978,6 +2052,10 @@ func (a *App) cancelRecordings() {
 }
 
 func (a *App) open(pick chatPick) {
+	if a.history != nil {
+		// Over the same chat too: its message is what is asked for.
+		a.history.closeEdits()
+	}
 	if a.selected != pick.ID {
 		a.cancelRecordings()
 	}
@@ -2170,6 +2248,12 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	for _, p := range a.chatPages() {
+		if p.overChat != nil {
+			configureMedia(p.media)
+			defer mediaFrame(gtx, p.media)()
+		}
+	}
 	if a.gifts.shown() {
 		configureMedia(a.gifts.page.media)
 		defer mediaFrame(gtx, a.gifts.page.media)()
@@ -2282,7 +2366,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	// What takes all of the window lies on a shade over the rest: the videos
 	// the page plays stand still there.
-	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.holdsPreview() || a.comments.holdsPreview()
+	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
 	pagevideo.Cover(overlayGtx, shaded || a.info != nil && a.info.visible)
 	// The window's toast, when toasts blur, blurs all that is drawn under
 	// it: recorded while it is drawn, as a chat's rows are for its overlays.
@@ -2504,9 +2588,8 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.layoutPlayerChoice(overlayGtx, asked)
 	}
 	// An emoji, a sticker or a GIF held, over everything, taking nothing.
-	a.history.layoutHoldPreview(overlayGtx)
-	if a.comments != nil {
-		a.comments.layoutHoldPreview(overlayGtx)
+	for _, p := range a.chatPages() {
+		p.layoutHoldPreview(overlayGtx)
 	}
 	if a.chats.panel != nil {
 		a.chats.panel.recent.layoutConfirm(overlayGtx, a.catalog())
@@ -2585,10 +2668,10 @@ func (a *App) pageToast() *toast {
 		return nil
 	}
 	if a.thread != nil && a.comments != nil {
-		return &a.comments.toast
+		return &a.comments.top().toast
 	}
 	if c, chat := a.selectedChat(); chat && !a.listPage(c) && a.history != nil {
-		return &a.history.toast
+		return &a.history.top().toast
 	}
 	return nil
 }
@@ -2630,6 +2713,14 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
 		case a.section.kind == sectionNews:
 			return a.news.layout(gtx, a)
+		case a.section.kind == sectionJournal:
+			if a.journal == nil {
+				a.openJournal()
+			}
+			if a.journal != nil {
+				return a.journal.layout(gtx, a.layoutAvatar, l)
+			}
+			return layoutEmptyPage(gtx, l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionMoney && a.wallet != nil:
@@ -2740,6 +2831,11 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.comments != nil {
 		a.comments.media.Release()
+	}
+	for _, p := range a.chatPages() {
+		if p.overChat != nil {
+			p.media.Release()
+		}
 	}
 	if a.boxViewer != nil {
 		a.boxViewer.Release()
@@ -2953,6 +3049,10 @@ func (a *App) tellGhost() {
 	}
 	if local, ok := a.store.(model.LocalPremiumStore); ok {
 		local.SetLocalPremium(a.localParts(a.accountID()))
+	}
+	if j, ok := a.store.(model.JournalStore); ok {
+		opts := a.visibility().Journal
+		j.SetJournal(opts.On, opts.Days)
 	}
 	g, ok := a.store.(model.GhostStore)
 	if !ok {

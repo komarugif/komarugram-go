@@ -25,7 +25,7 @@ func (s *keepStore) MessageEdits(_ context.Context, m model.Message) ([]model.Me
 }
 
 // A message kept deleted takes no reply, forward or reaction, and says it
-// was deleted; an edited one shows its versions.
+// was deleted; an edited one offers the history of its edits.
 func TestKeptMessages(t *testing.T) {
 	h := newMenuHarnessOn(t, func(_ *menuStore, messages []model.Message) {
 		messages[4].Deleted = true
@@ -34,6 +34,7 @@ func TestKeptMessages(t *testing.T) {
 		return &keepStore{menuStore: s}
 	})
 	p := h.page
+	p.newEditsPage = func(source model.ConversationStore) *chatPage { return newChatPage(source, func() {}) }
 	deleted, _ := p.messageByID(5)
 	if p.canReact(deleted) || p.canReply(deleted) {
 		t.Fatal("a deleted message takes a reaction or a reply")
@@ -51,16 +52,8 @@ func TestKeptMessages(t *testing.T) {
 		t.Fatal("an edited message does not offer its edits")
 	}
 	h.choose(actionEdits)
-	deadline := time.Now().Add(5 * time.Second)
-	for !p.edits.loaded {
-		if time.Now().After(deadline) {
-			t.Fatal("the edits did not load")
-		}
-		time.Sleep(time.Millisecond)
-		h.frame()
-	}
-	if len(p.edits.versions) != 1 || p.edits.versions[0].Text != "first" {
-		t.Fatalf("versions %+v", p.edits.versions)
+	if !p.edits.open() || p.edits.shown.Key.MessageID != 6 {
+		t.Fatal("the history of edits did not open")
 	}
 	if got := localization.For("ru").T("history.deleted_mark"); got != "🧹" {
 		t.Fatalf("the mark is %q", got)

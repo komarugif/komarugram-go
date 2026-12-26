@@ -140,25 +140,38 @@ func (p *searchPanel) headerHeight(gtx layout.Context) int {
 
 // layoutHeader draws the tabs and the capsules in the width of gtx.
 func (p *searchPanel) layoutHeader(gtx layout.Context, l localization.Catalog) {
-	width := gtx.Constraints.Max.X
-	tabs := gtx
-	tabs.Constraints = layout.Exact(image.Pt(width, gtx.Dp(searchTabsHeight)))
-	p.tabs.Layout(tabs, []string{l.T("search.local"), l.T("search.global")}, p.tab())
-	offset(gtx, image.Pt(0, gtx.Dp(searchTabsHeight)-gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, scheme(gtx).OutlineVariant, image.Pt(width, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
 	sections := p.sections()
+	layoutFilterHeader(gtx, &p.tabs, []string{l.T("search.local"), l.T("search.global")}, p.tab(), &p.chipList, len(sections), func(gtx layout.Context, i int) layout.Dimensions {
+		s := sections[i]
+		return p.chip(s).Layout(gtx, l.T(sectionLabel(s)), s == p.section, 0)
+	})
+}
+
+// layoutFilterHeader draws search and journal filters, with tabs only
+// where there are two sources to choose from.
+func layoutFilterHeader(gtx layout.Context, row *tabRow, titles []string, active int, list *scroll.List, n int, chip layout.ListElement) {
+	width := gtx.Constraints.Max.X
+	top := 0
+	if row != nil {
+		top = gtx.Dp(searchTabsHeight)
+		tabs := gtx
+		tabs.Constraints = layout.Exact(image.Pt(width, gtx.Dp(searchTabsHeight)))
+		row.Layout(tabs, titles, active)
+		offset(gtx, image.Pt(0, gtx.Dp(searchTabsHeight)-gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, scheme(gtx).OutlineVariant, image.Pt(width, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
 	chips := gtx
 	chips.Constraints = layout.Exact(image.Pt(width, gtx.Dp(searchChipsHeight)))
-	offset(chips, image.Pt(gtx.Dp(8), gtx.Dp(searchTabsHeight)), func(gtx layout.Context) layout.Dimensions {
+	offset(chips, image.Pt(gtx.Dp(8), top), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(width-gtx.Dp(8), gtx.Dp(searchChipsHeight)))
 		size := gtx.Constraints.Max
-		return p.chipList.Layout(gtx, len(sections), func(gtx layout.Context, i int) layout.Dimensions {
-			s := sections[i]
+		return list.Layout(gtx, n, func(gtx layout.Context, i int) layout.Dimensions {
+
 			gap := gtx.Dp(folderChipGap)
 			dims := offset(gtx, image.Pt(gap, (size.Y-gtx.Dp(folderChipHeight))/2), func(gtx layout.Context) layout.Dimensions {
-				return p.chip(s).Layout(gtx, l.T(sectionLabel(s)), s == p.section, 0)
+				return chip(gtx, i)
 			})
 			return layout.Dimensions{Size: image.Pt(dims.Size.X+gap, size.Y)}
 		})

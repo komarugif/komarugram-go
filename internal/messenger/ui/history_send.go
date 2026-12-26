@@ -116,7 +116,14 @@ func (p *chatPage) sentByUser(m model.Message) bool {
 // it is. It does nothing with animations off, or when prev did not show the
 // history's end.
 func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animate bool) {
-	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) || p.composer == nil {
+	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
+		return
+	}
+	if p.overChat != nil {
+		p.flyVersions(gtx, prev)
+		return
+	}
+	if p.composer == nil {
 		return
 	}
 	a := &p.composer.control.departure
@@ -199,11 +206,32 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 	}
 }
 
+// flyVersions sets flying the versions that came to the history of a
+// message's edits after prev, those shown before, as a message sent flies:
+// with no composer there, from the bottom of the page. The versions read as
+// the history opens are in their places at once.
+func (p *chatPage) flyVersions(gtx layout.Context, prev []model.Message) {
+	if len(prev) == 0 {
+		return
+	}
+	last := prev[len(prev)-1].Key.MessageID
+	for _, m := range p.messages {
+		if m.Key.MessageID <= last {
+			continue
+		}
+		if p.flights == nil {
+			p.flights = map[model.MessageID]*sendFlight{}
+		}
+		p.flights[m.Key.MessageID] = newFlight(gtx, false)
+	}
+}
+
 // flyingRow draws row i with draw, a message that flies from the composer,
 // or came, if it does: it rises to its place while it fades in. composer is
-// where the composer's middle is, down from the top of the history's view,
-// and end the room after the row, the history's tail after its last, in
-// px; a message that came rises arrivalRise.
+// where the composer's middle is, or the bottom of a page without one, down
+// from the top of the history's view, and end the room after the row, the
+// history's tail after its last, in px; a message that came rises
+// arrivalRise.
 func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func(layout.Context) layout.Dimensions) layout.Dimensions {
 	f := p.flights[p.messages[i].Key.MessageID]
 	if f == nil {
@@ -241,18 +269,14 @@ func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func
 }
 
 // endTop is where row i, h high, lies down from the top of the history's
-// view at its end: the rows end at the view's bottom, or, too few to fill
-// it, begin at its top, as a short history, a new Saved Messages', does.
-// Its own height is h, which its measure may not be yet.
+// view at its end: the rows end at the view's bottom, those too few to fill
+// it too. Its own height is h, which its measure may not be yet.
 func (p *chatPage) endTop(i, h int) int {
 	if p.heights == nil || p.list.Position.BeforeEnd {
 		// As the last row at the bottom of the view.
 		return p.viewHeight - h
 	}
-	row := len(p.above) + i
-	before := int(p.heights.Prefix(row))
-	after := int(p.heights.Total() - p.heights.Prefix(row+1))
-	return before - max(0, before+h+after-p.viewHeight)
+	return p.viewHeight - h - int(p.heights.Total()-p.heights.Prefix(len(p.above)+i+1))
 }
 
 // tellSendFailure tells of a message that failed, in what toast shows: the

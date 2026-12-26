@@ -166,6 +166,8 @@ func screens() []render {
 		render{"viewer-phone-edit-trim", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=trim", "VIEWER_PNG={out}/viewer-phone-edit-trim.png"}},
 		render{"player", "TestRenderPlayerChoice", []string{"PLAYER_PNG={out}/player.png"}},
 		render{"comments", "TestRenderCommentsHead", []string{"COMMENTS_PNG={out}/comments.png"}},
+		render{"journal", "TestRenderJournal", []string{"JOURNAL_PNG_DIR={out}"}},
+		render{"edits", "TestRenderEdits", []string{"EDITS_PNG_DIR={out}"}},
 		render{"channel-header", "TestRenderChannelHeader", []string{"CHANNEL_HEADER_PNG={out}/channel-header.png"}},
 		render{"loading", "TestRenderLoadingIndicator", []string{"LOADING_PNG={out}/loading.png"}},
 		render{"miniapp", "TestRenderMiniApp", []string{"MINIAPP_PNG_DIR={out}"}},

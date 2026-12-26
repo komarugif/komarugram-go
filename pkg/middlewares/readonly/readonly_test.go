@@ -33,7 +33,7 @@ func TestNothingIsChanged(t *testing.T) {
 		t.Fatalf("sent %T", sent)
 	}
 	for _, in := range []bin.Encoder{
-		&tg.MessagesGetHistoryRequest{}, &tg.UpdatesGetDifferenceRequest{}, &tg.UploadGetFileRequest{},
+		&tg.ChannelsGetAdminLogRequest{}, &tg.MessagesGetHistoryRequest{}, &tg.UpdatesGetDifferenceRequest{}, &tg.UploadGetFileRequest{},
 		&tg.MessagesSearchRequest{}, &tg.ContactsResolveUsernameRequest{}, &tg.AuthExportAuthorizationRequest{},
 	} {
 		if err := invoke.Invoke(context.Background(), in, nil); err != nil {

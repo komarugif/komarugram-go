@@ -12,7 +12,18 @@ import (
 // SetKeep implements model.KeepStore.
 func (s *Store) SetKeep(k model.Keep) {
 	if cache := s.Cache(); cache != nil {
+		changed := cache.KeepsDeleted() != k.Deleted
 		cache.SetKeep(k.Deleted, k.Edits)
+		if changed {
+			j := &s.journal
+			j.mu.Lock()
+			j.protect = j.on.Load() && k.Deleted
+			select {
+			case j.wake <- struct{}{}:
+			default:
+			}
+			j.mu.Unlock()
+		}
 	}
 }
 
@@ -22,7 +33,18 @@ func (s *Store) MessageEdits(ctx context.Context, msg model.Message) ([]model.Me
 	if cache == nil {
 		return nil, errors.New("no cache")
 	}
-	return cache.Edits(ctx, msg.Key.ChatID, int(msg.Key.MessageID))
+	if len(msg.Attachments) < 2 {
+		return cache.Edits(ctx, msg.Key.ChatID, int(msg.Key.MessageID))
+	}
+	var out []model.Message
+	for _, part := range msg.Attachments {
+		edits, err := cache.Edits(ctx, part.Key.ChatID, int(part.Key.MessageID))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, edits...)
+	}
+	return out, nil
 }
 
 // isBotChat reports whether chat is a private chat with a bot, whose

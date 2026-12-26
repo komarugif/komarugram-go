@@ -8,7 +8,8 @@ import "context"
 // saved deleted messages and edits history.
 type Keep struct {
 	// Deleted keeps messages others deleted, marked Deleted, but in chats
-	// with bots; Edits keeps the text others' messages had before an edit.
+	// with bots, and the media an edit replaced; Edits keeps what others'
+	// messages were before an edit, whether their media are kept or not.
 	Deleted, Edits bool
 }
 
@@ -16,7 +17,8 @@ type Keep struct {
 type KeepStore interface {
 	SetKeep(Keep)
 	// MessageEdits are the versions msg had before its edits, oldest
-	// first.
+	// first; for an album, those of its parts, each under its own key, one
+	// part after another. Versions makes a history of them.
 	MessageEdits(ctx context.Context, msg Message) ([]Message, error)
 }
 

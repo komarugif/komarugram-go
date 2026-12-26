@@ -38,6 +38,7 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	journal            journalQueue
 	mediaActivity      model.MediaActivity
 	diskFull           atomic.Bool // see full.go
 	auto               autoDownloads
@@ -274,6 +275,7 @@ func (s *Store) loadDialogs(ctx context.Context, api *tg.Client, self int64) (er
 		return fmt.Errorf("tgstore: folders: %w", err)
 	}
 
+	before := s.journalDialogs()
 	mainComplete, err := s.loadDialogPages(ctx, api, self, 0)
 	if err != nil {
 		return err
@@ -282,6 +284,7 @@ func (s *Store) loadDialogs(ctx context.Context, api *tg.Client, self int64) (er
 	if err != nil {
 		return err
 	}
+	s.compareDialogs(before)
 	if mainComplete && archiveComplete && !s.dialogsComplete.Swap(true) {
 		s.changed()
 	}

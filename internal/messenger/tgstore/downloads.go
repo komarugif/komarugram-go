@@ -22,6 +22,8 @@ import (
 // Telegram, tagging each chunk; a file downloaded before and as it was is
 // found instead.
 func (s *Store) Download(ctx context.Context, m model.Message, dir string, progress func(done, total int64)) (string, error) {
+	// The Downloads section goes to the message, not to a version of it.
+	m = m.Original()
 	if m.Media == nil || m.Media.Size <= 0 {
 		return "", errors.New("download: no file")
 	}

@@ -17,7 +17,9 @@ import (
 const deletedKept = 2
 
 // SetKeep chooses whether messages Telegram deletes are kept, marked
-// deleted, and whether the text others' messages had before an edit is.
+// deleted, and whether what others' messages were before an edit is. The
+// media an edit replaced are protected as those of deleted messages are: by
+// deleted.
 func (c *Cache) SetKeep(deleted, edits bool) {
 	c.keepDeleted.Store(deleted)
 	c.keepEdits.Store(edits)
@@ -122,10 +124,11 @@ func markDeleted(ctx context.Context, tx *sql.Tx, chat int64, id int) (model.Mes
 	return m, true, refMessageTx(ctx, tx, &m, refMessage, true)
 }
 
-// keepEdit keeps the message m replaces when m changes its text, as its
-// version before the edit.
-// It tells whether it kept one.
-func keepEdit(ctx context.Context, tx querier, m model.Message) (bool, error) {
+// keepEdit keeps the message m replaces when m is an edit that changed it
+// (model.Message.ReplacedBy), as its version before the edit. The media of
+// the version are protected when protect is set.
+// It tells whether it protected any.
+func keepEdit(ctx context.Context, tx querier, m model.Message, protect bool) (bool, error) {
 	var b []byte
 	err := tx.QueryRowContext(ctx, `SELECT payload FROM messages WHERE chat=? AND id=? AND deleted=0 AND payload IS NOT NULL`, m.Key.ChatID, m.Key.MessageID).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -138,23 +141,17 @@ func keepEdit(ctx context.Context, tx querier, m model.Message) (bool, error) {
 	if err = json.Unmarshal(b, &old); err != nil {
 		return false, err
 	}
-	// As AyuGram does, only a text that changed, from something.
-	if old.Text == "" || old.Text == m.Text || m.EditedAt.IsZero() || old.EditedAt.Equal(m.EditedAt) {
+	if !old.ReplacedBy(m) {
 		return false, nil
 	}
-	at := old.EditedAt
-	if at.IsZero() {
-		at = old.Date
-	}
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload) VALUES(?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, at.Unix(), b)
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload,replaced) VALUES(?,?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, old.VersionTime().Unix(), b, m.VersionTime().Unix())
 	if err != nil {
 		return false, err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return false, err
 	}
-	// An earlier version is gone from Telegram: its media are protected.
-	return true, refMessageTx(ctx, tx, &old, refEdit, true)
+	return protect, refMessageTx(ctx, tx, &old, refEdit, protect)
 }
 
 // Edits are the versions message id of chat had before its edits, oldest

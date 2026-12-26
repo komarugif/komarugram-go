@@ -4,11 +4,12 @@ package ui
 
 import (
 	"context"
-	"image"
+	"io"
+	"slices"
+	"sync"
 	"time"
 
-	"gio-mw/token"
-	"gio-mw/widget/scroll"
+	"gio-mw/widget/button"
 
 	"gioui.org/layout"
 
@@ -17,148 +18,354 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-// editsDialog shows the versions an edited message had, as AyuGram's
-// edits history does: oldest first, then the message as it is. Their text
-// is drawn as the history draws a message's: rows are theirs, in order.
-type editsDialog struct {
-	modal    modal
-	msg      model.Message
-	versions []model.Message
-	rows     []*messageRow
-	loaded   bool
-	failed   bool
-	results  chan editsResult
-	cancel   context.CancelFunc
-	close    surface
-	retry    surface
-	list     scroll.List
-	loader   loadingIndicator
+// editsView is the history of a message's edits, open over the page of its
+// chat as the comments to a post are over their channel, and as AyuGram's
+// MessageHistory section is: each version of the message (model.Versions) is
+// a message of a page of its own, drawn as the chat draws it, whatever it is
+// made of, oldest first, the message as it is now last.
+//
+// The page is made when first opened, and kept: closed, it holds no message
+// and no decoded media.
+type editsView struct {
+	overlayView
+	// shown is the message the history is of, as the chat has it.
+	shown  model.Message
+	source *editsHistory
+	// revision is the chat's history the message was last looked for in.
+	revision uint64
 }
 
-type editsResult struct {
-	versions []model.Message
-	err      error
+// overlayView owns a read-only page over a chat. Only the visible page
+// holds decoded media and an active history.
+type overlayView struct {
+	page   *chatPage
+	back   *button.Button
+	active bool
+	clear  func()
+	// layingOut is set for the length of the page's layout: see
+	// recoverEdits.
+	layingOut bool
 }
 
-// open shows the versions of m, which load in the background.
-func (d *editsDialog) open(p *chatPage, m model.Message) {
-	d.stop()
-	store, ok := p.source.(model.KeepStore)
-	if !ok {
+// open reports whether the view is over its chat's page.
+func (v *overlayView) open() bool { return v.active }
+
+func (v *overlayView) start(p *chatPage, h overlaySource, empty, failed string) {
+	if v.page == nil {
+		v.page = p.newEditsPage(overlaySourceOf(p.source, h))
+		v.page.composer = nil
+		v.page.overChat = p
+		v.page.overlayEmpty, v.page.overlayFailed = empty, failed
+		v.back = button.Text()
+		v.clear = h.clear
+	}
+	v.active = true
+}
+
+// openEdits shows the history of the edits of m, a message of the page.
+func (p *chatPage) openEdits(m model.Message) {
+	keep, ok := p.source.(model.KeepStore)
+	if !ok || p.newEditsPage == nil {
 		return
 	}
-	d.msg = m
-	d.modal.Open()
-	d.load(p, store)
+	p.journal.close()
+	v := &p.edits
+	if v.page == nil {
+		v.source = &editsHistory{keep: keep, changed: p.invalidate}
+	}
+	v.start(p, v.source, "edits.none", "edits.failed")
+	v.shown, v.revision = m, 0
+	if !v.follow(p) {
+		// Not among what is loaded, or as it was given.
+		v.source.show(m, p.threadRoot)
+	}
+	p.invalidate()
 }
 
-// load reads the versions of the message in the background.
-func (d *editsDialog) load(p *chatPage, store model.KeepStore) {
-	d.loaded, d.failed = false, false
+// closeEdits goes back from the history of edits to the chat.
+func (p *chatPage) closeEdits() {
+	p.journal.close()
+	v := &p.edits
+	if !v.open() {
+		return
+	}
+	v.shown = model.Message{}
+	v.close()
+}
+
+func (v *overlayView) close() {
+	if !v.active {
+		return
+	}
+	v.active = false
+	v.clear()
+	// Opened again, the page starts afresh, at the end of its versions.
+	v.page.abandon()
+	v.page.messages, v.page.rows, v.page.overlayTold = nil, nil, ""
+	v.page.media.Release()
+}
+
+// recoverEdits closes the history of edits whose layout panicked, and tells
+// whether it did.
+func (p *chatPage) recoverEdits() bool {
+	if p.journal.layingOut {
+		p.journal.layingOut = false
+		p.journal.close()
+		return true
+	}
+	if !p.edits.layingOut {
+		return false
+	}
+	p.edits.layingOut = false
+	p.closeEdits()
+	return true
+}
+
+// top is the page seen where p is: the history of edits open over it, or p.
+func (p *chatPage) top() *chatPage {
+	if p != nil && p.journal.open() {
+		return p.journal.page
+	}
+	if p != nil && p.edits.open() {
+		return p.edits.page
+	}
+	return p
+}
+
+// follow has the view show the message as the chat has it now, when it
+// changed since: edited again, or deleted, while its history is open. It
+// tells whether it did.
+func (v *editsView) follow(p *chatPage) bool {
+	var h model.History
+	if source, ok := p.source.(musicHistorySource); ok {
+		fresh := false
+		if h, fresh = source.HistorySince(p.chat, v.revision); !fresh {
+			return false
+		}
+		v.revision = h.Revision
+	} else {
+		h = p.source.History(p.chat)
+	}
+	i := slices.IndexFunc(h.Messages, func(m model.Message) bool { return m.Key == v.shown.Key })
+	if i < 0 {
+		return false
+	}
+	end := i + 1
+	for group := h.Messages[i].GroupedID; group != 0 && end < len(h.Messages) && h.Messages[end].GroupedID == group; {
+		end++
+	}
+	m := model.GroupAlbums(h.Messages[i:end])[0]
+	if v.source.shows(m) {
+		return false
+	}
+	v.shown = m
+	v.source.show(m, p.threadRoot)
+	return true
+}
+
+// layoutEdits draws the history of edits in place of the page of chat c, whose
+// header is head, when it is open; false when it is not, or was just closed.
+func (p *chatPage) layoutEdits(gtx layout.Context, c model.Chat, l localization.Catalog) bool {
+	v := &p.edits
+	if !v.open() {
+		return false
+	}
+	if p.chat != c.ID || clickedAway(gtx, v.back) {
+		p.closeEdits()
+		return false
+	}
+	v.follow(p)
+	head := chatHead{back: v.back, title: l.T("edits.title"), subtitle: l.T("forum.loading")}
+	if n := v.source.count(); n > 0 {
+		head.subtitle = l.Count("edits.count", n, nil)
+	}
+	v.layingOut = true
+	layoutChatPageHead(gtx, c, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
+		return v.page.Layout(gtx, c, l, p.animated)
+	}, v.page)
+	v.layingOut = false
+	return true
+}
+
+// editsNotice is what the history of edits says under the message when it
+// has no other version of it.
+func (p *chatPage) editsNotice(h model.History, l localization.Catalog) string {
+	if p.overChat == nil || p.overlayEmpty != "edits.none" || h.LoadingOlder || h.Err != nil || len(p.messages) != 1 {
+		return ""
+	}
+	return l.T(p.overlayEmpty)
+}
+
+// editsHistory is the history the page of a message's edits shows: its
+// versions, all at once, read from what the cache kept.
+type editsHistory struct {
+	keep    model.KeepStore
+	changed func()
+
+	overlayHistory
+	msg model.Message
+}
+
+type overlayHistory struct {
+	mu     sync.Mutex
+	h      model.History
+	asked  int
+	cancel context.CancelFunc
+}
+
+// shows reports whether the history is, or will be, of m as it is.
+func (e *editsHistory) shows(m model.Message) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.msg.Key == m.Key && e.msg.ContentRevision == m.ContentRevision
+}
+
+// show makes the history that of m, in the thread of root. The versions shown
+// stay until those of m come, when it is the same message.
+func (e *editsHistory) show(m model.Message, root model.MessageID) {
+	e.mu.Lock()
+	if e.msg.Key != m.Key {
+		e.h.Messages = nil
+	}
+	e.msg, e.h.ThreadRoot = m, root
+	e.mu.Unlock()
+	e.load()
+}
+
+// load reads the versions in the background.
+func (e *editsHistory) load() {
+	e.mu.Lock()
+	if e.cancel != nil {
+		e.cancel()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	d.cancel = cancel
-	d.results = make(chan editsResult, 1)
-	results, m := d.results, d.msg
+	e.asked++
+	// Read again, the versions shown are replaced once the new ones come.
+	e.cancel, e.h.Err, e.h.LoadingOlder = cancel, nil, len(e.h.Messages) == 0
+	e.h.Revision++
+	m, asked := e.msg, e.asked
+	e.mu.Unlock()
+	done := func(kept []model.Message, err error) {
+		e.mu.Lock()
+		if e.asked == asked {
+			e.h.LoadingOlder, e.h.Err = false, err
+			if err == nil {
+				e.h.Messages = model.Versions(m, kept)
+			}
+			e.h.Revision++
+		}
+		e.mu.Unlock()
+		e.changed()
+	}
 	go func() {
 		defer cancel()
-		defer crash.Recover("message edits", func(e *crash.Panic) { results <- editsResult{err: e}; p.invalidate() })
-		versions, err := store.MessageEdits(ctx, m)
-		results <- editsResult{versions, err}
-		p.invalidate()
+		defer crash.Recover("message edits", func(p *crash.Panic) { done(nil, p) })
+		done(e.keep.MessageEdits(ctx, m))
 	}()
 }
 
-func (d *editsDialog) stop() {
-	if d.cancel != nil {
-		d.cancel()
+func (e *editsHistory) clear() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.cancel != nil {
+		e.cancel()
 	}
-	*d = editsDialog{}
+	e.asked++
+	e.msg, e.cancel = model.Message{}, nil
+	e.h = model.History{Revision: e.h.Revision + 1}
 }
 
-func (d *editsDialog) layout(gtx layout.Context, p *chatPage, l localization.Catalog) {
-	if !d.modal.Shown() {
-		return
-	}
-	select {
-	case r := <-d.results:
-		d.loaded, d.failed, d.versions = true, r.err != nil, r.versions
-		if r.err != nil {
-			d.modal.Toast(l.T("edits.failed"))
-		}
-		d.rows = nil
-		now := time.Now()
-		for _, m := range append(append([]model.Message(nil), d.versions...), d.msg) {
-			d.rows = append(d.rows, newMessageRow(m, l, now))
-		}
-	default:
-	}
-	if store, ok := p.source.(model.KeepStore); ok && d.failed && d.retry.Clicked(gtx) {
-		d.load(p, store)
-	}
-	if !d.modal.closing && d.close.Clicked(gtx) {
-		d.modal.Close()
-	}
-	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
-		width := min(gtx.Constraints.Max.X, gtx.Dp(460))
-		height := min(gtx.Constraints.Max.Y, gtx.Dp(520))
-		gtx.Constraints = layout.Exact(image.Pt(width, height))
-		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			sc := scheme(gtx)
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T("edits.title"), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
-				}),
-				vspace(12),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					switch {
-					case !d.loaded:
-						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return d.loader.sized(gtx, l, 32) })
-					case d.failed:
-						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &d.retry, l.T("history.retry")) })
-					case len(d.versions) == 0:
-						return label(gtx, l.T("edits.none"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
-					}
-					all := append(append([]model.Message(nil), d.versions...), d.msg)
-					d.list.Axis = layout.Vertical
-					return d.list.Layout(gtx, len(all), func(gtx layout.Context, i int) layout.Dimensions {
-						return d.version(gtx, p, all[i], d.rows[i], i == len(all)-1, l)
-					})
-				}),
-				vspace(12),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return textButton(gtx, &d.close, l.T("stickers.close"))
-					})
-				}),
-			)
-		}, defaultCardPadding)
-	})
-	if !shown {
-		d.stop()
-	}
+// count is how many versions the history has, 0 until they are read.
+func (e *editsHistory) count() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return model.VersionCount(e.h.Messages)
 }
 
-// version draws one version: when it was written or edited, and its text,
-// that of r, with its formatting and custom emoji.
-func (d *editsDialog) version(gtx layout.Context, p *chatPage, m model.Message, r *messageRow, current bool, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
-	at := m.EditedAt
-	if at.IsZero() {
-		at = m.Date
+func (e *overlayHistory) History(int64) model.History {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.h
+}
+
+func (e *overlayHistory) HistorySince(_ int64, revision uint64) (model.History, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.h, e.h.Revision != revision
+}
+
+// LoadOlder is asked by the button that tries again.
+func (e *editsHistory) LoadOlder(int64) { e.load() }
+
+func (e *overlayHistory) OpenChat(int64)                                               {}
+func (e *overlayHistory) LoadNewer(int64)                                              {}
+func (e *overlayHistory) Viewport(int64) (model.Viewport, bool)                        { return model.Viewport{}, false }
+func (e *overlayHistory) SaveView(model.Viewport, []model.MessageLayout)               {}
+func (e *overlayHistory) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
+
+// The page of edits asks its store for what a message is drawn with and
+// what its links open, and for nothing that changes the message or tells
+// of it on Telegram: what the page may not ask is not among these, and the
+// page does without, as it does over a store that lacks it.
+type (
+	editsMedia interface {
+		Media(context.Context, model.Message) ([]byte, error)
 	}
-	when := at.Local().Format("02.01.2006 15:04")
-	if current {
-		when += " · " + l.T("edits.current")
+	editsParts interface {
+		editsMedia
+		customEmojiSource
+		model.MessageLookup
+		model.PeerColorSource
+		model.StickerSetStore
+		model.InstantViewStore
+		model.PhoneResolver
+		model.BankCardSource
+		model.Downloader
+		model.ContactSource
+		model.SavedGIFStore
+		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
 	}
-	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, when, token.TypestyleLabelMedium, sc.Primary.Color, 1)
-			}),
-			vspace(2),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.richText(gtx, r, l, p.animate)
-			}),
-		)
-	})
+	// editsOnline is what only the store of an account has, not the demo's.
+	editsOnline interface {
+		editsParts
+		model.MediaActivitySource
+		model.AutoRevision
+		model.TelegramLinkSource
+		model.StickerSetAuthorSource
+		model.StickerSetCache
+		model.Translator
+		MediaProgress(context.Context, model.Message, func(int64, int64)) ([]byte, error)
+	}
+)
+
+type overlaySource interface {
+	musicHistorySource
+	History(int64) model.History
+	LoadOlder(int64)
+	clear()
+	OpenChat(int64)
+	LoadNewer(int64)
+	Viewport(int64) (model.Viewport, bool)
+	SaveView(model.Viewport, []model.MessageLayout)
+	Layouts(int64, model.RenderEnvironment) []model.MessageLayout
+}
+
+// overlaySourceOf is source with h for its history.
+func overlaySourceOf(source model.ConversationStore, h overlaySource) model.ConversationStore {
+	switch s := source.(type) {
+	case editsOnline:
+		return struct {
+			overlaySource
+			editsOnline
+		}{h, s}
+	case editsParts:
+		return struct {
+			overlaySource
+			editsParts
+		}{h, s}
+	}
+	return struct {
+		overlaySource
+		editsMedia
+	}{h, source}
 }

@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,6 +53,7 @@ const (
 	actionReacted
 	actionRead
 	actionEdits
+	actionJournalShow
 	actionFilter
 	actionTranslate
 	actionRepeat
@@ -88,6 +90,7 @@ type messageMenu struct {
 	cancels []model.MessageKey
 	items   [menuActions]surface
 	packs   emojiPackLookup
+	kept    keptLookup
 	// reactions is the strip at the top, when the chat allows reactions;
 	// reactedOf, the reactions of the message, which its item counts.
 	reactions reactionStrip
@@ -139,7 +142,7 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.messages[i].SendError == "" && !p.messages[i].LocalPremium {
+	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
 		return
 	}
 	msg := p.messages[i]
@@ -149,12 +152,14 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m.reactions.expanded = false
 	m.at = image.Pt(int(pos.X), int(pos.Y)+top)
 	m.packs.start(p, msg)
+	m.kept.start(p, msg)
 	gtx.Execute(op.InvalidateCmd{})
 }
 
 func (p *chatPage) closeMenu() {
 	p.messageMenu.open = false
 	p.messageMenu.packs.stop()
+	p.messageMenu.kept.stop()
 	p.entityMenu.close()
 }
 
@@ -235,6 +240,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 		}
 		return nil
 	}
+	if m.VersionOf != 0 {
+		return p.versionActions(m)
+	}
 	var out []menuAction
 	parts := messageParts(m)
 	if p.canReply(m) {
@@ -314,7 +322,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if p.addFilter != nil && p.menuSelectedText(m) != "" {
 		out = append(out, actionFilter)
 	}
-	if _, ok := p.source.(model.KeepStore); ok && !m.EditedAt.IsZero() && !m.Outgoing {
+	if _, ok := p.source.(model.KeepStore); ok && p.newEditsPage != nil && !m.Outgoing && (edited(parts) || p.messageMenu.kept.has(m)) {
 		out = append(out, actionEdits)
 	}
 	// Without read receipts, a message is read when asked, as AyuGram's
@@ -323,6 +331,94 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 		out = append(out, actionRead)
 	}
 	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
+}
+
+// versionActions are the actions of m, a version of an edited message in the
+// history of its edits: what can be done with what it shows, and nothing that
+// is done to the message on Telegram.
+func (p *chatPage) versionActions(m model.Message) []menuAction {
+	var out []menuAction
+	if journalTarget(m) != 0 {
+		out = append(out, actionJournalShow)
+	}
+	protected := false
+	for _, part := range messageParts(m) {
+		protected = protected || part.NoForwards
+	}
+	if p.menuSelectedText(m) != "" {
+		out = append(out, actionCopySelected)
+	} else if !protected && menuText(m) != "" {
+		out = append(out, actionCopyText)
+	}
+	if canSaveHTML(m) {
+		out = append(out, actionSaveHTML)
+	}
+	if p.canSave(m) {
+		out = append(out, actionSave)
+	}
+	if p.messageMenu.packs.id == m.Key.MessageID && len(p.messageMenu.packs.found.refs) > 0 {
+		out = append(out, actionEmojiPacks)
+	}
+	if _, ok := p.source.(model.Translator); ok && (menuText(m) != "" || p.menuSelectedText(m) != "") {
+		out = append(out, actionTranslate)
+	}
+	return arrangeMenu(p.menus, menuMessage, out, p.messageActionID)
+}
+
+// edited reports whether a message, or a part of an album, shows that it was
+// edited.
+func edited(parts []model.Message) bool {
+	return slices.ContainsFunc(parts, func(m model.Message) bool { return !m.EditedAt.IsZero() })
+}
+
+// keptLookup finds, while the menu of a message is open, whether the cache
+// kept versions of one that does not show it was edited: Telegram hides some
+// edits, and an edit seen before under a reaction that came after it.
+type keptLookup struct {
+	id      model.MessageID
+	kept    bool
+	results chan bool
+	cancel  context.CancelFunc
+}
+
+func (k *keptLookup) has(m model.Message) bool { return k.kept && k.id == m.Key.MessageID }
+
+func (k *keptLookup) stop() {
+	if k.cancel != nil {
+		k.cancel()
+	}
+	*k = keptLookup{}
+}
+
+// start looks for the versions of m, if it was changed at all.
+func (k *keptLookup) start(p *chatPage, m model.Message) {
+	k.stop()
+	store, ok := p.source.(model.KeepStore)
+	parts := messageParts(m)
+	if !ok || p.newEditsPage == nil || m.Outgoing || edited(parts) ||
+		!slices.ContainsFunc(parts, func(m model.Message) bool { return !m.HiddenEditAt.IsZero() }) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	results := make(chan bool, 1)
+	k.id, k.results, k.cancel = m.Key.MessageID, results, cancel
+	go func() {
+		defer cancel()
+		// A search that fails finds none.
+		defer crash.Recover("kept versions of a message", func(*crash.Panic) { results <- false; p.invalidate() })
+		kept, err := store.MessageEdits(ctx, m)
+		results <- err == nil && len(kept) > 0
+		p.invalidate()
+	}()
+}
+
+// update takes a finished lookup.
+func (k *keptLookup) update() {
+	select {
+	case k.kept = <-k.results:
+		k.results = nil
+	default:
+	}
 }
 
 func (m *messageMenu) item(a menuAction) *surface {
@@ -334,6 +430,7 @@ func (m *messageMenu) item(a menuAction) *surface {
 func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 	m := &p.messageMenu
 	m.packs.update()
+	m.kept.update()
 	if !m.open {
 		return
 	}
@@ -429,8 +526,12 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		p.clearSelection()
 	case actionReacted:
 		p.reacted.open(p, m)
+	case actionJournalShow:
+		if id := journalTarget(m); id != 0 && p.showJournal != nil {
+			p.showJournal(id)
+		}
 	case actionEdits:
-		p.edits.open(p, m)
+		p.openEdits(m)
 	case actionTranslate:
 		p.translation.open(p, m, p.menuSelectedText(m), string(l.Language()))
 	case actionRepeat:
@@ -559,6 +660,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("menu.clear_selection")
 	case actionRead:
 		return l.T("menu.read")
+	case actionJournalShow:
+		return l.T("journal.show")
 	case actionEdits:
 		return l.T("menu.edits")
 	case actionFilter:
@@ -636,6 +739,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconReacted
 	case actionRead:
 		return iconRead
+	case actionJournalShow:
+		return iconViewInChat
 	case actionEdits:
 		return iconHistory
 	case actionFilter:

@@ -26,8 +26,9 @@ import (
 // A reference of source refMessage is a message as it is; one of
 // refEdit, an earlier version of it the cache keeps (edits). A reference
 // is protected when its message was deleted by Telegram and kept here, or
-// is such an earlier version: Telegram has neither any more, and their
-// media may not download again. A protected object is never evicted.
+// is such an earlier version, kept while deleted messages were too:
+// Telegram has neither any more, and their media may not download again. A
+// protected object is never evicted.
 const refsSchema = `
  CREATE TABLE IF NOT EXISTS media_refs(object TEXT NOT NULL,chat INTEGER NOT NULL,message INTEGER NOT NULL,source INTEGER NOT NULL,kind INTEGER NOT NULL,protected INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(object,chat,message,source)) WITHOUT ROWID;
  CREATE INDEX IF NOT EXISTS media_refs_message ON media_refs(chat,message);

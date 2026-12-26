@@ -66,8 +66,8 @@ func TestKeepDeleted(t *testing.T) {
 	}
 }
 
-// An edit of someone's message keeps the text it had; the account's own
-// messages and edits that keep the text keep nothing.
+// An edit of someone's message keeps what it was; the account's own
+// messages and edits that change nothing it says keep nothing.
 func TestKeepEdits(t *testing.T) {
 	c := keepCache(t)
 	ctx := context.Background()
@@ -96,5 +96,34 @@ func TestKeepEdits(t *testing.T) {
 	}
 	if edits, _ := c.Edits(ctx, 1, 6); len(edits) != 0 {
 		t.Fatalf("own edits kept: %+v", edits)
+	}
+}
+
+// An edit that replaced the media keeps the version with the old one,
+// whose file is protected only while deleted messages are kept.
+func TestKeepReplacedMedia(t *testing.T) {
+	for _, keepDeleted := range []bool{false, true} {
+		c := keepCache(t)
+		c.SetKeep(keepDeleted, true)
+		ctx := context.Background()
+		old := msg(1, 5, "caption")
+		old.Kind, old.Media = model.MessagePhoto, &model.MessageMedia{ID: "photo/1/x"}
+		edited := old
+		edited.Media, edited.EditedAt = &model.MessageMedia{ID: "photo/2/x"}, time.Unix(200, 0)
+		for _, m := range []model.Message{old, edited} {
+			if err := c.SaveMessages(ctx, []model.Message{m}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		edits, err := c.Edits(ctx, 1, 5)
+		if err != nil || len(edits) != 1 || edits[0].Media == nil || edits[0].Media.ID != "photo/1/x" {
+			t.Fatalf("keeping deleted %v: edits %+v, %v", keepDeleted, edits, err)
+		}
+		if got := c.ProtectedMedia("photo/1/x"); got != keepDeleted {
+			t.Errorf("keeping deleted %v: the photo replaced is protected: %v", keepDeleted, got)
+		}
+		if c.ProtectedMedia("photo/2/x") {
+			t.Error("the photo the message has is protected")
+		}
 	}
 }

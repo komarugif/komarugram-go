@@ -241,13 +241,22 @@ type Message struct {
 	SendError string `json:"-"`
 	// LocalPremium marks content kept only on this device.
 	LocalPremium bool `json:",omitempty"`
+	// Journal identifies local rows, including the service plate. AdminEventID
+	// lets media renew a file reference without looking up a deleted message.
+	AdminEventID int64         `json:",omitempty"`
+	Journal      *JournalEvent `json:"-"`
+	// VersionOf is set for an earlier version of an edited message, or the
+	// message as it is among them, in the history of its edits (Versions):
+	// the id of that message, whose own is made up.
+	VersionOf MessageID `json:"-"`
 }
 
 // Local reports whether m is not a message of Telegram's yet, but one the
-// client shows on its own: a draft a bot streams, or a message on its way.
+// client shows on its own: a draft a bot streams, a message on its way, or
+// a version of an edited one.
 // It is not one to reply to, select or keep the layout of.
 func (m Message) Local() bool {
-	return m.Streaming || m.Sending || m.LocalPremium && m.Key.MessageID < 0
+	return m.Journal != nil || m.Streaming || m.Sending || m.VersionOf != 0 || m.LocalPremium && m.Key.MessageID < 0
 }
 
 // GeneralTopic is the id of the topic every forum has, whose messages have

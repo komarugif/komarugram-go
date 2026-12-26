@@ -181,6 +181,9 @@ func (a *App) closeComments() {
 	if a.comments != nil && a.comments.composer != nil {
 		a.comments.composer.cancelRecording()
 	}
+	if a.comments != nil {
+		a.comments.closeEdits()
+	}
 	if a.thread == nil {
 		return
 	}

@@ -301,18 +301,44 @@ func TestLandedMessageDoesNotFlyAgain(t *testing.T) {
 	}
 }
 
-// A message flies from the composer to where its row is: at the bottom of
-// the view, or, in a history too short to fill it, under the rows above.
+// A message flies from the composer to where its row is: over the rows after
+// it, at the bottom of the view, in a history too short to fill it as well.
 func TestFlightStartsUnderItsRow(t *testing.T) {
-	p := chatPage{viewHeight: 720}
-	p.heights = model.NewHeightIndex([]int{100, 180})
-	if top := p.endTop(1, 180); top != 100 {
-		t.Fatalf("in a short history the row is at %d, want 100", top)
+	h := newSendHarness(t)
+	short := &shortHistory{ConversationStore: h.p.source, last: 3}
+	h.p.source = short
+	h.chat = 5
+	for range 3 {
+		h.frame()
 	}
-	p.heights = model.NewHeightIndex([]int{800, 180})
-	if top := p.endTop(1, 180); top != 720-180 {
-		t.Fatalf("in a long history the row is at %d, want %d", top, 720-180)
+	sendAndWait(t, h, "hello")
+	p := h.p
+	free := p.viewHeight - int(p.heights.Total())
+	if free <= 0 {
+		t.Fatalf("the history fills the view: %d over", -free)
 	}
+	for i := range p.messages {
+		top, bottom := int(p.heights.Prefix(i)), int(p.heights.Prefix(i+1))
+		// The list's offset is where its first row was drawn.
+		if got, want := p.endTop(i, bottom-top), top-p.list.Position.Offset; got != want {
+			t.Errorf("row %d is taken to be at %d, and is at %d", i, got, want)
+		}
+	}
+}
+
+// shortHistory shows only the last messages a chat had, and those sent since.
+type shortHistory struct {
+	model.ConversationStore
+	last, skip int
+}
+
+func (s *shortHistory) History(chat int64) model.History {
+	h := s.ConversationStore.History(chat)
+	if s.skip == 0 {
+		s.skip = len(h.Messages) - s.last
+	}
+	h.Messages = h.Messages[s.skip:]
+	return h
 }
 
 // A message of another user that comes at the end of the history rises to

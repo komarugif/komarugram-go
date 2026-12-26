@@ -230,6 +230,7 @@ type settingsPage struct {
 	keep     func() preferences.Keep
 	setKeep  func(preferences.Keep)
 	keepOpts *toggle.Toggle[string]
+	journal  journalSettings
 	// notifyView changes notifications; hidden without its functions.
 	notifyView *notifySettings
 	// translation is the chats' translation; hidden without its
@@ -1169,6 +1170,12 @@ func (p *settingsPage) Layout(gtx layout.Context, mode themeMode, system appeara
 						return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return p.cardHeight("Layout-6").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.layoutKeep(gtx, l) }, defaultCardPadding)
 						})
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if p.journal.get == nil {
+							return layout.Dimensions{}
+						}
+						return p.cardHeight("journal").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.journal.layout(gtx, l) }, defaultCardPadding)
 					}),
 				)
 			}

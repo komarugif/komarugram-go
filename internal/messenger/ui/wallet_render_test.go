@@ -90,6 +90,9 @@ func walletRender(t *testing.T) {
 		}
 		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "news")
 		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme", "ghost")
+		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = true })
+		checkOrder(a.navigationSlots()[6:], "downloads", "journal", "settings", "theme", "ghost")
+		a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = false })
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
 		l := a.catalog()

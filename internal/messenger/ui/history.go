@@ -228,10 +228,22 @@ type chatPage struct {
 	blockUser  func(chat model.Chat)
 	// pinned is the bar of the chat's pinned messages.
 	pinned pinnedBar
-	// reacted lists who reacted to a message; edits, the versions of an
-	// edited one.
+	// reacted lists who reacted to a message.
 	reacted reactedDialog
-	edits   editsDialog
+	// edits is the history of a message's edits, over the page, whose own
+	// page newEditsPage makes; nil where there is none to open. overChat is
+	// set for such a page: the one it is over.
+	edits                       editsView
+	journal                     journalView
+	journalVisible              func() bool
+	journalPrefs                func() preferences.Visibility
+	showJournal                 func(model.MessageID)
+	newEditsPage                func(model.ConversationStore) *chatPage
+	overChat                    *chatPage
+	overlayEmpty, overlayFailed string
+	// overlayTold is what the page over a chat last said in place of
+	// messages: it stays while other ones are read.
+	overlayTold string
 	// polls keep the state of the polls and checklists shown; pollVotes
 	// lists who voted in a public poll, and pollStop asks before one is
 	// closed.
@@ -751,6 +763,14 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.journal.page != nil {
+		p.journal.close()
+		p.journal.page.Close()
+	}
+	if p.edits.page != nil {
+		p.edits.source.clear()
+		p.edits.page.Close()
+	}
 	if !p.sharedAudio {
 		p.audio.stop()
 	}
@@ -931,7 +951,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.pollVotes.stop()
 			p.gift = nil
 			p.pollStop.modal.Hide()
-			p.edits.stop()
+			p.closeEdits()
 			p.shot.stop()
 			p.stickerVideo.close()
 			p.albumSave = albumSaveDialog{}
@@ -1147,6 +1167,10 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if classic {
 		bottom, tail = bar, gtx.Dp(8)
 	}
+	if p.composer == nil {
+		// Nothing lies over the end, as in the history of edits.
+		tail = gtx.Dp(8)
+	}
 	if reply > 0 {
 		if classic {
 			bottom += reply
@@ -1187,13 +1211,17 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	var commentsNotice op.CallOp
 	noticeHeight := 0
+	under := p.editsNotice(history, l)
 	if len(p.below) == 0 && p.emptyComments(history) {
+		under = l.T("comments.empty")
+	}
+	if under != "" {
 		record := op.Record(gtx.Ops)
 		notice := body
 		notice.Constraints.Min.Y = 0
 		noticeHeight = layout.Inset{Top: 4, Bottom: 4, Left: rowInsetLeft, Right: rowInsetRight}.Layout(notice, func(gtx layout.Context) layout.Dimensions {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return servicePlate(gtx, l.T("comments.empty"), nil)
+				return servicePlate(gtx, under, nil)
 			})
 		}).Size.Y
 		commentsNotice = record.Stop()
@@ -1208,14 +1236,29 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 					return layout.Dimensions{}
 				}
 				if history.LoadingOlder {
+					if p.overChat != nil && !p.loadRing(gtx, true) {
+						// Most reads take a few frames: a ring for each blinked.
+						if p.overlayTold != "" {
+							return pill(gtx, l.T(p.overlayTold))
+						}
+						return layout.Dimensions{}
+					}
 					return p.loader.sized(gtx, l, 32)
 				}
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
+				if p.overChat != nil {
+					p.overlayTold = p.overlayEmpty
+					if history.Err != nil {
+						p.overlayTold = p.overlayFailed
+					}
+					return pill(gtx, l.T(p.overlayTold))
+				}
 				return pill(gtx, l.T("history.empty"))
 			})
 		}
+		p.overlayTold = ""
 		p.selectionEvents(gtx)
 		p.viewHeight = gtx.Constraints.Max.Y
 		p.viewerBounds = image.Rectangle{}
@@ -1403,7 +1446,6 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.gift = nil
 	}
 	p.pollStop.layout(gtx, p, l)
-	p.edits.layout(gtx, p, l)
 	p.shot.layout(gtx, p, l)
 	p.stickerVideo.layout(gtx, p, l)
 	p.albumSave.layout(gtx, p, l)

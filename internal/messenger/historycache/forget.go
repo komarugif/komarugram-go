@@ -72,7 +72,7 @@ func (c *Cache) forgetBatch(ctx context.Context, chat int64, upTo int) (more boo
 			until = last.Int64
 		}
 		for _, q := range []string{
-			`DELETE FROM media_refs WHERE chat=? AND message<=?`,
+			`DELETE FROM media_refs WHERE source<>3 AND chat=? AND message<=?`,
 			`DELETE FROM edits WHERE chat=? AND id<=?`,
 			`DELETE FROM messages WHERE chat=? AND id<=?`,
 		} {

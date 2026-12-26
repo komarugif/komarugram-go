@@ -250,6 +250,11 @@ func (s *Store) noteFloodWait(key string, wait time.Duration) {
 }
 
 func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
+	if m.AdminEventID != 0 {
+		return s.refreshAdminReference(ctx, m.Original())
+	}
+	// A version of an edited message is asked for as the message.
+	m = m.Original()
 	c := s.history
 	c.mu.Lock()
 	api, peer, start := c.api, c.peers[m.Key.ChatID], c.generation

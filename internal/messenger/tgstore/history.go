@@ -327,6 +327,14 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 		s.inline.recent.data = rating
 		s.inline.recent.mu.Unlock()
 		c.cache = cache
+		j := &s.journal
+		j.mu.Lock()
+		j.wake, j.stop = make(chan struct{}, 1), make(chan struct{})
+		if j.days > 0 {
+			j.wake <- struct{}{}
+		}
+		j.mu.Unlock()
+		c.wg.Go(func() { s.journalWriter(cache) })
 		c.wg.Go(func() {
 			for save := range c.saves {
 				saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -418,6 +426,9 @@ func (s *Store) Close() (err error) {
 	langpack.Unwatch(s)
 	c.watch.stopPolls()
 	close(c.saves)
+	if s.journal.stop != nil {
+		close(s.journal.stop)
+	}
 	pool, cache := c.pool, c.cache
 	c.mu.Unlock()
 	c.wg.Wait()
@@ -1842,6 +1853,49 @@ func addMediaRefs(refs map[string]fileLocation, media *model.MessageMedia, ref f
 	return nil
 }
 
+// messageRefs is where the media of m download from: its own, a gift's, a
+// link preview's and an article's. raw is what m was converted from, and ref
+// what the conversion gave with it. inlines are the thumbnails whose bytes
+// came with the message, to be kept as they are.
+func messageRefs(raw tg.MessageClass, m model.Message, ref *fileLocation) (refs map[string]fileLocation, inlines []*model.MessageMedia) {
+	refs = map[string]fileLocation{}
+	switch raw := raw.(type) {
+	case *tg.Message:
+		if rich, ok := raw.GetRichMessage(); ok {
+			inlines = richRefs(rich, refs)
+		}
+	case *tg.MessageService:
+		if m.Gift == nil || m.Gift.Pattern == nil {
+			break
+		}
+		// A unique gift's pattern, renewed by its message as its picture.
+		if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
+			if d, ok := pattern.(*tg.Document); ok {
+				_, _, pref := documentMedia(d)
+				if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
+					inlines = append(inlines, inline)
+				}
+			}
+		}
+	}
+	media := m.Media
+	if media == nil && m.Gift != nil {
+		media = m.Gift.Sticker
+	}
+	if media == nil && m.WebPage != nil {
+		media = m.WebPage.Photo
+		if m.WebPage.Video != nil {
+			media = m.WebPage.Video
+		}
+	}
+	if ref != nil && media != nil {
+		if inline := addMediaRefs(refs, media, *ref); inline != nil {
+			inlines = append(inlines, inline)
+		}
+	}
+	return refs, inlines
+}
+
 // convert turns raw messages into the model's, and keeps where their media
 // can be downloaded from. Messages deleted, or changed by an update newer
 // than start, are left out. The caller holds c.apply.
@@ -1878,24 +1932,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 			}
 		}
 		s.applyWebMShape(ctx, m.Media)
-		refs := map[string]fileLocation{}
-		var inlines []*model.MessageMedia
-		if raw, ok := r.(*tg.Message); ok {
-			if rich, ok := raw.GetRichMessage(); ok {
-				inlines = richRefs(rich, refs)
-			}
-		}
-		if raw, ok := r.(*tg.MessageService); ok && m.Gift != nil && m.Gift.Pattern != nil {
-			// A unique gift's pattern, renewed by its message as its picture.
-			if _, _, pattern := actionGift(raw.Action, nil); pattern != nil {
-				if d, ok := pattern.(*tg.Document); ok {
-					_, _, pref := documentMedia(d)
-					if inline := addMediaRefs(refs, m.Gift.Pattern, *pref); inline != nil {
-						inlines = append(inlines, inline)
-					}
-				}
-			}
-		}
+		refs, inlines := messageRefs(r, m, ref)
 		c.mu.Lock()
 		if c.deleted[m.Key] || (m.Key.ChatID > -1000000000000 && c.globalDeleted[int(m.Key.MessageID)]) || (!live && c.touched[m.Key] > start) {
 			c.mu.Unlock()
@@ -1911,21 +1948,6 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		}
 		own := m.Outgoing || m.Post || m.Key.ChatID == self
 		c.notePendingAlbumPart(m, ref, own)
-		media := m.Media
-		if media == nil && m.Gift != nil {
-			media = m.Gift.Sticker
-		}
-		if media == nil && m.WebPage != nil {
-			media = m.WebPage.Photo
-			if m.WebPage.Video != nil {
-				media = m.WebPage.Video
-			}
-		}
-		if ref != nil && media != nil {
-			if inline := addMediaRefs(refs, media, *ref); inline != nil {
-				inlines = append(inlines, inline)
-			}
-		}
 		// A page ArchiveChat saves is kept in the cache's refs alone, which
 		// find them when they are asked for: a chat of a million messages
 		// would fill the memory.
@@ -2069,6 +2091,9 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			msg = u.Message
 			s.noteEdit(u.Message)
 		case *tg.UpdateEditChannelMessage:
+			if m, ok := u.Message.(*tg.Message); ok {
+				s.adminChanged(peerID(m.PeerID))
+			}
 			msg = u.Message
 			s.storageEdited(u.Message)
 			s.noteEdit(u.Message)
@@ -2076,10 +2101,11 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			ids = u.Messages
 		case *tg.UpdateChannelAvailableMessages:
 			// The account cleared a supergroup's history elsewhere.
-			if e := s.historyCleared(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID); e != nil {
+			if e := s.clearJournalHistory(ctx, peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.AvailableMinID, false); e != nil {
 				return e
 			}
 		case *tg.UpdateDeleteChannelMessages:
+			s.adminChanged(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}))
 			ids = u.Messages
 			chat = peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
 		case *tg.UpdateMessageReactions:
@@ -2233,6 +2259,7 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 	for i, m := range ms {
 		chat := s.mergeDialogUpdate(m, merged[i], fresh)
 		if !fresh {
+			s.journal.revision.Add(1)
 			continue
 		}
 		for _, r := range raw {
@@ -2240,6 +2267,9 @@ func (s *Store) applyMessageUpdates(ctx context.Context, raw []tg.MessageClass, 
 				continue
 			}
 			s.noteMention(r, m, merged[i].isNew)
+			if merged[i].isNew && rawMarked(r, model.UnreadMentions) {
+				s.journal.mention(chat, m)
+			}
 			if merged[i].isNew {
 				s.notice(m, chat, r)
 			}
@@ -2343,6 +2373,9 @@ func (s *Store) mergeDialogUpdate(m model.Message, merged messageMerge, fresh bo
 			s.localInbox.mark(chat.ID)
 		}
 		chats = append(chats, chat)
+		if fresh {
+			s.journal.chat(chat, model.JournalChatNew, false)
+		}
 	}
 	model.SortChats(chats)
 	s.chats = chats
@@ -2434,6 +2467,16 @@ func (s *Store) dropMessages(ctx context.Context, chat int64, ids []int, kept bo
 func (s *Store) replaceDeletedPreviews(ctx context.Context, tops map[int64]int) {
 	c := s.history
 	for chat, top := range tops {
+		if chat > 0 && s.journal.on.Load() {
+			s.mu.RLock()
+			for _, ch := range s.chats {
+				if ch.ID == chat && ch.Kind == model.KindUser {
+					s.journal.check(ch)
+					break
+				}
+			}
+			s.mu.RUnlock()
+		}
 		c.mu.Lock()
 		// A message kept deleted is not the chat's last one.
 		var last []model.Message

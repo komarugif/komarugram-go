@@ -26,7 +26,7 @@ import (
 type Cache struct {
 	mu sync.Mutex
 	// keepDeleted keeps messages Telegram deleted, marked so;
-	// keepEdits keeps the text others' messages had before an edit. They
+	// keepEdits keeps what others' messages were before an edit. They
 	// are not under mu: the window sets them, and must not wait for
 	// whoever holds the cache.
 	keepDeleted, keepEdits atomic.Bool
@@ -165,7 +165,7 @@ func (c *Cache) open() error {
  CREATE INDEX IF NOT EXISTS gifs ON messages(chat,id) WHERE ` + gifWhere + `;
  CREATE INDEX IF NOT EXISTS chat_audio ON messages(chat,id) WHERE ` + audioWhere + `;
  CREATE INDEX IF NOT EXISTS chat_stories ON messages(chat,id) WHERE ` + storyWhere + `;`)
-	for _, col := range [][3]string{{"downloads", "topic", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "kind", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "thumb", "BLOB"},
+	for _, col := range [][3]string{{"edits", "replaced", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "topic", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "kind", "INTEGER NOT NULL DEFAULT 0"}, {"downloads", "thumb", "BLOB"},
 		// The object a medium belongs to and its kind (refs.go); NULL until
 		// the backfill gives rows of before them.
 		{"media", "object", "TEXT"}, {"media", "kind", "INTEGER NOT NULL DEFAULT 0"},
@@ -175,7 +175,7 @@ func (c *Cache) open() error {
 		}
 	}
 	if err == nil {
-		_, err = c.db.Exec(storageSchema)
+		_, err = c.db.Exec(journalSchema + storageSchema)
 	}
 	if err == nil {
 		err = c.loadProtectedLocked()
@@ -419,7 +419,7 @@ func (c *Cache) saveBatch(ctx context.Context, msgs []model.Message) error {
 			}
 		}
 		if c.keepEdits.Load() && !m.Outgoing {
-			kept, err := keepEdit(ctx, q, m)
+			kept, err := keepEdit(ctx, q, m, c.keepDeleted.Load())
 			if err != nil {
 				return err
 			}

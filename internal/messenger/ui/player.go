@@ -160,8 +160,8 @@ func (p *chatPage) playFromViewer(gtx layout.Context, v *mediaViewer, media *cha
 // playerAskedOver is the page whose choice of a player lies over a viewer,
 // nil when none does: the viewer takes no input meanwhile.
 func (a *App) playerAskedOver() *chatPage {
-	for _, p := range []*chatPage{a.history, a.comments} {
-		if p != nil && p.playerChoice.viewer != nil && p.playerChoice.modal.Shown() {
+	for _, p := range a.chatPages() {
+		if p.playerChoice.viewer != nil && p.playerChoice.modal.Shown() {
 			return p
 		}
 	}
