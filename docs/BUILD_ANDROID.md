@@ -479,6 +479,22 @@ The demo has a second account to try it with: Add account in the settings
 goes through the sign-in of `-demo-signin`. `-demo-panic` shows the report
 of a panic.
 
+## In the background
+
+The Gio fork tells of a stopped activity as of a minimized window
+(`Config.Suspended`), and the client does what it does on a desktop then: it
+gives back the GPU context, its pictures, loops and fonts, and five seconds
+later the memory to the system (`appwindow.Host`). Android ends first the
+processes that hold the most. What hangs on a window minimized works too: the
+lock, a recording cancelled, the text of the field kept as a draft.
+
+To look for a leak, repeat something, send the client to the background, wait
+ten seconds and read `adb shell dumpsys meminfo` of its process id; the Go heap
+is in "Unknown", with what the system has swapped out counted apart. What grows
+with each round leaks; what stops after the first is a cache. The C heap is
+"Heap Alloc" of "Native Heap". "Local Binders" grow by one with each return to
+the client until Java collects its garbage: that is no leak.
+
 ## What is known to be missing
 
 From reading the code, not from running it:
