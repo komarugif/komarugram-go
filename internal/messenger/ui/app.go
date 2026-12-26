@@ -60,6 +60,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	journal       *accountJournal
 	quit          func()
 	mediaLeases   [3]mediaLease
 	mediaRevision uint64
@@ -1316,6 +1317,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.closeJournal()
 	for i := range a.mediaLeases {
 		a.mediaLeases[i].drop()
 	}
@@ -1777,6 +1779,16 @@ func (a *App) Update(gtx layout.Context) {
 		global := a.preferences.Global()
 		a.settings.Update(gtx, themeMode(global.Theme), global.Language)
 	}
+	if a.section.kind == sectionJournal {
+		if !a.visibility().Journal.Sidebar {
+			a.openSection(gtx, section{kind: sectionAll})
+		} else if a.journal != nil {
+			a.journal.update(gtx, a)
+		}
+	}
+	if a.section.kind != sectionJournal && a.journal != nil {
+		a.closeJournal()
+	}
 	if a.section.kind == sectionDownloads && a.downloads != nil {
 		a.downloads.Update(gtx, a.catalog())
 	}
@@ -1873,6 +1885,9 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 
 func (a *App) navigationSlots() []drawerEntry {
 	slots := navigationSlots(a.dark(), a.visibility().Ghost.On, a.catalog())
+	if !a.visibility().Journal.Sidebar {
+		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionJournal })
+	}
 	if !a.newsAvailable() {
 		slots = slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
 	} else if source, ok := a.store.(model.NewsSource); ok {
@@ -2689,6 +2704,14 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 			return a.settings.Layout(gtx, a.themeMode(), a.window.Appearance.Scheme(), a.dark(), l)
 		case a.section.kind == sectionNews:
 			return a.news.layout(gtx, a)
+		case a.section.kind == sectionJournal:
+			if a.journal == nil {
+				a.openJournal()
+			}
+			if a.journal != nil {
+				return a.journal.layout(gtx, a.layoutAvatar, l)
+			}
+			return layoutEmptyPage(gtx, l)
 		case a.section.kind == sectionDownloads && a.downloads != nil:
 			return a.downloads.Layout(gtx, l, a.window.Motion.AnimationsEnabled())
 		case a.section.kind == sectionMoney && a.wallet != nil:
