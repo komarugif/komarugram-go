@@ -433,7 +433,7 @@ func settingsAccountsRender(t *testing.T) {
 			size = image.Pt(650, 760)
 		}
 	case "visibility":
-		show, size.Y = settingsVisibility, 2800
+		show, size.Y = settingsVisibility, 4200
 		must(prefs.PinVisibility("1", true))
 		must(prefs.ChangeVisibility("1", func(v *preferences.Visibility) {
 			v.Calm = preferences.Calm{On: true, KeepOnline: true, HidePaid: true}

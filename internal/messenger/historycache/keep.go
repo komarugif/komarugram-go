@@ -144,7 +144,7 @@ func keepEdit(ctx context.Context, tx querier, m model.Message, protect bool) (b
 	if !old.ReplacedBy(m) {
 		return false, nil
 	}
-	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload) VALUES(?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, old.VersionTime().Unix(), b)
+	res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO edits(chat,id,at,payload,replaced) VALUES(?,?,?,?,?)`, m.Key.ChatID, m.Key.MessageID, old.VersionTime().Unix(), b, m.VersionTime().Unix())
 	if err != nil {
 		return false, err
 	}

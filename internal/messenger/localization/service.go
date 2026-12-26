@@ -33,6 +33,9 @@ const pinnedTextLimit = 16
 // (HistoryItem::setServiceMessageByAction). An action it does not know is
 // a service message only; a hidden one, as a group's migration, is empty.
 func (c Catalog) Service(m model.Message, ctx ServiceContext) string {
+	if m.Journal != nil && m.Service != nil && m.Service.Kind == model.ServiceJournal {
+		return c.Journal(*m.Journal)
+	}
 	s := m.Service
 	if s == nil || s.Kind == "" {
 		return c.T("history.service")

@@ -631,6 +631,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		applyFonts(a.preferences.Global().Fonts, a.emojiPacks)
 		w.Invalidate()
 	}
+	a.settings.journal.get = func() preferences.Journal { return a.visibility().Journal }
+	a.settings.journal.set = func(j preferences.Journal) { a.changeVisibility(func(v *preferences.Visibility) { v.Journal = j }) }
 	a.settings.keep = func() preferences.Keep { return a.visibility().Keep }
 	a.settings.setKeep = func(k preferences.Keep) {
 		a.changeVisibility(func(v *preferences.Visibility) { v.Keep = k })
@@ -3015,6 +3017,10 @@ func (a *App) tellGhost() {
 	}
 	if local, ok := a.store.(model.LocalPremiumStore); ok {
 		local.SetLocalPremium(a.localParts(a.accountID()))
+	}
+	if j, ok := a.store.(model.JournalStore); ok {
+		opts := a.visibility().Journal
+		j.SetJournal(opts.On, opts.Days)
 	}
 	g, ok := a.store.(model.GhostStore)
 	if !ok {

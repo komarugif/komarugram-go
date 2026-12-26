@@ -52,6 +52,7 @@ const (
 	// ServiceTopicCreate and ServiceTopicEdit: a forum topic named Title
 	// was created, or renamed to Title, or closed or reopened (Reason is
 	// "closed" or "reopened").
+	ServiceJournal     ServiceKind = "journal"
 	ServiceTopicCreate ServiceKind = "topic_create"
 	ServiceTopicEdit   ServiceKind = "topic_edit"
 	// ServiceBoost: the sender boosted the group Count times.
