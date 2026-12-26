@@ -10,6 +10,7 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 
@@ -176,10 +177,8 @@ var (
 
 // folderIcon picks an icon for a folder by the kinds of chats it holds.
 func folderIcon(f model.Folder) wdk.IconWidget {
-	if icon := f.Emoticon; icon != "" {
-		return func(gtx layout.Context, col token.MatColor) layout.Dimensions {
-			return centeredLabel(gtx, icon, token.TypestyleTitleMedium, col, 1)
-		}
+	if f.Emoticon != "" {
+		return emojiIcon(f.Emoticon)
 	}
 	switch {
 	case f.Contacts || f.NonContacts:
@@ -192,6 +191,29 @@ func folderIcon(f model.Folder) wdk.IconWidget {
 		return iconBots
 	default:
 		return iconFolder
+	}
+}
+
+// emojiIcon draws an emoji in the place of an icon: a square of the size an
+// icon takes, the emoji in its middle. The label alone would take a line of
+// text at the top of what room there is.
+func emojiIcon(emoji string) wdk.IconWidget {
+	return func(gtx layout.Context, col token.MatColor) layout.Dimensions {
+		side := gtx.Constraints.Min.X
+		if side == 0 {
+			side = gtx.Dp(24)
+		}
+		side = min(side, gtx.Constraints.Max.X, gtx.Constraints.Max.Y)
+		macro := op.Record(gtx.Ops)
+		free := gtx
+		free.Constraints = layout.Constraints{Max: image.Pt(2*side, 2*side)}
+		dims := label(free, emoji, token.TypestyleTitleMedium, col, 1)
+		call := macro.Stop()
+		at := image.Pt((side-dims.Size.X)/2, (side-dims.Size.Y)/2)
+		return offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return layout.Dimensions{Size: image.Pt(side, side)}
+		})
 	}
 }
 

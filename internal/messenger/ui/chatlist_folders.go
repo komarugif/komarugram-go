@@ -17,6 +17,9 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+// folderChoiceRow is the height of a folder in the dialog.
+const folderChoiceRow = 48
+
 // chatFolderChoice belongs to the row which opened it, including when that
 // chat is different from the conversation currently open.
 type chatFolderChoice struct {
@@ -88,31 +91,30 @@ func (p *chatFolderChoice) layout(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	shown := p.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
-		width := min(gtx.Constraints.Max.X, gtx.Dp(400))
-		height := min(gtx.Constraints.Max.Y, gtx.Dp(144)+len(p.folders)*gtx.Dp(44), gtx.Dp(544))
-		gtx.Constraints = layout.Exact(image.Pt(width, height))
+		// What the title and the button take, and the card around them.
+		around := gtx.Dp(180)
+		rows := min(len(p.folders)*gtx.Dp(folderChoiceRow), max(gtx.Dp(folderChoiceRow), min(gtx.Constraints.Max.Y, gtx.Dp(560))-around))
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
+		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return p.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = gtx.Constraints.Max
 			sc := scheme(gtx)
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, chatRowLabel(p.action, l), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+					return label(gtx, chatRowLabel(p.action, l), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
 				}),
+				vspace(4),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, l.ChatTitle(p.chat), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 1)
 				}),
-				vspace(8), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				vspace(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, rows))
 					return p.list.Layout(gtx, len(p.folders), func(gtx layout.Context, i int) layout.Dimensions {
-						f := p.folders[i]
-						row := p.rows[f.ID]
-						if row == nil {
-							row = new(surface)
-							p.rows[f.ID] = row
-						}
-						gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(44)))
-						return menuRowTitle(gtx, row, folderIcon(f), f.Title, false, false, &f)
+						return p.row(gtx, &p.folders[i])
 					})
-				}), vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				}),
+				vspace(12),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &p.cancel, l.T("account.cancel")) })
 				}))
 		}, defaultCardPadding)
@@ -120,6 +122,35 @@ func (p *chatFolderChoice) layout(gtx layout.Context, l localization.Catalog) {
 	if !shown {
 		p.clear()
 	}
+}
+
+// row draws a folder of the list, as the rows of the other dialogs with a
+// list: rounded, a click on it chooses.
+func (p *chatFolderChoice) row(gtx layout.Context, f *model.Folder) layout.Dimensions {
+	r := p.rows[f.ID]
+	if r == nil {
+		r = new(surface)
+		p.rows[f.ID] = r
+	}
+	sc := scheme(gtx)
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(folderChoiceRow))
+	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: f.Title}
+	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		pad, icon := gtx.Dp(12), gtx.Dp(24)
+		offset(gtx, image.Pt(pad, (size.Y-icon)/2), func(gtx layout.Context) layout.Dimensions {
+			return exact(gtx, image.Pt(icon, icon), func(gtx layout.Context) layout.Dimensions {
+				return folderIcon(*f)(gtx, sc.SurfaceVariant.OnColor)
+			})
+		})
+		x := 2*pad + icon
+		inRect(gtx, image.Rect(x, 0, max(x, size.X-pad), size.Y), func(gtx layout.Context) layout.Dimensions {
+			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints.Min = image.Point{}
+				return folderTitleLabel(gtx, f.Title, f, token.TypestyleBodyLarge, sc.Surface.OnColor)
+			})
+		})
+		return layout.Dimensions{Size: size}
+	})
 }
 
 func (p *chatFolderChoice) clear() {
