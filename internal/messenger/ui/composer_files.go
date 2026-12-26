@@ -57,6 +57,7 @@ func chooseFile(ctx context.Context, filter *fileFilter) fileChoice {
 // documents, the page's in a browser. Haiku's filepanel has no filter, so it shows every file.
 func chooseFiles(ctx context.Context, filter *fileFilter, several bool) fileChoice {
 	if chosenCopies {
+		defer openSystemDialog()()
 		return chooseCopies(ctx, filter, several)
 	}
 	var patterns []string

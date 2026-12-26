@@ -358,6 +358,7 @@ service worker, which passes the click on.
   systems covered whole by another. The page tells of it (`onTabLeft`), and
   covers what was drawn last until the lock is, for a hidden page draws
   nothing. Videos, music and a recording go on, unlike in a window minimized.
+  A phone's dialog for files, which hides the page, does not lock it.
   There is no lock at closing to the tray, here and on Android: neither has
   one.
 - **The count** of unmuted chats with unread messages is in the page's title,

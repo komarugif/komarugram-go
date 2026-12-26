@@ -127,6 +127,13 @@ func viewCall(method, a, b string, id int64) (string, error) {
 	return intent.Call("komarugram.miniapp.Pages", method, a, b, id)
 }
 
+// Uploading reports whether the system's dialog for the files a page asked for
+// is open: it covers the client, and only Java knows of it.
+func Uploading() bool {
+	open, err := viewCall("uploading", "", "", 0)
+	return err == nil && open != ""
+}
+
 // views are the pages by the numbers Java knows them by.
 var views = struct {
 	sync.Mutex

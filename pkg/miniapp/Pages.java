@@ -194,6 +194,11 @@ final class Pages {
 		return "";
 	}
 
+	/** uploading tells whether the dialog for a page's files is open. */
+	static String uploading(Context ctx, String a, String b, long id) {
+		return UploadActivity.open ? "1" : "";
+	}
+
 	/** forget drops a page that is closed. */
 	static void forget(long id) {
 		pages.remove(id);

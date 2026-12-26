@@ -24,15 +24,20 @@ public final class UploadActivity extends Activity {
 	/** waiting is the page's, until it is answered; of the main thread. */
 	private static ValueCallback<Uri[]> waiting;
 
+	/** open is whether a page waits for an answer, for any thread. */
+	static volatile boolean open;
+
 	static void expect(ValueCallback<Uri[]> chosen) {
 		answer(null);
 		waiting = chosen;
+		open = chosen != null;
 	}
 
 	/** answer gives the page the files, null for none: it asks for no others before. */
 	static void answer(Uri[] files) {
 		ValueCallback<Uri[]> to = waiting;
 		waiting = null;
+		open = false;
 		if (to != null) {
 			to.onReceiveValue(files);
 		}

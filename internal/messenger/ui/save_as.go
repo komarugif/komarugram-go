@@ -21,6 +21,7 @@ import (
 // written there is given to finishExport.
 func chooseSavePath(ctx context.Context, name, kind string) (string, error) {
 	if stagedSaves {
+		defer openSystemDialog()()
 		return chooseExport(ctx, name)
 	}
 	dir := downloadsDir()

@@ -275,7 +275,10 @@ type App struct {
 	leaveSignIn  func()
 	security     *securityView
 	windowLocked *atomic.Bool
-	visualLock   *visualLockView
+	// outOfSight is set from when the window was minimized to when it is
+	// shown again.
+	outOfSight bool
+	visualLock *visualLockView
 	// compaction covers the window while the account's cache is compacted.
 	compaction compactionView
 	// disk tells of a disk without room for the cache.
@@ -2902,14 +2905,18 @@ func (a *App) SetMinimized(minimized bool) {
 	if minimized && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
-	if minimized {
+	// The window is told of one time out of sight more than once: as
+	// minimized and as suspended, and with each change of it meanwhile.
+	if minimized && !a.outOfSight {
 		a.LockHidden()
 	}
+	a.outOfSight = minimized
 }
 
 // LockHidden locks the window as it goes out of sight, if the settings ask
 // for it, and reports whether it is locked. A browser's page calls it for a
-// tab left: the window is not minimized then, and what it plays goes on.
+// tab left: the window is not minimized then, and what it plays goes on. The
+// system's dialog for files does not lock it.
 func (a *App) LockHidden() bool {
 	if a.windowLocked == nil || a.security == nil || a.security.manager == nil ||
 		!a.security.manager.State().Unlocked || !a.security.manager.Enabled() || a.signingIn() {
@@ -2918,7 +2925,7 @@ func (a *App) LockHidden() bool {
 	if a.windowLocked.Load() {
 		return true
 	}
-	if !a.preferences.Global().LockOnMinimize {
+	if !a.preferences.Global().LockOnMinimize || underSystemDialog() {
 		return false
 	}
 	a.windowLocked.Store(true)

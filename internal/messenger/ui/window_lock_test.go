@@ -42,21 +42,42 @@ func TestVisualLockTriggersAreIndependent(t *testing.T) {
 	}
 	locked.Store(false)
 	a.lastInput = time.Now()
-	a.SetMinimized(true)
-	if locked.Load() {
+	// hide has the window told as appwindow does, twice of one time out of
+	// sight, and shows it again.
+	hide := func() bool {
+		locked.Store(false)
+		a.SetMinimized(true)
+		a.SetSuspended(true)
+		a.SetMinimized(false)
+		return locked.Load()
+	}
+	if hide() {
 		t.Fatal("minimize locked while its option was off")
 	}
 	if err := prefs.SetWindowLock(0, true, true); err != nil {
 		t.Fatal(err)
 	}
-	a.SetMinimized(true)
-	if !locked.Load() {
+	if !hide() {
 		t.Fatal("minimize did not lock when enabled")
 	}
 	locked.Store(false)
 	a.SetSuspended(true) // Linux can report minimize without Mode=Minimized.
+	a.SetMinimized(false)
 	if !locked.Load() {
 		t.Fatal("suspended window did not lock")
+	}
+
+	closed := openSystemDialog()
+	if hide() {
+		t.Fatal("the system's dialog for files locked the window")
+	}
+	if !hide() {
+		t.Fatal("a dialog that never closed keeps the window from locking for good")
+	}
+	closed()
+	openSystemDialog()()
+	if !hide() {
+		t.Fatal("a dialog closed keeps the window from locking")
 	}
 }
 

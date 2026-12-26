@@ -488,7 +488,9 @@ gives back the GPU context, its pictures, loops and fonts, and five seconds
 later the memory to the system (`appwindow.Host`). Android ends first the
 processes that hold the most. What hangs on a window minimized works too: the
 lock, a recording cancelled, the text of the field kept as a draft. Android
-tells of the stop within half a second of leaving.
+tells of the stop within half a second of leaving. The system's dialog for
+files covers the client the same way and does not lock it
+(`openSystemDialog`); left from there for the home screen, it stays open.
 
 The memory is the system's at once because the workflow builds with
 `-X=runtime.godebugDefault=madvdontneed=1`, as Go is on Linux. To Go, Android
