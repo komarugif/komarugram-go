@@ -1217,7 +1217,11 @@ size-stability fixes remain in place.
   media and navigation. The journal and search share `layoutFilterHeader`.
   Only administrators of eligible channels and supergroups get the
   Telegram tab. The other tab merges local events with versions from
-  the edit history. `JOURNAL_PNG_DIR` saves the lists, tabs, filter,
+  the edit history. What is shown stays while anything is read. A look
+  for newer events tells nothing of itself. Events of other filters take
+  the place of those shown in one frame, once they come
+  (`journalHistory.replace`, `replaced`). The ring is for a read the user
+  waits for that takes over `ringDelay`. `JOURNAL_PNG_DIR` saves the lists, tabs, filter,
   hover, empty and offline states at desktop and phone widths.
 - **Communities** (`community.go`, `model.CommunitySource`): a community
   shown as one chat (`Chat.Collapsed`) has one row in the list of all

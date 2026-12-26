@@ -79,14 +79,18 @@ func (h *journalHistory) loadAdmin(ctx context.Context, cancel context.CancelFun
 func (h *journalHistory) acceptAdmin(r adminRequest, page []model.AdminEvent, preview, offline bool, err error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.asked != r.asked {
-		return
-	}
+	h.deliver(r.asked, func() { h.takeAdmin(r, page, preview, offline, err) })
+}
+
+func (h *journalHistory) takeAdmin(r adminRequest, page []model.AdminEvent, preview, offline bool, err error) {
 	if !preview && (offline || !r.query.Disk || r.initial) {
 		h.notice = offline && !h.offline && (len(page) > 0 || len(h.events) > 0)
 		h.offline = offline
 	}
-	h.h.LoadingOlder = preview
+	if !preview {
+		// After what is saved here Telegram's answer is still to come.
+		h.busy, h.answered, h.h.LoadingOlder = false, true, false
+	}
 	h.h.Err = err
 	h.h.Revision++
 	if err != nil && len(h.events) > 0 {

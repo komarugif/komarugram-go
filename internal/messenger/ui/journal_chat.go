@@ -63,14 +63,23 @@ func (p *chatPage) openJournal() {
 	v.remote = v.admin != nil && v.admin.AdminLogAvailable(p.chat)
 	v.tabs = tabRow{}
 	v.telegram = filtersFor("delete", "edit", "pin", "join", "leave", "ban", "promote", "settings", "invite", "call")
+	v.clearPage()
 	v.reset(p)
 	p.invalidate()
 }
 
-func (v *journalView) reset(p *chatPage) {
+// clearPage empties the journal, for events of another source.
+func (v *journalView) clearPage() {
 	v.page.abandon()
 	v.page.media.Release()
+	v.page.overlayTold = ""
 	v.source.clear()
+}
+
+// reset reads the journal anew, for other filters or settings. The events
+// shown stay until the first answer replaces them.
+func (v *journalView) reset(p *chatPage) {
+	v.source.replace()
 	v.edits = p.journalPrefs().Keep.Edits
 	v.revision = v.source.store.JournalRevision(p.chat)
 	v.source.title = p.title
@@ -102,6 +111,11 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 		return false
 	}
 	v.layingOut = true
+	if v.source.replaced() {
+		// Other events are another history: it opens at its end, and none
+		// of them flies in.
+		v.page.abandon()
+	}
 	var tabs *tabRow
 	active := 1
 	reset := false
@@ -113,10 +127,12 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 		if n, ok := tabs.Clicked(gtx, active, 2); ok {
 			active = n
 			v.remote = n == 0
+			v.clearPage()
 			reset = true
 		}
 	} else if v.remote {
 		v.remote = false
+		v.clearPage()
 		reset = true
 	}
 	f := &v.filters
@@ -154,13 +170,22 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 	head := chatHead{back: v.back, title: l.T("journal.menu"), subtitle: l.ChatTitle(c)}
 	layoutChatPageHead(gtx, c, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return f.header(gtx, l, tabs, active) }),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				record := op.Record(gtx.Ops)
+				dims := f.header(gtx, l, tabs, active)
+				header := record.Stop()
+				fillWindowSurface(gtx, scheme(gtx).Surface.Color, dims.Size)
+				header.Add(gtx.Ops)
+				return dims
+			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				draw := func(gtx layout.Context) layout.Dimensions { return v.page.Layout(gtx, c, l, p.animated) }
 				if tabs == nil {
 					return draw(gtx)
 				}
 				size := gtx.Constraints.Max
+				// The history fades in as it slides, over nothing else.
+				fillRect(gtx, scheme(gtx).SurfaceContainerLow, size)
 				tabs.Slide(gtx, image.Rectangle{Max: size}, draw)
 				return layout.Dimensions{Size: size}
 			}))
@@ -174,8 +199,19 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 	return true
 }
 
+// journalHistory reads the events in the background. A request the user
+// waits for shows as a load (History.LoadingOlder); one that only looks for
+// newer events does not, and changes nothing until its answer comes.
 type journalHistory struct {
 	overlayHistory
+	// busy is set while a request is on its way, and answered once one
+	// ended, well or not.
+	busy, answered bool
+	// replacing is set while the events shown are of other filters than
+	// those asked for. arrived are the answers for the new ones, for the
+	// window to take (replaced).
+	replacing             bool
+	arrived               []func()
 	store                 model.JournalStore
 	admin                 model.AdminLogStore
 	adminKinds            []model.AdminKind
@@ -197,11 +233,24 @@ const journalStride = 32
 func (h *journalHistory) clear() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.stop()
+	h.replacing, h.answered = false, false
+	h.forget()
+}
+
+// stop drops the request on its way, and what came and was not taken yet.
+// The caller holds h.mu, as for forget and deliver.
+func (h *journalHistory) stop() {
 	if h.cancel != nil {
 		h.cancel()
 	}
 	h.asked++
-	h.h = model.History{Revision: h.h.Revision + 1}
+	h.busy, h.h.LoadingOlder, h.arrived = false, false, nil
+}
+
+// forget lets go of the events.
+func (h *journalHistory) forget() {
+	h.h = model.History{Revision: h.h.Revision + 1, LoadingOlder: h.h.LoadingOlder}
 	h.events = nil
 	h.disk, h.offline, h.notice = false, false, false
 	h.oldest, h.newest = 0, 0
@@ -209,23 +258,84 @@ func (h *journalHistory) clear() {
 	h.low, h.high = journalBase, journalBase
 }
 
+// replace keeps the events shown until those of the next request come.
+func (h *journalHistory) replace() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stop()
+	h.replacing = true
+	h.h.HasOlder = false
+	h.h.Revision++
+}
+
+// replaced puts the events that came after replace in place of those shown,
+// and tells whether it did. It is the window that calls it, before it lays
+// the history out, so that no frame shows some of both.
+func (h *journalHistory) replaced() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.arrived) == 0 {
+		return false
+	}
+	arrived := h.arrived
+	h.arrived, h.replacing = nil, false
+	h.forget()
+	for _, take := range arrived {
+		take()
+	}
+	return true
+}
+
+// deliver has take put the answer of request asked into the history, unless
+// it is not waited for any more.
+func (h *journalHistory) deliver(asked int, take func()) {
+	switch {
+	case h.asked != asked:
+	case h.replacing:
+		h.arrived = append(h.arrived, take)
+	default:
+		take()
+	}
+}
+
 func (h *journalHistory) LoadOlder(int64) { h.load(true) }
+
 func (h *journalHistory) load(older bool) bool {
 	h.mu.Lock()
-	if h.h.LoadingOlder || h.admin != nil && h.visible != nil && !h.visible() {
+	if h.admin != nil && h.visible != nil && !h.visible() {
 		h.mu.Unlock()
 		return false
 	}
+	if h.busy {
+		if older && !h.h.LoadingOlder {
+			// Older events are waited for now. The page asks for them again
+			// once the newer ones came.
+			h.h.LoadingOlder = true
+			h.h.Revision++
+			defer h.changed()
+		}
+		h.mu.Unlock()
+		return false
+	}
+	initial := len(h.events) == 0 || h.replacing
 	q := h.q
-	if older && len(h.events) > 0 {
+	if older && !initial {
 		q.Before = h.events[len(h.events)-1].Cursor()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	h.cancel, h.h.LoadingOlder, h.h.Err = cancel, true, nil
+	h.cancel, h.busy = cancel, true
+	if older || h.replacing || !h.answered {
+		h.h.LoadingOlder, h.h.Err = true, nil
+		h.h.Revision++
+		// The ring of a long load starts with a frame.
+		defer h.changed()
+	}
 	h.asked++
 	if h.admin != nil {
-		request := adminRequest{store: h.admin, query: model.AdminQuery{ChatID: q.ChatID, Kinds: h.adminKinds}, older: older, initial: len(h.events) == 0, asked: h.asked}
-		if older {
+		request := adminRequest{store: h.admin, query: model.AdminQuery{ChatID: q.ChatID, Kinds: h.adminKinds}, older: older, initial: initial, asked: h.asked}
+		if initial {
+			// From the newest event, whatever is shown meanwhile.
+		} else if older {
 			request.query.MaxID = h.oldest
 			request.query.Disk = h.disk
 		} else if h.offline {
@@ -235,25 +345,23 @@ func (h *journalHistory) load(older bool) bool {
 		} else {
 			request.query.MinID = h.newest
 		}
-		h.h.Revision++
 		h.mu.Unlock()
 		go h.loadAdmin(ctx, cancel, request)
 		return true
 	}
-	h.h.Revision++
 	asked := h.asked
 	h.mu.Unlock()
 	done := func(events []model.JournalEvent, err error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		if h.asked != asked {
-			return
-		}
-		h.h.LoadingOlder, h.h.Err = false, err
-		if err == nil {
-			h.merge(events, older)
-		}
-		h.h.Revision++
+		h.deliver(asked, func() {
+			h.busy, h.answered = false, true
+			h.h.LoadingOlder, h.h.Err = false, err
+			if err == nil {
+				h.merge(events, older)
+			}
+			h.h.Revision++
+		})
 	}
 	go func() {
 		defer cancel()

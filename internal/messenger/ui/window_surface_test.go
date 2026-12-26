@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -153,6 +154,67 @@ func TestWindowSurfacePixels(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The journal, in the sidebar and over a chat, leaves nothing of the window
+// unpainted, the history of a tab as it slides in too.
+func TestJournalCoversTheDesktop(t *testing.T) {
+	skipFrames(t)
+	size := image.Pt(1200, 900)
+	win, err := headless.NewWindow(size.X, size.Y)
+	if err != nil {
+		t.Skip("no GPU for headless rendering:", err)
+	}
+	defer win.Release()
+	prefs := preferences.Memory()
+	if err := prefs.SetWindowTransparency(40); err != nil {
+		t.Fatal(err)
+	}
+	a := New(testWindow(t), mockstore.New(time.Unix(1000, 0), 0), Services{Preferences: prefs, MiniApps: miniappprefs.New(miniapp.Ephemeral)})
+	defer a.Close()
+	a.changeVisibility(func(v *preferences.Visibility) { v.Journal.Sidebar = true })
+	ops, now := new(op.Ops), time.Unix(1000, 0)
+	frame := func() {
+		ops.Reset()
+		now = now.Add(time.Second / 60)
+		gtx := layout.Context{Ops: ops, Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+		wdk.InitMaterialThemeInContext(gtx, a.Theme(gtx))
+		a.Update(gtx)
+		a.layoutWindow(gtx, true)
+	}
+	opaque := func(what string, area image.Rectangle) {
+		t.Helper()
+		if err := win.Frame(ops); err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewRGBA(image.Rectangle{Max: size})
+		if err := win.Screenshot(img); err != nil {
+			t.Fatal(err)
+		}
+		for y := area.Min.Y; y < area.Max.Y; y += 7 {
+			for x := area.Min.X; x < area.Max.X; x += 7 {
+				if got := img.RGBAAt(x, y).A; got < 254 {
+					t.Fatalf("%s: alpha %d at %d,%d, want opaque", what, got, x, y)
+				}
+			}
+		}
+	}
+	a.section = section{kind: sectionJournal}
+	waitFor(t, "account events", frame, func() bool { return a.journal != nil && len(a.journal.rows) > 0 })
+	frame()
+	opaque("sidebar journal", image.Rect(100, 0, size.X, size.Y))
+
+	a.section = section{kind: sectionAll}
+	a.open(chatPick{ID: 3})
+	waitFor(t, "chat", frame, func() bool { return a.history.chat == 3 })
+	a.history.openJournal()
+	v := &a.history.journal
+	waitFor(t, "chat events", frame, func() bool { return v.open() && len(v.page.messages) > 0 })
+	v.tabs.Switch(0, 1)
+	for i := range 4 {
+		frame()
+		opaque(fmt.Sprintf("tab, frame %d", i), image.Rect(500, 170, size.X, size.Y))
 	}
 }
 

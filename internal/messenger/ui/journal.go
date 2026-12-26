@@ -11,6 +11,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/widget/scroll"
 	"gioui.org/layout"
+	"gioui.org/op"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -67,13 +68,14 @@ func (f *journalFilters) kinds() []model.JournalKind {
 	return kinds
 }
 
+// header draws the filters, and the tabs over them when there is row. What
+// is under them is the page's to paint.
 func (f *journalFilters) header(gtx layout.Context, l localization.Catalog, row *tabRow, active int) layout.Dimensions {
 	h := gtx.Dp(searchChipsHeight)
 	if row != nil {
 		h += gtx.Dp(searchTabsHeight)
 	}
 	size := image.Pt(gtx.Constraints.Max.X, h)
-	fillWindowSurface(gtx, scheme(gtx).Surface.Color, size)
 	layoutFilterHeader(gtx, row, []string{l.T("journal.telegram"), l.T("journal.device")}, active, &f.list, len(f.keys), func(gtx layout.Context, i int) layout.Dimensions {
 		return f.chips[i].Layout(gtx, l.T("journal."+f.keys[i]), f.selected[i], 0)
 	})
@@ -88,6 +90,10 @@ type journalResult struct {
 	events []model.JournalEvent
 	err    error
 }
+
+// accountJournal is the list of the account's events. What it shows stays
+// while it reads: newer events, or those of other filters, take its place
+// once they come.
 type accountJournal struct {
 	source      model.JournalStore
 	invalidate  func()
@@ -98,10 +104,16 @@ type accountJournal struct {
 	result      chan journalResult
 	revision    uint64
 	more, older bool
-	err         error
-	events      []model.JournalEvent
-	rows        []int // a negative index is the date above that event
-	buttons     map[int64]*surface
+	// refilter is set while the events of other filters are read, waited
+	// since when nothing shown can stand for what is read, and answered once
+	// anything was.
+	refilter bool
+	waited   time.Time
+	answered bool
+	err      error
+	events   []model.JournalEvent
+	rows     []int // a negative index is the date above that event
+	buttons  map[int64]*surface
 }
 
 func (a *App) openJournal() {
@@ -129,7 +141,7 @@ func (j *accountJournal) load(older bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	ch := make(chan journalResult, 1)
-	j.cancel, j.result, j.older, j.err = cancel, ch, older, nil
+	j.cancel, j.result, j.older = cancel, ch, older
 	q := model.JournalQuery{Kinds: j.filters.kinds()}
 	if older {
 		q.Before = j.events[len(j.events)-1].Cursor()
@@ -149,9 +161,7 @@ func (j *accountJournal) load(older bool) {
 
 func (j *accountJournal) update(gtx layout.Context, a *App) {
 	if j.filters.update(gtx) {
-		j.rows, j.events = nil, nil
-		clear(j.buttons)
-		j.list.Position = layout.Position{}
+		j.refilter, j.waited = true, gtx.Now
 		j.load(false)
 	}
 	for id, b := range j.buttons {
@@ -174,28 +184,7 @@ func (j *accountJournal) update(gtx layout.Context, a *App) {
 	}
 	select {
 	case r := <-j.result:
-		j.err, j.result = r.err, nil
-		j.more = len(r.events) == model.JournalPageSize
-		if !j.older {
-			// Keep already loaded older pages on a refresh.
-			if j.more && len(j.events) > 0 {
-				last := r.events[len(r.events)-1].Cursor()
-				i := slices.IndexFunc(j.events, last.Includes)
-				if i >= 0 {
-					r.events = append(r.events, j.events[i:]...)
-				}
-			}
-			j.events = nil
-			j.rows = nil
-		}
-		for _, e := range r.events {
-			i := len(j.events)
-			if i == 0 || !sameDay(j.events[i-1].At, e.At) {
-				j.rows = append(j.rows, ^i)
-			}
-			j.rows = append(j.rows, i)
-			j.events = append(j.events, e)
-		}
+		j.take(r)
 	default:
 	}
 	if j.result == nil {
@@ -207,7 +196,81 @@ func (j *accountJournal) update(gtx layout.Context, a *App) {
 	}
 }
 
+// take puts what was read into the list.
+func (j *accountJournal) take(r journalResult) {
+	refilter := j.refilter
+	j.err, j.result, j.refilter, j.answered = r.err, nil, false, true
+	if refilter {
+		j.rows, j.events = nil, nil
+		clear(j.buttons)
+		j.list.Position = layout.Position{}
+	}
+	if r.err != nil {
+		// What is shown stays, and is read again after the next event.
+		j.more = j.more && !j.older && !refilter
+		return
+	}
+	j.more = len(r.events) == model.JournalPageSize
+	// Newer events come over those in view, which stay where they are,
+	// unless the list is at its top.
+	pos := &j.list.Position
+	var seen int64
+	date := false
+	if !j.older && (pos.First > 0 || pos.Offset > 0) && pos.First < len(j.rows) {
+		n := j.rows[pos.First]
+		if date = n < 0; date {
+			n = ^n
+		}
+		seen = j.events[n].ID
+	}
+	if !j.older {
+		// Keep already loaded older pages on a refresh.
+		if j.more && len(j.events) > 0 {
+			last := r.events[len(r.events)-1].Cursor()
+			i := slices.IndexFunc(j.events, last.Includes)
+			if i >= 0 {
+				r.events = append(r.events, j.events[i:]...)
+			}
+		}
+		j.events, j.rows = nil, nil
+	}
+	for _, e := range r.events {
+		i := len(j.events)
+		if i == 0 || !sameDay(j.events[i-1].At, e.At) {
+			j.rows = append(j.rows, ^i)
+		}
+		j.rows = append(j.rows, i)
+		if e.ID == seen && seen != 0 {
+			pos.First = len(j.rows) - 1
+			if date && pos.First > 0 && j.rows[pos.First-1] < 0 {
+				pos.First--
+			}
+		}
+		j.events = append(j.events, e)
+	}
+}
+
+// waiting tells whether the ring shows for what is read into the empty
+// list: not for a look for newer events, nor before ringDelay, within which
+// the cache answers.
+func (j *accountJournal) waiting(gtx layout.Context) bool {
+	if j.result == nil || j.answered && !j.refilter {
+		return false
+	}
+	if j.waited.IsZero() {
+		j.waited = gtx.Now
+	}
+	if at := j.waited.Add(ringDelay); gtx.Now.Before(at) {
+		gtx.Execute(op.InvalidateCmd{At: at})
+		return false
+	}
+	return true
+}
+
 func (j *accountJournal) layout(gtx layout.Context, avatar avatarLayout, l localization.Catalog) layout.Dimensions {
+	// The window has no background of its own: unpainted, a page shows the
+	// desktop.
+	fillRect(gtx, scheme(gtx).SurfaceContainerLow, gtx.Constraints.Max)
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(pageMaxWidth), gtx.Constraints.Max.X)
 		gtx.Constraints.Min = gtx.Constraints.Max
@@ -216,8 +279,11 @@ func (j *accountJournal) layout(gtx layout.Context, avatar avatarLayout, l local
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if len(j.rows) == 0 {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						if j.result != nil {
+						if j.waiting(gtx) {
 							return j.loader.sized(gtx, l, 32)
+						}
+						if !j.answered {
+							return layout.Dimensions{}
 						}
 						if j.err != nil {
 							return pill(gtx, l.T("journal.failed"))

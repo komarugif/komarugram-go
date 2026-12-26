@@ -241,6 +241,9 @@ type chatPage struct {
 	newEditsPage                func(model.ConversationStore) *chatPage
 	overChat                    *chatPage
 	overlayEmpty, overlayFailed string
+	// overlayTold is what the page over a chat last said in place of
+	// messages: it stays while other ones are read.
+	overlayTold string
 	// polls keep the state of the polls and checklists shown; pollVotes
 	// lists who voted in a public poll, and pollStop asks before one is
 	// closed.
@@ -1233,20 +1236,29 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 					return layout.Dimensions{}
 				}
 				if history.LoadingOlder {
+					if p.overChat != nil && !p.loadRing(gtx, true) {
+						// Most reads take a few frames: a ring for each blinked.
+						if p.overlayTold != "" {
+							return pill(gtx, l.T(p.overlayTold))
+						}
+						return layout.Dimensions{}
+					}
 					return p.loader.sized(gtx, l, 32)
 				}
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
 				if p.overChat != nil {
+					p.overlayTold = p.overlayEmpty
 					if history.Err != nil {
-						return pill(gtx, l.T(p.overlayFailed))
+						p.overlayTold = p.overlayFailed
 					}
-					return pill(gtx, l.T(p.overlayEmpty))
+					return pill(gtx, l.T(p.overlayTold))
 				}
 				return pill(gtx, l.T("history.empty"))
 			})
 		}
+		p.overlayTold = ""
 		p.selectionEvents(gtx)
 		p.viewHeight = gtx.Constraints.Max.Y
 		p.viewerBounds = image.Rectangle{}

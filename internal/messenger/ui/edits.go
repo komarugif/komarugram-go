@@ -101,7 +101,7 @@ func (v *overlayView) close() {
 	v.clear()
 	// Opened again, the page starts afresh, at the end of its versions.
 	v.page.abandon()
-	v.page.messages, v.page.rows = nil, nil
+	v.page.messages, v.page.rows, v.page.overlayTold = nil, nil, ""
 	v.page.media.Release()
 }
 
@@ -240,7 +240,8 @@ func (e *editsHistory) load() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	e.asked++
-	e.cancel, e.h.Err, e.h.LoadingOlder = cancel, nil, true
+	// Read again, the versions shown are replaced once the new ones come.
+	e.cancel, e.h.Err, e.h.LoadingOlder = cancel, nil, len(e.h.Messages) == 0
 	e.h.Revision++
 	m, asked := e.msg, e.asked
 	e.mu.Unlock()
