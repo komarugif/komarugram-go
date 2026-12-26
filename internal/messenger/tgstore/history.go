@@ -405,6 +405,7 @@ func (s *Store) Close() (err error) {
 	c := s.history
 	c.mu.Lock()
 	if c.closing {
+	s.stopOffline()
 		c.mu.Unlock()
 		return nil
 	}

@@ -72,6 +72,9 @@ type measuredEncoder struct {
 	bytes, calls atomic.Int64
 }
 
+// Unwrap is the request measured, for a middleware after this one to know it.
+func (m *measuredEncoder) Unwrap() bin.Encoder { return m.Encoder }
+
 func (m *measuredEncoder) Encode(b *bin.Buffer) error {
 	n := len(b.Buf)
 	err := m.Encoder.Encode(b)

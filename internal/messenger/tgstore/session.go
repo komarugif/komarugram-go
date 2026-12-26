@@ -96,11 +96,19 @@ func (s *Store) Freeze() model.Freeze {
 
 // Middleware reads the client configuration again when Telegram refuses a
 // request with FROZEN_METHOD_INVALID and the account is not known to be
-// frozen: the account was frozen since the configuration was read.
+// frozen: the account was frozen since the configuration was read. It also
+// notes the requests that show the account online, for Ghost to take back.
 func (s *Store) Middleware() telegram.Middleware {
 	return telegram.MiddlewareFunc(func(next tg.Invoker) telegram.InvokeFunc {
 		return func(ctx context.Context, input bin.Encoder, output bin.Decoder) error {
+			online := bringsOnline(input)
+			if online {
+				s.holdOffline()
+			}
 			err := next.Invoke(ctx, input, output)
+			if err == nil && online {
+				s.wentOnline()
+			}
 			if tgerr.Is(err, "FROZEN_METHOD_INVALID") {
 				go s.frozenMethod()
 			}

@@ -57,6 +57,15 @@ type ghostState struct {
 	// told is when the status was sent last; toldOnline, which one.
 	told       time.Time
 	toldOnline bool
+	// offlineOwed is until when Telegram may show the account online by
+	// what it did, zero for not; offlineTimer goes off when it is to be
+	// told offline (ghost_offline.go).
+	offlineOwed  time.Time
+	offlineTimer patienceTimer
+	offlineTurn  uint64
+	// after starts offlineTimer, time.AfterFunc when nil; a test sets its
+	// own, to go off when it says.
+	after func(time.Duration, func()) patienceTimer
 }
 
 // SetReadOnly has the store tell Telegram nothing of what the account does,
@@ -277,14 +286,16 @@ func (s *Store) SetOnline(online bool) {
 	}
 }
 
-// TellOffline tells Telegram the account went offline, if it was told otherwise,
-// and waits for it, for a little: no window is left to tell it, and the connection
-// may stop right after. Telegram would show the account online for minutes.
+// TellOffline tells Telegram the account went offline, if it was told otherwise
+// or shows it online by what the account did, and waits for it, for a little: no
+// window is left to tell it, and the connection may stop right after. Telegram
+// would show the account online for minutes.
 func (s *Store) TellOffline() {
 	gs := &s.ghost
 	gs.mu.Lock()
 	gs.online = false
-	send := gs.toldOnline
+	send := gs.toldOnline || !gs.ghost.SendOnline && time.Now().Before(gs.offlineOwed)
+	gs.offlineOwed = time.Time{}
 	if send {
 		gs.toldOnline, gs.told = false, time.Now()
 	}
