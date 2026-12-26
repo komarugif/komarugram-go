@@ -175,7 +175,7 @@ func mixNRGBA(a, b color.NRGBA, t float32) color.NRGBA {
 func computeKomaruQRPalette(baseBg, accent color.NRGBA, dark bool) komaruQRPalette {
 	if dark {
 		return komaruQRPalette{
-			accent:      mixNRGBA(accent, color.NRGBA{255, 255, 255, 255}, 0.30),
+			accent:      accent,
 			cardBg:      mixNRGBA(baseBg, accent, 0.14),
 			qrSurface:   mixNRGBA(baseBg, color.NRGBA{R: 0, G: 0, B: 0, A: 255}, 0.22),
 			dotFg:       mixNRGBA(color.NRGBA{R: 255, G: 255, B: 255, A: 255}, accent, 0.14),
@@ -184,12 +184,11 @@ func computeKomaruQRPalette(baseBg, accent color.NRGBA, dark bool) komaruQRPalet
 			pillBg:      color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 38},
 		}
 	}
-	ink := color.NRGBA{R: 0x11, G: 0x24, B: 0x24, A: 255}
 	return komaruQRPalette{
-		accent:      mixNRGBA(accent, ink, 0.50),
+		accent:      accent,
 		cardBg:      mixNRGBA(baseBg, accent, 0.10),
 		qrSurface:   color.NRGBA{R: 255, G: 255, B: 255, A: 255},
-		dotFg:       mixNRGBA(ink, accent, 0.16),
+		dotFg:       mixNRGBA(color.NRGBA{R: 0x11, G: 0x24, B: 0x24, A: 255}, accent, 0.16),
 		border:      color.NRGBA{R: 0, G: 0, B: 0, A: 22},
 		innerBorder: color.NRGBA{R: 0, G: 0, B: 0, A: 14},
 		pillBg:      color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 32},
@@ -242,11 +241,11 @@ func (v *qrView) layoutCode(gtx layout.Context, link string, l localization.Cata
 		return layout.Dimensions{Size: image.Pt(plate, plate)}
 	}
 	// Whole pixels a module, for a sharp code.
-	modulePx := max(min(maxSize/v.code.Size, innerSize/(v.code.Size+8)), 1)
+	modulePx := max(maxSize/v.code.Size, 1)
 	size := modulePx * v.code.Size
 	corner := (plate - size) / 2
 	logo, gap := qrLogoPx(gtx, size)
-	hole := qrHole(v.code.Size, modulePx, min(logo+2*gap, size/5))
+	hole := qrHole(v.code.Size, modulePx, logo+2*gap)
 	drawKomaruQR(gtx, v.code, image.Pt(corner, corner), modulePx, hole, pal)
 	holePx := hole.Dx() * modulePx
 	logoPx := max(holePx-2*gap, 1)
@@ -261,36 +260,44 @@ func drawRoundedCard(gtx layout.Context, size image.Point, radius int, fill, bor
 	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: rr.Path(gtx.Ops), Width: 1}.Op())
 }
 
-// drawKomaruQR uses square finder frames and subtly rounded data modules
-// so the scanner can still locate the code's corners precisely.
+// drawKomaruQR draws rounded finder patterns and circular data dots.
 func drawKomaruQR(gtx layout.Context, code *qr.Code, origin image.Point, px int, hole image.Rectangle, pal komaruQRPalette) {
+	cell := float32(px)
 	count := code.Size
 	inFinder := func(col, row int) bool {
 		return (row < 7 && col < 7) || (row < 7 && col >= count-7) || (row >= count-7 && col < 7)
 	}
+	// Use whole-module insets for the three concentric shapes. A stroke
+	// around rounded half-module coordinates shifts the frame at odd sizes.
+	radii := [...]float64{2.05, 1.05, 0.85}
 	for _, corner := range [...]image.Point{{}, {X: count - 7}, {Y: count - 7}} {
 		at := origin.Add(corner.Mul(px))
+		frame := image.Rectangle{Min: at, Max: at.Add(image.Pt(7*px, 7*px))}
 		for inset, c := range [...]color.NRGBA{pal.accent, pal.qrSurface, pal.accent} {
-			margin := image.Pt(inset*px, inset*px)
-			bounds := image.Rectangle{Min: at.Add(margin), Max: at.Add(image.Pt(7*px, 7*px)).Sub(margin)}
-			paint.FillShape(gtx.Ops, c, clip.Rect(bounds).Op())
+			radius := int(math.Round(radii[inset] * float64(px)))
+			rr := clip.UniformRRect(frame.Inset(inset*px), radius)
+			paint.FillShape(gtx.Ops, c, rr.Op(gtx.Ops))
 		}
 	}
 
-	// Fill each module to its edges at the sampling axes. Rounded
-	// corners leave the centers and timing transitions clear to scanners.
-	radius := px / 4
+	// Circular data dots.
+	r := 0.41 * cell
+	var dots clip.Path
+	dots.Begin(gtx.Ops)
 	for row := 0; row < count; row++ {
 		for col := 0; col < count; col++ {
 			if inFinder(col, row) || image.Pt(col, row).In(hole) || !code.Black(col, row) {
 				continue
 			}
-			at := origin.Add(image.Pt(col*px, row*px))
-			bounds := image.Rectangle{Min: at, Max: at.Add(image.Pt(px, px))}
-			paint.FillShape(gtx.Ops, pal.dotFg, clip.UniformRRect(bounds, radius).Op(gtx.Ops))
+			cx := float32(origin.X) + (float32(col)+0.5)*cell
+			cy := float32(origin.Y) + (float32(row)+0.5)*cell
+			// Circle from 4 cubic/arc segments via Arc.
+			dots.MoveTo(f32.Pt(cx+r, cy))
+			dots.ArcTo(f32.Pt(cx, cy), f32.Pt(cx, cy), 2*math.Pi)
+			dots.Close()
 		}
 	}
-
+	paint.FillShape(gtx.Ops, pal.dotFg, clip.Outline{Path: dots.End()}.Op())
 }
 
 var (

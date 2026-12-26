@@ -262,8 +262,6 @@ func (p *chatInfo) layoutQRCard(gtx layout.Context, width int) layout.Dimensions
 	}
 	accent := token.NewMatColorFromHexRGB(qrGradients[q.choice][2]).AsNRGBA()
 	pal := computeKomaruQRPalette(baseBg, accent, dark)
-	// Keep an exported profile code readable without an inversion option.
-	ink := computeKomaruQRPalette(baseBg, accent, false)
 
 	avatar, ring, pad := gtx.Dp(qrCardAvatar), gtx.Dp(qrAvatarRing), gtx.Dp(qrCardPad)
 	// The card starts at the avatar's middle.
@@ -273,24 +271,24 @@ func (p *chatInfo) layoutQRCard(gtx layout.Context, width int) layout.Dimensions
 	macro := op.Record(gtx.Ops)
 	if q.code != nil {
 		// Whole pixels a module, for a sharp code.
-		modulePx := max((width-2*pad)/(q.code.Size+8), 1)
-		qrPad := 4 * modulePx
+		qrPad := max((width-2*pad)/16, gtx.Dp(10))
+		modulePx := max((width-2*pad-2*qrPad)/q.code.Size, 1)
 		size := modulePx * q.code.Size
 		boxSize := size + 2*qrPad
 		boxOrigin := image.Pt((width-boxSize)/2, y)
 		innerR := max(gtx.Dp(qrCardRadius)-qrPad*2/3, gtx.Dp(14))
 		offset(gtx, boxOrigin, func(gtx layout.Context) layout.Dimensions {
-			drawRoundedCard(gtx, image.Pt(boxSize, boxSize), innerR, ink.qrSurface, ink.innerBorder)
+			drawRoundedCard(gtx, image.Pt(boxSize, boxSize), innerR, pal.qrSurface, pal.innerBorder)
 			return layout.Dimensions{}
 		})
 		corner := image.Pt(boxOrigin.X+qrPad, boxOrigin.Y+qrPad)
 		logo, gap := qrLogoPx(gtx, size)
-		hole := qrHole(q.code.Size, modulePx, min(logo+2*gap, size/5))
-		drawKomaruQR(gtx, q.code, corner, modulePx, hole, ink)
+		hole := qrHole(q.code.Size, modulePx, logo+2*gap)
+		drawKomaruQR(gtx, q.code, corner, modulePx, hole, pal)
 		holePx := hole.Dx() * modulePx
 		logoPx := max(holePx-2*gap, 1)
 		holeOrigin := image.Pt(corner.X+hole.Min.X*modulePx, corner.Y+hole.Min.Y*modulePx)
-		drawKomaruCenterLogo(gtx, holeOrigin, holePx, logoPx, ink.qrSurface, ink.accent)
+		drawKomaruCenterLogo(gtx, holeOrigin, holePx, logoPx, pal.qrSurface, pal.accent)
 		y += boxSize + gtx.Dp(14)
 	}
 	// Username inside an accent-tinted pill.
