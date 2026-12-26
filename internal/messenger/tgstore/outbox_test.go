@@ -318,7 +318,7 @@ func TestOutgoingForwardKeepsCaptionsOutsidePartialAlbum(t *testing.T) {
 		t.Fatalf("pending captions differ from the requested forward: %+v", pending)
 	}
 	var calls []*tg.MessagesForwardMessagesRequest
-	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+	api := composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
 		r, ok := in.(*tg.MessagesForwardMessagesRequest)
 		if !ok {
 			return nil, fmt.Errorf("unexpected %T", in)
@@ -326,6 +326,10 @@ func TestOutgoingForwardKeepsCaptionsOutsidePartialAlbum(t *testing.T) {
 		calls = append(calls, r)
 		return &tg.Updates{}, nil
 	})
+	// The worker runs already.
+	s.history.mu.Lock()
+	s.history.api = api
+	s.history.mu.Unlock()
 	s.startOutgoing()
 	waitOutgoing(t, s, 0)
 	if len(calls) != 2 || !slices.Equal(calls[0].ID, []int{10, 12}) || !slices.Equal(calls[1].ID, []int{13}) {
