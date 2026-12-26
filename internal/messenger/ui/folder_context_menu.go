@@ -231,6 +231,18 @@ func (a *App) editNavigationFolder(gtx layout.Context, id int64) {
 	}
 }
 
+// createFolderWith opens the editor on a new folder with chat in it.
+func (a *App) createFolderWith(gtx layout.Context, chat int64) {
+	p := a.settings
+	if a.section.kind == sectionSettings && p.section == settingsFolders && p.folders.draft {
+		p.folders.leaveDraft(gtx, a.catalog(), func(next layout.Context) { a.createFolderWith(next, chat) })
+		return
+	}
+	a.openSection(gtx, section{kind: sectionSettings})
+	p.show(settingsFolders)
+	p.folders.begin(gtx, p, nil, model.Folder{Included: []int64{chat}})
+}
+
 func (m *folderContextMenu) run(a *App, action folderAction, unread []model.FolderReadChat) {
 	if m.pending != nil {
 		return

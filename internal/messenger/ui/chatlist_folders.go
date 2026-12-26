@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"image"
+	"slices"
 	"time"
 
 	"gio-mw/token"
 	"gio-mw/widget/scroll"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -160,8 +162,134 @@ func (p *chatFolderChoice) clear() {
 	p.rows = nil
 }
 
+// nests reports whether a opens the submenu of folders, as Telegram Desktop's
+// Add to folder: one for all of them, those the chat is in checked, where a
+// click adds the chat or takes it out. Without room for it the items that add
+// and that remove open the dialog of chatFolderChoice.
+func (m *chatRowMenu) nests(a chatRowAction) bool { return m.nested && a == chatRowAddFolder }
+
+// hasRoom reports whether the menu opened at has room for a submenu beside it.
+func (m *chatRowMenu) hasRoom(gtx layout.Context, at image.Point) bool {
+	width := gtx.Dp(menuWidth)
+	parent, _ := new(contextMenu).Place(gtx, at.Add(m.origin), m.window, image.Pt(width, 0))
+	_, ok := submenuSide(gtx, parent, width, m.window)
+	return ok
+}
+
+// nestedFolders are the folders of the submenu for c.
+func (m *chatRowMenu) nestedFolders(c model.Chat) (folders []nestedFolder) {
+	for _, f := range m.folderStore.Folders() {
+		if f.ID == 0 {
+			continue
+		}
+		rules := f
+		if m.section.kind == sectionArchive {
+			rules = rules.ForArchive()
+		}
+		folders = append(folders, nestedFolder{Folder: f, in: rules.Contains(c), removable: rules.CanRemoveChat(c)})
+	}
+	return folders
+}
+
+type nestedFolder struct {
+	model.Folder
+	// in tells that the chat is in the folder; removable, that it can be
+	// taken out: not the last one of a folder without rules.
+	in, removable bool
+}
+
+// canCreateFolder reports whether the submenu offers a new folder: within the
+// account's limit, as Telegram Desktop.
+func (m *chatRowMenu) canCreateFolder() bool {
+	if m.createFolder == nil {
+		return false
+	}
+	if m.premium == nil {
+		return true
+	}
+	limit := m.premium.Premium().Limit("dialog_filters_limit")
+	return limit <= 0 || len(m.folderStore.Folders())-1 < limit
+}
+
+// updateFolders opens and closes the submenu of folders as the pointer goes
+// over the menu, and does what its rows are clicked for. With Shift or Ctrl
+// the menus stay open, for another folder, as Telegram Desktop's.
+func (m *chatRowMenu) updateFolders(gtx layout.Context, c model.Chat, t *toast, l localization.Catalog) {
+	rowAt := func(at image.Point) int {
+		top := m.rect.Min.Y + gtx.Dp(menuPadding)
+		i := (at.Y - top) / gtx.Dp(menuItemHeight)
+		if !at.In(m.rect) || at.Y < top || i >= len(m.shown) {
+			return -1
+		}
+		return int(m.shown[i])
+	}
+	m.nest.follow(gtx, rowAt, func(row int) bool { return m.nests(chatRowAction(row)) })
+	if !m.nest.open {
+		return
+	}
+	m.folders = m.nestedFolders(c)
+	if len(m.folders) == 0 {
+		m.nest.open = false
+		return
+	}
+	if m.newFolder.Clicked(gtx) && m.canCreateFolder() {
+		m.open = false
+		m.createFolder(c.ID)
+		return
+	}
+	for _, f := range m.folders {
+		row := m.folderRow(f.ID)
+		click, ok := row.click.Update(gtx)
+		if !ok || m.folderSave != nil || f.in && !f.removable {
+			continue
+		}
+		change := model.FolderAddChat
+		if f.in {
+			change = model.FolderRemoveChat
+		}
+		m.open = click.Modifiers&(key.ModShift|key.ModShortcut) != 0
+		m.changeFolder(f.Folder, c, change, t, l)
+		return
+	}
+}
+
+func (m *chatRowMenu) folderRow(id int64) *surface {
+	if m.folderRows == nil {
+		m.folderRows = map[int64]*surface{}
+	}
+	row := m.folderRows[id]
+	if row == nil {
+		row = new(surface)
+		m.folderRows[id] = row
+	}
+	return row
+}
+
+// layoutFolders draws the submenu of folders beside the menu.
+func (m *chatRowMenu) layoutFolders(gtx layout.Context, bd *blurBackdrop, l localization.Catalog) {
+	defer m.nest.track(gtx, m.open)
+	at := slices.Index(m.shown, chatRowAction(m.nest.row))
+	if at < 0 || len(m.folders) == 0 {
+		return
+	}
+	height := gtx.Dp(menuItemHeight)
+	top := m.rect.Min.Y + gtx.Dp(menuPadding) + at*height
+	rows := len(m.folders)
+	create := m.canCreateFolder()
+	if create {
+		rows++
+	}
+	m.nest.layout(gtx, m.open, m.rect, top, rows, bd, func(gtx layout.Context, i int) layout.Dimensions {
+		if i == len(m.folders) {
+			return menuCheckRow(gtx, &m.newFolder, iconAddNews, l.T("folders.create"), nil, false, false, m.folderSave == nil)
+		}
+		f := &m.folders[i]
+		return menuCheckRow(gtx, m.folderRow(f.ID), folderIcon(f.Folder), f.Title, &f.Folder, true, f.in, m.folderSave == nil && (!f.in || f.removable))
+	})
+}
+
 func (m *chatRowMenu) close() {
-	m.open = false
+	m.open, m.nest.open = false, false
 	m.folderChoice.clear()
 }
 

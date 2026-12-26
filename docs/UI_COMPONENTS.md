@@ -229,6 +229,7 @@ in it, and the widths on both sides of the limit.
 | `chatInfo` (`shared.go`, `profile_cover.go`) | A profile: the cover, the cards, the sections of media. Another's is a dialog (`Layout`); the account's own is the same info drawn as a page (`LayoutPage`, `profilePage` in `profile.go`), whose pencil puts the form of the name, username and bio in a card in place of the cards that show them, and whose sections are the archive of its stories and its gifts. Its phone number, username and ID are covered in visual privacy mode. The song a user put on the profile (`PeerProfile.Music`) is a card over their channel's, its cover as big as the channel's avatar (`cardAvatarSize`), which opens their playlist (`SharedSavedMusic`, `users.getSavedMusic`) as a section; its songs play in the window's player, and a click on the bar of one goes back to the playlist (`App.openPlaylist`), the songs being in no chat (`Message.Playlist`). A song in a chat goes on the account's profile from its menu, Save to Profile, while it is not there (`model.SavedMusicStore`, `account.saveMusic`). The account's own playlist is reordered by handles at the songs' right (`reorderRows`, the drag the settings' menus reorder with too); a song's menu has Forward, which sends it anew, and on the account's own Delete (`shared_music.go`). A profile opened from a gift takes the dialog's place rather than lying over it: `chatInfo.steps` (`info_steps.go`) keep the profile before it, its section, scroll and gift, or the gift of a chat, and the header has a back button before the QR code's, which Escape and Android's Back are too; the cross closes it whole. Every way the dialog closes or is opened anew drops the steps (`Open`, `Close`), and so does leaving what showed the gift (`trimSteps`): `TestInfoStepsAreLetGo` checks that they are collected. What opens a profile from within the info goes through `openStep`. |
 | `giftSend`, `giftOrderDialog` (`gift_send.go`, `gift_send_order.go`) | The dialogs over the window that send a gift, opened by `App.openGiftSend` from a chat's menu, its info, a channel's footer and the message field: the gifts the peer takes (three in a row, `giftRibbon` for what is limited, sold out or Premium's, `giftPrice`), and over it the one that sends a gift, with the message as the receiver will see it (`layoutGiftMessage`), its words, the switches and a button with all of the price. It is locked while it pays (`giftSend.paid`, one at a time), and tells a refusal over the button (`note`) rather than in a toast, which would lie on the button and its new price in a low window; after an outcome not known the button only opens the chat. With too few Stars it has a link to where they are sold (`buyStars`, by `askLink` as any link), and asks for the balance again once the window has the focus back (`returned`). `giftSend.shown` disables what is under it and hides the site beside the news. `GIFT_SEND_PNG_DIR` renders them, with the pointer over a gift, the button and each place they are opened from. |
 | `contextMenu` (`contextmenu.go`) | A menu that grows from a corner of a rectangle, such as the attachment menu. Draws its own shadow. |
+| `submenu`, `menuCheckRow`, `submenuArrow` (`submenu.go`) | A menu beside a row of another, as Telegram Desktop's: the folders of a chat (`chatlist_folders.go`). See "Submenus". `TestChatFolderSubmenu` and `TestChatFolderSubmenuLast` render it, with the pointer over it, with `FOLDER_MENU_PNG_DIR`. |
 | `drawShadow` (`shadow.go`) | The soft shadow of a rounded rectangle, with `dialogShadow` and `menuShadow`: `modal` and `contextMenu` draw them, so a dialog or a menu built on those needs nothing more. Its intensity is a setting of the appearance section (`preferences.Overlays.Shadow`, in percent of the usual shadow, put in the frame by `withShadowIntensity`). Darker on dark themes; faint where the page is nearly black already. It is a picture made once per radius, blur and color and drawn in nine pieces: a shadow made of a fill per layer cost 20 times the frame without it on a rasterizer without a GPU (`BenchmarkDialogShadowFrame`). |
 | `scrollPage` (`pages.go`) | A centered scrollable column for a page, such as the profile. `fullWidth` lays a card of a list out from edge to edge in a page under 480 dp, over the page's margins, as the downloads and the wallet's transfers have it; wider pages keep the margins. |
 | `shortcutSettings` (`settings_shortcuts.go`) | Context-grouped command cards, physical-key recording and manual-entry dialog, local collision validation and asynchronous desktop collision checks. |
@@ -1734,6 +1735,40 @@ drawer shows all visible entries in the same configured order.
 ./internal/messenger/ui -run TestRenderSettingsAccounts` renders every menu card;
 `cmd/render-all -only settings-menus` runs the same scene.
 
+### Submenus
+
+`submenu` (`submenu.go`) is a second menu beside a row of the first. It is
+drawn with a `contextMenu` of its own, so it opens, blurs and casts its
+shadow as the menu does, and scrolls when its rows do not fit the window. The
+owner keeps the first menu, numbers its rows and calls, in every frame:
+
+1. `submenuSide`, to know whether there is room for the submenu: to the right of
+   the menu, or else to the left, and three rows high. Without it the owner
+   opens something else on a click, as a dialog, and draws no arrow.
+2. `follow`, in its update, before it takes the clicks of its rows: with the row
+   at a point of the window, and which rows have a submenu. A click on such a
+   row calls `show`, for a finger and the keyboard, and leaves the menu open.
+   Escape calls `dismiss` first, and closes the menu when that says there was
+   no submenu.
+3. `layout`, after the menu is drawn, over the whole window: with the menu's
+   rectangle, the top of the row, and its rows. A row that has a submenu ends
+   in `submenuArrow`, and keeps its hover's color while the submenu is open.
+4. `track`, last: it takes where the pointer is, over both menus.
+
+The submenu opens as the pointer comes over its row and goes when the pointer
+comes over another. On the way to it the pointer may cross other rows: within
+the triangle between where it left the row and the near edge of the submenu it
+is taken as still going there, until it stands still for 300 ms
+(`submenuAim`), as in Telegram Desktop. Closed by Escape, it does not open
+again until the pointer visits another row.
+
+`menuCheckRow` is a row of a submenu with an icon, a title and, when it can be
+checked, a check at its end; it is told to accessibility as a check box.
+
+What a row does by opening a page (`createFolder`) waits for the next update
+of the window: the menu is updated as the list is laid out, after the settings
+were.
+
 ### Chat folders
 
 The Chat Folders section sits below Chat Settings. It lists the account's
@@ -1780,8 +1815,16 @@ groups or channels where the account can create invite links. Revocation asks
 for confirmation and affects the chosen URL. The folder link renders are
 `settings-folder-links`, `settings-folder-link-edit` and `settings-folder-link-revoke`.
 
-The context menu on a chat row offers Add to folder and Remove from folder.
-The chooser lists eligible folders in account order and shows the chat name.
+Add to folder in the context menu of a chat row opens a submenu, as in
+Telegram Desktop: every folder in account order, those with the chat checked. A
+click adds the chat or takes it out and closes the menus; with Shift or Ctrl
+(`⌘` on macOS) they stay for another folder. A folder the chat is the last
+of, without rules, is pale. Create folder at the end opens the editor with the
+chat in the new folder, within the account's limit. Where the window has no
+room for a submenu, Add to folder and Remove from folder open the dialog of
+`chatFolderChoice` instead, which lists the eligible folders under the chat's
+name. Remove from folder is shown only then, or when Add to folder is hidden in
+the settings.
 In a folder, Pin and Unpin change its pinned list. Unpinning retains explicit
 membership. Removing a pinned chat also removes its folder pin. A chat
 selected by a type rule can be excluded and later restored to that rule.

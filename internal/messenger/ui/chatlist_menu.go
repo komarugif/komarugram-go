@@ -77,6 +77,9 @@ type chatRowMenu struct {
 	folderChoice chatFolderChoice
 	folderSave   chan error
 	folderNotice string
+	// createFolder opens the editor on a new folder with chat in it, nil
+	// where there is none.
+	createFolder func(chat int64)
 	archiveStore model.ChatArchiveActions
 	archiveOn    func() bool
 	archiveSave  chan error
@@ -124,6 +127,16 @@ type chatRowMenu struct {
 	focus   bool
 	// shown are the actions of the open menu.
 	shown []chatRowAction
+	// nest is the submenu of folders, of the item that adds to one; nested
+	// says that it has room beside the menu, in window, where the list's rows
+	// start at origin. folders are what it shows, folderRows and newFolder
+	// its rows.
+	nest           submenu
+	nested         bool
+	window, origin image.Point
+	folders        []nestedFolder
+	folderRows     map[int64]*surface
+	newFolder      surface
 
 	mu sync.Mutex
 	// failed is what the last pin came to, for the list's toast, until it
@@ -166,7 +179,7 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 			out = append(out, chatRowArchive)
 		}
 	}
-	if m.folderStore != nil && m.folderSave == nil && c.Kind != model.KindCommunity {
+	if m.folderStore != nil && (m.folderSave == nil || m.nest.open) && c.Kind != model.KindCommunity {
 		var add, remove bool
 		for _, f := range m.folderStore.Folders() {
 			if f.ID == 0 {
@@ -175,6 +188,8 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 			if sec.kind == sectionArchive {
 				f = f.ForArchive()
 			}
+			// The submenu shows the folders the chat is in too.
+			add = add || m.nested
 			if !f.Contains(c) {
 				add = true
 				continue
@@ -191,7 +206,9 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 		if add {
 			out = append(out, chatRowAddFolder)
 		}
-		if remove {
+		// The submenu takes the chat out of a folder too: the item is for the
+		// dialog, or for who hid the one with the submenu.
+		if remove && (!m.nested || slices.Contains(m.menus.layout(menuChatRow).Hidden, chatRowActionID(chatRowAddFolder))) {
 			out = append(out, chatRowRemoveFolder)
 		}
 	}
@@ -321,12 +338,15 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 // show opens the menu of chat id where it was pressed, if it has one.
 func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, id int64) {
 	c, ok := chatByID(chats, id)
-	if !ok || m.folderChoice.modal.Shown() || len(m.actions(c, sec)) == 0 {
+	if !ok || m.folderChoice.modal.Shown() {
+		return
+	}
+	at := image.Pt(int(m.press.X), int(m.press.Y))
+	if m.nested = m.hasRoom(gtx, at); len(m.actions(c, sec)) == 0 {
 		return
 	}
 	m.open, m.id, m.kind, m.focus, m.section = true, id, c.Kind, true, sec
-	m.menu = contextMenu{}
-	m.at = image.Pt(int(m.press.X), int(m.press.Y))
+	m.menu, m.nest, m.at = contextMenu{}, submenu{}, at
 	gtx.Execute(op.InvalidateCmd{})
 }
 
@@ -379,7 +399,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		case pointer.Event:
 			m.open = false
 		case key.Event:
-			if e.State == key.Press {
+			if e.State == key.Press && !m.nest.dismiss() {
 				m.open = false
 			}
 		}
@@ -389,13 +409,23 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		m.open = false
 		return
 	}
+	if m.nested = m.hasRoom(gtx, m.at); !m.nested {
+		m.nest.open = false
+	}
 	m.shown = m.actions(c, sec)
 	if len(m.shown) == 0 {
 		m.open = false
 		return
 	}
+	if m.updateFolders(gtx, c, toast, l); !m.open {
+		return
+	}
 	for _, a := range m.shown {
 		if !m.items[a].Clicked(gtx) {
+			continue
+		}
+		if m.nests(a) {
+			m.nest.show(int(a))
 			continue
 		}
 		m.open = false
@@ -618,6 +648,7 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		return
 	}
 	size := gtx.Constraints.Max
+	m.window, m.origin = size, origin
 	if m.open {
 		// Clicks around the menu close it, and take nothing else.
 		area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -634,10 +665,8 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 	if len(actions) == 0 {
 		return
 	}
-	margin := gtx.Dp(8)
-	w := min(gtx.Dp(menuWidth), max(0, size.X-2*margin))
 	h := 2*gtx.Dp(menuPadding) + len(actions)*gtx.Dp(menuItemHeight)
-	rect, corner := m.menu.Place(gtx, m.at.Add(origin), size, image.Pt(w, h))
+	rect, corner := m.menu.Place(gtx, m.at.Add(origin), size, image.Pt(gtx.Dp(menuWidth), h))
 	m.rect = rect
 	radius := gtx.Dp(12)
 	m.menu.Layout(gtx, m.open, m.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
@@ -658,6 +687,9 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 			inRect(gtx, image.Rect(0, y, menuSize.X, y+height), func(gtx layout.Context) layout.Dimensions {
 				row := gtx.Constraints.Max
 				style := surfaceStyle{background: content.SetOpacity(0), content: content, button: text}
+				if m.nest.open && m.nest.row == int(a) && !m.items[a].click.Hovered() {
+					style.background = content.SetOpacity(token.OpacityLevel2)
+				}
 				return m.items[a].Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.Y = row.Y
@@ -675,6 +707,12 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 									return label(gtx, text, token.TypestyleBodyMedium, content, 1)
 								})
 							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if !m.nests(a) {
+									return layout.Dimensions{}
+								}
+								return submenuArrow(gtx, iconColor)
+							}),
 						)
 					})
 				})
@@ -683,4 +721,5 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		}
 		return layout.Dimensions{Size: menuSize}
 	})
+	m.layoutFolders(gtx, bd, l)
 }

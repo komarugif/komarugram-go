@@ -266,6 +266,8 @@ type App struct {
 	storageTold string
 	// frozen tells that Telegram froze the account.
 	frozen *frozenView
+	// newFolderFor is the chat a new folder is to be made with, 0 for none.
+	newFolderFor int64
 	// autoRead marks mentions and reactions read by itself.
 	autoRead autoRead
 	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
@@ -408,6 +410,11 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
+	if a.chats.menu.folderStore != nil {
+		// The menu is updated as the list is laid out: the editor opens
+		// before the next layout.
+		a.chats.menu.createFolder = func(chat int64) { a.newFolderFor = chat; w.Invalidate() }
+	}
 	a.chats.menu.archiveStore, _ = store.(model.ChatArchiveActions)
 	a.chats.menu.archiveOn = a.chatArchiveEnabled
 	a.chats.menu.touch = &a.touch
@@ -1645,6 +1652,10 @@ func (a *App) Update(gtx layout.Context) {
 	a.sharedFolders.watch(gtx, a, folders)
 	if !a.sharedFolders.dialog.modal.Shown() {
 		a.folderMenu.update(gtx, a, folders)
+	}
+	if chat := a.newFolderFor; chat != 0 {
+		a.newFolderFor = 0
+		a.createFolderWith(gtx, chat)
 	}
 	if a.section.kind == sectionArchive && !a.chatArchiveEnabled() {
 		a.openSection(gtx, section{kind: sectionAll})
