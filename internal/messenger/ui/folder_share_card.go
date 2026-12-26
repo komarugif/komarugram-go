@@ -19,15 +19,15 @@ import (
 func (v *folderSettings) shareFolderLink(gtx layout.Context, l localization.Catalog) {
 	d := &v.links
 	f := &d.recipients
-	if err, done := f.result(l); done && err == nil {
+	if told, done := f.result(l); done && told != "" {
 		d.modal.Toast(l.T("folder_links.sent"))
 	}
 	rights, _ := v.store.(model.RightsSource)
 	chats := f.recipients(gtx, v.dialogs(), rights, l)
-	target, confirmed := f.layout(gtx, l, chats, v.avatar)
-	if !confirmed || f.modal.closing {
+	if !f.layout(gtx, l, chats, v.avatar) || f.modal.closing {
 		return
 	}
+	target := f.chosen[0]
 	sender, ok := v.store.(model.ComposerStore)
 	if !ok {
 		f.modal.Toast(l.T("history.forward_failed"))
@@ -39,7 +39,7 @@ func (v *folderSettings) shareFolderLink(gtx layout.Context, l localization.Cata
 		d.shareIDs[target.ID] = id
 	}
 	msg := model.OutgoingMessage{RandomID: id, Text: f.shareURL}
-	f.send(context.Background(), target, func(ctx context.Context, to int64) error { return sender.Send(ctx, to, msg) }, d.invalidate)
+	f.send(context.Background(), func(ctx context.Context, to int64) error { return sender.Send(ctx, to, msg) }, d.invalidate)
 }
 
 const folderShareStickerSize = 192 // dp

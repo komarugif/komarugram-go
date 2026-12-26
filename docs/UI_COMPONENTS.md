@@ -618,8 +618,26 @@ size-stability fixes remain in place.
   Online users have the chat list's green dot on their avatars, respecting
   the setting that hides online status. `COMPOSER_VIEW=forward` with
   `COMPOSER_PNG` renders the dialog.
-  Choosing a recipient opens a confirmation step, without navigating to
-  their chat or showing a preview. Back (or Escape) restores the picker.
+  A click picks a chat or takes it out (`chatPickerList` with a
+  `selection`), up to `model.ForwardChatsMost`, and Next opens a
+  confirmation step, without navigating to any chat. A folder link and a
+  bot's message go to one chat, which a click chooses. Several chats are
+  small avatars in one row under the title (`avatarRow`), with their titles
+  in tooltips; those that do not fit lie over one another. Under them is
+  what goes to the chats (`forwardPreview`): a `chatPage` of its own draws
+  the messages as they come, outgoing, with their author and captions or
+  without as the switches say (`model.Message.Forwarded`, which the outgoing
+  queue shows them by too). It takes no clicks, scrolls past
+  `forwardPreviewMost`, and is let go of with the dialog. Back (or Escape)
+  restores the picker with the chats picked.
+  `FORWARD_SEVERAL_PNG_DIR` renders the steps.
+  Messages to several chats are marked `Paced`: the outgoing queue sends
+  them one after another with a pause (`outgoingPace`), and a FLOOD_WAIT told
+  for one holds them all; what is written meanwhile does not wait. After a
+  PEER_FLOOD the rest are not asked for: they stay failed, to be sent again
+  or taken back. Telegram publishes no numbers for accounts. Its [bots'
+  FAQ](https://core.telegram.org/bots/faq) names a message a second to a
+  chat, 20 a minute to a group and 30 a second in all.
   Message forwards can omit the author and, with that selected, media
   captions; omitting the author changes Forward to Send. The choices are
   kept in the outgoing queue across retries and restarts. Stories and
@@ -631,7 +649,7 @@ size-stability fixes remain in place.
   selected. The outgoing queue strips those captions and keeps the
   captions of complete albums in the same forward.
   `ALBUM_SELECTION_PNG_DIR` renders the selection and its confirmation.
-  An optional Go to forwarded message checkbox opens the recipient at the
+  With one chat picked, an optional Go to forwarded message checkbox opens it at the
   end of its history after success, ignoring the saved scroll position;
   with the author hidden its label changes to Go to sent message. A media
   viewer closes when making this transition, including its separate window.

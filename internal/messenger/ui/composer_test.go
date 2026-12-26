@@ -337,7 +337,7 @@ func composerRender(t *testing.T) {
 		if os.Getenv("COMPOSER_VIEW") != "forward" {
 			f := &h.p.forwarding
 			f.confirming, f.allowOptions = true, true
-			f.target = model.Chat{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"}
+			f.chosen = []model.Chat{{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"}}
 			f.hasMedia = os.Getenv("COMPOSER_VIEW") != "forward-text"
 			if os.Getenv("COMPOSER_VIEW") == "forward-send" {
 				f.options = model.ForwardOptions{DropAuthor: true, DropCaptions: true}

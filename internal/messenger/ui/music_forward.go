@@ -38,6 +38,8 @@ func (p *musicWindow) openForward(gtx layout.Context, song model.Message) {
 	if music := p.music; music != nil {
 		f.navigate = func(chat model.Chat) { music.request(&musicAction{chat: &chat}) }
 	}
+	f.invalidate = p.invalidate
+	f.origin = forwardSource(p.forwardChats(), song.Key.ChatID)
 	f.open(gtx)
 }
 
@@ -45,8 +47,8 @@ func (p *musicWindow) openForward(gtx layout.Context, song model.Message) {
 // picker is open, when it takes the window's input.
 func (p *musicWindow) updateForward(gtx layout.Context) bool {
 	f := &p.forward
-	if err, done := f.result(p.l); done && err == nil {
-		p.notice.Show(p.l.Format("history.forwarded", map[string]string{"chat": p.l.ChatTitle(f.target)}))
+	if told, done := f.result(p.l); done && told != "" {
+		p.notice.Show(told)
 	}
 	if !f.modal.Shown() {
 		p.closeAvatars()
@@ -71,8 +73,8 @@ func (p *musicWindow) layoutForward(gtx layout.Context) {
 		}
 	}
 	rights, _ := p.source.(model.RightsSource)
-	if c, ok := f.layout(gtx, p.l, f.recipients(gtx, p.forwardChats(), rights, p.l), avatar); ok {
-		f.forwardTo(context.Background(), p.source, c, p.invalidate)
+	if f.layout(gtx, p.l, f.recipients(gtx, p.forwardChats(), rights, p.l), avatar) {
+		f.forwardTo(context.Background(), p.source, p.invalidate)
 	}
 }
 

@@ -92,6 +92,12 @@ func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localiz
 	if s.forward.Clicked(gtx) && v.canForward(m) && s.picker.prepare(s.forwarder, m.Key.ChatID, []model.Message{m}) {
 		s.picker.allowOptions = s.picker.allowOptions && !v.isStory(m)
 		s.item, s.picking = m, true
+		s.picker.invalidate, s.picker.source = v.invalidate, v.source
+		s.picker.origin = forwardSource(s.chats(), m.Key.ChatID)
+		if v.isStory(m) {
+			// As the store keys it: the viewer has keys of its own.
+			s.picker.parts = []model.Message{v.realStory(v.storyNow(m))}
+		}
 		s.picker.open(gtx)
 	}
 	if s.like.Clicked(gtx) {
@@ -102,9 +108,9 @@ func (v *mediaViewer) updateShare(gtx layout.Context, m model.Message, l localiz
 		v.toast.Show(mediaErrorText(err))
 	default:
 	}
-	if err, done := s.picker.result(l); done && err == nil {
-		v.toast.Show(l.Format("history.forwarded", map[string]string{"chat": l.ChatTitle(s.picker.target)}))
-		if s.picker.goToMessage && s.picker.navigate != nil {
+	if told, done := s.picker.result(l); done && told != "" {
+		v.toast.Show(told)
+		if s.picker.goToMessage && s.picker.navigate != nil && len(s.picker.chosen) == 1 {
 			v.Close()
 		}
 	}
@@ -145,16 +151,20 @@ func (v *mediaViewer) layoutShare(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	targets := s.picker.recipients(gtx, s.chats(), s.rights, l)
-	c, ok := s.picker.layout(gtx, l, targets, s.avatar)
-	if !ok {
+	if !s.picker.layout(gtx, l, targets, s.avatar) {
 		return
 	}
 	if !v.isStory(s.item) {
-		s.picker.forwardTo(context.Background(), s.forwarder, c, v.invalidate)
+		s.picker.forwardTo(context.Background(), s.forwarder, v.invalidate)
 		return
 	}
-	item, stories := v.realStory(s.item), v.stories
-	s.picker.send(context.Background(), c, func(ctx context.Context, to int64) error {
+	item, stories := v.realStory(v.storyNow(s.item)), v.stories
+	queue, queued := v.source.(model.OutboxStore)
+	queued = queued && len(s.picker.chosen) > 1
+	s.picker.send(context.Background(), func(ctx context.Context, to int64) error {
+		if queued {
+			return queue.QueueMessage(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Story: &item, Paced: true})
+		}
 		return stories.ShareStory(ctx, item.Key.ChatID, item.Key.MessageID, to)
 	}, v.invalidate)
 }

@@ -183,6 +183,8 @@ func checkAlbumSelection(t *testing.T, render func(*menuHarness, string)) {
 	f := &p.forwarding
 	h.frames(3)
 	f.rows[9].click.Click()
+	h.frame()
+	f.next.click.Click()
 	h.frames(2)
 	if !f.confirming || !slices.Equal(f.dropCaptions.GetValues(), []string{"captions"}) {
 		t.Fatal("partial album confirmation does not require omitting captions")

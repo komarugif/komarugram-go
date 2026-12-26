@@ -123,7 +123,7 @@ func (d *inlineDialog) layout(gtx layout.Context, a *App, l localization.Catalog
 		}
 	}
 	targets := f.recipients(gtx, chats, nil, l)
-	target, ok := f.layout(gtx, l, targets, a.layoutAvatar)
+	ok := f.layout(gtx, l, targets, a.layoutAvatar)
 	if !f.modal.Shown() {
 		d.finish(a, "USER_DECLINED")
 		return
@@ -131,6 +131,7 @@ func (d *inlineDialog) layout(gtx layout.Context, a *App, l localization.Catalog
 	if !ok || f.modal.closing {
 		return
 	}
+	target := f.chosen[0]
 	if !d.allowed(a, target) {
 		f.modal.Toast(l.T("inline.switch_cant"))
 		return

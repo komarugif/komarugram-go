@@ -28,6 +28,8 @@ func TestForwardRequiresConfirmation(t *testing.T) {
 	h.frame()
 	f.rows[9].click.Click()
 	h.frame()
+	f.next.click.Click()
+	h.frame()
 	if !f.confirming || f.busy {
 		t.Fatal("choosing a chat did not wait for confirmation")
 	}
@@ -42,7 +44,8 @@ func TestForwardRequiresConfirmation(t *testing.T) {
 	if sent != 0 {
 		t.Fatal("forwarded before confirmation")
 	}
-	f.rows[9].click.Click()
+	// The chat is still picked.
+	f.next.click.Click()
 	h.frames(2)
 	f.goToMessage = true
 	f.confirm.click.Click()

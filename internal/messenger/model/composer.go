@@ -98,6 +98,12 @@ type OutgoingMessage struct {
 	// Inline, when set, sends a bot's result, and nothing else of the
 	// message: see InlineChoice.
 	Inline *InlineChoice `json:",omitempty"`
+	// Story, when set, is the story sent, as media of the message: its key
+	// is the story's peer and id.
+	Story *Message `json:",omitempty"`
+	// Paced marks one of several messages sent to several chats together:
+	// they go one after another, with a pause after each.
+	Paced bool `json:",omitempty"`
 }
 
 // InlineChoice is the bot's result the message sends, nil for none: its
@@ -170,6 +176,12 @@ func (m OutgoingMessage) Validate() error {
 	if m.Inline != nil {
 		if m.Inline.ResultID == "" || m.Item != nil || m.Path != "" || m.Files != nil || m.Voice != nil || len(m.Tasks) > 0 {
 			return errors.New("an inline result goes alone")
+		}
+		return nil
+	}
+	if m.Story != nil {
+		if m.Text != "" || m.Item != nil || m.Path != "" || m.Files != nil || m.Voice != nil || len(m.Tasks) > 0 {
+			return errors.New("a story goes alone")
 		}
 		return nil
 	}

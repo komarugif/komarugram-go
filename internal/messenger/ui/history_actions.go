@@ -308,6 +308,11 @@ func (p *chatPage) openForwardFrom(gtx layout.Context, from int64, parts []model
 		return
 	}
 	f.selection = selection
+	if from == p.chat && p.title != "" {
+		f.origin.Name, f.origin.Saved = p.title, p.kind == model.KindSaved
+	} else if p.chats != nil {
+		f.origin = forwardSource(p.chats(), from)
+	}
 	if selection {
 		f.omitAlbumCaptions = p.selectedAlbumCaptions()
 	}
@@ -327,20 +332,20 @@ func (p *chatPage) forwardTargets(gtx layout.Context, l localization.Catalog) []
 // updateForward takes the result of a forward.
 func (p *chatPage) updateForward(l localization.Catalog) {
 	f := &p.forwarding
-	if err, done := f.result(l); done && err == nil {
+	if told, done := f.result(l); done && told != "" {
 		if f.from == p.chat && f.selection {
 			p.clearSelection()
 		}
-		p.toast.Show(l.Format("history.forwarded", map[string]string{"chat": l.ChatTitle(f.target)}))
+		p.toast.Show(told)
 	}
 }
 
-func (p *chatPage) forward(target model.Chat) {
+func (p *chatPage) forward() {
 	ctx := context.Background()
 	if p.composer != nil {
 		ctx = p.composer.ctx
 	}
-	p.forwarding.forwardTo(ctx, p.source, target, p.invalidate)
+	p.forwarding.forwardTo(ctx, p.source, p.invalidate)
 }
 
 // forwardDialog draws the picker when it is open.
@@ -348,8 +353,8 @@ func (p *chatPage) forwardDialog(gtx layout.Context, l localization.Catalog) {
 	if !p.forwarding.modal.Shown() {
 		return
 	}
-	if c, ok := p.forwarding.layout(gtx, l, p.forwardTargets(gtx, l), p.avatar); ok {
-		p.forward(c)
+	if p.forwarding.layout(gtx, l, p.forwardTargets(gtx, l), p.avatar) {
+		p.forward()
 	}
 }
 

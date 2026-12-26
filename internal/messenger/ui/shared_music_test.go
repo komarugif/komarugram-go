@@ -120,7 +120,8 @@ func TestPlaylistMenu(t *testing.T) {
 	if len(p.info.renderer.forwarding.songs) != 1 {
 		t.Fatal("Forward did not take the song")
 	}
-	p.info.renderer.forward(target)
+	p.info.renderer.forwarding.chosen = []model.Chat{target}
+	p.info.renderer.forward()
 	waitAudio(t, "the song was not sent", func() bool {
 		messages := store.History(target.ID).Messages
 		last := messages[len(messages)-1]

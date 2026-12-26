@@ -190,7 +190,8 @@ func newsRender(t *testing.T) {
 		t.Fatal("forward picker lost the source album")
 	}
 	target := model.Chat{ID: 2, Kind: model.KindUser}
-	a.history.forward(target)
+	a.history.forwarding.chosen = []model.Chat{target}
+	a.history.forward()
 	waitFor(t, "album forwarded", frame, func() bool { return !a.history.forwarding.modal.Shown() })
 	history := h.store.History(target.ID)
 	copies := history.Messages[len(history.Messages)-len(post.messages):]

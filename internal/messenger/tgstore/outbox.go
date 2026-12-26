@@ -76,7 +76,10 @@ type outgoingQueue struct {
 	// current is the message the worker is delivering.
 	current *outgoingEntry
 	// uploads is how far its files went, with a lock of its own.
-	uploads        uploadTable
+	uploads uploadTable
+	// pacedAt is when the next of the messages sent to several chats
+	// together may go (OutgoingMessage.Paced).
+	pacedAt        time.Time
 	mu             sync.Mutex
 	entries        []*outgoingEntry
 	loaded, closed bool
@@ -251,7 +254,11 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	}
 	msg = copied
 	e := &outgoingEntry{Chat: chat, Peer: peer, Top: top, Request: msg, Created: time.Now(), Done: map[int64]int{}, result: &outgoingResult{done: make(chan struct{})}}
-	e.Draft = s.draft(chat)
+	if msg.Story == nil && (msg.Item == nil || !msg.Item.Media.Playlist) {
+		// What is forwarded is not what is written in the chat: it leaves
+		// the draft there.
+		e.Draft = s.draft(chat)
+	}
 	c.mu.Lock()
 	if thread := c.threads[chat]; thread != nil {
 		e.ThreadPost, e.Topic, e.ThreadTop = thread.post, thread.topic, thread.top
@@ -393,6 +400,9 @@ func (s *Store) runOutgoing(ctx context.Context) {
 				blocked[e.Chat] = true
 			}
 			delay := time.Until(e.RetryAt)
+			if e.Request.Paced && !e.waits() {
+				delay = max(delay, time.Until(q.pacedAt))
+			}
 			// A sticker that stays on this device needs no connection.
 			if !online && !e.LocalSticker {
 				delay = max(delay, time.Second)
@@ -565,10 +575,44 @@ func outgoingRetry(err error, attempts int) (time.Duration, bool) {
 	return 0, false
 }
 
+// outgoingPace is the pause after each of the messages sent to several chats
+// together. Telegram tells no numbers for accounts. To bots it does: a message
+// a second to a chat, 20 a minute to a group, 30 a second in all; libraries for
+// accounts keep to about 30 a minute in all, which this is. Tests wait less.
+var outgoingPace = 2 * time.Second
+
+// pace has the messages that go with e wait their turn after it, or for as
+// long as Telegram asked to: the wait is the account's, whatever chat it was
+// told for. What Telegram takes for spam ends them all, not to ask for each.
+// The caller holds q.mu.
+func (s *Store) pace(e *outgoingEntry, err error) {
+	if !e.Request.Paced {
+		return
+	}
+	q := &s.outbox
+	wait := outgoingPace
+	if flood, ok := tgerr.AsFloodWait(err); ok {
+		wait = max(wait, flood)
+	}
+	q.pacedAt = time.Now().Add(wait)
+	if !tgerr.Is(err, "PEER_FLOOD") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, other := range q.entries {
+		if other != e && other.Request.Paced && other.Error == "" && !other.waits() {
+			s.keepOutgoingError(ctx, other, err, true)
+		}
+	}
+	s.changed()
+}
+
 func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 	q := &s.outbox
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	defer s.pace(e, err)
 	if e.abandoned {
 		s.dropOutgoing(e)
 		s.changed()
@@ -603,31 +647,41 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 		s.dropPending(e.pending...)
 	} else {
 		e.Attempts++
-		if delay, retry := outgoingRetry(err, e.Attempts); retry {
+		delay, retry := outgoingRetry(err, e.Attempts)
+		if retry {
 			e.RetryAt = time.Now().Add(delay)
-		} else {
-			e.Error = err.Error()
-			s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe), InlineExpired: errors.Is(err, model.ErrInlineExpired)})
 		}
-		if saveErr := s.Cache().PutOutgoing(ctx, e.Request.RandomID, e, nil); saveErr != nil {
-			e.Error = errors.Join(err, saveErr).Error()
-		}
-		s.history.mu.Lock()
-		for _, p := range e.pending {
-			p.msg.SendError = e.Error
-			p.msg.ContentRevision++
-			s.history.touchPending(p.chat)
-		}
-		s.history.mu.Unlock()
+		s.keepOutgoingError(ctx, e, err, !retry)
 	}
-	if err == nil || e.Error != "" {
-		if !e.result.finished {
-			e.result.finished = true
-			e.result.err = err
-			close(e.result.done)
-		}
+	if err == nil && !e.result.finished {
+		e.result.finished = true
+		close(e.result.done)
 	}
 	s.changed()
+}
+
+// keepOutgoingError keeps that sending e failed with err, for good when final
+// is set: until the user asks for it again. The caller holds the queue's lock.
+func (s *Store) keepOutgoingError(ctx context.Context, e *outgoingEntry, err error, final bool) {
+	if final {
+		e.Error = err.Error()
+		s.sendFailure.Store(&model.SendFailure{Text: e.Error, NoFFprobe: errors.Is(err, model.ErrNoFFprobe), InlineExpired: errors.Is(err, model.ErrInlineExpired)})
+	}
+	if saveErr := s.Cache().PutOutgoing(ctx, e.Request.RandomID, e, nil); saveErr != nil {
+		e.Error = errors.Join(err, saveErr).Error()
+	}
+	s.history.mu.Lock()
+	for _, p := range e.pending {
+		p.msg.SendError = e.Error
+		p.msg.ContentRevision++
+		s.history.touchPending(p.chat)
+	}
+	s.history.mu.Unlock()
+	if e.Error != "" && !e.result.finished {
+		e.result.finished = true
+		e.result.err = err
+		close(e.result.done)
+	}
 }
 
 // TakeSendFailure implements model.SendFailureSource.

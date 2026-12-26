@@ -139,6 +139,7 @@ func (p *newsPage) forwardPost(gtx layout.Context, a *App, post *newsPost) {
 	p.actionPost = nil
 	p.reportNewsEvent(a, post.messages[0], "forward", "")
 	a.history.openForwardFrom(gtx, post.channel.ID, post.messages, false)
+	a.history.forwarding.origin.Name = post.channel.Title
 }
 
 func (p *newsPage) toggleReaction(a *App, m model.Message, r model.Reaction) {

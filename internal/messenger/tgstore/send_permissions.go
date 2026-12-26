@@ -114,6 +114,11 @@ func (s *Store) checkSend(chat int64, msg model.OutgoingMessage) error {
 		k = model.SendVoice
 	case msg.Item != nil:
 		k = model.ItemSendKind(*msg.Item)
+	case msg.Story != nil:
+		k = model.SendPhoto
+		if msg.Story.Kind == model.MessageVideo {
+			k = model.SendVideo
+		}
 	case msg.Files != nil:
 		for i, path := range msg.Files.Paths {
 			if path == "" {
