@@ -181,6 +181,8 @@ type Global struct {
 	LockOnMinimize  bool          `json:"lock_on_minimize,omitempty"`
 	LockOnClose     bool          `json:"lock_on_close,omitempty"`
 	Composer        ComposerStyle `json:"composer,omitempty"`
+	// AutoRead marks mentions and reactions read by itself.
+	AutoRead AutoRead `json:"auto_read,omitzero"`
 	// DeleteEffect is how a deleted message leaves the history.
 	DeleteEffect DeleteEffect `json:"delete_effect,omitempty"`
 	RoundVideo   bool         `json:"round_video,omitempty"`
@@ -1957,6 +1959,18 @@ func (s *Store) SetConfirmations(sticker, gif bool) error {
 // SetComposer changes the message composer style for all windows.
 func (s *Store) SetComposer(value ComposerStyle) error {
 	return s.change(func(g *Global) { g.Composer = value })
+}
+
+// AutoRead is what of the chats is marked read as it comes, for every device
+// of the account, while its window is active.
+type AutoRead struct {
+	Mentions  bool `json:"mentions,omitempty"`
+	Reactions bool `json:"reactions,omitempty"`
+}
+
+// SetAutoRead chooses what of the chats is marked read as it comes.
+func (s *Store) SetAutoRead(value AutoRead) error {
+	return s.change(func(g *Global) { g.AutoRead = value })
 }
 
 // SetDeleteEffect chooses how a deleted message leaves the history.

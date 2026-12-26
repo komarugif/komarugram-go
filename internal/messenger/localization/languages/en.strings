@@ -2403,6 +2403,11 @@
 "settings.confirm" = "Confirm sending";
 "settings.confirm_gif" = "GIFs";
 "settings.confirm_sticker" = "Stickers";
+"settings.auto_read" = "Chat events";
+"settings.auto_read_blocked" = "Does not work now: Ghost Mode hides the online status.";
+"settings.auto_read_hint" = "Their marks go in every chat and on all your devices, and cannot be brought back. This shows you online, so it happens only while the window is active. To hide the badges without marking anything, see Visibility.";
+"settings.auto_read_mentions" = "Mark mentions as read";
+"settings.auto_read_reactions" = "Mark reactions as read";
 "settings.delete_dissolve" = "Thanos: crumbles into dust";
 "settings.delete_effect" = "Deleting messages";
 "settings.delete_effect_hint" = "How a deleted message leaves the chat while animations are on.";

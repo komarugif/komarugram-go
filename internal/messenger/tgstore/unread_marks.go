@@ -651,4 +651,10 @@ func (s *Store) readMarkCounts(ctx context.Context, api *tg.Client, peer peerRec
 	s.changed()
 }
 
-var _ model.UnreadMarker = (*Store)(nil)
+// Connected implements model.Connected.
+func (s *Store) Connected() bool { return s.connected() }
+
+var (
+	_ model.UnreadMarker = (*Store)(nil)
+	_ model.Connected    = (*Store)(nil)
+)

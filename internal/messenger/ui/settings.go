@@ -254,6 +254,13 @@ type settingsPage struct {
 	silentAsVideo    func() bool
 	setSilentAsVideo func(bool)
 	silentVideo      *radio.Radios[bool]
+	// autoRead and setAutoRead read and change what of the chats is marked
+	// read by itself; autoReadBlocked says that Ghost Mode keeps it from
+	// that. autoReadBoxes are its boxes.
+	autoRead        func() preferences.AutoRead
+	setAutoRead     func(preferences.AutoRead)
+	autoReadBlocked func() bool
+	autoReadBoxes   *checkbox.Checkboxes[string]
 	// deleteEffect and setDeleteEffect read and choose how a deleted
 	// message leaves the history; deleteEffects are their radios.
 	deleteEffect    func() preferences.DeleteEffect
@@ -547,6 +554,11 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.silentVideo = radio.NewRadios([]bool{false, true}, false, func(asVideo bool) {
 		if p.setSilentAsVideo != nil {
 			p.setSilentAsVideo(asVideo)
+		}
+	})
+	p.autoReadBoxes = checkbox.NewCheckboxes([]string{"mentions", "reactions"}, nil, func(values []string) {
+		if p.setAutoRead != nil && !p.autoReadBlocked() {
+			p.setAutoRead(preferences.AutoRead{Mentions: slices.Contains(values, "mentions"), Reactions: slices.Contains(values, "reactions")})
 		}
 	})
 	p.deleteEffects = radio.NewRadios([]preferences.DeleteEffect{preferences.DeleteDissolve, preferences.DeleteFade}, preferences.DeleteDissolve, func(effect preferences.DeleteEffect) {
@@ -982,6 +994,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.fontsView.Update(gtx)
 	}
 	if p.section == settingsChats {
+		p.updateAutoRead(gtx)
 		p.lookView.Update(gtx)
 		p.chats.Update(gtx)
 	}
@@ -1647,7 +1660,7 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 }
 
 // layoutChats draws the section of the chats: their theme and wallpaper,
-// the composer, the translation and how messages look.
+// the composer, what is read by itself, the translation and how messages look.
 func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	var cards []layout.FlexChild
 	if p.chats.available() {
@@ -1722,6 +1735,11 @@ func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) l
 					preferences.DeleteFade:     l.T("settings.delete_fade"),
 				})
 			})
+		}))
+	}
+	if p.autoRead != nil {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutAutoRead(gtx, l)
 		}))
 	}
 	if p.translation.available() {

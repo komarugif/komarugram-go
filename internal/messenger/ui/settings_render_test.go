@@ -408,8 +408,12 @@ func settingsAccountsRender(t *testing.T) {
 		show, size.Y = settingsShortcuts, 6300
 	case "shortcut-record":
 		show, size.Y = settingsShortcuts, 900
-	case "chats", "wallpapers":
-		show, size.Y = settingsChats, 1900
+	case "chats", "chats-ghost", "wallpapers":
+		show, size.Y = settingsChats, 2900
+		must(prefs.SetAutoRead(preferences.AutoRead{Mentions: true}))
+		if section == "chats-ghost" {
+			must(prefs.SetGhost(preferences.Ghost{On: true}))
+		}
 		// The demo's wallpapers and stickers are read from assets.
 		t.Chdir("../../..")
 		must(prefs.SetChats(preferences.ChatLook{Day: preferences.ChatMode{Theme: "day", Accent: 0xffd46c99}}))

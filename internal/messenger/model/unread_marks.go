@@ -30,6 +30,10 @@ type UnreadMarker interface {
 	ReadMarked(ctx context.Context, chat int64, kind UnreadMark) error
 }
 
+// Connected is a Store that tells whether it can ask Telegram for something
+// now; one that does not tell always can.
+type Connected interface{ Connected() bool }
+
 // Marks is how many of kind the chat has.
 func (c Chat) Marks(kind UnreadMark) int {
 	if kind == UnreadReactions {

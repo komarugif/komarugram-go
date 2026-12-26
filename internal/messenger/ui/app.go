@@ -266,6 +266,8 @@ type App struct {
 	storageTold string
 	// frozen tells that Telegram froze the account.
 	frozen *frozenView
+	// autoRead marks mentions and reactions read by itself.
+	autoRead autoRead
 	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
 	// store that cannot.
 	removal  chatRemoval
@@ -730,6 +732,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			log.Printf("save settings: %v", err)
 		}
 	}
+	a.settings.autoRead = func() preferences.AutoRead { return a.preferences.Global().AutoRead }
+	a.settings.setAutoRead = func(r preferences.AutoRead) {
+		if err := services.Preferences.SetAutoRead(r); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+		a.window.Invalidate()
+	}
+	a.settings.autoReadBlocked = func() bool { return !a.visibility().Ghost.Tells().Online }
 	a.settings.deleteEffect = func() preferences.DeleteEffect { return a.preferences.Global().DeleteEffect }
 	a.settings.setDeleteEffect = func(effect preferences.DeleteEffect) {
 		if err := services.Preferences.SetDeleteEffect(effect); err != nil {
@@ -2199,6 +2209,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		return
 	}
 	a.tellGhost()
+	a.autoRead.update(gtx, a)
 	if a.thread != nil {
 		a.updateMiniApps(gtx, a.comments, a.catalog())
 	} else {
@@ -2869,6 +2880,7 @@ func (a *App) SetFocused(focused bool) {
 	a.focused = focused
 	a.shownFocus.Store(focused)
 	if focused {
+		a.autoRead.retry()
 		a.gifts.returned()
 	}
 	a.tellGhost()
