@@ -96,8 +96,8 @@ func (s *lookSettings) Layout(gtx layout.Context, l localization.Catalog) layout
 		}
 	}
 	if s.marks == ([2]string{}) && (look.EditedMark != "" || look.DeletedMark != "") {
-		s.edited.editor.SetText(look.EditedMark)
-		s.deleted.editor.SetText(look.DeletedMark)
+		fillField(&s.edited.editor, look.EditedMark)
+		fillField(&s.deleted.editor, look.DeletedMark)
 		s.marks = [2]string{look.EditedMark, look.DeletedMark}
 	}
 	// The preview draws as the settings are now.

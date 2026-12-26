@@ -98,7 +98,7 @@ func communityRows(chats []model.Chat, l localization.Catalog) []model.Chat {
 // when all of those are.
 func communityRow(community model.Chat, members []model.Chat, l localization.Catalog) model.Chat {
 	slices.SortStableFunc(members, func(a, b model.Chat) int { return b.SortTime().Compare(a.SortTime()) })
-	community.Unread = 0
+	community.Unread, community.UnreadMentions, community.UnreadReactions = 0, 0, 0
 	unmuted := false
 	var names []string
 	for _, c := range members {
@@ -106,6 +106,8 @@ func communityRow(community model.Chat, members []model.Chat, l localization.Cat
 			community.Unread++
 			unmuted = unmuted || !c.Muted
 		}
+		community.UnreadMentions += c.UnreadMentions
+		community.UnreadReactions += c.UnreadReactions
 		if c.SortTime().After(community.LastTime) {
 			community.LastTime = c.SortTime()
 		}

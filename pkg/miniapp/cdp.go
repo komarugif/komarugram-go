@@ -539,9 +539,19 @@ type navigationEntry struct {
 }
 
 // history reads the page's history, for a site embedded in a window of the
-// client's own: where the page is and what moving in it then allows.
+// client's own: where the page is and what moving in it then allows. While
+// one page takes the place of another Chromium refuses to tell, for a
+// moment that is waited out.
 func (p *cdp) history(ctx context.Context) (navigationHistory, error) {
 	result, err := p.rpc.call(ctx, "Page.getNavigationHistory", nil)
+	for err != nil && strings.Contains(err.Error(), "Not attached to an active page") {
+		select {
+		case <-ctx.Done():
+			return navigationHistory{}, err
+		case <-time.After(20 * time.Millisecond):
+		}
+		result, err = p.rpc.call(ctx, "Page.getNavigationHistory", nil)
+	}
 	if err != nil {
 		return navigationHistory{}, err
 	}

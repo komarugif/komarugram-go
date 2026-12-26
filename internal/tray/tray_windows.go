@@ -5,7 +5,10 @@ package tray
 import (
 	"errors"
 	"fmt"
+	"image"
+	"math"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -13,11 +16,11 @@ import (
 	"golang.org/x/sys/windows"
 
 	"komarugram/internal/appicon"
+	"komarugram/pkg/resample"
 )
 
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
-	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
@@ -38,11 +41,6 @@ var (
 	procSetForegroundWindow    = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos           = user32.NewProc("GetCursorPos")
 	procGetSystemMetrics       = user32.NewProc("GetSystemMetrics")
-	procCreateIconIndirect     = user32.NewProc("CreateIconIndirect")
-	procDestroyIcon            = user32.NewProc("DestroyIcon")
-	procCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
-	procCreateBitmap           = gdi32.NewProc("CreateBitmap")
-	procDeleteObject           = gdi32.NewProc("DeleteObject")
 	procShellNotifyIconW       = shell32.NewProc("Shell_NotifyIconW")
 	procGetModuleHandleW       = kernel32.NewProc("GetModuleHandleW")
 )
@@ -61,6 +59,7 @@ const (
 	nifInfo         = 0x10
 	niifUser        = 0x4
 	niifNoSound     = 0x10
+	niifLargeIcon   = 0x20
 	niifQuietTime   = 0x80
 	ninBalloonClick = 0x405
 	nifMessage      = 0x1
@@ -74,8 +73,6 @@ const (
 	smCxSmIcon      = 49
 	smCySmIcon      = 50
 	errClassExists  = 1410
-	dibRGBColors    = 0
-	biRGB           = 0
 	trayIconID      = 1
 	closeTimeout    = 2 * time.Second
 	trayWindowClass = "komarugramGoTrayWindow"
@@ -127,28 +124,6 @@ type msg struct {
 
 type point struct{ X, Y int32 }
 
-type bitmapInfoHeader struct {
-	Size          uint32
-	Width         int32
-	Height        int32
-	Planes        uint16
-	BitCount      uint16
-	Compression   uint32
-	SizeImage     uint32
-	XPelsPerMeter int32
-	YPelsPerMeter int32
-	ClrUsed       uint32
-	ClrImportant  uint32
-}
-
-type iconInfo struct {
-	Icon     int32
-	XHotspot uint32
-	YHotspot uint32
-	Mask     windows.Handle
-	Color    windows.Handle
-}
-
 // Tray is the application's icon in the notification area. Its window, and
 // so its messages, belong to a thread of its own.
 type Tray struct {
@@ -156,6 +131,9 @@ type Tray struct {
 	wnd            windows.HWND
 	menu           windows.Handle
 	icon           windows.Handle
+	balloonMu      sync.Mutex
+	balloonIcon    windows.Handle
+	lastBalloon    windows.Handle
 	taskbarCreated uint32
 	added          atomic.Bool
 	done           chan struct{}
@@ -206,7 +184,18 @@ func (t *Tray) loop(ready chan<- error) {
 		procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 	procDestroyMenu.Call(uintptr(t.menu))
-	procDestroyIcon.Call(uintptr(t.icon))
+	t.balloonMu.Lock()
+	t.added.Store(false)
+	appicon.DestroyHICON(t.icon)
+	if t.balloonIcon != 0 {
+		appicon.DestroyHICON(t.balloonIcon)
+		t.balloonIcon = 0
+	}
+	if t.lastBalloon != 0 {
+		appicon.DestroyHICON(t.lastBalloon)
+		t.lastBalloon = 0
+	}
+	t.balloonMu.Unlock()
 }
 
 // create makes the hidden window that receives the icon's messages. It is a
@@ -248,9 +237,10 @@ func (t *Tray) create() error {
 	w, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
 	h, _, _ := procGetSystemMetrics.Call(smCySmIcon)
 	size := max(int(w), int(h), 16)
-	if t.icon, err = createIcon(size); err != nil {
+	if t.icon, err = appicon.NewHICON(appicon.Symbol(size)); err != nil {
 		return err
 	}
+	t.balloonIcon, _ = appicon.NewHICON(appicon.Image(128))
 	return nil
 }
 
@@ -273,46 +263,6 @@ func (t *Tray) createMenu() (windows.Handle, error) {
 	return windows.Handle(m), nil
 }
 
-// createIcon makes an icon of size pixels square with an alpha channel.
-func createIcon(size int) (windows.Handle, error) {
-	im := appicon.Image(size)
-	header := bitmapInfoHeader{
-		Width:    int32(size),
-		Height:   -int32(size), // top-down rows
-		Planes:   1,
-		BitCount: 32,
-	}
-	header.Size = uint32(unsafe.Sizeof(header))
-	// BITMAPINFO is the header and, for 32-bit pixels, an unused palette entry.
-	info := struct {
-		Header bitmapInfoHeader
-		Colors [1]uint32
-	}{Header: header}
-	var bits unsafe.Pointer
-	color, _, err := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&info)), dibRGBColors, uintptr(unsafe.Pointer(&bits)), 0, 0)
-	if color == 0 {
-		return 0, fmt.Errorf("create icon bitmap: %w", err)
-	}
-	defer procDeleteObject.Call(color)
-	pixels := unsafe.Slice((*byte)(bits), size*size*4)
-	for i := 0; i < len(im.Pix); i += 4 {
-		// BGRA, not premultiplied.
-		pixels[i], pixels[i+1], pixels[i+2], pixels[i+3] = im.Pix[i+2], im.Pix[i+1], im.Pix[i], im.Pix[i+3]
-	}
-	// The mask is required but unused where the color bitmap has alpha.
-	mask, _, err := procCreateBitmap.Call(uintptr(size), uintptr(size), 1, 1, 0)
-	if mask == 0 {
-		return 0, fmt.Errorf("create icon mask: %w", err)
-	}
-	defer procDeleteObject.Call(mask)
-	ii := iconInfo{Icon: 1, Mask: windows.Handle(mask), Color: windows.Handle(color)}
-	icon, _, err := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
-	if icon == 0 {
-		return 0, fmt.Errorf("create icon: %w", err)
-	}
-	return windows.Handle(icon), nil
-}
-
 func (t *Tray) notifyData() notifyIconData {
 	nid := notifyIconData{
 		Wnd:             t.wnd,
@@ -327,26 +277,101 @@ func (t *Tray) notifyData() notifyIconData {
 	return nid
 }
 
+type imageView struct {
+	image.Image
+	bounds image.Rectangle
+}
+
+func (im imageView) Bounds() image.Rectangle { return im.bounds }
+
+// circularNotificationIcon crops src to a centered circle of size x size pixels
+// so peer avatars look crisp in Windows toast notifications.
+func circularNotificationIcon(src image.Image, size int) *image.NRGBA {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= 0 || h <= 0 {
+		return appicon.Image(size)
+	}
+	// Crop before resizing to keep the allocation bounded for narrow images.
+	side := min(w, h)
+	square := image.Rectangle{Min: b.Min.Add(image.Pt((w-side)/2, (h-side)/2))}
+	square.Max = square.Min.Add(image.Pt(side, side))
+	scaled := resample.Resize(imageView{src, square}, size, size)
+	out := image.NewNRGBA(image.Rect(0, 0, size, size))
+	cx := float64(size) / 2
+	r := cx - 0.5
+	for y := 0; y < size; y++ {
+		dy := float64(y) + 0.5 - cx
+		for x := 0; x < size; x++ {
+			dx := float64(x) + 0.5 - cx
+			d := math.Hypot(dx, dy)
+			if d > r+0.5 {
+				continue
+			}
+			cov := 1.0
+			if d > r-0.5 {
+				cov = r + 0.5 - d
+			}
+			p := scaled.RGBAAt(x, y)
+			if p.A == 0 {
+				continue
+			}
+			// Convert premultiplied RGBA to straight NRGBA and apply circle AA.
+			a := uint8(math.Round(float64(p.A) * cov))
+			if a == 0 {
+				continue
+			}
+			out.Pix[(y*size+x)*4+0] = uint8(min(int(p.R)*255/int(p.A), 255))
+			out.Pix[(y*size+x)*4+1] = uint8(min(int(p.G)*255/int(p.A), 255))
+			out.Pix[(y*size+x)*4+2] = uint8(min(int(p.B)*255/int(p.A), 255))
+			out.Pix[(y*size+x)*4+3] = a
+		}
+	}
+	return out
+}
+
 // Notify shows a notification by the icon: a balloon, which Windows 10 and
 // later show as a toast. A new one takes the place of the last.
-func (t *Tray) Notify(title, text string, sound bool) error {
+func (t *Tray) Notify(title, text string, sound bool, icon image.Image) error {
 	if !t.added.Load() {
 		return ErrUnsupported
 	}
 	nid := t.notifyData()
 	nid.Flags |= nifInfo
-	nid.InfoFlags = niifUser | niifQuietTime
+	nid.InfoFlags = niifUser | niifLargeIcon | niifQuietTime
 	if !sound {
 		nid.InfoFlags |= niifNoSound
 	}
-	nid.BalloonIcon = t.icon
+	var custom windows.Handle
+	if icon != nil {
+		if h, err := appicon.NewHICON(circularNotificationIcon(icon, 128)); err == nil {
+			custom = h
+		}
+	}
+	t.balloonMu.Lock()
+	defer t.balloonMu.Unlock()
+	if !t.added.Load() {
+		appicon.DestroyHICON(custom)
+		return ErrUnsupported
+	}
+	nid.BalloonIcon = t.balloonIcon
+	if nid.BalloonIcon == 0 {
+		nid.BalloonIcon = t.icon
+	}
+	if custom != 0 {
+		nid.BalloonIcon = custom
+	}
 	t16, _ := windows.UTF16FromString(title)
 	copy(nid.InfoTitle[:len(nid.InfoTitle)-1], t16)
 	b16, _ := windows.UTF16FromString(text)
 	copy(nid.Info[:len(nid.Info)-1], b16)
 	if r, _, err := procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid))); r == 0 {
+		appicon.DestroyHICON(custom)
 		return fmt.Errorf("tray: notify: %w", err)
 	}
+	appicon.DestroyHICON(t.lastBalloon)
+	t.lastBalloon = custom
+
 	return nil
 }
 
@@ -378,9 +403,11 @@ func (t *Tray) wndProc(wnd uintptr, message uint32, wParam, lParam uintptr) uint
 		t.add()
 		return 0
 	case message == wmClose:
+		t.balloonMu.Lock()
+		t.added.Store(false)
 		nid := t.notifyData()
 		procShellNotifyIconW.Call(nimDelete, uintptr(unsafe.Pointer(&nid)))
-		t.added.Store(false)
+		t.balloonMu.Unlock()
 		procDestroyWindow.Call(wnd)
 		return 0
 	case message == wmDestroy:

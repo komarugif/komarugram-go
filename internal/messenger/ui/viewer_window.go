@@ -182,6 +182,7 @@ func (a *App) openViewerWindow(chat int64, m model.Message, known mediaList) {
 			a.viewerWindows.add(w)
 			window := newViewerWindow(w, a.preferences, source, catalog, chat, m, known)
 			a.configureViewer(window.viewer)
+			window.viewer.window = w
 			return window
 		},
 		// Build and Closed run on the new window's goroutine, in that order.

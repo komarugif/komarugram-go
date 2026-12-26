@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
+	"komarugram/internal/pagevideo"
 )
 
 // Use the editor's shaped region, including the space, so the hint follows
@@ -323,6 +324,7 @@ func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l loca
 				fit = widget.Cover
 			}
 			widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: !cover})
 			return
 		}
 	}

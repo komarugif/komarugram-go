@@ -136,11 +136,15 @@ type Fragment struct {
 type TextStyle struct {
 	// Decorate, when set, paints a fragment instead of the default painter.
 	// The context and draw callback use fragment-local coordinates. Call draw
-	// inside a clip to reveal text without changing its shaping or wrapping.
+	// inside a clip to reveal text without changing its shaping or wrapping,
+	// and not after Decorate has returned.
 	Decorate func(layout.Context, Fragment, func())
 	// MaxLines limits the visible lines; zero means all. Hidden lines are
 	// neither drawn nor exposed to hit testing.
 	MaxLines int
+	// Measure lays the text out without its glyphs, for its size alone:
+	// making their outlines takes several times what laying them out does.
+	Measure bool
 	// Clusters, when not nil, is reused as the storage of Fragment.Clusters.
 	// A text laid out every frame then allocates nothing per glyph; fragments
 	// from an earlier Layout with the same buffer are overwritten.
@@ -206,6 +210,7 @@ func (t TextStyle) iterateSpan(gtx layout.Context, maxWidth int, span SpanStyle,
 	ti := textIterator{
 		color:    span.Color,
 		hidden:   span.Color.A == 0,
+		measure:  t.Measure,
 		viewport: image.Rectangle{Max: gtx.Constraints.Max},
 		maxLines: 1,
 	}
@@ -394,10 +399,23 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 		lineDims       image.Point
 		lineAscent     int
 		overallSize    image.Point
-		lineShapes     []spanShape
 		lineStartIndex int
 		lines          int
 	)
+	// Most lines hold few spans: their shapes stay on the stack.
+	var fewShapes [8]spanShape
+	lineShapes := fewShapes[:0]
+	// One function draws every fragment, the one Decorate is called with: a
+	// closure for each moved each span's copy to the heap.
+	var fragment struct {
+		gtx   layout.Context
+		span  SpanStyle
+		shape spanShape
+	}
+	var draw func()
+	if t.Decorate != nil {
+		draw = func() { fragment.span.Layout(fragment.gtx, fragment.shape) }
+	}
 
 	for i := 0; i < len(spans); i++ {
 		// grab the next span
@@ -496,10 +514,10 @@ func (t TextStyle) Layout(gtx layout.Context, spanFn func(gtx layout.Context, id
 						clusters[j].Bounds = clusters[j].Bounds.Add(bounds.Min)
 					}
 					stack := op.Offset(shape.offset).Push(gtx.Ops)
-					local := shape
-					local.offset = image.Point{}
+					fragment.gtx, fragment.span, fragment.shape = gtx, span, shape
+					fragment.shape.offset = image.Point{}
 					line := image.Rect(bounds.Min.X, overallSize.Y, bounds.Max.X, overallSize.Y+lineDims.Y)
-					t.Decorate(gtx, Fragment{Index: span.idx, Bounds: bounds, Line: line, Clusters: clusters, Ascent: shape.ascent}, func() { span.Layout(gtx, local) })
+					t.Decorate(gtx, Fragment{Index: span.idx, Bounds: bounds, Line: line, Clusters: clusters, Ascent: shape.ascent}, draw)
 					stack.Pop()
 				}
 

@@ -1735,7 +1735,8 @@ it was in `go.mod` already, indirect.
   two changes above: `\uFFFF` stays, and no language is left out. It
   writes `pkg/prism/grammars.dat.zst`: 663,696 bytes, 179,092 compressed
   with zstd (209,457 gzipped before), 404
-  language names. `package-lock.json` pins Prism.js 1.29.0; run it with
+  language names. `package-lock.json` pins Prism.js 1.30.0, whose grammars are
+  those of 1.29.0 and give the same bytes; run it with
   `npm ci` (or `bun install --frozen-lockfile`) and `node generate.js`.
   Unchanged, it reproduced libprisma's `grammars.dat` byte for byte under
   Node 18.

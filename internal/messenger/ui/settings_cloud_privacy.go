@@ -50,6 +50,8 @@ type privacySettings struct {
 	nextGlobal     time.Time
 	pickerContacts []model.Chat
 	dialog, p2p    *privacyDialog
+	// blocked is the list of the blocked, nil for a store without one.
+	blocked *blockedSettings
 }
 
 func newPrivacySettings(source model.PrivacyStore, invalidate func()) *privacySettings {
@@ -67,6 +69,9 @@ func (v *privacySettings) refresh() {
 	}
 	for _, key := range privacyKeys {
 		v.requestSummary(key)
+	}
+	if v.blocked != nil {
+		v.blocked.refresh()
 	}
 }
 
@@ -112,6 +117,9 @@ func (v *privacySettings) leave() {
 		}
 	}
 	v.dialog, v.p2p = nil, nil
+	if v.blocked != nil {
+		v.blocked.leave()
+	}
 	v.pickerContacts = nil
 }
 
@@ -161,6 +169,9 @@ func (v *privacySettings) update(gtx layout.Context) {
 		default:
 		}
 	}
+	if v.blocked != nil && v.blocked.row.Clicked(gtx) {
+		v.blocked.open()
+	}
 	if v.dialog == nil {
 		for i, key := range privacyKeys {
 			if v.rows[i].Clicked(gtx) {
@@ -196,6 +207,11 @@ func privacySummaryText(l localization.Catalog, r model.PrivacyRule) string {
 
 func (v *privacySettings) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	children := []layout.FlexChild{privacyHeading(l.T("privacy.rules.title")), vspace(16)}
+	if v.blocked != nil {
+		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return privacyRow(gtx, &v.blocked.row, l.T("blocked.title"), v.blocked.summary(l))
+		}))
+	}
 	for i, key := range privacyKeys {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var value string

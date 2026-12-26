@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -174,11 +175,13 @@ type settingsPage struct {
 	trusted  *trustedSitesView
 	security *securityView
 	// proxy is the proxies; nil hides their section.
-	proxy       *proxyView
-	accounts    model.Accounts
-	accountID   func() string
-	accountRows map[string]*settingsItem
-	addAccount  settingsItem
+	proxy    *proxyView
+	accounts model.Accounts
+	// accountsTakeTurns is Services.AccountsTakeTurns.
+	accountsTakeTurns bool
+	accountID         func() string
+	accountRows       map[string]*settingsItem
+	addAccount        settingsItem
 	// logOut asks to leave the window's account; confirmLogOut does it.
 	logOut           settingsItem
 	confirmingLogOut bool
@@ -221,6 +224,7 @@ type settingsPage struct {
 	setGhost      func(preferences.Ghost)
 	ghostToggle   *toggle.Toggle[string]
 	ghostBoxes    *checkbox.Checkboxes[string]
+	ghostSending  *radio.Radios[bool]
 	ghostInteract *checkbox.Checkboxes[string]
 	// keep and setKeep read and change what the cache keeps.
 	keep     func() preferences.Keep
@@ -250,6 +254,13 @@ type settingsPage struct {
 	silentAsVideo    func() bool
 	setSilentAsVideo func(bool)
 	silentVideo      *radio.Radios[bool]
+	// autoRead and setAutoRead read and change what of the chats is marked
+	// read by itself; autoReadBlocked says that Ghost Mode keeps it from
+	// that. autoReadBoxes are its boxes.
+	autoRead        func() preferences.AutoRead
+	setAutoRead     func(preferences.AutoRead)
+	autoReadBlocked func() bool
+	autoReadBoxes   *checkbox.Checkboxes[string]
 	// deleteEffect and setDeleteEffect read and choose how a deleted
 	// message leaves the history; deleteEffects are their radios.
 	deleteEffect    func() preferences.DeleteEffect
@@ -317,6 +328,8 @@ type settingsPage struct {
 	// windowColor is the card of the color of the windows, on Windows 7
 	// without Aero (settings_window_color.go).
 	windowColor *windowColorSettings
+	// appIcon is the card of the application's icon (settings_app_icon.go).
+	appIcon *appIconSettings
 	// confirmations and setConfirmations read and change whether stickers
 	// and GIFs are sent only once confirmed.
 	confirmations    func() (sticker, gif bool)
@@ -359,7 +372,7 @@ type settingsPage struct {
 	peerBadgeBoxes       *checkbox.Checkboxes[string]
 	// calm and setCalm read and change the hiding of what distracts: who
 	// is online, and whether messages were read; without them the switch is
-	// hidden. calmBoxes choose which of the two it hides.
+	// hidden. calmBoxes choose what of it it hides.
 	calm       func() preferences.Calm
 	setCalm    func(preferences.Calm)
 	calmToggle *toggle.Toggle[string]
@@ -370,6 +383,9 @@ type settingsPage struct {
 	setPremiumMedia    func(bool)
 	premiumMediaToggle *toggle.Toggle[string]
 	subscribe          *button.Button
+	// inBrowser is set in a browser's page, which picks the graphics itself and
+	// starts no programs: the sections of both are not shown.
+	inBrowser bool
 	// players chooses the external player for videos and audio; browser,
 	// the browser Mini Apps run in; browsers, which of those found runs
 	// them.
@@ -392,8 +408,9 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	privacy := miniappprefs.NewView(miniapps, viewtexts.MiniApps(l))
 	privacy.TitleStyle = token.TypestyleTitleMedium
 	p := &settingsPage{
-		about:    newAboutView(invalidate),
-		graphics: newGraphicsView(invalidate),
+		about:     newAboutView(invalidate),
+		graphics:  newGraphicsView(invalidate),
+		inBrowser: runtime.GOOS == "js",
 		items: map[settingsSection]*settingsItem{
 			settingsNetwork: new(settingsItem), settingsData: new(settingsItem), settingsStorage: new(settingsItem),
 			settingsAppearance:   new(settingsItem),
@@ -477,11 +494,12 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			p.setCalm(c)
 		}
 	})
-	p.calmBoxes = checkbox.NewCheckboxes([]string{"online", "read", "paid"}, nil, func(values []string) {
+	p.calmBoxes = checkbox.NewCheckboxes([]string{"online", "read", "mentions", "reactions", "paid"}, nil, func(values []string) {
 		if p.setCalm != nil {
 			c := p.calm()
 			c.KeepOnline, c.KeepRead = !slices.Contains(values, "online"), !slices.Contains(values, "read")
 			c.HidePaid = slices.Contains(values, "paid")
+			c.HideMentions, c.HideReactions = slices.Contains(values, "mentions"), slices.Contains(values, "reactions")
 			p.setCalm(c)
 		}
 	})
@@ -500,6 +518,13 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.ghostBoxes = checkbox.NewCheckboxes(ghostHidden, nil, func(values []string) {
 		if p.setGhost != nil {
 			p.setGhost(ghostWithHidden(p.ghost(), values))
+		}
+	})
+	p.ghostSending = radio.NewRadios([]bool{false, true}, false, func(later bool) {
+		if p.setGhost != nil {
+			g := p.ghost()
+			g.SendLater = later
+			p.setGhost(g)
 		}
 	})
 	p.ghostInteract = checkbox.NewCheckboxes([]string{"interact"}, nil, func(values []string) {
@@ -529,6 +554,11 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	p.silentVideo = radio.NewRadios([]bool{false, true}, false, func(asVideo bool) {
 		if p.setSilentAsVideo != nil {
 			p.setSilentAsVideo(asVideo)
+		}
+	})
+	p.autoReadBoxes = checkbox.NewCheckboxes([]string{"mentions", "reactions"}, nil, func(values []string) {
+		if p.setAutoRead != nil && !p.autoReadBlocked() {
+			p.setAutoRead(preferences.AutoRead{Mentions: slices.Contains(values, "mentions"), Reactions: slices.Contains(values, "reactions")})
 		}
 	})
 	p.deleteEffects = radio.NewRadios([]preferences.DeleteEffect{preferences.DeleteDissolve, preferences.DeleteFade}, preferences.DeleteDissolve, func(effect preferences.DeleteEffect) {
@@ -596,6 +626,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		}
 	})
 	p.windowColor = newWindowColorSettings()
+	p.appIcon = newAppIconSettings()
 	p.windowTransparencySlider = slider.StandardSlider(steps, 0, func(v int) {
 		if p.setWindowTransparency != nil {
 			p.setWindowTransparency(v)
@@ -624,6 +655,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 	}
 	p.players.invalidate = invalidate
 	p.usage.invalidate = invalidate
+	p.usage.plainDecoders = p.inBrowser
 	return p
 }
 
@@ -857,6 +889,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.windowBlurBy.Update(gtx)
 	}
 	p.windowColor.Update(gtx)
+	p.appIcon.Update(gtx)
 	if p.windowTransparency != nil {
 		// Imported preferences may be between the slider stops.
 		v := (p.windowTransparency() + 2) / 5 * 5
@@ -936,6 +969,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		}
 		if p.ghost != nil {
 			p.ghostBoxes.Update(gtx)
+			p.ghostSending.Update(gtx)
 			p.ghostInteract.Update(gtx)
 		}
 		if p.keepPeerBadges != nil {
@@ -960,6 +994,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.fontsView.Update(gtx)
 	}
 	if p.section == settingsChats {
+		p.updateAutoRead(gtx)
 		p.lookView.Update(gtx)
 		p.chats.Update(gtx)
 	}
@@ -1381,10 +1416,14 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 						}
 						return row.layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return p.layoutAccountAvatar(gtx, account, name)
-						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.isPrivate(), l))
+						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.accountsTakeTurns, p.isPrivate(), l))
 					}))
 				}
 				if p.accounts != nil {
+					addHint := "settings.add_account_hint"
+					if p.accountsTakeTurns {
+						addHint = "settings.add_account_here"
+					}
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						// The icon takes an avatar's place, so that the text lines up with the names.
 						slot, iconPx := gtx.Dp(accountAvatarSize), gtx.Dp(24)
@@ -1394,7 +1433,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 									return iconAddAccount(gtx, sc.Primary.Color)
 								})
 							})
-						}, slot, l.T("settings.add_account"), l.T("settings.add_account_hint"))
+						}, slot, l.T("settings.add_account"), l.T(addHint))
 					}))
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -1427,14 +1466,19 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 				if p.usage.service != nil {
 					sections = append(sections, settingsData)
 				}
-				sections = append(sections, settingsPower, settingsGraphics)
+				sections = append(sections, settingsPower)
+				if !p.inBrowser {
+					sections = append(sections, settingsGraphics)
+				}
 				if p.proxy != nil {
 					sections = append(sections, settingsProxy)
 				}
 				if p.sessions != nil {
 					sections = append(sections, settingsDevices)
 				}
-				sections = append(sections, settingsIntegrations)
+				if !p.inBrowser {
+					sections = append(sections, settingsIntegrations)
+				}
 				if p.premium != nil {
 					sections = append([]settingsSection{settingsPremium}, sections...)
 				}
@@ -1586,9 +1630,9 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 			})
 		}),
 	}
-	if p.translation.available() {
+	if p.appIcon.shown() {
 		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.cardHeight("choice-translation").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.translation.Layout(gtx, l) }, defaultCardPadding)
+			return p.appIcon.Layout(gtx, p.cardHeight("choice-app-icon"), l)
 		}))
 	}
 	if p.composerBlur != nil {
@@ -1616,7 +1660,7 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 }
 
 // layoutChats draws the section of the chats: their theme and wallpaper,
-// the composer and how messages look.
+// the composer, what is read by itself, the translation and how messages look.
 func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	var cards []layout.FlexChild
 	if p.chats.available() {
@@ -1691,6 +1735,16 @@ func (p *settingsPage) layoutChats(gtx layout.Context, l localization.Catalog) l
 					preferences.DeleteFade:     l.T("settings.delete_fade"),
 				})
 			})
+		}))
+	}
+	if p.autoRead != nil {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.layoutAutoRead(gtx, l)
+		}))
+	}
+	if p.translation.available() {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.cardHeight("choice-translation").Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.translation.Layout(gtx, l) }, defaultCardPadding)
 		}))
 	}
 	if p.lookView.look != nil {
@@ -1884,7 +1938,7 @@ func privacyText(security string, private bool, l localization.Catalog) string {
 }
 
 // accountSubtitle says who the account is and what a click on it does.
-func accountSubtitle(account model.AccountInfo, currentID string, private bool, l localization.Catalog) string {
+func accountSubtitle(account model.AccountInfo, currentID string, takeTurns, private bool, l localization.Catalog) string {
 	// Visual privacy leaves the name only: the list is not the place to
 	// uncover the phone number or the username one by one.
 	who := account.Phone
@@ -1897,6 +1951,11 @@ func accountSubtitle(account model.AccountInfo, currentID string, private bool, 
 	action := l.T("settings.open_new")
 	if account.ID == currentID {
 		action = l.T("settings.current")
+		if takeTurns {
+			action = l.T("settings.current_account")
+		}
+	} else if takeTurns {
+		action = l.T("settings.switch_to")
 	} else if account.Open {
 		action = l.T("settings.show_open")
 	}

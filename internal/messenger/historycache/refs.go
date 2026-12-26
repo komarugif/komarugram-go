@@ -114,7 +114,7 @@ func objectsOf(m *model.Message) map[string]model.MediaKind {
 
 // refMessageTx records the objects m references, as source. A message's
 // own references replace those it had; an edit's are added.
-func refMessageTx(ctx context.Context, tx *sql.Tx, m *model.Message, source int, protected bool) error {
+func refMessageTx(ctx context.Context, tx querier, m *model.Message, source int, protected bool) error {
 	if source == refMessage {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM media_refs WHERE chat=? AND message=? AND source IN (0,2)`, m.Key.ChatID, m.Key.MessageID); err != nil {
 			return err
@@ -257,6 +257,7 @@ func (c *Cache) refsBatch() (done bool, err error) {
 	if err := rows.Err(); err != nil {
 		return false, err
 	}
+	q := prepared(tx)
 	for _, r := range batch {
 		var m model.Message
 		if json.Unmarshal(r.payload, &m) != nil {
@@ -264,9 +265,9 @@ func (c *Cache) refsBatch() (done bool, err error) {
 		}
 		var err error
 		if stage == "edits" {
-			err = refMessageTx(ctx, tx, &m, refEdit, true)
+			err = refMessageTx(ctx, q, &m, refEdit, true)
 		} else {
-			err = refMessageTx(ctx, tx, &m, refMessage, r.deleted == deletedKept)
+			err = refMessageTx(ctx, q, &m, refMessage, r.deleted == deletedKept)
 		}
 		if err != nil {
 			return false, err
@@ -387,6 +388,7 @@ func (c *Cache) noteLookups(ctx context.Context, msgs []model.Message) error {
 		return err
 	}
 	defer tx.Rollback()
+	q := prepared(tx)
 	for i := range msgs {
 		m := &msgs[i]
 		if m.Key.ChatID == 0 || m.Key.MessageID == 0 {
@@ -394,7 +396,7 @@ func (c *Cache) noteLookups(ctx context.Context, msgs []model.Message) error {
 		}
 		c.refs.hold(m)
 		for object, kind := range objectsOf(m) {
-			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
+			_, err = q.ExecContext(ctx, `INSERT OR IGNORE INTO media_refs(object,chat,message,source,kind)
  SELECT ?1,?2,?3,2,?4 WHERE NOT EXISTS(SELECT 1 FROM messages WHERE chat=?2 AND id=?3)
  AND (EXISTS(SELECT 1 FROM media WHERE object=?1) OR EXISTS(SELECT 1 FROM media_files WHERE object=?1))`,
 				object, m.Key.ChatID, m.Key.MessageID, kind)

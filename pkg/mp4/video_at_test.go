@@ -85,3 +85,23 @@ func TestDemuxAudioOtherCodec(t *testing.T) {
 		t.Fatalf("the video's AAC: %v", err)
 	}
 }
+
+// HEVC is read with its record, and an iPhone's HDR told from the rest.
+func TestDemuxHEVC(t *testing.T) {
+	for name, transfer := range map[string]int{"hevc.mp4": 0, "hevc-hlg.mp4": 18} {
+		data, err := os.ReadFile("testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := DemuxAt(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if file.Codec != HEVC || file.Width != 64 || file.Height != 48 || file.Len() != 10 || len(file.Config) < 23 {
+			t.Errorf("%s: codec %d, %dx%d, %d samples", name, file.Codec, file.Width, file.Height, file.Len())
+		}
+		if file.Transfer != transfer {
+			t.Errorf("%s: transfer %d, want %d", name, file.Transfer, transfer)
+		}
+	}
+}

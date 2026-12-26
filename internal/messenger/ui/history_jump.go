@@ -137,10 +137,11 @@ func (p *chatPage) scrollToEnd(history model.History) {
 }
 
 // jumpButtons draws over the bottom right corner of the history, above
-// end, the round buttons that scroll to its end and its start and retry a
-// failed load, each there only when it has something to do, and above them
-// the ring of a load on its way, of the size of a button: of a jump's too,
-// while the history it empties is loaded again.
+// end, the round buttons that scroll to its end and its start, go to its
+// unread mentions and reactions, and retry a failed load, each there only
+// when it has something to do, and above them the ring of a load on its way,
+// of the size of a button: of a jump's too, while the history it empties is
+// loaded again.
 func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewport int, history model.History, l localization.Catalog) {
 	p.retryShown = false
 	if !p.jumping && history.Err == nil && (!p.restored || len(p.messages) == 0) {
@@ -165,9 +166,8 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 	buttons := []button{
 		{&p.toEnd, iconToBottom, l.T("history.to_end"), len(p.messages) > 0 && !nearEnd},
 		{&p.toStart, iconToTop, l.T("history.to_top"), len(p.messages) > 0 && !nearEnd && p.showsToStart(history, reserve)},
-		{&p.retry, iconRefresh, l.T("history.retry"), history.Err != nil},
 	}
-	p.retryShown = buttons[2].show
+	p.retryShown = history.Err != nil
 	// What a button does is told by which it is, not a closure of each: the
 	// closures, over the history, were made in every frame.
 	do := func(s *surface) {
@@ -201,13 +201,13 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 			})
 		})
 	}()
-	for _, b := range buttons {
+	draw := func(b button) {
 		if !b.show {
-			continue
+			return
 		}
 		if b.s.Clicked(gtx) {
 			do(b.s)
-			continue
+			return
 		}
 		offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
 			style := surfaceStyle{radius: btn / 2, background: sc.SurfaceContainerHigh, content: sc.SurfaceVariant.OnColor, button: b.label}
@@ -222,6 +222,23 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 		})
 		y -= btn + gtx.Dp(jumpGap)
 	}
+	for _, b := range buttons {
+		draw(b)
+	}
+	// Over them those to the unread mentions and reactions, at the end of the
+	// history too, and the retry, which comes and goes.
+	for kind := range model.UnreadMarks {
+		count, ids := p.marked(kind)
+		if len(ids) == 0 || markHidden(gtx, kind) {
+			continue
+		}
+		if p.marks.buttons[kind].Clicked(gtx) {
+			p.goToMark(kind)
+		}
+		p.layoutMarkButton(gtx, image.Pt(x, y), btn, kind, count, l)
+		y -= btn + gtx.Dp(jumpGap)
+	}
+	draw(button{&p.retry, iconRefresh, l.T("history.retry"), history.Err != nil})
 }
 
 const (

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/styledtext"
 	"komarugram/pkg/ratex"
 
@@ -20,6 +21,7 @@ import (
 	"gio-mw/wdk"
 	"gioui.org/io/clipboard"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -122,9 +124,18 @@ func (r *messageRow) copyTextBlock(b *messageTextBlock) string {
 	if r.noCopy {
 		return ""
 	}
+	return spokenRuns(r.runs[b.first:b.end], r.revealed)
+}
+
+// spokenRuns is the text of runs as it is copied and as a screen reader is
+// told it: what a spoiler covers is in neither until it is revealed.
+func spokenRuns(runs []model.TextRun, revealed bool) string {
+	if len(runs) == 1 && (revealed || !runs[0].Spoiler) {
+		return runs[0].Text
+	}
 	var text strings.Builder
-	for _, run := range r.runs[b.first:b.end] {
-		if run.Spoiler && !r.revealed {
+	for _, run := range runs {
+		if run.Spoiler && !revealed {
 			text.WriteString("[•••]")
 		} else {
 			text.WriteString(run.Text)
@@ -154,6 +165,9 @@ func (p *chatPage) textBlockAction(gtx layout.Context, r *messageRow, b *message
 func (p *chatPage) richText(gtx layout.Context, r *messageRow, l localization.Catalog, animate bool) layout.Dimensions {
 	end := p.trace.Begin("history.rich-text")
 	defer end()
+	if r.textBlocks == nil || r.spoken.revealed != r.revealed {
+		r.spoken.revealed, r.spoken.text = r.revealed, spokenRuns(r.runs, r.revealed)
+	}
 	r.prepareTextBlocks()
 	for i := range r.textBlocks {
 		p.textBlockAction(gtx, r, &r.textBlocks[i], l)
@@ -208,6 +222,7 @@ func (p *chatPage) richText(gtx layout.Context, r *messageRow, l localization.Ca
 	r.text.clicker.Add(gtx.Ops)
 	r.text.dragger.Add(gtx.Ops)
 	entityCursors(gtx, r)
+	semantic.LabelOp(r.spoken.text).Add(gtx.Ops)
 	area.Pop()
 	// Controls are registered after the text area, so their presses cannot
 	// start a text selection or activate a link underneath a button.

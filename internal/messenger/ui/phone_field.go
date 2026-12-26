@@ -8,6 +8,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -38,7 +39,7 @@ type phoneField struct {
 
 func newPhoneField() *phoneField {
 	return &phoneField{
-		textField: newTextField(0, "0123456789+-() "),
+		textField: newNumberField("0123456789+-() ", key.HintTelephone),
 		picker:    newCountryPicker(),
 	}
 }

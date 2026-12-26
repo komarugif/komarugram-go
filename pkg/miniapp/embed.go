@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 )
 
 // ErrNoWebView means this platform has no web view to host a site in.
@@ -19,7 +20,8 @@ type EmbedState struct {
 }
 
 // Embed is a site shown inside a window of the application's own, hosted
-// by WebView2 on Windows, WebKit on macOS or a browser on X11. The caller places
+// by WebView2 on Windows, WebKit on macOS, a browser on X11 or, for the
+// pages of a Bridge (View), the WebView of Android. The caller places
 // it over the window it is embedded in, in the coordinates of that
 // window's client area, physical pixels, and hides it while it would draw
 // something over it: nothing the window draws can cover the webview.
@@ -86,6 +88,22 @@ func OpenEmbedded(ctx context.Context, root, url string, parent uintptr, bounds 
 // SetBounds moves and sizes the webview over rect, in the client area of
 // the window it is embedded in.
 func (e *Embed) SetBounds(rect image.Rectangle) { e.driver.setBounds(rect) }
+
+// SetCorner rounds the bottom corners of a page that lies at the bottom of a
+// card of the window's, where the platform can: on Android.
+func (e *Embed) SetCorner(radius int) {
+	if d, ok := e.driver.(interface{ setCorner(radius int) }); ok {
+		d.setCorner(radius)
+	}
+}
+
+// SetBackground is the color a page that has none is on, where the platform
+// can: on Android.
+func (e *Embed) SetBackground(c color.NRGBA) {
+	if d, ok := e.driver.(interface{ setBackground(color.NRGBA) }); ok {
+		d.setBackground(c)
+	}
+}
 
 // SetVisible shows or hides the webview without closing its page: hidden,
 // it lets the window draw where it was, covered by nothing.

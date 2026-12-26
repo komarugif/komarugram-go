@@ -57,6 +57,29 @@ func (c *Cache) SetChannelPts(ctx context.Context, u, ch int64, v int) error {
 	return c.Put(ctx, fmt.Sprintf("pts/%d/%d", u, ch), v)
 }
 
+// PeersKey is the key of the peers the store knows, by their chats, and
+// NewPeersKey of those changed since they were kept under it, which are to be
+// read over them.
+const (
+	PeersKey    = "peers"
+	NewPeersKey = "peers-new"
+)
+
+// ChannelOf is a channel, by its id, as an account sees it.
+type ChannelOf struct{ User, Channel int64 }
+
+// SetStates keeps states of accounts and pts of channels in one transaction.
+func (c *Cache) SetStates(ctx context.Context, accounts map[int64]updates.State, channels map[ChannelOf]int) error {
+	values := make(map[string]any, len(accounts)+len(channels))
+	for id, s := range accounts {
+		values[fmt.Sprintf("state/%d", id)] = s
+	}
+	for ch, pts := range channels {
+		values[fmt.Sprintf("pts/%d/%d", ch.User, ch.Channel)] = pts
+	}
+	return c.PutAll(ctx, values)
+}
+
 // RaiseChannelPts sets the pts of the channels kept to those of pts, by
 // channel id, which are newer, in one transaction; channels not kept stay
 // so. It returns the channels whose updates up to their pts in pts will

@@ -66,7 +66,10 @@ type sharedMenu struct {
 // sharedCell takes a shared file's right clicks, which open its menu;
 // while some are selected, it keeps the file's own clicks from it, as a
 // press selects or unselects it then (sharedDrag).
-type sharedCell struct{ tag byte }
+type sharedCell struct {
+	tag  byte
+	hold menuPress
+}
 
 // selectable tells whether the section shown lists messages of the chat,
 // which may be selected: not a user's gifts, stories or groups.
@@ -144,7 +147,7 @@ func (p *chatInfo) toggleSelected(m model.Message) {
 	s.selected[m.Key.MessageID] = true
 }
 
-// cellInput takes the right clicks on m, drawn in size at the origin;
+// cellInput takes the right clicks and held fingers on m, drawn in size at the origin;
 // call it after drawing m, for its area to be over it. While some are
 // selected it takes the clicks the file would.
 func (p *chatInfo) cellInput(gtx layout.Context, m model.Message, size image.Point) {
@@ -157,17 +160,10 @@ func (p *chatInfo) cellInput(gtx layout.Context, m model.Message, size image.Poi
 		p.cells[m.Key] = c
 	}
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.tag, Kinds: pointer.Press})
-		if !ok {
+		if _, ok := c.hold.Update(gtx, &c.tag); !ok {
 			break
 		}
-		e, ok := ev.(pointer.Event)
-		if !ok {
-			continue
-		}
-		if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-			p.openSharedMenu(gtx, m)
-		}
+		p.openSharedMenu(gtx, m)
 	}
 	if !p.selecting() {
 		// The file takes its own clicks.

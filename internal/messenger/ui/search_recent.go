@@ -46,6 +46,7 @@ type recentSearch struct {
 	press   f32.Point
 	rect    image.Rectangle
 	rows    map[int64]*byte
+	holds   map[int64]*menuPress
 	area    byte
 	dismiss byte
 	// focus takes the keyboard from the search field for the menu's
@@ -104,16 +105,13 @@ func (r *recentSearch) update(gtx layout.Context) {
 	}
 	for _, c := range r.shown {
 		for {
-			ev, ok := gtx.Event(pointer.Filter{Target: r.recentRow(c.ID), Kinds: pointer.Press})
-			if !ok {
+			if _, ok := menuHold(&r.holds, c.ID).Update(gtx, r.recentRow(c.ID)); !ok {
 				break
 			}
-			if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-				r.open, r.id, r.focus = true, c.ID, true
-				r.menu = contextMenu{}
-				r.at = image.Pt(int(r.press.X), int(r.press.Y))
-				gtx.Execute(op.InvalidateCmd{})
-			}
+			r.open, r.id, r.focus = true, c.ID, true
+			r.menu = contextMenu{}
+			r.at = image.Pt(int(r.press.X), int(r.press.Y))
+			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
 	if !r.open {

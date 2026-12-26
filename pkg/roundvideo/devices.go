@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
+//go:build !js && (!android || !cgo)
+
 package roundvideo
 
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,17 +15,6 @@ import (
 	"time"
 
 	"komarugram/pkg/program"
-)
-
-var (
-	ErrCamera      = errors.New("no camera")
-	ErrMic         = errors.New("no microphone")
-	ErrAccess      = errors.New("capture access denied")
-	ErrBusy        = errors.New("capture device busy")
-	ErrEncoder     = errors.New("FFmpeg, ffprobe or encoder unavailable")
-	ErrShort       = errors.New("video message too short")
-	ErrDevice      = errors.New("capture interrupted")
-	ErrUnsupported = errors.New("no video capture backend")
 )
 
 type camera struct {

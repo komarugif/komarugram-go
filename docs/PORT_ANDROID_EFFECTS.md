@@ -32,7 +32,11 @@ before them, in "What we have", is how it was.
   a field of five waves that repeats over the square, charted on a grid of
   32×32 for each step; speed capped at 6% of the side to a unit of the flow's
   time, which runs at 0.65; cycles of 0.56…2.8 units, alpha `sin(π t)` times
-  0.6…1. The square repeats at native pixel size, mirrored by tile index.
+  0.6…1. A point begins each cycle at a random place of the square, where
+  Android's begins it where the last one ended: points lag behind the flow and
+  slip out of its swirls, and kept in place over many cycles ours gathered into
+  threads with holes between them. The square repeats at native pixel size,
+  mirrored by tile index.
   The dust covers blurred media in the send-files box, the history and the
   chat list's thumbnails.
 - **Deletion** (`internal/messenger/ui/history_leave.go`): the store tells

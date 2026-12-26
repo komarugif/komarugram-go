@@ -328,7 +328,7 @@ func (s *Store) LeaveSharedFolder(ctx context.Context, f model.Folder, ids []int
 			left[id] = true
 			if p, ok := s.history.peers[id]; ok {
 				p.Rights.Left, p.Rights.Muted = true, true
-				s.history.peers[id] = p
+				s.history.setPeer(id, p)
 			}
 		}
 		s.history.mu.Unlock()

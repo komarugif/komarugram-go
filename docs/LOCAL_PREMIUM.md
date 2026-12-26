@@ -136,6 +136,13 @@ in the account store. Closing a window does not cancel delivery.
 Delivery clears a cloud draft only if it still matches the snapshot captured
 when the outgoing request was queued, preserving a newer draft written meanwhile.
 
+With Ghost Mode's "Send messages later" a request is scheduled a few seconds
+ahead (`tgstore/send_later.go`). Its entry stays in the outbox after Telegram took
+it, with the ids of the scheduled messages, and the history shows it on its way
+until `updateDeleteScheduledMessages` and the message itself come. When neither
+came by its time, as after a restart, `messages.getScheduledMessages` tells
+whether it still waits. What the outbox did not schedule is not shown so.
+
 `outbox` and `outbox_files` belong to the account database and follow its local
 data protection. Files are copied a few chunks to a transaction, so that a long
 file does not stop the account's cache meanwhile; the request is written last, so

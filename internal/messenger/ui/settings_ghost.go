@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"gio-mw/token"
+	"gio-mw/widget/radio"
 
 	"gioui.org/layout"
 
@@ -42,7 +43,7 @@ func ghostHiddenOf(g preferences.Ghost) []string {
 }
 
 // layoutGhost draws the switch of Ghost Mode, the boxes of what it hides,
-// and the box that still reads a chat on an action in it. The settings may
+// the choice of when messages are sent, and the box that still reads a chat on an action in it. The settings may
 // have changed in another window since the last frame; the switches
 // follow.
 func (p *settingsPage) layoutGhost(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -57,6 +58,9 @@ func (p *settingsPage) layoutGhost(gtx layout.Context, l localization.Catalog) l
 	}
 	if want := ghostHiddenOf(g); !slices.Equal(want, p.ghostBoxes.GetValues()) {
 		p.ghostBoxes.SetValues(want)
+	}
+	if g.SendLater != p.ghostSending.GetValue() {
+		p.ghostSending.SetValue(g.SendLater)
 	}
 	if g.ReadOnInteract != (len(p.ghostInteract.GetValues()) == 1) {
 		if g.ReadOnInteract {
@@ -84,6 +88,17 @@ func (p *settingsPage) layoutGhost(gtx layout.Context, l localization.Catalog) l
 				"stickers":  l.T("ghost.stickers"),
 				"stories":   l.T("ghost.stories"),
 			})
+		}),
+		vspace(8),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.ghostSending.Layout(gtx, radio.LeadingKind, map[bool]string{
+				false: l.T("ghost.send_now"),
+				true:  l.T("ghost.send_later"),
+			})
+		}),
+		vspace(4),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, l.T("ghost.send_body"), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
 		}),
 		vspace(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

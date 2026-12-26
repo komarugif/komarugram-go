@@ -57,6 +57,7 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 	identity := func(place int) int64 { return outgoingRandomID(msg.RandomID, place) }
 	// The first message sent clears the chat's draft, as the composer sent it.
 	clearDraft := s.outgoingClearDraft(outgoing)
+	atOnce := false
 	for _, g := range sendfiles.Divide(files, way) {
 		at := places[:len(g.Files)]
 		places = places[len(g.Files):]
@@ -65,7 +66,7 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 		ready := make(map[int]tg.InputMediaClass, len(g.Files))
 		var order []int
 		for i, f := range g.Files {
-			if outgoing.fileDone(at[i]) {
+			if _, done := s.part(outgoing, outgoingRandomID(msg.RandomID, at[i])); done {
 				continue
 			}
 			media, err := s.prepareFile(ctx, api, chat, peer, f, way, msg.FFmpeg, outgoing, at[i], len(g.Files) > 1, out.IsSpoiler(at[i]) && spoilerable(f, way))
@@ -88,11 +89,17 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 			continue
 		case 1:
 			text, ents := captionOf(order[0])
-			res, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft})
+			req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft}
+			date := s.laterDate(outgoing, sendLaterFileAfter)
+			if date != 0 {
+				req.SetScheduleDate(date)
+			}
+			atOnce = atOnce || date == 0
+			res, err := api.MessagesSendMedia(ctx, req)
 			if err != nil {
 				return fmt.Errorf("send: %w", err)
 			}
-			if err := s.acceptOutgoing(ctx, outgoing, res, ids); err != nil {
+			if err := s.acceptOutgoing(ctx, outgoing, res, ids, date); err != nil {
 				return err
 			}
 			s.draftCleared(chat, &clearDraft, outgoing)
@@ -104,12 +111,20 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 				items = append(items, tg.InputSingleMedia{Media: ready[place], RandomID: ids[i], Message: text, Entities: ents})
 			}
 			req := &tg.MessagesSendMultiMediaRequest{Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
+			// Telegram has the files of an album already.
+			date := s.laterDate(outgoing, sendLaterAfter)
+			if date != 0 {
+				req.SetScheduleDate(date)
+			}
+			atOnce = atOnce || date == 0
 			if err := s.sendAlbum(ctx, api, outgoing, order, ids, req); err != nil {
 				return err
 			}
 		}
 	}
-	s.readOnInteract(chat)
+	if atOnce {
+		s.readOnInteract(chat)
+	}
 	return nil
 }
 
@@ -120,7 +135,8 @@ func (s *Store) sendAlbum(ctx context.Context, api *tg.Client, outgoing *outgoin
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
-	if err := s.acceptOutgoing(ctx, outgoing, res, ids); err != nil {
+	date, _ := req.GetScheduleDate()
+	if err := s.acceptOutgoing(ctx, outgoing, res, ids, date); err != nil {
 		return err
 	}
 	clearDraft := req.ClearDraft

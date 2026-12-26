@@ -73,6 +73,9 @@ func navigationFolder(f model.Folder, chats []model.Chat, archive bool, l locali
 	return barFolder{id: f.ID, title: title, unread: unreadChats(chats, match)}
 }
 
+// UnreadChats is the count the folder of all chats shows.
+func UnreadChats(chats []model.Chat) int { return unreadChats(chats, model.Folder{}.Contains) }
+
 // unreadChats counts the unmuted chats with unread messages that match.
 func unreadChats(chats []model.Chat, match func(model.Chat) bool) int {
 	n := 0

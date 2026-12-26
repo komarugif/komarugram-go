@@ -180,7 +180,7 @@ func (d *stickerSetDialog) export(p *chatPage) {
 		defer crash.Recover("export sticker set", func(e *crash.Panic) { results <- stickerSetResult{exported: true, err: e}; p.invalidate() })
 		path, err := choose(ctx, pack.Title)
 		if err == nil && path != "" {
-			err = writeStickerSetArchive(ctx, source, pack, path)
+			path, err = finishExport(path, writeStickerSetArchive(ctx, source, pack, path))
 		}
 		results <- stickerSetResult{exported: true, path: path, err: err}
 		p.invalidate()

@@ -294,7 +294,8 @@ func SwitchRoom(path string, encrypt bool) (need, free int64, ok bool) {
 // The writes of the cache that matter: each makes room for itself on a full
 // disk (roomy).
 
-// SaveMessages keeps msgs, all or none.
+// SaveMessages keeps msgs, all or none; in a browser in batches, each all
+// or none (saveMessages).
 func (c *Cache) SaveMessages(ctx context.Context, msgs []model.Message) error {
 	return c.roomy(func() error { return c.saveMessages(ctx, msgs) })
 }

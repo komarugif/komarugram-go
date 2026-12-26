@@ -15,6 +15,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
@@ -41,9 +42,12 @@ type editTrim struct {
 	asking  bool
 }
 
-// controlsHeight is how tall all the rows are.
+// controlsHeight is how tall all the rows under the picture are.
 func (e *viewerEdit) controlsHeight(gtx layout.Context) int {
 	h := gtx.Dp(editBarRow) + gtx.Dp(editToolRow)
+	if !viewerSides(gtx, gtx.Constraints.Max.X) {
+		h += gtx.Dp(editColorRow)
+	}
 	// A video's row is kept before its length is known, for the picture not to
 	// move when it comes.
 	if e.video {
@@ -258,7 +262,17 @@ func (e *viewerEdit) layoutControls(gtx layout.Context, v *mediaViewer, l locali
 			return e.layoutTrim(gtx)
 		}))
 	}
-	row(gtx.Dp(editToolRow), ready(func(gtx layout.Context) layout.Dimensions { return e.layoutToolRow(gtx, &v.tips, l) }))
+	if !viewerSides(gtx, gtx.Constraints.Max.X) {
+		ready(func(gtx layout.Context) layout.Dimensions {
+			e.layoutUndoRow(gtx, &v.tips, l)
+			return layout.Dimensions{}
+		})(gtx)
+		row(gtx.Dp(editColorRow), ready(func(gtx layout.Context) layout.Dimensions { return e.layoutColorRow(gtx, l) }))
+		row(gtx.Dp(editToolRow), ready(func(gtx layout.Context) layout.Dimensions { return e.layoutToolRow(gtx, &v.tips, l, true) }))
+		row(gtx.Dp(editBarRow), func(gtx layout.Context) layout.Dimensions { return e.layoutNarrowBar(gtx, &v.tips, l) })
+		return
+	}
+	row(gtx.Dp(editToolRow), ready(func(gtx layout.Context) layout.Dimensions { return e.layoutToolRow(gtx, &v.tips, l, false) }))
 	row(gtx.Dp(editBarRow), func(gtx layout.Context) layout.Dimensions { return e.layoutBarRow(gtx, &v.tips, l) })
 }
 
@@ -277,6 +291,7 @@ func editIcon(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.
 	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		tgtx := gtx
 		tgtx.Source = source
+		wdk.Semantic{Class: semantic.Button, Label: tip, Checkable: lit, Selected: lit}.Add(gtx.Ops)
 		tips.target(tgtx, c, tip)
 		if enabled {
 			pointer.CursorPointer.Add(gtx.Ops)
@@ -368,11 +383,17 @@ func (e *viewerEdit) layoutBarRow(gtx layout.Context, tips *tooltips, l localiza
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }
 
-// layoutToolRow is the row of what the mode offers: the crop's proportions, or
-// the brushes, the figures, or what acts on the element selected, with the
-// colors and the size.
-func (e *viewerEdit) layoutToolRow(gtx layout.Context, tips *tooltips, l localization.Catalog) layout.Dimensions {
+// editTools is what the mode offers: the crop's proportions, or the brushes,
+// the figures, or what acts on the element selected, and whether the size and
+// the colors go with them.
+type editTools struct {
+	widgets      []layout.Widget
+	size, colors bool
+}
+
+func (e *viewerEdit) toolsNow(gtx layout.Context, tips *tooltips, l localization.Catalog) editTools {
 	var widgets []layout.Widget
+	var sized, colored bool
 	icon := func(c *widget.Clickable, w wdk.IconWidget, lit bool, tip string) {
 		widgets = append(widgets, func(gtx layout.Context) layout.Dimensions { return editIcon(gtx, tips, c, w, lit, true, l.T(tip)) })
 	}
@@ -383,18 +404,6 @@ func (e *viewerEdit) layoutToolRow(gtx layout.Context, tips *tooltips, l localiz
 	word := func(s *surface, text string) {
 		widgets = append(widgets, func(gtx layout.Context) layout.Dimensions {
 			return textButtonColor(gtx, s, text, white)
-		})
-	}
-	colors := func() {
-		for i := range e.colors {
-			widgets = append(widgets, func(gtx layout.Context) layout.Dimensions {
-				return e.layoutSwatch(gtx, i)
-			})
-		}
-	}
-	size := func() {
-		widgets = append(widgets, func(gtx layout.Context) layout.Dimensions {
-			return e.layoutSizeSlider(gtx)
 		})
 	}
 	var selected *photoedit.Element
@@ -424,31 +433,39 @@ func (e *viewerEdit) layoutToolRow(gtx layout.Context, tips *tooltips, l localiz
 			word(&e.styleButton, l.T(textStyleKeys[selected.Text.Style]))
 			word(&e.fontButton, l.T(textFontKeys[selected.Text.Typeface]))
 			icon(&e.alignButton, [...]wdk.IconWidget{iconEditAlignC, iconEditAlignL, iconEditAlignR}[selected.Text.Align], false, "editor.tip_align")
-			gap()
-			colors()
+			colored = true
 		case selected.Shape != nil:
 			icon(&e.fill, iconEditFill, selected.Shape.Filled, "editor.tip_fill")
-			gap()
-			colors()
+			colored = true
 		}
 	case e.shapesOpen:
 		for i, w := range [...]wdk.IconWidget{iconEditCircle, iconEditShapes, iconEditStar, iconEditBubble, iconEditArrow} {
 			icon(&e.shapes[i], w, e.armed && e.armedShape == photoedit.ShapeType(i), editShapeTips[i])
 		}
 		icon(&e.fill, iconEditFill, e.filled, "editor.tip_fill")
-		gap()
-		size()
-		gap()
-		colors()
+		sized, colored = true, true
 	default:
 		for i, w := range [...]wdk.IconWidget{iconEditPen, iconEditArrow, iconEditMarker, iconEditEraser, iconEditBlur} {
 			icon(&e.tools[i], w, e.tool == photoedit.Tool(i), editToolTips[i])
 		}
-		gap()
-		size()
-		if e.tool != photoedit.Eraser && e.tool != photoedit.Blur {
-			gap()
-			colors()
+		sized, colored = true, e.tool != photoedit.Eraser && e.tool != photoedit.Blur
+	}
+	return editTools{widgets: widgets, size: sized, colors: colored}
+}
+
+// layoutToolRow is the row of the tools, with the size and the colors after
+// them; in a narrow window those are elsewhere (layoutUndoRow, layoutColorRow).
+func (e *viewerEdit) layoutToolRow(gtx layout.Context, tips *tooltips, l localization.Catalog, narrow bool) layout.Dimensions {
+	tools := e.toolsNow(gtx, tips, l)
+	widgets := tools.widgets
+	gap := layout.Spacer{Width: 10}.Layout
+	if tools.size && !narrow {
+		widgets = append(widgets, gap, func(gtx layout.Context) layout.Dimensions { return e.layoutSizeSlider(gtx, gtx.Dp(120)) })
+	}
+	if tools.colors && !narrow {
+		widgets = append(widgets, gap)
+		for i := range e.colors {
+			widgets = append(widgets, func(gtx layout.Context) layout.Dimensions { return e.layoutSwatch(gtx, i) })
 		}
 	}
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -493,9 +510,9 @@ func (e *viewerEdit) layoutSwatch(gtx layout.Context, i int) layout.Dimensions {
 }
 
 // layoutSizeSlider draws the brush's size: a track that widens to the end, with
-// its handle.
-func (e *viewerEdit) layoutSizeSlider(gtx layout.Context) layout.Dimensions {
-	size := image.Pt(gtx.Dp(120), gtx.Dp(36))
+// its handle, width long.
+func (e *viewerEdit) layoutSizeSlider(gtx layout.Context, width int) layout.Dimensions {
+	size := image.Pt(width, gtx.Dp(36))
 	gtx.Constraints = layout.Exact(size)
 	e.size.Update(gtx)
 	dims := e.size.Layout(gtx, layout.Horizontal, 8)

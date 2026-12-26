@@ -77,6 +77,28 @@ func (p *chatPage) sendState(gtx layout.Context, m model.Message) model.SendStat
 	return state
 }
 
+// markedTime draws the time of a list's row, text, after the mark of how far
+// its last message has gone, in accent; while the checks are hidden, only
+// that of one on its way or failed.
+func markedTime(gtx layout.Context, state model.SendState, text string, color, accent token.MatColor) layout.Dimensions {
+	if calmOf(gtx)&calmRead != 0 && state != model.SendSending && state != model.SendFailed {
+		state = model.SendNone
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if state == model.SendNone {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Right: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return sendStateMark(gtx, state, sendStateMarkSize, accent)
+			})
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, text, token.TypestyleLabelSmall, color, 1)
+		}),
+	)
+}
+
 // previewSendState is the mark of a message of the previews of the
 // settings: read, for one of the account's.
 func previewSendState(gtx layout.Context, m model.Message) model.SendState {
@@ -120,10 +142,11 @@ func drawOnlineDot(gtx layout.Context, at image.Point, size int, ring token.MatC
 // and the text now takes its width. 43 and 44 were that change on a branch
 // without the cards above. 45 and 46, reaction chips as high as their
 // emoji's font made them: one of a fallback font of a taller line (Haiku,
-// without an emoji font) made its row of chips taller than the others.
+// without an emoji font) made its row of chips taller than the others. 47
+// and 48, the line of a gift sent to a channel, which did not name it.
 func rendererRevision(gtx layout.Context) uint32 {
 	if calmOf(gtx)&calmRead != 0 {
-		return 47
+		return 49
 	}
-	return 48
+	return 50
 }

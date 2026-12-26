@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !(linux && !android) && !windows && !darwin
+//go:build !linux && !windows && !darwin && !js
 
 package appearance
 

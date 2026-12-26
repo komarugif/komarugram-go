@@ -569,6 +569,13 @@ type ChatWatcher interface {
 	WatchChat(viewer any, chat int64)
 }
 
+// HistoryReleaser is a store that keeps the histories of the chats shown
+// before in memory, to go back to them at once, and lets go of them when no
+// window is there to show one.
+type HistoryReleaser interface {
+	ReleaseHistories()
+}
+
 // ConversationStore exposes asynchronous history without blocking a Gio frame.
 type ConversationStore interface {
 	OpenChat(int64)

@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"log"
+	"maps"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -21,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gio-mw/defaults"
 	"gio-mw/exp/appearance"
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -32,10 +34,12 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 
 	"komarugram/internal/appicon"
 	"komarugram/internal/motion"
+	"komarugram/internal/pagevideo"
 	"komarugram/internal/wallpaper"
 )
 
@@ -43,6 +47,12 @@ import (
 // to leave or rebuild a failed view after its Update or Layout panics.
 // Recovery runs after the frame's operations have been discarded; returning
 // true schedules an immediate frame. See recoverContent.
+//
+// What is shown over another window (Host.Overlay) may implement
+// Placed(image.Rectangle), told after each frame of the place the content has
+// in the window, in pixels, empty while it is out of sight, for what lies over
+// the drawing; and LayoutTitle(gtx, close), which draws the bar over the
+// content in place of the title and the button that closes it.
 type Content interface {
 	// Theme returns the Material theme of the frame. It may create the theme
 	// on its first call, which needs a frame context.
@@ -59,6 +69,10 @@ type Options struct {
 	// QuitOnEscape closes the window when Escape is released.
 	QuitOnEscape bool
 	TopMost      bool
+	// PutAway has Back, and a touch beside the content, put a content over
+	// another window away rather than close it: it waits, out of sight,
+	// until it is raised.
+	PutAway bool
 	// DemoPanic raises one recoverable panic before the first UI update.
 	DemoPanic bool
 	// panicDialog marks the standalone crash window so its own failures do
@@ -88,6 +102,9 @@ type Spec struct {
 type Window struct {
 	*app.Window
 	host *Host
+	// Page is the window in the page of a browser, for the videos the page
+	// plays under it.
+	Page *pagevideo.Host
 	// Motion decides whether widgets animate; the window applies it to
 	// every frame.
 	Motion *motion.Settings
@@ -107,6 +124,11 @@ type Window struct {
 	transparent, blurred    bool
 	frameDark, frameDarkSet bool
 	frameColor              color.NRGBA
+	// barsColor is the color the system's bars were given last (Android).
+	barsColor color.NRGBA
+	// iconMu has the last to set the icon set the newest.
+	iconMu     sync.Mutex
+	nativeIcon nativeWindowIcon
 	// blurAsked is whether blur was asked for last; frame is the window's
 	// own frame, drawn where the blur leaves it without the system's.
 	blurAsked bool
@@ -130,6 +152,14 @@ type Window struct {
 	// backdrop is the desktop the window draws behind its content, when it
 	// blurs it by itself.
 	backdrop backdrop
+	// focused and minimized are what the system told of the window last, and
+	// taken is whether the window was another content's before; see Replace.
+	focused, minimized, taken bool
+	turn                      turn
+	// over are the contents over this one, and layer is this one's place
+	// over another window, nil for a window of the system; see Host.Overlay.
+	over  layers
+	layer *layer
 }
 
 // Translucency reports whether the window is transparent and whether the
@@ -219,8 +249,10 @@ func (w *Window) SetFrameDark(dark bool) {
 	}
 }
 
-// SetFrameColor colors the system's window frame (macOS) as the content, so
-// that the two match. Setting the color it has does nothing.
+// SetFrameColor colors the system's window frame (macOS), or its bars over
+// and under the window (Android), as the content, so that the two match.
+// Android picks dark or light icons for the bars by the color. Setting the
+// color it has does nothing.
 func (w *Window) SetFrameColor(c color.NRGBA) {
 	w.titleMu.Lock()
 	same := w.frameColor == c
@@ -229,6 +261,37 @@ func (w *Window) SetFrameColor(c color.NRGBA) {
 	if !same && w.Window != nil && runtime.GOOS == "darwin" {
 		w.Option(app.FrameColor(c))
 	}
+}
+
+// colorBars gives the system's bars (Android) the frame's color, or the one
+// of l, which is over the window. It runs in every frame, on the window's
+// goroutine.
+func (w *Window) colorBars(l *layer) {
+	if runtime.GOOS != "android" || w.Window == nil {
+		return
+	}
+	w.titleMu.Lock()
+	c := w.frameColor
+	w.titleMu.Unlock()
+	if c = l.barsUnder(c); c != w.barsColor {
+		w.barsColor = c
+		w.Option(app.StatusColor(c), app.NavigationColor(c))
+	}
+}
+
+// paintUnderBars fills the window, of size, with the frame's color, for the
+// system's bars that insets leave room for: Android 15 and later ignore the
+// color asked for them, and show what the window has there. The content is
+// drawn over it, inside the insets.
+func (w *Window) paintUnderBars(gtx layout.Context, size image.Point, insets app.Insets) {
+	if insets == (app.Insets{}) {
+		return
+	}
+	w.titleMu.Lock()
+	c := w.frameColor
+	w.titleMu.Unlock()
+	corner := image.Pt(gtx.Dp(insets.Left), gtx.Dp(insets.Top))
+	paint.FillShape(gtx.Ops, c, clip.Rect(image.Rectangle{Max: size}.Sub(corner)).Op())
 }
 
 // ResizeWindowed sets the client size on the window's own goroutine.
@@ -284,7 +347,15 @@ func MainMany(specs []Spec) {
 type Host struct {
 	// BeforeExit flushes process-scoped diagnostics after all windows close.
 	BeforeExit func()
-	windows    map[*Window]struct{}
+	// Overlay has a window opened while another is shown appear over that
+	// one, inside it, where the system gives the application one window
+	// (Android). It is set before the first window opens.
+	Overlay bool
+	// main is the window the others are shown over, with Overlay.
+	main    *Window
+	windows map[*Window]struct{}
+	// icon is what appicon calls the windows' icon; see SetIcon.
+	icon string
 	// hidden are the windows minimized or not presented. When they are all
 	// of them, release gives the memory they dropped back to the system.
 	hidden  map[*Window]struct{}
@@ -507,6 +578,9 @@ func allHidden() {
 
 func releaseMemory() {
 	start := time.Now()
+	// What a sync.Pool or a finalizer holds is freed by the second
+	// collection, which FreeOSMemory makes.
+	runtime.GC()
 	debug.FreeOSMemory()
 	trimCHeap()
 	if r := diagnostics.Current(); r != nil {
@@ -514,9 +588,15 @@ func releaseMemory() {
 	}
 }
 
-// Open starts a window asynchronously.
+// Open starts a window asynchronously, or with Overlay shows it over the one
+// there is.
 func (h *Host) Open(spec Spec) {
 	h.mu.Lock()
+	if main := h.main; main != nil {
+		h.mu.Unlock()
+		h.openOver(main, spec)
+		return
+	}
 	h.remaining++
 	w := &Window{Window: new(app.Window), host: h, title: spec.Options.Title}
 	w.blurAsked = spec.Options.Transparent && spec.Options.BlurBehind
@@ -525,23 +605,37 @@ func (h *Host) Open(spec Spec) {
 		h.windows = map[*Window]struct{}{}
 	}
 	h.windows[w] = struct{}{}
+	if h.Overlay {
+		h.main = w
+	}
 	h.mu.Unlock()
 	go func() {
 		opts := spec.Options
 		w.Option(app.Title(opts.Title), app.Size(opts.Width, opts.Height))
-		w.Option(windowIcon())
+		w.setIcon()
 		w.Option(effectOptions(opts.Transparent, opts.BlurBehind, opts.OwnFrame)...)
 		if opts.TopMost {
 			w.Option(app.TopMost(true))
 		}
-		err := runSafely(w, opts, spec.Build, spec.Activated)
-		if err != nil {
-			log.Println(err)
-			h.failed.Store(true)
+		w.Page = pagevideo.NewHost()
+		var err error
+		for {
+			var replaced bool
+			replaced, err = runSafely(w, spec.Options, spec.Build, spec.Activated)
+			if err != nil {
+				log.Println(err)
+				h.failed.Store(true)
+			}
+			if spec.Closed != nil {
+				spec.Closed()
+			}
+			if !replaced {
+				break
+			}
+			w, spec = h.succeed(w)
 		}
-		if spec.Closed != nil {
-			spec.Closed()
-		}
+		w.Page.Close()
+		opts = spec.Options
 		// A panic has its own dialog. What else ends a window is the system
 		// refusing it, a GPU context mostly, and another window would fail
 		// the same way: the system's message box tells it, before the
@@ -554,6 +648,9 @@ func (h *Host) Open(spec Spec) {
 		h.releaseLaterLocked()
 		delete(h.windows, w)
 		delete(h.hidden, w)
+		if h.main == w {
+			h.main = nil
+		}
 		// The windows left may all be hidden.
 		h.scheduleReleaseLocked()
 		h.mu.Unlock()
@@ -561,12 +658,12 @@ func (h *Host) Open(spec Spec) {
 	}()
 }
 
-func runSafely(w *Window, opts Options, build func(*Window) Content, activated func()) (err error) {
+func runSafely(w *Window, opts Options, build func(*Window) Content, activated func()) (replaced bool, err error) {
 	where := "window " + opts.Title
 	if opts.panicDialog {
 		where = panicDialogWhere
 	}
-	defer crash.Recover(where, func(p *crash.Panic) { err = p })
+	defer crash.Recover(where, func(p *crash.Panic) { replaced, err = false, p })
 	return run(w, opts, build, activated)
 }
 
@@ -590,22 +687,25 @@ func (h *Host) EnableCrashDialogs() {
 	h.crashOnce.Do(func() { crash.Subscribe(h.showPanic) })
 }
 
-func run(w *Window, opts Options, build func(w *Window) Content, activated func()) error {
+// run shows the content in w until the window is closed, or reports that
+// another content is to take its place.
+func run(w *Window, opts Options, build func(w *Window) Content, activated func()) (replaced bool, err error) {
 	w.profileName = opts.ProfileName
 	w.Motion = motion.New(w.Invalidate)
 	defer w.Motion.Close()
 	w.Appearance = appearance.Start(func(appearance.Scheme) { w.Invalidate() })
 	defer w.Appearance.Close()
+	defer defaults.SubscribeFonts(w.Invalidate)()
 	content := build(w)
 	if closer, ok := content.(interface{ Close() }); ok {
 		defer closer.Close()
 	}
+	defer w.closeLayers()
 	defer w.setDesktopView(wallpaper.View{})
 
 	var ops op.Ops
 	var fallback panicScreen
 	demoPanicked := false
-	focused := false
 	where := "window " + opts.Title
 	if opts.panicDialog {
 		where = panicDialogWhere
@@ -617,21 +717,51 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 	// theme is the content's theme of the last frame that had one, for
 	// the window's frame around a panic, without asking the content again.
 	var theme *token.Theme
+	// tellFocus tells the content whether it has the keyboard: not while
+	// another is over it.
+	focused := false
+	tellFocus := func(covered bool) {
+		has := w.focused && !covered
+		if observer, ok := content.(interface{ SetFocused(bool) }); ok && has != focused {
+			tell(func() { observer.SetFocused(has) })
+		}
+		focused = has
+	}
+	if w.taken {
+		// The system told the content before this one of the window, and
+		// does not tell it again.
+		if observer, ok := content.(interface{ SetMinimized(bool) }); ok && w.minimized {
+			tell(func() { observer.SetMinimized(true) })
+		}
+		if observer, ok := content.(interface{ SetSuspended(bool) }); ok && w.suspended.Load() {
+			tell(func() { observer.SetSuspended(true) })
+		}
+		if w.focused && activated != nil {
+			tell(activated)
+		}
+		tellFocus(false)
+		w.Window.Invalidate()
+	}
 	for {
+		if w.Replaced() {
+			return true, nil
+		}
 		ev := w.Event()
 		w.applyTitle()
 		if handle, ok := viewHandle(ev); ok {
 			w.view, w.captureApplied = handle, false
 			w.guardViewClose()
 		}
+		w.Page.Attach(ev)
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
+			w.setNativeIconView(view.Window)
 		}
 		w.tellNativeView(content, tell)
 		w.desktopEvent(ev)
 		switch e := ev.(type) {
 		case app.DestroyEvent:
-			return e.Err
+			return false, e.Err
 		case app.ConfigEvent:
 			wasFullscreen := w.fullscreen
 			w.fullscreen = e.Config.Mode == app.Fullscreen
@@ -659,6 +789,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				}
 			}
 			hidden := e.Config.Suspended || e.Config.Mode == app.Minimized
+			w.minimized = hidden
 			if observer, ok := content.(interface{ SetMinimized(bool) }); ok {
 				tell(func() { observer.SetMinimized(hidden) })
 			}
@@ -666,10 +797,18 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				if observer, ok := content.(interface{ SetSuspended(bool) }); ok {
 					tell(func() { observer.SetSuspended(hidden) })
 				}
+				w.tellLayers(func(c Content) {
+					if observer, ok := c.(interface{ SetSuspended(bool) }); ok {
+						observer.SetSuspended(hidden)
+					}
+				})
 				if hidden {
 					// Reset keeps the buffers of the last frame; a hidden
 					// window gives them back.
 					ops = op.Ops{}
+					// The content may let go of its theme, whose fonts
+					// are most of what it keeps.
+					theme = nil
 				}
 				w.host.setHidden(w, hidden)
 				if r := diagnostics.Current(); r != nil && opts.ProfileName != "" {
@@ -683,13 +822,11 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 					w.Invalidate()
 				}
 			}
-			if e.Config.Focused && !focused && activated != nil {
+			if e.Config.Focused && !w.focused && activated != nil {
 				tell(activated)
 			}
-			if observer, ok := content.(interface{ SetFocused(bool) }); ok && e.Config.Focused != focused {
-				tell(func() { observer.SetFocused(e.Config.Focused) })
-			}
-			focused = e.Config.Focused
+			w.focused = e.Config.Focused
+			tellFocus(w.covered())
 		case app.DropEvent:
 			// Files dragged from other programs, where the content is.
 			if target, ok := content.(interface{ Drop(app.DropEvent) }); ok {
@@ -702,6 +839,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				// Drain an already queued frame without running the UI or requesting more.
 				ops.Reset()
 				e.Frame(&ops)
+				w.Page.End()
 				if r := diagnostics.Current(); r != nil && opts.ProfileName != "" {
 					r.Count(opts.ProfileName, "window.frame-skipped")
 				}
@@ -715,8 +853,21 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				frame.Window = opts.ProfileName
 			}
 			w.applyCapture()
+			// What is over the window takes its input: it is drawn first,
+			// and what is under it as it stands.
+			over := w.topLayer()
+			var overlay op.CallOp
+			if over != nil {
+				overlay = w.layoutLayer(app.NewContext(&w.over.ops, e), over, e.Size, e.Insets)
+			}
+			w.tellPlaces(over)
+			tellFocus(over != nil)
 			gtx := app.NewContext(&ops, e)
+			if over != nil {
+				gtx = gtx.Disabled()
+			}
 			gtx.Values = make(map[string]any)
+			pagevideo.With(gtx, w.Page)
 			if !frame.At.IsZero() {
 				trace = diagnostics.NewTrace(r, opts.ProfileName, gtx.Values)
 				frame.Width, frame.Height = gtx.Constraints.Max.X, gtx.Constraints.Max.Y
@@ -742,6 +893,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				wdk.InitMaterialThemeInContext(gtx, theme)
 				w.Motion.Frame(gtx)
 
+				w.paintUnderBars(gtx, e.Size, e.Insets)
 				area = clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 				event.Op(gtx.Ops, w.Window)
 				w.layoutBackdrop(gtx, gtx.Constraints.Max)
@@ -777,10 +929,18 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 				// A panic leaves clip/transform stacks unbalanced and the frame
 				// half recorded, so it is dropped as a whole.
 				recovered := recoverContent(content)
-				w.layoutPanic(&ops, e, theme, title, window, p, &fallback, recovered)
+				w.layoutPanic(&ops, e, theme, title, window, p, &fallback, recovered, overlay)
+				w.colorBars(over)
 				continue
 			} else if quit {
-				return nil
+				if runtime.GOOS == "js" {
+					// Drain the close events so Gio removes the canvas and its listeners.
+					ops.Reset()
+					e.Frame(&ops)
+					w.Perform(system.ActionClose)
+					continue
+				}
+				return false, nil
 			}
 			if trace != nil {
 				frame.Layout = time.Since(phase)
@@ -789,7 +949,11 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 			below.Pop()
 			w.frame.layoutBorder(gtx, window)
 			area.Pop()
+			overlay.Add(gtx.Ops)
+			w.colorBars(over)
+			w.Page.Begin()
 			e.Frame(gtx.Ops)
+			w.Page.End()
 			if trace != nil {
 				frame.Submit = time.Since(phase)
 				frame.Total = time.Since(frame.At)
@@ -825,8 +989,9 @@ func (w *Window) tellNativeView(content Content, tell func(fn func())) {
 // window's frame, with the theme of the last frame that had one, around
 // the panic's text. The window's frame is drawn only when it does not
 // panic in turn, and the text alone otherwise. With recovered, the content
-// recovered, and is drawn again at once.
-func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, title string, window image.Point, p *crash.Panic, fallback *panicScreen, recovered bool) {
+// recovered, and is drawn again at once. What is over the window, overlay,
+// stays there: it may be what tells of the panic.
+func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, title string, window image.Point, p *crash.Panic, fallback *panicScreen, recovered bool, overlay op.CallOp) {
 	ops.Reset()
 	gtx := app.NewContext(ops, e)
 	gtx.Values = make(map[string]any)
@@ -854,7 +1019,9 @@ func (w *Window) layoutPanic(ops *op.Ops, e app.FrameEvent, theme *token.Theme, 
 	if recovered {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+	overlay.Add(gtx.Ops)
 	e.Frame(gtx.Ops)
+	w.Page.End()
 }
 
 // handleKeys processes the window keys and reports whether to quit. It
@@ -888,6 +1055,10 @@ func (w *Window) handleKeys(gtx layout.Context, opts Options) bool {
 
 // Invalidate counts external redraw requests only while diagnostics is enabled.
 func (w *Window) Invalidate() {
+	if w.layer != nil {
+		w.layer.parent.Invalidate()
+		return
+	}
 	if w.suspended.Load() {
 		if r := diagnostics.Current(); r != nil && w.profileName != "" {
 			r.Count(w.profileName, "window.invalidate-suppressed")
@@ -918,10 +1089,42 @@ func (h *Host) CloseAll() {
 	}
 }
 
+// SetIcon gives the windows, those open and those to come, the icon that
+// appicon calls name.
+func (h *Host) SetIcon(name string) {
+	h.mu.Lock()
+	same := h.icon == name
+	h.icon = name
+	windows := slices.Collect(maps.Keys(h.windows))
+	h.mu.Unlock()
+	if same {
+		return
+	}
+	for _, w := range windows {
+		// It waits for the window, whose goroutine may be the caller's.
+		go func() {
+			defer crash.Recover("set the icon of a window", nil)
+			w.setIcon()
+			// Wayland shows it with the next frame.
+			w.Window.Invalidate()
+		}()
+	}
+}
+
+// setIcon gives the window the host's icon.
+func (w *Window) setIcon() {
+	w.iconMu.Lock()
+	defer w.iconMu.Unlock()
+	w.applyIcon()
+}
+
 // windowIcon is the application's icon for a window, at the sizes desktops
 // show it. Gio does not keep the images.
-func windowIcon() app.Option {
-	images := appicon.Images(appicon.WindowSizes...)
+func (h *Host) windowIcon() app.Option {
+	h.mu.Lock()
+	name := h.icon
+	h.mu.Unlock()
+	images := appicon.ImagesOf(name, appicon.WindowSizes...)
 	icons := make([]image.Image, len(images))
 	for i, im := range images {
 		icons[i] = im

@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"gioui.org/app"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 
 	"komarugram/internal/appwindow"
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/security"
@@ -40,21 +42,42 @@ func TestVisualLockTriggersAreIndependent(t *testing.T) {
 	}
 	locked.Store(false)
 	a.lastInput = time.Now()
-	a.SetMinimized(true)
-	if locked.Load() {
+	// hide has the window told as appwindow does, twice of one time out of
+	// sight, and shows it again.
+	hide := func() bool {
+		locked.Store(false)
+		a.SetMinimized(true)
+		a.SetSuspended(true)
+		a.SetMinimized(false)
+		return locked.Load()
+	}
+	if hide() {
 		t.Fatal("minimize locked while its option was off")
 	}
 	if err := prefs.SetWindowLock(0, true, true); err != nil {
 		t.Fatal(err)
 	}
-	a.SetMinimized(true)
-	if !locked.Load() {
+	if !hide() {
 		t.Fatal("minimize did not lock when enabled")
 	}
 	locked.Store(false)
 	a.SetSuspended(true) // Linux can report minimize without Mode=Minimized.
+	a.SetMinimized(false)
 	if !locked.Load() {
 		t.Fatal("suspended window did not lock")
+	}
+
+	closed := openSystemDialog()
+	if hide() {
+		t.Fatal("the system's dialog for files locked the window")
+	}
+	if !hide() {
+		t.Fatal("a dialog that never closed keeps the window from locking for good")
+	}
+	closed()
+	openSystemDialog()()
+	if !hide() {
+		t.Fatal("a dialog closed keeps the window from locking")
 	}
 }
 
@@ -97,6 +120,42 @@ func TestAutoLockSliderPreservesOlderDelay(t *testing.T) {
 	v.setAutoLockSlider(prefs.Global().AutoLockMinutes)
 	if v.autoLock.GetValue() != 15 || len(v.autoLockValues) != len(autoLockPresets) {
 		t.Fatalf("too many stops after selecting a preset: %v", v.autoLockValues)
+	}
+}
+
+// Android and a browser have no tray to close the window to: the settings
+// offer no lock for it there, and leave a saved one as it is.
+func TestLockOptionsWithoutATray(t *testing.T) {
+	defer func(was bool) { noTray = was }(noTray)
+	protection, err := security.OpenPath(filepath.Join(t.TempDir(), "security.json"), &renderTPM{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protection.Enable(context.Background(), "secret"); err != nil {
+		t.Fatal(err)
+	}
+	l := localization.For("en")
+	for _, noTray = range []bool{false, true} {
+		prefs := preferences.Memory()
+		if err := prefs.SetWindowLock(0, false, true); err != nil {
+			t.Fatal(err)
+		}
+		v := newSecurityView(protection, func() {})
+		v.SetPreferences(prefs)
+		h := &focusHarness{draw: func(gtx layout.Context) {
+			v.UpdateSettings(gtx)
+			v.WindowLockLayout(gtx, l)
+		}}
+		h.frame()
+		tree := semanticsOf(&h.router)
+		if offered := len(tree.controls(semantic.CheckBox, l.T("security.lock_on_close"))) != 0; offered == noTray {
+			t.Errorf("without a tray %v, a lock at closing to it is offered: %v", noTray, offered)
+		}
+		clickControlLabel(t, &h.router, semantic.CheckBox, l.T("security.lock_on_minimize"), 0)
+		h.frame()
+		if g := prefs.Global(); !g.LockOnMinimize || !g.LockOnClose {
+			t.Errorf("without a tray %v: minimized %v, closed %v, want both", noTray, g.LockOnMinimize, g.LockOnClose)
+		}
 	}
 }
 

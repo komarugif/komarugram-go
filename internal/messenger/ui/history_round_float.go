@@ -67,7 +67,7 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 		}
 		return
 	}
-	im := p.audio.roundPicture(m, gtx.Now, d)
+	im, hole := p.audio.roundPicture(m, gtx.Now, d)
 	if im == nil {
 		return
 	}
@@ -102,11 +102,15 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 	visible := rect.Intersect(area)
 	opacity *= float32(min(visible.Dx(), visible.Dy())) / float32(d)
 	defer clip.Rect(area).Push(gtx.Ops).Pop()
-	defer paint.PushOpacity(gtx.Ops, opacity).Pop()
+	if opacity < 1 {
+		// Not a layer once it is all there: a video of the page's shows
+		// through no layer.
+		defer paint.PushOpacity(gtx.Ops, opacity).Pop()
+	}
 	drawShadow(gtx, rect, d/2, menuShadow)
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		defer clip.Rect{Max: rect.Size()}.Push(gtx.Ops).Pop()
-		p.roundFrame(gtx, rect.Size(), im, f, l)
+		p.roundFrame(gtx, rect.Size(), im, hole, true, f, l)
 		roundProgress(gtx, d, float32(gtx.Dp(3)), float32(gtx.Dp(3)), state.progress)
 		if f.dragging {
 			pointer.CursorGrabbing.Add(gtx.Ops)

@@ -12,6 +12,7 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/f32"
+	"gioui.org/io/event"
 	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -31,6 +32,10 @@ type holdGrid struct {
 	preview holdPreview
 	now     time.Time
 	chosen  []int
+	// scroll stands for what scrolls by the mouse too, as Gio's lists do on
+	// Android: scrolled counts the moves it was given.
+	scroll   byte
+	scrolled int
 }
 
 func (g *holdGrid) frame() {
@@ -42,6 +47,16 @@ func (g *holdGrid) frame() {
 			g.chosen = append(g.chosen, i)
 		}
 	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &g.scroll, Kinds: pointer.Press | pointer.Drag})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Drag {
+			g.scrolled++
+		}
+	}
+	event.Op(gtx.Ops, &g.scroll)
 	g.list.Axis = layout.Vertical
 	g.list.Layout(gtx, 3, func(gtx layout.Context, row int) layout.Dimensions {
 		for col := range 3 {
@@ -74,8 +89,8 @@ func (g *holdGrid) event(kind pointer.Kind, at f32.Point) {
 }
 
 // An item held shows large; moved over another with the button held, the
-// preview shows that one, the preview taking nothing from the grid; the
-// release closes it and chooses nothing. A click chooses, as before.
+// preview shows that one, and the grid does not scroll by it; the release
+// closes it and chooses nothing. A click chooses, as before.
 func TestHoldPreview(t *testing.T) {
 	g := &holdGrid{now: time.Unix(1000, 0)}
 	g.frame()
@@ -101,6 +116,9 @@ func TestHoldPreview(t *testing.T) {
 	g.event(pointer.Move, f32.Pt(125, 40)) // item 5, of the second row
 	if !g.preview.Shown() || g.preview.item.ID != "5" {
 		t.Fatalf("moved: shown %v, %q", g.preview.Shown(), g.preview.item.ID)
+	}
+	if g.scrolled != 0 {
+		t.Fatal("the grid scrolls under the preview")
 	}
 	g.event(pointer.Move, f32.Pt(80, 12)) // back to item 1, pressed first
 	g.event(pointer.Release, f32.Pt(80, 12))

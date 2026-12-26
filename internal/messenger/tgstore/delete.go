@@ -85,6 +85,7 @@ func (s *Store) DeleteMessages(ctx context.Context, chat int64, ids []model.Mess
 			return err
 		}
 		s.replaceDeletedPreviews(ctx, tops)
+		s.marksGone(scope, batch)
 		s.changed()
 		all = all[n:]
 	}

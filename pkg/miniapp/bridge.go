@@ -273,7 +273,7 @@ type protocol interface {
 func Open(ctx context.Context, url string, params Params, profile Profile) (*Bridge, error) {
 	// The fragment carries the launch parameters, exactly as a webview would
 	// receive them.
-	return launch(ctx, url+"#"+params.fragment(), profile, Page{Width: 420, Height: 720}, true)
+	return launch(ctx, url+"#"+params.Fragment(), profile, Page{Width: 420, Height: 720}, true)
 }
 
 // Page is how OpenPage shows a page of the client's own.
@@ -308,6 +308,9 @@ func OpenSite(ctx context.Context, url string, profile Profile, page Page) (*Bri
 func OpenPage(ctx context.Context, url string, page Page) (*Bridge, error) {
 	return launch(ctx, url, Profile{}, page, false)
 }
+
+// tidyOnce removes what the pages of an earlier run were to leave behind.
+var tidyOnce sync.Once
 
 // launch starts the browser on url with profile and attaches to the page,
 // installing the Telegram transport when transport is set: the proxy the
@@ -349,6 +352,16 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 		}
 	}
 
+	if chosen.engine == engineAndroid {
+		tidyOnce.Do(func() { tidyProfiles(profile.Root) })
+		bridge, err := launchWebView(ctx, url, dir, ephemeral, transport)
+		if err != nil {
+			discard()
+			return nil, err
+		}
+		bridge.releaseProfile = release
+		return bridge, nil
+	}
 	if chosen.engine == engineWebKit {
 		bridge, err := launchWebKit(ctx, url, dir, ephemeral, page, transport)
 		if err != nil {
@@ -433,7 +446,7 @@ func launch(ctx context.Context, url string, profile Profile, page Page, transpo
 	return bridge, nil
 }
 
-func (p Params) fragment() string {
+func (p Params) Fragment() string {
 	fields := []string{}
 	add := func(key, value string) {
 		if value != "" {
@@ -480,7 +493,24 @@ func (b *Bridge) SendTo(ctx context.Context, frame, origin, eventType, data stri
 	if at, ok := b.proto.frameOrigin(frame); !ok || at != origin {
 		return fmt.Errorf("the page that asked is gone")
 	}
+	if to, ok := b.proto.(interface {
+		deliver(frame, eventType, data string) error
+	}); ok {
+		return to.deliver(frame, eventType, data)
+	}
 	return b.proto.evalIn(ctx, frame, fmt.Sprintf("window.Telegram.WebView.receiveEvent(%q, %s)", eventType, data))
+}
+
+// View is the page as the client places it in its own window, nil where the
+// page has a window of its own: everywhere but on Android. changed is called
+// when what View tells has, on a thread that is not to wait.
+func (b *Bridge) View(changed func(EmbedState)) *Embed {
+	if hosted, ok := b.proto.(interface {
+		embed(changed func(EmbedState)) embedDriver
+	}); ok {
+		return &Embed{driver: hosted.embed(changed)}
+	}
+	return nil
 }
 
 // PageOrigin is the origin of the page's main frame, as it last navigated.

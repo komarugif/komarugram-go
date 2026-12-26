@@ -15,13 +15,16 @@ import (
 	"komarugram/internal/messenger/wasmmodule"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/h264"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/resample"
+	"komarugram/pkg/vp9"
 	"komarugram/pkg/webm"
 )
 
 // pictureDecoder decodes the pictures of a video in its sandbox, a picture at a
-// time: h264.Video, vp9.Video.
+// time: h264.Video, vp9.Video; or with a decoder of the system's:
+// mediacodec.File.
 type pictureDecoder interface {
 	Size() image.Point
 	Duration() time.Duration
@@ -39,6 +42,7 @@ type pictureDecoder interface {
 // sound comes to it. The sound is the clock, as in Telegram Desktop: a
 // pause, a move or another speed of the sound moves the picture with it.
 type roundVideo struct {
+	// rt is the sandbox of the decoder, nil for one of the system's.
 	rt    interface{ Close(context.Context) error }
 	video pictureDecoder
 	// index is the WebM it plays, nil for an MP4.
@@ -74,27 +78,23 @@ const roundIdle = 500 * time.Millisecond
 // decoder first if it is not there. Without one, offline say, the message
 // goes to the external player: errFormat.
 func openRound(ctx context.Context, data []byte) (*roundVideo, error) {
-	module, err := wasmmodule.AVCDec.Load(ctx)
+	file, err := mp4.Demux(data)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
 	}
-	rt, err := h264.NewRuntime(ctx, module)
+	round, err := openMP4Video(ctx, file)
 	if err != nil {
 		return nil, err
 	}
-	video, err := rt.OpenVideo(ctx, data)
-	if err != nil {
-		rt.Close(context.Background())
-		return nil, fmt.Errorf("%w: %w", errFormat, err)
-	}
-	return &roundVideo{rt: rt, video: video, cover: true}, nil
+	round.cover = true
+	return round, nil
 }
 
 // openVideoFile starts decoding the video of f, read where it lies as it
 // plays, fetching the decoder first if it is not there. A file that is not
-// H.264 in MP4 or VP9 in WebM, or without a decoder, goes to the external player:
-// errFormat. A WebM has all of its block headers read first: it tells its frames
-// nowhere else.
+// H.264 or VP9 in MP4 or VP9 in WebM, or without a decoder, goes to the external
+// player: errFormat. A WebM has all of its block headers read first: it tells its
+// frames nowhere else.
 func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 	index, err := webm.ReadIndex(f.r, f.size)
 	if err == nil {
@@ -106,6 +106,32 @@ func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 	file, err := mp4.DemuxAt(f.r, f.size)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
+	}
+	round, err := openMP4Video(ctx, file)
+	if err != nil {
+		return nil, err
+	}
+	if meta, err := mp4.ReadMeta(f.r, f.size); err == nil {
+		round.turn = meta.Turn
+	}
+	return round, nil
+}
+
+// openMP4Video starts the decoder of file's codec.
+func openMP4Video(ctx context.Context, file *mp4.File) (*roundVideo, error) {
+	if round, err := openSystemVideo(ctx, file.Width, file.Height, func() (*mediacodec.File, error) {
+		return mediacodec.OpenMP4(ctx, file)
+	}); round != nil || err != nil {
+		return round, err
+	}
+	if file.Codec == mp4.VP9 {
+		return openVP9Video(ctx, file.Width, file.Height, func(rt *vp9.Runtime) (*vp9.Video, error) {
+			return rt.OpenMP4(ctx, file)
+		})
+	}
+	if file.Codec == mp4.HEVC {
+		// No sandbox plays it: nothing is fetched for it.
+		return nil, fmt.Errorf("%w: %w", errFormat, mp4.ErrUnsupported)
 	}
 	module, err := wasmmodule.AVCDec.Load(ctx)
 	if err != nil {
@@ -120,11 +146,7 @@ func openVideoFile(ctx context.Context, f *audioFile) (*roundVideo, error) {
 		rt.Close(context.Background())
 		return nil, fmt.Errorf("%w: %w", errFormat, err)
 	}
-	round := &roundVideo{rt: rt, video: video}
-	if meta, err := mp4.ReadMeta(f.r, f.size); err == nil {
-		round.turn = meta.Turn
-	}
-	return round, nil
+	return &roundVideo{rt: rt, video: video}, nil
 }
 
 // duration is how long the video plays.
@@ -133,7 +155,9 @@ func (r *roundVideo) duration() time.Duration { return r.video.Duration() }
 // close frees the decoder and the pictures; run must have returned.
 func (r *roundVideo) close() {
 	r.video.Close(context.Background())
-	r.rt.Close(context.Background())
+	if r.rt != nil {
+		r.rt.Close(context.Background())
+	}
 	r.mu.Lock()
 	r.picture, r.taken, r.pix = nil, nil, nil
 	r.mu.Unlock()

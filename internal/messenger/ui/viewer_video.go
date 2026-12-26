@@ -21,8 +21,10 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/wasmmodule"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/player"
 	"komarugram/pkg/video"
@@ -30,11 +32,14 @@ import (
 
 // Where a video plays: in the external player, or in the viewer, its
 // pictures and its sound decoded in the WASM sandboxes or by FFmpeg, as the
-// settings choose (videoEngineOf).
+// settings choose (videoEngineOf). In a browser it is the page's own <video>
+// that plays there (viewer_page.go).
 const (
 	videoExternal = "external"
 	videoWASM     = "wasm"
 	videoFFmpeg   = "ffmpeg"
+	videoSystem   = "system"
+	videoPage     = "page"
 )
 
 // videoHD tells whether a video of width by height is HD at most, the
@@ -309,19 +314,22 @@ type videoState struct {
 type viewerVideo struct {
 	mu  sync.Mutex
 	key model.MessageKey
-	// engine is videoWASM or videoFFmpeg; external, when set, is told a
+	// engine is videoWASM, videoSystem or videoFFmpeg; external, when set, is told a
 	// video neither takes, to open it in the external player from a time.
 	engine   string
 	loading  bool
 	err      error
 	playback audioPlayback
-	stretch  *audio.Stretched
+	stretch  interface{ SetTempo(float64) }
 	source   *audioSource
 	samples  int64
 	pictures videoPictures
-	cancel   context.CancelFunc
-	work     *sync.WaitGroup
-	release  func()
+	// page is the playback too when the page's <video> plays, nil for the
+	// others.
+	page    pageVideo
+	cancel  context.CancelFunc
+	work    *sync.WaitGroup
+	release func()
 	// volume is how loud it plays, unmuted what muting brings back, speed
 	// how fast; saveVolume keeps the volume chosen.
 	volume, unmuted, speed float64
@@ -330,7 +338,7 @@ type viewerVideo struct {
 	// from a time; changed asks for a frame.
 	external func(model.Message, time.Duration)
 	changed  func()
-	// play puts a source out: audio.Play, which tests replace.
+	// Tests can replace the output with an already playing source.
 	play func(audio.Source) (audioPlayback, error)
 }
 
@@ -352,6 +360,19 @@ func (v *viewerVideo) open(source model.ConversationStore, m model.Message, engi
 		defer work.Done()
 		defer crash.Recover("video", func(e *crash.Panic) { v.fail(m, e) })
 		err := v.load(ctx, source, m, engine, ffmpeg, max(start, 0), work)
+		if engine == videoPage && err != nil && ctx.Err() == nil {
+			// A codec the browser lacks, or no way to give it the file.
+			log.Printf("video in the page: %v", err)
+			v.mu.Lock()
+			mine := v.key == m.Key
+			if mine {
+				v.engine, engine = videoWASM, videoWASM
+			}
+			v.mu.Unlock()
+			if mine {
+				err = v.load(ctx, source, m, engine, ffmpeg, max(start, 0), work)
+			}
+		}
 		if engine == videoWASM && errors.Is(err, errFormat) && ctx.Err() == nil && video.ResolveFFmpeg(ffmpeg) != "" {
 			// A codec the sandbox does not decode, and an FFmpeg to.
 			v.mu.Lock()
@@ -389,6 +410,9 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	if err != nil {
 		return err
 	}
+	if engine == videoPage {
+		return v.loadPage(ctx, m, f, start)
+	}
 	var pictures videoPictures
 	var sound audio.Source
 	var samples int64
@@ -399,7 +423,8 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 		}
 	}
 	switch engine {
-	case videoWASM:
+	case videoWASM, videoSystem:
+		// The system's decoders are tried first where they are chosen.
 		round, err := openVideoFile(ctx, f)
 		if err != nil {
 			release()
@@ -464,16 +489,16 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	v.mu.Lock()
 	play := v.play
 	v.mu.Unlock()
-	if play == nil {
-		play = func(src audio.Source) (audioPlayback, error) {
-			p, err := audio.Play(src)
-			if err != nil {
-				return nil, err
+	var playback audioPlayback
+	if play != nil {
+		playback, err = play(src)
+	} else {
+		playback, err = preparePlayback(ctx, m.Kind, sound, src, stretch, samples, func(err error) {
+			if ctx.Err() == nil {
+				v.fail(m, err)
 			}
-			return p, nil
-		}
+		})
 	}
-	playback, err := play(src)
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil {
 		v.mu.Unlock()
@@ -488,6 +513,9 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	v.stretch, v.pictures = stretch, pictures
 	playback.SetVolume(v.volume)
 	stretch.SetTempo(v.speed)
+	if play == nil {
+		playback.Resume()
+	}
 	v.mu.Unlock()
 	clock := func() time.Duration {
 		if playback.Ended() {
@@ -525,13 +553,25 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 	return nil
 }
 
-// openVideoSound opens the sound of the video in f, AAC decoded in its
+// openVideoSound opens the sound of the video in f, AAC or Opus decoded in its
 // sandbox, or silence as long as the video when it has none. Other sound
 // goes to the external player: errFormat.
 func openVideoSound(ctx context.Context, f *audioFile, long time.Duration) (audio.Source, int64, error) {
 	if _, err := mp4.DemuxAudioAt(f.r, f.size); errors.Is(err, mp4.ErrNoAudio) {
 		s := silenceOf(long)
 		return s, s.samples, nil
+	}
+	if stream, err := mp4Opus(f); err == nil {
+		return openOpusSound(ctx, stream)
+	}
+	if systemDecoding.video.Load() {
+		if s, err := mediacodec.OpenSound(f.r, f.size); err != nil {
+			log.Printf("the sound of a video is not decoded by the system: %v", err)
+		} else if src, err := audio.Resample(s, s.Rate(), s.Frames()); err != nil {
+			_ = s.Close()
+		} else {
+			return &closingSource{Resampled: src, release: func() { _ = s.Close() }}, src.Samples(), nil
+		}
 	}
 	module, err := wasmmodule.AACDec.Load(ctx)
 	if err != nil {
@@ -602,7 +642,9 @@ func (v *viewerVideo) stopLocked() {
 	if release, source, work := v.release, v.source, v.work; release != nil {
 		go func() {
 			defer crash.Recover("video release", nil)
-			source.close()
+			if source != nil {
+				source.close()
+			}
 			if work != nil {
 				work.Wait()
 			}
@@ -610,7 +652,7 @@ func (v *viewerVideo) stopLocked() {
 		}()
 	}
 	v.key, v.loading, v.playback, v.release, v.source, v.work, v.samples, v.cancel = model.MessageKey{}, false, nil, nil, nil, nil, 0, nil
-	v.stretch, v.pictures = nil, nil
+	v.stretch, v.pictures, v.page = nil, nil, nil
 }
 
 // state is what the player tells of m.
@@ -628,6 +670,9 @@ func (v *viewerVideo) state(m model.Message) videoState {
 			pos = v.samples
 		}
 		s.playing = v.playback.Playing() && !s.ended
+		if v.page != nil && s.playing {
+			s.loading = v.page.buffering()
+		}
 		s.position = time.Duration(pos) * time.Second / audio.Rate
 		s.duration = time.Duration(v.samples) * time.Second / audio.Rate
 	}
@@ -750,15 +795,24 @@ func (p *chatPage) playVideo(gtx layout.Context, m model.Message, at time.Durati
 
 // configureViewerDecoders gives the media managers of v the decoders chosen, its GIFs
 // in the sandbox whatever is chosen for those of the chats.
-func configureViewerDecoders(v *mediaViewer, stickersWASM bool, ffmpeg string) {
+// The system's decoders, where there are any, play them as they do the chats'.
+func configureViewerDecoders(v *mediaViewer, stickersWASM, gifsWASM bool, ffmpeg string) {
 	for _, m := range []*chatmedia.Manager{v.full, v.mid, v.thumbs} {
-		m.ConfigureDecoders(stickersWASM, true, ffmpeg)
+		m.ConfigureDecoders(stickersWASM, gifsWASM, ffmpeg)
 	}
 }
 
-// videoEngine is where m plays, as the settings choose.
+// videoEngine is where m plays, as the settings choose. A browser starts no
+// player and does not offer the choice: one kept from before, or made for a
+// software rasterizer (DefaultVideoExternal), says nothing there.
 func (a *App) videoEngine(m model.Message) string {
 	g := a.preferences.Global()
+	if pagevideo.Supported && m.Kind == model.MessageVideo && m.Media != nil {
+		return videoPage
+	}
+	if g.VideoPlayer != videoExternal && systemMP4(g.AnimationPlayer) && systemPlays(m) {
+		return videoSystem
+	}
 	found := video.ResolveFFmpeg(g.FFmpegPath) != "" && video.ResolveFFprobe(g.FFmpegPath) != ""
 	return videoEngineOf(m, g.VideoPlayer, g.AnimationPlayer == "wasm" || !found, found)
 }
@@ -766,6 +820,7 @@ func (a *App) videoEngine(m model.Message) string {
 // configureViewer lets v play videos as the settings choose, at the volume
 // the client's sound has, pausing the window's audio player as one starts.
 func (a *App) configureViewer(v *mediaViewer) {
+	v.window = a.window
 	v.share.picker.navigate = a.openForwarded
 	v.videoEngine = a.videoEngine
 	// Its plates blur with the toasts.
@@ -775,7 +830,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
 	v.configureDecoders = func() {
 		g := a.preferences.Global()
-		configureViewerDecoders(v, g.StickerPlayer == "wasm", g.FFmpegPath)
+		configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
 	}
 	if store := a.store; store != nil {
 		// What the viewer forwards goes to the account's chats.

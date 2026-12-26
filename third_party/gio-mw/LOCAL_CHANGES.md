@@ -136,6 +136,10 @@ animate as Material 3 describes, and every animation can be turned off.
   tried before the system's families. With an emoji font of its own the
   families no longer name Noto Color Emoji, whose digits would otherwise be
   drawn for all text on a system without the text fonts named before it.
+  On Android, which has none of those, the families name its own Source
+  Sans Pro and Roboto instead.
+  `SubscribeFonts` tells the windows of a change that comes on its own, as
+  a font fetched in a browser.
 - `wdk/require.go`: `RequireIconWidget` keeps the four colors and sizes an
   icon was drawn in last, each in its own `widget.Icon`, which keeps only
   the picture of the last one: an icon drawn in two colors in a frame (the
@@ -151,7 +155,8 @@ animate as Material 3 describes, and every animation can be turned off.
 
 - `exp/appearance`: watches the system's light or dark scheme (Linux: the
   XDG desktop portal, GNOME, XFCE's and GNOME's theme names over D-Bus;
-  Windows and macOS: polled). `appearance_test.go`.
+  Windows and macOS: polled, browsers: prefers-color-scheme changes,
+  Android: the Gio fork's `app.WatchNightMode`). `appearance_test.go`.
   `Fixed` reports one scheme and watches nothing, for a window no system
   shows, as tests and renders draw.
   It watches the system's accent color too (`Accent`): on KDE Plasma the

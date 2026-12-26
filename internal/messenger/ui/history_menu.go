@@ -92,10 +92,11 @@ type messageMenu struct {
 	// reactedOf, the reactions of the message, which its item counts.
 	reactions reactionStrip
 	reactedOf []model.Reaction
-	// target takes right clicks on the history; dismiss, the clicks
-	// around the open menu; panel, those on it. Their sizes keep their
-	// addresses, which tag input, apart.
+	// target takes right clicks and held fingers on the history; dismiss,
+	// the clicks around the open menu; panel, those on it. Their sizes keep
+	// their addresses, which tag input, apart.
 	target, dismiss, panel byte
+	hold                   menuPress
 }
 
 // Sizes of the menu, near Telegram Desktop's.
@@ -106,24 +107,30 @@ const (
 	menuPadding    = 6
 )
 
-// menuArea takes right clicks on the history's messages. It is laid out
+// menuArea takes right clicks, and fingers held, on the history's messages. It is laid out
 // over them, in the history's coordinates, and passes every input on.
 func (p *chatPage) menuArea(gtx layout.Context, top int) {
 	m := &p.messageMenu
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &m.target, Kinds: pointer.Press})
+		e, ok := m.hold.Update(gtx, &m.target)
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-			p.openMenu(gtx, e.Position, e.Time, top)
-		}
+		p.openMenu(gtx, e.Position, e.Time, top)
 	}
 	pass := pointer.PassOp{}.Push(gtx.Ops)
 	area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.target)
 	area.Pop()
 	pass.Pop()
+}
+
+// setTouch has the page share what tells of fingers with the window.
+func (p *chatPage) setTouch(t *touchInput) {
+	p.messageMenu.hold.input = t
+	if p.composer != nil {
+		p.composer.setTouch(t)
+	}
 }
 
 // openMenu opens the menu of the message at pos in the history, which
@@ -663,7 +670,7 @@ func (p *chatPage) menuLayout(gtx layout.Context, l localization.Catalog) {
 				continue
 			}
 			p.closeMenu()
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary && e.Position.Y >= float32(m.top) {
+			if secondaryPress(e) && e.Position.Y >= float32(m.top) {
 				// A right click elsewhere opens the menu there; not on
 				// an album, whose parts this press passes by: its menu
 				// would not know whether a part or the album was meant.

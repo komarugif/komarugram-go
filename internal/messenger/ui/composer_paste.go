@@ -5,6 +5,7 @@ package ui
 import (
 	"io"
 	"log"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -32,18 +33,9 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 			break
 		}
 		if e.State == key.Press {
-			types := []string{clipboard.TypeText}
-			if c.permissions(c.chat).Any(model.SendAttachments) {
-				if c.clipboardAttachment != nil {
-					typ, content := c.clipboardAttachment()
-					if handled, err := c.pasteAttachment(typ, content); handled {
-						saveErr = err
-						continue
-					}
-				}
-				types = []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
+			if handled, err := c.readClipboard(gtx, target); handled {
+				saveErr = err
 			}
-			gtx.Execute(clipboard.ReadCmd{Tag: target, Types: types})
 		}
 	}
 	for {
@@ -81,10 +73,28 @@ func (c *messageComposer) updatePaste(gtx layout.Context, editor *widget.Editor,
 	return changed, saveErr
 }
 
+// readClipboard asks for what is to be pasted, which comes to target, or
+// takes the files the system gives at once, and reports whether it did.
+func (c *messageComposer) readClipboard(gtx layout.Context, target event.Tag) (bool, error) {
+	types := []string{clipboard.TypeText}
+	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if c.clipboardAttachment != nil {
+			typ, content := c.clipboardAttachment()
+			if handled, err := c.pasteAttachment(typ, content); handled {
+				return true, err
+			}
+		}
+		types = []string{clipboard.TypeURIList, clipboard.TypePNG, clipboard.TypeText}
+	}
+	gtx.Execute(clipboard.ReadCmd{Tag: target, Types: types})
+	return false, nil
+}
+
 func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, error) {
 	switch typ {
 	case clipboard.TypeURIList:
 		if paths := localPaths(string(content)); len(paths) > 0 {
+			c.ownCopies(paths)
 			c.files.addPaths(c, paths, false)
 			return true, nil
 		}
@@ -128,14 +138,43 @@ func localPaths(list string) []string {
 	return paths
 }
 
-// savePasted writes a pasted picture to image.png in a directory of its own.
-func (c *messageComposer) savePasted(png []byte) (string, error) {
+// ownCopies makes copies of files chosen, pasted and dropped (chosenCopies) the
+// composer's, to remove like the pictures pasted.
+func (c *messageComposer) ownCopies(paths []string) {
+	if chosenCopies {
+		for _, path := range paths {
+			c.pasted[path] = nil
+		}
+	}
+}
+
+// removeCopies removes copies that nothing took.
+func removeCopies(paths []string) {
+	if chosenCopies {
+		for _, path := range paths {
+			removePasted(path, nil)
+		}
+	}
+}
+
+// savePasted writes a pasted picture to image.png, or another extension where
+// the system gave another format, in a directory of its own.
+func (c *messageComposer) savePasted(picture []byte) (string, error) {
 	dir, err := os.MkdirTemp("", "komarugram-paste-")
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "image.png")
-	if err := os.WriteFile(path, png, 0o600); err != nil {
+	name := "image.png"
+	switch http.DetectContentType(picture) {
+	case "image/jpeg":
+		name = "image.jpg"
+	case "image/webp":
+		name = "image.webp"
+	case "image/gif":
+		name = "image.gif"
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, picture, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}

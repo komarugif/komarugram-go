@@ -33,8 +33,8 @@ func (b *navButton) Clicked(gtx layout.Context) bool {
 }
 
 // Layout draws the button; badge is the unread count shown over the icon,
-// none when 0.
-func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, folder *model.Folder, active bool, badge int) layout.Dimensions {
+// none when 0. on is a switch that is on, told by the color alone.
+func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, folder *model.Folder, active, on bool, badge int) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Dp(navButtonWidth), gtx.Dp(navButtonHeight))
 	background := sc.SecondaryContainer.Color.SetOpacity(0)
@@ -42,9 +42,11 @@ func (b *navButton) Layout(gtx layout.Context, icon wdk.IconWidget, txt string, 
 	if active {
 		background = sc.SecondaryContainer.Color
 		content = sc.SecondaryContainer.OnColor
+	} else if on {
+		content = sc.Primary.Color
 	}
 	content = b.content.Animate(gtx, content)
-	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content, button: txt, checkable: true, selected: active}
+	style := surfaceStyle{radius: gtx.Dp(navButtonRadius), background: background, content: content, button: txt, checkable: true, selected: active || on}
 	return b.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		// Icon and label, centered in the square.
 		iconPx := gtx.Dp(navIconSize)

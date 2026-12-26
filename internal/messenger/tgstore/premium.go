@@ -94,6 +94,10 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		if limit, ok := config["stargifts_pinned_to_top_limit"].(float64); ok && limit >= 1 && limit <= 100 {
 			s.pinnedGifts = int(limit)
 		}
+		s.giftMessageLimit = 0
+		if limit, ok := config["stargifts_message_length_max"].(float64); ok && limit >= 1 && limit <= 4096 {
+			s.giftMessageLimit = int(limit)
+		}
 		s.privacyCapabilities = caps
 	})
 }

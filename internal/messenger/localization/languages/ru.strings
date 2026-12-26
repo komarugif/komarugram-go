@@ -126,6 +126,30 @@
 "audio.repeat_off" = "Повтор выключен";
 "audio.repeat_all" = "Повтор очереди";
 "audio.repeat_one" = "Повтор трека";
+"block.bot" = "Остановить и заблокировать";
+"block.confirm" = "Заблокировать";
+"block.done" = "{user} теперь в чёрном списке";
+"block.failed" = "Не удалось изменить чёрный список";
+"block.restart_bot" = "Перезапустить бота";
+"block.row_about" = "Не сможет писать вам и видеть, когда вы в сети";
+"block.row_blocked" = "Сейчас в чёрном списке";
+"block.sure" = "Запретить пользователю {name} писать и звонить вам в Telegram?";
+"block.title" = "Заблокировать пользователя {name}";
+"block.unblock_user" = "Разблокировать";
+"block.undone" = "{user} больше не в чёрном списке";
+"block.user" = "Заблокировать";
+
+"blocked.about" = "Заблокированные пользователи не могут писать вам и добавлять вас в группы. Они не видят ваши фотографии, истории, статус «в сети» и время последнего захода.";
+"blocked.add" = "Заблокировать пользователя";
+"blocked.add_title" = "Кого заблокировать?";
+"blocked.empty" = "Никто не заблокирован";
+"blocked.empty_about" = "Вы пока никого не заблокировали.";
+"blocked.group" = "группа";
+"blocked.none" = "Нет";
+"blocked.title" = "Заблокированные пользователи";
+"blocked.unblock" = "Разблокировать";
+"blocked.unknown_phone" = "номер неизвестен";
+
 "compaction.body" = "Кэш возвращает диску место, которое больше не использует. Чаты вернутся через несколько секунд.";
 "compaction.done" = "Локальное хранилище оптимизировано: освобождено {size}";
 "disk.full" = "На диске нет места.";
@@ -328,7 +352,6 @@
 "composer.gif_limit_link" = "увеличить лимит";
 "composer.gif_limit_more" = "Самая старая GIF заменена новой.\nВы можете {link} до {count} GIF.";
 "composer.gift" = "Отправить подарок";
-"composer.gift_stub" = "Подарки каналам пока не реализованы";
 "composer.items" = "Задачи — по одной в строке";
 "composer.loading" = "Загрузка…";
 "composer.message" = "Сообщение…";
@@ -850,6 +873,10 @@
 "fatal.crashed" = "В прошлый раз приложение завершилось из-за ошибки. Отчёт сохранён:";
 "fatal.start" = "Приложение не запустилось:";
 
+"field.copy" = "Копировать";
+"field.cut" = "Вырезать";
+"field.paste" = "Вставить";
+"field.select_all" = "Выделить всё";
 "file.open" = "Открыть файл";
 
 "ffmpeg.no_h264_encoder" = "Этот FFmpeg не умеет кодировать H.264: в нём нет кодировщика libx264.";
@@ -1012,6 +1039,7 @@
 "folders.types_required" = "Выберите хотя бы один чат или тип чатов.";
 "folders.unknown" = "Чат {id}";
 "fonts.body" = "Свои файлы шрифтов (TTF, OTF и их коллекции) используются раньше системных. Файл остаётся на месте: если его убрать, вернётся системный шрифт. Один файл — одно начертание: без отдельного полужирного файла полужирный текст рисуется обычным.";
+"fonts.body_page" = "Свои файлы шрифтов (TTF, OTF и их коллекции) используются раньше встроенных. Копия файла хранится в браузере. Один файл — одно начертание: без отдельного полужирного файла полужирный текст рисуется обычным. Шрифты письменностей, которых нет во встроенных, загружаются, когда встречаются в тексте.";
 "fonts.choose" = "Выбрать файл";
 "fonts.emoji" = "Шрифт эмодзи";
 "fonts.emoji_hint" = "Эмодзи в тексте, реакциях и панели выбора.";
@@ -1026,6 +1054,7 @@
 "fonts.rejected" = "Файл не подошёл";
 "fonts.reset" = "Сбросить";
 "fonts.system" = "Системный";
+"fonts.system_page" = "Встроенный";
 "fonts.text" = "Основной шрифт";
 "fonts.text_hint" = "Весь текст интерфейса и сообщений.";
 "fonts.title" = "Шрифты";
@@ -1071,13 +1100,18 @@
 
 "ghost.body" = "Скрывает то, что отмечено ниже: собеседники не узнают, что вы прочитали их сообщения, смотрели их истории, были в сети или что-то пишете и отправляете.";
 "ghost.interact" = "Прочитывать чат, когда вы в нём действуете";
-"ghost.interact_body" = "Даже со скрытым прочтением отмечает чат прочитанным, когда вы отправляете в него сообщение или ставите реакцию.";
+"ghost.interact_body" = "Даже со скрытым прочтением отмечает чат прочитанным, когда вы сразу отправляете в него сообщение или ставите реакцию.";
 "ghost.online" = "Статус «в сети»";
 "ghost.read" = "Прочтение сообщений";
 "ghost.recording" = "Запись голосового сообщения";
+"ghost.send_body" = "Отправка сразу ненадолго показывает вас в сети. Отложенная не показывает, но нужно подождать: Telegram доставит сообщение примерно через 15 секунд, файлы — чуть позже.";
+"ghost.send_later" = "Отправлять сообщения отложенно";
+"ghost.send_now" = "Отправлять сообщения сразу";
 "ghost.stickers" = "Выбор стикера";
 "ghost.stories" = "Просмотр историй";
 "ghost.title" = "Режим призрака";
+"ghost.turned_off" = "Режим призрака выключен";
+"ghost.turned_on" = "Режим призрака включён";
 "ghost.typing" = "Набор текста";
 "ghost.uploads" = "Отправка фото, видео, файлов и голосовых";
 
@@ -1149,11 +1183,78 @@
 "gift.terms" = "Ознакомьтесь с {link} Telegram Stars.";
 "gift.terms_link" = "условиями использования";
 "gift.title" = "Подарок";
+"gift.to" = "Получатель";
 "gift.unpin" = "Открепить";
 "gift.value" = "Стоимость";
 "gift.view" = "Посмотреть";
 "gift.visible_hint" = "Этот подарок виден на вашей странице.";
 "gift.visible_hint_channel" = "Этот подарок виден в разделе «Подарки» канала.";
+
+"gift_send.about" = "Дарите подарки: {name} сможет оставить их на своей странице или обменять на звёзды.";
+"gift_send.about_channel" = "Выберите подарок, чтобы поблагодарить {name}.";
+"gift_send.balance" = "Ваш баланс: {stars}";
+"gift_send.busy" = "Сейчас отправляется другой подарок. Дождитесь его.";
+"gift_send.button" = "Отправить подарок за {cost}";
+"gift_send.buy_stars" = "Купить звёзды на Fragment";
+"gift_send.client_refused" = "Telegram не разрешает этому приложению отправлять подарки. Ничего не списано: отправьте подарок из официального приложения.";
+"gift_send.empty" = "Сейчас нет подарков, которые можно отправить.";
+"gift_send.expired" = "Оплата заняла слишком много времени и не прошла. Нажмите кнопку ещё раз.";
+"gift_send.failed" = "Подарок не отправлен, ничего не списано. {error}";
+"gift_send.finished" = "Вы уже отправили {count} таких подарков, это предел.";
+"gift_send.finished#few" = "Вы уже отправили {count} таких подарка, это предел.";
+"gift_send.finished#many" = "Вы уже отправили {count} таких подарков, это предел.";
+"gift_send.finished#one" = "Вы уже отправили {count} такой подарок, это предел.";
+"gift_send.hide_name" = "Скрыть моё имя";
+"gift_send.hide_name_about" = "Вы можете скрыть своё имя и сообщение от посетителей профиля {user}. {recipient} всё равно увидит ваше имя и сообщение.";
+"gift_send.hide_name_about_channel" = "Вы можете скрыть своё имя и сообщение от всех посетителей канала, кроме его администраторов.";
+"gift_send.hide_name_about_paid" = "Вы можете скрыть своё имя от посетителей профиля {user}. {recipient} всё равно увидит ваше имя.";
+"gift_send.left" = "осталось {count}";
+"gift_send.left#few" = "осталось {count}";
+"gift_send.left#many" = "осталось {count}";
+"gift_send.left#one" = "остался {count}";
+"gift_send.limit_reached" = "Вы уже отправили столько таких подарков, сколько можно одному аккаунту. Ничего не списано.";
+"gift_send.limited" = "лимит";
+"gift_send.message" = "Введите сообщение";
+"gift_send.no_message" = "Сообщения в этот чат платные, поэтому подарок отправляется без текста.";
+"gift_send.no_stars" = "На балансе не хватает звёзд. Ничего не списано.";
+"gift_send.no_stars_missing" = "Не хватает {count} звёзд. Ничего не списано.";
+"gift_send.no_stars_missing#few" = "Не хватает {count} звёзд. Ничего не списано.";
+"gift_send.no_stars_missing#many" = "Не хватает {count} звёзд. Ничего не списано.";
+"gift_send.no_stars_missing#one" = "Не хватает {count} звезды. Ничего не списано.";
+"gift_send.none_left" = "Этот подарок распродан. Ничего не списано.";
+"gift_send.open_chat" = "Открыть чат";
+"gift_send.premium" = "premium";
+"gift_send.premium_needed" = "Этот подарок может отправить только аккаунт с Telegram Premium.";
+"gift_send.price_changed" = "Теперь подарок отправляется за {cost}. Ничего не списано: нажмите кнопку ещё раз, если согласны.";
+"gift_send.price_changed_unknown" = "Цена подарка изменилась. Ничего не списано: выберите подарок заново.";
+"gift_send.refused" = "Этот пользователь не принимает подарки.";
+"gift_send.refused_channel" = "Этот канал не принимает подарки.";
+"gift_send.remains" = "Можно отправить ещё {count} таких подарков.";
+"gift_send.remains#few" = "Можно отправить ещё {count} таких подарка.";
+"gift_send.remains#many" = "Можно отправить ещё {count} таких подарков.";
+"gift_send.remains#one" = "Можно отправить ещё {count} такой подарок.";
+"gift_send.row_about" = "За звёзды Telegram";
+"gift_send.sending" = "Подарок отправляется…";
+"gift_send.sent" = "Подарок отправлен. Потрачено {count} звёзд.";
+"gift_send.sent#few" = "Подарок отправлен. Потрачено {count} звезды.";
+"gift_send.sent#many" = "Подарок отправлен. Потрачено {count} звёзд.";
+"gift_send.sent#one" = "Подарок отправлен. Потрачена {count} звезда.";
+"gift_send.sold" = "продано {count}";
+"gift_send.sold_out" = "продано";
+"gift_send.sold_out_all" = "Все {count} подарков уже проданы.";
+"gift_send.sold_out_all#few" = "Все {count} подарка уже проданы.";
+"gift_send.sold_out_all#many" = "Все {count} подарков уже проданы.";
+"gift_send.sold_out_all#one" = "Весь {count} подарок уже продан.";
+"gift_send.sold_out_last" = "Последний продан {date}.";
+"gift_send.tab_all" = "Все подарки";
+"gift_send.tab_collectibles" = "Коллекционные";
+"gift_send.title" = "Отправить подарок";
+"gift_send.unconfirmed" = "Telegram просит подтвердить оплату, а это приложение так не умеет. Ничего не списано.";
+"gift_send.unknown" = "Telegram не подтвердил оплату, и подарок мог уйти. Прежде чем отправлять его снова, посмотрите в чат: иначе можно заплатить дважды.";
+"gift_send.upgrade" = "Сделать уникальным за {price}";
+"gift_send.upgrade_about" = "Включите, чтобы {user} мог(ла) превратить ваш подарок в уникальный коллекционный.";
+"gift_send.upgrade_forced" = "{user} принимает этот подарок только с улучшением до уникального, оно входит в цену.";
+"gift_send.words_refused" = "Этот пользователь не принимает подарки с комментариями. Удалите комментарий и попробуйте ещё раз.";
 
 "graphics.adapter" = "Устройство D3D11";
 "graphics.adapter_auto" = "Автоматически: по умолчанию в системе";
@@ -1374,6 +1475,7 @@
 "keys.seek_forward" = "Перемотать видео на 5 секунд вперёд";
 "keys.select_all" = "Выделить весь текст сообщения";
 "keys.send" = "Отправить сообщение из редактора";
+"keys.quit" = "Выйти из KomaruGram";
 "keys.settings" = "Открыть настройки";
 "keys.subtitle" = "Просмотр и назначение сочетаний";
 "keys.system_conflict" = "В KDE занято системное сочетание %s; оно может перехватывать нажатие.";
@@ -1423,6 +1525,7 @@
 "login.hint" = "Подсказка: {password_hint}.";
 "login.in_use" = "Этот сеанс уже открыт в другом окне приложения.";
 "login.language" = "Язык";
+"login.leave" = "Вернуться к аккаунту";
 "login.locked" = "Локальные данные заблокированы.";
 "login.next" = "Далее";
 "login.no_account" = "Для этого номера нет аккаунта Telegram. Регистрация здесь не поддерживается.";
@@ -1442,6 +1545,10 @@
 "login.sent_call" = "Код продиктуют по телефону.";
 "login.sent_sms" = "Код отправлен в SMS.";
 "login.sign_in" = "Войти";
+"login.tdata" = "Добавить аккаунт из архива tdata";
+"login.tdata_failed" = "Не удалось добавить аккаунт из архива tdata: {error}";
+"login.tdata_known" = "Аккаунты из этого архива уже добавлены.";
+"login.tdata_no_chooser" = "Окно выбора файла недоступно: установите kdialog или zenity либо запустите клиент с -tdata.";
 "login.theme" = "Тема";
 "login.title_code" = "Введите код";
 "login.title_connecting" = "Подключение…";
@@ -1460,9 +1567,23 @@
 "look.seconds" = "Секунды во времени сообщений";
 "look.title" = "Сообщения и аватары";
 
+"marks.read_failed" = "Не удалось отметить прочитанным";
+"marks.read_mentions" = "Прочитать все упоминания";
+"marks.read_reactions" = "Прочитать все реакции";
+"marks.to_mention" = "К упоминанию";
+"marks.to_reaction" = "К реакции";
+
 "membership.apply" = "Подать заявку на вступление";
 "membership.changed" = "Владелец или преемник изменился. Нажмите «Повторить», чтобы проверить условия выхода.";
 "membership.full" = "К сожалению, группа заполнена.";
+"miniapp.clipboard" = "Приложение просит прочитать текст из буфера обмена.";
+"miniapp.clipboard_title" = "Буфер обмена";
+"miniapp.phone" = "Отправить этому боту ваш номер телефона?";
+"miniapp.phone_share" = "Отправить";
+"miniapp.phone_title" = "Номер телефона";
+"miniapp.write" = "Разрешить этому боту писать вам?";
+"miniapp.write_allow" = "Разрешить";
+"miniapp.write_title" = "Сообщения от бота";
 "news.add_channel" = "Добавить в Новости";
 "news.remove_channel" = "Убрать из Новостей";
 "news.remove_from_chats" = "Убрать из Чатов";
@@ -1561,9 +1682,12 @@
 "miniapp.hint_ephemeral" = "Cookies и данные сайтов удаляются, когда окно Mini App закрывается.";
 "miniapp.hint_per_app" = "Каждое приложение находит свои данные снова, и ни одно не видит чужие.";
 "miniapp.hint_shared" = "Все Mini Apps аккаунта используют один профиль, как в Telegram Desktop.";
+"miniapp.minimize" = "Свернуть";
+"miniapp.new_tab" = "Открыть в новой вкладке";
 "miniapp.no_browser" = "Для Mini Apps нужен браузер на основе Chromium или Firefox: укажите его в настройках, в разделе «Внешние интеграции».";
 "miniapp.none_seen" = "браузер на основе Chromium не найден";
 "miniapp.open_in_browser" = "Открывать в браузере Mini Apps";
+"miniapp.silent" = "Приложение не отвечает. Возможно, его сайт не разрешает открывать себя внутри других страниц.";
 "miniapp.storage_ephemeral" = "Ничего не хранить";
 "miniapp.storage_per_app" = "Отдельное хранилище для каждого приложения";
 "miniapp.storage_shared" = "Общее хранилище для всех приложений аккаунта";
@@ -1574,6 +1698,7 @@
 "nav.all" = "Все чаты";
 "nav.archive" = "Архив чатов";
 "nav.downloads" = "Загрузки";
+"nav.ghost" = "Призрак";
 "nav.menu" = "Меню";
 "nav.more" = "Больше";
 "nav.profile" = "Профиль";
@@ -1588,21 +1713,39 @@
 
 "notify.all_accounts" = "Всех аккаунтов";
 "notify.all_accounts_hint" = "Отключите, если хотите получать уведомления только от аккаунта, которым пользуетесь сейчас.";
+"notify.allow" = "Разрешить";
+"notify.askable" = "KomaruGram может сообщать о новых сообщениях, пока его вкладка в фоне. Браузер сначала спросит разрешения.";
+"notify.askable_android" = "KomaruGram может сообщать о новых сообщениях, пока он запущен. Сначала это должен разрешить Android.";
+"notify.background" = "Не выключаться в фоне";
+"notify.background_hint" = "Сообщения приходят, пока открыто другое приложение. Android требует для этого постоянное уведомление, а батарея расходуется чуть быстрее. Без этого Android вскоре остановит клиент.";
+"notify.background_title" = "Фоновое соединение";
+"notify.browser" = "Уведомления в браузере";
+"notify.browser_android" = "Уведомления в Android";
 "notify.channels" = "Каналы";
 "notify.chats" = "Уведомления из чатов";
 "notify.chats_hint" = "Чаты, где уведомления выключены, молчат всегда.";
+"notify.denied" = "Браузер блокирует уведомления этого сайта. Разрешите их в настройках сайта: они открываются значком рядом с адресом.";
 "notify.desktop" = "Уведомления на рабочем столе";
+"notify.desktop_android" = "Показывать уведомления";
 "notify.from" = "Показывать уведомления от";
 "notify.global" = "Общие настройки";
 "notify.groups" = "Группы";
 "notify.name" = "Имя";
 "notify.new_message" = "У вас новое сообщение";
 "notify.off" = "Выключены";
+"notify.offer_body" = "KomaruGram может сообщать о новых сообщениях, пока его вкладка в фоне. Уведомления приходят, только пока вкладка открыта. Это можно изменить позже в Настройках → Уведомления и звуки.";
+"notify.offer_body_android" = "KomaruGram может сообщать о новых сообщениях, пока открыто другое приложение. Для этого он продолжит работать в фоне, и в шторке будет постоянное уведомление. Это можно изменить позже в Настройках → Уведомления и звуки.";
+"notify.offer_later" = "Не сейчас";
+"notify.offer_title" = "Включить уведомления?";
 "notify.on" = "Включены";
 "notify.private" = "Личные чаты";
 "notify.shown" = "Показывать в уведомлении";
 "notify.sound" = "Разрешить звук";
+"notify.standing_text" = "Ждёт новых сообщений";
+"notify.standing_title" = "KomaruGram работает";
 "notify.text" = "Текст";
+"notify.unsupported" = "Этот браузер не показывает уведомления с этой страницы. Для них нужен HTTPS, а на iPhone и iPad страницу надо добавить на экран «Домой».";
+"open.no_app" = "На устройстве нет приложения, которое это откроет.";
 
 "number.decimal" = ",";
 
@@ -1652,10 +1795,12 @@
 "player.duration" = "Длительность";
 "player.fade" = "Затухание при автопереходе";
 "player.fallback" = "mpv и VLC не найдены, поэтому видео и аудио откроются в окне браузера, в котором работают Mini Apps. Некоторые форматы он может не проиграть.";
+"player.fallback_app" = "Android предложит все приложения, которые открывают такие файлы. Они играют, не дожидаясь полной загрузки.";
 "player.fallback_no_mpv" = "VLC не найден, поэтому видео и аудио откроются в окне браузера, в котором работают Mini Apps. Некоторые форматы он может не проиграть.";
 "player.file" = "Имя файла";
 "player.format" = "Формат";
 "player.hint" = "Видео и аудио открываются в отдельном окне плеера.";
+"player.hint_app" = "Видео и аудио открываются в другом приложении и играют, не дожидаясь полной загрузки.";
 "player.horizontal" = "Слева направо";
 "player.kbps" = "%d кбит/с";
 "player.line" = "Заполнение строки";
@@ -1663,6 +1808,7 @@
 "player.manual_overlap" = "Наложение при ручном переключении";
 "player.menu" = "Другие действия";
 "player.none" = "Не найдены ни mpv, ни VLC, ни браузер на Chromium или Firefox: установите что-то из них, чтобы смотреть видео и слушать аудио.";
+"player.none_app" = "Ни одно приложение на устройстве не открывает такие файлы. Установите VLC или mpv.";
 "player.none_no_mpv" = "Не найдены ни VLC, ни браузер на Chromium или Firefox: установите что-то из них, чтобы смотреть видео и слушать аудио.";
 "player.not_chosen" = "не выбран";
 "player.not_installed" = "не установлен";
@@ -1671,6 +1817,8 @@
 "player.online_hint" = "Отправлять название и исполнителя на LRC.RED";
 "player.only" = "Найден только {player}. Установите второй плеер, чтобы выбирать.";
 "player.only_no_mpv" = "Найден {player}: другого плеера для этой версии Windows нет.";
+"player.other" = "Другое";
+"player.other_app" = "Другое приложение";
 "player.overlap" = "Наложение при автопереходе";
 "player.own" = "Ваш плейлист";
 "player.particles" = "Частицы";
@@ -1939,6 +2087,7 @@
 "program.not_found" = "Не найден на этом компьютере.";
 "program.old_firefox" = "нужен Firefox 140 или новее";
 "program.old_version" = "версия {version} не поддерживается, нужна {want}";
+"program.old_webview" = "Обновите «Android System WebView» в магазине приложений: установленная версия слишком старая.";
 "program.rejected" = "Файл не подошёл";
 "program.reset" = "Искать автоматически";
 "program.searching" = "ищем…";
@@ -1984,6 +2133,7 @@
 "reacted.failed" = "Не удалось загрузить список";
 
 "record.access" = "Разрешите доступ к камере и микрофону в настройках системы.";
+"record.access_browser" = "Разрешите этому сайту доступ к камере и микрофону в браузере.";
 "record.audio_files" = "Аудиофайлы";
 "record.bad_file" = "Этот файл не отправить голосовым сообщением: нужен Opus в OGG, MP3 или M4A.";
 "record.busy" = "Камера или микрофон заняты другим приложением.";
@@ -2016,6 +2166,19 @@
 "registration_points.sent" = "Точки отправлены";
 "registration_points.title" = "Помочь уточнить даты регистрации";
 "registration_points.warning" = "В файле ID этих пользователей и дни их регистрации, и по нему видно, что они есть у вас в контактах. Имён, номеров и переписки в нём нет.";
+
+"removal.clear" = "Очистить историю";
+"removal.cleared" = "История очищена";
+"removal.delete" = "Удалить чат";
+"removal.delete_leave" = "Удалить и выйти";
+"removal.deleted" = "Чат удалён";
+"removal.for_all" = "Удалить для всех";
+"removal.for_me" = "История будет очищена только у вас, но не у других участников чата.";
+"removal.for_user" = "Также удалить для {user}";
+"removal.sure_channel_history" = "Удалить все сообщения в канале «{channel}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_group_history" = "Удалить все сообщения в группе «{group}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_history" = "Удалить всю переписку в чате «{contact}»?\n\nЭто действие нельзя отменить.";
+"removal.sure_saved" = "Удалить все сообщения из «Избранного»?\n\nЭто действие нельзя отменить.";
 
 "restriction.files" = "Вам запрещена отправка файлов";
 "restriction.files.all" = "В этой группе запрещена отправка файлов";
@@ -2130,6 +2293,7 @@
 "security.forgotten" = "Мастер-пароль нельзя восстановить. Если его забыть, аккаунты придётся добавить заново.";
 "security.local_title" = "Защита локальных данных";
 "security.lock_on_close" = "Блокировать при закрытии окна в трей";
+"security.lock_on_leave_tab" = "Блокировать при уходе с вкладки";
 "security.lock_on_minimize" = "Блокировать при сворачивании";
 "security.locked" = "Локальные данные заблокированы";
 "security.mismatch" = "Пароли не совпадают.";
@@ -2213,6 +2377,8 @@
 "service.gift_for_stars#one" = "{count} звезду";
 "service.gift_received" = "{user} отправил(а) вам подарок за {cost}";
 "service.gift_sent" = "Вы отправили подарок за {cost}";
+"service.gift_sent_channel" = "{user} отправил(а) подарок {name} за {cost}";
+"service.gift_sent_self_channel" = "Вы отправили подарок {name} за {cost}";
 "service.gift_unique_received" = "{user} отправил(а) вам уникальный коллекционный подарок";
 "service.gift_unique_sent" = "Вы отправили уникальный коллекционный подарок";
 "service.group_call_finished" = "Трансляция завершена ({duration})";
@@ -2329,8 +2495,14 @@
 "settings.about" = "О приложении";
 "settings.account" = "Аккаунт";
 "settings.add_account" = "Добавить аккаунт";
+"settings.add_account_here" = "Войти по номеру телефона или QR-коду";
 "settings.add_account_hint" = "Войти по номеру телефона в новом окне";
 "settings.animations" = "Анимации";
+"settings.app_icon" = "Иконка приложения";
+"settings.app_icon_auto" = "Автоматически";
+"settings.app_icon_default" = "Обычная";
+"settings.app_icon_hint" = "В автоматическом режиме новогодняя иконка появляется с 1 декабря по 1 января.";
+"settings.app_icon_newyear" = "Новогодняя";
 "settings.appearance" = "Оформление";
 "settings.auto_dark" = "Авто, сейчас тёмная";
 "settings.auto_light" = "Авто, сейчас светлая";
@@ -2344,6 +2516,11 @@
 "settings.confirm" = "Подтверждать отправку";
 "settings.confirm_gif" = "GIF";
 "settings.confirm_sticker" = "Стикеров";
+"settings.auto_read" = "События чатов";
+"settings.auto_read_blocked" = "Сейчас не работает: режим призрака скрывает статус «в сети».";
+"settings.auto_read_hint" = "Отметки снимаются во всех чатах и на всех ваших устройствах, вернуть их не получится. Это показывает вас в сети, поэтому происходит, только пока окно активно. Скрыть значки, ничего не отмечая, можно в разделе «Видимость».";
+"settings.auto_read_mentions" = "Отмечать упоминания прочитанными";
+"settings.auto_read_reactions" = "Отмечать реакции прочитанными";
 "settings.delete_dissolve" = "Танос: рассыпается в пыль";
 "settings.delete_effect" = "Удаление сообщений";
 "settings.delete_effect_hint" = "Как исчезает удалённое сообщение, пока включены анимации.";
@@ -2354,6 +2531,7 @@
 "settings.input_picker_click" = "Открывать панель эмодзи только по клику";
 "settings.input_hint" = "По умолчанию поле ввода само держит клавиатуру, а панель эмодзи, стикеров и GIF открывается при наведении на её кнопку.";
 "settings.current" = "Текущее окно";
+"settings.current_account" = "Открыт сейчас";
 "settings.devices" = "Устройства";
 "settings.devices_hint" = "Сеансы на других устройствах";
 "settings.integrations" = "Внешние интеграции";
@@ -2388,6 +2566,7 @@
 "settings.storage_none" = "ничего не хранить";
 "settings.storage_per_app" = "отдельно для каждого приложения";
 "settings.storage_shared" = "общее хранилище аккаунта";
+"settings.switch_to" = "Перейти";
 "settings.system_accent" = "Системный акцентный цвет";
 "settings.system_dark" = "Система сообщает тёмную тему.";
 "settings.system_light" = "Система сообщает светлую тему.";
@@ -2544,14 +2723,23 @@
 "status.user_online" = "в сети";
 
 "sticker_player.audio_hint" = "WASM-песочница умеет играть Opus, MP3, FLAC, WAV и M4A без внешних программ; остальное открывается во внешнем плеере.";
+"sticker_player.audio_hint_system" = "Кодеки Android играют только M4A: Opus, MP3, FLAC и WAV в обоих случаях играет WASM-песочница. Без кодеков Android декодер M4A для песочницы загружается с GitHub при первом использовании. Остальное открывается во внешнем плеере.";
+"sticker_player.audio_system" = "Кодеки Android и песочница";
 "sticker_player.audio_title" = "Плеер голосовых сообщений и музыки";
+"sticker_player.audio_wasm" = "Только WASM-песочница";
+"sticker_player.auto" = "Авто";
 "sticker_player.external" = "Внешний плеер (mpv, VLC или браузер)";
+"sticker_player.external_app" = "Внешний плеер (mpv, VLC или другой)";
 "sticker_player.external_no_mpv" = "Внешний плеер (VLC или браузер)";
+"sticker_player.hint_system" = "«Авто» — это WASM-песочница, а если система не даёт ей компилировать декодер — кодеки Android.";
 "sticker_player.internal" = "WASM-песочница или FFmpeg";
+"sticker_player.internal_system" = "Встроенный плеер";
 "sticker_player.mp4_hint" = "GIF и анимированные аватары. Декодер для песочницы загружается с GitHub при первом использовании.";
 "sticker_player.mp4_title" = "Внутренний плеер MP4-анимаций";
+"sticker_player.system" = "Кодеки Android";
 "sticker_player.title" = "Внутренний плеер WebM-стикеров";
 "sticker_player.video_hint" = "Видео играют в просмотрщике так, как выбран внутренний плеер MP4-анимаций: WASM-песочница играет MP4 до HD, FFmpeg — любое видео; остальное открывается во внешнем плеере.";
+"sticker_player.video_hint_system" = "Видео играют в просмотрщике так, как выбран внутренний плеер MP4-анимаций: кодеки Android играют MP4 и WebM любого размера, WASM-песочница — до HD; остальное открывается во внешнем плеере.";
 "sticker_player.video_title" = "Плеер видео";
 "sticker_player.wasm" = "WASM-песочница";
 
@@ -2744,6 +2932,8 @@
 "viewer.views#one" = "{count} просмотр";
 "viewer.window" = "Фото";
 
+"visibility.calm_mentions" = "Значки и кнопки непрочитанных упоминаний";
+"visibility.calm_reactions" = "Значки и кнопки непрочитанных реакций";
 "visibility.pin" = "Закрепить настройки этого раздела только за текущим аккаунтом";
 "visibility.pin_body" = "Начнёт с текущих общих настроек, а дальнейшие изменения раздела останутся только у этого аккаунта и не затронут другие. Если выключить, аккаунт снова будет следовать общим настройкам.";
 "visibility.calm" = "Скрывать события, которые отвлекают внимание";
@@ -2845,6 +3035,7 @@
 "wallet.chat_failed" = "Не удалось начать перевод. Попробуйте ещё раз.";
 "wallet.chat_loading" = "Ищем кошелёк получателя…";
 "wallet.chat_minimum" = "Минимальная сумма перевода — {amount}.";
+"wallet.chat_not_kept" = "Браузер не хранит данные клиента, и запись о переводе пропала бы вместе со вкладкой. Откройте KomaruGram там, где данные сохраняются.";
 "wallet.chat_password" = "Облачный пароль Telegram";
 "wallet.chat_password_note" = "Введите облачный пароль Telegram, чтобы подтвердить перевод.";
 "wallet.chat_password_invalid" = "Неверный облачный пароль Telegram.";
@@ -2910,6 +3101,7 @@
 "weekday.5" = "пт";
 "weekday.6" = "сб";
 
+"window.close" = "Закрыть";
 "window.copied" = "Отчёт скопирован";
 "window.copy" = "Скопировать";
 "window.error_title" = "Ошибка приложения";
@@ -3032,6 +3224,7 @@
 "usage.share_miniapps" = "Браузеры Mini App";
 "usage.share_decoders" = "Декодеры";
 "usage.share_emoji" = "Наборы эмодзи";
+"usage.share_fonts" = "Шрифты";
 "usage.share_languages" = "Языки";
 "usage.share_wallpapers" = "Обои";
 "usage.share_crashes" = "Отчёты о сбоях";
@@ -3148,3 +3341,15 @@
 "usage.media" = "Медиа";
 "usage.prev" = "Назад";
 "usage.next" = "Далее";
+"page.back" = "Назад";
+"page.fold" = "Свернуть в заголовок";
+"page.restore" = "Восстановить";
+"page.maximize" = "Развернуть";
+"page.close" = "Закрыть";
+"page.reader_on" = "Включить поддержку программ чтения с экрана";
+"page.reader_off" = "Выключить поддержку программ чтения с экрана";
+"page.earlier" = "Прокрутить назад";
+"page.later" = "Прокрутить дальше";
+"page.space" = "пробел";
+"page.line" = "новая строка";
+"page.end" = "конец текста";

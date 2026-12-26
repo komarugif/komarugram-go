@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -26,12 +25,7 @@ import (
 // back, the ownership proof signed, the connect event sealed, and the
 // refusal sealed after the session is dropped... refused.
 func TestTonConnectRoundTrip(t *testing.T) {
-	if testing.Short() {
-		t.Skip("needs the wallet engine module")
-	}
-	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
-		t.Skip("set KOMARUGRAM_WALLET_WASM to the module build")
-	}
+	needEngine(t)
 	host := Host{
 		Provider: &fixtureProvider{},
 		Secrets:  &mapSecrets{values: map[string][]byte{}},
@@ -165,12 +159,7 @@ func TestTonConnectRoundTrip(t *testing.T) {
 // through the host's protected secret, and every answer sealed back and
 // opened here as the dApp opens it.
 func TestTonConnectRequestRoundTrip(t *testing.T) {
-	if testing.Short() {
-		t.Skip("needs the wallet engine module")
-	}
-	if _, err := os.Stat(os.Getenv("KOMARUGRAM_WALLET_WASM")); err != nil {
-		t.Skip("set KOMARUGRAM_WALLET_WASM to the module build")
-	}
+	needEngine(t)
 	host := Host{
 		Provider: &fixtureProvider{},
 		Secrets:  &mapSecrets{values: map[string][]byte{}},

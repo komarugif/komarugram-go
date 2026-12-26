@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>KomaruGram</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f0f4f8">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#17212b">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-apple.png">
+<link rel="stylesheet" href="windows.css">
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #f0f4f8; font: 15px system-ui, sans-serif; color: #222; }
+@media (prefers-color-scheme: dark) { html, body { background: #17212b; color: #ddd; } }
+#giowindow { position: fixed; inset: 0; }
+#status { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; background: inherit; overflow: auto; gap: 12px; text-align: center; padding: 24px; }
+#status[hidden] { display: none; }
+#status progress { width: 240px; }
+#status-note { max-width: 420px; font-size: 13px; opacity: .75; }
+#crash { max-width: 380px; font-size: 13px; }
+#crash a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #126da5; color: white; text-decoration: none; font-weight: 600; font-size: 15px; }
+#status button { font: inherit; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 8px; background: #126da5; color: white; cursor: pointer; }
+#status button.danger { background: #b3261e; }
+#status button[hidden] { display: none; }
+#crash a:hover { background: #095888; }
+#status pre { overflow-wrap: anywhere; max-height: 35vh; overflow: auto; max-width: 90vw; white-space: pre-wrap; text-align: left; font-size: 13px; }
+</style>
+<script src="files.js"></script>
+<script src="offline.js"></script>
+<script src="background.js"></script>
+<script src="memfs.js"></script>
+<script src="store.js"></script>
+<script src="wasm_exec.js"></script>
+<script src="sandbox.js"></script>
+<script src="recorder.js"></script>
+<script src="crash.js"></script>
+<script src="windows.js" defer></script>
+<script src="semantics.js" defer></script>
+<script src="miniapp.js" defer></script>
+<script src="loader.js" defer></script>
+</head>
+<body>
+<div id="giowindow"></div>
+<div id="status" role="status" aria-live="polite">
+<div id="status-text">Загрузка KomaruGram…</div>
+<progress id="status-progress"></progress>
+<pre id="status-detail" hidden></pre>
+<button id="status-action" hidden></button>
+<div id="crash" hidden>
+<a id="download" download="crash.log">Скачать crash.log</a>
+<p>Отчёт хранится только в этой вкладке. В нём могут быть личные данные. Проверьте файл перед отправкой.</p>
+</div>
+<p id="status-note">Экспериментальная версия для браузера.</p>
+</div>
+<noscript>KomaruGram needs JavaScript and WebAssembly.</noscript>
+</body>
+</html>

@@ -3,7 +3,7 @@
 // Package opus decodes the Opus audio of Telegram's voice messages, without
 // cgo and without an FFmpeg.
 //
-// The decoder is libopus's, compiled to WebAssembly and executed by wazero,
+// The decoder is libopus's, compiled to WebAssembly and executed by pkg/sandbox,
 // as the vp9 package does with libvpx: packets arrive from strangers, and one
 // that makes the decoder fail takes down nothing but its own instance.
 // libopus is BSD-licensed, so the module is embedded; its notice, which a
@@ -19,10 +19,6 @@ import (
 	"time"
 
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 //go:embed opusdec.wasm.zst
@@ -46,7 +42,7 @@ var DefaultLimits = sandbox.Limits{Memory: 4 << 20, PerFrame: true}
 // Runtime compiles the decoder once; each stream then gets its own instance.
 type Runtime struct {
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
+	compiled sandbox.CompiledModule
 }
 
 // NewRuntime compiles the embedded libopus build under DefaultLimits.
@@ -57,7 +53,7 @@ func NewRuntime(ctx context.Context) (*Runtime, error) {
 	}
 	// libopus's libc wants the WASI imports. It gets no preopened
 	// directories, no arguments and no environment.
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
+	if err := rt.EnableWASI(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wasi: %w", err)
 	}
@@ -75,8 +71,8 @@ func (r *Runtime) Close(ctx context.Context) error { return r.sandbox.Close(ctx)
 // Decoder is one Opus stream in its own sandbox, decoded to mono.
 type Decoder struct {
 	runtime   *Runtime
-	module    api.Module
-	functions map[string]api.Function
+	module    sandbox.Module
+	functions map[string]sandbox.Function
 	handle    uint64
 	// in and out are buffers in sandbox memory for a packet and its
 	// samples.
@@ -86,7 +82,7 @@ type Decoder struct {
 
 // NewDecoder starts a decoder instance.
 func (r *Runtime) NewDecoder(ctx context.Context) (*Decoder, error) {
-	module, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName(""))
+	module, err := r.sandbox.Open(ctx, r.compiled)
 	if err != nil {
 		return nil, fmt.Errorf("instantiate libopus: %w", err)
 	}
@@ -129,25 +125,15 @@ func (d *Decoder) Decode(ctx context.Context, packet []byte) ([]int16, error) {
 		return nil, fmt.Errorf("opus: packet of %d bytes", len(packet))
 	}
 	started := time.Now()
-	if !d.module.Memory().Write(uint32(d.in), packet) {
-		return nil, fmt.Errorf("opus: packet does not fit in sandbox memory")
-	}
-	n, err := d.call(ctx, "opusw_decode", d.handle, d.in, uint64(len(packet)), d.out, maxSamples)
+	raw, err := d.decodePacket(ctx, packet)
 	if err != nil {
 		return nil, err
 	}
 	if err := d.runtime.sandbox.Check(ctx, d.module, started); err != nil {
 		return nil, fmt.Errorf("opus: %w", err)
 	}
-	count := int32(n)
-	if count < 0 || count > maxSamples {
-		return nil, fmt.Errorf("opus: decode failed with status %d", count)
-	}
-	raw, ok := d.module.Memory().Read(uint32(d.out), uint32(2*count))
-	if !ok {
-		return nil, fmt.Errorf("opus: samples lie outside sandbox memory")
-	}
-	for i := range int(count) {
+	count := len(raw) / 2
+	for i := range count {
 		d.pcm[i] = int16(binary.LittleEndian.Uint16(raw[2*i:]))
 	}
 	return d.pcm[:count], nil
@@ -161,7 +147,7 @@ func (d *Decoder) call(ctx context.Context, name string, args ...uint64) (uint64
 			return 0, fmt.Errorf("opus: missing export %s", name)
 		}
 		if d.functions == nil {
-			d.functions = make(map[string]api.Function)
+			d.functions = make(map[string]sandbox.Function)
 		}
 		d.functions[name] = fn
 	}

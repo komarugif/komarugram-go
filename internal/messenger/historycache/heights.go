@@ -78,13 +78,14 @@ func (c *Cache) saveHeights(ctx context.Context, tx *sql.Tx, v model.Viewport, l
 	}
 	used := map[int64]bool{}
 	chats := map[int64]bool{}
+	q := prepared(tx)
 	for _, l := range ls {
 		env, e := c.envID(ctx, tx, l.Environment)
 		if e != nil {
 			return e
 		}
 		// Replaced, not updated, so that the rowid tells when it was written.
-		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_heights(chat,env,id,revision,height) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.HeightPx); e != nil {
+		if _, e = q.ExecContext(ctx, `INSERT OR REPLACE INTO row_heights(chat,env,id,revision,height) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.HeightPx); e != nil {
 			return e
 		}
 		used[env] = true
@@ -97,7 +98,7 @@ func (c *Cache) saveHeights(ctx context.Context, tx *sql.Tx, v model.Viewport, l
 		if env, e = c.envID(ctx, tx, unwidth); e != nil {
 			return e
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT OR REPLACE INTO row_profiles(chat,env,id,revision,data) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.Profile); e != nil {
+		if _, e = q.ExecContext(ctx, `INSERT OR REPLACE INTO row_profiles(chat,env,id,revision,data) VALUES(?,?,?,?,?)`, l.Key.ChatID, env, l.Key.MessageID, l.ContentRevision, l.Profile); e != nil {
 			return e
 		}
 		used[env] = true

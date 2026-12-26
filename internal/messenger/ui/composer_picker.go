@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -358,7 +359,10 @@ func (c *messageComposer) chooseIn(gtx layout.Context, tab model.PickerTab, item
 		d.text = next
 		d.pending = nil
 		d.err = nil
-		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		if !c.fingerKeepsFocus() {
+			// The keyboard of the screen would cover the picker.
+			gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		}
 	} else if c.asksConfirmation(tab) {
 		c.sendConfirm.ask(tab, item)
 		c.pickerOpen = false
@@ -418,6 +422,9 @@ func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalo
 	// Emoji the theme's fonts do not draw are left out.
 	c.drawn.use(wdk.GetMaterialTheme(gtx))
 	rows := c.pickerRows(max(0, body.Dx()), cell, l)
+	if c.emojiSectionsShown() && c.drawn.asking() {
+		gtx.Execute(op.InvalidateCmd{})
+	}
 	if tile, at, ok := c.preview.Menu(); ok {
 		c.openItemMenu(gtx, tile, at.Add(body.Min), rows)
 	}
@@ -654,8 +661,9 @@ func (c *messageComposer) pickerFooter(gtx layout.Context, rows []pickerRow, siz
 				c.cancelFeatured()
 				if e.section != 0 {
 					// The list keeps all its sections, and goes to this one.
-					if c.selectedPack != 0 {
+					if c.selectedPack != 0 || c.drawn.asking() {
 						c.selectedPack = 0
+						c.drawn.askAll()
 						rows = c.pickerRows(max(0, body.Dx()), cell, l)
 					}
 					c.list.Position = layout.Position{First: max(0, sectionRow(rows, e.section))}
@@ -808,7 +816,9 @@ func (c *messageComposer) drawItem(gtx layout.Context, item model.PickerItem, p 
 			if c.tab == model.PickerGIF {
 				fit = widget.Cover
 			}
-			return widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			dims := widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
+			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: fit == widget.Contain})
+			return dims
 		}
 	}
 	if c.tab == model.PickerGIF {

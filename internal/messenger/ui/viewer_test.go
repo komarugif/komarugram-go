@@ -139,11 +139,14 @@ type viewerHarness struct {
 	store   *galleryStore
 	now     time.Time
 	changed chan struct{}
+	// size is the window's; animate has the animations on.
+	size    image.Point
+	animate bool
 }
 
 func newViewerHarness(t *testing.T) *viewerHarness {
 	skipFrames(t)
-	h := &viewerHarness{t: t, store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
+	h := &viewerHarness{t: t, size: image.Pt(800, 600), store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
 	h.viewer = newMediaViewer(h.store, &h.images, func() {
 		select {
 		case h.changed <- struct{}{}:
@@ -160,10 +163,10 @@ func (h *viewerHarness) frame() {
 	// child panicked starts again only in a frame of another time, as it does
 	// in the window, and a frame of the same time is a nested Layout to it.
 	defer func() { h.now = h.now.Add(16 * time.Millisecond) }()
-	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(image.Pt(800, 600)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+	gtx := layout.Context{Ops: new(op.Ops), Source: h.router.Source(), Now: h.now, Constraints: layout.Exact(h.size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
 	h.images.BeginFrame()
-	h.viewer.Layout(gtx, localization.For("en"), false)
+	h.viewer.Layout(gtx, localization.For("en"), h.animate)
 	h.images.EndFrame()
 	h.router.Frame(gtx.Ops)
 }

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"time"
 
+	"komarugram/pkg/mp4"
 	"komarugram/pkg/resample"
 	"komarugram/pkg/sandbox"
 	"komarugram/pkg/webm"
@@ -32,10 +33,10 @@ var PictureLimits = Limits{
 // ErrCodec is a video in a codec other than VP9: VP8 or AV1 say.
 var ErrCodec = errors.New("vp9: the video is not VP9")
 
-// Video plays the VP9 track of a WebM file read where it lies, one picture at a
-// time: its frames show in the order they lie, each block one picture.
+// Video plays the VP9 track of a WebM or MP4 file read where it lies, one picture
+// at a time: its frames show in the order they lie, each block one picture.
 type Video struct {
-	index   *webm.Index
+	track   track
 	decoder *Decoder
 	// next is the next frame to decode.
 	next    int
@@ -44,50 +45,80 @@ type Video struct {
 	sample  []byte
 }
 
+// track is what a container tells of the video.
+type track struct {
+	width, height int
+	duration      time.Duration
+	// times are when the pictures show.
+	times []time.Duration
+	// key tells a keyframe, and read reads picture i into buf, grown as needed.
+	key  func(i int) bool
+	read func(i int, buf []byte) ([]byte, error)
+}
+
 // OpenFile starts a decoder for the video of index.
 func (r *Runtime) OpenFile(ctx context.Context, index *webm.Index) (*Video, error) {
 	if index.CodecID != CodecID {
 		return nil, fmt.Errorf("%w: %s", ErrCodec, index.CodecID)
 	}
-	if index.Width > r.maxSide || index.Height > r.maxSide {
-		return nil, fmt.Errorf("vp9: size %dx%d is over the limit of %d", index.Width, index.Height, r.maxSide)
+	return r.open(ctx, track{
+		width: index.Width, height: index.Height, duration: index.Duration, times: index.Times,
+		key:  func(i int) bool { return index.Video[i].Key },
+		read: func(i int, buf []byte) ([]byte, error) { return index.Read(index.Video[i], buf) },
+	})
+}
+
+// OpenMP4 is OpenFile for the video of an MP4 file.
+func (r *Runtime) OpenMP4(ctx context.Context, file *mp4.File) (*Video, error) {
+	if file.Codec != mp4.VP9 {
+		return nil, ErrCodec
+	}
+	return r.open(ctx, track{
+		width: file.Width, height: file.Height, duration: file.Duration, times: file.Times,
+		key: file.Keyframe, read: file.Sample,
+	})
+}
+
+func (r *Runtime) open(ctx context.Context, t track) (*Video, error) {
+	if t.width > r.maxSide || t.height > r.maxSide {
+		return nil, fmt.Errorf("vp9: size %dx%d is over the limit of %d", t.width, t.height, r.maxSide)
 	}
 	decoder, err := r.NewDecoder(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &Video{index: index, decoder: decoder}, nil
+	return &Video{track: t, decoder: decoder}, nil
 }
 
 // Size is the size it shows at.
-func (v *Video) Size() image.Point { return image.Pt(v.index.Width, v.index.Height) }
+func (v *Video) Size() image.Point { return image.Pt(v.track.width, v.track.height) }
 
 // Duration is how long it lasts.
-func (v *Video) Duration() time.Duration { return v.index.Duration }
+func (v *Video) Duration() time.Duration { return v.track.duration }
 
 // Pictures is how many pictures it shows.
-func (v *Video) Pictures() int { return len(v.index.Video) }
+func (v *Video) Pictures() int { return len(v.track.times) }
 
 // Time is when picture i shows.
 func (v *Video) Time(i int) time.Duration {
-	if i < 0 || i >= len(v.index.Times) {
-		return v.index.Duration
+	if i < 0 || i >= len(v.track.times) {
+		return v.track.duration
 	}
-	return v.index.Times[i]
+	return v.track.times[i]
 }
 
 // Next decodes the next picture and returns its index, from the first again after
 // the last. The picture is read with PictureInto or Picture.
 func (v *Video) Next(ctx context.Context) (int, error) {
-	if v.next >= len(v.index.Video) {
+	if v.next >= len(v.track.times) {
 		v.next = 0
 	}
-	sample, err := v.index.Read(v.index.Video[v.next], v.sample)
+	sample, err := v.track.read(v.next, v.sample)
 	if err != nil {
 		return 0, err
 	}
 	v.sample = sample
-	if colors, ok := packetColors(sample, v.index.Width, v.index.Height); ok {
+	if colors, ok := PacketColors(sample, v.track.width, v.track.height); ok {
 		v.scaler.Colors = colors
 	}
 	picture, err := v.decoder.Decode(ctx, sample)
@@ -103,10 +134,10 @@ func (v *Video) Next(ctx context.Context) (int, error) {
 // returns the index Next gives it. The picture decoded last stays until Next
 // decodes another.
 func (v *Video) Seek(_ context.Context, t time.Duration) (int, error) {
-	shown := sort.Search(len(v.index.Times), func(i int) bool { return v.index.Times[i] > t })
+	shown := sort.Search(len(v.track.times), func(i int) bool { return v.track.times[i] > t })
 	k := 0
-	for i := min(shown, len(v.index.Video)) - 1; i > 0; i-- {
-		if v.index.Video[i].Key {
+	for i := shown - 1; i > 0; i-- {
+		if v.track.key(i) {
 			k = i
 			break
 		}

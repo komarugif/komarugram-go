@@ -9,7 +9,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"io"
 	"maps"
 	"math"
 	"time"
@@ -20,7 +19,6 @@ import (
 	"gio-mw/widget/radio"
 	"gio-mw/widget/toggle"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/widget"
@@ -169,8 +167,7 @@ func (d *shotDialog) layout(gtx layout.Context, p *chatPage, l localization.Cata
 		}
 		if d.copy.Clicked(gtx) && d.image != nil {
 			if b, err := d.png(); err == nil {
-				gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(b))})
-				d.modal.Toast(l.T("shot.copied"))
+				d.modal.Toast(copyPicture(gtx, b, l.T("shot.copied")))
 			}
 		}
 		d.themes.Update(gtx)

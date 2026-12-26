@@ -5,7 +5,7 @@
 //
 // The detector is fastText's prediction with its language identification
 // model lid.176.ftz (176 languages) inside, compiled to WebAssembly and
-// executed by wazero: texts arrive from strangers, and one that makes the
+// executed in pkg/sandbox: texts arrive from strangers, and one that makes the
 // module fail takes down nothing but its instance, which the next call
 // makes again. The module is not in this package: the model is under
 // CC BY-SA, and it is built and published, with its sources, by
@@ -28,10 +28,6 @@ import (
 	"unicode/utf8"
 
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // MaxText is how many bytes of a text are read: the language of a post is
@@ -62,11 +58,11 @@ type Guess struct {
 type Detector struct {
 	mu       sync.Mutex
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
-	module   api.Module
+	compiled sandbox.CompiledModule
+	module   sandbox.Module
 	text     uint64
 	table    uint32
-	detect   api.Function
+	detect   sandbox.Function
 	closed   bool
 }
 
@@ -79,7 +75,7 @@ func New(ctx context.Context, module []byte) (*Detector, error) {
 	}
 	// The module's libc wants the WASI imports. It gets no preopened
 	// directories, no arguments and no environment.
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
+	if err := rt.EnableWASI(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wasi: %w", err)
 	}
@@ -99,7 +95,7 @@ func New(ctx context.Context, module []byte) (*Detector, error) {
 // start makes the instance, loads the model and takes memory for a text.
 // The caller holds d.mu, or has d to itself.
 func (d *Detector) start(ctx context.Context) error {
-	module, err := d.sandbox.Instantiate(ctx, d.compiled, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
+	module, err := d.sandbox.Open(ctx, d.compiled, "_initialize")
 	if err != nil {
 		return fmt.Errorf("instantiate langid: %w", err)
 	}
@@ -170,7 +166,7 @@ func (d *Detector) Detect(ctx context.Context, text string, k int) ([]Guess, err
 		}
 	}
 	memory := d.module.Memory()
-	if !memory.WriteString(uint32(d.text), text) {
+	if !memory.Write(uint32(d.text), []byte(text)) {
 		d.drop(ctx)
 		return nil, errors.New("langid: sandbox out of memory")
 	}

@@ -74,17 +74,17 @@ func (a *App) openPickReturning(pick chatPick, from model.Chat, thread *comments
 		a.returns = append(a.returns[:0], a.returns[1:]...)
 	}
 	a.returns = append(a.returns, chatReturn{from: from, chat: pick.ID, thread: thread})
-	if a.returnBack == nil {
-		a.returnBack = button.Text()
-	}
 	a.window.Invalidate()
 }
 
 // returnButton is the back button of the open chat's header, nil when it
-// was not opened from another.
+// was not opened from another and the list of chats is beside it.
 func (a *App) returnButton() *button.Button {
-	if len(a.returns) == 0 {
+	if len(a.returns) == 0 && !a.oneColumn {
 		return nil
+	}
+	if a.returnBack == nil {
+		a.returnBack = button.Text()
 	}
 	return a.returnBack
 }
@@ -92,20 +92,23 @@ func (a *App) returnButton() *button.Button {
 // updateReturn goes back a step when the header's back button is clicked,
 // and forgets the way back once a chat off it is open.
 func (a *App) updateReturn(gtx layout.Context) {
-	n := len(a.returns)
-	if n > 0 && a.selected != a.returns[n-1].chat {
-		a.returns, n = nil, 0
+	if n := len(a.returns); n > 0 && a.selected != a.returns[n-1].chat {
+		a.returns = nil
 	}
-	if n > 0 && a.returnBack.Clicked(gtx) {
+	if back := a.returnButton(); back != nil && clickedAway(gtx, back) {
 		a.goBack()
 	}
 }
 
 // goBack goes back a step, to the chat the open one was opened from, where
 // it was left: its history keeps its place as when another chat is opened.
+// In one column a chat that was not opened from another goes to the list.
 func (a *App) goBack() {
 	n := len(a.returns)
 	if n == 0 {
+		if (a.oneColumn || systemBack) && a.chatOpen() {
+			a.leaveChat()
+		}
 		return
 	}
 	r := a.returns[n-1]

@@ -89,7 +89,7 @@ func walletRender(t *testing.T) {
 			}
 		}
 		checkOrder(a.sidebar.shown[len(folders):], "search", "profile", "news")
-		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme")
+		checkOrder(a.sidebar.overflow, "saved", "wallet", "downloads", "settings", "theme", "ghost")
 		a.sidebar.more.click.Click()
 		h.render(out("nav-more"), draw)
 		l := a.catalog()
@@ -119,7 +119,7 @@ func walletRender(t *testing.T) {
 		h.render(out("nav-custom"), draw)
 		checkOrder(a.sidebar.shown[:2], "settings", preferences.FolderMenuItem)
 		checkOrder(a.sidebar.shown[1+len(folders):], "wallet", "profile")
-		checkOrder(a.sidebar.overflow, "search", "news", "saved", "theme")
+		checkOrder(a.sidebar.overflow, "search", "news", "saved", "theme", "ghost")
 
 		h.size.X = 780
 		a.openSection(h.context(), folderSection(0, false))
@@ -158,7 +158,7 @@ func walletRender(t *testing.T) {
 		renderDrawer("nav-drawer-reordered", "nav.profile", "nav.settings", "nav.wallet")
 		return
 	}
-	size := image.Pt(640, 900)
+	size := renderSize(image.Pt(640, 900), 1.25)
 	dark := variant == "dark"
 	h := newWalletApp(t, size)
 	if dark {

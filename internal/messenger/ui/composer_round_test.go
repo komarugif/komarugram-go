@@ -157,6 +157,9 @@ func TestRoundCaptureLifecycle(t *testing.T) {
 					}
 					c.send.click.Click()
 				default:
+					// The camera may be there before a frame of the
+					// recording was drawn, which starts the fade.
+					h.frame()
 					h.now = h.now.Add(time.Second)
 					h.frame()
 					if c.control.shade != 1 {

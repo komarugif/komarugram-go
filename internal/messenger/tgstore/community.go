@@ -284,7 +284,7 @@ func (s *Store) setCommunityCollapsedPeer(community int64, collapsed bool) {
 	defer c.mu.Unlock()
 	if p, ok := c.peers[community]; ok {
 		p.Collapsed = collapsed
-		c.peers[community] = p
+		c.setPeer(community, p)
 	}
 }
 

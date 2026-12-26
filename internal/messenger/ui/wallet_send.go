@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/key"
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
@@ -52,7 +53,7 @@ func walletCanSendTestnet(account model.WalletAccount, private bool, sender mode
 func (d *walletSendDialog) open(recipients []model.WalletAddress) {
 	d.recipients = recipients
 	d.choices = make([]surface, len(recipients))
-	d.amount = newTextField(0, "")
+	d.amount = newNumberField("", key.HintNumeric)
 	d.amount.editor.MaxLen = 32
 	d.modal.Open()
 }

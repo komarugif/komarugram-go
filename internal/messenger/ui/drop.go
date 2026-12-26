@@ -55,6 +55,9 @@ func (d *fileDrop) take(e app.DropEvent) {
 	at := image.Pt(int(e.Position.X), int(e.Position.Y))
 	if e.Paths != nil && !slices.Equal(e.Paths, d.paths) {
 		d.paths, d.state = e.Paths, sendfiles.DropStateOf(e.Paths)
+	} else if d.paths == nil && len(e.Types) > 0 {
+		// A browser tells no more before the drop.
+		d.state = sendfiles.DropStateOfTypes(e.Types)
 	}
 	switch e.Kind {
 	case app.DropEnter, app.DropMove:
@@ -65,9 +68,11 @@ func (d *fileDrop) take(e app.DropEvent) {
 		paths, state := d.paths, d.state
 		page, documents := d.page, d.documentsAt(at, d.metric)
 		d.forget()
-		if page == nil || page.composer == nil || state == sendfiles.DropNone {
+		if page == nil || page.composer == nil || state == sendfiles.DropNone || len(paths) == 0 {
+			removeCopies(paths)
 			return
 		}
+		page.composer.ownCopies(paths)
 		// Dropped over the box, the files join it the way it sends.
 		page.composer.files.addPaths(page.composer, paths, documents)
 	}

@@ -159,31 +159,60 @@ func lottieClipFits(a *lottie.Animation) bool {
 		int64(count)*int64(a.Size.X)*int64(a.Size.Y)*4 <= maxStickerClipBytes
 }
 
-// decodeLottieLoop draws the loop of a into e's clip, for the view to play
-// on its own clock: the first picture at once, the others once e is to
-// animate. release gives up the decoding slot meanwhile.
-func (m *Manager) decodeLottieLoop(ctx context.Context, e *entry, a *lottie.Animation, release func(), publish func(image.Image, error)) error {
+// maxSmallLoopBytes is the largest loop of a Lottie animation drawn at once
+// for a view that is not on uiClips: less than what the sandbox playing it
+// takes, 2.5 to 8 MB, for as long as it plays. A custom emoji of a text is a
+// quarter of a megabyte, and a channel shows dozens of them at a time.
+const maxSmallLoopBytes = 2 << 20
+
+// smallLottieLoop reports whether a's loop, which fits a clip, is one of
+// maxSmallLoopBytes at most.
+func smallLottieLoop(a *lottie.Animation) bool {
+	_, count := lottieClipSteps(a)
+	return int64(count)*int64(a.Size.X)*int64(a.Size.Y)*4 <= maxSmallLoopBytes
+}
+
+// decodeLottieLoop draws the loop of a, of data, into e's clip: the first
+// picture at once, and the others once e is to animate, a few loops at a
+// time. The sandbox of a is closed while it waits, and another opened then:
+// left open, those of all the animations on screen were there together.
+// release gives up the decoding slot.
+func (m *Manager) decodeLottieLoop(ctx context.Context, e *entry, rt *lottie.Runtime, a *lottie.Animation, data []byte, release func(), publish func(image.Image, error)) (*stickerClip, error) {
 	im, _, err := a.FrameAt(ctx, 0)
+	a.Close(context.Background())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	first := cloneRGBA(im)
 	publish(first, nil)
 	release()
-	if waitAnimation(ctx, e) != nil {
-		return nil
+	drawn, err := waitPlayback(ctx, e, m.loops)
+	if err != nil {
+		return nil, nil // Not asked for any more.
 	}
+	defer drawn()
 	e.mu.Lock()
 	e.animated, e.caching = true, true
 	e.mu.Unlock()
-	clip, err := drawLottieClip(ctx, a, first)
-	e.mu.Lock()
-	e.caching = false
-	if err == nil && ctx.Err() == nil {
-		e.clip = clip
+	clip, err := func() (*stickerClip, error) {
+		a, err := rt.Open(ctx, a.Name, data, a.Size.X)
+		if err != nil {
+			return nil, err
+		}
+		defer a.Close(context.Background())
+		return drawLottieClip(ctx, a, first)
+	}()
+	if m.drewLoop != nil {
+		m.drewLoop()
 	}
-	e.mu.Unlock()
-	return err
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.caching = false
+	if err != nil || ctx.Err() != nil {
+		return nil, err
+	}
+	e.clip = clip
+	return clip, nil
 }
 
 // drawLottieClip draws every picture of a's loop, first being the first.
@@ -236,13 +265,18 @@ func (m *Manager) stickerPreview(ctx context.Context, name string, data []byte, 
 
 // waitStickerPlayback returns a decoder slot only while playback is requested.
 func (m *Manager) waitStickerPlayback(ctx context.Context, e *entry) (func(), error) {
+	return waitPlayback(ctx, e, m.sem)
+}
+
+// waitPlayback returns a slot of slots once e is to animate.
+func waitPlayback(ctx context.Context, e *entry, slots chan struct{}) (func(), error) {
 	for {
 		e.mu.Lock()
 		animate := e.animate
 		e.mu.Unlock()
 		if animate {
 			select {
-			case m.sem <- struct{}{}:
+			case slots <- struct{}{}:
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -250,9 +284,9 @@ func (m *Manager) waitStickerPlayback(ctx context.Context, e *entry) (func(), er
 			animate = e.animate
 			e.mu.Unlock()
 			if animate {
-				return sync.OnceFunc(func() { <-m.sem }), nil
+				return sync.OnceFunc(func() { <-slots }), nil
 			}
-			<-m.sem
+			<-slots
 		}
 		select {
 		case <-e.wake:

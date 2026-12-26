@@ -41,14 +41,14 @@ Two applications built on the same base:
 | `pkg/cmark`                 | Markdown: cmark-gfm compiled to wasm, run by wazero; `internal/messenger/markdown` makes an article of its tree |
 | `pkg/webm`                  | Matroska/WebM demuxer written in Go                                 |
 | `pkg/vp9`                   | VP9 decoder: libvpx compiled to wasm, run by wazero                 |
-| `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed in Go, seekable |
+| `pkg/opus`                  | Opus decoder for voice messages: libopus compiled to wasm, OGG parsed and written in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
 | `pkg/audio`                 | Sound output through oto (`third_party/oto`): PulseAudio/PipeWire or ALSA, WASAPI; let go of 500 ms after the last sound; resampling to 48 kHz |
 | `pkg/sandbox`               | Limits for the wasm sandboxes: memory per sandbox, a shared budget, slow-operation cutoff |
 | `pkg/deviceinfo`            | The device model and system version, named as Telegram Desktop names them |
 | `pkg/player`                | mpv or VLC as an external window, driven over its IPC socket         |
-| `pkg/voice`                 | Voice messages: the microphone through ffmpeg, Opus encoding, Telegram's waveform |
+| `pkg/voice`                 | Voice messages: the microphone and Opus encoding through ffmpeg, the browser or Android, Telegram's waveform |
 | `pkg/program`               | Running external programs: `--version` checks, process groups, flatpak launchers |
 | `pkg/tdata`                 | Telegram Desktop tdata (and Telethon/Pyrogram sessions): read and write |
 | `pkg/set`, `pkg/helpers`    | Small generic helpers used by `pkg/tdata`                          |
@@ -173,6 +173,15 @@ signs in to one: phone number, the code Telegram sends, and the 2FA password
 if the account has one. A wrong code or password is asked for again; "Назад"
 returns to the phone number. Registering a new Telegram account is not
 supported.
+
+The sign-in's corner (beside the language, the theme and the proxy) also
+adds the accounts of a tdata zip, as `-tdata` does, without a code: the
+system's file chooser, or the page's in a browser, picks the archive; the
+first account becomes the window's and the sign-in under way is given up,
+the others are listed (and open windows of their own on the desktop). What
+fails is told in a toast. An archive's auth key is the one of the client it
+came from: the two must not run at once, or Telegram ends the key
+(`AUTH_KEY_DUPLICATED`).
 
 Before an account is added — by sign-in or by a `-tdata` archive with an
 account not seen before — and while local data is not protected, the window
@@ -411,10 +420,12 @@ Premium, as do two demo contacts.
 History opens around the saved message anchor, loads older/newer pages as needed,
 and caches messages, viewport and layout measurements in SQLite. Visible photos,
 GIFs, stickers, custom emoji and avatars load automatically; video opens on
-click in an external player, mpv or VLC. Voice messages and music play in the
-client, with their waveform: see "Voice messages". With both installed, the first
-video asks which one to use; the choice is kept and can be changed in Settings →
-External integrations. Links ask for confirmation before opening in an external
+click in the media viewer, and what it cannot decode in an external player, mpv or
+VLC. Voice messages and music play in the client, with their waveform: see "Voice
+messages". With both players installed, the first video that needs one asks which
+to use; the choice is kept and can be changed in Settings → External
+integrations. What plays what on each system is in
+[EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md). Links ask for confirmation before opening in an external
 browser.
 
 - Drag inside message text to select it. **Ctrl/Cmd+C** copies the selection;
@@ -506,7 +517,7 @@ come from its file, read in Go for any codec (`mp4.ReadMeta`: MP4, MOV, M4V, 3GP
 AVI or OGV, from `ffprobe`; without it such a video goes as a file, and a toast says
 why. It says it plays as it comes only with its movie box first, as Telegram
 Desktop has it. Its first picture is the thumbnail, FFmpeg's or, for H.264 and
-MPEG-4 Part 2 in MP4 and VP9 in WebM, that of the client's own decoders. A video in
+MPEG-4 Part 2 in MP4 and VP9 in WebM or MP4, that of the client's own decoders. A video in
 another format than MP4 and MOV may come back a file, as a WebM does, which Telegram
 for Android shows as one. With an FFmpeg, the box asks (`composer_send_convert.go`):
 an MP4 made for it (`video.ConvertToMP4`), or the file as it is, which goes apart from
@@ -516,7 +527,7 @@ file (`tgstore/webm_first.go`), and its length from its blocks, since a header m
 A WebM that is no sticker shows in this client as a video whatever came of it, and
 plays in the viewer, with FFmpeg or in
 the sandboxes (`webm.ReadIndex`, `vp9.Video`, Opus read as it plays): VP9 up to HD,
-with Opus sound or none, in WebM or MKV, as H.264 and MPEG-4 Part 2 up to HD in MP4,
+with Opus sound or none, in WebM, MKV or MP4, as H.264 and MPEG-4 Part 2 up to HD in MP4,
 MOV or 3GP, turned as a phone recorded them; anything else goes to the external player. Files dragged from another program over an open
 chat show Telegram Desktop's areas: one to send them as documents, and for
 pictures, photos and videos another to send them compressed, as media; dropped,
@@ -531,8 +542,9 @@ open a link or copy a text; a keyboard a bot sets shows under the composer; an
 empty chat with a bot has a Start button; typing "/" lists the bot's commands.
 Buttons that open Mini Apps (under a message, in a keyboard, or the bot's menu
 button beside the field) open them in the browser of the Kitchen section below,
-with the storage the settings choose; the app's main and back buttons are drawn
-inside its page. Inline mode is not done.
+with the storage the settings choose; the app's buttons and popups are drawn
+inside its page. The phone number, messages from the bot and the clipboard are
+the client's to ask about, in a window of its own.
 
 A right click on a chat of the list opens its menu: pin it to the top or unpin it
 (the pinned chats keep the order they were pinned in, and their number is
@@ -621,8 +633,9 @@ largest size by default:
 - clicking a loaded photo opens the viewer over the whole window: the photo at
   its own size or smaller, with the neighbouring photos of the chat on either
   side — a click anywhere in the zone beside the photo, ←/→, Home/End or the
-  wheel switch to them — and a strip of thumbnails below, which scrolls with
-  a swipe, the wheel or a mouse drag. Escape, ✕ or a click on the background
+  wheel switch to them, as do a swipe and a drag of the mouse; a window under
+  600 dp has no zones — and a strip of thumbnails below, which scrolls with a
+  swipe, the wheel or a mouse drag. Escape, ✕ or a click on the background
   close it; the button beside ✕ moves it into a window of its own, which
   closes with its account window.
   On Wayland that window is translucent, and where the compositor supports
@@ -989,6 +1002,13 @@ bug, a failed test or a wrong first guess at least once.
   was never destroyed, and it kept its `Display`, xcb connection, keymap and
   GPU context. It is fixed in the fork (`komarugif/gio/LOCAL_CHANGES.md`).
   When RSS grows while the Go heap does not, look at the native side.
+- *Check X11 and Wayland apart.* On Wayland each closed window stayed whole
+  in the Go heap, 23 MB of it: the clipboard's and drops' listener had a key
+  in Gio's `callbackMap` that nothing deleted, and it held the seat, the
+  display and the window. The checks of the leak above ran on X11 and did not
+  see it. Fifteen windows closed left 533 MB of RSS in the tray, 180 MB with
+  the fix. Count the windows alive (`weak.Pointer`) after closing them, on
+  both.
 - *Freed is not returned.* glibc keeps what C code frees in per-thread arenas,
   and a GPU driver frees tens of MB when a window closes. `appwindow` calls
   `malloc_trim` after `debug.FreeOSMemory`, 2 s and 10 s after a window
@@ -1011,6 +1031,30 @@ bug, a failed test or a wrong first guess at least once.
   Give what outlives a window something bound to the process
   (`appwindow.Window.MemoryReleaser`), never a closure or method of the
   window.
+  The same goes for a callback given to a store: `App.tellGhost` gave the
+  account's store a closure over the `App`, and the settings subscribed to the
+  sites' icons and never unsubscribed. Each window closed to the tray stayed
+  in memory, one more for every time: 30 MB each. A closure for something that
+  outlives the window takes the one value it needs, and a subscription's
+  cancel goes into `App.unsubscribe`. `TestClosedWindowIsCollected` keeps the
+  stores alive for this reason: let go with the window, they hid the leak.
+- *Widgets keep the shaper they were drawn with.* An `Editor` holds it until its
+  next layout, and the shaper holds every font file read, the glyphs parsed
+  and a thousand lines laid out: 38 to 90 MB. A hidden window lets go of its
+  themes (`App.putThemesAway`), which detaches the shaper's contents from the
+  one the fields hold (`text.Shaper.Detach` of the Gio fork). Shown again
+  within four seconds it takes them back; later its first frame is about
+  90 ms longer.
+- *Updates cost what they change, not what is known.* After each update, one
+  that somebody types among them, the store kept all its peers and dialogs
+  anew: with 6000 people known, 35 MB of garbage and 45 ms for a message, 22 MB
+  for a typing, all day long in the tray. They are kept every ten seconds now
+  (`tgstore/kept_later.go`), the peers changed apart from the others under a
+  key of their own, and a message leaves about 130 KB. The state of the updates
+  is kept after the dialogs, never before: ended in between, the client is told
+  of the same updates again. Peers are set with `conversation.setPeer`, which
+  tells what is to be kept; what is only told, as typing, is named in
+  `changesDialogs`.
 - *A goroutine that goes on to other work keeps what its frame holds.* The
   sign-in worker of the first window ran the account on after sign-in, as
   long as the account lived, and held that window and its sign-in form all
@@ -1026,7 +1070,9 @@ bug, a failed test or a wrong first guess at least once.
   keeps it. A root in `.bss`/`.data` is named by its address with
   `go tool nm -n -size <binary>`, a frame by its function. Nothing in the
   repository parses the dump: the format is in the Go wiki's
-  `heapdump15-through-heapdump17`, and a short script does it. Measure over
+  `heapdump15-through-heapdump17`, and a short script does it. With
+  `GODEBUG=memprofilerate=1` the dump has the stack each object was allocated
+  at too, which names what has no type in it. Measure over
   a dozen cycles of closing and opening (`-profile-export`, see
   `docs/PROFILING.md`): a second connection of `dcpool`, made once, is
   not a leak.
@@ -1069,6 +1115,18 @@ bug, a failed test or a wrong first guess at least once.
   frames of the sets shown in its dialog, not those of the picker, which is
   the same in every chat. Decoders left off screen ask for the frames that
   stop them: once a view closed, nothing else may draw for a while.
+- *A playing Lottie holds its sandbox, 2.5 to 8 MB, whatever its size on
+  screen.* A channel shows dozens of custom emoji and reactions at a time:
+  170 MB of sandboxes for pictures of 26 pixels. A loop of up to 2 MB of
+  pictures (`maxSmallLoopBytes`) is drawn once, four at a time, and its
+  sandbox closed; the first picture shows at once. Larger stickers still play
+  from theirs. The garbage of a burst goes back to the system five seconds
+  after its last loop (`Manager.SetRelease`).
+- *One playing emoji draws the window 30 times a second.* What a frame makes
+  anew is then made for ever: the bar of pinned messages parsed and laid out
+  a whole post for its one line. `chatPage.quoteRuns` keeps the runs,
+  `lineRuns` cuts them to what a line can hold, and the emoji past it are
+  neither loaded nor played.
 
 **Sound**
 

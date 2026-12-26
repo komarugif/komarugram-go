@@ -27,6 +27,7 @@ import (
 	"sync"
 
 	"komarugram/internal/traffic"
+	"komarugram/internal/webrelay"
 	"komarugram/pkg/unpack"
 )
 
@@ -41,8 +42,8 @@ type Module struct {
 	URL, SHA256 string
 }
 
-// maxModule bounds a download.
-const maxModule = 64 << 20
+// MaxModule bounds a download in both the client and the web relay.
+const MaxModule = 64 << 20
 
 // fetch serializes fetches, which the windows may start at once. fetched
 // holds the URLs of the user's modules downloaded by this process, which
@@ -147,7 +148,7 @@ func (m Module) forgetOthers(dir, keep string) {
 // download fetches url, checks it against want unless want is empty, and
 // keeps it at path.
 func (m Module) download(ctx context.Context, url, want, path string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, webrelay.Address(url), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -162,15 +163,15 @@ func (m Module) download(ctx context.Context, url, want, path string) ([]byte, e
 	// Read into a buffer of the size the server tells, not one doubled as
 	// it fills.
 	var body bytes.Buffer
-	if n := resp.ContentLength; n > 0 && n <= maxModule {
+	if n := resp.ContentLength; n > 0 && n <= MaxModule {
 		body.Grow(int(n) + bytes.MinRead)
 	}
-	_, err = body.ReadFrom(io.LimitReader(resp.Body, maxModule+1))
+	_, err = body.ReadFrom(io.LimitReader(resp.Body, MaxModule+1))
 	module := body.Bytes()
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", m.Name, err)
 	}
-	if len(module) > maxModule {
+	if len(module) > MaxModule {
 		return nil, fmt.Errorf("download %s: too large", m.Name)
 	}
 	if want != "" && sha256Hex(module) != want {

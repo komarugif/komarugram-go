@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image"
 	"io"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,7 +37,7 @@ func shownNear(t *testing.T, p *chatPage, m model.Message, side int, want time.D
 	video := p.audio.video
 	p.audio.mu.Unlock()
 	waitAudio(t, "the picture is not the sound's", func() bool {
-		if p.audio.roundPicture(m, time.Now(), side) == nil {
+		if im, _ := p.audio.roundPicture(m, time.Now(), side); im == nil {
 			return false
 		}
 		at := time.Duration(video.shownAt.Load())
@@ -63,7 +65,8 @@ func TestRoundPlays(t *testing.T) {
 	}
 	shownNear(t, p, m, 240, s.elapsed)
 	// assets/video.mp4 is 720×1280: it covers 240×240 at 240×427.
-	if b := p.audio.roundPicture(m, time.Now(), 240).Bounds(); b.Dx() != 240 || b.Dy() != 427 {
+	im, _ := p.audio.roundPicture(m, time.Now(), 240)
+	if b := im.Bounds(); b.Dx() != 240 || b.Dy() != 427 {
 		t.Fatalf("a picture of %v for a circle 240 across", b)
 	}
 	// Back, and the picture follows.
@@ -73,7 +76,7 @@ func TestRoundPlays(t *testing.T) {
 	video := p.audio.video
 	p.audio.mu.Unlock()
 	p.audio.stop()
-	if p.audio.roundPicture(m, time.Now(), 240) != nil {
+	if im, _ := p.audio.roundPicture(m, time.Now(), 240); im != nil {
 		t.Fatal("a picture of a video message that stopped")
 	}
 	if !played(0).isClosed() {
@@ -204,5 +207,81 @@ func TestSilence(t *testing.T) {
 	s.SeekSample(audio.Rate / 2)
 	if n, _ := s.Read(pcm); n != audio.Rate/3 || s.Position() != audio.Rate/2+audio.Rate/3 {
 		t.Fatalf("after a move to the middle, %d read, at %d", n, s.Position())
+	}
+}
+
+// A video message recorded in a browser may have its sound in Opus: it plays
+// in the history and in the viewer, without the decoder of AAC.
+func TestRoundWithOpusSound(t *testing.T) {
+	data, err := os.ReadFile("../../../pkg/mp4/testdata/opus.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := model.Message{Kind: model.MessageRound, Media: &model.MessageMedia{MIMEType: "video/mp4"}}
+	check := func(source audio.Source, samples int64) {
+		t.Helper()
+		if d := samples - audio.Rate; d < 0 || d > audio.Rate/20 {
+			t.Errorf("a second of sound is %d samples", samples)
+		}
+		frames := make([]audio.Frame, audio.Rate/2)
+		if n, err := source.Read(frames); err != nil || n != len(frames) {
+			t.Fatalf("read %d frames: %v", n, err)
+		}
+		if !slices.ContainsFunc(frames, func(f audio.Frame) bool { return f != audio.Frame{} }) {
+			t.Error("the sound is silent")
+		}
+	}
+	source, samples, release, err := openAudio(t.Context(), m, fileOf(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	check(source, samples)
+	sound, samples, err := openVideoSound(t.Context(), fileOf(data), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sound.(*opusSound).close()
+	check(sound, samples)
+}
+
+// A video message of VP9 in MP4, as Firefox may record it, plays in the client:
+// in the history and in the viewer, moved as well.
+func TestRoundOfVP9(t *testing.T) {
+	data, err := os.ReadFile("../../../pkg/mp4/testdata/vp9.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, open := range map[string]func() (*roundVideo, error){
+		"history": func() (*roundVideo, error) { return openRound(t.Context(), data) },
+		"viewer":  func() (*roundVideo, error) { return openVideoFile(t.Context(), fileOf(data)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			round, err := open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer round.close()
+			if d := round.duration(); d != time.Second {
+				t.Errorf("it lasts %v", d)
+			}
+			// Red for half a second, then blue.
+			look := func(red bool) {
+				t.Helper()
+				if _, err := round.video.Next(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				round.show()
+				c := round.takeIn(time.Now(), image.Pt(32, 32)).(*image.RGBA).RGBAAt(16, 16)
+				if red && (c.R < 200 || c.B > 60) || !red && (c.B < 200 || c.R > 60) {
+					t.Errorf("the picture is %v", c)
+				}
+			}
+			look(true)
+			if i, err := round.video.Seek(t.Context(), 700*time.Millisecond); err != nil || i != 5 {
+				t.Fatalf("moved to picture %d: %v", i, err)
+			}
+			look(false)
+		})
 	}
 }

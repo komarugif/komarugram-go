@@ -15,8 +15,10 @@ import (
 // textIterator computes the bounding box of and paints text. This iterator is
 // specialized to laying out single lines of text.
 type textIterator struct {
-	color    color.NRGBA
-	hidden   bool
+	color  color.NRGBA
+	hidden bool
+	// measure is TextStyle.Measure.
+	measure  bool
 	clusters []Cluster
 	// viewport is the rectangle of document coordinates that the iterator is
 	// trying to fill with text.
@@ -129,6 +131,9 @@ func max[T constraints.Ordered](a, b T) T {
 // to the heap.
 func (it *textIterator) paintGlyph(gtx layout.Context, shaper *text.Shaper, glyph text.Glyph, line []text.Glyph) ([]text.Glyph, bool) {
 	_, visibleOrBefore := it.processGlyph(glyph, true)
+	if it.measure {
+		return line, visibleOrBefore
+	}
 	if it.visible && !it.hidden {
 		if len(line) == 0 {
 			it.lineOff = image.Point{X: glyph.X.Floor(), Y: int(glyph.Y)}.Sub(it.viewport.Min)

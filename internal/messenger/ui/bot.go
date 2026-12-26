@@ -434,17 +434,26 @@ func (p *chatPage) layoutCommands(gtx layout.Context, chat int64, size image.Poi
 	})
 }
 
-// layoutBotMenu draws the menu button of the bot the chat is with in area,
-// at its start, and opens the Mini App when it is pressed. It returns the
-// width the button took, 0 for a chat that has none.
-func (p *chatPage) layoutBotMenu(gtx layout.Context, chat int64, area image.Rectangle, l localization.Catalog) int {
+// botMenuWidth is the width the menu button of the bot the chat is with takes
+// of room, with the gap after it, 0 for a chat that has none.
+func (p *chatPage) botMenuWidth(gtx layout.Context, chat int64, room int) int {
 	source, ok := p.source.(model.BotInfoSource)
-	if !ok || p.kind != model.KindBot || p.openWebApp == nil || p.bot.empty {
+	if !ok || p.kind != model.KindBot || p.openWebApp == nil || p.bot.empty || source.BotInfo(chat).Menu == nil {
 		return 0
+	}
+	return min(gtx.Dp(112), max(0, room)/3) + gtx.Dp(4)
+}
+
+// layoutBotMenu draws the menu button of the bot the chat is with in area, as
+// wide as botMenuWidth, and opens the Mini App when it is pressed.
+func (p *chatPage) layoutBotMenu(gtx layout.Context, chat int64, area image.Rectangle, l localization.Catalog) {
+	source, ok := p.source.(model.BotInfoSource)
+	if !ok || area.Empty() {
+		return
 	}
 	menu := source.BotInfo(chat).Menu
 	if menu == nil {
-		return 0
+		return
 	}
 	if p.bot.menu.Clicked(gtx) {
 		p.openWebApp(gtx, p, model.WebViewRequest{Kind: model.WebViewMenu, Chat: chat, Bot: chat, URL: menu.URL}, menu.Text)
@@ -453,7 +462,7 @@ func (p *chatPage) layoutBotMenu(gtx layout.Context, chat int64, area image.Rect
 	if text == "" {
 		text = l.T("bot.menu")
 	}
-	width := min(gtx.Dp(112), area.Dx()/3)
+	width := max(0, area.Dx()-gtx.Dp(4))
 	height := min(gtx.Dp(32), area.Dy())
 	rect := image.Rect(area.Min.X, area.Min.Y+(area.Dy()-height)/2, area.Min.X+width, area.Min.Y+(area.Dy()+height)/2)
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
@@ -469,5 +478,4 @@ func (p *chatPage) layoutBotMenu(gtx layout.Context, chat int64, area image.Rect
 			})
 		})
 	})
-	return width + gtx.Dp(4)
 }

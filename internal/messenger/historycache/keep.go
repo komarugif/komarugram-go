@@ -125,7 +125,7 @@ func markDeleted(ctx context.Context, tx *sql.Tx, chat int64, id int) (model.Mes
 // keepEdit keeps the message m replaces when m changes its text, as its
 // version before the edit.
 // It tells whether it kept one.
-func keepEdit(ctx context.Context, tx *sql.Tx, m model.Message) (bool, error) {
+func keepEdit(ctx context.Context, tx querier, m model.Message) (bool, error) {
 	var b []byte
 	err := tx.QueryRowContext(ctx, `SELECT payload FROM messages WHERE chat=? AND id=? AND deleted=0 AND payload IS NOT NULL`, m.Key.ChatID, m.Key.MessageID).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {

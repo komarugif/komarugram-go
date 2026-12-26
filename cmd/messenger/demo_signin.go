@@ -39,18 +39,21 @@ const (
 // answers on its own, with the wrong ones too: a number that is too short, a
 // code other than demoCode and a password other than demoPassword are refused
 // as Telegram refuses them. Nothing is installed, saved or sent anywhere.
-// It returns when the sign-in is done, or ctx ends.
-func demoSignIn(ctx context.Context, l *login.Login, pause time.Duration) error {
+// first is the sign-in to the first account; another one is offered neither
+// to install nor to protect. It returns when the sign-in is done, or ctx ends.
+func demoSignIn(ctx context.Context, l *login.Login, first bool, pause time.Duration) error {
 	return l.Run(ctx, func(ctx context.Context, p account.Prompter) error {
 		// The connection is made.
 		if err := sleep(ctx, pause); err != nil {
 			return err
 		}
-		if _, err := l.OfferInstall(ctx); err != nil {
-			return err
-		}
-		if err := l.OfferProtection(ctx); err != nil {
-			return err
+		if first {
+			if _, err := l.OfferInstall(ctx); err != nil {
+				return err
+			}
+			if err := l.OfferProtection(ctx); err != nil {
+				return err
+			}
 		}
 		var problem error
 		usePhone := false

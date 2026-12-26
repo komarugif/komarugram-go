@@ -21,7 +21,7 @@ import (
 // brokenCache is a store whose cache has the tables of sql, as a build of
 // before or after could have left them, and a connection to Telegram, which
 // serves files and the chat's messages.
-func brokenCache(t *testing.T, chat int64, ids []int, sql string) (*Store, *autoNetwork) {
+func brokenCache(t *testing.T, chat int64, ids []int, schema string) (*Store, *autoNetwork) {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "h")
@@ -35,12 +35,15 @@ func brokenCache(t *testing.T, chat int64, ids []int, sql string) (*Store, *auto
 	s.history.api = tg.NewClient(telegram.InvokeFunc(serveIDs(ids)))
 	s.history.peers[chat] = peerRecord{ID: chat, Hash: 1, Kind: "user"}
 	s.history.top[chat] = ids[len(ids)-1]
-	db, err := sqlOpen(path + ".plain")
+	db, err := sql.Open("sqlite3", path+".plain")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(sql); err != nil {
+	// Take the write lock before reading or changing the schema. Otherwise
+	// a backfill can hold the write lock while the DDL holds a read lock,
+	// and SQLite returns SQLITE_BUSY immediately to break the deadlock.
+	if _, err := db.Exec(`PRAGMA busy_timeout = 5000; BEGIN EXCLUSIVE; ` + schema + `; COMMIT;`); err != nil {
 		t.Fatal(err)
 	}
 	return s, n
@@ -95,5 +98,3 @@ func TestMediaWithoutTheCache(t *testing.T) {
 		t.Fatalf("asked %d times for the picture and %d for the parts of the video", n.count(1), n.count(2))
 	}
 }
-
-func sqlOpen(path string) (*sql.DB, error) { return sql.Open("sqlite3", path) }

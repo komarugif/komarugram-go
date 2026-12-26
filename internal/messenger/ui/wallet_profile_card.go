@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"bytes"
 	"context"
 	"image"
 	"image/color"
@@ -519,8 +518,7 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	if v.qr.copy.Clicked(gtx) {
-		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(v.qr.code.PNG()))})
-		p.walletToast.Show(l.T("info.qr_copied"))
+		p.walletToast.Show(copyPicture(gtx, v.qr.code.PNG(), l.T("info.qr_copied")))
 	}
 	// The pill's patch, under the dim and the blur as tdesktop paints it:
 	// its background at its place, and the content lifted out of it while

@@ -174,11 +174,11 @@ func (s *Store) topicsRead(chat int64, res *tg.MessagesForumTopics, more bool) {
 			switch m := m.(type) {
 			case *tg.MessageService:
 				converted, _ := convertMessage("", m, names)
-				e.Last = model.Preview{Service: &converted}
+				e.Last = model.Preview{Service: &converted, Sent: m.Out}
 			case *tg.Message:
 				switch {
 				case m.Out:
-					e.Last.Outgoing = true
+					e.Last.Outgoing, e.Last.Sent = true, true
 				default:
 					if from, ok := m.GetFromID(); ok {
 						if user, ok := from.(*tg.PeerUser); ok && user.UserID != me {
@@ -190,6 +190,7 @@ func (s *Store) topicsRead(chat int64, res *tg.MessagesForumTopics, more bool) {
 				}
 			}
 		}
+		e.Last.ID = model.MessageID(t.TopMessage)
 		page = append(page, e)
 	}
 	c.mu.Lock()
@@ -222,11 +223,29 @@ func (s *Store) topicsRead(chat int64, res *tg.MessagesForumTopics, more bool) {
 func convertTopic(t *tg.ForumTopic) model.Topic {
 	out := model.Topic{
 		ID: t.ID, Title: t.Title, IconColor: t.IconColor, General: t.ID == model.GeneralTopic,
-		Closed: t.Closed, Pinned: t.Pinned, Unread: t.UnreadCount, Mentions: t.UnreadMentionsCount,
+		Closed: t.Closed, Pinned: t.Pinned, Unread: t.UnreadCount, Mentions: t.UnreadMentionsCount, Reactions: t.UnreadReactionsCount,
+		ReadOutbox: model.MessageID(t.ReadOutboxMaxID),
 	}
 	out.IconEmoji, _ = t.GetIconEmojiID()
 	out.Muted = mutedNow(t.NotifySettings)
 	return out
+}
+
+// setTopicReadOutbox notes that others read the account's messages in a topic
+// of the forum chat up to upTo.
+func (s *Store) setTopicReadOutbox(chat int64, topic, upTo int) {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f := c.forums[chat]
+	if f == nil {
+		return
+	}
+	for i := range f.topics {
+		if t := &f.topics[i]; t.ID == topic {
+			t.ReadOutbox = max(t.ReadOutbox, model.MessageID(upTo))
+		}
+	}
 }
 
 // noteTopic keeps a forum's list of topics up to date with a message that
@@ -286,7 +305,7 @@ func (c *conversation) readTopic(group int64, topic int, id int) {
 	}
 	for i := range f.topics {
 		if f.topics[i].ID == topic && id >= f.topics[i].top {
-			f.topics[i].Unread, f.topics[i].Mentions = 0, 0
+			f.topics[i].Unread = 0
 		}
 	}
 }
@@ -317,13 +336,9 @@ func (s *Store) OpenTopic(chat int64, topic model.Topic) model.Chat {
 	out := c.topicChat(chat, topic)
 	// Opened again, it opens at its end, not where a search went.
 	delete(c.views, out.ID)
-	if h := c.histories[out.ID]; h != nil && h.Err == nil {
+	if !c.startThread(out.ID) {
 		return out
 	}
-	if c.closing {
-		return out
-	}
-	c.histories[out.ID] = &model.History{LoadingOlder: true, HasOlder: true}
 	c.wg.Go(func() {
 		defer crash.Recover("topic", func(p *crash.Panic) { s.threadFailed(out.ID, p) })
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
@@ -420,7 +435,8 @@ func (s *Store) preloadForums() {
 // Telegram Desktop shows it (History::chatListUnreadState): Telegram's count
 // of the forum's dialog is of its messages, which the reads of its topics
 // (messages.readDiscussion) leave as they were. Until its topics are known
-// it counts none.
+// it counts none. The mentions and the reactions of the topics are the
+// forum's too.
 func (s *Store) withForumUnread(chats []model.Chat) []model.Chat {
 	c := s.history
 	c.mu.Lock()
@@ -430,21 +446,24 @@ func (s *Store) withForumUnread(chats []model.Chat) []model.Chat {
 		if !ch.Forum {
 			continue
 		}
-		n := 0
+		n, mentions, reactions := 0, ch.UnreadMentions, ch.UnreadReactions
 		if f := c.forums[ch.ID]; f != nil && !f.loaded.IsZero() {
+			mentions, reactions = 0, 0
 			for _, t := range f.topics {
 				if t.Unread > 0 {
 					n++
 				}
+				mentions += t.Mentions
+				reactions += t.Reactions
 			}
 		}
-		if n == ch.Unread {
+		if n == ch.Unread && mentions == ch.UnreadMentions && reactions == ch.UnreadReactions {
 			continue
 		}
 		if out == nil {
 			out = slices.Clone(chats)
 		}
-		out[i].Unread = n
+		out[i].Unread, out[i].UnreadMentions, out[i].UnreadReactions = n, mentions, reactions
 	}
 	if out == nil {
 		return chats

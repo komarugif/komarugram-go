@@ -40,9 +40,41 @@ type render struct {
 	env        []string
 }
 
+// phoneRenders are the runs, by their names, drawn once more at a phone's
+// width (RENDER_PHONE), into the directory phone: the screens a phone shows,
+// one state of each. What draws whole windows of a phone's size already, as
+// one-column, miniapp and viewer-phone, is not among them.
+var phoneRenders = regexp.MustCompile(`^(composer-(` +
+	`text|lines-two|lines-many|lines-many-classic|lines-limit|lines-limit-classic|lines-reply|lines-picker|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-many|files-convert|tasks|voice|round-menu|toast|` +
+	`forward|forward-confirm|folder-invite|channel-readonly|channel-news-add|channel-news-remove|restricted-text|bot-keyboard)` +
+	`|settings-(` +
+	`main|data|data-auto|storage|network|network-reset|appearance|chats|wallpapers|menus|shortcuts|shortcut-record|` +
+	`folders|folder-edit|folder-peers|folder-icons|folder-links|folder-link-edit|folder-link-card|folder-save|folder-tag-colors|` +
+	`visibility|notify|power|premium|privacy|graphics|integrations)` +
+	`|wallet(-(receive|send|collectibles|explorers|keys|phrase))?` +
+	`|phone|session-ended|sessions|downloads|sticker-set|message-menu|reaction-menu|reacted|player|polls|gifts|gift-send|` +
+	`snapshot|profiles|shared|own-gifts|notify-permission|toasts)$`)
+
+// renders are all the runs: every screen, then those of phoneRenders at a
+// phone's width.
 func renders() []render {
+	all := screens()
+	for _, r := range all {
+		if !phoneRenders.MatchString(r.name) {
+			continue
+		}
+		env := []string{"RENDER_PHONE=1"}
+		for _, v := range r.env {
+			env = append(env, strings.ReplaceAll(v, "{out}", "{out}/phone"))
+		}
+		all = append(all, render{"phone-" + r.name, r.test, env})
+	}
+	return all
+}
+
+func screens() []render {
 	var all []render
-	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
+	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"composer-motion", "TestRenderComposerMotion", []string{"COMPOSER_MOTION_PNG={out}/composer-motion"}})
@@ -51,7 +83,7 @@ func renders() []render {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"outgoing-delivery", "TestRenderOutgoingDelivery", []string{"OUTBOX_PNG={out}/outgoing-delivery.png"}})
-	for _, section := range []string{"main", "data", "data-auto", "data-auto-dark", "data-auto-hover", "storage", "storage-tab-hover", "network", "network-tab-hover", "network-narrow", "network-dark", "network-reset", "network-empty", "network-hover", "appearance", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power", "graphics", "graphics-discrete", "graphics-auto"} {
+	for _, section := range []string{"main", "data", "data-auto", "data-auto-dark", "data-auto-hover", "storage", "storage-tab-hover", "network", "network-tab-hover", "network-narrow", "network-dark", "network-reset", "network-empty", "network-hover", "appearance", "app-icon-hover", "menus", "shortcuts", "shortcut-record", "folders", "folders-hover", "folders-empty", "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-links", "folder-link-card", "folder-link-edit", "folder-link-revoke", "folder-peers", "folder-save", "chats", "chats-ghost", "wallpapers", "notify", "privacy", "visibility", "premium", "integrations", "power", "graphics", "graphics-discrete", "graphics-auto"} {
 		all = append(all, render{"settings-" + section, "TestRenderSettingsAccounts", []string{"SETTINGS_SECTION=" + section, "SETTINGS_PNG={out}/settings-" + section + ".png"}})
 	}
 	return append(all,
@@ -60,6 +92,7 @@ func renders() []render {
 		render{"article", "TestRenderArticle", []string{"ARTICLE_PNG_DIR={out}"}},
 		render{"window-surfaces", "TestWindowSurfacePixels", []string{"WINDOW_SURFACES_PNG_DIR={out}"}},
 		render{"accounts", "TestRenderAccountScreens", []string{"ACCOUNTS_PNG_DIR={out}"}},
+		render{"login-leave", "TestRenderLoginLeave", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
@@ -102,6 +135,13 @@ func renders() []render {
 		render{"viewer-gifs", "TestRenderMediaViewer", []string{"VIEWER_GIFS=1", "VIEWER_PNG={out}/viewer-gifs.png"}},
 		render{"viewer-hover", "TestRenderMediaViewer", []string{"VIEWER_GIFS=1", "VIEWER_HOVER=1", "VIEWER_PNG={out}/viewer-hover.png"}},
 		render{"viewer-speed", "TestRenderMediaViewer", []string{"VIEWER_SPEED=1", "VIEWER_PNG={out}/viewer-speed.png"}},
+		render{"viewer-swipe", "TestRenderMediaViewer", []string{"VIEWER_SWIPE=1", "VIEWER_PNG={out}/viewer-swipe.png"}},
+		render{"viewer-phone", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_PNG={out}/viewer-phone.png"}},
+		render{"viewer-phone-more", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_MORE=1", "VIEWER_PNG={out}/viewer-phone-more.png"}},
+		render{"viewer-phone-more-dark", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_MORE=1", "VIEWER_DARK=1", "VIEWER_PNG={out}/viewer-phone-more-dark.png"}},
+		render{"viewer-phone-swipe", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_SWIPE=1", "VIEWER_PNG={out}/viewer-phone-swipe.png"}},
+		render{"viewer-phone-gifs", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_GIFS=1", "VIEWER_PNG={out}/viewer-phone-gifs.png"}},
+		render{"viewer-phone-speed", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_SPEED=1", "VIEWER_PNG={out}/viewer-phone-speed.png"}},
 		render{"viewer-blur", "TestRenderMediaViewer", []string{"VIEWER_BLUR=1", "VIEWER_PNG={out}/viewer-blur.png"}},
 		render{"viewer-stories", "TestRenderMediaViewer", []string{"VIEWER_STORIES=1", "VIEWER_PNG={out}/viewer-stories.png"}},
 		render{"viewer-save-gif", "TestRenderMediaViewer", []string{"VIEWER_SAVE_GIF=1", "VIEWER_PNG={out}/viewer-save-gif.png"}},
@@ -119,10 +159,17 @@ func renders() []render {
 		render{"viewer-edit-work", "TestRenderMediaViewer", []string{"VIEWER_EDIT=work", "VIEWER_PNG={out}/viewer-edit-work.png"}},
 		render{"viewer-edit-failed", "TestRenderMediaViewer", []string{"VIEWER_EDIT=failed", "VIEWER_PNG={out}/viewer-edit-failed.png"}},
 		render{"viewer-edit-discard", "TestRenderMediaViewer", []string{"VIEWER_EDIT=discard", "VIEWER_PNG={out}/viewer-edit-discard.png"}},
+		render{"viewer-phone-edit-paint", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=paint", "VIEWER_HOVER=1", "VIEWER_PNG={out}/viewer-phone-edit-paint.png"}},
+		render{"viewer-phone-edit-crop", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=crop", "VIEWER_PNG={out}/viewer-phone-edit-crop.png"}},
+		render{"viewer-phone-edit-text", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=text", "VIEWER_PNG={out}/viewer-phone-edit-text.png"}},
+		render{"viewer-phone-edit-shapes", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=shapes", "VIEWER_PNG={out}/viewer-phone-edit-shapes.png"}},
+		render{"viewer-phone-edit-trim", "TestRenderMediaViewer", []string{"VIEWER_PHONE=1", "VIEWER_EDIT=trim", "VIEWER_PNG={out}/viewer-phone-edit-trim.png"}},
 		render{"player", "TestRenderPlayerChoice", []string{"PLAYER_PNG={out}/player.png"}},
 		render{"comments", "TestRenderCommentsHead", []string{"COMMENTS_PNG={out}/comments.png"}},
 		render{"channel-header", "TestRenderChannelHeader", []string{"CHANNEL_HEADER_PNG={out}/channel-header.png"}},
 		render{"loading", "TestRenderLoadingIndicator", []string{"LOADING_PNG={out}/loading.png"}},
+		render{"miniapp", "TestRenderMiniApp", []string{"MINIAPP_PNG_DIR={out}"}},
+		render{"one-column", "TestRenderOneColumn", []string{"ONE_COLUMN_PNG_DIR={out}/one-column"}},
 		render{"forum", "TestRenderForum", []string{"FORUM_PNG={out}/forum.png"}},
 		render{"community", "TestRenderCommunity", []string{"COMMUNITY_PNG={out}/community.png"}},
 		render{"chat-previews", "TestRenderChatPreviews", []string{"CHAT_PREVIEW_PNG={out}/chat-previews.png"}},
@@ -131,6 +178,7 @@ func renders() []render {
 		render{"inline", "TestRenderInline", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"inline-share", "TestInlineSwitchAndShare", []string{"INLINE_PNG_DIR={out}/inline"}},
 		render{"gifts", "TestRenderGiftsAndPlaces", []string{"GIFT_PNG_DIR={out}/gifts"}},
+		render{"gift-send", "TestRenderGiftSending", []string{"GIFT_SEND_PNG_DIR={out}/gift-send"}},
 		render{"polls", "TestRenderPolls", []string{"POLL_PNG={out}/polls.png"}},
 		render{"jump-buttons", "TestRenderJumpButtons", []string{"JUMP_PNG_DIR={out}"}},
 		render{"skeletons", "TestRenderSkeletonBars", []string{"SKELETON_PNG_DIR={out}"}},
@@ -139,7 +187,17 @@ func renders() []render {
 		render{"folder-tags", "TestFolderTags", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"folder-menu", "TestFolderContextMenu", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-row-folders", "TestChatRowFolderActions", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-folder-submenu", "TestChatFolderSubmenu", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-folder-submenu-last", "TestChatFolderSubmenuLast", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-folder-dialog", "TestChatFolderDialogWithoutRoom", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"chat-archive", "TestChatArchive", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"chat-removal", "TestChatRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"ghost-switch", "TestGhostSwitch", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"ghost-icon", "TestRenderGhostIcon", []string{"GHOST_ICON_PNG={out}/ghost-icon.png"}},
+		render{"block-info", "TestBlockFromInfo", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"read-marks", "TestReadMarksFromList", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"unread-marks", "TestUnreadMarks", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"forward-picker", "TestForwardFolderFilter", []string{"FORWARD_PICKER_PNG_DIR={out}"}},
 		render{"album-selection", "TestRenderAlbumSelection", []string{"ALBUM_SELECTION_PNG_DIR={out}"}},
 		render{"profiler", "TestRenderProfiler", []string{"PROFILER_PNG_DIR={out}"}},
@@ -156,6 +214,7 @@ func renders() []render {
 		render{"saved-empty", "TestRenderEmptySavedMessages", []string{"SAVED_EMPTY_PNG={out}/saved-empty.png"}},
 		render{"shared", "TestRenderSharedMediaAndThemes", []string{"SHARED_PNG={out}/shared"}},
 		render{"own-gifts", "TestRenderOwnGifts", []string{"SHARED_PNG={out}/shared"}},
+		render{"notify-permission", "TestRenderNotifyPermission", []string{"NOTIFY_PNG_DIR={out}"}},
 		render{"registration-offer", "TestRenderRegistrationOffer", []string{"REGISTRATION_OFFER_PNG={out}/registration-offer"}},
 		render{"storage-usage", "TestRenderStorageUsage", []string{"USAGE_PNG_DIR={out}"}},
 		render{"storage-offer", "TestRenderStorageOffer", []string{"STORAGE_PNG_DIR={out}"}},
@@ -208,7 +267,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 			return err
 		}
 	}
-	if err := os.MkdirAll(out, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(out, "phone"), 0o755); err != nil {
 		return err
 	}
 	old, _ := listPNGs(out)
@@ -240,7 +299,7 @@ func run(only, compare string, timeout time.Duration, out string) error {
 		if !match.MatchString(r.name) {
 			continue
 		}
-		fmt.Printf("%-28s", r.name)
+		fmt.Printf("%-40s", r.name)
 		// From the package's directory, as go test runs it.
 		// A test that hangs fails with the stacks of its goroutines.
 		cmd := exec.Command(bin, "-test.run", "^"+r.test+"$", "-test.count=1", "-test.v", "-test.timeout="+timeout.String())

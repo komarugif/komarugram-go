@@ -116,6 +116,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 		if e != nil {
 			return out, e
 		}
+		s.rememberGiftTaker(chat, &full.FullUser)
 		users, chats = full.Users, full.Chats
 		for _, raw := range full.Users {
 			if u, ok := raw.(*tg.User); ok && u.ID == peer.ID {
@@ -172,6 +173,7 @@ func (s *Store) fetchProfile(ctx context.Context, chat int64) (model.PeerProfile
 	}
 	l := s.peerList(users, chats)
 	if channelFull != nil {
+		s.rememberGiftChannel(chat, channelFull)
 		s.rememberProfileCount(chat, channelFull)
 	}
 	out.Usernames = profileUsernames(username, usernames)
@@ -367,5 +369,5 @@ func (s *Store) rememberProfileCount(id int64, full *tg.ChannelFull) {
 	defer s.history.mu.Unlock()
 	p := s.history.peers[id]
 	p.Metadata.rememberCount(full.GetParticipantsCount())
-	s.history.peers[id] = p
+	s.history.setPeer(id, p)
 }

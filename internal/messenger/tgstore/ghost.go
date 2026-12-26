@@ -41,8 +41,10 @@ type actionKey struct {
 
 // ghostState is what the account may tell, and what it told last.
 type ghostState struct {
-	mu    sync.Mutex
-	ghost model.Ghost
+	mu sync.Mutex
+	// silent is what SetReadOnly asked for.
+	silent bool
+	ghost  model.Ghost
 	// read is what each chat was told, or is being told, it is read up
 	// to; retry, until when a read that failed waits; again, until when
 	// a read told already is not told again (see MarkRead).
@@ -55,6 +57,24 @@ type ghostState struct {
 	// told is when the status was sent last; toldOnline, which one.
 	told       time.Time
 	toldOnline bool
+	// offlineOwed is until when Telegram may show the account online by
+	// what it did, zero for not; offlineTimer goes off when it is to be
+	// told offline (ghost_offline.go).
+	offlineOwed  time.Time
+	offlineTimer patienceTimer
+	offlineTurn  uint64
+	// after starts offlineTimer, time.AfterFunc when nil; a test sets its
+	// own, to go off when it says.
+	after func(time.Duration, func()) patienceTimer
+}
+
+// SetReadOnly has the store tell Telegram nothing of what the account does,
+// whatever the settings say: with a client that only reads the telling would
+// fail, and be tried again and again. It is called before the account runs.
+func (s *Store) SetReadOnly() {
+	s.ghost.mu.Lock()
+	defer s.ghost.mu.Unlock()
+	s.ghost.silent, s.ghost.ghost = true, model.Ghost{}
 }
 
 // SetGhost implements model.GhostStore. Turning online off while online
@@ -62,6 +82,9 @@ type ghostState struct {
 func (s *Store) SetGhost(g model.Ghost) {
 	gs := &s.ghost
 	gs.mu.Lock()
+	if gs.silent {
+		g = model.Ghost{}
+	}
 	was := gs.ghost
 	gs.ghost = g
 	offline := was.SendOnline && !g.SendOnline && gs.toldOnline
@@ -229,7 +252,8 @@ func (s *Store) tellRead(chat int64, id model.MessageID, send func(context.Conte
 }
 
 // readOnInteract marks chat read up to its last message after the account
-// sent to it or reacted in it, when Ghost.ReadOnInteract asks for that.
+// sent to it or reacted in it, when Ghost.ReadOnInteract asks for that. A
+// message sent later reads nothing: a read would show the account online.
 func (s *Store) readOnInteract(chat int64) {
 	g := s.ghostSettings()
 	if g.SendRead || !g.ReadOnInteract {
@@ -263,14 +287,16 @@ func (s *Store) SetOnline(online bool) {
 	}
 }
 
-// TellOffline tells Telegram the account went offline, if it was told otherwise,
-// and waits for it, for a little: no window is left to tell it, and the connection
-// may stop right after. Telegram would show the account online for minutes.
+// TellOffline tells Telegram the account went offline, if it was told otherwise
+// or shows it online by what the account did, and waits for it, for a little: no
+// window is left to tell it, and the connection may stop right after. Telegram
+// would show the account online for minutes.
 func (s *Store) TellOffline() {
 	gs := &s.ghost
 	gs.mu.Lock()
 	gs.online = false
-	send := gs.toldOnline
+	send := gs.toldOnline || !gs.ghost.SendOnline && time.Now().Before(gs.offlineOwed)
+	gs.offlineOwed = time.Time{}
 	if send {
 		gs.toldOnline, gs.told = false, time.Now()
 	}

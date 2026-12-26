@@ -404,15 +404,14 @@ func (p *chatInfo) giftMenuUpdate(gtx layout.Context) {
 	}
 }
 
-// giftCardInput opens the menu of g at a right click on its card, of
+// giftCardInput opens the menu of g at a right click or a held finger on its card, of
 // size, where the account manages it; call it after drawing the card.
 func (p *chatInfo) giftCardInput(gtx layout.Context, r *giftRow, g *model.Gift, size image.Point) {
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &r.menu, Kinds: pointer.Press})
-		if !ok {
+		if _, ok := r.hold.Update(gtx, &r.menu); !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary && p.gift == nil {
+		if p.gift == nil {
 			p.openGiftMenu(gtx, g, false)
 		}
 	}

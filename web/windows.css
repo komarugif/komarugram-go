@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: Unlicense OR MIT */
+#giowindow { isolation: isolate; }
+.gio-main, .gio-view { position: absolute; inset: 0; }
+.gio-view canvas { inset: 0; touch-action: none; }
+.gio-view textarea { pointer-events: none; }
+.gio-frame {
+	--surface: #f1f5f9;
+	--ink: #263648;
+	--accent: #2585c2;
+	position: absolute;
+	background: var(--surface);
+	color: var(--ink);
+	border-radius: 10px;
+	box-shadow: 0 0 0 1px #0002, 0 6px 24px #0002;
+}
+.gio-frame.active { box-shadow: 0 0 0 1px #0002, 0 12px 48px #0e22364a; }
+.gio-frame.expanded { border-radius: 0; box-shadow: none; }
+.gio-frame .gio-view { top: 36px; overflow: hidden; border-radius: 0 0 10px 10px; }
+.gio-frame.expanded .gio-view { border-radius: 0; }
+/* A window that lets show what is behind it keeps its title bar opaque. */
+.gio-frame.clear { background: none; }
+.gio-frame.clear .gio-bar { background: var(--surface); border-radius: 10px 10px 0 0; }
+.gio-frame.clear.folded .gio-bar { border-radius: 10px; }
+.gio-frame.clear.expanded .gio-bar { border-radius: 0; }
+.gio-frame.blurred { -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); }
+.gio-bar {
+	display: flex;
+	align-items: center;
+	height: 36px;
+	padding-left: 14px;
+	overflow: hidden;
+	border-radius: inherit;
+	cursor: grab;
+	user-select: none;
+	touch-action: none;
+}
+.gio-bar:active { cursor: grabbing; }
+.expanded .gio-bar { cursor: default; }
+.gio-caption {
+	flex: 1;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+	font: 600 13px system-ui, sans-serif;
+	opacity: .68;
+}
+.active .gio-caption { opacity: 1; }
+.gio-bar button {
+	display: grid;
+	place-items: center;
+	position: relative;
+	width: 42px;
+	height: 100%;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+.gio-bar button[hidden] { display: none; }
+.gio-bar .gio-back { margin-left: -14px; }
+.gio-bar .gio-back::before { width: 8px; height: 8px; background: none; border: solid; border-width: 0 0 2px 2px; transform: translateX(2px) rotate(45deg); }
+.gio-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.gio-bar button:hover { background: #8297aa33; }
+.gio-bar .gio-close:hover { background: #c93743; color: white; }
+.gio-bar button::before, .gio-close::after {
+	content: "";
+	position: absolute;
+	width: 12px;
+	height: 1.5px;
+	background: currentColor;
+}
+.gio-close::before { transform: rotate(45deg); }
+.gio-close::after { transform: rotate(-45deg); }
+.gio-bar .gio-zoom::before { width: 10px; height: 9px; background: none; border: 2px solid; }
+.expanded .gio-zoom::before { transform: translate(-2px,2px); box-shadow: 2px -2px var(--surface), 3px -3px currentColor; }
+.folded .gio-fold::after { content: ""; height: 12px; width: 1.5px; background: currentColor; }
+.gio-edge { position: absolute; z-index: 1; touch-action: none; }
+.gio-edge.n, .gio-edge.s { left: 7px; right: 7px; height: 8px; cursor: ns-resize; }
+.gio-edge.w, .gio-edge.e { top: 7px; bottom: 7px; width: 8px; cursor: ew-resize; }
+.gio-edge.n { top: -4px; }
+.gio-edge.s { bottom: -4px; }
+.gio-edge.w { left: -4px; }
+.gio-edge.e { right: -4px; }
+.gio-edge:is(.nw,.sw,.ne,.se) { width: 14px; height: 14px; }
+.gio-edge.nw { top: -6px; left: -6px; cursor: nwse-resize; }
+.gio-edge.sw { bottom: -6px; left: -6px; cursor: nesw-resize; }
+.gio-edge.ne { top: -6px; right: -6px; cursor: nesw-resize; }
+.gio-edge.se { bottom: -6px; right: -6px; cursor: nwse-resize; }
+/* A finger takes hold of more, outside the window. */
+@media (any-pointer: coarse) {
+	.gio-edge.n, .gio-edge.s { height: 20px; }
+	.gio-edge.w, .gio-edge.e { width: 20px; }
+	.gio-edge:is(.nw,.sw,.ne,.se) { width: 28px; height: 28px; }
+	.gio-edge:is(.n,.nw,.ne) { top: -16px; }
+	.gio-edge:is(.s,.sw,.se) { bottom: -16px; }
+	.gio-edge:is(.w,.nw,.sw) { left: -16px; }
+	.gio-edge:is(.e,.ne,.se) { right: -16px; }
+}
+.expanded .gio-edge, .folded .gio-edge, .folded .gio-view { display: none; }
+#giowindow[data-theme="dark"] .gio-frame { --surface: #253445; --ink: #edf4fa; }
+.gio-leaving { pointer-events: none; }
+.gio-leaving canvas { width: 100%; height: 100%; display: block; }
+/* What plays under a window's canvas, which is clear over it. */
+.gio-under { position: absolute; inset: 0; overflow: hidden; isolation: isolate; }
+.gio-under > * { position: absolute; }
+.gio-under > video { object-fit: fill; }
+/* A Mini App and what is around it (miniapp.js). A page of another site takes
+   the pointer to itself, so none has it while a window is moved or resized. */
+.gio-gesture iframe { pointer-events: none; }
+.mini-app { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+.mini-app iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+.mini-app [hidden] { display: none; }
+.mini-wait { position: absolute; top: calc(50% - 16px); left: calc(50% - 16px); width: 32px; height: 32px; box-sizing: border-box; border: 3px solid; border-color: var(--accent) transparent; border-radius: 50%; animation: mini-wait 1.2s linear infinite; pointer-events: none; }
+@keyframes mini-wait { to { transform: rotate(1turn); } }
+.mini-silent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; border-top: 1px solid #8297aa55; }
+.mini-silent span { flex: 1 1 260px; }
+.mini-app button { border: 0; border-radius: 10px; padding: 0 16px; min-height: 40px; font: 600 14px system-ui, sans-serif; background: var(--accent); color: white; cursor: pointer; }
+.mini-app button:focus-visible { outline: 2px solid; outline-offset: -4px; }
+.mini-shade { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 16px; background: #0008; }
+.mini-popup { box-sizing: border-box; width: min(340px, 100%); max-height: 100%; overflow: auto; border-radius: 16px; padding: 20px; background: var(--surface); color: var(--ink); font-size: 15px; box-shadow: 0 8px 32px #0006; }
+.mini-popup b { display: block; margin-bottom: 8px; font-size: 17px; }
+.mini-popup p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mini-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 16px -8px -8px; }
+.mini-app .mini-actions button { background: none; color: var(--accent); }
+.mini-app .mini-actions button.destructive { color: #e53935; }
+.mini-buttons { display: flex; gap: 8px; padding: 8px; }
+.mini-buttons.column { flex-direction: column; }
+.mini-buttons button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mini-buttons button:disabled { opacity: .5; cursor: default; }
+/* What a screen reader finds over a canvas (semantics.js). */
+.gio-semantics { position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; color: transparent; font: 12px/1 system-ui, sans-serif; }
+.gio-semantics [data-key] { position: absolute; overflow: hidden; pointer-events: auto; }
+.gio-pointed .gio-semantics [data-key] { pointer-events: none; }
+.gio-semantics [data-key]:focus { outline: none; }
+.gio-semantics [data-key]:focus-visible { outline: 2px solid #2585c2; outline-offset: -2px; }
+.gio-semantics [role="dialog"] { outline: none; }
+.gio-unseen:not(:focus) { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.gio-reader:focus { position: fixed; z-index: 1; top: 12px; left: 12px; padding: 10px 18px; border: 0; border-radius: 8px; background: #126da5; color: white; font: 600 15px system-ui, sans-serif; }

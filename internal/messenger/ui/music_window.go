@@ -148,6 +148,9 @@ type musicWindow struct {
 func (p *musicWindow) SetNativeView(_ uintptr, caption int) { p.caption = caption }
 
 func (p *musicWindow) canCompact(gtx layout.Context) bool {
+	if p.w != nil && !p.w.Resizable() {
+		return false
+	}
 	size := gtx.Constraints.Max
 	return size.X > gtx.Dp(musicInitialWidth) || size.Y+p.caption > gtx.Dp(musicInitialHeight)
 }

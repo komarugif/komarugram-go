@@ -325,7 +325,7 @@ func (s *Store) restoreOutgoingEmoji(ctx context.Context, e *outgoingEntry) erro
 		return nil
 	}
 	for i, m := range e.Messages {
-		if id := e.Done[outgoingRandomID(e.Request.RandomID, i)]; id > 0 {
+		if id, _ := s.part(e, outgoingRandomID(e.Request.RandomID, i)); id > 0 {
 			if err := s.keepLocalEmoji(ctx, e.Peer.key(), id, m.Text, e.localEmojiEntities(m.Entities)); err != nil {
 				return err
 			}

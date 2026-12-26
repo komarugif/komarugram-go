@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,12 +17,14 @@ import (
 
 	"gio-mw/token"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 )
 
 // The message field edits a message of the account's own as Telegram
@@ -67,7 +70,7 @@ func (c *messageComposer) startEdit(gtx layout.Context, chat int64, m model.Mess
 	d.pending, d.err = nil, nil
 	c.fieldMenu.open = false
 	if c.source != nil {
-		gtx.Execute(key.FocusCmd{Tag: &d.editor})
+		d.write(gtx)
 	}
 	gtx.Execute(op.InvalidateCmd{})
 }
@@ -300,25 +303,77 @@ func (c *messageComposer) applyFormat(gtx layout.Context, d *messageDraft, a for
 
 // fieldMenu is the menu a right click on the field opens over what is
 // selected in it, Telegram Desktop's Formatting submenu: its items format
-// it, with their shortcuts beside them.
+// it, with their shortcuts beside them. Opened by a finger, which has no
+// keys to do it with, it also cuts, copies, pastes and selects all.
 type fieldMenu struct {
 	menu    contextMenu
 	open    bool
+	touch   bool
 	at      image.Point
 	items   [len(formatActions)]surface
+	edits   [fieldEdits]surface
 	dismiss byte
+}
+
+// fieldEdit is an item of the menu opened by a finger, over the formatting.
+type fieldEdit int
+
+const (
+	fieldCut fieldEdit = iota
+	fieldCopy
+	fieldPaste
+	fieldSelectAll
+	fieldEdits
+)
+
+var fieldEditLabels = [fieldEdits]string{"field.cut", "field.copy", "field.paste", "field.select_all"}
+
+// shown are the edits the menu offers of d, and formats whether it
+// formats what is selected.
+func (m *fieldMenu) shown(d *messageDraft) (edits []fieldEdit, formats bool) {
+	if d == nil || !m.touch {
+		return nil, true
+	}
+	s, e := d.editor.Selection()
+	if s != e {
+		edits = append(edits, fieldCut, fieldCopy)
+	}
+	edits = append(edits, fieldPaste)
+	if n := d.editor.Len(); n > 0 && max(s, e)-min(s, e) < n {
+		edits = append(edits, fieldSelectAll)
+	}
+	return edits, s != e
+}
+
+// applyEdit does a in the field of d.
+func (c *messageComposer) applyEdit(gtx layout.Context, d *messageDraft, a fieldEdit) {
+	switch a {
+	case fieldCut, fieldCopy:
+		gtx.Execute(clipboard.WriteCmd{Type: clipboard.TypeText, Data: io.NopCloser(strings.NewReader(d.editor.SelectedText()))})
+		if a == fieldCut && d.editor.Delete(1) != 0 {
+			c.textChanged(d)
+		}
+	case fieldPaste:
+		if handled, err := c.readClipboard(gtx, &c.paste); handled {
+			d.err = err
+		}
+	case fieldSelectAll:
+		d.editor.SetCaret(d.editor.Len(), 0)
+	}
+	gtx.Execute(op.InvalidateCmd{})
 }
 
 // fieldMenuWidth is the width of the field's menu, which has the
 // shortcuts beside the texts.
 const fieldMenuWidth = 320
 
-// openFieldMenu opens the menu at pos in the field, when text is selected.
-func (c *messageComposer) openFieldMenu(gtx layout.Context, d *messageDraft, pos image.Point) {
-	if s, e := d.editor.Selection(); s == e {
+// openFieldMenu opens the menu at pos in the field, when text is selected or
+// for a finger.
+func (c *messageComposer) openFieldMenu(gtx layout.Context, d *messageDraft, pos image.Point, touch bool) {
+	if s, e := d.editor.Selection(); s == e && !touch {
 		return
 	}
-	c.fieldMenu = fieldMenu{open: true, at: c.fieldOrigin.Add(pos)}
+	c.fieldMenu = fieldMenu{open: true, touch: touch, at: c.fieldOrigin.Add(pos)}
 	gtx.Execute(op.InvalidateCmd{})
 }
 
@@ -338,6 +393,17 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 			}
 			m.open = false
 		}
+		for i := range m.edits {
+			if m.edits[i].Clicked(gtx) && m.open {
+				m.open = false
+				c.applyEdit(gtx, d, fieldEdit(i))
+				if fieldEdit(i) == fieldSelectAll {
+					// What is selected is for the rest of the menu.
+					m.open = true
+				}
+				gtx.Execute(key.FocusCmd{Tag: &d.editor})
+			}
+		}
 		for i := range m.items {
 			if m.items[i].Clicked(gtx) && m.open {
 				m.open = false
@@ -351,8 +417,17 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 		event.Op(gtx.Ops, &m.dismiss)
 		area.Pop()
 	}
-	w := min(gtx.Dp(fieldMenuWidth), max(0, size.X-2*gtx.Dp(8)))
-	h := 2*gtx.Dp(menuPadding) + len(formatActions)*gtx.Dp(menuItemHeight)
+	edits, formats := m.shown(d)
+	width := unit.Dp(fieldMenuWidth)
+	if !formats {
+		width = 200 // There are no shortcuts beside the texts.
+	}
+	w := min(gtx.Dp(width), max(0, size.X-2*gtx.Dp(8)))
+	rows := len(edits)
+	if formats {
+		rows += len(formatActions)
+	}
+	h := 2*gtx.Dp(menuPadding) + rows*gtx.Dp(menuItemHeight)
 	rect, corner := m.menu.Place(gtx, m.at, size, image.Pt(w, h))
 	radius := gtx.Dp(12)
 	m.menu.Layout(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
@@ -362,7 +437,25 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 		overlayFill(gtx, p.menuBackdrop(), menuSize, m.menu.bounds.Min, sc.SurfaceContainerHigh, radius)
 		event.Op(gtx.Ops, &m.menu)
 		y := gtx.Dp(menuPadding)
+		for _, a := range edits {
+			inRect(gtx, image.Rect(0, y, menuSize.X, y+gtx.Dp(menuItemHeight)), func(gtx layout.Context) layout.Dimensions {
+				text := l.T(fieldEditLabels[a])
+				style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: text}
+				return m.edits[a].Layout(gtx, gtx.Constraints.Max, style, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							gtx.Constraints.Min = image.Point{}
+							return label(gtx, text, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+						})
+					})
+				})
+			})
+			y += gtx.Dp(menuItemHeight)
+		}
 		for i, a := range formatActions {
+			if !formats {
+				break
+			}
 			text := l.T(a.label)
 			if a.kind == model.EntityURL && d != nil {
 				s, e := d.editor.Selection()
@@ -425,9 +518,9 @@ func (k *linkDialog) open(gtx layout.Context, d *messageDraft, text string, star
 		k.text, k.url = newTextField(0, ""), newTextField(0, "")
 	}
 	runes := []rune(text)
-	k.text.editor.SetText(string(runes[start:end]))
+	fillField(&k.text.editor, string(runes[start:end]))
 	link := linkAt(d.entities, runeToU16(text, start), runeToU16(text, end))
-	k.url.editor.SetText(link)
+	fillField(&k.url.editor, link)
 	k.edits = link != ""
 	k.draft, k.start, k.end = d, start, end
 	k.focus = true

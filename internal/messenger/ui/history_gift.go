@@ -4,12 +4,10 @@ package ui
 
 import (
 	"image"
-	"math"
 	"strconv"
 
 	"gio-mw/token"
 
-	"gioui.org/f32"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -130,7 +128,7 @@ func (p *chatPage) giftCard(gtx layout.Context, r *messageRow, m model.Message, 
 	}
 	card := r.gift
 	if card.view.Clicked(gtx) && p.gift == nil {
-		p.gift = newGiftDialog(giftShown(m))
+		p.openGift(m)
 	}
 	sc := scheme(gtx)
 	unique := g.Unique && g.HasBackdrop
@@ -291,14 +289,5 @@ func giftViewButton(gtx layout.Context, s *surface, text string, fg, bg token.Ma
 // giftBadge is the ribbon across the card's top right corner that tells a
 // limited gift, as Telegram Desktop's ValidateRotatedBadge.
 func giftBadge(gtx layout.Context, size image.Point, text string, fg token.MatColor) {
-	ribbon := image.Pt(gtx.Dp(96), gtx.Dp(18))
-	rgtx := gtx
-	rgtx.Constraints = layout.Exact(ribbon)
-	offset(rgtx, image.Pt(size.X-gtx.Dp(66), -gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
-		defer op.Affine(f32.Affine2D{}.Rotate(f32.Point{}, math.Pi/4)).Push(gtx.Ops).Pop()
-		fillRect(gtx, fg.SetOpacity(.18), ribbon)
-		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, text, token.TypestyleLabelSmall, fg, 1)
-		})
-	})
+	giftRibbon(gtx, size, text, fg.SetOpacity(.18), fg, 96, 66)
 }

@@ -13,6 +13,7 @@ import (
 
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
+	"gioui.org/io/input"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -38,6 +39,7 @@ type folderMenuFixture struct {
 	frame   func()
 	capture func(string)
 	click   func(string, pointer.Buttons)
+	router  *input.Router
 }
 
 func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folderMenuFixture {
@@ -49,12 +51,15 @@ func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folde
 	now := time.Unix(1000, 0)
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: w.router.Source(), Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	theme := testTheme(gtx, schemes.SchemeBaselineLight())
 	frame := func() {
 		settleBubble()
 		ops.Reset()
 		gtx.Now = gtx.Now.Add(time.Second / 60)
-		wdk.InitMaterialThemeInContext(gtx, theme)
+		scheme := schemes.SchemeBaselineLight()
+		if a.dark() {
+			scheme = schemes.SchemeBaselineDark()
+		}
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, scheme))
 		wdk.SetAnimationsEnabled(gtx, false)
 		a.Update(gtx)
 		a.Layout(gtx)
@@ -101,7 +106,7 @@ func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folde
 		}
 	}
 
-	return &folderMenuFixture{app: a, gtx: &gtx, frame: frame, capture: capture, click: click}
+	return &folderMenuFixture{app: a, gtx: &gtx, frame: frame, capture: capture, click: click, router: &w.router}
 }
 
 // Drive both real navigation layouts. A secondary click must never select the

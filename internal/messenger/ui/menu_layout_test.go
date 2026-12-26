@@ -19,6 +19,7 @@ import (
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 )
@@ -54,7 +55,7 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	for range 20 {
 		frame()
 	}
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme", "ghost"}) {
 		t.Fatalf("drag: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
@@ -64,20 +65,20 @@ func TestMenuSettingsDragAndHidePersist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := saved.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme", "ghost"}) {
 		t.Fatalf("hidden: %v", got)
 	}
 	send(pointer.Press, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	send(pointer.Release, 476, c.reorder.top+2*menuSettingsRowHeight+24)
 	frame()
-	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Arrange(catalogIDs(catalog), false); !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme", "ghost"}) {
 		t.Fatalf("unhidden: %v", got)
 	}
 	// Cancel restores the previous order without saving a partial drag.
 	send(pointer.Press, 20, c.reorder.top+24)
 	send(pointer.Move, 20, c.reorder.top+120)
 	send(pointer.Cancel, 20, c.reorder.top+120)
-	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := prefs.Global().Menus[catalog.id].Order; !reflect.DeepEqual(got, []string{"search", "profile", "folders", "news", "saved", "wallet", "downloads", "settings", "theme", "ghost"}) {
 		t.Fatalf("cancel: %v", got)
 	}
 }
@@ -147,10 +148,10 @@ func TestNavigationFolderBlock(t *testing.T) {
 		menuSidebar: {Order: []string{"search", "folders", "settings"}},
 	}
 	catalog := menuCatalogs(l)[0]
-	if got := catalogIDs(catalog); catalog.id != menuSidebar || !slices.Equal(got, []string{"folders", "search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme"}) {
+	if got := catalogIDs(catalog); catalog.id != menuSidebar || !slices.Equal(got, []string{"folders", "search", "profile", "news", "saved", "wallet", "downloads", "settings", "theme", "ghost"}) {
 		t.Fatalf("navigation choices for %q: %v", catalog.id, got)
 	}
-	slots := arrangeMenu(func() preferences.Menus { return prefs }, menuSidebar, navigationSlots(false, l), navigationID)
+	slots := arrangeMenu(func() preferences.Menus { return prefs }, menuSidebar, navigationSlots(false, false, l), navigationID)
 	for _, folders := range [][]model.Folder{
 		{{ID: 4}, {}, {ID: 2}}, {{ID: 2}, {ID: 5}, {}, {ID: 4}}, {{}},
 	} {
@@ -164,5 +165,44 @@ func TestNavigationFolderBlock(t *testing.T) {
 				t.Fatalf("row %d opens %v, want %v", i+1, got, want)
 			}
 		}
+	}
+}
+
+// noNewsStore is the demo of an account Telegram gives no news feed, as one
+// without Premium.
+type noNewsStore struct{ *mockstore.Store }
+
+func (noNewsStore) NewsAvailable() bool { return false }
+
+// An account without the news feed used to have the sidebar in the default
+// order, with the entries hidden shown and deaf to clicks.
+func TestNavigationOrderWithoutNews(t *testing.T) {
+	f := newFolderMenuFixture(t, "no-news", image.Pt(1150, 850))
+	a := f.app
+	a.store = noNewsStore{a.store.(*mockstore.Store)}
+	if err := a.preferences.SetMenus(preferences.Menus{menuSidebar: {
+		Order:  []string{"ghost", "folders", "news", "settings"},
+		Hidden: []string{"search", "theme"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	f.frame()
+	ids := func(entries []drawerEntry) (out []string) {
+		for _, e := range entries {
+			if e.folder == nil {
+				out = append(out, navigationID(e))
+			}
+		}
+		return out
+	}
+	if navigationID(a.sidebar.shown[0]) != "ghost" {
+		t.Fatalf("the sidebar starts with %q", navigationID(a.sidebar.shown[0]))
+	}
+	if got, want := ids(append(slices.Clone(a.sidebar.shown), a.sidebar.overflow...)), []string{"ghost", "settings", "profile", "saved", "wallet", "downloads"}; !slices.Equal(got, want) {
+		t.Fatalf("the sidebar has %v, want %v", got, want)
+	}
+	f.click(a.catalog().T("nav.ghost"), pointer.ButtonPrimary)
+	if !a.visibility().Ghost.On {
+		t.Fatal("the entry moved up does not answer")
 	}
 }

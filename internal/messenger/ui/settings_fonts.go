@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"gio-mw/token"
 
@@ -31,12 +32,19 @@ var fontFilter = fileFilter{"Fonts", []string{".ttf", ".otf", ".ttc", ".otc"}}
 type fontSettings struct {
 	files    func() preferences.Fonts
 	setFiles func(preferences.Fonts)
+	// copies is where a chosen file is copied to, "" to use it in place: a
+	// temporary copy is gone by the next start (chosenCopies).
+	copies string
 
 	rows    [len(fonts.Roles)]fontRow
 	results chan fontAnswer
 	// invalidate redraws the window once a file is looked at.
 	invalidate func()
 }
+
+// inPage reports whether the client runs in a browser's page, which sees no
+// font of the system and keeps a copy of the one chosen.
+const inPage = runtime.GOOS == "js"
 
 // fontRow is one role's row: what is chosen, and the buttons.
 type fontRow struct {
@@ -118,10 +126,14 @@ func (s *fontSettings) Update(gtx layout.Context) {
 
 // look loads the file of a and answers what it is.
 func (s *fontSettings) look(a fontAnswer) {
+	s.results <- checkFont(a)
+	s.invalidate()
+}
+
+func checkFont(a fontAnswer) fontAnswer {
 	f, err := fonts.Check(a.role, a.path)
 	a.family, a.size, a.err = f.Family, f.Size, err
-	s.results <- a
-	s.invalidate()
+	return a
 }
 
 // pick lets the user choose a font file and looks at it.
@@ -139,7 +151,22 @@ func (s *fontSettings) pick(role fonts.Role) {
 		s.invalidate()
 		return
 	}
-	s.look(a)
+	if s.copies == "" {
+		s.look(a)
+		return
+	}
+	chosen := a.path
+	a.path, a.err = fonts.Keep(s.copies, chosen)
+	// The chooser's copy takes the page's memory.
+	os.Remove(chosen)
+	if a.err == nil {
+		a = checkFont(a)
+		if a.err != nil {
+			fonts.Forget(s.copies, a.path, s.files())
+		}
+	}
+	s.results <- a
+	s.invalidate()
 }
 
 // applyFonts makes the themes use the font files and the emoji pack of the
@@ -161,13 +188,17 @@ var fontRoleKeys = map[fonts.Role][2]string{
 
 func (s *fontSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
+	body := "fonts.body"
+	if inPage {
+		body = "fonts.body_page"
+	}
 	rows := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.T("fonts.title"), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
 		}),
 		vspace(4),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.T("fonts.body"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+			return label(gtx, l.T(body), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 		}),
 	}
 	files := s.files()
@@ -203,7 +234,11 @@ func (s *fontSettings) layoutRow(gtx layout.Context, role fonts.Role, path strin
 	case env:
 		children = append(children, line(l.T("fonts.from_env"), false))
 	case path == "":
-		children = append(children, line(l.T("fonts.system"), false))
+		none := "fonts.system"
+		if inPage {
+			none = "fonts.system_page"
+		}
+		children = append(children, line(l.T(none), false))
 	case !row.known || row.path != path:
 		children = append(children, line(filepath.Base(path), false))
 	case row.err != nil:

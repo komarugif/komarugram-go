@@ -15,6 +15,10 @@ func (a *App) RecoverFrame() bool {
 	if a.wallet != nil && a.wallet.dismissOverlays() {
 		return true
 	}
+	if a.gifts.recoverFrame() {
+		a.chats.toast.Show(a.catalog().T("window.recovered"))
+		return true
+	}
 	if a.viewer != nil && a.viewer.recoverFrame() {
 		a.chats.toast.Show(a.catalog().T("viewer.recovered"))
 		return true
@@ -80,6 +84,10 @@ func (a *App) recoverSettings() bool {
 func (a *App) leaveToChats() {
 	if a.info != nil {
 		a.info.Close()
+	}
+	a.removal.modal.Hide()
+	if a.blocking != nil {
+		a.blocking.modal.Hide()
 	}
 	a.closeComments()
 	for _, p := range []*chatPage{a.history, a.comments} {

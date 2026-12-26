@@ -447,3 +447,22 @@ func TestDropStateOf(t *testing.T) {
 		}
 	}
 }
+
+// A browser tells only the types of files dragged, or that there are some.
+func TestDropStateOfTypes(t *testing.T) {
+	for _, c := range []struct {
+		types []string
+		want  DropState
+	}{
+		{nil, DropNone},
+		{[]string{"image/png", "image/jpeg"}, DropPhotos},
+		{[]string{"image/png", "video/mp4"}, DropMedia},
+		{[]string{"image/gif"}, DropMedia},
+		{[]string{"", "image/png"}, DropMedia},
+		{[]string{"", "text/plain"}, DropFiles},
+	} {
+		if got := DropStateOfTypes(c.types); got != c.want {
+			t.Errorf("%q: %d, want %d", c.types, got, c.want)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func phoneStepRender(t *testing.T) {
 	// The fonts named by KOMARUGRAM_FONT_EMOJI and the like are the ones drawn with.
 	applyFonts(preferences.Fonts{}, nil)
 	t.Cleanup(func() { applyFonts(preferences.Fonts{}, nil) })
-	size := image.Pt(900, 620)
+	size := renderSize(image.Pt(900, 620), 1.25)
 	for _, lang := range []string{"ru", "en"} {
 		l := localization.For(lang)
 		for _, scene := range []struct {

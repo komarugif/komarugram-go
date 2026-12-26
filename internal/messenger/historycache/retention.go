@@ -138,8 +138,10 @@ func readChats(ctx context.Context, db *sql.DB) (knownChats, error) {
 		Name, Kind string
 		Rights     struct{ Broadcast bool }
 	}
-	if err := read("peers", &peers); err != nil {
-		return k, err
+	for _, key := range []string{PeersKey, NewPeersKey} {
+		if err := read(key, &peers); err != nil {
+			return k, err
+		}
 	}
 	for id, p := range peers {
 		k.titles[id] = p.Name

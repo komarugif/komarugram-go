@@ -1,0 +1,31 @@
+		<!-- Of internal/appicon; .github/android/gogio.patch puts it into the manifest.
+			One of the two is enabled at a time (LauncherIcon.java): the launcher shows it. -->
+		<activity-alias android:name="komarugram.appicon.DefaultIcon"
+			android:targetActivity="org.gioui.GioActivity"
+			android:icon="@mipmap/ic_launcher"
+			android:enabled="true"
+			android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity-alias>
+		<activity-alias android:name="komarugram.appicon.NewYearIcon"
+			android:targetActivity="org.gioui.GioActivity"
+			android:icon="@mipmap/ic_launcher_newyear"
+			android:enabled="false"
+			android:exported="true">
+			<intent-filter>
+				<action android:name="android.intent.action.MAIN" />
+				<category android:name="android.intent.category.LAUNCHER" />
+			</intent-filter>
+		</activity-alias>
+		<receiver android:name="komarugram.appicon.DayReceiver"
+			android:exported="false">
+			<intent-filter>
+				<action android:name="android.intent.action.BOOT_COMPLETED" />
+				<action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+				<action android:name="android.intent.action.TIME_SET" />
+				<action android:name="android.intent.action.TIMEZONE_CHANGED" />
+			</intent-filter>
+		</receiver>

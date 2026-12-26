@@ -29,6 +29,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/traffic"
+	"komarugram/internal/webrelay"
 )
 
 // Where the lists are. AyuGram's is asked first, and exteraGram's when it
@@ -38,6 +39,15 @@ const (
 	exteraURL  = "https://api.exteragram.app/api/v1/profiles/compact"
 	komaruBase = "https://gist.githubusercontent.com/svatoshgpt/300f51e5b67854aa23ab5b592bca0aa8/raw/"
 )
+
+// Sources lists the public files for the web server's relay.
+func Sources() []string {
+	urls := []string{ayuURL, exteraURL}
+	for _, name := range komaruNames {
+		urls = append(urls, komaruBase+name)
+	}
+	return urls
+}
 
 const (
 	refreshEvery = time.Hour
@@ -256,7 +266,7 @@ func (r *Registry) Refresh(ctx context.Context, arrows, faces bool) {
 }
 
 func (r *Registry) get(ctx context.Context, address string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, webrelay.Address(address), nil)
 	if err != nil {
 		return nil, err
 	}

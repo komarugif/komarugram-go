@@ -11,14 +11,10 @@ import (
 	"time"
 
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 // The encoder is libvpx's VP9 encoder compiled to WebAssembly
-// (build/vpxencshim.c), run by wazero in a sandbox as the decoder is. What
+// (build/vpxencshim.c), run in a sandbox as the decoder is. What
 // it encodes is the client's own pictures, as the frames of a Lottie
 // sticker drawn: the sandbox keeps libvpx's memory and time bounded all
 // the same.
@@ -34,7 +30,7 @@ var EncoderLimits = sandbox.Limits{Memory: 192 << 20, Slow: 5 * time.Second}
 // instance.
 type EncoderRuntime struct {
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
+	compiled sandbox.CompiledModule
 }
 
 // NewEncoderRuntime compiles the embedded encoder under limits.
@@ -43,7 +39,7 @@ func NewEncoderRuntime(ctx context.Context, limits sandbox.Limits) (*EncoderRunt
 	if err != nil {
 		return nil, err
 	}
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, rt.Wazero()); err != nil {
+	if err := rt.EnableWASI(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("wasi: %w", err)
 	}
@@ -75,10 +71,10 @@ type Packet struct {
 // Encoder is one VP9 stream in its own sandbox, of I420 pictures.
 type Encoder struct {
 	runtime   *EncoderRuntime
-	module    api.Module
+	module    sandbox.Module
 	handle    uint64
 	config    EncoderConfig
-	functions map[string]api.Function
+	functions map[string]sandbox.Function
 }
 
 // NewEncoder starts an encoder.
@@ -86,7 +82,7 @@ func (r *EncoderRuntime) NewEncoder(ctx context.Context, config EncoderConfig) (
 	if config.Width <= 0 || config.Height <= 0 || config.Width%2 != 0 || config.Height%2 != 0 {
 		return nil, fmt.Errorf("vp9: pictures of %dx%d", config.Width, config.Height)
 	}
-	module, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName(""))
+	module, err := r.sandbox.Open(ctx, r.compiled)
 	if err != nil {
 		return nil, fmt.Errorf("instantiate libvpx's encoder: %w", err)
 	}
@@ -115,7 +111,7 @@ func (e *Encoder) call(ctx context.Context, name string, args ...uint64) (uint64
 			return 0, fmt.Errorf("vp9: missing export %s", name)
 		}
 		if e.functions == nil {
-			e.functions = map[string]api.Function{}
+			e.functions = map[string]sandbox.Function{}
 		}
 		e.functions[name] = fn
 	}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-// Package roundvideo records square Telegram video messages. The display
-// mask belongs to the player. Only the latest preview leaves the encoder.
+//go:build !js && (!android || !cgo)
+
 package roundvideo
 
 import (
@@ -25,33 +25,7 @@ import (
 	"komarugram/pkg/video"
 )
 
-const (
-	Side    = 400
-	Limit   = time.Minute
-	minimum = 200 * time.Millisecond
-	preview = 240
-)
-
-type Command int
-
-const (
-	Finish Command = iota + 1
-	Switch
-)
-
-type Frame struct {
-	Image    *image.RGBA
-	Duration time.Duration
-	Level    float32
-	Multiple bool
-}
-
-type Result struct {
-	Path      string
-	Duration  time.Duration
-	Thumbnail []byte
-	Full      bool
-}
+const preview = 240
 
 // Record runs off the window thread. The caller owns the returned file.
 func Record(ctx context.Context, custom string, commands <-chan Command, update func(Frame)) (Result, error) {

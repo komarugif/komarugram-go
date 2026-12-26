@@ -68,9 +68,11 @@ type usageView struct {
 	// apps is the head of the Mini App profiles, open when appsOpen;
 	// decoders opens the integrations, where they are set.
 	apps, decoders surface
-	appsOpen       bool
-	appsTurn       wdk.FloatTween
-	appsUnfold     heightTransition
+	// plainDecoders is set where the integrations are not shown.
+	plainDecoders bool
+	appsOpen      bool
+	appsTurn      wdk.FloatTween
+	appsUnfold    heightTransition
 	// footprint is all the application keeps, at the last scan, which the
 	// row of the main settings shows; leaving the page keeps it.
 	footprint int64
@@ -92,7 +94,7 @@ func (u *usageView) leave() {
 	if u.cancel != nil {
 		u.cancel()
 	}
-	*u = usageView{service: u.service, invalidate: u.invalidate, hover: -1, footprint: u.footprint, avatar: u.avatar, left: u.left, rules: mediaRules{prefs: u.rules.prefs, chats: u.rules.chats}}
+	*u = usageView{service: u.service, invalidate: u.invalidate, plainDecoders: u.plainDecoders, hover: -1, footprint: u.footprint, avatar: u.avatar, left: u.left, rules: mediaRules{prefs: u.rules.prefs, chats: u.rules.chats}}
 	if u.left != nil {
 		u.left()
 	}
@@ -988,10 +990,10 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 		return
 	}
 	heading(l.T("usage.shared") + " · " + usageSize(l, total))
-	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
+	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareFonts, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
 	slices.SortStableFunc(order, func(a, b model.StorageShareKind) int { return cmp.Compare(kinds[b], kinds[a]) })
 	keys := map[model.StorageShareKind]string{
-		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji",
+		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji", model.ShareFonts: "usage.share_fonts",
 		model.ShareLanguages: "usage.share_languages", model.ShareWallpapers: "usage.share_wallpapers", model.ShareCrashes: "usage.share_crashes",
 		model.ShareSettings: "usage.share_settings", model.ShareOther: "usage.share_other",
 	}
@@ -1037,6 +1039,9 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 			add(func(gtx layout.Context) layout.Dimensions { return unfolding(gtx, &u.appsUnfold, u.appsOpen, rows) })
 		case model.ShareDecoders:
 			add(func(gtx layout.Context) layout.Dimensions {
+				if u.plainDecoders {
+					return u.legendRow(gtx, nil, surfaceStyle{}, nil, title, value, nil)
+				}
 				return u.legendRow(gtx, &u.decoders, surfaceStyle{button: title + ", " + value}, nil, title, value, func(gtx layout.Context) layout.Dimensions {
 					return iconChevron(gtx, scheme(gtx).SurfaceVariant.OnColor)
 				})

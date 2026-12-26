@@ -260,6 +260,7 @@ func (p *chatPage) keyboardEvents(gtx layout.Context, catalog ...localization.Ca
 		l = catalog[0]
 	}
 	p.selectionShortcutEvents(gtx, l)
+	p.escaped = false
 	for {
 		ev, ok := gtx.Event(
 			key.FocusFilter{Target: &p.keyboard},
@@ -285,6 +286,7 @@ func (p *chatPage) keyboardEvents(gtx layout.Context, catalog ...localization.Ca
 				p.closeMenu()
 				continue
 			}
+			p.escaped = p.selectionCount() == 0 && p.activeText == nil
 			p.clearSelection()
 			p.activeText = nil
 			// The message field takes the keyboard back in the next frame.

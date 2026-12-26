@@ -86,9 +86,15 @@ type messageComposer struct {
 	shortcuts       shortcutPreferences
 	menus           menuPreferences
 	join, addNews   surface
+	// unblock is the button in the place of the field of a user blocked.
+	unblock surface
+	// addNewsIcon is addNews where its text does not fit.
+	addNewsIcon revealButton
 	// The actions of a channel's bottom bar: icons whose text shows on
 	// hover.
 	mute, discussion, directMessages, gift revealButton
+	// giftClick is the button in the message field that sends a gift.
+	giftClick surface
 	// muted is what Mute set where the store cannot mute a chat.
 	muted map[int64]bool
 	// mutes tells what came of a mute or an unmute; muting, that one runs.
@@ -116,6 +122,9 @@ type messageComposer struct {
 	pickerPointer                                          struct{}
 	sendConfirm                                            sendConfirm
 	editorHit                                              struct{}
+	editorHold                                             menuPress
+	// touch tells whether the window is used with fingers.
+	touch *touchInput
 	// editorChat is the chat whose field was laid out last, editorLaid
 	// whether it was in this frame, with room to type, and editorWasLaid
 	// whether in the frame before.
@@ -127,6 +136,8 @@ type messageComposer struct {
 	farSend     bool
 	farChat     int64
 	farSwitched time.Time
+	// bar is how tall the bar is.
+	bar composerBar
 	// top is where the composer began on the last frame, its reply strip
 	// included: the history's toast shows above it.
 	top                    int
@@ -259,6 +270,7 @@ func newMessageComposer(source model.ConversationStore, invalidate func()) *mess
 	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, control: newRecordControl(), voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
 	c.source, _ = source.(model.ComposerStore)
 	c.muted = map[int64]bool{}
+	c.setTouch(new(touchInput))
 	c.discussions = make(chan discussionResult, 2)
 	c.edits = make(chan editResult, 2)
 	c.mutes = make(chan error, 1)
@@ -274,7 +286,7 @@ func newMessageComposer(source model.ConversationStore, invalidate func()) *mess
 func (c *messageComposer) draft(chat int64) *messageDraft {
 	d := c.drafts[chat]
 	if d == nil {
-		d = &messageDraft{editor: widget.Editor{Submit: true}}
+		d = &messageDraft{editor: widget.Editor{Submit: true, QuietFocus: quietFocus}}
 		c.drafts[chat] = d
 	}
 	return d
@@ -547,12 +559,12 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if c.pickerOpen {
 		// A picker the pointer opened leaves the keyboard where it is, to
 		// go on typing; a click on it gives it to the search.
-		if !c.pickerHovered && c.pickerDrawn && !gtx.Focused(&c.search) {
+		if !c.pickerHovered && c.pickerDrawn && !gtx.Focused(&c.search) && !c.touch.byFinger() {
 			gtx.Execute(key.FocusCmd{Tag: &c.search})
 		}
 		return
 	}
-	if !c.editorWasLaid || manualFocus {
+	if !c.editorWasLaid || manualFocus || c.fingerKeepsFocus() {
 		return
 	}
 	if d := c.drafts[chat]; d != nil && !gtx.Focused(&d.editor) {
@@ -672,6 +684,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		case f := <-c.fileResults:
 			c.choosing = false
 			if f.chat != c.chat {
+				removeCopies(f.paths)
 				continue
 			}
 			switch {
@@ -685,10 +698,11 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			case f.menu:
 				// Chosen from the attachment menu or the box itself.
 				if len(f.paths) > 0 {
+					c.ownCopies(f.paths)
 					c.files.addPaths(c, f.paths, f.form == 2)
 				}
 			case f.form == c.form && f.path != "":
-				c.path.SetText(f.path)
+				fillField(&c.path, f.path)
 			}
 		default:
 			goto drained
@@ -714,18 +728,25 @@ drained:
 			c.showInlineAudio(gtx, d, jump)
 		}
 	}
+	writes := !d.sending && c.source != nil && permissions.Allows(model.SendText)
 	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &c.editorHit, Kinds: pointer.Press})
+		e, ok := c.editorHold.next(gtx, &c.editorHit)
 		if !ok {
 			break
 		}
-		if !d.sending && c.source != nil && permissions.Allows(model.SendText) {
+		if e.Kind != pointer.Press {
+			continue
+		}
+		if writes {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
-			if e, ok := ev.(pointer.Event); ok && e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary {
-				c.openFieldMenu(gtx, d, e.Position.Round())
+			if secondaryPress(e) {
+				c.openFieldMenu(gtx, d, e.Position.Round(), false)
 			}
 		}
 		c.attachOpen = false
+	}
+	if e, ok := c.editorHold.held(gtx, &c.editorHit); ok && writes {
+		c.openFieldMenu(gtx, d, e.Position.Round(), true)
 	}
 	for _, i := range c.attachmentOrder() {
 		if !c.attachmentActions[i].Clicked(gtx) {
@@ -802,6 +823,9 @@ drained:
 	}
 	c.updatePickerSearch(gtx)
 	pickerAllowed := permissions.Any(model.SendText | model.SendSticker | model.SendGIF)
+	if c.giftClick.Clicked(gtx) && p.giftTaker(chat).Button {
+		p.sendGift()
+	}
 	if c.smile.Clicked(gtx) && pickerAllowed {
 		switch {
 		case c.pickerOpen && c.pickerHovered:
@@ -826,7 +850,7 @@ drained:
 	c.hoverPicker(gtx, l, pickerAllowed)
 	if c.attach.Clicked(gtx) && d.editing == nil && len(c.attachmentOrder()) > 0 {
 		c.attachOpen = !c.attachOpen
-		if c.attachOpen {
+		if c.attachOpen && !c.fingerKeepsFocus() {
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		}
 		c.pickerOpen = false
@@ -933,22 +957,26 @@ func layoutBackdropOver(gtx layout.Context, size, origin image.Point, backdrop o
 	backdrop.Add(gtx.Ops)
 }
 
-// composerBarHeight is the height of the composer's bar in a chat of size.
+// composerBarHeight is the height of the composer's bar in a chat of size
+// with one line in its field; messageComposer.barHeight is that of a bar as
+// tall as its text.
 func composerBarHeight(gtx layout.Context, size image.Point) int {
-	return min(gtx.Dp(56), size.Y)
+	return min(gtx.Dp(composerBarSize), size.Y)
 }
 
-// floatingComposerCover is how much of the bottom of a chat of size the
-// floating composer covers, with the gap below it.
-func floatingComposerCover(gtx layout.Context, size image.Point) int {
-	height := composerBarHeight(gtx, size)
-	return height + min(gtx.Dp(12), max(0, size.Y-height))
+// floatingComposerCover is how much of the bottom of a chat of size a
+// floating composer covers with a bar of height, with the gap below it.
+func floatingComposerCover(gtx layout.Context, size image.Point, height int) int {
+	return height + min(gtx.Dp(composerGap), max(0, size.Y-height))
 }
 
 // pickerHideDelay is how long a picker the pointer opened stays after the
 // pointer left it and its button, Telegram Desktop's kHideTimeoutMs: long
 // enough to cross the gap between them.
 const pickerHideDelay = 300 * time.Millisecond
+
+// setTouch has the composer share what tells of fingers with the window.
+func (c *messageComposer) setTouch(t *touchInput) { c.touch, c.editorHold.input = t, t }
 
 // inputPrefs tells whether the field takes the keyboard only when clicked,
 // and the picker opens only by a click.
@@ -1106,12 +1134,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	size := gtx.Constraints.Max
 	pad := min(gtx.Dp(16), size.X/8)
 	classic := p.classicComposer()
-	height := composerBarHeight(gtx, size)
-	bottom := floatingComposerCover(gtx, size) - height
-	rect := image.Rect(pad, max(0, size.Y-bottom-height), max(pad, size.X-pad), size.Y-bottom)
-	if classic {
-		rect = image.Rect(0, max(0, size.Y-height), size.X, size.Y)
+	height := c.bar.value
+	bottom := 0
+	if !classic {
+		bottom = floatingComposerCover(gtx, size, height) - height
 	}
+	left, right := barSides(gtx, size.X, classic)
+	rect := image.Rect(left, max(0, size.Y-bottom-height), right, size.Y-bottom)
+	defer c.followText(gtx, p, chat, size, classic)
 	c.top = rect.Min.Y
 	if c.stopDraft.Clicked(gtx) {
 		p.stopStreamedDraft()
@@ -1162,6 +1192,21 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		})
 		return layout.Dimensions{Size: size}
 	}
+	if p.blockedChat() {
+		// Telegram Desktop's Unblock, or Restart bot.
+		inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
+			s := gtx.Constraints.Max
+			radius := s.Y / 2
+			if classic {
+				radius = 0
+			}
+			composerShadow(gtx, classic, image.Rectangle{Max: s}, radius)
+			defer clip.UniformRRect(image.Rectangle{Max: s}, radius).Push(gtx.Ops).Pop()
+			composerFill(gtx, classic, backdrop, s, rect.Min, scheme(gtx).SurfaceContainerHigh, radius)
+			return c.layoutUnblock(gtx, p, l)
+		})
+		return layout.Dimensions{Size: size}
+	}
 	if p.bot.empty {
 		// An empty chat with a bot starts it, as Telegram Desktop's does.
 		p.layoutStart(gtx, chat, rect, classic, backdrop, l)
@@ -1182,11 +1227,18 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	c.replyLayout(gtx, chat, rect.Sub(image.Pt(0, kb)), classic, backdrop, l, p)
 	above := rect.Min.Y - kb - c.replyHeight(gtx, chat, classic)
 	c.top = above
+	// settled is where above comes to rest. The menus animate their own place,
+	// as long and along the same curve: given the place the composer has on
+	// its way, they would lag behind it and lie over it.
+	settled := max(0, rect.Max.Y-c.bar.target-p.bot.height.target-c.replies.height.target)
 
 	inRect(gtx, rect, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		s := gtx.Constraints.Max
-		radius := s.Y / 2
+		// The bar grows over the row of its buttons, which stays at its
+		// bottom, and keeps the ends of that row.
+		row := image.Rect(0, max(0, s.Y-gtx.Dp(composerBarSize)), s.X, s.Y)
+		radius := row.Dy() / 2
 		if classic {
 			radius = 0
 		}
@@ -1200,9 +1252,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		event.Op(gtx.Ops, c)
 		// Square slots put the icons' circles at the centers of the
 		// capsule's rounded ends, as far from its edges across as along.
-		iconWidth := min(s.Y, s.X/3)
+		iconWidth := barSlot(gtx, s)
 		button := func(x int, click *surface, icon wdk.IconWidget, label string) {
-			inRect(gtx, image.Rect(x, 0, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
+			inRect(gtx, image.Rect(x, row.Min.Y, x+iconWidth, s.Y), func(gtx layout.Context) layout.Dimensions {
 				size := gtx.Constraints.Max
 				rights := c.permissions(chat)
 				disabled := click == &c.attach && (len(c.attachmentOrder()) == 0 || d.editing != nil) || click == &c.smile && !rights.Any(model.SendText|model.SendSticker|model.SendGIF) || click == &c.micClick && !rights.Any(model.SendVoice|model.SendRoundVideo) ||
@@ -1249,56 +1301,37 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			if c.control.phase != recordStarting && c.control.phase != recordFinalizing {
 				button(s.X-iconWidth, &c.send, iconSend, l.T("composer.send"))
 			}
-			inRect(gtx, image.Rect(iconWidth, 0, max(iconWidth, s.X-iconWidth), s.Y), c.layoutRecording)
+			inRect(gtx, image.Rect(iconWidth, row.Min.Y, max(iconWidth, s.X-iconWidth), s.Y), c.layoutRecording)
 			return layout.Dimensions{Size: s}
 		}
 		button(0, &c.attach, iconAttach, l.T("composer.attach"))
-		// A chat with a bot's keyboard has the button that hides it and
-		// shows it again left of the emoji button, as in Telegram Desktop.
-		keyboardWidth := 0
-		if p.bot.offered {
-			keyboardWidth = iconWidth
-		}
+		far := c.farSlotOf(p, chat, d)
+		fieldLeft, fieldRight := c.fieldSides(gtx, p, chat, d, s.X, iconWidth)
 		// A bot's menu button, which opens its Mini App, is beside the
 		// clip.
-		menuWidth := p.layoutBotMenu(gtx, chat, image.Rect(iconWidth, 0, s.X-2*iconWidth-keyboardWidth, s.Y), l)
-		sendWidth := 0
-		if d.editing != nil {
-			// An edit is saved by the check in Send's place.
-			sendWidth = iconWidth
+		p.layoutBotMenu(gtx, chat, image.Rect(iconWidth, row.Min.Y, fieldLeft, s.Y), l)
+		smileAt := s.X - 2*iconWidth
+		switch far {
+		case farSave:
 			c.forgetFar()
 			label := l.T("composer.save")
 			if d.sending {
 				label = l.T("composer.saving")
 			}
 			button(s.X-iconWidth, &c.send, iconDone, label)
-			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if c.inline.active() && !c.inline.implicit {
-			sendWidth = iconWidth
+		case farInline:
 			c.forgetFar()
 			button(s.X-iconWidth, &c.send, iconClear, l.T("inline.cancel"))
-			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if p.stoppableDraft() && !d.sending {
-			// While a bot streams a draft the account may stop, Stop takes
-			// the place of Send, as in Telegram Desktop.
-			sendWidth = iconWidth
+		case farStop:
 			c.forgetFar()
 			button(s.X-iconWidth, &c.stopDraft, iconStop, l.T("rich.stop_draft"))
-			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if c.canRecord(d) || !c.permissions(chat).Any(model.SendVoice|model.SendRoundVideo) && !d.sending && d.pending == nil && d.editor.Text() == "" {
-			// With nothing written, the microphone takes the far right, as
-			// in Telegram Desktop, and the emoji button moves left of it.
-			sendWidth = iconWidth
+		case farRecord:
 			name := "record.voice"
 			if c.videoMode() {
 				name = "record.video"
 			}
 			button(s.X-iconWidth, &c.micClick, c.farIcon(gtx, chat, false), l.T(name))
-			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else if strings.TrimSpace(d.editor.Text()) != "" || d.sending || d.pending != nil {
-			// Send takes the microphone's place, the emoji button stays
-			// left of it.
-			sendWidth = iconWidth
+		case farWrite:
 			label := l.T("composer.send")
 			if d.sending {
 				label = l.T("composer.sending")
@@ -1307,16 +1340,19 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				label = l.T("composer.retry")
 			}
 			button(s.X-iconWidth, &c.send, c.farIcon(gtx, chat, true), label)
-			button(s.X-2*iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
-		} else {
+		default:
 			c.forgetFar()
-			button(s.X-iconWidth, &c.smile, iconEmoji, l.T("composer.emoji"))
+			smileAt = s.X - iconWidth
 		}
-		if keyboardWidth > 0 {
+		button(smileAt, &c.smile, iconEmoji, l.T("composer.emoji"))
+		if p.bot.offered {
 			icon, label := p.toggleKeyboard(gtx, chat, l)
-			button(s.X-2*iconWidth-sendWidth, &p.bot.toggle, icon, label)
+			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
 		}
-		inRect(gtx, image.Rect(iconWidth+menuWidth, 0, max(iconWidth+menuWidth, s.X-iconWidth-sendWidth-keyboardWidth), s.Y), func(gtx layout.Context) layout.Dimensions {
+		if c.offersGift(p, chat, d) {
+			button(fieldRight, &c.giftClick, iconGift, l.T("gift_send.title"))
+		}
+		inRect(gtx, image.Rect(fieldLeft, 0, fieldRight, s.Y), func(gtx layout.Context) layout.Dimensions {
 			if !c.permissions(chat).Allows(model.SendText) {
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, restrictionText(c.permissions(chat), model.SendText, l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
@@ -1332,11 +1368,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 				}
 				c.editorChat, c.editorLaid = chat, true
 			}
-			c.fieldOrigin = rect.Min.Add(image.Pt(iconWidth+menuWidth, 0))
+			c.fieldOrigin = rect.Min.Add(image.Pt(fieldLeft, 0))
 			size := gtx.Constraints.Max
 			inner := gtx
 			inner.Constraints.Min.Y = 0
-			inner.Constraints.Max.Y = max(0, size.Y-gtx.Dp(12))
+			// The text stands on the bar's bottom, which does not move while
+			// the bar grows and shrinks: the line written stays in place,
+			// and those over it come from under the bar's top.
+			inner.Constraints.Max.Y = max(0, size.Y-c.bar.margin)
 			record := op.Record(gtx.Ops)
 			field := fieldEmojiMedia{media: p.media, images: p.images, animate: p.animate}
 			if filter, ok := c.source.(model.LocalEmojiFilter); ok {
@@ -1345,7 +1384,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			dims := formattedEditor(inner, &d.editor, l.T("composer.message"), d.entities, field)
 			c.inline.placeholder(inner, d, dims.Size)
 			call := record.Stop()
-			transform := op.Offset(image.Pt(0, max(0, (size.Y-dims.Size.Y)/2))).Push(gtx.Ops)
+			transform := op.Offset(image.Pt(0, max(0, size.Y-(c.bar.margin-c.bar.margin/2)-dims.Size.Y))).Push(gtx.Ops)
 			call.Add(gtx.Ops)
 			transform.Pop()
 			// Pass presses to the editor for caret placement, but focus it from the
@@ -1362,8 +1401,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	{
 		// The picker opens from the emoji button, at the composer's end.
 		w := min(gtx.Dp(372), max(0, size.X-2*pad))
-		h := min(gtx.Dp(488), max(0, above-gtx.Dp(12)))
-		area := image.Rect(size.X-pad-w, above-gtx.Dp(8)-h, size.X-pad, above-gtx.Dp(8))
+		h := min(gtx.Dp(488), max(0, settled-gtx.Dp(12)))
+		area := image.Rect(size.X-pad-w, settled-gtx.Dp(8)-h, size.X-pad, settled-gtx.Dp(8))
 		drawn := false
 		c.pickerMenu.Layout(gtx, c.pickerOpen, area, menuFromBottomRight, gtx.Dp(16), func(gtx layout.Context) layout.Dimensions {
 			drawn = true
@@ -1384,8 +1423,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// The attachment menu opens from the paperclip, at the start.
 		w := min(gtx.Dp(264), size.X-2*pad)
 		order := c.attachmentOrder()
-		h := min(gtx.Dp(48)*len(order), max(0, above-gtx.Dp(8)))
-		area := image.Rect(pad, above-h-gtx.Dp(8), pad+w, above-gtx.Dp(8))
+		h := min(gtx.Dp(48)*len(order), max(0, settled-gtx.Dp(8)))
+		area := image.Rect(pad, settled-h-gtx.Dp(8), pad+w, settled-gtx.Dp(8))
 		c.attachMenu.Layout(gtx, c.attachOpen, area, menuFromBottomLeft, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
 			menuSize := gtx.Constraints.Max
 			sc := scheme(gtx)
@@ -1437,7 +1476,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		p.layoutCommands(gtx, chat, size, pad, above, l)
 	}
 	bar := rect
-	bar.Min.Y = above
+	bar.Min.Y = settled
 	if classic {
 		// Keep the form off the window's edge, where the capsule would start.
 		bar.Min.X, bar.Max.X = pad, max(pad, size.X-pad)

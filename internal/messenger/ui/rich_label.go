@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -18,6 +19,8 @@ import (
 
 	"gioui.org/f32"
 	"gioui.org/font"
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -70,7 +73,7 @@ func customEmoji(media *chatmedia.Manager, images *imageOps, id int64, px int, a
 	if media == nil || images == nil || px <= 0 {
 		return nil
 	}
-	msg := customEmojiMessage(id, px)
+	msg := images.emojiMessage(id, px)
 	frame := media.StatusFit(msg, animate, image.Pt(px, px), false).Frame
 	if frame != nil && media.TextColored(msg) {
 		frame = images.Colored(frame, col)
@@ -99,12 +102,58 @@ func markedRuns(s string) []model.TextRun {
 }
 
 func (r richLabel) Layout(gtx layout.Context) layout.Dimensions {
+	dims := r.layout(gtx)
+	// The text is for screen readers too. Its area takes no pointer from
+	// what lies under it.
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	semantic.LabelOp(spokenRuns(r.runs, r.revealed)).Add(gtx.Ops)
+	return dims
+}
+
+// lineRunesPerEm is more runes than an em of a line holds: letters are half
+// an em wide, and hardly any is a quarter.
+const lineRunesPerEm = 8
+
+// lineRuns are the runs of the first limit runes of runs, what a line can
+// show of them and more: runs themselves when that is all of them. A custom
+// emoji is not cut.
+func lineRuns(runs []model.TextRun, limit int) []model.TextRun {
+	for i, run := range runs {
+		n := utf8.RuneCountInString(run.Text)
+		if n < limit {
+			limit -= n
+			continue
+		}
+		if i == len(runs)-1 && n == limit {
+			break
+		}
+		cut := slices.Clone(runs[:i+1])
+		if run.Emoji == 0 {
+			at := 0
+			for range limit {
+				_, size := utf8.DecodeRuneInString(run.Text[at:])
+				at += size
+			}
+			cut[i].Text = run.Text[:at]
+		}
+		return cut
+	}
+	return runs
+}
+
+func (r richLabel) layout(gtx layout.Context) layout.Dimensions {
 	theme := wdk.GetMaterialTheme(gtx)
 	ty := theme.Typescale[r.style]
 	fg := r.color.AsNRGBA()
 	link := scheme(gtx).Primary.Color.AsNRGBA()
 	if r.link != nil {
 		link = r.link.AsNRGBA()
+	}
+	if r.maxLines == 1 {
+		// A line of a long post was laid out whole in every frame, and all
+		// its emoji played, seen or not.
+		r.runs = lineRuns(r.runs, lineRunesPerEm*gtx.Constraints.Max.X/max(gtx.Sp(ty.Size), 1)+64)
 	}
 	styles := make([]styledtext.SpanStyle, len(r.runs))
 	frames := make([]image.Image, len(r.runs))
@@ -245,7 +294,7 @@ func (r richLabel) cutLast(gtx layout.Context, t styledtext.TextStyle) (layout.D
 	stack.Pop()
 	rest := r
 	rest.runs, rest.maxLines = runsFrom(r.runs, cut), 1
-	last := offset(gtx, image.Pt(0, cutTop), rest.Layout)
+	last := offset(gtx, image.Pt(0, cutTop), rest.layout)
 	return layout.Dimensions{Size: image.Pt(max(widest, last.Size.X), cutTop+last.Size.Y)}, true
 }
 

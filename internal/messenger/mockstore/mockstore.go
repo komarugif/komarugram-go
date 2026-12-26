@@ -26,6 +26,7 @@ type Store struct {
 	// gifts are what the demo's own gifts became: shown or hidden, and
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts
+	giftSales     demoGiftShop // What the demo sells as gifts (gift_send.go).
 	newsInterests []int
 	newsRead      model.NewsPosition
 	newsHeld      map[uint64]model.Message
@@ -42,6 +43,9 @@ type Store struct {
 	ProfileVideos bool
 	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
 	walletDappDisconnected bool
+
+	// dir is the directory of files the demo shows, nil for none (UseDir).
+	dir *demoDir
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil
@@ -86,6 +90,10 @@ type Store struct {
 	created time.Time
 	// miniApp is the bundled Mini App the demo's bots open, served once asked.
 	miniApp *miniapp.Demo
+	// appStorage is what the demo's Mini App keeps in the cloud, and botWrites
+	// whether the user let its bot message them.
+	appStorage map[string]string
+	botWrites  bool
 	// notices tells of what Receive brings, the received-th message.
 	notices  func(model.MessageNotice)
 	received int
@@ -102,12 +110,19 @@ type Store struct {
 	stories map[int64]*demoStories
 	// erased are the messages deleted (delete.go).
 	erased map[model.MessageKey]bool
+	// blocked are the peers blocked, made when first asked for; marked, the
+	// messages with unread mentions and reactions, by chat.
+	blocked     []model.BlockedPeer
+	blockedMade bool
+	marked      map[int64][model.UnreadMarks][]model.MessageID
 
 	// gifs are the saved GIFs, once one was saved or deleted; recentGone,
 	// the recent stickers taken off the list (composer.go).
 	gifs       []model.PickerItem
 	gifsKept   bool
 	recentGone map[string]bool
+	// packsChanged are the sticker sets added or removed since the start.
+	packsChanged map[int64]bool
 	// gifsMade counts the GIFs made of videos, which name them; gifsOf
 	// are those made, by the media ID of their video (gif_maker.go).
 	gifsMade int
@@ -141,7 +156,7 @@ func New(now time.Time, extra int) *Store {
 	chats = append(chats, generate(now, extra, int64(len(chats)+1))...)
 	chats = withDemoCommunities(chats)
 	model.Renumbered(chats)
-	return &Store{recentInline: []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot}, chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
+	s := &Store{recentInline: []model.InlineBot{demoInlineBot, demoGalleryBot, demoSwitchBot}, chats: chats, folders: demoFolders(), created: now, presence: demoPresence(now),
 		// A chat of the demo has a theme set for all in it, as from Telegram.
 		chatThemes: map[int64]string{2: "🌷"}, me: model.Profile{
 			ID:        5000000001,
@@ -153,6 +168,8 @@ func New(now time.Time, extra int) *Store {
 			Bio:       "Пишу интерфейсы на Go и Gio.",
 			Badges:    model.Badges{Premium: true},
 		}}
+	s.markDemo()
+	return s
 }
 
 // demoThumb is the thumbnail of the demo's photo n, as Telegram's store

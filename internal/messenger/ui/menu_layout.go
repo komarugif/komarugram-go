@@ -47,6 +47,9 @@ func navigationID(e drawerEntry) string {
 	if k.theme {
 		return "theme"
 	}
+	if k.ghost {
+		return "ghost"
+	}
 	switch k.section.kind {
 	case sectionAll, sectionFolder:
 		return preferences.FolderMenuItem
@@ -83,15 +86,27 @@ func chatRowActionID(a chatRowAction) string {
 		return "archive"
 	case chatRowRead:
 		return "read"
+	case chatRowReadMentions:
+		return "read_mentions"
+	case chatRowReadReactions:
+		return "read_reactions"
 	case chatRowUngroup:
 		return "ungroup"
 	case chatRowCommunity:
 		return "community"
+	case chatRowBlock:
+		return "block"
+	case chatRowClear:
+		return "clear"
+	case chatRowDelete:
+		return "delete"
+	case chatRowLeave:
+		return "leave"
 	}
 	return "pin"
 }
 func chatHeaderActionID(a chatMenuAction) string {
-	return [...]string{"search", "info", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate"}[a]
+	return [...]string{"search", "info", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate", "gift", "clear", "delete"}[a]
 }
 
 type menuChoice struct {
@@ -105,7 +120,7 @@ type menuCatalog struct {
 
 func menuCatalogs(l localization.Catalog) []menuCatalog {
 	var nav []menuChoice
-	for _, e := range navigationSlots(false, l) {
+	for _, e := range navigationSlots(false, false, l) {
 		nav = append(nav, menuChoice{navigationID(e), e.title, e.icon})
 	}
 	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}}
@@ -130,7 +145,7 @@ func menuCatalogs(l localization.Catalog) []menuCatalog {
 		message.items = append(message.items, menuChoice{id, title, menuIcon(a)})
 	}
 	out = append(out, message)
-	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}}})
+	out = append(out, menuCatalog{menuChatRow, l.T("menus.chat_row"), []menuChoice{{"pin", l.T("chat_row.pin"), iconPinChat}, {"folder_add", l.T("chat_row.folder_add"), iconFolder}, {"folder_remove", l.T("chat_row.folder_remove"), iconFolder}, {"archive", l.T("chat_row.archive"), iconArchive}, {"read", l.T("chat_row.read"), iconRead}, {"read_mentions", l.T("marks.read_mentions"), iconMention}, {"read_reactions", l.T("marks.read_reactions"), iconHeart}, {"ungroup", l.T("chat_row.ungroup"), iconUngroup}, {"community", l.T("chat_row.community"), iconKindCommunity}, {"block", l.T("block.user"), iconBlock}, {"clear", l.T("removal.clear"), iconClearHistory}, {"delete", l.T("removal.delete"), iconDelete}, {"leave", l.T("menus.leave"), iconLogOut}}})
 	header := menuCatalog{menuChatHeader, l.T("menus.chat_header"), nil}
 	for a := chatMenuAction(0); a < chatMenuActions; a++ {
 		title := p.chatMenuLabel(a, l)

@@ -60,7 +60,7 @@ func TestPanicFrameNeedsNoContent(t *testing.T) {
 	for _, theme := range []*token.Theme{nil, theme} {
 		submitted := false
 		e := app.FrameEvent{Size: image.Pt(400, 300), Frame: func(*op.Ops) { submitted = true }}
-		w.layoutPanic(&ops, e, theme, "KomaruGram Go", e.Size, p, &panicScreen{}, true)
+		w.layoutPanic(&ops, e, theme, "KomaruGram Go", e.Size, p, &panicScreen{}, true, op.CallOp{})
 		if !submitted {
 			t.Fatalf("no frame of the panic (theme %v)", theme != nil)
 		}

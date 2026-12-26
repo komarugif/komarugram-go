@@ -3,8 +3,10 @@
 package vp9_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -222,5 +224,67 @@ func TestStickerDecodesAgainAfterASlowOperation(t *testing.T) {
 				t.Fatalf("a decode slow once left %v", err)
 			}
 		})
+	}
+}
+
+// systemDecoder is a decoder of the system's that fails after so many frames.
+type systemDecoder struct {
+	*vp9.Decoder
+	left   *int
+	closed *int
+}
+
+func (d systemDecoder) Decode(ctx context.Context, packet []byte) (*image.YCbCr, error) {
+	if *d.left--; *d.left < 0 {
+		return nil, errors.New("the media server died")
+	}
+	return d.Decoder.Decode(ctx, packet)
+}
+
+func (d systemDecoder) Close(ctx context.Context) { *d.closed++; d.Decoder.Close(ctx) }
+
+func TestStickerGoesToTheSandboxWhenTheSystemFails(t *testing.T) {
+	ctx := context.Background()
+	runtime, err := vp9.NewRuntime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close(ctx)
+	plain, err := runtime.OpenSticker(ctx, "circle.webm", readSticker(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close(ctx)
+	for _, frames := range []int{-1, 0, 3, 1 << 20} {
+		left, opened, closed := frames, 0, 0
+		sticker, err := runtime.OpenStickerWith(ctx, "circle.webm", readSticker(t), func(image.Point) (vp9.FrameDecoder, error) {
+			if frames < 0 {
+				return nil, errors.New("every decoder is in use")
+			}
+			d, err := runtime.NewDecoder(ctx)
+			opened++
+			return systemDecoder{d, &left, &closed}, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range sticker.FrameCount() {
+			at := time.Duration(i) * sticker.File.FrameDuration
+			want, err := plain.FrameAt(ctx, at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := sticker.FrameAt(ctx, at)
+			if err != nil || !bytes.Equal(got.Pix, want.Pix) {
+				t.Fatalf("after %d frames of the system's, frame %d is another: %v", frames, i, err)
+			}
+		}
+		if sticker.InSystem() != (frames == 1<<20) {
+			t.Errorf("after %d frames, decoded by the system: %v", frames, sticker.InSystem())
+		}
+		sticker.Close(ctx)
+		if opened != closed {
+			t.Errorf("%d of %d decoders of the system's are left open", opened-closed, opened)
+		}
 	}
 }

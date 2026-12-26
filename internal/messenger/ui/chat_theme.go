@@ -10,6 +10,7 @@ import (
 	"image"
 	"math"
 	"reflect"
+	"slices"
 	"time"
 	"unsafe"
 
@@ -30,15 +31,84 @@ import (
 // themeResult is a chat's look, worked out off the frame.
 type themeResult struct {
 	generation uint64
-	appearance model.ChatAppearance
-	style      *model.ChatThemeStyle
-	// background is nil when the wallpaper is the one drawn already, key.
+	look       chatLook
+	// background is nil when the wallpaper is the one drawn already, of the
+	// look's key; whole, when its picture, if it has one, came too.
 	background *chattheme.Background
-	key        string
+	whole      bool
 	image      *image.RGBA
 	size       image.Point
-	err        error
+	// early is the look before its wallpaper, and guess the wallpaper of
+	// the look guessed: another result follows.
+	early, guess bool
+	// unknown is set when the chat's look could not be had, and the
+	// settings' is drawn; err tells that, and a picture that failed.
+	unknown bool
+	err     error
 }
+
+// chatLook is what a chat is drawn in: its own theme and wallpaper, or the
+// settings'.
+type chatLook struct {
+	appearance model.ChatAppearance
+	style      *model.ChatThemeStyle
+	// wallpaper is nil for the application's colors; file names its picture
+	// among the settings', and key tells it from others.
+	wallpaper *model.ChatWallpaper
+	file, key string
+}
+
+func newChatLook(a model.ChatAppearance, dark bool, mode preferences.ChatMode) chatLook {
+	look := chatLook{appearance: a}
+	look.style, look.wallpaper = resolveLook(a, dark, mode)
+	if look.wallpaper == nil && mode.Wallpaper != nil {
+		look.wallpaper, look.file = settingsWallpaper(mode.Wallpaper, dark)
+	}
+	look.key = wallpaperKey(look.wallpaper, look.file)
+	return look
+}
+
+// withoutPictures is the look without the pictures its theme brought, which
+// may be megabytes: what is kept of every chat.
+func (l chatLook) withoutPictures() chatLook {
+	theme := l.appearance.Theme
+	l.appearance = model.ChatAppearance{Theme: model.ChatTheme{ID: theme.ID, Title: theme.Title}, Local: l.appearance.Local}
+	if l.style != nil {
+		style := *l.style
+		style.Wallpaper = nil
+		l.style = &style
+	}
+	if l.wallpaper != nil {
+		w := *l.wallpaper
+		w.Image = nil
+		l.wallpaper = &w
+	}
+	return l
+}
+
+// keptWallpaper is a wallpaper drawn before the one drawn now.
+type keptWallpaper struct {
+	key        string
+	background *chattheme.Background
+	image      *image.RGBA
+	size       image.Point
+}
+
+func (w keptWallpaper) bytes() int { return len(w.image.Pix) + w.background.Bytes() }
+
+const (
+	// keptWallpapers and keptWallpaperBytes bound the wallpapers kept for
+	// the chats switched between, as Telegram Desktop keeps five themes.
+	keptWallpapers     = 4
+	keptWallpaperBytes = 32 << 20
+	// guessWait is how long the chat's look may take to come before the
+	// wallpaper of the look guessed is made: the cache answers sooner,
+	// Telegram does not.
+	guessWait = 50 * time.Millisecond
+	// plainSide is the longer side of a wallpaper drawn before its picture
+	// is there, made within a frame.
+	plainSide = 80
+)
 
 // renderResult is the wallpaper rendered at the size the history took.
 type renderResult struct {
@@ -75,21 +145,35 @@ type chatThemeController struct {
 	appearance model.ChatAppearance
 	style      *model.ChatThemeStyle
 	// background is the wallpaper, key what it was made of, and image it
-	// rendered at size.
+	// rendered at size; until whole, only what is known of it without its
+	// picture.
 	background *chattheme.Background
 	key        string
 	image      *image.RGBA
 	size       image.Point
-	// want is the size the history took last.
+	whole      bool
+	// want is the size of the page the history is on.
 	want image.Point
+	// kept are the wallpapers drawn before, the last of them last.
+	kept []keptWallpaper
+	// known are the looks of the chats in the theme and the settings of
+	// now, so that a chat is drawn in its own from the first frame; learned
+	// brings those the store has cached. guessed is set while the chat's
+	// is not known, and it is drawn as the settings say.
+	known       map[int64]chatLook
+	learned     chan map[int64]chatLook
+	learnCancel context.CancelFunc
+	guessed     bool
 	// generation tells the results of a load from the ones of loads
 	// before it.
 	generation uint64
-	result     chan themeResult
-	cancel     context.CancelFunc
-	loading    bool
-	rendering  chan renderResult
-	problem    error
+	// released is set by Release until the next Update.
+	released  bool
+	result    chan themeResult
+	cancel    context.CancelFunc
+	loading   bool
+	rendering chan renderResult
+	problem   error
 	// told is the problem handed to be told last: see newProblem.
 	told error
 	// selected is the theme previewed on the chat's page; saving, while it
@@ -143,16 +227,31 @@ func (t *chatThemeController) Close() {
 	if t.cancel != nil {
 		t.cancel()
 	}
+	if t.learnCancel != nil {
+		t.learnCancel()
+	}
 	t.page.close()
 }
 
-// Release drops the wallpaper of a hidden window; it is made again when
-// the window shows.
+// Release drops the wallpapers of a hidden window, and what is on its way
+// to be one; the chat's is made again by the first frame of the window shown
+// (Update), not before: made here, it was held for as long as the window
+// was hidden.
 func (t *chatThemeController) Release() {
-	t.image, t.background, t.key = nil, nil, ""
+	// A theme on its way to Telegram goes on; a wallpaper being made does not.
+	if !t.saving {
+		if t.cancel != nil {
+			t.cancel()
+		}
+		t.generation++
+		t.result, t.loading = nil, false
+	}
+	t.rendering = nil
+	t.image, t.background, t.key, t.size, t.whole = nil, nil, "", image.Point{}, false
+	t.kept = nil
 	t.bubble = nil
 	t.contexts, t.used = nil, 0
-	t.reload()
+	t.released = true
 	t.page.release()
 }
 
@@ -165,23 +264,134 @@ func (t *chatThemeController) modeFor(dark bool) preferences.ChatMode {
 }
 
 // Update takes the looks worked out and starts working one out when the
-// chat, the theme or the settings changed.
+// chat, the theme or the settings changed. Another chat is drawn in its own
+// look at once, not in the one of the chat before until its own is made.
 func (t *chatThemeController) Update(chat int64, dark bool) {
+	t.drain()
 	revision := uint64(0)
 	if source, ok := t.media.(interface{ ChatThemeRevision(int64) uint64 }); ok {
 		revision = source.ChatThemeRevision(chat)
 	}
 	mode := t.modeFor(dark)
-	if chat != t.chat || dark != t.dark {
-		t.chat, t.dark = chat, dark
-		t.selected = nil
-		t.revision, t.mode = revision, mode
-		t.reload()
-	} else if t.selected == nil && (revision != t.revision || !sameChatMode(mode, t.mode)) {
-		t.revision, t.mode = revision, mode
-		t.reload()
+	entered, turned, changed := chat != t.chat, dark != t.dark, !sameChatMode(mode, t.mode)
+	released := t.released && !t.saving
+	t.released = t.released && t.saving
+	if !entered && !turned && !released && (t.selected != nil || revision == t.revision && !changed) {
+		return
 	}
-	t.drain()
+	if entered || turned {
+		t.selected = nil
+	}
+	entered = entered || released && t.selected == nil
+	t.chat, t.dark, t.revision, t.mode = chat, dark, revision, mode
+	if t.known == nil || turned || changed {
+		t.learn()
+	}
+	if entered {
+		look, ok := t.known[chat]
+		if !ok {
+			look = newChatLook(model.ChatAppearance{}, dark, mode)
+		}
+		t.guessed = !ok
+		t.show(look)
+	}
+	t.reload()
+}
+
+// learn asks the store for the looks of the chats it has cached.
+func (t *chatThemeController) learn() {
+	t.known = map[int64]chatLook{}
+	if t.learnCancel != nil {
+		t.learnCancel()
+		t.learned = nil
+	}
+	source, ok := t.source.(model.CachedChatThemeSource)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan map[int64]chatLook, 1)
+	t.learned, t.learnCancel = ch, cancel
+	dark, mode := t.dark, t.mode
+	go func() {
+		defer cancel()
+		// Without them a chat's look is guessed until it comes.
+		defer crash.Recover("known chat themes", nil)
+		looks := map[int64]chatLook{}
+		source.CachedChatAppearances(ctx, func(chat int64, a model.ChatAppearance) {
+			looks[chat] = newChatLook(a, dark, mode).withoutPictures()
+		})
+		ch <- looks
+	}()
+}
+
+// show draws the chat in look from this frame: on its wallpaper if that was
+// drawn before, else on what is known of it without its picture, until the
+// job brings it.
+func (t *chatThemeController) show(look chatLook) {
+	t.take(look)
+	if look.key == t.key {
+		return
+	}
+	t.keep()
+	t.key, t.background, t.image, t.size, t.whole = look.key, nil, nil, image.Point{}, false
+	if look.wallpaper == nil {
+		return
+	}
+	i := slices.IndexFunc(t.kept, func(w keptWallpaper) bool { return w.key == look.key })
+	if i >= 0 {
+		w := t.kept[i]
+		t.kept = slices.Delete(t.kept, i, i+1)
+		t.background, t.image, t.size, t.whole = w.background, w.image, w.size, true
+		if w.size == t.want {
+			return
+		}
+	}
+	// One of another size would jump to its place and scale once rendered
+	// at this one.
+	plain := chattheme.Plain(look.wallpaper)
+	if plain == nil {
+		return
+	}
+	if i < 0 {
+		t.background = plain
+	}
+	size := t.wanted()
+	side := max(size.X, size.Y)
+	t.image, t.size = plain.Render(image.Pt(size.X*plainSide/side, size.Y*plainSide/side)), image.Point{}
+}
+
+// take sets the colors of the messages.
+func (t *chatThemeController) take(look chatLook) {
+	t.appearance, t.style = look.appearance, look.style
+	t.bubble = nil
+	t.contexts, t.used = nil, 0
+}
+
+// keep puts the wallpaper drawn among the ones kept, for the chats switched
+// between, and forgets the oldest over the bounds.
+func (t *chatThemeController) keep() {
+	if !t.whole || t.background == nil || t.image == nil || t.size == (image.Point{}) {
+		return
+	}
+	t.kept = slices.DeleteFunc(t.kept, func(w keptWallpaper) bool { return w.key == t.key })
+	t.kept = append(t.kept, keptWallpaper{t.key, t.background, t.image, t.size})
+	total := 0
+	for i := len(t.kept) - 1; i >= 0; i-- {
+		total += t.kept[i].bytes()
+		if len(t.kept)-i > keptWallpapers || total > keptWallpaperBytes {
+			t.kept = slices.Delete(t.kept, 0, i+1)
+			return
+		}
+	}
+}
+
+// wanted is the size to render at: a guess until a history is drawn.
+func (t *chatThemeController) wanted() image.Point {
+	if t.want.X <= 0 || t.want.Y <= 0 {
+		return image.Pt(720, 900)
+	}
+	return t.want
 }
 
 func sameChatMode(a, b preferences.ChatMode) bool {
@@ -189,28 +399,26 @@ func sameChatMode(a, b preferences.ChatMode) bool {
 }
 
 func (t *chatThemeController) drain() {
-	if t.result != nil {
+	if t.learned != nil {
 		select {
-		case r := <-t.result:
-			t.result = nil
-			t.loading = false
-			if r.generation != t.generation {
-				break
-			}
-			if r.err == nil && t.saving {
-				t.selected = nil
-			}
-			t.saving = false
-			t.problem = r.err
-			t.appearance, t.style = r.appearance, r.style
-			t.bubble = nil
-			t.contexts, t.used = nil, 0
-			if r.key != t.key {
-				t.key, t.background = r.key, r.background
-				t.image, t.size = r.image, r.size
+		case looks := <-t.learned:
+			t.learned = nil
+			for chat, look := range looks {
+				if _, ok := t.known[chat]; !ok {
+					t.known[chat] = look
+				}
 			}
 		default:
 		}
+	}
+	for t.result != nil {
+		select {
+		case r := <-t.result:
+			t.takeResult(r)
+			continue
+		default:
+		}
+		break
 	}
 	if t.rendering != nil {
 		select {
@@ -221,6 +429,41 @@ func (t *chatThemeController) drain() {
 			}
 		default:
 		}
+	}
+}
+
+func (t *chatThemeController) takeResult(r themeResult) {
+	if r.generation != t.generation {
+		t.result, t.loading = nil, false
+		return
+	}
+	switch {
+	case r.early:
+		t.guessed = false
+		t.show(r.look)
+		return
+	case r.guess:
+		if r.look.key == t.key && !t.whole {
+			t.background, t.image, t.size, t.whole = r.background, r.image, r.size, r.whole
+		}
+		return
+	}
+	t.result, t.loading, t.guessed = nil, false, false
+	if r.err == nil && t.saving {
+		t.selected = nil
+	}
+	t.saving = false
+	t.problem = r.err
+	t.take(r.look)
+	if r.background != nil || r.look.key != t.key {
+		if r.look.key != t.key {
+			t.keep()
+		}
+		t.key, t.background, t.image, t.size, t.whole = r.look.key, r.background, r.image, r.size, r.whole
+	}
+	// None are known before the first Update, as in a window released.
+	if t.known != nil && t.selected == nil && !r.unknown {
+		t.known[t.chat] = r.look.withoutPictures()
 	}
 }
 
@@ -246,7 +489,8 @@ func (t *chatThemeController) reload() {
 }
 
 // job works out a look from the appearance fn gives: the chat's theme or
-// the settings', and the wallpaper, rendered at the size last drawn.
+// the settings', and the wallpaper, rendered at the size last drawn. While
+// the chat's look is guessed, the look comes before its wallpaper.
 func (t *chatThemeController) job(fn func(context.Context) (model.ChatAppearance, error)) {
 	if t.cancel != nil {
 		t.cancel()
@@ -254,49 +498,70 @@ func (t *chatThemeController) job(fn func(context.Context) (model.ChatAppearance
 	t.generation++
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.cancel = cancel
-	ch := make(chan themeResult, 1)
+	// Room for all a job sends: the guess, the early look, the result and a
+	// panic after them.
+	ch := make(chan themeResult, 4)
 	t.result = ch
 	t.loading = true
 	t.problem = nil
-	generation, dark, mode, key, size := t.generation, t.dark, t.mode, t.key, t.want
-	if size == (image.Point{}) {
-		size = image.Pt(720, 900)
+	generation, dark, mode, size := t.generation, t.dark, t.mode, t.wanted()
+	// The wallpaper that needs no work, if there is one.
+	key := ""
+	if t.whole {
+		key = t.key
 	}
-	load := t.loadWallpaper
+	guessed, unmade := t.guessed, t.guessed && !t.whole
 	go func() {
 		defer cancel()
 		defer crash.Recover("chat theme", func(e *crash.Panic) {
 			select {
-			case ch <- themeResult{generation: generation, err: e}:
+			case ch <- themeResult{generation: generation, unknown: true, err: e}:
 				t.invalidate()
 			default:
 			}
 		})
+		var guess *time.Timer
+		if unmade {
+			guess = time.AfterFunc(guessWait, func() {
+				defer crash.Recover("wallpaper guessed", nil)
+				r := themeResult{generation: generation, look: newChatLook(model.ChatAppearance{}, dark, mode), guess: true}
+				if r.look.wallpaper != nil {
+					t.paint(ctx, &r, size)
+					ch <- r
+					t.invalidate()
+				}
+			})
+		}
 		// A chat whose theme cannot be had is drawn as the settings say.
 		a, err := fn(ctx)
 		if err != nil {
 			a = model.ChatAppearance{}
 		}
-		r := themeResult{generation: generation, appearance: a, err: err}
-		var w *model.ChatWallpaper
-		r.style, w = resolveLook(a, dark, mode)
-		var file string
-		if w == nil && mode.Wallpaper != nil {
-			w, file = settingsWallpaper(mode.Wallpaper, dark)
+		if guess != nil {
+			guess.Stop()
 		}
-		r.key = wallpaperKey(w, file)
-		if w != nil && r.key != key {
-			var data []byte
-			data, err = wallpaperData(ctx, t.media, w, file, load, false)
-			var perr error
-			r.background, perr = chattheme.Prepare(w, data)
+		r := themeResult{generation: generation, look: newChatLook(a, dark, mode), unknown: err != nil, err: err}
+		if guessed {
+			ch <- themeResult{generation: generation, look: r.look, early: true}
+			t.invalidate()
+		}
+		if r.look.wallpaper != nil && r.look.key != key {
 			// Keep the colors if the picture fails, but tell why.
-			r.err = errors.Join(r.err, err, perr)
-			r.image, r.size = r.background.Render(size), size
+			r.err = errors.Join(r.err, t.paint(ctx, &r, size))
 		}
 		ch <- r
 		t.invalidate()
 	}()
+}
+
+// paint makes the wallpaper of r's look, at size.
+func (t *chatThemeController) paint(ctx context.Context, r *themeResult, size image.Point) error {
+	data, err := wallpaperData(ctx, t.media, r.look.wallpaper, r.look.file, t.loadWallpaper, false)
+	background, perr := chattheme.Prepare(r.look.wallpaper, data)
+	r.background, r.image, r.size = background, background.Render(size), size
+	err = errors.Join(err, perr)
+	r.whole = err == nil
+	return err
 }
 
 // resolveLook is what a chat is drawn in: its theme's variant for dark,
@@ -357,8 +622,11 @@ func (t *chatThemeController) choose(theme model.ChatTheme) {
 	t.reload()
 }
 
-// Background draws the wallpaper over the history, rendering it again off
-// the frame when the history's size changed.
+// SetPage tells the size of the page the history is on, before Update.
+func (t *chatThemeController) SetPage(size image.Point) { t.want = size }
+
+// Background draws the wallpaper over the page, rendering it again off the
+// frame when the page's size changed.
 func (t *chatThemeController) Background(gtx layout.Context) {
 	if t.background == nil {
 		return

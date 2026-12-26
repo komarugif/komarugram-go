@@ -6,7 +6,7 @@
 // footnotes.
 //
 // cmark-gfm (BSD-2-Clause, parts MIT; LICENSE.cmark-gfm) is compiled to
-// WebAssembly (build/) and run by wazero. Markdown files come from
+// WebAssembly (build/) and run by pkg/sandbox. Markdown files come from
 // strangers, and cmark's worst inputs are quadratic, so it runs in a
 // sandbox that bounds its memory and time; a module that imports only
 // WASI, with no files, environment or clock given to it. Each Parse runs
@@ -23,10 +23,6 @@ import (
 	"time"
 
 	"komarugram/pkg/sandbox"
-
-	"github.com/tetratelabs/wazero"
-	"github.com/tetratelabs/wazero/api"
-	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
 //go:embed cmark.wasm.zst
@@ -62,7 +58,7 @@ var (
 type Runtime struct {
 	limits   Limits
 	sandbox  *sandbox.Runtime
-	compiled wazero.CompiledModule
+	compiled sandbox.CompiledModule
 }
 
 // NewRuntime compiles the module under limits.
@@ -71,7 +67,7 @@ func NewRuntime(ctx context.Context, limits Limits) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := wasi_snapshot_preview1.Instantiate(ctx, sb.Wazero()); err != nil {
+	if err := sb.EnableWASI(ctx); err != nil {
 		sb.Close(ctx)
 		return nil, fmt.Errorf("cmark: wasi: %w", err)
 	}
@@ -93,7 +89,7 @@ func (r *Runtime) Parse(ctx context.Context, source []byte) (*Node, error) {
 	if len(source) > r.limits.MaxSource {
 		return nil, ErrTooLong
 	}
-	m, err := r.sandbox.Instantiate(ctx, r.compiled, wazero.NewModuleConfig().WithName("").WithStartFunctions("_initialize"))
+	m, err := r.sandbox.Open(ctx, r.compiled, "_initialize")
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +117,7 @@ func (r *Runtime) Parse(ctx context.Context, source []byte) (*Node, error) {
 	return root, nil
 }
 
-func (r *Runtime) call(ctx context.Context, m api.Module, source []byte) ([]byte, uint64, error) {
+func (r *Runtime) call(ctx context.Context, m sandbox.Module, source []byte) ([]byte, uint64, error) {
 	fn := func(name string, args ...uint64) (uint64, error) {
 		f := m.ExportedFunction(name)
 		if f == nil {

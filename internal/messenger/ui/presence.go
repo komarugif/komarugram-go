@@ -29,6 +29,10 @@ const (
 	// calmPaid takes the paid stickers and emoji that cannot be sent out of the
 	// panel.
 	calmPaid
+	// calmMentions and calmReactions hide the badges and the buttons of the
+	// unread mentions and reactions.
+	calmMentions
+	calmReactions
 )
 
 // withCalm makes c what the frame of gtx hides.
@@ -45,6 +49,12 @@ func withCalm(gtx layout.Context, c preferences.Calm) {
 	}
 	if c.HidesPaid() {
 		bits |= calmPaid
+	}
+	if c.HidesMentions() {
+		bits |= calmMentions
+	}
+	if c.HidesReactions() {
+		bits |= calmReactions
 	}
 	gtx.Values[calmKey] = bits
 }

@@ -42,7 +42,7 @@ type sharedResult struct {
 }
 type chatInfo struct {
 	summaryHeight  heightTransition
-	cardHeights    [5]heightTransition
+	cardHeights    [7]heightTransition
 	loader         loadingIndicator
 	giftGeneration uint64
 	drawAvatar     avatarLayout
@@ -76,9 +76,13 @@ type chatInfo struct {
 	result            chan sharedResult
 	close, back       surface
 	retry, moreButton surface
-	modal             modal
-	sections          map[model.SharedKind]*settingsItem
-	themesButton      settingsItem
+	// steps are the ways back to what the info showed before the profile it
+	// shows, and stepButton the header's that goes back one (info_steps.go).
+	steps        []infoStep
+	stepButton   surface
+	modal        modal
+	sections     map[model.SharedKind]*settingsItem
+	themesButton settingsItem
 	// username copies the chat's @username, and usernameLink its link, as
 	// AyuGram's Copy Username and Copy Username as Link.
 	usernames              model.UsernameSource
@@ -107,6 +111,17 @@ type chatInfo struct {
 	// info of a group's member who has no chat with the account yet.
 	openChat func()
 	goToChat settingsItem
+	// sendGift opens the dialog that sends a gift to the chat, which
+	// giftTaker tells to take them; nil where the client cannot. giftButton
+	// is its row.
+	sendGift   func(model.Chat)
+	giftTaker  func(chat int64) model.GiftTaker
+	giftButton settingsItem
+	// block blocks the user, or unblocks, as blocker tells; blockButton is its
+	// row.
+	blocker     model.Blocker
+	block       func(model.Chat)
+	blockButton settingsItem
 	// closed is set for a chat the account may not read: its info has none
 	// of its media.
 	closed bool
@@ -252,7 +267,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 			return true
 		}
 		if p.section == "" && !p.themePage && !p.qr.shown {
-			return false
+			return p.stepBack()
 		}
 		p.goBack()
 		return true
@@ -261,7 +276,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 }
 func (p *chatInfo) Open(c model.Chat) {
 	p.stop()
-	p.openChat, p.closed = nil, false
+	p.openChat, p.closed, p.steps = nil, false, nil
 	p.visible = true
 	p.modal.Open()
 	p.chat = c
@@ -347,6 +362,7 @@ func (p *chatInfo) Close() {
 	p.stop()
 	p.resetMessages()
 	p.visible = false
+	p.steps = nil
 	p.qr.reset()
 	p.modal.Hide()
 	p.renderer.media.Clear()
@@ -657,6 +673,10 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.back.Clicked(gtx) {
 		p.goBack()
 	}
+	p.trimSteps()
+	if p.stepButton.Clicked(gtx) && p.section == "" && !p.themePage && !p.qr.shown {
+		p.stepBack()
+	}
 	for k, c := range p.sections {
 		if c.click.Clicked(gtx) {
 			p.selectSection(k)
@@ -722,6 +742,12 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.updateQR(gtx, l)
 	if p.themesButton.click.Clicked(gtx) {
 		p.OpenTheme()
+	}
+	if p.giftButton.click.Clicked(gtx) && p.offersGift() {
+		p.sendGift(p.chat)
+	}
+	if p.blockButton.click.Clicked(gtx) && p.blockRights().Can {
+		p.block(p.chat)
 	}
 	if p.retry.Clicked(gtx) {
 		p.load(p.section == "")
@@ -1020,6 +1046,16 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				}, 6)
 			}), vspace(12),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !p.offersGift() {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return p.cardHeights[5].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.giftButton.Layout(gtx, iconGift, l.T("gift_send.title"), l.T("gift_send.row_about"))
+					}, 6)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				kinds := p.visibleKinds()
 				if len(kinds) == 0 {
 					return layout.Dimensions{}
@@ -1039,8 +1075,36 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 				}, 6)
 			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				r := p.blockRights()
+				if !r.Can {
+					return layout.Dimensions{}
+				}
+				icon, about := iconBlock, "block.row_about"
+				if r.Blocked {
+					icon, about = iconUnblock, "block.row_blocked"
+				}
+				return layout.Inset{Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return p.cardHeights[6].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.blockButton.Layout(gtx, icon, blockLabel(r, l), l.T(about))
+					}, 6)
+				})
+			}),
 		)
 	})
+}
+
+// blockRights are what may be done about the user shown.
+func (p *chatInfo) blockRights() model.BlockRights {
+	if p.own != nil || p.blocker == nil || p.block == nil {
+		return model.BlockRights{}
+	}
+	return p.blocker.BlockRights(p.chat.ID)
+}
+
+// offersGift tells whether a gift may be sent to the chat shown.
+func (p *chatInfo) offersGift() bool {
+	return p.own == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
 }
 
 // layoutSummary is the shared song, channel and bio card for both profile

@@ -89,10 +89,7 @@ func (s *Store) putDraft(chat int64, top int, from, randomID int64, msg *tg.Mess
 		c.mu.Unlock()
 		return
 	}
-	names := make(map[int64]string, len(c.peers))
-	for id, p := range c.peers {
-		names[id] = p.Name
-	}
+	names, _ := c.peerNames()
 	m, _ := convertMessage(c.account, msg, names)
 	// The article's media download as a message's do.
 	if rich, ok := msg.GetRichMessage(); ok {

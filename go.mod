@@ -18,7 +18,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.35.5
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20210519020934-456a8d69b780
-	github.com/tetratelabs/wazero v1.12.0
+	github.com/tetratelabs/wazero v1.12.1-0.20261207235831-403749ff39e0
 	go.uber.org/multierr v1.11.0
 	go.uber.org/zap v1.28.0
 	golang.org/x/crypto v0.57.0
@@ -68,7 +68,11 @@ require (
 replace gio-mw => ./third_party/gio-mw
 
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
-replace gioui.org => github.com/komarugif/gio v0.0.0-20261220140306-c6e5da746682
+replace gioui.org => github.com/komarugif/gio v0.0.0-20261226015621-1275b2020177
+
+// gotd with a key exchange fast enough for a browser's one thread; its
+// LOCAL_CHANGES.md: https://github.com/komarugif/td
+replace github.com/gotd/td => github.com/komarugif/td v0.0.0-20261222041501-a3e5d144e2ba
 
 // Oto with outputs that let go of the system's stream when suspended:
 // third_party/oto/LOCAL_CHANGES.md.

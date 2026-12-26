@@ -19,6 +19,7 @@ import (
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 )
 
 // holdPreviewDelay is how long an emoji, a sticker or a GIF is held before
@@ -29,9 +30,10 @@ const holdPreviewDelay = 500 * time.Millisecond
 // holdPreview shows an item of a grid of emoji, stickers or GIFs large over
 // the whole window while the mouse button is held on it, as Telegram
 // Desktop's MediaPreviewWidget: the panel of the composer and the box of a
-// set. It takes no pointer: moved over the grid with the button held, it
-// shows the item under it, and released, it closes, and the release
-// chooses nothing.
+// set. Once shown it takes the pointer from the grid, which would scroll by
+// it: a finger does everywhere, and a mouse on Android. Moved over the grid
+// with the button held, it shows the item under it, and released, it closes,
+// and the release chooses nothing.
 //
 // A grid lays out its rows in a layout.List and tells each row's height
 // (row) and each item's place in it (tile); area, laid out over the grid
@@ -44,10 +46,16 @@ type holdPreview struct {
 	pressed, active bool
 	since           time.Time
 	at              f32.Point
+	// touch is set for a finger, which asks for the item's menu when lifted,
+	// as in Telegram for Android; id is the pointer, start where it was
+	// pressed.
+	touch bool
+	id    pointer.ID
+	start f32.Point
 	// swallow is set in the frame of the release that closed it: the
 	// click of the tile under it chooses nothing.
 	swallow bool
-	// menu is the tile right-clicked in this frame, at menuAt, -1 for
+	// menu is the tile right-clicked, or held and let go, in this frame, at menuAt, -1 for
 	// none: the grid opens its menu.
 	menu   int
 	menuAt f32.Point
@@ -85,24 +93,41 @@ func (h *holdPreview) Update(gtx layout.Context) {
 		}
 		switch e.Kind {
 		case pointer.Press:
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonPrimary {
+			if h.pressed && h.touch {
+				break // A second finger.
+			}
+			if primaryPress(e) {
 				h.pressed, h.active, h.since, h.at = true, false, gtx.Now, e.Position
+				h.touch, h.id, h.start = e.Source == pointer.Touch, e.PointerID, e.Position
 				gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(holdPreviewDelay)})
 			}
-			if e.Source == pointer.Mouse && e.Buttons == pointer.ButtonSecondary && !h.pressed {
+			if secondaryPress(e) && !h.pressed {
 				h.menu, h.menuAt = h.tileAt(e.Position), e.Position
 			}
 		case pointer.Drag:
-			if h.pressed {
-				h.at = e.Position
+			if !h.pressed || e.PointerID != h.id {
+				break
+			}
+			h.at = e.Position
+			if h.touch && !h.active && movedOff(gtx, h.start, h.at) {
+				h.pressed = false
 			}
 		case pointer.Release, pointer.Cancel:
+			if e.Kind == pointer.Release && e.PointerID != h.id {
+				break
+			}
 			h.swallow = h.active
+			if h.active && h.touch && e.Kind == pointer.Release {
+				h.menu, h.menuAt = h.tileAt(e.Position), e.Position
+			}
 			h.pressed, h.active = false, false
 		}
 	}
 	if h.pressed && !h.active && !gtx.Now.Before(h.since.Add(holdPreviewDelay)) {
 		h.active = h.under() >= 0
+		if h.active {
+			gtx.Execute(pointer.GrabCmd{Tag: h, ID: h.id})
+		}
 	}
 	if h.active {
 		if i := h.under(); i >= 0 {
@@ -184,6 +209,11 @@ func (h *holdPreview) area(gtx layout.Context, size image.Point, list *layout.Li
 // Shown reports whether it shows an item.
 func (h *holdPreview) Shown() bool { return h.active }
 
+// holdsPreview tells whether an item is held over the window.
+func (p *chatPage) holdsPreview() bool {
+	return p != nil && (p.composer != nil && p.composer.preview.Shown() || p.stickers.preview.Shown())
+}
+
 // layoutHoldPreview draws over the whole window the item of the composer's
 // picker or of the box of a set held, if any.
 func (p *chatPage) layoutHoldPreview(gtx layout.Context) {
@@ -199,7 +229,7 @@ func (p *chatPage) layoutHoldPreview(gtx layout.Context) {
 }
 
 // Layout draws the item shown over the whole window, on the viewer's
-// backdrop, taking no pointer: what is under it goes on taking the moves.
+// backdrop. The moves go on to the area over the grid (area).
 func (h *holdPreview) Layout(gtx layout.Context, p *chatPage) {
 	if !h.active {
 		return
@@ -255,7 +285,9 @@ func (h *holdPreview) Layout(gtx layout.Context, p *chatPage) {
 		if h.gif {
 			defer clip.UniformRRect(image.Rectangle{Max: shown}, gtx.Dp(12)).Push(gtx.Ops).Pop()
 		}
-		return widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		dims := widget.Image{Src: p.images.Op(im), Fit: widget.Contain}.Layout(gtx)
+		status.Hole.Draw(gtx, shown, pagevideo.Style{Radius: gtx.Dp(12), Above: true})
+		return dims
 	})
 	if item.Emoji != "" && !h.gif {
 		// The sticker's emoji over it, as Telegram Desktop's.

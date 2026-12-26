@@ -48,6 +48,11 @@ type outgoingEntry struct {
 	Forward        *outgoingForward
 	// Cancelled are the files, by their place in the message, taken out of it.
 	Cancelled map[int]bool `json:",omitempty"`
+	// Scheduled are the ids, among the scheduled of the chat, of the messages
+	// Telegram took to send later, until it does; Due is when, by its clock,
+	// 0 for what goes at once (send_later.go).
+	Scheduled map[int64]int `json:",omitempty"`
+	Due       int           `json:",omitempty"`
 	pending   []*pendingMessage
 	result    *outgoingResult
 	// cancels end the uploads going on, sending are the files a request
@@ -129,7 +134,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		s.history.mu.Lock()
 		if _, ok := s.history.peers[e.Peer.key()]; !ok {
-			s.history.peers[e.Peer.key()] = e.Peer
+			s.history.setPeer(e.Peer.key(), e.Peer)
 		}
 		if isThread(e.Chat) {
 			if s.history.threads == nil {
@@ -369,6 +374,7 @@ func (s *Store) stopOutgoing() {
 func (s *Store) runOutgoing(ctx context.Context) {
 	q := &s.outbox
 	for ctx.Err() == nil {
+		later := s.ghostSettings().SendLater
 		s.history.mu.Lock()
 		online := s.history.api != nil
 		s.history.mu.Unlock()
@@ -381,7 +387,11 @@ func (s *Store) runOutgoing(ctx context.Context) {
 			if e.Error != "" || blocked[e.Chat] {
 				continue
 			}
-			blocked[e.Chat] = true
+			// One with Telegram already holds back only what would go at once,
+			// and so before it.
+			if !later || !e.waits() {
+				blocked[e.Chat] = true
+			}
 			delay := time.Until(e.RetryAt)
 			// A sticker that stays on this device needs no connection.
 			if !online && !e.LocalSticker {
@@ -449,12 +459,16 @@ func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err erro
 		return errOutgoingCancelled
 	}
 	e.stop = cancel
+	waits := e.waits()
 	q.mu.Unlock()
 	defer func() {
 		q.mu.Lock()
 		e.stop, e.sending = nil, nil
 		q.mu.Unlock()
 	}()
+	if waits {
+		return s.checkLater(ctx, e)
+	}
 	if e.ResolveSticker {
 		if err := s.resolveOutgoingSticker(ctx, e); err != nil {
 			return err
@@ -465,7 +479,7 @@ func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err erro
 	}
 	msg := e.Request
 	if msg.Files == nil {
-		if _, ok := e.Done[msg.RandomID]; ok {
+		if _, ok := s.part(e, msg.RandomID); ok {
 			return s.restoreOutgoingEmoji(ctx, e)
 		}
 	}
@@ -557,6 +571,17 @@ func (s *Store) finishOutgoing(e *outgoingEntry, err error) {
 	defer q.mu.Unlock()
 	if e.abandoned {
 		s.dropOutgoing(e)
+		s.changed()
+		return
+	}
+	if err == nil && e.waits() && !s.arrived(e) {
+		// Telegram has it: who waits for it to be sent waits no more, and the
+		// history shows it on its way until it is.
+		s.awaitLater(e)
+		if !e.result.finished {
+			e.result.finished = true
+			close(e.result.done)
+		}
 		s.changed()
 		return
 	}

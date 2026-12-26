@@ -49,12 +49,12 @@ func (r *Runtime) OpenFile(ctx context.Context, file *mp4.File) (*Video, error) 
 		return nil, err
 	}
 	v := &Video{File: file, decoder: decoder}
-	v.scaler.Colors = fileColors(file)
+	v.scaler.Colors = FileColors(file)
 	return v, nil
 }
 
-// fileColors is how the pictures of file are read: as it tells, or as players guess.
-func fileColors(file *mp4.File) resample.Colors {
+// FileColors is how the pictures of file are read: as it tells, or as players guess.
+func FileColors(file *mp4.File) resample.Colors {
 	colors := resample.Colors{Limited: !file.FullRange}
 	switch file.Matrix {
 	case 1, 7: // BT.709, SMPTE 240M, which lies near it
@@ -79,16 +79,14 @@ func (v *Video) Duration() time.Duration { return v.File.Duration }
 // the loop again after its last picture. The picture is read with Picture.
 func (v *Video) Next(ctx context.Context) (int, error) {
 	for {
-		picture, err := v.decoder.Receive(ctx)
+		picture, err := v.step(ctx)
 		switch {
 		case err == nil:
 			v.picture = picture
 			v.shown++
 			return v.shown - 1, nil
 		case errors.Is(err, errAgain):
-			if err := v.feed(ctx); err != nil {
-				return 0, err
-			}
+			continue
 		case errors.Is(err, errEOF):
 			if v.shown == 0 {
 				return 0, fmt.Errorf("h264: the stream holds no pictures")
@@ -102,36 +100,6 @@ func (v *Video) Next(ctx context.Context) (int, error) {
 			return 0, err
 		}
 	}
-}
-
-// feed sends the decoder the next sample, or the end of the stream.
-func (v *Video) feed(ctx context.Context) error {
-	if v.next < v.File.Len() {
-		sample, err := v.File.Sample(v.next, v.sample)
-		if err != nil {
-			return err
-		}
-		v.sample = sample
-		v.next++
-		err = v.decoder.Send(ctx, sample)
-		var broken *StreamError
-		switch {
-		case err == nil || errors.As(err, &broken):
-			// A broken sample is FFmpeg's to conceal.
-			return nil
-		case errors.Is(err, errAgain), errors.Is(err, errEOF):
-			return fmt.Errorf("h264: the decoder takes no samples")
-		}
-		return err
-	}
-	if v.ended {
-		return fmt.Errorf("h264: the decoder asks for samples after the end")
-	}
-	v.ended = true
-	if err := v.decoder.Send(ctx, nil); err != nil && !errors.Is(err, errEOF) {
-		return err
-	}
-	return nil
 }
 
 // Pictures is how many pictures one loop shows.

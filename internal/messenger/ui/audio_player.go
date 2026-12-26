@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -22,9 +23,11 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/messenger/wasmmodule"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/drdec"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/opus"
 	"komarugram/pkg/voice"
@@ -77,7 +80,7 @@ type audioPlayer struct {
 	music *musicQueue
 	// Short songs and voice/podcast playback keep separate tempo preferences.
 	// Zero means the original tempo for either.
-	stretch        *audio.Stretched
+	stretch        tempoControl
 	speed          float64
 	saveSpeed      func(float64)
 	musicSpeed     float64
@@ -100,6 +103,8 @@ type audioPlayer struct {
 	release  func()
 	// video makes the pictures of a video message that plays.
 	video *roundVideo
+	// pageRound is it where the page plays it, sound and all.
+	pageRound *pageRound
 	// work counts what else uses the decoder or the file: they are freed
 	// once it is done.
 	work    *sync.WaitGroup
@@ -135,6 +140,11 @@ type audioPlayer struct {
 	fading                    []*fadingTrack
 }
 
+type tempoControl interface {
+	SetTempo(float64)
+	Tempo() float64
+}
+
 // audioPlayback is an *audio.Playback, or what a test gives instead.
 type audioPlayback interface {
 	Pause()
@@ -145,6 +155,20 @@ type audioPlayback interface {
 	SeekSample(pos int64) error
 	SetVolume(volume float64)
 	Close()
+}
+
+// preparePlayback opens a paused output for tracks, messages and the video
+// viewer. Native builds and browsers without AudioWorklet use Oto's mixer.
+func preparePlayback(ctx context.Context, kind model.MessageKind, reader audio.Source, src *audioSource, stretch *audio.Stretched, samples int64, fail func(error)) (audioPlayback, error) {
+	out, err := prepareWorklet(ctx, kind, reader, src, stretch, samples, fail)
+	if err != nil || out != nil {
+		return out, err
+	}
+	mixed, err := audio.Prepare(src)
+	if err != nil {
+		return nil, err
+	}
+	return mixed, nil
 }
 
 // audioState is what the player tells of a message.
@@ -268,6 +292,22 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 	}
 	switch audioFormat(m) {
 	case "aac", "round":
+		if stream, err := mp4Opus(f); err == nil {
+			return playOpus(ctx, stream)
+		} else if !errors.Is(err, mp4.ErrUnsupportedAudio) {
+			return nil, 0, nil, fmt.Errorf("%w: %w", errFormat, err)
+		}
+		system := &systemDecoding.audio
+		if m.Kind == model.MessageRound {
+			system = &systemDecoding.video
+		}
+		if system.Load() {
+			s, err := mediacodec.OpenSound(f.r, f.size)
+			if err == nil {
+				return resampled(s, nil, func() { _ = s.Close() })
+			}
+			log.Printf("a sound is not decoded by the system: %v", err)
+		}
 		module, err := wasmmodule.AACDec.Load(ctx)
 		if err != nil {
 			// No decoder to fetch, offline say: the external player may
@@ -308,6 +348,26 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 		// Vorbis, say.
 		return nil, 0, nil, fmt.Errorf("%w: %w", errFormat, err)
 	}
+	return playOpus(ctx, stream)
+}
+
+// mp4Opus is the Opus sound of the MP4 file f, which video messages recorded
+// in a browser without an AAC encoder have; mp4.ErrUnsupportedAudio when its
+// sound is of another codec.
+func mp4Opus(f *audioFile) (*opus.Stream, error) {
+	track, err := mp4.DemuxOpusAt(f.r, f.size)
+	if err != nil {
+		return nil, err
+	}
+	// Opus has 48000 units a second in MP4, whatever it was made of.
+	if track.Timescale != opus.Rate {
+		return nil, fmt.Errorf("Opus of %d units a second", track.Timescale)
+	}
+	return opus.NewTimedStream(track.Config, track.Starts, track.Unit)
+}
+
+// playOpus is openAudio for an Opus stream.
+func playOpus(ctx context.Context, stream *opus.Stream) (audio.Source, int64, func(), error) {
 	rt, err := opus.NewRuntime(ctx)
 	if err != nil {
 		return nil, 0, nil, err
@@ -366,16 +426,22 @@ func (v *audioPlayer) waveform(m model.Message) []byte {
 }
 
 // roundPicture is the picture of video message m to draw, side pixels
-// across, while m plays; nil otherwise, and before its first picture.
-func (v *audioPlayer) roundPicture(m model.Message, now time.Time, side int) image.Image {
+// across, while m plays; nil otherwise, and before its first picture. Where
+// the page plays it that is a still, and the hole shows the video over it.
+func (v *audioPlayer) roundPicture(m model.Message, now time.Time, side int) (image.Image, pagevideo.Hole) {
 	v.mu.Lock()
-	video := v.video
+	video, page := v.video, v.pageRound
 	playing := v.key == m.Key && v.key != (model.MessageKey{})
 	v.mu.Unlock()
-	if video == nil || !playing {
-		return nil
+	switch {
+	case !playing:
+		return nil, pagevideo.Hole{}
+	case page != nil:
+		return page.still, page.clip.Hole(true)
+	case video == nil:
+		return nil, pagevideo.Hole{}
 	}
-	return video.take(now, side)
+	return video.take(now, side), pagevideo.Hole{}
 }
 
 // takeExternal is the message to open in the external player, once, and
@@ -580,6 +646,13 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 		if err != nil {
 			return err
 		}
+		if pagevideo.Supported {
+			err := v.loadPageRound(ctx, p, m, data, seek, work)
+			if !errors.Is(err, pagevideo.ErrFormat) {
+				return err
+			}
+			// Decoded here, then.
+		}
 		f = fileOf(data)
 		if video, err = openRound(ctx, data); err != nil {
 			return err
@@ -621,17 +694,13 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 			source.setFade(samplesOf(fadeIn), samplesOf(fadeOut), samples)
 			source.setDelay(samplesOf(delay))
 		}
-		if prepare == nil {
-			prepare = func(src audio.Source) (audioPlayback, error) {
-				p, err := audio.Prepare(src)
-				if err != nil {
-					// Not a nil *audio.Playback in an audioPlayback.
-					return nil, err
-				}
-				return p, nil
-			}
+		if prepare != nil {
+			playback, err = prepare(source)
+		} else {
+			playback, err = preparePlayback(ctx, m.Kind, reader, source, stretch, samples, func(err error) {
+				v.fail(ctx, m, p, 0, err)
+			})
 		}
-		playback, err = prepare(source)
 	}
 	v.mu.Lock()
 	if err != nil || ctx.Err() != nil || v.key != m.Key {
@@ -647,7 +716,10 @@ func (v *audioPlayer) load(ctx context.Context, p *chatPage, m model.Message, se
 	v.lyricsFile = f
 	v.stretch, v.video = stretch, video
 	playback.SetVolume(v.volume)
-	stretch.SetTempo(v.tempoLocked())
+	if tempo, ok := playback.(tempoControl); ok {
+		v.stretch = tempo
+	}
+	v.stretch.SetTempo(v.tempoLocked())
 	// A replacement may have been selected while the output was opening.
 	// Only the current request reaches the mixer, serialized with stopLocked.
 	playback.Resume()
@@ -913,6 +985,10 @@ func (v *audioPlayer) stopLocked() {
 	if v.playback != nil {
 		v.playback.Close()
 	}
+	if v.pageRound != nil {
+		v.pageRound.clip.Close()
+		v.pageRound = nil
+	}
 	if release, source, work := v.release, v.source, v.work; release != nil {
 		// The output may be reading the source: its decoder is freed once
 		// it is done, and the UI does not wait for that.
@@ -1089,7 +1165,7 @@ func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (au
 	state.uploading, state.uploaded = uploading, transferShare(upload.Done, upload.Total)
 	if state.playing || state.loading {
 		// The time and the progress move while it plays.
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(audioRowInterval())})
 	}
 	return state, vr.progress(state)
 }

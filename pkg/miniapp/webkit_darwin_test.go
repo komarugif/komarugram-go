@@ -69,7 +69,7 @@ func TestWebKitPanel(t *testing.T) {
 				continue
 			}
 			var err error
-			host, err = OpenEmbedded(context.Background(), server.URL+"/one", ev.View, image.Rectangle{}, func(EmbedState) { win.Invalidate() })
+			host, err = OpenEmbedded(context.Background(), t.TempDir(), server.URL+"/one", ev.View, image.Rectangle{}, func(EmbedState) { win.Invalidate() })
 			if err != nil {
 				t.Fatal(err)
 			}

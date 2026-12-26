@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"komarugram/pkg/mp4"
+	"komarugram/pkg/planes"
 	"komarugram/pkg/program"
 	"komarugram/pkg/resample"
 )
@@ -105,7 +106,7 @@ func (d *fakeDevice) decode(p *picture) error {
 }
 
 func (d *fakeDevice) read(surface int, sps *SPS, dst *image.YCbCr) error {
-	sizeYCbCr(dst, sps.Width(), sps.Height())
+	planes.Size(dst, sps.Width(), sps.Height())
 	clear(dst.Y)
 	dst.Y[0], dst.Y[1] = byte(d.surfaces[surface]), byte(d.surfaces[surface]>>8)
 	return nil

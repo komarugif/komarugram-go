@@ -3,7 +3,9 @@
 // Package voice records voice messages as Telegram sends them: the
 // microphone is read by ffmpeg, as the external player plays media, into
 // 16-bit mono PCM; ffmpeg encodes it to Opus in an OGG file; and Waveform
-// packs the picture of its loudness that Telegram draws.
+// packs the picture of its loudness that Telegram draws. In a browser the
+// page does what ffmpeg does (web/recorder.js), and on Android the system
+// (input_android.go).
 package voice
 
 import (
@@ -32,11 +34,23 @@ const (
 	MaxDuration = 100 * time.Minute
 )
 
-// ErrNoFFmpeg is returned when ffmpeg is not installed.
+// ErrNoFFmpeg is returned when ffmpeg is not installed, or a browser cannot
+// record without it.
 var ErrNoFFmpeg = errors.New("ffmpeg is not installed")
 
-// FFmpeg finds the configured executable or a system installation.
+// These are why the microphone was not opened, where it is told.
+var (
+	ErrMic    = errors.New("no microphone")
+	ErrAccess = errors.New("capture access denied")
+	ErrBusy   = errors.New("capture device busy")
+)
+
+// FFmpeg finds the configured executable or a system installation. It is ""
+// where a browser or Android does its work.
 func FFmpeg(custom string) (string, error) {
+	if page != nil {
+		return "", page()
+	}
 	path := video.ResolveFFmpeg(custom)
 	if path == "" {
 		return "", ErrNoFFmpeg
@@ -55,15 +69,31 @@ type Recorder struct {
 	// level is the peak of the latest samples, from 0 to 1.
 	level   float32
 	stopped bool
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	err     error
-	done    chan struct{}
+	// quit asks a native recorder to stop and give the rest of its sound.
+	quit  func()
+	cmd   *exec.Cmd
+	stdin io.WriteCloser
+	err   error
+	done  chan struct{}
 }
 
 // native records the microphone where ffmpeg cannot, until the recording
 // stops, and reports whether any sound came; nil where ffmpeg does.
 var native func(r *Recorder) (bool, error)
+
+// page tells whether the browser or Android records and encodes, with
+// nativeEncode, or returns ErrNoFFmpeg; nil where ffmpeg does.
+var (
+	page         func() error
+	nativeEncode func(ctx context.Context, pcm []int16, path string) error
+)
+
+// extension is what Extension tells.
+var extension = func() string { return ".ogg" }
+
+// Extension is what the name of the file Encode writes ends in: its format is
+// told by it. It is ".ogg" but on an Android with no encoder of Opus.
+func Extension() string { return extension() }
 
 // Start starts recording: with the native recorder where there is one,
 // else with ffmpeg, trying the system's inputs in turn
@@ -253,6 +283,9 @@ func (r *Recorder) Stop() ([]int16, error) {
 		io.WriteString(r.stdin, "q")
 		r.stdin.Close()
 	}
+	if r.quit != nil {
+		r.quit()
+	}
 	r.mu.Unlock()
 	select {
 	case <-r.done:
@@ -286,6 +319,9 @@ func Duration(pcm []int16) time.Duration { return samplesDuration(len(pcm)) }
 
 // Encode writes pcm to path as Opus in OGG, the voice messages' format.
 func Encode(ctx context.Context, ffmpeg string, pcm []int16, path string) error {
+	if nativeEncode != nil {
+		return nativeEncode(ctx, pcm, path)
+	}
 	data := make([]byte, 2*len(pcm))
 	for i, s := range pcm {
 		binary.LittleEndian.PutUint16(data[2*i:], uint16(s))

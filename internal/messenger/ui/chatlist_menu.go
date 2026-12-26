@@ -43,6 +43,10 @@ const (
 	chatRowPin chatRowAction = iota
 	chatRowUnpin
 	chatRowRead
+	// chatRowReadMentions and chatRowReadReactions read all of a kind, as the
+	// menus of the buttons over the history do.
+	chatRowReadMentions
+	chatRowReadReactions
 	chatRowUngroup
 	chatRowCommunity
 	chatRowFolderPin
@@ -51,6 +55,10 @@ const (
 	chatRowRemoveFolder
 	chatRowArchive
 	chatRowUnarchive
+	chatRowBlock
+	chatRowClear
+	chatRowDelete
+	chatRowLeave
 	chatRowActions
 )
 
@@ -69,11 +77,26 @@ type chatRowMenu struct {
 	folderChoice chatFolderChoice
 	folderSave   chan error
 	folderNotice string
+	// createFolder opens the editor on a new folder with chat in it, nil
+	// where there is none.
+	createFolder func(chat int64)
 	archiveStore model.ChatArchiveActions
 	archiveOn    func() bool
 	archiveSave  chan error
 	archiveMove  chatRowAction
 	section      section
+	// remover tells what of a chat can be taken away, and remove asks before
+	// it is; blocker and block are the same of blocking its user.
+	remover model.ChatRemover
+	remove  func(chat model.Chat, clear bool)
+	blocker model.Blocker
+	block   func(chat model.Chat)
+	// marker reads the unread mentions and reactions, nil for a store without
+	// them; calm is what the frame hides.
+	marker model.UnreadMarker
+	calm   calm
+	// frozen is the account's, which changes nothing then.
+	frozen *frozenView
 	// premium tells the pin limit; nil skips the check.
 	premium model.PremiumSource
 	// invalidate redraws the window when a pin is answered.
@@ -89,10 +112,13 @@ type chatRowMenu struct {
 	menu  contextMenu
 	open  bool
 	id    int64
+	kind  model.ChatKind
 	at    image.Point
 	press f32.Point
 	rect  image.Rectangle
 	rows  map[int64]*byte
+	holds map[int64]*menuPress
+	touch *touchInput
 	items [chatRowActions]surface
 	area  byte
 	// dismiss takes the presses around the open menu, and focus the keyboard
@@ -101,11 +127,23 @@ type chatRowMenu struct {
 	focus   bool
 	// shown are the actions of the open menu.
 	shown []chatRowAction
+	// nest is the submenu of folders, of the item that adds to one; nested
+	// says that it has room beside the menu, in window, where the list's rows
+	// start at origin. folders are what it shows, folderRows and newFolder
+	// its rows.
+	nest           submenu
+	nested         bool
+	window, origin image.Point
+	folders        []nestedFolder
+	folderRows     map[int64]*surface
+	newFolder      surface
 
 	mu sync.Mutex
 	// failed is what the last pin came to, for the list's toast, until it
 	// is told.
 	failed error
+	// unread is what reading the mentions or the reactions came to, likewise.
+	unread error
 }
 
 // row is the tag that takes the right clicks on the row of chat.
@@ -141,7 +179,7 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 			out = append(out, chatRowArchive)
 		}
 	}
-	if m.folderStore != nil && m.folderSave == nil && c.Kind != model.KindCommunity {
+	if m.folderStore != nil && (m.folderSave == nil || m.nest.open) && c.Kind != model.KindCommunity {
 		var add, remove bool
 		for _, f := range m.folderStore.Folders() {
 			if f.ID == 0 {
@@ -150,6 +188,8 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 			if sec.kind == sectionArchive {
 				f = f.ForArchive()
 			}
+			// The submenu shows the folders the chat is in too.
+			add = add || m.nested
 			if !f.Contains(c) {
 				add = true
 				continue
@@ -166,12 +206,23 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 		if add {
 			out = append(out, chatRowAddFolder)
 		}
-		if remove {
+		// The submenu takes the chat out of a folder too: the item is for the
+		// dialog, or for who hid the one with the submenu.
+		if remove && (!m.nested || slices.Contains(m.menus.layout(menuChatRow).Hidden, chatRowActionID(chatRowAddFolder))) {
 			out = append(out, chatRowRemoveFolder)
 		}
 	}
 	if c.Unread > 0 {
 		out = append(out, chatRowRead)
+	}
+	if m.marker != nil {
+		// What the settings hide is not offered either.
+		if c.UnreadMentions > 0 && m.calm&calmMentions == 0 {
+			out = append(out, chatRowReadMentions)
+		}
+		if c.UnreadReactions > 0 && m.calm&calmReactions == 0 {
+			out = append(out, chatRowReadReactions)
+		}
 	}
 	if c.Kind == model.KindCommunity && c.Collapsed && m.ungroup != nil {
 		out = append(out, chatRowUngroup)
@@ -179,7 +230,47 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	if c.Community != 0 && c.Kind != model.KindCommunity && m.openCommunity != nil {
 		out = append(out, chatRowCommunity)
 	}
-	return arrangeMenu(m.menus, menuChatRow, out, chatRowActionID)
+	return arrangeMenu(m.menus, menuChatRow, append(out, m.removals(c)...), chatRowActionID)
+}
+
+// removals are the items that block c's user, clear its history, delete it and
+// leave it, in Telegram Desktop's order: the list offers to block only users
+// who are no contacts.
+func (m *chatRowMenu) removals(c model.Chat) []chatRowAction {
+	if c.Kind == model.KindCommunity || m.frozen.Frozen() {
+		return nil
+	}
+	var out []chatRowAction
+	if m.blocker != nil && m.block != nil {
+		if r := m.blocker.BlockRights(c.ID); r.Can && !r.Contact {
+			out = append(out, chatRowBlock)
+		}
+	}
+	if m.remover == nil || m.remove == nil {
+		return out
+	}
+	can := m.remover.Removals(c.ID)
+	if can.Clear {
+		out = append(out, chatRowClear)
+	}
+	if can.Delete {
+		out = append(out, chatRowDelete)
+	}
+	if can.Leave {
+		out = append(out, chatRowLeave)
+	}
+	return out
+}
+
+// label names a in the menu of c.
+func (m *chatRowMenu) label(a chatRowAction, l localization.Catalog) string {
+	switch a {
+	case chatRowBlock:
+		return blockLabel(m.blocker.BlockRights(m.id), l)
+	case chatRowDelete, chatRowLeave:
+		return removalLabel(m.kind, a == chatRowLeave, l)
+	}
+	return chatRowLabel(a, l)
 }
 
 func chatRowLabel(a chatRowAction, l localization.Catalog) string {
@@ -204,6 +295,12 @@ func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 		return l.T("chat_row.ungroup")
 	case chatRowCommunity:
 		return l.T("chat_row.community")
+	case chatRowClear:
+		return l.T("removal.clear")
+	case chatRowReadMentions:
+		return l.T("marks.read_mentions")
+	case chatRowReadReactions:
+		return l.T("marks.read_reactions")
 	}
 	return l.T("chat_row.read")
 }
@@ -218,20 +315,48 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 		return iconUnarchive
 	case chatRowRead:
 		return iconRead
+	case chatRowReadMentions:
+		return iconMention
+	case chatRowReadReactions:
+		return iconHeart
 	case chatRowUngroup:
 		return iconUngroup
 	case chatRowCommunity:
 		return iconKindCommunity
+	case chatRowBlock:
+		return iconBlock
+	case chatRowClear:
+		return iconClearHistory
+	case chatRowDelete:
+		return iconDelete
+	case chatRowLeave:
+		return iconLogOut
 	}
 	return iconPinChat
 }
 
-// update opens the menu on a right click and does what its items are
+// show opens the menu of chat id where it was pressed, if it has one.
+func (m *chatRowMenu) show(gtx layout.Context, sec section, chats []model.Chat, id int64) {
+	c, ok := chatByID(chats, id)
+	if !ok || m.folderChoice.modal.Shown() {
+		return
+	}
+	at := image.Pt(int(m.press.X), int(m.press.Y))
+	if m.nested = m.hasRoom(gtx, at); len(m.actions(c, sec)) == 0 {
+		return
+	}
+	m.open, m.id, m.kind, m.focus, m.section = true, id, c.Kind, true, sec
+	m.menu, m.nest, m.at = contextMenu{}, submenu{}, at
+	gtx.Execute(op.InvalidateCmd{})
+}
+
+// update opens the menu on a right click or a held finger and does what its items are
 // clicked for. chats are the list, whose chat the menu is about.
 func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat, shown []int64, toast *toast, l localization.Catalog) {
 	if m.store == nil {
 		return
 	}
+	m.calm = calmOf(gtx)
 	m.tell(toast, l)
 	m.folderResult(toast, l)
 	m.archiveResult(toast, l)
@@ -247,24 +372,15 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		}
 		if e, ok := ev.(pointer.Event); ok {
 			m.press = e.Position
+			m.touch.press(e)
 		}
 	}
 	for _, id := range shown {
 		for {
-			ev, ok := gtx.Event(pointer.Filter{Target: m.row(id), Kinds: pointer.Press})
-			if !ok {
+			if _, ok := menuHold(&m.holds, id).Update(gtx, m.row(id)); !ok {
 				break
 			}
-			e, ok := ev.(pointer.Event)
-			if !ok || e.Source != pointer.Mouse || e.Buttons != pointer.ButtonSecondary {
-				continue
-			}
-			if c, ok := chatByID(chats, id); ok && !m.folderChoice.modal.Shown() && len(m.actions(c, sec)) > 0 {
-				m.open, m.id, m.focus, m.section = true, id, true, sec
-				m.menu = contextMenu{}
-				m.at = image.Pt(int(m.press.X), int(m.press.Y))
-				gtx.Execute(op.InvalidateCmd{})
-			}
+			m.show(gtx, sec, chats, id)
 		}
 	}
 	if m.folderChoice.modal.Shown() {
@@ -283,7 +399,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		case pointer.Event:
 			m.open = false
 		case key.Event:
-			if e.State == key.Press {
+			if e.State == key.Press && !m.nest.dismiss() {
 				m.open = false
 			}
 		}
@@ -293,13 +409,23 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 		m.open = false
 		return
 	}
+	if m.nested = m.hasRoom(gtx, m.at); !m.nested {
+		m.nest.open = false
+	}
 	m.shown = m.actions(c, sec)
 	if len(m.shown) == 0 {
 		m.open = false
 		return
 	}
+	if m.updateFolders(gtx, c, toast, l); !m.open {
+		return
+	}
 	for _, a := range m.shown {
 		if !m.items[a].Clicked(gtx) {
+			continue
+		}
+		if m.nests(a) {
+			m.nest.show(int(a))
 			continue
 		}
 		m.open = false
@@ -334,12 +460,54 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 					m.store.MarkChatRead(member.ID)
 				}
 			}
+		case chatRowBlock:
+			m.block(c)
+		case chatRowClear, chatRowDelete, chatRowLeave:
+			m.remove(c, a == chatRowClear)
+		case chatRowReadMentions:
+			m.readMarks(c, model.UnreadMentions)
+		case chatRowReadReactions:
+			m.readMarks(c, model.UnreadReactions)
 		case chatRowUngroup:
 			m.ungroup(c.ID)
 		case chatRowCommunity:
 			m.openCommunity(c.Community)
 		}
 	}
+}
+
+// readMarks marks all of kind in c read, or in every chat of a community shown
+// as one, in the background.
+func (m *chatRowMenu) readMarks(c model.Chat, kind model.UnreadMark) {
+	chats := []model.Chat{c}
+	if c.Kind == model.KindCommunity {
+		chats = model.CommunityMembers(m.all, c.ID)
+	}
+	var ids []int64
+	for _, c := range chats {
+		if c.Marks(kind) > 0 {
+			ids = append(ids, c.ID)
+		}
+	}
+	marker, invalidate := m.marker, m.invalidate
+	done := func(err error) {
+		m.mu.Lock()
+		m.unread = err
+		m.mu.Unlock()
+		if invalidate != nil {
+			invalidate()
+		}
+	}
+	go func() {
+		defer crash.Recover("read marks", func(p *crash.Panic) { done(p) })
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var failed error
+		for _, id := range ids {
+			failed = errors.Join(failed, marker.ReadMarked(ctx, id, kind))
+		}
+		done(failed)
+	}()
 }
 
 func (m *chatRowMenu) moveArchive(chat int64, action chatRowAction) {
@@ -431,9 +599,12 @@ func pinLimitText(p model.Premium, limit int, l localization.Catalog) string {
 // tell shows in the toast what the last pin came to, if it failed.
 func (m *chatRowMenu) tell(toast *toast, l localization.Catalog) {
 	m.mu.Lock()
-	err := m.failed
-	m.failed = nil
+	err, unread := m.failed, m.unread
+	m.failed, m.unread = nil, nil
 	m.mu.Unlock()
+	if unread != nil {
+		toast.Show(l.T("marks.read_failed") + ": " + mediaErrorText(unread))
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, model.ErrPinnedTooMuch):
@@ -477,6 +648,7 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		return
 	}
 	size := gtx.Constraints.Max
+	m.window, m.origin = size, origin
 	if m.open {
 		// Clicks around the menu close it, and take nothing else.
 		area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -493,10 +665,8 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 	if len(actions) == 0 {
 		return
 	}
-	margin := gtx.Dp(8)
-	w := min(gtx.Dp(menuWidth), max(0, size.X-2*margin))
 	h := 2*gtx.Dp(menuPadding) + len(actions)*gtx.Dp(menuItemHeight)
-	rect, corner := m.menu.Place(gtx, m.at.Add(origin), size, image.Pt(w, h))
+	rect, corner := m.menu.Place(gtx, m.at.Add(origin), size, image.Pt(gtx.Dp(menuWidth), h))
 	m.rect = rect
 	radius := gtx.Dp(12)
 	m.menu.Layout(gtx, m.open, m.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
@@ -509,10 +679,17 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		y := gtx.Dp(menuPadding)
 		for _, a := range actions {
 			height := gtx.Dp(menuItemHeight)
-			text := chatRowLabel(a, l)
+			text := m.label(a, l)
+			content, iconColor := sc.Surface.OnColor, sc.SurfaceVariant.OnColor
+			if a == chatRowDelete || a == chatRowLeave {
+				content, iconColor = sc.Error.Color, sc.Error.Color
+			}
 			inRect(gtx, image.Rect(0, y, menuSize.X, y+height), func(gtx layout.Context) layout.Dimensions {
 				row := gtx.Constraints.Max
-				style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: text}
+				style := surfaceStyle{background: content.SetOpacity(0), content: content, button: text}
+				if m.nest.open && m.nest.row == int(a) && !m.items[a].click.Hovered() {
+					style.background = content.SetOpacity(token.OpacityLevel2)
+				}
 				return m.items[a].Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Min.Y = row.Y
@@ -520,15 +697,21 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								px := gtx.Dp(20)
 								return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions {
-									return chatRowIcon(a)(gtx, sc.SurfaceVariant.OnColor)
+									return chatRowIcon(a)(gtx, iconColor)
 								})
 							}),
 							layout.Rigid(layout.Spacer{Width: 12}.Layout),
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 								return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 									gtx.Constraints.Min = image.Point{}
-									return label(gtx, text, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+									return label(gtx, text, token.TypestyleBodyMedium, content, 1)
 								})
+							}),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								if !m.nests(a) {
+									return layout.Dimensions{}
+								}
+								return submenuArrow(gtx, iconColor)
 							}),
 						)
 					})
@@ -538,4 +721,5 @@ func (m *chatRowMenu) layout(gtx layout.Context, origin image.Point, bd *blurBac
 		}
 		return layout.Dimensions{Size: menuSize}
 	})
+	m.layoutFolders(gtx, bd, l)
 }

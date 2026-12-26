@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"log"
+	"math"
 	"os"
 	"time"
 
@@ -34,8 +35,8 @@ type voiceRecorder interface {
 }
 
 // voiceTools record the microphone and encode what it recorded, with the
-// FFmpeg the user set or one found on the system; without one, they choose an
-// audio file to send instead. Tests replace them.
+// FFmpeg the user set or one found on the system, or with the browser; without
+// one, they choose an audio file to send instead. Tests replace them.
 type voiceTools struct {
 	// record fails with voice.ErrNoFFmpeg when there is no FFmpeg.
 	record func(ctx context.Context, ffmpeg string) (voiceRecorder, error)
@@ -237,9 +238,9 @@ func (c *messageComposer) finishRecording() {
 	}()
 }
 
-// encodeVoice writes pcm to a temporary OGG file, removed once it is sent.
+// encodeVoice writes pcm to a temporary file, removed once it is sent.
 func encodeVoice(ctx context.Context, encode func(context.Context, []int16, string) error, pcm []int16) (string, error) {
-	f, err := os.CreateTemp("", "komarugram-voice-*.ogg")
+	f, err := os.CreateTemp("", "komarugram-voice-*"+voice.Extension())
 	if err != nil {
 		return "", err
 	}
@@ -299,7 +300,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			log.Printf("record voice: %v", err)
 			c.cancelRecording()
 			c.control.phase = recordError
-			c.draft(r.chat).err = errors.New(l.T("record.problem"))
+			c.draft(r.chat).err = errors.New(l.T(voiceError(err)))
 			return
 		}
 		if send || r.rec.Full() {
@@ -317,6 +318,27 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 		}
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(50 * time.Millisecond)})
+}
+
+// voiceError is the text of why the microphone gives no sound.
+func voiceError(err error) string {
+	for _, known := range []error{voice.ErrAccess, voice.ErrMic, voice.ErrBusy} {
+		if errors.Is(err, known) {
+			return roundError(err)
+		}
+	}
+	return "record.problem"
+}
+
+// loudnessShown is how much of its height a bar of level, a peak from 0 to 1,
+// fills. It goes by decibels, as the ear does: the microphone of a phone gives
+// speech peaks of a sixteenth, which would not rise above the lowest bar.
+func loudnessShown(level float32) float32 {
+	const quietest = -50
+	if level <= 0 {
+		return 0
+	}
+	return min(1, max(0, 1-float32(20*math.Log10(float64(level)))/quietest))
 }
 
 // voiceTime is how long a recording is, as Telegram Desktop shows it:
@@ -369,7 +391,7 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 	n := max(0, (size.X-x)/(bar+gap))
 	levels := r.levels[max(0, len(r.levels)-n):]
 	for i, level := range levels {
-		h := max(bar, int(float32(height)*min(1, level*1.5)))
+		h := max(bar, int(float32(height)*loudnessShown(level)))
 		offset(gtx, image.Pt(x+i*(bar+gap), (size.Y-h)/2), func(gtx layout.Context) layout.Dimensions {
 			fillRounded(gtx, sc.Primary.Color, image.Pt(bar, h), bar/2)
 			return layout.Dimensions{Size: image.Pt(bar, h)}

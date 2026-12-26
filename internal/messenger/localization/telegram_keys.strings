@@ -266,6 +266,10 @@
 
 "emoji_packs.title" = "lng_custom_emoji_used_sets";
 
+"field.copy" = "lng_mac_menu_copy";
+"field.cut" = "lng_mac_menu_cut";
+"field.paste" = "lng_mac_menu_paste";
+"field.select_all" = "lng_mac_menu_select_all";
 "file.open" = "lng_markdown_preview_open_file";
 
 "files.caption" = "lng_photo_caption";
@@ -394,11 +398,32 @@
 "gift.terms" = "lng_credits_box_out_about";
 "gift.terms_link" = "lng_credits_summary_options_about_link";
 "gift.title" = "lng_gift_link_label_gift";
+"gift.to" = "lng_credits_box_history_entry_peer";
 "gift.unpin" = "lng_context_unpin_from_top";
 "gift.value" = "lng_gift_link_label_value";
 "gift.view" = "lng_sticker_premium_view";
 "gift.visible_hint" = "lng_gift_visible_hint";
 "gift.visible_hint_channel" = "lng_gift_visible_hint_channel";
+
+"gift_send.about_channel" = "lng_gift_channel_about";
+"gift_send.button" = "lng_gift_send_button";
+"gift_send.hide_name" = "lng_gift_send_anonymous";
+"gift_send.hide_name_about" = "lng_gift_send_anonymous_about";
+"gift_send.hide_name_about_channel" = "lng_gift_send_anonymous_about_channel";
+"gift_send.hide_name_about_paid" = "lng_gift_send_anonymous_about_paid";
+"gift_send.left" = "lng_gift_send_limited_left";
+"gift_send.limited" = "lng_gift_stars_limited";
+"gift_send.message" = "lng_gift_send_message";
+"gift_send.premium" = "lng_gift_stars_premium";
+"gift_send.refused" = "lng_edit_privacy_gifts_restricted";
+"gift_send.sold" = "lng_gift_send_limited_sold";
+"gift_send.sold_out" = "lng_gift_stars_sold_out";
+"gift_send.sold_out_all" = "lng_gift_sold_out_text";
+"gift_send.tab_all" = "lng_gift_stars_tabs_all";
+"gift_send.tab_collectibles" = "lng_gift_stars_tabs_collectibles";
+"gift_send.title" = "lng_gift_send_title";
+"gift_send.upgrade" = "lng_gift_send_unique";
+"gift_send.words_refused" = "lng_gift_send_message_restricted";
 
 "history.cancel" = "lng_cancel";
 "history.contact_add" = "lng_contact_add";
@@ -506,6 +531,11 @@
 "menu.translate" = "lng_context_translate";
 "menu.translate_selected" = "lng_context_translate_selected";
 
+"miniapp.phone" = "lng_bot_share_phone";
+"miniapp.phone_share" = "lng_bot_share_phone_confirm";
+"miniapp.write" = "lng_bot_allow_write";
+"miniapp.write_allow" = "lng_bot_allow_write_confirm";
+"miniapp.write_title" = "lng_bot_allow_write_title";
 "nav.archive" = "lng_archived_name";
 "nav.downloads" = "lng_downloads_section";
 "nav.more" = "lng_profile_action_short_more";
@@ -704,6 +734,8 @@
 "service.gift_for_stars" = "lng_action_gift_for_stars";
 "service.gift_received" = "lng_action_gift_received";
 "service.gift_sent" = "lng_action_gift_sent";
+"service.gift_sent_channel" = "lng_action_gift_sent_channel";
+"service.gift_sent_self_channel" = "lng_action_gift_sent_self_channel";
 "service.gift_unique_received" = "lng_action_gift_unique_received";
 "service.gift_unique_sent" = "lng_action_gift_unique_sent";
 "service.group_call_finished" = "lng_action_group_call_finished";
@@ -925,6 +957,7 @@
 "wallet.send" = "lng_wallet_send_title";
 "wallet.state_error" = "lng_wallet_state_error";
 "wallet.unavailable" = "lng_wallet_unavailable";
+"window.close" = "lng_close";
 "nav.news" = "lng_menu_news";
 "news.for_you" = "lng_news_for_you";
 "news.added" = "lng_news_added";
@@ -968,3 +1001,35 @@
 "usage.total" = "lng_local_storage_device_total";
 "cleanup.title" = "lng_logout_clear_cache";
 "usage.media" = "lng_media_type_media";
+"block.bot" = "lng_profile_block_bot";
+"block.confirm" = "lng_blocked_list_confirm_ok";
+"block.done" = "lng_new_contact_block_done";
+"block.restart_bot" = "lng_profile_restart_bot";
+"block.sure" = "lng_blocked_list_confirm_text";
+"block.title" = "lng_blocked_list_confirm_title";
+"block.unblock_user" = "lng_profile_unblock_user";
+"block.user" = "lng_profile_block_user";
+"blocked.about" = "lng_blocked_list_about";
+"blocked.add" = "lng_blocked_list_add";
+"blocked.add_title" = "lng_blocked_list_add_title";
+"blocked.empty" = "lng_blocked_list_empty_title";
+"blocked.empty_about" = "lng_blocked_list_empty_description";
+"blocked.group" = "lng_group_status";
+"blocked.none" = "lng_settings_no_blocked_users";
+"blocked.title" = "lng_settings_blocked_users";
+"blocked.unblock" = "lng_blocked_list_unblock";
+"blocked.unknown_phone" = "lng_blocked_list_unknown_phone";
+"marks.read_mentions" = "lng_context_mark_read_mentions_all";
+"marks.read_reactions" = "lng_context_mark_read_reactions_all";
+"marks.to_mention" = "lng_jump_to_mention";
+"marks.to_reaction" = "lng_jump_to_reaction";
+"removal.clear" = "lng_profile_clear_history";
+"removal.delete" = "lng_profile_delete_conversation";
+"removal.delete_leave" = "lng_profile_clear_and_exit";
+"removal.for_all" = "lng_delete_for_everyone_check";
+"removal.for_me" = "lng_delete_clear_for_me";
+"removal.for_user" = "lng_delete_for_other_check";
+"removal.sure_channel_history" = "lng_sure_delete_channel_history";
+"removal.sure_group_history" = "lng_sure_delete_group_history";
+"removal.sure_history" = "lng_sure_delete_history";
+"removal.sure_saved" = "lng_sure_delete_saved_messages";

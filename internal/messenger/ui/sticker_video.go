@@ -150,7 +150,7 @@ func (d *stickerVideoDialog) begin(p *chatPage, l localization.Catalog) {
 		w.mu.Unlock()
 		if err == nil && path != "" {
 			p.invalidate()
-			err = p.writeStickerVideo(ctx, m, path, options)
+			path, err = finishExport(path, p.writeStickerVideo(ctx, m, path, options))
 		}
 		w.done <- stickerVideoResult{path: path, err: err}
 	}()

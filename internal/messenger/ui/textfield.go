@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/widget/scroll"
 
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -50,6 +51,21 @@ func newPasswordField() *textField {
 	return f
 }
 
+// newNumberField is newTextField for a number, which the keyboard of a screen
+// opens its digits for: hint is key.HintNumeric or key.HintTelephone.
+func newNumberField(filter string, hint key.InputHint) *textField {
+	f := newTextField(0, filter)
+	f.editor.InputHint = hint
+	return f
+}
+
+// fillField puts text in e with the caret after it, where typing goes on:
+// Editor.SetText leaves the caret before the text.
+func fillField(e *widget.Editor, text string) {
+	e.SetText(text)
+	e.SetCaret(e.Len(), e.Len())
+}
+
 func (f *textField) Text() string { return f.editor.Text() }
 
 func (f *textField) Clear() { f.editor.SetText("") }
@@ -67,6 +83,38 @@ func (f *textField) Submitted(gtx layout.Context) bool {
 		if _, ok := ev.(widget.SubmitEvent); ok {
 			submitted = true
 		}
+	}
+}
+
+// fieldFollower keeps a field of a list of one element, as a dialog's
+// contents are, in view while the field has the focus: the keyboard of a
+// screen leaves the list so little room that the field tapped would be under
+// its end. It scrolls only when the field gets the focus, or it, the room or
+// the text changes, so that the list can be scrolled away from the field.
+type fieldFollower struct{ last fieldPlace }
+
+// fieldPlace is where a field is: from top to bottom of the list's element,
+// of which the list shows view pixels, with typed characters in it.
+type fieldPlace struct{ top, bottom, view, typed int }
+
+// Layout is called after the list was laid out, showing view pixels of it.
+func (f *fieldFollower) Layout(gtx layout.Context, list *scroll.List, field *textField, top, bottom, view int) {
+	if !gtx.Focused(&field.editor) {
+		f.last = fieldPlace{}
+		return
+	}
+	at := fieldPlace{top, bottom, view, field.editor.Len()}
+	if at == f.last {
+		return
+	}
+	f.last = at
+	shown, space := list.Position.Offset, gtx.Dp(8)
+	to := max(shown, bottom+space-view)
+	// Where not all of it fits, its start does.
+	to = max(0, min(to, top))
+	if to != shown {
+		list.Position.Offset = to
+		gtx.Execute(op.InvalidateCmd{})
 	}
 }
 

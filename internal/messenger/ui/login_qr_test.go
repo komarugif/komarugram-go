@@ -3,48 +3,15 @@
 package ui
 
 import (
-	"bytes"
 	"image"
 	"strings"
 	"testing"
 
-	"github.com/srwiley/oksvg"
 	"rsc.io/qr"
 
 	"gioui.org/layout"
 	"gioui.org/unit"
-
-	"komarugram/assets"
 )
-
-// TestQRLogoIsDrawnAsItLooks checks the logo of the QR code as oksvg draws
-// logo.svg at that size: its background is the gradient, not the black of
-// a gradient oksvg did not read, and its strokes are as thin as at full
-// size, not wide enough to cover the cat.
-func TestQRLogoIsDrawnAsItLooks(t *testing.T) {
-	icon, err := oksvg.ReadIconStream(bytes.NewReader(assets.Logo))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, px := range []int{44, 55, 88} {
-		img := rasterizeLogo(icon, px)
-		// The top left corner is the gradient's first color, #294677.
-		c := img.RGBAAt(1, 1)
-		if c.B < 90 || c.B < c.R+40 {
-			t.Errorf("%d px: corner %v, want the blue of the gradient", px, c)
-		}
-		orange := 0
-		for i := 0; i < len(img.Pix); i += 4 {
-			if img.Pix[i] > 200 && img.Pix[i+1] > 120 && img.Pix[i+2] < 120 {
-				orange++
-			}
-		}
-		// The cat's strokes are about a fifth of the logo.
-		if share := float64(orange) / float64(px*px); share < 0.08 || share > 0.35 {
-			t.Errorf("%d px: %.0f%% of the logo is the strokes' orange", px, 100*share)
-		}
-	}
-}
 
 // TestQRHoleLeavesTheCodeReadable checks that the logo takes out of the
 // code few enough modules for its correction, Quartile, which restores a

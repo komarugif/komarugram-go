@@ -117,6 +117,30 @@
 "audio.repeat_off" = "Repeat off";
 "audio.repeat_all" = "Repeat queue";
 "audio.repeat_one" = "Repeat track";
+"block.bot" = "Stop and block bot";
+"block.confirm" = "Block";
+"block.done" = "{user} is now blocked";
+"block.failed" = "Could not change the blocked list";
+"block.restart_bot" = "Restart bot";
+"block.row_about" = "They won't be able to message you or see when you are online";
+"block.row_blocked" = "Blocked now";
+"block.sure" = "Do you want to block {name} from messaging and calling you on Telegram?";
+"block.title" = "Block {name}";
+"block.unblock_user" = "Unblock user";
+"block.undone" = "{user} is no longer blocked";
+"block.user" = "Block user";
+
+"blocked.about" = "Blocked users can't send you messages or add you to groups. They will not see your profile photos, stories, online and last seen status.";
+"blocked.add" = "Block user";
+"blocked.add_title" = "Select user to block";
+"blocked.empty" = "No blocked users";
+"blocked.empty_about" = "You haven't blocked anyone yet.";
+"blocked.group" = "group";
+"blocked.none" = "None";
+"blocked.title" = "Blocked users";
+"blocked.unblock" = "Unblock";
+"blocked.unknown_phone" = "unknown phone number";
+
 "compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";
 "compaction.done" = "Local storage optimized: {size} freed";
 "disk.full" = "The disk is full.";
@@ -311,7 +335,6 @@
 "composer.gif_limit_more#one" = "An older GIF was replaced with this one.\nYou can {link} to {count} GIF.";
 "composer.gif_limit_more#other" = "An older GIF was replaced with this one.\nYou can {link} to {count} GIFs.";
 "composer.gift" = "Send a gift";
-"composer.gift_stub" = "Gifts to channels are not implemented yet";
 "composer.items" = "Tasks — one per line";
 "composer.loading" = "Loading…";
 "composer.message" = "Message…";
@@ -808,6 +831,10 @@
 "fatal.crashed" = "The application ended with an error last time. The report is saved:";
 "fatal.start" = "The application did not start:";
 
+"field.copy" = "Copy";
+"field.cut" = "Cut";
+"field.paste" = "Paste";
+"field.select_all" = "Select All";
 "file.open" = "Open file";
 
 "ffmpeg.no_h264_encoder" = "This FFmpeg cannot make H.264 video: it has no libx264 encoder.";
@@ -964,6 +991,7 @@
 "folders.types_required" = "Choose at least one chat or chat type.";
 "folders.unknown" = "Chat {id}";
 "fonts.body" = "Font files of your own (TTF, OTF and their collections) are used before the system's. A file stays where it is: once it is gone, the system's font is back. One file is one style: without a bold file of its own, bold text is drawn regular.";
+"fonts.body_page" = "Font files of your own (TTF, OTF and their collections) are used before the built-in ones. The browser keeps a copy of the file. One file is one style: without a bold file of its own, bold text is drawn regular. Fonts of the scripts the built-in ones lack are downloaded when a text needs them.";
 "fonts.choose" = "Choose a File";
 "fonts.emoji" = "Emoji Font";
 "fonts.emoji_hint" = "Emoji in text, reactions and the picker.";
@@ -978,6 +1006,7 @@
 "fonts.rejected" = "The file was turned down";
 "fonts.reset" = "Reset";
 "fonts.system" = "The system's";
+"fonts.system_page" = "Built-in";
 "fonts.text" = "Text Font";
 "fonts.text_hint" = "All the text of the interface and of messages.";
 "fonts.title" = "Fonts";
@@ -1022,13 +1051,18 @@
 
 "ghost.body" = "Hides what you check below: others do not learn that you read their messages, viewed their stories, were online, or write and send something.";
 "ghost.interact" = "Read a chat when you act in it";
-"ghost.interact_body" = "Even with reading hidden, marks a chat read when you send a message to it or react in it.";
+"ghost.interact_body" = "Even with reading hidden, marks a chat read when you send a message to it right away or react in it.";
 "ghost.online" = "Online status";
 "ghost.read" = "Reading messages";
 "ghost.recording" = "Recording a voice message";
+"ghost.send_body" = "Sending right away briefly shows you online. Sending later does not, but takes a wait: Telegram delivers the message in about 15 seconds, files a little later.";
+"ghost.send_later" = "Send messages later";
+"ghost.send_now" = "Send messages right away";
 "ghost.stickers" = "Choosing a sticker";
 "ghost.stories" = "Viewing stories";
 "ghost.title" = "Ghost Mode";
+"ghost.turned_off" = "Ghost Mode is off";
+"ghost.turned_on" = "Ghost Mode is on";
 "ghost.typing" = "Typing";
 "ghost.uploads" = "Sending photos, videos, files and voice messages";
 
@@ -1092,11 +1126,65 @@
 "gift.terms" = "Please review the Telegram Stars {link}.";
 "gift.terms_link" = "Terms and Conditions";
 "gift.title" = "Gift";
+"gift.to" = "Recipient";
 "gift.unpin" = "Unpin";
 "gift.value" = "Value";
 "gift.view" = "View";
 "gift.visible_hint" = "This gift is visible on your page.";
 "gift.visible_hint_channel" = "This gift is visible in your channel's Gifts.";
+
+"gift_send.about" = "Give {name} gifts that can be kept on their page or converted to Stars.";
+"gift_send.about_channel" = "Select a gift to show appreciation for {name}.";
+"gift_send.balance" = "Your balance: {stars}";
+"gift_send.busy" = "Another gift is being sent. Wait for it.";
+"gift_send.button" = "Send a Gift for {cost}";
+"gift_send.buy_stars" = "Buy Stars on Fragment";
+"gift_send.client_refused" = "Telegram does not let this app send gifts. Nothing was paid: send the gift from an official app.";
+"gift_send.empty" = "There are no gifts to send now.";
+"gift_send.expired" = "The payment took too long and was not made. Press the button again.";
+"gift_send.failed" = "The gift was not sent, nothing was paid. {error}";
+"gift_send.finished" = "You've already sent {count} of these gifts, and it's the limit.";
+"gift_send.finished#one" = "You've already sent {count} of these gifts, and it's the limit.";
+"gift_send.hide_name" = "Hide My Name";
+"gift_send.hide_name_about" = "You can hide your name and message from visitors to {user}'s profile. {recipient} will still see your name and message.";
+"gift_send.hide_name_about_channel" = "You can hide your name and message from all visitors of this channel except its admins.";
+"gift_send.hide_name_about_paid" = "You can hide your name from visitors to {user}'s profile. {recipient} will still see your name.";
+"gift_send.left" = "{count} left";
+"gift_send.limit_reached" = "You have already sent as many of these gifts as one account may. Nothing was paid.";
+"gift_send.limited" = "limited";
+"gift_send.message" = "Enter Message";
+"gift_send.no_message" = "Messages to this chat are paid, so the gift goes without words.";
+"gift_send.no_stars" = "There are not enough Stars on the balance. Nothing was paid.";
+"gift_send.no_stars_missing" = "{count} more Stars are needed. Nothing was paid.";
+"gift_send.no_stars_missing#one" = "{count} more Star is needed. Nothing was paid.";
+"gift_send.none_left" = "This gift is sold out. Nothing was paid.";
+"gift_send.open_chat" = "Open the Chat";
+"gift_send.premium" = "premium";
+"gift_send.premium_needed" = "Only an account with Telegram Premium can send this gift.";
+"gift_send.price_changed" = "The gift costs {cost} now. Nothing was paid: press the button again if that suits you.";
+"gift_send.price_changed_unknown" = "The gift's price has changed. Nothing was paid: choose the gift again.";
+"gift_send.refused" = "This user doesn't accept gifts.";
+"gift_send.refused_channel" = "This channel doesn't accept gifts.";
+"gift_send.remains" = "You can send {count} more of these gifts.";
+"gift_send.remains#one" = "You can send {count} more of these gifts.";
+"gift_send.row_about" = "Paid with Telegram Stars";
+"gift_send.sending" = "Sending the gift…";
+"gift_send.sent" = "Gift sent. You spent {count} Stars.";
+"gift_send.sent#one" = "Gift sent. You spent {count} Star.";
+"gift_send.sold" = "{count} sold";
+"gift_send.sold_out" = "sold out";
+"gift_send.sold_out_all" = "All {count} gifts were already sold.";
+"gift_send.sold_out_all#one" = "All {count} gift was already sold.";
+"gift_send.sold_out_last" = "The last one was sold on {date}.";
+"gift_send.tab_all" = "All Gifts";
+"gift_send.tab_collectibles" = "Collectibles";
+"gift_send.title" = "Send a Gift";
+"gift_send.unconfirmed" = "Telegram asks to confirm the payment, which this app cannot do. Nothing was paid.";
+"gift_send.unknown" = "Telegram did not confirm the payment, and the gift may have been sent. Look in the chat before you send it again, or you may pay twice.";
+"gift_send.upgrade" = "Make Unique for {price}";
+"gift_send.upgrade_about" = "Enable this to let {user} turn your gift into a unique collectible.";
+"gift_send.upgrade_forced" = "{user} takes this gift only with its upgrade to a unique one, which is in the price.";
+"gift_send.words_refused" = "This user doesn't accept gifts with comments. Please remove the comment and try again.";
 
 "graphics.adapter" = "D3D11 device";
 "graphics.adapter_auto" = "Automatic: the system's default";
@@ -1311,6 +1399,7 @@
 "keys.seek_forward" = "Move a video 5 seconds ahead";
 "keys.select_all" = "Select all message text";
 "keys.send" = "Send message from editor";
+"keys.quit" = "Quit KomaruGram";
 "keys.settings" = "Open settings";
 "keys.subtitle" = "View and assign key combinations";
 "keys.system_conflict" = "The system shortcut %s is occupied in KDE and may intercept the key press.";
@@ -1359,6 +1448,7 @@
 "login.hint" = "Hint: {password_hint}.";
 "login.in_use" = "This session is open in another window of the app.";
 "login.language" = "Language";
+"login.leave" = "Back to the account";
 "login.locked" = "Local data is locked.";
 "login.next" = "Next";
 "login.no_account" = "There is no Telegram account for this number. Signing up is not supported here.";
@@ -1378,6 +1468,10 @@
 "login.sent_call" = "The code will be dictated in a phone call.";
 "login.sent_sms" = "The code was sent by SMS.";
 "login.sign_in" = "Sign in";
+"login.tdata" = "Add an account from a tdata archive";
+"login.tdata_failed" = "Could not add an account from the tdata archive: {error}";
+"login.tdata_known" = "The accounts of this archive are added already.";
+"login.tdata_no_chooser" = "No file chooser is available: install kdialog or zenity, or start the client with -tdata.";
 "login.theme" = "Theme";
 "login.title_code" = "Enter the code";
 "login.title_connecting" = "Connecting…";
@@ -1396,9 +1490,23 @@
 "look.seconds" = "Show Message Seconds";
 "look.title" = "Messages and Avatars";
 
+"marks.read_failed" = "Could not mark as read";
+"marks.read_mentions" = "Mark all mentions as read";
+"marks.read_reactions" = "Read all reactions";
+"marks.to_mention" = "Go to mention";
+"marks.to_reaction" = "Go to reaction";
+
 "membership.apply" = "Apply to Join Group";
 "membership.changed" = "The owner or successor changed. Retry to review the consequences of leaving.";
 "membership.full" = "Sorry, this group is full.";
+"miniapp.clipboard" = "The app asks to read the text on your clipboard.";
+"miniapp.clipboard_title" = "Clipboard";
+"miniapp.phone" = "Do you want to share your phone number with this bot?";
+"miniapp.phone_share" = "Share";
+"miniapp.phone_title" = "Phone number";
+"miniapp.write" = "Do you want to allow this bot to send you messages?";
+"miniapp.write_allow" = "Allow";
+"miniapp.write_title" = "Allow messaging";
 "news.add_channel" = "Add to News";
 "news.remove_channel" = "Remove from News";
 "news.remove_from_chats" = "Remove from Chats";
@@ -1493,9 +1601,12 @@
 "miniapp.hint_ephemeral" = "Cookies and site data are deleted when the Mini App window closes.";
 "miniapp.hint_per_app" = "Every Mini App finds its own data again, and no app can read another's.";
 "miniapp.hint_shared" = "All Mini Apps of the account share one profile, as Telegram Desktop does.";
+"miniapp.minimize" = "Minimize";
+"miniapp.new_tab" = "Open in a new tab";
 "miniapp.no_browser" = "Mini Apps need a Chromium-based browser or Firefox: choose one in the settings, under External integrations.";
 "miniapp.none_seen" = "no Chromium-based browser or Firefox found";
 "miniapp.open_in_browser" = "Open in the Mini Apps browser";
+"miniapp.silent" = "The app does not respond. Its site may not allow opening it inside other pages.";
 "miniapp.storage_ephemeral" = "Keep nothing";
 "miniapp.storage_per_app" = "Separate storage for each app";
 "miniapp.storage_shared" = "One storage for all apps of the account";
@@ -1506,6 +1617,7 @@
 "nav.all" = "All chats";
 "nav.archive" = "Archived chats";
 "nav.downloads" = "Downloads";
+"nav.ghost" = "Ghost";
 "nav.menu" = "Menu";
 "nav.more" = "More";
 "nav.profile" = "Profile";
@@ -1520,21 +1632,39 @@
 
 "notify.all_accounts" = "All accounts";
 "notify.all_accounts_hint" = "Turn this off if you want to receive notifications only from the account you are currently using.";
+"notify.allow" = "Allow";
+"notify.askable" = "KomaruGram can tell of new messages while its tab is in the background. The browser will ask for permission first.";
+"notify.askable_android" = "KomaruGram can tell of new messages while it is running. Android has to allow it first.";
+"notify.background" = "Keep running in the background";
+"notify.background_hint" = "Messages come while another app is open. Android asks for a notification that stays for it, and the battery drains a little faster. Without it, Android soon stops the client.";
+"notify.background_title" = "Background connection";
+"notify.browser" = "Notifications in the browser";
+"notify.browser_android" = "Notifications in Android";
 "notify.channels" = "Channels";
 "notify.chats" = "Notifications for chats";
 "notify.chats_hint" = "Muted chats stay silent.";
+"notify.denied" = "The browser blocks notifications from this site. Allow them in the site's settings: they open from the icon beside the address.";
 "notify.desktop" = "Desktop notifications";
+"notify.desktop_android" = "Show notifications";
 "notify.from" = "Show notifications from";
 "notify.global" = "Global settings";
 "notify.groups" = "Groups";
 "notify.name" = "Name";
 "notify.new_message" = "You have a new message";
 "notify.off" = "Off";
+"notify.offer_body" = "KomaruGram can tell of new messages while its tab is in the background. Notifications come only while the tab is open. This can be changed later in Settings → Notifications and Sounds.";
+"notify.offer_body_android" = "KomaruGram can tell of new messages while another app is open. For that it keeps running in the background, with a notification that stays. This can be changed later in Settings → Notifications and Sounds.";
+"notify.offer_later" = "Not Now";
+"notify.offer_title" = "Turn On Notifications?";
 "notify.on" = "On";
 "notify.private" = "Private chats";
 "notify.shown" = "Show in notifications";
 "notify.sound" = "Allow sound";
+"notify.standing_text" = "Waiting for new messages";
+"notify.standing_title" = "KomaruGram is running";
 "notify.text" = "Text";
+"notify.unsupported" = "This browser shows no notifications from this page. They need HTTPS, and on an iPhone or iPad the page must be added to the Home Screen.";
+"open.no_app" = "No app on the device opens this.";
 
 "number.decimal" = ".";
 
@@ -1584,10 +1714,12 @@
 "player.duration" = "Duration";
 "player.fade" = "Fade on auto-advance";
 "player.fallback" = "Neither mpv nor VLC was found, so videos and audio open in a window of the browser Mini Apps run in. It may not play some formats.";
+"player.fallback_app" = "Android offers every app that opens such files. They play before they have downloaded in full.";
 "player.fallback_no_mpv" = "VLC was not found, so videos and audio open in a window of the browser Mini Apps run in. It may not play some formats.";
 "player.file" = "File name";
 "player.format" = "Format";
 "player.hint" = "Videos and audio open in a separate player window.";
+"player.hint_app" = "Videos and audio open in another app and play before they have downloaded in full.";
 "player.horizontal" = "Left to right";
 "player.kbps" = "%d kbps";
 "player.line" = "Line progress";
@@ -1595,6 +1727,7 @@
 "player.manual_overlap" = "Overlap on manual skip";
 "player.menu" = "More actions";
 "player.none" = "Neither mpv, VLC nor a Chromium-based browser or Firefox was found: install one of them to watch videos and listen to audio.";
+"player.none_app" = "No app on this device opens such files. Install VLC or mpv.";
 "player.none_no_mpv" = "Neither VLC nor a Chromium-based browser or Firefox was found: install one of them to watch videos and listen to audio.";
 "player.not_chosen" = "not chosen";
 "player.not_installed" = "not installed";
@@ -1603,6 +1736,8 @@
 "player.online_hint" = "Send the title and artist to LRC.RED";
 "player.only" = "Only {player} was found. Install the other player to choose.";
 "player.only_no_mpv" = "{player} was found: there is no other player for this version of Windows.";
+"player.other" = "Another";
+"player.other_app" = "Another app";
 "player.overlap" = "Overlap on auto-advance";
 "player.own" = "Your playlist";
 "player.particles" = "Particles";
@@ -1851,6 +1986,7 @@
 "program.not_found" = "Not found on this computer.";
 "program.old_firefox" = "Firefox 140 or later is needed";
 "program.old_version" = "version {version} is not supported, {want} is needed";
+"program.old_webview" = "Update Android System WebView in the app store: the installed version is too old.";
 "program.rejected" = "The file was not accepted";
 "program.reset" = "Find automatically";
 "program.searching" = "looking…";
@@ -1896,6 +2032,7 @@
 "reacted.failed" = "Could not load the list";
 
 "record.access" = "Allow camera and microphone access in system settings.";
+"record.access_browser" = "Allow this site to use the camera and microphone in the browser.";
 "record.audio_files" = "Audio files";
 "record.bad_file" = "This file cannot be sent as a voice message: it must be Opus in OGG, MP3 or M4A.";
 "record.busy" = "The camera or microphone is in use.";
@@ -1928,6 +2065,19 @@
 "registration_points.sent" = "Points sent";
 "registration_points.title" = "Help date registrations";
 "registration_points.warning" = "The file holds the IDs of these users and the days they joined, and shows that they are in your contacts. Names, numbers and messages are not in it.";
+
+"removal.clear" = "Clear history";
+"removal.cleared" = "History cleared";
+"removal.delete" = "Delete chat";
+"removal.delete_leave" = "Delete and leave";
+"removal.deleted" = "Chat deleted";
+"removal.for_all" = "Delete for everyone";
+"removal.for_me" = "This will clear history just for you, not for other participants of the chat.";
+"removal.for_user" = "Also delete for {user}";
+"removal.sure_channel_history" = "Are you sure you want to delete all messages in \"{channel}\"?\n\nThis action cannot be undone.";
+"removal.sure_group_history" = "Are you sure you want to delete all messages in \"{group}\"?\n\nThis action cannot be undone.";
+"removal.sure_history" = "Are you sure you want to delete all message history with {contact}?\n\nThis action cannot be undone.";
+"removal.sure_saved" = "Are you sure you want to delete all your saved messages?\n\nThis action cannot be undone.";
 
 "restriction.files" = "You are not allowed to send files";
 "restriction.files.all" = "Sending files is not allowed in this group";
@@ -2040,6 +2190,7 @@
 "security.forgotten" = "The master password cannot be recovered. If it is forgotten, the accounts have to be added again.";
 "security.local_title" = "Local data protection";
 "security.lock_on_close" = "Lock when closed to the tray";
+"security.lock_on_leave_tab" = "Lock when you leave the tab";
 "security.lock_on_minimize" = "Lock when minimized";
 "security.locked" = "Local data is locked";
 "security.mismatch" = "The passwords do not match.";
@@ -2117,6 +2268,8 @@
 "service.gift_for_stars#other" = "{count} Stars";
 "service.gift_received" = "{user} sent you a gift for {cost}";
 "service.gift_sent" = "You sent a gift for {cost}";
+"service.gift_sent_channel" = "{user} sent a gift to {name} for {cost}";
+"service.gift_sent_self_channel" = "You sent a gift to {name} for {cost}";
 "service.gift_unique_received" = "{user} sent you a unique collectible item";
 "service.gift_unique_sent" = "You sent a unique collectible item";
 "service.group_call_finished" = "Live stream finished ({duration})";
@@ -2229,8 +2382,14 @@
 "settings.about" = "About";
 "settings.account" = "Account";
 "settings.add_account" = "Add account";
+"settings.add_account_here" = "Sign in with a phone number or a QR code";
 "settings.add_account_hint" = "Sign in with a phone number in a new window";
 "settings.animations" = "Animations";
+"settings.app_icon" = "App icon";
+"settings.app_icon_auto" = "Automatic";
+"settings.app_icon_default" = "Standard";
+"settings.app_icon_hint" = "Automatic shows the New Year icon from December 1 to January 1.";
+"settings.app_icon_newyear" = "New Year";
 "settings.appearance" = "Appearance";
 "settings.auto_dark" = "Auto, currently dark";
 "settings.auto_light" = "Auto, currently light";
@@ -2244,6 +2403,11 @@
 "settings.confirm" = "Confirm sending";
 "settings.confirm_gif" = "GIFs";
 "settings.confirm_sticker" = "Stickers";
+"settings.auto_read" = "Chat events";
+"settings.auto_read_blocked" = "Does not work now: Ghost Mode hides the online status.";
+"settings.auto_read_hint" = "Their marks go in every chat and on all your devices, and cannot be brought back. This shows you online, so it happens only while the window is active. To hide the badges without marking anything, see Visibility.";
+"settings.auto_read_mentions" = "Mark mentions as read";
+"settings.auto_read_reactions" = "Mark reactions as read";
 "settings.delete_dissolve" = "Thanos: crumbles into dust";
 "settings.delete_effect" = "Deleting messages";
 "settings.delete_effect_hint" = "How a deleted message leaves the chat while animations are on.";
@@ -2254,6 +2418,7 @@
 "settings.input_picker_click" = "Open the emoji panel only on click";
 "settings.input_hint" = "By default the message field holds the keyboard, and the panel of emoji, stickers and GIFs opens when the pointer is over its button.";
 "settings.current" = "Current window";
+"settings.current_account" = "Open now";
 "settings.devices" = "Devices";
 "settings.devices_hint" = "Sessions on other devices";
 "settings.integrations" = "External integrations";
@@ -2288,6 +2453,7 @@
 "settings.storage_none" = "store nothing";
 "settings.storage_per_app" = "separate for every app";
 "settings.storage_shared" = "shared account storage";
+"settings.switch_to" = "Switch";
 "settings.system_accent" = "System accent color";
 "settings.system_dark" = "The system reports a dark theme.";
 "settings.system_light" = "The system reports a light theme.";
@@ -2434,14 +2600,23 @@
 "status.user_online" = "online";
 
 "sticker_player.audio_hint" = "The WASM sandbox can play Opus, MP3, FLAC, WAV and M4A without other programs; anything else opens in the external player.";
+"sticker_player.audio_hint_system" = "Android's codecs play M4A only: Opus, MP3, FLAC and WAV play in the WASM sandbox either way. Without Android's codecs, the sandbox's M4A decoder is downloaded from GitHub when first used. Anything else opens in the external player.";
+"sticker_player.audio_system" = "Android codecs and the sandbox";
 "sticker_player.audio_title" = "Player of voice messages and music";
+"sticker_player.audio_wasm" = "WASM sandbox only";
+"sticker_player.auto" = "Auto";
 "sticker_player.external" = "External player (mpv, VLC or the browser)";
+"sticker_player.external_app" = "External player (mpv, VLC or another)";
 "sticker_player.external_no_mpv" = "External player (VLC or the browser)";
+"sticker_player.hint_system" = "Auto is the WASM sandbox, and Android's codecs where the system does not let the sandbox compile its decoder.";
 "sticker_player.internal" = "WASM sandbox or FFmpeg";
+"sticker_player.internal_system" = "Built-in player";
 "sticker_player.mp4_hint" = "GIFs and animated avatars. The sandbox's decoder is downloaded from GitHub when first used.";
 "sticker_player.mp4_title" = "Internal MP4 animation player";
+"sticker_player.system" = "Android codecs";
 "sticker_player.title" = "Internal WebM sticker player";
 "sticker_player.video_hint" = "Videos play in the media viewer as the internal MP4 animation player is chosen: the WASM sandbox plays HD MP4 videos, FFmpeg any video; anything else opens in the external player.";
+"sticker_player.video_hint_system" = "Videos play in the media viewer as the internal MP4 animation player is chosen: Android's codecs play MP4 and WebM of any size, the WASM sandbox those up to HD; anything else opens in the external player.";
 "sticker_player.video_title" = "Video player";
 "sticker_player.wasm" = "WASM sandbox";
 
@@ -2631,6 +2806,8 @@
 "viewer.views#one" = "{count} view";
 "viewer.window" = "Photo";
 
+"visibility.calm_mentions" = "Badges and buttons of unread mentions";
+"visibility.calm_reactions" = "Badges and buttons of unread reactions";
 "visibility.pin" = "Keep this section's settings for this account only";
 "visibility.pin_body" = "It starts from the current shared settings; changes to this section then stay with this account and don't affect the others. Switched off, the account follows the shared settings again.";
 "visibility.calm" = "Hide events that distract attention";
@@ -2730,6 +2907,7 @@
 "wallet.chat_failed" = "The transfer could not be started. Try again.";
 "wallet.chat_loading" = "Looking up the recipient’s wallet…";
 "wallet.chat_minimum" = "The minimum transfer is {amount}.";
+"wallet.chat_not_kept" = "This browser does not keep the client’s data, so the record of a transfer would be lost with the tab. Open KomaruGram where its data is kept.";
 "wallet.chat_password" = "Telegram cloud password";
 "wallet.chat_password_note" = "Enter your Telegram cloud password to authorize this transfer.";
 "wallet.chat_password_invalid" = "The Telegram cloud password is incorrect.";
@@ -2793,6 +2971,7 @@
 "weekday.5" = "Fri";
 "weekday.6" = "Sat";
 
+"window.close" = "Close";
 "window.copied" = "Report copied";
 "window.copy" = "Copy";
 "window.error_title" = "Application error";
@@ -2909,6 +3088,7 @@
 "usage.share_miniapps" = "Mini App browsers";
 "usage.share_decoders" = "Decoders";
 "usage.share_emoji" = "Emoji packs";
+"usage.share_fonts" = "Fonts";
 "usage.share_languages" = "Languages";
 "usage.share_wallpapers" = "Wallpapers";
 "usage.share_crashes" = "Crash reports";
@@ -3017,3 +3197,15 @@
 "usage.media" = "Media";
 "usage.prev" = "Previous";
 "usage.next" = "Next";
+"page.back" = "Back";
+"page.fold" = "Fold into the title bar";
+"page.restore" = "Restore";
+"page.maximize" = "Maximize";
+"page.close" = "Close";
+"page.reader_on" = "Turn on screen reader support";
+"page.reader_off" = "Turn off screen reader support";
+"page.earlier" = "Scroll back";
+"page.later" = "Scroll further";
+"page.space" = "space";
+"page.line" = "new line";
+"page.end" = "end of text";

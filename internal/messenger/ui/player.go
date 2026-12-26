@@ -18,6 +18,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
 )
@@ -48,8 +49,11 @@ func playerFor(chosen player.Kind, installed []player.Kind) (kind player.Kind, a
 
 // playerText is key's text, or where mpv does not run (Windows 7) its
 // variant without mpv, key_no_mpv: it would be offered where it cannot be
-// installed.
+// installed. Where players are apps (Android) it is key_app.
 func playerText(l localization.Catalog, key string) string {
+	if player.HandsOver {
+		return l.T(key + "_app")
+	}
 	if !slices.Contains(player.Kinds, player.MPV) {
 		return l.T(key + "_no_mpv")
 	}
@@ -60,6 +64,9 @@ func playerText(l localization.Catalog, key string) string {
 // player.Chromium, plays in whatever browser Mini Apps run in, Firefox among
 // them, so it is named after them.
 func playerTitle(kind player.Kind, l localization.Catalog) string {
+	if kind == player.System {
+		return l.T("player.other_app")
+	}
 	if kind.Fallback() {
 		return l.T("program.browser")
 	}
@@ -78,9 +85,23 @@ func dedicatedPlayers(kinds []player.Kind) []player.Kind {
 	return players
 }
 
+// askedPlayers are the kinds to ask among: the players, and after them any
+// other app where Android offers those.
+func askedPlayers(installed []player.Kind) []player.Kind {
+	kinds := dedicatedPlayers(installed)
+	if slices.Contains(installed, player.System) {
+		kinds = append(kinds, player.System)
+	}
+	return kinds
+}
+
 // playerChoice asks which of the installed players to open media in, the
 // first time there is more than one to choose from.
 type playerChoice struct {
+	// viewer is the media viewer that asks, nil for the page itself. The
+	// viewer lies over the page's dialogs, so the window draws the choice
+	// after it: layoutPlayerChoice.
+	viewer *mediaViewer
 	modal  modal
 	kinds  []player.Kind
 	msg    model.Message
@@ -117,7 +138,8 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 	switch {
 	case ask:
 		c := &p.playerChoice
-		c.kinds, c.msg, c.start, c.report, c.media = dedicatedPlayers(installed), m, start, report, media
+		c.kinds, c.msg, c.start, c.report, c.media = askedPlayers(installed), m, start, report, media
+		c.viewer = nil
 		c.modal.Open()
 		gtx.Execute(op.InvalidateCmd{})
 	case kind == "":
@@ -127,12 +149,46 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 	}
 }
 
+// playFromViewer is playWith for v, which lies over the page.
+func (p *chatPage) playFromViewer(gtx layout.Context, v *mediaViewer, media *chatmedia.Manager, m model.Message, start time.Duration, l localization.Catalog) {
+	p.playWith(gtx, media, m, start, v.reportPlay, l)
+	if p.playerChoice.modal.Shown() {
+		p.playerChoice.viewer = v
+	}
+}
+
+// playerAskedOver is the page whose choice of a player lies over a viewer,
+// nil when none does: the viewer takes no input meanwhile.
+func (a *App) playerAskedOver() *chatPage {
+	for _, p := range []*chatPage{a.history, a.comments} {
+		if p != nil && p.playerChoice.viewer != nil && p.playerChoice.modal.Shown() {
+			return p
+		}
+	}
+	return nil
+}
+
+// layoutPlayerChoice draws the choice of p over the viewer that asks, which
+// gets the keyboard back after it.
+func (a *App) layoutPlayerChoice(gtx layout.Context, p *chatPage) {
+	c := &p.playerChoice
+	p.playerDialog(gtx, a.catalog())
+	if !c.modal.Shown() {
+		c.viewer.focus = c.viewer.open
+		c.viewer = nil
+		a.window.Invalidate()
+	}
+}
+
 // playerReport is report that says in the user's language why the browser
 // would not play a file: the reason it gives is for developers.
 func playerReport(report func(error), l localization.Catalog) func(error) {
 	return func(err error) {
 		if errors.Is(err, player.ErrCannotPlay) {
 			err = errors.New(playerText(l, "player.browser_cannot_play"))
+		}
+		if errors.Is(err, player.ErrNoApp) {
+			err = errors.New(playerText(l, "player.none"))
 		}
 		report(err)
 	}
@@ -195,7 +251,12 @@ func (p *chatPage) playerDialog(gtx layout.Context, l localization.Catalog) {
 					})}
 					for _, kind := range c.kinds {
 						buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return textButton(gtx, c.pick[kind], kind.Title())
+							title := kind.Title()
+							if kind == player.System {
+								// playerTitle's is too long for a phone.
+								title = l.T("player.other")
+							}
+							return textButton(gtx, c.pick[kind], title)
 						}))
 					}
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
@@ -386,10 +447,16 @@ func (s *playerSettings) subtitle(l localization.Catalog) string {
 func (s *playerSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	kind, ask := s.current()
 	hint := l.T("player.hint")
+	if player.HandsOver {
+		hint = playerText(l, "player.hint")
+	}
 	switch {
 	case !s.checked:
 	case ask:
 		hint = l.T("player.undecided")
+	case kind == player.System:
+		hint = playerText(l, "player.fallback")
+	case player.HandsOver:
 	case kind == "":
 		hint = playerText(l, "player.none")
 	case kind.Fallback() && len(dedicatedPlayers(s.installed)) == 0:
@@ -443,6 +510,7 @@ func (p *settingsPage) refreshPrograms() {
 
 func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p.browser.title = l.T("program.browser")
+	p.browser.only = miniapp.OnlyBrowser()
 	children := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.players.Layout(gtx, l)
 	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -455,19 +523,27 @@ func (p *settingsPage) layoutIntegrations(gtx layout.Context, l localization.Cat
 		return p.decoders.video.Layout(gtx, l)
 	})}
 	for _, kind := range []player.Kind{player.VLC, player.MPV} {
-		// Where it does not run, as mpv on Windows 7, it is not offered.
-		if !slices.Contains(player.Kinds, kind) {
+		// Where it does not run, as mpv on Windows 7, it is not offered, and
+		// an app has no file to point at.
+		if player.HandsOver || !slices.Contains(player.Kinds, kind) {
 			continue
 		}
 		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return p.players.programs[kind].Layout(gtx, l)
 		}))
 	}
+	if !mediacodec.Supported {
+		// Where the system's decoders stand in its place, no FFmpeg runs.
+		children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.decoders.program.Layout(gtx, l)
+		}))
+	}
 	children = append(children, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return p.decoders.program.Layout(gtx, l)
-	}), vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return p.browser.Layout(gtx, l)
 	}))
+	if p.browser.only {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
+	}
 	// The choice of which browser runs Mini Apps, under the card of the
 	// browser found: it tells what the automatic one is.
 	p.browsers.chosen, p.browsers.save = p.browser.custom, p.browser.save

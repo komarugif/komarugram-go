@@ -101,11 +101,18 @@ func TestProfileEditShowsTakenUsername(t *testing.T) {
 func TestAccountSubtitleHidesIdentifiers(t *testing.T) {
 	l := localization.For("ru")
 	a := model.AccountInfo{ID: "1", Username: "ada", Phone: "+100"}
-	if got := accountSubtitle(a, "1", false, l); got != "@ada · "+l.T("settings.current") {
+	if got := accountSubtitle(a, "1", false, false, l); got != "@ada · "+l.T("settings.current") {
 		t.Errorf("open subtitle %q", got)
 	}
-	if got := accountSubtitle(a, "1", true, l); got != l.T("settings.current") {
+	if got := accountSubtitle(a, "1", false, true, l); got != l.T("settings.current") {
 		t.Errorf("private subtitle %q", got)
+	}
+	// Where the accounts take turns in one window, none is a window.
+	if got := accountSubtitle(a, "1", true, true, l); got != l.T("settings.current_account") {
+		t.Errorf("open subtitle in one window %q", got)
+	}
+	if got := accountSubtitle(a, "2", true, true, l); got != l.T("settings.switch_to") {
+		t.Errorf("subtitle of another in one window %q", got)
 	}
 }
 

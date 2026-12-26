@@ -177,4 +177,11 @@ func TestSemanticsWindow(t *testing.T) {
 		semanticWant{semantic.Switch, l.T("ghost.title")},
 		semanticWant{semantic.CheckBox, l.T("ghost.online")},
 	)
+	for _, later := range []bool{true, false} {
+		name := map[bool]string{true: "ghost.send_later", false: "ghost.send_now"}[later]
+		clickControlLabel(t, &router, semantic.RadioButton, l.T(name), 0)
+		settle("the choice of "+name, func(s semanticTree) bool {
+			return a.visibility().Ghost.SendLater == later && s.control(t, semantic.RadioButton, l.T(name)).Desc.Selected
+		})
+	}
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build linux && cgo && !novulkan
+//go:build linux && !android && cgo && !novulkan
 
 package hwvideo
 
@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"komarugram/pkg/planes"
 	"komarugram/pkg/resample"
 )
 
@@ -45,14 +46,14 @@ func testNV12(pitch, rows int, seed uint64) []byte {
 // as a session reads it.
 func planesOf(nv12 []byte, pitch, rows, left, top, width, height int) *image.YCbCr {
 	im := new(image.YCbCr)
-	sizeYCbCr(im, width, height)
+	planes.Size(im, width, height)
 	for y := range height {
 		copy(im.Y[y*im.YStride:y*im.YStride+width], nv12[(y+top)*pitch+left:])
 	}
 	cw, ch := (width+1)/2, (height+1)/2
 	chroma := nv12[pitch*rows:]
 	for y := range ch {
-		splitUV(im.Cb[y*im.CStride:y*im.CStride+cw], im.Cr[y*im.CStride:y*im.CStride+cw], chroma[(y+top/2)*pitch+left/2*2:])
+		planes.SplitUV(im.Cb[y*im.CStride:y*im.CStride+cw], im.Cr[y*im.CStride:y*im.CStride+cw], chroma[(y+top/2)*pitch+left/2*2:])
 	}
 	return im
 }

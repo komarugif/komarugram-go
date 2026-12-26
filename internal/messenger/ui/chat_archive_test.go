@@ -30,7 +30,9 @@ func TestChatArchive(t *testing.T) {
 		compact bool
 	}{
 		{"sidebar", image.Pt(1150, 850), false},
-		{"compact", image.Pt(650, 650), true},
+		// As high as the calm's card and the archive's under it: the test
+		// clicks in both without scrolling.
+		{"compact", image.Pt(650, 750), true},
 	} {
 		renderingRun(t, tc.name, "FOLDER_MENU_PNG_DIR", func(t *testing.T) {
 			f := newFolderMenuFixture(t, tc.name, tc.size)

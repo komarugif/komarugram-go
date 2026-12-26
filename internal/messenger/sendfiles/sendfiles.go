@@ -399,6 +399,24 @@ const (
 // as a photo when it is dropped.
 const maxDropPicture = 64 << 20
 
+// DropStateOfTypes says what files known by their MIME types alone can be
+// dropped as. One of an unknown type, "", may be a picture or a video.
+func DropStateOfTypes(types []string) DropState {
+	if len(types) == 0 {
+		return DropNone
+	}
+	state := DropPhotos
+	for _, mime := range types {
+		switch {
+		case mime == "" || mime == "image/gif" || strings.HasPrefix(mime, "video/"):
+			state = DropMedia
+		case !strings.HasPrefix(mime, "image/"):
+			return DropFiles
+		}
+	}
+	return state
+}
+
 // DropStateOf says what the files at paths can be dropped as. Every file
 // is looked at, as Telegram Desktop does, but only what it is named and
 // the header of a picture.

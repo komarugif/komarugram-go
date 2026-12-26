@@ -19,6 +19,10 @@ type Ghost struct {
 	// ReadOnInteract marks a chat read, without SendRead, when the account
 	// sends to it or reacts in it.
 	ReadOnInteract bool
+	// SendLater has Telegram send the account's messages a few seconds
+	// after they are written, which does not show it online; such a message
+	// does not read its chat.
+	SendLater bool
 }
 
 // Sends reports whether g tells others of action.

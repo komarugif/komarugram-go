@@ -3,8 +3,13 @@
 package ui
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"fmt"
 	"image"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,6 +24,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/savefile"
 )
 
 // Saving an album: the menu opened on one of its parts asks whether to
@@ -26,13 +32,14 @@ import (
 // whole album. Its photos go into the user's pictures, the rest into the
 // downloads, as each alone would.
 
-// albumPart is the part of an album pressed with the right button last.
+// albumPart is the part of an album pressed last with the right button, or
+// with a finger, which may be held for the menu.
 type albumPart struct {
 	album, id model.MessageID
 	at        time.Duration
 }
 
-// partPresses notes the right presses on member, a part of album, laid out
+// partPresses notes the presses that may open the menu on member, a part of album, laid out
 // in child.
 func (p *chatPage) partPresses(gtx layout.Context, album model.Message, child *messageRow, member model.Message) {
 	for {
@@ -40,7 +47,7 @@ func (p *chatPage) partPresses(gtx layout.Context, album model.Message, child *m
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && e.Buttons == pointer.ButtonSecondary {
+		if e, ok := ev.(pointer.Event); ok && maybeMenuPress(e) {
 			p.messageMenu.part = albumPart{album: album.Key.MessageID, id: member.Key.MessageID, at: e.Time}
 		}
 	}
@@ -140,6 +147,16 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 			}
 		}()
 		defer crash.Recover("save album", func(e *crash.Panic) { p.reportMedia(e) })
+		var archive *albumArchive
+		if browserDownloads && len(parts) != 0 {
+			var err error
+			archive, err = newAlbumArchive(f)
+			if err != nil {
+				p.reportMedia(err)
+				return
+			}
+			defer archive.discard()
+		}
 		var dirs []string
 		saved := 0
 		var failed error
@@ -153,7 +170,11 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 				ctx, cancel := context.WithTimeout(f.ctx, time.Minute)
 				var data []byte
 				if data, err = source.Media(ctx, part); err == nil {
-					path, err = savePhoto(data, part)
+					if browserDownloads {
+						err = archive.add(i, savedPhotoName(data, part), bytes.NewReader(data))
+					} else {
+						path, err = savePhoto(data, part)
+					}
 				}
 				cancel()
 			case saveToDownloads:
@@ -165,19 +186,30 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 				path, err = source.(model.Downloader).Download(one.ctx, part, appDownloadsDir(), func(done, total int64) {
 					f.progress(one.d, done, total, p.invalidate)
 				})
+				if browserDownloads && err == nil {
+					err = one.ctx.Err()
+				}
 				one.end()
 				if err != nil && one.d.cancelled.Load() {
 					continue
 				}
+				if browserDownloads && err == nil {
+					err = archive.addFile(i, part, path)
+				}
 			}
 			if err != nil {
+				if browserDownloads {
+					// Never offer a broken or incomplete ZIP after a read or write failure.
+					p.reportMedia(err)
+					return
+				}
 				if failed == nil {
 					failed = err
 				}
 				continue
 			}
 			saved++
-			if dir := filepath.Dir(path); !containsString(dirs, dir) {
+			if dir := filepath.Dir(path); !browserDownloads && !containsString(dirs, dir) {
 				dirs = append(dirs, dir)
 			}
 		}
@@ -185,9 +217,74 @@ func (p *chatPage) saveAlbum(parts []model.Message, l localization.Catalog) {
 			p.reportMedia(failed)
 		}
 		if saved > 0 {
-			p.reportNotice(l.Count("menu.album_saved", saved, map[string]string{"path": strings.Join(dirs, ", ")}))
+			destination := strings.Join(dirs, ", ")
+			if browserDownloads {
+				if f.ctx.Err() != nil {
+					return
+				}
+				var err error
+				destination, err = archive.download(parts[0])
+				if err != nil {
+					p.reportMedia(err)
+					return
+				}
+			}
+			p.reportNotice(l.Count("menu.album_saved", saved, map[string]string{"path": destination}))
 		}
 	})
+}
+
+type albumArchive struct {
+	file   *os.File
+	writer *zip.Writer
+}
+
+func newAlbumArchive(f *attachmentFiles) (*albumArchive, error) {
+	dir, err := f.directory()
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(dir, "album-*.zip")
+	if err != nil {
+		return nil, err
+	}
+	return &albumArchive{file: file, writer: zip.NewWriter(file)}, nil
+}
+
+func (a *albumArchive) discard() {
+	_ = a.file.Close()
+	_ = os.Remove(a.file.Name())
+}
+
+func (a *albumArchive) download(first model.Message) (string, error) {
+	if err := a.writer.Close(); err != nil {
+		return "", err
+	}
+	if err := a.file.Close(); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("album_%s_%d.zip", first.Date.Local().Format("2006-01-02_15-04-05"), first.Key.MessageID)
+	return name, openLocalFile(a.file.Name(), name)
+}
+
+func (a *albumArchive) addFile(index int, part model.Message, path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	return a.add(index, savefile.Name(part), file)
+}
+
+// Preserve album order and distinguish equal filenames. Media is usually
+// already compressed, so store it directly without deflating it in Wasm.
+func (a *albumArchive) add(index int, name string, r io.Reader) error {
+	entry, err := a.writer.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("%02d_%s", index+1, name), Method: zip.Store})
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(entry, r)
+	return err
 }
 
 func containsString(list []string, s string) bool {

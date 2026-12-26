@@ -1,4 +1,4 @@
-// Writes testdata/prismjs.json: how Prism.js 1.29.0 itself tokenizes the
+// Writes testdata/prismjs.json: how Prism.js 1.30.0 itself tokenizes the
 // samples of testdata/samples.json, loaded as generate.js loads it. The
 // package's tests compare its tokens with these. Run it as generate.js.
 

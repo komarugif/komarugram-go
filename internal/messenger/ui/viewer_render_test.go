@@ -44,7 +44,9 @@ import (
 // VIEWER_PROFILE=group opens a group's photos, which the account may change;
 // VIEWER_AVATAR, VIEWER_TIP, VIEWER_HOVER and VIEWER_SPEED (a video with
 // its menu of the speed open, with the decoders of KOMARUGRAM_AVCDEC and
-// KOMARUGRAM_AACDEC): see below.
+// KOMARUGRAM_AACDEC): see below. VIEWER_PHONE draws any of them in the window of
+// a phone, VIEWER_SWIPE in the middle of a swipe to the next one, and
+// VIEWER_MORE with the menu of a phone's bar open, the pointer over a row.
 func TestRenderMediaViewer(t *testing.T) { rendering(t, mediaViewerRender) }
 
 func mediaViewerRender(t *testing.T) {
@@ -171,6 +173,10 @@ func mediaViewerRender(t *testing.T) {
 	}
 	edit := os.Getenv("VIEWER_EDIT")
 	size := image.Pt(1280, 800)
+	// VIEWER_PHONE: the window of a phone held upright.
+	if os.Getenv("VIEWER_PHONE") != "" {
+		size = image.Pt(411*5/4, 860*5/4)
+	}
 	ops := new(op.Ops)
 	// Input as a window has it: what is disabled shows no tooltip.
 	var router input.Router
@@ -286,13 +292,37 @@ func mediaViewerRender(t *testing.T) {
 		}
 	}
 	// VIEWER_HOVER: the pointer over the play button of the controls of a
-	// video or a GIF (VIEWER_GIFS), its hover faded in.
+	// video or a GIF (VIEWER_GIFS), or over the editor's Cancel, its hover
+	// faded in.
 	if os.Getenv("VIEWER_HOVER") != "" {
+		over := "viewer.tip_pause"
+		if edit != "" {
+			over = "editor.cancel"
+		}
 		frame()
-		hoverLabel(t, &router, localization.For("ru").T("viewer.tip_pause"))
+		hoverLabel(t, &router, localization.For("ru").T(over))
 		for range 20 {
 			frame()
 			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	// VIEWER_MORE: the menu of a phone's bar, the pointer over its second row.
+	if os.Getenv("VIEWER_MORE") != "" {
+		v.more.open = true
+		for i := range 60 {
+			if i == 30 {
+				hoverLabel(t, &router, localization.For("ru").T("viewer.tip_copy"))
+			}
+			frame()
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+	// VIEWER_SWIPE: a finger has the photo two fifths of the window to the left.
+	if os.Getenv("VIEWER_SWIPE") != "" {
+		v.touch.axis, v.touch.shift = swipeItems, f32.Pt(-float32(size.X)*.4, 0)
+		for range 10 {
+			frame()
+			time.Sleep(30 * time.Millisecond)
 		}
 	}
 	frame()

@@ -36,9 +36,12 @@ type webApps struct {
 	me func() model.Profile
 
 	mu sync.Mutex
-	// links, failure, auths and logins are what the runner's goroutines ask
+	// shown are the apps to open a window for, which lie in it on Android;
+	// see webapp_window.go. links, failure, auths and logins are what the runner's goroutines ask
 	// the window to show on its next frame.
 	inline  *miniapps.InlineRequest
+	shown   []*miniapps.Shown
+	asks    []*miniapps.Question
 	links   []string
 	failure error
 	auths   []authAsk
@@ -55,6 +58,15 @@ type webApps struct {
 	// connectWin that window, which closes with the account's own.
 	connectOpen bool
 	connectWin  *appwindow.Window
+
+	// windows are the apps shown in the client's window, or put away, whose
+	// bar is away; of the window's goroutine. again is the one to show once
+	// the user has answered about its message in the main window.
+	windows []*miniAppWindow
+	away    awayApp
+	again   *miniAppWindow
+	// full is whether the app shown has the whole screen.
+	full bool
 }
 
 // MiniAppRoot is where the browser profiles of Mini Apps and of the sites
@@ -84,6 +96,19 @@ func (a *App) initMiniApps(store model.Store, storage func() miniapp.Storage, ac
 			} else if req.Result != nil {
 				req.Result <- "USER_DECLINED"
 			}
+			w.mu.Unlock()
+			a.window.Invalidate()
+		},
+		Show: func(page *miniapps.Shown) func() {
+			w.mu.Lock()
+			w.shown = append(w.shown, page)
+			w.mu.Unlock()
+			a.window.Invalidate()
+			return a.window.Invalidate
+		},
+		Ask: func(q *miniapps.Question) {
+			w.mu.Lock()
+			w.asks = append(w.asks, q)
 			w.mu.Unlock()
 			a.window.Invalidate()
 		},
@@ -147,11 +172,23 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 		}
 		return
 	}
+	// The app is the bot's, and its button may say no more than "Open".
+	title := button
+	for _, c := range a.store.Chats() {
+		if req.Bot != 0 && c.ID == req.Bot {
+			title = l.ChatTitle(c)
+		}
+	}
+	if title == "" {
+		title = l.T("miniapp.title")
+	}
 	account := ""
 	if w.account != nil {
 		account = w.account()
 	}
-	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account}, webAppTheme(gtx))
+	w.runner.Open(miniapps.Launch{Request: req, Button: button, Account: account,
+		Title: title, Silent: l.T("miniapp.silent"), NewTab: l.T("miniapp.new_tab"),
+		Words: miniapps.Words{OK: "OK", Close: l.T("window.close"), Cancel: l.T("history.cancel")}}, webAppTheme(gtx))
 }
 
 // openTrustedSite opens link in the browser the Mini Apps run in, if its
@@ -160,7 +197,7 @@ func (a *App) launchWebApp(gtx layout.Context, p *chatPage, req model.WebViewReq
 // instead.
 func (a *App) openTrustedSite(link string) bool {
 	w := a.mini
-	if w == nil || !miniapps.Available() {
+	if w == nil || !miniapps.SitesAvailable() {
 		return false
 	}
 	if !miniapps.TrustedSite(link, a.preferences.Global().TrustedSites) {
@@ -177,7 +214,7 @@ func (a *App) openTrustedSite(link string) bool {
 // siteBrowser reports whether there is a browser to open a site in, as the
 // Mini Apps do.
 func (a *App) siteBrowser() bool {
-	return a.mini != nil && miniapps.Available()
+	return a.mini != nil && miniapps.SitesAvailable()
 }
 
 // trustSite opens link in the browser the Mini Apps run in, and trusts its
@@ -210,19 +247,30 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 	if w == nil || p == nil {
 		return
 	}
+	a.takeMiniApps()
+	a.returnToApp()
+	a.fillScreen()
 	w.mu.Lock()
-	inline := w.inline
-	w.inline = nil
+	inline, asks := w.inline, w.asks
+	w.inline, w.asks = nil, nil
 	links, failure, auths, logins := w.links, w.failure, w.auths, w.logins
 	connects, connected := w.connects, w.connected
 	w.links, w.failure, w.auths, w.logins = nil, nil, nil, nil
 	w.connects, w.connected = nil, nil
 	w.mu.Unlock()
 	if inline != nil {
+		// It is asked of the user in the main window.
+		front := w.putAway()
 		a.handleInlineApp(gtx, *inline)
+		if inline.Result != nil && a.inline.dialog != nil {
+			w.again = front
+		}
 	}
 	if failure != nil {
-		p.toast.Show(webAppErrorText(failure, l))
+		a.appToast(p, webAppErrorText(failure, l))
+	}
+	for _, q := range asks {
+		a.askForApp(gtx, q)
 	}
 	for _, ask := range auths {
 		a.openAuthorize(gtx, ask)
@@ -246,19 +294,63 @@ func (a *App) updateMiniApps(gtx layout.Context, p *chatPage, l localization.Cat
 		}
 	}
 	for _, done := range connected {
-		p.walletConnectToast(done, l)
+		a.appToast(p, walletConnectText(done, l))
 	}
 	for _, done := range logins {
-		p.loginToast(done, l)
+		a.appToast(p, loginText(done, l))
 	}
 	for _, link := range links {
-		p.askLink(link)
+		a.openAppLink(p, link)
 	}
 }
 
-// walletConnectToast tells how a wallet connect the user was asked about
+// appToast tells how something an app asked for ended: under its page, which
+// covers the main window, or in the main window.
+func (a *App) appToast(p *chatPage, text string) {
+	if x := a.mini.front(); x != nil {
+		x.tell(text)
+		return
+	}
+	p.toast.Show(text)
+}
+
+// openAppLink opens a link an app asked for. One of Telegram's leads
+// somewhere in the main window, and the app is put away for it; for another,
+// or one that leads nowhere here, the user is asked under the app's page.
+func (a *App) openAppLink(p *chatPage, link string) {
+	w := a.mini
+	front := w.front()
+	if front == nil {
+		p.askLink(link)
+		return
+	}
+	if to, ok := model.ParseTelegramLink(link); ok && p.openTelegramLink(to) {
+		w.putAway()
+		return
+	}
+	if target, ok := safeURL(link); ok && (p.openSite == nil || !p.openSite(target)) {
+		p.linkSite.SetValues(nil)
+		front.ask(target, p.openLinkTarget)
+	}
+}
+
+// returnToApp shows the app again whose message the main window asked about.
+func (a *App) returnToApp() {
+	w := a.mini
+	if w.again == nil {
+		return
+	}
+	if !w.again.w.Away() {
+		w.again = nil
+	} else if a.inline.dialog == nil {
+		w.again.w.Perform(system.ActionRaise)
+		w.again = nil
+	}
+}
+
+// walletConnectText tells how a wallet connect the user was asked about
 // ended: the dApp is connected, or why it is not.
-func (p *chatPage) walletConnectToast(done walletConnectDone, l localization.Catalog) {
+func walletConnectText(done walletConnectDone, l localization.Catalog) string {
 	if done.err != nil {
 		text := l.Format("wallet.connect_failed", map[string]string{"dapp": done.dapp})
 		if done.dapp == "" {
@@ -266,23 +358,20 @@ func (p *chatPage) walletConnectToast(done walletConnectDone, l localization.Cat
 		} else {
 			text += ": " + mediaErrorText(done.err)
 		}
-		p.toast.Show(text)
-		return
+		return text
 	}
-	p.toast.Show(l.Format("wallet.connect_success", map[string]string{"dapp": done.dapp}))
+	return l.Format("wallet.connect_success", map[string]string{"dapp": done.dapp})
 }
 
-// loginToast tells how a login the user was asked about ended.
-func (p *chatPage) loginToast(done loginDone, l localization.Catalog) {
+// loginText tells how a login the user was asked about ended.
+func loginText(done loginDone, l localization.Catalog) string {
 	if done.err != nil {
 		if done.site != "" {
-			p.toast.Show(l.Format("urlauth.failed", map[string]string{"domain": done.site}) + ": " + mediaErrorText(done.err))
-		} else {
-			p.toast.Show(mediaErrorText(done.err))
+			return l.Format("urlauth.failed", map[string]string{"domain": done.site}) + ": " + mediaErrorText(done.err)
 		}
-		return
+		return mediaErrorText(done.err)
 	}
-	p.toast.Show(l.Format("urlauth.success", map[string]string{"domain": done.site}))
+	return l.Format("urlauth.success", map[string]string{"domain": done.site})
 }
 
 // closeMiniApps closes what is running, when the window goes.

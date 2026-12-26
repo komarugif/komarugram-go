@@ -16,6 +16,7 @@ import (
 	"gio-mw/defaults/schemes"
 	"gio-mw/wdk"
 
+	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -230,6 +231,7 @@ func cornerPage(t *testing.T, store *proxy.Store, ping pingFunc) (*loginPage, *t
 		language:    func() string { return language },
 		setLanguage: func(s string) { language = s },
 		proxy:       newProxyDialog(newProxyView(store, ping, nil)),
+		tdata:       newTDataImport(func(context.Context, []byte) error { return nil }, func() {}),
 	}
 	return page, &mode, &language
 }
@@ -251,6 +253,36 @@ func TestLoginCardKeepsOutOfTheCorner(t *testing.T) {
 		if room := height - 2*int(cornerMargin); page.height.value > max(room, 0) && room > 0 {
 			t.Errorf("a window %d high: the card is %d, more than the %d between the corners", height, page.height.value, room)
 		}
+	}
+}
+
+// TestRenderLoginLeave draws the sign-in opened from an account, with the
+// pointer over the way back to it, on a phone and in a window, in
+// ACCOUNTS_PNG_DIR.
+func TestRenderLoginLeave(t *testing.T) { rendering(t, loginLeaveRender) }
+
+func loginLeaveRender(t *testing.T) {
+	dir := os.Getenv("ACCOUNTS_PNG_DIR")
+	if dir == "" {
+		t.Skip("set ACCOUNTS_PNG_DIR to a directory")
+	}
+	l := localization.For("ru")
+	for name, size := range map[string]image.Point{"login-leave-phone": image.Pt(450, 1000), "login-leave": image.Pt(900, 700)} {
+		page, _, _ := cornerPage(t, proxy.NewStore("", nil), nil)
+		page.corner.leave = func() {}
+		var router input.Router
+		frame := 0
+		renderPNG(t, filepath.Join(dir, name+".png"), size, 30, func(gtx layout.Context) {
+			frame++
+			if frame == 10 {
+				hoverLabel(t, &router, l.T("login.leave"))
+			}
+			gtx.Source = router.Source()
+			page.Update(gtx, l)
+			page.Layout(gtx, l, false)
+			router.Frame(gtx.Ops)
+			time.Sleep(16 * time.Millisecond)
+		})
 	}
 }
 

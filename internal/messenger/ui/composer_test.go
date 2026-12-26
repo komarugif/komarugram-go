@@ -70,7 +70,7 @@ func newComposerHarness(t *testing.T) *composerHarness {
 	p := newChatPage(s, func() {})
 	p.images = &imageOps{}
 	t.Cleanup(p.Close)
-	h := &composerHarness{p: p, now: time.Now(), size: image.Pt(680, 720), chat: 1}
+	h := &composerHarness{p: p, now: time.Now(), size: renderSize(image.Pt(680, 720), 1), chat: 1}
 	h.frame()
 	return h
 }
@@ -351,6 +351,7 @@ func composerRender(t *testing.T) {
 		h.p.chatMenu.open = inNews
 	case "channel-readonly", "channel-readonly-hover":
 		restrictComposer(h, model.SendPermissions{Unavailable: true, Broadcast: true, DiscussionID: 9, DirectMessagesID: 40})
+		h.p.source, h.p.sendGift = giftTakingStore{h.p.source.(*mockstore.Store)}, func() {}
 		h.p.composer.pickerOpen = false
 	case "restricted-text":
 		restrictComposer(h, model.SendPermissions{Personal: model.SendText, Until: 1800000000})
@@ -383,6 +384,29 @@ func composerRender(t *testing.T) {
 		h.chat = 2
 		h.frame()
 		h.p.composer.draft(2).editor.SetText("Встречаемся в субботу у фонтана")
+	case "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker":
+		// The bar as tall as its text: two lines, four, more than it makes
+		// room for, a reply's strip over them, and the picker over the bar.
+		h.p.composer.pickerOpen = false
+		view := os.Getenv("COMPOSER_VIEW")
+		classic := strings.HasSuffix(view, "-classic")
+		h.p.classic = func() bool { return classic }
+		h.chat = 2
+		h.frame()
+		lines := 4
+		switch {
+		case strings.HasPrefix(view, "lines-two"):
+			lines = 2
+		case strings.HasPrefix(view, "lines-limit"):
+			lines = 14
+		}
+		d := h.p.composer.draft(2)
+		fillField(&d.editor, composerLines(lines))
+		if strings.HasPrefix(view, "lines-reply") {
+			m := h.p.messages[len(h.p.messages)-1]
+			d.reply = &m
+		}
+		h.p.composer.pickerOpen = view == "lines-picker"
 	case "custom-emoji":
 		h.p.composer.pickerOpen = false
 		h.chat = 2
@@ -449,10 +473,10 @@ func composerRender(t *testing.T) {
 		h.chat, h.kind = mockstore.DemoNotesBot, model.KindBot
 		h.frame()
 		waitBotPage(t, h, "the empty chat of a bot", func() bool { return h.p.bot.empty })
-		h.click(340, 680)
+		h.click(float32(h.size.X/2), float32(h.size.Y-40))
 		waitBotPage(t, h, "the keyboard the bot sets", func() bool { return h.p.bot.keyboard != nil })
 		if os.Getenv("COMPOSER_VIEW") == "bot-keyboard-hidden" {
-			h.click(530, 680)
+			h.click(float32(h.size.X-150), float32(h.size.Y-40))
 			waitBotPage(t, h, "the keyboard hidden", func() bool { return h.p.bot.keyboard == nil })
 		}
 	case "blur":

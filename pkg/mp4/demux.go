@@ -14,6 +14,7 @@ package mp4
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -42,8 +43,8 @@ const MaxAudioSamples = 1 << 22
 var ErrNotMP4 = errors.New("mp4: not an MP4 file")
 
 // ErrUnsupported is returned for an MP4 file without a video track of a
-// codec read here: H.264 or MPEG-4 Part 2.
-var ErrUnsupported = errors.New("mp4: no H.264 or MPEG-4 video track")
+// codec read here: H.264, HEVC, MPEG-4 Part 2 or VP9.
+var ErrUnsupported = errors.New("mp4: no H.264, HEVC, MPEG-4 or VP9 video track")
 
 // Codec is the codec of a video track.
 type Codec int
@@ -57,6 +58,14 @@ const (
 	// object layer headers, which may be empty when the samples carry
 	// them; its samples are the bitstream as it is.
 	MPEG4
+	// VP9 is VP9 of 8 bits, 4:2:0 (vp09), which video messages recorded in
+	// some browsers are. Its samples tell all its decoder needs (pkg/vp9):
+	// it has no configuration.
+	VP9
+	// HEVC is H.265 (hvc1, hev1), as phones record it, configured by its
+	// hvcC record, its samples laid out as H.264's. No sandbox decodes it,
+	// only a decoder of the system (pkg/mediacodec).
+	HEVC
 )
 
 // Sample is one coded picture in decoding order, as length-prefixed NAL units.
@@ -72,7 +81,8 @@ type File struct {
 	Codec Codec
 	// Config is, for H.264, the AVCDecoderConfigurationRecord (avcC): the
 	// parameter sets and the length of the NAL unit prefixes of the
-	// samples; for MPEG-4, see MPEG4.
+	// samples; for HEVC, the HEVCDecoderConfigurationRecord (hvcC), which
+	// is the same of it; for the others, see MPEG4 and VP9.
 	Config []byte
 	// Samples are in decoding order, which is also the order to feed them;
 	// a file read where it lies (DemuxAt) has none, its samples read with
@@ -86,11 +96,15 @@ type File struct {
 	// Times are when the pictures show, from the first one, in the order a
 	// decoder puts them out: the k-th picture out shows at Times[k].
 	Times []time.Duration
+	// order[i] is where the picture of sample i is among Times.
+	order []int32
 	// Duration is how long one loop lasts.
 	Duration time.Duration
-	// Matrix is H.273's code of the matrix of the pictures, 2 for one not told, and
-	// FullRange tells levels in the full range.
+	// Matrix is H.273's code of the matrix of the pictures, 2 for one not told,
+	// Transfer, of their transfer function as the container tells it, 0 where it
+	// does not, and FullRange tells levels in the full range.
 	Matrix    int
+	Transfer  int
 	FullRange bool
 }
 
@@ -135,6 +149,21 @@ func (f *File) Sample(i int, buf []byte) ([]byte, error) {
 	return buf, nil
 }
 
+// SampleTime is when the picture of sample i, in decoding order, shows.
+func (f *File) SampleTime(i int) time.Duration { return f.Times[f.order[i]] }
+
+// MaxSample is the size of the largest sample.
+func (f *File) MaxSample() int {
+	most := 0
+	for _, u := range f.units {
+		most = max(most, int(u.Size))
+	}
+	for _, s := range f.Samples {
+		most = max(most, len(s.Data))
+	}
+	return most
+}
+
 // track is what is read of one trak box.
 type track struct {
 	video, audio  bool
@@ -146,7 +175,9 @@ type track struct {
 	config        []byte
 	// mpeg4 is set for an mp4v entry of MPEG-4 Visual, whose config may
 	// be empty.
-	mpeg4                bool
+	mpeg4 bool
+	// vp9 is set for a vp09 entry of a profile decoded here.
+	vp9                  bool
 	deltas, offsets      []uint32 // stts and ctts, expanded per sample
 	sizes                []uint32
 	chunkOffsets         []uint64
@@ -158,21 +189,26 @@ type track struct {
 	// MaxVideoSamples pictures.
 	long bool
 
-	// colrMatrix and colrFull are what a colr box tells, colrRange that it tells the
-	// range too.
+	// colrMatrix, colrTransfer and colrFull are what a colr box tells, colrRange that
+	// it tells the range too.
 	colrMatrix          int
+	colrTransfer        int
 	colrFull, colrRange bool
 }
 
 // playable tells whether t is a video track of a codec read here.
 func (t *track) playable() bool {
-	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.codec == "mp4v" && t.mpeg4)
+	return t.video && ((t.codec == "avc1" || t.codec == "avc3") && t.config != nil || t.hevc() && t.config != nil || t.codec == "mp4v" && t.mpeg4 || t.vp9)
 }
+
+// hevc tells whether t is of HEVC: hvc1 has its parameter sets in the record,
+// hev1 may have them in the samples.
+func (t *track) hevc() bool { return t.codec == "hvc1" || t.codec == "hev1" }
 
 // chunkRun is an stsc entry: from chunk first on, chunks hold samples each.
 type chunkRun struct{ first, samples uint32 }
 
-// Demux parses data and returns its first H.264 video track.
+// Demux parses data and returns its first video track of a codec read here.
 func Demux(data []byte) (*File, error) {
 	var moov []byte
 	sawFtyp := false
@@ -219,8 +255,8 @@ func Demux(data []byte) (*File, error) {
 }
 
 // DemuxAt parses the file of size bytes that r reads, and returns its first
-// H.264 video track, whose samples are read from r as they are fed: of the
-// file it reads the box headers and the movie box, where it is. It takes
+// video track of a codec read here, whose samples are read from r as they
+// are fed: of the file it reads the box headers and the movie box, where it is. It takes
 // videos of up to MaxVideoSamples pictures.
 func DemuxAt(r io.ReaderAt, size int64) (*File, error) {
 	moov, err := readMoov(r, size)
@@ -404,7 +440,10 @@ func parseTable(kind string, body []byte, t *track) error {
 			if kind == "mp4a" {
 				return parseMP4A(body, t)
 			}
-			if kind != "avc1" && kind != "avc3" && kind != "mp4v" {
+			if kind == "Opus" {
+				return parseOpus(body, t)
+			}
+			if kind != "avc1" && kind != "avc3" && kind != "mp4v" && kind != "vp09" && !t.hevc() {
 				return nil
 			}
 			// A VisualSampleEntry: 8 bytes of SampleEntry, 16 reserved, the
@@ -431,7 +470,24 @@ func parseTable(kind string, body []byte, t *track) error {
 					// 0x6a) and the rest are left out.
 					t.mpeg4, t.config = object == 0x20, info
 				}
-				if kind == "avcC" && t.config == nil && t.codec != "mp4v" {
+				if kind == "vpcC" && t.codec == "vp09" {
+					_, rest, err := fullBox(body)
+					if err != nil {
+						return err
+					}
+					if len(rest) < 3 {
+						return fmt.Errorf("mp4: bad vpcC")
+					}
+					// Profile 0 is what pkg/vp9 decodes.
+					t.vp9 = rest[0] == 0
+				}
+				if kind == "hvcC" && t.config == nil && t.hevc() {
+					if len(body) < 23 {
+						return fmt.Errorf("mp4: bad hvcC")
+					}
+					t.config = body
+				}
+				if kind == "avcC" && t.config == nil && (t.codec == "avc1" || t.codec == "avc3") {
 					if len(body) < 7 || body[0] != 1 {
 						return fmt.Errorf("mp4: bad avcC")
 					}
@@ -589,8 +645,13 @@ func (t *track) timing(file *File) error {
 		return fmt.Errorf("mp4: size %dx%d", t.width, t.height)
 	}
 	file.Width, file.Height, file.Config = t.width, t.height, t.config
-	if t.codec == "mp4v" {
+	switch t.codec {
+	case "mp4v":
 		file.Codec = MPEG4
+	case "vp09":
+		file.Codec = VP9
+	case "hvc1", "hev1":
+		file.Codec = HEVC
 	}
 	t.colors(file)
 	if !file.Keyframe(0) {
@@ -608,6 +669,15 @@ func (t *track) timing(file *File) error {
 		}
 		dts += int64(t.deltas[i])
 		end = max(end, pts[i]+int64(t.deltas[i]))
+	}
+	file.order = make([]int32, n)
+	turns := make([]int32, n)
+	for i := range turns {
+		turns[i] = int32(i)
+	}
+	slices.SortStableFunc(turns, func(a, b int32) int { return cmp.Compare(pts[a], pts[b]) })
+	for k, i := range turns {
+		file.order[i] = int32(k)
 	}
 	slices.Sort(pts)
 	// Hostile tables may add up to more than time.Duration holds in
@@ -685,14 +755,16 @@ func (t *track) samples(data []byte) ([][]byte, error) {
 // ErrNoAudio is returned for an MP4 file without a sound track.
 var ErrNoAudio = errors.New("mp4: no sound track")
 
-// ErrUnsupportedAudio is returned for an MP4 file whose sound track is not
-// AAC.
+// ErrUnsupportedAudio is returned for an MP4 file whose sound track is of
+// another codec than the one asked for.
 var ErrUnsupportedAudio = errors.New("mp4: no AAC sound track")
 
-// Audio is the AAC sound track of an MP4 (M4A) file, read from where the
-// file is, as it plays: the file need not be all there.
+// Audio is the AAC sound track of an MP4 (M4A) file, or its Opus one
+// (DemuxOpusAt), read from where the file is, as it plays: the file need not
+// be all there.
 type Audio struct {
-	// Config is the AudioSpecificConfig of the decoder, from esds.
+	// Config is the AudioSpecificConfig of the decoder, from esds; of Opus
+	// it is the OpusHead packet an OGG file has.
 	Config []byte
 	// Channels and Rate are what the sample entry states; the decoder
 	// tells what it puts out, which SBR can double.
@@ -738,6 +810,16 @@ func DemuxAudio(data []byte) (*Audio, error) {
 // first AAC sound track. Of the file it reads the box headers and the
 // movie box, where it is, the start or the end.
 func DemuxAudioAt(r io.ReaderAt, size int64) (*Audio, error) {
+	return demuxAudio(r, size, "mp4a")
+}
+
+// DemuxOpusAt is DemuxAudioAt for the first Opus sound track, which video
+// messages recorded in a browser may have.
+func DemuxOpusAt(r io.ReaderAt, size int64) (*Audio, error) {
+	return demuxAudio(r, size, "Opus")
+}
+
+func demuxAudio(r io.ReaderAt, size int64, codec string) (*Audio, error) {
 	moov, err := readMoov(r, size)
 	if err != nil {
 		return nil, err
@@ -753,7 +835,7 @@ func DemuxAudioAt(r io.ReaderAt, size int64) (*Audio, error) {
 			return err
 		}
 		sound = sound || t.audio
-		if t.audio && t.codec == "mp4a" && t.config != nil {
+		if t.audio && t.codec == codec && t.config != nil {
 			found = t
 		}
 		return nil
@@ -915,6 +997,30 @@ func parseMP4A(body []byte, t *track) error {
 			})
 			return err
 		}
+		return nil
+	})
+}
+
+// parseOpus reads the AudioSampleEntry of Opus, and makes of its dOps box the
+// OpusHead packet of an OGG file, which holds the same in another order.
+func parseOpus(body []byte, t *track) error {
+	if len(body) < 28 {
+		return fmt.Errorf("mp4: truncated Opus entry")
+	}
+	t.channels = int(binary.BigEndian.Uint16(body[16:]))
+	t.rate = binary.BigEndian.Uint32(body[24:]) >> 16
+	return walk(body[28:], func(kind string, body []byte) error {
+		if kind != "dOps" || t.config != nil {
+			return nil
+		}
+		if len(body) < 11 || body[0] != 0 {
+			return fmt.Errorf("mp4: bad dOps")
+		}
+		head := append([]byte("OpusHead"), 1, body[1])
+		head = binary.LittleEndian.AppendUint16(head, binary.BigEndian.Uint16(body[2:]))
+		head = binary.LittleEndian.AppendUint32(head, binary.BigEndian.Uint32(body[4:]))
+		head = binary.LittleEndian.AppendUint16(head, binary.BigEndian.Uint16(body[8:]))
+		t.config = append(head, body[10:]...)
 		return nil
 	})
 }

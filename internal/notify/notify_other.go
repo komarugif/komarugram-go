@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows && !haiku && !((linux && !android) || freebsd)
+//go:build !windows && !haiku && !js && !linux && !freebsd
 
 package notify
 

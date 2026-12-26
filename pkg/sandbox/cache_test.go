@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
+//go:build !js
+
 package sandbox
 
 import (
@@ -282,5 +284,16 @@ func TestRuntimeCloseLetsCompiledGo(t *testing.T) {
 	}
 	if len(rt.compiled) != 0 {
 		t.Fatalf("%d compiled modules kept after Close", len(rt.compiled))
+	}
+}
+
+func TestCompiles(t *testing.T) {
+	if got := Compiles(); got != compiles() {
+		t.Fatalf("Compiles() is %v on %s", got, runtime.GOARCH)
+	}
+	Interpret(true)
+	defer Interpret(false)
+	if Compiles() {
+		t.Fatal("it compiles while it interprets")
 	}
 }

@@ -10,6 +10,9 @@
 //     or GNOME (gtk-theme), all over D-Bus with change notifications.
 //   - Windows: the "AppsUseLightTheme" personalization setting, polled.
 //   - macOS: the "AppleInterfaceStyle" user default, polled.
+//   - Browsers: the prefers-color-scheme media query, watched for changes.
+//   - Android: the dark theme of the activity, through the Gio fork's
+//     app.WatchNightMode.
 //   - Other platforms: the scheme stays unknown.
 //
 // The accent color, by platform:

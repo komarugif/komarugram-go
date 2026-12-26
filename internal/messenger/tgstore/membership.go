@@ -239,7 +239,7 @@ func (s *Store) setMembership(ctx context.Context, chat int64, left, inNews bool
 	peer := s.history.peers[chat]
 	peer.Rights.Left, peer.Rights.InNews = left, inNews
 	peer.Rights.Muted = left || peer.Rights.Broadcast && !peer.Rights.Post
-	s.history.peers[chat] = peer
+	s.history.setPeer(chat, peer)
 	added := peer.withMetadata(model.Chat{ID: chat})
 	if h := s.history.histories[chat]; h != nil && !h.HasNewer {
 		if items := lastAlbum(h.Messages); items != nil {

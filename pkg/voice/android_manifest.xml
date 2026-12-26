@@ -1,0 +1,3 @@
+	<!-- Of pkg/voice; .github/android/gogio.patch puts it into the manifest. -->
+	<uses-permission android:name="android.permission.RECORD_AUDIO" />
+	<uses-feature android:name="android.hardware.microphone" android:required="false" />

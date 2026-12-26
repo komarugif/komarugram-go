@@ -29,6 +29,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/pagevideo"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/roundvideo"
 )
@@ -212,11 +213,11 @@ func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalo
 		}
 		switch e.Kind {
 		case pointer.Press:
-			if e.Buttons == pointer.ButtonSecondary {
+			if secondaryPress(e) {
 				b.cancelHold()
 				p := c.permissions(c.chat)
 				b.open = p.Allows(model.SendVoice) && p.Allows(model.SendRoundVideo)
-			} else if e.Buttons == pointer.ButtonPrimary && b.phase != recordHolding {
+			} else if primaryPress(e) && b.phase != recordHolding {
 				b.held, b.pointer, b.holdVideo = gtx.Now, e.PointerID, c.videoMode()
 				b.phase = recordHolding
 				b.suppressed = true
@@ -302,6 +303,9 @@ func roundError(err error) string {
 	case errors.Is(err, roundvideo.ErrBusy):
 		return "record.busy"
 	case errors.Is(err, roundvideo.ErrAccess):
+		if pagevideo.Supported {
+			return "record.access_browser"
+		}
 		return "record.access"
 	case errors.Is(err, roundvideo.ErrEncoder):
 		return "record.encoder"
@@ -496,7 +500,10 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 	if d <= 0 || b.still == nil {
 		return
 	}
-	defer paint.PushOpacity(gtx.Ops, alpha).Pop()
+	if alpha < 1 {
+		// The page's video shows in no layer, even one of full opacity.
+		defer paint.PushOpacity(gtx.Ops, alpha).Pop()
+	}
 	pos := image.Pt((size.X-d)/2, top+(height-d)/2)
 	b.preview = image.Rectangle{Max: image.Pt(d, d)}.Add(pos)
 	offset(gtx, pos, func(gtx layout.Context) layout.Dimensions {
@@ -504,7 +511,14 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 		circle := clip.Ellipse{Max: box}.Push(gtx.Ops)
 		gtx.Constraints = layout.Exact(box)
 		var picture image.Image = b.still
+		var hole pagevideo.Hole
+		if s != nil && s.ready == nil {
+			hole = s.frame.Page.Hole(true)
+		}
 		if s != nil && s.review != nil {
+			if page := s.review.page.Load(); page != nil {
+				picture, hole = page.still, page.clip.Hole(true)
+			}
 			if v := s.review.video.Load(); v != nil {
 				if frame := v.take(gtx.Now, d); frame != nil {
 					picture = frame
@@ -512,6 +526,7 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 			}
 		}
 		widget.Image{Src: p.images.Op(picture), Fit: widget.Cover, Position: layout.Center}.Layout(gtx)
+		hole.Draw(gtx, box, pagevideo.Style{Radius: d / 2, Above: true})
 		circle.Pop()
 		line := float32(gtx.Dp(4))
 		sc := scheme(gtx)
@@ -618,9 +633,11 @@ func (a *App) saveRecordMode(on bool) {
 	})
 }
 
-// At the time limit the camera is closed. Review uses the history's
-// decoders on the completed MP4, without inserting it into the history.
+// At the time limit the camera is closed. Review plays the completed MP4 as
+// the history does, with the page's <video> or the decoders, without
+// inserting it into the history.
 type roundReview struct {
+	page   atomic.Pointer[pageRound]
 	video  atomic.Pointer[roundVideo]
 	paused atomic.Bool
 	done   chan error
@@ -660,6 +677,12 @@ func (r *roundReview) run(parent context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	if pagevideo.Supported {
+		if err := r.runPage(ctx, data); !errors.Is(err, pagevideo.ErrFormat) {
+			return err
+		}
+		// Decoded here, then.
+	}
 	v, err := openRound(ctx, data)
 	if err != nil {
 		return err
@@ -668,7 +691,7 @@ func (r *roundReview) run(parent context.Context, path string) error {
 	file := fileOf(data)
 	defer file.close()
 	m := model.Message{Kind: model.MessageRound, Media: &model.MessageMedia{MIMEType: "video/mp4"}}
-	source, _, release, err := openAudio(ctx, m, file)
+	source, samples, release, err := openAudio(ctx, m, file)
 	if err != nil {
 		return err
 	}
@@ -676,14 +699,22 @@ func (r *roundReview) run(parent context.Context, path string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	playback, err := audio.Play(source)
+	stretch := audio.Stretch(source)
+	src := &audioSource{reader: stretch}
+	defer src.close()
+	failed := make(chan error, 1)
+	playback, err := preparePlayback(ctx, m.Kind, source, src, stretch, samples, func(err error) {
+		failed <- err
+		cancel()
+	})
 	if err != nil {
 		return err
 	}
 	defer playback.Close()
+	playback.Resume()
 	r.video.Store(v)
 	paused := false
-	return v.run(ctx, func() time.Duration {
+	err = v.run(ctx, func() time.Duration {
 		if playback.Ended() {
 			cancel()
 		}
@@ -697,4 +728,58 @@ func (r *roundReview) run(parent context.Context, path string) error {
 		}
 		return time.Duration(playback.Position()) * time.Second / audio.Rate
 	}, func() {})
+	select {
+	case failure := <-failed:
+		return failure
+	default:
+		return err
+	}
+}
+
+// runPage is run with a <video> of the page.
+func (r *roundReview) runPage(ctx context.Context, data []byte) error {
+	failed := make(chan error, 1)
+	round := &pageRound{}
+	clip, sound, err := pagevideo.OpenSound(ctx, data, "video/mp4", image.Pt(pageRoundSide, pageRoundSide), 0,
+		func(im image.Image) { round.still = im }, func() {}, func(err error) {
+			select {
+			case failed <- err:
+			default:
+			}
+		})
+	if err != nil {
+		return err
+	}
+	defer clip.Close()
+	defer sound.Close()
+	round.clip = clip
+	if round.still == nil {
+		return pagevideo.ErrFormat
+	}
+	sound.Resume()
+	r.page.Store(round)
+	// The composer draws at this pace while there is a recording.
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	paused := false
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-failed:
+			return err
+		case <-tick.C:
+		}
+		if sound.Ended() {
+			return nil
+		}
+		if want := r.paused.Load(); want != paused {
+			paused = want
+			if paused {
+				sound.Pause()
+			} else {
+				sound.Resume()
+			}
+		}
+	}
 }

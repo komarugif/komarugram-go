@@ -5,10 +5,12 @@ package audio
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -320,7 +322,10 @@ func TestOutputLetsGoOfTheStreamWhenIdle(t *testing.T) {
 	if _, err := open(); err != nil {
 		t.Skip("no sound output:", err)
 	}
-	p, err := Play(&silence{n: Rate / 10})
+	// The sound goes on until the test has seen its stream: pactl may take
+	// longer on a busy machine than a short one and idleRelease last.
+	sound := &toldToEnd{}
+	p, err := Play(sound)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,9 +345,24 @@ func TestOutputLetsGoOfTheStreamWhenIdle(t *testing.T) {
 	}
 	corked("no")
 	// The sound ends, and half a second later the stream is gone.
+	sound.end.Store(true)
 	corked("")
+	sound.end.Store(false)
 	p.Resume()
 	corked("no")
+}
+
+// toldToEnd is silence that ends when it is told to.
+type toldToEnd struct {
+	countingSource
+	end atomic.Bool
+}
+
+func (s *toldToEnd) Read(pcm []Frame) (int, error) {
+	if s.end.Load() {
+		return 0, io.EOF
+	}
+	return s.countingSource.Read(pcm)
 }
 
 // The output plays at its rate after it was let go of and held again many

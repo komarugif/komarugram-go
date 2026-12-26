@@ -135,6 +135,7 @@ func (s *Store) readGlobalPrivacy(ctx context.Context, api *tg.Client) (*tg.Glob
 func (s *Store) observeGlobalPrivacy(g *tg.GlobalPrivacySettings) {
 	prev := s.globalPrivacy
 	s.globalPrivacy = g
+	s.setOwnGiftButton(g.DisplayGiftsButton)
 	if prev == nil {
 		return
 	}

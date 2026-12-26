@@ -19,7 +19,7 @@ import (
 
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
-	_ "golang.org/x/image/webp"
+	_ "komarugram/pkg/webp"
 )
 
 const MaxBytes = 16 << 20
@@ -206,10 +206,11 @@ type Background struct {
 	tile      bool
 	// photo is the picture over the colors, blurred already when asked;
 	// a pattern is either vector, drawn at each size, or a picture.
-	photo    image.Image
-	vector   *oksvg.SvgIcon
-	vectorMu sync.Mutex
-	pattern  image.Image
+	photo       image.Image
+	vector      *oksvg.SvgIcon
+	vectorMu    sync.Mutex
+	vectorBytes int
+	pattern     image.Image
 	// average is the color the wallpaper averages to, RGB.
 	average uint32
 }
@@ -240,6 +241,41 @@ func Prepare(w *model.ChatWallpaper, data []byte) (*Background, error) {
 	return b, err
 }
 
+// Plain is a wallpaper drawn before its picture is there: the colors under a
+// pattern, black where the pattern of a dark one shows them only through its
+// shapes, or the tiny preview of a photo. It is nil when nothing is known of
+// the picture.
+func Plain(w *model.ChatWallpaper) *Background {
+	if !w.Pattern && len(w.Colors) == 0 {
+		if w.Media == nil || w.Media.Thumbnail == nil || len(w.Media.Thumbnail.Preview) == 0 {
+			return nil
+		}
+		b, err := Prepare(w, w.Media.Thumbnail.Preview)
+		if err != nil {
+			return nil
+		}
+		return b
+	}
+	b, _ := Prepare(w, nil)
+	if w.Pattern && b.intensity < 0 {
+		// The plates over it take the hue of the colors.
+		c := RGB(b.average)
+		b.colors, b.average = []uint32{0}, uint32(c.R/8)<<16|uint32(c.G/8)<<8|uint32(c.B/8)
+	}
+	return b
+}
+
+// Bytes is about how much memory the wallpaper's picture takes.
+func (b *Background) Bytes() int {
+	n := b.vectorBytes
+	for _, im := range []image.Image{b.photo, b.pattern} {
+		if im != nil {
+			n += im.Bounds().Dx() * im.Bounds().Dy() * 4
+		}
+	}
+	return n
+}
+
 func (b *Background) decode(w *model.ChatWallpaper, data []byte) error {
 	if len(data) > MaxBytes {
 		return errors.New("wallpaper exceeds 16 MiB")
@@ -254,7 +290,8 @@ func (b *Background) decode(w *model.ChatWallpaper, data []byte) error {
 			return err
 		}
 		if w.Pattern {
-			b.vector = icon
+			// A coordinate of the text takes a few bytes, and eight here.
+			b.vector, b.vectorBytes = icon, 4*len(data)
 		} else {
 			b.photo = rasterize(icon, min(1024, int(icon.ViewBox.W)), min(1024, int(icon.ViewBox.H)))
 		}

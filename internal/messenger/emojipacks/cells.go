@@ -5,6 +5,7 @@ package emojipacks
 import (
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -28,9 +29,12 @@ import (
 //	       one of the pixel before it in the row
 
 const (
-	cellsName    = ".cells"
-	cellsMagic   = "KGEC"
-	cellsVersion = 2
+	cellsName  = ".cells"
+	cellsMagic = "KGEC"
+	// cellsVersion goes up when the same sprites are cut into other cells;
+	// a pack installed before has them cut anew (Store.rebuildCells). 3:
+	// WebP decoded in its own colours, no longer paler.
+	cellsVersion = 3
 )
 
 // cellsHeader is the size of what precedes the table of offsets.
@@ -47,11 +51,41 @@ type cells struct {
 
 // buildCells cuts the cells of the sprite pack p, whose files are in dir,
 // into the file of cells there.
-func buildCells(dir string, p Pack) error {
+func buildCells(ctx context.Context, dir string, p Pack) error {
+	tmp := filepath.Join(dir, cellsName+".tmp")
+	if err := writeCells(ctx, tmp, dir, p); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(dir, cellsName))
+}
+
+// writeCells cuts the cells of the sprite pack p, whose files are in dir,
+// into the file at path.
+func writeCells(ctx context.Context, path, dir string, p Pack) error {
 	set, err := OpenSprites(dir, p)
 	if err != nil {
 		return err
 	}
+	body, offsets, err := cutCells(ctx, set)
+	if err != nil {
+		return err
+	}
+
+	var head bytes.Buffer
+	head.WriteString(cellsMagic)
+	binary.Write(&head, binary.LittleEndian, uint32(cellsVersion))
+	revision := make([]byte, 16)
+	copy(revision, set.revision)
+	head.Write(revision)
+	binary.Write(&head, binary.LittleEndian, uint32(set.layout.Cell))
+	binary.Write(&head, binary.LittleEndian, uint32(set.count))
+	binary.Write(&head, binary.LittleEndian, offsets)
+	return os.WriteFile(path, append(head.Bytes(), body...), 0o600)
+}
+
+// cutCellsHere cuts and packs the cells of a set on the caller's
+// goroutine. It returns them one after another, with their offsets.
+func cutCellsHere(ctx context.Context, set *SpriteSet) ([]byte, []uint32, error) {
 	cell := set.layout.Cell
 	per := set.layout.Columns * set.layout.Rows
 	var (
@@ -61,13 +95,16 @@ func buildCells(dir string, p Pack) error {
 	)
 	packer, err := flate.NewWriter(&body, flate.BestSpeed)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	filtered := make([]byte, len(raw.Pix))
 	for id := 0; id < set.count; id++ {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		sprite, err := set.sprite(id / per)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		at := image.Pt(id%per%set.layout.Columns*cell, id%per/set.layout.Columns*cell).Add(sprite.Bounds().Min)
 		draw.Draw(raw, raw.Bounds(), sprite, at, draw.Src)
@@ -83,28 +120,14 @@ func buildCells(dir string, p Pack) error {
 		}
 		packer.Reset(&body)
 		if _, err := packer.Write(filtered); err != nil {
-			return err
+			return nil, nil, err
 		}
 		if err := packer.Close(); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	offsets = append(offsets, uint32(body.Len()))
-
-	var head bytes.Buffer
-	head.WriteString(cellsMagic)
-	binary.Write(&head, binary.LittleEndian, uint32(cellsVersion))
-	revision := make([]byte, 16)
-	copy(revision, set.revision)
-	head.Write(revision)
-	binary.Write(&head, binary.LittleEndian, uint32(cell))
-	binary.Write(&head, binary.LittleEndian, uint32(set.count))
-	binary.Write(&head, binary.LittleEndian, offsets)
-	tmp := filepath.Join(dir, cellsName+".tmp")
-	if err := os.WriteFile(tmp, append(head.Bytes(), body.Bytes()...), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, cellsName))
+	return body.Bytes(), offsets, nil
 }
 
 // openCells opens the file of cells of a set, if it is there and is of the

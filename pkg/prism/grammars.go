@@ -2,7 +2,7 @@
 
 // Package prism tokenizes code as Prism.js does, for highlighting. It is a
 // port of libprisma's tokenizer, the one Telegram Desktop highlights code
-// with, to Go over regexp2, with Prism.js 1.29.0's grammars
+// with, to Go over regexp2, with Prism.js 1.30.0's grammars
 // (grammars.dat.zst, which generate/ makes). libprisma and Prism.js are MIT;
 // see LICENSE.prism.
 package prism

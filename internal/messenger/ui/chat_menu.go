@@ -39,6 +39,13 @@ const (
 	// chatMenuTranslate shows the translation bar the user hid: Telegram
 	// Desktop's Translate (Filler::addTranslate).
 	chatMenuTranslate
+	// chatMenuGift is Telegram Desktop's Send a Gift (Filler::addSendGift),
+	// which its profile's menu has.
+	chatMenuGift
+	// chatMenuClear is Telegram Desktop's Clear history, chatMenuDelete its
+	// Delete chat, or a basic group's Delete and leave.
+	chatMenuClear
+	chatMenuDelete
 	chatMenuActions
 )
 
@@ -68,6 +75,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {
 		out = append(out, chatMenuTheme)
 	}
+	if p.takesGifts() {
+		out = append(out, chatMenuGift)
+	}
 	if _, ok := p.source.(model.MessageRevealer); ok && p.threadRoot == 0 {
 		out = append(out, chatMenuBeginning)
 	}
@@ -86,7 +96,14 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 			out = append(out, chatMenuRemoveChats)
 		}
 	}
-	if p.canLeaveChat() {
+	can := p.removals()
+	if can.Clear {
+		out = append(out, chatMenuClear)
+	}
+	if can.Delete {
+		out = append(out, chatMenuDelete)
+	}
+	if can.Leave {
 		out = append(out, chatMenuLeave)
 	}
 	return arrangeMenu(p.menus, menuChatHeader, out, chatHeaderActionID)
@@ -98,11 +115,10 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("news.remove_channel")
 	case chatMenuRemoveChats:
 		return l.T("news.remove_from_chats")
-	case chatMenuLeave:
-		if p.kind == model.KindChannel {
-			return l.T("membership.leave_channel")
-		}
-		return l.T("membership.leave_group")
+	case chatMenuClear:
+		return l.T("removal.clear")
+	case chatMenuDelete, chatMenuLeave:
+		return removalLabel(p.kind, a == chatMenuLeave, l)
 	case chatMenuSearch:
 		return l.T("chat_menu.search")
 	case chatMenuInfo:
@@ -117,6 +133,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_theme.title")
 	case chatMenuTranslate:
 		return l.T("menu.translate")
+	case chatMenuGift:
+		return l.T("gift_send.title")
 	case chatMenuBeginning:
 		return l.T("chat_menu.beginning")
 	case chatMenuFiltered:
@@ -132,6 +150,10 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	switch a {
 	case chatMenuRemoveNews, chatMenuRemoveChats:
 		return iconClose
+	case chatMenuClear:
+		return iconClearHistory
+	case chatMenuDelete:
+		return iconDelete
 	case chatMenuLeave:
 		return iconLogOut
 	case chatMenuSearch:
@@ -144,6 +166,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconPalette
 	case chatMenuTranslate:
 		return iconTranslate
+	case chatMenuGift:
+		return iconGift
 	}
 	return iconToTop
 }
@@ -243,8 +267,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.startMembership(p.chat, membershipRemoveNews)
 		case chatMenuRemoveChats:
 			p.startMembership(p.chat, membershipToNews)
-		case chatMenuLeave:
-			p.askLeave()
+		case chatMenuClear, chatMenuDelete, chatMenuLeave:
+			p.removeChat(p.chatShown(), a == chatMenuClear)
 		case chatMenuSearch:
 			p.openChatSearch(gtx)
 		case chatMenuInfo:
@@ -253,6 +277,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.infoAsked, p.themeAsked = true, true
 		case chatMenuTranslate:
 			p.setTranslationHidden(false)
+		case chatMenuGift:
+			p.sendGift()
 		case chatMenuBeginning:
 			// The chat's first message, or the history around where it was.
 			p.jumpTo(1)
@@ -267,6 +293,19 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		p.invalidate()
 	}
 }
+
+// giftTaker is what the open chat takes as gifts, nothing where the client
+// cannot send them, and in a thread.
+func (p *chatPage) giftTaker(chat int64) model.GiftTaker {
+	source, ok := p.source.(model.GiftSender)
+	if !ok || p.sendGift == nil || p.threadRoot != 0 {
+		return model.GiftTaker{}
+	}
+	return source.GiftTaker(chat)
+}
+
+// takesGifts tells whether a gift may be offered to the open chat.
+func (p *chatPage) takesGifts() bool { return p.giftTaker(p.chat).Offered }
 
 // takeInfoAsked reports, once, whether the menu asked for the chat's info.
 func (p *chatPage) takeInfoAsked() bool {
@@ -310,7 +349,7 @@ func (p *chatPage) layoutChatMenu(gtx layout.Context, l localization.Catalog) {
 				row := gtx.Constraints.Max
 				text := p.chatMenuLabel(a, l)
 				content, iconColor := sc.Surface.OnColor, sc.SurfaceVariant.OnColor
-				if a == chatMenuLeave {
+				if a == chatMenuLeave || a == chatMenuDelete {
 					content, iconColor = sc.Error.Color, sc.Error.Color
 				}
 				style := surfaceStyle{background: content.SetOpacity(0), content: content, button: text}

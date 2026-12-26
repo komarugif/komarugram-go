@@ -270,11 +270,7 @@ func (e *Engine) importRecovery(ctx context.Context, words [][]byte, network str
 	if err != nil {
 		return "", nil, RecoveryEngine
 	}
-	defer func() {
-		if memory, ok := e.module.Memory().Read(uint32(ptr), uint32(length)); ok {
-			clear(memory)
-		}
-	}()
+	defer wipeMemory(e.module, uint32(ptr), uint32(length))
 	status, err := e.call(ctx, "shim_import_wallet", ptr, length)
 	if err != nil || status != 0 || json.Unmarshal(e.result(), &result) != nil || len(result.PublicKey) != ed25519.PublicKeySize {
 		return "", nil, RecoveryDerivation

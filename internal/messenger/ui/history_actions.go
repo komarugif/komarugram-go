@@ -5,20 +5,21 @@ package ui
 import (
 	"context"
 	"image"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
 	"gio-mw/token"
+	"gio-mw/wdk"
 
 	"gioui.org/gpu/headless"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/unit"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -29,9 +30,12 @@ import (
 // selectionBar holds the buttons over selected messages, as Telegram
 // Desktop's top bar has them: forward, delete and snapshot, each with the
 // number of messages, and cancel at the end. A button shows only when its
-// action is allowed for every selected message.
+// action is allowed for every selected message. Where they do not fit, as in
+// a phone's window, the buttons are icons: see layoutNarrow.
 type selectionBar struct {
 	forward, remove, snapshot, cancel surface
+	// tips are the icons' tooltips.
+	tips tooltips
 }
 
 // selectedParts are the selected messages in order, with the parts of an
@@ -134,6 +138,9 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 	}
 	count := p.selectionCount()
 	size := gtx.Constraints.Max
+	if !b.fits(gtx, l, rights, count) {
+		return b.layoutNarrow(gtx, l, rights, count)
+	}
 	gap := layout.Rigid(layout.Spacer{Width: 8}.Layout)
 	var buttons []layout.FlexChild
 	add := func(s *surface, key string) {
@@ -187,6 +194,78 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 			return actions
 		})
 	}()
+	return layout.Dimensions{Size: size}
+}
+
+// fits tells whether the buttons with their labels, count included, have
+// room in the header.
+func (b *selectionBar) fits(gtx layout.Context, l localization.Catalog, rights model.MessageRights, count int) bool {
+	width := func(txt string, style token.Typestyle, pad unit.Dp) int {
+		tgtx := gtx
+		tgtx.Constraints = layout.Constraints{Max: image.Pt(1<<16, gtx.Constraints.Max.Y)}
+		macro := op.Record(gtx.Ops)
+		dims := label(tgtx, txt, style, scheme(gtx).Surface.OnColor, 1)
+		macro.Stop()
+		return dims.Size.X + 2*gtx.Dp(pad)
+	}
+	// The paddings are textButton's and tonalButton's, the gaps
+	// selectionHeader's: 12 before the actions, 8 between and after them,
+	// and 8 after Cancel.
+	need := gtx.Dp(12) + gtx.Dp(8) + width(l.T("history.cancel"), token.TypestyleLabelLarge, 12)
+	number := gtx.Dp(6) + width(strconv.Itoa(count), token.TypestyleLabelLargeEmphasized, 0)
+	for _, a := range []struct {
+		shown bool
+		key   string
+	}{{rights.Forward, "history.select_forward"}, {rights.Delete, "history.select_delete"}, {rights.Save, "history.select_snapshot"}} {
+		if a.shown {
+			need += width(l.T(a.key), token.TypestyleLabelLarge, 14) + number + gtx.Dp(8)
+		}
+	}
+	return need <= gtx.Constraints.Max.X
+}
+
+// layoutNarrow draws the bar in a narrow window as Telegram for Android's
+// action mode has it (ChatActivity.createActionMode): what closes the
+// selection and the number of messages at the start, the actions as icons at
+// the end, delete the last.
+func (b *selectionBar) layoutNarrow(gtx layout.Context, l localization.Catalog, rights model.MessageRights, count int) layout.Dimensions {
+	size := gtx.Constraints.Max
+	area := b.tips.begin(gtx)
+	icon := func(s *surface, icon wdk.IconWidget, key string) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Constraints{Max: size}
+			return withTooltip(gtx, &b.tips, &s.click, l.T(key), func(gtx layout.Context) layout.Dimensions {
+				return navigationButton(gtx, s, icon, l.T(key))
+			})
+		})
+	}
+	row := []layout.FlexChild{
+		icon(&b.cancel, iconClear, "history.cancel"),
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min.Y = 0
+			return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.Count("history.selection_count", count, nil), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 1)
+			})
+		}),
+	}
+	if rights.Save {
+		row = append(row, icon(&b.snapshot, iconSnapshot, "history.select_snapshot"))
+	}
+	if rights.Forward {
+		row = append(row, icon(&b.forward, iconForward, "history.select_forward"))
+	}
+	if rights.Delete {
+		row = append(row, icon(&b.remove, iconDelete, "history.select_delete"))
+	}
+	layout.Inset{Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, row...)
+	})
+	area.Pop()
+	// The tooltip goes below the header, over the messages.
+	b.tips.size = image.Pt(size.X, 3*size.Y)
+	macro := op.Record(gtx.Ops)
+	b.tips.layout(gtx)
+	op.Defer(gtx.Ops, macro.Stop())
 	return layout.Dimensions{Size: size}
 }
 
@@ -306,12 +385,7 @@ func renderSnapshot(ops *op.Ops, size image.Point) (*image.RGBA, error) {
 
 // saveSnapshot saves a snapshot's PNG as name in the user's pictures.
 func saveSnapshot(png []byte, name string) (string, error) {
-	dir := picturesDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	path := filepath.Join(dir, name)
-	return path, os.WriteFile(path, png, 0o644)
+	return savePicture(name, png)
 }
 
 // picturesDir and downloadsDir are the user's pictures and downloads

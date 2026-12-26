@@ -16,14 +16,22 @@ import (
 
 // Sticker plays a WebM sticker: the container is demuxed in Go, the colour and
 // alpha streams are decoded in two sandboxes, and the result is composed into
-// an image Gio can paint.
+// an image Gio can paint. In a browser that decodes VP9 itself, a worker does
+// all of it but the demuxing (page).
 type Sticker struct {
 	Name string
 	File *webm.File
 	Size image.Point
 
-	colour *Decoder
-	alpha  *Decoder
+	runtime *Runtime
+	// page, in a browser, plays the sticker in place of the decoders, which
+	// are opened only when it cannot.
+	page *page
+	// system makes the decoders in place of the sandbox's, nil without:
+	// until one of them fails.
+	system func() (FrameDecoder, error)
+	colour FrameDecoder
+	alpha  FrameDecoder
 	// planes and mask are frame index as decoded, in the decoders' buffers;
 	// mask is nil for an opaque frame.
 	planes, mask *image.YCbCr
@@ -36,8 +44,22 @@ type Sticker struct {
 	scaler   resample.VideoScaler
 }
 
+// FrameDecoder decodes a stream of VP9 a frame at a time: Decoder, or one of
+// the system's. The picture holds until the next call.
+type FrameDecoder interface {
+	Decode(ctx context.Context, packet []byte) (*image.YCbCr, error)
+	Close(ctx context.Context)
+}
+
 // OpenSticker demuxes data and prepares its streams for playback.
 func (r *Runtime) OpenSticker(ctx context.Context, name string, data []byte) (*Sticker, error) {
+	return r.OpenStickerWith(ctx, name, data, nil)
+}
+
+// OpenStickerWith is OpenSticker with decoders that system makes for streams
+// of a size, where it is not nil; those of the sandbox decode a sticker that
+// they fail on.
+func (r *Runtime) OpenStickerWith(ctx context.Context, name string, data []byte, system func(size image.Point) (FrameDecoder, error)) (*Sticker, error) {
 	file, err := webm.Demux(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
@@ -53,25 +75,99 @@ func (r *Runtime) OpenSticker(ctx context.Context, name string, data []byte) (*S
 
 	sticker := &Sticker{
 		Name:     name,
+		runtime:  r,
 		File:     file,
 		Size:     image.Pt(file.Width, file.Height),
 		index:    -1,
 		composed: -1,
 	}
-	if sticker.colour, err = r.NewDecoder(ctx); err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+	if sticker.page = openPage(file, r.maxSide); sticker.page != nil {
+		return sticker, nil
 	}
-	if file.HasAlpha() {
-		if sticker.alpha, err = r.NewDecoder(ctx); err != nil {
-			sticker.colour.Close(ctx)
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
+	if system != nil {
+		sticker.system = func() (FrameDecoder, error) { return system(sticker.Size) }
+	}
+	if err := sticker.open(ctx); err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return sticker, nil
 }
 
+// open makes the sticker's decoders, the sandbox's where the system has none.
+func (s *Sticker) open(ctx context.Context) error {
+	if s.system != nil {
+		if s.openWith(ctx, s.system) == nil {
+			return nil
+		}
+		s.system = nil
+	}
+	return s.openWith(ctx, func() (FrameDecoder, error) {
+		d, err := s.runtime.NewDecoder(ctx)
+		if err != nil {
+			return nil, err // Not a nil *Decoder in an interface.
+		}
+		return d, nil
+	})
+}
+
+func (s *Sticker) openWith(ctx context.Context, decoder func() (FrameDecoder, error)) error {
+	colour, err := decoder()
+	if err != nil {
+		return err
+	}
+	if s.File.HasAlpha() {
+		alpha, err := decoder()
+		if err != nil {
+			colour.Close(ctx)
+			return err
+		}
+		s.alpha = alpha
+	}
+	s.colour = colour
+	return nil
+}
+
+// InSystem reports whether the system's decoders decode the sticker.
+func (s *Sticker) InSystem() bool { return s.system != nil }
+
+// InPage reports whether the browser decodes the sticker: its frames then
+// come ready to show, and one kept in planes would cost more than another.
+func (s *Sticker) InPage() bool { return s.page != nil }
+
+// pageFrame has the browser put the frame belonging at elapsed in dst; done
+// is false when the decoders here are to do it. A sticker the browser fails
+// on is theirs from then on.
+func (s *Sticker) pageFrame(ctx context.Context, elapsed time.Duration, dst *image.RGBA) (done bool, err error) {
+	if s.page == nil {
+		return false, nil
+	}
+	index := s.indexAt(elapsed)
+	if err := s.page.frame(ctx, index, dst); err == nil || ctx.Err() != nil {
+		return true, err
+	}
+	return false, s.leavePage(ctx)
+}
+
+// leavePage goes from the browser's decoder to those here.
+func (s *Sticker) leavePage(ctx context.Context) error {
+	s.page.close()
+	s.page = nil
+	if err := s.open(ctx); err != nil {
+		return fmt.Errorf("%s: %w", s.Name, err)
+	}
+	return nil
+}
+
+// indexAt is the frame belonging at elapsed.
+func (s *Sticker) indexAt(elapsed time.Duration) int {
+	if s.File.FrameDuration <= 0 {
+		return 0
+	}
+	return int(elapsed/s.File.FrameDuration) % len(s.File.Frames)
+}
+
 // HasAlpha reports whether this sticker carries transparency.
-func (s *Sticker) HasAlpha() bool { return s.alpha != nil }
+func (s *Sticker) HasAlpha() bool { return s.File.HasAlpha() }
 
 // FrameCount is how many frames one loop holds.
 func (s *Sticker) FrameCount() int { return len(s.File.Frames) }
@@ -79,6 +175,14 @@ func (s *Sticker) FrameCount() int { return len(s.File.Frames) }
 // FrameAt returns the frame belonging at elapsed, looping forever, at the
 // sticker's size. The image is reused by the next call.
 func (s *Sticker) FrameAt(ctx context.Context, elapsed time.Duration) (*image.RGBA, error) {
+	if s.page != nil {
+		if s.frame == nil {
+			s.frame = image.NewRGBA(image.Rectangle{Max: s.Size})
+		}
+		if done, err := s.pageFrame(ctx, elapsed, s.frame); done || err != nil {
+			return s.frame, err
+		}
+	}
 	if err := s.seek(ctx, elapsed); err != nil {
 		return nil, err
 	}
@@ -99,6 +203,9 @@ func (s *Sticker) FrameAt(ctx context.Context, elapsed time.Duration) (*image.RG
 // to size, as a new image. Scaled down, it never composes the frame at the
 // sticker's own size: a grid cell is a small part of it.
 func (s *Sticker) FrameSized(ctx context.Context, elapsed time.Duration, size image.Point) (*image.RGBA, error) {
+	if s.page != nil {
+		return s.FrameSizedInto(ctx, elapsed, image.NewRGBA(image.Rectangle{Max: size}))
+	}
 	if size == s.Size {
 		frame, err := s.FrameAt(ctx, elapsed)
 		if err != nil {
@@ -128,6 +235,9 @@ func (s *Sticker) FramePlanes(ctx context.Context, elapsed time.Duration, size i
 // FrameSizedInto is FrameSized into dst, an image at the origin of the size
 // to scale to, instead of a new image; it returns dst.
 func (s *Sticker) FrameSizedInto(ctx context.Context, elapsed time.Duration, dst *image.RGBA) (*image.RGBA, error) {
+	if done, err := s.pageFrame(ctx, elapsed, dst); done || err != nil {
+		return dst, err
+	}
 	if dst.Rect.Size() == s.Size {
 		frame, err := s.FrameAt(ctx, elapsed)
 		if err != nil {
@@ -147,18 +257,19 @@ func (s *Sticker) FrameSizedInto(ctx context.Context, elapsed time.Duration, dst
 // frame zero, which is a keyframe. Only the frame reached is composed, by
 // the caller.
 func (s *Sticker) seek(ctx context.Context, elapsed time.Duration) error {
-	frames := len(s.File.Frames)
-	if frames == 0 {
+	if len(s.File.Frames) == 0 {
 		return fmt.Errorf("%s: no frames", s.Name)
+	}
+	if s.page != nil {
+		if err := s.leavePage(ctx); err != nil {
+			return err
+		}
 	}
 	if s.colour == nil {
 		// Closed, or its decoders could not be made again (reopen).
 		return fmt.Errorf("%s: closed", s.Name)
 	}
-	target := 0
-	if s.File.FrameDuration > 0 {
-		target = int(elapsed/s.File.FrameDuration) % frames
-	}
+	target := s.indexAt(elapsed)
 	if target == s.index {
 		return nil
 	}
@@ -166,7 +277,8 @@ func (s *Sticker) seek(ctx context.Context, elapsed time.Duration) error {
 	if target < s.index || s.index < 0 {
 		start = 0
 	}
-	for retried := false; ; retried = true {
+	retried := false
+	for {
 		err := s.decodeTo(ctx, start, target)
 		if err == nil {
 			s.index = target
@@ -178,8 +290,13 @@ func (s *Sticker) seek(ctx context.Context, elapsed time.Duration) error {
 		// machine, under other work, an ordinary frame can take that long:
 		// it is decoded once more, from the first frame, in new decoders. A
 		// hostile file takes the limit twice, no more.
-		if retried || !errors.Is(err, sandbox.ErrSlow) {
+		if s.system != nil && ctx.Err() == nil {
+			// The system's decoder failed: the sandbox decodes it.
+			s.system = nil
+		} else if retried || !errors.Is(err, sandbox.ErrSlow) {
 			return err
+		} else {
+			retried = true
 		}
 		if reopenErr := s.reopen(ctx); reopenErr != nil {
 			return err
@@ -200,27 +317,14 @@ func (s *Sticker) decodeTo(ctx context.Context, start, target int) error {
 
 // reopen replaces the sticker's decoders with new ones, of the same runtime.
 func (s *Sticker) reopen(ctx context.Context) error {
-	rt := s.colour.runtime
-	alpha := s.alpha != nil
 	s.Close(ctx)
-	var err error
-	if s.colour, err = rt.NewDecoder(ctx); err != nil {
-		return err
-	}
-	if alpha {
-		if s.alpha, err = rt.NewDecoder(ctx); err != nil {
-			s.colour.Close(ctx)
-			s.colour = nil
-			return err
-		}
-	}
-	return nil
+	return s.open(ctx)
 }
 
 // decode decodes frame i of both streams into planes and mask.
 func (s *Sticker) decode(ctx context.Context, i int) error {
 	frame := s.File.Frames[i]
-	if colors, ok := packetColors(frame.Data, s.Size.X, s.Size.Y); ok {
+	if colors, ok := PacketColors(frame.Data, s.Size.X, s.Size.Y); ok {
 		s.scaler.Colors = colors
 	}
 	colour, err := s.colour.Decode(ctx, frame.Data)
@@ -262,10 +366,14 @@ func applyAlpha(dst *image.RGBA, mask *image.YCbCr) {
 	}
 }
 
-// Close releases both sandboxes.
+// Close releases both sandboxes, or the browser's decoder.
 func (s *Sticker) Close(ctx context.Context) {
 	// The planes lie in the decoders' sandbox memory.
 	s.planes, s.mask, s.index = nil, nil, -1
+	if s.page != nil {
+		s.page.close()
+		s.page = nil
+	}
 	if s.colour != nil {
 		s.colour.Close(ctx)
 		s.colour = nil

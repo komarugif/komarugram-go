@@ -161,3 +161,25 @@ func (w *settingsWindow) open(s settingsSection, title string) {
 		w.frames(title+": wallpapers closed", 2)
 	}
 }
+
+// In a browser's page the main page has no rows of hardware acceleration and of
+// external integrations, which mean nothing there; the others stay.
+func TestSettingsInBrowser(t *testing.T) {
+	titles := settingsTitles(localization.For("en"))
+	for _, page := range []bool{false, true} {
+		w := newSettingsWindow(t, "en", preferences.ThemeLight, image.Pt(900, 2400))
+		w.a.settings.inBrowser = page
+		if !w.frames("main page", 2) {
+			return
+		}
+		tree := semanticsOf(&w.router)
+		for section, want := range map[settingsSection]bool{
+			settingsGraphics: !page, settingsIntegrations: !page, settingsPower: true, settingsPrivacy: true,
+		} {
+			if got := len(tree.labeled(titles[section])) > 0; got != want {
+				t.Errorf("in a page %v: the row of %q is shown: %v", page, titles[section], got)
+			}
+		}
+		w.close()
+	}
+}

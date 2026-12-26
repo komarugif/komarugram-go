@@ -42,7 +42,7 @@ func (c *messageComposer) takeDraft(chat int64) {
 		return
 	}
 	d.cloud = cloud.Date
-	d.editor.SetText(cloud.Text)
+	fillField(&d.editor, cloud.Text)
 	// As the field had it already: putting it there is not typing.
 	d.text, d.entities = cloud.Text, slices.Clone(cloud.Entities)
 }
@@ -74,5 +74,17 @@ func (c *messageComposer) keepDraft(chat int64) {
 		if kept := c.cloudDraft(chat); kept != nil {
 			d.cloud = kept.Date
 		}
+	}
+}
+
+// dropDraft empties chat's field, whose chat is gone: what was begun in it is
+// not kept.
+func (c *messageComposer) dropDraft(chat int64) {
+	if d := c.drafts[chat]; d != nil && !d.sending {
+		delete(c.drafts, chat)
+	}
+	if c.chat == chat {
+		// The next chat's field is taken without keeping this one's.
+		c.chat = 0
 	}
 }

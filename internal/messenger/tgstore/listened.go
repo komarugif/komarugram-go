@@ -32,20 +32,19 @@ func (s *Store) ReadContents(m model.Message) {
 		return
 	}
 	s.goSend("read contents", func(ctx context.Context, api *tg.Client) error {
-		if peer.Kind == "channel" {
-			_, err := api.ChannelsReadMessageContents(ctx, &tg.ChannelsReadMessageContentsRequest{Channel: &tg.InputChannel{ChannelID: peer.ID, AccessHash: peer.Hash}, ID: []int{id}})
-			return err
-		}
-		_, err := api.MessagesReadMessageContents(ctx, []int{id})
-		return err
+		return readContents(ctx, api, peer, []int{id})
 	})
+	// It may have named the account too.
+	s.marksGone(chat, []int{id})
 }
 
 // contentsRead takes the mark off the messages ids of chat that were
-// listened to, here or by who they were sent to. Outside channels Telegram
+// listened to, here or by who they were sent to, and the mentions and
+// reactions seen in them off the chats' counts. Outside channels Telegram
 // names no chat, 0 here: the ids are the account's own there, and the
 // message is in one of the chats that are not channels.
 func (s *Store) contentsRead(chat int64, ids []int) {
+	s.marksGone(chat, ids)
 	chats := []int64{chat}
 	if chat == 0 {
 		chats = chats[:0]

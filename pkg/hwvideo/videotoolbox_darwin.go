@@ -18,6 +18,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"komarugram/pkg/planes"
 	"komarugram/pkg/resample"
 )
 
@@ -101,7 +102,7 @@ func (s *vtSession) decode(p *picture) error {
 }
 
 func (s *vtSession) read(surface int, a *SPS, dst *image.YCbCr) error {
-	sizeYCbCr(dst, a.Width(), a.Height())
+	planes.Size(dst, a.Width(), a.Height())
 	status := C.hwvt_read(s.decoder, C.int(surface),
 		C.int(a.CropLeft), C.int(a.CropTop), C.int(a.Width()), C.int(a.Height()),
 		(*C.uint8_t)(unsafe.Pointer(&dst.Y[0])),

@@ -157,8 +157,10 @@ type viewerEdit struct {
 	shapesOpen bool
 
 	gesture editGesture
-	grab    photoedit.Grab
-	from    photoedit.Point
+	// finger is the pointer it follows.
+	finger pointer.ID
+	grab   photoedit.Grab
+	from   photoedit.Point
 	// origin is the element moved as the gesture found it; cropStart the crop.
 	origin    *photoedit.Element
 	cropStart image.Rectangle
@@ -741,7 +743,12 @@ func (v *mediaViewer) layoutEdit(gtx layout.Context, l localization.Catalog, ani
 func (e *viewerEdit) placeStage(gtx layout.Context, size image.Point) {
 	margin := gtx.Dp(20)
 	controls := e.controlsHeight(gtx)
-	e.stage = image.Rect(margin, margin, max(margin+1, size.X-margin), max(margin+1, size.Y-controls-margin/2))
+	top := margin
+	if !viewerSides(gtx, size.X) {
+		// Undo and Redo are over the picture there.
+		top = gtx.Dp(editUndoRow) + gtx.Dp(8)
+	}
+	e.stage = image.Rect(margin, top, max(margin+1, size.X-margin), max(top+1, size.Y-controls-margin/2))
 }
 
 // viewTransform is the transform the picture shows by: a crop being chosen shows
@@ -920,6 +927,10 @@ func (e *viewerEdit) takePointer(gtx layout.Context, v *mediaViewer, l localizat
 		if !isPointer {
 			continue
 		}
+		if pe.Kind != pointer.Cancel && e.gesture != gestureNone && pe.PointerID != e.finger {
+			// Another finger, while one draws.
+			continue
+		}
 		e.hover = pe.Position
 		switch pe.Kind {
 		case pointer.Enter, pointer.Move:
@@ -927,7 +938,8 @@ func (e *viewerEdit) takePointer(gtx layout.Context, v *mediaViewer, l localizat
 		case pointer.Leave:
 			e.hovering = false
 		case pointer.Press:
-			if pe.Buttons == pointer.ButtonPrimary {
+			if primaryPress(pe) {
+				e.finger = pe.PointerID
 				e.press(gtx, pe, l)
 			}
 		case pointer.Drag:
@@ -949,6 +961,9 @@ func (e *viewerEdit) press(gtx layout.Context, pe pointer.Event, l localization.
 	p := e.fromScreen(pe.Position)
 	e.from = p
 	reach := float64(gtx.Dp(14)) / e.view.scale
+	if pe.Source == pointer.Touch {
+		reach = float64(gtx.Dp(24)) / e.view.scale
+	}
 	if e.mode == editCrop {
 		g, ok := photoedit.GrabAt(e.scene.Transform.Crop, p, reach)
 		if ok {

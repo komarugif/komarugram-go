@@ -9,13 +9,9 @@ import (
 	"image"
 	_ "image/jpeg"
 	"image/png"
-	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -102,10 +98,10 @@ func keptMedia(m model.Message, copy bool) model.Message {
 // savePhoto writes a photo's file in the user's pictures, named after its
 // chat and message, with the extension its content tells.
 func savePhoto(data []byte, m model.Message) (string, error) {
-	dir := picturesDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
+	return savePicture(savedPhotoName(data, m), data)
+}
+
+func savedPhotoName(data []byte, m model.Message) string {
 	ext := ".jpg"
 	switch http.DetectContentType(data) {
 	case "image/png":
@@ -117,8 +113,7 @@ func savePhoto(data []byte, m model.Message) (string, error) {
 	case "video/mp4":
 		ext = ".mp4"
 	}
-	path := filepath.Join(dir, photoFileName(m)+ext)
-	return path, os.WriteFile(path, data, 0o644)
+	return photoFileName(m) + ext
 }
 
 // photoFileName names the file of photo m without its extension: after its
@@ -138,7 +133,7 @@ func (v *mediaViewer) updateKept(gtx layout.Context) {
 		select {
 		case r := <-v.kept:
 			if r.png != nil {
-				gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(r.png))})
+				r.notice = copyPicture(gtx, r.png, r.notice)
 			}
 			v.toast.Show(r.notice)
 			continue

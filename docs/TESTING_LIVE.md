@@ -14,11 +14,28 @@ platforms' own behaviour.
   `voice`… : `mockstore.Landmarks`), at the top of the history; `-demo-quiet`
   skips the demo's emoji pack offer:
   `messenger -demo -demo-quiet -demo-open sticker`.
+- **Files of your own in the demo:** `-demo-dir DIR` (or
+  `KOMARUGRAM_DEMO_DIR`) shows the files of a directory and those under it,
+  read where they are, nothing built in. They are the messages of a chat named
+  as the directory, `-demo-open dir`; `.tgs`, silent VP9 `.webm` and `.webp`
+  with a longer side of 512 are stickers, and each directory that has some is
+  a pack of the picker, which a click on one of them opens. A file named as one
+  the demo reads from `assets/` (`stickers/sample.tgs`, `stickers/circle.webm`,
+  `video.mp4`) is shown in its place. Names that start with a dot and links are left out, as is all after
+  the first 1000 files. A test does the same with `mockstore.Store.UseDir`.
+- **Sending gifts in the demo** (`mockstore/gift_send.go`) spends made-up
+  Stars, 1000 of them: Мама has a birthday, Дмитрий Козлов refuses gifts,
+  Екатерина takes them without words, Сергей Иванов takes limited ones only
+  made unique and shows the button in the message field, the channel
+  Новости Go takes them. The gift for 100 costs 125 once it is sent. An
+  error of Telegram's as the gift's message (`FORM_SUBMIT_DUPLICATE`,
+  `API_GIFT_RESTRICTED_UPDATE_APP`…: `DemoGiftRefusals`) has the demo refuse
+  with it. On an account a gift spends real Stars: only its owner sends one.
 - **Set the demo's settings with a file, not through its Settings page:**
   `-demo-settings FILE` takes JSON of `settings.json`'s form over the
   defaults, in memory alone (nothing is saved), with only what it
   changes: `{"global": {"theme": 2, "language": "en", "video_player":
-  "internal"}}`; the demo's account is `""` under `"accounts"`.
+  "internal"}}`; the demo's account is `"demo"` under `"accounts"`.
   `messenger -demo-settings-defaults` prints every setting at its
   default, in that form, to copy from; what each means is in
   `internal/messenger/preferences` (`Global`, its comments and
@@ -27,6 +44,13 @@ platforms' own behaviour.
   `ghost`, whose reader is its own, an unknown field passes unseen).
   The demo starts with them, as a user's saved settings would; the
   settings it changes while it runs are lost when it ends.
+- **A check on a real account runs with `-read-only`:** Telegram gets only
+  requests that read (`pkg/middlewares/readonly`), so that opening and
+  scrolling chats marks nothing as read, the account does not show online,
+  and a click on the wrong place sends nothing: a script's click at a photo
+  met a reaction, which was refused. The toast then says that the client only
+  reads, and the log names each method refused. The account's local data
+  changes as in any run.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.
@@ -144,3 +168,79 @@ distribution: `sudo apt install xdotool wmctrl imagemagick ydotool kdotool`
 - Not tried here, and said not to work on KWin: `grim` (wlroots' screen
   capture only) and `wtype` (a virtual keyboard protocol KWin does not
   offer to clients).
+
+## A Plasma of its own, with no screen
+
+For what depends on the desktop and not on the user's hands: the panel, the
+tray, the task manager, a light and a dark theme, a copy "installed" by its
+desktop file. KWin draws a whole desktop into memory (`--virtual`), beside
+the user's session and unseen by it, so nothing of theirs is switched or
+clicked. Checked on Plasma 6.8.
+
+Save the two scripts into a scratch directory, not into the tree, and run
+`./nested.sh NAME org.kde.breeze.desktop /path/to/messenger -demo -demo-quiet -demo-notify 1h`
+(the demo has a tray only with `-demo-notify`); the dark theme is
+`org.kde.breezedark.desktop`. The picture is `NAME.png` beside them, some
+20 s later.
+
+`nested.sh` makes the surroundings, and takes down what is left after:
+
+```sh
+#!/bin/bash
+D=$(dirname "$(realpath "$0")"); H=$D/home
+rm -rf "$H"; mkdir -p "$H"/{config,cache,data,state,run}; chmod 700 "$H/run"
+env -i PATH="$PATH" LANG="$LANG" USER="$USER" HOME="$H" \
+  XDG_CONFIG_HOME="$H/config" XDG_CACHE_HOME="$H/cache" XDG_DATA_HOME="$H/data" \
+  XDG_STATE_HOME="$H/state" XDG_RUNTIME_DIR="$H/run" XDG_DATA_DIRS=/usr/local/share:/usr/share \
+  XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 \
+  KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 \
+  timeout -k 5 80 dbus-run-session -- "$D/session.sh" "$@" >"$D/bus.log" 2>&1
+for p in $(pgrep -u "$USER"); do
+  grep -qzxF "XDG_RUNTIME_DIR=$H/run" "/proc/$p/environ" 2>/dev/null && kill "$p"
+done
+true
+```
+
+`session.sh` is the session itself:
+
+```sh
+#!/bin/bash
+D=$(dirname "$(realpath "$0")"); name=$1 look=$2; shift 2
+kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen --socket nested --xwayland >"$D/kwin.log" 2>&1 &
+sleep 3
+export WAYLAND_DISPLAY=nested QT_QPA_PLATFORM=wayland
+dbus-update-activation-environment WAYLAND_DISPLAY QT_QPA_PLATFORM
+plasma-apply-lookandfeel -a "$look"
+kbuildsycoca6
+kded6 >"$D/kded.log" 2>&1 &
+sleep 1
+plasmashell >"$D/shell.log" 2>&1 &
+sleep 9
+"$@" >"$D/client.log" 2>&1 &
+sleep 7
+spectacle -b -n -f -o "$D/$name.png"
+```
+
+- **`dbus-update-activation-environment` before anything of Plasma.** The
+  services D-Bus starts (the activity manager, the portal) have the bus's
+  environment, which knows no display: without it they crash one after
+  another, a core dump each, and `plasmashell` waits for them with no panel
+  and no word in its log.
+- **`kded6` is the tray**: the watcher of StatusNotifierItem is in it.
+- **`env -i`, and every `XDG_*` directory apart.** Without them the services
+  take the user's `WAYLAND_DISPLAY`, read the user's configuration, and write
+  there. The settings of the client are apart too, so the real client may be
+  started, not only the demo: it has no account there.
+- **Services outlive the session** (`kdeconnectd`, `ksecretd`,
+  `kactivitymanagerd`, the portal), and the user's own have the same names:
+  tell them apart by the environment, as the loop does, never by the name.
+  `kdeconnectd` starts because `kded6` asks for it.
+- To see a change, take more pictures from `session.sh`, with `sleep` between
+  them. Nothing clicks there: `xdotool`, `kdotool` and `/dev/uinput` reach
+  the user's session, not this one. What needs a click is set by
+  `-demo-settings`, or done by a small program of your own.
+- An installed copy: a desktop file in `home/data/applications`, written by
+  `session.sh` before `kbuildsycoca6`, since `nested.sh` starts from an empty
+  home. Plasma shows its icon for the windows of the program its `Exec` names,
+  whatever icon the window sets.
+- It draws without a GPU: do not measure speed there.

@@ -255,13 +255,13 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		}
 		for _, it := range l.items {
 			switch {
-			case it.chat != nil && l.row(it.chat.ID).click.Clicked(gtx):
+			case it.chat != nil && clickedAway(gtx, &l.row(it.chat.ID).click):
 				c := *it.chat
 				if typed || it.recent {
 					remember(c)
 				}
 				return chatPick{ID: c.ID, Chat: &c}, true
-			case it.found != nil && l.panel.foundRow(it.found.Message.Key).click.Clicked(gtx):
+			case it.found != nil && clickedAway(gtx, &l.panel.foundRow(it.found.Message.Key).click):
 				c := it.found.Chat
 				if typed {
 					remember(c)
@@ -271,10 +271,10 @@ func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.
 		}
 	}
 	for _, id := range l.shown {
-		if b := l.communityBadges[id]; b != nil && b.community != 0 && b.click.Clicked(gtx) {
+		if b := l.communityBadges[id]; b != nil && b.community != 0 && clickedAway(gtx, &b.click) {
 			return chatPick{ID: b.community, Community: true}, true
 		}
-		if l.row(id).click.Clicked(gtx) {
+		if clickedAway(gtx, &l.row(id).click) {
 			return chatPick{ID: id}, true
 		}
 	}
@@ -348,6 +348,13 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 		chats = communityRows(chats, catalog)
 	}
 	chats = l.reorder.update(gtx, sec, chats, l.shown, &l.toast, catalog)
+	if id := l.reorder.menu; id != 0 {
+		l.reorder.menu = 0
+		l.menu.show(gtx, sec, chats, id)
+	}
+	if l.reorder.dragging {
+		l.menu.open = false
+	}
 	visible := l.visible(sec, folders, chats, catalog)
 	listGtx := gtx
 	listGtx.Constraints = layout.Exact(image.Pt(size.X, max(size.Y-headerHeight, 0)))
@@ -633,8 +640,12 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 			badgeBackground, badgeText = sc.Outline, sc.Surface.Color
 		}
 		if narrow {
+			right := image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16))
 			if c.Unread > 0 {
-				drawBadgeRight(gtx, image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16)), c.Unread, badgeBackground, badgeText)
+				right.X -= drawBadgeRight(gtx, right, c.Unread, badgeBackground, badgeText) + gtx.Dp(2)
+			}
+			if kind, ok := shownMark(gtx, c.Marks); ok {
+				drawMarkBadge(gtx, right, kind, chatMarkMuted(c, kind))
 			}
 		} else {
 			textX := avatarX + avatarPx + pad
@@ -674,22 +685,11 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 			return layout.Dimensions{} // A chat found by a search.
 		}
 		state := c.LastSendState()
-		if calmOf(gtx)&calmRead != 0 && state != model.SendSending && state != model.SendFailed {
+		if line != nil && shownDraft(c) != nil && state != model.SendFailed {
+			// The mark is of the message whose place the draft takes.
 			state = model.SendNone
 		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if state == model.SendNone {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return sendStateMark(gtx, state, sendStateMarkSize, accent)
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, chatTime(c.LastTime, now, catalog), token.TypestyleLabelSmall, textColor, 1)
-			}),
-		)
+		return markedTime(gtx, state, chatTime(c.LastTime, now, catalog), textColor, accent)
 	})
 	titleGtx := gtx
 	titleGtx.Constraints.Max.X = max(width-timeDims.Size.X-gtx.Dp(8), 0)
@@ -723,13 +723,14 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 		return timeDims
 	})
 
-	// Bottom line: sender, message and the unread counter.
+	// Bottom line: sender, message, the unread counter and the mark of an
+	// unread mention or reaction.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
+	taken := 0
 	switch {
 	case c.Unread > 0:
-		badgeWidth := drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
-		messageWidth -= badgeWidth + gtx.Dp(8)
+		taken = drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
 	case c.Pinned:
 		// A pinned chat with nothing unread shows the pin where the counter
 		// would be, as Telegram Desktop's list does.
@@ -737,7 +738,16 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 		offset(gtx, image.Pt(area.Max.X-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
 			return drawPin(gtx, px, textColor)
 		})
-		messageWidth -= px + gtx.Dp(8)
+		taken = px
+	}
+	if kind, ok := shownMark(gtx, c.Marks); ok {
+		if taken > 0 {
+			taken += gtx.Dp(4)
+		}
+		taken += drawMarkBadge(gtx, image.Pt(area.Max.X-taken, lineY+gtx.Dp(1)), kind, chatMarkMuted(c, kind))
+	}
+	if taken > 0 {
+		messageWidth -= taken + gtx.Dp(8)
 	}
 	x := area.Min.X
 	if line != nil {

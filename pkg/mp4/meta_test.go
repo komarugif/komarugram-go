@@ -18,14 +18,6 @@ func metaBox(kind string, parts ...[]byte) []byte {
 	return append(out, body...)
 }
 
-func be32(values ...uint32) []byte {
-	var out []byte
-	for _, v := range values {
-		out = binary.BigEndian.AppendUint32(out, v)
-	}
-	return out
-}
-
 // metaFile describes a file to build.
 type metaFile struct {
 	codec         string
@@ -81,8 +73,8 @@ func readMeta(t *testing.T, data []byte) *Meta {
 
 var ftyp = metaBox("ftyp", []byte("isom"), be32(0))
 
-// Any codec is told, HEVC as an iPhone records it: the demuxer of the players
-// refuses it.
+// Any codec is told, HEVC as an iPhone records it, and without the record its
+// decoder is made with, for which the demuxer of the players refuses it.
 func TestReadMetaAnyCodec(t *testing.T) {
 	data := append(append([]byte{}, ftyp...), metaFile{codec: "hvc1", width: 1920, height: 1080, a: 1 << 16, timescale: 600, length: 1500, sound: true}.moov()...)
 	data = append(data, metaBox("mdat", make([]byte, 100))...)

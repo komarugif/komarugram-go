@@ -1,0 +1,13 @@
+		<!-- Of internal/notify; .github/android/gogio.patch puts it into the manifest. -->
+		<activity android:name="komarugram.notify.OpenActivity"
+			android:theme="@android:style/Theme.NoDisplay"
+			android:excludeFromRecents="true"
+			android:noHistory="true"
+			android:taskAffinity=""
+			android:exported="false" />
+		<service android:name="komarugram.notify.KeepService"
+			android:foregroundServiceType="specialUse"
+			android:exported="false">
+			<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+				android:value="Keeps the connection of a messenger that has no pushes" />
+		</service>

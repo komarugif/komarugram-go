@@ -12,7 +12,6 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
-	"gio-mw/widget/button"
 	"gio-mw/widget/scroll"
 	"gio-mw/widget/toggle"
 	"gioui.org/f32"
@@ -532,21 +531,22 @@ func (p *newsPage) openChannelAt(a *App, post *newsPost, id model.MessageID) {
 	}
 	a.open(chatPick{ID: post.channel.ID, Chat: &post.channel, Message: id})
 	a.returns = []chatReturn{{news: true, chat: post.channel.ID}}
-	if a.returnBack == nil {
-		a.returnBack = button.Text()
-	}
+}
+
+// leaveSearch goes from the search back to the feed.
+func (p *newsPage) leaveSearch() {
+	p.results.reset()
+	p.searching = false
+	p.query = ""
+	p.field.SetText("")
+	p.due = time.Time{}
 }
 
 // updateSearch lets an empty or superseded query cancel its own result list.
 func (p *newsPage) updateSearch(gtx layout.Context) bool {
 	_, escape := gtx.Event(key.Filter{Focus: &p.field, Name: key.NameEscape})
 	if escape || p.closeSearch.Clicked(gtx) {
-		p.results.reset()
-		p.searching = false
-		p.query = ""
-		p.field.SetText("")
-		p.due = time.Time{}
-
+		p.leaveSearch()
 		return true
 	}
 	submit := false
@@ -742,7 +742,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 func (p *newsPage) searchTag(gtx layout.Context, tag string) {
 	p.searching = true
 	p.field.SingleLine, p.field.Submit = true, true
-	p.field.SetText(tag)
+	fillField(&p.field, tag)
 	if p.query != tag {
 		p.results.reset()
 	}

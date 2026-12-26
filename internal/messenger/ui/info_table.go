@@ -20,6 +20,11 @@ import (
 type infoRow struct {
 	label, value, badge string
 	accent              bool
+	// peer is who the value names, none for another; open, when set, takes
+	// the clicks on it, drawn with its avatar by avatar.
+	peer   giftPeer
+	open   *surface
+	avatar avatarLayout
 }
 
 // infoTableRadius is the rounding of an infoTable's corners.
@@ -38,7 +43,8 @@ func infoTable(gtx layout.Context, rows []infoRow) layout.Dimensions {
 	radius := gtx.Dp(infoTableRadius)
 	line := max(1, gtx.Dp(1))
 	border := sc.OutlineVariant.SetOpacity(.55)
-	labelWidth := gtx.Constraints.Max.X * 34 / 100
+	// Wide enough on a phone for a label of one long word.
+	labelWidth := max(gtx.Constraints.Max.X*34/100, min(gtx.Dp(122), gtx.Constraints.Max.X*45/100))
 	gtx.Constraints.Min = image.Point{}
 
 	macro := op.Record(gtx.Ops)
@@ -85,6 +91,11 @@ func infoTableRow(gtx layout.Context, row infoRow, labelWidth int) layout.Dimens
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					if row.open != nil {
+						// Its plate reaches out of the column, for the
+						// avatar to stand where the other values begin.
+						return layout.Inset{Left: -4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return infoPeer(gtx, row) })
+					}
 					color := sc.Surface.OnColor
 					if row.accent {
 						color = sc.Primary.Color
