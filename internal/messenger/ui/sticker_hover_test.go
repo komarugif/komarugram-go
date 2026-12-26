@@ -34,6 +34,8 @@ type stickerHover struct {
 	disabledAutoplay wdk.AnimationKind
 	// scroll, if set, runs before each frame.
 	scroll func()
+	// first is the static preview, once still found it.
+	first image.Image
 }
 
 // newStickerHover shows count items of codec in view: chat, pack,
@@ -77,7 +79,9 @@ func newStickerHover(t *testing.T, codec, view string, count int) *stickerHover 
 	return &stickerHover{p: p, view: view, msg: msg}
 }
 
-// frame draws a frame and returns the image of a sticker shown in it.
+// frame draws a frame and returns the image of a sticker shown in it: of
+// several, as the picker draws another copy in its strip of packs, one that
+// is not the static preview.
 func (h *stickerHover) frame() image.Image {
 	settleBubble()
 	p := h.p
@@ -104,12 +108,13 @@ func (h *stickerHover) frame() image.Image {
 	p.media.EndFrame()
 	p.images.EndFrame()
 	h.router.Frame(ops)
+	var shown image.Image
 	for im, texture := range p.images.entries {
-		if texture.seen == p.images.generation {
-			return im
+		if texture.seen == p.images.generation && (shown == nil || im != h.first) {
+			shown = im
 		}
 	}
-	return nil
+	return shown
 }
 
 // still waits for the static preview: on a slow machine, as Haiku in a
@@ -127,6 +132,7 @@ func (h *stickerHover) still(t *testing.T) image.Image {
 		// time limit fails with an error, not a picture.
 		t.Fatalf("no static preview: %v", h.p.media.Status(h.msg, false).Err)
 	}
+	h.first = still
 	return still
 }
 
@@ -175,9 +181,6 @@ func TestStickerHoverSurfaces(t *testing.T) {
 				h.point(f32.Pt(500, 500))
 				h.frame()
 				if codec == "tgs" {
-					// The picker can draw another copy in its pack strip.
-					// Sample more than one frame so the still copy cannot
-					// hide the moving one in the texture map.
 					if !h.moves(still, 250*time.Millisecond) {
 						t.Fatal("leaving hover cut the Lottie loop short")
 					}
