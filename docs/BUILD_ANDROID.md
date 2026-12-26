@@ -488,12 +488,18 @@ later the memory to the system (`appwindow.Host`). Android ends first the
 processes that hold the most. What hangs on a window minimized works too: the
 lock, a recording cancelled, the text of the field kept as a draft.
 
+In Waydroid, after ten chats of the demo, the client took 350 to 380 MB (PSS)
+in the background before, and 85 to 125 MB in most measurements since.
+
 To look for a leak, repeat something, send the client to the background, wait
-ten seconds and read `adb shell dumpsys meminfo` of its process id; the Go heap
+twenty seconds (Android tells of the stop late) and read `adb shell dumpsys
+meminfo` of its process id; the Go heap
 is in "Unknown", with what the system has swapped out counted apart. What grows
 with each round leaks; what stops after the first is a cache. The C heap is
 "Heap Alloc" of "Native Heap". "Local Binders" grow by one with each return to
-the client until Java collects its garbage: that is no leak.
+the client until Java collects its garbage: that is no leak. A process that
+ends meanwhile was most often short of memory, not broken: `dumpsys activity
+exit-info` says `LOW_MEMORY`, and Waydroid has only what its host leaves.
 
 ## What is known to be missing
 
