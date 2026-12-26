@@ -51,12 +51,15 @@ func newFolderMenuFixture(t *testing.T, variant string, size image.Point) *folde
 	now := time.Unix(1000, 0)
 	var ops op.Ops
 	gtx := layout.Context{Ops: &ops, Source: w.router.Source(), Now: now, Constraints: layout.Exact(size), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
-	theme := testTheme(gtx, schemes.SchemeBaselineLight())
 	frame := func() {
 		settleBubble()
 		ops.Reset()
 		gtx.Now = gtx.Now.Add(time.Second / 60)
-		wdk.InitMaterialThemeInContext(gtx, theme)
+		scheme := schemes.SchemeBaselineLight()
+		if a.dark() {
+			scheme = schemes.SchemeBaselineDark()
+		}
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, scheme))
 		wdk.SetAnimationsEnabled(gtx, false)
 		a.Update(gtx)
 		a.Layout(gtx)

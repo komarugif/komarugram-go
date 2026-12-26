@@ -241,8 +241,8 @@ func TestFolderEditorMenuExit(t *testing.T) {
 	h.frame(nil)
 	dest := drawerKey{section: section{kind: sectionAll}}
 	gtx := h.context()
-	shown, overflow := splitSidebarEntries(navigationEntries(navigationSlots(false, a.catalog()), h.store.Folders(), h.store.Chats(), false, a.catalog()))
-	a.sidebar.Layout(gtx, a.section, shown, overflow, false, a.catalog())
+	shown, overflow := splitSidebarEntries(navigationEntries(navigationSlots(false, false, a.catalog()), h.store.Folders(), h.store.Chats(), false, a.catalog()))
+	a.sidebar.Layout(gtx, a.section, shown, overflow, a.catalog())
 	a.sidebar.buttons[dest].click.Click()
 	a.Update(h.context())
 	if a.section.kind != sectionSettings || !v.saveDialog.Shown() {

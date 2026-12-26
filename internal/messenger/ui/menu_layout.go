@@ -47,6 +47,9 @@ func navigationID(e drawerEntry) string {
 	if k.theme {
 		return "theme"
 	}
+	if k.ghost {
+		return "ghost"
+	}
 	switch k.section.kind {
 	case sectionAll, sectionFolder:
 		return preferences.FolderMenuItem
@@ -117,7 +120,7 @@ type menuCatalog struct {
 
 func menuCatalogs(l localization.Catalog) []menuCatalog {
 	var nav []menuChoice
-	for _, e := range navigationSlots(false, l) {
+	for _, e := range navigationSlots(false, false, l) {
 		nav = append(nav, menuChoice{navigationID(e), e.title, e.icon})
 	}
 	out := []menuCatalog{{menuSidebar, l.T("menus.sidebar"), nav}}

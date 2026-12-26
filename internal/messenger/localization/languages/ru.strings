@@ -1110,6 +1110,8 @@
 "ghost.stickers" = "Выбор стикера";
 "ghost.stories" = "Просмотр историй";
 "ghost.title" = "Режим призрака";
+"ghost.turned_off" = "Режим призрака выключен";
+"ghost.turned_on" = "Режим призрака включён";
 "ghost.typing" = "Набор текста";
 "ghost.uploads" = "Отправка фото, видео, файлов и голосовых";
 
@@ -1696,6 +1698,7 @@
 "nav.all" = "Все чаты";
 "nav.archive" = "Архив чатов";
 "nav.downloads" = "Загрузки";
+"nav.ghost" = "Призрак";
 "nav.menu" = "Меню";
 "nav.more" = "Больше";
 "nav.profile" = "Профиль";

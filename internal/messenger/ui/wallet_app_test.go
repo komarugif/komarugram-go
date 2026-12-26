@@ -228,7 +228,7 @@ func TestWalletSection(t *testing.T) {
 		t.Fatal("the Money section must not show the chat list")
 	}
 	h.app.openNavigation(h.context(), folderSection(0, false))
-	for _, entry := range navigationSlots(false, h.app.catalog()) {
+	for _, entry := range navigationSlots(false, false, h.app.catalog()) {
 		if navigationID(entry) == "wallet" {
 			h.app.openNavigation(h.context(), entry.key.section)
 			break

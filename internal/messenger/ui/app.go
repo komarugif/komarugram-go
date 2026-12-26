@@ -1663,6 +1663,9 @@ func (a *App) Update(gtx layout.Context) {
 		if ev.toggleTheme {
 			a.toggleTheme()
 		}
+		if ev.toggleGhost {
+			a.toggleGhost()
+		}
 		if ev.section != nil {
 			a.openNavigation(gtx, *ev.section)
 		}
@@ -1733,6 +1736,18 @@ func (a *App) toggleTheme() {
 	}
 }
 
+// toggleGhost turns Ghost Mode on or off, as its switch in the settings, and
+// says so: the menu it was chosen in closes, and nothing else shows it.
+func (a *App) toggleGhost() {
+	on := !a.visibility().Ghost.On
+	a.changeVisibility(func(v *preferences.Visibility) { v.Ghost.On = on })
+	text := "ghost.turned_off"
+	if on {
+		text = "ghost.turned_on"
+	}
+	a.toast.Show(a.catalog().T(text))
+}
+
 // withWalletEntry drops the Wallet row when the account is not offered one.
 func (a *App) withWalletEntry(entries []drawerEntry) []drawerEntry {
 	if a.walletConfig().Available {
@@ -1775,6 +1790,8 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
 			a.toggleTheme()
+		} else if key.ghost {
+			a.toggleGhost()
 		} else {
 			a.openNavigation(gtx, key.section)
 		}
@@ -1784,7 +1801,7 @@ func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 }
 
 func (a *App) navigationSlots() []drawerEntry {
-	slots := navigationSlots(a.dark(), a.catalog())
+	slots := navigationSlots(a.dark(), a.visibility().Ghost.On, a.catalog())
 	if !a.newsAvailable() {
 		return slices.DeleteFunc(slots, func(e drawerEntry) bool { return e.key.section.kind == sectionNews })
 	}
@@ -2283,7 +2300,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.compact = toDp(size.Y) < sidebarNeededHeight(len(shown), len(overflow) > 0)
 		if !a.compact {
 			column(0, 0, sidebarPx, size.Y, func(gtx layout.Context) layout.Dimensions {
-				return a.sidebar.Layout(gtx, a.section, shown, overflow, a.dark(), a.catalog())
+				return a.sidebar.Layout(gtx, a.section, shown, overflow, a.catalog())
 			})
 			x = sidebarPx
 		}

@@ -1061,6 +1061,8 @@
 "ghost.stickers" = "Choosing a sticker";
 "ghost.stories" = "Viewing stories";
 "ghost.title" = "Ghost Mode";
+"ghost.turned_off" = "Ghost Mode is off";
+"ghost.turned_on" = "Ghost Mode is on";
 "ghost.typing" = "Typing";
 "ghost.uploads" = "Sending photos, videos, files and voice messages";
 
@@ -1615,6 +1617,7 @@
 "nav.all" = "All chats";
 "nav.archive" = "Archived chats";
 "nav.downloads" = "Downloads";
+"nav.ghost" = "Ghost";
 "nav.menu" = "Menu";
 "nav.more" = "More";
 "nav.profile" = "Profile";

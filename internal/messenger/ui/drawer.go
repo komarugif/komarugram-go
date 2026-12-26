@@ -36,11 +36,15 @@ type drawer struct {
 	badges badgesLayout
 }
 
-// drawerKey identifies a section or the theme switch.
+// drawerKey identifies a section, or the switch of the theme or of Ghost
+// Mode.
 type drawerKey struct {
-	section section
-	theme   bool
+	section      section
+	theme, ghost bool
 }
+
+// toggle reports whether the entry switches something rather than opens it.
+func (k drawerKey) toggle() bool { return k.theme || k.ghost }
 
 type drawerRow struct {
 	surface
@@ -52,11 +56,16 @@ type drawerEntry struct {
 	key    drawerKey
 	icon   wdk.IconWidget
 	title  string
+	// short is the title in the sidebar, where title has no room.
+	short  string
 	unread int
+	// on is what a switch that stays shown as such tells of its state: it is
+	// told by the color, apart from the section the window is in.
+	on bool
 }
 
 func (e drawerEntry) active(current section) bool {
-	return !e.key.theme && e.key.section == current.destination()
+	return !e.key.toggle() && e.key.section == current.destination()
 }
 
 func newDrawer() *drawer {
@@ -98,10 +107,14 @@ func (d *drawer) close() {
 // navigationSlots supplies the same catalog to both menus and their settings.
 // Its folder placeholder is expanded only when rendering a particular account,
 // and its Wallet entry only when the account is offered one (see App).
-func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
-	theme := drawerEntry{key: drawerKey{theme: true}, icon: iconDark, title: l.T("nav.theme_dark_full")}
+func navigationSlots(dark, ghost bool, l localization.Catalog) []drawerEntry {
+	theme := drawerEntry{key: drawerKey{theme: true}, icon: iconDark, title: l.T("nav.theme_dark_full"), short: l.T("nav.theme_dark")}
 	if dark {
-		theme.icon, theme.title = iconLight, l.T("nav.theme_light_full")
+		theme.icon, theme.title, theme.short = iconLight, l.T("nav.theme_light_full"), l.T("nav.theme_light")
+	}
+	ghostMode := drawerEntry{key: drawerKey{ghost: true}, icon: iconGhost, title: l.T("ghost.title"), short: l.T("nav.ghost"), on: ghost}
+	if ghost {
+		ghostMode.icon = iconGhostOn
 	}
 	return []drawerEntry{
 		{key: drawerKey{section: section{kind: sectionFolder}}, icon: iconFolder, title: l.T("folders.title")},
@@ -113,6 +126,7 @@ func navigationSlots(dark bool, l localization.Catalog) []drawerEntry {
 		{key: drawerKey{section: section{kind: sectionDownloads}}, icon: iconDownloads, title: l.T("nav.downloads")},
 		{key: drawerKey{section: section{kind: sectionSettings}}, icon: iconSettings, title: l.T("nav.settings")},
 		theme,
+		ghostMode,
 	}
 }
 
@@ -211,8 +225,10 @@ func (r *drawerRow) Layout(gtx layout.Context, e drawerEntry, active bool) layou
 	if active {
 		content = sc.SecondaryContainer.OnColor
 		background = sc.SecondaryContainer.Color
+	} else if e.on {
+		content = sc.Primary.Color
 	}
-	style := surfaceStyle{radius: size.Y / 2, background: background, content: content, button: e.title, checkable: true, selected: active}
+	style := surfaceStyle{radius: size.Y / 2, background: background, content: content, button: e.title, checkable: true, selected: active || e.on}
 	return r.surface.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		pad := gtx.Dp(16)
 		iconPx := gtx.Dp(24)

@@ -90,6 +90,7 @@ func newSidebar() *sidebar {
 type sidebarEvents struct {
 	section     *section
 	toggleTheme bool
+	toggleGhost bool
 }
 
 func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEvents {
@@ -132,6 +133,9 @@ func (s *sidebar) Update(gtx layout.Context, folders []model.Folder) sidebarEven
 			if e.key.theme {
 				return sidebarEvents{toggleTheme: true}
 			}
+			if e.key.ghost {
+				return sidebarEvents{toggleGhost: true}
+			}
 			return sidebarEvents{section: &sec}
 		}
 	}
@@ -163,7 +167,7 @@ func sidebarNeededHeight(rows int, more bool) unit.Dp {
 }
 
 // Layout draws the sidebar in the full height of the constraints.
-func (s *sidebar) Layout(gtx layout.Context, current section, shown, overflow []drawerEntry, dark bool, l localization.Catalog) layout.Dimensions {
+func (s *sidebar) Layout(gtx layout.Context, current section, shown, overflow []drawerEntry, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y)
 	fillWindowSurface(gtx, sc.SurfaceContainer, size)
@@ -195,13 +199,10 @@ func (s *sidebar) Layout(gtx layout.Context, current section, shown, overflow []
 		}
 		offset(gtx, image.Pt(x, y), func(gtx layout.Context) layout.Dimensions {
 			title := e.title
-			if e.key.theme {
-				title = l.T("nav.theme_dark")
-				if dark {
-					title = l.T("nav.theme_light")
-				}
+			if e.short != "" {
+				title = e.short
 			}
-			dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, e.active(current), e.unread)
+			dims := s.buttons[e.key].Layout(gtx, e.icon, title, e.folder, e.active(current), e.on, e.unread)
 			if e.folder != nil {
 				s.folderMenu.hit(gtx, e.key.section.folder, dims.Size)
 			}
@@ -211,7 +212,7 @@ func (s *sidebar) Layout(gtx layout.Context, current section, shown, overflow []
 	if len(overflow) > 0 {
 		active := s.moreOpen || slices.ContainsFunc(overflow, func(e drawerEntry) bool { return e.active(current) })
 		offset(gtx, image.Pt(x, moreY), func(gtx layout.Context) layout.Dimensions {
-			return s.more.Layout(gtx, iconMoreHoriz, l.T("nav.more"), nil, active, 0)
+			return s.more.Layout(gtx, iconMoreHoriz, l.T("nav.more"), nil, active, false, 0)
 		})
 	}
 	return layout.Dimensions{Size: size}
@@ -235,7 +236,7 @@ func (s *sidebar) layoutMore(gtx layout.Context, current section, bd *blurBackdr
 		if s.moreRows[e.key] == nil {
 			s.moreRows[e.key] = new(surface)
 		}
-		items = append(items, infoMenuItem{item: s.moreRows[e.key], icon: e.icon, text: e.title, chosen: e.active(current)})
+		items = append(items, infoMenuItem{item: s.moreRows[e.key], icon: e.icon, text: e.title, chosen: e.active(current) || e.on})
 	}
 	at := image.Pt(gtx.Dp(sidebarWidth), gtx.Constraints.Max.Y-gtx.Dp(sidebarPadding))
 	layoutActionMenu(gtx, &s.moreMenu, s.moreOpen, at, &s.moreDismiss, &s.morePanel, items, nil, 0, bd)
