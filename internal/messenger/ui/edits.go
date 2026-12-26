@@ -27,20 +27,40 @@ import (
 // The page is made when first opened, and kept: closed, it holds no message
 // and no decoded media.
 type editsView struct {
+	overlayView
 	// shown is the message the history is of, as the chat has it.
 	shown  model.Message
-	page   *chatPage
 	source *editsHistory
-	back   *button.Button
 	// revision is the chat's history the message was last looked for in.
 	revision uint64
+}
+
+// overlayView owns a read-only page over a chat. Only the visible page
+// holds decoded media and an active history.
+type overlayView struct {
+	page   *chatPage
+	back   *button.Button
+	active bool
+	clear  func()
 	// layingOut is set for the length of the page's layout: see
 	// recoverEdits.
 	layingOut bool
 }
 
 // open reports whether the view is over its chat's page.
-func (v *editsView) open() bool { return v.page != nil && v.shown.Key.MessageID != 0 }
+func (v *overlayView) open() bool { return v.active }
+
+func (v *overlayView) start(p *chatPage, h overlaySource, empty, failed string) {
+	if v.page == nil {
+		v.page = p.newEditsPage(overlaySourceOf(p.source, h))
+		v.page.composer = nil
+		v.page.overChat = p
+		v.page.overlayEmpty, v.page.overlayFailed = empty, failed
+		v.back = button.Text()
+		v.clear = h.clear
+	}
+	v.active = true
+}
 
 // openEdits shows the history of the edits of m, a message of the page.
 func (p *chatPage) openEdits(m model.Message) {
@@ -51,12 +71,8 @@ func (p *chatPage) openEdits(m model.Message) {
 	v := &p.edits
 	if v.page == nil {
 		v.source = &editsHistory{keep: keep, changed: p.invalidate}
-		v.page = p.newEditsPage(editsSourceOf(p.source, v.source))
-		// Nothing is written among the versions.
-		v.page.composer = nil
-		v.page.editsOf = p
-		v.back = button.Text()
 	}
+	v.start(p, v.source, "edits.none", "edits.failed")
 	v.shown, v.revision = m, 0
 	if !v.follow(p) {
 		// Not among what is loaded, or as it was given.
@@ -72,7 +88,15 @@ func (p *chatPage) closeEdits() {
 		return
 	}
 	v.shown = model.Message{}
-	v.source.clear()
+	v.close()
+}
+
+func (v *overlayView) close() {
+	if !v.active {
+		return
+	}
+	v.active = false
+	v.clear()
 	// Opened again, the page starts afresh, at the end of its versions.
 	v.page.abandon()
 	v.page.messages, v.page.rows = nil, nil
@@ -156,10 +180,10 @@ func (p *chatPage) layoutEdits(gtx layout.Context, c model.Chat, l localization.
 // editsNotice is what the history of edits says under the message when it
 // has no other version of it.
 func (p *chatPage) editsNotice(h model.History, l localization.Catalog) string {
-	if p.editsOf == nil || h.LoadingOlder || h.Err != nil || len(p.messages) != 1 {
+	if p.overChat == nil || p.overlayEmpty != "edits.none" || h.LoadingOlder || h.Err != nil || len(p.messages) != 1 {
 		return ""
 	}
-	return l.T("edits.none")
+	return l.T(p.overlayEmpty)
 }
 
 // editsHistory is the history the page of a message's edits shows: its
@@ -168,8 +192,12 @@ type editsHistory struct {
 	keep    model.KeepStore
 	changed func()
 
+	overlayHistory
+	msg model.Message
+}
+
+type overlayHistory struct {
 	mu     sync.Mutex
-	msg    model.Message
 	h      model.History
 	asked  int
 	cancel context.CancelFunc
@@ -243,13 +271,13 @@ func (e *editsHistory) count() int {
 	return model.VersionCount(e.h.Messages)
 }
 
-func (e *editsHistory) History(int64) model.History {
+func (e *overlayHistory) History(int64) model.History {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.h
 }
 
-func (e *editsHistory) HistorySince(_ int64, revision uint64) (model.History, bool) {
+func (e *overlayHistory) HistorySince(_ int64, revision uint64) (model.History, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.h, e.h.Revision != revision
@@ -258,11 +286,11 @@ func (e *editsHistory) HistorySince(_ int64, revision uint64) (model.History, bo
 // LoadOlder is asked by the button that tries again.
 func (e *editsHistory) LoadOlder(int64) { e.load() }
 
-func (e *editsHistory) OpenChat(int64)                                               {}
-func (e *editsHistory) LoadNewer(int64)                                              {}
-func (e *editsHistory) Viewport(int64) (model.Viewport, bool)                        { return model.Viewport{}, false }
-func (e *editsHistory) SaveView(model.Viewport, []model.MessageLayout)               {}
-func (e *editsHistory) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
+func (e *overlayHistory) OpenChat(int64)                                               {}
+func (e *overlayHistory) LoadNewer(int64)                                              {}
+func (e *overlayHistory) Viewport(int64) (model.Viewport, bool)                        { return model.Viewport{}, false }
+func (e *overlayHistory) SaveView(model.Viewport, []model.MessageLayout)               {}
+func (e *overlayHistory) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
 
 // The page of edits asks its store for what a message is drawn with and
 // what its links open, and for nothing that changes the message or tells
@@ -299,22 +327,34 @@ type (
 	}
 )
 
-// editsSourceOf is source with h for its history.
-func editsSourceOf(source model.ConversationStore, h *editsHistory) model.ConversationStore {
+type overlaySource interface {
+	musicHistorySource
+	History(int64) model.History
+	LoadOlder(int64)
+	clear()
+	OpenChat(int64)
+	LoadNewer(int64)
+	Viewport(int64) (model.Viewport, bool)
+	SaveView(model.Viewport, []model.MessageLayout)
+	Layouts(int64, model.RenderEnvironment) []model.MessageLayout
+}
+
+// overlaySourceOf is source with h for its history.
+func overlaySourceOf(source model.ConversationStore, h overlaySource) model.ConversationStore {
 	switch s := source.(type) {
 	case editsOnline:
 		return struct {
-			*editsHistory
+			overlaySource
 			editsOnline
 		}{h, s}
 	case editsParts:
 		return struct {
-			*editsHistory
+			overlaySource
 			editsParts
 		}{h, s}
 	}
 	return struct {
-		*editsHistory
+		overlaySource
 		editsMedia
 	}{h, source}
 }

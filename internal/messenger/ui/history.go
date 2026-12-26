@@ -231,11 +231,12 @@ type chatPage struct {
 	// reacted lists who reacted to a message.
 	reacted reactedDialog
 	// edits is the history of a message's edits, over the page, whose own
-	// page newEditsPage makes; nil where there is none to open. editsOf is
+	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits        editsView
-	newEditsPage func(model.ConversationStore) *chatPage
-	editsOf      *chatPage
+	edits                       editsView
+	newEditsPage                func(model.ConversationStore) *chatPage
+	overChat                    *chatPage
+	overlayEmpty, overlayFailed string
 	// polls keep the state of the polls and checklists shown; pollVotes
 	// lists who voted in a public poll, and pollStop asks before one is
 	// closed.
@@ -1229,8 +1230,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 				if p.hideDiscussionRoot && p.emptyComments(history) {
 					return servicePlate(gtx, l.T("comments.empty"), nil)
 				}
-				if p.editsOf != nil {
-					return pill(gtx, l.T("edits.failed"))
+				if p.overChat != nil {
+					if history.Err != nil {
+						return pill(gtx, l.T(p.overlayFailed))
+					}
+					return pill(gtx, l.T(p.overlayEmpty))
 				}
 				return pill(gtx, l.T("history.empty"))
 			})

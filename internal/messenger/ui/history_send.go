@@ -119,7 +119,7 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
 		return
 	}
-	if p.editsOf != nil {
+	if p.overChat != nil {
 		p.flyVersions(gtx, prev)
 		return
 	}

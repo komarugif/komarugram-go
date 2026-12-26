@@ -2223,7 +2223,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.comments.media)()
 	}
 	for _, p := range a.chatPages() {
-		if p.editsOf != nil {
+		if p.overChat != nil {
 			configureMedia(p.media)
 			defer mediaFrame(gtx, p.media)()
 		}
@@ -2799,7 +2799,7 @@ func (a *App) SetSuspended(hidden bool) {
 		a.comments.media.Release()
 	}
 	for _, p := range a.chatPages() {
-		if p.editsOf != nil {
+		if p.overChat != nil {
 			p.media.Release()
 		}
 	}
