@@ -401,6 +401,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.blocking = newUserBlocking(blocker, w.Invalidate)
 		a.chats.menu.blocker, a.chats.menu.block = blocker, a.askBlock
 	}
+	a.chats.menu.marker, _ = store.(model.UnreadMarker)
 	a.chats.menu.remover, a.chats.menu.remove = a.removal.store, a.removal.open
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)

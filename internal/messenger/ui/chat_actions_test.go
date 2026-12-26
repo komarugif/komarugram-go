@@ -272,3 +272,35 @@ func unreadMarksFlow(t *testing.T) {
 		t.Fatalf("the list still counts %d mentions", chat.UnreadMentions)
 	}
 }
+
+func TestReadMarksFromList(t *testing.T) {
+	renderingWith(t, "FOLDER_MENU_PNG_DIR", readMarksFromListFlow)
+}
+
+// The menu of a chat reads its mentions and its reactions apart, and offers
+// only what there is and what the settings show.
+func readMarksFromListFlow(t *testing.T) {
+	c := newChatActions(t)
+	const title, mentions, reactions = "Команда разработки", "Прочитать все упоминания", "Прочитать все реакции"
+	c.menu(title)
+	hoverLabel(t, c.router, mentions)
+	c.frame()
+	c.frame()
+	c.capture("read-marks-menu")
+	c.click(mentions, pointer.ButtonPrimary)
+	c.wait("the mentions to be read", func() bool { chat, _ := c.chat(3); return chat.UnreadMentions == 0 })
+	if chat, _ := c.chat(3); chat.UnreadReactions != 1 || chat.Unread == 0 {
+		t.Fatalf("reading the mentions changed the rest: %+v", chat)
+	}
+	c.app.changeVisibility(func(v *preferences.Visibility) { v.Calm = preferences.Calm{On: true, HideReactions: true} })
+	c.frame()
+	c.menu(title)
+	if c.has(mentions) || c.has(reactions) {
+		t.Fatal("the menu offers mentions there are none of, or reactions that are hidden")
+	}
+	c.app.changeVisibility(func(v *preferences.Visibility) { v.Calm = preferences.Calm{} })
+	c.app.chats.menu.close()
+	c.frame()
+	c.choose(title, reactions)
+	c.wait("the reactions to be read", func() bool { chat, _ := c.chat(3); return chat.UnreadReactions == 0 })
+}

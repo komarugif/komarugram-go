@@ -43,6 +43,10 @@ const (
 	chatRowPin chatRowAction = iota
 	chatRowUnpin
 	chatRowRead
+	// chatRowReadMentions and chatRowReadReactions read all of a kind, as the
+	// menus of the buttons over the history do.
+	chatRowReadMentions
+	chatRowReadReactions
 	chatRowUngroup
 	chatRowCommunity
 	chatRowFolderPin
@@ -84,6 +88,10 @@ type chatRowMenu struct {
 	remove  func(chat model.Chat, clear bool)
 	blocker model.Blocker
 	block   func(chat model.Chat)
+	// marker reads the unread mentions and reactions, nil for a store without
+	// them; calm is what the frame hides.
+	marker model.UnreadMarker
+	calm   calm
 	// frozen is the account's, which changes nothing then.
 	frozen *frozenView
 	// premium tells the pin limit; nil skips the check.
@@ -121,6 +129,8 @@ type chatRowMenu struct {
 	// failed is what the last pin came to, for the list's toast, until it
 	// is told.
 	failed error
+	// unread is what reading the mentions or the reactions came to, likewise.
+	unread error
 }
 
 // row is the tag that takes the right clicks on the row of chat.
@@ -187,6 +197,15 @@ func (m *chatRowMenu) actions(c model.Chat, sec section) []chatRowAction {
 	}
 	if c.Unread > 0 {
 		out = append(out, chatRowRead)
+	}
+	if m.marker != nil {
+		// What the settings hide is not offered either.
+		if c.UnreadMentions > 0 && m.calm&calmMentions == 0 {
+			out = append(out, chatRowReadMentions)
+		}
+		if c.UnreadReactions > 0 && m.calm&calmReactions == 0 {
+			out = append(out, chatRowReadReactions)
+		}
 	}
 	if c.Kind == model.KindCommunity && c.Collapsed && m.ungroup != nil {
 		out = append(out, chatRowUngroup)
@@ -261,6 +280,10 @@ func chatRowLabel(a chatRowAction, l localization.Catalog) string {
 		return l.T("chat_row.community")
 	case chatRowClear:
 		return l.T("removal.clear")
+	case chatRowReadMentions:
+		return l.T("marks.read_mentions")
+	case chatRowReadReactions:
+		return l.T("marks.read_reactions")
 	}
 	return l.T("chat_row.read")
 }
@@ -275,6 +298,10 @@ func chatRowIcon(a chatRowAction) wdk.IconWidget {
 		return iconUnarchive
 	case chatRowRead:
 		return iconRead
+	case chatRowReadMentions:
+		return iconMention
+	case chatRowReadReactions:
+		return iconHeart
 	case chatRowUngroup:
 		return iconUngroup
 	case chatRowCommunity:
@@ -309,6 +336,7 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 	if m.store == nil {
 		return
 	}
+	m.calm = calmOf(gtx)
 	m.tell(toast, l)
 	m.folderResult(toast, l)
 	m.archiveResult(toast, l)
@@ -406,12 +434,50 @@ func (m *chatRowMenu) update(gtx layout.Context, sec section, chats []model.Chat
 			m.block(c)
 		case chatRowClear, chatRowDelete, chatRowLeave:
 			m.remove(c, a == chatRowClear)
+		case chatRowReadMentions:
+			m.readMarks(c, model.UnreadMentions)
+		case chatRowReadReactions:
+			m.readMarks(c, model.UnreadReactions)
 		case chatRowUngroup:
 			m.ungroup(c.ID)
 		case chatRowCommunity:
 			m.openCommunity(c.Community)
 		}
 	}
+}
+
+// readMarks marks all of kind in c read, or in every chat of a community shown
+// as one, in the background.
+func (m *chatRowMenu) readMarks(c model.Chat, kind model.UnreadMark) {
+	chats := []model.Chat{c}
+	if c.Kind == model.KindCommunity {
+		chats = model.CommunityMembers(m.all, c.ID)
+	}
+	var ids []int64
+	for _, c := range chats {
+		if c.Marks(kind) > 0 {
+			ids = append(ids, c.ID)
+		}
+	}
+	marker, invalidate := m.marker, m.invalidate
+	done := func(err error) {
+		m.mu.Lock()
+		m.unread = err
+		m.mu.Unlock()
+		if invalidate != nil {
+			invalidate()
+		}
+	}
+	go func() {
+		defer crash.Recover("read marks", func(p *crash.Panic) { done(p) })
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		var failed error
+		for _, id := range ids {
+			failed = errors.Join(failed, marker.ReadMarked(ctx, id, kind))
+		}
+		done(failed)
+	}()
 }
 
 func (m *chatRowMenu) moveArchive(chat int64, action chatRowAction) {
@@ -503,9 +569,12 @@ func pinLimitText(p model.Premium, limit int, l localization.Catalog) string {
 // tell shows in the toast what the last pin came to, if it failed.
 func (m *chatRowMenu) tell(toast *toast, l localization.Catalog) {
 	m.mu.Lock()
-	err := m.failed
-	m.failed = nil
+	err, unread := m.failed, m.unread
+	m.failed, m.unread = nil, nil
 	m.mu.Unlock()
+	if unread != nil {
+		toast.Show(l.T("marks.read_failed") + ": " + mediaErrorText(unread))
+	}
 	switch {
 	case err == nil:
 	case errors.Is(err, model.ErrPinnedTooMuch):

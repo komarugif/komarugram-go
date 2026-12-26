@@ -191,6 +191,7 @@ func screens() []render {
 		render{"chat-removal", "TestChatRemoval", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-user", "TestBlockUser", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"block-info", "TestBlockFromInfo", []string{"FOLDER_MENU_PNG_DIR={out}"}},
+		render{"read-marks", "TestReadMarksFromList", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"unread-marks", "TestUnreadMarks", []string{"FOLDER_MENU_PNG_DIR={out}"}},
 		render{"forward-picker", "TestForwardFolderFilter", []string{"FORWARD_PICKER_PNG_DIR={out}"}},
 		render{"album-selection", "TestRenderAlbumSelection", []string{"ALBUM_SELECTION_PNG_DIR={out}"}},
