@@ -1349,7 +1349,7 @@
 
 "keep.body" = "The cache on this computer remembers what was deleted or changed in Telegram.";
 "keep.deleted" = "Save deleted messages";
-"keep.deleted_body" = "Deleted messages stay in the history marked 🧹, but in chats with bots. Your own deletions erase messages.";
+"keep.deleted_body" = "Deleted messages stay in the history marked 🧹, but in chats with bots. Your own deletions erase messages. While deleted messages are saved, the edits history also keeps the files an edit replaced.";
 "keep.edits" = "Save edits history";
 "keep.title" = "Keeping messages";
 

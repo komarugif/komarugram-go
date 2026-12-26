@@ -22,7 +22,18 @@ func (s *Store) MessageEdits(ctx context.Context, msg model.Message) ([]model.Me
 	if cache == nil {
 		return nil, errors.New("no cache")
 	}
-	return cache.Edits(ctx, msg.Key.ChatID, int(msg.Key.MessageID))
+	if len(msg.Attachments) < 2 {
+		return cache.Edits(ctx, msg.Key.ChatID, int(msg.Key.MessageID))
+	}
+	var out []model.Message
+	for _, part := range msg.Attachments {
+		edits, err := cache.Edits(ctx, part.Key.ChatID, int(part.Key.MessageID))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, edits...)
+	}
+	return out, nil
 }
 
 // isBotChat reports whether chat is a private chat with a bot, whose

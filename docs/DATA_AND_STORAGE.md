@@ -437,7 +437,9 @@ Decided with the maintainer (2026-12-20). Media of messages Telegram
 deleted that the cache keeps (Visibility: keep deleted, `deletedKept` in
 `historycache/keep.go`) and media of the earlier versions of edited
 messages (keep edits, table `edits`) cannot be downloaded again. They are
-**protected**:
+**protected**, those of the versions only of edits that came while deleted
+messages were kept too (decided 2026-12-26): without that option a version
+keeps what its message said, and its media are evicted as any others.
 
 - Nothing removes them without the user's confirmation: not the size
   limit, not retention by age, not the database's own limit on small

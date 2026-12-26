@@ -250,6 +250,8 @@ func (s *Store) noteFloodWait(key string, wait time.Duration) {
 }
 
 func (s *Store) refreshReference(ctx context.Context, m model.Message) error {
+	// A version of an edited message is asked for as the message.
+	m = m.Original()
 	c := s.history
 	c.mu.Lock()
 	api, peer, start := c.api, c.peers[m.Key.ChatID], c.generation

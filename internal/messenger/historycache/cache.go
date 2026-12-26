@@ -26,7 +26,7 @@ import (
 type Cache struct {
 	mu sync.Mutex
 	// keepDeleted keeps messages Telegram deleted, marked so;
-	// keepEdits keeps the text others' messages had before an edit. They
+	// keepEdits keeps what others' messages were before an edit. They
 	// are not under mu: the window sets them, and must not wait for
 	// whoever holds the cache.
 	keepDeleted, keepEdits atomic.Bool
@@ -419,7 +419,7 @@ func (c *Cache) saveBatch(ctx context.Context, msgs []model.Message) error {
 			}
 		}
 		if c.keepEdits.Load() && !m.Outgoing {
-			kept, err := keepEdit(ctx, q, m)
+			kept, err := keepEdit(ctx, q, m, c.keepDeleted.Load())
 			if err != nil {
 				return err
 			}
