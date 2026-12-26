@@ -153,7 +153,8 @@ adb shell setprop debug.komarugram.args "'-demo -demo-quiet -demo-dir /data/loca
 
 With `-profile-capture cpu,trace` too, the client records its profiles
 ([PROFILING.md](PROFILING.md)) as it starts, 15 s of the first and then 5 s of the
-second, for `adb` to fetch:
+second, for `adb` to fetch. They follow one another, and a kind may be named
+again: `cpu,cpu,cpu,heap,snapshot` tells of the memory 45 s after the start.
 
 ```sh
 adb pull /sdcard/Android/data/io.github.komarugif.komarugram/files/profiles

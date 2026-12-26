@@ -184,6 +184,15 @@ final class Files {
 		return dir != null ? dir.getAbsolutePath() : "";
 	}
 
+	/**
+	 * own is the app's own directory of the shared storage, which Android
+	 * makes as it is asked for here: the app may not make it itself.
+	 */
+	static String own(Context ctx, String unused, String unused2, long id) {
+		File dir = ctx.getExternalFilesDir(null);
+		return dir != null ? dir.getAbsolutePath() : "";
+	}
+
 	/** address is the content: address of the file at path, for other apps. */
 	static String address(Context ctx, String path, String unused, long id) {
 		return SharedFiles.address(ctx, new File(path)).toString();

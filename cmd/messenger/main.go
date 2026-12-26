@@ -86,7 +86,7 @@ func main() {
 	profile := flag.Bool("profile", false, "open performance profiler in a separate window")
 	profileDir := flag.String("profile-dir", profilesDir, "directory for explicitly exported profiler artifacts")
 	profileExport := flag.Duration("profile-export", 0, "automatically export JSON at this interval (e.g. 2s); enables collection without profiler UI")
-	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine")
+	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine,snapshot")
 	readOnly := flag.Bool("read-only", false, "send Telegram only requests that read: nothing is marked as read, no status is told, and what would send, edit or delete fails; for measurements on a real account")
 	scrollLog := flag.String("scroll-log", "", "write every scroll event of the lists to this file, for measuring what the wheel and the touchpad send")
 	historyLog := flag.String("history-log", os.Getenv("KOMARUGRAM_HISTORY_LOG"), "add to this file how the histories load: each page asked for and what it changed, and why the history view asked for none (default: $KOMARUGRAM_HISTORY_LOG)")
@@ -161,7 +161,7 @@ func main() {
 			continue
 		}
 		switch kind {
-		case "cpu", "heap", "allocs", "trace", "goroutine":
+		case "cpu", "heap", "allocs", "trace", "goroutine", "snapshot":
 			captures = append(captures, kind)
 		default:
 			wrongDemoArg(fail, "-profile-capture", fmt.Errorf("unknown profile capture %q", kind))
@@ -217,6 +217,7 @@ func main() {
 		if len(captures) > 0 {
 			go func() {
 				defer crash.Recover("profile capture", nil)
+				makeProfilesDir()
 				for _, kind := range captures {
 					path, err := r.Capture(*profileDir, kind)
 					if err != nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/pprof"
 	"runtime/trace"
 	"time"
@@ -96,6 +97,10 @@ func (r *Recorder) Capture(directory, kind string) (paths []string, err error) {
 	}
 	if err == nil {
 		err = file.Sync()
+	}
+	if err == nil && runtime.GOOS == "android" {
+		// For adb, which is of the directory's group. Other apps are not.
+		err = file.Chmod(0o640)
 	}
 	paths = []string{path}
 	<-childrenDone

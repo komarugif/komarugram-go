@@ -330,6 +330,16 @@ func Folder(kind string) string {
 	return path
 }
 
+// OwnFolder is the client's own directory of the shared storage, made if it is
+// not there, or "" without one. Other apps do not see it, and adb does.
+func OwnFolder() string {
+	path, err := call("own", "", "", 0)
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
 // Open opens the file at path in the app of its kind, which the user picks.
 func Open(path string) error {
 	address, err := call("address", path, "", 0)
