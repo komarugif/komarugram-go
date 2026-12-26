@@ -765,6 +765,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				OfferRegistrationPoints: true,
 				OfferNotifications:      asksToNotify,
 				Uninstall:               h.uninstaller(),
+				Quit:                    h.Quit,
 				ImportTData: func(ctx context.Context, archive []byte) error {
 					return h.importTData(ctx, archive, imported)
 				},

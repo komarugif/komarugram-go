@@ -1013,11 +1013,14 @@ size-stability fixes remain in place.
   `preferences.Global.AppIcon`): a card of the Appearance section with a tile
   (`surface`) for each of `appicon.Choices`: Automatic, which shows the icon of
   the day, the default and the New Year's. It is there where the icon can be
-  changed (`appicon.Offered`): the windows' on X11 and Wayland, the launcher's
+  changed (`appicon.Offered`): the windows' on X11, Wayland and Windows, the launcher's
   on Android (`docs/BUILD_ANDROID.md`). `followAppIcon` (`cmd/messenger`)
   applies the choice, and the days. Plasma shows the desktop file's icon for
   the windows of an installed copy, not theirs, so `install.ShowIcon` changes
-  that too. What is built into packages (`appicon.Images`) is always the
+  that too. On Windows, it follows the current user's Desktop, Start menu
+  and pinned taskbar shortcuts that point to this executable and use its
+  default or a generated icon. A shortcut with a custom icon keeps it.
+  What is built into packages (`appicon.Images`) is always the
   default: a build of December must not wear the snow in June. Renders:
   `appearance` and `app-icon-hover`.
 - **The color of the windows without Aero** (`settings_window_color.go`,

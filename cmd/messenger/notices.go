@@ -3,6 +3,8 @@
 package main
 
 import (
+	"image"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +28,7 @@ func (h *accountWindows) notice(s *accountSession, n model.MessageNotice) {
 		app = nil
 	}
 	chat := n.Chat.ID
-	showNotice(h.notifier, h.preferences.Global(), id, viewOf(app, s.locked.Load()), n, func(token string) { h.openChat(id, chat, token) })
+	showNotice(h.notifier, h.preferences.Global(), id, viewOf(app, s.locked.Load()), n, func() image.Image { return noticeAvatar(chat, s.store.Avatar, s.store.CachedMedia) }, func(token string) { h.openChat(id, chat, token) })
 }
 
 // noticeView is what the account's window shows: the chat open while it
@@ -48,8 +50,11 @@ func viewOf(app *ui.App, locked bool) noticeView {
 
 // showNotice shows the notification of n to account, if the settings ask
 // for one; a click opens it.
-func showNotice(notifier notify.Notifier, g preferences.Global, account string, view noticeView, n model.MessageNotice, open func(token string)) {
+func showNotice(notifier notify.Notifier, g preferences.Global, account string, view noticeView, n model.MessageNotice, avatar func() image.Image, open func(token string)) {
 	if note, ok := noticeFor(g, account, view, n, localization.For(g.Language)); ok {
+		if runtime.GOOS == "windows" && !view.locked && g.Notify.Name {
+			note.Icon = avatar()
+		}
 		note.Open = open
 		notifier.Show(note)
 	}

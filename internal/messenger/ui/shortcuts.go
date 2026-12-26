@@ -4,7 +4,9 @@ package ui
 import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/system"
 	"gioui.org/layout"
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/shortcuts"
 )
@@ -24,6 +26,32 @@ func (a *App) shortcutPrefs() shortcuts.Bindings { return a.preferences.Global()
 func (a *App) shortcutCatalog() []shortcuts.Command {
 	return shortcuts.Commands()
 }
+
+// quitShortcut also works over sign-in, lock screens and modal dialogs.
+func (a *App) quitShortcut(gtx layout.Context) bool {
+	if a.section.kind == sectionSettings && a.settings.shortcuts.Capturing() {
+		return false
+	}
+	for {
+		id, e, ok := shortcutPreferences(a.shortcutPrefs).next(gtx, nil, "app.quit")
+		if !ok {
+			return false
+		}
+		if id != "app.quit" || e.State != key.Press {
+			continue
+		}
+		if a.quit != nil {
+			go func() {
+				defer crash.Recover("quit from keyboard", nil)
+				a.quit()
+			}()
+		} else if a.window != nil {
+			a.window.PerformLater(system.ActionClose)
+		}
+		return true
+	}
+}
+
 func (a *App) shortcutEvents(gtx layout.Context) {
 	if a.section.kind == sectionSettings && a.settings.shortcuts.Capturing() {
 		a.settings.shortcuts.UpdateCapture(gtx)

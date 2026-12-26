@@ -60,6 +60,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	quit          func()
 	mediaLeases   [3]mediaLease
 	mediaRevision uint64
 	roundLayer    recordingLayer
@@ -291,6 +292,8 @@ type App struct {
 
 // Services are process-wide dependencies shared by every account window.
 type Services struct {
+	// Quit closes the application and its background accounts.
+	Quit        func()
 	Preferences *preferences.Store
 	MiniApps    *miniappprefs.Settings
 	Accounts    model.Accounts
@@ -372,6 +375,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		window:       w,
 		store:        store,
 		preferences:  services.Preferences,
+		quit:         services.Quit,
 		peerBadges:   services.PeerBadges,
 		sidebar:      newSidebar(),
 		chats:        newChatList(),
@@ -1501,6 +1505,9 @@ func hostTheme(mode themeMode) appwindow.Theme {
 
 // Update implements appwindow.Content.
 func (a *App) Update(gtx layout.Context) {
+	if a.quitShortcut(gtx) {
+		return
+	}
 	a.updateWindowEffects()
 	if locked := a.windowLocked != nil && a.windowLocked.Load(); locked != a.mediaLocked {
 		// The media controls show nothing of a locked account.

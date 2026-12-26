@@ -16,7 +16,7 @@ import (
 
 // followAppIcon gives the windows of process, or Android's launcher, the icon
 // the settings choose, as they change and as the days do. installed has the
-// desktop file of the installed copy follow too.
+// desktop entry or shortcuts follow too.
 func followAppIcon(process *appwindow.Host, settings *preferences.Store, installed bool) {
 	if !appicon.Offered() {
 		return
@@ -31,9 +31,10 @@ func followAppIcon(process *appwindow.Host, settings *preferences.Store, install
 		defer mu.Unlock()
 		choice := settings.Global().AppIcon
 		if name := appicon.Resolve(choice, time.Now()); installed && entry != name {
-			entry = name
 			if err := install.ShowIcon(name); err != nil {
-				log.Printf("the icon of the desktop file: %v", err)
+				log.Printf("the icon of the desktop entry or shortcuts: %v", err)
+			} else {
+				entry = name
 			}
 		}
 		if launcher != choice {

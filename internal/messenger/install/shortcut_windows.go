@@ -40,6 +40,7 @@ const (
 // table of methods.
 type comObject struct{ table *[32]uintptr }
 
+//go:uintptrescapes
 func (o *comObject) call(method int, args ...uintptr) error {
 	hr, _, _ := syscall.SyscallN(o.table[method], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	if int32(hr) < 0 {
@@ -65,6 +66,28 @@ func makeShortcut(path, exe, dir string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
+	return withShellLink(func(link, file *comObject) error {
+		var keep strings16
+		defer runtime.KeepAlive(&keep)
+		utf16 := keep.ptr
+		for _, step := range []struct {
+			method int
+			args   []uintptr
+		}{
+			{methodSetPath, []uintptr{utf16(exe)}},
+			{methodSetWorkingDirectory, []uintptr{utf16(dir)}},
+			{methodSetDescription, []uintptr{utf16(appName)}},
+			{methodSetIconLocation, []uintptr{utf16(exe), 0}},
+		} {
+			if err := link.call(step.method, step.args...); err != nil {
+				return err
+			}
+		}
+		return file.call(methodPersistSave, utf16(path), 1)
+	})
+}
+
+func withShellLink(use func(link, file *comObject) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	const coinitApartmentThreaded = 0x2
@@ -80,26 +103,10 @@ func makeShortcut(path, exe, dir string) error {
 		return fmt.Errorf("CoCreateInstance(ShellLink): HRESULT 0x%08x", uint32(hr))
 	}
 	defer link.release()
-	var keep strings16
-	defer runtime.KeepAlive(&keep)
-	utf16 := keep.ptr
-	for _, step := range []struct {
-		method int
-		args   []uintptr
-	}{
-		{methodSetPath, []uintptr{utf16(exe)}},
-		{methodSetWorkingDirectory, []uintptr{utf16(dir)}},
-		{methodSetDescription, []uintptr{utf16(appName)}},
-		{methodSetIconLocation, []uintptr{utf16(exe), 0}},
-	} {
-		if err := link.call(step.method, step.args...); err != nil {
-			return err
-		}
-	}
 	var file *comObject
 	if err := link.call(methodQueryInterface, uintptr(unsafe.Pointer(&iidIPersistFile)), uintptr(unsafe.Pointer(&file))); err != nil {
 		return err
 	}
 	defer file.release()
-	return file.call(methodPersistSave, utf16(path), 1)
+	return use(link, file)
 }

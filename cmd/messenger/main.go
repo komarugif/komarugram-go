@@ -10,6 +10,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"log"
 	"os"
 	"os/signal"
@@ -543,7 +544,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	}
 	store.SetNotices(func(n model.MessageNotice) {
 		chat := n.Chat.ID
-		showNotice(notifier, prefs.Global(), demoAccountID, viewOf(app.Load(), false), n, func(token string) { openChat(chat, token) })
+		showNotice(notifier, prefs.Global(), demoAccountID, viewOf(app.Load(), false), n, func() image.Image { return noticeAvatar(chat, store.Avatar, store.Media) }, func(token string) { openChat(chat, token) })
 	})
 	var unread *unreadCounter
 	if shade, ok := notifier.(notify.Shade); ok {
@@ -609,6 +610,7 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 	accounts := &demoAccounts{
 		process: process, options: opts, phoneFirst: sim || hasSIM(),
 		services: ui.Services{
+			Quit:          process.CloseAll,
 			Preferences:   prefs,
 			Proxies:       proxies,
 			PingProxy:     demoPing,
@@ -866,9 +868,9 @@ func printSummary(store *tgstore.Store) {
 // trayBalloon shows notifications by the tray icon once there is one.
 type trayBalloon struct{ icon atomic.Pointer[tray.Tray] }
 
-func (b *trayBalloon) Notify(title, text string, sound bool) error {
+func (b *trayBalloon) Notify(title, text string, sound bool, avatar image.Image) error {
 	if icon := b.icon.Load(); icon != nil {
-		return icon.Notify(title, text, sound)
+		return icon.Notify(title, text, sound, avatar)
 	}
 	return tray.ErrUnsupported
 }

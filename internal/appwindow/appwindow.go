@@ -127,7 +127,8 @@ type Window struct {
 	// barsColor is the color the system's bars were given last (Android).
 	barsColor color.NRGBA
 	// iconMu has the last to set the icon set the newest.
-	iconMu sync.Mutex
+	iconMu     sync.Mutex
+	nativeIcon nativeWindowIcon
 	// blurAsked is whether blur was asked for last; frame is the window's
 	// own frame, drawn where the blur leaves it without the system's.
 	blurAsked bool
@@ -754,6 +755,7 @@ func run(w *Window, opts Options, build func(w *Window) Content, activated func(
 		w.Page.Attach(ev)
 		if view, ok := desktopView(ev); ok {
 			w.setDesktopView(view)
+			w.setNativeIconView(view.Window)
 		}
 		w.tellNativeView(content, tell)
 		w.desktopEvent(ev)
@@ -1113,7 +1115,7 @@ func (h *Host) SetIcon(name string) {
 func (w *Window) setIcon() {
 	w.iconMu.Lock()
 	defer w.iconMu.Unlock()
-	w.Window.Option(w.host.windowIcon())
+	w.applyIcon()
 }
 
 // windowIcon is the application's icon for a window, at the sizes desktops

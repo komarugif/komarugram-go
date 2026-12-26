@@ -1370,6 +1370,7 @@
 "keys.seek_forward" = "Move a video 5 seconds ahead";
 "keys.select_all" = "Select all message text";
 "keys.send" = "Send message from editor";
+"keys.quit" = "Quit KomaruGram";
 "keys.settings" = "Open settings";
 "keys.subtitle" = "View and assign key combinations";
 "keys.system_conflict" = "The system shortcut %s is occupied in KDE and may intercept the key press.";

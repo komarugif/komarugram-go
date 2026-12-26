@@ -3,13 +3,12 @@
 package ui
 
 import (
-	"bytes"
 	"image"
+	"image/color"
 	"math"
 	"strconv"
+	"sync"
 
-	"github.com/srwiley/oksvg"
-	"github.com/srwiley/rasterx"
 	"rsc.io/qr"
 
 	"gio-mw/token"
@@ -22,10 +21,9 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 
-	"komarugram/assets"
+	"komarugram/internal/appicon"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
-	"komarugram/pkg/resample"
 )
 
 // The QR code of the sign-in, in Telegram Desktop's measures
@@ -68,11 +66,6 @@ type qrView struct {
 	// link is the text of code, encoded when it changes.
 	link string
 	code *qr.Code
-
-	// logo is logo.svg, drawn as logoImage logoPx wide.
-	logo      *oksvg.SvgIcon
-	logoImage paint.ImageOp
-	logoPx    int
 }
 
 func newQRView() *qrView {
@@ -161,18 +154,61 @@ func qrStep(gtx layout.Context, n int, text string) layout.Dimensions {
 	)
 }
 
-// qrColors are the plate and the modules: black on white in a light theme
-// or inverted, the text's color on a container's in a dark one.
-func (v *qrView) qrColors(gtx layout.Context) (plate, modules token.MatColor) {
-	if !isDark(gtx) || v.inverted {
-		return white, token.NewMatColorFromHexRGB(0x000000)
-	}
-	sc := scheme(gtx)
-	return sc.SurfaceContainerHighest, sc.Surface.OnColor
+// komaruQRPalette holds the adaptive MD3 colors for a Komaru QR card.
+type komaruQRPalette struct {
+	accent      color.NRGBA
+	cardBg      color.NRGBA
+	qrSurface   color.NRGBA
+	dotFg       color.NRGBA
+	border      color.NRGBA
+	innerBorder color.NRGBA
+	pillBg      color.NRGBA
 }
 
-// layoutCode draws the code of link on its plate; "" is the plate with a
-// loading ring.
+func mixNRGBA(a, b color.NRGBA, t float32) color.NRGBA {
+	lerp := func(x, y uint8) uint8 {
+		return uint8(math.Round(float64(x)*(1-float64(t)) + float64(y)*float64(t)))
+	}
+	return color.NRGBA{R: lerp(a.R, b.R), G: lerp(a.G, b.G), B: lerp(a.B, b.B), A: 255}
+}
+
+func computeKomaruQRPalette(baseBg, accent color.NRGBA, dark bool) komaruQRPalette {
+	if dark {
+		return komaruQRPalette{
+			accent:      mixNRGBA(accent, color.NRGBA{255, 255, 255, 255}, 0.30),
+			cardBg:      mixNRGBA(baseBg, accent, 0.14),
+			qrSurface:   mixNRGBA(baseBg, color.NRGBA{R: 0, G: 0, B: 0, A: 255}, 0.22),
+			dotFg:       mixNRGBA(color.NRGBA{R: 255, G: 255, B: 255, A: 255}, accent, 0.14),
+			border:      color.NRGBA{R: 255, G: 255, B: 255, A: 30},
+			innerBorder: color.NRGBA{R: 255, G: 255, B: 255, A: 20},
+			pillBg:      color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 38},
+		}
+	}
+	ink := color.NRGBA{R: 0x11, G: 0x24, B: 0x24, A: 255}
+	return komaruQRPalette{
+		accent:      mixNRGBA(accent, ink, 0.50),
+		cardBg:      mixNRGBA(baseBg, accent, 0.10),
+		qrSurface:   color.NRGBA{R: 255, G: 255, B: 255, A: 255},
+		dotFg:       mixNRGBA(ink, accent, 0.16),
+		border:      color.NRGBA{R: 0, G: 0, B: 0, A: 22},
+		innerBorder: color.NRGBA{R: 0, G: 0, B: 0, A: 14},
+		pillBg:      color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 32},
+	}
+}
+
+func (v *qrView) loginPalette(gtx layout.Context) komaruQRPalette {
+	sc := scheme(gtx)
+	dark := isDark(gtx) && !v.inverted
+	baseBg := sc.Surface.Color.AsNRGBA()
+	if !dark {
+		baseBg = color.NRGBA{R: 248, G: 250, B: 252, A: 255}
+	}
+	accent := sc.Primary.Color.AsNRGBA()
+	return computeKomaruQRPalette(baseBg, accent, dark)
+}
+
+// layoutCode draws the code of link on its adaptive Komaru MD3 card; "" is
+// the card with a loading ring.
 func (v *qrView) layoutCode(gtx layout.Context, link string, l localization.Catalog) layout.Dimensions {
 	if link != v.link {
 		v.link = link
@@ -187,9 +223,17 @@ func (v *qrView) layoutCode(gtx layout.Context, link string, l localization.Cata
 	maxSize := min(gtx.Dp(qrMaxSize), max(gtx.Constraints.Max.Y-2*pad, gtx.Dp(qrMinSize)))
 	// The plate keeps its size as the code comes, for the card not to jump.
 	plate := maxSize + 2*pad
-	plateColor, moduleColor := v.qrColors(gtx)
+	pal := v.loginPalette(gtx)
 	semantic.LabelOp(l.T("login.title_qr")).Add(gtx.Ops)
-	fillRounded(gtx, plateColor, image.Pt(plate, plate), gtx.Dp(qrPlateRadius))
+	outerR := gtx.Dp(qrPlateRadius)
+	drawRoundedCard(gtx, image.Pt(plate, plate), outerR, pal.cardBg, pal.border)
+	innerPad := max(pad/2, gtx.Dp(6))
+	innerSize := plate - 2*innerPad
+	innerR := max(outerR-innerPad/2, gtx.Dp(12))
+	offset(gtx, image.Pt(innerPad, innerPad), func(gtx layout.Context) layout.Dimensions {
+		drawRoundedCard(gtx, image.Pt(innerSize, innerSize), innerR, pal.qrSurface, pal.innerBorder)
+		return layout.Dimensions{}
+	})
 	if v.code == nil {
 		ring := gtx.Dp(qrLoadingSize)
 		offset(gtx, image.Pt((plate-ring)/2, (plate-ring)/2), func(gtx layout.Context) layout.Dimensions {
@@ -198,24 +242,118 @@ func (v *qrView) layoutCode(gtx layout.Context, link string, l localization.Cata
 		return layout.Dimensions{Size: image.Pt(plate, plate)}
 	}
 	// Whole pixels a module, for a sharp code.
-	modulePx := max(maxSize/v.code.Size, 1)
+	modulePx := max(min(maxSize/v.code.Size, innerSize/(v.code.Size+8)), 1)
 	size := modulePx * v.code.Size
 	corner := (plate - size) / 2
 	logo, gap := qrLogoPx(gtx, size)
-	hole := qrHole(v.code.Size, modulePx, logo+2*gap)
-	drawQR(gtx, v.code, image.Pt(corner, corner), modulePx, hole, moduleColor)
-	// The logo fills the hole but for the gap, square as logo.svg is.
+	hole := qrHole(v.code.Size, modulePx, min(logo+2*gap, size/5))
+	drawKomaruQR(gtx, v.code, image.Pt(corner, corner), modulePx, hole, pal)
 	holePx := hole.Dx() * modulePx
-	logoPx := holePx - 2*gap
-	at := image.Pt(corner+hole.Min.X*modulePx+(holePx-logoPx)/2, corner+hole.Min.Y*modulePx+(holePx-logoPx)/2)
-	if img, ok := v.logoAt(logoPx); ok {
+	logoPx := max(holePx-2*gap, 1)
+	holeOrigin := image.Pt(corner+hole.Min.X*modulePx, corner+hole.Min.Y*modulePx)
+	drawKomaruCenterLogo(gtx, holeOrigin, holePx, logoPx, pal.qrSurface, pal.accent)
+	return layout.Dimensions{Size: image.Pt(plate, plate)}
+}
+
+func drawRoundedCard(gtx layout.Context, size image.Point, radius int, fill, border color.NRGBA) {
+	rr := clip.UniformRRect(image.Rectangle{Max: size}, radius)
+	paint.FillShape(gtx.Ops, fill, rr.Op(gtx.Ops))
+	paint.FillShape(gtx.Ops, border, clip.Stroke{Path: rr.Path(gtx.Ops), Width: 1}.Op())
+}
+
+// drawKomaruQR uses square finder frames and subtly rounded data modules
+// so the scanner can still locate the code's corners precisely.
+func drawKomaruQR(gtx layout.Context, code *qr.Code, origin image.Point, px int, hole image.Rectangle, pal komaruQRPalette) {
+	count := code.Size
+	inFinder := func(col, row int) bool {
+		return (row < 7 && col < 7) || (row < 7 && col >= count-7) || (row >= count-7 && col < 7)
+	}
+	for _, corner := range [...]image.Point{{}, {X: count - 7}, {Y: count - 7}} {
+		at := origin.Add(corner.Mul(px))
+		for inset, c := range [...]color.NRGBA{pal.accent, pal.qrSurface, pal.accent} {
+			margin := image.Pt(inset*px, inset*px)
+			bounds := image.Rectangle{Min: at.Add(margin), Max: at.Add(image.Pt(7*px, 7*px)).Sub(margin)}
+			paint.FillShape(gtx.Ops, c, clip.Rect(bounds).Op())
+		}
+	}
+
+	// Fill each module to its edges at the sampling axes. Rounded
+	// corners leave the centers and timing transitions clear to scanners.
+	radius := px / 4
+	for row := 0; row < count; row++ {
+		for col := 0; col < count; col++ {
+			if inFinder(col, row) || image.Pt(col, row).In(hole) || !code.Black(col, row) {
+				continue
+			}
+			at := origin.Add(image.Pt(col*px, row*px))
+			bounds := image.Rectangle{Min: at, Max: at.Add(image.Pt(px, px))}
+			paint.FillShape(gtx.Ops, pal.dotFg, clip.UniformRRect(bounds, radius).Op(gtx.Ops))
+		}
+	}
+
+}
+
+var (
+	komaruQRCacheMu sync.Mutex
+	komaruQRCache   = map[komaruQRCacheKey]paint.ImageOp{}
+)
+
+type komaruQRCacheKey struct {
+	px int
+	c  color.NRGBA
+}
+
+func komaruQRCenterOp(px int, c color.NRGBA) (paint.ImageOp, bool) {
+	if px <= 0 {
+		return paint.ImageOp{}, false
+	}
+	key := komaruQRCacheKey{px: px, c: c}
+	komaruQRCacheMu.Lock()
+	if op, ok := komaruQRCache[key]; ok {
+		komaruQRCacheMu.Unlock()
+		return op, true
+	}
+	komaruQRCacheMu.Unlock()
+
+	base := appicon.Symbol(px)
+	tinted := image.NewNRGBA(base.Bounds())
+	for i := 0; i < len(base.Pix); i += 4 {
+		a := base.Pix[i+3]
+		if a == 0 {
+			continue
+		}
+		tinted.Pix[i] = c.R
+		tinted.Pix[i+1] = c.G
+		tinted.Pix[i+2] = c.B
+		tinted.Pix[i+3] = uint8((uint16(a) * uint16(c.A)) / 255)
+	}
+	op := paint.NewImageOp(tinted)
+	komaruQRCacheMu.Lock()
+	if len(komaruQRCache) > 32 {
+		clear(komaruQRCache)
+	}
+	komaruQRCache[key] = op
+	komaruQRCacheMu.Unlock()
+	return op, true
+}
+
+// drawKomaruCenterLogo draws the rounded center cutout and accent-tinted
+// Komaru monochrome SVG logo.
+func drawKomaruCenterLogo(gtx layout.Context, holeOrigin image.Point, holePx, logoPx int, surface, accent color.NRGBA) {
+	cutoutR := max(int(math.Round(float64(holePx)*0.28)), 4)
+	offset(gtx, holeOrigin, func(gtx layout.Context) layout.Dimensions {
+		rr := clip.UniformRRect(image.Rectangle{Max: image.Pt(holePx, holePx)}, cutoutR)
+		paint.FillShape(gtx.Ops, surface, rr.Op(gtx.Ops))
+		return layout.Dimensions{}
+	})
+	if img, ok := komaruQRCenterOp(logoPx, accent); ok {
+		at := image.Pt(holeOrigin.X+(holePx-logoPx)/2, holeOrigin.Y+(holePx-logoPx)/2)
 		offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
 			img.Add(gtx.Ops)
 			paint.PaintOp{}.Add(gtx.Ops)
 			return layout.Dimensions{}
 		})
 	}
-	return layout.Dimensions{Size: image.Pt(plate, plate)}
 }
 
 // qrLogoPx is the logo and the gap around it for a code size pixels wide:
@@ -240,41 +378,6 @@ func qrHole(size, modulePx, px int) image.Rectangle {
 	n = min(n, size)
 	start := (size - n) / 2
 	return image.Rect(start, start, start+n, start+n)
-}
-
-// logoAt returns logo.svg drawn px wide, drawn again only when the size
-// changes, so that it is as sharp as the screen.
-func (v *qrView) logoAt(px int) (paint.ImageOp, bool) {
-	if px <= 0 {
-		return paint.ImageOp{}, false
-	}
-	if px == v.logoPx {
-		return v.logoImage, true
-	}
-	if v.logo == nil {
-		icon, err := oksvg.ReadIconStream(bytes.NewReader(assets.Logo))
-		if err != nil {
-			return paint.ImageOp{}, false
-		}
-		v.logo = icon
-	}
-	v.logoPx, v.logoImage = px, paint.NewImageOp(rasterizeLogo(v.logo, px))
-	return v.logoImage, true
-}
-
-// rasterizeLogo draws icon px wide and tall. oksvg draws a stroke as wide
-// as the SVG's units say whatever the scale, and a gradient in the SVG's
-// units in pixels: the icon is drawn at its own size, one pixel a unit,
-// where both are right, and scaled from there.
-func rasterizeLogo(icon *oksvg.SvgIcon, px int) *image.RGBA {
-	native := max(int(math.Round(icon.ViewBox.W)), 1)
-	src := image.NewRGBA(image.Rect(0, 0, native, native))
-	icon.SetTarget(0, 0, float64(native), float64(native))
-	icon.Draw(rasterx.NewDasher(native, native, rasterx.NewScannerGV(native, native, src, src.Bounds())), 1)
-	if px == native {
-		return src
-	}
-	return resample.Resize(src, px, px)
 }
 
 // drawQR fills the dark modules of code in c: see qrShape.

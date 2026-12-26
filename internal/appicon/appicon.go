@@ -33,10 +33,10 @@ const (
 var Choices = []string{Auto, Default, NewYear}
 
 // Offered reports whether the icon can be chosen here: where the window gives
-// it, on X11 and Wayland, and in Android's launcher.
+// it, on X11, Wayland and Windows, and in Android's launcher.
 func Offered() bool {
 	switch runtime.GOOS {
-	case "linux", "freebsd", "android":
+	case "linux", "freebsd", "android", "windows":
 		return true
 	}
 	return false

@@ -5,6 +5,7 @@ package ui
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"strconv"
 	"strings"
@@ -12,19 +13,15 @@ import (
 	"rsc.io/qr"
 
 	"gio-mw/token"
-	"gio-mw/wdk"
 	"gio-mw/widget/button"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/f32"
-	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
-	"gioui.org/text"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chattheme"
@@ -181,7 +178,7 @@ func (p *chatInfo) copyQR(gtx layout.Context) {
 	grad := paint.NewImageOp(q.gradient(q.choice))
 	margin := gtx.Dp(qrShotMargin)
 	macro := op.Record(ops)
-	dims := p.layoutQRCard(sgtx, grad, gtx.Dp(qrCardWidth))
+	dims := p.layoutQRCard(sgtx, gtx.Dp(qrCardWidth))
 	card := macro.Stop()
 	size := dims.Size.Add(image.Pt(2*margin, 2*margin))
 	background := clip.Rect{Max: size}.Push(ops)
@@ -211,7 +208,6 @@ func (p *chatInfo) copyQR(gtx layout.Context) {
 func (p *chatInfo) layoutQR(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	q := &p.qr
 	sc := scheme(gtx)
-	grad := p.renderer.images.Op(q.gradient(q.choice))
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			return q.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
@@ -221,7 +217,7 @@ func (p *chatInfo) layoutQR(gtx layout.Context, l localization.Catalog) layout.D
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 								gtx.Constraints.Min.X = gtx.Constraints.Max.X
 								return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-									return p.layoutQRCard(gtx, grad, min(gtx.Constraints.Max.X, gtx.Dp(qrCardWidth)))
+									return p.layoutQRCard(gtx, min(gtx.Constraints.Max.X, gtx.Dp(qrCardWidth)))
 								})
 							}),
 							vspace(20),
@@ -246,20 +242,29 @@ func (p *chatInfo) layoutQR(gtx layout.Context, l localization.Catalog) layout.D
 	)
 }
 
-// layoutQRCard draws the card width wide: the code of the chat's link and
-// its username in the colors of grad, on white whatever the theme, for a
-// scanner to read, and the avatar on the card's top edge. It is the same
-// on the page and in the picture copied.
-func (p *chatInfo) layoutQRCard(gtx layout.Context, grad paint.ImageOp, width int) layout.Dimensions {
+// layoutQRCard draws the card width wide in adaptive Komaru MD3 style:
+// concentric QR surface, rounded accent finder patterns, circular dots,
+// Komaru SVG center cutout, and username pill.
+func (p *chatInfo) layoutQRCard(gtx layout.Context, width int) layout.Dimensions {
 	q := &p.qr
 	if link := p.qrLink(); link != q.link {
 		q.link, q.code = link, nil
 		if link != "" {
-			// Medium: nothing covers the code, which has no logo, the
-			// sign-in's own.
-			q.code, _ = qr.Encode(link, qr.M)
+			// Quartile so the center Komaru logo cutout stays reliably scannable.
+			q.code, _ = qr.Encode(link, qr.Q)
 		}
 	}
+	sc := scheme(gtx)
+	dark := isDark(gtx)
+	baseBg := sc.Surface.Color.AsNRGBA()
+	if !dark {
+		baseBg = color.NRGBA{R: 248, G: 250, B: 252, A: 255}
+	}
+	accent := token.NewMatColorFromHexRGB(qrGradients[q.choice][2]).AsNRGBA()
+	pal := computeKomaruQRPalette(baseBg, accent, dark)
+	// Keep an exported profile code readable without an inversion option.
+	ink := computeKomaruQRPalette(baseBg, accent, false)
+
 	avatar, ring, pad := gtx.Dp(qrCardAvatar), gtx.Dp(qrAvatarRing), gtx.Dp(qrCardPad)
 	// The card starts at the avatar's middle.
 	top := ring + avatar/2
@@ -268,32 +273,57 @@ func (p *chatInfo) layoutQRCard(gtx layout.Context, grad paint.ImageOp, width in
 	macro := op.Record(gtx.Ops)
 	if q.code != nil {
 		// Whole pixels a module, for a sharp code.
-		modulePx := max((width-2*pad)/q.code.Size, 1)
+		modulePx := max((width-2*pad)/(q.code.Size+8), 1)
+		qrPad := 4 * modulePx
 		size := modulePx * q.code.Size
-		corner := image.Pt((width-size)/2, y)
-		func() {
-			defer op.Offset(corner).Push(gtx.Ops).Pop()
-			defer qrShape(gtx, q.code, image.Point{}, modulePx, image.Rectangle{}).Push(gtx.Ops).Pop()
-			fillGradient(gtx.Ops, grad, image.Pt(size, size))
-		}()
-		y += size + gtx.Dp(12)
+		boxSize := size + 2*qrPad
+		boxOrigin := image.Pt((width-boxSize)/2, y)
+		innerR := max(gtx.Dp(qrCardRadius)-qrPad*2/3, gtx.Dp(14))
+		offset(gtx, boxOrigin, func(gtx layout.Context) layout.Dimensions {
+			drawRoundedCard(gtx, image.Pt(boxSize, boxSize), innerR, ink.qrSurface, ink.innerBorder)
+			return layout.Dimensions{}
+		})
+		corner := image.Pt(boxOrigin.X+qrPad, boxOrigin.Y+qrPad)
+		logo, gap := qrLogoPx(gtx, size)
+		hole := qrHole(q.code.Size, modulePx, min(logo+2*gap, size/5))
+		drawKomaruQR(gtx, q.code, corner, modulePx, hole, ink)
+		holePx := hole.Dx() * modulePx
+		logoPx := max(holePx-2*gap, 1)
+		holeOrigin := image.Pt(corner.X+hole.Min.X*modulePx, corner.Y+hole.Min.Y*modulePx)
+		drawKomaruCenterLogo(gtx, holeOrigin, holePx, logoPx, ink.qrSurface, ink.accent)
+		y += boxSize + gtx.Dp(14)
 	}
-	nameGtx := gtx
-	nameGtx.Constraints = layout.Constraints{Min: image.Pt(width-2*pad, 0), Max: image.Pt(width-2*pad, gtx.Constraints.Max.Y)}
-	name := offset(nameGtx, image.Pt(pad, y), func(gtx layout.Context) layout.Dimensions {
-		return gradientLabel(gtx, "@"+strings.ToUpper(p.chatUsername()), token.TypestyleHeadlineSmall, grad)
+	// Username inside an accent-tinted pill.
+	nameText := "@" + strings.ToUpper(p.chatUsername())
+	pillPadX, pillPadY := gtx.Dp(14), gtx.Dp(5)
+	textMacro := op.Record(gtx.Ops)
+	textGtx := gtx
+	textGtx.Constraints = layout.Constraints{Max: image.Pt(max(width-2*pad-2*pillPadX, 1), gtx.Constraints.Max.Y)}
+	nameDims := label(textGtx, nameText, token.TypestyleTitleMediumEmphasized, token.NewMatColorFromHexRGB(qrGradients[q.choice][2]), 1)
+	textCall := textMacro.Stop()
+	pillW := min(width-2*pad, nameDims.Size.X+2*pillPadX)
+	pillH := nameDims.Size.Y + 2*pillPadY
+	pillOrigin := image.Pt((width-pillW)/2, y)
+	offset(gtx, pillOrigin, func(gtx layout.Context) layout.Dimensions {
+		rr := clip.UniformRRect(image.Rectangle{Max: image.Pt(pillW, pillH)}, pillH/2)
+		paint.FillShape(gtx.Ops, pal.pillBg, rr.Op(gtx.Ops))
+		offset(gtx, image.Pt((pillW-nameDims.Size.X)/2, pillPadY), func(gtx layout.Context) layout.Dimensions {
+			textCall.Add(gtx.Ops)
+			return nameDims
+		})
+		return layout.Dimensions{Size: image.Pt(pillW, pillH)}
 	})
-	y += name.Size.Y + gtx.Dp(20)
+	y += pillH + gtx.Dp(20)
 	content := macro.Stop()
 
 	offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, white, image.Pt(width, y-top), gtx.Dp(qrCardRadius))
+		drawRoundedCard(gtx, image.Pt(width, y-top), gtx.Dp(qrCardRadius), pal.cardBg, pal.border)
 		return layout.Dimensions{}
 	})
 	content.Add(gtx.Ops)
 	around := avatar + 2*ring
 	offset(gtx, image.Pt((width-around)/2, 0), func(gtx layout.Context) layout.Dimensions {
-		paint.FillShape(gtx.Ops, white.AsNRGBA(), clip.Ellipse{Max: image.Pt(around, around)}.Op(gtx.Ops))
+		paint.FillShape(gtx.Ops, pal.cardBg, clip.Ellipse{Max: image.Pt(around, around)}.Op(gtx.Ops))
 		return layout.Dimensions{}
 	})
 	if p.drawAvatar != nil {
@@ -375,25 +405,4 @@ func fillGradient(ops *op.Ops, grad paint.ImageOp, size image.Point) {
 	defer op.Offset(image.Point{}).Push(ops).Pop()
 	gradientMaterial(ops, grad, f32.Point{}, size)
 	paint.PaintOp{}.Add(ops)
-}
-
-// gradientLabel draws txt in the middle of the width, on two lines at
-// most, in the colors of grad from its left to its right: bold whatever
-// the theme, whose dark ones lighten their emphasis, the card being white
-// in all of them.
-func gradientLabel(gtx layout.Context, txt string, style token.Typestyle, grad paint.ImageOp) layout.Dimensions {
-	theme := wdk.GetMaterialTheme(gtx)
-	info := theme.Typescale[style]
-	lbl := widget.Label{Alignment: text.Middle, MaxLines: 2, LineHeight: info.LineHeight, WrapPolicy: text.WrapGraphemes}
-	face := font.Font{Typeface: info.Font, Weight: font.Bold}
-	// Laid out once for its size, which the gradient is stretched over.
-	measure := op.Record(gtx.Ops)
-	dims := lbl.Layout(gtx, theme.TextShaper, face, info.Size, txt, op.CallOp{})
-	measure.Stop()
-	// A line is painted from the start of its baseline: the gradient goes
-	// from above the line to under it.
-	macro := op.Record(gtx.Ops)
-	gradientMaterial(gtx.Ops, grad, f32.Pt(0, -float32(dims.Size.Y)), image.Pt(dims.Size.X, dims.Size.Y*3/2))
-	material := macro.Stop()
-	return lbl.Layout(gtx, theme.TextShaper, face, info.Size, txt, material)
 }
