@@ -424,6 +424,34 @@ Scans run in the background, bounded and cancellable; snapshots carry a
 generation, and windows drop stale ones. The cache mutex is never held
 across a directory walk or the whole backfill. No BLOB is read to count.
 
+### Event journal
+
+Visibility controls recording and the sidebar entry separately. Both
+start off. An account with its own Visibility section has its own choices.
+The per-account cache stores facts in JSON. The interface words them in
+the active language. No Telegram wire objects are needed to reopen them.
+
+* `journal` holds online sessions, mentions and dialog changes. Mentions
+  are unique by chat and message. A session ends at the reported last
+  online time, or at expiry when no update follows. Deleting a chat
+  does not erase the journal. Paging uses time and row id.
+* `edits.replaced` dates a transition. A zero from an older writer means
+  to use the next version, or the current message. Journal retention
+  never deletes these versions.
+* `admin_log` holds only actions actually loaded with recording enabled.
+  The event id is scoped to the chat. The messages in an action never
+  enter the history. Media references with source 3 use the event id
+  in the message column. They survive forgetting a chat and expire with
+  the event. Replaced and deleted media are protected while recording
+  and keeping deleted messages are both on. A reference can be renewed
+  from Telegram only while the action is still available.
+
+The retention period is 1 to 365 days, initially 30. Expiry runs in
+batches at startup, on changes and daily, including while recording is
+off. Sessions age from their end. Saved Telegram actions get at least
+48 hours. Disabling recording hides cached admin actions and leaves
+the local journal readable until expiry.
+
 ## Cleanup and retention
 
 Clearing the cache is local. It never deletes messages, drafts, chats,

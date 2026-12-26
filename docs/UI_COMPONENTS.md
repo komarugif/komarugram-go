@@ -1193,7 +1193,7 @@ size-stability fixes remain in place.
 - **The history of a message's edits** (`edits.go`, `editsView`): a page of
   versions over the page of the chat, in its header's and history's place,
   as the comments are over their channel. It is a `chatPage` like any other,
-  without a composer, over a store of its own (`editsSourceOf`): its history
+  without a composer, over a store of its own (`overlaySourceOf`): its history
   is `model.Versions`, the versions the cache kept as messages of a chat, so
   that whatever a message can be is drawn by what draws it in the chat. Its
   other methods are the account's store's, only those that draw a message
@@ -1207,6 +1207,18 @@ size-stability fixes remain in place.
   `App.chatPages()` are all of them, for what goes over the pages of a
   window. A page that shows messages of its own making is made the same way.
   `EDITS_PNG_DIR` saves it.
+- **The event journal** (`journal.go`, `journal_chat.go`, `journal_admin.go`).
+  The sidebar opens a virtual list of events and dates, newest first. The
+  chat menu opens a read-only `overlayView` like the history of edits.
+  `overlayHistory` supplies the messages and `overlaySourceOf` exposes
+  only the parts of the underlying store needed for display. A journal
+  event occupies a service message and up to two albums. Its local ids
+  stay put as earlier pages arrive. The row carries the original id for
+  media and navigation. The journal and search share `layoutFilterHeader`.
+  Only administrators of eligible channels and supergroups get the
+  Telegram tab. The other tab merges local events with versions from
+  the edit history. `JOURNAL_PNG_DIR` saves the lists, tabs, filter,
+  hover, empty and offline states at desktop and phone widths.
 - **Communities** (`community.go`, `model.CommunitySource`): a community
   shown as one chat (`Chat.Collapsed`) has one row in the list of all
   chats in place of its chats (`communityRows`), where the newest of them
