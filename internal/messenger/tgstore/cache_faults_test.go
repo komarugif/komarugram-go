@@ -40,7 +40,8 @@ func brokenCache(t *testing.T, chat int64, ids []int, sql string) (*Store, *auto
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(sql); err != nil {
+	// The store may still be writing: this waits for it.
+	if _, err := db.Exec(`PRAGMA busy_timeout = 5000; ` + sql); err != nil {
 		t.Fatal(err)
 	}
 	return s, n

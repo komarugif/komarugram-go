@@ -6,6 +6,7 @@ import (
 	"gio-mw/token"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"image"
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -172,8 +173,8 @@ func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l loca
 		}
 	default:
 	}
-	if c.gift.Clicked(gtx) {
-		p.toast.Show(l.T("composer.gift_stub"))
+	if c.gift.Clicked(gtx) && p.takesGifts() {
+		p.sendGift()
 	}
 	// The discussion and the direct messages are chats of their own,
 	// found by asking Telegram; both go back to the channel.
@@ -228,6 +229,7 @@ drained:
 	col := scheme(gtx).Primary.Color
 	// Notifications (or joining), the discussion, the direct messages and a
 	// gift, in this order.
+	gifts := p.giftTaker(c.chat).Offered
 	var actions []layout.FlexChild
 	action := func(w layout.Widget) {
 		if len(actions) > 0 {
@@ -243,12 +245,24 @@ drained:
 			return textButton(gtx, &c.join, l.T(joinKey(membership)))
 		})
 		if !membership.InNews && p.newsMembershipAvailable(membership) {
-			if c.addNews.Clicked(gtx) {
+			if c.addNews.Clicked(gtx) || c.addNewsIcon.Clicked(gtx) {
 				p.startMembership(c.chat, membershipAddNews)
 			}
+			// On a phone the text leaves no room for the icons after it.
+			icons := 0
+			if rights.DirectMessagesID != 0 && direct != nil {
+				icons++
+			}
+			if gifts {
+				icons++
+			}
+			short := !c.newsTextFits(gtx, l, joinKey(membership), icons)
 			action(func(gtx layout.Context) layout.Dimensions {
 				if p.membership.busy {
 					gtx = gtx.Disabled()
+				}
+				if short {
+					return c.addNewsIcon.Layout(gtx, iconAddNews, l.T("news.add_channel"), col)
 				}
 				return textIconButton(gtx, &c.addNews, l.T("news.add_channel"), col, iconAddNews)
 			})
@@ -281,10 +295,30 @@ drained:
 			return c.directMessages.Layout(gtx, iconDirectMessages, l.T("composer.direct_messages"), col)
 		})
 	}
-	action(func(gtx layout.Context) layout.Dimensions {
-		return c.gift.Layout(gtx, iconGift, l.T("composer.gift"), col)
-	})
+	// Only of a channel that takes gifts, as Telegram Desktop's.
+	if gifts {
+		action(func(gtx layout.Context) layout.Dimensions {
+			return c.gift.Layout(gtx, iconGift, l.T("composer.gift"), col)
+		})
+	}
 	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, actions...)
 	})
+}
+
+// newsTextFits tells whether the footer of a channel the account is not in
+// has room for the texts of both its buttons, the one that joins (join) and
+// the one that adds it to News, with icons buttons after them.
+func (c *messageComposer) newsTextFits(gtx layout.Context, l localization.Catalog, join string, icons int) bool {
+	width := func(key string) int {
+		text := gtx
+		text.Constraints = layout.Constraints{Max: image.Pt(1<<16, gtx.Constraints.Max.Y)}
+		macro := op.Record(gtx.Ops)
+		dims := label(text, l.T(key), token.TypestyleLabelLarge, scheme(gtx).Primary.Color, 1)
+		macro.Stop()
+		return dims.Size.X
+	}
+	need := width(join) + width("news.add_channel") + gtx.Dp(2*16+18+6+8)
+	need += icons * gtx.Dp(8+2*revealButtonPad+revealButtonIcon)
+	return need <= gtx.Constraints.Max.X
 }

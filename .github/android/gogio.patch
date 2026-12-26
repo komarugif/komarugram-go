@@ -1,0 +1,153 @@
+--- a/gogio/androidbuild.go
++++ b/gogio/androidbuild.go
+@@ -39,6 +39,69 @@
+ 
+ var exeSuffix string
+ 
++// What lies beside the Go files of the packages built: Java sources, the jars
++// they are compiled against, and parts of the manifest, for its <manifest>
++// element (android_manifest.xml) and its <application> (android_application.xml),
++// and resources (android_res), which take the place of those of the same name.
++var (
++	packageJava        []string
++	packageJars        []string
++	packageManifest    strings.Builder
++	packageApplication strings.Builder
++	packageResources   []string
++)
++
++// launcherFilter has the launcher show an activity. The template's goes where
++// a package has aliases of the activity for that, each with its icon.
++const launcherFilter = `
++			<intent-filter>
++				<action android:name="android.intent.action.MAIN" />
++				<category android:name="android.intent.category.LAUNCHER" />
++			</intent-filter>`
++
++func dirExists(path string) bool {
++	info, err := os.Stat(path)
++	return err == nil && info.IsDir()
++}
++
++// copyTree copies the files of a directory of directories.
++func copyTree(to, from string) error {
++	files, err := filepath.Glob(filepath.Join(from, "*", "*"))
++	if err != nil {
++		return err
++	}
++	for _, file := range files {
++		data, err := os.ReadFile(file)
++		if err != nil {
++			return err
++		}
++		dir := filepath.Join(to, filepath.Base(filepath.Dir(file)))
++		if err := os.MkdirAll(dir, 0o755); err != nil {
++			return err
++		}
++		if err := os.WriteFile(filepath.Join(dir, filepath.Base(file)), data, 0o660); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func addManifestPart(to *strings.Builder, path, appID string) error {
++	part, err := os.ReadFile(path)
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	text := strings.ReplaceAll(string(part), "${applicationId}", appID)
++	if strings.Contains(text, "{{") {
++		return fmt.Errorf("%s: {{ is for the manifest's template", path)
++	}
++	to.WriteString(text)
++	return nil
++}
++
+ type manifestData struct {
+ 	AppID          string
+ 	Version        Semver
+@@ -128,6 +191,23 @@
+ 			return err
+ 		}
+ 		extraJars = append(extraJars, jars...)
++		if p.PkgPath != "gioui.org/app" {
++			java, err := filepath.Glob(filepath.Join(dir, "*.java"))
++			if err != nil {
++				return err
++			}
++			packageJava = append(packageJava, java...)
++			packageJars = append(packageJars, jars...)
++			if err := addManifestPart(&packageManifest, filepath.Join(dir, "android_manifest.xml"), bi.appID); err != nil {
++				return err
++			}
++			if err := addManifestPart(&packageApplication, filepath.Join(dir, "android_application.xml"), bi.appID); err != nil {
++				return err
++			}
++			if res := filepath.Join(dir, "android_res"); dirExists(res) {
++				packageResources = append(packageResources, res)
++			}
++		}
+ 		switch {
+ 		case p.PkgPath == "net":
+ 			perms = append(perms, "network")
+@@ -263,7 +343,11 @@
+ 			"-bootclasspath", tools.androidjar,
+ 			"-d", classes,
+ 		)
++		if len(packageJars) > 0 {
++			javac.Args = append(javac.Args, "-classpath", strings.Join(packageJars, string(os.PathListSeparator)))
++		}
+ 		javac.Args = append(javac.Args, javaFiles...)
++		javac.Args = append(javac.Args, packageJava...)
+ 		builds.Go(func() error {
+ 			_, err := runCmd(javac)
+ 			return err
+@@ -422,6 +506,11 @@
+ 	if err != nil {
+ 		return err
+ 	}
++	for _, res := range packageResources {
++		if err := copyTree(resDir, res); err != nil {
++			return err
++		}
++	}
+ 	resZip := filepath.Join(tmpDir, "resources.zip")
+ 	aapt2 := filepath.Join(tools.buildtools, "aapt2")
+ 	_, err = runCmd(exec.Command(
+@@ -464,7 +553,7 @@
+ 	<uses-sdk android:minSdkVersion="{{.MinSDK}}" android:targetSdkVersion="{{.TargetSDK}}" />
+ {{range .Permissions}}	<uses-permission android:name="{{.}}"/>
+ {{end}}{{range .Features}}	<uses-feature android:{{.}} android:required="false"/>
+-{{end}}	<application {{.IconSnip}} android:label="{{.AppName}}">
++{{end}}` + packageManifest.String() + `	<application {{.IconSnip}} android:label="{{.AppName}}">
+ 		<activity android:name="org.gioui.GioActivity"
+ 			android:label="{{.AppName}}"
+ 			android:theme="@style/Theme.GioApp"
+@@ -485,14 +574,21 @@
+ 			</intent-filter>
+ 			{{end}}
+ 		</activity>
+-	</application>
++` + packageApplication.String() + `	</application>
+ </manifest>`)
+ 	var manifestBuffer bytes.Buffer
+ 	if err := tmpl.Execute(&manifestBuffer, manifestSrc); err != nil {
+ 		return err
+ 	}
+ 	manifest := filepath.Join(tmpDir, "AndroidManifest.xml")
+-	if err := os.WriteFile(manifest, manifestBuffer.Bytes(), 0o660); err != nil {
++	text := manifestBuffer.String()
++	if strings.Contains(packageApplication.String(), `"android.intent.category.LAUNCHER"`) {
++		if !strings.Contains(text, launcherFilter) {
++			return errors.New("the manifest's template has no filter for the launcher")
++		}
++		text = strings.Replace(text, launcherFilter, "", 1)
++	}
++	if err := os.WriteFile(manifest, []byte(text), 0o660); err != nil {
+ 		return err
+ 	}
+ 

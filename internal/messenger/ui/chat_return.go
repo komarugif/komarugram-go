@@ -106,7 +106,7 @@ func (a *App) updateReturn(gtx layout.Context) {
 func (a *App) goBack() {
 	n := len(a.returns)
 	if n == 0 {
-		if a.oneColumn && a.chatOpen() {
+		if (a.oneColumn || systemBack) && a.chatOpen() {
 			a.leaveChat()
 		}
 		return

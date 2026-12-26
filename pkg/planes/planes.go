@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package hwvideo
+// Package planes lays out the planes of pictures that hardware decoders put out.
+package planes
 
 import (
 	"encoding/binary"
 	"image"
 )
 
-// sizeYCbCr makes dst a 4:2:0 picture of w by h, in the planes it has if
+// Size makes dst a 4:2:0 picture of w by h, in the planes it has if
 // they are large enough.
-func sizeYCbCr(dst *image.YCbCr, w, h int) {
+func Size(dst *image.YCbCr, w, h int) {
 	cw, ch := (w+1)/2, (h+1)/2
 	grow := func(plane []uint8, n int) []uint8 {
 		if cap(plane) < n {
@@ -23,9 +24,9 @@ func sizeYCbCr(dst *image.YCbCr, w, h int) {
 	dst.Rect = image.Rect(0, 0, w, h)
 }
 
-// splitUV parts the interleaved chroma of NV12, uv, into cb and cr, as
+// SplitUV parts the interleaved chroma of NV12, uv, into cb and cr, as
 // many samples as cb holds: eight bytes at a time.
-func splitUV(cb, cr, uv []byte) {
+func SplitUV(cb, cr, uv []byte) {
 	n := len(cb)
 	cr, uv = cr[:n], uv[:2*n]
 	x := 0

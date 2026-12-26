@@ -255,6 +255,14 @@ func (c Catalog) Service(m model.Message, ctx ServiceContext) string {
 			return f("gift_unique_received")
 		}
 		args["cost"] = c.Count("service.gift_for_stars", int(s.Count), nil)
+		if channel {
+			// A gift to a channel names it, as its admins read who sent it.
+			args["name"] = ctx.Chat
+			if m.Outgoing {
+				return f("gift_sent_self_channel")
+			}
+			return f("gift_sent_channel")
+		}
 		if m.Outgoing {
 			return f("gift_sent")
 		}

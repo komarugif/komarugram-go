@@ -69,10 +69,10 @@ func (d *fileDrop) take(e app.DropEvent) {
 		page, documents := d.page, d.documentsAt(at, d.metric)
 		d.forget()
 		if page == nil || page.composer == nil || state == sendfiles.DropNone || len(paths) == 0 {
-			removePageCopies(paths)
+			removeCopies(paths)
 			return
 		}
-		page.composer.ownPageCopies(paths)
+		page.composer.ownCopies(paths)
 		// Dropped over the box, the files join it the way it sends.
 		page.composer.files.addPaths(page.composer, paths, documents)
 	}

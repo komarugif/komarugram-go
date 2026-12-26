@@ -404,10 +404,11 @@ func (p *newsPage) placeSite(a *App, body image.Rectangle) {
 	}
 	// The overlays drawn over the whole window hide the webview: the
 	// preview, the settings, the hidden channels and the language picker
-	// over them and the interests of the feed, which cover the panel too. The feed's own
+	// over them and the interests of the feed, which cover the panel too,
+	// as the dialog that sends a gift does. The feed's own
 	// menus are clipped to the feed column and cannot reach the panel —
 	// they leave the webview alone.
-	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 &&
+	visible := p.panelOpen && !p.preview.active && a.roundLayer.opacity == 0 && !a.gifts.shown() &&
 		!p.settings.Shown() && !p.hidden.modal.Shown() && !p.interests.modal.Shown() && !p.translateDraft.picker.Shown()
 	if site.visible != visible {
 		site.visible = visible

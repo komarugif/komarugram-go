@@ -15,6 +15,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/pagevideo"
+	"komarugram/pkg/intent"
 	"komarugram/pkg/mp4"
 
 	"gio-mw/token"
@@ -95,6 +96,16 @@ func mediaErrorText(err error) string {
 	}
 	return s
 }
+
+// openErrorText is mediaErrorText of a task that may have opened a link or a
+// file in another app.
+func openErrorText(err error, l localization.Catalog) string {
+	if errors.Is(err, intent.ErrNoApp) {
+		return l.T("open.no_app")
+	}
+	return mediaErrorText(err)
+}
+
 func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message, size image.Point, crop bool, l localization.Catalog, animate bool) layout.Dimensions {
 	end := p.trace.Begin("history.media")
 	defer end()

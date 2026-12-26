@@ -10,6 +10,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/chattheme"
 	"komarugram/internal/messenger/model"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -237,7 +238,58 @@ const (
 	appearanceStale
 )
 
-func appearanceKey(chat int64) string { return fmt.Sprintf("appearance/2/%d", chat) }
+// The prefixes of the cache keys of the chats' appearances, and of the
+// themes set only here, before the chat's id.
+const (
+	appearancePrefix = "appearance/2/"
+	localThemePrefix = "local-theme/"
+)
+
+func appearanceKey(chat int64) string { return fmt.Sprint(appearancePrefix, chat) }
+func localThemeKey(chat int64) string { return fmt.Sprint(localThemePrefix, chat) }
+
+// CachedChatAppearances implements model.CachedChatThemeSource: what
+// ChatAppearance would answer from the cache, for every chat in it.
+func (s *Store) CachedChatAppearances(ctx context.Context, visit func(int64, model.ChatAppearance)) {
+	c := s.history
+	c.mu.Lock()
+	cache := c.cache
+	if c.closing || cache == nil {
+		c.mu.Unlock()
+		return
+	}
+	c.wg.Add(1)
+	c.mu.Unlock()
+	defer c.wg.Done()
+	each := func(prefix string, f func(chat int64, key string)) {
+		keys, err := cache.KeysWithPrefix(ctx, prefix)
+		if err != nil {
+			return
+		}
+		for _, key := range keys {
+			if chat, err := strconv.ParseInt(key[len(prefix):], 10, 64); err == nil && ctx.Err() == nil {
+				f(chat, key)
+			}
+		}
+	}
+	local := map[int64]bool{}
+	each(localThemePrefix, func(chat int64, key string) {
+		var theme *model.ChatTheme
+		if ok, err := cache.Get(ctx, key, &theme); err == nil && ok && theme != nil {
+			local[chat] = true
+			visit(chat, model.ChatAppearance{Theme: *theme, Local: true})
+		}
+	})
+	each(appearancePrefix, func(chat int64, key string) {
+		if local[chat] {
+			return
+		}
+		var a model.ChatAppearance
+		if ok, err := cache.Get(ctx, key, &a); err == nil && ok {
+			visit(chat, a)
+		}
+	})
+}
 
 // ChatAppearance is the theme set for the chat only here, else the
 // chat's own theme and wallpaper. The cached one comes at once, and is
@@ -247,7 +299,7 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 	cache := s.Cache()
 	if cache != nil {
 		var local *model.ChatTheme
-		if ok, e := cache.Get(ctx, fmt.Sprintf("local-theme/%d", chat), &local); e == nil && ok && local != nil {
+		if ok, e := cache.Get(ctx, localThemeKey(chat), &local); e == nil && ok && local != nil {
 			return model.ChatAppearance{Theme: *local, Local: true}, nil
 		}
 	}
@@ -322,6 +374,7 @@ func (s *Store) fetchAppearance(ctx context.Context, chat int64) (model.ChatAppe
 		if e != nil {
 			return result, e
 		}
+		s.rememberGiftTaker(chat, &full.FullUser)
 		selected = full.FullUser.Theme
 		wallpaper = full.FullUser.Wallpaper
 	case "channel":
@@ -409,7 +462,7 @@ func (s *Store) SetLocalChatTheme(ctx context.Context, chat int64, theme *model.
 	c.wg.Add(1)
 	c.mu.Unlock()
 	defer c.wg.Done()
-	return cache.Put(ctx, fmt.Sprintf("local-theme/%d", chat), theme)
+	return cache.Put(ctx, localThemeKey(chat), theme)
 }
 
 func (s *Store) ChatThemeRevision(chat int64) uint64 {

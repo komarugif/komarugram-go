@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -986,7 +987,11 @@ func TestStatusLoopsPlayOnTheFrameClock(t *testing.T) {
 // wake the window no more, and the frames NextFrame asks for, one per tick
 // for them all, show 30 pictures a second, or 60 at full rate.
 func TestAnimationsShareTheFrameClock(t *testing.T) {
-	testenv.Waits(t, "for seconds of play")
+	synctest.Test(t, testAnimationsShareTheFrameClock)
+}
+
+// The clock is synctest's: a busy machine draws no fewer pictures a second.
+func testAnimationsShareTheFrameClock(t *testing.T) {
 	data, err := os.ReadFile("../../../assets/stickers/sample.tgs")
 	if err != nil {
 		t.Fatal(err)
@@ -1110,8 +1115,9 @@ func TestPicturesReuseTheirPixels(t *testing.T) {
 		// plays: only the pictures' buffers are counted.
 		warming bool
 	}{
-		{"lottie", model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "lottie", MIMEType: "application/x-tgsticker"}}, image.Pt(128, 128),
+		{"lottie", model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "lottie", MIMEType: "application/x-tgsticker"}}, image.Pt(256, 256),
 			func(t *testing.T) []byte {
+				// Too large for its loop to be drawn at once.
 				// A loop of half a second: the renderer's own memory in its
 				// sandbox grows while the animation plays its first loops.
 				return bytes.Replace(file("stickers/sample.json")(t), []byte(`"op":180`), []byte(`"op":30`), 1)
@@ -1441,4 +1447,57 @@ func TestRefusedMediaWait(t *testing.T) {
 	}
 	source.revision.Add(1)
 	until("allowed", photo("photo/2/m"), loaded)
+}
+
+// The loops of small Lottie animations are drawn once and their sandboxes
+// closed: open while they played, those of a channel's custom emoji took
+// hundreds of megabytes together.
+func TestSmallLottieKeepsNoSandbox(t *testing.T) {
+	data, err := os.ReadFile("../../../assets/stickers/sample.tgs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(&fakeSource{data: data}, func() {})
+	defer m.Close()
+	const count = 12
+	msg := func(i int) model.Message {
+		return model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: fmt.Sprintf("emoji/%d@26", i), MIMEType: "application/x-tgsticker"}}
+	}
+	shown := map[image.Image]bool{}
+	loops := func() (n int) {
+		for _, e := range m.entries {
+			e.mu.Lock()
+			if e.clip != nil {
+				n++
+			}
+			if e.err != nil {
+				t.Error(e.err)
+			}
+			e.mu.Unlock()
+		}
+		return n
+	}
+	var most uint64
+	for deadline := time.Now().Add(20 * time.Second); loops() < count || len(shown) < 5; {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d loops of %d were drawn, the first showed %d pictures", loops(), count, len(shown))
+		}
+		m.BeginFrameAt(time.Now())
+		for i := range count {
+			if im := m.StatusFit(msg(i), true, image.Pt(26, 26), false).Frame; im != nil && i == 0 {
+				shown[im] = true
+			}
+		}
+		m.EndFrame()
+		m.lottie.mu.Lock()
+		if l := m.lottie.current; l != nil {
+			most = max(most, l.rt.Budget().Used())
+		}
+		m.lottie.mu.Unlock()
+		time.Sleep(2 * time.Millisecond)
+	}
+	if used := m.lottie.current.rt.Budget().Used(); used != 0 {
+		t.Errorf("the loops drawn, their sandboxes take %d KB", used>>10)
+	}
+	t.Logf("at most %d KB at a time", most>>10)
 }

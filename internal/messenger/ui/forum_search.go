@@ -280,7 +280,7 @@ func foundTopicRow(found model.FoundInTopic, l localization.Catalog) model.Topic
 	}
 	t.Pinned, t.Closed, t.Muted, t.Unread, t.Mentions = false, false, false, 0, 0
 	// The row tells the sender apart, as a topic's does.
-	t.Last = model.Preview{Sender: m.SenderName, Outgoing: m.Outgoing}
+	t.Last = model.Preview{Sender: m.SenderName, Outgoing: m.Outgoing, Sent: m.Outgoing, ID: m.Key.MessageID}
 	if m.Outgoing {
 		t.Last.Sender = ""
 	}

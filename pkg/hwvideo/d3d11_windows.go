@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"komarugram/pkg/planes"
 	"komarugram/pkg/resample"
 )
 
@@ -744,7 +745,7 @@ func (s *d3dSession) read(surface int, sps *SPS, dst *image.YCbCr) error {
 	// The rows of luma, then those of chroma, Cb and Cr in turn.
 	src := unsafe.Slice((*byte)(mapped.Data), pitch*s.height*3/2)
 	w, h := sps.Width(), sps.Height()
-	sizeYCbCr(dst, w, h)
+	planes.Size(dst, w, h)
 	for y := range h {
 		row := src[(y+sps.CropTop)*pitch+sps.CropLeft:]
 		copy(dst.Y[y*dst.YStride:y*dst.YStride+w], row)
@@ -753,7 +754,7 @@ func (s *d3dSession) read(surface int, sps *SPS, dst *image.YCbCr) error {
 	chroma := src[pitch*s.height:]
 	for y := range ch {
 		row := chroma[(y+sps.CropTop/2)*pitch+sps.CropLeft/2*2:]
-		splitUV(dst.Cb[y*dst.CStride:y*dst.CStride+cw], dst.Cr[y*dst.CStride:y*dst.CStride+cw], row)
+		planes.SplitUV(dst.Cb[y*dst.CStride:y*dst.CStride+cw], dst.Cr[y*dst.CStride:y*dst.CStride+cw], row)
 	}
 	return nil
 }

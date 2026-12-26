@@ -175,11 +175,13 @@ type settingsPage struct {
 	trusted  *trustedSitesView
 	security *securityView
 	// proxy is the proxies; nil hides their section.
-	proxy       *proxyView
-	accounts    model.Accounts
-	accountID   func() string
-	accountRows map[string]*settingsItem
-	addAccount  settingsItem
+	proxy    *proxyView
+	accounts model.Accounts
+	// accountsTakeTurns is Services.AccountsTakeTurns.
+	accountsTakeTurns bool
+	accountID         func() string
+	accountRows       map[string]*settingsItem
+	addAccount        settingsItem
 	// logOut asks to leave the window's account; confirmLogOut does it.
 	logOut           settingsItem
 	confirmingLogOut bool
@@ -318,6 +320,8 @@ type settingsPage struct {
 	// windowColor is the card of the color of the windows, on Windows 7
 	// without Aero (settings_window_color.go).
 	windowColor *windowColorSettings
+	// appIcon is the card of the application's icon (settings_app_icon.go).
+	appIcon *appIconSettings
 	// confirmations and setConfirmations read and change whether stickers
 	// and GIFs are sent only once confirmed.
 	confirmations    func() (sticker, gif bool)
@@ -601,6 +605,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 		}
 	})
 	p.windowColor = newWindowColorSettings()
+	p.appIcon = newAppIconSettings()
 	p.windowTransparencySlider = slider.StandardSlider(steps, 0, func(v int) {
 		if p.setWindowTransparency != nil {
 			p.setWindowTransparency(v)
@@ -863,6 +868,7 @@ func (p *settingsPage) Update(gtx layout.Context, mode themeMode, language strin
 		p.windowBlurBy.Update(gtx)
 	}
 	p.windowColor.Update(gtx)
+	p.appIcon.Update(gtx)
 	if p.windowTransparency != nil {
 		// Imported preferences may be between the slider stops.
 		v := (p.windowTransparency() + 2) / 5 * 5
@@ -1387,10 +1393,14 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 						}
 						return row.layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return p.layoutAccountAvatar(gtx, account, name)
-						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.isPrivate(), l))
+						}, gtx.Dp(accountAvatarSize), name, accountSubtitle(account, currentID, p.accountsTakeTurns, p.isPrivate(), l))
 					}))
 				}
 				if p.accounts != nil {
+					addHint := "settings.add_account_hint"
+					if p.accountsTakeTurns {
+						addHint = "settings.add_account_here"
+					}
 					children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						// The icon takes an avatar's place, so that the text lines up with the names.
 						slot, iconPx := gtx.Dp(accountAvatarSize), gtx.Dp(24)
@@ -1400,7 +1410,7 @@ func (p *settingsPage) layoutMain(gtx layout.Context, mode themeMode, dark bool,
 									return iconAddAccount(gtx, sc.Primary.Color)
 								})
 							})
-						}, slot, l.T("settings.add_account"), l.T("settings.add_account_hint"))
+						}, slot, l.T("settings.add_account"), l.T(addHint))
 					}))
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
@@ -1596,6 +1606,11 @@ func (p *settingsPage) layoutAppearance(gtx layout.Context, mode themeMode, syst
 				return p.language.Layout(gtx, radio.LeadingKind, languageNames())
 			})
 		}),
+	}
+	if p.appIcon.shown() {
+		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.appIcon.Layout(gtx, p.cardHeight("choice-app-icon"), l)
+		}))
 	}
 	if p.translation.available() {
 		cards = append(cards, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -1895,7 +1910,7 @@ func privacyText(security string, private bool, l localization.Catalog) string {
 }
 
 // accountSubtitle says who the account is and what a click on it does.
-func accountSubtitle(account model.AccountInfo, currentID string, private bool, l localization.Catalog) string {
+func accountSubtitle(account model.AccountInfo, currentID string, takeTurns, private bool, l localization.Catalog) string {
 	// Visual privacy leaves the name only: the list is not the place to
 	// uncover the phone number or the username one by one.
 	who := account.Phone
@@ -1908,6 +1923,11 @@ func accountSubtitle(account model.AccountInfo, currentID string, private bool, 
 	action := l.T("settings.open_new")
 	if account.ID == currentID {
 		action = l.T("settings.current")
+		if takeTurns {
+			action = l.T("settings.current_account")
+		}
+	} else if takeTurns {
+		action = l.T("settings.switch_to")
 	} else if account.Open {
 		action = l.T("settings.show_open")
 	}

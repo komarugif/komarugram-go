@@ -82,6 +82,8 @@ type Store struct {
 	communities communityState
 	// profilePages are the pages of profile photos read lately.
 	profilePages profilePages
+	// giftSending is what may be sent as gifts, and to whom.
+	giftSending giftSending
 	// money is the on-demand wallet section, guarded by history.mu.
 	money               walletSection
 	walletChatMu        sync.Mutex
@@ -135,6 +137,7 @@ type Store struct {
 	archiveMute         model.ArchiveMute
 	privacyCapabilities model.PrivacyCapabilities
 	pinnedGifts         int // Gifts a profile may pin (stargifts_pinned_to_top_limit); 0 before the configuration.
+	giftMessageLimit    int // Characters of a gift's words (stargifts_message_length_max); 0 before the configuration.
 	privacyRevision     uint64
 	privacyRevisions    map[model.PrivacyKey]uint64
 	globalPrivacy       *tg.GlobalPrivacySettings // guarded by archiveMuteMu
@@ -202,6 +205,7 @@ func (s *Store) Load(ctx context.Context, api *tg.Client) error {
 		return fmt.Errorf("tgstore: profile: the server did not return the account's user")
 	}
 	s.rememberPeers(full.Users, nil)
+	s.setOwnGiftButton(full.FullUser.DisplayGiftsButton)
 	s.publish(func() {
 		s.me = profile(self, full.FullUser.About)
 		s.me.DC = s.dc
@@ -451,6 +455,11 @@ func (s *Store) keepChannelPts(ctx context.Context, self int64, pts map[int64]in
 	cache := s.Cache()
 	if cache == nil || len(pts) == 0 {
 		return nil
+	}
+	// The pts not kept yet are kept first: behind them, a channel would seem
+	// to have missed what lies between.
+	if err := ifRoom(s.keepNow(ctx, false)); err != nil {
+		return err
 	}
 	skipped, err := cache.RaiseChannelPts(ctx, self, pts)
 	// What came before the pts raised never comes: their caches cannot be
@@ -702,7 +711,7 @@ func (l *list) chat(d *tg.Dialog) (model.Chat, entry) {
 	if m, ok := l.messages[[2]int64{id, int64(d.TopMessage)}]; ok {
 		chat.Last, chat.LastTime = preview(m)
 		if service, ok := m.(*tg.MessageService); ok {
-			chat.Last = model.Preview{Service: l.serviceMessage(service)}
+			chat.Last = model.Preview{Service: l.serviceMessage(service), Sent: service.Out}
 		}
 		chat.Last.ID = model.MessageID(d.TopMessage)
 		if msg, ok := m.(*tg.Message); ok {

@@ -173,3 +173,22 @@ func TestComposerNativePaste(t *testing.T) {
 	}
 	c.files.close()
 }
+
+// The name of a file another app or a page gave is anything at all: its copy
+// stays in the directory made for it.
+func TestCopyPath(t *testing.T) {
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	t.Setenv("TMP", temp)
+	for name, want := range map[string]string{
+		"кот.jpg": "кот.jpg", "../../a.db": ".._.._a.db", `..\b`: ".._b", "..": "file", "": "file", "/": "_",
+	} {
+		path, err := copyPath(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(path) != want || filepath.Dir(filepath.Dir(path)) != temp {
+			t.Errorf("%q is copied to %s", name, path)
+		}
+	}
+}

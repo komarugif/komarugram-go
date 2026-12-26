@@ -383,7 +383,6 @@ func (d *mediaDust) init(gtx layout.Context) {
 	d.chart()
 	for i := range d.parts {
 		p := &d.parts[i]
-		p.x, p.y = d.rng.Float32()*float32(d.side), d.rng.Float32()*float32(d.side)
 		d.restart(p)
 		p.age = d.rng.Float32() * p.cycle
 		p.vx, p.vy = d.flow(p.x, p.y)
@@ -392,8 +391,12 @@ func (d *mediaDust) init(gtx layout.Context) {
 	d.draw()
 }
 
-// restart begins a point's cycle anew where it is, at rest.
+// restart begins a point's cycle anew at a random point of the square, at
+// rest. Not where the last one ended: a point lags behind the flow, so it
+// slips out of the swirls, and over many cycles the points would gather
+// between them and leave holes.
 func (d *mediaDust) restart(p *mediaParticle) {
+	p.x, p.y = d.rng.Float32()*float32(d.side), d.rng.Float32()*float32(d.side)
 	p.age, p.vx, p.vy = 0, 0, 0
 	p.cycle = mediaDustCycleMin + d.rng.Float32()*(mediaDustCycleMax-mediaDustCycleMin)
 	p.peak = 0.6 + 0.4*d.rng.Float32()
@@ -411,8 +414,8 @@ const flowGrid = 32
 
 // flowAt is how fast the flow carries a point at x, y, in pixels to a unit
 // of its time: the curl of a field of waves that repeats over the square,
-// so that the points swirl and neither gather nor thin out, and the flow
-// goes on across the square's edges.
+// so that the points swirl and hardly gather or thin out within a cycle,
+// and the flow goes on across the square's edges.
 func (d *mediaDust) flowAt(x, y float32) (vx, vy float32) {
 	u, v := float64(x)/float64(d.side)*2*math.Pi, float64(y)/float64(d.side)*2*math.Pi
 	var dx, dy float64

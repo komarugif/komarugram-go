@@ -444,13 +444,15 @@ func walletRetry(gtx layout.Context, retry *surface, message, action string) lay
 // the client's dialogs with tabs hold them, and what the chosen tab shows
 // under them, in every phase: the tabs stay while their content loads.
 func (p *walletPage) layoutList(gtx layout.Context, account model.WalletAccount, l localization.Catalog) layout.Dimensions {
-	return p.tab.card(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active,
-		layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}, func(gtx layout.Context) layout.Dimensions {
-			if p.active == walletTabCollectibles {
-				return p.layoutCollectibles(gtx, account, l)
-			}
-			return p.layoutActivity(gtx, account, l)
-		})
+	return fullWidth(gtx, func(gtx layout.Context) layout.Dimensions {
+		return p.tab.card(gtx, []string{l.T("wallet.rows_title"), l.T("wallet.rows_collectibles")}, p.active,
+			layout.Inset{Top: 8, Left: 6, Right: 6, Bottom: 6}, func(gtx layout.Context) layout.Dimensions {
+				if p.active == walletTabCollectibles {
+					return p.layoutCollectibles(gtx, account, l)
+				}
+				return p.layoutActivity(gtx, account, l)
+			})
+	})
 }
 
 // layoutCard draws the balance card: the Money section's own, with all
@@ -690,7 +692,7 @@ func (p *walletPage) layoutWalletRow(gtx layout.Context, l localization.Catalog,
 					return p.transferLoading.sized(gtx, l, walletAvatarSize-18)
 				})
 			}
-			return p.layoutPeerMark(gtx, c, avatarPx)
+			return p.layoutPeerMark(gtx, c)
 		})
 		// The title and the lines under it, in the room the amount and the
 		// date leave.
@@ -755,10 +757,11 @@ func walletRowLines(gtx layout.Context, c walletRowContent) []layout.FlexChild {
 // layoutPeerMark draws the round mark a row starts with: the peer's avatar,
 // the arrow of a transfer, the key of a rotation, or the gift of a
 // collectible move.
-func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent, size int) layout.Dimensions {
+func (p *walletPage) layoutPeerMark(gtx layout.Context, c walletRowContent) layout.Dimensions {
 	sc := scheme(gtx)
+	size := gtx.Dp(walletAvatarSize)
 	if c.chat != nil && p.avatar != nil {
-		return p.avatar(gtx, c.chat.ID, c.chat.Kind, c.chat.Title, unit.Dp(size))
+		return p.avatar(gtx, c.chat.ID, c.chat.Kind, c.chat.Title, walletAvatarSize)
 	}
 	fillRounded(gtx, sc.SurfaceContainerHighest, image.Pt(size, size), size/2)
 	icon := size / 2

@@ -9,6 +9,13 @@ for (const [id, act] of Object.entries({
   'haptic': () => app.HapticFeedback.impactOccurred('medium'),
   'show-secondarybutton': () => app.SecondaryButton.setParams({text: 'Cancel', position: 'left'}).show(),
   'fullscreen': () => app.isFullscreen ? app.exitFullscreen() : app.requestFullscreen(),
+  'popup': () => app.showPopup({title: 'Pay', message: 'Send 10 ⭐ for the forecast?', buttons: [
+    {id: 'pay', type: 'default', text: 'Pay'}, {id: 'never', type: 'destructive', text: 'Never'}, {type: 'cancel'}]}, id => log('popup → ' + JSON.stringify(id))),
+  'cloud': () => cloud(),
+  'colors': () => { app.setHeaderColor('#2e7d32'); app.setBackgroundColor('#1b5e20'); app.setBottomBarColor('#2e7d32'); },
+  'clipboard': () => app.readTextFromClipboard(text => log('clipboard → ' + JSON.stringify(text))),
+  'write': () => app.requestWriteAccess(ok => log('write access → ' + ok)),
+  'phone': () => app.requestContact((ok, e) => log('phone → ' + ok + ' ' + (e?.responseUnsafe?.contact?.phone_number ?? ''))),
   'open-link': () => app.openLink('https://telegram.org/'),
   'open-chat': () => app.openTelegramLink('https://t.me/telegram'),
   'senddata': () => app.sendData(JSON.stringify({from: 'mini app', at: Date.now()})),
@@ -22,6 +29,23 @@ for (const [id, act] of Object.entries({
 $('log-in-with-telegram').hidden = !window.TelegramWebviewProxy;
 
 $('inline-actions').hidden = !location.hash.includes('tgWebAppBotInline=1');
+
+$('text').onchange = () => log('text → ' + $('text').value);
+$('files').onchange = async () => {
+  for (const f of $('files').files) {
+    // Read, since a client may name a file its page cannot open.
+    try { log(`file → ${f.name}, ${(await f.arrayBuffer()).byteLength} of ${f.size} bytes`); }
+    catch (e) { log(`file → ${f.name}: ${e}`); }
+  }
+};
+
+// What the app keeps in the cloud, a number, one more at every press.
+function cloud() {
+  app.CloudStorage.getItem('presses', (error, value) => {
+    const next = (Number(value) || 0) + 1;
+    app.CloudStorage.setItem('presses', String(next), (e) => log(`cloud: read ${error ?? JSON.stringify(value)}, wrote ${e ?? next}`));
+  });
+}
 
 function refresh() {
   $('version').textContent = app.version;
@@ -38,6 +62,7 @@ app.onEvent('mainButtonClicked', () => log('mainButtonClicked'));
 app.onEvent('backButtonClicked', () => log('backButtonClicked'));
 app.onEvent('secondaryButtonClicked', () => log('secondaryButtonClicked'));
 app.onEvent('fullscreenChanged', () => log('fullscreenChanged → ' + app.isFullscreen));
+app.onEvent('fullscreenFailed', (e) => log('fullscreenFailed → ' + e.error));
 app.onEvent('popupClosed', (e) => log('popupClosed'));
 app.onEvent('oauthResultConfirmed', (e) => log('oauthResultConfirmed → ' + JSON.stringify(e)));
 app.onEvent('oauthResultFailed', () => log('oauthResultFailed'));

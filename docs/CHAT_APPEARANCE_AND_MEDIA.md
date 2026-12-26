@@ -6,9 +6,10 @@ are hidden; a failed count remains unknown rather than being shown as zero.
 
 ## Browsing
 
-- Photos and videos use a padded grid. Photos open the existing viewer;
-  videos and audio stream to the external player (mpv or VLC). GIFs use aspect-aware rows and follow the
-  application's animation preference.
+- Photos and videos use a padded grid and open in the existing viewer. Music
+  and voice messages play in the client. What they play with, and what goes to an
+  external player, is as in the chat: [EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md).
+  GIFs use aspect-aware rows and follow the application's animation preference.
 - Files open through the system application after downloading to a private
   temporary directory, removed when the owning window is destroyed.
 - Links use a dedicated list: Telegram's `WebPage` title and photo, plain
@@ -81,14 +82,16 @@ again in the background once a session (`tgstore.ChatAppearance`); a
 service message that changed it is waited for.
 
 The wallpaper is decoded once (`chattheme.Prepare`) and rendered off the
-frame at the size the history takes (`Background.Render`, up to 2048 px a
-side): colors, a freeform gradient of up to four colors, a picture cut to
-cover or tiled, or a pattern (PNG or TGV) over the colors, darkening them
+frame at the size of the chat's page, the bars over the history included
+(`Background.Render`, up to 2048 px a side): colors, a freeform gradient
+of up to four colors, a picture cut to cover or tiled, or a pattern (PNG or TGV) over the colors, darkening them
 as a soft light, or, for dark wallpapers, showing them through the pattern
 only. SVG patterns are rasterized within each path's bounds
 (`chattheme/scanner.go`); rasterx's scanner covers the whole image for
 every path. Dates, service messages and the times of stickers lie on
-plates of the wallpaper's average hue. A hidden window drops its wallpaper.
+plates of the wallpaper's average hue. The last few wallpapers drawn
+are kept, up to 32 MB, for the chats switched between; a hidden window
+drops them all.
 The freeform gradient is implemented independently after Telegram's
 published behavior; it is not a pixel-exact reproduction of its shaders.
 Device-tilt motion has no input on this desktop UI.

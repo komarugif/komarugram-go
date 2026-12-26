@@ -20,7 +20,7 @@ const (
 
 // MessageSendState is the state of m, a message of a chat of kind whose
 // other side read the account's messages up to readOutbox. As in Telegram
-// Desktop, a channel's posts carry no mark, and the account's messages in
+// Desktop, a channel's posts and service messages carry no mark, and the account's messages in
 // Saved Messages and to bots are read as they come.
 func MessageSendState(m Message, kind ChatKind, readOutbox MessageID) SendState {
 	switch {
@@ -37,20 +37,34 @@ func MessageSendState(m Message, kind ChatKind, readOutbox MessageID) SendState 
 // LastSendState is the state of the last message of c, as its list shows
 // it.
 func (c Chat) LastSendState() SendState {
-	if c.Last.SendFailed {
+	return c.Last.SendState(c.Kind, c.ReadOutbox)
+}
+
+// LastSendState is the state of the topic's last message, as the list of
+// topics shows it: a topic is read apart from its forum.
+func (t Topic) LastSendState() SendState {
+	return t.Last.SendState(KindGroup, t.ReadOutbox)
+}
+
+// SendState is the state of the last message p is of, in a list. As in
+// Telegram Desktop (HistoryItem::needCheck), whatever the account sent has a
+// mark there: a service message too, a gift, a call or a pin, which has none
+// in the history, unless it tells nothing, and a channel's post, which is
+// read as it comes.
+func (p Preview) SendState(kind ChatKind, readOutbox MessageID) SendState {
+	switch {
+	case p.SendFailed:
 		return SendFailed
-	}
-	if c.Last.Sending {
+	case p.Sending:
 		return SendSending
-	}
-	if !c.Last.Sent || c.Last.Service != nil || c.Kind == KindChannel {
+	case !p.Sent || p.Service != nil && p.Service.Service != nil && p.Service.Service.Kind == ServiceHidden:
 		return SendNone
 	}
-	return sentState(c.Last.ID, c.Kind, c.ReadOutbox)
+	return sentState(p.ID, kind, readOutbox)
 }
 
 func sentState(id MessageID, kind ChatKind, readOutbox MessageID) SendState {
-	if kind == KindSaved || kind == KindBot || id <= readOutbox {
+	if kind == KindSaved || kind == KindBot || kind == KindChannel || id <= readOutbox {
 		return SendRead
 	}
 	return SendSent

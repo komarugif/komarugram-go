@@ -61,6 +61,9 @@ func NewRuntime(ctx context.Context, l Limits) (*Runtime, error) {
 // The browser has no profiling mode that requires an interpreter.
 func Interpret(bool) {}
 
+// Compiles is true: the browser compiles its modules itself.
+func Compiles() bool { return true }
+
 // decoder.js supplies the closed set of libc imports used by the codecs.
 func (r *Runtime) EnableWASI(ctx context.Context) error { return ctx.Err() }
 

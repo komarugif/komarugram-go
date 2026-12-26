@@ -211,7 +211,7 @@ func (p *chatPage) pinnedRuns(m model.Message, l localization.Catalog) []model.T
 	}
 	// As a reply's quote: what media it has, and its text with its custom
 	// emoji, as Telegram Desktop's pinned bar draws them.
-	return quoteRuns(m, l)
+	return p.quoteRuns(m, l)
 }
 
 // pinnedLine draws the bar's line: a segment for each pinned message, up

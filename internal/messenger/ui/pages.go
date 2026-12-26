@@ -245,11 +245,34 @@ func (p *scrollPage) layout(gtx layout.Context, content layout.Widget) layout.Di
 		return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(pageMaxWidth))
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			return layout.UniformInset(unit.Dp(24)).Layout(gtx, content)
+			return layout.UniformInset(scrollPageMargin).Layout(gtx, content)
 		})
 	})
 	p.toast.Layout(gtx, image.Rectangle{Max: size})
 	return layout.Dimensions{Size: size}
+}
+
+const (
+	// scrollPageMargin is what a scrollPage leaves around its content.
+	scrollPageMargin = unit.Dp(24)
+	// fullWidthPage is the page, in dp, from which fullWidth keeps to the
+	// margins: a phone's is narrower, and a page beside the sidebar wider.
+	fullWidthPage = 480
+)
+
+// fullWidth lays out w, a card of a list on a scrollPage, from edge to edge
+// in a page as narrow as a phone's, where the margins would take the room of
+// the names in it, and within the margins in others.
+func fullWidth(gtx layout.Context, w layout.Widget) layout.Dimensions {
+	width, margin := gtx.Constraints.Max.X, gtx.Dp(scrollPageMargin)
+	if width+2*margin >= gtx.Dp(fullWidthPage) {
+		return w(gtx)
+	}
+	gtx.Constraints.Max.X = width + 2*margin
+	gtx.Constraints.Min.X = gtx.Constraints.Max.X
+	dims := offset(gtx, image.Pt(-margin, 0), w)
+	dims.Size.X = width
+	return dims
 }
 
 // headBackWidth is how much of a chat's header its back button takes

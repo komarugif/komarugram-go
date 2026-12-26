@@ -1,0 +1,17 @@
+		<!-- Of pkg/intent; .github/android/gogio.patch puts it into the manifest. -->
+		<activity android:name="komarugram.intent.ChooserActivity"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|uiMode"
+			android:excludeFromRecents="true"
+			android:taskAffinity=""
+			android:exported="false" />
+		<activity android:name="komarugram.intent.PermissionActivity"
+			android:theme="@android:style/Theme.Translucent.NoTitleBar"
+			android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|uiMode"
+			android:excludeFromRecents="true"
+			android:taskAffinity=""
+			android:exported="false" />
+		<provider android:name="komarugram.intent.SharedFiles"
+			android:authorities="${applicationId}.files"
+			android:grantUriPermissions="true"
+			android:exported="false" />

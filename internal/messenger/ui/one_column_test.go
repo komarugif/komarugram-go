@@ -14,7 +14,9 @@ import (
 	"gio-mw/wdk"
 
 	"gioui.org/f32"
+	"gioui.org/io/input"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -37,6 +39,11 @@ type columnHarness struct {
 	now  time.Time
 	size image.Point
 	dark bool
+	// over is drawn over the window, which then takes no input, as a
+	// content over it does; nil for none, and it tells whether it is there.
+	over func(gtx layout.Context) bool
+	// animated leaves the animations on.
+	animated bool
 }
 
 func newColumnHarness(t *testing.T, size image.Point) *columnHarness {
@@ -58,15 +65,42 @@ func (h *columnHarness) frame() {
 		colors = schemes.SchemeBaselineDark()
 	}
 	wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, colors))
-	wdk.SetAnimationsEnabled(gtx, false)
-	h.a.Update(gtx)
-	h.a.Layout(gtx)
+	if !h.animated {
+		wdk.SetAnimationsEnabled(gtx, false)
+	}
+	call, covered := op.CallOp{}, false
+	if h.over != nil {
+		macro := op.Record(gtx.Ops)
+		covered = h.over(gtx)
+		call = macro.Stop()
+	}
+	main := gtx
+	if covered {
+		main = gtx.Disabled()
+	}
+	h.a.Update(main)
+	h.a.Layout(main)
+	if covered {
+		call.Add(gtx.Ops)
+	}
 	h.router.Frame(&h.ops)
 }
 
 func (h *columnHarness) frames(n int) {
 	for range n {
 		h.frame()
+	}
+}
+
+// idle lets d pass with the frames that are asked for alone, as a window with
+// nothing moving over it does.
+func (h *columnHarness) idle(d time.Duration) {
+	for end := h.now.Add(d); h.now.Before(end); {
+		if at, ok := h.router.WakeupTime(); ok && !at.After(h.now) {
+			h.frame()
+			continue
+		}
+		h.now = h.now.Add(time.Second / 60)
 	}
 }
 
@@ -376,6 +410,10 @@ func TestRenderOneColumn(t *testing.T) {
 				p.closeChatSearch()
 				p.selection.selected = map[model.MessageID]bool{p.messages[0].Key.MessageID: true}
 				save("selection")
+				// After the frames that settle: the tooltip waits half a second.
+				at := hoverLabel(t, &h.router, "Удалить")
+				save("selection-hover")
+				h.router.Queue(pointer.Event{Kind: pointer.Cancel, Source: pointer.Mouse, Position: at})
 				p.clearSelection()
 				c, _ := a.selectedChat()
 				a.info.Open(c)
@@ -398,5 +436,150 @@ func TestRenderOneColumn(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// The bar over selected messages keeps every action inside a phone's window,
+// and each does what its icon says.
+func TestSelectionBarFitsPhone(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(360, 640))
+	h.a.open(chatPick{ID: 3})
+	h.frames(2)
+	p := h.a.history
+	pick := func() {
+		p.selection.selected = map[model.MessageID]bool{p.messages[0].Key.MessageID: true}
+		h.frames(2)
+	}
+	pick()
+	window := image.Rectangle{Max: h.size}
+	for _, name := range []string{"Отмена", "Снимок", "Переслать", "Удалить"} {
+		if r := semanticsOf(&h.router).node(t, name).Desc.Bounds; !r.In(window) || r.Dx() < 40 {
+			t.Errorf("%s is at %v in a window of %v", name, r, h.size)
+		}
+	}
+	h.tap("Переслать")
+	if !p.forwarding.modal.Shown() {
+		t.Fatal("forward did not open the picker")
+	}
+	h.escape()
+	h.frames(40)
+	h.tap("Отмена")
+	if p.selectionCount() != 0 {
+		t.Fatal("the cross did not close the selection")
+	}
+}
+
+// Back from a section other than the chats goes a step at a time to the list
+// of all chats, where nothing takes it: Android leaves the client then.
+func TestOneColumnSectionsBack(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	a := h.a
+	taken := func() bool {
+		return h.router.WantsKey(key.Event{Name: key.NameEscape, State: key.Press})
+	}
+	all := section{kind: sectionAll}
+	for _, sec := range []section{
+		{kind: sectionSettings}, {kind: sectionDownloads}, {kind: sectionProfile}, {kind: sectionMoney},
+		{kind: sectionNews}, {kind: sectionArchive}, {kind: sectionFolder, folder: 2},
+	} {
+		a.openSection(h.context(), sec)
+		h.frames(2)
+		if a.section != sec || !taken() {
+			t.Fatalf("section %+v: at %+v, Back taken: %v", sec, a.section, taken())
+		}
+		h.escape()
+		if a.section != all {
+			t.Fatalf("Back from %+v is to %+v", sec, a.section)
+		}
+	}
+	h.list("the sections left")
+	if taken() {
+		t.Fatal("the list of all chats takes Back")
+	}
+
+	a.openSection(h.context(), section{kind: sectionSettings})
+	a.settings.show(settingsData)
+	a.settings.show(settingsNetwork)
+	h.frames(2)
+	for _, want := range []settingsSection{settingsData, settingsMain} {
+		h.escape()
+		if a.section.kind != sectionSettings || a.settings.section != want {
+			t.Fatalf("section %+v, settings at %v, want %v", a.section, a.settings.section, want)
+		}
+	}
+	// The search goes back to where it was opened.
+	a.openSection(h.context(), section{kind: sectionSearch})
+	h.frames(2)
+	h.escape()
+	if a.section.kind != sectionSettings {
+		t.Fatalf("Back from the search is to %+v", a.section)
+	}
+	h.escape()
+	h.list("the settings left")
+}
+
+// In a wide window Escape leaves neither a chat nor a section, but the
+// system's Back does.
+func TestTwoColumnsBack(t *testing.T) {
+	old := systemBack
+	t.Cleanup(func() { systemBack = old })
+	for _, systemBack = range []bool{false, true} {
+		h := newColumnHarness(t, image.Pt(1200, 800))
+		a := h.a
+		a.open(chatPick{ID: 5})
+		h.frames(2)
+		h.escape()
+		if left := a.selected == 0; left != systemBack {
+			t.Fatalf("system's Back %v: the chat left: %v", systemBack, left)
+		}
+		a.openSection(h.context(), section{kind: sectionSettings})
+		h.frames(2)
+		h.escape()
+		if left := a.section.kind == sectionAll; left != systemBack {
+			t.Fatalf("system's Back %v: the settings left: %v", systemBack, left)
+		}
+	}
+}
+
+// On a phone the message field takes the focus of an opened chat for a
+// keyboard of keys, and leaves the one of the screen closed until the field
+// is tapped or a reply is begun.
+func TestQuietMessageField(t *testing.T) {
+	old := quietFocus
+	quietFocus = true
+	t.Cleanup(func() { quietFocus = old })
+	h := newColumnHarness(t, phoneSize)
+	opened := func(do func()) bool {
+		h.router.TextInputState()
+		open := false
+		do()
+		for range 6 {
+			h.frame()
+			switch h.router.TextInputState() {
+			case input.TextInputOpen:
+				open = true
+			case input.TextInputClose:
+				open = false
+			}
+		}
+		return open
+	}
+	// No frame but those of opened, which see what each asks for.
+	if opened(func() { h.a.open(chatPick{ID: 5}) }) {
+		t.Fatal("opening a chat opened the keyboard of the screen")
+	}
+	p := h.a.history
+	d := p.composer.draft(5)
+	if !h.router.Source().Focused(&d.editor) {
+		t.Fatal("the message field of the chat opened has no focus")
+	}
+	before := d.editor.Text()
+	h.router.Queue(key.EditEvent{Text: "ы"})
+	h.frames(2)
+	if d.editor.Text() == before {
+		t.Fatal("a key typed nothing in the field")
+	}
+	if !opened(func() { p.composer.replyTo(h.context(), 5, p.messages[0]) }) {
+		t.Fatal("a reply did not open the keyboard of the screen")
 	}
 }

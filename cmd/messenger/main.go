@@ -36,7 +36,6 @@ import (
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/localization"
-	"komarugram/internal/messenger/login"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/peerbadges"
@@ -65,6 +64,8 @@ func (p *pathsFlag) Set(value string) error {
 }
 
 func main() {
+	useTimeZone()
+	useTempDir()
 	miniapp.EnableWebKit()
 	demo := flag.Bool("demo", false, "run on demo data instead of signing in")
 	demoChats := flag.Int("demo-chats", 0, "run on demo data with this many generated chats added")
@@ -72,18 +73,21 @@ func main() {
 	demoNotify := flag.Duration("demo-notify", 0, "on demo data, receive a message this often, to try notifications")
 	demoOpen := flag.String("demo-open", "", "on demo data, open a chat at a message: CHAT or CHAT/MESSAGE by their IDs, or a message of the demo's history by name ("+strings.Join(mockstore.Landmarks(), ", ")+")")
 	demoQuiet := flag.Bool("demo-quiet", false, "on demo data, skip the emoji pack offer")
+	demoDir := flag.String("demo-dir", os.Getenv("KOMARUGRAM_DEMO_DIR"), "on demo data, show the files of this directory: in a chat of their own (-demo-open dir), its stickers in the picker, and a file named as one of the demo's (stickers/sample.tgs, stickers/circle.webm, video.mp4) in its place (default: $KOMARUGRAM_DEMO_DIR)")
 	demoSettings := flag.String("demo-settings", "", "on demo data, take the settings from this JSON file over the defaults, in memory alone: settings.json's form, {\"global\": {...}, \"accounts\": {\"\": {...}}} (the demo's account is \"\"), with only what it changes; -demo-settings-defaults prints them all")
 	demoSettingsDefaults := flag.Bool("demo-settings-defaults", false, "print the settings out of the box as JSON, the form -demo-settings takes, and exit")
 	demoSignInFlag := flag.Bool("demo-signin", false, "on demo data, first go through everything before an account is added: the offers to install and to protect local data, the QR code, the phone number, the code ("+demoCode+") and the cloud password ("+demoPassword+"); nothing is installed or saved")
+	demoSIM := flag.Bool("demo-sim", false, "with -demo-signin, ask for the phone number before the QR code, as on a phone with a SIM card")
 	walletTestnetDir := flag.String("wallet-testnet", "", "open the TON testnet Money window, reading a custody tar from standard input and saving the journal in this directory")
 	var tdataPaths pathsFlag
 	flag.Var(&tdataPaths, "tdata", "import a Telegram Desktop tdata zip or every zip in a directory; may be repeated")
 	check := flag.Bool("check", false, "import/load accounts without windows, print counts and exit")
 	proxyLink := flag.String("proxy", os.Getenv("KOMARUGRAM_PROXY"), "connect through this proxy, over the ones kept in the settings: tg://proxy?server=…&port=…&secret=… for MTProto, socks5://user:pass@host:port or socks5://host:port for SOCKS5, wss://web.telegram.org for Telegram over WebSocket (default: $KOMARUGRAM_PROXY)")
 	profile := flag.Bool("profile", false, "open performance profiler in a separate window")
-	profileDir := flag.String("profile-dir", "profiles", "directory for explicitly exported profiler artifacts")
+	profileDir := flag.String("profile-dir", profilesDir, "directory for explicitly exported profiler artifacts")
 	profileExport := flag.Duration("profile-export", 0, "automatically export JSON at this interval (e.g. 2s); enables collection without profiler UI")
-	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine")
+	profileCapture := flag.String("profile-capture", "", "capture profiles without GUI: comma-separated cpu,heap,allocs,trace,goroutine,snapshot")
+	readOnly := flag.Bool("read-only", false, "send Telegram only requests that read: nothing is marked as read, no status is told, and what would send, edit or delete fails; for measurements on a real account")
 	scrollLog := flag.String("scroll-log", "", "write every scroll event of the lists to this file, for measuring what the wheel and the touchpad send")
 	historyLog := flag.String("history-log", os.Getenv("KOMARUGRAM_HISTORY_LOG"), "add to this file how the histories load: each page asked for and what it changed, and why the history view asked for none (default: $KOMARUGRAM_HISTORY_LOG)")
 	notified := flag.String("notified", "", "open the chat of the notification with this tag in the running messenger; Haiku's notifications start it so when clicked")
@@ -93,6 +97,9 @@ func main() {
 	videoDecoder := flag.Bool(hwvideo.Flag, false, "used by the client itself: decode the videos sent on the standard input with the graphics card, and answer on the standard output")
 	uninstallSystem := flag.String(install.FlagUninstallSystem, "", "used by the uninstallation itself, with the administrator's rights: remove the program registered for every user from this folder")
 	flag.Parse()
+	if err := parseDemoArgs(flag.CommandLine, demoArgs()); err != nil {
+		log.Printf("the demo's arguments: %v", err)
+	}
 	switch {
 	case *videoDecoder:
 		// The helper of hardware decoding: no window, no account, nothing
@@ -154,10 +161,10 @@ func main() {
 			continue
 		}
 		switch kind {
-		case "cpu", "heap", "allocs", "trace", "goroutine":
+		case "cpu", "heap", "allocs", "trace", "goroutine", "snapshot":
 			captures = append(captures, kind)
 		default:
-			fail(fmt.Sprintf("unknown profile capture %q", kind))
+			wrongDemoArg(fail, "-profile-capture", fmt.Errorf("unknown profile capture %q", kind))
 		}
 	}
 	profiling := *profile || *profileExport > 0 || len(captures) > 0
@@ -210,6 +217,7 @@ func main() {
 		if len(captures) > 0 {
 			go func() {
 				defer crash.Recover("profile capture", nil)
+				makeProfilesDir()
 				for _, kind := range captures {
 					path, err := r.Capture(*profileDir, kind)
 					if err != nil {
@@ -224,7 +232,7 @@ func main() {
 
 	if demoMode {
 		reportLastCrash(catalog)
-		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoOpen, *demoQuiet, *demoSettings)
+		runDemo(*demoChats, *profile, *profileDir, *demoPanic, *demoNotify, *demoSignInFlag, *demoSIM, *demoOpen, *demoQuiet, *demoSettings, *demoDir)
 		return
 	}
 	// A second start brings the running instance back from the tray.
@@ -287,6 +295,9 @@ func main() {
 		fail(err)
 	}
 	defer manager.Close()
+	if *readOnly {
+		manager.SetReadOnly()
+	}
 	if sharedPreferences != nil {
 		manager.SetPremiumMedia(sharedPreferences.PremiumMediaOf)
 	}
@@ -324,7 +335,9 @@ func main() {
 			w.Quit()
 		}
 	})
+	followAppIcon(process, sharedPreferences, true)
 	accounts := newAccountWindows(process, windowOptions(sharedPreferences), manager, proxies, protection, sharedPreferences, sharedMiniApps, imports)
+	accounts.readOnly = *readOnly
 	accounts.favicons = openFavicons()
 	accounts.peerBadges = openPeerBadges(sharedPreferences, func() []string {
 		var ids []string
@@ -337,8 +350,12 @@ func main() {
 	notifier := notify.New(catalog.T("app.title"), balloon)
 	accounts.notifier = notifier
 	if inBrowser {
-		accounts.unread = &unreadCounter{count: accounts.unreadChats, show: showUnread}
+		onTabLeft(accounts.lockHidden)
+		accounts.unread = &unreadCounter{tell: func() { showUnread(accounts.unreadChats()) }}
 		sharedPreferences.Subscribe(accounts.unread.Changed)
+	}
+	if shade, ok := notifier.(notify.Shade); ok {
+		accounts.keepNotices(shade)
 	}
 	media, closeMedia := startMediaControls(sharedPreferences, catalog.T("app.title"))
 	accounts.media = media
@@ -434,14 +451,16 @@ func reportLastCrash(catalog localization.Catalog) {
 // neither reads nor changes the user's settings, accounts or local-data
 // protection. With signIn the window starts at the sign-in that comes before
 // the first account (demo_signin.go), and the demo's data show once it is done.
-func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn bool, open string, quiet bool, settings string) {
+func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive time.Duration, signIn, sim bool, open string, quiet bool, settings, dir string) {
 	prefs, err := demoPreferences(settings)
 	if err != nil {
-		log.Fatalf("-demo-settings: %v", err)
+		wrongDemoArg(log.Fatal, "-demo-settings", err)
+		prefs = preferences.Memory()
 	}
 	followLanguage(prefs)
 	ui.ApplyGraphics(prefs.Global().Graphics)
 	process := newProcess(profile, profileDir, localization.For(prefs.Global().Language), nil)
+	followAppIcon(process, prefs, false)
 	var protection *security.Manager
 	if signIn {
 		manager, remove, err := demoProtection()
@@ -457,16 +476,19 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			}
 		}
 	}
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
 	opts := windowOptions(prefs)
 	opts.ProfileName = "demo"
 	opts.DemoPanic = panicDemo
 	store := mockstore.New(time.Now(), chats)
 	store.ProfileVideos = true
+	if dir != "" {
+		if err := store.UseDir(dir); err != nil {
+			wrongDemoArg(log.Fatal, "-demo-dir", err)
+		}
+	}
 	openAt, err := demoMessage(store, open)
 	if err != nil {
-		log.Fatalf("-demo-open: %v", err)
+		wrongDemoArg(log.Fatal, "-demo-open", err)
 	}
 	var window atomic.Pointer[appwindow.Window]
 	var app atomic.Pointer[ui.App]
@@ -513,18 +535,46 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			log.Print(err)
 		}
 	}
+	openChat := func(chat int64, token string) {
+		if a, w := app.Load(), window.Load(); a != nil && w != nil {
+			a.OpenChat(chat)
+			w.Activate(token)
+		}
+	}
 	store.SetNotices(func(n model.MessageNotice) {
 		chat := n.Chat.ID
-		showNotice(notifier, prefs.Global(), "demo", viewOf(app.Load(), false), n, func(token string) {
-			if a, w := app.Load(), window.Load(); a != nil && w != nil {
-				a.OpenChat(chat)
-				w.Activate(token)
-			}
-		})
+		showNotice(notifier, prefs.Global(), demoAccountID, viewOf(app.Load(), false), n, func(token string) { openChat(chat, token) })
 	})
 	var unread *unreadCounter
+	if shade, ok := notifier.(notify.Shade); ok {
+		shade.Opens(func(tag string) {
+			_, chat, ok := readNoticeTag(tag)
+			switch {
+			case !ok:
+			case app.Load() == nil:
+				// Its touch started the client: the first window opens it.
+				openAt = model.MessageKey{ChatID: chat}
+			default:
+				openChat(chat, "")
+			}
+		})
+		unread = &unreadCounter{tell: func() {
+			shade.Withdraw(func(tag string) bool {
+				_, chat, ok := readNoticeTag(tag)
+				return ok && chatRead(store.Chats(), chat)
+			})
+		}}
+		// The demo's messages come only with -demo-notify.
+		keep := func() { shade.Keep(standing(prefs.Global(), receive > 0)) }
+		prefs.Subscribe(keep)
+		keep()
+	}
 	if inBrowser {
-		unread = &unreadCounter{count: func() int { return ui.UnreadChats(store.Chats()) }, show: showUnread}
+		onTabLeft(func() bool {
+			content := app.Load()
+			return content != nil && content.LockHidden()
+		})
+		unread = &unreadCounter{tell: func() { showUnread(ui.UnreadChats(store.Chats())) }}
 		unread.Changed()
 	}
 	store.SetChanged(func() {
@@ -556,39 +606,43 @@ func runDemo(chats int, profile bool, profileDir string, panicDemo bool, receive
 			flushMedia()
 		}
 	}
-	process.Open(appwindow.Spec{Options: opts, Closed: stop, Build: func(w *appwindow.Window) appwindow.Content {
-		content := ui.New(w, store, ui.Services{
+	accounts := &demoAccounts{
+		process: process, options: opts, phoneFirst: sim || hasSIM(),
+		services: ui.Services{
 			Preferences:   prefs,
 			Proxies:       proxies,
 			PingProxy:     demoPing,
 			MiniApps:      miniApps(prefs),
 			Security:      protection,
+			WindowLocked:  new(atomic.Bool),
 			OpenWindow:    process.Open,
+			OneWindow:     process.Overlay,
 			OfferEmoji:    !quiet,
 			MediaControls: media,
 			// The demo's messages come only with -demo-notify.
-			OfferNotifications: inBrowser && receive > 0 && !quiet,
-		})
-		window.Store(w)
-		app.Store(content)
-		if openAt.ChatID != 0 {
-			// The first window only: one opened again from the tray
-			// stays where the user is.
-			content.OpenMessage(openAt.ChatID, openAt.MessageID)
-			openAt = model.MessageKey{}
-		}
-		if signIn {
-			l := login.New(w.Invalidate)
-			content.RequireDemoLogin(l)
-			go func() {
-				defer crash.Recover("demo sign-in", nil)
-				if err := demoSignIn(ctx, l, demoPause); err != nil && !errors.Is(err, context.Canceled) {
-					log.Print(err)
-				}
-			}()
-		}
-		return content
-	}})
+			OfferNotifications: asksToNotify && receive > 0 && !quiet,
+		},
+		opened: func(a *demoAccount, w *appwindow.Window, content *ui.App) {
+			window.Store(w)
+			if a.store != store {
+				a.store.SetChanged(w.Invalidate)
+				return
+			}
+			app.Store(content)
+			if openAt.ChatID != 0 {
+				// The first window only: one opened again from the tray
+				// stays where the user is.
+				content.OpenMessage(openAt.ChatID, openAt.MessageID)
+				openAt = model.MessageKey{}
+			}
+		},
+		closed: func(w *appwindow.Window) { window.CompareAndSwap(w, nil) },
+	}
+	first := &demoAccount{id: demoAccountID, store: store}
+	if !signIn {
+		accounts.list = []*demoAccount{first}
+	}
+	process.Open(accounts.spec(first, signIn))
 	process.Main()
 }
 
@@ -619,7 +673,7 @@ func windowOptions(prefs *preferences.Store) appwindow.Options {
 // asked, in the language of catalog. quit ends the process, nil for closing
 // every window.
 func newProcess(profile bool, profileDir string, catalog localization.Catalog, quit func()) *appwindow.Host {
-	process := new(appwindow.Host)
+	process := &appwindow.Host{Overlay: runtime.GOOS == "android"}
 	process.EnableCrashDialogs()
 	process.BeforeExit = ui.WaitForRecordings
 	if quit == nil {
@@ -826,8 +880,9 @@ func followLanguage(p *preferences.Store) {
 	p.Subscribe(func() { appwindow.SetLanguage(p.Global().Language) })
 }
 
-// demoMessage is the message -demo-open names: "CHAT", "CHAT/MESSAGE" or a
-// landmark of the demo's history; none for an empty value.
+// demoMessage is the message -demo-open names: "CHAT", "CHAT/MESSAGE", "dir",
+// the chat of -demo-dir's files, or a landmark of the demo's history; none for
+// an empty value.
 func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error) {
 	if value == "" {
 		return model.MessageKey{}, nil
@@ -843,6 +898,12 @@ func demoMessage(store *mockstore.Store, value string) (model.MessageKey, error)
 			key.MessageID = model.MessageID(n)
 		}
 		return key, nil
+	}
+	if value == "dir" {
+		if !store.HasDir() {
+			return model.MessageKey{}, errors.New("dir is the chat of -demo-dir, which is not given")
+		}
+		return model.MessageKey{ChatID: mockstore.DemoDirChat}, nil
 	}
 	if key, ok := store.Landmark(value); ok {
 		return key, nil

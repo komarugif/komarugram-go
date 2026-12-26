@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
+//go:build !android
+
 package install
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,9 +15,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"komarugram/assets"
+	"komarugram/internal/appicon"
 	"komarugram/internal/messenger/localization"
 	"komarugram/pkg/program"
 )
@@ -29,6 +34,8 @@ func packaged() bool { return false }
 const (
 	exeName  = "komarugram"
 	iconName = "komarugram.png"
+	// newYearIconName is the icon of the New Year, put there by ShowIcon.
+	newYearIconName = "komarugram-newyear.png"
 	// exeKey is the desktop file's own key with the installed program's
 	// path, which Find reads; madeKey tells that the installation made
 	// its folder.
@@ -226,8 +233,70 @@ func Find() (Installation, bool) {
 	return inst, inst.Exe != ""
 }
 
+// ShowIcon has the desktop files of the installed copy name the icon appicon
+// calls name, when this process is that copy: panels show the desktop file's
+// icon for its windows, and not theirs (Plasma), and menus know no other.
+func ShowIcon(name string) error {
+	inst, ok := Find()
+	if self, err := os.Executable(); !ok || err != nil || !sameFile(self, inst.Exe) {
+		return nil
+	}
+	file := iconName
+	if name == appicon.NewYear {
+		file = newYearIconName
+		path := filepath.Join(inst.Dir, file)
+		if is, err := os.ReadFile(path); err != nil || !bytes.Equal(is, assets.LogoRoundNewYear) {
+			if err := os.WriteFile(path, assets.LogoRoundNewYear, 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	for _, path := range []string{entryPath(), shortcutPath()} {
+		changed, err := setEntryIcon(path, filepath.Join(inst.Dir, file))
+		if err != nil {
+			return err
+		}
+		if changed && path == shortcutPath() {
+			trust(context.Background(), path)
+		}
+	}
+	return nil
+}
+
+// setEntryIcon changes the icon of the desktop file at path, if there is one
+// with another, and leaves the rest of it as it is. The file is replaced, for
+// a desktop not to read half of it.
+func setEntryIcon(path, icon string) (bool, error) {
+	entry, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	lines := strings.Split(string(entry), "\n")
+	i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "Icon=") })
+	if i < 0 || lines[i] == "Icon="+icon {
+		return false, nil
+	}
+	lines[i] = "Icon=" + icon
+	next := path + ".new"
+	if err := writeEntry(next, strings.Join(lines, "\n"), info.Mode().Perm()); err != nil {
+		return false, err
+	}
+	if err := os.Rename(next, path); err != nil {
+		os.Remove(next)
+		return false, err
+	}
+	return true, nil
+}
+
 func uninstall(ctx context.Context, inst Installation) error {
-	if err := removeProgram(inst, iconName); err != nil {
+	if err := removeProgram(inst, iconName, newYearIconName); err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			return ErrNeedsAdmin
 		}

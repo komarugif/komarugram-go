@@ -4,7 +4,8 @@
 // microphone is read by ffmpeg, as the external player plays media, into
 // 16-bit mono PCM; ffmpeg encodes it to Opus in an OGG file; and Waveform
 // packs the picture of its loudness that Telegram draws. In a browser the
-// page does what ffmpeg does (web/recorder.js).
+// page does what ffmpeg does (web/recorder.js), and on Android the system
+// (input_android.go).
 package voice
 
 import (
@@ -45,7 +46,7 @@ var (
 )
 
 // FFmpeg finds the configured executable or a system installation. It is ""
-// where a browser does its work.
+// where a browser or Android does its work.
 func FFmpeg(custom string) (string, error) {
 	if page != nil {
 		return "", page()
@@ -80,12 +81,19 @@ type Recorder struct {
 // stops, and reports whether any sound came; nil where ffmpeg does.
 var native func(r *Recorder) (bool, error)
 
-// page tells whether the browser records and encodes, with nativeEncode, or
-// returns ErrNoFFmpeg; nil outside a browser.
+// page tells whether the browser or Android records and encodes, with
+// nativeEncode, or returns ErrNoFFmpeg; nil where ffmpeg does.
 var (
 	page         func() error
 	nativeEncode func(ctx context.Context, pcm []int16, path string) error
 )
+
+// extension is what Extension tells.
+var extension = func() string { return ".ogg" }
+
+// Extension is what the name of the file Encode writes ends in: its format is
+// told by it. It is ".ogg" but on an Android with no encoder of Opus.
+func Extension() string { return extension() }
 
 // Start starts recording: with the native recorder where there is one,
 // else with ffmpeg, trying the system's inputs in turn

@@ -26,6 +26,7 @@ type Store struct {
 	// gifts are what the demo's own gifts became: shown or hidden, and
 	// those pinned, in their order (gifts.go).
 	gifts         demoGifts
+	giftSales     demoGiftShop // What the demo sells as gifts (gift_send.go).
 	newsInterests []int
 	newsRead      model.NewsPosition
 	newsHeld      map[uint64]model.Message
@@ -42,6 +43,9 @@ type Store struct {
 	ProfileVideos bool
 	// walletDappDisconnected tracks whether the demo wallet is still connected to Fragment.
 	walletDappDisconnected bool
+
+	// dir is the directory of files the demo shows, nil for none (UseDir).
+	dir *demoDir
 
 	sent map[int64]bool
 	// music is the playlist of the demo's account, as it changed it; nil
@@ -86,6 +90,10 @@ type Store struct {
 	created time.Time
 	// miniApp is the bundled Mini App the demo's bots open, served once asked.
 	miniApp *miniapp.Demo
+	// appStorage is what the demo's Mini App keeps in the cloud, and botWrites
+	// whether the user let its bot message them.
+	appStorage map[string]string
+	botWrites  bool
 	// notices tells of what Receive brings, the received-th message.
 	notices  func(model.MessageNotice)
 	received int
@@ -108,6 +116,8 @@ type Store struct {
 	gifs       []model.PickerItem
 	gifsKept   bool
 	recentGone map[string]bool
+	// packsChanged are the sticker sets added or removed since the start.
+	packsChanged map[int64]bool
 	// gifsMade counts the GIFs made of videos, which name them; gifsOf
 	// are those made, by the media ID of their video (gif_maker.go).
 	gifsMade int

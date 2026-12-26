@@ -119,6 +119,9 @@ func (p *loginPage) Update(gtx layout.Context, l localization.Catalog) {
 	}
 	if st.Step == login.StepQR {
 		p.qr.Update(gtx, p.login)
+		if p.login.PhoneFirst() && systemBackPressed(gtx) {
+			p.login.UsePhone()
+		}
 		return
 	}
 	p.code.setLength(st.CodeLength)
@@ -150,10 +153,19 @@ func (p *loginPage) Update(gtx layout.Context, l localization.Catalog) {
 			p.login.Continue()
 		}
 	}
-	if p.back.Clicked(gtx) {
+	back, useQR := p.back.Clicked(gtx), p.useQR.Clicked(gtx)
+	switch st.Step {
+	case login.StepCode, login.StepPassword:
+		back = systemBackPressed(gtx) || back
+	case login.StepPhone:
+		// At the first step Back is not taken here: Layout has it go back to
+		// the account the sign-in was opened from, or it leaves the client.
+		useQR = !p.login.PhoneFirst() && systemBackPressed(gtx) || useQR
+	}
+	if back {
 		p.login.Back()
 	}
-	if p.useQR.Clicked(gtx) {
+	if useQR {
 		p.login.UseQR()
 	}
 	if p.retry.Clicked(gtx) {
@@ -232,6 +244,9 @@ func (p *loginPage) Layout(gtx layout.Context, l localization.Catalog, private b
 	if p.corner != nil {
 		p.corner.Layout(gtx, l)
 		p.corner.proxy.Layout(gtx, l)
+		if p.corner.leave != nil && systemBackPressed(gtx) {
+			p.corner.leave()
+		}
 	}
 	return layout.Dimensions{Size: size}
 }

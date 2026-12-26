@@ -45,8 +45,8 @@ import (
 )
 
 // logOutTimeout bounds how long leaving an account waits for Telegram
-// before deleting the local data anyway.
-const logOutTimeout = 30 * time.Second
+// before deleting the local data anyway; the tests reach none.
+var logOutTimeout = 30 * time.Second
 
 // accountWindows is the process-wide account/window registry. UI windows only
 // depend on model.Accounts, which keeps this lifecycle concern out of widgets.
@@ -64,6 +64,13 @@ type accountWindows struct {
 	sweeper storage.Sweeper
 	mu      sync.Mutex
 	process *appwindow.Host
+	// takeTurns has the accounts, and a sign-in, take turns in one window,
+	// window, where the client has one: on Android and in a browser. The
+	// account that leaves it runs on, as one closed to the tray does.
+	takeTurns bool
+	window    *appwindow.Window
+	// replace is process.Replace, for the tests to see what comes next.
+	replace func(*appwindow.Window, appwindow.Spec)
 	options appwindow.Options
 	manager *account.Manager
 	// proxies are the proxies the user keeps, and the one in use.
@@ -107,11 +114,17 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
-	// unread counts the unread chats for a browser's page, nil elsewhere.
+	// clicked is the notification that an account is to open its chat of,
+	// once it runs.
+	clicked startNotice
+	// unread counts the unread chats for a browser's page, and has Android's
+	// notifications of read ones taken away; nil elsewhere.
 	unread *unreadCounter
 	// media are the desktop's media controls, nil where there are none.
 	media    *ui.MediaControls
 	quitting bool
+	// readOnly has the accounts tell Telegram nothing (-read-only).
+	readOnly bool
 }
 
 func newAccountWindows(process *appwindow.Host, options appwindow.Options, manager *account.Manager, proxies *proxy.Store, protection *security.Manager, preferences *preferences.Store, miniapps *miniappprefs.Settings, imports []*account.TData) *accountWindows {
@@ -119,6 +132,7 @@ func newAccountWindows(process *appwindow.Host, options appwindow.Options, manag
 		proxies = proxy.NewStore("", nil)
 	}
 	return &accountWindows{
+		takeTurns: oneWindow, replace: process.Replace,
 		process: process, options: options, manager: manager, proxies: proxies, security: protection,
 		preferences: preferences, miniapps: miniapps, imports: imports,
 		accounts: make(map[string]*account.Account),
@@ -288,7 +302,50 @@ func (h *accountWindows) Add() {
 	}
 	h.signInOpening = true
 	h.mu.Unlock()
-	h.process.Open(h.windowSpec(nil, nil, false))
+	h.show(h.windowSpec(nil, nil, false))
+}
+
+// show opens the window of spec, or has it take its turn in the one there
+// is.
+func (h *accountWindows) show(spec appwindow.Spec) {
+	h.mu.Lock()
+	window := h.window
+	h.mu.Unlock()
+	if window != nil {
+		h.replace(window, spec)
+		return
+	}
+	h.process.Open(spec)
+}
+
+// signInLeaver returns what goes from a sign-in back to the account it took
+// the window of; nil where the sign-in has a window of its own, or there is
+// no account to go back to.
+func (h *accountWindows) signInLeaver() func() {
+	if !h.takeTurns || h.accountToShow() == "" {
+		return nil
+	}
+	return func() {
+		if id := h.accountToShow(); id != "" {
+			h.Open(id)
+		}
+	}
+}
+
+// accountToShow is the account used last, or the first if that one is gone
+// or being logged out of; "" when there is none.
+func (h *accountWindows) accountToShow() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id := h.trayAccountLocked(); !h.leaving[id] {
+		return id
+	}
+	for _, id := range h.order {
+		if !h.leaving[id] {
+			return id
+		}
+	}
+	return ""
 }
 
 // Open implements model.Accounts: focus an existing account window or create
@@ -312,7 +369,7 @@ func (h *accountWindows) Open(id string) {
 	h.mu.Unlock()
 	h.remember(id)
 	h.notify()
-	h.process.Open(h.windowSpec(a, session, false))
+	h.show(h.windowSpec(a, session, false))
 }
 
 // trayAccountLocked is the account the tray brings back: the one used last,
@@ -359,7 +416,7 @@ func (h *accountWindows) ShowAll(token string) {
 	h.opening[id] = true
 	a, session := h.accounts[id], h.sessions[id]
 	h.mu.Unlock()
-	h.process.Open(h.windowSpec(a, session, false))
+	h.show(h.windowSpec(a, session, false))
 	h.notify()
 }
 
@@ -391,16 +448,35 @@ func (h *accountWindows) Quit() {
 	}
 }
 
+// lockHidden locks the windows, all out of sight at once, if the settings ask
+// for it, and reports whether one is locked.
+func (h *accountWindows) lockHidden() (locked bool) {
+	h.mu.Lock()
+	var apps []*ui.App
+	for _, s := range h.sessions {
+		if a := s.app.Load(); a != nil {
+			apps = append(apps, a)
+		}
+	}
+	h.mu.Unlock()
+	for _, a := range apps {
+		if a.LockHidden() {
+			locked = true
+		}
+	}
+	return locked
+}
+
 // keepInBackground reports whether account id keeps running when its window
-// closes.
-func (h *accountWindows) keepInBackground(id string) bool {
+// closes, or when another account takes its turn there.
+func (h *accountWindows) keepInBackground(id string, replaced bool) bool {
 	if id == "" {
 		return false
 	}
 	h.mu.Lock()
-	keep := !h.quitting && !h.leaving[id] && h.tray != nil
+	keep := !h.quitting && !h.leaving[id]
 	h.mu.Unlock()
-	return keep && h.tray.Available()
+	return keep && (replaced || h.tray != nil && h.tray.Available())
 }
 
 func (h *accountWindows) forgetSession(id string, s *accountSession) {
@@ -434,6 +510,9 @@ func (h *accountWindows) newSession() *accountSession {
 			h.Open(id)
 		}
 	})
+	if h.readOnly {
+		s.store.SetReadOnly()
+	}
 	s.store.SetNotices(func(n model.MessageNotice) { h.notice(s, n) })
 	return s
 }
@@ -489,8 +568,11 @@ func (h *accountWindows) LogOut(id string) {
 		})
 		defer release()
 		if window != nil {
-			// The window stops the session as it closes.
-			window.Perform(system.ActionClose)
+			// The window stops the session as it closes, or as what was
+			// opened above takes its turn there.
+			if !h.takeTurns {
+				window.Perform(system.ActionClose)
+			}
 			<-closed
 		} else if session != nil {
 			session.stop()
@@ -527,11 +609,15 @@ func (h *accountWindows) LogOut(id string) {
 	}()
 }
 
-// InitialAccountID chooses the single account restored at process startup.
+// InitialAccountID chooses the single account restored at process startup:
+// that of the notification clicked to start it, or the one used last.
 // Unknown or removed IDs safely fall back to the first saved account.
 func (h *accountWindows) InitialAccountID() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if id := h.clicked.account; h.accounts[id] != nil {
+		return id
+	}
 	last := h.preferences.Global().LastAccountID
 	if h.accounts[last] != nil {
 		return last
@@ -613,7 +699,8 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			session.window.CompareAndSwap(window, nil)
 			session.app.CompareAndSwap(app, nil)
 			id := session.accountID()
-			if id != "" && h.security != nil && h.security.Enabled() && h.preferences.Global().LockOnClose {
+			replaced := window != nil && window.Replaced()
+			if !replaced && id != "" && h.security != nil && h.security.Enabled() && h.preferences.Global().LockOnClose {
 				session.locked.Store(true)
 				// Locked, the account shows nothing of itself: what
 				// plays goes on, and its window closes, as the window's
@@ -622,31 +709,61 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
-			if !h.keepInBackground(id) {
-				session.stop()
-				h.forgetSession(id, session)
+			keep := h.keepInBackground(id, replaced)
+			stop := func() {
+				if !keep {
+					session.stop()
+					// A sign-in may have got its account meanwhile.
+					id = session.accountID()
+					h.forgetSession(id, session)
+				}
+				h.windowClosed(id, window)
 			}
-			h.windowClosed(id, window)
+			if !replaced || keep {
+				stop()
+				return
+			}
+			// What comes next in the window does not wait for Telegram to
+			// be let go of; another sign-in may be next.
+			if id == "" {
+				h.windowClosed(id, window)
+			}
+			go func() {
+				defer crash.Recover("stop session", nil)
+				stop()
+			}()
 		},
 		Build: func(w *appwindow.Window) appwindow.Content {
 			window = w
 			session.window.Store(w)
+			if h.takeTurns {
+				h.mu.Lock()
+				h.window = w
+				h.mu.Unlock()
+			}
+			var leave func()
+			if a == nil && !startup {
+				leave = h.signInLeaver()
+			}
 			// The account of a tdata archive the sign-in's corner added,
 			// which the sign-in takes in place of the one it signs in.
 			imported := make(chan *account.Account, 1)
 			content := ui.New(w, session.store, ui.Services{
 				Preferences: h.preferences, MiniApps: h.miniapps, Accounts: h, Security: h.security, Proxies: h.proxies,
-				PeerBadges:     h.peerBadges,
-				Favicons:       h.favicons,
-				WindowLocked:   &session.locked,
-				CurrentAccount: session.accountID,
-				OpenWindow:     h.process.Open,
-				Music:          session.music,
-				MediaControls:  h.media,
-				OfferEmoji:     true,
+				PeerBadges:        h.peerBadges,
+				Favicons:          h.favicons,
+				WindowLocked:      &session.locked,
+				CurrentAccount:    session.accountID,
+				OpenWindow:        h.process.Open,
+				OneWindow:         h.process.Overlay,
+				LeaveSignIn:       leave,
+				AccountsTakeTurns: h.takeTurns,
+				Music:             session.music,
+				MediaControls:     h.media,
+				OfferEmoji:        true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
-				OfferNotifications:      inBrowser,
+				OfferNotifications:      asksToNotify,
 				Uninstall:               h.uninstaller(),
 				ImportTData: func(ctx context.Context, archive []byte) error {
 					return h.importTData(ctx, archive, imported)
@@ -660,6 +777,9 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			if a != nil {
 				session.id.Store(a.ID)
 				h.bind(a, session, w)
+				if chat := h.takeNotice(a.ID); chat != 0 {
+					content.OpenChat(chat)
+				}
 				session.start(func(ctx context.Context) { h.runAccount(ctx, a, session.store) })
 				return content
 			}
@@ -670,6 +790,11 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			}
 			h.mu.Unlock()
 			signIn := login.New(w.Invalidate)
+			if hasSIM() {
+				// The number is at hand, and the device is likely the one
+				// that would scan the QR code.
+				signIn.StartWithPhone()
+			}
 			content.RequireLogin(signIn)
 			session.start(func(ctx context.Context) {
 				if h.security != nil {
@@ -710,9 +835,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 						}
 						if len(added) > 0 {
 							chosen = added[0]
-							for _, other := range added[1:] {
-								h.Open(other.ID)
-							}
+							h.openOthers(added)
 						} else {
 							id := h.InitialAccountID()
 							h.mu.Lock()
@@ -730,10 +853,18 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 						}
 						chosen = a
 					}
+					if err := ctx.Err(); err != nil {
+						// The user went back as Telegram let the account
+						// in: it is listed, for a window of its own turn.
+						return err
+					}
 					session.id.Store(chosen.ID)
 					h.bind(chosen, session, w)
 					h.remember(chosen.ID)
 					signIn.Finish()
+					if chat := h.takeNotice(chosen.ID); chat != 0 {
+						content.OpenChat(chat)
+					}
 					// The sign-in is over: what fails from here on is told
 					// by the account's window, not by the sign-in. The
 					// account runs on without this worker, which holds the
@@ -752,8 +883,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 
 // importTData adds the accounts of a tdata archive, as -tdata does, and
 // hands the first to the sign-in waiting on to: the window it was added
-// from. The others are listed, and on the desktop open windows of their
-// own; a browser's page has one window, and they wait in the list.
+// from. The others are listed, and open windows of their own.
 func (h *accountWindows) importTData(ctx context.Context, archive []byte, to chan<- *account.Account) error {
 	t, err := account.ReadTData(archive)
 	if err != nil {
@@ -776,12 +906,20 @@ func (h *accountWindows) importTData(ctx context.Context, archive []byte, to cha
 		// The sign-in has one from before that it has not taken yet.
 		h.Open(added[0].ID)
 	}
-	if !inBrowser {
-		for _, other := range added[1:] {
-			h.Open(other.ID)
-		}
-	}
+	h.openOthers(added)
 	return nil
+}
+
+// openOthers opens the windows of the accounts added after the first, which
+// has one. Where the accounts take turns in one window, they wait in the
+// list.
+func (h *accountWindows) openOthers(added []*account.Account) {
+	if h.takeTurns {
+		return
+	}
+	for _, other := range added[1:] {
+		h.Open(other.ID)
+	}
 }
 
 // addOrImported signs in a new account with p, unless an account of a tdata
@@ -821,7 +959,10 @@ func (h *accountWindows) addOrImported(ctx context.Context, p account.Prompter, 
 		return a, nil
 	case <-ctx.Done():
 		cancel()
-		<-done
+		// Let in at the last moment, the account is kept, listed.
+		if r := <-done; r.err == nil {
+			added(r)
+		}
 		return nil, ctx.Err()
 	}
 }
@@ -900,6 +1041,9 @@ func (h *accountWindows) windowClosed(id string, w *appwindow.Window) {
 	}
 	if h.signIn == w {
 		h.signIn = nil
+	}
+	if h.window == w && !w.Replaced() {
+		h.window = nil
 	}
 	h.mu.Unlock()
 	if closed != nil {

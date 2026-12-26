@@ -3,6 +3,7 @@
 package miniapps
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -245,6 +246,8 @@ type harness struct {
 	site     *fakeApp
 	siteURL  string
 	siteProf miniapp.Profile
+	// theme is the window's, some color unless it is set.
+	theme string
 	// auths are the logins the user was asked to confirm, answered by
 	// reply; logins are how they ended, site and error.
 	auths  []AuthorizeRequest
@@ -310,7 +313,7 @@ func newHarness(t *testing.T) *harness {
 }
 
 func (h *harness) launch(kind model.WebViewKind) {
-	h.r.Open(Launch{Request: model.WebViewRequest{Kind: kind, Chat: 9, Bot: 55, URL: "https://app.example/x"}, Button: "Open", Account: "acc"}, `{"bg_color":"#fff"}`)
+	h.r.Open(Launch{Request: model.WebViewRequest{Kind: kind, Chat: 9, Bot: 55, URL: "https://app.example/x"}, Button: "Open", Account: "acc"}, cmp.Or(h.theme, `{"bg_color":"#fff"}`))
 }
 
 func (h *harness) wait(what string, ok func() bool) {
@@ -368,7 +371,7 @@ func TestRunnerServesTheApp(t *testing.T) {
 	if closed {
 		t.Fatal("the app was closed")
 	}
-	want := []string{`theme_changed {"theme_params":{"bg_color":"#fff"}}`, `custom_method_invoked {"req_id":"r1","error":"METHOD_INVALID"}`}
+	want := []string{`theme_changed {"theme_params":{"bg_color":"#fff"}}`, `custom_method_invoked {"error":"METHOD_INVALID","req_id":"r1"}`}
 	for i, w := range want {
 		if sends[i] != w {
 			t.Errorf("sent %q, want %q", sends[i], w)
@@ -412,7 +415,7 @@ func TestRunnerDrawsButtons(t *testing.T) {
 	h.app.emit("web_app_setup_back_button", `{"is_visible":true}`)
 	h.wait("both buttons", func() bool { _, e, _ := h.app.got(); return len(e) == 2 })
 	_, evals, _ := h.app.got()
-	if !strings.Contains(evals[0], `"text":"Pay 5"`) || !strings.Contains(evals[0], "main_button_pressed") {
+	if !strings.Contains(evals[0], `"text":"Pay 5"`) || !strings.Contains(evals[0], "_button_pressed") {
 		t.Errorf("main button script %q", evals[0])
 	}
 	if !strings.Contains(evals[1], "back_button_pressed") || !strings.HasSuffix(evals[1], "(true)") {
@@ -423,7 +426,7 @@ func TestRunnerDrawsButtons(t *testing.T) {
 	h.app.emit("web_app_setup_main_button", `{"is_visible":false}`)
 	h.wait("the button to go", func() bool { _, e, _ := h.app.got(); return len(e) == 3 })
 	_, evals, _ = h.app.got()
-	if !strings.HasSuffix(evals[2], `({"is_visible":false})`) {
+	if !strings.Contains(evals[2], `{"main":{"is_visible":false`) {
 		t.Errorf("hiding script %q", evals[2])
 	}
 }

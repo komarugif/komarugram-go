@@ -168,6 +168,7 @@ func toastsRender(t *testing.T) {
 // media decode and the toast fades in, and saves the last one.
 func renderToast(t *testing.T, path string, size image.Point, dark bool, draw func(gtx layout.Context)) {
 	t.Helper()
+	size = renderSize(size, 1.25)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

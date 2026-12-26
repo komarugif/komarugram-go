@@ -4,6 +4,7 @@ package ui
 
 import (
 	"archive/zip"
+	"context"
 	"os"
 	"path/filepath"
 	"syscall/js"
@@ -49,4 +50,17 @@ func zipPage(dst, dir string) error {
 		err = closeErr
 	}
 	return err
+}
+
+// chooseExport is where a file called name is written: the browser asks where
+// to save it, or does not, once it is whole.
+func chooseExport(_ context.Context, name string) (string, error) { return exportPath(name) }
+
+// handOffExport gives the browser the file at path, written with err.
+func handOffExport(path string, err error) (string, error) {
+	name := filepath.Base(path)
+	if err == nil {
+		err = openLocalFile(path, name)
+	}
+	return name, err
 }

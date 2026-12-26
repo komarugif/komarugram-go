@@ -1,0 +1,126 @@
+# Builds the messenger's APKs, one for each kind of processor, and keeps them
+# as the run's artifacts: docs/BUILD_ANDROID.md.
+name: Android
+
+on:
+  push:
+    branches: [android-port]
+    paths-ignore: ['docs/**', '*.md']
+  # The button "Run workflow", shown once this file is on the main branch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push stops the build of the one before.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOGIO_VERSION: v0.10.3
+  # The app's name to Android. Another one is another app, with data of its own.
+  APP_ID: io.github.komarugif.komarugram
+  # Android 7.0, the first with Vulkan.
+  MIN_SDK: 24
+  # The players the settings name (pkg/player): Android tells only of the apps
+  # the manifest asks after.
+  QUERIES: org.videolan.vlc,is.xyz.mpv
+  # The WebView of the Mini Apps (pkg/miniapp), of Google's Maven repository.
+  WEBKIT_VERSION: 1.14.0
+  WEBKIT_SHA256: 265604786ea1c9679e3f860f7f13072375c141f46db9092ed8ef5ecd599a516d
+  # The SHA-256 of the certificate the APKs are signed with. An app updates
+  # only from one signed with the same.
+  SIGN_CERT: 317f7e9b5ae94ef45791360dc69ba8715e5a6671b3aef8cabf3369e14bd3f7bc
+
+jobs:
+  apk:
+    name: APK (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # Phones; Waydroid and emulators on a PC.
+        arch: [arm64, amd64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # Its cache has one key for both jobs, and they compile different code.
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: android-${{ matrix.arch }}-${{ hashFiles('go.sum') }}
+          restore-keys: android-${{ matrix.arch }}-
+
+      # gogio takes the jars that lie beside a package's Go files.
+      - name: Fetch androidx.webkit
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/webkit.aar" \
+            "https://dl.google.com/dl/android/maven2/androidx/webkit/webkit/$WEBKIT_VERSION/webkit-$WEBKIT_VERSION.aar"
+          echo "$WEBKIT_SHA256  $RUNNER_TEMP/webkit.aar" | sha256sum -c
+          unzip -p "$RUNNER_TEMP/webkit.aar" classes.jar > pkg/miniapp/webkit.jar
+
+      - name: Build
+        env:
+          SIGN_KEY: ${{ secrets.ANDROID_SIGN_KEY }}
+          GOGIO_SIGNPASS: ${{ secrets.ANDROID_SIGN_PASSWORD }}
+        run: |
+          sign=()
+          if [ -n "$SIGN_KEY" ]; then
+            trap 'rm -f "$RUNNER_TEMP/sign.p12"' EXIT
+            (umask 077; base64 -d <<< "$SIGN_KEY" > "$RUNNER_TEMP/sign.p12")
+            sign=(-signkey "$RUNNER_TEMP/sign.p12")
+          else
+            echo "::warning::no ANDROID_SIGN_KEY, as in a fork: signed with a key of this run alone"
+          fi
+          # gogio with our patch: Java and manifest parts of the packages.
+          source=$(go mod download -json "gioui.org/cmd@$GOGIO_VERSION" | jq -er .Dir)
+          cp -r "$source" "$RUNNER_TEMP/gogio"
+          chmod -R u+w "$RUNNER_TEMP/gogio"
+          patch -d "$RUNNER_TEMP/gogio" -p1 < .github/android/gogio.patch
+          go build -C "$RUNNER_TEMP/gogio" -o "$RUNNER_TEMP/gogio-patched" ./gogio
+          mkdir -p "$RUNNER_TEMP/apk"
+          # Memory given back is the system's at once, as Go has it on Linux:
+          # docs/BUILD_ANDROID.md, "In the background".
+          "$RUNNER_TEMP/gogio-patched" "${sign[@]}" -ldflags "-X=runtime.godebugDefault=madvdontneed=1" -target android -arch ${{ matrix.arch }} \
+            -minsdk "$MIN_SDK" -appid "$APP_ID" -name KomaruGram -queries "$QUERIES" \
+            -version "0.1.0.$GITHUB_RUN_NUMBER" -icon assets/logo_round.png \
+            -o "$RUNNER_TEMP/apk/KomaruGram-${{ matrix.arch }}.apk" ./cmd/messenger
+
+      - name: Check
+        env:
+          SIGNED: ${{ secrets.ANDROID_SIGN_KEY != '' }}
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          cd "$RUNNER_TEMP/apk"
+          ls -l
+          "$tools/apksigner" verify --print-certs *.apk | tee "$RUNNER_TEMP/certs.txt"
+          if [ "$SIGNED" = true ]; then
+            grep -q "certificate SHA-256 digest: $SIGN_CERT" "$RUNNER_TEMP/certs.txt"
+          fi
+          "$tools/aapt2" dump badging *.apk
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml *.apk | tee "$RUNNER_TEMP/manifest.txt"
+          for name in komarugram.intent.ChooserActivity komarugram.intent.PermissionActivity \
+            komarugram.notify.OpenActivity komarugram.notify.KeepService komarugram.miniapp.UploadActivity \
+            komarugram.appicon.DefaultIcon komarugram.appicon.NewYearIcon komarugram.appicon.DayReceiver \
+            android.permission.POST_NOTIFICATIONS android.permission.RECORD_AUDIO android.permission.CAMERA "$APP_ID.files"; do
+            grep -qF "\"$name\"" "$RUNNER_TEMP/manifest.txt"
+          done
+          unzip -lv *.apk
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KomaruGram-${{ matrix.arch }}
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14

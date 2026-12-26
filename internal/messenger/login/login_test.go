@@ -212,6 +212,38 @@ func TestQRCodeAndTheWayBack(t *testing.T) {
 	}
 }
 
+// TestStartWithPhone checks that a sign-in that starts with the phone number
+// shows a QR code only once it is chosen, and keeps the way chosen when it
+// starts over.
+func TestStartWithPhone(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l := New(nil)
+	l.StartWithPhone()
+	if err := l.QR(ctx, "", nil); !errors.Is(err, account.ErrUsePhone) {
+		t.Fatalf("QR at first: %v, want ErrUsePhone", err)
+	}
+	errs := make(chan error, 2)
+	go func() {
+		_, err := l.Phone(ctx, nil)
+		errs <- err
+		errs <- l.QR(ctx, "", nil)
+	}()
+	waitFor(t, l, "phone", atStep(StepPhone))
+	l.UseQR()
+	if err := <-errs; !errors.Is(err, account.ErrUseQR) {
+		t.Fatalf("Phone: %v, want ErrUseQR", err)
+	}
+	waitFor(t, l, "QR code", atStep(StepQR))
+	l.UsePhone()
+	if err := <-errs; !errors.Is(err, account.ErrUsePhone) {
+		t.Fatalf("QR: %v, want ErrUsePhone", err)
+	}
+	if err := l.QR(ctx, "", nil); !errors.Is(err, account.ErrUsePhone) {
+		t.Fatalf("QR started over: %v, want ErrUsePhone", err)
+	}
+}
+
 // TestAbandonedAnswerIsNotTaken checks that an answer given to a question
 // as it was given up, as the QR code is when it is accepted, does not
 // answer the next question.

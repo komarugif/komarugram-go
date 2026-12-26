@@ -33,7 +33,7 @@ type fontSettings struct {
 	files    func() preferences.Fonts
 	setFiles func(preferences.Fonts)
 	// copies is where a chosen file is copied to, "" to use it in place: a
-	// page's chooser gives a copy in memory, gone with the page.
+	// temporary copy is gone by the next start (chosenCopies).
 	copies string
 
 	rows    [len(fonts.Roles)]fontRow

@@ -17,10 +17,12 @@ import (
 // chooseSavePath asks, in the system's dialog, where to save a file named
 // name, in the user's downloads at first; kind names the files of its
 // extension in the dialog's filter ("ZIP archives"). An empty path means the
-// user cancelled. A path chosen without the extension gets it.
+// user cancelled. A path chosen without the extension gets it. The file
+// written there is given to finishExport.
 func chooseSavePath(ctx context.Context, name, kind string) (string, error) {
-	if browserDownloads {
-		return exportPath(name)
+	if stagedSaves {
+		defer openSystemDialog()()
+		return chooseExport(ctx, name)
 	}
 	dir := downloadsDir()
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {

@@ -28,6 +28,8 @@ import (
 	"komarugram/pkg/h264"
 	"komarugram/pkg/hwvideo"
 	"komarugram/pkg/lottie"
+	"komarugram/pkg/mediacodec"
+	"komarugram/pkg/mp4"
 	"komarugram/pkg/player"
 	"komarugram/pkg/resample"
 	"komarugram/pkg/video"
@@ -51,6 +53,9 @@ type entry struct {
 	// hardwareGIF plays the GIF with the decoder of the GPU, in the helper
 	// (playGIFHardware), before any other: a GIF of the list of saved ones.
 	hardwareGIF bool
+	// systemGIF plays the GIF with a decoder of the system's, and systemSticker
+	// a video sticker; what one fails on plays in the sandbox.
+	systemGIF, systemSticker bool
 	// sandboxGIF plays the GIF with the H.264 decoder in its sandbox, for
 	// want of an FFmpeg.
 	sandboxGIF bool
@@ -176,12 +181,19 @@ type Manager struct {
 	entries                       map[string]*entry // UI thread only
 	cancelled                     map[string]bool
 	sem                           chan struct{}
-	wg                            sync.WaitGroup
-	playing                       atomic.Bool
+	// loops are the slots of small Lottie loops being drawn: apart from sem,
+	// which downloads hold too.
+	loops chan struct{}
+	// drewLoop is what SetRelease gave.
+	drewLoop func()
+	wg       sync.WaitGroup
+	playing  atomic.Bool
 	// played is the message the external player plays, and player the
 	// player once it is open, for a timestamp to move it; playMu guards
 	// both.
 	playMu sync.Mutex
+	// handed stops serving the file handed to another app last (handOver).
+	handed context.CancelFunc
 	played model.MessageKey
 	player player.Player
 	// dropLoops, when set, drops the loops of stickers off screen at the
@@ -190,6 +202,11 @@ type Manager struct {
 	lottie    codec[*lottie.Runtime]
 	vp9       codec[*vp9.Runtime]
 	avc       codec[*h264.Runtime]
+	// openSystem starts a decoder of the system's for an MP4 GIF, nil where
+	// there are none: Android's codecs. systemFailed are the media, by ID,
+	// the log has told it failed on.
+	openSystem   func(ctx context.Context, file *mp4.File) (gifVideo, error)
+	systemFailed sync.Map
 	// sandboxGIFs is set when GIFs play in the H.264 sandbox, one at a
 	// time, on hover: when chosen, or when no FFmpeg is found.
 	// ffmpegChecked is whether the search was made for the FFmpeg
@@ -254,7 +271,7 @@ type Manager struct {
 
 func New(source Source, changed func()) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
+	m := &Manager{ctx: ctx, cancel: cancel, source: source, changed: changed, limit: 24, imageSize: 1024, videoHeight: 384, byteLimit: 96 << 20, entries: map[string]*entry{}, cancelled: map[string]bool{}, sem: make(chan struct{}, 4), loops: make(chan struct{}, 4), rowsFailed: map[string]bool{}}
 	if src, ok := source.(model.MediaActivitySource); ok {
 		m.activity = src.MediaActivity()
 		m.revision = m.activity.Revision()
@@ -265,8 +282,18 @@ func New(source Source, changed func()) *Manager {
 	m.lottie.open = lottie.NewRuntime
 	m.vp9.open = vp9.NewRuntime
 	m.avc.open = newAVCRuntime
+	if mediacodec.Supported {
+		m.openSystem = openSystemVideo
+	}
 	return m
 }
+
+// SetRelease sets what gives memory back to the system a while after it was
+// called last, as appwindow's MemoryReleaser does. It is called for each
+// small Lottie loop drawn: a chat of many custom emoji leaves hundreds of
+// megabytes of garbage of their sandboxes in a moment, which the Go runtime
+// returns only gradually. It is called before any media is asked for.
+func (m *Manager) SetRelease(release func()) { m.drewLoop = release }
 
 // TextColored tells whether msg's custom emoji is drawn in the color of
 // the text around it: its frames are its shape, for the caller to color.
@@ -439,7 +466,7 @@ func (m *Manager) frame(msg model.Message, animate bool, want image.Point, cover
 		if m.activity != nil {
 			ctx = m.activity.DownloadContext(ctx)
 		}
-		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: m.SandboxGIFs() && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], automatic: m.asksNobody(msg), frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
+		e = &entry{wake: make(chan struct{}, 1), consumed: make(chan struct{}, 1), wasm: wasm, ffmpeg: m.ffmpeg, systemGIF: m.systemGIFs(), systemSticker: m.openSystem != nil && !wasm, hardwareGIF: m.hardwareGIFs[key], sandboxGIF: (m.systemGIFs() || m.SandboxGIFs()) && !m.ffmpegGIFs[key], seen: m.generation, animate: animate, cancel: cancel, cancelled: m.cancelled[key], automatic: m.asksNobody(msg), frame: previous, preview: preview, still: still, clip: clip, textColor: textColor, box: box, cover: cover, sticker: animatedSticker || msg.Kind == model.MessageSticker}
 		m.entries[key] = e
 		if at, ok := m.seeks[key]; ok {
 			delete(m.seeks, key)
@@ -782,7 +809,7 @@ func (m *Manager) NextFrame() time.Time { return m.next }
 
 // ConfigureDecoders runs on the UI goroutine. New workers capture these settings.
 // wasm and gifWASM choose the sandboxes for video stickers and for GIFs over
-// an FFmpeg.
+// an FFmpeg, or over the system's decoders where there are any.
 func (m *Manager) ConfigureDecoders(wasm, gifWASM bool, ffmpeg string) {
 	if m.wasm == wasm && m.gifWASM == gifWASM && m.ffmpeg == ffmpeg {
 		return
@@ -1173,9 +1200,16 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 				publish(clone(im), nil)
 				return
 			}
-			if err == nil && m.uiClips && lottieClipFits(a) {
-				close = func() { a.Close(context.Background()) }
-				err = m.decodeLottieLoop(ctx, e, a, release, publish)
+			e.mu.Lock()
+			fullRate := e.fullRate
+			e.mu.Unlock()
+			if err == nil && lottieClipFits(a) && (m.uiClips || !fullRate && smallLottieLoop(a)) {
+				var clip *stickerClip
+				clip, err = m.decodeLottieLoop(ctx, e, rt, a, data, release, publish)
+				done()
+				if clip != nil {
+					frame, period = m.clipPictures(e, clip), clip.frameDuration
+				}
 			} else if err == nil {
 				var ring pictureRing
 				frame = func(t time.Duration) (image.Image, error) {
@@ -1225,7 +1259,7 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 		defer done()
 		if err == nil {
 			var a *vp9.Sticker
-			a, err = rt.OpenSticker(ctx, msg.Media.ID, data)
+			a, err = m.openSticker(ctx, rt, e, msg.Media.ID, data)
 			if err == nil {
 				e.mu.Lock()
 				animate := e.animate
@@ -1295,6 +1329,16 @@ func (m *Manager) load(ctx context.Context, e *entry, msg model.Message) {
 			// A real GIF file has its first frame decoded in the process.
 			if im, er := gif.Decode(bytes.NewReader(data)); er == nil {
 				publish(toRGBA(im), nil)
+			}
+		}
+		if e.systemGIF && msg.Media.MIMEType != "image/gif" {
+			e.mu.Lock()
+			e.waiting = true
+			e.mu.Unlock()
+			m.changed()
+			release()
+			if m.playGIFSystem(ctx, e, msg.Media.ID, data, publish) {
+				return
 			}
 		}
 		if e.hardwareGIF && msg.Media.MIMEType != "image/gif" {
@@ -1949,6 +1993,12 @@ func (m *Manager) Play(msg model.Message, kind player.Kind, path string, report 
 // from the start, or, when msg plays already, from where it is. A
 // message that plays already moves to start.
 func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, start time.Duration, report func(error)) {
+	if player.HandsOver {
+		m.handOver(msg, start, report, func(source string, media player.Media) error {
+			return player.HandOver(kind, source, media)
+		})
+		return
+	}
 	if !m.playing.CompareAndSwap(false, true) {
 		m.playMu.Lock()
 		p, played := m.player, m.played
@@ -1972,32 +2022,12 @@ func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, sta
 		}()
 		defer crash.Recover("chatmedia play", func(p *crash.Panic) { report(p) })
 
-		var reader io.ReaderAt
-		var size int64
-		var close func()
-		var err error
-		if source, ok := m.source.(interface {
-			MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
-		}); ok {
-			reader, size, close, err = source.MediaStream(m.ctx, msg)
-		} else {
-			var data []byte
-			data, err = m.source.Media(m.ctx, msg)
-			reader = bytes.NewReader(data)
-			size = int64(len(data))
-			close = func() {}
-		}
+		stream, done, err := m.serve(m.ctx, msg, report)
 		if err != nil {
 			report(err)
 			return
 		}
-		defer close()
-		stream, err := player.Serve("video", reportReader{reader, report}, size)
-		if err != nil {
-			report(err)
-			return
-		}
-		defer stream.Close()
+		defer done()
 		args := kind.PrivateArgs()
 		if msg.Media != nil {
 			args = append(args, kind.SizeArgs(msg.Media.Width, msg.Media.Height)...)
@@ -2032,6 +2062,35 @@ func (m *Manager) PlayFrom(msg model.Message, kind player.Kind, path string, sta
 			}
 		}
 	})
+}
+
+// serve publishes msg's file for a player, until done is called.
+func (m *Manager) serve(ctx context.Context, msg model.Message, report func(error)) (stream *player.Stream, done func(), err error) {
+	var reader io.ReaderAt
+	var size int64
+	release := func() {}
+	if source, ok := m.source.(interface {
+		MediaStream(context.Context, model.Message) (io.ReaderAt, int64, func(), error)
+	}); ok {
+		reader, size, release, err = source.MediaStream(ctx, msg)
+	} else {
+		var data []byte
+		data, err = m.source.Media(ctx, msg)
+		reader = bytes.NewReader(data)
+		size = int64(len(data))
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	stream, err = player.Serve("video", reportReader{reader, report}, size)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	return stream, func() {
+		stream.Close()
+		release()
+	}, nil
 }
 
 type reportReader struct {

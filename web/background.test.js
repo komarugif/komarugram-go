@@ -56,3 +56,24 @@ test("Go is woken only while the page is hidden and the client runs", () => {
 	p.look();
 	assert.equal(p.workers, 0);
 });
+
+test("a page locked while hidden shows nothing before the client draws again", () => {
+	const p = page();
+	const style = { opacity: "" }, frames = [], looks = new Set();
+	p.document.getElementById = () => ({ style });
+	p.document.addEventListener = (type, f) => looks.add(f);
+	p.document.removeEventListener = (type, f) => looks.delete(f);
+	p.context.requestAnimationFrame = (f) => frames.push(f);
+	const look = () => [...looks].forEach((f) => f());
+	p.background.cover();
+	assert.equal(style.opacity, "", "a page on screen is not covered");
+	p.document.hidden = true;
+	p.background.cover();
+	assert.equal(style.opacity, "0");
+	p.document.hidden = false;
+	look();
+	assert.equal(style.opacity, "0");
+	while (frames.length) frames.shift()();
+	assert.equal(style.opacity, "");
+	assert.equal(looks.size, 0);
+});

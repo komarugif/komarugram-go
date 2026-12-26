@@ -43,8 +43,8 @@ type codeInput struct {
 
 func newCodeInput() *codeInput {
 	return &codeInput{
-		plain: newTextField(0, "0123456789 "),
-		boxes: widget.Editor{SingleLine: true, Submit: true, Filter: "0123456789"},
+		plain: newNumberField("0123456789 ", key.HintNumeric),
+		boxes: widget.Editor{SingleLine: true, Submit: true, Filter: "0123456789", InputHint: key.HintNumeric},
 	}
 }
 

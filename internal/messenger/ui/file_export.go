@@ -25,19 +25,21 @@ func exportPath(name string) (string, error) {
 	return filepath.Join(dir, savefile.SafeName(name)), nil
 }
 
+// stagedSaves says that a file saved where the user chose is written to a
+// private staging directory (exportPath) first: neither a browser nor Android
+// tells the path of that place.
+const stagedSaves = browserDownloads || runtime.GOOS == "android"
+
 // finishExport hands off a completed Save As file and returns the name
-// for the notification. Only the browser uses private staging directories.
+// for the notification. Only the browser and Android use private staging
+// directories.
 func finishExport(path string, err error) (string, error) {
-	if !browserDownloads || path == "" {
+	if !stagedSaves || path == "" {
 		return path, err
 	}
 	defer func() { _ = os.Remove(filepath.Dir(path)) }()
 	defer os.Remove(path)
-	name := filepath.Base(path)
-	if err == nil {
-		err = openLocalFile(path, name)
-	}
-	return name, err
+	return handOffExport(path, err)
 }
 
 func savePicture(name string, data []byte) (string, error) {

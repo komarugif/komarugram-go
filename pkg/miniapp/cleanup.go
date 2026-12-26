@@ -148,6 +148,8 @@ func ClearAccount(ctx context.Context, root, account string, allocation func(str
 			dirs = append(dirs, found{root, dir})
 		}
 	}
+	// Android keeps what is in them by itself.
+	defer tidyProfiles(root)
 	var bytes int64
 	for _, d := range dirs {
 		n, err := clearProfile(ctx, d.root, d.rel, allocation)
@@ -194,7 +196,7 @@ func (p Place) String() string {
 // whose it is.
 var marks = []struct{ name, browser string }{
 	{"prefs.js", "Firefox"}, {"cookies.sqlite", "Firefox"},
-	{"EBWebView", "WebView2"},
+	{"EBWebView", "WebView2"}, {"Android WebView", "WebView"},
 	{"Local State", "Chromium"}, {"Default/Preferences", "Chromium"},
 	{"Default/Cache", "Chromium's cache"}, {"Default/Code Cache", "Chromium's cache"},
 }
@@ -257,6 +259,7 @@ func (p Profile) Clear(ctx context.Context, legacy bool, allocation func(string,
 	if len(roots) == 0 {
 		return 0, fmt.Errorf("%s: %w", filepath.Join(p.Root, filepath.Join(parts...)), fs.ErrNotExist)
 	}
+	defer tidyProfiles(p.Root)
 	var bytes int64
 	for _, root := range roots {
 		n, err := clearProfile(ctx, root, filepath.Join(parts...), allocation)

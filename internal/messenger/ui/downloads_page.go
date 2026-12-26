@@ -246,7 +246,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 			go func() {
 				defer crash.Recover("open download", func(e *crash.Panic) { p.tell(mediaErrorText(e)) })
 				if err := openLocalFile(path, filepath.Base(path)); err != nil {
-					p.tell(mediaErrorText(err))
+					p.tell(openErrorText(err, l))
 				}
 			}()
 		}
@@ -267,7 +267,7 @@ func (p *downloadsPage) Update(gtx layout.Context, l localization.Catalog) {
 				err = openBrowser(dir)
 			}
 			if err != nil {
-				p.tell(mediaErrorText(err))
+				p.tell(openErrorText(err, l))
 			}
 		}()
 	}
@@ -337,12 +337,16 @@ func (p *downloadsPage) Layout(gtx layout.Context, l localization.Catalog, anima
 		if active := p.attachments().active(); len(active) > 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return p.layoutActive(gtx, active, l, animate)
+					return fullWidth(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.layoutActive(gtx, active, l, animate)
+					})
 				})
 			}))
 		}
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutList(gtx, list, loaded, l)
+			return fullWidth(gtx, func(gtx layout.Context) layout.Dimensions {
+				return p.layoutList(gtx, list, loaded, l)
+			})
 		}))
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	})
@@ -440,51 +444,80 @@ func (p *downloadsPage) layoutHeader(gtx layout.Context, count int, total int64,
 	if !empty {
 		title = l.Count("downloads.summary", count, map[string]string{"size": sendfiles.Size(total)})
 	}
+	heading := layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return label(gtx, title, token.TypestyleTitleSmall, sc.Primary.Color, 1)
+	})
+	folder := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if browserDownloads {
+			return layout.Dimensions{}
+		}
+		return navigationButtonColor(gtx, &p.folder, iconShowFolder, l.T("downloads.show_in_folder"), sc.SurfaceVariant.OnColor)
+	})
 	return layout.Inset{Left: 14, Right: 8, Top: 8, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, title, token.TypestyleTitleSmall, sc.Primary.Color, 1)
-			}),
+		if empty {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, heading, folder)
+		}
+		free := gtx
+		free.Constraints.Min = image.Point{}
+		macro := op.Record(gtx.Ops)
+		text := label(free, title, token.TypestyleTitleSmall, sc.Primary.Color, 1)
+		macro.Stop()
+		macro = op.Record(gtx.Ops)
+		actions := p.layoutActions(free, l)
+		call := macro.Stop()
+		drawn := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			call.Add(gtx.Ops)
+			return actions
+		})
+		taken := actions.Size.X
+		if !browserDownloads {
+			taken += gtx.Dp(48 + 8)
+		}
+		if text.Size.X+taken > gtx.Constraints.Max.X {
+			// A narrow page: the actions go under the title.
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx, heading, folder)
+				}),
+				drawn,
+			)
+		}
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx, heading, folder,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if browserDownloads {
 					return layout.Dimensions{}
 				}
-				return navigationButtonColor(gtx, &p.folder, iconShowFolder, l.T("downloads.show_in_folder"), sc.SurfaceVariant.OnColor)
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if empty || browserDownloads {
-					return layout.Dimensions{}
-				}
 				return layout.Spacer{Width: 8}.Layout(gtx)
 			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if empty {
-					return layout.Dimensions{}
-				}
-				if len(p.selected) > 0 {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return textButton(gtx, &p.clearSelection, l.T("downloads.cancel"))
-						}),
-						layout.Rigid(layout.Spacer{Width: 8}.Layout),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return tonalButton(gtx, &p.deleteSelected, l.T("downloads.delete"), len(p.selected))
-						}),
-					)
-				}
-				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return p.byDate.Layout(gtx, l.T("downloads.sort_date"), !p.bySize, 0)
-					}),
-					layout.Rigid(layout.Spacer{Width: 8}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return p.bySizeChip.Layout(gtx, l.T("downloads.sort_size"), p.bySize, 0)
-					}),
-				)
-			}),
+			drawn,
 		)
 	})
+}
+
+// layoutActions draws the sorting of the files, or what is done with those
+// picked.
+func (p *downloadsPage) layoutActions(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if len(p.selected) > 0 {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return textButton(gtx, &p.clearSelection, l.T("downloads.cancel"))
+			}),
+			layout.Rigid(layout.Spacer{Width: 8}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return tonalButton(gtx, &p.deleteSelected, l.T("downloads.delete"), len(p.selected))
+			}),
+		)
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.byDate.Layout(gtx, l.T("downloads.sort_date"), !p.bySize, 0)
+		}),
+		layout.Rigid(layout.Spacer{Width: 8}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return p.bySizeChip.Layout(gtx, l.T("downloads.sort_size"), p.bySize, 0)
+		}),
+	)
 }
 
 // layoutRow draws a download: the mark that picks it, its icon, its name,

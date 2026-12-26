@@ -97,6 +97,8 @@ func TestClickLoadsClearedPhoto(t *testing.T) {
 	}
 	shown := func() bool { return p.media.Status(m, false).Frame != nil }
 	waitFor(t, "the photo", frame, shown)
+	// It may have come after the frame was drawn: the click is for one with it.
+	frame()
 	click()
 	if opened != 1 {
 		t.Fatal("a click on the photo did not open it")

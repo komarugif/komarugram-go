@@ -67,6 +67,7 @@ func TestServiceTexts(t *testing.T) {
 		{"en", out(msg(model.ServiceAction{Kind: model.ServiceChatTheme, Title: "🌷"})), ServiceContext{}, "You changed the chat theme to 🌷"},
 		{"ru", msg(model.ServiceAction{Kind: model.ServiceBoost, Count: 3}), ServiceContext{}, "Anna усилил(а) группу 3 раза"},
 		{"en", msg(model.ServiceAction{Kind: model.ServiceStarGift, Count: 50}), ServiceContext{}, "Anna sent you a gift for 50 Stars"},
+		{"en", msg(model.ServiceAction{Kind: model.ServiceStarGift, Count: 50}), ServiceContext{Chat: "News", Channel: true}, "Anna sent a gift to News for 50 Stars"},
 		{"en", msg(model.ServiceAction{Kind: model.ServiceCustom, Title: "Hello"}), ServiceContext{}, "Hello"},
 		// A private chat's other side is named by the chat.
 		{"en", model.Message{Kind: model.MessageService, Service: &model.ServiceAction{Kind: model.ServiceScreenshot}}, ServiceContext{Chat: "Bob"}, "Bob took a screenshot!"},

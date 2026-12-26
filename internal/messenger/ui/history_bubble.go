@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -633,6 +634,9 @@ func (p *chatPage) captionWidth(gtx layout.Context, r *messageRow, l localizatio
 		mgtx := gtx
 		mgtx.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Constraints.Max.Y)}
 		keep := len(r.text.fragments)
+		p.sizing = true
+		// In a defer: a panic must not leave the texts after it unseen.
+		defer func() { p.sizing = false }()
 		macro := op.Record(gtx.Ops)
 		h := 0
 		for i := range r.textBlocks {
@@ -1482,7 +1486,7 @@ func (p *chatPage) replyQuote(gtx layout.Context, r *messageRow, m model.Message
 		if m.Outgoing {
 			look = look.inOutgoing(gtx)
 		}
-		runs = quoteRuns(replied, l)
+		runs = p.quoteRuns(replied, l)
 	}
 	quoted := m.ReplyQuoted && !r.news
 	if quoted {
@@ -1674,6 +1678,33 @@ func quoteRuns(m model.Message, l localization.Catalog) []model.TextRun {
 	if len(runs) == 0 {
 		return []model.TextRun{}
 	}
+	return runs
+}
+
+// quotedRuns are the runs of a quote made before, and what of.
+type quotedRuns struct {
+	revision uint64
+	kind     model.MessageKind
+	text     string
+	language localization.Catalog
+	runs     []model.TextRun
+}
+
+// maxQuotedRuns is how many quotes' runs a page keeps: more than are on
+// screen at a time.
+const maxQuotedRuns = 64
+
+// quoteRuns is the quoteRuns of m, made once: a quote is drawn in every
+// frame, and while an emoji plays there are thirty of them a second.
+func (p *chatPage) quoteRuns(m model.Message, l localization.Catalog) []model.TextRun {
+	if q, ok := p.quotes[m.Key]; ok && q.revision == m.ContentRevision && q.kind == m.Kind && q.text == m.Text && q.language == l {
+		return q.runs
+	}
+	if p.quotes == nil || len(p.quotes) >= maxQuotedRuns {
+		p.quotes = map[model.MessageKey]quotedRuns{}
+	}
+	runs := slices.Clip(quoteRuns(m, l))
+	p.quotes[m.Key] = quotedRuns{m.ContentRevision, m.Kind, m.Text, l, runs}
 	return runs
 }
 

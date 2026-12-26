@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build linux && cgo && !novulkan
+//go:build linux && !android && cgo && !novulkan
 
 //go:generate go run ./shaders/gen.go
 
@@ -22,6 +22,7 @@ import (
 	"sync"
 	"unsafe"
 
+	"komarugram/pkg/planes"
 	"komarugram/pkg/resample"
 )
 
@@ -272,7 +273,7 @@ func (s *vkSession) read(surface int, sps *SPS, dst *image.YCbCr) error {
 	}
 	src := unsafe.Slice((*byte)(unsafe.Pointer(nv12)), p*h*3/2)
 	w, ht := sps.Width(), sps.Height()
-	sizeYCbCr(dst, w, ht)
+	planes.Size(dst, w, ht)
 	for y := range ht {
 		row := src[(y+sps.CropTop)*p+sps.CropLeft:]
 		copy(dst.Y[y*dst.YStride:y*dst.YStride+w], row)
@@ -281,7 +282,7 @@ func (s *vkSession) read(surface int, sps *SPS, dst *image.YCbCr) error {
 	chroma := src[p*h:]
 	for y := range ch {
 		row := chroma[(y+sps.CropTop/2)*p+sps.CropLeft/2*2:]
-		splitUV(dst.Cb[y*dst.CStride:y*dst.CStride+cw], dst.Cr[y*dst.CStride:y*dst.CStride+cw], row)
+		planes.SplitUV(dst.Cb[y*dst.CStride:y*dst.CStride+cw], dst.Cr[y*dst.CStride:y*dst.CStride+cw], row)
 	}
 	return nil
 }

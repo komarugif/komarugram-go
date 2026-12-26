@@ -24,6 +24,9 @@ type Stream struct {
 	listener net.Listener
 	server   *http.Server
 	requests atomic.Int64
+	// open is how many requests are being answered, and rested when the
+	// last of them was, in nanoseconds since 1970.
+	open, rested atomic.Int64
 }
 
 // Serve publishes content on 127.0.0.1 under an unguessable path. The token
@@ -50,10 +53,16 @@ func Serve(name string, content io.ReaderAt, size int64) (*Stream, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 		stream.requests.Add(1)
+		stream.open.Add(1)
+		defer func() {
+			stream.rested.Store(time.Now().UnixNano())
+			stream.open.Add(-1)
+		}()
 		// ServeContent turns Range headers into reads at an offset, so only
 		// the part the player actually needs is ever touched.
 		http.ServeContent(w, r, name, time.Time{}, io.NewSectionReader(content, 0, size))
 	})
+	stream.rested.Store(time.Now().UnixNano())
 	stream.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go stream.server.Serve(listener) //nolint:errcheck // Serve always ends with an error on Close
 
@@ -66,6 +75,15 @@ func (s *Stream) URL() string { return s.url }
 // Requests counts how many times the player asked for data, which is a decent
 // proxy for how often it seeked.
 func (s *Stream) Requests() int64 { return s.requests.Load() }
+
+// Idle is how long nothing was asked of it, 0 while something is: a player
+// that is paused most often holds its request.
+func (s *Stream) Idle() time.Duration {
+	if s.open.Load() > 0 {
+		return 0
+	}
+	return time.Since(time.Unix(0, s.rested.Load()))
+}
 
 // Close stops serving.
 func (s *Stream) Close() error { return s.server.Close() }

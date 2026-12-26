@@ -116,6 +116,13 @@
 .mini-silent span { flex: 1 1 260px; }
 .mini-app button { border: 0; border-radius: 10px; padding: 0 16px; min-height: 40px; font: 600 14px system-ui, sans-serif; background: var(--accent); color: white; cursor: pointer; }
 .mini-app button:focus-visible { outline: 2px solid; outline-offset: -4px; }
+.mini-shade { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 16px; background: #0008; }
+.mini-popup { box-sizing: border-box; width: min(340px, 100%); max-height: 100%; overflow: auto; border-radius: 16px; padding: 20px; background: var(--surface); color: var(--ink); font-size: 15px; box-shadow: 0 8px 32px #0006; }
+.mini-popup b { display: block; margin-bottom: 8px; font-size: 17px; }
+.mini-popup p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mini-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 16px -8px -8px; }
+.mini-app .mini-actions button { background: none; color: var(--accent); }
+.mini-app .mini-actions button.destructive { color: #e53935; }
 .mini-buttons { display: flex; gap: 8px; padding: 8px; }
 .mini-buttons.column { flex-direction: column; }
 .mini-buttons button { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

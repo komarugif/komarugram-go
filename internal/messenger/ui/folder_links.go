@@ -114,7 +114,7 @@ func (d *folderLinkDialog) edit(link *model.FolderLink) {
 	d.picker.selection = make(map[int64]bool)
 	d.name.Clear()
 	if link != nil {
-		d.name.editor.SetText(link.Title)
+		fillField(&d.name.editor, link.Title)
 		for _, id := range link.Peers {
 			d.picker.selection[id] = true
 		}

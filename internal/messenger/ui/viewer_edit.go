@@ -743,7 +743,12 @@ func (v *mediaViewer) layoutEdit(gtx layout.Context, l localization.Catalog, ani
 func (e *viewerEdit) placeStage(gtx layout.Context, size image.Point) {
 	margin := gtx.Dp(20)
 	controls := e.controlsHeight(gtx)
-	e.stage = image.Rect(margin, margin, max(margin+1, size.X-margin), max(margin+1, size.Y-controls-margin/2))
+	top := margin
+	if !viewerSides(gtx, size.X) {
+		// Undo and Redo are over the picture there.
+		top = gtx.Dp(editUndoRow) + gtx.Dp(8)
+	}
+	e.stage = image.Rect(margin, top, max(margin+1, size.X-margin), max(top+1, size.Y-controls-margin/2))
 }
 
 // viewTransform is the transform the picture shows by: a crop being chosen shows

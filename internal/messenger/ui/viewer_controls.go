@@ -64,8 +64,14 @@ const videoControlsIdle = 3 * time.Second
 // videoSeekStep is how far the keys move a video.
 const videoSeekStep = 5 * time.Second
 
-// videoPlate is the height of the plate of the controls.
-const videoPlate = unit.Dp(48)
+// videoPlate is the height of the plate of the controls. One too narrow for
+// videoBarRoom of bar between the buttons has the bar above them, on a row of
+// its own, videoBarRow higher.
+const (
+	videoPlate   = unit.Dp(48)
+	videoBarRow  = unit.Dp(36)
+	videoBarRoom = unit.Dp(180)
+)
 
 // wake shows the controls, as a move of the pointer does.
 func (c *videoControls) wake(now time.Time) { c.moved = now }
@@ -326,6 +332,20 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 	shown := c.shown.AnimateFor(gtx, wdk.AnimationViewer, boolFloat(visible))
 	margin, h := gtx.Dp(12), gtx.Dp(videoPlate)
 	width := min(stage.Dx()-2*margin, gtx.Dp(720))
+	// The bar is between the time and the buttons at the right end.
+	speedWide, buttons := gtx.Dp(48), 0
+	if hasSound {
+		buttons = gtx.Dp(40) + speedWide
+		if v.play != nil {
+			buttons += gtx.Dp(40)
+		}
+	}
+	// The row of the buttons is the bottom one; the time is measured at its
+	// longest, for the plate not to change as it plays.
+	row := h
+	if longest := measureLabel(gtx, playTime(s.duration)+" / "+playTime(s.duration), token.TypestyleLabelLarge); width-gtx.Dp(64)-longest.X-longest.Y/2-buttons < gtx.Dp(videoBarRoom) {
+		h += gtx.Dp(videoBarRow)
+	}
 	plate := image.Rect(stage.Min.X+(stage.Dx()-width)/2, stage.Max.Y-margin-h, stage.Min.X+(stage.Dx()+width)/2, stage.Max.Y-margin)
 	if width < gtx.Dp(200) {
 		return plate.Min.Y, op.CallOp{}, true
@@ -353,8 +373,9 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		event.Op(gtx.Ops, &c.plate)
 		d := gtx.Dp(40)
 		x := gtx.Dp(4)
+		top := size.Y - row
 		button := func(click *surface, icon wdk.IconWidget, tip string) {
-			offset(gtx, image.Pt(x, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
+			offset(gtx, image.Pt(x, top+(row-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(d, d), tip, func(gtx layout.Context) layout.Dimensions {
 					inner := gtx.Dp(24)
 					return offset(gtx, image.Pt((d-inner)/2, (d-inner)/2), func(gtx layout.Context) layout.Dimensions {
@@ -386,7 +407,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		times := label(tgtx, playTime(position)+" / "+playTime(s.duration), token.TypestyleLabelLarge, white, 1)
 		call := macro.Stop()
 		x += gtx.Dp(4)
-		offset(gtx, image.Pt(x, (size.Y-times.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(x, top+(row-times.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
 			call.Add(gtx.Ops)
 			return times
 		})
@@ -395,7 +416,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		right := size.X - gtx.Dp(4)
 		rightButton := func(click *surface, w layout.Widget, wide int, tip string) int {
 			right -= wide
-			offset(gtx, image.Pt(right, (size.Y-d)/2), func(gtx layout.Context) layout.Dimensions {
+			offset(gtx, image.Pt(right, top+(row-d)/2), func(gtx layout.Context) layout.Dimensions {
 				return plateButton(gtx, &v.tips, click, image.Pt(wide, d), tip, w)
 			})
 			return right
@@ -419,8 +440,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 				volumeTip = l.T("viewer.tip_unmute")
 			}
 			volumeX = rightButton(&c.volume, icon(volumeIcon(v.video.loudness())), d, volumeTip)
-			speedWide := gtx.Dp(48)
-			c.speedAt = plate.Min.Add(image.Pt(right-speedWide/2, 0))
+			c.speedAt = plate.Min.Add(image.Pt(right-speedWide/2, top))
 			rightButton(&c.speed, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints = layout.Exact(image.Pt(speedWide, d))
 				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -431,6 +451,9 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		}
 		// The bar between them.
 		barArea := image.Rect(x+gtx.Dp(4), 0, right-gtx.Dp(8), size.Y)
+		if top > 0 {
+			barArea = image.Rect(gtx.Dp(16), 0, size.X-gtx.Dp(16), top+(row-d)/2)
+		}
 		c.width = barArea.Dx()
 		if barArea.Dx() > 0 {
 			offset(gtx, barArea.Min, func(gtx layout.Context) layout.Dimensions {
@@ -460,7 +483,7 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		// its own: above the plate, out of its area.
 		if hasSound && c.slider.visible(gtx, c.volume.click.Hovered()) {
 			panel := volumePanel(gtx)
-			volume, volumeShown = plate.Min.Add(image.Pt(volumeX+(d-panel.X)/2, -panel.Y)), true
+			volume, volumeShown = plate.Min.Add(image.Pt(volumeX+(d-panel.X)/2, top-panel.Y)), true
 		}
 		return layout.Dimensions{Size: size}
 	})
@@ -487,6 +510,15 @@ func (v *mediaViewer) layoutVideoControls(gtx layout.Context, m model.Message, s
 		v.layoutSpeedMenu(gtx)
 	}()
 	return plate.Min.Y, macro.Stop(), true
+}
+
+// measureLabel is the size of txt on a line of its own.
+func measureLabel(gtx layout.Context, txt string, style token.Typestyle) image.Point {
+	macro := op.Record(gtx.Ops)
+	gtx.Constraints.Min = image.Point{}
+	size := label(gtx, txt, style, token.NewMatColorFromHexRGB(0xffffff), 1).Size
+	macro.Stop()
+	return size
 }
 
 // layoutSpeedMenu draws the menu of the speed, the music player's, above

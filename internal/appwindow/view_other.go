@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows && !(darwin && !ios && cgo) && !(((linux && !android) || freebsd || openbsd) && !nox11)
+//go:build !android && !windows && !(darwin && !ios && cgo) && !(((linux && !android) || freebsd || openbsd) && !nox11)
 
 package appwindow
 

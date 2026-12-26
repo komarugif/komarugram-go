@@ -222,6 +222,9 @@ type mediaViewer struct {
 	alone bool
 	// share is what the viewer forwards: see viewer_share.go.
 	share viewerShare
+	// more holds the buttons a narrow window's bar does not: see
+	// viewer_more.go.
+	more viewerMore
 	// gif saves a video as a GIF: see viewer_gif.go.
 	gif viewerGIF
 	// edit edits what is shown: see viewer_edit.go.
@@ -580,6 +583,8 @@ func (v *mediaViewer) closeViewer(interrupted bool) {
 	v.closeGIF()
 	v.closeEdit()
 	v.replaced = viewerReplaced{}
+	v.touch = viewerTouch{}
+	v.more = viewerMore{}
 	v.autoplay = 0
 	// A closed viewer keeps no decoded pixels.
 	v.full.Clear()
@@ -602,6 +607,8 @@ func (v *mediaViewer) Destroy() {
 // its strip are decoded again when the window is shown.
 func (v *mediaViewer) Release() {
 	v.opening = viewerOpening{}
+	v.touch.rest()
+	v.touch.shown = viewerShown{}
 	v.full.Release()
 	v.mid.Release()
 	v.thumbs.Release()
@@ -905,6 +912,8 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 		// What plays stops with another item.
 		v.video.stop()
 		v.opening = viewerOpening{}
+		v.touch.turn(i - v.currentIndex(items))
+		v.more.open = false
 		if v.gallery == galleryNews {
 			v.previousFeedIndex, v.feedIndex = v.feedIndex, i
 			if v.news != nil {
@@ -916,7 +925,6 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 		v.previous, v.current = v.current, items[i].Key.MessageID
 		v.since = time.Time{}
 		v.zoom.reset()
-		v.touch.shift = f32.Point{}
 		v.controls.wake(time.Now())
 		v.center = v.center || center
 	}
@@ -965,6 +973,7 @@ func (v *mediaViewer) recoverFrame() bool {
 }
 
 func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate bool) {
+	v.touch.last = gtx.Now
 	v.full.BeginFrame()
 	defer v.full.EndFrame()
 	v.mid.BeginFrame()
@@ -1010,7 +1019,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		side, strip = 0, 0
 	}
 	stage := image.Rect(side, bar, max(side, size.X-side), max(bar, size.Y-strip))
-	if size.X < 3*side {
+	if !viewerSides(gtx, size.X) {
 		stage.Min.X, stage.Max.X = 0, size.X
 	}
 	// An enlarged picture spreads under the side zones, up to the window edges.
@@ -1053,6 +1062,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		}
 	}
 	v.updateKept(gtx)
+	v.updateMore(gtx, items[v.currentIndex(items)], l)
 	v.updateShare(gtx, items[v.currentIndex(items)], l)
 	if !v.open {
 		return
@@ -1151,8 +1161,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		gtx.Execute(op.InvalidateCmd{})
 	}
 	// A picture swiped away leaves from where it was let go.
-	if !v.closing.requested && v.touch.step(gtx.Now, animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewer)) {
-		gtx.Execute(op.InvalidateCmd{})
+	if !v.closing.requested {
+		v.touch.step(gtx, animate && rounds == nil && wdk.AnimationAllowed(gtx, wdk.AnimationViewer), swipeStep(gtx, view))
 	}
 
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
@@ -1173,7 +1183,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		v.edit.placeStage(gtx, size)
 	}
 	v.behind = nil
-	v.under.begin(closeGone > 0 || editing)
+	v.under.begin(closeGone > 0 || editing || v.touch.fading)
 	func() {
 		// A picture that is closing shrinks and fades where it is.
 		if closeGone > 0 {
@@ -1190,8 +1200,16 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		picture := stage
 		if rounds != nil {
 			picture = rounds.layout(gtx, v, items, i, animate, l)
+		} else if travel == 1 && !editing {
+			v.layoutNeighbours(gtx, items, i, stage, view)
+		}
+		faded := func() {}
+		if v.touch.fading {
+			v.layoutLeft(gtx, view)
+			faded = fadeLayer(gtx, view, v.touch.way)
 		}
 		v.layoutCurrent(gtx, items[i], picture, view, fit, travel, opened, l, animate)
+		faded()
 		if blur {
 			call := recording.Stop()
 			call.Add(gtx.Ops)
@@ -1254,6 +1272,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if editing {
 		v.layoutEdit(gtx, l, animate)
 		return
+	}
+	if opened == 1 {
+		v.layoutMore(chromeGtx, items[i], l)
 	}
 	// Decode the neighbours ahead, so that the arrows switch at once.
 	for _, j := range []int{i - 1, i + 1} {
@@ -1399,18 +1420,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 		}
 	}
 	if im == nil && decodable {
-		// Half the stage in a smaller variant, decoded in a few milliseconds
-		// and usually cached by the chat tile, then the thumbnail, then the
-		// blurred preview.
-		half := stage.Size().Div(2)
-		if mid := m.Media.Variant(half.X, half.Y); mid != m.Media {
-			im = v.mid.StatusFit(v.variant(m, mid), false, half, false).Frame
-		}
-	}
-	if im == nil && decodable {
-		if t := v.thumb(m, gtx.Dp(viewerThumb)); t != nil {
-			im = v.thumbs.StatusFit(*t, false, image.Pt(gtx.Dp(viewerThumb), gtx.Dp(viewerThumb)), true).Frame
-		}
+		im = v.standIn(gtx, m, stage)
 	}
 	if im == nil {
 		im = status.Preview
@@ -1463,6 +1473,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 			}
 		}
 	}
+	v.touch.shown = viewerShown{item.Key, im, image.Rectangle{Max: shown}.Add(origin.Sub(v.touch.shift.Round()))}
 	showRing = (showRing || vs.loading) && !holding
 	playMark := float32(1)
 	if editing {
@@ -1507,17 +1518,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 				defer paint.PushOpacity(gtx.Ops, opened).Pop()
 			}
 			if (video && !showRing && !vs.playing || gif && v.full.GIFPaused(item) || motionFrame != nil && v.full.GIFPaused(motion)) && playMark > 0 {
-				d := min(gtx.Dp(64), shown.X, shown.Y)
-				defer paint.PushOpacity(gtx.Ops, playMark).Pop()
-				offset(gtx, shown.Sub(image.Pt(d, d)).Div(2), func(gtx layout.Context) layout.Dimensions {
-					paint.FillShape(gtx.Ops, color.NRGBA{A: 150}, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
-					inner := d * 3 / 4
-					return offset(gtx, image.Pt((d-inner)/2, (d-inner)/2), func(gtx layout.Context) layout.Dimensions {
-						return exact(gtx, image.Pt(inner, inner), func(gtx layout.Context) layout.Dimensions {
-							return iconPlayFile(gtx, token.NewMatColorFromHexRGB(0xffffff))
-						})
-					})
-				})
+				layoutPlayMark(gtx, shown, playMark)
 			}
 			if showRing {
 				diameter := min(gtx.Dp(56), shown.X, shown.Y)
@@ -1667,8 +1668,11 @@ func (v *mediaViewer) plateFill(gtx layout.Context, size, origin image.Point, fi
 
 // layoutSides lays out the zones beside the picture that switch to its
 // neighbours: the whole height of the stage, not only the arrow drawn in it,
-// is the target.
+// is the target. A window with no room for them has none: see viewerSides.
 func (v *mediaViewer) layoutSides(gtx layout.Context, view image.Rectangle, prev, next bool, l localization.Catalog) {
+	if !viewerSides(gtx, view.Dx()) {
+		return
+	}
 	w := gtx.Dp(viewerSide)
 	if prev {
 		sideZone(gtx, &v.tips, &v.prev, image.Rect(view.Min.X, view.Min.Y, view.Min.X+w, view.Max.Y), iconChevronLeft, l.T("viewer.tip_previous"))
@@ -1735,6 +1739,10 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 	dim := token.NewMatColorFromHexRGB(0xb8bec8)
 	m := v.storyNow(items[i])
 	d := gtx.Dp(40)
+	actions, more := splitActions(gtx, v.barActions(m, l), gtx.Constraints.Max.X)
+	if len(more) > 0 {
+		actions = append(actions, viewerAction{click: &v.more.button, icon: iconMore, tip: l.T("chat_menu.more")})
+	}
 	barGtx := gtx
 	barGtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, bar))
 	layout.Inset{Left: 20, Right: 12}.Layout(barGtx, func(gtx layout.Context) layout.Dimensions {
@@ -1775,73 +1783,15 @@ func (v *mediaViewer) layoutBar(gtx layout.Context, items []model.Message, i int
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canForward(m) {
-					return layout.Dimensions{}
+				row := make([]layout.FlexChild, 0, len(actions))
+				for _, a := range actions {
+					row = append(row, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return viewerButton(gtx, &v.tips, a.click, a.icon, d, a.tip)
+						})
+					}))
 				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.share.forward, iconForward, d, l.T("viewer.tip_forward"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canMakeGIF(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.gif.button, iconGIF, d, l.T("viewer.gif_title"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canEdit(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.edit.button, iconEditBrush, d, l.T("viewer.tip_edit"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canMakeAvatarMain(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.avatar.main, iconCheck, d, l.T("viewer.avatar_main"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canDeleteAvatar(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.avatar.remove, iconDelete, d, l.T("viewer.avatar_delete"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !canKeep(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.copy, iconCopy, d, l.T("viewer.tip_copy"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if !v.canSave(m) {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.save, iconDownload, d, l.T("viewer.tip_save"))
-				})
-			}),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if v.inline != nil {
-					return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return viewerButton(gtx, &v.tips, &v.inlineButton, iconSend, d, l.T("composer.send"))
-					})
-				}
-				if v.popout == nil {
-					return layout.Dimensions{}
-				}
-				return layout.Inset{Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return viewerButton(gtx, &v.tips, &v.detach, iconOpenInNew, d, l.T("viewer.tip_window"))
-				})
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, row...)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return viewerButton(gtx, &v.tips, &v.close, iconClear, d, l.T("viewer.close"))

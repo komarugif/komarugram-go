@@ -30,9 +30,10 @@ const holdPreviewDelay = 500 * time.Millisecond
 // holdPreview shows an item of a grid of emoji, stickers or GIFs large over
 // the whole window while the mouse button is held on it, as Telegram
 // Desktop's MediaPreviewWidget: the panel of the composer and the box of a
-// set. It takes no pointer: moved over the grid with the button held, it
-// shows the item under it, and released, it closes, and the release
-// chooses nothing.
+// set. Once shown it takes the pointer from the grid, which would scroll by
+// it: a finger does everywhere, and a mouse on Android. Moved over the grid
+// with the button held, it shows the item under it, and released, it closes,
+// and the release chooses nothing.
 //
 // A grid lays out its rows in a layout.List and tells each row's height
 // (row) and each item's place in it (tile); area, laid out over the grid
@@ -45,9 +46,9 @@ type holdPreview struct {
 	pressed, active bool
 	since           time.Time
 	at              f32.Point
-	// touch is set for a finger, which takes the grid from its scroll once
-	// the item shows, and asks for its menu when lifted, as in Telegram
-	// for Android; id is the pointer, start where it was pressed.
+	// touch is set for a finger, which asks for the item's menu when lifted,
+	// as in Telegram for Android; id is the pointer, start where it was
+	// pressed.
 	touch bool
 	id    pointer.ID
 	start f32.Point
@@ -124,7 +125,7 @@ func (h *holdPreview) Update(gtx layout.Context) {
 	}
 	if h.pressed && !h.active && !gtx.Now.Before(h.since.Add(holdPreviewDelay)) {
 		h.active = h.under() >= 0
-		if h.active && h.touch {
+		if h.active {
 			gtx.Execute(pointer.GrabCmd{Tag: h, ID: h.id})
 		}
 	}
@@ -228,7 +229,7 @@ func (p *chatPage) layoutHoldPreview(gtx layout.Context) {
 }
 
 // Layout draws the item shown over the whole window, on the viewer's
-// backdrop, taking no pointer: what is under it goes on taking the moves.
+// backdrop. The moves go on to the area over the grid (area).
 func (h *holdPreview) Layout(gtx layout.Context, p *chatPage) {
 	if !h.active {
 		return

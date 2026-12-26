@@ -83,8 +83,11 @@ type Login struct {
 	seq     int
 	phone   string // The phone number last answered.
 	waiting bool   // The sign-in is waiting for an answer.
-	answers chan answer
-	retry   chan struct{}
+	// phoneFirst is set when the phone number is asked for before a QR code,
+	// and skipQR while no QR code was chosen since.
+	phoneFirst, skipQR bool
+	answers            chan answer
+	retry              chan struct{}
 }
 
 // New returns a Login at StepStarting that calls changed whenever its state
@@ -98,6 +101,29 @@ func New(changed func()) *Login {
 		answers: make(chan answer, 1),
 		retry:   make(chan struct{}, 1),
 	}
+}
+
+// StartWithPhone makes the phone number the first question, and the QR code
+// what UseQR leads to. It is called before Run.
+func (l *Login) StartWithPhone() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.phoneFirst, l.skipQR = true, true
+}
+
+// PhoneFirst reports whether the sign-in starts with the phone number.
+func (l *Login) PhoneFirst() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.phoneFirst
+}
+
+// chose keeps which way to sign in the user chose, for a sign-in that
+// starts over to go on with it.
+func (l *Login) chose(phone bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.skipQR = l.phoneFirst && phone
 }
 
 // State returns the current state.
@@ -267,11 +293,18 @@ func (l *Login) OfferInstall(ctx context.Context) (string, error) {
 
 // QR implements account.Prompter.
 func (l *Login) QR(ctx context.Context, link string, more <-chan string) error {
+	l.mu.Lock()
+	skip := l.skipQR
+	l.mu.Unlock()
+	if skip {
+		return account.ErrUsePhone
+	}
 	l.show(State{Step: StepQR, QRLink: link})
 	for {
 		select {
 		case a := <-l.answers:
 			if a.other {
+				l.chose(true)
 				return account.ErrUsePhone
 			}
 		case link := <-more:
@@ -290,6 +323,7 @@ func (l *Login) QR(ctx context.Context, link string, more <-chan string) error {
 func (l *Login) Phone(ctx context.Context, problem error) (string, error) {
 	a, err := l.ask(ctx, State{Step: StepPhone, Problem: problem})
 	if a.other {
+		l.chose(false)
 		return "", account.ErrUseQR
 	}
 	phone := normalizePhone(a.text)

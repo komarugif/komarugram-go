@@ -9,11 +9,9 @@ import (
 	"image"
 	_ "image/jpeg"
 	"image/png"
-	"io"
 	"net/http"
 	"time"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
@@ -135,7 +133,7 @@ func (v *mediaViewer) updateKept(gtx layout.Context) {
 		select {
 		case r := <-v.kept:
 			if r.png != nil {
-				gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(bytes.NewReader(r.png))})
+				r.notice = copyPicture(gtx, r.png, r.notice)
 			}
 			v.toast.Show(r.notice)
 			continue

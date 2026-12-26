@@ -28,3 +28,6 @@ profiles/
 # What cmd/msix-build makes: packages, and the self-signed certificate with
 # its private key.
 /dist/
+
+# androidx.webkit, which .github/workflows/android.yml fetches for the build.
+/pkg/miniapp/webkit.jar

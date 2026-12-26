@@ -21,10 +21,12 @@ Russian; code, comments and docs are in English.
 | `cmd/haiku-build` | Builds the messenger on Haiku itself, patching the modules that need it (`docs/BUILD_HAIKU.md`) |
 | `cmd/msix-build` | Builds the Windows client as an MSIX package and signs it, by default with a self-signed certificate it keeps (`docs/BUILD_MSIX.md`) |
 | `cmd/web-build` | Builds the messenger for a browser (js/wasm) with its page, and serves it (`docs/BUILD_WEB.md`) |
+| `.github/workflows/android.yml` | Builds the APKs for Android on GitHub, at a push to `android-port` (`docs/BUILD_ANDROID.md`) |
 | `web` | The page that runs the messenger in a browser: its loader, and the file system Go's `os` writes to there, the client's home kept on the browser's disk (`docs/BUILD_WEB.md`, "Storage") |
 | `cmd/uinput-pointer` | Moves the pointer and clicks through `/dev/uinput`, for live checks under Wayland, where nothing may warp it (Linux; `docs/TESTING_LIVE.md`) |
 | `cmd/registration-table` | Smooths user ids with the days their accounts were registered into the table the info estimates a registration by; the points are kept out of the repository |
 | `cmd/hint-images` | Draws the handwritten hints the client shows as pictures (text in a font given, an arrow drawn by hand), so that it carries no handwritten font |
+| `cmd/launcher-icons` | Draws the layers of Android's launcher icons as vector drawables (`internal/appicon/android_res`) from the SVGs of `assets` (`docs/BUILD_ANDROID.md`, "The launcher's icon") |
 | `cmd/language-names` | Writes the names of the languages Telegram translates into, in every language CLDR names them in, packed with zstd (`internal/messenger/langnames/names.zst`), from `golang.org/x/text`'s tables, which the client does not link |
 | `cmd/script-fonts` | Makes the catalog of the Noto fonts a browser's client downloads for scripts its own fonts lack (`internal/messenger/scriptfonts/index.json`), pinned to commits |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
@@ -51,6 +53,9 @@ Russian; code, comments and docs are in English.
 - Where we stand: `docs/ARE_WE_TDESKTOP_YET.md` — an honest, section-by-section inventory of what the client covers against the current Telegram Desktop, and where it does not. Porting rules now live in `docs/TECH_DEBT.md`; so do the open tails.
 - The wallet (should it ever come in): `docs/GRAM_WALLET.md` — what Telegram's Money/Gram wallet is, how `wallet-engine` and the `wallet.*`/`toncenter.*` TL layer work, and what porting it here would take.
 - Inline bots (`@bot query`): `docs/INLINE_BOTS.md` — the protocol, how Telegram Desktop, Android, iOS and WebK differ, what the client has, and the plan in stages.
+- What plays media and which programs the client starts, on each system
+  (Settings → External integrations): `docs/EXTERNAL_INTEGRATIONS.md`. A card, a
+  default or a fallback changed is changed there too.
 - UI work: `docs/UI_COMPONENTS.md`. Reuse `surface`, `tabRow`, `folderChip`,
   `modal`… instead of new widgets; check the result by looking at it.
 - Telegram behavior (errors, limits, flows): how Telegram Desktop and the
@@ -98,13 +103,13 @@ it does not require cgo, whereas the other builds do—though they are not manda
 Render tests save PNGs when their variable is set, and are skipped
 otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
 `COMPOSER_VIEW`), `COMPOSER_MOTION_PNG`, `SETTINGS_PNG` (with
-`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR` (videos on their way into the downloads, the pointer over the ring, and what comes into the cache on its own or waits for a click), `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `FORUM_PNG`, `ONE_COLUMN_PNG_DIR` (a phone's window), `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
+`SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR` (videos on their way into the downloads, the pointer over the ring, and what comes into the cache on its own or waits for a click), `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `FORUM_PNG`, `ONE_COLUMN_PNG_DIR` (a phone's window), `MINIAPP_PNG_DIR` (a Mini App in the client's own window, as on Android), `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
 `STICKER_SET_PNG_DIR`, `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with
-`VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`, `VIEWER_HOVER`, `VIEWER_SPEED`), `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`,
-`SERVICE_PNG`, `INLINE_PNG_DIR` (inline bot results), `GIFT_PNG_DIR` (gifts, locations and contacts in the history), `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
+`VIEWER_ZOOM`, `VIEWER_PROFILE`, `VIEWER_GIFS`, `VIEWER_STORIES`, `VIEWER_SAVE_GIF`, `VIEWER_BOX`, `VIEWER_EDIT`, `VIEWER_TIP`, `VIEWER_AVATAR`, `VIEWER_DARK`, `VIEWER_BLUR`, `VIEWER_HOVER`, `VIEWER_SPEED`, `VIEWER_PHONE`, `VIEWER_SWIPE`, `VIEWER_MORE`), `PLAYER_PNG`, `COMMENTS_PNG`, `UNWRAPPED_PNG`,
+`SERVICE_PNG`, `INLINE_PNG_DIR` (inline bot results), `GIFT_PNG_DIR` (gifts, locations and contacts in the history), `GIFT_SEND_PNG_DIR` (sending a gift: the gifts, the dialog that sends one, its refusals, the places it is opened from), `POLL_PNG`, `JUMP_PNG_DIR`, `RESERVE_PNG`, `SKELETON_PNG_DIR`, `TILE_FIT_PNG`, `PROFILER_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`,
 `SAVED_EMPTY_PNG`, `SHARED_PNG`, `REGISTRATION_OFFER_PNG`, `NOTIFY_PNG_DIR` (a browser's permission for notifications: the offer and the settings), `STORAGE_PNG_DIR`, `USAGE_PNG_DIR` (Data and Storage → Storage Usage: themes, widths, a chat, selection, the states, the Mini App profiles, the rules of automatic removal and their dialogs, clearing messages, the pointer over the ring, a legend row, a chat and a file), `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`,
 `EFFECTS_PNG_DIR` (the spoilers' particles and a deleted message leaving, frame by frame),
-`FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic, there too) (see
+`FRAME_PNG_DIR` (the window's own frame, in `internal/appwindow`), `PANIC_PNG_DIR` (the window of a panic and the contents shown over the main window on Android, there too) (see
 `docs/UI_COMPONENTS.md`). Run the one of the screen you changed, and look
 at the PNG. `SEMANTICS_DIR` saves the semantic trees of the window's
 screens as text, the way tests and screen readers find controls
@@ -120,9 +125,11 @@ settings' About section takes the mascot's scenes, a folder or a URL with
 `index.json`, over their repository
 ([clawd-animations](https://github.com/komarugif/clawd-animations)).
 `go run ./cmd/render-all [dir]` renders all of them, every
-variant, into one directory (about a minute; `komarugram-renders` in the
+variant, into one directory (several minutes; `komarugram-renders` in the
 system's temporary directory by default; `-only composer` for some of
-them). Two runs draw the same pixels, so `-compare DIR` lists the renders
+them). The screens a phone shows are drawn once more
+at a phone's width, into its `phone` directory: `RENDER_PHONE=1` does the
+same for one test (`docs/UI_COMPONENTS.md`, "A phone's width"). Two runs draw the same pixels, so `-compare DIR` lists the renders
 that differ from an earlier run's in `DIR`, each with the box of what
 changed. It takes two full runs, one of them of the code before, and is
 not a step of every change: looking at the renders of the places a
@@ -280,7 +287,8 @@ Writing them:
   addresses, make Telegram kill the key with `AUTH_KEY_DUPLICATED`. `dcpool`
   sends downloads from the home DC to its media-only addresses for this.
 - **Accounts on a developer's machine are their real ones.** Read-only calls are fine for
-  testing; never send, edit or delete. Don't search public posts: each search
+  testing; never send, edit or delete: run the client with `-read-only`, which
+  refuses all else (`docs/TESTING_LIVE.md`). Don't search public posts: each search
   spends one of the day's free searches.
 - **The client's local data is not moved, copied or deleted from an
   agent's shell.** Under Claude Desktop on Windows such a shell writes

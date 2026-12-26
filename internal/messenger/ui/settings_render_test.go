@@ -387,6 +387,8 @@ func settingsAccountsRender(t *testing.T) {
 			t.Chdir("../../..")
 		}
 		show, size = settingsFolders, image.Pt(640, 800)
+	case "app-icon-hover":
+		show, size.Y = settingsAppearance, 1050
 	case "folders", "folders-empty", "folders-hover":
 		show, size.Y = settingsFolders, 700
 	case "folder-create", "folder-edit", "folder-tag-colors", "folder-icons", "folder-peers", "folder-save":
@@ -395,7 +397,7 @@ func settingsAccountsRender(t *testing.T) {
 			size = image.Pt(550, 750)
 		}
 	case "appearance":
-		show, size.Y = settingsAppearance, 2700
+		show, size.Y = settingsAppearance, 2880
 		// One font is picked and gone since, the others are the system's.
 		must(prefs.SetFonts(preferences.Fonts{Extra: filepath.Join(t.TempDir(), "NotoSansKR-Regular.ttf")}))
 		// The packs of a catalog: one to download, one installed and in use.
@@ -461,6 +463,10 @@ func settingsAccountsRender(t *testing.T) {
 		show = settingsAbout
 	}
 
+	if phone := renderSize(size, 1.25); phone != size {
+		// The sections are drawn whole, and wrap to more in it.
+		size = image.Pt(phone.X, max(phone.Y, size.Y*3/2))
+	}
 	h := newSettingsApp(t, prefs, services, true, size)
 	p := h.app.settings
 	// What Telegram says of the account: the premium section draws it
@@ -484,6 +490,10 @@ func settingsAccountsRender(t *testing.T) {
 	p.windowTransparencyAvailable = func() bool { return true }
 	// Windows 7 without Aero, its glass as the Basic theme left it: the
 	// color of the windows is offered.
+	// Where the icon can be chosen: on every system, for renders to agree.
+	if p.appIcon.choice == nil {
+		p.appIcon.choice, p.appIcon.choose = func() string { return prefs.Global().AppIcon }, func(name string) { must(prefs.SetAppIcon(name)) }
+	}
 	p.windowColor.offered = func() bool { return true }
 	p.windowColor.system = func() uint32 { return wallpaper.WindowColors[0] }
 	if p.about.openCommunity == nil {
@@ -607,7 +617,7 @@ func settingsAccountsRender(t *testing.T) {
 			v.links.revoke.click.Click()
 			h.frame(nil)
 		}
-	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover", "data-auto-hover":
+	case "folders-hover", "network-hover", "network-tab-hover", "storage-tab-hover", "data-auto-hover", "app-icon-hover":
 		h.ready()
 		var router input.Router
 		frame := func() {
@@ -623,6 +633,8 @@ func settingsAccountsRender(t *testing.T) {
 			switch section {
 			case "data-auto-hover":
 				target, key = &p.autoload.rows[model.AutoGroups].surface, "autoload.groups"
+			case "app-icon-hover":
+				target, key = &p.appIcon.tiles[1], "settings.app_icon_default"
 			case "network-tab-hover":
 				target, key = &p.network.scopes.tabs[1], "usage.all"
 			case "storage-tab-hover":

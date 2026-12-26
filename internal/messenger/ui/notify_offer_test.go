@@ -6,6 +6,7 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -91,24 +92,37 @@ func notifyPermissionRender(t *testing.T) {
 	if dir == "" {
 		t.Skip("set NOTIFY_PNG_DIR to a directory")
 	}
-	for _, lang := range []string{"ru", "en"} {
+	draw := func(lang, name string, p notify.Permission) {
 		l := localization.For(lang)
-		for name, p := range map[string]notify.Permission{"askable": notify.Askable, "denied": notify.Denied, "unsupported": notify.Unsupported} {
-			s := newNotifySettings()
-			s.get = func() preferences.Notify { return preferences.Notify{Desktop: true} }
-			s.allowed = func() notify.Permission { return p }
-			renderFrames(t, image.Pt(560, 320), filepath.Join(dir, lang+"-notify-"+name+".png"), func(gtx layout.Context) {
-				layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return s.Layout(gtx, l, 1) })
-			})
-			if p != notify.Askable {
-				continue
-			}
-			o := newNotifyOffer()
-			o.at = time.Unix(0, 1)
-			renderFrames(t, image.Pt(560, 360), filepath.Join(dir, lang+"-notify-offer.png"), func(gtx layout.Context) {
-				o.Update(gtx, s, false)
-				o.Layout(gtx, s, l)
-			})
+		s := newNotifySettings()
+		s.get = func() preferences.Notify { return preferences.Notify{Desktop: true, Background: true} }
+		s.allowed = func() notify.Permission { return p }
+		size := image.Pt(560, 320)
+		if p == notify.Granted {
+			size.Y = 820
 		}
+		renderFrames(t, size, filepath.Join(dir, lang+"-notify-"+name+".png"), func(gtx layout.Context) {
+			layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions { return s.Layout(gtx, l, 1) })
+		})
+		if p != notify.Askable {
+			return
+		}
+		o := newNotifyOffer()
+		o.at = time.Unix(0, 1)
+		renderFrames(t, image.Pt(560, 360), filepath.Join(dir, lang+"-notify-offer"+strings.TrimPrefix(name, "askable")+".png"), func(gtx layout.Context) {
+			o.Update(gtx, s, false)
+			o.Layout(gtx, s, l)
+		})
+	}
+	for _, lang := range []string{"ru", "en"} {
+		for name, p := range map[string]notify.Permission{"askable": notify.Askable, "denied": notify.Denied, "unsupported": notify.Unsupported} {
+			draw(lang, name, p)
+		}
+		func() {
+			defer func(was bool) { notifyAndroid = was }(notifyAndroid)
+			notifyAndroid = true
+			draw(lang, "askable-android", notify.Askable)
+			draw(lang, "allowed-android", notify.Granted)
+		}()
 	}
 }

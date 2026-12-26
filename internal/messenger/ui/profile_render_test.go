@@ -183,6 +183,7 @@ func renderProfileQR(t *testing.T, path string, chat model.Chat, l localization.
 // at path.
 func renderInfoFrames(t *testing.T, path string, size image.Point, dark bool, images *imageOps, draw func(gtx layout.Context)) {
 	t.Helper()
+	size = renderSize(size, 1.25)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

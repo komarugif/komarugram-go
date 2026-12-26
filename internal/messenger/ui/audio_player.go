@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"log"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
 	"komarugram/pkg/drdec"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/opus"
 	"komarugram/pkg/voice"
@@ -294,6 +296,17 @@ func openAudio(ctx context.Context, m model.Message, f *audioFile) (audio.Source
 			return playOpus(ctx, stream)
 		} else if !errors.Is(err, mp4.ErrUnsupportedAudio) {
 			return nil, 0, nil, fmt.Errorf("%w: %w", errFormat, err)
+		}
+		system := &systemDecoding.audio
+		if m.Kind == model.MessageRound {
+			system = &systemDecoding.video
+		}
+		if system.Load() {
+			s, err := mediacodec.OpenSound(f.r, f.size)
+			if err == nil {
+				return resampled(s, nil, func() { _ = s.Close() })
+			}
+			log.Printf("a sound is not decoded by the system: %v", err)
 		}
 		module, err := wasmmodule.AACDec.Load(ctx)
 		if err != nil {

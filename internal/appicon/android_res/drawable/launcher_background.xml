@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by cmd/launcher-icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:aapt="http://schemas.android.com/aapt"
+	android:width="108dp" android:height="108dp"
+	android:viewportWidth="406.3999" android:viewportHeight="406.3999">
+	<path android:pathData="M 0,0 H 406.3999 V 406.3999 H 0 Z">
+		<aapt:attr name="android:fillColor">
+			<gradient android:type="linear" android:startX="67.7333" android:startY="67.7333"
+				android:endX="338.6666" android:endY="338.6666"
+				android:startColor="#294677" android:endColor="#001837" />
+		</aapt:attr>
+	</path>
+</vector>

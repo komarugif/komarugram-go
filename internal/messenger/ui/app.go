@@ -29,11 +29,13 @@ import (
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/text"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"gio-mw/exp/appearance"
 
+	"komarugram/internal/appicon"
 	"komarugram/internal/appwindow"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
@@ -141,7 +143,9 @@ type App struct {
 	darkTheme  *token.Theme
 	// themeFonts is the version of the fonts the themes were made with,
 	// and themeColors the colors they were made of.
-	themeFonts  uint64
+	themeFonts uint64
+	// away are the themes of a window hidden a moment ago: putThemesAway.
+	away        atomic.Pointer[awayThemes]
 	themeColors appColors
 	pageWindows pageWindows
 	// emojiPacks keeps the emoji packs installed, beside the settings.
@@ -211,6 +215,14 @@ type App struct {
 	// them.
 	mini   *webApps
 	inline inlineActions
+	// gifts sends gifts, in dialogs over the window; nil where the store
+	// cannot.
+	gifts *giftSend
+	// giftPeers brings the chat of a peer of a gift's table, one at a time.
+	giftPeers struct {
+		results chan giftPeerResult
+		busy    bool
+	}
 	// forum is the list of topics that shows in place of the history of a
 	// forum; a topic opens as thread, like comments.
 	forum *forumPage
@@ -260,9 +272,13 @@ type App struct {
 	// proxies are the proxies of the window, for its settings and its sign-in.
 	proxies      *proxyView
 	importTData  func(ctx context.Context, archive []byte) error
+	leaveSignIn  func()
 	security     *securityView
 	windowLocked *atomic.Bool
-	visualLock   *visualLockView
+	// outOfSight is set from when the window was minimized to when it is
+	// shown again.
+	outOfSight bool
+	visualLock *visualLockView
 	// compaction covers the window while the account's cache is compacted.
 	compaction compactionView
 	// disk tells of a disk without room for the cache.
@@ -287,6 +303,17 @@ type Services struct {
 	// OpenWindow opens another window in this process, such as a photo
 	// viewer of its own. Without it, the viewer offers no such button.
 	OpenWindow func(appwindow.Spec)
+	// OneWindow tells that what OpenWindow opens shows over this window, as
+	// on Android: a photo has nothing to gain from it over the viewer.
+	OneWindow bool
+	// LeaveSignIn goes back to the account the user added another one from,
+	// where the sign-in took its window's place; nil where the sign-in has
+	// a window of its own, to close, or no account to go back to.
+	LeaveSignIn func()
+	// AccountsTakeTurns tells that the accounts, and a sign-in, take turns
+	// in this window rather than open windows of their own: the settings
+	// word their list so.
+	AccountsTakeTurns bool
 	// OfferEmoji lets the window offer an emoji pack where no font of the
 	// system has emoji (emoji_offer.go); tests and renders leave it off.
 	OfferEmoji bool
@@ -294,8 +321,8 @@ type Services struct {
 	// registration points the account's chats tell (registration_offer.go),
 	// where the store collects them; tests and renders leave it off.
 	OfferRegistrationPoints bool
-	// OfferNotifications lets the window offer to have the browser ask for
-	// its permission to show notifications (notify_offer.go).
+	// OfferNotifications lets the window offer to have the browser, or
+	// Android, ask for the permission to show notifications (notify_offer.go).
 	OfferNotifications bool
 	// PeerBadges knows who wears the marks of exteraGram, AyuGram and
 	// KomaruGram beside a name; nil shows none, as in tests and the demo,
@@ -468,10 +495,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.settings.proxy = a.proxies
 	a.settings.uninstall = services.Uninstall
 	a.importTData = services.ImportTData
+	a.leaveSignIn = services.LeaveSignIn
 	a.settings.shortcuts = newShortcutSettings(a.shortcutPrefs, a.preferences.SetShortcuts, a.shortcutCatalog, w.Invalidate, &a.settings.toast)
 	a.settings.security.SetPreferences(services.Preferences)
 	a.settings.images = &a.images
 	a.settings.trusted = newTrustedSitesView(services.Preferences, services.Favicons, &a.images, w.Invalidate)
+	if stop := a.settings.trusted.unsubscribe; stop != nil {
+		a.unsubscribe = append(a.unsubscribe, stop)
+	}
 	a.settings.private = a.private
 	a.settings.premium, _ = store.(model.PremiumSource)
 	if source, ok := store.(model.PrivacyStore); ok {
@@ -534,6 +565,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 		a.visibilityChanged()
 	}
+	a.settings.accountsTakeTurns = services.AccountsTakeTurns
 	a.settings.hasAccount = func() bool { return a.accountID() != "" }
 	a.settings.lookView.look = func() preferences.Look { return a.preferences.Global().Look }
 	a.settings.lookView.setLook = func(l preferences.Look) {
@@ -542,7 +574,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		}
 	}
 	a.settings.fontsView.files = func() preferences.Fonts { return a.preferences.Global().Fonts }
-	if inPage {
+	if chosenCopies {
 		a.settings.fontsView.copies = services.Preferences.DataDir("fonts")
 	}
 	a.settings.fontsView.setFiles = func(f preferences.Fonts) {
@@ -774,6 +806,14 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.settings.windowColor.system = wallpaper.SystemWindowColor
 	a.settings.windowColor.offered = appwindow.WindowColorOffered
+	if appicon.Offered() {
+		a.settings.appIcon.choice = func() string { return a.preferences.Global().AppIcon }
+		a.settings.appIcon.choose = func(name string) {
+			if err := services.Preferences.SetAppIcon(name); err != nil {
+				log.Printf("save settings: %v", err)
+			}
+		}
+	}
 	a.settings.windowBlurChoice = func() bool {
 		return w.OwnBlurSupported() && w.CompositorBlurs()
 	}
@@ -786,7 +826,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.overlays = a.overlayPrefs
 	a.settings.decoders.stickers.chosen = func() string { return a.preferences.Global().StickerPlayer }
 	a.settings.decoders.stickers.choose = func(value string) {
-		if err := services.Preferences.SetStickerPlayer(value); err != nil {
+		if err := services.Preferences.SetStickerPlayer(stickerSetting(value)); err != nil {
 			log.Printf("save settings: %v", err)
 		}
 	}
@@ -922,7 +962,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.playlists = make(chan model.Chat, 1)
 		a.downloads.openMessage = a.openDownloaded
 		a.viewer.play = func(gtx layout.Context, m model.Message, start time.Duration, l localization.Catalog) {
-			a.history.playFrom(gtx, m, start, a.viewer.reportPlay, l)
+			a.history.playFromViewer(gtx, a.viewer, a.history.media, m, start, l)
 		}
 		a.configureViewer(a.viewer)
 		// A window of the viewer's own draws the chats' avatars plainly:
@@ -999,13 +1039,27 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				a.comments.openSender = func(m model.Message) { a.openSender(senders, m, a.thread) }
 			}
 		}
+		if sender, ok := store.(model.GiftSender); ok {
+			a.gifts = newGiftSend(source, sender, store.Me, &a.images, w.Invalidate)
+			a.gifts.openChat = a.openGifted
+			a.gifts.page.openSite, a.gifts.page.trustSite, a.gifts.page.siteBrowser = a.openTrustedSite, a.trustSite, a.siteBrowser
+			// In the chat that opens, over its message field.
+			a.gifts.toast = a.chats.toast.Show
+			a.history.sendGift = func() {
+				if c, ok := a.selectedChat(); ok {
+					a.openGiftSend(c)
+				}
+			}
+		}
 		a.configureInfo(a.info, store)
 		a.configureInfo(a.profile.info, store)
 		a.music.attach(a)
 		if services.OpenWindow != nil {
 			a.openWindow = services.OpenWindow
 			a.history.openMusic = a.openMusicWindow
-			a.viewer.popout = a.openViewerWindow
+			if !services.OneWindow {
+				a.viewer.popout = a.openViewerWindow
+			}
 			a.history.openArticle = a.openArticleWindow
 			a.history.openSourceWindow = a.openSourceWindow
 			if a.comments != nil {
@@ -1041,6 +1095,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 			return a.clickedBadges(b, name, senderBadgeSize, false, badgeClicks{openStatus: p.openStatusSet})
 		}
 	}
+	p.openGiftPeer, p.me = a.openGiftPeer, store.Me
 	p.menus = a.menuPrefs
 	p.shortcuts = a.shortcutPrefs
 	p.composer.shortcuts = a.shortcutPrefs
@@ -1123,6 +1178,9 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
+	if p.media != nil {
+		p.media.SetRelease(w.MemoryReleaser())
+	}
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
@@ -1218,6 +1276,10 @@ func (a *App) Close() {
 	if a.cachedAvatars != nil {
 		a.cachedAvatars.media.Close()
 	}
+	if a.gifts != nil {
+		a.gifts.dismiss()
+		a.gifts.page.media.Close()
+	}
 	if a.chats != nil && a.chats.previews != nil {
 		a.chats.previews.media.Close()
 	}
@@ -1248,6 +1310,7 @@ func (a *App) Close() {
 	if a.attachments != nil {
 		a.attachments.Close()
 	}
+	a.releaseHistories()
 	if a.downloads != nil && a.downloads.media != nil {
 		a.downloads.media.Close()
 	}
@@ -1266,6 +1329,7 @@ func (a *App) RequireLogin(l *login.Login) {
 		language:    func() string { return a.preferences.Global().Language },
 		setLanguage: a.setLanguage,
 		proxy:       newProxyDialog(a.proxies),
+		leave:       a.leaveSignIn,
 	}
 	if a.importTData != nil {
 		a.signIn.corner.tdata = newTDataImport(a.importTData, a.window.Invalidate)
@@ -1339,6 +1403,7 @@ func (a *App) dark() bool {
 
 // Theme implements appwindow.Content.
 func (a *App) Theme(gtx layout.Context) *token.Theme {
+	a.takeThemesBack()
 	// Themes keep the fonts they were made with.
 	if v := defaults.FontsVersion(); v != a.themeFonts {
 		a.themeFonts, a.darkTheme, a.lightTheme = v, nil, nil
@@ -1346,24 +1411,44 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 	if colors := (appColors{a.accent(), a.preferences.Global().NeutralSurfaces}); colors != a.themeColors {
 		a.themeColors, a.darkTheme, a.lightTheme = colors, nil, nil
 	}
-	theme := a.lightTheme
 	dark := a.dark()
+	current, other := &a.lightTheme, a.darkTheme
 	if dark {
-		if a.darkTheme == nil {
-			a.darkTheme = defaults.NewTheme(gtx, a.themeColors.scheme(true))
-		}
-		theme = a.darkTheme
-	} else {
-		if a.lightTheme == nil {
-			a.lightTheme = defaults.NewTheme(gtx, a.themeColors.scheme(false))
-		}
-		theme = a.lightTheme
+		current, other = &a.darkTheme, a.lightTheme
 	}
+	if *current == nil {
+		*current = defaults.NewTheme(gtx, a.themeColors.scheme(dark))
+		if other != nil {
+			// The fonts are the same: loaded for each theme, they were in
+			// memory twice once the theme had changed.
+			(*current).TextShaper = other.TextShaper
+		}
+	}
+	theme := *current
 	a.syncPageWindows(dark)
 	a.window.SetFrameDark(dark)
-	a.window.SetFrameColor(theme.Scheme.Surface.Color.AsNRGBA())
+	a.window.SetFrameColor(a.edgeColor(theme.Scheme))
 	a.window.SetTheme(hostTheme(a.themeMode()))
 	return theme
+}
+
+// edgeColor is the color at the window's edges: the surface, or what the
+// screens that take the whole window over (sign-in, both locks) are filled
+// with.
+func (a *App) edgeColor(sc *token.Scheme) color.NRGBA {
+	if a.dataLocked() || a.windowLocked != nil && a.windowLocked.Load() || a.signingIn() {
+		return sc.SurfaceContainerLow.AsNRGBA()
+	}
+	return sc.Surface.Color.AsNRGBA()
+}
+
+// dataLocked reports whether the local data waits for the master password.
+func (a *App) dataLocked() bool {
+	if a.security == nil || a.security.manager == nil {
+		return false
+	}
+	state := a.security.manager.State()
+	return state.Enabled && !state.Unlocked
 }
 
 // accent returns the system's accent color when the application's colors
@@ -1459,6 +1544,9 @@ func (a *App) Update(gtx layout.Context) {
 		d.picker.modal.Update(gtx, d.picker.busy)
 		gtx = gtx.Disabled()
 	}
+	if a.gifts.shown() {
+		gtx = gtx.Disabled()
+	}
 	a.sessionEnded.Update(gtx, a.store)
 	a.connectionFailed.Update(gtx, a.store)
 	a.settings.emojiView.drain()
@@ -1498,6 +1586,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.takeSender(r)
 	default:
 	}
+	a.takeGiftPeer()
 	select {
 	case r := <-a.downloadMessages:
 		a.takeDownloadMessage(r)
@@ -1876,6 +1965,29 @@ func (a *App) openForwarded(chat model.Chat) {
 	a.window.Invalidate()
 }
 
+// openGiftSend opens the dialog that sends a gift to chat.
+func (a *App) openGiftSend(chat model.Chat) {
+	if a.gifts == nil || a.gifts.shown() {
+		return
+	}
+	if t := a.gifts.store.GiftTaker(chat.ID); t.Known && (!t.Offered || t.TakesNothing()) {
+		key := "gift_send.refused"
+		if chat.Kind == model.KindChannel {
+			key = "gift_send.refused_channel"
+		}
+		a.chats.toast.Show(a.catalog().T(key))
+		return
+	}
+	a.gifts.open(chat)
+	a.window.Invalidate()
+}
+
+// openGifted opens chat at its end, where the gift sent to it is.
+func (a *App) openGifted(chat model.Chat) {
+	a.openChat.Store(&chatPick{ID: chat.ID, Chat: &chat, End: true})
+	a.window.Invalidate()
+}
+
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
 	if src, ok := a.store.(model.MediaActivitySource); ok {
@@ -1888,6 +2000,7 @@ func (a *App) Layout(gtx layout.Context) {
 		}
 	}
 	transparent, _ := a.window.Translucency()
+	a.layoutAwayApp(&gtx)
 	a.layoutWindow(gtx, transparent)
 	// A hidden history no longer gets frames to check its chat and permissions.
 	for _, p := range pages {
@@ -1960,8 +2073,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	decoderPrefs := a.preferences.Global()
 	paused := decoderPrefs.PauseInactive && !a.focused
 	withEffects(gtx, &a.effects, paused)
+	configureSystemDecoding(decoderPrefs)
 	configureMedia := func(m *chatmedia.Manager) {
-		m.ConfigureDecoders(decoderPrefs.StickerPlayer == "wasm", decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
+		m.ConfigureDecoders(stickersInSandbox(decoderPrefs.StickerPlayer), decoderPrefs.AnimationPlayer == "wasm", decoderPrefs.FFmpegPath)
 		m.SetHardware(hardwareVideoFor(decoderPrefs.Graphics))
 		m.SetPaused(paused)
 	}
@@ -1995,6 +2109,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		configureMedia(a.comments.media)
 		defer mediaFrame(gtx, a.comments.media)()
 	}
+	if a.gifts.shown() {
+		configureMedia(a.gifts.page.media)
+		defer mediaFrame(gtx, a.gifts.page.media)()
+	}
 	if a.section.kind != sectionNews && a.thread != nil && a.thread.news {
 		if a.news.panelOpen {
 			a.comments.save(true)
@@ -2018,13 +2136,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if !transparent || a.preferences.Global().WindowTransparency == 0 {
 		opaqueBackground()
 	}
-	if a.security != nil && a.security.manager != nil {
-		state := a.security.manager.State()
-		if state.Enabled && !state.Unlocked {
-			opaqueBackground()
-			a.security.UnlockLayout(gtx, a.catalog())
-			return
-		}
+	if a.dataLocked() {
+		opaqueBackground()
+		a.security.UnlockLayout(gtx, a.catalog())
+		return
 	}
 	if a.windowLocked != nil && a.windowLocked.Load() {
 		opaqueBackground()
@@ -2051,7 +2166,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.updateInlineActions()
 	inlineGtx := gtx
-	if a.inline.dialog != nil {
+	if a.inline.dialog != nil || a.gifts.shown() {
 		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
@@ -2311,13 +2426,20 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.info.Layout(infoGtx, a.catalog(), animate)
 	}
 	pagevideo.Cover(overlayGtx, false)
+	asked, viewerGtx := a.playerAskedOver(), overlayGtx
+	if asked != nil {
+		viewerGtx = viewerGtx.Disabled()
+	}
 	if a.viewer != nil {
 		if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
 			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)
 		}
-		a.viewer.Layout(overlayGtx, a.catalog(), animate)
+		a.viewer.Layout(viewerGtx, a.catalog(), animate)
 	}
-	a.layoutBoxViewer(overlayGtx)
+	a.layoutBoxViewer(viewerGtx)
+	if asked != nil {
+		a.layoutPlayerChoice(overlayGtx, asked)
+	}
 	// An emoji, a sticker or a GIF held, over everything, taking nothing.
 	a.history.layoutHoldPreview(overlayGtx)
 	if a.comments != nil {
@@ -2331,6 +2453,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			a.history.linkDialog(overlayGtx, a.catalog())
 		}
 		a.history.tgLinkDialog(overlayGtx, a.catalog())
+		if a.history.playerChoice.viewer == nil {
+			a.history.playerDialog(overlayGtx, a.catalog())
+		}
 		a.history.stickers.layout(overlayGtx, a.history, a.catalog())
 		a.history.forwardDialog(overlayGtx, a.catalog())
 		a.news.interests.layout(overlayGtx, a)
@@ -2355,6 +2480,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.notifyOffer != nil {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
+	a.gifts.layout(inlineGtx, a.catalog(), animate)
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -2519,6 +2645,7 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 // handle where the platform has none to give, or once the window is gone.
 func (a *App) SetNativeView(view uintptr, caption int) {
 	a.nativeView, a.nativeCaption = view, caption
+	miniapp.SetHostView(view)
 	if view == 0 {
 		// The window is gone: its hosted web view cannot stay in it.
 		a.news.closeSite()
@@ -2580,8 +2707,63 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.wallet != nil && a.wallet.media != nil {
 		a.wallet.media.Release()
 	}
+	if a.gifts != nil {
+		a.gifts.page.media.Release()
+	}
 	a.images.Release()
 	a.effects = effects{}
+	a.putThemesAway()
+	a.releaseHistories()
+}
+
+// themesAwayFor is how long a hidden window keeps its themes: a little less
+// than it takes appwindow to give the memory back, so that they go with the
+// rest.
+const themesAwayFor = 4 * time.Second
+
+// awayThemes are the themes of a hidden window, to show it with again.
+type awayThemes struct{ light, dark *token.Theme }
+
+// putThemesAway lets go of the themes, unless the window is shown again
+// soon. They hold the fonts loaded for the text drawn, their glyphs and the
+// lines laid out: tens of MB, which a frame makes anew in about 100 ms.
+func (a *App) putThemesAway() {
+	if a.lightTheme == nil && a.darkTheme == nil {
+		return
+	}
+	away := &awayThemes{}
+	// The fields keep the shaper they were drawn with: they are left an
+	// empty one.
+	shapers := map[*text.Shaper]*text.Shaper{}
+	detached := func(theme *token.Theme) *token.Theme {
+		if theme == nil {
+			return nil
+		}
+		if shapers[theme.TextShaper] == nil {
+			shapers[theme.TextShaper] = theme.TextShaper.Detach()
+		}
+		moved := *theme
+		moved.TextShaper = shapers[theme.TextShaper]
+		return &moved
+	}
+	away.light, away.dark = detached(a.lightTheme), detached(a.darkTheme)
+	a.lightTheme, a.darkTheme = nil, nil
+	a.away.Store(away)
+	time.AfterFunc(themesAwayFor, func() { a.away.CompareAndSwap(away, nil) })
+}
+
+// takeThemesBack takes the themes put away, if they are still there.
+func (a *App) takeThemesBack() {
+	if away := a.away.Swap(nil); away != nil {
+		a.lightTheme, a.darkTheme = away.light, away.dark
+	}
+}
+
+// releaseHistories has the store let go of the chats not on screen.
+func (a *App) releaseHistories() {
+	if s, ok := a.store.(model.HistoryReleaser); ok {
+		s.ReleaseHistories()
+	}
 }
 
 // mediaFrame begins the frame of m on the frame's clock and returns what
@@ -2641,6 +2823,9 @@ func (a *App) SetFocused(focused bool) {
 	}
 	a.focused = focused
 	a.shownFocus.Store(focused)
+	if focused {
+		a.gifts.returned()
+	}
 	a.tellGhost()
 	// A frame drawn now pauses the animations, or plays them again.
 	a.window.Invalidate()
@@ -2688,8 +2873,11 @@ func (a *App) tellGhost() {
 		// Before Local Premium: it starts looking for a channel.
 		if id := a.accountID(); id != "" && id != a.storageTold {
 			a.storageTold = id
-			storage.RememberStorage(model.StorageBinding(a.preferences.StorageChannelOf(id)), func(b model.StorageBinding) {
-				if err := a.preferences.SetStorageChannelOf(id, preferences.StorageChannel(b)); err != nil {
+			// The store keeps the function for as long as the account runs:
+			// with a in it, it kept a window closed to the tray.
+			prefs := a.preferences
+			storage.RememberStorage(model.StorageBinding(prefs.StorageChannelOf(id)), func(b model.StorageBinding) {
+				if err := prefs.SetStorageChannelOf(id, preferences.StorageChannel(b)); err != nil {
 					log.Printf("save settings: %v", err)
 				}
 			})
@@ -2717,16 +2905,36 @@ func (a *App) SetMinimized(minimized bool) {
 	if minimized && a.wallet != nil {
 		a.wallet.dismissOverlays()
 	}
-	if minimized && a.windowLocked != nil && a.security != nil &&
-		a.security.manager != nil && a.security.manager.State().Unlocked &&
-		a.security.manager.Enabled() && !a.signingIn() &&
-		a.preferences.Global().LockOnMinimize {
-		a.windowLocked.Store(true)
-		a.window.SetTitle(a.catalog().T("app.title"))
-		a.music.CloseWindow()
-		a.viewerWindows.closeAll()
-		a.articleWindows.closeAll()
+	// The window is told of one time out of sight more than once: as
+	// minimized and as suspended, and with each change of it meanwhile.
+	if minimized && !a.outOfSight {
+		a.LockHidden()
 	}
+	a.outOfSight = minimized
+}
+
+// LockHidden locks the window as it goes out of sight, if the settings ask
+// for it, and reports whether it is locked. A browser's page calls it for a
+// tab left: the window is not minimized then, and what it plays goes on. The
+// system's dialog for files does not lock it.
+func (a *App) LockHidden() bool {
+	if a.windowLocked == nil || a.security == nil || a.security.manager == nil ||
+		!a.security.manager.State().Unlocked || !a.security.manager.Enabled() || a.signingIn() {
+		return false
+	}
+	if a.windowLocked.Load() {
+		return true
+	}
+	if !a.preferences.Global().LockOnMinimize || underSystemDialog() {
+		return false
+	}
+	a.windowLocked.Store(true)
+	a.window.SetTitle(a.catalog().T("app.title"))
+	a.music.CloseWindow()
+	a.viewerWindows.closeAll()
+	a.articleWindows.closeAll()
+	a.window.Invalidate()
+	return true
 }
 
 // updateVisualLock returns true only while the lock screen still owns this
@@ -2868,6 +3076,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.openForwarded(chat)
 	}
 	p.renderer.avatar = a.layoutAvatar
+	p.renderer.openGiftPeer = a.openGiftPeer
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
 	p.renderer.files = a.attachments
@@ -2906,6 +3115,9 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.viewer.OpenShared(m.Key.ChatID, m, p.messages, p.section, at)
 	}
 	p.renderer.videoEngine = a.videoEngine
+	if a.gifts != nil {
+		p.giftTaker, p.sendGift = a.gifts.store.GiftTaker, a.openGiftSend
+	}
 	p.openAvatar = func(gtx layout.Context, chat model.Chat) {
 		if a.viewer.OpenProfile(chat.ID) {
 			a.animateAvatarOpening(gtx, &p.avatar, chat, a.window.Motion.AnimationsEnabled())

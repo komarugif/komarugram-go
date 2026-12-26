@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package mockstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"komarugram/internal/messenger/model"
+)
+
+var _ model.StickerSetStore = (*Store)(nil)
+
+// The IDs of the demo's sticker sets. Those of a directory's (UseDir) go on
+// from dirPacks.
+const (
+	// demoPacks sets are in the picker, 1 and on.
+	demoPacks = 12
+	// demoVideoPack is of the video sticker, and is not added at first.
+	demoVideoPack = demoPacks + 1
+	dirPacks      = 1000
+)
+
+var errNoStickerSet = errors.New("the demo has no such sticker set")
+
+// demoSetRef names the demo's set id, as the media of its stickers do.
+func demoSetRef(id int64) *model.StickerSetRef { return &model.StickerSetRef{Type: "id", ID: id} }
+
+// demoPack is the demo's own set id.
+func demoPack(id int64) model.PickerPack {
+	if id == demoVideoPack {
+		media := model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/webm", MIMEType: "video/webm", Width: 512, Height: 512, StickerSet: demoSetRef(id)}}
+		return model.PickerPack{ID: id, Title: "Demo video", Ref: *demoSetRef(id), Items: []model.PickerItem{{ID: "demo/webm", Emoji: "🙂", Media: media}}}
+	}
+	p := model.PickerPack{ID: id, Title: fmt.Sprintf("Demo %d", id), Ref: *demoSetRef(id)}
+	for i := range 20 {
+		media := model.Message{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "demo/tgs", MIMEType: "application/x-tgsticker", Width: 512, Height: 512, StickerSet: demoSetRef(id)}}
+		p.Items = append(p.Items, model.PickerItem{ID: fmt.Sprintf("demo/sticker/%d/%d", id, i), Emoji: "🙂", Media: media})
+	}
+	return p
+}
+
+// packs are all the sets of the demo, the directory's first.
+func (s *Store) packs() []model.PickerPack {
+	var packs []model.PickerPack
+	if s.dir != nil {
+		packs = append(packs, s.dir.packs...)
+	}
+	for id := int64(1); id <= demoVideoPack; id++ {
+		packs = append(packs, demoPack(id))
+	}
+	return packs
+}
+
+// packAdded tells whether the set id is among the user's; s.mu is held.
+func (s *Store) packAdded(id int64) bool {
+	if added, changed := s.packsChanged[id]; changed {
+		return added
+	}
+	return id != demoVideoPack
+}
+
+// StickerSet implements model.StickerSetStore.
+func (s *Store) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.StickerSet, error) {
+	if err := ctx.Err(); err != nil {
+		return model.StickerSet{}, err
+	}
+	for _, p := range s.packs() {
+		if p.Ref == ref {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return model.StickerSet{Ref: ref, Title: p.Title, Count: len(p.Items), Items: p.Items, Installed: s.packAdded(p.ID)}, nil
+		}
+	}
+	return model.StickerSet{}, errNoStickerSet
+}
+
+// SetStickerSetInstalled implements model.StickerSetStore in memory: the
+// picker shows the sets that are added.
+func (s *Store) SetStickerSetInstalled(ctx context.Context, ref model.StickerSetRef, installed bool) error {
+	if _, err := s.StickerSet(ctx, ref); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.packsChanged == nil {
+		s.packsChanged = map[int64]bool{}
+	}
+	s.packsChanged[ref.ID] = installed
+	return nil
+}

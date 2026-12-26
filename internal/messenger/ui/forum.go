@@ -285,7 +285,13 @@ func (f *forumPage) layoutTopicText(gtx layout.Context, t model.Topic, line *pre
 	macro := op.Record(gtx.Ops)
 	timeDims := layout.Dimensions{}
 	if !t.LastTime.IsZero() {
-		timeDims = label(gtx, chatTime(t.LastTime, now, l), token.TypestyleLabelSmall, text, 1)
+		state := t.LastSendState()
+		if t.Closed && state != model.SendFailed {
+			// A closed topic has the lock in its place, as Telegram
+			// Desktop's.
+			state = model.SendNone
+		}
+		timeDims = markedTime(gtx, state, chatTime(t.LastTime, now, l), text, accent)
 	}
 	timeCall := macro.Stop()
 	offset(gtx, image.Pt(area.Max.X-timeDims.Size.X, area.Min.Y+gtx.Dp(2)), func(gtx layout.Context) layout.Dimensions {

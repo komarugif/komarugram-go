@@ -234,7 +234,15 @@ type chatPage struct {
 	polls     map[model.MessageID]*pollState
 	pollVotes pollVotesDialog
 	// gift is the dialog of a gift of the history, opened by its card.
-	gift     *giftDialog
+	gift *giftDialog
+	// openGiftPeer opens the info of a peer the gift's dialog names; nil
+	// where there is none to open. me is the account, who sent the gifts
+	// outgoing.
+	openGiftPeer func(*giftDialog, giftPeer)
+	me           func() model.Profile
+	// sendGift opens the dialog that sends a gift to the open chat; nil
+	// where the client cannot.
+	sendGift func()
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
@@ -302,6 +310,13 @@ type chatPage struct {
 	// header's avatar is drawn in and which a click on it opens; nil for a
 	// store without them.
 	stories model.PeerStoryRing
+	// quotes are the runs of the quotes drawn: see quoteRuns.
+	quotes map[model.MessageKey]quotedRuns
+	// sizing is set while a caption is laid out for its size alone
+	// (captionWidth): its glyphs are left out.
+	sizing bool
+	// barsHeight is the height of the bars over the history, on its page.
+	barsHeight int
 	// communityOf is the community a chat is one of, 0 for none, whose
 	// badge over the header's avatar communityBadge clicks; nil for none.
 	communityOf    func(chat int64) int64
@@ -825,6 +840,7 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 	pinned := p.pinnedHeight(gtx, c.ID)
 	translate := p.translationBarHeight(gtx)
 	bar := playing + pinned + translate
+	p.barsHeight = bar
 	if bar == 0 {
 		dims := p.layoutHistory(gtx, c, l, animate)
 		p.layoutTranslationOverlays(gtx, 0, l)
@@ -973,6 +989,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		history = p.source.History(c.ID)
 	}
 	p.threadRoot = history.ThreadRoot
+	if p.thread && fresh && p.restored && len(history.Messages) == 0 && history.LoadingOlder {
+		// The thread is read anew, as after updates missed: it opens at its
+		// end, not where the messages let go of were scrolled to.
+		p.restored = false
+		p.list = scroll.List{List: layout.List{Axis: layout.Vertical, ScrollToEnd: true}}
+	}
 	known := p.newest
 	if fresh {
 		p.newest = 0
@@ -1017,7 +1039,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	if recording {
 		record = op.Record(gtx.Ops)
 	}
+	// The wallpaper is the page's, as Telegram Desktop's is the window's: the
+	// bars over the history cover its top, and it neither moves nor changes
+	// its scale when a chat has other ones, or they come and go.
+	page := image.Pt(size.X, size.Y+p.barsHeight)
 	if p.appearance != nil {
+		p.appearance.SetPage(page)
 		p.appearance.Update(c.ID, token.IsDarkColorSet(sc.Surface))
 	}
 	// Past rowsWidth rows are laid out as in it: a wider history keeps the
@@ -1099,15 +1126,24 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	top, bottom, tail := 0, 0, gtx.Dp(80)
 	// cover is how much of the history's bottom the composer hides.
 	cover := 0
+	reply, bar := 0, composerBarHeight(gtx, size)
+	if p.composer != nil {
+		if !p.frozen.Frozen() {
+			// The strip of the message replied to takes room over the
+			// composer.
+			reply = p.composer.replyHeight(gtx, c.ID, classic) + p.keyboardHeight(gtx, classic, size)
+		}
+		// The bar's height leaves room for the strip.
+		bar = p.composer.barHeight(gtx, p, c.ID, size, classic)
+	}
 	if p.composer != nil && !classic {
-		cover = floatingComposerCover(gtx, size)
+		cover = floatingComposerCover(gtx, size, bar)
+		tail += bar - composerBarHeight(gtx, size)
 	}
 	if classic {
-		bottom, tail = composerBarHeight(gtx, size), gtx.Dp(8)
+		bottom, tail = bar, gtx.Dp(8)
 	}
-	if p.composer != nil && !p.frozen.Frozen() {
-		// The strip of the message replied to takes room over the composer.
-		reply := p.composer.replyHeight(gtx, c.ID, classic) + p.keyboardHeight(gtx, classic, size)
+	if reply > 0 {
 		if classic {
 			bottom += reply
 		} else {
@@ -1130,7 +1166,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		area := clip.Rect{Max: image.Pt(size.X, max(0, size.Y-bottom))}.Push(gtx.Ops)
 		fillRect(gtx, sc.SurfaceContainerLow, size)
 		if p.appearance != nil {
-			p.appearance.Background(gtx)
+			paper := gtx
+			paper.Constraints = layout.Exact(page)
+			offset(paper, image.Pt(0, -p.barsHeight), func(gtx layout.Context) layout.Dimensions {
+				p.appearance.Background(gtx)
+				return layout.Dimensions{Size: page}
+			})
 		}
 		area.Pop()
 	}
@@ -1288,7 +1329,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.mediaError, p.notice = nil, ""
 	p.errorMu.Unlock()
 	if mediaErr != nil {
-		p.toast.Show(mediaErrorText(mediaErr))
+		p.toast.Show(openErrorText(mediaErr, l))
 	}
 	if notice != "" {
 		p.toast.Show(notice)
@@ -1345,7 +1386,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
 	p.membershipDialog(gtx, l)
-	p.playerDialog(gtx, l)
+	if p.playerChoice.viewer == nil {
+		p.playerDialog(gtx, l)
+	}
 	p.forwardDialog(gtx, l)
 	p.emojiPacks.layout(gtx, p, l)
 	p.stickers.layout(gtx, p, l)
@@ -1791,6 +1834,8 @@ func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTex
 	if capture {
 		text.Advances, text.Extents, text.Ends = &sc.advances, &sc.extents, &sc.ends
 	}
+	// Nobody sees a row laid out off screen either.
+	text.Measure = p.sizing || p.measuring
 	text.Alignment = block.style.align
 	if runs[0].Pre {
 		text.WrapPolicy = styledtext.WrapGraphemes

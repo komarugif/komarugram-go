@@ -14,6 +14,7 @@ import (
 )
 
 type membershipTestSource struct {
+	model.GiftSender
 	model.ConversationStore
 	state       model.ChatMembership
 	plan        model.LeavePlan
@@ -134,7 +135,8 @@ func newsMembershipHarness(h *composerHarness, inNews bool) *membershipTestSourc
 	h.withHeader = true
 	restrictComposer(h, model.SendPermissions{Unavailable: true, Broadcast: true})
 	s := &membershipTestSource{ConversationStore: h.p.source, state: model.ChatMembership{Known: true, Channel: true, Broadcast: true, Left: true, InNews: inNews}, newsChanges: make(chan bool, 1)}
-	h.p.source = s
+	s.GiftSender = giftsTaken{}
+	h.p.source, h.p.sendGift = s, func() {}
 	h.p.composer.pickerOpen = false
 	h.frame()
 	return s

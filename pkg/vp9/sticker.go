@@ -26,9 +26,12 @@ type Sticker struct {
 	runtime *Runtime
 	// page, in a browser, plays the sticker in place of the decoders, which
 	// are opened only when it cannot.
-	page   *page
-	colour *Decoder
-	alpha  *Decoder
+	page *page
+	// system makes the decoders in place of the sandbox's, nil without:
+	// until one of them fails.
+	system func() (FrameDecoder, error)
+	colour FrameDecoder
+	alpha  FrameDecoder
 	// planes and mask are frame index as decoded, in the decoders' buffers;
 	// mask is nil for an opaque frame.
 	planes, mask *image.YCbCr
@@ -41,8 +44,22 @@ type Sticker struct {
 	scaler   resample.VideoScaler
 }
 
+// FrameDecoder decodes a stream of VP9 a frame at a time: Decoder, or one of
+// the system's. The picture holds until the next call.
+type FrameDecoder interface {
+	Decode(ctx context.Context, packet []byte) (*image.YCbCr, error)
+	Close(ctx context.Context)
+}
+
 // OpenSticker demuxes data and prepares its streams for playback.
 func (r *Runtime) OpenSticker(ctx context.Context, name string, data []byte) (*Sticker, error) {
+	return r.OpenStickerWith(ctx, name, data, nil)
+}
+
+// OpenStickerWith is OpenSticker with decoders that system makes for streams
+// of a size, where it is not nil; those of the sandbox decode a sticker that
+// they fail on.
+func (r *Runtime) OpenStickerWith(ctx context.Context, name string, data []byte, system func(size image.Point) (FrameDecoder, error)) (*Sticker, error) {
 	file, err := webm.Demux(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
@@ -67,27 +84,51 @@ func (r *Runtime) OpenSticker(ctx context.Context, name string, data []byte) (*S
 	if sticker.page = openPage(file, r.maxSide); sticker.page != nil {
 		return sticker, nil
 	}
+	if system != nil {
+		sticker.system = func() (FrameDecoder, error) { return system(sticker.Size) }
+	}
 	if err := sticker.open(ctx); err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return sticker, nil
 }
 
-// open makes the sticker's decoders.
+// open makes the sticker's decoders, the sandbox's where the system has none.
 func (s *Sticker) open(ctx context.Context) error {
-	var err error
-	if s.colour, err = s.runtime.NewDecoder(ctx); err != nil {
+	if s.system != nil {
+		if s.openWith(ctx, s.system) == nil {
+			return nil
+		}
+		s.system = nil
+	}
+	return s.openWith(ctx, func() (FrameDecoder, error) {
+		d, err := s.runtime.NewDecoder(ctx)
+		if err != nil {
+			return nil, err // Not a nil *Decoder in an interface.
+		}
+		return d, nil
+	})
+}
+
+func (s *Sticker) openWith(ctx context.Context, decoder func() (FrameDecoder, error)) error {
+	colour, err := decoder()
+	if err != nil {
 		return err
 	}
 	if s.File.HasAlpha() {
-		if s.alpha, err = s.runtime.NewDecoder(ctx); err != nil {
-			s.colour.Close(ctx)
-			s.colour = nil
+		alpha, err := decoder()
+		if err != nil {
+			colour.Close(ctx)
 			return err
 		}
+		s.alpha = alpha
 	}
+	s.colour = colour
 	return nil
 }
+
+// InSystem reports whether the system's decoders decode the sticker.
+func (s *Sticker) InSystem() bool { return s.system != nil }
 
 // InPage reports whether the browser decodes the sticker: its frames then
 // come ready to show, and one kept in planes would cost more than another.
@@ -236,7 +277,8 @@ func (s *Sticker) seek(ctx context.Context, elapsed time.Duration) error {
 	if target < s.index || s.index < 0 {
 		start = 0
 	}
-	for retried := false; ; retried = true {
+	retried := false
+	for {
 		err := s.decodeTo(ctx, start, target)
 		if err == nil {
 			s.index = target
@@ -248,8 +290,13 @@ func (s *Sticker) seek(ctx context.Context, elapsed time.Duration) error {
 		// machine, under other work, an ordinary frame can take that long:
 		// it is decoded once more, from the first frame, in new decoders. A
 		// hostile file takes the limit twice, no more.
-		if retried || !errors.Is(err, sandbox.ErrSlow) {
+		if s.system != nil && ctx.Err() == nil {
+			// The system's decoder failed: the sandbox decodes it.
+			s.system = nil
+		} else if retried || !errors.Is(err, sandbox.ErrSlow) {
 			return err
+		} else {
+			retried = true
 		}
 		if reopenErr := s.reopen(ctx); reopenErr != nil {
 			return err
@@ -277,7 +324,7 @@ func (s *Sticker) reopen(ctx context.Context) error {
 // decode decodes frame i of both streams into planes and mask.
 func (s *Sticker) decode(ctx context.Context, i int) error {
 	frame := s.File.Frames[i]
-	if colors, ok := packetColors(frame.Data, s.Size.X, s.Size.Y); ok {
+	if colors, ok := PacketColors(frame.Data, s.Size.X, s.Size.Y); ok {
 		s.scaler.Colors = colors
 	}
 	colour, err := s.colour.Decode(ctx, frame.Data)

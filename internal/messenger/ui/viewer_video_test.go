@@ -63,7 +63,7 @@ func TestViewerGIFsStayInTheSandbox(t *testing.T) {
 	var images imageOps
 	v := newMediaViewer(mockstore.New(time.Now(), 0), &images, func() {})
 	defer v.Destroy()
-	configureViewerDecoders(v, false, "")
+	configureViewerDecoders(v, false, true, "")
 	for _, m := range []*chatmedia.Manager{v.full, v.mid, v.thumbs} {
 		if !m.SandboxGIFs() {
 			t.Fatal("a GIF of the viewer goes to FFmpeg")
@@ -117,7 +117,7 @@ func videoViewer(t *testing.T, engine string) (*viewerHarness, model.Message, *[
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &viewerHarness{t: t, store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
+	h := &viewerHarness{t: t, size: image.Pt(800, 600), store: newGalleryStore(), now: time.Unix(1000, 0), changed: make(chan struct{}, 64)}
 	m := &h.store.photos[1]
 	m.Kind = model.MessageVideo
 	m.Media = &model.MessageMedia{ID: "v20/file", MIMEType: "video/mp4", Width: 720, Height: 1280, Duration: 36 * time.Second, Size: int64(len(data)),

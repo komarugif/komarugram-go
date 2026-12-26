@@ -118,7 +118,7 @@ func (v *Video) Next(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	v.sample = sample
-	if colors, ok := packetColors(sample, v.track.width, v.track.height); ok {
+	if colors, ok := PacketColors(sample, v.track.width, v.track.height); ok {
 		v.scaler.Colors = colors
 	}
 	picture, err := v.decoder.Decode(ctx, sample)

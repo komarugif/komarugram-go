@@ -35,11 +35,15 @@ const (
 	// the user picked for them or the one found. It is a fallback: offered
 	// when no player is installed, or when the user chose it.
 	Chromium Kind = "chromium"
+	// System is any app that opens the file, the one the user picks when
+	// Android asks: a fallback too, of Android alone, where players are apps
+	// (HandOver).
+	System Kind = "system"
 )
 
 // Kinds lists the supported players in the order they are preferred when
 // the user has not chosen one: those that run on this system.
-var Kinds = runnable([]Kind{MPV, VLC, Chromium})
+var Kinds = runnable([]Kind{MPV, VLC, Chromium, System})
 
 // runnable are those of kinds that run on this system.
 func runnable(kinds []Kind) []Kind {
@@ -66,7 +70,7 @@ func (k Kind) Title() string {
 // Fallback reports whether the kind is not a player of its own but a way to
 // play without one: it has no path of its own to point at, and is picked
 // over a player only when the user chose it.
-func (k Kind) Fallback() bool { return k == Chromium }
+func (k Kind) Fallback() bool { return k == Chromium || k == System }
 
 // Status is what the player reports about the current file.
 type Status struct {
@@ -100,8 +104,11 @@ func (k Kind) FlatpakID() string { return flatpakIDs[k] }
 
 // Find returns the executable of the player found on this system — on PATH,
 // as a flatpak, or where its Windows installer puts it — or "" if there is
-// none that can be driven here.
+// none that can be driven here. On Android it is the app's package.
 func (k Kind) Find() string {
+	if HandsOver {
+		return appPackage(k)
+	}
 	if k == Chromium {
 		return miniapp.Browser()
 	}
@@ -136,7 +143,7 @@ func (k Kind) Available() bool {
 // Resolve returns the executable to run for the player: custom, the path the
 // user gave, while it is still there, and otherwise the one found.
 func (k Kind) Resolve(custom string) string {
-	if custom != "" && program.IsExecutable(custom) {
+	if !HandsOver && custom != "" && program.IsExecutable(custom) {
 		return custom
 	}
 	return k.Find()

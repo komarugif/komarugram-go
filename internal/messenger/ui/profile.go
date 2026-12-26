@@ -133,7 +133,7 @@ func (p *profilePage) Update(gtx layout.Context, me model.Profile, invalidate fu
 			return
 		}
 		p.editing, p.problem = true, nil
-		p.first.editor.SetText(me.FirstName)
+		fillField(&p.first.editor, me.FirstName)
 		p.last.editor.SetText(me.LastName)
 		p.username.editor.SetText(me.Username)
 		p.bio.editor.SetText(me.Bio)
@@ -155,6 +155,8 @@ func (p *profilePage) Update(gtx layout.Context, me model.Profile, invalidate fu
 			if i == len(fields)-1 {
 				submit = true
 			} else {
+				next := &fields[i+1].editor
+				next.SetCaret(next.Len(), next.Len())
 				fields[i+1].Focus(gtx)
 			}
 		}

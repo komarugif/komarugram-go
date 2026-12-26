@@ -68,9 +68,10 @@ func openInPage(base string, params miniapp.Params, l Launch) (app App, err erro
 		"address": base + "#" + params.Fragment(),
 		"title":   l.Title,
 		"theme":   l.Request.Theme,
-		"texts":   map[string]any{"silent": l.Silent, "tab": l.NewTab},
-		"told":    told,
-		"closed":  closed,
+		"texts": map[string]any{"silent": l.Silent, "tab": l.NewTab,
+			"ok": l.Words.OK, "close": l.Words.Close, "cancel": l.Words.Cancel},
+		"told":   told,
+		"closed": closed,
 	})
 	return a, nil
 }

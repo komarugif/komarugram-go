@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-//go:build !windows && !linux
+//go:build !windows && (!linux || android)
 
 package install
 

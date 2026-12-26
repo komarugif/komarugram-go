@@ -220,6 +220,9 @@ type Global struct {
 	// windows draw by themselves and, with SystemAccent, the accent. 0 is
 	// the system's, the color the theme wrote.
 	WindowColor uint32 `json:"window_color,omitempty"`
+	// AppIcon is the application's icon, a name of appicon: "" is the
+	// default one, and the New Year's in its days.
+	AppIcon string `json:"app_icon,omitempty"`
 	// Player is the external player videos open in; empty until the user
 	// chooses one, which is asked only when more than one is installed.
 	Player player.Kind `json:"player,omitempty"`
@@ -231,13 +234,17 @@ type Global struct {
 	// miniapp.CheckBrowser accepted; empty for the one found.
 	BrowserPath string `json:"browser_path,omitempty"`
 	FFmpegPath  string `json:"ffmpeg_path,omitempty"`
-	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm.
+	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm; system
+	// for the system's decoders where there are any (pkg/mediacodec), which
+	// are offered there in place of ffmpeg, and elsewhere is as empty. Empty
+	// is the sandbox there, if it compiles its decoder.
 	StickerPlayer string `json:"sticker_player,omitempty"`
 	// AnimationPlayer plays GIFs and animated avatars, which are MP4: empty
-	// for automatic selection, or ffmpeg/wasm.
+	// for automatic selection, or ffmpeg/wasm/system.
 	AnimationPlayer string `json:"animation_player,omitempty"`
 	// AudioPlayer plays voice messages and music: empty or wasm for the
-	// client's own, external for mpv or VLC.
+	// client's own, external for mpv or VLC, system for the system's decoder
+	// of M4A, which an empty one takes too where there is one.
 	AudioPlayer string `json:"audio_player,omitempty"`
 	// VideoPlayer plays videos: empty or internal for the viewer, which
 	// plays them in the sandbox or with FFmpeg as AnimationPlayer chooses,
@@ -519,6 +526,9 @@ type Notify struct {
 	// AllAccounts tells of every account's messages, not only of the one
 	// used last.
 	AllAccounts bool `json:"all_accounts"`
+	// Background keeps the client running out of sight, where the system
+	// would stop it: on Android, at the price of a notification that stays.
+	Background bool `json:"background"`
 	// Offered is set once a browser's client has offered to ask the browser
 	// for its permission: it does not offer again.
 	Offered bool `json:"offered,omitempty"`
@@ -990,7 +1000,7 @@ func defaults() Global {
 		Overlays:       Overlays{Transparency: 30, MenusBlur: true, ToastsBlur: true, Shadow: ShadowDefault},
 		Ghost:          Ghost{ReadOnInteract: true},
 		Keep:           Keep{Deleted: true, Edits: true},
-		Notify:         Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true},
+		Notify:         Notify{Desktop: true, Sound: true, Name: true, Text: true, Private: true, Groups: true, Channels: true, AllAccounts: true, Background: true},
 		Look:           Look{BubbleRadius: BubbleRadiusMax, AvatarCorners: AvatarRound},
 	}
 }
@@ -1209,10 +1219,10 @@ func validate(g Global) error {
 	if g.Look.BubbleRadius < 0 || g.Look.BubbleRadius > BubbleRadiusMax || g.Look.AvatarCorners < 0 || g.Look.AvatarCorners > AvatarRound {
 		return errors.New("invalid look")
 	}
-	if g.StickerPlayer != "" && g.StickerPlayer != "ffmpeg" && g.StickerPlayer != "wasm" {
+	if g.StickerPlayer != "" && g.StickerPlayer != "ffmpeg" && g.StickerPlayer != "system" && g.StickerPlayer != "wasm" {
 		return errors.New("invalid sticker player")
 	}
-	if g.AnimationPlayer != "" && g.AnimationPlayer != "ffmpeg" && g.AnimationPlayer != "wasm" {
+	if g.AnimationPlayer != "" && g.AnimationPlayer != "ffmpeg" && g.AnimationPlayer != "system" && g.AnimationPlayer != "wasm" {
 		return errors.New("invalid animation player")
 	}
 	if g.AudioVolume < 0 || g.AudioVolume > 100 {
@@ -1236,7 +1246,7 @@ func validate(g Global) error {
 	if g.SharedColumns != 0 && (g.SharedColumns < SharedColumnsMin || g.SharedColumns > SharedColumnsMax) {
 		return errors.New("invalid shared columns")
 	}
-	if g.AudioPlayer != "" && g.AudioPlayer != "wasm" && g.AudioPlayer != "external" {
+	if g.AudioPlayer != "" && g.AudioPlayer != "wasm" && g.AudioPlayer != "system" && g.AudioPlayer != "external" {
 		return errors.New("invalid audio player")
 	}
 	if g.VideoPlayer != "" && g.VideoPlayer != "internal" && g.VideoPlayer != "external" {
@@ -1245,7 +1255,7 @@ func validate(g Global) error {
 	if d := g.Graphics.GIFDecoder; d != GIFDecoderAuto && d != GIFDecoderHardware && d != GIFDecoderSoftware {
 		return errors.New("invalid GIF decoder")
 	}
-	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium {
+	if g.Player != "" && g.Player != player.MPV && g.Player != player.VLC && g.Player != player.Chromium && g.Player != player.System {
 		return errors.New("invalid external player")
 	}
 	if g.Overlays.Transparency < 0 || g.Overlays.Transparency > TransparencyMax {
@@ -1978,6 +1988,11 @@ func (s *Store) SetViewerBlur(on bool) error {
 // the window itself, or the compositor.
 func (s *Store) SetWindowBlurOwn(own bool) error {
 	return s.change(func(g *Global) { g.WindowBlurOwn = own })
+}
+
+// SetAppIcon chooses the application's icon, one of appicon.Choices.
+func (s *Store) SetAppIcon(name string) error {
+	return s.change(func(g *Global) { g.AppIcon = name })
 }
 
 // SetWindowColor chooses the color of the windows on Windows 7 without

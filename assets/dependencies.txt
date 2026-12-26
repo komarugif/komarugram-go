@@ -3,4 +3,4 @@
 # Kept in step with go.mod (AGENTS.md); assets' test compares them.
 Gio gioui.org v0.10.2
 gotd github.com/gotd/td v0.180.0
-wazero github.com/tetratelabs/wazero v1.12.0
+wazero github.com/tetratelabs/wazero v1.12.1-0.20261207235831-403749ff39e0

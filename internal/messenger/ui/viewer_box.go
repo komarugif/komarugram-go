@@ -233,7 +233,7 @@ func (a *App) openBoxFiles(p *chatPage, media *boxMedia, chat int64, current mod
 	// What it makes goes back to the box, and its stickers come from the account.
 	v.editSink, v.stickerStore = media.edit, p.source
 	v.play = func(gtx layout.Context, m model.Message, start time.Duration, l localization.Catalog) {
-		p.playWith(gtx, v.full, m, start, v.reportPlay, l)
+		p.playFromViewer(gtx, v, v.full, m, start, l)
 	}
 	v.openList(chat, current, mediaList{items: items, ended: [2]bool{true, true}, gallery: galleryBox})
 	a.boxViewer, a.boxViewerClosed = v, closed

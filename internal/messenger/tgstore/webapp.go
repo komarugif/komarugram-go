@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/messenger/model"
 )
@@ -19,8 +20,11 @@ import (
 // webPlatform is the name this client gives Mini Apps as its platform. Apps
 // tell desktop from mobile by it, and know only Telegram's own names.
 var webPlatform = func() string {
-	if runtime.GOOS == "js" {
+	switch runtime.GOOS {
+	case "js":
 		return "web"
+	case "android":
+		return "android"
 	}
 	return "tdesktop"
 }()
@@ -142,6 +146,92 @@ func (s *Store) SendWebViewData(ctx context.Context, botID int64, buttonText, da
 		return err
 	}
 	return s.Handle(ctx, updates)
+}
+
+// inputBot is a bot whose Mini App is open.
+func (s *Store) inputBot(ctx context.Context, id int64) (*tg.Client, tg.InputUserClass, error) {
+	api, bot, _, err := s.webViewPeers(ctx, model.WebViewRequest{Bot: id})
+	return api, bot, err
+}
+
+// InvokeWebAppMethod implements model.WebAppStore with
+// bots.invokeWebViewCustomMethod.
+func (s *Store) InvokeWebAppMethod(ctx context.Context, id int64, method, params string) (string, error) {
+	api, bot, err := s.inputBot(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	res, err := api.BotsInvokeWebViewCustomMethod(ctx, &tg.BotsInvokeWebViewCustomMethodRequest{Bot: bot, CustomMethod: method, Params: tg.DataJSON{Data: params}})
+	if e, ok := tgerr.As(err); ok {
+		return "", model.WebAppError(e.Type)
+	}
+	if err != nil {
+		return "", err
+	}
+	return res.Data, nil
+}
+
+// BotMayWrite implements model.WebAppStore.
+func (s *Store) BotMayWrite(ctx context.Context, id int64) (bool, error) {
+	api, bot, err := s.inputBot(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	return api.BotsCanSendMessage(ctx, bot)
+}
+
+// LetBotWrite implements model.WebAppStore.
+func (s *Store) LetBotWrite(ctx context.Context, id int64) error {
+	api, bot, err := s.inputBot(ctx, id)
+	if err != nil {
+		return err
+	}
+	updates, err := api.BotsAllowSendMessage(ctx, bot)
+	if err != nil {
+		return err
+	}
+	return s.Handle(ctx, updates)
+}
+
+// SharePhone implements model.WebAppStore: the contact is a message to the
+// bot, which comes back in the updates.
+func (s *Store) SharePhone(ctx context.Context, id int64) error {
+	api, bot, err := s.inputBot(ctx, id)
+	if err != nil {
+		return err
+	}
+	me := s.Me()
+	if me.Phone == "" {
+		return errors.New("the account's phone number is not known")
+	}
+	user := bot.(*tg.InputUser)
+	updates, err := api.MessagesSendMedia(ctx, &tg.MessagesSendMediaRequest{
+		Peer:     &tg.InputPeerUser{UserID: user.UserID, AccessHash: user.AccessHash},
+		RandomID: newRandomID(),
+		Media:    &tg.InputMediaContact{PhoneNumber: me.Phone, FirstName: me.FirstName, LastName: me.LastName},
+	})
+	if err != nil {
+		return err
+	}
+	return s.Handle(ctx, updates)
+}
+
+// BotInMenu implements model.WebAppStore.
+func (s *Store) BotInMenu(ctx context.Context, id int64) (bool, error) {
+	api, bot, err := s.inputBot(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	res, err := api.MessagesGetAttachMenuBot(ctx, bot)
+	if tgerr.Is(err, "BOT_INVALID") {
+		// It has no place in a menu.
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	b := res.Bot
+	return !b.Inactive && (b.ShowInAttachMenu || b.ShowInSideMenu), nil
 }
 
 // newRandomID is a random_id for a request that sends something.

@@ -343,7 +343,7 @@ func sharedMediaAndThemesRender(t *testing.T) {
 	defer history.Close()
 	history.images = &images
 	history.appearance = themes
-	size := image.Pt(1000, 800)
+	size := renderSize(image.Pt(1000, 800), 1)
 	win, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)

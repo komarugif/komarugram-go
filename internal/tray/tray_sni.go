@@ -157,6 +157,7 @@ func pixmaps() []pixmap {
 // gotd's API.
 func (t *Tray) export() error {
 	item := &statusItem{t}
+	icon, iconDir := themed()
 	if err := t.conn.ExportMethodTable(map[string]any{
 		"Activate":                  item.Activate,
 		"SecondaryActivate":         item.SecondaryActivate,
@@ -172,8 +173,8 @@ func (t *Tray) export() error {
 		"Title":               dbus.MakeVariant(t.opts.Title),
 		"Status":              dbus.MakeVariant("Active"),
 		"WindowId":            dbus.MakeVariant(int32(0)),
-		"IconName":            dbus.MakeVariant(""),
-		"IconThemePath":       dbus.MakeVariant(""),
+		"IconName":            dbus.MakeVariant(icon),
+		"IconThemePath":       dbus.MakeVariant(iconDir),
 		"IconPixmap":          dbus.MakeVariant(pixmaps()),
 		"OverlayIconName":     dbus.MakeVariant(""),
 		"OverlayIconPixmap":   dbus.MakeVariant([]pixmap{}),

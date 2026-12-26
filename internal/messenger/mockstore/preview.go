@@ -73,9 +73,9 @@ func lastPreview(messages []model.Message, group bool) model.Preview {
 func messagePreview(m model.Message, group bool) model.Preview {
 	if m.Kind == model.MessageService {
 		if m.Service == nil {
-			return model.Preview{Media: "preview.service", ID: m.Key.MessageID}
+			return model.Preview{Media: "preview.service", ID: m.Key.MessageID, Sent: m.Outgoing}
 		}
-		return model.Preview{Service: &m, ID: m.Key.MessageID}
+		return model.Preview{Service: &m, ID: m.Key.MessageID, Sent: m.Outgoing}
 	}
 	p := model.Preview{Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Sending: m.Sending, Forwarded: !m.ForwardDate.IsZero()}
 	if m.Kind == model.MessageSticker && m.Media != nil {

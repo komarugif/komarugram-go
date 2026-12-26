@@ -32,7 +32,7 @@ func (p *chatPage) gifUnplayable(m model.Message, l localization.Catalog) {
 	d := &p.gifFallback
 	d.msg = m
 	d.ffmpeg = p.media.FFmpegFound()
-	d.player = len(dedicatedPlayers(player.Installed(p.customPlayers()))) > 0
+	d.player = len(askedPlayers(player.Installed(p.customPlayers()))) > 0
 	if !d.ffmpeg && !d.player {
 		p.toast.Show(l.T("gif_fallback.none"))
 		return

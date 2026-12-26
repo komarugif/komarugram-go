@@ -41,6 +41,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
+	"komarugram/pkg/middlewares/readonly"
 	"komarugram/pkg/tdata"
 )
 
@@ -96,6 +97,8 @@ func (a *Account) MediaPath() string { return a.media }
 // Manager holds the accounts of the client.
 type Manager struct {
 	identity Identity
+	// readOnly is what SetReadOnly asked for.
+	readOnly bool
 	security *security.Manager
 	// lockDir holds one lock file per auth key.
 	lockDir string
@@ -499,6 +502,10 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	}
 	defer unlock()
 
+	chain := append(diagnostics.Middleware(a.ID, a.DC), middlewares...)
+	if m.readOnly {
+		chain = append([]telegram.Middleware{readonly.Middleware()}, chain...)
+	}
 	identity := m.identity.withTimeZone(time.Now())
 	resolver := m.resolverOf(a.ID)
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
@@ -508,13 +515,18 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 		Device:         identity.Device,
 		Resolver:       resolver,
 		UpdateHandler:  handler,
-		Middlewares:    append(diagnostics.Middleware(a.ID, a.DC), middlewares...),
+		Middlewares:    chain,
 		OnTransfer:     dcpool.OnTransfer,
 	})
 	return client.Run(ctx, func(ctx context.Context) error {
 		return f(ctx, client)
 	})
 }
+
+// SetReadOnly has the accounts opened from now on send Telegram nothing but
+// requests that read: for measurements and checks on a real account. It is
+// called before any account runs.
+func (m *Manager) SetReadOnly() { m.readOnly = true }
 
 // Add signs in a new account and lists it, with a card of its name.
 func (m *Manager) Add(ctx context.Context, p Prompter) (*Account, error) {

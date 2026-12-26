@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -23,6 +22,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/security"
 	"komarugram/pkg/dcpool"
+	"komarugram/pkg/middlewares/readonly"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/updates"
@@ -155,21 +155,34 @@ type conversation struct {
 	cache         *historycache.Cache
 	api           *tg.Client
 	pool          dcpool.Pool
-	peers         map[int64]peerRecord
-	histories     map[int64]*model.History
+	// peers are set with setPeer. newPeers are those changed since all were
+	// kept, and peersKept is set while what is kept is what they are; names
+	// and usernames are peerNames'. See kept_later.go.
+	peers            map[int64]peerRecord
+	newPeers         map[int64]bool
+	peersKept        bool
+	names, usernames map[int64]string
+	later            keptLater
+	histories        map[int64]*model.History
+	// recent are the chats shown whose histories are loaded, the one shown
+	// last at the end: see letGoHistories.
+	recent []int64
 	// epochs count the times a chat's history was started again at another
 	// message (see Reveal); a page asked for in an earlier epoch is dropped.
 	epochs map[int64]uint64
 	// reveals are the messages the next history of a chat opens at.
-	reveals    map[int64]model.MessageID
-	views      map[int64]model.Viewport
-	refs       map[string]fileLocation
-	touched    map[model.MessageKey]uint64
-	deleted    map[model.MessageKey]bool
-	generation uint64
-	wg         sync.WaitGroup
-	saves      chan viewSave
-	closing    bool
+	reveals map[int64]model.MessageID
+	views   map[int64]model.Viewport
+	refs    map[string]fileLocation
+	touched map[model.MessageKey]uint64
+	// touchedBefore is the last change of touched at touchedChecked: see touch.
+	touchedBefore  uint64
+	touchedChecked time.Time
+	deleted        map[model.MessageKey]bool
+	generation     uint64
+	wg             sync.WaitGroup
+	saves          chan viewSave
+	closing        bool
 	// watch polls the channels on screen that push no updates.
 	watch channelPolls
 	// threads are the discussions of channel posts, by their chat ids, and
@@ -332,9 +345,10 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	if e != nil {
 		return e
 	}
-	if _, e = cache.Get(ctx, "peers", &c.peers); e != nil {
+	if c.peers, c.newPeers, e = keptPeers(ctx, cache); e != nil {
 		return e
 	}
+	c.names, c.peersKept = nil, true
 	if _, e = cache.Get(ctx, "tops", &c.top); e != nil {
 		return e
 	}
@@ -408,6 +422,8 @@ func (s *Store) Close() (err error) {
 	if cache != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		// The peers whole, for a build of before to have them all.
+		err = errors.Join(err, ifRoom(s.keepNow(ctx, true)))
 		for _, v := range c.views {
 			err = errors.Join(err, cache.SaveView(ctx, v, nil))
 		}
@@ -436,11 +452,20 @@ func (s *Store) Attach(client *telegram.Client) {
 	self := s.me.ID
 	s.mu.Unlock()
 	s.endChainsWithoutState(self)
+	s.ghost.mu.Lock()
+	silent := s.ghost.silent
+	s.ghost.mu.Unlock()
 	c := s.history
 	c.mu.Lock()
 	c.api = client.API()
-	if diagnostics.Current() != nil {
-		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware { return diagnostics.Middleware(c.account, dc) })
+	if diagnostics.Current() != nil || silent {
+		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware {
+			observed := diagnostics.Middleware(c.account, dc)
+			if silent {
+				return append([]telegram.Middleware{readonly.Middleware()}, observed...)
+			}
+			return observed
+		})
 	} else {
 		c.pool = dcpool.NewPool(client, 4)
 	}
@@ -448,29 +473,10 @@ func (s *Store) Attach(client *telegram.Client) {
 	historylog.Printf("attach: connected to DC %d", client.Config().ThisDC)
 }
 
-// lazyChannels is the updates manager's storage, which names it no channel
-// when it starts. The manager asks for the difference of each channel it
-// is named at once, and of each every 15 minutes after: one request for
-// every channel the account ever had an update of, which an account with
-// many met with FLOOD_WAIT, its dialogs among them, on every start.
-// Telegram Desktop asks for a channel's difference on a gap in its pts, on
-// updateChannelTooLong, and for the channel open; the manager starts a
-// channel when an update of it comes, from the pts kept for it, which the
-// dialogs keep current (keepChannelPts).
-type lazyChannels struct {
-	*historycache.Cache
-	held *atomic.Bool
-}
-
-// ForEachChannels names no channel: see lazyChannels.
-func (lazyChannels) ForEachChannels(context.Context, int64, func(context.Context, int64, int) error) error {
-	return nil
-}
-
 func (s *Store) Updates() *updates.Manager {
 	// It starts from the state kept, and brings what was missed since.
 	s.history.held.Store(false)
-	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: lazyChannels{s.Cache(), &s.history.held}, AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
+	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
 			s.reloadDialogs()
@@ -584,19 +590,19 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 	for _, u := range users {
 		if u, ok := u.(*tg.User); ok {
 			key := peerID(&tg.PeerUser{UserID: u.ID})
-			if old, ok := c.peers[key]; !u.Min || !ok {
-				c.peers[key] = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
+			// Set once it is whole: what it is halfway is not what it was.
+			p, ok := c.peers[key]
+			if !u.Min || !ok {
+				p = peerRecord{ID: u.ID, Hash: u.AccessHash, Kind: "user", NonContact: !u.Min && !u.Contact && !u.MutualContact && !u.Deleted, Name: personName(u), Rights: peerRights{Known: true, Bot: u.Bot, Self: u.Self, Muted: u.Deleted}, Username: userUsername(u), InlinePlaceholder: u.BotInlinePlaceholder, Metadata: peerMetadata{Known: true, Badges: userBadges(u, time.Now())}}
 			} else {
-				old.Name = personName(u)
+				p.Name = personName(u)
 				if name := userUsername(u); name != "" {
-					old.Username = name
+					p.Username = name
 				}
-				c.peers[key] = old
 			}
 			if u.Status != nil {
 				s.setPresence(u.ID, u.Status)
 			}
-			p := c.peers[key]
 			if color, ok := u.GetColor(); ok {
 				p.Color = colorOf(color)
 			} else if !u.Min {
@@ -622,31 +628,29 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			} else if !u.Min {
 				p.Photo = nil
 			}
-			c.peers[key] = p
+			c.setPeer(key, p)
 		}
 	}
 	for _, ch := range chats {
 		switch ch := ch.(type) {
 		case *tg.Chat:
-			c.peers[peerID(&tg.PeerChat{ChatID: ch.ID})] = peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: groupRights(ch), Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}}
+			c.setPeer(peerID(&tg.PeerChat{ChatID: ch.ID}), peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: groupRights(ch), Metadata: peerMetadata{Known: true, MembersKnown: true, Members: ch.ParticipantsCount}})
 		case *tg.ChatForbidden:
 			key := peerID(&tg.PeerChat{ChatID: ch.ID})
-			c.peers[key] = peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Metadata: c.peers[key].Metadata}
+			c.setPeer(key, peerRecord{ID: ch.ID, Kind: "chat", Name: ch.Title, Rights: peerRights{Muted: true}, Metadata: c.peers[key].Metadata})
 		case *tg.ChannelForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
-			c.peers[key] = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata}
+			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: peerRights{Muted: true, Broadcast: ch.Broadcast}, Metadata: c.peers[key].Metadata})
 		case *tg.Channel:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
-			if old, ok := c.peers[key]; !ch.Min || !ok {
-				c.peers[key] = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
-				p := c.peers[key]
+			p, ok := c.peers[key]
+			if old := p; !ch.Min || !ok {
+				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
 				p.Rights.Unrestricted = old.Rights.Unrestricted
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}
-				c.peers[key] = p
 			}
-			p := c.peers[key]
 			if color, ok := ch.GetColor(); ok {
 				p.Color = colorOf(color)
 			} else if !ch.Min {
@@ -676,42 +680,21 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			if !ch.Min || ch.Photo != nil {
 				p.Photo = chatAvatar(ch.Photo)
 			}
-			c.peers[key] = p
+			c.setPeer(key, p)
 		case *tg.Community:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
 			if old, ok := c.peers[key]; ch.Min && ok {
 				// A min community has no access hash of its own.
 				old.Name, old.Photo = ch.Title, chatAvatar(ch.Photo)
-				c.peers[key] = old
+				c.setPeer(key, old)
 				continue
 			}
-			c.peers[key] = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Muted: true}, Collapsed: ch.CollapsedInDialogs}
+			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Photo: chatAvatar(ch.Photo), Rights: peerRights{Known: true, Left: ch.Left, Creator: ch.Creator, Muted: true}, Collapsed: ch.CollapsedInDialogs})
 		case *tg.CommunityForbidden:
 			key := peerID(&tg.PeerChannel{ChannelID: ch.ID})
-			c.peers[key] = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Rights: peerRights{Muted: true}}
+			c.setPeer(key, peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "community", Name: ch.Title, Rights: peerRights{Muted: true}})
 		}
 	}
-}
-func (s *Store) persistDialogs(ctx context.Context) error {
-	c := s.history
-	c.persist.Lock()
-	defer c.persist.Unlock()
-	c.mu.Lock()
-	cache := c.cache
-	peers, tops := maps.Clone(c.peers), maps.Clone(c.top)
-	c.mu.Unlock()
-	if cache == nil {
-		return nil
-	}
-	s.mu.RLock()
-	localInbox := maps.Clone(s.localInbox.flags)
-	chats, entries, complete := s.chats, keepEntries(s.entries), s.dialogsComplete.Load()
-	s.mu.RUnlock()
-	values := map[string]any{"dialog-lists-complete": complete, "dialog-entries": entries, "peers": peers, "tops": tops, "dialogs": chats}
-	if localInbox != nil {
-		values[localInboxKey] = localInbox
-	}
-	return s.unkept("keep the dialogs", cache.PutAll(ctx, values))
 }
 func (s *Store) OpenChat(chat int64) {
 	if isThread(chat) {
@@ -1065,14 +1048,25 @@ func (s *Store) page(chat int64, dir int) {
 // updates were missed, or the dialogs were read again. A history on screen
 // is read again where it is; one opened before and hidden now is dropped,
 // to be read when it is opened again (UI asks for it on each frame), since
-// reading every chat opened in the session at once floods Telegram.
+// reading every chat opened in the session at once floods Telegram. The
+// threads of a chat, shown or not, only learn that messages may follow
+// theirs: see missedInThread.
 func (s *Store) resync(chat int64) {
 	c := s.history
 	c.mu.Lock()
-	var ids []int64
+	var ids, empty []int64
 	dropped := false
 	for id, h := range c.histories {
-		if isThread(id) || chat != 0 && id != chat {
+		if isThread(id) {
+			if group, _ := c.threadChat(id); chat == 0 || group == chat {
+				if c.missedInThread(id, h) {
+					empty = append(empty, id)
+				}
+				dropped = true
+			}
+			continue
+		}
+		if chat != 0 && id != chat {
 			continue
 		}
 		if c.watch.shown(id) {
@@ -1093,6 +1087,9 @@ func (s *Store) resync(chat int64) {
 	c.mu.Unlock()
 	for _, id := range ids {
 		s.Reload(id)
+	}
+	for _, id := range empty {
+		s.revealThread(id, false)
 	}
 	if dropped {
 		s.changed()
@@ -1116,6 +1113,10 @@ func (s *Store) MessagesCleared(chat int64) {
 }
 
 func (s *Store) Reload(chat int64) {
+	if isThread(chat) {
+		s.retryThread(chat)
+		return
+	}
 	c := s.history
 	c.mu.Lock()
 	h := c.histories[chat]
@@ -1271,6 +1272,9 @@ func (s *Store) fetchAt(epoch uint64, chat int64, dir, anchor int) {
 		trace.note("messages.getHistory offset=%d add=%d limit=%d: %d messages (%T) span %d..%d end=%t ok=%t", req.OffsetID, req.AddOffset, req.Limit, len(ids), result, low, high, end, spanned)
 	}
 	s.rememberPeers(modified.GetUsers(), modified.GetChats())
+	c.mu.Lock()
+	c.notePts(chat, pagePts(result))
+	c.mu.Unlock()
 	trace.at("reconcile (waits for apply)")
 	// unkept is set when the disk had no room for the page: it shows, and
 	// the cache does not vouch for it.
@@ -1849,14 +1853,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 	self := s.Me().ID
 	c.mu.Lock()
 	account, cache := c.account, c.cache
-	names := make(map[int64]string, len(c.peers))
-	usernames := make(map[int64]string, len(c.peers))
-	for id, p := range c.peers {
-		names[id] = p.Name
-		if p.Username != "" {
-			usernames[id] = p.Username
-		}
-	}
+	names, usernames := c.peerNames()
 	c.mu.Unlock()
 	var msgs []model.Message
 	for _, r := range raw {
@@ -1896,8 +1893,7 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 			continue
 		}
 		if live {
-			c.generation++
-			c.touched[m.Key] = c.generation
+			c.touch(m.Key)
 		}
 		own := m.Outgoing || m.Post || m.Key.ChatID == self
 		c.notePendingAlbumPart(m, ref, own)
@@ -1920,8 +1916,13 @@ func (s *Store) convertMessages(ctx context.Context, raw []tg.MessageClass, live
 		// find them when they are asked for: a chat of a million messages
 		// would fill the memory.
 		if ctx.Value(archivingKey{}) == nil {
+			// So are those of a message that came to a chat not opened: in
+			// busy groups they too would, in a few days.
+			apart := live && cache != nil && c.histories[m.Key.ChatID] == nil && !s.diskFull.Load()
 			for id, ref := range refs {
-				c.refs[id] = ref
+				if _, had := c.refs[id]; had || !apart {
+					c.refs[id] = ref
+				}
 			}
 		}
 		c.mu.Unlock()
@@ -2008,7 +2009,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			id := peerID(u.Peer)
 			p := c.peers[id]
 			p.Rights.Default = bannedKinds(u.DefaultBannedRights)
-			c.peers[id] = p
+			c.setPeer(id, p)
 			c.mu.Unlock()
 		case *tg.UpdateNotifySettings:
 			if p, ok := u.Peer.(*tg.NotifyPeer); ok {
@@ -2026,6 +2027,8 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.setReadOutbox(peerID(u.Peer), u.MaxID)
 		case *tg.UpdateReadChannelOutbox:
 			s.setReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.MaxID)
+		case *tg.UpdateReadChannelDiscussionOutbox:
+			s.setTopicReadOutbox(peerID(&tg.PeerChannel{ChannelID: u.ChannelID}), u.TopMsgID, u.ReadMaxID)
 		case *tg.UpdateUserStatus:
 			s.setPresence(u.UserID, u.Status)
 		case *tg.UpdatePrivacy:
@@ -2130,7 +2133,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		}
 	}
 	s.changed()
-	return errors.Join(filterErr, ifRoom(s.persistDialogs(ctx)))
+	if slices.ContainsFunc(all, changesDialogs) {
+		s.keepLater()
+	}
+	return filterErr
 }
 
 // albumUpdates gathers the consecutive members of an album in one envelope.
@@ -2512,9 +2518,9 @@ func setPreview(chat *model.Chat, m model.Message) {
 func messagePreview(m model.Message, group bool) model.Preview {
 	if m.Kind == model.MessageService {
 		if m.Service == nil {
-			return model.Preview{Media: "preview.service", ID: m.Key.MessageID}
+			return model.Preview{Media: "preview.service", ID: m.Key.MessageID, Sent: m.Outgoing}
 		}
-		return model.Preview{Service: &m, ID: m.Key.MessageID}
+		return model.Preview{Service: &m, ID: m.Key.MessageID, Sent: m.Outgoing}
 	}
 	p := model.Preview{Media: m.PreviewMediaKey(), ID: m.Key.MessageID, Sent: m.Outgoing, Forwarded: !m.ForwardDate.IsZero()}
 	if m.Kind == model.MessageSticker && m.Media != nil {
@@ -2688,6 +2694,9 @@ func (s *Store) reconcileRange(ctx context.Context, chat int64, raw []tg.Message
 // Disconnect leaves the local cache available while the window remains open.
 func (s *Store) Disconnect() {
 	c := s.history
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.keepNow(ctx, false)
 	c.mu.Lock()
 	pool := c.pool
 	c.pool = nil

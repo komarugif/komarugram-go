@@ -196,6 +196,14 @@ callbacks. This uses `_scheduledTimeouts` and `_resume` in Go's
 tests with `node --test web/crash.test.js`. The demo's `demo-panic`
 exercises a recovered panic, so the client keeps running.
 
+## Accounts
+
+The accounts take turns in the page's main window, and a sign-in to another
+one does too, with a button back (`accountWindows.takeTurns`,
+`appwindow.Host.Replace`; Android does the same). The one that leaves stays
+connected, tells of its messages and counts in the title, until the page is
+closed; the page then opens with the one used last.
+
 ## Signing in with a real account
 
 Every sign-in is a new authorization of the account, listed in Telegram's
@@ -344,6 +352,15 @@ service worker, which passes the click on.
   timers could run as seldom as once a minute there, and the connection would
   be lost for want of a ping: a small worker, `ticker.js`, wakes Go every
   second while the page is hidden.
+- **A tab left** locks the client if Settings → Privacy and Security →
+  Window lock asks for it ("Lock when you leave the tab", where the desktop
+  has "when minimized"): another tab in front, the window minimized, on some
+  systems covered whole by another. The page tells of it (`onTabLeft`), and
+  covers what was drawn last until the lock is, for a hidden page draws
+  nothing. Videos, music and a recording go on, unlike in a window minimized.
+  A phone's dialog for files, which hides the page, does not lock it.
+  There is no lock at closing to the tray, here and on Android: neither has
+  one.
 - **The count** of unmuted chats with unread messages is in the page's title,
   and on the icon of an installed page where the browser has badges.
 - **Only while the page is open.** With the tab closed, or frozen by a phone,
@@ -502,8 +519,9 @@ must allow `'self'` for scripts and media, as that of `cmd/web-build` does.
 Without a service worker, or for a codec the browser does not decode, the
 video plays in the decoder workers as before; the console says why. A page
 starts no programs and picks no graphics card, so the settings have no
-"External integrations" and no "Hardware acceleration" here, and an external
-player chosen earlier is not used.
+"External integrations" ([EXTERNAL_INTEGRATIONS.md](EXTERNAL_INTEGRATIONS.md))
+and no "Hardware acceleration" here, and an external player chosen earlier is
+not used.
 
 `TestServeAnswersRanges` of `./pkg/player` checks the worker in `test.html`.
 
@@ -728,10 +746,13 @@ its SDK posts JSON to the parent. `internal/messenger/miniapps`
 - **What the page does.** The main and the secondary button are under the
   app, Back is in the window's title bar with the header's color, for
   nothing can be drawn in another site's page. The app is told the frame's
-  size, and full screen is the window filling the page.
+  size, and full screen is the window filling the page. A popup of the app's
+  is drawn over its page, inside its window.
 - **What the client does.** The rest: inline queries, sharing a message,
   `sendData`, Telegram links. The client asks in its own window, so the
-  app's folds to its title bar before it. A link to a site opens in a tab
+  app's folds to its title bar before it. The phone number, messages from
+  the bot and the clipboard are asked about in a window over the app's; the
+  browser may ask for the clipboard once more. A link to a site opens in a tab
   at once when the app was clicked.
 - **What keeps it apart.** The frame is sandboxed: the app cannot replace
   the client's page, and one of the client's own origin is given none. A
@@ -747,8 +768,7 @@ its SDK posts JSON to the parent. `internal/messenger/miniapps`
   same site keeps in a tab. The accounts of the client share it, and the
   settings of Mini App storage do not reach it.
 - **Not in a browser:** logging in to sites with Telegram, TON Connect, and
-  trusted sites in a window of the client's. What the desktop client lacks
-  (popups, the phone number, cloud storage) is not here either.
+  trusted sites in a window of the client's.
 
 The demo's app is `miniapp-demo/` beside the client, which `cmd/web-build`
 writes from `pkg/miniapp`'s assets. It has the client's origin, so its frame

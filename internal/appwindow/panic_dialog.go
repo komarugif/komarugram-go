@@ -193,25 +193,41 @@ func (d *panicDialog) Layout(gtx layout.Context) {
 					panicLabel(d.status, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 2))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{Spacing: layout.SpaceStart, Alignment: layout.Middle}.Layout(gtx,
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return d.ignore.Layout(gtx, texts().T("window.ignore"))
-					}),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						if d.opening {
-							gtx = gtx.Disabled()
-						}
-						return d.issue.Layout(gtx, texts().T("window.report_issue"))
-					}),
-					layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return d.copy.Layout(gtx, texts().T("window.copy"))
-					}),
-				)
+				return d.layoutButtons(gtx)
 			}),
 		)
 	})
+}
+
+// panicButtonsWidth is the width the three buttons fit in, with their
+// longest texts; a phone has less.
+const panicButtonsWidth = unit.Dp(420)
+
+// layoutButtons draws the buttons in a row, or where it is too narrow for
+// them, as on a phone, the one that copies in a row of its own.
+func (d *panicDialog) layoutButtons(gtx layout.Context) layout.Dimensions {
+	ignore := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return d.ignore.Layout(gtx, texts().T("window.ignore"))
+	})
+	issue := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		if d.opening {
+			gtx = gtx.Disabled()
+		}
+		return d.issue.Layout(gtx, texts().T("window.report_issue"))
+	})
+	copyText := layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return d.copy.Layout(gtx, texts().T("window.copy"))
+	})
+	gap := layout.Rigid(layout.Spacer{Width: unit.Dp(8), Height: unit.Dp(8)}.Layout)
+	row := layout.Flex{Spacing: layout.SpaceStart, Alignment: layout.Middle}
+	if gtx.Constraints.Max.X >= gtx.Dp(panicButtonsWidth) {
+		return row.Layout(gtx, ignore, gap, issue, gap, copyText)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row.Layout(gtx, copyText) }),
+		gap,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return row.Layout(gtx, ignore, gap, issue) }),
+	)
 }
 
 // layoutTrace draws the stack in a rounded box that fills the constraints.

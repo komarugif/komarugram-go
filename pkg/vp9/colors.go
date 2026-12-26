@@ -4,11 +4,11 @@ package vp9
 
 import "komarugram/pkg/resample"
 
-// packetColors reads how the pictures of a stream of width×height are to be read,
+// PacketColors reads how the pictures of a stream of width×height are to be read,
 // from the header of a keyframe, packet (VP9's bitstream, 6.2 and 6.2.2); ok is false
 // for a packet that does not tell. A stream that leaves the matrix unknown has it
 // guessed, as players do.
-func packetColors(packet []byte, width, height int) (colors resample.Colors, ok bool) {
+func PacketColors(packet []byte, width, height int) (colors resample.Colors, ok bool) {
 	bit := 0
 	read := func(n int) int {
 		v := 0

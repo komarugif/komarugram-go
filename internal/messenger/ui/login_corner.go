@@ -48,8 +48,11 @@ type loginCorner struct {
 	// tdata adds the accounts of a tdata archive, nil where the window
 	// cannot (Services.ImportTData).
 	tdata *tdataImport
+	// leave goes back to the account the sign-in was opened from, nil
+	// where there is none to go back to (Services.LeaveSignIn).
+	leave func()
 
-	themeButton, languageButton, proxyButton, tdataButton surface
+	themeButton, languageButton, proxyButton, tdataButton, leaveButton surface
 }
 
 // tdataFilter is the archives of Telegram Desktop's tdata the client reads,
@@ -169,9 +172,13 @@ func (c *loginCorner) Update(gtx layout.Context) {
 	if c.tdata != nil && c.tdataButton.Clicked(gtx) {
 		c.tdata.start()
 	}
+	if c.leave != nil && c.leaveButton.Clicked(gtx) {
+		c.leave()
+	}
 }
 
-// Layout draws the buttons in the top right corner of the window.
+// Layout draws the buttons in the top right corner of the window, and the
+// one back to the account in the top left.
 func (c *loginCorner) Layout(gtx layout.Context, l localization.Catalog) {
 	sc := scheme(gtx)
 	size := gtx.Dp(cornerButton)
@@ -233,6 +240,14 @@ func (c *loginCorner) Layout(gtx layout.Context, l localization.Catalog) {
 			})
 		})
 		defer c.tdata.toast.Layout(gtx, image.Rectangle{Max: gtx.Constraints.Max})
+	}
+	if c.leave != nil {
+		offset(gtx, image.Pt(gtx.Dp(12), gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
+			return c.leaveButton.Layout(gtx, box, style(l.T("login.leave")), func(gtx layout.Context) layout.Dimensions {
+				gtx.Constraints = layout.Exact(box)
+				return icon(gtx, iconBack)
+			})
+		})
 	}
 	gap := gtx.Dp(cornerGap)
 	width := len(buttons)*size + (len(buttons)-1)*gap

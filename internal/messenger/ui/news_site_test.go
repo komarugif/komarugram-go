@@ -19,6 +19,7 @@ import (
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
 	"komarugram/pkg/miniapp"
 )
 
@@ -280,6 +281,18 @@ func TestNewsSitePanel(t *testing.T) {
 	frame()
 	if !host.visible {
 		t.Fatal("the webview did not come back after the preview")
+	}
+
+	// So do the dialogs that send a gift.
+	a.gifts.open(model.Chat{ID: 5, Kind: model.KindUser, Title: "Мама"})
+	frame()
+	if host.visible {
+		t.Fatal("the gifts over the window did not hide the webview")
+	}
+	a.gifts.dismiss()
+	frame()
+	if !host.visible {
+		t.Fatal("the webview did not come back after the gifts")
 	}
 
 	// The webview keeps its place over whatever the window draws on top

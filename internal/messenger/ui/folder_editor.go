@@ -36,7 +36,7 @@ func (v *folderSettings) setDraft(base *model.Folder, f model.Folder) {
 	v.draft, v.invalidName, v.invalidTypes = true, false, false
 	v.autoName, v.customName = "", base != nil || f.Title != ""
 	v.name.Clear()
-	v.name.editor.SetText(f.Title)
+	fillField(&v.name.editor, f.Title)
 	typeValues := []bool{f.Contacts, f.NonContacts, f.Groups, f.Channels, f.Bots}
 	var selected []string
 	for i, on := range typeValues {

@@ -8,6 +8,7 @@ import (
 	"image"
 	"testing"
 
+	"komarugram/pkg/planes"
 	"komarugram/pkg/resample"
 )
 
@@ -56,12 +57,12 @@ func BenchmarkTileCPU(b *testing.B) {
 			var picture image.YCbCr
 			b.ReportAllocs()
 			for b.Loop() {
-				sizeYCbCr(&picture, pitch, rows)
+				planes.Size(&picture, pitch, rows)
 				for y := range rows {
 					copy(picture.Y[y*picture.YStride:y*picture.YStride+pitch], nv12[y*pitch:])
 				}
 				for y := range rows / 2 {
-					splitUV(picture.Cb[y*picture.CStride:(y+1)*picture.CStride], picture.Cr[y*picture.CStride:(y+1)*picture.CStride], nv12[pitch*rows+y*pitch:])
+					planes.SplitUV(picture.Cb[y*picture.CStride:(y+1)*picture.CStride], picture.Cr[y*picture.CStride:(y+1)*picture.CStride], nv12[pitch*rows+y*pitch:])
 				}
 				scaler.ResizeInto(dst, &picture, nil)
 			}

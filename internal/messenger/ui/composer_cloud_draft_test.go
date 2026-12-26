@@ -50,6 +50,10 @@ func TestComposerCloudDraft(t *testing.T) {
 	if d.editor.Text() != "later" {
 		t.Fatalf("field %q", d.editor.Text())
 	}
+	// What is typed goes on after the draft.
+	if start, end := d.editor.Selection(); start != 5 || end != 5 {
+		t.Fatalf("the caret is at %d-%d of the draft", start, end)
+	}
 	c.textChanged(d)
 	if len(store.acted) != 0 {
 		t.Fatalf("the draft taken was told as typing: %v", store.acted)

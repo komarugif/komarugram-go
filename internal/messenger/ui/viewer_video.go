@@ -24,6 +24,7 @@ import (
 	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
 	"komarugram/pkg/audio"
+	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
 	"komarugram/pkg/player"
 	"komarugram/pkg/video"
@@ -37,6 +38,7 @@ const (
 	videoExternal = "external"
 	videoWASM     = "wasm"
 	videoFFmpeg   = "ffmpeg"
+	videoSystem   = "system"
 	videoPage     = "page"
 )
 
@@ -312,7 +314,7 @@ type videoState struct {
 type viewerVideo struct {
 	mu  sync.Mutex
 	key model.MessageKey
-	// engine is videoWASM or videoFFmpeg; external, when set, is told a
+	// engine is videoWASM, videoSystem or videoFFmpeg; external, when set, is told a
 	// video neither takes, to open it in the external player from a time.
 	engine   string
 	loading  bool
@@ -421,7 +423,8 @@ func (v *viewerVideo) load(ctx context.Context, source model.ConversationStore, 
 		}
 	}
 	switch engine {
-	case videoWASM:
+	case videoWASM, videoSystem:
+		// The system's decoders are tried first where they are chosen.
 		round, err := openVideoFile(ctx, f)
 		if err != nil {
 			release()
@@ -560,6 +563,15 @@ func openVideoSound(ctx context.Context, f *audioFile, long time.Duration) (audi
 	}
 	if stream, err := mp4Opus(f); err == nil {
 		return openOpusSound(ctx, stream)
+	}
+	if systemDecoding.video.Load() {
+		if s, err := mediacodec.OpenSound(f.r, f.size); err != nil {
+			log.Printf("the sound of a video is not decoded by the system: %v", err)
+		} else if src, err := audio.Resample(s, s.Rate(), s.Frames()); err != nil {
+			_ = s.Close()
+		} else {
+			return &closingSource{Resampled: src, release: func() { _ = s.Close() }}, src.Samples(), nil
+		}
 	}
 	module, err := wasmmodule.AACDec.Load(ctx)
 	if err != nil {
@@ -783,9 +795,10 @@ func (p *chatPage) playVideo(gtx layout.Context, m model.Message, at time.Durati
 
 // configureViewerDecoders gives the media managers of v the decoders chosen, its GIFs
 // in the sandbox whatever is chosen for those of the chats.
-func configureViewerDecoders(v *mediaViewer, stickersWASM bool, ffmpeg string) {
+// The system's decoders, where there are any, play them as they do the chats'.
+func configureViewerDecoders(v *mediaViewer, stickersWASM, gifsWASM bool, ffmpeg string) {
 	for _, m := range []*chatmedia.Manager{v.full, v.mid, v.thumbs} {
-		m.ConfigureDecoders(stickersWASM, true, ffmpeg)
+		m.ConfigureDecoders(stickersWASM, gifsWASM, ffmpeg)
 	}
 }
 
@@ -796,6 +809,9 @@ func (a *App) videoEngine(m model.Message) string {
 	g := a.preferences.Global()
 	if pagevideo.Supported && m.Kind == model.MessageVideo && m.Media != nil {
 		return videoPage
+	}
+	if g.VideoPlayer != videoExternal && systemMP4(g.AnimationPlayer) && systemPlays(m) {
+		return videoSystem
 	}
 	found := video.ResolveFFmpeg(g.FFmpegPath) != "" && video.ResolveFFprobe(g.FFmpegPath) != ""
 	return videoEngineOf(m, g.VideoPlayer, g.AnimationPlayer == "wasm" || !found, found)
@@ -814,7 +830,7 @@ func (a *App) configureViewer(v *mediaViewer) {
 	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
 	v.configureDecoders = func() {
 		g := a.preferences.Global()
-		configureViewerDecoders(v, g.StickerPlayer == "wasm", g.FFmpegPath)
+		configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
 	}
 	if store := a.store; store != nil {
 		// What the viewer forwards goes to the account's chats.
