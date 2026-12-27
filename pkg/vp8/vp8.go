@@ -327,3 +327,14 @@ func (d *Decoder) decode(ctx context.Context, frame []byte, key bool) (*image.YC
 	}
 	return p, nil
 }
+
+// KeySize is the size of the pictures from a key frame on, and whether frame is
+// one, of a size that is taken.
+func KeySize(frame []byte) (size image.Point, key bool) {
+	// RFC 6386, 9.1: three bytes, a start code, and two of 14 bits.
+	if len(frame) < 10 || frame[0]&1 != 0 || frame[3] != 0x9d || frame[4] != 0x01 || frame[5] != 0x2a {
+		return image.Point{}, false
+	}
+	size = image.Pt(int(frame[6])|int(frame[7]&0x3f)<<8, int(frame[8])|int(frame[9]&0x3f)<<8)
+	return size, size.X > 0 && size.Y > 0 && size.X <= maxSide && size.Y <= maxSide && size.X*size.Y <= maxPixels
+}

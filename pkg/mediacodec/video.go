@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -164,6 +165,37 @@ func (v *Video) Decode(sample []byte, at time.Duration) (*image.YCbCr, error) {
 		if time.Since(start) > min(lagging, v.s.stuck) {
 			lags.Store(true)
 			return nil, ErrLags
+		}
+	}
+}
+
+// DecodeLive sends the next sample of a live video and returns the latest
+// picture the decoder has put out, nil while it has none: that may be of the
+// sample before.
+func (v *Video) DecodeLive(sample []byte, at time.Duration) (*image.YCbCr, error) {
+	if err := v.s.letGo(); err != nil {
+		return nil, err
+	}
+	if err := v.s.send(sample, at, false); err != nil {
+		return nil, err
+	}
+	var latest *image.YCbCr
+	for wait := 2 * poll; ; wait = 0 {
+		o, err := v.s.b.output(wait)
+		if err != nil || o.index < 0 {
+			return latest, err
+		}
+		v.s.held = o.index
+		if o.size > 0 {
+			if latest, err = v.read(o); err != nil {
+				return nil, err
+			}
+			copied := *latest
+			copied.Y, copied.Cb, copied.Cr = slices.Clone(latest.Y), slices.Clone(latest.Cb), slices.Clone(latest.Cr)
+			latest = &copied
+		}
+		if err := v.s.letGo(); err != nil {
+			return nil, err
 		}
 	}
 }

@@ -14,7 +14,7 @@ import (
 
 // EncoderFormat is what to encode, and to what.
 type EncoderFormat struct {
-	// MIME is H264, AAC or Opus.
+	// MIME is H264, VP8, AAC or Opus.
 	MIME string
 	// Width, Height and FrameRate are of a video.
 	Width, Height, FrameRate int
@@ -22,6 +22,9 @@ type EncoderFormat struct {
 	Rate, Channels int
 	// BitRate is in bits a second.
 	BitRate int
+	// Live is of a video that is sent as it is encoded: no more bits at one
+	// time than at another, and a key frame when asked for alone (Tune).
+	Live bool
 }
 
 // Packet is a sample encoded.
@@ -40,6 +43,7 @@ type encoder interface {
 	takes() layout
 	// headers are the codec's, where they did not come as samples.
 	headers() []byte
+	tune(bits int, key bool) error
 }
 
 // Encoder encodes a video or a sound. Its output is kept: what the client
@@ -125,6 +129,23 @@ func (e *Encoder) drain(wait time.Duration) error {
 	}
 	return nil
 }
+
+// Take returns what is encoded by now of a live video, waiting for the first
+// of it.
+func (e *Encoder) Take(wait time.Duration) ([]Packet, error) {
+	if len(e.packets) == 0 {
+		if err := e.drain(wait); err != nil {
+			return nil, err
+		}
+	}
+	out := e.packets
+	e.packets = nil
+	return out, nil
+}
+
+// Tune changes how many bits a second a live video has, 0 to leave them, and
+// asks for a key frame. It is ErrUnsupported on Android 7.
+func (e *Encoder) Tune(bits int, key bool) error { return e.b.tune(bits, key) }
 
 // Finish ends the stream and returns all of it, and the codec's headers.
 func (e *Encoder) Finish(ctx context.Context) (packets []Packet, config []byte, err error) {

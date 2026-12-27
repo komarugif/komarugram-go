@@ -18,7 +18,7 @@ package mediacodec
 typedef AMediaFormat *(*get_format)(AMediaCodec *);
 
 static media_status_t enc_open(AMediaCodec **out, const char *mime, int32_t width, int32_t height, int32_t frames, int32_t color,
-		int32_t rate, int32_t channels, int32_t bits) {
+		int32_t rate, int32_t channels, int32_t bits, int32_t live) {
 	*out = NULL;
 	AMediaCodec *codec = AMediaCodec_createEncoderByType(mime);
 	if (!codec) {
@@ -32,7 +32,12 @@ static media_status_t enc_open(AMediaCodec **out, const char *mime, int32_t widt
 		AMediaFormat_setInt32(f, "height", height);
 		AMediaFormat_setInt32(f, "color-format", color);
 		AMediaFormat_setInt32(f, "frame-rate", frames);
-		AMediaFormat_setInt32(f, "i-frame-interval", 1);
+		AMediaFormat_setInt32(f, "i-frame-interval", live ? 3600 : 1);
+		if (live) {
+			AMediaFormat_setInt32(f, "bitrate-mode", 2); // constant
+			AMediaFormat_setInt32(f, "latency", 1);
+			AMediaFormat_setInt32(f, "priority", 0);
+		}
 		// BT.601 in the limited range, which is what players take a small
 		// video for that does not tell.
 		AMediaFormat_setInt32(f, "color-standard", 4);
@@ -57,6 +62,26 @@ static media_status_t enc_open(AMediaCodec **out, const char *mime, int32_t widt
 	}
 	*out = codec;
 	return AMEDIA_OK;
+}
+
+// Changes the bits a second, unless bits is 0, and asks for a key frame.
+static media_status_t enc_tune(AMediaCodec *codec, int32_t bits, int32_t key) {
+	typedef media_status_t (*set_parameters)(AMediaCodec *, const AMediaFormat *);
+	void *lib = dlopen("libmediandk.so", RTLD_NOW);
+	set_parameters set = lib ? (set_parameters)dlsym(lib, "AMediaCodec_setParameters") : NULL;
+	if (!set) {
+		return AMEDIA_ERROR_UNSUPPORTED;
+	}
+	AMediaFormat *f = AMediaFormat_new();
+	if (bits > 0) {
+		AMediaFormat_setInt32(f, "video-bitrate", bits);
+	}
+	if (key) {
+		AMediaFormat_setInt32(f, "request-sync", 0);
+	}
+	media_status_t status = set(codec, f);
+	AMediaFormat_delete(f);
+	return status;
 }
 
 // How the pictures sent are to lie; 0 is left where the system does not tell.
@@ -109,6 +134,10 @@ func openEncoder(f EncoderFormat) (encoder, error) {
 	mime := C.CString(f.MIME)
 	defer C.free(unsafe.Pointer(mime))
 	colors := []int{0}
+	live := C.int32_t(0)
+	if f.Live {
+		live = 1
+	}
 	if f.Width > 0 {
 		// Every encoder takes one of the two.
 		colors = []int{colorNV12, colorI420}
@@ -118,7 +147,7 @@ func openEncoder(f EncoderFormat) (encoder, error) {
 		e := &ndkEncoder{ndk: ndk{changed: true}}
 		err = inTurn(func() C.media_status_t {
 			return C.enc_open(&e.codec, mime, C.int32_t(f.Width), C.int32_t(f.Height), C.int32_t(f.FrameRate), C.int32_t(color),
-				C.int32_t(f.Rate), C.int32_t(f.Channels), C.int32_t(f.BitRate))
+				C.int32_t(f.Rate), C.int32_t(f.Channels), C.int32_t(f.BitRate), live)
 		})
 		if err != nil {
 			continue
@@ -137,6 +166,21 @@ func openEncoder(f EncoderFormat) (encoder, error) {
 }
 
 func (e *ndkEncoder) takes() layout { return e.in }
+
+func (e *ndkEncoder) tune(bits int, key bool) error {
+	asked := C.int32_t(0)
+	if key {
+		asked = 1
+	}
+	switch status := C.enc_tune(e.codec, C.int32_t(bits), asked); status {
+	case C.AMEDIA_OK:
+		return nil
+	case C.AMEDIA_ERROR_UNSUPPORTED:
+		return unsupported("changing an encoder that runs")
+	default:
+		return fmt.Errorf("mediacodec: changing an encoder: status %d", int(status))
+	}
+}
 
 func (e *ndkEncoder) headers() []byte {
 	var all []byte

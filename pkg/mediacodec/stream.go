@@ -26,6 +26,7 @@ const (
 	HEVC  = "video/hevc"
 	MPEG4 = "video/mp4v-es"
 	VP9   = "video/x-vnd.on2.vp9"
+	VP8   = "video/x-vnd.on2.vp8"
 	AAC   = "audio/mp4a-latm"
 	Opus  = "audio/opus"
 )

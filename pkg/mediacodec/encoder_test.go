@@ -45,8 +45,9 @@ func (f *fakeEncoder) data(o output) ([]byte, error) {
 	return f.fake.data(o)
 }
 
-func (f *fakeEncoder) takes() layout   { return f.in }
-func (f *fakeEncoder) headers() []byte { return []byte("of the format") }
+func (f *fakeEncoder) takes() layout        { return f.in }
+func (f *fakeEncoder) headers() []byte      { return []byte("of the format") }
+func (f *fakeEncoder) tune(int, bool) error { return nil }
 
 func TestEncodeSound(t *testing.T) {
 	for _, header := range []string{"head", ""} {

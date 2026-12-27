@@ -59,3 +59,8 @@ type Source struct {
 func (s Source) Run(ctx context.Context, size image.Point, take func(*image.YCbCr)) error {
 	return s.run(ctx, size, take)
 }
+
+// Fake is a camera of a test's or of the demo's.
+func Fake(front bool, run func(ctx context.Context, size image.Point, take func(*image.YCbCr)) error) Source {
+	return Source{Front: front, run: run}
+}

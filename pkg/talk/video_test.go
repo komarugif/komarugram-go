@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package talk
+
+import (
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"math/rand/v2"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/pion/rtp"
+	"github.com/pion/rtp/codecs"
+
+	"komarugram/pkg/camera"
+)
+
+func packets(t *testing.T, seq uint16, frames ...[]byte) []*rtp.Packet {
+	t.Helper()
+	var out []*rtp.Packet
+	payloader := &codecs.VP8Payloader{EnablePictureID: true}
+	for _, f := range frames {
+		parts := payloader.Payload(100, f)
+		for i, part := range parts {
+			out = append(out, &rtp.Packet{Header: rtp.Header{SequenceNumber: seq, Marker: i == len(parts)-1}, Payload: part})
+			seq++
+		}
+	}
+	return out
+}
+
+func noTurn(*rtp.Packet) (int, bool) { return 0, false }
+
+func TestFramesOfPackets(t *testing.T) {
+	data := func(n byte) []byte {
+		b := make([]byte, 450)
+		for i := range b {
+			b[i] = n
+		}
+		return b
+	}
+	all := packets(t, 65530, data(1), data(2), data(3), data(4))
+	now := time.Now()
+	f := newFrames(noTurn)
+	var got []frame
+	// The second and the third frame's packets are out of order, and one of
+	// the third's never comes.
+	per := len(all) / 4
+	order := append([]*rtp.Packet{}, all[:per]...)
+	order = append(order, all[per+3], all[per], all[per+2], all[per+1])
+	order = append(order, all[per+4:2*per]...)
+	order = append(order, all[2*per:2*per+1]...)
+	order = append(order, all[2*per+2:]...)
+	for _, p := range order {
+		got = append(got, f.put(p, now)...)
+	}
+	if len(got) != 2 || got[0].data[9] != 1 || got[1].data[9] != 2 || len(got[1].data) != 450 {
+		t.Fatalf("%d frames before the loss", len(got))
+	}
+	got = append(got, f.take(now.Add(lateVideo/2))...)
+	if len(got) != 2 {
+		t.Fatal("a late packet is not waited for")
+	}
+	got = append(got, f.take(now.Add(lateVideo*2))...)
+	if len(got) != 4 || !got[2].lost || got[3].lost || got[3].data[0] != 4 {
+		t.Fatalf("after the loss: %+v", got[2:])
+	}
+	// Padding between frames counts, and shows nothing.
+	next := all[len(all)-1].SequenceNumber + 1
+	if out := f.put(&rtp.Packet{Header: rtp.Header{SequenceNumber: next}}, now); len(out) != 0 {
+		t.Error("padding is a frame")
+	}
+	more := packets(t, next+1, data(5))
+	got = nil
+	for _, p := range more {
+		got = append(got, f.put(p, now)...)
+	}
+	if len(got) != 1 || got[0].data[0] != 5 {
+		t.Errorf("after padding: %+v", got)
+	}
+	for range 5000 {
+		junk := make([]byte, rand.IntN(40))
+		for i := range junk {
+			junk[i] = byte(rand.Uint32())
+		}
+		f.put(&rtp.Packet{Header: rtp.Header{SequenceNumber: uint16(rand.Uint32()), Marker: rand.IntN(2) == 0}, Payload: junk}, now)
+		if len(f.waiting) > 2*maxPackets+1 {
+			t.Fatalf("%d packets are kept", len(f.waiting))
+		}
+	}
+}
+
+func TestTurned(t *testing.T) {
+	// 2 by 3: the corners tell where each went.
+	im := image.NewRGBA(image.Rect(0, 0, 2, 3))
+	im.SetRGBA(0, 0, color.RGBA{1, 0, 0, 255})
+	im.SetRGBA(1, 0, color.RGBA{2, 0, 0, 255})
+	im.SetRGBA(0, 2, color.RGBA{3, 0, 0, 255})
+	im.SetRGBA(1, 2, color.RGBA{4, 0, 0, 255})
+	for _, c := range []struct {
+		degrees int
+		mirror  bool
+		corners [4]uint8 // left top, right top, left bottom, right bottom
+	}{
+		{0, false, [4]uint8{1, 2, 3, 4}}, {90, false, [4]uint8{3, 1, 4, 2}}, {180, false, [4]uint8{4, 3, 2, 1}},
+		{270, false, [4]uint8{2, 4, 1, 3}}, {0, true, [4]uint8{2, 1, 4, 3}}, {90, true, [4]uint8{1, 3, 2, 4}},
+	} {
+		out := turned(im, c.degrees, c.mirror)
+		r, b := out.Rect.Dx()-1, out.Rect.Dy()-1
+		if got := [4]uint8{out.RGBAAt(0, 0).R, out.RGBAAt(r, 0).R, out.RGBAAt(0, b).R, out.RGBAAt(r, b).R}; got != c.corners {
+			t.Errorf("%d, mirror %v: %v, not %v", c.degrees, c.mirror, got, c.corners)
+		}
+	}
+}
+
+// lamp is a camera that sees one light, half of the picture dark.
+func lamp(light byte, front bool) func(context.Context, string) ([]camera.Source, error) {
+	see := func(ctx context.Context, size image.Point, take func(*image.YCbCr)) error {
+		tick := time.NewTicker(time.Second / 24)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-tick.C:
+			}
+			p := image.NewYCbCr(image.Rectangle{Max: size}, image.YCbCrSubsampleRatio420)
+			for i := range p.Y {
+				p.Y[i] = 16
+				if i%p.YStride < size.X/2 {
+					p.Y[i] = light + byte(rand.IntN(3))
+				}
+			}
+			for i := range p.Cb {
+				p.Cb[i], p.Cr[i] = 128, 128
+			}
+			take(p)
+		}
+	}
+	return func(context.Context, string) ([]camera.Source, error) {
+		return []camera.Source{camera.Fake(front, see), camera.Fake(!front, see)}, nil
+	}
+}
+
+// One side films, over a network that loses packets and brings none back: the
+// other sees it all the same, after each key frame it asks for.
+func TestPicturesOverLosses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("it films for seconds")
+	}
+	var shown, asked, own atomic.Int32
+	var from, to *Video
+	var last atomic.Pointer[image.RGBA]
+	to = NewVideo(VideoConfig{
+		Rotation:    func(*rtp.Packet) (int, bool) { return 90, true },
+		Send:        func(*rtp.Packet) error { return nil },
+		AskKeyFrame: func() { asked.Add(1); from.KeyFrame() },
+		Picture:     func(im *image.RGBA) { shown.Add(1); last.Store(im) },
+	})
+	defer to.Close()
+	var once sync.Once
+	mirrored := make(chan bool, 1)
+	from = NewVideo(VideoConfig{
+		Bitrate: 500_000, cameras: lamp(200, true), Rotation: noTurn, AskKeyFrame: func() {},
+		Send: func(p *rtp.Packet) error {
+			if rand.IntN(100) > 0 {
+				to.Receive(p)
+			}
+			return nil
+		},
+		Own: func(im *image.RGBA) {
+			if im != nil {
+				own.Add(1)
+				once.Do(func() { mirrored <- im.RGBAAt(im.Rect.Dx()-10, 50).R > 150 && im.RGBAAt(10, 50).R < 50 })
+			}
+		},
+	})
+	defer from.Close()
+	from.Camera(true)
+	time.Sleep(4 * time.Second)
+	if n := shown.Load(); n < 30 {
+		t.Errorf("%d pictures in 4 seconds, %d key frames asked for", n, asked.Load())
+	}
+	im := last.Load()
+	if im == nil {
+		t.Fatal("no picture")
+	}
+	// It is turned: what was at the left is at the top.
+	if im.Rect.Size() != image.Pt(480, 640) || im.RGBAAt(200, 50).R < 180 || im.RGBAAt(200, 600).R > 40 {
+		t.Errorf("a picture of %v, %v over %v", im.Rect.Size(), im.RGBAAt(200, 50), im.RGBAAt(200, 600))
+	}
+	if own.Load() < 20 || !<-mirrored {
+		t.Errorf("%d own pictures", own.Load())
+	}
+	// On a bad network they are smaller, and go on over a change of the camera.
+	from.SetBitrate(100_000)
+	from.NextCamera()
+	deadline := time.Now().Add(10 * time.Second)
+	for last.Load().Rect.Size() != image.Pt(240, 320) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the pictures are still of %v", last.Load().Rect.Size())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	from.Camera(false)
+	time.Sleep(200 * time.Millisecond)
+	n := shown.Load()
+	time.Sleep(500 * time.Millisecond)
+	if shown.Load() > n+1 {
+		t.Error("the camera is still on")
+	}
+	if from.Err() != nil || from.Cameras() != 2 {
+		t.Errorf("%v, %d cameras", from.Err(), from.Cameras())
+	}
+}
+
+func TestNoCamera(t *testing.T) {
+	changed := make(chan struct{}, 1)
+	v := NewVideo(VideoConfig{
+		Rotation: noTurn, Changed: func() { changed <- struct{}{} },
+		cameras: func(context.Context, string) ([]camera.Source, error) { return nil, camera.ErrBusy },
+	})
+	defer v.Close()
+	v.Camera(true)
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it is not told")
+	}
+	if !errors.Is(v.Err(), camera.ErrBusy) {
+		t.Errorf("%v", v.Err())
+	}
+}
