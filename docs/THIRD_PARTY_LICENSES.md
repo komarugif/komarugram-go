@@ -30,6 +30,8 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [godbus/dbus](https://github.com/godbus/dbus) | BSD-2-Clause |
 | [google/go-tpm](https://github.com/google/go-tpm) | Apache-2.0 |
 | [coder/websocket](https://github.com/coder/websocket) | ISC |
+| [Pion](https://github.com/pion) (`webrtc`, `ice`, `dtls`, `srtp`, `sctp`, `turn`, `stun` and the modules they need), for calls | MIT |
+| [wlynxg/anet](https://github.com/wlynxg/anet) | BSD-3-Clause |
 | [refraction-networking/utls](https://github.com/refraction-networking/utls) | BSD-3-Clause |
 | [klauspost/compress](https://github.com/klauspost/compress) | BSD-3-Clause |
 | [andybalholm/brotli](https://github.com/andybalholm/brotli) | MIT |
@@ -39,7 +41,7 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [srwiley/oksvg](https://github.com/srwiley/oksvg), [srwiley/rasterx](https://github.com/srwiley/rasterx) | BSD-3-Clause |
 | [uber-go/zap](https://github.com/uber-go/zap), [multierr](https://github.com/uber-go/multierr), [atomic](https://github.com/uber-go/atomic) | MIT |
 | [OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go) (`otel`, `otel/trace`) | Apache-2.0 |
-| `golang.org/x/crypto`, `exp`, `exp/shiny`, `image`, `net`, `sync`, `sys`, `text` | BSD-3-Clause |
+| `golang.org/x/crypto`, `exp`, `exp/shiny`, `image`, `net`, `sync`, `sys`, `text`, `time` | BSD-3-Clause |
 | [rsc.io/qr](https://github.com/rsc/qr) | BSD-3-Clause |
 | [Material Symbols](https://fonts.google.com/icons)' `qr_code`, drawn by `iconQRCode` (`internal/messenger/ui/icons.go`) | Apache-2.0 |
 | [Go fonts](https://go.dev/blog/go-fonts) (`gioui.org/font/gofont`) | BSD-3-Clause |
