@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds opusdec.wasm.zst: libopus's decoder as a WebAssembly reactor module.
+# Builds opusdec.wasm.zst: libopus's decoder as a WebAssembly reactor module;
+# KIND=call builds opuscall.wasm.zst, the encoder and the decoder of calls.
 #
 # Needs zstd, which compresses the module, and
 # clang with a wasm32 backend, wasm-ld, and the WASI sysroot plus the
@@ -8,7 +9,11 @@
 # (https://github.com/xiph/opus, v1.6.1):
 #
 #   WASI_SYSROOT=/path/to/wasi-sysroot RESOURCE_DIR=/path/to/resource-dir \
-#     OPUS=/path/to/opus ./build.sh
+#     OPUS=/path/to/opus [KIND=call] ./build.sh
+#
+# opuscall was built with the clang 19 of Android's NDK r28c, the sysroot and
+# the builtins of wasi-sdk 35, and compressed by klauspost/compress at its
+# best level.
 #
 # libopus is BSD-licensed, so the module is embedded in the binary. Its
 # sources are compiled as they are, float build, without the optional
@@ -22,6 +27,11 @@ set -eu
 : "${OPUS:?set OPUS to libopus's sources}"
 
 here=$(cd "$(dirname "$0")" && pwd)
+case "${KIND:=decoder}" in
+  decoder) shim=opusshim.c name=opusdec ;;
+  call) shim=opuscallshim.c name=opuscall ;;
+  *) echo "KIND is decoder or call" >&2; exit 1 ;;
+esac
 cd "$OPUS"
 
 # The source lists of libopus's own makefiles.
@@ -39,12 +49,12 @@ sources() {
 	-DOPUS_BUILD -DVAR_ARRAYS -DHAVE_LRINT -DHAVE_LRINTF \
 	-Iinclude -Icelt -Isilk -Isilk/float -Isrc \
 	$(sources OPUS_SOURCES OPUS_SOURCES_FLOAT CELT_SOURCES SILK_SOURCES SILK_SOURCES_FLOAT) \
-	"$here/opusshim.c" \
-	-o "$here/opusdec.wasm"
+	"$here/$shim" \
+	-o "$here/$name.wasm"
 # Embedded zstd-compressed at its highest level, from the file, so that
 # the frame tells its size (pkg/unpack checks it); zstd writes no name or
 # time, and the same build gives the same bytes.
-zstd --ultra -22 -q -f "$here/opusdec.wasm" -o "$here/../opusdec.wasm.zst"
-rm "$here/opusdec.wasm"
+zstd --ultra -22 -q -f "$here/$name.wasm" -o "$here/../$name.wasm.zst"
+rm "$here/$name.wasm"
 
-echo "built $(cd "$here/.." && pwd)/opusdec.wasm.zst"
+echo "built $(cd "$here/.." && pwd)/$name.wasm.zst"
