@@ -231,6 +231,14 @@ func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
 
+// A red system accent can make the primary color indistinguishable from a loss.
+func statsGrowthColor(gtx layout.Context) token.MatColor {
+	if isDark(gtx) {
+		return token.NewMatColorFromHexRGB(0x6FCF8E)
+	}
+	return token.NewMatColorFromHexRGB(0x2E7D32)
+}
+
 func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	n, prev := m.value.Current, m.value.Previous
@@ -248,9 +256,9 @@ func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.D
 	row := layout.Flex{Alignment: layout.Middle}
 	numbers := []layout.FlexChild{text(value, token.TypestyleTitleLarge, sc.Surface.OnColor)}
 	if diff := n - prev; prev != 0 && diff != 0 {
-		sign, col := "+", sc.Primary.Color
-		if diff < 0 {
-			sign, col = "−", sc.Error.Color
+		sign, col := "−", sc.Error.Color
+		if diff > 0 {
+			sign, col = "+", statsGrowthColor(gtx)
 		}
 		tenths := func(v float64) string { return statsNumber(l, math.Round(math.Abs(v)*10)/10) }
 		change := sign + tenths(diff) + " (" + tenths(100*diff/prev) + "%)"

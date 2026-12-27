@@ -6,13 +6,17 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"gio-mw/wdk"
 	"gioui.org/f32"
 	"gioui.org/gpu/headless"
+	"gioui.org/layout"
+
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 )
@@ -190,6 +194,19 @@ func TestRenderChannelStats(t *testing.T) {
 		h.dark = true
 		save("dark")
 		h.dark = false
+		// Gains and losses must stay distinct even with a red system accent.
+		red := appColors{accent: color.NRGBA{R: 255, A: 255}}
+		for _, dark := range []bool{false, true} {
+			colors := red.scheme(dark)
+			name := "red-accent-light.png"
+			if dark {
+				name = "red-accent-dark.png"
+			}
+			renderFrames(t, image.Pt(800, 480), filepath.Join(dir, name), func(gtx layout.Context) {
+				wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, colors))
+				d.layout(gtx, h.a.catalog())
+			})
+		}
 		renderStatsLines(t, h, dir, save)
 		d.page.results = make(chan statsResult)
 		save("loading")
