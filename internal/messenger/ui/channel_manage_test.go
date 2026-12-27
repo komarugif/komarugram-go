@@ -88,6 +88,25 @@ func renderManagement(t *testing.T) {
 		}
 		m := h.manageChannel()
 		shoot("home")
+		m.discussion()
+		waitFor(t, "discussion groups", h.frame, func() bool { return m.top().job == nil })
+		shoot("discussion")
+		m.selectDiscussion(model.DiscussionGroup{Chat: model.Chat{ID: 3, Title: "Go Developers"}, Basic: true}, m.top().catalog)
+		waitFor(t, "confirm migration", h.frame, m.question.Entered)
+		shoot("discussion-question")
+		m.question.Hide()
+		m.accept()
+		m.discussion()
+		h.frames(5)
+		shoot("discussion-linked")
+		m.back()
+		m.draft.Direct = model.ChannelMessages{Enabled: true, Price: 125}
+		m.direct()
+		h.frames(4)
+		shoot("direct")
+		m.back()
+		m.draft = m.original
+		h.frames(3)
 		e := m.openType(nil)
 		h.frames(5)
 		for _, sample := range []struct{ name, status string }{{"design_news", "available"}, {"taken", "taken"}, {"abc", "invalid"}, {"fragment", "sale"}} {
@@ -234,5 +253,39 @@ func TestChannelType(t *testing.T) {
 	m.accept()
 	if m.draft.PublicName() != "" || m.original.NextEdit(m.draft) != model.ChannelDeactivate {
 		t.Fatal(m.draft)
+	}
+}
+
+func TestChannelDiscussion(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	m.discussion()
+	waitFor(t, "groups", h.frame, func() bool { return m.top().job == nil })
+	m.selectDiscussion(model.DiscussionGroup{Chat: model.Chat{ID: 3, Title: "Test"}, Hidden: true}, m.top().catalog)
+	waitFor(t, "approval", h.frame, m.question.Entered)
+	if m.dirty() {
+		t.Fatal("already linked")
+	}
+	m.question.Hide()
+	m.accept()
+	if !m.draft.Discussion.Hidden || !m.dirty() {
+		t.Fatal("missing history change")
+	}
+	m.save()
+	waitFor(t, "linked", h.frame, func() bool { return m.info.manage == nil })
+	b, err := m.store.ChannelManage(t.Context(), 8)
+	if err != nil || b.Discussion.Hidden || b.Discussion.Chat.ID != 3 {
+		t.Fatal(b, err)
+	}
+}
+func TestChannelDirectPrices(t *testing.T) {
+	steps := channelPrices(10000, 119)
+	for _, n := range []int{0, 99, 100, 119, 990, 1000, 1100, 10000} {
+		if !slices.Contains(steps, n) {
+			t.Fatal(n)
+		}
+	}
+	if !slices.IsSorted(steps) || slices.Contains(steps, 101) || slices.Contains(steps, 1010) {
+		t.Fatal(steps)
 	}
 }

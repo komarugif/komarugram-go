@@ -278,8 +278,16 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 		}
 		settings = append(settings, v.row("type", iconSettings, l.T("manage.type"), l.T("manage."+key), func() { m.openType(nil) }))
 	}
+	if m.draft.Can(model.AdminInfo) || m.draft.Discussion.Chat.ID != 0 {
+		name := m.draft.Discussion.Chat.Title
+		if name == "" {
+			name = l.T("manage.addGroup")
+		}
+		settings = append(settings, v.row("discussion", iconDiscussion, l.T("manage.discussion"), name, m.discussion))
+	}
 	if m.draft.Can(model.AdminInfo) {
 		fields = m.fields(l)
+		settings = append(settings, m.directRow(l))
 		settings = append(settings, m.options(l)...)
 	}
 	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), remove)

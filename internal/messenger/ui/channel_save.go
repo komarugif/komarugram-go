@@ -63,6 +63,20 @@ func (m *managePage) save() {
 func (m *managePage) sendNext() {
 	b := m.draft
 	k := m.original.NextEdit(b)
+	if k == model.ChannelLink && (b.Discussion.Basic || b.Discussion.Hidden) {
+		manageJob(m, func(ctx context.Context) (model.DiscussionGroup, error) {
+			return m.store.(model.ChannelDiscussions).PrepareDiscussion(ctx, m.id, b.Discussion)
+		}, func(g model.DiscussionGroup, err error, l localization.Catalog) {
+			if err != nil {
+				m.saving = false
+				m.toast(err, l)
+				return
+			}
+			m.draft.Discussion = g
+			m.sendNext()
+		})
+		return
+	}
 	b.Toggle = m.original.NameToggle(b)
 	if k == model.ChannelClean {
 		m.saving = false

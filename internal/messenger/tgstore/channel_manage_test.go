@@ -130,3 +130,79 @@ func TestChannelType(t *testing.T) {
 		}
 	}
 }
+
+func TestChannelDirect(t *testing.T) {
+	ch := &tg.Channel{ID: 30, Creator: true, Broadcast: true, BroadcastMessagesAllowed: true, LinkedMonoforumID: 31, SendPaidMessagesStars: 50}
+	var price []int64
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 30}, Chats: []tg.ChatClass{ch, &tg.Channel{ID: 31, Monoforum: true, SendPaidMessagesStars: 17}}}
+			return nil
+		case *tg.ChannelsUpdatePaidMessagesPriceRequest:
+			if r.BroadcastMessagesAllowed != (r.SendPaidMessagesStars >= 0) || r.Channel.(*tg.InputChannel).ChannelID != 30 {
+				t.Fatal(r)
+			}
+			price = append(price, r.SendPaidMessagesStars)
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	b, err := s.ChannelManage(t.Context(), id)
+	if err != nil || !b.Direct.Enabled || b.Direct.Price != 17 {
+		t.Fatal(b, err)
+	}
+	for _, d := range []model.ChannelMessages{{}, {Enabled: true}, {Enabled: true, Price: 6}} {
+		b.Direct = d
+		if err := s.SaveChannel(t.Context(), id, model.ChannelDirect, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(price) != 3 || price[0] != -1 || price[1] != 0 || price[2] != 6 {
+		t.Fatal(price)
+	}
+}
+func TestChannelDiscussion(t *testing.T) {
+	ch := &tg.Channel{ID: 30, Creator: true, Broadcast: true}
+	group := &tg.Channel{ID: 42, Creator: true, Megagroup: true, AccessHash: 51}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetGroupsForDiscussionRequest:
+			if !readonly.Reads("channels.getGroupsForDiscussion") {
+				t.Fatal(in)
+			}
+			out.(*tg.MessagesChatsBox).Chats = &tg.MessagesChats{Chats: []tg.ChatClass{group}}
+			return nil
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 42, HiddenPrehistory: true}, Chats: []tg.ChatClass{group}}
+			return nil
+		case *tg.ChannelsTogglePreHistoryHiddenRequest:
+			if r.Enabled || r.Channel.(*tg.InputChannel).ChannelID != 42 {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsSetDiscussionGroupRequest:
+			if r.Group.(*tg.InputChannel).AccessHash != 51 {
+				t.Fatal(r)
+			}
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	list, err := s.DiscussionGroups(t.Context(), id)
+	if err != nil || len(list) != 1 {
+		t.Fatal(err)
+	}
+	g, err := s.DiscussionDetails(t.Context(), id, list[0])
+	if err != nil || !g.Hidden {
+		t.Fatal(g, err)
+	}
+	g, err = s.PrepareDiscussion(t.Context(), id, g)
+	if err != nil || g.Hidden {
+		t.Fatal(g, err)
+	}
+	if err = s.SaveChannel(t.Context(), id, model.ChannelLink, model.ChannelManage{Discussion: g}); err != nil {
+		t.Fatal(err)
+	}
+}

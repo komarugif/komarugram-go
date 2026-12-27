@@ -62,6 +62,9 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			r = p.Rights
 		}
 		m = model.ChannelManage{Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management, Title: ch.Title, About: f.About, Username: ch.Username, Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level, Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles, AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest, NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants, Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount, Requests: f.RequestsPending}
+		if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
+			return m, err
+		}
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link
 		}
@@ -76,6 +79,14 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 		if v, ok := config[key].(float64); ok && v >= 0 && v <= 10000 {
 			*dst = int(v)
 		}
+	}
+	for key, dst := range map[string]*int{"stars_paid_message_amount_max": &l.PriceMax, "stars_paid_messages_channel_amount_default": &l.PriceDefault, "stars_paid_message_commission_permille": &l.Commission} {
+		if v, ok := config[key].(float64); ok && v >= 0 && v <= 1<<31-1 {
+			*dst = int(v)
+		}
+	}
+	if l.PriceMax <= 0 {
+		l.PriceMax = 10000
 	}
 	return l
 }
@@ -155,6 +166,25 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		updates, err = api.ChannelsToggleJoinRequest(ctx, &tg.ChannelsToggleJoinRequestRequest{Channel: ch, Enabled: b.JoinRequest, ApplyToInvites: b.ApplyToInvites})
 	case model.ChannelProtect:
 		updates, err = api.MessagesToggleNoForwards(ctx, &tg.MessagesToggleNoForwardsRequest{Peer: p.input(), Enabled: b.NoForwards})
+	case model.ChannelDirect:
+		price := int64(-1)
+		if b.Direct.Enabled {
+			price = int64(b.Direct.Price)
+			if price < 0 {
+				return model.ErrChatInaccessible
+			}
+		}
+		updates, err = api.ChannelsUpdatePaidMessagesPrice(ctx, &tg.ChannelsUpdatePaidMessagesPriceRequest{Channel: ch, BroadcastMessagesAllowed: b.Direct.Enabled, SendPaidMessagesStars: price})
+	case model.ChannelLink:
+		var group tg.InputChannelClass = &tg.InputChannelEmpty{}
+		if gid := b.Discussion.Chat.ID; gid != 0 {
+			gp := s.managePeer(gid)
+			if gp.Kind != "channel" || gp.Rights.Broadcast || b.Discussion.Forum || b.Discussion.Hidden || b.Discussion.Basic {
+				return model.ErrChatInaccessible
+			}
+			group = &tg.InputChannel{ChannelID: gp.ID, AccessHash: gp.Hash}
+		}
+		_, err = api.ChannelsSetDiscussionGroup(ctx, &tg.ChannelsSetDiscussionGroupRequest{Broadcast: ch, Group: group})
 	case model.ChannelTitle:
 		if strings.TrimSpace(b.Title) == "" || utf8.RuneCountInString(b.Title) > 128 {
 			return model.ErrChatInaccessible

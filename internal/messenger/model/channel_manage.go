@@ -36,6 +36,8 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Discussion                                                              DiscussionGroup
+	Direct                                                                  ChannelMessages
 	Permanent                                                               string
 	ApplyToInvites                                                          bool
 	Toggle                                                                  Username
@@ -58,10 +60,13 @@ type ChannelManager interface {
 	SaveChannel(context.Context, int64, ChannelEdit, ChannelManage) error
 }
 
-type ChannelLimits struct{ Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int }
+type ChannelLimits struct {
+	PriceMax, PriceDefault, Commission                                  int
+	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
+}
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int
@@ -74,6 +79,8 @@ const (
 	ChannelUsername
 	ChannelJoin
 	ChannelProtect
+	ChannelLink
+	ChannelDirect
 	ChannelTitle
 	ChannelAbout
 	ChannelTranslation
@@ -92,6 +99,10 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelOrder
 	case a.Username != b.Username:
 		return ChannelUsername
+	case a.Discussion.Chat.ID != b.Discussion.Chat.ID:
+		return ChannelLink
+	case a.Direct != b.Direct:
+		return ChannelDirect
 	case a.Title != b.Title:
 		return ChannelTitle
 	case a.About != b.About:
@@ -127,6 +138,10 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.JoinRequest = b.JoinRequest
 	case ChannelProtect:
 		a.NoForwards = b.NoForwards
+	case ChannelLink:
+		a.Discussion = b.Discussion
+	case ChannelDirect:
+		a.Direct = b.Direct
 	case ChannelTitle:
 		a.Title = b.Title
 	case ChannelAbout:
@@ -194,3 +209,18 @@ var (
 	ErrPublicLimit    = errors.New("too many public channels")
 	ErrPublicDisabled = errors.New("public channels unavailable")
 )
+
+type ChannelMessages struct {
+	Enabled bool
+	Price   int
+}
+type DiscussionGroup struct {
+	Chat                 Chat
+	Username             string
+	Basic, Forum, Hidden bool
+}
+type ChannelDiscussions interface {
+	DiscussionGroups(context.Context, int64) ([]DiscussionGroup, error)
+	DiscussionDetails(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
+	PrepareDiscussion(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
+}
