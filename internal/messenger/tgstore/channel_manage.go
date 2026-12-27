@@ -71,6 +71,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
 			return m, err
 		}
+		m.Reactions = managedReactions(f, m.Limits.ReactionMax)
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link
 		}
@@ -108,6 +109,9 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 	}
 	if v, ok := config["stars_subscription_amount_max"].(float64); ok && v >= 1 && v <= 1<<31-1 {
 		l.SubscriptionMax = int(v)
+	}
+	if v, ok := config["reactions_uniq_max"].(float64); ok && v >= 1 && v <= 1000 {
+		l.ReactionMax = int(v)
 	}
 	return l
 }

@@ -1091,3 +1091,7 @@
 "manage.deleteAsk" = "lng_group_invite_delete_sure";
 "manage.revokeAsk" = "lng_group_invite_revoke_about";
 "manage.created" = "lng_group_invite_created_by";
+"manage.reactions" = "lng_manage_peer_reactions";
+"manage.enableReactions" = "lng_manage_peer_reactions_enable";
+"manage.all" = "lng_manage_peer_reactions_all";
+"manage.paidReactions" = "lng_manage_peer_reactions_paid";

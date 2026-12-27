@@ -3576,3 +3576,13 @@
 "manage.unlimited" = "Без лимита";
 "manage.custom" = "Своё число";
 "manage.menu" = "Другие действия";
+"manage.reactions" = "Реакции";
+"manage.enableReactions" = "Разрешить реакции";
+"manage.all" = "Все реакции";
+"manage.addReaction" = "Добавить реакцию";
+"manage.emoji" = "Выбрать эмодзи";
+"manage.paidReactions" = "Разрешить платные реакции";
+"manage.reactionLimit" = "Разных реакций на запись · {count}";
+"manage.tapRemove" = "Нажмите на реакцию, чтобы убрать её.";
+"manage.staleReactions" = "Список доступных реакций изменился. Он загружен заново.";
+"manage.notReaction" = "Этот эмодзи недоступен для реакций.";

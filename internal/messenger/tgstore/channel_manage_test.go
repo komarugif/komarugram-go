@@ -318,3 +318,49 @@ func TestChannelInvite(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChannelReaction(t *testing.T) {
+	ch := &tg.Channel{ID: 40, Broadcast: true, Creator: true}
+	var calls int
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		r := in.(*tg.MessagesSetChatAvailableReactionsRequest)
+		calls++
+		_, paid := r.GetPaidEnabled()
+		if r.ReactionsLimit != 5 || !paid {
+			t.Fatal(r)
+		}
+		switch a := r.AvailableReactions.(type) {
+		case *tg.ChatReactionsNone:
+			if calls != 1 || r.PaidEnabled {
+				t.Fatal(r)
+			}
+		case *tg.ChatReactionsAll:
+			if a.AllowCustom || calls != 2 {
+				t.Fatal(a)
+			}
+		case *tg.ChatReactionsSome:
+			if _, ok := a.Reactions[len(a.Reactions)-1].(*tg.ReactionPaid); !ok || !r.PaidEnabled || calls != 3 {
+				t.Fatal(a)
+			}
+		default:
+			t.Fatal(r)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	a := model.AllowedReactions{Limit: 5, Selected: []model.Reaction{{Emoji: "👍"}}}
+	a.Standard = a.Selected
+	for i := range 3 {
+		a.Enabled = i != 0
+		a.Paid = i == 2
+		if err := s.SetAllowedReactions(t.Context(), id, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 3 {
+		t.Fatal(calls)
+	}
+	b := managedReactions(&tg.ChannelFull{AvailableReactions: &tg.ChatReactionsSome{Reactions: []tg.ReactionClass{&tg.ReactionPaid{}, &tg.ReactionCustomEmoji{DocumentID: 3}}}}, 11)
+	if b.CustomCount() != 1 || !b.Paid || b.Limit != 11 {
+		t.Fatal(b)
+	}
+}

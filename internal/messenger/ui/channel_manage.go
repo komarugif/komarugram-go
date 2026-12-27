@@ -40,6 +40,7 @@ type managePage struct {
 }
 
 type manageSection struct {
+	dispose            func()
 	listBody           bool
 	soft               bool
 	catalog            localization.Catalog
@@ -75,6 +76,9 @@ func (p *chatInfo) stopManagement() {
 	if m := p.manage; m != nil {
 		for _, v := range m.stack {
 			v.stop()
+			if v.dispose != nil {
+				v.dispose()
+			}
 		}
 		p.manage = nil
 	}
@@ -110,6 +114,9 @@ func (m *managePage) back() {
 		return
 	}
 	m.top().stop()
+	if m.top().dispose != nil {
+		m.top().dispose()
+	}
 	if len(m.stack) == 1 {
 		m.info.stopManagement()
 	} else {
@@ -274,6 +281,9 @@ func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, 
 func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p, v := m.info, m.top()
 	actions := m.peopleRows(l)
+	if m.draft.Can(model.AdminInfo) {
+		actions = append([]layout.Widget{m.reactionRow(l)}, actions...)
+	}
 	var remove layout.Widget
 	if s, ok := p.source.(model.AdminLogStore); ok && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
 		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))

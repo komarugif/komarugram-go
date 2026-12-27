@@ -17,7 +17,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.managed == nil {
-		s.managed = &model.ChannelManage{Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(), Title: "Material Design", About: "Design systems, components and motion.", Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2, Requests: 2, Kicked: 1, Links: 4, CanViewMembers: true, Signatures: true}
+		s.managed = &model.ChannelManage{Reactions: model.AllowedReactions{All: true, Enabled: true, Limit: 11}, Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(), Title: "Material Design", About: "Design systems, components and motion.", Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2, Requests: 2, Kicked: 1, Links: 4, CanViewMembers: true, Signatures: true}
 	}
 	s.initInvites()
 	m := *s.managed
@@ -84,4 +84,21 @@ func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicCha
 }
 func (s *Store) HasChannelInvites(ctx context.Context, id int64) (bool, error) {
 	return true, ctx.Err()
+}
+
+func (s *Store) AllowedReactions(ctx context.Context, id int64) (model.AllowedReactions, error) {
+	m, err := s.ChannelManage(ctx, id)
+	a := m.Reactions
+	a.Standard, _, _ = s.ChatReactions(id)
+	if a.All {
+		a.Selected = slices.Clone(a.Standard)
+	}
+	return a, err
+}
+func (s *Store) SetAllowedReactions(ctx context.Context, id int64, a model.AllowedReactions) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	a.Selected = slices.Clone(a.Selected)
+	s.managed.Reactions = a
+	return ctx.Err()
 }

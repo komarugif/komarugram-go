@@ -53,7 +53,7 @@ func composerErrorText(err error, l localization.Catalog) string {
 }
 func (c *messageComposer) pickerAllowed(tab model.PickerTab) bool {
 	if c.pick != nil {
-		return tab == model.PickerStickers
+		return tab == c.tab
 	}
 	return c.permissions(c.chat).Allows(model.PickerSendKind(tab))
 }

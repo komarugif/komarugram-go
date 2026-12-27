@@ -3427,3 +3427,13 @@
 "manage.unlimited" = "No limit";
 "manage.custom" = "Custom number";
 "manage.menu" = "More actions";
+"manage.reactions" = "Reactions";
+"manage.enableReactions" = "Enable reactions";
+"manage.all" = "All reactions";
+"manage.addReaction" = "Add reaction";
+"manage.emoji" = "Choose emoji";
+"manage.paidReactions" = "Enable paid reactions";
+"manage.reactionLimit" = "Different reactions per post · {count}";
+"manage.tapRemove" = "Tap a reaction to remove it.";
+"manage.staleReactions" = "Available reactions have changed. The list has been refreshed.";
+"manage.notReaction" = "This emoji is not available as a reaction.";

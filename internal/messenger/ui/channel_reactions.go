@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"errors"
+	"image"
+	"slices"
+	"strconv"
+	"strings"
+
+	"gio-mw/widget/slider"
+	"gioui.org/layout"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+func (m *managePage) emoji(l localization.Catalog, choose func(model.PickerItem)) {
+	v := m.push("emoji")
+	c := newMessageComposer(m.info.renderer.source, m.info.invalidate)
+	c.chat, c.tab, c.pickerOpen = m.id, model.PickerEmoji, true
+	var chosen *model.PickerItem
+	c.pick = func(item model.PickerItem) { chosen = &item }
+	c.request(l, false)
+	v.dispose = c.cancel
+	v.listBody = true
+	v.update = func(gtx layout.Context, l localization.Catalog) {
+		c.updatePick(gtx, l)
+		if chosen != nil {
+			m.back()
+			choose(*chosen)
+		}
+	}
+	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return c.pickerLayout(gtx, l, m.info.renderer, true, image.Point{})
+		})
+	}
+}
+func (m *managePage) reactionRow(l localization.Catalog) layout.Widget {
+	a := m.draft.Reactions
+	state := l.T("manage.off")
+	if a.Enabled {
+		if a.All {
+			state = l.T("manage.all")
+		} else {
+			state = groupDigits(len(a.Selected))
+		}
+	}
+	return m.top().row("reactions", iconReacted, l.T("manage.reactions"), state, func() { m.reactions() })
+}
+func (m *managePage) reactions() {
+	v := m.push("reactions")
+	store := m.store.(model.ChannelReactions)
+	var a model.AllowedReactions
+	var limit *slider.Slider
+	var strip reactionStrip
+	strip.expanded = true
+	strip.list.Axis = layout.Vertical
+	v.reload = func() {
+		manageJob(m, func(ctx context.Context) (model.AllowedReactions, error) { return store.AllowedReactions(ctx, m.id) }, func(data model.AllowedReactions, err error, l localization.Catalog) {
+			if err != nil {
+				m.failed(err, l)
+				return
+			}
+			a = data
+			values := make([]int, max(1, m.draft.Limits.ReactionMax))
+			for i := range values {
+				values[i] = i + 1
+			}
+			a.Limit = max(1, min(len(values), a.Limit))
+			limit = slider.StandardSlider(values, a.Limit, func(n int) { a.Limit = n })
+		})
+	}
+	v.valid = func() bool { return !a.Enabled || len(a.Selected) > 0 || a.Paid }
+	v.apply = func() {
+		a.All = a.EveryStandard() && !a.Paid
+		b := a
+		manageJob(m, func(ctx context.Context) (bool, error) { return true, store.SetAllowedReactions(ctx, m.id, b) }, func(_ bool, err error, l localization.Catalog) {
+			if errors.Is(err, model.ErrReactionInvalid) {
+				m.info.modal.Toast(l.T("manage.staleReactions"))
+				v.reload()
+				return
+			}
+			if err != nil {
+				m.toast(err, l)
+				return
+			}
+			m.original.Reactions, m.draft.Reactions = b, b
+			m.back()
+		})
+	}
+	v.update = func(gtx layout.Context, l localization.Catalog) {
+		if r, ok := strip.update(gtx); ok {
+			a.Selected = slices.DeleteFunc(a.Selected, func(x model.Reaction) bool { return x == r })
+		}
+	}
+	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+		rows := []layout.Widget{v.toggle("enable", l.T("manage.enableReactions"), a.Enabled, func(on bool) {
+			a.Enabled = on
+			if on && len(a.Selected) == 0 {
+				a.Selected = slices.Clone(a.Standard)
+			}
+		})}
+		if a.Enabled {
+			add := func() {
+				m.emoji(l, func(item model.PickerItem) {
+					r := model.Reaction{DocumentID: item.DocumentID}
+					if item.DocumentID == 0 {
+						i := slices.IndexFunc(a.Standard, func(v model.Reaction) bool {
+							return strings.TrimSuffix(v.Emoji, "️") == strings.TrimSuffix(item.Emoji, "️")
+						})
+						if i < 0 {
+							m.info.modal.Toast(l.T("manage.notReaction"))
+							return
+						}
+						r = a.Standard[i]
+					}
+					if slices.Contains(a.Selected, r) {
+						return
+					}
+					if r.DocumentID != 0 && a.CustomCount() >= m.draft.Level {
+						m.info.modal.Toast(levelText(l, a.CustomCount()+1))
+						return
+					}
+					a.Selected = append(a.Selected, r)
+				})
+			}
+			rows = append(rows, manageHint(l.T("manage.tapRemove")), func(gtx layout.Context) layout.Dimensions {
+				strip.shown = a.Selected
+				w := gtx.Constraints.Max.X
+				strip.columns = max(1, w/gtx.Dp(reactionCell))
+				strip.layout(gtx, m.info.renderer, w, true)
+				return layout.Dimensions{Size: image.Pt(w, strip.height(gtx))}
+			}, v.row("add", iconAddNews, l.T("manage.addReaction"), "", add), manageHint(l.Format("manage.reactionLimit", map[string]string{"count": strconv.Itoa(a.Limit)})), func(gtx layout.Context) layout.Dimensions {
+				return layout.Inset{Left: 16, Right: 16}.Layout(gtx, limit.Layout)
+			}, v.toggle("paid", l.T("manage.paidReactions"), a.Paid, func(on bool) { a.Paid = on }))
+		}
+		return manageColumn(gtx, v.card(0, rows...))
+	}
+	v.reload()
+}

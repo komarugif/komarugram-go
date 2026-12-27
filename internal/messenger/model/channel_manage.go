@@ -36,6 +36,7 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Reactions                                                               AllowedReactions
 	Owners                                                                  []InviteOwner
 	Discussion                                                              DiscussionGroup
 	Direct                                                                  ChannelMessages
@@ -62,13 +63,14 @@ type ChannelManager interface {
 }
 
 type ChannelLimits struct {
+	ReactionMax                                                         int
 	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
 	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int
@@ -225,4 +227,41 @@ type ChannelDiscussions interface {
 	DiscussionGroups(context.Context, int64) ([]DiscussionGroup, error)
 	DiscussionDetails(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
 	PrepareDiscussion(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
+}
+
+type AllowedReactions struct {
+	Enabled, All, Paid bool
+	Limit              int
+	Selected, Standard []Reaction
+}
+
+func (a AllowedReactions) CustomCount() int {
+	n := 0
+	for _, r := range a.Selected {
+		if r.DocumentID != 0 {
+			n++
+		}
+	}
+	return n
+}
+func (a AllowedReactions) EveryStandard() bool {
+	if len(a.Standard) == 0 {
+		return a.All
+	}
+	if len(a.Selected) != len(a.Standard) {
+		return false
+	}
+	for _, r := range a.Standard {
+		if !slices.Contains(a.Selected, r) {
+			return false
+		}
+	}
+	return true
+}
+
+var ErrReactionInvalid = errors.New("reactions changed")
+
+type ChannelReactions interface {
+	AllowedReactions(context.Context, int64) (AllowedReactions, error)
+	SetAllowedReactions(context.Context, int64, AllowedReactions) error
 }
