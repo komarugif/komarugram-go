@@ -521,6 +521,19 @@ the deepest downsampling grid so moving the whole capture, as when a menu
 grows upward, does not change the blur sampling phase. The older clip- and
 size-stability fixes remain in place.
 
+### Bars over a chat's header (`head_bars.go`)
+
+What takes the header's place, the buttons over selected messages and the
+search, comes down from over it and pushes it out, and goes back up. Each has
+a `headBar`, which tells how much of it is down, and is drawn by
+`layoutHeadBar`; on its way out it takes no input, and shows what it last told
+(the count of messages, the text searched). The background of the header is
+one for all of them, as a translucent one is drawn once.
+
+`wdk.AnimationHeaderButtons` is their switch in the settings
+(`settings_animations.go`), and `CHAT_MOTION_PNG_DIR` renders them, a sheet of
+frames.
+
 ### Switches of the animations (`settings_animations.go`)
 
 A message has three, side by side: `wdk.AnimationMessageSend` for one on its

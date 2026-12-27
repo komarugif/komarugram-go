@@ -36,6 +36,10 @@ type forumSearch struct {
 	// chat is the forum searched.
 	chat  int64
 	field widget.Editor
+	// bar brings the field over the header and takes it away; told is the
+	// text it goes with.
+	bar  headBar
+	told widget.Editor
 	// typed is the text as typed, due when it is searched; query the text
 	// searched, found what it found so far, newest first.
 	typed   string
@@ -77,6 +81,10 @@ func (s *forumSearch) openSearch(gtx layout.Context, chat int64) {
 func (s *forumSearch) reset() {
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.open {
+		s.told.SingleLine = true
+		s.told.SetText(s.field.Text())
 	}
 	s.field.SetText("")
 	s.open, s.typed, s.due, s.gen = false, "", time.Time{}, s.gen+1
@@ -195,6 +203,10 @@ func (s *forumSearch) row(key model.MessageKey) *surface {
 func (s *forumSearch) layoutHeader(gtx layout.Context, size image.Point, l localization.Catalog) {
 	sc := scheme(gtx)
 	fillWindowSurface(gtx, sc.Surface.Color, size)
+	field := &s.field
+	if !s.open {
+		field = &s.told
+	}
 	button := gtx.Dp(40)
 	pad := gtx.Dp(8)
 	right := size.X - pad - button
@@ -218,16 +230,12 @@ func (s *forumSearch) layoutHeader(gtx layout.Context, size image.Point, l local
 	}
 	offset(gtx, image.Pt(pad, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(right-pad, 0), size.Y))
-		return layoutSearchField(gtx, &s.field, l)
+		return layoutSearchField(gtx, field, l)
 	})
-	if s.focus {
+	if s.focus && s.open {
 		s.focus = false
 		gtx.Execute(key.FocusCmd{Tag: &s.field})
 	}
-	offset(gtx, image.Pt(0, size.Y-gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
 }
 
 // layoutResults draws what the search found in place of the topics: each

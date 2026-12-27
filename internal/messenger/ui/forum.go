@@ -126,11 +126,16 @@ func (a *App) layoutForum(gtx layout.Context, c model.Chat, l localization.Catal
 	header := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatHeaderSize))
 	hgtx := gtx
 	hgtx.Constraints = layout.Exact(header)
+	searchShown := f.search.bar.shown(gtx, c.ID, searching)
 	if searching {
-		// The search's field takes the header's place.
-		f.search.layoutHeader(hgtx, header, l)
+		// The search's field takes the header's place, and covers its button.
+		if searchShown < 1 {
+			f.search.layoutSearchButton(hgtx, header, c.ID, l)
+		}
+		layoutHeadBar(hgtx, header, searchShown, 0, true, func(gtx layout.Context) { f.search.layoutHeader(gtx, header, l) })
 		return dims
 	}
+	defer layoutHeadBar(hgtx, header, searchShown, 0, false, func(gtx layout.Context) { f.search.layoutHeader(gtx, header, l) })
 	// The header opens the forum's info: the click is taken over it, but
 	// for the back button before the avatar.
 	avatarX := gtx.Dp(16)

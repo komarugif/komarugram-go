@@ -118,6 +118,10 @@ func TestChatSearchAndMenu(t *testing.T) {
 		t.Fatal("the close button left the search open")
 	}
 
+	// The header comes back into its place, and its button with it.
+	for range 15 {
+		headFrame(h)
+	}
 	// The menu: its items are the search, the info and the beginning.
 	item := func(a chatMenuAction) f32.Point {
 		m := &p.chatMenu

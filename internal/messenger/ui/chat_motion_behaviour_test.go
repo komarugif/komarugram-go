@@ -8,6 +8,9 @@ import (
 
 	"gio-mw/wdk"
 
+	"gioui.org/layout"
+	"gioui.org/op"
+
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 )
@@ -21,6 +24,13 @@ func TestAnimationSwitches(t *testing.T) {
 		start  func(h *columnHarness)
 		moving func(h *columnHarness) bool
 	}{
+		{"header", wdk.AnimationHeaderButtons, func(h *columnHarness) {
+			p := h.a.history
+			p.selection.setRow(p.messages[len(p.messages)-1].Key.MessageID, true)
+		}, func(h *columnHarness) bool {
+			shown := h.a.history.actions.bar.shown(layout.Context{Now: h.now, Values: map[string]any{}, Ops: new(op.Ops)}, h.a.selected, true)
+			return shown < 1
+		}},
 		{"message_send", wdk.AnimationMessageSend, func(h *columnHarness) {
 			p := h.a.history
 			before := len(p.messages)

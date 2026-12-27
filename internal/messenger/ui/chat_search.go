@@ -66,6 +66,13 @@ type chatSearch struct {
 	down   surface
 	close  surface
 	loader loadingIndicator
+	// bar brings the search over the header and takes it away; told is the
+	// text and the counter it goes with, which closing it forgot.
+	bar  headBar
+	told struct {
+		field   widget.Editor
+		counter string
+	}
 }
 
 type chatSearchResult struct {
@@ -95,6 +102,10 @@ func (p *chatPage) closeChatSearch() {
 	s := &p.chatSearch
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.open {
+		s.told.field.SingleLine = true
+		s.told.field.SetText(s.field.Text())
 	}
 	s.field.SetText("")
 	s.open, s.typed, s.due, s.gen = false, "", time.Time{}, s.gen+1
@@ -258,7 +269,6 @@ func (s *chatSearch) counter(l localization.Catalog) string {
 func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l localization.Catalog) {
 	s := &p.chatSearch
 	sc := scheme(gtx)
-	fillWindowSurface(gtx, sc.Surface.Color, size)
 	button := gtx.Dp(40)
 	pad := gtx.Dp(8)
 	right := size.X - pad
@@ -282,7 +292,13 @@ func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l loca
 	iconButton(&s.close, iconClear, l.T("chat_search.close"), true)
 	iconButton(&s.down, iconExpandMore, l.T("chat_search.newer"), s.current > 0)
 	iconButton(&s.up, iconExpandLess, l.T("chat_search.older"), s.current+1 < len(s.results) || s.next != "")
-	counter := s.counter(l)
+	field := &s.field
+	if s.open {
+		s.told.counter = s.counter(l)
+	} else {
+		field = &s.told.field
+	}
+	counter := s.told.counter
 	right -= gtx.Dp(4)
 	if s.loading && len(s.results) == 0 {
 		px := gtx.Dp(20)
@@ -305,18 +321,8 @@ func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l loca
 	right -= gtx.Dp(8)
 	offset(gtx, image.Pt(pad, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(right-pad, 0), size.Y))
-		return s.layoutField(gtx, l)
+		return layoutSearchField(gtx, field, l)
 	})
-	offset(gtx, image.Pt(0, size.Y-gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
-}
-
-// layoutField draws the field, a pill with the search icon, across the
-// middle of gtx.
-func (s *chatSearch) layoutField(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	return layoutSearchField(gtx, &s.field, l)
 }
 
 // layoutSearchField draws field as a pill with the search icon, across

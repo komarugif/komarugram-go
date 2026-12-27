@@ -65,10 +65,10 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		return layout.Dimensions{Size: size}
 	}
 	header := image.Pt(size.X, gtx.Dp(chatHeaderSize))
-	// Record the ordinary header, but replay it only when search or selection
-	// does not replace it. Stacking translucent headers would hide the desktop.
+	// Record the ordinary header, but replay it only as far as search or
+	// selection does not replace it. They share one background: stacking
+	// translucent headers would hide the desktop.
 	headerRecording := op.Record(gtx.Ops)
-	fillWindowSurface(gtx, sc.Surface.Color, header)
 	pad := gtx.Dp(16)
 	imagePx := gtx.Dp(chatHeaderImage)
 	title, status := c.Title, chatStatus(c, l)
@@ -150,13 +150,6 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		}
 		return label(gtx, status, token.TypestyleBodySmall, statusColor, 1)
 	})
-	if head == nil || head.close == nil {
-		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
-			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-			return layout.Dimensions{}
-		})
-	}
-
 	if selection != nil && head == nil {
 		hgtx := gtx
 		hgtx.Constraints = layout.Exact(header)
@@ -210,14 +203,35 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if active && selection.chatSearch.open {
 		selection.chatSearchUpdate(headerGtx)
 	}
-	switch {
-	case active && selection.selectionCount() > 0:
-		fillWindowSurface(headerGtx, sc.Surface.Color, header)
-		selection.selectionHeader(headerGtx, l)
-	case active && selection.chatSearch.open:
-		selection.layoutChatSearch(headerGtx, header, l)
-	default:
-		headerCall.Add(gtx.Ops)
+	fillWindowSurface(headerGtx, sc.Surface.Color, header)
+	if head == nil || head.close == nil {
+		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
+	var selecting, searching float32
+	if active {
+		selecting = selection.actions.bar.shown(gtx, c.ID, selection.selectionCount() > 0)
+		searching = selection.chatSearch.bar.shown(gtx, c.ID, selection.chatSearch.open)
+	}
+	// The bar that comes pushes down what is there: the header, or the
+	// search under the selection.
+	if y := int(float32(header.Y)*max(selecting, searching) + .5); y < header.Y {
+		area := clip.Rect(image.Rect(0, 0, header.X, header.Y)).Push(gtx.Ops)
+		offset(gtx, image.Pt(0, y), func(gtx layout.Context) layout.Dimensions {
+			headerCall.Add(gtx.Ops)
+			return layout.Dimensions{}
+		})
+		area.Pop()
+	}
+	if active {
+		layoutHeadBar(headerGtx, header, searching, selecting, selection.chatSearch.open, func(gtx layout.Context) {
+			selection.layoutChatSearch(gtx, header, l)
+		})
+		layoutHeadBar(headerGtx, header, selecting, 0, selection.selectionCount() > 0, func(gtx layout.Context) {
+			selection.selectionHeader(gtx, l)
+		})
 	}
 	if head != nil && head.close != nil {
 		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)

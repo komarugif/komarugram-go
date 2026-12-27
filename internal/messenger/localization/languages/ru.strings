@@ -80,6 +80,7 @@
 "animations.option.message_send" = "Анимации отправки сообщения";
 "animations.option.message_content" = "Анимации внутри сообщения";
 "animations.option.message_delete" = "Анимации удаления сообщения";
+"animations.option.header_buttons" = "Анимация кнопок в шапке чата";
 "animations.option.chat_action" = "Индикаторы действий в чате";
 "animations.option.attachment_loading" = "Индикаторы загрузки вложений";
 "animations.option.loading" = "Обычные индикаторы загрузки";
