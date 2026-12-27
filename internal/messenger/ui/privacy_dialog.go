@@ -161,10 +161,6 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 		}
 	default:
 	}
-	if d.remote != nil && d.picker == nil && d.save == nil && !d.hasEdits() {
-		d.init(*d.remote, caps)
-		d.remote = nil
-	}
 	select {
 	case result := <-d.save:
 		d.save = nil
@@ -189,6 +185,13 @@ func (d *privacyDialog) update(gtx layout.Context, v *privacySettings, l localiz
 	if d.cancel.Clicked(gtx) {
 		d.modal.Close()
 		return
+	}
+	// Here, past the returns above: the radios made of the answer refuse to be
+	// drawn before their Update, below. An answer that comes while the dialog
+	// takes no input waits, or goes with it as it closes.
+	if d.remote != nil && !d.hasEdits() {
+		d.init(*d.remote, caps)
+		d.remote = nil
 	}
 	if !d.loaded {
 		if d.load == nil && d.retry.Clicked(gtx) {
@@ -289,7 +292,7 @@ func (d *privacyDialog) layout(gtx layout.Context, v *privacySettings, l localiz
 						return body[i](gtx)
 					})
 				}))
-			} else if d.load != nil {
+			} else if d.load != nil || d.remote != nil {
 				children = append(children, privacyNote(l.T("composer.loading")))
 			} else {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
