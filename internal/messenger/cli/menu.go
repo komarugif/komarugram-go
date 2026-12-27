@@ -186,6 +186,16 @@ func (a *App) settingRows(l localization.Catalog) []row {
 		return prefs.SetTheme(themes[(at+dir+len(themes))%len(themes)])
 	}}
 
+	where := "cli.pictures_over"
+	if g.Terminal.PicturesInWindow {
+		where = "cli.pictures_window"
+	}
+	pictures := func(change func(t *preferences.Terminal)) error {
+		t := prefs.Global().Terminal
+		change(&t)
+		return prefs.SetTerminal(t)
+	}
+
 	return []row{
 		title("cli.section_look"),
 		language,
@@ -194,6 +204,13 @@ func (a *App) settingRows(l localization.Catalog) []row {
 			look := prefs.Global().Look
 			look.Seconds = on
 			return prefs.SetLook(look)
+		}),
+		title("cli.section_pictures"),
+		{text: l.T("cli.pictures_open"), value: l.T(where), setting: true, act: func(int) error {
+			return pictures(func(t *preferences.Terminal) { t.PicturesInWindow = !t.PicturesInWindow })
+		}},
+		toggle("cli.pictures_inline", g.Terminal.PicturesInHistory, func(on bool) error {
+			return pictures(func(t *preferences.Terminal) { t.PicturesInHistory = on })
 		}),
 		title("settings.visibility"),
 		visible("ghost.title", v.Ghost.On, func(v *preferences.Visibility, on bool) { v.Ghost.On = on }),

@@ -15,7 +15,7 @@ Russian; code, comments and docs are in English.
 | Path | What |
 |---|---|
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
-| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings, on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Opens the media viewer in a window |
+| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings, on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Shows pictures over the chat, and opens the media viewer in a window |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/test-full` | The run before a push: fetches the decoders' modules and, where the system has none, FFmpeg, then runs every test without `-short` and tells what failed as `cmd/test-failures` ("Tests") |

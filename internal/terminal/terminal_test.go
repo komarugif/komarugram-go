@@ -126,3 +126,26 @@ func TestCharset(t *testing.T) {
 		}
 	}
 }
+
+// colorlessScreen is a screen in memory of a terminal of one color.
+type colorlessScreen struct{ tcell.SimulationScreen }
+
+func (colorlessScreen) Colors() int { return 0 }
+
+func TestColorless(t *testing.T) {
+	inner := colorlessScreen{tcell.NewSimulationScreen("")}
+	if err := inner.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer inner.Fini()
+	s := OnScreen(inner, nil)
+	photo := tcell.StyleDefault.Foreground(tcell.NewRGBColor(255, 255, 255)).Background(tcell.NewRGBColor(0, 0, 0))
+	s.SetContent(0, 0, 'a', nil, tcell.StyleDefault.Foreground(tcell.ColorTeal).Bold(true))
+	s.SetContent(1, 0, 'b', nil, photo)
+	if _, _, got, _ := s.GetContent(0, 0); got != tcell.StyleDefault.Bold(true) {
+		t.Errorf("a name is drawn %v", got)
+	}
+	if _, _, got, _ := s.GetContent(1, 0); got != photo {
+		t.Errorf("a picture is drawn %v", got)
+	}
+}

@@ -247,6 +247,18 @@ func (v *chatView) move(dir int) {
 	}
 }
 
+// choose has message id chosen and on the screen, when it is loaded.
+func (v *chatView) choose(id model.MessageID) {
+	at := slices.IndexFunc(v.messages, func(m model.Message) bool { return m.Key.MessageID == id })
+	if at < 0 {
+		return
+	}
+	v.selected = id
+	if !slices.ContainsFunc(v.visible(), func(s place) bool { return s.index == at && s.start >= 0 }) {
+		v.showFrom(at)
+	}
+}
+
 // page asks for more of the history as its loaded part runs out.
 func (v *chatView) page(store Store) {
 	h := v.history
@@ -311,6 +323,8 @@ func (p *history) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
 // has its own.
 func (a *App) buildChat() {
 	a.history = &history{Box: tview.NewBox(), a: a}
+	a.picture = newPictureView(a)
+	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false)
 	a.prompt = newBar(plain, func(int) []line { return []line{styled("> ", accent)} })
 	a.refused = newBar(plain, func(w int) []line {
 		var out []line
@@ -528,11 +542,30 @@ func (a *App) openViewer() {
 			found = a.Viewable(m)
 		}
 	}
-	if !found || a.View == nil {
+	if !found {
 		a.tell(l.T("cli.no_media"))
 		return
 	}
-	switch err := a.View(a.session.Store, m, v.messages); {
+	// A picture opens over the chat, unless the settings send it to the
+	// window; a video plays in the window, and is a still without one.
+	picture := m.Kind == model.MessagePhoto || m.StoryOf != nil && !m.StoryOf.Video
+	if picture && !a.Preferences.Global().Terminal.PicturesInWindow && a.showPicture(m) {
+		return
+	}
+	if !a.openWindow(m, v.messages) && a.showPicture(m) {
+		a.toast = ""
+	}
+}
+
+// openWindow opens m, among the known messages of its chat, in the viewer's
+// window. It tells what comes of it, and reports whether the window opens.
+func (a *App) openWindow(m model.Message, known []model.Message) bool {
+	l := a.catalog()
+	err := ErrNoDisplay
+	if a.View != nil {
+		err = a.View(a.session.Store, m, known)
+	}
+	switch {
 	case errors.Is(err, ErrNoDisplay):
 		a.tell(l.T("cli.no_display"))
 	case err != nil:
@@ -540,6 +573,7 @@ func (a *App) openViewer() {
 	default:
 		a.tell(l.T("cli.opening"))
 	}
+	return err == nil
 }
 
 // Draw draws the chat's name, its messages and the line under them.

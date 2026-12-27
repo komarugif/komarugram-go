@@ -317,9 +317,21 @@ type Global struct {
 	// opens it, as Telegram Desktop's, whose option is "Show tabbed panel
 	// by click".
 	PickerOnClick bool `json:"picker_on_click,omitempty"`
+	// Terminal is what the client in a terminal (cmd/cli) has of its own.
+	Terminal Terminal `json:"terminal,omitzero"`
 	// Chats is how every chat is drawn, unless the chat has a theme of its
 	// own, as Telegram Desktop's chat settings.
 	Chats ChatLook `json:"chats"`
+}
+
+// Terminal is how the client in a terminal shows pictures. By default one
+// opened is drawn over the chat, and the history names them alone.
+type Terminal struct {
+	// PicturesInWindow opens a picture in the media viewer's window, where
+	// there can be one.
+	PicturesInWindow bool `json:"pictures_in_window,omitempty"`
+	// PicturesInHistory draws the pictures among the messages.
+	PicturesInHistory bool `json:"pictures_in_history,omitempty"`
 }
 
 // ChatLook is how every chat is drawn: one look for the light theme and
@@ -2213,6 +2225,11 @@ func (s *Store) Subscribe(callback func()) func() {
 		delete(s.subscribers, id)
 		s.mu.Unlock()
 	}
+}
+
+// SetTerminal sets how the client in a terminal shows pictures.
+func (s *Store) SetTerminal(t Terminal) error {
+	return s.change(func(g *Global) { g.Terminal = t })
 }
 
 func (s *Store) SetShortcuts(b shortcuts.Bindings) error {

@@ -110,6 +110,9 @@ type App struct {
 	views     map[int64]*chatView
 	composers map[int64]*tview.TextArea
 	filter    *filters.Filter
+	pictures  pictures
+	// shown is the picture open over the chat, nil for none.
+	shown *shownPicture
 
 	app *tview.Application
 	widgets
@@ -256,6 +259,7 @@ func (a *App) open(id string) {
 	old := a.session
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
+	a.shown, a.pictures = nil, newPictures()
 	clear(a.views)
 	clear(a.composers)
 	failed := func(err error) {
@@ -352,6 +356,11 @@ func (a *App) problem(l localization.Catalog) string {
 func (a *App) retry() {
 	if a.session == nil {
 		return
+	}
+	for key, p := range a.pictures.kept {
+		if p.err != nil {
+			delete(a.pictures.kept, key)
+		}
 	}
 	if s, ok := a.session.Store.(model.ConnectionSource); ok && s.ConnectionFailed() != nil {
 		s.Reconnect()

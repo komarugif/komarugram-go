@@ -93,6 +93,7 @@ const (
 	altEnter                = "<alt+enter>"
 	ctrlO, ctrlP, ctrlR     = "<ctrl+o>", "<ctrl+p>", "<ctrl+r>"
 	ctrlU                   = "<ctrl+u>"
+	left                    = "<left>"
 )
 
 var keys = map[string]*tcell.EventKey{
@@ -103,6 +104,7 @@ var keys = map[string]*tcell.EventKey{
 	backspace: tcell.NewEventKey(tcell.KeyBackspace2, 0, 0), right: tcell.NewEventKey(tcell.KeyRight, 0, 0),
 	altEnter: tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModAlt),
 	ctrlO:    tcell.NewEventKey(tcell.KeyCtrlO, 'o', tcell.ModCtrl), ctrlP: tcell.NewEventKey(tcell.KeyCtrlP, 'p', tcell.ModCtrl),
+	left:  tcell.NewEventKey(tcell.KeyLeft, 0, 0),
 	ctrlR: tcell.NewEventKey(tcell.KeyCtrlR, 'r', tcell.ModCtrl), ctrlU: tcell.NewEventKey(tcell.KeyCtrlU, 'u', tcell.ModCtrl),
 }
 
@@ -442,6 +444,7 @@ func TestViewerOpensTheChosenPhoto(t *testing.T) {
 		{Key: model.MessageKey{MessageID: 3}, Date: testNow, Text: "текст"},
 	}}
 	h := newHarness(t, store, func(o *Options) {
+		o.Preferences.SetTerminal(preferences.Terminal{PicturesInWindow: true})
 		o.View = func(_ Store, m model.Message, known []model.Message) error {
 			if len(known) != 3 {
 				t.Errorf("%d messages known", len(known))
@@ -458,7 +461,11 @@ func TestViewerOpensTheChosenPhoto(t *testing.T) {
 		t.Errorf("opened %v", opened)
 	}
 	failure = ErrNoDisplay
-	h.want(h.press(enter), "Нет графического окружения")
+	// Without a window it opens here.
+	h.press(enter)
+	if h.a.shown == nil {
+		t.Error("the photo did not open over the chat")
+	}
 }
 
 func TestSettingsChange(t *testing.T) {
@@ -471,7 +478,8 @@ func TestSettingsChange(t *testing.T) {
 	if !prefs.Global().Look.Seconds {
 		t.Error("the seconds were not turned on")
 	}
-	h.press(down, enter, down, enter)
+	// Past those of the pictures.
+	h.press(down, down, down, enter, down, enter)
 	if g := prefs.Global().Ghost; !g.On || !g.KeepRead {
 		t.Errorf("Ghost Mode %+v", g)
 	}

@@ -30,12 +30,17 @@ type widgets struct {
 	search                *tview.InputField
 	table                 *tview.Table
 	history               *history
-	prompt                *bar
-	refused               *bar
-	settings, accounts    *menu
-	helpPage              *tview.TextView
+	// reading has the history, and over it the picture open.
+	reading            *tview.Pages
+	picture            *pictureView
+	prompt             *bar
+	refused            *bar
+	settings, accounts *menu
+	helpPage           *tview.TextView
 	// arranged is how chats was laid out last.
 	arranged arrangement
+	// pictureOpen is whether the picture's page shows.
+	pictureOpen bool
 }
 
 // arrangement is what the layout of the chats depends on.
@@ -141,6 +146,9 @@ func (a *App) wantsFocus() tview.Primitive {
 	case a.screen == screenAccounts:
 		return a.accounts.table
 	case a.session != nil && a.inChat && a.chat != nil:
+		if a.shown != nil {
+			return a.picture
+		}
 		if a.refusal(a.catalog()) != "" {
 			return a.history
 		}
@@ -168,6 +176,14 @@ func (a *App) setFocus() {
 		a.sections.SwitchToPage(section)
 		a.focus = nil
 	}
+	if open := a.shown != nil; open != a.pictureOpen {
+		if a.pictureOpen = open; open {
+			a.reading.ShowPage("picture")
+		} else {
+			a.reading.HidePage("picture")
+		}
+		a.focus = nil
+	}
 	if p := a.wantsFocus(); p != a.focus {
 		a.focus = p
 		a.app.SetFocus(p)
@@ -183,9 +199,13 @@ func (v *view) Draw(screen tcell.Screen) {
 		screen.HideCursor()
 		return
 	}
+	a.pictures.colors = screen.Colors()
+	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
+		a.pictures.aspect = s.CellAspect()
+	}
 	a.refresh(w, h, l)
 	v.Flex.Draw(screen)
-	if a.wantsFocus() != a.focus {
+	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.
 		a.later(a.setFocus)
@@ -268,7 +288,7 @@ func (a *App) arrange(n arrangement) {
 	a.listed.AddItem(a.table, 0, 1, true)
 	a.opened.Clear()
 	if n.open {
-		a.opened.AddItem(a.history, 0, 1, true)
+		a.opened.AddItem(a.reading, 0, 1, true)
 		if n.composer == nil {
 			a.opened.AddItem(a.refused, n.composerRows, 0, false)
 		} else {
@@ -330,6 +350,8 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_settings"
 	case a.screen == screenAccounts:
 		hint = "cli.hint_accounts"
+	case a.inChat && a.shown != nil:
+		hint = "cli.hint_picture"
 	case a.inChat:
 		hint = "cli.hint_chat"
 	}
@@ -346,6 +368,8 @@ func helpText(l localization.Catalog) string {
 		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
 		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
+		{"", "cli.help_picture"},
+		{"← →", "cli.help_picture_step"}, {"Ctrl+O", "cli.help_picture_window"},
 		{"", "cli.help_everywhere"},
 		{"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"F1", "cli.help_title"}, {"Ctrl+C", "cli.help_quit"},
 	}

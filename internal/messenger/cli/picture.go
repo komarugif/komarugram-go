@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"slices"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/stills"
+	"komarugram/internal/terminal"
+	_ "komarugram/pkg/webp"
+)
+
+// cellPixels is how many pixels of a picture tview draws a cell of, each way.
+const cellPixels = 8
+
+// pictureTimeout is how long a picture may take to come.
+const pictureTimeout = 2 * time.Minute
+
+// picture is one drawn in cells, or on its way to be.
+type picture struct {
+	// size is in cells, known before the picture is there.
+	size image.Point
+	rows []line
+	err  error
+	used uint64
+}
+
+// pictureKey is what a drawn picture hangs on.
+type pictureKey struct {
+	media  string
+	size   image.Point
+	colors int
+}
+
+// maxPictures is how many drawn pictures are kept: a screen of them, and
+// those a scroll goes back to.
+const maxPictures = 48
+
+// pictures draw what messages show, aside. They belong to Run's goroutine,
+// but for the drawing.
+type pictures struct {
+	kept map[pictureKey]*picture
+	use  uint64
+	// turn has two drawn at once.
+	turn chan struct{}
+	// colors and aspect are the terminal's.
+	colors int
+	aspect float64
+}
+
+func newPictures() pictures {
+	return pictures{kept: map[pictureKey]*picture{}, turn: make(chan struct{}, 2), colors: 256, aspect: 0.5}
+}
+
+// still is the picture of what m carries at the size of w by h pixels, as a
+// message whose media it is: a photo, or the still of a video; false when it
+// has none.
+func still(m model.Message, w, h int) (model.Message, bool) {
+	if m.Media == nil {
+		return m, false
+	}
+	switch {
+	case m.StoryOf != nil && !m.StoryShown():
+		return m, false
+	case m.Media.LocalPreview != nil && m.Kind == model.MessagePhoto:
+		// One on its way to Telegram has nothing there yet.
+		return m.WithMedia(m.Media.LocalPreview), true
+	case m.Kind == model.MessagePhoto, m.StoryOf != nil && !m.StoryOf.Video:
+		return m.WithMedia(m.Media.Variant(w, h)), true
+	case m.Kind == model.MessageVideo, m.Kind == model.MessageGIF, m.Kind == model.MessageRound, m.StoryOf != nil:
+		if m.Media.Thumbnail != nil {
+			m = m.WithMedia(m.Media.Thumbnail)
+			m.Kind = model.MessagePhoto
+			return m, true
+		}
+	}
+	return m, false
+}
+
+// fitCells is the size in cells of a picture of w by h in a box of cells, the
+// width of a cell being aspect of its height.
+func fitCells(w, h int, box image.Point, aspect float64) image.Point {
+	if w <= 0 || h <= 0 {
+		return box
+	}
+	rows := func(columns int) int { return int(float64(columns)*aspect*float64(h)/float64(w) + 0.5) }
+	size := image.Pt(box.X, rows(box.X))
+	if size.Y > box.Y {
+		size = image.Pt(int(float64(box.Y)*float64(w)/float64(h)/aspect+0.5), box.Y)
+	}
+	return image.Pt(min(max(size.X, 1), box.X), min(max(size.Y, 1), box.Y))
+}
+
+// drawn is the picture of m in a box of cells, nil when it has none; one not
+// drawn yet is put on its way. automatic is one nobody asked for: the
+// settings say whether it downloads.
+func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
+	if box.X <= 0 || box.Y <= 0 {
+		return nil
+	}
+	p, store := &a.pictures, a.session.Store
+	of, ok := still(m, box.X*cellPixels, box.Y*2*cellPixels)
+	if !ok {
+		return nil
+	}
+	// The whole media tells the shape: a still may lack its size.
+	w, h := of.Media.Width, of.Media.Height
+	if w <= 0 || h <= 0 {
+		w, h = m.Media.Width, m.Media.Height
+	}
+	key := pictureKey{media: of.Media.ID, size: fitCells(w, h, box, p.aspect), colors: p.colors}
+	p.use++
+	if kept := p.kept[key]; kept != nil {
+		kept.used = p.use
+		if automatic || !errors.Is(kept.err, model.ErrNotAutomatic) {
+			return kept
+		}
+	}
+	for k, old := range p.kept {
+		if len(p.kept) < maxPictures {
+			break
+		}
+		if old.used+maxPictures/2 < p.use {
+			delete(p.kept, k)
+		}
+	}
+	one := &picture{size: key.size, used: p.use}
+	p.kept[key] = one
+	ctx, turn := a.ctx, p.turn
+	if automatic && m.Kind == model.MessagePhoto {
+		// Stills are small, and under no rule.
+		ctx = model.AutomaticDownload(ctx)
+	}
+	failed := func(err error) { one.err = err }
+	a.do("draw a picture", failed, func() func() {
+		turn <- struct{}{}
+		defer func() { <-turn }()
+		ctx, cancel := context.WithTimeout(ctx, pictureTimeout)
+		defer cancel()
+		data, err := store.Media(ctx, of)
+		if err != nil {
+			return func() { failed(err) }
+		}
+		im, err := stills.Decode(ctx, data, func(int, int) image.Point {
+			return image.Pt(key.size.X*cellPixels, key.size.Y*cellPixels)
+		})
+		if err != nil {
+			return func() { failed(err) }
+		}
+		rows := blockRows(im, key.size, key.colors)
+		return func() { one.rows = rows }
+	})
+	return one
+}
+
+// blockRows draws im with tview's Image, by block elements, as rows of text:
+// the history shows a part of a picture as it does of a text.
+func blockRows(im image.Image, size image.Point, colors int) []line {
+	to := &cells{size: size, rows: make([]line, size.Y)}
+	for y := range to.rows {
+		to.rows[y] = make(line, size.X)
+	}
+	widget := tview.NewImage().SetImage(im).SetSize(size.Y, size.X).SetColors(max(colors, 2)).SetAspectRatio(1)
+	widget.SetRect(0, 0, size.X, size.Y)
+	widget.Draw(to)
+	return to.rows
+}
+
+// cells is a screen that keeps what is drawn on it: as much of one as the
+// image needs.
+type cells struct {
+	tcell.Screen
+	size image.Point
+	rows []line
+}
+
+func (c *cells) Size() (int, int) { return c.size.X, c.size.Y }
+
+func (c *cells) SetContent(x, y int, r rune, _ []rune, style tcell.Style) {
+	if x >= 0 && y >= 0 && x < c.size.X && y < c.size.Y {
+		c.rows[y][x] = span{string(r), style}
+	}
+}
+
+// The most cells a picture among the messages takes.
+const (
+	inlineWidth, inlineHeight = 48, 14
+)
+
+// inlinePicture is the rows of m's picture among the messages, in w cells;
+// none unless the settings ask for it, or for one under a spoiler.
+func (a *App) inlinePicture(v *chatView, m model.Message, w int) []line {
+	if !a.Preferences.Global().Terminal.PicturesInHistory || m.MediaSpoiler && !v.revealed[m.Key.MessageID] {
+		return nil
+	}
+	p := a.drawn(m, image.Pt(min(w, inlineWidth), min(inlineHeight, max(v.h/2, 3))), true)
+	switch {
+	case p == nil || p.err != nil:
+		return nil
+	case p.rows == nil:
+		// Its room is kept, for the history not to jump as it comes.
+		rows := make([]line, p.size.Y)
+		for i := range rows {
+			rows[i] = styled(repeat("·", p.size.X), dim)
+		}
+		return rows
+	}
+	return p.rows
+}
+
+// shownPicture is the picture open over the chat.
+type shownPicture struct {
+	chat int64
+	// items are the photos and videos it goes through, the oldest first, as
+	// far as they are known; ended tells the ends there is nothing after.
+	items   []model.Message
+	at      int
+	ended   [2]bool
+	loading bool
+}
+
+func (s *shownPicture) message() model.Message { return s.items[s.at] }
+
+// inGallery reports whether m is one of what the pictures of a chat go
+// through: as in the viewer, its photos and videos.
+func inGallery(m model.Message) bool {
+	_, ok := still(m, 1, 1)
+	return ok && m.StoryOf == nil && (m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo)
+}
+
+// showPicture opens m over the chat, and reports whether it has a picture.
+func (a *App) showPicture(m model.Message) bool {
+	if _, ok := still(m, 1, 1); !ok {
+		return false
+	}
+	s := &shownPicture{chat: a.chat.chat.ID}
+	for _, known := range a.chat.messages {
+		if known.Key.MessageID == m.Key.MessageID || inGallery(known) && !known.Local() {
+			s.items = append(s.items, known)
+		}
+	}
+	s.at = slices.IndexFunc(s.items, func(o model.Message) bool { return o.Key.MessageID == m.Key.MessageID })
+	if s.at < 0 {
+		s.items, s.at = []model.Message{m}, 0
+	}
+	a.shown = s
+	return true
+}
+
+// closePicture goes back to the chat, at the picture shown last.
+func (a *App) closePicture() {
+	s := a.shown
+	a.shown = nil
+	if a.chat != nil && a.chat.chat.ID == s.chat {
+		a.chat.choose(s.message().Key.MessageID)
+	}
+}
+
+// stepPicture shows the next picture, or with dir below zero the one before,
+// asking the store for those of the chat not loaded.
+func (a *App) stepPicture(dir int) {
+	s := a.shown
+	if next := s.at + dir; next >= 0 && next < len(s.items) {
+		s.at = next
+		return
+	}
+	side := 0
+	if dir > 0 {
+		side = 1
+	}
+	source, ok := a.session.Store.(model.PhotoGallery)
+	if !ok || s.ended[side] {
+		a.tell(a.catalog().T("cli.picture_last"))
+		return
+	}
+	if s.loading {
+		return
+	}
+	s.loading = true
+	anchor, ctx := s.message().Key.MessageID, a.ctx
+	failed := func(err error) {
+		s.loading = false
+		a.tell(a.catalog().Format("cli.picture_failed", map[string]string{"error": err.Error()}))
+	}
+	a.do("page the pictures", failed, func() func() {
+		ctx, cancel := context.WithTimeout(ctx, pictureTimeout)
+		defer cancel()
+		page, err := source.ChatPhotos(ctx, s.chat, anchor, dir, 20)
+		return func() {
+			if err != nil {
+				failed(err)
+				return
+			}
+			s.loading, s.ended[side] = false, !page.More
+			at := s.message().Key.MessageID
+			for _, m := range page.Messages {
+				if inGallery(m) && !slices.ContainsFunc(s.items, func(o model.Message) bool { return o.Key.MessageID == m.Key.MessageID }) {
+					s.items = append(s.items, m)
+				}
+			}
+			slices.SortFunc(s.items, func(x, y model.Message) int { return int(x.Key.MessageID - y.Key.MessageID) })
+			s.at = slices.IndexFunc(s.items, func(o model.Message) bool { return o.Key.MessageID == at })
+			if a.shown == s && at == anchor {
+				if next := s.at + dir; next >= 0 && next < len(s.items) {
+					s.at = next
+				} else {
+					a.tell(a.catalog().T("cli.picture_last"))
+				}
+			}
+		}
+	})
+}
+
+// pictureView draws the picture open over the chat, in a frame no larger than
+// it needs, and takes its keys.
+type pictureView struct {
+	*tview.Box
+	a     *App
+	frame *tview.Box
+}
+
+func newPictureView(a *App) *pictureView {
+	return &pictureView{Box: tview.NewBox(), a: a, frame: tview.NewBox().SetBorder(true)}
+}
+
+func (p *pictureView) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
+	return p.WrapInputHandler(func(k *tcell.EventKey, _ func(tview.Primitive)) {
+		a := p.a
+		switch k.Key() {
+		case tcell.KeyEscape, tcell.KeyEnter:
+			a.closePicture()
+		case tcell.KeyLeft, tcell.KeyUp, tcell.KeyPgUp:
+			a.stepPicture(-1)
+		case tcell.KeyRight, tcell.KeyDown, tcell.KeyPgDn:
+			a.stepPicture(1)
+		case tcell.KeyCtrlO:
+			a.openWindow(a.shown.message(), a.shown.items)
+		case tcell.KeyRune:
+			if latin(k.Rune()) == 'q' {
+				a.closePicture()
+			}
+		}
+	})
+}
+
+// captionRows is how many rows of its words a picture shows.
+const captionRows = 2
+
+func (p *pictureView) Draw(screen tcell.Screen) {
+	a := p.a
+	x, y, w, h := p.GetRect()
+	if a.shown == nil || a.session == nil || a.chat == nil || w < 8 || h < 5 {
+		return
+	}
+	l, m := a.catalog(), a.shown.message()
+	var under []line
+	if m.Kind != model.MessagePhoto {
+		under = append(under, styled(a.mediaLine(m, l), link))
+	}
+	if words := terminal.CleanLine(markText(m.Text, m.Entities, !a.chat.revealed[m.Key.MessageID], true)); words != "" {
+		rows := terminal.Wrap(words, w-4)
+		if len(rows) > captionRows {
+			rows = rows[:captionRows]
+			rows[captionRows-1] = terminal.Cut(rows[captionRows-1]+" …", w-4)
+		}
+		for _, row := range rows {
+			under = append(under, styled(row, plain))
+		}
+	}
+	if len(under) > h-5 {
+		under = nil
+	}
+	one := a.drawn(m, image.Pt(w-2, h-2-len(under)), false)
+	note := l.T("history.loading")
+	switch {
+	case one == nil:
+		note = l.T("cli.picture_none")
+	case one.err != nil:
+		note = l.Format("cli.picture_failed", map[string]string{"error": terminal.CleanLine(one.err.Error())}) + " · Ctrl+R"
+	}
+	title := " " + a.pictureTitle(m, l) + " "
+	// The frame is as wide as the picture, and as what is said of it.
+	inner := image.Pt(min(terminal.Width(title)+2, w-2), 1)
+	if one != nil && one.err == nil {
+		inner.X, inner.Y = max(inner.X, one.size.X), one.size.Y
+	} else {
+		inner.X = max(inner.X, min(terminal.Width(note)+2, w-2))
+	}
+	for _, row := range under {
+		inner.X = max(inner.X, min(row.width()+2, w-2))
+	}
+	inner.Y += len(under)
+	left, top := x+(w-inner.X-2)/2, y+(h-inner.Y-2)/2
+	p.frame.SetRect(left, top, inner.X+2, inner.Y+2)
+	p.frame.SetTitle(tview.Escape(title))
+	p.frame.Draw(screen)
+	left, top = left+1, top+1
+	pictureRows := inner.Y - len(under)
+	if one == nil || one.rows == nil {
+		put(screen, left, top+pictureRows/2, inner.X, styled(" "+note, dim), plain)
+	} else {
+		for i, row := range one.rows {
+			put(screen, left+(inner.X-one.size.X)/2, top+i, one.size.X, row, plain)
+		}
+	}
+	for i, row := range under {
+		put(screen, left, top+pictureRows+i, inner.X, append(styled(" ", plain), row...), plain)
+	}
+}
+
+// pictureTitle is who sent the picture, and when.
+func (a *App) pictureTitle(m model.Message, l localization.Catalog) string {
+	title := a.chat.senderName(m, l)
+	if !m.Date.IsZero() {
+		title += " · " + l.DayOfMonth(m.Date.Local(), a.Now(), true) + " " + m.Date.Local().Format("15:04")
+	}
+	return title
+}

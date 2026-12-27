@@ -89,7 +89,8 @@ func (a *App) refreshList(l localization.Catalog) {
 	rows := max(s.rows/listRow, 1)
 	s.top = max(min(s.top, s.index), s.index-rows+1)
 	s.top = max(min(s.top, len(chats)-rows), 0)
-	a.table.Select(s.index*listRow, 0).SetOffset(s.top*listRow, 0)
+	// While the keys go to the chat its row is only marked.
+	a.table.SetSelectable(!a.inChat, false).Select(s.index*listRow, 0).SetOffset(s.top*listRow, 0)
 }
 
 // place finds the chosen chat among chats, or the one that took its place.

@@ -23,6 +23,8 @@ type Screen struct {
 	tcell.Screen
 	focused func(bool)
 	pasting bool
+	// colorless is a terminal of one color.
+	colorless bool
 }
 
 // Open takes over the terminal. focused is called, from a goroutine of the
@@ -72,12 +74,24 @@ func OnScreen(inner tcell.Screen, focused func(bool)) *Screen {
 	for r, plain := range fallbacks {
 		inner.RegisterRuneFallback(r, plain)
 	}
-	return &Screen{Screen: inner, focused: focused}
+	return &Screen{Screen: inner, focused: focused, colorless: inner.Colors() < 8}
 }
 
 // Init does nothing: the screen is ready since Open, which told what failed.
 // tview calls it, and drops its error.
 func (s *Screen) Init() error { return nil }
+
+// SetContent draws a cell. A terminal without colors has none of the
+// palette's: tcell turns what has one in reverse, and names and lines came
+// white all over. A picture's, which are RGB, it needs for that.
+func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcell.Style) {
+	if s.colorless {
+		if fg, _, _ := style.Decompose(); !fg.IsRGB() {
+			style = style.Foreground(tcell.ColorDefault)
+		}
+	}
+	s.Screen.SetContent(x, y, primary, combining, style)
+}
 
 // PollEvent is the next event but for those of the focus, which it tells. A
 // line feed among what is pasted is a new line, as a carriage return is:
@@ -105,11 +119,29 @@ func (s *Screen) PollEvent() tcell.Event {
 	}
 }
 
+// CellAspect is the width of a cell by its height: half, where the terminal
+// does not tell its size in pixels.
+func (s *Screen) CellAspect() float64 {
+	if tty, ok := s.Tty(); ok {
+		if size, err := tty.WindowSize(); err == nil && size.Width > 0 && size.Height > 0 {
+			if w, h := size.CellDimensions(); w > 0 && h > 0 {
+				// A terminal that tells nonsense draws no pencils.
+				return min(max(float64(w)/float64(h), 0.25), 1)
+			}
+		}
+	}
+	return 0.5
+}
+
 // fallbacks take the place of the client's own signs on a terminal whose
 // character set lacks them, beside tcell's for lines and arrows. Each is as
 // wide as the sign.
 var fallbacks = map[rune]string{
 	'▌': ">", '…': "~", '–': "-", '—': "-", '·': "*", '✓': "v", '✗': "x",
+	// What pictures are drawn with.
+	'▁': "_", '▂': "_", '▃': "_", '▄': "_", '▅': "=", '▆': "=", '▇': "#", '█': "#",
+	'▉': "#", '▊': "#", '▋': "#", '▍': "|", '▎': "|", '▏': "|", '▐': "|",
+	'▖': ",", '▗': ".", '▘': "'", '▝': "'", '▚': "\\", '░': ".", '▒': "+", '▓': "%",
 	'●': "*", '○': "o", '⭐': "* ", '«': "\"", '»': "\"", '↑': "^", '↓': "v",
 }
 
