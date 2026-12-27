@@ -866,6 +866,17 @@
 "shared.videos" = "lng_media_type_videos";
 "shared.voice" = "lng_media_type_audios";
 
+"stats.followers" = "lng_stats_overview_member_count";
+"stats.notifications" = "lng_stats_overview_enabled_notifications";
+"stats.overview" = "lng_stats_overview_title";
+"stats.reactions" = "lng_stats_overview_mean_reactions_count";
+"stats.shares" = "lng_stats_overview_mean_share_count";
+"stats.story_reactions" = "lng_stats_overview_mean_story_reactions_count";
+"stats.story_shares" = "lng_stats_overview_mean_story_share_count";
+"stats.story_views" = "lng_stats_overview_mean_story_view_count";
+"stats.title" = "lng_stats_title";
+"stats.views" = "lng_stats_overview_mean_view_count";
+
 "status.bot" = "lng_status_bot";
 "status.channel" = "lng_channel_status";
 "status.last_month" = "lng_status_last_month";

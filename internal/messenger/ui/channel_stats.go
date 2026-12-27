@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"errors"
+	"image"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"gio-mw/token"
+	"gio-mw/widget/scroll"
+	"gioui.org/layout"
+
+	"komarugram/internal/crash"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+// channelStats owns one dialog over the window. Each opening gets its
+// own inbox, so a late reply can never populate another chat's page.
+type channelStats struct {
+	store        model.StatsStore
+	invalidate   func()
+	modal        modal
+	close, retry surface
+	chat         model.Chat
+	page         *statsPage
+	layingOut    bool
+}
+
+type statsPage struct {
+	list    scroll.List
+	loader  loadingIndicator
+	stop    context.CancelFunc
+	results <-chan statsResult
+	data    model.ChatStats
+	err     error
+}
+type statsResult struct {
+	data model.ChatStats
+	err  error
+}
+
+func (d *channelStats) shown() bool { return d != nil && d.modal.Shown() }
+
+func (d *channelStats) open(chat model.Chat) {
+	d.chat = chat
+	d.modal.Open()
+	d.load()
+}
+
+func (d *channelStats) load() {
+	if d.page != nil {
+		d.page.stop()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	results := make(chan statsResult, 1)
+	d.page = &statsPage{list: scroll.List{List: layout.List{Axis: layout.Vertical}}, stop: cancel, results: results}
+	store, chat, invalidate := d.store, d.chat.ID, d.invalidate
+	go func() {
+		defer crash.Recover("channel statistics", func(e *crash.Panic) { results <- statsResult{err: e}; invalidate() })
+		defer cancel()
+		data, err := store.ChatStats(ctx, chat)
+		results <- statsResult{data, err}
+		invalidate()
+	}()
+}
+
+func (d *channelStats) dismiss() {
+	if d.page != nil {
+		d.page.stop()
+	}
+	*d = channelStats{store: d.store, invalidate: d.invalidate}
+}
+
+func (d *channelStats) recoverFrame() bool {
+	if d == nil || !d.layingOut {
+		return false
+	}
+	d.dismiss()
+	return true
+}
+
+func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
+	if !d.shown() {
+		return
+	}
+	d.layingOut = true
+	p := d.page
+	select {
+	case result := <-p.results:
+		p.data, p.err, p.results = result.data, result.err, nil
+	default:
+	}
+	if d.close.Clicked(gtx) {
+		d.modal.Close()
+	}
+	if d.retry.Clicked(gtx) && p.err != nil && !d.modal.closing {
+		d.load()
+	}
+	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Constraints.Max
+		if size.X >= gtx.Dp(listMinWidth+pageMinWidth) {
+			size = image.Pt(min(size.X, gtx.Dp(640)), min(size.Y, gtx.Dp(760)))
+		}
+		gtx.Constraints = layout.Exact(size)
+		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return giftSendHead(gtx, l.T("stats.title"), &d.close, l) }),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.body(gtx, l) }))
+		}, 0)
+	})
+	if !shown {
+		d.dismiss()
+	} else if d.modal.closing {
+		d.page.stop()
+	}
+	d.layingOut = false
+}
+
+func statsErrorText(l localization.Catalog, err error) string {
+	var wait model.StatsWait
+	switch {
+	case errors.Is(err, model.ErrStatsAccess):
+		return l.T("stats.denied")
+	case errors.As(err, &wait):
+		return l.Format("stats.wait", map[string]string{"time": waitText(wait.Delay, l)})
+	default:
+		return l.T("stats.error")
+	}
+}
+
+func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	p := d.page
+	if p.results != nil || p.err != nil {
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Point{}
+			if p.results != nil {
+				return p.loader.sized(gtx, l, 40)
+			}
+			return layout.UniformInset(24).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return centeredLabel(gtx, statsErrorText(l, p.err), token.TypestyleBodyMedium, scheme(gtx).SurfaceVariant.OnColor, 0)
+					}),
+					vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &d.retry, l.T("history.retry")) }))
+			})
+		})
+	}
+	return p.list.Layout(gtx, 1, func(gtx layout.Context, i int) layout.Dimensions {
+		return layout.Inset{Top: 8, Left: 12, Right: 12, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return card(gtx, func(gtx layout.Context) layout.Dimensions { return p.overview(gtx, l) }, 16)
+		})
+	})
+}
+
+func statsNumber(l localization.Catalog, n float64) string {
+	s := strconv.FormatFloat(math.Round(n*10)/10, 'f', -1, 64)
+	return strings.Replace(s, ".", l.T("number.decimal"), 1)
+}
+
+func statsDate(l localization.Catalog, t time.Time, year bool) string {
+	key := "date.month_day"
+	if year {
+		key = "date.month_day_year"
+	}
+	return l.Format(key, map[string]string{"day": strconv.Itoa(t.Day()), "month": l.T("date.month_short." + strconv.Itoa(int(t.Month()))), "year": strconv.Itoa(t.Year())})
+}
+
+func statsHeading(gtx layout.Context, title, dates string) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, dates, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
+		}))
+}
+
+type statsMetric struct {
+	key   string
+	value model.StatsValue
+}
+
+func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	b := p.data
+	metrics := []statsMetric{
+		{"followers", b.Followers}, {"notifications", model.StatsValue{Current: b.Notifications}},
+		{"views", b.Views}, {"story_views", b.StoryViews},
+		{"shares", b.Shares}, {"story_shares", b.StoryShares},
+	}
+	if b.Reactions != (model.StatsValue{}) {
+		metrics = append(metrics, statsMetric{"reactions", b.Reactions})
+	}
+	metrics = append(metrics, statsMetric{"story_reactions", b.StoryReactions})
+	rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+		return statsHeading(gtx, l.T("stats.overview"), statsDate(l, b.Start, true)+" — "+statsDate(l, b.End, true))
+	})}
+	for i := 0; i < len(metrics); i += 2 {
+		rows = append(rows, vspace(14), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			cell := func(j int) layout.FlexChild {
+				return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					if j >= len(metrics) {
+						return layout.Dimensions{}
+					}
+					return metrics[j].layout(gtx, l)
+				})
+			}
+			return layout.Flex{}.Layout(gtx, cell(i), layout.Rigid(layout.Spacer{Width: 10}.Layout), cell(i+1))
+		}))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+}
+
+func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	n, prev := m.value.Current, m.value.Previous
+	value := statsNumber(l, n)
+	if m.key == "notifications" {
+		value += "%"
+	} else if n >= 1000 {
+		value = strings.Replace(shortCount(int(n)), ".", l.T("number.decimal"), 1)
+	}
+	text := func(s string, style token.Typestyle, color token.MatColor) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return label(gtx, s, style, color, 2) })
+	}
+	numbers := []layout.FlexChild{text(value, token.TypestyleTitleLarge, sc.Surface.OnColor)}
+	if diff := n - prev; prev != 0 && diff != 0 {
+		sign, col := "+", sc.Primary.Color
+		if diff < 0 {
+			sign, col = "−", sc.Error.Color
+		}
+		change := sign + statsNumber(l, math.Abs(diff)) + " (" + statsNumber(l, math.Abs(100*diff/prev)) + "%)"
+		numbers = append(numbers, layout.Rigid(layout.Spacer{Width: 6}.Layout), text(change, token.TypestyleLabelMedium, col))
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, numbers...)
+		}),
+		text(l.T("stats."+m.key), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor))
+}

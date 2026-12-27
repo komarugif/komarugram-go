@@ -2584,6 +2584,20 @@
 "size.kilobytes" = "KB";
 "size.megabytes" = "MB";
 
+"stats.denied" = "You no longer have access to statistics.";
+"stats.error" = "Couldn’t load statistics.";
+"stats.followers" = "Followers";
+"stats.notifications" = "Enabled Notifications";
+"stats.overview" = "Overview";
+"stats.reactions" = "Reactions per Post";
+"stats.shares" = "Shares per Post";
+"stats.story_reactions" = "Reactions per Story";
+"stats.story_shares" = "Shares per Story";
+"stats.story_views" = "Views per Story";
+"stats.title" = "Statistics";
+"stats.views" = "Views per Post";
+"stats.wait" = "Try again in {time}.";
+
 "status.bot" = "bot";
 "status.channel" = "channel";
 "status.last_month" = "last seen within a month";

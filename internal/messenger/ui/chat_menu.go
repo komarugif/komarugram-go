@@ -28,6 +28,7 @@ const (
 	chatMenuSearch chatMenuAction = iota
 	chatMenuInfo
 	chatMenuJournal
+	chatMenuStatistics
 	// chatMenuTheme is Telegram Desktop's Change Colors: the chat's theme.
 	chatMenuTheme
 	chatMenuBeginning
@@ -78,6 +79,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	out = append(out, chatMenuInfo)
 	if p.canJournal() {
 		out = append(out, chatMenuJournal)
+	}
+	if p.stats != nil && p.kind == model.KindChannel && p.threadRoot == 0 && p.overChat == nil && p.stats.store.StatsAvailable(p.chat) {
+		out = append(out, chatMenuStatistics)
 	}
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {
 		out = append(out, chatMenuTheme)
@@ -143,6 +147,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_menu.search")
 	case chatMenuJournal:
 		return l.T("journal.menu")
+	case chatMenuStatistics:
+		return l.T("stats.title")
 	case chatMenuInfo:
 		switch p.kind {
 		case model.KindGroup:
@@ -182,6 +188,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconSearch
 	case chatMenuJournal:
 		return iconJournal
+	case chatMenuStatistics:
+		return iconStatistics
 	case chatMenuInfo:
 		return iconInfo
 	case chatMenuFiltered:
@@ -302,6 +310,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.openChatSearch(gtx)
 		case chatMenuJournal:
 			p.openJournal()
+		case chatMenuStatistics:
+			p.stats.open(p.chatShown())
 		case chatMenuInfo:
 			p.infoAsked = true
 		case chatMenuTheme:

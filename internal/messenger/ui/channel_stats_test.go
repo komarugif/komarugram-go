@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"errors"
+	"image"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"gioui.org/f32"
+	"gioui.org/gpu/headless"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
+)
+
+func statsWindow(t *testing.T, size image.Point) *columnHarness {
+	h := newColumnHarness(t, size)
+	h.a.open(chatPick{ID: 8})
+	h.frames(2)
+	return h
+}
+
+func statsLoaded(t *testing.T, h *columnHarness) {
+	t.Helper()
+	waitFor(t, "statistics", h.frame, func() bool {
+		p := h.a.stats.page
+		return p != nil && p.results == nil
+	})
+	if err := h.a.stats.page.err; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestChannelStatsMenu(t *testing.T) {
+	h := statsWindow(t, image.Pt(1000, 820))
+	p := h.a.history
+	has := func() bool { return slices.Contains(p.chatMenuActions(), chatMenuStatistics) }
+	if !has() {
+		t.Fatal("missing channel statistics")
+	}
+	p.thread = true
+	if has() {
+		t.Fatal("comments")
+	}
+	p.thread = false
+	p.threadRoot = 8
+	if has() {
+		t.Fatal("topic")
+	}
+	p.threadRoot = 0
+	for _, id := range []int64{2, 4} {
+		h.a.open(chatPick{ID: id})
+		h.frames(2)
+		if has() {
+			t.Fatalf("offered statistics for %d", id)
+		}
+	}
+	get := func() preferences.Menus {
+		return preferences.Menus{menuChatHeader: {Order: []string{"theme", "info", "beginning"}, Hidden: []string{"beginning"}}}
+	}
+	items := arrangeMenu(get, menuChatHeader, []chatMenuAction{chatMenuInfo, chatMenuStatistics, chatMenuTheme, chatMenuBeginning}, chatHeaderActionID)
+	if chatHeaderActionID(chatMenuStatistics) != "statistics" || !slices.Equal(items, []chatMenuAction{chatMenuTheme, chatMenuInfo, chatMenuStatistics}) {
+		t.Fatal(items)
+	}
+}
+
+func TestChannelStatsDialog(t *testing.T) {
+	h := statsWindow(t, image.Pt(1000, 820))
+	d := h.a.stats
+	for _, close := range []func(){h.escape, func() { h.tap(h.a.catalog().T("viewer.close")) }, func() { queueClick(&h.router, f32.Pt(8, 8)); h.frames(3) }} {
+		h.a.history.chatMenu.open = true
+		h.frames(2)
+		h.tap("Статистика")
+		statsLoaded(t, h)
+		if !h.shows("Обзор") {
+			t.Fatal("no overview")
+		}
+		close()
+		if d.shown() || d.page != nil || h.a.selected != 8 {
+			t.Fatal("dialog did not close over the chat")
+		}
+	}
+}
+
+type heldStats struct {
+	model.StatsStore
+	started chan context.Context
+	release chan struct{}
+}
+
+func (s heldStats) ChatStats(ctx context.Context, chat int64) (model.ChatStats, error) {
+	s.started <- ctx
+	<-s.release
+	return model.ChatStats{}, errors.New("late")
+}
+
+func TestChannelStatsCancel(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	d := h.a.stats
+	gate := heldStats{d.store, make(chan context.Context, 1), make(chan struct{})}
+	d.store = gate
+	d.open(h.a.history.chatShown())
+	old := d.page.results
+	ctx := <-gate.started
+	h.frames(2)
+	h.escape()
+	d.store = gate.StatsStore
+	d.open(h.a.history.chatShown())
+	close(gate.release)
+	if ctx.Err() == nil {
+		t.Fatal("request not canceled")
+	}
+	<-old
+	statsLoaded(t, h)
+	if d.page.data.Followers.Current == 0 {
+		t.Fatal("late result replaced overview")
+	}
+}
+
+type statsFault struct{}
+
+func (statsFault) Error() string { return "injected stats error" }
+func (statsFault) Is(error) bool { panic("injected stats layout failure") }
+
+func TestChannelStatsRecovery(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	d := h.a.stats
+	d.open(h.a.history.chatShown())
+	statsLoaded(t, h)
+	d.page.err = statsFault{}
+	var failure any
+	func() { defer func() { failure = recover() }(); h.frame() }()
+	if failure == nil || !h.a.RecoverFrame() || d.shown() {
+		t.Fatal("statistics recovery failed", failure)
+	}
+	h.frames(2)
+	h.chat("after statistics panic", 8)
+}
+
+func TestRenderChannelStats(t *testing.T) {
+	dir := os.Getenv("STATS_PNG_DIR")
+	if dir == "" {
+		t.Skip("set STATS_PNG_DIR")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	rendering(t, func(t *testing.T) {
+		size := renderSize(image.Pt(980, 820), 1)
+		h := statsWindow(t, size)
+		win, err := headless.NewWindow(size.X, size.Y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer win.Release()
+		save := func(name string) {
+			t.Helper()
+			h.frames(3)
+			saveInfoFrame(t, win, &h.ops, size, filepath.Join(dir, name+".png"))
+		}
+		h.a.history.chatMenu.open = true
+		save("menu")
+		h.a.history.chatMenu.open = false
+		d := h.a.stats
+		d.open(h.a.history.chatShown())
+		statsLoaded(t, h)
+		save("light")
+		h.dark = true
+		save("dark")
+		h.dark = false
+		d.page.results = make(chan statsResult)
+		save("loading")
+		d.page.results = nil
+		d.page.err = context.DeadlineExceeded
+		save("retry")
+	})
+}

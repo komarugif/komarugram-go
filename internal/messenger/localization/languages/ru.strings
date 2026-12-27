@@ -2704,6 +2704,20 @@
 "size.kilobytes" = "КБ";
 "size.megabytes" = "МБ";
 
+"stats.denied" = "Статистика вам больше недоступна.";
+"stats.error" = "Не удалось загрузить статистику.";
+"stats.followers" = "Подписчики";
+"stats.notifications" = "Уведомления включены";
+"stats.overview" = "Обзор";
+"stats.reactions" = "Реакций на публикацию";
+"stats.shares" = "Пересылок публикации";
+"stats.story_reactions" = "Реакций на историю";
+"stats.story_shares" = "Пересылок истории";
+"stats.story_views" = "Просмотров истории";
+"stats.title" = "Статистика";
+"stats.views" = "Просмотров публикации";
+"stats.wait" = "Повторите через {time}.";
+
 "status.bot" = "бот";
 "status.channel" = "канал";
 "status.last_month" = "был(а) в этом месяце";

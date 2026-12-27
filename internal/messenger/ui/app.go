@@ -224,6 +224,7 @@ type App struct {
 	// gifts sends gifts, in dialogs over the window; nil where the store
 	// cannot.
 	gifts *giftSend
+	stats *channelStats
 	// giftPeers brings the chat of a peer of a gift's table, one at a time.
 	giftPeers struct {
 		results chan giftPeerResult
@@ -1084,6 +1085,10 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				a.comments.openSender = func(m model.Message) { a.openSender(senders, m, a.thread) }
 			}
 		}
+		if stats, ok := store.(model.StatsStore); ok {
+			a.stats = &channelStats{store: stats, invalidate: w.Invalidate}
+			a.history.stats = a.stats
+		}
 		if sender, ok := store.(model.GiftSender); ok {
 			a.gifts = newGiftSend(source, sender, store.Me, &a.images, w.Invalidate)
 			a.gifts.openChat = a.openGifted
@@ -1379,6 +1384,9 @@ func (a *App) Close() {
 	if a.cachedAvatars != nil {
 		a.cachedAvatars.media.Close()
 	}
+	if a.stats != nil {
+		a.stats.dismiss()
+	}
 	if a.gifts != nil {
 		a.gifts.dismiss()
 		a.gifts.page.media.Close()
@@ -1650,7 +1658,7 @@ func (a *App) Update(gtx layout.Context) {
 		d.picker.modal.Update(gtx, d.picker.busy)
 		gtx = gtx.Disabled()
 	}
-	if a.gifts.shown() {
+	if a.gifts.shown() || a.stats.shown() {
 		gtx = gtx.Disabled()
 	}
 	a.sessionEnded.Update(gtx, a.store)
@@ -2322,7 +2330,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.updateInlineActions()
 	inlineGtx := gtx
-	if a.inline.dialog != nil || a.gifts.shown() {
+	if a.inline.dialog != nil || a.gifts.shown() || a.stats.shown() {
 		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
@@ -2644,6 +2652,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
+	a.stats.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
