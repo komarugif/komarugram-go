@@ -40,6 +40,9 @@ func (c *chart) date(l localization.Catalog, i int, full bool) string {
 
 func (c *chart) rangeText(l localization.Catalog) string {
 	from, to := int(math.Round(c.from)), int(math.Round(c.to))
+	if c.data.Weeks && from != to {
+		return statsDate(l, time.UnixMilli(c.data.X[from]).UTC(), true) + " — " + statsDate(l, time.UnixMilli(c.data.X[to]).UTC().AddDate(0, 0, 7), true)
+	}
 	if from == to {
 		return c.date(l, from, true)
 	}

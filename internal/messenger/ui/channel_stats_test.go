@@ -222,5 +222,6 @@ func TestRenderChannelStats(t *testing.T) {
 		d.page.err = context.DeadlineExceeded
 		save("retry")
 		renderStatsPosts(t, h, save)
+		renderStatsGroup(t, h, save)
 	})
 }

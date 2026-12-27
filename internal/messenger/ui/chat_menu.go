@@ -80,7 +80,7 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.canJournal() {
 		out = append(out, chatMenuJournal)
 	}
-	if p.stats != nil && p.kind == model.KindChannel && p.threadRoot == 0 && p.overChat == nil && p.stats.store.StatsAvailable(p.chat) {
+	if p.stats != nil && (p.kind == model.KindChannel || p.kind == model.KindGroup) && p.threadRoot == 0 && p.overChat == nil && p.stats.store.StatsAvailable(p.chat) {
 		out = append(out, chatMenuStatistics)
 	}
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {

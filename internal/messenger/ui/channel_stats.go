@@ -305,8 +305,10 @@ type statsMetric struct {
 	value model.StatsValue
 }
 
-func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	b := p.data
+func chatMetrics(b model.ChatStats) []statsMetric {
+	if g := b.Group; g != nil {
+		return []statsMetric{{"members", g.Members}, {"messages", g.Messages}, {"viewers", g.Viewers}, {"posters", g.Posters}}
+	}
 	metrics := []statsMetric{
 		{"followers", b.Followers}, {"notifications", model.StatsValue{Current: b.Notifications}},
 		{"views", b.Views}, {"story_views", b.StoryViews},
@@ -316,7 +318,12 @@ func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.
 		metrics = append(metrics, statsMetric{"reactions", b.Reactions})
 	}
 	metrics = append(metrics, statsMetric{"story_reactions", b.StoryReactions})
-	return statsGrid(gtx, l, metrics, func(gtx layout.Context) layout.Dimensions {
+	return metrics
+}
+
+func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	b := p.data
+	return statsGrid(gtx, l, chatMetrics(b), func(gtx layout.Context) layout.Dimensions {
 		return statsHeading(gtx, l.T("stats.overview"), statsDate(l, b.Start, true)+" — "+statsDate(l, b.End, true))
 	})
 }

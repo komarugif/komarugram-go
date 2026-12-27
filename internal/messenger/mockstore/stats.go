@@ -26,6 +26,8 @@ func (s *Store) demoGraph(name string, x *int64) model.StatsGraph {
 	switch name {
 	case "growth":
 		names = []string{"Followers"}
+	case "group_growth":
+		names = []string{"Members"}
 	case "followers", "members":
 		names = []string{"Joined", "Left", "Invited by other members"}
 	case "mute":
@@ -33,22 +35,27 @@ func (s *Store) demoGraph(name string, x *int64) model.StatsGraph {
 	case "hours", "group_hours":
 		n = 24
 		names = []string{"This week", "Last week"}
-	case "languages", "group_languages", "weekdays":
+	case "weekdays":
+		names = []string{"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
+		n, step = 7, 7*24*time.Hour
+		start = s.created.UTC().Truncate(24 * time.Hour).Add(-7 * step).UnixMilli()
+	case "messages":
+		names = []string{"Text", "Photos", "Videos", "Other"}
+	case "actions":
+		names = []string{"Deleted messages", "Removed members"}
+	case "languages", "group_languages":
 		names = []string{"English", "Русский", "Français", "Deutsch", "Other"}
-	case "views_source", "members_source", "followers_source", "messages":
+	case "views_source", "members_source", "followers_source":
 		names = []string{"Channels", "Groups", "Search", "Other"}
 	case "reactions", "story_reactions":
 		names = []string{"❤", "👍", "🔥"}
 	case "votes":
 		names = []string{"Light", "Dark", "Automatic"}
 	}
-	if name == "weekdays" {
-		n = 7
-	}
 	if x != nil {
 		start, n, step = *x, 24, time.Hour
 	}
-	c := model.Chart{To: n - 1, NoRange: n == 24, Percentages: name == "languages" || name == "group_languages" || name == "weekdays"}
+	c := model.Chart{To: n - 1, Weeks: name == "weekdays", NoRange: n == 24, Percentages: name == "languages" || name == "group_languages" || name == "weekdays"}
 	if n > 30 {
 		c.From = n - 30
 	}
@@ -59,7 +66,7 @@ func (s *Store) demoGraph(name string, x *int64) model.StatsGraph {
 		}
 		c.X = append(c.X, t)
 	}
-	palette := []color.NRGBA{{50, 127, 229, 255}, {224, 83, 86, 255}, {97, 199, 82, 255}, {242, 140, 57, 255}, {127, 121, 243, 255}}
+	palette := []color.NRGBA{{50, 127, 229, 255}, {224, 83, 86, 255}, {97, 199, 82, 255}, {242, 140, 57, 255}, {127, 121, 243, 255}, {64, 208, 202, 255}, {235, 165, 45, 255}}
 	for j, title := range names {
 		line := model.ChartLine{ID: strconv.Itoa(j), Name: title, Color: palette[j], Hidden: name == "followers" && j == 2}
 		for i := range n {
@@ -68,6 +75,11 @@ func (s *Store) demoGraph(name string, x *int64) model.StatsGraph {
 			switch name {
 			case "growth":
 				v = 14200 + int64(i*12) + v - 60
+			case "group_growth":
+				v = 7 + int64(i*5/(n-1))
+				if x != nil {
+					v = 12
+				}
 			case "hours", "group_hours":
 				v = int64(float64(v) * (1.2 - .85*math.Cos((f-3)*math.Pi/12)))
 			case "interactions", "instant", "story_interactions", "actions":
@@ -125,6 +137,7 @@ func (s *Store) ChatStats(ctx context.Context, chat int64) (model.ChatStats, err
 		}
 		out.Group = g
 		out.Graphs = s.demoSeries("growth", "members", "members_source", "group_languages", "messages", "actions", "group_hours", "weekdays")
+		out.Graphs[0].StatsGraph = s.demoGraph("group_growth", nil)
 		return out, ctx.Err()
 	}
 	out.Followers, out.Notifications = v(15320, 15200), 42.5

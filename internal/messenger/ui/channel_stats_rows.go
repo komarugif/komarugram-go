@@ -20,9 +20,11 @@ type statsHost struct {
 	history  *chatPage
 	message  func(int64, model.MessageID)
 	story    func(int64, int)
+	profile  func(model.Chat)
 }
 
 type statsRows struct {
+	members  []*statsMemberRow
 	posts    []*statsPostRow
 	forwards []*statsPeerRow
 	seen     map[int64]bool
@@ -54,6 +56,10 @@ type statsRowsResult struct {
 func (d *channelStats) startRows() {
 	p := d.page
 	r := &p.rows
+	if p.data.Group != nil {
+		r.groupRows(p.data.Group)
+		return
+	}
 	if p.postID.ID != 0 {
 		if p.post.PostError == nil {
 			r.posts = []*statsPostRow{{post: p.post.Post}}
@@ -153,6 +159,9 @@ func (d *channelStats) updateRows(gtx layout.Context, l localization.Catalog) {
 }
 
 func (p *statsPage) tailCount() int {
+	if p.data.Group != nil {
+		return len(p.rows.members)
+	}
 	r := &p.rows
 	if p.postID.ID != 0 {
 		n := 1 + len(r.forwards)
@@ -174,6 +183,9 @@ func (p *statsPage) tailCount() int {
 func (d *channelStats) tail(gtx layout.Context, l localization.Catalog, i int) layout.Dimensions {
 	p := d.page
 	r := &p.rows
+	if p.data.Group != nil {
+		return d.memberRow(gtx, l, r.members[i])
+	}
 	post := p.postID.ID != 0
 	sc := scheme(gtx)
 	if i == 0 {
@@ -225,7 +237,11 @@ func (d *channelStats) tail(gtx layout.Context, l localization.Catalog, i int) l
 func (d *channelStats) peerRow(gtx layout.Context, l localization.Catalog, button *surface, chat model.Chat, sub string) layout.Dimensions {
 	sc := scheme(gtx)
 	name := l.ChatTitle(chat)
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(reactedRow))
+	height := gtx.Dp(reactedRow)
+	if gtx.Constraints.Max.X < gtx.Dp(400) {
+		height += gtx.Dp(16)
+	}
+	size := image.Pt(gtx.Constraints.Max.X, height)
 	return button.Layout(gtx, size, surfaceStyle{button: name, radius: gtx.Dp(12), content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
 		return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

@@ -1090,6 +1090,11 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				previews: previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images},
 				history:  a.history, message: a.OpenMessage,
 				story: func(chat int64, id int) { a.viewer.OpenStory(chat, id) },
+				profile: func(chat model.Chat) {
+					if a.info != nil {
+						a.info.OpenOver(chat, func() { a.OpenChat(chat.ID) })
+					}
+				},
 			}}
 			a.history.stats = a.stats
 		}

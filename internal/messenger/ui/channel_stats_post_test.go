@@ -172,3 +172,60 @@ func renderStatsPosts(t *testing.T, h *columnHarness, save func(string)) {
 	}
 	t.Fatal("no eligible channel post")
 }
+
+func statsGroup(t *testing.T, h *columnHarness) *statsPage {
+	t.Helper()
+	h.a.open(chatPick{ID: 3})
+	h.frames(3)
+	if !slices.Contains(h.a.history.chatMenuActions(), chatMenuStatistics) {
+		t.Fatal("no group statistics")
+	}
+	h.a.history.chatMenu.open = true
+	h.frames(2)
+	h.tap("Статистика")
+	statsLoaded(t, h)
+	return h.a.stats.page
+}
+
+func TestChannelStatsGroup(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	p := statsGroup(t, h)
+	if p.data.Group == nil || len(p.charts) != 8 || len(p.rows.members) != 12 || !h.shows("Пишущие") {
+		t.Fatal("incomplete group page")
+	}
+	r := p.rows.members[5]
+	if got := r.description(h.a.catalog()); got != "5 удалений · 2 блокировки · 1 ограничение" {
+		t.Fatal(got)
+	}
+	p.list.ScrollTo(1 + len(p.charts))
+	h.frames(3)
+	title := h.a.catalog().ChatTitle(p.rows.members[1].member.User)
+	h.tap(title)
+	if h.a.stats.shown() || !h.a.info.visible || h.a.info.chat.ID != p.rows.members[1].member.User.ID {
+		t.Fatal("profile did not open")
+	}
+	var rows statsRows
+	rows.groupRows(&model.GroupStats{TopAdmins: p.data.Group.TopAdmins})
+	if len(rows.members) != 4 {
+		t.Fatal("empty sections")
+	}
+}
+
+func renderStatsGroup(t *testing.T, h *columnHarness, save func(string)) {
+	t.Helper()
+	p := statsGroup(t, h)
+	save("group")
+	for i, g := range p.graphs {
+		p.list.ScrollTo(1 + i)
+		save("group-" + g.Name)
+	}
+	p.list.ScrollTo(1 + len(p.charts))
+	save("members")
+	hoverLabel(t, &h.router, h.a.catalog().ChatTitle(p.rows.members[1].member.User))
+	save("members-hover")
+	p.list.ScrollTo(5 + len(p.charts))
+	h.dark = true
+	save("members-dark")
+	h.dark = false
+	h.escape()
+}

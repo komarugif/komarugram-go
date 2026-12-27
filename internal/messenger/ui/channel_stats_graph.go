@@ -19,11 +19,11 @@ func statsChart(s *model.StatsSeries) *chart {
 	}
 	c := newChart(&s.Chart, "stats.chart."+s.Name)
 	switch s.Name {
-	case "views_source", "followers_source":
+	case "views_source", "followers_source", "members_source", "messages":
 		c.kind = chartBars
-	case "languages":
+	case "languages", "group_languages", "weekdays":
 		c.kind = chartShares
-	case "interactions", "instant", "story_interactions":
+	case "interactions", "instant", "story_interactions", "actions":
 		if len(s.Chart.Lines) == 2 {
 			c.kind = chartDual
 		}
