@@ -43,9 +43,12 @@ type managePage struct {
 }
 
 type manageSection struct {
-	dispose            func()
-	listBody           bool
-	soft               bool
+	dispose  func()
+	listBody bool
+	soft     bool
+	// writing: the job changes the channel. It is waited for: its answer may
+	// be all that tells whether Telegram made the change.
+	writing            bool
 	catalog            localization.Catalog
 	key                string
 	toggles            map[string]*toggle.Toggle[string]
@@ -114,8 +117,12 @@ func (m *managePage) push(key string) *manageSection {
 }
 
 func (m *managePage) top() *manageSection { return m.stack[len(m.stack)-1] }
+
+// busy tells whether a change is on its way to Telegram.
+func (m *managePage) busy() bool { return m.saving || m.top().writing }
+
 func (m *managePage) back() {
-	if m.saving {
+	if m.busy() {
 		return
 	}
 	if len(m.stack) == 1 && m.dirty() {
@@ -140,7 +147,7 @@ func (v *manageSection) stop() {
 		v.cancel = nil
 	}
 	v.job = nil
-	v.soft = false
+	v.soft, v.writing = false, false
 }
 
 // Each read owns its reply channel. Leaving a page detaches even an answer
@@ -160,11 +167,37 @@ func manageJob[T any](m *managePage, work func(context.Context) (T, error), take
 	}()
 }
 
+// manageWrite is manageJob for a change of the channel: the page and the
+// dialog stay until its answer comes.
+func manageWrite(m *managePage, work func(context.Context) error, take func(error, localization.Catalog)) {
+	v := m.top()
+	manageJob(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, work(ctx) }, func(_ struct{}, err error, l localization.Catalog) { take(err, l) })
+	v.writing = true
+}
+
+// read asks for the channel, the first time and as it changes. The page read
+// before stays while it is read again, and keeps what was typed meanwhile.
 func (m *managePage) read() {
 	m.revision = m.store.ManageRevision(m.id)
+	again := m.ready
 	manageJob(m, func(ctx context.Context) (model.ChannelManage, error) { return m.store.ChannelManage(ctx, m.id) }, func(data model.ChannelManage, err error, l localization.Catalog) {
+		if again && err != nil {
+			return
+		}
 		if err != nil {
 			m.failed(err, l)
+			return
+		}
+		if again {
+			// Taken before edit looks at the fields, which may differ by now.
+			m.takeFields()
+			if m.dirty() {
+				m.revision = ^uint64(0)
+				return
+			}
+			m.original, m.draft = data, data
+			setManageField(m.title, data.Title)
+			setManageField(m.about, data.About)
 			return
 		}
 		m.original, m.draft, m.ready = data, data, true
@@ -173,6 +206,15 @@ func (m *managePage) read() {
 		m.about.editor.SingleLine = false
 		m.about.editor.Submit = false
 	})
+	m.top().soft = again
+}
+
+// setManageField leaves a field that has text already as it is, with its
+// caret.
+func setManageField(f *textField, text string) {
+	if f.Text() != text {
+		f.editor.SetText(text)
+	}
 }
 
 func (m *managePage) failed(err error, l localization.Catalog) {

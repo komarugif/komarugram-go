@@ -193,9 +193,9 @@ func (e *typeEditor) commit() {
 func (e *typeEditor) release(c model.PublicChannel) {
 	m, l := e.m, e.catalog
 	m.ask(l.Format("manage.releaseAsk", map[string]string{"name": c.Username}), l.T("manage.release"), func() {
-		manageJob(m, func(ctx context.Context) (bool, error) {
-			return true, m.store.SaveChannel(ctx, c.Chat.ID, model.ChannelUsername, model.ChannelManage{})
-		}, func(_ bool, err error, l localization.Catalog) {
+		manageWrite(m, func(ctx context.Context) error {
+			return m.store.SaveChannel(ctx, c.Chat.ID, model.ChannelUsername, model.ChannelManage{})
+		}, func(err error, l localization.Catalog) {
 			if err != nil {
 				m.toast(err, l)
 				return

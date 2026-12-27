@@ -66,9 +66,11 @@ func (p *invitePage) more(list *model.InviteList) {
 
 func (p *invitePage) write(action model.InviteEdit, b model.ChannelInvite) {
 	m := p.m
-	manageJob(m, func(ctx context.Context) (model.ChannelInvite, error) {
-		return p.store.EditInvite(ctx, m.id, action, b)
-	}, func(out model.ChannelInvite, err error, l localization.Catalog) {
+	var out model.ChannelInvite
+	manageWrite(m, func(ctx context.Context) (err error) {
+		out, err = p.store.EditInvite(ctx, m.id, action, b)
+		return err
+	}, func(err error, l localization.Catalog) {
 		if err != nil {
 			m.toast(err, l)
 			return
@@ -317,9 +319,9 @@ func (m *managePage) importers(link *model.ChannelInvite, requested bool) {
 		}
 	}
 	decide := func(person model.ChannelPerson, approve bool) {
-		manageJob(m, func(ctx context.Context) (bool, error) {
-			return true, s.JoinRequest(ctx, m.id, person.Chat.ID, approve)
-		}, func(_ bool, err error, l localization.Catalog) {
+		manageWrite(m, func(ctx context.Context) error {
+			return s.JoinRequest(ctx, m.id, person.Chat.ID, approve)
+		}, func(err error, l localization.Catalog) {
 			if err != nil {
 				m.toast(err, l)
 				return

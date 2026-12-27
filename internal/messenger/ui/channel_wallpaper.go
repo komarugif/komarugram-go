@@ -47,9 +47,9 @@ func (m *managePage) confirmPaper(choice model.WallpaperChoice, l localization.C
 		text = l.T("manage.removePaper") + "?"
 	}
 	m.ask(text, l.T("manage.apply"), func() {
-		manageJob(m, func(ctx context.Context) (bool, error) {
-			return true, m.store.(model.ChannelLook).SetChannelWallpaper(ctx, m.id, choice)
-		}, func(_ bool, err error, l localization.Catalog) {
+		manageWrite(m, func(ctx context.Context) error {
+			return m.store.(model.ChannelLook).SetChannelWallpaper(ctx, m.id, choice)
+		}, func(err error, l localization.Catalog) {
 			if err != nil {
 				m.toast(err, l)
 				return

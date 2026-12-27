@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -197,11 +198,17 @@ func (p *peoplePage) load(more, delay bool) {
 		for _, a := range p.people {
 			seen[a.Chat.ID] = true
 		}
+		before := len(p.people)
 		for _, a := range page.People {
 			if !seen[a.Chat.ID] {
 				p.people = append(p.people, a)
 				seen[a.Chat.ID] = true
 			}
+		}
+		if len(page.People) > 0 && len(p.people) == before {
+			// The same people once more: Telegram has no others, and the
+			// end of the list would ask for them for ever.
+			p.more = false
 		}
 	})
 	p.soft = delay || more
@@ -295,7 +302,32 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 
 func (m *managePage) profile(c model.Chat) {
 	p := m.info
-	p.openStep(p.step(), func() { p.OpenOver(c, func() { p.Close(); p.manageOpen(c, false) }) })
+	p.openStep(p.step(), func() {
+		p.OpenOver(c, func() {
+			leave := func() { p.Close(); p.manageOpen(c, false) }
+			if !p.leaveDraft(leave) {
+				leave()
+			}
+		})
+	})
+}
+
+// leaveDraft goes back to the channel whose edits are not saved, under the
+// profile shown, and asks about them there; exit goes on without them. It
+// reports false when there are none.
+func (p *chatInfo) leaveDraft(exit func()) bool {
+	draft := func(s infoStep) bool { return s.manage != nil && s.manage.dirty() }
+	if !slices.ContainsFunc(p.steps, draft) {
+		return false
+	}
+	for !draft(infoStep{manage: p.manage}) {
+		if !p.stepBack() {
+			return false
+		}
+	}
+	p.manage.leave(exit)
+	p.invalidate()
+	return true
 }
 
 func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a model.ChannelPerson) layout.Dimensions {
@@ -421,7 +453,7 @@ func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 
 func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r model.AdminRights, after func()) {
 	m := p.m
-	manageJob(m, func(ctx context.Context) (bool, error) { return true, p.store.ChangePerson(ctx, m.id, a, action, r) }, func(_ bool, err error, l localization.Catalog) {
+	manageWrite(m, func(ctx context.Context) error { return p.store.ChangePerson(ctx, m.id, a, action, r) }, func(err error, l localization.Catalog) {
 		if errors.Is(err, model.ErrInviteMissing) {
 			link := m.draft.Permanent
 			if link == "" && m.original.PublicName() != "" {

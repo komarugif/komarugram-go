@@ -89,13 +89,19 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link
 		}
-		if m.Can(model.AdminAdd) {
+		if !m.Creator && m.Can(model.AdminAdd) {
+			// Only the owner is told how many links each admin has.
+			if own, e := api.MessagesGetExportedChatInvites(ctx, &tg.MessagesGetExportedChatInvitesRequest{Peer: p.input(), AdminID: &tg.InputUserSelf{}, Limit: 1}); e == nil {
+				m.Links = own.Count
+			}
+		}
+		if m.Creator {
 			if invites, e := api.MessagesGetAdminsWithInvites(ctx, p.input()); e == nil {
 				s.rememberPeers(invites.Users, nil)
 				for _, owner := range invites.Admins {
 					if owner.AdminID == s.Me().ID {
 						m.Links = owner.InvitesCount
-					} else if m.Creator {
+					} else {
 						m.Owners = append(m.Owners, model.InviteOwner{Chat: s.personChat(owner.AdminID), Count: owner.InvitesCount})
 					}
 				}

@@ -33,6 +33,14 @@ func (m *managePage) dirty() bool {
 	return m.ready && m.original.NextEdit(m.draft) != model.ChannelClean
 }
 
+// takeFields brings what is typed into the draft.
+func (m *managePage) takeFields() {
+	if m.draft.Can(model.AdminInfo) {
+		m.draft.Title = m.title.Text()
+		m.draft.About = m.about.Text()
+	}
+}
+
 func (m *managePage) valid() bool { return m.dirty() && strings.TrimSpace(m.draft.Title) != "" }
 func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 	if !m.ready {
@@ -41,8 +49,7 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 	if m.draft.Can(model.AdminInfo) {
 		m.title.Submitted(gtx)
 		m.about.Submitted(gtx)
-		m.draft.Title = m.title.Text()
-		m.draft.About = m.about.Text()
+		m.takeFields()
 		if m.photo.Clicked(gtx) {
 			m.pickPhoto()
 			return
@@ -54,11 +61,16 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 }
 
 func (m *managePage) save() {
-	if m.saving || !m.valid() {
+	if m.busy() || !m.dirty() {
 		return
 	}
 	for len(m.stack) > 1 {
 		m.back()
+	}
+	if !m.valid() {
+		// The field without a title is marked, and is now in sight.
+		m.top().scroll.list.Position = layout.Position{}
+		return
 	}
 	m.saving = true
 	m.sendNext()

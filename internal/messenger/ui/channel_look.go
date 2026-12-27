@@ -92,7 +92,7 @@ func (p *lookPage) applyStyle() {
 		m.back()
 		return
 	}
-	manageJob(m, func(ctx context.Context) (bool, error) { return true, p.store.SetChannelStyle(ctx, m.id, k, b, level) }, func(_ bool, err error, l localization.Catalog) {
+	manageWrite(m, func(ctx context.Context) error { return p.store.SetChannelStyle(ctx, m.id, k, b, level) }, func(err error, l localization.Catalog) {
 		if err != nil {
 			m.toast(err, l)
 			return

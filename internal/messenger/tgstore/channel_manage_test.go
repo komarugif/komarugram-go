@@ -29,7 +29,12 @@ func TestChannelManage(t *testing.T) {
 	ch := &tg.Channel{ID: 20, Broadcast: true, Title: "A", AccessHash: 50}
 	ch.SetAdminRights(tg.ChatAdminRights{InviteUsers: true})
 	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
-		if _, ok := in.(*tg.MessagesGetAdminsWithInvitesRequest); ok && readonly.Reads("messages.getAdminsWithInvites") {
+		// Only the owner is told of the links of every admin.
+		if r, ok := in.(*tg.MessagesGetExportedChatInvitesRequest); ok && readonly.Reads("messages.getExportedChatInvites") {
+			if _, self := r.AdminID.(*tg.InputUserSelf); !self || r.Revoked {
+				t.Fatal(r)
+			}
+			out.(*tg.MessagesExportedChatInvites).Count = 4
 			return nil
 		}
 		if _, ok := in.(*tg.ChannelsGetFullChannelRequest); !ok || !readonly.Reads("channels.getFullChannel") {
@@ -43,7 +48,7 @@ func TestChannelManage(t *testing.T) {
 		t.Fatal("lost rights after min")
 	}
 	m, err := s.ChannelManage(context.Background(), id)
-	if err != nil || m.Members != 30 || !m.Can(model.AdminAdd) || m.Can(model.AdminInfo) {
+	if err != nil || m.Members != 30 || m.Links != 4 || !m.Can(model.AdminAdd) || m.Can(model.AdminInfo) {
 		t.Fatal(m, err)
 	}
 	for _, v := range []*tg.Channel{{ID: 20, Broadcast: true}, {ID: 20, Creator: true, Megagroup: true}, {ID: 20, Broadcast: true, Creator: true, Monoforum: true}} {

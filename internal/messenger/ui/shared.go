@@ -269,7 +269,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	// Escape goes back from a section before it closes the dialog.
 	p.modal.canClose = func() bool {
 		if m := p.manage; m != nil {
-			if m.saving {
+			if m.busy() {
 				return false
 			}
 			if m.dirty() {
@@ -277,7 +277,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 				return false
 			}
 		}
-		return true
+		return !p.leaveDraft(func() { p.stopManagement(); p.modal.Close() })
 	}
 	p.modal.back = func() bool {
 		if p.selecting() {

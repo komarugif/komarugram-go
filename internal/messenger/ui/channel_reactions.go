@@ -80,7 +80,7 @@ func (m *managePage) reactions() {
 	v.apply = func() {
 		a.All = a.EveryStandard() && !a.Paid
 		b := a
-		manageJob(m, func(ctx context.Context) (bool, error) { return true, store.SetAllowedReactions(ctx, m.id, b) }, func(_ bool, err error, l localization.Catalog) {
+		manageWrite(m, func(ctx context.Context) error { return store.SetAllowedReactions(ctx, m.id, b) }, func(err error, l localization.Catalog) {
 			if errors.Is(err, model.ErrReactionInvalid) {
 				m.info.modal.Toast(l.T("manage.staleReactions"))
 				v.reload()
