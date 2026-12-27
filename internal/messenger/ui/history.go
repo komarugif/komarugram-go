@@ -268,6 +268,7 @@ type chatPage struct {
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
 	sendGift func()
+	stats    *channelStats
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog

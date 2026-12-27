@@ -539,6 +539,35 @@ panicking, a window hidden or locked `forget`s the frames. Lists drawn in one
 frame each number the states of `op.Defer` from a place of their own
 (`pageSlide.list`), or a tooltip deferred in one would land in another.
 
+### Statistics charts (`chart.go`, `chart_draw.go`, `chart_details.go`, `chart_pie.go`)
+
+Keep one `newChart(&data, titleKey)` per immutable `model.Chart` and call
+`c.layout(gtx, catalog)` from the row of a scrolling list. Each line has
+one value per X. The range endpoints are inclusive. Replace the chart when
+its data changes. `statsChart` in `channel_stats_graph.go` maps each metric
+to a presentation and connects it to the page's graph queue.
+
+- `chartLines` follows the visible minimum and maximum. `chartDual` gives
+  two lines separate axes. `chartSteps` and `chartBars` centre a step or a
+  stack of columns on each sample. `chartShares` normalizes each nonempty
+  column and can open a pie over up to nine neighbouring days.
+- The plot, miniature and date labels each record their own Gio operations.
+  Their keys include size, metric, theme, dataset and line visibility.
+  Range and scale changes leave the miniature intact. Handles, details and
+  pointer input remain live. A selected column changes the plot's shading.
+- The chart claims horizontal drags. A vertical gesture scrolls the parent
+  list. For a remote zoom the page sends the original X value and keeps the
+  parent chart until zoom out. A pie needs no request. Daily dates use UTC,
+  intraday labels use local time and hour indices stay in UTC.
+
+The statistics dialog owns the list and the pending work of each page.
+`pageSlide` switches between a chat and its post. Returning keeps the
+original list position. Export waits for the page's graph queue and uses
+the underlying series, including hidden lines.
+Use `go run ./cmd/render-all -only stats` to see the menus, overviews,
+controls, zoom and lists at both widths. `TestRenderChannelStats` also
+accepts `STATS_PNG_DIR` on its own.
+
 ### Bars over a chat's header (`head_bars.go`)
 
 What takes the header's place, the buttons over selected messages and the
@@ -1720,7 +1749,8 @@ new piece sits next to its neighbours.
   `TestRenderSessionEnded` show how. `TestRenderStickerSet` saves both sticker
   and emoji pack states; `TestRenderMessageMenu`, the message menu over a
   reply, with a floating and a classic composer. They are skipped unless their
-  variable (`COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
+  variable (`STATS_PNG_DIR` for channel statistics,
+  `COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
   `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`

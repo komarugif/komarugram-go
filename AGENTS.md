@@ -101,7 +101,8 @@ On Windows systems that do not support cgo, build only the Windows version of th
 it does not require cgo, whereas the other builds do—though they are not mandatory.
 
 Render tests save PNGs when their variable is set, and are skipped
-otherwise, so `go test` never runs them: `COMPOSER_PNG` (with
+otherwise, so `go test` never runs them: `STATS_PNG_DIR` (channel statistics),
+`COMPOSER_PNG` (with
 `COMPOSER_VIEW`), `COMPOSER_MOTION_PNG`, `SETTINGS_PNG` (with
 `SETTINGS_SECTION`), `WALLET_PNG` (with `WALLET_SECTION`), `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR` (videos on their way into the downloads, the pointer over the ring, and what comes into the cache on its own or waits for a click), `NEWS_SETTINGS_PNG_DIR` (the feed's settings and hidden channels), `NEWS_TRANSLATE_PNG` (a post of the feed translated), `TRANSLATE_PNG_DIR` (the automatic translation: For You's offer, a post the feed translated, the feed's settings, a chat's bar and its menu, the language picker), `FORUM_PNG`, `ONE_COLUMN_PNG_DIR` (a phone's window), `MINIAPP_PNG_DIR` (a Mini App in the client's own window, as on Android), `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`,
 `STICKER_SET_PNG_DIR`, `GHOST_ICON_PNG` (the ghost of Ghost Mode beside Material's icons, at the menus' sizes and large), `MENU_PNG`, `REACTED_PNG`, `VIEWER_PNG` (with

@@ -84,6 +84,8 @@ func (p peerRecord) key() int64 {
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
 	Management                            model.AdminRights `json:",omitempty"`
+	CanViewStats                          bool              `json:",omitempty"`
+	StatsDC                               int               `json:",omitempty"`
 	Known, Admin, Gigagroup, Unrestricted bool
 	Creator                               bool
 	Default, Personal                     model.SendKind
@@ -667,6 +669,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			if old := p; !ch.Min || !ok {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
 				p.Rights.Unrestricted = old.Rights.Unrestricted
+				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}
