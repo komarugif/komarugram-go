@@ -87,10 +87,12 @@ type peerRights struct {
 	CanViewStats                          bool              `json:",omitempty"`
 	StatsDC                               int               `json:",omitempty"`
 	Known, Admin, Gigagroup, Unrestricted bool
-	Creator                               bool
-	Default, Personal                     model.SendKind
-	Until, DiscussionID                   int64
-	HasDiscussion                         bool
+	// BoostsToLift is how many boosts more would make it Unrestricted.
+	BoostsToLift        int `json:",omitempty"`
+	Creator             bool
+	Default, Personal   model.SendKind
+	Until, DiscussionID int64
+	HasDiscussion       bool
 	// NoForwards: the chat protects its content.
 	NoForwards bool `json:",omitempty"`
 	// Broadcast: a channel, not a supergroup.
@@ -668,7 +670,7 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			p, ok := c.peers[key]
 			if old := p; !ch.Min || !ok {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
-				p.Rights.Unrestricted = old.Rights.Unrestricted
+				p.Rights.Unrestricted, p.Rights.BoostsToLift = old.Rights.Unrestricted, old.Rights.BoostsToLift
 				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID

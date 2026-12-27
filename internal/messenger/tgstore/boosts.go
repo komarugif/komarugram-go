@@ -70,9 +70,17 @@ func (s *Store) boostConfig() boostConfig {
 	return *s.boosts
 }
 
-func (s *Store) BoostOffered(chat int64) bool {
+func (s *Store) BoostTarget(chat int64) model.Chat {
 	_, p, real := s.chatPeer(chat)
-	return real == chat && p.Kind == "channel" && p.Rights.Known && !p.Rights.Monoforum && s.Freeze() == (model.Freeze{})
+	if p.ID == 0 {
+		return model.Chat{}
+	}
+	return s.personChat(real)
+}
+
+func (s *Store) BoostOffered(chat int64) bool {
+	_, p, _ := s.chatPeer(chat)
+	return p.Kind == "channel" && p.Rights.Known && !p.Rights.Monoforum && s.Freeze() == (model.Freeze{})
 }
 
 func (s *Store) BoostsAvailable(chat int64) bool {
@@ -295,4 +303,54 @@ func (s *Store) Boosters(ctx context.Context, chat int64, gifts bool, offset str
 		out.Boosts = append(out.Boosts, boost)
 	}
 	return out, nil
+}
+
+func (s *Store) BoostRules(ctx context.Context, chat int64) (out model.BoostRules, err error) {
+	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return out, err
+	}
+	defer done()
+	if p.Kind != "channel" || p.Rights.Broadcast {
+		return out, model.ErrChatInaccessible
+	}
+	res, err := api.ChannelsGetFullChannel(ctx, &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash})
+	if err != nil {
+		return out, boostError(err)
+	}
+	s.rememberPeers(res.Users, res.Chats)
+	full, ok := res.FullChat.(*tg.ChannelFull)
+	if !ok {
+		return out, model.ErrChatInaccessible
+	}
+	out.ToLift = min(full.BoostsUnrestrict, model.MaxBoostsToLift)
+	for _, raw := range res.Chats {
+		if ch, ok := raw.(*tg.Channel); ok && ch.ID == p.ID {
+			out.Can = ch.Creator || ch.AdminRights.BanUsers
+			out.Limited = ch.SlowmodeEnabled || bannedKinds(ch.DefaultBannedRights) != 0
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) error {
+	if boosts < 0 || boosts > model.MaxBoostsToLift {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if p.Kind != "channel" || p.Rights.Broadcast {
+		return model.ErrChatInaccessible
+	}
+	updates, err := api.ChannelsSetBoostsToUnblockRestrictions(ctx, &tg.ChannelsSetBoostsToUnblockRestrictionsRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Boosts: boosts})
+	if tgerr.Is(err, "CHAT_NOT_MODIFIED") {
+		return nil
+	}
+	if err != nil {
+		return boostError(err)
+	}
+	return s.Handle(ctx, updates)
 }

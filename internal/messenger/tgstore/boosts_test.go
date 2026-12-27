@@ -167,3 +167,73 @@ func TestBoostColorLevels(t *testing.T) {
 		t.Error("profile", got)
 	}
 }
+
+func TestBoostRules(t *testing.T) {
+	group := &tg.Channel{ID: 20, Megagroup: true}
+	group.SetAdminRights(tg.ChatAdminRights{BanUsers: true})
+	group.SetDefaultBannedRights(tg.ChatBannedRights{SendPhotos: true})
+	set := -1
+	var fail error
+	s, id := managedStore(t, group, func(_ context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetFullChannelRequest:
+			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 20, BoostsUnrestrict: 3}, Chats: []tg.ChatClass{group}}
+		case *tg.ChannelsSetBoostsToUnblockRestrictionsRequest:
+			set = r.Boosts
+			if fail == nil {
+				out.(*tg.UpdatesBox).Updates = &tg.Updates{}
+			}
+			return fail
+		default:
+			t.Fatalf("%T", in)
+		}
+		return nil
+	})
+	rules, err := s.BoostRules(t.Context(), id)
+	if err != nil || rules != (model.BoostRules{Can: true, Limited: true, ToLift: 3}) {
+		t.Fatal(rules, err)
+	}
+	if err := s.SetBoostsToLift(t.Context(), id, 0); err != nil || set != 0 {
+		t.Fatal(set, err)
+	}
+	fail = tgerr.New(400, "CHAT_NOT_MODIFIED")
+	if err := s.SetBoostsToLift(t.Context(), id, 2); err != nil || set != 2 {
+		t.Fatal(set, err)
+	}
+	if err := s.SetBoostsToLift(t.Context(), id, model.MaxBoostsToLift+1); err == nil || set != 2 {
+		t.Fatal("asked for more boosts than a group may")
+	}
+}
+
+// Who may not write in a group is told how many boosts more would let them,
+// and not one that is restricted alone.
+func TestBoostsToLift(t *testing.T) {
+	group := &tg.Channel{ID: 20, Megagroup: true}
+	group.SetDefaultBannedRights(tg.ChatBannedRights{SendMessages: true})
+	applied := 1
+	s, id := managedStore(t, group, func(_ context.Context, in bin.Encoder, out bin.Decoder) error {
+		*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 20, BoostsUnrestrict: 3, BoostsApplied: applied}, Chats: []tg.ChatClass{group}}
+		return nil
+	})
+	read := func() model.SendPermissions {
+		t.Helper()
+		if err := s.RefreshSendPermissions(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		// What comes of the group with a message does not tell.
+		s.rememberPeers(nil, []tg.ChatClass{group})
+		return s.SendPermissions(id)
+	}
+	if p := read(); p.BoostsToLift != 2 || !p.LiftedByBoosts(model.SendText) {
+		t.Fatalf("%+v", p)
+	}
+	group.SetBannedRights(tg.ChatBannedRights{SendMessages: true, UntilDate: 1<<31 - 1})
+	if p := read(); p.LiftedByBoosts(model.SendText) {
+		t.Fatal("boosts lift no restriction of one's own")
+	}
+	group.SetBannedRights(tg.ChatBannedRights{})
+	applied = 3
+	if p := read(); p.BoostsToLift != 0 || !p.Allows(model.SendText) {
+		t.Fatalf("%+v", p)
+	}
+}

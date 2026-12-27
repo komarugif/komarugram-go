@@ -36,6 +36,14 @@ type SendPermissions struct {
 	// DirectMessagesID is the chat of a channel's direct messages, 0 when
 	// the channel takes none: see DirectMessagesSource.
 	DirectMessagesID int64
+	// BoostsToLift is how many boosts more would lift Default, 0 when none
+	// would.
+	BoostsToLift int
+}
+
+// LiftedByBoosts tells whether boosts would let the account send k.
+func (p SendPermissions) LiftedByBoosts(k SendKind) bool {
+	return p.BoostsToLift > 0 && !p.Unavailable && p.Default&k != 0 && p.Personal&k == 0
 }
 
 func (p SendPermissions) Allows(k SendKind) bool {

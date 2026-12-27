@@ -23,6 +23,25 @@ type BoostStore interface {
 	// Boosters is a page of who boosts chat, of the gifted boosts alone with
 	// gifts; offset is the Next of the page before, "" for the first.
 	Boosters(ctx context.Context, chat int64, gifts bool, offset string) (BoostPage, error)
+	// BoostTarget is the chat whose boosts chat has: a topic's and a post's
+	// comments are their group's. It is zero for one not known.
+	BoostTarget(chat int64) Chat
+	BoostRules(ctx context.Context, chat int64) (BoostRules, error)
+	// SetBoostsToLift changes BoostRules.ToLift.
+	SetBoostsToLift(ctx context.Context, chat int64, boosts int) error
+}
+
+// MaxBoostsToLift is the most boosts a group may ask for to let a member write.
+const MaxBoostsToLift = 5
+
+// BoostRules are what boosts do for the members of a group.
+type BoostRules struct {
+	// Can: the account may change them. Limited: the members may not send
+	// something, or not at once, so that there is something to lift.
+	Can, Limited bool
+	// ToLift is how many boosts free a member of the group's restrictions, 0
+	// when none do.
+	ToLift int
 }
 
 // BoostCounters are the boosts of a chat and its level.

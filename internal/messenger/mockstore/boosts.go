@@ -15,8 +15,10 @@ var _ model.BoostStore = (*Store)(nil)
 
 // demoBoosts are the boosts of the demo's chats and those of the account.
 type demoBoosts struct {
-	chats map[int64]*model.BoostStatus
-	slots []model.BoostSlot
+	// toLift are the boosts that free a member of a group's restrictions.
+	toLift map[int64]int
+	chats  map[int64]*model.BoostStatus
+	slots  []model.BoostSlot
 }
 
 // demoBoostStep is how many boosts each level takes.
@@ -46,8 +48,9 @@ func (s *Store) boosted() *demoBoosts {
 		return b
 	}
 	s.boosts = &demoBoosts{
-		chats: map[int64]*model.BoostStatus{},
-		slots: []model.BoostSlot{slot(1, 0, 0), slot(2, 7, 0), slot(3, 13, 0), slot(4, 7, 0), slot(5, 10, 23*time.Hour+15*time.Minute)},
+		toLift: map[int64]int{14: 2},
+		chats:  map[int64]*model.BoostStatus{},
+		slots:  []model.BoostSlot{slot(1, 0, 0), slot(2, 7, 0), slot(3, 13, 0), slot(4, 7, 0), slot(5, 10, 23*time.Hour+15*time.Minute)},
 	}
 	for id, c := range map[int64]model.BoostCounters{
 		8: {Level: 6, Boosts: 101, This: 90, Next: 105}, 3: {Next: demoBoostStep},
@@ -194,4 +197,49 @@ func (s *Store) Boosters(ctx context.Context, chat int64, gifts bool, offset str
 		out.Next = strconv.Itoa(to)
 	}
 	return out, ctx.Err()
+}
+
+func (s *Store) BoostTarget(chat int64) model.Chat {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.demoChat(chat)
+}
+
+func (s *Store) BoostRules(ctx context.Context, chat int64) (model.BoostRules, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return model.BoostRules{Can: chat == 3, Limited: true, ToLift: s.boosted().toLift[chat]}, ctx.Err()
+}
+
+func (s *Store) SetBoostsToLift(ctx context.Context, chat int64, boosts int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.boosted().toLift[chat] = boosts
+	return ctx.Err()
+}
+
+// lifted is what the restrictions of a group are with the boosts the account
+// gave it.
+func (s *Store) lifted(chat int64, p model.SendPermissions) model.SendPermissions {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.boosted()
+	p.BoostsToLift = b.toLift[chat]
+	for _, slot := range b.slots {
+		if slot.Chat.ID == chat && p.BoostsToLift > 0 {
+			p.BoostsToLift--
+		}
+	}
+	if p.BoostsToLift == 0 {
+		p.Default = 0
+	}
+	return p
+}
+
+// demoSenderBoosts are the boosts message i of a group tells of its sender.
+func demoSenderBoosts(chat int64, i int) int {
+	if chat != 3 && chat != 14 {
+		return 0
+	}
+	return (i/8 + 2) % 3
 }
