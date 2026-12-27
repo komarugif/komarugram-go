@@ -86,6 +86,8 @@ require (
 
 replace gio-mw => ./third_party/gio-mw
 
+replace github.com/wlynxg/anet => ./third_party/anet
+
 // KomaruGram's fork of Gio: https://github.com/komarugif/gio
 replace gioui.org => github.com/komarugif/gio v0.0.0-20261226015621-1275b2020177
 
