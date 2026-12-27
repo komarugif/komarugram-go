@@ -484,8 +484,8 @@ func TestSettingsChange(t *testing.T) {
 	if !prefs.Global().Look.Seconds {
 		t.Error("the seconds were not turned on")
 	}
-	// Past those of the pictures.
-	h.press(down, down, down, enter, down, enter)
+	// Past the mouse and those of the pictures.
+	h.press(down, down, down, down, enter, down, enter)
 	if g := prefs.Global().Ghost; !g.On || !g.KeepRead {
 		t.Errorf("Ghost Mode %+v", g)
 	}

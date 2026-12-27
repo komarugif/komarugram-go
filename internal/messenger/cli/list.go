@@ -26,6 +26,9 @@ type chatList struct {
 	// width and rows are the cells of the screen the list has.
 	width, rows int
 	searching   bool
+	// scrolled is set while the wheel has the list elsewhere than at the
+	// chosen chat.
+	scrolled bool
 	// chats and tabs are those of the last frame, or of the key taken.
 	chats []model.Chat
 	tabs  []tab
@@ -87,10 +90,14 @@ func (a *App) refreshList(l localization.Catalog) {
 	s.place(chats)
 	// The chosen chat is shown whole: the table knows of rows alone.
 	rows := max(s.rows/listRow, 1)
-	s.top = max(min(s.top, s.index), s.index-rows+1)
+	if !s.scrolled {
+		s.top = max(min(s.top, s.index), s.index-rows+1)
+	}
 	s.top = max(min(s.top, len(chats)-rows), 0)
-	// While the keys go to the chat its row is only marked.
-	a.table.SetSelectable(!a.inChat, false).Select(s.index*listRow, 0).SetOffset(s.top*listRow, 0)
+	// While the keys go to the chat its row is only marked. The table brings
+	// the row it has chosen into sight: scrolled away from it, it has none.
+	inSight := s.index >= s.top && s.index < s.top+rows
+	a.table.SetSelectable(!a.inChat && inSight, false).Select(s.index*listRow, 0).SetOffset(s.top*listRow, 0)
 }
 
 // place finds the chosen chat among chats, or the one that took its place.
@@ -110,7 +117,7 @@ func (a *App) buildList() {
 	a.table.SetInputCapture(a.listKey)
 	a.search = tview.NewInputField().SetLabel(" / ").SetLabelStyle(bold).SetFieldStyle(bold)
 	a.search.SetInputCapture(a.searchKey)
-	a.search.SetChangedFunc(func(string) { a.list.index, a.list.selected = 0, 0 })
+	a.search.SetChangedFunc(func(string) { a.list.index, a.list.selected, a.list.scrolled = 0, 0, false })
 	a.tabs = newBar(plain, func(int) []line {
 		// The one shown is the first: there may be more than fit.
 		var out line
@@ -132,6 +139,12 @@ func (a *App) moveList(by int) {
 		s.index = max(min(s.index+by, len(s.chats)-1), 0)
 		s.selected = s.chats[s.index].ID
 	}
+}
+
+// turnTo shows folder tab.
+func (a *App) turnTo(tab int) {
+	a.endSearch()
+	a.list = chatList{tab: tab, width: a.list.width, rows: a.list.rows}
 }
 
 // endSearch shows the folder again.
@@ -156,10 +169,8 @@ func (a *App) listKey(k *tcell.EventKey) *tcell.EventKey {
 		return nil
 	}
 	a.refreshList(a.catalog())
-	turn := func(by int) {
-		a.endSearch()
-		*s = chatList{tab: (s.tab + by + len(s.tabs)) % len(s.tabs), width: s.width, rows: s.rows}
-	}
+	s.scrolled = false
+	turn := func(by int) { a.turnTo((s.tab + by + len(s.tabs)) % len(s.tabs)) }
 	page := max(s.rows/listRow-1, 1)
 	switch k.Key() {
 	case tcell.KeyUp:
@@ -231,7 +242,7 @@ func (a *App) openChat(c model.Chat) {
 		return
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}}
+		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}, media: map[int][2]int{}}
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {

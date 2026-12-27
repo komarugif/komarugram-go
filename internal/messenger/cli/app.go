@@ -130,6 +130,10 @@ type App struct {
 	// out of sight nothing is read.
 	focused bool
 	told    atomic.Bool
+	// dragged is the field a button is held in, and running is set once the
+	// screen is there to ask for the mouse.
+	dragged *tview.TextArea
+	running bool
 	quit    bool
 
 	wake chan struct{}
@@ -193,6 +197,8 @@ func (a *App) Run(ctx context.Context, screen tcell.Screen) error {
 	a.ctx = ctx
 	defer a.close()
 	a.app.SetScreen(screen).EnablePaste(true)
+	a.running = true
+	a.setFocus()
 	go func() {
 		defer crash.Recover("terminal frames", nil)
 		a.drawChanges(ctx)
@@ -261,7 +267,7 @@ func (a *App) open(id string) {
 	old := a.session
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
-	a.shown = nil
+	a.shown, a.dragged = nil, nil
 	a.pictures.dropAll()
 	clear(a.views)
 	clear(a.composers)

@@ -162,6 +162,9 @@ func (a *App) wantsFocus() tview.Primitive {
 // setFocus shows the section the state says, and has the keys go to its
 // widget. It is not for a frame, which holds the application's lock.
 func (a *App) setFocus() {
+	if a.running {
+		a.app.EnableMouse(!a.Preferences.Global().Terminal.NoMouse)
+	}
 	section := "chats"
 	switch {
 	case a.help:
@@ -369,6 +372,8 @@ func helpText(l localization.Catalog) string {
 		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
 		{"", "cli.help_picture"},
 		{"← →", "cli.help_picture_step"}, {"Ctrl+O", "cli.help_picture_window"},
+		{"", "cli.help_mouse"},
+		{l.T("cli.mouse_click"), "cli.help_click"}, {l.T("cli.mouse_wheel"), "cli.help_wheel"}, {"Shift", "cli.help_shift"},
 		{"", "cli.help_everywhere"},
 		{"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"F1", "cli.help_title"}, {"Ctrl+C", "cli.help_quit"},
 	}

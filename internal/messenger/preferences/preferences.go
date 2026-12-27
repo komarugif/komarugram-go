@@ -324,8 +324,9 @@ type Global struct {
 	Chats ChatLook `json:"chats"`
 }
 
-// Terminal is how the client in a terminal shows pictures. By default one
-// opened is drawn over the chat, and the history names them alone.
+// Terminal is how the client in a terminal shows pictures, and whether it has
+// the mouse. By default a picture opened is drawn over the chat, and the
+// history names them alone.
 type Terminal struct {
 	// PicturesInWindow opens a picture in the media viewer's window, where
 	// there can be one.
@@ -335,6 +336,8 @@ type Terminal struct {
 	// PicturesInBlocks draws pictures with characters on a terminal that
 	// shows them in pixels, by kitty's protocol, too.
 	PicturesInBlocks bool `json:"pictures_in_blocks,omitempty"`
+	// NoMouse leaves the mouse to the terminal, which selects text with it.
+	NoMouse bool `json:"no_mouse,omitempty"`
 }
 
 // ChatLook is how every chat is drawn: one look for the light theme and
@@ -2230,7 +2233,7 @@ func (s *Store) Subscribe(callback func()) func() {
 	}
 }
 
-// SetTerminal sets how the client in a terminal shows pictures.
+// SetTerminal sets what the client in a terminal has of its own.
 func (s *Store) SetTerminal(t Terminal) error {
 	return s.change(func(g *Global) { g.Terminal = t })
 }

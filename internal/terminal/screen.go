@@ -131,6 +131,12 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 	s.Screen.SetContent(x, y, primary, combining, style)
 }
 
+// EnableMouse asks for the buttons, the wheel and the moves with a button
+// held. tview would have every move of the pointer, and a frame for each.
+func (s *Screen) EnableMouse(...tcell.MouseFlags) {
+	s.Screen.EnableMouse(tcell.MouseButtonEvents | tcell.MouseDragEvents)
+}
+
 // PollEvent is the next event but for those of the focus, which it tells. A
 // line feed among what is pasted is a new line, as a carriage return is:
 // tview would leave it out.

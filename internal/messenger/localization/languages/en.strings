@@ -330,9 +330,11 @@
 "cli.help_back" = "back: to the chats, out of a section, out of the search";
 "cli.help_chat" = "An open chat";
 "cli.help_chats" = "Chats";
+"cli.help_click" = "open a chat, a folder, media; choose a message; change a setting";
 "cli.help_end" = "to the latest messages";
 "cli.help_everywhere" = "Everywhere";
 "cli.help_folder" = "next and previous folder";
+"cli.help_mouse" = "Mouse";
 "cli.help_move" = "choose a chat, a message, a setting";
 "cli.help_newline" = "new line";
 "cli.help_open" = "open the chat";
@@ -346,9 +348,11 @@
 "cli.help_search" = "find a chat by its name";
 "cli.help_send" = "send; with nothing written, open the chosen media";
 "cli.help_settings" = "settings";
+"cli.help_shift" = "with it the mouse selects the terminal's text";
 "cli.help_spoiler" = "show or hide the spoilers of the chosen message";
 "cli.help_title" = "Keys";
 "cli.help_viewer" = "open a photo; a video, in a window";
+"cli.help_wheel" = "scroll the history, the list, pictures";
 "cli.hint_accounts" = "↑↓ choose · Enter open · Esc back";
 "cli.hint_chat" = "Enter send · ↑↓ message · PgUp/PgDn scroll · Ctrl+O view · Esc chats";
 "cli.hint_help" = "Esc close";
@@ -356,6 +360,9 @@
 "cli.hint_picture" = "← → others · Ctrl+O in a window · Esc close";
 "cli.hint_settings" = "↑↓ choose · Enter change · Esc back";
 "cli.locked" = "Local data is protected. The terminal client cannot unlock it yet: use KomaruGram in a window, or turn the protection off there.";
+"cli.mouse" = "Mouse (Shift to select text)";
+"cli.mouse_click" = "Click";
+"cli.mouse_wheel" = "Wheel";
 "cli.newer" = "↓ more messages below";
 "cli.no_accounts" = "There are no accounts. Sign in with KomaruGram in a window, then start the terminal client.";
 "cli.no_chat" = "Choose a chat";

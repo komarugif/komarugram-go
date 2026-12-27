@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package cli
+
+import (
+	"slices"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/terminal"
+)
+
+// wheelRows is how many rows of a history a notch of the wheel scrolls, and
+// wheelChats how many chats of the list.
+const (
+	wheelRows  = 3
+	wheelChats = 2
+)
+
+// MouseHandler implements tview.Primitive. What is under the pointer takes
+// the action by the client's own state, as it does the keys (App.key), and
+// the focus follows.
+func (v *view) MouseHandler() func(tview.MouseAction, *tcell.EventMouse, func(tview.Primitive)) (bool, tview.Primitive) {
+	return func(action tview.MouseAction, event *tcell.EventMouse, _ func(tview.Primitive)) (bool, tview.Primitive) {
+		consumed := v.a.mouse(action, event)
+		if consumed {
+			v.a.setFocus()
+		}
+		return consumed, nil
+	}
+}
+
+// mouse takes an action, and reports whether there is something to draw for
+// it.
+func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
+	x, y := event.Position()
+	if a.drag(action, event) {
+		return true
+	}
+	click, wheel := false, 0
+	switch action {
+	case tview.MouseLeftClick, tview.MouseLeftDoubleClick:
+		// The second click of two that are close is told in place of a
+		// click.
+		click = true
+		a.toast = ""
+	case tview.MouseScrollUp:
+		wheel = -1
+	case tview.MouseScrollDown:
+		wheel = 1
+	default:
+		return false
+	}
+	switch {
+	case click && a.problems.InRect(x, y):
+		a.retry()
+	case a.help:
+		if click {
+			a.help = false
+			return true
+		}
+		a.helpPage.MouseHandler()(action, event, func(tview.Primitive) {})
+	case a.screen == screenSettings:
+		a.settings.mouse(x, y, click, wheel)
+	case a.screen == screenAccounts:
+		a.accounts.mouse(x, y, click, wheel)
+	case a.session == nil:
+		return false
+	case a.shown != nil:
+		a.picture.mouse(x, y, click, wheel)
+	case a.onScreen(a.listed) && a.listed.InRect(x, y):
+		a.listMouse(x, y, click, wheel)
+	case a.chat != nil && a.onScreen(a.opened) && a.opened.InRect(x, y):
+		a.chatMouse(x, y, click, wheel)
+	default:
+		return false
+	}
+	return true
+}
+
+// onScreen reports whether part of the chats' section is laid out: in a
+// narrow terminal one of them is, and the other keeps its old place.
+func (a *App) onScreen(part *tview.Flex) bool {
+	n := a.arranged
+	return !n.narrow || (part == a.opened) == n.inChat
+}
+
+// drag gives the field the button pressed in it, and what follows until it is
+// let go: the cursor, and the text selected.
+func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
+	x, y := event.Position()
+	none := func(tview.Primitive) {}
+	if a.dragged == nil {
+		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
+			return false
+		}
+		field := a.composer()
+		if !field.InRect(x, y) {
+			return false
+		}
+		switch action {
+		case tview.MouseLeftDown:
+			a.inChat, a.dragged = true, field
+			a.chat.selected = 0
+		case tview.MouseLeftClick:
+			return true
+		case tview.MouseLeftDoubleClick:
+		default:
+			return false
+		}
+		field.MouseHandler()(action, event, none)
+		return true
+	}
+	// Outside the field the pointer is at its nearest cell.
+	fx, fy, fw, fh := a.dragged.GetInnerRect()
+	at := tcell.NewEventMouse(min(max(x, fx), fx+fw-1), min(max(y, fy), fy+fh-1), event.Buttons(), event.Modifiers())
+	switch action {
+	case tview.MouseMove, tview.MouseLeftUp:
+		a.dragged.MouseHandler()(action, at, none)
+	}
+	if action == tview.MouseLeftUp {
+		a.dragged = nil
+	}
+	return true
+}
+
+// listMouse takes a click on a folder, on the search or on a chat, and the
+// wheel, which scrolls the list and leaves the choice where it is.
+func (a *App) listMouse(x, y int, click bool, wheel int) {
+	a.refreshList(a.catalog())
+	s := &a.list
+	if wheel != 0 {
+		s.top, s.scrolled = s.top+wheel*wheelChats, true
+		return
+	}
+	left, top, _, _ := a.listed.GetRect()
+	if y == top {
+		if a.arranged.searching {
+			s.searching, a.inChat = true, false
+			return
+		}
+		at := left
+		for i := range s.tabs {
+			tab := (s.tab + i) % len(s.tabs)
+			if at += terminal.Width(s.tabs[tab].title) + 2; x < at {
+				a.inChat = false
+				a.turnTo(tab)
+				return
+			}
+		}
+		return
+	}
+	if i := s.top + (y-top-1)/listRow; i < len(s.chats) {
+		s.index, s.selected, s.searching = i, s.chats[i].ID, false
+		a.openChat(s.chats[i])
+	}
+}
+
+// chatMouse takes a click on the open chat and the wheel over it.
+func (a *App) chatMouse(x, y int, click bool, wheel int) {
+	v := a.chat
+	if wheel != 0 {
+		v.restored = v.restored || len(v.messages) > 0
+		v.scroll(wheel * wheelRows)
+		return
+	}
+	a.inChat = true
+	left, top, _, h := a.history.GetRect()
+	switch row := y - top - 1; {
+	case row < 0:
+		if a.arranged.narrow {
+			// The name of the chat, where the list is out of sight.
+			a.inChat = false
+		}
+	case row == h-2:
+		if !v.following {
+			v.toEnd(a.session.Store)
+		}
+	case row < h-2:
+		a.clickMessage(v, x-left-1, row)
+	}
+}
+
+// clickMessage takes a click on a row of the history, at a column of its
+// text: its media opens, its spoiler is uncovered, and else the message is
+// chosen, or no more.
+func (a *App) clickMessage(v *chatView, column, row int) {
+	seen := v.visible()
+	i := slices.IndexFunc(seen, func(s place) bool { return row >= s.start && row < s.start+s.rows })
+	if i < 0 {
+		v.selected = 0
+		return
+	}
+	s := seen[i]
+	m, rows, at := v.messages[s.index], v.block(s.index), row-s.start
+	id := m.Key.MessageID
+	if media, ok := v.media[s.index]; ok && at >= media[0] && at < media[1] && a.Viewable(m) {
+		if a.hidden(v, m) {
+			v.revealed[id] = true
+			return
+		}
+		v.selected = id
+		a.openMedia(m)
+		return
+	}
+	switch {
+	case !v.revealed[id] && rows[at].at(column) == string(spoilerMark):
+		v.revealed[id] = true
+	case v.selected == id:
+		v.selected = 0
+	default:
+		v.selected = id
+	}
+}
+
+// hidden reports whether the picture of m is in the history under a spoiler.
+func (a *App) hidden(v *chatView, m model.Message) bool {
+	return m.MediaSpoiler && !v.revealed[m.Key.MessageID] && a.Preferences.Global().Terminal.PicturesInHistory
+}
+
+// at is the character of l at a column.
+func (l line) at(column int) string {
+	for _, s := range l {
+		w := terminal.Width(s.text)
+		if column >= w {
+			column -= w
+			continue
+		}
+		for _, r := range s.text {
+			if column -= terminal.Width(string(r)); column < 0 {
+				return string(r)
+			}
+		}
+	}
+	return ""
+}
+
+// mouse takes a click on the picture, whose halves are the ways to the ones
+// before and after it, or beside it, which closes it; and the wheel.
+func (p *pictureView) mouse(x, y int, click bool, wheel int) {
+	left, _, w, _ := p.frame.GetRect()
+	switch {
+	case wheel != 0:
+		p.a.stepPicture(wheel)
+	case !p.frame.InRect(x, y):
+		p.a.closePicture()
+	case x < left+w/2:
+		p.a.stepPicture(-1)
+	default:
+		p.a.stepPicture(1)
+	}
+}
+
+// mouse takes a click on a row, which does what Enter does, and the wheel,
+// which moves the choice.
+func (m *menu) mouse(x, y int, click bool, wheel int) {
+	if wheel != 0 {
+		key := tcell.KeyUp
+		if wheel > 0 {
+			key = tcell.KeyDown
+		}
+		m.table.InputHandler()(tcell.NewEventKey(key, 0, tcell.ModNone), func(tview.Primitive) {})
+		return
+	}
+	if !m.table.InRect(x, y) {
+		return
+	}
+	if i, _ := m.table.CellAt(x, y); i >= 0 && i < len(m.rows) && m.rows[i].act != nil {
+		m.table.Select(i, 0)
+		m.act(1)
+	}
+}

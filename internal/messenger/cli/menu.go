@@ -35,6 +35,8 @@ type menu struct {
 	table       *tview.Table
 	title, note string
 	rows        []row
+	// act does the action of the chosen row.
+	act func(dir int)
 }
 
 func (a *App) newMenu() *menu {
@@ -66,6 +68,7 @@ func (a *App) newMenu() *menu {
 			a.tellStore()
 		}
 	}
+	m.act = act
 	m.table.SetSelectedFunc(func(int, int) { act(1) })
 	m.table.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey {
 		i, _ := m.table.GetSelection()
@@ -190,7 +193,7 @@ func (a *App) settingRows(l localization.Catalog) []row {
 	if g.Terminal.PicturesInWindow {
 		where = "cli.pictures_window"
 	}
-	pictures := func(change func(t *preferences.Terminal)) error {
+	own := func(change func(t *preferences.Terminal)) error {
 		t := prefs.Global().Terminal
 		change(&t)
 		return prefs.SetTerminal(t)
@@ -205,15 +208,18 @@ func (a *App) settingRows(l localization.Catalog) []row {
 			look.Seconds = on
 			return prefs.SetLook(look)
 		}),
+		toggle("cli.mouse", !g.Terminal.NoMouse, func(on bool) error {
+			return own(func(t *preferences.Terminal) { t.NoMouse = !on })
+		}),
 		title("cli.section_pictures"),
 		{text: l.T("cli.pictures_open"), value: l.T(where), setting: true, act: func(int) error {
-			return pictures(func(t *preferences.Terminal) { t.PicturesInWindow = !t.PicturesInWindow })
+			return own(func(t *preferences.Terminal) { t.PicturesInWindow = !t.PicturesInWindow })
 		}},
 		toggle("cli.pictures_inline", g.Terminal.PicturesInHistory, func(on bool) error {
-			return pictures(func(t *preferences.Terminal) { t.PicturesInHistory = on })
+			return own(func(t *preferences.Terminal) { t.PicturesInHistory = on })
 		}),
 		toggle("cli.pictures_pixels", !g.Terminal.PicturesInBlocks, func(on bool) error {
-			return pictures(func(t *preferences.Terminal) { t.PicturesInBlocks = !on })
+			return own(func(t *preferences.Terminal) { t.PicturesInBlocks = !on })
 		}),
 		title("settings.visibility"),
 		visible("ghost.title", v.Ghost.On, func(v *preferences.Visibility, on bool) { v.Ghost.On = on }),

@@ -147,12 +147,19 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			out = append(out, line{{repeat(" ", margin), plain}, {row, style}})
 		}
 	}
-	picture := func() {
+	media := func(label string) {
+		from := len(out)
+		if label != "" {
+			put(label, link)
+		}
 		for _, row := range a.inlinePicture(v, m, w-margin) {
 			out = append(out, append(line{{repeat(" ", margin), plain}}, row...))
 		}
+		if len(out) > from {
+			v.media[i] = [2]int{from, len(out)}
+		}
 	}
-	a.putContent(v, m, w-margin, put, picture, l)
+	a.putContent(v, m, w-margin, put, media, l)
 	if len(out) == first {
 		put(l.T("history.empty_message"), dim)
 	}
@@ -189,8 +196,8 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 }
 
 // putContent puts what m says, in the order Telegram's clients draw it:
-// picture puts its picture, if it is to show.
-func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), picture func(), l localization.Catalog) {
+// media puts what names its media, and its picture if it is to show.
+func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), media func(label string), l localization.Catalog) {
 	if m.ForwardName != "" {
 		put(l.Format("history.forwarded_from", map[string]string{"name": terminal.CleanLine(m.ForwardName)}), dim)
 	}
@@ -204,10 +211,7 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 		}
 		put(terminal.Cut("│ "+quote, w), dim)
 	}
-	if line := a.mediaLine(m, l); line != "" {
-		put(line, link)
-	}
-	picture()
+	media(a.mediaLine(m, l))
 	if text := strings.TrimRight(markText(m.Text, m.Entities, !v.revealed[m.Key.MessageID], true), "\n "); text != "" {
 		put(terminal.Clean(text), plain)
 	}

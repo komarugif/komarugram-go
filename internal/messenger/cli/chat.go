@@ -40,7 +40,9 @@ type chatView struct {
 	history  model.History
 	w, h     int
 	rows     map[int][]line
-	render   func(i int) []line
+	// media are the rows of a message that name and show its media.
+	media  map[int][2]int
+	render func(i int) []line
 }
 
 func (v *chatView) block(i int) []line {
@@ -78,6 +80,7 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	v.history = store.History(v.chat.ID)
 	v.w, v.h = w, h
 	clear(v.rows)
+	clear(v.media)
 	filter := a.messageFilter()
 	v.messages = v.history.Messages
 	if filter.Enabled() {
@@ -546,6 +549,12 @@ func (a *App) openViewer() {
 		a.tell(l.T("cli.no_media"))
 		return
 	}
+	a.openMedia(m)
+}
+
+// openMedia opens m, a message of the open chat with something to view.
+func (a *App) openMedia(m model.Message) {
+	v := a.chat
 	// A picture opens over the chat, unless the settings send it to the
 	// window; a video plays in the window, and is a still without one.
 	picture := m.Kind == model.MessagePhoto || m.StoryOf != nil && !m.StoryOf.Video
