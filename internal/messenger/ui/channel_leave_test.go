@@ -109,6 +109,44 @@ func TestManageDraftUnderAProfile(t *testing.T) {
 	waitFor(t, "closed", h.frame, func() bool { return !m.info.visible })
 }
 
+// The account's own row opens its profile over the channel, as itself: online,
+// nobody to write to, and with the details covered that its page covers.
+func TestManageOwnProfile(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 800))
+	me, private := h.a.store.Me(), false
+	const phone = "+7 900 000 00 00"
+	h.a.info.hideWalletBalance = func() bool { return private }
+	m := h.manageChannel()
+	p := m.people(model.Subscribers)
+	waitFor(t, "subscribers", h.frame, func() bool { return p.job == nil && h.shows(me.Name()) })
+	h.tap(me.Name())
+	h.frames(3)
+	info := m.info
+	if !info.visible || info.chat.ID != me.ID || h.a.section.kind == sectionProfile {
+		t.Fatal("left the channel for the profile", info.chat)
+	}
+	l := h.a.catalog()
+	if !h.shows(l.T("status.user_online")) || h.shows(l.T("info.open_chat")) || !h.shows(phone) || !h.shows("@"+me.Username) {
+		t.Fatal("the account shown as somebody else")
+	}
+	private = true
+	h.frames(2)
+	if h.shows(phone) || h.shows("@"+me.Username) {
+		t.Fatal("details in sight that the account's page covers")
+	}
+	info.stepBack()
+	h.frames(3)
+	if info.manage != m || m.top() != p.manageSection {
+		t.Fatal("no way back to the list")
+	}
+	// Another person is still somebody to write to.
+	h.tap(p.people[3].Chat.Title)
+	h.frames(3)
+	if !h.shows(l.T("info.open_chat")) || info.mine() != nil {
+		t.Fatal("somebody else shown as the account")
+	}
+}
+
 func TestManageReadAgain(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 800))
 	m, s := h.slowChannel()

@@ -970,6 +970,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.info.hideWalletBalance = a.private
 		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
+		a.info.page, a.info.me = a.profile, store.Me
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}

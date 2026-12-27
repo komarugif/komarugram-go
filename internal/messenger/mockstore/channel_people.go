@@ -9,6 +9,11 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+// myself is the account as a person of a list. The caller holds the lock.
+func (s *Store) myself() model.Chat {
+	return model.Chat{ID: s.me.ID, Kind: model.KindUser, Title: s.me.Name(), Badges: s.me.Badges}
+}
+
 func (s *Store) initRoster() {
 	if s.roster != nil {
 		return
@@ -16,10 +21,12 @@ func (s *Store) initRoster() {
 	for i, name := range []string{"Алексей", "Елена Волкова", "Анна Смирнова", "Дарья Петрова", "Антон Ким", "Леонид", "Sarah Smith", "Максим", "Кирилл", "Ирина", "Яна", "Nicole", "Мария", "Злата", "Алиса", "Макар", "Ангелина", "Тимур", "Артём", "Валерия", "Михаил", "Daniel", "Вика", "Артур", "Иван", "Emma"} {
 		p := model.ChannelPerson{Chat: model.Chat{ID: int64(500 + i), Title: name, Kind: model.KindUser}, Member: true}
 		if i == 0 {
+			// The account itself, as in the lists of its own channel.
+			p.Chat = s.myself()
 			p.Owner, p.Self, p.Admin, p.Rights = true, true, true, model.AdminVisible
 		}
 		if i == 1 {
-			p.Admin, p.By, p.Rights = true, "Алексей", model.AdminInfo|model.AdminPost|model.AdminRanks
+			p.Admin, p.By, p.Rights = true, s.me.Name(), model.AdminInfo|model.AdminPost|model.AdminRanks
 		}
 		if i == 2 {
 			p.Chat.ID = 2
@@ -100,7 +107,7 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 			if !x.Member {
 				s.managed.Members++
 			}
-			x.Admin, x.Member, x.CanEdit, x.By, x.Rights = true, true, true, "Алексей", s.managed.AdminGrantFor(p, r)
+			x.Admin, x.Member, x.CanEdit, x.By, x.Rights = true, true, true, s.me.Name(), s.managed.AdminGrantFor(p, r)
 		case model.RemoveAdmin:
 			s.managed.Admins--
 			x.Admin = false
@@ -114,7 +121,7 @@ func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerso
 			}
 			x.Member = false
 			x.Banned = true
-			x.By = "Алексей"
+			x.By = s.me.Name()
 			s.managed.Kicked++
 		case model.InviteSubscriber:
 			x.Member = true

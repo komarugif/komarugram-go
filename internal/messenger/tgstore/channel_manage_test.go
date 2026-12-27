@@ -475,3 +475,12 @@ func TestChannelManageReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// In lists of people the account itself is under its name, not Saved Messages.
+func TestPersonChatSelf(t *testing.T) {
+	s := testStore(t)
+	s.rememberPeers([]tg.UserClass{&tg.User{ID: 5, Self: true, FirstName: "Ann", LastName: "Lee"}}, nil)
+	if c := s.personChat(5); c.Kind != model.KindUser || c.Title != "Ann Lee" || c.ID != 5 {
+		t.Fatalf("%+v", c)
+	}
+}

@@ -20,6 +20,8 @@ func telegramAdmin(r model.AdminRights) tg.ChatAdminRights {
 	return a
 }
 
+// personChat is who id is, for a list of people: the account itself is there
+// under its name, not as the Saved Messages its chat is.
 func (s *Store) personChat(id int64) model.Chat {
 	p := s.managePeer(id)
 	c := model.Chat{ID: id, Title: p.Name, Kind: model.KindUser}
@@ -29,7 +31,14 @@ func (s *Store) personChat(id int64) model.Chat {
 			c.Kind = model.KindGroup
 		}
 	}
-	return p.withMetadata(c)
+	c = p.withMetadata(c)
+	if me := s.Me(); p.Rights.Self || id == me.ID {
+		c.Kind, c.Title, c.Badges = model.KindUser, p.Name, me.Badges
+		if c.Title == "" {
+			c.Title = me.Name()
+		}
+	}
+	return c
 }
 
 func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson {

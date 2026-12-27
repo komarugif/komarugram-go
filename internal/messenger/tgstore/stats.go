@@ -161,11 +161,6 @@ func (s *Store) ChatStats(ctx context.Context, chat int64) (out model.ChatStats,
 	return
 }
 
-func (s *Store) statsPeer(id int64) model.Chat {
-	_, p, _ := s.chatPeer(id)
-	return p.withMetadata(model.Chat{ID: id})
-}
-
 func (s *Store) groupStats(g *tg.StatsMegagroupStats) model.ChatStats {
 	s.rememberPeers(g.Users, nil)
 	out := statsPeriod(g.Period)
@@ -178,13 +173,13 @@ func (s *Store) groupStats(g *tg.StatsMegagroupStats) model.ChatStats {
 		statsSeries("group_hours", g.TopHoursGraph), statsSeries("weekdays", g.WeekdaysGraph),
 	}
 	for _, v := range g.TopPosters {
-		group.TopPosters = append(group.TopPosters, model.StatsMember{User: s.statsPeer(v.UserID), Messages: v.Messages, AvgChars: v.AvgChars})
+		group.TopPosters = append(group.TopPosters, model.StatsMember{User: s.personChat(v.UserID), Messages: v.Messages, AvgChars: v.AvgChars})
 	}
 	for _, v := range g.TopAdmins {
-		group.TopAdmins = append(group.TopAdmins, model.StatsMember{User: s.statsPeer(v.UserID), Deleted: v.Deleted, Kicked: v.Kicked, Banned: v.Banned})
+		group.TopAdmins = append(group.TopAdmins, model.StatsMember{User: s.personChat(v.UserID), Deleted: v.Deleted, Kicked: v.Kicked, Banned: v.Banned})
 	}
 	for _, v := range g.TopInviters {
-		group.TopInviters = append(group.TopInviters, model.StatsMember{User: s.statsPeer(v.UserID), Invitations: v.Invitations})
+		group.TopInviters = append(group.TopInviters, model.StatsMember{User: s.personChat(v.UserID), Invitations: v.Invitations})
 	}
 	return out
 }

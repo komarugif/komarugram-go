@@ -46,6 +46,10 @@ type chatInfo struct {
 	manageEdit   surface
 	manageOpen   func(model.Chat, bool)
 	manageDelete func(model.Chat)
+	// page is the account's own profile page, and me its profile, for the
+	// info of the account itself in a dialog: see mine.
+	page *profilePage
+	me   func() model.Profile
 
 	summaryHeight  heightTransition
 	cardHeights    [7]heightTransition
@@ -310,6 +314,11 @@ func (p *chatInfo) Open(c model.Chat) {
 			p.kinds = append(p.kinds, model.SharedGroups)
 		}
 	}
+	mine := p.mine()
+	if mine != nil {
+		mine.cover()
+		p.kinds = p.ownKinds()
+	}
 	p.section = ""
 	p.themePage = false
 	p.qr.reset()
@@ -339,7 +348,10 @@ func (p *chatInfo) Open(c model.Chat) {
 	p.loadProfile()
 	p.load(true)
 	p.resetMessages()
-	p.askMessageCounts(true)
+	if mine == nil {
+		// The account's chat with itself is Saved Messages.
+		p.askMessageCounts(true)
+	}
 }
 
 // closeCollectible drops the dialog of a collectible username.
@@ -1011,6 +1023,9 @@ func (p *chatInfo) layoutInfo(gtx layout.Context, l localization.Catalog, animat
 
 // layoutCards are the info's cards under the cover.
 func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
+	if mine := p.mine(); mine != nil {
+		mine.animate = animate
+	}
 	return layout.Inset{Top: 12, Bottom: 16, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			// Loading is told in the header; a failure here, with a retry.
@@ -1021,7 +1036,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.status(gtx, l) })
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.openChat == nil {
+				if p.openChat == nil || p.mine() != nil {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1105,7 +1120,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 								if dataCenter == "" {
 									return layout.Dimensions{}
 								}
-								if p.own != nil {
+								if p.mine() != nil {
 									// The account's own is where it lives, not its photo.
 									return p.dataCenter.Layout(gtx, iconDataCenter, dataCenter, l.T("page.dc"))
 								}
@@ -1184,7 +1199,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 
 // blockRights are what may be done about the user shown.
 func (p *chatInfo) blockRights() model.BlockRights {
-	if p.own != nil || p.blocker == nil || p.block == nil {
+	if p.mine() != nil || p.blocker == nil || p.block == nil {
 		return model.BlockRights{}
 	}
 	return p.blocker.BlockRights(p.chat.ID)
@@ -1192,7 +1207,7 @@ func (p *chatInfo) blockRights() model.BlockRights {
 
 // offersGift tells whether a gift may be sent to the chat shown.
 func (p *chatInfo) offersGift() bool {
-	return p.own == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
+	return p.mine() == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
 }
 
 // layoutSummary is the shared song, channel and bio card for both profile
@@ -1295,9 +1310,9 @@ func (p *chatInfo) layoutChannel(gtx layout.Context, l localization.Catalog, ani
 }
 
 func (p *chatInfo) aboutText() string {
-	if p.own != nil {
+	if mine := p.mine(); mine != nil {
 		// What the account saved last, which its profile may not have yet.
-		return strings.TrimSpace(p.own.me.Bio)
+		return strings.TrimSpace(mine.me.Bio)
 	}
 	return strings.TrimSpace(p.profile.About)
 }
@@ -1751,8 +1766,8 @@ var sharedIcons = map[model.SharedKind]wdk.IconWidget{
 
 // chatUsername is the open chat's public username, when it has one.
 func (p *chatInfo) chatUsername() string {
-	if p.own != nil {
-		return p.own.me.Username
+	if mine := p.mine(); mine != nil {
+		return mine.me.Username
 	}
 	if p.usernames == nil || p.chat.ID == 0 {
 		return ""
@@ -1806,8 +1821,8 @@ func (p *chatInfo) channelCreated() (time.Time, bool) {
 // phoneText is a user's phone number as it is read, "+7 900 123 45 67",
 // empty when the profile tells none.
 func (p *chatInfo) phoneText() string {
-	if p.own != nil {
-		return countries.Format(countries.Digits(p.own.me.Phone))
+	if mine := p.mine(); mine != nil {
+		return countries.Format(countries.Digits(mine.me.Phone))
 	}
 	return countries.Format(countries.Digits(p.profile.Phone))
 }
@@ -1822,8 +1837,9 @@ func (p *chatInfo) detailTexts(l localization.Catalog) (registration, dataCenter
 	if at, ok := p.channelCreated(); ok {
 		registration = at.Local().Format("02.01.2006")
 	}
-	if p.own != nil {
-		dataCenter = dataCenterText(p.own.me.DC)
+	mine := p.mine()
+	if mine != nil {
+		dataCenter = dataCenterText(mine.me.DC)
 	}
 	if p.details == nil {
 		return registration, dataCenter
@@ -1838,7 +1854,7 @@ func (p *chatInfo) detailTexts(l localization.Catalog) (registration, dataCenter
 		}
 		registration = l.Format(key, map[string]string{"date": date})
 	}
-	if p.own == nil {
+	if mine == nil {
 		dataCenter = dataCenterText(p.details.ChatDetails(p.chat.ID).PhotoDC)
 	}
 	return registration, dataCenter

@@ -211,7 +211,7 @@ func (s *Store) PublicForwards(ctx context.Context, chat int64, id model.StatsPo
 			continue
 		}
 		seen[peer] = true
-		v.Chat = s.statsPeer(peer)
+		v.Chat = s.personChat(peer)
 		out.Rows = append(out.Rows, v)
 	}
 	return out, nil

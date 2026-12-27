@@ -303,6 +303,18 @@ func renderManagement(t *testing.T) {
 			}
 			if kind == model.Subscribers {
 				hover("person", "Анна Смирнова")
+				// The account itself, as its row opens it: plain, and with
+				// its details covered.
+				hidden := m.info.hideWalletBalance
+				for name, cover := range map[string]bool{"own-profile": false, "own-profile-private": true} {
+					m.info.hideWalletBalance = func() bool { return cover }
+					m.profile(page.people[0].Chat)
+					h.frames(30)
+					shoot(name)
+					m.info.stepBack()
+					h.frames(3)
+				}
+				m.info.hideWalletBalance = hidden
 			}
 			if kind == model.Blacklist {
 				hover("button", l.T("manage.kick"))

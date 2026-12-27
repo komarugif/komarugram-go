@@ -128,7 +128,10 @@ func (s *Store) ChatStats(ctx context.Context, chat int64) (model.ChatStats, err
 	out := model.ChatStats{Start: end.AddDate(0, 0, -7), End: end}
 	if chat == 3 {
 		g := &model.GroupStats{Members: v(12, 10), Messages: v(768, 749), Viewers: v(11, 12), Posters: v(7, 6)}
-		for _, c := range s.Chats() {
+		s.mu.Lock()
+		people := []model.Chat{s.myself()}
+		s.mu.Unlock()
+		for _, c := range append(people, s.Chats()...) {
 			if c.Kind == model.KindUser && len(g.TopPosters) < 3 {
 				g.TopPosters = append(g.TopPosters, model.StatsMember{User: c, Messages: 120 - len(g.TopPosters)*32, AvgChars: 64})
 				g.TopAdmins = append(g.TopAdmins, model.StatsMember{User: c, Deleted: 5, Kicked: 2, Banned: 1})

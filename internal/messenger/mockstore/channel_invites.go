@@ -35,7 +35,7 @@ func (s *Store) initInvites() {
 			b.URL = "https://t.me/+demoDesign" + strconv.Itoa(i)
 		}
 		if b.By == "" {
-			b.By = "Алексей"
+			b.By = s.me.Name()
 		}
 		b.Date = now - 86400
 	}
@@ -65,7 +65,7 @@ func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b 
 	case model.CreateInvite:
 		b.URL = newLink()
 		b.Date = int(time.Now().Unix())
-		b.By = "Алексей"
+		b.By = s.me.Name()
 		s.linksDemo = append(s.linksDemo, b)
 		s.managed.Links++
 	default:
