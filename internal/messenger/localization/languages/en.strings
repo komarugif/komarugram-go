@@ -3431,7 +3431,6 @@
 "manage.subscribers" = "Subscribers";
 "manage.blacklist" = "Removed users";
 "manage.promote" = "Add administrator";
-"manage.ban" = "Add to blacklist";
 "manage.invite" = "Add subscribers";
 "manage.owner" = "Owner";
 "manage.by" = "Promoted by {user}";
@@ -3464,7 +3463,6 @@
 "manage.right10" = "Manage direct messages";
 "manage.right11" = "Add administrators";
 "manage.right12" = "Ban users";
-"manage.banTitle" = "Block";
 "manage.links" = "Invite links";
 "manage.requests" = "Join requests";
 "manage.approveUser" = "Add";
@@ -3531,7 +3529,6 @@
 "manage.color" = "Color {number}";
 "manage.preview" = "Replies to channel posts will look like this.";
 "manage.gallery" = "Wallpaper gallery";
-"manage.removeMany" = "Remove subscribers";
 "manage.removeAsk" = "Remove the selected subscribers ({count})? They will be blocked and cannot rejoin by link.";
 "manage.removeAdmins" = "These administrators will lose their rights before removal, even if you stop later. {names}";
 "manage.removing" = "Removing subscribers";
@@ -3541,11 +3538,15 @@
 "manage.banErrors" = "Failed to remove {count}";
 "manage.banWait" = "Telegram requested a pause of {time}";
 "manage.banStopping" = "Stopping…";
-"manage.unbanAskMany" = "Unblock the selected accounts ({count})? They can join again but will not be subscribed automatically.";
-"manage.unblocking" = "Unblocking accounts";
-"manage.unbanResult" = "Unblocked {removed} of {total}";
-"manage.unbanCanceled" = "Stopped. Unblocked {removed} of {total}";
-"manage.unbanErrors" = "Failed to unblock {count}";
-"manage.pickBans" = "Select subscribers to block.";
-"manage.pickUnbans" = "Select accounts to unblock.";
+"manage.unbanAskMany" = "Remove the selected ({count}) from the blacklist? They can join again but will not be subscribed automatically.";
+"manage.unblocking" = "Removing from the blacklist";
+"manage.unbanResult" = "Removed {removed} of {total} from the blacklist";
+"manage.unbanCanceled" = "Stopped. Removed {removed} of {total} from the blacklist";
+"manage.unbanErrors" = "Failed to remove {count}";
+"manage.pickBans" = "Select the subscribers to remove.";
+"manage.pickUnbans" = "Select whom to remove from the blacklist.";
+"manage.kick" = "Remove";
+"manage.selecting" = "Select several";
+"manage.unlist" = "Remove from the blacklist";
+"manage.unlistAsk" = "Remove {user} from the blacklist? They can join again by a link but will not be subscribed automatically.";
 "manage.banAdminCount" = "Administrators selected ({count}) will lose their rights before removal, even if you stop later.";

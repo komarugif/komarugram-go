@@ -80,7 +80,7 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 			return page, model.ErrChatInaccessible
 		}
 	}
-	if !s.CanManage(id) || kind == model.Promote && !s.canEditChannel(id, model.AdminGrant) || kind == model.Ban && !s.canEditChannel(id, model.AdminBlock) || kind == model.Invite && !s.canEditChannel(id, model.AdminAdd) {
+	if !s.CanManage(id) || kind == model.Promote && !s.canEditChannel(id, model.AdminGrant) || kind == model.Invite && !s.canEditChannel(id, model.AdminAdd) {
 		return page, model.ErrChatInaccessible
 	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)

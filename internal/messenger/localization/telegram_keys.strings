@@ -1125,6 +1125,7 @@
 "manage.blacklist" = "lng_manage_peer_removed_users";
 "manage.owner" = "lng_channel_admin_status_creator";
 "manage.by" = "lng_channel_admin_status_promoted_by";
+"manage.kick" = "lng_profile_kick";
 "manage.kickAsk" = "lng_profile_sure_kick_channel";
 "manage.right0" = "lng_rights_channel_info";
 "manage.right2" = "lng_rights_channel_post";

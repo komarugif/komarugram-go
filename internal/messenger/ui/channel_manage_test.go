@@ -233,11 +233,12 @@ func renderManagement(t *testing.T) {
 		shoot("requests")
 		m.back()
 		h.frames(3)
-		for _, kind := range []model.PeopleKind{model.Administrators, model.Subscribers, model.Blacklist, model.Promote, model.Ban, model.Invite} {
+		for _, kind := range []model.PeopleKind{model.Administrators, model.Subscribers, model.Blacklist, model.Promote, model.Invite} {
 			page := m.people(kind)
 			waitFor(t, "people", h.frame, func() bool { return page.job == nil })
 			shoot(page.key)
-			if kind == model.Ban || kind == model.Blacklist {
+			if kind == model.Subscribers || kind == model.Blacklist {
+				page.selecting.SetValues([]string{"select"})
 				prefix := "ban"
 				items := page.people
 				if kind == model.Blacklist {
@@ -270,7 +271,7 @@ func renderManagement(t *testing.T) {
 				hover("person", "Анна Смирнова")
 			}
 			if kind == model.Blacklist {
-				hover("button", l.T("blocked.unblock"))
+				hover("button", l.T("manage.kick"))
 			}
 			if kind == model.Administrators {
 				page.rights(page.people[1])

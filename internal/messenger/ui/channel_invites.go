@@ -213,12 +213,14 @@ func (p *invitePage) link(b model.ChannelInvite, l localization.Catalog) layout.
 				p.detail(b)
 			}
 		}
+		// Asked for before the button is drawn, which takes its clicks.
+		asked := c.more.Clicked(gtx)
 		dims := it.layoutWith(gtx, func(gtx layout.Context) layout.Dimensions {
 			return iconLink(gtx, inviteTone(gtx, b))
 		}, gtx.Dp(24), title, func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, inviteDetail(b, l), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		})
-		if c.more.Clicked(gtx) || c.context(gtx, dims.Size) {
+		if c.context(gtx, dims.Size) || asked {
 			p.actions(b, l)
 		}
 		return dims
@@ -349,8 +351,7 @@ func (m *managePage) importers(link *model.ChannelInvite, requested bool) {
 		var rows []layout.Widget
 		if requested && link == nil {
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-				d, _ := layoutDialogSearch(gtx, &search, &clear, l)
-				return d
+				return manageSearch(gtx, &search, &clear, l)
 			})
 		}
 		for _, a := range people {

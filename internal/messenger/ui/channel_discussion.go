@@ -45,7 +45,7 @@ func (m *managePage) discussion() {
 		}
 		rows := []layout.Widget{manageHint(l.T("manage.chooseGroup"))}
 		if len(groups) >= 10 {
-			rows = append(rows, func(gtx layout.Context) layout.Dimensions { return picker.searchField(gtx, l) })
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions { return manageSearch(gtx, &picker.search, &picker.clear, l) })
 		}
 		query := strings.ToLower(strings.TrimSpace(picker.search.Text()))
 		count := 0

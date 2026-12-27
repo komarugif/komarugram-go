@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gio-mw/wdk"
+	"gio-mw/widget/checkbox"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -95,25 +96,20 @@ func (menu *manageMenu) layout(gtx layout.Context) {
 }
 
 type personButtons struct {
-	open, more, accept, reject surface
-	area                       byte
+	open, more, remove, accept, reject surface
+	hold                               menuPress
 }
 
+// context tells whether the row drawn, of size, is asked for its menu: by the
+// mouse's right button, or by a finger held on it.
 func (b *personButtons) context(gtx layout.Context, size image.Point) bool {
 	pass := pointer.PassOp{}.Push(gtx.Ops)
 	area := clip.Rect{Max: size}.Push(gtx.Ops)
-	event.Op(gtx.Ops, &b.area)
+	event.Op(gtx.Ops, &b.hold)
 	area.Pop()
 	pass.Pop()
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &b.area, Kinds: pointer.Press})
-		if !ok {
-			return false
-		}
-		if e, ok := ev.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
-			return true
-		}
-	}
+	_, asked := b.hold.Update(gtx, &b.hold)
+	return asked
 }
 
 func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
@@ -134,7 +130,10 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 
 type peoplePage struct {
 	*manageSection
+	// bans picks several at once, while selecting is checked; nil where
+	// nobody may be removed.
 	bans            *banPicker
+	selecting       *checkbox.Checkboxes[string]
 	m               *managePage
 	store           model.ChannelPeople
 	kind            model.PeopleKind
@@ -148,12 +147,13 @@ type peoplePage struct {
 }
 
 func (m *managePage) people(k model.PeopleKind) *peoplePage {
-	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "banTitle", "invite"}[k])
+	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "invite"}[k])
 	p := &peoplePage{manageSection: v, m: m, store: m.store.(model.ChannelPeople), kind: k, buttons: map[int64]*personButtons{}}
-	if k == model.Ban || k == model.Blacklist && m.draft.Can(model.AdminBlock) {
+	if (k == model.Subscribers || k == model.Blacklist) && m.draft.Can(model.AdminBlock) {
 		p.bans = &banPicker{unblock: k == model.Blacklist}
 		p.bans.list.reset()
-		p.bans.list.selection = make(map[int64]bool)
+		p.bans.clear()
+		p.selecting = checkbox.NewCheckboxes([]string{"select"}, nil, func([]string) { p.bans.clear() })
 	}
 	p.search.SingleLine = true
 	v.listBody = true
@@ -241,24 +241,25 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { m.people(model.Promote) }))
 		}
 	case model.Subscribers:
-		if b.Can(model.AdminBlock) {
-			rows = append(rows, v.row("remove", iconBlock, l.T("manage.removeMany"), "", func() { m.people(model.Ban) }))
-		}
 		if b.Can(model.AdminAdd) && b.Members < p.maximum {
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.invite"), "", func() { m.people(model.Invite) }))
 		}
 	case model.Blacklist:
 		rows = append(rows, manageHint(l.T("manage.blocked")))
-		if b.Can(model.AdminBlock) {
-			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.ban"), "", func() { m.people(model.Ban) }))
-		}
 	}
 	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
-				d, _ := layoutDialogSearch(gtx, &p.search, &p.clear, l)
-				return d
+				return manageSearch(gtx, &p.search, &p.clear, l)
 			})
+			if p.bans != nil {
+				p.selecting.Update(gtx)
+				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return p.selecting.Layout(gtx, map[string]string{"select": l.T("manage.selecting")})
+					})
+				})
+			}
 			return manageColumn(gtx, rows...)
 		}), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 			if p.job != nil && len(p.people) == 0 {
@@ -271,13 +272,13 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 				if len(p.people) == 0 {
 					return manageHint(l.T("manage.empty"))(gtx)
 				}
-				if !p.more && p.query == "" && (p.kind == model.Subscribers || p.kind == model.Ban) && len(p.people) < b.Members {
+				if !p.more && p.query == "" && p.kind == model.Subscribers && len(p.people) < b.Members {
 					return manageHint(l.T("manage.partial"))(gtx)
 				}
 				return layout.Dimensions{}
 			})
 		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if p.bans == nil {
+			if !p.picking() {
 				return layout.Dimensions{}
 			}
 			if len(p.bans.picked) == 0 {
@@ -294,7 +295,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 				if p.bans.next.Clicked(gtx) {
 					p.confirmBans(l)
 				}
-				return tonalButton(gtx, &p.bans.next, p.bans.action(l), len(p.bans.picked))
+				return tonalButton(gtx, &p.bans.next, l.T("manage.kick"), len(p.bans.picked))
 			})
 		}))
 	})
@@ -342,7 +343,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		}
 		detail = l.Format("manage."+key, map[string]string{"user": a.By})
 	}
-	if p.bans != nil {
+	if p.picking() {
 		return p.bans.row(gtx, m, a, detail, l)
 	}
 	b := p.buttons[a.Chat.ID]
@@ -360,16 +361,50 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 			m.profile(a.Chat)
 		}
 	}
+	// Asked for before the buttons are drawn, which take their clicks.
+	asked := b.more.Clicked(gtx)
+	if b.remove.Clicked(gtx) {
+		p.removePerson(a, l)
+	}
 	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
-		if p.kind > model.Blacklist {
-			return layout.Dimensions{}
+		switch {
+		case p.kind == model.Administrators:
+			return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
+		case p.removable(a):
+			return textButton(gtx, &b.remove, l.T("manage.kick"))
 		}
-		return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
+		return layout.Dimensions{}
 	})
-	if b.context(gtx, d.Size) || b.more.Clicked(gtx) {
+	if p.kind <= model.Blacklist && (b.context(gtx, d.Size) || asked) {
 		p.actions(a, l)
 	}
 	return d
+}
+
+// manageSearch is the search over a list, and the space between them.
+func manageSearch(gtx layout.Context, field *widget.Editor, clear *searchClear, l localization.Catalog) layout.Dimensions {
+	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		layoutDialogSearch(gtx, field, clear, l)
+		return layout.Dimensions{Size: image.Pt(gtx.Constraints.Max.X, gtx.Dp(searchFieldHeight))}
+	})
+}
+
+// picking tells whether a click on a person selects them.
+func (p *peoplePage) picking() bool { return p.bans != nil && checked(p.selecting) }
+
+// removable tells whether a may be taken off the list shown.
+func (p *peoplePage) removable(a model.ChannelPerson) bool {
+	return p.bans != nil && p.bans.canPick(p.m.draft, a)
+}
+
+// removePerson asks before a is taken off the list: out of the channel, or
+// off its blacklist, where Telegram has no way back for one who left.
+func (p *peoplePage) removePerson(a model.ChannelPerson, l localization.Catalog) {
+	if p.kind == model.Subscribers {
+		p.ban(a, l)
+		return
+	}
+	p.m.ask(personText(l, "unlistAsk", a), l.T("manage.kick"), func() { p.change(a, model.UnbanSubscriber, 0, nil) })
 }
 
 func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
@@ -385,8 +420,12 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 	if m.draft.Allows(a, model.RemoveAdmin) {
 		items = append(items, manageAction{iconDelete, l.T("manage.removeAdmin"), func() { p.demote(a, l) }})
 	}
-	if p.kind == model.Subscribers && m.draft.Can(model.AdminBlock) && m.draft.Editable(a) {
-		items = append(items, manageAction{iconBlock, l.T("manage.remove"), func() { p.ban(a, l) }})
+	if p.removable(a) {
+		text := "remove"
+		if p.kind == model.Blacklist {
+			text = "unlist"
+		}
+		items = append(items, manageAction{iconBlock, l.T("manage." + text), func() { p.removePerson(a, l) }})
 	}
 	m.menu.show(items...)
 }
@@ -441,7 +480,7 @@ func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 	if a.Admin {
 		text += "\n" + l.T("manage.banAdmin")
 	}
-	m.ask(text, l.T("manage.remove"), func() {
+	m.ask(text, l.T("manage.kick"), func() {
 		block := func() { p.change(a, model.BanSubscriber, 0, nil) }
 		if a.Admin {
 			p.change(a, model.RemoveAdmin, 0, func() { a.Admin = false; block() })
@@ -479,6 +518,7 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 			}
 		case model.RemoveAdmin:
 			b.Admins = max(0, b.Admins-1)
+			p.dismissed(a.Chat.ID)
 		case model.InviteSubscriber:
 			b.Members++
 		case model.BanSubscriber:
@@ -492,6 +532,10 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 		m.original.Admins, m.original.Members, m.original.Kicked = b.Admins, b.Members, b.Kicked
 		if after != nil {
 			after()
+			return
+		}
+		if m.top() == p.manageSection && (action == model.BanSubscriber || action == model.UnbanSubscriber) {
+			p.removePeople([]int64{a.Chat.ID})
 			return
 		}
 		for len(m.stack) > 2 {

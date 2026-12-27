@@ -30,6 +30,10 @@ type banPicker struct {
 	next    surface
 }
 
+func (b *banPicker) clear() {
+	b.list.selection, b.picked = make(map[int64]bool), nil
+}
+
 func (b *banPicker) toggle(a model.ChannelPerson) {
 	id := a.Chat.ID
 	if b.list.selection[id] {
@@ -39,13 +43,6 @@ func (b *banPicker) toggle(a model.ChannelPerson) {
 	}
 	b.list.selection[id] = true
 	b.picked = append(b.picked, a)
-}
-
-func (b *banPicker) action(l localization.Catalog) string {
-	if b.unblock {
-		return l.T("blocked.unblock")
-	}
-	return l.T("manage.banTitle")
 }
 
 func (b *banPicker) canPick(c model.ChannelManage, a model.ChannelPerson) bool {
@@ -90,18 +87,18 @@ func (p *peoplePage) confirmBans(l localization.Catalog) {
 	} else if len(admins) > 0 {
 		text += "\n" + l.Format("manage.removeAdmins", map[string]string{"names": strings.Join(admins, ", ")})
 	}
-	m.ask(text, p.bans.action(l), func() { p.startBans(people) })
+	m.ask(text, l.T("manage.kick"), func() { p.startBans(people) })
 }
 
 const banPause = 200 * time.Millisecond
 
 type banProgress struct {
-	total, succeeded, demoted, failed int
-	completed                         []int64
-	current                           string
-	until                             time.Time
-	firstErr                          error
-	done, canceled                    bool
+	total, succeeded, failed int
+	completed, demoted       []int64
+	current                  string
+	until                    time.Time
+	firstErr                 error
+	done, canceled           bool
 }
 
 // Every attempt is paced, including a retry or the ban after a demotion.
@@ -158,7 +155,7 @@ func runBans(ctx context.Context, store model.ChannelPeople, id int64, people []
 		} else if a.Admin {
 			err = change(a, model.RemoveAdmin)
 			if err == nil {
-				state.demoted++
+				state.demoted = append(state.demoted, a.Chat.ID)
 				a.Admin = false
 			}
 		}
@@ -234,7 +231,7 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 	} else {
 		b.Members = max(0, b.Members-state.succeeded)
 		b.Kicked += state.succeeded
-		b.Admins = max(0, b.Admins-state.demoted)
+		b.Admins = max(0, b.Admins-len(state.demoted))
 	}
 	m.original.Members, m.original.Kicked, m.original.Admins = b.Members, b.Kicked, b.Admins
 	prefix := "manage.ban"
@@ -250,17 +247,30 @@ func (m *managePage) updateBans(gtx layout.Context, l localization.Catalog) {
 		message += ". " + l.Format(prefix+"Errors", map[string]string{"count": groupDigits(state.failed)}) + ". " + linksErrorText(state.firstErr, l)
 	}
 	m.info.modal.Toast(message)
-	if d.page.bans.unblock {
-		d.page.removeUnblocked(state.completed)
-	} else {
-		m.back()
-		m.top().reload()
+	// One dismissed whom the queue did not get to remove is a subscriber.
+	d.page.dismissed(state.demoted...)
+	d.page.removePeople(state.completed)
+}
+
+// dismissed shows those of ids as what they are now, no administrators.
+func (p *peoplePage) dismissed(ids ...int64) {
+	lists := [][]model.ChannelPerson{p.people}
+	if p.bans != nil {
+		lists = append(lists, p.bans.picked)
+	}
+	for _, list := range lists {
+		for i, a := range list {
+			if slices.Contains(ids, a.Chat.ID) {
+				list[i].Admin, list[i].Rights, list[i].By = false, 0, ""
+			}
+		}
 	}
 }
 
-// Patch the loaded page once. Keep the first visible person in place
-// when earlier rows disappear and keep any unprocessed selection.
-func (p *peoplePage) removeUnblocked(ids []int64) {
+// removePeople takes those removed off the page loaded, once. It keeps the
+// first visible person in place when earlier rows disappear, and any
+// selection not processed.
+func (p *peoplePage) removePeople(ids []int64) {
 	if len(ids) == 0 {
 		return
 	}

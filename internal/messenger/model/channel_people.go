@@ -14,7 +14,6 @@ const (
 	Administrators
 	Blacklist
 	Promote
-	Ban
 	Invite
 )
 
