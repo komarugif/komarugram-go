@@ -23,6 +23,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -48,6 +50,11 @@ type filesBox struct {
 	group, quality    *checkbox.Checkboxes[string]
 	// viewing is set while the viewer shows the files.
 	viewing bool
+	// viewer is that one; area is where the files are in the window, of
+	// areaSize, for it to open from what is seen of them.
+	viewer   *mediaViewer
+	area     viewerSource
+	areaSize image.Point
 	// convert asks what to do with videos Telegram would not show as videos.
 	convert boxConvert
 	// results bring what the reading of files found out; generation tells
@@ -97,6 +104,9 @@ type boxFile struct {
 	open  widget.Clickable
 	shown image.Point
 	long  time.Duration
+	// source is where the viewer opens it from, tile how large it is there.
+	source viewerSource
+	tile   image.Point
 }
 
 // boxResult is what looking at a file found.
@@ -115,6 +125,7 @@ type boxResult struct {
 const (
 	filesBoxWidth   = 440
 	filesBoxPreview = 300
+	boxTileRadius   = unit.Dp(8)
 	// boxThumbSide is how large the pictures of the previews are read.
 	boxThumbSide = 640
 	// boxMaxFiles bounds what one box takes, as a message list does.
@@ -520,13 +531,23 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 				break
 			}
 		}
+		b.area.update(gtx, p.tileViewer)
 		for _, f := range b.files {
+			f.source.update(gtx, p.tileViewer)
 			if f.open.Clicked(gtx) && !dragged && boxViewable(f) && p.openBoxFiles != nil {
 				media, items, current := boxGallery(p.source, c.chat, b.files, f)
 				media.ffmpeg, media.replaced = c.ffmpegPath, c.replaceBoxPath
 				b.viewing = true
 				// The caption goes on being typed once the viewer has gone.
-				p.openBoxFiles(media, c.chat, current, items, func() { b.viewing, b.modal.focus = false, true })
+				b.viewer = p.openBoxFiles(media, c.chat, current, items, func() { b.viewing, b.modal.focus, b.viewer = false, true, nil })
+				if thumb := f.shownThumb(); b.viewer != nil && thumb != nil {
+					view := image.Rectangle{}
+					if b.area.known {
+						view = image.Rectangle{Min: b.area.at, Max: b.area.at.Add(b.areaSize)}
+					}
+					tile := viewerOpenTile{picture: thumb, shape: clip.UniformRRect(image.Rectangle{Max: f.tile}, gtx.Dp(boxTileRadius)), fit: widget.Cover, position: layout.Center}
+					b.viewer.travelFrom(gtx, &f.open, tile, f.source.at, f.source.known, view, p.animate)
+				}
 			}
 		}
 	}
@@ -757,7 +778,7 @@ func (c *messageComposer) layoutFilesPreview(gtx layout.Context, p *chatPage, l 
 			rows = append(rows, f)
 		}
 	}
-	return b.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+	dims := b.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 		var children []layout.FlexChild
 		if len(tiles) > 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -774,6 +795,9 @@ func (c *messageComposer) layoutFilesPreview(gtx layout.Context, p *chatPage, l 
 		}
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 	})
+	b.areaSize = dims.Size
+	b.area.track(gtx, p.tileViewer, dims.Size)
+	return dims
 }
 
 // tileColumns is how many pictures a row of the grid holds.
@@ -960,8 +984,19 @@ var boxOverlay = token.NewMatColorFromHexRGBA(0x000000a6)
 // button that takes it out.
 func (c *messageComposer) layoutTile(gtx layout.Context, p *chatPage, f *boxFile, size image.Point, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
-	radius := gtx.Dp(8)
-	defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
+	f.tile = size
+	defer f.source.track(gtx, p.tileViewer, size)
+	if v := c.files.viewer; v != nil {
+		// On its way into the viewer, it is not here.
+		opacity := v.opening.sourceOpacity(gtx, &f.open, p.animate)
+		if opacity <= 0 {
+			return layout.Dimensions{Size: size}
+		}
+		if opacity < 1 {
+			defer paint.PushOpacity(gtx.Ops, opacity).Pop()
+		}
+	}
+	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(boxTileRadius)).Push(gtx.Ops).Pop()
 	fillRect(gtx, sc.SurfaceContainerHighest, size)
 	// Under the button that takes it out, drawn after it.
 	tile := gtx

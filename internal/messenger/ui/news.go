@@ -796,6 +796,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	if offerAt < 0 {
 		p.auto.offer.height = 0
 	}
+	defer a.history.boundViewer(gtx, a.window.Motion.AnimationsEnabled())()
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			// The offer to translate stands over its post, in the same

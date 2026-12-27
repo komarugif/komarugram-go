@@ -1448,6 +1448,7 @@ func (p *chatInfo) layoutMediaRows(gtx layout.Context, l localization.Catalog, a
 		rows = (rows + cols - 1) / cols
 	}
 	p.dragEvents(gtx, gtx.Constraints.Max.Y)
+	defer p.renderer.boundViewer(gtx, animate)()
 	dims := p.list.Layout(gtx, rows+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return p.inColumn(gtx, func(gtx layout.Context) layout.Dimensions {
 			return p.layoutMediaRow(gtx, l, animate, grid, cols, rows, i)

@@ -42,6 +42,8 @@ type columnHarness struct {
 	// over is drawn over the window, which then takes no input, as a
 	// content over it does; nil for none, and it tells whether it is there.
 	over func(gtx layout.Context) bool
+	// at is where the pointer was moved last (pictureAt).
+	at f32.Point
 	// animated leaves the animations on.
 	animated bool
 	// disabled are the animations the settings turn off.

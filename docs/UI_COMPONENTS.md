@@ -621,6 +621,12 @@ with the three off (`preferences.splitMessageAnimations`).
   fades in place. While the viewer closes, the chat receives input and
   the overlay keeps requesting frames. `VIEWER_OPEN_PNG_DIR` renders an
   album's opening, closing and interrupted transitions frame by frame.
+  A picture anywhere else goes the same way: in the sections of an info, the
+  news, a bot's results, the box of files about to go, an article's window, and
+  a video message, whose circle stays one. Such a place keeps a `viewerSource`
+  of the picture: `update` before its click is taken, `track` after what takes
+  the click is drawn, and `mediaViewer.travelFrom` once the viewer is open;
+  `mediaTile` does all of it. `VIEWER_PLACES_PNG_DIR` renders each place.
   Avatars use the same transition from the chat or forum header, the info
   dialog and the account's profile. Their mask opens from the avatar's
   configured roundness to square corners. Set `VIEWER_OPEN_AVATAR` to

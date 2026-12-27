@@ -111,13 +111,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	defer end()
 	stickerSet := m.Kind == model.MessageSticker && m.Media.StickerSet != nil
 	viewer := p.tileViewer
-	var tileAt image.Point
-	var tileKnown bool
 	viewerTravel := animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment)
 	observe := viewer != nil && viewerTravel && gtx.Enabled() &&
 		(m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF)
 	if observe {
-		tileAt, tileKnown = viewer.openPointer.origin(gtx, &r.viewerRelease, 1)
+		r.viewerSource.update(gtx, viewer)
 	}
 	mediaClick := &r.media
 	if stickerSet {
@@ -278,6 +276,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		} else if m.StoryOf != nil && p.openStory != nil && err == nil && !cancelled {
 			// The stories of the history go through the viewer apart.
 			p.openStory(m)
+			opened = true
 		} else if video {
 			opened = p.playVideo(gtx, m, -1, l)
 		} else if m.Kind == model.MessagePhoto && r.alone && p.openAlone != nil {
@@ -320,23 +319,12 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	if im != nil {
 		fit = tileFit(im.Bounds().Size(), size, crop || frame == nil)
 	}
-	if viewer != nil && opened && viewer.open && viewer.chat == p.chat && viewer.current == m.Key.MessageID {
-		viewer.opening.tile.picture = im
-		if animate && (observe || wdk.AnimationAllowed(gtx, wdk.AnimationViewer)) {
-			viewer.opening.start = gtx.Now
-		}
-		if tileKnown && im != nil && !im.Bounds().Empty() {
-			shapeAt := shape
-			shapeAt.Rect = shape.Rect.Add(tileAt)
-			visible := shapeAt.Rect
-			if !p.viewerBounds.Empty() {
-				visible = visible.Intersect(p.viewerBounds)
-			}
-			if !visible.Empty() {
-				viewer.opening.source = &r.media
-				viewer.opening.tile = viewerOpenTile{picture: im, shape: shapeAt, visible: visible, fit: fit, position: layout.Center}
-			}
-		}
+	// The feed's posts and a section's messages may be of other chats than the
+	// page's, and a story is shown by a number of its own.
+	if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
+		(viewer.current == m.Key.MessageID || m.StoryShown() && viewer.current == m.AsStory().Key.MessageID) {
+		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
+		viewer.travelFrom(gtx, &r.media, tile, r.viewerSource.at, r.viewerSource.known, p.viewerBounds, animate)
 	}
 	draw := func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(size)
@@ -537,7 +525,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		return draw(gtx)
 	})
 	if observe {
-		trackViewerRelease(gtx, &r.viewerRelease, dims.Size)
+		r.viewerSource.track(gtx, viewer, dims.Size)
 	}
 	if downloading && !uploading {
 		p.downloadMark(gtx, r, size, transferShare(down, downTotal), l, animate)

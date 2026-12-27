@@ -64,7 +64,7 @@ func TestFilesBoxReordersByDragging(t *testing.T) {
 	h := newMenuHarness(t, nil)
 	c := h.page.composer
 	opened := 0
-	h.page.openBoxFiles = func(*boxMedia, int64, model.Message, []model.Message, func()) { opened++ }
+	h.page.openBoxFiles = func(*boxMedia, int64, model.Message, []model.Message, func()) *mediaViewer { opened++; return nil }
 	paths := boxPaths(t, "photo", "photo", "photo")
 	c.files.addPaths(c, paths, false)
 	settleBox(t, h)

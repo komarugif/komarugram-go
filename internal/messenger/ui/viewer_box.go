@@ -226,7 +226,8 @@ func (s *boxMedia) edit(ctx context.Context, m model.Message, path string) (edit
 // openBoxFiles shows current among items of media over the whole window, in a
 // viewer of its own: one that reads the box's files has nothing to do with the
 // viewer of the chat. closed is called on the window's goroutine as it closes.
-func (a *App) openBoxFiles(p *chatPage, media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
+// It returns the viewer.
+func (a *App) openBoxFiles(p *chatPage, media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
 	v := newMediaViewer(media, &a.images, a.window.Invalidate)
 	v.shortcuts = a.shortcutPrefs
 	a.configureViewer(v)
@@ -237,6 +238,7 @@ func (a *App) openBoxFiles(p *chatPage, media *boxMedia, chat int64, current mod
 	}
 	v.openList(chat, current, mediaList{items: items, ended: [2]bool{true, true}, gallery: galleryBox})
 	a.boxViewer, a.boxViewerClosed = v, closed
+	return v
 }
 
 // layoutBoxViewer draws the viewer of the box of files, while there is one,

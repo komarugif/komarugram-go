@@ -43,6 +43,10 @@ type roundSeek struct {
 	// center and radius are the circle's on the last frame.
 	center f32.Point
 	radius float32
+	// source is where the viewer opens it from; opened is set by the click
+	// that did, for the frame that draws the circle to tell its picture.
+	source viewerSource
+	opened bool
 }
 
 // angleAt is how far round the ring, from 0 to 1 clockwise from the top, a
@@ -63,6 +67,7 @@ func (s *roundSeek) angleAt(pos f32.Point) float32 {
 // there is one.
 func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l localization.Catalog, inside bool) (audioState, float32) {
 	state := p.audio.state(m)
+	s.source.update(gtx, p.tileViewer)
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: s, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
 		if !ok {
@@ -100,6 +105,7 @@ func (s *roundSeek) update(gtx layout.Context, p *chatPage, m model.Message, l l
 			case s.middle:
 				if distance <= s.radius && p.openRounds != nil {
 					p.openRounds(m)
+					s.opened = true
 				}
 			case !s.down:
 			case m.Sending:
@@ -170,7 +176,20 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 
 	sc := scheme(gtx)
 	white := token.NewMatColorFromHexRGB(0xffffff)
+	if s.opened {
+		s.opened = false
+		p.travelRound(gtx, &s.source, m, im, d, p.viewerBounds, animate)
+	}
+	opacity := float32(1)
+	if p.tileViewer != nil {
+		opacity = p.tileViewer.opening.sourceOpacity(gtx, &s.source, animate)
+	}
+	if opacity < 1 {
+		// On its way into the viewer, the circle is not here.
+		defer paint.PushOpacity(gtx.Ops, opacity).Pop()
+	}
 	p.roundFrame(gtx, size, im, hole, false, s, l)
+	s.source.track(gtx, p.tileViewer, size)
 	if state.active && !state.loading {
 		// The part seen, clockwise from the top, as Telegram Desktop's,
 		// with a knob where it is while the ring is dragged.
@@ -240,6 +259,17 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		return plate
 	})
 	return layout.Dimensions{Size: square}
+}
+
+// travelRound has the viewer, if video message m was just opened in it, come
+// from its circle, d wide, which shows im.
+func (p *chatPage) travelRound(gtx layout.Context, source *viewerSource, m model.Message, im image.Image, d int, view image.Rectangle, animate bool) {
+	v := p.tileViewer
+	if v == nil || !v.open || v.rounds == nil || v.current != m.Key.MessageID || v.chat != m.Key.ChatID {
+		return
+	}
+	tile := viewerOpenTile{picture: im, shape: clip.UniformRRect(image.Rectangle{Max: image.Pt(d, d)}, d/2), fit: widget.Cover, position: layout.Center, round: true}
+	v.travelFrom(gtx, source, tile, source.at, source.known, view, animate)
 }
 
 // roundPad is the space around a video message's circle in its square.

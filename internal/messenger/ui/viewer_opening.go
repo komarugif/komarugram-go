@@ -74,6 +74,53 @@ func trackViewerRelease(gtx layout.Context, tag event.Tag, size image.Point) {
 	event.Op(gtx.Ops, tag)
 }
 
+// viewerSource is a picture on the page that the viewer opens from.
+type viewerSource struct {
+	release byte
+	at      image.Point
+	known   bool
+}
+
+// update takes where the picture was clicked, before its click is taken; v
+// is the viewer that follows the window's pointer.
+func (s *viewerSource) update(gtx layout.Context, v *mediaViewer) {
+	s.at, s.known = image.Point{}, false
+	if v != nil {
+		s.at, s.known = v.openPointer.origin(gtx, &s.release, 1)
+	}
+}
+
+// track follows the pointer over the picture, of size, drawn with gtx.
+func (s *viewerSource) track(gtx layout.Context, v *mediaViewer, size image.Point) {
+	if v != nil && gtx.Enabled() {
+		trackViewerRelease(gtx, &s.release, size)
+	}
+}
+
+// travelFrom has v, just opened, come from tile, whose shape is in the
+// coordinates of the picture at says the place of in the window; known is
+// false where nobody clicked it, and v only fades in. Beyond view, unless it
+// is empty, the tile was not seen.
+func (v *mediaViewer) travelFrom(gtx layout.Context, source event.Tag, tile viewerOpenTile, at image.Point, known bool, view image.Rectangle, animate bool) {
+	o := &v.opening
+	o.tile.picture = tile.picture
+	travel := wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment)
+	if animate && (travel || wdk.AnimationAllowed(gtx, wdk.AnimationViewer)) {
+		o.start = gtx.Now
+	}
+	if !animate || !travel || !known || tile.picture == nil || tile.picture.Bounds().Empty() {
+		return
+	}
+	tile.shape.Rect = tile.shape.Rect.Add(at)
+	tile.visible = tile.shape.Rect
+	if !view.Empty() {
+		tile.visible = tile.visible.Intersect(view)
+	}
+	if !tile.visible.Empty() {
+		o.source, o.tile = source, tile
+	}
+}
+
 type viewerOpenTile struct {
 	picture      image.Image
 	shape        clip.RRect
@@ -81,11 +128,13 @@ type viewerOpenTile struct {
 	fit          widget.Fit
 	position     layout.Direction
 	scaleCorners bool
+	// round is a circle all the way.
+	round bool
 }
 
 type viewerOpening struct {
 	start       time.Time
-	source      *widget.Clickable
+	source      event.Tag
 	tile        viewerOpenTile
 	drawn       time.Duration
 	returnStart time.Time
@@ -105,7 +154,7 @@ func (o *viewerOpening) elapsed(now time.Time) time.Duration {
 }
 
 // The source comes back as the viewer controls fade in.
-func (o *viewerOpening) sourceOpacity(gtx layout.Context, source *widget.Clickable, animate bool) float32 {
+func (o *viewerOpening) sourceOpacity(gtx layout.Context, source event.Tag, animate bool) float32 {
 	if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) || o.source != source {
 		return 1
 	}
@@ -198,6 +247,10 @@ func (t viewerOpenTile) layout(gtx layout.Context, images *imageOps, dest image.
 		corners *= float32(min(bounds.Dx(), bounds.Dy())) / float32(min(source.Dx(), source.Dy()))
 	}
 	radius := func(r int) int { return int(math.Round(float64(float32(r) * corners))) }
+	if t.round {
+		half := min(bounds.Dx(), bounds.Dy()) / 2
+		radius = func(int) int { return half }
+	}
 	mask := clip.RRect{
 		Rect: bounds,
 		NW:   radius(t.shape.NW), NE: radius(t.shape.NE),
@@ -206,6 +259,15 @@ func (t viewerOpenTile) layout(gtx layout.Context, images *imageOps, dest image.
 	defer clip.Rect(mixRect(t.visible)).Push(gtx.Ops).Pop()
 	defer mask.Push(gtx.Ops).Pop()
 	photoAt := mixRect(from)
+	if t.round {
+		// Its picture covers the circle on both ends.
+		photoAt = bounds
+		if fill := max(float64(bounds.Dx())/float64(b.X), float64(bounds.Dy())/float64(b.Y)); fill > 0 {
+			cover := image.Pt(int(math.Ceil(float64(b.X)*fill)), int(math.Ceil(float64(b.Y)*fill)))
+			at := bounds.Min.Add(bounds.Size().Sub(cover).Div(2))
+			photoAt = image.Rectangle{Min: at, Max: at.Add(cover)}
+		}
+	}
 	defer op.Offset(photoAt.Min).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Exact(photoAt.Size())
 	widget.Image{Src: images.Op(t.picture), Fit: widget.Fill}.Layout(gtx)

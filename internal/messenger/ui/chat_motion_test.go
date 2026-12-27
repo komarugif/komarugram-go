@@ -11,6 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
 
 	xdraw "golang.org/x/image/draw"
 
@@ -243,4 +247,15 @@ func sendMotion(t *testing.T, window func() (*columnHarness, *filmstrip)) {
 	send("long", long, false)
 	send("arrival", long, true)
 
+}
+
+// mouse clicks at pos with button.
+func (h *columnHarness) mouse(pos f32.Point, button pointer.Buttons) {
+	stamp := func() time.Duration { return time.Duration(h.now.UnixNano()) }
+	h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: pos, Time: stamp()})
+	h.frame()
+	h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: button, Position: pos, Time: stamp()})
+	h.frame()
+	h.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: pos, Time: stamp()})
+	h.frame()
 }

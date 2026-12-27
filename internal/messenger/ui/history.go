@@ -143,7 +143,7 @@ type messageRow struct {
 	mediaReveal   spoilerReveal
 	mediaRevealed bool
 	// A separate tag observes the click position without taking the click.
-	viewerRelease byte
+	viewerSource viewerSource
 	// ring shows how far the row's media or file downloaded; plate is
 	// how much the plate over its video shows, which hovering hides.
 	ring  downloadRing
@@ -538,7 +538,7 @@ type chatPage struct {
 	openInlineAudio func(chatReturn) *messageComposer
 	// openBoxFiles shows files of the box of files in the viewer, isolated
 	// from the chat; closed is told when it closes.
-	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func())
+	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer
 	// openArticle shows the whole of rich message m, at its anchor
 	// fragment unless it is empty; nil when it cannot.
 	openArticle func(m model.Message, fragment string)
@@ -1265,12 +1265,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.overlayTold = ""
 		p.selectionEvents(gtx)
 		p.viewHeight = gtx.Constraints.Max.Y
-		p.viewerBounds = image.Rectangle{}
-		if p.tileViewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			if at, ok := p.tileViewer.openPointer.origin(gtx, &p.viewerArea, 1); ok {
-				p.viewerBounds = image.Rectangle{Min: at, Max: at.Add(gtx.Constraints.Max)}
-			}
-		}
+		defer p.boundViewer(gtx, animate)()
 		defer func() { p.rowTopKnown = false }()
 		above := len(p.above)
 		rows := above + len(p.messages) + len(p.below)
@@ -1351,9 +1346,6 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			return dims
 		})
 		area.Pop()
-		if p.tileViewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			trackViewerRelease(gtx, &p.viewerArea, gtx.Constraints.Max)
-		}
 		p.releaseMedia(gtx, gtx.Now)
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
@@ -1436,6 +1428,22 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		}
 	}
 	return layout.Dimensions{Size: size}
+}
+
+// boundViewer takes where the view of a list of pictures, the size of gtx, is
+// in the window as one of them is clicked, for the viewer to open from what is
+// seen of it. It returns what follows the pointer there, called once the list
+// is laid out.
+func (p *chatPage) boundViewer(gtx layout.Context, animate bool) (track func()) {
+	p.viewerBounds = image.Rectangle{}
+	if p.tileViewer == nil || !animate || !gtx.Enabled() || !wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
+		return func() {}
+	}
+	size := gtx.Constraints.Max
+	if at, ok := p.tileViewer.openPointer.origin(gtx, &p.viewerArea, 1); ok {
+		p.viewerBounds = image.Rectangle{Min: at, Max: at.Add(size)}
+	}
+	return func() { trackViewerRelease(gtx, &p.viewerArea, size) }
 }
 
 // layoutDialogs draws the page's dialogs over all of it, the header of

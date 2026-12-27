@@ -1228,8 +1228,8 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenRounds(m, known)
 	}
-	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
-		a.openBoxFiles(p, media, chat, current, items, closed)
+	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
+		return a.openBoxFiles(p, media, chat, current, items, closed)
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
@@ -3280,6 +3280,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.openForwarded(chat)
 	}
 	p.renderer.avatar = a.layoutAvatar
+	p.renderer.tileViewer = a.viewer
 	p.renderer.openGiftPeer = a.openGiftPeer
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen
