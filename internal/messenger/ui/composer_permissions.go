@@ -20,26 +20,10 @@ type discussionResult struct {
 }
 
 func (c *messageComposer) permissions(chat int64) model.SendPermissions {
-	if source, ok := c.source.(model.SendPermissionsSource); ok {
-		return source.SendPermissions(chat)
-	}
-	if source, ok := c.source.(model.RightsSource); ok {
-		return model.SendPermissions{Unavailable: !source.CanSend(chat)}
-	}
-	return model.SendPermissions{}
+	return model.SendPermissionsOf(c.source, chat)
 }
 func restrictionText(p model.SendPermissions, k model.SendKind, l localization.Catalog) string {
-	if p.Unavailable {
-		return l.T("composer.unsupported")
-	}
-	key := "restriction." + k.Key()
-	if until := p.Expiry(k); !until.IsZero() {
-		return l.Format(key+".until", map[string]string{"date": until.Local().Format("02.01.2006"), "time": until.Local().Format("15:04")})
-	}
-	if p.Default&k != 0 {
-		return l.T(key + ".all")
-	}
-	return l.T(key)
+	return l.SendRestriction(p, k)
 }
 func composerErrorText(err error, l localization.Catalog) string {
 	if text := editErrorText(err, l); text != "" {

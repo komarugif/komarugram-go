@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package main
+package instance
 
 import (
 	"errors"
@@ -19,17 +19,46 @@ func isolateInstance(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", ".")
 }
 
+// Asking whether the messenger runs neither shows its windows nor takes its
+// place.
+func TestRunning(t *testing.T) {
+	isolateInstance(t)
+	if Running() {
+		t.Fatal("an instance runs before any was started")
+	}
+	told := make(chan string, 1)
+	release, err := Claim("", func(string) { told <- "activated" }, func(string) { told <- "opened" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if !Running() {
+		t.Fatal("the running instance was not found")
+	}
+	// The next message is the first one the instance hears of.
+	if _, err := Claim("chat", nil, nil); !errors.Is(err, ErrRunning) {
+		t.Fatalf("claim: %v, want ErrRunning", err)
+	}
+	if got := <-told; got != "opened" {
+		t.Fatalf("asking told the instance: %s", got)
+	}
+	release()
+	if Running() {
+		t.Fatal("an instance runs after the last one ended")
+	}
+}
+
 func TestSecondInstanceActivatesFirst(t *testing.T) {
 	isolateInstance(t)
 	tokens := make(chan string, 1)
-	release, err := claimInstance("", func(token string) { tokens <- token }, func(string) { t.Error("notice opened") })
+	release, err := Claim("", func(token string) { tokens <- token }, func(string) { t.Error("notice opened") })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
 	t.Setenv("XDG_ACTIVATION_TOKEN", "token-1")
-	if _, err := claimInstance("", func(string) { t.Error("second instance activated") }, nil); !errors.Is(err, errRunning) {
-		t.Fatalf("second claim: %v, want errRunning", err)
+	if _, err := Claim("", func(string) { t.Error("second instance activated") }, nil); !errors.Is(err, ErrRunning) {
+		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
 	case token := <-tokens:
@@ -41,7 +70,7 @@ func TestSecondInstanceActivatesFirst(t *testing.T) {
 	}
 	// A socket left by an instance that is gone is taken over.
 	release()
-	again, err := claimInstance("", func(string) {}, nil)
+	again, err := Claim("", func(string) {}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,14 +83,14 @@ func TestSecondInstanceActivatesFirst(t *testing.T) {
 func TestSecondInstanceOpensNotice(t *testing.T) {
 	isolateInstance(t)
 	tags := make(chan string, 1)
-	release, err := claimInstance("", func(string) { t.Error("activated instead") }, func(tag string) { tags <- tag })
+	release, err := Claim("", func(string) { t.Error("activated instead") }, func(tag string) { tags <- tag })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	tag := noticeTag("1234", -1009876543210)
-	if _, err := claimInstance(tag, nil, nil); !errors.Is(err, errRunning) {
-		t.Fatalf("second claim: %v, want errRunning", err)
+	tag := "komarugram/1234/-1009876543210"
+	if _, err := Claim(tag, nil, nil); !errors.Is(err, ErrRunning) {
+		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
 	case got := <-tags:
@@ -81,13 +110,13 @@ func TestInstanceOverLoopback(t *testing.T) {
 	noUnixSockets = true
 	defer func() { noUnixSockets = false }()
 	tags := make(chan string, 2)
-	release, err := claimInstance("", func(string) { tags <- "activated" }, func(tag string) { tags <- tag })
+	release, err := Claim("", func(string) { tags <- "activated" }, func(tag string) { tags <- tag })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, err := claimInstance("chat", nil, nil); !errors.Is(err, errRunning) {
-		t.Fatalf("second claim: %v, want errRunning", err)
+	if _, err := Claim("chat", nil, nil); !errors.Is(err, ErrRunning) {
+		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
 	case got := <-tags:

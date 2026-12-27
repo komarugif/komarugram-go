@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/tgstore"
@@ -36,7 +37,7 @@ func TestLiveEmojiSets(t *testing.T) {
 	if protection.Enabled() && !protection.State().Unlocked {
 		t.Skip("account needs interactive TPM unlock")
 	}
-	manager, err := newManager(os.Getenv("KOMARUGRAM_PROXY"), protection)
+	manager, err := accountrun.OpenManager(os.Getenv("KOMARUGRAM_PROXY"), protection)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -118,6 +118,18 @@ func ItemSendKind(item PickerItem) SendKind {
 
 type SendPermissionsSource interface{ SendPermissions(int64) SendPermissions }
 
+// SendPermissionsOf is what the account may send to chat, as far as source
+// tells: everything where it does not.
+func SendPermissionsOf(source any, chat int64) SendPermissions {
+	if source, ok := source.(SendPermissionsSource); ok {
+		return source.SendPermissions(chat)
+	}
+	if source, ok := source.(RightsSource); ok {
+		return SendPermissions{Unavailable: !source.CanSend(chat)}
+	}
+	return SendPermissions{}
+}
+
 // DiscussionSource resolves channelFull.linked_chat_id without joining the group.
 // DirectMessagesSource opens a channel's direct messages: a chat of the
 // channel's own, where the account writes to the channel's admins and

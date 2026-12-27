@@ -13,20 +13,16 @@ import (
 	"os"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"gioui.org/io/system"
-	"github.com/gotd/td/telegram"
-	"github.com/gotd/td/telegram/updates"
-	"github.com/gotd/td/telegram/updates/hook"
-	"golang.org/x/sync/errgroup"
 
 	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/install"
 	"komarugram/internal/messenger/localization"
@@ -1139,130 +1135,14 @@ func (h *accountWindows) refreshPhoto(ctx context.Context, a *account.Account, s
 
 var _ model.Accounts = (*accountWindows)(nil)
 
-// runAccount keeps account a connected until ctx ends. A connection that
-// stops is told by the account's window, which offers to make it again,
-// unless Telegram ended the session: that has a dialog of its own.
+// runAccount keeps account a connected until ctx ends: see
+// accountrun.Runner, which cmd/cli runs its account with too.
 func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, store *tgstore.Store) {
-	keepConnected(ctx, func(ctx context.Context) error {
-		err := h.runStore(ctx, a, store)
-		if err != nil && ctx.Err() == nil {
-			log.Printf("account %s: %v", a.ID, err)
-		}
-		return err
-	}, store, h.manager)
-}
-
-// connection is where keepConnected tells a failure and waits to be asked
-// for the connection again.
-type connection interface {
-	FailConnection(error)
-	Reconnects() <-chan struct{}
-}
-
-// proxyWatch tells when the proxy the connections are made through changes.
-type proxyWatch interface {
-	ProxyChanged() <-chan struct{}
-}
-
-// keepConnected calls connect until ctx ends or Telegram ends the session;
-// after any other failure it waits to be asked for the connection again.
-// A change of the proxy, which watch tells of unless it is nil, makes the
-// connection again at once, whether it is running or was told as failed:
-// what it was ended for is what the user has just changed.
-func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch) {
-	changed := func() <-chan struct{} {
-		if watch == nil {
-			return nil
-		}
-		return watch.ProxyChanged()
+	r := accountrun.Runner{
+		Manager: h.manager, Preferences: h.preferences, Security: h.security,
+		Locks: &h.storageLocks, Card: h.card, Loaded: h.refreshPhoto,
 	}
-	for {
-		attempt, cancel := context.WithCancel(ctx)
-		var proxyChanged atomic.Bool
-		go func(changed <-chan struct{}) {
-			select {
-			case <-changed:
-				proxyChanged.Store(true)
-				cancel()
-			case <-attempt.Done():
-			}
-		}(changed())
-		err := connect(attempt)
-		cancel()
-		if ctx.Err() != nil {
-			return
-		}
-		if proxyChanged.Load() {
-			continue
-		}
-		if err == nil || tgstore.SessionEnd(err) != model.SessionAlive {
-			return
-		}
-		c.FailConnection(err)
-		select {
-		case <-c.Reconnects():
-		case <-changed():
-			// The failure told is not the connection's any more.
-			if r, ok := c.(interface{ Reconnect() }); ok {
-				r.Reconnect()
-				select {
-				case <-c.Reconnects():
-				default:
-				}
-			}
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store *tgstore.Store) error {
-	if card, ok := h.card(a.ID); ok {
-		store.Remember(model.Profile{ID: a.UserID, FirstName: card.FirstName, LastName: card.LastName,
-			Username: card.Username, Phone: card.Phone, Badges: model.Badges{Premium: card.Premium}, DC: a.DC})
-	}
-	err := h.runClient(ctx, a, store)
-	if why := tgstore.SessionEnd(err); why != model.SessionAlive {
-		// The window asks whether to log out; the account stays until then.
-		store.EndSession(why)
-	}
-	return err
-}
-
-func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
-	store.SetMediaDir(a.MediaPath())
-	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
-	store.SetAutoPolicy(storage.AutoPolicy(h.preferences.Global().AutoDownload))
-	unlock := h.storageLocks.Lock(a.ID)
-	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)
-	unlock()
-	if err := configureErr; err != nil {
-		return err
-	}
-	defer store.Disconnect()
-	store.SetLocalPremium(model.LocalPremium(h.preferences.LocalPremiumOf(a.ID)))
-	manager := store.Updates()
-	return h.manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
-		store.Attach(client)
-		group, runCtx := errgroup.WithContext(ctx)
-		group.Go(func() error {
-			return manager.Run(runCtx, client.API(), a.UserID, updates.AuthOptions{OnStart: func(context.Context) {}})
-		})
-		group.Go(func() error {
-			if err := store.Load(runCtx, client.API()); err != nil {
-				return err
-			}
-			h.refreshPhoto(runCtx, a, store)
-			<-runCtx.Done()
-			return nil
-		})
-		return group.Wait()
-	},
-		// Updates that come as replies to requests, and the pts of their
-		// messages.affected* replies, go to the manager too: without them
-		// its pts falls behind after each read, deletion or message sent,
-		// and the next update waits for a getDifference.
-		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+	r.Run(ctx, a, store)
 }
 
 // Storage takes the account list under the host lock, then releases it

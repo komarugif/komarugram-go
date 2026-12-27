@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -161,6 +163,20 @@ type RoundNote struct {
 	Duration  time.Duration
 	Side      int
 	Thumbnail []byte
+}
+
+// RandomID is an identity for a message to send, by which Telegram takes
+// one sent again for the same.
+func RandomID() int64 {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return time.Now().UnixNano()
+	}
+	v := int64(binary.LittleEndian.Uint64(b[:]))
+	if v == 0 {
+		return 1
+	}
+	return v
 }
 
 func (m OutgoingMessage) Validate() error {

@@ -103,7 +103,7 @@ func sessionEndedRender(t *testing.T) {
 	}}
 	for _, lang := range []string{"ru", "en"} {
 		l := localization.For(lang)
-		for why := range sessionEndedText {
+		for why := model.SessionDuplicated; why <= model.SessionBanned; why++ {
 			d := newSessionEndedDialog(func() {})
 			renderFrames(t, image.Pt(700, 420), filepath.Join(dir, fmt.Sprintf("%s-session-%d.png", lang, why)), func(gtx layout.Context) {
 				d.Update(gtx, endedStore{why: why})

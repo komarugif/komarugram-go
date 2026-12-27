@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+// Package accountrun runs accounts: it connects a store to Telegram and
+// keeps it connected, and opens the account manager and the proxies it
+// connects through. The clients with windows (cmd/messenger) and in a
+// terminal (cmd/cli) share it; what shows the account is theirs.
+package accountrun
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"sync/atomic"
+
+	"github.com/gotd/td/telegram"
+	"github.com/gotd/td/telegram/updates"
+	"github.com/gotd/td/telegram/updates/hook"
+	"golang.org/x/sync/errgroup"
+
+	"komarugram/internal/keylock"
+	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/storage"
+	"komarugram/internal/messenger/tgstore"
+)
+
+// Runner is what running an account needs besides it.
+type Runner struct {
+	Manager     *account.Manager
+	Preferences *preferences.Store
+	// Security unlocks the account's cache; nil when it is not protected.
+	Security *security.Manager
+	// Locks keep an account, by its id, from being opened, removed or
+	// cleared at once.
+	Locks *keylock.Locks
+	// Card is what is known of an account before it connects, false when
+	// it was not read.
+	Card func(id string) (account.Card, bool)
+	// Loaded, if set, is called each time the store has loaded what it
+	// starts with; ctx ends with the connection.
+	Loaded func(ctx context.Context, a *account.Account, store *tgstore.Store)
+}
+
+// Run keeps account a connected until ctx ends. A connection that stops is
+// told by the store (model.ConnectionSource), for its client to offer to
+// make it again, unless Telegram ended the session (model.SessionSource).
+func (r Runner) Run(ctx context.Context, a *account.Account, store *tgstore.Store) {
+	keepConnected(ctx, func(ctx context.Context) error {
+		err := r.runStore(ctx, a, store)
+		if err != nil && ctx.Err() == nil {
+			log.Printf("account %s: %v", a.ID, err)
+		}
+		return err
+	}, store, r.Manager)
+}
+
+// connection is where keepConnected tells a failure and waits to be asked
+// for the connection again.
+type connection interface {
+	FailConnection(error)
+	Reconnects() <-chan struct{}
+}
+
+// proxyWatch tells when the proxy the connections are made through changes.
+type proxyWatch interface {
+	ProxyChanged() <-chan struct{}
+}
+
+// keepConnected calls connect until ctx ends or Telegram ends the session;
+// after any other failure it waits to be asked for the connection again.
+// A change of the proxy, which watch tells of unless it is nil, makes the
+// connection again at once, whether it is running or was told as failed:
+// what it was ended for is what the user has just changed.
+func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch) {
+	changed := func() <-chan struct{} {
+		if watch == nil {
+			return nil
+		}
+		return watch.ProxyChanged()
+	}
+	for {
+		attempt, cancel := context.WithCancel(ctx)
+		var proxyChanged atomic.Bool
+		go func(changed <-chan struct{}) {
+			select {
+			case <-changed:
+				proxyChanged.Store(true)
+				cancel()
+			case <-attempt.Done():
+			}
+		}(changed())
+		err := connect(attempt)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if proxyChanged.Load() {
+			continue
+		}
+		if err == nil || tgstore.SessionEnd(err) != model.SessionAlive {
+			return
+		}
+		c.FailConnection(err)
+		select {
+		case <-c.Reconnects():
+		case <-changed():
+			// The failure told is not the connection's any more.
+			if r, ok := c.(interface{ Reconnect() }); ok {
+				r.Reconnect()
+				select {
+				case <-c.Reconnects():
+				default:
+				}
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore.Store) error {
+	if card, ok := r.Card(a.ID); ok {
+		store.Remember(model.Profile{ID: a.UserID, FirstName: card.FirstName, LastName: card.LastName,
+			Username: card.Username, Phone: card.Phone, Badges: model.Badges{Premium: card.Premium}, DC: a.DC})
+	}
+	err := r.runClient(ctx, a, store)
+	if why := tgstore.SessionEnd(err); why != model.SessionAlive {
+		// The window asks whether to log out; the account stays until then.
+		store.EndSession(why)
+	}
+	return err
+}
+
+func (r Runner) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
+	store.SetMediaDir(a.MediaPath())
+	store.SetMediaLimit(storage.Policy(r.Preferences.Global().MediaRules).Limit)
+	store.SetAutoPolicy(storage.AutoPolicy(r.Preferences.Global().AutoDownload))
+	unlock := r.Locks.Lock(a.ID)
+	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), r.Security)
+	unlock()
+	if err := configureErr; err != nil {
+		return err
+	}
+	defer store.Disconnect()
+	store.SetLocalPremium(model.LocalPremium(r.Preferences.LocalPremiumOf(a.ID)))
+	manager := store.Updates()
+	return r.Manager.RunClient(ctx, a, manager, func(ctx context.Context, client *telegram.Client) error {
+		store.Attach(client)
+		group, runCtx := errgroup.WithContext(ctx)
+		group.Go(func() error {
+			return manager.Run(runCtx, client.API(), a.UserID, updates.AuthOptions{OnStart: func(context.Context) {}})
+		})
+		group.Go(func() error {
+			if err := store.Load(runCtx, client.API()); err != nil {
+				return err
+			}
+			if r.Loaded != nil {
+				r.Loaded(runCtx, a, store)
+			}
+			<-runCtx.Done()
+			return nil
+		})
+		return group.Wait()
+	},
+		// Updates that come as replies to requests, and the pts of their
+		// messages.affected* replies, go to the manager too: without them
+		// its pts falls behind after each read, deletion or message sent,
+		// and the next update waits for a getDifference.
+		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+}
+
+// OpenManager returns an account manager that connects through the proxy the
+// link names, or directly if it is empty.
+func OpenManager(link string, protection *security.Manager) (*account.Manager, error) {
+	manager, err := account.NewManager(account.TDesktop(), protection)
+	if err != nil {
+		return nil, err
+	}
+	if link == "" {
+		return manager, nil
+	}
+	p, err := proxy.Parse(link)
+	if err != nil {
+		return nil, fmt.Errorf("-proxy: %w", err)
+	}
+	if err := manager.UseProxy(&p); err != nil {
+		return nil, err
+	}
+	return manager, nil
+}
+
+// OpenProxies returns the proxies the user keeps, which the manager connects
+// through, the one in use at any time. The link of the command line or of the
+// environment is the one in use, over the list's, and is not kept in it.
+func OpenProxies(manager *account.Manager, protection *security.Manager, link string) (*proxy.Store, error) {
+	path, err := proxy.DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	store := proxy.NewStore(path, protection)
+	if link != "" {
+		p, err := proxy.Parse(link)
+		if err != nil {
+			return nil, fmt.Errorf("-proxy: %w", err)
+		}
+		if err := store.Force(&p); err != nil {
+			return nil, err
+		}
+	}
+	follow := func() {
+		var use *proxy.Proxy
+		if p, ok := store.Active(); ok {
+			use = &p
+		}
+		if err := manager.UseProxy(use); err != nil {
+			log.Printf("proxy: %v", err)
+		}
+	}
+	follow()
+	store.Subscribe(follow)
+	return store, nil
+}

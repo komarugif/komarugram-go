@@ -4,8 +4,6 @@ package ui
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -407,17 +405,7 @@ func (c *messageComposer) loadFeatured(pack model.PickerPack) {
 		}
 	}()
 }
-func randomMessageID() int64 {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return time.Now().UnixNano()
-	}
-	v := int64(binary.LittleEndian.Uint64(b[:]))
-	if v == 0 {
-		return 1
-	}
-	return v
-}
+func randomMessageID() int64 { return model.RandomID() }
 func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	d := c.draft(chat)
 	if err := c.checkMessage(chat, msg); err != nil {

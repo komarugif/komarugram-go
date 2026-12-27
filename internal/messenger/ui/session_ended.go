@@ -25,17 +25,6 @@ type sessionEndedDialog struct {
 	leave func()
 }
 
-// sessionEndedText is the localization keys of the title and the text that
-// tell each reason.
-var sessionEndedText = map[model.SessionEnd][2]string{
-	model.SessionDuplicated:   {"session.title_ended", "session.ended_duplicated"},
-	model.SessionRevoked:      {"session.title_ended", "session.ended_revoked"},
-	model.SessionExpired:      {"session.title_ended", "session.ended_expired"},
-	model.SessionUnregistered: {"session.title_ended", "session.ended_unregistered"},
-	model.SessionDeleted:      {"session.title_deleted", "session.ended_deleted"},
-	model.SessionBanned:       {"session.title_banned", "session.ended_banned"},
-}
-
 func newSessionEndedDialog(leave func()) *sessionEndedDialog {
 	return &sessionEndedDialog{logOut: button.Filled(), ignore: button.Text(), leave: leave}
 }
@@ -69,16 +58,17 @@ func (d *sessionEndedDialog) Layout(gtx layout.Context, l localization.Catalog) 
 		return
 	}
 	sc := scheme(gtx)
+	title, text := l.SessionEnded(d.why)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T(sessionEndedText[d.why][0]), token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
+					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.T(sessionEndedText[d.why][1]), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
+					return label(gtx, text, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 				}),
 				vspace(16),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

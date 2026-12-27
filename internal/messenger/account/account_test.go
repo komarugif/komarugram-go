@@ -514,9 +514,15 @@ func TestSingleConnection(t *testing.T) {
 	}
 	a := added[0]
 
+	if m.InUse(a) {
+		t.Error("an account nobody runs is in use")
+	}
 	a.busy.Store(true)
 	if err := m.Run(ctx, a, nil); !errors.Is(err, ErrInUse) {
 		t.Errorf("second run in the process: %v", err)
+	}
+	if !m.InUse(a) {
+		t.Error("an account this process runs is not in use")
 	}
 	a.busy.Store(false)
 
@@ -525,6 +531,9 @@ func TestSingleConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
+	if !m.InUse(a) {
+		t.Error("an account another process runs is not in use")
+	}
 	if _, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock")); err == nil {
 		t.Error("the lock was taken twice")
 	}

@@ -20,6 +20,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/wasmmodule"
 	"komarugram/internal/pagevideo"
 	"komarugram/pkg/aac"
@@ -802,11 +803,13 @@ func configureViewerDecoders(v *mediaViewer, stickersWASM, gifsWASM bool, ffmpeg
 	}
 }
 
-// videoEngine is where m plays, as the settings choose. A browser starts no
+// videoEngine is where m plays, as the settings choose.
+func (a *App) videoEngine(m model.Message) string { return videoEngineBy(a.preferences.Global(), m) }
+
+// videoEngineBy is where m plays, as g chooses. A browser starts no
 // player and does not offer the choice: one kept from before, or made for a
 // software rasterizer (DefaultVideoExternal), says nothing there.
-func (a *App) videoEngine(m model.Message) string {
-	g := a.preferences.Global()
+func videoEngineBy(g preferences.Global, m model.Message) string {
 	if pagevideo.Supported && m.Kind == model.MessageVideo && m.Media != nil {
 		return videoPage
 	}
@@ -817,21 +820,35 @@ func (a *App) videoEngine(m model.Message) string {
 	return videoEngineOf(m, g.VideoPlayer, g.AnimationPlayer == "wasm" || !found, found)
 }
 
+// followSettings has v play and edit videos as the settings choose, with
+// their decoders, at their volume, which it saves there.
+func (v *mediaViewer) followSettings(prefs *preferences.Store) {
+	v.videoEngine = func(m model.Message) string { return videoEngineBy(prefs.Global(), m) }
+	// What it shows of its own, GIFs playing in the sandbox whatever is chosen for the
+	// chat's: they are small, and it is what the viewer gives them. A GIF the sandbox
+	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
+	v.configureDecoders = func() {
+		g := prefs.Global()
+		configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
+	}
+	v.ffmpeg = func() string { return prefs.Global().FFmpegPath }
+	v.silentAsVideo = func() bool { return prefs.Global().SilentVideoAsVideo }
+	v.video.setVolume(float64(prefs.Global().AudioVolume)/100, false)
+	v.video.saveVolume = func(volume float64) {
+		if err := prefs.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+}
+
 // configureViewer lets v play videos as the settings choose, at the volume
 // the client's sound has, pausing the window's audio player as one starts.
 func (a *App) configureViewer(v *mediaViewer) {
 	v.window = a.window
 	v.share.picker.navigate = a.openForwarded
-	v.videoEngine = a.videoEngine
+	v.followSettings(a.preferences)
 	// Its plates blur with the toasts.
 	v.overlays = a.overlayPrefs
-	// What it shows of its own, GIFs playing in the sandbox whatever is chosen for the
-	// chat's: they are small, and it is what the viewer gives them. A GIF the sandbox
-	// does not take falls to the FFmpeg chosen. Read in the viewer's own frames.
-	v.configureDecoders = func() {
-		g := a.preferences.Global()
-		configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
-	}
 	if store := a.store; store != nil {
 		// What the viewer forwards goes to the account's chats.
 		v.share.chats = a.folderDialogs
@@ -841,17 +858,9 @@ func (a *App) configureViewer(v *mediaViewer) {
 	}
 	// What it did and closed on, the window tells.
 	v.told = a.toast.Show
-	v.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
-	v.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
 	if a.history != nil {
 		audio := a.history.audio
 		v.pauseAudio = audio.pause
 	}
 	v.useMediaControls(a.mediaControls, a.windowLocked)
-	v.video.setVolume(float64(a.preferences.Global().AudioVolume)/100, false)
-	v.video.saveVolume = func(volume float64) {
-		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
-			log.Printf("save settings: %v", err)
-		}
-	}
 }

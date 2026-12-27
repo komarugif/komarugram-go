@@ -164,18 +164,7 @@ func titleInitials(title string) string {
 
 // chatTime formats the time of the last message like chat lists do: the
 // time today, the weekday this week, the date before.
-func chatTime(t, now time.Time, l localization.Catalog) string {
-	y1, m1, d1 := t.Date()
-	y2, m2, d2 := now.Date()
-	switch {
-	case y1 == y2 && m1 == m2 && d1 == d2:
-		return t.Format("15:04")
-	case now.Sub(t) < 6*24*time.Hour:
-		return l.T(fmt.Sprintf("weekday.%d", t.Weekday()))
-	default:
-		return t.Format("02.01.06")
-	}
-}
+func chatTime(t, now time.Time, l localization.Catalog) string { return l.ChatTime(t, now) }
 
 // groupDigits formats n with spaces between thousands: 48 210.
 func groupDigits(n int) string {

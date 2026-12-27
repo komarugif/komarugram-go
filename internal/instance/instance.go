@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package main
+// Package instance has the messenger run once: a second start brings the
+// windows of the first back, and the client in a terminal (cmd/cli) asks
+// whether the messenger runs, whose settings and accounts it shares.
+package instance
 
 import (
 	"bufio"
@@ -49,19 +52,19 @@ var noUnixSockets bool
 // including the terminating zero.
 const maxSocketPath = 107
 
-// errRunning reports that another instance is running; it has been asked to
+// ErrRunning reports that another instance is running; it has been asked to
 // show its windows.
-var errRunning = errors.New("the messenger is already running")
+var ErrRunning = errors.New("the messenger is already running")
 
-// claimInstance makes this process the running instance, whose activate is
+// Claim makes this process the running instance, whose activate is
 // called with an XDG activation token, maybe empty, whenever the messenger is
 // started again, and whose open is called with the tag of a notification
 // when it is started to open one (-notified). If another instance is
 // running, it asks that one to show its windows, with this process's
 // activation token, or to open notice when it is not empty, and returns
-// errRunning. Where the socket cannot be used, every process runs on its
+// ErrRunning. Where the socket cannot be used, every process runs on its
 // own, as before.
-func claimInstance(notice string, activate func(token string), open func(tag string)) (release func(), err error) {
+func Claim(notice string, activate func(token string), open func(tag string)) (release func(), err error) {
 	release = func() {}
 	path, err := instanceSocket()
 	if err != nil || len(path) > maxSocketPath {
@@ -77,7 +80,7 @@ func claimInstance(notice string, activate func(token string), open func(tag str
 		if _, err := conn.Write([]byte(prefix + line + "\n")); err != nil {
 			return release, err
 		}
-		return release, errRunning
+		return release, ErrRunning
 	}
 	// Nobody answers: the socket, if any, is left over from a crash.
 	os.Remove(path)
@@ -123,6 +126,20 @@ func claimInstance(notice string, activate func(token string), open func(tag str
 			os.Remove(instancePort(path))
 		}
 	}, nil
+}
+
+// Running reports whether the messenger runs, without telling it anything.
+func Running() bool {
+	path, err := instanceSocket()
+	if err != nil || len(path) > maxSocketPath {
+		return false
+	}
+	conn, _, err := dialInstance(path)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 // dialInstance reaches the running instance: on its socket, or on the

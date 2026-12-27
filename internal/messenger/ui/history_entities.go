@@ -151,30 +151,9 @@ func formattedDate(l localization.Catalog, date, now time.Time, f model.DateForm
 	return strings.Join(parts, " "), time.Time{}
 }
 
-// dayOfMonth is t's day and month, its month's name in full or short, and
-// its year when it is far from now's, as Telegram Desktop's langDayOfMonth
-// and langDayOfMonthFull write it.
+// dayOfMonth is t's day and month: see localization.Catalog.DayOfMonth.
 func dayOfMonth(l localization.Catalog, t, now time.Time, full bool) string {
-	month := l.T(fmt.Sprintf("date.month_short.%d", t.Month()))
-	if full {
-		month = l.T(fmt.Sprintf("date.month_of.%d", t.Month()))
-	}
-	args := map[string]string{"{month}": month, "{day}": strconv.Itoa(t.Day()), "{year}": strconv.Itoa(t.Year())}
-	key := "date.month_day"
-	if farYear(t, now.Local()) {
-		key = "date.month_day_year"
-	}
-	return replaceAll(l.T(key), args)
-}
-
-// farYear reports whether t is far enough from now for its year to show:
-// another year, unless it is next to now's within three months.
-func farYear(t, now time.Time) bool {
-	y, m, ny, nm := t.Year(), int(t.Month()), now.Year(), int(now.Month())
-	if y == ny {
-		return false
-	}
-	return y > ny+1 || ny > y+1 || y == ny+1 && m+12 > nm+3 || ny == y+1 && nm+12 > m+3
+	return l.DayOfMonth(t, now, full)
 }
 
 func replaceAll(s string, args map[string]string) string {

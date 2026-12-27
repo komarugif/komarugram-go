@@ -751,6 +751,7 @@ func (s *Store) accountLocked(id string) Account {
 // changeAccount changes what id has of its own, and leaves the rest of its entry.
 func (s *Store) changeAccount(id string, update func(*Account)) error {
 	s.mu.Lock()
+	s.refreshLocked()
 	a := s.accountLocked(id)
 	update(&a)
 	fields := map[string]json.RawMessage{}
@@ -939,6 +940,7 @@ func (s *Store) PinVisibility(id string, on bool) error {
 // and otherwise what every account without its own shares.
 func (s *Store) ChangeVisibility(id string, update func(*Visibility)) error {
 	s.mu.Lock()
+	s.refreshLocked()
 	pinned := s.accountLocked(id).Visibility
 	next := s.global
 	s.mu.Unlock()
@@ -993,8 +995,10 @@ type fileData struct {
 
 // Store is a process-wide, persistent and observable preference store.
 type Store struct {
-	mu       sync.Mutex
-	path     string
+	mu   sync.Mutex
+	path string
+	// shared is what Share asked for.
+	shared   bool
 	global   Global
 	accounts map[string]json.RawMessage
 	// parsed is accounts as Account, asked in frames: read once, and made
@@ -2139,6 +2143,7 @@ func siteHostOf(host string) string {
 
 func (s *Store) change(update func(*Global)) error {
 	s.mu.Lock()
+	s.refreshLocked()
 	next := s.global
 	update(&next)
 	if next.Equal(s.global) {

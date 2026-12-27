@@ -40,6 +40,7 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/favicons"
+	"komarugram/internal/messenger/filters"
 	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/formula"
 	"komarugram/internal/messenger/localization"
@@ -49,6 +50,7 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/storeprefs"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/pagevideo"
@@ -145,7 +147,7 @@ type App struct {
 	returns    []chatReturn
 	returnBack *button.Button
 	// filter hides messages as the settings ask.
-	filter     *messageFilter
+	filter     *filters.Filter
 	lightTheme *token.Theme
 	darkTheme  *token.Theme
 	// themeFonts is the version of the fonts the themes were made with,
@@ -1358,10 +1360,10 @@ func (a *App) editsOver() *chatPage {
 
 // messageFilter is the filter the settings ask for, compiled again only
 // when they change.
-func (a *App) messageFilter() *messageFilter {
+func (a *App) messageFilter() *filters.Filter {
 	f := a.visibility().Filters
-	if a.filter == nil || !a.filter.same(f) {
-		a.filter = compileFilter(f)
+	if a.filter == nil || !a.filter.Same(f) {
+		a.filter = filters.Compile(f)
 	}
 	return a.filter
 }
@@ -2051,21 +2053,9 @@ func (a *App) closeSearch() {
 }
 
 // savedChat returns the account's own chat even before it has a dialog row.
-func (a *App) savedChat() int64 {
-	for _, c := range a.store.Chats() {
-		if c.Kind == model.KindSaved {
-			return c.ID
-		}
-	}
-	return a.store.Me().ID
-}
+func (a *App) savedChat() int64 { return savedChatOf(a.store) }
 
-func (a *App) folderDialogs() []model.Chat {
-	if store, ok := a.store.(interface{ FolderDialogs() []model.Chat }); ok {
-		return store.FolderDialogs()
-	}
-	return a.store.Chats()
-}
+func (a *App) folderDialogs() []model.Chat { return dialogsOf(a.store) }
 
 func (a *App) selectedChat() (model.Chat, bool) {
 	for _, c := range a.folderDialogs() {
@@ -3129,38 +3119,16 @@ func (a *App) visibilityChanged() {
 // tellGhost gives the store what Ghost allows, and whether the window is
 // active.
 func (a *App) tellGhost() {
-	if storage, ok := a.store.(model.StorageChannels); ok {
+	id := a.accountID()
+	if id != "" && id != a.storageTold {
 		// Before Local Premium: it starts looking for a channel.
-		if id := a.accountID(); id != "" && id != a.storageTold {
+		if storeprefs.RememberStorage(a.store, a.preferences, id) {
 			a.storageTold = id
-			// The store keeps the function for as long as the account runs:
-			// with a in it, it kept a window closed to the tray.
-			prefs := a.preferences
-			storage.RememberStorage(model.StorageBinding(prefs.StorageChannelOf(id)), func(b model.StorageBinding) {
-				if err := prefs.SetStorageChannelOf(id, preferences.StorageChannel(b)); err != nil {
-					log.Printf("save settings: %v", err)
-				}
-			})
 		}
 	}
-	if local, ok := a.store.(model.LocalPremiumStore); ok {
-		local.SetLocalPremium(a.localParts(a.accountID()))
-	}
-	if j, ok := a.store.(model.JournalStore); ok {
-		opts := a.visibility().Journal
-		j.SetJournal(opts.On, opts.Days)
-	}
-	g, ok := a.store.(model.GhostStore)
-	if !ok {
-		return
-	}
-	p := a.visibility().Ghost
-	t := p.Tells()
-	g.SetGhost(model.Ghost{SendRead: t.Read, SendOnline: t.Online, SendTyping: t.Typing, SendUploads: t.Uploads, SendRecording: t.Recording, SendStickers: t.Stickers, SendStories: t.Stories, ReadOnInteract: p.ReadOnInteract, SendLater: p.On && p.SendLater})
-	g.SetOnline(a.focused)
-	if k, ok := a.store.(model.KeepStore); ok {
-		keep := a.visibility().Keep
-		k.SetKeep(model.Keep{Deleted: keep.Deleted, Edits: keep.Edits})
+	storeprefs.Tell(a.store, a.preferences, id)
+	if g, ok := a.store.(model.GhostStore); ok {
+		g.SetOnline(a.focused)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/codehighlight"
+	"komarugram/internal/messenger/filters"
 	"komarugram/internal/messenger/fonts"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -313,8 +314,8 @@ type chatPage struct {
 	manageAsked, manageShown bool
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
-	filter       *messageFilter
-	filterShown  *messageFilter
+	filter       *filters.Filter
+	filterShown  *filters.Filter
 	filtered     int
 	showFiltered map[int64]bool
 	// newest is the newest message of the history loaded, a hidden one

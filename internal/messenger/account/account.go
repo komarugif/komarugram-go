@@ -526,6 +526,21 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	})
 }
 
+// InUse reports whether a is connected already, in this process or in
+// another: a client that runs beside another one asks before it opens the
+// account's cache, which the other one writes.
+func (m *Manager) InUse(a *Account) bool {
+	if a.busy.Load() {
+		return true
+	}
+	unlock, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
+	if err != nil {
+		return true
+	}
+	unlock()
+	return false
+}
+
 // SetReadOnly has the accounts opened from now on send Telegram nothing but
 // requests that read: for measurements and checks on a real account. It is
 // called before any account runs.

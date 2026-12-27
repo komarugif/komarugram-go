@@ -31,7 +31,9 @@ import (
 	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
 	"komarugram/internal/diagnostics"
+	"komarugram/internal/instance"
 	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/favicons"
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/install"
@@ -46,6 +48,7 @@ import (
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/messenger/ui"
 	"komarugram/internal/messenger/wallet"
+	"komarugram/internal/messenger/wasmcache"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
 	"komarugram/internal/traffic"
@@ -126,7 +129,7 @@ func main() {
 	if *noIntegrations {
 		program.SetSearching(false)
 	}
-	useWasmCache()
+	wasmcache.Use()
 	if config, err := os.UserConfigDir(); err == nil {
 		langpack.Configure(filepath.Join(config, "komarugram-go", "language"))
 	}
@@ -245,7 +248,7 @@ func main() {
 		if notice == "" {
 			notice = launchNotice()
 		}
-		releaseInstance, err = claimInstance(notice, func(token string) {
+		releaseInstance, err = instance.Claim(notice, func(token string) {
 			if w := windows.Load(); w != nil {
 				w.ShowAll(token)
 			}
@@ -254,10 +257,10 @@ func main() {
 				w.openNotice(tag)
 			}
 		})
-		if errors.Is(err, errRunning) && len(tdataPaths) > 0 {
+		if errors.Is(err, instance.ErrRunning) && len(tdataPaths) > 0 {
 			fail("the messenger is already running; quit it from the tray to import tdata")
 		}
-		if errors.Is(err, errRunning) {
+		if errors.Is(err, instance.ErrRunning) {
 			log.Print(err)
 			return
 		}
@@ -291,7 +294,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	manager, err := newManager(*proxyLink, protection)
+	manager, err := accountrun.OpenManager(*proxyLink, protection)
 	if err != nil {
 		fail(err)
 	}
@@ -302,7 +305,7 @@ func main() {
 	if sharedPreferences != nil {
 		manager.SetPremiumMedia(sharedPreferences.PremiumMediaOf)
 	}
-	proxies, err := newProxies(manager, protection, *proxyLink)
+	proxies, err := accountrun.OpenProxies(manager, protection, *proxyLink)
 	if err != nil {
 		fail(err)
 	}
@@ -777,58 +780,6 @@ func openPeerBadges(prefs *preferences.Store, accounts func() []string) *peerbad
 		return prefs.PeerMarksWanted(accounts())
 	})
 	return reg
-}
-
-// newManager returns an account manager that connects through the proxy the
-// link names, or directly if it is empty.
-func newManager(link string, protection *security.Manager) (*account.Manager, error) {
-	manager, err := account.NewManager(account.TDesktop(), protection)
-	if err != nil {
-		return nil, err
-	}
-	if link == "" {
-		return manager, nil
-	}
-	p, err := proxy.Parse(link)
-	if err != nil {
-		return nil, fmt.Errorf("-proxy: %w", err)
-	}
-	if err := manager.UseProxy(&p); err != nil {
-		return nil, err
-	}
-	return manager, nil
-}
-
-// newProxies returns the proxies the user keeps, which the manager connects
-// through, the one in use at any time. The link of the command line or of the
-// environment is the one in use, over the list's, and is not kept in it.
-func newProxies(manager *account.Manager, protection *security.Manager, link string) (*proxy.Store, error) {
-	path, err := proxy.DefaultPath()
-	if err != nil {
-		return nil, err
-	}
-	store := proxy.NewStore(path, protection)
-	if link != "" {
-		p, err := proxy.Parse(link)
-		if err != nil {
-			return nil, fmt.Errorf("-proxy: %w", err)
-		}
-		if err := store.Force(&p); err != nil {
-			return nil, err
-		}
-	}
-	follow := func() {
-		var use *proxy.Proxy
-		if p, ok := store.Active(); ok {
-			use = &p
-		}
-		if err := manager.UseProxy(use); err != nil {
-			log.Printf("proxy: %v", err)
-		}
-	}
-	follow()
-	store.Subscribe(follow)
-	return store, nil
 }
 
 // printSummary tells what was loaded without printing anything personal.

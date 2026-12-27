@@ -2,7 +2,8 @@
 
 //go:build !js
 
-package main
+// Package wasmcache keeps the decoders' compiled code between starts.
+package wasmcache
 
 import (
 	"log"
@@ -12,10 +13,10 @@ import (
 	"komarugram/pkg/sandbox"
 )
 
-// useWasmCache keeps the decoders' compiled code on disk between starts:
+// Use keeps the decoders' compiled code on disk between starts:
 // in the cache directory, signed with a key kept in the configuration
 // directory, apart from it. Without it they still share code in memory.
-func useWasmCache() {
+func Use() {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		log.Printf("wasm cache: %v", err)

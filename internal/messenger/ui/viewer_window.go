@@ -44,6 +44,14 @@ type viewerWindow struct {
 }
 
 func newViewerWindow(w *appwindow.Window, prefs *preferences.Store, source model.ConversationStore, catalog localization.Catalog, chat int64, current model.Message, known mediaList) *viewerWindow {
+	p := newEmptyViewerWindow(w, prefs, source, catalog)
+	p.viewer.openList(chat, current, known)
+	return p
+}
+
+// newEmptyViewerWindow is a viewer's window before its viewer opened
+// anything.
+func newEmptyViewerWindow(w *appwindow.Window, prefs *preferences.Store, source model.ConversationStore, catalog localization.Catalog) *viewerWindow {
 	p := &viewerWindow{w: w, catalog: catalog, prefs: prefs}
 	p.stopMotion = watchAuxiliaryMotion(w, prefs)
 	// The window learns of a change of the settings made in another window
@@ -57,7 +65,6 @@ func newViewerWindow(w *appwindow.Window, prefs *preferences.Store, source model
 	})
 	p.viewer = newMediaViewer(source, &p.images, w.Invalidate)
 	p.viewer.standalone = true
-	p.viewer.openList(chat, current, known)
 	return p
 }
 
@@ -162,32 +169,35 @@ func (ws *viewerWindows) closeAll() {
 
 // openViewerWindow shows m of chat, among known, in a new window.
 func (a *App) openViewerWindow(chat int64, m model.Message, known mediaList) {
-	catalog := a.catalog()
+	var opened *appwindow.Window
+	spec := viewerWindowSpec(a.preferences, a.store, chat, func(w *appwindow.Window) *viewerWindow {
+		opened = w
+		a.viewerWindows.add(w)
+		window := newViewerWindow(w, a.preferences, a.history.source, a.catalog(), chat, m, known)
+		a.configureViewer(window.viewer)
+		window.viewer.window = w
+		return window
+	})
+	// Build and Closed run on the new window's goroutine, in that order.
+	spec.Closed = func() { a.viewerWindows.remove(opened) }
+	a.openWindow(spec)
+}
+
+// viewerWindowSpec is the window of a viewer of chat, whose content build
+// makes. The desktop shows through as the viewer's blur setting says,
+// blurred by whom the windows' choice says, and the frame is the one they
+// choose.
+func viewerWindowSpec(prefs *preferences.Store, store model.Store, chat int64, build func(*appwindow.Window) *viewerWindow) appwindow.Spec {
+	catalog := localization.For(prefs.Global().Language)
 	title := catalog.T("viewer.window")
-	for _, c := range a.store.Chats() {
+	for _, c := range store.Chats() {
 		if c.ID == chat {
 			title += " — " + catalog.ChatTitle(c)
 		}
 	}
-	source := a.history.source
-	var opened *appwindow.Window
-	// The desktop shows through as the viewer's blur setting says, blurred by
-	// whom the windows' choice says, and the frame is the one they choose.
-	opts := effectOptions(a.preferences.Global(), viewerWindowBlur)
-	opts.Title, opts.Width, opts.Height, opts.Locale = title, unit.Dp(1100), unit.Dp(780), a.Locale()
-	a.openWindow(appwindow.Spec{
-		Options: opts,
-		Build: func(w *appwindow.Window) appwindow.Content {
-			opened = w
-			a.viewerWindows.add(w)
-			window := newViewerWindow(w, a.preferences, source, catalog, chat, m, known)
-			a.configureViewer(window.viewer)
-			window.viewer.window = w
-			return window
-		},
-		// Build and Closed run on the new window's goroutine, in that order.
-		Closed: func() { a.viewerWindows.remove(opened) },
-	})
+	opts := effectOptions(prefs.Global(), viewerWindowBlur)
+	opts.Title, opts.Width, opts.Height, opts.Locale = title, unit.Dp(1100), unit.Dp(780), WindowLocale(catalog)
+	return appwindow.Spec{Options: opts, Build: func(w *appwindow.Window) appwindow.Content { return build(w) }}
 }
 
 // FrameFill implements appwindow.FrameFiller: the caption of the window's
