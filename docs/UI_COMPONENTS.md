@@ -505,7 +505,8 @@ expanded reactions), modal cards, settings cards (logout confirmation,
 privacy/security, fonts, emoji, appearance and integrations), profile editing,
 login/lock forms, chat-info cards, reply strips, bot reply keyboards and the
 player's height reservation. These views keep independent height state;
-`modal.Card` resets with its dialog. Fixed-size pickers and attachment forms
+`modal.Card` resets with its dialog; one with a card of its own takes the
+height from the same `modal.height` (the collectible username's). Fixed-size pickers and attachment forms
 retain their existing entrance/exit transition and now also animate changes
 to an open panel's height. Menu backdrop sampling follows the displayed
 origin so blur does not slide independently of the panel. Cursor menus use

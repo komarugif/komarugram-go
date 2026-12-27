@@ -113,7 +113,7 @@ func (s *countedStore) ReadMarked(context.Context, int64, model.UnreadMark) erro
 //	CHAT_MOTION_PNG_DIR=/tmp/motion go test ./internal/messenger/ui -run RenderChatMotion
 //
 // CHAT_MOTION names one of them: header, page, send, jump,
-// select or counter.
+// select, collectible or counter.
 func TestRenderChatMotion(t *testing.T) { rendering(t, chatMotionRender) }
 
 func chatMotionRender(t *testing.T) {
@@ -158,6 +158,19 @@ func chatMotionRender(t *testing.T) {
 	if shows("select") {
 		selectionMotion(window, "")
 		selectionMotion(window, "-dark")
+	}
+	if shows("collectible") {
+		for _, dark := range []string{"", "-dark"} {
+			h, f := window(wide, 0)
+			h.dark = dark != ""
+			_, let := openHeldCollectible(h)
+			f.area, f.scale, f.cols = image.Rect(330, 120, 770, 640), .6, 7
+			f.take()
+			let <- nil
+			waitFor(t, "the answer", h.frame, func() bool { return h.a.info.collectible.info != nil })
+			f.film(13, 2)
+			f.save("collectible" + dark)
+		}
 	}
 	if shows("counter") {
 		counterMotion(window(wide, 5))
