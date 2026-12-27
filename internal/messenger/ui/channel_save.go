@@ -33,11 +33,18 @@ func (m *managePage) dirty() bool {
 	return m.ready && m.original.NextEdit(m.draft) != model.ChannelClean
 }
 
-// takeFields brings what is typed into the draft.
+// takeFields brings what is typed into the draft. A field nobody changed is no
+// edit, whatever it makes of the text.
 func (m *managePage) takeFields() {
-	if m.draft.Can(model.AdminInfo) {
-		m.draft.Title = m.title.Text()
-		m.draft.About = m.about.Text()
+	if !m.draft.Can(model.AdminInfo) {
+		return
+	}
+	m.draft.Title, m.draft.About = m.original.Title, m.original.About
+	if text := m.title.Text(); text != m.titleRead {
+		m.draft.Title = text
+	}
+	if text := m.about.Text(); text != m.aboutRead {
+		m.draft.About = text
 	}
 }
 
@@ -113,6 +120,12 @@ func (m *managePage) sendNext() {
 			return
 		}
 		m.original.Accept(k, b)
+		switch k {
+		case model.ChannelTitle:
+			m.titleRead = m.title.Text()
+		case model.ChannelAbout:
+			m.aboutRead = m.about.Text()
+		}
 		m.sendNext()
 	})
 }
@@ -236,10 +249,8 @@ func (m *managePage) options(l localization.Catalog) []layout.Widget {
 		rows = append(rows, v.toggle("translate", l.T("manage.translate"), b.AutoTranslation, func(on bool) { b.AutoTranslation = on }))
 	}
 	rows = append(rows, v.toggle("sign", l.T("manage.sign"), b.Signatures, func(on bool) {
-		b.Signatures = on
-		if !on {
-			b.SignatureProfiles = false
-		}
+		// Turned off and on again, it is as it was.
+		b.Signatures, b.SignatureProfiles = on, on && m.original.SignatureProfiles
 	}))
 	if b.Signatures {
 		rows = append(rows, v.toggle("profiles", l.T("manage.authors"), b.SignatureProfiles, func(on bool) { b.SignatureProfiles = on }), manageHint(l.T("manage.authorsHint")))

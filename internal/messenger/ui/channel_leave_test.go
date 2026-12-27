@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"image"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -20,6 +21,7 @@ type slowManager struct {
 	cancelled atomic.Bool
 	rev       atomic.Uint64
 	title     string
+	about     string
 	repeat    bool
 	asked     atomic.Int32
 }
@@ -30,6 +32,9 @@ func (s *slowManager) ChannelManage(ctx context.Context, id int64) (model.Channe
 	c, err := s.ChannelManager.ChannelManage(ctx, id)
 	if s.title != "" {
 		c.Title = s.title
+	}
+	if s.about != "" {
+		c.About = s.about
 	}
 	return c, err
 }
@@ -126,6 +131,37 @@ func TestManageReadAgain(t *testing.T) {
 	waitFor(t, "the answer", h.frame, func() bool { return m.top().job == nil })
 	if m.draft.Title != "Mine" || !m.dirty() {
 		t.Fatal(m.draft.Title)
+	}
+}
+
+// A channel nobody edited is left without a question, whatever its texts are.
+func TestManageNothingChanged(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 800))
+	m, s := h.slowChannel()
+	s.title, s.about = "Two  spaces ", "First line\nSecond\r\n\n"+strings.Repeat("long ", 60)
+	m.ready = false
+	m.read()
+	waitFor(t, "read", h.frame, func() bool { return m.ready && m.top().job == nil })
+	h.frames(3)
+	if !strings.Contains(m.about.Text(), "First line\nSecond") {
+		t.Fatalf("line breaks lost: %q", m.about.Text())
+	}
+	if m.dirty() {
+		t.Fatalf("edited by nobody: %q, %q", m.draft.Title, m.draft.About)
+	}
+	// Changed and changed back.
+	was := m.about.Text()
+	m.about.editor.SetText("Mine")
+	h.frames(2)
+	if !m.dirty() {
+		t.Fatal("an edit is not one")
+	}
+	m.about.editor.SetText(was)
+	h.frames(2)
+	h.escape()
+	waitFor(t, "left", h.frame, func() bool { return m.info.manage == nil })
+	if m.question.Shown() {
+		t.Fatal("asked about nothing")
 	}
 }
 

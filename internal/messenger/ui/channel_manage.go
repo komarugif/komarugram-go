@@ -19,27 +19,30 @@ import (
 )
 
 type managePage struct {
-	pendingCopy      string
-	pendingShare     string
-	menu             manageMenu
-	batch            *banDialog
-	share            forwardPicker
-	sent             map[int64]int64
-	info             *chatInfo
-	store            model.ChannelManager
-	id               int64
-	stack            []*manageSection
-	original, draft  model.ChannelManage
-	ready, drawing   bool
-	revision         uint64
-	title, about     *textField
-	photo            widget.Clickable
-	preview          image.Image
-	saving           bool
-	question         modal
-	yes, no, stay    surface
-	prompt, positive string
-	accept, decline  func()
+	pendingCopy     string
+	pendingShare    string
+	menu            manageMenu
+	batch           *banDialog
+	share           forwardPicker
+	sent            map[int64]int64
+	info            *chatInfo
+	store           model.ChannelManager
+	id              int64
+	stack           []*manageSection
+	original, draft model.ChannelManage
+	ready, drawing  bool
+	revision        uint64
+	title, about    *textField
+	// titleRead and aboutRead are the fields' texts as they were filled in,
+	// which a field may keep otherwise than Telegram has them.
+	titleRead, aboutRead string
+	photo                widget.Clickable
+	preview              image.Image
+	saving               bool
+	question             modal
+	yes, no, stay        surface
+	prompt, positive     string
+	accept, decline      func()
 }
 
 type manageSection struct {
@@ -196,17 +199,24 @@ func (m *managePage) read() {
 				return
 			}
 			m.original, m.draft = data, data
-			setManageField(m.title, data.Title)
-			setManageField(m.about, data.About)
+			m.fillFields()
 			return
 		}
 		m.original, m.draft, m.ready = data, data, true
-		m.title = manageField(data.Title, 128)
-		m.about = manageField(data.About, 255)
+		m.title, m.about = manageField("", 128), manageField("", 255)
+		// Before its text: a field of one line has no line breaks.
 		m.about.editor.SingleLine = false
 		m.about.editor.Submit = false
+		m.fillFields()
 	})
 	m.top().soft = again
+}
+
+// fillFields shows the title and the description of the channel as read.
+func (m *managePage) fillFields() {
+	setManageField(m.title, m.original.Title)
+	setManageField(m.about, m.original.About)
+	m.titleRead, m.aboutRead = m.title.Text(), m.about.Text()
 }
 
 // setManageField leaves a field that has text already as it is, with its
