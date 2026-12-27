@@ -22,6 +22,7 @@ type managePage struct {
 	pendingCopy      string
 	pendingShare     string
 	menu             manageMenu
+	batch            *banDialog
 	share            forwardPicker
 	sent             map[int64]int64
 	info             *chatInfo

@@ -691,6 +691,10 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.openManagement()
 	}
 	if p.manage != nil {
+		if p.manage.batch != nil {
+			p.manage.updateBans(gtx, l)
+			return true
+		}
 		if p.manage.menu.update(gtx) {
 			return true
 		}
@@ -864,6 +868,10 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 // layoutOverlays draws the dialogs over the info.
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
 	if p.manage != nil {
+		if p.manage.batch != nil {
+			p.manage.batch.layout(gtx, l)
+			return
+		}
 		p.manage.menu.layout(gtx)
 		if p.manage.menu.open {
 			return

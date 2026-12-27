@@ -133,6 +133,7 @@ func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 
 type peoplePage struct {
 	*manageSection
+	bans            *banPicker
 	m               *managePage
 	store           model.ChannelPeople
 	kind            model.PeopleKind
@@ -148,6 +149,11 @@ type peoplePage struct {
 func (m *managePage) people(k model.PeopleKind) *peoplePage {
 	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "banTitle", "invite"}[k])
 	p := &peoplePage{manageSection: v, m: m, store: m.store.(model.ChannelPeople), kind: k, buttons: map[int64]*personButtons{}}
+	if k == model.Ban || k == model.Blacklist && m.draft.Can(model.AdminBlock) {
+		p.bans = &banPicker{unblock: k == model.Blacklist}
+		p.bans.list.reset()
+		p.bans.list.selection = make(map[int64]bool)
+	}
 	p.search.SingleLine = true
 	v.listBody = true
 	v.scroll.list.Axis = layout.Vertical
@@ -228,6 +234,9 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { m.people(model.Promote) }))
 		}
 	case model.Subscribers:
+		if b.Can(model.AdminBlock) {
+			rows = append(rows, v.row("remove", iconBlock, l.T("manage.removeMany"), "", func() { m.people(model.Ban) }))
+		}
 		if b.Can(model.AdminAdd) && b.Members < p.maximum {
 			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.invite"), "", func() { m.people(model.Invite) }))
 		}
@@ -255,10 +264,30 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 				if len(p.people) == 0 {
 					return manageHint(l.T("manage.empty"))(gtx)
 				}
-				if !p.more && p.query == "" && p.kind == model.Subscribers && len(p.people) < b.Members {
+				if !p.more && p.query == "" && (p.kind == model.Subscribers || p.kind == model.Ban) && len(p.people) < b.Members {
 					return manageHint(l.T("manage.partial"))(gtx)
 				}
 				return layout.Dimensions{}
+			})
+		}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if p.bans == nil {
+				return layout.Dimensions{}
+			}
+			if len(p.bans.picked) == 0 {
+				key := "manage.pickBans"
+				if p.bans.unblock {
+					key = "manage.pickUnbans"
+				}
+				return manageHint(l.T(key))(gtx)
+			}
+			if p.job != nil && len(p.people) == 0 {
+				gtx = gtx.Disabled()
+			}
+			return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				if p.bans.next.Clicked(gtx) {
+					p.confirmBans(l)
+				}
+				return tonalButton(gtx, &p.bans.next, p.bans.action(l), len(p.bans.picked))
 			})
 		}))
 	})
@@ -271,11 +300,6 @@ func (m *managePage) profile(c model.Chat) {
 
 func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a model.ChannelPerson) layout.Dimensions {
 	m := p.m
-	b := p.buttons[a.Chat.ID]
-	if b == nil {
-		b = new(personButtons)
-		p.buttons[a.Chat.ID] = b
-	}
 	detail := ""
 	if a.Owner {
 		detail = l.T("manage.owner")
@@ -286,23 +310,25 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		}
 		detail = l.Format("manage."+key, map[string]string{"user": a.By})
 	}
+	if p.bans != nil {
+		return p.bans.row(gtx, m, a, detail, l)
+	}
+	b := p.buttons[a.Chat.ID]
+	if b == nil {
+		b = new(personButtons)
+		p.buttons[a.Chat.ID] = b
+	}
 	if b.open.Clicked(gtx) {
 		switch p.kind {
 		case model.Administrators:
 			p.rights(a)
-		case model.Promote, model.Invite, model.Ban:
+		case model.Promote, model.Invite:
 			p.choose(a, l)
 		default:
 			m.profile(a.Chat)
 		}
 	}
 	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
-		if p.kind == model.Blacklist && m.draft.Can(model.AdminBlock) {
-			if b.accept.Clicked(gtx) {
-				p.change(a, model.UnbanSubscriber, 0, nil)
-			}
-			return textButton(gtx, &b.accept, l.T("blocked.unblock"))
-		}
 		if p.kind > model.Blacklist {
 			return layout.Dimensions{}
 		}
@@ -335,10 +361,6 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 
 func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 	m := p.m
-	if p.kind == model.Ban {
-		p.ban(a, l)
-		return
-	}
 	manageJob(m, func(ctx context.Context) (model.ChannelPerson, error) {
 		return p.store.ChannelPerson(ctx, m.id, a.Chat)
 	}, func(a model.ChannelPerson, err error, l localization.Catalog) {

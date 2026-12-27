@@ -34,6 +34,12 @@ func (s *Store) initRoster() {
 		}
 		s.roster = append(s.roster, p)
 	}
+	for i, name := range []string{"Валентин", "Настя Иванова", "Fiona", "Олег Громов", "Mark", "Игорь", "Елизавета", "Mia", "Михаил Петров", "Марина", "Sam", "Марта", "Ксения", "Victor", "Марат", "Ольга", "Max"} {
+		s.roster = append(s.roster, model.ChannelPerson{
+			Chat: model.Chat{ID: int64(650 + i), Title: name, Kind: model.KindUser},
+			By:   "Елена Волкова", Banned: true,
+		})
+	}
 }
 
 func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q string, offset int) (model.PeoplePage, error) {

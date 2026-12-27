@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
@@ -236,6 +237,35 @@ func renderManagement(t *testing.T) {
 			page := m.people(kind)
 			waitFor(t, "people", h.frame, func() bool { return page.job == nil })
 			shoot(page.key)
+			if kind == model.Ban || kind == model.Blacklist {
+				prefix := "ban"
+				items := page.people
+				if kind == model.Blacklist {
+					prefix = "unban"
+				} else {
+					items = items[2:]
+				}
+				for _, a := range items[:4] {
+					page.bans.toggle(a)
+				}
+				h.frames(5)
+				shoot(prefix + "-selection")
+				page.confirmBans(page.catalog)
+				waitFor(t, "confirm removals", h.frame, m.question.Entered)
+				shoot(prefix + "-confirm")
+				m.question.Hide()
+				m.batch = page.newBanDialog(4, func() {})
+				state := banProgress{total: 4, succeeded: 1, current: items[1].Chat.Title}
+				m.batch.progress.Store(&state)
+				waitFor(t, "removing", h.frame, m.batch.modal.Entered)
+				shoot(prefix + "-progress")
+				paused := state
+				paused.until = time.Now().Add(45 * time.Second)
+				m.batch.progress.Store(&paused)
+				shoot(prefix + "-wait")
+				m.batch = nil
+				h.frames(2)
+			}
 			if kind == model.Subscribers {
 				hover("person", "Анна Смирнова")
 			}

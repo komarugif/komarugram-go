@@ -1260,6 +1260,10 @@ settings with it off are read with the three off
   Each `manageSection` owns its scroll position, controls and pending
   request. Back pops a section. Opening a member profile keeps the list
   in an `infoStep`. The home page saves a draft one change at a time.
+  Subscribers and Removed Users share multiple selection for bans and unbans
+  with `chatPickerList.row` and a counted action. A separate `modal` uses
+  `progressRows` for the removal queue. Cancel stops pending work, including
+  the wait before a retry after Telegram rate limits a request.
   The dialog uses `modal.canClose` to ask about unsaved changes.
   `CHANNEL_MANAGE_PNG_DIR` saves light and dark views, narrow Russian and
   English views, pointer states and frames during card transitions.
