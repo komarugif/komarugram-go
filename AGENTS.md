@@ -276,6 +276,10 @@ Writing them:
   not shell, for tools in `cmd`), and say which systems a change touches
   and was not checked on, for someone who uses them. macOS is
   supported as well.
+- **A QR code's style is not changed because a script did not read it.**
+  A library given a raw screenshot fails on round modules and colored
+  finder patterns that phones read (`docs/UI_COMPONENTS.md`, "Checking UI
+  changes").
 - **Memory is a feature.** The app must give memory back to the OS (hidden
   windows drop their GPU context, `malloc_trim` after a window closes). When
   RSS grows but the Go heap does not, look at the native side.

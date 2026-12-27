@@ -1713,6 +1713,16 @@ new piece sits next to its neighbours.
   (`-only '^phone-'` for them alone). A new screen, dialog or menu a phone
   shows goes into that list, and its narrow render is looked at like the
   wide one: a name cut to a letter shows there and nowhere else.
+- **A styled QR code is checked with a real scanner.** A phone's camera or
+  a scanner site finds and cleans up the code before it decodes it, and
+  reads round modules, rounded finder patterns and finder patterns in
+  color. A decoding library given a raw screenshot, with no preprocessing,
+  often stops at exactly these: that it fails says nothing about what
+  people scan with. The sign-in's code was "fixed" once on such a failure,
+  its look lost for nothing; the maintainer has since checked the style as
+  it is on a phone and on scanner sites, and it reads. Do not square,
+  darken or recolor a code because a script did not read it: say that it
+  did not, and leave the check with a phone to the maintainer.
 - **Renders that compare.** `cmd/render-all -compare DIR` lists the renders
   that differ from those of an earlier run in `DIR`; it works because two
   runs draw the same pixels. It is for a regression, or a shared change
