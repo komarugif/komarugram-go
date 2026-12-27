@@ -206,3 +206,59 @@ func TestChannelDiscussion(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChannelPeople(t *testing.T) {
+	ch := &tg.Channel{ID: 40, Broadcast: true}
+	ch.SetAdminRights(tg.ChatAdminRights{AddAdmins: true, BanUsers: true, ManageRanks: true, PostMessages: true})
+	var edited []model.AdminRights
+	var ban []bool
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsGetParticipantsRequest:
+			if !readonly.Reads("channels.getParticipants") || r.Limit != 16 {
+				t.Fatal(r)
+			}
+			out.(*tg.ChannelsChannelParticipantsBox).ChannelParticipants = &tg.ChannelsChannelParticipants{Users: []tg.UserClass{&tg.User{ID: 334, AccessHash: 77, FirstName: "Tim"}}, Participants: []tg.ChannelParticipantClass{&tg.ChannelParticipantAdmin{UserID: 334, CanEdit: true, AdminRights: tg.ChatAdminRights{Anonymous: true, ManageRanks: true}}}}
+			return nil
+		case *tg.ChannelsEditAdminRequest:
+			if r.UserID.(*tg.InputUser).AccessHash != 77 || r.Rank != "" {
+				t.Fatal(r)
+			}
+			edited = append(edited, adminRights(r.AdminRights))
+		case *tg.ChannelsEditBannedRequest:
+			ban = append(ban, r.BannedRights.ViewMessages)
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	page, err := s.People(t.Context(), id, model.Administrators, "", 0)
+	if err != nil || len(page.People) != 1 {
+		t.Fatal(page, err)
+	}
+	p := page.People[0]
+	for _, a := range []model.PersonAction{model.GrantAdmin, model.RemoveAdmin} {
+		if err = s.ChangePerson(t.Context(), id, p, a, model.AdminVisible); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p.CanEdit = false
+	if err = s.ChangePerson(t.Context(), id, p, model.RemoveAdmin, 0); err == nil {
+		t.Fatal("read-only")
+	}
+	p.Admin = false
+	for _, a := range []model.PersonAction{model.BanSubscriber, model.UnbanSubscriber} {
+		if err = s.ChangePerson(t.Context(), id, p, a, 0); err != nil {
+			t.Fatal(err)
+		}
+		p.Banned = true
+	}
+	if len(edited) != 2 || edited[0] != model.AdminGrant|model.AdminBlock|model.AdminRanks|model.AdminPost|model.AdminOther || edited[1] != 0 || len(ban) != 2 || !ban[0] || ban[1] {
+		t.Fatal(edited, ban)
+	}
+	for bit := model.AdminInfo; bit <= model.AdminOther; bit <<= 1 {
+		if adminRights(telegramAdmin(bit)) != bit {
+			t.Fatal(bit)
+		}
+	}
+}

@@ -181,7 +181,11 @@ func (v *manageSection) toggle(key, title string, on bool, set func(bool)) layou
 	return func(gtx layout.Context) layout.Dimensions {
 		t := v.toggles[key]
 		if t == nil {
-			t = toggle.NewToggle([]string{key}, nil, func(values []string) { set(len(values) > 0) })
+			t = toggle.NewToggle([]string{key}, nil, func(values []string) {
+				if set != nil {
+					set(len(values) > 0)
+				}
+			})
 			v.toggles[key] = t
 		}
 		if (len(t.GetValues()) > 0) != on {

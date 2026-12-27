@@ -20,6 +20,8 @@ import (
 )
 
 var (
+	iconAdmins        = wdk.RequireIconWidget(icons.ActionSupervisorAccount)
+	iconRequests      = wdk.RequireIconWidget(icons.SocialPersonAdd)
 	iconReset         = wdk.RequireIconWidget(icons.ActionRestore)
 	iconKeyboard      = wdk.RequireIconWidget(icons.HardwareKeyboard)
 	iconKeyboardHide  = wdk.RequireIconWidget(icons.HardwareKeyboardHide)

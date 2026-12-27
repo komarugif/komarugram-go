@@ -62,6 +62,12 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			r = p.Rights
 		}
 		m = model.ChannelManage{Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management, Title: ch.Title, About: f.About, Username: ch.Username, Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level, Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles, AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest, NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants, Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount, Requests: f.RequestsPending}
+		s.history.mu.Lock()
+		if s.history.manageView == nil {
+			s.history.manageView = map[int64]bool{}
+		}
+		s.history.manageView[chat] = m.CanViewMembers
+		s.history.mu.Unlock()
 		if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
 			return m, err
 		}

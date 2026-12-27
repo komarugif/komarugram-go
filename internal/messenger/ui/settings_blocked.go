@@ -209,28 +209,35 @@ func (b *blockedSettings) layoutRow(gtx layout.Context, v *privacySettings, p mo
 		r = new(blockedRow)
 		b.rows[p.Chat.ID] = r
 	}
+	return personRow(gtx, l, p.Chat, b.detail(p, l), v.avatar, &r.open, func(button layout.Context) layout.Dimensions {
+		if b.busy(p.Chat.ID) {
+			button = button.Disabled()
+		}
+		return textButton(button, &r.unblock, l.T("blocked.unblock"))
+	})
+}
+
+// personRow keeps the profile target separate from the actions beside it.
+func personRow(gtx layout.Context, l localization.Catalog, chat model.Chat, detail string, drawAvatar avatarLayout, open *surface, buttons layout.Widget) layout.Dimensions {
 	sc := scheme(gtx)
-	title := l.ChatTitle(p.Chat)
+	title := l.ChatTitle(chat)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
 	// The button is beside the row, not in it, which would take its clicks.
 	macro := op.Record(gtx.Ops)
 	button := gtx
 	button.Constraints = layout.Constraints{Max: size}
-	if b.busy(p.Chat.ID) {
-		button = button.Disabled()
-	}
-	unblock := textButton(button, &r.unblock, l.T("blocked.unblock"))
+	unblock := buttons(button)
 	call := macro.Stop()
 	row := image.Pt(max(size.X-unblock.Size.X-gtx.Dp(4), 0), size.Y)
 	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: title}
-	r.open.Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
+	open.Layout(gtx, row, style, func(gtx layout.Context) layout.Dimensions {
 		px, inset := gtx.Dp(40), gtx.Dp(6)
 		offset(gtx, image.Pt(inset, (row.Y-px)/2), func(gtx layout.Context) layout.Dimensions {
-			draw := v.avatar
+			draw := drawAvatar
 			if draw == nil {
 				draw = avatar
 			}
-			return draw(gtx, p.Chat.ID, p.Chat.Kind, title, 40)
+			return draw(gtx, chat.ID, chat.Kind, title, 40)
 		})
 		x := inset + px + gtx.Dp(12)
 		text := gtx
@@ -241,7 +248,10 @@ func (b *blockedSettings) layoutRow(gtx layout.Context, v *privacySettings, p mo
 				return label(gtx, title, token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, b.detail(p, l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+				if detail == "" {
+					return layout.Dimensions{}
+				}
+				return label(gtx, detail, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 			}),
 		)
 		draw := words.Stop()

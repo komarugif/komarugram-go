@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"errors"
+	"image"
+
+	"strconv"
+	"strings"
+	"time"
+
+	"gio-mw/wdk"
+	"gioui.org/io/event"
+	"gioui.org/io/key"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/widget"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+type manageAction struct {
+	icon wdk.IconWidget
+	text string
+	do   func()
+}
+type manageMenu struct {
+	menu                 contextMenu
+	actions              []manageAction
+	buttons              []surface
+	dismiss, panel, area byte
+	at                   image.Point
+	open                 bool
+}
+
+func (menu *manageMenu) show(items ...manageAction) {
+	menu.menu = contextMenu{}
+	menu.actions = items
+	menu.buttons = make([]surface, len(items))
+	menu.open = true
+}
+func (menu *manageMenu) update(gtx layout.Context) bool {
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &menu.area, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			menu.at = e.Position.Round()
+		}
+	}
+	if !menu.open {
+		return false
+	}
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &menu.dismiss, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape})
+		if !ok {
+			break
+		}
+		if e, isKey := ev.(key.Event); !isKey || e.State == key.Press {
+			menu.open = false
+			return true
+		}
+	}
+	for i, a := range menu.actions {
+		if menu.buttons[i].Clicked(gtx) {
+			menu.open = false
+			a.do()
+			break
+		}
+	}
+	return true
+}
+func (menu *manageMenu) layout(gtx layout.Context) {
+	if !menu.open {
+		pass := pointer.PassOp{}.Push(gtx.Ops)
+		area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+		event.Op(gtx.Ops, &menu.area)
+		area.Pop()
+		pass.Pop()
+		return
+	}
+	items := make([]infoMenuItem, len(menu.actions))
+	for i, a := range menu.actions {
+		items[i] = infoMenuItem{item: &menu.buttons[i], icon: a.icon, text: a.text}
+	}
+	layoutActionMenu(gtx, &menu.menu, true, menu.at, &menu.dismiss, &menu.panel, items, nil, 0, nil)
+}
+
+type personButtons struct {
+	open, more, accept, reject surface
+	area                       byte
+}
+
+func (b *personButtons) context(gtx layout.Context, size image.Point) bool {
+	pass := pointer.PassOp{}.Push(gtx.Ops)
+	area := clip.Rect{Max: size}.Push(gtx.Ops)
+	event.Op(gtx.Ops, &b.area)
+	area.Pop()
+	pass.Pop()
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &b.area, Kinds: pointer.Press})
+		if !ok {
+			return false
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Buttons.Contain(pointer.ButtonSecondary) {
+			return true
+		}
+	}
+}
+
+func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
+	v, b := m.top(), m.draft
+	rows := []layout.Widget{v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) })}
+	if b.Creator || b.CanViewMembers {
+		rows = append(rows, v.row("members", iconGroups, l.T("manage.subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
+	}
+	return append(rows, v.row("blacklist", iconBlock, l.T("manage.blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
+}
+
+type peoplePage struct {
+	*manageSection
+	m               *managePage
+	store           model.ChannelPeople
+	kind            model.PeopleKind
+	people          []model.ChannelPerson
+	buttons         map[int64]*personButtons
+	search          widget.Editor
+	clear           searchClear
+	query           string
+	offset, maximum int
+	more            bool
+}
+
+func (m *managePage) people(k model.PeopleKind) *peoplePage {
+	v := m.push([]string{"subscribers", "admins", "blacklist", "promote", "banTitle", "invite"}[k])
+	p := &peoplePage{manageSection: v, m: m, store: m.store.(model.ChannelPeople), kind: k, buttons: map[int64]*personButtons{}}
+	p.search.SingleLine = true
+	v.listBody = true
+	v.scroll.list.Axis = layout.Vertical
+	v.reload = func() { p.load(false, false) }
+	v.body = p.layout
+	v.update = p.edit
+	v.reload()
+	return p
+}
+func (p *peoplePage) load(more, delay bool) {
+	offset := 0
+	if more {
+		offset = p.offset
+	} else {
+		p.offset = 0
+		p.more = false
+		p.people = nil
+		p.scroll.list.Position = layout.Position{}
+	}
+	m, q := p.m, p.query
+	manageJob(m, func(ctx context.Context) (model.PeoplePage, error) {
+		if delay {
+			select {
+			case <-ctx.Done():
+				return model.PeoplePage{}, ctx.Err()
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+		return p.store.People(ctx, m.id, p.kind, q, offset)
+	}, func(page model.PeoplePage, err error, l localization.Catalog) {
+		if err != nil {
+			m.failed(err, l)
+			return
+		}
+		if offset == 0 && q == "" {
+			p.maximum = page.Max
+		}
+		p.more, p.offset = page.More, page.Offset
+		seen := map[int64]bool{}
+		for _, a := range p.people {
+			seen[a.Chat.ID] = true
+		}
+		for _, a := range page.People {
+			if !seen[a.Chat.ID] {
+				p.people = append(p.people, a)
+				seen[a.Chat.ID] = true
+			}
+		}
+	})
+	p.soft = delay || more
+}
+func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
+	for {
+		if _, ok := p.search.Update(gtx); !ok {
+			break
+		}
+	}
+	if q := strings.TrimSpace(p.search.Text()); q != p.query {
+		p.query = q
+		p.load(false, true)
+		return
+	}
+	pos := p.scroll.list.Position
+	if p.more && p.job == nil && pos.First+pos.Count >= len(p.people)-2 {
+		p.load(true, false)
+	}
+}
+func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	m, v := p.m, p.manageSection
+	b := m.draft
+	var rows []layout.Widget
+	switch p.kind {
+	case model.Administrators:
+		if b.Can(model.AdminGrant) {
+			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.promote"), "", func() { m.people(model.Promote) }))
+		}
+	case model.Subscribers:
+		if b.Can(model.AdminAdd) && b.Members < p.maximum {
+			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.invite"), "", func() { m.people(model.Invite) }))
+		}
+	case model.Blacklist:
+		rows = append(rows, manageHint(l.T("manage.blocked")))
+		if b.Can(model.AdminBlock) {
+			rows = append(rows, v.row("add", iconAddAccount, l.T("manage.ban"), "", func() { m.people(model.Ban) }))
+		}
+	}
+	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			rows = append(rows, func(gtx layout.Context) layout.Dimensions {
+				d, _ := layoutDialogSearch(gtx, &p.search, &p.clear, l)
+				return d
+			})
+			return manageColumn(gtx, rows...)
+		}), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+			if p.job != nil && len(p.people) == 0 {
+				return m.info.loader.page(gtx, l)
+			}
+			return p.scroll.list.Layout(gtx, len(p.people)+1, func(gtx layout.Context, i int) layout.Dimensions {
+				if i < len(p.people) {
+					return p.rowPerson(gtx, l, p.people[i])
+				}
+				if len(p.people) == 0 {
+					return manageHint(l.T("manage.empty"))(gtx)
+				}
+				if !p.more && p.query == "" && p.kind == model.Subscribers && len(p.people) < b.Members {
+					return manageHint(l.T("manage.partial"))(gtx)
+				}
+				return layout.Dimensions{}
+			})
+		}))
+	})
+}
+func (m *managePage) profile(c model.Chat) {
+	p := m.info
+	p.openStep(p.step(), func() { p.OpenOver(c, func() { p.Close(); p.manageOpen(c, false) }) })
+}
+
+func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a model.ChannelPerson) layout.Dimensions {
+	m := p.m
+	b := p.buttons[a.Chat.ID]
+	if b == nil {
+		b = new(personButtons)
+		p.buttons[a.Chat.ID] = b
+	}
+	detail := ""
+	if a.Owner {
+		detail = l.T("manage.owner")
+	} else if a.By != "" {
+		key := "by"
+		if a.Banned {
+			key = "kicked"
+		}
+		detail = l.Format("manage."+key, map[string]string{"user": a.By})
+	}
+	if b.open.Clicked(gtx) {
+		switch p.kind {
+		case model.Administrators:
+			p.rights(a)
+		case model.Promote, model.Invite, model.Ban:
+			p.choose(a, l)
+		default:
+			m.profile(a.Chat)
+		}
+	}
+	d := personRow(gtx, l, a.Chat, detail, m.info.drawAvatar, &b.open, func(gtx layout.Context) layout.Dimensions {
+		if p.kind == model.Blacklist && m.draft.Can(model.AdminBlock) {
+			if b.accept.Clicked(gtx) {
+				p.change(a, model.UnbanSubscriber, 0, nil)
+			}
+			return textButton(gtx, &b.accept, l.T("blocked.unblock"))
+		}
+		if p.kind > model.Blacklist {
+			return layout.Dimensions{}
+		}
+		return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.profile"), scheme(gtx).SurfaceVariant.OnColor)
+	})
+	if b.context(gtx, d.Size) || b.more.Clicked(gtx) {
+		p.actions(a, l)
+	}
+	return d
+}
+func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
+	m := p.m
+	items := []manageAction{{iconProfile, l.T("manage.profile"), func() { m.profile(a.Chat) }}}
+	if m.draft.Allows(a, model.GrantAdmin) {
+		name := "promote"
+		if a.Admin {
+			name = "rights"
+		}
+		items = append(items, manageAction{iconAdmins, l.T("manage." + name), func() { p.rights(a) }})
+	}
+	if m.draft.Allows(a, model.RemoveAdmin) {
+		items = append(items, manageAction{iconDelete, l.T("manage.removeAdmin"), func() { p.demote(a, l) }})
+	}
+	if p.kind == model.Subscribers && m.draft.Can(model.AdminBlock) && m.draft.Editable(a) {
+		items = append(items, manageAction{iconBlock, l.T("manage.remove"), func() { p.ban(a, l) }})
+	}
+	m.menu.show(items...)
+}
+func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
+	m := p.m
+	if p.kind == model.Ban {
+		p.ban(a, l)
+		return
+	}
+	manageJob(m, func(ctx context.Context) (model.ChannelPerson, error) {
+		return p.store.ChannelPerson(ctx, m.id, a.Chat)
+	}, func(a model.ChannelPerson, err error, l localization.Catalog) {
+		if err != nil {
+			m.toast(err, l)
+			return
+		}
+		if !m.draft.Editable(a) || a.Banned && !m.draft.Can(model.AdminBlock) {
+			m.info.modal.Toast(l.T("manage.readonly"))
+			return
+		}
+		next := func() {
+			if p.kind == model.Invite {
+				if a.Member {
+					m.info.modal.Toast(l.T("manage.readonly"))
+					return
+				}
+				p.change(a, model.InviteSubscriber, 0, nil)
+				return
+			}
+			p.rights(a)
+		}
+		if a.Banned {
+			m.ask(personText(l, "unbanAsk", a), l.T("blocked.unblock"), func() { p.change(a, model.UnbanSubscriber, 0, func() { a.Banned = false; next() }) })
+			return
+		}
+		next()
+	})
+}
+func personText(l localization.Catalog, key string, a model.ChannelPerson) string {
+	return l.Format("manage."+key, map[string]string{"user": a.Chat.Title})
+}
+func (p *peoplePage) demote(a model.ChannelPerson, l localization.Catalog) {
+	p.m.ask(personText(l, "removeAdminAsk", a), l.T("manage.removeAdmin"), func() { p.change(a, model.RemoveAdmin, 0, nil) })
+}
+func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
+	m := p.m
+	if !m.draft.Editable(a) || a.Admin && !m.draft.Can(model.AdminGrant) {
+		m.info.modal.Toast(l.T("manage.readonly"))
+		return
+	}
+	text := personText(l, "kickAsk", a) + "\n" + l.T("manage.banWarning")
+	if a.Admin {
+		text += "\n" + l.T("manage.banAdmin")
+	}
+	m.ask(text, l.T("manage.remove"), func() {
+		block := func() { p.change(a, model.BanSubscriber, 0, nil) }
+		if a.Admin {
+			p.change(a, model.RemoveAdmin, 0, func() { a.Admin = false; block() })
+		} else {
+			block()
+		}
+	})
+}
+func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r model.AdminRights, after func()) {
+	m := p.m
+	manageJob(m, func(ctx context.Context) (bool, error) { return true, p.store.ChangePerson(ctx, m.id, a, action, r) }, func(_ bool, err error, l localization.Catalog) {
+		if errors.Is(err, model.ErrInviteMissing) {
+			link := m.draft.Permanent
+			if link == "" && m.original.PublicName() != "" {
+				link = "https://t.me/" + m.original.PublicName()
+			}
+			if link != "" {
+				m.ask(l.T("manage.missing"), l.T("rich.share"), func() { m.pendingShare = link })
+				return
+			}
+		}
+		if err != nil {
+			m.toast(err, l)
+			return
+		}
+		b := &m.draft
+		switch action {
+		case model.GrantAdmin:
+			if !a.Admin {
+				b.Admins++
+			}
+			if !a.Member {
+				b.Members++
+			}
+		case model.RemoveAdmin:
+			b.Admins = max(0, b.Admins-1)
+		case model.InviteSubscriber:
+			b.Members++
+		case model.BanSubscriber:
+			b.Kicked++
+			if a.Member {
+				b.Members = max(0, b.Members-1)
+			}
+		case model.UnbanSubscriber:
+			b.Kicked = max(0, b.Kicked-1)
+		}
+		m.original.Admins, m.original.Members, m.original.Kicked = b.Admins, b.Members, b.Kicked
+		if after != nil {
+			after()
+			return
+		}
+		for len(m.stack) > 2 {
+			m.back()
+		}
+		m.top().reload()
+	})
+}
+func (p *peoplePage) rights(a model.ChannelPerson) {
+	m := p.m
+	v := m.push("rights")
+	r := a.Rights
+	if !a.Admin {
+		r = model.AdminVisible &^ model.AdminGrant
+		if !m.draft.Creator {
+			r &= m.draft.Rights
+		}
+	}
+	edit := m.draft.Allows(a, model.GrantAdmin)
+	if edit {
+		v.apply = func() {
+			save := func() { p.change(a, model.GrantAdmin, r, nil) }
+			if a.Member {
+				save()
+				return
+			}
+			l := v.catalog
+			m.ask(personText(l, "addAdminAsk", a), l.T("manage.promote"), save)
+		}
+	}
+	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+		cards := []layout.Widget{manageHint(a.Chat.Title)}
+		start := 0
+		for group, end := range []int{2, 5, 8, 13} {
+			var rows []layout.Widget
+			for i := start; i < end; i++ {
+				flag := model.AdminRights(1) << i
+				key := "right" + strconv.Itoa(i)
+				var set func(bool)
+				if edit && m.draft.Can(flag) {
+					set = func(on bool) {
+						if on {
+							r |= flag
+						} else {
+							r &^= flag
+						}
+					}
+				}
+				rows = append(rows, v.toggle(key, l.T("manage."+key), r&flag != 0, set))
+			}
+			cards = append(cards, v.card(group, rows...))
+			start = end
+		}
+		if m.draft.Allows(a, model.RemoveAdmin) {
+			cards = append(cards, v.card(4, v.row("remove", iconDelete, l.T("manage.removeAdmin"), "", func() { p.demote(a, l) })))
+		}
+		return manageColumn(gtx, cards...)
+	}
+}

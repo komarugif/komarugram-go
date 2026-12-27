@@ -17,6 +17,7 @@ import (
 )
 
 type Store struct {
+	roster          []model.ChannelPerson
 	managed         *model.ChannelManage
 	clearedProfiles map[model.StorageShare]bool
 	// clearedMessages are 1 for the accounts whose messages were cleared.

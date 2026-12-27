@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package mockstore
+
+import (
+	"context"
+
+	"strings"
+
+	"komarugram/internal/messenger/model"
+)
+
+func (s *Store) initRoster() {
+	if s.roster != nil {
+		return
+	}
+	for i, name := range []string{"Алексей", "Елена Волкова", "Анна Смирнова", "Дарья Петрова", "Антон Ким", "Леонид", "Sarah Smith", "Максим", "Кирилл", "Ирина", "Яна", "Nicole", "Мария", "Злата", "Алиса", "Макар", "Ангелина", "Тимур", "Артём", "Валерия", "Михаил", "Daniel", "Вика", "Артур", "Иван", "Emma"} {
+		p := model.ChannelPerson{Chat: model.Chat{ID: int64(500 + i), Title: name, Kind: model.KindUser}, Member: true}
+		if i == 0 {
+			p.Owner, p.Self, p.Admin, p.Rights = true, true, true, model.AdminVisible
+		}
+		if i == 1 {
+			p.Admin, p.By, p.Rights = true, "Алексей", model.AdminInfo|model.AdminPost|model.AdminRanks
+		}
+		if i == 2 {
+			p.Chat.ID = 2
+		}
+		if i == 24 {
+			p.Member = false
+			p.Banned = true
+			p.By = "Елена Волкова"
+		}
+		if i == 25 {
+			p.Member = false
+		}
+		s.roster = append(s.roster, p)
+	}
+}
+func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q string, offset int) (model.PeoplePage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initRoster()
+	var all []model.ChannelPerson
+	for _, p := range s.roster {
+		match := p.Member
+		switch k {
+		case model.Administrators:
+			match = p.Admin
+		case model.Blacklist:
+			match = p.Banned
+		case model.Promote:
+			match = p.Member || q != ""
+		case model.Invite:
+			match = !p.Member && !p.Banned
+		}
+		if match && strings.Contains(strings.ToLower(p.Chat.Title), strings.ToLower(q)) {
+			all = append(all, p)
+		}
+	}
+	n := min(offset+200, len(all))
+	if offset == 0 {
+		n = min(n, 16)
+	}
+	return model.PeoplePage{People: all[min(offset, n):n], Offset: n, More: n > offset, Max: 200}, ctx.Err()
+}
+func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (model.ChannelPerson, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.initRoster()
+	for _, p := range s.roster {
+		if p.Chat.ID == c.ID {
+			return p, ctx.Err()
+		}
+	}
+	return model.ChannelPerson{Chat: c}, ctx.Err()
+}
+func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.managed == nil || !s.managed.Allows(p, a) {
+		return model.ErrChatInaccessible
+	}
+	for i, x := range s.roster {
+		if x.Chat.ID != p.Chat.ID {
+			continue
+		}
+		switch a {
+		case model.GrantAdmin:
+			if !x.Admin {
+				s.managed.Admins++
+			}
+			if !x.Member {
+				s.managed.Members++
+			}
+			x.Admin, x.Member, x.CanEdit, x.By, x.Rights = true, true, true, "Алексей", s.managed.AdminGrantFor(p, r)
+		case model.RemoveAdmin:
+			s.managed.Admins--
+			x.Admin = false
+			x.Rights = 0
+		case model.UnbanSubscriber:
+			x.Banned = false
+			s.managed.Kicked--
+		case model.BanSubscriber:
+			if x.Member {
+				s.managed.Members--
+			}
+			x.Member = false
+			x.Banned = true
+			x.By = "Алексей"
+			s.managed.Kicked++
+		case model.InviteSubscriber:
+			x.Member = true
+			s.managed.Members++
+		}
+		s.roster[i] = x
+		return ctx.Err()
+	}
+	return model.ErrChatInaccessible
+}

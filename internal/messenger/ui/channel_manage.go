@@ -17,6 +17,8 @@ import (
 )
 
 type managePage struct {
+	pendingShare     string
+	menu             manageMenu
 	share            forwardPicker
 	sent             map[int64]int64
 	info             *chatInfo
@@ -37,6 +39,7 @@ type managePage struct {
 }
 
 type manageSection struct {
+	listBody           bool
 	soft               bool
 	catalog            localization.Catalog
 	key                string
@@ -160,6 +163,10 @@ func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	m.drawing = true
 	v := m.top()
 	v.catalog = l
+	if m.pendingShare != "" {
+		m.shareLink(gtx, m.pendingShare)
+		m.pendingShare = ""
+	}
 	select {
 	case done := <-v.job:
 		v.stop()
@@ -199,6 +206,9 @@ func (m *managePage) content(gtx layout.Context, l localization.Catalog) layout.
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &v.retry, l.T("manage.retry")) })
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		if v.listBody {
+			return v.body(gtx, l)
+		}
 		return v.scroll.layout(gtx, func(gtx layout.Context) layout.Dimensions { return v.body(gtx, l) })
 	}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -258,7 +268,7 @@ func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, 
 }
 func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p, v := m.info, m.top()
-	var actions []layout.Widget
+	actions := m.peopleRows(l)
 	var remove layout.Widget
 	if s, ok := p.source.(model.AdminLogStore); ok && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
 		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))

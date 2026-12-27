@@ -140,7 +140,8 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
-	manageRev map[int64]uint64
+	manageView map[int64]bool
+	manageRev  map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).

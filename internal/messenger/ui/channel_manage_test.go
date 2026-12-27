@@ -88,6 +88,29 @@ func renderManagement(t *testing.T) {
 		}
 		m := h.manageChannel()
 		shoot("home")
+		for _, kind := range []model.PeopleKind{model.Administrators, model.Subscribers, model.Blacklist, model.Promote, model.Ban, model.Invite} {
+			page := m.people(kind)
+			waitFor(t, "people", h.frame, func() bool { return page.job == nil })
+			shoot(page.key)
+			if kind == model.Administrators {
+				page.rights(page.people[1])
+				h.frames(5)
+				shoot("rights")
+				m.back()
+			}
+			if kind == model.Subscribers {
+				m.menu.at = image.Pt(size.X/2, size.Y/3)
+				page.actions(page.people[2], page.catalog)
+				h.frames(12)
+				shoot("person-menu")
+				m.menu.open = false
+				page.more = false
+				page.people = nil
+				shoot("people-empty")
+			}
+			m.back()
+			h.frames(2)
+		}
 		m.discussion()
 		waitFor(t, "discussion groups", h.frame, func() bool { return m.top().job == nil })
 		shoot("discussion")
@@ -287,5 +310,28 @@ func TestChannelDirectPrices(t *testing.T) {
 	}
 	if !slices.IsSorted(steps) || slices.Contains(steps, 101) || slices.Contains(steps, 1010) {
 		t.Fatal(steps)
+	}
+}
+
+func TestChannelPeopleProfile(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	p := m.people(model.Subscribers)
+	waitFor(t, "first page", h.frame, func() bool { return p.job == nil })
+	if len(p.people) != 16 {
+		t.Fatal(len(p.people))
+	}
+	p.scroll.list.Position.First = 12
+	waitFor(t, "next page", h.frame, func() bool { return p.job == nil && len(p.people) > 16 })
+	first := p.scroll.list.Position.First
+	m.profile(p.people[2].Chat)
+	h.frames(3)
+	if m.info.manage != nil || m.info.chat.ID != 2 {
+		t.Fatal(m.info.chat.ID)
+	}
+	h.escape()
+	waitFor(t, "back in list", h.frame, func() bool { return m.info.manage == m })
+	if m.top() != p.manageSection || p.scroll.list.Position.First != first {
+		t.Fatal(first, p.scroll.list.Position)
 	}
 }
