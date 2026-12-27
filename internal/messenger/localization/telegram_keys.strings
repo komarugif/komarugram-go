@@ -1095,3 +1095,7 @@
 "manage.enableReactions" = "lng_manage_peer_reactions_enable";
 "manage.all" = "lng_manage_peer_reactions_all";
 "manage.paidReactions" = "lng_manage_peer_reactions_paid";
+"manage.replyIcon" = "lng_settings_color_emoji";
+"manage.pattern" = "lng_settings_color_profile_emoji_channel";
+"manage.resetProfile" = "lng_settings_color_reset";
+"manage.preview" = "lng_settings_color_text_channel";

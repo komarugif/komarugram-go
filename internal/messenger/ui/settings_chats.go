@@ -654,10 +654,6 @@ func (g *wallpaperGallery) header(gtx layout.Context, title string, back bool, l
 }
 
 func (g *wallpaperGallery) layoutGrid(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	s := g.s
-	s.thumbs.Frame()
-	sc := scheme(gtx)
-	current := s.mode().Wallpaper
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return g.header(gtx, l.T("chats.gallery"), false, l)
@@ -666,40 +662,49 @@ func (g *wallpaperGallery) layoutGrid(gtx layout.Context, l localization.Catalog
 			return actionRow(gtx, &g.file, iconAttachPhoto, l.T("chats.from_file"))
 		}),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			if g.result != nil && len(g.papers) == 0 {
-				return g.loader.page(gtx, l)
+			var id int64
+			if current := g.s.mode().Wallpaper; current != nil {
+				id = current.ID
 			}
-			gap := gtx.Dp(6)
-			inner := gtx.Constraints.Max.X - gtx.Dp(32)
-			w := (inner - 2*gap) / 3
-			h := w * 3 / 2
-			rows := (len(g.papers) + 2) / 3
-			return g.list.Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
-				return layout.Inset{Left: 16, Right: 16, Bottom: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					for c := 0; c < 3; c++ {
-						i := row*3 + c
-						if i >= len(g.papers) {
-							break
-						}
-						paper := &g.papers[i]
-						offset(gtx, image.Pt(c*(w+gap), 0), func(gtx layout.Context) layout.Dimensions {
-							size := image.Pt(w, h)
-							defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
-							fillRect(gtx, sc.SurfaceContainerHigh, size)
-							if im, _ := s.thumbs.Get("", paper, size, nil); im != nil {
-								drawCover(gtx, s.images, im, size)
-							}
-							if current != nil && current.ID != 0 && current.ID == paper.ID {
-								check(gtx, size)
-							}
-							return g.tiles[i].Layout(gtx, size, surfaceStyle{radius: gtx.Dp(8), content: sc.Surface.OnColor, button: l.T("chats.wallpaper")}, nil)
-						})
+			return g.layoutTiles(gtx, l, id)
+		}))
+}
+func (g *wallpaperGallery) layoutTiles(gtx layout.Context, l localization.Catalog, currentID int64) layout.Dimensions {
+	s := g.s
+	s.thumbs.Frame()
+	sc := scheme(gtx)
+	if g.result != nil && len(g.papers) == 0 {
+		return g.loader.page(gtx, l)
+	}
+	gap := gtx.Dp(6)
+	inner := gtx.Constraints.Max.X - gtx.Dp(32)
+	w := (inner - 2*gap) / 3
+	h := w * 3 / 2
+	rows := (len(g.papers) + 2) / 3
+	return g.list.Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
+		return layout.Inset{Left: 16, Right: 16, Bottom: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			for c := 0; c < 3; c++ {
+				i := row*3 + c
+				if i >= len(g.papers) {
+					break
+				}
+				paper := &g.papers[i]
+				offset(gtx, image.Pt(c*(w+gap), 0), func(gtx layout.Context) layout.Dimensions {
+					size := image.Pt(w, h)
+					defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(8)).Push(gtx.Ops).Pop()
+					fillRect(gtx, sc.SurfaceContainerHigh, size)
+					if im, _ := s.thumbs.Get("", paper, size, nil); im != nil {
+						drawCover(gtx, s.images, im, size)
 					}
-					return layout.Dimensions{Size: image.Pt(inner, h)}
+					if currentID != 0 && currentID == paper.ID {
+						check(gtx, size)
+					}
+					return g.tiles[i].Layout(gtx, size, surfaceStyle{radius: gtx.Dp(8), content: sc.Surface.OnColor, button: l.T("chats.wallpaper")}, nil)
 				})
-			})
-		}),
-	)
+			}
+			return layout.Dimensions{Size: image.Pt(inner, h)}
+		})
+	})
 }
 
 // check marks the tile of size chosen, at its corner.

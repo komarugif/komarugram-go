@@ -1454,7 +1454,9 @@ func (p *chatPage) reactionIcon(gtx layout.Context, reaction model.Reaction, ani
 		if frame := customEmoji(p.media, p.images, reaction.DocumentID, size, animate && wdk.AnimationAllowed(gtx, wdk.AnimationEmoji), scheme(gtx).Surface.OnColor.AsNRGBA()); frame != nil {
 			return drawImage(gtx, p.images, frame, image.Pt(size, size))
 		}
-		return layout.Dimensions{Size: image.Pt(size, size)}
+		if reaction.Emoji == "" {
+			return layout.Dimensions{Size: image.Pt(size, size)}
+		}
 	}
 	emoji := reaction.Emoji
 	if reaction.Paid {

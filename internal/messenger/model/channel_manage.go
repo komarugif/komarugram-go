@@ -36,6 +36,7 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Style                                                                   ChannelStyle
 	Reactions                                                               AllowedReactions
 	Owners                                                                  []InviteOwner
 	Discussion                                                              DiscussionGroup

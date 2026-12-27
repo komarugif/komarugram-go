@@ -71,6 +71,7 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if err = s.channelLinks(ctx, api, ch, f, res.Chats, &m); err != nil {
 			return m, err
 		}
+		m.Style = channelStyle(ch)
 		m.Reactions = managedReactions(f, m.Limits.ReactionMax)
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link

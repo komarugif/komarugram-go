@@ -25,6 +25,7 @@ type ChatThemeStyle struct {
 }
 
 type ChatWallpaper struct {
+	AccessHash int64 `json:",omitempty"`
 	// ID is Telegram's wallpaper, zero for one made of colors or a file.
 	ID                    int64 `json:",omitempty"`
 	Colors                []uint32

@@ -364,3 +364,61 @@ func TestChannelReaction(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+func TestChannelLook(t *testing.T) {
+	ch := &tg.Channel{ID: 40, Creator: true, Broadcast: true}
+	var boosts, colors, papers int
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.PremiumGetBoostsStatusRequest:
+			boosts++
+			out.(*tg.PremiumBoostsStatus).Level = 10
+			return nil
+		case *tg.ChannelsUpdateColorRequest:
+			colors++
+			r.SetFlags()
+			icon, ok := r.GetBackgroundEmojiID()
+			_, color := r.GetColor()
+			if !ok || icon != 0 || color != (colors == 1) || r.ForProfile != (colors == 2) {
+				t.Fatal(r)
+			}
+		case *tg.MessagesSetChatWallPaperRequest:
+			papers++
+			switch papers {
+			case 1:
+				if r.Settings.Emoticon != "🌸" {
+					t.Fatal(r)
+				}
+			case 2:
+				if r.Wallpaper.(*tg.InputWallPaper).AccessHash != 23 {
+					t.Fatal(r)
+				}
+			case 3:
+				if r.Wallpaper != nil {
+					t.Fatal(r)
+				}
+			}
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	if err := s.SetChannelStyle(t.Context(), id, model.ReplyStyle, model.ChannelStyle{}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetChannelStyle(t.Context(), id, model.ProfileStyle, model.ChannelStyle{Profile: model.ChannelColor{Index: -1}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []model.WallpaperChoice{{Theme: "🌸"}, {Paper: &model.ChatWallpaper{ID: 9, AccessHash: 23}}, {}} {
+		if err := s.SetChannelWallpaper(t.Context(), id, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if colors != 2 || papers != 3 || boosts != 3 {
+		t.Fatal(colors, papers, boosts)
+	}
+	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false)
+	if len(pal) != 2 || pal[0].Color.Index != 7 {
+		t.Fatal(pal)
+	}
+}

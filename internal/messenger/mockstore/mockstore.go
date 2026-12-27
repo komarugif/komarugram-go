@@ -17,6 +17,7 @@ import (
 )
 
 type Store struct {
+	channelPaper    model.WallpaperChoice
 	linksDemo       []model.ChannelInvite
 	requestsDemo    []model.ChannelPerson
 	nextInvite      int

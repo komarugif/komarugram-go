@@ -313,6 +313,7 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 	if m.draft.Can(model.AdminInfo) {
 		fields = m.fields(l)
 		settings = append(settings, m.directRow(l))
+		settings = append(settings, v.row("look", iconPalette, l.T("manage.look"), "", func() { m.look() }))
 		settings = append(settings, m.options(l)...)
 	}
 	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), remove)
