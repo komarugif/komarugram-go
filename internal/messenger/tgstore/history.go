@@ -413,6 +413,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	return nil
 }
 func (s *Store) Close() (err error) {
+	s.EndCall()
 	s.stopOutgoing()
 	s.stopOffline()
 	c := s.history
@@ -2116,6 +2117,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			langpack.Changed(u.LangCode)
 		case *tg.UpdatePeerBlocked:
 			s.applyBlocked(u)
+		case *tg.UpdatePhoneCall:
+			s.applyCall(u.PhoneCall)
+		case *tg.UpdatePhoneCallSignalingData:
+			s.applySignal(u)
 		case *tg.UpdateDialogPinned:
 			s.applyPin(u)
 		case *tg.UpdateDialogFilter, *tg.UpdateDialogFilterOrder, *tg.UpdateDialogFilters:

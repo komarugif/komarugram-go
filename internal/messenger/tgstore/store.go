@@ -79,6 +79,7 @@ type Store struct {
 	activity activities
 	// stories are the stories over the list of chats.
 	stories storyState
+	call    callState
 	// communities are the communities opened.
 	communities communityState
 	// profilePages are the pages of profile photos read lately.
