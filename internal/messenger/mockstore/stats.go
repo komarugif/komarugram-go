@@ -172,6 +172,7 @@ func (s *Store) StatsPosts(ctx context.Context, chat int64, posts []model.StatsP
 		for _, v := range all {
 			if v.StatsPostID == p.StatsPostID {
 				p.Message = v.Message
+				p.Preview = messagePreview(v.Message, false)
 				out = append(out, p)
 				break
 			}
@@ -199,6 +200,7 @@ func (s *Store) PostStats(ctx context.Context, chat int64, id model.StatsPostID)
 	if out.Post.ID == 0 {
 		return out, model.ErrStatsDeleted
 	}
+	out.Post.Preview = messagePreview(out.Post.Message, false)
 	if out.Post.CanViewPoll {
 		out.Graphs = append(out.Graphs, s.demoSeries("votes")...)
 	}

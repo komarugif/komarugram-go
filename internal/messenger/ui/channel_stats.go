@@ -24,6 +24,12 @@ import (
 // own inbox, so a late reply can never populate another chat's page.
 type channelStats struct {
 	store        model.StatsStore
+	host         *statsHost
+	previous     *statsPage
+	backButton   surface
+	slide        pageSlide
+	menu         statsMenu
+	nextPost     model.StatsPostID
 	invalidate   func()
 	modal        modal
 	close, retry surface
@@ -33,6 +39,9 @@ type channelStats struct {
 }
 
 type statsPage struct {
+	postID      model.StatsPostID
+	post        model.PostStats
+	rows        statsRows
 	charts      []*chart
 	graphs      []*model.StatsSeries
 	graphResult chan statsGraphResult
@@ -47,19 +56,34 @@ type statsPage struct {
 }
 type statsResult struct {
 	data model.ChatStats
+	post model.PostStats
 	err  error
 }
 
 func (d *channelStats) shown() bool { return d != nil && d.modal.Shown() }
 
 func (d *channelStats) open(chat model.Chat) {
+	d.begin(chat, model.StatsPostID{})
+}
+
+func (d *channelStats) openPost(chat model.Chat, id model.StatsPostID) {
+	d.begin(chat, id)
+}
+func (d *channelStats) begin(chat model.Chat, id model.StatsPostID) {
+	if d.page != nil {
+		d.dismiss()
+	}
 	d.chat = chat
 	d.modal.back = d.back
 	d.modal.Open()
-	d.load()
+	d.loadPage(id)
 }
 
 func (d *channelStats) back() bool {
+	if d.menu.open {
+		d.menu.open = false
+		return true
+	}
 	if d.page != nil {
 		for _, c := range d.page.charts {
 			if c.zoomed {
@@ -68,23 +92,35 @@ func (d *channelStats) back() bool {
 			}
 		}
 	}
+	if d.previous != nil {
+		d.page.stop()
+		d.page, d.previous = d.previous, nil
+		return true
+	}
 	return false
 }
 
-func (d *channelStats) load() {
+func (d *channelStats) load() { d.loadPage(d.page.postID) }
+func (d *channelStats) loadPage(id model.StatsPostID) {
 	if d.page != nil {
 		d.page.stop()
 	}
 	parent, stop := context.WithCancel(context.Background())
 	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 	results := make(chan statsResult, 1)
-	d.page = &statsPage{list: scroll.List{List: layout.List{Axis: layout.Vertical}}, ctx: parent, stop: stop, results: results}
+	d.page = &statsPage{postID: id, list: scroll.List{List: layout.List{Axis: layout.Vertical}}, ctx: parent, stop: stop, results: results}
 	store, chat, invalidate := d.store, d.chat.ID, d.invalidate
 	go func() {
 		defer crash.Recover("channel statistics", func(e *crash.Panic) { results <- statsResult{err: e}; invalidate() })
 		defer cancel()
-		data, err := store.ChatStats(ctx, chat)
-		results <- statsResult{data, err}
+		var r statsResult
+		if id.ID > 0 {
+			r.post, r.err = store.PostStats(ctx, chat, id)
+			r.data.Graphs = r.post.Graphs
+		} else {
+			r.data, r.err = store.ChatStats(ctx, chat)
+		}
+		results <- r
 		invalidate()
 	}()
 }
@@ -93,7 +129,14 @@ func (d *channelStats) dismiss() {
 	if d.page != nil {
 		d.page.stop()
 	}
-	*d = channelStats{store: d.store, invalidate: d.invalidate}
+	if d.previous != nil {
+		d.previous.stop()
+	}
+	if d.host != nil {
+		d.host.previews.media.Release()
+		d.host.previews.failed = nil
+	}
+	*d = channelStats{store: d.store, invalidate: d.invalidate, host: d.host}
 }
 
 func (d *channelStats) recoverFrame() bool {
@@ -113,10 +156,19 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 	select {
 	case result := <-p.results:
 		p.data, p.err, p.results = result.data, result.err, nil
+		p.post = result.post
 		p.setCharts()
+		if p.err == nil {
+			d.startRows()
+		}
 	default:
 	}
 	d.receiveGraph(l)
+	d.updateRows(gtx, l)
+	if d.backButton.Clicked(gtx) {
+		d.back()
+	}
+	d.updateMenu(gtx)
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
@@ -130,15 +182,32 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 		}
 		gtx.Constraints = layout.Exact(size)
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return giftSendHead(gtx, l.T("stats.title"), &d.close, l) }),
-				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.body(gtx, l) }))
+			defer mediaFrame(gtx, d.host.previews.media)()
+			dims := d.slide.layout(gtx, func(gtx layout.Context) pagePath {
+				path := pagePath{chat: d.chat.ID}
+				if d.page.postID.ID != 0 {
+					path.over = pageOverStatsPost
+				}
+				layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.head(gtx, l) }),
+					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return d.body(gtx, l) }))
+				return path
+			})
+			d.layoutMenu(gtx, l)
+			return dims
 		}, 0)
 	})
 	if !shown {
 		d.dismiss()
 	} else if d.modal.closing {
 		d.page.stop()
+		if d.previous != nil {
+			d.previous.stop()
+		}
+	} else if d.nextPost.ID != 0 {
+		d.previous, d.page = d.page, nil
+		d.loadPage(d.nextPost)
+		d.nextPost = model.StatsPostID{}
 	} else {
 		d.requestGraph()
 	}
@@ -148,6 +217,8 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 func statsErrorText(l localization.Catalog, err error) string {
 	var wait model.StatsWait
 	switch {
+	case errors.Is(err, model.ErrStatsDeleted):
+		return l.T("stats.deleted")
 	case errors.Is(err, model.ErrStatsAccess):
 		return l.T("stats.denied")
 	case errors.As(err, &wait):
@@ -174,7 +245,10 @@ func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.D
 			})
 		})
 	}
-	return p.list.Layout(gtx, 1+len(p.charts), func(gtx layout.Context, i int) layout.Dimensions {
+	return p.list.Layout(gtx, 1+len(p.charts)+p.tailCount(), func(gtx layout.Context, i int) layout.Dimensions {
+		if i > len(p.charts) {
+			return d.tail(gtx, l, i-1-len(p.charts))
+		}
 		return layout.Inset{Top: 8, Left: 12, Right: 12, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i > 0 {
 				c := p.charts[i-1]
@@ -192,7 +266,12 @@ func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.D
 					return c.layout(gtx, l)
 				}, 16)
 			}
-			return card(gtx, func(gtx layout.Context) layout.Dimensions { return p.overview(gtx, l) }, 16)
+			return card(gtx, func(gtx layout.Context) layout.Dimensions {
+				if p.postID.ID > 0 {
+					return d.postOverview(gtx, l)
+				}
+				return p.overview(gtx, l)
+			}, 16)
 		})
 	})
 }
@@ -237,9 +316,12 @@ func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.
 		metrics = append(metrics, statsMetric{"reactions", b.Reactions})
 	}
 	metrics = append(metrics, statsMetric{"story_reactions", b.StoryReactions})
-	rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+	return statsGrid(gtx, l, metrics, func(gtx layout.Context) layout.Dimensions {
 		return statsHeading(gtx, l.T("stats.overview"), statsDate(l, b.Start, true)+" — "+statsDate(l, b.End, true))
-	})}
+	})
+}
+func statsGrid(gtx layout.Context, l localization.Catalog, metrics []statsMetric, head layout.Widget) layout.Dimensions {
+	rows := []layout.FlexChild{layout.Rigid(head)}
 	for i := 0; i < len(metrics); i += 2 {
 		rows = append(rows, vspace(14), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			cell := func(j int) layout.FlexChild {

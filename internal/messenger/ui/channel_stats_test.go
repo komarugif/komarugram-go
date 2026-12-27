@@ -31,7 +31,7 @@ func statsWindow(t *testing.T, size image.Point) *columnHarness {
 func statsLoaded(t *testing.T, h *columnHarness) {
 	t.Helper()
 	statsOverviewLoaded(t, h)
-	waitFor(t, "statistics charts", h.frame, func() bool { return h.a.stats.page.graphResult == nil })
+	waitFor(t, "statistics charts", h.frame, func() bool { return h.a.stats.page.graphResult == nil && h.a.stats.page.rows.result == nil })
 }
 
 func statsOverviewLoaded(t *testing.T, h *columnHarness) {
@@ -221,5 +221,6 @@ func TestRenderChannelStats(t *testing.T) {
 		d.page.results = nil
 		d.page.err = context.DeadlineExceeded
 		save("retry")
+		renderStatsPosts(t, h, save)
 	})
 }

@@ -45,6 +45,7 @@ const (
 	pageOverNone pageOver = iota
 	pageOverEdits
 	pageOverJournal
+	pageOverStatsPost
 )
 
 // pagePath tells a page drawn: a section's, or a chat's with what is open

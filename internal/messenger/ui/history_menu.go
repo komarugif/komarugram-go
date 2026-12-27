@@ -53,6 +53,7 @@ const (
 	actionReacted
 	actionRead
 	actionEdits
+	actionStatistics
 	actionJournalShow
 	actionFilter
 	actionTranslate
@@ -325,6 +326,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if _, ok := p.source.(model.KeepStore); ok && p.newEditsPage != nil && !m.Outgoing && (edited(parts) || p.messageMenu.kept.has(m)) {
 		out = append(out, actionEdits)
 	}
+	if p.stats != nil && p.kind == model.KindChannel && p.overChat == nil && !p.thread && p.threadRoot == 0 && len(p.selection.selected) == 0 && !m.Local() && p.stats.store.PostStatsAvailable(p.chat, m) {
+		out = append(out, actionStatistics)
+	}
 	// Without read receipts, a message is read when asked, as AyuGram's
 	// Read Message does.
 	if g, ok := p.source.(model.GhostStore); ok && !g.Ghost().SendRead && !m.Outgoing && p.kind != model.KindSaved && p.threadRoot == 0 && m.Key.MessageID > 0 {
@@ -532,6 +536,8 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		}
 	case actionEdits:
 		p.openEdits(m)
+	case actionStatistics:
+		p.stats.openPost(p.chatShown(), model.StatsPostID{ID: int(m.Key.MessageID)})
 	case actionTranslate:
 		p.translation.open(p, m, p.menuSelectedText(m), string(l.Language()))
 	case actionRepeat:
@@ -662,6 +668,8 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("menu.read")
 	case actionJournalShow:
 		return l.T("journal.show")
+	case actionStatistics:
+		return l.T("stats.title")
 	case actionEdits:
 		return l.T("menu.edits")
 	case actionFilter:
@@ -741,6 +749,8 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRead
 	case actionJournalShow:
 		return iconViewInChat
+	case actionStatistics:
+		return iconStatistics
 	case actionEdits:
 		return iconHistory
 	case actionFilter:

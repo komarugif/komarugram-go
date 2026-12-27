@@ -1086,7 +1086,11 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}
 		}
 		if stats, ok := store.(model.StatsStore); ok {
-			a.stats = &channelStats{store: stats, invalidate: w.Invalidate}
+			a.stats = &channelStats{store: stats, invalidate: w.Invalidate, host: &statsHost{
+				previews: previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images},
+				history:  a.history, message: a.OpenMessage,
+				story: func(chat int64, id int) { a.viewer.OpenStory(chat, id) },
+			}}
 			a.history.stats = a.stats
 		}
 		if sender, ok := store.(model.GiftSender); ok {
@@ -1386,6 +1390,7 @@ func (a *App) Close() {
 	}
 	if a.stats != nil {
 		a.stats.dismiss()
+		a.stats.host.previews.media.Close()
 	}
 	if a.gifts != nil {
 		a.gifts.dismiss()
@@ -2915,6 +2920,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.gifts != nil {
 		a.gifts.page.media.Release()
+	}
+	if a.stats != nil {
+		a.stats.host.previews.media.Release()
 	}
 	a.slide.forget()
 	a.news.slide.forget()

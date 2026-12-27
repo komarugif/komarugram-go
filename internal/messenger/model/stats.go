@@ -89,6 +89,7 @@ type StatsPost struct {
 	Views, Forwards, Reactions int
 	Message                    Message
 	CanViewPoll                bool
+	Preview                    Preview
 }
 
 type PostStats struct {

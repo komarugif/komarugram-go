@@ -90,6 +90,7 @@ func (s *Store) statsPosts(ctx context.Context, chat int64, posts []model.StatsP
 			if !fresh {
 				v.Views, v.Forwards, v.Reactions = post.Views, post.Forwards, post.Reactions
 			}
+			v.Preview = messagePreview(v.Message, false)
 			out = append(out, v)
 		}
 	}
