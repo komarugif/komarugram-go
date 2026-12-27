@@ -12,7 +12,7 @@ reflectors are to be tried first ("To check").
 | `internal/messenger/model/call.go` | `Call` and its states, `Caller` |
 | `internal/messenger/tgstore/calls.go` | The requests (`phone.*`), the updates, the states and their time limits |
 | `internal/messenger/tgstore/call_media.go` | The connection and the sound of a call, joined |
-| `pkg/tgcall` | What tgcalls does between signaling and packets, over [Pion](https://github.com/pion/webrtc) |
+| `pkg/tgcall` | What tgcalls does between signaling and packets, over [Pion](https://github.com/pion) |
 | `pkg/talk` | The sound: the microphone, the packets put in order, the echo, the ring |
 | `pkg/opus/call.go` | libopus both ways, in a sandbox |
 | `internal/messenger/ui/call_card.go` | The card over the window; the button is in the chat's header |
@@ -33,6 +33,12 @@ reflectors, and connects straight also where `p2p_allowed` is not set.
   loopback, whose packets go through it (`reflector.go`). The places of the two
   sides at a reflector have names in signaling, and for Pion addresses of
   198.18.0.0/15, to which nothing is sent. Reflectors over TCP are not used.
+- **Pion's lower layers.** `transport.go` joins its ICE, DTLS, SRTP and SCTP
+  itself. The transports of `pion/webrtc` were used at first, and are not for
+  use without its PeerConnection: a packet of a stream not agreed on yet
+  stopped all of them for good, and nothing asked for lost packets, reported
+  or measured the network. The numbers of the header extensions (2, 3 and 13)
+  are those tgcalls has, by which an official client measures it as well.
 - **Peer-to-Peer.** Where the privacy settings of either side forbid it,
   only the reflectors are used, and the other side is told no address. No
   STUN server but Telegram's is asked, and names among the other side's

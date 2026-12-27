@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/pion/logging"
-	"github.com/pion/transport/v4"
+	network "github.com/pion/transport/v4"
 	"github.com/pion/turn/v5"
 )
 
@@ -246,11 +246,11 @@ type bridge struct {
 // does not is not told to the other side.
 const relayWait = 5 * time.Second
 
-func newBridge(network transport.Net, s Server, all *places) (*bridge, error) {
+func newBridge(way network.Net, s Server, all *places) (*bridge, error) {
 	secret := make([]byte, 20)
 	rand.Read(secret)
 	b := &bridge{user: hex.EncodeToString(secret[:8]), password: hex.EncodeToString(secret[8:]), to: s, places: all}
-	b.listen = func() (net.PacketConn, error) { return network.ListenPacket("udp", ":0") }
+	b.listen = func() (net.PacketConn, error) { return way.ListenPacket("udp", ":0") }
 	for b.own = (place{server: s.ID}); b.own.tag == 0; {
 		var tag [4]byte
 		rand.Read(tag[:])
@@ -306,18 +306,18 @@ func (b *bridge) close() { _ = b.server.Close() }
 
 // outside is the network of the machine for pion, on which nothing is sent to
 // the addresses of places: pion pairs its own sockets with them too.
-type outside struct{ transport.Net }
+type outside struct{ network.Net }
 
-func (o outside) ListenPacket(network, address string) (net.PacketConn, error) {
-	c, err := o.Net.ListenPacket(network, address)
+func (o outside) ListenPacket(kind, address string) (net.PacketConn, error) {
+	c, err := o.Net.ListenPacket(kind, address)
 	if err != nil {
 		return nil, err
 	}
 	return outsidePacket{c}, nil
 }
 
-func (o outside) ListenUDP(network string, addr *net.UDPAddr) (transport.UDPConn, error) {
-	c, err := o.Net.ListenUDP(network, addr)
+func (o outside) ListenUDP(kind string, addr *net.UDPAddr) (network.UDPConn, error) {
+	c, err := o.Net.ListenUDP(kind, addr)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +326,7 @@ func (o outside) ListenUDP(network string, addr *net.UDPAddr) (transport.UDPConn
 
 type (
 	outsidePacket struct{ net.PacketConn }
-	outsideUDP    struct{ transport.UDPConn }
+	outsideUDP    struct{ network.UDPConn }
 )
 
 func (c outsidePacket) WriteTo(data []byte, addr net.Addr) (int, error) {

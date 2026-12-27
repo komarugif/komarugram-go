@@ -31,13 +31,13 @@ const (
 // setup is how to reach a side: its ICE credentials and the fingerprint of
 // its DTLS certificate.
 type setup struct {
-	Ufrag        string        `json:"ufrag"`
-	Pwd          string        `json:"pwd"`
-	Renomination bool          `json:"renomination"`
-	Fingerprints []fingerprint `json:"fingerprints"`
+	Ufrag        string          `json:"ufrag"`
+	Pwd          string          `json:"pwd"`
+	Renomination bool            `json:"renomination"`
+	Fingerprints []fingerprintOf `json:"fingerprints"`
 }
 
-type fingerprint struct {
+type fingerprintOf struct {
 	Hash        string `json:"hash"`
 	Setup       string `json:"setup"`
 	Fingerprint string `json:"fingerprint"`

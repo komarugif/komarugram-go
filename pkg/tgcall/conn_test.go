@@ -9,9 +9,11 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ type end struct {
 	media  chan MediaState
 	audio  chan *rtp.Packet
 	video  chan *rtp.Packet
+	bits   chan int
 	peer   *end
 	early  chan []byte
 
@@ -33,7 +36,7 @@ type end struct {
 }
 
 // fakeReflector passes packets between the sides as Telegram's servers do.
-func fakeReflector(t *testing.T) (addr *net.UDPAddr, passed func() int) {
+func fakeReflector(t *testing.T, drops ...func() bool) (addr *net.UDPAddr, passed func() int) {
 	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +59,9 @@ func fakeReflector(t *testing.T) (addr *net.UDPAddr, passed func() int) {
 				continue
 			}
 			if to := sides[string(p[:16])]; to != nil {
+				if len(drops) > 0 && drops[0]() {
+					continue
+				}
 				mu.Lock()
 				count++
 				mu.Unlock()
@@ -72,7 +78,7 @@ func connect(t *testing.T, direct bool, servers []Server) (caller, callee *end) 
 	rand.Read(key)
 	ends := [2]*end{}
 	for i := range ends {
-		ends[i] = &end{states: make(chan State, 16), media: make(chan MediaState, 16), audio: make(chan *rtp.Packet, 64), video: make(chan *rtp.Packet, 64), early: make(chan []byte, 256)}
+		ends[i] = &end{states: make(chan State, 16), media: make(chan MediaState, 16), audio: make(chan *rtp.Packet, 64), video: make(chan *rtp.Packet, 1024), bits: make(chan int, 1), early: make(chan []byte, 256)}
 	}
 	ends[0].peer, ends[1].peer = ends[1], ends[0]
 	for i, e := range ends {
@@ -84,6 +90,13 @@ func connect(t *testing.T, direct bool, servers []Server) (caller, callee *end) 
 			Audio:    func(p *rtp.Packet) { put(e.audio, p) },
 			Video:    func(p *rtp.Packet) { put(e.video, p) },
 			KeyFrame: func() {},
+			Bitrate: func(n int) {
+				select {
+				case <-e.bits:
+				default:
+				}
+				e.bits <- n
+			},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -164,6 +177,102 @@ func talk(t *testing.T, what string, write func(*rtp.Packet) error, got <-chan *
 		}
 	}()
 	wait(t, what, got, func(p *rtp.Packet) bool { return string(p.Payload) == payload })
+}
+
+// A tenth of the packets is lost on the way: those of pictures are asked for
+// and sent again, and the sender learns how the network is.
+func TestLostPicturesComeAgain(t *testing.T) {
+	var losing atomic.Int32 // in percent
+	addr, _ := fakeReflector(t, func() bool { return mathrand.IntN(100) < int(losing.Load()) })
+	tag := make([]byte, 16)
+	rand.Read(tag)
+	a, b := connect(t, false, []Server{{ID: 1, Host: "127.0.0.1", Port: addr.Port, Tag: tag}})
+	up := func(s State) bool { return s == Connected }
+	wait(t, "connection", a.states, up)
+	wait(t, "connection", b.states, up)
+	a.SetMedia(MediaState{Video: VideoOn})
+	talk(t, "pictures", a.WriteVideo, b.video, "\x10first")
+	for len(b.video) > 0 {
+		<-b.video
+	}
+	losing.Store(10)
+	const count = 400
+	got := map[uint16]bool{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for len(got) < count {
+			select {
+			case p := <-b.video:
+				if n := p.SequenceNumber - 30000; n < count {
+					got[n] = true
+				}
+			case <-time.After(3 * time.Second):
+				return
+			}
+		}
+	}()
+	for n := range uint16(count) {
+		_ = a.WriteVideo(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: 30000 + n, Timestamp: uint32(n/4) * 3750, Marker: n%4 == 3}, Payload: append([]byte{0x10}, make([]byte, 800)...)})
+		time.Sleep(3 * time.Millisecond)
+	}
+	<-done
+	// What is asked for again may be lost again, and is asked for once more.
+	if len(got) < count*98/100 {
+		t.Errorf("%d of %d packets came", len(got), count)
+	}
+	// Much more is lost: the pictures are to take fewer bits.
+	losing.Store(35)
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for n := uint16(count); ; n++ {
+			_ = a.WriteVideo(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: 30000 + n, Timestamp: uint32(n/4) * 3750, Marker: n%4 == 3}, Payload: append([]byte{0x10}, make([]byte, 800)...)})
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
+	}()
+	wait(t, "word of a bad network", a.bits, func(bits int) bool { return bits < StartBitrate*9/10 })
+}
+
+// The packets carry the extensions by the numbers signaling tells, by which an
+// official client measures the network.
+func TestExtensionsHaveTheirNumbers(t *testing.T) {
+	a, b := connect(t, true, nil)
+	wait(t, "connection", b.states, func(s State) bool { return s == Connected })
+	b.SetMedia(MediaState{Video: VideoOn})
+	for what, of := range map[string]struct {
+		write func(*rtp.Packet) error
+		got   chan *rtp.Packet
+	}{"sound": {b.WriteAudio, a.audio}, "pictures": {b.WriteVideo, a.video}} {
+		stop := make(chan struct{})
+		go func() {
+			for n := uint16(1); ; n++ {
+				_ = of.write(&rtp.Packet{Header: rtp.Header{Version: 2, SequenceNumber: n, Marker: true}, Payload: []byte("\x10x")})
+				select {
+				case <-stop:
+					return
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+		}()
+		var seen []uint16
+		for len(seen) < 5 {
+			p := wait(t, what, of.got, func(*rtp.Packet) bool { return true })
+			var number rtp.TransportCCExtension
+			if err := number.Unmarshal(p.GetExtension(extensionTransport)); err != nil {
+				t.Fatalf("%s: no transport number in %v: %v", what, p.GetExtensionIDs(), err)
+			}
+			seen = append(seen, number.TransportSequence)
+		}
+		close(stop)
+		if seen[4]-seen[0] < 4 || seen[4]-seen[0] > 20 {
+			t.Errorf("%s: the numbers are %v", what, seen)
+		}
+	}
 }
 
 func call(t *testing.T, a, b *end) {
@@ -328,7 +437,7 @@ func TestOfferOfTgcalls(t *testing.T) {
 	if v := answer.Contents[1]; v.SSRC != 2002 || len(v.PayloadTypes) != 2 || v.PayloadTypes[0].ID != 120 || v.PayloadTypes[1].ID != 121 {
 		t.Errorf("%+v", v)
 	}
-	if n.takes[1] != (media{video: true, ssrc: 2002, rtx: 2003, payload: 120}) {
+	if n.takes[1] != (media{video: true, ssrc: 2002, rtx: 2003, payload: 120, again: 121}) {
 		t.Errorf("%+v", n.takes[1])
 	}
 }

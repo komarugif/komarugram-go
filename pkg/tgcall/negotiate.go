@@ -29,8 +29,9 @@ type media struct {
 	ssrc  uint32
 	// rtx is the SSRC of what is sent again, 0 for none.
 	rtx uint32
-	// payload is the codec's payload type, Opus or VP8.
-	payload uint8
+	// payload is the codec's payload type, Opus or VP8, and again that of
+	// what is sent again.
+	payload, again uint8
 }
 
 // negotiation agrees on the streams of both sides. Each side offers what it
@@ -56,7 +57,7 @@ func newNegotiation(outgoing bool) *negotiation {
 	return &negotiation{
 		outgoing: outgoing, needed: true,
 		audio: media{ssrc: ssrc(), payload: payloadOpus},
-		video: media{video: true, ssrc: ssrc(), rtx: ssrc(), payload: payloadVP8},
+		video: media{video: true, ssrc: ssrc(), rtx: ssrc(), payload: payloadVP8, again: payloadRTX},
 	}
 }
 
@@ -136,10 +137,18 @@ func take(c content) (media, bool) {
 			break
 		}
 	}
+	for _, p := range c.PayloadTypes {
+		if m.video && strings.EqualFold(p.Name, "rtx") && p.Parameters["apt"] == decimal(m.payload) && p.ID > 0 && p.ID < 128 {
+			m.again = uint8(p.ID)
+		}
+	}
 	for _, g := range c.Groups {
 		if g.Semantics == "FID" && len(g.SSRCs) == 2 && uint32(g.SSRCs[0]) == m.ssrc {
 			m.rtx = uint32(g.SSRCs[1])
 		}
+	}
+	if m.again == 0 {
+		m.rtx = 0
 	}
 	return m, m.payload != 0
 }
@@ -156,13 +165,13 @@ func pick(offered []payloadType, payload uint8) []payloadType {
 	return out
 }
 
-// known are the extensions offered that the client has, by the numbers of the
-// offer.
+// known are the extensions offered that the client has, by its own numbers,
+// which every client of Telegram gives them.
 func known(offered, own []extension) []extension {
 	out := []extension{}
 	for _, e := range offered {
 		for _, o := range own {
-			if e.URI == o.URI {
+			if e == o {
 				out = append(out, e)
 			}
 		}

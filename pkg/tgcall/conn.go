@@ -17,6 +17,8 @@
 package tgcall
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net"
@@ -26,13 +28,20 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pion/datachannel"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/cc"
+	"github.com/pion/interceptor/pkg/gcc"
+	"github.com/pion/interceptor/pkg/nack"
+	"github.com/pion/interceptor/pkg/report"
+	"github.com/pion/interceptor/pkg/twcc"
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
-	"github.com/pion/transport/v4"
+	"github.com/pion/sctp"
+	"github.com/pion/stun/v3"
+	network "github.com/pion/transport/v4"
 	"github.com/pion/transport/v4/stdnet"
-	"github.com/pion/webrtc/v4"
 )
 
 // Config is what a connection needs.
@@ -57,24 +66,33 @@ type Config struct {
 	Audio, Video func(*rtp.Packet)
 	// KeyFrame asks for a picture of the video that needs none before it.
 	KeyFrame func()
+	// Bitrate tells how many bits a second the network takes, as that changes.
+	Bitrate func(int)
 
 	// network is a test's.
-	network transport.Net
+	network network.Net
 }
 
 // Conn is the connection of a call.
 type Conn struct {
 	cfg   Config
 	crypt *crypt
+	ctx   context.Context
+	stop  context.CancelFunc
 
-	api      *webrtc.API
-	gatherer *webrtc.ICEGatherer
-	ice      *webrtc.ICETransport
-	dtls     *webrtc.DTLSTransport
-	sctp     *webrtc.SCTPTransport
-	places   *places
-	bridges  []*bridge
-	ownAt    map[netip.Addr]place
+	agent       *ice.Agent
+	certificate tls.Certificate
+	fingerprint string
+	places      *places
+	bridges     []*bridge
+	ownAt       map[netip.Addr]place
+
+	// chain are the interceptors, which see all the streams: rtcp sends their
+	// reports, and reports reads the other side's.
+	chain   interceptor.Interceptor
+	rtcp    interceptor.RTCPWriter
+	reports interceptor.RTCPReader
+	report  []byte // what reports reads
 
 	// signals and events are sent in their order, each by its goroutine.
 	signals, events *queue
@@ -83,20 +101,15 @@ type Conn struct {
 	negotiation *negotiation
 	started     bool // the other side's setup came
 	early       []candidate
-	secure      bool // DTLS is up
+	way         *transport // nil before ICE has one
+	secure      bool       // DTLS is up
 	closed      bool
 	state       State
-	senders     map[uint32]*sender
-	receivers   map[uint32]*webrtc.RTPReceiver
-	data        *webrtc.DataChannel
-	dataOpen    bool
+	senders     map[uint32]interceptor.RTPWriter
+	takes       map[uint32]*taken
+	data        *datachannel.DataChannel
 	own         MediaState
 	wg          sync.WaitGroup
-}
-
-type sender struct {
-	*webrtc.RTPSender
-	track *webrtc.TrackLocalStaticRTP
 }
 
 // ErrClosed is returned by a connection that was closed.
@@ -109,9 +122,10 @@ func Dial(cfg Config) (*Conn, error) {
 	}
 	c := &Conn{
 		cfg: cfg, crypt: newCrypt(cfg.Key, cfg.Outgoing), negotiation: newNegotiation(cfg.Outgoing), places: newPlaces(),
-		ownAt: map[netip.Addr]place{}, senders: map[uint32]*sender{}, receivers: map[uint32]*webrtc.RTPReceiver{},
+		ownAt: map[netip.Addr]place{}, senders: map[uint32]interceptor.RTPWriter{}, takes: map[uint32]*taken{},
 		signals: newQueue(), events: newQueue(), own: MediaState{Video: VideoOff, Screen: VideoOff},
 	}
+	c.ctx, c.stop = context.WithCancel(context.Background())
 	if err := c.open(); err != nil {
 		c.Close()
 		return nil, err
@@ -125,39 +139,35 @@ func Dial(cfg Config) (*Conn, error) {
 	return c, nil
 }
 
-func (c *Conn) open() error {
+func (c *Conn) open() (err error) {
+	if c.certificate, c.fingerprint, err = certificate(); err != nil {
+		return err
+	}
+	if err := c.intercept(); err != nil {
+		return err
+	}
 	if c.cfg.network == nil {
-		n, err := stdnet.NewNet()
-		if err != nil {
+		if c.cfg.network, err = stdnet.NewNet(); err != nil {
 			return err
 		}
-		c.cfg.network = n
 	}
-	engine, registry := &webrtc.MediaEngine{}, &interceptor.Registry{}
-	if err := codecs(engine); err != nil {
-		return err
-	}
-	if err := webrtc.RegisterDefaultInterceptors(engine, registry); err != nil {
-		return err
-	}
-	var settings webrtc.SettingEngine
-	settings.LoggerFactory = quiet{}
-	settings.SetNet(outside{c.cfg.network})
 	// Told lost after 5 s of silence, and given up after 20, as tgcalls does.
-	settings.SetICETimeouts(5*time.Second, 20*time.Second, 2*time.Second)
-	settings.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
-	settings.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
+	lost, failed, alive := 5*time.Second, 20*time.Second, 2*time.Second
 	// A reflector's place is in use as soon as it is known, and left for a
 	// straight way found within this time.
-	settings.SetRelayAcceptanceMinWait(time.Second)
-	c.api = webrtc.NewAPI(webrtc.WithMediaEngine(engine), webrtc.WithInterceptorRegistry(registry), webrtc.WithSettingEngine(settings))
-
-	options := webrtc.ICEGatherOptions{ICEGatherPolicy: webrtc.ICETransportPolicyAll}
-	if !c.cfg.Direct {
-		options.ICEGatherPolicy = webrtc.ICETransportPolicyRelay
+	relay := time.Second
+	config := &ice.AgentConfig{
+		NetworkTypes: []ice.NetworkType{ice.NetworkTypeUDP4, ice.NetworkTypeUDP6}, MulticastDNSMode: ice.MulticastDNSModeDisabled,
+		DisconnectedTimeout: &lost, FailedTimeout: &failed, KeepaliveInterval: &alive, RelayAcceptanceMinWait: &relay,
+		CandidateTypes: []ice.CandidateType{ice.CandidateTypeRelay}, Net: outside{c.cfg.network}, LoggerFactory: quiet{},
+	}
+	if c.cfg.Direct {
+		config.CandidateTypes = []ice.CandidateType{ice.CandidateTypeHost, ice.CandidateTypeServerReflexive, ice.CandidateTypeRelay}
+	}
+	add := func(kind stun.SchemeType, host string, port int, user, password string) {
+		config.Urls = append(config.Urls, &stun.URI{Scheme: kind, Host: host, Port: port, Username: user, Password: password, Proto: stun.ProtoTypeUDP})
 	}
 	for _, s := range c.cfg.Servers {
-		addr := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 		if len(s.Tag) > 0 {
 			b, err := newBridge(c.cfg.network, s, c.places)
 			if err != nil {
@@ -167,68 +177,128 @@ func (c *Conn) open() error {
 			if a, ok := c.places.address(b.own); ok {
 				c.ownAt[a] = b.own
 			}
-			options.ICEServers = append(options.ICEServers, webrtc.ICEServer{URLs: []string{"turn:" + b.addr + "?transport=udp"}, Username: b.user, Credential: b.password})
+			at := netip.MustParseAddrPort(b.addr)
+			add(stun.SchemeTypeTURN, at.Addr().String(), int(at.Port()), b.user, b.password)
 		}
 		if s.STUN && c.cfg.Direct {
-			options.ICEServers = append(options.ICEServers, webrtc.ICEServer{URLs: []string{"stun:" + addr}})
+			add(stun.SchemeTypeSTUN, s.Host, s.Port, "", "")
 		}
 		if s.TURN {
-			options.ICEServers = append(options.ICEServers, webrtc.ICEServer{URLs: []string{"turn:" + addr + "?transport=udp"}, Username: s.Username, Credential: s.Password})
+			add(stun.SchemeTypeTURN, s.Host, s.Port, s.Username, s.Password)
 		}
 	}
-	var err error
-	if c.gatherer, err = c.api.NewICEGatherer(options); err != nil {
+	if c.agent, err = ice.NewAgent(config); err != nil {
 		return err
 	}
-	c.ice = c.api.NewICETransport(c.gatherer)
-	if c.dtls, err = c.api.NewDTLSTransport(c.ice, nil); err != nil {
-		return err
-	}
-	c.sctp = c.api.NewSCTPTransport(c.dtls)
-	c.sctp.OnDataChannel(c.useData)
-	c.gatherer.OnLocalCandidate(func(found *webrtc.ICECandidate) {
-		if found != nil {
-			c.sendCandidate(*found)
-		}
-	})
-	c.ice.OnConnectionStateChange(func(s webrtc.ICETransportState) {
-		switch s {
-		case webrtc.ICETransportStateConnected, webrtc.ICETransportStateCompleted:
-			c.mu.Lock()
-			secure := c.secure
-			c.mu.Unlock()
-			if secure {
-				c.setState(Connected)
+	return errors.Join(
+		c.agent.OnCandidate(func(found ice.Candidate) {
+			if found != nil {
+				c.sendCandidate(found)
 			}
-		case webrtc.ICETransportStateDisconnected:
-			c.setState(Lost)
-		case webrtc.ICETransportStateFailed:
-			c.setState(Failed)
-		}
+		}),
+		c.agent.OnConnectionStateChange(func(s ice.ConnectionState) {
+			switch s {
+			case ice.ConnectionStateConnected, ice.ConnectionStateCompleted:
+				c.mu.Lock()
+				secure := c.secure
+				c.mu.Unlock()
+				if secure {
+					c.setState(Connected)
+				}
+			case ice.ConnectionStateDisconnected:
+				c.setState(Lost)
+			case ice.ConnectionStateFailed:
+				c.setState(Failed)
+			}
+		}),
+		c.agent.GatherCandidates(),
+	)
+}
+
+// The bits a second of the pictures: what they start with, and what the network
+// may bring them to.
+const (
+	StartBitrate = 500_000
+	leastBitrate = 60_000
+	mostBitrate  = 1_500_000
+)
+
+// intercept makes what sees to the streams on their way: lost packets asked for
+// and sent again, reports, and the measuring of the network both ways, by the
+// transport's numbers of packets.
+func (c *Conn) intercept() error {
+	estimate, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+		return gcc.NewSendSideBWE(gcc.SendSideBWEInitialBitrate(StartBitrate), gcc.SendSideBWEMinBitrate(leastBitrate), gcc.SendSideBWEMaxBitrate(mostBitrate),
+			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()), gcc.WithLoggerFactory(quiet{}))
 	})
-	return c.gatherer.Gather()
+	if err != nil {
+		return err
+	}
+	estimate.OnNewPeerConnection(func(_ string, e cc.BandwidthEstimator) {
+		e.OnTargetBitrateChange(func(bits int) {
+			if c.cfg.Bitrate != nil {
+				c.events.do(func() { c.cfg.Bitrate(bits) })
+			}
+		})
+	})
+	registry := &interceptor.Registry{}
+	var errs []error
+	for _, make := range []func() (interceptor.Factory, error){
+		func() (interceptor.Factory, error) {
+			return nack.NewGeneratorInterceptor(nack.WithGeneratorLoggerFactory(quiet{}))
+		},
+		func() (interceptor.Factory, error) {
+			return nack.NewResponderInterceptor(nack.WithResponderLoggerFactory(quiet{}))
+		},
+		func() (interceptor.Factory, error) {
+			return report.NewReceiverInterceptor(report.WithReceiverLoggerFactory(quiet{}))
+		},
+		func() (interceptor.Factory, error) {
+			return report.NewSenderInterceptor(report.WithSenderLoggerFactory(quiet{}))
+		},
+		// What is added later is asked first: the numbers are written before
+		// estimate sees them, and what is sent again passes by it, as it
+		// drops packets of streams it does not know.
+		func() (interceptor.Factory, error) { return estimate, nil },
+		func() (interceptor.Factory, error) { return twcc.NewHeaderExtensionInterceptor() },
+		func() (interceptor.Factory, error) { return twcc.NewSenderInterceptor(twcc.WithLoggerFactory(quiet{})) },
+	} {
+		f, err := make()
+		errs = append(errs, err)
+		if err == nil {
+			registry.Add(f)
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	if c.chain, err = registry.Build(""); err != nil {
+		return err
+	}
+	c.rtcp = c.chain.BindRTCPWriter(interceptor.RTCPWriterFunc(func(packets []rtcp.Packet, _ interceptor.Attributes) (int, error) {
+		c.mu.Lock()
+		way := c.way
+		c.mu.Unlock()
+		if way == nil {
+			return 0, nil
+		}
+		return way.writeRTCP(packets)
+	}))
+	c.reports = c.chain.BindRTCPReader(interceptor.RTCPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+		return copy(b, c.report), a, nil
+	}))
+	return nil
 }
 
-func codecs(engine *webrtc.MediaEngine) error {
-	opus := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2, SDPFmtpLine: "minptime=10;useinbandfec=1", RTCPFeedback: []webrtc.RTCPFeedback{{Type: "transport-cc"}}}
-	err := []error{
-		engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: opus, PayloadType: payloadOpus}, webrtc.RTPCodecTypeAudio),
-		engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: vp8(), PayloadType: payloadVP8}, webrtc.RTPCodecTypeVideo),
-		engine.RegisterCodec(webrtc.RTPCodecParameters{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeRTX, ClockRate: 90000, SDPFmtpLine: "apt=100"}, PayloadType: payloadRTX}, webrtc.RTPCodecTypeVideo),
+// Rotation is by how many degrees, clockwise, the picture that ends with a
+// packet of video is to be turned to be upright; ok is false for one that does
+// not tell.
+func Rotation(p *rtp.Packet) (degrees int, ok bool) {
+	b := p.GetExtension(extensionRotation)
+	if len(b) != 1 {
+		return 0, false
 	}
-	for _, uri := range []string{uriTime, uriTransport} {
-		err = append(err, engine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: uri}, webrtc.RTPCodecTypeAudio))
-	}
-	for _, uri := range []string{uriTime, uriTransport, uriRotation} {
-		err = append(err, engine.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: uri}, webrtc.RTPCodecTypeVideo))
-	}
-	return errors.Join(err...)
-}
-
-func vp8() webrtc.RTPCodecCapability {
-	return webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeVP8, ClockRate: 90000, RTCPFeedback: []webrtc.RTCPFeedback{
-		{Type: "goog-remb"}, {Type: "transport-cc"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"},
-	}}
+	return int(b[0]&3) * 90, true
 }
 
 // setState tells of a state once.
@@ -249,14 +319,12 @@ func (c *Conn) send(m any) {
 }
 
 func (c *Conn) sendSetup(role string) {
-	ice, err := c.gatherer.GetLocalParameters()
-	dtls, err2 := c.dtls.GetLocalParameters()
-	if err != nil || err2 != nil || len(dtls.Fingerprints) == 0 {
+	ufrag, pwd, err := c.agent.GetLocalUserCredentials()
+	if err != nil {
 		c.setState(Failed)
 		return
 	}
-	f := dtls.Fingerprints[0]
-	c.send(&setup{Ufrag: ice.UsernameFragment, Pwd: ice.Password, Fingerprints: []fingerprint{{Hash: f.Algorithm, Setup: role, Fingerprint: strings.ToUpper(f.Value)}}})
+	c.send(&setup{Ufrag: ufrag, Pwd: pwd, Fingerprints: []fingerprintOf{{Hash: "sha-256", Setup: role, Fingerprint: c.fingerprint}}})
 }
 
 // offer offers the streams, if there is something new. c.mu is held.
@@ -266,22 +334,23 @@ func (c *Conn) offer() {
 	}
 }
 
-func (c *Conn) sendCandidate(found webrtc.ICECandidate) {
-	if a, err := netip.ParseAddr(found.Address); err == nil {
+func (c *Conn) sendCandidate(found ice.Candidate) {
+	address, port := found.Address(), found.Port()
+	if a, err := netip.ParseAddr(address); err == nil {
 		if own, ok := c.ownAt[a.Unmap()]; ok {
-			found.Address = own.name()
+			address = own.name()
 			for _, b := range c.bridges {
 				if b.own == own {
-					found.Port = uint16(b.to.Port)
+					port = b.to.Port
 				}
 			}
 		}
 	}
-	// The base of a candidate is told to no one: of a reflector's it is of
-	// the loopback, and of others an address inside the user's network.
-	// It is written here, as pion writes none with a name in it.
-	line := fmt.Sprintf("candidate:%s 1 udp %d %s %d typ %s", found.Foundation, found.Priority, found.Address, found.Port, found.Typ)
-	if found.Typ != webrtc.ICECandidateTypeHost {
+	// It is written here, as pion writes none with a name in it. The base of a
+	// candidate is told to no one: of a reflector's it is of the loopback, and
+	// of others an address inside the user's network.
+	line := fmt.Sprintf("candidate:%s 1 udp %d %s %d typ %s", found.Foundation(), found.Priority(), address, port, found.Type())
+	if found.Type() != ice.CandidateTypeHost {
 		line += " raddr 0.0.0.0 rport 0"
 	}
 	c.send(&candidates{Candidates: []candidate{{SDP: line}}})
@@ -342,40 +411,60 @@ func (c *Conn) start(m *setup) error {
 	}
 	c.started = true
 	f := m.Fingerprints[0]
-	theirs := webrtc.DTLSRoleClient
-	switch {
-	case f.Setup == "passive", f.Setup != "active" && c.cfg.Outgoing:
-		theirs = webrtc.DTLSRoleServer
-	}
-	role := webrtc.ICERoleControlled
-	if c.cfg.Outgoing {
-		role = webrtc.ICERoleControlling
-	} else {
+	// The side that waits is the server; where the other leaves it open the
+	// caller is the client.
+	client := f.Setup == "passive" || f.Setup != "active" && c.cfg.Outgoing
+	if !c.cfg.Outgoing {
 		c.sendSetup("passive")
 	}
-	remote := webrtc.ICEParameters{UsernameFragment: m.Ufrag, Password: m.Pwd}
-	certificate := []webrtc.DTLSFingerprint{{Algorithm: f.Hash, Value: strings.ToLower(f.Fingerprint)}}
 	for _, found := range c.early {
 		c.addCandidate(found)
 	}
 	c.early = nil
 	c.wg.Go(func() {
-		if c.ice.Start(c.gatherer, remote, &role) != nil || c.dtls.Start(webrtc.DTLSParameters{Role: theirs, Fingerprints: certificate}) != nil {
+		if err := c.connect(m.Ufrag, m.Pwd, client, f); err != nil {
 			c.setState(Failed)
-			return
 		}
-		c.mu.Lock()
-		if c.closed {
-			c.mu.Unlock()
-			return
-		}
-		c.secure = true
-		c.offer()
-		c.wire()
-		c.mu.Unlock()
-		c.setState(Connected)
-		c.openData()
 	})
+	return nil
+}
+
+// connect finds a way to the other side, makes the keys, and keeps the data
+// channel until the end.
+func (c *Conn) connect(ufrag, pwd string, client bool, theirs fingerprintOf) error {
+	var conn net.Conn
+	var err error
+	if c.cfg.Outgoing {
+		conn, err = c.agent.Dial(c.ctx, ufrag, pwd)
+	} else {
+		conn, err = c.agent.Accept(c.ctx, ufrag, pwd)
+	}
+	if err != nil {
+		return err
+	}
+	way := newTransport(conn, c.receive, c.receiveReport)
+	c.wg.Go(way.read)
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrClosed
+	}
+	c.way = way
+	c.mu.Unlock()
+	if err := way.start(c.ctx, client, c.certificate, theirs.Hash, theirs.Fingerprint); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrClosed
+	}
+	c.secure = true
+	c.offer()
+	c.wire()
+	c.mu.Unlock()
+	c.setState(Connected)
+	c.keepData(way)
 	return nil
 }
 
@@ -399,141 +488,100 @@ func (c *Conn) addCandidate(found candidate) {
 	if err != nil || parsed.NetworkType().IsTCP() {
 		return
 	}
-	kinds := map[ice.CandidateType]webrtc.ICECandidateType{
-		ice.CandidateTypeHost: webrtc.ICECandidateTypeHost, ice.CandidateTypeServerReflexive: webrtc.ICECandidateTypeSrflx,
-		ice.CandidateTypePeerReflexive: webrtc.ICECandidateTypePrflx, ice.CandidateTypeRelay: webrtc.ICECandidateTypeRelay,
-	}
-	out := &webrtc.ICECandidate{
-		Foundation: parsed.Foundation(), Priority: parsed.Priority(), Address: parsed.Address(), Protocol: webrtc.ICEProtocolUDP,
-		Port: uint16(parsed.Port()), Component: 1, Typ: kinds[parsed.Type()],
-	}
-	if out.Typ != webrtc.ICECandidateTypeHost {
-		out.RelatedAddress = "0.0.0.0"
-	}
-	_ = c.ice.AddRemoteCandidate(out)
+	_ = c.agent.AddRemoteCandidate(parsed)
 }
 
-// wire makes the senders and the receivers of the streams agreed on. c.mu is
-// held.
+// wire makes the ends of the streams agreed on. c.mu is held.
 func (c *Conn) wire() {
 	if !c.secure {
 		return
 	}
 	for _, m := range c.negotiation.sends {
 		if c.senders[m.ssrc] == nil {
-			if err := c.addSender(m); err != nil {
-				c.events.do(func() { c.cfg.State(Failed) })
-				return
+			way := c.way
+			c.senders[m.ssrc] = c.chain.BindLocalStream(info(m, m.ssrc), interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, _ interceptor.Attributes) (int, error) {
+				return way.writeRTP(h, payload)
+			}))
+		}
+	}
+	wanted := map[uint32]bool{}
+	for _, m := range c.negotiation.takes {
+		wanted[m.ssrc] = true
+		if c.takes[m.ssrc] == nil {
+			give := c.cfg.Audio
+			if m.video {
+				give = c.cfg.Video
+			}
+			c.takes[m.ssrc] = c.take(m, m.ssrc, give, nil)
+		}
+		if m.rtx != 0 {
+			wanted[m.rtx] = true
+			if c.takes[m.rtx] == nil {
+				c.takes[m.rtx] = c.take(m, m.rtx, nil, c.takes[m.ssrc])
 			}
 		}
 	}
-	for _, m := range c.negotiation.takes {
-		if c.receivers[m.ssrc] == nil {
-			c.addReceiver(m)
-		}
-	}
 	// What the other side sends no longer is let go of.
-	for ssrc, r := range c.receivers {
-		kept := false
-		for _, m := range c.negotiation.takes {
-			kept = kept || m.ssrc == ssrc
-		}
-		if !kept {
-			delete(c.receivers, ssrc)
-			go r.Stop()
+	for ssrc, s := range c.takes {
+		if !wanted[ssrc] {
+			delete(c.takes, ssrc)
+			c.chain.UnbindRemoteStream(info(s.media, ssrc))
 		}
 	}
 	c.tellMedia()
 }
 
-func (c *Conn) addSender(m media) error {
-	codec, name := webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio"
-	if m.video {
-		codec, name = vp8(), "video"
-	}
-	track, err := webrtc.NewTrackLocalStaticRTP(codec, name, "call")
-	if err != nil {
-		return err
-	}
-	s, err := c.api.NewRTPSender(track, c.dtls)
-	if err != nil {
-		return err
-	}
-	coding := webrtc.RTPCodingParameters{SSRC: webrtc.SSRC(m.ssrc), PayloadType: webrtc.PayloadType(m.payload)}
-	if m.rtx != 0 {
-		coding.RTX = webrtc.RTPRtxParameters{SSRC: webrtc.SSRC(m.rtx)}
-	}
-	if err := s.Send(webrtc.RTPSendParameters{Encodings: []webrtc.RTPEncodingParameters{{RTPCodingParameters: coding}}}); err != nil {
-		return err
-	}
-	c.senders[m.ssrc] = &sender{RTPSender: s, track: track}
-	c.wg.Go(func() {
-		for {
-			packets, _, err := s.ReadRTCP()
-			if err != nil {
-				return
-			}
-			for _, p := range packets {
-				switch p.(type) {
-				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-					if m.video && c.cfg.KeyFrame != nil {
-						c.events.do(c.cfg.KeyFrame)
-					}
-				}
-			}
-		}
-	})
-	return nil
+func (c *Conn) take(m media, ssrc uint32, give func(*rtp.Packet), of *taken) *taken {
+	s := &taken{media: m, buf: make([]byte, 8192), give: give, of: of}
+	s.reader = c.chain.BindRemoteStream(info(m, ssrc), interceptor.RTPReaderFunc(func(b []byte, a interceptor.Attributes) (int, interceptor.Attributes, error) {
+		return copy(b, s.now), a, nil
+	}))
+	return s
 }
 
-func (c *Conn) addReceiver(m media) {
-	kind, take := webrtc.RTPCodecTypeAudio, c.cfg.Audio
-	if m.video {
-		kind, take = webrtc.RTPCodecTypeVideo, c.cfg.Video
+// receive takes a packet of the other side's media. One of a stream not agreed
+// on yet is dropped: there is no one to give it to.
+func (c *Conn) receive(header *rtp.Header, packet []byte) {
+	c.mu.Lock()
+	s := c.takes[header.SSRC]
+	c.mu.Unlock()
+	if s != nil {
+		s.receive(packet)
 	}
-	r, err := c.api.NewRTPReceiver(kind, c.dtls)
+}
+
+func (c *Conn) receiveReport(packet []byte) {
+	c.report = packet
+	buf := make([]byte, len(packet))
+	if _, _, err := c.reports.Read(buf, interceptor.Attributes{}); err != nil {
+		return
+	}
+	packets, err := rtcp.Unmarshal(packet)
 	if err != nil {
 		return
 	}
-	coding := webrtc.RTPCodingParameters{SSRC: webrtc.SSRC(m.ssrc)}
-	if m.rtx != 0 {
-		coding.RTX = webrtc.RTPRtxParameters{SSRC: webrtc.SSRC(m.rtx)}
-	}
-	if err := r.Receive(webrtc.RTPReceiveParameters{Encodings: []webrtc.RTPDecodingParameters{{RTPCodingParameters: coding}}}); err != nil {
-		return
-	}
-	c.receivers[m.ssrc] = r
-	c.wg.Go(func() {
-		for {
-			if _, _, err := r.ReadRTCP(); err != nil {
-				return
+	for _, p := range packets {
+		switch p.(type) {
+		case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+			if c.cfg.KeyFrame != nil {
+				c.events.do(c.cfg.KeyFrame)
 			}
 		}
-	})
-	c.wg.Go(func() {
-		for {
-			p, _, err := r.Track().ReadRTP()
-			if err != nil {
-				return
-			}
-			if take != nil && p.PayloadType == m.payload {
-				take(p)
-			}
-		}
-	})
+	}
 }
 
 // AskKeyFrame asks the other side for a picture that needs none before it.
 func (c *Conn) AskKeyFrame() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.closed || !c.secure {
-		return
-	}
+	var ask []rtcp.Packet
 	for _, m := range c.negotiation.takes {
-		if m.video {
-			_, _ = c.dtls.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: m.ssrc}})
+		if m.video && c.secure && !c.closed {
+			ask = append(ask, &rtcp.PictureLossIndication{SenderSSRC: c.negotiation.audio.ssrc, MediaSSRC: m.ssrc})
 		}
+	}
+	c.mu.Unlock()
+	if ask != nil {
+		_, _ = c.rtcp.Write(ask, interceptor.Attributes{})
 	}
 }
 
@@ -560,7 +608,10 @@ func (c *Conn) write(p *rtp.Packet, video bool) error {
 	case s == nil:
 		return nil
 	}
-	return s.track.WriteRTP(p)
+	h := p.Header.Clone()
+	h.SSRC, h.PayloadType = m.ssrc, m.payload
+	_, err := s.Write(&h, p.Payload, interceptor.Attributes{})
+	return err
 }
 
 // SetMedia tells the other side of this one's microphone and camera, and
@@ -588,46 +639,47 @@ func (c *Conn) SetMedia(state MediaState) {
 // tellMedia sends the state, which goes by the data channel, as soon as there
 // is one. c.mu is held.
 func (c *Conn) tellMedia() {
-	if c.dataOpen {
+	if c.data != nil {
 		own := c.own
-		text, data := string(encode(&own)), c.data
-		c.signals.do(func() { _ = data.SendText(text) })
+		text, data := encode(&own), c.data
+		c.signals.do(func() { _, _ = data.WriteDataChannel(text, true) })
 	}
 }
 
-// openData starts the data channel, which the caller opens.
-func (c *Conn) openData() {
-	if err := c.sctp.Start(webrtc.SCTPCapabilities{MaxMessageSize: 64 << 10}); err != nil {
-		// The call goes on: only the states of its media are not told.
+// keepData opens the data channel, which the caller does, and reads it until
+// the end. Without it the call goes on: only the states of the media are not
+// told.
+func (c *Conn) keepData(way *transport) {
+	// Both sides start at once, as WebRTC does.
+	a, err := sctp.Client(sctp.Config{NetConn: way.secure, LoggerFactory: quiet{}, MaxMessageSize: maxSignal})
+	if err != nil {
 		return
 	}
-	if !c.cfg.Outgoing {
+	defer a.Close()
+	config := &datachannel.Config{ChannelType: datachannel.ChannelTypeReliable, Label: "data", LoggerFactory: quiet{}}
+	var d *datachannel.DataChannel
+	if c.cfg.Outgoing {
+		d, err = datachannel.Dial(a, 0, config)
+	} else {
+		d, err = datachannel.Accept(a, config)
+	}
+	if err != nil {
 		return
 	}
-	var stream uint16
-	d, err := c.api.NewDataChannel(c.sctp, &webrtc.DataChannelParameters{Label: "data", ID: &stream, Ordered: true})
-	if err == nil {
-		c.useData(d)
-	}
-}
-
-func (c *Conn) useData(d *webrtc.DataChannel) {
-	d.OnMessage(func(m webrtc.DataChannelMessage) {
-		if len(m.Data) > maxSignal {
+	c.mu.Lock()
+	c.data = d
+	c.tellMedia()
+	c.mu.Unlock()
+	buf := make([]byte, maxSignal)
+	for {
+		n, _, err := d.ReadDataChannel(buf)
+		if err != nil {
 			return
 		}
-		if parsed, err := parse(m.Data); err == nil {
+		if parsed, err := parse(buf[:n]); err == nil {
 			_ = c.handle(parsed)
 		}
-	})
-	d.OnOpen(func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !c.closed {
-			c.data, c.dataOpen = d, true
-			c.tellMedia()
-		}
-	})
+	}
 }
 
 // Close ends the connection. None of cfg's functions is called once it
@@ -639,25 +691,19 @@ func (c *Conn) Close() error {
 		return nil
 	}
 	c.closed = true
-	senders, receivers := c.senders, c.receivers
+	c.data = nil
+	way := c.way
 	c.mu.Unlock()
-	for _, s := range senders {
-		_ = s.Stop()
+	c.stop()
+	if way != nil && way.secure != nil {
+		// The other side is told by DTLS too.
+		_ = way.secure.Close()
 	}
-	for _, r := range receivers {
-		_ = r.Stop()
+	if c.agent != nil {
+		_ = c.agent.GracefulClose()
 	}
-	if c.sctp != nil {
-		_ = c.sctp.Stop()
-	}
-	if c.dtls != nil {
-		_ = c.dtls.Stop()
-	}
-	if c.ice != nil {
-		_ = c.ice.GracefulStop()
-	}
-	if c.gatherer != nil {
-		_ = c.gatherer.GracefulClose()
+	if c.chain != nil {
+		_ = c.chain.Close()
 	}
 	for _, b := range c.bridges {
 		b.close()

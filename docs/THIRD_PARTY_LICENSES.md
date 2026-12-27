@@ -30,7 +30,7 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [godbus/dbus](https://github.com/godbus/dbus) | BSD-2-Clause |
 | [google/go-tpm](https://github.com/google/go-tpm) | Apache-2.0 |
 | [coder/websocket](https://github.com/coder/websocket) | ISC |
-| [Pion](https://github.com/pion) (`webrtc`, `ice`, `dtls`, `srtp`, `sctp`, `turn`, `stun` and the modules they need), for calls | MIT |
+| [Pion](https://github.com/pion) (`ice`, `dtls`, `srtp`, `sctp`, `turn`, `stun`, `interceptor` and the modules they need), for calls | MIT |
 | [wlynxg/anet](https://github.com/wlynxg/anet) (`third_party/anet`, changed: its `LOCAL_CHANGES.md`) | BSD-3-Clause |
 | [refraction-networking/utls](https://github.com/refraction-networking/utls) | BSD-3-Clause |
 | [klauspost/compress](https://github.com/klauspost/compress) | BSD-3-Clause |
