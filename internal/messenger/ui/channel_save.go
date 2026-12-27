@@ -28,9 +28,11 @@ func manageField(text string, limit int) *textField {
 	f.editor.SetText(text)
 	return f
 }
+
 func (m *managePage) dirty() bool {
 	return m.ready && m.original.NextEdit(m.draft) != model.ChannelClean
 }
+
 func (m *managePage) valid() bool { return m.dirty() && strings.TrimSpace(m.draft.Title) != "" }
 func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 	if !m.ready {
@@ -50,6 +52,7 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 		m.read()
 	}
 }
+
 func (m *managePage) save() {
 	if m.saving || !m.valid() {
 		return
@@ -60,6 +63,7 @@ func (m *managePage) save() {
 	m.saving = true
 	m.sendNext()
 }
+
 func (m *managePage) sendNext() {
 	b := m.draft
 	k := m.original.NextEdit(b)
@@ -100,6 +104,7 @@ func (m *managePage) sendNext() {
 		m.sendNext()
 	})
 }
+
 func (m *managePage) toast(err error, l localization.Catalog) {
 	if level, ok := err.(model.ChannelLevelRequired); ok {
 		m.info.modal.Toast(levelText(l, int(level)))
@@ -107,9 +112,11 @@ func (m *managePage) toast(err error, l localization.Catalog) {
 	}
 	m.info.modal.Toast(linksErrorText(err, l))
 }
+
 func levelText(l localization.Catalog, n int) string {
 	return l.Format("manage.level", map[string]string{"level": strconv.Itoa(n)})
 }
+
 func (m *managePage) pickPhoto() {
 	type preview struct {
 		path string
@@ -134,6 +141,7 @@ func (m *managePage) pickPhoto() {
 		}
 	})
 }
+
 func (m *managePage) fields(l localization.Catalog) layout.Widget {
 	p, v := m.info, m.top()
 	return func(gtx layout.Context) layout.Dimensions {
@@ -170,6 +178,7 @@ func (m *managePage) fields(l localization.Catalog) layout.Widget {
 		})
 	}
 }
+
 func manageHint(text string) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Left: 14, Right: 14, Top: 4, Bottom: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -177,6 +186,7 @@ func manageHint(text string) layout.Widget {
 		})
 	}
 }
+
 func (v *manageSection) toggle(key, title string, on bool, set func(bool)) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		t := v.toggles[key]
@@ -203,6 +213,7 @@ func (v *manageSection) toggle(key, title string, on bool, set func(bool)) layou
 		return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return t.Layout(gtx, map[string]string{key: title}) })
 	}
 }
+
 func (m *managePage) options(l localization.Catalog) []layout.Widget {
 	v, b := m.top(), &m.draft
 	var rows []layout.Widget
@@ -228,6 +239,7 @@ func (m *managePage) ask(text, action string, accept func()) {
 	m.prompt, m.positive, m.accept, m.decline = text, action, accept, nil
 	m.question.Open()
 }
+
 func (m *managePage) leave(exit func()) {
 	if !m.dirty() {
 		exit()
@@ -236,6 +248,7 @@ func (m *managePage) leave(exit func()) {
 	m.ask("", "", m.save)
 	m.decline = exit
 }
+
 func (m *managePage) dialog(gtx layout.Context, l localization.Catalog) {
 	question, positive, negative := m.prompt, m.positive, l.T("page.cancel")
 	unsaved := question == ""

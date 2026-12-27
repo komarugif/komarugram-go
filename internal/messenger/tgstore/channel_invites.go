@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/gotd/td/tg"
+
 	"komarugram/internal/messenger/model"
 )
 
@@ -14,8 +15,15 @@ func (s *Store) invite(raw tg.ExportedChatInviteClass) model.ChannelInvite {
 	if !ok {
 		return model.ChannelInvite{}
 	}
-	return model.ChannelInvite{URL: link.Link, Title: link.Title, Admin: link.AdminID, By: s.managePeer(link.AdminID).Name, Date: link.Date, Expires: link.ExpireDate, Limit: link.UsageLimit, Used: link.Usage, Requested: link.Requested, Price: int(link.SubscriptionPricing.Amount), Approval: link.RequestNeeded, Permanent: link.Permanent, Revoked: link.Revoked}
+	return model.ChannelInvite{
+		URL: link.Link, Title: link.Title, Admin: link.AdminID,
+		By: s.managePeer(link.AdminID).Name, Date: link.Date, Expires: link.ExpireDate,
+		Limit: link.UsageLimit, Used: link.Usage, Requested: link.Requested,
+		Price: int(link.SubscriptionPricing.Amount), Approval: link.RequestNeeded,
+		Permanent: link.Permanent, Revoked: link.Revoked,
+	}
 }
+
 func (s *Store) inviteOwner(id, admin int64) tg.InputUserClass {
 	if !s.canEditChannel(id, model.AdminAdd) {
 		return nil
@@ -30,6 +38,7 @@ func (s *Store) inviteOwner(id, admin int64) tg.InputUserClass {
 	}
 	return nil
 }
+
 func (s *Store) Invites(ctx context.Context, id, admin int64, revoked bool, last model.ChannelInvite) (out model.InviteList, err error) {
 	owner := s.inviteOwner(id, admin)
 	if owner == nil {
@@ -57,6 +66,7 @@ func (s *Store) Invites(ctx context.Context, id, admin int64, revoked bool, last
 	out.More = len(out.Links) >= limit
 	return out, nil
 }
+
 func editInviteRequest(peer tg.InputPeerClass, b model.ChannelInvite) *tg.MessagesEditExportedChatInviteRequest {
 	r := &tg.MessagesEditExportedChatInviteRequest{Peer: peer, Link: b.URL}
 	r.SetTitle(b.Title)
@@ -71,6 +81,7 @@ func editInviteRequest(peer tg.InputPeerClass, b model.ChannelInvite) *tg.Messag
 	}
 	return r
 }
+
 func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b model.ChannelInvite) (out model.ChannelInvite, err error) {
 	owner := s.inviteOwner(id, b.Admin)
 	if owner == nil {
@@ -119,6 +130,7 @@ func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b 
 	}
 	return out, s.channelChanged(ctx, id, nil, err)
 }
+
 func (s *Store) Importers(ctx context.Context, id int64, link string, requested bool, q string, last model.ChannelPerson) (out model.PeoplePage, err error) {
 	if !s.canEditChannel(id, model.AdminAdd) {
 		return out, model.ErrChatInaccessible
@@ -145,6 +157,7 @@ func (s *Store) Importers(ctx context.Context, id int64, link string, requested 
 	out.More = len(out.People) >= limit
 	return out, nil
 }
+
 func (s *Store) JoinRequest(ctx context.Context, id, user int64, approve bool) error {
 	u := s.managePeer(user)
 	if !s.canEditChannel(id, model.AdminAdd) || u.Kind != "user" {

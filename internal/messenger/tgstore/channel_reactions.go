@@ -8,6 +8,7 @@ import (
 
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+
 	"komarugram/internal/messenger/model"
 )
 
@@ -33,6 +34,7 @@ func managedReactions(f *tg.ChannelFull, maximum int) model.AllowedReactions {
 	}
 	return a
 }
+
 func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.AllowedReactions, err error) {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return a, model.ErrChatInaccessible
@@ -68,6 +70,7 @@ func (s *Store) AllowedReactions(ctx context.Context, id int64) (a model.Allowed
 	}
 	return a, nil
 }
+
 func allowedRequest(peer tg.InputPeerClass, a model.AllowedReactions) *tg.MessagesSetChatAvailableReactionsRequest {
 	r := &tg.MessagesSetChatAvailableReactionsRequest{Peer: peer}
 	r.SetReactionsLimit(a.Limit)
@@ -89,6 +92,7 @@ func allowedRequest(peer tg.InputPeerClass, a model.AllowedReactions) *tg.Messag
 	}
 	return r
 }
+
 func (s *Store) SetAllowedReactions(ctx context.Context, id int64, a model.AllowedReactions) error {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return model.ErrChatInaccessible

@@ -48,6 +48,7 @@ func nameProblem(err error) string {
 	}
 	return ""
 }
+
 func (m *managePage) openType(problem error) *typeEditor {
 	v := m.push("type")
 	b := m.draft
@@ -74,6 +75,7 @@ func (m *managePage) openType(problem error) *typeEditor {
 	}
 	return e
 }
+
 func (e *typeEditor) check(name string, probe bool) {
 	m := e.m
 	e.stop()
@@ -125,12 +127,14 @@ func (e *typeEditor) check(name string, probe bool) {
 	})
 	e.soft = true
 }
+
 func (e *typeEditor) edit(gtx layout.Context, l localization.Catalog) {
 	e.field.Submitted(gtx)
 	if e.choice.GetValue() && e.field.Text() != e.checked {
 		e.check(e.field.Text(), false)
 	}
 }
+
 func (e *typeEditor) canSave() bool {
 	if !e.choice.GetValue() {
 		return true
@@ -144,6 +148,7 @@ func (e *typeEditor) canSave() bool {
 	}
 	return strings.EqualFold(n, e.m.original.Username) || n == e.checked && e.status == "available"
 }
+
 func (e *typeEditor) commit() {
 	b, m, l := e.value, e.m, e.catalog
 	e.stop()
@@ -184,6 +189,7 @@ func (e *typeEditor) commit() {
 		approve()
 	}
 }
+
 func (e *typeEditor) release(c model.PublicChannel) {
 	m, l := e.m, e.catalog
 	m.ask(l.Format("manage.releaseAsk", map[string]string{"name": c.Username}), l.T("manage.release"), func() {
@@ -201,6 +207,7 @@ func (e *typeEditor) release(c model.PublicChannel) {
 		})
 	})
 }
+
 func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m := e.m
 	e.choice.Update(gtx)
@@ -239,10 +246,12 @@ func (m *managePage) linkRows(gtx layout.Context, l localization.Catalog, url st
 		v.row("qr", iconQRCode, l.T("info.qr"), "", func() { p.qr.address = url; p.OpenQR() }),
 	}
 }
+
 func (m *managePage) copyLink(gtx layout.Context, l localization.Catalog, url string) {
 	gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(url))})
 	m.info.modal.Toast(l.T("info.link_copied"))
 }
+
 func (m *managePage) shareLink(gtx layout.Context, url string) {
 	store := m.info.source.(model.Store)
 	m.share = forwardPicker{folders: store.Folders, shareURL: url}
@@ -251,6 +260,7 @@ func (m *managePage) shareLink(gtx layout.Context, url string) {
 	m.sent = map[int64]int64{}
 	m.share.open(gtx)
 }
+
 func (m *managePage) layoutShare(gtx layout.Context, l localization.Catalog) {
 	f, p := &m.share, m.info
 	if told, done := f.result(l); done && told != "" {

@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/wdk"
 	"gioui.org/layout"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 )
@@ -27,9 +28,19 @@ func (m *managePage) wallpaper() {
 				}
 			})
 		}
-		return manageColumn(gtx, v.card(0, row("themes", "manage.themes", iconPalette, limit.Wallpaper, m.wallThemes), row("gallery", "chats.gallery", iconWallpaper, limit.CustomWallpaper, m.wallGallery), row("file", "chats.from_file", iconAttachPhoto, limit.CustomWallpaper, m.wallFile)), v.card(1, v.row("reset", iconDelete, l.T("manage.removePaper"), "", func() { m.confirmPaper(model.WallpaperChoice{}, l) })))
+		return manageColumn(gtx,
+			v.card(0,
+				row("themes", "manage.themes", iconPalette, limit.Wallpaper, m.wallThemes),
+				row("gallery", "chats.gallery", iconWallpaper, limit.CustomWallpaper, m.wallGallery),
+				row("file", "chats.from_file", iconAttachPhoto, limit.CustomWallpaper, m.wallFile),
+			),
+			v.card(1, v.row("reset", iconDelete, l.T("manage.removePaper"), "", func() {
+				m.confirmPaper(model.WallpaperChoice{}, l)
+			})),
+		)
 	}
 }
+
 func (m *managePage) confirmPaper(choice model.WallpaperChoice, l localization.Catalog) {
 	text := l.T("manage.choosePaper")
 	if choice.Theme == "" && choice.File == nil && choice.Paper == nil {
@@ -50,6 +61,7 @@ func (m *managePage) confirmPaper(choice model.WallpaperChoice, l localization.C
 		})
 	})
 }
+
 func (m *managePage) wallFile() {
 	manageJob(m, func(ctx context.Context) ([]byte, error) { f := readWallpaperFile(ctx); return f.data, f.err }, func(data []byte, err error, l localization.Catalog) {
 		if err != nil {
@@ -61,6 +73,7 @@ func (m *managePage) wallFile() {
 		}
 	})
 }
+
 func (m *managePage) wallThemes() {
 	v := m.push("themes")
 	var themes []model.ChatTheme
@@ -89,6 +102,7 @@ func (m *managePage) wallThemes() {
 	}
 	v.reload()
 }
+
 func (m *managePage) wallGallery() {
 	v := m.push("gallery")
 	s := newChatsSettings(m.info.invalidate)

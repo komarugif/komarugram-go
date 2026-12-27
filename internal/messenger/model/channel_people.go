@@ -25,11 +25,13 @@ type ChannelPerson struct {
 	Owner, Self, Admin, CanEdit, Member, Banned bool
 	Date                                        int
 }
+
 type PeoplePage struct {
 	People      []ChannelPerson
 	Offset, Max int
 	More        bool
 }
+
 type PersonAction int
 
 const (
@@ -43,6 +45,7 @@ const (
 func (c ChannelManage) Editable(p ChannelPerson) bool {
 	return !p.Owner && !p.Self && (c.Creator || !p.Admin || p.CanEdit)
 }
+
 func (c ChannelManage) AdminGrantFor(p ChannelPerson, selected AdminRights) AdminRights {
 	rights := selected&AdminVisible | p.Rights&^AdminVisible
 	if !c.Creator {
@@ -50,6 +53,7 @@ func (c ChannelManage) AdminGrantFor(p ChannelPerson, selected AdminRights) Admi
 	}
 	return rights | AdminOther
 }
+
 func (c ChannelManage) Allows(p ChannelPerson, a PersonAction) bool {
 	if !c.Editable(p) {
 		return false

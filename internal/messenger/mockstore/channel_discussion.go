@@ -4,8 +4,9 @@ package mockstore
 
 import (
 	"context"
-	"komarugram/internal/messenger/model"
 	"strconv"
+
+	"komarugram/internal/messenger/model"
 )
 
 func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.DiscussionGroup, error) {
@@ -15,9 +16,11 @@ func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.Discuss
 	}
 	return groups, ctx.Err()
 }
+
 func (s *Store) DiscussionDetails(ctx context.Context, id int64, g model.DiscussionGroup) (model.DiscussionGroup, error) {
 	return g, ctx.Err()
 }
+
 func (s *Store) PrepareDiscussion(ctx context.Context, id int64, g model.DiscussionGroup) (model.DiscussionGroup, error) {
 	g.Basic, g.Hidden = false, false
 	return g, ctx.Err()

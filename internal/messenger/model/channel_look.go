@@ -8,20 +8,24 @@ type ChannelColor struct {
 	Index   int
 	Pattern int64
 }
+
 type ChannelStyle struct {
 	Reply, Profile ChannelColor
 	Status         int64
 	Gift           string
 }
+
 type ColorOption struct {
 	Color PeerColor
 	Level int
 }
+
 type ChannelPalette struct {
 	Reply, Profile                    []ColorOption
 	Backgrounds, Statuses, Restricted []int64
 	Fallback                          map[int64]string // Unicode alternatives for unavailable custom emoji.
 }
+
 type StylePart int
 
 const (
@@ -35,6 +39,7 @@ type WallpaperChoice struct {
 	Paper *ChatWallpaper
 	File  []byte
 }
+
 type ChannelLook interface {
 	ChannelPalette(context.Context, int64) (ChannelPalette, error)
 	SetChannelStyle(context.Context, int64, StylePart, ChannelStyle, int) error

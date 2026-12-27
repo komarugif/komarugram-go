@@ -125,6 +125,7 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 	}
 	return ChannelClean
 }
+
 func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 	switch k {
 	case ChannelDeactivate, ChannelOrder:
@@ -173,6 +174,7 @@ func (c ChannelManage) ActiveNames() []string {
 	}
 	return names
 }
+
 func (c ChannelManage) PublicName() string {
 	for _, n := range c.Names {
 		if n.Active {
@@ -186,6 +188,7 @@ func (c ChannelManage) PublicName() string {
 	}
 	return c.Username
 }
+
 func (a ChannelManage) NameToggle(b ChannelManage) Username {
 	for _, n := range b.Names {
 		if n.Collectible {
@@ -203,6 +206,7 @@ type PublicChannel struct {
 	Chat     Chat
 	Username string
 }
+
 type ChannelNames interface {
 	CheckChannelName(context.Context, int64, string) error
 	PublicChannels(context.Context, int64) ([]PublicChannel, error)
@@ -219,11 +223,13 @@ type ChannelMessages struct {
 	Enabled bool
 	Price   int
 }
+
 type DiscussionGroup struct {
 	Chat                 Chat
 	Username             string
 	Basic, Forum, Hidden bool
 }
+
 type ChannelDiscussions interface {
 	DiscussionGroups(context.Context, int64) ([]DiscussionGroup, error)
 	DiscussionDetails(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
@@ -245,6 +251,7 @@ func (a AllowedReactions) CustomCount() int {
 	}
 	return n
 }
+
 func (a AllowedReactions) EveryStandard() bool {
 	if len(a.Standard) == 0 {
 		return a.All

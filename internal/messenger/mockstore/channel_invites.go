@@ -43,6 +43,7 @@ func (s *Store) initInvites() {
 	s.managed.Links = 7
 	s.requestsDemo = []model.ChannelPerson{{Chat: model.Chat{ID: 580, Title: "Анна Воронова"}, Date: now - 3600}, {Chat: model.Chat{ID: 581, Title: "Jacob Green"}, Date: now - 7200}}
 }
+
 func (s *Store) Invites(ctx context.Context, id, owner int64, revoked bool, last model.ChannelInvite) (out model.InviteList, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -53,6 +54,7 @@ func (s *Store) Invites(ctx context.Context, id, owner int64, revoked bool, last
 	}
 	return out, ctx.Err()
 }
+
 func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b model.ChannelInvite) (model.ChannelInvite, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -96,6 +98,7 @@ func (s *Store) EditInvite(ctx context.Context, id int64, k model.InviteEdit, b 
 	}
 	return b, ctx.Err()
 }
+
 func (s *Store) Importers(ctx context.Context, id int64, link string, requested bool, q string, last model.ChannelPerson) (out model.PeoplePage, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -111,6 +114,7 @@ func (s *Store) Importers(ctx context.Context, id int64, link string, requested 
 	}
 	return out, ctx.Err()
 }
+
 func (s *Store) JoinRequest(ctx context.Context, id, user int64, approve bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

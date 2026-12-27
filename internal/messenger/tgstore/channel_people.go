@@ -19,6 +19,7 @@ func telegramAdmin(r model.AdminRights) tg.ChatAdminRights {
 	}
 	return a
 }
+
 func (s *Store) personChat(id int64) model.Chat {
 	p := s.managePeer(id)
 	c := model.Chat{ID: id, Title: p.Name, Kind: model.KindUser}
@@ -30,6 +31,7 @@ func (s *Store) personChat(id int64) model.Chat {
 	}
 	return p.withMetadata(c)
 }
+
 func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson {
 	p := model.ChannelPerson{Member: true}
 	var id, by int64
@@ -68,6 +70,7 @@ func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson 
 	}
 	return p
 }
+
 func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q string, offset int) (page model.PeoplePage, err error) {
 	if kind == model.Subscribers {
 		s.history.mu.Lock()
@@ -149,6 +152,7 @@ func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q s
 	}
 	return page, nil
 }
+
 func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (person model.ChannelPerson, err error) {
 	if !s.CanManage(id) {
 		return person, model.ErrChatInaccessible
@@ -172,6 +176,7 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (pers
 	s.rememberPeers(res.Users, res.Chats)
 	return s.participant(res.Participant), nil
 }
+
 func (s *Store) ChangePerson(ctx context.Context, id int64, person model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
 	rights := s.managePeer(id).Rights
 	c := model.ChannelManage{Creator: rights.Creator, Rights: rights.Management}

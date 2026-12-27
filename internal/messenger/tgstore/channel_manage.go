@@ -4,11 +4,13 @@ package tgstore
 
 import (
 	"context"
-	"github.com/gotd/td/tg"
-	"github.com/gotd/td/tgerr"
-	"komarugram/internal/messenger/model"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"komarugram/internal/messenger/model"
 )
 
 func adminRights(a tg.ChatAdminRights) model.AdminRights {
@@ -28,12 +30,14 @@ func (s *Store) CanManage(chat int64) bool {
 	c.mu.Unlock()
 	return p.Kind == "channel" && p.Rights.Broadcast && !p.Rights.Left && !p.Rights.Monoforum && (p.Rights.Admin || p.Rights.Creator)
 }
+
 func (s *Store) ManageRevision(chat int64) uint64 {
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.manageRev[chat]
 }
+
 func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelManage, err error) {
 	if !s.CanManage(chat) {
 		return m, model.ErrChatInaccessible
@@ -61,7 +65,16 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if ch.Min {
 			r = p.Rights
 		}
-		m = model.ChannelManage{Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management, Title: ch.Title, About: f.About, Username: ch.Username, Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level, Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles, AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest, NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants, Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount, Requests: f.RequestsPending}
+		m = model.ChannelManage{
+			Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management,
+			Title: ch.Title, About: f.About, Username: ch.Username,
+			Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level,
+			Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles,
+			AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest,
+			NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants,
+			Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount,
+			Requests: f.RequestsPending,
+		}
 		s.history.mu.Lock()
 		if s.history.manageView == nil {
 			s.history.manageView = map[int64]bool{}
@@ -116,6 +129,7 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 	}
 	return l
 }
+
 func (s *Store) manageLimits() model.ChannelLimits {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,6 +138,7 @@ func (s *Store) manageLimits() model.ChannelLimits {
 	}
 	return model.DefaultChannelLimits()
 }
+
 func (s *Store) canEditChannel(id int64, right model.AdminRights) bool {
 	if !s.CanManage(id) {
 		return false
@@ -134,6 +149,7 @@ func (s *Store) canEditChannel(id int64, right model.AdminRights) bool {
 	r := c.peers[id].Rights
 	return r.Creator || right != 0 && r.Management&right == right
 }
+
 func (s *Store) channelChanged(ctx context.Context, id int64, updates tg.UpdatesClass, err error) error {
 	if err != nil && !tgerr.Is(err, "CHAT_NOT_MODIFIED", "CHAT_ABOUT_NOT_MODIFIED", "CHAT_TITLE_NOT_MODIFIED", "USERNAME_NOT_MODIFIED") {
 		return err
@@ -149,6 +165,7 @@ func (s *Store) channelChanged(ctx context.Context, id int64, updates tg.Updates
 	s.changed()
 	return nil
 }
+
 func requireChannelLevel(ctx context.Context, api *tg.Client, p peerRecord, level int) error {
 	status, err := api.PremiumGetBoostsStatus(ctx, p.input())
 	if err != nil {
@@ -159,6 +176,7 @@ func requireChannelLevel(ctx context.Context, api *tg.Client, p peerRecord, leve
 	}
 	return nil
 }
+
 func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, b model.ChannelManage) error {
 	right := model.AdminInfo
 	if k >= model.ChannelDeactivate && k <= model.ChannelProtect {
@@ -249,6 +267,7 @@ func channelNameError(err error) error {
 	}
 	return profileError(err)
 }
+
 func (s *Store) CheckChannelName(ctx context.Context, id int64, name string) error {
 	if !s.canEditChannel(id, 0) {
 		return model.ErrChatInaccessible
@@ -264,6 +283,7 @@ func (s *Store) CheckChannelName(ctx context.Context, id int64, name string) err
 	}
 	return channelNameError(err)
 }
+
 func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicChannel, error) {
 	if !s.canEditChannel(id, 0) {
 		return nil, model.ErrChatInaccessible
@@ -286,6 +306,7 @@ func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicCha
 	}
 	return out, nil
 }
+
 func (s *Store) HasChannelInvites(ctx context.Context, id int64) (bool, error) {
 	if !s.canEditChannel(id, 0) {
 		return false, model.ErrChatInaccessible

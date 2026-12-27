@@ -10,6 +10,7 @@ import (
 
 	"gio-mw/widget/slider"
 	"gioui.org/layout"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 )
@@ -70,6 +71,7 @@ func (m *managePage) discussion() {
 		return manageColumn(gtx, v.card(0, rows...))
 	}
 }
+
 func (m *managePage) selectDiscussion(g model.DiscussionGroup, l localization.Catalog) {
 	if g.Forum {
 		m.info.modal.Toast(l.T("manage.forum"))
@@ -117,6 +119,7 @@ func channelPrices(maximum, current int) []int {
 	slices.Sort(values)
 	return slices.Compact(values)
 }
+
 func (m *managePage) directRow(l localization.Catalog) layout.Widget {
 	d, v := m.draft.Direct, m.top()
 	value := l.T("manage.off")
@@ -136,6 +139,7 @@ func (m *managePage) directRow(l localization.Catalog) layout.Widget {
 		return it.layoutWith(gtx, func(gtx layout.Context) layout.Dimensions { return iconDirectMessages(gtx, scheme(gtx).Primary.Color) }, n, l.T("manage.direct"), func(gtx layout.Context) layout.Dimensions { return giftPrice(gtx, int64(d.Price)) })
 	}
 }
+
 func (m *managePage) direct() {
 	v := m.push("direct")
 	d, limits := m.draft.Direct, m.draft.Limits

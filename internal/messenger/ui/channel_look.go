@@ -9,7 +9,6 @@ import (
 	"strconv"
 
 	"gio-mw/token"
-
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -49,6 +48,7 @@ func (m *managePage) look() *lookPage {
 	v.reload()
 	return p
 }
+
 func optionFor(colors []model.ColorOption, value model.ChannelColor) model.ColorOption {
 	for _, c := range colors {
 		if c.Color.Index == value.Index {
@@ -58,6 +58,7 @@ func optionFor(colors []model.ColorOption, value model.ChannelColor) model.Color
 	}
 	return model.ColorOption{Color: model.PeerColor{Index: value.Index, Pattern: value.Pattern}}
 }
+
 func (p *lookPage) applyStyle() {
 	m := p.m
 	a, b, limits := m.original.Style, p.value, m.draft.Limits
@@ -108,6 +109,7 @@ func (p *lookPage) applyStyle() {
 		p.applyStyle()
 	})
 }
+
 func (m *managePage) locked(l localization.Catalog, n int) bool {
 	if n <= m.draft.Level {
 		return false
@@ -115,6 +117,7 @@ func (m *managePage) locked(l localization.Catalog, n int) bool {
 	m.info.modal.Toast(levelText(l, n))
 	return true
 }
+
 func (p *lookPage) swatches(key string, colors []model.ColorOption, value *model.ChannelColor, l localization.Catalog) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		step := gtx.Dp(48)
@@ -158,6 +161,7 @@ func (p *lookPage) swatches(key string, colors []model.ColorOption, value *model
 		return layout.Dimensions{Size: image.Pt(width, ((len(colors)+cols-1)/cols)*step)}
 	}
 }
+
 func (p *lookPage) preview(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m := p.m
 	look := colorQuote(gtx, optionFor(p.colors.Reply, p.value.Reply).Color)
@@ -189,6 +193,7 @@ func (p *lookPage) preview(gtx layout.Context, l localization.Catalog) layout.Di
 		}, l)
 	})
 }
+
 func (p *lookPage) header(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	c := optionFor(p.colors.Profile, p.value.Profile).Color
 	preview := &p.cover
@@ -213,6 +218,7 @@ func (p *lookPage) header(gtx layout.Context, l localization.Catalog) layout.Dim
 	}
 	return dims
 }
+
 func (p *lookPage) decoration(key string, level int, selected *int64, l localization.Catalog) layout.Widget {
 	m := p.m
 	icon := iconReacted
@@ -241,6 +247,7 @@ func (p *lookPage) decoration(key string, level int, selected *int64, l localiza
 	})
 	return func(gtx layout.Context) layout.Dimensions { it.trailingPx = gtx.Dp(30); return row(gtx) }
 }
+
 func (p *lookPage) chooseDecoration(key string, level int, selected *int64) {
 	m := p.m
 	v := m.push(key)
@@ -299,8 +306,25 @@ func (p *lookPage) chooseDecoration(key string, level int, selected *int64) {
 		return manageColumn(gtx, v.card(0, rows...))
 	}
 }
+
 func (p *lookPage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	b, m := &p.value, p.m
 	limits := m.draft.Limits
-	return manageColumn(gtx, p.card(0, func(gtx layout.Context) layout.Dimensions { return p.preview(gtx, l) }, manageHint(l.T("manage.nameColor")), p.swatches("name", p.colors.Reply, &b.Reply, l), p.decoration("replyIcon", limits.ReplyIcon, &b.Reply.Pattern, l)), p.card(1, p.row("wallpaper", iconWallpaper, l.T("manage.wallpaper"), "", func() { m.wallpaper() })), p.card(2, func(gtx layout.Context) layout.Dimensions { return p.header(gtx, l) }, manageHint(l.T("manage.profileColor")), p.swatches("profile", p.colors.Profile, &b.Profile, l), p.decoration("pattern", limits.Pattern, &b.Profile.Pattern, l), p.row("reset", iconDelete, l.T("manage.resetProfile"), "", func() { b.Profile = model.ChannelColor{Index: -1} })), p.card(3, p.decoration("status", limits.Status, &b.Status, l)))
+	return manageColumn(gtx,
+		p.card(0,
+			func(gtx layout.Context) layout.Dimensions { return p.preview(gtx, l) },
+			manageHint(l.T("manage.nameColor")),
+			p.swatches("name", p.colors.Reply, &b.Reply, l),
+			p.decoration("replyIcon", limits.ReplyIcon, &b.Reply.Pattern, l),
+		),
+		p.card(1, p.row("wallpaper", iconWallpaper, l.T("manage.wallpaper"), "", func() { m.wallpaper() })),
+		p.card(2,
+			func(gtx layout.Context) layout.Dimensions { return p.header(gtx, l) },
+			manageHint(l.T("manage.profileColor")),
+			p.swatches("profile", p.colors.Profile, &b.Profile, l),
+			p.decoration("pattern", limits.Pattern, &b.Profile.Pattern, l),
+			p.row("reset", iconDelete, l.T("manage.resetProfile"), "", func() { b.Profile = model.ChannelColor{Index: -1} }),
+		),
+		p.card(3, p.decoration("status", limits.Status, &b.Status, l)),
+	)
 }

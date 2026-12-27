@@ -5,19 +5,26 @@ package ui
 import (
 	"context"
 	"errors"
-	"gioui.org/f32"
-	"gioui.org/layout"
 	"image"
 	"image/png"
-	"komarugram/internal/messenger/localization"
-	"komarugram/internal/messenger/model"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"gioui.org/f32"
+	"gioui.org/io/pointer"
+	"gioui.org/layout"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
 )
 
 func (h *columnHarness) manageChannel() *managePage {
+	return h.manageNamed("Управление каналом")
+}
+
+func (h *columnHarness) manageNamed(name string) *managePage {
 	h.t.Helper()
 	h.a.open(chatPick{ID: 8})
 	waitFor(h.t, "channel", h.frame, func() bool { return h.a.history.chat == 8 })
@@ -27,11 +34,12 @@ func (h *columnHarness) manageChannel() *managePage {
 	c, _ := h.a.selectedChat()
 	p := h.a.info
 	p.Open(c)
-	waitFor(h.t, "channel pencil", h.frame, func() bool { return h.shows("Управление каналом") && p.modal.Entered() })
-	h.tap("Управление каналом")
+	waitFor(h.t, "channel pencil", h.frame, func() bool { return h.shows(name) && p.modal.Entered() })
+	h.tap(name)
 	waitFor(h.t, "channel management", h.frame, func() bool { return p.manage != nil && p.manage.ready })
 	return p.manage
 }
+
 func TestManageChannel(t *testing.T) {
 	for _, size := range []image.Point{image.Pt(1000, 800), phoneSize} {
 		h := newColumnHarness(t, size)
@@ -45,6 +53,7 @@ func TestManageChannel(t *testing.T) {
 		waitFor(t, "closed", h.frame, func() bool { return !m.info.visible })
 	}
 }
+
 func TestManageRecovery(t *testing.T) {
 	h := newColumnHarness(t, phoneSize)
 	m := h.manageChannel()
@@ -55,6 +64,7 @@ func TestManageRecovery(t *testing.T) {
 		t.Fatal("management kept after a panic")
 	}
 }
+
 func TestRenderChannelManage(t *testing.T) { rendering(t, renderManagement) }
 func renderManagement(t *testing.T) {
 	dir := os.Getenv("CHANNEL_MANAGE_PNG_DIR")
@@ -64,12 +74,16 @@ func renderManagement(t *testing.T) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"light", "dark", "phone"} {
+	for _, mode := range []string{"light", "dark", "phone", "english"} {
 		size := image.Pt(1000, 800)
-		if mode == "phone" {
+		lang, title := "ru", "Управление каналом"
+		if mode == "english" {
+			lang, title = "en", "Manage Channel"
+		}
+		if mode == "phone" || mode == "english" {
 			size = phoneSize
 		}
-		h := newColumnHarness(t, size)
+		h := newColumnHarnessLanguage(t, size, lang)
 		h.dark = mode == "dark"
 		shoot := func(name string) {
 			t.Helper()
@@ -87,12 +101,56 @@ func renderManagement(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		m := h.manageChannel()
+		m := h.manageNamed(title)
 		shoot("home")
+		l := m.top().catalog
+		hover := func(name, label string) {
+			t.Helper()
+			h.frames(2)
+			matches := semanticsOf(&h.router).labeled(label)
+			if len(matches) == 0 {
+				t.Fatalf("%s: missing %q in %s", mode, label, name)
+			}
+			b := matches[len(matches)-1].Desc.Bounds
+			move := func(at image.Point) {
+				h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(at)})
+				h.frames(12)
+			}
+			move(b.Min.Add(b.Max).Div(2))
+			shoot("hover-" + name)
+			move(image.Pt(1, 1))
+		}
+		hover("section", l.T("manage.type"))
+		home := m.top()
+		home.scroll.list.Position.Offset = 5000
+		h.frames(4)
+		shoot("home-actions")
+		h.animated = true
+		h.frames(20)
+		m.draft.Requests = 0
+		h.frames(4)
+		shoot("requests-out")
+		m.draft.Requests = m.original.Requests
+		m.draft.Signatures = false
+		home.scroll.list.Position = layout.Position{Offset: 320}
+		h.frames(22)
+		m.draft.Signatures = true
+		h.frames(4)
+		shoot("authors-in")
+		h.animated = false
+		home.scroll.list.Position = layout.Position{}
+		h.frames(3)
+		m.saving = true
+		home.job = make(chan func(localization.Catalog))
+		shoot("saving")
+		m.saving = false
+		home.job = nil
+		h.frames(3)
 		look := m.look()
 		waitFor(t, "palette", h.frame, func() bool { return m.top().job == nil })
 		h.frames(10)
 		shoot("look")
+		hover("color", l.Format("manage.color", map[string]string{"number": "2"}))
 		look.scroll.list.Position.Offset = 500
 		h.frames(4)
 		shoot("look-profile")
@@ -135,6 +193,7 @@ func renderManagement(t *testing.T) {
 		links := m.invites(0)
 		waitFor(t, "links", h.frame, func() bool { return links.job == nil })
 		shoot("invites")
+		hover("link", "Material Weekly")
 		links.scroll.list.Position.Offset = 500
 		h.frames(5)
 		shoot("invites-bottom")
@@ -177,6 +236,12 @@ func renderManagement(t *testing.T) {
 			page := m.people(kind)
 			waitFor(t, "people", h.frame, func() bool { return page.job == nil })
 			shoot(page.key)
+			if kind == model.Subscribers {
+				hover("person", "Анна Смирнова")
+			}
+			if kind == model.Blacklist {
+				hover("button", l.T("blocked.unblock"))
+			}
 			if kind == model.Administrators {
 				page.rights(page.people[1])
 				h.frames(5)
@@ -232,8 +297,12 @@ func renderManagement(t *testing.T) {
 		m.draft.Level = 0
 		m.draft.Creator = false
 		shoot("level")
+		m.draft.CanViewMembers = false
 		m.draft.Rights = model.AdminAdd
 		shoot("limited")
+		m.draft.Rights = model.AdminInfo
+		h.frames(3)
+		shoot("info-only")
 		m.draft = m.original
 		m.title.editor.SetText("New title")
 		h.frames(2)
@@ -269,6 +338,7 @@ func (s *failingManager) SaveChannel(ctx context.Context, id int64, k model.Chan
 	}
 	return s.ChannelManager.SaveChannel(ctx, id, k, b)
 }
+
 func TestChannelSave(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 800))
 	m := h.manageChannel()
@@ -291,6 +361,7 @@ func TestChannelSave(t *testing.T) {
 		t.Fatal(s.sent)
 	}
 }
+
 func TestManageExit(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 800))
 	m := h.manageChannel()
@@ -386,6 +457,7 @@ func TestChannelDiscussion(t *testing.T) {
 		t.Fatal(b, err)
 	}
 }
+
 func TestChannelDirectPrices(t *testing.T) {
 	steps := channelPrices(10000, 119)
 	for _, n := range []int{0, 99, 100, 119, 990, 1000, 1100, 10000} {
@@ -444,4 +516,27 @@ func TestChannelInvite(t *testing.T) {
 	waitFor(t, "approved", h.frame, func() bool { return m.top().job == nil && m.draft.Requests == 1 })
 	h.tap("Отклонить")
 	waitFor(t, "no requests", h.frame, func() bool { return len(m.stack) == 1 && m.draft.Requests == 0 })
+}
+
+func TestManageRows(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	for _, test := range []struct {
+		creator bool
+		rights  model.AdminRights
+		want    []string
+	}{
+		{true, 0, []string{"type", "discussion", "direct", "look", "reactions", "links", "admins", "members", "requests", "blacklist", "recent", "delete"}},
+		{false, model.AdminAdd, []string{"links", "admins", "requests", "blacklist", "recent"}},
+		{false, model.AdminInfo, []string{"discussion", "direct", "look", "reactions", "admins", "blacklist", "recent"}},
+	} {
+		m.draft.Creator, m.draft.Rights, m.draft.CanViewMembers = test.creator, test.rights, false
+		clear(m.top().rows)
+		h.frames(2)
+		for _, k := range []string{"type", "discussion", "direct", "look", "reactions", "links", "admins", "members", "requests", "blacklist", "recent", "delete"} {
+			if (m.top().rows[k] != nil) != slices.Contains(test.want, k) {
+				t.Errorf("creator %v rights %v: unexpected visibility for %s", test.creator, test.rights, k)
+			}
+		}
+	}
 }

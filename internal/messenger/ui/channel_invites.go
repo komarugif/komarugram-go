@@ -11,6 +11,7 @@ import (
 	"gio-mw/token"
 	"gioui.org/layout"
 	"gioui.org/widget"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 )
@@ -47,6 +48,7 @@ func (m *managePage) invites(owner int64) *invitePage {
 	v.reload()
 	return p
 }
+
 func (p *invitePage) more(list *model.InviteList) {
 	last := list.Links[len(list.Links)-1]
 	revoked := list == &p.revoked
@@ -61,6 +63,7 @@ func (p *invitePage) more(list *model.InviteList) {
 		list.More = page.More
 	})
 }
+
 func (p *invitePage) write(action model.InviteEdit, b model.ChannelInvite) {
 	m := p.m
 	manageJob(m, func(ctx context.Context) (model.ChannelInvite, error) {
@@ -90,6 +93,7 @@ func (p *invitePage) write(action model.InviteEdit, b model.ChannelInvite) {
 		p.reload()
 	})
 }
+
 func (p *invitePage) confirm(k model.InviteEdit, b model.ChannelInvite, l localization.Catalog) {
 	ask, action := "revokeAsk", "revoke"
 	if b.Permanent {
@@ -103,6 +107,7 @@ func (p *invitePage) confirm(k model.InviteEdit, b model.ChannelInvite, l locali
 	}
 	p.m.ask(l.T("manage."+ask), l.T("manage."+action), func() { p.write(k, b) })
 }
+
 func (p *invitePage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m, v := p.m, p.manageSection
 	var first, links, owners, old []layout.Widget
@@ -137,6 +142,7 @@ func (p *invitePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 	}
 	return manageColumn(gtx, v.card(0, first...), v.card(1, links...), v.card(2, owners...), v.card(3, old...))
 }
+
 func inviteDetail(b model.ChannelInvite, l localization.Catalog) string {
 	count := func(key string, n int) string {
 		return l.Format("manage."+key, map[string]string{"count": groupDigits(n)})
@@ -153,14 +159,14 @@ func inviteDetail(b model.ChannelInvite, l localization.Catalog) string {
 			parts = append(parts, when.Format("02.01.2006 15:04"))
 		}
 	}
-	if b.Approval {
-		parts = append(parts, l.T("manage.approval"))
-	}
 	if b.Requested > 0 {
-		parts = append(parts, groupDigits(b.Requested))
+		parts = append(parts, l.T("manage.requests")+" · "+groupDigits(b.Requested))
+	} else if b.Approval {
+		parts = append(parts, l.T("manage.approval"))
 	}
 	return strings.Join(parts, "  ·  ")
 }
+
 func inviteTone(gtx layout.Context, b model.ChannelInvite) token.MatColor {
 	sc := scheme(gtx)
 	now := int(time.Now().Unix())
@@ -178,6 +184,7 @@ func inviteTone(gtx layout.Context, b model.ChannelInvite) token.MatColor {
 	}
 	return sc.Primary.Color
 }
+
 func (p *invitePage) link(b model.ChannelInvite, l localization.Catalog) layout.Widget {
 	it := p.item(b.URL)
 	c := p.controls[b.URL]
@@ -204,13 +211,18 @@ func (p *invitePage) link(b model.ChannelInvite, l localization.Catalog) layout.
 				p.detail(b)
 			}
 		}
-		dims := it.layout(gtx, func(gtx layout.Context) layout.Dimensions { return iconLink(gtx, inviteTone(gtx, b)) }, gtx.Dp(24), title, inviteDetail(b, l))
+		dims := it.layoutWith(gtx, func(gtx layout.Context) layout.Dimensions {
+			return iconLink(gtx, inviteTone(gtx, b))
+		}, gtx.Dp(24), title, func(gtx layout.Context) layout.Dimensions {
+			return label(gtx, inviteDetail(b, l), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
+		})
 		if c.more.Clicked(gtx) || c.context(gtx, dims.Size) {
 			p.actions(b, l)
 		}
 		return dims
 	}
 }
+
 func (p *invitePage) actions(b model.ChannelInvite, l localization.Catalog) {
 	m := p.m
 	if b.Revoked {
@@ -229,6 +241,7 @@ func (p *invitePage) actions(b model.ChannelInvite, l localization.Catalog) {
 	}
 	m.menu.show(append(items, manageAction{iconDelete, l.T("manage." + key), func() { p.confirm(model.RevokeInvite, b, l) }})...)
 }
+
 func (p *invitePage) detail(b model.ChannelInvite) {
 	m := p.m
 	v := m.push("linkPage")

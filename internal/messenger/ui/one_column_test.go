@@ -51,7 +51,11 @@ type columnHarness struct {
 }
 
 func newColumnHarness(t *testing.T, size image.Point) *columnHarness {
-	w := newSettingsWindow(t, "ru", preferences.ThemeLight, size)
+	return newColumnHarnessLanguage(t, size, "ru")
+}
+
+func newColumnHarnessLanguage(t *testing.T, size image.Point, lang string) *columnHarness {
+	w := newSettingsWindow(t, lang, preferences.ThemeLight, size)
 	t.Cleanup(w.close)
 	w.a.section = section{kind: sectionAll}
 	h := &columnHarness{settingsWindow: w, t: t, now: time.Unix(1000, 0), size: size}

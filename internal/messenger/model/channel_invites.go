@@ -11,14 +11,17 @@ type ChannelInvite struct {
 	Date, Expires, Limit, Used, Requested, Price int
 	Approval, Permanent, Revoked                 bool
 }
+
 type InviteOwner struct {
 	Chat  Chat
 	Count int
 }
+
 type InviteList struct {
 	Links []ChannelInvite
 	More  bool
 }
+
 type InviteEdit int
 
 const (

@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/gotd/td/tg"
+
 	"komarugram/internal/messenger/model"
 )
 
@@ -29,6 +30,7 @@ func discussionGroup(raw tg.ChatClass) (g model.DiscussionGroup) {
 	}
 	return
 }
+
 func (s *Store) channelLinks(ctx context.Context, api *tg.Client, ch *tg.Channel, f *tg.ChannelFull, chats []tg.ChatClass, m *model.ChannelManage) error {
 	m.Direct.Enabled = ch.BroadcastMessagesAllowed
 	found := false
@@ -67,6 +69,7 @@ func (s *Store) channelLinks(ctx context.Context, api *tg.Client, ch *tg.Channel
 	}
 	return nil
 }
+
 func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.DiscussionGroup, error) {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return nil, model.ErrChatInaccessible
@@ -89,6 +92,7 @@ func (s *Store) DiscussionGroups(ctx context.Context, id int64) ([]model.Discuss
 	}
 	return groups, nil
 }
+
 func (s *Store) DiscussionDetails(ctx context.Context, id int64, g model.DiscussionGroup) (model.DiscussionGroup, error) {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return g, model.ErrChatInaccessible

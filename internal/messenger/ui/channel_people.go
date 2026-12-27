@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"image"
-
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +27,7 @@ type manageAction struct {
 	text string
 	do   func()
 }
+
 type manageMenu struct {
 	menu                 contextMenu
 	actions              []manageAction
@@ -43,6 +43,7 @@ func (menu *manageMenu) show(items ...manageAction) {
 	menu.buttons = make([]surface, len(items))
 	menu.open = true
 }
+
 func (menu *manageMenu) update(gtx layout.Context) bool {
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &menu.area, Kinds: pointer.Press})
@@ -75,6 +76,7 @@ func (menu *manageMenu) update(gtx layout.Context) bool {
 	}
 	return true
 }
+
 func (menu *manageMenu) layout(gtx layout.Context) {
 	if !menu.open {
 		pass := pointer.PassOp{}.Push(gtx.Ops)
@@ -155,6 +157,7 @@ func (m *managePage) people(k model.PeopleKind) *peoplePage {
 	v.reload()
 	return p
 }
+
 func (p *peoplePage) load(more, delay bool) {
 	offset := 0
 	if more {
@@ -197,6 +200,7 @@ func (p *peoplePage) load(more, delay bool) {
 	})
 	p.soft = delay || more
 }
+
 func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
 	for {
 		if _, ok := p.search.Update(gtx); !ok {
@@ -213,6 +217,7 @@ func (p *peoplePage) edit(gtx layout.Context, l localization.Catalog) {
 		p.load(true, false)
 	}
 }
+
 func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m, v := p.m, p.manageSection
 	b := m.draft
@@ -258,6 +263,7 @@ func (p *peoplePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 		}))
 	})
 }
+
 func (m *managePage) profile(c model.Chat) {
 	p := m.info
 	p.openStep(p.step(), func() { p.OpenOver(c, func() { p.Close(); p.manageOpen(c, false) }) })
@@ -307,6 +313,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 	}
 	return d
 }
+
 func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 	m := p.m
 	items := []manageAction{{iconProfile, l.T("manage.profile"), func() { m.profile(a.Chat) }}}
@@ -325,6 +332,7 @@ func (p *peoplePage) actions(a model.ChannelPerson, l localization.Catalog) {
 	}
 	m.menu.show(items...)
 }
+
 func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 	m := p.m
 	if p.kind == model.Ban {
@@ -360,12 +368,15 @@ func (p *peoplePage) choose(a model.ChannelPerson, l localization.Catalog) {
 		next()
 	})
 }
+
 func personText(l localization.Catalog, key string, a model.ChannelPerson) string {
 	return l.Format("manage."+key, map[string]string{"user": a.Chat.Title})
 }
+
 func (p *peoplePage) demote(a model.ChannelPerson, l localization.Catalog) {
 	p.m.ask(personText(l, "removeAdminAsk", a), l.T("manage.removeAdmin"), func() { p.change(a, model.RemoveAdmin, 0, nil) })
 }
+
 func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 	m := p.m
 	if !m.draft.Editable(a) || a.Admin && !m.draft.Can(model.AdminGrant) {
@@ -385,6 +396,7 @@ func (p *peoplePage) ban(a model.ChannelPerson, l localization.Catalog) {
 		}
 	})
 }
+
 func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r model.AdminRights, after func()) {
 	m := p.m
 	manageJob(m, func(ctx context.Context) (bool, error) { return true, p.store.ChangePerson(ctx, m.id, a, action, r) }, func(_ bool, err error, l localization.Catalog) {
@@ -434,6 +446,7 @@ func (p *peoplePage) change(a model.ChannelPerson, action model.PersonAction, r 
 		m.top().reload()
 	})
 }
+
 func (p *peoplePage) rights(a model.ChannelPerson) {
 	m := p.m
 	v := m.push("rights")

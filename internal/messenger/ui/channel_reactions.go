@@ -12,6 +12,7 @@ import (
 
 	"gio-mw/widget/slider"
 	"gioui.org/layout"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 )
@@ -38,6 +39,7 @@ func (m *managePage) emoji(l localization.Catalog, choose func(model.PickerItem)
 		})
 	}
 }
+
 func (m *managePage) reactionRow(l localization.Catalog) layout.Widget {
 	a := m.draft.Reactions
 	state := l.T("manage.off")
@@ -50,6 +52,7 @@ func (m *managePage) reactionRow(l localization.Catalog) layout.Widget {
 	}
 	return m.top().row("reactions", iconReacted, l.T("manage.reactions"), state, func() { m.reactions() })
 }
+
 func (m *managePage) reactions() {
 	v := m.push("reactions")
 	store := m.store.(model.ChannelReactions)

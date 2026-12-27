@@ -9,6 +9,7 @@ import (
 
 	"github.com/gotd/td/telegram/uploader"
 	"github.com/gotd/td/tg"
+
 	"komarugram/internal/messenger/chattheme"
 	"komarugram/internal/messenger/model"
 )
@@ -29,6 +30,7 @@ func channelStyle(ch *tg.Channel) (out model.ChannelStyle) {
 	}
 	return out
 }
+
 func palette(raw tg.HelpPeerColorsClass, current int, profile bool) []model.ColorOption {
 	var out []model.ColorOption
 	list, ok := raw.(*tg.HelpPeerColors)
@@ -47,6 +49,7 @@ func palette(raw tg.HelpPeerColorsClass, current int, profile bool) []model.Colo
 	}
 	return out
 }
+
 func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.ChannelPalette, err error) {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return out, model.ErrChatInaccessible
@@ -104,6 +107,7 @@ func (s *Store) ChannelPalette(ctx context.Context, id int64) (out model.Channel
 	}
 	return out, nil
 }
+
 func colorRequest(ch tg.InputChannelClass, c model.ChannelColor, profile bool) *tg.ChannelsUpdateColorRequest {
 	r := &tg.ChannelsUpdateColorRequest{Channel: ch, ForProfile: profile}
 	if c.Index >= 0 {
@@ -112,6 +116,7 @@ func colorRequest(ch tg.InputChannelClass, c model.ChannelColor, profile bool) *
 	r.SetBackgroundEmojiID(c.Pattern)
 	return r
 }
+
 func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart, b model.ChannelStyle, required int) error {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return model.ErrChatInaccessible
@@ -144,6 +149,7 @@ func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart
 	}
 	return s.channelChanged(ctx, id, updates, err)
 }
+
 func paperSettings(w *model.ChatWallpaper) tg.WallPaperSettings {
 	v := tg.WallPaperSettings{Motion: w.Motion, Blur: w.Blur, Intensity: w.Intensity, Rotation: w.Rotation}
 	for i, set := range []func(int){v.SetBackgroundColor, v.SetSecondBackgroundColor, v.SetThirdBackgroundColor, v.SetFourthBackgroundColor} {
@@ -153,6 +159,7 @@ func paperSettings(w *model.ChatWallpaper) tg.WallPaperSettings {
 	}
 	return v
 }
+
 func (s *Store) SetChannelWallpaper(ctx context.Context, id int64, b model.WallpaperChoice) error {
 	if !s.canEditChannel(id, model.AdminInfo) {
 		return model.ErrChatInaccessible

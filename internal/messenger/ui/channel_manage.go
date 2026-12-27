@@ -4,16 +4,18 @@ package ui
 
 import (
 	"context"
+	"image"
+	"time"
+
 	"gio-mw/wdk"
 	"gio-mw/widget/button"
 	"gio-mw/widget/toggle"
 	"gioui.org/layout"
 	"gioui.org/widget"
-	"image"
+
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"time"
 )
 
 type managePage struct {
@@ -66,12 +68,15 @@ func canManage(store any, id int64, kind model.ChatKind) bool {
 	s, ok := store.(model.ChannelManager)
 	return ok && kind == model.KindChannel && s.CanManage(id)
 }
+
 func (p *chatInfo) canManage() bool {
 	return p.own == nil && !p.closed && canManage(p.source, p.chat.ID, p.chat.Kind)
 }
+
 func (p *chatInfo) inSection() bool {
 	return p.section != "" || p.themePage || p.qr.shown || p.manage != nil
 }
+
 func (p *chatInfo) stopManagement() {
 	if m := p.manage; m != nil {
 		for _, v := range m.stack {
@@ -83,6 +88,7 @@ func (p *chatInfo) stopManagement() {
 		p.manage = nil
 	}
 }
+
 func (p *chatInfo) openManagement() {
 	if !p.canManage() {
 		return
@@ -98,12 +104,14 @@ func (p *chatInfo) openManagement() {
 	v.reload = m.read
 	m.read()
 }
+
 func (m *managePage) push(key string) *manageSection {
 	v := &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
 	m.stack = append(m.stack, v)
 	m.info.invalidate()
 	return v
 }
+
 func (m *managePage) top() *manageSection { return m.stack[len(m.stack)-1] }
 func (m *managePage) back() {
 	if m.saving {
@@ -124,6 +132,7 @@ func (m *managePage) back() {
 	}
 	m.info.invalidate()
 }
+
 func (v *manageSection) stop() {
 	if v.cancel != nil {
 		v.cancel()
@@ -149,6 +158,7 @@ func manageJob[T any](m *managePage, work func(context.Context) (T, error), take
 		deliver(work(ctx))
 	}()
 }
+
 func (m *managePage) read() {
 	m.revision = m.store.ManageRevision(m.id)
 	manageJob(m, func(ctx context.Context) (model.ChannelManage, error) { return m.store.ChannelManage(ctx, m.id) }, func(data model.ChannelManage, err error, l localization.Catalog) {
@@ -163,10 +173,12 @@ func (m *managePage) read() {
 		m.about.editor.Submit = false
 	})
 }
+
 func (m *managePage) failed(err error, l localization.Catalog) {
 	m.top().problem = err
 	m.info.modal.Toast(linksErrorText(err, l))
 }
+
 func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	m.drawing = true
 	v := m.top()
@@ -203,12 +215,14 @@ func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	}
 	m.drawing = false
 }
+
 func (m *managePage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	m.drawing = true
 	d := m.content(gtx, l)
 	m.drawing = false
 	return d
 }
+
 func (m *managePage) content(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	v := m.top()
 	if v.job != nil && !v.soft {
@@ -241,6 +255,7 @@ func (m *managePage) content(gtx layout.Context, l localization.Catalog) layout.
 			})
 		}))
 }
+
 func manageColumn(gtx layout.Context, ws ...layout.Widget) layout.Dimensions {
 	var rows []layout.FlexChild
 	for _, w := range ws {
@@ -250,6 +265,7 @@ func manageColumn(gtx layout.Context, ws ...layout.Widget) layout.Dimensions {
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 }
+
 func (v *manageSection) card(i int, ws ...layout.Widget) layout.Widget {
 	if len(ws) == 0 {
 		return nil
@@ -260,12 +276,14 @@ func (v *manageSection) card(i int, ws ...layout.Widget) layout.Widget {
 		})
 	}
 }
+
 func (v *manageSection) item(key string) *settingsItem {
 	if v.rows[key] == nil {
 		v.rows[key] = new(settingsItem)
 	}
 	return v.rows[key]
 }
+
 func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, action func()) layout.Widget {
 	it := v.item(key)
 	it.alignValue = true
@@ -278,6 +296,7 @@ func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, 
 		return it.Layout(gtx, icon, title, sub)
 	}
 }
+
 func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	p, v := m.info, m.top()
 	actions := m.peopleRows(l)

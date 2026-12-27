@@ -4,13 +4,15 @@ package tgstore
 
 import (
 	"context"
+	"testing"
+
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
+
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/middlewares/readonly"
-	"testing"
 )
 
 func managedStore(t *testing.T, channel *tg.Channel, invoke telegram.InvokeFunc) (*Store, int64) {
@@ -22,6 +24,7 @@ func managedStore(t *testing.T, channel *tg.Channel, invoke telegram.InvokeFunc)
 	s.history.mu.Unlock()
 	return s, peerID(&tg.PeerChannel{ChannelID: channel.ID})
 }
+
 func TestChannelManage(t *testing.T) {
 	ch := &tg.Channel{ID: 20, Broadcast: true, Title: "A", AccessHash: 50}
 	ch.SetAdminRights(tg.ChatAdminRights{InviteUsers: true})
@@ -168,6 +171,7 @@ func TestChannelDirect(t *testing.T) {
 		t.Fatal(price)
 	}
 }
+
 func TestChannelDiscussion(t *testing.T) {
 	ch := &tg.Channel{ID: 30, Creator: true, Broadcast: true}
 	group := &tg.Channel{ID: 42, Creator: true, Megagroup: true, AccessHash: 51}
@@ -420,5 +424,49 @@ func TestChannelLook(t *testing.T) {
 	pal := palette(&tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{Hidden: true, ColorID: 4}, {Hidden: true, ColorID: 7}, {ColorID: 5}}}, 7, false)
 	if len(pal) != 2 || pal[0].Color.Index != 7 {
 		t.Fatal(pal)
+	}
+}
+
+func TestChannelManageReadOnly(t *testing.T) {
+	ch := &tg.Channel{ID: 40, Creator: true, Broadcast: true}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		name := in.(interface{ TypeName() string }).TypeName()
+		if !readonly.Reads(name) {
+			t.Fatalf("opening a page sent %s", name)
+		}
+		switch box := out.(type) {
+		case *tg.MessagesChatFull:
+			box.Chats = []tg.ChatClass{ch}
+			box.FullChat = &tg.ChannelFull{ID: ch.ID, AvailableReactions: &tg.ChatReactionsAll{}}
+		case *tg.HelpPeerColorsBox:
+			box.PeerColors = &tg.HelpPeerColors{Colors: []tg.HelpPeerColorOption{{ColorID: 1}}}
+		case *tg.EmojiListBox:
+			box.EmojiList = &tg.EmojiList{DocumentID: []int64{123}}
+		case *tg.AccountEmojiStatusesBox:
+			box.EmojiStatuses = &tg.AccountEmojiStatuses{Statuses: []tg.EmojiStatusClass{&tg.EmojiStatus{DocumentID: 90}}}
+		case *tg.MessagesAvailableReactionsBox:
+			box.AvailableReactions = &tg.MessagesAvailableReactions{Reactions: []tg.AvailableReaction{{Reaction: "❤️"}}}
+		case *tg.AccountThemesBox:
+			box.Themes = &tg.AccountThemes{}
+		case *tg.AccountWallPapersBox:
+			box.WallPapers = &tg.AccountWallPapers{}
+		default:
+			t.Fatalf("unexpected method %s", name)
+		}
+		return nil
+	})
+	p, err := s.ChannelPalette(t.Context(), id)
+	if err != nil || len(p.Profile) != 1 || len(p.Reply) != 1 || len(p.Statuses) != 1 || len(p.Restricted) != 1 || len(p.Backgrounds) != 1 {
+		t.Fatal(p, err)
+	}
+	a, err := s.AllowedReactions(t.Context(), id)
+	if err != nil || len(a.Selected) != 1 {
+		t.Fatal(a, err)
+	}
+	if _, err = s.ChatThemes(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ChatWallpapers(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

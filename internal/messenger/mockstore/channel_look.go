@@ -4,6 +4,7 @@ package mockstore
 
 import (
 	"context"
+
 	"komarugram/internal/messenger/model"
 )
 
@@ -16,9 +17,11 @@ func demoChannelPalette() model.ChannelPalette {
 	}
 	return p
 }
+
 func (s *Store) ChannelPalette(ctx context.Context, id int64) (model.ChannelPalette, error) {
 	return demoChannelPalette(), ctx.Err()
 }
+
 func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart, b model.ChannelStyle, required int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -35,6 +38,7 @@ func (s *Store) SetChannelStyle(ctx context.Context, id int64, k model.StylePart
 	}
 	return ctx.Err()
 }
+
 func (s *Store) SetChannelWallpaper(ctx context.Context, id int64, w model.WallpaperChoice) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

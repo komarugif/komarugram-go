@@ -4,7 +4,6 @@ package mockstore
 
 import (
 	"context"
-
 	"strings"
 
 	"komarugram/internal/messenger/model"
@@ -36,6 +35,7 @@ func (s *Store) initRoster() {
 		s.roster = append(s.roster, p)
 	}
 }
+
 func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q string, offset int) (model.PeoplePage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -63,6 +63,7 @@ func (s *Store) People(ctx context.Context, id int64, k model.PeopleKind, q stri
 	}
 	return model.PeoplePage{People: all[min(offset, n):n], Offset: n, More: n > offset, Max: 200}, ctx.Err()
 }
+
 func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (model.ChannelPerson, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -74,6 +75,7 @@ func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (mode
 	}
 	return model.ChannelPerson{Chat: c}, ctx.Err()
 }
+
 func (s *Store) ChangePerson(ctx context.Context, id int64, p model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
