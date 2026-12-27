@@ -36,6 +36,7 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Owners                                                                  []InviteOwner
 	Discussion                                                              DiscussionGroup
 	Direct                                                                  ChannelMessages
 	Permanent                                                               string
@@ -61,12 +62,13 @@ type ChannelManager interface {
 }
 
 type ChannelLimits struct {
+	SubscriptionMax                                                     int
 	PriceMax, PriceDefault, Commission                                  int
 	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
 }
 
 func DefaultChannelLimits() ChannelLimits {
-	return ChannelLimits{PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+	return ChannelLimits{SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
 }
 
 type ChannelEdit int

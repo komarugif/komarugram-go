@@ -115,9 +115,16 @@ func (b *personButtons) context(gtx layout.Context, size image.Point) bool {
 
 func (m *managePage) peopleRows(l localization.Catalog) []layout.Widget {
 	v, b := m.top(), m.draft
-	rows := []layout.Widget{v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) })}
+	var rows []layout.Widget
+	if b.Can(model.AdminAdd) {
+		rows = append(rows, v.row("links", iconLink, l.T("manage.links"), groupDigits(b.Links), func() { m.invites(0) }))
+	}
+	rows = append(rows, v.row("admins", iconAdmins, l.T("manage.admins"), groupDigits(b.Admins), func() { m.people(model.Administrators) }))
 	if b.Creator || b.CanViewMembers {
 		rows = append(rows, v.row("members", iconGroups, l.T("manage.subscribers"), groupDigits(b.Members), func() { m.people(model.Subscribers) }))
+	}
+	if b.Can(model.AdminAdd) && b.Requests > 0 {
+		rows = append(rows, v.row("requests", iconRequests, l.T("manage.requests"), groupDigits(b.Requests), func() { m.importers(nil, true) }))
 	}
 	return append(rows, v.row("blacklist", iconBlock, l.T("manage.blacklist"), groupDigits(b.Kicked), func() { m.people(model.Blacklist) }))
 }
@@ -293,7 +300,7 @@ func (p *peoplePage) rowPerson(gtx layout.Context, l localization.Catalog, a mod
 		if p.kind > model.Blacklist {
 			return layout.Dimensions{}
 		}
-		return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.profile"), scheme(gtx).SurfaceVariant.OnColor)
+		return navigationButtonColor(gtx, &b.more, iconMore, l.T("manage.menu"), scheme(gtx).SurfaceVariant.OnColor)
 	})
 	if b.context(gtx, d.Size) || b.more.Clicked(gtx) {
 		p.actions(a, l)

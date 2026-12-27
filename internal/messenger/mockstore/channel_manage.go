@@ -19,6 +19,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 	if s.managed == nil {
 		s.managed = &model.ChannelManage{Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(), Title: "Material Design", About: "Design systems, components and motion.", Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2, Requests: 2, Kicked: 1, Links: 4, CanViewMembers: true, Signatures: true}
 	}
+	s.initInvites()
 	m := *s.managed
 	m.Names = slices.Clone(s.channelUsernames(id))
 	for _, n := range m.Names {

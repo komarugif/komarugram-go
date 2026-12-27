@@ -921,6 +921,9 @@ func (p *chatInfo) layoutHeader(gtx layout.Context, l localization.Catalog, titl
 				return layout.Dimensions{}
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if p.manage != nil && gtx.Constraints.Max.X < gtx.Dp(310) {
+					return label(gtx, title, token.TypestyleTitleMedium, content, 2)
+				}
 				return label(gtx, title, token.TypestyleTitleLarge, content, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {

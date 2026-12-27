@@ -74,6 +74,18 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
 			m.Permanent = link.Link
 		}
+		if m.Can(model.AdminAdd) {
+			if invites, e := api.MessagesGetAdminsWithInvites(ctx, p.input()); e == nil {
+				s.rememberPeers(invites.Users, nil)
+				for _, owner := range invites.Admins {
+					if owner.AdminID == s.Me().ID {
+						m.Links = owner.InvitesCount
+					} else if m.Creator {
+						m.Owners = append(m.Owners, model.InviteOwner{Chat: s.personChat(owner.AdminID), Count: owner.InvitesCount})
+					}
+				}
+			}
+		}
 		return m, nil
 	}
 	return m, model.ErrChatInaccessible
@@ -93,6 +105,9 @@ func channelLimits(config map[string]any) model.ChannelLimits {
 	}
 	if l.PriceMax <= 0 {
 		l.PriceMax = 10000
+	}
+	if v, ok := config["stars_subscription_amount_max"].(float64); ok && v >= 1 && v <= 1<<31-1 {
+		l.SubscriptionMax = int(v)
 	}
 	return l
 }

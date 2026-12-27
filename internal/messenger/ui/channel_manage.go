@@ -17,6 +17,7 @@ import (
 )
 
 type managePage struct {
+	pendingCopy      string
 	pendingShare     string
 	menu             manageMenu
 	share            forwardPicker
@@ -163,6 +164,10 @@ func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	m.drawing = true
 	v := m.top()
 	v.catalog = l
+	if m.pendingCopy != "" {
+		m.copyLink(gtx, l, m.pendingCopy)
+		m.pendingCopy = ""
+	}
 	if m.pendingShare != "" {
 		m.shareLink(gtx, m.pendingShare)
 		m.pendingShare = ""

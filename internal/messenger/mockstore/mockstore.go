@@ -17,6 +17,9 @@ import (
 )
 
 type Store struct {
+	linksDemo       []model.ChannelInvite
+	requestsDemo    []model.ChannelPerson
+	nextInvite      int
 	roster          []model.ChannelPerson
 	managed         *model.ChannelManage
 	clearedProfiles map[model.StorageShare]bool

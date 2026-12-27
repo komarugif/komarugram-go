@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"gioui.org/f32"
+	"gioui.org/layout"
 	"image"
 	"image/png"
 	"komarugram/internal/messenger/localization"
@@ -88,6 +89,47 @@ func renderManagement(t *testing.T) {
 		}
 		m := h.manageChannel()
 		shoot("home")
+		links := m.invites(0)
+		waitFor(t, "links", h.frame, func() bool { return links.job == nil })
+		shoot("invites")
+		links.scroll.list.Position.Offset = 500
+		h.frames(5)
+		shoot("invites-bottom")
+		links.scroll.list.Position = layout.Position{}
+		h.frames(5)
+		link := links.active.Links[1]
+		m.menu.at = image.Pt(size.X/2, size.Y/3)
+		links.actions(link, links.catalog)
+		h.frames(14)
+		shoot("invite-menu")
+		m.menu.open = false
+		links.form(model.ChannelInvite{})
+		h.frames(4)
+		shoot("invite-new")
+		m.back()
+		links.form(link)
+		h.frames(4)
+		shoot("invite-edit")
+		m.back()
+		links.detail(link)
+		h.frames(4)
+		shoot("invite-detail")
+		m.info.qr.address = link.URL
+		m.info.OpenQR()
+		h.frames(8)
+		shoot("invite-qr")
+		m.info.goBack()
+		m.importers(&link, false)
+		waitFor(t, "importers", h.frame, func() bool { return m.top().job == nil })
+		shoot("invite-joined")
+		m.back()
+		m.back()
+		m.back()
+		m.importers(nil, true)
+		waitFor(t, "requests", h.frame, func() bool { return m.top().job == nil })
+		shoot("requests")
+		m.back()
+		h.frames(3)
 		for _, kind := range []model.PeopleKind{model.Administrators, model.Subscribers, model.Blacklist, model.Promote, model.Ban, model.Invite} {
 			page := m.people(kind)
 			waitFor(t, "people", h.frame, func() bool { return page.job == nil })
@@ -334,4 +376,29 @@ func TestChannelPeopleProfile(t *testing.T) {
 	if m.top() != p.manageSection || p.scroll.list.Position.First != first {
 		t.Fatal(first, p.scroll.list.Position)
 	}
+}
+
+func TestChannelInvite(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	links := m.invites(0)
+	waitFor(t, "invites", h.frame, func() bool { return links.job == nil })
+	old := m.original.Permanent
+	links.confirm(model.RevokeInvite, links.active.Links[0], links.catalog)
+	if !m.question.Shown() {
+		t.Fatal("replaced without asking")
+	}
+	m.question.Hide()
+	m.accept()
+	waitFor(t, "replaced", h.frame, func() bool { return links.job == nil && m.original.Permanent != old })
+	if m.dirty() {
+		t.Fatal("immediate action marked dirty")
+	}
+	m.back()
+	m.importers(nil, true)
+	waitFor(t, "requests", h.frame, func() bool { return m.top().job == nil && h.shows("Добавить") })
+	h.tap("Добавить")
+	waitFor(t, "approved", h.frame, func() bool { return m.top().job == nil && m.draft.Requests == 1 })
+	h.tap("Отклонить")
+	waitFor(t, "no requests", h.frame, func() bool { return len(m.stack) == 1 && m.draft.Requests == 0 })
 }

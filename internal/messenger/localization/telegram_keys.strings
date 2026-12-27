@@ -1080,3 +1080,14 @@
 "manage.right7" = "lng_rights_channel_delete_stories";
 "manage.right9" = "lng_rights_channel_manage_calls";
 "manage.right10" = "lng_rights_channel_manage_direct";
+"manage.links" = "lng_manage_peer_invite_links";
+"manage.requests" = "lng_manage_peer_requests_channel";
+"manage.createLink" = "lng_group_invite_create";
+"manage.editLink" = "lng_group_invite_edit_title";
+"manage.linkPage" = "lng_manage_peer_link_invite";
+"manage.deleteLink" = "lng_group_invite_delete";
+"manage.revoked" = "lng_group_invite_revoked_title";
+"manage.clearAsk" = "lng_group_invite_delete_all_sure";
+"manage.deleteAsk" = "lng_group_invite_delete_sure";
+"manage.revokeAsk" = "lng_group_invite_revoke_about";
+"manage.created" = "lng_group_invite_created_by";

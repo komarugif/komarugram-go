@@ -26,6 +26,9 @@ func TestChannelManage(t *testing.T) {
 	ch := &tg.Channel{ID: 20, Broadcast: true, Title: "A", AccessHash: 50}
 	ch.SetAdminRights(tg.ChatAdminRights{InviteUsers: true})
 	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		if _, ok := in.(*tg.MessagesGetAdminsWithInvitesRequest); ok && readonly.Reads("messages.getAdminsWithInvites") {
+			return nil
+		}
 		if _, ok := in.(*tg.ChannelsGetFullChannelRequest); !ok || !readonly.Reads("channels.getFullChannel") {
 			t.Fatal(in)
 		}
@@ -136,6 +139,8 @@ func TestChannelDirect(t *testing.T) {
 	var price []int64
 	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
 		switch r := in.(type) {
+		case *tg.MessagesGetAdminsWithInvitesRequest:
+			return nil
 		case *tg.ChannelsGetFullChannelRequest:
 			*out.(*tg.MessagesChatFull) = tg.MessagesChatFull{FullChat: &tg.ChannelFull{ID: 30}, Chats: []tg.ChatClass{ch, &tg.Channel{ID: 31, Monoforum: true, SendPaidMessagesStars: 17}}}
 			return nil
@@ -260,5 +265,56 @@ func TestChannelPeople(t *testing.T) {
 		if adminRights(telegramAdmin(bit)) != bit {
 			t.Fatal(bit)
 		}
+	}
+}
+
+func TestChannelInvite(t *testing.T) {
+	ch := &tg.Channel{ID: 40, Broadcast: true, Creator: true}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.MessagesEditExportedChatInviteRequest:
+			if !r.Revoked || r.Link != "old" {
+				t.Fatal("missing revoke")
+			}
+			out.(*tg.MessagesExportedChatInviteBox).ExportedChatInvite = &tg.MessagesExportedChatInviteReplaced{NewInvite: &tg.ChatInviteExported{Permanent: true, Link: "new"}}
+		case *tg.MessagesGetExportedChatInvitesRequest:
+			if !readonly.Reads("messages.getExportedChatInvites") || r.OffsetDate != 123 || r.OffsetLink != "last" || r.Limit != 50 {
+				t.Fatal("wrong invite cursor")
+			}
+		case *tg.MessagesGetChatInviteImportersRequest:
+			if !readonly.Reads("messages.getChatInviteImporters") || !r.Requested || r.Limit != 16 || r.Q != "name" {
+				t.Fatal("wrong importer cursor")
+			}
+		case *tg.MessagesExportChatInviteRequest:
+			if r.SubscriptionPricing.Amount != 23 || r.SubscriptionPricing.Period != 2592000 || r.RequestNeeded {
+				t.Fatal("bad subscription")
+			}
+			out.(*tg.ExportedChatInviteBox).ExportedChatInvite = &tg.ChatInviteExported{Link: "new"}
+		default:
+			t.Fatal("unexpected method")
+		}
+		return nil
+	})
+	for _, test := range []model.ChannelInvite{{Limit: 10}, {Approval: true}, {}, {Price: 20}} {
+		r := editInviteRequest(&tg.InputPeerSelf{}, test)
+		r.SetFlags()
+		_, usage := r.GetUsageLimit()
+		approval, flag := r.GetRequestNeeded()
+		if usage != (!test.Approval && test.Price == 0) || flag != (test.Price == 0 && (test.Approval || test.Limit == 0)) || approval != test.Approval {
+			t.Fatal("wrong optional flags", test)
+		}
+	}
+	link, err := s.EditInvite(t.Context(), id, model.RevokeInvite, model.ChannelInvite{URL: "old", Permanent: true})
+	if err != nil || link.URL != "new" {
+		t.Fatal("no replacement", err)
+	}
+	if _, err = s.EditInvite(t.Context(), id, model.CreateInvite, model.ChannelInvite{Price: 23}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Invites(t.Context(), id, 0, true, model.ChannelInvite{URL: "last", Date: 123}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Importers(t.Context(), id, "", true, "name", model.ChannelPerson{}); err != nil {
+		t.Fatal(err)
 	}
 }
