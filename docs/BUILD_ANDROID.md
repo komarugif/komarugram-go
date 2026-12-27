@@ -56,6 +56,11 @@ It needs about 5 GB: Java 17, and an Android SDK with a platform,
 build-tools and the NDK, named by `ANDROID_HOME`. Then run what the steps
 "Fetch androidx.webkit" and "Build" of the workflow run.
 
+On Windows the linker is given some 125 objects by their paths, and a command
+line has at most 8191 characters: with `TEMP` where it usually is, the link ends
+with "The command line is too long". Set `TEMP` and `TMP` to a folder with a
+short path, on the drive of the sources.
+
 ### gogio's patch
 
 gogio compiles the Java of `gioui.org/app` alone, and writes a manifest of
