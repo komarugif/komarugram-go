@@ -886,6 +886,9 @@
 "stats.chart.views_source" = "lng_chart_title_view_count_by_source";
 "stats.chart.votes" = "lng_polls_stats_title";
 "stats.chart.weekdays" = "lng_chart_title_group_week";
+"stats.export" = "lng_stats_export";
+"stats.export_done" = "lng_stats_export_done";
+"stats.export_error" = "lng_stats_export_error";
 "stats.followers" = "lng_stats_overview_member_count";
 "stats.member.bans" = "lng_stats_member_bans";
 "stats.member.characters" = "lng_stats_member_characters";

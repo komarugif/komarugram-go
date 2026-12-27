@@ -229,3 +229,17 @@ func renderStatsGroup(t *testing.T, h *columnHarness, save func(string)) {
 	h.dark = false
 	h.escape()
 }
+
+func TestChannelStatsJump(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	p := statsRecent(t, h)
+	row := p.rows.posts[1]
+	d := h.a.stats
+	var target model.MessageKey
+	d.host.message = func(chat int64, id model.MessageID) { target = model.MessageKey{ChatID: chat, MessageID: id} }
+	postMenu(t, h, statsPostLabel(h, row))
+	h.tap(h.a.catalog().T("menu.go_to_message"))
+	if d.shown() || target.ChatID != row.post.Message.Key.ChatID || target.MessageID != row.post.Message.Key.MessageID {
+		t.Fatal("wrong message", target)
+	}
+}

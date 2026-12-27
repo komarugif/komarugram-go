@@ -39,6 +39,7 @@ type channelStats struct {
 }
 
 type statsPage struct {
+	export      statsExport
 	postID      model.StatsPostID
 	post        model.PostStats
 	rows        statsRows
@@ -169,6 +170,7 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 		d.back()
 	}
 	d.updateMenu(gtx)
+	d.updateExport(gtx, l)
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}

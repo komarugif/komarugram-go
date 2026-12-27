@@ -114,6 +114,7 @@ func (d *channelStats) receiveGraph(l localization.Catalog) {
 				d.modal.Toast(l.T("stats.updated"))
 			}
 			d.load()
+			d.page.export.pending = p.export.pending
 			d.page.reloaded = true
 			return
 		}

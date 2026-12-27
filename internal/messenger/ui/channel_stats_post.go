@@ -37,7 +37,20 @@ func (d *channelStats) head(gtx layout.Context, l localization.Catalog) layout.D
 				return navigationButton(gtx, &d.backButton, iconBack, l.T("page.back"))
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, l.T(title), token.TypestyleTitleLarge, scheme(gtx).Surface.OnColor, 2)
+				style := token.TypestyleTitleLarge
+				if gtx.Constraints.Max.X < gtx.Dp(245) {
+					style = token.TypestyleTitleMedium
+				}
+				return label(gtx, l.T(title), style, scheme(gtx).Surface.OnColor, 2)
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if d.page.results != nil || d.page.err != nil {
+					return layout.Dimensions{}
+				}
+				if d.page.export.busy() {
+					return d.page.export.loader.sized(gtx, l, 24)
+				}
+				return navigationButton(gtx, &d.menu.more, iconMore, l.T("nav.more"))
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				return navigationButton(gtx, &d.close, iconClear, l.T("viewer.close"))
@@ -168,12 +181,12 @@ func (d *channelStats) postRow(gtx layout.Context, l localization.Catalog, r *st
 }
 
 type statsMenu struct {
-	open          bool
-	post          model.StatsPostID
-	menu          contextMenu
-	area, dismiss byte
-	at            image.Point
-	jump          surface
+	open             bool
+	post             model.StatsPostID
+	menu             contextMenu
+	area, dismiss    byte
+	at               image.Point
+	jump, more, save surface
 }
 
 func (d *channelStats) jump(chat int64, id model.StatsPostID) {
@@ -187,6 +200,10 @@ func (d *channelStats) jump(chat int64, id model.StatsPostID) {
 
 func (d *channelStats) updateMenu(gtx layout.Context) {
 	m := &d.menu
+	if m.more.Clicked(gtx) && d.page.err == nil && d.page.results == nil && !d.page.export.busy() {
+		m.open = true
+		m.post = model.StatsPostID{}
+	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &m.area, Kinds: pointer.Press})
 		if !ok {
@@ -199,10 +216,20 @@ func (d *channelStats) updateMenu(gtx layout.Context) {
 	if !m.open {
 		return
 	}
-	if _, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press}); ok {
-		m.open = false
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &m.dismiss, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Press {
+			m.open = false
+		}
 	}
-	if m.jump.Clicked(gtx) {
+	if m.post.ID == 0 && m.save.Clicked(gtx) {
+		m.open = false
+		d.page.export.pending = true
+	}
+	if m.post.ID != 0 && m.jump.Clicked(gtx) {
 		m.open = false
 		d.jump(d.chat.ID, m.post)
 	}
@@ -215,14 +242,23 @@ func (d *channelStats) layoutMenu(gtx layout.Context, l localization.Catalog) {
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 		event.Op(gtx.Ops, &m.area)
 	} else {
+		area := clip.Rect{Max: size}.Push(gtx.Ops)
 		event.Op(gtx.Ops, &m.dismiss)
+		area.Pop()
 	}
-	rect, corner := m.menu.Place(gtx, m.at, size, image.Pt(min(gtx.Dp(menuWidth), size.X), gtx.Dp(menuItemHeight+2*menuPadding)))
+	at := m.at
+	if m.post.ID == 0 {
+		at = image.Pt(size.X-gtx.Dp(48), gtx.Dp(50))
+	}
+	rect, corner := m.menu.Place(gtx, at, size, image.Pt(min(gtx.Dp(menuWidth), size.X), gtx.Dp(menuItemHeight+2*menuPadding)))
 	radius := gtx.Dp(12)
 	m.menu.Layout(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		fillRounded(gtx, scheme(gtx).SurfaceContainerHigh, gtx.Constraints.Max, radius)
 		event.Op(gtx.Ops, &m.menu)
 		return layout.Inset{Top: menuPadding, Bottom: menuPadding}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if m.post.ID == 0 {
+				return menuRow(gtx, &m.save, iconDownload, l.T("stats.export"), false)
+			}
 			key := "menu.go_to_message"
 			if m.post.Story {
 				key = "stats.go_story"

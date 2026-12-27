@@ -2604,12 +2604,19 @@
 "stats.chart.views_source" = "Views by source";
 "stats.chart.votes" = "Poll votes";
 "stats.chart.weekdays" = "Top days of the week";
+"stats.current" = "Current";
+"stats.date" = "Date";
 "stats.deleted" = "This post was deleted.";
 "stats.denied" = "You no longer have access to statistics.";
 "stats.empty" = "No public shares yet.";
 "stats.error" = "Couldn’t load statistics.";
+"stats.export" = "Export to file";
+"stats.export_done" = "Statistics saved to {file}.";
+"stats.export_error" = "Couldn’t save statistics.";
+"stats.export_partial" = "Saved to {file}. Some charts were unavailable.";
 "stats.followers" = "Followers";
 "stats.go_story" = "Go to story";
+"stats.hour" = "Hour";
 "stats.member.bans" = "{count} bans";
 "stats.member.bans#one" = "{count} ban";
 "stats.member.characters" = "{count} characters per message";
@@ -2624,12 +2631,14 @@
 "stats.member.restrictions#one" = "{count} restriction";
 "stats.members" = "Members";
 "stats.messages" = "Messages";
+"stats.metric" = "Metric";
 "stats.notifications" = "Enabled Notifications";
 "stats.overview" = "Overview";
 "stats.post_reactions" = "Reactions";
 "stats.post_title" = "Post statistics";
 "stats.post_views" = "Views";
 "stats.posters" = "Posting members";
+"stats.previous" = "Previous";
 "stats.private" = "Private shares";
 "stats.public" = "Public shares";
 "stats.reactions" = "Reactions per Post";
@@ -2647,6 +2656,7 @@
 "stats.viewers" = "Viewing members";
 "stats.views" = "Views per Post";
 "stats.wait" = "Try again in {time}.";
+"stats.workbook" = "Excel workbook";
 "stats.zoom" = "Zoom in on {date}";
 "stats.zoom_out" = "Zoom out";
 

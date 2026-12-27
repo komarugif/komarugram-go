@@ -197,6 +197,9 @@ func TestRenderChannelStats(t *testing.T) {
 		d.open(h.a.history.chatShown())
 		statsLoaded(t, h)
 		save("light")
+		h.tap(h.a.catalog().T("nav.more"))
+		save("export-menu")
+		h.escape()
 		h.dark = true
 		save("dark")
 		h.dark = false

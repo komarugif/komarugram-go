@@ -2724,12 +2724,19 @@
 "stats.chart.views_source" = "Просмотры по источникам";
 "stats.chart.votes" = "Голоса в опросе";
 "stats.chart.weekdays" = "Активные дни недели";
+"stats.current" = "Значение";
+"stats.date" = "Дата";
 "stats.deleted" = "Публикация удалена.";
 "stats.denied" = "Статистика вам больше недоступна.";
 "stats.empty" = "Публичных пересылок пока нет.";
 "stats.error" = "Не удалось загрузить статистику.";
+"stats.export" = "Экспорт в файл";
+"stats.export_done" = "Статистика сохранена в {file}.";
+"stats.export_error" = "Не удалось сохранить статистику.";
+"stats.export_partial" = "Сохранено в {file}. Некоторые графики недоступны.";
 "stats.followers" = "Подписчики";
 "stats.go_story" = "Перейти к истории";
+"stats.hour" = "Час";
 "stats.member.bans" = "{count} блокировок";
 "stats.member.bans#few" = "{count} блокировки";
 "stats.member.bans#many" = "{count} блокировок";
@@ -2756,12 +2763,14 @@
 "stats.member.restrictions#one" = "{count} ограничение";
 "stats.members" = "Участники";
 "stats.messages" = "Сообщения";
+"stats.metric" = "Показатель";
 "stats.notifications" = "Уведомления включены";
 "stats.overview" = "Обзор";
 "stats.post_reactions" = "Реакции";
 "stats.post_title" = "Статистика публикации";
 "stats.post_views" = "Просмотры";
 "stats.posters" = "Пишущие";
+"stats.previous" = "Предыдущее значение";
 "stats.private" = "Личные пересылки";
 "stats.public" = "Публичные пересылки";
 "stats.reactions" = "Реакций на публикацию";
@@ -2779,6 +2788,7 @@
 "stats.viewers" = "Просматривающие";
 "stats.views" = "Просмотров публикации";
 "stats.wait" = "Повторите через {time}.";
+"stats.workbook" = "Книга Excel";
 "stats.zoom" = "Приблизить {date}";
 "stats.zoom_out" = "Отдалить";
 
