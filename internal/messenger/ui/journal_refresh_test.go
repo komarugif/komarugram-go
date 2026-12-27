@@ -173,7 +173,11 @@ func TestJournalAdminReplacesQuietly(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 800))
 	page := h.chatEvents(3)
 	v := &h.a.history.journal
-	waitFor(t, "Telegram's answer", h.frame, func() bool { return !v.source.History(0).LoadingOlder })
+	// The older events too, which the page asks for by itself.
+	waitFor(t, "Telegram's answer", h.frame, func() bool {
+		history := v.source.History(0)
+		return !history.LoadingOlder && !history.HasOlder
+	})
 	slow := slowly(v.admin)
 	v.admin, v.source.admin = slow, slow
 	n := len(page.messages)
