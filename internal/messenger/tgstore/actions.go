@@ -16,6 +16,7 @@ func channelRights(ch *tg.Channel) peerRights {
 	r := peerRights{Known: !ch.Min, Creator: ch.Creator, NoForwards: ch.Noforwards, Broadcast: ch.Broadcast, Delete: ch.Creator, Post: ch.Creator, Left: ch.Left, InNews: ch.Broadcast && ch.Left && ch.InNews, JoinToSend: ch.JoinToSend, JoinRequest: ch.JoinRequest, Gigagroup: ch.Gigagroup, HasDiscussion: ch.HasLink, AutoTranslation: ch.Autotranslation}
 	_, admin := ch.GetAdminRights()
 	r.Admin = ch.Creator || admin
+	r.Management = adminRights(ch.AdminRights)
 	r.Delete = r.Delete || ch.AdminRights.DeleteMessages
 	r.Post = r.Post || ch.AdminRights.PostMessages
 	r.Default, r.Personal = bannedKinds(ch.DefaultBannedRights), bannedKinds(ch.BannedRights)

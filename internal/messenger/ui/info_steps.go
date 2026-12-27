@@ -26,6 +26,7 @@ const infoStepsMax = 16
 
 // infoStep is what the info showed before the profile it shows now.
 type infoStep struct {
+	manage *managePage
 	// host has the gift of a step the info was not open at: a chat's, or
 	// the account's page's. The rest is the info's.
 	host giftHost
@@ -52,7 +53,7 @@ type giftHost struct {
 
 // step is what the info shows, to come back to.
 func (p *chatInfo) step() infoStep {
-	return infoStep{gift: p.gift, chat: p.chat, openChat: p.openChat, section: p.section, position: p.list.Position,
+	return infoStep{manage: p.manage, gift: p.gift, chat: p.chat, openChat: p.openChat, section: p.section, position: p.list.Position,
 		messages: p.messages, counts: p.counts, next: p.next, cursor: p.cursor, more: p.more}
 }
 
@@ -106,7 +107,7 @@ func (p *chatInfo) stepBack() bool {
 		return true
 	}
 	p.stepping(func() { p.Open(s.chat) })
-	p.steps, p.openChat = rest, s.openChat
+	p.steps, p.openChat, p.manage = rest, s.openChat, s.manage
 	if s.section != "" {
 		// Open asked for the counts, which the step may have.
 		p.stop()

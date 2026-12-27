@@ -3444,3 +3444,9 @@
 "journal.edit_other" = "Сообщение изменено";
 "journal.mention_other" = "Вас упомянули";
 "journal.admin.poll" = "{name} завершает опрос";
+"manage.title" = "Управление каналом";
+"manage.recent" = "Недавние действия";
+"manage.delete" = "Удалить канал";
+"manage.sure_delete" = "Удалить канал для всех подписчиков? Все сообщения будут потеряны.";
+"manage.denied" = "Недостаточно прав";
+"manage.retry" = "Повторить";

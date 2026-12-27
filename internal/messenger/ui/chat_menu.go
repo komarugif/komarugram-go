@@ -27,6 +27,7 @@ type chatMenuAction int
 const (
 	chatMenuSearch chatMenuAction = iota
 	chatMenuInfo
+	chatMenuManage
 	chatMenuJournal
 	// chatMenuTheme is Telegram Desktop's Change Colors: the chat's theme.
 	chatMenuTheme
@@ -76,6 +77,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
+	if p.threadRoot == 0 && canManage(p.source, p.chat, p.kind) {
+		out = append(out, chatMenuManage)
+	}
 	if p.canJournal() {
 		out = append(out, chatMenuJournal)
 	}
@@ -143,6 +147,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_menu.search")
 	case chatMenuJournal:
 		return l.T("journal.menu")
+	case chatMenuManage:
+		return l.T("manage.title")
 	case chatMenuInfo:
 		switch p.kind {
 		case model.KindGroup:
@@ -182,6 +188,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconSearch
 	case chatMenuJournal:
 		return iconJournal
+	case chatMenuManage:
+		return iconEdit
 	case chatMenuInfo:
 		return iconInfo
 	case chatMenuFiltered:
@@ -302,6 +310,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.openChatSearch(gtx)
 		case chatMenuJournal:
 			p.openJournal()
+		case chatMenuManage:
+			p.infoAsked, p.manageAsked = true, true
 		case chatMenuInfo:
 			p.infoAsked = true
 		case chatMenuTheme:
@@ -341,6 +351,7 @@ func (p *chatPage) takesGifts() bool { return p.giftTaker(p.chat).Offered }
 func (p *chatPage) takeInfoAsked() bool {
 	asked := p.infoAsked
 	p.infoAsked = false
+	p.manageShown, p.manageAsked = p.manageAsked, false
 	p.themeShown, p.themeAsked = p.themeAsked, false
 	return asked
 }

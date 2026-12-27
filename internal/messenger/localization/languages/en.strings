@@ -3295,3 +3295,9 @@
 "journal.edit_other" = "Message edited";
 "journal.mention_other" = "You were mentioned";
 "journal.admin.poll" = "{name} stopped a poll";
+"manage.title" = "Manage Channel";
+"manage.recent" = "Recent actions";
+"manage.delete" = "Delete channel";
+"manage.sure_delete" = "Delete the channel for all subscribers? All messages will be lost.";
+"manage.denied" = "Insufficient rights";
+"manage.retry" = "Try again";

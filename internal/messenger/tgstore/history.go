@@ -83,6 +83,7 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	Management                            model.AdminRights `json:",omitempty"`
 	Known, Admin, Gigagroup, Unrestricted bool
 	Creator                               bool
 	Default, Personal                     model.SendKind
@@ -139,6 +140,7 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	manageRev map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).
@@ -2021,6 +2023,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			s.history.mu.Lock()
+			if s.history.manageRev == nil {
+				s.history.manageRev = map[int64]uint64{}
+			}
+			s.history.manageRev[id]++
+			s.history.mu.Unlock()
 			// The channel changed, and the profile kept of it is
 			// outdated: its links among what may have, which the
 			// offline answer would tell wrong.

@@ -60,6 +60,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	recentFor     int64
 	journal       *accountJournal
 	quit          func()
 	mediaLeases   [3]mediaLease
@@ -2357,14 +2358,24 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			a.animateAvatarOpening(gtx, &a.forum.avatar, c, animate)
 		}
 	}
+	if a.recentFor != 0 {
+		if a.selected != a.recentFor {
+			a.recentFor = 0
+		} else if a.history.chat == a.recentFor {
+			a.recentFor = 0
+			a.history.openJournal()
+		}
+	}
 	if a.info != nil && (a.history.header.Clicked(gtx) || a.history.takeInfoAsked() || a.forum != nil && a.forum.header.Clicked(gtx)) {
 		if c, ok := a.selectedChat(); ok {
 			a.info.Open(c)
-			if a.history.themeShown {
+			if a.history.manageShown {
+				a.info.openManagement()
+			} else if a.history.themeShown {
 				a.info.OpenTheme()
 			}
 		}
-		a.history.themeShown = false
+		a.history.themeShown, a.history.manageShown = false, false
 	}
 	overlayGtx := gtx
 	if a.viewer != nil {
@@ -3260,6 +3271,21 @@ func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menu
 // configureInfo wires p, the info of a profile, to the window: the
 // dialog of a chat's, or the page of the account's own.
 func (a *App) configureInfo(p *chatInfo, store model.Store) {
+	p.manageDelete = func(c model.Chat) {
+		if a.removal.store != nil && !a.removal.busy {
+			a.removal.open(c, false)
+			a.removal.deleteChannel = true
+		}
+	}
+	p.manageOpen = func(c model.Chat, recent bool) {
+		if a.selected != c.ID {
+			a.openFromHere(chatPick{ID: c.ID, Chat: &c})
+		}
+		if recent {
+			a.recentFor = c.ID
+			a.window.Invalidate()
+		}
+	}
 	p.drawAvatar = a.viewerAvatar(&p.avatar)
 	// A user's channel in their info opens with a way back, as a
 	// channel's discussion does.

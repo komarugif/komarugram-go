@@ -1033,3 +1033,7 @@
 "removal.sure_group_history" = "lng_sure_delete_group_history";
 "removal.sure_history" = "lng_sure_delete_history";
 "removal.sure_saved" = "lng_sure_delete_saved_messages";
+"manage.title" = "lng_manage_channel_title";
+"manage.recent" = "lng_manage_peer_recent_actions";
+"manage.delete" = "lng_profile_delete_channel";
+"manage.sure_delete" = "lng_sure_delete_channel";

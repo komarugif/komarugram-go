@@ -305,7 +305,8 @@ type chatPage struct {
 	infoAsked   bool
 	// themeAsked is set when the menu asks for the chat's theme, which
 	// themeShown keeps for the info opened.
-	themeAsked, themeShown bool
+	themeAsked, themeShown   bool
+	manageAsked, manageShown bool
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *messageFilter

@@ -41,6 +41,11 @@ type sharedResult struct {
 	err        error
 }
 type chatInfo struct {
+	manage       *managePage
+	manageEdit   surface
+	manageOpen   func(model.Chat, bool)
+	manageDelete func(model.Chat)
+
 	summaryHeight  heightTransition
 	cardHeights    [7]heightTransition
 	loader         loadingIndicator
@@ -267,7 +272,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 			p.renderer.clearSelection()
 			return true
 		}
-		if p.section == "" && !p.themePage && !p.qr.shown {
+		if !p.inSection() {
 			return p.stepBack()
 		}
 		p.goBack()
@@ -276,6 +281,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	return p
 }
 func (p *chatInfo) Open(c model.Chat) {
+	p.stopManagement()
 	p.stop()
 	p.openChat, p.closed, p.steps = nil, false, nil
 	p.visible = true
@@ -359,6 +365,7 @@ func (p *chatInfo) stop() {
 
 // Close closes the dialog at once and releases what it shows.
 func (p *chatInfo) Close() {
+	p.stopManagement()
 	p.renderer.folderInvite.stop()
 	p.stop()
 	p.resetMessages()
@@ -559,7 +566,7 @@ func (p *chatInfo) LayoutPage(gtx layout.Context, l localization.Catalog, animat
 	}
 	covered := p.update(gtx, l)
 	// Escape goes back from a section, as the dialog's does.
-	if !covered && (p.section != "" || p.themePage || p.qr.shown) {
+	if !covered && (p.inSection()) {
 		for {
 			ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
 			if !ok {
@@ -668,6 +675,12 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
 	}
+	if p.manageEdit.Clicked(gtx) {
+		p.openManagement()
+	}
+	if p.manage != nil {
+		p.manage.update(gtx, l)
+	}
 	if p.close.Clicked(gtx) {
 		p.modal.Close()
 	}
@@ -675,7 +688,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.goBack()
 	}
 	p.trimSteps()
-	if p.stepButton.Clicked(gtx) && p.section == "" && !p.themePage && !p.qr.shown {
+	if p.stepButton.Clicked(gtx) && !p.inSection() {
 		p.stepBack()
 	}
 	for k, c := range p.sections {
@@ -764,7 +777,7 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 	size := gtx.Constraints.Max
 	// The header has no color of its own: it is the body's.
 	fillRect(gtx, scheme(gtx).SurfaceContainerLow, size)
-	if p.section == "" && !p.themePage && !p.qr.shown {
+	if !p.inSection() {
 		// The info scrolls under the header, which shows the name
 		// only once the cover's has gone under it.
 		p.layoutInfo(gtx, l, animate && p.gift == nil)
@@ -782,6 +795,9 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 			if p.qr.shown {
 				return p.layoutQR(gtx, l)
 			}
+			if p.manage != nil {
+				return p.manage.layout(gtx, l)
+			}
 			if p.themePage && p.themes != nil {
 				return p.themes.LayoutChoices(gtx, l)
 			}
@@ -797,6 +813,9 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 // the QR code's, or the selection's buttons in its place.
 func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	title := p.sectionTitle(p.section, l)
+	if p.manage != nil {
+		title = l.T("manage." + p.manage.top().key)
+	}
 	if total, ok := p.counts[p.section]; ok {
 		title += " · " + groupDigits(total)
 	}
@@ -855,7 +874,7 @@ func (p *chatInfo) layoutHeader(gtx layout.Context, l localization.Catalog, titl
 	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.section != "" || p.themePage || p.qr.shown {
+				if p.inSection() {
 					return layout.Inset{Right: backButtonGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return navigationButton(gtx, &p.back, iconBack, l.T("settings.back"))
 					})
@@ -894,6 +913,10 @@ func (p *chatInfo) OpenTheme() {
 }
 
 func (p *chatInfo) goBack() {
+	if p.manage != nil && !p.qr.shown {
+		p.manage.back()
+		return
+	}
 	if p.themes != nil {
 		p.themes.DiscardPreview()
 	}
