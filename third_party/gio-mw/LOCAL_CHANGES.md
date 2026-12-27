@@ -204,6 +204,25 @@ animate as Material 3 describes, and every animation can be turned off.
   the press. `autoscroll.go`, `autoscroll_test.go`. `StopWheel` ends a
   wheel's scrolling, for the list to be put elsewhere.
 
+## Keyboard
+
+- `wdk/keynav`: moves the focus over what a window shows with the arrows, and
+  a cursor over the rows under a search field and the items of a menu, which
+  do not take the focus; scrolls lists for it, keeps Tab in a dialog, and has
+  Enter click a dialog's main button. Gio's window does Tab alone on a
+  desktop. Where the elements are is read by a private `input.Router` from the
+  operations of the frame, only when a key asks. `keynav_test.go`.
+- `wdk/focus.go`: `FocusRing`, the mark of the focus inside an element's edge,
+  and `ClickArea`, which takes clicks and never the focus.
+- `widget/button`: a ring marks the focused button, for which the theme had
+  colors and nothing drew one; `Clickable` tells what takes its input.
+- `widget/button`, `widget/checkbox`, `widget/radio`, `widget/toggle`: take
+  part in `wdk/keynav`, and the last three show the focus under the pointer
+  too, where the hover hid it.
+- `widget/scroll`: lists take part; `OneStop` makes one a single stop of Tab.
+- `widget/overlay`: the scrim is a `ClickArea`: Tab came to it unseen, and
+  Enter closed what was over it.
+
 ## Accessibility
 
 - `wdk.Semantic` (`wdk/semantic.go`) declares a control to accessibility —
