@@ -60,6 +60,9 @@
 "boost.flood" = "lng_boost_error_flood_text";
 "boost.flood_group" = "lng_boost_error_flood_text_group";
 "boost.flood_title" = "lng_boost_error_flood_title";
+"boost.free" = "lng_rights_boosts_no_restrict";
+"boost.free_about" = "lng_rights_boosts_about";
+"boost.free_about_on" = "lng_rights_boosts_about_on";
 "boost.from_channels" = "lng_boost_reassign_channels";
 "boost.from_groups" = "lng_boost_reassign_groups";
 "boost.from_mixed" = "lng_boost_reassign_mixed";
@@ -75,6 +78,8 @@
 "boost.help_group" = "lng_boost_channel_title_more_group";
 "boost.instead" = "lng_boost_now_instead";
 "boost.level" = "lng_boost_level";
+"boost.lift" = "lng_boost_group_lift_restrictions";
+"boost.lift_many" = "lng_boost_group_lift_restrictions_many";
 "boost.link" = "lng_boosts_link_title";
 "boost.link_about" = "lng_boosts_link_subtext";
 "boost.link_about_group" = "lng_boosts_link_subtext_group";
@@ -88,6 +93,17 @@
 "boost.more" = "lng_boost_need_more";
 "boost.more_again" = "lng_boost_need_more_again";
 "boost.more_text" = "lng_boost_need_more_text";
+"boost.need.ask" = "lng_boost_channel_ask";
+"boost.need.color" = "lng_boost_channel_title_color";
+"boost.need.color_level" = "lng_boost_channel_needs_level_color";
+"boost.need.reactions" = "lng_boost_channel_title_reactions";
+"boost.need.reactions_level" = "lng_boost_channel_needs_level_reactions";
+"boost.need.status" = "lng_boost_channel_title_status";
+"boost.need.status_level" = "lng_boost_channel_needs_level_status";
+"boost.need.translation" = "lng_boost_channel_title_autotranslate";
+"boost.need.translation_level" = "lng_boost_channel_needs_level_autotranslate";
+"boost.need.wallpaper" = "lng_boost_channel_title_wallpaper";
+"boost.need.wallpaper_level" = "lng_boost_channel_needs_level_wallpaper";
 "boost.needs" = "lng_boost_channel_needs_unlock";
 "boost.pending" = "lng_boosts_list_pending";
 "boost.pending_about" = "lng_boosts_list_pending_about";
@@ -128,6 +144,7 @@
 "boost.reassigned" = "lng_boost_reassign_done";
 "boost.replace" = "lng_boost_now_replace";
 "boost.title" = "lng_boosts_title";
+"boost.to_write" = "lng_restricted_boost_group";
 "boost.top" = "lng_boost_channel_title_max";
 "boost.unclaimed" = "lng_boosts_list_unclaimed";
 "boost.unlocks" = "lng_boost_level_unlocks";

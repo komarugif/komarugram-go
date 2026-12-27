@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 	"gio-mw/wdk"
 	"gio-mw/widget/scroll"
 
+	"gioui.org/io/clipboard"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/paint"
@@ -40,15 +43,25 @@ type boostDialog struct {
 	store      model.BoostStore
 	avatar     avatarLayout
 	invalidate func()
-	// subscribe opens the page about Telegram Premium.
+	// subscribe opens the page about Telegram Premium, and page that of the
+	// chat's boosts, for its admins.
 	subscribe func(layout.Context)
+	page      func(model.Chat)
 
-	modal    modal
-	list     scroll.List
-	chat     model.Chat
-	stop     context.CancelFunc
-	ctx      context.Context
-	loaded   bool
+	modal  modal
+	list   scroll.List
+	chat   model.Chat
+	stop   context.CancelFunc
+	ctx    context.Context
+	loaded bool
+	// need is what the chat lacks a level for: the dialog asks for boosts then,
+	// and gives none. lift is how many boosts more let the account write, 0 for a
+	// dialog not about that; had are those it had given before.
+	need *boostNeed
+	lift int
+	had  int
+	// counted: had is known, and what is given since counts.
+	counted  bool
 	status   model.BoostStatus
 	features *model.BoostFeatures
 	err      error
@@ -59,6 +72,7 @@ type boostDialog struct {
 	gauge              boostGauge
 	loader             loadingIndicator
 	close, give, retry surface
+	link, stats        surface
 	ask                boostAsk
 	layingOut          bool
 }
@@ -72,11 +86,13 @@ type boostDialogs struct {
 }
 
 func newBoostDialogs(boosts model.BoostStore, chats model.Store, draw avatarLayout, invalidate func()) *boostDialogs {
-	return &boostDialogs{
+	d := &boostDialogs{
 		store: boosts,
 		boost: boostDialog{store: boosts, avatar: draw, invalidate: invalidate},
 		page:  boostsPage{store: boosts, chats: chats, avatar: draw, invalidate: invalidate},
 	}
+	d.boost.page = d.page.open
+	return d
 }
 
 func (d *boostDialogs) shown() bool { return d != nil && (d.boost.shown() || d.page.shown()) }
@@ -85,7 +101,28 @@ func (d *boostDialogs) shown() bool { return d != nil && (d.boost.shown() || d.p
 // see who does.
 func (d *boostDialogs) offered(chat int64) bool   { return d.store.BoostOffered(chat) }
 func (d *boostDialogs) available(chat int64) bool { return d.store.BoostsAvailable(chat) }
-func (d *boostDialogs) give(chat model.Chat)      { d.boost.open(chat) }
+func (d *boostDialogs) give(chat model.Chat)      { d.boost.open(d.target(chat)) }
+
+// target is the chat that chat's boosts are of: a topic's are its group's.
+func (d *boostDialogs) target(chat model.Chat) model.Chat {
+	if t := d.store.BoostTarget(chat.ID); t.ID != 0 && t.ID != chat.ID {
+		return t
+	}
+	return chat
+}
+
+// lift boosts chat for the account to write there, which takes boosts more.
+func (d *boostDialogs) lift(chat model.Chat, boosts int) {
+	d.give(chat)
+	d.boost.lift = boosts
+}
+
+// ask tells an admin of chat that it lacks the level need is for, with the
+// link to ask for boosts by.
+func (d *boostDialogs) ask(chat model.Chat, need boostNeed) {
+	d.boost.open(chat)
+	d.boost.need = &need
+}
 
 func (d *boostDialogs) layout(gtx layout.Context, l localization.Catalog) {
 	if d == nil {
@@ -124,7 +161,7 @@ func (d *boostDialog) dismiss() {
 	if d.stop != nil {
 		d.stop()
 	}
-	*d = boostDialog{store: d.store, avatar: d.avatar, invalidate: d.invalidate, subscribe: d.subscribe}
+	*d = boostDialog{store: d.store, avatar: d.avatar, invalidate: d.invalidate, subscribe: d.subscribe, page: d.page}
 }
 
 func (d *boostDialog) recoverFrame() bool {
@@ -189,6 +226,9 @@ func (d *boostDialog) load() {
 				d.fail(err, l)
 				return
 			}
+			if !d.loaded && !d.counted {
+				d.had, d.counted = status.Mine, true
+			}
 			d.loaded, d.status = true, status
 			// Without them the dialog still boosts.
 			if missing == nil {
@@ -204,6 +244,9 @@ func (d *boostDialog) load() {
 func (d *boostDialog) canGive() bool {
 	return !d.status.Top() && (d.status.Mine == 0 || d.status.PerGift > 0)
 }
+
+// lifting is how many boosts more let the account write.
+func (d *boostDialog) lifting() int { return max(0, d.lift-max(0, d.status.Mine-d.had)) }
 
 // begin looks for a boost to give: a free one goes at once, one of another
 // chat after a question.
@@ -284,6 +327,9 @@ func (d *boostDialog) apply(slots []int, from []model.BoostSlot) {
 				d.fail(err, l)
 			case unread != nil:
 				d.loaded, d.err = false, unread
+			case d.lift > 0 && d.lifting() == 0:
+				// The account may write now: its message field is back.
+				d.modal.Close()
 			case len(from) > 0:
 				d.modal.Toast(reassignedText(from, l))
 			}
@@ -343,6 +389,18 @@ func (d *boostDialog) update(gtx layout.Context, l localization.Catalog) {
 	if d.retry.Clicked(gtx) && d.err != nil && d.results == nil {
 		d.load()
 	}
+	if d.need != nil && d.loaded {
+		link, button := d.link.Clicked(gtx), d.give.Clicked(gtx)
+		if link || button {
+			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(d.status.Link))})
+			d.modal.Toast(l.T("info.link_copied"))
+		}
+		if d.stats.Clicked(gtx) && d.page != nil {
+			d.page(d.chat)
+			d.modal.Close()
+		}
+		return
+	}
 	if d.give.Clicked(gtx) && d.loaded && d.results == nil {
 		if d.canGive() {
 			d.begin()
@@ -394,6 +452,8 @@ func (d *boostDialog) button(gtx layout.Context, l localization.Catalog) layout.
 		}
 		text := l.T("boost.done")
 		switch {
+		case d.need != nil:
+			text = l.T("info.copy_link")
 		case !d.canGive():
 		case d.status.Mine > 0:
 			text = l.T("boost.again")
@@ -456,6 +516,8 @@ func (d *boostDialog) body(gtx layout.Context, l localization.Catalog) layout.Di
 // title and about are Telegram Desktop's of BoostBox.
 func (d *boostDialog) title(l localization.Catalog) string {
 	switch {
+	case d.need != nil:
+		return l.T("boost.need." + d.need.key())
 	case d.status.Mine > 0:
 		return l.Format("boost.you", map[string]string{"channel": l.ChatTitle(d.chat)})
 	case d.status.Top():
@@ -468,6 +530,14 @@ func (d *boostDialog) title(l localization.Catalog) string {
 
 func (d *boostDialog) about(l localization.Catalog) string {
 	s := d.status
+	switch n := d.lifting(); {
+	case d.need != nil:
+		return d.need.text(l) + "\n\n" + l.T("boost.need.ask")
+	case n > 1:
+		return l.Count("boost.lift_many", n, nil)
+	case n == 1:
+		return l.T("boost.lift")
+	}
 	if left := s.Left(); left > 0 || s.Mine == 0 && !s.Top() {
 		return l.Count("boost.needs", left, map[string]string{"channel": "**" + l.ChatTitle(d.chat) + "**"})
 	}
@@ -487,7 +557,7 @@ func (d *boostDialog) head(gtx layout.Context, l localization.Catalog) layout.Di
 		vspace(20),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			title := d.title(l)
-			if d.status.Mine > 1 {
+			if d.status.Mine > 1 && d.need == nil {
 				title += " ×" + strconv.Itoa(d.status.Mine)
 			}
 			return centeredLabel(gtx, title, token.TypestyleTitleLarge, sc.Surface.OnColor, 0)
@@ -495,7 +565,65 @@ func (d *boostDialog) head(gtx layout.Context, l localization.Catalog) layout.Di
 		vspace(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return boostText(gtx, d.about(l))
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if d.need == nil {
+				return layout.Dimensions{}
+			}
+			return layout.Inset{Top: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return d.asking(gtx, l) })
 		}))
+}
+
+// asking is the link that asks for boosts, and the way to the page about them.
+func (d *boostDialog) asking(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return boostLink(gtx, &d.link, d.status.Link) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if d.page == nil {
+				return layout.Dimensions{}
+			}
+			return navigationButtonColor(gtx, &d.stats, iconStatistics, l.T("boost.title"), scheme(gtx).Primary.Color)
+		}))
+}
+
+// boostLink draws a link in a field of its own, which a click copies.
+func boostLink(gtx layout.Context, s *surface, url string) layout.Dimensions {
+	sc := scheme(gtx)
+	link := strings.TrimPrefix(url, "https://")
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
+	style := surfaceStyle{radius: gtx.Dp(10), background: sc.SurfaceContainerHigh, content: sc.Surface.OnColor, button: link}
+	return s.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(size)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Constraints{Max: image.Pt(size.X-gtx.Dp(24), size.Y)}
+			return label(gtx, link, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
+		})
+	})
+}
+
+// boostNeed is what a channel lacks a level for.
+type boostNeed struct {
+	kind  boostNeedKind
+	level int
+}
+
+type boostNeedKind uint8
+
+const (
+	needColor boostNeedKind = iota
+	needIcon
+	needStatus
+	needWallpaper
+	needReactions
+	needTranslation
+)
+
+func (n boostNeed) key() string {
+	return [...]string{"color", "icon", "status", "wallpaper", "reactions", "translation"}[n.kind]
+}
+
+func (n boostNeed) text(l localization.Catalog) string {
+	return l.Count("boost.need."+n.key()+"_level", n.level, map[string]string{"same_count": strconv.Itoa(n.level)})
 }
 
 // boostText draws a text of the catalog in the middle, its bold parts bold.

@@ -192,6 +192,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if r.viewKnown {
 		r.viewTop = p.rowTop + r.bodyTop + gtx.Dp(bubblePadTop) + r.articleAbove
 	}
+	if m.SenderBoosts > 0 && r.boosts.Clicked(gtx) && p.boosts != nil && p.selectionCount() == 0 && p.boosts.offered(p.chat) {
+		p.boosts.give(p.chatShown())
+	}
 	if r.avatar.Clicked(gtx) && p.senderOpens(m) {
 		p.openSender(p.avatarSender(m))
 	}
@@ -502,7 +505,7 @@ func (p *chatPage) bubbleContent(gtx layout.Context, r *messageRow, m model.Mess
 	private := p.kind == model.KindUser || p.kind == model.KindBot || p.kind == model.KindSaved
 	if msg.SenderName != "" && !msg.Outgoing && !private && join&joinAbove == 0 {
 		parts = append(parts, bubbleWidget(func(gtx layout.Context) layout.Dimensions {
-			return p.layoutSenderName(gtx, msg)
+			return p.layoutSenderLine(gtx, r, msg, l)
 		}), bubbleGap(3))
 	}
 	if msg.StoryOf != nil && !msg.StoryOf.Mention {
@@ -1833,6 +1836,49 @@ func (p *chatPage) viaLine(r *messageRow, bot string, l localization.Catalog) la
 			return line(gtx)
 		})
 	}
+}
+
+// layoutSenderLine is the name of msg's sender with the boosts they gave the
+// group after it, as Telegram Desktop has them: a click boosts it too.
+func (p *chatPage) layoutSenderLine(gtx layout.Context, r *messageRow, msg *model.Message, l localization.Catalog) layout.Dimensions {
+	if msg.SenderBoosts <= 0 {
+		return p.layoutSenderName(gtx, msg)
+	}
+	count := ""
+	if msg.SenderBoosts > 1 {
+		count = strconv.Itoa(msg.SenderBoosts)
+	}
+	sc := scheme(gtx)
+	side, gap := gtx.Dp(14), gtx.Dp(8)
+	text := measureLabel(gtx, count, token.TypestyleLabelMedium)
+	if count == "" {
+		text.X = 0
+	}
+	mark := image.Pt(side+text.X, max(side, text.Y))
+	name := gtx
+	name.Constraints.Min.X = 0
+	name.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gap-mark.X)
+	dims := p.layoutSenderName(name, msg)
+	// A little larger than what it shows, for a finger; it takes no room.
+	pad := image.Pt(gtx.Dp(4), max(0, (dims.Size.Y-mark.Y)/2))
+	offset(gtx, image.Pt(dims.Size.X+gap-pad.X, 0), func(gtx layout.Context) layout.Dimensions {
+		size := image.Pt(mark.X+2*pad.X, dims.Size.Y)
+		style := surfaceStyle{radius: size.Y / 2, content: sc.SurfaceVariant.OnColor, button: l.Count("boost.boosts", msg.SenderBoosts, nil)}
+		return r.boosts.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+			offset(gtx, image.Pt(pad.X, (size.Y-side)/2), func(gtx layout.Context) layout.Dimensions {
+				return exact(gtx, image.Pt(side, side), func(gtx layout.Context) layout.Dimensions { return iconBoost(gtx, sc.SurfaceVariant.OnColor) })
+			})
+			if count != "" {
+				offset(gtx, image.Pt(pad.X+side, (size.Y-text.Y)/2), func(gtx layout.Context) layout.Dimensions {
+					gtx.Constraints.Min = image.Point{}
+					return label(gtx, count, token.TypestyleLabelMedium, sc.SurfaceVariant.OnColor, 1)
+				})
+			}
+			return layout.Dimensions{Size: size}
+		})
+	})
+	dims.Size.X += gap + mark.X
+	return dims
 }
 
 // layoutSenderName draws the name of msg's sender over the message, in the

@@ -47,6 +47,9 @@ type boostsPage struct {
 	close, retry        surface
 	link, copy, forward surface
 	tabs                tabRow
+	// rules are what boosts do in a group, nil for a channel and until they
+	// come.
+	rules *boostRules
 	// boosters are all of them, and the gifted ones.
 	boosters  [2]boosterList
 	tab       int
@@ -73,8 +76,15 @@ type boostsResult struct {
 	status *model.BoostStatus
 	list   int
 	page   model.BoostPage
+	rules  *model.BoostRules
 	err    error
 }
+
+// What a boostsResult is of, when not a list.
+const (
+	boostsOfStatus = -1
+	boostsOfRules  = -2
+)
 
 func (d *boostsPage) shown() bool { return d != nil && d.modal.Shown() }
 
@@ -92,6 +102,7 @@ func (d *boostsPage) dismiss() {
 	if d.stop != nil {
 		d.stop()
 	}
+	d.rules.flush()
 	*d = boostsPage{store: d.store, chats: d.chats, avatar: d.avatar, invalidate: d.invalidate, profile: d.profile}
 }
 
@@ -108,15 +119,23 @@ func (d *boostsPage) load() {
 		d.stop()
 	}
 	d.ctx, d.stop = context.WithCancel(context.Background())
-	// The status and a page of each list may be on their way at once.
-	d.results = make(chan boostsResult, 1+len(d.boosters))
-	d.status, d.err, d.boosters = nil, nil, [2]boosterList{}
+	// The status, the rules and a page of each list may be on their way at once.
+	d.results = make(chan boostsResult, 2+len(d.boosters))
+	d.rules.flush()
+	d.status, d.err, d.rules, d.boosters = nil, nil, nil, [2]boosterList{}
 	store, chat := d.store, d.chat.ID
-	d.run(boostsResult{list: -1}, func(ctx context.Context, r *boostsResult) error {
+	d.run(boostsResult{list: boostsOfStatus}, func(ctx context.Context, r *boostsResult) error {
 		status, err := store.BoostStatus(ctx, chat)
 		r.status = &status
 		return err
 	})
+	if d.chat.Kind == model.KindGroup {
+		d.run(boostsResult{list: boostsOfRules}, func(ctx context.Context, r *boostsResult) error {
+			rules, err := store.BoostRules(ctx, chat)
+			r.rules = &rules
+			return err
+		})
+	}
 	d.fetch(0)
 	d.fetch(1)
 }
@@ -148,7 +167,14 @@ func (d *boostsPage) fetch(i int) {
 }
 
 func (d *boostsPage) take(r boostsResult) {
-	if r.list < 0 {
+	if r.list == boostsOfRules {
+		// Without them the page has all the rest.
+		if r.err == nil && r.rules.Can && (r.rules.Limited || r.rules.ToLift > 0) {
+			d.rules = newBoostRules(d.store, d.chat.ID, *r.rules, d.invalidate)
+		}
+		return
+	}
+	if r.list == boostsOfStatus {
 		if d.err = r.err; r.err == nil {
 			d.status = r.status
 		}
@@ -190,6 +216,7 @@ func (d *boostsPage) update(gtx layout.Context, l localization.Catalog) {
 			done = true
 		}
 	}
+	d.rules.update(gtx, func(err error) { d.modal.Toast(boostErrorText(l, err)) })
 	if d.modal.closing || d.share.modal.Shown() {
 		return
 	}
@@ -305,6 +332,13 @@ func (d *boostsPage) body(gtx layout.Context, l localization.Catalog) layout.Dim
 			return card(gtx, func(gtx layout.Context) layout.Dimensions { return d.linkCard(gtx, l) }, 16)
 		})
 	})
+	if d.rules != nil {
+		parts = append(parts, func(gtx layout.Context) layout.Dimensions {
+			return inset.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return d.rules.height.Card(gtx, func(gtx layout.Context) layout.Dimensions { return d.rules.layout(gtx, l) }, 8)
+			})
+		})
+	}
 	listed := d.listed()
 	tail := 0
 	if len(listed) > 0 {
@@ -390,7 +424,6 @@ func (d *boostsPage) prepaid(gtx layout.Context, l localization.Catalog) layout.
 
 func (d *boostsPage) linkCard(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
-	link := strings.TrimPrefix(d.status.Link, "https://")
 	button := func(s *surface, key string) layout.FlexChild {
 		return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return filledButton(gtx, s, l.T(key)) })
 	}
@@ -400,15 +433,7 @@ func (d *boostsPage) linkCard(gtx layout.Context, l localization.Catalog) layout
 		}),
 		vspace(8),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(44))
-			style := surfaceStyle{radius: gtx.Dp(10), background: sc.SurfaceContainerHigh, content: sc.Surface.OnColor, button: link}
-			return d.link.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints = layout.Exact(size)
-				return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					gtx.Constraints = layout.Constraints{Max: image.Pt(size.X-gtx.Dp(24), size.Y)}
-					return label(gtx, link, token.TypestyleBodyMedium, sc.Surface.OnColor, 1)
-				})
-			})
+			return boostLink(gtx, &d.link, d.status.Link)
 		}),
 		vspace(10),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {

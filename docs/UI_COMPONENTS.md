@@ -568,7 +568,7 @@ Use `go run ./cmd/render-all -only stats` to see the menus, overviews,
 controls, zoom and lists at both widths. `TestRenderChannelStats` also
 accepts `STATS_PNG_DIR` on its own.
 
-### Boosts (`boost.go`, `boosts_page.go`, `boost_gauge.go`)
+### Boosts (`boost.go`, `boosts_page.go`, `boost_gauge.go`, `boost_rules.go`)
 
 `boostDialogs` are two dialogs over the window: `give(chat)` boosts a channel
 or a group, as Telegram Desktop's `BoostBox`, and `page.open(chat)` is what
@@ -584,6 +584,13 @@ the first.
   boosts to take from other chats are `boostAsk`, over the dialog.
 - `boostGauge` draws a level and the way to the next one. It takes the counters
   as they are, and fills once its dialog has come to rest.
+- `ask(chat, need)` is the same dialog for an admin whose channel lacks a
+  level (`AskBoostBox`): it gives nothing, and has the link to ask by. The
+  management asks through `managePage.locked`, which a new setting with a level
+  uses with a `boostNeedKind` of its own. `lift(chat, n)` is for one who may
+  not write until they boost, and closes once they may.
+- `boostRules` is the card of a group's page that frees who boosts it of the
+  restrictions. It saves a choice once it has rested, and as the page goes.
 - What a level lets a chat do is `model.BoostFeatures.At`; a new kind needs its
   text and icon in `boostPerks`.
 

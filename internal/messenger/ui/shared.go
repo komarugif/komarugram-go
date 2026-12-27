@@ -46,6 +46,9 @@ type chatInfo struct {
 	manageEdit   surface
 	manageOpen   func(model.Chat, bool)
 	manageDelete func(model.Chat)
+	// askBoosts tells that a channel lacks a level, and asks for boosts; nil
+	// where there are none.
+	askBoosts func(model.Chat, boostNeed)
 	// page is the account's own profile page, and me its profile, for the
 	// info of the account itself in a dialog: see mine.
 	page *profilePage

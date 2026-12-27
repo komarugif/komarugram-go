@@ -112,8 +112,7 @@ func (m *managePage) reactions() {
 		})}
 		if a.Enabled {
 			add := func() {
-				if n := a.CustomCount(); n >= m.draft.Level {
-					m.info.modal.Toast(levelText(l, n+1))
+				if m.locked(l, needReactions, a.CustomCount()+1) {
 					return
 				}
 				m.emoji(l, func(item model.PickerItem) {
@@ -131,8 +130,7 @@ func (m *managePage) reactions() {
 					if a.Has(r) {
 						return
 					}
-					if r.DocumentID != 0 && a.CustomCount() >= m.draft.Level {
-						m.info.modal.Toast(levelText(l, a.CustomCount()+1))
+					if r.DocumentID != 0 && m.locked(l, needReactions, a.CustomCount()+1) {
 						return
 					}
 					a.Toggle(r)

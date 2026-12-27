@@ -1090,7 +1090,11 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}
 		}
 		showProfile := func(chat model.Chat) {
-			if a.info != nil {
+			if a.info != nil && a.info.manage != nil {
+				// The page of the boosts, over the management that asked for
+				// them: the channel under the profile keeps its edits.
+				a.info.manage.profile(chat)
+			} else if a.info != nil {
 				a.info.OpenOver(chat, func() { a.OpenChat(chat.ID) })
 			}
 		}
@@ -1112,6 +1116,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}
 			a.boosts.page.profile = showProfile
 			a.history.boosts = a.boosts
+			a.info.askBoosts = a.boosts.ask
 			if a.comments != nil {
 				// The links of a thread boost too.
 				a.comments.boosts = a.boosts

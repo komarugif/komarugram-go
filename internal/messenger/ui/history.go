@@ -40,7 +40,9 @@ import (
 )
 
 type messageRow struct {
-	news bool
+	// boosts is the mark beside the sender's name of the boosts they gave.
+	boosts surface
+	news   bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message

@@ -192,7 +192,7 @@ func (m *managePage) options(l localization.Catalog) []layout.Widget {
 	var rows []layout.Widget
 	if !b.AutoTranslation && b.Level < b.Limits.Translation {
 		why := levelText(l, b.Limits.Translation)
-		rows = append(rows, v.row("level", iconPrivacy, l.T("manage.translate"), why, func() { m.info.modal.Toast(why) }))
+		rows = append(rows, v.row("level", iconPrivacy, l.T("manage.translate"), why, func() { m.locked(l, needTranslation, b.Limits.Translation) }))
 	} else {
 		rows = append(rows, v.toggle("translate", l.T("manage.translate"), b.AutoTranslation, func(on bool) { b.AutoTranslation = on }))
 	}

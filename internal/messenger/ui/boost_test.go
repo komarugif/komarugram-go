@@ -395,6 +395,135 @@ func TestBoostRecovery(t *testing.T) {
 	h.chat("after the panic", 8)
 }
 
+// A channel without the level for something is told so with the link to ask for
+// boosts by, over the management, which keeps its edits all the way.
+func TestBoostNeed(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 820))
+	l := h.a.catalog()
+	m := h.manageChannel()
+	m.title.editor.SetText("New title")
+	h.frames(2)
+	m.wallpaper()
+	h.frames(3)
+	h.tap(l.T("manage.themes"))
+	d := &h.a.boosts.boost
+	h.boosted()
+	if !d.shown() || d.need == nil || *d.need != (boostNeed{needWallpaper, 9}) || !h.shows("Обои канала") {
+		t.Fatalf("%+v", d.need)
+	}
+	h.tap(l.T("info.copy_link"))
+	if d.modal.toast.Text() != l.T("info.link_copied") || !d.shown() {
+		t.Fatal("the link was not copied")
+	}
+	h.tap(l.T("boost.title"))
+	h.boostsLoaded()
+	page := &h.a.boosts.page
+	if d.shown() || !page.shown() {
+		t.Fatal("the page of boosts did not open")
+	}
+	page.list.ScrollTo(100)
+	h.frames(2)
+	h.tap("Мария Орлова")
+	h.frames(3)
+	if h.a.info.chat.Title != "Мария Орлова" {
+		t.Fatal("no profile", h.a.info.chat.Title)
+	}
+	h.a.info.stepBack()
+	h.frames(3)
+	if h.a.info.manage != m || m.title.Text() != "New title" || m.top().key != "wallpaper" {
+		t.Fatal("the management was left")
+	}
+}
+
+// Where boosts lift a group's restrictions, a button that gives them is in the
+// place of the message field, which is back once enough are given.
+func TestBoostToWrite(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 820))
+	l := h.a.catalog()
+	h.a.open(chatPick{ID: 14})
+	h.frames(3)
+	h.tap(l.T("boost.to_write"))
+	h.boosted()
+	d := &h.a.boosts.boost
+	if d.chat.ID != 14 || d.lifting() != 2 || !h.shows("Забустите группу 2 раза, чтобы снять ограничения на отправку.") {
+		t.Fatal(d.chat, d.lifting())
+	}
+	h.tap(l.T("boost.give_group"))
+	h.boosted()
+	if !d.shown() || d.lifting() != 1 {
+		t.Fatal("one of two given", d.lifting())
+	}
+	h.tap(l.T("boost.again"))
+	h.boosted()
+	h.tap("Фото природы")
+	h.tap(l.T("boost.reassign"))
+	h.boosted()
+	if d.shown() || h.shows(l.T("boost.to_write")) {
+		t.Fatal("the account may write, and is not let", d.lifting())
+	}
+}
+
+func TestBoostRules(t *testing.T) {
+	h, d := boostsWindow(t, image.Pt(1000, 820), 3)
+	waitFor(t, "the rules", h.frame, func() bool { return d.rules != nil })
+	h.frames(3)
+	lift := func() int {
+		r, err := h.a.boosts.store.BoostRules(t.Context(), 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ToLift
+	}
+	h.tap("Не ограничивать бустеров")
+	h.frames(3)
+	if lift() != 0 {
+		t.Fatal("asked before the choice rested")
+	}
+	waitFor(t, "saved", h.frame, func() bool { return d.rules.saved == 1 })
+	if lift() != 1 {
+		t.Fatal(lift())
+	}
+	// A choice still resting is saved as the page goes.
+	d.rules.want = 4
+	h.escape()
+	waitFor(t, "closed", h.frame, func() bool { return !d.shown() })
+	waitFor(t, "saved after", h.frame, func() bool { return lift() == 4 })
+	// A channel has none.
+	d.open(model.Chat{ID: 8, Kind: model.KindChannel})
+	h.boostsLoaded()
+	if d.rules != nil {
+		t.Fatal("rules of a channel")
+	}
+}
+
+type rulesFault struct{ model.BoostStore }
+
+func (rulesFault) SetBoostsToLift(context.Context, int64, int) error { return errors.New("gone") }
+
+func TestBoostRulesRefused(t *testing.T) {
+	h, d := boostsWindow(t, image.Pt(1000, 820), 3)
+	waitFor(t, "the rules", h.frame, func() bool { return d.rules != nil })
+	d.rules.store = rulesFault{d.store}
+	h.frames(3)
+	h.tap("Не ограничивать бустеров")
+	waitFor(t, "refused", h.frame, func() bool { return d.modal.toast.Text() != "" })
+	if d.rules.want != 0 || len(d.rules.on.GetValues()) != 0 {
+		t.Fatal("shows a choice Telegram does not have")
+	}
+}
+
+// The boosts of a group's member are beside their name, and boost it too.
+func TestBoostMark(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 820))
+	h.a.open(chatPick{ID: 14})
+	waitFor(t, "a member's boosts", h.frame, func() bool { return h.shows("2 буста") })
+	h.tap("2 буста")
+	h.frames(3)
+	if !h.a.boosts.boost.shown() || h.a.boosts.boost.chat.ID != 14 {
+		t.Fatal("the mark opened nothing")
+	}
+}
+
 func TestRenderBoosts(t *testing.T) {
 	dir := os.Getenv("BOOST_PNG_DIR")
 	if dir == "" {
@@ -490,6 +619,37 @@ func TestRenderBoosts(t *testing.T) {
 		page.open(h.a.history.chatShown())
 		h.boostsLoaded()
 		save("page-group")
+		waitFor(t, "the rules", h.frame, func() bool { return page.rules != nil })
+		page.list.ScrollTo(1)
+		h.tap("Не ограничивать бустеров")
+		page.rules.boosts.SetValue(3)
+		page.rules.want = 3
+		h.frames(30)
+		both("rules")
+		h.escape()
+		h.frames(20)
+		h.a.open(chatPick{ID: 14})
+		h.frames(10)
+		both("write")
+		h.a.history.jumpTo(312)
+		h.frames(60)
+		both("mark")
+		hover(h.a.catalog().Count("boost.boosts", 2, nil))
+		save("mark-hover")
+		away()
+		h.a.boosts.lift(h.a.history.chatShown(), 2)
+		h.boosted()
+		save("lift")
+		h.escape()
+		h.frames(20)
+		h.a.boosts.ask(model.Chat{ID: 8, Kind: model.KindChannel, Title: "Material Design"}, boostNeed{needWallpaper, 9})
+		h.boosted()
+		both("need")
+		hover(h.a.catalog().T("boost.title"))
+		save("need-hover")
+		h.escape()
+		h.frames(20)
+		away()
 		h.a.open(chatPick{ID: 8})
 		h.frames(2)
 		page.open(h.a.history.chatShown())

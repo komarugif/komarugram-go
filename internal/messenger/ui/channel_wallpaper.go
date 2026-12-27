@@ -23,7 +23,7 @@ func (m *managePage) wallpaper() {
 				why = levelText(l, level)
 			}
 			return v.row(key, icon, l.T(title), why, func() {
-				if !m.locked(l, level) {
+				if !m.locked(l, needWallpaper, level) {
 					open()
 				}
 			})

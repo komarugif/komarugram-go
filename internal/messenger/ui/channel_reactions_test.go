@@ -21,6 +21,12 @@ func TestManageStandardReactions(t *testing.T) {
 	if len(m.stack) != 2 {
 		t.Fatal("custom emoji are offered to a channel without a level")
 	}
+	if n := h.a.boosts.boost.need; n == nil || *n != (boostNeed{needReactions, 1}) {
+		t.Fatal("no word of the level they take", n)
+	}
+	h.escape()
+	waitFor(t, "back", h.frame, func() bool { return !h.a.boosts.shown() })
+	h.frames(2)
 	h.tap("Убрать все обычные")
 	if m.top().valid() {
 		t.Fatal("no reactions at all may be saved")

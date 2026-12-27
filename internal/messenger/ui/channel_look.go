@@ -110,11 +110,17 @@ func (p *lookPage) applyStyle() {
 	})
 }
 
-func (m *managePage) locked(l localization.Catalog, n int) bool {
+// locked tells whether the channel lacks level n for what kind is, and asks for
+// boosts then.
+func (m *managePage) locked(l localization.Catalog, kind boostNeedKind, n int) bool {
 	if n <= m.draft.Level {
 		return false
 	}
-	m.info.modal.Toast(levelText(l, n))
+	if m.info.askBoosts == nil {
+		m.info.modal.Toast(levelText(l, n))
+		return true
+	}
+	m.info.askBoosts(m.info.chat, boostNeed{kind, n})
 	return true
 }
 
@@ -126,7 +132,7 @@ func (p *lookPage) swatches(key string, colors []model.ColorOption, value *model
 		for i, c := range colors {
 			n := c.Color.Index
 			button := &p.item(key + strconv.Itoa(n)).surface
-			if button.Clicked(gtx) && !p.m.locked(l, c.Level) {
+			if button.Clicked(gtx) && !p.m.locked(l, needColor, c.Level) {
 				value.Index = n
 			}
 			at := image.Pt((width-cols*step)/2+i%cols*step, i/cols*step)
@@ -219,6 +225,13 @@ func (p *lookPage) header(gtx layout.Context, l localization.Catalog) layout.Dim
 	return dims
 }
 
+func decorationNeed(key string) boostNeedKind {
+	if key == "status" {
+		return needStatus
+	}
+	return needIcon
+}
+
 func (p *lookPage) decoration(key string, level int, selected *int64, l localization.Catalog) layout.Widget {
 	m := p.m
 	icon := iconReacted
@@ -240,7 +253,7 @@ func (p *lookPage) decoration(key string, level int, selected *int64, l localiza
 		}
 	}
 	row := p.row(key, icon, l.T("manage."+key), sub, func() {
-		if *selected == 0 && m.locked(l, level) {
+		if *selected == 0 && m.locked(l, decorationNeed(key), level) {
 			return
 		}
 		p.chooseDecoration(key, level, selected)
@@ -264,7 +277,7 @@ func (p *lookPage) chooseDecoration(key string, level int, selected *int64) {
 		}
 	}
 	pick := func(id int64) {
-		if id != 0 && m.locked(v.catalog, level) {
+		if id != 0 && m.locked(v.catalog, decorationNeed(key), level) {
 			return
 		}
 		if key == "status" {
