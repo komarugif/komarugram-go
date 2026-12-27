@@ -153,7 +153,37 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			style := theme.Typescale[token.TypestyleBodyLarge]
 			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(fieldHeight))
+			f.editor.LineHeight = style.LineHeight
+			f.editor.Label = title
+
+			color := op.Record(gtx.Ops)
+			paint.ColorOp{Color: sc.Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)
+			text := color.Stop()
+			color = op.Record(gtx.Ops)
+			paint.ColorOp{Color: sc.Primary.Color.SetOpacity(token.OpacityLevel3).AsNRGBA()}.Add(gtx.Ops)
+			selection := color.Stop()
+
+			pad := gtx.Dp(16)
+			lineHeight := gtx.Sp(style.LineHeight)
+			top := max((size.Y-lineHeight)/2, 0)
+			if !f.editor.SingleLine {
+				// The field is as tall as its text, and scrolls past maxFieldLines.
+				f.editor.LineHeightScale = 1
+				lines := gtx
+				w := max(size.X-2*pad, 0)
+				lines.Constraints = layout.Constraints{Min: image.Pt(w, minFieldLines*lineHeight), Max: image.Pt(w, maxFieldLines*lineHeight)}
+				record := op.Record(gtx.Ops)
+				size.Y = 2*top + f.editor.Layout(lines, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection).Size.Y
+				editor := record.Stop()
+				defer func() {
+					offset(gtx, image.Pt(pad, top), func(layout.Context) layout.Dimensions {
+						editor.Add(gtx.Ops)
+						return layout.Dimensions{}
+					})
+				}()
+			}
 			radius := gtx.Dp(fieldRadius)
 			box := image.Rectangle{Max: size}
 			fillRounded(gtx, sc.Surface.Color, size, radius)
@@ -162,7 +192,10 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 				Width: float32(width),
 			}.Op())
 
-			pad := gtx.Dp(16)
+			if !f.editor.SingleLine {
+				return layout.Dimensions{Size: size}
+			}
+
 			// The eye takes the end of the box, and the text what is left of it.
 			eye := 0
 			if f.peek != nil {
@@ -175,21 +208,9 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 					return f.peek.layout(gtx, eye, color)
 				})
 			}
-			style := theme.Typescale[token.TypestyleBodyLarge]
-			f.editor.LineHeight = style.LineHeight
-			f.editor.Label = title
-
-			color := op.Record(gtx.Ops)
-			paint.ColorOp{Color: sc.Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)
-			text := color.Stop()
-			color = op.Record(gtx.Ops)
-			paint.ColorOp{Color: sc.Primary.Color.SetOpacity(token.OpacityLevel3).AsNRGBA()}.Add(gtx.Ops)
-			selection := color.Stop()
-
 			// The line sits in the middle of the box and the editor reaches
 			// down to the bottom of it, so a click anywhere below the top edge
 			// of the line lands in the editor.
-			top := max((size.Y-gtx.Sp(style.LineHeight))/2, 0)
 			lineGtx := gtx
 			lineGtx.Constraints = layout.Exact(image.Pt(max(size.X-2*pad-eye, 0), size.Y-top))
 			offset(gtx, image.Pt(pad, top), func(gtx layout.Context) layout.Dimensions {
@@ -199,6 +220,13 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 		}),
 	)
 }
+
+// A field of several lines has room for the first of these from the start, and
+// for the second at most, as Telegram Desktop's.
+const (
+	minFieldLines = 3
+	maxFieldLines = 7
+)
 
 // peekSize is the side of the eye's square, which is what a press has to hit.
 const peekSize = unit.Dp(40)

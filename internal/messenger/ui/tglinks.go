@@ -169,6 +169,8 @@ func (p *chatPage) takeTelegramLink(r tgLinkResult, l localization.Catalog) {
 	case r.invite != nil:
 		p.tgLinks.invite, p.tgLinks.hash = *r.invite, r.link.Hash
 		p.tgLinks.modal.Open()
+	case r.link.Boost && p.boosts != nil && p.boosts.offered(r.chat.ID):
+		p.boosts.give(r.chat)
 	default:
 		p.openChatAt(r.chat, r.link.Post)
 	}

@@ -473,7 +473,7 @@ func (p *chatInfo) layoutWalletCardView(gtx layout.Context, l localization.Catal
 	// account's own balance, not the other users' published cards.
 	v.rest = p.walletCardRest(gtx)
 	v.slot = p.balanceSlotOverlay(gtx)
-	v.data.private = p.own != nil && p.hideWalletBalance != nil && p.hideWalletBalance()
+	v.data.private = p.mine() != nil && p.hideWalletBalance != nil && p.hideWalletBalance()
 	t := gtx.Now.Sub(v.started)
 	f := v.openingFrame(t)
 	if v.closing {

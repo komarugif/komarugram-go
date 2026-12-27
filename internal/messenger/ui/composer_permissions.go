@@ -53,7 +53,7 @@ func composerErrorText(err error, l localization.Catalog) string {
 }
 func (c *messageComposer) pickerAllowed(tab model.PickerTab) bool {
 	if c.pick != nil {
-		return tab == model.PickerStickers
+		return tab == c.tab
 	}
 	return c.permissions(c.chat).Allows(model.PickerSendKind(tab))
 }
@@ -121,6 +121,10 @@ func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l loca
 	if joinable && c.join.Clicked(gtx) {
 		p.startMembership(c.chat, membershipJoin)
 	}
+	lifted := !joinable && p.boosts != nil && rights.LiftedByBoosts(model.SendText) && p.boosts.offered(c.chat)
+	if lifted && c.boost.Clicked(gtx) {
+		p.boosts.lift(p.chatShown(), rights.BoostsToLift)
+	}
 	if !rights.Broadcast {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if joinable {
@@ -131,6 +135,9 @@ func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l loca
 					gtx = gtx.Disabled()
 				}
 				return textButton(gtx, &c.join, l.T(joinKey(membership)))
+			}
+			if lifted {
+				return textIconButton(gtx, &c.boost, l.T("boost.to_write"), scheme(gtx).Primary.Color, iconBoost)
 			}
 			return label(gtx, restrictionText(rights, model.SendText, l), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 2)
 		})

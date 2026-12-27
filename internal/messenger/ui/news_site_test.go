@@ -294,6 +294,16 @@ func TestNewsSitePanel(t *testing.T) {
 	if !host.visible {
 		t.Fatal("the webview did not come back after the gifts")
 	}
+	a.stats.open(model.Chat{ID: 8, Kind: model.KindChannel})
+	frame()
+	if host.visible {
+		t.Fatal("statistics did not hide the webview")
+	}
+	a.stats.dismiss()
+	frame()
+	if !host.visible {
+		t.Fatal("the webview did not come back after statistics")
+	}
 
 	// The webview keeps its place over whatever the window draws on top
 	// of itself: nothing the application draws can cover it, which is

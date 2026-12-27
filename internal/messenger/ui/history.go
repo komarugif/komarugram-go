@@ -40,7 +40,9 @@ import (
 )
 
 type messageRow struct {
-	news bool
+	// boosts is the mark beside the sender's name of the boosts they gave.
+	boosts surface
+	news   bool
 	// shown is the message as the row was drawn last, which what draws it
 	// reads in its closures instead of capturing a copy of its own.
 	shown model.Message
@@ -268,6 +270,8 @@ type chatPage struct {
 	// sendGift opens the dialog that sends a gift to the open chat; nil
 	// where the client cannot.
 	sendGift func()
+	stats    *channelStats
+	boosts   *boostDialogs
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog
@@ -305,7 +309,8 @@ type chatPage struct {
 	infoAsked   bool
 	// themeAsked is set when the menu asks for the chat's theme, which
 	// themeShown keeps for the info opened.
-	themeAsked, themeShown bool
+	themeAsked, themeShown   bool
+	manageAsked, manageShown bool
 	// filter hides messages, as the settings ask; filtered counts what it
 	// hid in the open chat, and showFiltered are the chats that show it.
 	filter       *messageFilter

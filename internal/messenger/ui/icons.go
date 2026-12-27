@@ -20,6 +20,8 @@ import (
 )
 
 var (
+	iconAdmins        = wdk.RequireIconWidget(icons.ActionSupervisorAccount)
+	iconRequests      = wdk.RequireIconWidget(icons.SocialPersonAdd)
 	iconReset         = wdk.RequireIconWidget(icons.ActionRestore)
 	iconKeyboard      = wdk.RequireIconWidget(icons.HardwareKeyboard)
 	iconKeyboardHide  = wdk.RequireIconWidget(icons.HardwareKeyboardHide)
@@ -92,6 +94,8 @@ var (
 	iconMic           = wdk.RequireIconWidget(icons.AVMic)
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
 	iconNetworkUsage  = wdk.RequireIconWidget(icons.EditorInsertChart)
+	iconStatistics    = wdk.RequireIconWidget(icons.EditorInsertChart)
+	iconBoost         = wdk.RequireIconWidget(icons.ImageFlashOn)
 	iconDataCenter    = wdk.RequireIconWidget(icons.ActionDNS)
 	iconUserID        = wdk.RequireIconWidget(icons.ActionPermIdentity)
 	iconMessages      = wdk.RequireIconWidget(icons.CommunicationChatBubbleOutline)

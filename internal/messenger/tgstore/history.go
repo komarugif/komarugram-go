@@ -83,11 +83,16 @@ func (p peerRecord) key() int64 {
 
 // peerRights are what MessageRights and CanSend need of a peer.
 type peerRights struct {
+	Management                            model.AdminRights `json:",omitempty"`
+	CanViewStats                          bool              `json:",omitempty"`
+	StatsDC                               int               `json:",omitempty"`
 	Known, Admin, Gigagroup, Unrestricted bool
-	Creator                               bool
-	Default, Personal                     model.SendKind
-	Until, DiscussionID                   int64
-	HasDiscussion                         bool
+	// BoostsToLift is how many boosts more would make it Unrestricted.
+	BoostsToLift        int `json:",omitempty"`
+	Creator             bool
+	Default, Personal   model.SendKind
+	Until, DiscussionID int64
+	HasDiscussion       bool
 	// NoForwards: the chat protects its content.
 	NoForwards bool `json:",omitempty"`
 	// Broadcast: a channel, not a supergroup.
@@ -139,6 +144,8 @@ func (p peerRecord) input() tg.InputPeerClass {
 }
 
 type conversation struct {
+	manageView map[int64]bool
+	manageRev  map[int64]uint64
 	// mediaDir is where the cache keeps large media, beside it when empty.
 	mediaDir string
 	// mediaLimit is the maximum of the media (SetMediaLimit).
@@ -663,7 +670,8 @@ func (s *Store) rememberPeers(users []tg.UserClass, chats []tg.ChatClass) {
 			p, ok := c.peers[key]
 			if old := p; !ch.Min || !ok {
 				p = peerRecord{ID: ch.ID, Hash: ch.AccessHash, Kind: "channel", Name: ch.Title, Rights: channelRights(ch), Username: channelUsername(ch), Metadata: old.Metadata}
-				p.Rights.Unrestricted = old.Rights.Unrestricted
+				p.Rights.Unrestricted, p.Rights.BoostsToLift = old.Rights.Unrestricted, old.Rights.BoostsToLift
+				p.Rights.CanViewStats, p.Rights.StatsDC = old.Rights.CanViewStats, old.Rights.StatsDC
 				if ch.HasLink {
 					p.Rights.DiscussionID = old.Rights.DiscussionID
 				}
@@ -2021,6 +2029,12 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 			s.applyWalletTonConnectSession()
 		case *tg.UpdateChannel:
 			id := peerID(&tg.PeerChannel{ChannelID: u.ChannelID})
+			s.history.mu.Lock()
+			if s.history.manageRev == nil {
+				s.history.manageRev = map[int64]uint64{}
+			}
+			s.history.manageRev[id]++
+			s.history.mu.Unlock()
 			// The channel changed, and the profile kept of it is
 			// outdated: its links among what may have, which the
 			// offline answer would tell wrong.

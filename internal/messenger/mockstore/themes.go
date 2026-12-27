@@ -107,6 +107,13 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 	s.mu.Lock()
 	local, ok := s.themes[chat]
 	emoji := s.chatThemes[chat]
+	var paper *model.ChatWallpaper
+	if chat == 8 {
+		paper = s.channelPaper.Paper
+		if s.channelPaper.Theme != "" {
+			emoji = s.channelPaper.Theme
+		}
+	}
 	s.mu.Unlock()
 	if ok {
 		return model.ChatAppearance{Theme: local, Local: true}, nil
@@ -116,7 +123,7 @@ func (s *Store) ChatAppearance(ctx context.Context, chat int64) (model.ChatAppea
 			return model.ChatAppearance{Theme: t}, nil
 		}
 	}
-	return model.ChatAppearance{}, nil
+	return model.ChatAppearance{Wallpaper: paper}, nil
 }
 
 // CachedChatAppearances implements model.CachedChatThemeSource.

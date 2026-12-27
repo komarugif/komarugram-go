@@ -41,6 +41,19 @@ type sharedResult struct {
 	err        error
 }
 type chatInfo struct {
+	manage       *managePage
+	photo        photoChange
+	manageEdit   surface
+	manageOpen   func(model.Chat, bool)
+	manageDelete func(model.Chat)
+	// askBoosts tells that a channel lacks a level, and asks for boosts; nil
+	// where there are none.
+	askBoosts func(model.Chat, boostNeed)
+	// page is the account's own profile page, and me its profile, for the
+	// info of the account itself in a dialog: see mine.
+	page *profilePage
+	me   func() model.Profile
+
 	summaryHeight  heightTransition
 	cardHeights    [7]heightTransition
 	loader         loadingIndicator
@@ -262,12 +275,24 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 		p.sections[k] = new(settingsItem)
 	}
 	// Escape goes back from a section before it closes the dialog.
+	p.modal.canClose = func() bool {
+		if m := p.manage; m != nil {
+			if m.busy() {
+				return false
+			}
+			if m.dirty() {
+				m.leave(func() { p.stopManagement(); p.modal.Close() })
+				return false
+			}
+		}
+		return !p.leaveDraft(func() { p.stopManagement(); p.modal.Close() })
+	}
 	p.modal.back = func() bool {
 		if p.selecting() {
 			p.renderer.clearSelection()
 			return true
 		}
-		if p.section == "" && !p.themePage && !p.qr.shown {
+		if !p.inSection() {
 			return p.stepBack()
 		}
 		p.goBack()
@@ -276,6 +301,8 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	return p
 }
 func (p *chatInfo) Open(c model.Chat) {
+	p.stopManagement()
+	p.photo.stop()
 	p.stop()
 	p.openChat, p.closed, p.steps = nil, false, nil
 	p.visible = true
@@ -289,6 +316,11 @@ func (p *chatInfo) Open(c model.Chat) {
 		if c.Kind == model.KindUser || c.Kind == model.KindBot {
 			p.kinds = append(p.kinds, model.SharedGroups)
 		}
+	}
+	mine := p.mine()
+	if mine != nil {
+		mine.cover()
+		p.kinds = p.ownKinds()
 	}
 	p.section = ""
 	p.themePage = false
@@ -319,7 +351,10 @@ func (p *chatInfo) Open(c model.Chat) {
 	p.loadProfile()
 	p.load(true)
 	p.resetMessages()
-	p.askMessageCounts(true)
+	if mine == nil {
+		// The account's chat with itself is Saved Messages.
+		p.askMessageCounts(true)
+	}
 }
 
 // closeCollectible drops the dialog of a collectible username.
@@ -359,6 +394,8 @@ func (p *chatInfo) stop() {
 
 // Close closes the dialog at once and releases what it shows.
 func (p *chatInfo) Close() {
+	p.stopManagement()
+	p.photo.stop()
 	p.renderer.folderInvite.stop()
 	p.stop()
 	p.resetMessages()
@@ -559,7 +596,7 @@ func (p *chatInfo) LayoutPage(gtx layout.Context, l localization.Catalog, animat
 	}
 	covered := p.update(gtx, l)
 	// Escape goes back from a section, as the dialog's does.
-	if !covered && (p.section != "" || p.themePage || p.qr.shown) {
+	if !covered && (p.inSection()) {
 		for {
 			ev, ok := gtx.Event(key.Filter{Name: key.NameEscape})
 			if !ok {
@@ -668,6 +705,32 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
 	}
+	if p.updatePhoto(gtx, l) {
+		return true
+	}
+	if p.manageEdit.Clicked(gtx) {
+		p.openManagement()
+	}
+	if p.manage != nil {
+		if p.manage.batch != nil {
+			p.manage.updateBans(gtx, l)
+			return true
+		}
+		if p.manage.menu.update(gtx) {
+			return true
+		}
+		if p.manage.share.modal.Shown() {
+			p.manage.share.modal.Update(gtx, p.manage.share.results != nil)
+			return true
+		}
+		if p.manage.question.Shown() {
+			p.manage.question.Update(gtx, false)
+			return true
+		}
+		if !p.qr.shown {
+			p.manage.update(gtx, l)
+		}
+	}
 	if p.close.Clicked(gtx) {
 		p.modal.Close()
 	}
@@ -675,7 +738,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.goBack()
 	}
 	p.trimSteps()
-	if p.stepButton.Clicked(gtx) && p.section == "" && !p.themePage && !p.qr.shown {
+	if p.stepButton.Clicked(gtx) && !p.inSection() {
 		p.stepBack()
 	}
 	for k, c := range p.sections {
@@ -764,7 +827,7 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 	size := gtx.Constraints.Max
 	// The header has no color of its own: it is the body's.
 	fillRect(gtx, scheme(gtx).SurfaceContainerLow, size)
-	if p.section == "" && !p.themePage && !p.qr.shown {
+	if !p.inSection() {
 		// The info scrolls under the header, which shows the name
 		// only once the cover's has gone under it.
 		p.layoutInfo(gtx, l, animate && p.gift == nil)
@@ -782,6 +845,9 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 			if p.qr.shown {
 				return p.layoutQR(gtx, l)
 			}
+			if p.manage != nil {
+				return p.manage.layout(gtx, l)
+			}
 			if p.themePage && p.themes != nil {
 				return p.themes.LayoutChoices(gtx, l)
 			}
@@ -797,6 +863,9 @@ func (p *chatInfo) layoutBody(gtx layout.Context, l localization.Catalog, animat
 // the QR code's, or the selection's buttons in its place.
 func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	title := p.sectionTitle(p.section, l)
+	if p.manage != nil {
+		title = l.T("manage." + p.manage.top().key)
+	}
 	if total, ok := p.counts[p.section]; ok {
 		title += " · " + groupDigits(total)
 	}
@@ -819,6 +888,28 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 
 // layoutOverlays draws the dialogs over the info.
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
+	p.layoutPhoto(gtx, l)
+	if p.photo.menu.open || p.photo.modal.Shown() {
+		return
+	}
+	if p.manage != nil {
+		if p.manage.batch != nil {
+			p.manage.batch.layout(gtx, l)
+			return
+		}
+		p.manage.menu.layout(gtx)
+		if p.manage.menu.open {
+			return
+		}
+	}
+	if p.manage != nil && p.manage.share.modal.Shown() {
+		p.manage.share.draw(gtx, l, p.drawAvatar, p.modal.Toast, p.invalidate)
+		return
+	}
+	if p.manage != nil && p.manage.question.Shown() {
+		p.manage.dialog(gtx, l)
+		return
+	}
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutGiftMenu(gtx, l)
@@ -855,7 +946,7 @@ func (p *chatInfo) layoutHeader(gtx layout.Context, l localization.Catalog, titl
 	return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.section != "" || p.themePage || p.qr.shown {
+				if p.inSection() {
 					return layout.Inset{Right: backButtonGap}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return navigationButton(gtx, &p.back, iconBack, l.T("settings.back"))
 					})
@@ -863,6 +954,9 @@ func (p *chatInfo) layoutHeader(gtx layout.Context, l localization.Catalog, titl
 				return layout.Dimensions{}
 			}),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				if p.manage != nil && gtx.Constraints.Max.X < gtx.Dp(310) {
+					return label(gtx, title, token.TypestyleTitleMedium, content, 2)
+				}
 				return label(gtx, title, token.TypestyleTitleLarge, content, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -894,6 +988,14 @@ func (p *chatInfo) OpenTheme() {
 }
 
 func (p *chatInfo) goBack() {
+	if p.manage != nil && p.qr.shown {
+		p.qr.reset()
+		return
+	}
+	if p.manage != nil {
+		p.manage.back()
+		return
+	}
 	if p.themes != nil {
 		p.themes.DiscardPreview()
 	}
@@ -924,6 +1026,9 @@ func (p *chatInfo) layoutInfo(gtx layout.Context, l localization.Catalog, animat
 
 // layoutCards are the info's cards under the cover.
 func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
+	if mine := p.mine(); mine != nil {
+		mine.animate = animate
+	}
 	return layout.Inset{Top: 12, Bottom: 16, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			// Loading is told in the header; a failure here, with a retry.
@@ -934,7 +1039,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.status(gtx, l) })
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if p.openChat == nil {
+				if p.openChat == nil || p.mine() != nil {
 					return layout.Dimensions{}
 				}
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1018,7 +1123,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 								if dataCenter == "" {
 									return layout.Dimensions{}
 								}
-								if p.own != nil {
+								if p.mine() != nil {
 									// The account's own is where it lives, not its photo.
 									return p.dataCenter.Layout(gtx, iconDataCenter, dataCenter, l.T("page.dc"))
 								}
@@ -1097,7 +1202,7 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 
 // blockRights are what may be done about the user shown.
 func (p *chatInfo) blockRights() model.BlockRights {
-	if p.own != nil || p.blocker == nil || p.block == nil {
+	if p.mine() != nil || p.blocker == nil || p.block == nil {
 		return model.BlockRights{}
 	}
 	return p.blocker.BlockRights(p.chat.ID)
@@ -1105,7 +1210,7 @@ func (p *chatInfo) blockRights() model.BlockRights {
 
 // offersGift tells whether a gift may be sent to the chat shown.
 func (p *chatInfo) offersGift() bool {
-	return p.own == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
+	return p.mine() == nil && !p.closed && p.sendGift != nil && p.giftTaker != nil && p.giftTaker(p.chat.ID).Offered
 }
 
 // layoutSummary is the shared song, channel and bio card for both profile
@@ -1208,9 +1313,9 @@ func (p *chatInfo) layoutChannel(gtx layout.Context, l localization.Catalog, ani
 }
 
 func (p *chatInfo) aboutText() string {
-	if p.own != nil {
+	if mine := p.mine(); mine != nil {
 		// What the account saved last, which its profile may not have yet.
-		return strings.TrimSpace(p.own.me.Bio)
+		return strings.TrimSpace(mine.me.Bio)
 	}
 	return strings.TrimSpace(p.profile.About)
 }
@@ -1664,8 +1769,8 @@ var sharedIcons = map[model.SharedKind]wdk.IconWidget{
 
 // chatUsername is the open chat's public username, when it has one.
 func (p *chatInfo) chatUsername() string {
-	if p.own != nil {
-		return p.own.me.Username
+	if mine := p.mine(); mine != nil {
+		return mine.me.Username
 	}
 	if p.usernames == nil || p.chat.ID == 0 {
 		return ""
@@ -1719,8 +1824,8 @@ func (p *chatInfo) channelCreated() (time.Time, bool) {
 // phoneText is a user's phone number as it is read, "+7 900 123 45 67",
 // empty when the profile tells none.
 func (p *chatInfo) phoneText() string {
-	if p.own != nil {
-		return countries.Format(countries.Digits(p.own.me.Phone))
+	if mine := p.mine(); mine != nil {
+		return countries.Format(countries.Digits(mine.me.Phone))
 	}
 	return countries.Format(countries.Digits(p.profile.Phone))
 }
@@ -1735,8 +1840,9 @@ func (p *chatInfo) detailTexts(l localization.Catalog) (registration, dataCenter
 	if at, ok := p.channelCreated(); ok {
 		registration = at.Local().Format("02.01.2006")
 	}
-	if p.own != nil {
-		dataCenter = dataCenterText(p.own.me.DC)
+	mine := p.mine()
+	if mine != nil {
+		dataCenter = dataCenterText(mine.me.DC)
 	}
 	if p.details == nil {
 		return registration, dataCenter
@@ -1751,7 +1857,7 @@ func (p *chatInfo) detailTexts(l localization.Catalog) (registration, dataCenter
 		}
 		registration = l.Format(key, map[string]string{"date": date})
 	}
-	if p.own == nil {
+	if mine == nil {
 		dataCenter = dataCenterText(p.details.ChatDetails(p.chat.ID).PhotoDC)
 	}
 	return registration, dataCenter
@@ -1776,8 +1882,10 @@ func (p *chatInfo) layoutAvatar(gtx layout.Context, scale float32) layout.Dimens
 		return layout.Dimensions{}
 	}
 	gtx.Constraints.Min = image.Point{}
-	return p.avatar.layout(gtx, scale, func(gtx layout.Context) layout.Dimensions {
+	dims := p.avatar.layout(gtx, scale, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return p.drawAvatar(gtx, p.chat.ID, p.chat.Kind, p.chat.Title, pageAvatarSize)
 	})
+	p.layoutPhotoHold(gtx, dims.Size)
+	return dims
 }

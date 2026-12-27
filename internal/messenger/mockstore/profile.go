@@ -58,6 +58,16 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 		out.ManageUsernames = true
 		s.mu.Lock()
 		out.Usernames = slices.Clone(s.channelUsernames(chat))
+		if s.managed != nil {
+			out.About = s.managed.About
+			b := s.managed.Style.Profile
+			for _, o := range demoChannelPalette().Profile {
+				if o.Color.Index == b.Index {
+					out.Cover.Colors = o.Color.Colors
+				}
+			}
+			out.Cover.Pattern = b.Pattern
+		}
 		s.mu.Unlock()
 	}
 	if songs := s.playlist(chat); len(songs) > 0 {

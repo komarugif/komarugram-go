@@ -143,8 +143,10 @@ type Message struct {
 	Kind        MessageKind
 	Text        string
 	SenderName  string
-	Entities    []Entity
-	Buttons     [][]MessageButton
+	// SenderBoosts is how many boosts its sender gave the group.
+	SenderBoosts int `json:",omitempty"`
+	Entities     []Entity
+	Buttons      [][]MessageButton
 	// Keyboard is the reply keyboard the message sets for the chat, and
 	// KeyboardHide takes the last one away.
 	Keyboard     *ReplyKeyboard `json:",omitempty"`

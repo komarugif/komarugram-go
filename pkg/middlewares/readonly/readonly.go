@@ -28,6 +28,7 @@ var reads = map[string]bool{
 	"auth.exportAuthorization": true,
 	"auth.importAuthorization": true,
 	"upload.reuploadCdnFile":   true,
+	"stats.loadAsyncGraph":     true,
 }
 
 // changes are methods named as reads that are not only that: they press a

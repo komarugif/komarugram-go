@@ -24,9 +24,10 @@ import (
 // DeleteChatBox: what goes, for whom, and who a group is left to. The menus of
 // the list and of the chat's header open it.
 type chatRemoval struct {
-	store      model.ChatRemover
-	invalidate func()
-	avatar     avatarLayout
+	deleteChannel bool
+	store         model.ChatRemover
+	invalidate    func()
+	avatar        avatarLayout
 	// removed is told of what was done, once it was.
 	removed func(chat model.Chat, plan model.RemovalPlan)
 
@@ -56,6 +57,7 @@ func (d *chatRemoval) open(chat model.Chat, clear bool) {
 	if d.store == nil || d.busy {
 		return
 	}
+	d.deleteChannel = false
 	d.chat, d.clear, d.ready, d.plan = chat, clear, false, model.RemovalPlan{}
 	d.all = checkbox.NewCheckboxes([]string{"all"}, nil, nil)
 	d.block = checkbox.NewCheckboxes([]string{"block"}, nil, nil)
@@ -120,6 +122,13 @@ func (d *chatRemoval) update(gtx layout.Context, l localization.Catalog) {
 				d.removed(d.chat, r.plan)
 			}
 		default:
+			if d.deleteChannel {
+				if !r.plan.ForAll || !r.plan.Leave.Creator {
+					d.modal.Toast(l.T("manage.denied"))
+					return
+				}
+				r.plan.OnlyForAll, r.plan.ForAll = true, false
+			}
 			d.ready, d.plan = true, r.plan
 		}
 	default:
@@ -150,6 +159,9 @@ func removalText(text string) string { return strings.ReplaceAll(text, "**", "")
 
 // title names what the dialog does.
 func (d *chatRemoval) title(l localization.Catalog) string {
+	if d.deleteChannel {
+		return l.T("manage.delete")
+	}
 	switch {
 	case d.clear:
 		return l.T("removal.clear")
@@ -159,6 +171,9 @@ func (d *chatRemoval) title(l localization.Catalog) string {
 
 // question is what the dialog asks.
 func (d *chatRemoval) question(l localization.Catalog) string {
+	if d.deleteChannel {
+		return l.T("manage.sure_delete")
+	}
 	title := l.ChatTitle(d.chat)
 	switch d.chat.Kind {
 	case model.KindSaved:
@@ -193,6 +208,9 @@ func (d *chatRemoval) note(l localization.Catalog) string {
 
 // action is the text of the button that does it.
 func (d *chatRemoval) action(l localization.Catalog) string {
+	if d.deleteChannel {
+		return l.T("manage.delete")
+	}
 	if d.clear || privateChat(d.chat) || d.forAll() {
 		return l.T("delete.confirm")
 	}

@@ -79,12 +79,17 @@ func (p *profilePage) attach(info *chatInfo) {
 	info.renderer.saveProfileSong = info.saveProfileSong
 }
 
-// open shows the profile of me as it is: covered, and not being edited,
-// asking Telegram for what the info shows.
-func (p *profilePage) open(me model.Profile) {
+// cover hides what was uncovered of the account's details.
+func (p *profilePage) cover() {
 	for _, s := range []*spoiler{&p.phoneCover, &p.handle, &p.link, &p.accountID} {
 		s.Hide()
 	}
+}
+
+// open shows the profile of me as it is: covered, and not being edited,
+// asking Telegram for what the info shows.
+func (p *profilePage) open(me model.Profile) {
+	p.cover()
 	if !p.saving {
 		p.editing, p.problem = false, nil
 	}
@@ -276,29 +281,57 @@ func (p *chatInfo) OpenOwn(me model.Profile) {
 	p.Open(ownChat(me))
 	p.modal.Hide()
 	p.resetMessages()
-	p.kinds = nil
-	if p.collection != nil {
-		p.kinds = []model.SharedKind{model.SharedStoryArchive, model.SharedGifts}
+	p.kinds = p.ownKinds()
+}
+
+// ownKinds are the sections of the account's own profile.
+func (p *chatInfo) ownKinds() []model.SharedKind {
+	if p.collection == nil {
+		return nil
 	}
+	return []model.SharedKind{model.SharedStoryArchive, model.SharedGifts}
+}
+
+// mine is the account's own page when the info is of the account itself: on
+// that page, or in a dialog opened from a list of people, which is nobody to
+// write to and covers the details the page does. It is nil for all others.
+func (p *chatInfo) mine() *profilePage {
+	if p.own != nil {
+		return p.own
+	}
+	if p.page == nil || p.me == nil || p.chat.Kind != model.KindUser {
+		return nil
+	}
+	me := p.me()
+	if me.ID == 0 || p.chat.ID != me.ID {
+		return nil
+	}
+	p.page.me = me
+	if p.hideWalletBalance != nil {
+		p.page.private = p.hideWalletBalance()
+	}
+	return p.page
 }
 
 // editing tells whether the account's own form is open in the info.
 func (p *chatInfo) editing() bool { return p.own != nil && p.own.editing }
 
 // ownSpoiler is the cover the account's own page has for a value, which
-// of picks; nil in the info of another, which covers nothing.
+// of picks; nil in the info of another, which covers nothing: see mine.
 func (p *chatInfo) ownSpoiler(of func(*profilePage) *spoiler) *spoiler {
-	if p.own == nil {
+	mine := p.mine()
+	if mine == nil {
 		return nil
 	}
-	return of(p.own)
+	return of(mine)
 }
 
 // coveredRow is a row of the info, icon, title over subtitle, which a click
 // copies, covered or not. On the account's own page in visual privacy mode
 // cover hides its title, or with coverSubtitle its subtitle, until clicked.
 func (p *chatInfo) coveredRow(gtx layout.Context, item *settingsItem, icon wdk.IconWidget, title, subtitle string, cover *spoiler, coverSubtitle bool) layout.Dimensions {
-	if cover == nil || !p.own.private {
+	mine := p.mine()
+	if cover == nil || mine == nil || !mine.private {
 		return item.Layout(gtx, icon, title, subtitle)
 	}
 	sc := scheme(gtx)
@@ -308,7 +341,7 @@ func (p *chatInfo) coveredRow(gtx layout.Context, item *settingsItem, icon wdk.I
 			if !covered {
 				return w(gtx)
 			}
-			return cover.Layout(gtx, true, p.own.animate, w)
+			return cover.Layout(gtx, true, mine.animate, w)
 		}
 	}
 	iconPx := gtx.Dp(24)

@@ -223,6 +223,10 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail str
 		r = new(chatPickerRow)
 		f.rows[c.ID] = r
 	}
+	return r.layout(gtx, c, title, detail, f.presence, avatarOf, checked, locked)
+}
+
+func (r *chatPickerRow) layout(gtx layout.Context, c model.Chat, title, detail string, presence model.PresenceSource, avatarOf avatarLayout, checked, locked bool) layout.Dimensions {
 	sc := scheme(gtx)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(pickerRowHeight))
 	// A check box to accessibility, named by the chat's title.
@@ -237,7 +241,7 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail str
 			r.shown = progress
 			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})
-		if !checked && chatOnline(gtx, c, f.presence) {
+		if !checked && chatOnline(gtx, c, presence) {
 			drawOnlineDot(gtx, avatarAt, avatarPx, dialogSurface(gtx))
 		}
 		textX := gtx.Dp(6) + avatarPx + gtx.Dp(12)

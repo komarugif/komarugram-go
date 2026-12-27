@@ -73,7 +73,7 @@ func navigationID(e drawerEntry) string {
 	return ""
 }
 
-var messageActionIDs = [menuActions]string{"reply", "edit", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing"}
+var messageActionIDs = [menuActions]string{"reply", "edit", "copy", "copy", "copy_link", "retract_vote", "stop_poll", "forward", "forward", "delete", "delete", "select", "select", "emoji_packs", "reacted", "read", "edits", "statistics", "journal_show", "filter", "translate", "repeat", "save_html", "save", "save_gif", "save_music", "retry_outgoing", "cancel_outgoing"}
 
 func (p *chatPage) messageActionID(a menuAction) string {
 	return messageActionIDs[a]
@@ -108,7 +108,7 @@ func chatRowActionID(a chatRowAction) string {
 	return "pin"
 }
 func chatHeaderActionID(a chatMenuAction) string {
-	return [...]string{"search", "info", "journal", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate", "gift", "clear", "delete"}[a]
+	return [...]string{"search", "info", "manage", "journal", "statistics", "theme", "beginning", "filtered", "leave", "remove_news", "remove_from_chats", "translate", "gift", "boosts", "boost", "clear", "delete"}[a]
 }
 
 type menuChoice struct {

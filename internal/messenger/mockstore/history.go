@@ -68,7 +68,7 @@ func (s *Store) History(chat int64) model.History {
 	start := time.Date(2026, 9, 18, 12, 0, 0, 0, time.Local)
 	messages := make([]model.Message, 0, 328)
 	for i := 1; i <= 320; i++ {
-		m := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(i)}, Date: start.Add(time.Duration(i/80)*24*time.Hour + time.Duration(i)*time.Minute), SenderID: 42, SenderName: "Анна", Text: fmt.Sprintf("Сообщение %d. История сохраняет положение при переключении чатов. 👋", i), ContentRevision: 1, Outgoing: i%4 == 0}
+		m := model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(i)}, Date: start.Add(time.Duration(i/80)*24*time.Hour + time.Duration(i)*time.Minute), SenderID: 42, SenderName: "Анна", SenderBoosts: demoSenderBoosts(chat, i), Text: fmt.Sprintf("Сообщение %d. История сохраняет положение при переключении чатов. 👋", i), ContentRevision: 1, Outgoing: i%4 == 0}
 		if i%7 == 0 {
 			m.Text = strings.Repeat("Длинный абзац для проверки переноса строк и прокрутки. ", 5)
 		}
@@ -86,7 +86,7 @@ func (s *Store) History(chat int64) model.History {
 		messages = append(messages, m)
 	}
 	add := func(text string, kind model.MessageKind, media *model.MessageMedia, entities []model.Entity, buttons [][]model.MessageButton) {
-		messages = append(messages, model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(len(messages) + 1)}, Date: start.Add(4*24*time.Hour + time.Duration(len(messages))*time.Minute), SenderID: 42, SenderName: "Демонстрация", Text: text, Kind: kind, Media: media, Entities: entities, Buttons: buttons, ContentRevision: 1})
+		messages = append(messages, model.Message{Key: model.MessageKey{AccountID: "demo", ChatID: chat, MessageID: model.MessageID(len(messages) + 1)}, Date: start.Add(4*24*time.Hour + time.Duration(len(messages))*time.Minute), SenderID: 42, SenderName: "Демонстрация", SenderBoosts: demoSenderBoosts(chat, 0), Text: text, Kind: kind, Media: media, Entities: entities, Buttons: buttons, ContentRevision: 1})
 	}
 
 	// Edited once: its first words are in its edits history.

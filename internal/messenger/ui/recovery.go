@@ -12,12 +12,17 @@ import "komarugram/internal/messenger/model"
 // on its panic screen.
 func (a *App) RecoverFrame() bool {
 	a.cancelRecordings()
+	if a.info != nil && a.info.manage != nil && a.info.manage.drawing {
+		a.info.stopManagement()
+		a.info.modal.Toast(a.catalog().T("window.recovered"))
+		return true
+	}
 	a.slide.forget()
 	a.news.slide.forget()
 	if a.wallet != nil && a.wallet.dismissOverlays() {
 		return true
 	}
-	if a.gifts.recoverFrame() {
+	if a.stats.recoverFrame() || a.boosts.recoverFrame() || a.gifts.recoverFrame() {
 		a.chats.toast.Show(a.catalog().T("window.recovered"))
 		return true
 	}

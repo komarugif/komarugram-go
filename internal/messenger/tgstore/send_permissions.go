@@ -84,6 +84,9 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 	if r.Unrestricted {
 		p.Default = 0
 	}
+	if p.Default != 0 {
+		p.BoostsToLift = r.BoostsToLift
+	}
 	if r.Broadcast {
 		p.Unavailable = p.Unavailable || !r.Post || r.Left
 	} else if peer.Kind == "channel" {
@@ -200,12 +203,14 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		s.history.mu.Lock()
 		p := s.history.peers[chat]
 		p.Metadata.rememberCount(c.GetParticipantsCount())
+		p.Rights.CanViewStats, p.Rights.StatsDC = c.CanViewStats, c.StatsDC
 		p.Rights.DiscussionID = 0
 		if c.LinkedChatID != 0 {
 			p.Rights.DiscussionID = peerID(&tg.PeerChannel{ChannelID: c.LinkedChatID})
 		}
 		p.Rights.HasDiscussion = c.LinkedChatID != 0
 		p.Rights.Unrestricted = c.BoostsUnrestrict > 0 && c.BoostsApplied >= c.BoostsUnrestrict
+		p.Rights.BoostsToLift = max(0, c.BoostsUnrestrict-c.BoostsApplied)
 		s.history.setPeer(chat, p)
 		s.history.mu.Unlock()
 	}

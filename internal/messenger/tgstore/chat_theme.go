@@ -186,6 +186,7 @@ func (s *Store) wallpaper(ctx context.Context, raw tg.WallPaperClass) *model.Cha
 		settings = p.Settings
 		w.ID, w.Dark = p.ID, p.Dark
 	case *tg.WallPaper:
+		w.AccessHash = p.AccessHash
 		settings = p.Settings
 		w.ID, w.Dark = p.ID, p.Dark
 		w.Pattern = p.Pattern

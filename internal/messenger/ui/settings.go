@@ -1987,6 +1987,8 @@ func (p *settingsPage) layoutAccountAvatar(gtx layout.Context, account model.Acc
 
 // settingsItem is a row of the main settings page that opens a section.
 type settingsItem struct {
+	// alignValue places a short value on the right when both labels fit.
+	alignValue bool
 	surface
 	// badge, if set, is drawn after the title, such as the Premium star.
 	badge layout.Widget
@@ -2015,6 +2017,10 @@ func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, s
 // layout draws the row with leading, a square of leadingPx, at its start.
 func (it *settingsItem) layout(gtx layout.Context, leading layout.Widget, leadingPx int, title, subtitle string) layout.Dimensions {
 	return it.layoutWith(gtx, leading, leadingPx, title, func(gtx layout.Context) layout.Dimensions {
+		// An empty label still takes a line. Leave the whole row to the title.
+		if subtitle == "" {
+			return layout.Dimensions{}
+		}
 		return label(gtx, subtitle, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
 	})
 }
@@ -2067,11 +2073,17 @@ func (it *settingsItem) layoutWidgets(gtx layout.Context, leading layout.Widget,
 		subDims := subtitle(textGtx)
 		subCall := macro.Stop()
 		top := (size.Y - titleDims.Size.Y - subDims.Size.Y) / 2
+		subX, subY := textX, top+titleDims.Size.Y
+		if it.alignValue && subDims.Size.X > 0 && titleDims.Size.X+subDims.Size.X+gtx.Dp(12) <= textGtx.Constraints.Max.X {
+			top = (size.Y - titleDims.Size.Y) / 2
+			subX += textGtx.Constraints.Max.X - subDims.Size.X
+			subY = (size.Y - subDims.Size.Y) / 2
+		}
 		offset(gtx, image.Pt(textX, top), func(gtx layout.Context) layout.Dimensions {
 			titleCall.Add(gtx.Ops)
 			return titleDims
 		})
-		offset(gtx, image.Pt(textX, top+titleDims.Size.Y), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(subX, subY), func(gtx layout.Context) layout.Dimensions {
 			subCall.Add(gtx.Ops)
 			return subDims
 		})

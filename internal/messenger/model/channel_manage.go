@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package model
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+)
+
+// AdminRights also keeps the flags not offered by the channel editor.
+type AdminRights uint32
+
+const (
+	AdminInfo AdminRights = 1 << iota
+	AdminWelcome
+	AdminPost
+	AdminEditPosts
+	AdminDeletePosts
+	AdminPostStories
+	AdminEditStories
+	AdminDeleteStories
+	AdminAdd
+	AdminCalls
+	AdminDirect
+	AdminGrant
+	AdminBlock
+	AdminAnonymous
+	AdminRanks
+	AdminTopics
+	AdminPinPosts
+	AdminLinked
+	AdminOther
+	AdminVisible = AdminAnonymous - 1
+)
+
+// ChannelManage is a network snapshot. It never goes to the profile cache.
+type ChannelManage struct {
+	Style                                                                   ChannelStyle
+	Reactions                                                               AllowedReactions
+	Owners                                                                  []InviteOwner
+	Discussion                                                              DiscussionGroup
+	Direct                                                                  ChannelMessages
+	Permanent                                                               string
+	ApplyToInvites                                                          bool
+	Toggle                                                                  Username
+	Limits                                                                  ChannelLimits
+	Creator, CanViewMembers                                                 bool
+	Rights                                                                  AdminRights
+	Title, About, Username                                                  string
+	Names                                                                   []Username
+	JoinRequest, NoForwards, Signatures, SignatureProfiles, AutoTranslation bool
+	Level, Admins, Members, Kicked, Requests, Links                         int
+}
+
+func (c ChannelManage) Can(r AdminRights) bool { return c.Creator || c.Rights&r == r }
+
+type ChannelManager interface {
+	CanManage(int64) bool
+	ChannelManage(context.Context, int64) (ChannelManage, error)
+	ManageRevision(int64) uint64
+	SaveChannel(context.Context, int64, ChannelEdit, ChannelManage) error
+}
+
+type ChannelLimits struct {
+	ReactionMax                                                         int
+	SubscriptionMax                                                     int
+	PriceMax, PriceDefault, Commission                                  int
+	Translation, ReplyIcon, Pattern, Status, Wallpaper, CustomWallpaper int
+}
+
+func DefaultChannelLimits() ChannelLimits {
+	return ChannelLimits{ReactionMax: 11, SubscriptionMax: 2500, PriceMax: 10000, PriceDefault: 10, Commission: 850, Translation: 3, ReplyIcon: 4, Pattern: 7, Status: 8, Wallpaper: 9, CustomWallpaper: 10}
+}
+
+type ChannelEdit int
+
+const (
+	ChannelClean ChannelEdit = iota
+	ChannelDeactivate
+	ChannelToggleName
+	ChannelOrder
+	ChannelUsername
+	ChannelJoin
+	ChannelProtect
+	ChannelLink
+	ChannelDirect
+	ChannelTitle
+	ChannelAbout
+	ChannelTranslation
+	ChannelSignatures
+)
+
+// NextEdit orders the RPCs. The caller advances only after acknowledgement.
+func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
+	switch {
+	case b.PublicName() == "" && len(a.ActiveNames()) > 0:
+		return ChannelDeactivate
+	case a.NameToggle(b).Name != "":
+		return ChannelToggleName
+	case !slices.Equal(a.ActiveNames(), b.ActiveNames()):
+		return ChannelOrder
+	case a.Username != b.Username:
+		return ChannelUsername
+	case a.Discussion.Chat.ID != b.Discussion.Chat.ID:
+		return ChannelLink
+	case a.Direct != b.Direct:
+		return ChannelDirect
+	case a.Title != b.Title:
+		return ChannelTitle
+	case a.About != b.About:
+		return ChannelAbout
+	case a.AutoTranslation != b.AutoTranslation:
+		return ChannelTranslation
+	case a.Signatures != b.Signatures || a.SignatureProfiles != b.SignatureProfiles:
+		return ChannelSignatures
+	case a.NoForwards != b.NoForwards:
+		return ChannelProtect
+	case a.JoinRequest != b.JoinRequest:
+		return ChannelJoin
+	}
+	return ChannelClean
+}
+
+func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
+	switch k {
+	case ChannelDeactivate, ChannelOrder:
+		a.Names = slices.Clone(b.Names)
+	case ChannelToggleName:
+		toggle := a.NameToggle(b)
+		a.Names = slices.Clone(a.Names)
+		for i, n := range a.Names {
+			if n.Name == toggle.Name {
+				a.Names[i] = toggle
+			}
+		}
+	case ChannelUsername:
+		a.Username = b.Username
+	case ChannelJoin:
+		a.JoinRequest = b.JoinRequest
+	case ChannelProtect:
+		a.NoForwards = b.NoForwards
+	case ChannelLink:
+		a.Discussion = b.Discussion
+	case ChannelDirect:
+		a.Direct = b.Direct
+	case ChannelTitle:
+		a.Title = b.Title
+	case ChannelAbout:
+		a.About = b.About
+	case ChannelTranslation:
+		a.AutoTranslation = b.AutoTranslation
+	case ChannelSignatures:
+		a.Signatures, a.SignatureProfiles = b.Signatures, b.SignatureProfiles
+	}
+}
+
+type ChannelLevelRequired int
+
+func (ChannelLevelRequired) Error() string { return "channel level too low" }
+
+func (c ChannelManage) ActiveNames() []string {
+	var names []string
+	for _, n := range c.Names {
+		if n.Active {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+
+func (c ChannelManage) PublicName() string {
+	for _, n := range c.Names {
+		if n.Active {
+			if n.Collectible {
+				return n.Name
+			}
+			if c.Username != "" {
+				return c.Username
+			}
+		}
+	}
+	return c.Username
+}
+
+func (a ChannelManage) NameToggle(b ChannelManage) Username {
+	for _, n := range b.Names {
+		if n.Collectible {
+			for _, old := range a.Names {
+				if old.Name == n.Name && old.Active != n.Active {
+					return n
+				}
+			}
+		}
+	}
+	return Username{}
+}
+
+type PublicChannel struct {
+	Chat     Chat
+	Username string
+}
+
+type ChannelNames interface {
+	CheckChannelName(context.Context, int64, string) error
+	PublicChannels(context.Context, int64) ([]PublicChannel, error)
+	HasChannelInvites(context.Context, int64) (bool, error)
+}
+
+var (
+	ErrNameForSale    = errors.New("username for sale")
+	ErrPublicLimit    = errors.New("too many public channels")
+	ErrPublicDisabled = errors.New("public channels unavailable")
+)
+
+type ChannelMessages struct {
+	Enabled bool
+	Price   int
+}
+
+type DiscussionGroup struct {
+	Chat                 Chat
+	Username             string
+	Basic, Forum, Hidden bool
+}
+
+type ChannelDiscussions interface {
+	DiscussionGroups(context.Context, int64) ([]DiscussionGroup, error)
+	DiscussionDetails(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
+	PrepareDiscussion(context.Context, int64, DiscussionGroup) (DiscussionGroup, error)
+}
+
+type AllowedReactions struct {
+	Enabled, All, Paid bool
+	Limit              int
+	Selected, Standard []Reaction
+}
+
+func (a AllowedReactions) CustomCount() int {
+	n := 0
+	for _, r := range a.Selected {
+		if r.DocumentID != 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// OnlyStandard tells whether the reactions are all of Telegram's own, and no
+// others: what Telegram has a setting of its own for.
+func (a AllowedReactions) OnlyStandard() bool {
+	return len(a.Standard) == 0 && a.All || a.EveryStandard() && len(a.Selected) == len(a.Standard)
+}
+
+// EveryStandard tells whether all of Telegram's own reactions are selected,
+// whatever else is.
+func (a AllowedReactions) EveryStandard() bool {
+	for _, r := range a.Standard {
+		if !a.Has(r) {
+			return false
+		}
+	}
+	return len(a.Standard) > 0
+}
+
+// sameChoice tells whether a and b are one reaction to choose: the same emoji
+// may come with the selector of its colored form and without it.
+func sameChoice(a, b Reaction) bool {
+	return a.DocumentID == b.DocumentID && strings.TrimSuffix(a.Emoji, "\ufe0f") == strings.TrimSuffix(b.Emoji, "\ufe0f")
+}
+
+// Has tells whether r is selected.
+func (a AllowedReactions) Has(r Reaction) bool {
+	return slices.ContainsFunc(a.Selected, func(x Reaction) bool { return sameChoice(x, r) })
+}
+
+// Toggle selects r, after the others, or takes it off.
+func (a *AllowedReactions) Toggle(r Reaction) {
+	r.Chosen = false
+	was := len(a.Selected)
+	a.Selected = slices.DeleteFunc(slices.Clone(a.Selected), func(x Reaction) bool { return sameChoice(x, r) })
+	if len(a.Selected) == was {
+		a.Selected = append(a.Selected, r)
+	}
+}
+
+// AddStandard selects all of Telegram's own reactions, ClearStandard none.
+func (a *AllowedReactions) AddStandard() {
+	for _, r := range a.Standard {
+		if !a.Has(r) {
+			a.Toggle(r)
+		}
+	}
+}
+
+func (a *AllowedReactions) ClearStandard() {
+	a.Selected = slices.DeleteFunc(slices.Clone(a.Selected), func(x Reaction) bool { return x.DocumentID == 0 })
+}
+
+// Choices are the reactions to choose from: Telegram's own, those selected
+// marked, and the custom ones selected.
+func (a AllowedReactions) Choices() (standard, custom []Reaction) {
+	for _, r := range a.Standard {
+		r.Chosen = a.Has(r)
+		standard = append(standard, r)
+	}
+	for _, r := range a.Selected {
+		if r.DocumentID != 0 {
+			custom = append(custom, r)
+		} else if !slices.ContainsFunc(a.Standard, func(x Reaction) bool { return sameChoice(x, r) }) {
+			// One Telegram no longer offers is there to be taken off.
+			r.Chosen = true
+			standard = append(standard, r)
+		}
+	}
+	return standard, custom
+}
+
+var ErrReactionInvalid = errors.New("reactions changed")
+
+type ChannelReactions interface {
+	AllowedReactions(context.Context, int64) (AllowedReactions, error)
+	SetAllowedReactions(context.Context, int64, AllowedReactions) error
+}

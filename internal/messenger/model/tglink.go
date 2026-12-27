@@ -36,6 +36,9 @@ type TelegramLink struct {
 	Hash  string
 	Start string
 	User  int64
+	// Boost opens the dialog that boosts the channel, of LinkUsername or
+	// LinkPrivatePost, which has no Post then.
+	Boost bool
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{2,31}$`)
@@ -59,7 +62,12 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 	q := u.Query()
 	if strings.EqualFold(u.Scheme, "tg") {
 		switch strings.ToLower(u.Host) {
+		case "boost":
+			return boostLink(q)
 		case "resolve":
+			if q.Has("boost") {
+				return boostLink(q)
+			}
 			return usernameLink(q.Get("domain"), q.Get("post"), q.Get("start"))
 		case "privatepost":
 			return privatePost(q.Get("channel"), q.Get("post"))
@@ -100,6 +108,14 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 		return TelegramLink{}, false
 	}
 	switch first := parts[0]; {
+	case strings.EqualFold(first, "boost") && len(parts) == 1:
+		return boostLink(q)
+	case strings.EqualFold(first, "boost") && len(parts) == 2:
+		return boostLink(url.Values{"domain": parts[1:]})
+	case q.Has("boost") && first == "c" && len(parts) >= 2:
+		return boostLink(url.Values{"channel": parts[1:2]})
+	case q.Has("boost") && !reservedPaths[strings.ToLower(first)] && !strings.HasPrefix(first, "+"):
+		return boostLink(url.Values{"domain": parts[:1]})
 	case strings.HasPrefix(first, "+") && len(parts) == 1:
 		return inviteLink(first[1:])
 	case strings.EqualFold(first, "addlist") && len(parts) == 2 && u.User == nil:
@@ -159,6 +175,24 @@ func privatePost(channel, post string) (TelegramLink, bool) {
 		return TelegramLink{}, false
 	}
 	return TelegramLink{Kind: LinkPrivatePost, Channel: c, Post: MessageID(p)}, true
+}
+
+// boostLink is a link that boosts a channel, by its username or its id.
+func boostLink(q url.Values) (TelegramLink, bool) {
+	if name := q.Get("domain"); name != "" {
+		l, ok := usernameLink(name, "", "")
+		l.Boost = ok
+		return l, ok
+	}
+	id := q.Get("channel")
+	if id == "" {
+		id = q.Get("c")
+	}
+	channel, err := strconv.ParseInt(id, 10, 64)
+	if err != nil || channel <= 0 {
+		return TelegramLink{}, false
+	}
+	return TelegramLink{Kind: LinkPrivatePost, Channel: channel, Boost: true}, true
 }
 
 func setLink(kind TelegramLinkKind, name string) (TelegramLink, bool) {

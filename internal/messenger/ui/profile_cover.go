@@ -253,7 +253,7 @@ func (p *chatInfo) layoutCover(gtx layout.Context, l localization.Catalog, anima
 	name := macro.Stop()
 	macro = op.Record(gtx.Ops)
 	statusLine, _ := p.renderer.chatStatusLine(gtx, p.chat, true, l)
-	if p.own != nil {
+	if p.mine() != nil {
 		// The account is online where it looks at its own profile.
 		statusLine = l.T("status.user_online")
 	}
@@ -748,10 +748,17 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 	stack.Pop()
 
 	closeAt := image.Pt(width-pad-slot, (header-slot)/2)
+	end := closeAt.X
+	if p.canManage() {
+		end -= slot
+		offset(gtx, image.Pt(end, closeAt.Y), func(gtx layout.Context) layout.Dimensions {
+			return navigationButtonColor(gtx, &p.manageEdit, iconEdit, l.T("manage.title"), content)
+		})
+	}
 	if name := own; name > 0 {
 		x := to.Max.X + pad
 		nameGtx := gtx
-		nameGtx.Constraints = layout.Constraints{Max: image.Pt(max(0, closeAt.X-x), header)}
+		nameGtx.Constraints = layout.Constraints{Max: image.Pt(max(0, end-x), header)}
 		macro := op.Record(gtx.Ops)
 		dims := label(nameGtx, l.ChatTitle(p.chat), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
 		call := macro.Stop()
@@ -813,7 +820,7 @@ func (p *chatInfo) layoutBalancePill(gtx layout.Context, l localization.Catalog,
 // draws the content again, lifted out of the pill, with the same colors.
 func (p *chatInfo) layoutBalancePillContent(gtx layout.Context, l localization.Catalog, card model.WalletCard) layout.Dimensions {
 	whole, fraction := walletPillGrams(card.Balance)
-	if p.own != nil && p.hideWalletBalance != nil && p.hideWalletBalance() {
+	if p.mine() != nil && p.hideWalletBalance != nil && p.hideWalletBalance() {
 		whole, fraction = "≈"+whole, ""
 	}
 	primary, secondary := p.balance.primary, p.balance.secondary

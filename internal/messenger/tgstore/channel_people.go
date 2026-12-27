@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package tgstore
+
+import (
+	"context"
+	"strings"
+
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
+
+	"komarugram/internal/messenger/model"
+)
+
+func telegramAdmin(r model.AdminRights) tg.ChatAdminRights {
+	var a tg.ChatAdminRights
+	for i, flag := range []*bool{&a.ChangeInfo, &a.ManageWelcomeMessages, &a.PostMessages, &a.EditMessages, &a.DeleteMessages, &a.PostStories, &a.EditStories, &a.DeleteStories, &a.InviteUsers, &a.ManageCall, &a.ManageDirectMessages, &a.AddAdmins, &a.BanUsers, &a.Anonymous, &a.ManageRanks, &a.ManageTopics, &a.PinMessages, &a.ManageLinkedPeers, &a.Other} {
+		*flag = r&(1<<i) != 0
+	}
+	return a
+}
+
+// personChat is who id is, for a list of people: the account itself is there
+// under its name, not as the Saved Messages its chat is.
+func (s *Store) personChat(id int64) model.Chat {
+	p := s.managePeer(id)
+	c := model.Chat{ID: id, Title: p.Name, Kind: model.KindUser}
+	if p.Kind == "channel" {
+		c.Kind = model.KindChannel
+		if !p.Rights.Broadcast {
+			c.Kind = model.KindGroup
+		}
+	}
+	c = p.withMetadata(c)
+	if me := s.Me(); p.Rights.Self || id == me.ID {
+		c.Kind, c.Title, c.Badges = model.KindUser, p.Name, me.Badges
+		if c.Title == "" {
+			c.Title = me.Name()
+		}
+	}
+	return c
+}
+
+func (s *Store) participant(raw tg.ChannelParticipantClass) model.ChannelPerson {
+	p := model.ChannelPerson{Member: true}
+	var id, by int64
+	switch x := raw.(type) {
+	case *tg.ChannelParticipantCreator:
+		id = x.UserID
+		p.Owner = true
+		p.Admin = true
+		p.Rights = adminRights(x.AdminRights)
+	case *tg.ChannelParticipantAdmin:
+		id = x.UserID
+		p.Admin = true
+		p.Self = x.Self
+		p.CanEdit = x.CanEdit
+		p.Rights = adminRights(x.AdminRights)
+		by = x.PromotedBy
+	case *tg.ChannelParticipant:
+		id = x.UserID
+		p.Date = x.Date
+	case *tg.ChannelParticipantSelf:
+		id = x.UserID
+		p.Self = true
+	case *tg.ChannelParticipantLeft:
+		id = peerID(x.Peer)
+		p.Member = false
+	case *tg.ChannelParticipantBanned:
+		id = peerID(x.Peer)
+		p.Banned = x.BannedRights.ViewMessages || x.Left
+		p.Member = !p.Banned
+		by = x.KickedBy
+	}
+	p.Self = p.Self || id == s.Me().ID
+	p.Chat = s.personChat(id)
+	if by != 0 {
+		p.By = s.managePeer(by).Name
+	}
+	return p
+}
+
+func (s *Store) People(ctx context.Context, id int64, kind model.PeopleKind, q string, offset int) (page model.PeoplePage, err error) {
+	if kind == model.Subscribers {
+		s.history.mu.Lock()
+		view := s.history.manageView[id] || s.history.peers[id].Rights.Creator
+		s.history.mu.Unlock()
+		if !view {
+			return page, model.ErrChatInaccessible
+		}
+	}
+	if !s.CanManage(id) || kind == model.Promote && !s.canEditChannel(id, model.AdminGrant) || kind == model.Invite && !s.canEditChannel(id, model.AdminAdd) {
+		return page, model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return page, err
+	}
+	defer done()
+	channel := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
+	page.Max = 200
+	if kind == model.Subscribers && offset == 0 && q == "" && s.canEditChannel(id, model.AdminAdd) {
+		if cfg, e := api.HelpGetConfig(ctx); e == nil && cfg.ChatSizeMax > 0 {
+			page.Max = cfg.ChatSizeMax
+		}
+	}
+	var filter tg.ChannelParticipantsFilterClass = &tg.ChannelParticipantsRecent{}
+	switch kind {
+	case model.Administrators:
+		filter = &tg.ChannelParticipantsAdmins{}
+	case model.Blacklist:
+		filter = &tg.ChannelParticipantsKicked{Q: q}
+	default:
+		if q != "" {
+			filter = &tg.ChannelParticipantsSearch{Q: q}
+		}
+	}
+	var seen = map[int64]bool{}
+	if kind != model.Invite {
+		limit := 200
+		if offset == 0 {
+			limit = 16
+		}
+		res, e := api.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{Channel: channel, Filter: filter, Limit: limit, Offset: offset})
+		if e != nil {
+			return page, e
+		}
+		if data, ok := res.(*tg.ChannelsChannelParticipants); ok {
+			s.rememberPeers(data.Users, data.Chats)
+			page.Offset = offset + len(data.Participants)
+			page.More = page.Offset > offset
+			for _, part := range data.Participants {
+				item := s.participant(part)
+				seen[item.Chat.ID] = true
+				if item.Chat.ID == 0 || kind == model.Administrators && !strings.Contains(strings.ToLower(item.Chat.Title), strings.ToLower(q)) {
+					continue
+				}
+				page.People = append(page.People, item)
+			}
+		}
+	}
+	if offset == 0 && (kind == model.Promote || kind == model.Invite) {
+		if q == "" && kind == model.Invite {
+			for _, c := range s.Chats() {
+				if c.Kind == model.KindUser && c.ID != s.Me().ID {
+					page.People = append(page.People, model.ChannelPerson{Chat: c})
+				}
+			}
+		} else if q != "" {
+			res, e := api.ContactsSearch(ctx, &tg.ContactsSearchRequest{Q: q, Limit: 50})
+			if e != nil {
+				return page, e
+			}
+			s.rememberPeers(res.Users, res.Chats)
+			for _, raw := range res.Users {
+				if u, ok := raw.(*tg.User); ok && !u.Self && !u.Deleted && !seen[u.ID] {
+					page.People = append(page.People, model.ChannelPerson{Chat: s.personChat(u.ID)})
+				}
+			}
+		}
+	}
+	return page, nil
+}
+
+func (s *Store) ChannelPerson(ctx context.Context, id int64, c model.Chat) (person model.ChannelPerson, err error) {
+	if !s.CanManage(id) {
+		return person, model.ErrChatInaccessible
+	}
+	peer := s.managePeer(c.ID)
+	if peer.ID == 0 {
+		return person, model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return person, err
+	}
+	defer done()
+	res, err := api.ChannelsGetParticipant(ctx, &tg.ChannelsGetParticipantRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Participant: peer.input()})
+	if tgerr.Is(err, "USER_NOT_PARTICIPANT") {
+		return model.ChannelPerson{Chat: c}, nil
+	}
+	if err != nil {
+		return person, err
+	}
+	s.rememberPeers(res.Users, res.Chats)
+	return s.participant(res.Participant), nil
+}
+
+func (s *Store) ChangePerson(ctx context.Context, id int64, person model.ChannelPerson, a model.PersonAction, r model.AdminRights) error {
+	rights := s.managePeer(id).Rights
+	c := model.ChannelManage{Creator: rights.Creator, Rights: rights.Management}
+	peer := s.managePeer(person.Chat.ID)
+	if !s.CanManage(id) || !c.Allows(person, a) || peer.ID == 0 || peer.Rights.Self || person.Chat.ID == s.Me().ID {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer done()
+	ch := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
+	var updates tg.UpdatesClass
+	switch a {
+	case model.GrantAdmin, model.RemoveAdmin:
+		var flags tg.ChatAdminRights
+		if a == model.GrantAdmin {
+			flags = telegramAdmin(c.AdminGrantFor(person, r))
+		}
+		updates, err = api.ChannelsEditAdmin(ctx, &tg.ChannelsEditAdminRequest{Channel: ch, UserID: peer.inputUser(), AdminRights: flags})
+	case model.BanSubscriber, model.UnbanSubscriber:
+		updates, err = api.ChannelsEditBanned(ctx, &tg.ChannelsEditBannedRequest{Channel: ch, Participant: peer.input(), BannedRights: tg.ChatBannedRights{ViewMessages: a == model.BanSubscriber}})
+	case model.InviteSubscriber:
+		res, e := api.ChannelsInviteToChannel(ctx, &tg.ChannelsInviteToChannelRequest{Channel: ch, Users: []tg.InputUserClass{peer.inputUser()}})
+		if e != nil {
+			return e
+		}
+		if err = s.channelChanged(ctx, id, res.Updates, nil); err != nil {
+			return err
+		}
+		if len(res.MissingInvitees) > 0 {
+			return model.ErrInviteMissing
+		}
+		return nil
+	}
+	return s.channelChanged(ctx, id, updates, err)
+}

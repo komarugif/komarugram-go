@@ -86,6 +86,9 @@ type messageComposer struct {
 	shortcuts       shortcutPreferences
 	menus           menuPreferences
 	join, addNews   surface
+	// boost is the button in the place of the field of a group whose
+	// restrictions boosts lift.
+	boost surface
 	// unblock is the button in the place of the field of a user blocked.
 	unblock surface
 	// addNewsIcon is addNews where its text does not fit.

@@ -16,6 +16,9 @@ func (s *Store) SendPermissions(chat int64) model.SendPermissions {
 		return model.SendPermissions{Unavailable: true, Broadcast: true}
 	case 7:
 		return model.SendPermissions{Default: model.SendPhoto | model.SendVoice | model.SendGIF | model.SendInline}
+	case 14:
+		// Its members write only once they boost it.
+		return s.lifted(chat, model.SendPermissions{Default: model.SendAll})
 	case 10:
 		return model.SendPermissions{Personal: model.SendText, Until: s.created.Add(24 * time.Hour).Unix()}
 	default:

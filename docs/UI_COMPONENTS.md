@@ -223,7 +223,7 @@ in it, and the widths on both sides of the limit.
 | `folderChip` (`folderbar.go`) | A capsule that is selected or not, with an optional counter: folders in the compact layout, sections of the search, a profile's collectible usernames. Put several in a horizontal `scroll.List`. |
 | `richLabel` (`rich_label.go`) | A label of `model.TextRun`s: bold and italic parts, custom emoji drawn as their pictures in a square of their own. A custom emoji Telegram marks of the text's color (`MessageMedia.TextColor`, `chatmedia.Manager.TextColored`) is its shape in the text's color, as Telegram Desktop draws it, here and wherever custom emoji are drawn: `emojiFrame`, `imageOps.Colored`. `maxLines: 1` cuts one line with an ellipsis. `markedRuns` makes the runs of a catalog's text whose bold parts are between `**`, as Telegram Desktop's `lng_…` texts mark them. |
 | `motionTrack`, `drawStreak` (`motion_blur.go`) | Motion blur, as a camera's 180° shutter: `motionTrack.Streak` is how far a picture moved while the shutter was open (none on its first frame or after it stood still), and `drawStreak` draws the picture as the average of where it was, in premultiplied colors, which blending lays over the background exactly (drawing copies half transparent would not). It asks for the next frame, in which a picture that stopped is sharp. Only with `animate`; the picture must be an image: `App.avatarSprite` makes one of an avatar, a photo cut to its shape or the initials drawn once by the GPU off the frame. The cover's gifts streak in flight, its avatar as it moves into the header. |
-| `modal` (`modal.go`) | A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
+| `modal` (`modal.go`) | Its optional `canClose` callback may defer dismissal, including clicks on the scrim, while the owner asks about unsaved changes. A dialog over a scrim: animates in and out, closes on Escape or a click beside it, takes the focus: for its `field`, a search or a caption the owner sets before `Open`, or for itself, which keeps what is typed out of the message field under it. A field focused before `Open` loses to the dialog's own request. The owner keeps what it shows until `Layout` reports it closed. Examples: `sessionEndedDialog`, `connectionFailedDialog`, `emojiOffer`, `frozenView`, the delete dialog. |
 | `chatRemoval` (`chat_removal.go`) | The one dialog that clears a chat's history, deletes the chat or leaves it, of the window (`App.removal`): the menus of the list and of the header open it with `open(chat, clear)`. It asks the store what that comes to (`model.ChatRemover.PlanRemoval`), then shows its boxes (for the others too, block the bot) and who a group is left to. `App.updateChatDialogs` takes its input before what it lies over. `FOLDER_MENU_PNG_DIR` with `TestChatRemoval` renders it. |
 | `userBlocking` (`block_user.go`), `blockedSettings` (`settings_blocked.go`) | Blocks and unblocks a user, a person after a question (`App.askBlock`), from the list, the info and the button in the place of the field of a user blocked; the settings' list of the blocked, with its choice of another (a `chatPickerList`). `TestBlockUser` and `TestBlockFromInfo` render them, as above. |
 | `shownMark`, `drawMarkBadge`, `markButtons` (`unread_marks.go`) | The unread mentions and reactions: the badge of a row (one, a mention before a reaction), and the buttons over the history that go from one to the next, with a menu that reads all. `seenMarks` tells the store which were on screen. The frame's calm hides them (`calmMentions`, `calmReactions`). `TestUnreadMarks` renders them, as above. |
@@ -235,7 +235,7 @@ in it, and the widths on both sides of the limit.
 | `scrollPage` (`pages.go`) | A centered scrollable column for a page, such as the profile. `fullWidth` lays a card of a list out from edge to edge in a page under 480 dp, over the page's margins, as the downloads and the wallet's transfers have it; wider pages keep the margins. |
 | `shortcutSettings` (`settings_shortcuts.go`) | Context-grouped command cards, physical-key recording and manual-entry dialog, local collision validation and asynchronous desktop collision checks. |
 | `menuSettings` (`settings_menus.go`) | One card per menu, stable action IDs, drag handles and hide/show controls. Applies user order only after host availability checks; unknown contributions keep their saved position. |
-| `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and subtitle (and, as `trailing`, a control of its own inside its plate after the chevron, such as a check mark, which takes the clicks over it); a card with a title, choices and a hint. |
+| `settingsItem`, `settingsChoiceCard` (`settings.go`) | A settings row with an icon, title and optional subtitle. A title alone is vertically centered. With `alignValue`, a value fits on the right or moves below a long title. A `trailing` control after the chevron takes its own clicks. A choice card has a title, choices and a hint. |
 | `graphicsView` (`settings_graphics.go`) | The section of hardware acceleration, beside Power Saving: the graphics API, the device and the driver the windows are drawn with (`app.GPUInfo`), and where there is a choice (Wayland, `app.GraphicsChoice`) the API, the automatic one telling what it drew with ("Automatic (Vulkan)", `autoAPILabel`: Vulkan first, OpenGL where Vulkan fails), and the Vulkan device (`app.SetGraphics` through `ApplyGraphics`, at start and on a change). The devices known from the last listing (`preferences.Graphics.Known`) are offered at once; they are listed anew (`app.VulkanDevices`, in the background, once) only when Vulkan is chosen, since listing loads every driver and wakes a discrete GPU asleep, and the listing replaces them when done. The automatic choice is the device it last drew with (`Graphics.Auto`, remembered by `rememberVulkan` from `app.GPUInfo`), loaded with its driver alone. The cards have no hints; the device's tells only that a start takes longer while a discrete GPU sleeps, when one draws (`drawsOnDiscrete`), and the first listing and its error. A device chosen is drawn with its driver alone loaded. A change of the API, or of the device while Vulkan may draw, chosen or automatically (`graphicsChanged`), applies at once: every window makes its GPU anew (`app.ResetGPUs`), the window itself staying. On Windows (`app.D3D11AdapterChoice`) there is no choice of the API, Direct3D 11 drawing: the card of the D3D11 device offers the system's default, named as the first adapter, and the adapters `app.D3D11Adapters` lists, once, the first time it is shown, since listing them wakes no GPU (`layoutAdapters`); the one chosen is kept in `preferences.Graphics.D3D11` and applies at once as the Vulkan device does, an adapter gone keeping its place as not found. The note of a discrete GPU asleep is told when one draws, chosen or the default (`drawsOnDiscreteAdapter`). |
 | `buttonRow` (`security.go`) | A secondary action at the start of a row and the main one at its end. |
 | `navButton`, `sidebar` | The sidebar's sections and folders, and the switches of the theme and of Ghost Mode (`drawerKey.toggle`). A switch that is on (`drawerEntry.on`) is told by the primary color of its icon and title, in the sidebar, its More menu and the drawer alike; the filled background stays with the section open. |
@@ -538,6 +538,65 @@ no history, and tells the store nothing. That frame takes no input. A page
 panicking, a window hidden or locked `forget`s the frames. Lists drawn in one
 frame each number the states of `op.Defer` from a place of their own
 (`pageSlide.list`), or a tooltip deferred in one would land in another.
+
+### Statistics charts (`chart.go`, `chart_draw.go`, `chart_details.go`, `chart_pie.go`)
+
+Keep one `newChart(&data, titleKey)` per immutable `model.Chart` and call
+`c.layout(gtx, catalog)` from the row of a scrolling list. Each line has
+one value per X. The range endpoints are inclusive. Replace the chart when
+its data changes. `statsChart` in `channel_stats_graph.go` maps each metric
+to a presentation and connects it to the page's graph queue.
+
+- `chartLines` follows the visible minimum and maximum. `chartDual` gives
+  two lines separate axes. `chartSteps` and `chartBars` centre a step or a
+  stack of columns on each sample. `chartShares` normalizes each nonempty
+  column and can open a pie over up to nine neighbouring days.
+- The plot, miniature and date labels each record their own Gio operations.
+  Their keys include size, metric, theme, dataset and line visibility.
+  Range and scale changes leave the miniature intact. Handles, details and
+  pointer input remain live. A selected column changes the plot's shading.
+- The chart claims horizontal drags. A vertical gesture scrolls the parent
+  list. For a remote zoom the page sends the original X value and keeps the
+  parent chart until zoom out. A pie needs no request. Daily dates use UTC,
+  intraday labels use local time and hour indices stay in UTC.
+
+The statistics dialog owns the list and the pending work of each page.
+`pageSlide` switches between a chat and its post. Returning keeps the
+original list position. Export waits for the page's graph queue and uses
+the underlying series, including hidden lines.
+Use `go run ./cmd/render-all -only stats` to see the menus, overviews,
+controls, zoom and lists at both widths. `TestRenderChannelStats` also
+accepts `STATS_PNG_DIR` on its own.
+
+### Boosts (`boost.go`, `boosts_page.go`, `boost_gauge.go`, `boost_rules.go`)
+
+`boostDialogs` are two dialogs over the window: `give(chat)` boosts a channel
+or a group, as Telegram Desktop's `BoostBox`, and `page.open(chat)` is what
+its admins see. The menu of a chat's header opens both, a link to boost from
+the first.
+
+- Work goes off the frame by `boostDialog.run`, which returns what to do in the
+  next one; the dialog keeps the results of the opening that asked. A boost
+  that is going locks the dialog, and the chat is asked about again after it,
+  failed or not: its answer may be lost with the boost given.
+- `boostDialog.choose` is all of the reasons not to boost, and the only place
+  that gives a boost without a question: a free one. The questions and the
+  boosts to take from other chats are `boostAsk`, over the dialog.
+- `boostGauge` draws a level and the way to the next one. It takes the counters
+  as they are, and fills once its dialog has come to rest.
+- `ask(chat, need)` is the same dialog for an admin whose channel lacks a
+  level (`AskBoostBox`): it gives nothing, and has the link to ask by. The
+  management asks through `managePage.locked`, which a new setting with a level
+  uses with a `boostNeedKind` of its own. `lift(chat, n)` is for one who may
+  not write until they boost, and closes once they may.
+- `boostRules` is the card of a group's page that frees who boosts it of the
+  restrictions. It saves a choice once it has rested, and as the page goes.
+- What a level lets a chat do is `model.BoostFeatures.At`; a new kind needs its
+  text and icon in `boostPerks`.
+
+`linkShare` (`link_share.go`) sends a link to a chat picked over any dialog;
+`metricGrid` and `metricCell` (`channel_stats.go`) draw an overview's numbers.
+`go run ./cmd/render-all -only boosts` draws both dialogs at both widths.
 
 ### Bars over a chat's header (`head_bars.go`)
 
@@ -1254,6 +1313,22 @@ settings with it off are read with the three off
   list's `toast` without asking the store, and a store's failure comes back to
   the toast on the next frame. A pinned chat with nothing unread draws
   `drawPin` where its counter would be.
+- **Channel management** (`channel_manage.go`, `channel_save.go` and the
+  other `channel_*.go` pages) lives in the chat info dialog. A pencil and
+  the chat menu open the same `managePage` for broadcast administrators.
+  Each `manageSection` owns its scroll position, controls and pending
+  request. Back pops a section. Opening a member profile keeps the list
+  in an `infoStep`. The home page saves a draft one change at a time.
+  Subscribers and Removed Users share multiple selection for bans and unbans
+  with `chatPickerList.row` and a counted action. A separate `modal` uses
+  `progressRows` for the removal queue. Cancel stops pending work, including
+  the wait before a retry after Telegram rate limits a request.
+  The dialog uses `modal.canClose` to ask about unsaved changes.
+  `CHANNEL_MANAGE_PNG_DIR` saves light and dark views, narrow Russian and
+  English views, pointer states and frames during card transitions.
+- **People in lists** (`personRow` in `settings_blocked.go`) share the
+  avatar, centered name or name with detail, and a separate area for
+  actions. The blocked list, channel participants and join requests use it.
 - **A chat's info** (`shared.go`, `profile_cover.go`,
   `collectible_username.go`): a `modal` whose first page scrolls under its
   header, which shows the name only once the cover's has gone under it.
@@ -1704,7 +1779,8 @@ new piece sits next to its neighbours.
   `TestRenderSessionEnded` show how. `TestRenderStickerSet` saves both sticker
   and emoji pack states; `TestRenderMessageMenu`, the message menu over a
   reply, with a floating and a classic composer. They are skipped unless their
-  variable (`COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
+  variable (`STATS_PNG_DIR` for channel statistics, `BOOST_PNG_DIR` for boosts,
+  `COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
   `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
   `COMPOSER_VIEW=featured-stickers` or `featured-emoji`

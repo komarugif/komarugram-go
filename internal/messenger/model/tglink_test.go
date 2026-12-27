@@ -25,6 +25,13 @@ func TestParseTelegramLink(t *testing.T) {
 		"https://t.me/addlist/aB-c.D_9":        {Kind: LinkFolderInvite, Hash: "aB-c.D_9"},
 		"tg://addlist?slug=AbC":                {Kind: LinkFolderInvite, Hash: "AbC"},
 		"tg:addlist?slug=AbC":                  {Kind: LinkFolderInvite, Hash: "AbC"},
+		"https://t.me/boost/durov":             {Kind: LinkUsername, Name: "durov", Boost: true},
+		"https://t.me/durov?boost":             {Kind: LinkUsername, Name: "durov", Boost: true},
+		"https://t.me/boost?c=1234567":         {Kind: LinkPrivatePost, Channel: 1234567, Boost: true},
+		"https://t.me/c/1234567?boost":         {Kind: LinkPrivatePost, Channel: 1234567, Boost: true},
+		"tg://boost?domain=durov":              {Kind: LinkUsername, Name: "durov", Boost: true},
+		"tg://boost?channel=1234567":           {Kind: LinkPrivatePost, Channel: 1234567, Boost: true},
+		"tg://resolve?domain=durov&boost":      {Kind: LinkUsername, Name: "durov", Boost: true},
 		"tg://user?id=42":                      {Kind: LinkUser, User: 42},
 	} {
 		got, ok := ParseTelegramLink(raw)
@@ -37,7 +44,7 @@ func TestParseTelegramLink(t *testing.T) {
 		"https://t.me/ab", "https://t.me/durov/abc", "https://t.me/c/x/1", "https://example.com/t.me/durov",
 		"tg://addlist?slug=", "t.me/addlist/", "t.me/addlist/slug/extra", "tg://addlist/extra?slug=test",
 		"t.me/addlist/a%2Fb", "t.me/addlist/no%20spaces", "https://t.me.example.org/addlist/a",
-		"tg://settings", "ftp://t.me/durov", "https://t.me/addstickers/", "https://t.me/a/b/c/d",
+		"https://t.me/boost", "https://t.me/boost?c=x", "tg://boost", "tg://settings", "ftp://t.me/durov", "https://t.me/addstickers/", "https://t.me/a/b/c/d",
 	} {
 		if got, ok := ParseTelegramLink(raw); ok {
 			t.Errorf("%s: %+v", raw, got)

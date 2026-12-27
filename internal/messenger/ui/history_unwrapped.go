@@ -250,7 +250,7 @@ func (p *chatPage) unwrappedSide(m *model.Message, join bubbleJoin, l localizati
 		var children []layout.FlexChild
 		if m.SenderName != "" && !m.Outgoing && join&joinAbove == 0 {
 			children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return p.layoutSenderName(gtx, m)
+				return p.layoutSenderLine(gtx, r, m, l)
 			}), vspace(3))
 		}
 		if forward {

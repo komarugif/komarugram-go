@@ -54,6 +54,8 @@ type modal struct {
 	// back, if set, handles Escape first: it reports whether it went back
 	// within the dialog, which then stays open.
 	back func() bool
+	// canClose lets the owner defer dismissal, including scrim clicks.
+	canClose func() bool
 	// toast tells the outcome of what was done in the dialog, at its
 	// bottom.
 	toast toast
@@ -67,12 +69,12 @@ func (m *modal) Entered() bool { return m.shown && !m.closing && m.visible >= 1 
 
 // Open shows the dialog, animating in.
 func (m *modal) Open() {
-	*m = modal{shown: true, focus: true, back: m.back, field: m.field}
+	*m = modal{shown: true, focus: true, back: m.back, canClose: m.canClose, field: m.field}
 }
 
 // Close animates the dialog out; Layout reports when it is done.
 func (m *modal) Close() {
-	if m.shown {
+	if m.shown && !m.closing && (m.canClose == nil || m.canClose()) {
 		m.closing = true
 	}
 }

@@ -60,6 +60,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	recentFor     int64
 	journal       *accountJournal
 	quit          func()
 	mediaLeases   [3]mediaLease
@@ -224,6 +225,9 @@ type App struct {
 	// gifts sends gifts, in dialogs over the window; nil where the store
 	// cannot.
 	gifts *giftSend
+	stats *channelStats
+	// boosts are the dialogs about the boosts of a chat.
+	boosts *boostDialogs
 	// giftPeers brings the chat of a peer of a gift's table, one at a time.
 	giftPeers struct {
 		results chan giftPeerResult
@@ -966,6 +970,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		// The account's own profile is the same info, drawn as a page.
 		a.profile.attach(newChatInfo(source, &a.images, w.Invalidate))
 		a.info.hideWalletBalance = a.private
+		a.info.page, a.info.me = a.profile, store.Me
 		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
@@ -1082,6 +1087,39 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			// their senders' chats too, which go back to them.
 			if senders, ok := source.(model.SenderChatSource); ok {
 				a.comments.openSender = func(m model.Message) { a.openSender(senders, m, a.thread) }
+			}
+		}
+		showProfile := func(chat model.Chat) {
+			if a.info != nil && a.info.manage != nil {
+				// The page of the boosts, over the management that asked for
+				// them: the channel under the profile keeps its edits.
+				a.info.manage.profile(chat)
+			} else if a.info != nil {
+				a.info.OpenOver(chat, func() { a.OpenChat(chat.ID) })
+			}
+		}
+		if stats, ok := store.(model.StatsStore); ok {
+			a.stats = &channelStats{store: stats, invalidate: w.Invalidate, host: &statsHost{
+				previews: previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images},
+				history:  a.history, message: a.OpenMessage,
+				story:   func(chat int64, id int) { a.viewer.OpenStory(chat, id) },
+				profile: showProfile,
+			}}
+			a.history.stats = a.stats
+		}
+		if boosts, ok := store.(model.BoostStore); ok {
+			a.boosts = newBoostDialogs(boosts, store, a.layoutAvatar, w.Invalidate)
+			a.boosts.boost.subscribe = func(gtx layout.Context) {
+				a.openSection(gtx, section{kind: sectionSettings})
+				a.settings.show(settingsPremium)
+				w.Invalidate()
+			}
+			a.boosts.page.profile = showProfile
+			a.history.boosts = a.boosts
+			a.info.askBoosts = a.boosts.ask
+			if a.comments != nil {
+				// The links of a thread boost too.
+				a.comments.boosts = a.boosts
 			}
 		}
 		if sender, ok := store.(model.GiftSender); ok {
@@ -1379,6 +1417,13 @@ func (a *App) Close() {
 	if a.cachedAvatars != nil {
 		a.cachedAvatars.media.Close()
 	}
+	if a.stats != nil {
+		a.stats.dismiss()
+		a.stats.host.previews.media.Close()
+	}
+	if a.boosts != nil {
+		a.boosts.dismiss()
+	}
 	if a.gifts != nil {
 		a.gifts.dismiss()
 		a.gifts.page.media.Close()
@@ -1650,7 +1695,7 @@ func (a *App) Update(gtx layout.Context) {
 		d.picker.modal.Update(gtx, d.picker.busy)
 		gtx = gtx.Disabled()
 	}
-	if a.gifts.shown() {
+	if a.dialogOver() {
 		gtx = gtx.Disabled()
 	}
 	a.sessionEnded.Update(gtx, a.store)
@@ -2322,7 +2367,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.updateInlineActions()
 	inlineGtx := gtx
-	if a.inline.dialog != nil || a.gifts.shown() {
+	if a.inline.dialog != nil || a.dialogOver() {
 		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
@@ -2357,14 +2402,24 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			a.animateAvatarOpening(gtx, &a.forum.avatar, c, animate)
 		}
 	}
+	if a.recentFor != 0 {
+		if a.selected != a.recentFor {
+			a.recentFor = 0
+		} else if a.history.chat == a.recentFor {
+			a.recentFor = 0
+			a.history.openJournal()
+		}
+	}
 	if a.info != nil && (a.history.header.Clicked(gtx) || a.history.takeInfoAsked() || a.forum != nil && a.forum.header.Clicked(gtx)) {
 		if c, ok := a.selectedChat(); ok {
 			a.info.Open(c)
-			if a.history.themeShown {
+			if a.history.manageShown {
+				a.info.openManagement()
+			} else if a.history.themeShown {
 				a.info.OpenTheme()
 			}
 		}
-		a.history.themeShown = false
+		a.history.themeShown, a.history.manageShown = false, false
 	}
 	overlayGtx := gtx
 	if a.viewer != nil {
@@ -2644,6 +2699,8 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.notifyOffer.Layout(overlayGtx, a.settings.notifyView, a.catalog())
 	}
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
+	a.stats.layout(inlineGtx, a.catalog())
+	a.boosts.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -2906,6 +2963,9 @@ func (a *App) SetSuspended(hidden bool) {
 	}
 	if a.gifts != nil {
 		a.gifts.page.media.Release()
+	}
+	if a.stats != nil {
+		a.stats.host.previews.media.Release()
 	}
 	a.slide.forget()
 	a.news.slide.forget()
@@ -3255,11 +3315,30 @@ func (a *App) takeUsername(r usernameResult) {
 	}
 }
 
+// dialogOver tells whether a dialog drawn over the whole window, with input of
+// its own, is shown.
+func (a *App) dialogOver() bool { return a.gifts.shown() || a.stats.shown() || a.boosts.shown() }
+
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
 
 // configureInfo wires p, the info of a profile, to the window: the
 // dialog of a chat's, or the page of the account's own.
 func (a *App) configureInfo(p *chatInfo, store model.Store) {
+	p.manageDelete = func(c model.Chat) {
+		if a.removal.store != nil && !a.removal.busy {
+			a.removal.open(c, false)
+			a.removal.deleteChannel = true
+		}
+	}
+	p.manageOpen = func(c model.Chat, recent bool) {
+		if a.selected != c.ID {
+			a.openFromHere(chatPick{ID: c.ID, Chat: &c})
+		}
+		if recent {
+			a.recentFor = c.ID
+			a.window.Invalidate()
+		}
+	}
 	p.drawAvatar = a.viewerAvatar(&p.avatar)
 	// A user's channel in their info opens with a way back, as a
 	// channel's discussion does.

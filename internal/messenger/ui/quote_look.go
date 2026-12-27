@@ -45,6 +45,9 @@ func (p *chatPage) peerLook(gtx layout.Context, peer int64) quoteLook {
 	if !ok {
 		return quoteLook{accent: senderColor(gtx, peer)}
 	}
+	return colorQuote(gtx, c)
+}
+func colorQuote(gtx layout.Context, c model.PeerColor) quoteLook {
 	look := quoteLook{pattern: c.Pattern}
 	colors := c.Colors
 	if token.IsDarkColorSet(scheme(gtx).Surface) && len(c.DarkColors) > 0 {
