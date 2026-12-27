@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package roundvideo
+package camera
 
 /*
 #cgo CFLAGS: -x objective-c
@@ -25,4 +25,6 @@ static int canCapture(void) {
 */
 import "C"
 
-func authorized() bool { return C.canCapture() != 0 }
+// Authorized reports whether the system lets the client use the camera and the
+// microphone, as far as it tells beforehand.
+func Authorized() bool { return C.canCapture() != 0 }

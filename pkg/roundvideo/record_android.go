@@ -15,6 +15,7 @@ import (
 	"os"
 	"time"
 
+	"komarugram/pkg/camera"
 	"komarugram/pkg/intent"
 	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/mp4"
@@ -45,7 +46,7 @@ func Record(ctx context.Context, _ string, commands <-chan Command, update func(
 			return Result{}, ErrAccess
 		}
 	}
-	all, err := lenses()
+	all, err := camera.Lenses(Side)
 	if err != nil {
 		return Result{}, err
 	}
@@ -91,12 +92,12 @@ type recording struct {
 }
 
 // film records with a camera until a command, or 0 at the time limit.
-func (r *recording) film(l lens, commands <-chan Command) (Command, error) {
-	camera, err := l.open()
+func (r *recording) film(l camera.Lens, commands <-chan Command) (Command, error) {
+	open, err := l.Open()
 	if err != nil {
 		return 0, err
 	}
-	defer camera.close()
+	defer open.Close()
 	square := image.NewYCbCr(image.Rect(0, 0, Side, Side), image.YCbCrSubsampleRatio420)
 	// clock is where the camera's own stands at the start of the sound.
 	var clock time.Duration
@@ -120,7 +121,7 @@ func (r *recording) film(l lens, commands <-chan Command) (Command, error) {
 				return 0, nil
 			}
 		}
-		p, at, ok, err := camera.next()
+		p, at, ok, err := open.Next()
 		if err != nil {
 			return 0, err
 		}
@@ -150,7 +151,7 @@ func (r *recording) film(l lens, commands <-chan Command) (Command, error) {
 		if r.taken > 0 && at <= r.last {
 			continue
 		}
-		p.upright(square, camera.turn, l.front)
+		p.Upright(square, open.Turn, l.Front)
 		if err := r.send(square, at); err != nil {
 			return 0, err
 		}
@@ -165,7 +166,7 @@ func (r *recording) send(square *image.YCbCr, at time.Duration) error {
 	if r.level == nil {
 		r.level = image.NewYCbCr(square.Rect, square.SubsampleRatio)
 	}
-	limit(r.level, square)
+	camera.Limit(r.level, square)
 	if err := r.encoder.SendPicture(r.level, at); err != nil {
 		return fmt.Errorf("%w: %w", ErrDevice, err)
 	}

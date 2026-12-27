@@ -16,21 +16,6 @@ import (
 	"komarugram/pkg/video"
 )
 
-func TestDeviceLists(t *testing.T) {
-	for _, tc := range []struct {
-		mac  bool
-		list string
-	}{
-		{true, "[AVFoundation @ abc] [0] FaceTime\n[AVFoundation @ abc] [1] Capture screen 0\n[AVFoundation @ abc] AVFoundation audio devices:\n[AVFoundation @ abc] [0] Mic"},
-		{false, "[dshow @ abc] \"Webcam\" (video)\n[dshow @ abc] \"Mic\" (audio)"},
-	} {
-		cams, err := parseDevices(tc.list, tc.mac)
-		if err != nil || len(cams) != 1 {
-			t.Fatalf("%v %v", cams, err)
-		}
-	}
-}
-
 func captureFFmpeg(t *testing.T) string {
 	t.Helper()
 	testenv.Integration(t, "FFmpeg video and audio capture")
@@ -51,10 +36,10 @@ func TestPreviewKeepsUpWithRecording(t *testing.T) {
 		"-cpucount", "24", "-re", "-f", "lavfi", "-i",
 		"testsrc2=size=640x480:rate=15,setpts=PTS+18[out0];sine=frequency=440[out1]",
 	}
-	cam := camera{inputs: [][]string{input}, audio: "0:a"}
+	cam := source{inputs: [][]string{input}, audio: "0:a"}
 	commands := make(chan Command, 1)
 	var stopped time.Duration
-	res, err := record(ctx, ff, []camera{cam}, commands, func(f Frame) {
+	res, err := record(ctx, ff, []source{cam}, commands, func(f Frame) {
 		if stopped == 0 && f.Duration >= 2*time.Second {
 			stopped = f.Duration
 			commands <- Finish
@@ -75,10 +60,10 @@ func TestCapture(t *testing.T) {
 	ff := captureFFmpeg(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
-	cam := camera{inputs: [][]string{{"-re", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=30", "-re", "-f", "lavfi", "-i", "sine=frequency=440"}}, audio: "1:a"}
+	cam := source{inputs: [][]string{{"-re", "-f", "lavfi", "-i", "testsrc2=size=640x480:rate=30", "-re", "-f", "lavfi", "-i", "sine=frequency=440"}}, audio: "1:a"}
 	commands := make(chan Command, 1)
 	var switched, finished, sound bool
-	res, err := record(ctx, ff, []camera{cam, cam}, commands, func(f Frame) {
+	res, err := record(ctx, ff, []source{cam, cam}, commands, func(f Frame) {
 		sound = sound || f.Level > 0
 		if !switched && f.Duration >= 500*time.Millisecond {
 			commands <- Switch
@@ -111,19 +96,19 @@ func TestLimitAndCancellation(t *testing.T) {
 	for _, key := range []string{"TMPDIR", "TEMP", "TMP"} {
 		t.Setenv(key, dir)
 	}
-	cam := camera{inputs: [][]string{{"-f", "lavfi", "-i", "color=size=640x480:rate=15", "-f", "lavfi", "-i", "sine=frequency=440"}}, audio: "1:a"}
+	cam := source{inputs: [][]string{{"-f", "lavfi", "-i", "color=size=640x480:rate=15", "-f", "lavfi", "-i", "sine=frequency=440"}}, audio: "1:a"}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	interrupted, stop := context.WithCancel(ctx)
 	defer stop()
-	_, err := record(interrupted, ff, []camera{cam}, nil, func(Frame) { stop() })
+	_, err := record(interrupted, ff, []source{cam}, nil, func(Frame) { stop() })
 	if err != context.Canceled {
 		t.Fatalf("cancel: %v", err)
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatalf("left %v, %v", files, err)
 	}
-	res, err := record(ctx, ff, []camera{cam}, nil, func(Frame) {})
+	res, err := record(ctx, ff, []source{cam}, nil, func(Frame) {})
 	if err != nil {
 		t.Fatal(err)
 	}

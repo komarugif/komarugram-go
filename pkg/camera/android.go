@@ -2,7 +2,7 @@
 
 //go:build cgo
 
-package roundvideo
+package camera
 
 /*
 #cgo LDFLAGS: -lcamera2ndk -lmediandk
@@ -274,26 +274,27 @@ import (
 	"komarugram/pkg/intent"
 )
 
-// lens is a camera of the device.
-type lens struct {
+// Lens is a camera of the device.
+type Lens struct {
 	id            string
-	front         bool
+	Front         bool
 	orientation   int
 	width, height int
 }
 
-// lenses are the first camera on the front of the device and the first on its
-// back, or whichever there is: the others there are for zoom and depth.
-func lenses() ([]lens, error) {
+// Lenses are the first camera on the front of the device and the first on its
+// back, or whichever there is: the others there are for zoom and depth. Their
+// pictures are the smallest with least lines at least, else the largest.
+func Lenses(least int) ([]Lens, error) {
 	var found [32]C.cam_info
-	n := C.cam_list(&found[0], C.int(len(found)), Side)
+	n := C.cam_list(&found[0], C.int(len(found)), C.int32_t(least))
 	if n < 0 {
 		return nil, cameraError(int(n))
 	}
-	var front, back []lens
+	var front, back []Lens
 	for _, c := range found[:n] {
-		l := lens{id: C.GoString(&c.id[0]), front: c.front != 0, orientation: int(c.orientation), width: int(c.width), height: int(c.height)}
-		if l.front {
+		l := Lens{id: C.GoString(&c.id[0]), Front: c.front != 0, orientation: int(c.orientation), width: int(c.width), height: int(c.height)}
+		if l.Front {
 			front = append(front, l)
 		} else {
 			back = append(back, l)
@@ -317,17 +318,18 @@ func cameraError(status int) error {
 	return fmt.Errorf("%w: camera status %d", err, status)
 }
 
-// openLens is a camera that gives pictures.
-type openLens struct {
-	lens
+// OpenLens is a camera that gives pictures.
+type OpenLens struct {
+	Lens
 	c *C.cam
-	// turn is how its pictures are turned to be upright, looked at anew every
+	// Turn is how its pictures are turned to be upright, looked at anew every
 	// so often: the device may be turned while it records.
-	turn   int
+	Turn   int
 	looked time.Time
 }
 
-func (l lens) open() (*openLens, error) {
+// Open starts it.
+func (l Lens) Open() (*OpenLens, error) {
 	id := C.CString(l.id)
 	defer C.free(unsafe.Pointer(id))
 	var failed C.int
@@ -335,12 +337,12 @@ func (l lens) open() (*openLens, error) {
 	if c == nil {
 		return nil, cameraError(int(failed))
 	}
-	return &openLens{lens: l, c: c}, nil
+	return &OpenLens{Lens: l, c: c}, nil
 }
 
-// next is the newest picture, good until the next call, and when it was taken
+// Next is the newest picture, good until the next call, and when it was taken
 // on the camera's clock; ok is false where none came for a while.
-func (l *openLens) next() (p planes, at time.Duration, ok bool, err error) {
+func (l *OpenLens) Next() (p Planes, at time.Duration, ok bool, err error) {
 	var c C.cam_picture
 	switch got := C.cam_next(l.c, &c); {
 	case got == -1:
@@ -351,7 +353,7 @@ func (l *openLens) next() (p planes, at time.Duration, ok bool, err error) {
 		return p, 0, false, nil
 	}
 	bytes := func(data *C.uint8_t, size C.int32_t) []byte { return unsafe.Slice((*byte)(data), int(size)) }
-	p = planes{
+	p = Planes{
 		width: int(c.width), height: int(c.height), y: bytes(c.y, c.y_size), cb: bytes(c.cb, c.cb_size), cr: bytes(c.cr, c.cr_size),
 		yStride: int(c.y_stride), cStride: int(c.c_stride), cStep: int(c.c_step),
 	}
@@ -360,12 +362,13 @@ func (l *openLens) next() (p planes, at time.Duration, ok bool, err error) {
 	}
 	if time.Since(l.looked) > time.Second/2 {
 		l.looked = time.Now()
-		if text, err := intent.Call("komarugram.roundvideo.Screen", "turned", "", "", 0); err == nil {
+		if text, err := intent.Call("komarugram.camera.Screen", "turned", "", "", 0); err == nil {
 			screen, _ := strconv.Atoi(text)
-			l.turn = uprightTurn(l.orientation, screen, l.front)
+			l.Turn = uprightTurn(l.orientation, screen, l.Front)
 		}
 	}
 	return p, time.Duration(c.at), true, nil
 }
 
-func (l *openLens) close() { C.cam_close(l.c) }
+// Close lets go of the camera.
+func (l *OpenLens) Close() { C.cam_close(l.c) }

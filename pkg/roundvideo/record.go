@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"komarugram/internal/crash"
+	"komarugram/pkg/camera"
 	"komarugram/pkg/program"
 	"komarugram/pkg/video"
 )
@@ -41,13 +42,13 @@ func Record(ctx context.Context, custom string, commands <-chan Command, update 
 		return Result{}, err
 	}
 	result, err := record(ctx, ff, cams, commands, update)
-	if err != nil && ctx.Err() == nil && !authorized() {
+	if err != nil && ctx.Err() == nil && !camera.Authorized() {
 		return Result{}, ErrAccess
 	}
 	return result, err
 }
 
-func record(ctx context.Context, ff string, cams []camera, commands <-chan Command, update func(Frame)) (Result, error) {
+func record(ctx context.Context, ff string, cams []source, commands <-chan Command, update func(Frame)) (Result, error) {
 	dir, err := os.MkdirTemp("", "komarugram-round-*")
 	if err != nil {
 		return Result{}, err

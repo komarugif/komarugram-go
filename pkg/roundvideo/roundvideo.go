@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"komarugram/internal/pagevideo"
+	"komarugram/pkg/camera"
 	"komarugram/pkg/voice"
 )
 
@@ -43,12 +44,12 @@ type Result struct {
 }
 
 var (
-	ErrCamera      = errors.New("no camera")
+	ErrCamera      = camera.ErrCamera
 	ErrMic         = voice.ErrMic
 	ErrAccess      = voice.ErrAccess
 	ErrBusy        = voice.ErrBusy
 	ErrEncoder     = errors.New("FFmpeg, ffprobe or encoder unavailable")
 	ErrShort       = errors.New("video message too short")
-	ErrDevice      = errors.New("capture interrupted")
+	ErrDevice      = camera.ErrDevice
 	ErrUnsupported = errors.New("no video capture backend")
 )

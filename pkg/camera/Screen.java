@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package komarugram.roundvideo;
+package komarugram.camera;
 
 import android.content.Context;
 import android.hardware.display.DisplayManager;
