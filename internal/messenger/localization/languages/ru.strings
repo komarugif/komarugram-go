@@ -3665,11 +3665,15 @@
 "manage.reactions" = "Реакции";
 "manage.enableReactions" = "Разрешить реакции";
 "manage.all" = "Все реакции";
-"manage.addReaction" = "Добавить реакцию";
+"manage.addReaction" = "Добавить свой эмодзи";
+"manage.freeReactions" = "Обычные реакции доступны на любом уровне. Нажмите, чтобы включить или убрать.";
+"manage.allReactions" = "Включить все обычные";
+"manage.noneReactions" = "Убрать все обычные";
+"manage.customCount" = "{count} из {limit}";
 "manage.emoji" = "Выбрать эмодзи";
 "manage.paidReactions" = "Разрешить платные реакции";
 "manage.reactionLimit" = "Разных реакций на запись · {count}";
-"manage.tapRemove" = "Нажмите на реакцию, чтобы убрать её.";
+"manage.tapRemove" = "Нажмите на свой эмодзи, чтобы убрать его.";
 "manage.staleReactions" = "Список доступных реакций изменился. Он загружен заново.";
 "manage.notReaction" = "Этот эмодзи недоступен для реакций.";
 "manage.look" = "Оформление";

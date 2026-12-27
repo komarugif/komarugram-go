@@ -78,7 +78,7 @@ func allowedRequest(peer tg.InputPeerClass, a model.AllowedReactions) *tg.Messag
 	switch {
 	case !a.Enabled:
 		r.AvailableReactions = &tg.ChatReactionsNone{}
-	case a.EveryStandard() && !a.Paid:
+	case a.OnlyStandard() && !a.Paid:
 		r.AvailableReactions = &tg.ChatReactionsAll{}
 	default:
 		some := &tg.ChatReactionsSome{}

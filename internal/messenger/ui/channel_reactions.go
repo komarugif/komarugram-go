@@ -58,9 +58,10 @@ func (m *managePage) reactions() {
 	store := m.store.(model.ChannelReactions)
 	var a model.AllowedReactions
 	var limit *slider.Slider
-	var strip reactionStrip
-	strip.expanded = true
-	strip.list.Axis = layout.Vertical
+	// standard are Telegram's own reactions, which take no level, all of them
+	// in sight; custom are the emoji chosen besides, which take one each.
+	var standard, custom reactionStrip
+	standard.expanded, custom.expanded = true, true
 	v.reload = func() {
 		manageJob(m, func(ctx context.Context) (model.AllowedReactions, error) { return store.AllowedReactions(ctx, m.id) }, func(data model.AllowedReactions, err error, l localization.Catalog) {
 			if err != nil {
@@ -78,7 +79,7 @@ func (m *managePage) reactions() {
 	}
 	v.valid = func() bool { return !a.Enabled || len(a.Selected) > 0 || a.Paid }
 	v.apply = func() {
-		a.All = a.EveryStandard() && !a.Paid
+		a.All = a.OnlyStandard() && !a.Paid
 		b := a
 		manageWrite(m, func(ctx context.Context) error { return store.SetAllowedReactions(ctx, m.id, b) }, func(err error, l localization.Catalog) {
 			if errors.Is(err, model.ErrReactionInvalid) {
@@ -95,8 +96,11 @@ func (m *managePage) reactions() {
 		})
 	}
 	v.update = func(gtx layout.Context, l localization.Catalog) {
-		if r, ok := strip.update(gtx); ok {
-			a.Selected = slices.DeleteFunc(a.Selected, func(x model.Reaction) bool { return x == r })
+		if r, ok := standard.update(gtx); ok {
+			a.Toggle(r)
+		}
+		if r, ok := custom.update(gtx); ok {
+			a.Toggle(r)
 		}
 	}
 	v.body = func(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -108,6 +112,10 @@ func (m *managePage) reactions() {
 		})}
 		if a.Enabled {
 			add := func() {
+				if n := a.CustomCount(); n >= m.draft.Level {
+					m.info.modal.Toast(levelText(l, n+1))
+					return
+				}
 				m.emoji(l, func(item model.PickerItem) {
 					r := model.Reaction{DocumentID: item.DocumentID}
 					if item.DocumentID == 0 {
@@ -120,23 +128,40 @@ func (m *managePage) reactions() {
 						}
 						r = a.Standard[i]
 					}
-					if slices.Contains(a.Selected, r) {
+					if a.Has(r) {
 						return
 					}
 					if r.DocumentID != 0 && a.CustomCount() >= m.draft.Level {
 						m.info.modal.Toast(levelText(l, a.CustomCount()+1))
 						return
 					}
-					a.Selected = append(a.Selected, r)
+					a.Toggle(r)
 				})
 			}
-			rows = append(rows, manageHint(l.T("manage.tapRemove")), func(gtx layout.Context) layout.Dimensions {
-				strip.shown = a.Selected
-				w := gtx.Constraints.Max.X
-				strip.columns = max(1, w/gtx.Dp(reactionCell))
-				strip.layout(gtx, m.info.renderer, w, true)
-				return layout.Dimensions{Size: image.Pt(w, strip.height(gtx))}
-			}, v.row("add", iconAddNews, l.T("manage.addReaction"), "", add), manageHint(l.Format("manage.reactionLimit", map[string]string{"count": strconv.Itoa(a.Limit)})), func(gtx layout.Context) layout.Dimensions {
+			grid := func(strip *reactionStrip, shown []model.Reaction) layout.Widget {
+				strip.shown = shown
+				return func(gtx layout.Context) layout.Dimensions {
+					w := gtx.Constraints.Max.X
+					strip.columns = max(1, w/gtx.Dp(reactionCell))
+					strip.layout(gtx, m.info.renderer, w, true)
+					return layout.Dimensions{Size: image.Pt(w, strip.height(gtx))}
+				}
+			}
+			free, own := a.Choices()
+			rows = append(rows, manageHint(l.T("manage.freeReactions")), grid(&standard, free))
+			if a.EveryStandard() {
+				rows = append(rows, v.row("none", iconClear, l.T("manage.noneReactions"), "", a.ClearStandard))
+			} else {
+				rows = append(rows, v.row("all", iconCheck, l.T("manage.allReactions"), "", a.AddStandard))
+			}
+			icon, why := iconAddNews, l.Format("manage.customCount", map[string]string{"count": strconv.Itoa(len(own)), "limit": strconv.Itoa(m.draft.Level)})
+			if len(own) >= m.draft.Level {
+				icon, why = iconPrivacy, levelText(l, len(own)+1)
+			}
+			if len(own) > 0 {
+				rows = append(rows, manageHint(l.T("manage.tapRemove")), grid(&custom, own))
+			}
+			rows = append(rows, v.row("add", icon, l.T("manage.addReaction"), why, add), manageHint(l.Format("manage.reactionLimit", map[string]string{"count": strconv.Itoa(a.Limit)})), func(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Left: 16, Right: 16}.Layout(gtx, limit.Layout)
 			}, v.toggle("paid", l.T("manage.paidReactions"), a.Paid, func(on bool) { a.Paid = on }))
 		}

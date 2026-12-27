@@ -3504,11 +3504,15 @@
 "manage.reactions" = "Reactions";
 "manage.enableReactions" = "Enable reactions";
 "manage.all" = "All reactions";
-"manage.addReaction" = "Add reaction";
+"manage.addReaction" = "Add custom emoji";
+"manage.freeReactions" = "Standard reactions need no level. Tap one to allow it or not.";
+"manage.allReactions" = "Allow all standard ones";
+"manage.noneReactions" = "Remove all standard ones";
+"manage.customCount" = "{count} of {limit}";
 "manage.emoji" = "Choose emoji";
 "manage.paidReactions" = "Enable paid reactions";
 "manage.reactionLimit" = "Different reactions per post · {count}";
-"manage.tapRemove" = "Tap a reaction to remove it.";
+"manage.tapRemove" = "Tap a custom emoji to remove it.";
 "manage.staleReactions" = "Available reactions have changed. The list has been refreshed.";
 "manage.notReaction" = "This emoji is not available as a reaction.";
 "manage.look" = "Appearance";

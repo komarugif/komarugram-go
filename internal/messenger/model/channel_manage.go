@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 )
 
 // AdminRights also keeps the flags not offered by the channel editor.
@@ -246,19 +247,74 @@ func (a AllowedReactions) CustomCount() int {
 	return n
 }
 
+// OnlyStandard tells whether the reactions are all of Telegram's own, and no
+// others: what Telegram has a setting of its own for.
+func (a AllowedReactions) OnlyStandard() bool {
+	return len(a.Standard) == 0 && a.All || a.EveryStandard() && len(a.Selected) == len(a.Standard)
+}
+
+// EveryStandard tells whether all of Telegram's own reactions are selected,
+// whatever else is.
 func (a AllowedReactions) EveryStandard() bool {
-	if len(a.Standard) == 0 {
-		return a.All
-	}
-	if len(a.Selected) != len(a.Standard) {
-		return false
-	}
 	for _, r := range a.Standard {
-		if !slices.Contains(a.Selected, r) {
+		if !a.Has(r) {
 			return false
 		}
 	}
-	return true
+	return len(a.Standard) > 0
+}
+
+// sameChoice tells whether a and b are one reaction to choose: the same emoji
+// may come with the selector of its colored form and without it.
+func sameChoice(a, b Reaction) bool {
+	return a.DocumentID == b.DocumentID && strings.TrimSuffix(a.Emoji, "\ufe0f") == strings.TrimSuffix(b.Emoji, "\ufe0f")
+}
+
+// Has tells whether r is selected.
+func (a AllowedReactions) Has(r Reaction) bool {
+	return slices.ContainsFunc(a.Selected, func(x Reaction) bool { return sameChoice(x, r) })
+}
+
+// Toggle selects r, after the others, or takes it off.
+func (a *AllowedReactions) Toggle(r Reaction) {
+	r.Chosen = false
+	was := len(a.Selected)
+	a.Selected = slices.DeleteFunc(slices.Clone(a.Selected), func(x Reaction) bool { return sameChoice(x, r) })
+	if len(a.Selected) == was {
+		a.Selected = append(a.Selected, r)
+	}
+}
+
+// AddStandard selects all of Telegram's own reactions, ClearStandard none.
+func (a *AllowedReactions) AddStandard() {
+	for _, r := range a.Standard {
+		if !a.Has(r) {
+			a.Toggle(r)
+		}
+	}
+}
+
+func (a *AllowedReactions) ClearStandard() {
+	a.Selected = slices.DeleteFunc(slices.Clone(a.Selected), func(x Reaction) bool { return x.DocumentID == 0 })
+}
+
+// Choices are the reactions to choose from: Telegram's own, those selected
+// marked, and the custom ones selected.
+func (a AllowedReactions) Choices() (standard, custom []Reaction) {
+	for _, r := range a.Standard {
+		r.Chosen = a.Has(r)
+		standard = append(standard, r)
+	}
+	for _, r := range a.Selected {
+		if r.DocumentID != 0 {
+			custom = append(custom, r)
+		} else if !slices.ContainsFunc(a.Standard, func(x Reaction) bool { return sameChoice(x, r) }) {
+			// One Telegram no longer offers is there to be taken off.
+			r.Chosen = true
+			standard = append(standard, r)
+		}
+	}
+	return standard, custom
 }
 
 var ErrReactionInvalid = errors.New("reactions changed")

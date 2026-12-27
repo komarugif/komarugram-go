@@ -206,6 +206,19 @@ func renderManagement(t *testing.T) {
 		m.reactions()
 		waitFor(t, "reactions", h.frame, func() bool { return m.top().job == nil })
 		shoot("reactions")
+		reactions := m.top()
+		h.tap(l.T("manage.noneReactions"))
+		for _, emoji := range []string{"👍", "🔥", "🎉"} {
+			h.tap(emoji)
+		}
+		h.frames(20)
+		shoot("reactions-some")
+		m.draft.Level = 0
+		h.frames(3)
+		reactions.scroll.list.Position.Offset = 5000
+		h.frames(5)
+		shoot("reactions-level")
+		m.draft.Level = m.original.Level
 		m.emoji(m.top().catalog, func(model.PickerItem) {})
 		h.frames(20)
 		shoot("emoji")
