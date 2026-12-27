@@ -2705,9 +2705,17 @@
 "size.megabytes" = "МБ";
 
 "stats.chart.followers" = "Подписчики";
+"stats.chart.followers_source" = "Новые подписчики по источникам";
 "stats.chart.growth" = "Рост";
 "stats.chart.hours" = "Просмотры по часам (UTC)";
+"stats.chart.instant" = "Взаимодействия с Instant View";
+"stats.chart.interactions" = "Взаимодействия";
+"stats.chart.languages" = "Языки";
 "stats.chart.mute" = "Уведомления";
+"stats.chart.reactions" = "Реакции";
+"stats.chart.story_interactions" = "Взаимодействия с историями";
+"stats.chart.story_reactions" = "Реакции на истории";
+"stats.chart.views_source" = "Просмотры по источникам";
 "stats.denied" = "Статистика вам больше недоступна.";
 "stats.error" = "Не удалось загрузить статистику.";
 "stats.followers" = "Подписчики";

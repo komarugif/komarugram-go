@@ -48,7 +48,8 @@ func (c *chart) rangeText(l localization.Catalog) string {
 
 func (c *chart) drawDates(gtx layout.Context, size image.Point, l localization.Catalog) {
 	defer op.Offset(image.Pt(c.gutter, 0)).Push(gtx.Ops).Pop()
-	size.X -= c.gutter
+	size.X -= c.gutter + c.rightGutter
+	from, to := c.bounds(c.from, c.to)
 	step := 1
 	for float64(step)*float64(size.X) < (c.to-c.from)*float64(gtx.Sp(68)) {
 		step *= 2
@@ -82,7 +83,7 @@ func (c *chart) drawDates(gtx layout.Context, size image.Point, l localization.C
 			} else if i%c.previousStep != 0 {
 				opacity = progress
 			}
-			x := int(chartX(i, c.from, c.to, size.X))
+			x := int(chartX(i, from, to, size.X))
 			opacity *= min(1, .48+float32(min(x, size.X-x))/float32(max(1, gtx.Dp(60))))
 			macro := op.Record(gtx.Ops)
 			d := label(gtx, c.date(l, i, false), token.TypestyleLabelSmall, scheme(gtx).SurfaceVariant.OnColor.SetOpacity(token.OpacityLevel(opacity)), 1)
@@ -106,23 +107,38 @@ func (c *chart) drawDetails(gtx layout.Context, size image.Point, l localization
 	defer paint.PushOpacity(gtx.Ops, alpha).Pop()
 	sc := scheme(gtx)
 	i := c.details
-	x := c.gutter + int(chartX(i, c.from, c.to, size.X-c.gutter))
+	from, to := c.bounds(c.from, c.to)
+	x := c.gutter + int(chartX(i, from, to, size.X-c.gutter-c.rightGutter))
 	if x < c.gutter || x > size.X {
 		return
 	}
 	paint.FillShape(gtx.Ops, sc.SurfaceVariant.OnColor.SetOpacity(.3).AsNRGBA(), clip.Rect(image.Rect(x, 0, x+max(1, gtx.Dp(1)), size.Y)).Op())
-	r := gtx.Dp(5)
-	for j, line := range c.data.Lines {
-		if line.Y[i] < 0 || !c.lines[j].on {
-			continue
-		}
-		y := int(c.scale.y(float64(line.Y[i]), size.Y, gtx.Dp(12)))
-		for _, radius := range []int{r, r - gtx.Dp(2)} {
-			col := line.Color
-			if radius != r {
-				col = sc.Surface.Color.AsNRGBA()
+	if c.kind != chartBars && c.kind != chartShares {
+		r := gtx.Dp(5)
+		for j, line := range c.data.Lines {
+			if line.Y[i] < 0 || !c.lines[j].on {
+				continue
 			}
-			paint.FillShape(gtx.Ops, col, clip.Ellipse(image.Rect(x-radius, y-radius, x+radius, y+radius)).Op(gtx.Ops))
+			s := c.scale
+			if c.kind == chartDual && j == 1 {
+				s = c.right
+			}
+			y := int(s.y(float64(line.Y[i]), size.Y, gtx.Dp(12)))
+			for _, radius := range []int{r, r - gtx.Dp(2)} {
+				col := line.Color
+				if radius != r {
+					col = sc.Surface.Color.AsNRGBA()
+				}
+				paint.FillShape(gtx.Ops, col, clip.Ellipse(image.Rect(x-radius, y-radius, x+radius, y+radius)).Op(gtx.Ops))
+			}
+		}
+	}
+	var total float64
+	if c.kind == chartShares {
+		for j, line := range c.data.Lines {
+			if c.lines[j].on {
+				total += float64(max(0, line.Y[i]))
+			}
 		}
 	}
 	width := min(size.X-gtx.Dp(8), gtx.Dp(198))
@@ -151,7 +167,11 @@ func (c *chart) drawDetails(gtx layout.Context, size image.Point, l localization
 					}),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, strconv.FormatInt(line.Y[i], 10), token.TypestyleLabelLarge, col, 1)
+						value := strconv.FormatInt(line.Y[i], 10)
+						if total > 0 {
+							value = fmt.Sprintf("%.0f%%  %s", 100*float64(line.Y[i])/total, value)
+						}
+						return label(gtx, value, token.TypestyleLabelLarge, col, 1)
 					}))
 			}))
 		}

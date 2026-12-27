@@ -21,10 +21,24 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+type chartKind uint8
+
+const (
+	chartLines chartKind = iota
+	chartDual
+	chartSteps
+	chartBars
+	chartShares
+)
+
 // A chart belongs to one immutable dataset. Its fractional endpoints are
 // indices, so dragging the window by one pixel moves even a short series.
 type chart struct {
 	data                   *model.Chart
+	kind                   chartKind
+	right                  chartScale
+	rightHigh              wdk.FloatTween
+	rightGutter            int
 	title                  string
 	height                 heightTransition
 	lines                  []chartToggle
@@ -158,8 +172,9 @@ func (c *chart) update(gtx layout.Context, w int) {
 			break
 		}
 		x := float64(e.Position.X)
-		fraction := (x - float64(c.gutter)) / float64(max(1, w-c.gutter))
-		point := int(math.Round(c.from + (c.to-c.from)*max(0, min(1, fraction))))
+		fraction := (x - float64(c.gutter)) / float64(max(1, w-c.gutter-c.rightGutter))
+		from, to := c.bounds(c.from, c.to)
+		point := max(0, min(len(c.data.X)-1, int(math.Round(from+(to-from)*max(0, min(1, fraction))))))
 		switch e.Kind {
 		case pointer.Press:
 			d.origin, d.moved = x, false

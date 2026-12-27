@@ -867,9 +867,17 @@
 "shared.voice" = "lng_media_type_audios";
 
 "stats.chart.followers" = "lng_chart_title_join";
+"stats.chart.followers_source" = "lng_chart_title_join_by_source";
 "stats.chart.growth" = "lng_chart_title_member_count";
 "stats.chart.hours" = "lng_chart_title_view_count_by_hour";
+"stats.chart.instant" = "lng_chart_title_instant_view_interaction";
+"stats.chart.interactions" = "lng_chart_title_message_interaction";
+"stats.chart.languages" = "lng_chart_title_language";
 "stats.chart.mute" = "lng_chart_title_mute";
+"stats.chart.reactions" = "lng_chart_title_reactions_by_emotion";
+"stats.chart.story_interactions" = "lng_chart_title_story_interactions";
+"stats.chart.story_reactions" = "lng_chart_title_story_reactions_by_emotion";
+"stats.chart.views_source" = "lng_chart_title_view_count_by_source";
 "stats.followers" = "lng_stats_overview_member_count";
 "stats.notifications" = "lng_stats_overview_enabled_notifications";
 "stats.overview" = "lng_stats_overview_title";

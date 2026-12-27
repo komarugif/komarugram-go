@@ -2585,9 +2585,17 @@
 "size.megabytes" = "MB";
 
 "stats.chart.followers" = "Followers";
+"stats.chart.followers_source" = "New followers by source";
 "stats.chart.growth" = "Growth";
 "stats.chart.hours" = "Views by hour (UTC)";
+"stats.chart.instant" = "Instant View interactions";
+"stats.chart.interactions" = "Interactions";
+"stats.chart.languages" = "Languages";
 "stats.chart.mute" = "Notifications";
+"stats.chart.reactions" = "Reactions";
+"stats.chart.story_interactions" = "Story interactions";
+"stats.chart.story_reactions" = "Story reactions";
+"stats.chart.views_source" = "Views by source";
 "stats.denied" = "You no longer have access to statistics.";
 "stats.error" = "Couldn’t load statistics.";
 "stats.followers" = "Followers";

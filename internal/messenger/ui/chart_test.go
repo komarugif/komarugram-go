@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"image"
 	"image/color"
 	"testing"
@@ -43,7 +44,7 @@ func chartBounds(t *testing.T, h *columnHarness, c *chart) image.Rectangle {
 func statsLines(t *testing.T, h *columnHarness) *chart {
 	t.Helper()
 	p := h.a.stats.page
-	if len(p.charts) != 4 {
+	if len(p.charts) < 2 {
 		t.Fatalf("got %d charts", len(p.charts))
 	}
 	p.list.ScrollTo(2)
@@ -267,4 +268,97 @@ func BenchmarkChartRange(b *testing.B) {
 			}
 		})
 	}
+}
+
+type statsGraphStore struct {
+	model.StatsStore
+	fail bool
+}
+
+func (s statsGraphStore) ChatStats(ctx context.Context, chat int64) (model.ChatStats, error) {
+	data, err := s.StatsStore.ChatStats(ctx, chat)
+	if err == nil {
+		data.Graphs[8].StatsGraph, err = s.StatsStore.StatsGraph(ctx, chat, "instant", nil)
+	}
+	return data, err
+}
+func (s statsGraphStore) StatsGraph(ctx context.Context, chat int64, token string, x *int64) (model.StatsGraph, error) {
+	if s.fail && token == "views_source" {
+		return model.StatsGraph{}, context.DeadlineExceeded
+	}
+	return s.StatsStore.StatsGraph(ctx, chat, token, x)
+}
+func TestChannelStatsGraphs(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	d := h.a.stats
+	orig := d.store
+	for _, fail := range []bool{false, true} {
+		d.store = statsGraphStore{orig, fail}
+		d.open(h.a.history.chatShown())
+		statsLoaded(t, h)
+		p := d.page
+		want := 12
+		if fail {
+			want--
+		}
+		if len(p.charts) != want {
+			t.Fatal(len(p.charts))
+		}
+		for i, c := range p.charts {
+			if len(c.lines) == 0 || p.graphs[i].Token != "" {
+				t.Fatal("unloaded", c.title)
+			}
+			if c.kind == chartDual {
+				clear(c.data.Lines[0].Y)
+				p.list.ScrollTo(i + 1)
+				h.frames(2)
+				h.finger().tap(center(chartBounds(t, h, c)))
+				if c.selected < 0 {
+					t.Fatal("zero line blocked selection")
+				}
+			}
+		}
+		h.escape()
+	}
+}
+
+func renderStatsKinds(t *testing.T, h *columnHarness, save func(string)) {
+	t.Helper()
+	d := h.a.stats
+	orig := d.store
+	d.store = statsGraphStore{orig, false}
+	d.open(h.a.history.chatShown())
+	statsLoaded(t, h)
+	d.store = orig
+	p := d.page
+	seen := map[chartKind]bool{chartLines: true}
+	for i, c := range p.charts {
+		p.list.ScrollTo(i + 1)
+		name := p.graphs[i].Name
+		save(name)
+		h.dark = true
+		save(name + "-dark")
+		h.dark = false
+		if seen[c.kind] {
+			continue
+		}
+		seen[c.kind] = true
+		for _, at := range []struct {
+			name  string
+			point float64
+		}{{"left", c.from}, {"middle", (c.from + c.to) / 2}, {"right", c.to}} {
+			c.selected = int(at.point)
+			save(name + "-" + at.name)
+		}
+		c.selected = -1
+		c.lines[1].on = false
+		save(name + "-disabled")
+		c.lines[1].on = true
+	}
+	// Draw a reserved card before its reply.
+	p.list.ScrollTo(5)
+	origChart := p.charts[4]
+	p.charts[4] = newChart(&model.Chart{}, origChart.title)
+	save("graph-loading")
+	p.charts[4] = origChart
 }

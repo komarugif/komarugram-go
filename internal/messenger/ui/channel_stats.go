@@ -33,13 +33,17 @@ type channelStats struct {
 }
 
 type statsPage struct {
-	charts  []*chart
-	list    scroll.List
-	loader  loadingIndicator
-	stop    context.CancelFunc
-	results <-chan statsResult
-	data    model.ChatStats
-	err     error
+	charts      []*chart
+	graphs      []*model.StatsSeries
+	graphResult chan statsGraphResult
+	ctx         context.Context
+	reloaded    bool
+	list        scroll.List
+	loader      loadingIndicator
+	stop        context.CancelFunc
+	results     <-chan statsResult
+	data        model.ChatStats
+	err         error
 }
 type statsResult struct {
 	data model.ChatStats
@@ -58,9 +62,10 @@ func (d *channelStats) load() {
 	if d.page != nil {
 		d.page.stop()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	parent, stop := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 	results := make(chan statsResult, 1)
-	d.page = &statsPage{list: scroll.List{List: layout.List{Axis: layout.Vertical}}, stop: cancel, results: results}
+	d.page = &statsPage{list: scroll.List{List: layout.List{Axis: layout.Vertical}}, ctx: parent, stop: stop, results: results}
 	store, chat, invalidate := d.store, d.chat.ID, d.invalidate
 	go func() {
 		defer crash.Recover("channel statistics", func(e *crash.Panic) { results <- statsResult{err: e}; invalidate() })
@@ -95,17 +100,10 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 	select {
 	case result := <-p.results:
 		p.data, p.err, p.results = result.data, result.err, nil
-		for i := range p.data.Graphs {
-			series := &p.data.Graphs[i]
-			switch series.Name {
-			case "growth", "followers", "mute", "hours":
-				if len(series.Chart.X) > 0 && len(series.Chart.Lines) > 0 {
-					p.charts = append(p.charts, newChart(&series.Chart, "stats.chart."+series.Name))
-				}
-			}
-		}
+		p.setCharts()
 	default:
 	}
+	d.receiveGraph(l)
 	if d.close.Clicked(gtx) {
 		d.modal.Close()
 	}
@@ -128,6 +126,8 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 		d.dismiss()
 	} else if d.modal.closing {
 		d.page.stop()
+	} else {
+		d.requestGraph()
 	}
 	d.layingOut = false
 }
@@ -165,7 +165,19 @@ func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.D
 		return layout.Inset{Top: 8, Left: 12, Right: 12, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			if i > 0 {
 				c := p.charts[i-1]
-				return c.height.Card(gtx, func(gtx layout.Context) layout.Dimensions { return c.layout(gtx, l) }, 16)
+				return c.height.Card(gtx, func(gtx layout.Context) layout.Dimensions {
+					if len(c.data.X) == 0 {
+						gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(326)))
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return label(gtx, l.T(c.title), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 2)
+							}),
+							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+								return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return p.loader.sized(gtx, l, 32) })
+							}))
+					}
+					return c.layout(gtx, l)
+				}, 16)
 			}
 			return card(gtx, func(gtx layout.Context) layout.Dimensions { return p.overview(gtx, l) }, 16)
 		})
