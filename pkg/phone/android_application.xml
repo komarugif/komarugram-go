@@ -1,0 +1,13 @@
+		<!-- Of pkg/phone; .github/android/gogio.patch puts it into the manifest. -->
+		<activity android:name="komarugram.phone.CallActivity"
+			android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+			android:configChanges="screenSize|screenLayout|smallestScreenSize|orientation|keyboardHidden|uiMode"
+			android:excludeFromRecents="true"
+			android:launchMode="singleInstance"
+			android:taskAffinity=""
+			android:exported="false" />
+		<receiver android:name="komarugram.phone.CallReceiver"
+			android:exported="false" />
+		<service android:name="komarugram.phone.CallService"
+			android:foregroundServiceType="microphone|camera"
+			android:exported="false" />

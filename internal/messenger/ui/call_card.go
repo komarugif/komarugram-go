@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"log"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/phone"
 	"komarugram/pkg/voice"
 )
 
@@ -32,9 +34,9 @@ type callCard struct {
 	avatar func(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions
 	ffmpeg func() string
 
-	answer, end, mute surface
-	press             byte
-	shown             model.Call
+	answer, end, mute, speaker surface
+	press                      byte
+	shown                      model.Call
 }
 
 const (
@@ -60,6 +62,11 @@ func (c *callCard) update(gtx layout.Context) {
 	}
 	if c.mute.Clicked(gtx) {
 		c.source.SetCallMuted(!c.shown.Muted)
+	}
+	if c.speaker.Clicked(gtx) {
+		if err := phone.SetSpeaker(!phone.Speaker()); err != nil {
+			log.Printf("call: speaker: %v", err)
+		}
 	}
 	c.shown = c.source.Call()
 }
@@ -122,6 +129,13 @@ func (c *callCard) layout(gtx layout.Context, l localization.Catalog) {
 			icon, name, fill, content = iconMicOff, l.T("call.unmute"), sc.SecondaryContainer.Color, sc.SecondaryContainer.OnColor
 		}
 		place(&c.mute, icon, name, fill, content)
+		if phone.HasSpeaker() {
+			name, fill, content := l.T("call.speaker"), sc.SurfaceContainerHighest, sc.Surface.OnColor
+			if phone.Speaker() {
+				name, fill, content = l.T("call.earpiece"), sc.SecondaryContainer.Color, sc.SecondaryContainer.OnColor
+			}
+			place(&c.speaker, iconVolumeUp, name, fill, content)
+		}
 	}
 
 	left := 2*pad + px

@@ -130,6 +130,7 @@ public:
   const char *Play(int sample_rate, int channel_num, int buffer_size_in_bytes);
   const char *Pause();
   const char *Resume();
+  const char *SetVoice(bool voice);
   const char *Close();
   const char *AppendBuffer(float *buf, size_t len);
 
@@ -174,6 +175,10 @@ private:
   State state_ = State::kStopped;
   bool suspended_ = false;
   bool play_called_ = false;
+
+  // voice_ is whether the stream is of a call: Android plays it where calls
+  // sound, at their volume.
+  bool voice_ = false;
 
   // start_retries_ is the number of start attempts since the last one that
   // played for kStableRunDuration, and deferred_until_ is when the next one
@@ -224,6 +229,9 @@ Status Stream::OpenLocked() {
       ->setAudioApi(audio_api_)
       ->setPerformanceMode(oboe::PerformanceMode::LowLatency)
       ->setSharingMode(oboe::SharingMode::Shared)
+      ->setUsage(voice_ ? oboe::Usage::VoiceCommunication : oboe::Usage::Media)
+      ->setContentType(voice_ ? oboe::ContentType::Speech
+                              : oboe::ContentType::Music)
       ->setFormat(oboe::AudioFormat::Float)
       ->setChannelCount(channel_num_)
       ->setSampleRate(sample_rate_)
@@ -451,6 +459,22 @@ const char *Stream::Resume() {
   return StartOrDeferLocked().msg;
 }
 
+// SetVoice opens the stream anew for what it plays from now on.
+const char *Stream::SetVoice(bool voice) {
+  std::lock_guard<std::mutex> lock{mutex_};
+  if (voice_ == voice) {
+    return nullptr;
+  }
+  voice_ = voice;
+  if (!play_called_) {
+    return nullptr;
+  }
+  CloseLocked();
+  state_ = State::kStopped;
+  start_retries_ = 0;
+  return suspended_ ? nullptr : StartOrDeferLocked().msg;
+}
+
 const char *Stream::Close() {
   // Nobody calls this so far.
   std::lock_guard<std::mutex> lock{mutex_};
@@ -538,5 +562,9 @@ const char *oto_oboe_Play(int sample_rate, int channel_num,
 const char *oto_oboe_Suspend() { return Stream::GetInstance().Pause(); }
 
 const char *oto_oboe_Resume() { return Stream::GetInstance().Resume(); }
+
+const char *oto_oboe_SetVoice(bool voice) {
+  return Stream::GetInstance().SetVoice(voice);
+}
 
 } // extern "C"

@@ -34,6 +34,14 @@ messages receive PCM directly from the decoder worker. The browser
 mixes their output with ordinary Oto players. The client keeps the
 same suspend and resume accounting for both paths.
 
+## A stream of a call
+
+`Context.SetVoice` has Android's driver open its stream anew as one of a call
+(`Usage::VoiceCommunication`): it then sounds where calls do, by the ear, in a
+headset or loud, and at their volume, and the system's echo canceller knows of
+it. Other drivers do nothing. Changed: `context.go`, `driver_android.go`,
+`internal/oboe/binding_android.{go,h,cpp}`.
+
 ## Suspend lets go of the system's stream
 
 Upstream, `Context.Suspend` on PulseAudio and on WASAPI only stops feeding

@@ -17,6 +17,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
+	"komarugram/pkg/phone"
 	"komarugram/pkg/tgcall"
 )
 
@@ -592,7 +593,7 @@ func (s *Store) callRequested(u *tg.PhoneCallRequested) {
 	}
 	if ok {
 		s.callChanged()
-		if f := s.notices.Load(); f != nil {
+		if f := s.notices.Load(); f != nil && !phone.Rings {
 			// A muted chat calls all the same.
 			(*f)(model.MessageNotice{
 				Chat:    model.Chat{ID: chat, Kind: model.KindUser, Title: name},

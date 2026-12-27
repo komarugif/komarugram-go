@@ -112,6 +112,8 @@ jobs:
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml *.apk | tee "$RUNNER_TEMP/manifest.txt"
           for name in komarugram.intent.ChooserActivity komarugram.intent.PermissionActivity \
             komarugram.notify.OpenActivity komarugram.notify.KeepService komarugram.miniapp.UploadActivity \
+            komarugram.phone.CallActivity komarugram.phone.CallReceiver komarugram.phone.CallService \
+            android.permission.FOREGROUND_SERVICE_MICROPHONE android.permission.USE_FULL_SCREEN_INTENT \
             komarugram.appicon.DefaultIcon komarugram.appicon.NewYearIcon komarugram.appicon.DayReceiver \
             android.permission.POST_NOTIFICATIONS android.permission.RECORD_AUDIO android.permission.CAMERA "$APP_ID.files"; do
             grep -qF "\"$name\"" "$RUNNER_TEMP/manifest.txt"

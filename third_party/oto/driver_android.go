@@ -60,6 +60,12 @@ func (c *context) Resume() error {
 	return oboe.Resume()
 }
 
+func (c *context) setVoice(voice bool) error {
+	c.m.Lock()
+	defer c.m.Unlock()
+	return oboe.SetVoice(voice)
+}
+
 func (c *context) Err() error {
 	return c.err.Load()
 }

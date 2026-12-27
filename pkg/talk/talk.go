@@ -84,7 +84,7 @@ func Start(cfg Config) (*Session, error) {
 		cfg.listen = func(ctx context.Context, take func([]int16)) error { return voice.Listen(ctx, cfg.FFmpeg, take) }
 	}
 	if cfg.play == nil {
-		cfg.play = func(fill func([]int16)) (interface{ Close() }, error) { return audio.PlayLive(fill) }
+		cfg.play = playVoice
 	}
 	call, err := opus.NewCall(context.Background(), Bitrate)
 	if err != nil {
@@ -111,6 +111,26 @@ func Start(cfg Config) (*Session, error) {
 		}
 	})
 	return s, nil
+}
+
+// voiceOutput is the output of a call.
+type voiceOutput struct{ *audio.Live }
+
+func playVoice(fill func([]int16)) (interface{ Close() }, error) {
+	if err := audio.SetVoice(true); err != nil {
+		return nil, err
+	}
+	l, err := audio.PlayLive(fill)
+	if err != nil {
+		_ = audio.SetVoice(false)
+		return nil, err
+	}
+	return voiceOutput{l}, nil
+}
+
+func (o voiceOutput) Close() {
+	o.Live.Close()
+	_ = audio.SetVoice(false)
 }
 
 // fill is the output's: the other side's voice, and nothing else.

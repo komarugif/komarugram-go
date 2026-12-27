@@ -42,6 +42,16 @@ func PlayLive(fill func([]int16)) (*Live, error) {
 	return l, nil
 }
 
+// SetVoice tells the system that a call sounds, or no longer does: on Android it
+// goes where calls do. What else plays goes with it.
+func SetVoice(voice bool) error {
+	ctx, err := open()
+	if err != nil {
+		return err
+	}
+	return ctx.SetVoice(voice)
+}
+
 // Read is the output's: stereo, of two bytes a sample.
 func (l *Live) Read(b []byte) (int, error) {
 	l.mu.Lock()

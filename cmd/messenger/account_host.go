@@ -114,6 +114,7 @@ type accountWindows struct {
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
 	notifier notify.Notifier
+	calls    phoneCalls
 	// clicked is the notification that an account is to open its chat of,
 	// once it runs.
 	clicked startNotice
@@ -502,6 +503,7 @@ func (h *accountWindows) newSession() *accountSession {
 			h.updateProfile(id, s.store.Me(), s.window.Load())
 			h.unread.Changed()
 		}
+		h.calls.changed(h, s)
 		s.invalidate()
 	}, func(s *accountSession) {
 		// The music window asks for the main window, to forward a song,

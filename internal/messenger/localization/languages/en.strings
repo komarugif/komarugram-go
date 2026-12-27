@@ -197,9 +197,13 @@
 
 "call.cancelled" = "Canceled call";
 "call.declined" = "Declined call";
+"call.earpiece" = "Turn the speaker off";
 "call.incoming" = "Incoming call";
+"call.kind" = "Calls";
 "call.missed" = "Missed call";
+"call.ongoing" = "Call";
 "call.outgoing" = "Outgoing call";
+"call.speaker" = "Speaker";
 "call.video_cancelled" = "Canceled video call";
 "call.video_declined" = "Declined video call";
 "call.video_incoming" = "Incoming video call";

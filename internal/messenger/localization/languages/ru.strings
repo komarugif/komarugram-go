@@ -206,9 +206,13 @@
 
 "call.cancelled" = "Отменённый звонок";
 "call.declined" = "Отклонённый звонок";
+"call.earpiece" = "Выключить громкую связь";
 "call.incoming" = "Входящий звонок";
+"call.kind" = "Звонки";
 "call.missed" = "Пропущенный звонок";
+"call.ongoing" = "Идёт звонок";
 "call.outgoing" = "Исходящий звонок";
+"call.speaker" = "Громкая связь";
 "call.video_cancelled" = "Отменённый видеозвонок";
 "call.video_declined" = "Отклонённый видеозвонок";
 "call.video_incoming" = "Входящий видеозвонок";

@@ -164,6 +164,17 @@ func (c *Context) Resume() error {
 	return c.context.Resume()
 }
 
+// SetVoice tells the system that what plays is a call, or no longer is. Only
+// Android tells the two apart; elsewhere it does nothing.
+//
+// SetVoice is concurrent-safe.
+func (c *Context) SetVoice(voice bool) error {
+	if v, ok := any(c.context).(interface{ setVoice(bool) error }); ok {
+		return v.setVoice(voice)
+	}
+	return nil
+}
+
 // Err returns an error that occurred in the audio driver, if any.
 // Errors reported by Err are fatal: once Err returns a non-nil error,
 // this context is no longer usable.

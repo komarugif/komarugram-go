@@ -9,6 +9,7 @@ import (
 
 	"github.com/pion/rtp"
 
+	"komarugram/pkg/phone"
 	"komarugram/pkg/talk"
 	"komarugram/pkg/tgcall"
 )
@@ -125,4 +126,9 @@ func (m *callSound) close() {
 	_ = m.conn.Close()
 }
 
-func ringCall(incoming bool) (stop func()) { return talk.Ring(incoming) }
+func ringCall(incoming bool) (stop func()) {
+	if incoming && phone.Rings {
+		return func() {}
+	}
+	return talk.Ring(incoming)
+}
