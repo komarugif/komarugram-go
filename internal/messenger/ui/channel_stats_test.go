@@ -86,6 +86,24 @@ func TestChannelStatsDialog(t *testing.T) {
 	}
 }
 
+func TestChannelStatsOverviewPrecision(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	d := h.a.stats
+	d.open(h.a.history.chatShown())
+	statsLoaded(t, h)
+	b := &d.page.data
+	b.Followers = model.StatsValue{Current: 1234567, Previous: 1212345}
+	b.Views = model.StatsValue{Current: 1357, Previous: 1567}
+	b.StoryViews = model.StatsValue{Current: 12345.25}
+	b.Notifications = 37.846
+	h.frame()
+	for _, want := range []string{"1234567", "+22222 (1,8%)", "1357", "12345,25", "37,85%"} {
+		if !h.shows(want) {
+			t.Errorf("missing overview value %q", want)
+		}
+	}
+}
+
 type heldStats struct {
 	model.StatsStore
 	started chan context.Context

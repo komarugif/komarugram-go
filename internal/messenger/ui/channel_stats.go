@@ -173,7 +173,7 @@ func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.D
 }
 
 func statsNumber(l localization.Catalog, n float64) string {
-	s := strconv.FormatFloat(math.Round(n*10)/10, 'f', -1, 64)
+	s := strconv.FormatFloat(n, 'f', -1, 64)
 	return strings.Replace(s, ".", l.T("number.decimal"), 1)
 }
 
@@ -234,27 +234,38 @@ func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.
 func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	n, prev := m.value.Current, m.value.Previous
-	value := statsNumber(l, n)
+	// The overview is the only place to read the full per-post averages.
+	// Keep the values Telegram sent, rounding only calculated percentages and changes.
+	var value string
 	if m.key == "notifications" {
-		value += "%"
-	} else if n >= 1000 {
-		value = strings.Replace(shortCount(int(n)), ".", l.T("number.decimal"), 1)
+		value = statsNumber(l, math.Round(n*100)/100) + "%"
+	} else {
+		value = statsNumber(l, n)
 	}
 	text := func(s string, style token.Typestyle, color token.MatColor) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return label(gtx, s, style, color, 2) })
 	}
+	row := layout.Flex{Alignment: layout.Middle}
 	numbers := []layout.FlexChild{text(value, token.TypestyleTitleLarge, sc.Surface.OnColor)}
 	if diff := n - prev; prev != 0 && diff != 0 {
 		sign, col := "+", sc.Primary.Color
 		if diff < 0 {
 			sign, col = "−", sc.Error.Color
 		}
-		change := sign + statsNumber(l, math.Abs(diff)) + " (" + statsNumber(l, math.Abs(100*diff/prev)) + "%)"
-		numbers = append(numbers, layout.Rigid(layout.Spacer{Width: 6}.Layout), text(change, token.TypestyleLabelMedium, col))
+		tenths := func(v float64) string { return statsNumber(l, math.Round(math.Abs(v)*10)/10) }
+		change := sign + tenths(diff) + " (" + tenths(100*diff/prev) + "%)"
+		const gap = 6
+		width := measureLabel(gtx, value, token.TypestyleTitleLarge).X + gtx.Dp(gap) + measureLabel(gtx, change, token.TypestyleLabelMedium).X
+		if width > gtx.Constraints.Max.X {
+			row = layout.Flex{Axis: layout.Vertical}
+		} else {
+			numbers = append(numbers, layout.Rigid(layout.Spacer{Width: gap}.Layout))
+		}
+		numbers = append(numbers, text(change, token.TypestyleLabelMedium, col))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return layout.Flex{Alignment: layout.Middle}.Layout(gtx, numbers...)
+			return row.Layout(gtx, numbers...)
 		}),
 		text(l.T("stats."+m.key), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor))
 }
