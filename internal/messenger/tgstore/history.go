@@ -23,6 +23,7 @@ import (
 	"komarugram/internal/messenger/security"
 	"komarugram/pkg/dcpool"
 	"komarugram/pkg/middlewares/readonly"
+	"komarugram/pkg/middlewares/retry"
 
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/updates"
@@ -476,17 +477,13 @@ func (s *Store) Attach(client *telegram.Client) {
 	c.mu.Lock()
 	c.api = client.API()
 	c.serverOffset = client.ServerTimeOffset
-	if diagnostics.Current() != nil || silent {
-		c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware {
-			observed := diagnostics.Middleware(c.account, dc)
-			if silent {
-				return append([]telegram.Middleware{readonly.Middleware()}, observed...)
-			}
-			return observed
-		})
-	} else {
-		c.pool = dcpool.NewPool(client, 4)
-	}
+	c.pool = dcpool.NewObservedPool(client, 4, func(dc int) []telegram.Middleware {
+		chain := append([]telegram.Middleware{retry.Middleware()}, diagnostics.Middleware(c.account, dc)...)
+		if silent {
+			chain = append([]telegram.Middleware{readonly.Middleware()}, chain...)
+		}
+		return chain
+	})
 	c.mu.Unlock()
 	historylog.Printf("attach: connected to DC %d", client.Config().ThisDC)
 }

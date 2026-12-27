@@ -42,6 +42,7 @@ import (
 	"komarugram/internal/traffic"
 	"komarugram/pkg/dcpool"
 	"komarugram/pkg/middlewares/readonly"
+	"komarugram/pkg/middlewares/retry"
 	"komarugram/pkg/tdata"
 )
 
@@ -489,7 +490,8 @@ func (m *Manager) Run(ctx context.Context, a *Account, f func(ctx context.Contex
 }
 
 // RunClient keeps update handling and all DC pools on the same authorization.
-// Middlewares see every request after the diagnostics.
+// Middlewares see every request after the diagnostics, and again each time it
+// is sent once more, as Telegram failed at it (retry).
 func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.UpdateHandler, f func(context.Context, *telegram.Client) error, middlewares ...telegram.Middleware) error {
 	if !a.busy.CompareAndSwap(false, true) {
 		return ErrInUse
@@ -502,7 +504,8 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	}
 	defer unlock()
 
-	chain := append(diagnostics.Middleware(a.ID, a.DC), middlewares...)
+	chain := append([]telegram.Middleware{retry.Middleware()}, diagnostics.Middleware(a.ID, a.DC)...)
+	chain = append(chain, middlewares...)
 	if m.readOnly {
 		chain = append([]telegram.Middleware{readonly.Middleware()}, chain...)
 	}
@@ -549,7 +552,7 @@ func (m *Manager) Add(ctx context.Context, p Prompter) (*Account, error) {
 	client := telegram.NewClient(identity.APIID, identity.APIHash, telegram.Options{
 		WireTracer:     wireUsage{traffic.App, traffic.Shared},
 		SessionStorage: storage,
-		Middlewares:    diagnostics.Middleware("sign-in", 0),
+		Middlewares:    append([]telegram.Middleware{retry.Middleware()}, diagnostics.Middleware("sign-in", 0)...),
 		Device:         identity.Device,
 		Resolver:       resolver,
 		UpdateHandler:  updates,
