@@ -34,24 +34,30 @@ func ViewerSpec(prefs *preferences.Store, store model.Store, source model.Conver
 		v.window = w
 		v.followSettings(prefs)
 		// What it forwards and saves goes to the account's own chats.
-		v.share.chats = func() []model.Chat { return dialogsOf(store) }
+		v.share.chats = func() []model.Chat { return model.DialogsOf(store) }
 		v.share.picker.folders = store.Folders
 		v.savedChat = func() int64 { return savedChatOf(store) }
-		switch {
-		case m.StoryOf != nil:
-			v.OpenChatStories(chat, m, known)
-		case m.Kind == model.MessageGIF:
-			v.OpenGIF(chat, m, known)
-		case m.Kind == model.MessageRound:
-			v.OpenRounds(m, known)
-			v.autoplay, v.autoplayAt = m.Key.MessageID, -1
-		case m.Kind == model.MessageVideo:
-			v.OpenVideo(chat, m, known, -1)
-		default:
-			v.Open(chat, m, known)
-		}
+		v.openAmong(chat, m, known)
 		return window
 	})
+}
+
+// openAmong shows m of chat in the gallery of its kind, among known, a video
+// playing at once.
+func (v *mediaViewer) openAmong(chat int64, m model.Message, known []model.Message) {
+	switch {
+	case m.StoryOf != nil:
+		v.OpenChatStories(chat, m, known)
+	case m.Kind == model.MessageGIF:
+		v.OpenGIF(chat, m, known)
+	case m.Kind == model.MessageRound:
+		v.OpenRounds(m, known)
+		v.autoplay, v.autoplayAt = m.Key.MessageID, -1
+	case m.Kind == model.MessageVideo:
+		v.OpenVideo(chat, m, known, -1)
+	default:
+		v.Open(chat, m, known)
+	}
 }
 
 // savedChatOf is the account's own chat, even before it has a dialog row.
@@ -62,12 +68,4 @@ func savedChatOf(store model.Store) int64 {
 		}
 	}
 	return store.Me().ID
-}
-
-// dialogsOf are the chats of every list, the archive's too.
-func dialogsOf(store model.Store) []model.Chat {
-	if store, ok := store.(interface{ FolderDialogs() []model.Chat }); ok {
-		return store.FolderDialogs()
-	}
-	return store.Chats()
 }

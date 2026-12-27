@@ -2055,7 +2055,7 @@ func (a *App) closeSearch() {
 // savedChat returns the account's own chat even before it has a dialog row.
 func (a *App) savedChat() int64 { return savedChatOf(a.store) }
 
-func (a *App) folderDialogs() []model.Chat { return dialogsOf(a.store) }
+func (a *App) folderDialogs() []model.Chat { return model.DialogsOf(a.store) }
 
 func (a *App) selectedChat() (model.Chat, bool) {
 	for _, c := range a.folderDialogs() {

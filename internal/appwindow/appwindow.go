@@ -1086,6 +1086,9 @@ func (h *Host) CloseAll() {
 	h.mu.Unlock()
 	for _, w := range windows {
 		w.Perform(system.ActionClose)
+		// On Wayland the close is only noted, and seen at the window's next
+		// event: one that draws nothing had none until the pointer came.
+		w.Window.Invalidate()
 	}
 }
 

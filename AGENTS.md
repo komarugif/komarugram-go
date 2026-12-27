@@ -15,6 +15,7 @@ Russian; code, comments and docs are in English.
 | Path | What |
 |---|---|
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
+| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings, on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Opens the media viewer in a window |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/test-full` | The run before a push: fetches the decoders' modules and, where the system has none, FFmpeg, then runs every test without `-short` and tells what failed as `cmd/test-failures` ("Tests") |
@@ -31,6 +32,8 @@ Russian; code, comments and docs are in English.
 | `cmd/script-fonts` | Makes the catalog of the Noto fonts a browser's client downloads for scripts its own fonts lack (`internal/messenger/scriptfonts/index.json`), pinned to commits |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
+| `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, and the terminal under it: raw mode, keys, widths of text, the screen, on `golang.org/x/sys` alone. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal |
+| `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |
 | `internal/messenger/{fonts,emojipacks}` | Font files of the user's own; emoji packs of a catalog, installed beside the settings |
@@ -83,6 +86,7 @@ go run ./cmd/test-full                          # before a push: every test, wha
 gofmt -l internal cmd pkg
 go vet gioui.org/app                           # the Gio fork, by its import path
 go run ./cmd/messenger -demo                   # no account needed
+go run ./cmd/cli -demo                         # the same in a terminal
 go run ./cmd/render-all [dir]                  # every render test, into one directory
 ```
 

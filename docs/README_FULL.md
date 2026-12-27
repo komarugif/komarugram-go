@@ -15,6 +15,7 @@ Two applications built on the same base:
 | Path                        | What it is                                                        |
 |-----------------------------|-------------------------------------------------------------------|
 | `cmd/messenger`             | Messenger entry point                                             |
+| `cmd/cli`                   | Messenger in a terminal                                           |
 | `cmd/kitchen`               | Kitchen entry point                                               |
 | `internal/appwindow`        | Shared window loop: theme, animation switch, system color scheme, F11 |
 | `internal/crash`            | Recovers panics in a frame or a background load and writes crash reports |
@@ -83,6 +84,8 @@ go run ./cmd/messenger -tdata pkg/tdata/assets/tdata.zip          # import and o
 go run ./cmd/messenger -tdata assets                              # import every tdata zip and open one window per account
 go run ./cmd/messenger -tdata one.zip -tdata two.zip              # the same, with explicit archives
 go run ./cmd/messenger -tdata assets -check                       # load every account, print safe counts and exit
+go run ./cmd/cli -demo                     # the client in a terminal, on demo data
+go run ./cmd/cli -read-only                # the same on a saved account, sending nothing; -accounts lists them
 go run ./cmd/kitchen
 ```
 

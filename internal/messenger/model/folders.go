@@ -205,6 +205,15 @@ func (f Folder) WithChat(c Chat, action FolderChatAction) (Folder, error) {
 	return f.WithDialogFlags(f.dialogFlags), nil
 }
 
+// DialogsOf are store's chats of every list, the archive's too, where it
+// tells them.
+func DialogsOf(store Store) []Chat {
+	if store, ok := store.(interface{ FolderDialogs() []Chat }); ok {
+		return store.FolderDialogs()
+	}
+	return store.Chats()
+}
+
 // MainDialogs keeps the main list's order, including local pins.
 func MainDialogs(chats []Chat) []Chat {
 	// Dialog pages commonly keep the two lists in contiguous runs.

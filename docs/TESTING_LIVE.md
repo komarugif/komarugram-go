@@ -51,6 +51,12 @@ platforms' own behaviour.
   met a reaction, which was refused. The toast then says that the client only
   reads, and the log names each method refused. The account's local data
   changes as in any run.
+- **The client in a terminal** (`cmd/cli`) is driven through a
+  pseudo-terminal: a script opens one (Python's `pty`), sets its size
+  (`TIOCSWINSZ`), writes keys and reads the screen. `-log FILE` has its log,
+  which it does not print over the screen. On a real account check only that
+  rows are there and change, not what they say. An empty `WAYLAND_DISPLAY`
+  opens the viewer under X11, and both empty stand for SSH without a display.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.
