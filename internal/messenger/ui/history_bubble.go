@@ -249,18 +249,27 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				if !date {
 					return layout.Dimensions{}
 				}
+				datePlaced := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return datePill(gtx, m.Date.Local().Format("02.01.2006"))
 					})
 				})
 				dateHeight = dims.Size.Y
+				pill := datePlaced.Stop()
+				defer op.Offset(image.Pt(0, p.moving.date)).Push(gtx.Ops).Pop()
+				pill.Add(gtx.Ops)
 				return dims
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				align := layout.W
 				if m.Outgoing {
 					align = layout.E
+				}
+				if p.moving.cut > 0 {
+					// The name it got from the message that left over it shows
+					// as that one's room is taken (history_leave.go).
+					defer clip.Rect(image.Rect(-gtx.Constraints.Max.X, p.moving.cut, 2*gtx.Constraints.Max.X, 1<<20)).Push(gtx.Ops).Pop()
 				}
 				if m.ServicePill() {
 					dims := layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {

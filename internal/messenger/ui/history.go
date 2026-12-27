@@ -617,8 +617,10 @@ type chatPage struct {
 	// it, and moves the rows around them on their way into their places;
 	// leavingOut is set while the leavings are laid out, and deleteEffect
 	// tells how a message leaves (history_leave.go).
-	leavings     []*leaving
-	moves        *rowMoves
+	leavings []*leaving
+	moves    *rowMoves
+	// moving is what the row being laid out has out of its place.
+	moving       rowParts
 	leavingOut   bool
 	deleteEffect func() preferences.DeleteEffect
 	// snapshotting is set while the rows of a snapshot are laid out; shot
@@ -1108,10 +1110,10 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.olderAbove, p.newerNow = history.HasOlder, history.HasNewer
 		// The messages erased while in view leave it, and the rows around
 		// them move into their places.
-		gone, tops, anchor := p.leavers(gtx, history.Messages, env)
+		gone, olds, anchor := p.leavers(gtx, history.Messages, env)
 		p.rebuild(history.Messages, env)
 		p.startFlights(gtx, prev, animate)
-		p.startLeaving(gtx, gone, tops, anchor)
+		p.startLeaving(gtx, gone, olds, anchor, l)
 	}
 	p.askShapes()
 	p.newerBelow = history.HasNewer
@@ -1321,9 +1323,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			if shift != 0 {
 				moved = op.Offset(image.Pt(0, shift)).Push(gtx.Ops)
 			}
+			p.moving = p.moveParts(gtx, msg.Key.MessageID)
 			dims := p.flyingRow(gtx, i, p.viewHeight-tail+flightFrom, end, lift, func(gtx layout.Context) layout.Dimensions {
 				return p.row(gtx, msg, date, p.joins[i], l, animate)
 			})
+			p.moving = rowParts{}
 			if shift != 0 {
 				moved.Pop()
 			}
