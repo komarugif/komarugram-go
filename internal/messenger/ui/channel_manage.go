@@ -4,14 +4,12 @@ package ui
 
 import (
 	"context"
-	"image"
 	"time"
 
 	"gio-mw/wdk"
 	"gio-mw/widget/button"
 	"gio-mw/widget/toggle"
 	"gioui.org/layout"
-	"gioui.org/widget"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -36,8 +34,6 @@ type managePage struct {
 	// titleRead and aboutRead are the fields' texts as they were filled in,
 	// which a field may keep otherwise than Telegram has them.
 	titleRead, aboutRead string
-	photo                widget.Clickable
-	preview              image.Image
 	saving               bool
 	question             modal
 	yes, no, stay        surface

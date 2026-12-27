@@ -42,6 +42,7 @@ type sharedResult struct {
 }
 type chatInfo struct {
 	manage       *managePage
+	photo        photoChange
 	manageEdit   surface
 	manageOpen   func(model.Chat, bool)
 	manageDelete func(model.Chat)
@@ -294,6 +295,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 }
 func (p *chatInfo) Open(c model.Chat) {
 	p.stopManagement()
+	p.photo.stop()
 	p.stop()
 	p.openChat, p.closed, p.steps = nil, false, nil
 	p.visible = true
@@ -378,6 +380,7 @@ func (p *chatInfo) stop() {
 // Close closes the dialog at once and releases what it shows.
 func (p *chatInfo) Close() {
 	p.stopManagement()
+	p.photo.stop()
 	p.renderer.folderInvite.stop()
 	p.stop()
 	p.resetMessages()
@@ -687,6 +690,9 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.renderer.stickers.modal.Shown() {
 		p.renderer.stickers.modal.Update(gtx, false)
 	}
+	if p.updatePhoto(gtx, l) {
+		return true
+	}
 	if p.manageEdit.Clicked(gtx) {
 		p.openManagement()
 	}
@@ -867,6 +873,10 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 
 // layoutOverlays draws the dialogs over the info.
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
+	p.layoutPhoto(gtx, l)
+	if p.photo.menu.open || p.photo.modal.Shown() {
+		return
+	}
 	if p.manage != nil {
 		if p.manage.batch != nil {
 			p.manage.batch.layout(gtx, l)
@@ -1853,8 +1863,10 @@ func (p *chatInfo) layoutAvatar(gtx layout.Context, scale float32) layout.Dimens
 		return layout.Dimensions{}
 	}
 	gtx.Constraints.Min = image.Point{}
-	return p.avatar.layout(gtx, scale, func(gtx layout.Context) layout.Dimensions {
+	dims := p.avatar.layout(gtx, scale, func(gtx layout.Context) layout.Dimensions {
 		pointer.CursorPointer.Add(gtx.Ops)
 		return p.drawAvatar(gtx, p.chat.ID, p.chat.Kind, p.chat.Title, pageAvatarSize)
 	})
+	p.layoutPhotoHold(gtx, dims.Size)
+	return dims
 }

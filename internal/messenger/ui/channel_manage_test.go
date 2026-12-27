@@ -103,7 +103,28 @@ func renderManagement(t *testing.T) {
 			}
 		}
 		m := h.manageNamed(title)
+		photo := &m.info.photo
+		m.info.manage = nil
+		h.frames(3)
+		photo.menu.at = onAvatar(h, m.info).Round()
+		photo.menu.show(manageAction{iconAttachPhoto, m.info.photoLabel(h.a.catalog()), nil})
+		h.frames(12)
+		shoot("photo-menu")
+		photo.menu.open = false
+		path := samplePhoto(t)
+		m.info.runPhoto(func(context.Context) photoChanged { return photoOf(path) })
+		waitFor(t, "photo dialog", h.frame, photo.modal.Entered)
+		shoot("photo")
+		photo.stop()
+		m.info.manage = m
+		h.frames(3)
 		shoot("home")
+		about := m.about.Text()
+		m.about.editor.SetText("Material Design: системы, компоненты и движение.\n\n— разборы новых компонентов;\n— анимации и токены;\n— ответы на вопросы.\n\nСвязь: @material_design")
+		h.frames(12)
+		shoot("home-about")
+		m.about.editor.SetText(about)
+		h.frames(12)
 		l := m.top().catalog
 		hover := func(name, label string) {
 			t.Helper()

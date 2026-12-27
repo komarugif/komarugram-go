@@ -3,11 +3,8 @@
 package ui
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -15,11 +12,9 @@ import (
 	"gio-mw/token"
 	"gio-mw/widget/toggle"
 	"gioui.org/layout"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/messenger/sendfiles"
 )
 
 func manageField(text string, limit int) *textField {
@@ -57,10 +52,6 @@ func (m *managePage) edit(gtx layout.Context, l localization.Catalog) {
 		m.title.Submitted(gtx)
 		m.about.Submitted(gtx)
 		m.takeFields()
-		if m.photo.Clicked(gtx) {
-			m.pickPhoto()
-			return
-		}
 	}
 	if !m.dirty() && m.revision != m.store.ManageRevision(m.id) {
 		m.read()
@@ -142,63 +133,20 @@ func levelText(l localization.Catalog, n int) string {
 	return l.Format("manage.level", map[string]string{"level": strconv.Itoa(n)})
 }
 
-func (m *managePage) pickPhoto() {
-	type preview struct {
-		path string
-		im   image.Image
-	}
-	manageJob(m, func(ctx context.Context) (preview, error) {
-		f := chooseFile(ctx, &imageFiles)
-		if f.err != nil || f.path == "" {
-			return preview{}, f.err
-		}
-		photo, err := sendfiles.PrepareProfilePhoto(f.path)
-		if err != nil {
-			return preview{}, err
-		}
-		im, err := jpeg.Decode(bytes.NewReader(photo.JPEG))
-		return preview{f.path, im}, err
-	}, func(p preview, err error, l localization.Catalog) {
-		if err != nil {
-			m.toast(err, l)
-		} else if p.im != nil {
-			m.draft.Photo, m.preview = p.path, p.im
-		}
-	})
-}
-
 func (m *managePage) fields(l localization.Catalog) layout.Widget {
-	p, v := m.info, m.top()
+	v := m.top()
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return v.heights[0].Card(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.Flex{}.Layout(gtx, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Inset{Right: 12, Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return m.photo.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							if m.preview != nil {
-								n := gtx.Dp(64)
-								size := image.Pt(n, n)
-								defer avatarShape(gtx, size).Push(gtx.Ops).Pop()
-								gtx.Constraints = layout.Exact(size)
-								return widget.Image{Src: p.renderer.images.Op(m.preview), Fit: widget.Cover}.Layout(gtx)
-							}
-							if p.drawAvatar != nil {
-								return p.drawAvatar(gtx, m.id, p.chat.Kind, m.draft.Title, 64)
-							}
-							return layout.Dimensions{}
-						})
+				return manageColumn(gtx, func(gtx layout.Context) layout.Dimensions {
+					return m.title.Layout(gtx, l.T("manage.name"), strings.TrimSpace(m.title.Text()) == "")
+				}, func(gtx layout.Context) layout.Dimensions {
+					return layout.Inset{Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return m.about.Layout(gtx, l.T("info.description"), false) })
+				}, func(gtx layout.Context) layout.Dimensions {
+					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, fmt.Sprintf("%d/255", utf8.RuneCountInString(m.about.Text())), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
 					})
-				}), layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return manageColumn(gtx, func(gtx layout.Context) layout.Dimensions {
-						return m.title.Layout(gtx, l.T("manage.name"), strings.TrimSpace(m.title.Text()) == "")
-					}, func(gtx layout.Context) layout.Dimensions {
-						return layout.Inset{Top: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return m.about.Layout(gtx, l.T("info.description"), false) })
-					}, func(gtx layout.Context) layout.Dimensions {
-						return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return label(gtx, fmt.Sprintf("%d/255", utf8.RuneCountInString(m.about.Text())), token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
-						})
-					})
-				}))
+				})
 			}, defaultCardPadding)
 		})
 	}

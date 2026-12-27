@@ -191,9 +191,6 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	if !s.canEditChannel(id, right) {
 		return model.ErrChatInaccessible
 	}
-	if k == model.ChannelPhoto {
-		return s.SetProfilePhoto(ctx, id, b.Photo, nil)
-	}
 	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
 	if err != nil {
 		return err

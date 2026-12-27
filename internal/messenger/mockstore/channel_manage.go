@@ -43,9 +43,6 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	if _, err := s.ChannelManage(ctx, id); err != nil {
 		return err
 	}
-	if k == model.ChannelPhoto {
-		return s.SetProfilePhoto(ctx, id, b.Photo, nil)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.managed.Accept(k, b)

@@ -3550,3 +3550,9 @@
 "manage.unlist" = "Remove from the blacklist";
 "manage.unlistAsk" = "Remove {user} from the blacklist? They can join again by a link but will not be subscribed automatically.";
 "manage.banAdminCount" = "Administrators selected ({count}) will lose their rights before removal, even if you stop later.";
+
+"profile.photo_set" = "The photo is updated";
+"profile.set_photo" = "Set profile photo";
+"profile.set_photo_channel" = "Set channel photo";
+"profile.set_photo_do" = "Set";
+"profile.set_photo_group" = "Set group photo";

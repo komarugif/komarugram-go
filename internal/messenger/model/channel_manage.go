@@ -45,7 +45,6 @@ type ChannelManage struct {
 	ApplyToInvites                                                          bool
 	Toggle                                                                  Username
 	Limits                                                                  ChannelLimits
-	Photo                                                                   string
 	Creator, CanViewMembers                                                 bool
 	Rights                                                                  AdminRights
 	Title, About, Username                                                  string
@@ -90,7 +89,6 @@ const (
 	ChannelAbout
 	ChannelTranslation
 	ChannelSignatures
-	ChannelPhoto
 )
 
 // NextEdit orders the RPCs. The caller advances only after acknowledgement.
@@ -120,8 +118,6 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelProtect
 	case a.JoinRequest != b.JoinRequest:
 		return ChannelJoin
-	case a.Photo != b.Photo:
-		return ChannelPhoto
 	}
 	return ChannelClean
 }
@@ -156,8 +152,6 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 		a.AutoTranslation = b.AutoTranslation
 	case ChannelSignatures:
 		a.Signatures, a.SignatureProfiles = b.Signatures, b.SignatureProfiles
-	case ChannelPhoto:
-		a.Photo = b.Photo
 	}
 }
 
