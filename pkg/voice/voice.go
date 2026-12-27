@@ -75,6 +75,10 @@ type Recorder struct {
 	stdin io.WriteCloser
 	err   error
 	done  chan struct{}
+	// take gets the sound in place of pcm, where it is set (Listen).
+	take func([]int16)
+	// came is set once sound came to take.
+	came bool
 }
 
 // native records the microphone where ffmpeg cannot, until the recording
@@ -98,10 +102,12 @@ func Extension() string { return extension() }
 // Start starts recording: with the native recorder where there is one,
 // else with ffmpeg, trying the system's inputs in turn
 // until one gives sound. It does not wait: Failed tells when none does.
-func Start(ctx context.Context, ffmpeg string) *Recorder {
+func Start(ctx context.Context, ffmpeg string) *Recorder { return startTo(ctx, ffmpeg, nil) }
+
+func startTo(ctx context.Context, ffmpeg string, take func([]int16)) *Recorder {
 	if native != nil {
 		ctx, cancel := context.WithCancel(ctx)
-		r := &Recorder{ffmpeg: ffmpeg, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+		r := &Recorder{ffmpeg: ffmpeg, ctx: ctx, cancel: cancel, done: make(chan struct{}), take: take}
 		go func() {
 			defer close(r.done)
 			_, err := native(r)
@@ -109,14 +115,14 @@ func Start(ctx context.Context, ffmpeg string) *Recorder {
 		}()
 		return r
 	}
-	return startWith(ctx, ffmpeg, func(ctx context.Context) ([][]string, error) { return inputs(ctx, ffmpeg) })
+	return startWith(ctx, ffmpeg, take, func(ctx context.Context) ([][]string, error) { return inputs(ctx, ffmpeg) })
 }
 
 // startWith records from the first of the inputs list finds, the ffmpeg
 // arguments that name an input, that gives sound.
-func startWith(ctx context.Context, ffmpeg string, list func(context.Context) ([][]string, error)) *Recorder {
+func startWith(ctx context.Context, ffmpeg string, take func([]int16), list func(context.Context) ([][]string, error)) *Recorder {
 	ctx, cancel := context.WithCancel(ctx)
-	r := &Recorder{ffmpeg: ffmpeg, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &Recorder{ffmpeg: ffmpeg, ctx: ctx, cancel: cancel, done: make(chan struct{}), take: take}
 	go r.run(list)
 	return r
 }
@@ -152,7 +158,7 @@ func (r *Recorder) isStopped() bool {
 func (r *Recorder) finish(err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.pcm) == 0 && err == nil {
+	if len(r.pcm) == 0 && !r.came && err == nil {
 		err = errors.New("no sound was recorded")
 	}
 	r.err = err
@@ -218,6 +224,13 @@ func (r *Recorder) record(input []string) (bool, error) {
 }
 
 func (r *Recorder) add(samples []int16) {
+	if r.take != nil {
+		r.mu.Lock()
+		r.came = r.came || len(samples) > 0
+		r.mu.Unlock()
+		r.take(samples)
+		return
+	}
 	var peak int
 	for _, s := range samples {
 		peak = max(peak, abs(int(s)))

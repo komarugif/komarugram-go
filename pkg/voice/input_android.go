@@ -15,6 +15,7 @@ package voice
 #include <time.h>
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
+#include <SLES/OpenSLES_AndroidConfiguration.h>
 
 // The microphone fills blocks of 20 ms, which wait in a ring of a second for
 // Go to take them.
@@ -69,7 +70,8 @@ static void mic_close(microphone *m) {
 	free(m);
 }
 
-static microphone *mic_open(int *failed) {
+// Opens the microphone, for a call as the system cleans it for one.
+static microphone *mic_open(int call, int *failed) {
 	microphone *m = calloc(1, sizeof *m);
 	if (!m) {
 		*failed = 1;
@@ -89,14 +91,19 @@ static microphone *mic_open(int *failed) {
 	SLDataFormat_PCM format = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_48, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16,
 		SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
 	SLDataSink sink = {&queue, &format};
-	const SLInterfaceID ids[] = {mic_id("SL_IID_ANDROIDSIMPLEBUFFERQUEUE")};
-	const SLboolean needed[] = {SL_BOOLEAN_TRUE};
+	const SLInterfaceID ids[] = {mic_id("SL_IID_ANDROIDSIMPLEBUFFERQUEUE"), mic_id("SL_IID_ANDROIDCONFIGURATION")};
+	const SLboolean needed[] = {SL_BOOLEAN_TRUE, SL_BOOLEAN_FALSE};
 	SLresult r;
 #define TRY(call) if ((r = (call)) != SL_RESULT_SUCCESS) goto failed
 	TRY(slCreateEngine(&m->engine, 0, NULL, 0, NULL, NULL));
 	TRY((*m->engine)->Realize(m->engine, SL_BOOLEAN_FALSE));
 	TRY((*m->engine)->GetInterface(m->engine, mic_id("SL_IID_ENGINE"), &engine));
-	TRY((*engine)->CreateAudioRecorder(engine, &m->recorder, &source, &sink, 1, ids, needed));
+	TRY((*engine)->CreateAudioRecorder(engine, &m->recorder, &source, &sink, 2, ids, needed));
+	SLAndroidConfigurationItf configuration;
+	if (call && (*m->recorder)->GetInterface(m->recorder, ids[1], &configuration) == SL_RESULT_SUCCESS) {
+		const SLuint32 preset = SL_ANDROID_RECORDING_PRESET_VOICE_COMMUNICATION;
+		(*configuration)->SetConfiguration(configuration, SL_ANDROID_KEY_RECORDING_PRESET, &preset, sizeof preset);
+	}
 	TRY((*m->recorder)->Realize(m->recorder, SL_BOOLEAN_FALSE));
 	TRY((*m->recorder)->GetInterface(m->recorder, ids[0], &m->queue));
 	TRY((*m->queue)->RegisterCallback(m->queue, mic_filled, m));
@@ -190,7 +197,11 @@ func recordAndroid(r *Recorder) (bool, error) {
 		return false, nil
 	}
 	var failed C.int
-	mic := C.mic_open(&failed)
+	call := C.int(0)
+	if r.take != nil {
+		call = 1
+	}
+	mic := C.mic_open(call, &failed)
 	if mic == nil {
 		return false, fmt.Errorf("%w: OpenSL ES result %d", ErrMic, int(failed))
 	}

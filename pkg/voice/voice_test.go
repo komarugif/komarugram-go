@@ -121,7 +121,7 @@ func TestRecordAndEncode(t *testing.T) {
 	testenv.Integration(t, "runs FFmpeg")
 	path := ffmpeg(t)
 	tone := []string{"-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"}
-	r := startWith(context.Background(), path, fixed([][]string{{"-f", "no-such-format", "-i", "x"}, tone}))
+	r := startWith(context.Background(), path, nil, fixed([][]string{{"-f", "no-such-format", "-i", "x"}, tone}))
 	deadline := time.Now().Add(10 * time.Second)
 	for r.Duration() < 500*time.Millisecond {
 		if err := r.Failed(); err != nil {
@@ -161,7 +161,7 @@ func TestRecordAndEncode(t *testing.T) {
 // With no input that works, the recorder says why.
 func TestRecordFails(t *testing.T) {
 	path := ffmpeg(t)
-	r := startWith(context.Background(), path, fixed([][]string{{"-f", "no-such-format", "-i", "x"}}))
+	r := startWith(context.Background(), path, nil, fixed([][]string{{"-f", "no-such-format", "-i", "x"}}))
 	deadline := time.Now().Add(10 * time.Second)
 	for r.Failed() == nil {
 		if time.Now().After(deadline) {
