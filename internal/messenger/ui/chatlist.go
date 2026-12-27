@@ -641,12 +641,12 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		}
 		if narrow {
 			right := image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16))
-			if c.Unread > 0 {
-				right.X -= drawBadgeRight(gtx, right, c.Unread, badgeBackground, badgeText) + gtx.Dp(2)
+			marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, gap: gtx.Dp(2)}
+			if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
+				marks.markMuted = chatMarkMuted(c, marks.mark)
 			}
-			if kind, ok := shownMark(gtx, c.Marks); ok {
-				drawMarkBadge(gtx, right, kind, chatMarkMuted(c, kind))
-			}
+			_, leaving := line.rowBadges().layout(gtx, right, marks)
+			leaving.Add(gtx.Ops)
 		} else {
 			textX := avatarX + avatarPx + pad
 			textWidth := size.X - margin - pad - textX
@@ -727,25 +727,14 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 	// unread mention or reaction.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
-	taken := 0
-	switch {
-	case c.Unread > 0:
-		taken = drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
-	case c.Pinned:
-		// A pinned chat with nothing unread shows the pin where the counter
-		// would be, as Telegram Desktop's list does.
-		px := gtx.Dp(16)
-		offset(gtx, image.Pt(area.Max.X-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-			return drawPin(gtx, px, textColor)
-		})
-		taken = px
+	// A pinned chat with nothing unread shows the pin where the counter would
+	// be, as Telegram Desktop's list does.
+	marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, pinned: c.Pinned, pin: textColor, gap: gtx.Dp(4)}
+	if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
+		marks.markMuted = chatMarkMuted(c, marks.mark)
 	}
-	if kind, ok := shownMark(gtx, c.Marks); ok {
-		if taken > 0 {
-			taken += gtx.Dp(4)
-		}
-		taken += drawMarkBadge(gtx, image.Pt(area.Max.X-taken, lineY+gtx.Dp(1)), kind, chatMarkMuted(c, kind))
-	}
+	taken, leaving := line.rowBadges().layout(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), marks)
+	defer leaving.Add(gtx.Ops)
 	if taken > 0 {
 		messageWidth -= taken + gtx.Dp(8)
 	}

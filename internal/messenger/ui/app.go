@@ -67,6 +67,8 @@ type App struct {
 	roundLayer    recordingLayer
 	// slide slides the pages that open over a chat's.
 	slide pageSlide
+	// frame counts the window's frames.
+	frame uint64
 	// touch tells whether the window is used with fingers.
 	touch     touchInput
 	modeSaved <-chan struct{}
@@ -2189,6 +2191,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	withWindowSurfaceOpacity(gtx, a.preferences.Global().WindowTransparency, transparent)
 	withLook(gtx, a.preferences.Global().Look)
 	withCalm(gtx, a.visibility().Calm)
+	withFrameNumber(gtx, &a.frame)
 	withShadowIntensity(gtx, a.preferences.Global().Overlays.Shadow)
 	if trace := diagnostics.From(gtx.Values); trace != nil && trace.Recorder.Due(trace.Window, "cache-gauges", time.Second) {
 		defer func() {

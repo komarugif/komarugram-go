@@ -326,27 +326,18 @@ func (f *forumPage) layoutTopicText(gtx layout.Context, t model.Topic, line *pre
 	// The last message, and on its right the counters, or the pin.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
-	right := area.Max.X
 	badgeBackground, badgeText := sc.Primary.Color, sc.Primary.OnColor
 	if t.Muted {
 		badgeBackground, badgeText = sc.Outline, sc.Surface.Color
 	}
-	switch {
-	case t.Unread > 0:
-		w := drawBadgeRight(gtx, image.Pt(right, lineY+gtx.Dp(1)), t.Unread, badgeBackground, badgeText)
-		messageWidth -= w + gtx.Dp(8)
-		right -= w + gtx.Dp(4)
-	case t.Pinned:
-		px := gtx.Dp(16)
-		offset(gtx, image.Pt(right-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-			return drawPin(gtx, px, text)
-		})
-		messageWidth -= px + gtx.Dp(8)
-		right -= px + gtx.Dp(4)
+	marks := rowMarks{unread: t.Unread, background: badgeBackground, foreground: badgeText, pinned: t.Pinned, pin: text, gap: gtx.Dp(4)}
+	if marks.mark, marks.marked = shownMark(gtx, t.Marks); marks.marked {
+		marks.markMuted = t.Muted && marks.mark == model.UnreadReactions
 	}
-	if kind, ok := shownMark(gtx, t.Marks); ok {
-		w := drawMarkBadge(gtx, image.Pt(right, lineY+gtx.Dp(1)), kind, t.Muted && kind == model.UnreadReactions)
-		messageWidth -= w + gtx.Dp(8)
+	taken, leaving := line.rowBadges().layout(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), marks)
+	defer leaving.Add(gtx.Ops)
+	if taken > 0 {
+		messageWidth -= taken + gtx.Dp(8)
 	}
 	x := area.Min.X
 	if line != nil && !t.Last.IsZero() {

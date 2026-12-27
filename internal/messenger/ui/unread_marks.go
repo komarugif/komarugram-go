@@ -18,6 +18,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -93,6 +94,12 @@ type markButtons struct {
 	at      [model.UnreadMarks]model.MessageID
 	presses [model.UnreadMarks]menuPress
 	tags    [model.UnreadMarks]byte
+	// seen, shown, count and lift bring the buttons, their counts and take
+	// them away: lift is how far each is over where the lowest begins.
+	seen  inSight
+	shown [model.UnreadMarks]wdk.FloatTween
+	count [model.UnreadMarks]rollingCount
+	lift  [model.UnreadMarks]wdk.FloatTween
 
 	menu    contextMenu
 	open    bool
@@ -169,7 +176,7 @@ func (p *chatPage) goToMark(kind model.UnreadMark) {
 func (p *chatPage) updateMarks(gtx layout.Context, l localization.Catalog) {
 	b := &p.marks
 	if b.chat != p.chat {
-		b.chat, b.open = p.chat, false
+		b.chat, b.open, b.seen = p.chat, false, inSight{}
 		b.at = [model.UnreadMarks]model.MessageID{}
 	}
 	select {
@@ -233,9 +240,59 @@ func (p *chatPage) seenMarks(gtx layout.Context, kind model.UnreadMark, ids []mo
 	return seen
 }
 
+// layoutMarkButtons draws the buttons to the unread mentions and reactions one
+// over another, up from at, the place of the lowest, step apart. They come and
+// go as WebK's do: a button fades in on its way up to its place, and those
+// over it make room.
+func (p *chatPage) layoutMarkButtons(gtx layout.Context, base, at image.Point, btn, step int, l localization.Catalog) (top int) {
+	b := &p.marks
+	snap := !b.seen.next(gtx)
+	for kind := range model.UnreadMarks {
+		count, ids := p.marked(kind)
+		on := len(ids) > 0 && !markHidden(gtx, kind)
+		if on && b.buttons[kind].Clicked(gtx) {
+			p.goToMark(kind)
+		}
+		shown, lift := &b.shown[kind], &b.lift[kind]
+		if snap {
+			*shown, *lift = wdk.FloatTween{}, wdk.FloatTween{}
+		}
+		opacity := shown.AnimateFor(gtx, wdk.AnimationCounter, boolFloat(on))
+		if opacity <= 0 && !on {
+			*lift = wdk.FloatTween{}
+			continue
+		}
+		place := float32(base.Y - at.Y)
+		if opacity <= 0 {
+			// It rises from under its place.
+			*lift = wdk.FloatTween{}
+			lift.AnimateFor(gtx, wdk.AnimationCounter, place-float32(step)/2)
+		}
+		if !on {
+			place -= float32(step) / 2
+			count = b.count[kind].count
+		}
+		y := base.Y - int(lift.AnimateFor(gtx, wdk.AnimationCounter, place)+.5)
+		bgtx := gtx
+		if !on {
+			bgtx = gtx.Disabled()
+		}
+		func() {
+			if opacity < 1 {
+				defer paint.PushOpacity(gtx.Ops, opacity).Pop()
+			}
+			p.layoutMarkButton(bgtx, image.Pt(at.X, y), btn, kind, count, snap || !on || opacity <= 0, l)
+		}()
+		if on {
+			at.Y -= step
+		}
+	}
+	return at.Y
+}
+
 // layoutMarkButton draws the button of kind, side btn, with its count over its
 // top edge.
-func (p *chatPage) layoutMarkButton(gtx layout.Context, at image.Point, btn int, kind model.UnreadMark, count int, l localization.Catalog) {
+func (p *chatPage) layoutMarkButton(gtx layout.Context, at image.Point, btn int, kind model.UnreadMark, count int, snap bool, l localization.Catalog) {
 	b := &p.marks
 	if _, ok := b.presses[kind].Update(gtx, &b.tags[kind]); ok {
 		b.open, b.kind, b.from = true, kind, at
@@ -254,7 +311,7 @@ func (p *chatPage) layoutMarkButton(gtx layout.Context, at image.Point, btn int,
 			})
 		})
 		macro := op.Record(gtx.Ops)
-		badge := drawBadge(gtx, image.Point{}, count, sc.Primary.Color, sc.Primary.OnColor)
+		badge := b.count[kind].layout(gtx, count, snap, sc.Primary.Color, sc.Primary.OnColor)
 		call := macro.Stop()
 		offset(gtx, image.Pt((btn-badge.X)/2, -badge.Y/2), func(gtx layout.Context) layout.Dimensions {
 			call.Add(gtx.Ops)

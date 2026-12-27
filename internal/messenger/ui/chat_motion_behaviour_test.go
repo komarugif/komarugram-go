@@ -190,3 +190,50 @@ func TestPageOnItsWayOutTakesNoClicks(t *testing.T) {
 		t.Fatal("the page that left is kept")
 	}
 }
+
+// A badge comes and goes over a few frames, a count rolls to the next, and
+// what was out of sight is there at once.
+func TestRowBadges(t *testing.T) {
+	var b rowBadges
+	var number uint64
+	now := time.Unix(1000, 0)
+	draw := func(unread int, disabled wdk.AnimationKind) (taken int) {
+		number++
+		now = now.Add(16 * time.Millisecond)
+		gtx := layout.Context{Ops: new(op.Ops), Now: now, Constraints: layout.Constraints{Max: image.Pt(300, 40)}, Values: map[string]any{}}
+		gtx.Metric.PxPerDp, gtx.Metric.PxPerSp = 1, 1
+		wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, appColors{}.scheme(false)))
+		wdk.SetDisabledAnimations(gtx, disabled)
+		gtx.Values[frameNumberKey] = &number
+		sc := scheme(gtx)
+		taken, _ = b.layout(gtx, image.Pt(300, 0), rowMarks{unread: unread, background: sc.Primary.Color, foreground: sc.Primary.OnColor})
+		return taken
+	}
+	draw(0, 0)
+	if taken := draw(3, 0); taken == 0 || !b.unread.moving || b.unread.shown >= 1 {
+		t.Fatalf("a badge that comes takes %d, and moves: %t", taken, b.unread.moving)
+	}
+	for range 20 {
+		draw(3, 0)
+	}
+	if b.unread.moving || b.unread.shown != 1 {
+		t.Fatal("the badge does not come to rest")
+	}
+	draw(4, 0)
+	if b.count.was != "3" || !b.count.grows {
+		t.Fatalf("the count does not roll: %+v", b.count)
+	}
+	if taken := draw(0, 0); taken != 0 || !b.unread.moving {
+		t.Fatalf("a badge on its way out takes %d", taken)
+	}
+	for range 20 {
+		draw(0, 0)
+	}
+	number += 5
+	if draw(7, 0); b.unread.moving {
+		t.Fatal("a badge that comes to the screen with its row moves")
+	}
+	if draw(0, wdk.AnimationCounter); b.unread.moving || b.unread.shown != 0 {
+		t.Fatal("it moves with the setting off")
+	}
+}

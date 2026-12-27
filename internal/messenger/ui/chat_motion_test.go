@@ -80,13 +80,38 @@ func (f *filmstrip) save(name string) {
 	}
 }
 
+// countedStore is the demo with counters of the test's own.
+type countedStore struct {
+	*mockstore.Store
+	change func(*model.Chat)
+	marks  map[model.UnreadMark][]model.MessageID
+}
+
+func (s *countedStore) Chats() []model.Chat {
+	chats := append([]model.Chat(nil), s.Store.FolderDialogs()...)
+	for i := range chats {
+		s.change(&chats[i])
+	}
+	return chats
+}
+
+func (s *countedStore) FolderDialogs() []model.Chat { return s.Chats() }
+
+func (s *countedStore) Marked(_ int64, kind model.UnreadMark) (int, []model.MessageID) {
+	return len(s.marks[kind]), s.marks[kind]
+}
+func (s *countedStore) SeeMarked(int64, model.UnreadMark, []model.MessageID) {}
+func (s *countedStore) ReadMarked(context.Context, int64, model.UnreadMark) error {
+	return nil
+}
+
 // TestRenderChatMotion saves the animations of a chat's window, each a sheet
 // of its frames: the bars of the header, the pages that slide over the chat,
-// the history as a message is sent.
+// the history as a message is sent, the counters.
 //
 //	CHAT_MOTION_PNG_DIR=/tmp/motion go test ./internal/messenger/ui -run RenderChatMotion
 //
-// CHAT_MOTION names one of them: header, page or send.
+// CHAT_MOTION names one of them: header, page, send or counter.
 func TestRenderChatMotion(t *testing.T) { rendering(t, chatMotionRender) }
 
 func chatMotionRender(t *testing.T) {
@@ -122,6 +147,9 @@ func chatMotionRender(t *testing.T) {
 	}
 	if shows("send") {
 		sendMotion(t, func() (*columnHarness, *filmstrip) { return window(wide, 5) })
+	}
+	if shows("counter") {
+		counterMotion(window(wide, 5))
 	}
 }
 
@@ -247,6 +275,58 @@ func sendMotion(t *testing.T, window func() (*columnHarness, *filmstrip)) {
 	send("long", long, false)
 	send("arrival", long, true)
 
+}
+
+// counterMotion films the counters of the list and of the buttons over the
+// history.
+func counterMotion(h *columnHarness, f *filmstrip) {
+	t, page := h.t, h.a.drop.area
+	counted := &countedStore{Store: h.a.store.(*mockstore.Store), change: func(*model.Chat) {}}
+	h.a.store, h.a.history.source = counted, counted
+	h.frames(30)
+	first := h.a.store.Chats()
+	f.area, f.scale, f.cols = image.Rect(page.Min.X-100, 100, page.Min.X, 290), 2, 8
+	step := func(name string, change func(i int, c *model.Chat)) {
+		t.Helper()
+		counted.change = func(c *model.Chat) {
+			if i := chatIndex(first, c.ID); i >= 0 {
+				change(i, c)
+			}
+		}
+		h.frame()
+		f.film(8, 2)
+		h.frames(30)
+		f.save("counter-" + name)
+	}
+	set := func(unread, mentions, reactions int) func(int, *model.Chat) {
+		return func(_ int, c *model.Chat) {
+			c.Unread, c.UnreadMentions, c.UnreadReactions = unread, mentions, reactions
+		}
+	}
+	step("none", set(0, 0, 0))
+	step("comes", set(9, 1, 0))
+	step("grows", set(12, 1, 0))
+	step("falls", set(8, 1, 0))
+	step("read", set(0, 0, 1))
+	step("goes", set(0, 0, 0))
+
+	f.area, f.scale, f.cols = image.Rect(page.Max.X-120, page.Max.Y-330, page.Max.X, page.Max.Y-60), 1.5, 8
+	button := func(name string, mentions, reactions int) {
+		t.Helper()
+		ids := make([]model.MessageID, max(mentions, reactions))
+		for i := range ids {
+			ids[i] = model.MessageID(i + 1)
+		}
+		counted.marks = map[model.UnreadMark][]model.MessageID{model.UnreadMentions: ids[:mentions], model.UnreadReactions: ids[:reactions]}
+		h.frame()
+		f.film(8, 2)
+		h.frames(30)
+		f.save("buttons-" + name)
+	}
+	button("comes", 3, 2)
+	button("changes", 4, 1)
+	button("one-goes", 0, 1)
+	button("goes", 0, 0)
 }
 
 // mouse clicks at pos with button.

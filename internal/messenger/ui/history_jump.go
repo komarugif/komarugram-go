@@ -227,17 +227,7 @@ func (p *chatPage) jumpButtons(gtx layout.Context, size image.Point, end, viewpo
 	}
 	// Over them those to the unread mentions and reactions, at the end of the
 	// history too, and the retry, which comes and goes.
-	for kind := range model.UnreadMarks {
-		count, ids := p.marked(kind)
-		if len(ids) == 0 || markHidden(gtx, kind) {
-			continue
-		}
-		if p.marks.buttons[kind].Clicked(gtx) {
-			p.goToMark(kind)
-		}
-		p.layoutMarkButton(gtx, image.Pt(x, y), btn, kind, count, l)
-		y -= btn + gtx.Dp(jumpGap)
-	}
+	y = p.layoutMarkButtons(gtx, image.Pt(x, end-gtx.Dp(jumpMargin)-btn), image.Pt(x, y), btn, btn+gtx.Dp(jumpGap), l)
 	draw(button{&p.retry, iconRefresh, l.T("history.retry"), history.Err != nil})
 }
 

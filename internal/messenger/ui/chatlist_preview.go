@@ -96,6 +96,17 @@ type previewLine struct {
 	decoded []bool
 	// act is what someone does in the chat now, drawn in the line's place.
 	act activityLine
+	// badges are those at the end of the row.
+	badges rowBadges
+}
+
+// rowBadges are the badges of the row of p; a line that is none keeps
+// nothing of them, and they are just there.
+func (p *previewLine) rowBadges() *rowBadges {
+	if p == nil {
+		return new(rowBadges)
+	}
+	return &p.badges
 }
 
 // shownDraft is the draft of c that takes its last message's place, as

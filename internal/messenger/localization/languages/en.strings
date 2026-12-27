@@ -73,6 +73,7 @@
 "animations.option.message_delete" = "Message deletion animations";
 "animations.option.header_buttons" = "Chat header button animation";
 "animations.option.section" = "Section page slide animation";
+"animations.option.counter" = "Chat counter animations";
 "animations.option.chat_action" = "Chat action indicators";
 "animations.option.attachment_loading" = "Attachment loading indicators";
 "animations.option.loading" = "General loading indicators";

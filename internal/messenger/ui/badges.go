@@ -3,7 +3,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -414,14 +413,10 @@ func iconPremium(gtx layout.Context, col token.MatColor) layout.Dimensions {
 
 // drawBadge draws an unread counter pill whose left edge is at origin.
 func drawBadge(gtx layout.Context, origin image.Point, count int, background, foreground token.MatColor) image.Point {
-	txt := fmt.Sprint(count)
-	if count > 999 {
-		txt = "999+"
-	}
 	macro := op.Record(gtx.Ops)
 	labelGtx := gtx
 	labelGtx.Constraints.Min = image.Point{}
-	dims := label(labelGtx, txt, token.TypestyleLabelSmallEmphasized, foreground, 1)
+	dims := label(labelGtx, badgeText(count), token.TypestyleLabelSmallEmphasized, foreground, 1)
 	call := macro.Stop()
 	height := gtx.Dp(18)
 	width := max(height, dims.Size.X+gtx.Dp(10))

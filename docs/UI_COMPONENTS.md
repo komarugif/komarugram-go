@@ -546,17 +546,25 @@ a `headBar`, which tells how much of it is down, and is drawn by
 (the count of messages, the text searched). The background of the header is
 one for all of them, as a translucent one is drawn once.
 
-The switches of these are in the settings (`settings_animations.go`):
-`wdk.AnimationSection` and `AnimationHeaderButtons`. `CHAT_MOTION_PNG_DIR`
-renders them, a sheet of frames for each.
+### Counters (`badge_motion.go`)
 
-### Switches of the animations (`settings_animations.go`)
+The badges of a chat's row, and of a topic's, are `rowBadges`: they pop in,
+shrink away and roll from count to count, as WebK's do. They are kept with the
+row's `previewLine`. `inSight` tells whether the row was drawn in the frame
+before, by the window's frame number (`withFrameNumber`): what changed out of
+sight is there at once. A badge that leaves takes no room, and is drawn over
+what takes it. The buttons to unread mentions and reactions
+(`layoutMarkButtons`) come and go beside them, with a `rollingCount` each.
 
-A message has three, side by side: `wdk.AnimationMessageSend` for one on its
-way in, `AnimationMessageContent` for what is in one (spoilers, polls, quotes,
-a video's plates, a bot's text as it comes), and `AnimationMessageDelete` for
-one that leaves. One switch was for all three: settings with it off are read
-with the three off (`preferences.splitMessageAnimations`).
+The switches of all of these are in the settings (`settings_animations.go`):
+`wdk.AnimationSection`, `AnimationHeaderButtons` and `AnimationCounter`. A
+message has three, side by side: `AnimationMessageSend` for one on its way in
+and the history that rises over it, `AnimationMessageContent` for what is in
+one (spoilers, polls, quotes, a video's plates, a bot's text as it comes), and
+`AnimationMessageDelete` for one that leaves. One switch was for all three:
+settings with it off are read with the three off
+(`preferences.splitMessageAnimations`).
+`CHAT_MOTION_PNG_DIR` renders them, a sheet of frames for each.
 
 ## Messenger views worth copying
 
