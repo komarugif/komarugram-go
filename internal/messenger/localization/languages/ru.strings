@@ -2727,8 +2727,11 @@
 "stats.story_shares" = "Пересылок истории";
 "stats.story_views" = "Просмотров истории";
 "stats.title" = "Статистика";
+"stats.updated" = "Данные обновились, попробуйте ещё раз.";
 "stats.views" = "Просмотров публикации";
 "stats.wait" = "Повторите через {time}.";
+"stats.zoom" = "Приблизить {date}";
+"stats.zoom_out" = "Отдалить";
 
 "status.bot" = "бот";
 "status.channel" = "канал";

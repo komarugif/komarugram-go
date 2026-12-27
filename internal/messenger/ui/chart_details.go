@@ -153,7 +153,21 @@ func (c *chart) drawDetails(gtx layout.Context, size image.Point, l localization
 	macro := op.Record(gtx.Ops)
 	dims := layout.Inset{Top: 8, Bottom: 8, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		rows := []layout.FlexChild{layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, c.date(l, i, true), token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
+			date := c.date(l, i, true)
+			if !c.canZoom() {
+				return label(gtx, date, token.TypestyleLabelLarge, sc.Surface.OnColor, 1)
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return label(gtx, date, token.TypestyleLabelLarge, sc.Surface.OnColor, 2)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					if c.zoomPoint >= 0 {
+						return c.loader.sized(gtx, l, 16)
+					}
+					gtx.Constraints = layout.Exact(image.Pt(gtx.Dp(18), gtx.Dp(18)))
+					return iconChevron(gtx, sc.Surface.OnColor)
+				}))
 		})}
 		for j, line := range c.data.Lines {
 			if !c.lines[j].on || line.Y[i] < 0 {
@@ -187,11 +201,13 @@ func (c *chart) drawDetails(gtx layout.Context, size image.Point, l localization
 	radius := gtx.Dp(10)
 	drawShadow(gtx, rect, radius, menuShadow)
 	background := dialogSurface(gtx)
-	if c.hovered {
-		background = token.LerpColor(background, sc.Primary.Color, .06)
+	if c.canZoom() {
+		style := surfaceStyle{radius: radius, background: background, content: sc.Primary.Color, button: l.Format("stats.zoom", map[string]string{"date": c.date(l, i, true)})}
+		c.detailButton.Layout(gtx, dims.Size, style, func(gtx layout.Context) layout.Dimensions { call.Add(gtx.Ops); return dims })
+		return
 	}
 	fillRounded(gtx, background, dims.Size, radius)
 	defer clip.UniformRRect(rect, radius).Push(gtx.Ops).Pop()
-	c.detailHover.Add(gtx.Ops)
+
 	call.Add(gtx.Ops)
 }

@@ -362,3 +362,103 @@ func renderStatsKinds(t *testing.T, h *columnHarness, save func(string)) {
 	save("graph-loading")
 	p.charts[4] = origChart
 }
+
+func selectStatsDay(t *testing.T, h *columnHarness, index int) *chart {
+	t.Helper()
+	p := h.a.stats.page
+	p.list.ScrollTo(index + 1)
+	c := p.charts[index]
+	c.selected = -1
+	h.frames(3)
+	h.finger().tap(center(chartBounds(t, h, c)))
+	if c.selected < 0 {
+		t.Fatal("point not selected")
+	}
+	return c
+}
+func zoomLabel(h *columnHarness, c *chart) string {
+	l := h.a.catalog()
+	return l.Format("stats.zoom", map[string]string{"date": c.date(l, c.selected, true)})
+}
+func TestChannelStatsZoom(t *testing.T) {
+	h := statsWindow(t, phoneSize)
+	d := h.a.stats
+	d.open(h.a.history.chatShown())
+	statsLoaded(t, h)
+	c := selectStatsDay(t, h, 1)
+	from, to := c.from, c.to
+	stamp := c.data.X[c.selected]
+	h.tap(zoomLabel(h, c))
+	waitFor(t, "zoom", h.frame, func() bool { return c.zoomed })
+	if c.child.data.X[0] != stamp {
+		t.Fatal("wrong timestamp")
+	}
+	h.tap("Отдалить")
+	if c.zoomed || c.from != from || c.to != to {
+		t.Fatal("zoom lost original range")
+	}
+	series := d.page.graphs[6]
+	series.StatsGraph, _ = d.store.StatsGraph(t.Context(), 8, "weekdays", nil)
+	d.page.charts[6] = statsChart(series)
+	c = selectStatsDay(t, h, 6)
+	h.tap(zoomLabel(h, c))
+	if !c.zoomed || c.child.pie == nil || len(c.child.data.X) != 7 || c.child.from != c.child.to {
+		t.Fatal("short pie window")
+	}
+	h.escape()
+	if c.zoomed || !d.shown() {
+		t.Fatal("escape missed zoom")
+	}
+}
+func TestChartPiePercent(t *testing.T) {
+	for _, values := range [][]float64{{3}, {1, 1, 1}, {5, 40, 9, 80}, {0, 0}} {
+		pct, sum := piePercent(values)
+		total := 0
+		for _, n := range pct {
+			total += n
+		}
+		if sum > 0 && total != 100 || sum == 0 && total != 0 {
+			t.Fatal(pct)
+		}
+	}
+}
+func renderStatsZoom(t *testing.T, h *columnHarness, dir string, save func(string)) {
+	t.Helper()
+	c := selectStatsDay(t, h, 1)
+	h.tap(zoomLabel(h, c))
+	waitFor(t, "zoom", h.frame, func() bool { return c.zoomed })
+	save("zoom")
+	h.tap("Отдалить")
+	c = selectStatsDay(t, h, 6)
+	r := chartBounds(t, h, c)
+	hoverLabel(t, &h.router, zoomLabel(h, c))
+	save("zoom-hover")
+	h.animated = true
+	h.tap(zoomLabel(h, c))
+	strip := filmstrip{h: h, dir: dir, area: image.Rect(r.Min.X-10, r.Min.Y-60, r.Max.X+10, r.Max.Y+145), scale: 1, cols: 2}
+	strip.film(6, 3)
+	strip.save("zoom-motion")
+	h.animated = false
+	save("pie")
+	h.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(r).Add(f32.Pt(50, -34))})
+	save("pie-hover")
+	h.dark = true
+	save("pie-dark")
+	h.dark = false
+	for i := 1; i < len(c.child.lines); i++ {
+		c.child.lines[i].on = false
+	}
+	save("pie-single")
+	h.escape()
+	data := &model.Chart{X: []int64{0}}
+	for i := range 32 {
+		line := c.data.Lines[i%len(c.data.Lines)]
+		line.Y = []int64{1}
+		data.Lines = append(data.Lines, line)
+	}
+	many := newChart(data, c.title)
+	many.pie = &chartPie{picked: -1}
+	c.child, c.zoomed = many, true
+	save("pie-many")
+	h.escape()
+}

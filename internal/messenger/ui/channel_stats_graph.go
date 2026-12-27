@@ -5,11 +5,12 @@ package ui
 import (
 	"context"
 	"errors"
+	"slices"
+	"time"
+
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
-	"slices"
-	"time"
 )
 
 func statsChart(s *model.StatsSeries) *chart {
@@ -29,6 +30,7 @@ func statsChart(s *model.StatsSeries) *chart {
 	case "reactions", "story_reactions":
 		c.kind = chartSteps
 	}
+	c.zoomable = s.ZoomToken != "" || c.kind == chartShares
 	return c
 }
 
@@ -44,6 +46,7 @@ func (p *statsPage) setCharts() {
 
 type statsGraphResult struct {
 	index int
+	zoom  int
 	graph model.StatsGraph
 	err   error
 }
@@ -57,31 +60,46 @@ func (d *channelStats) requestGraph() {
 	}
 	pos := p.list.Position
 	index := -1
-	for i, g := range p.graphs {
-		if g.Token == "" {
-			continue
-		}
-		if index < 0 {
-			index = i
-		}
-		if i+1 >= pos.First && i+1 < pos.First+pos.Count {
-			index = i
+	zoom := -1
+	for i, c := range p.charts {
+		if c.zoomPoint >= 0 {
+			index, zoom = i, c.zoomPoint
 			break
+		}
+	}
+	if zoom < 0 {
+		for i, g := range p.graphs {
+			if g.Token == "" {
+				continue
+			}
+			if index < 0 {
+				index = i
+			}
+			if i+1 >= pos.First && i+1 < pos.First+pos.Count {
+				index = i
+				break
+			}
 		}
 	}
 	if index < 0 {
 		return
 	}
 	token := p.graphs[index].Token
+	var x *int64
+	if zoom >= 0 {
+		token = p.graphs[index].ZoomToken
+		stamp := p.charts[index].data.X[zoom]
+		x = &stamp
+	}
 	result := make(chan statsGraphResult, 1)
 	p.graphResult = result
 	store, chat, invalidate := d.store, d.chat.ID, d.invalidate
 	ctx, cancel := context.WithTimeout(p.ctx, 35*time.Second)
 	go func() {
-		defer crash.Recover("statistics graph", func(e *crash.Panic) { result <- statsGraphResult{index: index, err: e}; invalidate() })
+		defer crash.Recover("statistics graph", func(e *crash.Panic) { result <- statsGraphResult{index: index, zoom: zoom, err: e}; invalidate() })
 		defer cancel()
-		g, err := store.StatsGraph(ctx, chat, token, nil)
-		result <- statsGraphResult{index, g, err}
+		g, err := store.StatsGraph(ctx, chat, token, x)
+		result <- statsGraphResult{index, zoom, g, err}
 		invalidate()
 	}()
 }
@@ -92,6 +110,9 @@ func (d *channelStats) receiveGraph(l localization.Catalog) {
 	case r := <-p.graphResult:
 		p.graphResult = nil
 		if errors.Is(r.err, model.ErrStatsReload) && !p.reloaded {
+			if r.zoom >= 0 {
+				d.modal.Toast(l.T("stats.updated"))
+			}
 			d.load()
 			d.page.reloaded = true
 			return
@@ -102,6 +123,24 @@ func (d *channelStats) receiveGraph(l localization.Catalog) {
 		}
 		i := r.index
 		g := p.graphs[i]
+		if r.zoom >= 0 {
+			c := p.charts[i]
+			c.zoomPoint = -1
+			switch {
+			case r.err != nil:
+				d.modal.Toast(statsErrorText(l, r.err))
+			case r.graph.Error != "":
+				d.modal.Toast(r.graph.Error)
+			case len(r.graph.Chart.X) == 0 || len(r.graph.Chart.Lines) == 0:
+				d.modal.Toast(l.T("stats.error"))
+			default:
+				child := statsChart(&model.StatsSeries{Name: g.Name, StatsGraph: r.graph})
+				child.zoomable = false
+				child.zoomDay = c.date(l, r.zoom, true)
+				c.child, c.zoomed = child, true
+			}
+			return
+		}
 		if r.err != nil || r.graph.Token != "" {
 			d.modal.Toast(statsErrorText(l, r.err))
 			r.graph = model.StatsGraph{Error: "unavailable"}

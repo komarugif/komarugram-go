@@ -2607,8 +2607,11 @@
 "stats.story_shares" = "Shares per Story";
 "stats.story_views" = "Views per Story";
 "stats.title" = "Statistics";
+"stats.updated" = "Data has changed. Please try again.";
 "stats.views" = "Views per Post";
 "stats.wait" = "Try again in {time}.";
+"stats.zoom" = "Zoom in on {date}";
+"stats.zoom_out" = "Zoom out";
 
 "status.bot" = "bot";
 "status.channel" = "channel";

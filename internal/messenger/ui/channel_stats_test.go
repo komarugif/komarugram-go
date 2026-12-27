@@ -215,6 +215,7 @@ func TestRenderChannelStats(t *testing.T) {
 		}
 		renderStatsLines(t, h, dir, save)
 		renderStatsKinds(t, h, save)
+		renderStatsZoom(t, h, dir, save)
 		d.page.results = make(chan statsResult)
 		save("loading")
 		d.page.results = nil

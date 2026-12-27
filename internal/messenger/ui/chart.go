@@ -15,6 +15,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
@@ -47,8 +48,14 @@ type chart struct {
 	selected               int
 	details                int
 	detailFade             wdk.FloatTween
-	detailHover            gesture.Hover
-	hovered                bool
+	detailButton, zoomOut  surface
+	zoomable, zoomed       bool
+	zoomPoint              int
+	child                  *chart
+	zoomFade               wdk.FloatTween
+	zoomDay                string
+	pie                    *chartPie
+	loader                 loadingIndicator
 	low, high              wdk.FloatTween
 	scale                  chartScale
 	gutter                 int
@@ -75,7 +82,7 @@ type chartDrag struct {
 
 func newChart(data *model.Chart, title string) *chart {
 	n := len(data.X) - 1
-	c := &chart{data: data, title: title, selected: -1, details: -1, lines: make([]chartToggle, len(data.Lines))}
+	c := &chart{data: data, title: title, zoomPoint: -1, selected: -1, details: -1, lines: make([]chartToggle, len(data.Lines))}
 	c.from, c.to = float64(data.From), float64(data.To)
 	if data.NoRange || data.From < 0 || data.To > n || data.From >= data.To {
 		c.from, c.to = 0, float64(n)
@@ -97,6 +104,50 @@ func chartTween(gtx layout.Context, t *wdk.FloatTween, target float32) float32 {
 }
 
 func (c *chart) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	if c.zoomOut.Clicked(gtx) {
+		c.zoomed = false
+	}
+	if c.detailButton.Clicked(gtx) && c.canZoom() && !c.zoomed && c.zoomPoint < 0 {
+		if c.kind == chartShares {
+			c.openPie()
+		} else {
+			c.zoomPoint = c.selected
+		}
+	}
+	target := float32(0)
+	if c.zoomed {
+		target = 1
+	}
+	c.zoomFade.Duration = token.DurationMedium2
+	a := c.zoomFade.AnimateFor(gtx, wdk.AnimationSection, target)
+	if a == 0 {
+		if !c.zoomed {
+			c.child = nil
+		}
+		return c.content(gtx, l, nil)
+	}
+	if a < 1 {
+		opacity := paint.PushOpacity(gtx.Ops, 1-a)
+		c.content(gtx.Disabled(), l, nil)
+		opacity.Pop()
+		defer paint.PushOpacity(gtx.Ops, a).Pop()
+	}
+	return c.child.content(gtx, l, &c.zoomOut)
+}
+
+func (c *chart) canZoom() bool {
+	if c.selected < 0 || !c.zoomable {
+		return false
+	}
+	for i, line := range c.data.Lines {
+		if c.lines[i].on && line.Y[c.selected] > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *chart) content(gtx layout.Context, l localization.Catalog, out *surface) layout.Dimensions {
 	w := gtx.Constraints.Max.X
 	if w <= 0 || len(c.data.X) == 0 || len(c.lines) == 0 {
 		return layout.Dimensions{}
@@ -106,12 +157,27 @@ func (c *chart) layout(gtx layout.Context, l localization.Catalog) layout.Dimens
 	title := l.T(c.title)
 	dates := c.rangeText(l)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions { return statsHeading(gtx, title, dates) }),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if out == nil {
+				return statsHeading(gtx, title, dates)
+			}
+			if c.zoomDay != "" {
+				dates = c.zoomDay
+			}
+			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions { return statsHeading(gtx, title, dates) }),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, out, l.T("stats.zoom_out")) }))
+		}),
 		vspace(12),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			size := image.Pt(w, gtx.Dp(200))
 			area := clip.Rect{Max: size}.Push(gtx.Ops)
 			semantic.DescriptionOp(title + " " + dates).Add(gtx.Ops)
+			if c.pie != nil {
+				c.drawPie(gtx, size)
+				area.Pop()
+				return layout.Dimensions{Size: image.Pt(w, size.Y+gtx.Dp(21))}
+			}
 			c.field.drag.Add(gtx.Ops)
 			pointer.CursorCrosshair.Add(gtx.Ops)
 			c.drawPlot(gtx, size)
@@ -165,6 +231,9 @@ func (c *chart) update(gtx layout.Context, w int) {
 	// beyond the final sample. Keep the enclosing indices in bounds.
 	c.to = min(c.to, float64(len(c.data.X)-1))
 	c.from = max(0, min(c.from, c.to))
+	if c.pie != nil || c.zoomPoint >= 0 {
+		return
+	}
 	d := &c.field
 	for {
 		e, ok := d.drag.Update(gtx.Metric, gtx.Source, gesture.Horizontal)
@@ -192,7 +261,7 @@ func (c *chart) update(gtx layout.Context, w int) {
 			}
 		}
 	}
-	c.hovered = c.detailHover.Update(gtx.Source)
+
 	if c.selected >= 0 {
 		c.details = c.selected
 	}
@@ -223,6 +292,10 @@ func (c *chart) handleAt(gtx layout.Context, x float64, w int) int {
 }
 
 func (c *chart) barEdges(w int) (int, int) {
+	if c.pie != nil {
+		k := float64(w) / float64(len(c.data.X))
+		return int(math.Round(c.from * k)), int(math.Round((c.to + 1) * k))
+	}
 	k := float64(w) / float64(max(1, len(c.data.X)-1))
 	return int(math.Round(c.from * k)), int(math.Round(c.to * k))
 }
@@ -247,6 +320,10 @@ func (c *chart) dragRange(gtx layout.Context, w int) {
 	last := float64(len(c.data.X) - 1)
 	k := last / float64(w)
 	span := min(last, max(1, float64(gtx.Dp(25))*k))
+	if c.pie != nil {
+		span = 0
+		k = (last + 1) / float64(w)
+	}
 	for {
 		e, ok := d.drag.Update(gtx.Metric, gtx.Source, gesture.Horizontal)
 		if !ok {
@@ -274,9 +351,14 @@ func (c *chart) dragRange(gtx layout.Context, w int) {
 				c.from, c.to = d.from+dx, d.to+dx
 			}
 		case pointer.Release:
-			if !d.moved && d.edge == 0 && (x*k < c.from || x*k > c.to) {
+			_, right := c.barEdges(w)
+			if !d.moved && d.edge == 0 && (x*k < c.from || x > float64(right)) {
 				length := c.to - c.from
-				c.from = max(0, min(last-length, x*k-length/2))
+				center := x * k
+				if c.pie != nil {
+					center -= .5
+				}
+				c.from = max(0, min(last-length, center-length/2))
 				c.to = c.from + length
 				c.selected = -1
 			}

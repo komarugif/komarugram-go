@@ -54,8 +54,21 @@ func (d *channelStats) shown() bool { return d != nil && d.modal.Shown() }
 
 func (d *channelStats) open(chat model.Chat) {
 	d.chat = chat
+	d.modal.back = d.back
 	d.modal.Open()
 	d.load()
+}
+
+func (d *channelStats) back() bool {
+	if d.page != nil {
+		for _, c := range d.page.charts {
+			if c.zoomed {
+				c.zoomed = false
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (d *channelStats) load() {

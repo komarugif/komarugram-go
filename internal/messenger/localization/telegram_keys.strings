@@ -888,6 +888,7 @@
 "stats.story_views" = "lng_stats_overview_mean_story_view_count";
 "stats.title" = "lng_stats_title";
 "stats.views" = "lng_stats_overview_mean_view_count";
+"stats.zoom_out" = "lng_stats_zoom_out";
 
 "status.bot" = "lng_status_bot";
 "status.channel" = "lng_channel_status";
