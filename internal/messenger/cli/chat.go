@@ -6,7 +6,11 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -35,11 +39,11 @@ type chatView struct {
 	messages []model.Message
 	history  model.History
 	w, h     int
-	rows     map[int][]terminal.Line
-	render   func(i int) []terminal.Line
+	rows     map[int][]line
+	render   func(i int) []line
 }
 
-func (v *chatView) block(i int) []terminal.Line {
+func (v *chatView) block(i int) []line {
 	if lines, ok := v.rows[i]; ok {
 		return lines
 	}
@@ -72,7 +76,8 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	store := a.session.Store
 	store.OpenChat(v.chat.ID)
 	v.history = store.History(v.chat.ID)
-	v.w, v.h, v.rows = w, h, map[int][]terminal.Line{}
+	v.w, v.h = w, h
+	clear(v.rows)
 	filter := a.messageFilter()
 	v.messages = v.history.Messages
 	if filter.Enabled() {
@@ -87,7 +92,7 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 			}
 		}
 	}
-	v.render = func(i int) []terminal.Line { return a.messageLines(v, i, l) }
+	v.render = func(i int) []line { return a.messageLines(v, i, l) }
 	if len(v.messages) == 0 {
 		return
 	}
@@ -173,13 +178,13 @@ func (v *chatView) scroll(n int) {
 	v.following = v.restored && i == last && below == 0 && !v.history.HasNewer
 }
 
-// span is a message on the screen: the row it starts on, which is above the
+// place is a message on the screen: the row it starts on, which is above the
 // first when negative, and how many it takes.
-type span struct{ index, start, rows int }
+type place struct{ index, start, rows int }
 
 // visible are the messages on the screen, the first first.
-func (v *chatView) visible() []span {
-	var out []span
+func (v *chatView) visible() []place {
+	var out []place
 	if len(v.messages) == 0 {
 		return nil
 	}
@@ -188,7 +193,7 @@ func (v *chatView) visible() []span {
 	for ; i >= 0 && end > 0; i-- {
 		n := len(v.block(i))
 		end -= n
-		out = append(out, span{index: i, start: end, rows: n})
+		out = append(out, place{index: i, start: end, rows: n})
 	}
 	slices.Reverse(out)
 	return out
@@ -203,7 +208,7 @@ func (v *chatView) move(dir int) {
 		return
 	}
 	step := max(v.h/3, 1)
-	at := slices.IndexFunc(seen, func(s span) bool { return v.messages[s.index].Key.MessageID == v.selected })
+	at := slices.IndexFunc(seen, func(s place) bool { return v.messages[s.index].Key.MessageID == v.selected })
 	if v.selected == 0 || at < 0 {
 		if dir < 0 {
 			v.selected = v.messages[seen[len(seen)-1].index].Key.MessageID
@@ -290,70 +295,161 @@ func (v *chatView) retry(store Store) {
 	store.LoadOlder(v.chat.ID)
 }
 
-func (a *App) editor() *editor {
-	e := a.editors[a.chat.chat.ID]
-	if e == nil {
-		e = new(editor)
-		a.editors[a.chat.chat.ID] = e
-	}
-	return e
+// history is the open chat's name and messages. It is not a TextView of
+// tview's, which holds one text by its rows: pages come above what is read,
+// and messages are chosen.
+type history struct {
+	*tview.Box
+	a *App
 }
 
-func (a *App) chatKey(k terminal.Key) {
-	v, e := a.chat, a.editor()
-	switch {
-	case k.Code == terminal.Escape:
+func (p *history) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
+	return p.WrapInputHandler(func(k *tcell.EventKey, _ func(tview.Primitive)) { p.a.chatKey(k) })
+}
+
+// buildChat makes the widgets of the open chat, but for the field: each chat
+// has its own.
+func (a *App) buildChat() {
+	a.history = &history{Box: tview.NewBox(), a: a}
+	a.prompt = newBar(plain, func(int) []line { return []line{styled("> ", accent)} })
+	a.refused = newBar(plain, func(w int) []line {
+		var out []line
+		for _, row := range terminal.Wrap(a.refusal(a.catalog()), w-2) {
+			out = append(out, styled(" "+row, dim))
+		}
+		return out
+	})
+	a.opened = tview.NewFlex().SetDirection(tview.FlexRow)
+}
+
+// composer is the field of the open chat, with what was written in it.
+func (a *App) composer() *tview.TextArea {
+	id := a.chat.chat.ID
+	field := a.composers[id]
+	if field == nil {
+		field = tview.NewTextArea().SetPlaceholderStyle(dim).SetSelectedStyle(inverse)
+		field.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey { return a.composerKey(field, k) })
+		a.composers[id] = field
+	}
+	return field
+}
+
+// maxFieldRows is how many rows the field takes at most.
+const maxFieldRows = 6
+
+// refreshComposer returns the field of the open chat and how many of h rows
+// it takes in a chat w wide; nil, and the rows that say why, where nothing
+// can be written.
+func (a *App) refreshComposer(w, h int, l localization.Catalog) (*tview.TextArea, int) {
+	most := max(min(maxFieldRows, h/3), 1)
+	if why := a.refusal(l); why != "" {
+		return nil, min(len(terminal.Wrap(why, w-2)), most)
+	}
+	field := a.composer().SetPlaceholder(l.T("composer.message"))
+	rows := 0
+	for _, part := range strings.Split(field.GetText(), "\n") {
+		// A row less wide than the field's: the cursor needs a place after
+		// the last character.
+		rows += len(terminal.Wrap(terminal.Clean(part), w-3))
+	}
+	if rows <= most {
+		// It scrolled to its cursor before there was room for the row.
+		field.SetOffset(0, 0)
+	}
+	return field, min(rows, most)
+}
+
+// newLine is the key of a new line in a field.
+var newLine = tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModNone)
+
+// composerKey takes a key of the open chat with a field: those of writing go
+// on to field, the others to the history.
+func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.EventKey {
+	written := field.GetText()
+	switch k.Key() {
+	case tcell.KeyCtrlJ:
+		return newLine
+	case tcell.KeyEnter:
+		if k.Modifiers()&(tcell.ModAlt|tcell.ModShift|tcell.ModCtrl) != 0 {
+			return newLine
+		}
+		if strings.TrimSpace(written) != "" {
+			a.send()
+			return nil
+		}
+	case tcell.KeyEscape, tcell.KeyTab, tcell.KeyBacktab, tcell.KeyPgUp, tcell.KeyPgDn,
+		tcell.KeyCtrlE, tcell.KeyCtrlO, tcell.KeyCtrlP:
+	case tcell.KeyUp:
+		// Within a text of more rows the cursor moves first.
+		if row, _, _, _ := field.GetCursor(); k.Modifiers() == 0 && a.chat.selected == 0 && row > 0 {
+			return k
+		}
+	case tcell.KeyDown:
+		if k.Modifiers() == 0 && a.chat.selected == 0 && a.chat.following && written != "" {
+			return k
+		}
+	case tcell.KeyEnd:
+		if written != "" {
+			return k
+		}
+	case tcell.KeyRune:
+		if g, ok := a.session.Store.(model.GhostStore); ok && k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) == 0 {
+			g.SendAction(a.chat.chat.ID, model.ActionTyping)
+		}
+		return k
+	default:
+		return k
+	}
+	a.chatKey(k)
+	return nil
+}
+
+// chatKey takes a key of the open chat's history.
+func (a *App) chatKey(k *tcell.EventKey) {
+	v := a.chat
+	switch k.Key() {
+	case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn:
+		// Moved by hand, the history does not wait for where it was to open.
+		v.restored = v.restored || len(v.messages) > 0
+	}
+	switch k.Key() {
+	case tcell.KeyEscape:
 		if v.selected != 0 {
 			v.selected = 0
 			return
 		}
 		a.inChat = false
-	case k.Code == terminal.Tab, k.Code == terminal.BackTab:
+	case tcell.KeyTab, tcell.KeyBacktab:
 		a.inChat = false
-	case k.Code == terminal.Enter && (k.Alt || k.Shift || k.Ctrl), k.Ctrl && k.Rune == 'j':
-		if a.refusal(a.catalog()) == "" {
-			e.insert("\n")
+	case tcell.KeyEnter:
+		if v.selected != 0 {
+			a.openViewer()
 		}
-	case k.Code == terminal.Enter:
-		if e.blank() {
-			if v.selected != 0 {
-				a.view()
-			}
-			return
+	case tcell.KeyUp:
+		if k.Modifiers()&tcell.ModCtrl != 0 {
+			v.scroll(-1)
+		} else {
+			v.move(-1)
 		}
-		a.send()
-	case k.Code == terminal.Up && k.Ctrl:
-		v.scroll(-1)
-	case k.Code == terminal.Down && k.Ctrl:
-		v.scroll(1)
-	case k.Code == terminal.Up:
-		v.move(-1)
-	case k.Code == terminal.Down:
-		v.move(1)
-	case k.Code == terminal.PageUp:
+	case tcell.KeyDown:
+		if k.Modifiers()&tcell.ModCtrl != 0 {
+			v.scroll(1)
+		} else {
+			v.move(1)
+		}
+	case tcell.KeyPgUp:
 		v.selected = 0
 		v.scroll(-max(v.h-1, 1))
-	case k.Code == terminal.PageDown:
+	case tcell.KeyPgDn:
 		v.selected = 0
 		v.scroll(max(v.h-1, 1))
-	case k.Ctrl && k.Rune == 'e', k.Code == terminal.End && e.text == "":
+	case tcell.KeyCtrlE, tcell.KeyEnd:
 		v.toEnd(a.session.Store)
-	case k.Ctrl && k.Rune == 'o':
-		a.view()
-	case k.Ctrl && k.Rune == 'p':
+	case tcell.KeyCtrlO:
+		a.openViewer()
+	case tcell.KeyCtrlP:
 		if v.selected != 0 {
 			v.revealed[v.selected] = !v.revealed[v.selected]
-		}
-	default:
-		if a.refusal(a.catalog()) != "" {
-			// There is no field to write in.
-			return
-		}
-		was := e.text
-		if e.edit(k) && len(e.text) > len(was) {
-			if g, ok := a.session.Store.(model.GhostStore); ok && !a.ReadOnly {
-				g.SendAction(v.chat.ID, model.ActionTyping)
-			}
 		}
 	}
 }
@@ -384,20 +480,20 @@ func (a *App) send() {
 		a.tell(why)
 		return
 	}
-	v, e, store := a.chat, a.editor(), a.session.Store
-	msg := model.OutgoingMessage{RandomID: model.RandomID(), Text: e.text}
+	v, field, store := a.chat, a.composer(), a.session.Store
+	msg := model.OutgoingMessage{RandomID: model.RandomID(), Text: terminal.Clean(field.GetText())}
 	if err := msg.Validate(); err != nil {
 		a.tell(l.T("composer.send_failed") + ": " + err.Error())
 		return
 	}
-	*e = editor{}
+	field.SetText("", false)
 	v.toEnd(store)
 	chat, ctx := v.chat.ID, a.ctx
 	failed := func(err error) {
 		a.tell(l.T("composer.send_failed") + ": " + err.Error())
 		// The text comes back, unless another was begun.
-		if now := a.editors[chat]; a.session != nil && a.session.Store == store && now != nil && now.text == "" {
-			*now = editor{text: msg.Text, at: len(msg.Text)}
+		if a.session != nil && a.session.Store == store && field.GetText() == "" {
+			field.SetText(msg.Text, true)
 		}
 	}
 	a.do("send", failed, func() func() {
@@ -416,9 +512,9 @@ func (a *App) send() {
 	})
 }
 
-// view opens the chosen message in the viewer, or without one the last on
+// openViewer opens the chosen message in the viewer, or without one the last on
 // the screen that has something to view.
-func (a *App) view() {
+func (a *App) openViewer() {
 	l, v := a.catalog(), a.chat
 	var m model.Message
 	found := false
@@ -446,116 +542,83 @@ func (a *App) view() {
 	}
 }
 
-// maxFieldRows is how many rows the field takes at most.
-const maxFieldRows = 6
-
-func (a *App) drawChat(f *terminal.Frame, x, top, w, bottom int, l localization.Catalog) {
-	v, store := a.chat, a.session.Store
+// Draw draws the chat's name, its messages and the line under them.
+func (p *history) Draw(screen tcell.Screen) {
+	a := p.a
+	x, top, w, h := p.GetRect()
+	if a.session == nil || a.chat == nil || w <= 0 || h < 3 {
+		return
+	}
+	l, v, store := a.catalog(), a.chat, a.session.Store
+	end := top + h - 1
 	for _, c := range model.DialogsOf(store) {
 		if c.ID == v.chat.ID {
 			v.chat = c
 			break
 		}
 	}
-	dim := terminal.Style{Dim: true}
-	title := terminal.Line{{Text: " " + terminal.CleanLine(l.ChatTitle(v.chat)), Style: terminal.Style{Bold: true}}}
+	title := styled(" "+terminal.CleanLine(l.ChatTitle(v.chat)), bold)
 	if v.chat.Members > 0 {
 		key := "status.members"
 		if v.chat.Kind == model.KindChannel {
 			key = "status.subscribers"
 		}
-		title = append(title, terminal.Span{Text: " · " + l.Count(key, v.chat.Members, nil), Style: dim})
+		title = append(title, span{" · " + l.Count(key, v.chat.Members, nil), dim})
 	}
-	f.Put(x, top, w, title, terminal.Style{})
+	put(screen, x, top, w, title, plain)
 	top++
 
-	// The field, or why there is none.
-	var field []string
-	cx, cy, first := 0, 0, 0
-	refusal := a.refusal(l)
-	if refusal != "" {
-		field = terminal.Wrap(refusal, w-2)
-	} else {
-		field, cx, cy = a.editor().layout(w - 3)
-	}
-	rows := min(len(field), maxFieldRows, max((bottom-top)/2, 1))
-	if cy >= rows {
-		first = cy - rows + 1
-	}
-	end := bottom - rows
-	for i := range rows {
-		y := end + i
-		switch {
-		case refusal != "":
-			f.Put(x, y, w, terminal.Text(" "+field[i], dim), terminal.Style{})
-		case len(field) == 1 && field[0] == "":
-			f.Put(x, y, w, terminal.Line{{Text: "> ", Style: terminal.Style{Color: terminal.Cyan}}, {Text: l.T("composer.message"), Style: dim}}, terminal.Style{})
-		default:
-			prompt := "  "
-			if first+i == 0 {
-				prompt = "> "
-			}
-			f.Put(x, y, w, terminal.Line{{Text: prompt, Style: terminal.Style{Color: terminal.Cyan}}, {Text: field[first+i]}}, terminal.Style{})
-		}
-	}
-	if refusal == "" && a.inChat {
-		f.Cursor, f.CursorX, f.CursorY = true, min(x+2+cx, x+w-1), end+cy-first
-	}
-	end--
-	rule := dim
-	if a.inChat {
-		rule = terminal.Style{Color: terminal.Cyan}
-	}
-	line := terminal.Text(repeat("─", w), rule)
-
-	v.load(a, l, w, max(end-top, 1))
+	v.load(a, l, w, end-top)
 	a.watch(v.chat.ID)
-	if v.history.HasNewer || !v.following && v.restored && len(v.messages) > 0 {
-		note := terminal.Cut("── "+l.T("cli.newer")+" ", w)
-		line = terminal.Text(note+repeat("─", w-terminal.Width(note)), rule)
+	rule, under := dim, ""
+	if a.inChat {
+		rule = accent
 	}
-	f.Put(x, end, w, line, terminal.Style{})
+	if v.history.HasNewer || !v.following && v.restored && len(v.messages) > 0 {
+		under = terminal.Cut("── "+l.T("cli.newer")+" ", w)
+	}
+	put(screen, x, end, w, styled(under+repeat("─", w-terminal.Width(under)), rule), plain)
 
 	seen := v.visible()
+	unloaded := ""
+	if v.history.Err != nil {
+		unloaded = terminal.CleanLine(l.Format("history.load_failed", map[string]string{"error": v.history.Err.Error()})) + " · Ctrl+R"
+	}
+	for y := top; y < end; y++ {
+		put(screen, x, y, w, nil, plain)
+	}
 	if len(seen) == 0 {
-		text := l.T("history.empty")
+		words := l.T("history.empty")
 		switch {
-		case v.history.Err != nil:
-			text = l.Format("history.load_failed", map[string]string{"error": v.history.Err.Error()}) + " · Ctrl+R"
+		case unloaded != "":
+			words = unloaded
 		case v.history.LoadingOlder || v.history.LoadingNewer || v.history.HasOlder:
-			text = l.T("history.loading")
+			words = l.T("history.loading")
 		}
-		for i, row := range terminal.Wrap(terminal.CleanLine(text), w-2) {
+		for i, row := range terminal.Wrap(words, w-2) {
 			if top+i < end {
-				f.Put(x+1, top+i, w-1, terminal.Text(row, dim), terminal.Style{})
+				put(screen, x+1, top+i, w-1, styled(row, dim), plain)
 			}
 		}
 	}
 	for _, s := range seen {
-		chosen := v.messages[s.index].Key.MessageID == v.selected && v.selected != 0
+		mark := " "
+		if v.selected != 0 && v.messages[s.index].Key.MessageID == v.selected {
+			mark = "▌"
+		}
 		for i, row := range v.block(s.index) {
-			y := top + s.start + i
-			if y < top || y >= end {
-				continue
+			if y := top + s.start + i; y >= top && y < end {
+				put(screen, x, y, 1, styled(mark, accent), plain)
+				put(screen, x+1, y, w-1, row, plain)
 			}
-			mark := " "
-			if chosen {
-				mark = "▌"
-			}
-			f.Put(x, y, 1, terminal.Text(mark, terminal.Style{Color: terminal.Cyan}), terminal.Style{})
-			f.Put(x+1, y, w-1, row, terminal.Style{})
 		}
 	}
-	if len(seen) > 0 && seen[0].start <= 0 && seen[0].index == 0 || v.history.Err != nil && len(seen) > 0 {
-		note := ""
-		switch {
-		case v.history.Err != nil:
-			note = l.Format("history.load_failed", map[string]string{"error": v.history.Err.Error()}) + " · Ctrl+R"
-		case v.history.LoadingOlder:
-			note = l.T("history.loading")
+	if len(seen) > 0 {
+		if unloaded == "" && v.history.LoadingOlder && seen[0].index == 0 && seen[0].start <= 0 {
+			unloaded = l.T("history.loading")
 		}
-		if note != "" {
-			f.Put(x, top, w, terminal.Text(" "+terminal.CleanLine(note), terminal.Style{Color: terminal.Yellow}), terminal.Style{})
+		if unloaded != "" {
+			put(screen, x, top, w, styled(" "+unloaded, warning), plain)
 		}
 	}
 	v.page(store)
@@ -565,7 +628,7 @@ func (a *App) drawChat(f *terminal.Frame, x, top, w, bottom int, l localization.
 // read tells the store what was read: the messages on the screen, while the
 // terminal has the keyboard. Whether Telegram is told is the store's to
 // say, by Ghost Mode.
-func (a *App) read(v *chatView, seen []span) {
+func (a *App) read(v *chatView, seen []place) {
 	g, ok := a.session.Store.(model.GhostStore)
 	if !ok || !a.focused || a.ReadOnly || !v.restored || len(seen) == 0 {
 		return

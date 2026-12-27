@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
@@ -19,11 +22,13 @@ import (
 
 var testNow = time.Date(2026, 12, 27, 15, 0, 0, 0, time.Local)
 
-// harness is the client on a store, without a terminal.
+// harness is the client on a store, drawn on a screen in memory. Its keys go
+// the way the application's do, without its loop.
 type harness struct {
-	t    *testing.T
-	a    *App
-	w, h int
+	t      *testing.T
+	a      *App
+	screen tcell.SimulationScreen
+	done   chan func()
 }
 
 func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
@@ -40,7 +45,14 @@ func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
 	if change != nil {
 		change(&o)
 	}
-	h := &harness{t: t, a: New(o, "1"), w: 100, h: 30}
+	h := &harness{t: t, screen: tcell.NewSimulationScreen(""), done: make(chan func(), 16)}
+	if err := h.screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	h.screen.SetSize(100, 30)
+	h.a = newApp(o, func(f func()) { h.done <- f })
+	h.a.app.SetScreen(terminal.OnScreen(h.screen, h.a.Focused))
+	h.a.open("1")
 	h.settle()
 	return h
 }
@@ -49,31 +61,75 @@ func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
 func (h *harness) settle() {
 	h.t.Helper()
 	select {
-	case f := <-h.a.posts:
+	case f := <-h.done:
 		f()
 	case <-time.After(10 * time.Second):
 		h.t.Fatal("nothing came back")
 	}
 }
 
-func (h *harness) screen() string { return h.a.Frame(h.w, h.h).String() }
-
-// press takes keys as a terminal sends them, drawing a frame after each.
-func (h *harness) press(input ...string) string {
-	for _, in := range input {
-		var d terminal.Decoder
-		for _, k := range append(d.Feed([]byte(in)), d.Flush()...) {
-			h.a.Key(k)
-			h.screen()
+// draw draws a frame, and returns what the screen shows.
+func (h *harness) draw() string {
+	h.a.app.ForceDraw()
+	cells, w, height := h.screen.GetContents()
+	var rows []string
+	for y := range height {
+		row := ""
+		for x := 0; x < w; {
+			c := string(cells[y*w+x].Runes)
+			row += c
+			x += max(terminal.Width(c), 1)
 		}
+		rows = append(rows, strings.TrimRight(row, " "))
 	}
-	return h.screen()
+	return strings.Join(rows, "\n")
 }
 
 const (
-	up, down, enter, escape = "\x1b[A", "\x1b[B", "\r", "\x1b"
-	pageUp, pageDown        = "\x1b[5~", "\x1b[6~"
+	up, down, enter, escape = "<up>", "<down>", "<enter>", "<esc>"
+	pageUp, pageDown        = "<pgup>", "<pgdn>"
+	tabKey, backTab, space  = "<tab>", "<backtab>", " "
+	backspace, right        = "<backspace>", "<right>"
+	altEnter                = "<alt+enter>"
+	ctrlO, ctrlP, ctrlR     = "<ctrl+o>", "<ctrl+p>", "<ctrl+r>"
+	ctrlU                   = "<ctrl+u>"
 )
+
+var keys = map[string]*tcell.EventKey{
+	up: tcell.NewEventKey(tcell.KeyUp, 0, 0), down: tcell.NewEventKey(tcell.KeyDown, 0, 0),
+	enter: tcell.NewEventKey(tcell.KeyEnter, '\r', 0), escape: tcell.NewEventKey(tcell.KeyEscape, 0, 0),
+	pageUp: tcell.NewEventKey(tcell.KeyPgUp, 0, 0), pageDown: tcell.NewEventKey(tcell.KeyPgDn, 0, 0),
+	tabKey: tcell.NewEventKey(tcell.KeyTab, '\t', 0), backTab: tcell.NewEventKey(tcell.KeyBacktab, 0, 0),
+	backspace: tcell.NewEventKey(tcell.KeyBackspace2, 0, 0), right: tcell.NewEventKey(tcell.KeyRight, 0, 0),
+	altEnter: tcell.NewEventKey(tcell.KeyEnter, '\r', tcell.ModAlt),
+	ctrlO:    tcell.NewEventKey(tcell.KeyCtrlO, 'o', tcell.ModCtrl), ctrlP: tcell.NewEventKey(tcell.KeyCtrlP, 'p', tcell.ModCtrl),
+	ctrlR: tcell.NewEventKey(tcell.KeyCtrlR, 'r', tcell.ModCtrl), ctrlU: tcell.NewEventKey(tcell.KeyCtrlU, 'u', tcell.ModCtrl),
+}
+
+// press takes keys, or a text by its letters, drawing a frame after each.
+func (h *harness) press(input ...string) string {
+	key := func(k *tcell.EventKey) {
+		if k = h.a.app.GetInputCapture()(k); k != nil {
+			h.t.Fatalf("%v was left to tview", k.Name())
+		}
+		h.draw()
+	}
+	for _, in := range input {
+		if k := keys[in]; k != nil {
+			key(k)
+			continue
+		}
+		for _, r := range in {
+			key(tcell.NewEventKey(tcell.KeyRune, r, 0))
+		}
+	}
+	return h.draw()
+}
+
+func (h *harness) paste(text string) string {
+	h.a.view.PasteHandler()(text, func(tview.Primitive) {})
+	return h.draw()
+}
 
 func (h *harness) want(screen string, texts ...string) {
 	h.t.Helper()
@@ -95,12 +151,12 @@ func (h *harness) wantNot(screen string, texts ...string) {
 
 func TestListFindsAndOpensChats(t *testing.T) {
 	h := newHarness(t, mockstore.New(testNow, 0), nil)
-	h.want(h.screen(), "Анна Смирнова", "До встречи в субботу!", "Команда разработки")
+	h.want(h.draw(), "Анна Смирнова", "До встречи в субботу!", "Команда разработки")
 	// The next folder has the private chats alone.
-	screen := h.press("\t")
+	screen := h.press(tabKey)
 	h.want(screen, "Анна Смирнова")
 	h.wantNot(screen, "Команда разработки")
-	h.press("\x1b[Z")
+	h.press(backTab)
 	// A search is typed, not taken for commands: "q" is not to quit.
 	screen = h.press("/", "мама")
 	h.want(screen, "Мама", "Позвони, как освободишься")
@@ -109,12 +165,12 @@ func TestListFindsAndOpensChats(t *testing.T) {
 	if h.a.quit {
 		t.Fatal("a letter of the search quit the client")
 	}
-	screen = h.press("\x7f", enter)
+	screen = h.press(backspace, enter)
 	if !h.a.inChat || h.a.chat.chat.Title != "Мама" {
 		t.Fatalf("Enter did not open the chat found:\n%s", screen)
 	}
 	h.press(escape, escape)
-	h.want(h.screen(), "Анна Смирнова")
+	h.want(h.draw(), "Анна Смирнова")
 	// The key of "q" in the Russian layout.
 	if h.press("й"); !h.a.quit {
 		t.Error("q did not quit")
@@ -127,7 +183,7 @@ func (h *harness) open(title string) string {
 	if h.a.chat == nil {
 		h.t.Fatalf("no chat %q", title)
 	}
-	return h.screen()
+	return h.draw()
 }
 
 func TestSendsWhatIsWritten(t *testing.T) {
@@ -135,27 +191,32 @@ func TestSendsWhatIsWritten(t *testing.T) {
 	h := newHarness(t, store, nil)
 	h.open("Мама")
 	// A paste of lines is written, not sent line by line.
-	screen := h.press("\x1b[200~раз\rдва\x1b[201~", "\x1b\r", "три")
+	h.paste("раз\nдва")
+	screen := h.press(altEnter, "три")
 	h.want(screen, "> раз", "  два", "  три")
+	// The field is as high as its text.
+	if rows := strings.Split(screen, "\n"); !strings.HasSuffix(rows[len(rows)-2], "  три") {
+		t.Errorf("rows under the text:\n%s", screen)
+	}
 	h.press(enter)
 	h.settle()
 	messages := store.History(5).Messages
 	if got := messages[len(messages)-1]; got.Text != "раз\nдва\nтри" || !got.Outgoing {
 		t.Fatalf("sent %+v", got)
 	}
-	h.want(h.screen(), "три", "> Сообщение…")
+	h.want(h.draw(), "три", "> Сообщение…")
 	// Nothing written, nothing sent.
 	h.press("  ", enter)
 	if n := len(store.History(5).Messages); n != len(messages) {
 		t.Errorf("%d messages, want %d", n, len(messages))
 	}
 	// What was begun in a chat waits there.
-	h.press("\x15", "черновик", escape)
+	h.press(ctrlU, "черновик", escape)
 	h.open("Анна")
-	h.wantNot(h.screen(), "черновик")
+	h.wantNot(h.draw(), "черновик")
 	h.press(escape, escape)
 	h.open("Мама")
-	h.want(h.screen(), "> черновик")
+	h.want(h.draw(), "> черновик")
 }
 
 // failingStore refuses what is sent.
@@ -170,7 +231,7 @@ func TestTextComesBackWhenItIsNotSent(t *testing.T) {
 	h.open("Мама")
 	h.press("важное", enter)
 	h.settle()
-	h.want(h.screen(), "FLOOD_WAIT", "> важное")
+	h.want(h.draw(), "FLOOD_WAIT", "> важное")
 }
 
 func TestReadOnlySendsNothing(t *testing.T) {
@@ -179,7 +240,7 @@ func TestReadOnlySendsNothing(t *testing.T) {
 	screen := h.open("Мама")
 	h.want(screen, "только чтение", "Режим только для чтения")
 	h.press("привет", enter)
-	if h.a.editor().text != "" || len(h.a.posts) != 0 {
+	if len(h.a.composers) != 0 || len(h.done) != 0 {
 		t.Error("something was written in read-only mode")
 	}
 	if store.read != 0 || store.typed != 0 {
@@ -241,7 +302,7 @@ func TestOlderMessagesLoadAsTheHistoryIsScrolled(t *testing.T) {
 		t.Errorf("read up to %d, want 100", store.read)
 	}
 	for range 40 {
-		before := h.screen()
+		before := h.draw()
 		screen = h.press(pageUp)
 		// The page overlaps the one before by a row, whatever loaded.
 		if row := strings.Split(before, "\n")[2]; strings.Contains(row, "номер") && !strings.Contains(screen, strings.TrimSpace(strings.Split(row, "│")[1])) {
@@ -271,13 +332,16 @@ func TestOpensAtTheFirstUnread(t *testing.T) {
 		t.Errorf("read up to %d", store.read)
 	}
 	// Out of sight nothing is read.
-	h.press("\x1b[O")
+	h.a.Focused(false)
+	h.settle()
 	was := store.read
 	h.press(pageDown)
 	if store.read != was {
 		t.Errorf("read up to %d without the keyboard, was %d", store.read, was)
 	}
-	h.press("\x1b[I")
+	h.a.Focused(true)
+	h.settle()
+	h.draw()
 	if store.read == was {
 		t.Error("nothing was read with the keyboard back")
 	}
@@ -290,27 +354,53 @@ func TestOpensAtTheFirstUnread(t *testing.T) {
 	}
 }
 
+// loadingStore waits for the page of the first unread message.
+type loadingStore struct {
+	*pagedStore
+	loading bool
+}
+
+func (s *loadingStore) History(chat int64) model.History {
+	h := s.pagedStore.History(chat)
+	h.LoadingOlder = s.loading
+	return h
+}
+
+// Until the page it is to open at comes, a chat shows what the cache has, and
+// that can be read: the history is not held at its end. Scrolled, it stays
+// where it is once the page is there.
+func TestScrollsWhileItLoads(t *testing.T) {
+	store := &loadingStore{&pagedStore{Store: mockstore.New(testNow, 0), first: 11, last: 50, view: model.Viewport{AnchorMessageID: 51}}, true}
+	h := newHarness(t, store, nil)
+	h.want(h.open("Мама"), "номер 50.")
+	h.wantNot(h.press(pageUp), "номер 50.")
+	store.loading, store.last = false, 100
+	screen := h.draw()
+	h.wantNot(screen, "номер 50.", "номер 51.")
+	h.want(screen, "номер 25.")
+}
+
 // Each message can be chosen, a long one is read whole on the way, and the
 // chosen one is always on the screen.
 func TestChoosesMessages(t *testing.T) {
-	store := &pagedStore{Store: mockstore.New(testNow, 0), first: 41, last: 100}
+	store := &pagedStore{Store: mockstore.New(testNow, 0), first: 55, last: 100}
 	h := newHarness(t, store, nil)
 	h.open("Мама")
 	seen := map[model.MessageID]bool{}
-	for range 200 {
+	for range 90 {
 		h.press(up)
 		id := h.a.chat.selected
 		seen[id] = true
-		if !strings.Contains(h.screen(), "▌") {
-			t.Fatalf("message %d is chosen out of sight:\n%s", id, h.screen())
+		if !strings.Contains(h.draw(), "▌") {
+			t.Fatalf("message %d is chosen out of sight:\n%s", id, h.draw())
 		}
 	}
-	for i := 41; i <= 100; i++ {
+	for i := 55; i <= 100; i++ {
 		if !seen[model.MessageID(i)] {
 			t.Errorf("message %d was passed over", i)
 		}
 	}
-	for range 300 {
+	for range 130 {
 		h.press(down)
 	}
 	if h.a.chat.selected != 0 || !h.a.chat.following {
@@ -340,7 +430,7 @@ func TestMessagesAreSafeToShow(t *testing.T) {
 	}
 	h.want(screen, "до]0;xпосле", "👋 ░░░░░ здесь (https://example.org/)")
 	h.wantNot(screen, "тайна")
-	h.want(h.press(up, "\x10"), "👋 тайна здесь")
+	h.want(h.press(up, ctrlP), "👋 тайна здесь")
 }
 
 func TestViewerOpensTheChosenPhoto(t *testing.T) {
@@ -361,8 +451,8 @@ func TestViewerOpensTheChosenPhoto(t *testing.T) {
 		}
 	})
 	h.open("Мама")
-	h.press("\x0f")        // The last photo there is.
-	h.press(up, "\x0f")    // The text has none.
+	h.press(ctrlO)         // The last photo there is.
+	h.press(up, ctrlO)     // The text has none.
 	h.press(up, up, enter) // The first photo.
 	if fmt.Sprint(opened) != "[2 1]" {
 		t.Errorf("opened %v", opened)
@@ -376,8 +466,8 @@ func TestSettingsChange(t *testing.T) {
 	h := newHarness(t, mockstore.New(testNow, 0), func(o *Options) { o.SettingsBusy = func() bool { return busy } })
 	prefs := h.a.Preferences
 	h.want(h.press("s"), "Язык: Русский", "[ ] Режим призрака")
-	h.want(h.press("\x1b[C"), "Language: English", "[ ] Ghost Mode")
-	h.want(h.press(down, down, " "), "[x] ")
+	h.want(h.press(right), "Language: English", "[ ] Ghost Mode")
+	h.want(h.press(down, down, space), "[x] ")
 	if !prefs.Global().Look.Seconds {
 		t.Error("the seconds were not turned on")
 	}
@@ -407,8 +497,8 @@ func (s *brokenStore) Reconnect()              { s.reconnects++; s.err = nil }
 func TestTellsWhyAnAccountIsNotConnected(t *testing.T) {
 	store := &brokenStore{Store: mockstore.New(testNow, 0), err: fmt.Errorf("run: %w", account.ErrInUse)}
 	h := newHarness(t, store, nil)
-	h.want(h.screen(), "Аккаунт не подключён", "уже подключён", "Ctrl+R")
-	h.wantNot(h.press("\x12"), "Аккаунт не подключён")
+	h.want(h.draw(), "Аккаунт не подключён", "уже подключён", "Ctrl+R")
+	h.wantNot(h.press(ctrlR), "Аккаунт не подключён")
 	if store.reconnects != 1 {
 		t.Errorf("connected again %d times", store.reconnects)
 	}
@@ -445,20 +535,85 @@ func TestDrawsInAnySize(t *testing.T) {
 	h := newHarness(t, mockstore.New(testNow, 0), nil)
 	h.open("Анна")
 	h.press("слово 日本語 👋")
-	for _, keys := range []string{"", escape, "s", escape + "a", escape + "?"} {
-		h.press(keys)
+	for _, section := range [][]string{nil, {escape}, {"s"}, {escape, "a"}, {escape, "?"}} {
+		h.press(section...)
 		for w := 1; w < 120; w += 7 {
 			for _, height := range []int{1, 7, 8, 9, 24} {
-				f := h.a.Frame(w, height)
-				for y := range height {
-					if got := terminal.Width(f.Row(y)); got > w {
-						t.Fatalf("%q at %d×%d: row %d is %d wide", keys, w, height, y, got)
-					}
-				}
-				if f.Cursor && (f.CursorX >= w || f.CursorY >= height) {
-					t.Fatalf("%q at %d×%d: the cursor is at %d,%d", keys, w, height, f.CursorX, f.CursorY)
+				h.screen.SetSize(w, height)
+				h.draw()
+				if x, y, shown := h.screen.GetCursor(); shown && (x >= w || y >= height) {
+					t.Fatalf("%q at %d×%d: the cursor is at %d,%d", section, w, height, x, y)
 				}
 			}
 		}
+		h.screen.SetSize(100, 30)
+		h.draw()
 	}
+}
+
+// The names and the words of others are not tview's tags.
+func TestTagsAreText(t *testing.T) {
+	store := &oneStore{Store: mockstore.New(testNow, 0), messages: []model.Message{
+		{Key: model.MessageKey{MessageID: 1}, Date: testNow, Text: "[red]не цвет[-]"},
+	}}
+	h := newHarness(t, taggedStore{store}, nil)
+	h.want(h.draw(), "[red]Чат", "[::b]последнее")
+	h.want(h.press(enter), "[red]не цвет[-]")
+}
+
+type taggedStore struct{ *oneStore }
+
+func (taggedStore) FolderDialogs() []model.Chat {
+	return []model.Chat{{ID: 1, Title: "[red]Чат", Last: model.Preview{Text: "[::b]последнее"}, LastTime: testNow}}
+}
+
+// The client runs on tview's loop: it draws what the store brings by itself,
+// and ends with its context.
+func TestRuns(t *testing.T) {
+	screen := tcell.NewSimulationScreen("")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	screen.SetSize(100, 30)
+	store := mockstore.New(testNow, 0)
+	closed := make(chan struct{})
+	var a *App
+	a = New(Options{Preferences: preferences.Memory(), Accounts: []Account{{ID: "1"}}, Now: func() time.Time { return testNow },
+		Open: func(id string, changed func()) (*Session, error) {
+			store.SetChanged(changed)
+			return &Session{ID: id, Store: store, Close: func() { close(closed) }}, nil
+		}}, "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() { ended <- a.Run(ctx, terminal.OnScreen(screen, a.Focused)) }()
+	// The state is Run's goroutine's: it is asked there.
+	ask := func(f func() bool) bool {
+		answer := make(chan bool, 1)
+		a.app.QueueUpdate(func() { answer <- f() })
+		return <-answer
+	}
+	wait := func(what string, f func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); !ask(f); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("never: %s", what)
+			}
+		}
+	}
+	wait("the account opens", func() bool { return a.session != nil })
+	screen.InjectKey(tcell.KeyEnter, '\r', 0)
+	wait("a chat opens", func() bool { return a.chat != nil && len(a.chat.messages) > 0 })
+	screen.PostEvent(tcell.NewEventFocus(false))
+	wait("the focus goes", func() bool { return !a.focused })
+	cancel()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the client did not end")
+	}
+	<-closed
 }

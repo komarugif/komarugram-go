@@ -5,16 +5,22 @@
 // shows a model.Store, as the windows of package ui do; what connects
 // accounts and opens windows is given to it (cmd/cli).
 //
-// All its state belongs to one goroutine, Run's: Key changes it and Frame
-// draws it. What a store tells of comes through Changed, and work that takes
-// time is done aside and brings its end back with do.
+// It is made of tview's widgets, but for a chat's history (chatView), whose
+// pages come above what is read. All its state belongs to one goroutine,
+// Run's: a frame asks the store for what it shows and gives it to the widgets
+// (view.Draw). What a store tells of comes through Changed, and work that
+// takes time is done aside and brings its end back with do.
 package cli
 
 import (
 	"context"
 	"errors"
 	"log"
+	"sync/atomic"
 	"time"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/account"
@@ -23,7 +29,6 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/storeprefs"
-	"komarugram/internal/terminal"
 )
 
 // Store is what the client needs of an account.
@@ -98,41 +103,56 @@ type App struct {
 	help   bool
 	// inChat is set while the keys go to the open chat, not to the list.
 	inChat bool
-	// narrow is set when there is room for the list or the chat alone.
-	narrow bool
 	list   chatList
 	chat   *chatView
-	// views keep where each chat was left, and editors what is written in
+	// views keep where each chat was left, and composers what is written in
 	// it, for as long as the account is open.
-	views    map[int64]*chatView
-	editors  map[int64]*editor
-	settings menu
-	accounts menu
-	filter   *filters.Filter
+	views     map[int64]*chatView
+	composers map[int64]*tview.TextArea
+	filter    *filters.Filter
+
+	app *tview.Application
+	widgets
+	// focus is the widget the keys go to.
+	focus tview.Primitive
+	// later has f run by Run's goroutine once it is done with what it does
+	// now, with a frame after.
+	later func(f func())
 
 	toast      string
 	toastUntil time.Time
 	// focused is whether the terminal has the keyboard, as far as it tells:
 	// out of sight nothing is read.
 	focused bool
+	told    atomic.Bool
 	quit    bool
 
-	wake  chan struct{}
-	posts chan func()
+	wake chan struct{}
 }
 
 // New returns the client, with account id to be opened by Run.
 func New(o Options, id string) *App {
+	a := newApp(o, nil)
+	a.open(id)
+	return a
+}
+
+// newApp is the client without an account yet. later is App.later, nil for
+// the application's.
+func newApp(o Options, later func(func())) *App {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	if o.Viewable == nil {
 		o.Viewable = func(model.Message) bool { return false }
 	}
-	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, editors: map[int64]*editor{}, focused: true,
-		wake: make(chan struct{}, 1), posts: make(chan func(), 16)}
+	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
+		focused: true, wake: make(chan struct{}, 1), app: tview.NewApplication()}
+	if a.later = later; later == nil {
+		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
+	}
+	a.build()
 	a.unsubscribe = o.Preferences.Subscribe(a.Changed)
-	a.open(id)
 	return a
 }
 
@@ -144,62 +164,53 @@ func (a *App) Changed() {
 	}
 }
 
-// Run shows the client in t until the user quits, the terminal goes away or
-// ctx ends.
-func (a *App) Run(ctx context.Context, t *terminal.Terminal) error {
+// Focused tells whether the terminal has the keyboard. Any goroutine may
+// call it.
+func (a *App) Focused(on bool) {
+	a.told.Store(on)
+	a.later(func() {
+		// The last told, in whatever order these run.
+		on := a.told.Load()
+		a.focused = on
+		if a.session != nil {
+			if g, ok := a.session.Store.(model.GhostStore); ok {
+				g.SetOnline(on)
+			}
+		}
+	})
+}
+
+// Run shows the client on screen, which is ready to be drawn on, until the
+// user quits or ctx ends. It gives the screen back.
+func (a *App) Run(ctx context.Context, screen tcell.Screen) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.ctx = ctx
 	defer a.close()
-	screen := terminal.NewScreen(t)
-	for !a.quit {
-		w, h := t.Size()
-		if err := screen.Draw(a.Frame(w, h)); err != nil {
-			return err
-		}
-		drawn := time.Now()
-		// The times of the list grow old, and a notice goes away.
-		wait := time.NewTimer(a.nextFrame())
-		select {
-		case k, ok := <-t.Keys():
-			if !ok {
-				return nil
-			}
-			a.Key(k)
-			// The keys that came together are drawn together.
-			for more := true; more && !a.quit; {
-				select {
-				case k, ok := <-t.Keys():
-					if !ok {
-						return nil
-					}
-					a.Key(k)
-				default:
-					more = false
-				}
-			}
-		case <-t.Resized():
-			screen.Redraw()
-		case f := <-a.posts:
-			f()
-		case <-a.wake:
-			if left := frameTime - time.Since(drawn); left > 0 {
-				time.Sleep(left)
-			}
-		case <-wait.C:
-		case <-ctx.Done():
-			a.quit = true
-		}
-		wait.Stop()
-	}
-	return nil
+	a.app.SetScreen(screen).EnablePaste(true)
+	go func() {
+		defer crash.Recover("terminal frames", nil)
+		a.drawChanges(ctx)
+	}()
+	return a.app.Run()
 }
 
-func (a *App) nextFrame() time.Duration {
-	if a.toast != "" {
-		return max(a.toastUntil.Sub(a.Now()), time.Millisecond)
+// drawChanges draws what the store tells of, and as the times of the list
+// grow old, until ctx ends, which ends the client.
+func (a *App) drawChanges(ctx context.Context) {
+	old := time.NewTicker(30 * time.Second)
+	defer old.Stop()
+	for {
+		select {
+		case <-a.wake:
+		case <-old.C:
+		case <-ctx.Done():
+			a.app.Stop()
+			return
+		}
+		a.app.QueueUpdateDraw(func() {})
+		time.Sleep(frameTime)
 	}
-	return 30 * time.Second
 }
 
 // close lets go of the account.
@@ -228,10 +239,7 @@ func (a *App) do(what string, failed func(error), work func() func()) {
 		var after func()
 		defer func() {
 			if after != nil {
-				select {
-				case a.posts <- after:
-				case <-a.ctx.Done():
-				}
+				a.later(after)
 			}
 		}()
 		defer crash.Recover(what, func(p *crash.Panic) { after = func() { failed(p) } })
@@ -247,8 +255,9 @@ func (a *App) open(id string) {
 	a.opening = true
 	old := a.session
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
+	a.search.SetText("")
 	clear(a.views)
-	clear(a.editors)
+	clear(a.composers)
 	failed := func(err error) {
 		log.Printf("open account: %v", err)
 		a.opening, a.openErr = false, err
@@ -284,6 +293,7 @@ func (a *App) tellStore() {
 
 func (a *App) tell(text string) {
 	a.toast, a.toastUntil = text, a.Now().Add(toastTime)
+	time.AfterFunc(toastTime, a.Changed)
 }
 
 func (a *App) catalog() localization.Catalog {
@@ -312,8 +322,8 @@ func (a *App) messageFilter() *filters.Filter {
 	return a.filter
 }
 
-// failure is what keeps the account from Telegram, "" for nothing.
-func (a *App) failure(l localization.Catalog) string {
+// problem is what keeps the account from Telegram, "" for nothing.
+func (a *App) problem(l localization.Catalog) string {
 	if a.openErr != nil {
 		return a.openErr.Error()
 	}
@@ -364,201 +374,4 @@ func latin(r rune) rune {
 		i++
 	}
 	return r
-}
-
-// Key takes a key pressed.
-func (a *App) Key(k terminal.Key) {
-	switch {
-	case k.Code == terminal.FocusIn, k.Code == terminal.FocusOut:
-		a.focused = k.Code == terminal.FocusIn
-		if a.session != nil {
-			if g, ok := a.session.Store.(model.GhostStore); ok {
-				g.SetOnline(a.focused)
-			}
-		}
-		return
-	case k.Ctrl && (k.Rune == 'c' || k.Rune == 'q'):
-		a.quit = true
-		return
-	case k.Ctrl && k.Rune == 'r':
-		a.retry()
-		return
-	case k.Code == terminal.Function && k.Rune == 1:
-		a.help = !a.help
-		return
-	}
-	a.toast = ""
-	switch {
-	case a.help:
-		if k.Code == terminal.Escape || k.Code == terminal.Enter || k.Rune == '?' || latin(k.Rune) == 'q' {
-			a.help = false
-		}
-	case a.screen == screenSettings:
-		a.menuKey(&a.settings, a.settingRows(a.catalog()), k)
-	case a.screen == screenAccounts:
-		a.menuKey(&a.accounts, a.accountRows(), k)
-	case a.inChat && a.chat != nil:
-		a.chatKey(k)
-	default:
-		a.listKey(k)
-	}
-}
-
-// The least the screen draws in, and from what width the list and the chat
-// are side by side.
-const (
-	minWidth, minHeight = 24, 8
-	bothWidth           = 72
-)
-
-// Frame draws the client in w by h cells. It asks the store for what it
-// shows, and for more of it.
-func (a *App) Frame(w, h int) *terminal.Frame {
-	f := terminal.NewFrame(w, h)
-	l := a.catalog()
-	if w < minWidth || h < minHeight {
-		f.Put(0, 0, w, terminal.Text(l.T("cli.small"), terminal.Style{}), terminal.Style{})
-		return f
-	}
-	if a.toast != "" && !a.Now().Before(a.toastUntil) {
-		a.toast = ""
-	}
-	if a.session != nil {
-		if s, ok := a.session.Store.(model.SendFailureSource); ok {
-			if failure, ok := s.TakeSendFailure(); ok && !failure.AsFile {
-				a.tell(l.T("composer.send_failed") + ": " + failure.Text)
-			}
-		}
-	}
-	a.narrow = w < bothWidth
-	a.drawTitle(f, l)
-	bottom := h - 1
-	if problem := a.failure(l); problem != "" {
-		lines := terminal.Wrap(terminal.CleanLine(problem)+" · Ctrl+R — "+l.T("connection.retry"), w-2)
-		if room := h / 3; len(lines) > room {
-			lines = lines[:room]
-		}
-		bottom -= len(lines)
-		warning := terminal.Style{Color: terminal.Red}
-		for i, line := range lines {
-			f.Put(0, bottom+i, w, terminal.Text(" "+line, warning), warning)
-		}
-	}
-	hint := "cli.hint_list"
-	switch {
-	case a.help:
-		hint = "cli.hint_help"
-		a.drawHelp(f, 1, bottom, l)
-	case a.screen == screenSettings:
-		hint = "cli.hint_settings"
-		note := l.T("cli.settings_where")
-		if a.Demo {
-			note = ""
-		}
-		a.settings.draw(f, 1, bottom, l.T("settings.title"), note, a.settingRows(l))
-	case a.screen == screenAccounts:
-		hint = "cli.hint_accounts"
-		a.accounts.draw(f, 1, bottom, l.T("cli.accounts"), "", a.accountRows())
-	default:
-		if a.inChat {
-			hint = "cli.hint_chat"
-		}
-		a.drawChats(f, 1, bottom, l)
-	}
-	if a.screen != screenChats || a.help || a.narrow && !a.inChat {
-		// The chat is out of sight: a store need not follow it.
-		a.watch(0)
-	}
-	status, style := l.T(hint), terminal.Style{Dim: true}
-	if a.toast != "" {
-		status, style = terminal.CleanLine(a.toast), terminal.Style{Bold: true, Color: terminal.Yellow}
-	}
-	f.Put(0, h-1, w, terminal.Text(" "+status, style), style)
-	return f
-}
-
-func (a *App) watch(chat int64) {
-	if a.session == nil {
-		return
-	}
-	if w, ok := a.session.Store.(model.ChatWatcher); ok {
-		w.WatchChat(a, chat)
-	}
-}
-
-// drawTitle draws the first row: the client, its account, its mode.
-func (a *App) drawTitle(f *terminal.Frame, l localization.Catalog) {
-	bar := terminal.Style{Reverse: true}
-	left := " " + l.T("app.title")
-	if a.session != nil {
-		if name := a.session.Store.Me().Name(); name != "" {
-			left += " · " + terminal.CleanLine(name)
-		}
-	}
-	right := ""
-	if a.Demo {
-		right += l.T("cli.demo") + " "
-	}
-	if a.ReadOnly {
-		right += l.T("cli.read_only") + " "
-	}
-	rw := min(terminal.Width(right), f.W/2)
-	f.Put(0, 0, f.W-rw, terminal.Text(left, terminal.Style{Reverse: true, Bold: true}), bar)
-	f.Put(f.W-rw, 0, rw, terminal.Text(right, bar), bar)
-}
-
-// drawChats draws the list and the open chat from row top to before bottom,
-// or the one of them the keys go to.
-func (a *App) drawChats(f *terminal.Frame, top, bottom int, l localization.Catalog) {
-	if a.session == nil {
-		if a.openErr == nil {
-			f.Put(1, top, f.W-1, terminal.Text(l.T("history.loading"), terminal.Style{Dim: true}), terminal.Style{})
-		}
-		return
-	}
-	if a.narrow {
-		if a.inChat && a.chat != nil {
-			a.drawChat(f, 0, top, f.W, bottom, l)
-		} else {
-			a.drawList(f, 0, top, f.W, bottom, l)
-		}
-		return
-	}
-	lw := min(max(f.W*35/100, 28), 44)
-	a.drawList(f, 0, top, lw, bottom, l)
-	for y := top; y < bottom; y++ {
-		f.Put(lw, y, 1, terminal.Text("│", terminal.Style{Dim: true}), terminal.Style{})
-	}
-	if a.chat != nil {
-		a.drawChat(f, lw+1, top, f.W-lw-1, bottom, l)
-	} else {
-		f.Put(lw+2, top, f.W-lw-2, terminal.Text(l.T("cli.no_chat"), terminal.Style{Dim: true}), terminal.Style{})
-	}
-}
-
-// drawHelp draws the keys.
-func (a *App) drawHelp(f *terminal.Frame, top, bottom int, l localization.Catalog) {
-	rows := [][2]string{
-		{"", "cli.help_chats"},
-		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
-		{"/", "cli.help_search"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
-		{"", "cli.help_chat"},
-		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"},
-		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
-		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
-		{"", "cli.help_everywhere"},
-		{"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"F1", "cli.help_title"}, {"Ctrl+C", "cli.help_quit"},
-	}
-	for i, row := range rows {
-		y := top + i
-		if y >= bottom {
-			return
-		}
-		if row[0] == "" {
-			f.Put(1, y, f.W-1, terminal.Text(l.T(row[1]), terminal.Style{Bold: true}), terminal.Style{})
-			continue
-		}
-		f.Put(3, y, 18, terminal.Text(row[0], terminal.Style{Color: terminal.Cyan}), terminal.Style{})
-		f.Put(21, y, f.W-21, terminal.Text(l.T(row[1]), terminal.Style{}), terminal.Style{})
-	}
 }

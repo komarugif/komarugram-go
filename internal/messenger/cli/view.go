@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package cli
+
+import (
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/terminal"
+)
+
+// The least the screen draws in, and from what width the list and the chat
+// are side by side.
+const (
+	minWidth, minHeight = 24, 8
+	bothWidth           = 72
+)
+
+// widgets are what the client is drawn with.
+type widgets struct {
+	view *view
+	// problems and status are the rows at the bottom.
+	problems, status *bar
+	sections         *tview.Pages
+	// chats has the list and the open chat, or one of them.
+	chats, listed, opened *tview.Flex
+	tabs, divider, empty  *bar
+	search                *tview.InputField
+	table                 *tview.Table
+	history               *history
+	prompt                *bar
+	refused               *bar
+	settings, accounts    *menu
+	helpPage              *tview.TextView
+	// arranged is how chats was laid out last.
+	arranged arrangement
+}
+
+// arrangement is what the layout of the chats depends on.
+type arrangement struct {
+	w                    int
+	narrow, inChat, open bool
+	searching            bool
+	composer             *tview.TextArea
+	composerRows         int
+}
+
+// view is the whole screen. Its frame starts with the state: see refresh.
+type view struct {
+	*tview.Flex
+	a *App
+	// lines wrapped of what is told, for the frame drawn.
+	problem []line
+}
+
+// build makes the widgets.
+func (a *App) build() {
+	title := newBar(inverse, func(w int) []line { return []line{a.titleLine(w)} })
+	a.problems = newBar(failure, func(int) []line { return a.view.problem })
+	a.status = newBar(plain, func(int) []line { return []line{a.statusLine()} })
+	a.buildList()
+	a.buildChat()
+	a.divider = newBar(plain, func(int) []line {
+		rows := make([]line, 512)
+		for i := range rows {
+			rows[i] = styled(string(tcell.RuneVLine), dim)
+		}
+		return rows
+	})
+	a.empty = newBar(plain, func(int) []line {
+		key := "cli.no_chat"
+		switch {
+		case a.session == nil && a.openErr != nil:
+			return nil
+		case a.session == nil:
+			key = "history.loading"
+		}
+		return []line{styled(" "+a.catalog().T(key), dim)}
+	})
+	a.chats = tview.NewFlex()
+	a.settings, a.accounts = a.newMenu(), a.newMenu()
+	a.helpPage = tview.NewTextView().SetDynamicColors(true)
+	a.helpPage.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey {
+		if k.Key() == tcell.KeyEscape || k.Key() == tcell.KeyEnter || k.Key() == tcell.KeyRune && (k.Rune() == '?' || latin(k.Rune()) == 'q') {
+			a.help = false
+			return nil
+		}
+		return k
+	})
+	a.sections = tview.NewPages().
+		AddPage("chats", a.chats, true, true).
+		AddPage("settings", a.settings, true, false).
+		AddPage("accounts", a.accounts, true, false).
+		AddPage("help", a.helpPage, true, false)
+	a.view = &view{Flex: tview.NewFlex().SetDirection(tview.FlexRow), a: a}
+	a.view.AddItem(title, 1, 0, false).AddItem(a.sections, 0, 1, true).
+		AddItem(a.problems, 0, 0, false).AddItem(a.status, 1, 0, false)
+	a.arrange(arrangement{})
+	a.app.SetRoot(a.view, true)
+	a.app.SetInputCapture(a.key)
+	a.setFocus()
+}
+
+// key takes the keys that work everywhere, and has the focus follow what the
+// others do.
+func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
+	switch k.Key() {
+	case tcell.KeyCtrlC:
+		a.stop()
+		return nil
+	case tcell.KeyCtrlR:
+		a.retry()
+		return nil
+	case tcell.KeyF1:
+		a.help = !a.help
+		a.setFocus()
+		return nil
+	}
+	a.toast = ""
+	if handler := a.focus.InputHandler(); handler != nil {
+		handler(k, func(tview.Primitive) {})
+	}
+	a.setFocus()
+	return nil
+}
+
+func (a *App) stop() {
+	a.quit = true
+	a.app.Stop()
+}
+
+// wantsFocus is the widget the keys go to by the client's state.
+func (a *App) wantsFocus() tview.Primitive {
+	switch {
+	case a.help:
+		return a.helpPage
+	case a.screen == screenSettings:
+		return a.settings.table
+	case a.screen == screenAccounts:
+		return a.accounts.table
+	case a.session != nil && a.inChat && a.chat != nil:
+		if a.refusal(a.catalog()) != "" {
+			return a.history
+		}
+		return a.composer()
+	case a.list.searching:
+		return a.search
+	}
+	return a.table
+}
+
+// setFocus shows the section the state says, and has the keys go to its
+// widget. It is not for a frame, which holds the application's lock.
+func (a *App) setFocus() {
+	section := "chats"
+	switch {
+	case a.help:
+		section = "help"
+	case a.screen == screenSettings:
+		section = "settings"
+	case a.screen == screenAccounts:
+		section = "accounts"
+	}
+	if front, _ := a.sections.GetFrontPage(); front != section {
+		// Pages gives the focus to the page: it is given anew below.
+		a.sections.SwitchToPage(section)
+		a.focus = nil
+	}
+	if p := a.wantsFocus(); p != a.focus {
+		a.focus = p
+		a.app.SetFocus(p)
+	}
+}
+
+// Draw brings the widgets up to date and draws them.
+func (v *view) Draw(screen tcell.Screen) {
+	a, l := v.a, v.a.catalog()
+	x, y, w, h := v.GetRect()
+	if w < minWidth || h < minHeight {
+		put(screen, x, y, w, styled(l.T("cli.small"), plain), plain)
+		screen.HideCursor()
+		return
+	}
+	a.refresh(w, h, l)
+	v.Flex.Draw(screen)
+	if a.wantsFocus() != a.focus {
+		// What the store told changed where the keys go, as the right to
+		// write in the chat.
+		a.later(a.setFocus)
+	}
+}
+
+// refresh gives the widgets what the client and its store have now.
+func (a *App) refresh(w, h int, l localization.Catalog) {
+	if a.toast != "" && !a.Now().Before(a.toastUntil) {
+		a.toast = ""
+	}
+	if a.session != nil {
+		if s, ok := a.session.Store.(model.SendFailureSource); ok {
+			if failed, ok := s.TakeSendFailure(); ok && !failed.AsFile {
+				a.tell(l.T("composer.send_failed") + ": " + failed.Text)
+			}
+		}
+	}
+	a.view.problem = nil
+	if problem := a.problem(l); problem != "" {
+		for _, row := range terminal.Wrap(terminal.CleanLine(problem)+" · Ctrl+R — "+l.T("connection.retry"), w-2) {
+			if len(a.view.problem) < h/3 {
+				a.view.problem = append(a.view.problem, styled(" "+row, failure))
+			}
+		}
+	}
+	a.view.ResizeItem(a.problems, len(a.view.problem), 0)
+
+	narrow := w < bothWidth
+	switch {
+	case a.help:
+		a.helpPage.SetText(helpText(l))
+	case a.screen == screenSettings:
+		note := l.T("cli.settings_where")
+		if a.Demo {
+			note = ""
+		}
+		a.settings.set(l.T("settings.title"), note, a.settingRows(l))
+	case a.screen == screenAccounts:
+		a.accounts.set(l.T("cli.accounts"), "", a.accountRows())
+	default:
+		if a.session != nil {
+			// The title, the folders, the keys, and what is told.
+			a.list.rows, a.list.width = h-3-len(a.view.problem), w
+			if !narrow {
+				a.list.width = listWidth(w)
+			}
+			a.refreshList(l)
+		}
+		n := arrangement{w: w, narrow: narrow, searching: a.list.searching || a.search.GetText() != ""}
+		if n.open = a.session != nil && a.chat != nil; n.open {
+			n.inChat = a.inChat
+			chatWidth := w
+			if !narrow {
+				chatWidth -= listWidth(w) + 1
+			}
+			n.composer, n.composerRows = a.refreshComposer(chatWidth, h, l)
+		}
+		if n != a.arranged {
+			a.arrange(n)
+		}
+	}
+	if a.screen != screenChats || a.help || narrow && !a.inChat {
+		// The chat is out of sight: a store need not follow it.
+		a.watch(0)
+	}
+}
+
+func listWidth(w int) int { return min(max(w*35/100, 28), 44) }
+
+// arrange lays the list and the open chat out.
+func (a *App) arrange(n arrangement) {
+	a.arranged = n
+	a.listed.Clear()
+	if n.searching {
+		a.listed.AddItem(a.search, 1, 0, false)
+	} else {
+		a.listed.AddItem(a.tabs, 1, 0, false)
+	}
+	a.listed.AddItem(a.table, 0, 1, true)
+	a.opened.Clear()
+	if n.open {
+		a.opened.AddItem(a.history, 0, 1, true)
+		if n.composer == nil {
+			a.opened.AddItem(a.refused, n.composerRows, 0, false)
+		} else {
+			a.opened.AddItem(tview.NewFlex().AddItem(a.prompt, 2, 0, false).AddItem(n.composer, 0, 1, true), n.composerRows, 0, false)
+		}
+	} else {
+		a.opened.AddItem(a.empty, 0, 1, false)
+	}
+	a.chats.Clear()
+	switch {
+	case !n.narrow:
+		a.chats.AddItem(a.listed, listWidth(n.w), 0, true).AddItem(a.divider, 1, 0, false).AddItem(a.opened, 0, 1, false)
+	case n.inChat || a.session == nil:
+		a.chats.AddItem(a.opened, 0, 1, true)
+	default:
+		a.chats.AddItem(a.listed, 0, 1, true)
+	}
+}
+
+func (a *App) watch(chat int64) {
+	if a.session == nil {
+		return
+	}
+	if w, ok := a.session.Store.(model.ChatWatcher); ok {
+		w.WatchChat(a, chat)
+	}
+}
+
+// titleLine is the first row: the client, its account, its mode.
+func (a *App) titleLine(w int) line {
+	l := a.catalog()
+	left := " " + l.T("app.title")
+	if a.session != nil {
+		if name := a.session.Store.Me().Name(); name != "" {
+			left += " · " + terminal.CleanLine(name)
+		}
+	}
+	right := ""
+	if a.Demo {
+		right += l.T("cli.demo") + " "
+	}
+	if a.ReadOnly {
+		right += l.T("cli.read_only") + " "
+	}
+	left = terminal.Cut(left, w-terminal.Width(right)-1)
+	return line{{left, inverse.Bold(true)}, {repeat(" ", w-terminal.Width(left)-terminal.Width(right)) + right, inverse}}
+}
+
+// statusLine is the last row: a notice, or the keys.
+func (a *App) statusLine() line {
+	if a.toast != "" {
+		return styled(" "+terminal.CleanLine(a.toast), warning.Bold(true))
+	}
+	hint := "cli.hint_list"
+	switch {
+	case a.help:
+		hint = "cli.hint_help"
+	case a.screen == screenSettings:
+		hint = "cli.hint_settings"
+	case a.screen == screenAccounts:
+		hint = "cli.hint_accounts"
+	case a.inChat:
+		hint = "cli.hint_chat"
+	}
+	return styled(" "+a.catalog().T(hint), dim)
+}
+
+// helpText is the keys, in tview's tags.
+func helpText(l localization.Catalog) string {
+	rows := [][2]string{
+		{"", "cli.help_chats"},
+		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
+		{"/", "cli.help_search"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
+		{"", "cli.help_chat"},
+		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"},
+		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
+		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
+		{"", "cli.help_everywhere"},
+		{"Esc", "cli.help_back"}, {"Ctrl+R", "cli.help_retry"}, {"F1", "cli.help_title"}, {"Ctrl+C", "cli.help_quit"},
+	}
+	out := ""
+	for _, row := range rows {
+		if row[0] == "" {
+			out += " [::b]" + tview.Escape(l.T(row[1])) + "[::-]\n"
+			continue
+		}
+		out += "   [teal]" + row[0] + repeat(" ", 18-terminal.Width(row[0])) + "[-]" + tview.Escape(l.T(row[1])) + "\n"
+	}
+	return out
+}

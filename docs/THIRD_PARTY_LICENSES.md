@@ -1,12 +1,12 @@
 # Third-party licenses
 
-What `messenger` and `kitchen` contain or load that others wrote, and under which licenses. The project's own license, and the two components it loads at run time under stronger terms, are in the README's "License" section.
+What `messenger`, `cli` and `kitchen` contain or load that others wrote, and under which licenses. The project's own license, and the two components it loads at run time under stronger terms, are in the README's "License" section.
 
 A new dependency, an embedded file or a module downloaded at run time gets its row here when it is added (the dependency itself is the maintainer's choice; see AGENTS.md).
 
 ## Go modules
 
-The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists them for Linux and Windows builds:
+The Go modules linked into `messenger`, `cli` and `kitchen`, as `go version -m` lists them for Linux and Windows builds:
 
 | Component | License |
 |---|---|
@@ -39,6 +39,10 @@ The Go modules linked into `messenger` and `kitchen`, as `go version -m` lists t
 | [srwiley/oksvg](https://github.com/srwiley/oksvg), [srwiley/rasterx](https://github.com/srwiley/rasterx) | BSD-3-Clause |
 | [uber-go/zap](https://github.com/uber-go/zap), [multierr](https://github.com/uber-go/multierr), [atomic](https://github.com/uber-go/atomic) | MIT |
 | [OpenTelemetry Go](https://github.com/open-telemetry/opentelemetry-go) (`otel`, `otel/trace`) | Apache-2.0 |
+| [rivo/tview](https://github.com/rivo/tview), [rivo/uniseg](https://github.com/rivo/uniseg) (`cli` alone) | MIT |
+| [gdamore/tcell](https://github.com/gdamore/tcell), [gdamore/encoding](https://github.com/gdamore/encoding) (`cli` alone) | Apache-2.0 |
+| [lucasb-eyer/go-colorful](https://github.com/lucasb-eyer/go-colorful) (`cli` alone) | MIT |
+| `golang.org/x/term` (`cli` alone) | BSD-3-Clause |
 | `golang.org/x/crypto`, `exp`, `exp/shiny`, `image`, `net`, `sync`, `sys`, `text` | BSD-3-Clause |
 | [rsc.io/qr](https://github.com/rsc/qr) | BSD-3-Clause |
 | [Material Symbols](https://fonts.google.com/icons)' `qr_code`, drawn by `iconQRCode` (`internal/messenger/ui/icons.go`) | Apache-2.0 |

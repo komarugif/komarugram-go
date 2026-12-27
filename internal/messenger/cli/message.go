@@ -9,13 +9,13 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	"github.com/gdamore/tcell/v2"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/sendfiles"
 	"komarugram/internal/terminal"
 )
-
-func repeat(s string, n int) string { return strings.Repeat(s, max(n, 0)) }
 
 // spoilerMark takes the place of a character under a spoiler.
 const spoilerMark = '░'
@@ -89,9 +89,6 @@ func (v *chatView) senderName(m model.Message, l localization.Catalog) string {
 	return terminal.CleanLine(l.ChatTitle(v.chat))
 }
 
-// nameColors are the colors of the names in a chat.
-var nameColors = []terminal.Color{terminal.Red, terminal.Green, terminal.Yellow, terminal.Blue, terminal.Magenta, terminal.Cyan}
-
 func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Local().Date()
 	by, bm, bd := b.Local().Date()
@@ -101,43 +98,42 @@ func sameDay(a, b time.Time) bool {
 // messageLines are the rows of message i of v: its day when it is the first
 // of it, who wrote it when that is another than the one before, and what it
 // says after its time.
-func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []terminal.Line {
+func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	m := v.messages[i]
 	w := max(v.w-1, 4)
-	dim := terminal.Style{Dim: true}
-	var out []terminal.Line
+	var out []line
 	newDay := i == 0 || !sameDay(v.messages[i-1].Date, m.Date)
 	if newDay && !m.Date.IsZero() {
 		day := " " + l.DayOfMonth(m.Date.Local(), a.Now(), true) + " "
 		side := (w - terminal.Width(day)) / 2
-		out = append(out, terminal.Text(repeat("─", side)+day+repeat("─", side), dim))
+		out = append(out, styled(repeat("─", side)+day+repeat("─", side), dim))
 	}
 	if m.Kind == model.MessageService {
 		ctx := localization.ServiceContext{Chat: l.ChatTitle(v.chat), Channel: v.chat.Kind == model.KindChannel, Now: a.Now()}
 		if m.ReplyToMessageID != 0 {
 			ctx.Pinned, ctx.PinnedGone = a.lookup(v, m.ReplyToMessageID)
 		}
-		text := terminal.CleanLine(l.Service(m, ctx))
-		if text == "" {
-			text = l.T("history.service")
+		words := terminal.CleanLine(l.Service(m, ctx))
+		if words == "" {
+			words = l.T("history.service")
 		}
-		for _, line := range terminal.Wrap(text, w-2) {
-			out = append(out, terminal.Text(repeat(" ", (w-terminal.Width(line))/2)+line, dim))
+		for _, row := range terminal.Wrap(words, w-2) {
+			out = append(out, styled(repeat(" ", (w-terminal.Width(row))/2)+row, dim))
 		}
 		return out
 	}
 
 	name := v.senderName(m, l)
 	if newDay || v.messages[i-1].Kind == model.MessageService || v.messages[i-1].Outgoing != m.Outgoing || v.messages[i-1].SenderID != m.SenderID || v.senderName(v.messages[i-1], l) != name {
-		style := terminal.Style{Bold: true}
+		style := bold
 		if !m.Outgoing {
-			style.Color = nameColors[uint64(m.SenderID)%uint64(len(nameColors))]
+			style = style.Foreground(nameColors[uint64(m.SenderID)%uint64(len(nameColors))])
 		}
-		line := terminal.Text(name, style)
+		who := styled(name, style)
 		if m.PostAuthor != "" {
-			line = append(line, terminal.Span{Text: " · " + terminal.CleanLine(m.PostAuthor), Style: dim})
+			who = append(who, span{" · " + terminal.CleanLine(m.PostAuthor), dim})
 		}
-		out = append(out, line)
+		out = append(out, who)
 	}
 
 	stamp := "15:04"
@@ -146,9 +142,9 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []termina
 	}
 	margin := len(stamp) + 1
 	first := len(out)
-	put := func(text string, style terminal.Style) {
-		for _, line := range terminal.Wrap(text, w-margin) {
-			out = append(out, terminal.Line{{Text: repeat(" ", margin)}, {Text: line, Style: style}})
+	put := func(words string, style tcell.Style) {
+		for _, row := range terminal.Wrap(words, w-margin) {
+			out = append(out, line{{repeat(" ", margin), plain}, {row, style}})
 		}
 	}
 	a.putContent(v, m, w-margin, put, l)
@@ -156,12 +152,12 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []termina
 		put(l.T("history.empty_message"), dim)
 	}
 	if !m.Date.IsZero() {
-		out[first][0] = terminal.Span{Text: m.Date.Local().Format(stamp) + " ", Style: dim}
+		out[first][0] = span{m.Date.Local().Format(stamp) + " ", dim}
 	}
 	if marks, style := a.marks(v, m, l); marks != "" {
 		last := len(out) - 1
-		if out[last].Width()+1+terminal.Width(marks) <= w {
-			out[last] = append(out[last], terminal.Span{Text: " " + marks, Style: style})
+		if out[last].width()+1+terminal.Width(marks) <= w {
+			out[last] = append(out[last], span{" " + marks, style})
 		} else {
 			put(marks, style)
 		}
@@ -188,8 +184,7 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 }
 
 // putContent puts what m says, in the order Telegram's clients draw it.
-func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, terminal.Style), l localization.Catalog) {
-	dim, accent := terminal.Style{Dim: true}, terminal.Style{Color: terminal.Blue}
+func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), l localization.Catalog) {
 	if m.ForwardName != "" {
 		put(l.Format("history.forwarded_from", map[string]string{"name": terminal.CleanLine(m.ForwardName)}), dim)
 	}
@@ -204,13 +199,13 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 		put(terminal.Cut("│ "+quote, w), dim)
 	}
 	if line := a.mediaLine(m, l); line != "" {
-		put(line, accent)
+		put(line, link)
 	}
 	if text := strings.TrimRight(markText(m.Text, m.Entities, !v.revealed[m.Key.MessageID], true), "\n "); text != "" {
-		put(terminal.Clean(text), terminal.Style{})
+		put(terminal.Clean(text), plain)
 	}
 	if p := m.Poll; p != nil {
-		put(terminal.CleanLine(p.Question), terminal.Style{Bold: true})
+		put(terminal.CleanLine(p.Question), bold)
 		for _, answer := range p.Answers {
 			mark := "○"
 			if answer.Chosen {
@@ -220,22 +215,22 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 			if p.ShowResults() {
 				line += fmt.Sprintf(" — %d", answer.Voters)
 			}
-			put(line, terminal.Style{})
+			put(line, plain)
 		}
 	}
 	if t := m.Todo; t != nil {
-		put(terminal.CleanLine(t.Title), terminal.Style{Bold: true})
+		put(terminal.CleanLine(t.Title), bold)
 		for _, item := range t.Items {
 			mark := "[ ]"
 			if item.CompletedBy != 0 {
 				mark = "[x]"
 			}
-			put(mark+" "+terminal.CleanLine(item.Text), terminal.Style{})
+			put(mark+" "+terminal.CleanLine(item.Text), plain)
 		}
 	}
 	if p := m.Place; p != nil {
 		if line := terminal.CleanLine(p.Title + " " + p.Address); line != "" {
-			put(line, terminal.Style{})
+			put(line, plain)
 		}
 	}
 	if c := m.Contact; c != nil {
@@ -243,7 +238,7 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 		if !a.Preferences.Global().VisualPrivacy {
 			line += " " + c.Phone
 		}
-		put(terminal.CleanLine(line), terminal.Style{})
+		put(terminal.CleanLine(line), plain)
 	}
 	if p := m.WebPage; p != nil {
 		if line := terminal.CleanLine(p.Title); line != "" {
@@ -310,8 +305,8 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 
 // marks are what follows a message: that it was edited or deleted, and how
 // far one of the account's went.
-func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (string, terminal.Style) {
-	style := terminal.Style{Dim: true}
+func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (string, tcell.Style) {
+	style := dim
 	look := a.Preferences.Global().Look
 	var parts []string
 	if m.Deleted {
@@ -330,7 +325,7 @@ func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (strin
 	}
 	switch {
 	case m.SendError != "":
-		style = terminal.Style{Color: terminal.Red}
+		style = failure
 		parts = append(parts, "✗ "+l.T("composer.send_failed"))
 	case m.Sending:
 		parts = append(parts, "…")

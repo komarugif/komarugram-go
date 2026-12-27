@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/terminal"
@@ -16,11 +19,16 @@ import (
 type chatList struct {
 	// tab is the folder shown, by its place in tabs.
 	tab int
-	// selected is the chat chosen, and index its place, for when it goes.
+	// selected is the chat chosen, and index its place, for when it goes;
+	// top is the first on the screen.
 	selected   int64
 	index, top int
-	search     editor
-	searching  bool
+	// width and rows are the cells of the screen the list has.
+	width, rows int
+	searching   bool
+	// chats and tabs are those of the last frame, or of the key taken.
+	chats []model.Chat
+	tabs  []tab
 }
 
 // tab is a folder, or the archive.
@@ -30,7 +38,7 @@ type tab struct {
 	archive bool
 }
 
-func (a *App) tabs(l localization.Catalog, dialogs []model.Chat) []tab {
+func (a *App) folders(l localization.Catalog, dialogs []model.Chat) []tab {
 	var out []tab
 	for _, folder := range a.session.Store.Folders() {
 		title := terminal.CleanLine(folder.Title)
@@ -49,10 +57,11 @@ func (a *App) tabs(l localization.Catalog, dialogs []model.Chat) []tab {
 	return out
 }
 
-// listed are the chats of the list, with the tab they are of.
-func (a *App) listed(l localization.Catalog) (chats []model.Chat, tabs []tab) {
+// refreshList takes the chats of the list, and the folders, from the store.
+func (a *App) refreshList(l localization.Catalog) {
+	var chats []model.Chat
 	dialogs := model.DialogsOf(a.session.Store)
-	tabs = a.tabs(l, dialogs)
+	tabs := a.folders(l, dialogs)
 	a.list.tab = min(a.list.tab, len(tabs)-1)
 	switch t := tabs[a.list.tab]; {
 	case t.archive:
@@ -64,7 +73,7 @@ func (a *App) listed(l localization.Catalog) (chats []model.Chat, tabs []tab) {
 	default:
 		chats = t.folder.Chats(dialogs)
 	}
-	if query := strings.ToLower(strings.TrimSpace(a.list.search.text)); query != "" {
+	if query := strings.ToLower(strings.TrimSpace(a.search.GetText())); query != "" {
 		var found []model.Chat
 		for _, c := range chats {
 			if strings.Contains(strings.ToLower(l.ChatTitle(c)), query) {
@@ -73,7 +82,14 @@ func (a *App) listed(l localization.Catalog) (chats []model.Chat, tabs []tab) {
 		}
 		chats = found
 	}
-	return chats, tabs
+	s := &a.list
+	s.chats, s.tabs = chats, tabs
+	s.place(chats)
+	// The chosen chat is shown whole: the table knows of rows alone.
+	rows := max(s.rows/listRow, 1)
+	s.top = max(min(s.top, s.index), s.index-rows+1)
+	s.top = max(min(s.top, len(chats)-rows), 0)
+	a.table.Select(s.index*listRow, 0).SetOffset(s.top*listRow, 0)
 }
 
 // place finds the chosen chat among chats, or the one that took its place.
@@ -87,72 +103,100 @@ func (s *chatList) place(chats []model.Chat) {
 	}
 }
 
-func (a *App) listKey(k terminal.Key) {
+// buildList makes the widgets of the list.
+func (a *App) buildList() {
+	a.table = tview.NewTable().SetContent(listContent{a: a}).SetSelectable(true, false).SetSelectedStyle(inverse)
+	a.table.SetInputCapture(a.listKey)
+	a.search = tview.NewInputField().SetLabel(" / ").SetLabelStyle(bold).SetFieldStyle(bold)
+	a.search.SetInputCapture(a.searchKey)
+	a.search.SetChangedFunc(func(string) { a.list.index, a.list.selected = 0, 0 })
+	a.tabs = newBar(plain, func(int) []line {
+		// The one shown is the first: there may be more than fit.
+		var out line
+		for i := range a.list.tabs {
+			style := dim
+			if i == 0 {
+				style = accent.Bold(true)
+			}
+			out = append(out, span{" " + a.list.tabs[(a.list.tab+i)%len(a.list.tabs)].title + " ", style})
+		}
+		return []line{out}
+	})
+	a.listed = tview.NewFlex().SetDirection(tview.FlexRow)
+}
+
+// moveList chooses the chat by places from the chosen one.
+func (a *App) moveList(by int) {
+	if s := &a.list; len(s.chats) > 0 {
+		s.index = max(min(s.index+by, len(s.chats)-1), 0)
+		s.selected = s.chats[s.index].ID
+	}
+}
+
+// endSearch shows the folder again.
+func (a *App) endSearch() {
+	a.list.searching = false
+	a.search.SetText("")
+}
+
+// listKey takes a key of the list, and returns nil: the choice is of a chat,
+// which moves as messages come, not of the table's row.
+func (a *App) listKey(k *tcell.EventKey) *tcell.EventKey {
 	s := &a.list
 	if a.session == nil {
-		switch latin(k.Rune) {
-		case 'q':
-			a.quit = true
-		case 'a':
-			a.screen = screenAccounts
+		if k.Key() == tcell.KeyRune {
+			switch latin(k.Rune()) {
+			case 'q':
+				a.stop()
+			case 'a':
+				a.screen = screenAccounts
+			}
 		}
-		return
+		return nil
 	}
-	chats, tabs := a.listed(a.catalog())
-	s.place(chats)
-	move := func(by int) {
-		if len(chats) > 0 {
-			s.index = max(min(s.index+by, len(chats)-1), 0)
-			s.selected = chats[s.index].ID
-		}
-	}
+	a.refreshList(a.catalog())
 	turn := func(by int) {
-		*s = chatList{tab: (s.tab + by + len(tabs)) % len(tabs)}
+		a.endSearch()
+		*s = chatList{tab: (s.tab + by + len(s.tabs)) % len(s.tabs), width: s.width, rows: s.rows}
 	}
-	switch k.Code {
-	case terminal.Up:
-		move(-1)
-	case terminal.Down:
-		move(1)
-	case terminal.PageUp:
-		move(-10)
-	case terminal.PageDown:
-		move(10)
-	case terminal.Home:
-		move(-len(chats))
-	case terminal.End:
-		move(len(chats))
-	case terminal.Tab:
+	page := max(s.rows/listRow-1, 1)
+	switch k.Key() {
+	case tcell.KeyUp:
+		a.moveList(-1)
+	case tcell.KeyDown:
+		a.moveList(1)
+	case tcell.KeyPgUp:
+		a.moveList(-page)
+	case tcell.KeyPgDn:
+		a.moveList(page)
+	case tcell.KeyHome:
+		a.moveList(-len(s.chats))
+	case tcell.KeyEnd:
+		a.moveList(len(s.chats))
+	case tcell.KeyTab:
 		turn(1)
-	case terminal.BackTab:
+	case tcell.KeyBacktab:
 		turn(-1)
-	case terminal.Enter, terminal.Right:
-		if s.searching && k.Code == terminal.Right && s.search.edit(k) {
-			return
-		}
+	case tcell.KeyEnter, tcell.KeyRight:
 		s.searching = false
-		if len(chats) > 0 {
-			a.openChat(chats[s.index])
+		if len(s.chats) > 0 {
+			a.openChat(s.chats[s.index])
 		}
-	case terminal.Escape:
-		s.search, s.searching = editor{}, false
-	default:
-		if s.searching {
-			s.search.edit(k)
-			s.index = 0
-			return
+	case tcell.KeyEscape:
+		a.endSearch()
+	case tcell.KeyRune:
+		if k.Modifiers()&(tcell.ModAlt|tcell.ModCtrl) != 0 {
+			return nil
 		}
-		if k.Code != terminal.Char || k.Ctrl || k.Alt {
-			return
-		}
-		switch latin(k.Rune) {
+		switch latin(k.Rune()) {
 		case '/', '.':
 			// "." is the key of "/" in the Russian layout.
-			s.search, s.searching = editor{}, true
+			a.search.SetText("")
+			s.searching = true
 		case 'j':
-			move(1)
+			a.moveList(1)
 		case 'k':
-			move(-1)
+			a.moveList(-1)
 		case 's':
 			a.screen = screenSettings
 		case 'a':
@@ -160,9 +204,19 @@ func (a *App) listKey(k terminal.Key) {
 		case '?', ',':
 			a.help = true
 		case 'q':
-			a.quit = true
+			a.stop()
 		}
 	}
+	return nil
+}
+
+// searchKey has the keys that move and open work while a search is written.
+func (a *App) searchKey(k *tcell.EventKey) *tcell.EventKey {
+	switch k.Key() {
+	case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyEnter, tcell.KeyEscape, tcell.KeyTab, tcell.KeyBacktab:
+		return a.listKey(k)
+	}
+	return k
 }
 
 // openChat shows c, with the keys going to it.
@@ -176,7 +230,7 @@ func (a *App) openChat(c model.Chat) {
 		return
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}}
+		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}}
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {
@@ -187,80 +241,68 @@ func (a *App) openChat(c model.Chat) {
 // listRow is how many rows a chat takes.
 const listRow = 2
 
-func (a *App) drawList(f *terminal.Frame, x, top, w, bottom int, l localization.Catalog) {
-	s := &a.list
-	chats, tabs := a.listed(l)
-	s.place(chats)
-	// The tabs, the one shown first: there may be more than fit.
-	var line terminal.Line
-	if s.searching || s.search.text != "" {
-		line = terminal.Text(" / "+s.search.text, terminal.Style{Bold: true})
-		if s.searching && !a.inChat {
-			f.Cursor, f.CursorX, f.CursorY = true, min(x+3+terminal.Width(s.search.text[:s.search.at]), x+w-1), top
-		}
-	} else {
-		for i := range tabs {
-			style := terminal.Style{Dim: true}
-			if i == 0 {
-				style = terminal.Style{Bold: true, Color: terminal.Cyan}
-			}
-			line = append(line, terminal.Span{Text: " " + tabs[(s.tab+i)%len(tabs)].title + " ", Style: style})
-		}
-	}
-	f.Put(x, top, w, line, terminal.Style{})
-	top++
-	rows := max((bottom-top)/listRow, 1)
-	s.top = max(min(s.top, s.index), s.index-rows+1)
-	s.top = max(min(s.top, len(chats)-rows), 0)
-	if len(chats) == 0 {
-		text := l.T("chat.not_found")
-		if s.search.text == "" && len(model.DialogsOf(a.session.Store)) == 0 {
-			text = l.T("history.loading")
-		}
-		f.Put(x+1, top, w-1, terminal.Text(text, terminal.Style{Dim: true}), terminal.Style{})
-		return
-	}
-	for i := s.top; i < len(chats) && i < s.top+rows; i++ {
-		a.drawListed(f, x, top+(i-s.top)*listRow, w, bottom, chats[i], i == s.index, l)
-	}
+// listContent is the list as the table asks for it, by the cells on the
+// screen alone: a chat is two rows, its name and time, and its last message
+// and how many are unread. They are one column: a table's columns are as wide
+// in every row, and a last message has more to say than a time.
+type listContent struct {
+	tview.TableContentReadOnly
+	a *App
 }
 
-// drawListed draws chat c of the list on two rows: its name and time, its
-// last message and how many are unread.
-func (a *App) drawListed(f *terminal.Frame, x, y, w, bottom int, c model.Chat, selected bool, l localization.Catalog) {
-	base := terminal.Style{Reverse: selected && !a.inChat}
-	mark := " "
-	if selected {
+func (c listContent) GetRowCount() int    { return max(len(c.a.list.chats)*listRow, 1) }
+func (c listContent) GetColumnCount() int { return 1 }
+
+func (c listContent) GetCell(row, _ int) *tview.TableCell {
+	a, l := c.a, c.a.catalog()
+	if len(a.list.chats) == 0 {
+		key := "chat.not_found"
+		if a.session == nil || a.search.GetText() == "" && len(model.DialogsOf(a.session.Store)) == 0 {
+			key = "history.loading"
+		}
+		return tview.NewTableCell(" " + tview.Escape(l.T(key))).SetStyle(dim).SetSelectable(false)
+	}
+	i := row / listRow
+	if i >= len(a.list.chats) {
+		return nil
+	}
+	chat, chosen := a.list.chats[i], i == a.list.index
+	mark, style := " ", plain
+	if chosen {
 		mark = "▌"
+		if !a.inChat {
+			style = inverse
+		}
 	}
-	title := terminal.CleanLine(l.ChatTitle(c))
-	when := ""
-	if !c.LastTime.IsZero() {
-		when = " " + l.ChatTime(c.LastTime.Local(), a.Now()) + " "
+	// cell has left at the one end of the row and right at the other, each
+	// under a tag of its own. What others wrote is no tag.
+	cell := func(left, leftTag, right, rightTag string) *tview.TableCell {
+		left = terminal.Cut(mark+left, a.list.width-terminal.Width(right)-1)
+		pad := repeat(" ", a.list.width-terminal.Width(left)-terminal.Width(right))
+		return tview.NewTableCell(leftTag + tview.Escape(left) + "[-:-:-]" + pad + rightTag + tview.Escape(right)).SetStyle(style).SetTransparency(false)
 	}
-	ww := terminal.Width(when)
-	bold, dim := base, base
-	bold.Bold, dim.Dim = true, !base.Reverse
-	f.Put(x, y, w-ww, terminal.Line{{Text: mark, Style: base}, {Text: title, Style: bold}}, base)
-	f.Put(x+w-ww, y, ww, terminal.Text(when, dim), base)
-	if y+1 >= bottom {
-		return
+	title := terminal.CleanLine(l.ChatTitle(chat))
+	if row%listRow == 0 {
+		when := ""
+		if !chat.LastTime.IsZero() {
+			when = l.ChatTime(chat.LastTime.Local(), a.Now()) + " "
+		}
+		// The table marks the row chosen, a chat's first; the second has
+		// the mark of its style.
+		return cell(title, "[::b]", when, "[::d]").SetSelectedStyle(style)
 	}
-	unread := ""
-	if c.Unread > 0 {
-		unread = " " + strconv.Itoa(c.Unread) + " "
+	unread, badge := "", "[teal::b]"
+	if chat.Unread > 0 {
+		unread = strconv.Itoa(chat.Unread) + " "
 	}
-	uw := terminal.Width(unread)
-	badge := bold
-	if badge.Color = terminal.Cyan; c.Muted {
-		badge = dim
+	if chat.Muted {
+		badge = "[::d]"
 	}
-	last := c.Last
+	last := chat.Last
 	last.Text = maskSpoilers(last.Text, last.Entities)
-	sender, text := l.Preview(last, title, c.Kind == model.KindChannel)
+	sender, words := l.Preview(last, title, chat.Kind == model.KindChannel)
 	if sender != "" {
-		text = sender + ": " + text
+		words = sender + ": " + words
 	}
-	f.Put(x, y+1, w-uw, terminal.Line{{Text: mark, Style: base}, {Text: terminal.CleanLine(text), Style: dim}}, base)
-	f.Put(x+w-uw, y+1, uw, terminal.Text(unread, badge), base)
+	return cell(terminal.CleanLine(words), "[::d]", unread, badge).SetSelectable(false)
 }

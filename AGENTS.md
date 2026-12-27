@@ -32,7 +32,7 @@ Russian; code, comments and docs are in English.
 | `cmd/script-fonts` | Makes the catalog of the Noto fonts a browser's client downloads for scripts its own fonts lack (`internal/messenger/scriptfonts/index.json`), pinned to commits |
 | `cmd/emoji-pack` | Makes the catalog of emoji packs built into the client (`official`: Telegram Desktop's emoji sets, pinned to commits), and catalogs of a directory |
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
-| `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, and the terminal under it: raw mode, keys, widths of text, the screen, on `golang.org/x/sys` alone. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal |
+| `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, on [tview](https://github.com/rivo/tview) with tcell v2, and the terminal under it: today's and old ones, their character sets, the focus, text cleaned for it. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal, and given to tview's widgets through `tview.Escape`, or its brackets are tags. A frame (`view.Draw`) holds tview's lock: nothing in it may move the focus or switch `Pages` |
 | `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |

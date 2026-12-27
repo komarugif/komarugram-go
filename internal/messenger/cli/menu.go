@@ -6,6 +6,9 @@ import (
 	"log"
 	"slices"
 
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/terminal"
@@ -26,34 +29,30 @@ type row struct {
 	setting bool
 }
 
-// menu is a section of rows.
-type menu struct{ index, top int }
-
-// place keeps the chosen row on one that does something.
-func (s *menu) place(rows []row, dir int) {
-	s.index = max(min(s.index, len(rows)-1), 0)
-	for i := s.index; i >= 0 && i < len(rows); i += dir {
-		if rows[i].act != nil {
-			s.index = i
-			return
-		}
-	}
-	// None that way: the nearest the other way.
-	for i := s.index; i >= 0 && i < len(rows); i -= dir {
-		if rows[i].act != nil {
-			s.index = i
-			return
-		}
-	}
+// menu is a section of rows: a table under a title.
+type menu struct {
+	*tview.Flex
+	table       *tview.Table
+	title, note string
+	rows        []row
 }
 
-func (a *App) menuKey(s *menu, rows []row, k terminal.Key) {
-	s.place(rows, 1)
+func (a *App) newMenu() *menu {
+	m := &menu{Flex: tview.NewFlex().SetDirection(tview.FlexRow), table: tview.NewTable().SetSelectable(true, false).SetSelectedStyle(inverse)}
+	title := newBar(plain, func(int) []line {
+		out := styled(" "+m.title, bold)
+		if m.note != "" {
+			out = append(out, span{" · " + m.note, dim})
+		}
+		return []line{out}
+	})
+	m.AddItem(title, 2, 0, false).AddItem(m.table, 0, 1, true)
 	act := func(dir int) {
-		if s.index >= len(rows) || rows[s.index].act == nil {
+		i, _ := m.table.GetSelection()
+		if i >= len(m.rows) || m.rows[i].act == nil {
 			return
 		}
-		r := rows[s.index]
+		r := m.rows[i]
 		if r.setting && a.SettingsBusy != nil && a.SettingsBusy() {
 			a.tell(a.catalog().T("cli.settings_busy"))
 			return
@@ -67,85 +66,65 @@ func (a *App) menuKey(s *menu, rows []row, k terminal.Key) {
 			a.tellStore()
 		}
 	}
-	switch k.Code {
-	case terminal.Up:
-		s.index--
-		s.place(rows, -1)
-	case terminal.Down:
-		s.index++
-		s.place(rows, 1)
-	case terminal.PageUp:
-		s.index -= 10
-		s.place(rows, -1)
-	case terminal.PageDown:
-		s.index += 10
-		s.place(rows, 1)
-	case terminal.Home:
-		s.index = 0
-		s.place(rows, 1)
-	case terminal.End:
-		s.index = len(rows) - 1
-		s.place(rows, -1)
-	case terminal.Enter:
-		act(1)
-	case terminal.Right, terminal.Left:
-		if s.index < len(rows) && rows[s.index].setting {
-			if k.Code == terminal.Left {
-				act(-1)
-			} else {
+	m.table.SetSelectedFunc(func(int, int) { act(1) })
+	m.table.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey {
+		i, _ := m.table.GetSelection()
+		switch k.Key() {
+		case tcell.KeyEscape:
+			a.screen = screenChats
+			return nil
+		case tcell.KeyLeft, tcell.KeyRight:
+			if i < len(m.rows) && m.rows[i].setting {
+				if k.Key() == tcell.KeyLeft {
+					act(-1)
+				} else {
+					act(1)
+				}
+			}
+			return nil
+		case tcell.KeyRune:
+			switch r := latin(k.Rune()); r {
+			case ' ':
 				act(1)
+				return nil
+			case 'q':
+				a.screen = screenChats
+				return nil
+			default:
+				// The table has letters for moving, in the Latin layout.
+				return tcell.NewEventKey(tcell.KeyRune, r, k.Modifiers())
 			}
 		}
-	case terminal.Escape:
-		a.screen = screenChats
-	case terminal.Char:
-		switch {
-		case k.Ctrl || k.Alt:
-		case k.Rune == ' ':
-			act(1)
-		case latin(k.Rune) == 'q':
-			a.screen = screenChats
-		}
-	}
+		return k
+	})
+	return m
 }
 
-// draw draws the section from row top to before bottom.
-func (s *menu) draw(f *terminal.Frame, top, bottom int, title, note string, rows []row) {
-	line := terminal.Text(" "+title, terminal.Style{Bold: true})
-	if note != "" {
-		line = append(line, terminal.Span{Text: " · " + note, Style: terminal.Style{Dim: true}})
-	}
-	f.Put(0, top, f.W, line, terminal.Style{})
-	top += 2
-	s.place(rows, 1)
-	n := max(bottom-top, 1)
-	s.top = max(min(s.top, s.index), s.index-n+1)
-	if s.index > 0 && s.top == s.index && rows[s.index-1].act == nil {
-		// The title of the first group shows with its first row.
-		s.top--
-	}
-	s.top = max(min(s.top, len(rows)-n), 0)
-	for i := s.top; i < len(rows) && i < s.top+n; i++ {
-		r, y := rows[i], top+i-s.top
+// set makes rows those of the section. The table keeps the place chosen, and
+// passes the titles over.
+func (m *menu) set(title, note string, rows []row) {
+	m.title, m.note, m.rows = title, note, rows
+	m.table.Clear()
+	for i, r := range rows {
 		if r.act == nil {
-			f.Put(1, y, f.W-1, terminal.Text(r.text, terminal.Style{Bold: true, Color: terminal.Cyan}), terminal.Style{})
+			m.table.SetCell(i, 0, tview.NewTableCell(" "+tview.Escape(r.text)).SetStyle(accent.Bold(true)).SetSelectable(false))
 			continue
 		}
-		style := terminal.Style{Reverse: i == s.index}
-		mark := "  "
-		if i == s.index {
-			mark = "▌ "
-		}
+		words := "  "
 		if r.toggle {
-			if mark += "[ ] "; r.on {
-				mark = mark[:len(mark)-len("[ ] ")] + "[x] "
+			if words += "[ ] "; r.on {
+				words = "  [x] "
 			}
 		}
-		text := mark + r.text
+		words += r.text
 		if r.value != "" {
-			text += ": " + r.value
+			words += ": " + r.value
 		}
-		f.Put(1, y, f.W-1, terminal.Text(text, style), style)
+		m.table.SetCell(i, 0, tview.NewTableCell(tview.Escape(words)+" ").SetStyle(plain).SetExpansion(1))
+	}
+	if i, _ := m.table.GetSelection(); i <= 1 {
+		// The title of the first group shows with its first row.
+		m.table.SetOffset(0, 0)
 	}
 }
 

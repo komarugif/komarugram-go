@@ -3,64 +3,12 @@
 package terminal
 
 import (
-	"io"
+	"os"
 	"slices"
-	"strings"
 	"testing"
-	"time"
+
+	"github.com/gdamore/tcell/v2"
 )
-
-func TestDecoder(t *testing.T) {
-	for in, want := range map[string][]Key{
-		"aя":                            {{Rune: 'a'}, {Rune: 'я'}},
-		"\r\n":                          {{Code: Enter}, {Rune: 'j', Ctrl: true}},
-		"\x0f\x7f\t":                    {{Rune: 'o', Ctrl: true}, {Code: Backspace}, {Code: Tab}},
-		"\x1b[A\x1bOB":                  {{Code: Up}, {Code: Down}},
-		"\x1b[1;5C":                     {{Code: Right, Ctrl: true}},
-		"\x1b[5~\x1b[3~":                {{Code: PageUp}, {Code: Delete}},
-		"\x1b\r\x1bb":                   {{Code: Enter, Alt: true}, {Rune: 'b', Alt: true}},
-		"\x1b[?1;2cx":                   {{Rune: 'x'}},
-		"\x1b[I\x1b[O":                  {{Code: FocusIn}, {Code: FocusOut}},
-		"\x1bOP\x1b[15~":                {{Code: Function, Rune: 1}, {Code: Function, Rune: 5}},
-		"\xff\xc2\x9bb":                 {{Rune: 'b'}},
-		"\x1b[200~a\rb\x1b[A\x1b[201~c": {{Code: Paste, Text: "a\nb\x1b[A"}, {Rune: 'c'}},
-	} {
-		var whole Decoder
-		if got := whole.Feed([]byte(in)); !slices.Equal(got, want) {
-			t.Errorf("%q: %+v, want %+v", in, got, want)
-		}
-		// The same byte by byte, as a slow connection brings it.
-		var slow Decoder
-		var got []Key
-		for i := range len(in) {
-			got = append(got, slow.Feed([]byte{in[i]})...)
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%q byte by byte: %+v, want %+v", in, got, want)
-		}
-	}
-}
-
-// Escape alone is a key once nothing follows it.
-func TestLoneEscape(t *testing.T) {
-	r, w := io.Pipe()
-	keys, done := make(chan Key), make(chan struct{})
-	defer close(done)
-	go readKeys(r, keys, done)
-	io.WriteString(w, "\x1b")
-	select {
-	case k := <-keys:
-		if k.Code != Escape {
-			t.Errorf("got %+v", k)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no key")
-	}
-	w.Close()
-	if _, ok := <-keys; ok {
-		t.Error("a key after the terminal was gone")
-	}
-}
 
 // What others write cannot drive the terminal.
 func TestClean(t *testing.T) {
@@ -112,25 +60,69 @@ func TestWrap(t *testing.T) {
 	}
 }
 
-// Only the rows that changed are written again.
-func TestScreen(t *testing.T) {
-	var out strings.Builder
-	s := NewScreen(&out)
-	frame := func(second string) *Frame {
-		f := NewFrame(20, 2)
-		f.Put(0, 0, 10, Text("first", Style{}), Style{})
-		f.Put(10, 0, 10, Text("beside", Style{Bold: true}), Style{})
-		f.Put(0, 1, 6, Text(second, Style{}), Style{})
-		return f
+// Focus is told and kept from tview, and a paste keeps its lines however it
+// ends them.
+func TestScreenEvents(t *testing.T) {
+	inner := tcell.NewSimulationScreen("")
+	if err := inner.Init(); err != nil {
+		t.Fatal(err)
 	}
-	f := frame("second")
-	if got := f.String(); got != "first     beside\nsecond" {
-		t.Errorf("frame: %q", got)
+	defer inner.Fini()
+	var told []bool
+	s := OnScreen(inner, func(on bool) { told = append(told, on) })
+	next := func(e tcell.Event) tcell.Event {
+		if err := inner.PostEvent(e); err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if e := s.PollEvent(); !isResize(e) {
+				return e
+			}
+		}
 	}
-	s.Draw(f)
-	out.Reset()
-	s.Draw(frame("a longer one"))
-	if got := out.String(); strings.Contains(got, "first") || !strings.Contains(got, "a lon…") {
-		t.Errorf("drew %q", got)
+	line := func() *tcell.EventKey { return tcell.NewEventKey(tcell.KeyCtrlJ, 0, tcell.ModCtrl) }
+	inner.PostEvent(tcell.NewEventFocus(false))
+	inner.PostEvent(tcell.NewEventFocus(true))
+	if e, ok := next(line()).(*tcell.EventKey); !ok || e.Key() != tcell.KeyCtrlJ {
+		t.Errorf("Ctrl+J came as %v", e)
+	}
+	if !slices.Equal(told, []bool{false, true}) {
+		t.Errorf("told of the focus %v", told)
+	}
+	altEnter := tcell.NewEventKey(tcell.KeyRune, 'm', tcell.ModAlt|tcell.ModCtrl)
+	if e, ok := next(altEnter).(*tcell.EventKey); !ok || e.Key() != tcell.KeyEnter || e.Modifiers() != tcell.ModAlt {
+		t.Errorf("Alt+Enter came as %v", e)
+	}
+	next(tcell.NewEventPaste(true))
+	if e, ok := next(line()).(*tcell.EventKey); !ok || e.Key() != tcell.KeyEnter {
+		t.Errorf("a pasted line feed came as %v", e)
+	}
+	next(tcell.NewEventPaste(false))
+	if e, ok := next(line()).(*tcell.EventKey); !ok || e.Key() != tcell.KeyCtrlJ {
+		t.Errorf("after the paste Ctrl+J came as %v", e)
+	}
+}
+
+func isResize(e tcell.Event) bool { _, ok := e.(*tcell.EventResize); return ok }
+
+// The C locale is UTF-8 on a terminal of today alone.
+func TestCharset(t *testing.T) {
+	for _, c := range []struct{ locale, term, want string }{
+		{"C", "xterm-256color", "C.UTF-8"},
+		{"POSIX", "tmux-256color", "C.UTF-8"},
+		{"C", "vt220", "C"},
+		{"ru_RU.KOI8-R", "xterm", "ru_RU.KOI8-R"},
+	} {
+		t.Setenv("LC_ALL", c.locale)
+		t.Setenv("TERM", c.term)
+		if useCharset(); os.Getenv("LC_ALL") != c.want {
+			t.Errorf("%s on %s: %s, want %s", c.locale, c.term, os.Getenv("LC_ALL"), c.want)
+		}
+	}
+	// What stands for a sign takes its room.
+	for r, plain := range fallbacks {
+		if Width(string(r)) != Width(plain) {
+			t.Errorf("%c is %d wide, %q %d", r, Width(string(r)), plain, Width(plain))
+		}
 	}
 }

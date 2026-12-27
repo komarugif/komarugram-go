@@ -97,7 +97,8 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	t, err := terminal.Open(os.Stdin, os.Stdout)
+	var client *cli.App
+	screen, err := terminal.Open(func(on bool) { client.Focused(on) })
 	if err != nil {
 		fail(err)
 	}
@@ -134,10 +135,11 @@ func main() {
 		var failure error
 		func() {
 			defer crash.Recover("terminal client", func(p *crash.Panic) { failure = p })
-			failure = cli.New(options, first).Run(ctx, t)
+			client = cli.New(options, first)
+			failure = client.Run(ctx, screen)
 		}()
 		stop()
-		t.Close()
+		screen.Fini()
 		restoreStderr()
 		if failure != nil {
 			fmt.Fprintln(os.Stderr, "cli:", failure)
