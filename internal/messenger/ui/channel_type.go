@@ -253,34 +253,5 @@ func (m *managePage) copyLink(gtx layout.Context, l localization.Catalog, url st
 }
 
 func (m *managePage) shareLink(gtx layout.Context, url string) {
-	store := m.info.source.(model.Store)
-	m.share = forwardPicker{folders: store.Folders, shareURL: url}
-	m.share.usernames, _ = store.(model.UsernameSource)
-	m.share.presence, _ = store.(model.PresenceSource)
-	m.sent = map[int64]int64{}
-	m.share.open(gtx)
-}
-
-func (m *managePage) layoutShare(gtx layout.Context, l localization.Catalog) {
-	f, p := &m.share, m.info
-	if told, done := f.result(l); done && told != "" {
-		p.modal.Toast(l.T("folder_links.sent"))
-	}
-	store := p.source.(model.Store)
-	rights, _ := store.(model.RightsSource)
-	chats := f.recipients(gtx, store.Chats(), rights, l)
-	if !f.layout(gtx, l, chats, p.drawAvatar) || f.modal.closing {
-		return
-	}
-	sender, ok := store.(model.ComposerStore)
-	if !ok {
-		f.modal.Toast(l.T("history.forward_failed"))
-		return
-	}
-	to := f.chosen[0].ID
-	if m.sent[to] == 0 {
-		m.sent[to] = randomMessageID()
-	}
-	msg := model.OutgoingMessage{RandomID: m.sent[to], Text: f.shareURL}
-	f.send(context.Background(), func(ctx context.Context, to int64) error { return sender.Send(ctx, to, msg) }, p.invalidate)
+	m.share.begin(gtx, m.info.source.(model.Store), url)
 }

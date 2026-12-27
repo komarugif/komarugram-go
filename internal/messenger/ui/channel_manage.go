@@ -21,8 +21,7 @@ type managePage struct {
 	pendingShare    string
 	menu            manageMenu
 	batch           *banDialog
-	share           forwardPicker
-	sent            map[int64]int64
+	share           linkShare
 	info            *chatInfo
 	store           model.ChannelManager
 	id              int64

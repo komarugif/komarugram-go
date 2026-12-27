@@ -888,7 +888,7 @@ func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, an
 		}
 	}
 	if p.manage != nil && p.manage.share.modal.Shown() {
-		p.manage.layoutShare(gtx, l)
+		p.manage.share.draw(gtx, l, p.drawAvatar, p.modal.Toast, p.invalidate)
 		return
 	}
 	if p.manage != nil && p.manage.question.Shown() {

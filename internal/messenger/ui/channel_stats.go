@@ -330,15 +330,24 @@ func (p *statsPage) overview(gtx layout.Context, l localization.Catalog) layout.
 	})
 }
 func statsGrid(gtx layout.Context, l localization.Catalog, metrics []statsMetric, head layout.Widget) layout.Dimensions {
+	cells := make([]layout.Widget, len(metrics))
+	for i, m := range metrics {
+		cells[i] = func(gtx layout.Context) layout.Dimensions { return m.layout(gtx, l) }
+	}
+	return metricGrid(gtx, head, cells...)
+}
+
+// metricGrid draws the cells of an overview under its head, two in a row.
+func metricGrid(gtx layout.Context, head layout.Widget, cells ...layout.Widget) layout.Dimensions {
 	rows := []layout.FlexChild{layout.Rigid(head)}
-	for i := 0; i < len(metrics); i += 2 {
+	for i := 0; i < len(cells); i += 2 {
 		rows = append(rows, vspace(14), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			cell := func(j int) layout.FlexChild {
 				return layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					if j >= len(metrics) {
+					if j >= len(cells) {
 						return layout.Dimensions{}
 					}
-					return metrics[j].layout(gtx, l)
+					return cells[j](gtx)
 				})
 			}
 			return layout.Flex{}.Layout(gtx, cell(i), layout.Rigid(layout.Spacer{Width: 10}.Layout), cell(i+1))
@@ -356,7 +365,6 @@ func statsGrowthColor(gtx layout.Context) token.MatColor {
 }
 
 func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
 	n, prev := m.value.Current, m.value.Previous
 	// The overview is the only place to read the full per-post averages.
 	// Keep the values Telegram sent, rounding only calculated percentages and changes.
@@ -366,30 +374,40 @@ func (m statsMetric) layout(gtx layout.Context, l localization.Catalog) layout.D
 	} else {
 		value = statsNumber(l, n)
 	}
+	change, col := "", scheme(gtx).Error.Color
+	if diff := n - prev; prev != 0 && diff != 0 {
+		sign := "−"
+		if diff > 0 {
+			sign, col = "+", statsGrowthColor(gtx)
+		}
+		tenths := func(v float64) string { return statsNumber(l, math.Round(math.Abs(v)*10)/10) }
+		change = sign + tenths(diff) + " (" + tenths(100*diff/prev) + "%)"
+	}
+	return metricCell(gtx, value, change, l.T("stats."+m.key), col)
+}
+
+// metricCell is a number of an overview over what it counts, with a note in
+// col beside it, or under it where there is no room.
+func metricCell(gtx layout.Context, value, note, caption string, col token.MatColor) layout.Dimensions {
+	sc := scheme(gtx)
 	text := func(s string, style token.Typestyle, color token.MatColor) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions { return label(gtx, s, style, color, 2) })
 	}
 	row := layout.Flex{Alignment: layout.Middle}
 	numbers := []layout.FlexChild{text(value, token.TypestyleTitleLarge, sc.Surface.OnColor)}
-	if diff := n - prev; prev != 0 && diff != 0 {
-		sign, col := "−", sc.Error.Color
-		if diff > 0 {
-			sign, col = "+", statsGrowthColor(gtx)
-		}
-		tenths := func(v float64) string { return statsNumber(l, math.Round(math.Abs(v)*10)/10) }
-		change := sign + tenths(diff) + " (" + tenths(100*diff/prev) + "%)"
+	if note != "" {
 		const gap = 6
-		width := measureLabel(gtx, value, token.TypestyleTitleLarge).X + gtx.Dp(gap) + measureLabel(gtx, change, token.TypestyleLabelMedium).X
+		width := measureLabel(gtx, value, token.TypestyleTitleLarge).X + gtx.Dp(gap) + measureLabel(gtx, note, token.TypestyleLabelMedium).X
 		if width > gtx.Constraints.Max.X {
 			row = layout.Flex{Axis: layout.Vertical}
 		} else {
 			numbers = append(numbers, layout.Rigid(layout.Spacer{Width: gap}.Layout))
 		}
-		numbers = append(numbers, text(change, token.TypestyleLabelMedium, col))
+		numbers = append(numbers, text(note, token.TypestyleLabelMedium, col))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return row.Layout(gtx, numbers...)
 		}),
-		text(l.T("stats."+m.key), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor))
+		text(caption, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor))
 }
