@@ -521,6 +521,14 @@ the deepest downsampling grid so moving the whole capture, as when a menu
 grows upward, does not change the blur sampling phase. The older clip- and
 size-stability fixes remain in place.
 
+### Switches of the animations (`settings_animations.go`)
+
+A message has three, side by side: `wdk.AnimationMessageSend` for one on its
+way in, `AnimationMessageContent` for what is in one (spoilers, polls, quotes,
+a video's plates, a bot's text as it comes), and `AnimationMessageDelete` for
+one that leaves. One switch was for all three: settings with it off are read
+with the three off (`preferences.splitMessageAnimations`).
+
 ## Messenger views worth copying
 
 - **Chat list rows** (`chatlist.go`): `layoutRowWith` draws any row that looks

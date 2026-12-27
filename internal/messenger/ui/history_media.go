@@ -152,7 +152,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	spoiler := m.MediaSpoiler && !revealed
 	reveal := &r.mediaReveal
-	revealAnimated := animate && wdk.AnimationEnabled(gtx, wdk.AnimationMessage)
+	revealAnimated := animate && wdk.AnimationEnabled(gtx, wdk.AnimationMessageContent)
 	if spoiler && clicked {
 		r.mediaRevealed = true
 		spoiler, clicked = false, false
@@ -471,7 +471,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 				target = boolFloat(hovered || r.gif.seeking)
 			}
 			r.timeFade.Duration = token.DurationShort2
-			if shown := r.timeFade.AnimateFor(gtx, wdk.AnimationMessage, target); shown > 0 {
+			if shown := r.timeFade.AnimateFor(gtx, wdk.AnimationMessageContent, target); shown > 0 {
 				func() {
 					defer paint.PushOpacity(gtx.Ops, shown).Pop()
 					offset(gtx, image.Pt(size.X-inset-t.size.X, size.Y-inset-lift-t.size.Y), func(gtx layout.Context) layout.Dimensions {
@@ -490,7 +490,7 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 				shown = 0
 			}
 			r.plate.Duration = token.DurationShort2
-			shown = r.plate.AnimateFor(gtx, wdk.AnimationMessage, shown)
+			shown = r.plate.AnimateFor(gtx, wdk.AnimationMessageContent, shown)
 		}
 		if shown > 0 {
 			defer paint.PushOpacity(gtx.Ops, shown).Pop()

@@ -77,7 +77,9 @@
 "animations.option.emoji" = "Анимированные эмодзи";
 "animations.option.badge" = "Анимированные статусы и бейджи";
 "animations.option.gift" = "Анимированные подарки";
-"animations.option.message" = "Анимации сообщений";
+"animations.option.message_send" = "Анимации отправки сообщения";
+"animations.option.message_content" = "Анимации внутри сообщения";
+"animations.option.message_delete" = "Анимации удаления сообщения";
 "animations.option.chat_action" = "Индикаторы действий в чате";
 "animations.option.attachment_loading" = "Индикаторы загрузки вложений";
 "animations.option.loading" = "Обычные индикаторы загрузки";

@@ -18,7 +18,7 @@ const (
 	AnimationEmoji
 	AnimationBadge
 	AnimationGift
-	AnimationMessage
+	AnimationMessageSend
 	AnimationChatAction
 	AnimationAttachmentLoading
 	AnimationLoading
@@ -32,6 +32,11 @@ const (
 	AnimationScrollbar
 	AnimationListScroll
 	AnimationCheckboxSlider
+	AnimationHeaderButtons
+	AnimationSection
+	AnimationCounter
+	AnimationMessageContent
+	AnimationMessageDelete
 )
 
 const disabledAnimationsNamespace = "gio-mw.wdk.DisabledAnimations"

@@ -44,6 +44,8 @@ type columnHarness struct {
 	over func(gtx layout.Context) bool
 	// animated leaves the animations on.
 	animated bool
+	// disabled are the animations the settings turn off.
+	disabled wdk.AnimationKind
 }
 
 func newColumnHarness(t *testing.T, size image.Point) *columnHarness {
@@ -68,6 +70,7 @@ func (h *columnHarness) frame() {
 	if !h.animated {
 		wdk.SetAnimationsEnabled(gtx, false)
 	}
+	wdk.SetDisabledAnimations(gtx, h.disabled)
 	call, covered := op.CallOp{}, false
 	if h.over != nil {
 		macro := op.Record(gtx.Ops)

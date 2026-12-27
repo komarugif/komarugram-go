@@ -51,7 +51,7 @@ func (s *spoiler) Layout(gtx layout.Context, covered, animate bool, w layout.Wid
 	macro := op.Record(gtx.Ops)
 	dims := w(gtx)
 	call := macro.Stop()
-	if s.shown && (!animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessage) || s.reveal.done(gtx.Now, dims.Size)) {
+	if s.shown && (!animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessageContent) || s.reveal.done(gtx.Now, dims.Size)) {
 		call.Add(gtx.Ops)
 		return dims
 	}

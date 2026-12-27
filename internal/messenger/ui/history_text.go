@@ -210,7 +210,7 @@ func (p *chatPage) textEvents(gtx layout.Context, r *messageRow, animate bool) {
 				if s.reveal.started.IsZero() {
 					s.reveal = spoilerReveal{started: gtx.Now, center: s.origin, pxPerDp: gtx.Metric.PxPerDp}
 				}
-				if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessage) {
+				if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessageContent) {
 					r.revealed = true
 				}
 			} else if run.URL != "" || run.Action != "" {
@@ -220,7 +220,7 @@ func (p *chatPage) textEvents(gtx layout.Context, r *messageRow, animate bool) {
 	}
 
 	if !s.reveal.started.IsZero() && !r.revealed {
-		if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessage) || s.reveal.done(gtx.Now, s.size) {
+		if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationMessageContent) || s.reveal.done(gtx.Now, s.size) {
 			r.revealed = true
 		} else {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(time.Second / 60)})

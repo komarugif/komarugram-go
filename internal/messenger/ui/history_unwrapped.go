@@ -155,7 +155,7 @@ func (p *chatPage) unwrappedBody(gtx layout.Context, r *messageRow, m model.Mess
 			pass.Pop()
 		}
 		r.timeFade.Duration = token.DurationShort2
-		shown := r.timeFade.AnimateFor(gtx, wdk.AnimationMessage, target)
+		shown := r.timeFade.AnimateFor(gtx, wdk.AnimationMessageContent, target)
 		if shown <= 0 {
 			return dims
 		}

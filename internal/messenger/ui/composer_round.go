@@ -329,7 +329,7 @@ func (c *messageComposer) sendRound(gtx layout.Context, s *roundSession) {
 	c.submit(c.chat, model.OutgoingMessage{Path: result.Path, Round: &model.RoundNote{Side: roundvideo.Side, Duration: result.Duration, Thumbnail: result.Thumbnail}})
 	if c.draft(c.chat).sending {
 		b := &c.control
-		if b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
+		if b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
 			b.departure = roundDeparture{chat: c.chat, from: b.preview, until: gtx.Now.Add(token.DurationMedium4)}
 		}
 	} else {
@@ -559,7 +559,7 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 // slots. The list also measures rows that never reach the screen.
 func (b *recordControl) drawDeparture(gtx layout.Context, p *chatPage, top int) bool {
 	a := &b.departure
-	if a.chat != p.chat || b.still == nil || !gtx.Now.Before(a.until) || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
+	if a.chat != p.chat || b.still == nil || !gtx.Now.Before(a.until) || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
 		return false
 	}
 	at, d := a.from.Min, a.from.Dx()
