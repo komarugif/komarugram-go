@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package terminal
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"image"
+	"image/png"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/gdamore/tcell/v2"
+)
+
+// Pictures in pixels, by kitty's graphics protocol
+// (https://sw.kovidgoyal.net/kitty/graphics-protocol/): what kitty, Ghostty,
+// WezTerm, Konsole and others know.
+//
+// A picture is sent once (Upload) and drawn as text is, a cell at a time
+// (Graphic.Cell): it scrolls, and what is drawn over a part of it covers that
+// part. What of it is on the screen is worked out of the cells as a frame is
+// shown, and put there as rectangles of the picture. The protocol has cells of
+// its own for this, Unicode placeholders, but Konsole says it knows them and
+// draws boxes.
+
+// Graphic is a picture the terminal has.
+type Graphic struct {
+	id uint32
+	// cells is the room it takes, and pixels its size.
+	cells, pixels image.Point
+}
+
+const (
+	// graphicRune is the character of a picture's cell, kitty's placeholder.
+	// Clean takes it out of what others wrote.
+	graphicRune = '\U0010eeee'
+	// digits are marks that are drawn over a character and so stay with it:
+	// the first tells the row of the picture, the second its column.
+	digits = '\U000e0100'
+	// MaxGraphicCells is how many digits there are.
+	MaxGraphicCells = 240
+)
+
+// Cell is the text and the style of the cell of g at a column and a row of
+// it, to be drawn as any other text.
+func (g *Graphic) Cell(column, row int) (string, tcell.Style) {
+	return string([]rune{graphicRune, digits + rune(row), digits + rune(column)}), tcell.StyleDefault.Foreground(tcell.NewHexColor(int32(g.id)))
+}
+
+// owner is what a cell of the screen shows of a picture; id is 0 for none.
+type owner struct {
+	id   uint32
+	cell image.Point
+}
+
+// placement is a part of a picture, in its cells, at a cell of the screen.
+type placement struct {
+	id   uint32
+	at   image.Point
+	part image.Rectangle
+}
+
+// graphics are the pictures of a screen. All but the uploads belong to the
+// goroutine that draws.
+type graphics struct {
+	out io.Writer
+	// known is set once the terminal has said that it knows the protocol.
+	known atomic.Bool
+	// cellW and cellH are a cell in pixels, as the terminal answered.
+	cellW, cellH atomic.Int32
+	// told asks for a frame: the terminal answered, or an upload ended that
+	// one waited for. tail is the last of what the terminal sent.
+	told func()
+	tail []byte
+
+	// commands is held by an upload to its end: nothing else of the protocol
+	// may come between its parts. A frame does not wait for it, and leaves
+	// what it has to place to the one after, which behind asks for.
+	commands sync.Mutex
+	behind   atomic.Bool
+
+	mu     sync.Mutex // Guards what follows.
+	sent   map[uint32]*Graphic
+	freed  []uint32
+	last   uint32
+	closed bool
+
+	grid []owner
+	size image.Point
+	// shown are the placements on the screen, by their numbers.
+	shown  map[placement]uint32
+	number uint32
+	// lost is set until what is shown was put on the screen again.
+	lost bool
+}
+
+func newGraphics(out io.Writer, told func()) *graphics {
+	return &graphics{out: out, told: told, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{}}
+}
+
+// queryID is the number the question goes under.
+const queryID = 31
+
+// question asks the terminal whether it knows the protocol, by a picture of a
+// pixel that is not kept, and how large a cell is.
+const question = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t"
+
+var (
+	answered = regexp.MustCompile(`\x1b_Gi=31[^;\x1b]*;OK\x1b\\`)
+	cellSize = regexp.MustCompile(`\x1b\[6;(\d{1,4});(\d{1,4})t`)
+)
+
+// asksGraphics reports whether the terminal named term is asked: an old one
+// would print the question. tmux and screen keep it from the terminal they
+// are in.
+func asksGraphics(term string) bool {
+	return !strings.HasPrefix(term, "tmux") && !strings.HasPrefix(term, "screen") &&
+		slices.ContainsFunc(unicodeTerminals, func(name string) bool { return strings.HasPrefix(term, name) })
+}
+
+// hear looks for the answers in what the terminal sends. They are left there:
+// tcell passes them over.
+func (g *graphics) hear(b []byte) {
+	const longest = 64
+	g.tail = append(g.tail, b...)
+	if m := cellSize.FindSubmatch(g.tail); m != nil {
+		h, _ := strconv.Atoi(string(m[1]))
+		w, _ := strconv.Atoi(string(m[2]))
+		g.cellW.Store(int32(w))
+		g.cellH.Store(int32(h))
+	}
+	if answered.Match(g.tail) && !g.known.Swap(true) {
+		g.told()
+	}
+	if len(g.tail) > longest {
+		g.tail = append(g.tail[:0], g.tail[len(g.tail)-longest:]...)
+	}
+}
+
+// write sends commands, unless the screen was given back.
+func (g *graphics) write(b []byte) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return errClosed
+	}
+	_, err := g.out.Write(b)
+	return err
+}
+
+var errClosed = errors.New("terminal: the screen is closed")
+
+// chunk is how much of a picture goes in one command, as the protocol limits
+// it.
+const chunk = 4096
+
+// upload sends im, to be shown in cells.
+func (g *graphics) upload(im image.Image, cells image.Point) (*Graphic, error) {
+	var data bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&data, im); err != nil {
+		return nil, err
+	}
+	text := base64.StdEncoding.EncodeToString(data.Bytes())
+	g.commands.Lock()
+	defer g.commands.Unlock()
+	g.mu.Lock()
+	g.last++
+	p := &Graphic{id: g.last, cells: cells, pixels: im.Bounds().Size()}
+	g.mu.Unlock()
+	head := fmt.Sprintf("a=t,t=d,f=100,i=%d,", p.id)
+	for text != "" {
+		part := text[:min(chunk, len(text))]
+		text = text[len(part):]
+		more := 0
+		if text != "" {
+			more = 1
+		}
+		// The keys go between parts: the terminal is not held for the whole
+		// of a picture on a slow line.
+		if err := g.write(fmt.Appendf(nil, "\x1b_G%sq=2,m=%d;%s\x1b\\", head, more, part)); err != nil {
+			return nil, err
+		}
+		head = ""
+	}
+	g.mu.Lock()
+	g.sent[p.id] = p
+	g.mu.Unlock()
+	return p, nil
+}
+
+// free has the terminal let go of p, with the next frame.
+func (g *graphics) free(p *Graphic) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.sent[p.id] != nil {
+		delete(g.sent, p.id)
+		g.freed = append(g.freed, p.id)
+	}
+}
+
+// begin starts a frame of w by h cells, with no pictures on it.
+func (g *graphics) begin(w, h int) {
+	if g.size != image.Pt(w, h) || len(g.grid) != w*h {
+		g.size, g.grid = image.Pt(w, h), make([]owner, max(w*h, 0))
+		return
+	}
+	clear(g.grid)
+}
+
+// own has the cell at x, y show o.
+func (g *graphics) own(x, y int, o owner) {
+	if x >= 0 && y >= 0 && x < g.size.X && y < g.size.Y && len(g.grid) == g.size.X*g.size.Y {
+		g.grid[y*g.size.X+x] = o
+	}
+}
+
+// graphicCell reads what Graphic.Cell made.
+func graphicCell(primary rune, combining []rune, style tcell.Style) (owner, bool) {
+	fg, _, _ := style.Decompose()
+	if primary != graphicRune || len(combining) != 2 || !fg.IsRGB() {
+		return owner{}, false
+	}
+	return owner{id: uint32(fg.Hex()), cell: image.Pt(int(combining[1]-digits), int(combining[0]-digits))}, true
+}
+
+// placements are the rectangles of the pictures the cells show: the runs of
+// each row, joined with those they go on from.
+func (g *graphics) placements() []placement {
+	var done, open []placement
+	for y := range g.size.Y {
+		var row []placement
+		for x := 0; x < g.size.X; {
+			o := g.grid[y*g.size.X+x]
+			if o.id == 0 {
+				x++
+				continue
+			}
+			n := 1
+			for x+n < g.size.X && g.grid[y*g.size.X+x+n] == (owner{o.id, o.cell.Add(image.Pt(n, 0))}) {
+				n++
+			}
+			row = append(row, placement{id: o.id, at: image.Pt(x, y), part: image.Rectangle{Min: o.cell, Max: o.cell.Add(image.Pt(n, 1))}})
+			x += n
+		}
+		for _, p := range open {
+			i := slices.IndexFunc(row, func(r placement) bool {
+				return r.id == p.id && r.at.X == p.at.X && r.part.Min == image.Pt(p.part.Min.X, p.part.Max.Y) && r.part.Dx() == p.part.Dx()
+			})
+			if i < 0 {
+				done = append(done, p)
+				continue
+			}
+			p.part.Max.Y++
+			row[i] = p
+		}
+		open = row
+	}
+	return append(done, open...)
+}
+
+// flush brings the pictures on the screen to those of the frame. again is set
+// when the terminal lost those it had, as its size changed.
+func (g *graphics) flush(again bool) {
+	g.lost = g.lost || again
+	if !g.known.Load() {
+		return
+	}
+	if !g.commands.TryLock() {
+		g.behind.Store(true)
+		return
+	}
+	defer g.commands.Unlock()
+	g.mu.Lock()
+	sent, freed := make(map[uint32]*Graphic, len(g.sent)), g.freed
+	for id, p := range g.sent {
+		sent[id] = p
+	}
+	g.freed = nil
+	g.mu.Unlock()
+
+	var b bytes.Buffer
+	if g.lost {
+		g.lost = false
+		b.WriteString("\x1b_Ga=d,d=a,q=2\x1b\\")
+		clear(g.shown)
+	}
+	wanted := map[placement]bool{}
+	for _, p := range g.placements() {
+		of := sent[p.id]
+		if of == nil || p.part.Max.X > of.cells.X || p.part.Max.Y > of.cells.Y {
+			continue
+		}
+		wanted[p] = true
+		if g.shown[p] != 0 {
+			continue
+		}
+		g.number++
+		g.shown[p] = g.number
+		from := image.Pt(p.part.Min.X*of.pixels.X/of.cells.X, p.part.Min.Y*of.pixels.Y/of.cells.Y)
+		to := image.Pt(p.part.Max.X*of.pixels.X/of.cells.X, p.part.Max.Y*of.pixels.Y/of.cells.Y)
+		fmt.Fprintf(&b, "\x1b[%d;%dH\x1b_Ga=p,i=%d,p=%d,x=%d,y=%d,w=%d,h=%d,c=%d,r=%d,C=1,q=2\x1b\\",
+			p.at.Y+1, p.at.X+1, p.id, g.number, from.X, from.Y, max(to.X-from.X, 1), max(to.Y-from.Y, 1), p.part.Dx(), p.part.Dy())
+	}
+	// Those gone go after the new ones came: one that moved does not blink.
+	for p, number := range g.shown {
+		if !wanted[p] {
+			delete(g.shown, p)
+			fmt.Fprintf(&b, "\x1b_Ga=d,d=i,i=%d,p=%d,q=2\x1b\\", p.id, number)
+		}
+	}
+	for _, id := range freed {
+		fmt.Fprintf(&b, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+	}
+	if b.Len() > 0 {
+		// The cursor and the style are left as tcell knows them.
+		g.write(append(append([]byte("\x1b7"), b.Bytes()...), "\x1b8"...))
+	}
+}
+
+// close takes the pictures off the screen and lets the terminal forget them.
+// An upload under way stops.
+func (g *graphics) close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return
+	}
+	g.closed = true
+	if !g.known.Load() || g.last == 0 {
+		return
+	}
+	var b bytes.Buffer
+	b.WriteString("\x1b_Ga=d,d=A,q=2\x1b\\")
+	for id := range g.sent {
+		fmt.Fprintf(&b, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+	}
+	g.out.Write(b.Bytes())
+}
+
+// tty is the terminal's device, listened to for the answers, and written to
+// by the screen and by uploads, a write at a time.
+type tty struct {
+	tcell.Tty
+	mu    sync.Mutex
+	heard func([]byte)
+}
+
+func (t *tty) Read(b []byte) (int, error) {
+	n, err := t.Tty.Read(b)
+	if n > 0 {
+		t.heard(b[:n])
+	}
+	return n, err
+}
+
+func (t *tty) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.Tty.Write(b)
+}
+
+// Graphics reports whether the terminal shows pictures in pixels.
+func (s *Screen) Graphics() bool { return s.graphics != nil && s.graphics.known.Load() }
+
+// CellPixels is the size of a cell, as well as it is known.
+func (s *Screen) CellPixels() image.Point {
+	if t, ok := s.Tty(); ok {
+		if size, err := t.WindowSize(); err == nil && size.Width > 0 && size.Height > 0 {
+			if w, h := size.CellDimensions(); w > 0 && h > 0 {
+				return image.Pt(w, h)
+			}
+		}
+	}
+	if g := s.graphics; g != nil {
+		if w, h := int(g.cellW.Load()), int(g.cellH.Load()); w > 0 && h > 0 {
+			return image.Pt(w, h)
+		}
+	}
+	return image.Point{}
+}
+
+// Upload sends im to the terminal, to be shown in cells, no more than
+// MaxGraphicCells each way. It takes as long as the line to the terminal
+// does: it is not for the goroutine that draws.
+func (s *Screen) Upload(im image.Image, cells image.Point) (*Graphic, error) {
+	if !s.Graphics() {
+		return nil, errors.New("terminal: it shows no pictures")
+	}
+	g, err := s.graphics.upload(im, cells)
+	if s.graphics.behind.Swap(false) {
+		s.graphics.told()
+	}
+	return g, err
+}
+
+// Free has the terminal forget g.
+func (s *Screen) Free(g *Graphic) {
+	if s.graphics != nil {
+		s.graphics.free(g)
+	}
+}
+
+// Clear implements tcell.Screen: it starts a frame.
+func (s *Screen) Clear() {
+	if s.graphics != nil {
+		s.graphics.begin(s.Size())
+	}
+	s.Screen.Clear()
+}
+
+// Show implements tcell.Screen: it shows the frame, and its pictures over it.
+func (s *Screen) Show() {
+	s.Screen.Show()
+	if s.graphics != nil {
+		w, h := s.Size()
+		again := s.shownAt != image.Pt(w, h)
+		s.shownAt = image.Pt(w, h)
+		s.graphics.flush(again)
+	}
+}
+
+// Sync implements tcell.Screen: what the terminal shows is drawn anew.
+func (s *Screen) Sync() {
+	s.Screen.Sync()
+	if s.graphics != nil {
+		s.graphics.flush(true)
+	}
+}
+
+// Fini implements tcell.Screen: it gives the terminal back.
+func (s *Screen) Fini() {
+	if s.graphics != nil {
+		s.graphics.close()
+	}
+	s.Screen.Fini()
+}
+
+// term is the terminal's name.
+func term() string { return os.Getenv("TERM") }

@@ -199,10 +199,9 @@ func (v *view) Draw(screen tcell.Screen) {
 		screen.HideCursor()
 		return
 	}
-	a.pictures.colors = screen.Colors()
-	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
-		a.pictures.aspect = s.CellAspect()
-	}
+	c, ok := screen.(canvas)
+	a.graphics = ok && c.Graphics()
+	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
 	v.Flex.Draw(screen)
 	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen {

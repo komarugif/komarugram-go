@@ -409,6 +409,7 @@
 "cli.pictures_inline" = "Показывать в истории чата";
 "cli.pictures_open" = "Открывать";
 "cli.pictures_over" = "поверх чата";
+"cli.pictures_pixels" = "Чёткие картинки (протокол Kitty)";
 "cli.pictures_window" = "в окне просмотрщика";
 "cli.read_only" = "только чтение";
 "cli.read_only_send" = "Режим только для чтения: сообщения не отправляются.";

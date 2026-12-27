@@ -7,6 +7,8 @@ package terminal
 
 import (
 	"fmt"
+	"image"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -25,42 +27,66 @@ type Screen struct {
 	pasting bool
 	// colorless is a terminal of one color.
 	colorless bool
+	// graphics are the pictures in pixels, nil where the terminal is not
+	// asked for them; shownAt is the size of the last frame.
+	graphics *graphics
+	shownAt  image.Point
 }
 
 // Open takes over the terminal. focused is called, from a goroutine of the
 // screen's reader, as the terminal gets the keyboard and loses it, where it
-// tells. Fini gives the terminal back.
-func Open(focused func(bool)) (*Screen, error) {
+// tells; changed, as the frame is to be drawn again, from any. Fini gives the
+// terminal back.
+func Open(focused func(bool), changed func()) (*Screen, error) {
 	useCharset()
 	// The character sets of the locales before UTF-8.
 	encoding.Register()
 	for name, charset := range cyrillic {
 		tcell.RegisterEncoding(name, charset)
 	}
-	inner, err := newScreen()
+	var pictures *graphics
+	if runtime.GOOS != "windows" && asksGraphics(term()) {
+		pictures = newGraphics(nil, changed)
+	}
+	inner, err := newScreen(pictures)
 	if err == nil {
 		err = inner.Init()
 	}
 	if err != nil {
-		return nil, fmt.Errorf("terminal %q: %w", os.Getenv("TERM"), err)
+		return nil, fmt.Errorf("terminal %q: %w", term(), err)
 	}
 	s := OnScreen(inner, focused)
 	s.EnableFocus()
+	if pictures != nil {
+		s.graphics = pictures
+		io.WriteString(pictures.out, question)
+	}
 	return s, nil
 }
 
 // newScreen is tcell's screen, without the pauses the descriptions of the
 // first terminals ask for after each move of the cursor: what goes by their
 // names today is a program, which needs none, and a frame took seconds.
-func newScreen() (tcell.Screen, error) {
-	if runtime.GOOS != "windows" {
-		if ti, err := tcell.LookupTerminfo(os.Getenv("TERM")); err == nil && ti.PadChar != "" {
-			unpadded := *ti
-			unpadded.PadChar = ""
-			return tcell.NewTerminfoScreenFromTtyTerminfo(nil, &unpadded)
-		}
+// pictures, unless nil, go by its device.
+func newScreen(pictures *graphics) (tcell.Screen, error) {
+	if runtime.GOOS == "windows" {
+		return tcell.NewScreen()
 	}
-	return tcell.NewScreen()
+	ti, err := tcell.LookupTerminfo(term())
+	if err != nil {
+		return nil, err
+	}
+	unpadded := *ti
+	unpadded.PadChar = ""
+	device, err := tcell.NewDevTty()
+	if err != nil {
+		return nil, err
+	}
+	if pictures != nil {
+		listened := &tty{Tty: device, heard: pictures.hear}
+		pictures.out, device = listened, listened
+	}
+	return tcell.NewTerminfoScreenFromTtyTerminfo(device, &unpadded)
 }
 
 // cyrillic are the character sets of Cyrillic tcell leaves out.
@@ -85,6 +111,18 @@ func (s *Screen) Init() error { return nil }
 // palette's: tcell turns what has one in reverse, and names and lines came
 // white all over. A picture's, which are RGB, it needs for that.
 func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcell.Style) {
+	if s.graphics != nil {
+		// Whatever is drawn covers the picture there was; a picture's cell is
+		// empty under it.
+		picture, ok := graphicCell(primary, combining, style)
+		if s.graphics.own(x, y, picture); ok {
+			// Konsole paints anew the cells that changed, and does not count
+			// a picture that came or moved over them: the color of the text
+			// there is not, another in each row of each picture, tells it.
+			hue := 16 + (int(picture.id)*31+picture.cell.Y)%216
+			primary, combining, style = ' ', nil, tcell.StyleDefault.Foreground(tcell.PaletteColor(hue))
+		}
+	}
 	if s.colorless {
 		if fg, _, _ := style.Decompose(); !fg.IsRGB() {
 			style = style.Foreground(tcell.ColorDefault)
@@ -122,13 +160,9 @@ func (s *Screen) PollEvent() tcell.Event {
 // CellAspect is the width of a cell by its height: half, where the terminal
 // does not tell its size in pixels.
 func (s *Screen) CellAspect() float64 {
-	if tty, ok := s.Tty(); ok {
-		if size, err := tty.WindowSize(); err == nil && size.Width > 0 && size.Height > 0 {
-			if w, h := size.CellDimensions(); w > 0 && h > 0 {
-				// A terminal that tells nonsense draws no pencils.
-				return min(max(float64(w)/float64(h), 0.25), 1)
-			}
-		}
+	if cell := s.CellPixels(); cell.X > 0 && cell.Y > 0 {
+		// A terminal that tells nonsense draws no pencils.
+		return min(max(float64(cell.X)/float64(cell.Y), 0.25), 1)
 	}
 	return 0.5
 }

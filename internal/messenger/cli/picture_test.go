@@ -7,11 +7,15 @@ import (
 	"errors"
 	"image"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/gdamore/tcell/v2"
 
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/terminal"
 )
 
 // blocks counts the cells of a screen that pictures are drawn with.
@@ -192,6 +196,66 @@ func TestPicturesInHistory(t *testing.T) {
 	h.want(screen, "[Фото]", "снимок A")
 	if blocks(screen) != 0 {
 		t.Errorf("a refused picture shows:\n%s", screen)
+	}
+}
+
+// pixelScreen is a screen that shows pictures in pixels, as far as the client
+// can tell.
+type pixelScreen struct {
+	*terminal.Screen
+	mu    sync.Mutex
+	sizes []image.Point
+	freed int
+}
+
+func (s *pixelScreen) Graphics() bool          { return true }
+func (s *pixelScreen) CellPixels() image.Point { return image.Pt(10, 20) }
+func (s *pixelScreen) Free(*terminal.Graphic)  { s.freed++ }
+func (s *pixelScreen) Upload(im image.Image, _ image.Point) (*terminal.Graphic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sizes = append(s.sizes, im.Bounds().Size())
+	return new(terminal.Graphic), nil
+}
+
+// On a terminal that shows them pictures are sent as they are, once, and let
+// go of with the account; the settings can have them drawn by characters.
+func TestPicturesInPixels(t *testing.T) {
+	var screen *pixelScreen
+	h := newHarnessOn(t, newPhotoStore(t, 1, 1), nil, func(s *terminal.Screen) tcell.Screen {
+		screen = &pixelScreen{Screen: s}
+		return screen
+	})
+	cellOf, _ := new(terminal.Graphic).Cell(0, 0)
+	pixels := func(screen string) int { return strings.Count(screen, cellOf[:len("\U0010eeee")]) }
+	h.open("Мама")
+	h.press(ctrlO)
+	h.settle()
+	shown := h.draw()
+	if n := pixels(shown); n < 200 || blocks(shown) != 0 {
+		t.Fatalf("%d cells of the picture, %d of blocks:\n%s", n, blocks(shown), shown)
+	}
+	// As many pixels as its cells have, more than characters could show.
+	if len(screen.sizes) != 1 || screen.sizes[0].X < 400 {
+		t.Errorf("sent as %v", screen.sizes)
+	}
+	h.press(escape, ctrlO)
+	if len(screen.sizes) != 1 {
+		t.Errorf("sent %d times", len(screen.sizes))
+	}
+
+	h.press(escape, escape, escape)
+	h.want(h.press("s"), "[x] Чёткие картинки")
+	h.a.Preferences.SetTerminal(preferences.Terminal{PicturesInBlocks: true})
+	h.press(escape, enter, ctrlO)
+	h.settle()
+	if shown := h.draw(); pixels(shown) != 0 || blocks(shown) < 200 {
+		t.Errorf("not drawn by characters:\n%s", shown)
+	}
+	h.a.open("2")
+	h.settle()
+	if screen.freed != 1 {
+		t.Errorf("%d pictures let go of with the account", screen.freed)
 	}
 }
 

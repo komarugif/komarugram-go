@@ -111,6 +111,8 @@ type App struct {
 	composers map[int64]*tview.TextArea
 	filter    *filters.Filter
 	pictures  pictures
+	// graphics is whether the terminal shows pictures in pixels.
+	graphics bool
 	// shown is the picture open over the chat, nil for none.
 	shown *shownPicture
 
@@ -150,7 +152,7 @@ func newApp(o Options, later func(func())) *App {
 		o.Viewable = func(model.Message) bool { return false }
 	}
 	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
-		focused: true, wake: make(chan struct{}, 1), app: tview.NewApplication()}
+		focused: true, wake: make(chan struct{}, 1), app: tview.NewApplication(), pictures: newPictures()}
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
@@ -259,7 +261,8 @@ func (a *App) open(id string) {
 	old := a.session
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
-	a.shown, a.pictures = nil, newPictures()
+	a.shown = nil
+	a.pictures.dropAll()
 	clear(a.views)
 	clear(a.composers)
 	failed := func(err error) {
@@ -359,7 +362,7 @@ func (a *App) retry() {
 	}
 	for key, p := range a.pictures.kept {
 		if p.err != nil {
-			delete(a.pictures.kept, key)
+			a.pictures.drop(key)
 		}
 	}
 	if s, ok := a.session.Store.(model.ConnectionSource); ok && s.ConnectionFailed() != nil {

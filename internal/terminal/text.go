@@ -28,6 +28,9 @@ func Clean(s string) string {
 			return -1
 		case r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069':
 			return -1
+		case r == graphicRune:
+			// The cell of a picture, which a terminal would look for.
+			return -1
 		}
 		return r
 	}, strings.ReplaceAll(s, "\t", strings.Repeat(" ", tabWidth)))

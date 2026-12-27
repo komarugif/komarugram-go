@@ -33,6 +33,12 @@ type harness struct {
 
 func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
 	t.Helper()
+	return newHarnessOn(t, store, change, func(s *terminal.Screen) tcell.Screen { return s })
+}
+
+// newHarnessOn is newHarness on a screen that does more than one in memory.
+func newHarnessOn(t *testing.T, store Store, change func(*Options), on func(*terminal.Screen) tcell.Screen) *harness {
+	t.Helper()
 	o := Options{
 		Preferences: preferences.Memory(),
 		Accounts:    []Account{{ID: "1", Name: "First"}, {ID: "2", Name: "Second"}},
@@ -51,7 +57,7 @@ func newHarness(t *testing.T, store Store, change func(*Options)) *harness {
 	}
 	h.screen.SetSize(100, 30)
 	h.a = newApp(o, func(f func()) { h.done <- f })
-	h.a.app.SetScreen(terminal.OnScreen(h.screen, h.a.Focused))
+	h.a.app.SetScreen(on(terminal.OnScreen(h.screen, h.a.Focused)))
 	h.a.open("1")
 	h.settle()
 	return h

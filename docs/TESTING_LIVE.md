@@ -57,6 +57,9 @@ platforms' own behaviour.
   which it does not print over the screen. On a real account check only that
   rows are there and change, not what they say. An empty `WAYLAND_DISPLAY`
   opens the viewer under X11, and both empty stand for SSH without a display.
+  Pictures in pixels need a real terminal: `QT_QPA_PLATFORM=xcb konsole
+  --separate --nofork -e …` is one of its own, whose window can be captured
+  under Wayland too.
 - `-no-integrations` makes the client find no FFmpeg, player or browser on
   the system, only the paths set in the settings: the way to see it as on a
   machine without them.

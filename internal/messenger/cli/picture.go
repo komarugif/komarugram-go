@@ -18,6 +18,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/stills"
 	"komarugram/internal/terminal"
+	"komarugram/pkg/resample"
 	_ "komarugram/pkg/webp"
 )
 
@@ -34,6 +35,17 @@ type picture struct {
 	rows []line
 	err  error
 	used uint64
+	// free has the terminal forget the picture, nil for one of block
+	// elements.
+	free func()
+}
+
+// canvas is a screen that may show pictures in pixels.
+type canvas interface {
+	Graphics() bool
+	CellPixels() image.Point
+	Upload(im image.Image, cells image.Point) (*terminal.Graphic, error)
+	Free(*terminal.Graphic)
 }
 
 // pictureKey is what a drawn picture hangs on.
@@ -41,6 +53,7 @@ type pictureKey struct {
 	media  string
 	size   image.Point
 	colors int
+	pixels bool
 }
 
 // maxPictures is how many drawn pictures are kept: a screen of them, and
@@ -57,11 +70,49 @@ type pictures struct {
 	// colors and aspect are the terminal's.
 	colors int
 	aspect float64
+	// canvas is the screen when it shows pictures in pixels, nil otherwise,
+	// and cell the size of its cells.
+	canvas canvas
+	cell   image.Point
 }
 
 func newPictures() pictures {
 	return pictures{kept: map[pictureKey]*picture{}, turn: make(chan struct{}, 2), colors: 256, aspect: 0.5}
 }
+
+// on has the pictures be for screen from now on; blocks has them drawn by
+// characters whatever it can do.
+func (p *pictures) on(screen tcell.Screen, blocks bool) {
+	p.colors, p.canvas = screen.Colors(), nil
+	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
+		p.aspect = s.CellAspect()
+	}
+	if c, ok := screen.(canvas); ok && !blocks && c.Graphics() {
+		p.canvas = c
+		if p.cell = c.CellPixels(); p.cell.X <= 0 || p.cell.Y <= 0 {
+			// A cell of a usual size.
+			p.cell = image.Pt(10, 20)
+		}
+	}
+}
+
+// drop lets go of one.
+func (p *pictures) drop(key pictureKey) {
+	if one := p.kept[key]; one != nil && one.free != nil {
+		one.free()
+	}
+	delete(p.kept, key)
+}
+
+// dropAll lets go of all.
+func (p *pictures) dropAll() {
+	for key := range p.kept {
+		p.drop(key)
+	}
+}
+
+// maxPicturePixels is the most pixels a side of a picture is sent with.
+const maxPicturePixels = 1920
 
 // still is the picture of what m carries at the size of w by h pixels, as a
 // message whose media it is: a photo, or the still of a video; false when it
@@ -110,7 +161,12 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 		return nil
 	}
 	p, store := &a.pictures, a.session.Store
-	of, ok := still(m, box.X*cellPixels, box.Y*2*cellPixels)
+	box = image.Pt(min(box.X, terminal.MaxGraphicCells), min(box.Y, terminal.MaxGraphicCells))
+	cell := image.Pt(cellPixels, 2*cellPixels)
+	if p.canvas != nil {
+		cell = p.cell
+	}
+	of, ok := still(m, box.X*cell.X, box.Y*cell.Y)
 	if !ok {
 		return nil
 	}
@@ -119,7 +175,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 	if w <= 0 || h <= 0 {
 		w, h = m.Media.Width, m.Media.Height
 	}
-	key := pictureKey{media: of.Media.ID, size: fitCells(w, h, box, p.aspect), colors: p.colors}
+	key := pictureKey{media: of.Media.ID, size: fitCells(w, h, box, p.aspect), colors: p.colors, pixels: p.canvas != nil}
 	p.use++
 	if kept := p.kept[key]; kept != nil {
 		kept.used = p.use
@@ -132,12 +188,12 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 			break
 		}
 		if old.used+maxPictures/2 < p.use {
-			delete(p.kept, k)
+			p.drop(k)
 		}
 	}
 	one := &picture{size: key.size, used: p.use}
 	p.kept[key] = one
-	ctx, turn := a.ctx, p.turn
+	ctx, turn, canvas := a.ctx, p.turn, p.canvas
 	if automatic && m.Kind == model.MessagePhoto {
 		// Stills are small, and under no rule.
 		ctx = model.AutomaticDownload(ctx)
@@ -152,14 +208,38 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 		if err != nil {
 			return func() { failed(err) }
 		}
-		im, err := stills.Decode(ctx, data, func(int, int) image.Point {
-			return image.Pt(key.size.X*cellPixels, key.size.Y*cellPixels)
+		if canvas == nil {
+			im, err := stills.Decode(ctx, data, func(int, int) image.Point {
+				return image.Pt(key.size.X*cellPixels, key.size.Y*cellPixels)
+			})
+			if err != nil {
+				return func() { failed(err) }
+			}
+			rows := blockRows(im, key.size, key.colors)
+			return func() { one.rows = rows }
+		}
+		im, err := stills.Decode(ctx, data, func(w, h int) image.Point {
+			// No larger than its room, nor than it is: the terminal scales.
+			room := image.Pt(min(key.size.X*cell.X, maxPicturePixels), min(key.size.Y*cell.Y, maxPicturePixels))
+			return resample.Fit(w, h, room, false)
 		})
 		if err != nil {
 			return func() { failed(err) }
 		}
-		rows := blockRows(im, key.size, key.colors)
-		return func() { one.rows = rows }
+		graphic, err := canvas.Upload(im, key.size)
+		if err != nil {
+			return func() { failed(err) }
+		}
+		rows := graphicRows(graphic, key.size)
+		free := func() { canvas.Free(graphic) }
+		return func() {
+			if a.pictures.kept[key] != one {
+				// Let go of meanwhile.
+				free()
+				return
+			}
+			one.rows, one.free = rows, free
+		}
 	})
 	return one
 }
@@ -175,6 +255,18 @@ func blockRows(im image.Image, size image.Point, colors int) []line {
 	widget.SetRect(0, 0, size.X, size.Y)
 	widget.Draw(to)
 	return to.rows
+}
+
+// graphicRows are the rows of cells the terminal shows g in.
+func graphicRows(g *terminal.Graphic, size image.Point) []line {
+	rows := make([]line, size.Y)
+	for y := range rows {
+		rows[y] = make(line, size.X)
+		for x := range rows[y] {
+			rows[y][x].text, rows[y][x].style = g.Cell(x, y)
+		}
+	}
+	return rows
 }
 
 // cells is a screen that keeps what is drawn on it: as much of one as the

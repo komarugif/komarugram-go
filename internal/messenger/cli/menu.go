@@ -196,7 +196,7 @@ func (a *App) settingRows(l localization.Catalog) []row {
 		return prefs.SetTerminal(t)
 	}
 
-	return []row{
+	rows := []row{
 		title("cli.section_look"),
 		language,
 		theme,
@@ -211,6 +211,9 @@ func (a *App) settingRows(l localization.Catalog) []row {
 		}},
 		toggle("cli.pictures_inline", g.Terminal.PicturesInHistory, func(on bool) error {
 			return pictures(func(t *preferences.Terminal) { t.PicturesInHistory = on })
+		}),
+		toggle("cli.pictures_pixels", !g.Terminal.PicturesInBlocks, func(on bool) error {
+			return pictures(func(t *preferences.Terminal) { t.PicturesInBlocks = !on })
 		}),
 		title("settings.visibility"),
 		visible("ghost.title", v.Ghost.On, func(v *preferences.Visibility, on bool) { v.Ghost.On = on }),
@@ -229,4 +232,10 @@ func (a *App) settingRows(l localization.Catalog) []row {
 		notify("notify.groups", g.Notify.Groups, func(n *preferences.Notify, on bool) { n.Groups = on }),
 		notify("notify.channels", g.Notify.Channels, func(n *preferences.Notify, on bool) { n.Channels = on }),
 	}
+	if !a.graphics {
+		// The terminal has no pixels to offer.
+		pixels := l.T("cli.pictures_pixels")
+		rows = slices.DeleteFunc(rows, func(r row) bool { return r.text == pixels })
+	}
+	return rows
 }

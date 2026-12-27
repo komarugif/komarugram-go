@@ -332,6 +332,9 @@ type Terminal struct {
 	PicturesInWindow bool `json:"pictures_in_window,omitempty"`
 	// PicturesInHistory draws the pictures among the messages.
 	PicturesInHistory bool `json:"pictures_in_history,omitempty"`
+	// PicturesInBlocks draws pictures with characters on a terminal that
+	// shows them in pixels, by kitty's protocol, too.
+	PicturesInBlocks bool `json:"pictures_in_blocks,omitempty"`
 }
 
 // ChatLook is how every chat is drawn: one look for the light theme and

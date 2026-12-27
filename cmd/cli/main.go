@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -97,8 +98,18 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	var client *cli.App
-	screen, err := terminal.Open(func(on bool) { client.Focused(on) })
+	// The terminal may tell something before there is a client to hear it:
+	// the first frame asks for all of it.
+	var client atomic.Pointer[cli.App]
+	screen, err := terminal.Open(func(on bool) {
+		if c := client.Load(); c != nil {
+			c.Focused(on)
+		}
+	}, func() {
+		if c := client.Load(); c != nil {
+			c.Changed()
+		}
+	})
 	if err != nil {
 		fail(err)
 	}
@@ -135,8 +146,9 @@ func main() {
 		var failure error
 		func() {
 			defer crash.Recover("terminal client", func(p *crash.Panic) { failure = p })
-			client = cli.New(options, first)
-			failure = client.Run(ctx, screen)
+			c := cli.New(options, first)
+			client.Store(c)
+			failure = c.Run(ctx, screen)
 		}()
 		stop()
 		screen.Fini()
