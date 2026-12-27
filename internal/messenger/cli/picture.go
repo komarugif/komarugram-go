@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/draw"
 	_ "image/jpeg"
 	_ "image/png"
 	"slices"
@@ -53,7 +54,9 @@ type pictureKey struct {
 	media  string
 	size   image.Point
 	colors int
-	pixels bool
+	// cell is the size of a cell of a picture in pixels, zero for one of
+	// block elements.
+	cell image.Point
 }
 
 // maxPictures is how many drawn pictures are kept: a screen of them, and
@@ -111,8 +114,9 @@ func (p *pictures) dropAll() {
 	}
 }
 
-// maxPicturePixels is the most pixels a side of a picture is sent with.
-const maxPicturePixels = 1920
+// maxStill is the most pixels a side of a video's still is drawn with: it is
+// smaller than the video, and stretched.
+const maxStill = 1280
 
 // still is the picture of what m carries at the size of w by h pixels, as a
 // message whose media it is: a photo, or the still of a video; false when it
@@ -153,6 +157,36 @@ func fitCells(w, h int, box image.Point, aspect float64) image.Point {
 	return image.Pt(min(max(size.X, 1), box.X), min(max(size.Y, 1), box.Y))
 }
 
+// pixelCells is fitCells for a picture in pixels: no more cells than a picture
+// of w by h fills as it is. Stretched, a small one is only blurred.
+func pixelCells(w, h int, box, cell image.Point) image.Point {
+	whole := image.Pt((w+cell.X-1)/cell.X, (h+cell.Y-1)/cell.Y)
+	if w <= 0 || h <= 0 || whole.X > box.X || whole.Y > box.Y {
+		return fitCells(w, h, box, float64(cell.X)/float64(cell.Y))
+	}
+	return whole
+}
+
+// inCells is the picture in data as large as its cells are, to the pixel: a
+// terminal scales what is not, and Konsole does by repeating rows and columns,
+// which breaks letters. A picture fills them but for its shape, and is not
+// made larger than it is unless stretch is set.
+func inCells(ctx context.Context, data []byte, size image.Point, stretch bool) (image.Image, error) {
+	im, err := stills.Decode(ctx, data, func(w, h int) image.Point {
+		scale := min(float64(size.X)/float64(w), float64(size.Y)/float64(h))
+		if scale >= 1 && !stretch {
+			return image.Pt(w, h)
+		}
+		return image.Pt(min(max(int(float64(w)*scale+0.5), 1), size.X), min(max(int(float64(h)*scale+0.5), 1), size.Y))
+	})
+	if err != nil || im.Rect.Size() == size {
+		return im, err
+	}
+	whole := image.NewRGBA(image.Rectangle{Max: size})
+	draw.Draw(whole, im.Rect.Add(size.Sub(im.Rect.Size()).Div(2)), im, im.Rect.Min, draw.Src)
+	return whole, nil
+}
+
 // drawn is the picture of m in a box of cells, nil when it has none; one not
 // drawn yet is put on its way. automatic is one nobody asked for: the
 // settings say whether it downloads.
@@ -175,7 +209,20 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 	if w <= 0 || h <= 0 {
 		w, h = m.Media.Width, m.Media.Height
 	}
-	key := pictureKey{media: of.Media.ID, size: fitCells(w, h, box, p.aspect), colors: p.colors, pixels: p.canvas != nil}
+	key := pictureKey{media: of.Media.ID, colors: p.colors}
+	photo := m.Kind == model.MessagePhoto
+	if p.canvas == nil {
+		key.size = fitCells(w, h, box, p.aspect)
+	} else {
+		// As large as the whole media is, not the rendition taken.
+		if m.Media.Width > 0 && m.Media.Height > 0 && m.Media.LocalPreview == nil {
+			w, h = m.Media.Width, m.Media.Height
+		}
+		if fit := resample.Fit(w, h, image.Pt(maxStill, maxStill), false); !photo {
+			w, h = fit.X, fit.Y
+		}
+		key.cell, key.size = cell, pixelCells(w, h, box, cell)
+	}
 	p.use++
 	if kept := p.kept[key]; kept != nil {
 		kept.used = p.use
@@ -194,7 +241,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 	one := &picture{size: key.size, used: p.use}
 	p.kept[key] = one
 	ctx, turn, canvas := a.ctx, p.turn, p.canvas
-	if automatic && m.Kind == model.MessagePhoto {
+	if automatic && photo {
 		// Stills are small, and under no rule.
 		ctx = model.AutomaticDownload(ctx)
 	}
@@ -218,11 +265,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 			rows := blockRows(im, key.size, key.colors)
 			return func() { one.rows = rows }
 		}
-		im, err := stills.Decode(ctx, data, func(w, h int) image.Point {
-			// No larger than its room, nor than it is: the terminal scales.
-			room := image.Pt(min(key.size.X*cell.X, maxPicturePixels), min(key.size.Y*cell.Y, maxPicturePixels))
-			return resample.Fit(w, h, room, false)
-		})
+		im, err := inCells(ctx, data, image.Pt(key.size.X*cell.X, key.size.Y*cell.Y), !photo)
 		if err != nil {
 			return func() { failed(err) }
 		}

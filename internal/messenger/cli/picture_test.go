@@ -3,9 +3,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
+	"image/png"
 	"strings"
 	"sync"
 	"testing"
@@ -205,16 +207,18 @@ type pixelScreen struct {
 	*terminal.Screen
 	mu    sync.Mutex
 	sizes []image.Point
+	cells []image.Point
+	last  image.Image
 	freed int
 }
 
 func (s *pixelScreen) Graphics() bool          { return true }
 func (s *pixelScreen) CellPixels() image.Point { return image.Pt(10, 20) }
 func (s *pixelScreen) Free(*terminal.Graphic)  { s.freed++ }
-func (s *pixelScreen) Upload(im image.Image, _ image.Point) (*terminal.Graphic, error) {
+func (s *pixelScreen) Upload(im image.Image, cells image.Point) (*terminal.Graphic, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.sizes = append(s.sizes, im.Bounds().Size())
+	s.sizes, s.cells, s.last = append(s.sizes, im.Bounds().Size()), append(s.cells, cells), im
 	return new(terminal.Graphic), nil
 }
 
@@ -236,8 +240,8 @@ func TestPicturesInPixels(t *testing.T) {
 		t.Fatalf("%d cells of the picture, %d of blocks:\n%s", n, blocks(shown), shown)
 	}
 	// As many pixels as its cells have, more than characters could show.
-	if len(screen.sizes) != 1 || screen.sizes[0].X < 400 {
-		t.Errorf("sent as %v", screen.sizes)
+	if len(screen.sizes) != 1 || screen.sizes[0].X < 400 || screen.sizes[0] != image.Pt(screen.cells[0].X*10, screen.cells[0].Y*20) {
+		t.Errorf("sent as %v for %v cells", screen.sizes, screen.cells)
 	}
 	h.press(escape, ctrlO)
 	if len(screen.sizes) != 1 {
@@ -256,6 +260,58 @@ func TestPicturesInPixels(t *testing.T) {
 	h.settle()
 	if screen.freed != 1 {
 		t.Errorf("%d pictures let go of with the account", screen.freed)
+	}
+}
+
+// smallStore has a photo smaller than the room there is for it.
+type smallStore struct {
+	*oneStore
+	data []byte
+}
+
+func (s smallStore) Media(context.Context, model.Message) ([]byte, error) { return s.data, nil }
+
+// The terminal never scales a picture, which Konsole does by repeating rows:
+// it gets as many pixels as the cells have. A photo smaller than its room
+// stays as it is, pixel for pixel; the still of a video is stretched.
+func TestSmallPictureIsNotStretched(t *testing.T) {
+	photo := image.NewRGBA(image.Rect(0, 0, 205, 130))
+	for i := range photo.Pix {
+		photo.Pix[i] = byte(i*i>>4) | byte(255*(i%4/3))
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, photo); err != nil {
+		t.Fatal(err)
+	}
+	var screen *pixelScreen
+	store := smallStore{&oneStore{Store: mockstore.New(testNow, 0)}, data.Bytes()}
+	store.messages = []model.Message{{Key: model.MessageKey{MessageID: 1}, Date: testNow, Kind: model.MessagePhoto,
+		Media: &model.MessageMedia{ID: "small", Width: 205, Height: 130}}}
+	h := newHarnessOn(t, store, func(o *Options) { o.Viewable = func(model.Message) bool { return true } }, func(s *terminal.Screen) tcell.Screen {
+		screen = &pixelScreen{Screen: s}
+		return screen
+	})
+	h.open("Мама")
+	h.press(ctrlO)
+	h.settle()
+	h.draw()
+	if len(screen.cells) != 1 || screen.cells[0] != image.Pt(21, 7) || screen.sizes[0] != image.Pt(210, 140) {
+		t.Fatalf("sent as %v for %v cells", screen.sizes, screen.cells)
+	}
+	for _, at := range []image.Point{{0, 0}, {204, 129}, {77, 31}} {
+		if got, want := screen.last.At(at.X+2, at.Y+5), photo.At(at.X, at.Y); got != want {
+			t.Errorf("the pixel at %v is %v, was %v", at, got, want)
+		}
+	}
+
+	video := store.messages[0]
+	video.Kind, video.Media = model.MessageVideo, &model.MessageMedia{ID: "video", Width: 1920, Height: 1217, Thumbnail: video.Media}
+	store.messages[0] = video
+	h.press(escape, ctrlO)
+	h.settle()
+	h.draw()
+	if last := len(screen.cells) - 1; last != 1 || screen.cells[last].X < 40 || screen.sizes[last] != image.Pt(screen.cells[last].X*10, screen.cells[last].Y*20) {
+		t.Errorf("the still is sent as %v for %v cells", screen.sizes, screen.cells)
 	}
 }
 
