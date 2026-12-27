@@ -35,6 +35,7 @@ var phone struct {
 	sync.Mutex
 	shown   Call
 	speaker bool
+	watched bool
 	// asked is set once the user was asked for the microphone in this call.
 	asked bool
 	act   func(Action)
@@ -52,7 +53,7 @@ func Show(c *Call) error {
 		if phone.shown == (Call{}) {
 			return nil
 		}
-		phone.shown, phone.speaker, phone.asked = Call{}, false, false
+		phone.shown, phone.speaker, phone.asked, phone.watched = Call{}, false, false, false
 		return call("hide", "", 0)
 	}
 	if *c == phone.shown {
@@ -101,6 +102,26 @@ func SetSpeaker(on bool) error {
 		id = 1
 	}
 	return call("speaker", "", id)
+}
+
+func Watch(on bool) error {
+	phone.Lock()
+	defer phone.Unlock()
+	if on == phone.watched || on && phone.shown.State < Calling {
+		return nil
+	}
+	id := int64(0)
+	if on {
+		id = 1
+	}
+	// It is not tried again with every frame where it fails.
+	phone.watched = on
+	told, err := intent.Call("komarugram.phone.Phone", "pictures", "", "", id)
+	if err != nil {
+		return err
+	}
+	phone.speaker = phone.speaker || told == "loud"
+	return nil
 }
 
 func Speaker() bool {

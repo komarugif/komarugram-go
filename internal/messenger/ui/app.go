@@ -972,7 +972,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		if a.call.source, _ = source.(model.Caller); a.call.source != nil {
-			a.call.source.WatchCall(w.Invalidate)
+			a.unsubscribe = append(a.unsubscribe, a.call.source.WatchCall(w.Invalidate))
+			a.call.sound.setup(w.Invalidate, a.preferences)
+			a.call.sound.reset(a.call.source)
 		}
 		a.call.avatar, a.call.ffmpeg = a.layoutAvatar, func() string { return a.history.composer.ffmpegPath() }
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}

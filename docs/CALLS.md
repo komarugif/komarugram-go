@@ -1,21 +1,26 @@
 # Calls
 
-Calls between two people, with sound. Written on 27 December 2026.
+Calls between two people, with sound and video. Written on 27 December 2026.
 
 **Nobody has talked over it yet.** The tests make two accounts call each other
 over a fake Telegram, straight and through a fake reflector, with made-up
-sound. A call with an official client, a real microphone and Telegram's own
-reflectors are to be tried first ("To check").
+sound and pictures. A call with an official client, a real microphone and
+camera, Telegram's own reflectors and any call on a phone are to be tried
+first ("To check").
 
 | Where | What |
 |---|---|
 | `internal/messenger/model/call.go` | `Call` and its states, `Caller` |
 | `internal/messenger/tgstore/calls.go` | The requests (`phone.*`), the updates, the states and their time limits |
-| `internal/messenger/tgstore/call_media.go` | The connection and the sound of a call, joined |
+| `internal/messenger/tgstore/call_media.go` | The connection, the sound and the pictures of a call, joined |
 | `pkg/tgcall` | What tgcalls does between signaling and packets, over [Pion](https://github.com/pion) |
 | `pkg/talk` | The sound: the microphone, the packets put in order, the echo, the ring |
+| `pkg/talk/video.go`, `frames.go`, `codec*.go` | The pictures: the camera, the packets made frames, the codecs |
 | `pkg/opus/call.go` | libopus both ways, in a sandbox |
-| `internal/messenger/ui/call_card.go` | The card over the window; the button is in the chat's header |
+| `pkg/vp8` | libvpx's VP8 both ways, in a sandbox |
+| `pkg/camera` | The cameras, for calls and round videos |
+| `pkg/phone`, `cmd/messenger/calls.go` | Android's service of a call, its notification and the earpiece |
+| `internal/messenger/ui/call_card.go`, `call_sound.go` | The card over the window, the pictures, the volume and the devices; the button is in the chat's header |
 
 ## The connection
 
@@ -58,16 +63,46 @@ reflectors, and connects straight also where `p2p_allowed` is not set.
   rises and falls as the speaker did up to half a second before
   (`talk/echo.go`): with loud speakers the two sides are not heard at once.
 
+- Windows plays and records with its devices for calls, or with those chosen
+  in the card (`voice.Devices`, `audio.SetDevice`), which are kept. Elsewhere
+  the system chooses. The volume of the other side is up to twice what comes.
+- "Weak connection" is shown while a good part of the sound is lost
+  (`jitter.count`).
+
+## The pictures
+
+- VP8, 640x480 at up to 24 a second, 60 to 1500 kbit/s as the network takes
+  (`cc/gcc`), at half the size where that is little. Frames the encoder has no
+  time for are left out.
+- libvpx in the sandbox takes some 19 ms a frame for both ways on a desktop
+  processor. Android's own codecs are taken first there (`codec_android.go`);
+  the sandbox is what is left where the system has none, or cannot be asked
+  for a key frame, as Android 7.
+- A packet that is missing is waited for 300 ms, over which it is asked for
+  again. After that the frame is lost, and a key frame is asked for.
+- The other side tells how its picture is held (the header
+  extension 13), and it is turned here. One's own is sent upright, and shown to oneself
+  as in a mirror if the camera is a front one.
+- On Android the camera goes off while the window is out of sight, and the
+  other side is told.
+- While a phone shows the pictures its screen stays on, and the first time the
+  sound becomes loud, but with a headset (`phone.Watch`).
+
+## On Android
+
+`pkg/phone` has a foreground service of a call, of the types `microphone` and
+`camera`, with a notification with buttons, and over the lock screen for an
+incoming call. The sound goes where calls do, by the ear or loud. The system
+rings, and not where the phone is silent.
+
+An incoming call comes only while the client runs: there is no push.
+
 ## Missing
 
-- **Video**, both ways. `tgcall` offers and takes VP8, tested with made-up
-  packets; there is no encoder and decoder of VP8, no live camera and no
-  place for the picture. A call asked for with video is taken with sound.
 - Calls in a browser: `callsSupported` is false there, and no button shows.
-- Android: a call ends with the client's process. There is no service of a
-  call, no full-screen notification and no choice of the earpiece, and the
-  sound comes from the loudspeaker.
-- A choice of devices, the volume, signal bars, rating a call, group calls.
+- Sharing the screen, rating a call, group calls. Of the other
+  side's camera and shared screen the one that came first is shown.
+- A choice of the devices but on Windows; of the camera, only "another one".
 
 ## To check
 
@@ -75,6 +110,10 @@ reflectors, and connects straight also where `p2p_allowed` is not set.
 2. The same with Peer-to-Peer off: through the reflectors.
 3. A real microphone with loud speakers, and with headphones.
 4. The other side on a mobile network: losses, and a change of network.
+5. Video both ways, from each camera, with the phone held each way.
+6. On a phone: a call that comes over the lock screen, one that goes on in the
+   background, the earpiece and the loudspeaker, how warm a minute of video
+   makes it.
 
 `KOMARUGRAM_CALL_LOG=1` has Pion log what it does. The log has the addresses of
 both sides.

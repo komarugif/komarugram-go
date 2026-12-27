@@ -164,8 +164,8 @@ func (c *Context) Resume() error {
 	return c.context.Resume()
 }
 
-// SetVoice tells the system that what plays is a call, or no longer is. Only
-// Android tells the two apart; elsewhere it does nothing.
+// SetVoice tells the system that what plays is a call, or no longer is. Android
+// and Windows tell the two apart; elsewhere it does nothing.
 //
 // SetVoice is concurrent-safe.
 func (c *Context) SetVoice(voice bool) error {
@@ -173,6 +173,17 @@ func (c *Context) SetVoice(voice bool) error {
 		return v.setVoice(voice)
 	}
 	return nil
+}
+
+// SetDevice has the sound go to the device of the system's name id, or to the
+// system's default for an empty one, or while there is no such device. Only
+// WASAPI does it.
+//
+// SetDevice is concurrent-safe.
+func (c *Context) SetDevice(id string) {
+	if v, ok := any(c.context).(interface{ setDevice(string) }); ok {
+		v.setDevice(id)
+	}
 }
 
 // Err returns an error that occurred in the audio driver, if any.

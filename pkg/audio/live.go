@@ -43,13 +43,25 @@ func PlayLive(fill func([]int16)) (*Live, error) {
 }
 
 // SetVoice tells the system that a call sounds, or no longer does: on Android it
-// goes where calls do. What else plays goes with it.
+// goes where calls do, on Windows to the device for calls. What else plays goes
+// with it.
 func SetVoice(voice bool) error {
 	ctx, err := open()
 	if err != nil {
 		return err
 	}
 	return ctx.SetVoice(voice)
+}
+
+// SetDevice has all sound go to the device of the system's identifier id
+// (voice.Devices), or to the system's default for "". Only Windows does it.
+func SetDevice(id string) error {
+	ctx, err := open()
+	if err != nil {
+		return err
+	}
+	ctx.SetDevice(id)
+	return nil
 }
 
 // Read is the output's: stereo, of two bytes a sample.

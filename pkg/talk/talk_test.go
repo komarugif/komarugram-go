@@ -217,7 +217,7 @@ func TestTalk(t *testing.T) {
 		other := 1 - i
 		s, err := Start(Config{
 			play: rooms[i].play,
-			listen: func(ctx context.Context, take func([]int16)) error {
+			listen: func(ctx context.Context, _ string, take func([]int16)) error {
 				tick := time.NewTicker(10 * time.Millisecond)
 				defer tick.Stop()
 				for n := 0; ; n++ {
@@ -289,7 +289,7 @@ func TestTalkWithoutMicrophone(t *testing.T) {
 	sent := make(chan struct{}, 100)
 	s, err := Start(Config{
 		play:   r.play,
-		listen: func(context.Context, func([]int16)) error { return errors.New("none") },
+		listen: func(context.Context, string, func([]int16)) error { return errors.New("none") },
 		Send:   func(*rtp.Packet) error { sent <- struct{}{}; return nil },
 	})
 	if err != nil {
@@ -307,3 +307,110 @@ func TestTalkWithoutMicrophone(t *testing.T) {
 		t.Error("it is not told")
 	}
 }
+
+// The microphone is changed in the middle of a call, also one that failed, and
+// the other side is made louder and quieter.
+func TestDevicesAndVolume(t *testing.T) {
+	opened := make(chan string, 4)
+	var fill func([]int16)
+	s, err := Start(Config{
+		Microphone: "broken", Send: func(*rtp.Packet) error { return nil },
+		listen: func(ctx context.Context, device string, _ func([]int16)) error {
+			opened <- device
+			if device == "broken" {
+				return errors.New("unplugged")
+			}
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		play: func(f func([]int16)) (interface{ Close() }, error) { fill = f; return nothing{}, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	next := func(want string) {
+		t.Helper()
+		select {
+		case got := <-opened:
+			if got != want {
+				t.Errorf("%q is opened, not %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%q is not opened", want)
+		}
+	}
+	next("broken")
+	for deadline := time.Now().Add(5 * time.Second); s.Deaf() == nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("it is not told")
+		}
+	}
+	s.SetMicrophone("headset")
+	next("headset")
+	if s.Deaf() != nil {
+		t.Error("the new one is told to fail")
+	}
+	s.SetMicrophone("headset")
+	s.SetMicrophone("")
+	next("")
+
+	heard := func(volume float64) int16 {
+		s.SetVolume(volume)
+		s.jitter.mu.Lock()
+		s.jitter.rest = []int16{1000, -1000, 30000, -30000}
+		s.jitter.mu.Unlock()
+		pcm := make([]int16, 4)
+		fill(pcm)
+		if volume == 2 && (pcm[2] != 32767 || pcm[3] != -32768) {
+			t.Errorf("too loud goes round: %v", pcm)
+		}
+		return pcm[0]
+	}
+	if a, b, c := heard(1), heard(.5), heard(2); a != 1000 || b != 500 || c != 2000 {
+		t.Errorf("%d, %d and %d", a, b, c)
+	}
+}
+
+type nothing struct{}
+
+func (nothing) Close() {}
+
+// A connection that loses a tenth of the sound is told to be weak, and one
+// that got well is not.
+func TestWeak(t *testing.T) {
+	j := newJitter(silence{})
+	seq := uint16(0)
+	play := func(frames int, comes func(int) bool) {
+		pcm := make([]int16, 960)
+		for i := range frames {
+			if comes(i) {
+				j.put(seq, []byte{1})
+			}
+			seq++
+			j.read(pcm)
+		}
+	}
+	play(300, func(int) bool { return true })
+	if j.weak() {
+		t.Error("a good connection is weak")
+	}
+	play(400, func(i int) bool { return i%5 != 0 })
+	if !j.weak() {
+		t.Errorf("a loss of %.2f is not seen", j.lost)
+	}
+	play(400, func(int) bool { return true })
+	if j.weak() {
+		t.Error("it stays weak")
+	}
+	// The other side that stops sending is no loss.
+	play(200, func(int) bool { return false })
+	if j.weak() {
+		t.Error("silence is a loss")
+	}
+}
+
+type silence struct{}
+
+func (silence) decode([]byte) ([]int16, error)    { return make([]int16, 960), nil }
+func (silence) lost([]byte, int) ([]int16, error) { return make([]int16, 960), nil }

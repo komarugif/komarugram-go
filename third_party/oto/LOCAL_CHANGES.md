@@ -39,8 +39,16 @@ same suspend and resume accounting for both paths.
 `Context.SetVoice` has Android's driver open its stream anew as one of a call
 (`Usage::VoiceCommunication`): it then sounds where calls do, by the ear, in a
 headset or loud, and at their volume, and the system's echo canceller knows of
-it. Other drivers do nothing. Changed: `context.go`, `driver_android.go`,
-`internal/oboe/binding_android.{go,h,cpp}`.
+it. WASAPI's goes to the default device for communications meanwhile. Other
+drivers do nothing. Changed: `context.go`, `driver_android.go`,
+`internal/oboe/binding_android.{go,h,cpp}`, `driver_windows.go`,
+`driver_wasapi_windows.go`, `api_wasapi_windows.go`.
+
+## A device chosen
+
+`Context.SetDevice` has WASAPI play on a device of the client's choice, and on
+the system's default again while that one is away. Other drivers do nothing.
+Changed: the same files but for Android's.
 
 ## Suspend lets go of the system's stream
 

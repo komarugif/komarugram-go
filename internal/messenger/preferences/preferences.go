@@ -240,6 +240,10 @@ type Global struct {
 	// miniapp.CheckBrowser accepted; empty for the one found.
 	BrowserPath string `json:"browser_path,omitempty"`
 	FFmpegPath  string `json:"ffmpeg_path,omitempty"`
+	// CallMicrophone and CallSpeaker are the system's identifiers of the
+	// devices for calls (pkg/voice.Devices); empty for those it chooses.
+	CallMicrophone string `json:"call_microphone,omitempty"`
+	CallSpeaker    string `json:"call_speaker,omitempty"`
 	// StickerPlayer is empty for automatic selection, or ffmpeg/wasm; system
 	// for the system's decoders where there are any (pkg/mediacodec), which
 	// are offered there in place of ffmpeg, and elsewhere is as empty. Empty
@@ -1341,6 +1345,10 @@ func (s *Store) Global() Global {
 
 func (s *Store) SetFFmpegPath(path string) error {
 	return s.change(func(g *Global) { g.FFmpegPath = path })
+}
+
+func (s *Store) SetCallDevices(microphone, speaker string) error {
+	return s.change(func(g *Global) { g.CallMicrophone, g.CallSpeaker = microphone, speaker })
 }
 
 func (s *Store) SetStickerPlayer(value string) error {

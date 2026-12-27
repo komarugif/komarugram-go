@@ -20,3 +20,8 @@ func HasSpeaker() bool { return false }
 func SetSpeaker(bool) error { return nil }
 
 func Speaker() bool { return false }
+
+// Watch tells that the user watches the pictures of the call, or no longer
+// does: the screen stays on meanwhile, and the sound becomes loud, but with a
+// headset. It costs nothing where nothing changed.
+func Watch(bool) error { return nil }

@@ -49,6 +49,8 @@ type callCard struct {
 	hidden bool
 
 	own, peer callPicture
+
+	sound callSoundPanel
 }
 
 // callPicture is a picture of a camera, kept for the GPU while it is the one.
@@ -80,6 +82,7 @@ const (
 	callCamera
 	callFlip
 	callSize
+	callSettings
 	callButtons
 )
 
@@ -118,6 +121,8 @@ func (c *callCard) update(gtx layout.Context) {
 			c.source.NextCallCamera()
 		case callSize:
 			c.small = !c.small
+		case callSettings:
+			c.sound.toggle()
 		case callSpeaker:
 			if err := phone.SetSpeaker(!phone.Speaker()); err != nil {
 				log.Printf("call: speaker: %v", err)
@@ -127,6 +132,7 @@ func (c *callCard) update(gtx layout.Context) {
 	c.shown = c.source.Call()
 	if !c.shown.Ongoing() {
 		c.small, c.hidden = false, false
+		c.sound.reset(c.source)
 	}
 	var own, peer *image.RGBA
 	if c.films() {
@@ -134,6 +140,13 @@ func (c *callCard) update(gtx layout.Context) {
 	}
 	c.own.set(own)
 	c.peer.set(peer)
+	c.watch(c.films() && !c.small)
+}
+
+func (c *callCard) watch(on bool) {
+	if err := phone.Watch(on); err != nil {
+		log.Printf("call: watch: %v", err)
+	}
 }
 
 // films reports whether a side's camera is on.
@@ -151,6 +164,7 @@ func (c *callCard) suspend(hidden bool) {
 		return
 	}
 	if hidden {
+		c.watch(false)
 		if c.source.Call().Camera {
 			c.hidden = true
 			c.source.SetCallCamera(false)
@@ -180,6 +194,10 @@ func (c *callCard) wanted() []callButton {
 	}
 	if phone.HasSpeaker() {
 		out = append(out, callSpeaker)
+	}
+	// A phone has keys for the volume, and a button for the loudspeaker.
+	if !phone.Rings {
+		out = append(out, callSettings)
 	}
 	if c.films() {
 		out = append(out, callSize)
@@ -243,6 +261,9 @@ func (c *callCard) look(gtx layout.Context, b callButton, over bool, l localizat
 	case callFlip:
 		pressed(false)
 		return iconSwitchCamera, l.T("call.flip"), fill, content
+	case callSettings:
+		pressed(c.sound.open)
+		return iconSettings, l.T("call.sound"), fill, content
 	}
 	pressed(false)
 	icon = iconExpandLess
@@ -313,7 +334,7 @@ func (c *callCard) layoutCard(gtx layout.Context, l localization.Catalog) {
 	at := image.Pt((gtx.Constraints.Max.X-size.X)/2, margin)
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	drawShadow(gtx, image.Rectangle{Max: size}, gtx.Dp(16), menuShadow)
-	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(16)).Push(gtx.Ops).Pop()
+	area := clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(16)).Push(gtx.Ops)
 	fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(16))
 	c.swallow(gtx)
 
@@ -334,8 +355,12 @@ func (c *callCard) layoutCard(gtx layout.Context, l localization.Catalog) {
 	inner.Constraints.Max = image.Pt(max(0, right-left), head)
 	dims := c.words(inner, sc.Surface.OnColor, sc.SurfaceVariant.OnColor, sc.Error.Color, l)
 	call := macro.Stop()
-	defer op.Offset(image.Pt(left, (head-dims.Size.Y)/2)).Push(gtx.Ops).Pop()
-	call.Add(gtx.Ops)
+	offset(gtx, image.Pt(left, (head-dims.Size.Y)/2), func(gtx layout.Context) layout.Dimensions {
+		call.Add(gtx.Ops)
+		return dims
+	})
+	area.Pop()
+	c.sound.layout(gtx, c.source, size.X, gtx.Constraints.Max.Y-at.Y-size.Y-2*margin, l, func(image.Point) image.Point { return image.Pt(0, size.Y+gtx.Dp(8)) })
 }
 
 // words are the name and how the call stands.
@@ -406,6 +431,8 @@ func (c *callCard) layoutPictures(gtx layout.Context, l localization.Catalog) {
 	buttons := c.wanted()
 	width := len(buttons)*side + (len(buttons)-1)*gtx.Dp(callButtonSpace)
 	c.row(gtx, buttons, (size.X+width)/2, bottom, true, l)
+	panel := min(gtx.Dp(callCardWidth), size.X-2*pad)
+	c.sound.layout(gtx, c.source, panel, bottom-2*pad, l, func(p image.Point) image.Point { return image.Pt((size.X-p.X)/2, bottom-pad-p.Y) })
 }
 
 // draw draws the picture in rect: whole, or if fill is set as much of it as
@@ -456,7 +483,9 @@ func (c *callCard) status(gtx layout.Context, l localization.Catalog) (text stri
 	long := gtx.Now.Sub(call.Since)
 	gtx.Execute(op.InvalidateCmd{At: call.Since.Add(long.Truncate(time.Second) + time.Second)})
 	text = callTime(long) + " · " + strings.Join(call.Emoji[:], " ")
-	if call.PeerMuted {
+	if call.Weak {
+		text += "\n" + l.T("call.weak")
+	} else if call.PeerMuted {
 		text += "\n" + l.T("call.peer_muted")
 	}
 	return text, false

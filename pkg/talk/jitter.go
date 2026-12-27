@@ -40,7 +40,11 @@ type jitter struct {
 	wait    int
 	madeUp  int
 	good    int // frames since the last that was late
-	rest    []int16
+	// lost is the share of the latest frames that never came, and bad whether
+	// that is much.
+	lost float64
+	bad  bool
+	rest []int16
 }
 
 func newJitter(dec decoder) *jitter {
@@ -106,6 +110,21 @@ func (j *jitter) read(pcm []int16) bool {
 	return heard
 }
 
+// count notes a frame that came or did not. The latest hundred weigh most.
+func (j *jitter) count(came bool) {
+	j.lost *= 0.99
+	if !came {
+		j.lost += 0.01
+	}
+	j.bad = j.lost > 0.08 || j.bad && j.lost > 0.03
+}
+
+func (j *jitter) weak() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.bad
+}
+
 // frame is the next frame, or nil for silence.
 func (j *jitter) frame() []int16 {
 	if !j.started {
@@ -125,6 +144,7 @@ func (j *jitter) frame() []int16 {
 		delete(j.waiting, j.next)
 		j.next++
 		j.madeUp = 0
+		j.count(true)
 		if j.good++; j.good >= calm {
 			j.good, j.wait = 0, max(j.wait-1, leastWait)
 		}
@@ -140,6 +160,7 @@ func (j *jitter) frame() []int16 {
 	}
 	pcm, err := j.dec.lost(j.waiting[j.next+1], opus.CallFrame)
 	if len(j.waiting) > 0 {
+		j.count(false)
 		j.next++ // lost; without any after it, it may only be late
 	}
 	if err != nil {

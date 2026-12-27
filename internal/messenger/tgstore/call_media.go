@@ -5,12 +5,16 @@
 package tgstore
 
 import (
+	"cmp"
 	"image"
+	"log"
 	"sync"
 	"sync/atomic"
 
 	"github.com/pion/rtp"
 
+	"komarugram/internal/messenger/model"
+	"komarugram/pkg/audio"
 	"komarugram/pkg/phone"
 	"komarugram/pkg/talk"
 	"komarugram/pkg/tgcall"
@@ -28,6 +32,7 @@ type callSound struct {
 	closed bool
 	muted  bool
 	camera bool
+	sound  model.CallSound
 	early  error
 
 	video     *talk.Video
@@ -36,7 +41,7 @@ type callSound struct {
 
 // openCallMedia connects a call. The sound starts once it is connected.
 func openCallMedia(cfg callMediaConfig) (callMedia, error) {
-	m := &callSound{muted: cfg.muted, camera: cfg.camera}
+	m := &callSound{muted: cfg.muted, camera: cfg.camera, sound: cfg.sound}
 	show := func(at *atomic.Pointer[image.RGBA]) func(*image.RGBA) {
 		return func(im *image.RGBA) {
 			at.Store(im)
@@ -143,17 +148,19 @@ func (m *callSound) shown() (own, peer *image.RGBA) { return m.own.Load(), m.pee
 // while, over which the lock is not held: the window asks for the levels.
 func (m *callSound) start(ffmpeg string) {
 	m.mu.Lock()
-	started := m.talk != nil || m.closed
+	started, sound := m.talk != nil || m.closed, m.sound
 	m.mu.Unlock()
 	if started {
 		return
 	}
-	t, err := talk.Start(talk.Config{FFmpeg: ffmpeg, Send: m.conn.WriteAudio})
+	speak(sound.Speaker)
+	t, err := talk.Start(talk.Config{FFmpeg: ffmpeg, Microphone: sound.Microphone, Send: m.conn.WriteAudio})
 	m.mu.Lock()
 	m.early = err
 	closed := m.closed
 	if err == nil && !closed {
 		t.SetMuted(m.muted)
+		apply(t, m.sound)
 		m.talk = t
 	}
 	m.mu.Unlock()
@@ -172,6 +179,40 @@ func (m *callSound) setMuted(muted bool) {
 	}
 	m.mu.Unlock()
 	m.tell()
+}
+
+// speak has the sound go to the speaker chosen.
+func speak(id string) {
+	if err := audio.SetDevice(id); err != nil {
+		log.Printf("call: speaker: %v", err)
+	}
+}
+
+func apply(t *talk.Session, sound model.CallSound) {
+	t.SetMicrophone(sound.Microphone)
+	t.SetVolume(float64(cmp.Or(sound.Volume, 100)) / 100)
+}
+
+func (m *callSound) setSound(sound model.CallSound) {
+	m.mu.Lock()
+	other := sound.Speaker != m.sound.Speaker
+	m.sound = sound
+	t := m.talk
+	m.mu.Unlock()
+	if t == nil {
+		return
+	}
+	apply(t, sound)
+	if other {
+		speak(sound.Speaker)
+	}
+}
+
+func (m *callSound) weak() bool {
+	m.mu.Lock()
+	t := m.talk
+	m.mu.Unlock()
+	return t != nil && t.Weak()
 }
 
 func (m *callSound) levels() (own, other float32) {
@@ -199,6 +240,7 @@ func (m *callSound) close() {
 	m.mu.Unlock()
 	if t != nil {
 		t.Close()
+		speak("")
 	}
 	if v != nil {
 		v.Close()

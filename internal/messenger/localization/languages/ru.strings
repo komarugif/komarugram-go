@@ -231,6 +231,7 @@
 "call.close" = "Закрыть";
 "call.connecting" = "Обмен ключами шифрования…";
 "call.decline" = "Отклонить";
+"call.device_default" = "Как в системе";
 "call.earpiece" = "Выключить громкую связь";
 "call.elsewhere" = "Ответили на другом устройстве";
 "call.end" = "Завершить звонок";
@@ -243,6 +244,7 @@
 "call.mic" = "Микрофон не даёт звука";
 "call.mic_access" = "Нет доступа к микрофону";
 "call.mic_ffmpeg" = "Для микрофона нужен FFmpeg";
+"call.microphone" = "Микрофон";
 "call.mute" = "Выключить микрофон";
 "call.no_answer" = "Нет ответа";
 "call.old_version" = "Приложение собеседника не поддерживает такие звонки";
@@ -254,10 +256,14 @@
 "call.rings" = "звонит вам…";
 "call.rings_video" = "звонит вам с видео…";
 "call.small" = "Свернуть";
+"call.sound" = "Звук звонка";
 "call.speaker" = "Громкая связь";
+"call.speakers" = "Динамик";
 "call.start" = "Позвонить";
 "call.start_video" = "Видеозвонок";
 "call.unmute" = "Включить микрофон";
+"call.volume" = "Громкость собеседника";
+"call.weak" = "Слабая связь";
 
 "chat.clear" = "Очистить";
 "chat.deleted_account" = "Удалённый аккаунт";

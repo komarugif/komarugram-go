@@ -125,6 +125,11 @@ type wasapiContext struct {
 
 	buf []float32
 
+	// voice is set while a call sounds, and wanted is the device chosen, if
+	// one is; both guarded by m.
+	voice  bool
+	wanted string
+
 	m sync.Mutex
 }
 
@@ -191,7 +196,7 @@ func (c *wasapiContext) isDeviceSwitched() (bool, error) {
 	var switched bool
 	var cerr error
 	c.comThread.Run(func() {
-		device, err := c.enumerator.GetDefaultAudioEndPoint(eRender, eConsole)
+		device, err := c.endPointOnCOMThread()
 		if err != nil {
 			cerr = err
 			return
@@ -211,6 +216,33 @@ func (c *wasapiContext) isDeviceSwitched() (bool, error) {
 	})
 
 	return switched, cerr
+}
+
+// choose changes which device the sound goes to. The render loop sees it when
+// it looks for another default device.
+func (c *wasapiContext) choose(change func(*wasapiContext)) {
+	c.m.Lock()
+	defer c.m.Unlock()
+	change(c)
+}
+
+// endPointOnCOMThread is the device the sound is to go to: the one chosen, or
+// the default of the system, which has one of its own for calls.
+func (c *wasapiContext) endPointOnCOMThread() (*_IMMDevice, error) {
+	c.m.Lock()
+	voice, wanted := c.voice, c.wanted
+	c.m.Unlock()
+	if wanted != "" {
+		if device := c.enumerator.GetActiveDevice(wanted); device != nil {
+			return device, nil
+		}
+	}
+	if voice {
+		if device, err := c.enumerator.GetDefaultAudioEndPoint(eRender, eCommunications); err == nil {
+			return device, nil
+		}
+	}
+	return c.enumerator.GetDefaultAudioEndPoint(eRender, eConsole)
 }
 
 func (c *wasapiContext) start() error {
@@ -311,7 +343,7 @@ func (c *wasapiContext) startOnCOMThread() (ferr error) {
 	}
 	c.enumerator = (*_IMMDeviceEnumerator)(e)
 
-	device, err := c.enumerator.GetDefaultAudioEndPoint(eRender, eConsole)
+	device, err := c.endPointOnCOMThread()
 	if err != nil {
 		if errors.Is(err, _E_NOTFOUND) {
 			return errDeviceNotFound

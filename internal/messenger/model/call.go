@@ -76,6 +76,8 @@ type Call struct {
 	Camera, PeerCamera bool
 	Cameras            int
 	CameraError        error
+	// Weak is a connection that loses a good part of the other side's sound.
+	Weak bool
 	// End, Err and Duration tell of a call that ended.
 	End      CallEnd
 	Err      error
@@ -84,6 +86,16 @@ type Call struct {
 
 // Ongoing reports whether there is a call that has not ended.
 func (c Call) Ongoing() bool { return c.State != CallNone && c.State != CallEnded }
+
+// CallSound is what the user chose for the sound of calls.
+type CallSound struct {
+	// Microphone and Speaker are the system's identifiers of devices
+	// (voice.Devices), "" for those it chooses.
+	Microphone, Speaker string
+	// Volume of the other side is in percent, up to 200; 0 is
+	// taken for 100.
+	Volume int
+}
 
 // Caller calls people. There is one call at a time; its changes are told as
 // every change of the store is.
@@ -103,6 +115,9 @@ type Caller interface {
 	// that ended.
 	EndCall()
 	SetCallMuted(muted bool)
+	// SetCallSound sets the devices of this call and of those to come, and how
+	// loud the other side is in this one.
+	SetCallSound(CallSound)
 	// SetCallCamera turns the camera on or off, and NextCallCamera goes on with
 	// another one.
 	SetCallCamera(on bool)
@@ -110,7 +125,7 @@ type Caller interface {
 	// CallPictures are the latest pictures of this side's camera, as in a
 	// mirror, and of the other's; nil for none. They do not change.
 	CallPictures() (own, peer *image.RGBA)
-	// WatchCall sets what is called with each new picture, from any goroutine:
-	// they are too many to be told as changes of the store. nil stops it.
-	WatchCall(func())
+	// WatchCall has f called with each new picture, from any goroutine, until
+	// stop: they are too many to be told as changes of the store.
+	WatchCall(f func()) (stop func())
 }

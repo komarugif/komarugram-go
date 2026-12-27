@@ -340,3 +340,53 @@ func TestPicturesOverACall(t *testing.T) {
 		}
 	}
 }
+
+// Of two streams, as a camera and a screen, one is shown, and the other once
+// that one is over: their packets are not made one picture.
+func TestTwoStreams(t *testing.T) {
+	if testing.Short() {
+		t.Skip("it films for seconds")
+	}
+	var last atomic.Int32
+	var mixed atomic.Bool
+	to := NewVideo(VideoConfig{
+		Rotation: noTurn, AskKeyFrame: func() {},
+		Picture: func(im *image.RGBA) {
+			light := int32(im.RGBAAt(60, 60).R)
+			if before := last.Swap(light); before != 0 && max(before-light, light-before) > 40 {
+				mixed.Store(true)
+			}
+		},
+	})
+	defer to.Close()
+	film := func(ssrc uint32, light byte) *Video {
+		v := NewVideo(VideoConfig{
+			Bitrate: 500_000, cameras: lamp(light, false), Rotation: noTurn, AskKeyFrame: func() {},
+			Send: func(p *rtp.Packet) error { p.SSRC = ssrc; to.Receive(p); return nil },
+		})
+		v.Camera(true)
+		return v
+	}
+	first := film(1, 100)
+	defer first.Close()
+	sees := func(from, to int32) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); last.Load() < from || last.Load() > to; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("a light of %d is seen", last.Load())
+			}
+		}
+	}
+	sees(80, 120)
+	second := film(2, 220)
+	defer second.Close()
+	time.Sleep(time.Second)
+	if mixed.Load() {
+		t.Error("the streams are mixed")
+	}
+	first.Camera(false)
+	// The one asked for a key frame: here it is told by hand.
+	time.Sleep(silentFor + 200*time.Millisecond)
+	second.KeyFrame()
+	sees(200, 255)
+}

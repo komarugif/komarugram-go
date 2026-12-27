@@ -17,7 +17,7 @@ import (
 // Windows then takes the device chosen for calls, turns other sounds down, and
 // cancels the echo and the noise where the device's driver can.
 
-func init() { live = listenWASAPI }
+func init() { live, list = listenWASAPI, listWASAPI }
 
 var (
 	clsidDeviceEnumerator = windows.GUID{Data1: 0xbcde0395, Data2: 0xe52f, Data3: 0x467c, Data4: [8]byte{0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e}}
@@ -32,8 +32,19 @@ var (
 const (
 	unknownRelease = 2
 
-	enumeratorDefault = 4 // IMMDeviceEnumerator::GetDefaultAudioEndpoint
-	deviceActivate    = 3
+	enumeratorList    = 3 // IMMDeviceEnumerator::EnumAudioEndpoints
+	enumeratorDefault = 4 // GetDefaultAudioEndpoint
+	enumeratorDevice  = 5
+
+	collectionCount = 3
+	collectionItem  = 4
+
+	deviceActivate   = 3
+	deviceProperties = 4
+	deviceID         = 5
+	deviceState      = 6
+
+	propertyValue = 5 // IPropertyStore::GetValue
 
 	clientInitialize    = 3
 	clientStart         = 10
@@ -68,33 +79,141 @@ func wasapiError(what string, result uint32) error {
 	return fmt.Errorf("%w: %s: %#x", err, what, result)
 }
 
-func listenWASAPI(ctx context.Context, take func([]int16)) error {
+const allContexts = 23 // CLSCTX_ALL
+
+func failed(result uint32) bool { return int32(result) < 0 }
+
+func release(o **object) {
+	if *o != nil {
+		(*o).call(unknownRelease)
+	}
+}
+
+// withDevices calls f with Windows' list of devices, on a thread of COM's.
+func withDevices(f func(enumerator *object) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err != nil && !errors.Is(err, syscall.Errno(windows.S_FALSE)) {
 		return err
 	}
 	defer windows.CoUninitialize()
-
-	const all = 23 // CLSCTX_ALL
-	var enumerator, device, client, capture *object
-	failed := func(result uint32) bool { return int32(result) < 0 }
-	release := func(o **object) {
-		if *o != nil {
-			(*o).call(unknownRelease)
-		}
-	}
-	r, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidDeviceEnumerator)), 0, all, uintptr(unsafe.Pointer(&iidDeviceEnumerator)), uintptr(unsafe.Pointer(&enumerator)))
+	var enumerator *object
+	r, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&clsidDeviceEnumerator)), 0, allContexts, uintptr(unsafe.Pointer(&iidDeviceEnumerator)), uintptr(unsafe.Pointer(&enumerator)))
 	if failed(uint32(r)) {
 		return wasapiError("the list of devices", uint32(r))
 	}
 	defer release(&enumerator)
+	return f(enumerator)
+}
+
+// listWASAPI names the devices that work.
+func listWASAPI() (microphones, speakers []Device, err error) {
+	err = withDevices(func(enumerator *object) error {
+		for flow, to := range []*[]Device{&speakers, &microphones} {
+			if err := devicesOf(enumerator, flow, to); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return microphones, speakers, err
+}
+
+func devicesOf(enumerator *object, flow int, to *[]Device) error {
+	const active = 1 // DEVICE_STATE_ACTIVE
+	var collection *object
+	if r := enumerator.call(enumeratorList, uintptr(flow), active, uintptr(unsafe.Pointer(&collection))); failed(r) {
+		return wasapiError("the list of devices", r)
+	}
+	defer release(&collection)
+	var count uint32
+	if r := collection.call(collectionCount, uintptr(unsafe.Pointer(&count))); failed(r) {
+		return wasapiError("the count of devices", r)
+	}
+	for i := range count {
+		var device *object
+		if r := collection.call(collectionItem, uintptr(i), uintptr(unsafe.Pointer(&device))); failed(r) {
+			continue // unplugged meanwhile
+		}
+		if d, ok := describe(device); ok {
+			*to = append(*to, d)
+		}
+		release(&device)
+	}
+	return nil
+}
+
+// describe reads a device's identifier and name.
+func describe(device *object) (Device, bool) {
+	var id *uint16
+	if r := device.call(deviceID, uintptr(unsafe.Pointer(&id))); failed(r) || id == nil {
+		return Device{}, false
+	}
+	defer windows.CoTaskMemFree(unsafe.Pointer(id))
+	d := Device{ID: windows.UTF16PtrToString(id)}
+	var store *object
+	if r := device.call(deviceProperties, 0, uintptr(unsafe.Pointer(&store))); failed(r) {
+		return Device{}, false
+	}
+	defer release(&store)
+	// PKEY_Device_FriendlyName, and a PROPVARIANT: its type, and from the
+	// eighth byte a pointer.
+	key := struct {
+		of windows.GUID
+		id uint32
+	}{windows.GUID{Data1: 0xa45c254e, Data2: 0xdf1c, Data3: 0x4efd, Data4: [8]byte{0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14}
+	var value struct {
+		kind uint16
+		_    [6]byte
+		text *uint16
+		_    uintptr
+	}
+	if r := store.call(propertyValue, uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&value))); failed(r) {
+		return Device{}, false
+	}
+	const text = 31 // VT_LPWSTR
+	if value.kind != text || value.text == nil {
+		return Device{}, false
+	}
+	defer windows.CoTaskMemFree(unsafe.Pointer(value.text))
+	d.Name = windows.UTF16PtrToString(value.text)
+	return d, d.ID != "" && d.Name != ""
+}
+
+// microphone is the device of the identifier id, or the default for calls.
+func microphone(enumerator *object, id string) (*object, error) {
+	var device *object
+	if name, err := windows.UTF16PtrFromString(id); err == nil && id != "" {
+		const active = 1
+		var state uint32
+		if r := enumerator.call(enumeratorDevice, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&device))); !failed(r) && device != nil {
+			if r := device.call(deviceState, uintptr(unsafe.Pointer(&state))); !failed(r) && state == active {
+				return device, nil
+			}
+			release(&device)
+			device = nil
+		}
+		runtime.KeepAlive(name)
+	}
 	const capturing, communications = 1, 2
 	if r := enumerator.call(enumeratorDefault, capturing, communications, uintptr(unsafe.Pointer(&device))); failed(r) {
-		return wasapiError("the default microphone", r)
+		return nil, wasapiError("the default microphone", r)
 	}
+	return device, nil
+}
+
+func listenWASAPI(ctx context.Context, id string, take func([]int16)) error {
+	return withDevices(func(enumerator *object) error { return listenTo(ctx, enumerator, id, take) })
+}
+
+func listenTo(ctx context.Context, enumerator *object, id string, take func([]int16)) error {
+	device, err := microphone(enumerator, id)
+	if err != nil {
+		return err
+	}
+	var client, capture *object
 	defer release(&device)
-	if r := device.call(deviceActivate, uintptr(unsafe.Pointer(&iidAudioClient2)), all, 0, uintptr(unsafe.Pointer(&client))); failed(r) {
+	if r := device.call(deviceActivate, uintptr(unsafe.Pointer(&iidAudioClient2)), allContexts, 0, uintptr(unsafe.Pointer(&client))); failed(r) {
 		return wasapiError("the microphone", r)
 	}
 	defer release(&client)

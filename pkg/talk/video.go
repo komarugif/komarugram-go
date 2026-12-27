@@ -24,6 +24,9 @@ const (
 	mtu = 1100
 	// maxLead is how many packets wait for the decoder.
 	maxLead = 512
+	// silentFor is how long a stream has to send nothing for another to be
+	// shown: the other side's camera and screen are a stream each.
+	silentFor = time.Second
 	// Below smallBelow bits a second the pictures are sent at half the size,
 	// and whole again above wholeAbove.
 	smallBelow, wholeAbove = 160_000, 280_000
@@ -108,7 +111,8 @@ func (v *Video) watch() {
 			dec.Close(context.Background())
 		}
 	}()
-	var asked time.Time
+	var asked, heard time.Time
+	var stream uint32
 	ask := func(now time.Time) {
 		if now.Sub(asked) > askAgain {
 			asked = now
@@ -125,6 +129,16 @@ func (v *Video) watch() {
 		case <-v.ctx.Done():
 			return
 		case p := <-v.lead:
+			if p.SSRC != stream {
+				if now.Sub(heard) < silentFor {
+					continue
+				}
+				stream, in = p.SSRC, newFrames(v.cfg.Rotation)
+				if dec != nil {
+					dec.Lose()
+				}
+			}
+			heard = now
 			whole = in.put(p, now)
 		case <-tick.C:
 			whole = in.take(now)

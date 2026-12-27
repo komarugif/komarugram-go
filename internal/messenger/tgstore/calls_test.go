@@ -129,6 +129,7 @@ type line struct {
 	got    []string
 	muted  bool
 	camera bool
+	sound  model.CallSound
 	closed bool
 }
 
@@ -139,6 +140,8 @@ func (l *line) setCamera(on bool)              { l.mu.Lock(); l.camera = on; l.m
 func (l *line) nextCamera()                    {}
 func (l *line) cameras() (int, error)          { return 1, nil }
 func (l *line) shown() (own, peer *image.RGBA) { return nil, nil }
+func (l *line) setSound(s model.CallSound)     { l.mu.Lock(); l.sound = s; l.mu.Unlock() }
+func (l *line) weak() bool                     { return false }
 func (l *line) problem() error                 { return nil }
 func (l *line) close()                         { l.mu.Lock(); l.closed = true; l.mu.Unlock() }
 func (l *line) state() (closed, muted bool) {

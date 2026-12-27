@@ -134,7 +134,8 @@ const (
 type _ERole int32
 
 const (
-	eConsole _ERole = 0
+	eConsole        _ERole = 0
+	eCommunications _ERole = 2
 )
 
 type _WIN32_ERR uint32
@@ -500,6 +501,29 @@ func (i *_IMMDeviceEnumerator) GetDefaultAudioEndPoint(dataFlow _EDataFlow, role
 		return nil, fmt.Errorf("oto: IMMDeviceEnumerator::GetDefaultAudioEndPoint failed: HRESULT(%d)", uint32(r))
 	}
 	return endPoint, nil
+}
+
+// GetActiveDevice returns the device of the identifier id, or nil if there is
+// none that works.
+func (i *_IMMDeviceEnumerator) GetActiveDevice(id string) *_IMMDevice {
+	name, err := windows.UTF16PtrFromString(id)
+	if err != nil {
+		return nil
+	}
+	var device *_IMMDevice
+	r, _, _ := syscall.Syscall(i.vtbl.GetDevice, 3, uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&device)))
+	runtime.KeepAlive(name)
+	if uint32(r) != uint32(windows.S_OK) || device == nil {
+		return nil
+	}
+	const active = 1 // DEVICE_STATE_ACTIVE
+	var state uint32
+	r, _, _ = syscall.Syscall(device.vtbl.GetState, 2, uintptr(unsafe.Pointer(device)), uintptr(unsafe.Pointer(&state)), 0)
+	if uint32(r) != uint32(windows.S_OK) || state != active {
+		device.Release()
+		return nil
+	}
+	return device
 }
 
 func (i *_IMMDeviceEnumerator) Release() {

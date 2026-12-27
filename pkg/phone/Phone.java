@@ -42,8 +42,8 @@ final class Phone {
 	private static Ringtone ringtone;
 	private static Vibrator vibrator;
 	private static AudioFocusRequest focus;
-	private static PowerManager.WakeLock near;
-	private static boolean talking, speaker;
+	private static PowerManager.WakeLock near, bright;
+	private static boolean talking, speaker, seen;
 
 	private Phone() {}
 
@@ -239,8 +239,9 @@ final class Phone {
 		if (!talking) {
 			return;
 		}
-		talking = speaker = false;
+		talking = speaker = seen = false;
 		watch(ctx);
+		light(ctx, false);
 		AudioManager a = audio(ctx);
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
 			a.clearCommunicationDevice();
@@ -267,6 +268,63 @@ final class Phone {
 			return "";
 		} catch (RuntimeException e) {
 			return "!" + e;
+		}
+	}
+
+	/**
+	 * pictures tells with 1 that the user watches the call. The screen stays
+	 * on meanwhile, and the first time the sound becomes loud, but with a
+	 * headset; the answer is then "loud".
+	 */
+	static synchronized String pictures(Context ctx, String unused, String unused2, long on) {
+		try {
+			light(ctx, on == 1 && talking);
+			if (on != 1 || !talking || seen) {
+				return "";
+			}
+			seen = true;
+			if (speaker || headset(ctx)) {
+				return "";
+			}
+			speaker = true;
+			route(ctx);
+			watch(ctx);
+			return "loud";
+		} catch (RuntimeException e) {
+			return "!" + e;
+		}
+	}
+
+	private static boolean headset(Context ctx) {
+		for (AudioDeviceInfo d : audio(ctx).getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+			switch (d.getType()) {
+			case AudioDeviceInfo.TYPE_BUILTIN_EARPIECE:
+			case AudioDeviceInfo.TYPE_BUILTIN_SPEAKER:
+			case AudioDeviceInfo.TYPE_TELEPHONY:
+			case 24: // TYPE_BUILTIN_SPEAKER_SAFE, of Android 11
+			case 25: // TYPE_REMOTE_SUBMIX
+				continue;
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/** light keeps the screen on, until told not to. */
+	@SuppressWarnings("deprecation")
+	private static void light(Context ctx, boolean on) {
+		if (bright == null) {
+			if (!on) {
+				return;
+			}
+			PowerManager p = (PowerManager)ctx.getSystemService(Context.POWER_SERVICE);
+			bright = p.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "komarugram:pictures");
+			bright.setReferenceCounted(false);
+		}
+		if (on) {
+			bright.acquire(4 * 60 * 60 * 1000L);
+		} else {
+			bright.release();
 		}
 	}
 

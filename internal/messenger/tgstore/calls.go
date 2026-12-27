@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -48,6 +49,8 @@ type callMedia interface {
 	// receive takes a packet of signaling.
 	receive(packet []byte)
 	setMuted(bool)
+	setSound(model.CallSound)
+	weak() bool
 	setCamera(bool)
 	nextCamera()
 	// cameras is how many there are, and why the one that was on went off.
@@ -66,6 +69,7 @@ type callMediaConfig struct {
 	servers          []tgcall.Server
 	ffmpeg           string
 	muted, camera    bool
+	sound            model.CallSound
 	signal           func([]byte)
 	state            func(tgcall.State)
 	// peer tells of the other side's microphone and camera, picture of each
@@ -84,6 +88,7 @@ type callState struct {
 	id     tg.InputPhoneCall
 	user   int64
 	ffmpeg string
+	sound  model.CallSound
 	// exchange makes the key; commitment is the hash of the caller's public
 	// value, for the one who answers to check.
 	exchange   *tgcall.Exchange
@@ -174,7 +179,7 @@ func (s *Store) Call() model.Call {
 	defer c.mu.Unlock()
 	call := c.Call
 	if c.media != nil {
-		call.MicError = c.media.problem()
+		call.MicError, call.Weak = c.media.problem(), c.media.weak()
 		var lost error
 		if call.Cameras, lost = c.media.cameras(); lost != nil {
 			call.Camera, call.CameraError = false, lost
@@ -422,6 +427,18 @@ func (s *Store) SetCallCamera(on bool) {
 	s.callChanged()
 }
 
+// SetCallSound implements model.Caller.
+func (s *Store) SetCallSound(sound model.CallSound) {
+	c := &s.call
+	c.mu.Lock()
+	c.sound = sound
+	media := c.media
+	c.mu.Unlock()
+	if media != nil {
+		media.setSound(sound)
+	}
+}
+
 // NextCallCamera implements model.Caller.
 func (s *Store) NextCallCamera() {
 	if media := s.callMedia(); media != nil {
@@ -445,12 +462,36 @@ func (s *Store) CallPictures() (own, peer *image.RGBA) {
 }
 
 // WatchCall implements model.Caller.
-func (s *Store) WatchCall(f func()) {
-	if f == nil {
-		s.callWatch.Store(nil)
-		return
+func (s *Store) WatchCall(f func()) (stop func()) { return s.callWatch.add(f) }
+
+// callWatchers are the windows that show the pictures of a call.
+type callWatchers struct {
+	mu  sync.Mutex
+	all map[*func()]bool
+}
+
+func (w *callWatchers) add(f func()) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.all == nil {
+		w.all = map[*func()]bool{}
 	}
-	s.callWatch.Store(&f)
+	key := &f
+	w.all[key] = true
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		delete(w.all, key)
+	}
+}
+
+func (w *callWatchers) tell() {
+	w.mu.Lock()
+	all := slices.Collect(maps.Keys(w.all))
+	w.mu.Unlock()
+	for _, f := range all {
+		(*f)()
+	}
 }
 
 // finishCall ends call run, and tells Telegram if it does not know.
@@ -698,15 +739,11 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 		open = openCallMedia
 	}
 	cfg := callMediaConfig{
-		key: key, outgoing: c.Outgoing, direct: call.P2PAllowed, servers: callServers(call.Connections), ffmpeg: c.ffmpeg, muted: c.Muted, camera: c.Camera,
-		signal: func(packet []byte) { s.sendSignal(id, packet) },
-		state:  func(state tgcall.State) { s.callConnection(run, state) },
-		peer:   func(muted, camera bool) { s.callPeer(run, muted, camera) },
-		picture: func() {
-			if f := s.callWatch.Load(); f != nil {
-				(*f)()
-			}
-		},
+		key: key, outgoing: c.Outgoing, direct: call.P2PAllowed, servers: callServers(call.Connections), ffmpeg: c.ffmpeg, muted: c.Muted, camera: c.Camera, sound: c.sound,
+		signal:     func(packet []byte) { s.sendSignal(id, packet) },
+		state:      func(state tgcall.State) { s.callConnection(run, state) },
+		peer:       func(muted, camera bool) { s.callPeer(run, muted, camera) },
+		picture:    s.callWatch.tell,
 		cameraLost: s.callChanged,
 	}
 	c.mu.Unlock()
@@ -721,7 +758,7 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 		return nil
 	}
 	c.media = media
-	early, muted, camera := c.early, c.Muted, c.Camera
+	early, muted, camera, sound := c.early, c.Muted, c.Camera, c.sound
 	c.early = nil
 	c.mu.Unlock()
 	if muted != cfg.muted {
@@ -729,6 +766,9 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 	}
 	if camera != cfg.camera {
 		media.setCamera(camera)
+	}
+	if sound != cfg.sound {
+		media.setSound(sound)
 	}
 	for _, packet := range early {
 		media.receive(packet)

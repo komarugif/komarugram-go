@@ -4,7 +4,9 @@ package mockstore
 
 import (
 	"image"
+	"maps"
 	"math"
+	"slices"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -16,10 +18,10 @@ var _ model.Caller = (*Store)(nil)
 // sound.
 type demoCall struct {
 	model.Call
-	run     int
-	picture func()
-	filmed  bool // the pictures move
-	began   time.Time
+	run    int
+	watch  map[*func()]bool
+	filmed bool // the pictures move
+	began  time.Time
 }
 
 // CanCall implements model.Caller.
@@ -150,33 +152,49 @@ func (s *Store) SetCallCamera(on bool) {
 	}, 0, nil)
 }
 
+// SetCallSound implements model.Caller.
+func (s *Store) SetCallSound(model.CallSound) {}
+
 // NextCallCamera implements model.Caller.
 func (s *Store) NextCallCamera() {}
 
 // WatchCall implements model.Caller.
-func (s *Store) WatchCall(f func()) {
+func (s *Store) WatchCall(f func()) (stop func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.call.picture = f
-	if s.call.filmed || f == nil {
-		return
+	if s.call.watch == nil {
+		s.call.watch = map[*func()]bool{}
 	}
-	s.call.filmed, s.call.began = true, time.Now()
-	var next func()
-	next = func() {
+	key := &f
+	s.call.watch[key] = true
+	if !s.call.filmed {
+		s.call.filmed, s.call.began = true, time.Now()
+		time.AfterFunc(demoFrame, s.film)
+	}
+	return func() {
 		s.mu.Lock()
-		f, shown := s.call.picture, s.call.Camera || s.call.PeerCamera
-		s.call.filmed = f != nil
-		s.mu.Unlock()
-		if f == nil {
-			return
-		}
-		if shown {
-			f()
-		}
-		time.AfterFunc(80*time.Millisecond, next)
+		defer s.mu.Unlock()
+		delete(s.call.watch, key)
 	}
-	time.AfterFunc(80*time.Millisecond, next)
+}
+
+const demoFrame = 80 * time.Millisecond
+
+// film tells of the demo's next picture, while there is anyone to tell.
+func (s *Store) film() {
+	s.mu.Lock()
+	var tell []*func()
+	if s.call.Camera || s.call.PeerCamera {
+		tell = slices.Collect(maps.Keys(s.call.watch))
+	}
+	s.call.filmed = len(s.call.watch) > 0
+	if s.call.filmed {
+		time.AfterFunc(demoFrame, s.film)
+	}
+	s.mu.Unlock()
+	for _, f := range tell {
+		(*f)()
+	}
 }
 
 // CallPictures implements model.Caller: colors that move.

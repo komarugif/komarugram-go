@@ -29,7 +29,8 @@ type oneCall struct {
 	call model.Call
 }
 
-func (c *oneCall) Call() model.Call { return c.call }
+func (c *oneCall) Call() model.Call             { return c.call }
+func (c *oneCall) SetCallSound(model.CallSound) {}
 
 func (c *oneCall) CallPictures() (own, peer *image.RGBA) {
 	picture := func(size image.Point, light color.NRGBA) *image.RGBA {
@@ -121,6 +122,35 @@ func TestPicturesOfACall(t *testing.T) {
 	}
 }
 
+// The devices of a call are chosen in the middle of it, and kept.
+func TestSoundOfACall(t *testing.T) {
+	skipFrames(t)
+	h := newColumnHarness(t, image.Pt(1100, 800))
+	h.a.call.sound.devices = twoDevices
+	h.tap("Анна Смирнова")
+	h.tap("Позвонить")
+	h.tap("Звук звонка")
+	for deadline := time.Now().Add(5 * time.Second); !h.shows("Гарнитура USB"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the devices are not listed")
+		}
+		h.frame()
+	}
+	h.tap("Гарнитура USB")
+	h.tap("Колонки")
+	if g := h.a.preferences.Global(); g.CallMicrophone != "usb" || g.CallSpeaker != "loud" {
+		t.Errorf("%q and %q are kept", g.CallMicrophone, g.CallSpeaker)
+	}
+	h.tap("Звук звонка")
+	if h.shows("Гарнитура USB") {
+		t.Error("the panel stays")
+	}
+}
+
+func twoDevices() (microphones, speakers []voice.Device, err error) {
+	return []voice.Device{{ID: "in", Name: "Микрофон ноутбука"}, {ID: "usb", Name: "Гарнитура USB"}}, []voice.Device{{ID: "loud", Name: "Колонки"}}, nil
+}
+
 // TestRenderCalls draws the card of a call as it goes, into CALL_PNG_DIR:
 //
 //	CALL_PNG_DIR=/tmp/calls go test ./internal/messenger/ui -run RenderCalls
@@ -155,6 +185,16 @@ func callsRender(t *testing.T) {
 			card := callCard{source: &oneCall{call: c}, avatar: avatar}
 			renderToast(t, filepath.Join(dir, "video-"+name+"-"+which+".png"), size, false, func(gtx layout.Context) { card.layout(gtx, localization.For("ru")) })
 		}
+	}
+	for name, c := range map[string]model.Call{"card": {}, "pictures": {PeerCamera: true, Weak: true}} {
+		c.State, c.Since, c.Emoji, c.Name = model.CallActive, since, emoji, "Анна Смирнова"
+		card := callCard{source: &oneCall{call: c}, avatar: avatar}
+		card.sound.devices, card.sound.chosen = twoDevices, model.CallSound{Speaker: "loud", Volume: 130}
+		done := make(chan struct{})
+		card.sound.invalidate = func() { close(done) }
+		card.sound.toggle()
+		<-done
+		renderToast(t, filepath.Join(dir, "sound-"+name+".png"), image.Pt(700, 750), name == "card", func(gtx layout.Context) { card.layout(gtx, localization.For("ru")) })
 	}
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{560, 360} {

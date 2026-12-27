@@ -102,6 +102,21 @@ func (c *context) Resume() error {
 	return nil
 }
 
+func (c *context) setVoice(voice bool) error {
+	<-c.ready
+	if c.wasapiContext != nil {
+		c.wasapiContext.choose(func(w *wasapiContext) { w.voice = voice })
+	}
+	return nil
+}
+
+func (c *context) setDevice(id string) {
+	<-c.ready
+	if c.wasapiContext != nil {
+		c.wasapiContext.choose(func(w *wasapiContext) { w.wanted = id })
+	}
+}
+
 func (c *context) Err() error {
 	if err := c.err.Load(); err != nil {
 		return err

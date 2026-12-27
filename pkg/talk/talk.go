@@ -25,11 +25,13 @@ const Bitrate = 32000
 type Config struct {
 	// FFmpeg is the program that reads the microphone where nothing else can.
 	FFmpeg string
+	// Microphone is one of voice.Devices, "" for the system's choice.
+	Microphone string
 	// Send passes a packet on. It is called every 20 ms from one goroutine.
 	Send func(*rtp.Packet) error
 
 	// listen and play are a test's.
-	listen func(ctx context.Context, take func([]int16)) error
+	listen func(ctx context.Context, device string, take func([]int16)) error
 	play   func(fill func([]int16)) (interface{ Close() }, error)
 }
 
@@ -46,9 +48,13 @@ type Session struct {
 	mu       sync.Mutex
 	muted    bool
 	deaf     error
+	volume   float64
 	own, his float64
-	wakes    chan struct{}
-	frames   [][]int16
+	// other ends the microphone that is on, for another to be read.
+	device string
+	other  context.CancelFunc
+	wakes  chan struct{}
+	frames [][]int16
 }
 
 // codec lets both ways use the one instance of libopus.
@@ -81,7 +87,9 @@ func (c *codec) lost(next []byte, samples int) ([]int16, error) {
 // ends nothing: Deaf tells, and the other side is heard.
 func Start(cfg Config) (*Session, error) {
 	if cfg.listen == nil {
-		cfg.listen = func(ctx context.Context, take func([]int16)) error { return voice.Listen(ctx, cfg.FFmpeg, take) }
+		cfg.listen = func(ctx context.Context, device string, take func([]int16)) error {
+			return voice.Listen(ctx, cfg.FFmpeg, device, take)
+		}
 	}
 	if cfg.play == nil {
 		cfg.play = playVoice
@@ -91,7 +99,7 @@ func Start(cfg Config) (*Session, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Session{cfg: cfg, codec: &codec{call: call}, echo: newEcho(), cancel: cancel, wakes: make(chan struct{}, 1)}
+	s := &Session{cfg: cfg, codec: &codec{call: call}, echo: newEcho(), cancel: cancel, wakes: make(chan struct{}, 1), volume: 1, device: cfg.Microphone}
 	s.jitter = newJitter(s.codec)
 	if s.output, err = cfg.play(s.fill); err != nil {
 		cancel()
@@ -99,19 +107,56 @@ func Start(cfg Config) (*Session, error) {
 		return nil, err
 	}
 	s.wg.Go(func() { s.send(ctx) })
-	s.wg.Go(func() {
-		err := cfg.listen(ctx, s.framer())
-		if ctx.Err() == nil {
+	s.wg.Go(func() { s.listen(ctx) })
+	return s, nil
+}
+
+// listen reads the microphone chosen, and the next one chosen, until ctx ends.
+func (s *Session) listen(ctx context.Context) {
+	take := s.framer()
+	for ctx.Err() == nil {
+		one, stop := context.WithCancel(ctx)
+		s.mu.Lock()
+		device := s.device
+		s.other, s.deaf = stop, nil
+		s.mu.Unlock()
+		err := s.cfg.listen(one, device, take)
+		if one.Err() == nil {
 			if err == nil {
 				err = errors.New("the microphone ended")
 			}
 			s.mu.Lock()
 			s.deaf = err
 			s.mu.Unlock()
+			// Until another is chosen, or the call ends.
+			<-one.Done()
 		}
-	})
-	return s, nil
+		stop()
+	}
 }
+
+// SetMicrophone goes on with another microphone, one of voice.Devices.
+func (s *Session) SetMicrophone(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == s.device {
+		return
+	}
+	s.device = id
+	if s.other != nil {
+		s.other()
+	}
+}
+
+// SetVolume sets how loud the other side is, 1 for as it comes.
+func (s *Session) SetVolume(volume float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.volume = max(0, volume)
+}
+
+// Weak reports whether a good part of the other side's sound was lost of late.
+func (s *Session) Weak() bool { return s.jitter.weak() }
 
 // voiceOutput is the output of a call.
 type voiceOutput struct{ *audio.Live }
@@ -136,6 +181,14 @@ func (o voiceOutput) Close() {
 // fill is the output's: the other side's voice, and nothing else.
 func (s *Session) fill(pcm []int16) {
 	s.jitter.read(pcm)
+	s.mu.Lock()
+	volume := s.volume
+	s.mu.Unlock()
+	if volume != 1 {
+		for i, v := range pcm {
+			pcm[i] = int16(min(max(float64(v)*volume, -32768), 32767))
+		}
+	}
 	// The levels are of whole frames, whatever the output asks for.
 	for part := pcm; len(part) > 0; {
 		n := min(len(part), opus.CallFrame)
