@@ -329,6 +329,12 @@ func (d *stickerSetDialog) layout(gtx layout.Context, p *chatPage, l localizatio
 			d.fetch(p)
 		}
 	}
+	if d.pack != nil && d.pack.Installed {
+		// The other button removes the set.
+		d.modal.confirms(&d.close.click)
+	} else {
+		d.modal.confirms(&d.action.click, &d.retry.click)
+	}
 	shown := d.modal.Layout(gtx, d.working(), func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := gtx.Dp(300)
@@ -461,7 +467,7 @@ func (d *stickerSetDialog) menuLayout(gtx layout.Context, l localization.Catalog
 	rect := image.Rect(size.X-w, y, size.X, y+h)
 	d.menuRect = rect
 	radius := gtx.Dp(12)
-	d.menu.Layout(gtx, d.menuOpen, rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
+	d.menu.LayoutItems(gtx, d.menuOpen, rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
 		menuSize := gtx.Constraints.Max
 		sc := scheme(gtx)
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

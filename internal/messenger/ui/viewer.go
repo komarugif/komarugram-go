@@ -142,7 +142,8 @@ type mediaViewer struct {
 	gallery viewerGallery
 	offset  string
 
-	backdrop, picture, prev, next, close, detach widget.Clickable
+	backdrop                           wdk.ClickArea
+	picture, prev, next, close, detach widget.Clickable
 	// save and copy keep the photo on screen; kept brings what they gave,
 	// and toast tells it, over the strip.
 	save, copy widget.Clickable
@@ -1172,12 +1173,10 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	// here, under everything drawn after it, it takes no clicks from them.
 	event.Op(gtx.Ops, &v.controls.moves)
 	// The open viewer's backdrop takes clicks outside the picture.
-	v.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		fill := v.backdropColor
-		fill.A = uint8(float32(fill.A) * travel * closeFade)
-		paint.Fill(gtx.Ops, fill)
-		return layout.Dimensions{Size: size}
-	})
+	v.backdrop.Layout(gtx, size)
+	fill := v.backdropColor
+	fill.A = uint8(float32(fill.A) * travel * closeFade)
+	paint.Fill(gtx.Ops, fill)
 
 	if editing {
 		v.edit.placeStage(gtx, size)
@@ -1290,7 +1289,8 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 }
 
 func (v *mediaViewer) keyEvents(gtx layout.Context, items []model.Message, i int, photo, stage image.Point) {
-	if v.focus {
+	// The viewer has the keyboard again once a button Tab came to lets go.
+	if v.focus || gtx.Focused(nil) && v.blocksInput() {
 		gtx.Execute(key.FocusCmd{Tag: &v.keys})
 		// Early dismissal skips the frame that closes the editor. Register
 		// the viewer's focus target here so Gio keeps the restored focus.
@@ -1686,7 +1686,7 @@ func sideZone(gtx layout.Context, tips *tooltips, c *widget.Clickable, r image.R
 	offset(gtx, r.Min, func(gtx layout.Context) layout.Dimensions {
 		size := r.Size()
 		gtx.Constraints = layout.Exact(size)
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return clickTarget(gtx, c, 0, func(gtx layout.Context) layout.Dimensions {
 			wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 			tips.target(gtx, c, tip)
 			if gtx.Enabled() {
@@ -1723,7 +1723,7 @@ func viewerIcon(gtx layout.Context, hovered bool, icon wdk.IconWidget, d int) la
 
 // viewerButton is a round button of the viewer, whose tooltip tells tip.
 func viewerButton(gtx layout.Context, tips *tooltips, c *widget.Clickable, icon wdk.IconWidget, d int, tip string) layout.Dimensions {
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, c, d/2, func(gtx layout.Context) layout.Dimensions {
 		wdk.Semantic{Class: semantic.Button, Label: tip}.Add(gtx.Ops)
 		tips.target(gtx, c, tip)
 		if gtx.Enabled() {
@@ -1908,7 +1908,7 @@ func (v *mediaViewer) layoutStrip(gtx layout.Context, items []model.Message, cur
 		dims := v.strip.Layout(gtx, len(items), func(gtx layout.Context, i int) layout.Dimensions {
 			st, im, _ := v.stripThumb(items[i], side)
 			return layout.Inset{Right: unit.Dp(float32(gap) / gtx.Metric.PxPerDp)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return st.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &st.click, gtx.Dp(6), func(gtx layout.Context) layout.Dimensions {
 					if gtx.Enabled() {
 						pointer.CursorPointer.Add(gtx.Ops)
 					}

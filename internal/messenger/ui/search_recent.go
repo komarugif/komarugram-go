@@ -199,7 +199,8 @@ func (r *recentSearch) layoutMenu(gtx layout.Context, bd *blurBackdrop, l locali
 	rect, corner := r.menu.Place(gtx, r.at, size, image.Pt(w, h))
 	r.rect = rect
 	radius := gtx.Dp(12)
-	r.menu.Layout(gtx, r.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	r.menu.holder = &r.dismiss
+	r.menu.LayoutItems(gtx, r.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()
@@ -242,6 +243,7 @@ func (r *recentSearch) layoutConfirm(gtx layout.Context, l localization.Catalog)
 		return
 	}
 	sc := scheme(gtx)
+	r.confirm.confirms(&r.yes.click)
 	r.confirm.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		return r.confirm.Card(gtx, func(gtx layout.Context) layout.Dimensions {

@@ -110,7 +110,7 @@ func (p *chatInfo) linkRow(gtx layout.Context, m model.Message, l localization.C
 		return cardIn(gtx, fill, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Start}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return r.open.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return clickTarget(gtx, &r.open, gtx.Dp(10), func(gtx layout.Context) layout.Dimensions {
 						pointer.CursorPointer.Add(gtx.Ops)
 						size := image.Pt(gtx.Dp(72), gtx.Dp(72))
 						gtx.Constraints = layout.Exact(size)

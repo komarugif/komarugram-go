@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"gio-mw/wdk/keynav"
+
 	"gio-mw/widget/indicator"
 	"gio-mw/widget/radio"
 
@@ -206,10 +208,11 @@ func (u *usageView) overlayMessages(gtx layout.Context, l localization.Catalog) 
 	if !v.dialog.Shown() {
 		return
 	}
+	v.dialog.confirms(&v.confirm.click, &v.next.click)
 	v.dialog.Layout(gtx, v.running != nil, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return v.dialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			return v.scroll.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions { return v.content(gtx, l) })
+			return keynav.PlainList(gtx, &v.scroll, 1, func(gtx layout.Context, _ int) layout.Dimensions { return v.content(gtx, l) })
 		}, defaultCardPadding)
 	})
 }

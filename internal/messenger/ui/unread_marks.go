@@ -341,7 +341,7 @@ func (p *chatPage) layoutMarkMenu(gtx layout.Context, l localization.Catalog) {
 	width := min(gtx.Dp(menuWidth), max(0, size.X-2*gtx.Dp(8)))
 	rect, corner := b.menu.Place(gtx, b.from, size, image.Pt(width, 2*gtx.Dp(menuPadding)+gtx.Dp(menuItemHeight)))
 	radius := gtx.Dp(12)
-	b.menu.Layout(gtx, b.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	b.menu.LayoutItems(gtx, b.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()

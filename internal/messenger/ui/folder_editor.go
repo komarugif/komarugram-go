@@ -198,6 +198,7 @@ func (v *folderSettings) overlay(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	if v.saveDialog.Shown() {
+		v.saveDialog.confirms(&v.save.click)
 		v.saveDialog.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(380))
 			return v.saveDialog.Card(gtx, func(gtx layout.Context) layout.Dimensions {

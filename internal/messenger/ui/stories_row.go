@@ -4,6 +4,7 @@ package ui
 
 import (
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"image"
 	"math"
 
@@ -73,7 +74,7 @@ func (r *storiesRow) layout(gtx layout.Context, peers []model.StoryPeer, avatarO
 	inset := gtx.Dp(4)
 	offset(gtx, image.Pt(inset, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(size.X-2*inset, 0), size.Y))
-		dims := r.list.Layout(gtx, len(peers), func(gtx layout.Context, i int) layout.Dimensions {
+		dims := keynav.PlainList(gtx, &r.list, len(peers), func(gtx layout.Context, i int) layout.Dimensions {
 			return r.layoutPeer(gtx, peers[i], avatarOf, catalog)
 		})
 		dragOnlyHorizontalStrip(gtx, gtx.Constraints.Max.X, &r.drag, &r.list, invalidate)
@@ -96,7 +97,7 @@ func (r *storiesRow) layoutPeer(gtx layout.Context, p model.StoryPeer, avatarOf 
 	if p.Self {
 		title = catalog.T("stories.my")
 	}
-	return click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, click, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
 		wdk.Semantic{Class: semantic.Button, Label: title}.Add(gtx.Ops)
 		pointer.CursorPointer.Add(gtx.Ops)
 		if click.Hovered() {

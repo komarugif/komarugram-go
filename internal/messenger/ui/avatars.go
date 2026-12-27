@@ -286,7 +286,7 @@ func (p *chatPage) stickyAvatars(gtx layout.Context, cover int) {
 				dims := p.avatar(gtx, id, model.KindUser, p.avatarName(msg), 34)
 				if p.senderOpens(msg) && p.selectionCount() == 0 {
 					gtx.Constraints = layout.Exact(image.Pt(size, size))
-					r.avatar.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					clickTarget(gtx, &r.avatar, size/2, func(gtx layout.Context) layout.Dimensions {
 						pointer.CursorPointer.Add(gtx.Ops)
 						return layout.Dimensions{Size: gtx.Constraints.Max}
 					})

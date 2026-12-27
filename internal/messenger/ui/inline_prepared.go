@@ -200,6 +200,7 @@ func (d *inlineDialog) layoutPreview(gtx layout.Context, a *App, l localization.
 		d.choose(gtx, a)
 		return
 	}
+	f.modal.confirms(&f.confirm.click)
 	f.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(420), gtx.Constraints.Max.X)
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

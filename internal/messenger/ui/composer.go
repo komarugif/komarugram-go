@@ -20,6 +20,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/f32"
@@ -151,7 +152,7 @@ type messageComposer struct {
 	drafts                 map[int64]*messageDraft
 	chat                   int64
 	attach, smile          surface
-	dismiss                widget.Clickable
+	dismiss                wdk.ClickArea
 	send                   surface
 	pickerOpen, attachOpen bool
 	tab                    model.PickerTab
@@ -928,7 +929,9 @@ func flatEditor(gtx layout.Context, e *widget.Editor, hint string) layout.Dimens
 	}
 	e.LineHeight = style.LineHeight
 	e.Label = hint
-	return e.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, textOp, selection)
+	dims := e.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, textOp, selection)
+	keynav.AddField(gtx, e, dims.Size)
+	return dims
 }
 
 const (
@@ -1217,7 +1220,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		return layout.Dimensions{Size: size}
 	}
 	if c.pickerOpen || c.attachOpen || c.form != 0 {
-		c.dismiss.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+		c.dismiss.Layout(gtx, size)
 	}
 	// above is the top of the composer, the reply strip included: what
 	// opens from the composer opens over it.
@@ -1429,7 +1432,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		order := c.attachmentOrder()
 		h := min(gtx.Dp(48)*len(order), max(0, settled-gtx.Dp(8)))
 		area := image.Rect(pad, settled-h-gtx.Dp(8), pad+w, settled-gtx.Dp(8))
-		c.attachMenu.Layout(gtx, c.attachOpen, area, menuFromBottomLeft, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
+		c.attachMenu.quiet = c.touch.byFinger()
+		c.attachMenu.LayoutItems(gtx, c.attachOpen, area, menuFromBottomLeft, gtx.Dp(12), func(gtx layout.Context) layout.Dimensions {
 			menuSize := gtx.Constraints.Max
 			sc := scheme(gtx)
 			defer clip.UniformRRect(image.Rectangle{Max: menuSize}, gtx.Dp(12)).Push(gtx.Ops).Pop()

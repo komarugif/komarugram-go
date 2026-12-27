@@ -404,7 +404,8 @@ func (p *chatPage) layoutChatMenu(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, m.rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = p.messageMenu.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, m.rect, menuFromTopRight, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()

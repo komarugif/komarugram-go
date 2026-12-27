@@ -430,7 +430,8 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 	h := 2*gtx.Dp(menuPadding) + rows*gtx.Dp(menuItemHeight)
 	rect, corner := m.menu.Place(gtx, m.at, size, image.Pt(w, h))
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = c.touch.byFinger()
+	m.menu.LayoutItems(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()
@@ -591,6 +592,7 @@ func (c *messageComposer) layoutLinkDialog(gtx layout.Context, l localization.Ca
 	if k.edits {
 		title = l.T("format.link_edit_title")
 	}
+	k.modal.confirms(&k.create.click)
 	k.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

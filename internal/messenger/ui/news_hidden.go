@@ -187,6 +187,10 @@ func (d *newsHiddenDialog) layout(gtx layout.Context, a *App) {
 			d.modal.Close()
 		}
 	}
+	if d.confirmed() {
+		d.modal.enter()
+	}
+	d.modal.confirms(&d.apply.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(430)), max(0, min(gtx.Constraints.Max.Y-gtx.Dp(32), gtx.Dp(560)))))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

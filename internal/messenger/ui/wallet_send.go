@@ -183,6 +183,7 @@ func (d *walletSendDialog) layout(gtx layout.Context, l localization.Catalog, pe
 	if !d.modal.Shown() {
 		return
 	}
+	d.modal.confirmsPayment(&d.confirm.click, &d.next.click, &d.retryEstimate.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

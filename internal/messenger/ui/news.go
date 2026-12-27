@@ -904,7 +904,7 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 		if p.collapsed {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-					return p.title.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return clickTarget(gtx, &p.title.click, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 						semantic.Button.Add(gtx.Ops)
 						semantic.LabelOp(p.channel.Title).Add(gtx.Ops)
 						pointer.CursorPointer.Add(gtx.Ops)
@@ -921,7 +921,7 @@ func (p *newsPost) layout(gtx layout.Context, a *App) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min.X = 0
-				return p.title.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &p.title.click, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 					semantic.Button.Add(gtx.Ops)
 					semantic.LabelOp(p.channel.Title).Add(gtx.Ops)
 					pointer.CursorPointer.Add(gtx.Ops)

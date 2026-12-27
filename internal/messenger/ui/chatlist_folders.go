@@ -13,6 +13,7 @@ import (
 	"gio-mw/widget/scroll"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/widget"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -168,6 +169,11 @@ func (p *chatFolderChoice) clear() {
 // and that remove open the dialog of chatFolderChoice.
 func (m *chatRowMenu) nests(a chatRowAction) bool { return m.nested && a == chatRowAddFolder }
 
+// nestedItem is nests of the item clicked with c.
+func (m *chatRowMenu) nestedItem(c *widget.Clickable) bool {
+	return m.nested && c == &m.items[chatRowAddFolder].click
+}
+
 // hasRoom reports whether the menu opened at has room for a submenu beside it.
 func (m *chatRowMenu) hasRoom(gtx layout.Context, at image.Point) bool {
 	width := gtx.Dp(menuWidth)
@@ -268,6 +274,7 @@ func (m *chatRowMenu) folderRow(id int64) *surface {
 // layoutFolders draws the submenu of folders beside the menu.
 func (m *chatRowMenu) layoutFolders(gtx layout.Context, bd *blurBackdrop, l localization.Catalog) {
 	defer m.nest.track(gtx, m.open)
+	m.nest.holder = &m.dismiss
 	at := slices.Index(m.shown, chatRowAction(m.nest.row))
 	if at < 0 || len(m.folders) == 0 {
 		return

@@ -207,6 +207,9 @@ func (f *frame) layout(gtx layout.Context, title string, content Content) system
 			back, icon := captionButtonColors(action, f.lit[i], click.Pressed(), on)
 			paint.FillShape(gtx.Ops, back, clip.Rect{Max: button}.Op())
 			drawCaptionIcon(gtx, action, button, icon)
+			if gtx.Focused(click) {
+				wdk.FocusRing(gtx, image.Rectangle{Max: button}, 0, token.MatColor(icon))
+			}
 			return layout.Dimensions{Size: button}
 		})
 		at.Pop()

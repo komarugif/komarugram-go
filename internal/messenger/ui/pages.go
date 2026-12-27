@@ -176,7 +176,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if selection != nil && head == nil {
 		hgtx := gtx
 		hgtx.Constraints = layout.Exact(header)
-		selection.header.Layout(hgtx, func(gtx layout.Context) layout.Dimensions {
+		clickTarget(hgtx, &selection.header, 0, func(gtx layout.Context) layout.Dimensions {
 			// The header opens the chat's info: it is named by the chat.
 			wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
 			pointer.CursorPointer.Add(gtx.Ops)

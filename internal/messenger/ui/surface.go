@@ -7,6 +7,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -17,8 +18,9 @@ import (
 )
 
 // surface is the interactive background of a clickable element: the
-// background of its selected state, the state layer of hover and press, the
-// press ripple and the pointer cursor. Elements embed it for its click.
+// background of its selected state, the state layer of hover, press and the
+// keyboard, whose focus has a ring too, the press ripple and the pointer
+// cursor. Elements embed it for its click.
 type surface struct {
 	click      widget.Clickable
 	background wdk.ColorTween
@@ -46,6 +48,9 @@ type surfaceStyle struct {
 	// is on or off, a radio button picked or not, a tab or a navigation
 	// item the one shown or not.
 	checkable, selected bool
+	// current marks the row of a long list whose content is open: Tab comes
+	// to it, not to the first (scroll.List.OneStop).
+	current bool
 	// tips, if set, shows button as the element's tooltip: see tooltip.go.
 	tips *tooltips
 }
@@ -71,6 +76,8 @@ func (s *surface) Layout(gtx layout.Context, size image.Point, style surfaceStyl
 	if area.Empty() {
 		area = image.Rectangle{Max: size}
 	}
+	// The arrows come to it, and Tab shows where it is.
+	keyed := keynav.Add(gtx, &s.click, size, style.current)
 	shape := clip.UniformRRect(area, style.radius)
 	s.stateLayer.Duration = token.DurationShort3
 	layer := style.content.SetOpacity(0)
@@ -78,7 +85,7 @@ func (s *surface) Layout(gtx layout.Context, size image.Point, style surfaceStyl
 	case s.click.Pressed() && !wdk.RipplesEnabled(gtx):
 		// Without ripples, the pressed state layer shows the press.
 		layer = style.content.SetOpacity(token.OpacityLevel3)
-	case s.click.Hovered():
+	case s.click.Hovered() || keyed:
 		layer = style.content.SetOpacity(token.OpacityLevel2)
 	}
 	for _, col := range []token.MatColor{s.background.Animate(gtx, style.background), s.stateLayer.Animate(gtx, layer)} {
@@ -94,6 +101,9 @@ func (s *surface) Layout(gtx layout.Context, size image.Point, style surfaceStyl
 	if content != nil {
 		content(gtx)
 	}
+	if keyed {
+		wdk.FocusRing(gtx, area, style.radius, style.content)
+	}
 	// The content is drawn outside the clickable, which clips what it
 	// draws, so that a badge may reach past the element.
 	return s.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -106,4 +116,28 @@ func (s *surface) Layout(gtx layout.Context, size image.Point, style surfaceStyl
 		pointer.CursorPointer.Add(gtx.Ops)
 		return layout.Dimensions{Size: size}
 	})
+}
+
+// clickTarget lays out content as what takes the clicks of c, for what is
+// not drawn over a surface: a photo, an avatar, a line of text. The arrows
+// come to it, and the keyboard on it shows as a ring of radius.
+func clickTarget(gtx layout.Context, c *widget.Clickable, radius int, content layout.Widget) layout.Dimensions {
+	dims := c.Layout(gtx, content)
+	focusMark(gtx, c, dims.Size, radius)
+	return dims
+}
+
+// focusMark tells the keyboard of c, a clickable of size laid out where it is
+// called, and draws the ring over it while the keyboard is on it. What is
+// under the ring may be of any color, a photo's or the viewer's dark: it is
+// light within dark, or the other way round.
+func focusMark(gtx layout.Context, c *widget.Clickable, size image.Point, radius int) {
+	if !keynav.Add(gtx, c, size, false) {
+		return
+	}
+	sc := scheme(gtx)
+	area := image.Rectangle{Max: size}
+	width := gtx.Dp(wdk.FocusRingWidth)
+	wdk.FocusRing(gtx, area, radius, sc.Primary.Color)
+	wdk.FocusRing(gtx, area.Inset(width), max(radius-width, 0), sc.Surface.Color)
 }

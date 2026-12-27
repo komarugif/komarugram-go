@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gio-mw/wdk/keynav"
 	"gio-mw/widget/scroll"
 
 	"gioui.org/io/key"
@@ -58,6 +59,7 @@ type forumSearch struct {
 	clear         searchClear
 	rows          map[model.MessageKey]*surface
 	list          scroll.List
+	keys          keynav.Keys
 	loader        loadingIndicator
 }
 
@@ -165,10 +167,8 @@ func (s *forumSearch) update(gtx layout.Context, searcher model.ForumSearcher, i
 			return
 		}
 	}
-	for {
-		if _, ok := s.field.Update(gtx); !ok {
-			break
-		}
+	if s.keys.Entered(fieldSubmitted(gtx, &s.field)) && len(s.found) > 0 {
+		s.keys.EnterFirst()
 	}
 	text := strings.TrimSpace(s.field.Text())
 	if text != s.typed {
@@ -264,13 +264,16 @@ func (f *forumPage) layoutResults(gtx layout.Context, c model.Chat, searcher mod
 	}
 	now := time.Now()
 	s.list.Axis = layout.Vertical
-	dims := s.list.Layout(gtx, len(s.found), func(gtx layout.Context, i int) layout.Dimensions {
+	row := func(gtx layout.Context, i int) layout.Dimensions {
 		found := s.found[i]
 		row := s.row(found.Message.Key)
 		if row.Clicked(gtx) && f.openAt != nil {
 			f.openAt(c, found.Topic, found.Message.Key.MessageID)
 		}
 		return f.layoutTopic(gtx, row, nil, foundTopicRow(found, l), now, l)
+	}
+	dims := s.keys.Field(gtx, &s.field, func(gtx layout.Context) layout.Dimensions {
+		return s.list.Layout(gtx, len(s.found), row)
 	})
 	if s.next != "" && !s.loading && !s.failed && s.list.Position.First+s.list.Position.Count >= len(s.found)-3 {
 		s.fetch(searcher, invalidate)
