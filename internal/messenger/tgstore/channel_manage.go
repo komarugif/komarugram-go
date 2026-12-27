@@ -62,6 +62,9 @@ func (s *Store) ChannelManage(ctx context.Context, chat int64) (m model.ChannelM
 			r = p.Rights
 		}
 		m = model.ChannelManage{Limits: s.manageLimits(), Creator: r.Creator, Rights: r.Management, Title: ch.Title, About: f.About, Username: ch.Username, Names: profileUsernames(ch.Username, ch.Usernames), Level: ch.Level, Signatures: ch.Signatures, SignatureProfiles: ch.SignatureProfiles, AutoTranslation: ch.Autotranslation, JoinRequest: ch.JoinRequest, NoForwards: ch.Noforwards, CanViewMembers: f.CanViewParticipants, Members: f.ParticipantsCount, Admins: f.AdminsCount, Kicked: f.KickedCount, Requests: f.RequestsPending}
+		if link, ok := f.ExportedInvite.(*tg.ChatInviteExported); ok {
+			m.Permanent = link.Link
+		}
 		return m, nil
 	}
 	return m, model.ErrChatInaccessible
@@ -121,6 +124,9 @@ func requireChannelLevel(ctx context.Context, api *tg.Client, p peerRecord, leve
 }
 func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, b model.ChannelManage) error {
 	right := model.AdminInfo
+	if k >= model.ChannelDeactivate && k <= model.ChannelProtect {
+		right = 0
+	}
 	if !s.canEditChannel(id, right) {
 		return model.ErrChatInaccessible
 	}
@@ -135,6 +141,20 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	ch := &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}
 	var updates tg.UpdatesClass
 	switch k {
+	case model.ChannelDeactivate:
+		_, err = api.ChannelsDeactivateAllUsernames(ctx, ch)
+	case model.ChannelToggleName:
+		_, err = api.ChannelsToggleUsername(ctx, &tg.ChannelsToggleUsernameRequest{Channel: ch, Username: b.Toggle.Name, Active: b.Toggle.Active})
+		err = usernameError(err)
+	case model.ChannelOrder:
+		_, err = api.ChannelsReorderUsernames(ctx, &tg.ChannelsReorderUsernamesRequest{Channel: ch, Order: b.ActiveNames()})
+	case model.ChannelUsername:
+		_, err = api.ChannelsUpdateUsername(ctx, &tg.ChannelsUpdateUsernameRequest{Channel: ch, Username: b.Username})
+		err = channelNameError(err)
+	case model.ChannelJoin:
+		updates, err = api.ChannelsToggleJoinRequest(ctx, &tg.ChannelsToggleJoinRequestRequest{Channel: ch, Enabled: b.JoinRequest, ApplyToInvites: b.ApplyToInvites})
+	case model.ChannelProtect:
+		updates, err = api.MessagesToggleNoForwards(ctx, &tg.MessagesToggleNoForwardsRequest{Peer: p.input(), Enabled: b.NoForwards})
 	case model.ChannelTitle:
 		if strings.TrimSpace(b.Title) == "" || utf8.RuneCountInString(b.Title) > 128 {
 			return model.ErrChatInaccessible
@@ -158,4 +178,76 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		return model.ErrChatInaccessible
 	}
 	return s.channelChanged(ctx, id, updates, err)
+}
+
+func channelNameError(err error) error {
+	switch {
+	case tgerr.Is(err, "USERNAME_PURCHASE_AVAILABLE"):
+		return model.ErrNameForSale
+	case tgerr.Is(err, "CHANNELS_ADMIN_PUBLIC_TOO_MUCH"):
+		return model.ErrPublicLimit
+	case tgerr.Is(err, "CHANNEL_PUBLIC_GROUP_NA"):
+		return model.ErrPublicDisabled
+	case tgerr.Is(err, "USERNAMES_UNAVAILABLE"):
+		return model.ErrUsernameInvalid
+	}
+	return profileError(err)
+}
+func (s *Store) CheckChannelName(ctx context.Context, id int64, name string) error {
+	if !s.canEditChannel(id, 0) {
+		return model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer done()
+	ok, err := api.ChannelsCheckUsername(ctx, &tg.ChannelsCheckUsernameRequest{Channel: &tg.InputChannel{ChannelID: p.ID, AccessHash: p.Hash}, Username: name})
+	if err == nil && !ok {
+		return model.ErrUsernameTaken
+	}
+	return channelNameError(err)
+}
+func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicChannel, error) {
+	if !s.canEditChannel(id, 0) {
+		return nil, model.ErrChatInaccessible
+	}
+	ctx, api, _, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	list, err := api.ChannelsGetAdminedPublicChannels(ctx, &tg.ChannelsGetAdminedPublicChannelsRequest{})
+	if err != nil {
+		return nil, err
+	}
+	s.rememberPeers(nil, list.GetChats())
+	var out []model.PublicChannel
+	for _, raw := range list.GetChats() {
+		if ch, ok := raw.(*tg.Channel); ok && ch.Broadcast && ch.Creator && ch.Username != "" {
+			out = append(out, model.PublicChannel{Chat: model.Chat{ID: peerID(&tg.PeerChannel{ChannelID: ch.ID}), Title: ch.Title, Kind: model.KindChannel}, Username: ch.Username})
+		}
+	}
+	return out, nil
+}
+func (s *Store) HasChannelInvites(ctx context.Context, id int64) (bool, error) {
+	if !s.canEditChannel(id, 0) {
+		return false, model.ErrChatInaccessible
+	}
+	ctx, api, p, _, done, err := s.peerOperation(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	res, err := api.MessagesGetAdminsWithInvites(ctx, p.input())
+	if err != nil {
+		return false, err
+	}
+	s.rememberPeers(res.Users, nil)
+	for _, a := range res.Admins {
+		if a.InvitesCount > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }

@@ -1041,3 +1041,12 @@
 "manage.translate" = "lng_edit_autotranslate";
 "manage.sign" = "lng_edit_sign_messages";
 "manage.authors" = "lng_edit_sign_profiles";
+"manage.type" = "lng_manage_peer_channel_type";
+"manage.restricted" = "lng_manage_private_peer_noforwards_title";
+"manage.publicHint" = "lng_create_public_channel_about";
+"manage.privateHint" = "lng_create_private_channel_about";
+"manage.protect" = "lng_manage_peer_no_forwards";
+"manage.protectHint" = "lng_manage_peer_no_forwards_about_channel";
+"manage.available" = "lng_username_available";
+"manage.invalid" = "lng_username_invalid";
+"manage.taken" = "lng_username_occupied";

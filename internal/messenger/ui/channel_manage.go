@@ -17,6 +17,8 @@ import (
 )
 
 type managePage struct {
+	share            forwardPicker
+	sent             map[int64]int64
 	info             *chatInfo
 	store            model.ChannelManager
 	id               int64
@@ -35,6 +37,8 @@ type managePage struct {
 }
 
 type manageSection struct {
+	soft               bool
+	catalog            localization.Catalog
 	key                string
 	toggles            map[string]*toggle.Toggle[string]
 	save, cancelButton *button.Button
@@ -115,6 +119,7 @@ func (v *manageSection) stop() {
 		v.cancel = nil
 	}
 	v.job = nil
+	v.soft = false
 }
 
 // Each read owns its reply channel. Leaving a page detaches even an answer
@@ -154,20 +159,21 @@ func (m *managePage) failed(err error, l localization.Catalog) {
 func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	m.drawing = true
 	v := m.top()
+	v.catalog = l
 	select {
 	case done := <-v.job:
 		v.stop()
 		done(l)
 	default:
 	}
-	if m.info.manage == m && v == m.top() && v.job == nil {
+	if m.info.manage == m && v == m.top() && (v.job == nil || v.soft) {
 		if v.problem != nil && v.retry.Clicked(gtx) && v.reload != nil {
 			v.reload()
 		} else if v.problem == nil {
 			if v.update != nil {
 				v.update(gtx, l)
 			}
-			if m.info.manage == m && v == m.top() && v.job == nil && v.apply != nil {
+			if m.info.manage == m && v == m.top() && (v.job == nil || v.soft) && v.apply != nil {
 				if v.cancelButton.Clicked(gtx) {
 					m.back()
 				} else if v.save.Clicked(gtx) && (v.valid == nil || v.valid()) {
@@ -186,7 +192,7 @@ func (m *managePage) layout(gtx layout.Context, l localization.Catalog) layout.D
 }
 func (m *managePage) content(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	v := m.top()
-	if v.job != nil {
+	if v.job != nil && !v.soft {
 		return m.info.loader.page(gtx, l)
 	}
 	if v.problem != nil {
@@ -240,6 +246,7 @@ func (v *manageSection) item(key string) *settingsItem {
 }
 func (v *manageSection) row(key string, icon wdk.IconWidget, title, sub string, action func()) layout.Widget {
 	it := v.item(key)
+	it.alignValue = true
 	return func(gtx layout.Context) layout.Dimensions {
 		if action == nil {
 			gtx = gtx.Disabled()
@@ -261,6 +268,16 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 	}
 	var fields layout.Widget
 	var settings []layout.Widget
+	if m.draft.Creator {
+		key := "public"
+		if m.draft.PublicName() == "" {
+			key = "private"
+			if m.draft.NoForwards {
+				key = "restricted"
+			}
+		}
+		settings = append(settings, v.row("type", iconSettings, l.T("manage.type"), l.T("manage."+key), func() { m.openType(nil) }))
+	}
 	if m.draft.Can(model.AdminInfo) {
 		fields = m.fields(l)
 		settings = append(settings, m.options(l)...)

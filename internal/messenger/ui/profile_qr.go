@@ -79,7 +79,8 @@ var qrGradients = [][]uint32{
 // the gradients to choose from, and a button that copies the card on its
 // gradient as a picture. It is there for a chat that has a username.
 type qrPage struct {
-	shown bool
+	address string
+	shown   bool
 	// open is the button in the info's header, opposite the one that
 	// closes or edits it.
 	open surface
@@ -124,6 +125,9 @@ func (q *qrPage) reset() {
 // qrLink is the link the code of the chat shown opens; "" for a chat
 // without a username, which has no code.
 func (p *chatInfo) qrLink() string {
+	if p.qr.address != "" {
+		return p.qr.address
+	}
 	name := p.chatUsername()
 	if name == "" {
 		return ""
@@ -281,7 +285,11 @@ func (p *chatInfo) layoutQRCard(gtx layout.Context, grad paint.ImageOp, width in
 	nameGtx := gtx
 	nameGtx.Constraints = layout.Constraints{Min: image.Pt(width-2*pad, 0), Max: image.Pt(width-2*pad, gtx.Constraints.Max.Y)}
 	name := offset(nameGtx, image.Pt(pad, y), func(gtx layout.Context) layout.Dimensions {
-		return gradientLabel(gtx, "@"+strings.ToUpper(p.chatUsername()), token.TypestyleHeadlineSmall, grad)
+		caption := "@" + strings.ToUpper(p.chatUsername())
+		if q.address != "" {
+			caption = p.chat.Title
+		}
+		return gradientLabel(gtx, caption, token.TypestyleHeadlineSmall, grad)
 	})
 	y += name.Size.Y + gtx.Dp(20)
 	content := macro.Stop()

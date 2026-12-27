@@ -93,3 +93,40 @@ func TestChannelSave(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestChannelType(t *testing.T) {
+	ch := &tg.Channel{ID: 5, Creator: true, Broadcast: true}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		switch r := in.(type) {
+		case *tg.ChannelsCheckUsernameRequest:
+			return tgerr.New(400, r.Username)
+		case *tg.ChannelsUpdateUsernameRequest:
+			if r.Username != "" {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "USERNAME_NOT_MODIFIED")
+		case *tg.ChannelsToggleJoinRequestRequest:
+			if !r.ApplyToInvites || r.GuardBot != nil || !r.Enabled {
+				t.Fatal(r)
+			}
+		case *tg.MessagesToggleNoForwardsRequest:
+			if !r.Enabled {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsDeactivateAllUsernamesRequest:
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	for key, want := range map[string]error{"CHANNELS_ADMIN_PUBLIC_TOO_MUCH": model.ErrPublicLimit, "CHANNEL_PUBLIC_GROUP_NA": model.ErrPublicDisabled, "USERNAME_PURCHASE_AVAILABLE": model.ErrNameForSale, "USERNAME_OCCUPIED": model.ErrUsernameTaken, "USERNAME_INVALID": model.ErrUsernameInvalid} {
+		if got := s.CheckChannelName(t.Context(), id, key); got != want {
+			t.Fatal(key, got)
+		}
+	}
+	for _, k := range []model.ChannelEdit{model.ChannelDeactivate, model.ChannelUsername, model.ChannelProtect, model.ChannelJoin} {
+		if err := s.SaveChannel(t.Context(), id, k, model.ChannelManage{NoForwards: true, JoinRequest: true, ApplyToInvites: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -691,11 +691,17 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.openManagement()
 	}
 	if p.manage != nil {
+		if p.manage.share.modal.Shown() {
+			p.manage.share.modal.Update(gtx, p.manage.share.results != nil)
+			return true
+		}
 		if p.manage.question.Shown() {
 			p.manage.question.Update(gtx, false)
 			return true
 		}
-		p.manage.update(gtx, l)
+		if !p.qr.shown {
+			p.manage.update(gtx, l)
+		}
 	}
 	if p.close.Clicked(gtx) {
 		p.modal.Close()
@@ -854,6 +860,10 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 
 // layoutOverlays draws the dialogs over the info.
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
+	if p.manage != nil && p.manage.share.modal.Shown() {
+		p.manage.layoutShare(gtx, l)
+		return
+	}
 	if p.manage != nil && p.manage.question.Shown() {
 		p.manage.dialog(gtx, l)
 		return
@@ -933,7 +943,11 @@ func (p *chatInfo) OpenTheme() {
 }
 
 func (p *chatInfo) goBack() {
-	if p.manage != nil && !p.qr.shown {
+	if p.manage != nil && p.qr.shown {
+		p.qr.reset()
+		return
+	}
+	if p.manage != nil {
 		p.manage.back()
 		return
 	}

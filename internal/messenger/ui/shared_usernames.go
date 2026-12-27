@@ -173,8 +173,8 @@ func linksErrorText(err error, l localization.Catalog) string {
 // toggleLink turns the link named around: one that is not active goes after
 // the active ones, one that is goes after every link. The channel's own
 // username stays as it is, as Telegram has it unchangeable here.
-func (p *chatInfo) toggleLink(name string) {
-	links := p.links.links
+func (e *linksEditor) toggleLink(name string) {
+	links := e.links
 	i := slices.IndexFunc(links, func(u model.Username) bool { return u.Name == name })
 	if i < 0 || !links[i].Collectible {
 		return
@@ -193,7 +193,7 @@ func (p *chatInfo) toggleLink(name string) {
 		}
 		links = slices.Insert(links, at, u)
 	}
-	p.links.links = links
+	e.links = links
 }
 
 // layoutLinkButton draws the button of the links' edit: the edit icon
@@ -224,12 +224,14 @@ func (p *chatInfo) layoutLinkButton(gtx layout.Context, l localization.Catalog, 
 // inactive ones outlined after them, which a tap activates; a tap on an
 // active chip deactivates the link. The done button follows the chips.
 func (p *chatInfo) layoutLinks(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	e := &p.links
-	ids := p.linkIDs()
+	return p.layoutNames(gtx, l, &p.links, true)
+}
+func (p *chatInfo) layoutNames(gtx layout.Context, l localization.Catalog, e *linksEditor, showDone bool) layout.Dimensions {
+	ids := e.linkIDs()
 	active := activeLinks(e.links)
 	tap, dropped := e.drag.update(gtx, ids, active)
 	if tap != "" {
-		p.toggleLink(tap)
+		e.toggleLink(tap)
 		active = activeLinks(e.links)
 	}
 	if dropped != nil {
@@ -239,7 +241,7 @@ func (p *chatInfo) layoutLinks(gtx layout.Context, l localization.Catalog) layou
 		}
 		slices.SortStableFunc(e.links, func(a, b model.Username) int { return rank[a.Name] - rank[b.Name] })
 	}
-	shown := e.drag.shown(p.linkIDs())
+	shown := e.drag.shown(e.linkIDs())
 	gtx.Constraints.Min = image.Point{}
 	width, gap := gtx.Constraints.Max.X, gtx.Dp(8)
 	x, y, line := 0, 0, 0
@@ -266,6 +268,9 @@ func (p *chatInfo) layoutLinks(gtx layout.Context, l localization.Catalog) layou
 	}
 	var front chip
 	for i, name := range shown {
+		if p.chips == nil {
+			p.chips = map[string]*folderChip{}
+		}
 		c := p.chips[name]
 		if c == nil {
 			c = new(folderChip)
@@ -287,9 +292,11 @@ func (p *chatInfo) layoutLinks(gtx layout.Context, l localization.Catalog) layou
 		chips = append(chips, front)
 	}
 	macro := op.Record(gtx.Ops)
-	done := p.layoutLinkButton(gtx, l, true)
+	var doneSlot image.Rectangle
+	if showDone {
+		doneSlot = next(p.layoutLinkButton(gtx, l, true).Size)
+	}
 	call := macro.Stop()
-	doneSlot := next(done.Size)
 	bounds := image.Rect(0, 0, width, y+line)
 	defer clip.Rect(bounds).Push(gtx.Ops).Pop()
 	for _, c := range chips {
@@ -327,9 +334,9 @@ func activeLinks(links []model.Username) int {
 }
 
 // linkIDs are the names of the links as they are edited.
-func (p *chatInfo) linkIDs() []string {
-	out := make([]string, len(p.links.links))
-	for i, u := range p.links.links {
+func (e *linksEditor) linkIDs() []string {
+	out := make([]string, len(e.links))
+	for i, u := range e.links {
 		out[i] = u.Name
 	}
 	return out

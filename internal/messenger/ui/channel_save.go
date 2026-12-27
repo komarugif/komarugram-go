@@ -63,6 +63,7 @@ func (m *managePage) save() {
 func (m *managePage) sendNext() {
 	b := m.draft
 	k := m.original.NextEdit(b)
+	b.Toggle = m.original.NameToggle(b)
 	if k == model.ChannelClean {
 		m.saving = false
 		p := m.info
@@ -74,6 +75,10 @@ func (m *managePage) sendNext() {
 	manageJob(m, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.store.SaveChannel(ctx, m.id, k, b) }, func(_ struct{}, err error, l localization.Catalog) {
 		if err != nil {
 			m.saving = false
+			if k == model.ChannelUsername && nameProblem(err) != "" {
+				m.openType(err)
+				return
+			}
 			m.toast(err, l)
 			return
 		}
@@ -216,6 +221,9 @@ func (m *managePage) leave(exit func()) {
 func (m *managePage) dialog(gtx layout.Context, l localization.Catalog) {
 	question, positive, negative := m.prompt, m.positive, l.T("page.cancel")
 	unsaved := question == ""
+	if !unsaved && m.decline != nil {
+		negative = l.T("sessions.no")
+	}
 	if unsaved {
 		question, positive, negative = l.T("manage.unsaved"), l.T("page.save"), l.T("folders.no_save")
 	}

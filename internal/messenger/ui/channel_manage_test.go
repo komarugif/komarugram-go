@@ -88,6 +88,20 @@ func renderManagement(t *testing.T) {
 		}
 		m := h.manageChannel()
 		shoot("home")
+		e := m.openType(nil)
+		h.frames(5)
+		for _, sample := range []struct{ name, status string }{{"design_news", "available"}, {"taken", "taken"}, {"abc", "invalid"}, {"fragment", "sale"}} {
+			e.field.editor.SetText(sample.name)
+			e.checked = sample.name
+			e.status = sample.status
+			h.frames(4)
+			shoot("type-" + sample.status)
+		}
+		e.choice.SetValue(false)
+		h.frames(5)
+		shoot("type-private")
+		m.back()
+		h.frames(3)
 		m.draft.Level = 0
 		m.draft.Creator = false
 		shoot("level")
@@ -183,5 +197,42 @@ func TestManageLateRead(t *testing.T) {
 	h.frames(2)
 	if m.info.manage != nil || m.top().job != nil {
 		t.Fatal("job survived closing")
+	}
+}
+
+func TestChannelType(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	e := m.openType(nil)
+	e.field.editor.SetText("taken")
+	h.frame()
+	old := e.job
+	if old == nil {
+		t.Fatal("no check")
+	}
+	e.field.editor.SetText("design_news")
+	h.frame()
+	if e.job == old {
+		t.Fatal("old request still attached")
+	}
+	waitFor(t, "name check", h.frame, func() bool { return e.job == nil })
+	if e.status != "available" || !e.canSave() {
+		t.Fatal(e.status)
+	}
+	e.commit()
+	if m.original.Username != "" || m.draft.Username != "design_news" {
+		t.Fatal("not staged")
+	}
+	e = m.openType(nil)
+	e.choice.SetValue(false)
+	h.frames(2)
+	e.commit()
+	if !m.question.Shown() {
+		t.Fatal("missing collectible warning")
+	}
+	m.question.Hide()
+	m.accept()
+	if m.draft.PublicName() != "" || m.original.NextEdit(m.draft) != model.ChannelDeactivate {
+		t.Fatal(m.draft)
 	}
 }

@@ -17,7 +17,7 @@ func (s *Store) ChannelManage(ctx context.Context, id int64) (model.ChannelManag
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.managed == nil {
-		s.managed = &model.ChannelManage{Limits: model.DefaultChannelLimits(), Title: "Material Design", About: "Design systems, components and motion.", Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2, Requests: 2, Kicked: 1, Links: 4, CanViewMembers: true, Signatures: true}
+		s.managed = &model.ChannelManage{Permanent: "https://t.me/+demoMaterial", Limits: model.DefaultChannelLimits(), Title: "Material Design", About: "Design systems, components and motion.", Creator: true, Rights: model.AdminVisible, Level: 6, Members: 15320, Admins: 2, Requests: 2, Kicked: 1, Links: 4, CanViewMembers: true, Signatures: true}
 	}
 	m := *s.managed
 	m.Names = slices.Clone(s.channelUsernames(id))
@@ -39,6 +39,22 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.managed.Accept(k, b)
+	switch k {
+	case model.ChannelToggleName:
+		for i, n := range s.usernames[id] {
+			if n.Name == b.Toggle.Name {
+				s.usernames[id][i] = b.Toggle
+			}
+		}
+	case model.ChannelDeactivate, model.ChannelOrder:
+		s.usernames[id] = slices.Clone(b.Names)
+	case model.ChannelUsername:
+		names := slices.DeleteFunc(s.usernames[id], func(n model.Username) bool { return !n.Collectible })
+		if b.Username != "" {
+			names = slices.Insert(names, 0, model.Username{Name: b.Username, Active: true})
+		}
+		s.usernames[id] = names
+	}
 	if k == model.ChannelTitle {
 		for i := range s.chats {
 			if s.chats[i].ID == id {
@@ -47,4 +63,24 @@ func (s *Store) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, 
 		}
 	}
 	return nil
+}
+
+func (s *Store) CheckChannelName(ctx context.Context, id int64, name string) error {
+	switch name {
+	case "taken":
+		return model.ErrUsernameTaken
+	case "invalid":
+		return model.ErrUsernameInvalid
+	case "fragment":
+		return model.ErrNameForSale
+	case "toomany":
+		return model.ErrPublicLimit
+	}
+	return ctx.Err()
+}
+func (s *Store) PublicChannels(ctx context.Context, id int64) ([]model.PublicChannel, error) {
+	return []model.PublicChannel{{Chat: model.Chat{ID: 8, Title: "Material Design", Kind: model.KindChannel}, Username: "material_design"}}, ctx.Err()
+}
+func (s *Store) HasChannelInvites(ctx context.Context, id int64) (bool, error) {
+	return true, ctx.Err()
 }

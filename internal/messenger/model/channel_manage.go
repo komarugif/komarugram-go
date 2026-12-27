@@ -2,7 +2,11 @@
 
 package model
 
-import "context"
+import (
+	"context"
+	"errors"
+	"slices"
+)
 
 // AdminRights also keeps the flags not offered by the channel editor.
 type AdminRights uint32
@@ -32,6 +36,9 @@ const (
 
 // ChannelManage is a network snapshot. It never goes to the profile cache.
 type ChannelManage struct {
+	Permanent                                                               string
+	ApplyToInvites                                                          bool
+	Toggle                                                                  Username
 	Limits                                                                  ChannelLimits
 	Photo                                                                   string
 	Creator, CanViewMembers                                                 bool
@@ -61,6 +68,12 @@ type ChannelEdit int
 
 const (
 	ChannelClean ChannelEdit = iota
+	ChannelDeactivate
+	ChannelToggleName
+	ChannelOrder
+	ChannelUsername
+	ChannelJoin
+	ChannelProtect
 	ChannelTitle
 	ChannelAbout
 	ChannelTranslation
@@ -71,6 +84,14 @@ const (
 // NextEdit orders the RPCs. The caller advances only after acknowledgement.
 func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 	switch {
+	case b.PublicName() == "" && len(a.ActiveNames()) > 0:
+		return ChannelDeactivate
+	case a.NameToggle(b).Name != "":
+		return ChannelToggleName
+	case !slices.Equal(a.ActiveNames(), b.ActiveNames()):
+		return ChannelOrder
+	case a.Username != b.Username:
+		return ChannelUsername
 	case a.Title != b.Title:
 		return ChannelTitle
 	case a.About != b.About:
@@ -79,6 +100,10 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 		return ChannelTranslation
 	case a.Signatures != b.Signatures || a.SignatureProfiles != b.SignatureProfiles:
 		return ChannelSignatures
+	case a.NoForwards != b.NoForwards:
+		return ChannelProtect
+	case a.JoinRequest != b.JoinRequest:
+		return ChannelJoin
 	case a.Photo != b.Photo:
 		return ChannelPhoto
 	}
@@ -86,6 +111,22 @@ func (a ChannelManage) NextEdit(b ChannelManage) ChannelEdit {
 }
 func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 	switch k {
+	case ChannelDeactivate, ChannelOrder:
+		a.Names = slices.Clone(b.Names)
+	case ChannelToggleName:
+		toggle := a.NameToggle(b)
+		a.Names = slices.Clone(a.Names)
+		for i, n := range a.Names {
+			if n.Name == toggle.Name {
+				a.Names[i] = toggle
+			}
+		}
+	case ChannelUsername:
+		a.Username = b.Username
+	case ChannelJoin:
+		a.JoinRequest = b.JoinRequest
+	case ChannelProtect:
+		a.NoForwards = b.NoForwards
 	case ChannelTitle:
 		a.Title = b.Title
 	case ChannelAbout:
@@ -102,3 +143,54 @@ func (a *ChannelManage) Accept(k ChannelEdit, b ChannelManage) {
 type ChannelLevelRequired int
 
 func (ChannelLevelRequired) Error() string { return "channel level too low" }
+
+func (c ChannelManage) ActiveNames() []string {
+	var names []string
+	for _, n := range c.Names {
+		if n.Active {
+			names = append(names, n.Name)
+		}
+	}
+	return names
+}
+func (c ChannelManage) PublicName() string {
+	for _, n := range c.Names {
+		if n.Active {
+			if n.Collectible {
+				return n.Name
+			}
+			if c.Username != "" {
+				return c.Username
+			}
+		}
+	}
+	return c.Username
+}
+func (a ChannelManage) NameToggle(b ChannelManage) Username {
+	for _, n := range b.Names {
+		if n.Collectible {
+			for _, old := range a.Names {
+				if old.Name == n.Name && old.Active != n.Active {
+					return n
+				}
+			}
+		}
+	}
+	return Username{}
+}
+
+type PublicChannel struct {
+	Chat     Chat
+	Username string
+}
+type ChannelNames interface {
+	CheckChannelName(context.Context, int64, string) error
+	PublicChannels(context.Context, int64) ([]PublicChannel, error)
+	HasChannelInvites(context.Context, int64) (bool, error)
+}
+
+var (
+	ErrNameForSale    = errors.New("username for sale")
+	ErrPublicLimit    = errors.New("too many public channels")
+	ErrPublicDisabled = errors.New("public channels unavailable")
+)
