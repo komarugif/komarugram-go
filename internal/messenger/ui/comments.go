@@ -257,7 +257,7 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 			})
 		}
 		return dims
-	}, h)
+	}, h, nil)
 }
 
 // emptyComments reports whether the full discussion shows only its root post.

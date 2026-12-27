@@ -182,7 +182,7 @@ func (p *chatPage) layoutEdits(gtx layout.Context, c model.Chat, l localization.
 	v.layingOut = true
 	layoutChatPageHead(gtx, c, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
 		return v.page.Layout(gtx, c, l, p.animated)
-	}, v.page)
+	}, v.page, nil)
 	v.layingOut = false
 	return true
 }

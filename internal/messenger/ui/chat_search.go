@@ -10,12 +10,10 @@ import (
 	"time"
 
 	"gio-mw/token"
-	"gio-mw/wdk"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -62,6 +60,7 @@ type chatSearch struct {
 	up     surface
 	down   surface
 	close  surface
+	clear  searchClear
 	loader loadingIndicator
 	// bar brings the search over the header and takes it away; told is the
 	// text and the counter it goes with, which closing it forgot.
@@ -107,6 +106,15 @@ func (p *chatPage) closeChatSearch() {
 	s.field.SetText("")
 	s.open, s.typed, s.due, s.gen = false, "", time.Time{}, s.gen+1
 	s.query, s.results, s.count, s.next, s.loading, s.failed, s.current, s.older = "", nil, 0, "", false, false, -1, false
+}
+
+// searchDue is when text just typed is searched: once the typing settles, and
+// at once when there is nothing left to search.
+func searchDue(gtx layout.Context, text string) time.Time {
+	if text == "" {
+		return gtx.Now
+	}
+	return gtx.Now.Add(chatSearchDelay)
 }
 
 // start searches text from its first page.
@@ -205,7 +213,7 @@ func (p *chatPage) chatSearchUpdate(gtx layout.Context) {
 	}
 	text := strings.TrimSpace(s.field.Text())
 	if text != s.typed {
-		s.typed, s.due = text, gtx.Now.Add(chatSearchDelay)
+		s.typed, s.due = text, searchDue(gtx, text)
 	}
 	if !s.due.IsZero() {
 		if gtx.Now.Before(s.due) {
@@ -316,51 +324,6 @@ func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l loca
 	right -= gtx.Dp(8)
 	offset(gtx, image.Pt(pad, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(right-pad, 0), size.Y))
-		return layoutSearchField(gtx, field, l)
+		return layoutSearchField(gtx, field, &s.clear, l)
 	})
-}
-
-// layoutSearchField draws field as a pill with the search icon, across
-// the middle of gtx, as a search over a chat's header has it.
-func layoutSearchField(gtx layout.Context, field *widget.Editor, l localization.Catalog) layout.Dimensions {
-	return layoutSearchFieldHint(gtx, field, l.T("chat_search.hint"))
-}
-
-// layoutSearchFieldHint is layoutSearchField with hint in the empty field.
-func layoutSearchFieldHint(gtx layout.Context, field *widget.Editor, hint string) layout.Dimensions {
-	sc := scheme(gtx)
-	theme := wdk.GetMaterialTheme(gtx)
-	size := gtx.Constraints.Max
-	height := gtx.Dp(40)
-	top := (size.Y - height) / 2
-	offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, sc.SurfaceContainerHigh, image.Pt(size.X, height), height/2)
-		return layout.Dimensions{}
-	})
-	px := gtx.Dp(20)
-	offset(gtx, image.Pt(gtx.Dp(12), (size.Y-px)/2), func(gtx layout.Context) layout.Dimensions {
-		return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions {
-			return iconSearch(gtx, sc.SurfaceVariant.OnColor)
-		})
-	})
-	style := theme.Typescale[token.TypestyleBodyLarge]
-	field.LineHeight = style.LineHeight
-	field.Label = hint
-	textX := gtx.Dp(12) + px + gtx.Dp(10)
-	line := gtx.Sp(style.LineHeight)
-	fieldGtx := gtx
-	fieldGtx.Constraints = layout.Exact(image.Pt(max(size.X-textX-gtx.Dp(12), 0), line))
-	offset(fieldGtx, image.Pt(textX, (size.Y-line)/2), func(gtx layout.Context) layout.Dimensions {
-		if field.Len() == 0 {
-			label(gtx, hint, token.TypestyleBodyLarge, sc.SurfaceVariant.OnColor, 1)
-		}
-		color := op.Record(gtx.Ops)
-		paint.ColorOp{Color: sc.Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)
-		text := color.Stop()
-		color = op.Record(gtx.Ops)
-		paint.ColorOp{Color: sc.Primary.Color.SetOpacity(token.OpacityLevel3).AsNRGBA()}.Add(gtx.Ops)
-		selection := color.Stop()
-		return field.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection)
-	})
-	return layout.Dimensions{Size: size}
 }

@@ -2001,7 +2001,7 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 // closeSearch leaves search for the section it was opened from, as it was
 // left: the open chat and the settings page stay as they are.
 func (a *App) closeSearch() {
-	a.chats.search.ClearText()
+	a.chats.search.SetText("")
 	a.section = a.beforeSearch
 }
 

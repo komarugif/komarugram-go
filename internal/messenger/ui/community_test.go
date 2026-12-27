@@ -283,7 +283,7 @@ func TestChatHeaderCommunityBadge(t *testing.T) {
 		clicked := page.communityBadge.Clicked(gtx)
 		layoutChatPageHead(gtx, model.Chat{ID: chat, Kind: model.KindChannel, Title: "Channel"}, l, noAvatar, nil, nil, nil, func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
-		}, page)
+		}, page, nil)
 		router.Frame(gtx.Ops)
 		now = now.Add(16 * time.Millisecond)
 		return clicked

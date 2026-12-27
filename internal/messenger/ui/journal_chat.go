@@ -190,7 +190,7 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 				tabs.Slide(gtx, image.Rectangle{Max: size}, draw)
 				return layout.Dimensions{Size: size}
 			}))
-	}, v.page)
+	}, v.page, nil)
 	v.layingOut = false
 	if v.jump != 0 {
 		target := v.jump

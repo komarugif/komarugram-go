@@ -117,45 +117,36 @@ func (a *App) layoutForum(gtx layout.Context, c model.Chat, l localization.Catal
 	}
 	searching := canSearch && f.search.open
 	back := a.returnButton()
-	dims := layoutChatPage(gtx, c, l, a.viewerAvatar(&f.avatar), a.badges, back, func(gtx layout.Context) layout.Dimensions {
+	// The search's field takes the header's place, and pushes it out.
+	bar := &pageBar{shown: f.search.bar.shown(gtx, c.ID, searching), open: searching, button: canSearch,
+		draw: func(gtx layout.Context, header image.Point) { f.search.layoutHeader(gtx, header, l) },
+		over: func(gtx layout.Context, header image.Point) {
+			// The header opens the forum's info: the click is taken over it,
+			// but for the back button before the avatar.
+			avatarX := gtx.Dp(16)
+			if back != nil {
+				avatarX = gtx.Dp(headBackWidth)
+			}
+			click := gtx
+			click.Constraints = layout.Exact(image.Pt(max(0, header.X-avatarX), header.Y))
+			offset(click, image.Pt(avatarX, 0), func(gtx layout.Context) layout.Dimensions {
+				return f.header.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
+					pointer.CursorPointer.Add(gtx.Ops)
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				})
+			})
+			layoutAvatarTarget(gtx, &f.avatar, avatarX, l)
+			if canSearch {
+				f.search.layoutSearchButton(gtx, header, c.ID, l)
+			}
+		}}
+	return layoutChatPageHead(gtx, c, l, a.viewerAvatar(&f.avatar), a.badges, nil, back, func(gtx layout.Context) layout.Dimensions {
 		if searching {
 			return f.layoutResults(gtx, c, searcher, invalidate, l)
 		}
 		return f.layout(gtx, c, source, l)
-	}, nil)
-	header := image.Pt(gtx.Constraints.Max.X, gtx.Dp(chatHeaderSize))
-	hgtx := gtx
-	hgtx.Constraints = layout.Exact(header)
-	searchShown := f.search.bar.shown(gtx, c.ID, searching)
-	if searching {
-		// The search's field takes the header's place, and covers its button.
-		if searchShown < 1 {
-			f.search.layoutSearchButton(hgtx, header, c.ID, l)
-		}
-		layoutHeadBar(hgtx, header, searchShown, 0, true, func(gtx layout.Context) { f.search.layoutHeader(gtx, header, l) })
-		return dims
-	}
-	defer layoutHeadBar(hgtx, header, searchShown, 0, false, func(gtx layout.Context) { f.search.layoutHeader(gtx, header, l) })
-	// The header opens the forum's info: the click is taken over it, but
-	// for the back button before the avatar.
-	avatarX := gtx.Dp(16)
-	if back != nil {
-		avatarX = gtx.Dp(headBackWidth)
-	}
-	click := hgtx
-	click.Constraints = layout.Exact(image.Pt(max(0, header.X-avatarX), header.Y))
-	offset(click, image.Pt(avatarX, 0), func(gtx layout.Context) layout.Dimensions {
-		return f.header.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
-			pointer.CursorPointer.Add(gtx.Ops)
-			return layout.Dimensions{Size: gtx.Constraints.Max}
-		})
-	})
-	layoutAvatarTarget(gtx, &f.avatar, avatarX, l)
-	if canSearch {
-		f.search.layoutSearchButton(hgtx, header, c.ID, l)
-	}
-	return dims
+	}, nil, bar)
 }
 
 // layout draws the topics, or what tells why there are none.

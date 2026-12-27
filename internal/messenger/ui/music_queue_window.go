@@ -40,6 +40,7 @@ type musicQueuePanel struct {
 	open, adding      bool
 	chat              int64
 	search            widget.Editor
+	searchClear       searchClear
 	list              scroll.List
 	toggle, reverse   surface
 	reversed          bool
@@ -296,7 +297,7 @@ func (p *musicWindow) layoutQueue(gtx layout.Context) layout.Dimensions {
 				}),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					gtx.Constraints.Max.Y = gtx.Dp(40)
-					return layoutSearchFieldHint(gtx, &q.search, p.l.T(hint))
+					return layoutSearchFieldHint(gtx, &q.search, &q.searchClear, p.l.T(hint), p.l)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if !q.adding {

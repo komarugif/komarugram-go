@@ -115,6 +115,7 @@ type newsPage struct {
 	more, searchItem, refreshItem, interestsItem, closeSearch surface
 	searching                                                 bool
 	field                                                     widget.Editor
+	fieldClear                                                searchClear
 	query                                                     string
 	due                                                       time.Time
 	results                                                   newsList
@@ -711,7 +712,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						if p.searching {
-							return layoutSearchFieldHint(gtx, &p.field, l.T("news.search_hint"))
+							return layoutSearchFieldHint(gtx, &p.field, &p.fieldClear, l.T("news.search_hint"), l)
 						}
 						return p.tabs.Layout(gtx, []string{l.T("news.for_you"), l.T("news.added")}, int(p.tab))
 					}),

@@ -55,6 +55,7 @@ type forumSearch struct {
 	cancel  context.CancelFunc
 	// button opens the search from the header; close closes it.
 	button, close surface
+	clear         searchClear
 	rows          map[model.MessageKey]*surface
 	list          scroll.List
 	loader        loadingIndicator
@@ -171,7 +172,7 @@ func (s *forumSearch) update(gtx layout.Context, searcher model.ForumSearcher, i
 	}
 	text := strings.TrimSpace(s.field.Text())
 	if text != s.typed {
-		s.typed, s.due = text, gtx.Now.Add(chatSearchDelay)
+		s.typed, s.due = text, searchDue(gtx, text)
 	}
 	if !s.due.IsZero() {
 		if gtx.Now.Before(s.due) {
@@ -202,7 +203,6 @@ func (s *forumSearch) row(key model.MessageKey) *surface {
 // the search found, and the button that closes it.
 func (s *forumSearch) layoutHeader(gtx layout.Context, size image.Point, l localization.Catalog) {
 	sc := scheme(gtx)
-	fillWindowSurface(gtx, sc.Surface.Color, size)
 	field := &s.field
 	if !s.open {
 		field = &s.told
@@ -230,7 +230,7 @@ func (s *forumSearch) layoutHeader(gtx layout.Context, size image.Point, l local
 	}
 	offset(gtx, image.Pt(pad, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(right-pad, 0), size.Y))
-		return layoutSearchField(gtx, field, l)
+		return layoutSearchField(gtx, field, &s.clear, l)
 	})
 	if s.focus && s.open {
 		s.focus = false
@@ -306,7 +306,7 @@ func (s *forumSearch) layoutSearchButton(gtx layout.Context, header image.Point,
 	sc := scheme(gtx)
 	button := gtx.Dp(headButton)
 	offset(gtx, image.Pt(header.X-gtx.Dp(8)-button, (header.Y-button)/2), func(gtx layout.Context) layout.Dimensions {
-		style := surfaceStyle{radius: button / 2, background: sc.Surface.Color.SetOpacity(1), content: sc.Surface.OnColor, button: l.T("chat_menu.search")}
+		style := surfaceStyle{radius: button / 2, background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: l.T("chat_menu.search")}
 		return s.button.Layout(gtx, image.Pt(button, button), style, func(gtx layout.Context) layout.Dimensions {
 			px := gtx.Dp(24)
 			return offset(gtx, image.Pt((button-px)/2, (button-px)/2), func(gtx layout.Context) layout.Dimensions {

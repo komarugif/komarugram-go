@@ -37,7 +37,7 @@ func commentsHeadRender(t *testing.T) {
 	renderFrames(t, image.Pt(500, 200), path, func(gtx layout.Context) {
 		layoutChatPageHead(gtx, model.Chat{ID: 1, Title: "x"}, l, nil, nil, &head, nil, func(gtx layout.Context) layout.Dimensions {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
-		}, nil)
+		}, nil, nil)
 	})
 	// The same back button before a chat avatar keeps the comments' gap.
 	back := button.Text()
