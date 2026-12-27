@@ -197,13 +197,9 @@
 
 "call.cancelled" = "Canceled call";
 "call.declined" = "Declined call";
-"call.earpiece" = "Turn the speaker off";
 "call.incoming" = "Incoming call";
-"call.kind" = "Calls";
 "call.missed" = "Missed call";
-"call.ongoing" = "Call";
 "call.outgoing" = "Outgoing call";
-"call.speaker" = "Speaker";
 "call.video_cancelled" = "Canceled video call";
 "call.video_declined" = "Declined video call";
 "call.video_incoming" = "Incoming video call";
@@ -214,15 +210,26 @@
 "card.copy" = "Copy Card Number";
 
 "call.answer" = "Answer";
+"call.answer_video" = "Answer with the camera";
 "call.busy" = "Line busy";
+"call.camera" = "Turn the camera on";
+"call.camera_access" = "No access to the camera";
+"call.camera_busy" = "Another program uses the camera";
+"call.camera_ffmpeg" = "The camera needs FFmpeg";
+"call.camera_missing" = "No camera found";
+"call.camera_off" = "Turn the camera off";
+"call.camera_problem" = "The camera gives no picture";
 "call.close" = "Close";
 "call.connecting" = "Exchanging encryption keys…";
 "call.decline" = "Decline";
+"call.earpiece" = "Turn the speaker off";
 "call.elsewhere" = "Answered on another device";
 "call.end" = "End call";
 "call.ended" = "Call ended";
 "call.failed" = "Failed to connect";
-"call.incoming" = "is calling you…";
+"call.flip" = "Another camera";
+"call.kind" = "Calls";
+"call.large" = "Make large";
 "call.lost" = "Reconnecting…";
 "call.mic" = "The microphone gives no sound";
 "call.mic_access" = "No access to the microphone";
@@ -230,11 +237,17 @@
 "call.mute" = "Mute";
 "call.no_answer" = "No answer";
 "call.old_version" = "The other person's app doesn't support such calls";
+"call.ongoing" = "Call";
 "call.peer_muted" = "Their microphone is off";
 "call.privacy" = "This person doesn't take calls from you";
 "call.requesting" = "Requesting…";
 "call.ringing" = "Ringing…";
+"call.rings" = "is calling you…";
+"call.rings_video" = "is calling you with video…";
+"call.small" = "Make small";
+"call.speaker" = "Speaker";
 "call.start" = "Call";
+"call.start_video" = "Video call";
 "call.unmute" = "Unmute";
 
 "chat.clear" = "Clear";

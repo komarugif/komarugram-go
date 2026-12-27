@@ -80,6 +80,8 @@ type Store struct {
 	// stories are the stories over the list of chats.
 	stories storyState
 	call    callState
+	// callWatch is told of each new picture of the call.
+	callWatch atomic.Pointer[func()]
 	// communities are the communities opened.
 	communities communityState
 	// profilePages are the pages of profile photos read lately.

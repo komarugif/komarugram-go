@@ -152,3 +152,20 @@ func TestStickerEmojiFirst(t *testing.T) {
 		}
 	}
 }
+
+// A key given twice loses one of its texts without a word.
+func TestKeysOnce(t *testing.T) {
+	for _, b := range bundled {
+		seen := map[string]bool{}
+		for line := range strings.Lines(*b.source) {
+			key, _, ok := strings.Cut(line, "\" = ")
+			if !ok || !strings.HasPrefix(key, "\"") {
+				continue
+			}
+			if seen[key] {
+				t.Errorf("%s\" is there twice", key)
+			}
+			seen[key] = true
+		}
+	}
+}

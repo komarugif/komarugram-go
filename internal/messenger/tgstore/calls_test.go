@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
 	"sync"
 	"testing"
 	"time"
@@ -127,14 +128,19 @@ type line struct {
 	mu     sync.Mutex
 	got    []string
 	muted  bool
+	camera bool
 	closed bool
 }
 
-func (l *line) receive(p []byte)             { l.mu.Lock(); l.got = append(l.got, string(p)); l.mu.Unlock() }
-func (l *line) setMuted(m bool)              { l.mu.Lock(); l.muted = m; l.mu.Unlock() }
-func (l *line) levels() (own, other float32) { return .1, .2 }
-func (l *line) problem() error               { return nil }
-func (l *line) close()                       { l.mu.Lock(); l.closed = true; l.mu.Unlock() }
+func (l *line) receive(p []byte)               { l.mu.Lock(); l.got = append(l.got, string(p)); l.mu.Unlock() }
+func (l *line) setMuted(m bool)                { l.mu.Lock(); l.muted = m; l.mu.Unlock() }
+func (l *line) levels() (own, other float32)   { return .1, .2 }
+func (l *line) setCamera(on bool)              { l.mu.Lock(); l.camera = on; l.mu.Unlock() }
+func (l *line) nextCamera()                    {}
+func (l *line) cameras() (int, error)          { return 1, nil }
+func (l *line) shown() (own, peer *image.RGBA) { return nil, nil }
+func (l *line) problem() error                 { return nil }
+func (l *line) close()                         { l.mu.Lock(); l.closed = true; l.mu.Unlock() }
 func (l *line) state() (closed, muted bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -188,13 +194,13 @@ func TestCall(t *testing.T) {
 	if a.CanCall(1) || a.CanCall(6) || a.CanCall(serviceUser) || a.CanCall(12345) || !a.CanCall(2) {
 		t.Error("who can be called is wrong")
 	}
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "the caller hears it ring", in(a, model.CallRinging))
 	if c := b.Call(); c.State != model.CallIncoming || c.Peer != 1 || c.Outgoing {
 		t.Fatalf("the other side has %+v", c)
 	}
 	a.SetCallMuted(true)
-	b.AnswerCall("")
+	b.AnswerCall(false, "")
 	first, second := <-lines, <-lines
 	if string(first.cfg.key) != string(second.cfg.key) || first.cfg.outgoing == second.cfg.outgoing || !first.cfg.direct {
 		t.Fatal("the two sides do not match")
@@ -213,7 +219,7 @@ func TestCall(t *testing.T) {
 	until(t, "the signaling comes", func() bool { return len(callee.heard()) == 1 })
 	caller.cfg.state(tgcall.Connected)
 	callee.cfg.state(tgcall.Connected)
-	callee.cfg.peerMuted(true)
+	callee.cfg.peer(true, false)
 	ca, cb := a.Call(), b.Call()
 	if ca.State != model.CallActive || cb.State != model.CallActive || ca.Since.IsZero() || ca.Emoji != cb.Emoji || ca.Emoji[0] == "" || !cb.PeerMuted {
 		t.Errorf("%+v\n%+v", ca, cb)
@@ -242,7 +248,7 @@ func TestCall(t *testing.T) {
 
 func TestCallTurnedDown(t *testing.T) {
 	x, a, b, _ := twoAccounts(t)
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it rings", in(a, model.CallRinging))
 	b.EndCall()
 	until(t, "the caller is told", in(a, model.CallEnded))
@@ -264,7 +270,7 @@ func TestCallNotAnswered(t *testing.T) {
 	defer func(d time.Duration) { callRingTimeout = d }(callRingTimeout)
 	callRingTimeout = 300 * time.Millisecond
 	_, a, b, _ := twoAccounts(t)
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it ends", in(a, model.CallEnded))
 	until(t, "it stops ringing", in(b, model.CallEnded))
 	if c := a.Call(); c.End != model.CallNoAnswer {
@@ -275,7 +281,7 @@ func TestCallNotAnswered(t *testing.T) {
 func TestCallRefusedByPrivacy(t *testing.T) {
 	x, a, _, _ := twoAccounts(t)
 	x.refuse = tgerr.New(403, "USER_PRIVACY_RESTRICTED")
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it ends", in(a, model.CallEnded))
 	if c := a.Call(); c.End != model.CallFailed || !errors.Is(c.Err, model.ErrCallPrivacy) {
 		t.Errorf("%+v", c)
@@ -291,7 +297,7 @@ func TestCallWhileBusy(t *testing.T) {
 	if b.Call().State != model.CallNone {
 		t.Fatal("a call of an hour ago rings")
 	}
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it rings", in(a, model.CallRinging))
 	x.mu.Lock()
 	x.ended = true // the fake knows one call; the discard is of the second
@@ -307,12 +313,12 @@ func TestCallWhileBusy(t *testing.T) {
 // it for the emoji to match.
 func TestCallerWhoCheatsIsRefused(t *testing.T) {
 	x, a, b, lines := twoAccounts(t)
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it rings", in(a, model.CallRinging))
 	b.call.mu.Lock()
 	b.call.commitment = make([]byte, 32)
 	b.call.mu.Unlock()
-	b.AnswerCall("")
+	b.AnswerCall(false, "")
 	until(t, "it ends", in(b, model.CallEnded))
 	if c := b.Call(); c.End != model.CallFailed {
 		t.Errorf("%+v", c)
@@ -335,19 +341,24 @@ func TestCallConnects(t *testing.T) {
 			m := &callSound{closed: true} // no sound starts
 			conn, err := tgcall.Dial(tgcall.Config{
 				Key: cfg.key, Outgoing: cfg.outgoing, Direct: true, Signal: cfg.signal, State: cfg.state,
-				Media: func(s tgcall.MediaState) { cfg.peerMuted(s.Muted) },
+				Media: func(s tgcall.MediaState) { cfg.peer(s.Muted, s.Video == tgcall.VideoOn) },
 			})
 			m.conn = conn
 			return m, err
 		}
 	}
-	a.StartCall(2, "")
+	a.StartCall(2, false, "")
 	until(t, "it rings", in(a, model.CallRinging))
-	b.AnswerCall("")
+	b.AnswerCall(false, "")
 	until(t, "the caller is connected", in(a, model.CallActive))
 	until(t, "the callee is connected", in(b, model.CallActive))
 	a.SetCallMuted(true)
 	until(t, "the mute is told", func() bool { return b.Call().PeerMuted })
+	// The camera of a test is none: only the word of it goes on its way.
+	b.SetCallCamera(true)
+	until(t, "the camera is told", func() bool { return a.Call().PeerCamera && b.Call().Camera })
+	b.SetCallCamera(false)
+	until(t, "it is told to be off", func() bool { return !a.Call().PeerCamera })
 	a.EndCall()
 	until(t, "it ends", in(b, model.CallEnded))
 }

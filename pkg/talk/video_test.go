@@ -17,6 +17,7 @@ import (
 	"github.com/pion/rtp/codecs"
 
 	"komarugram/pkg/camera"
+	"komarugram/pkg/tgcall"
 )
 
 func packets(t *testing.T, seq uint16, frames ...[]byte) []*rtp.Packet {
@@ -233,5 +234,109 @@ func TestNoCamera(t *testing.T) {
 	}
 	if !errors.Is(v.Err(), camera.ErrBusy) {
 		t.Errorf("%v", v.Err())
+	}
+}
+
+// Both sides film over a connection of a call, encrypted and measured as it is:
+// each sees the other, upright as it was, and the camera that goes on in the
+// middle of the call.
+func TestPicturesOverACall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("it films for seconds")
+	}
+	type side struct {
+		conn  *tgcall.Conn
+		video atomic.Pointer[Video]
+		shown atomic.Int32
+		last  atomic.Pointer[image.RGBA]
+		up    chan struct{}
+	}
+	key := make([]byte, 256)
+	for i := range key {
+		key[i] = byte(i * 7)
+	}
+	sides := [2]*side{{up: make(chan struct{}, 8)}, {up: make(chan struct{}, 8)}}
+	signals := [2]chan []byte{make(chan []byte, 256), make(chan []byte, 256)}
+	for i, s := range sides {
+		do := func(f func(*Video)) {
+			if v := s.video.Load(); v != nil {
+				f(v)
+			}
+		}
+		conn, err := tgcall.Dial(tgcall.Config{
+			Key: key, Outgoing: i == 0, Direct: true,
+			Signal: func(p []byte) { signals[1-i] <- append([]byte(nil), p...) },
+			State: func(st tgcall.State) {
+				if st == tgcall.Connected {
+					s.up <- struct{}{}
+				}
+			},
+			Media: func(tgcall.MediaState) {}, Audio: func(*rtp.Packet) {},
+			Video:    func(p *rtp.Packet) { do(func(v *Video) { v.Receive(p) }) },
+			KeyFrame: func() { do((*Video).KeyFrame) },
+			Bitrate:  func(bits int) { do(func(v *Video) { v.SetBitrate(bits) }) },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		s.conn = conn
+		v := NewVideo(VideoConfig{
+			Bitrate: tgcall.StartBitrate, Send: conn.WriteVideo, AskKeyFrame: conn.AskKeyFrame, Rotation: tgcall.Rotation,
+			Picture: func(im *image.RGBA) { s.shown.Add(1); s.last.Store(im) },
+			cameras: lamp([2]byte{120, 220}[i], false),
+		})
+		defer v.Close()
+		s.video.Store(v)
+	}
+	stop := make(chan struct{})
+	defer close(stop)
+	for i, s := range sides {
+		go func() {
+			for {
+				select {
+				case p := <-signals[i]:
+					_ = s.conn.Receive(p)
+				case <-stop:
+					return
+				}
+			}
+		}()
+	}
+	for i, s := range sides {
+		select {
+		case <-s.up:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("side %d is not connected", i)
+		}
+	}
+	film := func(i int) {
+		sides[i].conn.SetMedia(tgcall.MediaState{Video: tgcall.VideoOn})
+		sides[i].video.Load().Camera(true)
+	}
+	sees := func(i, n int) {
+		t.Helper()
+		from := sides[i].shown.Load()
+		for deadline := time.Now().Add(10 * time.Second); sides[i].shown.Load() < from+int32(n); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("side %d saw %d pictures", i, sides[i].shown.Load()-from)
+			}
+		}
+	}
+	film(0)
+	sees(1, 24)
+	if sides[0].shown.Load() != 0 {
+		t.Error("a camera that is off is seen")
+	}
+	film(1)
+	sees(0, 24)
+	sees(1, 24)
+	for i, light := range [2]uint8{220, 120} {
+		im := sides[i].last.Load()
+		// 16 to 235 are black to white.
+		want := int(float64(light-16) * 255 / 219)
+		if got := int(im.RGBAAt(60, 60).R); im.Rect.Dx() < im.Rect.Dy() || got < want-12 || got > want+12 {
+			t.Errorf("side %d sees %v of light %d, not %d", i, im.Rect, got, want)
+		}
 	}
 }

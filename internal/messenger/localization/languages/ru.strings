@@ -206,13 +206,9 @@
 
 "call.cancelled" = "Отменённый звонок";
 "call.declined" = "Отклонённый звонок";
-"call.earpiece" = "Выключить громкую связь";
 "call.incoming" = "Входящий звонок";
-"call.kind" = "Звонки";
 "call.missed" = "Пропущенный звонок";
-"call.ongoing" = "Идёт звонок";
 "call.outgoing" = "Исходящий звонок";
-"call.speaker" = "Громкая связь";
 "call.video_cancelled" = "Отменённый видеозвонок";
 "call.video_declined" = "Отклонённый видеозвонок";
 "call.video_incoming" = "Входящий видеозвонок";
@@ -223,15 +219,26 @@
 "card.copy" = "Копировать номер карты";
 
 "call.answer" = "Ответить";
+"call.answer_video" = "Ответить с камерой";
 "call.busy" = "Занято";
+"call.camera" = "Включить камеру";
+"call.camera_access" = "Нет доступа к камере";
+"call.camera_busy" = "Камера занята другой программой";
+"call.camera_ffmpeg" = "Для камеры нужен FFmpeg";
+"call.camera_missing" = "Камера не найдена";
+"call.camera_off" = "Выключить камеру";
+"call.camera_problem" = "Камера не даёт картинку";
 "call.close" = "Закрыть";
 "call.connecting" = "Обмен ключами шифрования…";
 "call.decline" = "Отклонить";
+"call.earpiece" = "Выключить громкую связь";
 "call.elsewhere" = "Ответили на другом устройстве";
 "call.end" = "Завершить звонок";
 "call.ended" = "Звонок завершён";
 "call.failed" = "Не удалось соединиться";
-"call.incoming" = "звонит вам…";
+"call.flip" = "Другая камера";
+"call.kind" = "Звонки";
+"call.large" = "Развернуть";
 "call.lost" = "Переподключение…";
 "call.mic" = "Микрофон не даёт звука";
 "call.mic_access" = "Нет доступа к микрофону";
@@ -239,11 +246,17 @@
 "call.mute" = "Выключить микрофон";
 "call.no_answer" = "Нет ответа";
 "call.old_version" = "Приложение собеседника не поддерживает такие звонки";
+"call.ongoing" = "Идёт звонок";
 "call.peer_muted" = "Микрофон собеседника выключен";
 "call.privacy" = "Собеседник не принимает от вас звонки";
 "call.requesting" = "Вызов…";
 "call.ringing" = "Гудки…";
+"call.rings" = "звонит вам…";
+"call.rings_video" = "звонит вам с видео…";
+"call.small" = "Свернуть";
+"call.speaker" = "Громкая связь";
 "call.start" = "Позвонить";
+"call.start_video" = "Видеозвонок";
 "call.unmute" = "Включить микрофон";
 
 "chat.clear" = "Очистить";

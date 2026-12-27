@@ -43,7 +43,7 @@ func (p *phoneCalls) changed(h *accountWindows, s *accountSession) {
 		p.of = s
 		phone.OnAction(func(a phone.Action) {
 			if a == phone.Answer {
-				s.store.AnswerCall(h.preferences.Global().FFmpegPath)
+				s.store.AnswerCall(false, h.preferences.Global().FFmpegPath)
 				return
 			}
 			s.store.EndCall()
@@ -70,7 +70,7 @@ func phoneCall(c model.Call, l localization.Catalog, named bool) *phone.Call {
 	}
 	switch c.State {
 	case model.CallIncoming:
-		out.State, out.Status = phone.Incoming, l.T("call.incoming")
+		out.State, out.Status = phone.Incoming, l.T("call.rings")
 	case model.CallRequesting, model.CallRinging:
 		out.Status = l.T("call.ringing")
 	case model.CallConnecting:

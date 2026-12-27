@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"image"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -47,6 +48,12 @@ type callMedia interface {
 	// receive takes a packet of signaling.
 	receive(packet []byte)
 	setMuted(bool)
+	setCamera(bool)
+	nextCamera()
+	// cameras is how many there are, and why the one that was on went off.
+	cameras() (int, error)
+	// shown are the latest pictures of both sides.
+	shown() (own, peer *image.RGBA)
 	levels() (own, other float32)
 	// problem is why the microphone gives nothing.
 	problem() error
@@ -58,10 +65,14 @@ type callMediaConfig struct {
 	outgoing, direct bool
 	servers          []tgcall.Server
 	ffmpeg           string
-	muted            bool
+	muted, camera    bool
 	signal           func([]byte)
 	state            func(tgcall.State)
-	peerMuted        func(bool)
+	// peer tells of the other side's microphone and camera, picture of each
+	// new picture, and cameraLost of a camera that went off by itself.
+	peer       func(muted, camera bool)
+	picture    func()
+	cameraLost func()
 }
 
 // callState is the account's call.
@@ -164,6 +175,10 @@ func (s *Store) Call() model.Call {
 	call := c.Call
 	if c.media != nil {
 		call.MicError = c.media.problem()
+		var lost error
+		if call.Cameras, lost = c.media.cameras(); lost != nil {
+			call.Camera, call.CameraError = false, lost
+		}
 	}
 	return call
 }
@@ -257,14 +272,14 @@ func (s *Store) callAfter(run int, d time.Duration, end model.CallEnd, err error
 }
 
 // StartCall implements model.Caller.
-func (s *Store) StartCall(chat int64, ffmpeg string) {
+func (s *Store) StartCall(chat int64, video bool, ffmpeg string) {
 	peer, ok := s.callee(chat)
 	if !ok || !callsSupported {
 		return
 	}
 	c := &s.call
 	c.mu.Lock()
-	run, ok := c.begin(model.Call{State: model.CallRequesting, Peer: chat, Name: peer.Name, Outgoing: true})
+	run, ok := c.begin(model.Call{State: model.CallRequesting, Peer: chat, Name: peer.Name, Outgoing: true, Video: video, Camera: video})
 	if !ok {
 		c.mu.Unlock()
 		return
@@ -279,7 +294,7 @@ func (s *Store) StartCall(chat int64, ffmpeg string) {
 			return err
 		}
 		res, err := api.PhoneRequestCall(ctx, &tg.PhoneRequestCallRequest{
-			UserID: peer.inputUser(), RandomID: int(rand.Int32()), GAHash: tgcall.Commitment(exchange.Public), Protocol: callProtocol(),
+			Video: video, UserID: peer.inputUser(), RandomID: int(rand.Int32()), GAHash: tgcall.Commitment(exchange.Public), Protocol: callProtocol(),
 		})
 		if err != nil {
 			return err
@@ -322,7 +337,7 @@ func newCallExchange(ctx context.Context, api *tg.Client) (*tgcall.Exchange, err
 }
 
 // AnswerCall implements model.Caller.
-func (s *Store) AnswerCall(ffmpeg string) {
+func (s *Store) AnswerCall(video bool, ffmpeg string) {
 	c := &s.call
 	c.mu.Lock()
 	if c.State != model.CallIncoming {
@@ -330,7 +345,7 @@ func (s *Store) AnswerCall(ffmpeg string) {
 		return
 	}
 	run, id := c.run, c.id
-	c.State, c.ffmpeg = model.CallConnecting, ffmpeg
+	c.State, c.ffmpeg, c.Camera = model.CallConnecting, ffmpeg, video
 	s.callAfter(run, callConnectTimeout, model.CallFailed, model.ErrCallConnection)
 	c.mu.Unlock()
 	s.callChanged()
@@ -388,6 +403,54 @@ func (s *Store) SetCallMuted(muted bool) {
 		media.setMuted(muted)
 	}
 	s.callChanged()
+}
+
+// SetCallCamera implements model.Caller.
+func (s *Store) SetCallCamera(on bool) {
+	c := &s.call
+	c.mu.Lock()
+	if !c.Ongoing() || c.State == model.CallIncoming {
+		c.mu.Unlock()
+		return
+	}
+	c.Camera = on
+	media := c.media
+	c.mu.Unlock()
+	if media != nil {
+		media.setCamera(on)
+	}
+	s.callChanged()
+}
+
+// NextCallCamera implements model.Caller.
+func (s *Store) NextCallCamera() {
+	if media := s.callMedia(); media != nil {
+		media.nextCamera()
+	}
+}
+
+func (s *Store) callMedia() callMedia {
+	c := &s.call
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.media
+}
+
+// CallPictures implements model.Caller.
+func (s *Store) CallPictures() (own, peer *image.RGBA) {
+	if media := s.callMedia(); media != nil {
+		return media.shown()
+	}
+	return nil, nil
+}
+
+// WatchCall implements model.Caller.
+func (s *Store) WatchCall(f func()) {
+	if f == nil {
+		s.callWatch.Store(nil)
+		return
+	}
+	s.callWatch.Store(&f)
 }
 
 // finishCall ends call run, and tells Telegram if it does not know.
@@ -635,10 +698,16 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 		open = openCallMedia
 	}
 	cfg := callMediaConfig{
-		key: key, outgoing: c.Outgoing, direct: call.P2PAllowed, servers: callServers(call.Connections), ffmpeg: c.ffmpeg, muted: c.Muted,
-		signal:    func(packet []byte) { s.sendSignal(id, packet) },
-		state:     func(state tgcall.State) { s.callConnection(run, state) },
-		peerMuted: func(muted bool) { s.callPeerMuted(run, muted) },
+		key: key, outgoing: c.Outgoing, direct: call.P2PAllowed, servers: callServers(call.Connections), ffmpeg: c.ffmpeg, muted: c.Muted, camera: c.Camera,
+		signal: func(packet []byte) { s.sendSignal(id, packet) },
+		state:  func(state tgcall.State) { s.callConnection(run, state) },
+		peer:   func(muted, camera bool) { s.callPeer(run, muted, camera) },
+		picture: func() {
+			if f := s.callWatch.Load(); f != nil {
+				(*f)()
+			}
+		},
+		cameraLost: s.callChanged,
 	}
 	c.mu.Unlock()
 	media, err := open(cfg)
@@ -652,11 +721,14 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 		return nil
 	}
 	c.media = media
-	early, muted := c.early, c.Muted
+	early, muted, camera := c.early, c.Muted, c.Camera
 	c.early = nil
 	c.mu.Unlock()
 	if muted != cfg.muted {
 		media.setMuted(muted)
+	}
+	if camera != cfg.camera {
+		media.setCamera(camera)
 	}
 	for _, packet := range early {
 		media.receive(packet)
@@ -752,12 +824,12 @@ func (s *Store) callConnection(run int, state tgcall.State) {
 	s.callChanged()
 }
 
-func (s *Store) callPeerMuted(run int, muted bool) {
+func (s *Store) callPeer(run int, muted, camera bool) {
 	c := &s.call
 	c.mu.Lock()
-	of := c.run == run && c.Ongoing() && c.PeerMuted != muted
+	of := c.run == run && c.Ongoing() && (c.PeerMuted != muted || c.PeerCamera != camera)
 	if of {
-		c.PeerMuted = muted
+		c.PeerMuted, c.PeerCamera = muted, camera
 	}
 	c.mu.Unlock()
 	if of {

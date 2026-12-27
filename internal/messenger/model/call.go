@@ -4,6 +4,7 @@ package model
 
 import (
 	"errors"
+	"image"
 	"time"
 )
 
@@ -69,6 +70,12 @@ type Call struct {
 	Muted, PeerMuted bool
 	// MicError is why the microphone gives no sound, nil while it does.
 	MicError error
+	// Camera is whether this side's camera is on, Cameras how many there are
+	// once one was, and CameraError why it went off by itself. PeerCamera is
+	// whether the other side's is on.
+	Camera, PeerCamera bool
+	Cameras            int
+	CameraError        error
 	// End, Err and Duration tell of a call that ended.
 	End      CallEnd
 	Err      error
@@ -89,11 +96,21 @@ type Caller interface {
 	// StartCall calls chat, unless there is a call. ffmpeg is the program
 	// that reads the microphone where the system does not, "" for the one
 	// found.
-	StartCall(chat int64, ffmpeg string)
-	// AnswerCall takes an incoming call.
-	AnswerCall(ffmpeg string)
+	StartCall(chat int64, video bool, ffmpeg string)
+	// AnswerCall takes an incoming call, with the camera on if video is set.
+	AnswerCall(video bool, ffmpeg string)
 	// EndCall ends the call, turns an incoming one down, or lets go of one
 	// that ended.
 	EndCall()
 	SetCallMuted(muted bool)
+	// SetCallCamera turns the camera on or off, and NextCallCamera goes on with
+	// another one.
+	SetCallCamera(on bool)
+	NextCallCamera()
+	// CallPictures are the latest pictures of this side's camera, as in a
+	// mirror, and of the other's; nil for none. They do not change.
+	CallPictures() (own, peer *image.RGBA)
+	// WatchCall sets what is called with each new picture, from any goroutine:
+	// they are too many to be told as changes of the store. nil stops it.
+	WatchCall(func())
 }

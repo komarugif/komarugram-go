@@ -47,6 +47,8 @@ const (
 	// Delete chat, or a basic group's Delete and leave.
 	chatMenuClear
 	chatMenuDelete
+	// chatMenuVideoCall calls with the camera on, as Telegram for Android has it.
+	chatMenuVideoCall
 	chatMenuActions
 )
 
@@ -74,6 +76,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	var out []chatMenuAction
 	if p.canSearchChat() {
 		out = append(out, chatMenuSearch)
+	}
+	if p.canCall() {
+		out = append(out, chatMenuVideoCall)
 	}
 	out = append(out, chatMenuInfo)
 	if p.canJournal() {
@@ -157,6 +162,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("menu.translate")
 	case chatMenuGift:
 		return l.T("gift_send.title")
+	case chatMenuVideoCall:
+		return l.T("call.start_video")
 	case chatMenuBeginning:
 		return l.T("chat_menu.beginning")
 	case chatMenuFiltered:
@@ -192,6 +199,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconTranslate
 	case chatMenuGift:
 		return iconGift
+	case chatMenuVideoCall:
+		return iconVideoNote
 	}
 	return iconToTop
 }
@@ -236,7 +245,7 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	}
 	calls := p.canCall()
 	if m.call.Clicked(gtx) && calls {
-		p.source.(model.Caller).StartCall(p.chat, p.composer.ffmpegPath())
+		p.source.(model.Caller).StartCall(p.chat, false, p.composer.ffmpegPath())
 	}
 	sc := scheme(gtx)
 	button := gtx.Dp(headButton)
@@ -323,6 +332,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.setTranslationHidden(false)
 		case chatMenuGift:
 			p.sendGift()
+		case chatMenuVideoCall:
+			p.source.(model.Caller).StartCall(p.chat, true, p.composer.ffmpegPath())
 		case chatMenuBeginning:
 			p.startAsked = true
 		case chatMenuFiltered:

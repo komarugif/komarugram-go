@@ -971,7 +971,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.avatars = newAvatarImages(source, w.Invalidate)
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
-		a.call.source, _ = source.(model.Caller)
+		if a.call.source, _ = source.(model.Caller); a.call.source != nil {
+			a.call.source.WatchCall(w.Invalidate)
+		}
 		a.call.avatar, a.call.ffmpeg = a.layoutAvatar, func() string { return a.history.composer.ffmpegPath() }
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
 		a.chats.animate = func() bool { return a.window.Motion.AnimationsEnabled() }
@@ -2850,6 +2852,7 @@ func (a *App) SetNativeView(view uintptr, caption int) {
 // give the memory back while it keeps receiving updates; the pictures on
 // screen are decoded again from the media cache when the window is shown.
 func (a *App) SetSuspended(hidden bool) {
+	a.call.suspend(hidden)
 	if !hidden {
 		return
 	}

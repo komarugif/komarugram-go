@@ -97,6 +97,8 @@ var (
 	iconMessages      = wdk.RequireIconWidget(icons.CommunicationChatBubbleOutline)
 	iconPhone         = wdk.RequireIconWidget(icons.CommunicationCall)
 	iconCallEnd       = wdk.RequireIconWidget(icons.CommunicationCallEnd)
+	iconVideoOff      = wdk.RequireIconWidget(icons.AVVideocamOff)
+	iconFullscreen    = wdk.RequireIconWidget(icons.NavigationFullscreen)
 	iconMicOff        = wdk.RequireIconWidget(icons.AVMicOff)
 	iconDevices       = wdk.RequireIconWidget(icons.DeviceDevices)
 	iconChevronLeft   = wdk.RequireIconWidget(icons.NavigationChevronLeft)
