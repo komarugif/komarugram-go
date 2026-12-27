@@ -94,12 +94,12 @@ type markButtons struct {
 	at      [model.UnreadMarks]model.MessageID
 	presses [model.UnreadMarks]menuPress
 	tags    [model.UnreadMarks]byte
-	// seen, shown, count and lift bring the buttons, their counts and take
-	// them away: lift is how far each is over where the lowest begins.
-	seen  inSight
-	shown [model.UnreadMarks]wdk.FloatTween
-	count [model.UnreadMarks]rollingCount
-	lift  [model.UnreadMarks]wdk.FloatTween
+	// seen tells whether the buttons of the corner, all of them, were there a
+	// frame ago; motion and count bring these and their counts, and take them
+	// away.
+	seen   inSight
+	motion [model.UnreadMarks]cornerMotion
+	count  [model.UnreadMarks]rollingCount
 
 	menu    contextMenu
 	open    bool
@@ -241,47 +241,30 @@ func (p *chatPage) seenMarks(gtx layout.Context, kind model.UnreadMark, ids []mo
 }
 
 // layoutMarkButtons draws the buttons to the unread mentions and reactions one
-// over another, up from at, the place of the lowest, step apart. They come and
-// go as WebK's do: a button fades in on its way up to its place, and those
-// over it make room.
-func (p *chatPage) layoutMarkButtons(gtx layout.Context, base, at image.Point, btn, step int, l localization.Catalog) (top int) {
+// over another, up from at, step apart, over base, the place of the lowest
+// button of the corner; snap has them there at once.
+func (p *chatPage) layoutMarkButtons(gtx layout.Context, base, at image.Point, btn, step int, snap bool, l localization.Catalog) (top int) {
 	b := &p.marks
-	snap := !b.seen.next(gtx)
 	for kind := range model.UnreadMarks {
 		count, ids := p.marked(kind)
 		on := len(ids) > 0 && !markHidden(gtx, kind)
 		if on && b.buttons[kind].Clicked(gtx) {
 			p.goToMark(kind)
 		}
-		shown, lift := &b.shown[kind], &b.lift[kind]
-		if snap {
-			*shown, *lift = wdk.FloatTween{}, wdk.FloatTween{}
-		}
-		opacity := shown.AnimateFor(gtx, wdk.AnimationCounter, boolFloat(on))
-		if opacity <= 0 && !on {
-			*lift = wdk.FloatTween{}
+		opacity, lift, drawn := b.motion[kind].step(gtx, on, snap, base.Y-at.Y, step)
+		if !drawn {
 			continue
 		}
-		place := float32(base.Y - at.Y)
-		if opacity <= 0 {
-			// It rises from under its place.
-			*lift = wdk.FloatTween{}
-			lift.AnimateFor(gtx, wdk.AnimationCounter, place-float32(step)/2)
-		}
-		if !on {
-			place -= float32(step) / 2
-			count = b.count[kind].count
-		}
-		y := base.Y - int(lift.AnimateFor(gtx, wdk.AnimationCounter, place)+.5)
 		bgtx := gtx
 		if !on {
+			count = b.count[kind].count
 			bgtx = gtx.Disabled()
 		}
 		func() {
 			if opacity < 1 {
 				defer paint.PushOpacity(gtx.Ops, opacity).Pop()
 			}
-			p.layoutMarkButton(bgtx, image.Pt(at.X, y), btn, kind, count, snap || !on || opacity <= 0, l)
+			p.layoutMarkButton(bgtx, image.Pt(at.X, base.Y-lift), btn, kind, count, snap || !on || opacity <= 0, l)
 		}()
 		if on {
 			at.Y -= step

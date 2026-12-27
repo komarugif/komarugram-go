@@ -201,7 +201,8 @@ animate as Material 3 describes, and every animation can be turned off.
   the farther the pointer goes; a click leaves it scrolling until a press
   or the wheel, a drag until the button is let go. An element that takes
   the middle button for itself calls `CancelAutoscroll` in the frame of
-  the press. `autoscroll.go`, `autoscroll_test.go`.
+  the press. `autoscroll.go`, `autoscroll_test.go`. `StopWheel` ends a
+  wheel's scrolling, for the list to be put elsewhere.
 
 ## Accessibility
 

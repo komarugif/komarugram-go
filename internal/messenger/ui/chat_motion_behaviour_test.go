@@ -80,7 +80,35 @@ func TestAnimationSwitches(t *testing.T) {
 			before := len(p.messages)
 			p.composer.submit(h.a.selected, model.OutgoingMessage{Text: "hello"})
 			waitFor(t, "the message", h.frame, func() bool { return len(p.messages) > before })
-		}, func(h *columnHarness) bool { return len(h.a.history.flights) > 0 }},
+		}, func(h *columnHarness) bool {
+			gtx := layout.Context{Now: h.now, Values: map[string]any{}, Ops: new(op.Ops)}
+			wdk.SetDisabledAnimations(gtx, h.disabled)
+			for _, f := range h.a.history.flights {
+				if f.step(gtx) < 1 {
+					return true
+				}
+			}
+			return false
+		}},
+		{"list_scroll, as a message is sent", wdk.AnimationListScroll, func(h *columnHarness) {
+			p := h.a.history
+			before := len(p.messages)
+			p.composer.submit(h.a.selected, model.OutgoingMessage{Text: "hello"})
+			waitFor(t, "the message", h.frame, func() bool { return len(p.messages) > before })
+		}, func(h *columnHarness) bool {
+			gtx := layout.Context{Now: h.now, Values: map[string]any{}, Ops: new(op.Ops)}
+			wdk.SetDisabledAnimations(gtx, h.disabled)
+			for _, f := range h.a.history.flights {
+				if f.rise(gtx) < 1 {
+					return true
+				}
+			}
+			return false
+		}},
+		{"list_scroll, to a message", wdk.AnimationListScroll, func(h *columnHarness) {
+			p := h.a.history
+			p.jumpTo(p.messages[len(p.messages)/2].Key.MessageID)
+		}, func(h *columnHarness) bool { return h.a.history.glide != nil }},
 		{"message_content", wdk.AnimationMessageContent, func(h *columnHarness) {
 			poll, _ := h.a.store.(*mockstore.Store).Landmark("poll")
 			h.a.OpenMessage(poll.ChatID, poll.MessageID)

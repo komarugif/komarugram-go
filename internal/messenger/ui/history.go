@@ -280,10 +280,11 @@ type chatPage struct {
 	// chatSearch searches the chat; chatMenu is the menu of its header.
 	chatSearch chatSearch
 	chatMenu   chatMenu
-	// highlight is the message a search went to, tinted until
-	// highlightUntil; infoAsked, set when the menu asks for the chat's info.
-	highlight      model.MessageID
-	highlightUntil time.Time
+	// glide is the history's way to a message, nil when it is on none, and
+	// tint what tells the message it went to; infoAsked, set when the menu
+	// asks for the chat's info.
+	glide *historyGlide
+	tint  messageTint
 	// writing turns in the footer of the drafts bots stream.
 	writing loadingIndicator
 	// rowTop is where the row laid out is in the history, as the last
@@ -448,8 +449,9 @@ type chatPage struct {
 	shapesDone   chan shapesResult
 	shapesAsking bool
 	// loadStart is when the loads the ring stands for began, and loadLast
-	// when one was last seen (loadRing).
+	// when one was last seen; loadShown is set while it shows (loadRing).
 	loadStart, loadLast time.Time
+	loadShown           bool
 	// leaps counts the leaps the history asked for, for the profiler.
 	leaps int
 	// reserveDone brings the reserve worked out off the frame, and
@@ -485,6 +487,12 @@ type chatPage struct {
 	link                                       string
 	// jump is a jump to an end of a thread, waiting for its load.
 	jump jump
+	// jumpMotion brings and takes away toEnd, toStart and retry.
+	jumpMotion [3]cornerMotion
+	// startButton is set for a page with a button to its start: the journal.
+	startButton bool
+	// startAsked is set when the menu asks for the start of the chat.
+	startAsked bool
 	// openEnd is a chat explicitly opened at its newest message.
 	openEnd int64
 	// flights are the messages that fly from the composer to their places.
@@ -995,6 +1003,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.dirty = map[model.MessageID]model.MessageLayout{}
 		p.restored = false
 		p.jump = jumpNone
+		p.startAsked = false
+		if g := p.glide; g != nil && !g.start.IsZero() {
+			// On its way over the history before, not to where this one
+			// opens.
+			p.glide = nil
+		}
 		p.flights = nil
 		p.leavings, p.moves = nil, nil
 		p.link = ""
@@ -1147,11 +1161,20 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.restored = true
 	}
 	p.finishJump(history)
+	p.updateTint(gtx, history.LoadingOlder || history.LoadingNewer)
 	if p.openEnd == c.ID && len(p.messages) > 0 {
 		p.openEnd = 0
 		p.scrollToEnd(history)
+		if p.glide != nil {
+			// It is opened there.
+			p.glide.placed = true
+		}
 	}
 	p.askReserve(history)
+	if p.startAsked && len(p.messages) > 0 {
+		p.startAsked = false
+		p.scrollToStart(history)
+	}
 	if p.composer != nil && p.composer.takeSentJump(c.ID) {
 		// A message sent goes to the end of the history, wherever it was
 		// scrolled, as in Telegram's clients.
@@ -1287,6 +1310,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		lgtx := gtx
 		lgtx.Constraints = layout.Exact(view.Add(image.Pt(0, lift)))
 		area := clip.Rect{Max: view}.Push(gtx.Ops)
+		p.startGlide(gtx, history, cover, l)
 		p.list.Layout(lgtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
 			i := row - above
 			if i < 0 || i >= len(p.messages) {
@@ -1357,6 +1381,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			return dims
 		})
 		area.Pop()
+		p.endGlide()
 		p.releaseMedia(gtx, gtx.Now)
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)

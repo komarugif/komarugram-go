@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/motion"
 )
 
@@ -55,13 +56,82 @@ func commentsHeadRender(t *testing.T) {
 		Key: model.MessageKey{ChatID: a.selected, MessageID: 2000}, Date: time.Now(), Post: true,
 		Text: "Заметка из канала\n\n" + strings.Repeat("У длинного поста может быть несколько абзацев. Его обсуждение начинается под самим постом.\n\n", 4),
 	})
-	renderFrames(t, image.Pt(620, 660), path+".empty.png", func(gtx layout.Context) {
+	draw := func(gtx layout.Context) {
 		a.images.BeginFrame()
 		a.comments.media.BeginFrame()
 		a.layoutComments(gtx, l)
 		a.comments.media.EndFrame()
 		a.images.EndFrame()
-	})
+	}
+	renderFrames(t, image.Pt(620, 660), path+".empty.png", draw)
+	a.comments.chatMenu.open = true
+	renderFrames(t, image.Pt(620, 660), path+".menu.png", draw)
+	a.comments.chatMenu.open = false
+	a.closeComments()
+	a.selected = mockstore.DemoForum
+	forum, _ := a.selectedChat()
+	a.openTopic(forum, store.Topics(forum.ID).Topics[0])
+	renderFrames(t, image.Pt(620, 660), path+".topic.png", draw)
+	a.comments.chatMenu.open = true
+	renderFrames(t, image.Pt(620, 660), path+".topic-menu.png", draw)
+}
+
+// The header of a post's comments and of a topic has a menu, of what is of
+// the thread: its beginning, which the history goes to. The pages over a chat
+// have none.
+func TestThreadMenu(t *testing.T) {
+	for _, topic := range []bool{false, true} {
+		h := newColumnHarness(t, phoneSize)
+		if topic {
+			h.a.open(chatPick{ID: mockstore.DemoForum})
+			h.frames(5)
+			forum, _ := h.a.selectedChat()
+			h.a.openTopic(forum, h.a.store.(model.ForumSource).Topics(forum.ID).Topics[0])
+		} else {
+			h.a.open(chatPick{ID: 4})
+			h.frames(5)
+			for _, m := range h.a.store.(model.ConversationStore).History(4).Messages {
+				if m.Comments > 0 {
+					h.a.openComments(m)
+				}
+			}
+		}
+		p := h.a.comments
+		waitFor(t, "the thread", h.frame, func() bool { return h.a.thread != nil && p.restored && len(p.messages) > 0 })
+		h.frames(40)
+		l := h.a.catalog()
+		if got := p.chatMenuActions(); len(got) != 1 || got[0] != chatMenuBeginning {
+			t.Fatalf("topic %t: the menu has %v", topic, got)
+		}
+		h.tap(l.T("chat_menu.more"))
+		h.frames(30)
+		if !p.chatMenu.open {
+			t.Fatalf("topic %t: the button did not open the menu", topic)
+		}
+		h.escape()
+		h.frames(30)
+		if p.chatMenu.open || h.a.thread == nil {
+			t.Fatalf("topic %t: Escape closed the menu: %t, and left the thread: %t", topic, !p.chatMenu.open, h.a.thread == nil)
+		}
+		p.list.Position.BeforeEnd = false
+		h.frames(3)
+		h.tap(l.T("chat_menu.more"))
+		h.frames(30)
+		h.tap(l.T("chat_menu.beginning"))
+		h.frames(60)
+		if pos := p.list.Position; pos.First != 0 || p.heights.Total() > int64(p.viewHeight) && pos.Offset != 0 {
+			t.Errorf("topic %t: the beginning is at %d+%d", topic, pos.First, pos.Offset)
+		}
+
+		// With its items hidden in the settings the button is not there.
+		p.menus = func() preferences.Menus {
+			return preferences.Menus{menuChatHeader: {Hidden: []string{chatHeaderActionID(chatMenuBeginning)}}}
+		}
+		h.frames(3)
+		if h.shows(l.T("chat_menu.more")) {
+			t.Errorf("topic %t: a button opens an empty menu", topic)
+		}
+	}
 }
 
 func TestEmptyCommentsNoticeUsesHistorySpace(t *testing.T) {

@@ -31,9 +31,6 @@ const (
 	// chatSearchAhead is how close to the last found message the next page
 	// is asked for.
 	chatSearchAhead = 3
-	// highlightTime is how long a message gone to from a search stays
-	// tinted.
-	highlightTime = 1500 * time.Millisecond
 )
 
 // chatSearch searches the open chat, as Telegram Desktop's search in a chat
@@ -241,9 +238,7 @@ func (s *chatSearch) show(p *chatPage, i int) {
 		return
 	}
 	s.current = i
-	id := s.results[i].Key.MessageID
-	p.highlight, p.highlightUntil = id, time.Now().Add(highlightTime)
-	p.jumpTo(id)
+	p.jumpTo(s.results[i].Key.MessageID)
 }
 
 // counter tells which found message is shown of how many.

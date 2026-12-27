@@ -306,6 +306,10 @@ func (l *List) ScrollBy(gtx layout.Context, distance float32) {
 	gtx.Execute(op.InvalidateCmd{})
 }
 
+// StopWheel ends the scrolling of a wheel or of ScrollBy where it is, for the
+// list to be put elsewhere.
+func (l *List) StopWheel() { l.stopWheel() }
+
 func (l *List) stopWheel() {
 	l.wheel = wheelCurve{}
 }

@@ -308,13 +308,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		}
 		selected := r.tint.step(gtx, p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil, fading)
 		selectionTint(gtx, selected, dims.Size)
-		if selected < 1 && p.highlight == m.Key.MessageID && gtx.Now.Before(p.highlightUntil) {
-			// A message a search went to, which fades out, or gives way to
-			// the selection.
-			left := float32(p.highlightUntil.Sub(gtx.Now)) / float32(highlightTime)
-			fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(token.OpacityLevel(.2*min(1, 2*left)*(1-selected))), dims.Size)
-			gtx.Execute(op.InvalidateCmd{})
-		}
+		p.layoutTint(gtx, m, selected, dims.Size)
 	}
 	call.Add(gtx.Ops)
 	r.bodyTop = gtx.Dp(top) + dateHeight
@@ -1771,22 +1765,6 @@ func (p *chatPage) messageByID(id model.MessageID) (model.Message, bool) {
 		}
 	}
 	return model.Message{}, false
-}
-
-// jumpTo shows the message with the id: scrolled to when it is loaded,
-// loaded around otherwise.
-func (p *chatPage) jumpTo(id model.MessageID) {
-	if _, ok := p.messageByID(id); ok {
-		p.restore(id, 0)
-		p.list.Position.BeforeEnd = true
-		p.invalidate()
-		return
-	}
-	if r, ok := p.source.(model.MessageRevealer); ok {
-		r.Reveal(p.chat, id)
-		p.forget()
-		p.invalidate()
-	}
 }
 
 // forwardLine is the line of whom m, a forward, came from. Before the name

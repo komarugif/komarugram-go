@@ -2089,10 +2089,7 @@ func (a *App) open(pick chatPick) {
 		a.section = section{kind: sectionAll}
 	}
 	if pick.Message != 0 && a.history != nil {
-		if r, ok := a.store.(model.MessageRevealer); ok {
-			r.Reveal(pick.ID, pick.Message)
-			a.history.forget()
-		}
+		a.history.openAt(pick.ID, pick.Message)
 	}
 }
 

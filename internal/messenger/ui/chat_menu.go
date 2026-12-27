@@ -68,6 +68,9 @@ type chatMenu struct {
 
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
+	if p.thread {
+		return p.threadMenuActions()
+	}
 	var out []chatMenuAction
 	if p.canSearchChat() {
 		out = append(out, chatMenuSearch)
@@ -109,6 +112,19 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	}
 	if can.Leave {
 		out = append(out, chatMenuLeave)
+	}
+	return arrangeMenu(p.menus, menuChatHeader, out, chatHeaderActionID)
+}
+
+// threadMenuActions are those of a topic or of a post's comments: what is of
+// the thread itself, the rest being its chat's.
+func (p *chatPage) threadMenuActions() []chatMenuAction {
+	out := []chatMenuAction{chatMenuBeginning}
+	if p.filtered > 0 {
+		out = append(out, chatMenuFiltered)
+	}
+	if p.chatTranslateRestorable() {
+		out = append(out, chatMenuTranslate)
 	}
 	return arrangeMenu(p.menus, menuChatHeader, out, chatHeaderActionID)
 }
@@ -180,12 +196,11 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 	return iconToTop
 }
 
-// headActionsWidth is how much of the header's end its buttons take; a
-// thread's header has search only.
-func (p *chatPage) headActionsWidth(gtx layout.Context, thread bool) int {
-	n := 1
-	if thread {
-		n = 0
+// headActionsWidth is how much of the header's end its buttons take.
+func (p *chatPage) headActionsWidth(gtx layout.Context) int {
+	n := 0
+	if p.hasHeadMenu() {
+		n++
 	}
 	if p.canSearchChat() {
 		n++
@@ -193,15 +208,21 @@ func (p *chatPage) headActionsWidth(gtx layout.Context, thread bool) int {
 	return n * gtx.Dp(headButton)
 }
 
+// hasHeadMenu tells whether the header has the menu's button: a thread's
+// has none once the settings hide all it would show, and that of a page over
+// the chat, as a message's edits, has none.
+func (p *chatPage) hasHeadMenu() bool {
+	return p.overChat == nil && (!p.thread || len(p.chatMenuActions()) > 0)
+}
+
 // layoutHeadActions draws the header's buttons, search and the menu, at
-// its end, right to x, and takes their clicks. A thread's header, a topic's
-// or a post's comments', has search only: the menu is its chat's.
-func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x int, thread bool, l localization.Catalog) {
-	m := &p.chatMenu
+// its end, right to x, and takes their clicks.
+func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x int, l localization.Catalog) {
+	m, menu := &p.chatMenu, p.hasHeadMenu()
 	if m.search.Clicked(gtx) {
 		p.openChatSearch(gtx)
 	}
-	if m.more.Clicked(gtx) && !thread {
+	if m.more.Clicked(gtx) && menu {
 		m.open = !m.open
 	}
 	sc := scheme(gtx)
@@ -221,13 +242,13 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 			})
 		})
 	}
-	if !thread {
+	if menu {
 		draw(&m.more, iconMore, l.T("chat_menu.more"))
 	}
 	if p.canSearchChat() {
 		draw(&m.search, iconSearch, l.T("chat_menu.search"))
 	}
-	if thread {
+	if !menu {
 		return
 	}
 	// The menu opens under its button.
@@ -290,8 +311,7 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		case chatMenuGift:
 			p.sendGift()
 		case chatMenuBeginning:
-			// The chat's first message, or the history around where it was.
-			p.jumpTo(1)
+			p.startAsked = true
 		case chatMenuFiltered:
 			if p.showFiltered == nil {
 				p.showFiltered = map[int64]bool{}

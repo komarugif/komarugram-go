@@ -112,7 +112,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		})
 		if selection != nil {
 			// The buttons at the end: search and the chat's menu.
-			infoPx = selection.headActionsWidth(gtx, false) - pad + gtx.Dp(8)
+			infoPx = selection.headActionsWidth(gtx) - pad + gtx.Dp(8)
 		} else if c.Kind != model.KindCommunity {
 			// The info mark at the end tells that the header opens the chat's
 			// info; a community's page is its info.
@@ -130,7 +130,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		// over the header's own click.
 		pad = gtx.Dp(8)
 		if selection != nil {
-			infoPx = max(0, selection.headActionsWidth(gtx, true)-pad)
+			infoPx = max(0, selection.headActionsWidth(gtx)-pad)
 		}
 	}
 	textX := pad + imagePx + gtx.Dp(12)
@@ -174,10 +174,10 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 			// Over the avatar's click, as the list's badge.
 			drawCommunityBadge(gtx, &selection.communityBadge, image.Pt(avatarX, (header.Y-imagePx)/2), imagePx, sc.Surface.Color, l.T("chat_row.community"))
 		}
-		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), false, l)
+		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), l)
 	}
 	if selection != nil && head != nil {
-		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), true, l)
+		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), l)
 	}
 	if head != nil {
 		// The button's target is 48 dp, around where the avatar would be.
@@ -244,10 +244,10 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if head != nil && head.close != nil {
 		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 	}
-	if selection != nil && head == nil && selection.chat == c.ID {
-		selection.layoutChatMenu(gtx, l)
-	}
 	if selection != nil && selection.chat == c.ID {
+		if selection.hasHeadMenu() {
+			selection.layoutChatMenu(gtx, l)
+		}
 		selection.layoutDialogs(gtx, l)
 	}
 	return layout.Dimensions{Size: size}

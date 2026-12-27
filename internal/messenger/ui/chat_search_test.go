@@ -94,7 +94,7 @@ func TestChatSearchAndMenu(t *testing.T) {
 	waitFor(t, "what the search found", func() { headFrame(h) }, func() bool {
 		store.mu.Lock()
 		defer store.mu.Unlock()
-		return len(store.asked) > 0 && p.highlight != 0
+		return len(store.asked) > 0 && p.tint.id != 0
 	})
 	store.mu.Lock()
 	asked := store.asked
@@ -102,16 +102,16 @@ func TestChatSearchAndMenu(t *testing.T) {
 	if len(asked) != 1 || asked[0] != "Message 1" {
 		t.Fatalf("searched %q", asked)
 	}
-	if p.chatSearch.current != 0 || p.highlight != 19 {
-		t.Fatalf("the search shows found %d, message %d, not the newest", p.chatSearch.current, p.highlight)
+	if p.chatSearch.current != 0 || p.tint.id != 19 {
+		t.Fatalf("the search shows found %d, message %d, not the newest", p.chatSearch.current, p.tint.id)
 	}
 	if got := p.chatSearch.counter(localization.For("en")); got != "1 of 11" {
 		t.Fatalf("the counter reads %q", got)
 	}
 	// Older, then close.
 	headPress(h, f32.Pt(500-8-120+20, 28))
-	if p.highlight != 18 {
-		t.Fatalf("the older button went to %d", p.highlight)
+	if p.tint.id != 18 {
+		t.Fatalf("the older button went to %d", p.tint.id)
 	}
 	headPress(h, f32.Pt(500-8-40+20, 28))
 	if p.chatSearch.open {

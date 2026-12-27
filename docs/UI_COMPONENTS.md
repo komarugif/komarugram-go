@@ -554,7 +554,33 @@ row's `previewLine`. `inSight` tells whether the row was drawn in the frame
 before, by the window's frame number (`withFrameNumber`): what changed out of
 sight is there at once. A badge that leaves takes no room, and is drawn over
 what takes it. The buttons to unread mentions and reactions
-(`layoutMarkButtons`) come and go beside them, with a `rollingCount` each.
+(`layoutMarkButtons`) come and go beside them, with a `rollingCount` each. All
+the buttons of the history's corner, those to its ends and the retry too, move
+by a `cornerMotion` (`history_jump.go`).
+
+### To a message (`history_glide.go`)
+
+`chatPage.jumpTo` goes to a message and tints it, as Telegram Desktop does: a
+reply's quote, the pinned bar, the search in a chat, unread mentions and
+reactions; `openAt` does it in a chat opened at one. The history scrolls for 240 ms until the message is in the middle of what
+the composer leaves of the view; from one further than a view away it goes the
+last view of the way, and one that is not loaded is just there once it is.
+`historyGlide` puts the message's row where it is to be in each frame, not the
+list, for rows of unknown height and pages that come not to move it, and gives
+way as soon as the user scrolls. So the history goes to its end, by the button
+and as a message is sent from up in it, where the glide follows the end as the
+message comes, and to its start, by the menu of the chat or of the thread:
+there is no button for it, as in Telegram Desktop, but over the journal, which
+has no menu (`startButton`). Where the start is not loaded and the source cannot
+open there, as the journal's, the glide waits at the top for each page of older
+ones and ends at the first. `messageTint` comes in half a second and goes
+in three.
+
+The glide goes by the switch of lists, `wdk.AnimationListScroll`, and so does
+the rise of the history as a message comes at its end (`historyLift`,
+`sendFlight.rise`): the message's own flight has another, and either goes
+without the other. The tint goes by none but the one for all animations, with
+which off it is there for three seconds.
 
 ### What is selected (`selection_control.go`)
 
@@ -570,8 +596,8 @@ chats picked to forward to, in folders and invites go by the same switch.
 The switches of all of these are in the settings (`settings_animations.go`):
 `wdk.AnimationSection`, `AnimationHeaderButtons`, `AnimationSelection` and
 `AnimationCounter`. A
-message has three, side by side: `AnimationMessageSend` for one on its way in
-and the history that rises over it, `AnimationMessageContent` for what is in
+message has three, side by side: `AnimationMessageSend` for one on its way in,
+`AnimationMessageContent` for what is in
 one (spoilers, polls, quotes, a video's plates, a bot's text as it comes), and
 `AnimationMessageDelete` for one that leaves. One switch was for all three:
 settings with it off are read with the three off
@@ -1606,11 +1632,13 @@ settings with it off are read with the three off
   menu buttons at the end of a chat's header. The search is a field over
   the header (`model.ChatSearcher`) with a counter and buttons to the older
   and newer found messages; the one shown is tinted for a moment
-  (`highlight`). The menu is a `contextMenu` under its button. A thread's
-  header, a topic's or a post's comments', has the search only; it
-  searches the thread (`top_msg_id`), and a found message the thread has
-  not loaded loads it around the message (`Reveal`). A hashtag clicked
-  searches the chat it is in the same way.
+  (`messageTint`). The menu is a `contextMenu` under its button. A thread's,
+  a topic's or a post's comments', has what is of the thread itself
+  (`threadMenuActions`): the way to its beginning, the messages filtered,
+  the translation hidden; with all of it hidden in the settings the button
+  is not there. The search of a thread searches it (`top_msg_id`), and a
+  found message the thread has not loaded loads it around the message
+  (`Reveal`). A hashtag clicked searches the chat it is in the same way.
 - **Message shot** (`snapshot.go`): the dialog the selection's snapshot
   button opens, as AyuGram's message shot box: a preview rendered off the
   frame (`buildSnapshot`, `renderSnapshot`), the theme and what it shows,
