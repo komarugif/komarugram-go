@@ -45,6 +45,10 @@ const (
 	// chatMenuGift is Telegram Desktop's Send a Gift (Filler::addSendGift),
 	// which its profile's menu has.
 	chatMenuGift
+	// chatMenuBoosts shows an admin who boosts the chat, and chatMenuBoost
+	// boosts it: Telegram Desktop's Boosts and Boost Channel.
+	chatMenuBoosts
+	chatMenuBoost
 	// chatMenuClear is Telegram Desktop's Clear history, chatMenuDelete its
 	// Delete chat, or a basic group's Delete and leave.
 	chatMenuClear
@@ -87,11 +91,17 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.stats != nil && (p.kind == model.KindChannel || p.kind == model.KindGroup) && p.threadRoot == 0 && p.overChat == nil && p.stats.store.StatsAvailable(p.chat) {
 		out = append(out, chatMenuStatistics)
 	}
+	if p.boosts != nil && p.threadRoot == 0 && p.overChat == nil && p.boosts.available(p.chat) {
+		out = append(out, chatMenuBoosts)
+	}
 	if p.appearance != nil && p.appearance.source != nil && p.threadRoot == 0 {
 		out = append(out, chatMenuTheme)
 	}
 	if p.takesGifts() {
 		out = append(out, chatMenuGift)
+	}
+	if p.boosts != nil && p.threadRoot == 0 && p.overChat == nil && p.boosts.offered(p.chat) {
+		out = append(out, chatMenuBoost)
 	}
 	if _, ok := p.source.(model.MessageRevealer); ok && p.threadRoot == 0 {
 		out = append(out, chatMenuBeginning)
@@ -155,6 +165,10 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("manage.title")
 	case chatMenuStatistics:
 		return l.T("stats.title")
+	case chatMenuBoosts:
+		return l.T("boost.title")
+	case chatMenuBoost:
+		return l.T(boostKey("boost.give", p.kind))
 	case chatMenuInfo:
 		switch p.kind {
 		case model.KindGroup:
@@ -198,6 +212,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconEdit
 	case chatMenuStatistics:
 		return iconStatistics
+	case chatMenuBoosts, chatMenuBoost:
+		return iconBoost
 	case chatMenuInfo:
 		return iconInfo
 	case chatMenuFiltered:
@@ -322,6 +338,10 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.infoAsked, p.manageAsked = true, true
 		case chatMenuStatistics:
 			p.stats.open(p.chatShown())
+		case chatMenuBoosts:
+			p.boosts.page.open(p.chatShown())
+		case chatMenuBoost:
+			p.boosts.give(p.chatShown())
 		case chatMenuInfo:
 			p.infoAsked = true
 		case chatMenuTheme:

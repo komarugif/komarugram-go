@@ -269,6 +269,7 @@ type chatPage struct {
 	// where the client cannot.
 	sendGift func()
 	stats    *channelStats
+	boosts   *boostDialogs
 	pollStop pollStop
 	// translation shows a message translated.
 	translation translateDialog

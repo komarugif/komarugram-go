@@ -95,6 +95,7 @@ var (
 	iconCalendar      = wdk.RequireIconWidget(icons.ActionEvent)
 	iconNetworkUsage  = wdk.RequireIconWidget(icons.EditorInsertChart)
 	iconStatistics    = wdk.RequireIconWidget(icons.EditorInsertChart)
+	iconBoost         = wdk.RequireIconWidget(icons.ImageFlashOn)
 	iconDataCenter    = wdk.RequireIconWidget(icons.ActionDNS)
 	iconUserID        = wdk.RequireIconWidget(icons.ActionPermIdentity)
 	iconMessages      = wdk.RequireIconWidget(icons.CommunicationChatBubbleOutline)

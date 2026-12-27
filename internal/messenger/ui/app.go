@@ -226,6 +226,8 @@ type App struct {
 	// cannot.
 	gifts *giftSend
 	stats *channelStats
+	// boosts are the dialogs about the boosts of a chat.
+	boosts *boostDialogs
 	// giftPeers brings the chat of a peer of a gift's table, one at a time.
 	giftPeers struct {
 		results chan giftPeerResult
@@ -968,9 +970,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		// The account's own profile is the same info, drawn as a page.
 		a.profile.attach(newChatInfo(source, &a.images, w.Invalidate))
 		a.info.hideWalletBalance = a.private
+		a.info.page, a.info.me = a.profile, store.Me
 		a.profile.info.hideWalletBalance = a.private
 		a.avatars = newAvatarImages(source, w.Invalidate)
-		a.info.page, a.info.me = a.profile, store.Me
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
@@ -1087,18 +1089,33 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				a.comments.openSender = func(m model.Message) { a.openSender(senders, m, a.thread) }
 			}
 		}
+		showProfile := func(chat model.Chat) {
+			if a.info != nil {
+				a.info.OpenOver(chat, func() { a.OpenChat(chat.ID) })
+			}
+		}
 		if stats, ok := store.(model.StatsStore); ok {
 			a.stats = &channelStats{store: stats, invalidate: w.Invalidate, host: &statsHost{
 				previews: previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images},
 				history:  a.history, message: a.OpenMessage,
-				story: func(chat int64, id int) { a.viewer.OpenStory(chat, id) },
-				profile: func(chat model.Chat) {
-					if a.info != nil {
-						a.info.OpenOver(chat, func() { a.OpenChat(chat.ID) })
-					}
-				},
+				story:   func(chat int64, id int) { a.viewer.OpenStory(chat, id) },
+				profile: showProfile,
 			}}
 			a.history.stats = a.stats
+		}
+		if boosts, ok := store.(model.BoostStore); ok {
+			a.boosts = newBoostDialogs(boosts, store, a.layoutAvatar, w.Invalidate)
+			a.boosts.boost.subscribe = func(gtx layout.Context) {
+				a.openSection(gtx, section{kind: sectionSettings})
+				a.settings.show(settingsPremium)
+				w.Invalidate()
+			}
+			a.boosts.page.profile = showProfile
+			a.history.boosts = a.boosts
+			if a.comments != nil {
+				// The links of a thread boost too.
+				a.comments.boosts = a.boosts
+			}
 		}
 		if sender, ok := store.(model.GiftSender); ok {
 			a.gifts = newGiftSend(source, sender, store.Me, &a.images, w.Invalidate)
@@ -1399,6 +1416,9 @@ func (a *App) Close() {
 		a.stats.dismiss()
 		a.stats.host.previews.media.Close()
 	}
+	if a.boosts != nil {
+		a.boosts.dismiss()
+	}
 	if a.gifts != nil {
 		a.gifts.dismiss()
 		a.gifts.page.media.Close()
@@ -1670,7 +1690,7 @@ func (a *App) Update(gtx layout.Context) {
 		d.picker.modal.Update(gtx, d.picker.busy)
 		gtx = gtx.Disabled()
 	}
-	if a.gifts.shown() || a.stats.shown() {
+	if a.dialogOver() {
 		gtx = gtx.Disabled()
 	}
 	a.sessionEnded.Update(gtx, a.store)
@@ -2342,7 +2362,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.updateInlineActions()
 	inlineGtx := gtx
-	if a.inline.dialog != nil || a.gifts.shown() || a.stats.shown() {
+	if a.inline.dialog != nil || a.dialogOver() {
 		gtx = gtx.Disabled()
 	}
 	a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
@@ -2675,6 +2695,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	}
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
 	a.stats.layout(inlineGtx, a.catalog())
+	a.boosts.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -3288,6 +3309,10 @@ func (a *App) takeUsername(r usernameResult) {
 		a.open(chatPick{ID: r.chat.ID, Chat: &r.chat})
 	}
 }
+
+// dialogOver tells whether a dialog drawn over the whole window, with input of
+// its own, is shown.
+func (a *App) dialogOver() bool { return a.gifts.shown() || a.stats.shown() || a.boosts.shown() }
 
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
 

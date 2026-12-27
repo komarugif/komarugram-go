@@ -568,6 +568,29 @@ Use `go run ./cmd/render-all -only stats` to see the menus, overviews,
 controls, zoom and lists at both widths. `TestRenderChannelStats` also
 accepts `STATS_PNG_DIR` on its own.
 
+### Boosts (`boost.go`, `boosts_page.go`, `boost_gauge.go`)
+
+`boostDialogs` are two dialogs over the window: `give(chat)` boosts a channel
+or a group, as Telegram Desktop's `BoostBox`, and `page.open(chat)` is what
+its admins see. The menu of a chat's header opens both, a link to boost from
+the first.
+
+- Work goes off the frame by `boostDialog.run`, which returns what to do in the
+  next one; the dialog keeps the results of the opening that asked. A boost
+  that is going locks the dialog, and the chat is asked about again after it,
+  failed or not: its answer may be lost with the boost given.
+- `boostDialog.choose` is all of the reasons not to boost, and the only place
+  that gives a boost without a question: a free one. The questions and the
+  boosts to take from other chats are `boostAsk`, over the dialog.
+- `boostGauge` draws a level and the way to the next one. It takes the counters
+  as they are, and fills once its dialog has come to rest.
+- What a level lets a chat do is `model.BoostFeatures.At`; a new kind needs its
+  text and icon in `boostPerks`.
+
+`linkShare` (`link_share.go`) sends a link to a chat picked over any dialog;
+`metricGrid` and `metricCell` (`channel_stats.go`) draw an overview's numbers.
+`go run ./cmd/render-all -only boosts` draws both dialogs at both widths.
+
 ### Bars over a chat's header (`head_bars.go`)
 
 What takes the header's place, the buttons over selected messages and the
@@ -1749,7 +1772,7 @@ new piece sits next to its neighbours.
   `TestRenderSessionEnded` show how. `TestRenderStickerSet` saves both sticker
   and emoji pack states; `TestRenderMessageMenu`, the message menu over a
   reply, with a floating and a classic composer. They are skipped unless their
-  variable (`STATS_PNG_DIR` for channel statistics,
+  variable (`STATS_PNG_DIR` for channel statistics, `BOOST_PNG_DIR` for boosts,
   `COMPOSER_PNG`, `COMPOSER_MOTION_PNG`, `SETTINGS_PNG`,
   `ACCOUNTS_PNG_DIR`, `PHONE_PNG_DIR`, `SESSION_PNG_DIR`, `STICKER_SET_PNG_DIR`, `MENU_PNG`, `SAVED_EMPTY_PNG`, `VIEWER_PNG`, `PLAYER_PNG`, `COMMENTS_PNG`, `EDITS_PNG_DIR`, `UNWRAPPED_PNG`, `SERVICE_PNG`, `POLL_PNG`, `JUMP_PNG_DIR`, `PINNED_PNG`, `BUBBLE_FIT_PNG`, `MEDIA_INSET_PNG`, `MEDIA_TIME_PNG`, `REACTED_PNG`, `CHAT_SEARCH_PNG`, `SHOT_PNG`, `PROFILE_PNG_DIR`, `SESSIONS_PNG`, `DOWNLOADS_PNG`, `DOWNLOAD_MARK_PNG_DIR`, `FORUM_PNG`, `COMMUNITY_PNG`, `CHAT_PREVIEW_PNG`, `SHARED_PNG`, `TOAST_PNG_DIR`, `AUDIO_PNG_DIR`, `EFFECTS_PNG_DIR`) is set; `go run ./cmd/render-all` runs them all. `TOAST_PNG_DIR` gets a toast in every place that has one, light and dark. The last one shows Saved Messages before its
   first dialog exists. `COMPOSER_VIEW=emoji-search`, the picker's emoji found for a word;
