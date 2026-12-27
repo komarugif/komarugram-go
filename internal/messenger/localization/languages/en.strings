@@ -68,7 +68,13 @@
 "animations.option.emoji" = "Animated emoji";
 "animations.option.badge" = "Animated statuses and badges";
 "animations.option.gift" = "Animated gifts";
-"animations.option.message" = "Message animations";
+"animations.option.message_send" = "Message sending animations";
+"animations.option.message_content" = "Animations inside messages";
+"animations.option.message_delete" = "Message deletion animations";
+"animations.option.selection" = "Selection animations";
+"animations.option.header_buttons" = "Chat header button animation";
+"animations.option.section" = "Section page slide animation";
+"animations.option.counter" = "Chat counter animations";
 "animations.option.chat_action" = "Chat action indicators";
 "animations.option.attachment_loading" = "Attachment loading indicators";
 "animations.option.loading" = "General loading indicators";

@@ -112,6 +112,12 @@ func TestLoadRingWaitsAndHolds(t *testing.T) {
 	for range 20 {
 		ring(false)
 	}
+	// Nor one a little shorter than the delay, once it is over.
+	for i := range 40 {
+		if ring(i < 10) {
+			t.Fatalf("the ring showed at frame %d for a load of 10", i)
+		}
+	}
 	// Pages one after another, loading and not by turns: the ring comes
 	// after the delay, and does not blink.
 	shownAt := -1
@@ -137,25 +143,5 @@ func TestLoadRingWaitsAndHolds(t *testing.T) {
 	}
 	if !gone {
 		t.Fatal("the ring stayed after the loads")
-	}
-}
-
-// The button to the start stays while pages of older messages load, as
-// they do one after another in a scroll up: hidden while each came, it
-// blinked, and took the ring above it up and down. A jump to the start on
-// its way hides it.
-func TestToStartStaysWhileOlderLoad(t *testing.T) {
-	p := &chatPage{}
-	history := model.History{HasOlder: true, HasNewer: true}
-	if !p.showsToStart(history, 0) {
-		t.Fatal("no button to the start, with older messages to go to")
-	}
-	history.LoadingOlder = true
-	if !p.showsToStart(history, 0) {
-		t.Fatal("the button to the start went while older messages loaded")
-	}
-	p.jump = jumpStart
-	if p.showsToStart(history, 0) {
-		t.Fatal("the button to the start stayed while a jump to it was on its way")
 	}
 }

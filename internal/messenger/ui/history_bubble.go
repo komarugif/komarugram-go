@@ -249,18 +249,27 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				if !date {
 					return layout.Dimensions{}
 				}
+				datePlaced := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return datePill(gtx, m.Date.Local().Format("02.01.2006"))
 					})
 				})
 				dateHeight = dims.Size.Y
+				pill := datePlaced.Stop()
+				defer op.Offset(image.Pt(0, p.moving.date)).Push(gtx.Ops).Pop()
+				pill.Add(gtx.Ops)
 				return dims
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				align := layout.W
 				if m.Outgoing {
 					align = layout.E
+				}
+				if p.moving.cut > 0 {
+					// The name it got from the message that left over it shows
+					// as that one's room is taken (history_leave.go).
+					defer clip.Rect(image.Rect(-gtx.Constraints.Max.X, p.moving.cut, 2*gtx.Constraints.Max.X, 1<<20)).Push(gtx.Ops).Pop()
 				}
 				if m.ServicePill() {
 					dims := layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -292,13 +301,14 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		)
 	})
 	call := record.Stop()
-	if p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil && !p.snapshotting {
-		fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(.13), dims.Size)
-	} else if p.highlight == m.Key.MessageID && gtx.Now.Before(p.highlightUntil) && !p.snapshotting {
-		// A message a search went to, which fades out.
-		left := float32(p.highlightUntil.Sub(gtx.Now)) / float32(highlightTime)
-		fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(token.OpacityLevel(.2*min(1, 2*left))), dims.Size)
-		gtx.Execute(op.InvalidateCmd{})
+	if !p.snapshotting {
+		fading := messageFading
+		if p.profileFiles {
+			fading = selectionFading
+		}
+		selected := r.tint.step(gtx, p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil, fading)
+		selectionTint(gtx, selected, dims.Size)
+		p.layoutTint(gtx, m, selected, dims.Size)
 	}
 	call.Add(gtx.Ops)
 	r.bodyTop = gtx.Dp(top) + dateHeight
@@ -1755,22 +1765,6 @@ func (p *chatPage) messageByID(id model.MessageID) (model.Message, bool) {
 		}
 	}
 	return model.Message{}, false
-}
-
-// jumpTo shows the message with the id: scrolled to when it is loaded,
-// loaded around otherwise.
-func (p *chatPage) jumpTo(id model.MessageID) {
-	if _, ok := p.messageByID(id); ok {
-		p.restore(id, 0)
-		p.list.Position.BeforeEnd = true
-		p.invalidate()
-		return
-	}
-	if r, ok := p.source.(model.MessageRevealer); ok {
-		r.Reveal(p.chat, id)
-		p.forget()
-		p.invalidate()
-	}
 }
 
 // forwardLine is the line of whom m, a forward, came from. Before the name

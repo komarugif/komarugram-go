@@ -45,7 +45,19 @@ func layoutEmptyPage(gtx layout.Context, l localization.Catalog) layout.Dimensio
 // back, when set, is a button before the avatar that goes back to the
 // chat this one was opened from.
 func layoutChatPage(gtx layout.Context, c model.Chat, l localization.Catalog, drawAvatar avatarLayout, badges badgesLayout, back *button.Button, body layout.Widget, selection *chatPage) layout.Dimensions {
-	return layoutChatPageHead(gtx, c, l, drawAvatar, badges, nil, back, body, selection)
+	return layoutChatPageHead(gtx, c, l, drawAvatar, badges, nil, back, body, selection, nil)
+}
+
+// pageBar is a bar that takes the place of the header of a page that is not a
+// chat's history: shown of it is down, and open tells that it is to be there.
+type pageBar struct {
+	shown float32
+	open  bool
+	draw  func(gtx layout.Context, header image.Point)
+	// over draws what the page has over the header, which goes with it, and
+	// button tells that a button is among it, at the header's end.
+	over   func(gtx layout.Context, header image.Point)
+	button bool
 }
 
 // chatHead is the header of a page that is not a chat itself, such as the
@@ -57,18 +69,27 @@ type chatHead struct {
 }
 
 // layoutChatPageHead is layoutChatPage with head, when set, in place of
-// the chat's avatar, name and status, and of back.
-func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog, drawAvatar avatarLayout, badges badgesLayout, head *chatHead, back *button.Button, body layout.Widget, selection *chatPage) layout.Dimensions {
+// the chat's avatar, name and status, and of back; bar, when set, is the page's
+// own over the header.
+func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog, drawAvatar avatarLayout, badges badgesLayout, head *chatHead, back *button.Button, body layout.Widget, selection *chatPage, bar *pageBar) layout.Dimensions {
 	sc := scheme(gtx)
 	size := gtx.Constraints.Max
-	if selection != nil && (selection.layoutJournal(gtx, c, l) || selection.layoutEdits(gtx, c, l)) {
-		return layout.Dimensions{Size: size}
+	if selection != nil {
+		selection.over = pageOverNone
+		switch {
+		case selection.layoutJournal(gtx, c, l):
+			selection.over = pageOverJournal
+			return layout.Dimensions{Size: size}
+		case selection.layoutEdits(gtx, c, l):
+			selection.over = pageOverEdits
+			return layout.Dimensions{Size: size}
+		}
 	}
 	header := image.Pt(size.X, gtx.Dp(chatHeaderSize))
-	// Record the ordinary header, but replay it only when search or selection
-	// does not replace it. Stacking translucent headers would hide the desktop.
+	// Record the ordinary header, but replay it only as far as search or
+	// selection does not replace it. They share one background: stacking
+	// translucent headers would hide the desktop.
 	headerRecording := op.Record(gtx.Ops)
-	fillWindowSurface(gtx, sc.Surface.Color, header)
 	pad := gtx.Dp(16)
 	imagePx := gtx.Dp(chatHeaderImage)
 	title, status := c.Title, chatStatus(c, l)
@@ -104,7 +125,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		})
 		if selection != nil {
 			// The buttons at the end: search and the chat's menu.
-			infoPx = selection.headActionsWidth(gtx, false) - pad + gtx.Dp(8)
+			infoPx = selection.headActionsWidth(gtx) - pad + gtx.Dp(8)
+		} else if bar != nil && bar.button {
+			infoPx = gtx.Dp(headButton) - pad + gtx.Dp(8)
 		} else if c.Kind != model.KindCommunity {
 			// The info mark at the end tells that the header opens the chat's
 			// info; a community's page is its info.
@@ -122,7 +145,7 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		// over the header's own click.
 		pad = gtx.Dp(8)
 		if selection != nil {
-			infoPx = max(0, selection.headActionsWidth(gtx, true)-pad)
+			infoPx = max(0, selection.headActionsWidth(gtx)-pad)
 		}
 	}
 	textX := pad + imagePx + gtx.Dp(12)
@@ -150,13 +173,6 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		}
 		return label(gtx, status, token.TypestyleBodySmall, statusColor, 1)
 	})
-	if head == nil || head.close == nil {
-		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
-			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-			return layout.Dimensions{}
-		})
-	}
-
 	if selection != nil && head == nil {
 		hgtx := gtx
 		hgtx.Constraints = layout.Exact(header)
@@ -173,10 +189,10 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 			// Over the avatar's click, as the list's badge.
 			drawCommunityBadge(gtx, &selection.communityBadge, image.Pt(avatarX, (header.Y-imagePx)/2), imagePx, sc.Surface.Color, l.T("chat_row.community"))
 		}
-		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), false, l)
+		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), l)
 	}
 	if selection != nil && head != nil {
-		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), true, l)
+		selection.layoutHeadActions(gtx, header, size.X-gtx.Dp(8), l)
 	}
 	if head != nil {
 		// The button's target is 48 dp, around where the avatar would be.
@@ -192,6 +208,11 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if back != nil {
 		// Over the header's own click, as the avatar's.
 		layoutHeadBack(gtx, back, gtx.Dp(4), header.Y, l)
+	}
+	if bar != nil {
+		hgtx := gtx
+		hgtx.Constraints = layout.Exact(header)
+		bar.over(hgtx, header)
 	}
 	headerCall := headerRecording.Stop()
 	bodyGtx := gtx
@@ -210,22 +231,48 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if active && selection.chatSearch.open {
 		selection.chatSearchUpdate(headerGtx)
 	}
-	switch {
-	case active && selection.selectionCount() > 0:
-		fillWindowSurface(headerGtx, sc.Surface.Color, header)
-		selection.selectionHeader(headerGtx, l)
-	case active && selection.chatSearch.open:
-		selection.layoutChatSearch(headerGtx, header, l)
-	default:
-		headerCall.Add(gtx.Ops)
+	fillWindowSurface(headerGtx, sc.Surface.Color, header)
+	if head == nil || head.close == nil {
+		offset(gtx, image.Pt(0, header.Y), func(gtx layout.Context) layout.Dimensions {
+			fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+			return layout.Dimensions{}
+		})
+	}
+	var selecting, searching float32
+	if active {
+		selecting = selection.actions.bar.shown(gtx, c.ID, selection.selectionCount() > 0)
+		searching = selection.chatSearch.bar.shown(gtx, c.ID, selection.chatSearch.open)
+	} else if bar != nil {
+		searching = bar.shown
+	}
+	// The bar that comes pushes down what is there: the header, or the
+	// search under the selection.
+	if y := int(float32(header.Y)*max(selecting, searching) + .5); y < header.Y {
+		area := clip.Rect(image.Rect(0, 0, header.X, header.Y)).Push(gtx.Ops)
+		offset(gtx, image.Pt(0, y), func(gtx layout.Context) layout.Dimensions {
+			headerCall.Add(gtx.Ops)
+			return layout.Dimensions{}
+		})
+		area.Pop()
+	}
+	if active {
+		layoutHeadBar(headerGtx, header, searching, selecting, selection.chatSearch.open, func(gtx layout.Context) {
+			selection.layoutChatSearch(gtx, header, l)
+		})
+		layoutHeadBar(headerGtx, header, selecting, 0, selection.selectionCount() > 0, func(gtx layout.Context) {
+			selection.selectionHeader(gtx, l)
+		})
+	}
+	if bar != nil {
+		layoutHeadBar(headerGtx, header, bar.shown, 0, bar.open, func(gtx layout.Context) { bar.draw(gtx, header) })
 	}
 	if head != nil && head.close != nil {
 		newsPanelEdge(gtx, image.Rectangle{Max: header}, false)
 	}
-	if selection != nil && head == nil && selection.chat == c.ID {
-		selection.layoutChatMenu(gtx, l)
-	}
 	if selection != nil && selection.chat == c.ID {
+		if selection.hasHeadMenu() {
+			selection.layoutChatMenu(gtx, l)
+		}
 		selection.layoutDialogs(gtx, l)
 	}
 	return layout.Dimensions{Size: size}

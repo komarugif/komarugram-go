@@ -4,7 +4,6 @@ package ui
 
 import (
 	"image"
-	"time"
 
 	"gio-mw/token"
 	"gio-mw/widget/button"
@@ -173,7 +172,8 @@ func (a *App) openTopicAt(forum model.Chat, topic model.Topic, at model.MessageI
 	}
 	a.closeComments()
 	a.thread = &commentsView{chat: store.OpenTopicAt(forum.ID, topic, at), from: a.selected, title: forum.Title, topic: true, name: topic.Title, topicID: topic.ID, back: button.Text()}
-	a.comments.highlight, a.comments.highlightUntil = at, time.Now().Add(highlightTime)
+	a.comments.tint = messageTint{chat: a.thread.chat.ID, id: at}
+	a.comments.glide = &historyGlide{chat: a.thread.chat.ID, id: at, placed: true}
 }
 
 // closeComments goes back from the comments to their channel.
@@ -257,7 +257,7 @@ func (a *App) layoutComments(gtx layout.Context, l localization.Catalog) layout.
 			})
 		}
 		return dims
-	}, h)
+	}, h, nil)
 }
 
 // emptyComments reports whether the full discussion shows only its root post.

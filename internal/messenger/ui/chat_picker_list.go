@@ -27,6 +27,8 @@ const pickerRowHeight = 52
 type chatPickerRow struct {
 	surface
 	selection wdk.FloatTween
+	// shown is how much of the selection the last frame showed.
+	shown float32
 }
 
 type chatPickerList struct {
@@ -36,6 +38,7 @@ type chatPickerList struct {
 	presence  model.PresenceSource
 	usernames model.UsernameSource
 	search    widget.Editor
+	clear     searchClear
 	list      scroll.List
 	rows      map[int64]*chatPickerRow
 	selection map[int64]bool // Non-nil for a multiple selection.
@@ -109,12 +112,11 @@ func (f *chatPickerList) clicked(gtx layout.Context, targets []model.Chat) (mode
 }
 
 func (f *chatPickerList) searchField(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	sc := scheme(gtx)
-	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))
-	fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(20))
-	return layout.Inset{Top: 10, Bottom: 8, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return flatEditor(gtx, &f.search, l.T("chat.search"))
-	})
+	dims, cleared := layoutDialogSearch(gtx, &f.search, &f.clear, l)
+	if cleared {
+		f.list.Position = layout.Position{}
+	}
+	return dims
 }
 
 func (f *chatPickerList) layoutRows(gtx layout.Context, l localization.Catalog, targets []model.Chat, avatar avatarLayout) layout.Dimensions {
@@ -231,7 +233,8 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail str
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
 		offset(gtx, avatarAt, func(gtx layout.Context) layout.Dimensions {
 			r.selection.Duration = token.DurationShort3
-			progress := r.selection.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolFloat(checked))
+			progress := r.selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+			r.shown = progress
 			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})
 		if !checked && chatOnline(gtx, c, f.presence) {

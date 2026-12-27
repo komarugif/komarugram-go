@@ -73,7 +73,7 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 	}
 	if f.key != m.Key {
 		*f = floatingRound{key: m.Key, left: f.left, bottom: f.bottom}
-		f.shown.AnimateFor(gtx, wdk.AnimationMessage, 0)
+		f.shown.AnimateFor(gtx, wdk.AnimationMessageContent, 0)
 	}
 	if f.input(gtx, p, m, size, d) {
 		return
@@ -91,11 +91,11 @@ func (p *chatPage) layoutFloatingRound(gtx layout.Context, cover int, l localiza
 	if f.dragging || !animate {
 		f.x, f.y = wdk.FloatTween{}, wdk.FloatTween{}
 	}
-	f.at = image.Pt(int(f.x.AnimateFor(gtx, wdk.AnimationMessage, float32(target.X))), int(f.y.AnimateFor(gtx, wdk.AnimationMessage, float32(target.Y))))
+	f.at = image.Pt(int(f.x.AnimateFor(gtx, wdk.AnimationMessageContent, float32(target.X))), int(f.y.AnimateFor(gtx, wdk.AnimationMessageContent, float32(target.Y))))
 	opacity := float32(1)
 	if animate {
 		f.shown.Duration = token.DurationShort4
-		opacity = f.shown.AnimateFor(gtx, wdk.AnimationMessage, 1)
+		opacity = f.shown.AnimateFor(gtx, wdk.AnimationMessageContent, 1)
 	}
 	rect := image.Rectangle{Min: f.at, Max: f.at.Add(image.Pt(d, d))}
 	area := image.Rectangle{Max: size}

@@ -62,10 +62,20 @@ func (h *chatInputHarness) jumpButton(n int) f32.Point {
 	return f32.Pt(100+400-16-20, float32(bottom-16-20-n*(40+12)))
 }
 
+// click clicks at once the buttons have come, and waits for where it leads.
 func (h *chatInputHarness) click(at f32.Point) {
+	h.settle()
+	defer h.settle()
 	h.send(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Position: at, Buttons: pointer.ButtonPrimary})
 	h.send(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
 	h.frame()
+}
+
+// settle draws frames until what comes and goes has.
+func (h *chatInputHarness) settle() {
+	for range 30 {
+		h.frame()
+	}
 }
 
 // seek puts the history of the harness at row first, offset px into it, before
@@ -76,32 +86,31 @@ func (h *chatInputHarness) seek(first, offset int) {
 }
 
 func TestJumpButtonsScroll(t *testing.T) {
-	// At the start of 100 messages, none older: more than one request's.
 	h := newChatInputHarnessOf(t, 100, func(m model.History) model.ConversationStore { return benchmarkHistory{h: m} })
 	p := h.page
-	if !p.atStart(model.History{}, 0) || p.atEnd(model.History{}, 600, 480) {
-		t.Fatalf("at the start: atStart %v, atEnd %v", p.atStart(model.History{}, 0), p.atEnd(model.History{}, 600, 480))
+	if p.atEnd(model.History{}, 600, 480) {
+		t.Fatal("the start of 100 messages is their end")
 	}
 	h.click(h.jumpButton(0))
 	if p.list.Position.BeforeEnd {
 		t.Fatal("the button to the end left the history before it")
 	}
-	// At the bottom no button is there, the one to the start neither.
+	// At the bottom no button is there.
 	first, offset := p.list.Position.First, p.list.Position.Offset
 	h.click(h.jumpButton(0))
 	if p.list.Position.First != first || p.list.Position.Offset != offset {
-		t.Fatal("a button to the start is there at the bottom")
+		t.Fatal("a button is there at the bottom")
 	}
-	// A little above it, far enough, the one to the start is.
+	// A little above it, far enough, it is again, with none over it.
+	h.seek(len(p.messages)-30, 0)
+	h.click(h.jumpButton(1))
+	if p.list.Position.First != len(p.messages)-30 {
+		t.Fatal("a second button scrolls the history")
+	}
 	h.seek(len(p.messages)-30, 0)
 	h.click(h.jumpButton(0))
 	if p.list.Position.BeforeEnd {
 		t.Fatal("the button to the end did not take the history there")
-	}
-	h.seek(len(p.messages)-30, 0)
-	h.click(h.jumpButton(1))
-	if p.list.Position.First != 0 || p.list.Position.Offset != 0 {
-		t.Fatalf("the button to the start stopped at %d+%d", p.list.Position.First, p.list.Position.Offset)
 	}
 }
 
@@ -128,12 +137,12 @@ func TestOpenAtEndIgnoresPreviousPosition(t *testing.T) {
 }
 
 // The history is at its end, for the buttons, up to a reserve above it, as in
-// Telegram Desktop; and at its start, up to the same below it.
+// Telegram Desktop.
 func TestJumpReserve(t *testing.T) {
 	h := newChatInputHarnessOf(t, 100, func(m model.History) model.ConversationStore { return benchmarkHistory{h: m} })
 	p := h.page
 	const viewport, reserve = 600, 480
-	nearEnd, nearStart, far := 0, 0, 0
+	nearEnd, far := 0, 0
 	for first := range p.messages {
 		h.seek(first, 0)
 		// The rows laid out replace their estimated heights, so the total
@@ -142,21 +151,14 @@ func TestJumpReserve(t *testing.T) {
 		if got := p.atEnd(model.History{}, viewport, reserve); got != (below <= reserve) {
 			t.Fatalf("row %d, %d px above the end: atEnd %v", first, below, got)
 		}
-		above := p.heights.Prefix(first)
-		if got := p.atStart(model.History{}, reserve); got != (above <= reserve) {
-			t.Fatalf("row %d, %d px below the start: atStart %v", first, above, got)
-		}
-		switch {
-		case below <= reserve:
+		if below <= reserve {
 			nearEnd++
-		case above <= reserve:
-			nearStart++
-		default:
+		} else {
 			far++
 		}
 	}
-	if nearEnd < 3 || nearStart < 3 || far < 10 {
-		t.Fatalf("the rows of the test are too few near the ends or far: %d, %d, %d", nearEnd, nearStart, far)
+	if nearEnd < 3 || far < 10 {
+		t.Fatalf("the rows of the test are too few near the end or far: %d, %d", nearEnd, far)
 	}
 	// A few pixels above the end is still the end.
 	h.seek(len(p.messages)-1, 0)
@@ -213,23 +215,28 @@ func TestJumpButtonsHideWhenThereIsNowhereToGo(t *testing.T) {
 	h := newChatInputHarnessOf(t, 2, func(m model.History) model.ConversationStore { return benchmarkHistory{h: m} })
 	h.page.list.Position.BeforeEnd = false
 	h.frame()
-	if !h.page.atStart(model.History{}, 0) || !h.page.atEnd(model.History{}, 600, 0) {
-		t.Fatalf("two messages that fit: atStart %v, atEnd %v", h.page.atStart(model.History{}, 0), h.page.atEnd(model.History{}, 600, 0))
+	if !h.page.atEnd(model.History{}, 600, 0) {
+		t.Fatal("two messages that fit are not at their end")
 	}
 }
 
 func TestJumpButtonsReachUnloadedEnds(t *testing.T) {
-	for n, want := range []string{"last", "first"} {
+	for _, want := range []string{"last", "first"} {
 		var calls []string
 		source := func(m model.History) model.ConversationStore {
 			m.HasOlder, m.HasNewer = true, true
 			return jumpSource{benchmarkHistory{h: m}, &calls, nil}
 		}
 		h := newChatInputHarnessOf(t, 40, source)
-		// Both ends are unloaded, so both buttons are there: the end below.
-		h.click(h.jumpButton(n))
+		if want == "last" {
+			h.click(h.jumpButton(0))
+		} else {
+			// The menu asks for the start.
+			h.page.startAsked = true
+			h.frame()
+		}
 		if len(calls) != 1 || calls[0] != want {
-			t.Fatalf("button %d: the store was asked for %v, want %s", n, calls, want)
+			t.Fatalf("the store was asked for %v, want %s", calls, want)
 		}
 	}
 }
@@ -250,32 +257,6 @@ func TestRetryButton(t *testing.T) {
 
 func (s jumpSource) LoadOlder(int64) {}
 func (s jumpSource) LoadNewer(int64) {}
-
-func TestNoButtonToTheStartOfAChatOfOneRequest(t *testing.T) {
-	h := newChatInputHarness(t) // 40 messages, all there is
-	p := h.page
-	// Far from both ends, past the reserve at the start, as tall as the
-	// messages are: only the one to the end is there.
-	first := 0
-	for p.heights.Prefix(first) <= jumpReserve {
-		first++
-	}
-	h.seek(first, 0)
-	if p.heights.Prefix(len(p.messages))-p.heights.Prefix(first) <= jumpReserve+600 {
-		t.Fatal("no place in 40 messages far from both ends")
-	}
-	if !p.oneRequest(model.History{}) {
-		t.Fatal("40 messages are not one request's")
-	}
-	h.click(h.jumpButton(1)) // where the one to the start would be
-	if p.list.Position.First != first {
-		t.Fatal("a button to the start is drawn in a chat of one request")
-	}
-	h.click(h.jumpButton(0))
-	if p.list.Position.BeforeEnd {
-		t.Fatal("the button to the end did nothing")
-	}
-}
 
 // TestRenderJumpButtons saves the buttons over the history, for looking at
 // them: JUMP_PNG_DIR=/tmp/jump. In the middle of a chat with older and newer
@@ -323,7 +304,12 @@ func TestJumpInAThread(t *testing.T) {
 		}
 		h := newChatInputHarnessOf(t, 100, source)
 		p := h.page
-		h.click(h.jumpButton(n))
+		if want.to == jumpEnd {
+			h.click(h.jumpButton(0))
+		} else {
+			p.startAsked = true
+			h.frame()
+		}
 		if len(calls) != 1 || calls[0] != want.call {
 			t.Fatalf("button %d: the store was asked for %v", n, calls)
 		}
@@ -381,8 +367,7 @@ func TestSendJumpsToTheEnd(t *testing.T) {
 		p := h.page
 		h.seek(10, 0)
 		p.composer.submit(1, model.OutgoingMessage{Text: "hi"})
-		h.frame()
-		h.frame()
+		h.settle()
 		switch {
 		case unloaded && (len(calls) != 1 || calls[0] != "last"):
 			t.Fatalf("the store was asked for %v, want the last message", calls)

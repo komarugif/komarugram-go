@@ -176,28 +176,31 @@ func (p *chatInfo) cellInput(gtx layout.Context, m model.Message, size image.Poi
 	event.Op(gtx.Ops, &c.tag)
 }
 
-// selectedMark draws over a tile of size whether it is selected, as
+// selectedMark draws over the tile r of m, of size, whether it is selected, as
 // Telegram Desktop's shared media: tinted, with a check in a circle at
 // its lower right; while others are, an empty circle there.
-func (p *chatInfo) selectedMark(gtx layout.Context, m model.Message, size image.Point) {
-	if !p.selecting() {
+func (p *chatInfo) selectedMark(gtx layout.Context, r *messageRow, m model.Message, size image.Point) {
+	shown, check := r.pick.step(gtx, p.selecting(), p.renderer.selection.selected[m.Key.MessageID])
+	if shown <= 0 {
 		return
 	}
 	sc := scheme(gtx)
-	selected := p.renderer.selection.selected[m.Key.MessageID]
-	if selected {
-		paint.FillShape(gtx.Ops, sc.Primary.Color.SetOpacity(.25).AsNRGBA(), clip.Rect{Max: size}.Op())
+	if check > 0 {
+		paint.FillShape(gtx.Ops, sc.Primary.Color.SetOpacity(token.OpacityLevel(.25*shown*check)).AsNRGBA(), clip.Rect{Max: size}.Op())
 	}
 	d := gtx.Dp(24)
 	ring := max(1, gtx.Dp(2))
-	at := image.Pt(size.X-d-gtx.Dp(6), size.Y-d-gtx.Dp(6))
-	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+	if shown < 1 {
+		defer paint.PushOpacity(gtx.Ops, shown).Pop()
+	}
+	defer op.Offset(image.Pt(size.X-d-gtx.Dp(6), size.Y-d-gtx.Dp(6))).Push(gtx.Ops).Pop()
+	markChange(gtx, d, check, func(gtx layout.Context, picked bool) {
 		white := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
 		paint.FillShape(gtx.Ops, white, clip.Ellipse{Max: image.Pt(d, d)}.Op(gtx.Ops))
 		inner := clip.Ellipse{Min: image.Pt(ring, ring), Max: image.Pt(d-ring, d-ring)}.Op(gtx.Ops)
-		if !selected {
+		if !picked {
 			paint.FillShape(gtx.Ops, color.NRGBA{A: 90}, inner)
-			return layout.Dimensions{}
+			return
 		}
 		paint.FillShape(gtx.Ops, sc.Primary.Color.AsNRGBA(), inner)
 		icon := d - 2*gtx.Dp(5)
@@ -206,7 +209,6 @@ func (p *chatInfo) selectedMark(gtx layout.Context, m model.Message, size image.
 				return iconSentMark(gtx, sc.Primary.OnColor)
 			})
 		})
-		return layout.Dimensions{}
 	})
 }
 

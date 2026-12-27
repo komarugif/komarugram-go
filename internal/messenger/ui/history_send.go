@@ -82,7 +82,17 @@ func (c *messageComposer) takeSent(chat int64) bool {
 type sendFlight struct {
 	tween   wdk.FloatTween
 	arrival bool
+	// height is how high the message's row is: the history over it goes up
+	// by its height meanwhile, as lift tells (historyLift). That is a scroll
+	// of the history, with a switch of its own: either goes without the
+	// other.
+	height int
+	lift   wdk.FloatTween
 }
+
+// sendEasing is the curve Telegram Desktop raises the history by as a message
+// is sent (MessageSendingTextFlight's RiseProgress): it starts and ends softly.
+var sendEasing = token.Easing{X1: .25, Y1: .1, X2: .25, Y2: 1}
 
 // arrivalRise is how far below its place a message that came starts.
 const arrivalRise = unit.Dp(24)
@@ -96,8 +106,9 @@ const arrivalAge = 2 * time.Minute
 func newFlight(gtx layout.Context, arrival bool) *sendFlight {
 	f := &sendFlight{arrival: arrival}
 	f.tween.Duration = token.DurationMedium2
-	f.tween.Easing = &token.EasingEmphasizedDecelerate
+	f.tween.Easing = &sendEasing
 	f.tween.Animate(gtx, 0) // starts at the start
+	f.lift = f.tween
 	return f
 }
 
@@ -116,7 +127,8 @@ func (p *chatPage) sentByUser(m model.Message) bool {
 // it is. It does nothing with animations off, or when prev did not show the
 // history's end.
 func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animate bool) {
-	if !animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
+	flies := wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend)
+	if !animate || !flies && !wdk.AnimationEnabled(gtx, wdk.AnimationListScroll) {
 		return
 	}
 	if p.overChat != nil {
@@ -127,7 +139,7 @@ func (p *chatPage) startFlights(gtx layout.Context, prev []model.Message, animat
 		return
 	}
 	a := &p.composer.control.departure
-	launch := a.chat == p.chat && a.flight == nil && gtx.Now.Before(a.until)
+	launch := flies && a.chat == p.chat && a.flight == nil && gtx.Now.Before(a.until)
 	if len(prev) == 0 && !(launch && len(p.messages) == 1 && p.messages[0].Kind == model.MessageRound) {
 		return
 	}
@@ -232,7 +244,11 @@ func (p *chatPage) flyVersions(gtx layout.Context, prev []model.Message) {
 // from the top of the history's view, and end the room after the row, the
 // history's tail after its last, in px; a message that came rises
 // arrivalRise.
-func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func(layout.Context) layout.Dimensions) layout.Dimensions {
+//
+// lift is how far under its place the list has the row, as it has the others:
+// see historyLift. A message that came moves with them, and one sent is never
+// over them.
+func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end, lift int, draw func(layout.Context) layout.Dimensions) layout.Dimensions {
 	f := p.flights[p.messages[i].Key.MessageID]
 	if f == nil {
 		return draw(gtx)
@@ -240,9 +256,12 @@ func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func
 	record := op.Record(gtx.Ops)
 	dims := draw(gtx)
 	call := record.Stop()
-	t := f.tween.AnimateFor(gtx, wdk.AnimationMessage, 1)
+	f.height = dims.Size.Y
+	t := f.step(gtx)
 	if t >= 1 {
-		delete(p.flights, p.messages[i].Key.MessageID)
+		if f.rise(gtx) >= 1 {
+			delete(p.flights, p.messages[i].Key.MessageID)
+		}
 		call.Add(gtx.Ops)
 		return dims
 	}
@@ -261,11 +280,55 @@ func (p *chatPage) flyingRow(gtx layout.Context, i, composer, end int, draw func
 	if !f.arrival {
 		rise = composer - (p.endTop(i, dims.Size.Y+end) + dims.Size.Y/2)
 	}
-	shift := int(float32(rise) * (1 - t))
+	shift := max(0, int(float32(rise)*(1-t))-lift)
 	defer op.Offset(image.Pt(0, shift)).Push(gtx.Ops).Pop()
 	defer paint.PushOpacity(gtx.Ops, t).Pop()
 	call.Add(gtx.Ops)
 	return dims
+}
+
+// step moves the flight on to the frame's time.
+func (f *sendFlight) step(gtx layout.Context) float32 {
+	return f.tween.AnimateFor(gtx, wdk.AnimationMessageSend, 1)
+}
+
+// rise is how much of the message's height the history has gone up by.
+func (f *sendFlight) rise(gtx layout.Context) float32 {
+	return f.lift.AnimateFor(gtx, wdk.AnimationListScroll, 1)
+}
+
+// historyLift is how far under their places the rows of a history at its end
+// are in this frame: the height of the messages that come at the end of it, or
+// what is left of it. The history so goes up by the messages as they come, as
+// in Telegram Desktop (HistoryWidget::revealItemsCallback), where it would jump
+// by all of their height at once.
+func (p *chatPage) historyLift(gtx layout.Context, l localization.Catalog) int {
+	if len(p.flights) == 0 || p.heights == nil {
+		return 0
+	}
+	lift := float32(0)
+	for i := len(p.messages) - 1; i >= 0; i-- {
+		m := p.messages[i]
+		f := p.flights[m.Key.MessageID]
+		if f == nil {
+			continue
+		}
+		if f.height == 0 {
+			// Not laid out yet: the list is to have room for it now.
+			if known, ok := p.measures[m.Key.MessageID]; ok && known.ContentRevision == m.ContentRevision {
+				f.height = known.HeightPx
+			} else {
+				f.height = p.measureNow(gtx, i, l)
+			}
+		}
+		lift += float32(f.height) * (1 - f.rise(gtx))
+	}
+	if p.list.Position.BeforeEnd {
+		// Scrolled away from the end meanwhile: the rows stay where the
+		// list has them.
+		return 0
+	}
+	return int(lift + .5)
 }
 
 // endTop is where row i, h high, lies down from the top of the history's

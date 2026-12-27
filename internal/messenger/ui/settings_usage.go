@@ -15,7 +15,6 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
-	"gio-mw/widget/search"
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -60,7 +59,7 @@ type usageView struct {
 	selected      map[string]map[int64]bool
 	selectedBytes int64
 	detail        *model.ChatStorage
-	filter        *search.Search
+	filter        *searchBar
 	// turn turns the arrow of Other as it opens; unfold is the height of
 	// the categories under it.
 	turn   wdk.FloatTween
@@ -143,8 +142,7 @@ func (u *usageView) rebuild() {
 	u.selected = map[string]map[int64]bool{}
 	u.profiles = map[model.StorageShare]*surface{}
 	u.selectedBytes = 0
-	u.filter = search.Bar()
-	u.filter.LeadingIcon.Icon = iconSearch
+	u.filter = newSearchBar()
 	u.query = ""
 	u.limit = 20
 	if u.snap != nil {
@@ -382,12 +380,8 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 	if p.updateBrowser(gtx, l) || u.detail != nil {
 		return
 	}
-	u.filter.Submitted(gtx)
-	if u.filter.TrailingIcon.Clickable.Clicked(gtx) {
-		u.filter.ClearText()
-		u.filter.Focus(gtx)
-	}
-	q := strings.ToLower(strings.TrimSpace(u.filter.GetText()))
+	u.filter.Update(gtx)
+	q := strings.ToLower(strings.TrimSpace(u.filter.Text()))
 	if p.isPrivate() {
 		q = ""
 	}
@@ -919,14 +913,9 @@ func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) l
 		chat(u.clearButton(l, true))
 	}
 	if !private {
-		u.filter.SupportingText = l.T("usage.filter")
-		if u.filter.GetText() != "" {
-			u.filter.TrailingIcon.Icon, u.filter.TrailingIcon.Label = iconClear, l.T("chat.clear")
-		} else {
-			u.filter.TrailingIcon.Icon, u.filter.TrailingIcon.Label = nil, ""
-		}
+		u.filter.hint = l.T("usage.filter")
 		chat(func(gtx layout.Context) layout.Dimensions {
-			return layout.Inset{Top: 4, Bottom: 8, Left: 4, Right: 4}.Layout(gtx, u.filter.Layout)
+			return layout.Inset{Top: 4, Bottom: 8, Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return u.filter.Layout(gtx, l) })
 		})
 	}
 	for j, i := range u.visible {

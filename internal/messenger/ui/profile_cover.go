@@ -728,7 +728,7 @@ func (p *chatInfo) layoutInfoHeader(gtx layout.Context, l localization.Catalog, 
 	// Moving, it streaks: as a picture of its own, when there is one.
 	streak := p.motion.avatar.Streak(gtx, at)
 	var sprite image.Image
-	if animate && wdk.AnimationAllowed(gtx, wdk.AnimationAvatar) && moving(streak) && p.avatarSprite != nil && p.avatar.opacity(gtx, animate) == 1 {
+	if animate && wdk.AnimationAllowed(gtx, wdk.AnimationAvatar) && moving(streak) && p.avatarSprite != nil {
 		sprite = p.avatarSprite(gtx, p.chat.ID, p.chat.Kind, p.chat.Title, int(side+.5))
 	}
 	p.motion.avatarStreak = sprite != nil

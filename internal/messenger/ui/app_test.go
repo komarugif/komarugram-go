@@ -84,7 +84,7 @@ func TestSearchToggle(t *testing.T) {
 	if a.section != folder {
 		t.Errorf("second search press: section %+v, want back to %+v", a.section, folder)
 	}
-	if got := a.chats.search.GetText(); got != "" {
+	if got := a.chats.search.Text(); got != "" {
 		t.Errorf("query %q left after closing search, want it cleared", got)
 	}
 	if a.selected != 9 {

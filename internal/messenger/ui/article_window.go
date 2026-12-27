@@ -124,6 +124,7 @@ func newArticleView(source model.ConversationStore, catalog localization.Catalog
 	a.page.rows = map[model.MessageID]*messageRow{}
 	a.page.chat = m.Key.ChatID
 	a.viewer = newMediaViewer(source, &a.images, invalidate)
+	a.page.tileViewer = a.viewer
 	a.page.openAlone = func(photo model.Message) { a.viewer.OpenAlone(m.Key.ChatID, photo) }
 	// A link to an anchor the part does not have goes there once the whole
 	// article is shown.
@@ -185,6 +186,10 @@ func (a *articleWindow) layout(gtx layout.Context, animate bool) {
 	p, l := a.page, a.catalog
 	p.animate = animate
 	p.entityMenu.watch(gtx)
+	if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
+		a.viewer.openPointer.update(gtx)
+	}
+	a.viewer.updateOpening(gtx, animate)
 	a.steps(gtx)
 	a.toolEvents(gtx)
 	select {
@@ -225,6 +230,7 @@ func (a *articleWindow) layout(gtx layout.Context, animate bool) {
 	offset(body, image.Pt(0, bar), func(gtx layout.Context) layout.Dimensions {
 		// What scrolled out of the view must not reach over the bar.
 		defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+		defer p.boundViewer(gtx, animate)()
 		return a.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
 			return layout.UniformInset(articleWindowMargin).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -248,6 +254,9 @@ func (a *articleWindow) layout(gtx layout.Context, animate bool) {
 	p.toast.Layout(gtx, image.Rectangle{Max: size})
 	p.entityMenuLayout(gtx, l)
 	p.layoutDialogs(gtx, l)
+	if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
+		trackViewerRelease(gtx, &a.viewer.openPointer, size)
+	}
 	if a.viewer.open {
 		a.viewer.Layout(gtx, l, animate)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"io"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/gotd/td/tg"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/securedb"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 )
@@ -35,7 +37,14 @@ func brokenCache(t *testing.T, chat int64, ids []int, schema string) (*Store, *a
 	s.history.api = tg.NewClient(telegram.InvokeFunc(serveIDs(ids)))
 	s.history.peers[chat] = peerRecord{ID: chat, Hash: 1, Kind: "user"}
 	s.history.top[chat] = ids[len(ids)-1]
-	db, err := sql.Open("sqlite3", path+".plain")
+	// The connection reads the database as it opens, to register the search
+	// (historycache's extension): it is to wait for the cache's backfill from
+	// then on, not from its first statement.
+	uri, err := securedb.FileURI(path+".plain", url.Values{"_pragma": {"busy_timeout(5000)"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite3", uri)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +52,7 @@ func brokenCache(t *testing.T, chat int64, ids []int, schema string) (*Store, *a
 	// Take the write lock before reading or changing the schema. Otherwise
 	// a backfill can hold the write lock while the DDL holds a read lock,
 	// and SQLite returns SQLITE_BUSY immediately to break the deadlock.
-	if _, err := db.Exec(`PRAGMA busy_timeout = 5000; BEGIN EXCLUSIVE; ` + schema + `; COMMIT;`); err != nil {
+	if _, err := db.Exec(`BEGIN EXCLUSIVE; ` + schema + `; COMMIT;`); err != nil {
 		t.Fatal(err)
 	}
 	return s, n

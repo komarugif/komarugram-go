@@ -18,6 +18,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 )
 
 // Selection uses stable message IDs, not virtualized row positions. A drag
@@ -442,18 +443,27 @@ func attachmentSelectionArea(gtx layout.Context, r *messageRow, m model.Message,
 	}
 }
 
-func (s *messageSelection) markAlbumPart(gtx layout.Context, album, member model.MessageID, size image.Point) {
-	d := min(gtx.Dp(24), size.X-gtx.Dp(12), size.Y-gtx.Dp(12))
-	if d <= 0 {
+// markAlbumPart draws the mark of the member child of the album m over its
+// tile, while anything in the history is selected.
+func (p *chatPage) markAlbumPart(gtx layout.Context, m model.Message, member model.MessageID, child *messageRow, size image.Point) {
+	if p.snapshotting || m.Local() || m.Kind == model.MessageService {
 		return
 	}
-	selected := s.selected[album]
-	if parts := s.parts[album]; parts != nil {
-		selected = parts[member]
+	s := &p.selection
+	picked := s.selected[m.Key.MessageID]
+	if parts := s.parts[m.Key.MessageID]; parts != nil {
+		picked = parts[member]
 	}
-	at := image.Pt(size.X-d-gtx.Dp(6), gtx.Dp(6))
-	offset(gtx, at, func(gtx layout.Context) layout.Dimensions {
+	shown, check := child.pick.step(gtx, len(s.selected) > 0, picked)
+	d := min(gtx.Dp(24), size.X-gtx.Dp(12), size.Y-gtx.Dp(12))
+	if shown <= 0 || d <= 0 {
+		return
+	}
+	if shown < 1 {
+		defer paint.PushOpacity(gtx.Ops, shown).Pop()
+	}
+	offset(gtx, image.Pt(size.X-d-gtx.Dp(6), gtx.Dp(6)), func(gtx layout.Context) layout.Dimensions {
 		fillRounded(gtx, scheme(gtx).Surface.Color, image.Pt(d, d), d/2)
-		return selectionMark(gtx, d, selected)
+		return selectionMarkAt(gtx, d, check)
 	})
 }

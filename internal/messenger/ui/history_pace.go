@@ -49,7 +49,8 @@ func (p *chatPage) scrolled() (int64, bool) {
 // laid out, and releaseMedia after.
 func (p *chatPage) holdMedia() {
 	if p.media != nil {
-		p.media.SetDeferring(p.pace.fast)
+		// What a glide goes over is little, and where it ends is looked at.
+		p.media.SetDeferring(p.pace.fast && p.glide == nil)
 	}
 }
 
@@ -64,7 +65,7 @@ func (p *chatPage) releaseMedia(gtx layout.Context, now time.Time) {
 	p.media.SetDeferring(false)
 	held := p.media.Deferred()
 	pos, ok := p.scrolled()
-	if !ok {
+	if !ok || p.glide != nil {
 		p.pace = scrollPace{}
 		return
 	}

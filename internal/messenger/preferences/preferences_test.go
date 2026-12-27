@@ -2,6 +2,7 @@ package preferences
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -87,6 +88,48 @@ func TestDisabledAnimationsPersistIndependently(t *testing.T) {
 	}
 	if got := loaded.Global().DisabledAnimations; got != wdk.AnimationBadge {
 		t.Fatalf("disabled animations = %v, want only badges", got)
+	}
+}
+
+// One switch was for all the animations of messages: who turned it off keeps
+// all three off, and turns each on apart from then on.
+func TestMessageAnimationsSplit(t *testing.T) {
+	all := wdk.AnimationMessageSend | wdk.AnimationMessageContent | wdk.AnimationMessageDelete
+	path := filepath.Join(t.TempDir(), "settings.json")
+	old := fmt.Sprintf(`{"version":1,"global":{"disabled_animations":%d}}`, wdk.AnimationMessageSend|wdk.AnimationGIF)
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenPath(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().DisabledAnimations; got != all|wdk.AnimationGIF {
+		t.Fatalf("disabled animations = %b", got)
+	}
+	if err := s.SetDisabledAnimations(wdk.AnimationMessageContent, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = OpenPath(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().DisabledAnimations; got != all&^wdk.AnimationMessageContent|wdk.AnimationGIF {
+		t.Fatalf("the choice made since is lost: %b", got)
+	}
+
+	// Settings that never had the one switch.
+	path = filepath.Join(t.TempDir(), "settings.json")
+	if s, err = OpenPath(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDisabledAnimations(all, wdk.AnimationMessageSend); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = OpenPath(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Global().DisabledAnimations; got != wdk.AnimationMessageSend {
+		t.Fatalf("turning off what is sent turned off the rest: %b", got)
 	}
 }
 

@@ -36,6 +36,11 @@ type selectionBar struct {
 	forward, remove, snapshot, cancel surface
 	// tips are the icons' tooltips.
 	tips tooltips
+	// bar brings the buttons and takes them away; rights and count are what
+	// they last told, for the way out.
+	bar    headBar
+	rights model.MessageRights
+	count  int
 }
 
 // selectedParts are the selected messages in order, with the parts of an
@@ -121,7 +126,10 @@ func (p *chatPage) rightsForChat(chat int64, parts []model.Message) model.Messag
 // selectionHeader draws the selection's buttons over the chat's header.
 func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	b := &p.actions
-	rights := p.selectionRights()
+	if count := p.selectionCount(); count > 0 {
+		b.rights, b.count = p.selectionRights(), count
+	}
+	rights := b.rights
 	if b.cancel.Clicked(gtx) {
 		p.clearSelection()
 		gtx.Execute(op.InvalidateCmd{})
@@ -136,7 +144,7 @@ func (p *chatPage) selectionHeader(gtx layout.Context, l localization.Catalog) l
 		p.shot.open(p, p.selectedMessages())
 		gtx.Execute(op.InvalidateCmd{})
 	}
-	count := p.selectionCount()
+	count := b.count
 	size := gtx.Constraints.Max
 	if !b.fits(gtx, l, rights, count) {
 		return b.layoutNarrow(gtx, l, rights, count)

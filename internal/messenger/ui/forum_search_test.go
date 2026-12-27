@@ -129,11 +129,15 @@ func TestForumSearchOpensTheTopicAtAMessage(t *testing.T) {
 	if thread == nil || !thread.topic || thread.name != first.Topic.Title {
 		t.Fatalf("opened %+v, want the topic %q", thread, first.Topic.Title)
 	}
-	if v, ok := h.store.Viewport(thread.chat.ID); !ok || v.AnchorMessageID != first.Message.Key.MessageID {
-		t.Fatalf("the topic opens at %+v, want %d", v, first.Message.Key.MessageID)
+	h.frames(2)
+	page := h.app.comments
+	if i := page.messageIndex(first.Message.Key.MessageID); i < 0 {
+		t.Fatal("the topic opens without the message found")
+	} else if top, height := rowTopOf(page, i); top < 0 || top+height > page.viewHeight {
+		t.Fatalf("the topic opens with the message at %d, %d high, in a view of %d", top, height, page.viewHeight)
 	}
-	if h.app.comments.highlight != first.Message.Key.MessageID {
-		t.Fatalf("tinted %d", h.app.comments.highlight)
+	if h.app.comments.tint.id != first.Message.Key.MessageID {
+		t.Fatalf("tinted %d", h.app.comments.tint.id)
 	}
 	h.app.closeComments()
 	h.frames(2)
@@ -154,7 +158,8 @@ func TestTopicHeaderSearchesTheTopic(t *testing.T) {
 	topic := h.store.Topics(h.forum.ID).Topics[2]
 	h.app.openTopic(h.forum, topic)
 	h.frames(2)
-	h.clickSearch()
+	// Before the menu's button.
+	h.click(h.size.X-8-headButton-headButton/2, int(chatHeaderSize)/2)
 	page := h.app.comments
 	if !page.chatSearch.open {
 		t.Fatal("the topic's search did not open")
@@ -162,8 +167,8 @@ func TestTopicHeaderSearchesTheTopic(t *testing.T) {
 	h.router.Queue(key.EditEvent{Text: "Сообщение 12"})
 	h.frames(1)
 	h.waitFor("the message found", func() bool { return len(page.chatSearch.results) > 0 })
-	if got := page.chatSearch.results[0]; !strings.Contains(got.Text, "Сообщение 12") || page.highlight != got.Key.MessageID {
-		t.Fatalf("found %q, tinted %d", got.Text, page.highlight)
+	if got := page.chatSearch.results[0]; !strings.Contains(got.Text, "Сообщение 12") || page.tint.id != got.Key.MessageID {
+		t.Fatalf("found %q, tinted %d", got.Text, page.tint.id)
 	}
 }
 

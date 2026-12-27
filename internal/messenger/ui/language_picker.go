@@ -26,6 +26,7 @@ import (
 type languagePicker struct {
 	modal  modal
 	search widget.Editor
+	clear  searchClear
 	list   scroll.List
 	rows   map[string]*surface
 	cancel surface
@@ -178,11 +179,8 @@ func (c *languagePicker) Layout(gtx layout.Context, l localization.Catalog) ([]s
 				}),
 				vspace(12),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(40))
-					fillRounded(gtx, sc.SurfaceContainerHigh, size, gtx.Dp(20))
-					return layout.Inset{Top: 10, Bottom: 8, Left: 16, Right: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return flatEditor(gtx, &c.search, l.T("chat.search"))
-					})
+					dims, _ := layoutDialogSearch(gtx, &c.search, &c.clear, l)
+					return dims
 				}),
 				vspace(8),
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {

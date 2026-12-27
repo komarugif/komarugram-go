@@ -13,7 +13,6 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gio-mw/widget/scroll"
-	"gio-mw/widget/search"
 
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -27,7 +26,7 @@ const (
 	chatRowHeight  = unit.Dp(64)
 	chatAvatarSize = unit.Dp(48)
 	listTopGap     = unit.Dp(6)
-	searchHeader   = unit.Dp(72)
+	searchHeader   = chatHeaderSize
 	chatRowPadding = unit.Dp(10)
 	chatRowMargin  = unit.Dp(6)
 	// chatAvatarInset is where avatars start in wide and narrow lists alike,
@@ -63,7 +62,7 @@ type chatList struct {
 	// shown are the chats laid out in the last frame; only they can have
 	// been clicked.
 	shown  []int64
-	search *search.Search
+	search *searchBar
 	// panel searches messages too, when the store can; nil filters the
 	// chats by title only.
 	panel *searchPanel
@@ -143,12 +142,10 @@ type chatRow struct {
 }
 
 func newChatList() *chatList {
-	bar := search.Bar()
-	bar.LeadingIcon.Icon = iconSearch
 	return &chatList{
 		list:   scroll.List{List: layout.List{Axis: layout.Vertical}},
 		rows:   make(map[int64]*chatRow),
-		search: bar,
+		search: newSearchBar(),
 	}
 }
 
@@ -188,7 +185,7 @@ func (l *chatList) visible(sec section, folders []model.Folder, chats []model.Ch
 	l.folder, l.folderInput, l.folderRows = nil, nil, nil
 	var match func(model.Chat) bool
 	if sec.kind == sectionSearch {
-		query := strings.ToLower(strings.TrimSpace(l.search.GetText()))
+		query := strings.ToLower(strings.TrimSpace(l.search.Text()))
 		if query != "" {
 			match = func(c model.Chat) bool { return strings.Contains(strings.ToLower(catalog.ChatTitle(c)), query) }
 		}
@@ -232,22 +229,13 @@ func (l *chatList) searching(sec section, narrow bool) bool {
 
 // Update returns what the user picked, if anything.
 func (l *chatList) Update(gtx layout.Context, sec section, catalog localization.Catalog) (chatPick, bool) {
-	l.search.SupportingText = catalog.T("chat.search")
-	if l.search.TrailingIcon.Clickable.Clicked(gtx) {
-		l.search.ClearText()
-		l.search.Focus(gtx)
-	}
-	// The clear button shows only while there is something to clear.
-	if l.search.GetText() != "" {
-		l.search.TrailingIcon.Icon, l.search.TrailingIcon.Label = iconClear, catalog.T("chat.clear")
-	} else {
-		l.search.TrailingIcon.Icon, l.search.TrailingIcon.Label = nil, ""
-	}
+	l.search.hint = catalog.T("chat.search")
+	l.search.Update(gtx)
 	if l.panel != nil && sec.kind == sectionSearch {
-		l.panel.Update(gtx, l.search.GetText())
+		l.panel.Update(gtx, l.search.Text())
 		// A chat picked from what was found goes first in the search
 		// history, as does one picked from the history itself.
-		typed := strings.TrimSpace(l.search.GetText()) != ""
+		typed := strings.TrimSpace(l.search.Text()) != ""
 		remember := func(c model.Chat) {
 			if store := l.panel.recent.store; store != nil {
 				store.BumpRecentChat(c)
@@ -310,10 +298,9 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	headerHeight := gtx.Dp(listTopGap)
 	if sec.kind == sectionSearch && !narrow {
 		headerHeight = gtx.Dp(searchHeader)
-		offset(gtx, image.Pt(gtx.Dp(12), gtx.Dp(8)), func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints = layout.Exact(image.Pt(size.X-gtx.Dp(24), headerHeight-gtx.Dp(8)))
-			gtx.Constraints.Min.Y = 0
-			return l.search.Layout(gtx)
+		offset(gtx, image.Pt(gtx.Dp(12), (headerHeight-gtx.Dp(searchFieldHeight))/2), func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints = layout.Exact(image.Pt(size.X-gtx.Dp(24), headerHeight))
+			return l.search.Layout(gtx, catalog)
 		})
 	}
 
@@ -641,12 +628,12 @@ func (l *chatList) layoutRowWith(gtx layout.Context, r *surface, line *previewLi
 		}
 		if narrow {
 			right := image.Pt(avatarX+avatarPx+gtx.Dp(4), avatarY+avatarPx-gtx.Dp(16))
-			if c.Unread > 0 {
-				right.X -= drawBadgeRight(gtx, right, c.Unread, badgeBackground, badgeText) + gtx.Dp(2)
+			marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, gap: gtx.Dp(2)}
+			if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
+				marks.markMuted = chatMarkMuted(c, marks.mark)
 			}
-			if kind, ok := shownMark(gtx, c.Marks); ok {
-				drawMarkBadge(gtx, right, kind, chatMarkMuted(c, kind))
-			}
+			_, leaving := line.rowBadges().layout(gtx, right, marks)
+			leaving.Add(gtx.Ops)
 		} else {
 			textX := avatarX + avatarPx + pad
 			textWidth := size.X - margin - pad - textX
@@ -727,25 +714,14 @@ func (l *chatList) layoutRowText(gtx layout.Context, c model.Chat, line *preview
 	// unread mention or reaction.
 	lineY := area.Min.Y + gtx.Dp(22)
 	messageWidth := width
-	taken := 0
-	switch {
-	case c.Unread > 0:
-		taken = drawBadgeRight(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), c.Unread, badgeBackground, badgeText)
-	case c.Pinned:
-		// A pinned chat with nothing unread shows the pin where the counter
-		// would be, as Telegram Desktop's list does.
-		px := gtx.Dp(16)
-		offset(gtx, image.Pt(area.Max.X-px, lineY+gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-			return drawPin(gtx, px, textColor)
-		})
-		taken = px
+	// A pinned chat with nothing unread shows the pin where the counter would
+	// be, as Telegram Desktop's list does.
+	marks := rowMarks{unread: c.Unread, background: badgeBackground, foreground: badgeText, pinned: c.Pinned, pin: textColor, gap: gtx.Dp(4)}
+	if marks.mark, marks.marked = shownMark(gtx, c.Marks); marks.marked {
+		marks.markMuted = chatMarkMuted(c, marks.mark)
 	}
-	if kind, ok := shownMark(gtx, c.Marks); ok {
-		if taken > 0 {
-			taken += gtx.Dp(4)
-		}
-		taken += drawMarkBadge(gtx, image.Pt(area.Max.X-taken, lineY+gtx.Dp(1)), kind, chatMarkMuted(c, kind))
-	}
+	taken, leaving := line.rowBadges().layout(gtx, image.Pt(area.Max.X, lineY+gtx.Dp(1)), marks)
+	defer leaving.Add(gtx.Ops)
 	if taken > 0 {
 		messageWidth -= taken + gtx.Dp(8)
 	}

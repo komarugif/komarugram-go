@@ -58,6 +58,8 @@ animate as Material 3 describes, and every animation can be turned off.
 - `wdk/motion.go`: `SetAnimationsEnabled` / `AnimationsEnabled` turn
   animations off for a frame through `gtx.Values`. The messenger sets it
   every frame from `internal/motion` (the user's choice, power saving).
+  `AnimationKind` names the kinds the messenger's settings turn off one by one;
+  its bits are kept in them, so new kinds go last.
 - `wdk/ripple.go`: `Ripple`, the press ripple of Compose's Material 3
   (expands in 225 ms, fades in 75 ms and out 150 ms after the release),
   drawn from the presses of a `widget.Clickable`'s `History`. It replaces
@@ -199,7 +201,8 @@ animate as Material 3 describes, and every animation can be turned off.
   the farther the pointer goes; a click leaves it scrolling until a press
   or the wheel, a drag until the button is let go. An element that takes
   the middle button for itself calls `CancelAutoscroll` in the frame of
-  the press. `autoscroll.go`, `autoscroll_test.go`.
+  the press. `autoscroll.go`, `autoscroll_test.go`. `StopWheel` ends a
+  wheel's scrolling, for the list to be put elsewhere.
 
 ## Accessibility
 

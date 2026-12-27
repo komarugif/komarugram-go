@@ -153,6 +153,7 @@ type messageComposer struct {
 	pickerOpen, attachOpen bool
 	tab                    model.PickerTab
 	search                 widget.Editor
+	searchClear            searchClear
 	query                  string
 	due                    time.Time
 	generation             uint64

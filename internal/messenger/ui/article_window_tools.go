@@ -59,6 +59,7 @@ type articleSearch struct {
 	open           bool
 	focus          bool
 	field          widget.Editor
+	clear          searchClear
 	query          string
 	matches        []int
 	length         int
@@ -347,7 +348,7 @@ func (a *articleWindow) layoutTools(gtx layout.Context, bar int, from int, l loc
 		right -= gtx.Dp(4)
 		offset(gtx, image.Pt(from, 0), func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints = layout.Exact(image.Pt(max(right-from, 0), bar))
-			return layoutSearchFieldHint(gtx, &s.field, l.T("rich.search"))
+			return layoutSearchFieldHint(gtx, &s.field, &s.clear, l.T("rich.search"), l)
 		})
 		if s.focus {
 			s.focus = false

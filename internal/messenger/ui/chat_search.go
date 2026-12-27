@@ -10,12 +10,10 @@ import (
 	"time"
 
 	"gio-mw/token"
-	"gio-mw/wdk"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"komarugram/internal/crash"
@@ -31,9 +29,6 @@ const (
 	// chatSearchAhead is how close to the last found message the next page
 	// is asked for.
 	chatSearchAhead = 3
-	// highlightTime is how long a message gone to from a search stays
-	// tinted.
-	highlightTime = 1500 * time.Millisecond
 )
 
 // chatSearch searches the open chat, as Telegram Desktop's search in a chat
@@ -65,7 +60,15 @@ type chatSearch struct {
 	up     surface
 	down   surface
 	close  surface
+	clear  searchClear
 	loader loadingIndicator
+	// bar brings the search over the header and takes it away; told is the
+	// text and the counter it goes with, which closing it forgot.
+	bar  headBar
+	told struct {
+		field   widget.Editor
+		counter string
+	}
 }
 
 type chatSearchResult struct {
@@ -96,9 +99,22 @@ func (p *chatPage) closeChatSearch() {
 	if s.cancel != nil {
 		s.cancel()
 	}
+	if s.open {
+		s.told.field.SingleLine = true
+		s.told.field.SetText(s.field.Text())
+	}
 	s.field.SetText("")
 	s.open, s.typed, s.due, s.gen = false, "", time.Time{}, s.gen+1
 	s.query, s.results, s.count, s.next, s.loading, s.failed, s.current, s.older = "", nil, 0, "", false, false, -1, false
+}
+
+// searchDue is when text just typed is searched: once the typing settles, and
+// at once when there is nothing left to search.
+func searchDue(gtx layout.Context, text string) time.Time {
+	if text == "" {
+		return gtx.Now
+	}
+	return gtx.Now.Add(chatSearchDelay)
 }
 
 // start searches text from its first page.
@@ -197,7 +213,7 @@ func (p *chatPage) chatSearchUpdate(gtx layout.Context) {
 	}
 	text := strings.TrimSpace(s.field.Text())
 	if text != s.typed {
-		s.typed, s.due = text, gtx.Now.Add(chatSearchDelay)
+		s.typed, s.due = text, searchDue(gtx, text)
 	}
 	if !s.due.IsZero() {
 		if gtx.Now.Before(s.due) {
@@ -230,9 +246,7 @@ func (s *chatSearch) show(p *chatPage, i int) {
 		return
 	}
 	s.current = i
-	id := s.results[i].Key.MessageID
-	p.highlight, p.highlightUntil = id, time.Now().Add(highlightTime)
-	p.jumpTo(id)
+	p.jumpTo(s.results[i].Key.MessageID)
 }
 
 // counter tells which found message is shown of how many.
@@ -258,7 +272,6 @@ func (s *chatSearch) counter(l localization.Catalog) string {
 func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l localization.Catalog) {
 	s := &p.chatSearch
 	sc := scheme(gtx)
-	fillWindowSurface(gtx, sc.Surface.Color, size)
 	button := gtx.Dp(40)
 	pad := gtx.Dp(8)
 	right := size.X - pad
@@ -282,7 +295,13 @@ func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l loca
 	iconButton(&s.close, iconClear, l.T("chat_search.close"), true)
 	iconButton(&s.down, iconExpandMore, l.T("chat_search.newer"), s.current > 0)
 	iconButton(&s.up, iconExpandLess, l.T("chat_search.older"), s.current+1 < len(s.results) || s.next != "")
-	counter := s.counter(l)
+	field := &s.field
+	if s.open {
+		s.told.counter = s.counter(l)
+	} else {
+		field = &s.told.field
+	}
+	counter := s.told.counter
 	right -= gtx.Dp(4)
 	if s.loading && len(s.results) == 0 {
 		px := gtx.Dp(20)
@@ -305,61 +324,6 @@ func (p *chatPage) layoutChatSearch(gtx layout.Context, size image.Point, l loca
 	right -= gtx.Dp(8)
 	offset(gtx, image.Pt(pad, 0), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(max(right-pad, 0), size.Y))
-		return s.layoutField(gtx, l)
+		return layoutSearchField(gtx, field, &s.clear, l)
 	})
-	offset(gtx, image.Pt(0, size.Y-gtx.Dp(1)), func(gtx layout.Context) layout.Dimensions {
-		fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
-		return layout.Dimensions{}
-	})
-}
-
-// layoutField draws the field, a pill with the search icon, across the
-// middle of gtx.
-func (s *chatSearch) layoutField(gtx layout.Context, l localization.Catalog) layout.Dimensions {
-	return layoutSearchField(gtx, &s.field, l)
-}
-
-// layoutSearchField draws field as a pill with the search icon, across
-// the middle of gtx, as a search over a chat's header has it.
-func layoutSearchField(gtx layout.Context, field *widget.Editor, l localization.Catalog) layout.Dimensions {
-	return layoutSearchFieldHint(gtx, field, l.T("chat_search.hint"))
-}
-
-// layoutSearchFieldHint is layoutSearchField with hint in the empty field.
-func layoutSearchFieldHint(gtx layout.Context, field *widget.Editor, hint string) layout.Dimensions {
-	sc := scheme(gtx)
-	theme := wdk.GetMaterialTheme(gtx)
-	size := gtx.Constraints.Max
-	height := gtx.Dp(40)
-	top := (size.Y - height) / 2
-	offset(gtx, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, sc.SurfaceContainerHigh, image.Pt(size.X, height), height/2)
-		return layout.Dimensions{}
-	})
-	px := gtx.Dp(20)
-	offset(gtx, image.Pt(gtx.Dp(12), (size.Y-px)/2), func(gtx layout.Context) layout.Dimensions {
-		return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions {
-			return iconSearch(gtx, sc.SurfaceVariant.OnColor)
-		})
-	})
-	style := theme.Typescale[token.TypestyleBodyLarge]
-	field.LineHeight = style.LineHeight
-	field.Label = hint
-	textX := gtx.Dp(12) + px + gtx.Dp(10)
-	line := gtx.Sp(style.LineHeight)
-	fieldGtx := gtx
-	fieldGtx.Constraints = layout.Exact(image.Pt(max(size.X-textX-gtx.Dp(12), 0), line))
-	offset(fieldGtx, image.Pt(textX, (size.Y-line)/2), func(gtx layout.Context) layout.Dimensions {
-		if field.Len() == 0 {
-			label(gtx, hint, token.TypestyleBodyLarge, sc.SurfaceVariant.OnColor, 1)
-		}
-		color := op.Record(gtx.Ops)
-		paint.ColorOp{Color: sc.Surface.OnColor.AsNRGBA()}.Add(gtx.Ops)
-		text := color.Stop()
-		color = op.Record(gtx.Ops)
-		paint.ColorOp{Color: sc.Primary.Color.SetOpacity(token.OpacityLevel3).AsNRGBA()}.Add(gtx.Ops)
-		selection := color.Stop()
-		return field.Layout(gtx, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection)
-	})
-	return layout.Dimensions{Size: size}
 }

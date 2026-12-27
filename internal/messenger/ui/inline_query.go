@@ -78,6 +78,9 @@ type inlinePanel struct {
 	menu          inlineMenu
 	selected      int
 	tips          tooltips
+	// area is where the results are in the window, of areaSize.
+	area     viewerSource
+	areaSize image.Point
 }
 
 type inlineReply struct {
@@ -94,6 +97,11 @@ type inlineRow struct {
 	audio   *inlineAudioRow
 	line    int
 	box     image.Rectangle // relative to the start of its line
+	// source is where the viewer opens the picture from: shown is the one
+	// drawn, shownSize large.
+	source    viewerSource
+	shown     image.Image
+	shownSize image.Point
 }
 
 // Each request owns its reply channel. Dropping it also discards a late

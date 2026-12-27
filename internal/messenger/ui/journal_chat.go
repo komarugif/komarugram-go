@@ -50,6 +50,7 @@ func (p *chatPage) openJournal() {
 	}
 	v.jump = 0
 	v.start(p, v.source, "journal.empty", "journal.failed")
+	v.page.startButton = true
 	v.page.showJournal = func(id model.MessageID) { v.jump = id }
 	switch p.kind {
 	case model.KindUser:
@@ -189,7 +190,7 @@ func (p *chatPage) layoutJournal(gtx layout.Context, c model.Chat, l localizatio
 				tabs.Slide(gtx, image.Rectangle{Max: size}, draw)
 				return layout.Dimensions{Size: size}
 			}))
-	}, v.page)
+	}, v.page, nil)
 	v.layingOut = false
 	if v.jump != 0 {
 		target := v.jump

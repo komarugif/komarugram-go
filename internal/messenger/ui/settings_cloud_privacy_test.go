@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"gioui.org/layout"
 
@@ -206,4 +207,88 @@ func TestPrivacyExceptionIsSavedFromSettings(t *testing.T) {
 	if err != nil || !slices.Equal(after.Rule.Allow, []int64{groupID}) {
 		t.Fatalf("exception was not saved: %+v, %v", after, err)
 	}
+}
+
+// heldPrivacyStore answers a read of the settings of held once let.
+type heldPrivacyStore struct {
+	model.PrivacyStore
+	held model.PrivacyKey
+	let  chan struct{}
+}
+
+func (s heldPrivacyStore) ReadPrivacy(ctx context.Context, key model.PrivacyKey) (model.PrivacySettings, error) {
+	if key == s.held {
+		select {
+		case <-s.let:
+		case <-ctx.Done():
+			return model.PrivacySettings{}, ctx.Err()
+		}
+	}
+	return s.PrivacyStore.ReadPrivacy(ctx, key)
+}
+
+// TestPrivacyAnswerWhileDialogTakesNoInput has Telegram's answer come while
+// the dialog takes no clicks: as it closes, as Cancel is clicked, and under
+// the dialog of peer-to-peer calls. The choices made of the answer had not
+// been updated then, and drawing them panicked.
+func TestPrivacyAnswerWhileDialogTakesNoInput(t *testing.T) {
+	open := func(t *testing.T, key model.PrivacyKey) (*settingsApp, *privacySettings, func()) {
+		h := newSettingsApp(t, newSettingsPrefs(t), Services{}, false, image.Pt(650, 760))
+		v := h.app.settings.cloudPrivacy
+		t.Cleanup(v.leave)
+		store := heldPrivacyStore{PrivacyStore: v.source, held: key, let: make(chan struct{})}
+		v.source = store
+		h.show(settingsPrivacy)
+		v.rows[slices.Index(privacyKeys[:], key)].click.Click()
+		h.frame(nil)
+		if v.dialog == nil || v.dialog.loaded {
+			t.Fatal("the dialog does not wait for its settings")
+		}
+		// answer lets one read through, and returns once its result is there.
+		answer := func() {
+			t.Helper()
+			store.let <- struct{}{}
+			for deadline := time.Now().Add(10 * time.Second); len(v.dialog.load) == 0; time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatal("the settings were not read")
+				}
+			}
+		}
+		return h, v, answer
+	}
+	t.Run("closing", func(t *testing.T) {
+		h, v, answer := open(t, model.PrivacyPhone)
+		h.until("the dialog in sight", func() bool { return v.dialog.modal.Entered() })
+		v.dialog.modal.Close()
+		answer()
+		h.frame(nil)
+		h.until("the dialog closed", func() bool { return v.dialog == nil })
+	})
+	t.Run("cancel", func(t *testing.T) {
+		h, v, answer := open(t, model.PrivacyPhone)
+		h.until("the dialog in sight", func() bool { return v.dialog.modal.Entered() })
+		v.dialog.cancel.click.Click()
+		answer()
+		h.frame(nil)
+		h.until("the dialog closed", func() bool { return v.dialog == nil })
+	})
+	t.Run("under another", func(t *testing.T) {
+		h, v, answer := open(t, model.PrivacyCalls)
+		answer()
+		h.until("the calls' privacy", func() bool { return v.dialog.loaded })
+		v.dialog.p2p.click.Click()
+		h.frame(nil)
+		h.until("the peer-to-peer dialog", func() bool { return v.p2p != nil && v.p2p.loaded })
+		// Another session changes the calls' rule meanwhile.
+		if err := h.store.SavePrivacy(t.Context(), model.PrivacyCalls, model.PrivacySettings{},
+			model.PrivacySettings{Rule: model.PrivacyRule{Audience: model.PrivacyNobody}}); err != nil {
+			t.Fatal(err)
+		}
+		v.load(v.dialog)
+		answer()
+		h.frame(nil)
+		v.p2p.modal.Close()
+		h.until("the peer-to-peer dialog closed", func() bool { return v.p2p == nil })
+		h.until("the rule changed", func() bool { return v.dialog.audience.GetValue() == model.PrivacyNobody })
+	})
 }

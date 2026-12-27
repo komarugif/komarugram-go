@@ -127,6 +127,10 @@ type Global struct {
 	LastAccountID      string             `json:"last_account_id,omitempty"`
 	MotionMode         powersave.Mode     `json:"motion_mode"`
 	DisabledAnimations wdk.AnimationKind  `json:"disabled_animations,omitempty"`
+	// MessageAnimationsSplit is set once DisabledAnimations tells the
+	// animations in messages and of their deletion apart from their sending:
+	// one switch was for all three (splitMessageAnimations).
+	MessageAnimationsSplit bool `json:"message_animations_split,omitempty"`
 	// MotionSet is true once MotionMode was set: by the user, or to off for
 	// windows drawn by a software rasterizer (DefaultMotionOff).
 	MotionSet      bool            `json:"motion_set,omitempty"`
@@ -1154,6 +1158,7 @@ func parse(b []byte, strict bool) (fileData, error) {
 		data.Global.Journal.Days = 30
 	}
 	data.Global.Menus.migrateNavigation()
+	data.Global.splitMessageAnimations()
 	if !settingsAccessible(data.Global) {
 		// The separate drawer may have been the last way to open Settings.
 		menu := data.Global.Menus[NavigationMenu]
@@ -1466,9 +1471,19 @@ func (s *Store) SetMotion(mode powersave.Mode, lowBattery int) error {
 	})
 }
 
+// splitMessageAnimations keeps the choice of who turned the animations of
+// messages off while one switch was for all of them.
+func (g *Global) splitMessageAnimations() {
+	if !g.MessageAnimationsSplit && g.DisabledAnimations&wdk.AnimationMessageSend != 0 {
+		g.DisabledAnimations |= wdk.AnimationMessageContent | wdk.AnimationMessageDelete
+		g.MessageAnimationsSplit = true
+	}
+}
+
 func (s *Store) SetDisabledAnimations(changed, disabled wdk.AnimationKind) error {
 	return s.change(func(g *Global) {
 		g.DisabledAnimations = g.DisabledAnimations&^changed | disabled&changed
+		g.MessageAnimationsSplit = true
 	})
 }
 

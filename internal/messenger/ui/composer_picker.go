@@ -407,7 +407,15 @@ func (c *messageComposer) pickerLayout(gtx layout.Context, l localization.Catalo
 	})
 	inRect(gtx, image.Rect(pad, tabHeight+gtx.Dp(4), max(pad, size.X-pad), tabHeight+searchHeight-gtx.Dp(4)), func(gtx layout.Context) layout.Dimensions {
 		fillRounded(gtx, sc.SurfaceContainerLow, gtx.Constraints.Max, gtx.Dp(16))
-		return layout.Inset{Top: 7, Bottom: 4, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return flatEditor(gtx, &c.search, l.T("composer.search")) })
+		c.searchClear.update(gtx, &c.search)
+		area := image.Rectangle{Max: gtx.Constraints.Max}
+		dims := layout.Inset{Top: 7, Bottom: 4, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-c.searchClear.room(gtx, &c.search))
+			gtx.Constraints.Min.X = min(gtx.Constraints.Min.X, gtx.Constraints.Max.X)
+			return flatEditor(gtx, &c.search, l.T("composer.search"))
+		})
+		c.searchClear.layout(gtx, area, &c.search, l)
+		return dims
 	})
 	body := image.Rect(pad, tabHeight+searchHeight, size.X-pad, max(tabHeight+searchHeight, size.Y-footer))
 	// The content of a tab switched to slides in from its side and fades in.

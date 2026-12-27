@@ -16,7 +16,6 @@ import (
 	"komarugram/internal/messenger/model"
 
 	"gio-mw/token"
-	"gio-mw/wdk"
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/pointer"
@@ -38,6 +37,7 @@ type collectibleDialog struct {
 	close  surface
 	more   surface
 	copy   surface
+	loader loadingIndicator
 	result chan collectibleResult
 	cancel context.CancelFunc
 	info   *model.CollectibleUsername
@@ -105,6 +105,8 @@ func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog)
 		macro := op.Record(gtx.Ops)
 		dims := p.collectibleContent(gtx, d, l, mention)
 		content := macro.Stop()
+		// What Telegram tells takes more room than the ring it replaces.
+		dims.Size.Y = d.modal.height.Value(gtx, dims.Size.Y, true)
 		defer clip.UniformRRect(image.Rectangle{Max: dims.Size}, gtx.Dp(20)).Push(gtx.Ops).Pop()
 		fillRect(gtx, scheme(gtx).Surface.Color, dims.Size)
 		content.Add(gtx.Ops)
@@ -154,10 +156,7 @@ func (p *chatInfo) collectibleContent(gtx layout.Context, d *collectibleDialog, 
 				case d.err != nil:
 					return centeredLabel(gtx, mediaErrorText(d.err), token.TypestyleBodyMedium, sc.Error.Color, 0)
 				}
-				return exact(gtx, image.Pt(gtx.Dp(32), gtx.Dp(32)), func(gtx layout.Context) layout.Dimensions {
-					ring(gtx, gtx.Dp(32), 0, true, wdk.AnimationLoading)
-					return layout.Dimensions{Size: gtx.Constraints.Max}
-				})
+				return d.loader.sized(gtx, l, 32)
 			}), vspace(20),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if d.info == nil || d.info.URL == "" {

@@ -248,13 +248,31 @@ func messageLeavesRender(t *testing.T) {
 		dark  bool
 		fade  bool
 		ids   []model.MessageID
+		// days are the first messages of days after the first one.
+		days []model.MessageID
 	}{
-		{"dissolve", 1, false, false, []model.MessageID{16}},
-		{"dissolve-dark-2x", 2, true, false, []model.MessageID{16}},
-		{"dissolve-many", 1, false, false, []model.MessageID{14, 16, 18}},
-		{"fade", 1, false, true, []model.MessageID{16}},
+		{"dissolve", 1, false, false, []model.MessageID{16}, nil},
+		{"dissolve-dark-2x", 2, true, false, []model.MessageID{16}, nil},
+		{"dissolve-many", 1, false, false, []model.MessageID{14, 16, 18}, nil},
+		{"fade", 1, false, true, []model.MessageID{16}, nil},
+		{"day-first", 1, false, false, []model.MessageID{16}, []model.MessageID{16}},
+		{"day-first-fade", 1, false, true, []model.MessageID{16}, []model.MessageID{16}},
+		{"day-whole", 1, false, false, []model.MessageID{16}, []model.MessageID{16, 17}},
+		{"day-last", 1, false, false, []model.MessageID{16}, []model.MessageID{17}},
 	} {
-		h := leaveHarness(t, nil)
+		h := leaveHarness(t, func(messages []model.Message) {
+			for _, first := range look.days {
+				for i := first - 1; int(i) < len(messages); i++ {
+					messages[i].Date = messages[i].Date.Add(24 * time.Hour)
+				}
+			}
+			if len(look.days) > 0 {
+				// All in the past.
+				for i := range messages {
+					messages[i].Date = messages[i].Date.Add(-72 * time.Hour)
+				}
+			}
+		})
 		h.scale, h.dark = look.scale, look.dark
 		if look.scale > 1 {
 			h.width = 900
@@ -346,6 +364,56 @@ func TestErasedMessageLeaves(t *testing.T) {
 	h.frame()
 	if len(p.leavings) != 0 || p.moves != nil {
 		t.Fatal("a message left with an effect while animations are off")
+	}
+}
+
+// The first message of a day leaves its date, and its sender's name, to the
+// next one, whose row is higher for them: the messages stay where they are
+// until they move all the same, none over another, and the date does too.
+func TestErasedFirstOfDayMovesNoOther(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		first model.MessageID
+		up    bool
+	}{{"at the end", 16, false}, {"scrolled up", 6, true}} {
+		h := leaveHarness(t, func(messages []model.Message) {
+			for i := range messages {
+				days := 3
+				if i >= int(c.first)-1 {
+					days = 2
+				}
+				messages[i].Date = messages[i].Date.Add(-time.Duration(days) * 24 * time.Hour)
+			}
+		})
+		p := h.page
+		if c.up {
+			p.list.Position.First, p.list.Position.Offset, p.list.Position.BeforeEnd = 0, 0, true
+			h.frames(2)
+		}
+		next := c.first + 1
+		ids := []model.MessageID{c.first - 2, c.first - 1, next, next + 1, next + 2}
+		was := map[model.MessageID]int{}
+		for _, id := range ids {
+			was[id] = h.rowBox(id).Max.Y
+		}
+		rowTop := func(id model.MessageID) int { return h.rowBox(id).Min.Y - p.rows[id].bodyTop }
+		date := rowTop(c.first)
+		h.store.erase(c.first)
+		for frame := range 3 {
+			h.frame()
+			for _, id := range ids {
+				if at := h.rowBox(id).Max.Y + p.moves.shifts[id]; at != was[id] {
+					t.Errorf("%s, frame %d: message %d ends at %d, and ended at %d", c.name, frame, id, at, was[id])
+				}
+			}
+			if at := rowTop(next) + p.moves.shifts[next] + p.moves.parts[next].date; at != date {
+				t.Errorf("%s, frame %d: the date is at %d, and was at %d", c.name, frame, at, date)
+			}
+		}
+		h.frames(int((leaveHold+leaveMove)/(16*time.Millisecond)) + 2)
+		if p.moves != nil {
+			t.Fatalf("%s: the rows are still on their way", c.name)
+		}
 	}
 }
 

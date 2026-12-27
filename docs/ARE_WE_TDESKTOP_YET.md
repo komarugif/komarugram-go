@@ -493,7 +493,7 @@ claude/*, animation-switches, better-chats) изменений списка ча
 | Пузыри и группировка одного автора | ✅ | [td] | Стиль пузырей — [fork] materialgram: `bubbleJoin`/`joinGap` в `internal/messenger/ui/history_bubble.go`: окно 15 минут, аватар и имя — по одному на группу; Saved Messages группирует по пересылке. |
 | Галочки и статус отправки | ✅ | [td] | Отправляется/ошибка/повтор: `internal/messenger/ui/history_send.go`, `send_state.go`; черновик бота (`Streaming`) и локальный `Sending` рисуются там же. |
 | Служебные сообщения текстом действия | ✅/🟡 | [td] | Порт `prepareServiceTextForMessage`: `localization.Service` (+ `service.go` в `internal/messenger/tgstore`): 26 видов действий — join/leave, смены названия и фото, pin, звонки, group call, screenshot, TTL, темы, boost, обои, game score, no_forwards, suggest photo, web_view_data, community, paid messages. Не хватает подарков/розыгрышей/платежей — см. ниже. |
-| Цитаты-ответы с переходом | ✅ | [td] | Пузырь-ответ ведёт к сообщению; скачок — `internal/messenger/ui/history_jump.go`, анимация кольца (`history_jump_ring_test.go`). Свернутые цитаты в тексте — `quoteBlock` в `history_text_blocks.go`. |
+| Цитаты-ответы с переходом | ✅ | [td] | Пузырь-ответ ведёт к сообщению: история плавно доезжает, сообщение встаёт посередине и подсвечивается с затуханием (`internal/messenger/ui/history_glide.go`). Подсвечивается всё сообщение, а не процитированная часть. Свернутые цитаты в тексте — `quoteBlock` в `history_text_blocks.go`. |
 | Пересланные и заголовки пересылок | ✅ | [td] | «Переслано от…» с аватаркой и переходом (`history_bubble.go`, `forward_open_test.go`). |
 | Пересылка сообщений | ✅ | [td] | [branch] `feat/better-forwarding`: до 20 чатов сразу, без автора и описаний, предпросмотр прямо в диалоге (tdesktop показывает его в чате). Очередь пересылает по одному чату с паузой 2 секунды и ждёт, если просит Telegram. `ui/forward_picker.go`, `ui/forward_preview.go`, `tgstore/outbox.go`. |
 | Реакции: показ, постановка, список | ✅ | [td] | `internal/messenger/ui/reactions.go`, меню-полоса и список поставивших (`getMessageReactionsList`); двойной клик — быстрая реакция. Постановка вживую не проверялась. |
@@ -827,7 +827,7 @@ PLAN.md фильтры поиска (их и не переносили) и де�
   поле поверх шапки, найденное новее первым, кнопки «к более раннему и
   позднему», Enter — к более раннему, счётчик «N из M» (`counter`,
   `chat_search.go:239`; `model.ChatSearchPage.Count`), найденное тонируется
-  на 1,5 с (`highlightTime`, `chat_search.go:36`). У tdesktop — поиск в шапке
+  с затуханием за 3,5 с, как у tdesktop (`history_glide.go`). У tdesktop — поиск в шапке
   (`history/view/history_view_top_bar_widget.cpp`) и переходы кнопками по
   углам (`history_view_corner_buttons.h`).
 - ✅ **Поиск по форуму и тредам** [td]. `tgstore.Store.SearchForum`
@@ -899,7 +899,7 @@ not saved» (`tgstore/forum_search.go:22`, `search.go:549`) — и у tdesktop �
    сохранные чаты ищутся как чаты по заголовку, отдельной вкладки у tdesktop
    нет.
 5. **Подсветка вхождений внутри найденного сообщения** — 🟡: сообщение
-   тонируется целиком (`highlightTime`), слова запроса не подсвечиваются
+   тонируется целиком (`messageTint`), слова запроса не подсвечиваются
    в тексте; у tdesktop подсвечиваются вхождения
    (`history_view_search_*`).
 
@@ -1288,7 +1288,10 @@ WebView на Android. Покрытие
 
 Наши разделы (`internal/messenger/ui/settings*.go`): Оформление
 (`settings_look.go`: тема, акцент, прозрачность, блюр), Анимации
-(`settings_animations.go`), Чаты (`settings_chats.go`), Эмодзи
+(`settings_animations.go`: каждый вид отдельно, среди них отправка сообщения,
+анимации внутри сообщения и его удаление,
+выборка сообщений, вложений и чатов, кнопки в шапке чата, выезд
+страниц-разделов и счётчики чата, как в WebK), Чаты (`settings_chats.go`), Эмодзи
 (`settings_emoji.go`: свои наборы), Шрифты (`settings_fonts.go`),
 Фильтры (`settings_filters.go`: регэкспы), Папки (`settings_folders.go`),
 Архив и глушение (`settings_archive_mute.go`), Язык (`settings_language.go`:

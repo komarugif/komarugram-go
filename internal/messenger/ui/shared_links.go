@@ -14,6 +14,7 @@ import (
 
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/widget"
 )
@@ -21,6 +22,7 @@ import (
 type sharedLinkRow struct {
 	open  widget.Clickable
 	links []widget.Clickable
+	tint  selectionFade
 }
 
 // Link entities use UTF-16 offsets. Styling entities never enter this renderer.
@@ -52,7 +54,7 @@ func sharedURLs(m model.Message) []string {
 	}
 	return out
 }
-func (p *chatInfo) linkRow(gtx layout.Context, m model.Message, l localization.Catalog) layout.Dimensions {
+func (p *chatInfo) linkRow(gtx layout.Context, m model.Message, l localization.Catalog) (dims layout.Dimensions) {
 	urls := sharedURLs(m)
 	if len(urls) == 0 {
 		return layout.Dimensions{}
@@ -88,6 +90,14 @@ func (p *chatInfo) linkRow(gtx layout.Context, m model.Message, l localization.C
 			snippet = w.Description
 		}
 	}
+	// The selection's color goes under the card, as under a message.
+	row := gtx
+	card := op.Record(gtx.Ops)
+	defer func() {
+		call := card.Stop()
+		selectionTint(row, r.tint.step(row, p.renderer.selection.selected[m.Key.MessageID], selectionFading), dims.Size)
+		call.Add(row.Ops)
+	}()
 	// On the chat's wallpaper, a card is as its incoming messages are.
 	fill := scheme(gtx).Surface.Color
 	if p.renderer.appearance != nil && p.themes != nil {

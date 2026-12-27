@@ -37,7 +37,13 @@ func TestReplyQuoteJumpWaitsForNextLayout(t *testing.T) {
 		t.Fatalf("the click moved the list during its layout: first %d", p.list.Position.First)
 	}
 	h.frame()
-	if first := p.list.Position.First; first != 49 {
-		t.Fatalf("the next layout stopped at %d, want 49", first)
+	for range 60 {
+		h.frame()
+	}
+	pos := p.list.Position
+	top := int(p.heights.Prefix(49)-p.heights.Prefix(pos.First)) - pos.Offset
+	bottom := int(p.heights.Prefix(50)-p.heights.Prefix(pos.First)) - pos.Offset
+	if top <= 0 || bottom >= p.viewHeight {
+		t.Fatalf("the message is at %d to %d of a view %d high", top, bottom, p.viewHeight)
 	}
 }

@@ -143,16 +143,22 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 				defer clip.UniformRRect(image.Rectangle{Max: body.Size()}, r).Push(gtx.Ops).Pop()
 			}
 			b.grid.viewport = gtx.Constraints.Max.Y
+			b.areaSize = gtx.Constraints.Max
+			b.area.update(gtx, p.tileViewer)
+			defer b.area.track(gtx, p.tileViewer, b.areaSize)
 			return b.list.Layout(gtx, len(b.grid.lines), func(gtx layout.Context, n int) layout.Dimensions {
 				line := b.grid.lines[n]
 				for i := line.first; i < line.end; i++ {
 					r := b.rows[i]
+					r.source.update(gtx, p.tileViewer)
 					if r.audio != nil && r.audio.send.Clicked(gtx) {
 						c.sendInline(i)
 					} else if r.preview != nil && r.preview.Clicked(gtx) {
 						c.actInline(p, i, true)
+						c.travelInline(gtx, p, i)
 					} else if !r.disabled() && r.button.Clicked(gtx) {
 						c.chooseInline(p, i)
+						c.travelInline(gtx, p, i)
 					}
 					inRect(gtx, r.box, func(gtx layout.Context) layout.Dimensions {
 						return r.layout(gtx, p, b, i == b.selected, l)
@@ -171,6 +177,36 @@ func (c *messageComposer) layoutInline(gtx layout.Context, p *chatPage, pad, abo
 	if !loading && status == "" {
 		c.layoutInlineMenu(gtx, p, body, l)
 	}
+}
+
+// travelInline has the viewer, if row i was just opened in it, come from the
+// row's picture.
+func (c *messageComposer) travelInline(gtx layout.Context, p *chatPage, i int) {
+	b, v := &c.inline, p.tileViewer
+	if v == nil || !v.open || v.inline == nil || i >= len(b.rows) || v.current != model.MessageID(i+1) {
+		return
+	}
+	r := b.rows[i]
+	view := image.Rectangle{}
+	if b.area.known {
+		view = image.Rectangle{Min: b.area.at, Max: b.area.at.Add(b.areaSize)}
+	}
+	fit := widget.Cover
+	if r.result.Kind == model.InlineSticker {
+		fit = widget.Contain
+	}
+	tile := viewerOpenTile{
+		picture: r.shown, shape: clip.UniformRRect(image.Rectangle{Max: r.shownSize}, gtx.Dp(8)), fit: fit, position: layout.Center,
+		round: v.rounds != nil,
+	}
+	v.travelFrom(gtx, &r.source, tile, r.source.at, r.source.known, view, p.animate)
+}
+
+// picture draws the row's picture with draw, the size of gtx, which returns
+// it, nil while there is none.
+func (r *inlineRow) picture(gtx layout.Context, draw func(layout.Context) image.Image) {
+	r.shownSize = gtx.Constraints.Max
+	r.shown = draw(gtx)
 }
 
 func inlineLabels(r model.InlineResult, l localization.Catalog) (title, desc, domain string) {
@@ -235,7 +271,7 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	}
 	if b.gallery {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, style.radius).Push(gtx.Ops).Pop()
-		r.tile(gtx, p, b, l)
+		r.picture(gtx, func(gtx layout.Context) image.Image { return r.tile(gtx, p, b, l) })
 		if !r.disabled() {
 			style.tips = &b.tips
 		}
@@ -258,6 +294,8 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 			stroke(gtx, image.Rectangle{Max: size}.Inset(gtx.Dp(2)), gtx.Dp(6), gtx.Dp(3), accent.AsNRGBA())
 		}
 		// Draw the state layer on top of opaque media.
+		// The pointer is followed over the button, which takes it.
+		defer r.source.track(gtx, p.tileViewer, size)
 		return r.button.Layout(gtx, size, style, nil)
 	}
 	side := min(gtx.Dp(64), size.X)
@@ -266,7 +304,8 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	thumb := image.Rect(x, y, x+side, y+side)
 	dims := r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
-			return inlinePicture(gtx, p, r.result, title)
+			r.picture(gtx, func(gtx layout.Context) image.Image { return inlinePicture(gtx, p, r.result, title) })
+			return layout.Dimensions{Size: thumb.Size()}
 		})
 		left := x + side + gtx.Dp(12)
 		if left+gtx.Dp(10) < size.X {
@@ -295,6 +334,10 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 		return layout.Dimensions{Size: size}
 	})
 	// Register after the row so the thumbnail owns clicks within its bounds.
+	defer inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
+		r.source.track(gtx, p.tileViewer, thumb.Size())
+		return layout.Dimensions{}
+	})
 	if r.preview != nil {
 		inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
 			return r.preview.Layout(gtx, thumb.Size(), surfaceStyle{
@@ -305,7 +348,7 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	return dims
 }
 
-func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l localization.Catalog) {
+func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l localization.Catalog) image.Image {
 	v := r.result
 	loading := false
 	if (v.Kind == model.InlineGIF || v.Kind == model.InlineSticker) && v.Content != nil && p.media != nil && p.images != nil {
@@ -325,12 +368,12 @@ func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l loca
 			}
 			widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
 			status.Hole.Draw(gtx, size, pagevideo.Style{Contain: !cover})
-			return
+			return im
 		}
 	}
 	drawn, pending := inlineThumbnail(gtx, p, v)
-	if drawn {
-		return
+	if drawn != nil {
+		return drawn
 	}
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if loading || pending {
@@ -349,9 +392,12 @@ func (r *inlineRow) tile(gtx layout.Context, p *chatPage, b *inlinePanel, l loca
 		gtx.Constraints = layout.Exact(image.Pt(d, d))
 		return icon(gtx, scheme(gtx).Primary.Color)
 	})
+	return nil
 }
 
-func inlineThumbnail(gtx layout.Context, p *chatPage, r model.InlineResult) (drawn, loading bool) {
+// inlineThumbnail draws the thumbnail of r, and returns it, nil while there is
+// none.
+func inlineThumbnail(gtx layout.Context, p *chatPage, r model.InlineResult) (drawn image.Image, loading bool) {
 	size := gtx.Constraints.Max
 	media, kind := r.Thumb, model.MessagePhoto
 	if media == nil && (r.Kind == model.InlinePhoto || r.Kind == model.InlineSticker) {
@@ -369,21 +415,21 @@ func inlineThumbnail(gtx layout.Context, p *chatPage, r model.InlineResult) (dra
 				fit = widget.Contain
 			}
 			widget.Image{Src: p.images.Op(im), Fit: fit}.Layout(gtx)
-			return true, false
+			return im, false
 		}
-		return false, status.Loading
+		return nil, status.Loading
 	}
-	return false, false
+	return nil, false
 }
 
-func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) layout.Dimensions {
+func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title string) image.Image {
 	size := gtx.Constraints.Max
-	if drawn, _ := inlineThumbnail(gtx, p, r); drawn {
-		return layout.Dimensions{Size: size}
+	if drawn, _ := inlineThumbnail(gtx, p, r); drawn != nil {
+		return drawn
 	}
 	sc := scheme(gtx)
 	fillRounded(gtx, sc.Primary.Color.SetOpacity(0.12), size, size.X/2)
-	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		icon := iconFileRow
 		switch r.Kind {
 		case model.InlineAudio:
@@ -405,4 +451,5 @@ func inlinePicture(gtx layout.Context, p *chatPage, r model.InlineResult, title 
 		gtx.Constraints = layout.Exact(image.Pt(d, d))
 		return icon(gtx, sc.Primary.Color)
 	})
+	return nil
 }

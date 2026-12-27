@@ -77,12 +77,14 @@ type newsList struct {
 	next         surface
 }
 type newsPage struct {
-	settings                                                  modal
-	settingsItem, settingsClose                               surface
-	switches                                                  *toggle.Toggle[string]
-	follow, showReactionsUnder                                bool
-	wide, panelOpen, indexShown                               bool
-	panelMotion                                               wdk.FloatTween
+	settings                    modal
+	settingsItem, settingsClose surface
+	switches                    *toggle.Toggle[string]
+	follow, showReactionsUnder  bool
+	wide, panelOpen, indexShown bool
+	panelMotion                 wdk.FloatTween
+	// slide slides what opens over the panel's discussion.
+	slide                                                     pageSlide
 	panelClose                                                surface
 	sidePost                                                  *newsPost
 	site                                                      *siteView
@@ -113,6 +115,7 @@ type newsPage struct {
 	more, searchItem, refreshItem, interestsItem, closeSearch surface
 	searching                                                 bool
 	field                                                     widget.Editor
+	fieldClear                                                searchClear
 	query                                                     string
 	due                                                       time.Time
 	results                                                   newsList
@@ -630,14 +633,20 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 				p.showDiscussion(a, p.sidePost)
 			}
 			if a.thread != nil && a.thread.news {
-				return a.layoutComments(gtx, a.catalog())
+				return p.slide.layout(gtx, func(gtx layout.Context) pagePath {
+					thread := a.thread
+					a.layoutComments(gtx, a.catalog())
+					return pagePath{thread: thread, over: a.comments.over}
+				})
 			}
+			p.slide.forget()
 			navigationButton(gtx, &p.panelClose, iconClose, a.catalog().T("audio.close"))
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return label(gtx, a.catalog().T("news.no_discussion"), token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 1)
 			})
 		})
 	} else if !p.panelOpen {
+		p.slide.forget()
 		p.sidePost = nil
 		if a.thread != nil && a.thread.news {
 			a.closeComments()
@@ -703,7 +712,7 @@ func (p *newsPage) layoutFeed(gtx layout.Context, a *App) layout.Dimensions {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 					layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 						if p.searching {
-							return layoutSearchFieldHint(gtx, &p.field, l.T("news.search_hint"))
+							return layoutSearchFieldHint(gtx, &p.field, &p.fieldClear, l.T("news.search_hint"), l)
 						}
 						return p.tabs.Layout(gtx, []string{l.T("news.for_you"), l.T("news.added")}, int(p.tab))
 					}),
@@ -788,6 +797,7 @@ func (p *newsPage) layoutList(gtx layout.Context, a *App) layout.Dimensions {
 	if offerAt < 0 {
 		p.auto.offer.height = 0
 	}
+	defer a.history.boundViewer(gtx, a.window.Motion.AnimationsEnabled())()
 	dims := v.list.Layout(gtx, len(v.posts)+1, func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 12, Left: 12, Right: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			// The offer to translate stands over its post, in the same

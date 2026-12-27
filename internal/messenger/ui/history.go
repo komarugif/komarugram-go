@@ -72,6 +72,10 @@ type messageRow struct {
 	// attachmentPressed is the album member under the press, or zero
 	// when the click would select the whole message.
 	attachmentPressed model.MessageID
+	// tint is the selection's color under the row, and pick the mark over
+	// its tile, in an album or a section of a profile.
+	tint selectionFade
+	pick tileSelection
 	// partPress takes right presses on a part of an album, which tell the
 	// menu the part.
 	partPress byte
@@ -143,7 +147,7 @@ type messageRow struct {
 	mediaReveal   spoilerReveal
 	mediaRevealed bool
 	// A separate tag observes the click position without taking the click.
-	viewerRelease byte
+	viewerSource viewerSource
 	// ring shows how far the row's media or file downloaded; plate is
 	// how much the plate over its video shows, which hovering hides.
 	ring  downloadRing
@@ -196,8 +200,11 @@ type chatPage struct {
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
 	hideDiscussionRoot bool
-	gramTransferCard   walletCardBackground
-	walletPrivate      func() bool
+	// profileFiles is set for the page that draws the files of a profile's
+	// sections, not a chat.
+	profileFiles     bool
+	gramTransferCard walletCardBackground
+	walletPrivate    func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
 	// after the last one it held. Its end was not the chat's: a list at it
 	// does not follow the end as a page comes (see rebuild).
@@ -233,8 +240,10 @@ type chatPage struct {
 	// edits is the history of a message's edits, over the page, whose own
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits                       editsView
-	journal                     journalView
+	edits   editsView
+	journal journalView
+	// over is what the last frame drew in place of the page.
+	over                        pageOver
 	journalVisible              func() bool
 	journalPrefs                func() preferences.Visibility
 	showJournal                 func(model.MessageID)
@@ -271,10 +280,11 @@ type chatPage struct {
 	// chatSearch searches the chat; chatMenu is the menu of its header.
 	chatSearch chatSearch
 	chatMenu   chatMenu
-	// highlight is the message a search went to, tinted until
-	// highlightUntil; infoAsked, set when the menu asks for the chat's info.
-	highlight      model.MessageID
-	highlightUntil time.Time
+	// glide is the history's way to a message, nil when it is on none, and
+	// tint what tells the message it went to; infoAsked, set when the menu
+	// asks for the chat's info.
+	glide *historyGlide
+	tint  messageTint
 	// writing turns in the footer of the drafts bots stream.
 	writing loadingIndicator
 	// rowTop is where the row laid out is in the history, as the last
@@ -439,8 +449,9 @@ type chatPage struct {
 	shapesDone   chan shapesResult
 	shapesAsking bool
 	// loadStart is when the loads the ring stands for began, and loadLast
-	// when one was last seen (loadRing).
+	// when one was last seen; loadShown is set while it shows (loadRing).
 	loadStart, loadLast time.Time
+	loadShown           bool
 	// leaps counts the leaps the history asked for, for the profiler.
 	leaps int
 	// reserveDone brings the reserve worked out off the frame, and
@@ -476,6 +487,12 @@ type chatPage struct {
 	link                                       string
 	// jump is a jump to an end of a thread, waiting for its load.
 	jump jump
+	// jumpMotion brings and takes away toEnd, toStart and retry.
+	jumpMotion [3]cornerMotion
+	// startButton is set for a page with a button to its start: the journal.
+	startButton bool
+	// startAsked is set when the menu asks for the start of the chat.
+	startAsked bool
 	// openEnd is a chat explicitly opened at its newest message.
 	openEnd int64
 	// flights are the messages that fly from the composer to their places.
@@ -536,7 +553,7 @@ type chatPage struct {
 	openInlineAudio func(chatReturn) *messageComposer
 	// openBoxFiles shows files of the box of files in the viewer, isolated
 	// from the chat; closed is told when it closes.
-	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func())
+	openBoxFiles func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer
 	// openArticle shows the whole of rich message m, at its anchor
 	// fragment unless it is empty; nil when it cannot.
 	openArticle func(m model.Message, fragment string)
@@ -615,8 +632,10 @@ type chatPage struct {
 	// it, and moves the rows around them on their way into their places;
 	// leavingOut is set while the leavings are laid out, and deleteEffect
 	// tells how a message leaves (history_leave.go).
-	leavings     []*leaving
-	moves        *rowMoves
+	leavings []*leaving
+	moves    *rowMoves
+	// moving is what the row being laid out has out of its place.
+	moving       rowParts
 	leavingOut   bool
 	deleteEffect func() preferences.DeleteEffect
 	// snapshotting is set while the rows of a snapshot are laid out; shot
@@ -984,6 +1003,12 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.dirty = map[model.MessageID]model.MessageLayout{}
 		p.restored = false
 		p.jump = jumpNone
+		p.startAsked = false
+		if g := p.glide; g != nil && !g.start.IsZero() {
+			// On its way over the history before, not to where this one
+			// opens.
+			p.glide = nil
+		}
 		p.flights = nil
 		p.leavings, p.moves = nil, nil
 		p.link = ""
@@ -1106,10 +1131,10 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.olderAbove, p.newerNow = history.HasOlder, history.HasNewer
 		// The messages erased while in view leave it, and the rows around
 		// them move into their places.
-		gone, tops, anchor := p.leavers(gtx, history.Messages, env)
+		gone, olds, anchor := p.leavers(gtx, history.Messages, env)
 		p.rebuild(history.Messages, env)
 		p.startFlights(gtx, prev, animate)
-		p.startLeaving(gtx, gone, tops, anchor)
+		p.startLeaving(gtx, gone, olds, anchor, l)
 	}
 	p.askShapes()
 	p.newerBelow = history.HasNewer
@@ -1136,11 +1161,20 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.restored = true
 	}
 	p.finishJump(history)
+	p.updateTint(gtx, history.LoadingOlder || history.LoadingNewer)
 	if p.openEnd == c.ID && len(p.messages) > 0 {
 		p.openEnd = 0
 		p.scrollToEnd(history)
+		if p.glide != nil {
+			// It is opened there.
+			p.glide.placed = true
+		}
 	}
 	p.askReserve(history)
+	if p.startAsked && len(p.messages) > 0 {
+		p.startAsked = false
+		p.scrollToStart(history)
+	}
 	if p.composer != nil && p.composer.takeSentJump(c.ID) {
 		// A message sent goes to the end of the history, wherever it was
 		// scrolled, as in Telegram's clients.
@@ -1263,17 +1297,21 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.overlayTold = ""
 		p.selectionEvents(gtx)
 		p.viewHeight = gtx.Constraints.Max.Y
-		p.viewerBounds = image.Rectangle{}
-		if p.tileViewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			if at, ok := p.tileViewer.openPointer.origin(gtx, &p.viewerArea, 1); ok {
-				p.viewerBounds = image.Rectangle{Min: at, Max: at.Add(gtx.Constraints.Max)}
-			}
-		}
+		defer p.boundViewer(gtx, animate)()
 		defer func() { p.rowTopKnown = false }()
 		above := len(p.above)
 		rows := above + len(p.messages) + len(p.below)
 		p.holdMedia()
-		dims := p.list.Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
+		// While messages come at its end, the list is as much higher as it is
+		// under its place, and cut at the view: the rows that go out at the
+		// top are there to go.
+		lift := p.historyLift(gtx, l)
+		view := gtx.Constraints.Max
+		lgtx := gtx
+		lgtx.Constraints = layout.Exact(view.Add(image.Pt(0, lift)))
+		area := clip.Rect{Max: view}.Push(gtx.Ops)
+		p.startGlide(gtx, history, cover, l)
+		p.list.Layout(lgtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
 			i := row - above
 			if i < 0 || i >= len(p.messages) {
 				// Above and below what is loaded, the rows let go of and
@@ -1296,7 +1334,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			case p.heights == nil:
 			case !pos.BeforeEnd:
 				// At its end, the history ends at the bottom of the view.
-				p.rowTop = int(p.heights.Prefix(row)) - max(0, int(p.heights.Total())-p.viewHeight)
+				p.rowTop = int(p.heights.Prefix(row)) - max(0, int(p.heights.Total())-p.viewHeight) + lift
 				p.rowTopKnown = true
 			case pos.First < rows:
 				p.rowTop = int(p.heights.Prefix(row)-p.heights.Prefix(pos.First)) - pos.Offset
@@ -1316,9 +1354,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			if shift != 0 {
 				moved = op.Offset(image.Pt(0, shift)).Push(gtx.Ops)
 			}
-			dims := p.flyingRow(gtx, i, p.viewHeight-tail+flightFrom, end, func(gtx layout.Context) layout.Dimensions {
+			p.moving = p.moveParts(gtx, msg.Key.MessageID)
+			dims := p.flyingRow(gtx, i, p.viewHeight-tail+flightFrom, end, lift, func(gtx layout.Context) layout.Dimensions {
 				return p.row(gtx, msg, date, p.joins[i], l, animate)
 			})
+			p.moving = rowParts{}
 			if shift != 0 {
 				moved.Pop()
 			}
@@ -1340,9 +1380,8 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.keepMeasure(msg, height, env, !p.edgeRow(i))
 			return dims
 		})
-		if p.tileViewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			trackViewerRelease(gtx, &p.viewerArea, gtx.Constraints.Max)
-		}
+		area.Pop()
+		p.endGlide()
 		p.releaseMedia(gtx, gtx.Now)
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
@@ -1350,7 +1389,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.stickyDate(gtx)
 		p.selectionAreas(gtx)
 		p.menuArea(gtx, top)
-		return dims
+		return layout.Dimensions{Size: view}
 	})
 	p.layoutFloatingRound(body, cover, l, animate)
 	var composerBackdrop *blurBackdrop
@@ -1425,6 +1464,22 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		}
 	}
 	return layout.Dimensions{Size: size}
+}
+
+// boundViewer takes where the view of a list of pictures, the size of gtx, is
+// in the window as one of them is clicked, for the viewer to open from what is
+// seen of it. It returns what follows the pointer there, called once the list
+// is laid out.
+func (p *chatPage) boundViewer(gtx layout.Context, animate bool) (track func()) {
+	p.viewerBounds = image.Rectangle{}
+	if p.tileViewer == nil || !animate || !gtx.Enabled() || !wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
+		return func() {}
+	}
+	size := gtx.Constraints.Max
+	if at, ok := p.tileViewer.openPointer.origin(gtx, &p.viewerArea, 1); ok {
+		p.viewerBounds = image.Rectangle{Min: at, Max: at.Add(size)}
+	}
+	return func() { trackViewerRelease(gtx, &p.viewerArea, size) }
 }
 
 // layoutDialogs draws the page's dialogs over all of it, the header of

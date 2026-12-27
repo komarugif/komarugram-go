@@ -96,20 +96,44 @@ type dissolvePicture struct {
 // from where they were before a message among them left.
 type rowMoves struct {
 	started time.Time
-	// olds are where the rows' tops were in the view; shifts, how far
-	// each was from where it is now. The shifts are guessed before the
-	// frame that lays the history out anew, and taken from it after: the
-	// olds are let go of then.
-	olds   map[model.MessageID]int
+	// olds are where the rows were in the view; shifts, how far each was
+	// from where it is now. The shifts are guessed before the frame that
+	// lays the history out anew, and taken from it after: the olds are let
+	// go of then.
+	olds   map[model.MessageID]oldRow
 	shifts map[model.MessageID]int
+	// parts are of the rows that got more than they had from the message
+	// that left before them.
+	parts map[model.MessageID]rowParts
 }
 
+// oldRow is a row that stays, as it was in the view before others left.
+type oldRow struct {
+	// top is of the row, and bottom of its bubble, height high.
+	top, bottom, height int
+	// after is set under a message that left. Such a row may grow by what
+	// that one had, the date or the sender's name: it grows up, into the
+	// room left, and its bubble's bottom stays where it was.
+	after bool
+	join  bubbleJoin
+	date  bool
+	// dateTop is where the row was whose date this one has now, while
+	// dateMoves.
+	dateTop   int
+	dateMoves bool
+}
+
+// rowParts tells what a row on its way has out of its place: date is how far
+// under its place in the row the date is, and cut how much of the bubble's
+// top is not there yet, the sender's name it got.
+type rowParts struct{ date, cut int }
+
 // leavers are the rows in view that next, the messages the history is to
-// show, lacks because their messages were erased; and tops, where the top
-// of every row in view is, for those that stay to move from.
-func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.RenderEnvironment) (rows []goneRow, tops map[model.MessageID]int, anchor model.MessageID) {
+// show, lacks because their messages were erased; and olds, where every row
+// in view that stays is, to move from.
+func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.RenderEnvironment) (rows []goneRow, olds map[model.MessageID]oldRow, anchor model.MessageID) {
 	source, ok := p.source.(model.ErasedMessages)
-	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) || !p.restored || p.heights == nil || env != p.env || len(next) >= len(p.messages) {
+	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) || !p.restored || p.heights == nil || env != p.env || len(next) >= len(p.messages) {
 		return nil, nil, 0
 	}
 	above := len(p.above)
@@ -126,19 +150,30 @@ func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.R
 			stays[part.Key.MessageID] = true
 		}
 	}
-	tops = map[model.MessageID]int{}
+	olds = map[model.MessageID]oldRow{}
 	last := -1
+	// dated is the row of the date whose messages all left so far.
+	dateTop, dated, after := 0, false, false
 	for i := lo; i < hi; i++ {
 		m := p.messages[i]
 		id := m.Key.MessageID
 		top := int(p.heights.Prefix(above+i)-p.heights.Prefix(pos.First)) - pos.Offset + p.moveShift(gtx, id)
 		if stays[id] {
-			tops[id] = top
+			old := oldRow{top: top, bottom: top, after: after, join: p.joins[i], date: p.dayStart[i], dateTop: dateTop, dateMoves: dated && !p.dayStart[i]}
+			if r := p.rows[id]; r != nil {
+				old.bottom, old.height = top+r.bodyTop+r.bodySize.Y, r.bodySize.Y
+			}
+			olds[id] = old
+			dated = false
 			if anchor == 0 || last == i-1 {
 				// The one after those that leave, or the first in view.
 				anchor = id
 			}
 			continue
+		}
+		after = true
+		if p.dayStart[i] {
+			dateTop, dated = top, true
 		}
 		r := p.rows[id]
 		if r == nil || r.bodySize.X <= 0 || r.bodySize.Y <= 0 || m.Local() || m.Deleted {
@@ -163,14 +198,21 @@ func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.R
 	if len(rows) == 0 {
 		return nil, nil, 0
 	}
-	return rows, tops, anchor
+	return rows, olds, anchor
 }
 
 // startLeaving sets rows leaving the view, and the rows that stay moving
-// from tops into their places in the history as it is now.
-func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, tops map[model.MessageID]int, anchor model.MessageID) {
+// from olds into their places in the history as it is now.
+func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, olds map[model.MessageID]oldRow, anchor model.MessageID, l localization.Catalog) {
 	if len(rows) == 0 {
 		return
+	}
+	for i, m := range p.messages {
+		// A row with another date, or joined otherwise, is of another
+		// height than is known: the guess is to be of the new one.
+		if old, ok := olds[m.Key.MessageID]; ok && (old.join != p.joins[i] || old.date != p.dayStart[i]) {
+			p.measureNow(gtx, i, l)
+		}
 	}
 	dissolves := p.deleteEffect == nil || p.deleteEffect() == preferences.DeleteDissolve
 	// The rows stay until what left is gone, or nearly.
@@ -178,7 +220,7 @@ func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, tops map[mod
 	if dissolves {
 		hold = leaveHold
 	}
-	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: tops, shifts: map[model.MessageID]int{}}
+	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: olds, shifts: map[model.MessageID]int{}, parts: map[model.MessageID]rowParts{}}
 	p.placeMoves(false)
 	for _, lv := range p.leavings {
 		// The rows move to other places, not the history under those
@@ -205,9 +247,26 @@ func (p *chatPage) placeMoves(exact bool) {
 		base = end
 	}
 	clear(m.shifts)
+	clear(m.parts)
 	for i, msg := range p.messages {
-		if old, ok := m.olds[msg.Key.MessageID]; ok {
-			m.shifts[msg.Key.MessageID] = old - int(p.heights.Prefix(above+i)-base)
+		id := msg.Key.MessageID
+		old, ok := m.olds[id]
+		if !ok {
+			continue
+		}
+		top := int(p.heights.Prefix(above+i) - base)
+		shift := old.top - top
+		var parts rowParts
+		if r := p.rows[id]; r != nil && old.after && old.height > 0 {
+			shift = old.bottom - (top + r.bodyTop + r.bodySize.Y)
+			parts.cut = max(0, r.bodySize.Y-old.height)
+		}
+		if old.dateMoves && p.dayStart[i] {
+			parts.date = old.dateTop - top - shift
+		}
+		m.shifts[id] = shift
+		if parts != (rowParts{}) {
+			m.parts[id] = parts
 		}
 	}
 	if exact {
@@ -218,16 +277,11 @@ func (p *chatPage) placeMoves(exact bool) {
 // moveShift is how far below its place the row of message id is drawn in
 // this frame, on its way there.
 func (p *chatPage) moveShift(gtx layout.Context, id model.MessageID) int {
+	left := p.movesLeft(gtx)
+	if left == 0 {
+		return 0
+	}
 	m := p.moves
-	if m == nil {
-		return 0
-	}
-	// Before they start, the rows are where they were.
-	t := max(0, float64(gtx.Now.Sub(m.started))/float64(leaveMove))
-	if t >= 1 || !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
-		p.moves = nil
-		return 0
-	}
 	shift, ok := m.shifts[id]
 	if !ok {
 		shift = m.near(id)
@@ -236,7 +290,32 @@ func (p *chatPage) moveShift(gtx layout.Context, id model.MessageID) int {
 		return 0
 	}
 	gtx.Execute(op.InvalidateCmd{})
-	return int(math.Round(float64(shift) * (1 - leaveEasing.Ease(t))))
+	return int(math.Round(float64(shift) * left))
+}
+
+// movesLeft is how much of their way the rows have left in this frame, from 1
+// to 0, when they are in their places.
+func (p *chatPage) movesLeft(gtx layout.Context) float64 {
+	if p.moves == nil {
+		return 0
+	}
+	// Before they start, the rows are where they were.
+	t := max(0, float64(gtx.Now.Sub(p.moves.started))/float64(leaveMove))
+	if t >= 1 || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) {
+		p.moves = nil
+		return 0
+	}
+	return 1 - leaveEasing.Ease(t)
+}
+
+// moveParts is what the row of message id has out of its place in this frame.
+func (p *chatPage) moveParts(gtx layout.Context, id model.MessageID) rowParts {
+	left := p.movesLeft(gtx)
+	if left == 0 {
+		return rowParts{}
+	}
+	parts := p.moves.parts[id]
+	return rowParts{date: int(math.Round(float64(parts.date) * left)), cut: int(math.Round(float64(parts.cut) * left))}
 }
 
 // near is the shift of a row that was out of view: that of the nearest
@@ -293,7 +372,7 @@ func (p *chatPage) layoutLeaving(gtx layout.Context, l localization.Catalog) {
 	if len(p.leavings) == 0 {
 		return
 	}
-	if !wdk.AnimationEnabled(gtx, wdk.AnimationMessage) {
+	if !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) {
 		p.dropLeaving()
 		return
 	}

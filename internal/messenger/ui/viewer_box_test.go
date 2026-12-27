@@ -227,10 +227,11 @@ func newBoxHarness(t *testing.T, kinds ...string) *boxHarness {
 	skipFrames(t)
 	h := &boxHarness{menuHarness: newMenuHarness(t, nil)}
 	c := h.page.composer
-	h.page.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
+	h.page.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
 		h.viewer = newMediaViewer(media, h.page.images, func() {})
 		h.viewer.openList(chat, current, mediaList{items: items, ended: [2]bool{true, true}, gallery: galleryBox})
 		h.closed = closed
+		return h.viewer
 	}
 	t.Cleanup(func() {
 		if h.viewer != nil {

@@ -204,12 +204,13 @@ in it, and the widths on both sides of the limit.
 | `drawBadge`, `drawBadgeRight` | Unread counters. |
 | `flatEditor` | A borderless one-line editor with a hint, as in the composer and the picker's search. |
 | `textField` | A one-line outlined field with a label, which can mask what is typed (passwords). A field for a password to be chosen has an eye (`newPasswordField`, `peekButton`) at its end, which shows what is typed for as long as it is held down, and takes no focus from the field; the master password of the offer to protect local data has it, in the sign-in and in the settings. In a list that scrolls, `fieldFollower` keeps the field that has the focus in view when the keyboard of a screen takes the room under it (the message of a gift). |
+| `searchClear` (`search_field.go`) | The button inside a search field, at its end, that empties it, there while there is something to clear; the field keeps the keyboard. `layoutSearchFieldHint` draws a field with it over a header (the searches in a chat, a forum, the feed, an article, the queue of music), `layoutDialogSearch` over a list in a dialog (chats, countries, languages). `searchBar` is one on its own, of the list of chats and of Storage Usage. All are 40 dp high (`searchFieldHeight`): gio-mw's `search.Bar`, of 56, is not used. `SEARCH_FIELDS_PNG_DIR` renders them. |
 | `phoneField` (`phone_field.go`) | The phone number of the sign-in, as Telegram's web client has it: a country field over the number, which finds the country from the calling code as it is typed (`internal/messenger/countries`, where several countries share a code the digits after it tell them, and a country picked from the list stays the one of its code) and opens `countryPicker` (`country_picker.go`, a `modal` with a search that takes names in the language and in English, and calling codes) on a click; the number is written in groups as it is typed or pasted, "+7 900 123 45 67", the caret staying after the digit it was after, and a Backspace or Delete over a separator taking the digit beside it. The list shows each country's flag emoji (`Country.Flag`): where the font has no flags, as Windows' has not (0 of 231 are drawn there), it is the two letters of the country's code, and an emoji set that has flags (Apple, Twemoji, Android, JoyPixels) draws them as pictures; where the fonts show not even letters, only the box of a missing character (a system with no emoji font, as Haiku), the column is left out (`emojiDrawn.shows`). The names of the countries are the keys `country.<ISO>`. `PHONE_PNG_DIR` renders the step. |
 | `codeInput` (`code_input.go`) | The login code, a box for each digit, as many sites have it, where Telegram has told how many digits it has (up to 8; otherwise the field is a plain `textField`). It is one editor under the boxes, which takes digits only, pastes and deletes as a line does, keeps the caret after the last digit (the box that has it is outlined), and has no label: the step's title says what it is for. A code that is all there takes itself at once, and the button needs all the digits. The cloud password is not one: it is a `textField`, whatever the user types. |
-| `qrView` (`login_qr.go`) | The first step of the sign-in, as Telegram Desktop's (`intro_qr.cpp`): the QR code of a login token to scan with a device where the account is signed in, black on a white plate in a light theme and light on a dark one in a dark theme, which Telegram reads, with a button beside it that makes it black on white for scanners that read only that (`rsc.io/qr`, Quartile correction as tdesktop's). The square logo in its middle is `assets/logo.svg` drawn by oksvg at the SVG's own size and scaled down (oksvg widens strokes at other scales; it reads a gradient's stops only from its own `stop-color` attributes), 44 dp wide as tdesktop's round one, in a hole of whole modules around it (`qrHole`), which Quartile correction makes up for, the title, the three numbered steps of scanning it, and the button to the phone number, whose step has the button back. A loading ring stands in for the code until its token comes; `account` replaces the token when it expires and when it is accepted. In a window too low for the card the code shrinks, to `qrMinSize`. `PHONE_PNG_DIR` renders it too (`qr`, `qr-waiting`, and `qr-dark…` in a dark theme). |
+| `qrView` (`login_qr.go`) | The first step of the sign-in, as Telegram Desktop's (`intro_qr.cpp`): the QR code of a login token to scan with a device where the account is signed in, in round modules with rounded finder patterns in the theme's primary color (`drawKomaruQR`, `computeKomaruQRPalette`), dark on a white plate in a light theme and light on a dark one in a dark theme, which Telegram reads, with a button beside it that makes it dark on white for scanners that read only that (`rsc.io/qr`, Quartile correction as tdesktop's). The logo in its middle is the icon's symbol in the same color (`drawKomaruCenterLogo`, `appicon.Symbol`), 44 dp wide as tdesktop's round one, in a hole of whole modules around it (`qrHole`), which Quartile correction makes up for, the title, the three numbered steps of scanning it, and the button to the phone number, whose step has the button back. A loading ring stands in for the code until its token comes; `account` replaces the token when it expires and when it is accepted. In a window too low for the card the code shrinks, to `qrMinSize`. `PHONE_PNG_DIR` renders it too (`qr`, `qr-waiting`, and `qr-dark…` in a dark theme). |
 | `proxyView` (`proxy_view.go`) | The proxies of `internal/messenger/proxy`, as a list and a field: "No proxy", Telegram over WebSocket and the user's own, each with how long it takes to answer (`proxy.Ping`, measured when the view opens, when one is added and on "Check"; `Services.PingProxy` replaces it in the demo) and, where it is the user's, a button that removes it. A link typed in the field is read as it is typed (what it is is told under it) and added with the button or Enter; the one added is the one in use. `LayoutForm`, `LayoutList` and `LayoutCheck` are its parts, for a dialog that keeps the field in sight while the list scrolls; `Layout` is all of them, for the settings' section of the proxies. |
 | `proxyDialog` (`login_corner.go`) | `proxyView` in a dialog, which the sign-in has to hold the proxies: it has no settings. |
-| `qrPage` (`profile_qr.go`) | The page of a profile's QR code in its info (`chatInfo.OpenQR`), as Telegram Desktop's box of it was before it took Telegram's themes (`peer_qr_box.cpp`): the button in the info's header opposite the one that closes or edits it, where the loading ring is while the info loads (`iconQRCode`, Material Symbols' `qr_code` drawn from its squares), for a chat that has a username. The code of `https://t.me/<username>` is drawn with the sign-in's shape of the modules (`qrShape`), without its logo, which is the sign-in's only, in the colors of a gradient, on a card that is white in every theme, for a scanner to read, under the avatar and over the username in the same colors (`gradientLabel`); below are the gradients to choose from, `qrGradients`, four colors each for `chattheme.Gradient`, none of them light, and the button that copies the card on its gradient as a PNG (rendered off the frame, as a snapshot is). The choice lasts while the window does. `PROFILE_PNG_DIR` renders it (`profile-qr`, `profile-qr-dark`). |
+| `qrPage` (`profile_qr.go`) | The page of a profile's QR code in its info (`chatInfo.OpenQR`), as Telegram Desktop's box of it was before it took Telegram's themes (`peer_qr_box.cpp`): the button in the info's header opposite the one that closes or edits it, where the loading ring is while the info loads (`iconQRCode`, Material Symbols' `qr_code` drawn from its squares), for a chat that has a username. The code of `https://t.me/<username>` is drawn in square modules (`qrShape`), not in the sign-in's round ones, and without its logo, which is the sign-in's only, in the colors of a gradient, on a card that is white in every theme, for a scanner to read, under the avatar and over the username in the same colors (`gradientLabel`); below are the gradients to choose from, `qrGradients`, four colors each for `chattheme.Gradient`, none of them light, and the button that copies the card on its gradient as a PNG (rendered off the frame, as a snapshot is). The choice lasts while the window does. `PROFILE_PNG_DIR` renders it (`profile-qr`, `profile-qr-dark`). |
 | `loginCorner` (`login_corner.go`) | The three buttons in the top corner of the sign-in: the language, the theme (each goes on to the next at a click) and the proxy, which opens `proxyDialog` and has a dot where one is in use. The card keeps `cornerMargin` away from the corner, above and below. In the other corner is the way back to the account the sign-in took the window of, where accounts take turns in one (`Services.LeaveSignIn`); the system's Back does it at the first step. |
 | `strengthMeter` (`password_strength.go`) | How strong the master password being typed is: five segments and the level in words under them, from `internal/messenger/passwordstrength`, beside the password field of the offer to protect local data and of the settings. It is an indicator and nothing more: a weak password holds nothing back, though the segments are colored by level, from red to green (`strengthColors`, one set for the light themes and one for the dark ones). The estimate is lowered by what is common, the passwords, words and first names of the dictionaries (English and Russian, typed in the other layout too, in capitals or with digits for letters), runs of one character, sequences, walks over the keyboard, keys pressed at random in a small area of it (a mash, such as `dfssfdsdfsfd`) and strings of a few different characters, and dates, and raised by what is none of them. It is not strict about length: eight random characters of every kind are the highest level, and four or five random words are not asked for. The highest level is given only to a password with the usual kinds of characters, lower and upper case, a digit and a special character (`passwordstrength.KindsOf`), however many bits it has; the letters of a script without case count as both cases. The list of the 1000 commonest passwords is SecLists' (MIT; `docs/THIRD_PARTY_LICENSES.md`), the other words are written for it, and words of a language that are in no dictionary are told by how their letters read. |
 | `openBrowser` | Opening a link in the system browser; call it off the frame goroutine. |
@@ -245,12 +246,12 @@ in it, and the widths on both sides of the limit.
 | `spoiler` | Covering a value, such as a phone number in visual privacy mode, until it is clicked. |
 | `paintSpoiler`, `paintLineSpoiler` (`history_text.go`) | The cover of a text under a spoiler, in a message, a `richLabel` or the `spoiler` above: a rounded plate, the dust of `paintDust` drifting over it in the text's color, cut by the circle of the wave that uncovers it. The chat list's previews draw the same plate and dust. |
 | `effects`, `paintDust`, `paintMediaDust` (`spoiler_dust.go`) | The particles of spoilers, as Telegram for Android's (`docs/PORT_ANDROID_EFFECTS.md`): a dust of points over text, one square of 150 dp that repeats, drawn in the color asked; and white points a slow flow carries over media, each beginning its cycle at a random place so that they stay even however long they drift, one square of 320 dp repeated at native resolution over each attachment, turned or mirrored by its index. Both are moved and drawn by the CPU about 30 times a second into one picture a window, kept in its `effects` (`withEffects` puts them in the frame's `Values`; a window without them shows plain covers) and let go of five seconds after the last spoiler drew them. With animations off the text has no dust and the media's stands still. In a window paused while inactive both stand still. Message snapshots own a frozen copy of the particles, and pictures of deleted messages use `withoutEffects`. `paintMediaDust` goes inside the clip of the media, over its blurred picture: the tiles of the box of files, the history's attachments and the chat list's thumbnails have it. In the history a click reveals one attachment with the same circular wave as the text. `EFFECTS_PNG_DIR` saves frames of both. |
-| `leaving`, `rowMoves`, `dissolve` (`history_leave.go`) | A message erased while in view leaving the history, as in Telegram for Android: `leavers` finds the rows gone from the snapshot whose messages the store says were erased (`model.ErasedMessages`; all the parts of an album), before `rebuild` forgets them, and `startLeaving` sets them leaving and the rows that stay moving from where they were into their places (250 ms, Android's curve, after a wait: `leaveHold`, 1 s, while a message dissolves, so its dust is seen over the place it left and not over the rows that take it, and 250 ms while one fades, until it is gone; `moveShift` is how far a row is from its place, which the list's rows and the sticky avatars are drawn by). The rows that left are drawn over the history where their bubbles were, following it as it scrolls: fading out in the same 250 ms, or, by the chats' setting (`preferences.DeleteEffect`), dissolving: the GPU draws their bubbles off the frame (`askPicture`, `renderSnapshot`), and once the picture comes `dissolve` cuts it into pieces of about a pixel, at most 100 000 for the messages that left together, which fly off from the left edge of each bubble to its right, rise and fade, moved and drawn by the CPU into one picture; until then, and if the picture does not come in half a second, the rows stand, then fade. Not for a message on its way, one kept deleted, one younger than 2 s in a group or a bot's chat, or with animations off: those go at once. A panic in their layout drops them (`recoverLeaving`). `EFFECTS_PNG_DIR` saves the frames. |
+| `leaving`, `rowMoves`, `dissolve` (`history_leave.go`) | A message erased while in view leaving the history, as in Telegram for Android: `leavers` finds the rows gone from the snapshot whose messages the store says were erased (`model.ErasedMessages`; all the parts of an album), before `rebuild` forgets them, and `startLeaving` sets them leaving and the rows that stay moving from where they were into their places (250 ms, Android's curve, after a wait: `leaveHold`, 1 s, while a message dissolves, so its dust is seen over the place it left and not over the rows that take it, and 250 ms while one fades, until it is gone; `moveShift` is how far a row is from its place, which the list's rows and the sticky avatars are drawn by). A row under one that left may get its date and its sender's name, and is then higher: its bubble's bottom stays where it was, the date goes to its place from the old one, and the name shows as the room is taken (`rowParts`). The rows that left are drawn over the history where their bubbles were, following it as it scrolls: fading out in the same 250 ms, or, by the chats' setting (`preferences.DeleteEffect`), dissolving: the GPU draws their bubbles off the frame (`askPicture`, `renderSnapshot`), and once the picture comes `dissolve` cuts it into pieces of about a pixel, at most 100 000 for the messages that left together, which fly off from the left edge of each bubble to its right, rise and fade, moved and drawn by the CPU into one picture; until then, and if the picture does not come in half a second, the rows stand, then fade. Not for a message on its way, one kept deleted, one younger than 2 s in a group or a bot's chat, or with animations off: those go at once. A panic in their layout drops them (`recoverLeaving`). `EFFECTS_PNG_DIR` saves the frames. |
 | `loadingIndicator` | The [Material 3 Expressive loading indicator](https://m3.material.io/components/loading-indicator/specs), labeled for accessibility. Seven shapes morph as they rotate. The classic ring stands still with animations off. `page` fills a page, `sized` draws it d wide, and `centered` puts it in the middle of a line. `LOADING_PNG` renders both modes. |
 | `mediaRules` (`settings_media_rules.go`) | What goes from the cached media on its own, in Storage Usage: rows of the ages by type of chat, the exceptions and the maximum size, and the dialogs that change them (radios, saved with a button; the list of the exceptions; `chatPickerList` to add one, a click picks). `USAGE_PNG_DIR` renders them (`rule…`), with the pointer over the rows too. |
 | `clearMessages` (`settings_messages.go`) | Clearing messages in Storage Usage: a row under the history database and on a chat's page, and a dialog in three steps, how much to keep, what would go and what stays, and the progress (`model.MessagesCleaner`). `USAGE_PNG_DIR` renders it. |
 | `diskFullBar` (`disk_full.go`), `layoutNotice` | The bar over the chat list while the account's cache finds no room on the disk (`model.DiskState`): a click opens Storage Usage, and where the list is too narrow for it a toast tells it once. `layoutNotice` draws its text, a title in the error color over a line of details, as the bar and the composer of a frozen account have it. `SESSION_PNG_DIR` renders it, with the pointer over it too. |
-| `selectionMark` (`common.go`) | The round mark of a thing that can be picked: a check on the primary color when picked, an outline when not. A row that has one draws it, and its buttons, over the row's `surface`, not in it: the row's area would take their clicks. Downloads and Storage Usage share `selectionControl` (`selection_control.go`). It animates the 22 dp mark with the checkbox motion setting. Use its 40 dp button for files and chats, or its mark inside a selectable category row. |
+| `selectionMark` (`common.go`) | The round mark of a thing that can be picked: a check on the primary color when picked, an outline when not. A row that has one draws it, and its buttons, over the row's `surface`, not in it: the row's area would take their clicks. Downloads and Storage Usage share `selectionControl` (`selection_control.go`). It animates the 22 dp mark (`selectionMarkAt`, `markChange`) with the setting of selections, `wdk.AnimationSelection`. Use its 40 dp button for files and chats, or its mark inside a selectable category row. |
 | `downloadsPage` (`downloads_page.go`) | The Downloads section of the sidebar and the drawer, as Telegram Desktop's: the files on their way (the window's `attachmentFiles`, which its pages share, so a download goes on in another chat), each with its `downloadRing`, a click cancelling; then the files downloaded, newest or largest first (two `folderChip`s), with their size, date and what became of them (deleted or moved, changed since), the count and size of those there above. A row opens its file and its button goes to the message; the header's button shows the folder they are all downloaded into (made if it is not there yet); marks pick files, which "Delete from disk" deletes after a dialog, as Telegram Desktop asks. A file is the user's: nothing else deletes it. `DOWNLOADS_PNG` renders it, sorted and picked, the dialog and empty. |
 | `downloadRing` | A download in a circle (`download_ring.go`): an arc as long as the part received over a faint track, turning while the size is not known, around the mark of what a click does (cancel, load again). The media tiles and the file rows draw theirs in their own circle; each row keeps its own, for the arc to grow smoothly. A video or a GIF on its way into the user's downloads, alone or with its album, has it in the middle of its tile (`downloadMark`), over a plate of how much came: a `surface` laid over the tile, whose click cancels that file, while one beside it plays the video. The menu's item that started it cancels it then too (`menuDownloads`). What comes into the cache on its own (`model.AutoDownloader`, `chatPage.autoDownloading`) draws and cancels the same way, a file in its row; a photo or a GIF the settings do not download shows the mark to load it and its size. `DOWNLOAD_MARK_PNG_DIR` renders all of it, with the pointer over the ring. |
 | `scroll.List`, `search.Bar` (gio-mw) | Scrolling lists with a scrollbar; the search field of the chat list. |
@@ -504,7 +505,8 @@ expanded reactions), modal cards, settings cards (logout confirmation,
 privacy/security, fonts, emoji, appearance and integrations), profile editing,
 login/lock forms, chat-info cards, reply strips, bot reply keyboards and the
 player's height reservation. These views keep independent height state;
-`modal.Card` resets with its dialog. Fixed-size pickers and attachment forms
+`modal.Card` resets with its dialog; one with a card of its own takes the
+height from the same `modal.height` (the collectible username's). Fixed-size pickers and attachment forms
 retain their existing entrance/exit transition and now also animate changes
 to an open panel's height. Menu backdrop sampling follows the displayed
 origin so blur does not slide independently of the panel. Cursor menus use
@@ -520,6 +522,91 @@ controls as it closes. Avoid animating normal window resizing. The Gio blur capt
 the deepest downsampling grid so moving the whole capture, as when a menu
 grows upward, does not change the blur sampling phase. The older clip- and
 size-stability fixes remain in place.
+
+### Pages that open over another (`page_slide.go`)
+
+`App.slide` slides what opens over a chat's page or a forum's list, in from the
+right and out to it: the comments to a post, a topic, the history of a
+message's edits, a chat's journal. `newsPage.slide` does it in the discussion
+beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
+`pagePath`: a page of a new kind joins it by a value of `pageOver`, and
+`opensOver` tells which pages slide over which; others change at once.
+
+Only the page open is laid out. The other is drawn as its last frame was, its
+operations kept in a list of the slide's own: a page closed holds no media and
+no history, and tells the store nothing. That frame takes no input. A page
+panicking, a window hidden or locked `forget`s the frames. Lists drawn in one
+frame each number the states of `op.Defer` from a place of their own
+(`pageSlide.list`), or a tooltip deferred in one would land in another.
+
+### Bars over a chat's header (`head_bars.go`)
+
+What takes the header's place, the buttons over selected messages and the
+search, comes down from over it and pushes it out, and goes back up. Each has
+a `headBar`, which tells how much of it is down, and is drawn by
+`layoutHeadBar`; on its way out it takes no input, and shows what it last told
+(the count of messages, the text searched). The background of the header is
+one for all of them, as a translucent one is drawn once. A page that is not a
+chat's, as the topics of a forum, gives its own to `layoutChatPageHead` as a
+`pageBar`, with what it has over the header, which moves with it.
+
+### Counters (`badge_motion.go`)
+
+The badges of a chat's row, and of a topic's, are `rowBadges`: they pop in,
+shrink away and roll from count to count, as WebK's do. They are kept with the
+row's `previewLine`. `inSight` tells whether the row was drawn in the frame
+before, by the window's frame number (`withFrameNumber`): what changed out of
+sight is there at once. A badge that leaves takes no room, and is drawn over
+what takes it. The buttons to unread mentions and reactions
+(`layoutMarkButtons`) come and go beside them, with a `rollingCount` each. All
+the buttons of the history's corner, those to its ends and the retry too, move
+by a `cornerMotion` (`history_jump.go`).
+
+### To a message (`history_glide.go`)
+
+`chatPage.jumpTo` goes to a message and tints it, as Telegram Desktop does: a
+reply's quote, the pinned bar, the search in a chat, unread mentions and
+reactions; `openAt` does it in a chat opened at one. The history scrolls for 240 ms until the message is in the middle of what
+the composer leaves of the view; from one further than a view away it goes the
+last view of the way, and one that is not loaded is just there once it is.
+`historyGlide` puts the message's row where it is to be in each frame, not the
+list, for rows of unknown height and pages that come not to move it, and gives
+way as soon as the user scrolls. So the history goes to its end, by the button
+and as a message is sent from up in it, where the glide follows the end as the
+message comes, and to its start, by the menu of the chat or of the thread:
+there is no button for it, as in Telegram Desktop, but over the journal, which
+has no menu (`startButton`). Where the start is not loaded and the source cannot
+open there, as the journal's, the glide waits at the top for each page of older
+ones and ends at the first. `messageTint` comes in half a second and goes
+in three.
+
+The glide goes by the switch of lists, `wdk.AnimationListScroll`, and so does
+the rise of the history as a message comes at its end (`historyLift`,
+`sendFlight.rise`): the message's own flight has another, and either goes
+without the other. The tint goes by none but the one for all animations, with
+which off it is there for three seconds.
+
+### What is selected (`selection_control.go`)
+
+A selection fades in and out, a message of a chat twice as fast as the rest
+(`messageFading`). A row has a `selectionFade`, the color under it:
+a message, a link in a profile. A tile has a `tileSelection`: its mark, which
+is there while anything around it is selected, in an album of the chat and in
+a profile's sections, and the check that grows over the empty mark as it does
+in Downloads (`markChange`). Cleared, a mark leaves as it was, with its check.
+What was not in sight a frame ago has its selection at once (`inSight`). The
+chats picked to forward to, in folders and invites go by the same switch.
+
+The switches of all of these are in the settings (`settings_animations.go`):
+`wdk.AnimationSection`, `AnimationHeaderButtons`, `AnimationSelection` and
+`AnimationCounter`. A
+message has three, side by side: `AnimationMessageSend` for one on its way in,
+`AnimationMessageContent` for what is in
+one (spoilers, polls, quotes, a video's plates, a bot's text as it comes), and
+`AnimationMessageDelete` for one that leaves. One switch was for all three:
+settings with it off are read with the three off
+(`preferences.splitMessageAnimations`).
+`CHAT_MOTION_PNG_DIR` renders them, a sheet of frames for each.
 
 ## Messenger views worth copying
 
@@ -576,7 +663,8 @@ size-stability fixes remain in place.
   messages once, a peer's together (`tgstore/chat_stories.go`).
 - **Opening the media viewer from a chat** (`viewer_opening.go`): a photo,
   video preview or GIF moves from the clicked tile to the viewer's stage, and
-  the controls and the source tile in the chat fade in once it arrives. The
+  the controls fade in once it arrives. The picture on the page stays where it
+  is all along: it is a copy that flies. The
   same thumbnail covers the stage while the full picture loads. With
   animations off the viewer opens at once. Dismissing it during the
   entrance plays the transition back to the tile from the last drawn
@@ -584,6 +672,12 @@ size-stability fixes remain in place.
   fades in place. While the viewer closes, the chat receives input and
   the overlay keeps requesting frames. `VIEWER_OPEN_PNG_DIR` renders an
   album's opening, closing and interrupted transitions frame by frame.
+  A picture anywhere else goes the same way: in the sections of an info, the
+  news, a bot's results, the box of files about to go, an article's window, and
+  a video message, whose circle stays one. Such a place keeps a `viewerSource`
+  of the picture: `update` before its click is taken, `track` after what takes
+  the click is drawn, and `mediaViewer.travelFrom` once the viewer is open;
+  `mediaTile` does all of it. `VIEWER_PLACES_PNG_DIR` renders each place.
   Avatars use the same transition from the chat or forum header, the info
   dialog and the account's profile. Their mask opens from the avatar's
   configured roundness to square corners. Set `VIEWER_OPEN_AVATAR` to
@@ -1268,14 +1362,17 @@ size-stability fixes remain in place.
   the lists beside it, as one chat and apart.
 - **Message sent** (`history_send.go`): a message the composer sent, when it
   shows at the end of a history that is at its end, flies up from the
-  composer to its place while it fades in (300 ms); the rest of the history
-  moves at once. The composer notes each send (`noteSent`) and the page takes
+  composer to its place while it fades in (300 ms). The history over it goes up
+  by its height meanwhile, as in Telegram Desktop: the list is laid out as much
+  higher as is left of the way (`historyLift`), cut at the view, so that every
+  row is under its place and those that leave at the top are still there. A
+  message that comes is never over the rows. The composer notes each send (`noteSent`) and the page takes
   a note for each message of the user that comes (an outgoing one, or any in
   Saved Messages, where Telegram does not mark them outgoing). A text message
   shows on its way, with a clock (`Message.Sending`), and flies; the message
   Telegram makes of it goes on with the same flight. Any other message that
-  comes at the end (of other users, from another device) rises 24 dp to its
-  place as it fades in, when it is less than two minutes old: older ones come
+  comes at the end (of other users, from another device) goes up with the
+  history as it fades in, when it is less than two minutes old: older ones come
   with pages. A new version of a message flies so to the history of its
   edits while it is open, from the bottom of the page, which has no
   composer (`flyVersions`). With the animations off, by the setting or the window, or
@@ -1540,11 +1637,13 @@ size-stability fixes remain in place.
   menu buttons at the end of a chat's header. The search is a field over
   the header (`model.ChatSearcher`) with a counter and buttons to the older
   and newer found messages; the one shown is tinted for a moment
-  (`highlight`). The menu is a `contextMenu` under its button. A thread's
-  header, a topic's or a post's comments', has the search only; it
-  searches the thread (`top_msg_id`), and a found message the thread has
-  not loaded loads it around the message (`Reveal`). A hashtag clicked
-  searches the chat it is in the same way.
+  (`messageTint`). The menu is a `contextMenu` under its button. A thread's,
+  a topic's or a post's comments', has what is of the thread itself
+  (`threadMenuActions`): the way to its beginning, the messages filtered,
+  the translation hidden; with all of it hidden in the settings the button
+  is not there. The search of a thread searches it (`top_msg_id`), and a
+  found message the thread has not loaded loads it around the message
+  (`Reveal`). A hashtag clicked searches the chat it is in the same way.
 - **Message shot** (`snapshot.go`): the dialog the selection's snapshot
   button opens, as AyuGram's message shot box: a preview rendered off the
   frame (`buildSnapshot`, `renderSnapshot`), the theme and what it shows,
@@ -1659,6 +1758,16 @@ new piece sits next to its neighbours.
   (`-only '^phone-'` for them alone). A new screen, dialog or menu a phone
   shows goes into that list, and its narrow render is looked at like the
   wide one: a name cut to a letter shows there and nowhere else.
+- **A styled QR code is checked with a real scanner.** A phone's camera or
+  a scanner site finds and cleans up the code before it decodes it, and
+  reads round modules, rounded finder patterns and finder patterns in
+  color. A decoding library given a raw screenshot, with no preprocessing,
+  often stops at exactly these: that it fails says nothing about what
+  people scan with. The sign-in's code was "fixed" once on such a failure,
+  its look lost for nothing; the maintainer has since checked the style as
+  it is on a phone and on scanner sites, and it reads. Do not square,
+  darken or recolor a code because a script did not read it: say that it
+  did not, and leave the check with a phone to the maintainer.
 - **Renders that compare.** `cmd/render-all -compare DIR` lists the renders
   that differ from those of an earlier run in `DIR`; it works because two
   runs draw the same pixels. It is for a regression, or a shared change

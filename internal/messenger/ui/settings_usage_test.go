@@ -359,6 +359,7 @@ func TestUsageCleanup(t *testing.T) {
 	u.picked[model.StoragePhotos] = true
 	v := &u.cleanup
 	v.clear.click.Click()
+	h.frame(nil)
 	h.until("plan", func() bool { return v.plan.Run != nil })
 	if v.plan.Ordinary != before.Categories[model.StoragePhotos] {
 		t.Fatal(v.plan)
@@ -369,10 +370,12 @@ func TestUsageCleanup(t *testing.T) {
 		t.Fatal(u.totals)
 	}
 	v.clear.click.Click()
+	h.frame(nil)
 	h.until("plan", func() bool { return v.plan.Run != nil })
 	v.confirm.click.Click()
 	h.until("protected only", func() bool { return !v.dialog.Shown() && u.totals.Bytes == before.Protected })
 	v.clear.click.Click()
+	h.frame(nil)
 	h.until("last plan", func() bool { return v.plan.Run != nil })
 	v.include.click.Click()
 	h.frame(nil)
@@ -414,6 +417,7 @@ func TestUsageCleanupChats(t *testing.T) {
 	n := u.detail.Categories[model.StoragePhotos].Bytes
 	u.picked[model.StoragePhotos] = true
 	v.clear.click.Click()
+	h.frame(nil)
 	h.until("single chat plan", func() bool { return v.plan.Run != nil })
 	if v.plan.Ordinary.Bytes != n {
 		t.Fatal(v.plan)

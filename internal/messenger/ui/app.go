@@ -65,6 +65,10 @@ type App struct {
 	mediaLeases   [3]mediaLease
 	mediaRevision uint64
 	roundLayer    recordingLayer
+	// slide slides the pages that open over a chat's.
+	slide pageSlide
+	// frame counts the window's frames.
+	frame uint64
 	// touch tells whether the window is used with fingers.
 	touch     touchInput
 	modeSaved <-chan struct{}
@@ -1226,8 +1230,8 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenRounds(m, known)
 	}
-	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) {
-		a.openBoxFiles(p, media, chat, current, items, closed)
+	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
+		return a.openBoxFiles(p, media, chat, current, items, closed)
 	}
 	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
@@ -1997,7 +2001,7 @@ func (a *App) openSection(gtx layout.Context, sec section) {
 // closeSearch leaves search for the section it was opened from, as it was
 // left: the open chat and the settings page stay as they are.
 func (a *App) closeSearch() {
-	a.chats.search.ClearText()
+	a.chats.search.SetText("")
 	a.section = a.beforeSearch
 }
 
@@ -2085,10 +2089,7 @@ func (a *App) open(pick chatPick) {
 		a.section = section{kind: sectionAll}
 	}
 	if pick.Message != 0 && a.history != nil {
-		if r, ok := a.store.(model.MessageRevealer); ok {
-			r.Reveal(pick.ID, pick.Message)
-			a.history.forget()
-		}
+		a.history.openAt(pick.ID, pick.Message)
 	}
 }
 
@@ -2187,6 +2188,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	withWindowSurfaceOpacity(gtx, a.preferences.Global().WindowTransparency, transparent)
 	withLook(gtx, a.preferences.Global().Look)
 	withCalm(gtx, a.visibility().Calm)
+	withFrameNumber(gtx, &a.frame)
 	withShadowIntensity(gtx, a.preferences.Global().Overlays.Shadow)
 	if trace := diagnostics.From(gtx.Values); trace != nil && trace.Recorder.Due(trace.Window, "cache-gauges", time.Second) {
 		defer func() {
@@ -2272,6 +2274,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// from the feed it is hidden until the feed is back.
 	if a.section.kind != sectionNews {
 		a.news.hideSite()
+		a.news.slide.forget()
 	}
 	// The comments belong to the channel they were opened over.
 	if a.thread != nil && !a.thread.news && a.thread.from != a.selected {
@@ -2285,11 +2288,15 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		opaqueBackground()
 	}
 	if a.dataLocked() {
+		a.slide.forget()
+		a.news.slide.forget()
 		opaqueBackground()
 		a.security.UnlockLayout(gtx, a.catalog())
 		return
 	}
 	if a.windowLocked != nil && a.windowLocked.Load() {
+		a.slide.forget()
+		a.news.slide.forget()
 		opaqueBackground()
 		a.visualLock.Layout(gtx, a.catalog())
 		return
@@ -2530,7 +2537,10 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.roundLayer = recordingLayer{}
 	if pageShown {
 		column(x, pageTop, size.X-x, size.Y-pageTop, a.layoutPage)
-	} else if audio > 0 {
+	} else {
+		a.slide.forget()
+	}
+	if !pageShown && audio > 0 {
 		// Over the list, which its volume and tooltips reach over.
 		column(0, 0, size.X, size.Y, func(gtx layout.Context) layout.Dimensions {
 			a.history.layoutAudioBar(gtx, a.catalog(), true)
@@ -2682,6 +2692,11 @@ func (a *App) pageToast() *toast {
 // layoutPage draws the page right of the chat list: a chat's, its
 // comments, or a section's.
 func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
+	return a.slide.layout(gtx, a.pageOpen)
+}
+
+// pageOpen draws the page layoutPage slides, and tells which it is.
+func (a *App) pageOpen(gtx layout.Context) pagePath {
 	l := a.catalog()
 	if a.section.showsChats() && a.thread != nil && !a.thread.news && a.thread.back.Clicked(gtx) {
 		// Taken before the page is chosen: the channel is drawn in this
@@ -2689,6 +2704,12 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		a.closeComments()
 	}
 	c, chat := a.selectedChat()
+	// Taken before the page is drawn: a click in it opens another, which
+	// the next frame draws. The lists of chats all show the same pages.
+	path := pagePath{section: a.section.kind}
+	if a.section.showsChats() {
+		path = pagePath{chat: a.selected, thread: a.thread}
+	}
 	// A chat's page and its comments draw the bar of what plays
 	// themselves; the others get it here.
 	switch {
@@ -2696,19 +2717,25 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		if a.comments.takesFiles() {
 			a.drop.page = a.comments
 		}
-		return a.layoutComments(gtx, l)
+		a.layoutComments(gtx, l)
+		path.over = a.comments.over
+		return path
 	case a.section.showsChats() && chat && !a.listPage(c):
 		if a.history.takesFiles() {
 			a.drop.page = a.history
 		}
-		return layoutChatPage(gtx, c, l, a.viewerAvatar(&a.history.headAvatar), a.badges, a.returnButton(), func(gtx layout.Context) layout.Dimensions {
+		layoutChatPage(gtx, c, l, a.viewerAvatar(&a.history.headAvatar), a.badges, a.returnButton(), func(gtx layout.Context) layout.Dimensions {
 			if a.history != nil {
 				return a.history.Layout(gtx, c, l, a.window.Motion.AnimationsEnabled())
 			}
 			return layoutEmptyPage(gtx, l)
 		}, a.history)
+		if a.history != nil {
+			path.over = a.history.over
+		}
+		return path
 	}
-	return a.withAudioBar(gtx, l, func(gtx layout.Context) layout.Dimensions {
+	a.withAudioBar(gtx, l, func(gtx layout.Context) layout.Dimensions {
 		switch {
 		case a.section.kind == sectionProfile:
 			return a.profile.Layout(gtx, a.store.Me(), l, a.private(), a.window.Motion.AnimationsEnabled())
@@ -2735,6 +2762,7 @@ func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
 		}
 		return layoutEmptyPage(gtx, l)
 	})
+	return path
 }
 
 // listPage reports whether c opens as a list in place of a history: a
@@ -2879,6 +2907,8 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.gifts != nil {
 		a.gifts.page.media.Release()
 	}
+	a.slide.forget()
+	a.news.slide.forget()
 	a.images.Release()
 	a.effects = effects{}
 	a.putThemesAway()
@@ -3250,6 +3280,7 @@ func (a *App) configureInfo(p *chatInfo, store model.Store) {
 		a.openForwarded(chat)
 	}
 	p.renderer.avatar = a.layoutAvatar
+	p.renderer.tileViewer = a.viewer
 	p.renderer.openGiftPeer = a.openGiftPeer
 	p.renderer.menus = a.menuPrefs
 	p.renderer.frozen = a.frozen

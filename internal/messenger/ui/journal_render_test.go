@@ -121,6 +121,14 @@ func journalRender(t *testing.T) {
 		v.reset(h.a.history)
 		settle()
 		shoot("admin-offline")
+		// From up in a long journal: the buttons to its ends.
+		h.chatEvents(2)
+		v.source.store = longJournal{v.source.store}
+		v.clearPage()
+		v.reset(h.a.history)
+		waitFor(t, "a long journal", h.frame, func() bool { return len(v.page.messages) >= model.JournalPageSize })
+		v.page.list.Position.First, v.page.list.Position.Offset, v.page.list.Position.BeforeEnd = 40, 0, true
+		shoot("ends")
 	}
 }
 

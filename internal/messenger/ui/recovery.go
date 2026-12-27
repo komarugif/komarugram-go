@@ -12,6 +12,8 @@ import "komarugram/internal/messenger/model"
 // on its panic screen.
 func (a *App) RecoverFrame() bool {
 	a.cancelRecordings()
+	a.slide.forget()
+	a.news.slide.forget()
 	if a.wallet != nil && a.wallet.dismissOverlays() {
 		return true
 	}
