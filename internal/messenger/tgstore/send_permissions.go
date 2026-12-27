@@ -198,6 +198,12 @@ func (s *Store) RefreshSendPermissions(ctx context.Context, chat int64) error {
 		return err
 	}
 	s.rememberPeers(full.Users, full.Chats)
+	if c, ok := full.FullChat.(interface {
+		GetCall() (tg.InputGroupCallClass, bool)
+	}); ok {
+		call, _ := c.GetCall()
+		s.noteFullCall(chat, call)
+	}
 	if c, ok := full.FullChat.(*tg.ChannelFull); ok {
 		s.rememberGiftChannel(chat, c)
 		s.history.mu.Lock()

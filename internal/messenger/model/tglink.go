@@ -39,6 +39,8 @@ type TelegramLink struct {
 	// Boost opens the dialog that boosts the channel, of LinkUsername or
 	// LinkPrivatePost, which has no Post then.
 	Boost bool
+	// Call opens the room of the video chat or live stream of LinkUsername.
+	Call bool
 }
 
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{2,31}$`)
@@ -68,7 +70,7 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 			if q.Has("boost") {
 				return boostLink(q)
 			}
-			return usernameLink(q.Get("domain"), q.Get("post"), q.Get("start"))
+			return callLink(q)(usernameLink(q.Get("domain"), q.Get("post"), q.Get("start")))
 		case "privatepost":
 			return privatePost(q.Get("channel"), q.Get("post"))
 		case "addstickers":
@@ -134,7 +136,7 @@ func ParseTelegramLink(raw string) (TelegramLink, bool) {
 	case reservedPaths[strings.ToLower(first)]:
 		return TelegramLink{}, false
 	case len(parts) == 1:
-		return usernameLink(first, "", q.Get("start"))
+		return callLink(q)(usernameLink(first, "", q.Get("start")))
 	case len(parts) == 2:
 		return usernameLink(first, parts[1], "")
 	case len(parts) == 3:
@@ -175,6 +177,16 @@ func privatePost(channel, post string) (TelegramLink, bool) {
 		return TelegramLink{}, false
 	}
 	return TelegramLink{Kind: LinkPrivatePost, Channel: c, Post: MessageID(p)}, true
+}
+
+// callLink has a link to a chat open its video chat or live stream, where q
+// asks for it, as Telegram Desktop's ResolveUsernameOrPhone.
+func callLink(q url.Values) func(TelegramLink, bool) (TelegramLink, bool) {
+	call := q.Has("videochat") || q.Has("voicechat") || q.Has("livestream")
+	return func(l TelegramLink, ok bool) (TelegramLink, bool) {
+		l.Call = ok && call && l.Post == 0
+		return l, ok
+	}
 }
 
 // boostLink is a link that boosts a channel, by its username or its id.
