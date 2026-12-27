@@ -62,8 +62,8 @@ type chatMenu struct {
 	items [chatMenuActions]surface
 	// search and more are the header's buttons; dismiss takes clicks around
 	// the open menu.
-	search, more surface
-	dismiss      byte
+	search, call, more surface
+	dismiss            byte
 }
 
 // chatMenuActions are the items the menu of the open chat offers.
@@ -205,7 +205,16 @@ func (p *chatPage) headActionsWidth(gtx layout.Context) int {
 	if p.canSearchChat() {
 		n++
 	}
+	if p.canCall() {
+		n++
+	}
 	return n * gtx.Dp(headButton)
+}
+
+// canCall tells whether the header offers to call the person of the chat.
+func (p *chatPage) canCall() bool {
+	c, ok := p.source.(model.Caller)
+	return ok && p.kind == model.KindUser && !p.thread && p.overChat == nil && c.CanCall(p.chat)
 }
 
 // hasHeadMenu tells whether the header has the menu's button: a thread's
@@ -224,6 +233,10 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	}
 	if m.more.Clicked(gtx) && menu {
 		m.open = !m.open
+	}
+	calls := p.canCall()
+	if m.call.Clicked(gtx) && calls {
+		p.source.(model.Caller).StartCall(p.chat, p.composer.ffmpegPath())
 	}
 	sc := scheme(gtx)
 	button := gtx.Dp(headButton)
@@ -248,6 +261,9 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	if p.canSearchChat() {
 		draw(&m.search, iconSearch, l.T("chat_menu.search"))
 	}
+	if calls {
+		draw(&m.call, iconPhone, l.T("call.start"))
+	}
 	if !menu {
 		return
 	}
@@ -255,10 +271,7 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	actions := p.chatMenuActions()
 	width := min(gtx.Dp(menuWidth), header.X-gtx.Dp(16))
 	height := 2*gtx.Dp(menuPadding) + len(actions)*gtx.Dp(menuItemHeight)
-	right := x + 2*button - gtx.Dp(4)
-	if !p.canSearchChat() {
-		right = x + button - gtx.Dp(4)
-	}
+	right := x + p.headActionsWidth(gtx) - gtx.Dp(4)
 	m.rect = image.Rect(right-width, header.Y-gtx.Dp(4), right, header.Y-gtx.Dp(4)+height)
 }
 

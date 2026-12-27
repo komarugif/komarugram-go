@@ -96,6 +96,8 @@ var (
 	iconUserID        = wdk.RequireIconWidget(icons.ActionPermIdentity)
 	iconMessages      = wdk.RequireIconWidget(icons.CommunicationChatBubbleOutline)
 	iconPhone         = wdk.RequireIconWidget(icons.CommunicationCall)
+	iconCallEnd       = wdk.RequireIconWidget(icons.CommunicationCallEnd)
+	iconMicOff        = wdk.RequireIconWidget(icons.AVMicOff)
 	iconDevices       = wdk.RequireIconWidget(icons.DeviceDevices)
 	iconChevronLeft   = wdk.RequireIconWidget(icons.NavigationChevronLeft)
 	iconCompactPlayer = wdk.RequireIconWidget(icons.NavigationFullscreenExit)

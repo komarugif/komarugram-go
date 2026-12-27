@@ -218,6 +218,30 @@
 "card.copied" = "Номер карты скопирован.";
 "card.copy" = "Копировать номер карты";
 
+"call.answer" = "Ответить";
+"call.busy" = "Занято";
+"call.close" = "Закрыть";
+"call.connecting" = "Обмен ключами шифрования…";
+"call.decline" = "Отклонить";
+"call.elsewhere" = "Ответили на другом устройстве";
+"call.end" = "Завершить звонок";
+"call.ended" = "Звонок завершён";
+"call.failed" = "Не удалось соединиться";
+"call.incoming" = "звонит вам…";
+"call.lost" = "Переподключение…";
+"call.mic" = "Микрофон не даёт звука";
+"call.mic_access" = "Нет доступа к микрофону";
+"call.mic_ffmpeg" = "Для микрофона нужен FFmpeg";
+"call.mute" = "Выключить микрофон";
+"call.no_answer" = "Нет ответа";
+"call.old_version" = "Приложение собеседника не поддерживает такие звонки";
+"call.peer_muted" = "Микрофон собеседника выключен";
+"call.privacy" = "Собеседник не принимает от вас звонки";
+"call.requesting" = "Вызов…";
+"call.ringing" = "Гудки…";
+"call.start" = "Позвонить";
+"call.unmute" = "Включить микрофон";
+
 "chat.clear" = "Очистить";
 "chat.deleted_account" = "Удалённый аккаунт";
 "chat.not_found" = "Ничего не найдено";

@@ -124,3 +124,5 @@ func (m *callSound) close() {
 	}
 	_ = m.conn.Close()
 }
+
+func ringCall(incoming bool) (stop func()) { return talk.Ring(incoming) }

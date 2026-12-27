@@ -84,8 +84,48 @@ type callState struct {
 	unknown []tg.PhoneCallClass
 	timer   *time.Timer
 
-	// open is openCallMedia, or a test's.
+	// ringer is the ring heard now, 0 for none, and stopRing ends it; ringMu
+	// is held while it changes, which takes the output's time.
+	ringer   int
+	ringMu   sync.Mutex
+	stopRing func()
+
+	// open is openCallMedia, or a test's, whose calls ring silently.
 	open func(callMediaConfig) (callMedia, error)
+}
+
+// callChanged tells of a change of the call, and rings as it asks.
+func (s *Store) callChanged() {
+	s.changed()
+	c := &s.call
+	wanted := func() int {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		switch {
+		case c.open != nil:
+		case c.State == model.CallIncoming:
+			return 1
+		case c.State == model.CallRinging:
+			return 2
+		}
+		return 0
+	}
+	go func() {
+		defer crash.Recover("ring of a call", nil)
+		c.ringMu.Lock()
+		defer c.ringMu.Unlock()
+		want := wanted()
+		if want == c.ringer {
+			return
+		}
+		if c.stopRing != nil {
+			c.stopRing()
+			c.stopRing = nil
+		}
+		if c.ringer = want; want != 0 {
+			c.stopRing = ringCall(want == 1)
+		}
+	}()
 }
 
 var _ model.Caller = (*Store)(nil)
@@ -223,7 +263,7 @@ func (s *Store) StartCall(chat int64, ffmpeg string) {
 	}
 	c := &s.call
 	c.mu.Lock()
-	run, ok := c.begin(model.Call{State: model.CallRequesting, Peer: chat, Outgoing: true})
+	run, ok := c.begin(model.Call{State: model.CallRequesting, Peer: chat, Name: peer.Name, Outgoing: true})
 	if !ok {
 		c.mu.Unlock()
 		return
@@ -231,7 +271,7 @@ func (s *Store) StartCall(chat int64, ffmpeg string) {
 	c.user, c.ffmpeg = peer.ID, ffmpeg
 	s.callAfter(run, callReceiveTimeout+callRequestTimeout, model.CallNoAnswer, nil)
 	c.mu.Unlock()
-	s.changed()
+	s.callChanged()
 	s.goCall(run, func(ctx context.Context, api *tg.Client) error {
 		exchange, err := newCallExchange(ctx, api)
 		if err != nil {
@@ -292,7 +332,7 @@ func (s *Store) AnswerCall(ffmpeg string) {
 	c.State, c.ffmpeg = model.CallConnecting, ffmpeg
 	s.callAfter(run, callConnectTimeout, model.CallFailed, model.ErrCallConnection)
 	c.mu.Unlock()
-	s.changed()
+	s.callChanged()
 	s.goCall(run, func(ctx context.Context, api *tg.Client) error {
 		exchange, err := newCallExchange(ctx, api)
 		if err != nil {
@@ -326,7 +366,7 @@ func (s *Store) EndCall() {
 	}
 	c.mu.Unlock()
 	if ended {
-		s.changed()
+		s.callChanged()
 		return
 	}
 	s.finishCall(run, model.CallHungUp, nil, true)
@@ -346,7 +386,7 @@ func (s *Store) SetCallMuted(muted bool) {
 	if media != nil {
 		media.setMuted(muted)
 	}
-	s.changed()
+	s.callChanged()
 }
 
 // finishCall ends call run, and tells Telegram if it does not know.
@@ -372,11 +412,11 @@ func (s *Store) finishCall(run int, end model.CallEnd, why error, tell bool) {
 		}
 		c.mu.Unlock()
 		if over {
-			s.changed()
+			s.callChanged()
 		}
 	})
 	c.mu.Unlock()
-	s.changed()
+	s.callChanged()
 
 	api, ctx := s.callAPI()
 	h := s.history
@@ -448,7 +488,7 @@ func (s *Store) applyCall(update tg.PhoneCallClass) {
 			s.callAfter(run, callRingTimeout, model.CallNoAnswer, nil)
 		}
 		c.mu.Unlock()
-		s.changed()
+		s.callChanged()
 	case *tg.PhoneCallAccepted:
 		if !c.Outgoing || c.State != model.CallRequesting && c.State != model.CallRinging || c.exchange == nil {
 			c.mu.Unlock()
@@ -458,7 +498,7 @@ func (s *Store) applyCall(update tg.PhoneCallClass) {
 		exchange, id := c.exchange, c.id
 		s.callAfter(run, callConnectTimeout, model.CallFailed, model.ErrCallConnection)
 		c.mu.Unlock()
-		s.changed()
+		s.callChanged()
 		s.goCall(run, func(ctx context.Context, api *tg.Client) error {
 			key, fingerprint, err := exchange.Key(u.GB)
 			if err != nil {
@@ -529,14 +569,18 @@ func (s *Store) callRequested(u *tg.PhoneCallRequested) {
 		return
 	}
 	id := tg.InputPhoneCall{ID: u.ID, AccessHash: u.AccessHash}
+	chat := peerID(&tg.PeerUser{UserID: u.AdminID})
+	h := s.history
+	h.mu.Lock()
+	name := h.peers[chat].Name
+	h.mu.Unlock()
 	c := &s.call
 	c.mu.Lock()
 	if c.id.ID == u.ID && c.State != model.CallNone {
 		c.mu.Unlock()
 		return
 	}
-	chat := peerID(&tg.PeerUser{UserID: u.AdminID})
-	run, ok := c.begin(model.Call{State: model.CallIncoming, Peer: chat, Video: u.Video})
+	run, ok := c.begin(model.Call{State: model.CallIncoming, Peer: chat, Name: name, Video: u.Video})
 	if ok {
 		c.id, c.user, c.commitment = id, u.AdminID, u.GAHash
 		s.callAfter(run, callRingTimeout, model.CallNoAnswer, nil)
@@ -547,9 +591,15 @@ func (s *Store) callRequested(u *tg.PhoneCallRequested) {
 		return
 	}
 	if ok {
-		s.changed()
+		s.callChanged()
+		if f := s.notices.Load(); f != nil {
+			// A muted chat calls all the same.
+			(*f)(model.MessageNotice{
+				Chat:    model.Chat{ID: chat, Kind: model.KindUser, Title: name},
+				Message: model.Preview{Service: &model.Message{Kind: model.MessageService, Service: &model.ServiceAction{Kind: model.ServicePhoneCall}}},
+			})
+		}
 	}
-	h := s.history
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closing {
@@ -610,7 +660,7 @@ func (s *Store) connectCall(run int, call *tg.PhoneCall, key, callerPublic []byt
 	for _, packet := range early {
 		media.receive(packet)
 	}
-	s.changed()
+	s.callChanged()
 	return nil
 }
 
@@ -698,7 +748,7 @@ func (s *Store) callConnection(run int, state tgcall.State) {
 		s.callAfter(run, callConnectTimeout, model.CallFailed, model.ErrCallConnection)
 	}
 	c.mu.Unlock()
-	s.changed()
+	s.callChanged()
 }
 
 func (s *Store) callPeerMuted(run int, muted bool) {
@@ -710,6 +760,6 @@ func (s *Store) callPeerMuted(run int, muted bool) {
 	}
 	c.mu.Unlock()
 	if of {
-		s.changed()
+		s.callChanged()
 	}
 }

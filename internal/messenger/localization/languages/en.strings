@@ -209,6 +209,30 @@
 "card.copied" = "Card number copied to clipboard.";
 "card.copy" = "Copy Card Number";
 
+"call.answer" = "Answer";
+"call.busy" = "Line busy";
+"call.close" = "Close";
+"call.connecting" = "Exchanging encryption keys…";
+"call.decline" = "Decline";
+"call.elsewhere" = "Answered on another device";
+"call.end" = "End call";
+"call.ended" = "Call ended";
+"call.failed" = "Failed to connect";
+"call.incoming" = "is calling you…";
+"call.lost" = "Reconnecting…";
+"call.mic" = "The microphone gives no sound";
+"call.mic_access" = "No access to the microphone";
+"call.mic_ffmpeg" = "The microphone needs FFmpeg";
+"call.mute" = "Mute";
+"call.no_answer" = "No answer";
+"call.old_version" = "The other person's app doesn't support such calls";
+"call.peer_muted" = "Their microphone is off";
+"call.privacy" = "This person doesn't take calls from you";
+"call.requesting" = "Requesting…";
+"call.ringing" = "Ringing…";
+"call.start" = "Call";
+"call.unmute" = "Unmute";
+
 "chat.clear" = "Clear";
 "chat.deleted_account" = "Deleted Account";
 "chat.not_found" = "Nothing found";

@@ -56,8 +56,9 @@ var (
 // Call is a call with a person.
 type Call struct {
 	State CallState
-	// Peer is the chat of the other side.
+	// Peer is the chat of the other side, and Name what it is called.
 	Peer int64
+	Name string
 	// Outgoing: the account called. Video: the call was asked for with it.
 	Outgoing, Video bool
 	// Since is when the sides were connected, zero before that.

@@ -215,6 +215,7 @@ type App struct {
 	// toast tells over the window what the chat list told, when no chat
 	// is open to tell it in: see relayListToast.
 	toast toast
+	call  callCard
 	// drop is a drag of files over the window.
 	drop fileDrop
 	// mini runs the Mini Apps of bots; nil when the store cannot ask for
@@ -970,6 +971,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		a.avatars = newAvatarImages(source, w.Invalidate)
 		a.cachedAvatars = newCachedAvatars(source, w.Invalidate)
 		a.chats.avatar = a.layoutAvatar
+		a.call.source, _ = source.(model.Caller)
+		a.call.avatar, a.call.ffmpeg = a.layoutAvatar, func() string { return a.history.composer.ffmpegPath() }
 		a.chats.previews = &previewMedia{media: chatmedia.NewPreviews(source, w.Invalidate), images: &a.images}
 		a.chats.animate = func() bool { return a.window.Motion.AnimationsEnabled() }
 		a.chats.activity, _ = source.(model.ActivitySource)
@@ -2654,6 +2657,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.toast.bd = newBackdrop(call, overlays.opacity)
 	}
 	a.toast.Layout(overlayGtx, image.Rectangle{Max: size})
+	a.call.layout(overlayGtx, a.catalog())
 	a.updateBackKey(gtx)
 }
 

@@ -127,6 +127,7 @@ type Store struct {
 	// are those made, by the media ID of their video (gif_maker.go).
 	gifsMade int
 	gifsOf   map[string]model.Message
+	call     demoCall
 }
 
 // New returns a store with demo chats whose times are relative to now, and

@@ -41,6 +41,8 @@ Two applications built on the same base:
 | `pkg/cmark`                 | Markdown: cmark-gfm compiled to wasm, run by wazero; `internal/messenger/markdown` makes an article of its tree |
 | `pkg/webm`                  | Matroska/WebM demuxer written in Go                                 |
 | `pkg/vp9`                   | VP9 decoder: libvpx compiled to wasm, run by wazero                 |
+| `pkg/tgcall`                | The media connection of a Telegram call: signaling, reflectors, WebRTC over Pion ([CALLS.md](CALLS.md)) |
+| `pkg/talk`                  | The sound of a call: the microphone, packets put in order, the echo, the ring |
 | `pkg/opus`                  | Opus decoder for voice messages, and the codec of calls: libopus compiled to wasm, OGG parsed and written in Go, seekable |
 | `pkg/drdec`                 | MP3, FLAC and WAV decoders: dr_libs compiled to wasm, run by wazero |
 | `pkg/aac`                   | AAC decoder for M4A: fdk-aac compiled to wasm, fetched from fdk-aac-wasm, run by wazero |
