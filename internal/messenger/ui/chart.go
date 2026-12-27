@@ -176,6 +176,7 @@ func (c *chart) content(gtx layout.Context, l localization.Catalog, out *surface
 			if c.pie != nil {
 				c.drawPie(gtx, size)
 				area.Pop()
+				c.drawPieLabel(gtx, size)
 				return layout.Dimensions{Size: image.Pt(w, size.Y+gtx.Dp(21))}
 			}
 			c.field.drag.Add(gtx.Ops)

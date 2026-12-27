@@ -223,7 +223,8 @@ func (s *Store) PostStats(ctx context.Context, chat int64, id model.StatsPostID)
 
 func (s *Store) PublicForwards(ctx context.Context, chat int64, id model.StatsPostID, offset string) (model.PublicForwards, error) {
 	out := model.PublicForwards{Count: 2}
-	want := int64(13)
+	// The second to share it is a group, which has members.
+	want := int64(3)
 	if offset == "" {
 		out.Next = "2"
 		want = 4

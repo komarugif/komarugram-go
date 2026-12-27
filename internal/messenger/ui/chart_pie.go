@@ -24,6 +24,8 @@ type chartPie struct {
 	point  f32.Point
 	active bool
 	picked int
+	// sum is what the slice picked comes to.
+	sum float64
 }
 
 func (c *chart) openPie() {
@@ -117,7 +119,7 @@ func (c *chart) drawPie(gtx layout.Context, size image.Point) {
 		mid := start + sweep/2
 		shift := 0.0
 		if p.active && math.Hypot(dx, dy) <= radius+lift && angle >= start && angle < start+sweep {
-			p.picked = i
+			p.picked, p.sum = i, v
 			if v < total {
 				shift = lift
 			}
@@ -151,11 +153,17 @@ func (c *chart) drawPie(gtx layout.Context, size image.Point) {
 		}
 		start += sweep
 	}
+}
+
+// drawPieLabel names the slice under the pointer, away from it. It is over
+// the pie's area, not in it, which would cut its shadow.
+func (c *chart) drawPieLabel(gtx layout.Context, size image.Point) {
+	p := c.pie
 	if i := p.picked; i >= 0 {
-		txt := fmt.Sprintf("%s · %.0f", c.data.Lines[i].Name, values[i])
+		txt := fmt.Sprintf("%s · %.0f", c.data.Lines[i].Name, p.sum)
 		width := min(size.X, measureLabel(gtx, txt, token.TypestyleLabelLarge).X+gtx.Dp(20))
 		at := image.Pt(0, 0)
-		if dx < 0 {
+		if p.point.X < float32(size.X)/2 {
 			at.X = size.X - width
 		}
 		defer op.Offset(at).Push(gtx.Ops).Pop()

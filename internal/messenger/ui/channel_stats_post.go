@@ -127,8 +127,7 @@ func (d *channelStats) postRow(gtx layout.Context, l localization.Catalog, r *st
 		}
 	}
 	dims := r.button.Layout(gtx, size, surfaceStyle{button: title, radius: gtx.Dp(12), content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(size)
-		return layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return statsRowContent(gtx, size, 10, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

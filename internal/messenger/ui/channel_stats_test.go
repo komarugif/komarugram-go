@@ -180,14 +180,16 @@ func TestRenderChannelStats(t *testing.T) {
 	rendering(t, func(t *testing.T) {
 		size := renderSize(image.Pt(980, 820), 1)
 		h := statsWindow(t, size)
-		win, err := headless.NewWindow(size.X, size.Y)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer win.Release()
 		save := func(name string) {
 			t.Helper()
 			h.frames(3)
+			// One for each picture: renderFrames has its own, and with EGL
+			// the end of one takes the other's context along.
+			win, err := headless.NewWindow(size.X, size.Y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer win.Release()
 			saveInfoFrame(t, win, &h.ops, size, filepath.Join(dir, name+".png"))
 		}
 		h.a.history.chatMenu.open = true

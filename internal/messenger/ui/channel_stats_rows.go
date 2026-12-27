@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 	"gioui.org/layout"
+	"gioui.org/unit"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
@@ -207,7 +208,11 @@ func (d *channelStats) tail(gtx layout.Context, l localization.Catalog, i int) l
 			v := row.forward
 			sub := l.Count("viewer.views", v.Views, nil)
 			if v.Chat.Members > 0 {
-				sub = l.Count("status.subscribers", v.Chat.Members, nil) + " · " + sub
+				key := "status.subscribers"
+				if v.Chat.Kind == model.KindGroup {
+					key = "status.members"
+				}
+				sub = l.Count(key, v.Chat.Members, nil) + " · " + sub
 			}
 			if row.button.Clicked(gtx) {
 				d.jump(v.Chat.ID, v.StatsPostID)
@@ -234,6 +239,16 @@ func (d *channelStats) tail(gtx layout.Context, l localization.Catalog, i int) l
 	})
 }
 
+// statsRowContent draws w in the middle of the height of a row. A Flex hands
+// its minimum height down: the words would take the whole row, at its top.
+func statsRowContent(gtx layout.Context, size image.Point, pad unit.Dp, w layout.Widget) layout.Dimensions {
+	gtx.Constraints = layout.Exact(size)
+	return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Min = image.Pt(size.X, 0)
+		return layout.Inset{Left: pad, Right: pad}.Layout(gtx, w)
+	})
+}
+
 func (d *channelStats) peerRow(gtx layout.Context, l localization.Catalog, button *surface, chat model.Chat, sub string) layout.Dimensions {
 	sc := scheme(gtx)
 	name := l.ChatTitle(chat)
@@ -243,8 +258,7 @@ func (d *channelStats) peerRow(gtx layout.Context, l localization.Catalog, butto
 	}
 	size := image.Pt(gtx.Constraints.Max.X, height)
 	return button.Layout(gtx, size, surfaceStyle{button: name, radius: gtx.Dp(12), content: sc.Surface.OnColor}, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(size)
-		return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return statsRowContent(gtx, size, 8, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return d.host.history.peerAvatar(gtx, chat.ID, name, 36) }),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
