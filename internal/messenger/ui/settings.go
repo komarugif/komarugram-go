@@ -2015,6 +2015,10 @@ func (it *settingsItem) Layout(gtx layout.Context, icon wdk.IconWidget, title, s
 // layout draws the row with leading, a square of leadingPx, at its start.
 func (it *settingsItem) layout(gtx layout.Context, leading layout.Widget, leadingPx int, title, subtitle string) layout.Dimensions {
 	return it.layoutWith(gtx, leading, leadingPx, title, func(gtx layout.Context) layout.Dimensions {
+		// An empty label still takes a line. Leave the whole row to the title.
+		if subtitle == "" {
+			return layout.Dimensions{}
+		}
 		return label(gtx, subtitle, token.TypestyleBodySmall, scheme(gtx).SurfaceVariant.OnColor, 1)
 	})
 }
