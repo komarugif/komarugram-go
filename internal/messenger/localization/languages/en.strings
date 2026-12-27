@@ -3301,3 +3301,10 @@
 "manage.sure_delete" = "Delete the channel for all subscribers? All messages will be lost.";
 "manage.denied" = "Insufficient rights";
 "manage.retry" = "Try again";
+"manage.name" = "Channel name";
+"manage.translate" = "Auto-translate messages";
+"manage.sign" = "Sign messages";
+"manage.authors" = "Show authors' profiles";
+"manage.authorsHint" = "Readers will see the names and photos of authors.";
+"manage.level" = "Level {level} required";
+"manage.unsaved" = "Save changes to the channel?";

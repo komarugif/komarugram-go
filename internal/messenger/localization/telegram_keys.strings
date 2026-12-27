@@ -1037,3 +1037,7 @@
 "manage.recent" = "lng_manage_peer_recent_actions";
 "manage.delete" = "lng_profile_delete_channel";
 "manage.sure_delete" = "lng_sure_delete_channel";
+"manage.name" = "lng_dlg_new_channel_name";
+"manage.translate" = "lng_edit_autotranslate";
+"manage.sign" = "lng_edit_sign_messages";
+"manage.authors" = "lng_edit_sign_profiles";

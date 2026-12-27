@@ -5,7 +5,11 @@ package ui
 import (
 	"context"
 	"gio-mw/wdk"
+	"gio-mw/widget/button"
+	"gio-mw/widget/toggle"
 	"gioui.org/layout"
+	"gioui.org/widget"
+	"image"
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -13,27 +17,40 @@ import (
 )
 
 type managePage struct {
-	info            *chatInfo
-	store           model.ChannelManager
-	id              int64
-	stack           []*manageSection
-	original, draft model.ChannelManage
-	ready, drawing  bool
-	revision        uint64
+	info             *chatInfo
+	store            model.ChannelManager
+	id               int64
+	stack            []*manageSection
+	original, draft  model.ChannelManage
+	ready, drawing   bool
+	revision         uint64
+	title, about     *textField
+	photo            widget.Clickable
+	preview          image.Image
+	saving           bool
+	question         modal
+	yes, no, stay    surface
+	prompt, positive string
+	accept, decline  func()
 }
 
 type manageSection struct {
-	key     string
-	scroll  scrollPage
-	rows    map[string]*settingsItem
-	heights [8]heightTransition
-	retry   surface
-	job     chan func(localization.Catalog)
-	cancel  context.CancelFunc
-	problem error
-	reload  func()
-	update  func(layout.Context, localization.Catalog)
-	body    func(layout.Context, localization.Catalog) layout.Dimensions
+	key                string
+	toggles            map[string]*toggle.Toggle[string]
+	save, cancelButton *button.Button
+	apply              func()
+	valid              func() bool
+	action             string
+	scroll             scrollPage
+	rows               map[string]*settingsItem
+	heights            [8]heightTransition
+	retry              surface
+	job                chan func(localization.Catalog)
+	cancel             context.CancelFunc
+	problem            error
+	reload             func()
+	update             func(layout.Context, localization.Catalog)
+	body               func(layout.Context, localization.Catalog) layout.Dimensions
 }
 
 func canManage(store any, id int64, kind model.ChatKind) bool {
@@ -63,17 +80,27 @@ func (p *chatInfo) openManagement() {
 	p.manage = m
 	v := m.push("title")
 	v.body = m.home
+	v.apply = m.save
+	v.valid = m.valid
+	v.update = m.edit
 	v.reload = m.read
 	m.read()
 }
 func (m *managePage) push(key string) *manageSection {
-	v := &manageSection{key: key, rows: map[string]*settingsItem{}}
+	v := &manageSection{key: key, save: button.Filled(), cancelButton: button.Text(), toggles: map[string]*toggle.Toggle[string]{}, rows: map[string]*settingsItem{}}
 	m.stack = append(m.stack, v)
 	m.info.invalidate()
 	return v
 }
 func (m *managePage) top() *manageSection { return m.stack[len(m.stack)-1] }
 func (m *managePage) back() {
+	if m.saving {
+		return
+	}
+	if len(m.stack) == 1 && m.dirty() {
+		m.leave(m.info.stopManagement)
+		return
+	}
 	m.top().stop()
 	if len(m.stack) == 1 {
 		m.info.stopManagement()
@@ -114,6 +141,10 @@ func (m *managePage) read() {
 			return
 		}
 		m.original, m.draft, m.ready = data, data, true
+		m.title = manageField(data.Title, 128)
+		m.about = manageField(data.About, 255)
+		m.about.editor.SingleLine = false
+		m.about.editor.Submit = false
 	})
 }
 func (m *managePage) failed(err error, l localization.Catalog) {
@@ -132,8 +163,17 @@ func (m *managePage) update(gtx layout.Context, l localization.Catalog) {
 	if m.info.manage == m && v == m.top() && v.job == nil {
 		if v.problem != nil && v.retry.Clicked(gtx) && v.reload != nil {
 			v.reload()
-		} else if v.update != nil {
-			v.update(gtx, l)
+		} else if v.problem == nil {
+			if v.update != nil {
+				v.update(gtx, l)
+			}
+			if m.info.manage == m && v == m.top() && v.job == nil && v.apply != nil {
+				if v.cancelButton.Clicked(gtx) {
+					m.back()
+				} else if v.save.Clicked(gtx) && (v.valid == nil || v.valid()) {
+					v.apply()
+				}
+			}
 		}
 	}
 	m.drawing = false
@@ -152,7 +192,26 @@ func (m *managePage) content(gtx layout.Context, l localization.Catalog) layout.
 	if v.problem != nil {
 		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &v.retry, l.T("manage.retry")) })
 	}
-	return v.scroll.layout(gtx, func(gtx layout.Context) layout.Dimensions { return v.body(gtx, l) })
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+		return v.scroll.layout(gtx, func(gtx layout.Context) layout.Dimensions { return v.body(gtx, l) })
+	}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if v.apply == nil {
+				return layout.Dimensions{}
+			}
+			if v.valid != nil && !v.valid() {
+				v.save.Disable()
+			} else {
+				v.save.Enable()
+			}
+			key := v.action
+			if key == "" {
+				key = "page.save"
+			}
+			return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return buttonRow(gtx, func(gtx layout.Context) layout.Dimensions { return v.cancelButton.Layout(gtx, l.T("page.cancel")) }, func(gtx layout.Context) layout.Dimensions { return v.save.Layout(gtx, l.T(key)) })
+			})
+		}))
 }
 func manageColumn(gtx layout.Context, ws ...layout.Widget) layout.Dimensions {
 	var rows []layout.FlexChild
@@ -195,10 +254,16 @@ func (m *managePage) home(gtx layout.Context, l localization.Catalog) layout.Dim
 	var actions []layout.Widget
 	var remove layout.Widget
 	if s, ok := p.source.(model.AdminLogStore); ok && s.AdminLogAvailable(m.id) && p.manageOpen != nil {
-		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { c := p.chat; p.Close(); p.manageOpen(c, true) }))
+		actions = append(actions, v.row("recent", iconJournal, l.T("manage.recent"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageOpen(c, true) }) }))
 	}
 	if m.draft.Creator && p.manageDelete != nil {
-		remove = v.card(3, v.row("delete", iconDelete, l.T("manage.delete"), "", func() { c := p.chat; p.Close(); p.manageDelete(c) }))
+		remove = v.card(3, v.row("delete", iconDelete, l.T("manage.delete"), "", func() { m.leave(func() { c := p.chat; p.Close(); p.manageDelete(c) }) }))
 	}
-	return manageColumn(gtx, v.card(2, actions...), remove)
+	var fields layout.Widget
+	var settings []layout.Widget
+	if m.draft.Can(model.AdminInfo) {
+		fields = m.fields(l)
+		settings = append(settings, m.options(l)...)
+	}
+	return manageColumn(gtx, fields, v.card(1, settings...), v.card(2, actions...), remove)
 }

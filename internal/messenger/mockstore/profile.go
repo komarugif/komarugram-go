@@ -58,6 +58,9 @@ func (s *Store) PeerProfile(_ context.Context, chat int64) (model.PeerProfile, e
 		out.ManageUsernames = true
 		s.mu.Lock()
 		out.Usernames = slices.Clone(s.channelUsernames(chat))
+		if s.managed != nil {
+			out.About = s.managed.About
+		}
 		s.mu.Unlock()
 	}
 	if songs := s.playlist(chat); len(songs) > 0 {

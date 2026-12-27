@@ -267,6 +267,18 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 		p.sections[k] = new(settingsItem)
 	}
 	// Escape goes back from a section before it closes the dialog.
+	p.modal.canClose = func() bool {
+		if m := p.manage; m != nil {
+			if m.saving {
+				return false
+			}
+			if m.dirty() {
+				m.leave(func() { p.stopManagement(); p.modal.Close() })
+				return false
+			}
+		}
+		return true
+	}
 	p.modal.back = func() bool {
 		if p.selecting() {
 			p.renderer.clearSelection()
@@ -679,6 +691,10 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 		p.openManagement()
 	}
 	if p.manage != nil {
+		if p.manage.question.Shown() {
+			p.manage.question.Update(gtx, false)
+			return true
+		}
 		p.manage.update(gtx, l)
 	}
 	if p.close.Clicked(gtx) {
@@ -838,6 +854,10 @@ func (p *chatInfo) layoutSectionHeader(gtx layout.Context, l localization.Catalo
 
 // layoutOverlays draws the dialogs over the info.
 func (p *chatInfo) layoutOverlays(gtx layout.Context, l localization.Catalog, animate bool) {
+	if p.manage != nil && p.manage.question.Shown() {
+		p.manage.dialog(gtx, l)
+		return
+	}
 	p.sharedMenuLayout(gtx, l)
 	p.layoutGiftDialog(gtx, l, animate)
 	p.layoutGiftMenu(gtx, l)

@@ -7,6 +7,7 @@ import (
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 	"komarugram/internal/messenger/model"
 	"komarugram/pkg/middlewares/readonly"
 	"testing"
@@ -44,5 +45,51 @@ func TestChannelManage(t *testing.T) {
 		if s.CanManage(id) {
 			t.Fatal("unexpected access")
 		}
+	}
+}
+
+func TestChannelSave(t *testing.T) {
+	var calls int
+	ch := &tg.Channel{ID: 20, Creator: true, Broadcast: true}
+	s, id := managedStore(t, ch, func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		calls++
+		switch r := in.(type) {
+		case *tg.ChannelsEditTitleRequest:
+			if r.Title != "new" {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "CHAT_TITLE_NOT_MODIFIED")
+		case *tg.MessagesEditChatAboutRequest:
+			if r.About != "text" {
+				t.Fatal(r)
+			}
+			return tgerr.New(400, "CHAT_ABOUT_NOT_MODIFIED")
+		case *tg.PremiumGetBoostsStatusRequest:
+			out.(*tg.PremiumBoostsStatus).Level = 3
+			return nil
+		case *tg.ChannelsToggleAutotranslationRequest:
+			if !r.Enabled {
+				t.Fatal(r)
+			}
+		case *tg.ChannelsToggleSignaturesRequest:
+			if !r.SignaturesEnabled || !r.ProfilesEnabled {
+				t.Fatal(r)
+			}
+		default:
+			t.Fatal(in)
+		}
+		return tgerr.New(400, "CHAT_NOT_MODIFIED")
+	})
+	b := model.ChannelManage{Title: "new", About: "text", AutoTranslation: true, Signatures: true, SignatureProfiles: true}
+	for _, k := range []model.ChannelEdit{model.ChannelTitle, model.ChannelAbout, model.ChannelTranslation, model.ChannelSignatures} {
+		if err := s.SaveChannel(t.Context(), id, k, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ch.Creator = false
+	ch.SetAdminRights(tg.ChatAdminRights{InviteUsers: true})
+	s.rememberPeers(nil, []tg.ChatClass{ch})
+	if s.SaveChannel(t.Context(), id, model.ChannelTitle, b) == nil || calls != 5 {
+		t.Fatal(calls)
 	}
 }

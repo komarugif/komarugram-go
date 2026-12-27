@@ -153,7 +153,12 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 			})
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			style := theme.Typescale[token.TypestyleBodyLarge]
 			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(fieldHeight))
+			// A multiline field has room for three full lines before it scrolls.
+			if !f.editor.SingleLine {
+				size.Y += 2 * gtx.Sp(style.LineHeight)
+			}
 			radius := gtx.Dp(fieldRadius)
 			box := image.Rectangle{Max: size}
 			fillRounded(gtx, sc.Surface.Color, size, radius)
@@ -175,7 +180,6 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 					return f.peek.layout(gtx, eye, color)
 				})
 			}
-			style := theme.Typescale[token.TypestyleBodyLarge]
 			f.editor.LineHeight = style.LineHeight
 			f.editor.Label = title
 
@@ -189,9 +193,13 @@ func (f *textField) Layout(gtx layout.Context, title string, invalid bool) layou
 			// The line sits in the middle of the box and the editor reaches
 			// down to the bottom of it, so a click anywhere below the top edge
 			// of the line lands in the editor.
-			top := max((size.Y-gtx.Sp(style.LineHeight))/2, 0)
+			top := max((gtx.Dp(fieldHeight)-gtx.Sp(style.LineHeight))/2, 0)
+			height := size.Y - top
+			if !f.editor.SingleLine {
+				height -= top
+			}
 			lineGtx := gtx
-			lineGtx.Constraints = layout.Exact(image.Pt(max(size.X-2*pad-eye, 0), size.Y-top))
+			lineGtx.Constraints = layout.Exact(image.Pt(max(size.X-2*pad-eye, 0), height))
 			offset(gtx, image.Pt(pad, top), func(gtx layout.Context) layout.Dimensions {
 				return f.editor.Layout(lineGtx, theme.TextShaper, style.AsRegularFont(), style.Size, text, selection)
 			})

@@ -113,6 +113,7 @@ type Store struct {
 	// again: see Middleware.
 	freezeChecked time.Time
 	premium       model.Premium
+	channelLimits *model.ChannelLimits
 	newsAccess    string
 	newsRead      newsReadState
 	newsHeld      newsHeld

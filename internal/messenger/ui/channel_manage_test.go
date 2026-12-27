@@ -3,8 +3,12 @@
 package ui
 
 import (
+	"context"
+	"errors"
+	"gioui.org/f32"
 	"image"
 	"image/png"
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"os"
 	"path/filepath"
@@ -84,8 +88,100 @@ func renderManagement(t *testing.T) {
 		}
 		m := h.manageChannel()
 		shoot("home")
+		m.draft.Level = 0
+		m.draft.Creator = false
+		shoot("level")
+		m.draft.Rights = model.AdminAdd
+		shoot("limited")
+		m.draft = m.original
+		m.title.editor.SetText("New title")
+		h.frames(2)
+		h.escape()
+		waitFor(t, "save question", h.frame, m.question.Entered)
+		shoot("unsaved")
+		h.escape()
+		waitFor(t, "stay", h.frame, func() bool { return !m.question.Shown() })
+		m.title.editor.SetText(m.original.Title)
+		h.frames(2)
+		v := m.top()
+		v.problem = errors.New("offline")
+		shoot("retry")
+		v.problem = nil
+		v.job = make(chan func(localization.Catalog))
+		shoot("loading")
+		v.job = nil
 		h.escape()
 		waitFor(t, "return to profile", h.frame, func() bool { return m.info.manage == nil && !m.info.loading })
 		shoot("profile")
+	}
+}
+
+type failingManager struct {
+	model.ChannelManager
+	sent []model.ChannelEdit
+}
+
+func (s *failingManager) SaveChannel(ctx context.Context, id int64, k model.ChannelEdit, b model.ChannelManage) error {
+	s.sent = append(s.sent, k)
+	if len(s.sent) == 3 {
+		return errors.New("offline")
+	}
+	return s.ChannelManager.SaveChannel(ctx, id, k, b)
+}
+func TestChannelSave(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 800))
+	m := h.manageChannel()
+	s := &failingManager{ChannelManager: m.store}
+	m.store = s
+	m.title.editor.SetText("New title")
+	m.about.editor.SetText("New description")
+	m.draft.AutoTranslation = true
+	m.draft.SignatureProfiles = true
+	h.frames(2)
+	m.save()
+	m.save()
+	waitFor(t, "failed save", h.frame, func() bool { return !m.saving })
+	if !m.draft.AutoTranslation || m.original.AutoTranslation || !m.dirty() || m.original.Title != "New title" {
+		t.Fatal(m.original, m.draft)
+	}
+	m.save()
+	waitFor(t, "saved", h.frame, func() bool { return m.info.manage == nil })
+	if !slices.Equal(s.sent, []model.ChannelEdit{model.ChannelTitle, model.ChannelAbout, model.ChannelTranslation, model.ChannelTranslation, model.ChannelSignatures}) {
+		t.Fatal(s.sent)
+	}
+}
+func TestManageExit(t *testing.T) {
+	h := newColumnHarness(t, image.Pt(1000, 800))
+	m := h.manageChannel()
+	m.title.editor.SetText("New title")
+	h.frames(2)
+	for i, exit := range []func(){h.escape, func() { m.info.goBack() }, func() { m.info.modal.Close() }, func() { h.finger().tap(f32.Pt(20, 300)) }} {
+		exit()
+		h.frames(3)
+		if !m.question.Shown() || m.info.modal.closing {
+			t.Fatal(i)
+		}
+		h.escape()
+		waitFor(t, "continue editing", h.frame, func() bool { return !m.question.Shown() })
+		if m.info.manage != m || !m.dirty() {
+			t.Fatal(i)
+		}
+	}
+}
+
+func TestManageLateRead(t *testing.T) {
+	h := newColumnHarness(t, phoneSize)
+	m := h.manageChannel()
+	returned := make(chan struct{})
+	manageJob(m, func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		close(returned)
+		return 1, nil
+	}, func(int, error, localization.Catalog) { t.Fatal("applied a stale reply") })
+	m.info.Close()
+	<-returned
+	h.frames(2)
+	if m.info.manage != nil || m.top().job != nil {
+		t.Fatal("job survived closing")
 	}
 }
