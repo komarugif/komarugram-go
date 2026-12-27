@@ -691,13 +691,15 @@ func (p *chatPage) albumLayout(gtx layout.Context, r *messageRow, m model.Messag
 	}
 	drawMember := func(gtx layout.Context, member model.Message, child *messageRow, draw layout.Widget) layout.Dimensions {
 		p.partPresses(gtx, m, child, member)
+		over := gtx
 		if selecting {
-			dims := draw(gtx.Disabled())
-			p.selection.markAlbumPart(gtx, m.Key.MessageID, member.Key.MessageID, dims.Size)
-			return dims
+			gtx = gtx.Disabled()
 		}
 		dims := draw(gtx)
-		partPressArea(gtx, child, dims.Size)
+		p.markAlbumPart(over, m, member.Key.MessageID, child, dims.Size)
+		if !selecting {
+			partPressArea(over, child, dims.Size)
+		}
 		return dims
 	}
 	if !tiledAlbum(m.Attachments) {

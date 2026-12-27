@@ -30,6 +30,7 @@ var animationChoices = []struct {
 	{wdk.AnimationMessageSend, "message_send"},
 	{wdk.AnimationMessageContent, "message_content"},
 	{wdk.AnimationMessageDelete, "message_delete"},
+	{wdk.AnimationSelection, "selection"},
 	{wdk.AnimationHeaderButtons, "header_buttons"},
 	{wdk.AnimationSection, "section"},
 	{wdk.AnimationCounter, "counter"},

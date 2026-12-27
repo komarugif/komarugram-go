@@ -30,7 +30,7 @@ func TestSelectionControlMotion(t *testing.T) {
 			t.Fatal("did not settle", got)
 		}
 	}
-	wdk.SetDisabledAnimations(gtx, wdk.AnimationCheckboxSlider)
+	wdk.SetDisabledAnimations(gtx, wdk.AnimationSelection)
 	if got := mark.progress(gtx, true); got != 1 {
 		t.Fatal("disabled animation still running", got)
 	}

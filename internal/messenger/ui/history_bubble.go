@@ -301,13 +301,20 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 		)
 	})
 	call := record.Stop()
-	if p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil && !p.snapshotting {
-		fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(.13), dims.Size)
-	} else if p.highlight == m.Key.MessageID && gtx.Now.Before(p.highlightUntil) && !p.snapshotting {
-		// A message a search went to, which fades out.
-		left := float32(p.highlightUntil.Sub(gtx.Now)) / float32(highlightTime)
-		fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(token.OpacityLevel(.2*min(1, 2*left))), dims.Size)
-		gtx.Execute(op.InvalidateCmd{})
+	if !p.snapshotting {
+		fading := messageFading
+		if p.profileFiles {
+			fading = selectionFading
+		}
+		selected := r.tint.step(gtx, p.selection.selected[m.Key.MessageID] && p.selection.parts[m.Key.MessageID] == nil, fading)
+		selectionTint(gtx, selected, dims.Size)
+		if selected < 1 && p.highlight == m.Key.MessageID && gtx.Now.Before(p.highlightUntil) {
+			// A message a search went to, which fades out, or gives way to
+			// the selection.
+			left := float32(p.highlightUntil.Sub(gtx.Now)) / float32(highlightTime)
+			fillRect(gtx, scheme(gtx).Primary.Color.SetOpacity(token.OpacityLevel(.2*min(1, 2*left)*(1-selected))), dims.Size)
+			gtx.Execute(op.InvalidateCmd{})
+		}
 	}
 	call.Add(gtx.Ops)
 	r.bodyTop = gtx.Dp(top) + dateHeight

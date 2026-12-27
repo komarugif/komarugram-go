@@ -72,6 +72,10 @@ type messageRow struct {
 	// attachmentPressed is the album member under the press, or zero
 	// when the click would select the whole message.
 	attachmentPressed model.MessageID
+	// tint is the selection's color under the row, and pick the mark over
+	// its tile, in an album or a section of a profile.
+	tint selectionFade
+	pick tileSelection
 	// partPress takes right presses on a part of an album, which tell the
 	// menu the part.
 	partPress byte
@@ -196,8 +200,11 @@ type chatPage struct {
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
 	hideDiscussionRoot bool
-	gramTransferCard   walletCardBackground
-	walletPrivate      func() bool
+	// profileFiles is set for the page that draws the files of a profile's
+	// sections, not a chat.
+	profileFiles     bool
+	gramTransferCard walletCardBackground
+	walletPrivate    func() bool
 	// newerBelow: the history drawn last had newer messages, not loaded,
 	// after the last one it held. Its end was not the chat's: a list at it
 	// does not follow the end as a page comes (see rebuild).

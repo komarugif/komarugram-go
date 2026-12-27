@@ -27,6 +27,8 @@ const pickerRowHeight = 52
 type chatPickerRow struct {
 	surface
 	selection wdk.FloatTween
+	// shown is how much of the selection the last frame showed.
+	shown float32
 }
 
 type chatPickerList struct {
@@ -231,7 +233,8 @@ func (f *chatPickerList) row(gtx layout.Context, c model.Chat, title, detail str
 		avatarAt := image.Pt(gtx.Dp(6), (size.Y-avatarPx)/2)
 		offset(gtx, avatarAt, func(gtx layout.Context) layout.Dimensions {
 			r.selection.Duration = token.DurationShort3
-			progress := r.selection.AnimateFor(gtx, wdk.AnimationCheckboxSlider, boolFloat(checked))
+			progress := r.selection.AnimateFor(gtx, wdk.AnimationSelection, boolFloat(checked))
+			r.shown = progress
 			return pickerAvatar(gtx, c, title, avatarOf, progress, locked)
 		})
 		if !checked && chatOnline(gtx, c, f.presence) {

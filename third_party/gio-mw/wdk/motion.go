@@ -37,6 +37,7 @@ const (
 	AnimationCounter
 	AnimationMessageContent
 	AnimationMessageDelete
+	AnimationSelection
 )
 
 const disabledAnimationsNamespace = "gio-mw.wdk.DisabledAnimations"

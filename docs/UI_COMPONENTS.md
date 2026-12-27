@@ -250,7 +250,7 @@ in it, and the widths on both sides of the limit.
 | `mediaRules` (`settings_media_rules.go`) | What goes from the cached media on its own, in Storage Usage: rows of the ages by type of chat, the exceptions and the maximum size, and the dialogs that change them (radios, saved with a button; the list of the exceptions; `chatPickerList` to add one, a click picks). `USAGE_PNG_DIR` renders them (`rule…`), with the pointer over the rows too. |
 | `clearMessages` (`settings_messages.go`) | Clearing messages in Storage Usage: a row under the history database and on a chat's page, and a dialog in three steps, how much to keep, what would go and what stays, and the progress (`model.MessagesCleaner`). `USAGE_PNG_DIR` renders it. |
 | `diskFullBar` (`disk_full.go`), `layoutNotice` | The bar over the chat list while the account's cache finds no room on the disk (`model.DiskState`): a click opens Storage Usage, and where the list is too narrow for it a toast tells it once. `layoutNotice` draws its text, a title in the error color over a line of details, as the bar and the composer of a frozen account have it. `SESSION_PNG_DIR` renders it, with the pointer over it too. |
-| `selectionMark` (`common.go`) | The round mark of a thing that can be picked: a check on the primary color when picked, an outline when not. A row that has one draws it, and its buttons, over the row's `surface`, not in it: the row's area would take their clicks. Downloads and Storage Usage share `selectionControl` (`selection_control.go`). It animates the 22 dp mark with the checkbox motion setting. Use its 40 dp button for files and chats, or its mark inside a selectable category row. |
+| `selectionMark` (`common.go`) | The round mark of a thing that can be picked: a check on the primary color when picked, an outline when not. A row that has one draws it, and its buttons, over the row's `surface`, not in it: the row's area would take their clicks. Downloads and Storage Usage share `selectionControl` (`selection_control.go`). It animates the 22 dp mark (`selectionMarkAt`, `markChange`) with the setting of selections, `wdk.AnimationSelection`. Use its 40 dp button for files and chats, or its mark inside a selectable category row. |
 | `downloadsPage` (`downloads_page.go`) | The Downloads section of the sidebar and the drawer, as Telegram Desktop's: the files on their way (the window's `attachmentFiles`, which its pages share, so a download goes on in another chat), each with its `downloadRing`, a click cancelling; then the files downloaded, newest or largest first (two `folderChip`s), with their size, date and what became of them (deleted or moved, changed since), the count and size of those there above. A row opens its file and its button goes to the message; the header's button shows the folder they are all downloaded into (made if it is not there yet); marks pick files, which "Delete from disk" deletes after a dialog, as Telegram Desktop asks. A file is the user's: nothing else deletes it. `DOWNLOADS_PNG` renders it, sorted and picked, the dialog and empty. |
 | `downloadRing` | A download in a circle (`download_ring.go`): an arc as long as the part received over a faint track, turning while the size is not known, around the mark of what a click does (cancel, load again). The media tiles and the file rows draw theirs in their own circle; each row keeps its own, for the arc to grow smoothly. A video or a GIF on its way into the user's downloads, alone or with its album, has it in the middle of its tile (`downloadMark`), over a plate of how much came: a `surface` laid over the tile, whose click cancels that file, while one beside it plays the video. The menu's item that started it cancels it then too (`menuDownloads`). What comes into the cache on its own (`model.AutoDownloader`, `chatPage.autoDownloading`) draws and cancels the same way, a file in its row; a photo or a GIF the settings do not download shows the mark to load it and its size. `DOWNLOAD_MARK_PNG_DIR` renders all of it, with the pointer over the ring. |
 | `scroll.List`, `search.Bar` (gio-mw) | Scrolling lists with a scrollbar; the search field of the chat list. |
@@ -556,8 +556,20 @@ sight is there at once. A badge that leaves takes no room, and is drawn over
 what takes it. The buttons to unread mentions and reactions
 (`layoutMarkButtons`) come and go beside them, with a `rollingCount` each.
 
+### What is selected (`selection_control.go`)
+
+A selection fades in and out, a message of a chat twice as fast as the rest
+(`messageFading`). A row has a `selectionFade`, the color under it:
+a message, a link in a profile. A tile has a `tileSelection`: its mark, which
+is there while anything around it is selected, in an album of the chat and in
+a profile's sections, and the check that grows over the empty mark as it does
+in Downloads (`markChange`). Cleared, a mark leaves as it was, with its check.
+What was not in sight a frame ago has its selection at once (`inSight`). The
+chats picked to forward to, in folders and invites go by the same switch.
+
 The switches of all of these are in the settings (`settings_animations.go`):
-`wdk.AnimationSection`, `AnimationHeaderButtons` and `AnimationCounter`. A
+`wdk.AnimationSection`, `AnimationHeaderButtons`, `AnimationSelection` and
+`AnimationCounter`. A
 message has three, side by side: `AnimationMessageSend` for one on its way in
 and the history that rises over it, `AnimationMessageContent` for what is in
 one (spoilers, polls, quotes, a video's plates, a bot's text as it comes), and

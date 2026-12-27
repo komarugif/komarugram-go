@@ -107,11 +107,11 @@ func (s *countedStore) ReadMarked(context.Context, int64, model.UnreadMark) erro
 
 // TestRenderChatMotion saves the animations of a chat's window, each a sheet
 // of its frames: the bars of the header, the pages that slide over the chat,
-// the history as a message is sent, the counters.
+// the history as a message is sent, what is selected, the counters.
 //
 //	CHAT_MOTION_PNG_DIR=/tmp/motion go test ./internal/messenger/ui -run RenderChatMotion
 //
-// CHAT_MOTION names one of them: header, page, send or counter.
+// CHAT_MOTION names one of them: header, page, send, select or counter.
 func TestRenderChatMotion(t *testing.T) { rendering(t, chatMotionRender) }
 
 func chatMotionRender(t *testing.T) {
@@ -147,6 +147,10 @@ func chatMotionRender(t *testing.T) {
 	}
 	if shows("send") {
 		sendMotion(t, func() (*columnHarness, *filmstrip) { return window(wide, 5) })
+	}
+	if shows("select") {
+		selectionMotion(window, "")
+		selectionMotion(window, "-dark")
 	}
 	if shows("counter") {
 		counterMotion(window(wide, 5))

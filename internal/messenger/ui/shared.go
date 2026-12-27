@@ -244,6 +244,7 @@ func newChatInfo(source model.ConversationStore, images *imageOps, invalidate fu
 	p.renderer.media.Close()
 	p.renderer.media = chatmedia.NewShared(source, invalidate)
 	p.renderer.images = images
+	p.renderer.profileFiles = true
 	p.renderer.rows = map[model.MessageID]*messageRow{}
 	p.renderer.audioListOrigin = func() musicListOrigin {
 		if !p.visible || p.loading && p.messages == nil {
@@ -1548,7 +1549,7 @@ func (p *chatInfo) layoutMediaRow(gtx layout.Context, l localization.Catalog, an
 			}
 			dims := p.renderer.mediaTile(gtx, r, m, image.Pt(w, height), true, l, animate)
 			p.renderer.rowTile = nil
-			p.selectedMark(gtx, m, gtx.Constraints.Max)
+			p.selectedMark(gtx, r, m, gtx.Constraints.Max)
 			p.cellInput(gtx, m, gtx.Constraints.Max)
 			return dims
 		})
