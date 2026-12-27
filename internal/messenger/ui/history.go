@@ -1275,7 +1275,15 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		above := len(p.above)
 		rows := above + len(p.messages) + len(p.below)
 		p.holdMedia()
-		dims := p.list.Layout(gtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
+		// While messages come at its end, the list is as much higher as it is
+		// under its place, and cut at the view: the rows that go out at the
+		// top are there to go.
+		lift := p.historyLift(gtx, l)
+		view := gtx.Constraints.Max
+		lgtx := gtx
+		lgtx.Constraints = layout.Exact(view.Add(image.Pt(0, lift)))
+		area := clip.Rect{Max: view}.Push(gtx.Ops)
+		p.list.Layout(lgtx, rows, func(gtx layout.Context, row int) layout.Dimensions {
 			i := row - above
 			if i < 0 || i >= len(p.messages) {
 				// Above and below what is loaded, the rows let go of and
@@ -1298,7 +1306,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			case p.heights == nil:
 			case !pos.BeforeEnd:
 				// At its end, the history ends at the bottom of the view.
-				p.rowTop = int(p.heights.Prefix(row)) - max(0, int(p.heights.Total())-p.viewHeight)
+				p.rowTop = int(p.heights.Prefix(row)) - max(0, int(p.heights.Total())-p.viewHeight) + lift
 				p.rowTopKnown = true
 			case pos.First < rows:
 				p.rowTop = int(p.heights.Prefix(row)-p.heights.Prefix(pos.First)) - pos.Offset
@@ -1318,7 +1326,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			if shift != 0 {
 				moved = op.Offset(image.Pt(0, shift)).Push(gtx.Ops)
 			}
-			dims := p.flyingRow(gtx, i, p.viewHeight-tail+flightFrom, end, func(gtx layout.Context) layout.Dimensions {
+			dims := p.flyingRow(gtx, i, p.viewHeight-tail+flightFrom, end, lift, func(gtx layout.Context) layout.Dimensions {
 				return p.row(gtx, msg, date, p.joins[i], l, animate)
 			})
 			if shift != 0 {
@@ -1342,6 +1350,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 			p.keepMeasure(msg, height, env, !p.edgeRow(i))
 			return dims
 		})
+		area.Pop()
 		if p.tileViewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
 			trackViewerRelease(gtx, &p.viewerArea, gtx.Constraints.Max)
 		}
@@ -1352,7 +1361,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.stickyDate(gtx)
 		p.selectionAreas(gtx)
 		p.menuArea(gtx, top)
-		return dims
+		return layout.Dimensions{Size: view}
 	})
 	p.layoutFloatingRound(body, cover, l, animate)
 	var composerBackdrop *blurBackdrop

@@ -132,6 +132,7 @@ func screens() []render {
 		render{"viewer-open-avatar", "TestRenderViewerOpening", []string{"VIEWER_OPEN_AVATAR=header", "VIEWER_OPEN_PNG_DIR={out}/viewer-open-avatar"}},
 		render{"chat-motion-header", "TestRenderChatMotion", []string{"CHAT_MOTION=header", "CHAT_MOTION_PNG_DIR={out}"}},
 		render{"chat-motion-page", "TestRenderChatMotion", []string{"CHAT_MOTION=page", "CHAT_MOTION_PNG_DIR={out}"}},
+		render{"chat-motion-send", "TestRenderChatMotion", []string{"CHAT_MOTION=send", "CHAT_MOTION_PNG_DIR={out}"}},
 		render{"viewer-zoom", "TestRenderMediaViewer", []string{"VIEWER_ZOOM=2", "VIEWER_PNG={out}/viewer-zoom.png"}},
 		render{"viewer-profile-plays", "TestRenderMediaViewer", []string{"VIEWER_PROFILE=plays", "VIEWER_PNG={out}/viewer-profile-plays.png"}},
 		render{"viewer-gifs", "TestRenderMediaViewer", []string{"VIEWER_GIFS=1", "VIEWER_PNG={out}/viewer-gifs.png"}},

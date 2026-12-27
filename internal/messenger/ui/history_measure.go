@@ -320,6 +320,21 @@ func (p *chatPage) measureRow(msg model.Message, date bool, join bubbleJoin, l l
 	return dims.Size.Y, m.missing == 0
 }
 
+// measureNow lays out off screen the row of message i before the list's frame,
+// in gtx, the list's context, which has given no row its own yet, and has the
+// list know its height.
+func (p *chatPage) measureNow(gtx layout.Context, i int, l localization.Catalog) int {
+	p.measurer.gtx = gtx
+	p.measurer.gtx.Constraints = layout.Constraints{Min: image.Pt(gtx.Constraints.Max.X, 0), Max: image.Pt(gtx.Constraints.Max.X, snapshotMaxHeight)}
+	height, _ := p.measureRow(p.messages[i], p.dayStart[i], p.joins[i], l)
+	row, total := len(p.above)+i, height
+	if row == len(p.above)+len(p.messages)+len(p.below)-1 {
+		total += p.tail
+	}
+	p.heights.Set(row, total)
+	return height
+}
+
 // quiet makes the page's media and the avatars' start no load, or lets
 // them again.
 func (p *chatPage) quiet(quiet bool) {

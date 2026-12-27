@@ -4,6 +4,7 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/draw"
 	"image/png"
@@ -76,11 +77,12 @@ func (f *filmstrip) save(name string) {
 }
 
 // TestRenderChatMotion saves the animations of a chat's window, each a sheet
-// of its frames: the bars of the header, the pages that slide over the chat.
+// of its frames: the bars of the header, the pages that slide over the chat,
+// the history as a message is sent.
 //
 //	CHAT_MOTION_PNG_DIR=/tmp/motion go test ./internal/messenger/ui -run RenderChatMotion
 //
-// CHAT_MOTION names one of them: header or page.
+// CHAT_MOTION names one of them: header, page or send.
 func TestRenderChatMotion(t *testing.T) { rendering(t, chatMotionRender) }
 
 func chatMotionRender(t *testing.T) {
@@ -113,6 +115,9 @@ func chatMotionRender(t *testing.T) {
 		if shows("page") {
 			pageMotion(t, screen, window)
 		}
+	}
+	if shows("send") {
+		sendMotion(t, func() (*columnHarness, *filmstrip) { return window(wide, 5) })
 	}
 }
 
@@ -210,4 +215,32 @@ func pageMotion(t *testing.T, screen motionScreen, window func(image.Point, int6
 	h.a.open(chatPick{ID: post.Key.ChatID})
 	h.frames(30)
 	slide("comments", h, f, func() { h.a.openComments(*post) }, h.a.closeComments)
+}
+
+// sendMotion films a message sent, and one that comes.
+func sendMotion(t *testing.T, window func() (*columnHarness, *filmstrip)) {
+	send := func(name, text string, elsewhere bool) {
+		h, f := window()
+		p := h.a.history
+		before := len(p.messages)
+		f.take()
+		if elsewhere {
+			if err := h.a.store.(interface {
+				Send(context.Context, int64, model.OutgoingMessage) error
+			}).Send(context.Background(), 5, model.OutgoingMessage{RandomID: 77, Text: text}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			p.composer.submit(5, model.OutgoingMessage{Text: text})
+		}
+		waitFor(t, "the message", h.frame, func() bool { return len(p.messages) > before })
+		f.film(8, 2)
+		h.frames(30)
+		f.save("send-" + name)
+	}
+	long := "Длинное сообщение, которое занимает несколько строк, чтобы было видно, как история над ним поднимается плавно, а не прыгает на всю его высоту разом.\nВторая строка.\nТретья строка.\nЧетвёртая строка."
+	send("short", "Привет!", false)
+	send("long", long, false)
+	send("arrival", long, true)
+
 }

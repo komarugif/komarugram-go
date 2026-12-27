@@ -1305,14 +1305,17 @@ with the three off (`preferences.splitMessageAnimations`).
   the lists beside it, as one chat and apart.
 - **Message sent** (`history_send.go`): a message the composer sent, when it
   shows at the end of a history that is at its end, flies up from the
-  composer to its place while it fades in (300 ms); the rest of the history
-  moves at once. The composer notes each send (`noteSent`) and the page takes
+  composer to its place while it fades in (300 ms). The history over it goes up
+  by its height meanwhile, as in Telegram Desktop: the list is laid out as much
+  higher as is left of the way (`historyLift`), cut at the view, so that every
+  row is under its place and those that leave at the top are still there. A
+  message that comes is never over the rows. The composer notes each send (`noteSent`) and the page takes
   a note for each message of the user that comes (an outgoing one, or any in
   Saved Messages, where Telegram does not mark them outgoing). A text message
   shows on its way, with a clock (`Message.Sending`), and flies; the message
   Telegram makes of it goes on with the same flight. Any other message that
-  comes at the end (of other users, from another device) rises 24 dp to its
-  place as it fades in, when it is less than two minutes old: older ones come
+  comes at the end (of other users, from another device) goes up with the
+  history as it fades in, when it is less than two minutes old: older ones come
   with pages. A new version of a message flies so to the history of its
   edits while it is open, from the bottom of the page, which has no
   composer (`flyVersions`). With the animations off, by the setting or the window, or

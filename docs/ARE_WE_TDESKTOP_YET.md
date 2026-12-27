@@ -1289,8 +1289,8 @@ WebView на Android. Покрытие
 Наши разделы (`internal/messenger/ui/settings*.go`): Оформление
 (`settings_look.go`: тема, акцент, прозрачность, блюр), Анимации
 (`settings_animations.go`: каждый вид отдельно, среди них
-отправка сообщения, анимации внутри него, удаление, кнопки в шапке чата
-и выезд страниц-разделов), Чаты (`settings_chats.go`), Эмодзи
+отправка сообщения с плавным подъёмом истории, анимации внутри него,
+удаление, кнопки в шапке чата и выезд страниц-разделов), Чаты (`settings_chats.go`), Эмодзи
 (`settings_emoji.go`: свои наборы), Шрифты (`settings_fonts.go`),
 Фильтры (`settings_filters.go`: регэкспы), Папки (`settings_folders.go`),
 Архив и глушение (`settings_archive_mute.go`), Язык (`settings_language.go`:

@@ -21,6 +21,41 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
+// The messages over one sent stay where they are in the frame it comes in,
+// and go up by its height from there: they jumped by all of it at once.
+func TestHistoryRisesFromWhereItWas(t *testing.T) {
+	h := newSendHarness(t)
+	p := h.p
+	last := p.messages[len(p.messages)-1].Key.MessageID
+	top := func() int {
+		for i, m := range p.messages {
+			if m.Key.MessageID == last {
+				return int(p.heights.Prefix(len(p.above)+i)-p.heights.Prefix(p.list.Position.First)) - p.list.Position.Offset
+			}
+		}
+		t.Fatal("the message is gone")
+		return 0
+	}
+	h.frame()
+	before := top()
+	sendAndWait(t, h, "one\ntwo\nthree\nfour")
+	if at := top(); at < before-2 || at > before+2 {
+		t.Fatalf("the message before was at %d, and is at %d as another comes", before, at)
+	}
+	at := top()
+	for range 60 {
+		h.frame()
+		next := top()
+		if next > at {
+			t.Fatalf("it goes down, from %d to %d", at, next)
+		}
+		at = next
+	}
+	if height := p.measures[p.messages[len(p.messages)-1].Key.MessageID].HeightPx; at > before-height+2 || at < before-height-2 {
+		t.Fatalf("it went from %d to %d, for a message %d high", before, at, height)
+	}
+}
+
 // Each switch of the settings turns its own animation off, and leaves the
 // others: what it moves is there at once.
 func TestAnimationSwitches(t *testing.T) {

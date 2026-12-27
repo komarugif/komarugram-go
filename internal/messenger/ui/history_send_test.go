@@ -312,6 +312,10 @@ func TestFlightStartsUnderItsRow(t *testing.T) {
 		h.frame()
 	}
 	sendAndWait(t, h, "hello")
+	// On its way the history is under its place (historyLift): it lands there.
+	for range 60 {
+		h.frame()
+	}
 	p := h.p
 	free := p.viewHeight - int(p.heights.Total())
 	if free <= 0 {
