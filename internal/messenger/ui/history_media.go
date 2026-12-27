@@ -337,15 +337,6 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		if m.Kind != model.MessageSticker || (frame == nil && preview == nil) {
 			paint.FillShape(gtx.Ops, scheme(gtx).SurfaceContainerHigh.AsNRGBA(), shape.Op(gtx.Ops))
 		}
-		if observe {
-			opacity := viewer.opening.sourceOpacity(gtx, &r.media, viewerTravel)
-			if opacity <= 0 {
-				return layout.Dimensions{Size: size}
-			}
-			if opacity < 1 {
-				defer paint.PushOpacity(gtx.Ops, opacity).Pop()
-			}
-		}
 		picture := func(im image.Image) {
 			if im != nil {
 				widget.Image{Src: p.images.Op(im), Fit: fit, Position: layout.Center}.Layout(gtx)

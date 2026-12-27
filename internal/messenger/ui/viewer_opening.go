@@ -153,21 +153,9 @@ func (o *viewerOpening) elapsed(now time.Time) time.Duration {
 	return now.Sub(o.start)
 }
 
-// The source comes back as the viewer controls fade in.
-func (o *viewerOpening) sourceOpacity(gtx layout.Context, source event.Tag, animate bool) float32 {
-	if !animate || !wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) || o.source != source {
-		return 1
-	}
-	opacity := viewerOpenFadeAt(o.elapsed(gtx.Now) - viewerOpenMove)
-	if opacity < 1 {
-		// A shortcut can end the entrance after the source has drawn.
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	return opacity
-}
-
-// Update before laying out the chat so it uses the same phase as the viewer
-// and paints the source tile in full on the frame the return ends.
+// updateOpening turns the opening back from where it was dismissed, and closes
+// the viewer once it is back. Call it before the page is laid out, for both to
+// be in the same phase.
 func (v *mediaViewer) updateOpening(gtx layout.Context, animate bool) {
 	o := &v.opening
 	if o.start.IsZero() {

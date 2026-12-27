@@ -13,9 +13,7 @@ import (
 	"gio-mw/token"
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
-	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
@@ -205,21 +203,10 @@ func (c *messageComposer) travelInline(gtx layout.Context, p *chatPage, i int) {
 }
 
 // picture draws the row's picture with draw, the size of gtx, which returns
-// it, nil while there is none. One on its way into the viewer is not there.
-func (r *inlineRow) picture(gtx layout.Context, p *chatPage, draw func(layout.Context) image.Image) {
+// it, nil while there is none.
+func (r *inlineRow) picture(gtx layout.Context, draw func(layout.Context) image.Image) {
 	r.shownSize = gtx.Constraints.Max
-	opacity := float32(1)
-	if p.tileViewer != nil {
-		opacity = p.tileViewer.opening.sourceOpacity(gtx, &r.source, p.animate)
-	}
-	macro := op.Record(gtx.Ops)
 	r.shown = draw(gtx)
-	call := macro.Stop()
-	if opacity > 0 {
-		fade := paint.PushOpacity(gtx.Ops, opacity)
-		call.Add(gtx.Ops)
-		fade.Pop()
-	}
 }
 
 func inlineLabels(r model.InlineResult, l localization.Catalog) (title, desc, domain string) {
@@ -284,7 +271,7 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	}
 	if b.gallery {
 		defer clip.UniformRRect(image.Rectangle{Max: size}, style.radius).Push(gtx.Ops).Pop()
-		r.picture(gtx, p, func(gtx layout.Context) image.Image { return r.tile(gtx, p, b, l) })
+		r.picture(gtx, func(gtx layout.Context) image.Image { return r.tile(gtx, p, b, l) })
 		if !r.disabled() {
 			style.tips = &b.tips
 		}
@@ -317,7 +304,7 @@ func (r *inlineRow) layout(gtx layout.Context, p *chatPage, b *inlinePanel, sele
 	thumb := image.Rect(x, y, x+side, y+side)
 	dims := r.button.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
 		inRect(gtx, thumb, func(gtx layout.Context) layout.Dimensions {
-			r.picture(gtx, p, func(gtx layout.Context) image.Image { return inlinePicture(gtx, p, r.result, title) })
+			r.picture(gtx, func(gtx layout.Context) image.Image { return inlinePicture(gtx, p, r.result, title) })
 			return layout.Dimensions{Size: thumb.Size()}
 		})
 		left := x + side + gtx.Dp(12)

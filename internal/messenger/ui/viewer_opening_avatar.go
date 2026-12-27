@@ -10,8 +10,6 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
-	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/model"
@@ -46,28 +44,10 @@ func (t *avatarViewerTarget) layout(gtx layout.Context, scale float32, draw layo
 	return dims
 }
 
-func (t *avatarViewerTarget) opacity(gtx layout.Context, animate bool) float32 {
-	if t.viewer == nil {
-		return 1
-	}
-	return t.viewer.opening.sourceOpacity(gtx, &t.Clickable, animate)
-}
-
-// viewerAvatar draws the avatar at an opening target. Other copies of the
-// same avatar, for instance in the chat list, stay fully visible.
+// viewerAvatar draws the avatar at an opening target.
 func (a *App) viewerAvatar(target *avatarViewerTarget) avatarLayout {
 	target.viewer = a.viewer
-	return func(gtx layout.Context, id int64, kind model.ChatKind, title string, size unit.Dp) layout.Dimensions {
-		opacity := target.opacity(gtx, a.window.Motion.AnimationsEnabled())
-		if opacity <= 0 {
-			side := gtx.Dp(size)
-			return layout.Dimensions{Size: image.Pt(side, side)}
-		}
-		if opacity < 1 {
-			defer paint.PushOpacity(gtx.Ops, opacity).Pop()
-		}
-		return a.layoutAvatar(gtx, id, kind, title, size)
-	}
+	return a.layoutAvatar
 }
 
 // animateAvatarOpening seeds the viewer with the uncropped avatar photo.

@@ -23,7 +23,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
 
@@ -986,16 +985,6 @@ func (c *messageComposer) layoutTile(gtx layout.Context, p *chatPage, f *boxFile
 	sc := scheme(gtx)
 	f.tile = size
 	defer f.source.track(gtx, p.tileViewer, size)
-	if v := c.files.viewer; v != nil {
-		// On its way into the viewer, it is not here.
-		opacity := v.opening.sourceOpacity(gtx, &f.open, p.animate)
-		if opacity <= 0 {
-			return layout.Dimensions{Size: size}
-		}
-		if opacity < 1 {
-			defer paint.PushOpacity(gtx.Ops, opacity).Pop()
-		}
-	}
 	defer clip.UniformRRect(image.Rectangle{Max: size}, gtx.Dp(boxTileRadius)).Push(gtx.Ops).Pop()
 	fillRect(gtx, sc.SurfaceContainerHighest, size)
 	// Under the button that takes it out, drawn after it.

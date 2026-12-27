@@ -663,7 +663,8 @@ settings with it off are read with the three off
   messages once, a peer's together (`tgstore/chat_stories.go`).
 - **Opening the media viewer from a chat** (`viewer_opening.go`): a photo,
   video preview or GIF moves from the clicked tile to the viewer's stage, and
-  the controls and the source tile in the chat fade in once it arrives. The
+  the controls fade in once it arrives. The picture on the page stays where it
+  is all along: it is a copy that flies. The
   same thumbnail covers the stage while the full picture loads. With
   animations off the viewer opens at once. Dismissing it during the
   entrance plays the transition back to the tile from the last drawn

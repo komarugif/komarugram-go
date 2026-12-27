@@ -180,14 +180,6 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		s.opened = false
 		p.travelRound(gtx, &s.source, m, im, d, p.viewerBounds, animate)
 	}
-	opacity := float32(1)
-	if p.tileViewer != nil {
-		opacity = p.tileViewer.opening.sourceOpacity(gtx, &s.source, animate)
-	}
-	if opacity < 1 {
-		// On its way into the viewer, the circle is not here.
-		defer paint.PushOpacity(gtx.Ops, opacity).Pop()
-	}
 	p.roundFrame(gtx, size, im, hole, false, s, l)
 	s.source.track(gtx, p.tileViewer, size)
 	if state.active && !state.loading {
