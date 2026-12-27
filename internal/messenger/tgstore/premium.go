@@ -91,6 +91,7 @@ func (s *Store) loadAppConfig(ctx context.Context, api *tg.Client, active bool) 
 		s.premium, s.freeze, s.folderUpdatePeriod, s.wallet = premium, freeze, period, wallet
 		limits := channelLimits(config)
 		s.channelLimits = &limits
+		s.boosts = boostConfigFrom(config)
 		s.newsAccess, _ = config["news_feed"].(string)
 		s.pinnedGifts = 0
 		if limit, ok := config["stargifts_pinned_to_top_limit"].(float64); ok && limit >= 1 && limit <= 100 {
