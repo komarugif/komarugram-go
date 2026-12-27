@@ -521,6 +521,22 @@ the deepest downsampling grid so moving the whole capture, as when a menu
 grows upward, does not change the blur sampling phase. The older clip- and
 size-stability fixes remain in place.
 
+### Pages that open over another (`page_slide.go`)
+
+`App.slide` slides what opens over a chat's page or a forum's list, in from the
+right and out to it: the comments to a post, a topic, the history of a
+message's edits, a chat's journal. `newsPage.slide` does it in the discussion
+beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
+`pagePath`: a page of a new kind joins it by a value of `pageOver`, and
+`opensOver` tells which pages slide over which; others change at once.
+
+Only the page open is laid out. The other is drawn as its last frame was, its
+operations kept in a list of the slide's own: a page closed holds no media and
+no history, and tells the store nothing. That frame takes no input. A page
+panicking, a window hidden or locked `forget`s the frames. Lists drawn in one
+frame each number the states of `op.Defer` from a place of their own
+(`pageSlide.list`), or a tooltip deferred in one would land in another.
+
 ### Bars over a chat's header (`head_bars.go`)
 
 What takes the header's place, the buttons over selected messages and the
@@ -530,9 +546,9 @@ a `headBar`, which tells how much of it is down, and is drawn by
 (the count of messages, the text searched). The background of the header is
 one for all of them, as a translucent one is drawn once.
 
-`wdk.AnimationHeaderButtons` is their switch in the settings
-(`settings_animations.go`), and `CHAT_MOTION_PNG_DIR` renders them, a sheet of
-frames.
+The switches of these are in the settings (`settings_animations.go`):
+`wdk.AnimationSection` and `AnimationHeaderButtons`. `CHAT_MOTION_PNG_DIR`
+renders them, a sheet of frames for each.
 
 ### Switches of the animations (`settings_animations.go`)
 

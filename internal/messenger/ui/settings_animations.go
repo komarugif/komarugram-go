@@ -31,6 +31,7 @@ var animationChoices = []struct {
 	{wdk.AnimationMessageContent, "message_content"},
 	{wdk.AnimationMessageDelete, "message_delete"},
 	{wdk.AnimationHeaderButtons, "header_buttons"},
+	{wdk.AnimationSection, "section"},
 	{wdk.AnimationChatAction, "chat_action"},
 	{wdk.AnimationAttachmentLoading, "attachment_loading"},
 	{wdk.AnimationLoading, "loading"},

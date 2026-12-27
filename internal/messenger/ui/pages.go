@@ -61,8 +61,16 @@ type chatHead struct {
 func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog, drawAvatar avatarLayout, badges badgesLayout, head *chatHead, back *button.Button, body layout.Widget, selection *chatPage) layout.Dimensions {
 	sc := scheme(gtx)
 	size := gtx.Constraints.Max
-	if selection != nil && (selection.layoutJournal(gtx, c, l) || selection.layoutEdits(gtx, c, l)) {
-		return layout.Dimensions{Size: size}
+	if selection != nil {
+		selection.over = pageOverNone
+		switch {
+		case selection.layoutJournal(gtx, c, l):
+			selection.over = pageOverJournal
+			return layout.Dimensions{Size: size}
+		case selection.layoutEdits(gtx, c, l):
+			selection.over = pageOverEdits
+			return layout.Dimensions{Size: size}
+		}
 	}
 	header := image.Pt(size.X, gtx.Dp(chatHeaderSize))
 	// Record the ordinary header, but replay it only as far as search or

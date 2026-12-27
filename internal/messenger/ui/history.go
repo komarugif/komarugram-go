@@ -233,8 +233,10 @@ type chatPage struct {
 	// edits is the history of a message's edits, over the page, whose own
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits                       editsView
-	journal                     journalView
+	edits   editsView
+	journal journalView
+	// over is what the last frame drew in place of the page.
+	over                        pageOver
 	journalVisible              func() bool
 	journalPrefs                func() preferences.Visibility
 	showJournal                 func(model.MessageID)

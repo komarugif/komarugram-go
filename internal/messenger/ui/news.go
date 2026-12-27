@@ -77,12 +77,14 @@ type newsList struct {
 	next         surface
 }
 type newsPage struct {
-	settings                                                  modal
-	settingsItem, settingsClose                               surface
-	switches                                                  *toggle.Toggle[string]
-	follow, showReactionsUnder                                bool
-	wide, panelOpen, indexShown                               bool
-	panelMotion                                               wdk.FloatTween
+	settings                    modal
+	settingsItem, settingsClose surface
+	switches                    *toggle.Toggle[string]
+	follow, showReactionsUnder  bool
+	wide, panelOpen, indexShown bool
+	panelMotion                 wdk.FloatTween
+	// slide slides what opens over the panel's discussion.
+	slide                                                     pageSlide
 	panelClose                                                surface
 	sidePost                                                  *newsPost
 	site                                                      *siteView
@@ -630,14 +632,20 @@ func (p *newsPage) layout(gtx layout.Context, a *App) layout.Dimensions {
 				p.showDiscussion(a, p.sidePost)
 			}
 			if a.thread != nil && a.thread.news {
-				return a.layoutComments(gtx, a.catalog())
+				return p.slide.layout(gtx, func(gtx layout.Context) pagePath {
+					thread := a.thread
+					a.layoutComments(gtx, a.catalog())
+					return pagePath{thread: thread, over: a.comments.over}
+				})
 			}
+			p.slide.forget()
 			navigationButton(gtx, &p.panelClose, iconClose, a.catalog().T("audio.close"))
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				return label(gtx, a.catalog().T("news.no_discussion"), token.TypestyleBodyMedium, scheme(gtx).Surface.OnColor, 1)
 			})
 		})
 	} else if !p.panelOpen {
+		p.slide.forget()
 		p.sidePost = nil
 		if a.thread != nil && a.thread.news {
 			a.closeComments()

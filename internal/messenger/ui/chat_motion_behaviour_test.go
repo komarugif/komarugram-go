@@ -5,11 +5,17 @@ package ui
 import (
 	"image"
 	"testing"
+	"time"
 
 	"gio-mw/wdk"
 
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
@@ -24,6 +30,9 @@ func TestAnimationSwitches(t *testing.T) {
 		start  func(h *columnHarness)
 		moving func(h *columnHarness) bool
 	}{
+		{"section", wdk.AnimationSection, func(h *columnHarness) {
+			h.a.openTopic(model.Chat{ID: mockstore.DemoForum}, h.a.store.(model.ForumSource).Topics(mockstore.DemoForum).Topics[0])
+		}, func(h *columnHarness) bool { return h.a.slide.moving }},
 		{"header", wdk.AnimationHeaderButtons, func(h *columnHarness) {
 			p := h.a.history
 			p.selection.setRow(p.messages[len(p.messages)-1].Key.MessageID, true)
@@ -63,7 +72,11 @@ func TestAnimationSwitches(t *testing.T) {
 	} {
 		for _, off := range []bool{false, true} {
 			h := newColumnHarness(t, image.Pt(1000, 700))
-			h.a.open(chatPick{ID: mockstore.LandmarkChat})
+			chat := int64(mockstore.LandmarkChat)
+			if c.name == "section" {
+				chat = mockstore.DemoForum
+			}
+			h.a.open(chatPick{ID: chat})
 			h.animated = true
 			if off {
 				h.disabled = c.kind
@@ -81,5 +94,64 @@ func TestAnimationSwitches(t *testing.T) {
 				t.Errorf("%s, off %t: it has no end", c.name, off)
 			}
 		}
+	}
+}
+
+// A page that slides away takes no clicks, and nothing of its frame is kept
+// once it is gone.
+func TestPageOnItsWayOutTakesNoClicks(t *testing.T) {
+	var s pageSlide
+	var router input.Router
+	var ops op.Ops
+	now := time.Unix(1000, 0)
+	clicks := 0
+	var tag int
+	thread := new(commentsView)
+	path := pagePath{chat: 1, thread: thread}
+	frame := func() {
+		ops.Reset()
+		now = now.Add(16 * time.Millisecond)
+		gtx := layout.Context{Ops: &ops, Source: router.Source(), Now: now, Constraints: layout.Exact(image.Pt(400, 300)), Values: map[string]any{}}
+		s.layout(gtx, func(gtx layout.Context) pagePath {
+			for {
+				if _, ok := gtx.Event(pointer.Filter{Target: &tag, Kinds: pointer.Press}); !ok {
+					break
+				}
+				clicks++
+			}
+			if path.thread != nil {
+				area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+				event.Op(gtx.Ops, &tag)
+				area.Pop()
+			}
+			return path
+		})
+		router.Frame(&ops)
+	}
+	press := func() {
+		router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: f32.Pt(390, 150)})
+		frame()
+		router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(390, 150)})
+		frame()
+	}
+	frame()
+	press()
+	if clicks != 1 {
+		t.Fatalf("%d clicks on the page open", clicks)
+	}
+	path.thread = nil
+	frame()
+	if !s.moving || s.still < 0 {
+		t.Fatal("the page closed does not slide away")
+	}
+	press()
+	if clicks != 1 {
+		t.Fatal("the page on its way out took a click")
+	}
+	for range 40 {
+		frame()
+	}
+	if s.moving || s.still >= 0 {
+		t.Fatal("the page that left is kept")
 	}
 }

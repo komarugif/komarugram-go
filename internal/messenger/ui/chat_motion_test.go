@@ -14,6 +14,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
 )
 
 // filmstrip is frames of an animation, one after another on a sheet.
@@ -75,11 +76,11 @@ func (f *filmstrip) save(name string) {
 }
 
 // TestRenderChatMotion saves the animations of a chat's window, each a sheet
-// of its frames: the bars of the header.
+// of its frames: the bars of the header, the pages that slide over the chat.
 //
 //	CHAT_MOTION_PNG_DIR=/tmp/motion go test ./internal/messenger/ui -run RenderChatMotion
 //
-// CHAT_MOTION names one of them: header.
+// CHAT_MOTION names one of them: header or page.
 func TestRenderChatMotion(t *testing.T) { rendering(t, chatMotionRender) }
 
 func chatMotionRender(t *testing.T) {
@@ -107,6 +108,19 @@ func chatMotionRender(t *testing.T) {
 		headerMotion(window(wide, mockstore.LandmarkChat))
 		forumHeaderMotion(window(wide, mockstore.DemoForum))
 	}
+	// The pages over a chat, in both themes and on a phone.
+	for _, screen := range []motionScreen{{"", wide, false}, {"-dark", wide, true}, {"-phone", phoneSize, false}} {
+		if shows("page") {
+			pageMotion(t, screen, window)
+		}
+	}
+}
+
+// motionScreen is a window to film in.
+type motionScreen struct {
+	name string
+	size image.Point
+	dark bool
 }
 
 // headerMotion films the bars of the header.
@@ -152,4 +166,48 @@ func forumHeaderMotion(h *columnHarness, f *filmstrip) {
 	h.frame()
 	f.film(6, 2)
 	f.save("header-forum-search")
+}
+
+// pageMotion films the pages that slide over a chat.
+func pageMotion(t *testing.T, screen motionScreen, window func(image.Point, int64) (*columnHarness, *filmstrip)) {
+	slide := func(name string, h *columnHarness, f *filmstrip, open, shut func()) {
+		h.dark = screen.dark
+		h.frames(3)
+		open()
+		h.frame()
+		f.film(9, 3)
+		f.save("page-" + name + screen.name)
+		h.frames(40)
+		shut()
+		h.frame()
+		f.film(9, 3)
+		f.save("page-" + name + "-close" + screen.name)
+	}
+	h, f := window(screen.size, editsChat)
+	m := h.editedMessage(isText)
+	slide("edits", h, f, func() { h.a.history.openEdits(m) }, h.a.history.closeEdits)
+
+	h, f = window(screen.size, mockstore.DemoForum)
+	forum, _ := h.a.selectedChat()
+	topics := h.a.store.(model.ForumSource).Topics(forum.ID).Topics
+	slide("topic", h, f, func() { h.a.openTopic(forum, topics[0]) }, h.a.closeComments)
+
+	h, f = window(screen.size, 0)
+	var post *model.Message
+	for _, c := range h.a.store.Chats() {
+		if c.Kind != model.KindChannel {
+			continue
+		}
+		for _, m := range h.a.store.(model.ConversationStore).History(c.ID).Messages {
+			if m.Comments > 0 {
+				post = &m
+			}
+		}
+	}
+	if post == nil {
+		t.Fatal("the demo has no post with comments")
+	}
+	h.a.open(chatPick{ID: post.Key.ChatID})
+	h.frames(30)
+	slide("comments", h, f, func() { h.a.openComments(*post) }, h.a.closeComments)
 }
