@@ -172,6 +172,7 @@ func TestRenderChannelStats(t *testing.T) {
 		h.dark = true
 		save("dark")
 		h.dark = false
+		renderStatsLines(t, h, dir, save)
 		d.page.results = make(chan statsResult)
 		save("loading")
 		d.page.results = nil

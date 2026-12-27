@@ -2704,6 +2704,10 @@
 "size.kilobytes" = "КБ";
 "size.megabytes" = "МБ";
 
+"stats.chart.followers" = "Подписчики";
+"stats.chart.growth" = "Рост";
+"stats.chart.hours" = "Просмотры по часам (UTC)";
+"stats.chart.mute" = "Уведомления";
 "stats.denied" = "Статистика вам больше недоступна.";
 "stats.error" = "Не удалось загрузить статистику.";
 "stats.followers" = "Подписчики";

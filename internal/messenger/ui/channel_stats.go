@@ -33,6 +33,7 @@ type channelStats struct {
 }
 
 type statsPage struct {
+	charts  []*chart
 	list    scroll.List
 	loader  loadingIndicator
 	stop    context.CancelFunc
@@ -94,6 +95,15 @@ func (d *channelStats) layout(gtx layout.Context, l localization.Catalog) {
 	select {
 	case result := <-p.results:
 		p.data, p.err, p.results = result.data, result.err, nil
+		for i := range p.data.Graphs {
+			series := &p.data.Graphs[i]
+			switch series.Name {
+			case "growth", "followers", "mute", "hours":
+				if len(series.Chart.X) > 0 && len(series.Chart.Lines) > 0 {
+					p.charts = append(p.charts, newChart(&series.Chart, "stats.chart."+series.Name))
+				}
+			}
+		}
 	default:
 	}
 	if d.close.Clicked(gtx) {
@@ -151,8 +161,12 @@ func (d *channelStats) body(gtx layout.Context, l localization.Catalog) layout.D
 			})
 		})
 	}
-	return p.list.Layout(gtx, 1, func(gtx layout.Context, i int) layout.Dimensions {
+	return p.list.Layout(gtx, 1+len(p.charts), func(gtx layout.Context, i int) layout.Dimensions {
 		return layout.Inset{Top: 8, Left: 12, Right: 12, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			if i > 0 {
+				c := p.charts[i-1]
+				return c.height.Card(gtx, func(gtx layout.Context) layout.Dimensions { return c.layout(gtx, l) }, 16)
+			}
 			return card(gtx, func(gtx layout.Context) layout.Dimensions { return p.overview(gtx, l) }, 16)
 		})
 	})

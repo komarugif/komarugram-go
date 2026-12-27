@@ -2584,6 +2584,10 @@
 "size.kilobytes" = "KB";
 "size.megabytes" = "MB";
 
+"stats.chart.followers" = "Followers";
+"stats.chart.growth" = "Growth";
+"stats.chart.hours" = "Views by hour (UTC)";
+"stats.chart.mute" = "Notifications";
 "stats.denied" = "You no longer have access to statistics.";
 "stats.error" = "Couldn’t load statistics.";
 "stats.followers" = "Followers";
