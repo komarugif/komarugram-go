@@ -121,7 +121,9 @@ type accountWindows struct {
 	// notifications of read ones taken away; nil elsewhere.
 	unread *unreadCounter
 	// media are the desktop's media controls, nil where there are none.
-	media    *ui.MediaControls
+	media *ui.MediaControls
+	// calls is the room of a video chat, one for all accounts.
+	calls    *ui.Calls
 	quitting bool
 	// readOnly has the accounts tell Telegram nothing (-read-only).
 	readOnly bool
@@ -132,7 +134,7 @@ func newAccountWindows(process *appwindow.Host, options appwindow.Options, manag
 		proxies = proxy.NewStore("", nil)
 	}
 	return &accountWindows{
-		takeTurns: oneWindow, replace: process.Replace,
+		takeTurns: oneWindow, replace: process.Replace, calls: ui.NewCalls(),
 		process: process, options: options, manager: manager, proxies: proxies, security: protection,
 		preferences: preferences, miniapps: miniapps, imports: imports,
 		accounts: make(map[string]*account.Account),
@@ -510,6 +512,7 @@ func (h *accountWindows) newSession() *accountSession {
 			h.Open(id)
 		}
 	})
+	s.calls = h.calls
 	if h.readOnly {
 		s.store.SetReadOnly()
 	}
@@ -706,6 +709,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				// plays goes on, and its window closes, as the window's
 				// own lock does.
 				session.music.CloseWindow()
+				h.calls.Lock(session.store)
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
@@ -759,6 +763,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				LeaveSignIn:       leave,
 				AccountsTakeTurns: h.takeTurns,
 				Music:             session.music,
+				Calls:             h.calls,
 				MediaControls:     h.media,
 				OfferEmoji:        true,
 				// The points of the account's chats, sent on the user's word.

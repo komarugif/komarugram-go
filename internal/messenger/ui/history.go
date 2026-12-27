@@ -272,7 +272,17 @@ type chatPage struct {
 	sendGift func()
 	stats    *channelStats
 	boosts   *boostDialogs
-	pollStop pollStop
+	// calls is the room of a video chat, groupCalls the account's calls, nil
+	// where the store has none. openCall opens the room of a chat's call, and
+	// enters it for join; showCall opens that of a call, leaveCall leaves it.
+	calls      *Calls
+	groupCalls model.GroupCalls
+	openCall   func(chat model.Chat, join bool)
+	showCall   func(*callPlace)
+	leaveCall  func(*callPlace)
+	callBar    callBar
+	callStrip  callStrip
+	pollStop   pollStop
 	// translation shows a message translated.
 	translation translateDialog
 	// chatTr is the chat's translation as a whole (chat_translate.go);
@@ -886,10 +896,12 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 	}
 	p.sourceEvents(l)
 	p.htmlEvents(l)
-	playing := p.audioBarSize(gtx)
+	playing := p.soundBarsSize(gtx)
+	call := p.callBarSize(gtx)
+	above := playing + call
 	pinned := p.pinnedHeight(gtx, c.ID)
 	translate := p.translationBarHeight(gtx)
-	bar := playing + pinned + translate
+	bar := above + pinned + translate
 	p.barsHeight = bar
 	if bar == 0 {
 		dims := p.layoutHistory(gtx, c, l, animate)
@@ -903,20 +915,27 @@ func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catal
 		return p.layoutHistory(gtx, c, l, animate)
 	})
 	// What plays is told over the pinned message, as in Telegram Desktop.
-	offset(gtx, image.Pt(0, playing), func(gtx layout.Context) layout.Dimensions {
+	offset(gtx, image.Pt(0, above), func(gtx layout.Context) layout.Dimensions {
 		p.layoutPinned(gtx, c.ID, l)
 		return layout.Dimensions{}
 	})
 	if translate > 0 {
-		offset(gtx, image.Pt(0, playing+pinned), func(gtx layout.Context) layout.Dimensions {
+		offset(gtx, image.Pt(0, above+pinned), func(gtx layout.Context) layout.Dimensions {
 			p.layoutTranslationBar(gtx, l)
 			return layout.Dimensions{}
 		})
 	}
-	if playing > 0 {
-		p.layoutAudioBar(gtx, l, false)
+	if call > 0 {
+		// A video chat comes over the pinned message, as in Telegram Desktop.
+		offset(gtx, image.Pt(0, playing), func(gtx layout.Context) layout.Dimensions {
+			p.layoutCallBar(gtx, l)
+			return layout.Dimensions{}
+		})
 	}
-	p.layoutTranslationOverlays(gtx, playing+pinned, l)
+	if playing > 0 {
+		p.layoutSoundBars(gtx, l, false)
+	}
+	p.layoutTranslationOverlays(gtx, above+pinned, l)
 	return layout.Dimensions{Size: size}
 }
 

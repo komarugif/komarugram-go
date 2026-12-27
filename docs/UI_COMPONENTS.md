@@ -594,6 +594,25 @@ the first.
 - What a level lets a chat do is `model.BoostFeatures.At`; a new kind needs its
   text and icon in `boostPerks`.
 
+### Video chats (`call_bar.go`, `call_room.go`, `call_dialogs.go`, `call_window.go`)
+
+How the parts hang together is in [`GROUP_CALLS.md`](GROUP_CALLS.md). For the
+interface:
+
+- `chatPage.soundBarsSize` and `layoutSoundBars` are the bars of what is heard: the
+  strip of the call that goes on, and the player's under it. A page that takes room
+  for the player's bar takes it for both. The bar of a chat's own call comes under
+  them, over the pinned message.
+- `callRoom` is drawn by a window (`callWindow`) and by a page (`callPage`) alike,
+  and knows only whether there is a way back.
+- `callAsk` is a dialog of one question about a call, with a check box or without.
+- `callRing` is the only drawing of its own: a ring round the avatar of who speaks.
+- `manageMenu` takes a `footer`, drawn under its items: here, a member's volume.
+- Each state of the microphone has an icon and words of its own
+  (`microphoneLook`, `callMemberLook`), not only a color.
+
+`go run ./cmd/render-all -only group-call` draws all of it.
+
 `linkShare` (`link_share.go`) sends a link to a chat picked over any dialog;
 `metricGrid` and `metricCell` (`channel_stats.go`) draw an overview's numbers.
 `go run ./cmd/render-all -only boosts` draws both dialogs at both widths.

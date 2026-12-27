@@ -27,6 +27,8 @@ type chatMenuAction int
 const (
 	chatMenuSearch chatMenuAction = iota
 	chatMenuInfo
+	// chatMenuCall opens the room of the chat's video chat or live stream.
+	chatMenuCall
 	chatMenuManage
 	chatMenuJournal
 	chatMenuStatistics
@@ -82,6 +84,9 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
+	if p.callGoing() {
+		out = append(out, chatMenuCall)
+	}
 	if p.threadRoot == 0 && canManage(p.source, p.chat, p.kind) {
 		out = append(out, chatMenuManage)
 	}
@@ -161,6 +166,8 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		return l.T("chat_menu.search")
 	case chatMenuJournal:
 		return l.T("journal.menu")
+	case chatMenuCall:
+		return l.T(callKey("group_call.open", p.kind == model.KindChannel))
 	case chatMenuManage:
 		return l.T("manage.title")
 	case chatMenuStatistics:
@@ -208,6 +215,8 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 		return iconSearch
 	case chatMenuJournal:
 		return iconJournal
+	case chatMenuCall:
+		return iconVideoNote
 	case chatMenuManage:
 		return iconEdit
 	case chatMenuStatistics:
@@ -334,6 +343,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 			p.openChatSearch(gtx)
 		case chatMenuJournal:
 			p.openJournal()
+		case chatMenuCall:
+			p.openCall(p.chatShown(), false)
 		case chatMenuManage:
 			p.infoAsked, p.manageAsked = true, true
 		case chatMenuStatistics:

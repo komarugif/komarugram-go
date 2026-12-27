@@ -302,6 +302,15 @@ type App struct {
 	// disk tells of a disk without room for the cache.
 	disk      diskFullBar
 	lastInput time.Time
+	// calls is the room of a video chat, callStore the account's calls, nil
+	// where the store has none; callPage shows the room over this window,
+	// callAsk what is asked about the call.
+	calls     *Calls
+	callStore model.GroupCalls
+	callPage  callPage
+	callAsk   callAsk
+	callJobs  callJobs
+	oneWindow bool
 	// panics counts the frames in a row that panicked, for RecoverFrame.
 	panics      int
 	unsubscribe []func()
@@ -368,6 +377,9 @@ type Services struct {
 	// it, and closes it when the account stops. Without it the window has
 	// a player of its own, which stops when it closes.
 	Music *Music
+	// Calls is the room of a video chat, one for all windows and accounts;
+	// without it the window has its own.
+	Calls *Calls
 	// MediaControls are the desktop's media controls, which show and
 	// control what the account's player and the window's media viewer
 	// play; nil shows them nothing, as in tests.
@@ -1151,6 +1163,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 				a.comments.openSourceWindow = a.openSourceWindow
 			}
 		}
+		a.configureCalls(services)
 	}
 	return a
 }
@@ -1406,6 +1419,7 @@ func (a *App) Close() {
 			a.music.Close()
 		}
 	}
+	a.closeCalls()
 	a.viewerWindows.closeAll()
 	a.articleWindows.closeAll()
 	if a.history != nil {
@@ -1738,6 +1752,9 @@ func (a *App) Update(gtx layout.Context) {
 	default:
 	}
 	a.takeGiftPeer()
+	for _, do := range a.calls.takeAsked(a) {
+		do(a)
+	}
 	select {
 	case r := <-a.downloadMessages:
 		a.takeDownloadMessage(r)
@@ -2502,7 +2519,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			listPx, narrow = size.X, false
 			// The bar of what plays, which the page draws otherwise.
 			if a.history != nil {
-				top = a.history.audioBarSize(gtx)
+				top = a.history.soundBarsSize(gtx)
 			}
 		} else if edge, ok := a.splitter.Update(gtx, x+listPx); ok {
 			a.listRequest = toDp(edge - x)
@@ -2586,7 +2603,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	// panel, is in the window's own coordinates.
 	audio := 0
 	if a.history != nil {
-		audio = a.history.audioBarSize(gtx)
+		audio = a.history.soundBarsSize(gtx)
 	}
 	a.pageOrigin = image.Pt(x, pageTop+audio)
 	a.roundLayer = recordingLayer{}
@@ -2598,7 +2615,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if !pageShown && audio > 0 {
 		// Over the list, which its volume and tooltips reach over.
 		column(0, 0, size.X, size.Y, func(gtx layout.Context) layout.Dimensions {
-			a.history.layoutAudioBar(gtx, a.catalog(), true)
+			a.history.layoutSoundBars(gtx, a.catalog(), true)
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
 	}
@@ -2701,6 +2718,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	a.gifts.layout(inlineGtx, a.catalog(), animate)
 	a.stats.layout(inlineGtx, a.catalog())
 	a.boosts.layout(inlineGtx, a.catalog())
+	a.callJobs.take(a.catalog())
+	a.callPage.layout(inlineGtx, a.catalog())
+	a.callAsk.layout(inlineGtx, a.catalog())
 	if d := a.inline.dialog; d != nil {
 		d.layout(inlineGtx, a, a.catalog())
 	}
@@ -2833,7 +2853,7 @@ func (a *App) listPage(c model.Chat) bool {
 func (a *App) withAudioBar(gtx layout.Context, l localization.Catalog, page layout.Widget) layout.Dimensions {
 	h := 0
 	if a.history != nil {
-		h = a.history.audioBarSize(gtx)
+		h = a.history.soundBarsSize(gtx)
 	}
 	if h == 0 {
 		return page(gtx)
@@ -2842,7 +2862,7 @@ func (a *App) withAudioBar(gtx layout.Context, l localization.Catalog, page layo
 	body := gtx
 	body.Constraints = layout.Exact(image.Pt(size.X, max(0, size.Y-h)))
 	offset(body, image.Pt(0, h), page)
-	a.history.layoutAudioBar(gtx, l, true)
+	a.history.layoutSoundBars(gtx, l, true)
 	return layout.Dimensions{Size: size}
 }
 
@@ -3062,6 +3082,10 @@ func (a *App) Showing() (chat int64, focused bool) {
 // the focus: the account shows online while it has it, if Ghost allows, and
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
+	if a.callPage.room != nil && !focused {
+		a.callPage.room.talk.lost = true
+		a.window.Invalidate()
+	}
 	if !focused {
 		for _, p := range []*chatPage{a.history, a.comments} {
 			if p != nil && p.composer != nil {
@@ -3195,6 +3219,7 @@ func (a *App) LockHidden() bool {
 	a.windowLocked.Store(true)
 	a.window.SetTitle(a.catalog().T("app.title"))
 	a.music.CloseWindow()
+	a.lockCalls()
 	a.viewerWindows.closeAll()
 	a.articleWindows.closeAll()
 	a.window.Invalidate()
@@ -3241,6 +3266,7 @@ func (a *App) checkWindowLock(gtx layout.Context) bool {
 			a.windowLocked.Store(true)
 			a.window.SetTitle(a.catalog().T("app.title"))
 			a.music.CloseWindow()
+			a.lockCalls()
 			a.viewerWindows.closeAll()
 			a.articleWindows.closeAll()
 			return true
@@ -3317,7 +3343,9 @@ func (a *App) takeUsername(r usernameResult) {
 
 // dialogOver tells whether a dialog drawn over the whole window, with input of
 // its own, is shown.
-func (a *App) dialogOver() bool { return a.gifts.shown() || a.stats.shown() || a.boosts.shown() }
+func (a *App) dialogOver() bool {
+	return a.gifts.shown() || a.stats.shown() || a.boosts.shown() || a.callPage.shown() || a.callAsk.modal.Shown()
+}
 
 func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menus }
 

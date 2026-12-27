@@ -517,6 +517,9 @@ func TestBoostMark(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 820))
 	h.a.open(chatPick{ID: 14})
 	waitFor(t, "a member's boosts", h.frame, func() bool { return h.shows("2 буста") })
+	// Out from under the bars over the history.
+	h.a.history.jumpTo(312)
+	h.frames(60)
 	h.tap("2 буста")
 	h.frames(3)
 	if !h.a.boosts.boost.shown() || h.a.boosts.boost.chat.ID != 14 {

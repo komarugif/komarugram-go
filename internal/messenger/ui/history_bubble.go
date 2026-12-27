@@ -215,6 +215,9 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 	if story := m.ReplyToStory; story != nil && m.ReplyToMessageID == 0 && r.reply.Clicked(gtx) && p.openStoryOf != nil {
 		p.openStoryOf(*story)
 	}
+	if p.callPill(m) && r.reply.Clicked(gtx) && p.selectionCount() == 0 {
+		p.openCall(p.chatShown(), false)
+	}
 	if m.Service != nil && m.Service.Kind == model.ServiceStoryMention && r.reply.Clicked(gtx) && m.StoryShown() && p.openStory != nil {
 		p.openStory(m)
 	}
