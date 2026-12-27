@@ -138,6 +138,9 @@ func TestManageBanSelection(t *testing.T) {
 	if p.bans.canPick(m.draft, p.people[0]) || p.bans.canPick(model.ChannelManage{Rights: model.AdminBlock}, p.people[1]) {
 		t.Fatal("selectable owner or protected administrator")
 	}
+	// The list took no input in the frame the dialog over it went in: it does
+	// from the next, which is asked for.
+	h.idle(100 * time.Millisecond)
 	h.tap("Анна Смирнова")
 	p.search.SetText("Антон")
 	waitFor(t, "filtered", h.frame, func() bool { return p.query != "" && p.job == nil })
