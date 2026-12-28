@@ -183,3 +183,11 @@ func rowOf(c *messageComposer, l localization.Catalog, id string) int {
 	}
 	return -1
 }
+
+func TestUkrainianEmojiSearch(t *testing.T) {
+	for query, want := range map[string]string{"кіт": "🐈", "прапор Україна": "🇺🇦", "cat": "🐈"} {
+		if got := foundEmoji(query, "uk"); emojiAt(got, want) < 0 {
+			t.Errorf("%s did not find %s", query, want)
+		}
+	}
+}

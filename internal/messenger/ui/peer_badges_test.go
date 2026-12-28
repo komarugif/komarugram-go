@@ -81,7 +81,7 @@ func TestPeerMarksFollowTheLists(t *testing.T) {
 }
 
 func TestBadgeTextsAreWorded(t *testing.T) {
-	for _, code := range []string{"en", "ru"} {
+	for _, code := range languageCodes() {
 		l := localization.For(code)
 		for _, key := range []string{
 			"badge.extera_developer", "badge.extera_official", "badge.extera_supporter",

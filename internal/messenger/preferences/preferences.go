@@ -25,6 +25,7 @@ import (
 	"gio-mw/exp/powersave"
 	"gio-mw/wdk"
 
+	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/shortcuts"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
@@ -1228,7 +1229,7 @@ func validate(g Global) error {
 	if g.Theme < ThemeAuto || g.Theme > ThemeDark {
 		return errors.New("invalid theme")
 	}
-	if g.Language != "ru" && g.Language != "en" {
+	if !localization.Language(g.Language).Bundled() {
 		return errors.New("invalid language")
 	}
 	if g.MotionMode < powersave.ModeAuto || g.MotionMode > powersave.ModeOff {

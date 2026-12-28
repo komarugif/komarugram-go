@@ -102,8 +102,8 @@ func TestPlurals(t *testing.T) {
 	}
 }
 
-// A pack keeps only the texts of the keys the client reads, and a language
-// the client has no texts of takes Telegram's, plural forms by its rule.
+// A pack keeps only the texts of the keys the client reads, and supplies
+// plural forms by its own rule. Unmapped texts use the offline catalog.
 func TestPack(t *testing.T) {
 	p := NewPack("uk", "", "uk", false, 3, map[string]string{
 		"lng_settings_section_info": "unused", "lng_saved_messages": "Збережене",
@@ -119,8 +119,13 @@ func TestPack(t *testing.T) {
 	if got := c.Count("shared.count.photos", 3, nil); got != "3 фотографії" {
 		t.Errorf("3 photos = %q", got)
 	}
-	if got := c.T("nav.settings"); got != "Settings" {
+	if got := c.T("nav.settings"); got != "Налаштування" {
 		t.Errorf("settings = %q", got)
+	}
+	// A language with no bundle can still use a pack and fall back to English.
+	de := For("de").WithPack(testPack("de", map[string]string{"lng_saved_messages": "Gespeichertes"}))
+	if de.T("nav.saved") != "Gespeichertes" || de.T("nav.settings") != "Settings" {
+		t.Error("pack or English fallback missing for unbundled language")
 	}
 }
 

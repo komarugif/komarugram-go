@@ -300,6 +300,7 @@ func main() {
 		manager.SetReadOnly()
 	}
 	if sharedPreferences != nil {
+		manager.SetLanguage(func() string { return sharedPreferences.Global().Language })
 		manager.SetPremiumMedia(sharedPreferences.PremiumMediaOf)
 	}
 	proxies, err := newProxies(manager, protection, *proxyLink)

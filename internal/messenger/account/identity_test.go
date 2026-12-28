@@ -24,3 +24,15 @@ func TestAppVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionLanguage(t *testing.T) {
+	m := &Manager{identity: TDesktop()}
+	before := m.connectionIdentity()
+	lang := "uk"
+	m.SetLanguage(func() string { return lang })
+	uk := m.connectionIdentity()
+	lang = "en"
+	if uk.Device.LangCode != "uk" || m.connectionIdentity().Device.LangCode != "en" || before.Device.LangCode != m.identity.Device.LangCode {
+		t.Fatal("connection did not keep its own language")
+	}
+}

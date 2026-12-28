@@ -471,6 +471,9 @@ func settingsAccountsRender(t *testing.T) {
 		// The sections are drawn whole, and wrap to more in it.
 		size = image.Pt(phone.X, max(phone.Y, size.Y*3/2))
 	}
+	if code := os.Getenv("SETTINGS_LANGUAGE"); code != "" {
+		must(prefs.SetLanguage(code))
+	}
 	h := newSettingsApp(t, prefs, services, true, size)
 	p := h.app.settings
 	// What Telegram says of the account: the premium section draws it
