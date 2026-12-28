@@ -822,7 +822,9 @@ drained:
 				// typed after a bot: Enter sends it as the message.
 				c.submitText()
 			} else {
+				c.inline.entered = true
 				c.chooseInline(p, c.inline.selected)
+				c.inline.entered = false
 			}
 		}
 	}

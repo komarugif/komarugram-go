@@ -13,6 +13,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/unit"
 	"gioui.org/widget"
 )
@@ -361,6 +362,49 @@ func TestKeysOfAMenu(t *testing.T) {
 	w.key(key.NameLeftArrow)
 	if nested || !menu.On(&b) {
 		t.Fatal("left did not go back to the item of the menu")
+	}
+}
+
+// What holds the keyboard for a menu takes no presses: those beside the menu
+// are for what lies there, as the area that closes the menu.
+func TestKeysOfAMenuPassPresses(t *testing.T) {
+	var around byte
+	var item widget.Clickable
+	var menu Keys
+	pressed, open := 0, false
+	w := &window{t: t}
+	w.content = func(gtx layout.Context) {
+		for {
+			if _, ok := gtx.Event(pointer.Filter{Target: &around, Kinds: pointer.Press}); !ok {
+				break
+			}
+			pressed++
+		}
+		area := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
+		event.Op(gtx.Ops, &around)
+		area.Pop()
+		if !open {
+			return
+		}
+		defer op.Offset(image.Pt(20, 20)).Push(gtx.Ops).Pop()
+		gtx.Constraints = layout.Exact(image.Pt(90, 60))
+		menu.Menu(gtx, nil, func(gtx layout.Context) layout.Dimensions {
+			button(gtx, &item, image.Rect(0, 0, 90, 30))
+			return layout.Dimensions{Size: gtx.Constraints.Max}
+		})
+	}
+	w.frames(2)
+	open = true
+	w.frames(3)
+	w.wants("an open menu", &menu)
+	for i, at := range []f32.Point{{X: 150, Y: 150}, {X: 5, Y: 5}} {
+		w.router.Queue(
+			pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
+		w.frame()
+		if pressed != i+1 {
+			t.Fatalf("a press at %v did not come to what lies beside the menu", at)
+		}
 	}
 }
 

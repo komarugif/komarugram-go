@@ -15,6 +15,8 @@ type inlinePreview struct {
 	opened      model.Message
 	loaded      int
 	requestedAt model.MessageID
+	// entered tells that Enter opened it, which may be held down still.
+	entered bool
 }
 
 // Link cards can accompany a run of video messages. They keep their
