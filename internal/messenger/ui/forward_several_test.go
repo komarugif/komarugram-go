@@ -149,7 +149,9 @@ func TestForwardChatsMost(t *testing.T) {
 func TestForwardPreviewFollowsOptions(t *testing.T) {
 	h := newColumnHarness(t, image.Pt(1000, 800))
 	f := h.forwardOf(3, isAlbum, isText)
-	f.allowOptions = true
+	if !f.allowOptions {
+		t.Fatal("demo forwarding options unavailable")
+	}
 	h.pickChats(f, 1)
 	f.next.click.Click()
 	h.frames(3)
@@ -200,6 +202,16 @@ func TestForwardPreviewFromSaved(t *testing.T) {
 	}
 	if msgs[1].ForwardName != "Bob" || msgs[1].ForwardDate.IsZero() {
 		t.Fatalf("lost whom it is from: %+v", msgs[1])
+	}
+}
+
+// A store that only knows immediate forwarding cannot honour a schedule.
+func TestScheduledForwardRequiresOptions(t *testing.T) {
+	s := new(menuStore)
+	opts := model.ForwardOptions{Schedule: model.Schedule{WhenOnline: true}}
+	err := forwardWithOptions(context.Background(), s, 2, []model.MessageID{1}, 3, opts)
+	if err == nil || len(s.forwarded) != 0 {
+		t.Fatal("forwarded immediately despite a schedule")
 	}
 }
 
@@ -291,7 +303,6 @@ func forwardSeveralRender(t *testing.T) {
 			}
 		}
 		f := h.forwardOf(3, isText, isAlbum)
-		f.allowOptions = true // the demo's store has none
 		shoot("none")
 		h.pickChats(f, 4)
 		hoverLabel(t, &h.router, h.a.catalog().T("history.forward_next"))

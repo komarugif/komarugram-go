@@ -522,7 +522,7 @@ func forwardWithOptions(ctx context.Context, source model.MessageForwarder, from
 	if s, ok := source.(model.MessageForwarderWithOptions); ok {
 		return s.ForwardMessagesWithOptions(ctx, from, ids, to, options)
 	}
-	if options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
+	if !options.Schedule.IsZero() || options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
 		return errors.New("forwarding options are not supported")
 	}
 	return source.ForwardMessages(ctx, from, ids, to)

@@ -28,6 +28,9 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	if len(ids) == 0 {
 		return nil
 	}
+	if !options.Schedule.IsZero() {
+		return errScheduleUnsupported
+	}
 	if !s.CanSend(to) {
 		return errors.New("cannot forward to this chat")
 	}

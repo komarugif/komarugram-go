@@ -4,8 +4,9 @@ package model
 
 import "context"
 
-// ForwardOptions control the attribution and captions of forwarded messages.
+// ForwardOptions control the schedule, attribution and captions of forwarded messages.
 type ForwardOptions struct {
+	Schedule     Schedule `json:",omitzero"`
 	DropAuthor   bool
 	DropCaptions bool // Only valid with DropAuthor.
 	// DropAlbumCaptions identifies the forwarded members of partial albums

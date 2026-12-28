@@ -204,6 +204,9 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	if err := msg.Validate(); err != nil {
 		return nil, err
 	}
+	if !msg.Schedule.IsZero() {
+		return nil, errScheduleUnsupported
+	}
 	if err := s.checkSend(chat, msg); err != nil {
 		return nil, err
 	}

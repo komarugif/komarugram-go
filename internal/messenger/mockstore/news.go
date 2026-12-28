@@ -223,6 +223,13 @@ func (s *Store) SaveNewsSnapshot(tab model.NewsTab, snapshot model.NewsSnapshot)
 
 // ForwardMessages copies the selected messages and their media into a demo chat.
 func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.MessageID, to int64) error {
+	return s.ForwardMessagesWithOptions(ctx, from, ids, to, model.ForwardOptions{})
+}
+
+func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids []model.MessageID, to int64, options model.ForwardOptions) error {
+	if err := options.Schedule.Validate(len(ids)); err != nil {
+		return err
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -247,6 +254,12 @@ func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.Mes
 			return errors.New("message cannot be forwarded")
 		}
 		copy := model.Message{Key: model.MessageKey{AccountID: m.Key.AccountID, ChatID: to, MessageID: id}, Date: time.Now(), Outgoing: true, SenderID: s.me.ID, ForwardFromID: from, ForwardPostID: wanted, ForwardDate: m.Date, Kind: m.Kind, Media: m.Media, MediaSpoiler: m.MediaSpoiler, Text: m.Text, Entities: m.Entities, ContentRevision: 1}
+		if author, caption := options.Drops(wanted); author {
+			copy.ForwardFromID, copy.ForwardPostID, copy.ForwardDate = 0, 0, time.Time{}
+			if caption && m.Media != nil {
+				copy.Text, copy.Entities = "", nil
+			}
+		}
 		if m.GroupedID != 0 {
 			if groups[m.GroupedID] == 0 {
 				groups[m.GroupedID] = int64(id)
@@ -255,6 +268,10 @@ func (s *Store) ForwardMessages(ctx context.Context, from int64, ids []model.Mes
 		}
 		copies = append(copies, copy)
 		id++
+	}
+	if !options.Schedule.IsZero() {
+		s.schedule(to, options.Schedule, copies)
+		return nil
 	}
 	target.Messages = append(slices.Clone(target.Messages), copies...)
 	target.Revision++

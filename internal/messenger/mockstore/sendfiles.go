@@ -5,6 +5,7 @@ package mockstore
 import (
 	"fmt"
 	"os"
+	"slices"
 	"time"
 
 	"komarugram/internal/messenger/model"
@@ -30,7 +31,7 @@ func (s *Store) appendFiles(chat int64, h model.History, first model.MessageID, 
 	}
 	groups := sendfiles.Divide(files, way)
 	captioned, captionedFile := sendfiles.CaptionTarget(groups)
-	messages := append([]model.Message(nil), h.Messages...)
+	messages := make([]model.Message, 0, len(files))
 	id := first
 	now := time.Now()
 	for gi, g := range groups {
@@ -43,7 +44,7 @@ func (s *Store) appendFiles(chat int64, h model.History, first model.MessageID, 
 			if gi == captioned && fi == captionedFile {
 				m.Text, m.Entities = out.Text, out.Entities
 			}
-			media := &model.MessageMedia{ID: fmt.Sprintf("demo/sent/%d/%d", chat, id), FileName: f.Name, MIMEType: f.MIME, Size: f.Size}
+			media := &model.MessageMedia{ID: sentMediaID(chat, id, out), FileName: f.Name, MIMEType: f.MIME, Size: f.Size}
 			var data []byte
 			switch {
 			case f.Kind == sendfiles.KindPhoto && !way.Documents:
@@ -82,9 +83,13 @@ func (s *Store) appendFiles(chat int64, h model.History, first model.MessageID, 
 			id++
 		}
 	}
-	h.Messages = messages
+	if !out.Schedule.IsZero() {
+		s.schedule(chat, out.Schedule, messages)
+		return nil
+	}
+	h.Messages = append(slices.Clone(h.Messages), messages...)
 	h.Revision++
 	s.histories[chat] = h
-	s.setLast(chat, messages)
+	s.setLast(chat, h.Messages)
 	return nil
 }

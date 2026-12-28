@@ -17,6 +17,10 @@ put it next to these, and add it to this page.
   and animate (clicks, tweens, scroll positions), not what is shown: the
   active tab of a `tabRow`, the section of the chat list or the text of a
   message come from the caller or the `Store`.
+- **Keep date selection reusable.** When adding scheduled messages, build
+  the calendar and time picker as shared controls. The caller supplies
+  the selected date and allowed range. Keep reminders, repeat options
+  and sending rules in the scheduling dialog.
 - **Colors and type come from the theme.** `scheme(gtx)` returns the MD3
   color scheme. The messenger derives its light and dark palettes from
   `#3DAEE9` by default. The system accent preference can supply the seed
