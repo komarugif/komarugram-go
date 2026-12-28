@@ -451,6 +451,7 @@
 "cli.section_terminal" = "Клиент в терминале";
 "cli.small" = "Окно терминала слишком мало";
 "cli.spoiler" = "скрыто";
+"cli.spoiler_dust" = "Анимация спойлеров";
 "cli.taken" = "Аккаунт открыт в KomaruGram.";
 "cli.terminal_about" = "Эти настройки действуют только в терминале.";
 "cli.trusted_remove_about" = "Ссылки на этот сайт снова будут спрашивать, где открыться.";

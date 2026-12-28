@@ -103,6 +103,11 @@ func (a *App) terminalPage() *page {
 		}
 		rows := []row{
 			own("cli.mouse", !t.NoMouse, func(t *preferences.Terminal, on bool) { t.NoMouse = !on }),
+		}
+		if a.dust.braille {
+			rows = append(rows, own("cli.spoiler_dust", !t.StillSpoilers, func(t *preferences.Terminal, on bool) { t.StillSpoilers = !on }))
+		}
+		rows = append(rows,
 			heading(l.T("cli.section_pictures")),
 			step(l.T("cli.pictures_open"), l.T(where), at, 2, func(i int) error {
 				t := get()
@@ -110,7 +115,7 @@ func (a *App) terminalPage() *page {
 				return a.Preferences.SetTerminal(t)
 			}),
 			own("cli.pictures_inline", t.PicturesInHistory, func(t *preferences.Terminal, on bool) { t.PicturesInHistory = on }),
-		}
+		)
 		if a.graphics {
 			// Else the terminal has no pixels to offer.
 			rows = append(rows, own("cli.pictures_pixels", !t.PicturesInBlocks, func(t *preferences.Terminal, on bool) { t.PicturesInBlocks = !on }))

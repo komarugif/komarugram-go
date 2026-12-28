@@ -338,6 +338,9 @@ type Terminal struct {
 	PicturesInBlocks bool `json:"pictures_in_blocks,omitempty"`
 	// NoMouse leaves the mouse to the terminal, which selects text with it.
 	NoMouse bool `json:"no_mouse,omitempty"`
+	// StillSpoilers fills spoilers with a plain gray in place of a dust that
+	// moves.
+	StillSpoilers bool `json:"still_spoilers,omitempty"`
 }
 
 // ChatLook is how every chat is drawn: one look for the light theme and

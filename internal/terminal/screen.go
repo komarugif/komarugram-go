@@ -25,8 +25,9 @@ type Screen struct {
 	tcell.Screen
 	focused func(bool)
 	pasting bool
-	// colorless is a terminal of one color.
-	colorless bool
+	// colorless is a terminal of one color, and braille one that likely has
+	// the characters of Braille.
+	colorless, braille bool
 	// graphics are the pictures in pixels, nil where the terminal is not
 	// asked for them; shownAt is the size of the last frame.
 	graphics *graphics
@@ -56,6 +57,7 @@ func Open(focused func(bool), changed func()) (*Screen, error) {
 		return nil, fmt.Errorf("terminal %q: %w", term(), err)
 	}
 	s := OnScreen(inner, focused)
+	s.braille = inner.CanDisplay('⣿', false) && hasBraille(runtime.GOOS, term(), os.Getenv("WT_SESSION") != "")
 	s.EnableFocus()
 	if pictures != nil {
 		s.graphics = pictures
@@ -88,6 +90,24 @@ func newScreen(pictures *graphics) (tcell.Screen, error) {
 	}
 	return tcell.NewTerminfoScreenFromTtyTerminfo(device, &unpadded)
 }
+
+// hasBraille reports whether the font of a terminal is likely to have Braille,
+// which none tells: that of the system's console has not, nor that of Windows'
+// old one, which windowsTerminal is not.
+func hasBraille(system, term string, windowsTerminal bool) bool {
+	if system == "windows" {
+		return windowsTerminal
+	}
+	for _, name := range unicodeTerminals {
+		if strings.HasPrefix(term, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Braille reports whether the characters of Braille are likely to show.
+func (s *Screen) Braille() bool { return s.braille }
 
 // cyrillic are the character sets of Cyrillic tcell leaves out.
 var cyrillic = map[string]xencoding.Encoding{

@@ -178,6 +178,7 @@ type App struct {
 	switching bool
 
 	wake chan struct{}
+	dust dust
 }
 
 // New returns the client, with account id to be opened by Run: the one
@@ -207,7 +208,7 @@ func newApp(o Options, later func(func())) *App {
 		o.Viewable = func(model.Message) bool { return false }
 	}
 	a := &App{Options: o, ctx: context.Background(), views: map[int64]*chatView{}, composers: map[int64]*tview.TextArea{},
-		focused: true, wake: make(chan struct{}, 1), app: tview.NewApplication(), pictures: newPictures()}
+		focused: true, wake: make(chan struct{}, 1), dust: newDust(), app: tview.NewApplication(), pictures: newPictures()}
 	if a.later = later; later == nil {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
@@ -277,6 +278,9 @@ func (a *App) drawChanges(ctx context.Context) {
 		select {
 		case <-a.wake:
 		case <-old.C:
+		case <-a.dust.due:
+			a.app.QueueUpdate(a.moveDust)
+			continue
 		case <-ctx.Done():
 			a.app.Stop()
 			return

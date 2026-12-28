@@ -217,6 +217,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
 	v.Flex.Draw(screen)
+	a.drawDust(screen)
 	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.

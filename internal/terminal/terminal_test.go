@@ -149,3 +149,18 @@ func TestColorless(t *testing.T) {
 		t.Errorf("a picture is drawn %v", got)
 	}
 }
+
+func TestHasBraille(t *testing.T) {
+	for _, c := range []struct {
+		system, term string
+		windows      bool
+		want         bool
+	}{
+		{"linux", "xterm-256color", false, true}, {"linux", "tmux-256color", false, true}, {"linux", "linux", false, false},
+		{"linux", "vt220", false, false}, {"windows", "", false, false}, {"windows", "", true, true},
+	} {
+		if got := hasBraille(c.system, c.term, c.windows); got != c.want {
+			t.Errorf("%s %q: %v", c.system, c.term, got)
+		}
+	}
+}
