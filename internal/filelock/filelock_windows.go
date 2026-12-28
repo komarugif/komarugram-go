@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package account
+package filelock
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// lockFile takes an exclusive lock on path, failing at once if another
+// Lock takes an exclusive lock on path, failing at once if another
 // process holds it. The lock goes away with the process, however it ends.
-func lockFile(path string) (unlock func(), err error) {
+func Lock(path string) (unlock func(), err error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
@@ -22,7 +22,7 @@ func lockFile(path string) (unlock func(), err error) {
 	if err := windows.LockFileEx(handle, flags, 0, 1, 0, overlapped); err != nil {
 		file.Close()
 		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-			err = errLockHeld
+			err = ErrHeld
 		}
 		return nil, err
 	}

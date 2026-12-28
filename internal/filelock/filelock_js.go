@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
-package account
+package filelock
 
 import (
 	"errors"
@@ -15,7 +15,7 @@ import (
 // lockPrefix starts the names of the Web Locks of the client's sessions.
 const lockPrefix = "komarugram-go/"
 
-// lockFile takes the exclusive Web Lock named after path's last element,
+// Lock takes the exclusive Web Lock named after path's last element,
 // the auth key's, failing at once if another tab or worker of the origin
 // holds it. This is what flock is on the desktop: two tabs on one auth key
 // would make Telegram end it with AUTH_KEY_DUPLICATED. The browser lets
@@ -24,9 +24,9 @@ const lockPrefix = "komarugram-go/"
 // A browser without Web Locks (an insecure context, an old browser) gets
 // no lock, and the client fails closed: it does not connect.
 //
-// lockFile waits for the browser's answer, so it must not be called from
+// Lock waits for the browser's answer, so it must not be called from
 // inside a JavaScript callback, where nothing would answer it.
-func lockFile(path string) (unlock func(), err error) {
+func Lock(path string) (unlock func(), err error) {
 	locks := js.Global().Get("navigator").Get("locks")
 	if locks.IsUndefined() || locks.IsNull() {
 		return nil, errors.New("Web Locks are not available, so another tab could use the same session")
@@ -79,7 +79,7 @@ func lockFile(path string) (unlock func(), err error) {
 		select {
 		case <-settled:
 		case <-time.After(5 * time.Second):
-			log.Printf("account: the lock %s was not let go", name)
+			log.Printf("the lock %s was not let go", name)
 		}
 	}
 	release1 := func() {
@@ -109,7 +109,7 @@ func lockFile(path string) (unlock func(), err error) {
 }
 
 // errInUseByTab is the answer when the lock is held elsewhere.
-var errInUseByTab = fmt.Errorf("another tab is connected with this session: %w", errLockHeld)
+var errInUseByTab = fmt.Errorf("another tab is connected with this session: %w", ErrHeld)
 
 // request asks for the lock with ifAvailable, so that a held lock is
 // answered with none at once instead of waited for. A request the browser

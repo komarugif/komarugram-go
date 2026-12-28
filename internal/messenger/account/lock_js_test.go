@@ -5,6 +5,8 @@ package account
 import (
 	"errors"
 	"testing"
+
+	"komarugram/internal/filelock"
 )
 
 // The lock of an auth key is the origin's, not the tab's: a second taker,
@@ -12,21 +14,21 @@ import (
 // gets it once it is let go. Another key's lock is apart. Run in a
 // browser: Node has no Web Locks.
 func TestLockFileExcludes(t *testing.T) {
-	unlock, err := lockFile("/locks/1234abcd.lock")
+	unlock, err := filelock.Lock("/locks/1234abcd.lock")
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
 	}
-	if _, err := lockFile("/elsewhere/1234abcd.lock"); !errors.Is(err, errInUseByTab) {
-		t.Fatalf("second lock of the key: %v, want errInUseByTab", err)
+	if _, err := filelock.Lock("/elsewhere/1234abcd.lock"); !errors.Is(err, filelock.ErrHeld) {
+		t.Fatalf("second lock of the key: %v, want filelock.ErrHeld", err)
 	}
-	other, err := lockFile("/locks/feedface.lock")
+	other, err := filelock.Lock("/locks/feedface.lock")
 	if err != nil {
 		t.Fatalf("another key's lock: %v", err)
 	}
 	other()
 	unlock()
 	unlock() // a second unlock does nothing
-	again, err := lockFile("/locks/1234abcd.lock")
+	again, err := filelock.Lock("/locks/1234abcd.lock")
 	if err != nil {
 		t.Fatalf("lock after unlock: %v", err)
 	}
@@ -36,7 +38,7 @@ func TestLockFileExcludes(t *testing.T) {
 // The account's lock refuses the account to another tab.
 func TestRunRefusesHeldKey(t *testing.T) {
 	m := &Manager{lockDir: "/locks"}
-	unlock, err := lockFile("/locks/0badc0de.lock")
+	unlock, err := filelock.Lock("/locks/0badc0de.lock")
 	if err != nil {
 		t.Fatal(err)
 	}

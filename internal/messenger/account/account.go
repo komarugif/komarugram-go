@@ -54,9 +54,6 @@ var ErrProxyChanged = errors.New("account: the proxy was changed")
 // connected with it already.
 var ErrInUse = errors.New("account: already connected elsewhere")
 
-// errLockHeld is lockFile's answer when another process has the lock.
-var errLockHeld = errors.New("held by another process")
-
 // ErrAccountExists means that the Telegram user is already registered
 // locally. One local account deliberately owns one authorization and one
 // window.

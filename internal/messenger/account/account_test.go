@@ -19,6 +19,7 @@ import (
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/tg"
 
+	"komarugram/internal/filelock"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
@@ -465,7 +466,7 @@ func TestProtectionIsNotSwitchedUnderAnotherProcess(t *testing.T) {
 	}
 	a := added[0]
 	runElsewhere := func() (stop func()) {
-		stop, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
+		stop, err := filelock.Lock(filepath.Join(m.lockDir, a.keyID+".lock"))
 		if err != nil {
 			t.Fatal(err)
 		}

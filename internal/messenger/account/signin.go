@@ -20,6 +20,7 @@ import (
 	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/filelock"
 	"komarugram/internal/messenger/historycache"
 	"komarugram/internal/messenger/security"
 )
@@ -690,8 +691,8 @@ func (m *Manager) protectionTurn() (release func(), err error) {
 			r()
 		}
 	}
-	unlock, err := lockFile(filepath.Join(m.lockDir, "protection.lock"))
-	if errors.Is(err, errLockHeld) {
+	unlock, err := filelock.Lock(filepath.Join(m.lockDir, "protection.lock"))
+	if errors.Is(err, filelock.ErrHeld) {
 		return nil, security.ErrTurnTaken
 	}
 	if err != nil {

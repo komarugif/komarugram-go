@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"komarugram/internal/filelock"
 )
 
 // An account is one process's at a time, its connections and its cache alike.
@@ -63,7 +65,7 @@ func (m *Manager) tryHold(a *Account) (release func(), err error) {
 
 // lock is the rest of a hold, once a.hold has it.
 func (m *Manager) lock(a *Account) (release func(), err error) {
-	unlock, err := lockFile(m.lockPath(a))
+	unlock, err := filelock.Lock(m.lockPath(a))
 	if err != nil {
 		<-a.hold
 		// A lock that cannot be made, for whatever reason, guards nothing.
