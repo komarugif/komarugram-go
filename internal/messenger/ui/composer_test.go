@@ -376,6 +376,8 @@ func composerRender(t *testing.T) {
 	case "emoji-search":
 		// The emoji of the picker found for a word, before Telegram answers.
 		h.p.composer.search.SetText("кот")
+	case "queue-button", "queue", "queue-menu", "queue-reschedule", "queue-edit", "queue-send", "queue-reminders":
+		scheduledHarness(t, h, os.Getenv("COMPOSER_VIEW"))
 	case "send-menu", "schedule", "reminder", "schedule-repeat":
 		view := os.Getenv("COMPOSER_VIEW")
 		h.chat = 2

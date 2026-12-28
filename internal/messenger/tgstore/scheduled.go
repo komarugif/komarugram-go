@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gotd/td/tg"
@@ -23,8 +24,9 @@ const scheduledWhenOnline = 0x7ffffffe
 // resurrect a deletion nor lose the other messages it brings. No lock
 // spans a network request.
 type scheduledState struct {
-	mu    sync.Mutex
-	reads map[*scheduledRead]bool
+	revision atomic.Uint64
+	mu       sync.Mutex
+	reads    map[*scheduledRead]bool
 	// Direct story shares have no outbox entry to identify their ghost delay.
 	stories map[scheduledStory]int
 }
@@ -52,8 +54,11 @@ func (q *scheduledState) end(r *scheduledRead) {
 	delete(q.reads, r)
 }
 
+func (s *Store) ScheduledRevision() uint64 { return s.scheduled.revision.Load() }
+
 // The caller holds q.mu through the cache write.
 func (q *scheduledState) changed(chat int64, replaced bool, items []model.ScheduledMessage, removed []model.ScheduledID) {
+	q.revision.Add(1)
 	for r := range q.reads {
 		if r.chat != chat {
 			continue

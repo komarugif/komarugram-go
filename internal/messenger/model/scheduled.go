@@ -90,6 +90,8 @@ type ScheduledEdit struct {
 // offline. Refresh asks for the entire peer, or just the IDs given.
 // Actions take queue IDs even when the chat is a topic of a forum.
 type ScheduledMessagesStore interface {
+	// ScheduledRevision changes after a queue is updated in the cache.
+	ScheduledRevision() uint64
 	ScheduledMessages(ctx context.Context, chat int64) ([]ScheduledMessage, error)
 	RefreshScheduledMessages(ctx context.Context, chat int64, ids ...ScheduledID) error
 	SendScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error

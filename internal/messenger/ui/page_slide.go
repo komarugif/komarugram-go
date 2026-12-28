@@ -44,6 +44,7 @@ type pageOver uint8
 const (
 	pageOverNone pageOver = iota
 	pageOverEdits
+	pageOverScheduled
 	pageOverJournal
 	pageOverStatsPost
 )

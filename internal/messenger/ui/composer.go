@@ -848,6 +848,12 @@ drained:
 	}
 	c.updatePickerSearch(gtx)
 	pickerAllowed := permissions.Any(model.SendText | model.SendSticker | model.SendGIF)
+	if p.scheduled.toggle.Clicked(gtx) && p.scheduled.offered(chat, d) {
+		c.pickerOpen, c.attachOpen, c.fieldMenu.open = false, false, false
+		gtx.Execute(key.FocusCmd{})
+		p.openScheduled()
+		return
+	}
 	if c.giftClick.Clicked(gtx) && p.giftTaker(chat).Button {
 		p.sendGift()
 	}
@@ -1378,8 +1384,14 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			icon, label := p.toggleKeyboard(gtx, chat, l)
 			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
 		}
+		extra := fieldRight
+		if v := &p.scheduled; v.offered(chat, d) {
+			button(fieldRight, &v.toggle, iconCalendar, l.T(scheduledTitle(p.kind)))
+			drawBadgeRight(gtx, image.Pt(fieldRight+iconWidth, gtx.Dp(2)), len(v.items), sc.Primary.Color, sc.Primary.OnColor)
+			extra += iconWidth
+		}
 		if c.offersGift(p, chat, d) {
-			button(fieldRight, &c.giftClick, iconGift, l.T("gift_send.title"))
+			button(extra, &c.giftClick, iconGift, l.T("gift_send.title"))
 		}
 		inRect(gtx, image.Rect(fieldLeft, 0, fieldRight, s.Y), func(gtx layout.Context) layout.Dimensions {
 			if !c.permissions(chat).Allows(model.SendText) {

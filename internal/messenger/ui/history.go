@@ -242,8 +242,10 @@ type chatPage struct {
 	// edits is the history of a message's edits, over the page, whose own
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits   editsView
-	journal journalView
+	edits     editsView
+	journal   journalView
+	scheduled scheduledView
+	queue     *scheduledView // only on the page displaying its parent's queue
 	// over is what the last frame drew in place of the page.
 	over                        pageOver
 	journalVisible              func() bool
@@ -788,6 +790,10 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.scheduled.page != nil {
+		p.scheduled.close()
+		p.scheduled.page.Close()
+	}
 	if p.journal.page != nil {
 		p.journal.close()
 		p.journal.page.Close()
@@ -880,6 +886,7 @@ func (p *chatPage) save(force bool) {
 func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animated = animate
 	if p.composer != nil {
+		p.scheduled.sync(p, c.ID, l)
 		defer p.composer.control.local.draw(gtx)
 		free := gtx.Focused(nil) || gtx.Focused(&p.keyboard) && !p.holdsKeyboard()
 		p.composer.takeKeyboard(gtx, c.ID, free)
@@ -1391,7 +1398,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
 		p.stickyAvatars(gtx, cover)
-		p.stickyDate(gtx)
+		p.stickyDate(gtx, l)
 		p.selectionAreas(gtx)
 		p.menuArea(gtx, top)
 		return layout.Dimensions{Size: view}
@@ -1497,6 +1504,9 @@ func (p *chatPage) boundViewer(gtx layout.Context, animate bool) (track func()) 
 func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.link != "" {
 		p.linkDialog(gtx, l)
+	}
+	if p.queue != nil {
+		p.queue.dialogs(gtx, l)
 	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)

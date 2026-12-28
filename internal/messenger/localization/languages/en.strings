@@ -2350,14 +2350,18 @@
 "rich.zoom_out" = "Zoom out";
 
 "schedule.confirm" = "Schedule";
+"schedule.empty" = "No scheduled messages here yet...";
+"schedule.failed" = "Could not update scheduled messages";
 "schedule.invalid" = "Choose a valid time at least 10 seconds ahead and within the next year.";
 "schedule.message" = "Schedule message";
+"schedule.messages" = "Scheduled Messages";
 "schedule.online" = "Send when online";
 "schedule.queued" = "Scheduled for {date}";
 "schedule.queued_online" = "Scheduled until online";
 "schedule.remind" = "Remind me";
 "schedule.remind_title" = "Remind me on...";
 "schedule.reminder" = "Set a reminder";
+"schedule.reminders" = "Reminders";
 "schedule.repeat" = "Repeat";
 "schedule.repeat_biweekly" = "Every 2 weeks";
 "schedule.repeat_daily" = "Daily";
@@ -2367,6 +2371,10 @@
 "schedule.repeat_never" = "Never";
 "schedule.repeat_weekly" = "Weekly";
 "schedule.repeat_yearly" = "Yearly";
+"schedule.reschedule" = "Reschedule";
+"schedule.send_now" = "Send Now";
+"schedule.send_question#one" = "Send {count} message now?";
+"schedule.send_question#other" = "Send {count} messages now?";
 "schedule.silent" = "Send without sound";
 "schedule.title" = "Send this message on...";
 

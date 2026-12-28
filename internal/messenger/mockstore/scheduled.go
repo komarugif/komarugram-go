@@ -13,6 +13,12 @@ import (
 
 var _ model.ScheduledMessagesStore = (*Store)(nil)
 
+func (s *Store) ScheduledRevision() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.scheduledRevision
+}
+
 // A scheduled file must not take the media ID of the next history message.
 func sentMediaID(chat int64, id model.MessageID, out model.OutgoingMessage) string {
 	if !out.Schedule.IsZero() {
@@ -37,6 +43,7 @@ func (s *Store) schedule(chat int64, when model.Schedule, messages []model.Messa
 			ID: s.scheduledLast[chat], Schedule: when, Message: m,
 		})
 	}
+	s.scheduledRevision++
 	s.scheduled[chat] = queue
 }
 
@@ -83,6 +90,7 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 		}
 		item.Message.EditedAt = time.Now()
 		item.Message.ContentRevision++
+		s.scheduledRevision++
 		s.scheduled[chat][i] = item
 		return nil
 	}
@@ -134,6 +142,7 @@ func (s *Store) finishScheduled(ctx context.Context, chat int64, ids []model.Sch
 		s.histories[chat] = h
 		s.setLast(chat, h.Messages)
 	}
+	s.scheduledRevision++
 	s.scheduled[chat] = slices.DeleteFunc(queue, func(m model.ScheduledMessage) bool { return wanted[m.ID] })
 	return nil
 }

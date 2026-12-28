@@ -2488,14 +2488,18 @@
 "rich.zoom_out" = "Уменьшить";
 
 "schedule.confirm" = "Отложить";
+"schedule.empty" = "Пока нет отложенных сообщений";
+"schedule.failed" = "Не удалось обновить отложенные сообщения";
 "schedule.invalid" = "Выберите время не раньше чем через 10 секунд и в пределах года.";
 "schedule.message" = "Отправить позже";
+"schedule.messages" = "Отложенные сообщения";
 "schedule.online" = "Отправить, когда будет в сети";
 "schedule.queued" = "Запланировано на {date}";
-"schedule.queued_online" = "Будет отправлено, когда собеседник появится в сети";
+"schedule.queued_online" = "Когда собеседник будет в сети";
 "schedule.remind" = "Напомнить";
 "schedule.remind_title" = "Напомнить мне";
 "schedule.reminder" = "Установить напоминание";
+"schedule.reminders" = "Напоминания";
 "schedule.repeat" = "Повтор";
 "schedule.repeat_biweekly" = "Каждые 2 недели";
 "schedule.repeat_daily" = "Каждый день";
@@ -2507,6 +2511,12 @@
 "schedule.repeat_never" = "Никогда";
 "schedule.repeat_weekly" = "Каждую неделю";
 "schedule.repeat_yearly" = "Каждый год";
+"schedule.reschedule" = "Изменить время отправки";
+"schedule.send_now" = "Отправить сейчас";
+"schedule.send_question#one" = "Отправить {count} сообщение сейчас?";
+"schedule.send_question#few" = "Отправить {count} сообщения сейчас?";
+"schedule.send_question#many" = "Отправить {count} сообщений сейчас?";
+"schedule.send_question#other" = "Отправить {count} сообщения сейчас?";
 "schedule.silent" = "Отправить без звука";
 "schedule.title" = "Отправить сообщение";
 

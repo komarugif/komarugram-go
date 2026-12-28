@@ -529,7 +529,7 @@ size-stability fixes remain in place.
 
 `App.slide` slides what opens over a chat's page or a forum's list, in from the
 right and out to it: the comments to a post, a topic, the history of a
-message's edits, a chat's journal. `newsPage.slide` does it in the discussion
+message's edits, a chat's journal or scheduled messages. `newsPage.slide` does it in the discussion
 beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
 `pagePath`: a page of a new kind joins it by a value of `pageOver`, and
 `opensOver` tells which pages slide over which; others change at once.
@@ -1918,6 +1918,16 @@ in a scrollable `modal`. It owns the ten-second minimum, one-year horizon,
 reminders in Saved Messages, silent delivery and Premium repeat choices.
 Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder` or
 `schedule-repeat`.
+
+The calendar button in an empty composer opens `scheduledView` for the
+chat or topic. It uses `overlayView` for the list, message bubbles and
+selection bar. The list assigns negative row numbers in delivery order.
+Use the `ScheduledID` from the attached queue entry for every operation.
+Capture those IDs before showing a confirmation, since updates from other
+devices can reorder the list. Rescheduling reuses `scheduleDialog` with
+the original time and repeat period. Render these states with
+`COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
+`queue-edit`, `queue-reschedule` or `queue-send`.
 
 ## Composer permissions
 

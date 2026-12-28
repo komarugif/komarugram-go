@@ -45,6 +45,7 @@ type scheduleDialog struct {
 	list                                scroll.List
 	reminder, premium, silent, choosing bool
 	repeat                              int
+	originalRepeat                      time.Duration // preserve an interval outside the preset list
 	notify                              *checkbox.Checkboxes[string]
 	cancel, confirm, repeats            surface
 	options                             [len(repeatPeriods)]surface
@@ -92,7 +93,7 @@ func (d *scheduleDialog) update(gtx layout.Context, l localization.Catalog) (mod
 	if d.choosing {
 		for i := range d.options {
 			if d.options[i].Clicked(gtx) {
-				d.repeat = i
+				d.repeat, d.originalRepeat = i, 0
 				d.choose(false)
 				break
 			}
@@ -112,6 +113,9 @@ func (d *scheduleDialog) update(gtx layout.Context, l localization.Catalog) (mod
 	if d.confirm.Clicked(gtx) || enter {
 		at, ok := d.clock.On(d.day)
 		when := model.Schedule{At: at, Repeat: time.Duration(repeatPeriods[d.repeat].days) * 24 * time.Hour}
+		if d.originalRepeat != 0 {
+			when.Repeat = d.originalRepeat
+		}
 		if !ok || at.Before(first) || at.After(last) || when.Validate(1) != nil {
 			d.modal.Toast(l.T("schedule.invalid"))
 			return model.Schedule{}, false
@@ -131,6 +135,9 @@ func (d *scheduleDialog) layout(gtx layout.Context, l localization.Catalog) {
 			if d.reminder {
 				title, action = "schedule.remind_title", "schedule.remind"
 			}
+			if d.notify == nil && !d.reminder {
+				title, action = "schedule.reschedule", "composer.save"
+			}
 			if d.choosing {
 				title = "schedule.repeat"
 			}
@@ -143,7 +150,7 @@ func (d *scheduleDialog) layout(gtx layout.Context, l localization.Catalog) {
 					if d.choosing {
 						return d.list.Layout(gtx, len(repeatPeriods), func(gtx layout.Context, i int) layout.Dimensions {
 							gtx.Constraints = layout.Exact(image.Pt(gtx.Constraints.Max.X, gtx.Dp(48)))
-							return menuCheckRow(gtx, &d.options[i], iconRepeat, repeatLabel(l, i), nil, true, i == d.repeat, true)
+							return menuCheckRow(gtx, &d.options[i], iconRepeat, repeatLabel(l, i), nil, true, d.originalRepeat == 0 && i == d.repeat, true)
 						})
 					}
 					return d.list.Layout(gtx, 1, func(gtx layout.Context, _ int) layout.Dimensions {
@@ -176,10 +183,14 @@ func (d *scheduleDialog) fields(gtx layout.Context, l localization.Catalog) layo
 			if !d.premium {
 				return layout.Dimensions{}
 			}
-			return actionRow(gtx, &d.repeats, iconRepeat, l.T("schedule.repeat")+" · "+repeatLabel(l, d.repeat))
+			text := l.T("schedule.repeat")
+			if d.originalRepeat == 0 {
+				text += " · " + repeatLabel(l, d.repeat)
+			}
+			return actionRow(gtx, &d.repeats, iconRepeat, text)
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			if d.reminder {
+			if d.notify == nil {
 				return layout.Dimensions{}
 			}
 			return d.notify.Layout(gtx, map[string]string{"silent": l.T("schedule.silent")})

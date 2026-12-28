@@ -64,6 +64,8 @@ const (
 	actionSaveMusic
 	actionRetryOutgoing
 	actionCancelOutgoing
+	actionSendNow
+	actionReschedule
 	menuActions
 )
 
@@ -232,6 +234,9 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 // menuActions are the actions the menu of m shows, as Telegram Desktop's
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
+	if p.queue != nil {
+		return p.queue.actions(m)
+	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
 	}
@@ -472,6 +477,16 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	parts := messageParts(m)
+	if p.queue != nil {
+		switch a {
+		case actionEdit, actionSendNow, actionReschedule, actionDelete:
+			if p.selection.selected[m.Key.MessageID] {
+				parts = p.selectedParts()
+			}
+			p.queue.ask(gtx, a, parts)
+			return
+		}
+	}
 	copyText := func(text string) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
 	}
@@ -635,6 +650,10 @@ func (p *chatPage) menuLabel(a menuAction, l localization.Catalog) string {
 		return l.T("outbox.retry")
 	case actionCancelOutgoing:
 		return l.T("outbox.cancel")
+	case actionSendNow:
+		return l.T("schedule.send_now")
+	case actionReschedule:
+		return l.T("schedule.reschedule")
 	case actionReply:
 		return l.T("menu.reply")
 	case actionEdit:
@@ -725,6 +744,10 @@ func menuIcon(a menuAction) wdk.IconWidget {
 		return iconRepeat
 	case actionCancelOutgoing:
 		return iconDelete
+	case actionSendNow:
+		return iconSend
+	case actionReschedule:
+		return iconCalendar
 	case actionReply:
 		return iconReply
 	case actionEdit:

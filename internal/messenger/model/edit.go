@@ -88,7 +88,16 @@ func CheckEdit(m Message, text string) error {
 // not forwarded, not a rich message, not a sticker, a poll, a checklist or
 // a round video, and not older than the limit, which Saved Messages have none of.
 func Editable(m Message, kind ChatKind, now time.Time, limit time.Duration) bool {
-	if m.Key.MessageID <= 0 || m.Local() || m.Deleted || m.Service != nil || m.Rich != nil {
+	return m.Key.MessageID > 0 && editableContent(m, kind) && (kind == KindSaved || limit <= 0 || now.Sub(m.Date) < limit)
+}
+
+// EditableScheduled checks the same content restrictions before delivery.
+func EditableScheduled(m Message, kind ChatKind) bool {
+	return m.Scheduled != nil && editableContent(m, kind)
+}
+
+func editableContent(m Message, kind ChatKind) bool {
+	if m.Local() || m.Deleted || m.Service != nil || m.Rich != nil {
 		return false
 	}
 	if !m.Outgoing && kind != KindSaved {
@@ -104,10 +113,7 @@ func Editable(m Message, kind ChatKind, now time.Time, limit time.Duration) bool
 	if m.Poll != nil || m.Todo != nil || m.Gift != nil {
 		return false
 	}
-	if kind == KindSaved {
-		return true
-	}
-	return limit <= 0 || now.Sub(m.Date) < limit
+	return true
 }
 
 // CanReplaceMedia tells whether the file of m may be replaced by the editor's

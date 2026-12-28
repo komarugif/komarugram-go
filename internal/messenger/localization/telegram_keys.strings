@@ -799,12 +799,15 @@
 "rich.video" = "lng_in_dlg_video";
 
 "schedule.confirm" = "lng_schedule_button";
+"schedule.empty" = "lng_scheduled_messages_empty";
 "schedule.message" = "lng_schedule_message";
+"schedule.messages" = "lng_scheduled_messages";
 "schedule.online" = "lng_scheduled_send_until_online";
 "schedule.queued" = "lng_scheduled_date";
 "schedule.queued_online" = "lng_scheduled_date_until_online";
 "schedule.remind_title" = "lng_remind_title";
 "schedule.reminder" = "lng_reminder_message";
+"schedule.reminders" = "lng_reminder_messages";
 "schedule.repeat_biweekly" = "lng_schedule_repeat_biweekly";
 "schedule.repeat_daily" = "lng_schedule_repeat_daily";
 "schedule.repeat_monthly" = "lng_schedule_repeat_monthly";
@@ -812,6 +815,9 @@
 "schedule.repeat_never" = "lng_schedule_repeat_never";
 "schedule.repeat_weekly" = "lng_schedule_repeat_weekly";
 "schedule.repeat_yearly" = "lng_schedule_repeat_yearly";
+"schedule.reschedule" = "lng_context_reschedule";
+"schedule.send_now" = "lng_context_send_now_msg";
+"schedule.send_question" = "lng_scheduled_send_now_many";
 "schedule.silent" = "lng_send_silent_message";
 "schedule.title" = "lng_schedule_title";
 
