@@ -24,8 +24,8 @@ import (
 func blocks(screen string) int {
 	n := 0
 	for _, r := range screen {
-		// But for the mark of what is chosen.
-		if r >= '▁' && r <= '▟' && r != '▌' {
+		// But for the mark of what is chosen, and what spoilers are filled with.
+		if r >= '▁' && r <= '▟' && r != '▌' && r != spoilerMark {
 			n++
 		}
 	}

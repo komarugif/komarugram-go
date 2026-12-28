@@ -29,7 +29,13 @@ var (
 	link    = plain.Foreground(tcell.ColorNavy)
 	warning = plain.Foreground(tcell.ColorOlive)
 	failure = plain.Foreground(tcell.ColorMaroon)
+	// cover is what spoilers are filled with, a gray seen on black and on
+	// white. Dim is not it: Konsole shows it as bright as the text.
+	cover = plain.Foreground(tcell.NewHexColor(0x767676))
 )
+
+// coverTag is cover as a tag of tview's.
+const coverTag = "[#767676]"
 
 // nameColors are the colors of the names in a chat.
 var nameColors = []tcell.Color{tcell.ColorMaroon, tcell.ColorGreen, tcell.ColorOlive, tcell.ColorNavy, tcell.ColorPurple, tcell.ColorTeal}

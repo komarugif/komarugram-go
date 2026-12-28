@@ -155,7 +155,7 @@ func TestMouseUncoversSpoilers(t *testing.T) {
 	h := newHarness(t, store, nil)
 	h.open("Мама")
 	h.wantNot(h.clickOn("здесь"), "тайна")
-	h.want(h.clickOn("░░░"), "это тайна здесь")
+	h.want(h.clickOn("███"), "это тайна здесь")
 }
 
 func TestMouseInTheField(t *testing.T) {

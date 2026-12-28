@@ -291,7 +291,15 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 	cell := func(left, leftTag, right, rightTag string) *tview.TableCell {
 		left = terminal.Cut(mark+left, a.list.width-terminal.Width(right)-1)
 		pad := repeat(" ", a.list.width-terminal.Width(left)-terminal.Width(right))
-		return tview.NewTableCell(leftTag + tview.Escape(left) + "[-:-:-]" + pad + rightTag + tview.Escape(right)).SetStyle(style).SetTransparency(false)
+		tagged := ""
+		for _, s := range filled(left, plain) {
+			if s.style == cover {
+				tagged += coverTag + s.text + "[-:-:-]"
+			} else {
+				tagged += leftTag + tview.Escape(s.text) + "[-:-:-]"
+			}
+		}
+		return tview.NewTableCell(tagged + pad + rightTag + tview.Escape(right)).SetStyle(style).SetTransparency(false)
 	}
 	title := terminal.CleanLine(l.ChatTitle(chat))
 	if row%listRow == 0 {

@@ -198,30 +198,26 @@ func inCells(ctx context.Context, data []byte, size image.Point, stretch bool) (
 	return whole, nil
 }
 
-// drawn is the picture of m in a box of cells, nil when it has none; one not
-// drawn yet is put on its way. automatic is one nobody asked for: the
-// settings say whether it downloads.
-func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
+// keyOf is what the picture of m in a box of cells hangs on, its size with it,
+// and the message whose media it is; false when it has none.
+func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, key pictureKey, ok bool) {
 	if box.X <= 0 || box.Y <= 0 {
-		return nil
+		return m, key, false
 	}
-	p, store := &a.pictures, a.session.Store
 	box = image.Pt(min(box.X, terminal.MaxGraphicCells), min(box.Y, terminal.MaxGraphicCells))
 	cell := image.Pt(cellPixels, 2*cellPixels)
 	if p.canvas != nil {
 		cell = p.cell
 	}
-	of, ok := still(m, box.X*cell.X, box.Y*cell.Y)
-	if !ok {
-		return nil
+	if of, ok = still(m, box.X*cell.X, box.Y*cell.Y); !ok {
+		return m, key, false
 	}
 	// The whole media tells the shape: a still may lack its size.
 	w, h := of.Media.Width, of.Media.Height
 	if w <= 0 || h <= 0 {
 		w, h = m.Media.Width, m.Media.Height
 	}
-	key := pictureKey{media: of.Media.ID, colors: p.colors}
-	photo := m.Kind == model.MessagePhoto
+	key = pictureKey{media: of.Media.ID, colors: p.colors}
 	if p.canvas == nil {
 		key.size = fitCells(w, h, box, p.aspect)
 	} else {
@@ -229,11 +225,24 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 		if m.Media.Width > 0 && m.Media.Height > 0 && m.Media.LocalPreview == nil {
 			w, h = m.Media.Width, m.Media.Height
 		}
-		if fit := resample.Fit(w, h, image.Pt(maxStill, maxStill), false); !photo {
+		if fit := resample.Fit(w, h, image.Pt(maxStill, maxStill), false); m.Kind != model.MessagePhoto {
 			w, h = fit.X, fit.Y
 		}
 		key.cell, key.size = cell, pixelCells(w, h, box, cell)
 	}
+	return of, key, true
+}
+
+// drawn is the picture of m in a box of cells, nil when it has none; one not
+// drawn yet is put on its way. automatic is one nobody asked for: the
+// settings say whether it downloads.
+func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
+	p, store := &a.pictures, a.session.Store
+	of, key, ok := p.keyOf(m, box)
+	if !ok {
+		return nil
+	}
+	photo, cell := m.Kind == model.MessagePhoto, key.cell
 	p.use++
 	if kept := p.kept[key]; kept != nil {
 		kept.used = p.use
@@ -345,10 +354,18 @@ const (
 )
 
 // inlinePicture is the rows of m's picture among the messages, in a box of cells;
-// none unless the settings ask for it, or for one under a spoiler.
+// none unless the settings ask for it. The room of one under a spoiler is
+// filled, and the picture is not asked for.
 func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []line {
-	if !a.Preferences.Global().Terminal.PicturesInHistory || m.MediaSpoiler && !v.revealed[m.Key.MessageID] {
+	if !a.Preferences.Global().Terminal.PicturesInHistory {
 		return nil
+	}
+	if a.hidden(v, m) {
+		_, key, ok := a.pictures.keyOf(m, box)
+		if !ok {
+			return nil
+		}
+		return slices.Repeat([]line{styled(repeat(string(spoilerMark), key.size.X), cover)}, key.size.Y)
 	}
 	p := a.drawn(m, box, true)
 	switch {
@@ -514,14 +531,14 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 	if m.Kind != model.MessagePhoto {
 		under = append(under, styled(a.mediaLine(m, l), link))
 	}
-	if words := terminal.CleanLine(markText(m.Text, m.Entities, !a.chat.revealed[m.Key.MessageID], true)); words != "" {
+	if words := terminal.CleanLine(a.chat.words(m)); words != "" {
 		rows := terminal.Wrap(words, w-4)
 		if len(rows) > captionRows {
 			rows = rows[:captionRows]
 			rows[captionRows-1] = terminal.Cut(rows[captionRows-1]+" …", w-4)
 		}
 		for _, row := range rows {
-			under = append(under, styled(row, plain))
+			under = append(under, filled(row, plain))
 		}
 	}
 	if len(under) > h-5 {

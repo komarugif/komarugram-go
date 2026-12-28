@@ -157,8 +157,29 @@ func TestAlbumSpoilers(t *testing.T) {
 	h := newHarness(t, store, func(o *Options) {
 		o.Preferences.SetTerminal(preferences.Terminal{PicturesInHistory: true})
 	})
-	if screen := h.open("Мама"); blocks(screen) != 0 {
+	screen := h.open("Мама")
+	if blocks(screen) != 0 || len(store.automatic) != 0 {
 		t.Fatalf("pictures under spoilers show:\n%s", screen)
+	}
+	// Each fills the room its picture is to take.
+	areas := h.a.chat.media[1]
+	size := func(area mediaArea, mark func(string) bool) (n int) {
+		for y := area.at.Min.Y + 1; y < area.at.Max.Y; y++ {
+			for x := area.at.Min.X; x < area.at.Max.X; x++ {
+				if mark(h.a.chat.rows[1][y].at(x)) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	var covered []int
+	for _, area := range areas {
+		n := size(area, func(c string) bool { return c == string(spoilerMark) })
+		if n < 50 {
+			t.Fatalf("%d cells of %v are filled:\n%s", n, area.at, screen)
+		}
+		covered = append(covered, n)
 	}
 	h.clickOn("[Фото")
 	if h.a.shown != nil || !h.a.chat.revealed[10] || h.a.chat.revealed[11] {
@@ -167,6 +188,14 @@ func TestAlbumSpoilers(t *testing.T) {
 	h.press(up, up, ctrlP)
 	if !h.a.chat.revealed[10] || !h.a.chat.revealed[11] {
 		t.Errorf("the key uncovered %v", h.a.chat.revealed)
+	}
+	h.settle()
+	h.settle()
+	h.draw()
+	for i, area := range h.a.chat.media[1] {
+		if n := size(area, func(c string) bool { return c != " " }); area.at.Min != areas[i].at.Min || n != covered[i] {
+			t.Errorf("part %d is %d cells at %v, was covered by %d at %v", i, n, area.at.Min, covered[i], areas[i].at.Min)
+		}
 	}
 	h.press(ctrlP)
 	if h.a.chat.revealed[10] || h.a.chat.revealed[11] {

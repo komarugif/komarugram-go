@@ -5,12 +5,13 @@ package cli
 import (
 	"fmt"
 	"image"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf16"
 
 	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/uniseg"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -18,53 +19,127 @@ import (
 	"komarugram/internal/terminal"
 )
 
-// spoilerMark takes the place of a character under a spoiler.
-const spoilerMark = '░'
+const (
+	// spoilerMark is what a cell under a spoiler is filled with.
+	spoilerMark = '█'
+	// coveredCell stands for it in a text until it is drawn (filled): others
+	// may write the mark itself, with spaces that are to stay. Their
+	// coveredCell becomes notCovered, as long in UTF-16.
+	coveredCell, notCovered = '\U0010eeed', '\U0010eeec'
+)
+
+// coverMode is what markText does with what is under a spoiler.
+type coverMode int
+
+const (
+	uncovered coverMode = iota
+	// coverWords has coveredCell in the cells of the words and leaves the
+	// spaces between them, for the text to wrap as it does uncovered.
+	coverWords
+	// coverAll fills the spaces and the ends of lines too, for a text shown
+	// on one line.
+	coverAll
+)
 
 // markText is text with its entities as a terminal shows them: what is under
-// a spoiler covered, if cover is set, and with links set the address of a
-// link after the words it hides behind.
-func markText(text string, entities []model.Entity, cover, links bool) string {
+// a spoiler covered as mode says, in as many cells as it takes, and with links
+// set the address of a link after the words it hides behind.
+func markText(text string, entities []model.Entity, mode coverMode, links bool) string {
+	text = strings.ReplaceAll(text, string(coveredCell), string(notCovered))
 	if len(entities) == 0 {
 		return text
 	}
 	units := utf16.Encode([]rune(text))
 	covered := make([]bool, len(units))
+	for _, e := range entities {
+		if e.Kind == "spoiler" && mode != uncovered {
+			for i := max(e.Offset, 0); i < min(e.Offset+e.Length, len(units)); i++ {
+				covered[i] = true
+			}
+		}
+	}
 	after := map[int]string{}
 	for _, e := range entities {
 		from, to := max(e.Offset, 0), min(e.Offset+e.Length, len(units))
-		if from >= to {
+		// The address of a link under a spoiler would tell what is there.
+		if e.Kind != "url" || !links || e.URL == "" || from >= to || slices.Contains(covered[from:to], true) {
 			continue
 		}
-		switch {
-		case e.Kind == "spoiler" && cover:
-			for i := from; i < to; i++ {
-				covered[i] = true
-			}
-		case e.Kind == "url" && links && e.URL != "":
-			if words := string(utf16.Decode(units[from:to])); !sameAddress(words, e.URL) {
-				after[to] += " (" + e.URL + ")"
-			}
+		if words := string(utf16.Decode(units[from:to])); !sameAddress(words, e.URL) {
+			after[to] += " (" + e.URL + ")"
 		}
 	}
 	var b strings.Builder
 	at := 0
-	for _, r := range string(utf16.Decode(units)) {
-		b.WriteString(after[at])
-		hidden := at < len(covered) && covered[at]
-		at += utf16.RuneLen(r)
-		if hidden && !unicode.IsSpace(r) {
-			r = spoilerMark
+	for rest, state := string(utf16.Decode(units)), -1; rest != ""; {
+		var c string
+		var width int
+		c, rest, width, state = uniseg.FirstGraphemeClusterInString(rest, state)
+		hidden := covered[at]
+		if hidden && strings.TrimSpace(c) == "" {
+			hidden = mode == coverAll
+			width = 1
 		}
-		b.WriteRune(r)
+		if hidden {
+			b.WriteString(after[at])
+			b.WriteString(repeat(string(coveredCell), width))
+			at += len(utf16.Encode([]rune(c)))
+			continue
+		}
+		for _, r := range c {
+			b.WriteString(after[at])
+			b.WriteRune(r)
+			at += utf16.RuneLen(r)
+		}
 	}
 	b.WriteString(after[at])
 	return b.String()
 }
 
-// maskSpoilers is text with what is under a spoiler covered.
+// maskSpoilers is text with what is under a spoiler covered, for one line.
 func maskSpoilers(text string, entities []model.Entity) string {
-	return markText(text, entities, true, false)
+	return markText(text, entities, coverAll, false)
+}
+
+// words is what m says as markText has it for a text that wraps.
+func (v *chatView) words(m model.Message) string {
+	mode := coverWords
+	if v.revealed[m.Key.MessageID] {
+		mode = uncovered
+	}
+	return markText(m.Text, m.Entities, mode, true)
+}
+
+// filled is a row of a text of markText's in style, its spoilers filled
+// through: their words, and the spaces between those.
+func filled(row string, style tcell.Style) line {
+	const mark = string(coveredCell)
+	if !strings.Contains(row, mark) {
+		return styled(row, style)
+	}
+	var out line
+	for row != "" {
+		at := strings.Index(row, mark)
+		if at < 0 {
+			return append(out, span{row, style})
+		}
+		if at > 0 {
+			out = append(out, span{row[:at], style})
+		}
+		rest, cells := row[at:], 0
+		for {
+			words := strings.TrimLeft(rest, mark)
+			cells += (len(rest) - len(words)) / len(mark)
+			next := strings.TrimLeft(words, " ")
+			if rest = words; !strings.HasPrefix(next, mark) {
+				break
+			}
+			cells += len(words) - len(next)
+			rest = next
+		}
+		out, row = append(out, span{repeat(string(spoilerMark), cells), cover}), rest
+	}
+	return out
 }
 
 // sameAddress reports whether words are the address url itself.
@@ -145,7 +220,7 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	first := len(out)
 	put := func(words string, style tcell.Style) {
 		for _, row := range terminal.Wrap(words, w-margin) {
-			out = append(out, line{{repeat(" ", margin), plain}, {row, style}})
+			out = append(out, append(line{{repeat(" ", margin), plain}}, filled(row, style)...))
 		}
 	}
 	indented := func(rows []line) {
@@ -317,7 +392,7 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 
 // putText puts the words of m, its spoilers covered unless uncovered.
 func (a *App) putText(v *chatView, m model.Message, put func(string, tcell.Style)) {
-	if text := strings.TrimRight(markText(m.Text, m.Entities, !v.revealed[m.Key.MessageID], true), "\n "); text != "" {
+	if text := strings.TrimRight(v.words(m), "\n "); text != "" {
 		put(terminal.Clean(text), plain)
 	}
 }
@@ -351,7 +426,7 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 			parts = append(parts, sendfiles.SizeIn(media.Size, l.T("size.bytes"), l.T("size.kilobytes"), l.T("size.megabytes")))
 		}
 	}
-	if m.MediaSpoiler {
+	if m.MediaSpoiler && !(a.chat != nil && a.chat.revealed[m.Key.MessageID]) {
 		parts = append(parts, l.T("cli.spoiler"))
 	}
 	return "[" + terminal.CleanLine(strings.Join(parts, " · ")) + "]"
