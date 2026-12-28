@@ -243,7 +243,7 @@ func TestSwitchChecksRoom(t *testing.T) {
 	m.SetMigration(func() error { return nil })
 	m.SetUnmigration(func() error { return nil })
 	full := true
-	m.SetRoomCheck(func(bool) error {
+	m.SetSwitchCheck(func(bool) error {
 		if full {
 			return &RoomError{Need: 100 << 20, Free: 30 << 20}
 		}

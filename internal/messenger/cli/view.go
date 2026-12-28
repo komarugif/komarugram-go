@@ -67,6 +67,7 @@ func (a *App) build() {
 	a.status = newBar(plain, func(int) []line { return []line{a.statusLine()} })
 	a.buildList()
 	a.buildChat()
+	a.buildLock()
 	a.divider = newBar(plain, func(int) []line {
 		rows := make([]line, 512)
 		for i := range rows {
@@ -98,7 +99,8 @@ func (a *App) build() {
 		AddPage("chats", a.chats, true, true).
 		AddPage("settings", a.settings, true, false).
 		AddPage("accounts", a.accounts, true, false).
-		AddPage("help", a.helpPage, true, false)
+		AddPage("help", a.helpPage, true, false).
+		AddPage("lock", a.lock.page, true, false)
 	a.view = &view{Flex: tview.NewFlex().SetDirection(tview.FlexRow), a: a}
 	a.view.AddItem(title, 1, 0, false).AddItem(a.sections, 0, 1, true).
 		AddItem(a.problems, 0, 0, false).AddItem(a.status, 1, 0, false)
@@ -141,6 +143,8 @@ func (a *App) wantsFocus() tview.Primitive {
 	switch {
 	case a.help:
 		return a.helpPage
+	case a.locked:
+		return a.lock.field
 	case a.screen == screenSettings:
 		return a.settings.table
 	case a.screen == screenAccounts:
@@ -169,6 +173,8 @@ func (a *App) setFocus() {
 	switch {
 	case a.help:
 		section = "help"
+	case a.locked:
+		section = "lock"
 	case a.screen == screenSettings:
 		section = "settings"
 	case a.screen == screenAccounts:
@@ -240,6 +246,8 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 	switch {
 	case a.help:
 		a.helpPage.SetText(helpText(l))
+	case a.locked:
+		a.refreshLock(w, h-2-len(a.view.problem), l)
 	case a.screen == screenSettings:
 		note := l.T("cli.settings_where")
 		if a.Demo {
@@ -348,6 +356,10 @@ func (a *App) statusLine() line {
 	switch {
 	case a.help:
 		hint = "cli.hint_help"
+	case a.locked && !a.Protection.State().Available:
+		hint = "cli.hint_lock_retry"
+	case a.locked:
+		hint = "cli.hint_lock"
 	case a.screen == screenSettings:
 		hint = "cli.hint_settings"
 	case a.screen == screenAccounts:

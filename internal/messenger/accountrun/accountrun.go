@@ -135,6 +135,9 @@ func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore
 }
 
 func (r Runner) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
+	if r.Security != nil && r.Security.Changed() {
+		return security.ErrChanged
+	}
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(r.Preferences.Global().MediaRules).Limit)
 	store.SetAutoPolicy(storage.AutoPolicy(r.Preferences.Global().AutoDownload))

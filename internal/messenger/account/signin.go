@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -679,10 +680,33 @@ func (m *Manager) protectSessions() error {
 	return nil
 }
 
-// switchRoom tells whether the disk has the room to switch the protection
-// of the accounts: one is copied at a time, and its old data go before the
-// next.
-func (m *Manager) switchRoom(enable bool) error {
+// protectionTurn is held while the protection is switched or unlocked, by
+// one process at a time.
+func (m *Manager) protectionTurn() (release func(), err error) {
+	unlock, err := lockFile(filepath.Join(m.lockDir, "protection.lock"))
+	if errors.Is(err, errLockHeld) {
+		return nil, security.ErrTurnTaken
+	}
+	if err != nil {
+		// Where files cannot be locked no account connects, but what is
+		// kept can still be read.
+		log.Printf("lock the protection of the local data: %v", err)
+		return func() {}, nil
+	}
+	return unlock, nil
+}
+
+// checkSwitch tells whether the protection of the accounts can be switched:
+// no other process may have one open, which would go on writing it as it was
+// before, and the disk needs the room. One is copied at a time, and its old
+// data go before the next.
+func (m *Manager) checkSwitch(enable bool) error {
+	for _, account := range m.Accounts() {
+		// Those of this process switch with it.
+		if m.InUse(account) && !account.busy.Load() {
+			return fmt.Errorf("account %s: %w", account.ID, security.ErrInUse)
+		}
+	}
 	for _, account := range m.Accounts() {
 		if need, free, ok := historycache.SwitchRoom(account.HistoryPath(), enable); ok && free < need {
 			return &security.RoomError{Need: need, Free: free}

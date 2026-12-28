@@ -265,6 +265,15 @@ interrupted transition resumes after the next unlock. Protection can later
 be enabled again from the same settings card. Deleted encrypted files may
 still remain in filesystem snapshots or backups.
 
+The client in a terminal (`cmd/cli`) shares these data, and asks for the
+master password before it opens an account; protection is switched in the
+settings of the client with windows alone. The two take turns to unlock and to
+switch (`security/turn.go`, a lock file beside those of the accounts), read
+the configuration anew at their turn, and connect no account once the other
+has switched it. Protection is not switched while another process has an
+account open: that one would go on writing the session with a key that is
+gone.
+
 The same card offers visual window locking after a selected period of
 inactivity, on minimize, and on closing an account window to the tray. The
 three triggers are independent. Unlocking a window checks the master

@@ -40,6 +40,11 @@ var (
 	ErrUnlockFailed = errors.New("security: wrong password or TPM rejected the key")
 	ErrNotProtected = errors.New("security: local-data protection is not enabled")
 	ErrPlaintext    = errors.New("security: plaintext data found while protection is enabled")
+	// ErrInUse refuses to switch the protection while another process has an
+	// account open, and ErrChanged is for a process whose key is not that of
+	// the local data any more: see SetTurn.
+	ErrInUse   = errors.New("security: another client uses the local data")
+	ErrChanged = errors.New("security: another client switched the protection of the local data")
 )
 
 var envelopeMagic = []byte("KTGRM-AEAD\x00\x01")
@@ -64,6 +69,8 @@ type State struct {
 	// NoRoom is how many bytes the disk lacked for the switch of the
 	// protection that Problem tells of, 0 for any other problem.
 	NoRoom int64
+	// InUse reports that Problem is ErrInUse.
+	InUse bool
 }
 
 type config struct {
@@ -107,8 +114,10 @@ type Manager struct {
 	problem      string
 	migrate      func() error
 	unmigrate    func() error
-	roomCheck    func(enable bool) error
+	switchCheck  func(enable bool) error
+	turn         func() (release func(), err error)
 	noRoom       int64
+	inUse        bool
 	migrations   map[uint64]func() error
 	unmigrations map[uint64]func() error
 	subs         map[uint64]func()
@@ -130,29 +139,40 @@ func OpenPath(path string, tpm TPM) (*Manager, error) {
 	m := &Manager{path: path, tpm: tpm, soft: passwordSealer{}, ready: true, subs: make(map[uint64]func()), waitChange: make(chan struct{})}
 	m.access = checkAccess(tpm)
 	m.available = m.access.Kind == AccessReady
+	var err error
+	if m.config, m.disabling, err = readConfig(path); err != nil {
+		return nil, err
+	}
+	if m.config == nil {
+		_ = os.Remove(path + ".disabling")
+	}
+	m.ready = m.config == nil
+	return m, nil
+}
+
+// readConfig reads the configuration at path, nil where there is none, and
+// whether the protection it is of is being turned off.
+func readConfig(path string) (cfg *config, disabling bool, err error) {
 	b, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		_ = os.Remove(path + ".disabling")
-		return m, nil
+		return nil, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var cfg config
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		return nil, fmt.Errorf("security: read configuration: %w", err)
+	cfg = new(config)
+	if err := json.Unmarshal(b, cfg); err != nil {
+		return nil, false, fmt.Errorf("security: read configuration: %w", err)
 	}
-	if err := validateConfig(&cfg); err != nil {
-		return nil, err
+	if err := validateConfig(cfg); err != nil {
+		return nil, false, err
 	}
-	m.config = &cfg
-	m.ready = false
 	if _, err := os.Stat(path + ".disabling"); err == nil {
-		m.disabling = true
+		disabling = true
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, false, err
 	}
-	return m, nil
+	return cfg, disabling, nil
 }
 
 func validateConfig(c *config) error {
@@ -209,6 +229,7 @@ func (m *Manager) stateLocked() State {
 		Busy:       m.busy,
 		Problem:    m.problem,
 		NoRoom:     m.noRoom,
+		InUse:      m.inUse,
 	}
 }
 
@@ -228,7 +249,8 @@ func (m *Manager) Enable(ctx context.Context, password string) error {
 		return errors.New("security: another operation is in progress")
 	}
 	sealer, _ := m.sealerLocked(nil)
-	m.busy, m.problem = true, ""
+	m.busy = true
+	m.forgetProblemLocked()
 	m.signalLocked()
 	m.mu.Unlock()
 	m.notify()
@@ -242,7 +264,15 @@ func (m *Manager) enable(ctx context.Context, password string, sealer TPM) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := m.checkRoom(true); err != nil {
+	release, err := m.takeTurn(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if m.switched() {
+		return ErrChanged
+	}
+	if err := m.checkSwitch(true); err != nil {
 		return err
 	}
 	// A completed plaintext transition leaves its authenticated marker until
@@ -325,8 +355,7 @@ func (m *Manager) Unlock(ctx context.Context, password string) error {
 		m.mu.Unlock()
 		return nil
 	}
-	sealer, usable := m.sealerLocked(m.config)
-	if !usable {
+	if _, usable := m.sealerLocked(m.config); !usable {
 		m.mu.Unlock()
 		return ErrUnavailable
 	}
@@ -334,13 +363,13 @@ func (m *Manager) Unlock(ctx context.Context, password string) error {
 		m.mu.Unlock()
 		return errors.New("security: another operation is in progress")
 	}
-	m.busy, m.problem = true, ""
-	cfg := *m.config
+	m.busy = true
+	m.forgetProblemLocked()
 	m.signalLocked()
 	m.mu.Unlock()
 	m.notify()
 
-	err := m.unlock(ctx, password, &cfg, sealer)
+	err := m.unlock(ctx, password)
 	m.finish(err)
 	return err
 }
@@ -386,6 +415,11 @@ func (m *Manager) VerifyPassword(ctx context.Context, password string) error {
 // Disable permanently returns local stores to plaintext after a fresh TPM
 // password check. A marker makes interrupted migrations resume on next unlock.
 func (m *Manager) Disable(ctx context.Context, password string) error {
+	m.mu.Lock()
+	if !m.busy {
+		m.forgetProblemLocked()
+	}
+	m.mu.Unlock()
 	if err := m.VerifyPassword(ctx, password); err != nil {
 		return err
 	}
@@ -398,7 +432,8 @@ func (m *Manager) Disable(ctx context.Context, password string) error {
 		m.mu.Unlock()
 		return errors.New("security: plaintext migration is unavailable")
 	}
-	m.busy, m.problem = true, ""
+	m.busy = true
+	m.forgetProblemLocked()
 	m.signalLocked()
 	m.mu.Unlock()
 	m.notify()
@@ -406,7 +441,18 @@ func (m *Manager) Disable(ctx context.Context, password string) error {
 		m.finish(err)
 		return err
 	}
-	err := m.checkRoom(false)
+	release, err := m.takeTurn(ctx)
+	if err != nil {
+		m.finish(err)
+		return err
+	}
+	defer release()
+	if m.switched() {
+		err = ErrChanged
+	}
+	if err == nil {
+		err = m.checkSwitch(false)
+	}
 	if err == nil {
 		err = m.writeDisableMarker()
 	}
@@ -497,8 +543,17 @@ func (m *Manager) finishDisable() error {
 	return nil
 }
 
-func (m *Manager) unlock(ctx context.Context, password string, cfg *config, sealer TPM) error {
+func (m *Manager) unlock(ctx context.Context, password string) error {
 	if err := ctx.Err(); err != nil {
+		return err
+	}
+	release, err := m.takeTurn(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	cfg, sealer, err := m.reread()
+	if err != nil || cfg == nil {
 		return err
 	}
 	auth := deriveAuthorization(password, cfg.Salt, cfg.ArgonTime, cfg.ArgonMemory, cfg.ArgonThreads)
@@ -558,10 +613,14 @@ func (m *Manager) unlock(ctx context.Context, password string, cfg *config, seal
 	return nil
 }
 
+// forgetProblemLocked forgets why the last operation failed.
+func (m *Manager) forgetProblemLocked() { m.problem, m.noRoom, m.inUse = "", 0, false }
+
 func (m *Manager) finish(err error) {
 	m.mu.Lock()
 	m.busy = false
 	m.noRoom = missingRoom(err)
+	m.inUse = errors.Is(err, ErrInUse)
 	if err != nil {
 		m.problem = err.Error()
 	} else {

@@ -28,6 +28,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/storeprefs"
 )
 
@@ -57,6 +58,11 @@ type Options struct {
 	// changed, from any goroutine, whenever its store has something new.
 	Accounts []Account
 	Open     func(id string, changed func()) (*Session, error)
+	// Protection, where the local data are locked, is what the client asks
+	// the master password for before all else. Unlocked then reads the
+	// accounts, and tells which of them to open; its error ends the client.
+	Protection *security.Manager
+	Unlocked   func() (accounts []Account, id string, err error)
 	// View shows m, one of the known messages of its chat, in the media
 	// viewer's window; Viewable tells whether the viewer shows it.
 	View     func(store Store, m model.Message, known []model.Message) error
@@ -99,6 +105,12 @@ type App struct {
 	opening     bool
 	unsubscribe func()
 
+	// locked is set until the local data are unlocked, and failure is what
+	// ended the client.
+	locked  bool
+	lock    lockForm
+	failure error
+
 	screen screen
 	help   bool
 	// inChat is set while the keys go to the open chat, not to the list.
@@ -139,11 +151,21 @@ type App struct {
 	wake chan struct{}
 }
 
-// New returns the client, with account id to be opened by Run.
+// New returns the client, with account id to be opened by Run: the one
+// Unlocked tells, where the local data are locked.
 func New(o Options, id string) *App {
 	a := newApp(o, nil)
-	a.open(id)
+	a.start(id)
 	return a
+}
+
+func (a *App) start(id string) {
+	if a.Protection != nil && !a.Protection.State().Unlocked {
+		a.locked = true
+		a.setFocus()
+		return
+	}
+	a.open(id)
 }
 
 // newApp is the client without an account yet. later is App.later, nil for
@@ -203,7 +225,10 @@ func (a *App) Run(ctx context.Context, screen tcell.Screen) error {
 		defer crash.Recover("terminal frames", nil)
 		a.drawChanges(ctx)
 	}()
-	return a.app.Run()
+	if err := a.app.Run(); err != nil {
+		return err
+	}
+	return a.failure
 }
 
 // drawChanges draws what the store tells of, and as the times of the list
@@ -354,6 +379,8 @@ func (a *App) problem(l localization.Catalog) string {
 		switch {
 		case errors.Is(err, account.ErrInUse):
 			return l.T("connection.title") + ". " + l.T("connection.in_use")
+		case errors.Is(err, security.ErrChanged):
+			return l.T("connection.title") + ". " + l.T("cli.protection_changed")
 		case err != nil:
 			return l.T("connection.title") + ": " + err.Error()
 		}
@@ -363,6 +390,11 @@ func (a *App) problem(l localization.Catalog) string {
 
 // retry connects again, or loads again what did not load.
 func (a *App) retry() {
+	if a.locked && !a.lock.busy {
+		// What kept the TPM away may be mended.
+		a.Protection.Recheck()
+		return
+	}
 	if a.session == nil {
 		return
 	}

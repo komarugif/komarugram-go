@@ -5,6 +5,7 @@
 package account
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -19,6 +20,9 @@ func lockFile(path string) (unlock func(), err error) {
 	}
 	if err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		file.Close()
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			err = errLockHeld
+		}
 		return nil, err
 	}
 	return func() {

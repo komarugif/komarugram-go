@@ -109,7 +109,7 @@ func lockFile(path string) (unlock func(), err error) {
 }
 
 // errInUseByTab is the answer when the lock is held elsewhere.
-var errInUseByTab = errors.New("another tab is connected with this session")
+var errInUseByTab = fmt.Errorf("another tab is connected with this session: %w", errLockHeld)
 
 // request asks for the lock with ifAvailable, so that a held lock is
 // answered with none at once instead of waited for. A request the browser

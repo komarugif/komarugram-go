@@ -126,5 +126,5 @@ func (v *visualLockView) problem() string {
 	if v.empty {
 		return "security.empty"
 	}
-	return passwordOnly(v.security.State(), "security.failed")
+	return v.security.State().TextKey("security.failed")
 }

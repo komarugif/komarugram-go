@@ -445,6 +445,88 @@ func TestProtectionEncryptsEverything(t *testing.T) {
 	}
 }
 
+// The protection stays as it is while another process runs an account, which
+// would write its session with a key that is gone.
+func TestProtectionIsNotSwitchedUnderAnotherProcess(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	config, tpm := filepath.Join(root, "security.json"), new(fakeSecurityTPM)
+	protection, err := security.OpenPath(config, tpm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := testManager(t, root, protection)
+	added, err := m.ImportTData(ctx, readTData(t, fakeSession()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := added[0]
+	runElsewhere := func() (stop func()) {
+		stop, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stop
+	}
+	stop := runElsewhere()
+	if err := protection.Enable(ctx, "1"); !errors.Is(err, security.ErrInUse) || !protection.State().InUse || protection.State().Enabled {
+		t.Fatalf("enabled under another process: %v, %+v", err, protection.State())
+	}
+	stop()
+	// An account this process runs switches with it.
+	a.busy.Store(true)
+	stop = runElsewhere()
+	if err := protection.Enable(ctx, "1"); err != nil || protection.State().InUse {
+		t.Fatal(err)
+	}
+	stop()
+	a.busy.Store(false)
+
+	other, err := security.OpenPath(config, tpm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := testManager(t, root, other)
+	if err := other.Unlock(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	stop = runElsewhere()
+	if err := protection.Disable(ctx, "1"); !errors.Is(err, security.ErrInUse) || !protection.State().Unlocked {
+		t.Fatalf("disabled under another process: %v, %+v", err, protection.State())
+	}
+	// What the other writes meanwhile is read here.
+	if err := client.Accounts()[0].storage.StoreSession(ctx, []byte("written elsewhere")); err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	if err := protection.Disable(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := a.storage.LoadSession(ctx); err != nil || string(data) != "written elsewhere" {
+		t.Errorf("the session after disabling: %q, %v", data, err)
+	}
+	if !other.Changed() {
+		t.Error("the other process does not know that its key is gone")
+	}
+}
+
+// One process at a time switches or unlocks.
+func TestProtectionTurn(t *testing.T) {
+	root := t.TempDir()
+	first, second := testManager(t, root, nil), testManager(t, root, nil)
+	release, err := first.protectionTurn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := second.protectionTurn(); !errors.Is(err, security.ErrTurnTaken) {
+		t.Errorf("a taken turn: %v", err)
+	}
+	release()
+	if release, err = second.protectionTurn(); err != nil {
+		t.Fatal(err)
+	}
+	release()
+}
+
 // TestRegistryMigrationResumes checks both crash points of the move into the
 // encrypted registry: before the encrypted copy is complete, and after it
 // but before the plaintext one is removed.

@@ -357,9 +357,11 @@
 "cli.hint_chat" = "Enter send · ↑↓ message · PgUp/PgDn scroll · Ctrl+O view · Esc chats";
 "cli.hint_help" = "Esc close";
 "cli.hint_list" = "↑↓ choose · Enter open · Tab folder · / search · s settings · a accounts · ? keys · q quit";
+"cli.hint_lock" = "Enter unlock · Esc clear · Ctrl+C quit";
+"cli.hint_lock_retry" = "Ctrl+R check again · Ctrl+C quit";
 "cli.hint_picture" = "← → others · Ctrl+O in a window · Esc close";
 "cli.hint_settings" = "↑↓ choose · Enter change · Esc back";
-"cli.locked" = "Local data is protected. The terminal client cannot unlock it yet: use KomaruGram in a window, or turn the protection off there.";
+"cli.locked" = "Local data is protected with a master password, and there is no terminal to enter it in: run the command in one.";
 "cli.mouse" = "Mouse (Shift to select text)";
 "cli.mouse_click" = "Click";
 "cli.mouse_wheel" = "Wheel";
@@ -377,6 +379,7 @@
 "cli.pictures_over" = "over the chat";
 "cli.pictures_pixels" = "Sharp pictures (kitty's protocol)";
 "cli.pictures_window" = "in the viewer's window";
+"cli.protection_changed" = "The protection of the local data was switched in another KomaruGram client. Start this one again.";
 "cli.read_only" = "read-only";
 "cli.read_only_send" = "Read-only mode: messages are not sent.";
 "cli.section_look" = "Language and look";
@@ -2443,6 +2446,7 @@
 "security.failed_password" = "Wrong master password.";
 "security.no_room" = "Not enough disk space: {size} more is needed. Free it up and try again.";
 "security.forgotten" = "The master password cannot be recovered. If it is forgotten, the accounts have to be added again.";
+"security.in_use" = "An account is open in another KomaruGram client, such as the one in a terminal. Close it and try again.";
 "security.local_title" = "Local data protection";
 "security.lock_on_close" = "Lock when closed to the tray";
 "security.lock_on_leave_tab" = "Lock when you leave the tab";

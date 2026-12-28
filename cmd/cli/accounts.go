@@ -15,8 +15,10 @@ import (
 	"komarugram/internal/messenger/cli"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/tgstore"
+	"komarugram/internal/terminal"
 )
 
 // accounts are the accounts kept on this computer, and what runs them.
@@ -24,9 +26,55 @@ type accounts struct {
 	prefs      *preferences.Store
 	protection *security.Manager
 	manager    *account.Manager
+	proxies    *proxy.Store
 	cards      map[string]account.Card
 	locks      keylock.Locks
 	readOnly   bool
+}
+
+// locked reports whether load needs the local data unlocked first.
+func (h *accounts) locked() bool { return !h.protection.State().Unlocked }
+
+// load reads the accounts, and the proxies they connect through.
+func (h *accounts) load() error {
+	err := h.proxies.Load()
+	if err == nil {
+		err = h.manager.Load()
+	}
+	if err == nil {
+		h.cards, err = h.manager.Cards()
+	}
+	return err
+}
+
+// list prints the accounts, having asked for the master password where the
+// local data are locked.
+func (h *accounts) list() error {
+	if h.locked() {
+		l := localization.For(h.prefs.Global().Language)
+		if state := h.protection.State(); !state.Available {
+			return errors.New(h.protection.Access().Explain(l.T))
+		}
+		password, err := terminal.ReadPassword(l.T("security.password") + ": ")
+		if errors.Is(err, terminal.ErrNoTerminal) {
+			return errors.New(l.T("cli.locked"))
+		} else if err != nil {
+			return err
+		}
+		err = h.protection.Unlock(context.Background(), password)
+		if errors.Is(err, security.ErrUnlockFailed) {
+			return errors.New(l.T(h.protection.State().TextKey("security.failed")))
+		} else if err != nil {
+			return err
+		}
+	}
+	if err := h.load(); err != nil {
+		return err
+	}
+	for _, a := range h.accounts() {
+		fmt.Println(a.ID, terminal.CleanLine(a.Name))
+	}
+	return nil
 }
 
 func (h *accounts) accounts() []cli.Account {

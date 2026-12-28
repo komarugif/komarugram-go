@@ -305,6 +305,11 @@ Writing them:
   into a layer of its own over `%AppData%` and `%LocalAppData%`, which the
   maintainer's programs do not see (`docs/TESTING_LIVE.md`): give the
   steps instead.
+- **Two processes may share the local data**, `cmd/messenger` and `cmd/cli`.
+  Whatever switches or unlocks their protection does it in its turn
+  (`internal/messenger/security/turn.go`), and nothing is switched while
+  another process has an account open: it would write the session with a key
+  that is gone, and the sign-in would be lost.
 - **Found messages are not saved to history.** The cache keeps each chat's
   history without gaps; single messages from search would break that.
 - **A change to how high messages are laid out bumps `rendererRevision`**

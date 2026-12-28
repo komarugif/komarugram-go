@@ -2,6 +2,8 @@
 
 package security
 
+import "fmt"
+
 // Access says whether this process can use the TPM and, if not, what the
 // user can do about it.
 type Access struct {
@@ -72,4 +74,40 @@ func checkAccess(tpm TPM) Access {
 		return Access{Kind: AccessFailed, Detail: err.Error()}
 	}
 	return diagnose(err)
+}
+
+// Explain tells the user why the TPM cannot be used, in the texts of t, and
+// Command is what the user can run to change that, "" when there is nothing.
+func (a Access) Explain(t func(key string) string) string {
+	switch a.Kind {
+	case AccessMissing:
+		return t("security.tpm_missing")
+	case AccessNoRule:
+		return fmt.Sprintf(t("security.tpm_no_rule"), a.Device)
+	case AccessNoGroup:
+		return fmt.Sprintf(t("security.tpm_no_group"), a.Device, a.Group)
+	case AccessRelogin:
+		return fmt.Sprintf(t("security.tpm_relogin"), a.Group)
+	}
+	return fmt.Sprintf(t("security.tpm_failed"), a.Detail)
+}
+
+// Command: see Explain.
+func (a Access) Command() string {
+	switch a.Kind {
+	case AccessNoRule:
+		return "sudo apt install tpm-udev\nsudo usermod -aG tss $USER"
+	case AccessNoGroup:
+		return "sudo usermod -aG " + a.Group + " $USER"
+	}
+	return ""
+}
+
+// TextKey is key, or its variant for protection by the password alone,
+// without a TPM.
+func (s State) TextKey(key string) string {
+	if s.Hardware {
+		return key
+	}
+	return key + "_password"
 }

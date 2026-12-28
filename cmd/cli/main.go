@@ -6,12 +6,12 @@
 // media viewer.
 //
 // The accounts are signed in to with cmd/messenger. One account is connected
-// by one client at a time: see account.ErrInUse.
+// by one client at a time: see account.ErrInUse. Where the local data are
+// protected, the client asks for the master password first.
 package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -30,7 +30,6 @@ import (
 	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/cli"
 	"komarugram/internal/messenger/langpack"
-	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
@@ -81,15 +80,24 @@ func main() {
 			fail(err)
 		}
 		closeAccounts = host.manager.Close
-		options.Preferences, options.Accounts, options.Open = host.prefs, host.accounts(), host.open
+		options.Preferences, options.Open = host.prefs, host.open
 		options.SettingsBusy = instance.Running
 		if *list {
-			for _, a := range options.Accounts {
-				fmt.Println(a.ID, terminal.CleanLine(a.Name))
+			if err := host.list(); err != nil {
+				fail(err)
 			}
 			return
 		}
-		if first, err = host.choose(*accountID); err != nil {
+		unlocked := func() ([]cli.Account, string, error) {
+			if err := host.load(); err != nil {
+				return nil, "", err
+			}
+			id, err := host.choose(*accountID)
+			return host.accounts(), id, err
+		}
+		if host.locked() {
+			options.Protection, options.Unlocked = host.protection, unlocked
+		} else if options.Accounts, first, err = unlocked(); err != nil {
 			fail(err)
 		}
 	}
@@ -219,7 +227,8 @@ func openLog(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600)
 }
 
-// openAccounts reads the settings and the accounts cmd/messenger keeps.
+// openAccounts reads the settings cmd/messenger keeps, and opens its accounts
+// for load.
 func openAccounts(proxyLink string, readOnly bool) (*accounts, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {
@@ -246,22 +255,8 @@ func openAccounts(proxyLink string, readOnly bool) (*accounts, error) {
 	}
 	manager.SetPremiumMedia(prefs.PremiumMediaOf)
 	h := &accounts{prefs: prefs, protection: protection, manager: manager, readOnly: readOnly}
-	proxies, err := accountrun.OpenProxies(manager, protection, proxyLink)
-	if err == nil {
-		// The accounts connect through them.
-		err = proxies.Load()
-	}
-	if err == nil {
-		err = manager.Load()
-	}
-	if err == nil {
-		h.cards, err = manager.Cards()
-	}
-	if err != nil {
+	if h.proxies, err = accountrun.OpenProxies(manager, protection, proxyLink); err != nil {
 		manager.Close()
-		if errors.Is(err, security.ErrLocked) {
-			return nil, errors.New(localization.For(prefs.Global().Language).T("cli.locked"))
-		}
 		return nil, err
 	}
 	return h, nil

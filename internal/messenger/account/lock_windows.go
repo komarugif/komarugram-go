@@ -3,6 +3,7 @@
 package account
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,9 @@ func lockFile(path string) (unlock func(), err error) {
 	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK | windows.LOCKFILE_FAIL_IMMEDIATELY)
 	if err := windows.LockFileEx(handle, flags, 0, 1, 0, overlapped); err != nil {
 		file.Close()
+		if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			err = errLockHeld
+		}
 		return nil, err
 	}
 	return func() {

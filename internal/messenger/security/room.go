@@ -18,19 +18,20 @@ func (e *RoomError) Error() string {
 	return fmt.Sprintf("security: the disk has no room to copy the local data: %d bytes free, %d needed", e.Free, e.Need)
 }
 
-// SetRoomCheck installs what tells, before protection is enabled or
-// disabled, whether the disk has the room for it: begun without, it would
-// stop halfway, and the accounts would not open until there is some.
-func (m *Manager) SetRoomCheck(check func(enable bool) error) {
+// SetSwitchCheck installs what tells, before protection is enabled or
+// disabled, whether it can be: a RoomError where the disk has no room for it,
+// as begun without, it would stop halfway, and the accounts would not open
+// until there is some; ErrInUse where another process has an account open.
+func (m *Manager) SetSwitchCheck(check func(enable bool) error) {
 	m.mu.Lock()
-	m.roomCheck = check
+	m.switchCheck = check
 	m.mu.Unlock()
 }
 
-// checkRoom is what SetRoomCheck installed.
-func (m *Manager) checkRoom(enable bool) error {
+// checkSwitch is what SetSwitchCheck installed.
+func (m *Manager) checkSwitch(enable bool) error {
 	m.mu.Lock()
-	check := m.roomCheck
+	check := m.switchCheck
 	m.mu.Unlock()
 	if check == nil {
 		return nil

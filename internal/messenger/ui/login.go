@@ -381,7 +381,7 @@ func (p *loginPage) layoutProtect(gtx layout.Context, l localization.Catalog) la
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				body := "protect.body"
 				if p.security != nil && p.security.manager != nil {
-					body = passwordOnly(p.security.manager.State(), body)
+					body = p.security.manager.State().TextKey(body)
 				}
 				return label(gtx, l.T(body), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 			}),

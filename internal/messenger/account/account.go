@@ -54,6 +54,9 @@ var ErrProxyChanged = errors.New("account: the proxy was changed")
 // or in another one.
 var ErrInUse = errors.New("account: already connected elsewhere")
 
+// errLockHeld is lockFile's answer when another process has the lock.
+var errLockHeld = errors.New("held by another process")
+
 // ErrAccountExists means that the Telegram user is already registered
 // locally. One local account deliberately owns one authorization and one
 // window.
@@ -226,7 +229,8 @@ func newManager(identity Identity, protection *security.Manager, dir, lockDir st
 	if protection != nil {
 		protection.SetMigration(m.protectSessions)
 		protection.SetUnmigration(m.unprotectSessions)
-		protection.SetRoomCheck(m.switchRoom)
+		protection.SetSwitchCheck(m.checkSwitch)
+		protection.SetTurn(m.protectionTurn)
 	}
 	return m, nil
 }

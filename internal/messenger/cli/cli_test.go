@@ -58,8 +58,10 @@ func newHarnessOn(t *testing.T, store Store, change func(*Options), on func(*ter
 	h.screen.SetSize(100, 30)
 	h.a = newApp(o, func(f func()) { h.done <- f })
 	h.a.app.SetScreen(on(terminal.OnScreen(h.screen, h.a.Focused)))
-	h.a.open("1")
-	h.settle()
+	h.a.start("1")
+	if !h.a.locked {
+		h.settle()
+	}
 	return h
 }
 

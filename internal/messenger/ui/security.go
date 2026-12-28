@@ -217,7 +217,7 @@ func (v *securityView) updateAccess(gtx layout.Context) {
 	if v.recheck.Clicked(gtx) {
 		v.manager.Recheck()
 	}
-	if command := accessCommand(v.manager.Access()); command != "" && v.copy.Clicked(gtx) {
+	if command := v.manager.Access().Command(); command != "" && v.copy.Clicked(gtx) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(command))})
 		v.copied = command
 	}
@@ -310,7 +310,7 @@ func (v *securityView) SettingsLayout(gtx layout.Context, l localization.Catalog
 	rows = append(rows, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 		return label(gtx, status, token.TypestyleBodyLarge, color, 0)
 	}), vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-		return label(gtx, l.T(passwordOnly(state, "security.explanation")), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+		return label(gtx, l.T(state.TextKey("security.explanation")), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 	}))
 	if !state.Enabled {
 		rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -465,34 +465,18 @@ func (v *securityView) setupParts(gtx layout.Context, l localization.Catalog, ot
 	}
 }
 
-// passwordOnly is key, or its variant for protection by the password
-// alone, without a TPM.
-func passwordOnly(state security.State, key string) string {
-	if state.Hardware {
-		return key
-	}
-	return key + "_password"
-}
-
 // tpmHint tells, over the form of protection by the password alone, why
 // the TPM cannot be used and how to make it usable, where the user can:
 // not where it failed for another reason, as on Haiku, which has none.
 func (v *securityView) tpmHint(gtx layout.Context, l localization.Catalog) []layout.FlexChild {
 	sc := scheme(gtx)
 	access := v.manager.Access()
-	var text string
 	switch access.Kind {
-	case security.AccessMissing:
-		text = l.T("security.tpm_missing")
-	case security.AccessNoRule:
-		text = fmt.Sprintf(l.T("security.tpm_no_rule"), access.Device)
-	case security.AccessNoGroup:
-		text = fmt.Sprintf(l.T("security.tpm_no_group"), access.Device, access.Group)
-	case security.AccessRelogin:
-		text = fmt.Sprintf(l.T("security.tpm_relogin"), access.Group)
+	case security.AccessMissing, security.AccessNoRule, security.AccessNoGroup, security.AccessRelogin:
 	default:
 		return nil
 	}
+	text := access.Explain(l.T)
 	rows := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.T("security.tpm_instead"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
@@ -502,7 +486,7 @@ func (v *securityView) tpmHint(gtx layout.Context, l localization.Catalog) []lay
 			return label(gtx, text, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 		}),
 	}
-	if command := accessCommand(access); command != "" {
+	if command := access.Command(); command != "" {
 		rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return v.layoutCommand(gtx, l, command)
 		}))
@@ -524,18 +508,6 @@ func buttonRow(gtx layout.Context, other, main layout.Widget) layout.Dimensions 
 	)
 }
 
-// accessCommand is what the user can run to give this process the TPM, empty
-// when there is nothing to run.
-func accessCommand(access security.Access) string {
-	switch access.Kind {
-	case security.AccessNoRule:
-		return "sudo apt install tpm-udev\nsudo usermod -aG tss $USER"
-	case security.AccessNoGroup:
-		return "sudo usermod -aG " + access.Group + " $USER"
-	}
-	return ""
-}
-
 // accessLayout explains why the TPM cannot be used and how to change that.
 func (v *securityView) accessLayout(gtx layout.Context, l localization.Catalog, other layout.Widget) layout.Dimensions {
 	form, buttons := v.accessParts(gtx, l, other)
@@ -546,25 +518,13 @@ func (v *securityView) accessLayout(gtx layout.Context, l localization.Catalog, 
 func (v *securityView) accessParts(gtx layout.Context, l localization.Catalog, other layout.Widget) ([]layout.FlexChild, layout.Widget) {
 	sc := scheme(gtx)
 	access := v.manager.Access()
-	var text string
-	switch access.Kind {
-	case security.AccessMissing:
-		text = l.T("security.tpm_missing")
-	case security.AccessNoRule:
-		text = fmt.Sprintf(l.T("security.tpm_no_rule"), access.Device)
-	case security.AccessNoGroup:
-		text = fmt.Sprintf(l.T("security.tpm_no_group"), access.Device, access.Group)
-	case security.AccessRelogin:
-		text = fmt.Sprintf(l.T("security.tpm_relogin"), access.Group)
-	default:
-		text = fmt.Sprintf(l.T("security.tpm_failed"), access.Detail)
-	}
+	text := access.Explain(l.T)
 	rows := []layout.FlexChild{
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, text, token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 		}),
 	}
-	if command := accessCommand(access); command != "" {
+	if command := access.Command(); command != "" {
 		rows = append(rows, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return v.layoutCommand(gtx, l, command)
 		}), vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -637,7 +597,7 @@ func (v *securityView) UnlockLayout(gtx layout.Context, l localization.Catalog) 
 					}),
 					vspace(8),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, l.T(passwordOnly(state, "security.unlock_body")), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+						return label(gtx, l.T(state.TextKey("security.unlock_body")), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
 					}),
 				}
 				if !state.Available {
@@ -681,14 +641,15 @@ func (v *securityView) problem(l localization.Catalog, state security.State) str
 		return l.T("security.empty")
 	case "mismatch":
 		return l.T("security.mismatch")
-	case "failed":
-		return l.T(passwordOnly(state, "security.failed"))
+	}
+	if state.InUse {
+		return l.T("security.in_use")
 	}
 	if state.NoRoom > 0 {
 		return l.Format("security.no_room", map[string]string{"size": sizeText(l, state.NoRoom)})
 	}
-	if state.Problem != "" {
-		return l.T(passwordOnly(state, "security.failed"))
+	if state.Problem != "" || v.localProblem == "failed" {
+		return l.T(state.TextKey("security.failed"))
 	}
 	return ""
 }
