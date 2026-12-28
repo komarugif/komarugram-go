@@ -31,6 +31,29 @@ type secretConversation struct {
 
 var _ model.ConversationStore = (*secretConversation)(nil)
 var _ model.ComposerStore = (*secretConversation)(nil)
+var _ model.StickerSetStore = (*secretConversation)(nil)
+var _ model.StickerSetCache = (*secretConversation)(nil)
+
+// Expose the public catalogue to the regular pack dialog. It takes only
+// a set reference, independently of the peer and the private history.
+func (s *secretConversation) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.StickerSet, error) {
+	if store, ok := s.store.(model.StickerSetStore); ok {
+		return store.StickerSet(ctx, ref)
+	}
+	return model.StickerSet{}, secretchat.ErrUnsupported
+}
+func (s *secretConversation) CachedStickerSet(ctx context.Context, ref model.StickerSetRef) (model.StickerSet, bool) {
+	if cache, ok := s.store.(model.StickerSetCache); ok {
+		return cache.CachedStickerSet(ctx, ref)
+	}
+	return model.StickerSet{}, false
+}
+func (s *secretConversation) SetStickerSetInstalled(ctx context.Context, ref model.StickerSetRef, installed bool) error {
+	if store, ok := s.store.(model.StickerSetStore); ok {
+		return store.SetStickerSetInstalled(ctx, ref, installed)
+	}
+	return secretchat.ErrUnsupported
+}
 
 type secretMediaStore interface {
 	SecretFiles(context.Context, int64, model.OutgoingMessage) ([]secretchat.Message, error)
@@ -77,7 +100,7 @@ func (s *secretConversation) Picker(ctx context.Context, req model.PickerRequest
 	if err != nil {
 		return model.PickerPage{}, err
 	}
-	page.Featured, page.Next, page.Stale = nil, "", false
+	page.Next, page.Stale = "", false
 	if q := strings.ToLower(strings.TrimSpace(req.Query)); q != "" {
 		var found []model.PickerItem
 		match := func(title string, items []model.PickerItem) {
@@ -242,7 +265,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {
@@ -285,6 +308,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			h.classic, h.blur, h.overlays = main.classic, main.blur, main.overlays
 			h.shortcuts, h.composer.shortcuts, h.composer.input = main.shortcuts, main.composer.shortcuts, main.composer.input
 			h.frozen = main.frozen
+			h.stickers.menus = main.stickers.menus
 			h.composer.clipboardAttachment = main.composer.clipboardAttachment
 			h.composer.ffmpeg, h.composer.silentAsVideo = main.composer.ffmpeg, main.composer.silentAsVideo
 			h.composer.control.window, h.composer.control.video = main.composer.control.window, main.composer.control.video

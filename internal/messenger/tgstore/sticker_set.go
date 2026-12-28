@@ -64,7 +64,11 @@ func (s *Store) cacheStickerSet(ctx context.Context, ref model.StickerSetRef, se
 	if cache == nil {
 		return
 	}
-	for _, key := range []string{stickerSetKey(ref), stickerSetKey(set.Ref)} {
+	keys := []string{stickerSetKey(ref), stickerSetKey(set.Ref)}
+	if set.Ref.ShortName != "" && ref.Type != "short_name" {
+		keys = append(keys, stickerSetKey(model.StickerSetRef{Type: "short_name", ShortName: set.Ref.ShortName}))
+	}
+	for _, key := range keys {
 		if key != "" {
 			_ = cache.Put(ctx, key, set)
 		}
@@ -96,7 +100,7 @@ func (s *Store) StickerSet(ctx context.Context, ref model.StickerSetRef) (model.
 		author = s.Me().ID
 	}
 	set := model.StickerSet{
-		Ref:       model.StickerSetRef{Type: "id", ID: pack.Set.ID, AccessHash: pack.Set.AccessHash},
+		Ref:       model.StickerSetRef{Type: "id", ID: pack.Set.ID, AccessHash: pack.Set.AccessHash, ShortName: pack.Set.ShortName},
 		Title:     pack.Set.Title,
 		AuthorID:  author,
 		Count:     pack.Set.Count,

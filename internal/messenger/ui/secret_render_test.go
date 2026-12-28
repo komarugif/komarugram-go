@@ -37,6 +37,21 @@ type privateDemo struct {
 	operations []secretchat.Operation
 }
 
+func privateStickerPack() model.StickerSet {
+	return model.StickerSet{Ref: model.StickerSetRef{Type: "id", ID: 77, ShortName: "TestCats"}, Title: "Коты", Count: 6,
+		Items: []model.PickerItem{{Emoji: "😺"}, {Emoji: "😸"}, {Emoji: "😹"}, {Emoji: "😻"}, {Emoji: "😼"}, {Emoji: "😽"}}}
+}
+
+func (*privateDemo) StickerSet(_ context.Context, ref model.StickerSetRef) (model.StickerSet, error) {
+	if ref.Type != "short_name" || ref.ShortName != "TestCats" {
+		return model.StickerSet{}, secretchat.ErrOperation
+	}
+	return privateStickerPack(), nil
+}
+func (*privateDemo) SetStickerSetInstalled(context.Context, model.StickerSetRef, bool) error {
+	return nil
+}
+
 func (d *privateDemo) SecretMedia(_ context.Context, m model.Message) ([]byte, error) {
 	if m.Key.ChatID != model.SecretDialogID(d.state.ID) || m.Media == nil || len(d.photo) == 0 {
 		return nil, secretchat.ErrOperation
@@ -179,6 +194,21 @@ func TestSecretPageInput(t *testing.T) {
 			t.Fatal("retained private view")
 		}
 
+		p = demoSecretPage("chat", secretchat.Established)
+		d = p.store.(*privateDemo)
+		// The set can open even if the sticker itself could not load.
+		p.messages = p.messages[:1]
+		p.messages[0].Text = ""
+		p.messages[0].Attachment = &secretchat.Attachment{Kind: model.MessageSticker, Media: &model.MessageMedia{ID: "secret/demo", MIMEType: "image/webp", Width: 128, Height: 128, StickerSet: &model.StickerSetRef{Type: "short_name", ShortName: "TestCats"}}}
+		frame()
+		frame()
+		clickLabel(t, &router, l.T("stickers.open"), 0)
+		frame()
+		waitFor(t, "private set preview", frame, func() bool { return p.page.stickers.pack != nil || p.page.stickers.err != nil })
+		if !p.page.stickers.modal.Shown() || p.page.stickers.pack == nil || p.page.stickers.pack.Title != "Коты" || len(d.operations) != 0 {
+			t.Fatal("private sticker preview", p.page.stickers.err)
+		}
+		p.clear()
 		p = demoSecretPage("chat", secretchat.Invited)
 		d = p.store.(*privateDemo)
 		p.leave()
@@ -328,6 +358,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"cards", "chat", secretchat.Established, ""},
 			{"search", "chat", secretchat.Established, ""},
 			{"format", "chat", secretchat.Established, ""},
+			{"stickers", "chat", secretchat.Established, "stickers.close"},
+			{"picker", "chat", secretchat.Established, ""},
 			{"empty", "chat", secretchat.Established, "secret_chat.key"},
 			{"setup", "setup", secretchat.Invited, ""},
 			{"phone", "chat", secretchat.Established, "composer.send"},
@@ -417,6 +449,16 @@ func TestRenderSecretChats(t *testing.T) {
 					if step == 1 {
 						c := p.page.composer
 						switch tc.name {
+						case "stickers":
+							set := privateStickerPack()
+							p.page.stickers.chat = p.chat.ID
+							p.page.stickers.setPack(&set)
+							p.page.stickers.modal.Open()
+						case "picker":
+							set := privateStickerPack()
+							c.tab = model.PickerStickers
+							c.pickerOpen = true
+							c.page = model.PickerPage{Packs: []model.PickerPack{{ID: set.Ref.ID, Title: set.Title, Ref: set.Ref, Items: set.Items, Complete: true}}}
 						case "search":
 							p.page.openChatSearch(gtx)
 							p.page.chatSearch.field.SetText("ключи")
@@ -439,6 +481,9 @@ func TestRenderSecretChats(t *testing.T) {
 				router.Frame(gtx.Ops)
 				if step == 3 && tc.hover != "" {
 					hoverLabel(t, &router, l.T(tc.hover))
+				}
+				if step == 3 && tc.name == "picker" {
+					hoverLabel(t, &router, l.T("composer.view_pack")+" "+privateStickerPack().Title)
 				}
 				if step == 1 && (tc.name == "row" || tc.name == "narrow") {
 					hoverLabel(t, &router, l.T("secret_chat.title")+", "+p.chat.Title)

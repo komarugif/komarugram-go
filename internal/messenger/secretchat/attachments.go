@@ -126,6 +126,11 @@ func fileAttributes(a *Attachment, attrs []e2e.DocumentAttributeClass) {
 		case *e2e.DocumentAttributeSticker:
 			sticker = true
 			f.Emoji = v.Alt
+			if set, ok := v.Stickerset.(*e2e.InputStickerSetShortName); ok && set.ShortName != "" && len(set.ShortName) <= 128 {
+				f.StickerSet = &model.StickerSetRef{Type: "short_name", ShortName: set.ShortName}
+			}
+		case *e2e.DocumentAttributeSticker23:
+			sticker = true
 		case *e2e.DocumentAttributeVideo:
 			a.Kind = model.MessageVideo
 			if v.RoundMessage {

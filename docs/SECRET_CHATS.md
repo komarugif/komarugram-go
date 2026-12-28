@@ -304,6 +304,15 @@ sticker packs and saved GIFs can still contact Telegram.
   and remembers the returned encrypted location for resends. A public
   Telegram sticker can use an external document reference in the private
   layer. Its public document is fetched by ID, outside the file cipher.
+  The sticker attribute carries the pack's short name, which Android
+  uses to verify animated stickers. The shared pack dialog can fetch,
+  install and remove a public set. Only the public set reference goes
+  to the catalogue. A missing or expired file reference can be renewed
+  through the set. The private history stays local.
+* For older external stickers missing their pack name, the client matches
+  the document ID against another copy in the same conversation, the
+  account's cached catalogue and saved document locations. A placeholder
+  from a text-only build has no document ID or file to recover.
 * `secret_media` holds the presentation metadata, location and body in
   the protected database. Encrypted downloads check the key fingerprint,
   size, chat, stream slot and visibility. The fingerprint checks the key,

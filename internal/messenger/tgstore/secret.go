@@ -90,7 +90,11 @@ func (s *Store) SecretMessages(ctx context.Context, dialog int64, op secretchat.
 	}
 	if op.Kind == secretchat.History {
 		if i := s.secretInbox.Load(); i != nil {
-			return i.LocalHistory(ctx, id)
+			messages, err := i.LocalHistory(ctx, id)
+			if err == nil {
+				s.restoreStickerSets(ctx, messages)
+			}
+			return messages, err
 		}
 		return nil, errNotConnected
 	}

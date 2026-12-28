@@ -455,7 +455,7 @@ func (s *Store) fetchCatalogue(ctx context.Context, api *tg.Client, tab model.Pi
 		}
 		out.Page.Featured = append(out.Page.Featured, model.PickerPack{
 			ID: set.ID, Title: set.Title, Items: s.pickerItems(ctx, docs),
-			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash},
+			Ref: model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName},
 		})
 	}
 	return out, nil
@@ -475,7 +475,7 @@ func (s *Store) pickerPacks(ctx context.Context, api *tg.Client, sets []tg.Stick
 	group, gctx := errgroup.WithContext(ctx)
 	group.SetLimit(4)
 	for n, set := range sets {
-		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash}
+		ref := model.StickerSetRef{Type: "id", ID: set.ID, AccessHash: set.AccessHash, ShortName: set.ShortName}
 		prev, had := kept[set.ID]
 		prev.Title, prev.Ref = set.Title, ref
 		hash, hashed := old.Hashes.Sets[set.ID]

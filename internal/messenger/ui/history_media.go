@@ -269,7 +269,14 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	r.mediaTold = err
 	if clicked {
-		if cancelled && !video && !spoiler {
+		if stickerSet && p.secret != nil {
+			// A missing file reference must not prevent opening the set
+			// that can renew it.
+			p.stickers.open(p, *m.Media.StickerSet)
+			if err != nil || cancelled {
+				p.media.Retry(target)
+			}
+		} else if cancelled && !video && !spoiler {
 			// The mark on the tile loads it here, a photo too: opened in
 			// the viewer, it would stay empty in the history.
 			p.media.Retry(target)

@@ -121,13 +121,27 @@ func TestPrivateFiles(t *testing.T) {
 func TestPrivateStickerDocument(t *testing.T) {
 	a, b, id := conversation(t)
 	body := []byte("public sticker")
-	media := &model.MessageMedia{MIMEType: "image/webp", Width: 128, Height: 128, Size: int64(len(body)), Emoji: "😺"}
+	media := &model.MessageMedia{MIMEType: "application/x-tgsticker", Width: 128, Height: 128, Size: int64(len(body)), Emoji: "😺", StickerSet: &model.StickerSetRef{Type: "id", ID: 77, ShortName: "TestCats"}}
 	u := Upload{Attachment: Attachment{Kind: model.MessageSticker, Media: media}, Sticker: &StickerDocument{ID: 33, AccessHash: 51, DC: 3}, Data: body}
 	a.op(t, id, Operation{Kind: SendFiles, Files: []Upload{u}})
 	b.sync(t, Established)
 	v := b.want(t, id, "")[0]
 	if v.Attachment == nil || v.Attachment.Kind != model.MessageSticker || v.Attachment.Media.Emoji != "😺" {
 		t.Fatal("missing external sticker")
+	}
+	b.restart(t)
+	v = b.want(t, id, "")[0]
+	if ref := v.Attachment.Media.StickerSet; v.StickerID != 33 || ref == nil || ref.Type != "short_name" || ref.ShortName != "TestCats" {
+		t.Fatal("secret history lost the sticker set short name")
+	}
+	// Simulate a snapshot written before the incoming set name was kept.
+	if _, err := b.local.db.Exec("UPDATE secret_media SET metadata=CAST(json_remove(CAST(metadata AS TEXT),'$.Media.StickerSet') AS BLOB) WHERE chat=? AND random=?", id, v.RandomID); err != nil {
+		t.Fatal(err)
+	}
+	b.restart(t)
+	v = b.want(t, id, "")[0]
+	if v.StickerID != 33 || v.Attachment.Media.StickerSet != nil {
+		t.Fatal("missing document ID for a legacy sticker")
 	}
 	got, err := b.local.Media(t.Context(), id, v.LocalID, v.Attachment.Media.ID, func(_ context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
 		f := loc.(*tg.InputDocumentFileLocation)

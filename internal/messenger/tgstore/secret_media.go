@@ -47,7 +47,7 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 	if i == nil || id == 0 {
 		return nil, secretchat.ErrOperation
 	}
-	return i.Media(ctx, id, int(m.Key.MessageID), m.Media.ID, func(ctx context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
+	fetch := func(ctx context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
 		c := s.history
 		c.mu.Lock()
 		pool := c.pool
@@ -58,6 +58,12 @@ func (s *Store) SecretMedia(ctx context.Context, m model.Message) ([]byte, error
 		out := &cappedFile{}
 		err := downloadFile(ctx, dcpool.DownloadClient(pool, ctx, dc), loc, size, out, func(time.Duration) {})
 		return out.data, err
+	}
+	return i.Media(ctx, id, int(m.Key.MessageID), m.Media.ID, func(ctx context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
+		if doc, ok := loc.(*tg.InputDocumentFileLocation); ok {
+			return s.fetchSecretSticker(ctx, dc, doc, size, m.Media.StickerSet, fetch)
+		}
+		return fetch(ctx, dc, loc, size)
 	})
 }
 
@@ -74,29 +80,23 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 		if src.Key.ChatID != 0 || src.Media == nil || (src.Kind != model.MessageSticker && src.Kind != model.MessageGIF) {
 			return nil, secretchat.ErrOperation
 		}
+		var sticker *secretchat.StickerDocument
+		var set *model.StickerSetRef
+		if src.Kind == model.MessageSticker {
+			var err error
+			sticker, set, err = s.secretSticker(ctx, *item)
+			if err != nil {
+				return nil, err
+			}
+		}
 		data, err := s.SecretMedia(ctx, src)
 		if err != nil {
 			return nil, err
 		}
 		f := src.Media
 		meta := &model.MessageMedia{Width: f.Width, Height: f.Height, FileName: filepath.Base(f.FileName), MIMEType: f.MIMEType, Size: int64(len(data)), Duration: f.Duration, Emoji: item.Emoji}
-		op.Files = []secretchat.Upload{{Attachment: secretchat.Attachment{Kind: src.Kind, Media: meta}, Data: data}}
-		if src.Kind == model.MessageSticker && item.DocumentID != 0 {
-			c := s.history
-			c.mu.Lock()
-			ref, found := c.refs[f.ID]
-			c.mu.Unlock()
-			if cache := s.Cache(); !found && cache != nil {
-				found, err = cache.Get(ctx, "ref/"+f.ID, &ref)
-				if err != nil {
-					return nil, err
-				}
-			}
-			if found && ref.ID == item.DocumentID && ref.DC > 0 && ref.Thumb == "" && !ref.Photo {
-				meta.StickerSet = f.StickerSet
-				op.Files[0].Sticker = &secretchat.StickerDocument{ID: ref.ID, AccessHash: ref.Hash, DC: ref.DC}
-			}
-		}
+		meta.StickerSet = set
+		op.Files = []secretchat.Upload{{Attachment: secretchat.Attachment{Kind: src.Kind, Media: meta}, Data: data, Sticker: sticker}}
 	} else {
 		files := m.Files
 		if files == nil {

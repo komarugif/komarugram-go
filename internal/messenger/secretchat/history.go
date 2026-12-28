@@ -17,7 +17,10 @@ const maxTTL = 365 * 24 * 60 * 60
 // Message is private to this authorization. Date is zero while a send is
 // pending. Delivery, reading history and opening content are separate.
 type Message struct {
-	Entities []model.Entity
+	// The public ID lets the account recover missing set metadata in old
+	// snapshots. Access hashes and private file keys stay in the inbox.
+	StickerID int64
+	Entities  []model.Entity
 	// One-based stream slot, negative for incoming. Wire IDs stay int64
 	// even on a system where local message IDs are 32 bits.
 	LocalID                                             int
@@ -224,7 +227,8 @@ func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool,
 func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
 	now := max(x.Stream.Clock, h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
- COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities
+ COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities,
+ CASE WHEN length(a.location)>0 THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END
  FROM secret_messages m LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
  LEFT JOIN secret_media a ON a.chat=m.chat AND a.random=m.random
  LEFT JOIN secret_format f ON f.chat=m.chat AND f.random=m.random
@@ -244,7 +248,7 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 		var v Message
 		var payload, metadata, entities []byte
 		var seq int
-		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities); err != nil {
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities, &v.StickerID); err != nil {
 			return nil, err
 		}
 		if len(entities) > 0 {
