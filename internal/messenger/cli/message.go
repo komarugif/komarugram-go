@@ -5,6 +5,7 @@ package cli
 import (
 	"fmt"
 	"image"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/uniseg"
+	"golang.org/x/net/idna"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -41,13 +43,54 @@ const (
 	coverAll
 )
 
-// markText is text with its entities as a terminal shows them: what is under
-// a spoiler covered as mode says, in as many cells as it takes, and with links
-// set the address of a link after the words it hides behind.
-func markText(text string, entities []model.Entity, mode coverMode, links bool) string {
+// linkPlace names a link: the message, or the part of an album, whose words it
+// is in, and its number there from 1 on; 0 is none.
+type linkPlace struct {
+	part model.MessageID
+	n    int
+}
+
+// linkAt is a link in a text of markText's, from a byte of it to another.
+type linkAt struct {
+	from, to int
+	url      string
+	place    linkPlace
+	chosen   bool
+}
+
+// linkArea is where words of a link are in the rows of its message.
+type linkArea struct {
+	place linkPlace
+	url   string
+	at    image.Rectangle
+}
+
+// style is what the words of the link are drawn in: a terminal that can opens
+// it, or tells its address, by itself.
+func (k linkAt) style() tcell.Style {
+	style := link.Underline(true).Reverse(k.chosen)
+	u, err := url.Parse(k.url)
+	if err == nil && u.Scheme == "" && u.Path != "" {
+		// Written as example.org.
+		u, err = url.Parse("https://" + k.url)
+	}
+	if err != nil || !slices.Contains([]string{"http", "https", "tg", "mailto", "tel"}, u.Scheme) {
+		return style
+	}
+	// The terminal is to have it encoded, all of it ASCII.
+	if host, err := idna.ToASCII(u.Host); err == nil {
+		u.Host = host
+	}
+	return style.Url(u.String())
+}
+
+// markText is text, clean, with its entities as a terminal shows them: what is
+// under a spoiler covered as mode says, in as many cells as it takes, and where
+// its links are.
+func markText(text string, entities []model.Entity, mode coverMode) (string, []linkAt) {
 	text = strings.ReplaceAll(text, string(coveredCell), string(notCovered))
 	if len(entities) == 0 {
-		return text
+		return terminal.Clean(text), nil
 	}
 	units := utf16.Encode([]rune(text))
 	covered := make([]bool, len(units))
@@ -58,19 +101,29 @@ func markText(text string, entities []model.Entity, mode coverMode, links bool) 
 			}
 		}
 	}
-	after := map[int]string{}
+	var links []linkAt
 	for _, e := range entities {
 		from, to := max(e.Offset, 0), min(e.Offset+e.Length, len(units))
 		// The address of a link under a spoiler would tell what is there.
-		if e.Kind != "url" || !links || e.URL == "" || from >= to || slices.Contains(covered[from:to], true) {
+		if from >= to || slices.Contains(covered[from:to], true) {
 			continue
 		}
-		if words := string(utf16.Decode(units[from:to])); !sameAddress(words, e.URL) {
-			after[to] += " (" + e.URL + ")"
+		words := string(utf16.Decode(units[from:to]))
+		switch address := e.URL; {
+		case e.Kind == "url" && address == "":
+			links = append(links, linkAt{from: from, to: to, url: words})
+		case e.Kind == "url" && !strings.HasPrefix(address, "#"):
+			// A place in the same text leads nowhere here.
+			links = append(links, linkAt{from: from, to: to, url: address})
+		case e.Kind == "email":
+			links = append(links, linkAt{from: from, to: to, url: "mailto:" + words})
+		case e.Kind == "mention":
+			links = append(links, linkAt{from: from, to: to, url: "https://t.me/" + strings.TrimPrefix(words, "@")})
 		}
 	}
 	var b strings.Builder
-	at := 0
+	// bytes is where in b each unit starts.
+	bytes, at := make([]int, len(units)+1), 0
 	for rest, state := string(utf16.Decode(units)), -1; rest != ""; {
 		var c string
 		var width int
@@ -80,34 +133,42 @@ func markText(text string, entities []model.Entity, mode coverMode, links bool) 
 			hidden = mode == coverAll
 			width = 1
 		}
-		if hidden {
-			b.WriteString(after[at])
-			b.WriteString(repeat(string(coveredCell), width))
-			at += len(utf16.Encode([]rune(c)))
-			continue
+		next := at + len(utf16.Encode([]rune(c)))
+		for ; at < next; at++ {
+			bytes[at] = b.Len()
 		}
-		for _, r := range c {
-			b.WriteString(after[at])
-			b.WriteRune(r)
-			at += utf16.RuneLen(r)
+		if hidden {
+			b.WriteString(repeat(string(coveredCell), width))
+		} else {
+			b.WriteString(terminal.Clean(c))
 		}
 	}
-	b.WriteString(after[at])
-	return b.String()
+	bytes[at] = b.Len()
+	for i := range links {
+		links[i].from, links[i].to = bytes[links[i].from], bytes[links[i].to]
+	}
+	return b.String(), links
 }
 
 // maskSpoilers is text with what is under a spoiler covered, for one line.
 func maskSpoilers(text string, entities []model.Entity) string {
-	return markText(text, entities, coverAll, false)
+	out, _ := markText(text, entities, coverAll)
+	return out
 }
 
 // words is what m says as markText has it for a text that wraps.
-func (v *chatView) words(m model.Message) string {
+func (v *chatView) words(m model.Message) (string, []linkAt) {
 	mode := coverWords
 	if v.revealed[m.Key.MessageID] {
 		mode = uncovered
 	}
-	return markText(m.Text, m.Entities, mode, true)
+	text, links := markText(m.Text, m.Entities, mode)
+	for i := range links {
+		k := &links[i]
+		k.place = linkPlace{m.Key.MessageID, i + 1}
+		k.chosen = v.selected == k.place.part && v.link == k.place
+	}
+	return text, links
 }
 
 // filled is a row of a text of markText's in style, its spoilers filled
@@ -142,16 +203,26 @@ func filled(row string, style tcell.Style) line {
 	return out
 }
 
-// sameAddress reports whether words are the address url itself.
-func sameAddress(words, url string) bool {
-	bare := func(s string) string {
-		s = strings.ToLower(strings.TrimSpace(s))
-		for _, scheme := range []string{"https://", "http://", "mailto:", "tel:"} {
-			s = strings.TrimPrefix(s, scheme)
+// linked is row, a part of a text from its byte from on, in style but for its
+// links, and with its spoilers filled.
+func linked(row string, from int, links []linkAt, style tcell.Style) line {
+	var out line
+	at := 0
+	for _, k := range links {
+		start, end := max(k.from-from, at), min(k.to-from, len(row))
+		if start >= end {
+			continue
 		}
-		return strings.TrimSuffix(s, "/")
+		if start > at {
+			out = append(out, filled(row[at:start], style)...)
+		}
+		out = append(out, filled(row[start:end], k.style())...)
+		at = end
 	}
-	return bare(words) == bare(url)
+	if at < len(row) || len(out) == 0 {
+		out = append(out, filled(row[at:], style)...)
+	}
+	return out
 }
 
 // senderName is who wrote m, by its name in the chat.
@@ -218,9 +289,16 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	}
 	margin := len(stamp) + 1
 	first := len(out)
-	put := func(words string, style tcell.Style) {
-		for _, row := range terminal.Wrap(words, w-margin) {
-			out = append(out, append(line{{repeat(" ", margin), plain}}, filled(row, style)...))
+	put := func(words string, style tcell.Style, links ...linkAt) {
+		for _, row := range terminal.WrapAt(words, w-margin) {
+			for _, k := range links {
+				if from, to := max(k.from, row[0]), min(k.to, row[1]); from < to {
+					x := margin + terminal.Width(words[row[0]:from])
+					at := image.Rect(x, len(out), x+terminal.Width(words[from:to]), len(out)+1)
+					v.links[i] = append(v.links[i], linkArea{k.place, k.url, at})
+				}
+			}
+			out = append(out, append(line{{repeat(" ", margin), plain}}, linked(words[row[0]:row[1]], row[0], links, style)...))
 		}
 	}
 	indented := func(rows []line) {
@@ -299,7 +377,7 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 // putContent puts what m says, in the order Telegram's clients draw it:
 // media puts what names its media, and its picture if it is to show, and
 // with the files of an album what is said of each.
-func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), media func(), l localization.Catalog) {
+func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media func(), l localization.Catalog) {
 	if m.ForwardName != "" {
 		put(l.Format("history.forwarded_from", map[string]string{"name": terminal.CleanLine(m.ForwardName)}), dim)
 	}
@@ -314,17 +392,9 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 		put(terminal.Cut("│ "+quote, w), dim)
 	}
 	media()
-	switch {
-	case !isAlbum(m):
-		a.putText(v, m, put)
-	case tiled(m.Attachments):
-		// Some clients give each part the same words.
-		said := map[string]bool{}
-		for _, part := range m.Attachments {
-			if !said[part.Text] {
-				said[part.Text] = true
-				a.putText(v, part, put)
-			}
+	if !isAlbum(m) || tiled(m.Attachments) {
+		for _, part := range captions(m) {
+			a.putText(v, part, put)
 		}
 	}
 	if p := m.Poll; p != nil {
@@ -391,10 +461,14 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 	}
 }
 
+// putter puts words as rows of a message, with the links that are in them.
+type putter func(words string, style tcell.Style, links ...linkAt)
+
 // putText puts the words of m, its spoilers covered unless uncovered.
-func (a *App) putText(v *chatView, m model.Message, put func(string, tcell.Style)) {
-	if text := strings.TrimRight(v.words(m), "\n "); text != "" {
-		put(terminal.Clean(text), plain)
+func (a *App) putText(v *chatView, m model.Message, put putter) {
+	text, links := v.words(m)
+	if text = strings.TrimRight(text, "\n "); text != "" {
+		put(text, plain, links...)
 	}
 }
 

@@ -53,6 +53,23 @@ func tiled(parts []model.Message) bool {
 	})
 }
 
+// captions are the parts of m whose words show, in their order.
+func captions(m model.Message) []model.Message {
+	if !isAlbum(m) || !tiled(m.Attachments) {
+		return partsOf(m)
+	}
+	// Some clients give each part the same words.
+	said := map[string]bool{}
+	var out []model.Message
+	for _, part := range m.Attachments {
+		if !said[part.Text] {
+			said[part.Text] = true
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 // mediaArea is where a part's media is in the rows of its message.
 type mediaArea struct {
 	part model.Message
@@ -242,38 +259,131 @@ func (v *chatView) each() []model.Message {
 	return out
 }
 
-// chosenAlbum is the place of the album with the chosen part, and that of the
-// part in it; false when no album's is chosen.
-func (v *chatView) chosenAlbum() (at, part int, ok bool) {
-	if v.selected == 0 {
-		return 0, 0, false
+// stops are what Left and Right go through in m, and Enter opens: its media, of
+// an album each, with n 0, and its links. A file and a voice message, which do
+// not open here, are none where there is a link.
+func (v *chatView) stops(m model.Message) (out []linkPlace) {
+	if m.Kind == model.MessageService {
+		return nil
 	}
-	for i, m := range v.messages {
-		if part := partOf(m, v.selected); part >= 0 {
-			return i, part, isAlbum(m)
+	linksOf := func(part model.Message) (out []linkPlace) {
+		_, links := v.words(part)
+		for _, k := range links {
+			out = append(out, k.place)
 		}
+		return out
 	}
-	return 0, 0, false
+	switch {
+	case isAlbum(m) && !tiled(m.Attachments):
+		for _, part := range m.Attachments {
+			out = append(append(out, linkPlace{part: part.Key.MessageID}), linksOf(part)...)
+		}
+	case isAlbum(m):
+		for _, part := range m.Attachments {
+			out = append(out, linkPlace{part: part.Key.MessageID})
+		}
+		for _, part := range captions(m) {
+			out = append(out, linksOf(part)...)
+		}
+	default:
+		links := linksOf(m)
+		if m.Media != nil && (len(links) == 0 || v.viewable != nil && v.viewable(m)) || m.StoryOf != nil {
+			out = append(out, linkPlace{part: m.Key.MessageID})
+		}
+		out = append(out, links...)
+	}
+	return out
 }
 
-// stepPart chooses the part of the album before or after the chosen one.
-func (v *chatView) stepPart(dir int) {
-	at, part, ok := v.chosenAlbum()
+// pick chooses message id, and none of its links.
+func (v *chatView) pick(id model.MessageID) { v.selected, v.link = id, linkPlace{} }
+
+// pickStop chooses what a stop is.
+func (v *chatView) pickStop(s linkPlace) {
+	if v.pick(s.part); s.n > 0 {
+		v.link = s
+	}
+}
+
+// enter chooses message i as it is come to from the one after it, with dir
+// below zero, or before: the stop next to there, of its media when it has some.
+func (v *chatView) enter(i, dir int) {
+	m := v.messages[i]
+	stops := v.stops(m)
+	if media := slices.DeleteFunc(slices.Clone(stops), func(s linkPlace) bool { return s.n > 0 }); len(media) > 0 {
+		stops = media
+	}
+	at := 0
+	if dir < 0 {
+		at = len(stops) - 1
+	}
+	switch {
+	case len(stops) > 0:
+		v.pickStop(stops[at])
+	default:
+		v.pick(m.Key.MessageID)
+	}
+}
+
+// chosenStops are the place of the message chosen, its stops and which of them
+// is chosen, -1 for none.
+func (v *chatView) chosenStops() (at int, stops []linkPlace, stop int) {
+	if v.selected == 0 {
+		return -1, nil, -1
+	}
+	at = slices.IndexFunc(v.messages, func(m model.Message) bool { return partOf(m, v.selected) >= 0 })
+	if at < 0 {
+		return at, nil, -1
+	}
+	now := linkPlace{part: v.selected}
+	if v.link.part == v.selected {
+		now = v.link
+	}
+	stops = v.stops(v.messages[at])
+	return at, stops, slices.Index(stops, now)
+}
+
+// chosenLink is the link chosen, false for none.
+func (v *chatView) chosenLink() (linkAt, bool) {
+	if v.selected == 0 || v.link.n == 0 || v.link.part != v.selected {
+		return linkAt{}, false
+	}
+	m, ok := v.part(v.selected)
 	if !ok {
-		return
+		return linkAt{}, false
 	}
-	parts := v.messages[at].Attachments
-	if part += dir; part >= 0 && part < len(parts) {
-		v.selected = parts[part].Key.MessageID
-		v.showPart(at)
+	if _, links := v.words(m); v.link.n <= len(links) {
+		return links[v.link.n-1], true
+	}
+	return linkAt{}, false
+}
+
+// stepStop chooses what is before or after what is chosen in the message.
+func (v *chatView) stepStop(dir int) {
+	at, stops, stop := v.chosenStops()
+	if stop < 0 && dir < 0 {
+		stop = len(stops)
+	}
+	if stop += dir; stop >= 0 && stop < len(stops) {
+		v.pickStop(stops[stop])
+		v.showStop(at)
 	}
 }
 
-// showPart scrolls the chosen part of the album at a place into sight.
-func (v *chatView) showPart(at int) {
+// showStop scrolls what is chosen of message at into sight.
+func (v *chatView) showStop(at int) {
 	v.block(at)
-	i := slices.IndexFunc(v.media[at], func(area mediaArea) bool { return area.part.Key.MessageID == v.selected })
-	if i < 0 {
+	var area image.Rectangle
+	if v.link.n > 0 && v.link.part == v.selected {
+		for _, k := range v.links[at] {
+			if k.place == v.link {
+				area = area.Union(k.at)
+			}
+		}
+	} else if i := slices.IndexFunc(v.media[at], func(area mediaArea) bool { return area.part.Key.MessageID == v.selected }); i >= 0 {
+		area = v.media[at][i].at
+	}
+	if area.Empty() {
 		return
 	}
 	if !slices.ContainsFunc(v.visible(), func(s place) bool { return s.index == at }) {
@@ -283,7 +393,6 @@ func (v *chatView) showPart(at int) {
 		if s.index != at {
 			continue
 		}
-		area := v.media[at][i].at
 		if top, bottom := s.start+area.Min.Y, s.start+area.Max.Y; top < 0 {
 			v.scroll(top)
 		} else if bottom > v.h {

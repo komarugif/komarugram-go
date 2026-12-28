@@ -223,7 +223,7 @@ func TestAlbumHigherThanTheScreen(t *testing.T) {
 	for id := model.MessageID(19); id >= 10; id-- {
 		h.chosen(id)
 		v := h.a.chat
-		at, part, _ := v.chosenAlbum()
+		at, _, part := v.chosenStops()
 		for _, s := range v.visible() {
 			if area := v.media[at][part].at; s.index == at && (s.start+area.Min.Y < 0 || s.start+area.Max.Y > v.h) && id != 19 {
 				t.Errorf("part %d at %v is out of sight, the album at %d of %d", id, area, s.start, v.h)

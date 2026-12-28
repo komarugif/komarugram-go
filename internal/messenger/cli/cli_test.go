@@ -438,7 +438,7 @@ func TestMessagesAreSafeToShow(t *testing.T) {
 	if strings.ContainsAny(screen, "\x1b\x07") {
 		t.Errorf("control characters reached the screen: %q", screen)
 	}
-	h.want(screen, "до]0;xпосле", "👋 █████ здесь (https://example.org/)")
+	h.want(screen, "до]0;xпосле", "👋 █████ здесь")
 	h.wantNot(screen, "тайна")
 	h.want(h.press(up, ctrlP), "👋 тайна здесь")
 }

@@ -76,18 +76,31 @@ func split(s string, w int) (head, rest string) {
 // Wrap breaks s into lines of at most w cells, between words where it can.
 // It returns at least one line.
 func Wrap(s string, w int) []string {
-	w = max(w, 2) // A wide character always fits.
 	var out []string
+	for _, row := range WrapAt(s, w) {
+		out = append(out, s[row[0]:row[1]])
+	}
+	return out
+}
+
+// WrapAt is Wrap by where each line starts in s and ends.
+func WrapAt(s string, w int) (out [][2]int) {
+	w = max(w, 2) // A wide character always fits.
+	from := 0
 	for _, line := range strings.Split(s, "\n") {
+		next := from + len(line) + 1
 		for Width(line) > w {
 			head, rest := split(line, w)
 			if i := strings.LastIndexByte(head, ' '); i > 0 && !strings.HasPrefix(rest, " ") && strings.TrimSpace(head[:i]) != "" {
 				head, rest = head[:i], line[i:]
 			}
-			out = append(out, strings.TrimRight(head, " "))
-			line = strings.TrimLeft(rest, " ")
+			out = append(out, [2]int{from, from + len(strings.TrimRight(head, " "))})
+			left := strings.TrimLeft(rest, " ")
+			from += len(line) - len(left)
+			line = left
 		}
-		out = append(out, line)
+		out = append(out, [2]int{from, from + len(line)})
+		from = next
 	}
 	return out
 }

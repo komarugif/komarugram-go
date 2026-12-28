@@ -50,6 +50,10 @@ type Session struct {
 	// Asked, if set, is closed when the messenger with windows wants the
 	// account, which is to be closed then.
 	Asked <-chan struct{}
+	// SiteBrowser, if set, reports whether there is a browser of the Mini Apps
+	// to open a site in, as OpenSite does.
+	SiteBrowser func() bool
+	OpenSite    func(link string)
 	// Close stops the account, and waits for it.
 	Close func()
 }
@@ -70,6 +74,8 @@ type Options struct {
 	// error ends the client.
 	Protection *security.Manager
 	Unlocked   func() (accounts []Account, id string, err error)
+	// OpenURL opens an address in the user's browser. It may take a while.
+	OpenURL func(target string) error
 	// View shows m, one of the known messages of its chat, in the media
 	// viewer's window; Viewable tells whether the viewer shows it.
 	View     func(store Store, m model.Message, known []model.Message) error
@@ -146,6 +152,8 @@ type App struct {
 	graphics, sixel bool
 	// shown is the picture open over the chat, nil for none.
 	shown *shownPicture
+	// dialog is the question asked over the chat, nil for none.
+	dialog *dialog
 
 	app *tview.Application
 	widgets
@@ -376,7 +384,7 @@ func (a *App) forget() {
 	a.settings.reset()
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
-	a.shown, a.dragged = nil, nil
+	a.shown, a.dragged, a.dialog = nil, nil, nil
 	a.pictures.dropAll()
 	clear(a.views)
 }

@@ -10,7 +10,6 @@ import (
 
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
-	"komarugram/internal/terminal"
 )
 
 // entity is of kind over part of text, which has it once.
@@ -73,11 +72,11 @@ func TestSpoilersTellNothing(t *testing.T) {
 	link := entity("url", text, "тут")
 	link.URL = "https://secret.example/"
 	entities := []model.Entity{link, entity("spoiler", text, "тут\nи")}
-	if got := markText(text, entities, coverWords, true); strings.Contains(got, "secret") || strings.Contains(got, "тут") {
-		t.Errorf("covered it is %q", got)
+	if got, links := markText(text, entities, coverWords); len(links) != 0 || strings.Contains(got, "тут") {
+		t.Errorf("covered it is %q with %v", got, links)
 	}
-	if got := markText(text, entities, uncovered, true); got != "см. тут (https://secret.example/)\nи там" {
-		t.Errorf("uncovered it is %q", got)
+	if got, links := markText(text, entities, uncovered); got != text || len(links) != 1 || got[links[0].from:links[0].to] != "тут" {
+		t.Errorf("uncovered it is %q with %v", got, links)
 	}
 	if got := maskSpoilers(text, entities); got != "см. "+strings.Repeat(string(coveredCell), 5)+" там" {
 		t.Errorf("on one line it is %q", got)
@@ -90,7 +89,8 @@ func TestBlocksOfOthersAreNoSpoilers(t *testing.T) {
 	m := model.Message{Text: text, Entities: []model.Entity{entity("spoiler", text, "тайна")}}
 	v := &chatView{revealed: map[model.MessageID]bool{}}
 	got := ""
-	for _, s := range filled(terminal.Clean(v.words(m)), plain) {
+	said, _ := v.words(m)
+	for _, s := range filled(said, plain) {
 		got += s.text
 	}
 	if want := "██  ██ █████ " + string(notCovered) + " " + string(notCovered); got != want {

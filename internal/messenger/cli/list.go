@@ -262,7 +262,7 @@ func (a *App) openChat(c model.Chat) {
 		a.chat.concealAll()
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, waves: map[model.MessageID]*wave{}, rows: map[int][]line{}, media: map[int][]mediaArea{}}
+		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, waves: map[model.MessageID]*wave{}, rows: map[int][]line{}, media: map[int][]mediaArea{}, links: map[int][]linkArea{}}
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {

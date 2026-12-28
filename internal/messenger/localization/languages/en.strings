@@ -330,7 +330,7 @@
 "cli.forum_send" = "The terminal client cannot write to forums yet: a topic has to be chosen first.";
 "cli.ghost_sending" = "Sending";
 "cli.help_accounts" = "accounts";
-"cli.help_album" = "another attachment of the chosen album";
+"cli.help_album" = "another attachment or link of the chosen message";
 "cli.help_back" = "back: to the chats, out of a section, out of the search";
 "cli.help_chat" = "An open chat";
 "cli.help_chats" = "Chats";
@@ -351,7 +351,7 @@
 "cli.help_retry" = "connect or load again";
 "cli.help_scroll" = "scroll by lines";
 "cli.help_search" = "find a chat by its name";
-"cli.help_send" = "send; with nothing written, open the chosen media";
+"cli.help_send" = "send; with nothing written, open the chosen media or link";
 "cli.help_settings" = "settings";
 "cli.help_shift" = "with it the mouse selects the terminal's text";
 "cli.help_spoiler" = "show or hide the spoilers of the chosen message";
@@ -359,8 +359,9 @@
 "cli.help_viewer" = "open a photo; a video, in a window";
 "cli.help_wheel" = "scroll the history, the list, pictures";
 "cli.hint_accounts" = "↑↓ choose · Enter open · Esc back";
-"cli.hint_album" = "← → attachment · ↑↓ message · Ctrl+O view · Esc unselect";
+"cli.hint_album" = "← → attachment, link · ↑↓ message · Ctrl+O view · Esc unselect";
 "cli.hint_chat" = "Enter send · ↑↓ message · PgUp/PgDn scroll · Ctrl+O view · Esc chats";
+"cli.hint_dialog" = "↑↓ choose · Enter do it · Esc cancel";
 "cli.hint_find" = "Letters search · ↑↓ choose · Enter mark · Esc back";
 "cli.hint_global" = "↑↓ choose · Enter open · Esc end the search";
 "cli.hint_help" = "Esc close";
@@ -372,6 +373,11 @@
 "cli.hint_search" = "Enter open · / again searches all of Telegram · Esc back";
 "cli.hint_settings" = "↑↓ choose · Enter open, change · ←→ value · Esc back";
 "cli.journal_days" = "Keep the journal for";
+"cli.link" = "Link:";
+"cli.link_no_display" = "No display: there is nowhere to open the link.";
+"cli.link_none" = "This link does not open from here.";
+"cli.link_open" = "Enter opens:";
+"cli.link_opening" = "Opening the link…";
 "cli.locked" = "Local data is protected with a master password, and there is no terminal to enter it in: run the command in one.";
 "cli.mark_hint" = "An empty field brings the usual mark back.";
 "cli.miniapp_storage" = "Data of Mini Apps";

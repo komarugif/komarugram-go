@@ -41,6 +41,21 @@ type TelegramLink struct {
 	Boost bool
 }
 
+// WebAddress is raw, a link in what someone wrote, as an address the user may
+// be asked to open in a browser: a page's, without a name and a password, which
+// would hide whose it is. https is taken for one that names no scheme.
+func WebAddress(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", false
+	}
+	return u.String(), true
+}
+
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{2,31}$`)
 
 // reservedPaths are t.me paths that are not usernames.

@@ -69,6 +69,8 @@ func (a *App) mouse(action tview.MouseAction, event *tcell.EventMouse) bool {
 		a.accounts.mouse(x, y, click, wheel)
 	case a.session == nil:
 		return false
+	case a.dialog != nil:
+		a.asked.mouse(x, y, click, wheel)
 	case a.shown != nil:
 		a.picture.mouse(x, y, click, wheel)
 	case a.onScreen(a.listed) && a.listed.InRect(x, y):
@@ -94,7 +96,7 @@ func (a *App) drag(action tview.MouseAction, event *tcell.EventMouse) bool {
 	x, y := event.Position()
 	none := func(tview.Primitive) {}
 	if a.dragged == nil {
-		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
+		if a.session == nil || a.chat == nil || a.help || a.screen != screenChats || a.shown != nil || a.dialog != nil || !a.onScreen(a.opened) || a.arranged.composer == nil {
 			return false
 		}
 		field := a.composer()
@@ -198,6 +200,13 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 	s := seen[i]
 	m, rows, at := v.messages[s.index], v.block(s.index), row-s.start
 	id, onPart := m.Key.MessageID, false
+	for _, k := range v.links[s.index] {
+		if image.Pt(column, at).In(k.at) {
+			v.pickStop(k.place)
+			a.openLink(k.url)
+			return
+		}
+	}
 	for _, area := range v.media[s.index] {
 		if !image.Pt(column, at).In(area.at) {
 			continue
@@ -211,7 +220,7 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 			a.reveal(v, area.part, &from)
 			return
 		}
-		v.selected = id
+		v.pick(id)
 		a.openMedia(area.part)
 		return
 	}
@@ -220,7 +229,7 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 	case v.selected == id || !onPart && partOf(m, v.selected) >= 0:
 		v.selected = 0
 	default:
-		v.selected = id
+		v.pick(id)
 	}
 }
 

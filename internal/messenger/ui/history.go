@@ -5,7 +5,6 @@ package ui
 import (
 	"fmt"
 	"image"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -2029,17 +2028,7 @@ func drawImage(gtx layout.Context, images *imageOps, im image.Image, size image.
 	gtx.Constraints = layout.Exact(size)
 	return widget.Image{Src: images.Op(im), Fit: widget.Contain}.Layout(gtx)
 }
-func safeURL(raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
-	if !strings.Contains(raw, "://") {
-		raw = "https://" + raw
-	}
-	u, e := url.Parse(raw)
-	if e != nil || u.Host == "" || u.User != nil || (u.Scheme != "https" && u.Scheme != "http") {
-		return "", false
-	}
-	return u.String(), true
-}
+func safeURL(raw string) (string, bool) { return model.WebAddress(raw) }
 func (p *chatPage) askLink(raw string) {
 	if link, ok := model.ParseTelegramLink(raw); ok && p.openTelegramLink(link) {
 		return

@@ -35,14 +35,15 @@ type widgets struct {
 	// reading has the history, and over it the picture open.
 	reading            *tview.Pages
 	picture            *pictureView
+	asked              *dialogView
 	prompt             *bar
 	refused            *bar
 	settings, accounts *menu
 	helpPage           *tview.TextView
 	// arranged is how chats was laid out last.
 	arranged arrangement
-	// pictureOpen is whether the picture's page shows.
-	pictureOpen bool
+	// pictureOpen and dialogOpen are whether their pages show.
+	pictureOpen, dialogOpen bool
 }
 
 // arrangement is what the layout of the chats depends on.
@@ -156,6 +157,9 @@ func (a *App) wantsFocus() tview.Primitive {
 	case a.screen == screenAccounts:
 		return a.accounts.focus()
 	case a.session != nil && a.inChat && a.chat != nil:
+		if a.dialog != nil {
+			return a.asked
+		}
 		if a.shown != nil {
 			return a.picture
 		}
@@ -186,19 +190,31 @@ func (a *App) setFocus() {
 	case a.screen == screenAccounts:
 		section = "accounts"
 	}
+	// turn has pages show others. They give the focus on by themselves, and
+	// leave it with two at once: it is taken away before, and given anew below.
+	turn := func(f func()) {
+		a.app.SetFocus(nil)
+		a.focus = nil
+		f()
+	}
 	if front, _ := a.sections.GetFrontPage(); front != section {
-		// Pages gives the focus to the page: it is given anew below.
-		a.sections.SwitchToPage(section)
-		a.focus = nil
+		turn(func() { a.sections.SwitchToPage(section) })
 	}
-	if open := a.shown != nil; open != a.pictureOpen {
-		if a.pictureOpen = open; open {
-			a.reading.ShowPage("picture")
-		} else {
-			a.reading.HidePage("picture")
+	over := func(name string, open bool, shown *bool) {
+		if open == *shown {
+			return
 		}
-		a.focus = nil
+		*shown = open
+		turn(func() {
+			if open {
+				a.reading.ShowPage(name)
+			} else {
+				a.reading.HidePage(name)
+			}
+		})
 	}
+	over("picture", a.shown != nil, &a.pictureOpen)
+	over("dialog", a.dialog != nil, &a.dialogOpen)
 	if p := a.wantsFocus(); p != a.focus {
 		a.focus = p
 		a.app.SetFocus(p)
@@ -224,7 +240,7 @@ func (v *view) Draw(screen tcell.Screen) {
 	if a.waving {
 		time.AfterFunc(frameTime, a.Changed)
 	}
-	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen {
+	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen || (a.dialog != nil) != a.dialogOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.
 		a.later(a.setFocus)
@@ -386,12 +402,22 @@ func (a *App) statusLine() line {
 		}
 	case !a.inChat && a.list.searching:
 		hint = "cli.hint_search"
+	case a.inChat && a.dialog != nil:
+		hint = "cli.hint_dialog"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
 	case a.inChat:
 		hint = "cli.hint_chat"
 		if a.chat != nil {
-			if _, _, ok := a.chat.chosenAlbum(); ok {
+			if k, ok := a.chat.chosenLink(); ok {
+				key := "cli.link_open"
+				if a.refusal(a.catalog()) == "" && a.composer().GetText() != "" {
+					// Enter sends what is written.
+					key = "cli.link"
+				}
+				return line{{" " + a.catalog().T(key) + " ", dim}, {terminal.CleanLine(k.url), link}}
+			}
+			if _, stops, _ := a.chat.chosenStops(); len(stops) > 1 {
 				hint = "cli.hint_album"
 			}
 		}

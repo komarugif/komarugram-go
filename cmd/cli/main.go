@@ -3,7 +3,7 @@
 // Command cli is the messenger in a terminal: chats and settings drawn as
 // text (internal/messenger/cli), on the accounts, the cache and the settings
 // of cmd/messenger. It opens windows for what a terminal does not show: the
-// media viewer.
+// media viewer, and the browser of the Mini Apps for the sites the user trusts.
 //
 // The accounts are signed in to with cmd/messenger. One account is connected
 // by one client at a time: see account.ErrInUse. Where the local data are
@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/cli"
 	"komarugram/internal/messenger/langpack"
+	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
@@ -39,6 +41,7 @@ import (
 	"komarugram/internal/terminal"
 	"komarugram/internal/traffic"
 	"komarugram/pkg/miniapp"
+	"komarugram/pkg/program"
 )
 
 func main() {
@@ -157,7 +160,12 @@ func main() {
 	windows := new(appwindow.Host)
 	release := windows.Hold()
 	options.View = viewer(windows, prefs)
-	options.Open = closingWindows(windows, options.Open)
+	options.OpenURL = openURL
+	options.Open = closingWindows(windows, openingSites(prefs, !*demo, func(link string) {
+		if c := client.Load(); c != nil {
+			c.AskLink(link)
+		}
+	}, options.Open))
 	code := 0
 	windows.BeforeExit = func() {
 		closeAccounts()
@@ -195,6 +203,59 @@ func viewer(windows *appwindow.Host, prefs *preferences.Store) func(cli.Store, m
 		}
 		windows.Open(ui.ViewerSpec(prefs, store, store, m, known))
 		return nil
+	}
+}
+
+// openURL opens an address in the user's browser.
+func openURL(target string) error {
+	if !hasDisplay() {
+		return cli.ErrNoDisplay
+	}
+	return program.OpenURL(target)
+}
+
+// openingSites is open with the accounts it opened given the browser of the
+// Mini Apps, for the sites the user trusts: with what these keep for the
+// account in the client with windows, when kept is set. ask is told of the
+// links their pages open. A site cannot log in with Telegram, or connect the
+// wallet, from here: there is nobody to ask about it.
+func openingSites(prefs *preferences.Store, kept bool, ask func(string), open func(string, func()) (*cli.Session, error)) func(string, func()) (*cli.Session, error) {
+	var move sync.Once
+	return func(id string, changed func()) (*cli.Session, error) {
+		s, err := open(id, changed)
+		if err != nil {
+			return nil, err
+		}
+		store, ok := s.Store.(model.WebViewStore)
+		if !ok {
+			return s, nil
+		}
+		sites := miniapps.New(store, miniapps.Hooks{
+			Link:   ask,
+			Failed: func(err error) { log.Printf("open a site: %v", err) },
+		}, func() miniapp.Storage { return prefs.Global().MiniAppStorage }, ui.MiniAppRoot())
+		s.SiteBrowser = func() bool { return hasDisplay() && miniapps.SitesAvailable() }
+		s.OpenSite = func(link string) {
+			go func() {
+				defer crash.Recover("open a site", nil)
+				if kept {
+					move.Do(func() {
+						if err := miniapp.MoveSites(ui.MiniAppRoot()); err != nil {
+							log.Printf("%v", err)
+						}
+					})
+				}
+				sites.OpenSite(link, id)
+			}()
+		}
+		stop := s.Close
+		s.Close = func() {
+			sites.Close()
+			if stop != nil {
+				stop()
+			}
+		}
+		return s, nil
 	}
 }
 

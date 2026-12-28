@@ -205,15 +205,20 @@ func (a *App) openEntry(e entry) {
 		a.openChat(e.Chat)
 		return
 	}
+	a.openAt(e.Chat, e.message)
+}
+
+// openAt opens c at message id, which is loaded around when it is not there.
+func (a *App) openAt(c model.Chat, id model.MessageID) {
 	loaded := false
-	if a.chat != nil && a.chat.chat.ID == e.ID {
-		_, loaded = a.chat.part(e.message)
+	if a.chat != nil && a.chat.chat.ID == c.ID {
+		_, loaded = a.chat.part(id)
 	}
 	if r, ok := a.session.Store.(model.MessageRevealer); ok && !loaded {
-		r.Reveal(e.ID, e.message)
+		r.Reveal(c.ID, id)
 	}
-	if a.openChat(e.Chat); a.chat != nil && a.chat.chat.ID == e.ID {
-		a.chat.restored, a.chat.target = false, e.message
+	if a.openChat(c); a.chat != nil && a.chat.chat.ID == c.ID {
+		a.chat.restored, a.chat.target = false, id
 	}
 }
 
@@ -231,7 +236,8 @@ func (v *chatView) reach() (waits bool) {
 		v.target = 0
 		return false
 	}
-	v.selected, v.target, v.restored = v.target, 0, true
+	v.pick(v.target)
+	v.target, v.restored = 0, true
 	v.showFrom(at)
 	for _, s := range v.visible() {
 		if above := v.h/3 - s.start; s.index == at && above > 0 {
@@ -240,7 +246,7 @@ func (v *chatView) reach() (waits bool) {
 		}
 	}
 	if isAlbum(v.messages[at]) {
-		v.showPart(at)
+		v.showStop(at)
 	}
 	return false
 }

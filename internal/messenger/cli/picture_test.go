@@ -122,6 +122,13 @@ func TestPictureOpensOverTheChat(t *testing.T) {
 		t.Errorf("closed at message %d:\n%s", h.a.chat.selected, screen)
 	}
 	h.want(h.press(escape, "текст"), "> текст")
+	for range 2 {
+		h.press(ctrlO)
+		if _, _, cursor := h.screen.GetCursor(); cursor {
+			t.Error("the field has its cursor under the picture")
+		}
+		h.press(escape)
+	}
 }
 
 // Without a display a picture, and the still of a video, open over the chat

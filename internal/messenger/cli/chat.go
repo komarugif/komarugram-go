@@ -34,6 +34,8 @@ type chatView struct {
 	// selected is the message chosen, of an album one of its parts, 0 for
 	// none.
 	selected model.MessageID
+	// link is the link chosen in it, while it is of the message chosen.
+	link linkPlace
 	// revealed are the messages whose spoilers are uncovered, until another
 	// chat is opened.
 	revealed map[model.MessageID]bool
@@ -47,8 +49,12 @@ type chatView struct {
 	w, h     int
 	rows     map[int][]line
 	// media is where a message names and shows its media.
-	media  map[int][]mediaArea
-	render func(i int) []line
+	media map[int][]mediaArea
+	// links is where its links are.
+	links map[int][]linkArea
+	// viewable tells whether the media of a message opens.
+	viewable func(model.Message) bool
+	render   func(i int) []line
 }
 
 func (v *chatView) block(i int) []line {
@@ -87,6 +93,8 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	v.w, v.h = w, h
 	clear(v.rows)
 	clear(v.media)
+	clear(v.links)
+	v.viewable = a.Viewable
 	filter := a.messageFilter()
 	v.messages = model.GroupAlbums(v.history.Messages)
 	if filter.Enabled() {
@@ -214,17 +222,12 @@ func (v *chatView) move(dir int) {
 		return
 	}
 	step := max(v.h/3, 1)
-	enter := func(i int) {
-		if v.selected = v.messages[i].Key.MessageID; dir < 0 {
-			v.selected = lastID(v.messages[i])
-		}
-	}
 	at := slices.IndexFunc(seen, func(s place) bool { return partOf(v.messages[s.index], v.selected) >= 0 })
 	if v.selected == 0 || at < 0 {
 		if dir < 0 {
-			enter(seen[len(seen)-1].index)
+			v.enter(seen[len(seen)-1].index, dir)
 		} else if !v.following {
-			enter(seen[0].index)
+			v.enter(seen[0].index, dir)
 		}
 		return
 	}
@@ -247,7 +250,7 @@ func (v *chatView) move(dir int) {
 		}
 		return
 	}
-	enter(next)
+	v.enter(next, dir)
 	n := len(v.block(next))
 	if dir < 0 {
 		if hidden := n - s.start; hidden > 0 {
@@ -264,12 +267,12 @@ func (v *chatView) choose(id model.MessageID) {
 	if at < 0 {
 		return
 	}
-	v.selected = id
+	v.pick(id)
 	if !slices.ContainsFunc(v.visible(), func(s place) bool { return s.index == at && s.start >= 0 }) {
 		v.showFrom(at)
 	}
 	if isAlbum(v.messages[at]) {
-		v.showPart(at)
+		v.showStop(at)
 	}
 }
 
@@ -338,7 +341,8 @@ func (p *history) InputHandler() func(*tcell.EventKey, func(tview.Primitive)) {
 func (a *App) buildChat() {
 	a.history = &history{Box: tview.NewBox(), a: a}
 	a.picture = newPictureView(a)
-	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false)
+	a.asked = newDialogView(a)
+	a.reading = tview.NewPages().AddPage("history", a.history, true, true).AddPage("picture", a.picture, true, false).AddPage("dialog", a.asked, true, false)
 	a.prompt = newBar(plain, func(int) []line { return []line{styled("> ", accent)} })
 	a.refused = newBar(plain, func(w int) []line {
 		var out []line
@@ -417,7 +421,7 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 			return k
 		}
 	case tcell.KeyLeft, tcell.KeyRight:
-		if _, _, ok := a.chat.chosenAlbum(); !ok || k.Modifiers() != 0 {
+		if _, stops, _ := a.chat.chosenStops(); len(stops) < 2 || k.Modifiers() != 0 {
 			return k
 		}
 	case tcell.KeyEnd:
@@ -454,7 +458,9 @@ func (a *App) chatKey(k *tcell.EventKey) {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		a.inChat = false
 	case tcell.KeyEnter:
-		if v.selected != 0 {
+		if k, ok := v.chosenLink(); ok {
+			a.openLink(k.url)
+		} else if v.selected != 0 {
 			a.openViewer()
 		}
 	case tcell.KeyUp:
@@ -470,9 +476,9 @@ func (a *App) chatKey(k *tcell.EventKey) {
 			v.move(1)
 		}
 	case tcell.KeyLeft:
-		v.stepPart(-1)
+		v.stepStop(-1)
 	case tcell.KeyRight:
-		v.stepPart(1)
+		v.stepStop(1)
 	case tcell.KeyPgUp:
 		v.selected = 0
 		v.scroll(-max(v.h-1, 1))

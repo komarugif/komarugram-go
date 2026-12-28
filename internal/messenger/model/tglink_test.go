@@ -51,3 +51,14 @@ func TestParseTelegramLink(t *testing.T) {
 		}
 	}
 }
+
+func TestWebAddress(t *testing.T) {
+	for raw, want := range map[string]string{
+		"example.org": "https://example.org", " http://example.org/a ": "http://example.org/a",
+		"javascript:alert(1)": "", "file:///etc/passwd": "", "https://a:b@example.org": "", "https://": "",
+	} {
+		if got, ok := WebAddress(raw); got != want || ok != (want != "") {
+			t.Errorf("%q is %q, want %q", raw, got, want)
+		}
+	}
+}

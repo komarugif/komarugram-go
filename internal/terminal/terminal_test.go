@@ -5,6 +5,7 @@ package terminal
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -161,6 +162,23 @@ func TestHasBraille(t *testing.T) {
 	} {
 		if got := hasBraille(c.system, c.term, c.windows); got != c.want {
 			t.Errorf("%s %q: %v", c.system, c.term, got)
+		}
+	}
+}
+
+// The lines are where WrapAt says they are.
+func TestWrapAt(t *testing.T) {
+	const text = "  раз два  три\n\nчетыре-пять-шесть семь \nконец"
+	for w := 1; w < 30; w++ {
+		at := 0
+		for i, row := range WrapAt(text, w) {
+			if got := Wrap(text, w)[i]; got != text[row[0]:row[1]] || strings.Trim(text[at:row[0]], " \n") != "" {
+				t.Fatalf("line %d at %d cells is %q, %q is left out before it", i, w, got, text[at:row[0]])
+			}
+			at = row[1]
+		}
+		if strings.Trim(text[at:], " \n") != "" {
+			t.Fatalf("%q is left out at %d cells", text[at:], w)
 		}
 	}
 }

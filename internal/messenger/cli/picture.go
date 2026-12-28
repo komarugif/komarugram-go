@@ -597,7 +597,8 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 	if m.Kind != model.MessagePhoto {
 		under = append(under, styled(a.mediaLine(m, l), link))
 	}
-	if words := terminal.CleanLine(a.chat.words(m)); words != "" {
+	said, _ := a.chat.words(m)
+	if words := terminal.CleanLine(said); words != "" {
 		rows := terminal.Wrap(words, w-4)
 		if len(rows) > captionRows {
 			rows = rows[:captionRows]
