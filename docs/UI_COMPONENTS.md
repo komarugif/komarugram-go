@@ -1934,11 +1934,14 @@ The calendar button in an empty composer opens `scheduledView` for the
 chat or topic. It uses `overlayView` for the list, message bubbles and
 selection bar. The list assigns negative row numbers in delivery order.
 Use the `ScheduledID` from the attached queue entry for every operation.
+A negative queue ID identifies a failed local schedule. Only retry and
+cancel are available and use its original outbox key. Ghost delays stay
+in chat as pending messages until delivery, even with this overlay open.
 Capture those IDs before showing a confirmation, since updates from other
 devices can reorder the list. Rescheduling reuses `scheduleDialog` with
 the original time and repeat period. Render these states with
 `COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
-`queue-edit`, `queue-reschedule` or `queue-send`.
+`queue-edit`, `queue-reschedule`, `queue-failed` or `queue-send`.
 
 ## Composer permissions
 

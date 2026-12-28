@@ -48,7 +48,8 @@ func (s Schedule) Validate(count int) error {
 }
 
 // ScheduledID belongs to one peer's schedule queue. A history message
-// with the same number is unrelated, even in the same peer.
+// with the same number is unrelated, even in the same peer. A negative
+// ID identifies a failed local request and may only be retried or cancelled.
 type ScheduledID int
 
 // ScheduledMessage keeps the content for display and the queue identity

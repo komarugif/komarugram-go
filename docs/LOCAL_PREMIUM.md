@@ -141,7 +141,14 @@ ahead (`tgstore/send_later.go`). Its entry stays in the outbox after Telegram to
 it, with the ids of the scheduled messages, and the history shows it on its way
 until `updateDeleteScheduledMessages` and the message itself come. When neither
 came by its time, as after a restart, `messages.getScheduledMessages` tells
-whether it still waits. What the outbox did not schedule is not shown so.
+whether it still waits. Only the outbox's own ghost IDs for that peer are
+hidden from the scheduled list. A manual schedule can be due the same second.
+
+An explicit schedule takes precedence over Ghost Mode. Telegram's acceptance
+completes that outbox request. The scheduled list uses a separate peer cache
+until delivery. If submission fails permanently, retry and cancel are available
+in that list using the original local outbox key. The chat and its preview
+show the message only after delivery.
 
 `outbox` and `outbox_files` belong to the account database and follow its local
 data protection. Files are copied a few chunks to a transaction, so that a long
@@ -157,7 +164,7 @@ Forwarding and Repeat use the same queue and retain their original identities.
 Server errors and attempts that run out of time receive up to five attempts
 with increasing delays. Transport failures and flood waits spend none: delivery
 waits for the connection, or for Telegram's requested delay, however long.
-Permanent errors remain in history with an error mark and a menu to retry or
+For ordinary sends, permanent errors remain in history with an error mark and a menu to retry or
 delete the outgoing request, at the place their time gives them: later messages
 come under them, and a toast says why, as the composer is long done with them.
 Retried, they go back to the end. Failed requests do not block later messages.

@@ -5,6 +5,7 @@ package tgstore
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -27,8 +28,10 @@ type scheduledState struct {
 	revision atomic.Uint64
 	mu       sync.Mutex
 	reads    map[*scheduledRead]bool
-	// Direct story shares have no outbox entry to identify their ghost delay.
-	stories map[scheduledStory]int
+	// The single outbox worker has at most one ghost RPC in flight.
+	// New IDs for that peer are ambiguous until its acknowledgement.
+	awaiting int64
+	held     map[model.ScheduledID]model.ScheduledMessage
 }
 
 type scheduledRead struct {
@@ -88,12 +91,42 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 		return nil, nil
 	}
 	messages, err := cache.ScheduledMessages(ctx, peer)
-	if err != nil || top == 0 {
-		return messages, err
+	if err != nil {
+		return nil, err
 	}
-	return slices.DeleteFunc(messages, func(m model.ScheduledMessage) bool {
-		return !inThread(m.Message, top, topic)
-	}), nil
+	if top != 0 {
+		messages = slices.DeleteFunc(messages, func(m model.ScheduledMessage) bool {
+			return !inThread(m.Message, top, topic)
+		})
+	}
+	// Local failures have no server queue ID. Keep their outbox key for
+	// retry/cancel and never write them to the server snapshot or its hash.
+	s.outbox.mu.Lock()
+	defer s.outbox.mu.Unlock()
+	// An older cache may contain a push saved just before a restart.
+	messages = slices.DeleteFunc(messages, func(m model.ScheduledMessage) bool {
+		return s.outbox.ghostScheduled(peer, int(m.ID))
+	})
+	n := len(messages)
+	for _, e := range s.outbox.entries {
+		if e.Chat != chat || e.Error == "" || e.Request.Schedule.IsZero() {
+			continue
+		}
+		for i, m := range e.Messages {
+			if e.Cancelled[i] || e.fileDone(i) {
+				continue
+			}
+			id := model.ScheduledID(m.Key.MessageID)
+			m.Key.MessageID = 0
+			m.Sending, m.SendError = true, e.Error
+			m.ContentRevision = model.Revision(m)
+			messages = append(messages, model.ScheduledMessage{ID: id, Schedule: e.Request.Schedule, Message: m})
+		}
+	}
+	if len(messages) != n {
+		model.SortScheduled(messages)
+	}
+	return messages, nil
 }
 
 func scheduleDate(when model.Schedule) int {
@@ -124,38 +157,91 @@ func scheduledHash(queue []model.ScheduledMessage) int64 {
 	return int64(h)
 }
 
-type scheduledStory struct {
-	chat int64
-	id   int
-}
-
-func (s *Store) rememberGhostStory(chat int64, res tg.UpdatesClass) {
+// A push or a history read can beat the random ID mapping in the send
+// reply. Hold new rows in memory only, without hiding existing schedules
+// or locking across the RPC. The caller holds scheduled.mu.
+func (s *Store) holdNew(ctx context.Context, chat int64, items []model.ScheduledMessage, removed []model.ScheduledID, full *scheduledRead) ([]model.ScheduledMessage, error) {
 	q := &s.scheduled
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.stories == nil {
-		q.stories = make(map[scheduledStory]int)
+	if chat != q.awaiting {
+		return items, nil
 	}
-	now := int(s.serverNow().Unix())
-	for key, due := range q.stories {
-		if due < now {
-			delete(q.stories, key)
+	var known map[model.ScheduledID]bool
+	if len(items) > 0 {
+		current, err := s.Cache().ScheduledMessages(ctx, chat)
+		if err != nil {
+			return nil, err
+		}
+		known = make(map[model.ScheduledID]bool, len(current))
+		for _, m := range current {
+			known[m.ID] = true
 		}
 	}
-	for id, date := range scheduledMessages(res) {
-		q.stories[scheduledStory{chat, id}] = date
+	if full != nil {
+		for id := range q.held {
+			if !full.changed[id] {
+				delete(q.held, id)
+			}
+		}
 	}
+	for _, id := range removed {
+		delete(q.held, id)
+	}
+	var visible []model.ScheduledMessage
+	for _, m := range items {
+		if known[m.ID] {
+			visible = append(visible, m)
+		} else {
+			if q.held == nil {
+				q.held = make(map[model.ScheduledID]model.ScheduledMessage)
+			}
+			q.held[m.ID] = m
+		}
+	}
+	return visible, nil
+}
+
+// Publish concurrent schedules from other devices once the outbox knows
+// its own IDs. Called on acknowledgement and on every exit from delivery.
+func (s *Store) finishGhostRequest() {
+	q := &s.scheduled
+	q.mu.Lock()
+	chat, held := q.awaiting, q.held
+	q.awaiting, q.held = 0, nil
+	var items []model.ScheduledMessage
+	for id, m := range held {
+		if !s.ghostScheduled(chat, int(id)) {
+			items = append(items, m)
+		}
+	}
+	if len(items) == 0 {
+		q.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := s.Cache().UpdateScheduledMessages(ctx, chat, items, nil)
+	if err == nil {
+		q.changed(chat, false, items, nil)
+	}
+	q.mu.Unlock()
+	if err != nil {
+		log.Printf("outbox: concurrent schedules: %v", err)
+		return
+	}
+	s.changed()
 }
 
 // Compare identities, never a guess at the delay: the user too may
 // schedule for a few seconds ahead. The caller holds scheduled.mu.
 func (s *Store) ghostScheduled(chat int64, id int) bool {
-	if _, ok := s.scheduled.stories[scheduledStory{chat, id}]; ok {
-		return true
-	}
 	q := &s.outbox
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	return q.ghostScheduled(chat, id)
+}
+
+// The caller holds the outbox lock.
+func (q *outgoingQueue) ghostScheduled(chat int64, id int) bool {
 	for _, e := range q.entries {
 		if e.Peer.key() == chat {
 			for _, scheduled := range e.Scheduled {
@@ -216,18 +302,19 @@ func (s *Store) applyScheduledUpdate(ctx context.Context, update tg.UpdateClass)
 		if show {
 			items = append(items, item)
 		} else {
-			// A pushed update may precede the acknowledgement identifying
-			// the outbox entry. The acknowledgement removes that copy.
 			removed = append(removed, model.ScheduledID(raw.ID))
 		}
 	case *tg.UpdateDeleteScheduledMessages:
 		chat = peerID(u.Peer)
 		for _, id := range u.Messages {
-			delete(q.stories, scheduledStory{chat, id})
 			removed = append(removed, model.ScheduledID(id))
 		}
 	}
-	if err := cache.UpdateScheduledMessages(ctx, chat, items, removed); err != nil {
+	visible, err := s.holdNew(ctx, chat, items, removed, nil)
+	if err != nil {
+		return err
+	}
+	if err := cache.UpdateScheduledMessages(ctx, chat, visible, removed); err != nil {
 		return err
 	}
 	q.changed(chat, false, items, removed)
@@ -316,7 +403,9 @@ func (s *Store) RefreshScheduledMessages(ctx context.Context, chat int64, ids ..
 			missing = slices.DeleteFunc(missing, func(id model.ScheduledID) bool { return item.ID == id })
 		}
 	}
+	var full *scheduledRead
 	if len(wanted) == 0 {
+		full = read
 		if len(read.changed) > 0 {
 			current, err := cache.ScheduledMessages(ctx, chat)
 			if err != nil {
@@ -328,9 +417,15 @@ func (s *Store) RefreshScheduledMessages(ctx context.Context, chat int64, ids ..
 				}
 			}
 		}
-		err = cache.ReplaceScheduledMessages(ctx, chat, items)
+	}
+	visible, err := s.holdNew(ctx, chat, items, missing, full)
+	if err != nil {
+		return err
+	}
+	if full != nil {
+		err = cache.ReplaceScheduledMessages(ctx, chat, visible)
 	} else {
-		err = cache.UpdateScheduledMessages(ctx, chat, items, missing)
+		err = cache.UpdateScheduledMessages(ctx, chat, visible, missing)
 	}
 	if err == nil {
 		q.changed(chat, len(wanted) == 0, items, missing)

@@ -276,7 +276,10 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 	confirmed := make([]int, len(e.pending))
 	var scheduled map[int]int
 	if date != 0 {
-		scheduled = scheduledMessages(res)
+		if e.Request.Schedule.IsZero() {
+			defer s.finishGhostRequest()
+		}
+		scheduled = scheduledMessages(res, e.Peer.key())
 		if len(scheduled) == 0 {
 			// It was due by the time it came, and Telegram sent it at once.
 			s.wentOnline()

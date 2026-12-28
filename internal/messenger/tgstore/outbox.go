@@ -394,7 +394,7 @@ func (s *Store) runOutgoing(ctx context.Context) {
 		// With nothing on its way, the worker sleeps until it is woken.
 		wait := time.Duration(-1)
 		for _, e := range q.entries {
-			if e.Error != "" || blocked[e.Chat] {
+			if e.Error != "" || blocked[e.Chat] && e.Request.Schedule.IsZero() {
 				continue
 			}
 			// One with Telegram already holds back only what would go at once,
@@ -449,6 +449,7 @@ func (s *Store) runOutgoing(ctx context.Context) {
 
 func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err error) {
 	defer crash.Recover("outgoing message", func(p *crash.Panic) { err = p })
+	defer s.finishGhostRequest()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// However long it takes, delivery goes on while it moves; out of time, it
@@ -683,6 +684,9 @@ func (s *Store) keepOutgoingError(ctx context.Context, e *outgoingEntry, err err
 		s.history.touchPending(p.chat)
 	}
 	s.history.mu.Unlock()
+	if e.Error != "" && !e.Request.Schedule.IsZero() {
+		s.scheduled.revision.Add(1)
+	}
 	if e.Error != "" && !e.result.finished {
 		e.result.finished = true
 		e.result.err = err
@@ -727,6 +731,9 @@ func (s *Store) RetryOutgoing(key model.MessageKey) {
 		for _, e := range q.entries {
 			for _, p := range e.pending {
 				if p.msg.Key == key && e.Error != "" {
+					if !e.Request.Schedule.IsZero() {
+						s.scheduled.revision.Add(1)
+					}
 					e.Error = ""
 					e.Attempts = 0
 					e.RetryAt = time.Time{}
@@ -763,6 +770,9 @@ func (s *Store) CancelOutgoing(key model.MessageKey) {
 					return
 				}
 				q.entries = append(q.entries[:i], q.entries[i+1:]...)
+				if !e.Request.Schedule.IsZero() {
+					s.scheduled.revision.Add(1)
+				}
 				for _, p := range e.pending {
 					q.uploads.remove(p.msg.Key)
 					s.dropPending(p)

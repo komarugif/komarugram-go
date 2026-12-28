@@ -40,6 +40,9 @@ func (s *Store) scheduleRequest(e *outgoingEntry, req sendRequest, after time.Du
 	if when.IsZero() {
 		date := s.laterDate(e, after)
 		if date != 0 {
+			s.scheduled.mu.Lock()
+			s.scheduled.awaiting = e.Peer.key()
+			s.scheduled.mu.Unlock()
 			req.SetScheduleDate(date)
 		}
 		return date, nil
@@ -62,6 +65,9 @@ func (s *Store) scheduleRequest(e *outgoingEntry, req sendRequest, after time.Du
 // EditScheduledMessage always sends schedule_date. Without it the same
 // numeric ID could address an unrelated message in ordinary history.
 func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.ScheduledID, edit model.ScheduledEdit) error {
+	if id <= 0 {
+		return model.ErrEditForbidden
+	}
 	ctx, api, peer, _, done, err := s.peerOperation(ctx, s.realChat(chat))
 	if err != nil {
 		return err
@@ -118,6 +124,9 @@ func (s *Store) DeleteScheduledMessages(ctx context.Context, chat int64, ids []m
 }
 
 func (s *Store) finishScheduled(ctx context.Context, chat int64, ids []model.ScheduledID, send bool) error {
+	if _, err := scheduledIDs(ids); err != nil {
+		return err
+	}
 	if len(ids) == 0 {
 		return nil
 	}

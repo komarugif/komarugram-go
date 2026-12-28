@@ -61,6 +61,16 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 	}
 	p := v.page
 	switch view {
+	case "queue-failed":
+		h.p.source = &failedScheduleSource{fakeSender: &fakeSender{Store: s}}
+		items := slices.Clone(v.items)
+		items[0].ID = -1073741826
+		items[0].Message.Sending = true
+		items[0].Message.SendError = "SCHEDULE_TOO_MUCH"
+		v.items = items
+		v.publish(h.p.threadRoot)
+		h.frame()
+		fallthrough
 	case "queue-menu":
 		m := &p.messageMenu
 		m.open, m.id, m.at = true, p.messages[0].Key.MessageID, image.Pt(h.size.X-80, h.size.Y-290)
@@ -205,5 +215,39 @@ func TestScheduledMissing(t *testing.T) {
 	waitFor(t, "rejected send", func() { h.frame() }, func() bool { return v.action.done == nil })
 	if !v.action.modal.Shown() || len(store.History(h.chat).Messages) != initial || len(v.items) != 3 {
 		t.Fatal("sent a partial or stale selection")
+	}
+}
+
+type failedScheduleSource struct {
+	*fakeSender
+	retried, cancelled chan model.MessageKey
+}
+
+func (s *failedScheduleSource) RetryOutgoing(key model.MessageKey)  { s.retried <- key }
+func (s *failedScheduleSource) CancelOutgoing(key model.MessageKey) { s.cancelled <- key }
+
+func TestScheduledFailedRequestActions(t *testing.T) {
+	source := &failedScheduleSource{retried: make(chan model.MessageKey, 1), cancelled: make(chan model.MessageKey, 1)}
+	parent := &chatPage{source: source}
+	v := &parent.scheduled
+	v.chat = 5
+	v.page = &chatPage{overChat: parent, queue: v}
+	key := model.MessageKey{AccountID: "a", ChatID: 5, MessageID: -1073741826}
+	m := model.Message{Key: key, Sending: true, SendError: "SCHEDULE_TOO_MUCH"}
+	m.Scheduled = &model.ScheduledMessage{ID: model.ScheduledID(key.MessageID)}
+	m.Key.MessageID = -1
+	if actions := v.page.menuActions(m); !slices.Equal(actions, []menuAction{actionRetryOutgoing, actionCancelOutgoing}) {
+		t.Fatal(actions)
+	}
+	for a, ch := range map[menuAction]chan model.MessageKey{actionRetryOutgoing: source.retried, actionCancelOutgoing: source.cancelled} {
+		v.page.menuDo(layout.Context{}, a, m, localization.For("ru"))
+		select {
+		case got := <-ch:
+			if got != key {
+				t.Fatalf("outbox key %v, want %v", got, key)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("no outbox action")
+		}
 	}
 }
