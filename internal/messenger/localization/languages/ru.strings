@@ -430,6 +430,7 @@
 "cli.pictures_open" = "Открывать";
 "cli.pictures_over" = "поверх чата";
 "cli.pictures_pixels" = "Чёткие картинки (протокол Kitty)";
+"cli.pictures_sixel" = "Чёткая картинка поверх чата (Sixel)";
 "cli.pictures_window" = "в окне просмотрщика";
 "cli.program_missing" = "Не найден";
 "cli.program_path" = "Путь к файлу";

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -46,8 +47,11 @@ func Open(focused func(bool), changed func()) (*Screen, error) {
 		tcell.RegisterEncoding(name, charset)
 	}
 	var pictures *graphics
-	if runtime.GOOS != "windows" && asksGraphics(term()) {
+	if runtime.GOOS != "windows" {
 		pictures = newGraphics(nil, changed)
+		if hasModernName(term()) {
+			pictures.usual = 256
+		}
 	}
 	inner, err := newScreen(pictures)
 	if err == nil {
@@ -61,7 +65,13 @@ func Open(focused func(bool), changed func()) (*Screen, error) {
 	s.EnableFocus()
 	if pictures != nil {
 		s.graphics = pictures
-		io.WriteString(pictures.out, question)
+		// The answer to the attributes comes after that of the protocol, which
+		// goes before sixels.
+		asked := askAttributes
+		if asksGraphics(term()) {
+			asked = question + asked
+		}
+		io.WriteString(pictures.out, asked)
 	}
 	return s, nil
 }
@@ -98,12 +108,12 @@ func hasBraille(system, term string, windowsTerminal bool) bool {
 	if system == "windows" {
 		return windowsTerminal
 	}
-	for _, name := range unicodeTerminals {
-		if strings.HasPrefix(term, name) {
-			return true
-		}
-	}
-	return false
+	return hasModernName(term)
+}
+
+// hasModernName reports whether the terminal named term is one of today.
+func hasModernName(term string) bool {
+	return slices.ContainsFunc(unicodeTerminals, func(name string) bool { return strings.HasPrefix(term, name) })
 }
 
 // Braille reports whether the characters of Braille are likely to show.

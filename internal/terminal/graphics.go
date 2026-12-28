@@ -37,6 +37,8 @@ type Graphic struct {
 	id uint32
 	// cells is the room it takes, and pixels its size.
 	cells, pixels image.Point
+	// sixels is the picture for a terminal that keeps none.
+	sixels *sixels
 }
 
 const (
@@ -77,6 +79,13 @@ type graphics struct {
 	known atomic.Bool
 	// cellW and cellH are a cell in pixels, as the terminal answered.
 	cellW, cellH atomic.Int32
+	// sixel is set once a terminal without the protocol has said all it does
+	// of sixels, asked for it. colors is how many it has, and mostW and mostH
+	// how large a picture may be; usual is for one that does not tell.
+	sixel                atomic.Bool
+	asked                bool
+	colors, mostW, mostH atomic.Int32
+	usual                int
 	// told asks for a frame: the terminal answered, or an upload ended that
 	// one waited for. tail is the last of what the terminal sent.
 	told func()
@@ -104,7 +113,7 @@ type graphics struct {
 }
 
 func newGraphics(out io.Writer, told func()) *graphics {
-	return &graphics{out: out, told: told, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{}}
+	return &graphics{out: out, told: told, usual: 16, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{}}
 }
 
 // queryID is the number the question goes under.
@@ -124,13 +133,13 @@ var (
 // are in.
 func asksGraphics(term string) bool {
 	return !strings.HasPrefix(term, "tmux") && !strings.HasPrefix(term, "screen") &&
-		slices.ContainsFunc(unicodeTerminals, func(name string) bool { return strings.HasPrefix(term, name) })
+		hasModernName(term)
 }
 
-// hear looks for the answers in what the terminal sends. They are left there:
-// tcell passes them over.
+// hear looks for the answers in what the terminal sends. Those of the protocol
+// are left there, which tcell passes over; of the others see tty.
 func (g *graphics) hear(b []byte) {
-	const longest = 64
+	const longest = 128
 	g.tail = append(g.tail, b...)
 	if m := cellSize.FindSubmatch(g.tail); m != nil {
 		h, _ := strconv.Atoi(string(m[1]))
@@ -141,6 +150,7 @@ func (g *graphics) hear(b []byte) {
 	if answered.Match(g.tail) && !g.known.Swap(true) {
 		g.told()
 	}
+	g.hearSixels()
 	if len(g.tail) > longest {
 		g.tail = append(g.tail[:0], g.tail[len(g.tail)-longest:]...)
 	}
@@ -203,6 +213,9 @@ func (g *graphics) free(p *Graphic) {
 	defer g.mu.Unlock()
 	if g.sent[p.id] != nil {
 		delete(g.sent, p.id)
+		if p.sixels != nil {
+			return
+		}
 		g.freed = append(g.freed, p.id)
 	}
 }
@@ -352,14 +365,38 @@ type tty struct {
 	tcell.Tty
 	mu    sync.Mutex
 	heard func([]byte)
+	// held is the start of an answer whose end is yet to come.
+	held []byte
 }
 
+var (
+	// answers are to the questions about sixels. tcell takes their last letter
+	// for a key: the attributes are Shift+Right to it.
+	answers = regexp.MustCompile(`\x1b\[\?[\d;]*[cS]`)
+	// answerBegun is one cut by the end of what was read. No key starts so.
+	answerBegun = regexp.MustCompile(`\x1b\[\?[\d;]*$`)
+)
+
+// Read reads the keys, without the answers among them. None may be read with
+// no error, which tcell takes for nothing pressed.
 func (t *tty) Read(b []byte) (int, error) {
 	n, err := t.Tty.Read(b)
-	if n > 0 {
-		t.heard(b[:n])
+	if n <= 0 {
+		return n, err
 	}
-	return n, err
+	t.heard(b[:n])
+	if len(t.held) == 0 && !bytes.Contains(b[:n], []byte("\x1b[?")) {
+		return n, err
+	}
+	rest := answers.ReplaceAll(append(t.held, b[:n]...), nil)
+	t.held = nil
+	if at := answerBegun.FindIndex(rest); at != nil {
+		t.held = bytes.Clone(rest[at[0]:])
+		rest = rest[:at[0]]
+	}
+	// What was held was no answer, and there is no room for it: it is dropped,
+	// for no key starts so.
+	return copy(b, rest), err
 }
 
 func (t *tty) Write(b []byte) (int, error) {
@@ -368,7 +405,7 @@ func (t *tty) Write(b []byte) (int, error) {
 	return t.Tty.Write(b)
 }
 
-// Graphics reports whether the terminal shows pictures in pixels.
+// Graphics reports whether the terminal shows pictures by kitty's protocol.
 func (s *Screen) Graphics() bool { return s.graphics != nil && s.graphics.known.Load() }
 
 // CellPixels is the size of a cell, as well as it is known.
@@ -392,6 +429,9 @@ func (s *Screen) CellPixels() image.Point {
 // MaxGraphicCells each way. It takes as long as the line to the terminal
 // does: it is not for the goroutine that draws.
 func (s *Screen) Upload(im image.Image, cells image.Point) (*Graphic, error) {
+	if s.Sixel() {
+		return s.graphics.keep(im, cells), nil
+	}
 	if !s.Graphics() {
 		return nil, errors.New("terminal: it shows no pictures")
 	}
@@ -419,17 +459,27 @@ func (s *Screen) Clear() {
 
 // Show implements tcell.Screen: it shows the frame, and its pictures over it.
 func (s *Screen) Show() {
-	s.Screen.Show()
-	if s.graphics != nil {
-		w, h := s.Size()
-		again := s.shownAt != image.Pt(w, h)
-		s.shownAt = image.Pt(w, h)
-		s.graphics.flush(again)
+	if s.graphics == nil {
+		s.Screen.Show()
+		return
 	}
+	size := image.Pt(s.Size())
+	again := s.shownAt != size
+	s.shownAt = size
+	if s.Sixel() {
+		s.graphics.paint(s, again)
+		return
+	}
+	s.Screen.Show()
+	s.graphics.flush(again)
 }
 
 // Sync implements tcell.Screen: what the terminal shows is drawn anew.
 func (s *Screen) Sync() {
+	if s.Sixel() {
+		s.graphics.paint(s, true)
+		return
+	}
 	s.Screen.Sync()
 	if s.graphics != nil {
 		s.graphics.flush(true)

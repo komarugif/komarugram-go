@@ -116,9 +116,16 @@ func (a *App) terminalPage() *page {
 			}),
 			own("cli.pictures_inline", t.PicturesInHistory, func(t *preferences.Terminal, on bool) { t.PicturesInHistory = on }),
 		)
-		if a.graphics {
+		pixels := ""
+		switch {
+		case a.graphics:
+			pixels = "cli.pictures_pixels"
+		case a.sixel:
+			pixels = "cli.pictures_sixel"
+		}
+		if pixels != "" {
 			// Else the terminal has no pixels to offer.
-			rows = append(rows, own("cli.pictures_pixels", !t.PicturesInBlocks, func(t *preferences.Terminal, on bool) { t.PicturesInBlocks = !on }))
+			rows = append(rows, own(pixels, !t.PicturesInBlocks, func(t *preferences.Terminal, on bool) { t.PicturesInBlocks = !on }))
 		}
 		return append(rows, words(l.T("cli.terminal_about")))
 	}}

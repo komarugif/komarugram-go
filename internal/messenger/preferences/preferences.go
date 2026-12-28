@@ -334,7 +334,7 @@ type Terminal struct {
 	// PicturesInHistory draws the pictures among the messages.
 	PicturesInHistory bool `json:"pictures_in_history,omitempty"`
 	// PicturesInBlocks draws pictures with characters on a terminal that
-	// shows them in pixels, by kitty's protocol, too.
+	// shows them in pixels, by kitty's protocol or by sixels, too.
 	PicturesInBlocks bool `json:"pictures_in_blocks,omitempty"`
 	// NoMouse leaves the mouse to the terminal, which selects text with it.
 	NoMouse bool `json:"no_mouse,omitempty"`

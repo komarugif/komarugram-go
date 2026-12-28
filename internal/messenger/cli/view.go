@@ -215,7 +215,7 @@ func (v *view) Draw(screen tcell.Screen) {
 		return
 	}
 	c, ok := screen.(canvas)
-	a.graphics = ok && c.Graphics()
+	a.graphics, a.sixel = ok && c.Graphics(), ok && c.Sixel()
 	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
 	a.waving = false

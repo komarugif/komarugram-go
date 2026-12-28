@@ -337,3 +337,42 @@ func TestFitCells(t *testing.T) {
 		}
 	}
 }
+
+// sixelScreen is a screen in pixels only for what stands still.
+type sixelScreen struct{ *pixelScreen }
+
+func (sixelScreen) Graphics() bool          { return false }
+func (sixelScreen) Sixel() bool             { return true }
+func (sixelScreen) MostPixels() image.Point { return image.Pt(300, 1000) }
+
+// By sixels the picture open over the chat is in pixels, no larger than the
+// terminal takes, and those among the messages stay drawn by characters.
+func TestPictureBySixels(t *testing.T) {
+	var screen *pixelScreen
+	h := newHarnessOn(t, newPhotoStore(t, 1, 1), func(o *Options) {
+		o.Preferences.SetTerminal(preferences.Terminal{PicturesInHistory: true})
+	}, func(s *terminal.Screen) tcell.Screen {
+		screen = &pixelScreen{Screen: s}
+		return sixelScreen{screen}
+	})
+	cellOf, _ := new(terminal.Graphic).Cell(0, 0)
+	pixels := func(screen string) int { return strings.Count(screen, cellOf[:len("\U0010eeee")]) }
+	h.open("Мама")
+	h.settle()
+	if s := h.draw(); blocks(s) < 100 || len(screen.sizes) != 0 {
+		t.Fatalf("%d sent for the history:\n%s", len(screen.sizes), s)
+	}
+	h.press(ctrlO)
+	h.settle()
+	if s := h.draw(); pixels(s) < 100 || len(screen.sizes) != 1 || screen.sizes[0].X != 300 {
+		t.Fatalf("sent as %v:\n%s", screen.sizes, s)
+	}
+	h.press(escape, escape, escape)
+	h.want(h.press("s", enter), "[x] Чёткая картинка поверх чата (Sixel)")
+	h.a.Preferences.SetTerminal(preferences.Terminal{PicturesInBlocks: true})
+	h.press(escape, escape, enter, ctrlO)
+	h.settle()
+	if s := h.draw(); pixels(s) != 0 || blocks(s) < 100 {
+		t.Errorf("not drawn by characters:\n%s", s)
+	}
+}

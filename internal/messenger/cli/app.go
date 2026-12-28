@@ -141,8 +141,9 @@ type App struct {
 	composers map[int64]*tview.TextArea
 	filter    *filters.Filter
 	pictures  pictures
-	// graphics is whether the terminal shows pictures in pixels.
-	graphics bool
+	// graphics is whether the terminal shows pictures in pixels, and sixel
+	// whether it does so only with the one open over the chat.
+	graphics, sixel bool
 	// shown is the picture open over the chat, nil for none.
 	shown *shownPicture
 

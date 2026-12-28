@@ -43,7 +43,12 @@ type picture struct {
 
 // canvas is a screen that may show pictures in pixels.
 type canvas interface {
+	// Graphics is by kitty's protocol, which keeps pictures and moves them;
+	// Sixel by sixels alone, for a picture that stands still: MostPixels is
+	// how large it may be, zero when that is not known.
 	Graphics() bool
+	Sixel() bool
+	MostPixels() image.Point
 	CellPixels() image.Point
 	Upload(im image.Image, cells image.Point) (*terminal.Graphic, error)
 	Free(*terminal.Graphic)
@@ -76,9 +81,12 @@ type pictures struct {
 	colors int
 	aspect float64
 	// canvas is the screen when it shows pictures in pixels, nil otherwise,
-	// and cell the size of its cells.
+	// and cell the size of its cells. still is set for one that does so only
+	// with the picture open over the chat, and most is how large that may be.
 	canvas canvas
 	cell   image.Point
+	still  bool
+	most   image.Point
 }
 
 func newPictures() pictures {
@@ -88,13 +96,13 @@ func newPictures() pictures {
 // on has the pictures be for screen from now on; blocks has them drawn by
 // characters whatever it can do.
 func (p *pictures) on(screen tcell.Screen, blocks bool) {
-	p.colors, p.canvas = screen.Colors(), nil
+	p.colors, p.canvas, p.still = screen.Colors(), nil, false
 	p.before, p.frame = p.frame, p.use
 	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
 		p.aspect = s.CellAspect()
 	}
-	if c, ok := screen.(canvas); ok && !blocks && c.Graphics() {
-		p.canvas = c
+	if c, ok := screen.(canvas); ok && !blocks && (c.Graphics() || c.Sixel()) {
+		p.canvas, p.still, p.most = c, !c.Graphics(), c.MostPixels()
 		if p.cell = c.CellPixels(); p.cell.X <= 0 || p.cell.Y <= 0 {
 			// A cell of a usual size.
 			p.cell = image.Pt(10, 20)
@@ -102,9 +110,14 @@ func (p *pictures) on(screen tcell.Screen, blocks bool) {
 	}
 }
 
-// cellShape is the width of a cell to its height.
+// inPixels reports whether a picture among the messages, or the one open over
+// them, is in pixels.
+func (p *pictures) inPixels(open bool) bool { return p.canvas != nil && (open || !p.still) }
+
+// cellShape is the width of a cell to its height, for a picture among the
+// messages.
 func (p *pictures) cellShape() float64 {
-	if p.canvas != nil {
+	if p.inPixels(false) {
 		return float64(p.cell.X) / float64(p.cell.Y)
 	}
 	return p.aspect
@@ -199,15 +212,19 @@ func inCells(ctx context.Context, data []byte, size image.Point, stretch bool) (
 }
 
 // keyOf is what the picture of m in a box of cells hangs on, its size with it,
-// and the message whose media it is; false when it has none.
-func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, key pictureKey, ok bool) {
+// and the message whose media it is; false when it has none. open is for the
+// picture open over the chat.
+func (p *pictures) keyOf(m model.Message, box image.Point, open bool) (of model.Message, key pictureKey, ok bool) {
 	if box.X <= 0 || box.Y <= 0 {
 		return m, key, false
 	}
 	box = image.Pt(min(box.X, terminal.MaxGraphicCells), min(box.Y, terminal.MaxGraphicCells))
 	cell := image.Pt(cellPixels, 2*cellPixels)
-	if p.canvas != nil {
+	if p.inPixels(open) {
 		cell = p.cell
+		if p.still && p.most.X > 0 && p.most.Y > 0 {
+			box = image.Pt(min(box.X, max(p.most.X/cell.X, 1)), min(box.Y, max(p.most.Y/cell.Y, 1)))
+		}
 	}
 	if of, ok = still(m, box.X*cell.X, box.Y*cell.Y); !ok {
 		return m, key, false
@@ -218,7 +235,7 @@ func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, ke
 		w, h = m.Media.Width, m.Media.Height
 	}
 	key = pictureKey{media: of.Media.ID, colors: p.colors}
-	if p.canvas == nil {
+	if !p.inPixels(open) {
 		key.size = fitCells(w, h, box, p.aspect)
 	} else {
 		// As large as the whole media is, not the rendition taken.
@@ -234,10 +251,10 @@ func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, ke
 }
 
 // drawn is the picture of m in a box of cells, nil when it has none; one not
-// drawn yet is put on its way. automatic is one nobody asked for: the
-// settings say whether it downloads.
+// drawn yet is put on its way. automatic is one nobody asked for, among the
+// messages: the settings say whether it downloads.
 func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
-	of, key, ok := a.pictures.keyOf(m, box)
+	of, key, ok := a.pictures.keyOf(m, box, !automatic)
 	if !ok {
 		return nil
 	}
@@ -367,7 +384,7 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 		return nil
 	}
 	if a.hidden(v, m) {
-		_, key, ok := a.pictures.keyOf(m, box)
+		_, key, ok := a.pictures.keyOf(m, box, false)
 		if !ok {
 			return nil
 		}
