@@ -10,8 +10,11 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gioui.org/gesture"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
+	"gioui.org/op/clip"
 
 	"komarugram/internal/messenger/localization"
 )
@@ -130,7 +133,10 @@ func (c *calendar) Layout(gtx layout.Context, l localization.Catalog, selected, 
 }
 
 // timePicker edits a local wall clock time, independently of date limits.
-type timePicker struct{ hours, minutes, focused *textField }
+type timePicker struct {
+	hours, minutes, focused *textField
+	click                   gesture.Click
+}
 
 func (p *timePicker) Set(t time.Time) {
 	field := func(text string) *textField {
@@ -144,23 +150,30 @@ func (p *timePicker) Set(t time.Time) {
 }
 
 func (p *timePicker) Update(gtx layout.Context) bool {
-	// Select the two initial digits together, so a new value can be typed
-	// immediately without clearing a full, length-limited field.
-	var focus *textField
-	for _, f := range []*textField{p.hours, p.minutes} {
-		if gtx.Focused(&f.editor) {
-			focus = f
+	for {
+		if _, ok := p.click.Update(gtx.Source); !ok {
+			break
 		}
 	}
-	if focus != p.focused && focus != nil {
-		focus.editor.SetCaret(0, focus.editor.Len())
-	}
-	p.focused = focus
 	if p.hours.Submitted(gtx) {
 		p.minutes.Focus(gtx)
-		p.minutes.editor.SetCaret(0, p.minutes.editor.Len())
 	}
-	return p.minutes.Submitted(gtx)
+	submit := p.minutes.Submitted(gtx)
+	// The editor moves its caret again on mouse release. Wait for it
+	// before selecting both digits on the first click into a field.
+	if !p.click.Pressed() {
+		var focus *textField
+		for _, f := range []*textField{p.hours, p.minutes} {
+			if gtx.Focused(&f.editor) {
+				focus = f
+			}
+		}
+		if focus != p.focused && focus != nil {
+			focus.editor.SetCaret(0, focus.editor.Len())
+		}
+		p.focused = focus
+	}
+	return submit
 }
 
 // On rejects a nonexistent local time instead of letting time.Date
@@ -182,5 +195,9 @@ func (p *timePicker) Layout(gtx layout.Context, l localization.Catalog) layout.D
 			return f.Layout(gtx, l.T(name), err != nil || n > limit)
 		})
 	}
-	return layout.Flex{}.Layout(gtx, field(p.hours, "calendar.hours", 23), layout.Rigid(layout.Spacer{Width: 12}.Layout), field(p.minutes, "calendar.minutes", 59))
+	dims := layout.Flex{}.Layout(gtx, field(p.hours, "calendar.hours", 23), layout.Rigid(layout.Spacer{Width: 12}.Layout), field(p.minutes, "calendar.minutes", 59))
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: dims.Size}.Push(gtx.Ops).Pop()
+	p.click.Add(gtx.Ops)
+	return dims
 }

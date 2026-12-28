@@ -180,3 +180,33 @@ func TestComposerScheduleOtherActions(t *testing.T) {
 		}
 	}
 }
+
+// A real mouse press and release often land in different frames. Releasing
+// over or past the second digit must not collapse the initial selection.
+func TestTimePickerFirstClick(t *testing.T) {
+	h := newComposerHarness(t)
+	h.still = true
+	h.chat = 2
+	h.openSendMenu(t, false)
+	d := &h.p.composer.sendMenu.dialog
+	h.p.composer.sendMenu.later.click.Click()
+	h.frame()
+	h.frame()
+	for _, tc := range []struct {
+		label  string
+		field  *textField
+		offset int
+	}{{"calendar.hours", d.clock.hours, 8}, {"calendar.minutes", d.clock.minutes, 50}} {
+		bounds := semanticsOf(&h.router).control(t, semantic.Editor, localization.For("ru").T(tc.label)).Desc.Bounds
+		pos := center(bounds)
+		pos.X = float32(bounds.Min.X + tc.offset)
+		for _, kind := range []pointer.Kind{pointer.Press, pointer.Release} {
+			h.router.Queue(pointer.Event{Source: pointer.Mouse, Kind: kind, Buttons: pointer.ButtonPrimary, Position: pos})
+			h.frame()
+			h.frame()
+		}
+		if n := tc.field.editor.SelectionLen(); n != 2 {
+			t.Errorf("%s selected %d digits, want both", tc.label, n)
+		}
+	}
+}
