@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
 	"image/draw"
 	_ "image/jpeg"
 	_ "image/png"
@@ -52,6 +53,9 @@ type canvas interface {
 	Sixel() bool
 	MostPixels() image.Point
 	CellPixels() image.Point
+	// TextColors are the terminal's of the text and of what is behind it, nil
+	// for one it did not tell.
+	TextColors() (text, ground color.Color)
 	Upload(im image.Image, cells image.Point) (*terminal.Graphic, error)
 	Free(*terminal.Graphic)
 }
@@ -126,6 +130,41 @@ func (p *pictures) drop(key pictureKey) {
 		one.free()
 	}
 	delete(p.kept, key)
+}
+
+// keep is the picture kept under key, or a fresh one, which is to be drawn, in
+// place of some not shown of late.
+func (p *pictures) keep(key pictureKey) (one *picture, fresh bool) {
+	p.use++
+	if kept := p.kept[key]; kept != nil {
+		kept.used = p.use
+		return kept, false
+	}
+	for k, old := range p.kept {
+		if len(p.kept) < maxPictures {
+			break
+		}
+		if old.used <= p.before {
+			p.drop(k)
+		}
+	}
+	one = &picture{size: key.size, used: p.use}
+	p.kept[key] = one
+	return one, true
+}
+
+// show has one, kept under key, be graphic, which the canvas has. What it
+// returns is for Run's goroutine.
+func (p *pictures) show(canvas canvas, key pictureKey, one *picture, graphic *terminal.Graphic) func() {
+	rows := graphicRows(graphic, key.size)
+	return func() {
+		if p.kept[key] != one {
+			// Let go of meanwhile.
+			canvas.Free(graphic)
+			return
+		}
+		one.rows, one.graphic, one.free = rows, graphic, func() { canvas.Free(graphic) }
+	}
 }
 
 // dropAll lets go of all.
@@ -274,23 +313,14 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture {
 	p, store := &a.pictures, a.session.Store
 	photo, cell := m.Kind == model.MessagePhoto, key.cell
-	p.use++
-	if kept := p.kept[key]; kept != nil {
-		kept.used = p.use
-		if automatic || !errors.Is(kept.err, model.ErrNotAutomatic) {
-			return kept
-		}
+	if kept := p.kept[key]; kept != nil && !automatic && errors.Is(kept.err, model.ErrNotAutomatic) {
+		// Now it is asked for.
+		p.drop(key)
 	}
-	for k, old := range p.kept {
-		if len(p.kept) < maxPictures {
-			break
-		}
-		if old.used <= p.before {
-			p.drop(k)
-		}
+	one, fresh := p.keep(key)
+	if !fresh {
+		return one
 	}
-	one := &picture{size: key.size, used: p.use}
-	p.kept[key] = one
 	ctx, turn, canvas, solid := a.ctx, p.turn, p.canvas, p.still
 	if automatic && photo {
 		// Stills are small, and under no rule.
@@ -324,16 +354,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 		if err != nil {
 			return func() { failed(err) }
 		}
-		rows := graphicRows(graphic, key.size)
-		free := func() { canvas.Free(graphic) }
-		return func() {
-			if a.pictures.kept[key] != one {
-				// Let go of meanwhile.
-				free()
-				return
-			}
-			one.rows, one.free, one.graphic = rows, free, graphic
-		}
+		return p.show(canvas, key, one, graphic)
 	})
 	return one
 }

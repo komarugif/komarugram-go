@@ -152,7 +152,7 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 			hue := 16 + (int(picture.id)*31+picture.cell.Y)%216
 			primary, combining, style = ' ', nil, tcell.StyleDefault.Foreground(tcell.PaletteColor(hue))
 			if r, under, ok := s.graphics.beneath(picture); ok {
-				primary, style = r, under
+				primary, combining, style = r[0], r[1:], under
 			}
 		}
 	}

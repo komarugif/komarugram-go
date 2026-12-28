@@ -54,7 +54,9 @@ type chatView struct {
 	links map[int][]linkArea
 	// viewable tells whether the media of a message opens.
 	viewable func(model.Message) bool
-	render   func(i int) []line
+	// emoji is whether custom emoji are drawn.
+	emoji  bool
+	render func(i int) []line
 }
 
 func (v *chatView) block(i int) []line {
@@ -94,7 +96,7 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	clear(v.rows)
 	clear(v.media)
 	clear(v.links)
-	v.viewable = a.Viewable
+	v.viewable, v.emoji = a.Viewable, a.drawsEmoji()
 	filter := a.messageFilter()
 	v.messages = model.GroupAlbums(v.history.Messages)
 	if filter.Enabled() {

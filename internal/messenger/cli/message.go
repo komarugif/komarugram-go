@@ -84,13 +84,20 @@ func (k linkAt) style() tcell.Style {
 	return style.Url(u.String())
 }
 
+// inText is what in a text of markText's is more than its words.
+type inText struct {
+	links []linkAt
+	emoji []emojiAt
+}
+
 // markText is text, clean, with its entities as a terminal shows them: what is
 // under a spoiler covered as mode says, in as many cells as it takes, and where
-// its links are.
-func markText(text string, entities []model.Entity, mode coverMode) (string, []linkAt) {
+// its links are, and with emoji set its custom emoji, each a character two
+// cells wide.
+func markText(text string, entities []model.Entity, mode coverMode, emoji bool) (string, inText) {
 	text = strings.ReplaceAll(text, string(coveredCell), string(notCovered))
 	if len(entities) == 0 {
-		return terminal.Clean(text), nil
+		return terminal.Clean(text), inText{}
 	}
 	units := utf16.Encode([]rune(text))
 	covered := make([]bool, len(units))
@@ -121,7 +128,15 @@ func markText(text string, entities []model.Entity, mode coverMode) (string, []l
 			links = append(links, linkAt{from: from, to: to, url: "https://t.me/" + strings.TrimPrefix(words, "@")})
 		}
 	}
+	pictured := map[int]model.Entity{}
+	for _, e := range entities {
+		from, to := e.Offset, e.Offset+e.Length
+		if emoji && e.Kind == model.EntityEmoji && e.DocumentID != 0 && from >= 0 && from < to && to <= len(units) && !slices.Contains(covered[from:to], true) {
+			pictured[from] = e
+		}
+	}
 	var b strings.Builder
+	var pictures []emojiAt
 	// bytes is where in b each unit starts.
 	bytes, at := make([]int, len(units)+1), 0
 	for rest, state := string(utf16.Decode(units)), -1; rest != ""; {
@@ -134,10 +149,25 @@ func markText(text string, entities []model.Entity, mode coverMode) (string, []l
 			width = 1
 		}
 		next := at + len(utf16.Encode([]rune(c)))
+		e, picture := pictured[at]
+		for end := e.Offset + e.Length; picture && next < end; {
+			// One of several characters, as some of those for them are.
+			var more string
+			more, rest, _, state = uniseg.FirstGraphemeClusterInString(rest, state)
+			c, next = c+more, next+len(utf16.Encode([]rune(more)))
+		}
 		for ; at < next; at++ {
 			bytes[at] = b.Len()
 		}
-		if hidden {
+		if picture {
+			words := terminal.CleanLine(c)
+			token := words
+			if first, _, w, _ := uniseg.FirstGraphemeClusterInString(words, -1); w != emojiCells.X || first != words {
+				token = emojiToken
+			}
+			pictures = append(pictures, emojiAt{b.Len(), b.Len() + len(token), e.DocumentID, words})
+			b.WriteString(token)
+		} else if hidden {
 			b.WriteString(repeat(string(coveredCell), width))
 		} else {
 			b.WriteString(terminal.Clean(c))
@@ -147,28 +177,28 @@ func markText(text string, entities []model.Entity, mode coverMode) (string, []l
 	for i := range links {
 		links[i].from, links[i].to = bytes[links[i].from], bytes[links[i].to]
 	}
-	return b.String(), links
+	return b.String(), inText{links, pictures}
 }
 
 // maskSpoilers is text with what is under a spoiler covered, for one line.
 func maskSpoilers(text string, entities []model.Entity) string {
-	out, _ := markText(text, entities, coverAll)
+	out, _ := markText(text, entities, coverAll, false)
 	return out
 }
 
 // words is what m says as markText has it for a text that wraps.
-func (v *chatView) words(m model.Message) (string, []linkAt) {
+func (v *chatView) words(m model.Message) (string, inText) {
 	mode := coverWords
 	if v.revealed[m.Key.MessageID] {
 		mode = uncovered
 	}
-	text, links := markText(m.Text, m.Entities, mode)
-	for i := range links {
-		k := &links[i]
+	text, in := markText(m.Text, m.Entities, mode, v.emoji)
+	for i := range in.links {
+		k := &in.links[i]
 		k.place = linkPlace{m.Key.MessageID, i + 1}
 		k.chosen = v.selected == k.place.part && v.link == k.place
 	}
-	return text, links
+	return text, in
 }
 
 // filled is a row of a text of markText's in style, its spoilers filled
@@ -221,6 +251,26 @@ func linked(row string, from int, links []linkAt, style tcell.Style) line {
 	}
 	if at < len(row) || len(out) == 0 {
 		out = append(out, filled(row[at:], style)...)
+	}
+	return out
+}
+
+// dressed is row, a part of a text from its byte from on, in style but for what
+// is marked in it.
+func (a *App) dressed(row string, from int, in inText, style tcell.Style) line {
+	var out line
+	at := 0
+	for _, e := range in.emoji {
+		if start, end := e.from-from, e.to-from; start >= at && end <= len(row) {
+			if start > at {
+				out = append(out, linked(row[at:start], from+at, in.links, style)...)
+			}
+			out = append(out, a.emojiSpans(e, style)...)
+			at = end
+		}
+	}
+	if at < len(row) || len(out) == 0 {
+		out = append(out, linked(row[at:], from+at, in.links, style)...)
 	}
 	return out
 }
@@ -289,16 +339,20 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	}
 	margin := len(stamp) + 1
 	first := len(out)
-	put := func(words string, style tcell.Style, links ...linkAt) {
+	put := func(words string, style tcell.Style, more ...inText) {
+		var in inText
+		if len(more) > 0 {
+			in = more[0]
+		}
 		for _, row := range terminal.WrapAt(words, w-margin) {
-			for _, k := range links {
+			for _, k := range in.links {
 				if from, to := max(k.from, row[0]), min(k.to, row[1]); from < to {
 					x := margin + terminal.Width(words[row[0]:from])
 					at := image.Rect(x, len(out), x+terminal.Width(words[from:to]), len(out)+1)
 					v.links[i] = append(v.links[i], linkArea{k.place, k.url, at})
 				}
 			}
-			out = append(out, append(line{{repeat(" ", margin), plain}}, linked(words[row[0]:row[1]], row[0], links, style)...))
+			out = append(out, append(line{{repeat(" ", margin), plain}}, a.dressed(words[row[0]:row[1]], row[0], in, style)...))
 		}
 	}
 	indented := func(rows []line) {
@@ -439,8 +493,12 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media 
 		}
 	}
 	if len(m.Reactions) > 0 {
-		var parts []string
-		for _, r := range m.Reactions {
+		var parts strings.Builder
+		var in inText
+		for i, r := range m.Reactions {
+			if i > 0 {
+				parts.WriteString("  ")
+			}
 			emoji := terminal.CleanLine(r.Emoji)
 			switch {
 			case r.Paid:
@@ -448,9 +506,13 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media 
 			case emoji == "":
 				emoji = "◆"
 			}
-			parts = append(parts, fmt.Sprintf("%s %d", emoji, r.Count))
+			if r.DocumentID != 0 && v.emoji {
+				in.emoji = append(in.emoji, emojiAt{parts.Len(), parts.Len() + len(emojiToken), r.DocumentID, emoji})
+				emoji = emojiToken
+			}
+			fmt.Fprintf(&parts, "%s %d", emoji, r.Count)
 		}
-		put(strings.Join(parts, "  "), dim)
+		put(parts.String(), dim, in)
 	}
 	for _, row := range m.Buttons {
 		var parts []string
@@ -461,14 +523,14 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media 
 	}
 }
 
-// putter puts words as rows of a message, with the links that are in them.
-type putter func(words string, style tcell.Style, links ...linkAt)
+// putter puts words as rows of a message, with what is marked in them.
+type putter func(words string, style tcell.Style, in ...inText)
 
 // putText puts the words of m, its spoilers covered unless uncovered.
 func (a *App) putText(v *chatView, m model.Message, put putter) {
-	text, links := v.words(m)
+	text, in := v.words(m)
 	if text = strings.TrimRight(text, "\n "); text != "" {
-		put(text, plain, links...)
+		put(text, plain, in)
 	}
 }
 

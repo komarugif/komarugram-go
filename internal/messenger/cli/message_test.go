@@ -72,11 +72,11 @@ func TestSpoilersTellNothing(t *testing.T) {
 	link := entity("url", text, "тут")
 	link.URL = "https://secret.example/"
 	entities := []model.Entity{link, entity("spoiler", text, "тут\nи")}
-	if got, links := markText(text, entities, coverWords); len(links) != 0 || strings.Contains(got, "тут") {
-		t.Errorf("covered it is %q with %v", got, links)
+	if got, in := markText(text, entities, coverWords, false); len(in.links) != 0 || strings.Contains(got, "тут") {
+		t.Errorf("covered it is %q with %v", got, in.links)
 	}
-	if got, links := markText(text, entities, uncovered); got != text || len(links) != 1 || got[links[0].from:links[0].to] != "тут" {
-		t.Errorf("uncovered it is %q with %v", got, links)
+	if got, in := markText(text, entities, uncovered, false); got != text || len(in.links) != 1 || got[in.links[0].from:in.links[0].to] != "тут" {
+		t.Errorf("uncovered it is %q with %v", got, in.links)
 	}
 	if got := maskSpoilers(text, entities); got != "см. "+strings.Repeat(string(coveredCell), 5)+" там" {
 		t.Errorf("on one line it is %q", got)

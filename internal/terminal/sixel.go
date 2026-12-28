@@ -34,7 +34,7 @@ const (
 	// there are and how large a picture may be at most, which for xterm is not
 	// what fits in the window it has now. Many answer only some of it:
 	// the attributes, asked for again, tell that nothing more is to come.
-	askSixels = "\x1b[16t\x1b[?1;1;0S\x1b[?2;4;0S" + askAttributes
+	askSixels = "\x1b[16t\x1b[?1;1;0S\x1b[?2;4;0S" + askColors + askAttributes
 )
 
 var (
@@ -127,18 +127,18 @@ const (
 func (g *Graphic) Over(under func(column, row int) (string, tcell.Style)) { g.under = under }
 
 // beneath is what a cell of a picture has in it.
-func (g *graphics) beneath(o owner) (r rune, style tcell.Style, ok bool) {
+func (g *graphics) beneath(o owner) (r []rune, style tcell.Style, ok bool) {
 	g.mu.Lock()
 	of := g.sent[o.id]
 	g.mu.Unlock()
 	if of == nil || of.sixels == nil || of.under == nil || !o.cell.In(image.Rectangle{Max: of.cells}) {
-		return 0, style, false
+		return nil, style, false
 	}
 	text, style := of.under(o.cell.X, o.cell.Y)
-	for _, r := range text {
-		return r, style, true
+	if text == "" {
+		text = " "
 	}
-	return ' ', style, true
+	return []rune(text), style, true
 }
 
 // paint shows the frame of s, and its pictures over it. The cells under one that

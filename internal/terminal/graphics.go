@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"os"
@@ -89,6 +90,9 @@ type graphics struct {
 	asked                bool
 	colors, mostW, mostH atomic.Int32
 	usual                int
+	// text and ground are the terminal's colors, 0 for one not told: see
+	// hearColors.
+	text, ground atomic.Int32
 	// told asks for a frame: the terminal answered, or an upload ended that
 	// one waited for. tail is the last of what the terminal sent.
 	told func()
@@ -130,12 +134,48 @@ const queryID = 31
 
 // question asks the terminal whether it knows the protocol, by a picture of a
 // pixel that is not kept, and how large a cell is.
-const question = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t"
+const question = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t" + askColors
 
 var (
 	answered = regexp.MustCompile(`\x1b_Gi=31[^;\x1b]*;OK\x1b\\`)
 	cellSize = regexp.MustCompile(`\x1b\[6;(\d{1,4});(\d{1,4})t`)
+	ownColor = regexp.MustCompile(`\x1b\](1[01]);rgb:([0-9a-fA-F]{2,4})/([0-9a-fA-F]{2,4})/([0-9a-fA-F]{2,4})(?:\x07|\x1b\\)`)
 )
+
+// askColors asks for the colors of the text and of what is behind it.
+const askColors = "\x1b]10;?\x1b\\\x1b]11;?\x1b\\"
+
+// hearColors looks for them, which tcell passes over.
+func (g *graphics) hearColors() {
+	for _, m := range ownColor.FindAllSubmatch(g.tail, -1) {
+		var c int32 = 1
+		for _, part := range m[2:] {
+			// The first two digits of however many.
+			v, _ := strconv.ParseUint(string(part[:2]), 16, 8)
+			c = c<<8 | int32(v)
+		}
+		if string(m[1]) == "10" {
+			g.text.Store(c)
+		} else {
+			g.ground.Store(c)
+		}
+	}
+}
+
+// TextColors are the colors of the text and of what is behind it, nil for one
+// the terminal did not tell.
+func (s *Screen) TextColors() (text, ground color.Color) {
+	of := func(c int32) color.Color {
+		if c == 0 {
+			return nil
+		}
+		return color.RGBA{uint8(c >> 16), uint8(c >> 8), uint8(c), 0xff}
+	}
+	if s.graphics == nil {
+		return nil, nil
+	}
+	return of(s.graphics.text.Load()), of(s.graphics.ground.Load())
+}
 
 // asksGraphics reports whether the terminal named term is asked: an old one
 // would print the question. tmux and screen keep it from the terminal they
@@ -148,7 +188,7 @@ func asksGraphics(term string) bool {
 // hear looks for the answers in what the terminal sends. Those of the protocol
 // are left there, which tcell passes over; of the others see tty.
 func (g *graphics) hear(b []byte) {
-	const longest = 128
+	const longest = 160
 	g.tail = append(g.tail, b...)
 	if m := cellSize.FindSubmatch(g.tail); m != nil {
 		h, _ := strconv.Atoi(string(m[1]))
@@ -159,6 +199,7 @@ func (g *graphics) hear(b []byte) {
 	if answered.Match(g.tail) && !g.known.Swap(true) {
 		g.told()
 	}
+	g.hearColors()
 	g.hearSixels()
 	if len(g.tail) > longest {
 		g.tail = append(g.tail[:0], g.tail[len(g.tail)-longest:]...)

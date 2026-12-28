@@ -267,8 +267,8 @@ func (v *chatView) stops(m model.Message) (out []linkPlace) {
 		return nil
 	}
 	linksOf := func(part model.Message) (out []linkPlace) {
-		_, links := v.words(part)
-		for _, k := range links {
+		_, in := v.words(part)
+		for _, k := range in.links {
 			out = append(out, k.place)
 		}
 		return out
@@ -352,8 +352,8 @@ func (v *chatView) chosenLink() (linkAt, bool) {
 	if !ok {
 		return linkAt{}, false
 	}
-	if _, links := v.words(m); v.link.n <= len(links) {
-		return links[v.link.n-1], true
+	if _, in := v.words(m); v.link.n <= len(in.links) {
+		return in.links[v.link.n-1], true
 	}
 	return linkAt{}, false
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"regexp"
 	"strings"
@@ -260,5 +261,18 @@ func TestPicturesSideBySide(t *testing.T) {
 	want := []string{"a=d,d=a,q=2", "2;7 a=p,i=2,p=1,x=0,y=0,w=50,h=30,c=5,r=2,C=1,q=2", "2;2 a=p,i=1,p=2,x=0,y=0,w=40,h=45,c=4,r=3,C=1,q=2"}
 	if got := out.take(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestTextColors(t *testing.T) {
+	s, _, _ := graphicsScreen(t)
+	if text, ground := s.TextColors(); text != nil || ground != nil {
+		t.Errorf("not told, they are %v and %v", text, ground)
+	}
+	s.graphics.hear([]byte("\x1b]10;rgb:fcfc/ff"))
+	s.graphics.hear([]byte("ff/0000\x1b\\\x1b]11;rgb:00/00/00\x07"))
+	text, ground := s.TextColors()
+	if text != (color.RGBA{0xfc, 0xff, 0, 0xff}) || ground != (color.RGBA{0, 0, 0, 0xff}) {
+		t.Errorf("told %v and %v", text, ground)
 	}
 }

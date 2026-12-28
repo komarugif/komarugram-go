@@ -147,6 +147,7 @@ type App struct {
 	composers map[int64]*tview.TextArea
 	filter    *filters.Filter
 	pictures  pictures
+	stickers  stickers
 	// graphics is whether the terminal shows pictures in pixels, and sixel
 	// whether it does so by sixels.
 	graphics, sixel bool
@@ -267,6 +268,7 @@ func (a *App) Run(ctx context.Context, screen tcell.Screen) error {
 	defer cancel()
 	a.ctx = ctx
 	defer a.close()
+	defer a.stickers.close()
 	a.app.SetScreen(screen).EnablePaste(true)
 	a.running = true
 	a.setFocus()
