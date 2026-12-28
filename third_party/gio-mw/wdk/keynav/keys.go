@@ -66,7 +66,7 @@ func (k *Keys) Menu(gtx layout.Context, holder event.Tag, w layout.Widget) layou
 	k.menu = true
 	if k.holder = holder; holder == nil {
 		k.holder = k
-		event.Op(gtx.Ops, k)
+		focusTarget(gtx, k)
 		// The filter makes it one that can have the focus.
 		for {
 			if _, ok := gtx.Event(key.FocusFilter{Target: k}); !ok {

@@ -112,6 +112,15 @@ func (w *keyWindow) until(what string, done func() bool) {
 	waitFor(w.t, what, w.frame, done)
 }
 
+// click clicks what is at.
+func (w *keyWindow) click(at f32.Point) {
+	w.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at},
+		pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+	w.frame()
+	w.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
+	w.frames(30)
+}
+
 // rightClick opens the menu of what is at.
 func (w *keyWindow) rightClick(at f32.Point) {
 	w.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: at},
@@ -330,37 +339,48 @@ func TestKeyboardChatMenu(t *testing.T) {
 	w.until("the dialog that asks to delete the chat", func() bool { return a.removal.modal.Entered() })
 }
 
-// Escape closes the menus that take the keyboard, and what had it has it
-// again.
-func TestKeyboardMenuEscape(t *testing.T) {
+// Escape, and a press beside them, close the menus that take the keyboard,
+// and what had it has it again.
+func TestKeyboardMenuCloses(t *testing.T) {
 	w := newKeyWindow(t, folderSection(0, false))
 	a := w.app
 	id := a.chats.shown[2]
 	a.open(chatPick{ID: id})
-	field := &a.history.composer.draft(id).editor
+	c := a.history.composer
+	field := &c.draft(id).editor
 	w.until("the message field to take the keyboard", func() bool { return w.focused(field) })
-	message := f32.Pt(800, 600)
+	message, beside := f32.Pt(800, 600), f32.Pt(520, 700)
+	click := func(c *widget.Clickable) func() {
+		return func() { c.Click(); w.frames(30) }
+	}
+	ways := map[string]func(){
+		"Escape":            func() { w.press(key.NameEscape) },
+		"a press beside it": func() { w.click(beside) },
+	}
 	for name, menu := range map[string]struct {
 		open  func()
 		shown *bool
-		keys  *keynav.Keys
 	}{
-		"more":    {func() { a.sidebar.more.click.Click(); w.frames(30) }, &a.sidebar.moreOpen, &a.sidebar.moreMenu.keys},
-		"message": {func() { w.rightClick(message) }, &a.history.messageMenu.open, &a.history.messageMenu.menu.keys},
-		"attach":  {func() { a.history.composer.attach.click.Click(); w.frames(30) }, &a.history.composer.attachOpen, &a.history.composer.attachMenu.keys},
+		"more":    {click(&a.sidebar.more.click), &a.sidebar.moreOpen},
+		"message": {func() { w.rightClick(message) }, &a.history.messageMenu.open},
+		"header":  {click(&a.history.chatMenu.more.click), &a.history.chatMenu.open},
+		"attach":  {click(&c.attach.click), &c.attachOpen},
 	} {
-		menu.open()
-		if !*menu.shown {
-			t.Fatalf("%s: the menu did not open", name)
+		for way, closes := range ways {
+			menu.open()
+			if !*menu.shown {
+				t.Fatalf("%s: the menu did not open", name)
+			}
+			if w.focused(field) {
+				t.Fatalf("%s: the message field kept the keyboard", name)
+			}
+			closes()
+			if *menu.shown {
+				t.Errorf("%s: %s left the menu open", name, way)
+				w.press(key.NameEscape)
+			}
+			w.until(name+": the message field to take the keyboard back", func() bool { return w.focused(field) })
 		}
-		if w.focused(field) {
-			t.Fatalf("%s: the message field kept the keyboard", name)
-		}
-		w.press(key.NameEscape)
-		if *menu.shown {
-			t.Fatalf("%s: Escape left the menu open", name)
-		}
-		w.until(name+": the message field to take the keyboard back", func() bool { return w.focused(field) })
 	}
 }
 

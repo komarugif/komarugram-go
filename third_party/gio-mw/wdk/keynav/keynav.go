@@ -563,9 +563,17 @@ func (n *Nav) focus(gtx layout.Context, to *item) {
 func (n *Nav) park(gtx layout.Context, l *list, last bool) {
 	n.parkedAt, n.parkedLast = l.tag, last
 	drain(gtx.Source, key.FocusFilter{Target: &n.parked})
-	event.Op(gtx.Ops, &n.parked)
+	focusTarget(gtx, &n.parked)
 	gtx.Execute(key.FocusCmd{Tag: &n.parked})
 	gtx.Execute(op.InvalidateCmd{})
+}
+
+// focusTarget makes tag one that can have the focus, and nothing else: in an
+// area of no size, as without one it is of all the area around, and takes
+// the presses that are for what lies there.
+func focusTarget(gtx layout.Context, tag event.Tag) {
+	defer clip.Rect{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, tag)
 }
 
 func (n *Nav) unpark(gtx layout.Context) {
