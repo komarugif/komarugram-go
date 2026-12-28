@@ -21,14 +21,15 @@ import (
 // chat's scheduled messages, which count from 1. ahead is its clock minus
 // the client's.
 type laterServer struct {
-	mu        sync.Mutex
-	ahead     time.Duration
-	next      int
-	files     int64
-	dates     []int
-	atOnce    []string
-	told      []string
-	scheduled map[int]bool
+	mu            sync.Mutex
+	ahead         time.Duration
+	next          int
+	files         int64
+	dates         []int
+	forwardSilent bool
+	atOnce        []string
+	told          []string
+	scheduled     map[int]bool
 	// past has the messages due already, as those of a client long away.
 	past bool
 }
@@ -63,6 +64,7 @@ func (l *laterServer) client() *tg.Client {
 			l.atOnce = append(l.atOnce, r.Message)
 			return &tg.UpdateShortSentMessage{ID: 90, Out: true, Date: 10}, nil
 		case *tg.MessagesForwardMessagesRequest:
+			l.forwardSilent = r.Silent
 			date, _ := r.GetScheduleDate()
 			return take(date, r.RandomID...), nil
 		case *tg.MessagesSendMediaRequest:

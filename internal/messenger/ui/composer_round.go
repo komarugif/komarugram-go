@@ -319,17 +319,17 @@ func roundError(err error) string {
 	return "record.video_problem"
 }
 
-func (c *messageComposer) sendRound(gtx layout.Context, s *roundSession) {
+func (c *messageComposer) sendRound(gtx layout.Context, s *roundSession, choice delivery) {
 	result := s.ready
 	s.ready = nil
 	s.cancel()
 	c.recording = nil
 	c.control.phase = recordSending
 	c.recorded[result.Path] = true
-	c.submit(c.chat, model.OutgoingMessage{Path: result.Path, Round: &model.RoundNote{Side: roundvideo.Side, Duration: result.Duration, Thumbnail: result.Thumbnail}})
+	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Path: result.Path, Round: &model.RoundNote{Side: roundvideo.Side, Duration: result.Duration, Thumbnail: result.Thumbnail}})
 	if c.draft(c.chat).sending {
 		b := &c.control
-		if b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
+		if choice.when.IsZero() && b.still != nil && !b.preview.Empty() && wdk.AnimationEnabled(gtx, wdk.AnimationMessageSend) {
 			b.departure = roundDeparture{chat: c.chat, from: b.preview, until: gtx.Now.Add(token.DurationMedium4)}
 		}
 	} else {
@@ -357,8 +357,8 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 			return
 		}
 		s.ready = &done.result
-		if !done.result.Full || b.phase == recordFinalizing {
-			c.sendRound(gtx, s)
+		if !c.recording.waiting && (!done.result.Full || b.phase == recordFinalizing) {
+			c.sendRound(gtx, s, delivery{})
 			return
 		}
 		b.phase = recordReview
@@ -367,7 +367,7 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 	default:
 	}
 	if send && s.ready != nil {
-		c.sendRound(gtx, s)
+		c.sendRound(gtx, s, delivery{})
 		return
 	}
 	if b.phase == recordReview {
@@ -376,7 +376,7 @@ func (c *messageComposer) updateRound(gtx layout.Context, l localization.Catalog
 	}
 	flip := b.flip.Clicked(gtx)
 	if b.phase == recordActive {
-		if send {
+		if send || c.recording.waiting {
 			select {
 			case s.commands <- roundvideo.Finish:
 				b.phase = recordFinalizing
@@ -426,6 +426,13 @@ func (p *chatPage) layoutComposer(gtx layout.Context, chat int64, l localization
 		c.Layout(gtx, chat, l, p, animate, backdrop)
 		c.layoutRecordOverlay(gtx, p, l, top)
 		b.tips.layout(gtx)
+		// Video controls are replayed above the chat and its dialogs.
+		if r := c.recording; r != nil && r.menu != nil {
+			r.menu.layout(gtx, p.menuBackdrop(), image.Pt(gtx.Constraints.Max.X-gtx.Dp(16), c.top-gtx.Dp(4)), l)
+			if r.menu.dialog.modal.Shown() {
+				r.menu.dialog.layout(gtx, l)
+			}
+		}
 	}
 	if (c.recording == nil || c.recording.round == nil) && b.shade == 0 {
 		draw()

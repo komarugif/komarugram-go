@@ -45,6 +45,7 @@ type filesBox struct {
 	paste             *byte
 	list              scroll.List
 	add, cancel, send surface
+	sendMenu          sendMenu
 	mode              tabRow
 	group, quality    *checkbox.Checkboxes[string]
 	// viewing is set while the viewer shows the files.
@@ -153,11 +154,15 @@ func (b *filesBox) Shown() bool { return b.modal.Shown() }
 // it with the files to go as documents, as the "File" of the attachment menu
 // does.
 func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) {
+	if b.sendMenu.open || b.sendMenu.dialog.modal.Shown() || b.convert.modal.Shown() {
+		return
+	}
 	if !b.modal.Shown() || b.modal.closing {
 		b.generation++
 		// A clipboard reply belongs to this opening of the box.
 		b.paste = new(byte)
 		b.files = nil
+		b.sendMenu = sendMenu{}
 		b.way = sendfiles.Way{Group: true, Documents: documents}
 		b.mode = tabRow{}
 		b.drag = boxDrag{}
@@ -287,6 +292,7 @@ func boxThumbnail(ctx context.Context, ffmpeg string, f sendfiles.File) *image.R
 func (b *filesBox) close() {
 	b.generation++
 	b.files = nil
+	b.sendMenu = sendMenu{}
 	b.modal.Hide()
 	if b.convert.job != nil {
 		b.convert.job.stop()
@@ -350,6 +356,10 @@ func captionLength(text string) int { return len(utf16.Encode([]rune(text))) }
 
 // sendFiles sends what the box holds, once it can.
 func (c *messageComposer) sendFiles(l localization.Catalog) {
+	c.sendFilesWith(l, delivery{})
+}
+
+func (c *messageComposer) sendFilesWith(l localization.Catalog, choice delivery) {
 	b := &c.files
 	if !b.ready() || b.modal.closing {
 		return
@@ -368,13 +378,14 @@ func (c *messageComposer) sendFiles(l localization.Catalog) {
 	}
 	if len(c.toConvert()) > 0 {
 		b.convert.askConvert()
+		b.convert.delivery = choice
 		return
 	}
-	c.submitFiles()
+	c.submitFiles(choice)
 }
 
 // submitFiles sends what the box holds, as it is.
-func (c *messageComposer) submitFiles() {
+func (c *messageComposer) submitFiles(choice delivery) {
 	b := &c.files
 	caption := strings.TrimSpace(b.caption.Text())
 	paths := make([]string, len(b.files))
@@ -382,7 +393,7 @@ func (c *messageComposer) submitFiles() {
 		paths[i] = f.Path
 	}
 	way := b.way
-	c.submit(c.chat, model.OutgoingMessage{Text: caption, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
+	c.submit(c.chat, model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: caption, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
 	for _, path := range paths {
 		if _, temporary := c.pasted[path]; temporary {
 			c.uploading[path] = true
@@ -449,6 +460,15 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		}
 		b.tips = tooltips{}
 		return
+	}
+	if !b.modal.closing && !b.viewing && !b.convert.modal.Shown() {
+		target := c.targetFor(p, b.ready() && !c.draft(c.chat).sending, len(b.files) == 1)
+		if b.sendMenu.update(gtx, target, l, &b.send, func(choice delivery) { c.sendFilesWith(l, choice) }) {
+			gtx = gtx.Disabled()
+			if !b.sendMenu.open && !b.sendMenu.dialog.modal.Shown() {
+				b.modal.focus = true
+			}
+		}
 	}
 	if !b.modal.closing {
 		if _, err := c.updatePaste(gtx, &b.caption, b.paste); err != nil {
@@ -576,6 +596,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		return
 	}
 	if !b.viewing {
+		b.sendMenu.over(top, l, &b.modal)
 		c.layoutConvert(top, l)
 	}
 }
@@ -743,7 +764,7 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &b.cancel, l.T("history.cancel")) }),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							sendGtx.Constraints = gtx.Constraints
-							return textButton(sendGtx, &b.send, l.T("composer.send"))
+							return b.sendMenu.button(sendGtx, &b.send, l.T("composer.send"))
 						}),
 					)
 				}),

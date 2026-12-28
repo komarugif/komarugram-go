@@ -530,6 +530,15 @@ func composerRender(t *testing.T) {
 			}
 		}
 		h.p.composer.files.convert.askConvert()
+	case "forward-schedule":
+		h.scheduleForward(t)
+	case "inline-schedule":
+		h.openInlineSchedule(t)
+	case "media-menu", "media-schedule":
+		b := h.scheduledFiles(t, false, "photo", "photo", "photo")
+		if os.Getenv("COMPOSER_VIEW") == "media-schedule" {
+			b.sendMenu.later.click.Click()
+		}
 	case "files", "files-one", "files-documents", "files-many", "files-caption", "files-music", "files-spoiler", "files-drag":
 		// The box for sending files, with what it shows for each way.
 		h.p.composer.pickerOpen = false

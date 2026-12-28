@@ -58,7 +58,7 @@ func TestScheduledSendSeparateFromGhost(t *testing.T) {
 	if err := s.Send(ctx, 5, model.OutgoingMessage{RandomID: 1, Text: "tomorrow", Schedule: when}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.queueForward(ctx, 5, []model.MessageID{2, 3}, 5, true, model.ForwardOptions{Schedule: model.Schedule{WhenOnline: true}}); err != nil {
+	if err := s.queueForward(ctx, 5, []model.MessageID{2, 3}, 5, true, model.ForwardOptions{Schedule: model.Schedule{WhenOnline: true}, Silent: true}); err != nil {
 		t.Fatal(err)
 	}
 	if rows, err := s.Cache().Outgoing(ctx); err != nil || len(rows) != 0 {
@@ -76,7 +76,11 @@ func TestScheduledSendSeparateFromGhost(t *testing.T) {
 	}
 	l.mu.Lock()
 	dates := slices.Clone(l.dates)
+	silent := l.forwardSilent
 	l.mu.Unlock()
+	if !silent {
+		t.Fatal("scheduled forward lost its silent flag")
+	}
 	if len(dates) != 3 || dates[0] != int(when.At.Unix()) || dates[1] != scheduledWhenOnline || dates[2] >= dates[0] {
 		t.Fatalf("dates %v", dates)
 	}

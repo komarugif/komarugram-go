@@ -1449,7 +1449,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	// Keep the popup above the jump buttons and reaction counters.
 	if p.composer != nil {
 		_, right := barSides(gtx, size.X, classic)
-		p.composer.sendMenu.layout(gtx, p, image.Pt(right, end-gtx.Dp(4)), l)
+		p.composer.sendMenu.layout(gtx, p.menuBackdrop(), image.Pt(right, end-gtx.Dp(4)), l)
 	}
 	p.logPaging(history)
 	// Far in the skeletons, the history leaps there; near the first loaded

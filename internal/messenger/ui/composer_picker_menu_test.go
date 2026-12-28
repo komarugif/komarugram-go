@@ -260,6 +260,7 @@ func pickerMenuRender(t *testing.T) {
 	for _, tab := range []model.PickerTab{model.PickerStickers, model.PickerGIF} {
 		h := newPickerMenuHarness(t, tab)
 		c := h.p.composer
+		c.chat = 2
 		file := strings.TrimSuffix(path, ".png") + "-picker.png"
 		if tab == model.PickerGIF {
 			file = strings.TrimSuffix(path, ".png") + "-picker-gif.png"

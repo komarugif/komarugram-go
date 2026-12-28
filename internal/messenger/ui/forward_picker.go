@@ -45,6 +45,7 @@ type forwardPicker struct {
 	omitAlbumCaptions        map[model.MessageID]bool
 	dropAuthor, dropCaptions *checkbox.Checkboxes[string]
 	back, confirm            surface
+	sendMenu                 *sendMenu
 	chatPickerList
 	modal   modal
 	cancel  surface
@@ -87,6 +88,10 @@ func (f *forwardPicker) several() bool { return !f.inline && f.shareURL == "" }
 
 // open opens the picker, its search empty; the search takes the keyboard.
 func (f *forwardPicker) open(gtx layout.Context) {
+	f.sendMenu = nil
+	if _, ok := f.source.(model.ScheduledMessagesStore); ok && (f.allowOptions || len(f.songs) > 0) && !f.inline && !f.prepared && f.shareURL == "" {
+		f.sendMenu = new(sendMenu)
+	}
 	f.goToMessage = false
 	f.goTo = checkbox.NewCheckboxes([]string{"go"}, nil, func(values []string) {
 		f.goToMessage = len(values) > 0
@@ -169,13 +174,14 @@ func (f *forwardPicker) forwardTo(ctx context.Context, source any, invalidate fu
 		}
 		send := composer.Send
 		paced := len(f.chosen) > 1
+		options := f.options
 		if queue, ok := source.(model.OutboxStore); ok && paced {
 			send = queue.QueueMessage
 		}
 		f.send(ctx, func(ctx context.Context, to int64) error {
 			for _, song := range songs {
 				item := &model.PickerItem{ID: song.Media.ID, Media: song}
-				if err := send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item, Paced: paced}); err != nil {
+				if err := send(ctx, to, model.OutgoingMessage{RandomID: randomMessageID(), Item: item, Paced: paced, Schedule: options.Schedule, Silent: options.Silent}); err != nil {
 					return err
 				}
 			}
@@ -251,6 +257,9 @@ func (f *forwardPicker) result(l localization.Catalog) (told string, done bool) 
 			names = append(names, l.ChatTitle(c))
 		}
 		return l.Format("history.forward_failed_to", map[string]string{"chats": strings.Join(names, ", "), "error": mediaErrorText(r.err)}), true
+	}
+	if !f.options.Schedule.IsZero() {
+		return scheduledNotice(f.options.Schedule, l), true
 	}
 	if len(f.chosen) > 1 {
 		return l.Count("history.forwarding", len(f.chosen), nil), true
@@ -411,6 +420,23 @@ func (f *forwardPicker) heading(l localization.Catalog) string {
 // layoutConfirmation asks before sending, keeping the picker and its search,
 // with the chats picked, when they are several, and what goes to them.
 func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Catalog, avatar avatarLayout) bool {
+	top := gtx
+	if m := f.sendMenu; m != nil && !f.busy && !f.modal.closing {
+		target := sendTarget{source: f.source, allowed: len(f.chosen) > 0, repeat: len(f.ids)+len(f.songs) == 1}
+		if len(f.chosen) == 1 {
+			target.kind, target.chat = f.chosen[0].Kind, f.chosen[0].ID
+		}
+		confirmed := false
+		if m.update(gtx, target, l, &f.confirm, func(choice delivery) {
+			f.options.Schedule, f.options.Silent = choice.when, choice.silent
+			confirmed = true
+		}) {
+			if confirmed {
+				return true
+			}
+			gtx = gtx.Disabled()
+		}
+	}
 	input := gtx
 	if f.busy {
 		input = input.Disabled()
@@ -430,6 +456,7 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 			f.modal.back()
 		}
 		if f.confirm.Clicked(gtx) && f.confirming {
+			f.options.Schedule, f.options.Silent = model.Schedule{}, false
 			return true
 		}
 	}
@@ -506,7 +533,12 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return textButton(gtx, &f.back, l.T("history.forward_back"))
 						}),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &f.confirm, text) }),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if f.sendMenu != nil {
+								return f.sendMenu.button(gtx, &f.confirm, text)
+							}
+							return textButton(gtx, &f.confirm, text)
+						}),
 					)
 				}),
 			)
@@ -514,6 +546,8 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 	})
 	if !shown {
 		f.preview.close()
+	} else if f.sendMenu != nil {
+		f.sendMenu.over(top, l, &f.modal)
 	}
 	return false
 }
@@ -522,7 +556,7 @@ func forwardWithOptions(ctx context.Context, source model.MessageForwarder, from
 	if s, ok := source.(model.MessageForwarderWithOptions); ok {
 		return s.ForwardMessagesWithOptions(ctx, from, ids, to, options)
 	}
-	if !options.Schedule.IsZero() || options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
+	if !options.Schedule.IsZero() || options.Silent || options.DropAuthor || options.DropCaptions || len(options.DropAlbumCaptions) > 0 {
 		return errors.New("forwarding options are not supported")
 	}
 	return source.ForwardMessages(ctx, from, ids, to)

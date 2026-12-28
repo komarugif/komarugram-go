@@ -71,7 +71,7 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 	if err := s.checkSchedule(target, options.Schedule); err != nil {
 		return err
 	}
-	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id, Paced: options.Paced, Schedule: options.Schedule}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
+	e := &outgoingEntry{Chat: to, Peer: target, Top: top, Request: model.OutgoingMessage{RandomID: id, Paced: options.Paced, Schedule: options.Schedule, Silent: options.Silent}, Created: time.Now(), Done: map[int64]int{}, Forward: &outgoingForward{Source: source, IDs: slices.Clone(ids)}, result: &outgoingResult{done: make(chan struct{})}}
 	if threadCopy != nil {
 		e.ThreadPost, e.Topic, e.ThreadTop = threadCopy.post, threadCopy.topic, threadCopy.top
 	}

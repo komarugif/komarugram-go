@@ -543,7 +543,7 @@ func (c *messageComposer) tellAction(chat int64) {
 		if c.control.phase == recordActive {
 			g.SendAction(c.recording.chat, model.ActionRecordRound)
 		}
-	case c.recording != nil:
+	case c.recording != nil && c.control.phase == recordActive:
 		g.SendAction(c.recording.chat, model.ActionRecordVoice)
 	case c.pickerOpen && c.tab == model.PickerStickers:
 		g.SendAction(chat, model.ActionChooseSticker)
@@ -604,6 +604,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 	}
 	if c.chat != chat {
 		c.sendMenu = sendMenu{}
+		c.sendConfirm.modal.Hide()
 		c.cancelRecording()
 		c.inline.reset()
 		c.inlineDismissed = ""
@@ -654,11 +655,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				c.forgetSent(r.chat)
 			}
 			if when := r.request.Schedule; r.err == nil && r.chat == chat && !when.IsZero() {
-				text := l.T("schedule.queued_online")
-				if !when.WhenOnline {
-					text = l.Format("schedule.queued", map[string]string{"date": dayOfMonth(l, when.At, gtx.Now, true) + " " + when.At.Format("15:04")})
-				}
-				p.toast.Show(text)
+				p.toast.Show(scheduledNotice(when, l))
 			}
 			if r.err == nil {
 				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
@@ -688,7 +685,9 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		case r := <-c.featuredResults:
 			c.takeFeaturedPack(r)
 		case r := <-c.voiceResults:
-			if r.err != nil {
+			if r.review != nil {
+				c.takeVoiceReview(r)
+			} else if r.err != nil {
 				c.draft(r.chat).err = r.err
 			} else if r.path != "" {
 				note := r.note
@@ -1307,6 +1306,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 					content = content.SetOpacity(0.38)
 				}
 				style := surfaceStyle{area: circle, radius: d / 2, background: content.SetOpacity(0), content: content, button: label}
+				if r := c.recording; r != nil && click == &c.send && r.menu != nil && !disabled {
+					defer r.menu.target(gtx, size)
+				}
 				if click == &c.send && !disabled && scheduleText {
 					defer c.sendMenu.target(gtx, size)
 				}
@@ -1526,6 +1528,20 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	c.layoutFieldMenu(gtx, d, p, l)
 	return layout.Dimensions{Size: size}
 }
+func (c *messageComposer) sendTasks(l localization.Catalog, choice delivery) {
+	msg := model.OutgoingMessage{Schedule: choice.when, Silent: choice.silent, Text: strings.TrimSpace(c.title.Text())}
+	for _, task := range strings.Split(c.tasks.Text(), "\n") {
+		if task = strings.TrimSpace(task); task != "" {
+			msg.Tasks = append(msg.Tasks, task)
+		}
+	}
+	if len(msg.Tasks) == 0 {
+		c.draft(c.chat).err = fmt.Errorf("%s", l.T("composer.items"))
+		return
+	}
+	c.submit(c.chat, msg)
+}
+
 func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog) {
 	if c.form != 0 {
 		c.formShown = c.form
@@ -1566,28 +1582,11 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 			}()
 		}
 		if c.confirm.Clicked(gtx) {
-			msg := model.OutgoingMessage{}
-			if form != 3 {
-				// The path typed opens the box, as a file chosen does.
-				if path := strings.TrimSpace(c.path.Text()); path != "" {
-					c.form = 0
-					c.files.addPaths(c, []string{path}, form == 2)
-				}
-			}
 			if form == 3 {
-				msg.Path = ""
-				msg.Text = strings.TrimSpace(c.title.Text())
-				for _, task := range strings.Split(c.tasks.Text(), "\n") {
-					if task = strings.TrimSpace(task); task != "" {
-						msg.Tasks = append(msg.Tasks, task)
-					}
-				}
-				if len(msg.Tasks) == 0 {
-					c.draft(c.chat).err = fmt.Errorf("%s", l.T("composer.items"))
-				}
-			}
-			if form == 3 && len(msg.Tasks) > 0 {
-				c.submit(c.chat, msg)
+				c.sendTasks(l, delivery{})
+			} else if path := strings.TrimSpace(c.path.Text()); path != "" {
+				c.form = 0
+				c.files.addPaths(c, []string{path}, form == 2)
 			}
 		}
 		return layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
@@ -1621,7 +1620,12 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 						return textButton(gtx, &c.browse, l.T("composer.browse"))
 					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return textButton(gtx, &c.cancelForm, l.T("composer.cancel"))
-					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &c.confirm, l.T("composer.send")) }))
+					}), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if form == 3 {
+							return c.sendMenu.button(gtx, &c.confirm, l.T("composer.send"))
+						}
+						return textButton(gtx, &c.confirm, l.T("composer.send"))
+					}))
 				}),
 			)
 		})

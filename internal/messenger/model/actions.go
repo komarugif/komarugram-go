@@ -7,6 +7,7 @@ import "context"
 // ForwardOptions control the schedule, attribution and captions of forwarded messages.
 type ForwardOptions struct {
 	Schedule     Schedule `json:",omitzero"`
+	Silent       bool     `json:",omitempty"`
 	DropAuthor   bool
 	DropCaptions bool // Only valid with DropAuthor.
 	// DropAlbumCaptions identifies the forwarded members of partial albums

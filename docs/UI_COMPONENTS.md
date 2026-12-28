@@ -1912,12 +1912,23 @@ search or caption should have it names that as the modal's `field`.
 
 ## Sending later
 
-The text Send slot uses `menuPress` and `contextMenu` for a right click or
-a held finger. `scheduleDialog` combines the shared calendar and time picker
-in a scrollable `modal`. It owns the ten-second minimum, one-year horizon,
+Each Send button owns a `sendMenu`. It uses `menuPress` and `contextMenu`
+for a right click or a held finger. Run `update` before handling a click
+or the Enter key. Draw the menu above the parent card with `over`.
+`sendTarget` describes the recipient and available choices. A forward
+takes these from its destination. A recording stops before the menu opens
+and stays ready for review if the user dismisses the menu or calendar.
+
+`scheduleDialog` combines the shared calendar and time picker in a
+scrollable `modal`. It owns the ten-second minimum, one-year horizon,
 reminders in Saved Messages, silent delivery and Premium repeat choices.
-Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder` or
-`schedule-repeat`.
+Only single messages can repeat, and inline results cannot. File conversion
+retains the chosen `delivery`. Picker and inline menus capture the item
+or query result before opening the calendar.
+
+Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder`,
+`schedule-repeat`, `media-menu`, `media-schedule`, `forward-schedule` or
+`inline-schedule`. The `picker-menu` render covers stickers and GIFs.
 
 The calendar button in an empty composer opens `scheduledView` for the
 chat or topic. It uses `overlayView` for the list, message bubbles and
