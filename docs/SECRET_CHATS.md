@@ -226,6 +226,16 @@ expired targets and queues the deletion in one local transaction. Each
 encrypted service message carries at most 1024 IDs. Private rows stay outside
 `Store.Chats`, which also supplies cloud destinations.
 
+Visible messages deleted by either participant or by the timer use the
+history's fade or dissolve effect. The transcript, search and viewer
+drop the message immediately. The effect replays a drawing in memory
+using only decoded pictures. It starts no download and is discarded
+when the history is hidden.
+
+The private viewer tracks the clicked tile before the first opening and
+uses the same transition settings as the ordinary viewer. Expiry interrupts
+the transition and releases the thumbnail along with the gallery.
+
 The standard `chatPage` renders the history, message menus and composer.
 Replies use the peer's random message identifier on the wire and the
 signed local slot in the UI. The protected database stores only the link.

@@ -62,6 +62,9 @@ type goneRow struct {
 	// and sprite where it is in the picture of the messages that went
 	// with it.
 	body, sprite image.Rectangle
+	// Private rows are drawn once, before the media cache drops them.
+	frozen *op.CallOp
+	bounds image.Rectangle
 }
 
 // leaving are the messages erased together, on their way out of view.
@@ -133,7 +136,11 @@ type rowParts struct{ date, cut int }
 // in view that stays is, to move from.
 func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.RenderEnvironment) (rows []goneRow, olds map[model.MessageID]oldRow, anchor model.MessageID) {
 	source, ok := p.source.(model.ErasedMessages)
-	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) || !p.restored || p.heights == nil || env != p.env || len(next) >= len(p.messages) {
+	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) || !p.restored || p.heights == nil || env != p.env {
+		return nil, nil, 0
+	}
+	// An expiry and an arrival can share the same private snapshot.
+	if len(next) >= len(p.messages) && (p.secret == nil || len(p.secret.data.erased) == 0) {
 		return nil, nil, 0
 	}
 	above := len(p.above)
@@ -442,6 +449,11 @@ func (p *chatPage) layoutGone(gtx, rows layout.Context, lv *leaving, l localizat
 		}
 	}
 	if lv.dust != nil {
+		if p.secret != nil {
+			// The particles own their pixels now. Release the drawing
+			// commands and their references to the original message.
+			lv.rows = nil
+		}
 		return lv.dust.layout(gtx)
 	}
 	opacity := float32(1)
@@ -455,10 +467,10 @@ func (p *chatPage) layoutGone(gtx, rows layout.Context, lv *leaving, l localizat
 	for i := range lv.rows {
 		g := &lv.rows[i]
 		record := op.Record(gtx.Ops)
-		r := p.goneRow(rows, g, l)
+		bounds := p.goneRow(rows, g, l)
 		call := record.Stop()
 		// Its bubble where it was, whatever the row has over it now.
-		stack := op.Offset(g.body.Min.Sub(image.Pt(r.bodyLeft, r.bodyTop))).Push(gtx.Ops)
+		stack := op.Offset(g.body.Min.Sub(bounds.Min)).Push(gtx.Ops)
 		fade := paint.PushOpacity(gtx.Ops, opacity)
 		call.Add(gtx.Ops)
 		fade.Pop()
@@ -468,14 +480,37 @@ func (p *chatPage) layoutGone(gtx, rows layout.Context, lv *leaving, l localizat
 }
 
 // goneRow lays out the row of a message that left as it was, without the
-// date over it, and returns what the history keeps of it.
-func (p *chatPage) goneRow(gtx layout.Context, g *goneRow, l localization.Catalog) *messageRow {
+// date over it, and returns the bounds of its bubble.
+func (p *chatPage) goneRow(gtx layout.Context, g *goneRow, l localization.Catalog) image.Rectangle {
+	if g.frozen != nil {
+		g.frozen.Add(gtx.Ops)
+		return g.bounds
+	}
+	target := gtx.Ops
+	var record op.MacroOp
+	if p.secret != nil {
+		// Record only what is already available. A fading row must never
+		// restart a download or reopen an expired attachment.
+		defer p.media.SetQuiet(p.media.Quiet())
+		p.media.SetQuiet(true)
+		gtx = withoutEffects(gtx)
+		gtx.Ops = new(op.Ops)
+		record = op.Record(gtx.Ops)
+	}
 	id := g.msg.Key.MessageID
 	// The history forgets the rows of messages it has not.
 	p.rows[id] = g.row
 	p.row(gtx, g.msg, false, g.join, l, false)
 	g.row = p.rows[id]
-	return g.row
+	bounds := image.Rectangle{Max: g.row.bodySize}.Add(image.Pt(g.row.bodyLeft, g.row.bodyTop))
+	if p.secret != nil {
+		draw := record.Stop()
+		draw.Add(target)
+		g.frozen, g.bounds = &draw, bounds
+		delete(p.rows, id)
+		g.row, g.msg = nil, model.Message{Key: g.msg.Key}
+	}
+	return bounds
 }
 
 // follow moves lv with the history as it scrolls.
@@ -519,17 +554,17 @@ func (p *chatPage) askPicture(rows layout.Context, lv *leaving, l localization.C
 		g := &lv.rows[i]
 		stack := op.Offset(image.Pt(0, y)).Push(ops)
 		record := op.Record(ops)
-		r := p.goneRow(sgtx, g, l)
+		bounds := p.goneRow(sgtx, g, l)
 		call := record.Stop()
 		// Its bubble alone: what the row has beside it stays.
-		g.sprite = image.Rectangle{Max: r.bodySize}.Add(image.Pt(r.bodyLeft, y))
-		area := clip.Rect{Max: image.Pt(sgtx.Constraints.Max.X, r.bodySize.Y)}.Push(ops)
-		shift := op.Offset(image.Pt(0, -r.bodyTop)).Push(ops)
+		g.sprite = bounds.Add(image.Pt(0, y-bounds.Min.Y))
+		area := clip.Rect{Max: image.Pt(sgtx.Constraints.Max.X, bounds.Dy())}.Push(ops)
+		shift := op.Offset(image.Pt(0, -bounds.Min.Y)).Push(ops)
 		call.Add(ops)
 		shift.Pop()
 		area.Pop()
 		stack.Pop()
-		y += r.bodySize.Y
+		y += bounds.Dy()
 	}
 	size := image.Pt(sgtx.Constraints.Max.X, y)
 	if size.X <= 0 || y <= 0 || y > snapshotMaxHeight {

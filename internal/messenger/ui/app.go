@@ -2204,6 +2204,16 @@ func (a *App) openGifted(chat model.Chat) {
 	a.window.Invalidate()
 }
 
+// The private viewer follows the same input and animation passes as the
+// ordinary one. Look it up again after layout, which can expire its photo.
+func (a *App) chatViewers() [2]*mediaViewer {
+	viewers := [2]*mediaViewer{a.viewer}
+	if a.secrets.inChat() {
+		viewers[1] = a.secrets.viewer
+	}
+	return viewers
+}
+
 // Layout implements appwindow.Content.
 func (a *App) Layout(gtx layout.Context) {
 	if src, ok := a.store.(model.MediaActivitySource); ok {
@@ -2430,8 +2440,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		}
 	}
 	animate := a.window.Motion.AnimationsEnabled()
-	if a.viewer != nil && animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-		a.viewer.openPointer.update(gtx)
+	trackTiles := animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment)
+	if trackTiles {
+		for _, v := range a.chatViewers() {
+			if v != nil {
+				v.openPointer.update(gtx)
+			}
+		}
 	}
 	if a.viewer != nil && a.history.headAvatar.Clicked(gtx) {
 		if c, ok := a.selectedChat(); ok {
@@ -2465,9 +2480,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.history.themeShown, a.history.manageShown = false, false
 	}
 	overlayGtx := gtx
-	if a.viewer != nil {
-		a.viewer.updateOpening(gtx, animate)
-		a.viewer.updateClosingInput(gtx)
+	for _, v := range a.chatViewers() {
+		if v != nil {
+			v.updateOpening(gtx, animate)
+			v.updateClosingInput(gtx)
+		}
 	}
 	privateViewer := a.secrets.viewer != nil && a.secrets.viewer.open
 	if privateViewer || a.info != nil && a.info.visible {
@@ -2690,13 +2707,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if asked != nil {
 		viewerGtx = viewerGtx.Disabled()
 	}
-	if a.viewer != nil {
-		if animate && wdk.AnimationAllowed(gtx, wdk.AnimationViewerAttachment) {
-			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)
+	for _, v := range a.chatViewers() {
+		if v == nil {
+			continue
 		}
-		a.viewer.Layout(viewerGtx, a.catalog(), animate)
-	}
-	if v := a.secrets.viewer; v != nil && a.secrets.inChat() {
+		if trackTiles {
+			trackViewerRelease(overlayGtx, &v.openPointer, size)
+		}
 		v.Layout(viewerGtx, a.catalog(), animate)
 	}
 	a.layoutBoxViewer(viewerGtx)
@@ -3229,6 +3246,7 @@ func (a *App) SetMinimized(minimized bool) {
 	// minimized and as suspended, and with each change of it meanwhile.
 	if minimized && !a.outOfSight {
 		a.LockHidden()
+		a.secrets.hideEffects()
 	}
 	a.outOfSight = minimized
 }

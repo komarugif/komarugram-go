@@ -28,9 +28,12 @@ type secretConversation struct {
 	language   string
 	readOutbox model.MessageID
 	unread     map[model.MessageID]int
+	erased     map[model.MessageID]bool
+	forget     []string
 }
 
 var _ model.ConversationStore = (*secretConversation)(nil)
+var _ model.ErasedMessages = (*secretConversation)(nil)
 var _ model.ComposerStore = (*secretConversation)(nil)
 var _ model.StickerSetStore = (*secretConversation)(nil)
 var _ model.StickerSetCache = (*secretConversation)(nil)
@@ -75,6 +78,10 @@ func (s *secretConversation) HistorySince(id int64, revision uint64) (model.Hist
 		return h, false
 	}
 	return h, true
+}
+
+func (s *secretConversation) MessageErased(key model.MessageKey) bool {
+	return key.ChatID == s.id && s.erased[key.MessageID]
 }
 
 // The inbox supplies the whole history. No remote paging, persistent
@@ -228,13 +235,27 @@ func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog
 	})
 }
 
-func (p *secretPage) closeHistory() {
+// A hidden history must not replay expired messages on return.
+func (p *secretPage) hideEffects() {
+	if p.page != nil {
+		p.page.dropLeaving()
+		p.skipMotion = true
+	}
+}
+
+func (p *secretPage) dropViewer() {
 	if p.viewer != nil {
 		p.viewer.Destroy()
 		p.viewer = nil
+		p.page.tileViewer = nil
 	}
+}
+
+func (p *secretPage) closeHistory() {
+	p.dropViewer()
 	if page := p.page; page != nil {
 		p.page = nil
+		page.dropLeaving()
 		page.Close()
 	}
 	if p.data != nil {
@@ -332,6 +353,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		h.setTouch(&a.touch)
 		if main := a.history; main != nil {
 			h.classic, h.blur, h.overlays = main.classic, main.blur, main.overlays
+			h.deleteEffect = main.deleteEffect
 			h.shortcuts, h.composer.shortcuts, h.composer.input = main.shortcuts, main.composer.shortcuts, main.composer.input
 			h.frozen = main.frozen
 			h.stickers.menus = main.stickers.menus
@@ -375,23 +397,27 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			d.modal.Close()
 		}
 	}
-	var removed []string
+	// This is a complete transcript. Missing IDs were deleted locally,
+	// removed by the peer or expired, never paged out of the viewport.
 	for _, old := range s.history.Messages {
-		if old.Media != nil && !visible[int(old.Key.MessageID)] {
-			removed = append(removed, old.Media.ID)
+		if visible[int(old.Key.MessageID)] {
+			continue
+		}
+		if s.erased == nil {
+			s.erased = make(map[model.MessageID]bool)
+		}
+		s.erased[old.Key.MessageID] = true
+		if old.Media != nil {
+			s.forget = append(s.forget, old.Media.ID)
 		}
 	}
-	if len(removed) != 0 {
-		p.page.media.Forget(removed)
+	if len(s.forget) != 0 {
 		if files := p.page.files; files != nil && !files.shared {
 			files.Close()
 			p.page.files = nil
 		}
 		// The viewer also owns the album strip and prefetched neighbours.
-		if p.viewer != nil {
-			p.viewer.Destroy()
-			p.viewer = nil
-		}
+		p.dropViewer()
 		if current, _, _, ok := p.page.audio.current(); ok && !visible[int(current.Key.MessageID)] {
 			p.page.audio.stop()
 		}
@@ -448,6 +474,11 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			}
 		}
 		messages[i] = m
+		// Track the tile and window coordinates before the first click.
+		// The ordinary viewer must never receive a private thumbnail.
+		if p.viewer == nil && (m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF) {
+			p.mediaViewer(a)
+		}
 	}
 	s.history.Messages = messages
 	if search := &p.page.chatSearch; search.open && search.query != "" {
@@ -475,6 +506,7 @@ func (p *secretPage) mediaViewer(a *App) *mediaViewer {
 		v.pauseAudio = p.page.audio.pause
 		v.overlays = p.page.overlays
 		p.viewer = v
+		page.tileViewer = v
 	}
 	return p.viewer
 }
@@ -482,6 +514,16 @@ func (p *secretPage) mediaViewer(a *App) *mediaViewer {
 func (p *secretPage) layoutConversation(a *App, gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	p.prepare(a, gtx, l)
 	h := p.page
+	animate = animate && !p.skipMotion && !a.outOfSight
+	p.skipMotion = a.outOfSight
+	// Give the deletion effect this frame to record already decoded
+	// pictures. Neither the decoder nor the cache is needed afterwards.
+	if s := p.data; len(s.erased) != 0 {
+		defer func() {
+			h.media.Forget(s.forget)
+			s.erased, s.forget = nil, nil
+		}()
+	}
 	if h.takesFiles() && (p.viewer == nil || !p.viewer.open) {
 		a.drop.page = h
 	}

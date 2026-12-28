@@ -35,14 +35,15 @@ type secretDialog struct {
 	slot  int // position among dialogs in All Chats, excluding stories and archive
 }
 type secretSnapshot struct {
-	chats    []secretchat.Chat
-	messages []secretchat.Message
-	dialog   int64
-	revision uint64
-	err      error
-	action   secretchat.Action
-	op       secretchat.OperationKind
-	listed   bool
+	chats      []secretchat.Chat
+	messages   []secretchat.Message
+	dialog     int64
+	revision   uint64
+	err        error
+	readFailed bool
+	action     secretchat.Action
+	op         secretchat.OperationKind
+	listed     bool
 }
 
 type secretPage struct {
@@ -63,6 +64,7 @@ type secretPage struct {
 	viewer      *mediaViewer
 	data        *secretConversation
 	refresh     bool
+	skipMotion  bool
 	setup       *securityView
 	options     layout.List
 	readThrough int
@@ -139,6 +141,7 @@ func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
 				if model.SecretDialogID(c.ID) == r.dialog && c.Ready {
 					var readErr error
 					r.messages, readErr = store.SecretMessages(ctx, r.dialog, secretchat.Operation{})
+					r.readFailed = readErr != nil
 					if r.err == nil {
 						r.err = readErr
 					}
@@ -224,7 +227,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 				p.screen = "chat"
 				p.setup = nil
 			}
-		} else {
+		} else if !r.readFailed {
 			if changed {
 				p.screen = "chat"
 			}
@@ -361,6 +364,7 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 		p.selectPage(a)
 		return false
 	}
+	p.hideEffects()
 	a.shownChat.Store(p.chat.ID)
 	// Never hand the private selection to cloud history, previews or drafts.
 	return true

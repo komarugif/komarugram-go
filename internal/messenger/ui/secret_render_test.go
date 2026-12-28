@@ -26,6 +26,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 )
@@ -708,6 +709,7 @@ func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
 	rendering(t, func(t *testing.T) {
 		h := newColumnHarness(t, phoneSize)
 		h.now, h.animated = time.Now(), true
+		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
 		p := &h.a.secrets
 		*p = *demoSecretPage("chat", secretchat.Established)
 		p.store.(*privateDemo).offline = true
@@ -741,6 +743,9 @@ func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
 			t.Fatal("timed message did not expire")
 		}
 		still("expiry")
+		if len(p.page.leavings) != 1 || p.page.leavings[0].dissolves || p.page.leavings[0].rows[0].msg.Key.MessageID != -3 {
+			t.Fatal("only the expired message should fade offline")
+		}
 
 		// A real arrival must still lift the history, even after an
 		// outgoing message with a numerically greater ID.
@@ -764,6 +769,184 @@ func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
 		p.refresh = true
 		h.frame()
 		still("outgoing read receipt")
+	})
+}
+
+func TestSecretLastMessagesLeave(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		p.messages = p.messages[:2]
+		h.frame()
+		page := p.page
+		page.selection.setRow(-2, true)
+		page.selection.setRow(2, true)
+		h.frame()
+		h.click(h.a.catalog().T("history.select_delete"), 0)
+		d := p.store.(*privateDemo)
+		d.history = d.history[:2]
+		h.animated = true
+		h.click(h.a.catalog().T("delete.confirm"), -1)
+		waitFor(t, "private history cleared", h.frame, func() bool { return len(page.messages) == 0 })
+		if len(page.leavings) != 1 || len(page.leavings[0].rows) != 2 || page.moves != nil {
+			t.Fatal("the last two messages should leave together")
+		}
+		h.now = h.now.Add(leaveMove)
+		h.frame()
+		if len(page.leavings) != 0 || !h.shows(h.a.catalog().T("secret_chat.key")) {
+			t.Fatal("empty history did not replace the effect")
+		}
+	})
+}
+
+func TestSecretDeletionAndArrival(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now, h.animated = time.Now(), true
+		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		h.frame()
+		// The peer deleted one message and sent another between frames.
+		d.history = append(slices.Clone(d.history[1:]), secretchat.Message{LocalID: -4, Text: "new", Read: true, Date: int(h.now.Unix())})
+		p.dirty = true
+		h.frame()
+		waitFor(t, "new private message", h.frame, func() bool { return p.page.hasMessage(-4) })
+		if len(p.page.leavings) != 1 || p.page.leavings[0].rows[0].msg.Key.MessageID != -2 || p.page.flights[-4] == nil {
+			t.Fatal("an arrival masked a deletion")
+		}
+		h.disabled = wdk.AnimationMessageDelete
+		p.messages[0].Expires = h.now.Unix()
+		h.frame()
+		if len(p.page.leavings) != 0 || p.page.moves != nil || p.page.hasMessage(2) {
+			t.Fatal("disabled deletion effect kept expired content")
+		}
+	})
+}
+
+func openSecretPhoto(t *testing.T, h *columnHarness) *mediaViewer {
+	t.Helper()
+	p := &h.a.secrets
+	*p = *demoSecretPage("chat", secretchat.Established)
+	var photo bytes.Buffer
+	if err := png.Encode(&photo, gradientImage(640, 480, 2)); err != nil {
+		t.Fatal(err)
+	}
+	p.store.(*privateDemo).photo = photo.Bytes()
+	p.messages[3].Attachment = &secretchat.Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "secret/expiry", Width: 640, Height: 480, Size: int64(photo.Len()), MIMEType: "image/png"}}
+	h.frame()
+	waitFor(t, "private photo decoded", h.frame, func() bool {
+		_, size := p.page.media.Stats()
+		return size > 0
+	})
+	h.frame()
+	page := p.page
+	r := page.rows[3]
+	pos := page.list.Position
+	top := h.size.Y - page.viewHeight + int(page.heights.Prefix(3)-page.heights.Prefix(pos.First)) - pos.Offset
+	at := image.Pt(r.bodyLeft, top+r.bodyTop).Add(r.bodySize.Div(2))
+	h.mouse(layout.FPt(at), pointer.ButtonPrimary)
+	v := p.viewer
+	if v == nil || !v.open || v.current != 3 || h.a.viewer.open || v.opening.source == nil || v.opening.tile.picture == nil || !at.In(v.opening.tile.visible) {
+		t.Fatalf("first click at %v did not open the private viewer from its tile", at)
+	}
+	return v
+}
+
+func TestSecretPhotoExpiry(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.animated = true
+		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		v := openSecretPhoto(t, h)
+		h.frame()
+		p := &h.a.secrets
+		p.messages[3].Expires = h.now.Unix()
+		h.frame()
+		if v.open || v.opening.tile.picture != nil || p.page.tileViewer != nil || p.viewer != nil {
+			t.Fatal("expiry during opening kept the private viewer or its thumbnail")
+		}
+		h.frame()
+		if entries, _ := p.page.media.Stats(); entries != 0 || p.page.hasMessage(3) || len(p.page.leavings) != 1 {
+			t.Fatal("fading a photo retained or reloaded its media")
+		}
+		h.a.SetMinimized(true)
+		p.messages[2].Expires = h.now.Unix()
+		h.a.SetMinimized(false)
+		h.frame()
+		if len(p.page.leavings) != 0 || p.page.hasMessage(-3) {
+			t.Fatal("returning to the window replayed expired messages")
+		}
+	})
+}
+
+func TestRenderSecretViewer(t *testing.T) {
+	dir := os.Getenv("EFFECTS_PNG_DIR")
+	if dir == "" {
+		t.Skip("set EFFECTS_PNG_DIR")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now, h.animated = time.Now(), true
+		v := openSecretPhoto(t, h)
+		f := filmstrip{h: h, dir: dir, scale: .8, cols: 3}
+		f.film(5, 4)
+		h.now = h.now.Add(viewerOpenFade + viewerOpenMove)
+		h.frame()
+		if !v.open || !v.opening.start.IsZero() {
+			t.Fatal("private viewer did not finish opening")
+		}
+		f.take()
+		f.save("private-viewer")
+	})
+}
+
+func TestRenderSecretExpiry(t *testing.T) {
+	dir := os.Getenv("EFFECTS_PNG_DIR")
+	if dir == "" {
+		t.Skip("set EFFECTS_PNG_DIR")
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now, h.animated = time.Now(), true
+		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteDissolve }
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		h.frame()
+		f := filmstrip{h: h, dir: dir, scale: .8, cols: 3}
+		f.take()
+		p.messages[2].Expires = h.now.Unix()
+		h.frame()
+		if len(p.page.leavings) != 1 || !p.page.leavings[0].dissolves {
+			t.Fatal("the timer did not start the configured effect")
+		}
+		lv := p.page.leavings[0]
+		waitFor(t, "private dissolve", func() {
+			h.now = h.now.Add(-time.Second / 60)
+			h.frame()
+		}, func() bool { return lv.dust != nil || !lv.dissolves })
+		if lv.dust == nil {
+			t.Skip("no GPU to draw the picture of the messages off the frame")
+		}
+		h.frames(8)
+		f.film(7, 13)
+		f.take()
+		if len(p.page.leavings) != 0 || p.page.moves != nil {
+			t.Fatal("the expired message is still leaving")
+		}
+		f.save("private-expiry")
 	})
 }
 
@@ -820,9 +1003,10 @@ func TestSecretWindow(t *testing.T) {
 		if p.viewer == nil || !p.viewer.open || a.viewer.open || len(p.viewer.items) != 3 || p.viewer.items[0].Key.MessageID != -2 || p.viewer.items[1].Key.MessageID != 2 || p.viewer.items[2].Key.MessageID != -3 {
 			t.Fatal("private viewer did not preserve the conversation order")
 		}
+		previous := p.viewer
 		p.messages[1].Expires = h.now.Unix()
 		h.frame()
-		if p.viewer != nil {
+		if previous.open || len(previous.items) != 0 || p.viewer == previous || p.viewer != nil && p.viewer.open {
 			t.Fatal("viewer retained expired photo")
 		}
 		h.tap("Назад")

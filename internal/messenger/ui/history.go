@@ -1271,6 +1271,14 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.tail = tail + noticeHeight
 	offset(body, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
 		if len(p.messages) == 0 {
+			if p.secret != nil && len(p.leavings) > 0 {
+				// Let the last bubbles leave before showing the key button.
+				p.moves = nil
+				p.layoutLeaving(gtx, l)
+				if len(p.leavings) > 0 {
+					return layout.Dimensions{Size: gtx.Constraints.Max}
+				}
+			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
 				if p.jumping {
