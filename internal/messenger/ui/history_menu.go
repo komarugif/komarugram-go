@@ -215,7 +215,7 @@ func (p *chatPage) menuSelectedRow(m model.Message) *messageRow {
 // canReply reports whether what is sent to the open chat may reply to m.
 func (p *chatPage) canReply(m model.Message) bool {
 	if p.secret != nil {
-		return false
+		return p.composer != nil && !p.frozen.Frozen() && m.Key.ChatID == p.chat && m.Key.MessageID != 0 && !m.Sending && !m.Deleted
 	}
 	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || m.Key.MessageID <= 0 || m.Deleted {
 		return false
@@ -238,6 +238,9 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if p.secret != nil {
 		if m.Sending {
 			return []menuAction{actionRetryOutgoing, actionDelete}
+		}
+		if p.canReply(m) {
+			return []menuAction{actionReply, actionDelete}
 		}
 		return []menuAction{actionDelete}
 	}
@@ -481,7 +484,11 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
-		p.secret.messageAction(a, m.Key.MessageID)
+		if a == actionReply && p.canReply(m) {
+			p.composer.replyTo(gtx, p.chat, m)
+		} else {
+			p.secret.messageAction(a, m.Key.MessageID)
+		}
 		return
 	}
 	parts := messageParts(m)

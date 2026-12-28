@@ -85,7 +85,7 @@ func demoSecretPage(screen string, state secretchat.State) *secretPage {
 	d.state.LastDate = int64(now - 3)
 	d.history = []secretchat.Message{
 		{LocalID: -2, RandomID: 43, Text: "Привет! Сверим ключи по телефону?", Date: now - 120, Read: true},
-		{LocalID: 2, RandomID: 44, Text: "Да, позвоню через минуту.", Date: now - 104, Outgoing: true, Read: true},
+		{LocalID: 2, RandomID: 44, ReplyTo: -2, Text: "Да, позвоню через минуту.", Date: now - 104, Outgoing: true, Read: true},
 		{LocalID: -3, RandomID: 45, Text: "Рисунок совпадает. Включила таймер на 30 секунд.", Date: now - 15, Read: true, TTL: 30},
 		{LocalID: 3, RandomID: 46, Text: "И у меня совпадает!", Date: now - 3, Outgoing: true, TTL: 30, Delivered: true},
 	}
@@ -135,18 +135,19 @@ func TestSecretPageInput(t *testing.T) {
 		clickLabel(t, &router, l.T("page.back"), 0)
 		frame()
 		draft := p.page.composer.draft(p.chat.ID)
+		msg := p.page.messages[0]
+		if actions := p.page.menuActions(msg); len(actions) != 2 || actions[0] != actionReply || actions[1] != actionDelete || p.page.messages[1].ReplyToMessageID != msg.Key.MessageID {
+			t.Fatal("private message menu or reply target")
+		}
+		p.page.menuDo(layout.Context{Ops: new(op.Ops), Source: router.Source()}, actionReply, msg, l)
 		draft.editor.SetText("only here")
 		frame()
 		clickLabel(t, &router, l.T("composer.send"), 0)
 		frame()
 		settleBubble()
 		frame()
-		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].Text != "only here" || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
+		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].ReplyTo != -2 || d.operations[0].Text != "only here" || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
 			t.Fatal("private send")
-		}
-		msg := p.page.messages[0]
-		if actions := p.page.menuActions(msg); len(actions) != 1 || actions[0] != actionDelete {
-			t.Fatal("private message menu")
 		}
 		p.page.menuDo(layout.Context{}, actionDelete, msg, l)
 		frame()

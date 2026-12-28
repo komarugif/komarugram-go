@@ -43,6 +43,12 @@ func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
 			seen INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY(chat,random));
 		CREATE INDEX IF NOT EXISTS secret_history ON secret_messages(chat,position,seq);
+		CREATE INDEX IF NOT EXISTS secret_slots ON secret_messages(chat,outgoing,seq);
+		CREATE TABLE IF NOT EXISTS secret_replies (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, target INTEGER NOT NULL,
+			PRIMARY KEY(chat,random));
+		CREATE TRIGGER IF NOT EXISTS secret_forget_reply AFTER DELETE ON secret_messages
+		BEGIN DELETE FROM secret_replies WHERE chat=OLD.chat AND random=OLD.random; END;
 		CREATE INDEX IF NOT EXISTS secret_last_date ON secret_messages(chat,date DESC,expires);
 		CREATE INDEX IF NOT EXISTS secret_unread ON secret_messages(chat) WHERE outgoing=0 AND seen=0;
 		CREATE INDEX IF NOT EXISTS secret_expiry ON secret_messages(expires) WHERE expires>0;`); err != nil {

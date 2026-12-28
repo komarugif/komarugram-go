@@ -114,6 +114,30 @@ func TestTextDeliveryAndReading(t *testing.T) {
 	}
 }
 
+func TestLocalReplies(t *testing.T) {
+	a, b, id := conversation(t)
+	parent := a.send(t, id, "question")
+	b.sync(t, Established)
+	remote := b.want(t, id, "question")[0]
+	v := b.op(t, id, Operation{Kind: SendText, ReplyTo: remote.LocalID, Text: "answer"})
+	if remote.LocalID >= 0 || v[1].ReplyTo != remote.LocalID {
+		t.Fatal("reply to incoming message")
+	}
+	a.sync(t, Established)
+	a.restart(t)
+	v = a.want(t, id, "question", "answer")
+	if v[1].ReplyTo != parent.LocalID {
+		t.Fatal("reply did not resolve on the other device")
+	}
+	a.op(t, id, Operation{Kind: Delete, RandomID: parent.RandomID})
+	if a.want(t, id, "answer")[0].ReplyTo != 0 {
+		t.Fatal("dangling quote")
+	}
+	if _, err := a.h.Messages(t.Context(), id, Operation{Kind: SendText, ReplyTo: parent.LocalID, Text: "stale"}); !errors.Is(err, ErrOperation) {
+		t.Fatal("replied to deleted message")
+	}
+}
+
 func TestDialogLastDate(t *testing.T) {
 	a, b, id := conversation(t)
 	check := func(e *endpoint, want int) {

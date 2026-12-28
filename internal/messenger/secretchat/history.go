@@ -19,6 +19,7 @@ type Message struct {
 	// One-based stream slot, negative for incoming. Wire IDs stay int64
 	// even on a system where local message IDs are 32 bits.
 	LocalID                                             int
+	ReplyTo                                             int
 	RandomID                                            int64
 	Date, TTL                                           int
 	Text                                                string
@@ -41,6 +42,7 @@ const (
 
 type Operation struct {
 	Kind         OperationKind
+	ReplyTo      int // signed LocalID in this conversation
 	Text         string
 	RandomID     int64
 	MaxDate, TTL int
@@ -97,7 +99,20 @@ func (m *mutation) perform(op Operation) error {
 			return ErrOperation
 		}
 		msg := &e2e.DecryptedMessage{RandomID: randomID(), Message: op.Text, TTL: m.TTL}
-		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, false); err != nil {
+		if op.ReplyTo != 0 {
+			seq := op.ReplyTo
+			if seq < 0 {
+				seq = -seq
+			}
+			var target int64
+			if seq <= 0 || m.tx.QueryRowContext(m.ctx, `SELECT random FROM secret_messages
+ WHERE chat=? AND outgoing=? AND seq=? AND date>0 AND (expires=0 OR expires>?)`,
+				m.ID, op.ReplyTo > 0, seq-1, m.now).Scan(&target) != nil {
+				return ErrOperation
+			}
+			msg.SetReplyToRandomID(target)
+		}
+		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, false, msg.ReplyToRandomID); err != nil {
 			return err
 		}
 		return m.queue(msg)
@@ -153,7 +168,7 @@ func validText(text string) bool {
 	return len(text) <= 4*4096 && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 4096
 }
 
-func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool) error {
+func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool, reply int64) error {
 	// Remote in_seq_no gives a lower bound: an incoming message follows
 	// everything it acknowledges. Other sends may already be in flight.
 	position, seq := 2*m.Stream.Ack, m.Stream.In-1
@@ -166,13 +181,22 @@ func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool)
 		return err
 	}
 	defer clear(payload)
+	if reply != 0 && reply != id {
+		if err := m.exec("INSERT INTO secret_replies(chat,random,target) VALUES(?,?,?)", m.ID, id, reply); err != nil {
+			return err
+		}
+	}
 	return m.exec(`INSERT INTO secret_messages(chat,random,outgoing,position,seq,date,ttl,payload,media)
  VALUES(?,?,?,?,?,?,?,?,?)`, m.ID, id, out, position, seq, date, ttl, payload, media)
 }
 
 func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
-	rows, err := h.inbox.db.QueryContext(ctx, `SELECT random,outgoing,seq,date,ttl,payload,media,seen,opened,expires
- FROM secret_messages WHERE chat=? AND (expires=0 OR expires>?) ORDER BY position,seq`, x.ID, max(x.Stream.Clock, h.now().Unix()))
+	now := max(x.Stream.Clock, h.now().Unix())
+	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
+ COALESCE((t.seq+1)*(2*t.outgoing-1),0)
+ FROM secret_messages m LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
+ LEFT JOIN secret_messages t ON t.chat=m.chat AND t.random=r.target AND (t.expires=0 OR t.expires>?)
+ WHERE m.chat=? AND (m.expires=0 OR m.expires>?) ORDER BY m.position,m.seq`, now, x.ID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +211,7 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 		var v Message
 		var payload []byte
 		var seq int
-		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires); err != nil {
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo); err != nil {
 			return nil, err
 		}
 		if json.Unmarshal(payload, &v.Text) != nil {

@@ -1601,6 +1601,9 @@ const replyTextMost = 144
 // name: its sender, or in a chat with one person that person, whom
 // Telegram does not name in the messages they send there.
 func (p *chatPage) quotedSender(replied model.Message) (int64, string) {
+	if p.kind == model.KindSecret && !replied.Outgoing {
+		return replied.SenderID, p.title
+	}
 	if replied.SenderID == 0 && !replied.Outgoing && (p.kind == model.KindUser || p.kind == model.KindBot) {
 		return replied.Key.ChatID, p.title
 	}

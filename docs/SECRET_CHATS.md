@@ -224,6 +224,10 @@ Deletion uses the corresponding 64-bit random ID. Private rows stay outside
 `Store.Chats`, which also supplies cloud destinations.
 
 The standard `chatPage` renders the history, message menus and composer.
+Replies use the peer's random message identifier on the wire and the
+signed local slot in the UI. The protected database stores only the link.
+The history resolves it inside one conversation, excluding expired and
+deleted targets. No quoted text is copied into the reply.
 Each open private conversation has its own instance. Its source in
 `ui/secret_conversation.go` implements `model.ConversationStore` and
 `model.MessageSender` with local snapshots and the encrypted text sender.
