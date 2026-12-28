@@ -415,7 +415,7 @@ func TestSixelsSettle(t *testing.T) {
 	}
 	shows := func(x, y int) {
 		t.Helper()
-		if r, _, style, _ := s.GetContent(x+1, y+1); r != 'j' || style != rough {
+		if r, _, style, _ := s.Screen.GetContent(x+1, y+1); r != 'j' || style != rough {
 			t.Errorf("%q is where the picture is", r)
 		}
 	}

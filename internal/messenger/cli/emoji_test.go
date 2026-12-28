@@ -221,3 +221,111 @@ func TestTint(t *testing.T) {
 		t.Errorf("tinted to %v and %v", a, b)
 	}
 }
+
+// listEmojiStore has custom emoji everywhere one line of a text shows.
+type listEmojiStore struct{ *emojiStore }
+
+const emojiLine = "ура 😀 да"
+
+func (s listEmojiStore) FolderDialogs() []model.Chat {
+	chats := s.emojiStore.FolderDialogs()
+	i := slices.IndexFunc(chats, func(c model.Chat) bool { return c.Title == "Анна Смирнова" })
+	chats[i].Last = model.Preview{Text: emojiLine, Entities: []model.Entity{customEmoji(emojiLine, "😀", 1)}}
+	return chats
+}
+
+func (s listEmojiStore) Folders() []model.Folder {
+	const title = "Все 😀"
+	folders := slices.Clone(s.emojiStore.Folders())
+	folders[1].Title, folders[1].TitleEntities = title, []model.Entity{customEmoji(title, "😀", 1)}
+	return folders
+}
+
+func (s listEmojiStore) SearchResults() model.SearchResults {
+	return model.SearchResults{Messages: []model.FoundMessage{{Chat: s.FolderDialogs()[0], Message: s.messages[0]}}}
+}
+
+func newListEmojiHarness(t *testing.T, on func(*terminal.Screen) tcell.Screen) *harness {
+	photo := newPhotoStore(t, 1, 1).messages[0]
+	photo.Key.MessageID, photo.Text, photo.Entities = 1, emojiLine, []model.Entity{customEmoji(emojiLine, "😀", 1)}
+	return newHarnessOn(t, listEmojiStore{&emojiStore{oneStore: &oneStore{Store: mockstore.New(testNow, 0), messages: []model.Message{
+		photo,
+		{Key: model.MessageKey{MessageID: 2}, Date: testNow, Text: "ответ", ReplyToMessageID: 1},
+	}}}}, nil, on)
+}
+
+// emojiCount is how many custom emoji the screen shows.
+func emojiCount(screen string) int {
+	cellOf, _ := new(terminal.Graphic).Cell(0, 0)
+	return strings.Count(screen, cellOf[:len("\U0010eeee")]) / emojiCells.X
+}
+
+// Custom emoji show in the texts of one line too: the last messages and the
+// folders of the list, quotes, what a search found, and under a picture.
+func TestCustomEmojiOnOneLine(t *testing.T) {
+	h := newListEmojiHarness(t, func(s *terminal.Screen) tcell.Screen { return &pixelScreen{Screen: s} })
+	h.want(h.draw(), "ура 😀 да", "Все 😀")
+	h.settle()
+	screen := h.draw()
+	if n := emojiCount(screen); n != 2 || strings.Contains(screen, "😀") {
+		t.Errorf("%d in the list:\n%s", n, screen)
+	}
+	h.want(screen, "ура ", " да")
+
+	// The message and its quote.
+	h.open("Мама")
+	if n := emojiCount(h.row("│ Анна:")); n != 1 {
+		t.Errorf("%d in the quote:\n%s", n, h.draw())
+	}
+	if n := emojiCount(h.draw()); n != 2 {
+		t.Errorf("%d in the chat:\n%s", n, h.draw())
+	}
+	h.press(up, up, enter)
+	if h.a.shown == nil {
+		t.Fatal("no picture is open")
+	}
+	if n := emojiCount(h.row("ура")); n != 1 {
+		t.Errorf("%d under the picture:\n%s", n, h.draw())
+	}
+	h.press(escape, escape, escape, escape)
+	h.press("/", "/", "ура")
+	// Beside the two of the chat, which is there still.
+	if n := emojiCount(h.draw()); n != 3 {
+		t.Errorf("%d found:\n%s", n, h.draw())
+	}
+}
+
+// What a cut leaves of an emoji is nothing, and the marks someone else wrote
+// are no emoji.
+func TestEmojiMarks(t *testing.T) {
+	h := newListEmojiHarness(t, func(s *terminal.Screen) tcell.Screen { return &pixelScreen{Screen: s} })
+	h.draw()
+	h.settle()
+	words := func(l line) (out string) {
+		for _, s := range l {
+			out += s.text
+		}
+		return out
+	}
+	one := h.a.oneLine(emojiLine, []model.Entity{customEmoji(emojiLine, "😀", 1)})
+	if terminal.Width(one) != terminal.Width(emojiLine) {
+		t.Errorf("%d cells wide, %d at first", terminal.Width(one), terminal.Width(emojiLine))
+	}
+	for w := range terminal.Width(one) + 1 {
+		if got := words(h.a.emojiLine(terminal.Cut(one, w), plain)); terminal.Width(got) > w || strings.ContainsFunc(got, isEmojiMark) {
+			t.Errorf("cut to %d it is %q", w, got)
+		}
+	}
+	forged := string([]rune{firstEmojiMark, emojiMarkEnd}) + " 😀"
+	if got := h.a.oneLine(forged, []model.Entity{customEmoji(forged, "😀", 1)}); strings.Count(got, string(firstEmojiMark)) != 1 {
+		t.Errorf("a forged mark is taken: %q", got)
+	}
+	if got := words(h.a.emojiLine(string([]rune{firstEmojiMark + 900, emojiMarkEnd}), plain)); strings.TrimSpace(got) != "" {
+		t.Errorf("a mark of nothing is %q", got)
+	}
+}
+
+func TestOneLineWithoutPixels(t *testing.T) {
+	h := newListEmojiHarness(t, func(s *terminal.Screen) tcell.Screen { return s })
+	h.want(h.draw(), "ура 😀 да", "Все 😀")
+}

@@ -133,7 +133,7 @@ func (a *App) foundWords(f model.FoundMessage, query string, l localization.Cata
 	if media := a.mediaLine(m, l); media != "" {
 		who += media + " "
 	}
-	words := terminal.CleanLine(maskSpoilers(m.Text, m.Entities))
+	words := a.oneLine(m.Text, m.Entities)
 	// The mark of the line, and a space at its end.
 	return who + about(words, query, a.list.width-2-terminal.Width(who))
 }

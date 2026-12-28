@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ type tab struct {
 func (a *App) folders(l localization.Catalog, dialogs []model.Chat) []tab {
 	var out []tab
 	for _, folder := range a.session.Store.Folders() {
-		title := terminal.CleanLine(folder.Title)
+		title := a.oneLine(folder.Title, folder.TitleEntities)
 		if folder.ID == 0 {
 			title = l.T("nav.all")
 		}
@@ -133,7 +134,7 @@ func (a *App) buildList() {
 			if i == 0 {
 				style = accent.Bold(true)
 			}
-			out = append(out, span{" " + a.list.tabs[(a.list.tab+i)%len(a.list.tabs)].title + " ", style})
+			out = append(out, a.emojiLine(" "+a.list.tabs[(a.list.tab+i)%len(a.list.tabs)].title+" ", style)...)
 		}
 		return []line{out}
 	})
@@ -334,10 +335,14 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 		left = terminal.Cut(mark+left, a.list.width-terminal.Width(right)-1)
 		pad := repeat(" ", a.list.width-terminal.Width(left)-terminal.Width(right))
 		tagged := ""
-		for _, s := range filled(left, plain) {
-			if s.style == cover {
+		for _, s := range a.emojiLine(left, plain) {
+			switch fg, _, _ := s.style.Decompose(); {
+			case s.style == cover:
 				tagged += coverTag + s.text + "[-:-:-]"
-			} else {
+			case fg.IsRGB():
+				// A cell of a picture, which its color tells.
+				tagged += fmt.Sprintf("[#%06x]", fg.Hex()) + s.text + "[-:-:-]"
+			default:
 				tagged += leftTag + tview.Escape(s.text) + "[-:-:-]"
 			}
 		}
@@ -368,7 +373,7 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 		badge = "[::d]"
 	}
 	last := chat.Last
-	last.Text = maskSpoilers(last.Text, last.Entities)
+	last.Text = a.oneLine(last.Text, last.Entities)
 	sender, words := l.Preview(last, title, chat.Kind == model.KindChannel)
 	if sender != "" {
 		words = sender + ": " + words

@@ -11,6 +11,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -618,15 +619,23 @@ func (p *pictureView) Draw(screen tcell.Screen) {
 	if m.Kind != model.MessagePhoto {
 		under = append(under, styled(a.mediaLine(m, l), link))
 	}
-	said, _ := a.chat.words(m)
-	if words := terminal.CleanLine(said); words != "" {
-		rows := terminal.Wrap(words, w-4)
-		if len(rows) > captionRows {
-			rows = rows[:captionRows]
-			rows[captionRows-1] = terminal.Cut(rows[captionRows-1]+" …", w-4)
+	said, in := a.chat.words(m)
+	// On one line, without the places of the emoji lost.
+	said = strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return ' '
 		}
-		for _, row := range rows {
-			under = append(under, filled(row, plain))
+		return r
+	}, said)
+	if strings.TrimSpace(said) != "" {
+		rows := terminal.WrapAt(said, w-6)
+		in.links = nil
+		for i, row := range rows[:min(len(rows), captionRows)] {
+			words := a.dressed(said[row[0]:row[1]], row[0], in, plain)
+			if i == captionRows-1 && len(rows) > captionRows {
+				words = append(words, span{" …", plain})
+			}
+			under = append(under, words)
 		}
 	}
 	if len(under) > h-5 {

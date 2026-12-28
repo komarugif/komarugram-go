@@ -145,12 +145,22 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 		// Whatever is drawn covers the picture there was; a picture's cell is
 		// empty under it.
 		picture, ok := graphicCell(primary, combining, style)
+		if !ok && primary == graphicRune {
+			// One whose color was changed is of no picture.
+			primary, combining = ' ', nil
+		}
 		if s.graphics.own(x, y, picture); ok {
 			// Konsole paints anew the cells that changed, and does not count
 			// a picture that came or moved over them: the color of the text
 			// there is not, another in each row of each picture, tells it.
 			hue := 16 + (int(picture.id)*31+picture.cell.Y)%216
+			_, _, attrs := style.Decompose()
 			primary, combining, style = ' ', nil, tcell.StyleDefault.Foreground(tcell.PaletteColor(hue))
+			if attrs&tcell.AttrReverse != 0 {
+				// In a row in reverse the color would show: what is not seen of
+				// an empty cell tells it there.
+				style = tcell.StyleDefault.Reverse(true).Bold(picture.id&1 != 0).Italic(picture.id&2 != 0)
+			}
 			if r, under, ok := s.graphics.beneath(picture); ok {
 				primary, combining, style = r[0], r[1:], under
 			}
@@ -162,6 +172,22 @@ func (s *Screen) SetContent(x, y int, primary rune, combining []rune, style tcel
 		}
 	}
 	s.Screen.SetContent(x, y, primary, combining, style)
+}
+
+// GetContent is what SetContent was given, for a cell of a picture too: tview's
+// table reads its cells and writes them again in other colors.
+func (s *Screen) GetContent(x, y int) (primary rune, combining []rune, style tcell.Style, width int) {
+	primary, combining, style, width = s.Screen.GetContent(x, y)
+	if s.graphics == nil {
+		return primary, combining, style, width
+	}
+	if o := s.graphics.owner(x, y); o.id != 0 {
+		text, fg := (&Graphic{id: o.id}).Cell(o.cell.X, o.cell.Y)
+		runes := []rune(text)
+		_, _, attrs := style.Decompose()
+		return runes[0], runes[1:], fg.Reverse(attrs&tcell.AttrReverse != 0), 1
+	}
+	return primary, combining, style, width
 }
 
 // EnableMouse asks for the buttons, the wheel and the moves with a button

@@ -144,7 +144,7 @@ func TestPlacements(t *testing.T) {
 	}
 	draw(s, g, 3, 1, "")
 	step("shown", "a=d,d=a,q=2", "2;4 a=p,i=1,p=1,x=0,y=0,w=80,h=60,c=8,r=4,C=1,q=2")
-	if r, _, _, _ := s.GetContent(4, 2); r != ' ' {
+	if r, _, _, _ := s.Screen.GetContent(4, 2); r != ' ' {
 		t.Errorf("%q is under the picture", r)
 	}
 	draw(s, g, 3, 1, "")
@@ -274,5 +274,46 @@ func TestTextColors(t *testing.T) {
 	text, ground := s.TextColors()
 	if text != (color.RGBA{0xfc, 0xff, 0, 0xff}) || ground != (color.RGBA{0, 0, 0, 0xff}) {
 		t.Errorf("told %v and %v", text, ground)
+	}
+}
+
+// A widget may read a cell of a picture and write it again, as tview's table
+// does to color a row: the picture stays. In another color it is no picture's,
+// and nothing is there.
+func TestPictureCellsWrittenAgain(t *testing.T) {
+	s, out, _ := graphicsScreen(t)
+	answer(s)
+	g, err := s.Upload(image.NewRGBA(image.Rect(0, 0, 20, 15)), image.Pt(2, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.take()
+	frame := func(change func(tcell.Style) tcell.Style) []string {
+		s.Clear()
+		for x := range 2 {
+			text, style := g.Cell(x, 0)
+			s.SetContent(3+x, 1, []rune(text)[0], []rune(text)[1:], style)
+		}
+		for x := range 20 {
+			r, more, style, _ := s.GetContent(x, 1)
+			s.SetContent(x, 1, r, more, change(style))
+		}
+		s.Show()
+		return out.take()
+	}
+	if got := frame(func(style tcell.Style) tcell.Style { return style.Background(tcell.ColorNavy) }); len(got) != 2 || !strings.HasPrefix(got[1], "2;4 a=p,i=1,") || !strings.Contains(got[1], "c=2,r=1") {
+		t.Errorf("written again, it is %q", got)
+	}
+	// A row in reverse is so under it.
+	frame(func(style tcell.Style) tcell.Style { return style.Reverse(true) })
+	if _, _, style, _ := s.Screen.GetContent(3, 1); style != tcell.StyleDefault.Reverse(true).Bold(true) {
+		t.Errorf("under it is %v", style)
+	}
+	if _, _, style, _ := s.GetContent(3, 1); style != tcell.StyleDefault.Foreground(tcell.NewHexColor(1)).Reverse(true) {
+		t.Errorf("read again it is in %v", style)
+	}
+	frame(func(style tcell.Style) tcell.Style { return style.Foreground(tcell.ColorRed) })
+	if r, _, _, _ := s.Screen.GetContent(3, 1); r != ' ' {
+		t.Errorf("of another color it is %q", r)
 	}
 }

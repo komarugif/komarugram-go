@@ -26,7 +26,8 @@ const (
 	spoilerMark = '█'
 	// coveredCell stands for it in a text until it is drawn (filled): others
 	// may write the mark itself, with spaces that are to stay. Their
-	// coveredCell becomes notCovered, as long in UTF-16.
+	// coveredCell becomes notCovered, as long in UTF-16, as do the marks of
+	// emoji (isEmojiMark).
 	coveredCell, notCovered = '\U0010eeed', '\U0010eeec'
 )
 
@@ -95,7 +96,12 @@ type inText struct {
 // its links are, and with emoji set its custom emoji, each a character two
 // cells wide.
 func markText(text string, entities []model.Entity, mode coverMode, emoji bool) (string, inText) {
-	text = strings.ReplaceAll(text, string(coveredCell), string(notCovered))
+	text = strings.Map(func(r rune) rune {
+		if r == coveredCell || isEmojiMark(r) {
+			return notCovered
+		}
+		return r
+	}, text)
 	if len(entities) == 0 {
 		return terminal.Clean(text), inText{}
 	}
@@ -258,6 +264,9 @@ func linked(row string, from int, links []linkAt, style tcell.Style) line {
 // dressed is row, a part of a text from its byte from on, in style but for what
 // is marked in it.
 func (a *App) dressed(row string, from int, in inText, style tcell.Style) line {
+	if len(in.links) == 0 && len(in.emoji) == 0 {
+		return a.emojiLine(row, style)
+	}
 	var out line
 	at := 0
 	for _, e := range in.emoji {
@@ -438,7 +447,7 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media 
 	if m.ReplyToMessageID != 0 && m.ReplyToMessageID != v.history.ThreadRoot {
 		quote := l.T("history.reply")
 		if to, _ := a.lookup(v, m.ReplyToMessageID); to != nil {
-			quote = v.senderName(*to, l) + ": " + terminal.CleanLine(strings.TrimSpace(a.mediaLine(*to, l)+" "+maskSpoilers(to.Text, to.Entities)))
+			quote = v.senderName(*to, l) + ": " + strings.TrimSpace(a.mediaLine(*to, l)+" "+a.oneLine(to.Text, to.Entities))
 		}
 		if m.ReplyQuote != "" {
 			quote = terminal.CleanLine(m.ReplyQuote)

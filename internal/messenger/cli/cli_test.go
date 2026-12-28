@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -425,6 +426,19 @@ type oneStore struct {
 }
 
 func (s *oneStore) History(int64) model.History { return model.History{Messages: s.messages} }
+
+func (s *oneStore) FolderDialogs() []model.Chat { return withoutEmoji(s.Store) }
+
+// withoutEmoji are the chats of the demo without the custom emoji of their last
+// messages: these would load beside the pictures a test waits for.
+func withoutEmoji(store *mockstore.Store) []model.Chat {
+	chats := slices.Clone(model.DialogsOf(store))
+	for i := range chats {
+		last := &chats[i].Last
+		last.Entities = slices.DeleteFunc(slices.Clone(last.Entities), func(e model.Entity) bool { return e.Kind == model.EntityEmoji })
+	}
+	return chats
+}
 
 func TestMessagesAreSafeToShow(t *testing.T) {
 	store := &oneStore{Store: mockstore.New(testNow, 0), messages: []model.Message{

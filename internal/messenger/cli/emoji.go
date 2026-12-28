@@ -9,8 +9,11 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -153,6 +156,77 @@ func (a *App) emojiSpans(e emojiAt, style tcell.Style) line {
 		return " ", style
 	})
 	return p.rows[0]
+}
+
+// A text of one line goes through others that cut it and put more about it, as
+// the last message of a chat does, and where in it an emoji is would be lost. So
+// there an emoji is two characters of its own: the first tells which one, and
+// the second takes the other cell.
+const (
+	firstEmojiMark, lastEmojiMark = '\U0010f000', '\U0010fffd'
+	emojiMarkEnd                  = '\U0010eeeb'
+)
+
+// isEmojiMark reports whether r is of an emoji in a text of one line.
+func isEmojiMark(r rune) bool {
+	return r >= firstEmojiMark && r <= lastEmojiMark || r == emojiMarkEnd
+}
+
+// oneLine is text on one line, with what is under its spoilers covered, and its
+// custom emoji for emojiLine to draw.
+func (a *App) oneLine(text string, entities []model.Entity) string {
+	if !a.drawsEmoji() || !slices.ContainsFunc(entities, func(e model.Entity) bool { return e.Kind == model.EntityEmoji }) {
+		return terminal.CleanLine(maskSpoilers(text, entities))
+	}
+	said, in := markText(text, entities, coverAll, true)
+	var b strings.Builder
+	at := 0
+	for _, e := range in.emoji {
+		b.WriteString(said[at:e.from])
+		b.WriteString(a.emojiMark(e))
+		at = e.to
+	}
+	b.WriteString(said[at:])
+	return terminal.CleanLine(b.String())
+}
+
+// emojiMark is e in a text of one line; its words when there are more emoji
+// than marks.
+func (a *App) emojiMark(e emojiAt) string {
+	i := slices.IndexFunc(a.marked, func(m emojiAt) bool { return m.id == e.id && m.words == e.words })
+	if i < 0 {
+		if i = len(a.marked); i > lastEmojiMark-firstEmojiMark {
+			return e.words
+		}
+		a.marked = append(a.marked, e)
+	}
+	return string([]rune{firstEmojiMark + rune(i), emojiMarkEnd})
+}
+
+// emojiLine is row, a part of a text of one line, in style, its emoji drawn and
+// its spoilers filled. Half of an emoji, which the cut of the text left, is
+// nothing.
+func (a *App) emojiLine(row string, style tcell.Style) line {
+	var out line
+	for row != "" {
+		at := strings.IndexFunc(row, isEmojiMark)
+		if at < 0 {
+			return append(out, filled(row, style)...)
+		}
+		if at > 0 {
+			out = append(out, filled(row[:at], style)...)
+		}
+		mark, size := utf8.DecodeRuneInString(row[at:])
+		row = row[at+size:]
+		rest, whole := strings.CutPrefix(row, string(emojiMarkEnd))
+		if i := int(mark - firstEmojiMark); whole && mark != emojiMarkEnd && i < len(a.marked) {
+			row = rest
+			out = append(out, a.emojiSpans(a.marked[i], style)...)
+			continue
+		}
+		out = append(out, span{" ", style})
+	}
+	return out
 }
 
 // stickerIdle is how long the decoders of stickers are kept: they are made at

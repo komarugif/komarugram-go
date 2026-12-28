@@ -148,6 +148,8 @@ type App struct {
 	filter    *filters.Filter
 	pictures  pictures
 	stickers  stickers
+	// marked are the custom emoji in texts of one line, by their marks.
+	marked []emojiAt
 	// graphics is whether the terminal shows pictures in pixels, and sixel
 	// whether it does so by sixels.
 	graphics, sixel bool
@@ -388,6 +390,7 @@ func (a *App) forget() {
 	a.search.SetText("")
 	a.shown, a.dragged, a.dialog = nil, nil, nil
 	a.pictures.dropAll()
+	a.marked = nil
 	clear(a.views)
 }
 

@@ -62,6 +62,8 @@ func (s *photoStore) History(int64) model.History {
 	return model.History{Messages: s.messages[len(s.messages)-s.loaded:]}
 }
 
+func (s *photoStore) FolderDialogs() []model.Chat { return withoutEmoji(s.Store) }
+
 func (s *photoStore) Media(ctx context.Context, m model.Message) ([]byte, error) {
 	s.mu.Lock()
 	s.automatic = append(s.automatic, model.IsAutomatic(ctx))

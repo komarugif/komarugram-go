@@ -286,6 +286,14 @@ func (g *graphics) own(x, y int, o owner) {
 	}
 }
 
+// owner is what the cell at x, y shows.
+func (g *graphics) owner(x, y int) owner {
+	if x >= 0 && y >= 0 && x < g.size.X && y < g.size.Y && len(g.grid) == g.size.X*g.size.Y {
+		return g.grid[y*g.size.X+x]
+	}
+	return owner{}
+}
+
 // graphicCell reads what Graphic.Cell made.
 func graphicCell(primary rune, combining []rune, style tcell.Style) (owner, bool) {
 	fg, _, _ := style.Decompose()
