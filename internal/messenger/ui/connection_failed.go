@@ -41,6 +41,12 @@ func (d *connectionFailedDialog) Update(gtx layout.Context, store model.Store) {
 	}
 	err := source.ConnectionFailed()
 	if err == nil {
+		if d.modal.Shown() && !d.retrying {
+			// Connected again without being asked, as the account was let
+			// go of elsewhere.
+			d.retrying = true
+			d.modal.Close()
+		}
 		return
 	}
 	d.err = err

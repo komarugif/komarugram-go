@@ -123,8 +123,11 @@ func TestOneProcessHasTheCache(t *testing.T) {
 	if err := two.Close(); err != nil {
 		t.Fatal(err)
 	}
-	three.Reconnect()
+	// It is taken without being asked to, once it is free.
 	waitFor(t, "cache for the first", func() bool { return three.Cache() != nil })
+	if err := three.ConnectionFailed(); errors.Is(err, account.ErrInUse) {
+		t.Errorf("still told as in use: %v", err)
+	}
 
 	// A store of the same process waits for the one before to close.
 	four, stopFour := first.run(t)

@@ -301,6 +301,8 @@ type App struct {
 	visualLock *visualLockView
 	// compaction covers the window while the account's cache is compacted.
 	compaction compactionView
+	// lentOut covers the window while another client has its account.
+	lentOut *lentOutView
 	// disk tells of a disk without room for the cache.
 	disk      diskFullBar
 	lastInput time.Time
@@ -322,6 +324,11 @@ type Services struct {
 	CurrentAccount func() string
 	Security       *security.Manager
 	WindowLocked   *atomic.Bool
+	// LentOut reports whether another client has the account of the window,
+	// which shows nothing of it then, and TakeBack asks for it; nil where the
+	// accounts are nobody else's.
+	LentOut  func() bool
+	TakeBack func()
 	// OpenWindow opens another window in this process, such as a photo
 	// viewer of its own. Without it, the viewer offers no such button.
 	OpenWindow func(appwindow.Spec)
@@ -496,6 +503,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.sessionEnded = newSessionEndedDialog(leave)
 	a.connectionFailed = newConnectionFailedDialog()
+	a.lentOut = newLentOutView(services, currentAccount)
 	if services.OfferEmoji {
 		a.emojiOffer = newEmojiOffer()
 	}
@@ -1586,7 +1594,7 @@ func (a *App) Theme(gtx layout.Context) *token.Theme {
 // screens that take the whole window over (sign-in, both locks) are filled
 // with.
 func (a *App) edgeColor(sc *token.Scheme) color.NRGBA {
-	if a.dataLocked() || a.windowLocked != nil && a.windowLocked.Load() || a.signingIn() {
+	if a.dataLocked() || a.windowLocked != nil && a.windowLocked.Load() || a.signingIn() || a.lentOut.Shown() {
 		return sc.SurfaceContainerLow.AsNRGBA()
 	}
 	return sc.Surface.Color.AsNRGBA()
@@ -1686,6 +1694,10 @@ func (a *App) Update(gtx layout.Context) {
 	}
 	if a.signingIn() {
 		a.signIn.Update(gtx, a.catalog())
+		return
+	}
+	if a.lentOut.Shown() {
+		a.lentOut.Update(gtx)
 		return
 	}
 	// What follows reads the account's cache, as Layout does: nothing of it
@@ -2339,6 +2351,11 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	if a.signingIn() {
 		opaqueBackground()
 		a.signIn.Layout(gtx, a.catalog(), a.private())
+		return
+	}
+	if a.lentOut.Shown() {
+		opaqueBackground()
+		a.lentOut.Layout(gtx, a.catalog())
 		return
 	}
 	// Before anything that reads the account's cache: while it is

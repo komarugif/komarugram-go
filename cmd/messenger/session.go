@@ -29,6 +29,9 @@ type accountSession struct {
 	window atomic.Pointer[appwindow.Window]
 	// locked survives closing and recreating the window in the tray.
 	locked atomic.Bool
+	// lent ends the session with its window, or without one: another client
+	// takes its account, and a session of its own waits for the account.
+	lent atomic.Bool
 	// app is the window's content while there is a window; openChat is a
 	// chat for the next window to open.
 	app      atomic.Pointer[ui.App]
@@ -41,12 +44,14 @@ type accountSession struct {
 	running atomic.Bool
 	workers sync.WaitGroup
 	stop    func()
+	// stopped is closed once stop has closed the store.
+	stopped chan struct{}
 }
 
 // newSession returns a session of no account yet. changed is called with
 // the session whenever its store has read more.
 func newSession(hold func(), changed func(*accountSession), openWindow func(*accountSession)) *accountSession {
-	s := &accountSession{hold: hold}
+	s := &accountSession{hold: hold, stopped: make(chan struct{})}
 	s.music = ui.NewMusic(func() { openWindow(s) })
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	s.id.Store("")
@@ -59,6 +64,7 @@ func newSession(hold func(), changed func(*accountSession), openWindow func(*acc
 		if err := s.store.Close(); err != nil {
 			log.Printf("close history cache: %v", err)
 		}
+		close(s.stopped)
 		s.hold()
 	})
 	return s

@@ -8,6 +8,7 @@ package accountrun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/gotd/td/telegram/updates/hook"
 	"golang.org/x/sync/errgroup"
 
+	"komarugram/internal/crash"
 	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/model"
@@ -48,7 +50,8 @@ type Runner struct {
 // Run keeps account a connected until ctx ends. A connection that stops is
 // told by the store (model.ConnectionSource), for its client to offer to
 // make it again, unless Telegram ended the session (model.SessionSource). So
-// is an account that another process has. The store holds the account from its
+// is an account that another process has, which is connected as soon as that
+// one lets it go. The store holds the account from its
 // first connection until it is closed, which is for whoever made it to do.
 func (r Runner) Run(ctx context.Context, a *account.Account, store *tgstore.Store) {
 	keepConnected(ctx, func(ctx context.Context) error {
@@ -57,7 +60,7 @@ func (r Runner) Run(ctx context.Context, a *account.Account, store *tgstore.Stor
 			log.Printf("account %s: %v", a.ID, err)
 		}
 		return err
-	}, store, r.Manager)
+	}, store, r.Manager, func(ctx context.Context) error { return r.Manager.WaitFree(ctx, a) })
 }
 
 // connection is where keepConnected tells a failure and waits to be asked
@@ -76,8 +79,9 @@ type proxyWatch interface {
 // after any other failure it waits to be asked for the connection again.
 // A change of the proxy, which watch tells of unless it is nil, makes the
 // connection again at once, whether it is running or was told as failed:
-// what it was ended for is what the user has just changed.
-func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch) {
+// what it was ended for is what the user has just changed. So does free, which
+// waits until no other process has the account, after account.ErrInUse.
+func keepConnected(ctx context.Context, connect func(context.Context) error, c connection, watch proxyWatch, free func(context.Context) error) {
 	changed := func() <-chan struct{} {
 		if watch == nil {
 			return nil
@@ -107,10 +111,20 @@ func keepConnected(ctx context.Context, connect func(context.Context) error, c c
 			return
 		}
 		c.FailConnection(err)
-		select {
-		case <-c.Reconnects():
-		case <-changed():
-			// The failure told is not the connection's any more.
+		waiting, stop := context.WithCancel(ctx)
+		var freed chan struct{}
+		if free != nil && errors.Is(err, account.ErrInUse) {
+			freed = make(chan struct{})
+			go func() {
+				defer crash.Recover("wait for the account", nil)
+				if free(waiting) == nil {
+					close(freed)
+				}
+			}()
+		}
+		// again is for what the user did not ask for: the failure told is not
+		// the connection's any more.
+		again := func() {
 			if r, ok := c.(interface{ Reconnect() }); ok {
 				r.Reconnect()
 				select {
@@ -118,7 +132,19 @@ func keepConnected(ctx context.Context, connect func(context.Context) error, c c
 				default:
 				}
 			}
+		}
+		ended := false
+		select {
+		case <-c.Reconnects():
+		case <-changed():
+			again()
+		case <-freed:
+			again()
 		case <-ctx.Done():
+			ended = true
+		}
+		stop()
+		if ended {
 			return
 		}
 	}

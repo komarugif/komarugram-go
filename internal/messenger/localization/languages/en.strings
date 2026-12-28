@@ -388,6 +388,7 @@
 "cli.settings_where" = "The settings are shared with KomaruGram in a window.";
 "cli.small" = "The terminal is too small";
 "cli.spoiler" = "hidden";
+"cli.taken" = "The account is open in KomaruGram.";
 "cli.unknown_account" = "No account {id}: -accounts lists them.";
 
 "compaction.body" = "The cache is giving back to the disk the space it no longer uses. Chats will be back in a few seconds.";
@@ -395,6 +396,12 @@
 "disk.full" = "The disk is full.";
 "disk.full_details" = "New messages are not being saved.";
 "compaction.title" = "Optimizing local storage";
+"lent.body" = "KomaruGram in a terminal has the chats and messages now. The account comes back here by itself once that client closes.";
+"lent.no_answer" = "The client in the terminal does not answer. Close it yourself: the account comes back right after.";
+"lent.others" = "Other accounts";
+"lent.take_back" = "Take the account back";
+"lent.taking_back" = "Taking it back…";
+"lent.title" = "The account is open in a terminal";
 "lyrics.title" = "Lyrics";
 "lyrics.enable" = "Enable online lyrics";
 "lyrics.disable" = "Disable online lyrics";

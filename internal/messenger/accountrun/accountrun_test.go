@@ -36,7 +36,7 @@ func TestKeepConnected(t *testing.T) {
 			}
 			<-ctx.Done()
 			return ctx.Err()
-		}, c, nil)
+		}, c, nil, nil)
 	}()
 	if err := <-c.failed; err != broken {
 		t.Fatalf("told %v", err)
@@ -58,7 +58,7 @@ func TestKeepConnected(t *testing.T) {
 
 	// An ended session is not a connection to make again.
 	ended := tgerr.New(401, "SESSION_REVOKED")
-	keepConnected(context.Background(), func(context.Context) error { return ended }, c, nil)
+	keepConnected(context.Background(), func(context.Context) error { return ended }, c, nil, nil)
 	select {
 	case err := <-c.failed:
 		t.Fatalf("the ended session told as a failure: %v", err)
@@ -110,7 +110,7 @@ func TestKeepConnectedFollowsTheProxy(t *testing.T) {
 					}
 					<-ctx.Done()
 					return ctx.Err()
-				}, c, p)
+				}, c, p, nil)
 			}()
 			if n := <-started; n != 1 {
 				t.Fatalf("call %d first", n)

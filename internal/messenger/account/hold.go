@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // An account is one process's at a time, its connections and its cache alike.
@@ -29,6 +30,25 @@ func (m *Manager) Hold(ctx context.Context, a *Account) (release func(), err err
 		return nil, ctx.Err()
 	}
 	return m.lock(a)
+}
+
+// freePoll is how often WaitFree looks.
+const freePoll = time.Second
+
+// WaitFree waits until nobody holds a, or ctx ends. The lock tells nothing
+// when it is let go of, so it is tried now and then.
+func (m *Manager) WaitFree(ctx context.Context, a *Account) error {
+	for {
+		if release, err := m.tryHold(a); err == nil {
+			release()
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(freePoll):
+		}
+	}
 }
 
 // tryHold is Hold that does not wait: ErrInUse is told of this process too.

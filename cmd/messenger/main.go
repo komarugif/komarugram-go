@@ -256,6 +256,10 @@ func main() {
 			if w := windows.Load(); w != nil {
 				w.openNotice(tag)
 			}
+		}, func(loan *instance.Loan) {
+			if w := windows.Load(); w != nil {
+				w.lend(loan)
+			}
 		})
 		if errors.Is(err, instance.ErrRunning) && len(tdataPaths) > 0 {
 			fail("the messenger is already running; quit it from the tray to import tdata")

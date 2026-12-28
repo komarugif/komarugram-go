@@ -44,6 +44,9 @@ type Session struct {
 	// ID is the account's.
 	ID    string
 	Store Store
+	// Asked, if set, is closed when the messenger with windows wants the
+	// account, which is to be closed then.
+	Asked <-chan struct{}
 	// Close stops the account, and waits for it.
 	Close func()
 }
@@ -76,6 +79,10 @@ type Options struct {
 	Now      func() time.Time
 }
 
+// errTaken is why an account is not open once the messenger with windows has
+// taken it.
+var errTaken = errors.New("the account was taken by the messenger with windows")
+
 // ErrNoDisplay is what View returns where no window can open.
 var ErrNoDisplay = errors.New("no display")
 
@@ -101,8 +108,10 @@ type App struct {
 	// session is nil while an account is opened, openErr why it was not.
 	session *Session
 	openErr error
-	// opening is set meanwhile: another is not opened over it.
+	// opening is set meanwhile: another is not opened over it. account is
+	// the one opened last.
 	opening     bool
+	account     string
 	unsubscribe func()
 
 	// locked is set until the local data are unlocked, and failure is what
@@ -288,14 +297,12 @@ func (a *App) open(id string) {
 	if a.opening {
 		return
 	}
-	a.opening = true
+	if id != a.account {
+		clear(a.composers)
+	}
+	a.opening, a.account = true, id
 	old := a.session
-	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
-	a.search.SetText("")
-	a.shown, a.dragged = nil, nil
-	a.pictures.dropAll()
-	clear(a.views)
-	clear(a.composers)
+	a.forget()
 	failed := func(err error) {
 		log.Printf("open account: %v", err)
 		a.opening, a.openErr = false, err
@@ -313,8 +320,44 @@ func (a *App) open(id string) {
 			a.opening, a.session = false, s
 			storeprefs.RememberStorage(s.Store, a.Preferences, s.ID)
 			a.tellStore()
+			if ctx := a.ctx; s.Asked != nil {
+				go func() {
+					defer crash.Recover("account asked for", nil)
+					select {
+					case <-s.Asked:
+						a.later(func() { a.giveUp(s) })
+					case <-ctx.Done():
+					}
+				}()
+			}
 		}
 	})
+}
+
+// forget drops what is shown of the account. What was written in its chats
+// stays, for when it is opened again.
+func (a *App) forget() {
+	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
+	a.search.SetText("")
+	a.shown, a.dragged = nil, nil
+	a.pictures.dropAll()
+	clear(a.views)
+}
+
+// giveUp closes s, which the messenger with windows asked for: the user is at
+// its window. Asked to retry, the client takes the account again.
+func (a *App) giveUp(s *Session) {
+	if a.session != s {
+		return
+	}
+	a.forget()
+	a.opening = true
+	left := func(err error) { a.opening, a.openErr = false, err }
+	a.do("give the account up", left, func() func() {
+		a.leave(s)
+		return func() { left(errTaken) }
+	})
+	a.setFocus()
 }
 
 // tellStore gives the store what the settings say, and whether the account
@@ -363,6 +406,9 @@ func (a *App) messageFilter() *filters.Filter {
 // problem is what keeps the account from Telegram, "" for nothing.
 func (a *App) problem(l localization.Catalog) string {
 	if a.openErr != nil {
+		if errors.Is(a.openErr, errTaken) {
+			return l.T("cli.taken")
+		}
 		return a.openErr.Error()
 	}
 	if a.session == nil {
@@ -396,6 +442,9 @@ func (a *App) retry() {
 		return
 	}
 	if a.session == nil {
+		if a.openErr != nil {
+			a.open(a.account)
+		}
 		return
 	}
 	for key, p := range a.pictures.kept {

@@ -118,7 +118,8 @@ func (h *accounts) choose(id string) (string, error) {
 	return id, nil
 }
 
-// open runs account id.
+// open runs account id, which the messenger with windows lets go of first if
+// it has it.
 func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	a := h.byID(id)
 	if a == nil {
@@ -134,16 +135,23 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
+	b := borrow(id, takeLease)
 	go func() {
 		defer close(done)
 		defer crash.Recover("account "+id, func(p *crash.Panic) { store.FailConnection(p) })
-		runner.Run(ctx, a, store)
+		select {
+		case <-b.ready:
+			runner.Run(ctx, a, store)
+		case <-ctx.Done():
+		}
 	}()
-	return &cli.Session{ID: id, Store: store, Close: func() {
+	return &cli.Session{ID: id, Store: store, Asked: b.asked, Close: func() {
 		cancel()
 		<-done
 		if err := store.Close(); err != nil {
 			log.Printf("close history cache: %v", err)
 		}
+		// Nothing of the account is open here any more.
+		b.giveBack()
 	}}, nil
 }

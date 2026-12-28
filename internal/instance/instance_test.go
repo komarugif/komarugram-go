@@ -3,6 +3,7 @@
 package instance
 
 import (
+	"context"
 	"errors"
 	"net"
 	"os"
@@ -27,7 +28,7 @@ func TestRunning(t *testing.T) {
 		t.Fatal("an instance runs before any was started")
 	}
 	told := make(chan string, 1)
-	release, err := Claim("", func(string) { told <- "activated" }, func(string) { told <- "opened" })
+	release, err := Claim("", func(string) { told <- "activated" }, func(string) { told <- "opened" }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestRunning(t *testing.T) {
 		t.Fatal("the running instance was not found")
 	}
 	// The next message is the first one the instance hears of.
-	if _, err := Claim("chat", nil, nil); !errors.Is(err, ErrRunning) {
+	if _, err := Claim("chat", nil, nil, nil); !errors.Is(err, ErrRunning) {
 		t.Fatalf("claim: %v, want ErrRunning", err)
 	}
 	if got := <-told; got != "opened" {
@@ -51,13 +52,13 @@ func TestRunning(t *testing.T) {
 func TestSecondInstanceActivatesFirst(t *testing.T) {
 	isolateInstance(t)
 	tokens := make(chan string, 1)
-	release, err := Claim("", func(token string) { tokens <- token }, func(string) { t.Error("notice opened") })
+	release, err := Claim("", func(token string) { tokens <- token }, func(string) { t.Error("notice opened") }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
 	t.Setenv("XDG_ACTIVATION_TOKEN", "token-1")
-	if _, err := Claim("", func(string) { t.Error("second instance activated") }, nil); !errors.Is(err, ErrRunning) {
+	if _, err := Claim("", func(string) { t.Error("second instance activated") }, nil, nil); !errors.Is(err, ErrRunning) {
 		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
@@ -70,7 +71,7 @@ func TestSecondInstanceActivatesFirst(t *testing.T) {
 	}
 	// A socket left by an instance that is gone is taken over.
 	release()
-	again, err := Claim("", func(string) {}, nil)
+	again, err := Claim("", func(string) {}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,13 +84,13 @@ func TestSecondInstanceActivatesFirst(t *testing.T) {
 func TestSecondInstanceOpensNotice(t *testing.T) {
 	isolateInstance(t)
 	tags := make(chan string, 1)
-	release, err := Claim("", func(string) { t.Error("activated instead") }, func(tag string) { tags <- tag })
+	release, err := Claim("", func(string) { t.Error("activated instead") }, func(tag string) { tags <- tag }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
 	tag := "komarugram/1234/-1009876543210"
-	if _, err := Claim(tag, nil, nil); !errors.Is(err, ErrRunning) {
+	if _, err := Claim(tag, nil, nil, nil); !errors.Is(err, ErrRunning) {
 		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
@@ -110,12 +111,12 @@ func TestInstanceOverLoopback(t *testing.T) {
 	noUnixSockets = true
 	defer func() { noUnixSockets = false }()
 	tags := make(chan string, 2)
-	release, err := Claim("", func(string) { tags <- "activated" }, func(tag string) { tags <- tag })
+	release, err := Claim("", func(string) { tags <- "activated" }, func(tag string) { tags <- tag }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer release()
-	if _, err := Claim("chat", nil, nil); !errors.Is(err, ErrRunning) {
+	if _, err := Claim("chat", nil, nil, nil); !errors.Is(err, ErrRunning) {
 		t.Fatalf("second claim: %v, want ErrRunning", err)
 	}
 	select {
@@ -143,4 +144,78 @@ func TestInstanceOverLoopback(t *testing.T) {
 		t.Fatalf("a message without the token was taken: %q", got)
 	case <-time.After(300 * time.Millisecond):
 	}
+}
+
+// An account is lent until the client's connection ends, whatever ended it,
+// and can be asked for before.
+func TestLendsAnAccount(t *testing.T) {
+	isolateInstance(t)
+	for _, loopback := range []bool{false, true} {
+		noUnixSockets = loopback
+		defer func() { noUnixSockets = false }()
+		if _, err := Take(t.Context(), "42"); !errors.Is(err, ErrNotRunning) {
+			t.Fatalf("take from nobody: %v", err)
+		}
+		loans, free := make(chan *Loan, 1), make(chan struct{})
+		release, err := Claim("", nil, nil, func(l *Loan) {
+			if l.Account == "other" {
+				return
+			}
+			loans <- l
+			<-free
+			l.Grant()
+			<-l.Over()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Take(t.Context(), "other"); !errors.Is(err, ErrRefused) {
+			t.Fatalf("take what is not lent: %v", err)
+		}
+		// Whoever stops waiting has no account.
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		if _, err := Take(ctx, "42"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("take what is not let go of yet: %v", err)
+		}
+		cancel()
+		<-(<-loans).Over()
+		close(free)
+		lease, err := Take(t.Context(), "42")
+		if err != nil {
+			t.Fatal(err)
+		}
+		loan := <-loans
+		if loan.Account != "42" {
+			t.Errorf("lent %q", loan.Account)
+		}
+		loan.TakeBack()
+		loan.TakeBack()
+		<-lease.Asked()
+		select {
+		case <-loan.Over():
+			t.Fatal("the loan is over before the client let go")
+		case <-lease.Gone():
+			t.Fatal("the messenger is gone")
+		default:
+		}
+		lease.Close()
+		<-loan.Over()
+		release()
+	}
+}
+
+// The client learns that the messenger has ended.
+func TestLeaseOutlivesTheMessenger(t *testing.T) {
+	isolateInstance(t)
+	release, err := Claim("", nil, nil, func(l *Loan) { l.Grant() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	lease, err := Take(t.Context(), "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-lease.Gone()
+	lease.Close()
 }

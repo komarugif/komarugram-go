@@ -106,6 +106,8 @@ type accountWindows struct {
 	signInOpening bool
 	// sessions are the running accounts, with or without a window.
 	sessions map[string]*accountSession
+	// loans are the accounts another client has for now: see lend.
+	loans map[string]*loan
 	// tray, if set, lets a closed window leave its account running in the
 	// background while the icon is shown. quitting stops every account.
 	tray     interface{ Available() bool }
@@ -136,7 +138,7 @@ func newAccountWindows(process *appwindow.Host, options appwindow.Options, manag
 		windows: make(map[string]*appwindow.Window), opening: make(map[string]bool),
 		leaving: make(map[string]bool), closed: make(map[string]chan struct{}),
 		subscribers: make(map[uint64]func()),
-		sessions:    make(map[string]*accountSession),
+		sessions:    make(map[string]*accountSession), loans: make(map[string]*loan),
 	}
 }
 
@@ -705,7 +707,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
-			keep := h.keepInBackground(id, replaced)
+			keep := h.keepInBackground(id, replaced) && !session.lent.Load()
 			stop := func() {
 				if !keep {
 					session.stop()
@@ -756,6 +758,8 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				AccountsTakeTurns: h.takeTurns,
 				Music:             session.music,
 				MediaControls:     h.media,
+				LentOut:           func() bool { return h.loanOf(session.accountID()) != nil },
+				TakeBack:          func() { h.takeBack(session.accountID()) },
 				OfferEmoji:        true,
 				// The points of the account's chats, sent on the user's word.
 				OfferRegistrationPoints: true,
@@ -1137,7 +1141,11 @@ var _ model.Accounts = (*accountWindows)(nil)
 
 // runAccount keeps account a connected until ctx ends: see
 // accountrun.Runner, which cmd/cli runs its account with too.
+// It waits while another client has the account.
 func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, store *tgstore.Store) {
+	if !h.waitLoan(ctx, a.ID) {
+		return
+	}
 	r := accountrun.Runner{
 		Manager: h.manager, Preferences: h.preferences, Security: h.security,
 		Locks: &h.storageLocks, Card: h.card, Loaded: h.refreshPhoto,

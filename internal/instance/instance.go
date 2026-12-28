@@ -59,12 +59,14 @@ var ErrRunning = errors.New("the messenger is already running")
 // Claim makes this process the running instance, whose activate is
 // called with an XDG activation token, maybe empty, whenever the messenger is
 // started again, and whose open is called with the tag of a notification
-// when it is started to open one (-notified). If another instance is
+// when it is started to open one (-notified). Its lend is called when the
+// client in a terminal asks for an account, and has it until the loan is over
+// or lend returns (loan.go). If another instance is
 // running, it asks that one to show its windows, with this process's
 // activation token, or to open notice when it is not empty, and returns
 // ErrRunning. Where the socket cannot be used, every process runs on its
 // own, as before.
-func Claim(notice string, activate func(token string), open func(tag string)) (release func(), err error) {
+func Claim(notice string, activate func(token string), open func(tag string), lend func(*Loan)) (release func(), err error) {
 	release = func() {}
 	path, err := instanceSocket()
 	if err != nil || len(path) > maxSocketPath {
@@ -103,7 +105,8 @@ func Claim(notice string, activate func(token string), open func(tag string)) (r
 				defer crash.Recover("instance request", nil)
 				defer conn.Close()
 				conn.SetDeadline(time.Now().Add(time.Second))
-				line, err := bufio.NewReader(conn).ReadString('\n')
+				r := bufio.NewReader(conn)
+				line, err := r.ReadString('\n')
 				if err != nil {
 					return
 				}
@@ -115,6 +118,8 @@ func Claim(notice string, activate func(token string), open func(tag string)) (r
 					activate(strings.TrimSpace(token))
 				} else if tag, ok := strings.CutPrefix(line, "open "); ok {
 					open(tag)
+				} else if id, ok := strings.CutPrefix(line, "take "); ok && lend != nil {
+					lend(newLoan(id, conn, r))
 				}
 			}()
 		}

@@ -520,6 +520,39 @@ func TestTellsWhyAnAccountIsNotConnected(t *testing.T) {
 	}
 }
 
+// The messenger with windows takes the account when its user asks for it, and
+// Ctrl+R brings it here again, with what was being written.
+func TestGivesTheAccountUp(t *testing.T) {
+	var asked chan struct{}
+	opened, closed := 0, 0
+	h := newHarness(t, nil, func(o *Options) {
+		o.Open = func(id string, _ func()) (*Session, error) {
+			opened++
+			asked = make(chan struct{})
+			return &Session{ID: id, Store: mockstore.New(testNow, 0), Asked: asked, Close: func() { closed++ }}, nil
+		}
+	})
+	h.open("Анна")
+	h.press("не дописано")
+	close(asked)
+	h.settle() // The client is told,
+	h.settle() // and the account is closed.
+	out := h.draw()
+	h.want(out, "Аккаунт открыт в KomaruGram", "Ctrl+R")
+	h.wantNot(out, "Анна")
+	if opened != 1 || closed != 1 {
+		t.Fatalf("opened %d times, closed %d", opened, closed)
+	}
+	h.press(ctrlR)
+	h.settle()
+	h.wantNot(h.draw(), "Аккаунт открыт в KomaruGram")
+	h.open("Анна")
+	h.want(h.draw(), "не дописано")
+	if opened != 2 {
+		t.Errorf("opened %d times", opened)
+	}
+}
+
 func TestSwitchesAccounts(t *testing.T) {
 	var log []string
 	h := newHarness(t, nil, func(o *Options) {

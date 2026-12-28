@@ -224,9 +224,17 @@ leave half a key.
 An account belongs to one process at a time, its connection and its cache
 alike (`account/hold.go`): the client with windows and the one in a terminal
 each take the lock of its auth key before they open its cache, and let go once
-the cache is closed. The second one opens nothing of the account; it tells
-that it is in use, and takes it when asked to connect again. The cleanup of
-media and the removal of an account take the same lock.
+the cache is closed. One that finds the account held opens nothing of it,
+tells that it is in use, and takes it once it is free. The cleanup of media
+and the removal of an account take the same lock.
+
+The client in a terminal does not wait: it asks the running messenger for the
+account over the socket of the single instance (`internal/instance/loan.go`).
+The messenger ends the account's session, closes its store, and has the
+account back when that connection ends, however the other process does
+(`cmd/messenger/lend.go`). Until then a new session waits in the window with an
+empty store, under a cover that says where the account is and offers to take
+it back (`ui/lent_out.go`). A messenger started later is told within a second.
 
 Earlier layouts (`account.json`, `card.json` and a single
 `komarugram-go/session.json`) are not read; import such accounts again with `-tdata`.
