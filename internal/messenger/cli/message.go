@@ -4,6 +4,7 @@ package cli
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"time"
 	"unicode"
@@ -147,16 +148,40 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			out = append(out, line{{repeat(" ", margin), plain}, {row, style}})
 		}
 	}
-	media := func(label string) {
-		from := len(out)
-		if label != "" {
-			put(label, link)
-		}
-		for _, row := range a.inlinePicture(v, m, w-margin) {
+	indented := func(rows []line) {
+		for _, row := range rows {
 			out = append(out, append(line{{repeat(" ", margin), plain}}, row...))
 		}
-		if len(out) > from {
-			v.media[i] = [2]int{from, len(out)}
+	}
+	media := func() {
+		from := len(out)
+		if isAlbum(m) && tiled(m.Attachments) {
+			rows, areas := a.albumTiles(v, m, w-margin, l)
+			indented(rows)
+			for _, area := range areas {
+				area.at = area.at.Add(image.Pt(margin, from))
+				v.media[i] = append(v.media[i], area)
+			}
+			return
+		}
+		for _, part := range partsOf(m) {
+			from, style, label := len(out), link, a.mediaLine(part, l)
+			if isAlbum(m) {
+				label = a.partLine(wholeAlbum(m), part, l)
+				if part.Key.MessageID == v.selected {
+					style = style.Reverse(true)
+				}
+			}
+			if label != "" {
+				put(label, style)
+			}
+			indented(a.inlinePicture(v, part, image.Pt(min(w-margin, inlineWidth), min(inlineHeight, max(v.h/2, 3)))))
+			if len(out) > from {
+				v.media[i] = append(v.media[i], mediaArea{part, image.Rect(0, from, anywhere, len(out))})
+			}
+			if isAlbum(m) {
+				a.putText(v, part, put)
+			}
 		}
 	}
 	a.putContent(v, m, w-margin, put, media, l)
@@ -166,7 +191,7 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 	if !m.Date.IsZero() {
 		out[first][0] = span{m.Date.Local().Format(stamp) + " ", dim}
 	}
-	if marks, style := a.marks(v, m, l); marks != "" {
+	if marks, style := a.marks(v, wholeAlbum(m), l); marks != "" {
 		last := len(out) - 1
 		if out[last].width()+1+terminal.Width(marks) <= w {
 			out[last] = append(out[last], span{" " + marks, style})
@@ -196,8 +221,9 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 }
 
 // putContent puts what m says, in the order Telegram's clients draw it:
-// media puts what names its media, and its picture if it is to show.
-func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), media func(label string), l localization.Catalog) {
+// media puts what names its media, and its picture if it is to show, and
+// with the files of an album what is said of each.
+func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, tcell.Style), media func(), l localization.Catalog) {
 	if m.ForwardName != "" {
 		put(l.Format("history.forwarded_from", map[string]string{"name": terminal.CleanLine(m.ForwardName)}), dim)
 	}
@@ -211,9 +237,19 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 		}
 		put(terminal.Cut("│ "+quote, w), dim)
 	}
-	media(a.mediaLine(m, l))
-	if text := strings.TrimRight(markText(m.Text, m.Entities, !v.revealed[m.Key.MessageID], true), "\n "); text != "" {
-		put(terminal.Clean(text), plain)
+	media()
+	switch {
+	case !isAlbum(m):
+		a.putText(v, m, put)
+	case tiled(m.Attachments):
+		// Some clients give each part the same words.
+		said := map[string]bool{}
+		for _, part := range m.Attachments {
+			if !said[part.Text] {
+				said[part.Text] = true
+				a.putText(v, part, put)
+			}
+		}
 	}
 	if p := m.Poll; p != nil {
 		put(terminal.CleanLine(p.Question), bold)
@@ -279,6 +315,13 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put func(string, t
 	}
 }
 
+// putText puts the words of m, its spoilers covered unless uncovered.
+func (a *App) putText(v *chatView, m model.Message, put func(string, tcell.Style)) {
+	if text := strings.TrimRight(markText(m.Text, m.Entities, !v.revealed[m.Key.MessageID], true), "\n "); text != "" {
+		put(terminal.Clean(text), plain)
+	}
+}
+
 // mediaLine names what m carries: "[Photo]", "[File · notes.txt · 12 KB]".
 func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 	key := m.PreviewMediaKey()
@@ -314,6 +357,14 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 	return "[" + terminal.CleanLine(strings.Join(parts, " · ")) + "]"
 }
 
+// deletedMark is what a deleted message is marked with.
+func (a *App) deletedMark(l localization.Catalog) string {
+	if mark := terminal.CleanLine(a.Preferences.Global().Look.DeletedMark); mark != "" {
+		return mark
+	}
+	return l.T("history.deleted_mark")
+}
+
 // marks are what follows a message: that it was edited or deleted, and how
 // far one of the account's went.
 func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (string, tcell.Style) {
@@ -321,11 +372,7 @@ func (a *App) marks(v *chatView, m model.Message, l localization.Catalog) (strin
 	look := a.Preferences.Global().Look
 	var parts []string
 	if m.Deleted {
-		mark := look.DeletedMark
-		if mark == "" {
-			mark = l.T("history.deleted_mark")
-		}
-		parts = append(parts, mark)
+		parts = append(parts, a.deletedMark(l))
 	}
 	if !m.EditedAt.IsZero() {
 		mark := look.EditedMark

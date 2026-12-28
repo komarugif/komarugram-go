@@ -36,10 +36,12 @@ func blocks(screen string) int {
 // few are loaded, and tells how each was asked for.
 type photoStore struct {
 	*mockstore.Store
-	messages  []model.Message
-	loaded    int
+	messages []model.Message
+	loaded   int
+	err      error
+	// mu guards automatic: two pictures are drawn at once.
+	mu        sync.Mutex
 	automatic []bool
-	err       error
 }
 
 func newPhotoStore(t *testing.T, n, loaded int) *photoStore {
@@ -61,7 +63,9 @@ func (s *photoStore) History(int64) model.History {
 }
 
 func (s *photoStore) Media(ctx context.Context, m model.Message) ([]byte, error) {
+	s.mu.Lock()
 	s.automatic = append(s.automatic, model.IsAutomatic(ctx))
+	s.mu.Unlock()
 	if s.err != nil {
 		return nil, s.err
 	}

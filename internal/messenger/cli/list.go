@@ -242,7 +242,7 @@ func (a *App) openChat(c model.Chat) {
 		return
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}, media: map[int][2]int{}}
+		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}, media: map[int][]mediaArea{}}
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {

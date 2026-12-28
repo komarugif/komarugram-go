@@ -231,3 +231,34 @@ func TestTextIsNoPicture(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// Pictures beside one another, as an album's, are each its own, whatever
+// their heights.
+func TestPicturesSideBySide(t *testing.T) {
+	s, out, _ := graphicsScreen(t)
+	answer(s)
+	var both []*Graphic
+	for _, cells := range []image.Point{{4, 3}, {5, 2}} {
+		g, err := s.Upload(image.NewRGBA(image.Rect(0, 0, 10*cells.X, 15*cells.Y)), cells)
+		if err != nil {
+			t.Fatal(err)
+		}
+		both = append(both, g)
+	}
+	out.take()
+	s.Clear()
+	for i, g := range both {
+		for row := range g.cells.Y {
+			for column := range g.cells.X {
+				text, style := g.Cell(column, row)
+				r := []rune(text)
+				s.SetContent(1+5*i+column, 1+row, r[0], r[1:], style)
+			}
+		}
+	}
+	s.Show()
+	want := []string{"a=d,d=a,q=2", "2;7 a=p,i=2,p=1,x=0,y=0,w=50,h=30,c=5,r=2,C=1,q=2", "2;2 a=p,i=1,p=2,x=0,y=0,w=40,h=45,c=4,r=3,C=1,q=2"}
+	if got := out.take(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

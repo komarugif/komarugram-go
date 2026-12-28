@@ -376,6 +376,11 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_picture"
 	case a.inChat:
 		hint = "cli.hint_chat"
+		if a.chat != nil {
+			if _, _, ok := a.chat.chosenAlbum(); ok {
+				hint = "cli.hint_album"
+			}
+		}
 	}
 	return styled(" "+a.catalog().T(hint), dim)
 }
@@ -387,7 +392,7 @@ func helpText(l localization.Catalog) string {
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
 		{"/", "cli.help_search"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
 		{"", "cli.help_chat"},
-		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"},
+		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},
 		{"Ctrl+O", "cli.help_viewer"}, {"Ctrl+P", "cli.help_spoiler"},
 		{"", "cli.help_picture"},

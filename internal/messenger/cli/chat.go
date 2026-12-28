@@ -29,19 +29,20 @@ type chatView struct {
 	bottom    model.MessageID
 	below     int
 	following bool
-	// selected is the message chosen, 0 for none.
+	// selected is the message chosen, of an album one of its parts, 0 for
+	// none.
 	selected model.MessageID
 	// revealed are the messages whose spoilers are uncovered.
 	revealed map[model.MessageID]bool
 
-	// What the last frame laid out: the messages, the size of the history,
-	// and the rows of the messages asked for.
+	// What the last frame laid out: the messages, an album as one, the size
+	// of the history, and the rows of the messages asked for.
 	messages []model.Message
 	history  model.History
 	w, h     int
 	rows     map[int][]line
-	// media are the rows of a message that name and show its media.
-	media  map[int][2]int
+	// media is where a message names and shows its media.
+	media  map[int][]mediaArea
 	render func(i int) []line
 }
 
@@ -57,7 +58,7 @@ func (v *chatView) block(i int) []line {
 // indexOf is the place of message id; of the one before it when it is gone,
 // the last for none.
 func (v *chatView) indexOf(id model.MessageID) int {
-	if i := slices.IndexFunc(v.messages, func(m model.Message) bool { return m.Key.MessageID == id }); i >= 0 {
+	if i := slices.IndexFunc(v.messages, func(m model.Message) bool { return partOf(m, id) >= 0 }); i >= 0 {
 		return i
 	}
 	if id > 0 {
@@ -82,18 +83,15 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	clear(v.rows)
 	clear(v.media)
 	filter := a.messageFilter()
-	v.messages = v.history.Messages
+	v.messages = model.GroupAlbums(v.history.Messages)
 	if filter.Enabled() {
 		var blocked func(int64) bool
 		if b, ok := store.(model.BlockedSource); ok {
 			blocked = b.Blocked
 		}
-		v.messages = nil
-		for _, m := range v.history.Messages {
-			if !filter.Hides(m, v.chat.ID, v.chat.Kind, blocked) {
-				v.messages = append(v.messages, m)
-			}
-		}
+		v.messages = slices.DeleteFunc(v.messages, func(m model.Message) bool {
+			return filter.Hides(m, v.chat.ID, v.chat.Kind, blocked)
+		})
 	}
 	v.render = func(i int) []line { return a.messageLines(v, i, l) }
 	if len(v.messages) == 0 {
@@ -117,7 +115,7 @@ func (v *chatView) restore(store Store) {
 		v.restored, v.following = true, true
 		return
 	}
-	at := slices.IndexFunc(v.messages, func(m model.Message) bool { return m.Key.MessageID >= view.AnchorMessageID })
+	at := slices.IndexFunc(v.messages, func(m model.Message) bool { return lastID(m) >= view.AnchorMessageID })
 	if at < 0 {
 		if v.history.LoadingOlder || v.history.LoadingNewer {
 			// The page with it is on its way; the end shows meanwhile.
@@ -204,19 +202,24 @@ func (v *chatView) visible() []place {
 
 // move chooses the message before or after the chosen one, the last one
 // shown at first; what of the chosen one is out of sight is scrolled to
-// first.
+// first. An album is entered at the part next to where it is come from.
 func (v *chatView) move(dir int) {
 	seen := v.visible()
 	if len(seen) == 0 {
 		return
 	}
 	step := max(v.h/3, 1)
-	at := slices.IndexFunc(seen, func(s place) bool { return v.messages[s.index].Key.MessageID == v.selected })
+	enter := func(i int) {
+		if v.selected = v.messages[i].Key.MessageID; dir < 0 {
+			v.selected = lastID(v.messages[i])
+		}
+	}
+	at := slices.IndexFunc(seen, func(s place) bool { return partOf(v.messages[s.index], v.selected) >= 0 })
 	if v.selected == 0 || at < 0 {
 		if dir < 0 {
-			v.selected = v.messages[seen[len(seen)-1].index].Key.MessageID
+			enter(seen[len(seen)-1].index)
 		} else if !v.following {
-			v.selected = v.messages[seen[0].index].Key.MessageID
+			enter(seen[0].index)
 		}
 		return
 	}
@@ -239,7 +242,7 @@ func (v *chatView) move(dir int) {
 		}
 		return
 	}
-	v.selected = v.messages[next].Key.MessageID
+	enter(next)
 	n := len(v.block(next))
 	if dir < 0 {
 		if hidden := n - s.start; hidden > 0 {
@@ -252,13 +255,16 @@ func (v *chatView) move(dir int) {
 
 // choose has message id chosen and on the screen, when it is loaded.
 func (v *chatView) choose(id model.MessageID) {
-	at := slices.IndexFunc(v.messages, func(m model.Message) bool { return m.Key.MessageID == id })
+	at := slices.IndexFunc(v.messages, func(m model.Message) bool { return partOf(m, id) >= 0 })
 	if at < 0 {
 		return
 	}
 	v.selected = id
 	if !slices.ContainsFunc(v.visible(), func(s place) bool { return s.index == at && s.start >= 0 }) {
 		v.showFrom(at)
+	}
+	if isAlbum(v.messages[at]) {
+		v.showPart(at)
 	}
 }
 
@@ -405,6 +411,10 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 		if k.Modifiers() == 0 && a.chat.selected == 0 && a.chat.following && written != "" {
 			return k
 		}
+	case tcell.KeyLeft, tcell.KeyRight:
+		if _, _, ok := a.chat.chosenAlbum(); !ok || k.Modifiers() != 0 {
+			return k
+		}
 	case tcell.KeyEnd:
 		if written != "" {
 			return k
@@ -454,6 +464,10 @@ func (a *App) chatKey(k *tcell.EventKey) {
 		} else {
 			v.move(1)
 		}
+	case tcell.KeyLeft:
+		v.stepPart(-1)
+	case tcell.KeyRight:
+		v.stepPart(1)
 	case tcell.KeyPgUp:
 		v.selected = 0
 		v.scroll(-max(v.h-1, 1))
@@ -465,8 +479,11 @@ func (a *App) chatKey(k *tcell.EventKey) {
 	case tcell.KeyCtrlO:
 		a.openViewer()
 	case tcell.KeyCtrlP:
-		if v.selected != 0 {
-			v.revealed[v.selected] = !v.revealed[v.selected]
+		if m, ok := v.part(v.selected); ok {
+			on := !v.revealed[m.Key.MessageID]
+			for _, part := range partsOf(v.messages[v.indexOf(v.selected)]) {
+				v.revealed[part.Key.MessageID] = on
+			}
 		}
 	}
 }
@@ -536,13 +553,16 @@ func (a *App) openViewer() {
 	var m model.Message
 	found := false
 	if v.selected != 0 {
-		m = v.messages[v.indexOf(v.selected)]
-		found = m.Key.MessageID == v.selected && a.Viewable(m)
+		m, found = v.part(v.selected)
+		found = found && a.Viewable(m)
 	} else {
 		seen := v.visible()
 		for i := len(seen) - 1; i >= 0 && !found; i-- {
-			m = v.messages[seen[i].index]
-			found = a.Viewable(m)
+			parts := partsOf(v.messages[seen[i].index])
+			for j := len(parts) - 1; j >= 0 && !found; j-- {
+				m = parts[j]
+				found = a.Viewable(m)
+			}
 		}
 	}
 	if !found {
@@ -561,7 +581,7 @@ func (a *App) openMedia(m model.Message) {
 	if picture && !a.Preferences.Global().Terminal.PicturesInWindow && a.showPicture(m) {
 		return
 	}
-	if !a.openWindow(m, v.messages) && a.showPicture(m) {
+	if !a.openWindow(m, v.each()) && a.showPicture(m) {
 		a.toast = ""
 	}
 }
@@ -646,7 +666,7 @@ func (p *history) Draw(screen tcell.Screen) {
 	}
 	for _, s := range seen {
 		mark := " "
-		if v.selected != 0 && v.messages[s.index].Key.MessageID == v.selected {
+		if v.selected != 0 && partOf(v.messages[s.index], v.selected) >= 0 {
 			mark = "▌"
 		}
 		for i, row := range v.block(s.index) {
@@ -676,7 +696,7 @@ func (a *App) read(v *chatView, seen []place) {
 	if !ok || !a.focused || a.ReadOnly || !v.restored || len(seen) == 0 {
 		return
 	}
-	id := v.messages[seen[len(seen)-1].index].Key.MessageID
+	id := lastID(v.messages[seen[len(seen)-1].index])
 	if v.following {
 		// The messages a filter hides after the last one shown too.
 		for _, m := range v.history.Messages {

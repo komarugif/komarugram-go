@@ -371,6 +371,7 @@
 "cli.forum_send" = "Писать в форумы из терминала пока нельзя: сначала нужно выбрать тему.";
 "cli.ghost_sending" = "Отправка";
 "cli.help_accounts" = "аккаунты";
+"cli.help_album" = "другое вложение выбранного альбома";
 "cli.help_back" = "назад: к списку чатов, из раздела, из поиска";
 "cli.help_chat" = "Открытый чат";
 "cli.help_chats" = "Чаты";
@@ -398,6 +399,7 @@
 "cli.help_viewer" = "открыть фото, видео — в окне";
 "cli.help_wheel" = "листать историю, список, картинки";
 "cli.hint_accounts" = "↑↓ выбрать · Enter открыть · Esc назад";
+"cli.hint_album" = "← → вложение · ↑↓ сообщение · Ctrl+O просмотр · Esc снять выбор";
 "cli.hint_chat" = "Enter отправить · ↑↓ сообщение · PgUp/PgDn листать · Ctrl+O просмотр · Esc к чатам";
 "cli.hint_find" = "Буквы ищут · ↑↓ выбрать · Enter отметить · Esc назад";
 "cli.hint_help" = "Esc закрыть";

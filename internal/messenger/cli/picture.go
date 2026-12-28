@@ -59,8 +59,8 @@ type pictureKey struct {
 	cell image.Point
 }
 
-// maxPictures is how many drawn pictures are kept: a screen of them, and
-// those a scroll goes back to.
+// maxPictures is how many drawn pictures are kept: those of the screen, and
+// those a scroll goes back to. A screen of albums may have more.
 const maxPictures = 48
 
 // pictures draw what messages show, aside. They belong to Run's goroutine,
@@ -68,6 +68,8 @@ const maxPictures = 48
 type pictures struct {
 	kept map[pictureKey]*picture
 	use  uint64
+	// frame is use as this frame began, and before as the last one did.
+	frame, before uint64
 	// turn has two drawn at once.
 	turn chan struct{}
 	// colors and aspect are the terminal's.
@@ -87,6 +89,7 @@ func newPictures() pictures {
 // characters whatever it can do.
 func (p *pictures) on(screen tcell.Screen, blocks bool) {
 	p.colors, p.canvas = screen.Colors(), nil
+	p.before, p.frame = p.frame, p.use
 	if s, ok := screen.(interface{ CellAspect() float64 }); ok {
 		p.aspect = s.CellAspect()
 	}
@@ -97,6 +100,14 @@ func (p *pictures) on(screen tcell.Screen, blocks bool) {
 			p.cell = image.Pt(10, 20)
 		}
 	}
+}
+
+// cellShape is the width of a cell to its height.
+func (p *pictures) cellShape() float64 {
+	if p.canvas != nil {
+		return float64(p.cell.X) / float64(p.cell.Y)
+	}
+	return p.aspect
 }
 
 // drop lets go of one.
@@ -234,7 +245,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 		if len(p.kept) < maxPictures {
 			break
 		}
-		if old.used+maxPictures/2 < p.use {
+		if old.used <= p.before {
 			p.drop(k)
 		}
 	}
@@ -333,13 +344,13 @@ const (
 	inlineWidth, inlineHeight = 48, 14
 )
 
-// inlinePicture is the rows of m's picture among the messages, in w cells;
+// inlinePicture is the rows of m's picture among the messages, in a box of cells;
 // none unless the settings ask for it, or for one under a spoiler.
-func (a *App) inlinePicture(v *chatView, m model.Message, w int) []line {
+func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []line {
 	if !a.Preferences.Global().Terminal.PicturesInHistory || m.MediaSpoiler && !v.revealed[m.Key.MessageID] {
 		return nil
 	}
-	p := a.drawn(m, image.Pt(min(w, inlineWidth), min(inlineHeight, max(v.h/2, 3))), true)
+	p := a.drawn(m, box, true)
 	switch {
 	case p == nil || p.err != nil:
 		return nil
@@ -380,7 +391,7 @@ func (a *App) showPicture(m model.Message) bool {
 		return false
 	}
 	s := &shownPicture{chat: a.chat.chat.ID}
-	for _, known := range a.chat.messages {
+	for _, known := range a.chat.each() {
 		if known.Key.MessageID == m.Key.MessageID || inGallery(known) && !known.Local() {
 			s.items = append(s.items, known)
 		}

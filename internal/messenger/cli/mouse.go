@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"image"
 	"slices"
 
 	"github.com/gdamore/tcell/v2"
@@ -195,24 +196,42 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 	}
 	s := seen[i]
 	m, rows, at := v.messages[s.index], v.block(s.index), row-s.start
-	id := m.Key.MessageID
-	if media, ok := v.media[s.index]; ok && at >= media[0] && at < media[1] && a.Viewable(m) {
-		if a.hidden(v, m) {
+	id, onPart := m.Key.MessageID, false
+	for _, area := range v.media[s.index] {
+		if !image.Pt(column, at).In(area.at) {
+			continue
+		}
+		id, onPart = area.part.Key.MessageID, true
+		if !a.Viewable(area.part) {
+			break
+		}
+		if a.hidden(v, area.part) {
 			v.revealed[id] = true
 			return
 		}
 		v.selected = id
-		a.openMedia(m)
+		a.openMedia(area.part)
 		return
 	}
 	switch {
-	case !v.revealed[id] && rows[at].at(column) == string(spoilerMark):
-		v.revealed[id] = true
-	case v.selected == id:
+	case rows[at].at(column) == string(spoilerMark) && a.uncover(v, m):
+	case v.selected == id || !onPart && partOf(m, v.selected) >= 0:
 		v.selected = 0
 	default:
 		v.selected = id
 	}
+}
+
+// uncover shows what the words of m have under spoilers, and reports whether
+// any of it was covered.
+func (a *App) uncover(v *chatView, m model.Message) bool {
+	covered := false
+	for _, part := range partsOf(m) {
+		if id := part.Key.MessageID; !v.revealed[id] && maskSpoilers(part.Text, part.Entities) != part.Text {
+			v.revealed[id], covered = true, true
+		}
+	}
+	return covered
 }
 
 // hidden reports whether the picture of m is in the history under a spoiler.
