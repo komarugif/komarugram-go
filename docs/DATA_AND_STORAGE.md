@@ -185,7 +185,9 @@ the selected scope. Resetting all accounts includes shared traffic.
 Each account directory holds its own `network.json`. The shared file
 lives beside settings.json. These private files contain only the start
 time and byte counters. One writer checkpoints changes every 15 seconds,
-on reset and at shutdown. Removing an account drops its counters.
+on reset and at shutdown. The client in a terminal counts for the same
+files: each adds what it counted since the last time, under a lock, and
+takes what the other did, a reset too (`traffic.Meter.Share`). Removing an account drops its counters.
 A reset never reads or clears media.
 
 The unit is application payload. gotd v0.180.0 passes its WireTracer

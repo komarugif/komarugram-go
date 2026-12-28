@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync/atomic"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/keylock"
@@ -17,6 +18,7 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/storage"
 	"komarugram/internal/messenger/tgstore"
 	"komarugram/internal/terminal"
 )
@@ -30,6 +32,11 @@ type accounts struct {
 	cards      map[string]account.Card
 	locks      keylock.Locks
 	readOnly   bool
+	// opened is the account that runs, nil for none, and disk and sweeper are
+	// for what the accounts keep (storage.go).
+	opened  atomic.Pointer[opened]
+	disk    storage.Service
+	sweeper storage.Sweeper
 }
 
 // locked reports whether load needs the local data unlocked first.
@@ -43,6 +50,10 @@ func (h *accounts) load() error {
 	}
 	if err == nil {
 		h.cards, err = h.manager.Cards()
+	}
+	if err == nil && len(h.manager.Accounts()) > 0 {
+		// With an account the list is there to stay.
+		err = h.proxies.Persist()
 	}
 	return err
 }
@@ -136,6 +147,8 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	b := borrow(id, takeLease, store.KeepOften)
+	h.opened.Store(&opened{id: id, store: store, changed: changed})
+	unsubscribe := h.prefs.Subscribe(func() { store.SetAutoPolicy(storage.AutoPolicy(h.prefs.Global().AutoDownload)) })
 	go func() {
 		defer close(done)
 		defer crash.Recover("account "+id, func(p *crash.Panic) { store.FailConnection(p) })
@@ -146,6 +159,8 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 		}
 	}()
 	return &cli.Session{ID: id, Store: store, Asked: b.asked, Close: func() {
+		unsubscribe()
+		h.opened.Store(nil)
 		cancel()
 		<-done
 		if err := store.Close(); err != nil {

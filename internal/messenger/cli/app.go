@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
 // Package cli is the messenger in a terminal: the list of chats, a chat's
-// history with a field to write in, and the settings, drawn full-screen. It
-// shows a model.Store, as the windows of package ui do; what connects
-// accounts and opens windows is given to it (cmd/cli).
+// history with a field to write in, and the settings, all but those of the
+// windows alone, drawn full-screen. It shows a model.Store, as the windows of
+// package ui do; what connects accounts and opens windows is given to it
+// (cmd/cli).
 //
 // It is made of tview's widgets, but for a chat's history (chatView), whose
 // pages come above what is read. All its state belongs to one goroutine,
@@ -28,8 +29,10 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/storeprefs"
+	"komarugram/internal/traffic"
 )
 
 // Store is what the client needs of an account.
@@ -61,18 +64,24 @@ type Options struct {
 	// changed, from any goroutine, whenever its store has something new.
 	Accounts []Account
 	Open     func(id string, changed func()) (*Session, error)
-	// Protection, where the local data are locked, is what the client asks
-	// the master password for before all else. Unlocked then reads the
-	// accounts, and tells which of them to open; its error ends the client.
+	// Protection is that of the local data, nil for none. Where they are
+	// locked, the client asks the master password for it before all else.
+	// Unlocked then reads the accounts, and tells which of them to open; its
+	// error ends the client.
 	Protection *security.Manager
 	Unlocked   func() (accounts []Account, id string, err error)
 	// View shows m, one of the known messages of its chat, in the media
 	// viewer's window; Viewable tells whether the viewer shows it.
 	View     func(store Store, m model.Message, known []model.Message) error
 	Viewable func(m model.Message) bool
-	// SettingsBusy reports whether another client runs that would write its
-	// own settings over a change; nil for never.
-	SettingsBusy func() bool
+	// Proxies are those the account connects through, nil for none to choose
+	// from, and Ping measures the time of a connection through one, directly
+	// for nil; it is nil where there is nothing to measure.
+	Proxies *proxy.Store
+	Ping    func(ctx context.Context, p *proxy.Proxy) (time.Duration, error)
+	// Storage is what the clients keep on the disk; nil has the store of the
+	// account asked.
+	Storage model.StorageService
 	// ReadOnly has nothing sent, whatever the store would do.
 	ReadOnly bool
 	Demo     bool
@@ -151,11 +160,22 @@ type App struct {
 	// out of sight nothing is read.
 	focused bool
 	told    atomic.Bool
+	// changed is set once the settings are, here or in another client: the
+	// store is told of it before the next frame.
+	changed atomic.Bool
 	// dragged is the field a button is held in, and running is set once the
 	// screen is there to ask for the mouse.
 	dragged *tview.TextArea
 	running bool
 	quit    bool
+	// choosing is set while a channel for Local Premium's lists is looked for
+	// or chosen: that there is none is no news then.
+	choosing bool
+	// demoMeter is the traffic of the demo.
+	demoMeter *traffic.Meter
+	// switching is set while the local data are encrypted or decrypted, which
+	// the client is not to be left in the middle of.
+	switching bool
 
 	wake chan struct{}
 }
@@ -192,7 +212,15 @@ func newApp(o Options, later func(func())) *App {
 		a.later = func(f func()) { go a.app.QueueUpdateDraw(f) }
 	}
 	a.build()
-	a.unsubscribe = o.Preferences.Subscribe(a.Changed)
+	settings := o.Preferences.Subscribe(func() {
+		a.changed.Store(true)
+		a.Changed()
+	})
+	proxies := func() {}
+	if o.Proxies != nil {
+		proxies = o.Proxies.Subscribe(a.Changed)
+	}
+	a.unsubscribe = func() { settings(); proxies() }
 	return a
 }
 
@@ -337,6 +365,8 @@ func (a *App) open(id string) {
 // forget drops what is shown of the account. What was written in its chats
 // stays, for when it is opened again.
 func (a *App) forget() {
+	// What a page has is of the account, which it may yet change as it closes.
+	a.settings.reset()
 	a.session, a.openErr, a.chat, a.inChat, a.list = nil, nil, nil, false, chatList{}
 	a.search.SetText("")
 	a.shown, a.dragged = nil, nil

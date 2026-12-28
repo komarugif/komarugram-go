@@ -26,17 +26,19 @@ import (
 
 	"komarugram/internal/appwindow"
 	"komarugram/internal/crash"
-	"komarugram/internal/instance"
 	"komarugram/internal/messenger/accountrun"
 	"komarugram/internal/messenger/cli"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/messenger/ui"
 	"komarugram/internal/messenger/wasmcache"
 	"komarugram/internal/terminal"
+	"komarugram/internal/traffic"
+	"komarugram/pkg/miniapp"
 )
 
 func main() {
@@ -67,6 +69,7 @@ func main() {
 	if *demo {
 		options.Preferences = preferences.Memory()
 		options.Accounts = []cli.Account{{ID: "demo", Name: mockstore.New(time.Now(), 0).Me().Name()}}
+		options.Proxies = proxy.NewStore("", nil)
 		options.Open = func(id string, changed func()) (*cli.Session, error) {
 			store := mockstore.New(time.Now(), *demoChats)
 			store.SetChanged(changed)
@@ -79,24 +82,34 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
-		closeAccounts = host.manager.Close
+		stopTraffic := func() {}
+		closeAccounts = func() error {
+			stopTraffic()
+			return host.manager.Close()
+		}
 		options.Preferences, options.Open = host.prefs, host.open
-		options.SettingsBusy = instance.Running
+		options.Protection, options.Proxies, options.Ping, options.Storage = host.protection, host.proxies, proxy.Ping, host
 		if *list {
 			if err := host.list(); err != nil {
 				fail(err)
 			}
 			return
 		}
+		// The messenger with windows has the settings and counts the traffic
+		// too, and what one changes the other takes.
+		host.prefs.Follow()
+		traffic.App.Share()
+		stopTraffic = traffic.App.Start(host.prefs.DataDir(""))
 		unlocked := func() ([]cli.Account, string, error) {
 			if err := host.load(); err != nil {
 				return nil, "", err
 			}
+			go host.keepStorage()
 			id, err := host.choose(*accountID)
 			return host.accounts(), id, err
 		}
 		if host.locked() {
-			options.Protection, options.Unlocked = host.protection, unlocked
+			options.Unlocked = unlocked
 		} else if options.Accounts, first, err = unlocked(); err != nil {
 			fail(err)
 		}
@@ -135,6 +148,9 @@ func main() {
 	appwindow.SetLanguage(prefs.Global().Language)
 	prefs.Subscribe(func() { appwindow.SetLanguage(prefs.Global().Language) })
 	ui.ApplyGraphics(prefs.Global().Graphics)
+	useBrowser := func() { miniapp.SetBrowser(prefs.Global().BrowserPath) }
+	useBrowser()
+	prefs.Subscribe(useBrowser)
 
 	// The windows' loop has the main goroutine, as macOS needs, and the hold
 	// keeps the process for the terminal: windows come and go.

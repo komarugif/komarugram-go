@@ -20,35 +20,6 @@ func isolateInstance(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", ".")
 }
 
-// Asking whether the messenger runs neither shows its windows nor takes its
-// place.
-func TestRunning(t *testing.T) {
-	isolateInstance(t)
-	if Running() {
-		t.Fatal("an instance runs before any was started")
-	}
-	told := make(chan string, 1)
-	release, err := Claim("", func(string) { told <- "activated" }, func(string) { told <- "opened" }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer release()
-	if !Running() {
-		t.Fatal("the running instance was not found")
-	}
-	// The next message is the first one the instance hears of.
-	if _, err := Claim("chat", nil, nil, nil); !errors.Is(err, ErrRunning) {
-		t.Fatalf("claim: %v, want ErrRunning", err)
-	}
-	if got := <-told; got != "opened" {
-		t.Fatalf("asking told the instance: %s", got)
-	}
-	release()
-	if Running() {
-		t.Fatal("an instance runs after the last one ended")
-	}
-}
-
 func TestSecondInstanceActivatesFirst(t *testing.T) {
 	isolateInstance(t)
 	tokens := make(chan string, 1)

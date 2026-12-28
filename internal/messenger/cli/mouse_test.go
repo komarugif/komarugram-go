@@ -178,27 +178,6 @@ func TestMouseInTheField(t *testing.T) {
 	}
 }
 
-func TestMouseInTheSettings(t *testing.T) {
-	h := newHarness(t, mockstore.New(testNow, 0), nil)
-	h.press("s")
-	h.want(h.clickOn("Режим призрака"), "[x] Режим призрака")
-	// Two quick clicks are two.
-	x, y := h.find("Режим призрака")
-	h.act(x, y, tcell.ButtonPrimary, tview.MouseLeftDown, tview.MouseLeftUp, tview.MouseLeftDoubleClick)
-	h.want(h.draw(), "[ ] Режим призрака")
-	h.clickOn("Видимость") // A title does nothing.
-	h.clickOn("Мышь")
-	if !h.a.Preferences.Global().Terminal.NoMouse {
-		t.Error("the mouse was not turned off")
-	}
-	h.press(escape, "a")
-	h.clickOn("Second")
-	h.settle()
-	if h.a.session.ID != "2" {
-		t.Errorf("account %s", h.a.session.ID)
-	}
-}
-
 // In a narrow terminal the chat's name leads back to the list, and what is out
 // of sight takes no clicks.
 func TestMouseInANarrowTerminal(t *testing.T) {

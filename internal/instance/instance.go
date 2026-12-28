@@ -134,20 +134,6 @@ func Claim(notice string, activate func(token string), open func(tag string), le
 	}, nil
 }
 
-// Running reports whether the messenger runs, without telling it anything.
-func Running() bool {
-	path, err := instanceSocket()
-	if err != nil || len(path) > maxSocketPath {
-		return false
-	}
-	conn, _, err := dialInstance(path)
-	if err != nil {
-		return false
-	}
-	conn.Close()
-	return true
-}
-
 // Alone reports whether no other client can run beside this one, as an app and
 // a browser's page have no terminal: what the clients share needs no care
 // then.

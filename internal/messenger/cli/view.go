@@ -86,7 +86,7 @@ func (a *App) build() {
 		return []line{styled(" "+a.catalog().T(key), dim)}
 	})
 	a.chats = tview.NewFlex()
-	a.settings, a.accounts = a.newMenu(), a.newMenu()
+	a.settings, a.accounts = a.newMenu(a.settingsPage()), a.newMenu(a.accountsPage())
 	a.helpPage = tview.NewTextView().SetDynamicColors(true)
 	a.helpPage.SetInputCapture(func(k *tcell.EventKey) *tcell.EventKey {
 		if k.Key() == tcell.KeyEscape || k.Key() == tcell.KeyEnter || k.Key() == tcell.KeyRune && (k.Rune() == '?' || latin(k.Rune()) == 'q') {
@@ -134,6 +134,10 @@ func (a *App) key(k *tcell.EventKey) *tcell.EventKey {
 }
 
 func (a *App) stop() {
+	if a.switching {
+		a.tell(a.catalog().T("cli.protection_busy"))
+		return
+	}
 	a.quit = true
 	a.app.Stop()
 }
@@ -146,9 +150,9 @@ func (a *App) wantsFocus() tview.Primitive {
 	case a.locked:
 		return a.lock.field
 	case a.screen == screenSettings:
-		return a.settings.table
+		return a.settings.focus()
 	case a.screen == screenAccounts:
-		return a.accounts.table
+		return a.accounts.focus()
 	case a.session != nil && a.inChat && a.chat != nil:
 		if a.shown != nil {
 			return a.picture
@@ -225,6 +229,10 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 	if a.toast != "" && !a.Now().Before(a.toastUntil) {
 		a.toast = ""
 	}
+	if a.changed.Swap(false) {
+		a.tellStore()
+	}
+	a.watchStorageChannel(l)
 	if a.session != nil {
 		if s, ok := a.session.Store.(model.SendFailureSource); ok {
 			if failed, ok := s.TakeSendFailure(); ok && !failed.AsFile {
@@ -249,13 +257,9 @@ func (a *App) refresh(w, h int, l localization.Catalog) {
 	case a.locked:
 		a.refreshLock(w, h-2-len(a.view.problem), l)
 	case a.screen == screenSettings:
-		note := l.T("cli.settings_where")
-		if a.Demo {
-			note = ""
-		}
-		a.settings.set(l.T("settings.title"), note, a.settingRows(l))
+		a.settings.refresh(l, w, h)
 	case a.screen == screenAccounts:
-		a.accounts.set(l.T("cli.accounts"), "", a.accountRows())
+		a.accounts.refresh(l, w, h)
 	default:
 		if a.session != nil {
 			// The title, the folders, the keys, and what is told.
@@ -360,6 +364,10 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_lock_retry"
 	case a.locked:
 		hint = "cli.hint_lock"
+	case a.screen == screenSettings && a.settings.asking != nil:
+		hint = "cli.hint_question"
+	case a.screen == screenSettings && a.settings.top().filtered:
+		hint = "cli.hint_find"
 	case a.screen == screenSettings:
 		hint = "cli.hint_settings"
 	case a.screen == screenAccounts:

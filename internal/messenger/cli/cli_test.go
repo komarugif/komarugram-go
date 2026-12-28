@@ -476,30 +476,6 @@ func TestViewerOpensTheChosenPhoto(t *testing.T) {
 	}
 }
 
-func TestSettingsChange(t *testing.T) {
-	busy := false
-	h := newHarness(t, mockstore.New(testNow, 0), func(o *Options) { o.SettingsBusy = func() bool { return busy } })
-	prefs := h.a.Preferences
-	h.want(h.press("s"), "Язык: Русский", "[ ] Режим призрака")
-	h.want(h.press(right), "Language: English", "[ ] Ghost Mode")
-	h.want(h.press(down, down, space), "[x] ")
-	if !prefs.Global().Look.Seconds {
-		t.Error("the seconds were not turned on")
-	}
-	// Past the mouse and those of the pictures.
-	h.press(down, down, down, down, enter, down, enter)
-	if g := prefs.Global().Ghost; !g.On || !g.KeepRead {
-		t.Errorf("Ghost Mode %+v", g)
-	}
-	// Another client that runs would write its own over the change.
-	busy = true
-	h.want(h.press(enter), "KomaruGram runs in a window")
-	if !prefs.Global().Ghost.KeepRead {
-		t.Error("a setting changed while another client runs")
-	}
-	h.want(h.press(escape), "Анна Смирнова")
-}
-
 // brokenStore is an account that is not connected.
 type brokenStore struct {
 	*mockstore.Store

@@ -249,9 +249,9 @@ func TestPicturesInPixels(t *testing.T) {
 	}
 
 	h.press(escape, escape, escape)
-	h.want(h.press("s"), "[x] Чёткие картинки")
+	h.want(h.press("s", enter), "[x] Чёткие картинки")
 	h.a.Preferences.SetTerminal(preferences.Terminal{PicturesInBlocks: true})
-	h.press(escape, enter, ctrlO)
+	h.press(escape, escape, enter, ctrlO)
 	h.settle()
 	if shown := h.draw(); pixels(shown) != 0 || blocks(shown) < 200 {
 		t.Errorf("not drawn by characters:\n%s", shown)

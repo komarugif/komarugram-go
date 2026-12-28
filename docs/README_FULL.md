@@ -221,6 +221,13 @@ authenticated XChaCha20-Poly1305 envelope, which Adiantum-encrypted SQLite
 does not give. Session writes replace the whole file, so a crash does not
 leave half a key.
 
+The client in a terminal keeps its settings and proxies in the same files,
+while the one with windows runs too. Each reads a file again before it changes
+it, under a lock (`settings.json.lock`, `internal/filelock`), and looks every
+second whether the other has changed it: a setting changed in one is in effect
+in the other at once. The terminal has every section but for what is of the
+windows alone, and one of its own, "The client in a terminal".
+
 An account belongs to one process at a time, its connection and its cache
 alike (`account/hold.go`): the client with windows and the one in a terminal
 each take the lock of its auth key before they open its cache, and let go once
@@ -290,8 +297,8 @@ be enabled again from the same settings card. Deleted encrypted files may
 still remain in filesystem snapshots or backups.
 
 The client in a terminal (`cmd/cli`) shares these data, and asks for the
-master password before it opens an account; protection is switched in the
-settings of the client with windows alone. The two take turns to unlock and to
+master password before it opens an account; its settings switch protection
+too. The two take turns to unlock and to
 switch (`security/turn.go`, a lock file beside those of the accounts), read
 the configuration anew at their turn, and connect no account once the other
 has switched it. Protection is not switched while another process has an

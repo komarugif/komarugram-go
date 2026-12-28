@@ -252,23 +252,3 @@ func (p *pictureView) mouse(x, y int, click bool, wheel int) {
 		p.a.stepPicture(1)
 	}
 }
-
-// mouse takes a click on a row, which does what Enter does, and the wheel,
-// which moves the choice.
-func (m *menu) mouse(x, y int, click bool, wheel int) {
-	if wheel != 0 {
-		key := tcell.KeyUp
-		if wheel > 0 {
-			key = tcell.KeyDown
-		}
-		m.table.InputHandler()(tcell.NewEventKey(key, 0, tcell.ModNone), func(tview.Primitive) {})
-		return
-	}
-	if !m.table.InRect(x, y) {
-		return
-	}
-	if i, _ := m.table.CellAt(x, y); i >= 0 && i < len(m.rows) && m.rows[i].act != nil {
-		m.table.Select(i, 0)
-		m.act(1)
-	}
-}

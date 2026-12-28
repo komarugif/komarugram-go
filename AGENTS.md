@@ -15,7 +15,7 @@ Russian; code, comments and docs are in English.
 | Path | What |
 |---|---|
 | `cmd/messenger` | Entry point; `account_host.go` runs accounts, windows and their stores |
-| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings, on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Shows pictures over the chat, and opens the media viewer in a window |
+| `cmd/cli` | The messenger in a terminal: chats, a chat's history with sending, settings (all but those of the windows alone, and its own), on the accounts and settings of `cmd/messenger`; `-demo`, `-read-only`. Shows pictures over the chat, and opens the media viewer in a window |
 | `cmd/render-all` | Renders every screen of the render tests into one directory |
 | `cmd/test-failures` | Reads `go test -json` and tells what failed: each test with its own output, the tests a dying package was running, builds that failed ("Tests") |
 | `cmd/test-full` | The run before a push: fetches the decoders' modules and, where the system has none, FFmpeg, then runs every test without `-short` and tells what failed as `cmd/test-failures` ("Tests") |
@@ -34,6 +34,8 @@ Russian; code, comments and docs are in English.
 | `internal/messenger/ui` | All messenger UI. Components: `docs/UI_COMPONENTS.md` |
 | `internal/messenger/cli`, `internal/terminal` | The interface of `cmd/cli`, on [tview](https://github.com/rivo/tview) with tcell v2, and the terminal under it: today's and old ones, their character sets, the focus, pictures by kitty's graphics protocol, text cleaned for it. What others wrote is drawn through `terminal.Clean`, or it could drive the terminal, and given to tview's widgets through `tview.Escape`, or its brackets are tags. A frame (`view.Draw`) holds tview's lock: nothing in it may move the focus or switch `Pages` |
 | `internal/messenger/{accountrun,storeprefs,filters}`, `internal/instance` | What the clients in windows and in a terminal share: running an account, giving a store its settings, message filters, the single instance |
+| `internal/messenger/settingrules` | What the settings of both clients share but for the drawing: choices, what goes with what, texts. A setting both offer is described here, not in `ui` or `cli` |
+| `internal/filelock` | A lock between processes on a file of its own |
 | `internal/messenger/tgstore` | `model.Store` backed by Telegram (gotd): chats, history, search, updates |
 | `internal/messenger/historycache` | Per-account SQLite cache: messages (JSON), media, layouts, FTS5 search index |
 | `internal/messenger/{fonts,emojipacks}` | Font files of the user's own; emoji packs of a catalog, installed beside the settings |
@@ -310,6 +312,12 @@ Writing them:
   (`internal/messenger/security/turn.go`), and nothing is switched while
   another process has an account open: it would write the session with a key
   that is gone, and the sign-in would be lost.
+- **A file both clients write is read again before each change, under a lock**
+  (`internal/filelock`), and looked at every second: `preferences.Store`,
+  `proxy.Store`, `traffic.Meter` do it once told to `Share`. So a setting is
+  changed through the store's setters, and acted on in `Subscribe` or from
+  frame to frame, never only where it was clicked: the other client may have
+  changed it.
 - **An account is one process's at a time, its connection and its cache
   alike.** Whatever connects it or opens its cache to write holds it first
   (`account.Manager.Hold`): a store from before its cache opens until it is

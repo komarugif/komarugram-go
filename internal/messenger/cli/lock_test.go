@@ -5,6 +5,7 @@ package cli
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"komarugram/internal/messenger/mockstore"
@@ -14,8 +15,11 @@ import (
 // openTPM seals nothing in earnest.
 type openTPM struct{}
 
-func (openTPM) Probe() error                                     { return nil }
-func (openTPM) Seal(secret, auth []byte) ([]byte, []byte, error) { return auth, secret, nil }
+func (openTPM) Probe() error { return nil }
+func (openTPM) Seal(secret, auth []byte) ([]byte, []byte, error) {
+	// The manager clears both of them.
+	return slices.Clone(auth), slices.Clone(secret), nil
+}
 func (openTPM) Unseal(public, private, auth []byte) ([]byte, error) {
 	if string(public) != string(auth) {
 		return nil, errors.New("refused")
