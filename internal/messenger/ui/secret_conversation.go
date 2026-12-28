@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -265,7 +266,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.deletion.modal.Shown() || p.page.stickers.modal.Shown() || p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {
@@ -279,20 +280,45 @@ func (p *secretPage) showProfile(a *App) {
 	a.info.Open(c)
 }
 
-func (p *secretPage) messageAction(action menuAction, id model.MessageID) {
-	for _, m := range p.messages {
-		if model.MessageID(m.LocalID) != id {
-			continue
-		}
-		switch action {
-		case actionDelete:
-			p.selected = m.RandomID
-			p.screen = "delete"
-		case actionRetryOutgoing:
-			p.begin(secretchat.Retry, secretchat.Operation{})
-		}
+func (p *secretPage) messageAction(gtx layout.Context, action menuAction, msg model.Message) {
+	if p.randomID(msg.Key.MessageID) == 0 {
 		return
 	}
+	switch action {
+	case actionDelete:
+		p.page.openDeleteParts(gtx, []model.Message{msg}, model.MessageRights{Delete: true, Everyone: true})
+	case actionRetryOutgoing:
+		p.begin(secretchat.Retry, secretchat.Operation{})
+	}
+}
+
+func (p *secretPage) randomID(id model.MessageID) int64 {
+	for _, m := range p.messages {
+		if model.MessageID(m.LocalID) == id {
+			return m.RandomID
+		}
+	}
+	return 0
+}
+
+// Resolve the sorted selection against the live transcript. A timer or
+// the peer can remove messages while the dialog is open.
+func (p *secretPage) deleteMessages(d *messageDeletion) {
+	if !p.online || p.results != nil || d.chat != p.chat.ID || len(d.ids) == 0 {
+		return
+	}
+	ids := make([]int64, 0, len(d.ids))
+	for _, m := range p.messages {
+		if _, ok := slices.BinarySearch(d.ids, model.MessageID(m.LocalID)); ok {
+			ids = append(ids, m.RandomID)
+		}
+	}
+	if len(ids) != len(d.ids) {
+		d.modal.Hide()
+		return
+	}
+	d.busy = true
+	p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.Delete, RandomIDs: ids})
 }
 
 func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog) {
@@ -341,6 +367,12 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		visible[v.LocalID] = true
 		if !v.Outgoing && !v.Read {
 			s.unread[model.MessageID(v.LocalID)] = v.Date
+		}
+	}
+	if d := &p.page.deletion; d.modal.Shown() && !d.modal.closing && !d.busy {
+		d.ids = slices.DeleteFunc(d.ids, func(id model.MessageID) bool { return !visible[int(id)] })
+		if len(d.ids) == 0 {
+			d.modal.Close()
 		}
 	}
 	var removed []string

@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"gio-mw/token"
 	"gio-mw/wdk"
 	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -94,6 +96,8 @@ func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.O
 		d.operations = append(d.operations, o)
 	}
 	switch o.Kind {
+	case secretchat.Delete:
+		d.history = slices.DeleteFunc(slices.Clone(d.history), func(m secretchat.Message) bool { return slices.Contains(o.RandomIDs, m.RandomID) })
 	case secretchat.SetTTL:
 		d.state.TTL = o.TTL
 	case secretchat.MarkRead:
@@ -169,7 +173,7 @@ func TestSecretPageInput(t *testing.T) {
 		frame()
 		draft := p.page.composer.draft(p.chat.ID)
 		msg := p.page.messages[0]
-		if actions := p.page.menuActions(msg); len(actions) != 2 || actions[0] != actionReply || actions[1] != actionDelete || p.page.messages[1].ReplyToMessageID != msg.Key.MessageID {
+		if actions := p.page.menuActions(msg); !slices.Equal(actions, []menuAction{actionReply, actionDelete, actionSelect}) || p.page.messages[1].ReplyToMessageID != msg.Key.MessageID {
 			t.Fatal("private message menu or reply target")
 		}
 		p.page.menuDo(layout.Context{Ops: new(op.Ops), Source: router.Source()}, actionReply, msg, l)
@@ -183,11 +187,6 @@ func TestSecretPageInput(t *testing.T) {
 		frame()
 		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].ReplyTo != -2 || d.operations[0].Text != "only here" || len(d.operations[0].Entities) != 1 || d.operations[0].Entities[0].Kind != model.EntityBold || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
 			t.Fatal("private send")
-		}
-		p.page.menuDo(layout.Context{}, actionDelete, msg, l)
-		frame()
-		if p.screen != "delete" || p.selected != 43 || len(d.operations) != 1 {
-			t.Fatal("deletion needs confirmation")
 		}
 		p.clear()
 		if p.messages != nil || p.page != nil || p.data != nil || p.state.Verification != (secretchat.Verification{}) || p.dialogs != nil {
@@ -369,7 +368,10 @@ func TestRenderSecretChats(t *testing.T) {
 			{"key", "key", secretchat.Established, "page.back"},
 			{"options", "chat", secretchat.Established, "secret_chat.timer"},
 			{"timer", "timer", secretchat.Established, "secret_chat.t10"},
-			{"delete", "delete", secretchat.Established, "account.cancel"},
+			{"delete", "chat", secretchat.Established, "history.cancel"},
+			{"delete-phone", "chat", secretchat.Established, "delete.confirm"},
+			{"selection", "chat", secretchat.Established, "history.select_delete"},
+			{"delete-selected", "chat", secretchat.Established, "delete.confirm"},
 			{"start", "start", secretchat.Established, "secret_chat.start"},
 			{"invite", "chat", secretchat.Invited, "secret_chat.accept"},
 			{"decline", "discard", secretchat.Invited, "secret_chat.decline"},
@@ -380,7 +382,7 @@ func TestRenderSecretChats(t *testing.T) {
 		} {
 			p := demoSecretPage(tc.screen, tc.state)
 			size := image.Pt(920, 740)
-			if tc.name == "phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
+			if tc.name == "phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
 			}
 			if tc.name == "format" {
@@ -425,7 +427,7 @@ func TestRenderSecretChats(t *testing.T) {
 			renderPNG(t, filepath.Join(dir, "private-"+tc.name+".png"), size, 6, func(gtx layout.Context) {
 				gtx.Now = gtx.Now.Add(time.Duration(step) * 100 * time.Millisecond)
 				gtx.Source = router.Source()
-				if tc.name == "dark" || tc.name == "transparent" {
+				if tc.name == "dark" || tc.name == "transparent" || tc.name == "delete-phone" {
 					wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 					exp.Background(gtx)
 				}
@@ -449,6 +451,15 @@ func TestRenderSecretChats(t *testing.T) {
 					if step == 1 {
 						c := p.page.composer
 						switch tc.name {
+						case "selection", "delete-selected":
+							for _, index := range []int{0, 1, 3} {
+								p.page.menuDo(gtx, actionSelect, p.page.messages[index], l)
+							}
+							if tc.name == "delete-selected" {
+								p.page.menuDo(gtx, actionDeleteSelected, p.page.messages[0], l)
+							}
+						case "delete", "delete-phone":
+							p.page.menuDo(gtx, actionDelete, p.page.messages[0], l)
 						case "stickers":
 							set := privateStickerPack()
 							p.page.stickers.chat = p.chat.ID
@@ -571,6 +582,123 @@ func TestSecretDialogOrder(t *testing.T) {
 	check("Pinned", private, "Draft", "Older")
 	d.LastTime = at(10)
 	check("Pinned", "Draft", "Older", private)
+}
+
+func TestSecretDeleteSelection(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		p.messages = slices.Clone(d.history)
+		l := h.a.catalog()
+		h.frame()
+		page := p.page
+		// Drag across incoming, outgoing and incoming messages. The IDs
+		// in display order are -2, 2, -3, 3.
+		drag := func(kind pointer.Kind, row int) {
+			at := h.middle(d.history[row].Text, 0)
+			at.X = 2
+			h.router.Queue(pointer.Event{Kind: kind, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: at})
+			h.frame()
+		}
+		drag(pointer.Press, 2)
+		drag(pointer.Move, 0)
+		drag(pointer.Release, 0)
+		if page.selectionCount() != 3 || page.selection.selected[3] || !page.selection.selected[2] {
+			t.Fatalf("private range selected %v", page.selection.selected)
+		}
+		h.escape()
+		if !p.inChat() || page.selectionCount() != 0 {
+			t.Fatal("Escape should only clear the selection")
+		}
+		at := h.middle(d.history[0].Text, 0)
+		h.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: at},
+			pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: at})
+		waitFor(t, "private message menu", h.frame, func() bool { return h.shows(l.T("menu.select")) })
+		h.click(l.T("menu.select"), 0)
+		h.tap(d.history[2].Text)
+		h.click(d.history[3].Text, 0)
+		if page.selectionCount() != 3 || page.selection.selected[2] {
+			t.Fatalf("private selection by tap and click: %v", page.selection.selected)
+		}
+		if actions := page.menuActions(page.messages[0]); !slices.Equal(actions, []menuAction{actionDeleteSelected, actionClearSelection}) {
+			t.Fatal("unexpected private selection actions", actions)
+		}
+		if rights := page.selectionRights(); rights.Save || rights.Forward || !rights.Delete || !rights.Everyone {
+			t.Fatal("unexpected private selection rights", rights)
+		}
+		h.click(l.T("history.select_delete"), 0)
+		if !h.shows(l.Count("delete.sure", 3, nil)) || !h.shows(l.T("secret_chat.delete_selected_hint")) || len(d.operations) != 0 {
+			t.Fatal("missing confirmation for the whole selection")
+		}
+		p.messages[2].Expires = h.now.Unix()
+		d.history = slices.Delete(d.history, 2, 3)
+		h.frame()
+		if !h.shows(l.Count("delete.sure", 2, nil)) || page.selectionCount() != 2 {
+			t.Fatal("expiry did not update the pending selection")
+		}
+		h.escape()
+		if page.deletion.modal.Shown() || page.selectionCount() != 2 || len(d.operations) != 0 {
+			t.Fatal("dismissal should preserve the remaining selection")
+		}
+		page.menuDo(layout.Context{Ops: new(op.Ops), Source: h.router.Source()}, actionDeleteSelected, page.messages[0], l)
+		h.frame()
+		h.click(l.T("delete.confirm"), -1)
+		waitFor(t, "private deletion", h.frame, func() bool { return !page.deletion.modal.Shown() && p.results == nil })
+		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.Delete || !slices.Equal(d.operations[0].RandomIDs, []int64{43, 46}) {
+			t.Fatal("expected one private operation for the remaining selection")
+		}
+		if page.selectionCount() != 0 || len(page.messages) != 1 || !page.hasMessage(2) {
+			t.Fatal("wrong messages left in private history")
+		}
+	})
+}
+
+func TestSecretDeleteDialog(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		l := h.a.catalog()
+		h.frame()
+		page := p.page
+		draft := page.composer.draft(p.chat.ID)
+		draft.editor.SetText("keep this draft")
+		ask := func(i int) {
+			t.Helper()
+			page.menuDo(layout.Context{Ops: new(op.Ops), Source: h.router.Source()}, actionDelete, page.messages[i], l)
+			h.frame()
+			if !p.inChat() || !page.deletion.modal.Shown() || !h.shows(d.history[0].Text) || !h.shows(l.T("secret_chat.delete_hint")) || h.shows(l.T("delete.self")) {
+				t.Fatal("expected a confirmation for both participants over the open history")
+			}
+		}
+		ask(0)
+		h.tap(l.T("history.cancel"))
+		if !p.inChat() || page.deletion.modal.Shown() || len(d.operations) != 0 {
+			t.Fatal("cancelling did not return to the conversation")
+		}
+		ask(0)
+		h.escape()
+		if !p.inChat() || page.deletion.modal.Shown() || draft.editor.Text() != "keep this draft" || len(d.operations) != 0 {
+			t.Fatal("dismissal left the chat, changed the draft or sent a deletion")
+		}
+		ask(2)
+		p.messages[2].Expires = h.now.Unix()
+		h.frame()
+		if page.deletion.modal.Shown() || len(d.operations) != 0 {
+			t.Fatal("confirmation survived message expiry")
+		}
+		ask(0)
+		h.tap(l.T("delete.confirm"))
+		waitFor(t, "private deletion", h.frame, func() bool { return !page.deletion.modal.Shown() && p.results == nil })
+		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.Delete || !slices.Equal(d.operations[0].RandomIDs, []int64{43}) || page.hasMessage(-2) || !p.inChat() || p.page != page {
+			t.Fatal("confirmation did not delete just the chosen private message in place")
+		}
+	})
 }
 
 // A read reveals a timed message, and expiry removes it. Neither makes

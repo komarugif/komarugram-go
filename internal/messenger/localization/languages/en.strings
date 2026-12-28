@@ -2415,6 +2415,7 @@
 "secret_chat.retire_hint" = "Remove the closed chats and their local database for this account. Ordinary chats will stay on this device.";
 "secret_chat.delete" = "Delete message";
 "secret_chat.delete_hint" = "Delete this message for both people? This cannot be undone.";
+"secret_chat.delete_selected_hint" = "These messages will be deleted for both people. This cannot be undone.";
 "secret_chat.flush" = "Clear history";
 "secret_chat.flush_hint" = "Delete all messages for both people? This cannot be undone.";
 "secret_chat.retry" = "Retry";

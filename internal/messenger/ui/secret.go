@@ -65,7 +65,6 @@ type secretPage struct {
 	refresh     bool
 	setup       *securityView
 	options     layout.List
-	selected    int64
 	readThrough int
 
 	back, confirm, cancelButton surface
@@ -154,6 +153,12 @@ func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
 func (p *secretPage) apply(r secretSnapshot) {
 	p.cancel()
 	p.cancel, p.results = nil, nil
+	if p.page != nil && p.page.deletion.busy {
+		// begin serializes private operations. The notice in the chat
+		// reports any failure, including a failed history refresh.
+		p.page.deletion.busy = false
+		p.page.deletion.modal.Close()
+	}
 	p.revision = r.revision
 	if r.err != nil {
 		switch {
@@ -275,7 +280,7 @@ func (p *secretPage) backToChat() {
 		} else {
 			p.screen = "chat"
 		}
-	case "key", "timer", "delete", "discard", "flush", "retire":
+	case "key", "timer", "discard", "flush", "retire":
 		p.screen = "chat"
 	default:
 		p.leave()
@@ -326,7 +331,9 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 			p.backToChat()
 		}
 		if ev, ok := gtx.Event(key.Filter{Name: key.NameEscape}); ok && ev.(key.Event).State == key.Press {
-			if p.inChat() && p.page != nil && p.page.composer.draft(p.chat.ID).reply != nil {
+			if p.inChat() && p.page != nil && p.page.selectionCount() > 0 {
+				p.page.clearSelection()
+			} else if p.inChat() && p.page != nil && p.page.composer.draft(p.chat.ID).reply != nil {
 				p.page.composer.draft(p.chat.ID).reply = nil
 			} else {
 				p.backToChat()
@@ -439,9 +446,6 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 		default:
 			p.screen = "discard"
 		}
-	case "delete":
-		p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.Delete, RandomID: p.selected})
-		p.screen = "chat"
 	case "flush":
 		p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.ClearHistory})
 		p.screen = "chat"

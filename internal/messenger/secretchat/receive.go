@@ -273,7 +273,7 @@ func (m *mutation) action(action e2e.DecryptedMessageActionClass, date int) erro
 		}
 		m.TTL = a.TTLSeconds
 	case *e2e.DecryptedMessageActionDeleteMessages:
-		if len(a.RandomIDs) > 1024 {
+		if len(a.RandomIDs) > maxDeleteIDs {
 			return ErrUnsupported
 		}
 		for _, id := range a.RandomIDs {

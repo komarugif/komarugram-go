@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/gotd/td/tg/e2e"
@@ -13,6 +14,7 @@ import (
 )
 
 const maxTTL = 365 * 24 * 60 * 60
+const maxDeleteIDs = 1024
 
 // Message is private to this authorization. Date is zero while a send is
 // pending. Delivery, reading history and opening content are separate.
@@ -54,6 +56,7 @@ type Operation struct {
 	ReplyTo      int // signed LocalID in this conversation
 	Text         string
 	RandomID     int64
+	RandomIDs    []int64 // Delete, in one local transaction
 	MaxDate, TTL int
 }
 
@@ -180,13 +183,20 @@ func (m *mutation) perform(op Operation) error {
 		}
 		return m.service(&e2e.DecryptedMessageActionReadMessages{RandomIDs: []int64{op.RandomID}})
 	case Delete:
-		if op.RandomID == 0 {
+		if len(op.RandomIDs) == 0 || slices.Contains(op.RandomIDs, 0) {
 			return ErrOperation
 		}
-		if err := m.remove(op.RandomID); err != nil {
-			return err
+		for ids := range slices.Chunk(op.RandomIDs, maxDeleteIDs) {
+			for _, id := range ids {
+				if err := m.remove(id); err != nil {
+					return err
+				}
+			}
+			if err := m.service(&e2e.DecryptedMessageActionDeleteMessages{RandomIDs: ids}); err != nil {
+				return err
+			}
 		}
-		return m.service(&e2e.DecryptedMessageActionDeleteMessages{RandomIDs: []int64{op.RandomID}})
+		return nil
 	case ClearHistory:
 		if err := m.clearHistory(); err != nil {
 			return err

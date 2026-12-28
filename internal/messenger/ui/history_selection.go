@@ -170,7 +170,7 @@ func (p *chatPage) pruneSelection(alive map[model.MessageID]bool) {
 }
 func (p *chatPage) rangeSelection(end model.MessageID) {
 	s := &p.selection
-	if end < 0 {
+	if end < 0 && p.secret == nil {
 		// A draft a bot streams is no message to select, nor its range.
 		return
 	}
@@ -181,6 +181,20 @@ func (p *chatPage) rangeSelection(end model.MessageID) {
 		}
 	}
 	s.parts = maps.Clone(s.beforeParts)
+	if p.secret != nil {
+		// Incoming and outgoing IDs are independent signed sequences.
+		// Select the interval in display order, in either direction.
+		a, b := p.messageIndex(s.anchor), p.messageIndex(end)
+		if a < 0 || b < 0 {
+			return
+		}
+		for _, m := range p.messages[min(a, b) : max(a, b)+1] {
+			if !m.Local() && m.Kind != model.MessageService {
+				s.setRow(m.Key.MessageID, s.selecting)
+			}
+		}
+		return
+	}
 	lo, hi := min(s.anchor, end), max(s.anchor, end)
 	for _, m := range p.messages {
 		id := m.Key.MessageID
@@ -208,9 +222,6 @@ func (p *chatPage) rowAt(y float32) int {
 	return index
 }
 func (p *chatPage) selectionEvents(gtx layout.Context) {
-	if p.secret != nil {
-		return
-	}
 	s := &p.selection
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: s, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})
@@ -362,6 +373,13 @@ func (p *chatPage) selectionAreas(gtx layout.Context) {
 		if r := p.rows[m.Key.MessageID]; r != nil && m.Kind != model.MessageService {
 			left := r.bodyLeft
 			right := left + r.bodySize.X
+			// While picking private messages a tap on text toggles its
+			// row. Media have their own targets for individual album parts.
+			if p.secret != nil && len(p.selection.selected) > 0 && m.Media == nil && !m.Local() {
+				area := clip.Rect(image.Rect(left, top+r.bodyTop, right, top+r.bodyTop+r.bodySize.Y)).Push(gtx.Ops)
+				event.Op(gtx.Ops, &p.selection)
+				area.Pop()
+			}
 			for _, rect := range []image.Rectangle{
 				image.Rect(0, top+r.bodyTop, left, top+height),
 				image.Rect(right, top+r.bodyTop, max(right, gtx.Constraints.Max.X-gtx.Dp(12)), top+height),
@@ -385,14 +403,25 @@ func (p *chatPage) selectionCount() int {
 		return 0
 	}
 	n := 0
+	count := func(m *model.Message) int {
+		if parts := p.selection.parts[m.Key.MessageID]; parts != nil {
+			return len(parts)
+		}
+		return max(1, len(m.Attachments))
+	}
+	if p.secret != nil {
+		// Binary search by message ID only works for cloud histories.
+		for i := range p.messages {
+			if p.selection.selected[p.messages[i].Key.MessageID] {
+				n += count(&p.messages[i])
+			}
+		}
+		return n
+	}
 	for id := range p.selection.selected {
 		i := sort.Search(len(p.messages), func(i int) bool { return p.messages[i].Key.MessageID >= id })
 		if i < len(p.messages) && p.messages[i].Key.MessageID == id {
-			if parts := p.selection.parts[id]; parts != nil {
-				n += len(parts)
-			} else {
-				n += max(1, len(p.messages[i].Attachments))
-			}
+			n += count(&p.messages[i])
 		}
 	}
 

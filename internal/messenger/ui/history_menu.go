@@ -236,11 +236,17 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
 	if p.secret != nil {
+		if p.selection.selected[m.Key.MessageID] {
+			if p.selectionRights().Delete {
+				return []menuAction{actionDeleteSelected, actionClearSelection}
+			}
+			return []menuAction{actionClearSelection}
+		}
 		if m.Sending {
 			return []menuAction{actionRetryOutgoing, actionDelete}
 		}
 		if p.canReply(m) {
-			return []menuAction{actionReply, actionDelete}
+			return []menuAction{actionReply, actionDelete, actionSelect}
 		}
 		return []menuAction{actionDelete}
 	}
@@ -484,12 +490,18 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
-		if a == actionReply && p.canReply(m) {
-			p.composer.replyTo(gtx, p.chat, m)
-		} else {
-			p.secret.messageAction(a, m.Key.MessageID)
+		switch a {
+		case actionSelect, actionClearSelection, actionDeleteSelected:
+			// Use the same selection and album controls as cloud chats.
+		case actionReply:
+			if p.canReply(m) {
+				p.composer.replyTo(gtx, p.chat, m)
+			}
+			return
+		default:
+			p.secret.messageAction(gtx, a, m)
+			return
 		}
-		return
 	}
 	parts := messageParts(m)
 	copyText := func(text string) {

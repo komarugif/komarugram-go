@@ -99,6 +99,12 @@ func (p *chatPage) deleteSelected(revoke bool) {
 	if d.busy {
 		return
 	}
+	if p.secret != nil {
+		if revoke {
+			p.secret.deleteMessages(d)
+		}
+		return
+	}
 	source, ok := p.source.(model.MessageDeleter)
 	if !ok {
 		return
@@ -130,7 +136,7 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 	// everyone when every message allows it, and for oneself always.
 	self := !d.rights.Everyone
 	all := d.rights.Everyone || d.rights.Revoke
-	if !d.busy {
+	if !d.busy && !d.modal.closing {
 		if d.cancel.Clicked(gtx) {
 			d.modal.Close()
 		}
@@ -143,10 +149,17 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 	}
 	sc := scheme(gtx)
 	d.modal.Layout(gtx, d.busy, func(gtx layout.Context) layout.Dimensions {
+		if p.secret != nil {
+			gtx.Constraints.Max.X = max(0, gtx.Constraints.Max.X-gtx.Dp(24))
+		}
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			hint := ""
+			title, hint, lines := l.Count("delete.sure", len(d.ids), nil), "", 3
 			switch {
+			case p.secret != nil && len(d.ids) > 1:
+				hint, lines = l.T("secret_chat.delete_selected_hint"), 0
+			case p.secret != nil:
+				title, hint, lines = l.T("secret_chat.delete"), l.T("secret_chat.delete_hint"), 0
 			case d.rights.Everyone:
 				hint = l.T("delete.channel")
 			case !all:
@@ -154,14 +167,14 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, l.Count("delete.sure", len(d.ids), nil), token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
+					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 2)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if hint == "" {
 						return layout.Dimensions{}
 					}
 					return layout.Inset{Top: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, hint, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 3)
+						return label(gtx, hint, token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, lines)
 					})
 				}),
 				vspace(16),
@@ -177,7 +190,14 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 					if self {
 						add(&d.self, l.T("delete.self"))
 					}
-					if all {
+					if all && p.secret != nil {
+						buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !p.secret.online || p.secret.results != nil {
+								gtx = gtx.Disabled()
+							}
+							return textButtonColor(gtx, &d.all, l.T("delete.confirm"), sc.Error.Color)
+						}))
+					} else if all {
 						text := l.T("delete.all")
 						if d.rights.Everyone {
 							text = l.T("delete.confirm")

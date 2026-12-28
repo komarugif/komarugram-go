@@ -130,13 +130,36 @@ func TestLocalReplies(t *testing.T) {
 	if v[1].ReplyTo != parent.LocalID {
 		t.Fatal("reply did not resolve on the other device")
 	}
-	a.op(t, id, Operation{Kind: Delete, RandomID: parent.RandomID})
+	a.op(t, id, Operation{Kind: Delete, RandomIDs: []int64{parent.RandomID}})
 	if a.want(t, id, "answer")[0].ReplyTo != 0 {
 		t.Fatal("dangling quote")
 	}
 	if _, err := a.h.Messages(t.Context(), id, Operation{Kind: SendText, ReplyTo: parent.LocalID, Text: "stale"}); !errors.Is(err, ErrOperation) {
 		t.Fatal("replied to deleted message")
 	}
+}
+
+func TestDeleteSelection(t *testing.T) {
+	a, b, id := conversation(t)
+	first := a.send(t, id, "first")
+	a.send(t, id, "keep")
+	b.sync(t, Established)
+	last := b.send(t, id, "last")
+	a.sync(t, Established)
+	before := len(a.wire)
+	if _, err := a.h.Messages(t.Context(), id, Operation{Kind: Delete, RandomIDs: []int64{first.RandomID, 0}}); !errors.Is(err, ErrOperation) {
+		t.Fatal("invalid selection accepted", err)
+	}
+	a.want(t, id, "first", "keep", "last")
+	a.op(t, id, Operation{Kind: Delete, RandomIDs: []int64{first.RandomID, last.RandomID}})
+	if len(a.wire) != before+1 {
+		t.Fatal("expected one service message for the selection")
+	}
+	b.sync(t, Established)
+	a.restart(t)
+	b.restart(t)
+	a.want(t, id, "keep")
+	b.want(t, id, "keep")
 }
 
 func TestDialogLastDate(t *testing.T) {
@@ -159,7 +182,7 @@ func TestDialogLastDate(t *testing.T) {
 	check(a, epoch+20)
 	check(b, epoch+20)
 	a.clock(epoch + 30)
-	a.op(t, id, Operation{Kind: Delete, RandomID: last.RandomID})
+	a.op(t, id, Operation{Kind: Delete, RandomIDs: []int64{last.RandomID}})
 	a.restart(t)
 	check(a, epoch+10)
 	a.op(t, id, Operation{Kind: ClearHistory})
@@ -270,7 +293,7 @@ func TestDeletedGap(t *testing.T) {
 	a.hold = true
 	original := a.send(t, id, "forget me")
 	a.send(t, id, "keep")
-	a.op(t, id, Operation{Kind: Delete, RandomID: original.RandomID})
+	a.op(t, id, Operation{Kind: Delete, RandomIDs: []int64{original.RandomID}})
 	a.restart(t)
 	for _, p := range a.wire[1:] {
 		if err := a.deliver(t.Context(), p); err != nil {

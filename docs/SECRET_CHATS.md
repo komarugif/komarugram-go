@@ -220,7 +220,10 @@ to the start of an empty conversation. Only the displayed positions are
 merged. Private rows use `model.KindSecret` and a signed
 32-bit interval around gotd's `constant.ZeroTDLibSecretChatID`. The user ID
 is separate. Local message IDs identify stream slots within one conversation.
-Deletion uses the corresponding 64-bit random ID. Private rows stay outside
+Selection follows display order across both streams. Deletion resolves
+the selected messages to their 64-bit random IDs at confirmation, drops
+expired targets and queues the deletion in one local transaction. Each
+encrypted service message carries at most 1024 IDs. Private rows stay outside
 `Store.Chats`, which also supplies cloud destinations.
 
 The standard `chatPage` renders the history, message menus and composer.
