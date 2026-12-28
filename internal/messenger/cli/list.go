@@ -19,18 +19,20 @@ import (
 type chatList struct {
 	// tab is the folder shown, by its place in tabs.
 	tab int
-	// selected is the chat chosen, and index its place, for when it goes;
-	// top is the first on the screen.
+	// selected is the chat chosen, with the message of it found, and index
+	// its place, for when it goes; top is the first on the screen.
 	selected   int64
+	message    model.MessageID
 	index, top int
 	// width and rows are the cells of the screen the list has.
 	width, rows int
 	searching   bool
+	global      globalSearch
 	// scrolled is set while the wheel has the list elsewhere than at the
 	// chosen chat.
 	scrolled bool
 	// chats and tabs are those of the last frame, or of the key taken.
-	chats []model.Chat
+	chats []entry
 	tabs  []tab
 }
 
@@ -86,14 +88,19 @@ func (a *App) refreshList(l localization.Catalog) {
 		chats = found
 	}
 	s := &a.list
-	s.chats, s.tabs = chats, tabs
-	s.place(chats)
+	s.chats, s.tabs = entriesOf(chats), tabs
+	label := " / "
+	if s.global.on {
+		s.chats, label = a.foundEverywhere(l), " // "
+	}
+	a.search.SetLabel(label)
+	s.place(s.chats)
 	// The chosen chat is shown whole: the table knows of rows alone.
 	rows := max(s.rows/listRow, 1)
 	if !s.scrolled {
 		s.top = max(min(s.top, s.index), s.index-rows+1)
 	}
-	s.top = max(min(s.top, len(chats)-rows), 0)
+	s.top = max(min(s.top, len(s.chats)-rows), 0)
 	// While the keys go to the chat its row is only marked. The table brings
 	// the row it has chosen into sight: scrolled away from it, it has none.
 	inSight := s.index >= s.top && s.index < s.top+rows
@@ -101,13 +108,13 @@ func (a *App) refreshList(l localization.Catalog) {
 }
 
 // place finds the chosen chat among chats, or the one that took its place.
-func (s *chatList) place(chats []model.Chat) {
-	if i := slices.IndexFunc(chats, func(c model.Chat) bool { return c.ID == s.selected }); i >= 0 {
+func (s *chatList) place(chats []entry) {
+	if i := slices.IndexFunc(chats, func(c entry) bool { return c.ID == s.selected && c.message == s.message }); i >= 0 {
 		s.index = i
 	}
 	s.index = max(min(s.index, len(chats)-1), 0)
 	if len(chats) > 0 {
-		s.selected = chats[s.index].ID
+		s.selected, s.message = chats[s.index].ID, chats[s.index].message
 	}
 }
 
@@ -117,7 +124,7 @@ func (a *App) buildList() {
 	a.table.SetInputCapture(a.listKey)
 	a.search = tview.NewInputField().SetLabel(" / ").SetLabelStyle(bold).SetFieldStyle(bold)
 	a.search.SetInputCapture(a.searchKey)
-	a.search.SetChangedFunc(func(string) { a.list.index, a.list.selected, a.list.scrolled = 0, 0, false })
+	a.search.SetChangedFunc(func(string) { a.list.index, a.list.selected, a.list.message, a.list.scrolled = 0, 0, 0, false })
 	a.tabs = newBar(plain, func(int) []line {
 		// The one shown is the first: there may be more than fit.
 		var out line
@@ -137,7 +144,7 @@ func (a *App) buildList() {
 func (a *App) moveList(by int) {
 	if s := &a.list; len(s.chats) > 0 {
 		s.index = max(min(s.index+by, len(s.chats)-1), 0)
-		s.selected = s.chats[s.index].ID
+		s.selected, s.message = s.chats[s.index].ID, s.chats[s.index].message
 	}
 }
 
@@ -149,6 +156,7 @@ func (a *App) turnTo(tab int) {
 
 // endSearch shows the folder again.
 func (a *App) endSearch() {
+	a.endGlobal()
 	a.list.searching = false
 	a.search.SetText("")
 }
@@ -192,7 +200,7 @@ func (a *App) listKey(k *tcell.EventKey) *tcell.EventKey {
 	case tcell.KeyEnter, tcell.KeyRight:
 		s.searching = false
 		if len(s.chats) > 0 {
-			a.openChat(s.chats[s.index])
+			a.openEntry(s.chats[s.index])
 		}
 	case tcell.KeyEscape:
 		a.endSearch()
@@ -203,7 +211,7 @@ func (a *App) listKey(k *tcell.EventKey) *tcell.EventKey {
 		switch latin(k.Rune()) {
 		case '/', '.':
 			// "." is the key of "/" in the Russian layout.
-			a.search.SetText("")
+			a.endSearch()
 			s.searching = true
 		case 'j':
 			a.moveList(1)
@@ -227,6 +235,14 @@ func (a *App) searchKey(k *tcell.EventKey) *tcell.EventKey {
 	switch k.Key() {
 	case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyEnter, tcell.KeyEscape, tcell.KeyTab, tcell.KeyBacktab:
 		return a.listKey(k)
+	case tcell.KeyRune:
+		if r := k.Rune(); (r == '/' || r == '.') && a.search.GetText() == "" && !a.list.global.on && a.startGlobal() {
+			return nil
+		}
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		if a.search.GetText() == "" {
+			a.endGlobal()
+		}
 	}
 	return k
 }
@@ -266,17 +282,39 @@ type listContent struct {
 	a *App
 }
 
-func (c listContent) GetRowCount() int    { return max(len(c.a.list.chats)*listRow, 1) }
+func (c listContent) GetRowCount() int {
+	if n := len(c.a.list.chats); n > 0 {
+		return n * listRow
+	}
+	return len(c.a.noChats(c.a.catalog()))
+}
 func (c listContent) GetColumnCount() int { return 1 }
+
+// noChats is what the list says when it is empty.
+func (a *App) noChats(l localization.Catalog) []string {
+	words := l.T("chat.not_found")
+	g := a.list.global
+	switch {
+	case a.session == nil:
+		words = l.T("history.loading")
+	case g.on && a.search.GetText() == "":
+		words = l.T("search.hint")
+	case g.on && (g.results.Loading || g.results.Err != nil):
+		words = a.searchStatus(l)
+	case !g.on && a.search.GetText() == "" && len(model.DialogsOf(a.session.Store)) == 0:
+		words = l.T("history.loading")
+	}
+	return terminal.Wrap(terminal.CleanLine(words), a.list.width-2)
+}
 
 func (c listContent) GetCell(row, _ int) *tview.TableCell {
 	a, l := c.a, c.a.catalog()
 	if len(a.list.chats) == 0 {
-		key := "chat.not_found"
-		if a.session == nil || a.search.GetText() == "" && len(model.DialogsOf(a.session.Store)) == 0 {
-			key = "history.loading"
+		rows := a.noChats(l)
+		if row >= len(rows) {
+			return nil
 		}
-		return tview.NewTableCell(" " + tview.Escape(l.T(key))).SetStyle(dim).SetSelectable(false)
+		return tview.NewTableCell(" " + tview.Escape(rows[row])).SetStyle(dim).SetSelectable(false)
 	}
 	i := row / listRow
 	if i >= len(a.list.chats) {
@@ -305,15 +343,22 @@ func (c listContent) GetCell(row, _ int) *tview.TableCell {
 		}
 		return tview.NewTableCell(tagged + pad + rightTag + tview.Escape(right)).SetStyle(style).SetTransparency(false)
 	}
-	title := terminal.CleanLine(l.ChatTitle(chat))
+	title := terminal.CleanLine(l.ChatTitle(chat.Chat))
 	if row%listRow == 0 {
 		when := ""
-		if !chat.LastTime.IsZero() {
-			when = l.ChatTime(chat.LastTime.Local(), a.Now()) + " "
+		date := chat.LastTime
+		if chat.message != 0 {
+			date = chat.date
+		}
+		if !date.IsZero() {
+			when = l.ChatTime(date.Local(), a.Now()) + " "
 		}
 		// The table marks the row chosen, a chat's first; the second has
 		// the mark of its style.
 		return cell(title, "[::b]", when, "[::d]").SetSelectedStyle(style)
+	}
+	if chat.words != "" {
+		return cell(chat.words, "[::d]", "", "[::d]").SetSelectable(false)
 	}
 	unread, badge := "", "[teal::b]"
 	if chat.Unread > 0 {

@@ -493,6 +493,7 @@ func (a *App) retry() {
 		s.Reconnect()
 		return
 	}
+	a.retryGlobal()
 	if a.chat != nil {
 		a.chat.retry(a.session.Store)
 	}

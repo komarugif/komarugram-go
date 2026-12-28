@@ -338,6 +338,7 @@
 "cli.help_end" = "to the latest messages";
 "cli.help_everywhere" = "Everywhere";
 "cli.help_folder" = "next and previous folder";
+"cli.help_global" = "search all of Telegram: chats and messages";
 "cli.help_mouse" = "Mouse";
 "cli.help_move" = "choose a chat, a message, a setting";
 "cli.help_newline" = "new line";
@@ -361,12 +362,14 @@
 "cli.hint_album" = "← → attachment · ↑↓ message · Ctrl+O view · Esc unselect";
 "cli.hint_chat" = "Enter send · ↑↓ message · PgUp/PgDn scroll · Ctrl+O view · Esc chats";
 "cli.hint_find" = "Letters search · ↑↓ choose · Enter mark · Esc back";
+"cli.hint_global" = "↑↓ choose · Enter open · Esc end the search";
 "cli.hint_help" = "Esc close";
 "cli.hint_list" = "↑↓ choose · Enter open · Tab folder · / search · s settings · a accounts · ? keys · q quit";
 "cli.hint_lock" = "Enter unlock · Esc clear · Ctrl+C quit";
 "cli.hint_lock_retry" = "Ctrl+R check again · Ctrl+C quit";
 "cli.hint_picture" = "← → others · Ctrl+O in a window · Esc close";
 "cli.hint_question" = "Enter done · Esc cancel";
+"cli.hint_search" = "Enter open · / again searches all of Telegram · Esc back";
 "cli.hint_settings" = "↑↓ choose · Enter open, change · ←→ value · Esc back";
 "cli.journal_days" = "Keep the journal for";
 "cli.locked" = "Local data is protected with a master password, and there is no terminal to enter it in: run the command in one.";
@@ -400,6 +403,7 @@
 "cli.read_only" = "read-only";
 "cli.read_only_send" = "Read-only mode: messages are not sent.";
 "cli.scope" = "Show";
+"cli.search_saved" = "No connection: found in what this computer has saved";
 "cli.section_badges" = "Marks beside names";
 "cli.section_calm" = "What distracts";
 "cli.section_device" = "On this computer";

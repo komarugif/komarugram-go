@@ -154,8 +154,9 @@ func (a *App) listMouse(x, y int, click bool, wheel int) {
 		return
 	}
 	if i := s.top + (y-top-1)/listRow; i < len(s.chats) {
-		s.index, s.selected, s.searching = i, s.chats[i].ID, false
-		a.openChat(s.chats[i])
+		s.index, s.searching = i, false
+		s.selected, s.message = s.chats[i].ID, s.chats[i].message
+		a.openEntry(s.chats[i])
 	}
 }
 
@@ -163,7 +164,7 @@ func (a *App) listMouse(x, y int, click bool, wheel int) {
 func (a *App) chatMouse(x, y int, click bool, wheel int) {
 	v := a.chat
 	if wheel != 0 {
-		v.restored = v.restored || len(v.messages) > 0
+		v.byHand()
 		v.scroll(wheel * wheelRows)
 		return
 	}

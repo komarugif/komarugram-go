@@ -379,6 +379,13 @@ func (a *App) statusLine() line {
 		hint = "cli.hint_settings"
 	case a.screen == screenAccounts:
 		hint = "cli.hint_accounts"
+	case !a.inChat && a.list.global.on:
+		hint = "cli.hint_global"
+		if status := a.searchStatus(a.catalog()); status != "" {
+			return styled(" "+terminal.CleanLine(status), warning)
+		}
+	case !a.inChat && a.list.searching:
+		hint = "cli.hint_search"
 	case a.inChat && a.shown != nil:
 		hint = "cli.hint_picture"
 	case a.inChat:
@@ -397,7 +404,7 @@ func helpText(l localization.Catalog) string {
 	rows := [][2]string{
 		{"", "cli.help_chats"},
 		{"↑ ↓", "cli.help_move"}, {"Enter →", "cli.help_open"}, {"Tab Shift+Tab", "cli.help_folder"},
-		{"/", "cli.help_search"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
+		{"/", "cli.help_search"}, {"//", "cli.help_global"}, {"s", "cli.help_settings"}, {"a", "cli.help_accounts"}, {"q", "cli.help_quit"},
 		{"", "cli.help_chat"},
 		{"Enter", "cli.help_send"}, {"Alt+Enter Ctrl+J", "cli.help_newline"}, {"↑ ↓", "cli.help_move"}, {"← →", "cli.help_album"},
 		{"Ctrl+↑ Ctrl+↓", "cli.help_scroll"}, {"PgUp PgDn", "cli.help_page"}, {"Ctrl+E", "cli.help_end"},

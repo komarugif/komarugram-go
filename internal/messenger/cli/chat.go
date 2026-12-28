@@ -22,8 +22,10 @@ import (
 // it, and messages gone, do not move what is read.
 type chatView struct {
 	chat model.Chat
-	// restored is set once the history had messages to open at.
+	// restored is set once the history had messages to open at, and target is
+	// the message it was opened for, until it is there.
 	restored bool
+	target   model.MessageID
 	// bottom is the last message shown, and below how many of its rows are
 	// under the edge. With following it is whatever is newest.
 	bottom    model.MessageID
@@ -100,7 +102,7 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	if len(v.messages) == 0 {
 		return
 	}
-	if !v.restored {
+	if !v.restored && (v.target == 0 || !v.reach() && !v.restored) {
 		v.restore(store)
 	}
 	last := len(v.messages) - 1
@@ -440,7 +442,7 @@ func (a *App) chatKey(k *tcell.EventKey) {
 	switch k.Key() {
 	case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn:
 		// Moved by hand, the history does not wait for where it was to open.
-		v.restored = v.restored || len(v.messages) > 0
+		v.byHand()
 	}
 	switch k.Key() {
 	case tcell.KeyEscape:
@@ -629,11 +631,7 @@ func (p *history) Draw(screen tcell.Screen) {
 	}
 	title := styled(" "+terminal.CleanLine(l.ChatTitle(v.chat)), bold)
 	if v.chat.Members > 0 {
-		key := "status.members"
-		if v.chat.Kind == model.KindChannel {
-			key = "status.subscribers"
-		}
-		title = append(title, span{" · " + l.Count(key, v.chat.Members, nil), dim})
+		title = append(title, span{" · " + l.Count(membersKey(v.chat.Kind), v.chat.Members, nil), dim})
 	}
 	put(screen, x, top, w, title, plain)
 	top++

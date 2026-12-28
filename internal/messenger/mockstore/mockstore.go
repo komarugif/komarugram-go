@@ -87,9 +87,11 @@ type Store struct {
 	forumRead       bool
 	views           map[int64]model.Viewport
 	me              model.Profile
-	// recent is the search history; query, the search asked for last.
+	// recent is the search history; query, the search asked for last, and
+	// found the messages it found.
 	recent []model.Chat
 	query  model.SearchQuery
+	found  []model.FoundMessage
 	// pinnedHidden are the chats whose pinned messages were hidden.
 	pinnedHidden map[int64]bool
 	// created is when the store was made, which the times of its forum's
