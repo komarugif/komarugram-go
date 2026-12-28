@@ -573,6 +573,72 @@ func TestSecretDialogOrder(t *testing.T) {
 	check("Pinned", "Draft", "Older", private)
 }
 
+// A read reveals a timed message, and expiry removes it. Neither makes
+// the other messages arrive again, even when the last ID is negative.
+func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now, h.animated = time.Now(), true
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		p.store.(*privateDemo).offline = true
+		p.messages = p.messages[:3]
+		// All rows are recent enough to qualify for the arrival animation.
+		for i := range p.messages {
+			p.messages[i].Date = int(h.now.Unix()) - 3 + i
+		}
+		p.messages[1].TTL, p.messages[1].Read = 30, false
+		p.messages[2].Read = false
+		h.frame()
+		if p.page.messages[2].Text != h.a.catalog().T("secret_chat.hidden") {
+			t.Fatal("timed message was not hidden before reading")
+		}
+		still := func(stage string) {
+			t.Helper()
+			if p.page.glide != nil || len(p.page.flights) != 0 {
+				t.Errorf("%s started a scroll or replayed arrivals (count %d)", stage, len(p.page.flights))
+			}
+		}
+		p.messages[2].Read, p.messages[2].Expires = true, h.now.Unix()+30
+		p.refresh = true
+		h.frame()
+		if p.page.messages[2].Text != p.messages[2].Text {
+			t.Fatal("read did not reveal the timed message")
+		}
+		still("read")
+		h.now = h.now.Add(30 * time.Second)
+		h.frame()
+		if len(p.page.messages) != 2 {
+			t.Fatal("timed message did not expire")
+		}
+		still("expiry")
+
+		// A real arrival must still lift the history, even after an
+		// outgoing message with a numerically greater ID.
+		p.messages = append(p.messages, secretchat.Message{LocalID: -4, Text: "new", Date: int(h.now.Unix()), Read: true})
+		p.refresh = true
+		h.frame()
+		if f := p.page.flights[-4]; f == nil || !f.arrival || len(p.page.flights) != 1 {
+			t.Fatal("the new incoming message alone should rise")
+		}
+		// Delivery and read receipts can also change the status of an
+		// earlier outgoing message while the incoming one is still rising.
+		arrival := p.page.flights[-4]
+		p.messages[1].Delivered = true
+		p.refresh = true
+		h.frame()
+		if p.page.flights[-4] != arrival || len(p.page.flights) != 1 {
+			t.Fatal("delivery changed the animation already in progress")
+		}
+		h.now = h.now.Add(time.Second)
+		p.messages[1].Read, p.messages[1].Expires = true, h.now.Unix()+30
+		p.refresh = true
+		h.frame()
+		still("outgoing read receipt")
+	})
+}
+
 func TestSecretWindow(t *testing.T) {
 	skipFrames(t)
 	rendering(t, func(t *testing.T) {
