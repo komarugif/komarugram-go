@@ -63,13 +63,18 @@ func newDust() dust {
 	return dust{cells: map[image.Point]dustCell{}, due: make(chan struct{}, 1)}
 }
 
+// dusty reports whether spoilers are animated.
+func (a *App) dusty() bool {
+	return a.dust.braille && !a.Preferences.Global().Terminal.StillSpoilers
+}
+
 // drawDust draws the dust over the spoilers of the frame drawn.
 func (a *App) drawDust(screen tcell.Screen) {
 	d := &a.dust
 	clear(d.cells)
 	b, ok := screen.(interface{ Braille() bool })
 	d.screen, d.braille = screen, ok && b.Braille()
-	if !d.braille || a.Preferences.Global().Terminal.StillSpoilers {
+	if !a.dusty() {
 		return
 	}
 	w, h := screen.Size()

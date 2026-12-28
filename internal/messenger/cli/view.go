@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"time"
+
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
@@ -216,8 +218,12 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.graphics = ok && c.Graphics()
 	a.pictures.on(screen, a.Preferences.Global().Terminal.PicturesInBlocks)
 	a.refresh(w, h, l)
+	a.waving = false
 	v.Flex.Draw(screen)
 	a.drawDust(screen)
+	if a.waving {
+		time.AfterFunc(frameTime, a.Changed)
+	}
 	if a.wantsFocus() != a.focus || (a.shown != nil) != a.pictureOpen {
 		// What the store told changed where the keys go, as the right to
 		// write in the chat.

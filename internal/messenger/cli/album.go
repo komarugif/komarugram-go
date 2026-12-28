@@ -57,6 +57,8 @@ func tiled(parts []model.Message) bool {
 type mediaArea struct {
 	part model.Message
 	at   image.Rectangle
+	// picture is where its picture starts.
+	picture image.Point
 }
 
 const (
@@ -128,7 +130,7 @@ func (a *App) albumTiles(v *chatView, album model.Message, w int, l localization
 			}
 			y := len(out) - 1
 			out[y] = append(out[y], label)
-			areas = append(areas, mediaArea{m, image.Rect(x, y, x+n, y+1)})
+			areas = append(areas, mediaArea{m, image.Rect(x, y, x+n, y+1), image.Pt(x, y)})
 			x += n
 		}
 		return out, areas
@@ -146,7 +148,11 @@ func (a *App) albumTiles(v *chatView, album model.Message, w int, l localization
 				// Not so far from a square that one leaves the others no room.
 				shapes[i] = min(max(float64(media.Width)/float64(media.Height), 0.6), 1.8)
 			}
+			// As wide uncovered as covered, for the others not to move.
 			labels[i] = terminal.Width(a.partLine(whole, m, l))
+			if m.MediaSpoiler && !a.covered(m) {
+				labels[i] += terminal.Width(" · " + l.T("cli.spoiler"))
+			}
 		}
 		boxes, columns := tileBoxes(shapes, labels, w, height, a.pictures.cellShape())
 		pictures, rows := make([][]line, n), 0
@@ -176,7 +182,7 @@ func (a *App) albumTiles(v *chatView, album model.Message, w int, l localization
 		}
 		x := 0
 		for i, m := range row {
-			areas = append(areas, mediaArea{m, image.Rect(x, top, x+columns[i], top+1+rows)})
+			areas = append(areas, mediaArea{m, image.Rect(x, top, x+columns[i], top+1+rows), image.Pt(x, top+1)})
 			x += columns[i] + 1
 		}
 	}

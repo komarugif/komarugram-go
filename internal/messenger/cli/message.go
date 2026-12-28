@@ -234,7 +234,7 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			rows, areas := a.albumTiles(v, m, w-margin, l)
 			indented(rows)
 			for _, area := range areas {
-				area.at = area.at.Add(image.Pt(margin, from))
+				area.at, area.picture = area.at.Add(image.Pt(margin, from)), area.picture.Add(image.Pt(margin, from))
 				v.media[i] = append(v.media[i], area)
 			}
 			return
@@ -250,9 +250,10 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			if label != "" {
 				put(label, style)
 			}
+			picture := image.Pt(margin, len(out))
 			indented(a.inlinePicture(v, part, image.Pt(min(w-margin, inlineWidth), min(inlineHeight, max(v.h/2, 3)))))
 			if len(out) > from {
-				v.media[i] = append(v.media[i], mediaArea{part, image.Rect(0, from, anywhere, len(out))})
+				v.media[i] = append(v.media[i], mediaArea{part, image.Rect(0, from, anywhere, len(out)), picture})
 			}
 			if isAlbum(m) {
 				a.putText(v, part, put)
@@ -426,10 +427,15 @@ func (a *App) mediaLine(m model.Message, l localization.Catalog) string {
 			parts = append(parts, sendfiles.SizeIn(media.Size, l.T("size.bytes"), l.T("size.kilobytes"), l.T("size.megabytes")))
 		}
 	}
-	if m.MediaSpoiler && !(a.chat != nil && a.chat.revealed[m.Key.MessageID]) {
+	if a.covered(m) {
 		parts = append(parts, l.T("cli.spoiler"))
 	}
 	return "[" + terminal.CleanLine(strings.Join(parts, " · ")) + "]"
+}
+
+// covered reports whether the media of m, in the open chat, is under a spoiler.
+func (a *App) covered(m model.Message) bool {
+	return m.MediaSpoiler && !(a.chat != nil && a.chat.revealed[m.Key.MessageID])
 }
 
 // deletedMark is what a deleted message is marked with.

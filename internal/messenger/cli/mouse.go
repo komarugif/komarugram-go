@@ -206,7 +206,8 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 			break
 		}
 		if a.hidden(v, area.part) {
-			v.revealed[id] = true
+			from := image.Pt(column, at).Sub(area.picture)
+			a.reveal(v, area.part, &from)
 			return
 		}
 		v.selected = id

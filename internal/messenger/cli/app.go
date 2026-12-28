@@ -179,6 +179,8 @@ type App struct {
 
 	wake chan struct{}
 	dust dust
+	// waving is set by a frame with a wave in it, which has another follow.
+	waving bool
 }
 
 // New returns the client, with account id to be opened by Run: the one

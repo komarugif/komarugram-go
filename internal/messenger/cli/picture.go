@@ -237,11 +237,17 @@ func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, ke
 // drawn yet is put on its way. automatic is one nobody asked for: the
 // settings say whether it downloads.
 func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
-	p, store := &a.pictures, a.session.Store
-	of, key, ok := p.keyOf(m, box)
+	of, key, ok := a.pictures.keyOf(m, box)
 	if !ok {
 		return nil
 	}
+	return a.draw(m, of, key, automatic)
+}
+
+// draw is drawn for what keyOf told. A key without a size of a cell is of a
+// picture drawn with characters, on any terminal.
+func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture {
+	p, store := &a.pictures, a.session.Store
 	photo, cell := m.Kind == model.MessagePhoto, key.cell
 	p.use++
 	if kept := p.kept[key]; kept != nil {
@@ -275,7 +281,7 @@ func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
 		if err != nil {
 			return func() { failed(err) }
 		}
-		if canvas == nil {
+		if cell == (image.Point{}) {
 			im, err := stills.Decode(ctx, data, func(int, int) image.Point {
 				return image.Pt(key.size.X*cellPixels, key.size.Y*cellPixels)
 			})
@@ -365,7 +371,10 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 		if !ok {
 			return nil
 		}
-		return slices.Repeat([]line{styled(repeat(string(spoilerMark), key.size.X), cover)}, key.size.Y)
+		return covering(key.size)
+	}
+	if rows, ok := a.waved(v, m, box); ok {
+		return rows
 	}
 	p := a.drawn(m, box, true)
 	switch {

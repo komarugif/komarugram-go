@@ -35,6 +35,8 @@ type chatView struct {
 	// revealed are the messages whose spoilers are uncovered, until another
 	// chat is opened.
 	revealed map[model.MessageID]bool
+	// waves uncover the pictures of some of them.
+	waves map[model.MessageID]*wave
 
 	// What the last frame laid out: the messages, an album as one, the size
 	// of the history, and the rows of the messages asked for.
@@ -483,7 +485,11 @@ func (a *App) chatKey(k *tcell.EventKey) {
 		if m, ok := v.part(v.selected); ok {
 			on := !v.revealed[m.Key.MessageID]
 			for _, part := range partsOf(v.messages[v.indexOf(v.selected)]) {
-				v.revealed[part.Key.MessageID] = on
+				if on {
+					a.reveal(v, part, nil)
+				} else {
+					v.conceal(part.Key.MessageID)
+				}
 			}
 		}
 	}

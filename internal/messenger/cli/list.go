@@ -243,10 +243,10 @@ func (a *App) openChat(c model.Chat) {
 	}
 	if a.chat != nil {
 		// Spoilers uncovered are covered again, as in the client with windows.
-		clear(a.chat.revealed)
+		a.chat.concealAll()
 	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
-		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}, media: map[int][]mediaArea{}}
+		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, waves: map[model.MessageID]*wave{}, rows: map[int][]line{}, media: map[int][]mediaArea{}}
 		a.views[c.ID] = a.chat
 	}
 	if s, ok := a.session.Store.(model.UnreadOpener); ok {
