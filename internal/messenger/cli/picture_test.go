@@ -319,6 +319,33 @@ func TestSmallPictureIsNotStretched(t *testing.T) {
 	}
 }
 
+// Where something is under a picture its sides are of its edge's color, and
+// else transparent.
+func TestPictureSides(t *testing.T) {
+	photo := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	for i := range photo.Pix {
+		photo.Pix[i] = 200
+		if i%4 == 3 {
+			photo.Pix[i] = 255
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, photo); err != nil {
+		t.Fatal(err)
+	}
+	for _, solid := range []bool{false, true} {
+		im, err := inCells(context.Background(), data.Bytes(), image.Pt(50, 20), false, solid)
+		if err != nil || im.Bounds().Size() != image.Pt(50, 20) {
+			t.Fatal(im.Bounds(), err)
+		}
+		for _, x := range []int{0, 4, 45, 49} {
+			if _, _, _, alpha := im.At(x, 10).RGBA(); (alpha != 0) != solid {
+				t.Errorf("solid %v: alpha %d at %d", solid, alpha, x)
+			}
+		}
+	}
+}
+
 func TestFitCells(t *testing.T) {
 	for _, c := range []struct {
 		w, h   int
@@ -338,15 +365,15 @@ func TestFitCells(t *testing.T) {
 	}
 }
 
-// sixelScreen is a screen in pixels only for what stands still.
+// sixelScreen is a screen in pixels by sixels.
 type sixelScreen struct{ *pixelScreen }
 
 func (sixelScreen) Graphics() bool          { return false }
 func (sixelScreen) Sixel() bool             { return true }
-func (sixelScreen) MostPixels() image.Point { return image.Pt(300, 1000) }
+func (sixelScreen) MostPixels() image.Point { return image.Pt(600, 1000) }
 
-// By sixels the picture open over the chat is in pixels, no larger than the
-// terminal takes, and those among the messages stay drawn by characters.
+// By sixels pictures are in pixels, no larger than the terminal takes: those
+// among the messages first drawn by characters, which stay under them.
 func TestPictureBySixels(t *testing.T) {
 	var screen *pixelScreen
 	h := newHarnessOn(t, newPhotoStore(t, 1, 1), func(o *Options) {
@@ -359,16 +386,25 @@ func TestPictureBySixels(t *testing.T) {
 	pixels := func(screen string) int { return strings.Count(screen, cellOf[:len("\U0010eeee")]) }
 	h.open("Мама")
 	h.settle()
-	if s := h.draw(); blocks(s) < 100 || len(screen.sizes) != 0 {
-		t.Fatalf("%d sent for the history:\n%s", len(screen.sizes), s)
+	first := h.draw()
+	if blocks(first) < 100 || pixels(first) != 0 {
+		t.Fatalf("the characters are not first:\n%s", first)
+	}
+	h.settle()
+	if s := h.draw(); len(screen.sizes) != 1 || pixels(s) != screen.cells[0].X*screen.cells[0].Y {
+		t.Fatalf("sent as %v for the history:\n%s", screen.sizes, s)
+	}
+	area := h.a.chat.media[0][0]
+	if row := h.a.chat.rows[0][area.picture.Y]; row.width()-area.picture.X != screen.cells[0].X {
+		t.Errorf("%d cells of %v", row.width()-area.picture.X, screen.cells[0])
 	}
 	h.press(ctrlO)
 	h.settle()
-	if s := h.draw(); pixels(s) < 100 || len(screen.sizes) != 1 || screen.sizes[0].X != 300 {
+	if s := h.draw(); pixels(s) < 100 || len(screen.sizes) != 2 || screen.sizes[1].X != 600 {
 		t.Fatalf("sent as %v:\n%s", screen.sizes, s)
 	}
 	h.press(escape, escape, escape)
-	h.want(h.press("s", enter), "[x] Чёткая картинка поверх чата (Sixel)")
+	h.want(h.press("s", enter), "[x] Чёткие картинки (протокол Sixel)")
 	h.a.Preferences.SetTerminal(preferences.Terminal{PicturesInBlocks: true})
 	h.press(escape, escape, enter, ctrlO)
 	h.settle()

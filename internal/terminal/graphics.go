@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -37,8 +38,10 @@ type Graphic struct {
 	id uint32
 	// cells is the room it takes, and pixels its size.
 	cells, pixels image.Point
-	// sixels is the picture for a terminal that keeps none.
+	// sixels is the picture for a terminal that keeps none, and under what
+	// shows in its place while it moves, nil for nothing.
 	sixels *sixels
+	under  func(column, row int) (string, tcell.Style)
 }
 
 const (
@@ -108,12 +111,18 @@ type graphics struct {
 	// shown are the placements on the screen, by their numbers.
 	shown  map[placement]uint32
 	number uint32
+	// since is when each placement of sixels came to be where it is, and
+	// waiting is set while a frame is to come for those that settle.
+	since   map[placement]time.Time
+	waiting atomic.Bool
+	now     func() time.Time
 	// lost is set until what is shown was put on the screen again.
 	lost bool
 }
 
 func newGraphics(out io.Writer, told func()) *graphics {
-	return &graphics{out: out, told: told, usual: 16, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{}}
+	return &graphics{out: out, told: told, usual: 16, sent: map[uint32]*Graphic{}, shown: map[placement]uint32{},
+		since: map[placement]time.Time{}, now: time.Now}
 }
 
 // queryID is the number the question goes under.

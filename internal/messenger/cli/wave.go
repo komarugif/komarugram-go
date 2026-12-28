@@ -77,7 +77,7 @@ func (a *App) waved(v *chatView, m model.Message, box image.Point) ([]line, bool
 	if w == nil {
 		return nil, false
 	}
-	of, key, ok := a.pictures.keyOf(m, box, false)
+	of, key, ok := a.pictures.keyOf(m, box)
 	if !ok || !a.dusty() {
 		delete(v.waves, id)
 		return nil, false

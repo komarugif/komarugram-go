@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 )
@@ -191,8 +192,8 @@ type syncedScreen struct {
 
 func (s *syncedScreen) Sync() { s.synced++; s.SimulationScreen.Sync() }
 
-// A picture is painted once where it stands, and as it moves or goes the text
-// is drawn anew, which wipes it.
+// A picture is painted once where it stands, and again where it moves to; all is
+// drawn anew only when it was lost.
 func TestSixelsOnTheScreen(t *testing.T) {
 	s, out, _ := graphicsScreen(t)
 	inner := &syncedScreen{SimulationScreen: s.Screen.(tcell.SimulationScreen)}
@@ -221,13 +222,13 @@ func TestSixelsOnTheScreen(t *testing.T) {
 	draw(s, g, 3, 0, "")
 	step("the same frame", nil, 0)
 	draw(s, g, 4, 0, "")
-	step("moved", []string{"1;5 (80,60)"}, 1)
+	step("moved", []string{"1;5 (80,60)"}, 0)
 	draw(s, g, 4, 3, "")
-	step("not on the last row", []string{"4;5 (80,30)"}, 1)
+	step("not on the last row", []string{"4;5 (80,30)"}, 0)
 	s.Sync()
 	step("all anew", []string{"4;5 (80,30)"}, 1)
 	draw(s, nil, 0, 0, "text")
-	step("gone", nil, 1)
+	step("gone", nil, 0)
 	s.Free(g)
 	draw(s, g, 3, 0, "")
 	step("let go of", nil, 0)
@@ -256,6 +257,8 @@ func BenchmarkSixels(b *testing.B) {
 type device struct {
 	bytes.Buffer
 	done chan struct{}
+	// after is what came after the last picture.
+	after string
 }
 
 func (d *device) Start() error        { return nil }
@@ -271,6 +274,9 @@ func (d *device) Read([]byte) (int, error) { <-d.done; return 0, nil }
 // written are the cells written since the last call.
 func (d *device) written() map[image.Point]bool {
 	out, at := map[image.Point]bool{}, image.Point{}
+	if _, after, ok := strings.Cut(d.String(), "\x1b\\\x1b8"); ok {
+		d.after = after
+	}
 	for _, m := range regexp.MustCompile(`\x1b\[(\d+);(\d+)H|\x1bP[^\x1b]*\x1b\\|\x1b\][^\x1b\x07]*(?:\x07|\x1b\\)|\x1b\[[?>=]?[\d;]*[ -/]*[@-~]|\x1b[()].|\x1b.|[\x00-\x1f]|.`).FindAllStringSubmatch(d.String(), -1) {
 		switch {
 		case m[1] != "":
@@ -330,6 +336,10 @@ func TestSixelsStayOverText(t *testing.T) {
 	}
 	area := image.Rect(5, 1, 13, 4)
 	frame(true)
+	// The row under it is written after it, for a terminal that wiped that.
+	if row := d.after; !strings.Contains(row, strings.Repeat("x", 8)) || strings.Contains(row, strings.Repeat("x", 9)) {
+		t.Errorf("after the picture comes %q", row)
+	}
 	for range 3 {
 		for at := range frame(true) {
 			if at.In(area) {
@@ -379,4 +389,61 @@ func TestAnswersAreNoKeys(t *testing.T) {
 	if heard != strings.Join(pieces, "") {
 		t.Errorf("heard %q", heard)
 	}
+}
+
+// A picture over characters is painted once it has stood still, whatever else
+// changes meanwhile, and as it moves they show at once.
+func TestSixelsSettle(t *testing.T) {
+	s, out, told := graphicsScreen(t)
+	now := time.Unix(1000, 0)
+	s.graphics.now = func() time.Time { return now }
+	ticks := make(chan struct{}, 8)
+	s.graphics.told = func() { ticks <- struct{}{} }
+	s.graphics.hear([]byte("\x1b[?62;4c\x1b[?62;4c"))
+	<-ticks
+	_ = told
+	g, err := s.Upload(sunset(80, 45), image.Pt(8, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rough := tcell.StyleDefault.Foreground(tcell.ColorRed)
+	g.Over(func(column, row int) (string, tcell.Style) { return string(rune('a' + 8*row + column)), rough })
+	frame := func(x, y int, words string) int {
+		out.Reset()
+		draw(s, g, x, y, words)
+		return strings.Count(out.String(), "\x1bP")
+	}
+	shows := func(x, y int) {
+		t.Helper()
+		if r, _, style, _ := s.GetContent(x+1, y+1); r != 'j' || style != rough {
+			t.Errorf("%q is where the picture is", r)
+		}
+	}
+	for y := range 3 {
+		if n := frame(4, y, ""); n != 0 {
+			t.Fatal("painted while it moves")
+		}
+		shows(4, y)
+		now = now.Add(settled / 2)
+	}
+	now = now.Add(-settled/2 + settled - 1)
+	if frame(4, 2, "") != 0 {
+		t.Error("painted too early")
+	}
+	select {
+	case <-ticks:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no frame is asked for")
+	}
+	now = now.Add(1)
+	if frame(4, 2, "") != 1 {
+		t.Error("not painted once it stands")
+	}
+	if frame(4, 2, "word") != 0 {
+		t.Error("painted again where it stands")
+	}
+	if frame(4, 1, "") != 0 {
+		t.Error("painted as it moves on")
+	}
+	shows(4, 1)
 }

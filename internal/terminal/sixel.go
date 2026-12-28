@@ -8,9 +8,13 @@ import (
 	"image"
 	"image/color"
 	imagedraw "image/draw"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
+	"time"
+
+	"github.com/gdamore/tcell/v2"
 )
 
 // Pictures in pixels by DEC's sixels, for the terminals without kitty's
@@ -18,9 +22,9 @@ import (
 //
 // The terminal keeps no pictures: one is painted into the cells like text, in
 // strips six pixels high, and is gone where text comes over it. So a picture
-// is sent anew wherever it moves, and what is under one gone is drawn again.
-// That does for a picture that stands still, not for those of a history that
-// scrolls.
+// is sent anew wherever it moves, and what is under one gone is written again.
+// Those of a history, which scrolls, have characters under them, which show
+// until they stand still (Graphic.Over).
 
 const (
 	// askAttributes has a terminal tell what it can, which all do since the
@@ -107,54 +111,121 @@ func (g *graphics) keep(im image.Image, cells image.Point) *Graphic {
 	return p
 }
 
+const (
+	// settled is how long a picture is to stand still before it is painted over
+	// the characters that show meanwhile.
+	settled = 150 * time.Millisecond
+	// paintTime is after how long the pictures left are for the next frame: a
+	// slow line is not to keep the keys waiting for all of them.
+	paintTime = 30 * time.Millisecond
+)
+
+// Over has the terminal show under, cell by cell, where g is, until g has stood
+// still for a while: as a history scrolls its pictures are characters, and g
+// does not go to the terminal with each step. It is for sixels; a terminal that
+// keeps pictures moves them at no cost. It belongs to the goroutine that draws.
+func (g *Graphic) Over(under func(column, row int) (string, tcell.Style)) { g.under = under }
+
+// beneath is what a cell of a picture has in it.
+func (g *graphics) beneath(o owner) (r rune, style tcell.Style, ok bool) {
+	g.mu.Lock()
+	of := g.sent[o.id]
+	g.mu.Unlock()
+	if of == nil || of.sixels == nil || of.under == nil || !o.cell.In(image.Rectangle{Max: of.cells}) {
+		return 0, style, false
+	}
+	text, style := of.under(o.cell.X, o.cell.Y)
+	for _, r := range text {
+		return r, style, true
+	}
+	return ' ', style, true
+}
+
 // paint shows the frame of s, and its pictures over it. The cells under one that
-// is there are locked: the chat under the picture is drawn in them before it is,
-// and tcell would write their spaces again, which wipe it.
+// is there are locked: what is drawn in them before it, as the chat under the
+// one open over it, tcell would write again, which wipes the picture. So it does
+// once they are unlocked, as the picture moves or goes.
 func (g *graphics) paint(s *Screen, again bool) {
+	now := g.now()
 	wanted := map[placement]bool{}
 	for _, p := range g.placements() {
 		// Past the last row the terminal would scroll.
 		if over := p.at.Y + p.part.Dy() - (g.size.Y - 1); over > 0 {
 			p.part.Max.Y -= over
 		}
-		if p.part.Dy() > 0 {
-			wanted[p] = true
+		if p.part.Dy() <= 0 {
+			continue
+		}
+		wanted[p] = true
+		if _, ok := g.since[p]; !ok {
+			g.since[p] = now
 		}
 	}
-	for p := range g.shown {
-		again = again || !wanted[p]
+	for p := range g.since {
+		if !wanted[p] {
+			delete(g.since, p)
+		}
 	}
 	lock := func(p placement, on bool) { s.Screen.LockRegion(p.at.X, p.at.Y, p.part.Dx(), p.part.Dy(), on) }
-	if again {
-		for p := range g.shown {
+	for p := range g.shown {
+		if again || !wanted[p] {
 			lock(p, false)
+			delete(g.shown, p)
 		}
-		// What a picture gone leaves is no text: tcell does not know of it,
-		// and would not draw over it.
-		clear(g.shown)
+	}
+	if again {
 		s.Screen.Sync()
 	} else {
 		s.Screen.Show()
 	}
-	var b bytes.Buffer
-	for p := range wanted {
+	painted, wait := false, time.Duration(-1)
+	from := func(p placement) int { return p.at.Y*g.size.X + p.at.X }
+	for _, p := range slices.SortedFunc(maps.Keys(wanted), func(a, b placement) int { return from(a) - from(b) }) {
 		g.mu.Lock()
 		of := g.sent[p.id]
 		g.mu.Unlock()
 		if g.shown[p] != 0 || of == nil || of.sixels == nil || p.part.Max.X > of.cells.X || p.part.Max.Y > of.cells.Y {
 			continue
 		}
-		g.shown[p] = 1
+		if of.under != nil {
+			left := max(settled-now.Sub(g.since[p]), 0)
+			if left > 0 || g.now().Sub(now) > paintTime {
+				if wait < 0 || left < wait {
+					wait = left
+				}
+				continue
+			}
+		}
 		pixels := func(cell image.Point) image.Point {
 			return image.Pt(cell.X*of.pixels.X/of.cells.X, cell.Y*of.pixels.Y/of.cells.Y)
 		}
-		fmt.Fprintf(&b, "\x1b[%d;%dH", p.at.Y+1, p.at.X+1)
-		of.sixels.write(&b, image.Rectangle{Min: pixels(p.part.Min), Max: pixels(p.part.Max)})
-		lock(p, true)
-	}
-	if b.Len() > 0 {
+		var b bytes.Buffer
 		// The cursor and the style are left as tcell knows them.
-		g.write(append(append([]byte("\x1b7"), b.Bytes()...), "\x1b8"...))
+		fmt.Fprintf(&b, "\x1b7\x1b[%d;%dH", p.at.Y+1, p.at.X+1)
+		of.sixels.write(&b, image.Rectangle{Min: pixels(p.part.Min), Max: pixels(p.part.Max)})
+		b.WriteString("\x1b8")
+		g.write(b.Bytes())
+		g.shown[p] = 1
+		lock(p, true)
+		// The last strip is six pixels high, whatever is left of the picture:
+		// Konsole wipes the row under it. That is written again.
+		if y := p.at.Y + p.part.Dy(); y < g.size.Y {
+			for x := p.at.X; x < p.at.X+p.part.Dx(); x++ {
+				if g.grid[y*g.size.X+x].id == 0 {
+					s.Screen.LockRegion(x, y, 1, 1, false)
+					painted = true
+				}
+			}
+		}
+	}
+	if painted {
+		s.Screen.Show()
+	}
+	if wait >= 0 && !g.waiting.Swap(true) {
+		time.AfterFunc(wait, func() {
+			g.waiting.Store(false)
+			g.told()
+		})
 	}
 }
 

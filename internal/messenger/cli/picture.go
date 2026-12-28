@@ -37,15 +37,17 @@ type picture struct {
 	err  error
 	used uint64
 	// free has the terminal forget the picture, nil for one of block
-	// elements.
-	free func()
+	// elements, and graphic is it.
+	free    func()
+	graphic *terminal.Graphic
 }
 
 // canvas is a screen that may show pictures in pixels.
 type canvas interface {
 	// Graphics is by kitty's protocol, which keeps pictures and moves them;
-	// Sixel by sixels alone, for a picture that stands still: MostPixels is
-	// how large it may be, zero when that is not known.
+	// Sixel by sixels alone, for a picture that stands still, with characters
+	// under it for while it moves: MostPixels is how large it may be, zero
+	// when that is not known.
 	Graphics() bool
 	Sixel() bool
 	MostPixels() image.Point
@@ -81,8 +83,8 @@ type pictures struct {
 	colors int
 	aspect float64
 	// canvas is the screen when it shows pictures in pixels, nil otherwise,
-	// and cell the size of its cells. still is set for one that does so only
-	// with the picture open over the chat, and most is how large that may be.
+	// and cell the size of its cells. still is set for one whose pictures are
+	// to stand still for that, and most is how large they may be.
 	canvas canvas
 	cell   image.Point
 	still  bool
@@ -110,14 +112,9 @@ func (p *pictures) on(screen tcell.Screen, blocks bool) {
 	}
 }
 
-// inPixels reports whether a picture among the messages, or the one open over
-// them, is in pixels.
-func (p *pictures) inPixels(open bool) bool { return p.canvas != nil && (open || !p.still) }
-
-// cellShape is the width of a cell to its height, for a picture among the
-// messages.
+// cellShape is the width of a cell to its height.
 func (p *pictures) cellShape() float64 {
-	if p.inPixels(false) {
+	if p.canvas != nil {
 		return float64(p.cell.X) / float64(p.cell.Y)
 	}
 	return p.aspect
@@ -194,8 +191,10 @@ func pixelCells(w, h int, box, cell image.Point) image.Point {
 // inCells is the picture in data as large as its cells are, to the pixel: a
 // terminal scales what is not, and Konsole does by repeating rows and columns,
 // which breaks letters. A picture fills them but for its shape, and is not
-// made larger than it is unless stretch is set.
-func inCells(ctx context.Context, data []byte, size image.Point, stretch bool) (image.Image, error) {
+// made larger than it is unless stretch is set. What is left at its sides is
+// transparent, or with solid set of the color of its edge: something else is
+// under it.
+func inCells(ctx context.Context, data []byte, size image.Point, stretch, solid bool) (image.Image, error) {
 	im, err := stills.Decode(ctx, data, func(w, h int) image.Point {
 		scale := min(float64(size.X)/float64(w), float64(size.Y)/float64(h))
 		if scale >= 1 && !stretch {
@@ -207,20 +206,29 @@ func inCells(ctx context.Context, data []byte, size image.Point, stretch bool) (
 		return im, err
 	}
 	whole := image.NewRGBA(image.Rectangle{Max: size})
-	draw.Draw(whole, im.Rect.Add(size.Sub(im.Rect.Size()).Div(2)), im, im.Rect.Min, draw.Src)
+	in := im.Rect.Sub(im.Rect.Min).Add(size.Sub(im.Rect.Size()).Div(2))
+	draw.Draw(whole, in, im, im.Rect.Min, draw.Src)
+	if solid && !in.Empty() {
+		for y := range size.Y {
+			for x := range size.X {
+				if at := image.Pt(x, y); !at.In(in) {
+					whole.SetRGBA(x, y, whole.RGBAAt(min(max(x, in.Min.X), in.Max.X-1), min(max(y, in.Min.Y), in.Max.Y-1)))
+				}
+			}
+		}
+	}
 	return whole, nil
 }
 
 // keyOf is what the picture of m in a box of cells hangs on, its size with it,
-// and the message whose media it is; false when it has none. open is for the
-// picture open over the chat.
-func (p *pictures) keyOf(m model.Message, box image.Point, open bool) (of model.Message, key pictureKey, ok bool) {
+// and the message whose media it is; false when it has none.
+func (p *pictures) keyOf(m model.Message, box image.Point) (of model.Message, key pictureKey, ok bool) {
 	if box.X <= 0 || box.Y <= 0 {
 		return m, key, false
 	}
 	box = image.Pt(min(box.X, terminal.MaxGraphicCells), min(box.Y, terminal.MaxGraphicCells))
 	cell := image.Pt(cellPixels, 2*cellPixels)
-	if p.inPixels(open) {
+	if p.canvas != nil {
 		cell = p.cell
 		if p.still && p.most.X > 0 && p.most.Y > 0 {
 			box = image.Pt(min(box.X, max(p.most.X/cell.X, 1)), min(box.Y, max(p.most.Y/cell.Y, 1)))
@@ -235,7 +243,7 @@ func (p *pictures) keyOf(m model.Message, box image.Point, open bool) (of model.
 		w, h = m.Media.Width, m.Media.Height
 	}
 	key = pictureKey{media: of.Media.ID, colors: p.colors}
-	if !p.inPixels(open) {
+	if p.canvas == nil {
 		key.size = fitCells(w, h, box, p.aspect)
 	} else {
 		// As large as the whole media is, not the rendition taken.
@@ -254,7 +262,7 @@ func (p *pictures) keyOf(m model.Message, box image.Point, open bool) (of model.
 // drawn yet is put on its way. automatic is one nobody asked for, among the
 // messages: the settings say whether it downloads.
 func (a *App) drawn(m model.Message, box image.Point, automatic bool) *picture {
-	of, key, ok := a.pictures.keyOf(m, box, !automatic)
+	of, key, ok := a.pictures.keyOf(m, box)
 	if !ok {
 		return nil
 	}
@@ -283,7 +291,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 	}
 	one := &picture{size: key.size, used: p.use}
 	p.kept[key] = one
-	ctx, turn, canvas := a.ctx, p.turn, p.canvas
+	ctx, turn, canvas, solid := a.ctx, p.turn, p.canvas, p.still
 	if automatic && photo {
 		// Stills are small, and under no rule.
 		ctx = model.AutomaticDownload(ctx)
@@ -308,7 +316,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 			rows := blockRows(im, key.size, key.colors)
 			return func() { one.rows = rows }
 		}
-		im, err := inCells(ctx, data, image.Pt(key.size.X*cell.X, key.size.Y*cell.Y), !photo)
+		im, err := inCells(ctx, data, image.Pt(key.size.X*cell.X, key.size.Y*cell.Y), !photo, solid)
 		if err != nil {
 			return func() { failed(err) }
 		}
@@ -324,7 +332,7 @@ func (a *App) draw(m, of model.Message, key pictureKey, automatic bool) *picture
 				free()
 				return
 			}
-			one.rows, one.free = rows, free
+			one.rows, one.free, one.graphic = rows, free, graphic
 		}
 	})
 	return one
@@ -384,7 +392,7 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 		return nil
 	}
 	if a.hidden(v, m) {
-		_, key, ok := a.pictures.keyOf(m, box, false)
+		_, key, ok := a.pictures.keyOf(m, box)
 		if !ok {
 			return nil
 		}
@@ -393,7 +401,12 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 	if rows, ok := a.waved(v, m, box); ok {
 		return rows
 	}
-	p := a.drawn(m, box, true)
+	var p *picture
+	if a.pictures.still {
+		p = a.settling(m, box)
+	} else {
+		p = a.drawn(m, box, true)
+	}
 	switch {
 	case p == nil || p.err != nil:
 		return nil
@@ -406,6 +419,33 @@ func (a *App) inlinePicture(v *chatView, m model.Message, box image.Point) []lin
 		return rows
 	}
 	return p.rows
+}
+
+// settling is the picture of m for a terminal that shows it in pixels only while
+// it stands still: over one of characters, which is there at once and as the
+// history scrolls.
+func (a *App) settling(m model.Message, box image.Point) *picture {
+	of, key, ok := a.pictures.keyOf(m, box)
+	if !ok {
+		return nil
+	}
+	rough := key
+	rough.cell = image.Point{}
+	under := a.draw(m, of, rough, true)
+	if under.rows == nil {
+		return under
+	}
+	// Asked for after the rough one, for which it was downloaded.
+	sharp := a.draw(m, of, key, true)
+	if sharp.rows == nil {
+		return under
+	}
+	rows := under.rows
+	sharp.graphic.Over(func(column, row int) (string, tcell.Style) {
+		cell := rows[row][column]
+		return cell.text, cell.style
+	})
+	return sharp
 }
 
 // shownPicture is the picture open over the chat.
