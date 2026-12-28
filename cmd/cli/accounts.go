@@ -135,7 +135,7 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	b := borrow(id, takeLease)
+	b := borrow(id, takeLease, store.KeepOften)
 	go func() {
 		defer close(done)
 		defer crash.Recover("account "+id, func(p *crash.Panic) { store.FailConnection(p) })

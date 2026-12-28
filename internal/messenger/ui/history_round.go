@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"math"
@@ -169,7 +170,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 			im = status.Preview
 		}
 	}
-	if thumbErr != nil && thumbErr != r.mediaTold {
+	if thumbErr != nil && thumbErr != r.mediaTold && !errors.Is(thumbErr, model.ErrElsewhere) {
 		p.toast.Show(mediaErrorText(thumbErr))
 	}
 	r.mediaTold = thumbErr

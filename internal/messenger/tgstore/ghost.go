@@ -186,6 +186,8 @@ func (s *Store) MarkRead(chat int64, id model.MessageID, asked bool) {
 			// Seen in -profile: what came back is worth finding.
 			s.profileHistory("read.count-came-back", chat, 0, int(id), unread, time.Time{}, nil)
 		}
+		// Telegram tells this session nothing of it to be kept with.
+		s.keepLater()
 		s.changed()
 	}
 	if !tell {

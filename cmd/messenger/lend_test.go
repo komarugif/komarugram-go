@@ -115,8 +115,20 @@ func (p *lending) hold() (release func()) {
 	return release
 }
 
-// The account leaves the window for another client, which finds it free, and
-// comes back with the cache as that one left it, in the window that waited.
+func (p *lending) follows(s *accountSession) {
+	p.t.Helper()
+	for end := time.Now().Add(20 * time.Second); !s.store.Following(); time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			p.t.Fatal("the account lent is not followed")
+		}
+	}
+	if !s.follows || !s.store.Cache().ReadOnly() || p.h.lentOut(s) {
+		p.t.Fatalf("follows %v, read only %v, covered %v", s.follows, s.store.Cache().ReadOnly(), p.h.lentOut(s))
+	}
+}
+
+// The account leaves the window for another client, which finds it free. The
+// window follows that one meanwhile, and has the account again after.
 func TestLendsTheAccountOfAWindow(t *testing.T) {
 	p := newLending(t)
 	first := p.h.windowSpec(p.h.accounts[p.a.ID], nil, false)
@@ -136,67 +148,82 @@ func TestLendsTheAccountOfAWindow(t *testing.T) {
 	case <-time.After(20 * time.Millisecond):
 	}
 	first.Closed()
-	waiting := p.show(spec)
+	following := p.show(spec)
 	l := <-lease
 	if l.err != nil {
 		t.Fatal(l.err)
 	}
 	release := p.hold()
-	if waiting == s || waiting.store.Cache() != nil || p.h.loanOf(p.a.ID) == nil {
-		t.Fatal("the window has the account that was lent")
+	if following == s {
+		t.Fatal("the window has the session that ended")
 	}
+	p.follows(following)
 	if _, err := instance.Take(t.Context(), p.a.ID); !errors.Is(err, instance.ErrRefused) {
 		t.Fatalf("lent twice: %v", err)
+	}
+	p.h.LogOut(p.a.ID)
+	if p.h.leaving[p.a.ID] {
+		t.Fatal("logged out of an account another client has")
 	}
 
 	p.h.takeBack(p.a.ID)
 	<-l.Asked()
-	if waiting.store.Cache() != nil {
-		t.Fatal("taken before the other client let go")
-	}
 	release()
 	l.Close()
-	p.running(waiting)
-	if p.h.loanOf(p.a.ID) != nil || p.session() != waiting || waiting.store.ConnectionFailed() != nil {
-		t.Errorf("after the loan: %v", waiting.store.ConnectionFailed())
-	}
+	back := <-p.replaced
 	spec.Closed()
-	<-waiting.stopped
+	again := p.show(back)
+	p.running(again)
+	if again.follows || again.store.Cache().ReadOnly() || p.h.loanOf(p.a.ID) != nil || again.store.ConnectionFailed() != nil {
+		t.Errorf("after the loan: follows %v, %v", again.follows, again.store.ConnectionFailed())
+	}
+	back.Closed()
+	<-again.stopped
 }
 
 // An account that runs without a window is lent as well, and one that does not
-// run waits once it is started; one being logged out of is not lent.
+// run is followed once it is started; one being logged out of is not lent.
 func TestLendsAnAccountWithoutAWindow(t *testing.T) {
 	p := newLending(t)
+	// Something to follow.
+	before := p.show(p.h.windowSpec(p.h.accounts[p.a.ID], nil, false))
+	p.running(before)
+	before.window.Store(nil)
+	before.app.Store(nil)
+
 	l := <-p.take()
 	if l.err != nil {
 		t.Fatal(l.err)
 	}
 	release := p.hold()
-	spec := p.h.windowSpec(p.h.accounts[p.a.ID], nil, false)
-	s := p.show(spec)
-	time.Sleep(20 * time.Millisecond)
-	if s.store.Cache() != nil || s.store.ConnectionFailed() != nil {
-		t.Fatalf("started while lent: %v", s.store.ConnectionFailed())
-	}
-	release()
-	l.Close()
-	p.running(s)
-
-	// As when the window closes to the tray.
-	s.window.Store(nil)
-	s.app.Store(nil)
-	if l = <-p.take(); l.err != nil {
-		t.Fatal(l.err)
-	}
-	release = p.hold()
-	background := p.session()
-	if background == s || len(p.replaced) != 0 {
+	following := p.session()
+	if following == before || len(p.replaced) != 0 {
 		t.Fatal("the account in the background was not lent as one")
 	}
+	p.follows(following)
+
+	// As when the process starts while the account is lent.
+	following.stop()
+	p.h.forgetSession(p.a.ID, following)
+	started := p.show(p.h.windowSpec(p.h.accounts[p.a.ID], nil, false))
+	spec := <-p.replaced
+	if started.store.Cache() != nil {
+		t.Fatal("started while lent")
+	}
+	started.app.Store(nil)
+	following = p.show(spec)
+	p.follows(following)
+	following.window.Store(nil)
+	following.app.Store(nil)
 	release()
 	l.Close()
-	p.running(background)
+	for end := time.Now().Add(20 * time.Second); p.session() == following; time.Sleep(time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the account did not come back")
+		}
+	}
+	back := p.session()
+	p.running(back)
 
 	p.h.mu.Lock()
 	p.h.leaving[p.a.ID] = true
@@ -204,5 +231,6 @@ func TestLendsAnAccountWithoutAWindow(t *testing.T) {
 	if l := <-p.take(); !errors.Is(l.err, instance.ErrRefused) {
 		t.Errorf("lent while it is logged out of: %v", l.err)
 	}
-	background.stop()
+	started.stop()
+	back.stop()
 }

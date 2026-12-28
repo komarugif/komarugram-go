@@ -9,14 +9,17 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/instance"
+	"komarugram/internal/messenger/account"
+	"komarugram/internal/messenger/accountrun"
 )
 
 // The client in a terminal takes an account from the running messenger, and
 // gives it back as it ends. The session that ran the account ends, its store
-// closed, and another one waits in its place, with a store that has no cache:
-// what the window would show, and write, is the other client's now. The window
-// says so over all of it (ui.Services.LentOut), and the account runs in it
-// again once the loan is over, reading what the other client kept.
+// closed, and another one takes its place, in its window if it has one: it
+// follows the other client, reading what that one keeps (tgstore.Store.Follow),
+// and its window can change nothing (tgstore.Follower). Until there is
+// something to follow, a cover says where the account is (ui.Services.LentOut).
+// Once the loan is over, a session of the usual kind takes its place in turn.
 
 // loan is an account lent, until over.
 type loan struct {
@@ -29,23 +32,23 @@ type loan struct {
 func (h *accountWindows) lend(asked *instance.Loan) {
 	id := asked.Account
 	l := &loan{Loan: asked, over: make(chan struct{})}
-	stopped, ok := h.startLoan(id, l)
-	if !ok {
+	h.mu.Lock()
+	if h.quitting || h.leaving[id] || h.loans[id] != nil {
+		h.mu.Unlock()
 		return
 	}
+	h.loans[id] = l
+	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
 		delete(h.loans, id)
-		s := h.sessions[id]
 		h.mu.Unlock()
 		close(l.over)
-		if s != nil {
-			s.invalidate()
-		}
 		log.Printf("account %s: back from another client", id)
+		h.swap(id, false)
 	}()
 	select {
-	case <-stopped:
+	case <-h.swap(id, true):
 	case <-l.Over():
 		return
 	}
@@ -55,35 +58,31 @@ func (h *accountWindows) lend(asked *instance.Loan) {
 	}
 }
 
-// startLoan registers l and ends the session of its account, if it runs, for
-// one that waits. stopped is closed once nothing of this process has the
-// account.
-func (h *accountWindows) startLoan(id string, l *loan) (stopped <-chan struct{}, ok bool) {
+// swap ends the session of account id, if it runs, for one that follows the
+// client the account is lent to, or for one that has the account again; it
+// does nothing once the account is lent, or not, otherwise. The channel is
+// closed once the session before has let go of the account.
+func (h *accountWindows) swap(id string, follows bool) (released <-chan struct{}) {
 	h.mu.Lock()
-	for h.opening[id] {
+	for h.opening[id] && !h.quitting {
 		// The window under way has the session of now: it comes first.
 		h.mu.Unlock()
-		select {
-		case <-l.Over():
-			return nil, false
-		case <-time.After(20 * time.Millisecond):
-		}
+		time.Sleep(20 * time.Millisecond)
 		h.mu.Lock()
 	}
 	defer h.mu.Unlock()
-	if h.quitting || h.leaving[id] || h.loans[id] != nil {
-		return nil, false
-	}
-	h.loans[id] = l
 	a, old := h.accounts[id], h.sessions[id]
-	if a == nil || old == nil {
-		// It does not run, or is not known before the local data are
-		// unlocked: started meanwhile, it waits.
+	switch {
+	case h.quitting || h.leaving[id] || (h.loans[id] != nil) != follows || a == nil || old == nil:
+		// One that does not run is started as it is to be: see runAccount.
 		none := make(chan struct{})
 		close(none)
-		return none, true
+		return none
+	case old.follows == follows:
+		return old.before
 	}
 	s := h.newSession()
+	s.follows, s.before = follows, old.stopped
 	s.id.Store(id)
 	s.locked.Store(old.locked.Load())
 	s.openChat.Store(old.openChat.Load())
@@ -93,11 +92,11 @@ func (h *accountWindows) startLoan(id string, l *loan) (stopped <-chan struct{},
 		}
 	}
 	h.sessions[id] = s
-	old.lent.Store(true)
+	old.swapped.Store(true)
 	window := old.window.Load()
 	go func() {
-		defer crash.Recover("lend an account", nil)
-		s.start(func(ctx context.Context) { h.runAccount(ctx, a, s.store) })
+		defer crash.Recover("swap a session", nil)
+		s.start(func(ctx context.Context) { h.runAccount(ctx, a, s) })
 		if window != nil {
 			// The old session stops as its content leaves the window.
 			h.replace(window, h.windowSpec(a, s, false))
@@ -105,7 +104,16 @@ func (h *accountWindows) startLoan(id string, l *loan) (stopped <-chan struct{},
 		}
 		old.stop()
 	}()
-	return old.stopped, true
+	return old.stopped
+}
+
+// follow shows account a in s while it is lent.
+func (h *accountWindows) follow(ctx context.Context, a *account.Account, s *accountSession) {
+	if card, ok := h.card(a.ID); ok {
+		s.store.Remember(accountrun.Profile(a, card))
+	}
+	s.store.SetMediaDir(a.MediaPath())
+	s.store.Follow(ctx, a.ID, a.HistoryPath(), h.security)
 }
 
 // loanOf is the loan of account id, nil when it is not lent.
@@ -115,19 +123,10 @@ func (h *accountWindows) loanOf(id string) *loan {
 	return h.loans[id]
 }
 
-// waitLoan waits while account id is lent; it is false when ctx ended first.
-func (h *accountWindows) waitLoan(ctx context.Context, id string) bool {
-	for {
-		l := h.loanOf(id)
-		if l == nil {
-			return ctx.Err() == nil
-		}
-		select {
-		case <-l.over:
-		case <-ctx.Done():
-			return false
-		}
-	}
+// lentOut reports whether the account of s is lent and there is nothing of it
+// to show.
+func (h *accountWindows) lentOut(s *accountSession) bool {
+	return h.loanOf(s.accountID()) != nil && !(s.follows && s.store.Following())
 }
 
 // takeBack asks the other client for account id.

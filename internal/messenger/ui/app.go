@@ -329,6 +329,10 @@ type Services struct {
 	// accounts are nobody else's.
 	LentOut  func() bool
 	TakeBack func()
+	// Following tells that the store follows another client, which has the
+	// account: the window shows it, and offers to take it back in place of
+	// what would change it.
+	Following bool
 	// OpenWindow opens another window in this process, such as a photo
 	// viewer of its own. Without it, the viewer offers no such button.
 	OpenWindow func(appwindow.Spec)
@@ -496,7 +500,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	var leave func()
 	if services.Accounts != nil {
 		leave = func() {
-			if id := currentAccount(); id != "" {
+			if services.Following {
+				a.chats.toast.Show(a.catalog().T("lent.title"))
+			} else if id := currentAccount(); id != "" {
 				services.Accounts.LogOut(id)
 			}
 		}
@@ -1169,6 +1175,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	if a.lentOut.following {
+		p.composer.lent = a.lentOut
+	}
 	// One player for the window: what plays goes on in another chat, and
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
@@ -1700,6 +1709,7 @@ func (a *App) Update(gtx layout.Context) {
 		a.lentOut.Update(gtx)
 		return
 	}
+	a.lentOut.updateBar(gtx)
 	// What follows reads the account's cache, as Layout does: nothing of it
 	// while the cache is compacted.
 	if a.compacting() {
@@ -2527,6 +2537,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			bar := gtx.Dp(56)
 			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
 				return a.frozen.layoutBar(gtx, a.catalog())
+			})
+			top += bar
+		}
+		if !newsIndex && !narrow && a.lentOut.following {
+			bar := gtx.Dp(lentBarHeight)
+			column(x, top, listPx, bar, func(gtx layout.Context) layout.Dimensions {
+				return a.lentOut.layoutBar(gtx, a.catalog())
 			})
 			top += bar
 		}

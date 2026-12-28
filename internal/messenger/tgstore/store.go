@@ -39,6 +39,8 @@ const pagePause = 300 * time.Millisecond
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
 	hold               storeHold // of the account: see hold.go
+	follows            atomic.Bool
+	followedMedia      atomic.Uint64
 	journal            journalQueue
 	mediaActivity      model.MediaActivity
 	diskFull           atomic.Bool // see full.go

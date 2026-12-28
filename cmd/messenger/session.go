@@ -29,9 +29,13 @@ type accountSession struct {
 	window atomic.Pointer[appwindow.Window]
 	// locked survives closing and recreating the window in the tray.
 	locked atomic.Bool
-	// lent ends the session with its window, or without one: another client
-	// takes its account, and a session of its own waits for the account.
-	lent atomic.Bool
+	// follows is set for a session of an account lent to another client, and
+	// swapped once another session takes the place of this one: it ends with
+	// its window then. before is closed once the one before this has ended;
+	// nil for none (lend.go).
+	follows bool
+	swapped atomic.Bool
+	before  <-chan struct{}
 	// app is the window's content while there is a window; openChat is a
 	// chat for the next window to open.
 	app      atomic.Pointer[ui.App]

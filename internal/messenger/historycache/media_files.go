@@ -153,7 +153,7 @@ func (c *Cache) files() (*mediaFiles, error) {
 	f := &mediaFiles{c: c, dir: dir, entries: map[string]*mediaEntry{}}
 	c.mu.Lock()
 	closed, encrypted := c.closed, c.encrypted
-	if !closed {
+	if !closed && !c.readOnly {
 		_ = c.countSmallLocked(context.Background())
 	}
 	c.mu.Unlock()
@@ -163,8 +163,10 @@ func (c *Cache) files() (*mediaFiles, error) {
 	if err := f.setKeys(encrypted); err != nil {
 		return nil, err
 	}
-	if err := f.load(); err != nil {
-		return nil, err
+	if !c.readOnly {
+		if err := f.load(); err != nil {
+			return nil, err
+		}
 	}
 	c.mediaFiles = f
 	if !c.movingStarted {
@@ -371,7 +373,7 @@ func (f *mediaFiles) segment(e *mediaEntry, k int, create bool) (*sealedfile.Fil
 		return file, nil
 	}
 	path, context := f.pathOf(e.name, k), e.name+"/"+strconv.Itoa(k)
-	file, err := sealedfile.Open(path, f.key, context)
+	file, err := f.openSegment(e.name, k, context)
 	if err == nil && (file.Size() != e.segmentSize(k) || file.Algorithm() != f.alg) {
 		file.Close()
 		file, err = nil, sealedfile.ErrCorrupt
@@ -420,6 +422,9 @@ func (f *mediaFiles) acquire(id string, size int64) (*mediaEntry, error) {
 	return f.acquireKind(id, size, model.KindOfKey(id))
 }
 func (f *mediaFiles) acquireKind(id string, size int64, kind model.MediaKind) (*mediaEntry, error) {
+	if f.c.readOnly {
+		return f.look(id, size)
+	}
 	f.operations.RLock()
 	defer f.operations.RUnlock()
 	f.mu.Lock()
@@ -460,6 +465,10 @@ func (f *mediaFiles) release(e *mediaEntry) {
 	last := e.refs == 0
 	if last {
 		e.closeFiles()
+		if f.c.readOnly && f.entries[e.id] == e {
+			// The next to read it looks anew.
+			delete(f.entries, e.id)
+		}
 	}
 	f.mu.Unlock()
 	if last {
@@ -504,6 +513,9 @@ func (f *mediaFiles) read(e *mediaEntry, i int, buf []byte) ([]byte, error) {
 // write seals data, chunk i of e, into its file: ErrFull, where the disk has
 // no room for media.
 func (f *mediaFiles) write(e *mediaEntry, i int, data []byte) error {
+	if f.c.readOnly {
+		return ErrReadOnly
+	}
 	if !f.c.mediaRoom(int64(len(data))) {
 		return ErrFull
 	}
@@ -601,6 +613,9 @@ func (f *mediaFiles) removeLocked(e *mediaEntry) {
 // of the encrypted database for each read of a list of GIFs took as long as
 // reading them.
 func (f *mediaFiles) flush(all bool) (err error) {
+	if f.c.readOnly {
+		return nil
+	}
 	type record struct {
 		name, id   string
 		size, used int64
@@ -822,6 +837,16 @@ func (c *Cache) MediaWhole(ctx context.Context, id string) (bool, error) {
 	f, err := c.files()
 	if err != nil {
 		return false, err
+	}
+	if c.readOnly {
+		e, err := f.look(id, 0)
+		if err != nil || e == nil {
+			return false, err
+		}
+		defer f.release(e)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return e.complete(), nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

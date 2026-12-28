@@ -294,7 +294,9 @@ func (s *Store) SetMediaDir(dir string) {
 }
 
 func (s *Store) Configure(ctx context.Context, account, path string, p *security.Manager) error {
-	if err := s.configureCache(ctx, account, path, p); err != nil {
+	if err := s.configureCache(ctx, account, func() (*historycache.Cache, error) {
+		return historycache.OpenWithMediaDir(path, s.history.mediaDir, account, p)
+	}); err != nil {
 		return err
 	}
 	if err := s.restoreOutgoing(ctx); err != nil {
@@ -303,7 +305,9 @@ func (s *Store) Configure(ctx context.Context, account, path string, p *security
 	return s.restoreLocalCollections(ctx)
 }
 
-func (s *Store) configureCache(ctx context.Context, account, path string, p *security.Manager) error {
+// configureCache takes the cache that open opens, unless it has one, and what
+// it keeps of the account.
+func (s *Store) configureCache(ctx context.Context, account string, open func() (*historycache.Cache, error)) error {
 	c := s.history
 	c.mu.Lock()
 	defer func() { c.mu.Unlock(); s.changed() }()
@@ -311,7 +315,7 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 	// stays open, and what it holds is read anew.
 	cache, e := c.cache, error(nil)
 	if cache == nil {
-		if cache, e = historycache.OpenWithMediaDir(path, c.mediaDir, account, p); e != nil {
+		if cache, e = open(); e != nil {
 			return e
 		}
 		cache.SetMediaLimit(c.mediaLimit)
@@ -342,7 +346,9 @@ func (s *Store) configureCache(ctx context.Context, account, path string, p *sec
 			j.wake <- struct{}{}
 		}
 		j.mu.Unlock()
-		c.wg.Go(func() { s.journalWriter(cache) })
+		if !cache.ReadOnly() {
+			c.wg.Go(func() { s.journalWriter(cache) })
+		}
 		c.wg.Go(func() {
 			for save := range c.saves {
 				saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -445,6 +451,9 @@ func (s *Store) Close() (err error) {
 
 	if pool != nil {
 		err = errors.Join(err, pool.Close())
+	}
+	if cache != nil && cache.ReadOnly() {
+		return errors.Join(err, cache.Close())
 	}
 	if cache != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -739,6 +748,9 @@ func (s *Store) OpenChat(chat int64) {
 	reveal, revealing := c.reveals[chat]
 	delete(c.reveals, chat)
 	connected := c.api != nil
+	// A store that follows keeps where its own window left a chat to itself.
+	own, left := c.views[chat]
+	left = left && s.Following()
 	c.mu.Unlock()
 	historylog.Printf("open chat=%d epoch=%d reveal=%d revealing=%t online=%t", chat, epoch, reveal, revealing, connected)
 	c.wg.Go(func() {
@@ -749,6 +761,9 @@ func (s *Store) OpenChat(chat int64) {
 		if e = s.spare("read where a chat was left", e); e != nil {
 			s.finishPageAt(epoch, chat, 0, nil, false, e)
 			return
+		}
+		if left {
+			v, found = own, true
 		}
 		if revealing {
 			v = model.Viewport{AccountID: c.account, ChatID: chat, AnchorMessageID: reveal, AtEnd: reveal == 0, UpdatedAt: time.Now()}
@@ -980,6 +995,9 @@ func (s *Store) SaveView(v model.Viewport, ls []model.MessageLayout) {
 	}
 	v.AccountID = c.account
 	c.views[v.ChatID] = v
+	if c.cache.ReadOnly() {
+		return
+	}
 	// UI callers coalesce writes; bounded queue applies backpressure only by dropping
 	// intermediate measurements, never the in-memory authoritative anchor.
 	select {

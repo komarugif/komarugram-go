@@ -122,6 +122,9 @@ func (c *Cache) setFull(full bool) {
 // is what it returns when that was not enough. It runs without the locks of
 // the cache held.
 func (c *Cache) roomy(write func() error) error {
+	if c.readOnly {
+		return ErrReadOnly
+	}
 	run := func() error {
 		if c.disk.simulated.Load() {
 			return sqlite3.FULL

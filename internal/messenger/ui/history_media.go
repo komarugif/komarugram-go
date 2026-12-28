@@ -100,8 +100,11 @@ func mediaErrorText(err error) string {
 // openErrorText is mediaErrorText of a task that may have opened a link or a
 // file in another app.
 func openErrorText(err error, l localization.Catalog) string {
-	if errors.Is(err, intent.ErrNoApp) {
+	switch {
+	case errors.Is(err, intent.ErrNoApp):
 		return l.T("open.no_app")
+	case errors.Is(err, model.ErrElsewhere):
+		return l.T("lent.no_media")
 	}
 	return mediaErrorText(err)
 }
@@ -264,8 +267,10 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	// A GIF the sandbox cannot play, not in H.264, is no failure to tell:
 	// a click asks where else to play it (gifUnplayable).
 	unplayable := inline && errors.Is(err, mp4.ErrUnsupported)
-	if err != nil && err != r.mediaTold && !cancelled && !unplayable {
-		p.toast.Show(mediaErrorText(err))
+	// Nobody asked for a video's poster or a sticker the cache does not have.
+	unasked := (video || m.Kind == model.MessageSticker) && errors.Is(err, model.ErrElsewhere)
+	if err != nil && err != r.mediaTold && !cancelled && !unplayable && !unasked {
+		p.toast.Show(openErrorText(err, l))
 	}
 	r.mediaTold = err
 	if clicked {

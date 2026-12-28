@@ -317,8 +317,10 @@ Writing them:
   for as long as it works. Two stores on one cache write over each other: each
   saves whole what it keeps in memory, as the index of the large media.
   `cmd/cli` takes the account from the running messenger and gives it back
-  (`internal/instance/loan.go`, `cmd/messenger/lend.go`); while it is lent the
-  window must neither open its cache nor offer anything that changes it.
+  (`internal/instance/loan.go`, `cmd/messenger/lend.go`). While it is lent the
+  window reads the cache, opened by `historycache.OpenReadOnly`, through
+  `tgstore.Follower`: a method that writes, sends or asks Telegram for
+  something has no place there, as the interface would offer it.
 - **Found messages are not saved to history.** The cache keeps each chat's
   history without gaps; single messages from search would break that.
 - **A change to how high messages are laid out bumps `rendererRevision`**

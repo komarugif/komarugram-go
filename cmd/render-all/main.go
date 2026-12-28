@@ -96,6 +96,7 @@ func screens() []render {
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},
 		render{"lent-out", "TestRenderLentOut", []string{"SESSION_PNG_DIR={out}"}},
+		render{"following", "TestRenderFollowing", []string{"SESSION_PNG_DIR={out}"}},
 		render{"sessions", "TestRenderSessions", []string{"SESSIONS_PNG={out}/sessions.png"}},
 		render{"news", "TestRenderNews", []string{"NEWS_PNG={out}/news.png"}},
 		render{"news-settings", "TestRenderNewsSettings", []string{"NEWS_SETTINGS_PNG_DIR={out}"}},

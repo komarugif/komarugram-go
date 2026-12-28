@@ -37,6 +37,12 @@ type lentOutView struct {
 	others   []model.AccountInfo
 	open     map[string]*button.Button
 	list     layout.List
+	// following is set in a window that shows the account all the same, from
+	// what the other client keeps: a bar over its chats, and the place of its
+	// field, offer to take the account back then.
+	following bool
+	bar       surface
+	composer  surface
 }
 
 func newLentOutView(services Services, current func() string) *lentOutView {
@@ -44,13 +50,14 @@ func newLentOutView(services Services, current func() string) *lentOutView {
 		lent: services.LentOut, takeBack: services.TakeBack, take: button.Filled(),
 		accounts: services.Accounts, current: current,
 		open: map[string]*button.Button{}, list: layout.List{Axis: layout.Vertical},
+		following: services.Following,
 	}
 }
 
 // Shown reports whether the account is lent.
 func (v *lentOutView) Shown() bool {
 	if v == nil || v.lent == nil || !v.lent() {
-		if v != nil {
+		if v != nil && !v.following {
 			v.asked = time.Time{}
 		}
 		return false
@@ -58,10 +65,76 @@ func (v *lentOutView) Shown() bool {
 	return true
 }
 
-func (v *lentOutView) Update(gtx layout.Context) {
-	if v.asked.IsZero() && v.take.Clicked(gtx) && v.takeBack != nil {
-		v.asked = gtx.Now
+// ask asks for the account, once.
+func (v *lentOutView) ask(now time.Time) {
+	if v.asked.IsZero() && v.takeBack != nil {
+		v.asked = now
 		v.takeBack()
+	}
+}
+
+// updateBar takes the clicks on the bar and on the place of the field.
+func (v *lentOutView) updateBar(gtx layout.Context) {
+	if v == nil || !v.following {
+		return
+	}
+	if v.bar.Clicked(gtx) || v.composer.Clicked(gtx) {
+		v.ask(gtx.Now)
+	}
+}
+
+// action is the text of what takes the account back.
+func (v *lentOutView) action(gtx layout.Context, l localization.Catalog) string {
+	switch {
+	case v.asked.IsZero():
+		return l.T("lent.take_back")
+	case gtx.Now.Before(v.asked.Add(lentPatience)):
+		gtx.Execute(op.InvalidateCmd{At: v.asked.Add(lentPatience)})
+		return l.T("lent.taking_back")
+	}
+	return l.T("lent.no_answer_short")
+}
+
+const lentBarHeight = 56
+
+// layoutBar draws the bar over the chats of a window that follows.
+func (v *lentOutView) layoutBar(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(lentBarHeight))
+	fillRect(gtx, sc.SurfaceContainerLow, size)
+	title, action := l.T("lent.title"), v.action(gtx, l)
+	style := surfaceStyle{background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: title + ". " + action}
+	v.bar.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints = layout.Exact(size)
+		return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			gtx.Constraints.Min = image.Point{}
+			return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return centeredLabel(gtx, title, token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
+				}),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return centeredLabel(gtx, action, token.TypestyleBodySmall, sc.Primary.Color, 1)
+				}),
+			)
+		})
+	})
+	fillRect(gtx, sc.OutlineVariant, image.Pt(size.X, gtx.Dp(1)))
+	return layout.Dimensions{Size: size}
+}
+
+// layoutComposer draws the place of the field of a window that follows.
+func (v *lentOutView) layoutComposer(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		if !v.asked.IsZero() {
+			gtx = gtx.Disabled()
+		}
+		return textButton(gtx, &v.composer, v.action(gtx, l))
+	})
+}
+
+func (v *lentOutView) Update(gtx layout.Context) {
+	if v.take.Clicked(gtx) {
+		v.ask(gtx.Now)
 	}
 	v.others = v.others[:0]
 	if v.accounts == nil {

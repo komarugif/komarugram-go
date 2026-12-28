@@ -48,7 +48,9 @@ func takeLease(ctx context.Context, id string) (lease, error) {
 }
 
 // borrow asks for account id with take, and goes on asking until giveBack.
-func borrow(id string, take func(context.Context, string) (lease, error)) *borrowed {
+// followed is told whether the messenger has lent it, whose window follows
+// this client then.
+func borrow(id string, take func(context.Context, string) (lease, error), followed func(bool)) *borrowed {
 	ctx, stop := context.WithCancel(context.Background())
 	b := &borrowed{ready: make(chan struct{}), asked: make(chan struct{}), stop: stop, done: make(chan struct{})}
 	go func() {
@@ -63,6 +65,7 @@ func borrow(id string, take func(context.Context, string) (lease, error)) *borro
 			}
 			wait := askEvery
 			if err == nil {
+				followed(true)
 				select {
 				case <-l.Asked():
 					if !asked {
@@ -79,6 +82,7 @@ func borrow(id string, take func(context.Context, string) (lease, error)) *borro
 					case <-ctx.Done():
 					}
 				}
+				followed(false)
 				l.Close()
 			} else if errors.Is(err, instance.ErrRefused) {
 				log.Printf("account %s: %v", id, err)

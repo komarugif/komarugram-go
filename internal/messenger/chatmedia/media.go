@@ -789,7 +789,7 @@ func (m *Manager) begin(now time.Time) {
 			m.autoRevision = rev
 			for key, e := range m.entries {
 				e.mu.Lock()
-				refused := e.refused
+				refused := e.refused || errors.Is(e.err, model.ErrElsewhere)
 				e.mu.Unlock()
 				if refused {
 					delete(m.entries, key)

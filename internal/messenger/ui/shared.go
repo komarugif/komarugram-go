@@ -675,7 +675,7 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	p.renderer.mediaError = nil
 	p.renderer.errorMu.Unlock()
 	if mediaErr != nil {
-		p.modal.Toast(mediaErrorText(mediaErr))
+		p.modal.Toast(openErrorText(mediaErr, l))
 	}
 	if text := p.renderer.toast.Text(); text != "" {
 		p.renderer.toast.Hide()

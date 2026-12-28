@@ -150,10 +150,15 @@ func keepConnected(ctx context.Context, connect func(context.Context) error, c c
 	}
 }
 
+// Profile is what card tells of the user of a.
+func Profile(a *account.Account, card account.Card) model.Profile {
+	return model.Profile{ID: a.UserID, FirstName: card.FirstName, LastName: card.LastName,
+		Username: card.Username, Phone: card.Phone, Badges: model.Badges{Premium: card.Premium}, DC: a.DC}
+}
+
 func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore.Store) error {
 	if card, ok := r.Card(a.ID); ok {
-		store.Remember(model.Profile{ID: a.UserID, FirstName: card.FirstName, LastName: card.LastName,
-			Username: card.Username, Phone: card.Phone, Badges: model.Badges{Premium: card.Premium}, DC: a.DC})
+		store.Remember(Profile(a, card))
 	}
 	err := r.runClient(ctx, a, store)
 	if why := tgstore.SessionEnd(err); why != model.SessionAlive {

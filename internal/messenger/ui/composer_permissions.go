@@ -20,6 +20,9 @@ type discussionResult struct {
 }
 
 func (c *messageComposer) permissions(chat int64) model.SendPermissions {
+	if c.lent != nil {
+		return model.SendPermissions{Unavailable: true}
+	}
 	return model.SendPermissionsOf(c.source, chat)
 }
 func restrictionText(p model.SendPermissions, k model.SendKind, l localization.Catalog) string {
@@ -96,6 +99,9 @@ func (c *messageComposer) enforcePermissions(gtx layout.Context) {
 	}
 }
 func (c *messageComposer) layoutReadOnly(gtx layout.Context, p *chatPage, l localization.Catalog) layout.Dimensions {
+	if c.lent != nil {
+		return c.lent.layoutComposer(gtx, l)
+	}
 	rights := c.permissions(c.chat)
 	membership := model.ChatMembership{}
 	if source := p.membershipSource(); source != nil {

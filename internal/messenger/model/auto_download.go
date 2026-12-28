@@ -54,6 +54,10 @@ func (r AutoRule) Allows(kind MessageKind, media *MessageMedia) bool {
 	return true
 }
 
+// ErrElsewhere is media the cache does not have while another client has the
+// account, which alone can download them.
+var ErrElsewhere = errors.New("media: not in the cache, and another client has the account")
+
 // ErrNotAutomatic is media that AutoPolicy does not download on their own,
 // asked for so (AutomaticDownload), and that are not in the cache.
 var ErrNotAutomatic = errors.New("media: not downloaded automatically")

@@ -34,7 +34,7 @@ func TestBorrow(t *testing.T) {
 			return l, nil
 		}
 		return nil, instance.ErrNotRunning
-	})
+	}, func(bool) {})
 	open := func(c <-chan struct{}) bool {
 		select {
 		case <-c:

@@ -84,6 +84,8 @@ type Cache struct {
 	stop chan struct{}
 	// batch is how many messages are saved in one transaction, 0 for all.
 	batch int
+	// readOnly is set for a cache another process writes (follow.go).
+	readOnly bool
 }
 
 func Open(path, account string, protection *security.Manager) (*Cache, error) {
@@ -611,7 +613,7 @@ func (c *Cache) Media(ctx context.Context, key string) ([]byte, error) {
 	var b []byte
 	var used int64
 	e := c.db.QueryRowContext(ctx, `SELECT data, used FROM media WHERE key=?`, key).Scan(&b, &used)
-	if now := time.Now(); e == nil && now.Sub(time.Unix(0, used)) > mediaTouch {
+	if now := time.Now(); e == nil && !c.readOnly && now.Sub(time.Unix(0, used)) > mediaTouch {
 		// Read, it is used: SaveMedia evicts what was used longest ago.
 		// Marked only when written, an avatar read every day went first,
 		// to be downloaded again, as the files are not (mediaFiles).

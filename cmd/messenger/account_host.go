@@ -497,7 +497,9 @@ func (h *accountWindows) hold() func() {
 func (h *accountWindows) newSession() *accountSession {
 	s := newSession(h.hold(), func(s *accountSession) {
 		if id := s.accountID(); id != "" {
-			h.updateProfile(id, s.store.Me(), s.window.Load())
+			if !s.follows {
+				h.updateProfile(id, s.store.Me(), s.window.Load())
+			}
 			h.unread.Changed()
 		}
 		s.invalidate()
@@ -521,7 +523,8 @@ func (h *accountWindows) newSession() *accountSession {
 func (h *accountWindows) LogOut(id string) {
 	h.mu.Lock()
 	a := h.accounts[id]
-	if a == nil || h.leaving[id] {
+	if a == nil || h.leaving[id] || h.loans[id] != nil {
+		// What another client has is not removed under it.
 		h.mu.Unlock()
 		return
 	}
@@ -707,7 +710,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			}
 			// No window is active any more, whether the account goes on or not.
 			session.store.TellOffline()
-			keep := h.keepInBackground(id, replaced) && !session.lent.Load()
+			keep := h.keepInBackground(id, replaced) && !session.swapped.Load()
 			stop := func() {
 				if !keep {
 					session.stop()
@@ -746,7 +749,11 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 			// The account of a tdata archive the sign-in's corner added,
 			// which the sign-in takes in place of the one it signs in.
 			imported := make(chan *account.Account, 1)
-			content := ui.New(w, session.store, ui.Services{
+			var store model.Store = session.store
+			if session.follows {
+				store = session.store.Follower()
+			}
+			content := ui.New(w, store, ui.Services{
 				Preferences: h.preferences, MiniApps: h.miniapps, Accounts: h, Security: h.security, Proxies: h.proxies,
 				PeerBadges:        h.peerBadges,
 				Favicons:          h.favicons,
@@ -758,7 +765,8 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				AccountsTakeTurns: h.takeTurns,
 				Music:             session.music,
 				MediaControls:     h.media,
-				LentOut:           func() bool { return h.loanOf(session.accountID()) != nil },
+				LentOut:           func() bool { return h.lentOut(session) },
+				Following:         session.follows,
 				TakeBack:          func() { h.takeBack(session.accountID()) },
 				OfferEmoji:        true,
 				// The points of the account's chats, sent on the user's word.
@@ -781,7 +789,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 				if chat := h.takeNotice(a.ID); chat != 0 {
 					content.OpenChat(chat)
 				}
-				session.start(func(ctx context.Context) { h.runAccount(ctx, a, session.store) })
+				session.start(func(ctx context.Context) { h.runAccount(ctx, a, session) })
 				return content
 			}
 			h.mu.Lock()
@@ -870,7 +878,7 @@ func (h *accountWindows) windowSpec(a *account.Account, session *accountSession,
 					// by the account's window, not by the sign-in. The
 					// account runs on without this worker, which holds the
 					// first window.
-					session.handOff(func(ctx context.Context) { h.runAccount(ctx, chosen, session.store) })
+					session.handOff(func(ctx context.Context) { h.runAccount(ctx, chosen, session) })
 					return nil
 				})
 				if err != nil && !errors.Is(err, context.Canceled) {
@@ -1141,16 +1149,22 @@ var _ model.Accounts = (*accountWindows)(nil)
 
 // runAccount keeps account a connected until ctx ends: see
 // accountrun.Runner, which cmd/cli runs its account with too.
-// It waits while another client has the account.
-func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, store *tgstore.Store) {
-	if !h.waitLoan(ctx, a.ID) {
+// While another client has the account, it is followed instead, by a session
+// made for that.
+func (h *accountWindows) runAccount(ctx context.Context, a *account.Account, s *accountSession) {
+	if s.follows {
+		h.follow(ctx, a, s)
+		return
+	}
+	if h.loanOf(a.ID) != nil {
+		h.swap(a.ID, true)
 		return
 	}
 	r := accountrun.Runner{
 		Manager: h.manager, Preferences: h.preferences, Security: h.security,
 		Locks: &h.storageLocks, Card: h.card, Loaded: h.refreshPhoto,
 	}
-	r.Run(ctx, a, store)
+	r.Run(ctx, a, s.store)
 }
 
 // Storage takes the account list under the host lock, then releases it
@@ -1232,6 +1246,10 @@ func (h *accountWindows) storageSources() []storage.Source {
 		sources[i].Locked = locked
 		if s != nil {
 			sources[i].Locked = locked || s.locked.Load()
+			if s.follows {
+				// The cache is another client's to clean.
+				continue
+			}
 			sources[i].Cache = s.store.Cache()
 			sources[i].Activity = s.store.MediaActivity()
 			sources[i].Invalidate = s.invalidate

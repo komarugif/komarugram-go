@@ -141,8 +141,11 @@ type messageComposer struct {
 	bar composerBar
 	// top is where the composer began on the last frame, its reply strip
 	// included: the history's toast shows above it.
-	top                    int
-	source                 model.ComposerStore
+	top    int
+	source model.ComposerStore
+	// lent is set in a window that follows another client: nothing is
+	// written there, and the field's place offers to take the account back.
+	lent                   *lentOutView
 	invalidate             func()
 	ctx                    context.Context
 	cancel                 context.CancelFunc

@@ -398,6 +398,8 @@
 "compaction.title" = "Optimizing local storage";
 "lent.body" = "KomaruGram in a terminal has the chats and messages now. The account comes back here by itself once that client closes.";
 "lent.no_answer" = "The client in the terminal does not answer. Close it yourself: the account comes back right after.";
+"lent.no_answer_short" = "The terminal does not answer: close it";
+"lent.no_media" = "This file is not in the cache. Open it in the terminal, or take the account back.";
 "lent.others" = "Other accounts";
 "lent.take_back" = "Take the account back";
 "lent.taking_back" = "Taking it back…";

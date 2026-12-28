@@ -44,6 +44,8 @@ type keptLater struct {
 	// one keeps the states in the order they were taken.
 	one     sync.Mutex
 	waiting atomic.Bool
+	// every is how long it waits, 0 for keepEvery: see KeepOften.
+	every atomic.Int64
 	// states are of the connection of now, nil before the first.
 	states atomic.Pointer[updateStates]
 }
@@ -200,10 +202,14 @@ func (u *updateStates) giveBack(accounts map[int64]updates.State, channels map[h
 // keepLater has what changed kept within keepEvery.
 func (s *Store) keepLater() {
 	c := s.history
-	if !c.later.waiting.CompareAndSwap(false, true) {
+	if s.Following() || !c.later.waiting.CompareAndSwap(false, true) {
 		return
 	}
-	time.AfterFunc(keepEvery, func() {
+	every := time.Duration(c.later.every.Load())
+	if every == 0 {
+		every = keepEvery
+	}
+	time.AfterFunc(every, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		// What comes from here on waits for the next.
@@ -265,6 +271,7 @@ func (s *Store) keepDialogs(ctx context.Context, whole bool) error {
 	if localInbox := maps.Clone(s.localInbox.flags); localInbox != nil {
 		values[localInboxKey] = localInbox
 	}
+	values[keptAtKey] = time.Now().UnixNano()
 	values["dialogs"], values["dialog-entries"], values["dialog-lists-complete"] = s.chats, keepEntries(s.entries), s.dialogsComplete.Load()
 	s.mu.RUnlock()
 	err := s.unkept("keep the dialogs", cache.PutAll(ctx, values))

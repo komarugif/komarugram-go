@@ -232,9 +232,18 @@ The client in a terminal does not wait: it asks the running messenger for the
 account over the socket of the single instance (`internal/instance/loan.go`).
 The messenger ends the account's session, closes its store, and has the
 account back when that connection ends, however the other process does
-(`cmd/messenger/lend.go`). Until then a new session waits in the window with an
-empty store, under a cover that says where the account is and offers to take
-it back (`ui/lent_out.go`). A messenger started later is told within a second.
+(`cmd/messenger/lend.go`). A messenger started later is told within a second.
+
+Until then its window follows the client in the terminal: another session
+opens the same cache for reading alone (`historycache.OpenReadOnly`: SQLite
+refuses a write), looks at SQLite's `data_version` every 150 ms, and reads the
+dialogs and the history on screen again when it changes
+(`tgstore/follow.go`). The window is given a `tgstore.Follower` in place of the
+store: it has the methods that read, and as the interface offers what its store
+implements, nothing that changes the account is offered. A bar over the chats
+and the place of the message field offer to take the account back
+(`ui/lent_out.go`). The client in the terminal keeps its dialogs every second
+rather than every ten while it is followed (`Store.KeepOften`).
 
 Earlier layouts (`account.json`, `card.json` and a single
 `komarugram-go/session.json`) are not read; import such accounts again with `-tdata`.
