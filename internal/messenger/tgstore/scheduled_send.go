@@ -22,13 +22,20 @@ func (s *Store) checkSchedule(peer peerRecord, when model.Schedule) error {
 		if peer.Kind != "user" || peer.Rights.Bot || peer.Rights.Self || peer.ID == s.Me().ID || peer.ID == 777000 {
 			return errors.New("send when online needs a private chat with another user")
 		}
-	} else if when.At.Unix() <= s.serverNow().Unix() {
-		return errors.New("the scheduled time has passed")
+	} else if when.At.Unix() < s.serverNow().Add(model.MinScheduleDelay).Unix() {
+		return errors.New("the scheduled time is less than ten seconds away")
 	}
 	return nil
 }
 
-func (s *Store) scheduleRequest(e *outgoingEntry, req interface{ SetScheduleDate(int) }, after time.Duration) (int, error) {
+// Every outgoing RPC supports the same notification and date flags.
+type sendRequest interface {
+	SetScheduleDate(int)
+	SetSilent(bool)
+}
+
+func (s *Store) scheduleRequest(e *outgoingEntry, req sendRequest, after time.Duration) (int, error) {
+	req.SetSilent(e.Request.Silent)
 	when := e.Request.Schedule
 	if when.IsZero() {
 		date := s.laterDate(e, after)

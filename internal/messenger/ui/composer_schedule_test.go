@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"testing"
+	"time"
+
+	"gioui.org/io/pointer"
+	"gioui.org/io/semantic"
+	"gioui.org/layout"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+)
+
+func TestCalendarBounds(t *testing.T) {
+	var c calendar
+	first := time.Date(2028, 2, 28, 21, 0, 0, 0, time.UTC)
+	last := first.AddDate(0, 1, 1)
+	gtx := layout.Context{}
+	c.prev.click.Click()
+	if c.Update(gtx, first, first, last) != first || c.month.Month() != time.February {
+		t.Fatal("moved before allowed month")
+	}
+	c.days[28].click.Click()
+	selected := c.Update(gtx, first, first, last)
+	if selected.Day() != 29 {
+		t.Fatal("missing leap day")
+	}
+	c.next.click.Click()
+	if c.Update(gtx, selected, first, last) != selected || c.month.Month() != time.March {
+		t.Fatal("month navigation changed selection")
+	}
+	c.days[29].click.Click()
+	if c.Update(gtx, selected, first, last) != selected {
+		t.Fatal("accepted day after upper bound")
+	}
+}
+
+func TestTimePickerLocal(t *testing.T) {
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip(err)
+	}
+	day := time.Date(2028, 3, 26, 12, 30, 0, 0, zone)
+	var p timePicker
+	p.Set(day)
+	if at, ok := p.On(day); !ok || !at.Equal(day) {
+		t.Fatal(at)
+	}
+	for _, h := range []string{"02", "24", ""} {
+		fillField(&p.hours.editor, h)
+		if _, ok := p.On(day); ok {
+			t.Errorf("accepted hour %q", h)
+		}
+	}
+}
+
+func (h *composerHarness) openSendMenu(t *testing.T, touch bool) {
+	t.Helper()
+	h.p.composer.pickerOpen = false
+	h.frame()
+	c := h.p.composer
+	d := c.draft(h.chat)
+	fillField(&d.editor, "Встречаемся в субботу у фонтана")
+	c.textChanged(d)
+	h.frame()
+	h.frame()
+	pos := center(semanticsOf(&h.router).node(t, localization.For("ru").T("composer.send")).Desc.Bounds)
+	e := pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonSecondary, Position: pos}
+	if touch {
+		e.Source = pointer.Touch
+		e.Buttons = 0
+	}
+	h.router.Queue(e)
+	h.frame()
+	if touch {
+		h.now = h.now.Add(time.Second)
+		h.frame()
+	}
+	e.Kind = pointer.Release
+	e.Buttons = 0
+	h.router.Queue(e)
+	h.frame()
+	if !c.sendMenu.open || d.sending || d.pending != nil {
+		t.Fatalf("touch=%t: did not open menu safely", touch)
+	}
+}
+
+func TestComposerScheduleGesture(t *testing.T) {
+	for _, touch := range []bool{false, true} {
+		h := newComposerHarness(t)
+		h.still = true
+		h.chat = 2
+		h.openSendMenu(t, touch)
+		c := h.p.composer
+		d := c.draft(h.chat)
+		text := d.editor.Text()
+		d.reply = &model.Message{Key: model.MessageKey{MessageID: 42}}
+		m := &c.sendMenu
+		if !m.online {
+			t.Fatal("missing online option")
+		}
+		l := localization.For("ru")
+		clickLabel(t, &h.router, l.T("schedule.message"), 0)
+		h.frame()
+		dialog := &m.dialog
+		if !dialog.modal.Shown() {
+			t.Fatal("dialog not shown")
+		}
+		if touch {
+			dialog.cancel.click.Click()
+			h.frame()
+			if d.pending != nil || d.editor.Text() != text || d.reply == nil {
+				t.Fatal("cancel lost the draft")
+			}
+			continue
+		}
+		clickControlLabel(t, &h.router, semantic.CheckBox, l.T("schedule.silent"), 0)
+		h.frame()
+		dialog.repeats.click.Click()
+		h.frame()
+		if !dialog.choosing {
+			t.Fatal("no repeat choices")
+		}
+		dialog.options[2].click.Click()
+		h.frame()
+		dialog.confirm.click.Click()
+		h.frame()
+		if d.pending == nil || d.pending.Schedule.At.IsZero() || d.pending.Schedule.Repeat != 7*24*time.Hour || !d.pending.Silent || d.pending.Text != text || d.pending.ReplyTo != 42 || c.sentJump != 0 {
+			t.Fatal("wrong scheduled request", d.pending)
+		}
+	}
+}
+
+func TestComposerScheduleSwitchChat(t *testing.T) {
+	h := newComposerHarness(t)
+	h.still = true
+	h.kind = model.KindSaved
+	h.openSendMenu(t, false)
+	c := h.p.composer
+	if c.sendMenu.online || !c.sendMenu.saved {
+		t.Fatal("wrong reminder menu")
+	}
+	c.sendMenu.later.click.Click()
+	h.frame()
+	dialog := &c.sendMenu.dialog
+	if !dialog.reminder {
+		t.Fatal("expected a reminder")
+	}
+	dialog.day = h.now.AddDate(0, 0, -1)
+	dialog.confirm.click.Click()
+	h.frame()
+	if !dialog.modal.Shown() || c.draft(h.chat).pending != nil {
+		t.Fatal("sent a past date")
+	}
+	h.chat, h.kind = 12, model.KindUser
+	h.frame()
+	if dialog.modal.Shown() || c.canSendOnline(h.p) {
+		t.Fatal("dialog followed the chat or offered a hidden last seen")
+	}
+}
+
+func TestComposerScheduleOtherActions(t *testing.T) {
+	for _, online := range []bool{false, true} {
+		h := newComposerHarness(t)
+		h.still = true
+		h.chat = 5
+		h.openSendMenu(t, false)
+		c := h.p.composer
+		key := "schedule.silent"
+		if online {
+			key = "schedule.online"
+		}
+		clickLabel(t, &h.router, localization.For("ru").T(key), 0)
+		h.frame()
+		m := c.draft(h.chat).pending
+		if m == nil || m.Schedule.WhenOnline != online || m.Silent == online || !m.Schedule.At.IsZero() {
+			t.Fatalf("wrong request for %s: %+v", key, m)
+		}
+	}
+}

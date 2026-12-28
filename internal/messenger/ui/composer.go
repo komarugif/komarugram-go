@@ -77,6 +77,7 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
+	sendMenu    sendMenu
 	audioReturn *inlineAudioReturn
 	inline      inlinePanel
 	// inlineDismissed is the track link whose implicit inline panel the
@@ -458,7 +459,11 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	d.pending = &msg
 	d.sending = true
 	d.err = nil
-	c.noteSent(chat)
+	if msg.Schedule.IsZero() {
+		c.noteSent(chat)
+	} else {
+		c.invalidate()
+	}
 	go func() {
 		defer crash.Recover("send", func(e *crash.Panic) {
 			select {
@@ -492,10 +497,15 @@ func (c *messageComposer) submitText() {
 		c.submit(c.chat, *d.pending)
 		return
 	}
+	c.submitTextWith(model.Schedule{}, false)
+}
+
+func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
+	d := c.draft(c.chat)
 	if strings.TrimSpace(d.editor.Text()) == "" {
 		return
 	}
-	c.submit(c.chat, model.OutgoingMessage{Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)})
+	c.submit(c.chat, model.OutgoingMessage{Schedule: when, Silent: silent, Text: d.editor.Text(), Entities: append([]model.Entity(nil), d.entities...)})
 }
 
 func (c *messageComposer) textChanged(d *messageDraft) {
@@ -556,7 +566,7 @@ func (c *messageComposer) takeKeyboard(gtx layout.Context, chat int64, free bool
 	if !c.pickerOpen && gtx.Focused(&c.search) || c.form == 0 && (gtx.Focused(&c.title) || gtx.Focused(&c.path)) {
 		free = true
 	}
-	if !free || c.form != 0 || c.recording != nil || c.wallet.Shown() {
+	if c.sendMenu.open || c.sendMenu.dialog.modal.Shown() || !free || c.form != 0 || c.recording != nil || c.wallet.Shown() {
 		return
 	}
 	manualFocus, _ := c.inputPrefs()
@@ -593,6 +603,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 		}
 	}
 	if c.chat != chat {
+		c.sendMenu = sendMenu{}
 		c.cancelRecording()
 		c.inline.reset()
 		c.inlineDismissed = ""
@@ -639,8 +650,15 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 					c.control.phase = recordError
 				}
 			}
-			if r.err != nil {
+			if r.err != nil && r.request.Schedule.IsZero() {
 				c.forgetSent(r.chat)
+			}
+			if when := r.request.Schedule; r.err == nil && r.chat == chat && !when.IsZero() {
+				text := l.T("schedule.queued_online")
+				if !when.WhenOnline {
+					text = l.Format("schedule.queued", map[string]string{"date": dayOfMonth(l, when.At, gtx.Now, true) + " " + when.At.Format("15:04")})
+				}
+				p.toast.Show(text)
 			}
 			if r.err == nil {
 				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
@@ -716,6 +734,9 @@ drained:
 	c.enforcePermissions(gtx)
 	permissions := c.permissions(chat)
 	d := c.draft(chat)
+	if c.updateSendMenu(gtx, p, d, l) {
+		return
+	}
 	if p.frozen.Frozen() {
 		c.cancelRecording()
 		return
@@ -1254,6 +1275,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			fillRect(gtx, sc.OutlineVariant, image.Pt(s.X, gtx.Dp(1)))
 		}
 		event.Op(gtx.Ops, c)
+		scheduleText := c.canScheduleText(p, d)
 		// Square slots put the icons' circles at the centers of the
 		// capsule's rounded ends, as far from its edges across as along.
 		iconWidth := barSlot(gtx, s)
@@ -1279,6 +1301,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 					content = content.SetOpacity(0.38)
 				}
 				style := surfaceStyle{area: circle, radius: d / 2, background: content.SetOpacity(0), content: content, button: label}
+				if click == &c.send && !disabled && scheduleText {
+					defer c.sendMenu.target(gtx, size)
+				}
 				if click == &c.micClick && !disabled {
 					defer c.layoutRecordButton(gtx, circle)
 					if !c.videoMode() {

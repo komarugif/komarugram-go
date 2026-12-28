@@ -17,10 +17,6 @@ put it next to these, and add it to this page.
   and animate (clicks, tweens, scroll positions), not what is shown: the
   active tab of a `tabRow`, the section of the chat list or the text of a
   message come from the caller or the `Store`.
-- **Keep date selection reusable.** When adding scheduled messages, build
-  the calendar and time picker as shared controls. The caller supplies
-  the selected date and allowed range. Keep reminders, repeat options
-  and sending rules in the scheduling dialog.
 - **Colors and type come from the theme.** `scheme(gtx)` returns the MD3
   color scheme. The messenger derives its light and dark palettes from
   `#3DAEE9` by default. The system accent preference can supply the seed
@@ -189,6 +185,8 @@ in it, and the widths on both sides of the limit.
 | Component | Use it for |
 |---|---|
 | `surface` + `surfaceStyle` | Anything clickable: background of the selected state, hover and press state layer, ripple, pointer cursor, its class, name and selection to accessibility (see "Semantics"). Rows, chips, tabs and text buttons all embed it. |
+| `calendar` (`calendar.go`) | A month grid with Monday first. Pass the selected day and inclusive limits in one time zone to `Update`, keep its returned day and pass it to `Layout`. Browsing months leaves the selection alone. |
+| `timePicker` (`calendar.go`) | Two numeric `textField`s for local hours and minutes. Call `Set` when opening a form, then `Update` before `Layout`. `On(day)` rejects invalid numbers and local times skipped by daylight saving. The caller checks its own date limits. |
 | `textButton(gtx, *surface, text)` | A text-only button in the primary color, as in dialogs and status lines. |
 | `tonalButton(gtx, *surface, text, count)` | A filled button in the secondary container color with an optional count, as the actions over selected messages. Where those do not fit the header, as in a phone's window, `selectionBar.layoutNarrow` draws them as Telegram for Android does: the cross and the count at the start, icons with tooltips at the end. |
 | `navigationButton` | Icon and title with a 48 dp target, for navigation controls. Header back buttons keep `backButtonGap` (8 dp) before the following title or avatar, as settings and comments do. |
@@ -1911,6 +1909,15 @@ the same frame wins; the Gio fork asks for a frame once the focused handler
 is gone (`komarugif/gio/LOCAL_CHANGES.md`). A new overlay needs nothing
 for this: take the keyboard when it opens, and the field gets it back. A `modal` takes it on its own; a dialog whose
 search or caption should have it names that as the modal's `field`.
+
+## Sending later
+
+The text Send slot uses `menuPress` and `contextMenu` for a right click or
+a held finger. `scheduleDialog` combines the shared calendar and time picker
+in a scrollable `modal`. It owns the ten-second minimum, one-year horizon,
+reminders in Saved Messages, silent delivery and Premium repeat choices.
+Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder` or
+`schedule-repeat`.
 
 ## Composer permissions
 

@@ -383,6 +383,24 @@
 "card.copied" = "Card number copied to clipboard.";
 "card.copy" = "Copy Card Number";
 
+"calendar.hours" = "Hours";
+"calendar.minutes" = "Minutes";
+"calendar.month.1" = "January";
+"calendar.month.10" = "October";
+"calendar.month.11" = "November";
+"calendar.month.12" = "December";
+"calendar.month.2" = "February";
+"calendar.month.3" = "March";
+"calendar.month.4" = "April";
+"calendar.month.5" = "May";
+"calendar.month.6" = "June";
+"calendar.month.7" = "July";
+"calendar.month.8" = "August";
+"calendar.month.9" = "September";
+"calendar.month_year" = "{month} {year}";
+"calendar.next" = "Next month";
+"calendar.previous" = "Previous month";
+
 "chat.clear" = "Clear";
 "chat.deleted_account" = "Deleted Account";
 "chat.not_found" = "Nothing found";
@@ -2330,6 +2348,27 @@
 "rich.video" = "Video";
 "rich.zoom_in" = "Zoom in";
 "rich.zoom_out" = "Zoom out";
+
+"schedule.confirm" = "Schedule";
+"schedule.invalid" = "Choose a valid time at least 10 seconds ahead and within the next year.";
+"schedule.message" = "Schedule message";
+"schedule.online" = "Send when online";
+"schedule.queued" = "Scheduled for {date}";
+"schedule.queued_online" = "Scheduled until online";
+"schedule.remind" = "Remind me";
+"schedule.remind_title" = "Remind me on...";
+"schedule.reminder" = "Set a reminder";
+"schedule.repeat" = "Repeat";
+"schedule.repeat_biweekly" = "Every 2 weeks";
+"schedule.repeat_daily" = "Daily";
+"schedule.repeat_monthly" = "Monthly";
+"schedule.repeat_months#one" = "Every {count} month";
+"schedule.repeat_months#other" = "Every {count} months";
+"schedule.repeat_never" = "Never";
+"schedule.repeat_weekly" = "Weekly";
+"schedule.repeat_yearly" = "Yearly";
+"schedule.silent" = "Send without sound";
+"schedule.title" = "Send this message on...";
 
 "search.channels" = "Channels";
 "search.chats" = "Chats";

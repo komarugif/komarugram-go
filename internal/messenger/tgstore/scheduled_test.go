@@ -268,7 +268,7 @@ func TestScheduledSendWire(t *testing.T) {
 		}
 		switch r.Message {
 		case "repeat":
-			if int64(r.ScheduleDate) != at.Unix() || r.ScheduleRepeatPeriod != 86400 {
+			if !r.Silent || int64(r.ScheduleDate) != at.Unix() || r.ScheduleRepeatPeriod != 86400 {
 				return nil, errors.New("wrong repeat")
 			}
 			m := scheduledRow(1, r.ScheduleDate, r.Message)
@@ -282,7 +282,7 @@ func TestScheduledSendWire(t *testing.T) {
 		}
 		return nil, errors.New("unexpected send")
 	})
-	if err := s.Send(ctx, 5, model.OutgoingMessage{RandomID: 50, Text: "repeat", Schedule: model.Schedule{At: at, Repeat: 24 * time.Hour}}); err != nil {
+	if err := s.Send(ctx, 5, model.OutgoingMessage{RandomID: 50, Text: "repeat", Silent: true, Schedule: model.Schedule{At: at, Repeat: 24 * time.Hour}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Send(ctx, 5, model.OutgoingMessage{RandomID: 51, Text: "online", Schedule: model.Schedule{WhenOnline: true}}); err != nil {
@@ -293,6 +293,9 @@ func TestScheduledSendWire(t *testing.T) {
 	}
 	if h := s.History(5); len(h.Messages) != 10 || h.Messages[9].Text != "online" {
 		t.Fatal("immediate send missing")
+	}
+	if err := s.QueueMessage(ctx, 5, model.OutgoingMessage{RandomID: 53, Text: "too soon", Schedule: model.Schedule{At: s.serverNow().Add(5 * time.Second)}}); err == nil {
+		t.Fatal("accepted a date Telegram would send immediately")
 	}
 	if err := s.QueueMessage(ctx, 5, model.OutgoingMessage{RandomID: 52, Text: "expired", Schedule: model.Schedule{At: time.Now().Add(-time.Hour)}}); err == nil {
 		t.Fatal("accepted expired date")

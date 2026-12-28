@@ -168,6 +168,20 @@
 "card.copied" = "lng_context_bank_card_copied";
 "card.copy" = "lng_context_bank_card_copy";
 
+"calendar.month.1" = "lng_month1";
+"calendar.month.10" = "lng_month10";
+"calendar.month.11" = "lng_month11";
+"calendar.month.12" = "lng_month12";
+"calendar.month.2" = "lng_month2";
+"calendar.month.3" = "lng_month3";
+"calendar.month.4" = "lng_month4";
+"calendar.month.5" = "lng_month5";
+"calendar.month.6" = "lng_month6";
+"calendar.month.7" = "lng_month7";
+"calendar.month.8" = "lng_month8";
+"calendar.month.9" = "lng_month9";
+"calendar.month_year" = "lng_month_year";
+
 "chat.deleted_account" = "lng_deleted";
 
 "chat_menu.channel" = "lng_context_view_channel";
@@ -783,6 +797,23 @@
 "rich.unsupported_text" = "lng_unsupported_block_text";
 "rich.unsupported_title" = "lng_unsupported_block_title";
 "rich.video" = "lng_in_dlg_video";
+
+"schedule.confirm" = "lng_schedule_button";
+"schedule.message" = "lng_schedule_message";
+"schedule.online" = "lng_scheduled_send_until_online";
+"schedule.queued" = "lng_scheduled_date";
+"schedule.queued_online" = "lng_scheduled_date_until_online";
+"schedule.remind_title" = "lng_remind_title";
+"schedule.reminder" = "lng_reminder_message";
+"schedule.repeat_biweekly" = "lng_schedule_repeat_biweekly";
+"schedule.repeat_daily" = "lng_schedule_repeat_daily";
+"schedule.repeat_monthly" = "lng_schedule_repeat_monthly";
+"schedule.repeat_months" = "lng_schedule_repeat_every_month";
+"schedule.repeat_never" = "lng_schedule_repeat_never";
+"schedule.repeat_weekly" = "lng_schedule_repeat_weekly";
+"schedule.repeat_yearly" = "lng_schedule_repeat_yearly";
+"schedule.silent" = "lng_send_silent_message";
+"schedule.title" = "lng_schedule_title";
 
 "search.channels" = "lng_recent_channels";
 "search.chats" = "lng_recent_chats";

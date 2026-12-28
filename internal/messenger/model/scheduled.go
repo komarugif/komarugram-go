@@ -10,6 +10,10 @@ import (
 	"time"
 )
 
+// MinScheduleDelay is Telegram's minimum lead time. A shorter delay
+// turns a scheduled request into an immediate send.
+const MinScheduleDelay = 10 * time.Second
+
 // Schedule is the user's choice. Its zero value leaves delivery to the
 // normal send path, including the short delay of Ghost.SendLater.
 type Schedule struct {

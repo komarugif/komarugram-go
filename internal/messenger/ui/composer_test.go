@@ -376,6 +376,21 @@ func composerRender(t *testing.T) {
 	case "emoji-search":
 		// The emoji of the picker found for a word, before Telegram answers.
 		h.p.composer.search.SetText("кот")
+	case "send-menu", "schedule", "reminder", "schedule-repeat":
+		view := os.Getenv("COMPOSER_VIEW")
+		h.chat = 2
+		if view == "reminder" {
+			h.kind, h.chat, h.light = model.KindSaved, 1, true
+		}
+		h.openSendMenu(t, false)
+		if view != "send-menu" {
+			m := &h.p.composer.sendMenu
+			m.later.click.Click()
+			h.frame()
+			if view == "schedule-repeat" {
+				m.dialog.repeats.click.Click()
+			}
+		}
 	case "text", "text-classic":
 		// A message written: Send has the microphone's place.
 		h.p.composer.pickerOpen = false

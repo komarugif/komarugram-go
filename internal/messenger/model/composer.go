@@ -77,6 +77,7 @@ type PickerRequest struct {
 }
 type OutgoingMessage struct {
 	Schedule Schedule `json:",omitzero"`
+	Silent   bool     `json:",omitempty"`
 	RandomID int64
 	Text     string
 	Entities []Entity
