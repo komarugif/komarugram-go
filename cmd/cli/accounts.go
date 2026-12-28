@@ -137,10 +137,7 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 	go func() {
 		defer close(done)
 		defer crash.Recover("account "+id, func(p *crash.Panic) { store.FailConnection(p) })
-		waitFree(ctx, func() bool { return h.manager.InUse(a) }, store)
-		if ctx.Err() == nil {
-			runner.Run(ctx, a, store)
-		}
+		runner.Run(ctx, a, store)
 	}()
 	return &cli.Session{ID: id, Store: store, Close: func() {
 		cancel()
@@ -149,23 +146,4 @@ func (h *accounts) open(id string, changed func()) (*cli.Session, error) {
 			log.Printf("close history cache: %v", err)
 		}
 	}}, nil
-}
-
-// connection is where waitFree tells that the account is in use.
-type connection interface {
-	FailConnection(error)
-	Reconnects() <-chan struct{}
-}
-
-// waitFree returns once no other client has the account, or ctx ends. It
-// tells each time that one has it, and asks again when asked to connect: its
-// cache is not even opened meanwhile, which the other client writes.
-func waitFree(ctx context.Context, inUse func() bool, c connection) {
-	for ctx.Err() == nil && inUse() {
-		c.FailConnection(account.ErrInUse)
-		select {
-		case <-c.Reconnects():
-		case <-ctx.Done():
-		}
-	}
 }

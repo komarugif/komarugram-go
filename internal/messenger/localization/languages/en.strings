@@ -620,7 +620,7 @@
 "confirm.sticker" = "Do you want to send this sticker?";
 
 "connection.failed" = "Could not connect the account to Telegram, so new messages will not arrive. What is saved can be read without a connection.";
-"connection.in_use" = "This account is already connected, in another window or another copy of the application. Close it and try again; what is saved can be read without a connection.";
+"connection.in_use" = "This account is already connected in another copy of the application, or in a terminal. Close it and try again.";
 "connection.retry" = "Try again";
 "connection.title" = "Account not connected";
 

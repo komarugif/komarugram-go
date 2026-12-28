@@ -439,6 +439,8 @@ func (s *Store) Close() (err error) {
 	}
 	pool, cache := c.pool, c.cache
 	c.mu.Unlock()
+	// The account is another's to take once nothing is written any more.
+	defer s.hold.close()
 	c.wg.Wait()
 
 	if pool != nil {

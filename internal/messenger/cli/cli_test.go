@@ -513,7 +513,7 @@ func (s *brokenStore) Reconnect()              { s.reconnects++; s.err = nil }
 func TestTellsWhyAnAccountIsNotConnected(t *testing.T) {
 	store := &brokenStore{Store: mockstore.New(testNow, 0), err: fmt.Errorf("run: %w", account.ErrInUse)}
 	h := newHarness(t, store, nil)
-	h.want(h.draw(), "Аккаунт не подключён", "уже подключён", "Ctrl+R")
+	h.want(h.draw(), "Аккаунт не подключён", "уже подключён в другой копии", "Ctrl+R")
 	h.wantNot(h.press(ctrlR), "Аккаунт не подключён")
 	if store.reconnects != 1 {
 		t.Errorf("connected again %d times", store.reconnects)

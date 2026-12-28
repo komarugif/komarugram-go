@@ -50,8 +50,8 @@ import (
 // still connecting: the sign-in is to be started again, through the new one.
 var ErrProxyChanged = errors.New("account: the proxy was changed")
 
-// ErrInUse is returned when an account is already connected, in this process
-// or in another one.
+// ErrInUse is returned when another process has an account, or this one is
+// connected with it already.
 var ErrInUse = errors.New("account: already connected elsewhere")
 
 // errLockHeld is lockFile's answer when another process has the lock.
@@ -76,7 +76,10 @@ type Account struct {
 	dir     string
 	media   string
 	storage *fileStorage
-	busy    atomic.Bool
+	// busy is set while a client of this process is connected, and hold has
+	// a value while this process holds the account: see Manager.Hold.
+	busy atomic.Bool
+	hold chan struct{}
 }
 
 func accountID(userID int64) string {
@@ -125,6 +128,9 @@ type Manager struct {
 	// premiumMedia tells whether files over WebSocket of an account go to the
 	// address of Premium accounts; nil for no.
 	premiumMedia func(account string) bool
+	// idle lets go of the accounts held while the protection is switched,
+	// nil for none. It belongs to whoever has the turn (protectionTurn).
+	idle func()
 }
 
 // UseProxy makes the connections made from now on go through p; nil is
@@ -270,7 +276,7 @@ func (m *Manager) account(rec record, dir string) *Account {
 	traffic.App.Register(rec.ID, dir, time.Now())
 	return &Account{
 		ID: rec.ID, UserID: rec.UserID, DC: rec.DC, keyID: rec.KeyID, dir: dir, media: filepath.Join(m.mediaDir, rec.ID),
-		storage: m.fileStorage(filepath.Join(dir, "session.json")),
+		storage: m.fileStorage(filepath.Join(dir, "session.json")), hold: make(chan struct{}, 1),
 	}
 }
 
@@ -487,13 +493,20 @@ func dcAddress(dc int) (string, error) {
 }
 
 // Run connects to the account and calls f with its API; the connection lasts
-// until f returns. Only one Run of an account may be active at a time, in any
-// process: another fails at once with ErrInUse.
+// until f returns. It holds the account meanwhile: see Hold.
 func (m *Manager) Run(ctx context.Context, a *Account, f func(ctx context.Context, api *tg.Client) error) error {
+	release, err := m.Hold(ctx, a)
+	if err != nil {
+		return err
+	}
+	defer release()
 	return m.RunClient(ctx, a, nil, func(ctx context.Context, c *telegram.Client) error { return f(ctx, c.API()) })
 }
 
-// RunClient keeps update handling and all DC pools on the same authorization.
+// RunClient is Run for whoever holds the account. One client of it is
+// connected at a time: another fails at once with ErrInUse.
+//
+// It keeps update handling and all DC pools on the same authorization.
 // Middlewares see every request after the diagnostics, and again each time it
 // is sent once more, as Telegram failed at it (retry).
 func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.UpdateHandler, f func(context.Context, *telegram.Client) error, middlewares ...telegram.Middleware) error {
@@ -501,12 +514,9 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 		return ErrInUse
 	}
 	defer a.busy.Store(false)
-
-	unlock, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
-	if err != nil {
-		return fmt.Errorf("%w: %v", ErrInUse, err)
+	if !a.held() {
+		return errNotHeld
 	}
-	defer unlock()
 
 	chain := append([]telegram.Middleware{retry.Middleware()}, diagnostics.Middleware(a.ID, a.DC)...)
 	chain = append(chain, middlewares...)
@@ -528,21 +538,6 @@ func (m *Manager) RunClient(ctx context.Context, a *Account, handler telegram.Up
 	return client.Run(ctx, func(ctx context.Context) error {
 		return f(ctx, client)
 	})
-}
-
-// InUse reports whether a is connected already, in this process or in
-// another: a client that runs beside another one asks before it opens the
-// account's cache, which the other one writes.
-func (m *Manager) InUse(a *Account) bool {
-	if a.busy.Load() {
-		return true
-	}
-	unlock, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
-	if err != nil {
-		return true
-	}
-	unlock()
-	return false
 }
 
 // SetReadOnly has the accounts opened from now on send Telegram nothing but
@@ -667,12 +662,19 @@ func (m *Manager) LogOut(ctx context.Context, a *Account) error {
 
 // Remove deletes a from this computer: its entry in the registry, its
 // session and its history. It does not end the authorization on the server
-// (see LogOut). A connected account is ErrInUse.
+// (see LogOut). An account someone holds is ErrInUse.
 func (m *Manager) Remove(a *Account) error {
-	if !a.busy.CompareAndSwap(false, true) {
-		return ErrInUse
+	release, err := m.tryHold(a)
+	if err != nil {
+		return err
 	}
-	defer a.busy.Store(false)
+	removed := false
+	defer func() {
+		// Its file goes last: Windows removes none that is open.
+		if release(); removed {
+			os.Remove(m.lockPath(a))
+		}
+	}()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.registry.remove(a.ID); err != nil {
@@ -684,8 +686,8 @@ func (m *Manager) Remove(a *Account) error {
 			break
 		}
 	}
+	removed = true
 	traffic.App.Remove(a.ID)
-	os.Remove(filepath.Join(m.lockDir, a.keyID+".lock"))
 	if err := os.RemoveAll(a.dir); err != nil {
 		return fmt.Errorf("account %s: remove local data: %w", a.ID, err)
 	}

@@ -310,6 +310,12 @@ Writing them:
   (`internal/messenger/security/turn.go`), and nothing is switched while
   another process has an account open: it would write the session with a key
   that is gone, and the sign-in would be lost.
+- **An account is one process's at a time, its connection and its cache
+  alike.** Whatever connects it or opens its cache to write holds it first
+  (`account.Manager.Hold`): a store from before its cache opens until it is
+  closed (`tgstore.Store.Hold`), the cleanup of an account that does not run
+  for as long as it works. Two stores on one cache write over each other: each
+  saves whole what it keeps in memory, as the index of the large media.
 - **Found messages are not saved to history.** The cache keeps each chat's
   history without gaps; single messages from search would break that.
 - **A change to how high messages are laid out bumps `rendererRevision`**

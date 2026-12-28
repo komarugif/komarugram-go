@@ -78,7 +78,7 @@ func (s *Sweeper) Sweep(ctx context.Context, all bool, now time.Time, policy mod
 				return
 			}
 			var gone model.StorageAmount
-			err := src.cleanup(p, true, func(c *historycache.Cache) (err error) {
+			err := src.cleanup(ctx, p, true, func(c *historycache.Cache) (err error) {
 				gone, err = c.Sweep(ctx, policy, now)
 				return err
 			})
@@ -108,5 +108,5 @@ func SetException(ctx context.Context, account string, chat int64, keep *model.K
 	if !ok {
 		return historycache.ErrBusy
 	}
-	return src.cleanup(p, true, func(c *historycache.Cache) error { return c.SetException(ctx, chat, keep) })
+	return src.cleanup(ctx, p, true, func(c *historycache.Cache) error { return c.SetException(ctx, chat, keep) })
 }

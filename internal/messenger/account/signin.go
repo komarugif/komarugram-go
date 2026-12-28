@@ -683,6 +683,13 @@ func (m *Manager) protectSessions() error {
 // protectionTurn is held while the protection is switched or unlocked, by
 // one process at a time.
 func (m *Manager) protectionTurn() (release func(), err error) {
+	// What checkSwitch took is held to the end of the switch.
+	idle := func() {
+		if r := m.idle; r != nil {
+			m.idle = nil
+			r()
+		}
+	}
 	unlock, err := lockFile(filepath.Join(m.lockDir, "protection.lock"))
 	if errors.Is(err, errLockHeld) {
 		return nil, security.ErrTurnTaken
@@ -691,22 +698,23 @@ func (m *Manager) protectionTurn() (release func(), err error) {
 		// Where files cannot be locked no account connects, but what is
 		// kept can still be read.
 		log.Printf("lock the protection of the local data: %v", err)
-		return func() {}, nil
+		return idle, nil
 	}
-	return unlock, nil
+	return func() { idle(); unlock() }, nil
 }
 
 // checkSwitch tells whether the protection of the accounts can be switched:
 // no other process may have one open, which would go on writing it as it was
 // before, and the disk needs the room. One is copied at a time, and its old
-// data go before the next.
+// data go before the next. It is asked in the turn of the switch, for whose
+// time it holds the accounts that do not run; those of this process switch
+// with it.
 func (m *Manager) checkSwitch(enable bool) error {
-	for _, account := range m.Accounts() {
-		// Those of this process switch with it.
-		if m.InUse(account) && !account.busy.Load() {
-			return fmt.Errorf("account %s: %w", account.ID, security.ErrInUse)
-		}
+	release, err := m.holdIdle()
+	if err != nil {
+		return fmt.Errorf("%w: %v", security.ErrInUse, err)
 	}
+	m.idle = release
 	for _, account := range m.Accounts() {
 		if need, free, ok := historycache.SwitchRoom(account.HistoryPath(), enable); ok && free < need {
 			return &security.RoomError{Need: need, Free: free}

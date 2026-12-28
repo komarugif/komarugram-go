@@ -1210,7 +1210,8 @@ func (h *accountWindows) storageSources() []storage.Source {
 		if a == nil || h.leaving[id] {
 			continue
 		}
-		sources = append(sources, storage.Source{ID: id, Name: h.nameLocked(id, i+1), History: a.HistoryPath(), Media: a.MediaPath()})
+		sources = append(sources, storage.Source{ID: id, Name: h.nameLocked(id, i+1), History: a.HistoryPath(), Media: a.MediaPath(),
+			Hold: func(ctx context.Context) (func(), error) { return h.manager.Hold(ctx, a) }})
 		sessions = append(sessions, h.sessions[id])
 	}
 	h.mu.Unlock()

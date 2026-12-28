@@ -30,6 +30,9 @@ type Source struct {
 	ID, Name, History, Media string
 	Cache                    *historycache.Cache
 	Locked                   bool
+	// Hold takes the account for this process while its cache is worked on
+	// without the account running (account.Manager.Hold).
+	Hold func(context.Context) (release func(), err error)
 }
 
 type Service struct{ generation atomic.Uint64 }

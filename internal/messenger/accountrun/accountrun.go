@@ -34,7 +34,8 @@ type Runner struct {
 	// Security unlocks the account's cache; nil when it is not protected.
 	Security *security.Manager
 	// Locks keep an account, by its id, from being opened, removed or
-	// cleared at once.
+	// cleared at once by this process. They are taken before the account is
+	// held (account.Manager.Hold).
 	Locks *keylock.Locks
 	// Card is what is known of an account before it connects, false when
 	// it was not read.
@@ -46,7 +47,9 @@ type Runner struct {
 
 // Run keeps account a connected until ctx ends. A connection that stops is
 // told by the store (model.ConnectionSource), for its client to offer to
-// make it again, unless Telegram ended the session (model.SessionSource).
+// make it again, unless Telegram ended the session (model.SessionSource). So
+// is an account that another process has. The store holds the account from its
+// first connection until it is closed, which is for whoever made it to do.
 func (r Runner) Run(ctx context.Context, a *account.Account, store *tgstore.Store) {
 	keepConnected(ctx, func(ctx context.Context) error {
 		err := r.runStore(ctx, a, store)
@@ -135,16 +138,10 @@ func (r Runner) runStore(ctx context.Context, a *account.Account, store *tgstore
 }
 
 func (r Runner) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
-	if r.Security != nil && r.Security.Changed() {
-		return security.ErrChanged
-	}
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(r.Preferences.Global().MediaRules).Limit)
 	store.SetAutoPolicy(storage.AutoPolicy(r.Preferences.Global().AutoDownload))
-	unlock := r.Locks.Lock(a.ID)
-	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), r.Security)
-	unlock()
-	if err := configureErr; err != nil {
+	if err := r.open(ctx, a, store); err != nil {
 		return err
 	}
 	defer store.Disconnect()
@@ -173,6 +170,22 @@ func (r Runner) runClient(ctx context.Context, a *account.Account, store *tgstor
 		// its pts falls behind after each read, deletion or message sent,
 		// and the next update waits for a getDifference.
 		store.Middleware(), hook.UpdateHook(manager.Handle), hook.AffectedHook(manager))
+}
+
+// open has the store hold the account and open its cache, unless it has both
+// from a connection before. While another process holds the account it is
+// account.ErrInUse, and nothing of the cache is touched.
+func (r Runner) open(ctx context.Context, a *account.Account, store *tgstore.Store) error {
+	defer r.Locks.Lock(a.ID)()
+	if err := store.Hold(func() (func(), error) { return r.Manager.Hold(ctx, a) }); err != nil {
+		return err
+	}
+	// Without a cache, the account is not the store's to keep.
+	defer store.LetGo()
+	if r.Security != nil && r.Security.Changed() {
+		return security.ErrChanged
+	}
+	return store.Configure(ctx, a.ID, a.HistoryPath(), r.Security)
 }
 
 // OpenManager returns an account manager that connects through the proxy the

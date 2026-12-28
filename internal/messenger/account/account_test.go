@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gotd/td/session"
 	"github.com/gotd/td/tg"
@@ -337,11 +338,14 @@ func TestRemoveAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	gone := added[0]
-	gone.busy.Store(true)
-	if err := m.Remove(gone); !errors.Is(err, ErrInUse) {
-		t.Fatalf("removed a connected account: %v", err)
+	release, err := m.Hold(ctx, gone)
+	if err != nil {
+		t.Fatal(err)
 	}
-	gone.busy.Store(false)
+	if err := m.Remove(gone); !errors.Is(err, ErrInUse) {
+		t.Fatalf("removed an account in use: %v", err)
+	}
+	release()
 	// Its media, in the cache directory.
 	if err := os.MkdirAll(filepath.Join(gone.MediaPath(), "ab"), 0o700); err != nil {
 		t.Fatal(err)
@@ -472,14 +476,22 @@ func TestProtectionIsNotSwitchedUnderAnotherProcess(t *testing.T) {
 		t.Fatalf("enabled under another process: %v, %+v", err, protection.State())
 	}
 	stop()
-	// An account this process runs switches with it.
-	a.busy.Store(true)
-	stop = runElsewhere()
-	if err := protection.Enable(ctx, "1"); err != nil || protection.State().InUse {
+	// An account this process runs switches with it, and one nobody runs is
+	// held until the switch is done.
+	stop, err = m.Hold(ctx, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := protection.Enable(ctx, "1"); err != nil || protection.State().InUse || !a.held() {
 		t.Fatal(err)
 	}
 	stop()
-	a.busy.Store(false)
+	protection.AddUnmigration(func() error {
+		if !a.held() {
+			t.Error("another process could take the account in the middle of a switch")
+		}
+		return nil
+	})
 
 	other, err := security.OpenPath(config, tpm)
 	if err != nil {
@@ -500,6 +512,9 @@ func TestProtectionIsNotSwitchedUnderAnotherProcess(t *testing.T) {
 	stop()
 	if err := protection.Disable(ctx, "1"); err != nil {
 		t.Fatal(err)
+	}
+	if a.held() {
+		t.Error("the account is held after the switch")
 	}
 	if data, err := a.storage.LoadSession(ctx); err != nil || string(data) != "written elsewhere" {
 		t.Errorf("the session after disabling: %q, %v", data, err)
@@ -585,49 +600,77 @@ func TestRefusesAnotherKeyForSameUser(t *testing.T) {
 	}
 }
 
-// TestSingleConnection checks both guards without connecting anywhere: a
-// second Run in this process, and a lock file already held by another.
-func TestSingleConnection(t *testing.T) {
-	ctx := context.Background()
-	m := testManager(t, t.TempDir(), nil)
+// An account is one process's at a time, and in it one holder's; one that
+// another process holds is neither connected, nor removed.
+func TestHold(t *testing.T) {
+	ctx, root := t.Context(), t.TempDir()
+	m := testManager(t, root, nil)
 	added, err := m.ImportTData(ctx, readTData(t, fakeSession()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := added[0]
+	another := testManager(t, root, nil)
+	if err := another.Load(); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := another.Accounts()[0]
 
-	if m.InUse(a) {
-		t.Error("an account nobody runs is in use")
-	}
-	a.busy.Store(true)
-	if err := m.Run(ctx, a, nil); !errors.Is(err, ErrInUse) {
-		t.Errorf("second run in the process: %v", err)
-	}
-	if !m.InUse(a) {
-		t.Error("an account this process runs is not in use")
-	}
-	a.busy.Store(false)
-
-	unlock, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock"))
+	release, err := m.Hold(ctx, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer unlock()
-	if !m.InUse(a) {
-		t.Error("an account another process runs is not in use")
+	if _, err := another.Hold(ctx, elsewhere); !errors.Is(err, ErrInUse) {
+		t.Errorf("held twice: %v", err)
 	}
-	if _, err := lockFile(filepath.Join(m.lockDir, a.keyID+".lock")); err == nil {
-		t.Error("the lock was taken twice")
-	}
-	err = m.Run(ctx, a, func(context.Context, *tg.Client) error {
-		t.Error("connected while the lock was held")
+	if err := another.Run(ctx, elsewhere, func(context.Context, *tg.Client) error {
+		t.Error("connected while another process had the account")
 		return nil
-	})
-	if !errors.Is(err, ErrInUse) {
-		t.Errorf("run while locked: %v", err)
+	}); !errors.Is(err, ErrInUse) {
+		t.Errorf("run what is held elsewhere: %v", err)
 	}
-	if a.busy.Load() {
-		t.Error("a refused run left the account busy")
+	if err := another.Remove(elsewhere); !errors.Is(err, ErrInUse) {
+		t.Errorf("remove what is held elsewhere: %v", err)
+	}
+	if _, err := os.Stat(a.dir); err != nil {
+		t.Errorf("the data of a refused removal: %v", err)
+	}
+
+	// The next holder of this process waits for the one before, or gives up.
+	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
+	defer cancel()
+	if _, err := m.Hold(short, a); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a second holder: %v", err)
+	}
+	next := make(chan error, 1)
+	go func() {
+		release, err := m.Hold(ctx, a)
+		if err == nil {
+			release()
+		}
+		next <- err
+	}()
+	release()
+	release() // Once is enough.
+	if err := <-next; err != nil {
+		t.Errorf("the holder after: %v", err)
+	}
+	if release, err = another.Hold(ctx, elsewhere); err != nil {
+		t.Fatalf("hold what was let go of: %v", err)
+	}
+	release()
+
+	// A client connects an account that is held, one at a time.
+	if err := m.RunClient(ctx, a, nil, nil); !errors.Is(err, errNotHeld) {
+		t.Errorf("connect without a hold: %v", err)
+	}
+	a.busy.Store(true)
+	if err := m.Run(ctx, a, nil); !errors.Is(err, ErrInUse) {
+		t.Errorf("a second connection: %v", err)
+	}
+	a.busy.Store(false)
+	if a.held() {
+		t.Error("a refused run left the account held")
 	}
 }
 

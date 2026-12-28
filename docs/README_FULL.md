@@ -216,10 +216,17 @@ Windows, `~/.config/komarugram-go` on Linux):
 The registry is SQLite: plaintext until protection is enabled, encrypted
 after (see below). Sessions stay in files of their own: gotd reads and writes
 a session through its `session.Storage` interface as one blob, each is used by
-one connection at a time under its own lock, and under protection it is an
+one connection at a time, and under protection it is an
 authenticated XChaCha20-Poly1305 envelope, which Adiantum-encrypted SQLite
 does not give. Session writes replace the whole file, so a crash does not
 leave half a key.
+
+An account belongs to one process at a time, its connection and its cache
+alike (`account/hold.go`): the client with windows and the one in a terminal
+each take the lock of its auth key before they open its cache, and let go once
+the cache is closed. The second one opens nothing of the account; it tells
+that it is in use, and takes it when asked to connect again. The cleanup of
+media and the removal of an account take the same lock.
 
 Earlier layouts (`account.json`, `card.json` and a single
 `komarugram-go/session.json`) are not read; import such accounts again with `-tdata`.

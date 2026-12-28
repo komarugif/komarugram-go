@@ -33,18 +33,17 @@ func TestLockFileExcludes(t *testing.T) {
 	again()
 }
 
-// Two connections of one account in one process are refused before the lock
-// is asked for, and the account's lock refuses another tab's.
-func TestRunClientRefusesHeldKey(t *testing.T) {
+// The account's lock refuses the account to another tab.
+func TestRunRefusesHeldKey(t *testing.T) {
 	m := &Manager{lockDir: "/locks"}
 	unlock, err := lockFile("/locks/0badc0de.lock")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
-	a := &Account{ID: "a", keyID: "0badc0de"}
-	err = m.RunClient(t.Context(), a, nil, nil)
+	a := &Account{ID: "a", keyID: "0badc0de", hold: make(chan struct{}, 1)}
+	err = m.Run(t.Context(), a, nil)
 	if !errors.Is(err, ErrInUse) {
-		t.Fatalf("RunClient on a held key: %v, want ErrInUse", err)
+		t.Fatalf("Run on a held key: %v, want ErrInUse", err)
 	}
 }

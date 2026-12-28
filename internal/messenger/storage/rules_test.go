@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -114,5 +115,38 @@ func TestPolicy(t *testing.T) {
 	}
 	if p := Policy(preferences.MediaRules{MaxGB: preferences.MediaNoLimit}); p.Limit != model.NoMediaLimit {
 		t.Fatal(p.Limit)
+	}
+}
+
+// The cache of an account another process has is not written, nor planned to
+// be; its media can still be looked at.
+func TestLeavesAnAccountHeldElsewhere(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "history.db")
+	c, err := historycache.Open(path, "a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	held, asked := true, 0
+	src := Source{ID: "a", History: path, Hold: func(context.Context) (func(), error) {
+		if asked++; held {
+			return nil, errors.New("in use")
+		}
+		return func() { asked-- }, nil
+	}}
+	var locks keylock.Locks
+	sources := func() []Source { return []Source{src} }
+	if err := SetException(ctx, "a", 1, new(model.KeepMedia), nil, &locks, sources); !errors.Is(err, historycache.ErrBusy) {
+		t.Errorf("written while held elsewhere: %v", err)
+	}
+	if plan := PlanCleanup(ctx, model.CleanupRequest{Accounts: map[string]map[int64]bool{"a": nil}}, nil, &locks, sources); !plan.Partial {
+		t.Error("a cleanup was planned while held elsewhere")
+	}
+	held, asked = false, 0
+	if err := SetException(ctx, "a", 1, new(model.KeepMedia), nil, &locks, sources); err != nil || asked != 0 {
+		t.Errorf("with a hold: %v, %d not let go of", err, asked)
 	}
 }

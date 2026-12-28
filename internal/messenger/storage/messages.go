@@ -40,7 +40,7 @@ func PlanMessages(ctx context.Context, req model.MessagesRequest, now time.Time,
 			if !ok {
 				return
 			}
-			err := s.cleanup(p, false, func(c *historycache.Cache) error {
+			err := s.cleanup(ctx, p, false, func(c *historycache.Cache) error {
 				plan, err := c.PlanMessages(ctx, chats, before, &total)
 				if err == nil {
 					jobs[s.ID] = job{s, plan}
@@ -69,7 +69,7 @@ func PlanMessages(ctx context.Context, req model.MessagesRequest, now time.Time,
 				}
 				delete(jobs, s.ID)
 				before := result.Removed
-				err := s.cleanup(p, true, func(c *historycache.Cache) error {
+				err := s.cleanup(ctx, p, true, func(c *historycache.Cache) error {
 					return c.RunMessages(ctx, j.plan, diskspace.Allocated, progress, s.MessagesCleared, &result)
 				})
 				if err != nil {

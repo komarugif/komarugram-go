@@ -19,7 +19,22 @@ import (
 	"komarugram/pkg/miniapp"
 )
 
-func (s Source) cleanup(p *security.Manager, write bool, fn func(*historycache.Cache) error) error {
+// cleanup works on the cache of the account, or plans to. It is ErrBusy while
+// another process has the account.
+func (s Source) cleanup(ctx context.Context, p *security.Manager, write bool, fn func(*historycache.Cache) error) error {
+	if s.Cache == nil && s.Hold != nil {
+		release, err := s.Hold(ctx)
+		if err != nil {
+			return historycache.ErrBusy
+		}
+		defer release()
+	}
+	return s.open(p, write, fn)
+}
+
+// open calls fn with the cache of the account, opened for it unless the
+// account runs.
+func (s Source) open(p *security.Manager, write bool, fn func(*historycache.Cache) error) error {
 	if s.Locked || p != nil && p.State().Busy {
 		return historycache.ErrBusy
 	}
@@ -53,7 +68,7 @@ func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Mana
 			if s.Activity == nil {
 				s.Activity = new(model.MediaActivity)
 			}
-			err := s.cleanup(p, false, func(c *historycache.Cache) error {
+			err := s.cleanup(ctx, p, false, func(c *historycache.Cache) error {
 				plan, err := c.PlanCleanup(ctx, req, s.Activity, &total)
 				if err == nil {
 					jobs[s.ID] = job{s, plan}
@@ -81,7 +96,7 @@ func PlanCleanup(ctx context.Context, req model.CleanupRequest, p *security.Mana
 				}
 				delete(jobs, s.ID)
 				before := result.Removed.Count
-				err := s.cleanup(p, true, func(c *historycache.Cache) error {
+				err := s.cleanup(ctx, p, true, func(c *historycache.Cache) error {
 					return c.RunCleanup(ctx, j.plan, j.source.Activity, include, diskspace.Allocated, progress, &result)
 				})
 				if err != nil {
@@ -126,7 +141,7 @@ func Details(ctx context.Context, keys []model.StorageKey, p *security.Manager, 
 			if !ok || ctx.Err() != nil {
 				return
 			}
-			_ = s.cleanup(p, false, func(c *historycache.Cache) error { return c.StorageDetails(ctx, page, out) })
+			_ = s.open(p, false, func(c *historycache.Cache) error { return c.StorageDetails(ctx, page, out) })
 		}()
 	}
 	return out
