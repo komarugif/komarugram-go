@@ -35,17 +35,22 @@ func (s *Store) collectionMessage(ctx context.Context, peer peerRecord, raw *tg.
 // saving the message or consulting deletion marks. A transient admin log
 // keeps even the references and preview bytes in memory only.
 func (s *Store) detachedMessage(ctx context.Context, peer peerRecord, raw tg.MessageClass, persist bool) (model.Message, error) {
-	c := s.history
-	c.mu.Lock()
-	names, _ := c.peerNames()
-	account, cache := c.account, c.cache
-	c.mu.Unlock()
 	switch raw := raw.(type) {
 	case *tg.Message:
 		raw.PeerID = peer.output()
 	case *tg.MessageService:
 		raw.PeerID = peer.output()
 	}
+	return s.detachedContent(ctx, raw, persist)
+}
+
+// detachedContent keeps media references without consulting history IDs.
+func (s *Store) detachedContent(ctx context.Context, raw tg.MessageClass, persist bool) (model.Message, error) {
+	c := s.history
+	c.mu.Lock()
+	names, _ := c.peerNames()
+	account, cache := c.account, c.cache
+	c.mu.Unlock()
 	m, ref := convertMessage(account, raw, names)
 	refs, inlines := messageRefs(raw, m, ref)
 	c.mu.Lock()

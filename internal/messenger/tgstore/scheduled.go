@@ -6,15 +6,70 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
+	"time"
 
+	"github.com/gotd/td/tg"
+
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 )
 
 var _ model.ScheduledMessagesStore = (*Store)(nil)
 
-// Until the send path supports explicit schedules, never turn one into
-// an immediate send (or the short delay of Ghost.SendLater).
-var errScheduleUnsupported = errors.New("scheduled sending is not available")
+const scheduledWhenOnline = 0x7ffffffe
+
+// Keep only the IDs changed during a read. A late reply must neither
+// resurrect a deletion nor lose the other messages it brings. No lock
+// spans a network request.
+type scheduledState struct {
+	mu    sync.Mutex
+	reads map[*scheduledRead]bool
+	// Direct story shares have no outbox entry to identify their ghost delay.
+	stories map[scheduledStory]int
+}
+
+type scheduledRead struct {
+	chat     int64
+	changed  map[model.ScheduledID]bool
+	replaced bool
+}
+
+func (q *scheduledState) start(chat int64) *scheduledRead {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.reads == nil {
+		q.reads = make(map[*scheduledRead]bool)
+	}
+	r := &scheduledRead{chat: chat, changed: make(map[model.ScheduledID]bool)}
+	q.reads[r] = true
+	return r
+}
+
+func (q *scheduledState) end(r *scheduledRead) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.reads, r)
+}
+
+// The caller holds q.mu through the cache write.
+func (q *scheduledState) changed(chat int64, replaced bool, items []model.ScheduledMessage, removed []model.ScheduledID) {
+	for r := range q.reads {
+		if r.chat != chat {
+			continue
+		}
+		if replaced {
+			r.replaced = true
+			continue
+		}
+		for _, m := range items {
+			r.changed[m.ID] = true
+		}
+		for _, id := range removed {
+			r.changed[id] = true
+		}
+	}
+}
 
 // ScheduledMessages reads the peer queue without needing a connection.
 // Thread IDs are local to the session, so only filter after reading it.
@@ -34,4 +89,298 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 	return slices.DeleteFunc(messages, func(m model.ScheduledMessage) bool {
 		return !inThread(m.Message, top, topic)
 	}), nil
+}
+
+func scheduleDate(when model.Schedule) int {
+	if when.WhenOnline {
+		return scheduledWhenOnline
+	}
+	return int(when.At.Unix())
+}
+
+// scheduledHash follows Telegram Desktop's ScheduledMessages::countListHash.
+// In reverse delivery order each ID is followed by both dates, even
+// when the edit date is absent.
+func scheduledHash(queue []model.ScheduledMessage) int64 {
+	var h uint64
+	for _, item := range slices.Backward(queue) {
+		edit := item.Message.EditedAt
+		if edit.IsZero() {
+			edit = item.Message.HiddenEditAt
+		}
+		h = telegramHash(h, int64(item.ID))
+		var edited int64
+		if !edit.IsZero() {
+			edited = edit.Unix()
+		}
+		h = telegramHash(h, edited)
+		h = telegramHash(h, int64(scheduleDate(item.Schedule)))
+	}
+	return int64(h)
+}
+
+type scheduledStory struct {
+	chat int64
+	id   int
+}
+
+func (s *Store) rememberGhostStory(chat int64, res tg.UpdatesClass) {
+	q := &s.scheduled
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.stories == nil {
+		q.stories = make(map[scheduledStory]int)
+	}
+	now := int(s.serverNow().Unix())
+	for key, due := range q.stories {
+		if due < now {
+			delete(q.stories, key)
+		}
+	}
+	for id, date := range scheduledMessages(res) {
+		q.stories[scheduledStory{chat, id}] = date
+	}
+}
+
+// Compare identities, never a guess at the delay: the user too may
+// schedule for a few seconds ahead. The caller holds scheduled.mu.
+func (s *Store) ghostScheduled(chat int64, id int) bool {
+	if _, ok := s.scheduled.stories[scheduledStory{chat, id}]; ok {
+		return true
+	}
+	q := &s.outbox
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, e := range q.entries {
+		if e.Peer.key() == chat {
+			for _, scheduled := range e.Scheduled {
+				if scheduled == id {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// A channel video awaiting conversion has a processing estimate in date.
+// Neither that nor a ghost send belongs in the user's schedule.
+func (s *Store) scheduledItem(ctx context.Context, chat int64, raw *tg.Message) (model.ScheduledMessage, bool, error) {
+	if raw.ID <= 0 || raw.Date <= 0 || peerID(raw.PeerID) != chat || chat == 0 {
+		return model.ScheduledMessage{}, false, errors.New("invalid scheduled message")
+	}
+	if raw.VideoProcessingPending || s.ghostScheduled(chat, raw.ID) {
+		return model.ScheduledMessage{}, false, nil
+	}
+	m, err := s.detachedContent(ctx, raw, true)
+	if err != nil {
+		return model.ScheduledMessage{}, false, err
+	}
+	m.Key.MessageID = 0
+	when := model.Schedule{At: m.Date, Repeat: time.Duration(raw.ScheduleRepeatPeriod) * time.Second}
+	if raw.Date == scheduledWhenOnline {
+		when = model.Schedule{WhenOnline: true}
+		m.Date = time.Time{}
+	}
+	m.ContentRevision = model.Revision(m)
+	return model.ScheduledMessage{ID: model.ScheduledID(raw.ID), Schedule: when, Message: m}, true, nil
+}
+
+func (s *Store) applyScheduledUpdate(ctx context.Context, update tg.UpdateClass) error {
+	cache := s.Cache()
+	if cache == nil {
+		return nil
+	}
+	q := &s.scheduled
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var chat int64
+	var items []model.ScheduledMessage
+	var removed []model.ScheduledID
+	switch u := update.(type) {
+	case *tg.UpdateNewScheduledMessage:
+		raw, ok := u.Message.(*tg.Message)
+		if !ok {
+			return nil
+		}
+		chat = peerID(raw.PeerID)
+		item, show, err := s.scheduledItem(ctx, chat, raw)
+		if err != nil {
+			return err
+		}
+		if show {
+			items = append(items, item)
+		} else {
+			// A pushed update may precede the acknowledgement identifying
+			// the outbox entry. The acknowledgement removes that copy.
+			removed = append(removed, model.ScheduledID(raw.ID))
+		}
+	case *tg.UpdateDeleteScheduledMessages:
+		chat = peerID(u.Peer)
+		for _, id := range u.Messages {
+			delete(q.stories, scheduledStory{chat, id})
+			removed = append(removed, model.ScheduledID(id))
+		}
+	}
+	if err := cache.UpdateScheduledMessages(ctx, chat, items, removed); err != nil {
+		return err
+	}
+	q.changed(chat, false, items, removed)
+	return nil
+}
+
+func scheduledIDs(ids []model.ScheduledID) ([]int, error) {
+	var result []int
+	for _, id := range ids {
+		if id <= 0 || id > 0x7fffffff {
+			return nil, errors.New("invalid scheduled ID")
+		}
+		result = append(result, int(id))
+	}
+	return result, nil
+}
+
+// RefreshScheduledMessages updates the underlying peer even for a topic:
+// a topic's subset must never replace the rest of the forum's schedule.
+func (s *Store) RefreshScheduledMessages(ctx context.Context, chat int64, ids ...model.ScheduledID) error {
+	chat = s.realChat(chat)
+	ctx, api, peer, _, done, err := s.peerOperation(ctx, chat)
+	if err != nil {
+		return err
+	}
+	defer done()
+	cache := s.Cache()
+	if cache == nil {
+		return errors.New("schedule cache unavailable")
+	}
+	wanted, err := scheduledIDs(ids)
+	if err != nil {
+		return err
+	}
+	q := &s.scheduled
+	read := q.start(chat)
+	defer q.end(read)
+	var res tg.MessagesMessagesClass
+	if len(wanted) == 0 {
+		current, err := cache.ScheduledMessages(ctx, chat)
+		if err != nil {
+			return err
+		}
+		res, err = api.MessagesGetScheduledHistory(ctx, &tg.MessagesGetScheduledHistoryRequest{Peer: peer.input(), Hash: scheduledHash(current)})
+		if err != nil {
+			return err
+		}
+	} else {
+		res, err = api.MessagesGetScheduledMessages(ctx, &tg.MessagesGetScheduledMessagesRequest{Peer: peer.input(), ID: wanted})
+		if err != nil {
+			return err
+		}
+	}
+	if res == nil {
+		return errors.New("empty scheduled history reply")
+	}
+	found, ok := res.AsModified()
+	if !ok {
+		return nil
+	}
+	s.rememberPeers(found.GetUsers(), found.GetChats())
+	notify := false
+	defer func() {
+		if notify {
+			s.changed()
+		}
+	}()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if s.api() != api || read.replaced {
+		return nil
+	}
+	var items []model.ScheduledMessage
+	missing := slices.DeleteFunc(slices.Clone(ids), func(id model.ScheduledID) bool { return read.changed[id] })
+	for _, raw := range found.GetMessages() {
+		msg, ok := raw.(*tg.Message)
+		if !ok || read.changed[model.ScheduledID(msg.ID)] || len(wanted) != 0 && !slices.Contains(wanted, msg.ID) {
+			continue
+		}
+		item, show, err := s.scheduledItem(ctx, chat, msg)
+		if err != nil {
+			return err
+		}
+		if show {
+			items = append(items, item)
+			missing = slices.DeleteFunc(missing, func(id model.ScheduledID) bool { return item.ID == id })
+		}
+	}
+	if len(wanted) == 0 {
+		if len(read.changed) > 0 {
+			current, err := cache.ScheduledMessages(ctx, chat)
+			if err != nil {
+				return err
+			}
+			for _, m := range current {
+				if read.changed[m.ID] {
+					items = append(items, m)
+				}
+			}
+		}
+		err = cache.ReplaceScheduledMessages(ctx, chat, items)
+	} else {
+		err = cache.UpdateScheduledMessages(ctx, chat, items, missing)
+	}
+	if err == nil {
+		q.changed(chat, len(wanted) == 0, items, missing)
+		notify = true
+	}
+	return err
+}
+
+// requestSchedule discovers a writable chat's queue on first view or
+// after missing channel updates. The caller holds c.mu.
+func (s *Store) requestSchedule(chat int64) {
+	c := s.history
+	if c.closing || c.api == nil || c.cache == nil {
+		return
+	}
+	c.wg.Go(func() {
+		defer crash.Recover("open scheduled messages", nil)
+		if s.CanSend(chat) {
+			_ = s.RefreshScheduledMessages(c.ctx, chat)
+		}
+	})
+}
+
+// Recheck cached queues after reconnect or a gap in updates. The worker
+// stops with this connection and never makes one request per dialog.
+func (s *Store) refreshScheduledQueues() {
+	c := s.history
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	api, cache := c.api, c.cache
+	if api == nil || cache == nil || c.closing {
+		return
+	}
+	var shown []int64
+	for _, id := range c.watch.watched {
+		if !slices.Contains(shown, id) {
+			shown = append(shown, id)
+		}
+	}
+	c.wg.Go(func() {
+		defer crash.Recover("refresh scheduled messages", nil)
+		chats, err := cache.ScheduledChats(c.ctx)
+		if err != nil {
+			return
+		}
+		for _, id := range shown {
+			if s.CanSend(id) && !slices.Contains(chats, id) {
+				chats = append(chats, id)
+			}
+		}
+		for _, chat := range chats {
+			if c.ctx.Err() != nil || s.api() != api {
+				return
+			}
+			_ = s.RefreshScheduledMessages(c.ctx, chat)
+		}
+	})
 }

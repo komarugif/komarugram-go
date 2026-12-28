@@ -307,6 +307,14 @@ func (s *Store) mergeChecked(chat int64, msgs []model.Message, start uint64) {
 	s.changed()
 }
 
+// telegramHash folds an integer into a Telegram list hash.
+func telegramHash(h uint64, v int64) uint64 {
+	h ^= h >> 21
+	h ^= h << 35
+	h ^= h >> 4
+	return h + uint64(v)
+}
+
 // historyHash is the hash messages.getHistory takes for msgs, a range of
 // the cache: Telegram answers messages.messagesNotModified when its messages
 // of the range fold to it. It folds, newest first, each message's id and
@@ -319,12 +327,7 @@ func historyHash(msgs []model.Message) int64 {
 	ms := slices.Clone(msgs)
 	sort.Slice(ms, func(i, j int) bool { return ms[i].Key.MessageID > ms[j].Key.MessageID })
 	var h uint64
-	add := func(v int64) {
-		h ^= h >> 21
-		h ^= h << 35
-		h ^= h >> 4
-		h += uint64(v)
-	}
+	add := func(v int64) { h = telegramHash(h, v) }
 	for _, m := range ms {
 		if m.Deleted || m.Local() {
 			continue

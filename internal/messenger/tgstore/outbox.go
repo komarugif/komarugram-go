@@ -149,7 +149,7 @@ func (s *Store) restoreOutgoing(ctx context.Context) error {
 		}
 		for index, msg := range e.Messages {
 			msg.Sending, msg.SendError = true, e.Error
-			p := &pendingMessage{chat: e.Chat, msg: msg, id: model.MessageID(e.Done[outgoingRandomID(e.Request.RandomID, index)])}
+			p := &pendingMessage{scheduled: !e.Request.Schedule.IsZero(), chat: e.Chat, msg: msg, id: model.MessageID(e.Done[outgoingRandomID(e.Request.RandomID, index)])}
 			e.pending = append(e.pending, p)
 			// A cancelled file keeps its place, and shows no more.
 			if e.Cancelled[index] {
@@ -204,9 +204,6 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	if err := msg.Validate(); err != nil {
 		return nil, err
 	}
-	if !msg.Schedule.IsZero() {
-		return nil, errScheduleUnsupported
-	}
 	if err := s.checkSend(chat, msg); err != nil {
 		return nil, err
 	}
@@ -245,6 +242,9 @@ func (s *Store) enqueueOutgoing(ctx context.Context, chat int64, msg model.Outgo
 	}
 	if cache == nil {
 		return nil, errors.New("outbox: cache unavailable")
+	}
+	if err := s.checkSchedule(peer, msg.Schedule); err != nil {
+		return nil, err
 	}
 	// Clone all slices and pointers: the caller is free to change its draft.
 	b, err := json.Marshal(msg)
@@ -399,7 +399,7 @@ func (s *Store) runOutgoing(ctx context.Context) {
 			}
 			// One with Telegram already holds back only what would go at once,
 			// and so before it.
-			if !later || !e.waits() {
+			if e.Request.Schedule.IsZero() && (!later || !e.waits()) {
 				blocked[e.Chat] = true
 			}
 			delay := time.Until(e.RetryAt)
@@ -536,6 +536,9 @@ func (s *Store) deliverOutgoing(ctx context.Context, e *outgoingEntry) (err erro
 		}
 	}
 	if e.LocalSticker {
+		if !e.Request.Schedule.IsZero() {
+			return errors.New("a device-only sticker cannot be scheduled")
+		}
 		return s.keepLocalSticker(ctx, e)
 	}
 	err = s.sendOnce(ctx, e.Chat, msg, e)

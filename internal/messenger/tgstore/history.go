@@ -501,11 +501,15 @@ func (s *Store) Updates() *updates.Manager {
 	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
+			s.refreshScheduledQueues()
 			s.reloadDialogs()
 		},
 		OnChannelTooLong: func(id int64) {
 			chat := peerID(&tg.PeerChannel{ChannelID: id})
 			s.endLive(chat)
+			s.history.mu.Lock()
+			s.requestSchedule(chat)
+			s.history.mu.Unlock()
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
@@ -2017,6 +2021,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateNewScheduledMessage, *tg.UpdateDeleteScheduledMessages:
+			if err := s.spare("update scheduled messages", s.applyScheduledUpdate(ctx, u)); err != nil {
+				return err
+			}
 		case *tg.UpdateWalletState:
 			s.applyWalletUpdate(u.State)
 		case *tg.UpdateWalletGaslessInfo:

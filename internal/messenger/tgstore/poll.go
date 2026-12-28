@@ -94,6 +94,9 @@ func (s *Store) WatchChat(viewer any, chat int64) {
 	if chat == 0 {
 		delete(w.watched, viewer)
 	} else {
+		if chat != old && !w.shown(chat) {
+			s.requestSchedule(chat)
+		}
 		w.watched[viewer] = chat
 		if chat != old {
 			c.noteShown(chat)

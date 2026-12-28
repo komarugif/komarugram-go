@@ -73,8 +73,41 @@ func SortScheduled(messages []ScheduledMessage) {
 	})
 }
 
-// ScheduledMessagesStore reads the last known queue, including offline.
-// Reading it never sends a message or refreshes the network.
+// ScheduledEdit changes the date, the text (including a caption), or
+// both. A zero schedule keeps the previous one. Nil Text leaves the text
+// and its entities alone, while an empty string clears a caption.
+type ScheduledEdit struct {
+	Schedule Schedule
+	Text     *string
+	Entities []Entity
+}
+
+// ScheduledMessagesStore manages a peer's server queue. A read works
+// offline. Refresh asks for the entire peer, or just the IDs given.
+// Actions take queue IDs even when the chat is a topic of a forum.
 type ScheduledMessagesStore interface {
 	ScheduledMessages(ctx context.Context, chat int64) ([]ScheduledMessage, error)
+	RefreshScheduledMessages(ctx context.Context, chat int64, ids ...ScheduledID) error
+	SendScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
+	DeleteScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
+	EditScheduledMessage(ctx context.Context, chat int64, id ScheduledID, edit ScheduledEdit) error
+}
+
+// ScheduledSelection checks the whole selection before sending or
+// deleting any of it. A different device may have changed the queue.
+func ScheduledSelection(queue []ScheduledMessage, ids []ScheduledID) (map[ScheduledID]bool, error) {
+	want := make(map[ScheduledID]bool, len(ids))
+	for _, id := range ids {
+		want[id] = true
+	}
+	found := 0
+	for _, m := range queue {
+		if want[m.ID] {
+			found++
+		}
+	}
+	if len(want) != found {
+		return nil, errors.New("scheduled message unavailable")
+	}
+	return want, nil
 }

@@ -165,7 +165,7 @@ func (s *Store) outgoingMessages(ctx context.Context, chat int64, msg model.Outg
 		c.pending.seq++
 		m.Key = model.MessageKey{AccountID: c.account, ChatID: chat, MessageID: model.MessageID(-(pendingIDBase + c.pending.seq))}
 		m.ContentRevision = model.Revision(m)
-		pending = append(pending, &pendingMessage{chat: chat, seq: c.pending.seq, msg: m})
+		pending = append(pending, &pendingMessage{scheduled: !msg.Schedule.IsZero(), chat: chat, seq: c.pending.seq, msg: m})
 	}
 	return pending, nil
 }
@@ -295,10 +295,14 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 		q.mu.Lock()
 		if later {
 			// Its id is one of the scheduled, not of the chat's messages.
-			if e.Scheduled == nil {
-				e.Scheduled = map[int64]int{}
+			// A manual schedule is complete once Telegram has it. Only
+			// Ghost.SendLater waits for a corresponding history message.
+			if e.Request.Schedule.IsZero() {
+				if e.Scheduled == nil {
+					e.Scheduled = map[int64]int{}
+				}
+				e.Scheduled[random], e.Due = id, max(e.Due, due)
 			}
-			e.Scheduled[random], e.Due = id, max(e.Due, due)
 			id = 0
 		}
 		e.Done[random] = id

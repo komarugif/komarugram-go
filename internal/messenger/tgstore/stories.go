@@ -854,6 +854,9 @@ func (s *Store) ShareStory(ctx context.Context, peer int64, id model.MessageID, 
 	if err != nil {
 		return err
 	}
+	if _, scheduled := req.GetScheduleDate(); scheduled {
+		s.rememberGhostStory(target.key(), res)
+	}
 	_ = s.Handle(ctx, res)
 	return nil
 }

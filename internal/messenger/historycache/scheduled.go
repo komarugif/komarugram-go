@@ -89,3 +89,27 @@ func (c *Cache) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 	model.SortScheduled(messages)
 	return messages, nil
 }
+
+// ScheduledChats lists the peers to check after a reconnect, including
+// queues kept by an earlier session which no window has opened yet.
+func (c *Cache) ScheduledChats(ctx context.Context) ([]int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, errClosed
+	}
+	rows, err := c.db.QueryContext(ctx, `SELECT DISTINCT chat FROM scheduled_messages`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var chats []int64
+	for rows.Next() {
+		var chat int64
+		if err := rows.Scan(&chat); err != nil {
+			return nil, err
+		}
+		chats = append(chats, chat)
+	}
+	return chats, rows.Err()
+}

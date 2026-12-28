@@ -77,3 +77,40 @@ func TestScheduledDemoFiles(t *testing.T) {
 		t.Fatalf("scheduled and ordinary files should have distinct media: %+v, %v", got, err)
 	}
 }
+
+func TestScheduledDemoActions(t *testing.T) {
+	ctx := context.Background()
+	at := time.Unix(1_900_000_000, 0)
+	s := New(at, 0)
+	before := len(s.History(2).Messages)
+	add := func(id int64) {
+		t.Helper()
+		if err := s.Send(ctx, 2, model.OutgoingMessage{RandomID: id, Text: "queued", Schedule: model.Schedule{At: at}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(1)
+	add(2)
+	text := "new"
+	if err := s.EditScheduledMessage(ctx, 2, 2, model.ScheduledEdit{Text: &text, Schedule: model.Schedule{WhenOnline: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteScheduledMessages(ctx, 2, []model.ScheduledID{1}); err != nil {
+		t.Fatal(err)
+	}
+	add(3)
+	queue, err := s.ScheduledMessages(ctx, 2)
+	if err != nil || len(queue) != 2 || queue[0].ID != 3 || queue[1].ID != 2 || !queue[1].Schedule.WhenOnline {
+		t.Fatalf("queue after deletion: %+v, %v", queue, err)
+	}
+	if err := s.SendScheduledMessages(ctx, 2, []model.ScheduledID{1, 2}); err == nil {
+		t.Fatal("stale selection was sent")
+	}
+	if err := s.SendScheduledMessages(ctx, 2, []model.ScheduledID{2}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.History(2)
+	if len(h.Messages) != before+1 || h.Messages[before].Text != "new" || h.Messages[before].Key.MessageID != h.Messages[before-1].Key.MessageID+1 {
+		t.Fatal("wrong message delivered")
+	}
+}

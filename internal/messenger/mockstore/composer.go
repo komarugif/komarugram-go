@@ -139,6 +139,9 @@ func (s *Store) Send(ctx context.Context, chat int64, out model.OutgoingMessage)
 		return err
 	}
 	s.History(chat)
+	if !out.Schedule.IsZero() {
+		defer s.tellChanged()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.sent == nil {

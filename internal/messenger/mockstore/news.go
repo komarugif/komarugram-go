@@ -235,6 +235,9 @@ func (s *Store) ForwardMessagesWithOptions(ctx context.Context, from int64, ids 
 	}
 	s.History(from)
 	s.History(to)
+	if !options.Schedule.IsZero() {
+		defer s.tellChanged()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var copies []model.Message
