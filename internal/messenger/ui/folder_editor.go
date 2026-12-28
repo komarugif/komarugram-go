@@ -11,14 +11,14 @@ import (
 	"time"
 
 	"gio-mw/token"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
-
-var folderExcludeKeys = []string{"folders.muted", "folders.read", "folders.archived"}
 
 func (v *folderSettings) begin(gtx layout.Context, p *settingsPage, base *model.Folder, f model.Folder) {
 	v.links = folderLinkDialog{}
@@ -37,18 +37,17 @@ func (v *folderSettings) setDraft(base *model.Folder, f model.Folder) {
 	v.autoName, v.customName = "", base != nil || f.Title != ""
 	v.name.Clear()
 	fillField(&v.name.editor, f.Title)
-	typeValues := []bool{f.Contacts, f.NonContacts, f.Groups, f.Channels, f.Bots}
 	var selected []string
-	for i, on := range typeValues {
-		if on {
-			selected = append(selected, folderTypeKeys[i])
+	for i, on := range settingrules.FolderTypes(&f) {
+		if *on {
+			selected = append(selected, settingrules.FolderTypeKeys[i])
 		}
 	}
 	v.types.SetValues(selected)
 	selected = nil
-	for i, on := range []bool{f.ExcludeMuted, f.ExcludeRead, f.ExcludeArchived} {
-		if on {
-			selected = append(selected, folderExcludeKeys[i])
+	for i, on := range settingrules.FolderExcludes(&f) {
+		if *on {
+			selected = append(selected, settingrules.FolderExcludeKeys[i])
 		}
 	}
 	v.excludeTypes.SetValues(selected)
@@ -57,12 +56,13 @@ func (v *folderSettings) setDraft(base *model.Folder, f model.Folder) {
 func (v *folderSettings) definition() model.Folder {
 	f := v.working
 	f.Title = strings.TrimSpace(v.name.Text())
-	types := v.types.GetValues()
-	f.FolderTypes = model.FolderTypes{Contacts: slices.Contains(types, "folders.contacts"), NonContacts: slices.Contains(types, "folders.noncontacts"), Groups: slices.Contains(types, "folders.groups"), Channels: slices.Contains(types, "folders.channels"), Bots: slices.Contains(types, "folders.bots")}
-	excludes := v.excludeTypes.GetValues()
-	f.ExcludeMuted = slices.Contains(excludes, "folders.muted")
-	f.ExcludeRead = slices.Contains(excludes, "folders.read")
-	f.ExcludeArchived = slices.Contains(excludes, "folders.archived")
+	types, excludes := v.types.GetValues(), v.excludeTypes.GetValues()
+	for i, on := range settingrules.FolderTypes(&f) {
+		*on = slices.Contains(types, settingrules.FolderTypeKeys[i])
+	}
+	for i, on := range settingrules.FolderExcludes(&f) {
+		*on = slices.Contains(excludes, settingrules.FolderExcludeKeys[i])
+	}
 	return f
 }
 
@@ -103,9 +103,9 @@ func (v *folderSettings) leaveDraft(gtx layout.Context, l localization.Catalog, 
 }
 
 func (v *folderSettings) ruleSection(gtx layout.Context, l localization.Catalog, include bool) layout.Dimensions {
-	keys, boxes, heading, action, button, count := folderExcludeKeys, v.excludeTypes, "folders.exclude", "folders.select_exclude", &v.excludePeers, len(v.working.Excluded)
+	keys, boxes, heading, action, button, count := settingrules.FolderExcludeKeys, v.excludeTypes, "folders.exclude", "folders.select_exclude", &v.excludePeers, len(v.working.Excluded)
 	if include {
-		keys, boxes, heading, action, button, count = folderTypeKeys, v.types, "folders.include", "folders.select_include", &v.includePeers, len(v.working.Pinned)+len(v.working.Included)
+		keys, boxes, heading, action, button, count = settingrules.FolderTypeKeys, v.types, "folders.include", "folders.select_include", &v.includePeers, len(v.working.Pinned)+len(v.working.Included)
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -189,9 +189,6 @@ func (v *folderSettings) layoutSuggestions(gtx layout.Context, l localization.Ca
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
-// The empty emoticon restores Telegram's automatic icon.
-var folderIcons = []string{"🐱", "📕", "💰", "🎮", "💡", "👌", "🎵", "🎨", "✈️", "⚽️", "⭐", "🎓", "🛫", "👤", "👥", "💬", "✅", "🤖", "👑", "🌹", "🏠", "❤", "🎭", "🍸", "📈", "💼", "🔔", "📢", "📁", "📋"}
-
 func (v *folderSettings) overlay(gtx layout.Context, l localization.Catalog) {
 	if v.links.modal.Shown() {
 		v.layoutLinks(gtx, l)
@@ -256,7 +253,7 @@ func (v *folderSettings) overlay(gtx layout.Context, l localization.Catalog) {
 				}), vspace(6)}
 			cols := max(1, gtx.Constraints.Max.X/gtx.Dp(48))
 			cell := image.Pt(gtx.Constraints.Max.X/cols, gtx.Dp(44))
-			for group := range slices.Chunk(folderIcons, cols) {
+			for group := range slices.Chunk(settingrules.FolderIcons, cols) {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					var row []layout.FlexChild
 					for _, icon := range group {

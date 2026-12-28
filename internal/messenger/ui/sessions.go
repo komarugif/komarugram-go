@@ -5,7 +5,6 @@ package ui
 import (
 	"context"
 	"image"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // The Devices section of the settings: the sessions of the account, as
@@ -127,22 +127,7 @@ func (v *sessionsView) refresh() {
 func (v *sessionsView) sessions() (current *model.Session, others, incomplete []model.Session, loaded bool, err error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	for i := range v.list {
-		s := v.list[i]
-		switch {
-		case s.Current:
-			current = &s
-		case s.Incomplete:
-			incomplete = append(incomplete, s)
-		default:
-			others = append(others, s)
-		}
-	}
-	byActive := func(list []model.Session) {
-		sort.SliceStable(list, func(i, j int) bool { return list[i].Active.After(list[j].Active) })
-	}
-	byActive(others)
-	byActive(incomplete)
+	current, others, incomplete = settingrules.SplitSessions(v.list)
 	return current, others, incomplete, v.loaded, v.err
 }
 
@@ -264,23 +249,6 @@ func (v *sessionsView) Layout(gtx layout.Context, l localization.Catalog) layout
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)
 }
 
-// sessionPlace is the line under a session: where it is and when it was
-// active, or that it is this one, online.
-func sessionPlace(s model.Session, now time.Time, l localization.Catalog) string {
-	place := s.Country
-	if place == "" {
-		place = s.IP
-	}
-	when := chatTime(s.Active, now, l)
-	if s.Current {
-		when = l.T("sessions.online")
-	}
-	if place == "" {
-		return when
-	}
-	return place + " · " + when
-}
-
 // layoutRow draws a session: its kind's icon, the device, the app and where
 // and when it was last seen.
 func (v *sessionsView) layoutRow(gtx layout.Context, s model.Session, now time.Time, l localization.Catalog) layout.Dimensions {
@@ -310,7 +278,7 @@ func (v *sessionsView) layoutRow(gtx layout.Context, s model.Session, now time.T
 					return label(gtx, s.App, token.TypestyleBodySmall, sc.Surface.OnColor, 1)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return label(gtx, sessionPlace(v.shown(s), now, l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
+					return label(gtx, settingrules.SessionPlace(v.shown(s), now, l), token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 1)
 				}),
 			)
 		})

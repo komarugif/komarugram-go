@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/notify"
 )
 
@@ -27,32 +28,6 @@ func notifyText(l localization.Catalog, key string) string {
 		key += "_android"
 	}
 	return l.T(key)
-}
-
-// notifySwitch is what the switch named by key turns on and off; its text
-// is "notify." and the key.
-func notifySwitch(n *preferences.Notify, key string) *bool {
-	switch key {
-	case "desktop":
-		return &n.Desktop
-	case "sound":
-		return &n.Sound
-	case "name":
-		return &n.Name
-	case "text":
-		return &n.Text
-	case "private":
-		return &n.Private
-	case "groups":
-		return &n.Groups
-	case "channels":
-		return &n.Channels
-	case "all_accounts":
-		return &n.AllAccounts
-	case "background":
-		return &n.Background
-	}
-	return new(bool)
 }
 
 // notifyGroup is a card of switches, as Telegram Desktop's section has
@@ -99,7 +74,7 @@ func newNotifySettings() *notifySettings {
 			}
 			n := s.get()
 			for _, key := range g.keys {
-				*notifySwitch(&n, key) = slices.Contains(values, key)
+				*settingrules.NotifySwitch(&n, key) = slices.Contains(values, key)
 			}
 			s.set(n)
 		})
@@ -142,7 +117,7 @@ func (s *notifySettings) Layout(gtx layout.Context, l localization.Catalog, acco
 		}
 		var want []string
 		for _, key := range g.keys {
-			if *notifySwitch(&n, key) {
+			if *settingrules.NotifySwitch(&n, key) {
 				want = append(want, key)
 			}
 		}

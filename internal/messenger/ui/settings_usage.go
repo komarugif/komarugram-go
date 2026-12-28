@@ -10,11 +10,11 @@ import (
 	"image/color"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+
 	"gioui.org/f32"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -28,6 +28,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type usageView struct {
@@ -298,7 +299,7 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 				v.profile = true
 				v.irreversible = false
 				v.planning = nil
-				v.scope = profileName(l, sh)
+				v.scope = settingrules.ProfileName(l, sh)
 				if p.isPrivate() {
 					v.scope = l.T("usage.share_miniapps")
 				} else if !sh.Legacy && !sh.Sites {
@@ -417,17 +418,6 @@ func (p *settingsPage) updateUsage(gtx layout.Context, l localization.Catalog) {
 	}
 }
 
-func usageSize(l localization.Catalog, n int64) string {
-	if n >= 1<<40 {
-		return fmt.Sprintf("%.1f %s", float64(n)/(1<<40), l.T("usage.tb"))
-	}
-	if n >= 1<<30 {
-		return fmt.Sprintf("%.1f %s", float64(n)/(1<<30), l.T("usage.gb"))
-	}
-	return sizeText(l, n)
-}
-
-var usageKeys = [...]string{"usage.photos", "usage.videos", "usage.gifs", "usage.files", "usage.music", "usage.voice", "usage.stories", "usage.stickers", "usage.avatars", "usage.misc"}
 var usageColors = [...]color.NRGBA{
 	{62, 154, 236, 255}, {133, 102, 228, 255}, {229, 92, 158, 255}, {242, 160, 52, 255}, {42, 183, 146, 255}, {223, 100, 77, 255}, {42, 185, 211, 255}, {173, 189, 62, 255}, {101, 119, 216, 255}, {164, 122, 103, 255},
 }
@@ -522,7 +512,7 @@ func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dime
 	var detail string
 	if u.hover >= 0 && t.Categories[u.hover].Bytes > 0 {
 		a := t.Categories[u.hover]
-		title, value = l.T(usageKeys[u.hover]), a.Bytes
+		title, value = l.T(settingrules.UsageKeys[u.hover]), a.Bytes
 		detail = fmt.Sprintf("%d · %.1f%%", a.Count, 100*float64(a.Bytes)/float64(t.Bytes))
 	}
 	sc := scheme(gtx)
@@ -534,7 +524,7 @@ func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dime
 					return centeredLabel(gtx, title, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 2)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return centeredLabel(gtx, usageSize(l, value), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
+					return centeredLabel(gtx, settingrules.UsageSize(l, value), token.TypestyleTitleLarge, sc.Surface.OnColor, 1)
 				}),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					if detail == "" {
@@ -549,8 +539,8 @@ func (u *usageView) ring(gtx layout.Context, l localization.Catalog) layout.Dime
 func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model.StorageCategory) layout.Dimensions {
 	t := u.summary()
 	a := t.Categories[k]
-	title := l.T(usageKeys[k])
-	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, a.Bytes), 100*float64(a.Bytes)/float64(t.Bytes))
+	title := l.T(settingrules.UsageKeys[k])
+	value := fmt.Sprintf("%s · %.1f%%", settingrules.UsageSize(l, a.Bytes), 100*float64(a.Bytes)/float64(t.Bytes))
 	style := surfaceStyle{button: title + ", " + value, role: semantic.CheckBox, checkable: true, selected: u.picked[k]}
 	return u.legendRow(gtx, &u.rows[k].surface, style, func(gtx layout.Context) layout.Dimensions {
 		d := gtx.Dp(12)
@@ -567,7 +557,7 @@ func (u *usageView) category(gtx layout.Context, l localization.Catalog, k model
 func (u *usageView) otherRow(gtx layout.Context, l localization.Catalog, n int64) layout.Dimensions {
 	t := u.summary()
 	title := l.T("usage.more_categories")
-	value := fmt.Sprintf("%s · %.1f%%", usageSize(l, n), 100*float64(n)/float64(t.Bytes))
+	value := fmt.Sprintf("%s · %.1f%%", settingrules.UsageSize(l, n), 100*float64(n)/float64(t.Bytes))
 	key := "text.expand_quote"
 	if u.expanded {
 		key = "text.collapse_quote"
@@ -681,7 +671,7 @@ func legendContent(gtx layout.Context, mark layout.Widget, title, value string, 
 func (p *settingsPage) layoutUsage(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	u := &p.usage
 	sc := scheme(gtx)
-	size := func(n int64) string { return usageSize(l, n) }
+	size := func(n int64) string { return settingrules.UsageSize(l, n) }
 	private := p.isPrivate()
 	// The page is cards: what the storage holds, the data of the
 	// application and the history's database, and the chats. add adds to
@@ -978,20 +968,15 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 	if total == 0 {
 		return
 	}
-	heading(l.T("usage.shared") + " · " + usageSize(l, total))
+	heading(l.T("usage.shared") + " · " + settingrules.UsageSize(l, total))
 	order := []model.StorageShareKind{model.ShareMiniApps, model.ShareDecoders, model.ShareEmoji, model.ShareFonts, model.ShareLanguages, model.ShareWallpapers, model.ShareCrashes, model.ShareSettings, model.ShareOther}
 	slices.SortStableFunc(order, func(a, b model.StorageShareKind) int { return cmp.Compare(kinds[b], kinds[a]) })
-	keys := map[model.StorageShareKind]string{
-		model.ShareMiniApps: "usage.share_miniapps", model.ShareDecoders: "usage.share_decoders", model.ShareEmoji: "usage.share_emoji", model.ShareFonts: "usage.share_fonts",
-		model.ShareLanguages: "usage.share_languages", model.ShareWallpapers: "usage.share_wallpapers", model.ShareCrashes: "usage.share_crashes",
-		model.ShareSettings: "usage.share_settings", model.ShareOther: "usage.share_other",
-	}
 	for _, kind := range order {
 		n := kinds[kind]
 		if n == 0 {
 			continue
 		}
-		title, value := l.T(keys[kind]), usageSize(l, n)
+		title, value := l.T(settingrules.ShareKeys[kind]), settingrules.UsageSize(l, n)
 		switch kind {
 		case model.ShareMiniApps:
 			key := "text.expand_quote"
@@ -1003,14 +988,14 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 			})
 			var rows []layout.Widget
 			for i, sh := range apps {
-				name := profileName(l, sh)
+				name := settingrules.ProfileName(l, sh)
 				if private {
 					name = fmt.Sprintf("%s %d", l.T("usage.share_miniapps"), i+1)
 				}
 				if n := names[sh.Account]; u.scope == 1 && !sh.Legacy && !sh.Sites && n != "" {
 					name += " · " + n
 				}
-				size := usageSize(l, sh.Bytes)
+				size := settingrules.UsageSize(l, sh.Bytes)
 				rows = append(rows, func(gtx layout.Context) layout.Dimensions {
 					return layout.Inset{Left: 16}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						if _, ok := u.service.(model.ProfileCleaner); ok {
@@ -1043,49 +1028,11 @@ func (u *usageView) layoutShares(gtx layout.Context, l localization.Catalog, sna
 	}
 }
 
-// profileName names a Mini App profile: its bot by the name its account's
-// cache knows, or by its id; a site by its host; a username with its @.
-func profileName(l localization.Catalog, sh model.StorageShare) string {
-	if sh.Sites {
-		name := l.T("usage.profile_sites")
-		switch sh.App {
-		case "chromium":
-			name += " · Chromium"
-		case "firefox":
-			name += " · Firefox"
-		case "webview2":
-			name += " · WebView2"
-		}
-		return name
-	}
-	if sh.Gone {
-		return l.T("usage.profile_gone") + " · " + sh.Account
-	}
-	if sh.App == "" {
-		return l.T("usage.profile_shared")
-	}
-	name := sh.Name
-	if name == "" {
-		if _, err := strconv.ParseInt(sh.App, 10, 64); err == nil {
-			name = l.Format("usage.bot", map[string]string{"id": sh.App})
-		} else if strings.Contains(sh.App, ".") {
-			name = sh.App
-		} else {
-			name = "@" + sh.App
-		}
-	}
-	if sh.Legacy {
-		// A profile of earlier versions, which every account shared.
-		name += " · " + l.T("usage.profile_old")
-	}
-	return name
-}
-
 // usageSubtitle is the row of Data and Storage: all the application keeps,
 // as the last scan found it.
 func (p *settingsPage) usageSubtitle(l localization.Catalog) string {
 	if p.usage.footprint > 0 {
-		return l.T("usage.usage") + ": " + usageSize(l, p.usage.footprint)
+		return l.T("usage.usage") + ": " + settingrules.UsageSize(l, p.usage.footprint)
 	}
 	return l.T("usage.usage")
 }

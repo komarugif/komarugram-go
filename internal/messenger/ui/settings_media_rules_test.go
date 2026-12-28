@@ -9,6 +9,7 @@ import (
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // The rules are changed by the dialogs of their rows, and only when saved.
@@ -132,7 +133,7 @@ func TestLimitChoices(t *testing.T) {
 		{16 << 30, 0, []int{0, 2, 5, -1}},
 		{16 << 30, 32, []int{0, 2, 5, 32, -1}},
 	} {
-		if got := limitChoices(test.capacity, test.current); !slices.Equal(got, test.want) {
+		if got := settingrules.LimitChoices(test.capacity, test.current); !slices.Equal(got, test.want) {
 			t.Errorf("%d, %d: %v", test.capacity, test.current, got)
 		}
 	}

@@ -28,7 +28,7 @@ func TestSettingsLayoutPanicRecovery(t *testing.T) {
 	// Recreate the radio contract violation inside the real settings list.
 	// Keep it broken: recovery must leave the section, not retry its layout.
 	c := a.settings.decoders.stickers
-	c.options = append(c.options, "invalid")
+	c.Options = append(c.Options, "invalid")
 	for range 2 {
 		a.settings.section = settingsIntegrations
 		var failure any

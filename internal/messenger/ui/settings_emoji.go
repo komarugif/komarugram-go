@@ -18,7 +18,7 @@ import (
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
-	"komarugram/internal/messenger/sendfiles"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // emojiSettings is the part of the appearance settings that chooses what
@@ -273,7 +273,7 @@ func (s *emojiSettings) install(ctx context.Context, p emojipacks.Pack) {
 // sizeText is the size of a file of the settings, as sendfiles.Size writes
 // it, in the units of the language.
 func sizeText(l localization.Catalog, size int64) string {
-	return sendfiles.SizeIn(size, l.T("size.bytes"), l.T("size.kilobytes"), l.T("size.megabytes"))
+	return settingrules.SizeText(l, size)
 }
 
 func (s *emojiSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {

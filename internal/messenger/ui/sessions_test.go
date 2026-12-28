@@ -14,6 +14,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // loadedSessions is the view of the demo sessions, loaded.
@@ -64,7 +65,7 @@ func TestSessionPlace(t *testing.T) {
 		{model.Session{Country: "Россия", Active: now.Add(-time.Hour)}, "Россия · 17:00"},
 		{model.Session{IP: "192.0.2.1", Active: time.Date(2026, 1, 2, 3, 4, 0, 0, time.Local)}, "192.0.2.1 · 02.01.26"},
 	} {
-		if got := sessionPlace(c.s, now, l); got != c.want {
+		if got := settingrules.SessionPlace(c.s, now, l); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.s, got, c.want)
 		}
 	}

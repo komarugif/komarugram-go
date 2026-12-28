@@ -6,25 +6,18 @@ import (
 	"context"
 	"image"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"gio-mw/token"
+
 	"gioui.org/layout"
 	"gioui.org/op"
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
-
-var privacyKeys = [...]model.PrivacyKey{
-	model.PrivacyPhone, model.PrivacyLastSeen, model.PrivacyPhoto,
-	model.PrivacyForwards, model.PrivacyCalls, model.PrivacyVoice,
-	model.PrivacyMessages, model.PrivacyBirthday, model.PrivacyGifts,
-	model.PrivacyBio, model.PrivacyMusic, model.PrivacyInvites,
-}
 
 const globalPrivacyInterval = 5 * time.Second
 
@@ -40,7 +33,7 @@ type privacySettings struct {
 	dialogs        func() []model.Chat
 	avatar         avatarLayout
 	usernames      model.UsernameSource
-	rows           [len(privacyKeys)]surface
+	rows           [len(settingrules.PrivacyKeys)]surface
 	summaries      map[model.PrivacyKey]model.PrivacyRule
 	summaryPending map[model.PrivacyKey]privacySummaryRequest
 	ctx            context.Context
@@ -67,7 +60,7 @@ func (v *privacySettings) refresh() {
 		v.revision, _ = v.sync.PrivacyChanges(v.revision)
 		v.nextGlobal = time.Now().Add(globalPrivacyInterval)
 	}
-	for _, key := range privacyKeys {
+	for _, key := range settingrules.PrivacyKeys {
 		v.requestSummary(key)
 	}
 	if v.blocked != nil {
@@ -76,7 +69,7 @@ func (v *privacySettings) refresh() {
 }
 
 func (v *privacySettings) requestSummary(key model.PrivacyKey) {
-	if v.ctx == nil || !slices.Contains(privacyKeys[:], key) {
+	if v.ctx == nil || !slices.Contains(settingrules.PrivacyKeys[:], key) {
 		return
 	}
 	v.cancelSummary(key)
@@ -173,36 +166,13 @@ func (v *privacySettings) update(gtx layout.Context) {
 		v.blocked.open()
 	}
 	if v.dialog == nil {
-		for i, key := range privacyKeys {
+		for i, key := range settingrules.PrivacyKeys {
 			if v.rows[i].Clicked(gtx) {
 				v.dialog = v.open(key)
 				break
 			}
 		}
 	}
-}
-
-func privacyTitle(l localization.Catalog, key model.PrivacyKey) string {
-	return l.T("privacy.rules." + string(key))
-}
-
-func privacyAudienceLabel(l localization.Catalog, audience model.PrivacyAudience) string {
-	return l.T("privacy.rules.audience." + string(audience))
-}
-
-func privacySummaryText(l localization.Catalog, r model.PrivacyRule) string {
-	text := privacyAudienceLabel(l, r.Audience)
-	var extras []string
-	if n := len(r.Deny); n != 0 {
-		extras = append(extras, "−"+strconv.Itoa(n))
-	}
-	if n := len(r.Allow); n != 0 {
-		extras = append(extras, "+"+strconv.Itoa(n))
-	}
-	if len(extras) != 0 {
-		text += " (" + strings.Join(extras, ", ") + ")"
-	}
-	return text
 }
 
 func (v *privacySettings) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
@@ -212,13 +182,13 @@ func (v *privacySettings) layout(gtx layout.Context, l localization.Catalog) lay
 			return privacyRow(gtx, &v.blocked.row, l.T("blocked.title"), v.blocked.summary(l))
 		}))
 	}
-	for i, key := range privacyKeys {
+	for i, key := range settingrules.PrivacyKeys {
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var value string
 			if rule, ok := v.summaries[key]; ok {
-				value = privacySummaryText(l, rule)
+				value = settingrules.PrivacySummary(l, rule)
 			}
-			return privacyRow(gtx, &v.rows[i], privacyTitle(l, key), value)
+			return privacyRow(gtx, &v.rows[i], settingrules.PrivacyTitle(l, key), value)
 		}))
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, children...)

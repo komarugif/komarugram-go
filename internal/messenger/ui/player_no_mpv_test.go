@@ -15,6 +15,7 @@ import (
 	"gioui.org/unit"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/motion"
 	"komarugram/pkg/miniapp"
@@ -32,7 +33,7 @@ func TestPlayersWithoutMPV(t *testing.T) {
 	for _, lang := range []string{"ru", "en"} {
 		l := localization.For(lang)
 		for _, key := range []string{"player.none", "player.fallback", "player.browser_cannot_play", "sticker_player.external"} {
-			if text := playerText(l, key); strings.Contains(strings.ToLower(text), "mpv") || text == key+"_no_mpv" {
+			if text := settingrules.PlayerText(l, key); strings.Contains(strings.ToLower(text), "mpv") || text == key+"_no_mpv" {
 				t.Errorf("%s %s: %q", lang, key, text)
 			}
 		}

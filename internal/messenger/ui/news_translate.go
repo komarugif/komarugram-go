@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/messenger/langdetect"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // For You is translated as Telegram's clients translate it
@@ -181,7 +182,7 @@ func (post *newsPost) translationNote(l localization.Catalog) string {
 	case !post.translationShown():
 		return ""
 	case post.lang != "" && post.lang != post.translation.language:
-		return strings.ReplaceAll(l.T("news.translated_from"), "{language}", languageInText(l, post.lang))
+		return strings.ReplaceAll(l.T("news.translated_from"), "{language}", settingrules.LanguageInText(l, post.lang))
 	}
 	return l.T("news.translated")
 }
@@ -203,7 +204,7 @@ func (p *newsPage) translateTarget(a *App, post *newsPost) string {
 	if s, ok := newsSettingsOf(a); ok && s.TranslateTo != "" {
 		return s.TranslateTo
 	}
-	return defaultTranslateTo(a.catalog(), post.lang)
+	return settingrules.DefaultTranslateTo(a.catalog(), post.lang)
 }
 
 // toggleTranslation shows the post translated, asking Telegram the
@@ -597,7 +598,7 @@ func (p *newsPage) applySaved(a *App, r newsTranslateSaved) {
 	}
 	p.applyRules(r.settings)
 	if r.added != "" {
-		a.toast.ShowAction(strings.ReplaceAll(l.T("translate.dont_added"), "{name}", languageName(l, r.added)), l.T("translate.settings"))
+		a.toast.ShowAction(strings.ReplaceAll(l.T("translate.dont_added"), "{name}", settingrules.LanguageName(l, r.added)), l.T("translate.settings"))
 		p.auto.toastSettings = true
 	}
 }

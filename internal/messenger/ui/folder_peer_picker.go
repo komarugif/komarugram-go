@@ -8,10 +8,12 @@ import (
 	"strconv"
 
 	"gio-mw/token"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // Unloaded peers remain selectable under All until the account knows their kind.
@@ -66,17 +68,7 @@ func (v *folderSettings) openPeers(include bool, l localization.Catalog) {
 }
 
 func (p *folderPeerPicker) applyTo(f *model.Folder) {
-	withoutSelected := func(ids []int64) []int64 {
-		return slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return p.selection[id] })
-	}
-	if p.include {
-		f.Excluded = withoutSelected(f.Excluded)
-		f.Pinned = slices.DeleteFunc(slices.Clone(f.Pinned), func(id int64) bool { return !p.selection[id] })
-		f.Included = slices.DeleteFunc(slices.Clone(p.order), func(id int64) bool { return slices.Contains(f.Pinned, id) })
-	} else {
-		f.Pinned, f.Included = withoutSelected(f.Pinned), withoutSelected(f.Included)
-		f.Excluded = slices.Clone(p.order)
-	}
+	settingrules.SetFolderPeers(f, p.include, p.order)
 }
 
 func (v *folderSettings) layoutPeers(gtx layout.Context, l localization.Catalog) {

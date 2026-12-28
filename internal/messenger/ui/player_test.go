@@ -13,6 +13,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/pkg/player"
 )
 
@@ -36,7 +37,7 @@ func TestPlayerFor(t *testing.T) {
 		{"the browser, chosen", player.Chromium, []player.Kind{player.MPV, player.VLC, player.Chromium}, player.Chromium, false},
 		{"the browser chosen, then gone", player.Chromium, []player.Kind{player.VLC}, player.VLC, false},
 	} {
-		kind, ask := playerFor(c.chosen, c.installed)
+		kind, ask := settingrules.PlayerFor(c.chosen, c.installed)
 		if kind != c.kind || ask != c.ask {
 			t.Errorf("%s: got %q, ask %t; want %q, ask %t", c.name, kind, ask, c.kind, c.ask)
 		}

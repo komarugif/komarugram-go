@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // newOwnProfile is the account's profile page on store as the client makes
@@ -119,11 +120,11 @@ func TestAccountSubtitleHidesIdentifiers(t *testing.T) {
 func TestLimitValue(t *testing.T) {
 	l := localization.For("ru")
 	for value, want := range map[int]string{4000: "2 ГБ", 8000: "4 ГБ", 3000: "1,5 ГБ"} {
-		if got := limitValue("upload_max_fileparts", value, l); got != want {
+		if got := settingrules.PremiumLimit("upload_max_fileparts", value, l); got != want {
 			t.Errorf("%d parts: %q, want %q", value, got, want)
 		}
 	}
-	if got := limitValue("dialog_filters_limit", 30, l); got != "30" {
+	if got := settingrules.PremiumLimit("dialog_filters_limit", 30, l); got != "30" {
 		t.Errorf("folders %q", got)
 	}
 }

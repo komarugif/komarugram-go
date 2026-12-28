@@ -4,7 +4,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 
 	"gio-mw/token"
 
@@ -13,9 +12,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
-	"komarugram/pkg/miniapp"
-	"komarugram/pkg/player"
-	"komarugram/pkg/video"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // programSetting is a program the app hands work to, such as a player or
@@ -169,7 +166,7 @@ func (s *programSetting) Layout(gtx layout.Context, l localization.Catalog) layo
 		add(l.T("program.custom")+": "+custom, token.TypestyleBodyMedium, false)
 		if a := s.customAbout; a != nil && a.path == custom {
 			if a.err != nil {
-				add(programErrorText(a.err, s.title, l), token.TypestyleBodyMedium, true)
+				add(settingrules.ProgramErrorText(a.err, s.title, l), token.TypestyleBodyMedium, true)
 			} else {
 				add(a.about, token.TypestyleBodyMedium, false)
 			}
@@ -181,14 +178,14 @@ func (s *programSetting) Layout(gtx layout.Context, l localization.Catalog) layo
 	default:
 		add(l.T("program.found")+": "+s.detected.path, token.TypestyleBodyMedium, false)
 		if s.detected.err != nil {
-			add(programErrorText(s.detected.err, s.title, l), token.TypestyleBodyMedium, true)
+			add(settingrules.ProgramErrorText(s.detected.err, s.title, l), token.TypestyleBodyMedium, true)
 		} else if s.detected.about != "" {
 			add(s.detected.about, token.TypestyleBodyMedium, false)
 		}
 	}
 	if s.pickErr != nil {
 		rows = append(rows, vspace(4))
-		add(l.T("program.rejected")+": "+programErrorText(s.pickErr, s.title, l), token.TypestyleBodyMedium, true)
+		add(l.T("program.rejected")+": "+settingrules.ProgramErrorText(s.pickErr, s.title, l), token.TypestyleBodyMedium, true)
 	}
 	if s.only && custom == "" {
 		return s.card(gtx, rows)
@@ -214,28 +211,4 @@ func (s *programSetting) card(gtx layout.Context, rows []layout.FlexChild) layou
 	return s.height.Card(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
 	}, defaultCardPadding)
-}
-
-// programErrorText says why a program was turned down.
-func programErrorText(err error, name string, l localization.Catalog) string {
-	var version *player.VersionError
-	switch {
-	case errors.Is(err, video.ErrNotExecutable), errors.Is(err, player.ErrNotExecutable), errors.Is(err, miniapp.ErrNotExecutable):
-		return l.T("program.not_executable")
-	case errors.Is(err, video.ErrWrongProgram), errors.Is(err, player.ErrWrongProgram):
-		return l.Format("program.wrong", map[string]string{"program": name})
-	case errors.Is(err, miniapp.ErrNotBrowser):
-		return l.T("program.not_browser")
-	case errors.Is(err, miniapp.ErrOldFirefox):
-		return l.T("program.old_firefox")
-	case errors.Is(err, miniapp.ErrOldWebView):
-		return l.T("program.old_webview")
-	case errors.Is(err, player.ErrSnap):
-		return l.T("program.snap")
-	case errors.Is(err, player.ErrUnsupportedSystem):
-		return l.T("program.unsupported_system")
-	case errors.As(err, &version):
-		return l.Format("program.old_version", map[string]string{"version": version.Version, "want": version.Want})
-	}
-	return l.T("program.failed") + ": " + mediaErrorText(err)
 }

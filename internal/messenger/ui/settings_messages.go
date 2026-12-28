@@ -16,6 +16,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // clearMessages is the dialog of Storage Usage that clears messages of an
@@ -43,10 +44,7 @@ type clearMessages struct {
 	stop context.CancelFunc
 }
 
-var (
-	keepMessageDays = []int{30, 91, 365, 0}
-	keepMessageKeys = map[int]string{30: "messages.keep_month", 91: "messages.keep_quarter", 365: "messages.keep_year", 0: "messages.keep_none"}
-)
+var ()
 
 // messagesCleaner is what clears messages, nil where nothing does.
 func (u *usageView) messagesCleaner() model.MessagesCleaner {
@@ -102,7 +100,7 @@ func (p *settingsPage) askMessages(l localization.Catalog) {
 		names = append(names, name)
 	}
 	v.scope = strings.Join(names, " · ")
-	v.keep = radio.NewRadios(keepMessageDays, keepMessageDays[1], func(int) {})
+	v.keep = radio.NewRadios(settingrules.KeepMessageDays, settingrules.KeepMessageDays[1], func(int) {})
 	v.dialog.Open()
 }
 
@@ -135,7 +133,7 @@ func (p *settingsPage) updateMessages(gtx layout.Context, l localization.Catalog
 		v.stop()
 		v.running = nil
 		v.dialog.Close()
-		p.toast.Show(clearedText(l, result))
+		p.toast.Show(settingrules.ClearedText(l, result))
 		p.scanUsage()
 		return
 	default:
@@ -187,20 +185,6 @@ func (p *settingsPage) updateMessages(gtx layout.Context, l localization.Catalog
 	}
 }
 
-func clearedText(l localization.Catalog, r model.CleanupResult) string {
-	text := l.Count("messages.done", int(r.Removed.Count), map[string]string{"count": groupDigits(int(r.Removed.Count))})
-	if r.Freed > 0 {
-		text += " " + l.T("cleanup.freed") + " " + usageSize(l, r.Freed) + "."
-	}
-	switch {
-	case r.Cancelled:
-		return l.T("cleanup.cancelled") + " " + text
-	case r.Partial:
-		return l.T("messages.partial") + " " + text
-	}
-	return text
-}
-
 func (u *usageView) overlayMessages(gtx layout.Context, l localization.Catalog) {
 	v := &u.messages
 	if !v.dialog.Shown() {
@@ -228,8 +212,8 @@ func (v *clearMessages) content(gtx layout.Context, l localization.Catalog) layo
 		return storageDialog(gtx, title, []string{v.scope}, "", append(rows, vspace(8), storageButtons(cancel))...)
 	case v.plan.Run == nil:
 		labels := map[int]string{}
-		for _, days := range keepMessageDays {
-			labels[days] = l.T(keepMessageKeys[days])
+		for _, days := range settingrules.KeepMessageDays {
+			labels[days] = l.T(settingrules.KeepMessageKeys[days])
 		}
 		v.keep.Update(gtx)
 		return storageDialog(gtx, title, []string{v.scope, l.T("messages.about")}, "",
@@ -239,13 +223,13 @@ func (v *clearMessages) content(gtx layout.Context, l localization.Catalog) layo
 			storageButtons(cancel, func(gtx layout.Context) layout.Dimensions { return tonalButton(gtx, &v.next, l.T("usage.next"), 0) }))
 	}
 	plan := v.plan
-	body := []string{v.scope + " · " + l.T(keepMessageKeys[v.keep.GetValue()])}
+	body := []string{v.scope + " · " + l.T(settingrules.KeepMessageKeys[v.keep.GetValue()])}
 	warning := ""
 	if plan.Partial {
 		warning = l.T("usage.failure")
 	}
 	if plan.Clear.Count > 0 {
-		body = append(body, l.Format("messages.size", map[string]string{"size": usageSize(l, plan.Clear.Bytes)}))
+		body = append(body, l.Format("messages.size", map[string]string{"size": settingrules.UsageSize(l, plan.Clear.Bytes)}))
 	}
 	if plan.Kept > 0 {
 		body = append(body, l.Count("messages.kept", int(plan.Kept), count(plan.Kept)))

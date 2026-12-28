@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gio-mw/token"
+
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -14,6 +15,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/traffic"
 )
 
@@ -44,11 +46,11 @@ func (p *settingsPage) layoutData(gtx layout.Context, l localization.Catalog) la
 	network := l.T("network.missing")
 	if !s.Missing {
 		b := s.Counts.Total()
-		network = usageSize(l, b.Received+b.Sent) + " · " + l.T("usage.current")
+		network = settingrules.UsageSize(l, b.Received+b.Sent) + " · " + l.T("usage.current")
 	}
 	storage := l.T("usage.cached")
 	if n := p.usage.footprint; n > 0 {
-		storage = usageSize(l, n) + " · " + l.T("usage.all")
+		storage = settingrules.UsageSize(l, n) + " · " + l.T("usage.all")
 	}
 	usage := func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -117,17 +119,12 @@ func (n *networkView) overlay(gtx layout.Context, l localization.Catalog) {
 	})
 }
 
-var networkKeys = [...]string{
-	traffic.Telegram: "network.telegram", traffic.Files: "network.files", traffic.CDN: "network.cdn",
-	traffic.Service: "network.service", traffic.Web: "network.web", traffic.Resources: "network.resources",
-}
-
 func (p *settingsPage) layoutNetwork(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	n := &p.network
 	sc := scheme(gtx)
 	s := p.networkSnapshot(gtx, n.scope == 1)
 	total := s.Counts.Total()
-	size := func(v int64) string { return usageSize(l, v) }
+	size := func(v int64) string { return settingrules.UsageSize(l, v) }
 	note := func(text string) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, text, token.TypestyleBodySmall, sc.SurfaceVariant.OnColor, 0)
@@ -182,7 +179,7 @@ func (p *settingsPage) layoutNetwork(gtx layout.Context, l localization.Catalog)
 					items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 							layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-								return label(gtx, l.T(networkKeys[kind]), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
+								return label(gtx, l.T(settingrules.NetworkKeys[kind]), token.TypestyleBodyMedium, sc.Surface.OnColor, 0)
 							}),
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions {

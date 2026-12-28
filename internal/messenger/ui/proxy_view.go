@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -24,6 +22,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/settingrules"
 )
 
 const (
@@ -108,29 +107,7 @@ func (v *proxyView) Summary(l localization.Catalog) string {
 	if !ok {
 		return l.T("settings.proxy_none")
 	}
-	return proxyTitle(p, l)
-}
-
-// proxyTitle is how a proxy is called in the list.
-func proxyTitle(p proxy.Proxy, l localization.Catalog) string {
-	if p == proxy.Telegram() {
-		return l.T("proxy.websocket")
-	}
-	return p.String()
-}
-
-// proxyKind is the name of the protocol of a proxy.
-func proxyKind(p proxy.Proxy, l localization.Catalog) string {
-	return l.T("proxy.kind_" + string(p.Kind))
-}
-
-// lookup tells whether a name resolves: for links that cannot be read by their
-// look, which names are an address and which a user.
-func lookup(host string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	_, err := net.DefaultResolver.LookupHost(ctx, host)
-	return err == nil
+	return settingrules.ProxyTitle(p, l)
 }
 
 // startPing measures the proxy p, which is the direct connection for nil.
@@ -251,7 +228,7 @@ func (v *proxyView) beginAdd() {
 			v.mu.Unlock()
 			v.invalidate()
 		})
-		p, err := proxy.ParseLookup(text, lookup)
+		p, err := proxy.ParseLookup(text, settingrules.ProxyLookup)
 		v.mu.Lock()
 		v.outcome = &addOutcome{p, err}
 		v.mu.Unlock()
@@ -259,28 +236,9 @@ func (v *proxyView) beginAdd() {
 	}()
 }
 
-// proxyErrorText says in words what is wrong with a link.
-func proxyErrorText(err error, l localization.Catalog) string {
-	switch {
-	case errors.Is(err, proxy.ErrUnknown), errors.Is(err, proxy.ErrEmpty):
-		return l.T("proxy.err_unknown")
-	case errors.Is(err, proxy.ErrBadPort):
-		return l.T("proxy.err_port")
-	case errors.Is(err, proxy.ErrNoSecret):
-		return l.T("proxy.err_secret_missing")
-	case errors.Is(err, proxy.ErrBadSecret):
-		return l.T("proxy.err_secret")
-	case errors.Is(err, proxy.ErrNoPassword):
-		return l.T("proxy.err_password")
-	case errors.Is(err, proxy.ErrNoAddress), errors.Is(err, proxy.ErrBadHost):
-		return l.T("proxy.err_address")
-	}
-	return l.T("proxy.err_unknown")
-}
-
 // detected is what a link that was read says it is, as it is typed.
 func detected(l localization.Catalog, p proxy.Proxy) string {
-	return fmt.Sprintf(l.T("proxy.detected"), proxyKind(p, l)+" · "+proxyTitle(p, l))
+	return fmt.Sprintf(l.T("proxy.detected"), settingrules.ProxyKind(p, l)+" · "+settingrules.ProxyTitle(p, l))
 }
 
 // layoutRow draws one proxy of the list: whether it is the one in use, what
@@ -402,9 +360,6 @@ func (p pingShown) color(sc *token.Scheme) token.MatColor {
 	return sc.SurfaceVariant.OnColor
 }
 
-// Times past these are told as slow.
-const proxySlow = 700 * time.Millisecond
-
 // pingText says how long the proxy took, or why it did not answer.
 func (v *proxyView) pingText(l localization.Catalog, id string) pingShown {
 	v.mu.Lock()
@@ -416,22 +371,13 @@ func (v *proxyView) pingText(l localization.Catalog, id string) pingShown {
 	case p.busy:
 		return pingShown{text: l.T("proxy.checking")}
 	case p.err != nil:
-		key := "proxy.fail_other"
-		switch proxy.Why(p.err) {
-		case proxy.FailTimeout:
-			key = "proxy.fail_timeout"
-		case proxy.FailAuth:
-			key = "proxy.fail_auth"
-		case proxy.FailRefused:
-			key = "proxy.fail_refused"
-		}
-		return pingShown{text: l.T(key), state: 3}
+		return pingShown{text: settingrules.ProxyFailText(p.err, l), state: 3}
 	}
 	state := 1
-	if p.took > proxySlow {
+	if p.took > settingrules.ProxySlow {
 		state = 2
 	}
-	return pingShown{text: strconv.Itoa(int(p.took.Round(time.Millisecond)/time.Millisecond)) + " " + l.T("proxy.ms"), state: state}
+	return pingShown{text: settingrules.ProxyTime(p.took, l), state: state}
 }
 
 // Layout draws all of it, for a page that scrolls as a whole: the field that
@@ -459,7 +405,7 @@ func (v *proxyView) LayoutForm(gtx layout.Context, l localization.Catalog) layou
 			text, color := l.T("proxy.link_hint"), sc.SurfaceVariant.OnColor
 			switch {
 			case v.problem != nil:
-				text, color = proxyErrorText(v.problem, l), sc.Error.Color
+				text, color = settingrules.ProxyErrorText(v.problem, l), sc.Error.Color
 			case v.text != "" && v.err == nil:
 				text = detected(l, v.parsed)
 			}
@@ -493,7 +439,7 @@ func (v *proxyView) LayoutList(gtx layout.Context, l localization.Catalog) layou
 		{id: tg.ID(), title: l.T("proxy.websocket"), hint: l.T("proxy.websocket_hint")},
 	}
 	for _, p := range v.store.List() {
-		entries = append(entries, entry{id: p.ID(), title: proxyTitle(p, l), hint: proxyKind(p, l), removable: true})
+		entries = append(entries, entry{id: p.ID(), title: settingrules.ProxyTitle(p, l), hint: settingrules.ProxyKind(p, l), removable: true})
 	}
 	var rows []layout.FlexChild
 	if forced {

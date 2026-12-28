@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"komarugram/internal/crash"
-	"komarugram/internal/diagnostics"
 	"log"
 	"math"
 	"slices"
@@ -18,6 +16,7 @@ import (
 
 	"gio-mw/defaults"
 	"gio-mw/defaults/schemes"
+	"gio-mw/exp/appearance"
 	"gio-mw/exp/powersave"
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -33,10 +32,10 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	"gio-mw/exp/appearance"
-
 	"komarugram/internal/appicon"
 	"komarugram/internal/appwindow"
+	"komarugram/internal/crash"
+	"komarugram/internal/diagnostics"
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/emojipacks"
 	"komarugram/internal/messenger/favicons"
@@ -50,6 +49,7 @@ import (
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/messenger/storeprefs"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
@@ -891,7 +891,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	a.chats.overlays = a.overlayPrefs
 	a.settings.decoders.stickers.chosen = func() string { return a.preferences.Global().StickerPlayer }
 	a.settings.decoders.stickers.choose = func(value string) {
-		if err := services.Preferences.SetStickerPlayer(stickerSetting(value)); err != nil {
+		if err := services.Preferences.SetStickerPlayer(settingrules.DecoderSetting(value)); err != nil {
 			log.Printf("save settings: %v", err)
 		}
 	}

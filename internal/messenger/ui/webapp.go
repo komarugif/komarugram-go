@@ -19,6 +19,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/miniapps"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/pkg/miniapp"
 )
 
@@ -396,7 +397,7 @@ func (a *App) closeMiniApps() {
 
 // webAppErrorText says why a Mini App did not open.
 func webAppErrorText(err error, l localization.Catalog) string {
-	return programErrorText(err, "", l)
+	return settingrules.ProgramErrorText(err, "", l)
 }
 
 // webAppTheme is the colors of the window, as Mini Apps are told them

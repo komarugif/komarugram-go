@@ -18,77 +18,16 @@ import (
 	"komarugram/internal/messenger/chatmedia"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/pkg/mediacodec"
 	"komarugram/pkg/miniapp"
 	"komarugram/pkg/player"
 )
 
-// playerFor picks the external player for media: the chosen one while it is
-// installed, else the only player installed, else a fallback such as the
-// browser of Mini Apps. ask is set when several players are installed and none of them
-// is chosen; kind is "" when there is nothing to play in.
-func playerFor(chosen player.Kind, installed []player.Kind) (kind player.Kind, ask bool) {
-	for _, k := range installed {
-		if k == chosen {
-			return k, false
-		}
-	}
-	players := dedicatedPlayers(installed)
-	switch len(players) {
-	case 0:
-		// Only fallbacks, if anything.
-		if len(installed) > 0 {
-			return installed[0], false
-		}
-		return "", false
-	case 1:
-		return players[0], false
-	}
-	return "", true
-}
-
-// playerText is key's text, or where mpv does not run (Windows 7) its
-// variant without mpv, key_no_mpv: it would be offered where it cannot be
-// installed. Where players are apps (Android) it is key_app.
-func playerText(l localization.Catalog, key string) string {
-	if player.HandsOver {
-		return l.T(key + "_app")
-	}
-	if !slices.Contains(player.Kinds, player.MPV) {
-		return l.T(key + "_no_mpv")
-	}
-	return l.T(key)
-}
-
-// playerTitle names a player in the settings: the browser one, stored as
-// player.Chromium, plays in whatever browser Mini Apps run in, Firefox among
-// them, so it is named after them.
-func playerTitle(kind player.Kind, l localization.Catalog) string {
-	if kind == player.System {
-		return l.T("player.other_app")
-	}
-	if kind.Fallback() {
-		return l.T("program.browser")
-	}
-	return kind.Title()
-}
-
-// dedicatedPlayers are the kinds that are players of their own, not a
-// fallback.
-func dedicatedPlayers(kinds []player.Kind) []player.Kind {
-	var players []player.Kind
-	for _, k := range kinds {
-		if !k.Fallback() {
-			players = append(players, k)
-		}
-	}
-	return players
-}
-
 // askedPlayers are the kinds to ask among: the players, and after them any
 // other app where Android offers those.
 func askedPlayers(installed []player.Kind) []player.Kind {
-	kinds := dedicatedPlayers(installed)
+	kinds := settingrules.DedicatedPlayers(installed)
 	if slices.Contains(installed, player.System) {
 		kinds = append(kinds, player.System)
 	}
@@ -133,7 +72,7 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 		chosen = p.player()
 	}
 	installed := player.Installed(p.customPlayers())
-	kind, ask := playerFor(chosen, installed)
+	kind, ask := settingrules.PlayerFor(chosen, installed)
 	report = playerReport(report, l)
 	switch {
 	case ask:
@@ -143,7 +82,7 @@ func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m mode
 		c.modal.Open()
 		gtx.Execute(op.InvalidateCmd{})
 	case kind == "":
-		report(errors.New(playerText(l, "player.none")))
+		report(errors.New(settingrules.PlayerText(l, "player.none")))
 	default:
 		media.PlayFrom(m, kind, kind.Resolve(p.customPlayers()[kind]), start, report)
 	}
@@ -185,10 +124,10 @@ func (a *App) layoutPlayerChoice(gtx layout.Context, p *chatPage) {
 func playerReport(report func(error), l localization.Catalog) func(error) {
 	return func(err error) {
 		if errors.Is(err, player.ErrCannotPlay) {
-			err = errors.New(playerText(l, "player.browser_cannot_play"))
+			err = errors.New(settingrules.PlayerText(l, "player.browser_cannot_play"))
 		}
 		if errors.Is(err, player.ErrNoApp) {
-			err = errors.New(playerText(l, "player.none"))
+			err = errors.New(settingrules.PlayerText(l, "player.none"))
 		}
 		report(err)
 	}
@@ -385,7 +324,7 @@ func (s *playerSettings) receive() {
 			}
 		}
 		// There is nothing to ask about with one player or none.
-		if len(dedicatedPlayers(s.installed)) > 1 {
+		if len(settingrules.DedicatedPlayers(s.installed)) > 1 {
 			s.radios.EnableOption("")
 		} else {
 			s.radios.DisableOption("")
@@ -417,7 +356,7 @@ func (s *playerSettings) current() (player.Kind, bool) {
 	if !s.checked {
 		return chosen, false
 	}
-	return playerFor(chosen, s.installed)
+	return settingrules.PlayerFor(chosen, s.installed)
 }
 
 func (s *playerSettings) Update(gtx layout.Context) {
@@ -432,7 +371,7 @@ func (s *playerSettings) Update(gtx layout.Context) {
 // subtitle is the line under the section on the main settings page.
 func (s *playerSettings) subtitle(l localization.Catalog) string {
 	kind, ask := s.current()
-	name := playerTitle(kind, l)
+	name := settingrules.PlayerTitle(kind, l)
 	switch {
 	case !s.checked:
 		name = l.T("program.searching")
@@ -448,22 +387,22 @@ func (s *playerSettings) Layout(gtx layout.Context, l localization.Catalog) layo
 	kind, ask := s.current()
 	hint := l.T("player.hint")
 	if player.HandsOver {
-		hint = playerText(l, "player.hint")
+		hint = settingrules.PlayerText(l, "player.hint")
 	}
 	switch {
 	case !s.checked:
 	case ask:
 		hint = l.T("player.undecided")
 	case kind == player.System:
-		hint = playerText(l, "player.fallback")
+		hint = settingrules.PlayerText(l, "player.fallback")
 	case player.HandsOver:
 	case kind == "":
-		hint = playerText(l, "player.none")
-	case kind.Fallback() && len(dedicatedPlayers(s.installed)) == 0:
-		hint = playerText(l, "player.fallback")
+		hint = settingrules.PlayerText(l, "player.none")
+	case kind.Fallback() && len(settingrules.DedicatedPlayers(s.installed)) == 0:
+		hint = settingrules.PlayerText(l, "player.fallback")
 	case kind.Fallback():
 		hint = l.T("player.browser")
-	case len(dedicatedPlayers(s.installed)) == 1:
+	case len(settingrules.DedicatedPlayers(s.installed)) == 1:
 		key := "player.only"
 		if !slices.Contains(player.Kinds, player.MPV) {
 			key += "_no_mpv"
@@ -472,7 +411,7 @@ func (s *playerSettings) Layout(gtx layout.Context, l localization.Catalog) layo
 	}
 	labels := map[player.Kind]string{"": l.T("player.ask_option")}
 	for _, k := range player.Kinds {
-		labels[k] = playerTitle(k, l)
+		labels[k] = settingrules.PlayerTitle(k, l)
 		if s.checked && !s.has(k) {
 			labels[k] += " · " + l.T("player.not_installed")
 		}

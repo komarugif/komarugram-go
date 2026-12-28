@@ -7,16 +7,7 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"strings"
 	"time"
-
-	"komarugram/internal/messenger/chatmedia"
-	"komarugram/internal/messenger/localization"
-	"komarugram/internal/messenger/model"
-	"komarugram/internal/messenger/sendfiles"
-	"komarugram/internal/pagevideo"
-	"komarugram/pkg/intent"
-	"komarugram/pkg/mp4"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -30,6 +21,15 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget"
+
+	"komarugram/internal/messenger/chatmedia"
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/sendfiles"
+	"komarugram/internal/messenger/settingrules"
+	"komarugram/internal/pagevideo"
+	"komarugram/pkg/intent"
+	"komarugram/pkg/mp4"
 )
 
 // fitMediaSize reserves exactly the same aspect ratio before and after loading.
@@ -86,16 +86,7 @@ func tileAnimates(gtx layout.Context, m model.Message, animate, hovered bool) bo
 	return autoplay
 }
 
-func mediaErrorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	s := strings.Join(strings.Fields(err.Error()), " ")
-	if len([]rune(s)) > 220 {
-		s = string([]rune(s)[:220]) + "…"
-	}
-	return s
-}
+func mediaErrorText(err error) string { return settingrules.ErrorText(err) }
 
 // openErrorText is mediaErrorText of a task that may have opened a link or a
 // file in another app.

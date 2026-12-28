@@ -5,11 +5,9 @@ package ui
 import (
 	"fmt"
 	"image"
-	"math"
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 
 	"gio-mw/exp/appearance"
 	"gio-mw/exp/powersave"
@@ -32,6 +30,7 @@ import (
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/security"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/motion"
 	"komarugram/pkg/deviceinfo"
@@ -125,13 +124,6 @@ var settingsIcons = map[settingsSection]wdk.IconWidget{
 	settingsVisibility:   iconVisibility,
 	settingsFolders:      iconFolder,
 	settingsGraphics:     iconGraphics,
-}
-
-func storageShort(l localization.Catalog) map[miniapp.Storage]string {
-	return map[miniapp.Storage]string{
-		miniapp.Ephemeral: l.T("settings.storage_none"), miniapp.PerApp: l.T("settings.storage_per_app"),
-		miniapp.Shared: l.T("settings.storage_shared"),
-	}
 }
 
 func motionShort(l localization.Catalog) map[powersave.Mode]string {
@@ -516,7 +508,7 @@ func newSettingsPage(m *motion.Settings, miniapps *miniappprefs.Settings, protec
 			p.setGhost(g)
 		}
 	})
-	p.ghostBoxes = checkbox.NewCheckboxes(ghostHidden, nil, func(values []string) {
+	p.ghostBoxes = checkbox.NewCheckboxes(settingrules.GhostHidden, nil, func(values []string) {
 		if p.setGhost != nil {
 			p.setGhost(ghostWithHidden(p.ghost(), values))
 		}
@@ -2252,13 +2244,13 @@ func (p *settingsPage) layoutPremium(gtx layout.Context, l localization.Catalog)
 						return label(gtx, l.T("premium.limit."+limit.Key), token.TypestyleBodyLarge, sc.Surface.OnColor, 1)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, limitValue(limit.Key, limit.Default, l), token.TypestyleBodyLarge, without, 1)
+						return label(gtx, settingrules.PremiumLimit(limit.Key, limit.Default, l), token.TypestyleBodyLarge, without, 1)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 						return label(gtx, " · ", token.TypestyleBodyLarge, sc.SurfaceVariant.OnColor, 1)
 					}),
 					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-						return label(gtx, limitValue(limit.Key, limit.Premium, l), token.TypestyleLabelLargeEmphasized, with, 1)
+						return label(gtx, settingrules.PremiumLimit(limit.Key, limit.Premium, l), token.TypestyleLabelLargeEmphasized, with, 1)
 					}),
 				)
 			})
@@ -2323,18 +2315,6 @@ func (p *settingsPage) layoutPremium(gtx layout.Context, l localization.Catalog)
 			}, defaultCardPadding)
 		}),
 	)
-}
-
-// limitValue shows a limit's value: the upload limit in gigabytes as
-// Telegram counts them, 1000 MiB each (4000 parts are "2 GB"), the others as
-// they are.
-func limitValue(key string, value int, l localization.Catalog) string {
-	if key != "upload_max_fileparts" {
-		return strconv.Itoa(value)
-	}
-	gb := float64(value) * model.UploadPartSize / (1 << 20) / 1000
-	number := strings.Replace(strconv.FormatFloat(math.Round(gb*10)/10, 'f', -1, 64), ".", l.T("number.decimal"), 1)
-	return fmt.Sprintf(l.T("premium.gb"), number)
 }
 
 func (p *settingsPage) cardHeight(key string) *heightTransition {

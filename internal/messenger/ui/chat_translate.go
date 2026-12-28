@@ -23,6 +23,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // A chat is translated as a whole, as Telegram's clients translate it
@@ -158,15 +159,6 @@ func (p *chatPage) translationPrefs() preferences.Translation {
 	return p.prefs.Global().Translation
 }
 
-// translateSkip are the languages not translated: the user's, or the
-// interface's.
-func translateSkip(t preferences.Translation, l localization.Catalog) []string {
-	if len(t.Skip) > 0 {
-		return t.Skip
-	}
-	return []string{string(l.Language())}
-}
-
 // chatAuto tells a channel that translates itself.
 func (p *chatPage) chatAuto() bool {
 	tr := p.translator()
@@ -216,7 +208,7 @@ func (p *chatPage) translateTo(l localization.Catalog) string {
 	if to := p.translationPrefs().To; to != "" && to != p.chatTr.offered {
 		return to
 	}
-	return defaultTranslateTo(l, p.chatTr.offered)
+	return settingrules.DefaultTranslateTo(l, p.chatTr.offered)
 }
 
 // translatable tells whether a message is one the chat's translation
@@ -343,7 +335,7 @@ func (p *chatPage) updateTranslation(gtx layout.Context, l localization.Catalog)
 	if t.busy || t.paused {
 		return
 	}
-	skip := translateSkip(p.translationPrefs(), l)
+	skip := settingrules.TranslateSkip(p.translationPrefs(), l)
 	var batch []model.MessageID
 	length := 0
 	for _, id := range ids {
@@ -533,7 +525,7 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 		if p.toast.ActionClicked(gtx) {
 			t.toast = chatTrToastNone
 			t.pickSkip = true
-			t.picker.OpenMany(gtx, l.T("translate.skip"), translateSkip(p.translationPrefs(), l))
+			t.picker.OpenMany(gtx, l.T("translate.skip"), settingrules.TranslateSkip(p.translationPrefs(), l))
 		}
 	}
 	if p.toast.Text() == "" {
@@ -549,7 +541,7 @@ func (p *chatPage) takeTranslationAnswers(gtx layout.Context, l localization.Cat
 // its language is now one not translated.
 func (p *chatPage) decideOffer(l localization.Catalog) {
 	t := &p.chatTr
-	skip := translateSkip(p.translationPrefs(), l)
+	skip := settingrules.TranslateSkip(p.translationPrefs(), l)
 	if t.offered != "" && !slices.Contains(skip, t.offered) {
 		return
 	}
@@ -647,7 +639,7 @@ func (p *chatPage) skipLanguage(lang string, l localization.Catalog) {
 		return
 	}
 	g := p.translationPrefs()
-	skip := slices.Clone(translateSkip(g, l))
+	skip := slices.Clone(settingrules.TranslateSkip(g, l))
 	if !slices.Contains(skip, lang) {
 		skip = append(skip, lang)
 	}
@@ -658,7 +650,7 @@ func (p *chatPage) skipLanguage(lang string, l localization.Catalog) {
 	}
 	p.setTranslationHidden(true)
 	p.chatTr.skipped = lang
-	p.toast.ShowAction(strings.ReplaceAll(l.T("translate.dont_added"), "{name}", languageName(l, lang)), l.T("translate.settings"))
+	p.toast.ShowAction(strings.ReplaceAll(l.T("translate.dont_added"), "{name}", settingrules.LanguageName(l, lang)), l.T("translate.settings"))
 	p.chatTr.toast = chatTrToastSettings
 }
 
@@ -681,11 +673,11 @@ func (p *chatPage) translationBarText(l localization.Catalog) string {
 	t := &p.chatTr
 	if p.translateOn() {
 		if _, chosen := p.chatChoice(); !chosen && p.chatAuto() && t.offered != "" {
-			return strings.ReplaceAll(l.T("translate.return_original"), "{language}", languageInText(l, t.offered))
+			return strings.ReplaceAll(l.T("translate.return_original"), "{language}", settingrules.LanguageInText(l, t.offered))
 		}
 		return l.T("translate.show_original")
 	}
-	return strings.ReplaceAll(l.T("translate.bar_to"), "{name}", languageInText(l, p.translateTo(l)))
+	return strings.ReplaceAll(l.T("translate.bar_to"), "{name}", settingrules.LanguageInText(l, p.translateTo(l)))
 }
 
 // layoutTranslationBar draws the bar across the top of gtx, and takes
@@ -756,9 +748,9 @@ func (p *chatPage) translationMenuLabel(item int, l localization.Catalog) string
 		if !strings.HasSuffix(label, ":") && !strings.HasSuffix(label, "：") {
 			label += ":"
 		}
-		return label + " " + languageName(l, p.translateTo(l))
+		return label + " " + settingrules.LanguageName(l, p.translateTo(l))
 	case chatTrDont:
-		return strings.ReplaceAll(l.T("translate.dont"), "{name}", languageInText(l, p.chatTr.offered))
+		return strings.ReplaceAll(l.T("translate.dont"), "{name}", settingrules.LanguageInText(l, p.chatTr.offered))
 	}
 	return l.T("translate.hide")
 }

@@ -9,10 +9,12 @@ import (
 	"strconv"
 
 	"gio-mw/widget/toggle"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type privacyPeerPicker struct {
@@ -42,13 +44,14 @@ func (d *privacyDialog) openPicker(v *privacySettings, allow bool) {
 		p.selection[id] = true
 	}
 	var checked []string
-	if allow && (d.key == model.PrivacyInvites || r.AllowPremium) {
+	premium, bots := settingrules.PrivacyExceptionKinds(d.key, r, allow)
+	if premium {
 		p.specialKeys = append(p.specialKeys, "premium_users")
 		if r.AllowPremium {
 			checked = append(checked, "premium_users")
 		}
 	}
-	if d.key == model.PrivacyGifts || allow && r.AllowBots || !allow && r.DenyBots {
+	if bots {
 		p.specialKeys = append(p.specialKeys, "bots")
 		if allow && r.AllowBots || !allow && r.DenyBots {
 			checked = append(checked, "bots")
@@ -95,28 +98,16 @@ func (p *privacyPeerPicker) chats(d *privacyDialog, v *privacySettings, l locali
 
 func (p *privacyPeerPicker) applyTo(d *privacyDialog) {
 	r := &d.draft.Rule
-	remove := func(ids []int64) []int64 {
-		return slices.DeleteFunc(slices.Clone(ids), func(id int64) bool { return p.selection[id] })
-	}
+	settingrules.SetPrivacyExceptions(r, p.allow, p.ids)
 	var special []string
 	if p.special != nil {
 		special = p.special.GetValues()
 	}
-	if p.allow {
-		r.Allow, r.Deny = slices.Clone(p.ids), remove(r.Deny)
-		if slices.Contains(p.specialKeys, "premium_users") {
-			r.AllowPremium = slices.Contains(special, "premium_users")
-		}
-		if slices.Contains(p.specialKeys, "bots") {
-			r.AllowBots = slices.Contains(special, "bots")
-			r.DenyBots = r.DenyBots && !r.AllowBots
-		}
-	} else {
-		r.Deny, r.Allow = slices.Clone(p.ids), remove(r.Allow)
-		if slices.Contains(p.specialKeys, "bots") {
-			r.DenyBots = slices.Contains(special, "bots")
-			r.AllowBots = r.AllowBots && !r.DenyBots
-		}
+	if slices.Contains(p.specialKeys, "premium_users") {
+		r.AllowPremium = slices.Contains(special, "premium_users")
+	}
+	if slices.Contains(p.specialKeys, "bots") {
+		settingrules.SetPrivacyBots(r, p.allow, slices.Contains(special, "bots"))
 	}
 }
 
@@ -156,7 +147,7 @@ func (d *privacyDialog) layoutPicker(gtx layout.Context, v *privacySettings, l l
 	return p.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints = layout.Exact(image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(430)), max(0, min(gtx.Constraints.Max.Y-gtx.Dp(32), gtx.Dp(560)))))
 		return p.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
-			children := []layout.FlexChild{privacyHeading(privacyExceptionTitle(l, d, p.allow)), vspace(8),
+			children := []layout.FlexChild{privacyHeading(settingrules.PrivacyExceptionTitle(l, d.key, p.allow)), vspace(8),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.searchField(gtx, l) }), vspace(8)}
 			if p.special != nil {
 				children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

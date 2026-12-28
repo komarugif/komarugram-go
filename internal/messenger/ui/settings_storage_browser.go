@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gio-mw/token"
+
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -21,6 +22,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/pkg/resample"
 )
 
@@ -288,7 +290,7 @@ func (u *usageView) layoutFiles(l localization.Catalog, names map[string]string,
 				gtx = gtx.Disabled()
 			}
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return textButton(gtx, &b.clear, fmt.Sprintf("%s (%d) · %s", l.T("cleanup.confirm"), len(b.selected), usageSize(l, b.bytes)))
+				return textButton(gtx, &b.clear, fmt.Sprintf("%s (%d) · %s", l.T("cleanup.confirm"), len(b.selected), settingrules.UsageSize(l, b.bytes)))
 			})
 		})
 	}
@@ -321,9 +323,9 @@ func (u *usageView) layoutFiles(l localization.Catalog, names map[string]string,
 		item := row.item
 		title := row.name
 		if private || title == "" {
-			title = fmt.Sprintf("%s · %d", l.T(usageKeys[item.Category]), b.page.start+i+1)
+			title = fmt.Sprintf("%s · %d", l.T(settingrules.UsageKeys[item.Category]), b.page.start+i+1)
 		}
-		sub := usageSize(l, item.Bytes)
+		sub := settingrules.UsageSize(l, item.Bytes)
 		if item.Protected {
 			sub += " · " + l.T("usage.protected")
 		}

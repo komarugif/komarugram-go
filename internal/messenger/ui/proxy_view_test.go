@@ -24,6 +24,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/login"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // pingLog is a ping that answers at once, and remembers whom it was asked
@@ -140,7 +141,7 @@ func TestProxyViewTellsWhatIsWrongWithALink(t *testing.T) {
 		v.Update(bareContext())
 		v.beginAdd()
 		settle(t, v, func() bool { return v.problem != nil })
-		if got := proxyErrorText(v.problem, l); got != want {
+		if got := settingrules.ProxyErrorText(v.problem, l); got != want {
 			t.Errorf("%q: %q, want %q", link, got, want)
 		}
 		if v.link.Text() != link {

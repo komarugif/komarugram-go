@@ -21,6 +21,7 @@ import (
 
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // Data and Storage opens Storage Usage from its first row; a chat opens its
@@ -301,13 +302,13 @@ func TestRenderStorageUsage(t *testing.T) {
 						pos := image.Pt(b.Max.X-u.diameter/16, (b.Min.Y+b.Max.Y)/2)
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: layout.FPt(pos)})
 					} else if variant == "mark" {
-						b := semanticsOf(&router).control(t, semantic.CheckBox, u.chats[0].Title+", "+usageSize(h.app.catalog(), u.chats[0].Bytes)).Desc.Bounds
+						b := semanticsOf(&router).control(t, semantic.CheckBox, u.chats[0].Title+", "+settingrules.UsageSize(h.app.catalog(), u.chats[0].Bytes)).Desc.Bounds
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
 					} else if variant == "file" {
 						// The second row, whose name starts as the first's.
 						l := h.app.catalog()
 						item := u.browser.page.rows[1].item
-						b := semanticsOf(&router).control(t, semantic.CheckBox, l.T(usageKeys[item.Category])+" · 2, "+usageSize(l, item.Bytes)).Desc.Bounds
+						b := semanticsOf(&router).control(t, semantic.CheckBox, l.T(settingrules.UsageKeys[item.Category])+" · 2, "+settingrules.UsageSize(l, item.Bytes)).Desc.Bounds
 						router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center(b)})
 					} else if variant == "rules-row" {
 						hoverLabel(t, &router, h.app.catalog().T("usage.limit"))

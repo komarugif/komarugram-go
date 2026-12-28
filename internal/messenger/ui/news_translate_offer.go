@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // newsTranslateOffer is the card For You shows before its fourth post
@@ -79,7 +80,7 @@ func (c *languageChips) Layout(gtx layout.Context, l localization.Catalog, codes
 		record := op.Record(gtx.Ops)
 		var dims layout.Dimensions
 		if i < len(codes) {
-			dims = choiceChip(gtx, c.chip(codes[i]), languageName(l, codes[i]), picked(codes[i]), nil)
+			dims = choiceChip(gtx, c.chip(codes[i]), settingrules.LanguageName(l, codes[i]), picked(codes[i]), nil)
 		} else {
 			dims = extra(gtx)
 		}
@@ -123,7 +124,7 @@ func (p *newsPage) offerTarget(a *App) string {
 	if t := p.auto.offer.target; t != "" {
 		return t
 	}
-	return defaultTranslateTo(a.catalog(), "")
+	return settingrules.DefaultTranslateTo(a.catalog(), "")
 }
 
 // offerLanguages are the languages of For You's posts told, but the
@@ -203,7 +204,7 @@ func (p *newsPage) layoutOffer(gtx layout.Context, a *App) layout.Dimensions {
 	gtx.Constraints.Min.Y = 0
 	return card(gtx, func(gtx layout.Context) layout.Dimensions {
 		if !o.choosing {
-			title := strings.ReplaceAll(l.T("news.translate_offer"), "{language}", languageInText(l, p.offerTarget(a)))
+			title := strings.ReplaceAll(l.T("news.translate_offer"), "{language}", settingrules.LanguageInText(l, p.offerTarget(a)))
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 0)

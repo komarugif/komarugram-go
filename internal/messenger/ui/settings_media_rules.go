@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"image"
 	"slices"
-	"strconv"
 
 	"gio-mw/token"
 	"gio-mw/widget/radio"
@@ -18,6 +17,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // ruleAsType is the choice of a chat without an exception, among the days of
@@ -87,52 +87,6 @@ func (u *usageView) keeper() model.StorageKeeper {
 	return k
 }
 
-// keepText is how long k is, in words.
-func keepText(l localization.Catalog, k model.KeepMedia) string {
-	switch k {
-	case model.KeepForever:
-		return l.T("usage.keep_never")
-	case model.KeepDay:
-		return l.T("usage.keep_day")
-	case model.KeepTwoDays:
-		return l.T("usage.keep_two_days")
-	case model.KeepWeek:
-		return l.T("usage.keep_week")
-	case model.KeepMonth:
-		return l.T("usage.keep_month")
-	}
-	return l.Count("duration.days", int(k), nil)
-}
-
-var ruleKeys = [model.StorageRules]string{"usage.rule_private", "folders.groups", "folders.channels", "usage.stories"}
-
-// limitText is the maximum size of gb, as preferences.MediaRules.MaxGB.
-func limitText(l localization.Catalog, gb int) string {
-	switch gb {
-	case preferences.MediaNoLimit:
-		return l.T("usage.limit_none")
-	case 0:
-		return "512 " + l.T("size.megabytes")
-	}
-	return strconv.Itoa(gb) + " " + l.T("usage.gb")
-}
-
-// limitChoices are the maximum sizes offered on a disk of capacity bytes, 0
-// when not known: Telegram for Android's, and this client's own first one.
-func limitChoices(capacity int64, current int) []int {
-	out := []int{0}
-	for _, gb := range []int{2, 5, 16, 32} {
-		if gb == 2 || capacity == 0 || capacity > int64(gb)<<30 {
-			out = append(out, gb)
-		}
-	}
-	if current > 0 && !slices.Contains(out, current) {
-		out = append(out, current)
-		slices.Sort(out)
-	}
-	return append(out, preferences.MediaNoLimit)
-}
-
 // typeKeep is the rule of a type of chats.
 func (v *mediaRules) typeKeep(r model.StorageRule) model.KeepMedia {
 	rules := v.prefs.Global().MediaRules
@@ -168,7 +122,7 @@ func (u *usageView) exceptionRows(l localization.Catalog, private bool) []except
 			continue
 		}
 		for _, e := range a.Exceptions {
-			name := l.T(ruleKeys[e.Rule]) + " · " + keepText(l, e.Keep)
+			name := l.T(settingrules.RuleKeys[e.Rule]) + " · " + settingrules.KeepText(l, e.Keep)
 			if u.scope == 1 {
 				account := a.Name
 				if private || account == "" {
@@ -180,16 +134,6 @@ func (u *usageView) exceptionRows(l localization.Catalog, private bool) []except
 		}
 	}
 	return out
-}
-
-func exceptionTitle(l localization.Catalog, e model.StorageException, private bool) string {
-	switch {
-	case private:
-		return l.T("usage.chat")
-	case e.Title == "":
-		return fmt.Sprintf("%s %d", l.T("usage.chat"), e.Chat)
-	}
-	return e.Title
 }
 
 // open shows the dialog for what.
@@ -217,7 +161,7 @@ func (v *mediaRules) open(u *usageView, l localization.Catalog, what editing) {
 			capacity = max(capacity, volume.Capacity)
 		}
 		current := v.prefs.Global().MediaRules.MaxGB
-		pick(limitChoices(capacity, current), current)
+		pick(settingrules.LimitChoices(capacity, current), current)
 	case ruleDialogChat:
 		value := ruleAsType
 		if e, ok := u.exceptionOf(what.account, what.chat.Chat); ok {
@@ -413,7 +357,7 @@ func (u *usageView) layoutRules(l localization.Catalog, private bool, add func(l
 	heading(l.T("usage.rules"))
 	for i := range v.rows {
 		rule := model.StorageRule(i)
-		row(&v.rows[i], l.T(ruleKeys[rule]), keepText(l, v.typeKeep(rule)))
+		row(&v.rows[i], l.T(settingrules.RuleKeys[rule]), settingrules.KeepText(l, v.typeKeep(rule)))
 	}
 	count := l.T("usage.exceptions_none")
 	if n := len(u.exceptionRows(l, private)); n > 0 {
@@ -422,9 +366,9 @@ func (u *usageView) layoutRules(l localization.Catalog, private bool, add func(l
 	row(&v.exceptions, l.T("usage.exceptions"), count)
 	note(l.T("usage.rules_note"))
 	gb := v.prefs.Global().MediaRules.MaxGB
-	row(&v.limit, l.T("usage.limit"), limitText(l, gb))
+	row(&v.limit, l.T("usage.limit"), settingrules.LimitText(l, gb))
 	note(l.T("usage.limit_note"))
-	if limit := limitBytes(gb); limit > 0 && v.applying == nil {
+	if limit := settingrules.LimitBytes(gb); limit > 0 && v.applying == nil {
 		// Why an account's cache is over it: the rest goes until it is not.
 		var held int64
 		for _, a := range u.snap.Accounts {
@@ -433,20 +377,9 @@ func (u *usageView) layoutRules(l localization.Catalog, private bool, add func(l
 			}
 		}
 		if held > 0 {
-			note(l.Format("usage.limit_held", map[string]string{"size": usageSize(l, held)}))
+			note(l.Format("usage.limit_held", map[string]string{"size": settingrules.UsageSize(l, held)}))
 		}
 	}
-}
-
-// limitBytes is the maximum of gb, 0 for none.
-func limitBytes(gb int) int64 {
-	switch gb {
-	case preferences.MediaNoLimit:
-		return 0
-	case 0:
-		return model.DefaultMediaLimit
-	}
-	return int64(gb) << 30
 }
 
 // chatRule is the row of a chat's own age, on its page.
@@ -454,7 +387,7 @@ func (u *usageView) chatRule(l localization.Catalog) layout.Widget {
 	v := &u.rules
 	value := v.asType(l, u.detail.Rule)
 	if e, ok := u.exceptionOf(u.detail.Account, u.detail.ID); ok {
-		value = keepText(l, e.Keep)
+		value = settingrules.KeepText(l, e.Keep)
 	}
 	title := l.T("usage.rules")
 	return func(gtx layout.Context) layout.Dimensions {
@@ -466,7 +399,7 @@ func (u *usageView) chatRule(l localization.Catalog) layout.Widget {
 
 // asType is the words of a chat that follows the rule of its type.
 func (v *mediaRules) asType(l localization.Catalog, r model.StorageRule) string {
-	return l.Format("usage.rule_as_type", map[string]string{"type": l.T(ruleKeys[r]), "age": keepText(l, v.typeKeep(r))})
+	return l.Format("usage.rule_as_type", map[string]string{"type": l.T(settingrules.RuleKeys[r]), "age": settingrules.KeepText(l, v.typeKeep(r))})
 }
 
 // overlayRules draws the dialogs over the page.
@@ -498,21 +431,21 @@ func (p *settingsPage) layoutChoice(gtx layout.Context, l localization.Catalog) 
 	for _, value := range v.options {
 		switch {
 		case v.kind == ruleDialogLimit:
-			labels[value] = limitText(l, value)
+			labels[value] = settingrules.LimitText(l, value)
 		case value == ruleAsType:
 			labels[value] = v.asType(l, v.editing.chat.Rule)
 		default:
-			labels[value] = keepText(l, model.KeepMedia(value))
+			labels[value] = settingrules.KeepText(l, model.KeepMedia(value))
 		}
 	}
 	var title, about string
 	switch v.kind {
 	case ruleDialogType:
-		title, about = l.T(ruleKeys[v.rule]), l.T("usage.rules_note")
+		title, about = l.T(settingrules.RuleKeys[v.rule]), l.T("usage.rules_note")
 	case ruleDialogLimit:
 		title, about = l.T("usage.limit"), l.T("usage.limit_note")
 	case ruleDialogChat:
-		title, about = exceptionTitle(l, v.editing.chat, p.isPrivate()), l.T("usage.rule_chat_note")
+		title, about = settingrules.ExceptionTitle(l, v.editing.chat, p.isPrivate()), l.T("usage.rule_chat_note")
 	}
 	return storageDialog(gtx, title, []string{about}, "",
 		vspace(8),
@@ -534,7 +467,7 @@ func (p *settingsPage) layoutExceptions(gtx layout.Context, l localization.Catal
 	}
 	children := []layout.FlexChild{vspace(8)}
 	for i, e := range rows {
-		title := exceptionTitle(l, e.StorageException, private)
+		title := settingrules.ExceptionTitle(l, e.StorageException, private)
 		children = append(children, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.legendRow(gtx, v.listed[i], surfaceStyle{button: title + ", " + e.name}, nil, title, e.name, func(gtx layout.Context) layout.Dimensions {
 				return iconChevron(gtx, scheme(gtx).SurfaceVariant.OnColor)

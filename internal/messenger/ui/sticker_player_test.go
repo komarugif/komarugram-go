@@ -8,6 +8,7 @@ import (
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/settingrules"
 )
 
 func TestDecoderChoicesLayout(t *testing.T) {
@@ -15,7 +16,7 @@ func TestDecoderChoicesLayout(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			s := newDecoderSettings()
 			for _, c := range []*decoderChoice{s.stickers, s.animations, s.audio} {
-				t.Run(c.title, func(t *testing.T) {
+				t.Run(c.Title, func(t *testing.T) {
 					h := &focusHarness{draw: func(gtx layout.Context) {
 						c.radios.Update(gtx)
 						c.Layout(gtx, localization.For(language))
@@ -55,10 +56,10 @@ func TestStickersInSandbox(t *testing.T) {
 // the setting.
 func TestStickerChoiceAuto(t *testing.T) {
 	kept := ""
-	c := newStickerChoice(newDecoderSettings().program, true)
+	c := newDecoderChoice(newDecoderSettings().program, settingrules.StickerDecoder(true))
 	c.chosen = func() string { return kept }
-	for _, option := range []string{"wasm", "system", stickersAuto} {
-		kept = stickerSetting(option)
+	for _, option := range []string{"wasm", "system", settingrules.DecoderAuto} {
+		kept = settingrules.DecoderSetting(option)
 		if got := c.current(); got != option {
 			t.Errorf("%q chosen and kept as %q shows as %q", option, kept, got)
 		}
@@ -73,7 +74,7 @@ func TestStickerChoiceAuto(t *testing.T) {
 		}}
 		h.frame()
 	}
-	if own := newStickerChoice(c.program, false); len(own.options) != 2 {
-		t.Errorf("without decoders of the system's the options are %v", own.options)
+	if own := newDecoderChoice(c.program, settingrules.StickerDecoder(false)); len(own.Options) != 2 {
+		t.Errorf("without decoders of the system's the options are %v", own.Options)
 	}
 }

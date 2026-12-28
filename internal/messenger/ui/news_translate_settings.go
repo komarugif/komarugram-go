@@ -13,6 +13,7 @@ import (
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // newsTranslateKey is the settings' switch of For You's translation.
@@ -51,7 +52,7 @@ func (p *newsPage) openTranslation(a *App) {
 	d.on, d.dirty = s.TranslateTo != "", false
 	d.to = s.TranslateTo
 	if d.to == "" {
-		d.to = defaultTranslateTo(a.catalog(), "")
+		d.to = settingrules.DefaultTranslateTo(a.catalog(), "")
 	}
 	d.skip = slices.Clone(s.DoNotTranslate)
 	var selected []string
@@ -168,7 +169,7 @@ func (p *newsPage) translationRows(a *App) []layout.FlexChild {
 	return append(rows,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			sc := scheme(gtx)
-			title := strings.ReplaceAll(l.T("news.translate_to"), "{language}", languageInText(l, d.to))
+			title := strings.ReplaceAll(l.T("news.translate_to"), "{language}", settingrules.LanguageInText(l, d.to))
 			size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(48))
 			style := surfaceStyle{radius: gtx.Dp(12), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: title}
 			return d.toItem.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {

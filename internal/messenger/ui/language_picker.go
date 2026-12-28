@@ -15,6 +15,7 @@ import (
 	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // languagePicker is the dialog that picks the languages of translation,
@@ -81,7 +82,7 @@ func (c *languagePicker) Shown() bool { return c.modal.Shown() }
 func (c *languagePicker) refresh(l localization.Catalog) {
 	if c.order == nil || c.catalog != l {
 		c.catalog = l
-		codes := slices.Clone(translationTargets)
+		codes := slices.Clone(settingrules.TranslationTargets)
 		// A language ticked that Telegram no longer lists stays, to be
 		// unticked.
 		for code := range c.picked {
@@ -89,7 +90,7 @@ func (c *languagePicker) refresh(l localization.Catalog) {
 				codes = append(codes, code)
 			}
 		}
-		codes = sortedLanguages(l, codes)
+		codes = settingrules.SortedLanguages(l, codes)
 		slices.SortStableFunc(codes, func(a, b string) int {
 			switch {
 			case c.picked[a] == c.picked[b]:
@@ -110,8 +111,8 @@ func (c *languagePicker) refresh(l localization.Catalog) {
 	english := localization.For("en")
 	for _, code := range c.order {
 		if query == "" || code == query ||
-			strings.Contains(strings.ToLower(languageName(l, code)), query) ||
-			strings.Contains(strings.ToLower(languageName(english, code)), query) {
+			strings.Contains(strings.ToLower(settingrules.LanguageName(l, code)), query) ||
+			strings.Contains(strings.ToLower(settingrules.LanguageName(english, code)), query) {
 			c.shown = append(c.shown, code)
 		}
 	}
@@ -226,8 +227,8 @@ func (c *languagePicker) row(gtx layout.Context, l localization.Catalog, code st
 		c.rows[code] = r
 	}
 	sc := scheme(gtx)
-	name := languageName(l, code)
-	native := nativeLanguageName(code)
+	name := settingrules.LanguageName(l, code)
+	native := settingrules.NativeLanguageName(code)
 	size := image.Pt(gtx.Constraints.Max.X, gtx.Dp(52))
 	style := surfaceStyle{radius: gtx.Dp(10), background: sc.Surface.OnColor.SetOpacity(0), content: sc.Surface.OnColor, button: name, selected: c.picked[code]}
 	return r.Layout(gtx, size, style, func(gtx layout.Context) layout.Dimensions {

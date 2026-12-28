@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // translateChatsKey is the switch of Translate Entire Chats.
@@ -75,7 +76,7 @@ func (s *translationSettings) update(gtx layout.Context, l localization.Catalog)
 	}
 	if s.skipItem.Clicked(gtx) {
 		s.pickSkip = true
-		s.picker.OpenMany(gtx, l.T("translate.skip"), translateSkip(s.get(), l))
+		s.picker.OpenMany(gtx, l.T("translate.skip"), settingrules.TranslateSkip(s.get(), l))
 	}
 }
 
@@ -84,17 +85,17 @@ func (s *translationSettings) to(l localization.Catalog) string {
 	if to := s.get().To; to != "" {
 		return to
 	}
-	return defaultTranslateTo(l, "")
+	return settingrules.DefaultTranslateTo(l, "")
 }
 
 // Layout draws the card's content.
 func (s *translationSettings) Layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	s.update(gtx, l)
 	sc := scheme(gtx)
-	skip := translateSkip(s.get(), l)
+	skip := settingrules.TranslateSkip(s.get(), l)
 	names := make([]string, 0, len(skip))
 	for _, code := range skip {
-		names = append(names, languageName(l, code))
+		names = append(names, settingrules.LanguageName(l, code))
 	}
 	row := func(item *surface, title, value string) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -130,7 +131,7 @@ func (s *translationSettings) Layout(gtx layout.Context, l localization.Catalog)
 	}
 	if s.shown {
 		children = append(children,
-			row(&s.toItem, l.T("translate.choose_to"), languageName(l, s.to(l))),
+			row(&s.toItem, l.T("translate.choose_to"), settingrules.LanguageName(l, s.to(l))),
 			row(&s.skipItem, l.T("translate.skip"), strings.Join(names, ", ")))
 	}
 	children = append(children, vspace(8), layout.Rigid(func(gtx layout.Context) layout.Dimensions {

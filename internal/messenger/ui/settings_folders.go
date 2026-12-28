@@ -12,6 +12,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/widget/checkbox"
+
 	"gioui.org/gesture"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -20,9 +21,8 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
-
-var folderTypeKeys = []string{"folders.contacts", "folders.noncontacts", "folders.groups", "folders.channels", "folders.bots"}
 
 type folderSettings struct {
 	tags        *folderTagSettings
@@ -71,8 +71,8 @@ func newFolderSettings(store model.FolderManager) *folderSettings {
 		name:         newTextField(0, ""),
 		edits:        make(map[int64]*folderSettingsRow),
 		iconButtons:  make(map[string]*surface),
-		excludeTypes: checkbox.NewCheckboxes(folderExcludeKeys, nil, nil),
-		types:        checkbox.NewCheckboxes(folderTypeKeys, nil, nil),
+		excludeTypes: checkbox.NewCheckboxes(settingrules.FolderExcludeKeys, nil, nil),
+		types:        checkbox.NewCheckboxes(settingrules.FolderTypeKeys, nil, nil),
 	}
 }
 
@@ -100,27 +100,13 @@ func (v *folderSettings) update(gtx layout.Context, p *settingsPage, l localizat
 			if err == nil {
 				v.finishDraft(gtx)
 			} else {
-				key := "folders.failed"
+				key := settingrules.FolderErrorKey(err, v.base == nil)
 				switch {
 				case errors.Is(err, model.ErrFolderCache):
 					v.finishDraft(gtx)
-					key = "folders.cache_failed"
-				case errors.Is(err, model.ErrFolderConflict):
-					if v.base == nil {
-						v.working.ID = model.NewFolderID(v.store.Folders())
-						v.initial.ID = v.working.ID
-						key = "folders.conflict"
-					} else {
-						key = "folders.edit_conflict"
-					}
-				case errors.Is(err, model.ErrFolderPeerLimit):
-					key = "folders.peer_limit"
-				case errors.Is(err, model.ErrFolderDefault):
-					key = "folders.default"
-				case errors.Is(err, model.ErrFolderLimit):
-					key = "folders.limit"
-				case errors.Is(err, model.ErrFolderOrder):
-					key = "folders.changed"
+				case errors.Is(err, model.ErrFolderConflict) && v.base == nil:
+					v.working.ID = model.NewFolderID(v.store.Folders())
+					v.initial.ID = v.working.ID
 				}
 				v.afterLeave = nil
 				p.toast.Show(l.T(key))

@@ -14,6 +14,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type livePrivacyStore struct {
@@ -98,8 +99,8 @@ func TestPrivacySummariesShowWhileFirstRowIsLoading(t *testing.T) {
 		v.refresh()
 		synctest.Wait()
 		v.update(layout.Context{})
-		if n := len(v.summaries); n != len(privacyKeys)-1 {
-			t.Fatalf("got %d summaries while waiting for the phone, want %d", n, len(privacyKeys)-1)
+		if n := len(v.summaries); n != len(settingrules.PrivacyKeys)-1 {
+			t.Fatalf("got %d summaries while waiting for the phone, want %d", n, len(settingrules.PrivacyKeys)-1)
 		}
 		if _, ok := v.summaries[model.PrivacyPhone]; ok {
 			t.Fatal("phone summary appeared before its request completed")
@@ -239,7 +240,7 @@ func TestPrivacyAnswerWhileDialogTakesNoInput(t *testing.T) {
 		store := heldPrivacyStore{PrivacyStore: v.source, held: key, let: make(chan struct{})}
 		v.source = store
 		h.show(settingsPrivacy)
-		v.rows[slices.Index(privacyKeys[:], key)].click.Click()
+		v.rows[slices.Index(settingrules.PrivacyKeys[:], key)].click.Click()
 		h.frame(nil)
 		if v.dialog == nil || v.dialog.loaded {
 			t.Fatal("the dialog does not wait for its settings")

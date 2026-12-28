@@ -8,10 +8,12 @@ import (
 	"gio-mw/token"
 	"gio-mw/widget/slider"
 	"gio-mw/widget/toggle"
+
 	"gioui.org/layout"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type journalSettings struct {
@@ -43,7 +45,7 @@ func (j *journalSettings) layout(gtx layout.Context, l localization.Catalog) lay
 		j.opts.SetValues(want)
 	}
 	if !slices.Contains(j.stops, v.Days) {
-		j.stops = []int{1, 3, 7, 14, 30, 60, 90, 180, 365}
+		j.stops = slices.Clone(settingrules.JournalDays)
 		if !slices.Contains(j.stops, v.Days) {
 			j.stops = append(j.stops, v.Days)
 			slices.Sort(j.stops)

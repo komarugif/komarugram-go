@@ -9,6 +9,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // What downloads on its own is changed by the dialog of a type of chats, and
@@ -29,7 +30,7 @@ func TestAutoDownloadSettings(t *testing.T) {
 		}
 	}
 	l := localization.For("en")
-	if got := autoText(l, h.prefs.Global().AutoDownload.Channels); got != "Photos, GIFs" {
+	if got := settingrules.AutoText(l, h.prefs.Global().AutoDownload.Channels); got != "Photos, GIFs" {
 		t.Fatalf("by default: %q", got)
 	}
 	open(model.AutoChannels)
@@ -51,7 +52,7 @@ func TestAutoDownloadSettings(t *testing.T) {
 	if a != (preferences.AutoDownload{Channels: preferences.AutoDownloadRule{NoGIFs: true, Videos: true, LimitMB: 50}}) {
 		t.Fatalf("%+v", a)
 	}
-	if got := autoText(l, a.Channels); got != "Photos, Videos up to 50 MB" {
+	if got := settingrules.AutoText(l, a.Channels); got != "Photos, Videos up to 50 MB" {
 		t.Fatalf("%q", got)
 	}
 }

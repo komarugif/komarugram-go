@@ -10,9 +10,11 @@ import (
 	"sync/atomic"
 
 	"gioui.org/layout"
+
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 type cleanupView struct {
@@ -54,7 +56,7 @@ func (u *usageView) clearButton(l localization.Catalog, chats bool) layout.Widge
 			gtx = gtx.Disabled()
 		}
 		draw := func(gtx layout.Context) layout.Dimensions {
-			return textButton(gtx, button, l.T(action)+" · "+usageSize(l, n))
+			return textButton(gtx, button, l.T(action)+" · "+settingrules.UsageSize(l, n))
 		}
 		if chats {
 			return layout.Center.Layout(gtx, draw)
@@ -126,7 +128,7 @@ func (p *settingsPage) askCleanup(l localization.Catalog, chats bool) {
 		for _, k := range u.categories {
 			if u.picked[k] {
 				req.Categories[k] = true
-				kinds = append(kinds, l.T(usageKeys[k]))
+				kinds = append(kinds, l.T(settingrules.UsageKeys[k]))
 			}
 		}
 	}
@@ -170,7 +172,7 @@ func (p *settingsPage) askFileCleanup(l localization.Catalog) {
 	}
 	for k, selected := range req.Categories {
 		if selected {
-			kinds = append(kinds, l.T(usageKeys[k]))
+			kinds = append(kinds, l.T(settingrules.UsageKeys[k]))
 		}
 	}
 	scope := fmt.Sprintf("%s · %s %d", strings.Join(names, ", "), l.T("usage.selected"), len(req.Objects))
@@ -232,20 +234,9 @@ func (p *settingsPage) updateCleanup(gtx layout.Context, l localization.Catalog)
 		v.running = nil
 		v.dialog.Close()
 		v.plan.Run = nil
-		msg := l.T("cleanup.removed") + " " + usageSize(l, result.Removed.Bytes) + " · " + l.T("cleanup.freed") + " " + usageSize(l, result.Freed)
-		if result.Cancelled {
-			msg = l.T("cleanup.cancelled") + " " + msg
-		} else if result.Partial {
-			msg = l.T("cleanup.partial") + " " + msg
-		}
+		msg := settingrules.CleanupText(l, result)
 		if v.profile {
-			msg = l.T("cleanup.freed") + " " + usageSize(l, result.Freed)
-			if result.Partial {
-				msg = l.T("cleanup.profile_failed")
-				if result.Err != nil {
-					msg = l.T("cleanup.profile_error") + " " + result.Err.Error()
-				}
-			}
+			msg = settingrules.ProfileCleanupText(l, result)
 		}
 		p.toast.Show(msg)
 		p.scanUsage()
@@ -314,17 +305,17 @@ func (v *cleanupView) overlay(gtx layout.Context, l localization.Catalog) {
 				body = append(body, l.T("cleanup.about"))
 			}
 			if plan.Shared > 0 {
-				body = append(body, l.T("cleanup.shared")+" · "+usageSize(l, plan.Shared))
+				body = append(body, l.T("cleanup.shared")+" · "+settingrules.UsageSize(l, plan.Shared))
 			}
 			if plan.Busy > 0 {
-				body = append(body, l.T("cleanup.busy")+" · "+usageSize(l, plan.Busy))
+				body = append(body, l.T("cleanup.busy")+" · "+settingrules.UsageSize(l, plan.Busy))
 			}
 			if plan.Partial {
 				warning = l.T("usage.failure")
 			}
 			confirm := "cleanup.confirm"
 			if plan.Protected.Count > 0 {
-				body = append(body, fmt.Sprintf("%s · %d · %s", l.T("usage.protected"), plan.Protected.Count, usageSize(l, plan.Protected.Bytes)))
+				body = append(body, fmt.Sprintf("%s · %d · %s", l.T("usage.protected"), plan.Protected.Count, settingrules.UsageSize(l, plan.Protected.Bytes)))
 				if v.irreversible {
 					amount += plan.Protected.Bytes
 					warning = l.T("cleanup.warning")
@@ -339,7 +330,7 @@ func (v *cleanupView) overlay(gtx layout.Context, l localization.Catalog) {
 			}
 			buttons := []layout.Widget{cancel}
 			if amount > 0 {
-				title += " · " + usageSize(l, amount)
+				title += " · " + settingrules.UsageSize(l, amount)
 				buttons = append(buttons, func(gtx layout.Context) layout.Dimensions {
 					return textButtonColor(gtx, &v.confirm, l.T(confirm), scheme(gtx).Error.Color)
 				})

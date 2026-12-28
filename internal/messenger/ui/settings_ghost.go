@@ -12,21 +12,13 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
-
-// ghostHidden are the boxes of what Ghost Mode hides, as AyuGram's Ghost
-// Mode has them, an action of the account's to a box.
-var ghostHidden = []string{"read", "online", "typing", "uploads", "recording", "stickers", "stories"}
-
-// ghostKeeps are the Keep switches of g, in the order of ghostHidden.
-func ghostKeeps(g *preferences.Ghost) []*bool {
-	return []*bool{&g.KeepRead, &g.KeepOnline, &g.KeepTyping, &g.KeepUploads, &g.KeepRecording, &g.KeepStickers, &g.KeepStories}
-}
 
 // ghostWithHidden is g hiding what values name.
 func ghostWithHidden(g preferences.Ghost, values []string) preferences.Ghost {
-	for i, keep := range ghostKeeps(&g) {
-		*keep = !slices.Contains(values, ghostHidden[i])
+	for i, keep := range settingrules.GhostKeeps(&g) {
+		*keep = !slices.Contains(values, settingrules.GhostHidden[i])
 	}
 	return g
 }
@@ -34,9 +26,9 @@ func ghostWithHidden(g preferences.Ghost, values []string) preferences.Ghost {
 // ghostHiddenOf are the boxes of what g hides when on.
 func ghostHiddenOf(g preferences.Ghost) []string {
 	var out []string
-	for i, keep := range ghostKeeps(&g) {
+	for i, keep := range settingrules.GhostKeeps(&g) {
 		if !*keep {
-			out = append(out, ghostHidden[i])
+			out = append(out, settingrules.GhostHidden[i])
 		}
 	}
 	return out

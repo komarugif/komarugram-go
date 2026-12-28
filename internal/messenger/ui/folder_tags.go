@@ -11,6 +11,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/widget/toggle"
+
 	"gioui.org/layout"
 	"gioui.org/op"
 
@@ -18,11 +19,11 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // Telegram uses the seven base peer colors, starting with red at index zero.
 var tagPalette = [...]uint32{0xe25749, 0xe58e27, 0x8959cd, 0x398b4b, 0x269eaa, 0x378bd1, 0xcf528a}
-var tagNames = [...]string{"red", "orange", "violet", "green", "cyan", "blue", "pink"}
 
 type folderTagSettings struct {
 	store   model.FolderTagStore
@@ -142,30 +143,24 @@ func (t *folderTagSettings) layoutColors(gtx layout.Context, v *folderSettings, 
 		return layout.Dimensions{}
 	}
 	value := t.color(f)
-	name := "folder_tags.none"
-	if value >= 0 && value < len(tagNames) {
-		name = "folder_tags." + tagNames[value]
-	}
 	if t.pending != nil {
 		gtx = gtx.Disabled()
 	}
 	sc := scheme(gtx)
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return label(gtx, l.T("folder_tags.color")+" · "+l.T(name), token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
+			return label(gtx, l.T("folder_tags.color")+" · "+settingrules.TagText(l, value), token.TypestyleTitleSmall, sc.Surface.OnColor, 1)
 		}), vspace(6),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			var choices []layout.FlexChild
 			side := min(gtx.Dp(36), gtx.Constraints.Max.X/len(t.buttons))
 			for i := range t.buttons {
 				choices = append(choices, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					key := "folder_tags.none"
 					col := sc.SurfaceVariant.OnColor
 					if i > 0 {
-						key = "folder_tags." + tagNames[i-1]
 						col = token.NewMatColorFromHexRGB(tagPalette[i-1])
 					}
-					return t.buttons[i].Layout(gtx, image.Pt(side, side), surfaceStyle{content: col, radius: side / 2, button: l.T(key)}, func(gtx layout.Context) layout.Dimensions {
+					return t.buttons[i].Layout(gtx, image.Pt(side, side), surfaceStyle{content: col, radius: side / 2, button: settingrules.TagText(l, i-1)}, func(gtx layout.Context) layout.Dimensions {
 						diam := max(0, side-gtx.Dp(6))
 						pad := (side - diam) / 2
 						return offset(gtx, image.Pt(pad, pad), func(gtx layout.Context) layout.Dimensions {

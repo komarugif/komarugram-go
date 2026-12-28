@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op/clip"
@@ -16,6 +17,7 @@ import (
 
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 )
 
 var (
@@ -71,7 +73,7 @@ func (post *newsPost) actions(a *App, ratable bool) []newsAction {
 		actions = append(actions, newsAction{&post.translate, iconTranslate, title, -1})
 	}
 	if lang := post.dontTranslateLanguage(a); lang != "" {
-		title := strings.ReplaceAll(l.T("translate.dont"), "{name}", languageInText(l, lang))
+		title := strings.ReplaceAll(l.T("translate.dont"), "{name}", settingrules.LanguageInText(l, lang))
 		actions = append(actions, newsAction{&post.dontTranslate, iconFrozenTerms, title, -1})
 	}
 	return actions

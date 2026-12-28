@@ -14,6 +14,7 @@ import (
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
 	"komarugram/internal/messenger/preferences"
+	"komarugram/internal/messenger/settingrules"
 )
 
 // With a target in the feed's settings, For You's posts in another
@@ -40,7 +41,7 @@ func TestNewsAutoTranslate(t *testing.T) {
 	if post.translation.language != "de" || post.lang == "" || post.lang == "de" {
 		t.Fatalf("translated from %q into %q", post.lang, post.translation.language)
 	}
-	if want := strings.ReplaceAll(l.T("news.translated_from"), "{language}", languageInText(l, post.lang)); post.translationNote(l) != want {
+	if want := strings.ReplaceAll(l.T("news.translated_from"), "{language}", settingrules.LanguageInText(l, post.lang)); post.translationNote(l) != want {
 		t.Fatalf("note %q, want %q", post.translationNote(l), want)
 	}
 	lang := post.dontTranslateLanguage(a)
@@ -177,7 +178,7 @@ func translationRender(t *testing.T) {
 	h.click(l.T("menu.translate"))
 	settle(h)
 	if codes := p.auto.offer.languages; len(codes) > 0 {
-		hoverLabel(t, &h.router, languageName(l, codes[0]))
+		hoverLabel(t, &h.router, settingrules.LanguageName(l, codes[0]))
 	}
 	save(h, "news-offer-languages")
 
@@ -205,12 +206,12 @@ func translationRender(t *testing.T) {
 	// language.
 	p.openSettings(a)
 	settle(h)
-	hoverLabel(t, &h.router, strings.ReplaceAll(l.T("news.translate_to"), "{language}", languageInText(l, "en")))
+	hoverLabel(t, &h.router, strings.ReplaceAll(l.T("news.translate_to"), "{language}", settingrules.LanguageInText(l, "en")))
 	save(h, "news-settings")
 	p.translateDraft.pickSkip = true
 	p.translateDraft.picker.OpenMany(h.context(), l.T("news.translate_skip"), []string{"ru", "de"})
 	settle(h)
-	hoverLabel(t, &h.router, languageName(l, "de"))
+	hoverLabel(t, &h.router, settingrules.LanguageName(l, "de"))
 	save(h, "picker")
 
 	// A chat's bar, the pointer over it, then its menu.

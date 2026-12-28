@@ -6,7 +6,6 @@
 package ui
 
 import (
-	"fmt"
 	"image"
 	"strings"
 	"sync"
@@ -25,6 +24,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/settingrules"
 	"komarugram/pkg/program"
 )
 
@@ -167,17 +167,7 @@ func titleInitials(title string) string {
 func chatTime(t, now time.Time, l localization.Catalog) string { return l.ChatTime(t, now) }
 
 // groupDigits formats n with spaces between thousands: 48 210.
-func groupDigits(n int) string {
-	s := fmt.Sprint(n)
-	var b strings.Builder
-	for i, r := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteRune(' ')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
+func groupDigits(n int) string { return settingrules.GroupDigits(n) }
 
 // chatStatus returns the line under a chat title.
 func chatStatus(c model.Chat, l localization.Catalog) string {
