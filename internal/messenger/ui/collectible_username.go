@@ -99,6 +99,7 @@ func (p *chatInfo) layoutCollectible(gtx layout.Context, l localization.Catalog)
 		p.renderer.askLink(d.info.URL)
 	}
 	covered := p.renderer.link != ""
+	d.modal.confirms(&d.more.click)
 	shown := d.modal.Layout(gtx, covered, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(380))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(width, 0), Max: image.Pt(width, gtx.Constraints.Max.Y)}
@@ -136,7 +137,7 @@ func (p *chatInfo) collectibleContent(gtx layout.Context, d *collectibleDialog, 
 				})
 			}), vspace(16),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return d.header.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &d.header, gtx.Dp(4), func(gtx layout.Context) layout.Dimensions {
 					pointer.CursorPointer.Add(gtx.Ops)
 					title := l.Format("info.collectible_title", map[string]string{"username": mention})
 					return centeredLabel(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 0)

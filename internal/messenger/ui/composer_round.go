@@ -104,27 +104,28 @@ type roundDeparture struct {
 }
 
 type recordControl struct {
-	preview                     image.Rectangle
-	departure                   roundDeparture
-	window                      *recordingLayer
-	local                       recordingLayer
-	dim                         wdk.FloatTween
-	shade                       float32
-	video, visible              bool
-	save                        func(bool)
-	capture                     roundCapture
-	released                    <-chan struct{}
-	phase                       recordPhase
-	held                        time.Time
-	pointer                     pointer.ID
-	suppressed                  bool
-	holdVideo                   bool
-	menu                        contextMenu
-	open                        bool
-	dismiss, choice, flip, play surface
-	tips                        tooltips
-	fade                        wdk.FloatTween
-	still                       *image.RGBA
+	preview            image.Rectangle
+	departure          roundDeparture
+	window             *recordingLayer
+	local              recordingLayer
+	dim                wdk.FloatTween
+	shade              float32
+	video, visible     bool
+	save               func(bool)
+	capture            roundCapture
+	released           <-chan struct{}
+	phase              recordPhase
+	held               time.Time
+	pointer            pointer.ID
+	suppressed         bool
+	holdVideo          bool
+	menu               contextMenu
+	open               bool
+	dismiss            wdk.ClickArea
+	choice, flip, play surface
+	tips               tooltips
+	fade               wdk.FloatTween
+	still              *image.RGBA
 }
 
 func newRecordControl() recordControl {
@@ -455,13 +456,13 @@ func (c *messageComposer) layoutRecordOverlay(gtx layout.Context, p *chatPage, l
 	size := gtx.Constraints.Max
 	radius := gtx.Dp(12)
 	if b.open {
-		b.dismiss.click.Layout(gtx, func(gtx layout.Context) layout.Dimensions { return layout.Dimensions{Size: size} })
+		b.dismiss.Layout(gtx, size)
 	}
 	width := min(size.X, gtx.Dp(264))
 	right := max(width, size.X-gtx.Dp(16))
 	bottom := max(0, c.top-gtx.Dp(8))
 	rect := image.Rect(right-width, max(0, bottom-gtx.Dp(48)), right, bottom)
-	b.menu.Layout(gtx, b.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
+	b.menu.LayoutItems(gtx, b.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		overlayFill(gtx, p.menuBackdrop(), size, b.menu.bounds.Min, scheme(gtx).SurfaceContainerHigh, radius)

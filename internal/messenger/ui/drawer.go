@@ -14,7 +14,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/clip"
 	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
@@ -31,7 +30,7 @@ type drawer struct {
 	item    *overlay.Item
 	list    scroll.List
 	rows    map[drawerKey]*drawerRow
-	blocker widget.Clickable
+	blocker wdk.ClickArea
 	// badges draw the marks around the name: see App.badges.
 	badges badgesLayout
 }
@@ -172,9 +171,7 @@ func (d *drawer) Layout(gtx layout.Context, entries []drawerEntry, current secti
 	fillRect(gtx, sc.SurfaceContainerLow, size)
 	// Take the clicks on the panel itself, or they reach the scrim, which
 	// closes the drawer.
-	d.blocker.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Dimensions{Size: size}
-	})
+	d.blocker.Layout(gtx, size)
 
 	// Header: the account.
 	pad := gtx.Dp(16)

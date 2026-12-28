@@ -26,6 +26,7 @@ import (
 
 	"gioui.org/app"
 	"gioui.org/gpu"
+	"gioui.org/io/key"
 	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -1813,6 +1814,10 @@ func (a *App) Update(gtx layout.Context) {
 			if pick.Community {
 				a.openCommunity(pick.ID)
 			} else {
+				if a.chats.holdsKeyboard(gtx) {
+					// The chat's message field takes the keyboard.
+					gtx.Execute(key.FocusCmd{})
+				}
 				a.open(pick)
 			}
 		}

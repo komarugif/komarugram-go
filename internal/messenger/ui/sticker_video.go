@@ -195,6 +195,7 @@ func (d *stickerVideoDialog) layout(gtx layout.Context, p *chatPage, l localizat
 			d.qualities.Update(gtx)
 		}
 	}
+	d.modal.confirms(&d.save.click)
 	shown := d.modal.Layout(gtx, d.busy(), func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

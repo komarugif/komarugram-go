@@ -169,6 +169,7 @@ func (p *chatInfo) layoutPhoto(gtx layout.Context, l localization.Catalog) {
 	if !c.modal.Shown() {
 		return
 	}
+	c.modal.confirms(&c.yes.click)
 	shown := c.modal.Layout(gtx, c.sending, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(360))
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X

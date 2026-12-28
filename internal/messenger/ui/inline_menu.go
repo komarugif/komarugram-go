@@ -92,5 +92,8 @@ func (c *messageComposer) layoutInlineMenu(gtx layout.Context, p *chatPage, body
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
+	if d := c.drafts[p.chat]; d != nil {
+		m.menu.holder = &d.editor
+	}
 	layoutActionMenu(gtx, &m.menu, m.open, m.at, &m.dismiss, &m.panel, items, nil, 0, p.menuBackdrop())
 }

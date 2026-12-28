@@ -69,6 +69,7 @@ type forumPage struct {
 func newForumPage() *forumPage {
 	f := &forumPage{rows: map[int]*surface{}}
 	f.list.Axis = layout.Vertical
+	f.list.OneStop = true
 	return f
 }
 
@@ -130,7 +131,7 @@ func (a *App) layoutForum(gtx layout.Context, c model.Chat, l localization.Catal
 			click := gtx
 			click.Constraints = layout.Exact(image.Pt(max(0, header.X-avatarX), header.Y))
 			offset(click, image.Pt(avatarX, 0), func(gtx layout.Context) layout.Dimensions {
-				return f.header.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+				return clickTarget(gtx, &f.header, 0, func(gtx layout.Context) layout.Dimensions {
 					wdk.Semantic{Class: semantic.Button, Label: l.ChatTitle(c)}.Add(gtx.Ops)
 					pointer.CursorPointer.Add(gtx.Ops)
 					return layout.Dimensions{Size: gtx.Constraints.Max}

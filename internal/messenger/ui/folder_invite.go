@@ -243,6 +243,7 @@ func (p *chatPage) layoutFolderInvite(gtx layout.Context, l localization.Catalog
 			d.confirm(false, p.invalidate)
 		}
 	}
+	d.modal.confirms(&d.apply.click, &d.subscribe.click)
 	if !d.modal.Layout(gtx, d.joining, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		if !d.ready {

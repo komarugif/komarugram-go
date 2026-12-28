@@ -247,6 +247,7 @@ func (m *managePage) dialog(gtx layout.Context, l localization.Catalog) {
 	if unsaved && m.stay.Clicked(gtx) {
 		m.question.Close()
 	}
+	m.question.confirms(&m.yes.click)
 	m.question.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(400))
 		return m.question.Card(gtx, func(gtx layout.Context) layout.Dimensions {

@@ -59,6 +59,12 @@ type submenu struct {
 	// the pointer resting on it does not open again.
 	dismissed    int
 	hasDismissed bool
+	// holder has the keyboard while the menu it is of is open. opened is
+	// where the pointer was when a click, or a key, opened the submenu: it
+	// says nothing until it moves from there.
+	holder event.Tag
+	opened f32.Point
+	still  bool
 }
 
 // submenuSide is the side of parent where a submenu of width has room in the
@@ -84,6 +90,7 @@ func (s *submenu) show(row int) {
 	s.menu = contextMenu{}
 	s.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 	s.open, s.row, s.aiming = true, row, false
+	s.opened, s.still = s.at, true
 }
 
 // dismiss closes the submenu alone, for Escape, and reports whether it was
@@ -109,6 +116,9 @@ func (s *submenu) follow(gtx layout.Context, rowAt func(image.Point) int, has fu
 		if e, ok := ev.(pointer.Event); ok && e.Position != s.at {
 			s.at, s.moved = e.Position, gtx.Now
 		}
+	}
+	if s.still = s.still && s.at == s.opened; s.still && s.open {
+		return
 	}
 	hovered := rowAt(s.at.Round())
 	if hovered < 0 || s.open && s.at.Round().In(s.rect) {
@@ -169,7 +179,8 @@ func (s *submenu) layout(gtx layout.Context, open bool, parent image.Rectangle, 
 	y := max(margin, min(top-padding, viewport.Y-margin-size.Y))
 	s.rect = image.Rectangle{Min: image.Pt(x, y), Max: image.Pt(x, y).Add(size)}
 	radius := gtx.Dp(12)
-	s.menu.Layout(gtx, open && s.open && ok, s.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	s.menu.holder, s.menu.keys.Back = s.holder, s.dismiss
+	s.menu.LayoutItems(gtx, open && s.open && ok, s.rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		overlayFill(gtx, bd, size, s.menu.bounds.Min, scheme(gtx).SurfaceContainerHigh, radius)

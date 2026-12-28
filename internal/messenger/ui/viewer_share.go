@@ -175,10 +175,8 @@ func (v *mediaViewer) layoutShare(gtx layout.Context, l localization.Catalog) {
 func (v *mediaViewer) layoutWaiting(gtx layout.Context, l localization.Catalog, gone bool) {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-	v.backdrop.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		paint.Fill(gtx.Ops, v.backdropColor)
-		return layout.Dimensions{Size: size}
-	})
+	v.backdrop.Layout(gtx, size)
+	paint.Fill(gtx.Ops, v.backdropColor)
 	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if gone {
 			gtx.Constraints.Min = image.Point{}
@@ -195,7 +193,7 @@ func (v *mediaViewer) layoutWaiting(gtx layout.Context, l localization.Catalog, 
 // layoutLike draws the heart of a story, red once the account put it, and
 // how many put theirs.
 func layoutLike(gtx layout.Context, tips *tooltips, c *widget.Clickable, story model.Story, d int, l localization.Catalog) layout.Dimensions {
-	return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, c, d/2, func(gtx layout.Context) layout.Dimensions {
 		tip := l.T("viewer.tip_like")
 		if story.Liked {
 			tip = l.T("viewer.tip_unlike")

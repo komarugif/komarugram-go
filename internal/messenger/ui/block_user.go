@@ -115,6 +115,7 @@ func (b *userBlocking) layout(gtx layout.Context, l localization.Catalog) {
 	if !b.modal.Shown() {
 		return
 	}
+	b.modal.confirms(&b.confirm.click)
 	b.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))

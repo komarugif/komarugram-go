@@ -173,10 +173,12 @@ func (m *walletExplorer) layout(gtx layout.Context, l localization.Catalog) {
 		items = append(items, infoMenuItem{item: &m.items[i], icon: iconOpenInNew, text: explorer.host})
 	}
 	items = append(items, infoMenuItem{item: &m.help, icon: iconInfo, text: l.T("wallet.explorer_help")})
+	m.menu.holder = &m.dismissArea
 	layoutActionMenu(gtx, &m.menu, m.open, m.at, &m.dismissArea, &m.panel, items, nil, 0, nil)
 }
 
 func (m *walletExplorer) layoutGuide(gtx layout.Context, l localization.Catalog) {
+	m.guide.confirms(&m.close.click)
 	m.guide.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return m.guide.Card(gtx, func(gtx layout.Context) layout.Dimensions {

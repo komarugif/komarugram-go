@@ -241,7 +241,7 @@ func (c *messageComposer) itemMenuLayout(gtx layout.Context, l localization.Cata
 	h := 2*gtx.Dp(menuPadding) + len(m.shown)*gtx.Dp(menuItemHeight)
 	rect, corner := m.menu.Place(gtx, m.at, size, image.Pt(w, h))
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.LayoutItems(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
 		sc := scheme(gtx)
 		menuSize := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()

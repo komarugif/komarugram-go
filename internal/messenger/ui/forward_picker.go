@@ -328,6 +328,10 @@ func (f *forwardPicker) layout(gtx layout.Context, l localization.Catalog, targe
 		return f.layoutConfirmation(gtx, l, avatar)
 	}
 	sc := scheme(gtx)
+	if f.confirmed() {
+		f.modal.enter()
+	}
+	f.modal.confirms(&f.next.click)
 	shown := f.modal.Layout(gtx, f.busy, func(gtx layout.Context) layout.Dimensions {
 		width := min(gtx.Constraints.Max.X, gtx.Dp(420))
 		height := min(gtx.Constraints.Max.Y-gtx.Dp(48), gtx.Dp(560))
@@ -434,6 +438,7 @@ func (f *forwardPicker) layoutConfirmation(gtx layout.Context, l localization.Ca
 		}
 	}
 	sc := scheme(gtx)
+	f.modal.confirms(&f.confirm.click)
 	shown := f.modal.Layout(gtx, f.busy, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(420))
 		gtx.Constraints.Max.Y = max(0, gtx.Constraints.Max.Y-gtx.Dp(48))

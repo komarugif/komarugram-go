@@ -420,6 +420,7 @@ func (d *boostDialog) layout(gtx layout.Context, l localization.Catalog) {
 	if d.ask.modal.Shown() {
 		under = gtx.Disabled()
 	}
+	d.modal.confirms(&d.give.click, &d.retry.click)
 	shown := d.modal.Layout(under, d.giving, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(boostWidth)), min(gtx.Constraints.Max.Y, gtx.Dp(boostHeight)))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}
@@ -840,6 +841,7 @@ func (a *boostAsk) layout(gtx layout.Context, l localization.Catalog, chat model
 		words = l.Format("boost.reassign_text", map[string]string{"channel": "**" + l.ChatTitle(chat) + "**"})
 		confirm = l.T("boost.reassign")
 	}
+	a.modal.confirms(&a.confirm.click)
 	a.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		size := image.Pt(min(gtx.Constraints.Max.X, gtx.Dp(400)), min(gtx.Constraints.Max.Y, gtx.Dp(560)))
 		gtx.Constraints = layout.Constraints{Min: image.Pt(size.X, 0), Max: size}

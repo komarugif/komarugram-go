@@ -164,6 +164,7 @@ func (d *walletRecoveryDialog) updateResult() {
 }
 
 func (d *walletRecoveryDialog) layout(gtx layout.Context, l localization.Catalog) {
+	d.modal.confirmsPayment(&d.submit.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(440))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {

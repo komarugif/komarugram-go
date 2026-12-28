@@ -1253,7 +1253,7 @@ func (p *chatPage) audioPlate(gtx layout.Context, cover image.Image, size image.
 // nil: play, pause, or, while the file opens, the ring of a file's download,
 // whose cross cancels it.
 func (p *chatPage) audioButton(gtx layout.Context, vr *audioRow, state audioState, cover image.Image) layout.Dimensions {
-	return vr.button.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	return clickTarget(gtx, &vr.button, gtx.Dp(22), func(gtx layout.Context) layout.Dimensions {
 		return p.audioButtonFace(gtx, vr, state, cover, gtx.Dp(44))
 	})
 }

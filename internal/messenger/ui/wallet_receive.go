@@ -69,6 +69,7 @@ func (d *walletReceiveDialog) layout(gtx layout.Context, l localization.Catalog)
 	if !d.modal.Shown() {
 		return
 	}
+	d.modal.confirms(&d.copyAddress.click)
 	shown := d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(376))
 		return d.modal.Card(gtx, func(gtx layout.Context) layout.Dimensions {
