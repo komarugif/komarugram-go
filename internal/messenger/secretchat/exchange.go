@@ -247,7 +247,7 @@ func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
 				c.LastDate = c.Stream.Created
 			}
 		}
-		c.Ready = c.State == Established && c.ReceivedNotify && c.PeerLayer >= localLayer && !c.Unsupported
+		c.Ready = c.State == Established && c.ReceivedNotify && c.PeerLayer >= minimumLayer && !c.Unsupported
 		chats = append(chats, c.Chat)
 	}
 	return chats, rows.Err()

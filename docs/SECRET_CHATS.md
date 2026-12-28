@@ -145,7 +145,7 @@ to the native UI.
   queue entries remain. This also covers a cancelled first attempt.
 * gotd checks the DH group and both public values. Both roles mix 256
   local random bytes with the server random. The initial service packet
-  uses the layer 46 wrapper, advertises layer 73 and uses MTProto 2.0 in
+  uses the layer 46 wrapper, advertises layer 151 and uses MTProto 2.0 in
   both directions. The initiator uses x=0 and the participant x=8.
   `NotifyLayer` takes the first slot in the durable outbox.
 * `TestIndependentExchange` checks the shared key, little-endian
@@ -228,6 +228,11 @@ Replies use the peer's random message identifier on the wire and the
 signed local slot in the UI. The protected database stores only the link.
 The history resolves it inside one conversation, excluding expired and
 deleted targets. No quoted text is copied into the reply.
+Text formatting and caption entities use checked UTF-16 boundaries.
+Their protected rows disappear with the message. Peers on layer 73
+can still exchange text, bold, italics, code and links. Underlining,
+strikethrough, quotes and spoilers require an advertised layer of at
+least 151. A send with incompatible formatting fails before queuing.
 Each open private conversation has its own instance. Its source in
 `ui/secret_conversation.go` implements `model.ConversationStore` and
 `model.ComposerStore` with local snapshots and the private sender.

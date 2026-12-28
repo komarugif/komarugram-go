@@ -42,7 +42,7 @@ func (m *mutation) proposal() (offer, error) {
 
 func (m *mutation) maybeRenew() error {
 	s := &m.Stream
-	if !m.ReceivedNotify || m.PeerLayer < localLayer || s.Renewal != nil || s.Previous != nil || len(s.Gaps) > 0 {
+	if !m.ReceivedNotify || m.PeerLayer < minimumLayer || s.Renewal != nil || s.Previous != nil || len(s.Gaps) > 0 {
 		return nil
 	}
 	if s.Sent+s.Received >= 100 || s.Sent > 0 && m.now-s.Created >= 7*24*60*60 {

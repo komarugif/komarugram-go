@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/gotd/td/tg/e2e"
+	"komarugram/internal/messenger/model"
 )
 
 const maxTTL = 365 * 24 * 60 * 60
@@ -16,6 +17,7 @@ const maxTTL = 365 * 24 * 60 * 60
 // Message is private to this authorization. Date is zero while a send is
 // pending. Delivery, reading history and opening content are separate.
 type Message struct {
+	Entities []model.Entity
 	// One-based stream slot, negative for incoming. Wire IDs stay int64
 	// even on a system where local message IDs are 32 bits.
 	LocalID                                             int
@@ -43,6 +45,7 @@ const (
 )
 
 type Operation struct {
+	Entities     []model.Entity
 	Files        []Upload
 	Kind         OperationKind
 	ReplyTo      int // signed LocalID in this conversation
@@ -76,7 +79,7 @@ func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Messa
 	if op.Kind == History {
 		return h.history(ctx, &x)
 	}
-	if x.PeerLayer < localLayer || !x.ReceivedNotify {
+	if x.PeerLayer < minimumLayer || !x.ReceivedNotify {
 		return nil, ErrNotReady
 	}
 	if err := h.edit(ctx, &x, 0, func(m *mutation) error {
@@ -106,6 +109,7 @@ func (m *mutation) perform(op Operation) error {
 			one.Kind, one.Files = SendText, op.Files[i:i+1]
 			if i > 0 {
 				one.Text = ""
+				one.Entities = nil
 			}
 			if err := m.perform(one); err != nil {
 				return err
@@ -117,6 +121,9 @@ func (m *mutation) perform(op Operation) error {
 			return ErrOperation
 		}
 		msg := &e2e.DecryptedMessage{RandomID: randomID(), Message: op.Text, TTL: m.TTL}
+		if err := m.formatMessage(msg, op.Entities); err != nil {
+			return err
+		}
 		if len(op.Files) == 1 {
 			msg.TTL = mediaTTL(msg.TTL, op.Files[0].Media)
 		}
@@ -217,9 +224,10 @@ func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool,
 func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
 	now := max(x.Stream.Clock, h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
- COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata
+ COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities
  FROM secret_messages m LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
  LEFT JOIN secret_media a ON a.chat=m.chat AND a.random=m.random
+ LEFT JOIN secret_format f ON f.chat=m.chat AND f.random=m.random
  LEFT JOIN secret_messages t ON t.chat=m.chat AND t.random=r.target AND (t.expires=0 OR t.expires>?)
  WHERE m.chat=? AND (m.expires=0 OR m.expires>?) ORDER BY m.position,m.seq`, now, x.ID, now)
 	if err != nil {
@@ -234,10 +242,16 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 	next := 0
 	for rows.Next() {
 		var v Message
-		var payload, metadata []byte
+		var payload, metadata, entities []byte
 		var seq int
-		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata); err != nil {
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata, &entities); err != nil {
 			return nil, err
+		}
+		if len(entities) > 0 {
+			if json.Unmarshal(entities, &v.Entities) != nil {
+				return nil, ErrExchange
+			}
+			clear(entities)
 		}
 		if len(metadata) > 0 {
 			if err := json.Unmarshal(metadata, &v.Attachment); err != nil {

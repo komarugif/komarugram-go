@@ -42,6 +42,8 @@ type filesBox struct {
 	way   sendfiles.Way
 	// caption is the text of the message the files go with.
 	caption           widget.Editor
+	captionText       string
+	captionEntities   []model.Entity
 	paste             *byte
 	list              scroll.List
 	add, cancel, send surface
@@ -164,7 +166,12 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
 		b.group.SetValues([]string{"group"})
 		b.quality.SetValues(nil)
-		b.caption.SetText(c.draft(c.chat).editor.Text())
+		draft := c.draft(c.chat)
+		b.caption.SetText(draft.editor.Text())
+		b.captionText, b.captionEntities = "", nil
+		if model.IsSecretDialog(c.chat) && len(draft.entities) != 0 {
+			b.captionText, b.captionEntities = b.caption.Text(), slices.Clone(draft.entities)
+		}
 		// What is typed goes on after it.
 		end := b.caption.Len()
 		b.caption.SetCaret(end, end)
@@ -287,6 +294,7 @@ func boxThumbnail(ctx context.Context, ffmpeg string, f sendfiles.File) *image.R
 func (b *filesBox) close() {
 	b.generation++
 	b.files = nil
+	b.captionText, b.captionEntities = "", nil
 	b.modal.Hide()
 	if b.convert.job != nil {
 		b.convert.job.stop()
@@ -373,6 +381,37 @@ func (c *messageComposer) sendFiles(l localization.Catalog) {
 	c.submitFiles()
 }
 
+// A formatted private draft becomes the caption. Keep the UTF-16 ranges
+// aligned as it is edited in the attachment dialog.
+func (b *filesBox) syncCaption() {
+	if len(b.captionEntities) == 0 || b.captionText == b.caption.Text() {
+		return
+	}
+	caret, _ := b.caption.Selection()
+	b.captionEntities = shiftEntities(b.captionText, b.caption.Text(), b.captionEntities, caret)
+	b.captionText = b.caption.Text()
+}
+
+func (b *filesBox) trimmedEntities(caption string) []model.Entity {
+	b.syncCaption()
+	if caption == "" || len(b.captionEntities) == 0 {
+		return nil
+	}
+	raw := b.captionText
+	prefix, _, _ := strings.Cut(raw, caption)
+	start := u16Len(prefix)
+	end := start + u16Len(caption)
+	var out []model.Entity
+	for _, e := range b.captionEntities {
+		left, right := max(start, e.Offset), min(end, e.Offset+e.Length)
+		if left < right {
+			e.Offset, e.Length = left-start, right-left
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 // submitFiles sends what the box holds, as it is.
 func (c *messageComposer) submitFiles() {
 	b := &c.files
@@ -382,7 +421,7 @@ func (c *messageComposer) submitFiles() {
 		paths[i] = f.Path
 	}
 	way := b.way
-	c.submit(c.chat, model.OutgoingMessage{Text: caption, Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
+	c.submit(c.chat, model.OutgoingMessage{Text: caption, Entities: b.trimmedEntities(caption), Files: &model.OutgoingFiles{Paths: paths, Documents: way.Documents, Group: way.Group, HighQuality: way.HighQuality, Animated: boxAnimated(b.files), Spoilers: boxSpoilers(b.files, way), SilentAsVideo: c.silentAsVideo != nil && c.silentAsVideo()}})
 	for _, path := range paths {
 		if _, temporary := c.pasted[path]; temporary {
 			c.uploading[path] = true
@@ -701,7 +740,8 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 					gtx.Constraints.Min.X = gtx.Constraints.Max.X
 					return layout.Inset{Top: 10, Bottom: 10, Left: 14, Right: 14}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						gtx.Constraints.Max.Y = gtx.Dp(112)
-						return flatEditor(gtx, &b.caption, l.T("files.caption"))
+						b.syncCaption()
+						return formattedEditor(gtx, &b.caption, l.T("files.caption"), b.captionEntities)
 					})
 				}),
 			)

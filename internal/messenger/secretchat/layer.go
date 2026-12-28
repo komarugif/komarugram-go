@@ -17,7 +17,12 @@ import (
 
 // Start at Telegram's initial wrapper layer and advertise MTProto 2.0.
 // Raising the advertised layer requires supporting its new constructors.
-const initialLayer, localLayer = 46, 73
+const (
+	initialLayer = 46
+	minimumLayer = 73  // Keep previously negotiated conversations usable.
+	formatLayer  = 151 // Includes spoilers and the full composer formatting set.
+	localLayer   = formatLayer
+)
 
 var errPacket = errors.New("secret chat: invalid service packet")
 

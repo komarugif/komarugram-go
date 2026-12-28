@@ -54,6 +54,11 @@ func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
 			location BLOB, body BLOB, PRIMARY KEY(chat,random));
 		CREATE TRIGGER IF NOT EXISTS secret_forget_media AFTER DELETE ON secret_messages
 		BEGIN DELETE FROM secret_media WHERE chat=OLD.chat AND random=OLD.random; END;
+		CREATE TABLE IF NOT EXISTS secret_format (
+			chat INTEGER NOT NULL, random INTEGER NOT NULL, entities BLOB NOT NULL,
+			PRIMARY KEY(chat,random));
+		CREATE TRIGGER IF NOT EXISTS secret_forget_format AFTER DELETE ON secret_messages
+		BEGIN DELETE FROM secret_format WHERE chat=OLD.chat AND random=OLD.random; END;
 		CREATE INDEX IF NOT EXISTS secret_last_date ON secret_messages(chat,date DESC,expires);
 		CREATE INDEX IF NOT EXISTS secret_unread ON secret_messages(chat) WHERE outgoing=0 AND seen=0;
 		CREATE INDEX IF NOT EXISTS secret_expiry ON secret_messages(expires) WHERE expires>0;`); err != nil {
@@ -96,7 +101,7 @@ func (i *Inbox) LocalHistory(ctx context.Context, id int) ([]Message, error) {
 		return nil, err
 	}
 	defer x.erase()
-	if x.State != Established || !x.ReceivedNotify || x.PeerLayer < localLayer {
+	if x.State != Established || !x.ReceivedNotify || x.PeerLayer < minimumLayer {
 		return nil, ErrNotReady
 	}
 	if x.Unsupported {

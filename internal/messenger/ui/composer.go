@@ -807,7 +807,7 @@ drained:
 	if !d.sending && permissions.Allows(model.SendText) {
 		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
-		if !c.textOnly() && p.secret == nil {
+		if !c.textOnly() {
 			c.editKeys(gtx, chat, d, p)
 		}
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
@@ -1182,6 +1182,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			p.toast.Show(l.T("secret_chat.offline"))
 		} else if p.secret != nil && errors.Is(d.err, model.ErrMediaTooLarge) {
 			p.toast.Show(l.T("secret_chat.too_large"))
+		} else if p.secret != nil && d.err == secretchat.ErrUnsupported {
+			p.toast.Show(l.T("secret_chat.format_unsupported"))
 		} else if p.secret != nil && d.err == secretchat.ErrOperation {
 			p.toast.Show(l.T("secret_chat.failed"))
 		} else {

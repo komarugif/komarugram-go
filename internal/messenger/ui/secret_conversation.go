@@ -102,7 +102,7 @@ func (s *secretConversation) SendPermissions(id int64) model.SendPermissions {
 	return model.SendPermissions{Unavailable: id != s.id, Default: model.SendAll &^ privateSendKinds}
 }
 func (s *secretConversation) Send(ctx context.Context, id int64, m model.OutgoingMessage) error {
-	if id != s.id || model.SecretChatID(id) == 0 || len(m.Entities) != 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
+	if id != s.id || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
 		return secretchat.ErrOperation
 	}
 	if enabled, online, _ := s.store.SecretStatus(); !enabled || !online {
@@ -122,12 +122,12 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 		}
 		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
-		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Text: m.Text, ReplyTo: int(m.ReplyTo)})
+		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Text: m.Text, Entities: m.Entities, ReplyTo: int(m.ReplyTo)})
 	}
 	// After local commit the outbox owns the message. Retry its stored
 	// packet via the message menu, never submit the same text a second time.
 	if err != nil && len(messages) == 0 {
-		if err == model.ErrMediaTooLarge {
+		if err == model.ErrMediaTooLarge || err == secretchat.ErrUnsupported {
 			return err
 		}
 		return secretchat.ErrOperation
@@ -242,7 +242,7 @@ func (p *secretPage) busy(a *App) bool {
 		return false
 	}
 	c := p.page.composer
-	return p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
+	return p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.link.modal.Shown() || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {
@@ -355,6 +355,8 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		}
 		if v.UnsupportedMedia {
 			m.Text = l.T("secret_chat.media")
+		} else if v.Outgoing || v.Read || v.TTL == 0 {
+			m.Entities = v.Entities
 		}
 		if !v.Outgoing && !v.Read && v.TTL > 0 {
 			m.Text = l.T("secret_chat.hidden")

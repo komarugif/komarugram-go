@@ -2588,6 +2588,7 @@
 "secret_chat.latitude" = "Широта (от −90 до 90)";
 "secret_chat.longitude" = "Долгота (от −180 до 180)";
 "secret_chat.screenshot" = "Собеседник сделал снимок экрана.";
+"secret_chat.format_unsupported" = "Устройство собеседника не поддерживает это форматирование. Сообщение не отправлено.";
 "secret_chat.hidden" = "Отметьте сообщение прочитанным, чтобы запустить таймер и увидеть текст";
 "secret_chat.pending" = "Ожидает отправки";
 "secret_chat.sent" = "Отправлено";

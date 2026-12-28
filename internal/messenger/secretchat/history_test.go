@@ -5,6 +5,7 @@ package secretchat
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -188,7 +189,7 @@ func TestHistoryWithDelayedAcknowledgement(t *testing.T) {
 	b.want(t, id, "hi", "123", "456")
 	a.restart(t)
 	local, err := a.local.LocalHistory(t.Context(), id)
-	if err != nil || len(local) != 3 || local[1] != v[1] || local[2] != v[2] {
+	if err != nil || !reflect.DeepEqual(local, v) {
 		t.Fatal("offline history changed on restart", err)
 	}
 }

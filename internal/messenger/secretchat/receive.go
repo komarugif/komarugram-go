@@ -214,9 +214,9 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 	m.PeerLayer = max(m.PeerLayer, l.Layer)
 	switch msg := l.Message.(type) {
 	case *e2e.DecryptedMessage:
-		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, msg.GroupedID)
+		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, msg.GroupedID, msg.Entities)
 	case *e2e.DecryptedMessage46:
-		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, 0)
+		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, 0, msg.Entities)
 	case *e2e.DecryptedMessageService:
 		if _, ok := msg.Action.(*e2e.DecryptedMessageActionScreenshotMessages); ok {
 			if err := m.insert(p.ID, p.Date, 0, "", false, true, 0); err != nil {
@@ -229,7 +229,7 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 	return ErrUnsupported
 }
 
-func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass, reply, group int64) error {
+func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass, reply, group int64, entities []e2e.MessageEntityClass) error {
 	if ttl < 0 || ttl > maxTTL {
 		return ErrExchange
 	}
@@ -253,13 +253,16 @@ func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMes
 	if !validText(text) {
 		return ErrUnsupported
 	}
+	if err := m.storeFormatting(p.ID, text, entities, false); err != nil {
+		return err
+	}
 	return m.insert(p.ID, p.Date, ttl, text, false, placeholder, reply)
 }
 
 func (m *mutation) action(action e2e.DecryptedMessageActionClass, date int) error {
 	switch a := action.(type) {
 	case *e2e.DecryptedMessageActionNotifyLayer:
-		if a.Layer < localLayer {
+		if a.Layer < minimumLayer {
 			return ErrUnsupported
 		}
 		m.PeerLayer = max(m.PeerLayer, a.Layer)

@@ -50,7 +50,7 @@ func (d *privateDemo) SecretFiles(ctx context.Context, id int64, m model.Outgoin
 	if id != model.SecretDialogID(d.state.ID) || m.Path == "" && m.Files == nil {
 		return nil, secretchat.ErrOperation
 	}
-	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Text: m.Text, ReplyTo: int(m.ReplyTo)})
+	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Text: m.Text, ReplyTo: int(m.ReplyTo), Entities: m.Entities})
 }
 
 func (d *privateDemo) SecretStatus() (bool, bool, uint64) { return true, !d.offline, 1 }
@@ -160,11 +160,13 @@ func TestSecretPageInput(t *testing.T) {
 		p.page.menuDo(layout.Context{Ops: new(op.Ops), Source: router.Source()}, actionReply, msg, l)
 		draft.editor.SetText("only here")
 		frame()
+		draft.editor.SetCaret(0, 4)
+		p.page.composer.applyFormat(layout.Context{Ops: new(op.Ops), Source: router.Source()}, draft, formatAction{kind: model.EntityBold})
 		clickLabel(t, &router, l.T("composer.send"), 0)
 		frame()
 		settleBubble()
 		frame()
-		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].ReplyTo != -2 || d.operations[0].Text != "only here" || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
+		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].ReplyTo != -2 || d.operations[0].Text != "only here" || len(d.operations[0].Entities) != 1 || d.operations[0].Entities[0].Kind != model.EntityBold || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
 			t.Fatal("private send")
 		}
 		p.page.menuDo(layout.Context{}, actionDelete, msg, l)
@@ -268,9 +270,16 @@ func TestSecretPageInput(t *testing.T) {
 			t.Fatal("search retained expired result")
 		}
 		p.page.closeChatSearch()
-		c.submit(p.chat.ID, model.OutgoingMessage{Files: &model.OutgoingFiles{Paths: []string{"test.png"}}, Text: "caption", ReplyTo: -3})
+		draft = c.draft(p.chat.ID)
+		draft.editor.SetText("  😺 caption ")
+		frame()
+		draft.reply = &p.data.history.Messages[1]
+		draft.entities = []model.Entity{{Kind: model.EntitySpoiler, Offset: 5, Length: 7}}
+		c.files.addPaths(c, []string{pictureFile(t, t.TempDir(), "test.png", 120, 85, 1)}, false)
+		waitFor(t, "private photo selection", frame, func() bool { return c.files.ready() })
+		c.sendFiles(l)
 		waitFor(t, "private photo", frame, func() bool { return !c.draft(p.chat.ID).sending })
-		if len(d.operations) != 4 || d.operations[3].Kind != secretchat.SendFiles || d.operations[3].Text != "caption" || d.operations[3].ReplyTo != -3 {
+		if len(d.operations) != 4 || d.operations[3].Kind != secretchat.SendFiles || d.operations[3].Text != "😺 caption" || d.operations[3].ReplyTo != -3 || len(d.operations[3].Entities) != 1 || d.operations[3].Entities[0].Offset != 3 {
 			t.Fatal("photo bypassed private sender")
 		}
 		p.clear()
@@ -318,6 +327,7 @@ func TestRenderSecretChats(t *testing.T) {
 			{"contact", "chat", secretchat.Established, "composer.send"},
 			{"cards", "chat", secretchat.Established, ""},
 			{"search", "chat", secretchat.Established, ""},
+			{"format", "chat", secretchat.Established, ""},
 			{"empty", "chat", secretchat.Established, "secret_chat.key"},
 			{"setup", "setup", secretchat.Invited, ""},
 			{"phone", "chat", secretchat.Established, "composer.send"},
@@ -340,6 +350,12 @@ func TestRenderSecretChats(t *testing.T) {
 			size := image.Pt(920, 740)
 			if tc.name == "phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
+			}
+			if tc.name == "format" {
+				p.messages[0].Entities = []model.Entity{{Kind: model.EntityBold, Length: 7}}
+				p.messages[1].Entities = []model.Entity{{Kind: model.EntityItalic, Offset: 4, Length: 7}}
+				p.messages[2].Entities = []model.Entity{{Kind: model.EntitySpoiler, Offset: 8, Length: 9}}
+				p.messages[3].Entities = []model.Entity{{Kind: model.EntityCode, Length: len([]rune(p.messages[3].Text))}}
 			}
 			if tc.name == "cards" {
 				p.messages[0].Text, p.messages[1].Text, p.messages[2].Text = "", "", ""

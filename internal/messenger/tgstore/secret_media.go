@@ -68,7 +68,7 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 	if !enabled || !online || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) > 0 {
 		return nil, secretchat.ErrOperation
 	}
-	op := secretchat.Operation{Kind: secretchat.SendFiles, ReplyTo: int(m.ReplyTo), Text: m.Text}
+	op := secretchat.Operation{Kind: secretchat.SendFiles, ReplyTo: int(m.ReplyTo), Text: m.Text, Entities: m.Entities}
 	if item := m.Item; item != nil {
 		src := item.Media
 		if src.Key.ChatID != 0 || src.Media == nil || (src.Kind != model.MessageSticker && src.Kind != model.MessageGIF) {

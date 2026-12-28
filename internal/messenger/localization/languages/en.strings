@@ -2448,6 +2448,7 @@
 "secret_chat.latitude" = "Latitude (−90 to 90)";
 "secret_chat.longitude" = "Longitude (−180 to 180)";
 "secret_chat.screenshot" = "Your chat partner took a screenshot.";
+"secret_chat.format_unsupported" = "The other device does not support this formatting. The message was not sent.";
 "secret_chat.hidden" = "Mark as read to reveal this timed message";
 "secret_chat.pending" = "Pending";
 "secret_chat.sent" = "Sent";
