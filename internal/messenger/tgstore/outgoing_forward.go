@@ -23,6 +23,9 @@ type outgoingForward struct {
 }
 
 func (s *Store) queueForward(ctx context.Context, from int64, ids []model.MessageID, to int64, wait bool, options model.ForwardOptions) error {
+	if model.IsSecretDialog(from) || model.IsSecretDialog(to) {
+		return errUnknownPeer
+	}
 	options.DropCaptions = options.DropCaptions && options.DropAuthor
 	options.DropAlbumCaptions = maps.Clone(options.DropAlbumCaptions)
 	if len(ids) == 0 {

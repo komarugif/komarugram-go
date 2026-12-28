@@ -48,6 +48,7 @@ import (
 	"komarugram/internal/messenger/peerbadges"
 	"komarugram/internal/messenger/preferences"
 	"komarugram/internal/messenger/proxy"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/internal/miniappprefs"
 	"komarugram/internal/notify"
@@ -60,6 +61,7 @@ import (
 
 // App is the messenger window content.
 type App struct {
+	secrets       secretPage
 	recentFor     int64
 	journal       *accountJournal
 	quit          func()
@@ -942,6 +944,9 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.settings.menus = newMenuSettings(a.menuPrefs, a.preferences.SetMenus, menuCatalogs, &a.settings.toast)
 	a.security = a.settings.security
+	if private, ok := store.(secretStore); ok {
+		a.secrets = secretPage{store: private, invalidate: w.Invalidate, dirty: true}
+	}
 	if services.Security != nil {
 		a.unsubscribe = append(a.unsubscribe, services.Security.Subscribe(w.Invalidate))
 	}
@@ -1368,6 +1373,7 @@ func (a *App) messageFilter() *messageFilter {
 
 // Close releases process-wide subscriptions when this window closes.
 func (a *App) Close() {
+	a.secrets.clear()
 	a.closeJournal()
 	for i := range a.mediaLeases {
 		a.mediaLeases[i].drop()
@@ -1649,6 +1655,9 @@ func hostTheme(mode themeMode) appwindow.Theme {
 
 // Update implements appwindow.Content.
 func (a *App) Update(gtx layout.Context) {
+	if a.windowLocked != nil && a.windowLocked.Load() {
+		a.secrets.clear()
+	}
 	if a.quitShortcut(gtx) {
 		return
 	}
@@ -1667,6 +1676,11 @@ func (a *App) Update(gtx layout.Context) {
 	if a.security != nil && a.security.manager != nil {
 		state := a.security.manager.State()
 		if state.Enabled && !state.Unlocked {
+			// First-use migration temporarily shows the encryption progress
+			// screen. Return to the confirmation once the form finishes.
+			if !(state.Encrypting && a.secrets.screen == "setup" && a.secrets.setup.running) {
+				a.secrets.clear()
+			}
 			if a.wallet != nil {
 				a.wallet.dismissOverlays()
 			}
@@ -1677,6 +1691,7 @@ func (a *App) Update(gtx layout.Context) {
 		}
 	}
 	if a.updateVisualLock(gtx) {
+		a.secrets.clear()
 		if a.wallet != nil {
 			a.wallet.dismissOverlays()
 		}
@@ -1689,6 +1704,9 @@ func (a *App) Update(gtx layout.Context) {
 	// What follows reads the account's cache, as Layout does: nothing of it
 	// while the cache is compacted.
 	if a.compacting() {
+		return
+	}
+	if a.secrets.update(a, gtx) {
 		return
 	}
 	if d := a.inline.dialog; d != nil {
@@ -1751,7 +1769,11 @@ func (a *App) Update(gtx layout.Context) {
 	default:
 	}
 	a.updateReturn(gtx)
-	a.shownChat.Store(a.selected)
+	if a.secrets.inChat() {
+		a.shownChat.Store(a.secrets.chat.ID)
+	} else {
+		a.shownChat.Store(a.selected)
+	}
 	a.shortcutEvents(gtx)
 	folders := a.store.Folders()
 	if t := a.chats.tags; t != nil {
@@ -1973,6 +1995,9 @@ func (a *App) openNavigation(gtx layout.Context, sec section) {
 }
 
 func (a *App) openSection(gtx layout.Context, sec section) {
+	if a.secrets.inChat() && sec.kind != sectionAll {
+		a.secrets.leave()
+	}
 	if !sec.showsChats() {
 		a.cancelRecordings()
 	}
@@ -2101,6 +2126,9 @@ func (a *App) cancelRecordings() {
 }
 
 func (a *App) open(pick chatPick) {
+	if a.secrets.inChat() {
+		a.secrets.leave()
+	}
 	if a.history != nil {
 		// Over the same chat too: its message is what is asked for.
 		a.history.closeEdits()
@@ -2358,6 +2386,15 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.compaction.Layout(gtx, a.catalog())
 		return
 	}
+	if a.secrets.screen != "" && !a.secrets.inChat() {
+		a.news.hideSite()
+		a.slide.forget()
+		a.drop = fileDrop{}
+		pagevideo.Cover(gtx, true)
+		a.window.SetCaptureExcluded(a.preferences.Global().StreamerMode)
+		a.secrets.layout(gtx, a.catalog())
+		return
+	}
 	a.tellGhost()
 	a.autoRead.update(gtx, a)
 	if a.thread != nil {
@@ -2543,6 +2580,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			if newsIndex {
 				return a.news.layoutIndex(gtx, a, narrow)
 			}
+			a.chats.secrets = &a.secrets
 			return a.chats.Layout(gtx, a.section, folders, chats, a.selected, narrow, a.catalog())
 		})
 		x += listPx
@@ -2749,6 +2787,11 @@ func (a *App) pageToast() *toast {
 // layoutPage draws the page right of the chat list: a chat's, its
 // comments, or a section's.
 func (a *App) layoutPage(gtx layout.Context) layout.Dimensions {
+	if a.secrets.inChat() {
+		// A slide keeps the last page's drawing commands for replay.
+		a.slide.forget()
+		return a.secrets.layoutConversation(a, gtx, a.catalog(), a.window.Motion.AnimationsEnabled())
+	}
 	return a.slide.layout(gtx, a.pageOpen)
 }
 
@@ -3324,6 +3367,16 @@ func (a *App) menuPrefs() preferences.Menus { return a.preferences.Global().Menu
 // configureInfo wires p, the info of a profile, to the window: the
 // dialog of a chat's, or the page of the account's own.
 func (a *App) configureInfo(p *chatInfo, store model.Store) {
+	if a.secrets.store != nil && p == a.info {
+		p.secretView = &a.secrets
+		p.offerSecret = func(c model.Chat) bool {
+			ok, _, _ := a.secrets.store.SecretStatus()
+			return ok && c.Kind == model.KindUser && c.ID > 0 && c.ID != store.Me().ID && c.Title != "" && !a.secrets.inChat()
+		}
+		p.startSecret = func(c model.Chat) {
+			a.secrets.open(model.Chat{Kind: model.KindSecret, SecretPeer: c.ID, Title: c.Title}, secretchat.Chat{}, "start")
+		}
+	}
 	p.manageDelete = func(c model.Chat) {
 		if a.removal.store != nil && !a.removal.busy {
 			a.removal.open(c, false)

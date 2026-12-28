@@ -91,6 +91,9 @@ func (c *messageComposer) readClipboard(gtx layout.Context, target event.Tag) (b
 }
 
 func (c *messageComposer) pasteAttachment(typ string, content []byte) (bool, error) {
+	if c.textOnly() {
+		return false, nil
+	}
 	switch typ {
 	case clipboard.TypeURIList:
 		if paths := localPaths(string(content)); len(paths) > 0 {

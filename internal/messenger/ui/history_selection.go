@@ -208,6 +208,9 @@ func (p *chatPage) rowAt(y float32) int {
 	return index
 }
 func (p *chatPage) selectionEvents(gtx layout.Context) {
+	if p.secret != nil {
+		return
+	}
 	s := &p.selection
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: s, Kinds: pointer.Press | pointer.Drag | pointer.Release | pointer.Cancel})

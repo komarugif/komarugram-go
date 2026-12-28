@@ -20,6 +20,7 @@ import (
 	"komarugram/internal/messenger/historylog"
 	"komarugram/internal/messenger/langpack"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 	"komarugram/internal/messenger/security"
 	"komarugram/pkg/dcpool"
 	"komarugram/pkg/middlewares/readonly"
@@ -496,9 +497,29 @@ func (s *Store) Attach(client *telegram.Client) {
 }
 
 func (s *Store) Updates() *updates.Manager {
+	return updates.New(s.updateConfig())
+}
+
+// UpdatesWithInbox is the account's update path once a protected secret
+// inbox is available. The host must create a fresh manager on reconnect.
+func (s *Store) UpdatesWithInbox(inbox *secretchat.Inbox) *secretchat.Manager {
+	s.ghost.mu.Lock()
+	readOnly := s.ghost.silent
+	s.ghost.mu.Unlock()
+	return secretchat.NewManager(s.updateConfig(), inbox, readOnly)
+}
+
+func (s *Store) RunSecrets(ctx context.Context, api secretchat.ExchangeAPI, inbox *secretchat.Inbox) error {
+	s.secretConnected.Store(true)
+	s.secretChanged()
+	defer func() { s.secretConnected.Store(false); s.secretChanged() }()
+	return s.Secrets.Run(ctx, api, inbox, s.secretChanged)
+}
+
+func (s *Store) updateConfig() updates.Config {
 	// It starts from the state kept, and brings what was missed since.
 	s.history.held.Store(false)
-	return updates.New(updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
+	return updates.Config{Handler: telegram.UpdateHandlerFunc(s.Handle), Storage: s.newUpdateStates(), AccessHasher: s.Cache(), MaxChannelDifferenceConcurrency: 2,
 		OnTooLong: func() {
 			s.endLive(0)
 			s.reloadDialogs()
@@ -509,7 +530,7 @@ func (s *Store) Updates() *updates.Manager {
 			s.resync(chat)
 			// Mentions and reactions may be among what was missed.
 			s.refreshMarks(chat)
-		}})
+		}}
 }
 
 // endLive ends the live span of chat, or of every chat for 0: updates were
@@ -950,6 +971,9 @@ func (s *Store) reveal(chat int64, id model.MessageID, atEnd bool) {
 }
 
 func (s *Store) History(chat int64) model.History {
+	if model.IsSecretDialog(chat) {
+		return model.History{}
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1010,6 +1034,9 @@ func (s *Store) Layouts(chat int64, env model.RenderEnvironment) []model.Message
 	return ls
 }
 func (s *Store) LoadOlder(chat int64) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		s.loadOlderComments(chat)
 		return
@@ -1017,6 +1044,9 @@ func (s *Store) LoadOlder(chat int64) {
 	s.page(chat, -1)
 }
 func (s *Store) LoadNewer(chat int64) {
+	if model.IsSecretDialog(chat) {
+		return
+	}
 	if isThread(chat) {
 		s.loadNewerComments(chat)
 		return
@@ -2017,6 +2047,10 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		var chat int64
 		fresh := false
 		switch u := u.(type) {
+		case *tg.UpdateEncryption:
+			// A provisioned account routes these to the inbox instead.
+			s.Secrets.Observe(u.Chat, s.Me().ID)
+			s.secretChanged()
 		case *tg.UpdateWalletState:
 			s.applyWalletUpdate(u.State)
 		case *tg.UpdateWalletGaslessInfo:
@@ -2800,6 +2834,9 @@ func (s *Store) Disconnect() {
 // HistorySince avoids copying the entire loaded history on animation frames.
 // Status flags are always returned; message snapshots change only on mutation.
 func (s *Store) HistorySince(chat int64, revision uint64) (model.History, bool) {
+	if model.IsSecretDialog(chat) {
+		return model.History{}, false
+	}
 	c := s.history
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -97,6 +97,9 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 	if selection != nil {
 		var active bool
 		status, active = selection.chatStatusLine(gtx, c, false, l)
+		if selection.secret != nil {
+			status, active = l.T("secret_chat.title"), true
+		}
 		if active {
 			statusColor = sc.Primary.Color
 		}
@@ -160,6 +163,12 @@ func layoutChatPageHead(gtx layout.Context, c model.Chat, l localization.Catalog
 		var before, after layout.Widget
 		if badges != nil && head == nil {
 			before, after = badges(c.Badges, title, 18, false)
+		}
+		if c.Kind == model.KindSecret {
+			before = func(gtx layout.Context) layout.Dimensions {
+				px := gtx.Dp(17)
+				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, secretAccent(gtx)) })
+			}
 		}
 		return withBadges(gtx, before, func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, title, token.TypestyleTitleMediumEmphasized, sc.Surface.OnColor, 1)

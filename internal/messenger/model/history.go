@@ -172,6 +172,8 @@ type Message struct {
 	GroupedID       int64
 	Media           *MessageMedia
 	ContentRevision uint64
+	// LocalStatus is a transient annotation beside the message time.
+	LocalStatus string `json:"-"`
 	// NoForwards is set when the message protects its content: it cannot
 	// be forwarded or saved.
 	NoForwards bool `json:",omitempty"`

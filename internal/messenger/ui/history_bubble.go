@@ -1028,6 +1028,9 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 // footerText is the line of a message's time: who signed it, whether it
 // was edited or deleted, with the look's marks, and the time.
 func footerText(gtx layout.Context, m model.Message, l localization.Catalog) string {
+	if m.LocalStatus != "" {
+		return m.LocalStatus + " · " + m.Date.Local().Format(timeFormat(gtx))
+	}
 	look := lookOf(gtx)
 	key := footerKey{date: m.Date.Unix(), format: timeFormat(gtx), author: m.PostAuthor}
 	_, key.zone = m.Date.Local().Zone()

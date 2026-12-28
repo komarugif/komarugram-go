@@ -107,6 +107,7 @@ var (
 	iconOpenInBrowser = wdk.RequireIconWidget(icons.ActionOpenInBrowser)
 	iconPalette       = wdk.RequireIconWidget(icons.ImagePalette)
 	iconPrivacy       = wdk.RequireIconWidget(icons.ActionLock)
+	iconSecretKey     = wdk.RequireIconWidget(icons.CommunicationVPNKey)
 	iconPower         = wdk.RequireIconWidget(icons.DeviceBatteryStd)
 	iconGraphics      = wdk.RequireIconWidget(icons.HardwareMemory)
 	iconNotifications = wdk.RequireIconWidget(icons.SocialNotifications)

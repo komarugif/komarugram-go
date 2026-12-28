@@ -204,9 +204,13 @@ func (m OutgoingMessage) Validate() error {
 	return nil
 }
 
-type ComposerStore interface {
-	Picker(context.Context, PickerRequest) (PickerPage, error)
+type MessageSender interface {
 	Send(context.Context, int64, OutgoingMessage) error
+}
+
+type ComposerStore interface {
+	MessageSender
+	Picker(context.Context, PickerRequest) (PickerPage, error)
 }
 
 // UploadStatus is how far a file on its way to Telegram went: Done bytes of

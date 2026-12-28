@@ -370,6 +370,7 @@ const fieldMenuWidth = 320
 // openFieldMenu opens the menu at pos in the field, when text is selected or
 // for a finger.
 func (c *messageComposer) openFieldMenu(gtx layout.Context, d *messageDraft, pos image.Point, touch bool) {
+	touch = touch || c.textOnly()
 	if s, e := d.editor.Selection(); s == e && !touch {
 		return
 	}
@@ -418,6 +419,7 @@ func (c *messageComposer) layoutFieldMenu(gtx layout.Context, d *messageDraft, p
 		area.Pop()
 	}
 	edits, formats := m.shown(d)
+	formats = formats && !c.textOnly()
 	width := unit.Dp(fieldMenuWidth)
 	if !formats {
 		width = 200 // There are no shortcuts beside the texts.

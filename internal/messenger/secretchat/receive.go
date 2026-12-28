@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package secretchat
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+
+	mt "github.com/gotd/td/crypto"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tg/e2e"
+)
+
+const maxGap = 64
+
+// Store only authenticated, out-of-order layers in the protected database.
+// A resend request inside a gap has already been acted on.
+type buffered struct {
+	ID          int64
+	Date        int
+	Layer       []byte
+	Fingerprint int64
+}
+
+func (x *exchange) decrypt(msg tg.EncryptedMessageClass) (buffered, error) {
+	packet := msg.GetBytes()
+	keys := [][]byte{x.Key, x.Stream.Previous}
+	if r := x.Stream.Renewal; r != nil {
+		keys = append(keys, r.Candidate)
+	}
+	for _, key := range keys {
+		if len(key) != 256 {
+			continue
+		}
+		data, err := openLayer(mt.Key(key), !x.Initiator, packet)
+		if err == nil {
+			return buffered{ID: msg.GetRandomID(), Date: msg.GetDate(), Layer: data, Fingerprint: int64(binary.LittleEndian.Uint64(packet))}, nil
+		}
+	}
+	return buffered{}, errPacket
+}
+
+func (h *Handshake) receive(ctx context.Context, x *exchange, e Event) error {
+	var err error
+	switch u := e.Update.(type) {
+	case *tg.UpdateEncryptedMessagesRead:
+		err = h.edit(ctx, x, e.ID, func(m *mutation) error {
+			if u.MaxDate <= 0 {
+				return nil
+			}
+			at := m.timestamp(u.Date)
+			if u.MaxDate >= m.Stream.PeerRead {
+				m.Stream.PeerRead, m.Stream.PeerReadAt = u.MaxDate, at
+				m.Stream.PeerReadBefore = m.Stream.Attempted
+			}
+			return m.markRead(true, u.MaxDate, at)
+		})
+	case *tg.UpdateNewEncryptedMessage:
+		packet, openErr := x.decrypt(u.Message)
+		if openErr != nil {
+			_, err = h.inbox.db.ExecContext(ctx, "UPDATE secret_inbox SET quarantine=1 WHERE id=?", e.ID)
+			return err
+		}
+		err = h.edit(ctx, x, e.ID, func(m *mutation) error { return m.accept(packet) })
+	default:
+		// A lifecycle update arriving between passes belongs to the next drain.
+		return nil
+	}
+	if errors.Is(err, ErrExchange) {
+		return h.abort(ctx, x, e.ID)
+	}
+	if errors.Is(err, ErrUnsupported) {
+		// The transaction may have touched several buffered packets. Preserve
+		// the last committed state and the original event for a newer client.
+		saved, loadErr := h.load(ctx, x.ID)
+		if loadErr != nil {
+			return loadErr
+		}
+		defer saved.erase()
+		saved.Unsupported = true
+		return errors.Join(err, h.save(ctx, &saved, 0))
+	}
+	return err
+}
+
+func (m *mutation) timestamp(date int) int64 {
+	if date <= 0 {
+		return m.now
+	}
+	return min(m.now, int64(date))
+}
+
+func (m *mutation) accept(p buffered) error {
+	ack, seq, err := sequence(p.Layer, m.Initiator)
+	if err != nil {
+		return err
+	}
+	s := &m.Stream
+	if seq < s.In {
+		return nil
+	}
+	if _, exists := s.Gaps[seq]; exists {
+		return nil
+	}
+	if seq-s.In > maxGap || ack > s.Attempted || ack < s.Ack {
+		return ErrExchange
+	}
+	l, err := decodeLayer(p.Layer, p.ID)
+	if err != nil {
+		return err
+	}
+	if r := s.Renewal; r != nil && len(r.Candidate) == 256 && fingerprint(mt.Key(r.Candidate)) == p.Fingerprint {
+		m.useCandidate()
+	}
+	if msg, ok := l.Message.(*e2e.DecryptedMessageService); ok {
+		if a, ok := msg.Action.(*e2e.DecryptedMessageActionResend); ok {
+			if err := m.resend(a); err != nil {
+				return err
+			}
+		}
+	}
+	if seq > s.In {
+		if s.Gaps == nil {
+			s.Gaps = make(map[int]buffered)
+		}
+		size := len(p.Layer)
+		for _, q := range s.Gaps {
+			size += len(q.Layer)
+		}
+		if size > 2<<20 {
+			return ErrExchange
+		}
+		s.Gaps[seq] = p
+	} else {
+		for {
+			if err := m.ordered(p, l); err != nil {
+				return err
+			}
+			next, ok := s.Gaps[s.In]
+			if !ok {
+				break
+			}
+			delete(s.Gaps, s.In)
+			p = next
+			l, err = decodeLayer(p.Layer, p.ID)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if len(s.Gaps) > 0 && s.In >= s.RequestedUntil {
+		end := s.In + maxGap
+		for n := range s.Gaps {
+			end = min(n, end)
+		}
+		s.RequestedUntil = end
+		bit := parity(!m.Initiator)
+		return m.service(&e2e.DecryptedMessageActionResend{StartSeqNo: 2*s.In + bit, EndSeqNo: 2*(end-1) + bit})
+	}
+	return m.maybeRenew()
+}
+
+func (m *mutation) resend(a *e2e.DecryptedMessageActionResend) error {
+	start, end := a.StartSeqNo, a.EndSeqNo
+	if start < 0 || end < start || start%2 != parity(m.Initiator) || end%2 != start%2 || end/2 >= m.Stream.Attempted || end/2-start/2 >= maxGap {
+		return ErrExchange
+	}
+	result, err := m.tx.ExecContext(m.ctx, "UPDATE secret_outbox SET pending=1 WHERE chat=? AND seq BETWEEN ? AND ?", m.ID, start/2, end/2)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if int(n) != (end-start)/2+1 {
+		return ErrExchange
+	}
+	return nil
+}
+
+func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
+	s := &m.Stream
+	ack := l.InSeqNo / 2
+	if ack < s.Ack || ack > s.Attempted {
+		return ErrExchange
+	}
+	if ack > s.Ack {
+		if err := m.exec("DELETE FROM secret_outbox WHERE chat=? AND seq<?", m.ID, ack); err != nil {
+			return err
+		}
+	}
+	s.In++
+	s.Ack = ack
+	if len(m.Key) != 256 {
+		return ErrExchange
+	}
+	if p.Fingerprint == fingerprint(mt.Key(m.Key)) {
+		s.Received++
+		if s.Previous != nil {
+			if err := m.confirm(); err != nil {
+				return err
+			}
+		}
+	} else if len(s.Previous) != 256 || p.Fingerprint != fingerprint(mt.Key(s.Previous)) {
+		return ErrExchange
+	}
+	m.PeerLayer = max(m.PeerLayer, l.Layer)
+	switch msg := l.Message.(type) {
+	case *e2e.DecryptedMessage:
+		return m.text(p, msg.TTL, msg.Message, msg.Media)
+	case *e2e.DecryptedMessage46:
+		return m.text(p, msg.TTL, msg.Message, msg.Media)
+	case *e2e.DecryptedMessageService:
+		return m.action(msg.Action, p.Date)
+	}
+	return ErrUnsupported
+}
+
+func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass) error {
+	if ttl < 0 || ttl > maxTTL {
+		return ErrExchange
+	}
+	_, empty := media.(*e2e.DecryptedMessageMediaEmpty)
+	placeholder := media != nil && !empty
+	if placeholder {
+		text = ""
+	}
+	if !validText(text) {
+		return ErrUnsupported
+	}
+	return m.insert(p.ID, p.Date, ttl, text, false, placeholder)
+}
+
+func (m *mutation) action(action e2e.DecryptedMessageActionClass, date int) error {
+	switch a := action.(type) {
+	case *e2e.DecryptedMessageActionNotifyLayer:
+		if a.Layer < localLayer {
+			return ErrUnsupported
+		}
+		m.PeerLayer = max(m.PeerLayer, a.Layer)
+		m.ReceivedNotify = true
+	case *e2e.DecryptedMessageActionSetMessageTTL:
+		if a.TTLSeconds < 0 || a.TTLSeconds > maxTTL {
+			return ErrExchange
+		}
+		m.TTL = a.TTLSeconds
+	case *e2e.DecryptedMessageActionDeleteMessages:
+		if len(a.RandomIDs) > 1024 {
+			return ErrUnsupported
+		}
+		for _, id := range a.RandomIDs {
+			if err := m.remove(id); err != nil {
+				return err
+			}
+		}
+	case *e2e.DecryptedMessageActionFlushHistory:
+		return m.clearHistory()
+	case *e2e.DecryptedMessageActionReadMessages:
+		if len(a.RandomIDs) > 1024 {
+			return ErrUnsupported
+		}
+		for _, id := range a.RandomIDs {
+			if err := m.opened(true, id, m.timestamp(date)); err != nil {
+				return err
+			}
+		}
+	case *e2e.DecryptedMessageActionResend, *e2e.DecryptedMessageActionTyping, *e2e.DecryptedMessageActionNoop:
+		// Resends are processed immediately, even ahead of a gap.
+	default:
+		return m.rekey(action)
+	}
+	return nil
+}

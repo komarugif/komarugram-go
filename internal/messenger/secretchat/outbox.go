@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package secretchat
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	mt "github.com/gotd/td/crypto"
+	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tg/e2e"
+)
+
+var (
+	ErrUnsupported = errors.New("secret chat: unsupported protocol action, update the client before continuing")
+	ErrNotReady    = errors.New("secret chat: waiting for a compatible layer")
+)
+
+// Counters are raw counts. Only the wire representation includes parity.
+// Attempted is advanced immediately before an RPC, whose reply can be lost.
+type stream struct {
+	In, Out, Ack, Attempted int
+	InitialFingerprint      int64
+	Clock, Created          int64
+	Sent, Received          int
+	ReadThrough, PeerRead   int
+	PeerReadBefore          int
+	PeerReadAt              int64
+	Gaps                    map[int]buffered
+	RequestedUntil          int
+	Renewal                 *renewal
+	Previous                []byte
+}
+
+type mutation struct {
+	ctx context.Context
+	tx  *sql.Tx
+	*exchange
+	now       int64
+	deadlines bool
+}
+
+func (m *mutation) exec(q string, args ...any) error {
+	_, err := m.tx.ExecContext(m.ctx, q, args...)
+	return err
+}
+
+func parity(initiator bool) int {
+	if initiator {
+		return 1
+	}
+	return 0
+}
+
+// Adopt the first layer advertisement, including one persisted before
+// the ordered outbox existed. It always occupies outgoing slot zero.
+func (m *mutation) initialize() error {
+	n := m.Notify
+	if len(m.Key) != 256 {
+		return ErrExchange
+	}
+	s := &m.Stream
+	s.InitialFingerprint = fingerprint(mt.Key(m.Key))
+	s.Created = m.now
+	s.Out, s.Sent = 1, 1
+	if n.Sent {
+		s.Attempted = 1
+	}
+	if m.ReceivedNotify {
+		s.In, s.Received = 1, 1
+	}
+	m.Notify = nil
+	return m.exec("INSERT INTO secret_outbox(chat,seq,random,service,data,pending) VALUES(?,?,?,?,?,?)", m.ID, 0, n.ID, true, n.Data, !n.Sent)
+}
+
+func (m *mutation) service(action e2e.DecryptedMessageActionClass) error {
+	return m.queue(&e2e.DecryptedMessageService{RandomID: randomID(), Action: action})
+}
+
+func (m *mutation) queue(msg e2e.DecryptedMessageClass) error {
+	s := &m.Stream
+	if len(m.Key) != 256 || s.Out >= 1<<30 || s.In >= 1<<30 {
+		return ErrExchange
+	}
+	l := e2e.DecryptedMessageLayer{
+		RandomBytes: make([]byte, 15), Layer: min(m.PeerLayer, localLayer),
+		InSeqNo: 2*s.In + parity(!m.Initiator), OutSeqNo: 2*s.Out + parity(m.Initiator), Message: msg,
+	}
+	id := msg.GetRandomID()
+	data, err := encodeLayer(mt.Key(m.Key), m.Initiator, &l)
+	if err != nil {
+		return err
+	}
+	_, service := msg.(*e2e.DecryptedMessageService)
+	var replacement []byte
+	if !service {
+		// Prepare the self-delete under this epoch's key while it still
+		// exists. No old key is needed to fill a deleted slot after renewal.
+		l.Message = &e2e.DecryptedMessageService{RandomID: id, Action: &e2e.DecryptedMessageActionDeleteMessages{RandomIDs: []int64{id}}}
+		replacement, err = encodeLayer(mt.Key(m.Key), m.Initiator, &l)
+		if err != nil {
+			return err
+		}
+	}
+	if err := m.exec("INSERT INTO secret_outbox(chat,seq,random,service,data,replacement,pending) VALUES(?,?,?,?,?,?,1)", m.ID, s.Out, id, service, data, replacement); err != nil {
+		return err
+	}
+	s.Out++
+	s.Sent++
+	return nil
+}
+
+// Send serially and stop on the first ambiguous reply. No SQL transaction
+// spans a network call. Keep the exact packet until the peer acknowledges it.
+func (h *Handshake) flush(ctx context.Context, x *exchange) error {
+	if x.State != Established {
+		return nil
+	}
+	if x.Unsupported {
+		return ErrUnsupported
+	}
+	if x.Notify != nil {
+		if err := h.save(ctx, x, 0); err != nil {
+			return err
+		}
+	}
+	peer := tg.InputEncryptedChat{ChatID: x.ID, AccessHash: x.AccessHash}
+	for {
+		if err := h.expire(ctx, x); err != nil {
+			return err
+		}
+		var seq int
+		var id int64
+		var service bool
+		var data []byte
+		err := h.inbox.db.QueryRowContext(ctx, "SELECT seq,random,service,data FROM secret_outbox WHERE chat=? AND pending=1 ORDER BY seq LIMIT 1", x.ID).Scan(&seq, &id, &service, &data)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if seq >= x.Stream.Attempted {
+			x.Stream.Attempted = seq + 1
+			if err := h.save(ctx, x, 0); err != nil {
+				return err
+			}
+		}
+		var sent tg.MessagesSentEncryptedMessageClass
+		if service {
+			sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
+		} else {
+			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Peer: peer, RandomID: id, Data: data})
+		}
+		if err != nil {
+			return err
+		}
+		if sent == nil {
+			return ErrExchange
+		}
+		if err := h.edit(ctx, x, 0, func(m *mutation) error {
+			if err := m.exec("UPDATE secret_outbox SET pending=0 WHERE chat=? AND seq=?", x.ID, seq); err != nil {
+				return err
+			}
+			if service {
+				return nil
+			}
+			if err := m.exec("UPDATE secret_messages SET date=? WHERE chat=? AND random=? AND date=0", sent.GetDate(), x.ID, id); err != nil {
+				return err
+			}
+			// A receipt may race a lost RPC reply. A message first sent
+			// later in the same second is outside that receipt's boundary.
+			if seq < x.Stream.PeerReadBefore && x.Stream.PeerRead >= sent.GetDate() {
+				return m.markRead(true, x.Stream.PeerRead, x.Stream.PeerReadAt)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	if through := x.Stream.ReadThrough; through > 0 {
+		ok, err := h.api.MessagesReadEncryptedHistory(ctx, &tg.MessagesReadEncryptedHistoryRequest{Peer: peer, MaxDate: through})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrExchange
+		}
+		x.Stream.ReadThrough = 0
+		return h.save(ctx, x, 0)
+	}
+	return nil
+}
+
+// An absolute deadline survives shutdown. Recheck the wall clock on wake,
+// including after a suspend or manual clock change.
+func (h *Handshake) nextExpiry(ctx context.Context) (time.Duration, error) {
+	var deadline int64
+	if err := h.inbox.db.QueryRowContext(ctx, "SELECT COALESCE(MIN(expires),0) FROM secret_messages WHERE expires>0").Scan(&deadline); err != nil {
+		return 0, err
+	}
+	if deadline == 0 {
+		return 0, nil
+	}
+	return max(time.Millisecond, min(time.Minute, time.Unix(deadline, 0).Sub(h.now()))), nil
+}

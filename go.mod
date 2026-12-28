@@ -13,6 +13,7 @@ require (
 	github.com/go-text/typesetting v0.3.5
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/google/go-tpm v0.9.8
+	github.com/gotd/ige v0.3.0
 	github.com/gotd/td v0.180.0
 	github.com/klauspost/compress v1.21.0
 	github.com/ncruces/go-sqlite3 v0.35.5
@@ -43,7 +44,6 @@ require (
 	github.com/go-faster/xor v1.0.0 // indirect
 	github.com/go-faster/yaml v0.4.6 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/gotd/ige v0.3.0 // indirect
 	github.com/gotd/log v0.1.0 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
 	github.com/jfreymuth/pulse v0.1.3 // indirect

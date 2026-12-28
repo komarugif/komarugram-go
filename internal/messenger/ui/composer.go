@@ -17,6 +17,7 @@ import (
 	"komarugram/internal/crash"
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 
 	"gio-mw/token"
 	"gio-mw/wdk"
@@ -144,7 +145,7 @@ type messageComposer struct {
 	// top is where the composer began on the last frame, its reply strip
 	// included: the history's toast shows above it.
 	top                    int
-	source                 model.ComposerStore
+	source                 model.MessageSender
 	invalidate             func()
 	ctx                    context.Context
 	cancel                 context.CancelFunc
@@ -272,7 +273,7 @@ type messageComposer struct {
 func newMessageComposer(source model.ConversationStore, invalidate func()) *messageComposer {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &messageComposer{invalidate: invalidate, ctx: ctx, cancel: cancel, drafts: map[int64]*messageDraft{}, results: make(chan pickerResult, 8), featuredResults: make(chan featuredPackResult, 8), sends: make(chan composerResult, 8), fileResults: make(chan fileChoice, 1), files: newFilesBox(), chooser: chooseFiles, control: newRecordControl(), voice: ffmpegVoice, voiceResults: make(chan voiceResult, 2), voicePicks: make(chan voicePick, 1), recorded: map[string]bool{}, pasted: map[string]<-chan struct{}{}, uploading: map[string]bool{}, packClicks: map[int64]*surface{}, itemClicks: map[string]*surface{}}
-	c.source, _ = source.(model.ComposerStore)
+	c.source, _ = source.(model.MessageSender)
 	c.muted = map[int64]bool{}
 	c.setTouch(new(touchInput))
 	c.discussions = make(chan discussionResult, 2)
@@ -291,11 +292,24 @@ func (c *messageComposer) draft(chat int64) *messageDraft {
 	d := c.drafts[chat]
 	if d == nil {
 		d = &messageDraft{editor: widget.Editor{Submit: true, QuietFocus: quietFocus}}
+		if c.textOnly() {
+			d.editor.MaxLen = 4096
+		}
 		c.drafts[chat] = d
 	}
 	return d
 }
+
+// A sender without the picker capability accepts plain text only.
+func (c *messageComposer) textOnly() bool {
+	_, picker := c.source.(model.ComposerStore)
+	return c.source != nil && !picker
+}
 func (c *messageComposer) request(l localization.Catalog, appendPage bool) {
+	picker, ok := c.source.(model.ComposerStore)
+	if !ok {
+		return
+	}
 	if !appendPage {
 		c.cancelFeatured()
 	}
@@ -321,7 +335,7 @@ func (c *messageComposer) request(l localization.Catalog, appendPage bool) {
 			case <-c.ctx.Done():
 			}
 		})
-		page, err := c.source.Picker(ctx, req)
+		page, err := picker.Picker(ctx, req)
 		select {
 		case c.results <- pickerResult{generation: generation, page: page, err: err, append: appendPage}:
 			c.invalidate()
@@ -644,7 +658,14 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			}
 			if r.err == nil {
 				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
-					d.editor.SetText("")
+					if c.textOnly() {
+						// Forget the sent text, including the editor's undo stack.
+						delete(c.drafts, r.chat)
+						d = c.draft(r.chat)
+						c.editorWasLaid = false
+					} else {
+						d.editor.SetText("")
+					}
 					d.text = ""
 					d.entities = nil
 					d.restoreInlineDraft()
@@ -725,7 +746,7 @@ drained:
 		return
 	}
 	c.updateEdit(chat, p, l)
-	inlineAllowed := permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	inlineAllowed := !c.textOnly() && permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
 	if jump := c.audioReturn; jump != nil && jump.chat == chat {
 		c.audioReturn = nil
 		if inlineAllowed && permissions.Allows(model.SendInline) && d.editing == nil && !d.sending {
@@ -783,7 +804,9 @@ drained:
 	if !d.sending && permissions.Allows(model.SendText) {
 		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
-		c.editKeys(gtx, chat, d, p)
+		if !c.textOnly() {
+			c.editKeys(gtx, chat, d, p)
+		}
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
 		if changed {
 			c.textChanged(d)
@@ -826,7 +849,7 @@ drained:
 		}
 	}
 	c.updatePickerSearch(gtx)
-	pickerAllowed := permissions.Any(model.SendText | model.SendSticker | model.SendGIF)
+	pickerAllowed := !c.textOnly() && permissions.Any(model.SendText|model.SendSticker|model.SendGIF)
 	if c.giftClick.Clicked(gtx) && p.giftTaker(chat).Button {
 		p.sendGift()
 	}
@@ -1152,7 +1175,13 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	}
 	d := c.draft(chat)
 	if d.err != nil && d.err != d.told {
-		p.toast.Show(composerErrorText(d.err, l))
+		if p.secret != nil && !p.secret.online {
+			p.toast.Show(l.T("secret_chat.offline"))
+		} else if p.secret != nil && d.err == secretchat.ErrOperation {
+			p.toast.Show(l.T("secret_chat.failed"))
+		} else {
+			p.toast.Show(composerErrorText(d.err, l))
+		}
 	}
 	d.told = d.err
 	if m := c.askDelete; m != nil {
@@ -1308,7 +1337,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			inRect(gtx, image.Rect(iconWidth, row.Min.Y, max(iconWidth, s.X-iconWidth), s.Y), c.layoutRecording)
 			return layout.Dimensions{Size: s}
 		}
-		button(0, &c.attach, iconAttach, l.T("composer.attach"))
+		if !c.textOnly() {
+			button(0, &c.attach, iconAttach, l.T("composer.attach"))
+		}
 		far := c.farSlotOf(p, chat, d)
 		fieldLeft, fieldRight := c.fieldSides(gtx, p, chat, d, s.X, iconWidth)
 		// A bot's menu button, which opens its Mini App, is beside the
@@ -1348,7 +1379,9 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			c.forgetFar()
 			smileAt = s.X - iconWidth
 		}
-		button(smileAt, &c.smile, iconEmoji, l.T("composer.emoji"))
+		if !c.textOnly() {
+			button(smileAt, &c.smile, iconEmoji, l.T("composer.emoji"))
+		}
 		if p.bot.offered {
 			icon, label := p.toggleKeyboard(gtx, chat, l)
 			button(smileAt-iconWidth, &p.bot.toggle, icon, label)
@@ -1385,7 +1418,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			if filter, ok := c.source.(model.LocalEmojiFilter); ok {
 				field.hidden = func(document int64) bool { return filter.HidesCustomEmoji(chat, document) }
 			}
-			dims := formattedEditor(inner, &d.editor, l.T("composer.message"), d.entities, field)
+			hint := l.T("composer.message")
+			if p.secret != nil {
+				hint = l.T("secret_chat.message")
+			}
+			dims := formattedEditor(inner, &d.editor, hint, d.entities, field)
 			c.inline.placeholder(inner, d, dims.Size)
 			call := record.Stop()
 			transform := op.Offset(image.Pt(0, max(0, size.Y-(c.bar.margin-c.bar.margin/2)-dims.Size.Y))).Push(gtx.Ops)
@@ -1592,6 +1629,9 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 }
 
 func (c *messageComposer) attachmentOrder() []int {
+	if c.textOnly() {
+		return nil
+	}
 	var actions []int
 	if c.permissions(c.chat).Any(model.SendAttachments) {
 		actions = append(actions, 0, 1, 2)

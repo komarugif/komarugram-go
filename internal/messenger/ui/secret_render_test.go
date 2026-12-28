@@ -1,0 +1,478 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"context"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"gio-mw/defaults/schemes"
+	"gio-mw/exp"
+	"gio-mw/token"
+	"gio-mw/wdk"
+	"gioui.org/io/input"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/unit"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
+	"komarugram/internal/messenger/security"
+)
+
+type privateDemo struct {
+	offline    bool
+	state      secretchat.Chat
+	history    []secretchat.Message
+	actions    []secretchat.Action
+	operations []secretchat.Operation
+}
+
+func (d *privateDemo) SecretStatus() (bool, bool, uint64) { return true, !d.offline, 1 }
+func (d *privateDemo) SecretHasInbox() bool               { return true }
+func (d *privateDemo) SecretPeerName(int64) string        { return "Анна Смирнова" }
+func (d *privateDemo) SecretAction(_ context.Context, a secretchat.Action, id, peer int64) ([]secretchat.Chat, error) {
+	if a != secretchat.List {
+		d.actions = append(d.actions, a)
+	}
+	switch a {
+	case secretchat.Start:
+		d.state.State = secretchat.Waiting
+		d.state.Peer = peer
+	case secretchat.Accept:
+		d.state.State, d.state.Ready = secretchat.Established, true
+	case secretchat.Discard:
+		d.state = secretchat.Chat{}
+	}
+	if d.state.ID == 0 {
+		return nil, nil
+	}
+	return []secretchat.Chat{d.state}, nil
+}
+func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.Operation) ([]secretchat.Message, error) {
+	if o.Kind != secretchat.History {
+		d.operations = append(d.operations, o)
+	}
+	switch o.Kind {
+	case secretchat.SetTTL:
+		d.state.TTL = o.TTL
+	case secretchat.MarkRead:
+		for i, m := range d.history {
+			if !m.Outgoing && m.Date <= o.MaxDate {
+				d.history[i].Read = true
+			}
+		}
+		d.state.Unread = 0
+	}
+	return append([]secretchat.Message(nil), d.history...), nil
+}
+
+func demoSecretPage(screen string, state secretchat.State) *secretPage {
+	d := &privateDemo{state: secretchat.Chat{ID: 91, State: state, Peer: 2, PeerLayer: 151, Ready: state == secretchat.Established, TTL: 30}}
+	for i := range d.state.Verification {
+		d.state.Verification[i] = byte(i*i + 19*i + 47)
+	}
+	p := &secretPage{store: d, invalidate: func() {}, enabled: true, online: true, provisioned: true}
+	p.open(model.Chat{ID: model.SecretDialogID(91), Kind: model.KindSecret, SecretPeer: 2, Title: d.SecretPeerName(2)}, d.state, screen)
+	now := int(time.Now().Unix())
+	d.state.LastDate = int64(now - 3)
+	d.history = []secretchat.Message{
+		{LocalID: -2, RandomID: 43, Text: "Привет! Сверим ключи по телефону?", Date: now - 120, Read: true},
+		{LocalID: 2, RandomID: 44, Text: "Да, позвоню через минуту.", Date: now - 104, Outgoing: true, Read: true},
+		{LocalID: -3, RandomID: 45, Text: "Рисунок совпадает. Включила таймер на 30 секунд.", Date: now - 15, Read: true, TTL: 30},
+		{LocalID: 3, RandomID: 46, Text: "И у меня совпадает!", Date: now - 3, Outgoing: true, TTL: 30, Delivered: true},
+	}
+	p.cancel = func() {}
+	p.apply(secretSnapshot{chats: []secretchat.Chat{d.state}, messages: d.history, revision: 1, listed: true})
+	p.screen = screen
+	p.dirty = false
+	if screen == "start" {
+		p.chat.ID = 0
+		p.state = secretchat.Chat{}
+	}
+	return p
+}
+
+func TestSecretPageInput(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		p := demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		l := localization.For("en")
+		var router input.Router
+		manager, err := security.OpenPath(filepath.Join(t.TempDir(), "security.json"), &renderTPM{access: security.Access{Kind: security.AccessReady}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := &App{security: newSecurityView(manager, func() {})}
+		frame := func() {
+			settleBubble()
+			gtx := layout.Context{Ops: new(op.Ops), Source: router.Source(), Now: time.Now(), Constraints: layout.Exact(image.Pt(760, 660)), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Values: map[string]any{}}
+			wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineLight()))
+			overlay := p.update(a, gtx)
+			if p.inChat() {
+				p.layoutConversation(a, gtx, l, false)
+			} else if overlay {
+				p.layout(gtx, l)
+			} else if len(p.dialogs) != 0 {
+				p.layoutRow(gtx, l, false, &chatList{}, 0)
+			}
+			router.Frame(gtx.Ops)
+		}
+		frame()
+		clickLabel(t, &router, l.T("secret_chat.key_title"), 0)
+		frame()
+		if p.screen != "key" {
+			t.Fatal("key not shown")
+		}
+		clickLabel(t, &router, l.T("page.back"), 0)
+		frame()
+		draft := p.page.composer.draft(p.chat.ID)
+		draft.editor.SetText("only here")
+		frame()
+		clickLabel(t, &router, l.T("composer.send"), 0)
+		frame()
+		settleBubble()
+		frame()
+		if len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendText || d.operations[0].Text != "only here" || p.page.composer.draft(p.chat.ID).editor.Text() != "" {
+			t.Fatal("private send")
+		}
+		msg := p.page.messages[0]
+		if actions := p.page.menuActions(msg); len(actions) != 1 || actions[0] != actionDelete {
+			t.Fatal("private message menu")
+		}
+		p.page.menuDo(layout.Context{}, actionDelete, msg, l)
+		frame()
+		if p.screen != "delete" || p.selected != 43 || len(d.operations) != 1 {
+			t.Fatal("deletion needs confirmation")
+		}
+		p.clear()
+		if p.messages != nil || p.page != nil || p.data != nil || p.state.Verification != (secretchat.Verification{}) || p.dialogs != nil {
+			t.Fatal("retained private view")
+		}
+
+		p = demoSecretPage("chat", secretchat.Invited)
+		d = p.store.(*privateDemo)
+		p.leave()
+		frame()
+		clickLabel(t, &router, l.T("secret_chat.title")+", "+d.SecretPeerName(2), 0)
+		frame()
+		waitFor(t, "invitation", frame, func() bool { return p.screen == "chat" && p.results == nil })
+		clickLabel(t, &router, l.T("secret_chat.accept"), 0)
+		frame()
+		if p.screen != "setup" || len(d.actions) != 0 {
+			t.Fatal("invitation bypassed protection")
+		}
+		p.dirty = true
+		frame()
+		waitFor(t, "refreshed invitation", frame, func() bool { return p.results == nil })
+		if p.screen != "setup" {
+			t.Fatal("refresh interrupted protection")
+		}
+		if err := manager.Enable(t.Context(), "test password"); err != nil {
+			t.Fatal(err)
+		}
+		frame()
+		waitFor(t, "explicit confirmation", frame, func() bool { return p.screen == "chat" && p.results == nil })
+		if len(d.actions) != 0 {
+			t.Fatal("enabling protection accepted the invitation")
+		}
+		clickLabel(t, &router, l.T("secret_chat.accept"), 0)
+		frame()
+		waitFor(t, "acceptance", frame, func() bool { return p.results == nil })
+		if !p.state.Ready || len(d.actions) != 1 || d.actions[0] != secretchat.Accept {
+			t.Fatal("acceptance did not open the conversation")
+		}
+		clickLabel(t, &router, l.T("chat_menu.more"), 0)
+		frame()
+		time.Sleep(time.Second)
+		frame()
+		clickLabel(t, &router, l.T("secret_chat.timer"), 0)
+		frame()
+		frame()
+		clickLabel(t, &router, l.T("secret_chat.t10"), 0)
+		frame()
+		waitFor(t, "timer", frame, func() bool { return p.results == nil })
+		if p.state.TTL != 10 || len(d.operations) != 1 || d.operations[0].Kind != secretchat.SetTTL {
+			t.Fatal("timer action")
+		}
+		d.history[2].Read = false
+		d.state.Unread = 1
+		p.dirty = true
+		frame()
+		waitFor(t, "unread history", frame, func() bool { return p.results == nil })
+		if p.readThrough == 0 || len(d.operations) != 1 {
+			t.Fatal("receipt while unfocused")
+		}
+		a.focused = true
+		frame()
+		waitFor(t, "read receipt", frame, func() bool { return p.results == nil })
+		if len(d.operations) != 2 || d.operations[1].Kind != secretchat.MarkRead || p.chat.Unread != 0 {
+			t.Fatalf("expected one read receipt after the timer change, got %d operations and %d unread", len(d.operations), p.chat.Unread)
+		}
+		p.clear()
+		p = demoSecretPage("start", secretchat.Waiting)
+		d = p.store.(*privateDemo)
+		frame()
+		clickLabel(t, &router, l.T("secret_chat.start"), 0)
+		frame()
+		waitFor(t, "outgoing request", frame, func() bool { return p.results == nil })
+		if p.screen != "chat" || p.state.State != secretchat.Waiting || p.chat.ID != model.SecretDialogID(91) || p.chat.SecretPeer != 2 || len(d.actions) != 1 || d.actions[0] != secretchat.Start {
+			t.Fatal("outgoing request")
+		}
+		clickLabel(t, &router, l.T("secret_chat.discard"), 0)
+		frame()
+		if p.screen != "discard" || len(d.actions) != 1 {
+			t.Fatal("closing needs confirmation")
+		}
+		clickLabel(t, &router, l.T("secret_chat.discard"), 0)
+		frame()
+		waitFor(t, "closed chat", frame, func() bool { return p.screen == "" && p.results == nil })
+		if len(d.actions) != 2 || d.actions[1] != secretchat.Discard {
+			t.Fatal("discard request")
+		}
+	})
+}
+
+func TestRenderSecretChats(t *testing.T) {
+	rendering(t, func(t *testing.T) {
+		dir := os.Getenv("ACCOUNTS_PNG_DIR")
+		if dir == "" {
+			t.Skip("set ACCOUNTS_PNG_DIR")
+		}
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		l := localization.For("ru")
+		for _, tc := range []struct {
+			name, screen string
+			state        secretchat.State
+			hover        string
+		}{
+			{"active", "chat", secretchat.Established, "secret_chat.t30"},
+			{"empty", "chat", secretchat.Established, "secret_chat.key"},
+			{"setup", "setup", secretchat.Invited, ""},
+			{"phone", "chat", secretchat.Established, "composer.send"},
+			{"offline", "chat", secretchat.Established, ""},
+			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
+			{"transparent", "chat", secretchat.Established, ""},
+			{"key", "key", secretchat.Established, "page.back"},
+			{"options", "chat", secretchat.Established, "secret_chat.timer"},
+			{"timer", "timer", secretchat.Established, "secret_chat.t10"},
+			{"delete", "delete", secretchat.Established, "account.cancel"},
+			{"start", "start", secretchat.Established, "secret_chat.start"},
+			{"invite", "chat", secretchat.Invited, "secret_chat.accept"},
+			{"decline", "discard", secretchat.Invited, "secret_chat.decline"},
+			{"waiting", "chat", secretchat.Waiting, ""},
+			{"closed", "chat", secretchat.Closed, ""},
+			{"row", "chat", secretchat.Invited, ""},
+			{"narrow", "chat", secretchat.Established, ""},
+		} {
+			p := demoSecretPage(tc.screen, tc.state)
+			size := image.Pt(920, 740)
+			if tc.name == "phone" || tc.name == "invite" || tc.name == "timer" {
+				size = image.Pt(400, 730)
+			}
+			if tc.name == "row" {
+				size = image.Pt(375, 80)
+			}
+			if tc.name == "narrow" {
+				size = image.Pt(78, 80)
+			}
+			if tc.name == "offline" {
+				p.online = false
+				p.store.(*privateDemo).offline = true
+			}
+			if tc.name == "transparent" {
+				p.state.TTL = 0
+				p.messages = p.messages[:2]
+			}
+			if tc.name == "empty" {
+				p.messages = nil
+			}
+			if tc.name == "setup" {
+				manager, err := security.OpenPath(filepath.Join(t.TempDir(), "security.json"), &renderTPM{access: security.Access{Kind: security.AccessReady}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.setup = newSecurityView(manager, func() {})
+			}
+			a := &App{oneColumn: tc.name == "phone"}
+			var router input.Router
+			step := 0
+			renderPNG(t, filepath.Join(dir, "private-"+tc.name+".png"), size, 6, func(gtx layout.Context) {
+				gtx.Now = gtx.Now.Add(time.Duration(step) * 100 * time.Millisecond)
+				gtx.Source = router.Source()
+				if tc.name == "dark" || tc.name == "transparent" {
+					wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
+					exp.Background(gtx)
+				}
+				if tc.name == "transparent" {
+					// A bright desktop makes gaps between the header and history visible.
+					fillRect(gtx, token.NewMatColorFromHexRGB(0x9CC58A), size)
+					withWindowSurfaceOpacity(gtx, 30, true)
+				}
+				if tc.name == "row" || tc.name == "narrow" {
+					p.screen = ""
+					fillWindowSurface(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
+					p.layoutRow(gtx, l, tc.name == "narrow", &chatList{}, 0)
+				} else if p.inChat() {
+					if step == 0 {
+						p.prepare(a, gtx, l)
+						p.page.composer.draft(p.chat.ID).editor.SetText("Проверка связи")
+					}
+					if step == 1 && tc.name == "options" {
+						p.page.chatMenu.open = true
+					}
+					p.layoutConversation(a, gtx, l, false)
+				} else {
+					p.layout(gtx, l)
+				}
+				router.Frame(gtx.Ops)
+				if step == 3 && tc.hover != "" {
+					hoverLabel(t, &router, l.T(tc.hover))
+				}
+				if step == 1 && (tc.name == "row" || tc.name == "narrow") {
+					hoverLabel(t, &router, l.T("secret_chat.title")+", "+p.chat.Title)
+				}
+				step++
+			})
+			p.clear()
+		}
+		var images imageOps
+		info := newChatInfo(mockstore.New(time.Now(), 0), &images, func() {})
+		defer info.Destroy()
+		info.offerSecret = func(model.Chat) bool { return true }
+		info.drawAvatar = avatar
+		info.Open(model.Chat{ID: 2, Kind: model.KindUser, Title: "Анна Смирнова"})
+		awaitShared(t, info)
+		var router input.Router
+		start := time.Now()
+		renderInfoFrames(t, filepath.Join(dir, "private-profile.png"), image.Pt(900, 1150), false, &images, func(gtx layout.Context) {
+			gtx.Source = router.Source()
+			info.Layout(gtx, l, false)
+			router.Frame(gtx.Ops)
+			if gtx.Now.Sub(start) == time.Second {
+				hoverLabel(t, &router, l.T("secret_chat.start"))
+			}
+		})
+		info.secretView = demoSecretPage("chat", secretchat.Established)
+		defer info.secretView.clear()
+		start = time.Now()
+		renderInfoFrames(t, filepath.Join(dir, "private-details.png"), image.Pt(900, 1150), false, &images, func(gtx layout.Context) {
+			gtx.Source = router.Source()
+			info.Layout(gtx, l, false)
+			router.Frame(gtx.Ops)
+			if gtx.Now.Sub(start) == time.Second {
+				hoverLabel(t, &router, l.T("secret_chat.timer"))
+			}
+		})
+		h := newColumnHarness(t, image.Pt(1210, 790))
+		h.a.secrets = *demoSecretPage("chat", secretchat.Established)
+		h.frame()
+		h.a.secrets.page.composer.draft(h.a.secrets.chat.ID).editor.SetText("Проверка связи")
+		h.idle(time.Second)
+		img, err := renderSnapshot(&h.ops, h.size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := os.Create(filepath.Join(dir, "private-window.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer out.Close()
+		if err := png.Encode(out, img); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestSecretDialogOrder(t *testing.T) {
+	at := func(seconds int64) time.Time { return time.Unix(seconds, 0) }
+	h := newListHarness(t, []model.Chat{
+		{ID: 1, Kind: model.KindUser, Title: "Pinned", Pinned: true, PinRank: 1, LastTime: at(1)},
+		{ID: 2, Kind: model.KindUser, Title: "Draft", LastTime: at(2), Draft: &model.Draft{Text: "draft", Date: at(40)}},
+		{ID: 3, Kind: model.KindUser, Title: "Older", LastTime: at(20)},
+	})
+	p := demoSecretPage("", secretchat.Established)
+	defer p.clear()
+	h.list.secrets = p
+	d := p.dialogs[0]
+	d.LastTime, d.Unread = at(30), 1
+	private := h.l.T("secret_chat.title") + ", " + d.Title
+	check := func(labels ...string) {
+		t.Helper()
+		h.frames(1)
+		tree := semanticsOf(&h.router)
+		previous := -1
+		for _, label := range labels {
+			rows := tree.labeled(label)
+			if len(rows) == 0 || rows[0].Desc.Bounds.Min.Y <= previous {
+				t.Fatalf("dialog %q out of order, want %v", label, labels)
+			}
+			previous = rows[0].Desc.Bounds.Min.Y
+		}
+	}
+	check("Pinned", "Draft", private, "Older")
+	d.LastTime = at(50)
+	check("Pinned", private, "Draft", "Older")
+	d.LastTime = at(10)
+	check("Pinned", "Draft", "Older", private)
+}
+
+func TestSecretWindow(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		a := h.a
+		p := &a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		d.offline = true
+		p.leave()
+		h.frame()
+		clickLabel(t, &h.router, a.catalog().T("secret_chat.title")+", "+d.SecretPeerName(2), 0)
+		h.frame()
+		waitFor(t, "private history without a connection", h.frame, func() bool { return p.page != nil && len(p.page.messages) > 0 })
+		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^model.SendText) {
+			t.Fatal("private conversation did not use the isolated source")
+		}
+		if h.shows(a.catalog().T("composer.attach")) || h.shows(a.catalog().T("composer.emoji")) {
+			t.Fatal("cloud buttons in private composer")
+		}
+		// The demo does not normally register secret chat actions.
+		a.info.secretView = p
+		clickLabel(t, &h.router, p.chat.Title, 0)
+		h.frame()
+		waitFor(t, "private profile", h.frame, func() bool { return a.info.visible && h.shows(a.catalog().T("secret_chat.timer")) })
+		h.tap(a.catalog().T("secret_chat.timer"))
+		if p.screen != "timer" || a.info.visible {
+			t.Fatal("timer did not open from the peer's profile")
+		}
+		h.tap(a.catalog().T("page.back"))
+		draft := p.page.composer.draft(p.chat.ID)
+		draft.editor.SetText("private draft")
+		h.frame()
+		h.tap(a.catalog().T("composer.send"))
+		waitFor(t, "offline send refusal", h.frame, func() bool { return draft.err != nil && !draft.sending })
+		if draft.editor.Text() != "private draft" || len(d.operations) != 0 {
+			t.Fatal("lost or sent a message while offline")
+		}
+		h.tap("Назад")
+		if p.page != nil || p.messages != nil || a.chatOpen() {
+			t.Fatal("private page kept on back")
+		}
+		a.open(chatPick{ID: 3})
+		h.frame()
+		if a.history.chat != 3 || a.history.composer.draft(3).editor.Text() != "" || len(d.operations) != 0 {
+			t.Fatal("private input crossed into ordinary history")
+		}
+	})
+}

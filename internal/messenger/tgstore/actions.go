@@ -38,6 +38,9 @@ func channelRights(ch *tg.Channel) peerRights {
 // MessageRights implements model.RightsSource, with Telegram Desktop's rules
 // (HistoryItem::allowsForward, canDelete and canDeleteForEveryone).
 func (s *Store) MessageRights(chat int64, msgs []model.Message) model.MessageRights {
+	if model.IsSecretDialog(chat) {
+		return model.MessageRights{}
+	}
 	chat = s.realChat(chat)
 	s.history.mu.Lock()
 	peer, known := s.history.peers[chat]

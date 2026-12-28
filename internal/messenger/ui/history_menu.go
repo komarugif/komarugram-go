@@ -214,6 +214,9 @@ func (p *chatPage) menuSelectedRow(m model.Message) *messageRow {
 
 // canReply reports whether what is sent to the open chat may reply to m.
 func (p *chatPage) canReply(m model.Message) bool {
+	if p.secret != nil {
+		return false
+	}
 	if p.composer == nil || p.composer.source == nil || p.frozen.Frozen() || m.Key.MessageID <= 0 || m.Deleted {
 		return false
 	}
@@ -232,6 +235,12 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 // menuActions are the actions the menu of m shows, as Telegram Desktop's
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
+	if p.secret != nil {
+		if m.Sending {
+			return []menuAction{actionRetryOutgoing, actionDelete}
+		}
+		return []menuAction{actionDelete}
+	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
 	}
@@ -471,6 +480,10 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 }
 
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
+	if p.secret != nil {
+		p.secret.messageAction(a, m.Key.MessageID)
+		return
+	}
 	parts := messageParts(m)
 	copyText := func(text string) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})

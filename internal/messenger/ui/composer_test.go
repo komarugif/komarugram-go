@@ -579,7 +579,7 @@ func composerRender(t *testing.T) {
 		h.p.composer.tasks.SetText("Проверить интерфейс\nОтправить обновление")
 	}
 	if h.p.composer.tab != model.PickerEmoji && !strings.HasPrefix(os.Getenv("COMPOSER_VIEW"), "featured-") {
-		h.p.composer.page, _ = h.p.composer.source.Picker(context.Background(), model.PickerRequest{Tab: h.p.composer.tab})
+		h.p.composer.page, _ = h.p.composer.source.(model.ComposerStore).Picker(context.Background(), model.PickerRequest{Tab: h.p.composer.tab})
 	}
 	// Let asynchronous media decoders produce their first frame for visual QA.
 	for i := 0; i < 20; i++ {

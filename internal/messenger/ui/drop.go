@@ -47,7 +47,11 @@ const (
 
 // Drop is called on the UI goroutine with each event of a drag of files
 // over the window.
-func (a *App) Drop(e app.DropEvent) { a.drop.take(e) }
+func (a *App) Drop(e app.DropEvent) {
+	if a.secrets.screen == "" {
+		a.drop.take(e)
+	}
+}
 
 // take follows a drag with one of its events, and gives the files dropped
 // to the box for sending files of the page.

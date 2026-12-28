@@ -94,6 +94,9 @@ const leapWindow = historyWindow / 2
 // (model.HistoryWindow): the view went far into the rows the UI keeps the
 // room of. It tells whether it started; it does not while a page loads.
 func (s *Store) LoadAround(chat int64, id model.MessageID) bool {
+	if model.IsSecretDialog(chat) {
+		return false
+	}
 	if isThread(chat) {
 		return false
 	}

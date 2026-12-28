@@ -198,6 +198,7 @@ type messageRow struct {
 	alone bool
 }
 type chatPage struct {
+	secret             *secretPage
 	reactNews          func(model.Message, model.Reaction)
 	searchNewsTag      func(layout.Context, string)
 	newsDiscussion     bool
@@ -1074,7 +1075,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
 		p.revision = history.Revision
-		if p.restored && !p.newerBelow && !history.HasNewer {
+		if p.secret == nil && p.restored && !p.newerBelow && !history.HasNewer {
 			p.announceNew(history.Messages, known, l)
 		}
 	} else {
@@ -1295,6 +1296,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 						p.overlayTold = p.overlayFailed
 					}
 					return pill(gtx, l.T(p.overlayTold))
+				}
+				if p.secret != nil {
+					return textIconButton(gtx, &p.secret.compare, l.T("secret_chat.key"), sc.Primary.Color, iconSecretKey)
 				}
 				return pill(gtx, l.T("history.empty"))
 			})

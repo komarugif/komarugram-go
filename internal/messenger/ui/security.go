@@ -29,6 +29,7 @@ import (
 )
 
 type securityView struct {
+	secretForm     layout.List
 	height         heightTransition
 	manager        *security.Manager
 	invalidate     func()
@@ -154,6 +155,14 @@ func (v *securityView) UpdateSettings(gtx layout.Context) {
 	}
 	state := v.manager.State()
 	if state.Enabled {
+		if state.SecretChats {
+			if v.decryptPrompt {
+				v.decryptPrompt = false
+				v.decryptPassword.Clear()
+				v.localProblem = ""
+			}
+			return
+		}
 		if v.decrypt.Clicked(gtx) {
 			v.decryptPrompt = true
 			v.localProblem = ""
@@ -317,6 +326,15 @@ func (v *securityView) SettingsLayout(gtx layout.Context, l localization.Catalog
 			return v.SetupLayout(gtx, l, nil)
 		}))
 	} else {
+		if state.SecretChats {
+			rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.T(passwordOnly(state, "security.secret_recovery")), token.TypestyleBodyMedium, sc.Error.Color, 0)
+			}))
+			rows = append(rows, vspace(16), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.T("security.decrypt_secret_chats"), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+			}))
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx, rows...)
+		}
 		rows = append(rows, vspace(12), layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return label(gtx, l.T("security.recovery_warning"), token.TypestyleBodyMedium, sc.Error.Color, 0)
 		}))

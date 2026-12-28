@@ -55,7 +55,12 @@ type chatInfo struct {
 	me   func() model.Profile
 
 	summaryHeight  heightTransition
-	cardHeights    [7]heightTransition
+	cardHeights    [8]heightTransition
+	offerSecret    func(model.Chat) bool
+	startSecret    func(model.Chat)
+	secretButton   settingsItem
+	secretTimer    settingsItem
+	secretView     *secretPage
 	loader         loadingIndicator
 	giftGeneration uint64
 	drawAvatar     avatarLayout
@@ -393,6 +398,10 @@ func (p *chatInfo) stop() {
 }
 
 // Close closes the dialog at once and releases what it shows.
+func (p *chatInfo) privatePeer() bool {
+	return p.secretView != nil && p.secretView.inChat() && p.chat.Kind == model.KindUser && p.chat.ID == p.secretView.chat.SecretPeer
+}
+
 func (p *chatInfo) Close() {
 	p.stopManagement()
 	p.photo.stop()
@@ -810,6 +819,22 @@ func (p *chatInfo) update(gtx layout.Context, l localization.Catalog) bool {
 	if p.giftButton.click.Clicked(gtx) && p.offersGift() {
 		p.sendGift(p.chat)
 	}
+	if p.secretButton.Clicked(gtx) {
+		if p.privatePeer() {
+			p.modal.Hide()
+			p.secretView.showKey()
+			return false
+		}
+		if p.offerSecret != nil && p.offerSecret(p.chat) {
+			p.modal.Close()
+			p.startSecret(p.chat)
+		}
+	}
+	if p.secretTimer.Clicked(gtx) && p.privatePeer() {
+		p.modal.Hide()
+		p.secretView.screen = "timer"
+		return false
+	}
 	if p.blockButton.click.Clicked(gtx) && p.blockRights().Can {
 		p.block(p.chat)
 	}
@@ -1055,6 +1080,25 @@ func (p *chatInfo) layoutCards(gtx layout.Context, l localization.Catalog, anima
 				}
 				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return p.own.form.Card(gtx, func(gtx layout.Context) layout.Dimensions { return p.own.layoutForm(gtx, l) }, defaultCardPadding)
+				})
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if !p.privatePeer() && (p.offerSecret == nil || !p.offerSecret(p.chat)) {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return p.cardHeights[7].Card(gtx, func(gtx layout.Context) layout.Dimensions {
+						if p.privatePeer() {
+							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									return p.secretButton.Layout(gtx, iconSecretKey, l.T("secret_chat.key_title"), l.T("secret_chat.key"))
+								}),
+								layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+									return p.secretTimer.Layout(gtx, iconHistory, l.T("secret_chat.timer"), secretDuration(l, p.secretView.state.TTL))
+								}))
+						}
+						return p.secretButton.Layout(gtx, iconPrivacy, l.T("secret_chat.start"), l.T("secret_chat.experimental"))
+					}, 6)
 				})
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.layoutSummary(gtx, l, animate) }),

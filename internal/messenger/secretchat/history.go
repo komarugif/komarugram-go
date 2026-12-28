@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package secretchat
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"unicode/utf8"
+
+	"github.com/gotd/td/tg/e2e"
+)
+
+const maxTTL = 365 * 24 * 60 * 60
+
+// Message is private to this authorization. Date is zero while a send is
+// pending. Delivery, reading history and opening content are separate.
+type Message struct {
+	// One-based stream slot, negative for incoming. Wire IDs stay int64
+	// even on a system where local message IDs are 32 bits.
+	LocalID                                             int
+	RandomID                                            int64
+	Date, TTL                                           int
+	Text                                                string
+	Outgoing, Delivered, Read, Opened, UnsupportedMedia bool
+	Expires                                             int64
+}
+
+type OperationKind uint8
+
+const (
+	History OperationKind = iota
+	SendText
+	MarkRead
+	OpenContent
+	SetTTL
+	Delete
+	ClearHistory
+	RenewKey
+)
+
+type Operation struct {
+	Kind         OperationKind
+	Text         string
+	RandomID     int64
+	MaxDate, TTL int
+}
+
+var ErrOperation = errors.New("secret chat: invalid operation")
+
+// Messages is the only private history path. A read of the local snapshot
+// works without a connection and does not issue receipts. A committed send
+// returns its original ID even on an ambiguous RPC result. Retry by chat.
+func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Message, error) {
+	h.inbox.exchanges.Lock()
+	defer h.inbox.exchanges.Unlock()
+	x, err := h.load(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer x.erase()
+	if x.State != Established {
+		return nil, ErrNotReady
+	}
+	if err := h.expire(ctx, &x); err != nil {
+		return nil, err
+	}
+	if x.Unsupported {
+		return nil, ErrUnsupported
+	}
+	if op.Kind == History {
+		return h.history(ctx, &x)
+	}
+	if x.PeerLayer < localLayer || !x.ReceivedNotify {
+		return nil, ErrNotReady
+	}
+	if err := h.edit(ctx, &x, 0, func(m *mutation) error {
+		if err := m.perform(op); err != nil {
+			return err
+		}
+		return m.maybeRenew()
+	}); err != nil {
+		return nil, err
+	}
+	sendErr := h.flush(ctx, &x)
+	if err := h.expire(ctx, &x); err != nil {
+		return nil, errors.Join(sendErr, err)
+	}
+	messages, err := h.history(ctx, &x)
+	return messages, errors.Join(sendErr, err)
+}
+
+func (m *mutation) perform(op Operation) error {
+	switch op.Kind {
+	case SendText:
+		if !validText(op.Text) || op.Text == "" {
+			return ErrOperation
+		}
+		msg := &e2e.DecryptedMessage{RandomID: randomID(), Message: op.Text, TTL: m.TTL}
+		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, false); err != nil {
+			return err
+		}
+		return m.queue(msg)
+	case SetTTL:
+		if op.TTL < 0 || op.TTL > maxTTL {
+			return ErrOperation
+		}
+		m.TTL = op.TTL
+		return m.service(&e2e.DecryptedMessageActionSetMessageTTL{TTLSeconds: m.TTL})
+	case MarkRead:
+		var date int
+		if err := m.tx.QueryRowContext(m.ctx, "SELECT COALESCE(MAX(date),0) FROM secret_messages WHERE chat=? AND outgoing=0 AND seen=0 AND date<=?", m.ID, op.MaxDate).Scan(&date); err != nil {
+			return err
+		}
+		if date == 0 {
+			return nil
+		}
+		m.Stream.ReadThrough = max(m.Stream.ReadThrough, date)
+		return m.markRead(false, date, m.now)
+	case OpenContent:
+		// Never send an open receipt for an unsupported attachment.
+		var allowed bool
+		if err := m.tx.QueryRowContext(m.ctx, "SELECT EXISTS(SELECT 1 FROM secret_messages WHERE chat=? AND random=? AND outgoing=0 AND media=0 AND opened=0)", m.ID, op.RandomID).Scan(&allowed); err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrOperation
+		}
+		if err := m.opened(false, op.RandomID, m.now); err != nil {
+			return err
+		}
+		return m.service(&e2e.DecryptedMessageActionReadMessages{RandomIDs: []int64{op.RandomID}})
+	case Delete:
+		if op.RandomID == 0 {
+			return ErrOperation
+		}
+		if err := m.remove(op.RandomID); err != nil {
+			return err
+		}
+		return m.service(&e2e.DecryptedMessageActionDeleteMessages{RandomIDs: []int64{op.RandomID}})
+	case ClearHistory:
+		if err := m.clearHistory(); err != nil {
+			return err
+		}
+		return m.service(&e2e.DecryptedMessageActionFlushHistory{})
+	case RenewKey:
+		return m.beginRenewal()
+	}
+	return ErrOperation
+}
+
+func validText(text string) bool {
+	return len(text) <= 4*4096 && utf8.ValidString(text) && utf8.RuneCountInString(text) <= 4096
+}
+
+func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool) error {
+	// Remote in_seq_no gives a lower bound: an incoming message follows
+	// everything it acknowledges. Other sends may already be in flight.
+	position, seq := 2*m.Stream.Ack, m.Stream.In-1
+	if out {
+		seq = m.Stream.Out
+		position = 2*seq + 1
+	}
+	payload, err := json.Marshal(text)
+	if err != nil {
+		return err
+	}
+	defer clear(payload)
+	return m.exec(`INSERT INTO secret_messages(chat,random,outgoing,position,seq,date,ttl,payload,media)
+ VALUES(?,?,?,?,?,?,?,?,?)`, m.ID, id, out, position, seq, date, ttl, payload, media)
+}
+
+func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
+	rows, err := h.inbox.db.QueryContext(ctx, `SELECT random,outgoing,seq,date,ttl,payload,media,seen,opened,expires
+ FROM secret_messages WHERE chat=? AND (expires=0 OR expires>?) ORDER BY position,seq`, x.ID, max(x.Stream.Clock, h.now().Unix()))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	// The index walks both streams in sequence order. At each outgoing
+	// slot we have seen only incoming messages that do not acknowledge
+	// that slot. Merge those by date for display, keeping the indexed
+	// order on ties. A pending send has no date yet and follows them all.
+	var messages, incoming []Message
+	next := 0
+	for rows.Next() {
+		var v Message
+		var payload []byte
+		var seq int
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires); err != nil {
+			return nil, err
+		}
+		if json.Unmarshal(payload, &v.Text) != nil {
+			return nil, ErrExchange
+		}
+		clear(payload)
+		v.Delivered = !v.Outgoing || seq < x.Stream.Ack || v.Read || v.Opened
+		v.LocalID = seq + 1
+		if !v.Outgoing {
+			v.LocalID = -v.LocalID
+			incoming = append(incoming, v)
+			continue
+		}
+		for next < len(incoming) && (v.Date == 0 || incoming[next].Date <= v.Date) {
+			messages = append(messages, incoming[next])
+			next++
+		}
+		if next == len(incoming) {
+			incoming, next = incoming[:0], 0
+		}
+		messages = append(messages, v)
+	}
+	return append(messages, incoming[next:]...), rows.Err()
+}
+
+func (m *mutation) markRead(out bool, date int, at int64) error {
+	m.deadlines = true
+	return m.exec(`UPDATE secret_messages SET seen=1,
+ expires=CASE WHEN ttl>0 AND expires=0 THEN ?+ttl ELSE expires END
+ WHERE chat=? AND outgoing=? AND date>0 AND date<=? AND seen=0`, at, m.ID, out, date)
+}
+
+func (m *mutation) opened(out bool, id, at int64) error {
+	m.deadlines = true
+	return m.exec(`UPDATE secret_messages SET opened=1,
+ expires=CASE WHEN ttl>0 AND expires=0 THEN ?+ttl ELSE expires END
+ WHERE chat=? AND outgoing=? AND random=? AND opened=0`, at, m.ID, out, id)
+}
+
+func (m *mutation) remove(id int64) error {
+	if err := m.exec("UPDATE secret_outbox SET service=1,data=replacement,replacement=NULL WHERE chat=? AND random=? AND replacement IS NOT NULL", m.ID, id); err != nil {
+		return err
+	}
+	return m.exec("DELETE FROM secret_messages WHERE chat=? AND random=?", m.ID, id)
+}
+
+func (m *mutation) clearHistory() error {
+	if err := m.exec("UPDATE secret_outbox SET service=1,data=replacement,replacement=NULL WHERE chat=? AND replacement IS NOT NULL", m.ID); err != nil {
+		return err
+	}
+	return m.exec("DELETE FROM secret_messages WHERE chat=?", m.ID)
+}
+
+func (h *Handshake) expire(ctx context.Context, x *exchange) error {
+	_, err := h.expireThrough(ctx, max(h.now().Unix(), x.Stream.Clock))
+	return err
+}
+
+// Expiry needs only the two message tables. Never wait for the account's
+// RPC worker to release its exchange lock to delete overdue content.
+func (h *Handshake) expireThrough(ctx context.Context, now int64) (bool, error) {
+	var due bool
+	if err := h.inbox.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM secret_messages WHERE expires>0 AND expires<=?)", now).Scan(&due); err != nil || !due {
+		return false, err
+	}
+	tx, err := h.inbox.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE secret_outbox SET data=replacement,replacement=NULL,service=1
+ WHERE replacement IS NOT NULL AND (chat,random) IN
+ (SELECT chat,random FROM secret_messages WHERE expires>0 AND expires<=?)`, now); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM secret_messages WHERE expires>0 AND expires<=?", now); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

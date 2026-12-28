@@ -208,6 +208,7 @@ Windows, `~/.config/komarugram-go` on Linux):
 | `accounts.db.plain` / `accounts.db.secure` | The registry: one row per account — user id, home DC, auth key fingerprint, order, name, username, phone and the 160 px profile photo as a BLOB |
 | `accounts/<id>/session.json` | The account's gotd session, mode 0600 |
 | `accounts/<id>/history.db.*` | The account's history, media and update-state cache |
+| `accounts/<id>/secret.db` and `secret.db.required` | Encrypted secret chat storage and its empty presence marker, separate from the cache. |
 | `settings.json` | Preferences, including the last active account |
 
 The registry is SQLite: plaintext until protection is enabled, encrypted
@@ -261,6 +262,17 @@ removes the TPM configuration only after the migration completes. An
 interrupted transition resumes after the next unlock. Protection can later
 be enabled again from the same settings card. Deleted encrypted files may
 still remain in filesystem snapshots or backups.
+
+An account with [secret chat storage](SECRET_CHATS.md) requires local
+protection. While any such store exists the client blocks the switch to
+plaintext across all accounts. Logging out removes the store with its
+account. Signing in again cannot restore the local secret history.
+For the [experimental Android interoperability check](SECRET_CHATS.md#5-integrate-the-desktop-ui-and-verify-on-android),
+open a user's profile and choose **Start secret chat**. Invitations and
+local conversations appear with a green lock in All Chats. The standard
+chat screen can display protected history offline. Sending text, changing
+the timer and deleting messages require a connection. Leaving the chat
+discards unsent text. Use dedicated test accounts only.
 
 The same card offers visual window locking after a selected period of
 inactivity, on minimize, and on closing an account window to the tray. The

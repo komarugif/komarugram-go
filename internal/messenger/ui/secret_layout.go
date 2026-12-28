@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package ui
+
+import (
+	"image"
+	"strconv"
+
+	"gio-mw/token"
+	"gio-mw/wdk"
+	"gioui.org/layout"
+
+	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
+)
+
+var secretTimers = []struct {
+	name    string
+	seconds int
+}{
+	{"off", 0}, {"t5", 5}, {"t10", 10}, {"t30", 30}, {"minute", 60}, {"hour", 3600}, {"day", 86400}, {"week", 604800},
+}
+
+func secretDuration(l localization.Catalog, seconds int) string {
+	for _, v := range secretTimers {
+		if v.seconds == seconds {
+			return l.T("secret_chat." + v.name)
+		}
+	}
+	return l.Format("secret_chat.seconds", map[string]string{"n": strconv.Itoa(seconds)})
+}
+
+func secretTitle(l localization.Catalog, c model.Chat) string {
+	if c.Title != "" {
+		return c.Title
+	}
+	if c.SecretPeer != 0 {
+		return l.Format("secret_chat.user", map[string]string{"id": strconv.FormatInt(c.SecretPeer, 10)})
+	}
+	return l.T("secret_chat.title")
+}
+
+func secretStatus(l localization.Catalog, c secretchat.Chat) string {
+	if c.Unsupported {
+		return l.T("secret_chat.unsupported")
+	}
+	if c.State == secretchat.Established && !c.Ready {
+		return l.T("secret_chat.negotiating")
+	}
+	if c.State == "" {
+		return l.T("secret_chat.title")
+	}
+	return l.T("secret_chat." + string(c.State))
+}
+
+func secretAccent(gtx layout.Context) token.MatColor {
+	if token.IsDarkColorSet(scheme(gtx).Surface) {
+		return token.NewMatColorFromHexRGB(0x71DB9A)
+	}
+	return token.NewMatColorFromHexRGB(0x187748)
+}
+
+func (p *secretPage) layoutRow(gtx layout.Context, l localization.Catalog, narrow bool, list *chatList, i int) layout.Dimensions {
+	d := p.dialogs[i]
+	c := d.Chat
+	c.Title = secretTitle(l, c)
+	c.Last = model.Preview{Text: secretStatus(l, d.state)}
+	return list.layoutRowWith(gtx, &d.row, nil, c, p.screen != "" && c.ID == p.chat.ID, narrow, gtx.Now, l)
+}
+
+func (p *secretPage) layout(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	p.expire(gtx)
+	sc := scheme(gtx)
+	fillRect(gtx, sc.SurfaceContainerLow, gtx.Constraints.Max)
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Dp(840), gtx.Constraints.Max.X)
+		gtx.Constraints.Min = gtx.Constraints.Max
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions { return p.header(gtx, l) }),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				if p.screen == "setup" {
+					return layout.Dimensions{}
+				}
+				text := p.problem
+				if !p.online {
+					text = "offline"
+				}
+				if text == "" {
+					return layout.Dimensions{}
+				}
+				return layout.Inset{Left: 16, Right: 16, Bottom: 6}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+							return label(gtx, l.T("secret_chat."+text), token.TypestyleBodyMedium, sc.Error.Color, 0)
+						}),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							if !p.online || p.chat.ID == 0 || text != "failed" {
+								return layout.Dimensions{}
+							}
+							return textButton(gtx, &p.again, l.T("composer.retry"))
+						}))
+				})
+			}),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				switch p.screen {
+				case "key":
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = min(gtx.Dp(410), gtx.Constraints.Max.X)
+						return card(gtx, func(gtx layout.Context) layout.Dimensions { return layoutSecretVerification(gtx, l, p.state, false) }, 4)
+					})
+				case "setup":
+					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+						gtx.Constraints.Max.X = min(gtx.Dp(460), gtx.Constraints.Max.X)
+						gtx.Constraints.Max.Y = min(gtx.Dp(550), gtx.Constraints.Max.Y)
+						return card(gtx, func(gtx layout.Context) layout.Dimensions {
+							return p.setup.secretSetupLayout(gtx, l, func(gtx layout.Context) layout.Dimensions {
+								return textButton(gtx, &p.cancelButton, l.T("account.cancel"))
+							})
+						}, 18)
+					})
+				case "timer":
+					return p.settings(gtx, l)
+				}
+				return p.prompt(gtx, l)
+			}))
+	})
+}
+
+func (p *secretPage) header(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	sc := scheme(gtx)
+	return layout.UniformInset(8).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return navigationButton(gtx, &p.back, iconBack, l.T("page.back"))
+			}),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				px := gtx.Dp(21)
+				return exact(gtx, image.Pt(px, px), func(gtx layout.Context) layout.Dimensions { return iconPrivacy(gtx, sc.Primary.Color) })
+			}), layout.Rigid(layout.Spacer{Width: 10}.Layout),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				status := secretStatus(l, p.state)
+				if p.state.Ready {
+					status = l.T("secret_chat.title")
+				}
+				if p.screen == "timer" {
+					status = l.T("secret_chat." + p.screen)
+				}
+				if p.results != nil {
+					status = l.T("secret_chat.working")
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, secretTitle(l, p.chat), token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return label(gtx, status, token.TypestyleBodySmall, sc.Primary.Color, 1)
+					}))
+			}))
+	})
+}
+
+func (p *secretPage) prompt(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	title, body, action := p.screen, "notice", p.screen
+	decline := false
+	if p.screen == "chat" {
+		title, body = string(p.state.State), "device"
+		switch p.state.State {
+		case secretchat.Invited:
+			body, action, decline = "notice", "accept", true
+		case secretchat.Closed:
+			action = "retire"
+			if !p.provisioned {
+				action = ""
+			}
+			for _, d := range p.dialogs {
+				if d.state.State != secretchat.Closed {
+					action = ""
+				}
+			}
+		case secretchat.Requesting, secretchat.Accepting, secretchat.Closing:
+			action, decline = "retry", p.state.State != secretchat.Closing
+		case secretchat.Waiting:
+			action = "discard"
+		default:
+			title, action = "negotiating", "discard"
+			if p.state.Unsupported {
+				title = "unsupported"
+			}
+		}
+	} else if p.screen == "discard" && p.state.State == secretchat.Invited {
+		title, body, action = "invited", "decline_hint", "decline"
+	} else if p.screen != "start" {
+		body = p.screen + "_hint"
+	}
+	sc := scheme(gtx)
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Dp(430), gtx.Constraints.Max.X)
+		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return card(gtx, func(gtx layout.Context) layout.Dimensions {
+				if !p.online || p.results != nil {
+					gtx = gtx.Disabled()
+				}
+				return layout.Flex{Axis: layout.Vertical, Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return centeredLabel(gtx, l.T("secret_chat."+title), token.TypestyleTitleLarge, sc.Surface.OnColor, 0)
+					}), vspace(12),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return centeredLabel(gtx, l.T("secret_chat."+body), token.TypestyleBodyMedium, sc.SurfaceVariant.OnColor, 0)
+					}), vspace(20),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if action == "" {
+							return layout.Dimensions{}
+						}
+						return filledButton(gtx, &p.confirm, l.T("secret_chat."+action))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						if decline {
+							return textButtonColor(gtx, &p.menu, l.T("secret_chat.decline"), sc.Error.Color)
+						}
+						if p.screen == "chat" {
+							return layout.Dimensions{}
+						}
+						return textButton(gtx, &p.cancelButton, l.T("account.cancel"))
+					}))
+			}, 22)
+		})
+	})
+}
+
+func (p *secretPage) settings(gtx layout.Context, l localization.Catalog) layout.Dimensions {
+	return layout.N.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		gtx.Constraints.Max.X = min(gtx.Dp(480), gtx.Constraints.Max.X)
+		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return card(gtx, func(gtx layout.Context) layout.Dimensions {
+				return p.options.Layout(gtx, len(secretTimers), func(gtx layout.Context, i int) layout.Dimensions {
+					v := secretTimers[i]
+					var icon wdk.IconWidget = iconHistory
+					if v.seconds == p.state.TTL {
+						icon = iconCheck
+					}
+					return p.item(v.name).Layout(gtx, icon, secretDuration(l, v.seconds), "")
+				})
+			}, 6)
+		})
+	})
+}
