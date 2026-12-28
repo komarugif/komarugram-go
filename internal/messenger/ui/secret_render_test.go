@@ -35,6 +35,7 @@ type privateDemo struct {
 	photo      []byte
 	offline    bool
 	state      secretchat.Chat
+	other      []secretchat.Chat
 	history    []secretchat.Message
 	actions    []secretchat.Action
 	operations []secretchat.Operation
@@ -90,6 +91,9 @@ func (d *privateDemo) SecretAction(_ context.Context, a secretchat.Action, id, p
 	if d.state.ID == 0 {
 		return nil, nil
 	}
+	if a == secretchat.List {
+		return append([]secretchat.Chat{d.state}, d.other...), nil
+	}
 	return []secretchat.Chat{d.state}, nil
 }
 func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.Operation) ([]secretchat.Message, error) {
@@ -134,8 +138,65 @@ func demoSecretPage(screen string, state secretchat.State) *secretPage {
 	if screen == "start" {
 		p.chat.ID = 0
 		p.state = secretchat.Chat{}
+		p.dialogs, p.messages = nil, nil
 	}
 	return p
+}
+
+func demoSecretChoices() *secretPage {
+	p := demoSecretPage("start", secretchat.Established)
+	d := p.store.(*privateDemo)
+	now := time.Now().Unix()
+	d.state.LastDate = now - 3600
+	d.other = []secretchat.Chat{
+		{ID: 92, Peer: 2, State: secretchat.Waiting, LastDate: now - 90000},
+		{ID: 93, Peer: 2, State: secretchat.Established, Ready: true, Unread: 2, LastDate: now - 30},
+		{ID: 94, Peer: 3, State: secretchat.Established, Ready: true, LastDate: now},
+		{ID: 95, Peer: 2, State: secretchat.Closed},
+		{ID: 96, Peer: 2, State: secretchat.Closing},
+	}
+	p.cancel = func() {}
+	p.apply(secretSnapshot{chats: append([]secretchat.Chat{d.state}, d.other...), revision: 1, listed: true})
+	return p
+}
+
+func TestSecretChatChoice(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretChoices()
+		d := p.store.(*privateDemo)
+		d.offline = true
+		h.frame()
+		chats := p.existingChats()
+		if len(chats) != 3 || chats[0].state.ID != 93 || chats[1].state.ID != 91 || chats[2].state.ID != 92 {
+			t.Fatal("expected only this peer's open chats, most recent first")
+		}
+		if p.messages != nil || !h.shows(h.a.catalog().T("secret_chat.choose")) {
+			t.Fatal("choosing a chat needs no transcript")
+		}
+		clickLabel(t, &h.router, p.choice(chats[1]).label, 0)
+		h.frame()
+		waitFor(t, "chosen private history", h.frame, func() bool {
+			return p.page != nil && len(p.page.messages) > 0
+		})
+		if p.chat.ID != model.SecretDialogID(91) || !h.shows(d.history[0].Text) || len(d.actions) != 0 || len(d.operations) != 0 {
+			t.Fatal("opening the chosen chat should only read its local history")
+		}
+		p.open(model.Chat{Kind: model.KindSecret, SecretPeer: 2}, secretchat.Chat{}, "start")
+		waitFor(t, "existing conversations", h.frame, func() bool { return !p.dirty && p.results == nil })
+		clickLabel(t, &h.router, p.choice(p.existingChats()[2]).label, 0)
+		h.frame()
+		if p.screen != "chat" || p.state.State != secretchat.Waiting || p.chat.ID != model.SecretDialogID(92) || len(d.actions) != 0 {
+			t.Fatal("opening a pending request should show its status")
+		}
+		p.open(model.Chat{Kind: model.KindSecret, SecretPeer: 4}, secretchat.Chat{}, "start")
+		h.frame()
+		if h.shows(h.a.catalog().T("secret_chat.choose")) || !h.shows(h.a.catalog().T("secret_chat.start")) {
+			t.Fatal("other users' chats changed the first chat prompt")
+		}
+	})
 }
 
 func TestSecretPageInput(t *testing.T) {
@@ -313,6 +374,18 @@ func TestSecretPageInput(t *testing.T) {
 			t.Fatal("photo bypassed private sender")
 		}
 		p.clear()
+		p = demoSecretChoices()
+		d = p.store.(*privateDemo)
+		frame()
+		// The server assigns a new ID, distinct from every existing choice.
+		d.state = secretchat.Chat{ID: 97}
+		clickLabel(t, &router, l.T("secret_chat.start_new"), 0)
+		frame()
+		waitFor(t, "additional private chat", frame, func() bool { return p.results == nil })
+		if p.chat.ID != model.SecretDialogID(97) || p.chat.SecretPeer != 2 || !slices.Equal(d.actions, []secretchat.Action{secretchat.Start}) {
+			t.Fatal("new chat button did not create a separate conversation")
+		}
+		p.clear()
 		p = demoSecretPage("start", secretchat.Waiting)
 		d = p.store.(*privateDemo)
 		frame()
@@ -374,6 +447,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"selection", "chat", secretchat.Established, "history.select_delete"},
 			{"delete-selected", "chat", secretchat.Established, "delete.confirm"},
 			{"start", "start", secretchat.Established, "secret_chat.start"},
+			{"choose", "start", secretchat.Established, "secret_chat.start_new"},
+			{"choose-phone", "start", secretchat.Established, ""},
 			{"invite", "chat", secretchat.Invited, "secret_chat.accept"},
 			{"decline", "discard", secretchat.Invited, "secret_chat.decline"},
 			{"waiting", "chat", secretchat.Waiting, ""},
@@ -382,8 +457,11 @@ func TestRenderSecretChats(t *testing.T) {
 			{"narrow", "chat", secretchat.Established, ""},
 		} {
 			p := demoSecretPage(tc.screen, tc.state)
+			if tc.name == "choose" || tc.name == "choose-phone" {
+				p = demoSecretChoices()
+			}
 			size := image.Pt(920, 740)
-			if tc.name == "phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
+			if tc.name == "phone" || tc.name == "choose-phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
 			}
 			if tc.name == "format" {
@@ -428,7 +506,7 @@ func TestRenderSecretChats(t *testing.T) {
 			renderPNG(t, filepath.Join(dir, "private-"+tc.name+".png"), size, 6, func(gtx layout.Context) {
 				gtx.Now = gtx.Now.Add(time.Duration(step) * 100 * time.Millisecond)
 				gtx.Source = router.Source()
-				if tc.name == "dark" || tc.name == "transparent" || tc.name == "delete-phone" {
+				if tc.name == "dark" || tc.name == "transparent" || tc.name == "delete-phone" || tc.name == "choose-phone" {
 					wdk.InitMaterialThemeInContext(gtx, testTheme(gtx, schemes.SchemeBaselineDark()))
 					exp.Background(gtx)
 				}
@@ -493,6 +571,9 @@ func TestRenderSecretChats(t *testing.T) {
 				router.Frame(gtx.Ops)
 				if step == 3 && tc.hover != "" {
 					hoverLabel(t, &router, l.T(tc.hover))
+				}
+				if step == 3 && tc.name == "choose-phone" {
+					hoverLabel(t, &router, p.choice(p.existingChats()[0]).label)
 				}
 				if step == 3 && tc.name == "picker" {
 					hoverLabel(t, &router, l.T("composer.view_pack")+" "+privateStickerPack().Title)

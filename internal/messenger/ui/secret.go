@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"time"
 
 	"gioui.org/io/key"
@@ -258,6 +259,25 @@ func (p *secretPage) item(name string) *settingsItem {
 	return p.items[name]
 }
 
+// Keep choices in the same order as All Chats. A closing chat has already
+// lost its history, and the storage retirement row has no peer at all.
+func (p *secretPage) existingChats() []*secretDialog {
+	var chats []*secretDialog
+	if p.screen == "start" && p.chat.SecretPeer != 0 {
+		for _, d := range p.dialogs {
+			if d.SecretPeer == p.chat.SecretPeer && d.state.State != secretchat.Closed && d.state.State != secretchat.Closing {
+				chats = append(chats, d)
+			}
+		}
+	}
+	return chats
+}
+
+func (p *secretPage) choice(d *secretDialog) *settingsItem {
+	// A refresh can move the row between a press and a release.
+	return p.item(strconv.Itoa(d.state.ID))
+}
+
 func (p *secretPage) protect(a *App) bool {
 	if a.security == nil || a.security.manager == nil {
 		p.problem = "failed"
@@ -408,7 +428,17 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 		}
 		return
 	}
-	if p.results != nil || !p.online {
+	if p.results != nil {
+		return
+	}
+	// Local histories can be opened even when a new chat cannot be created.
+	for _, d := range p.existingChats() {
+		if p.choice(d).click.Clicked(gtx) {
+			p.open(d.Chat, d.state, "chat")
+			return
+		}
+	}
+	if !p.online {
 		return
 	}
 	if p.screen == "timer" {

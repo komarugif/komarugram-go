@@ -214,6 +214,12 @@ changes. No live Telegram account participated.
 ### 5. Integrate the desktop UI and verify on Android
 
 The browser, demo and read-only sessions have no secret chat actions.
+Starting a secret chat from a profile also offers this account's existing
+chats and pending invitations with that peer, most recent first. Closed
+and closing chats are omitted. The picker uses local dialog metadata
+and only reads the chosen history. With no matches the original creation
+prompt is unchanged.
+
 All Chats shows private rows with a green lock among ordinary conversations,
 below pinned chats. The newest visible message sets the date, falling back
 to the start of an empty conversation. Only the displayed positions are
@@ -267,7 +273,8 @@ The chat menu and the peer's profile offer key comparison and the timer.
 1. Use two dedicated test accounts with separate authorizations. Keep
    other devices from accepting requests. Use synthetic data only.
 2. In KomaruGram open the other user's profile and choose **Start secret
-   chat**. If prompted, enable local protection for all accounts, then
+   chat**. If a chat already exists, choose **Start a new chat**.
+   If prompted, enable local protection for all accounts, then
    confirm the chat separately. The first request reconnects the account.
 3. Check that the request reaches Android and the waiting state changes to
    a chat. Compare the key icon's picture and hexadecimal code in person

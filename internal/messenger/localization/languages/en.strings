@@ -2395,6 +2395,9 @@
 "secret_chat.key_title" = "Encryption key";
 "secret_chat.title" = "Secret chat";
 "secret_chat.start" = "Start secret chat";
+"secret_chat.choose" = "Choose a chat";
+"secret_chat.start_new" = "Start a new chat";
+"secret_chat.timer_value" = "Timer · {time}";
 "secret_chat.experimental" = "Experimental";
 "secret_chat.notice" = "Use test accounts and sample data only. Logging out erases this device’s history. After a week offline some messages may be missing. Compare encryption keys before sending.";
 "secret_chat.decline_hint" = "Decline the invitation and close this request for both participants?";
