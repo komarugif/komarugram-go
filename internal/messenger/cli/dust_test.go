@@ -167,3 +167,42 @@ func BenchmarkDust(b *testing.B) {
 		a.scatter()
 	}
 }
+
+// fewColors is a screen of eight colors with Braille.
+type fewColors struct{ brailleScreen }
+
+func (fewColors) Colors() int { return 8 }
+
+// Of eight colors the dust has that of the text alone: the gray there is would
+// not be seen on white.
+func TestDustOfFewColors(t *testing.T) {
+	for _, few := range []bool{false, true} {
+		screen := tcell.NewSimulationScreen("")
+		if err := screen.Init(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(screen.Fini)
+		a := &App{Options: Options{Preferences: preferences.Memory(), Now: func() time.Time { return testNow }}, dust: newDust()}
+		var on tcell.Screen = brailleScreen{terminal.OnScreen(screen, nil)}
+		if few {
+			on = fewColors{on.(brailleScreen)}
+		}
+		for x := range 40 {
+			on.SetContent(x, 0, spoilerMark, nil, cover)
+		}
+		a.drawDust(on)
+		gray := 0
+		for x := range 40 {
+			r, _, style, _ := on.GetContent(x, 0)
+			if fg, _, _ := style.Decompose(); fg != tcell.ColorDefault {
+				gray++
+			}
+			if !isDust(r) {
+				t.Fatalf("no dust in cell %d", x)
+			}
+		}
+		if (gray == 0) != few {
+			t.Errorf("few colors %v: %d gray cells", few, gray)
+		}
+	}
+}

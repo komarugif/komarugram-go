@@ -120,7 +120,9 @@ func (a *App) scatter() {
 			cell.dots = 1 << (dustRandom(at, dustPoints, step/dustLong) % 8)
 		}
 		style := cell.style
-		if cell.reversed {
+		if cell.reversed || d.screen.Colors() < 256 {
+			// The nearest gray of a terminal of few colors is the light one,
+			// not seen on white.
 			style = style.Foreground(tcell.ColorDefault)
 		} else {
 			style = style.Foreground(dustColors[dustRandom(at, dustPoints+1, 0)%uint64(len(dustColors))])
