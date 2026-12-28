@@ -1954,6 +1954,9 @@ desktop.
   ways to do it, the one that does less harm: a message is deleted for
   oneself. Tab and the arrows do not leave a dialog.
 
+In the media viewer Enter sends the result of an inline bot shown
+(`viewerEnter`), unless Tab came to a button.
+
 Without a `keynav.Nav` in the frame's context, as in most harnesses of the
 tests, all of this is off, and only the focus itself is drawn: a test of the
 keyboard wraps its frame in `keynav.Layout`, `Update` with it, and does for Tab what the window

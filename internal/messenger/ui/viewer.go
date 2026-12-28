@@ -76,6 +76,7 @@ type mediaViewer struct {
 	inline       *inlinePreview
 	rounds       *roundStrip
 	inlineButton widget.Clickable
+	enter        viewerEnter
 	news         *newsGallery
 	// configureDecoders gives its media managers the settings of the decoders, in its
 	// own frames; nil leaves them as they are.
@@ -474,6 +475,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 
 func (v *mediaViewer) showList(chat int64, current model.MessageID) {
 	v.inline = nil
+	v.enter = viewerEnter{}
 	v.rounds = nil
 	if v.gallery == galleryRounds {
 		v.rounds = new(roundStrip)
@@ -1297,6 +1299,7 @@ func (v *mediaViewer) keyEvents(gtx layout.Context, items []model.Message, i int
 		gtx.Event(key.FocusFilter{Target: &v.keys})
 		v.focus = false
 	}
+	v.enter.events(gtx, v)
 	for {
 		id, e, ok := v.shortcuts.next(gtx, &v.keys, "viewer.previous", "viewer.next", "viewer.first", "viewer.last", "viewer.zoom_in", "viewer.zoom_out", "viewer.zoom_reset", "viewer.copy", "viewer.save",
 			"viewer.play_pause", "viewer.seek_back", "viewer.seek_forward", "viewer.mute")
