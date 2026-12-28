@@ -768,8 +768,20 @@ func (s *Store) accountLocked(id string) Account {
 
 // changeAccount changes what id has of its own, and leaves the rest of its entry.
 func (s *Store) changeAccount(id string, update func(*Account)) error {
+	changed, err := s.updateAccount(id, update)
+	if changed {
+		s.notify()
+	}
+	return err
+}
+
+// updateAccount is changeAccount but for telling of it: it reports whether
+// there is something to tell, which may be another process's change.
+func (s *Store) updateAccount(id string, update func(*Account)) (changed bool, err error) {
 	s.mu.Lock()
-	s.refreshLocked()
+	defer s.mu.Unlock()
+	changed, end := s.turnLocked()
+	defer end()
 	a := s.accountLocked(id)
 	update(&a)
 	fields := map[string]json.RawMessage{}
@@ -786,7 +798,7 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		fields[key] = b
 		return err
 	}
-	err := errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
+	err = errors.Join(set("folder_colors", len(a.FolderColors) > 0, a.FolderColors), set("local_premium", a.LocalPremium != nil, a.LocalPremium),
 		set("premium_media", a.PremiumMedia != nil, a.PremiumMedia),
 		set("visibility", a.Visibility != nil, a.Visibility),
 		set("storage_channel", a.StorageChannel != nil, a.StorageChannel),
@@ -797,12 +809,10 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		entry, err = json.Marshal(fields)
 	}
 	if err != nil {
-		s.mu.Unlock()
-		return err
+		return changed, err
 	}
 	if had && string(old) == string(entry) {
-		s.mu.Unlock()
-		return nil
+		return changed, nil
 	}
 	s.accounts[id] = entry
 	if err := s.writeLocked(s.global); err != nil {
@@ -811,19 +821,10 @@ func (s *Store) changeAccount(id string, update func(*Account)) error {
 		} else {
 			delete(s.accounts, id)
 		}
-		s.mu.Unlock()
-		return err
+		return changed, err
 	}
 	s.parsed[id] = a
-	callbacks := make([]func(), 0, len(s.subscribers))
-	for _, callback := range s.subscribers {
-		callbacks = append(callbacks, callback)
-	}
-	s.mu.Unlock()
-	for _, callback := range callbacks {
-		callback()
-	}
-	return nil
+	return true, nil
 }
 
 // LocalPremiumOf is the Local Premium of account id. One that never changed it
@@ -942,6 +943,7 @@ func (s *Store) PinVisibility(id string, on bool) error {
 	if id == "" {
 		return nil
 	}
+	s.look()
 	shared := s.Global().visibility()
 	return s.changeAccount(id, func(a *Account) {
 		switch {
@@ -957,8 +959,8 @@ func (s *Store) PinVisibility(id string, on bool) error {
 // ChangeVisibility changes the section as account id has it: its own when pinned,
 // and otherwise what every account without its own shares.
 func (s *Store) ChangeVisibility(id string, update func(*Visibility)) error {
+	s.look()
 	s.mu.Lock()
-	s.refreshLocked()
 	pinned := s.accountLocked(id).Visibility
 	next := s.global
 	s.mu.Unlock()
@@ -1015,8 +1017,10 @@ type fileData struct {
 type Store struct {
 	mu   sync.Mutex
 	path string
-	// shared is what Share asked for.
+	// shared is what Share asked for, and seen the file as the store read or
+	// wrote it last.
 	shared   bool
+	seen     os.FileInfo
 	global   Global
 	accounts map[string]json.RawMessage
 	// parsed is accounts as Account, asked in frames: read once, and made
@@ -2160,32 +2164,32 @@ func siteHostOf(host string) string {
 }
 
 func (s *Store) change(update func(*Global)) error {
+	changed, err := s.updateGlobal(update)
+	if changed {
+		s.notify()
+	}
+	return err
+}
+
+// updateGlobal is change but for telling of it, as updateAccount.
+func (s *Store) updateGlobal(update func(*Global)) (changed bool, err error) {
 	s.mu.Lock()
-	s.refreshLocked()
+	defer s.mu.Unlock()
+	changed, end := s.turnLocked()
+	defer end()
 	next := s.global
 	update(&next)
 	if next.Equal(s.global) {
-		s.mu.Unlock()
-		return nil
+		return changed, nil
 	}
 	if err := validate(next); err != nil {
-		s.mu.Unlock()
-		return err
+		return changed, err
 	}
 	if err := s.writeLocked(next); err != nil {
-		s.mu.Unlock()
-		return err
+		return changed, err
 	}
 	s.global = next
-	callbacks := make([]func(), 0, len(s.subscribers))
-	for _, callback := range s.subscribers {
-		callbacks = append(callbacks, callback)
-	}
-	s.mu.Unlock()
-	for _, callback := range callbacks {
-		callback()
-	}
-	return nil
+	return true, nil
 }
 
 func (s *Store) writeLocked(global Global) error {
@@ -2214,6 +2218,9 @@ func (s *Store) writeLocked(global Global) error {
 	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
 		return err
+	}
+	if s.shared {
+		s.seen, _ = os.Stat(s.path)
 	}
 	return nil
 }

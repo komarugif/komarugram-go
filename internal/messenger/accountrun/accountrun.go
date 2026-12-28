@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/instance"
 	"komarugram/internal/keylock"
 	"komarugram/internal/messenger/account"
 	"komarugram/internal/messenger/model"
@@ -248,6 +249,9 @@ func OpenProxies(manager *account.Manager, protection *security.Manager, link st
 		return nil, err
 	}
 	store := proxy.NewStore(path, protection)
+	if !instance.Alone() {
+		store.Share()
+	}
 	if link != "" {
 		p, err := proxy.Parse(link)
 		if err != nil {
@@ -268,5 +272,7 @@ func OpenProxies(manager *account.Manager, protection *security.Manager, link st
 	}
 	follow()
 	store.Subscribe(follow)
+	// For as long as the process runs.
+	store.Follow()
 	return store, nil
 }

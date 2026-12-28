@@ -49,8 +49,12 @@ type Store struct {
 	active     string
 	forced     *Proxy
 	persistent bool
-	subs       map[uint64]func()
-	nextSub    uint64
+	// shared is what Share asked for, and seen the file as the store read or
+	// wrote it last, nil for none.
+	shared  bool
+	seen    os.FileInfo
+	subs    map[uint64]func()
+	nextSub uint64
 }
 
 // NewStore returns the list kept in path, or in memory alone where path is
@@ -89,33 +93,16 @@ func (s *Store) Load() error {
 	if s.path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(s.path)
+	file, info, err := s.read()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if s.protection != nil && s.protection.Enabled() && !(s.protection.Disabling() && !security.IsEnvelope(data)) {
-		if data, err = s.protection.Decrypt(data, associatedData); err != nil {
-			return err
-		}
-	}
-	var file fileData
-	if err := json.Unmarshal(data, &file); err != nil {
-		return fmt.Errorf("proxy list: %w", err)
-	}
-	if file.Version != storeVersion {
-		return fmt.Errorf("proxy list: unsupported version %d", file.Version)
-	}
 	s.mu.Lock()
-	var loaded []Proxy
-	for _, p := range file.Proxies {
-		// What cannot be used is passed over, not the list with it.
-		if p.Validate() == nil {
-			loaded = append(loaded, p)
-		}
-	}
+	s.seen = info
+	loaded := file.Proxies
 	for _, p := range s.list {
 		if i := indexOf(loaded, p.ID()); i >= 0 {
 			loaded[i] = p
@@ -135,11 +122,45 @@ func (s *Store) Load() error {
 	return nil
 }
 
+// read is what the file has, but for the proxies that cannot be used: they
+// are passed over, not the list with them.
+func (s *Store) read() (file fileData, info os.FileInfo, err error) {
+	if info, err = os.Stat(s.path); err != nil {
+		return file, nil, err
+	}
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return file, nil, err
+	}
+	if s.protection != nil && s.protection.Enabled() && !(s.protection.Disabling() && !security.IsEnvelope(data)) {
+		if data, err = s.protection.Decrypt(data, associatedData); err != nil {
+			return file, info, err
+		}
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return file, info, fmt.Errorf("proxy list: %w", err)
+	}
+	if file.Version != storeVersion {
+		return file, info, fmt.Errorf("proxy list: unsupported version %d", file.Version)
+	}
+	file.Proxies = slices.DeleteFunc(file.Proxies, func(p Proxy) bool { return p.Validate() != nil })
+	return file, info, nil
+}
+
 // Persist keeps the list in its file from now on, and saves it.
 func (s *Store) Persist() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.persistent && s.shared {
+		// It is saved, and another process may have changed it since.
+		return nil
+	}
 	s.persistent = true
+	if s.shared && len(s.list) == 0 && s.active == DirectID {
+		// There is nothing to save, and there may be a file of another
+		// process by now.
+		return nil
+	}
 	return s.saveLocked()
 }
 
@@ -198,55 +219,61 @@ func (s *Store) Add(p Proxy) error {
 	if err := p.Validate(); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	if i := indexOf(s.list, p.ID()); i >= 0 {
-		s.list[i] = p
-	} else if p.ID() != Telegram().ID() {
-		s.list = append(s.list, p)
-	}
-	s.active = p.ID()
-	err := s.saveLocked()
-	s.mu.Unlock()
-	s.notify()
-	return err
-}
-
-// Remove forgets the proxy; if it was in use, the connection is direct.
-func (s *Store) Remove(id string) error {
-	s.mu.Lock()
-	i := indexOf(s.list, id)
-	if i < 0 {
-		s.mu.Unlock()
+	return s.change(func() error {
+		if i := indexOf(s.list, p.ID()); i >= 0 {
+			s.list[i] = p
+		} else if p.ID() != Telegram().ID() {
+			s.list = append(s.list, p)
+		}
+		s.active = p.ID()
 		return nil
-	}
-	s.list = slices.Delete(s.list, i, i+1)
-	if s.active == id {
-		s.active = DirectID
-	}
-	err := s.saveLocked()
-	s.mu.Unlock()
-	s.notify()
-	return err
+	})
 }
 
-// Select puts the proxy in use; DirectID is no proxy.
-func (s *Store) Select(id string) error {
+// change has update change the list, saves it and tells of it. The list is
+// left as it is where another process keeps one that cannot be read.
+func (s *Store) change(update func() error) error {
 	s.mu.Lock()
-	if !s.knownLocked(id) {
-		s.mu.Unlock()
-		return errors.New("proxy: not in the list")
+	changed, end, err := s.turnLocked()
+	if err == nil {
+		list, active := slices.Clone(s.list), s.active
+		if err = update(); err == nil && (active != s.active || !slices.Equal(list, s.list)) {
+			changed = true
+			err = s.saveLocked()
+		}
 	}
-	changed := s.active != id
-	s.active = id
-	var err error
-	if changed {
-		err = s.saveLocked()
-	}
+	end()
 	s.mu.Unlock()
 	if changed {
 		s.notify()
 	}
 	return err
+}
+
+// Remove forgets the proxy; if it was in use, the connection is direct.
+func (s *Store) Remove(id string) error {
+	return s.change(func() error {
+		i := indexOf(s.list, id)
+		if i < 0 {
+			return nil
+		}
+		s.list = slices.Delete(s.list, i, i+1)
+		if s.active == id {
+			s.active = DirectID
+		}
+		return nil
+	})
+}
+
+// Select puts the proxy in use; DirectID is no proxy.
+func (s *Store) Select(id string) error {
+	return s.change(func() error {
+		if !s.knownLocked(id) {
+			return errors.New("proxy: not in the list")
+		}
+		s.active = id
+		return nil
+	})
 }
 
 // Force puts a proxy in use that the user did not choose in the list, and
@@ -311,6 +338,7 @@ func (s *Store) saveLocked() error {
 		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		s.seen = nil
 		return nil
 	}
 	data, err := json.Marshal(fileData{Version: storeVersion, Active: s.active, Proxies: s.list})
@@ -322,7 +350,11 @@ func (s *Store) saveLocked() error {
 			return err
 		}
 	}
-	return writeFile(s.path, data)
+	err = writeFile(s.path, data)
+	if err == nil {
+		s.seen, _ = os.Stat(s.path)
+	}
+	return err
 }
 
 // protect is the migration of local-data protection: the file is rewritten

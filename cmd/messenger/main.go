@@ -280,6 +280,12 @@ func main() {
 		if sharedPreferences, err = preferences.Open(); err != nil {
 			fail("settings: ", err)
 		}
+		if !instance.Alone() {
+			// The client in a terminal has them too.
+			sharedPreferences.Share()
+			defer sharedPreferences.Follow()()
+			traffic.App.Share()
+		}
 		stopTraffic = traffic.App.Start(sharedPreferences.DataDir(""))
 		defer stopTraffic()
 		followLanguage(sharedPreferences)

@@ -111,3 +111,35 @@ func TestDownloadBytesRead(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// Two processes count for one account: neither loses what the other counted,
+// and a reset of one is the other's too.
+func TestSharedMetersAddUp(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	open := func() *Meter {
+		m := New()
+		m.Share()
+		m.Register("a", dir, now)
+		return m
+	}
+	one, two := open(), open()
+	total := func(m *Meter) int64 { return m.Snapshot("a", false).Counts.Total().Received }
+	one.Add("a", Counts{Files: {Received: 5}})
+	one.flush()
+	two.Add("a", Counts{Files: {Received: 7}})
+	two.flush()
+	one.flush()
+	if total(one) != 12 || total(two) != 12 {
+		t.Fatalf("%d and %d bytes, want 12", total(one), total(two))
+	}
+	later := now.Add(time.Hour)
+	two.Reset("a", false, later)
+	two.Add("a", Counts{Files: {Received: 1}})
+	two.flush()
+	one.Add("a", Counts{Files: {Received: 2}})
+	one.flush()
+	two.flush()
+	if s := two.Snapshot("a", false); total(one) != 3 || total(two) != 3 || !s.Since.Equal(later) {
+		t.Fatalf("after the reset %d and %d bytes since %v", total(one), total(two), s.Since)
+	}
+}

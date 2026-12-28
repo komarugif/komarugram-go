@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Unlicense OR MIT
 
 // Package instance has the messenger run once: a second start brings the
-// windows of the first back, and the client in a terminal (cmd/cli) asks
-// whether the messenger runs, whose settings and accounts it shares.
+// windows of the first back, and the client in a terminal (cmd/cli), which
+// shares its settings and accounts, asks it for one of them.
 package instance
 
 import (
@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -146,6 +147,11 @@ func Running() bool {
 	conn.Close()
 	return true
 }
+
+// Alone reports whether no other client can run beside this one, as an app and
+// a browser's page have no terminal: what the clients share needs no care
+// then.
+func Alone() bool { return runtime.GOOS == "android" || runtime.GOOS == "js" }
 
 // dialInstance reaches the running instance: on its socket, or on the
 // loopback address its port file names, and then each message starts with
