@@ -125,3 +125,21 @@ func TestSpoilerInTheList(t *testing.T) {
 		}
 	}
 }
+
+// Spoilers uncovered stay so while the chat is the open one, the list looked
+// at between, and are covered again once another was opened.
+func TestSpoilersAreCoveredAgain(t *testing.T) {
+	const text = "вот тайна"
+	store := &oneStore{Store: mockstore.New(testNow, 0), messages: []model.Message{
+		{Key: model.MessageKey{MessageID: 1}, Date: testNow, Text: text, Entities: []model.Entity{entity("spoiler", text, "тайна")}},
+	}}
+	h := newHarness(t, store, nil)
+	h.open("Мама")
+	h.want(h.press(up, ctrlP), "вот тайна")
+	h.press(escape, escape)
+	h.want(h.open("Мама"), "вот тайна")
+	h.press(escape, escape)
+	h.want(h.open("Анна"), "вот █████")
+	h.press(escape, escape)
+	h.want(h.open("Мама"), "вот █████")
+}

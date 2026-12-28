@@ -32,7 +32,8 @@ type chatView struct {
 	// selected is the message chosen, of an album one of its parts, 0 for
 	// none.
 	selected model.MessageID
-	// revealed are the messages whose spoilers are uncovered.
+	// revealed are the messages whose spoilers are uncovered, until another
+	// chat is opened.
 	revealed map[model.MessageID]bool
 
 	// What the last frame laid out: the messages, an album as one, the size

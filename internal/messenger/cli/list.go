@@ -241,6 +241,10 @@ func (a *App) openChat(c model.Chat) {
 	if a.chat != nil && a.chat.chat.ID == c.ID {
 		return
 	}
+	if a.chat != nil {
+		// Spoilers uncovered are covered again, as in the client with windows.
+		clear(a.chat.revealed)
+	}
 	if a.chat = a.views[c.ID]; a.chat == nil {
 		a.chat = &chatView{chat: c, revealed: map[model.MessageID]bool{}, rows: map[int][]line{}, media: map[int][]mediaArea{}}
 		a.views[c.ID] = a.chat
