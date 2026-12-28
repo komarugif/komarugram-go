@@ -17,6 +17,7 @@ const maxGap = 64
 // Store only authenticated, out-of-order layers in the protected database.
 // A resend request inside a gap has already been acted on.
 type buffered struct {
+	File        *tg.EncryptedFile `json:",omitempty"`
 	ID          int64
 	Date        int
 	Layer       []byte
@@ -35,7 +36,11 @@ func (x *exchange) decrypt(msg tg.EncryptedMessageClass) (buffered, error) {
 		}
 		data, err := openLayer(mt.Key(key), !x.Initiator, packet)
 		if err == nil {
-			return buffered{ID: msg.GetRandomID(), Date: msg.GetDate(), Layer: data, Fingerprint: int64(binary.LittleEndian.Uint64(packet))}, nil
+			var file *tg.EncryptedFile
+			if v, ok := msg.(*tg.EncryptedMessage); ok {
+				file, _ = v.File.(*tg.EncryptedFile)
+			}
+			return buffered{ID: msg.GetRandomID(), Date: msg.GetDate(), Layer: data, File: file, Fingerprint: int64(binary.LittleEndian.Uint64(packet))}, nil
 		}
 	}
 	return buffered{}, errPacket
@@ -209,23 +214,41 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 	m.PeerLayer = max(m.PeerLayer, l.Layer)
 	switch msg := l.Message.(type) {
 	case *e2e.DecryptedMessage:
-		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID)
+		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, msg.GroupedID)
 	case *e2e.DecryptedMessage46:
-		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID)
+		return m.text(p, msg.TTL, msg.Message, msg.Media, msg.ReplyToRandomID, 0)
 	case *e2e.DecryptedMessageService:
+		if _, ok := msg.Action.(*e2e.DecryptedMessageActionScreenshotMessages); ok {
+			if err := m.insert(p.ID, p.Date, 0, "", false, true, 0); err != nil {
+				return err
+			}
+			return m.storeAttachment(p.ID, Attachment{Screenshot: true}, fileRef{}, nil)
+		}
 		return m.action(msg.Action, p.Date)
 	}
 	return ErrUnsupported
 }
 
-func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass, reply int64) error {
+func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass, reply, group int64) error {
 	if ttl < 0 || ttl > maxTTL {
 		return ErrExchange
 	}
 	_, empty := media.(*e2e.DecryptedMessageMediaEmpty)
-	placeholder := media != nil && !empty
+	_, web := media.(*e2e.DecryptedMessageMediaWebPage)
+	placeholder := media != nil && !empty && !web
 	if placeholder {
-		text = ""
+		if a, ref, caption, ok := incomingAttachment(p, media); ok {
+			ttl = mediaTTL(ttl, a.Media)
+			if text == "" {
+				text = caption
+			}
+			a.Group = group
+			if err := m.storeAttachment(p.ID, a, ref, nil); err != nil {
+				return err
+			}
+		} else {
+			text = ""
+		}
 	}
 	if !validText(text) {
 		return ErrUnsupported

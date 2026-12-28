@@ -18,10 +18,6 @@ import (
 	"komarugram/internal/messenger/model"
 )
 
-const attachGram = 3
-
-var attachActionID = [...]string{"photo", "file", "tasks", "wallet"}
-
 type chatWalletStage uint8
 
 const (

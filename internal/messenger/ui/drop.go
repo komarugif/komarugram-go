@@ -48,7 +48,7 @@ const (
 // Drop is called on the UI goroutine with each event of a drag of files
 // over the window.
 func (a *App) Drop(e app.DropEvent) {
-	if a.secrets.screen == "" {
+	if a.secrets.screen == "" || a.secrets.inChat() && a.drop.page == a.secrets.page {
 		a.drop.take(e)
 	}
 }

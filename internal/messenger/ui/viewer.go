@@ -782,8 +782,9 @@ func (v *mediaViewer) thumbnailTarget(m model.Message) (model.Message, bool) {
 
 // mergeMedia adds the media of gallery's kind to a sorted list, once each.
 func mergeMedia(gallery viewerGallery, items, add []model.Message) []model.Message {
-	if gallery == galleryNews {
-		// The feed list already deduplicates by MessageKey and orders album members.
+	if gallery == galleryNews || len(add) > 0 && model.IsSecretDialog(add[0].Key.ChatID) {
+		// The feed and private history already order and deduplicate their
+		// items. Signed private stream slots are not chronological IDs.
 		for _, m := range add {
 			if gallery.holds(m) {
 				items = append(items, m)

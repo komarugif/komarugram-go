@@ -270,8 +270,9 @@ account. Signing in again cannot restore the local secret history.
 For the [experimental Android interoperability check](SECRET_CHATS.md#5-integrate-the-desktop-ui-and-verify-on-android),
 open a user's profile and choose **Start secret chat**. Invitations and
 local conversations appear with a green lock in All Chats. The standard
-chat screen can display protected history offline. Sending text, changing
-the timer and deleting messages require a connection. Leaving the chat
+chat screen can search protected history and reopen cached media offline.
+Sending text, replies or [attachments](SECRET_CHATS.md#6-encrypted-media)
+requires a connection, as do timer changes and deletion. Leaving the chat
 discards unsent text. Use dedicated test accounts only.
 
 The same card offers visual window locking after a selected period of

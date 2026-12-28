@@ -4,6 +4,8 @@ package ui
 
 import (
 	"context"
+	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,18 +19,24 @@ import (
 	"komarugram/internal/messenger/secretchat"
 )
 
-// A conversation scoped to one dialog. Only Send runs off the window
-// goroutine. Its dependencies are immutable and it has no cloud fallback.
+// The UI owns the snapshot. Background operations only read store and id.
 type secretConversation struct {
 	store      secretStore
 	id         int64
 	history    model.History
 	language   string
 	readOutbox model.MessageID
+	unread     map[model.MessageID]int
 }
 
 var _ model.ConversationStore = (*secretConversation)(nil)
-var _ model.MessageSender = (*secretConversation)(nil)
+var _ model.ComposerStore = (*secretConversation)(nil)
+
+type secretMediaStore interface {
+	SecretFiles(context.Context, int64, model.OutgoingMessage) ([]secretchat.Message, error)
+	SecretMedia(context.Context, model.Message) ([]byte, error)
+	SecretPicker(context.Context, model.PickerTab) (model.PickerPage, error)
+}
 
 func (s *secretConversation) History(id int64) model.History {
 	if id != s.id {
@@ -46,32 +54,82 @@ func (s *secretConversation) HistorySince(id int64, revision uint64) (model.Hist
 }
 
 // The inbox supplies the whole history. No remote paging, persistent
-// viewport, shared layout cache or media resolver belongs to this page.
+// viewport or shared layout cache belongs to this page.
 func (*secretConversation) OpenChat(int64)                                               {}
 func (*secretConversation) LoadOlder(int64)                                              {}
 func (*secretConversation) LoadNewer(int64)                                              {}
 func (*secretConversation) Viewport(int64) (model.Viewport, bool)                        { return model.Viewport{}, false }
 func (*secretConversation) SaveView(model.Viewport, []model.MessageLayout)               {}
 func (*secretConversation) Layouts(int64, model.RenderEnvironment) []model.MessageLayout { return nil }
-func (*secretConversation) Media(context.Context, model.Message) ([]byte, error) {
-	return nil, secretchat.ErrUnsupported
+func (s *secretConversation) Media(ctx context.Context, m model.Message) ([]byte, error) {
+	files, ok := s.store.(secretMediaStore)
+	if !ok || m.Key.ChatID != s.id && m.Key.ChatID != 0 {
+		return nil, secretchat.ErrUnsupported
+	}
+	return files.SecretMedia(ctx, m)
 }
+func (s *secretConversation) Picker(ctx context.Context, req model.PickerRequest) (model.PickerPage, error) {
+	files, ok := s.store.(secretMediaStore)
+	if !ok || req.Tab == model.PickerEmoji {
+		return model.PickerPage{}, nil
+	}
+	page, err := files.SecretPicker(ctx, req.Tab)
+	if err != nil {
+		return model.PickerPage{}, err
+	}
+	page.Featured, page.Next, page.Stale = nil, "", false
+	if q := strings.ToLower(strings.TrimSpace(req.Query)); q != "" {
+		var found []model.PickerItem
+		match := func(title string, items []model.PickerItem) {
+			for _, item := range items {
+				if strings.Contains(strings.ToLower(title+" "+item.Emoji+" "+item.Keywords), q) {
+					found = append(found, item)
+				}
+			}
+		}
+		match("", page.Items)
+		for _, pack := range page.Packs {
+			match(pack.Title, pack.Items)
+		}
+		page.Items = found
+	}
+	return page, nil
+}
+
+const privateSendKinds = model.SendText | model.SendAttachments | model.SendVoice | model.SendRoundVideo | model.SendSticker
+
 func (s *secretConversation) SendPermissions(id int64) model.SendPermissions {
-	return model.SendPermissions{Unavailable: id != s.id, Default: model.SendAll &^ model.SendText}
+	return model.SendPermissions{Unavailable: id != s.id, Default: model.SendAll &^ privateSendKinds}
 }
 func (s *secretConversation) Send(ctx context.Context, id int64, m model.OutgoingMessage) error {
-	if id != s.id || model.SecretChatID(id) == 0 || strings.TrimSpace(m.Text) == "" || len(m.Entities) != 0 || m.Item != nil || m.Path != "" || m.Files != nil || m.Inline != nil || m.Voice != nil || m.Round != nil || m.Story != nil || len(m.Tasks) != 0 {
+	if id != s.id || model.SecretChatID(id) == 0 || len(m.Entities) != 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
 		return secretchat.ErrOperation
 	}
 	if enabled, online, _ := s.store.SecretStatus(); !enabled || !online {
 		return secretchat.ErrOperation
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	messages, err := s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Text: m.Text, ReplyTo: int(m.ReplyTo)})
+	var messages []secretchat.Message
+	var err error
+	if m.Path != "" || m.Files != nil || m.Item != nil {
+		files, ok := s.store.(secretMediaStore)
+		if !ok {
+			return secretchat.ErrUnsupported
+		}
+		messages, err = files.SecretFiles(ctx, id, m)
+	} else {
+		if strings.TrimSpace(m.Text) == "" || m.Voice != nil || m.Round != nil {
+			return secretchat.ErrOperation
+		}
+		ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		messages, err = s.store.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendText, Text: m.Text, ReplyTo: int(m.ReplyTo)})
+	}
 	// After local commit the outbox owns the message. Retry its stored
 	// packet via the message menu, never submit the same text a second time.
 	if err != nil && len(messages) == 0 {
+		if err == model.ErrMediaTooLarge {
+			return err
+		}
 		return secretchat.ErrOperation
 	}
 	return nil
@@ -79,7 +137,78 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 
 func (p *secretPage) inChat() bool { return p.screen == "chat" && p.state.Ready }
 
+// Neither the phone book nor a map provider sees a private conversation.
+func privateCard(action int, first, second string) (secretchat.Upload, bool) {
+	first, second = strings.TrimSpace(first), strings.TrimSpace(second)
+	var u secretchat.Upload
+	switch action {
+	case attachContact:
+		number := strings.TrimPrefix(second, "+")
+		if first == "" || len(first) > 512 || len(number) == 0 || len(number) > 32 || strings.Trim(number, "0123456789") != "" {
+			return u, false
+		}
+		u.Contact = &model.Contact{FirstName: first, Phone: second}
+	case attachPlace:
+		lat, e1 := strconv.ParseFloat(strings.ReplaceAll(first, ",", "."), 64)
+		lon, e2 := strconv.ParseFloat(strings.ReplaceAll(second, ",", "."), 64)
+		if e1 != nil || e2 != nil || !(math.Abs(lat) <= 90 && math.Abs(lon) <= 180) {
+			return u, false
+		}
+		u.Place = &model.Place{Lat: lat, Long: lon}
+	default:
+		return u, false
+	}
+	return u, true
+}
+
+func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog, p *secretPage, action int) layout.Dimensions {
+	first, second := "contact_name", "phone"
+	if action == attachPlace {
+		first, second = "latitude", "longitude"
+	}
+	return layout.UniformInset(16).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return label(gtx, l.T("composer."+attachActionID[action]), token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 1)
+			}), vspace(12),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return flatEditor(gtx, &c.title, l.T("secret_chat."+first))
+			}), vspace(8),
+			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+				return flatEditor(gtx, &c.path, l.T("secret_chat."+second))
+			}), vspace(8),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return layout.Flex{Spacing: layout.SpaceStart}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return textButton(gtx, &c.cancelForm, l.T("composer.cancel"))
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						u, ok := privateCard(action, c.title.Text(), c.path.Text())
+						d := c.draft(c.chat)
+						ready := ok && p.online && p.results == nil && !d.sending && c.form == action+1
+						if c.confirm.Clicked(gtx) && ready {
+							op := secretchat.Operation{Kind: secretchat.SendFiles, Files: []secretchat.Upload{u}}
+							if d.reply != nil {
+								op.ReplyTo = int(d.reply.Key.MessageID)
+								d.reply = nil
+							}
+							p.begin(secretchat.List, op)
+							c.form = 0
+						}
+						if !ready {
+							gtx = gtx.Disabled()
+						}
+						return textButton(gtx, &c.confirm, l.T("composer.send"))
+					}))
+			}))
+	})
+}
+
 func (p *secretPage) closeHistory() {
+	if p.viewer != nil {
+		p.viewer.Destroy()
+		p.viewer = nil
+	}
 	if page := p.page; page != nil {
 		p.page = nil
 		page.Close()
@@ -106,7 +235,14 @@ func (p *secretPage) selectPage(a *App) {
 }
 
 func (p *secretPage) busy(a *App) bool {
-	return a.info != nil && a.info.visible || a.viewer != nil && a.viewer.open || p.page != nil && (p.page.messageMenu.open || p.page.chatMenu.open || p.page.composer.fieldMenu.open)
+	if a.info != nil && a.info.visible || a.viewer != nil && a.viewer.open || p.viewer != nil && p.viewer.open {
+		return true
+	}
+	if p.page == nil {
+		return false
+	}
+	c := p.page.composer
+	return p.page.chatSearch.open || p.page.messageMenu.open || p.page.chatMenu.open || c.fieldMenu.open || c.files.Shown() || c.attachOpen || c.pickerOpen || c.form != 0 || c.control.phase != recordIdle
 }
 
 func (p *secretPage) showProfile(a *App) {
@@ -149,7 +285,18 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			h.classic, h.blur, h.overlays = main.classic, main.blur, main.overlays
 			h.shortcuts, h.composer.shortcuts, h.composer.input = main.shortcuts, main.composer.shortcuts, main.composer.input
 			h.frozen = main.frozen
+			h.composer.clipboardAttachment = main.composer.clipboardAttachment
+			h.composer.ffmpeg, h.composer.silentAsVideo = main.composer.ffmpeg, main.composer.silentAsVideo
+			h.composer.control.window, h.composer.control.video = main.composer.control.window, main.composer.control.video
+			h.videoEngine, h.player, h.playerPaths = main.videoEngine, main.player, main.playerPaths
+			h.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
+				return a.openBoxFiles(h, media, chat, current, items, closed)
+			}
 		}
+		h.openPhoto = func(m model.Message) { p.mediaViewer(a).Open(h.chat, m, h.viewerItems()) }
+		h.openAlone = func(m model.Message) { p.mediaViewer(a).OpenAlone(h.chat, m) }
+		h.openGIF = func(m model.Message) { p.mediaViewer(a).OpenGIF(h.chat, m, h.viewerItems()) }
+		h.openVideo = func(m model.Message, at time.Duration) { p.mediaViewer(a).OpenVideo(h.chat, m, h.viewerItems(), at) }
 		p.page = h
 		p.refresh = true
 	}
@@ -165,8 +312,33 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 	// Resolve against the visible snapshot too. TTLs can expire between
 	// database reads, including while the account is offline.
 	visible := make(map[int]bool, len(messages))
+	s.unread = make(map[model.MessageID]int)
 	for _, v := range p.messages {
 		visible[v.LocalID] = true
+		if !v.Outgoing && !v.Read {
+			s.unread[model.MessageID(v.LocalID)] = v.Date
+		}
+	}
+	var removed []string
+	for _, old := range s.history.Messages {
+		if old.Media != nil && !visible[int(old.Key.MessageID)] {
+			removed = append(removed, old.Media.ID)
+		}
+	}
+	if len(removed) != 0 {
+		p.page.media.Forget(removed)
+		if files := p.page.files; files != nil && !files.shared {
+			files.Close()
+			p.page.files = nil
+		}
+		// The viewer also owns the album strip and prefetched neighbours.
+		if p.viewer != nil {
+			p.viewer.Destroy()
+			p.viewer = nil
+		}
+		if current, _, _, ok := p.page.audio.current(); ok && !visible[int(current.Key.MessageID)] {
+			p.page.audio.stop()
+		}
 	}
 	if draft := p.page.composer.drafts[s.id]; draft != nil && draft.reply != nil && !visible[int(draft.reply.Key.MessageID)] {
 		draft.reply = nil
@@ -186,6 +358,11 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		}
 		if !v.Outgoing && !v.Read && v.TTL > 0 {
 			m.Text = l.T("secret_chat.hidden")
+		} else if a := v.Attachment; a != nil {
+			m.Kind, m.Media, m.Contact, m.Place, m.GroupedID = a.Kind, a.Media, a.Contact, a.Place, a.Group
+			if a.Screenshot {
+				m.Kind, m.Text = model.MessageService, l.T("secret_chat.screenshot")
+			}
 		}
 		if v.Outgoing && v.Read {
 			s.readOutbox = max(s.readOutbox, id)
@@ -208,18 +385,48 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		// layout and text shaping of the entire conversation.
 		if i < len(s.history.Messages) {
 			old := s.history.Messages[i]
-			if old.Key == m.Key && old.ReplyToMessageID == m.ReplyToMessageID && old.Text == m.Text && old.LocalStatus == m.LocalStatus && old.SendError == m.SendError && old.Sending == m.Sending && (m.Sending || old.Date.Equal(m.Date)) {
+			if old.Key == m.Key && old.Kind == m.Kind && old.GroupedID == m.GroupedID && old.ReplyToMessageID == m.ReplyToMessageID && old.Text == m.Text && old.LocalStatus == m.LocalStatus && old.SendError == m.SendError && old.Sending == m.Sending && (m.Sending || old.Date.Equal(m.Date)) {
 				m.ContentRevision, m.Date = old.ContentRevision, old.Date
 			}
 		}
 		messages[i] = m
 	}
 	s.history.Messages = messages
+	if search := &p.page.chatSearch; search.open && search.query != "" {
+		search.searchPrivate(messages)
+	}
+}
+
+func (p *secretPage) mediaViewer(a *App) *mediaViewer {
+	if p.viewer == nil {
+		v := newMediaViewer(p.data, &a.images, p.invalidate)
+		page := p.page
+		v.window = a.window
+		v.play = func(gtx layout.Context, m model.Message, start time.Duration, l localization.Catalog) {
+			page.playFromViewer(gtx, v, page.media, m, start, l)
+		}
+		if a.preferences != nil {
+			v.configureDecoders = func() {
+				g := a.preferences.Global()
+				configureViewerDecoders(v, stickersInSandbox(g.StickerPlayer), !systemMP4(g.AnimationPlayer), g.FFmpegPath)
+			}
+			v.video.setVolume(float64(a.preferences.Global().AudioVolume)/100, false)
+		}
+		v.videoEngine = p.page.videoEngine
+		v.ffmpeg = p.page.composer.ffmpegPath
+		v.pauseAudio = p.page.audio.pause
+		v.overlays = p.page.overlays
+		p.viewer = v
+	}
+	return p.viewer
 }
 
 func (p *secretPage) layoutConversation(a *App, gtx layout.Context, l localization.Catalog, animate bool) layout.Dimensions {
 	p.prepare(a, gtx, l)
 	h := p.page
+	if h.takesFiles() && (p.viewer == nil || !p.viewer.open) {
+		a.drop.page = h
+	}
 	defer mediaFrame(gtx, h.media)()
 	c := p.chat
 	c.ReadOutbox = p.data.readOutbox
@@ -280,10 +487,12 @@ func (p *secretPage) visible(gtx layout.Context) {
 	previous := p.readThrough
 	p.readThrough = 0
 	pos := p.page.list.Position
-	for i := max(pos.First, 0); i < min(pos.First+pos.Count, len(p.messages)); i++ {
-		m := p.messages[i]
-		if !m.Outgoing && !m.Read {
-			p.readThrough = max(p.readThrough, m.Date)
+	first := pos.First - len(p.page.above)
+	for i := max(first, 0); i < min(first+pos.Count, len(p.page.messages)); i++ {
+		m := p.page.messages[i]
+		p.readThrough = max(p.readThrough, p.data.unread[m.Key.MessageID])
+		for _, part := range m.Attachments {
+			p.readThrough = max(p.readThrough, p.data.unread[part.Key.MessageID])
 		}
 	}
 	if p.readThrough > 0 && previous != p.readThrough {

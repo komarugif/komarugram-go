@@ -1333,7 +1333,7 @@ func (a *App) newEditsPage(p *chatPage, source model.ConversationStore, store mo
 // or topic's, and the histories of edits open over them.
 func (a *App) chatPages() []*chatPage {
 	var out []*chatPage
-	for _, p := range []*chatPage{a.history, a.comments} {
+	for _, p := range []*chatPage{a.history, a.comments, a.secrets.page} {
 		if p == nil {
 			continue
 		}
@@ -1707,6 +1707,9 @@ func (a *App) Update(gtx layout.Context) {
 		return
 	}
 	if a.secrets.update(a, gtx) {
+		return
+	}
+	if v := a.secrets.viewer; v != nil && v.blocksInput() {
 		return
 	}
 	if d := a.inline.dialog; d != nil {
@@ -2324,6 +2327,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		defer mediaFrame(gtx, a.comments.media)()
 	}
 	for _, p := range a.chatPages() {
+		if p.secret != nil {
+			configureMedia(p.media)
+		}
 		if p.overChat != nil {
 			configureMedia(p.media)
 			defer mediaFrame(gtx, p.media)()
@@ -2463,12 +2469,13 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.viewer.updateOpening(gtx, animate)
 		a.viewer.updateClosingInput(gtx)
 	}
-	if a.info != nil && a.info.visible {
+	privateViewer := a.secrets.viewer != nil && a.secrets.viewer.open
+	if privateViewer || a.info != nil && a.info.visible {
 		gtx = gtx.Disabled()
 	}
 	// What takes all of the window lies on a shade over the rest: the videos
 	// the page plays stand still there.
-	shaded := a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
+	shaded := privateViewer || a.viewer != nil && a.viewer.open || a.boxViewer != nil || a.history.top().holdsPreview() || a.comments.top().holdsPreview()
 	pagevideo.Cover(overlayGtx, shaded || a.info != nil && a.info.visible)
 	// The window's toast, when toasts blur, blurs all that is drawn under
 	// it: recorded while it is drawn, as a chat's rows are for its overlays.
@@ -2688,6 +2695,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			trackViewerRelease(overlayGtx, &a.viewer.openPointer, size)
 		}
 		a.viewer.Layout(viewerGtx, a.catalog(), animate)
+	}
+	if v := a.secrets.viewer; v != nil && a.secrets.inChat() {
+		v.Layout(viewerGtx, a.catalog(), animate)
 	}
 	a.layoutBoxViewer(viewerGtx)
 	if asked != nil {
@@ -2963,8 +2973,11 @@ func (a *App) SetSuspended(hidden bool) {
 	if a.comments != nil {
 		a.comments.media.Release()
 	}
+	if v := a.secrets.viewer; v != nil {
+		v.Release()
+	}
 	for _, p := range a.chatPages() {
-		if p.overChat != nil {
+		if p.overChat != nil || p.secret != nil {
 			p.media.Release()
 		}
 		if preview := p.forwarding.preview.page; preview != nil {

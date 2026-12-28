@@ -349,13 +349,18 @@ func TestMediaAndUnsupportedAction(t *testing.T) {
 	a, b, id := conversation(t)
 	a.inject(t, id, 3, &e2e.DecryptedMessage{RandomID: 88, Message: "private caption", Media: &e2e.DecryptedMessageMediaGeoPoint{Lat: 1, Long: 1}})
 	b.sync(t, Established)
-	if !b.want(t, id, "")[0].UnsupportedMedia {
-		t.Fatal("missing private placeholder")
+	if v := b.want(t, id, "private caption")[0]; v.UnsupportedMedia || v.Attachment == nil || v.Attachment.Place == nil || v.Attachment.Place.Lat != 1 {
+		t.Fatal("missing private location")
 	}
 	if _, err := b.h.Messages(t.Context(), id, Operation{Kind: OpenContent, RandomID: 88}); !errors.Is(err, ErrOperation) {
 		t.Fatal("opened unsupported content")
 	}
 	a.inject(t, id, 5, &e2e.DecryptedMessageService{RandomID: 89, Action: &e2e.DecryptedMessageActionScreenshotMessages{RandomIDs: []int64{88}}})
+	b.sync(t, Established)
+	if v := b.op(t, id, Operation{}); len(v) != 2 || v[1].Attachment == nil || !v[1].Attachment.Screenshot {
+		t.Fatal("missing screenshot notification")
+	}
+	a.inject(t, id, 7, &e2e.DecryptedMessageService{RandomID: 90, Action: &e2e.DecryptedMessageActionNotifyLayer{Layer: 1}})
 	if err := b.h.Sync(t.Context()); !errors.Is(err, ErrUnsupported) {
 		t.Fatal(err)
 	}

@@ -2395,8 +2395,8 @@
 "secret_chat.key_title" = "Encryption key";
 "secret_chat.title" = "Secret chat";
 "secret_chat.start" = "Start secret chat";
-"secret_chat.experimental" = "Experimental · Text only";
-"secret_chat.notice" = "Use test accounts and sample text only. Logging out erases this device’s history. After a week offline some messages may be missing. Compare encryption keys before sending.";
+"secret_chat.experimental" = "Experimental";
+"secret_chat.notice" = "Use test accounts and sample data only. Logging out erases this device’s history. After a week offline some messages may be missing. Compare encryption keys before sending.";
 "secret_chat.decline_hint" = "Decline the invitation and close this request for both participants?";
 "secret_chat.device" = "Only on this device. Logging out deletes the chat.";
 "secret_chat.user" = "User {id}";
@@ -2439,7 +2439,15 @@
 "secret_chat.unread" = "Unread";
 "secret_chat.read" = "Mark as read";
 "secret_chat.message" = "Secret message";
-"secret_chat.media" = "Unsupported attachment";
+"secret_chat.media" = "Unsupported attachment or file larger than 64 MiB";
+"secret_chat.too_large" = "Send up to 64 MiB at a time in a secret chat.";
+"composer.contact" = "Contact";
+"composer.place" = "Location";
+"secret_chat.contact_name" = "Name";
+"secret_chat.phone" = "Phone number with country code";
+"secret_chat.latitude" = "Latitude (−90 to 90)";
+"secret_chat.longitude" = "Longitude (−180 to 180)";
+"secret_chat.screenshot" = "Your chat partner took a screenshot.";
 "secret_chat.hidden" = "Mark as read to reveal this timed message";
 "secret_chat.pending" = "Pending";
 "secret_chat.sent" = "Sent";

@@ -230,8 +230,10 @@ The history resolves it inside one conversation, excluding expired and
 deleted targets. No quoted text is copied into the reply.
 Each open private conversation has its own instance. Its source in
 `ui/secret_conversation.go` implements `model.ConversationStore` and
-`model.MessageSender` with local snapshots and the encrypted text sender.
-It has no cloud draft, typing, attachment, forwarding, search, bot,
+`model.ComposerStore` with local snapshots and the private sender.
+Search runs on the visible history, including filenames and contact cards.
+It retains only matching keys and drops expired results on refresh.
+There is no cloud draft, typing, forwarding, message search, bot,
 translation or link preview provider. Layouts and scroll positions stay
 out of the ordinary cache. Leaving drops the editor and transcript.
 Locking also drops the private rows. The window lock cannot guarantee
@@ -245,7 +247,7 @@ The chat menu and the peer's profile offer key comparison and the timer.
 **Manual Android checkpoint**
 
 1. Use two dedicated test accounts with separate authorizations. Keep
-   other devices from accepting requests. Use synthetic text only.
+   other devices from accepting requests. Use synthetic data only.
 2. In KomaruGram open the other user's profile and choose **Start secret
    chat**. If prompted, enable local protection for all accounts, then
    confirm the chat separately. The first request reconnects the account.
@@ -280,10 +282,46 @@ Require independent review of protocol and storage before public rollout.
 Run focused Go tests through `cmd/test-failures` and inspect renders for
 desktop widths and both themes. Check native integrations on each target OS.
 
-### 6. Add encrypted media separately
+### 6. Encrypted media
 
-Implement encrypted upload/download, integrity checks, private thumbnails,
-streaming and disposal under the same policy. Test interrupted transfers,
-one-time viewing and expiry while a viewer is open. Review external players,
-temporary files and screenshot reporting per OS before enabling them.
-Do not promise screenshot prevention on desktop.
+The paperclip offers photos and videos, original files, contact cards
+and coordinates entered by hand. The composer also accepts recordings,
+stickers, saved GIFs, pasted and dropped files. Photos and videos can
+share a group ID in batches of ten. A caption goes with the first file.
+Video detection can fall back to a document when inspection fails.
+Picker text is filtered locally against the catalogue. Fetching installed
+sticker packs and saved GIFs can still contact Telegram.
+
+* [File delivery](https://core.telegram.org/api/end-to-end#sending-files)
+  uses a fresh key and IV per file, random padding and AES-IGE. The
+  private layer carries the key, IV, attributes and small preview.
+  The worker uploads ciphertext, calls `messages.sendEncryptedFile`,
+  and remembers the returned encrypted location for resends. A public
+  Telegram sticker can use an external document reference in the private
+  layer. Its public document is fetched by ID, outside the file cipher.
+* `secret_media` holds the presentation metadata, location and body in
+  the protected database. Encrypted downloads check the key fingerprint,
+  size, chat, stream slot and visibility. The fingerprint checks the key,
+  not the integrity of the file contents. A delete trigger removes the
+  attachment with the message. A download finishing after removal cannot
+  recreate the row. The viewer and audio player belong to the private page.
+* Transfers are buffered in memory. The limit is 64 MiB per selection on
+  send and per file on receive. Larger files and unknown constructors
+  of recognized media types have a placeholder. No streaming, media
+  spoilers or single-view mode. Timers start on read, with a minimum
+  of the recording's rounded duration plus a second. Incoming screenshot
+  notices are shown. Desktop capture detection and prevention are absent.
+* Explicitly opening a document in another application may write a
+  temporary plaintext file. The page requests cleanup on removal or close.
+  External applications can retain copies. Check file handling, playback,
+  recording and temporary-file cleanup separately on each target OS.
+
+`TestPrivateFiles` uses two local endpoints and a simulated upload API.
+It covers interruption, retry, offline reuse and history removal.
+`TestPrivateMediaExpiry`, `TestPrivateStickerDocument` and
+`TestSecretUpload` cover timers, public stickers and file preparation.
+Repeat the manual checkpoint in both directions with Android and with
+two KomaruGram accounts. Send each media kind, a reply to a photo, an
+album with a caption and a file over 10 MiB. Check the original file
+bytes, preview, offline playback, an expired open photo and a failed
+upload followed by restart and retry.

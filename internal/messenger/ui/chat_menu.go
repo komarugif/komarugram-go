@@ -80,7 +80,7 @@ type chatMenu struct {
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
 	if p.secret != nil {
-		return []chatMenuAction{chatMenuKey, chatMenuTimer, chatMenuClear, chatMenuDelete}
+		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuClear, chatMenuDelete}
 	}
 	if p.thread {
 		return p.threadMenuActions()
@@ -355,6 +355,8 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 		m.open = false
 		if s := p.secret; s != nil {
 			switch a {
+			case chatMenuSearch:
+				p.openChatSearch(gtx)
 			case chatMenuKey:
 				s.showKey()
 			case chatMenuTimer:

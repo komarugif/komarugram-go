@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: Unlicense OR MIT
+
+package secretchat
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/gotd/td/tg"
+	"komarugram/internal/messenger/model"
+)
+
+type testFileAPI struct {
+	*endpoint
+	parts map[int64][]byte
+	files map[int64]*tg.EncryptedFile
+	fail  bool
+}
+
+func (s *testFileAPI) UploadSaveFilePart(_ context.Context, r *tg.UploadSaveFilePartRequest) (bool, error) {
+	s.parts[r.FileID] = append(s.parts[r.FileID], r.Bytes...)
+	return true, nil
+}
+func (*testFileAPI) UploadSaveBigFilePart(context.Context, *tg.UploadSaveBigFilePartRequest) (bool, error) {
+	return false, ErrOperation
+}
+func (s *testFileAPI) MessagesSendEncryptedFile(ctx context.Context, r *tg.MessagesSendEncryptedFileRequest) (tg.MessagesSentEncryptedMessageClass, error) {
+	var f *tg.EncryptedFile
+	switch x := r.File.(type) {
+	case *tg.InputEncryptedFileUploaded:
+		f = &tg.EncryptedFile{ID: x.ID, AccessHash: 77, Size: int64(len(s.parts[x.ID])), DCID: 2, KeyFingerprint: x.KeyFingerprint}
+		s.files[f.ID] = f
+	case *tg.InputEncryptedFile:
+		f = s.files[x.ID]
+	}
+	if f == nil {
+		return nil, ErrOperation
+	}
+	_, err := s.transmit(ctx, &tg.EncryptedMessage{RandomID: r.RandomID, ChatID: r.Peer.ChatID, Date: s.date, File: f, Bytes: r.Data})
+	if err != nil {
+		return nil, err
+	}
+	if s.fail {
+		return nil, offline
+	}
+	return &tg.MessagesSentEncryptedFile{Date: s.date, File: f}, nil
+}
+
+func TestPrivateFiles(t *testing.T) {
+	a, b, id := conversation(t)
+	api := &testFileAPI{endpoint: a, parts: map[int64][]byte{}, files: map[int64]*tg.EncryptedFile{}}
+	a.h.api = api
+	plain := []byte("this is not a public document")
+	kinds := []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageGIF, model.MessageFile, model.MessageVoice, model.MessageMusic, model.MessageRound, model.MessageSticker}
+	var batch []Upload
+	for _, kind := range kinds {
+		meta := &model.MessageMedia{FileName: "file.bin", MIMEType: "video/mp4", Width: 120, Height: 120, Size: int64(len(plain)), Duration: 2 * time.Second}
+		batch = append(batch, Upload{Attachment: Attachment{Kind: kind, Media: meta}, Data: plain})
+	}
+	batch = append(batch, Upload{Attachment: Attachment{Contact: &model.Contact{Phone: "123", FirstName: "Test"}}}, Upload{Attachment: Attachment{Place: &model.Place{Lat: 1, Long: 2, Title: "Test"}}})
+	api.fail = true
+	if _, err := a.h.Messages(t.Context(), id, Operation{Kind: SendFiles, Files: batch, Text: "caption"}); !errors.Is(err, offline) {
+		t.Fatal("expected interrupted upload", err)
+	}
+	a.restart(t)
+	api.fail = false
+	a.h.api = api
+	if err := a.h.resume(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.wire) != len(batch)+1 || !bytes.Equal(a.wire[0].GetBytes(), a.wire[1].GetBytes()) {
+		t.Fatal("retry changed packet")
+	}
+	b.sync(t, Established)
+	messages := b.op(t, id, Operation{})
+	if len(messages) != len(batch) || messages[0].Text != "caption" {
+		t.Fatal("missing files or caption")
+	}
+	for _, data := range api.parts {
+		if len(data) != 32 || bytes.Contains(data, plain) {
+			t.Fatal("unexpected ciphertext")
+		}
+	}
+	for i, kind := range kinds {
+		v := messages[i]
+		if v.UnsupportedMedia || v.Attachment == nil || v.Attachment.Kind != kind {
+			t.Fatalf("missing media of kind %d", kind)
+		}
+		if _, err := b.local.Media(t.Context(), id, v.LocalID, "secret/other", nil); !errors.Is(err, ErrOperation) {
+			t.Fatal("foreign media reference", err)
+		}
+		data, err := b.local.Media(t.Context(), id, v.LocalID, v.Attachment.Media.ID, func(_ context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
+			ref := loc.(*tg.InputEncryptedFileLocation)
+			if dc != 2 || ref.AccessHash != 77 || size != 32 {
+				t.Fatal("bad file reference")
+			}
+			return api.parts[ref.ID], nil
+		})
+		if err != nil || !bytes.Equal(plain, data) {
+			t.Fatal("file round trip", err)
+		}
+	}
+	if messages[8].Attachment.Contact.Phone != "123" || messages[9].Attachment.Place.Title != "Test" {
+		t.Fatal("structured attachment")
+	}
+	b.restart(t)
+	first := messages[0]
+	if data, err := b.local.Media(t.Context(), id, first.LocalID, first.Attachment.Media.ID, nil); err != nil || !bytes.Equal(plain, data) {
+		t.Fatal("offline media", err)
+	}
+	b.op(t, id, Operation{Kind: ClearHistory})
+	var n int
+	if err := b.local.db.QueryRow("SELECT count(*) FROM secret_media").Scan(&n); err != nil || n != 0 {
+		t.Fatal("retained private file", err)
+	}
+}
+
+func TestPrivateStickerDocument(t *testing.T) {
+	a, b, id := conversation(t)
+	body := []byte("public sticker")
+	media := &model.MessageMedia{MIMEType: "image/webp", Width: 128, Height: 128, Size: int64(len(body)), Emoji: "😺"}
+	u := Upload{Attachment: Attachment{Kind: model.MessageSticker, Media: media}, Sticker: &StickerDocument{ID: 33, AccessHash: 51, DC: 3}, Data: body}
+	a.op(t, id, Operation{Kind: SendFiles, Files: []Upload{u}})
+	b.sync(t, Established)
+	v := b.want(t, id, "")[0]
+	if v.Attachment == nil || v.Attachment.Kind != model.MessageSticker || v.Attachment.Media.Emoji != "😺" {
+		t.Fatal("missing external sticker")
+	}
+	got, err := b.local.Media(t.Context(), id, v.LocalID, v.Attachment.Media.ID, func(_ context.Context, dc int, loc tg.InputFileLocationClass, size int64) ([]byte, error) {
+		f := loc.(*tg.InputDocumentFileLocation)
+		if dc != 3 || f.ID != 33 || f.AccessHash != 51 || size != int64(len(body)) {
+			t.Fatal("wrong public sticker location")
+		}
+		return body, nil
+	})
+	if err != nil || !bytes.Equal(got, body) {
+		t.Fatal("sticker download", err)
+	}
+}
+
+func TestPrivateMediaExpiry(t *testing.T) {
+	a, b, id := conversation(t)
+	api := &testFileAPI{endpoint: a, parts: map[int64][]byte{}, files: map[int64]*tg.EncryptedFile{}}
+	a.h.api = api
+	a.op(t, id, Operation{Kind: SetTTL, TTL: 1})
+	u := Upload{Attachment: Attachment{Kind: model.MessageVoice, Media: &model.MessageMedia{MIMEType: "audio/ogg", Duration: 10 * time.Second, Size: 3}}, Data: []byte("ogg")}
+	a.op(t, id, Operation{Kind: SendFiles, Files: []Upload{u}})
+	b.sync(t, Established)
+	v := b.want(t, id, "")[0]
+	if v.TTL != 11 || v.Attachment == nil {
+		t.Fatal("expiry before playback", v.TTL)
+	}
+	media := v.Attachment.Media.ID
+	fetch := func(context.Context, int, tg.InputFileLocationClass, int64) ([]byte, error) {
+		t.Fatal("read invisible file")
+		return nil, nil
+	}
+	if _, err := b.local.Media(t.Context(), id, v.LocalID, media, fetch); err == nil {
+		t.Fatal("opened hidden media")
+	}
+	b.op(t, id, Operation{Kind: MarkRead, MaxDate: v.Date})
+	b.clock(epoch + 12)
+	b.want(t, id)
+	if _, err := b.local.Media(t.Context(), id, v.LocalID, media, fetch); err == nil {
+		t.Fatal("opened expired media")
+	}
+}

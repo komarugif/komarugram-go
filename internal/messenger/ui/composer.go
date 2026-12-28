@@ -292,7 +292,7 @@ func (c *messageComposer) draft(chat int64) *messageDraft {
 	d := c.drafts[chat]
 	if d == nil {
 		d = &messageDraft{editor: widget.Editor{Submit: true, QuietFocus: quietFocus}}
-		if c.textOnly() {
+		if c.textOnly() || model.IsSecretDialog(chat) {
 			d.editor.MaxLen = 4096
 		}
 		c.drafts[chat] = d
@@ -658,7 +658,7 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			}
 			if r.err == nil {
 				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
-					if c.textOnly() {
+					if c.textOnly() || p.secret != nil {
 						// Forget the sent text, including the editor's undo stack.
 						delete(c.drafts, r.chat)
 						d = c.draft(r.chat)
@@ -746,7 +746,7 @@ drained:
 		return
 	}
 	c.updateEdit(chat, p, l)
-	inlineAllowed := !c.textOnly() && permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
+	inlineAllowed := p.secret == nil && !c.textOnly() && permissions.Allows(model.SendText) && !p.frozen.Frozen() && !p.bot.empty
 	if jump := c.audioReturn; jump != nil && jump.chat == chat {
 		c.audioReturn = nil
 		if inlineAllowed && permissions.Allows(model.SendInline) && d.editing == nil && !d.sending {
@@ -795,6 +795,9 @@ drained:
 				continue
 			}
 			c.form = i + 1
+			if i == attachContact || i == attachPlace {
+				c.title, c.path = widget.Editor{SingleLine: true}, widget.Editor{SingleLine: true}
+			}
 			gtx.Execute(key.FocusCmd{Tag: &c.title})
 		}
 	}
@@ -804,7 +807,7 @@ drained:
 	if !d.sending && permissions.Allows(model.SendText) {
 		c.suggestionKeys(gtx, d)
 		c.inlineKeys(gtx, d)
-		if !c.textOnly() {
+		if !c.textOnly() && p.secret == nil {
 			c.editKeys(gtx, chat, d, p)
 		}
 		changed, err := c.updatePaste(gtx, &d.editor, &c.paste)
@@ -1177,6 +1180,8 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 	if d.err != nil && d.err != d.told {
 		if p.secret != nil && !p.secret.online {
 			p.toast.Show(l.T("secret_chat.offline"))
+		} else if p.secret != nil && errors.Is(d.err, model.ErrMediaTooLarge) {
+			p.toast.Show(l.T("secret_chat.too_large"))
 		} else if p.secret != nil && d.err == secretchat.ErrOperation {
 			p.toast.Show(l.T("secret_chat.failed"))
 		} else {
@@ -1474,7 +1479,7 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 			// Without this clip the menu's input region covers the surrounding chat
 			// and prevents the outside-click handler from closing the menu.
 			event.Op(gtx.Ops, &c.attachmentActions)
-			icons := [...]wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks, iconSend}
+			icons := [...]wdk.IconWidget{iconAttachPhoto, iconAttachFile, iconAttachTasks, iconSend, iconPhone, iconPlace}
 			for position, i := range order {
 				title := l.T("composer." + attachActionID[i])
 				if i == attachGram {
@@ -1522,17 +1527,20 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Keep the form off the window's edge, where the capsule would start.
 		bar.Min.X, bar.Max.X = pad, max(pad, size.X-pad)
 	}
-	c.formLayout(gtx, bar, l)
+	c.formLayout(gtx, bar, l, p)
 	c.layoutFieldMenu(gtx, d, p, l)
 	return layout.Dimensions{Size: size}
 }
-func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog) {
+func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l localization.Catalog, p *chatPage) {
 	if c.form != 0 {
 		c.formShown = c.form
 	}
 	form := c.formShown
 	w := min(gtx.Dp(420), bar.Dx())
 	h := min(gtx.Dp(330), max(0, bar.Min.Y-gtx.Dp(8)))
+	if form == attachContact+1 || form == attachPlace+1 {
+		h = min(h, gtx.Dp(224))
+	}
 	area := image.Rect(bar.Min.X, bar.Min.Y-gtx.Dp(8)-h, bar.Min.X+w, bar.Min.Y-gtx.Dp(8))
 	// A form opens from the attachment menu, at the composer's start.
 	c.formMenu.Layout(gtx, c.form != 0, area, menuFromBottomLeft, gtx.Dp(16), func(gtx layout.Context) layout.Dimensions {
@@ -1542,6 +1550,9 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 		event.Op(gtx.Ops, c)
 		if c.cancelForm.Clicked(gtx) {
 			c.form = 0
+		}
+		if p.secret != nil && (form == attachContact+1 || form == attachPlace+1) {
+			return c.privateForm(gtx, l, p.secret, form-1)
 		}
 		if c.browse.Clicked(gtx) && !c.choosing {
 			c.choosing = true
@@ -1628,12 +1639,23 @@ func (c *messageComposer) formLayout(gtx layout.Context, bar image.Rectangle, l 
 	})
 }
 
+const (
+	attachGram    = 3
+	attachContact = 4
+	attachPlace   = 5
+)
+
+var attachActionID = [...]string{"photo", "file", "tasks", "wallet", "contact", "place"}
+
 func (c *messageComposer) attachmentOrder() []int {
 	if c.textOnly() {
 		return nil
 	}
 	var actions []int
 	if c.permissions(c.chat).Any(model.SendAttachments) {
+		if model.IsSecretDialog(c.chat) {
+			return []int{0, 1, attachContact, attachPlace}
+		}
 		actions = append(actions, 0, 1, 2)
 	}
 	if c.walletSender(c.chat) != nil {

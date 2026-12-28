@@ -67,7 +67,7 @@ func TestIndependentChatRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.inject(t, id, 3, &e2e.DecryptedMessageService{RandomID: 44, Action: &e2e.DecryptedMessageActionScreenshotMessages{}})
+	a.inject(t, id, 3, &e2e.DecryptedMessageService{RandomID: 44, Action: &e2e.DecryptedMessageActionNotifyLayer{Layer: 1}})
 	b.hold, b.failText = true, true
 	if _, err := b.h.Messages(ctx, c.ID, Operation{Kind: SendText, Text: "independent"}); !errors.Is(err, offline) {
 		t.Fatal(err)

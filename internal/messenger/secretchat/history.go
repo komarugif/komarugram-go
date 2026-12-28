@@ -20,6 +20,7 @@ type Message struct {
 	// even on a system where local message IDs are 32 bits.
 	LocalID                                             int
 	ReplyTo                                             int
+	Attachment                                          *Attachment
 	RandomID                                            int64
 	Date, TTL                                           int
 	Text                                                string
@@ -38,9 +39,11 @@ const (
 	Delete
 	ClearHistory
 	RenewKey
+	SendFiles
 )
 
 type Operation struct {
+	Files        []Upload
 	Kind         OperationKind
 	ReplyTo      int // signed LocalID in this conversation
 	Text         string
@@ -94,11 +97,29 @@ func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Messa
 
 func (m *mutation) perform(op Operation) error {
 	switch op.Kind {
+	case SendFiles:
+		if len(op.Files) == 0 || len(op.Files) > 100 {
+			return ErrOperation
+		}
+		for i := range op.Files {
+			one := op
+			one.Kind, one.Files = SendText, op.Files[i:i+1]
+			if i > 0 {
+				one.Text = ""
+			}
+			if err := m.perform(one); err != nil {
+				return err
+			}
+		}
+		return nil
 	case SendText:
-		if !validText(op.Text) || op.Text == "" {
+		if !validText(op.Text) || op.Text == "" && len(op.Files) == 0 || len(op.Files) > 1 {
 			return ErrOperation
 		}
 		msg := &e2e.DecryptedMessage{RandomID: randomID(), Message: op.Text, TTL: m.TTL}
+		if len(op.Files) == 1 {
+			msg.TTL = mediaTTL(msg.TTL, op.Files[0].Media)
+		}
 		if op.ReplyTo != 0 {
 			seq := op.ReplyTo
 			if seq < 0 {
@@ -112,8 +133,11 @@ func (m *mutation) perform(op Operation) error {
 			}
 			msg.SetReplyToRandomID(target)
 		}
-		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, false, msg.ReplyToRandomID); err != nil {
+		if err := m.insert(msg.RandomID, 0, msg.TTL, msg.Message, true, len(op.Files) > 0, msg.ReplyToRandomID); err != nil {
 			return err
+		}
+		if len(op.Files) > 0 {
+			return m.attach(msg, op.Files[0])
 		}
 		return m.queue(msg)
 	case SetTTL:
@@ -193,8 +217,9 @@ func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool,
 func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
 	now := max(x.Stream.Clock, h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
- COALESCE((t.seq+1)*(2*t.outgoing-1),0)
+ COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata
  FROM secret_messages m LEFT JOIN secret_replies r ON r.chat=m.chat AND r.random=m.random
+ LEFT JOIN secret_media a ON a.chat=m.chat AND a.random=m.random
  LEFT JOIN secret_messages t ON t.chat=m.chat AND t.random=r.target AND (t.expires=0 OR t.expires>?)
  WHERE m.chat=? AND (m.expires=0 OR m.expires>?) ORDER BY m.position,m.seq`, now, x.ID, now)
 	if err != nil {
@@ -209,10 +234,17 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 	next := 0
 	for rows.Next() {
 		var v Message
-		var payload []byte
+		var payload, metadata []byte
 		var seq int
-		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo); err != nil {
+		if err := rows.Scan(&v.RandomID, &v.Outgoing, &seq, &v.Date, &v.TTL, &payload, &v.UnsupportedMedia, &v.Read, &v.Opened, &v.Expires, &v.ReplyTo, &metadata); err != nil {
 			return nil, err
+		}
+		if len(metadata) > 0 {
+			if err := json.Unmarshal(metadata, &v.Attachment); err != nil {
+				return nil, ErrExchange
+			}
+			v.UnsupportedMedia = v.Attachment == nil
+			clear(metadata)
 		}
 		if json.Unmarshal(payload, &v.Text) != nil {
 			return nil, ErrExchange

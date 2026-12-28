@@ -1020,6 +1020,9 @@ func (c *messageComposer) layoutTile(gtx layout.Context, p *chatPage, f *boxFile
 		return removeButton(gtx, &c.files.tips, &f.remove, d, l.T("files.remove"))
 	})
 	// Beside it, the one that hides it under a spoiler, or shows it again.
+	if model.IsSecretDialog(c.chat) {
+		return layout.Dimensions{Size: size}
+	}
 	hide, name := iconBlurOn, l.T("files.spoiler")
 	if f.spoiler {
 		hide, name = iconBlurOff, l.T("files.spoiler_off")

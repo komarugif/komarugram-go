@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"image"
 	"image/png"
@@ -28,11 +29,28 @@ import (
 )
 
 type privateDemo struct {
+	photo      []byte
 	offline    bool
 	state      secretchat.Chat
 	history    []secretchat.Message
 	actions    []secretchat.Action
 	operations []secretchat.Operation
+}
+
+func (d *privateDemo) SecretMedia(_ context.Context, m model.Message) ([]byte, error) {
+	if m.Key.ChatID != model.SecretDialogID(d.state.ID) || m.Media == nil || len(d.photo) == 0 {
+		return nil, secretchat.ErrOperation
+	}
+	return d.photo, nil
+}
+func (d *privateDemo) SecretPicker(context.Context, model.PickerTab) (model.PickerPage, error) {
+	return model.PickerPage{}, nil
+}
+func (d *privateDemo) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessage) ([]secretchat.Message, error) {
+	if id != model.SecretDialogID(d.state.ID) || m.Path == "" && m.Files == nil {
+		return nil, secretchat.ErrOperation
+	}
+	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Text: m.Text, ReplyTo: int(m.ReplyTo)})
 }
 
 func (d *privateDemo) SecretStatus() (bool, bool, uint64) { return true, !d.offline, 1 }
@@ -218,6 +236,43 @@ func TestSecretPageInput(t *testing.T) {
 		if len(d.operations) != 2 || d.operations[1].Kind != secretchat.MarkRead || p.chat.Unread != 0 {
 			t.Fatalf("expected one read receipt after the timer change, got %d operations and %d unread", len(d.operations), p.chat.Unread)
 		}
+		clickLabel(t, &router, l.T("composer.attach"), 0)
+		frame()
+		time.Sleep(time.Second)
+		frame()
+		clickLabel(t, &router, l.T("composer.place"), 0)
+		frame()
+		c := p.page.composer
+		if c.form != attachPlace+1 {
+			t.Fatal("missing private coordinates form")
+		}
+		c.title.SetText("55,75")
+		c.path.SetText("37.62")
+		time.Sleep(time.Second)
+		frame()
+		c.confirm.click.Click()
+		frame()
+		waitFor(t, "private location", frame, func() bool { return p.results == nil })
+		if len(d.operations) != 3 || d.operations[2].Kind != secretchat.SendFiles || len(d.operations[2].Files) != 1 || d.operations[2].Files[0].Place == nil || d.operations[2].Files[0].Place.Lat != 55.75 {
+			t.Fatal("location did not use private sender")
+		}
+		search := &p.page.chatSearch
+		search.open = true
+		search.start(p.page, "СВЕРИМ")
+		if search.count != 1 || search.results[0].Key.MessageID != -2 || search.results[0].Text != "" {
+			t.Fatal("private search")
+		}
+		p.messages[0].Expires = time.Now().Unix()
+		p.prepare(a, layout.Context{Now: time.Now(), Ops: new(op.Ops)}, l)
+		if search.count != 0 || len(search.results) != 0 {
+			t.Fatal("search retained expired result")
+		}
+		p.page.closeChatSearch()
+		c.submit(p.chat.ID, model.OutgoingMessage{Files: &model.OutgoingFiles{Paths: []string{"test.png"}}, Text: "caption", ReplyTo: -3})
+		waitFor(t, "private photo", frame, func() bool { return !c.draft(p.chat.ID).sending })
+		if len(d.operations) != 4 || d.operations[3].Kind != secretchat.SendFiles || d.operations[3].Text != "caption" || d.operations[3].ReplyTo != -3 {
+			t.Fatal("photo bypassed private sender")
+		}
 		p.clear()
 		p = demoSecretPage("start", secretchat.Waiting)
 		d = p.store.(*privateDemo)
@@ -258,6 +313,11 @@ func TestRenderSecretChats(t *testing.T) {
 			hover        string
 		}{
 			{"active", "chat", secretchat.Established, "secret_chat.t30"},
+			{"attachments", "chat", secretchat.Established, "composer.contact"},
+			{"location", "chat", secretchat.Established, "composer.cancel"},
+			{"contact", "chat", secretchat.Established, "composer.send"},
+			{"cards", "chat", secretchat.Established, ""},
+			{"search", "chat", secretchat.Established, ""},
 			{"empty", "chat", secretchat.Established, "secret_chat.key"},
 			{"setup", "setup", secretchat.Invited, ""},
 			{"phone", "chat", secretchat.Established, "composer.send"},
@@ -278,8 +338,14 @@ func TestRenderSecretChats(t *testing.T) {
 		} {
 			p := demoSecretPage(tc.screen, tc.state)
 			size := image.Pt(920, 740)
-			if tc.name == "phone" || tc.name == "invite" || tc.name == "timer" {
+			if tc.name == "phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
+			}
+			if tc.name == "cards" {
+				p.messages[0].Text, p.messages[1].Text, p.messages[2].Text = "", "", ""
+				p.messages[0].Attachment = &secretchat.Attachment{Contact: &model.Contact{FirstName: "Анна", Phone: "+12025550123"}}
+				p.messages[1].Attachment = &secretchat.Attachment{Place: &model.Place{Lat: 55.75, Long: 37.62}}
+				p.messages[2].Attachment = &secretchat.Attachment{Kind: model.MessageFile, Media: &model.MessageMedia{ID: "secret/demo", FileName: "example.pdf", Size: 15323}}
 			}
 			if tc.name == "row" {
 				size = image.Pt(375, 80)
@@ -331,6 +397,24 @@ func TestRenderSecretChats(t *testing.T) {
 					}
 					if step == 1 && tc.name == "options" {
 						p.page.chatMenu.open = true
+					}
+					if step == 1 {
+						c := p.page.composer
+						switch tc.name {
+						case "search":
+							p.page.openChatSearch(gtx)
+							p.page.chatSearch.field.SetText("ключи")
+						case "attachments":
+							c.attachOpen = true
+						case "contact":
+							c.form = attachContact + 1
+							c.title.SetText("Анна")
+							c.path.SetText("+12025550123")
+						case "location":
+							c.form = attachPlace + 1
+						case "phone":
+							c.draft(p.chat.ID).reply = &p.data.history.Messages[0]
+						}
 					}
 					p.layoutConversation(a, gtx, l, false)
 				} else {
@@ -442,11 +526,11 @@ func TestSecretWindow(t *testing.T) {
 		clickLabel(t, &h.router, a.catalog().T("secret_chat.title")+", "+d.SecretPeerName(2), 0)
 		h.frame()
 		waitFor(t, "private history without a connection", h.frame, func() bool { return p.page != nil && len(p.page.messages) > 0 })
-		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^model.SendText) {
+		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^privateSendKinds) {
 			t.Fatal("private conversation did not use the isolated source")
 		}
-		if h.shows(a.catalog().T("composer.attach")) || h.shows(a.catalog().T("composer.emoji")) {
-			t.Fatal("cloud buttons in private composer")
+		if !h.shows(a.catalog().T("composer.attach")) || !h.shows(a.catalog().T("composer.emoji")) {
+			t.Fatal("missing private attachment buttons")
 		}
 		// The demo does not normally register secret chat actions.
 		a.info.secretView = p
@@ -465,6 +549,26 @@ func TestSecretWindow(t *testing.T) {
 		waitFor(t, "offline send refusal", h.frame, func() bool { return draft.err != nil && !draft.sending })
 		if draft.editor.Text() != "private draft" || len(d.operations) != 0 {
 			t.Fatal("lost or sent a message while offline")
+		}
+		var photo bytes.Buffer
+		if err := png.Encode(&photo, image.NewRGBA(image.Rect(0, 0, 120, 90))); err != nil {
+			t.Fatal(err)
+		}
+		d.photo = photo.Bytes()
+		for i, id := range []string{"secret/a", "secret/b", "secret/c"} {
+			p.messages[i].Attachment = &secretchat.Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: id, Width: 120, Height: 90, Size: int64(photo.Len()), MIMEType: "image/png"}}
+		}
+		p.refresh = true
+		h.frame()
+		p.page.openPhoto(p.page.messages[1])
+		h.frame()
+		if p.viewer == nil || !p.viewer.open || a.viewer.open || len(p.viewer.items) != 3 || p.viewer.items[0].Key.MessageID != -2 || p.viewer.items[1].Key.MessageID != 2 || p.viewer.items[2].Key.MessageID != -3 {
+			t.Fatal("private viewer did not preserve the conversation order")
+		}
+		p.messages[1].Expires = h.now.Unix()
+		h.frame()
+		if p.viewer != nil {
+			t.Fatal("viewer retained expired photo")
 		}
 		h.tap("Назад")
 		if p.page != nil || p.messages != nil || a.chatOpen() {

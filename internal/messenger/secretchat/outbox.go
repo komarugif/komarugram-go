@@ -134,8 +134,10 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		var seq int
 		var id int64
 		var service bool
-		var data []byte
-		err := h.inbox.db.QueryRowContext(ctx, "SELECT seq,random,service,data FROM secret_outbox WHERE chat=? AND pending=1 ORDER BY seq LIMIT 1", x.ID).Scan(&seq, &id, &service, &data)
+		var data, location []byte
+		err := h.inbox.db.QueryRowContext(ctx, `SELECT o.seq,o.random,o.service,o.data,a.location FROM secret_outbox o
+ LEFT JOIN secret_media a ON a.chat=o.chat AND a.random=o.random
+ WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, x.ID).Scan(&seq, &id, &service, &data, &location)
 		if errors.Is(err, sql.ErrNoRows) {
 			break
 		}
@@ -151,6 +153,9 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		var sent tg.MessagesSentEncryptedMessageClass
 		if service {
 			sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
+		} else if len(location) > 0 {
+			sent, err = h.sendFile(ctx, peer, id, data, location)
+			clear(location)
 		} else {
 			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Peer: peer, RandomID: id, Data: data})
 		}

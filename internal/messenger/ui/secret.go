@@ -5,6 +5,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -59,6 +60,7 @@ type secretPage struct {
 	messages    []secretchat.Message
 	problem     string
 	page        *chatPage
+	viewer      *mediaViewer
 	data        *secretConversation
 	refresh     bool
 	setup       *securityView
@@ -221,7 +223,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 			if changed {
 				p.screen = "chat"
 			}
-			if !slices.Equal(p.messages, r.messages) {
+			if !reflect.DeepEqual(p.messages, r.messages) {
 				p.refresh = true
 			}
 			p.messages = r.messages
@@ -301,6 +303,14 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 		p.apply(r)
 	default:
 	}
+	// A timer can close the viewer. Reconcile the snapshot before deciding
+	// whether this frame should disable the conversation behind it.
+	if p.inChat() && p.viewer != nil && p.viewer.open {
+		p.prepare(a, gtx, a.catalog())
+	}
+	if p.viewer != nil && p.viewer.open {
+		gtx = gtx.Disabled()
+	}
 	if p.screen == "" || p.inChat() {
 		for _, d := range p.dialogs {
 			if d.row.click.Clicked(gtx) {
@@ -316,7 +326,11 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 			p.backToChat()
 		}
 		if ev, ok := gtx.Event(key.Filter{Name: key.NameEscape}); ok && ev.(key.Event).State == key.Press {
-			p.backToChat()
+			if p.inChat() && p.page != nil && p.page.composer.draft(p.chat.ID).reply != nil {
+				p.page.composer.draft(p.chat.ID).reply = nil
+			} else {
+				p.backToChat()
+			}
 		}
 	}
 	if p.screen == "setup" {
