@@ -388,7 +388,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 					picture(p.images.Blurred(im))
 				}
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
-				if timed {
+				// On its way the ring takes the place of the timer: one over
+				// the other, neither could be read.
+				if timed && !uploading && !downloading {
 					d := min(gtx.Dp(44), size.X, size.Y)
 					offset(gtx, size.Sub(image.Pt(d, d)).Div(2), func(gtx layout.Context) layout.Dimensions {
 						if m.TimedMedia() {

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -37,12 +38,18 @@ type privateDemo struct {
 	photo      []byte
 	files      *model.OutgoingFiles
 	offline    bool
+	upload     model.UploadStatus // of all that waits, if it has a size
 	state      secretchat.Chat
 	other      []secretchat.Chat
 	history    []secretchat.Message
 	actions    []secretchat.Action
 	operations []secretchat.Operation
 }
+
+func (d *privateDemo) SecretUploadStatus(model.MessageKey) (model.UploadStatus, bool) {
+	return d.upload, d.upload.Total > 0
+}
+func (*privateDemo) CancelSecretUpload(model.MessageKey) {}
 
 func privateStickerPack() model.StickerSet {
 	return model.StickerSet{Ref: model.StickerSetRef{Type: "id", ID: 77, ShortName: "TestCats"}, Title: "Коты", Count: 6,
@@ -477,6 +484,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"offline", "chat", secretchat.Established, ""},
 			{"pending", "chat", secretchat.Established, ""},
 			{"stopped", "chat", secretchat.Established, ""},
+			{"timed", "chat", secretchat.Established, ""},
+			{"timed-upload", "chat", secretchat.Established, ""},
 			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
 			{"transparent", "chat", secretchat.Established, ""},
 			{"key", "key", secretchat.Established, "page.back"},
@@ -547,6 +556,17 @@ func TestRenderSecretChats(t *testing.T) {
 				p.state.Stuck = tc.name == "stopped"
 				p.messages = append(p.messages[:2], secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, Attachment: demoPendingFile()},
 					secretchat.Message{LocalID: 5, RandomID: 48, Outgoing: true, Text: "И текст следом"})
+			}
+			if tc.name == "timed" || tc.name == "timed-upload" {
+				if tc.name == "timed-upload" {
+					p.store.(*privateDemo).upload = model.UploadStatus{Done: 400 << 10, Total: 1 << 20}
+				}
+				var thumb bytes.Buffer
+				if err := jpeg.Encode(&thumb, gradientImage(90, 60, 1), nil); err != nil {
+					t.Fatal(err)
+				}
+				p.messages = append(p.messages[:1], secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, TTL: 10, Attachment: &secretchat.Attachment{
+					Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "secret/timed", FileName: "photo.jpg", MIMEType: "image/jpeg", Size: 1 << 20, Width: 960, Height: 640, Preview: thumb.Bytes()}}})
 			}
 			if tc.name == "transparent" {
 				p.state.TTL = 0
