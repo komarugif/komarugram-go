@@ -180,7 +180,8 @@ type audioState struct {
 	progress float32
 	elapsed  time.Duration
 	duration time.Duration
-	// uploading says the file is on its way to Telegram, uploaded how far it
+	// uploading says the file is on its way to Telegram, or that a timed one
+	// is on its way from it (chatPage.transferring), uploaded how far it
 	// went: a ring of it takes the button, whose cross cancels it.
 	uploading bool
 	uploaded  float32
@@ -1181,10 +1182,10 @@ func (vr *audioRow) updateSeek(gtx layout.Context, p *chatPage, list int64, m mo
 
 func (vr *audioRow) update(gtx layout.Context, p *chatPage, m model.Message) (audioState, float32) {
 	vr.updateSeek(gtx, p, p.chat, m)
-	upload, uploading := p.uploading(gtx, m)
+	upload, uploading := p.transferring(gtx, m)
 	if vr.button.Clicked(gtx) {
 		if uploading {
-			p.cancelUpload(m)
+			p.cancelTransfer(m)
 		} else if p.audio.state(m).loading {
 			// The cross in the ring cancels it, as a file's download.
 			p.audio.stop()

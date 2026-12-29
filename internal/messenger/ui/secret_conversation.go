@@ -694,21 +694,11 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 	dims := layout.Inset{Left: 16, Right: 10, Top: 3, Bottom: 3}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				if o := p.opening; o != nil && o.ready != nil && o.message.Media != nil {
-					gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
-					return label(gtx, transferText(o.progress.Load(), o.message.Media.Size), token.TypestyleBodySmall, col, 1)
-				}
 				return label(gtx, l.T("secret_chat."+text), token.TypestyleBodySmall, col, 0)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !p.online {
 					return layout.Dimensions{}
-				}
-				if o := p.opening; o != nil && o.ready != nil {
-					if o.stop.Clicked(gtx) {
-						p.cancelOpening()
-					}
-					return textButton(gtx, &o.stop, l.T("history.cancel"))
 				}
 				if text == "failed" {
 					return textButton(gtx, &p.again, l.T("composer.retry"))

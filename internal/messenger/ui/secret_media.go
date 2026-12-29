@@ -36,7 +36,6 @@ func timedSecretMedia(m model.Message) bool {
 // on the UI goroutine while the worker fetches and commits the receipt.
 type secretOpening struct {
 	progress atomic.Int64
-	stop     surface
 	message  model.Message
 	random   int64
 	ready    <-chan error

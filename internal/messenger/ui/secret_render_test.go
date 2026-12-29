@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -499,6 +500,7 @@ func TestRenderSecretChats(t *testing.T) {
 			{"pending", "chat", secretchat.Established, ""},
 			{"stopped", "chat", secretchat.Established, ""},
 			{"timed", "chat", secretchat.Established, ""},
+			{"timed-download", "chat", secretchat.Established, ""},
 			{"countdown", "chat", secretchat.Established, ""},
 			{"countdown-dark", "chat", secretchat.Established, ""},
 			{"timed-upload", "chat", secretchat.Established, ""},
@@ -579,6 +581,19 @@ func TestRenderSecretChats(t *testing.T) {
 				p.messages[2].Expires = now + 22
 				p.messages[3].Read, p.messages[3].Expires = true, now+7
 				p.messages = append(p.messages, secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, Read: true, TTL: 3600, Expires: now + 2000, Date: int(now), Attachment: demoPendingFile()})
+			}
+			if tc.name == "timed-download" {
+				var thumb bytes.Buffer
+				if err := jpeg.Encode(&thumb, gradientImage(90, 60, 1), nil); err != nil {
+					t.Fatal(err)
+				}
+				p.messages = append(p.messages[:1],
+					secretchat.Message{LocalID: -4, RandomID: 47, Read: true, TTL: 10, Attachment: &secretchat.Attachment{
+						Kind: model.MessageVideo, Media: &model.MessageMedia{ID: "secret/timed", FileName: "video.mp4", MIMEType: "video/mp4", Duration: 14 * time.Second, Size: 24 << 20, Width: 960, Height: 640, Preview: thumb.Bytes()}}},
+					secretchat.Message{LocalID: -5, RandomID: 48, Read: true, TTL: 10, Attachment: &secretchat.Attachment{
+						Kind: model.MessageVoice, Media: &model.MessageMedia{ID: "secret/voice", MIMEType: "audio/ogg", Duration: 5 * time.Second, Size: 40 << 10}}})
+				p.opening = &secretOpening{message: model.Message{Key: model.MessageKey{ChatID: p.chat.ID, MessageID: -4}}, ready: make(chan error), cancel: func() {}}
+				p.opening.progress.Store(9 << 20)
 			}
 			if tc.name == "timed" || tc.name == "timed-upload" {
 				if tc.name == "timed-upload" {
@@ -1300,6 +1315,91 @@ func TestSecretTimedPhoto(t *testing.T) {
 			t.Fatal("photo stayed open past its deadline")
 		}
 	})
+}
+
+// slowSecrets gives a timed file as it is let to.
+type slowSecrets struct {
+	*privateDemo
+	parts chan []byte
+}
+
+func (s slowSecrets) SecretStream(ctx context.Context, m model.Message) (io.ReaderAt, int64, func(), error) {
+	return &slowFile{ctx: ctx, parts: s.parts}, m.Media.Size, func() {}, nil
+}
+
+type slowFile struct {
+	ctx   context.Context
+	parts chan []byte
+}
+
+func (f *slowFile) ReadAt(b []byte, _ int64) (int, error) {
+	select {
+	case <-f.ctx.Done():
+		return 0, f.ctx.Err()
+	case part := <-f.parts:
+		return copy(b, part), nil
+	}
+}
+
+// A timed file tells how far it has come where it lies, and a click there
+// stops it before its timer starts. The line over the chat stays as it was.
+func TestSecretTimedDownloadProgress(t *testing.T) {
+	skipFrames(t)
+	for _, kind := range []model.MessageKind{model.MessageVideo, model.MessageRound, model.MessageVoice} {
+		rendering(t, func(t *testing.T) {
+			h := newColumnHarness(t, phoneSize)
+			h.now = time.Now()
+			prepareSecretPhoto(t, h, true)
+			p, l := &h.a.secrets, h.a.catalog()
+			d := p.store.(*privateDemo)
+			slow := slowSecrets{d, make(chan []byte)}
+			p.store = slow
+			a := p.messages[3].Attachment
+			a.Kind, a.Media.Size, a.Media.MIMEType, a.Media.Duration = kind, 1<<20, "video/mp4", 5*time.Second
+			if kind == model.MessageVoice {
+				a.Media.MIMEType = "audio/ogg"
+			}
+			p.data.store = slow
+			p.refresh = true
+			h.frame()
+			m := func() model.Message { return p.page.messages[3] }
+			start := func() {
+				p.showMedia(h.a, m(), -1, false)
+				if p.opening == nil {
+					t.Fatal("not opened")
+				}
+			}
+			start()
+			slow.parts <- make([]byte, 10<<10)
+			waitFor(t, "the first part", h.frame, func() bool { return p.opening != nil && p.opening.progress.Load() > 0 })
+			h.frame()
+			told := transferText(10<<10, 1<<20)
+			if kind == model.MessageVideo && !h.shows(told) {
+				t.Fatal("the tile does not tell how far it came")
+			}
+			if !h.shows(l.T("secret_chat.device")) || h.shows(l.T("history.cancel")) {
+				t.Fatal("the line over the chat tells of the file")
+			}
+			if s, ok := p.page.transferring(h.context(), m()); !ok || s.Done != 10<<10 || s.Total != 1<<20 {
+				t.Fatal("no ring", s, ok)
+			}
+			switch kind {
+			case model.MessageVoice:
+				r, pos := p.page.rows[-4], p.page.list.Position
+				top := h.size.Y - p.page.viewHeight + int(p.page.heights.Prefix(3)-p.page.heights.Prefix(pos.First)) - pos.Offset
+				h.mouse(layout.FPt(image.Pt(r.bodyLeft+34, top+r.bodyTop+30)), pointer.ButtonPrimary)
+			default:
+				clickSecretPhoto(h)
+			}
+			h.frames(2)
+			if p.opening != nil || len(d.operations) != 0 || p.messages[3].Expires != 0 {
+				t.Fatal("a click did not stop it before its timer")
+			}
+			if _, ok := p.page.transferring(h.context(), m()); ok {
+				t.Fatal("the ring stayed")
+			}
+		})
+	}
 }
 
 func TestSecretTimedDownloadFailure(t *testing.T) {

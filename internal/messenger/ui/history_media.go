@@ -259,11 +259,12 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	// A file on its way draws the ring of a download, of how far it went up,
 	// whatever reads its picture meanwhile; a click cancels it.
-	upload, uploading := p.uploading(gtx, m)
+	// So does a timed one that is to open.
+	upload, uploading := p.transferring(gtx, m)
 	if uploading {
 		err, loading, cancelled, progress = nil, true, false, transferShare(upload.Done, upload.Total)
 		if clicked {
-			p.cancelUpload(m)
+			p.cancelTransfer(m)
 			clicked = false
 		}
 	}
@@ -400,9 +401,6 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 							return timer.badge(gtx, d, animate, wdk.AnimationMessageContent)
 						}
 						fillRounded(gtx, token.NewMatColorFromHexRGBA(0x00000080), image.Pt(d, d), d/2)
-						if o := p.secret.opening; o != nil && o.message.Key == m.Key {
-							ring(gtx, d, 0, animate, wdk.AnimationMessageContent)
-						}
 						gtx.Constraints = layout.Exact(image.Pt(d, d))
 						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 							return exact(gtx, image.Pt(d/2, d/2), func(gtx layout.Context) layout.Dimensions {

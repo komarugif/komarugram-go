@@ -311,6 +311,9 @@ guarantee memory erasure or screenshot prevention.
   their tile and in the viewer. The ring gives off sparks as in Android's
   `TimerParticles` (`countdown_sparks.go`), beside a time in its last ten
   seconds only: a line may count for a week.
+* A timed file comes whole before it opens. How far it came shows on the
+  file itself, in the ring an upload has, and a click there stops it before
+  the timer starts (`chatPage.transferring`).
 * A right click on a row of the list pins the conversation, clears its
   history or deletes it without opening it (`secret_removal.go`), as its
   state allows. Deleting closes the exchange for both sides, which takes a
