@@ -22,6 +22,8 @@ const pendingIDBase = 1 << 30
 // pendingMessage is a message the account sent that Telegram has not taken
 // yet.
 type pendingMessage struct {
+	// Explicit schedules, including failures, belong only to the scheduled view.
+	scheduled bool
 	// chat is the chat it shows in, a thread's own id for a comment; seq
 	// orders the messages and makes their ids.
 	chat int64
@@ -159,6 +161,9 @@ func (s *Store) dropPending(pending ...*pendingMessage) {
 	c.pending.list = slices.DeleteFunc(c.pending.list, func(p *pendingMessage) bool {
 		if slices.Contains(pending, p) {
 			c.touchPending(p.chat)
+			if p.scheduled {
+				s.scheduled.revision.Add(1)
+			}
 			return true
 		}
 		return false
@@ -179,7 +184,7 @@ func (c *conversation) touchPending(chat int64) {
 func (c *conversation) pendingMessagesOf(chat int64, have []model.Message) []model.Message {
 	var out []model.Message
 	for _, p := range c.pending.list {
-		if p.chat != chat || (p.id != 0 && holds(have, p.id)) {
+		if p.scheduled || p.chat != chat || (p.id != 0 && holds(have, p.id)) {
 			continue
 		}
 		out = append(out, p.msg)
@@ -244,6 +249,9 @@ func (s *Store) withOutgoingPreviews(chats []model.Chat) []model.Chat {
 		}
 	}
 	for _, p := range c.pending.list {
+		if p.scheduled {
+			continue
+		}
 		real, _ := c.threadChat(p.chat)
 		if real == 0 {
 			continue

@@ -201,6 +201,9 @@ const (
 	MusicAlbum
 )
 
+// AlbumOf is the album f goes in under way.
+func AlbumOf(f File, way Way) AlbumType { return albumOf(f, way) }
+
 // albumOf is the album f goes in under way.
 func albumOf(f File, way Way) AlbumType {
 	switch f.Kind {

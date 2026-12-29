@@ -15,11 +15,9 @@ import (
 
 	"gio-mw/wdk"
 
-	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
 )
 
 // The menu a right click opens on an item of the picker, as Telegram
@@ -34,18 +32,32 @@ const (
 	pickerSaveGIF pickerAction = iota
 	pickerDeleteGIF
 	pickerRemoveRecent
+	pickerSchedule
+	pickerOnline
+	pickerSilent
+	pickerCaption
 	pickerActions
 )
 
-var pickerActionIDs = [pickerActions]string{"save_gif", "delete_gif", "remove_recent"}
+var pickerActionIDs = [pickerActions]string{"save_gif", "delete_gif", "remove_recent", "schedule", "when_online", "silent", "gif_caption"}
 
 func (a pickerAction) id() string { return pickerActionIDs[a] }
 
 func (a pickerAction) label(l localization.Catalog) string {
-	return l.T([pickerActions]string{"composer.save_gif", "composer.delete_gif", "composer.recent_remove"}[a])
+	return l.T([pickerActions]string{"composer.save_gif", "composer.delete_gif", "composer.recent_remove", "schedule.message", "schedule.online", "schedule.silent", "composer.gif_caption"}[a])
 }
 
 func (a pickerAction) icon() wdk.IconWidget {
+	switch a {
+	case pickerSchedule:
+		return iconCalendar
+	case pickerOnline:
+		return iconPersonal
+	case pickerSilent:
+		return iconNotificationsOff
+	case pickerCaption:
+		return iconEdit
+	}
 	if a == pickerSaveGIF {
 		return iconGIF
 	}
@@ -76,8 +88,20 @@ type pickerEdit struct {
 
 // itemActions are the actions of the menu of item, in a row of the list
 // that is recent when it is the recent stickers'.
-func (c *messageComposer) itemActions(item model.PickerItem, recent bool) []pickerAction {
+func (c *messageComposer) itemActions(p *chatPage, item model.PickerItem, recent bool) []pickerAction {
 	var out []pickerAction
+	if (c.tab == model.PickerGIF || c.tab == model.PickerStickers) && c.canScheduleMedia(p, model.OutgoingMessage{Item: &item}) {
+		out = append(out, pickerSchedule)
+		if c.canSendOnline(p) {
+			out = append(out, pickerOnline)
+		}
+		if p.kind != model.KindSaved {
+			out = append(out, pickerSilent)
+		}
+	}
+	if c.canCaptionGIF(p, item) {
+		out = append(out, pickerCaption)
+	}
 	switch c.tab {
 	case model.PickerGIF:
 		gifs, ok := c.source.(model.SavedGIFStore)
@@ -101,7 +125,7 @@ func (c *messageComposer) itemActions(item model.PickerItem, recent bool) []pick
 
 // openItemMenu opens the menu of the item of tile right-clicked at at, in
 // the picker, whose list has rows.
-func (c *messageComposer) openItemMenu(gtx layout.Context, tile holdTile, at image.Point, rows []pickerRow) {
+func (c *messageComposer) openItemMenu(gtx layout.Context, p *chatPage, tile holdTile, at image.Point, rows []pickerRow) {
 	m := &c.itemMenu
 	recent := false
 	if n := tile.row; c.tab == model.PickerStickers && c.query == "" && n < len(rows) {
@@ -109,7 +133,7 @@ func (c *messageComposer) openItemMenu(gtx layout.Context, tile holdTile, at ima
 		recent = row.pack == 0 && row.section == 0 && row.featured == nil &&
 			slices.ContainsFunc(row.items, func(i model.PickerItem) bool { return i.ID == tile.item.ID })
 	}
-	shown := c.itemActions(tile.item, recent)
+	shown := c.itemActions(p, tile.item, recent)
 	if len(shown) == 0 {
 		return
 	}
@@ -119,7 +143,7 @@ func (c *messageComposer) openItemMenu(gtx layout.Context, tile holdTile, at ima
 
 // itemMenuUpdate does what was chosen in the menu of an item, and closes
 // it on a click around it; call it before the picker is laid out.
-func (c *messageComposer) itemMenuUpdate(gtx layout.Context, l localization.Catalog) {
+func (c *messageComposer) itemMenuUpdate(gtx layout.Context, p *chatPage, l localization.Catalog) {
 	m := &c.itemMenu
 	if !m.open {
 		return
@@ -136,7 +160,19 @@ func (c *messageComposer) itemMenuUpdate(gtx layout.Context, l localization.Cata
 	for _, a := range m.shown {
 		if m.open && m.items[a].Clicked(gtx) {
 			m.open = false
-			c.itemDo(a, m.item)
+			switch a {
+			case pickerSchedule:
+				item := m.item
+				c.scheduleMedia(gtx, p, l, model.OutgoingMessage{Item: &item})
+			case pickerOnline, pickerSilent:
+				if c.canScheduleMedia(p, model.OutgoingMessage{Item: &m.item}) && (a == pickerSilent || c.canSendOnline(p)) {
+					c.chooseWith(gtx, m.tab, m.item, delivery{when: model.Schedule{WhenOnline: a == pickerOnline}, silent: a == pickerSilent})
+				}
+			case pickerCaption:
+				c.captionGIF(p, m.item)
+			default:
+				c.itemDo(a, m.item)
+			}
 			gtx.Execute(op.InvalidateCmd{})
 		}
 	}
@@ -226,36 +262,18 @@ func savedGIFLimitText(source any, l localization.Catalog) string {
 // closing.
 func (c *messageComposer) itemMenuLayout(gtx layout.Context, l localization.Catalog, p *chatPage, origin image.Point) {
 	m := &c.itemMenu
-	size := gtx.Constraints.Max
-	if m.open {
-		// Clicks around the menu close it, and take nothing else.
-		area := clip.Rect{Max: size}.Push(gtx.Ops)
-		event.Op(gtx.Ops, &m.dismiss)
-		area.Pop()
-	} else {
-		// A closing menu lets clicks through to the items under it.
-		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	if !m.open && m.menu.bounds.Empty() {
+		return
 	}
-	margin := gtx.Dp(8)
-	w := min(gtx.Dp(menuWidth), max(0, size.X-2*margin))
-	h := 2*gtx.Dp(menuPadding) + len(m.shown)*gtx.Dp(menuItemHeight)
-	rect, corner := m.menu.Place(gtx, m.at, size, image.Pt(w, h))
-	radius := gtx.Dp(12)
-	m.menu.LayoutItems(gtx, m.open, rect, corner, radius, func(gtx layout.Context) layout.Dimensions {
-		sc := scheme(gtx)
-		menuSize := gtx.Constraints.Max
-		defer clip.UniformRRect(image.Rectangle{Max: menuSize}, radius).Push(gtx.Ops).Pop()
-		overlayFill(gtx, p.menuBackdrop(), menuSize, origin.Add(m.menu.bounds.Min), sc.SurfaceContainerHighest, radius)
-		event.Op(gtx.Ops, &m.panel)
-		y := gtx.Dp(menuPadding)
-		for _, a := range m.shown {
-			inRect(gtx, image.Rect(0, y, menuSize.X, y+gtx.Dp(menuItemHeight)), func(gtx layout.Context) layout.Dimensions {
-				return menuRow(gtx, &m.items[a], a.icon(), a.label(l), false)
-			})
-			y += gtx.Dp(menuItemHeight)
+	var items [pickerActions]infoMenuItem
+	for i, a := range m.shown {
+		label := a.label(l)
+		if a == pickerSchedule {
+			label = l.T(scheduleAction(p.kind))
 		}
-		return layout.Dimensions{Size: menuSize}
-	})
+		items[i] = infoMenuItem{item: &m.items[a], icon: a.icon(), text: label}
+	}
+	layoutActionMenu(gtx, &m.menu, m.open, m.at, &m.dismiss, &m.panel, items[:len(m.shown)], nil, 0, p.menuBackdrop().shifted(origin.Mul(-1)))
 }
 
 // saveGIF adds the GIF of m to the saved ones, first, as Telegram

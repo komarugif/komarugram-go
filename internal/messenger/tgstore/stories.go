@@ -846,10 +846,16 @@ func (s *Store) ShareStory(ctx context.Context, peer int64, id model.MessageID, 
 	if !okFrom || !okTo {
 		return errors.New("unknown chat")
 	}
-	req := &tg.MessagesSendMediaRequest{Peer: target.input(), Media: &tg.InputMediaStory{Peer: source.input(), ID: model.StoryID(id)}, RandomID: newRandomID()}
-	if date := s.laterDate(&outgoingEntry{Peer: target}, sendLaterAfter); date != 0 {
-		req.SetScheduleDate(date)
+	// Use the same durable pending row as a story sent from the composer.
+	// Its scheduled ID must still be known after a restart.
+	if s.ghostSettings().SendLater {
+		story, ok := s.StoryNow(peer, id)
+		if !ok {
+			story = model.Message{Key: model.MessageKey{ChatID: peer, MessageID: id}, SenderName: source.Name, Kind: model.MessagePhoto}
+		}
+		return s.Send(ctx, to, model.OutgoingMessage{RandomID: newRandomID(), Story: &story})
 	}
+	req := &tg.MessagesSendMediaRequest{Peer: target.input(), Media: &tg.InputMediaStory{Peer: source.input(), ID: model.StoryID(id)}, RandomID: newRandomID()}
 	res, err := api.MessagesSendMedia(ctx, req)
 	if err != nil {
 		return err

@@ -54,7 +54,10 @@ type Store struct {
 	// dir is the directory of files the demo shows, nil for none (UseDir).
 	dir *demoDir
 
-	sent map[int64]bool
+	sent              map[int64]bool
+	scheduled         map[int64][]model.ScheduledMessage
+	scheduledRevision uint64
+	scheduledLast     map[int64]model.ScheduledID
 	// music is the playlist of the demo's account, as it changed it; nil
 	// until it does (ownMusicLocked).
 	music []model.MessageMedia

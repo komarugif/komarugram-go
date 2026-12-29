@@ -242,15 +242,19 @@ type chatPage struct {
 	// edits is the history of a message's edits, over the page, whose own
 	// page newEditsPage makes; nil where there is none to open. overChat is
 	// set for such a page: the one it is over.
-	edits   editsView
-	journal journalView
+	edits     editsView
+	journal   journalView
+	scheduled scheduledView
+	queue     *scheduledView // only on the page displaying its parent's queue
 	// over is what the last frame drew in place of the page.
-	over                        pageOver
-	journalVisible              func() bool
-	journalPrefs                func() preferences.Visibility
-	showJournal                 func(model.MessageID)
-	newEditsPage                func(model.ConversationStore) *chatPage
-	overChat                    *chatPage
+	over           pageOver
+	journalVisible func() bool
+	journalPrefs   func() preferences.Visibility
+	showJournal    func(model.MessageID)
+	newEditsPage   func(model.ConversationStore) *chatPage
+	overChat       *chatPage
+	// fileEditSeq is the composer's as the messages were read last.
+	fileEditSeq                 int
 	overlayEmpty, overlayFailed string
 	// overlayTold is what the page over a chat last said in place of
 	// messages: it stays while other ones are read.
@@ -788,6 +792,10 @@ func (p *chatPage) Close() {
 		p.composer.forgetPasted(nil)
 	}
 	p.save(true)
+	if p.scheduled.page != nil {
+		p.scheduled.close()
+		p.scheduled.page.Close()
+	}
 	if p.journal.page != nil {
 		p.journal.close()
 		p.journal.page.Close()
@@ -880,6 +888,7 @@ func (p *chatPage) save(force bool) {
 func (p *chatPage) Layout(gtx layout.Context, c model.Chat, l localization.Catalog, animate bool) layout.Dimensions {
 	p.animated = animate
 	if p.composer != nil {
+		p.scheduled.sync(p, c.ID, l)
 		defer p.composer.control.local.draw(gtx)
 		free := gtx.Focused(nil) || gtx.Focused(&p.keyboard) && !p.holdsKeyboard()
 		p.composer.takeKeyboard(gtx, c.ID, free)
@@ -1035,6 +1044,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.filterShown = p.filter
 		p.revision = 0
 	}
+	if c := p.composer; c != nil && p.fileEditSeq != c.fileEditSeq {
+		// A file on its way to a message came or went: it is shown again.
+		p.fileEditSeq = c.fileEditSeq
+		p.revision = 0
+	}
 	var history model.History
 	fresh := true
 	if source, ok := p.source.(interface {
@@ -1070,6 +1084,9 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 					break
 				}
 			}
+		}
+		if p.composer != nil {
+			messages = p.composer.fileEditsShown(c.ID, messages)
 		}
 		messages = p.translationOverlay(messages)
 		history.Messages = p.filterMessages(model.GroupAlbums(messages), c.ID)
@@ -1269,6 +1286,14 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	}
 	p.tail = tail + noticeHeight
 	offset(body, image.Pt(0, top), func(gtx layout.Context) layout.Dimensions {
+		if len(p.messages) == 0 && len(p.leavings) > 0 {
+			// The last message goes before the history tells it is empty.
+			p.list.Position, p.moves = layout.Position{}, nil
+			p.layoutLeaving(gtx, l)
+			if len(p.leavings) > 0 {
+				return layout.Dimensions{Size: gtx.Constraints.Max}
+			}
+		}
 		if len(p.messages) == 0 {
 			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				gtx.Constraints.Min = image.Point{}
@@ -1391,7 +1416,7 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 		p.layoutLeaving(gtx, l)
 		p.measureOffScreen(gtx, l)
 		p.stickyAvatars(gtx, cover)
-		p.stickyDate(gtx)
+		p.stickyDate(gtx, l)
 		p.selectionAreas(gtx)
 		p.menuArea(gtx, top)
 		return layout.Dimensions{Size: view}
@@ -1439,6 +1464,11 @@ func (p *chatPage) layoutHistory(gtx layout.Context, c model.Chat, l localizatio
 	p.layoutMarkMenu(gtx, l)
 	p.menuLayout(gtx, l)
 	p.entityMenuLayout(gtx, l)
+	// Keep the popup above the jump buttons and reaction counters.
+	if p.composer != nil {
+		_, right := barSides(gtx, size.X, classic)
+		p.composer.sendMenu.layout(gtx, p.menuBackdrop(), image.Pt(right, end-gtx.Dp(4)), l)
+	}
 	p.logPaging(history)
 	// Far in the skeletons, the history leaps there; near the first loaded
 	// message, or in the rows let go of above it, it pages.
@@ -1493,6 +1523,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 	if p.link != "" {
 		p.linkDialog(gtx, l)
 	}
+	if p.queue != nil {
+		p.queue.dialogs(gtx, l)
+	}
 	p.tgLinkDialog(gtx, l)
 	p.layoutFolderInvite(gtx, l)
 	p.deleteDialog(gtx, l)
@@ -1517,6 +1550,9 @@ func (p *chatPage) layoutDialogs(gtx layout.Context, l localization.Catalog) {
 		p.composer.layoutConfirm(gtx, p, l)
 		p.composer.layoutLinkDialog(gtx, l)
 		p.composer.layoutFilesBox(gtx, p, l)
+		if d := &p.composer.sendMenu.dialog; d.modal.Shown() {
+			d.layout(gtx, l)
+		}
 	}
 }
 

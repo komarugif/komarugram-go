@@ -103,7 +103,9 @@ func (h *composerHarness) frame() *op.Ops {
 	} else {
 		body(gtx)
 	}
-	h.p.layoutDialogs(gtx, localization.For("ru"))
+	if h.p.top() == h.p {
+		h.p.layoutDialogs(gtx, localization.For("ru"))
+	}
 	if h.drop != nil {
 		h.drop.area, h.drop.metric = image.Rectangle{Max: h.size}, gtx.Metric
 		h.drop.layout(gtx, localization.For("ru"))
@@ -376,6 +378,23 @@ func composerRender(t *testing.T) {
 	case "emoji-search":
 		// The emoji of the picker found for a word, before Telegram answers.
 		h.p.composer.search.SetText("кот")
+	case "queue-button", "queue", "queue-menu", "queue-failed", "queue-reschedule", "queue-edit", "queue-album", "queue-new", "queue-send", "queue-reminders":
+		scheduledHarness(t, h, os.Getenv("COMPOSER_VIEW"))
+	case "send-menu", "schedule", "reminder", "schedule-repeat":
+		view := os.Getenv("COMPOSER_VIEW")
+		h.chat = 2
+		if view == "reminder" {
+			h.kind, h.chat, h.light = model.KindSaved, 1, true
+		}
+		h.openSendMenu(t, false)
+		if view != "send-menu" {
+			m := &h.p.composer.sendMenu
+			m.later.click.Click()
+			h.frame()
+			if view == "schedule-repeat" {
+				m.dialog.repeats.click.Click()
+			}
+		}
 	case "text", "text-classic":
 		// A message written: Send has the microphone's place.
 		h.p.composer.pickerOpen = false
@@ -513,6 +532,28 @@ func composerRender(t *testing.T) {
 			}
 		}
 		h.p.composer.files.convert.askConvert()
+	case "gif-caption", "gif-caption-emoji":
+		h.gifBox(t)
+		if os.Getenv("COMPOSER_VIEW") == "gif-caption-emoji" {
+			h.p.composer.files.emoji.toggle.click.Click()
+			waitFor(t, "the picker", h.draw, func() bool { return h.p.composer.files.emoji.drawn })
+		}
+	case "files-emoji", "files-emoji-narrow":
+		if os.Getenv("COMPOSER_VIEW") == "files-emoji" {
+			h.size.X = renderSize(image.Pt(1000, 720), 1).X
+		}
+		h.emojiBox(t)
+	case "attach-replace", "attach-progress", "attach-add", "attach-add-progress", "attach-menu":
+		attachRender(t, h, os.Getenv("COMPOSER_VIEW"))
+	case "forward-schedule":
+		h.scheduleForward(t)
+	case "inline-schedule":
+		h.openInlineSchedule(t)
+	case "media-menu", "media-schedule":
+		b := h.scheduledFiles(t, false, "photo", "photo", "photo")
+		if os.Getenv("COMPOSER_VIEW") == "media-schedule" {
+			b.sendMenu.later.click.Click()
+		}
 	case "files", "files-one", "files-documents", "files-many", "files-caption", "files-music", "files-spoiler", "files-drag":
 		// The box for sending files, with what it shows for each way.
 		h.p.composer.pickerOpen = false

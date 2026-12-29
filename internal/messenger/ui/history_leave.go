@@ -105,6 +105,9 @@ type rowMoves struct {
 	// parts are of the rows that got more than they had from the message
 	// that left before them.
 	parts map[model.MessageID]rowParts
+	// ordered is set on the page of scheduled messages, whose negative IDs
+	// go up as the others do.
+	ordered bool
 }
 
 // oldRow is a row that stays, as it was in the view before others left.
@@ -133,6 +136,9 @@ type rowParts struct{ date, cut int }
 // in view that stays is, to move from.
 func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.RenderEnvironment) (rows []goneRow, olds map[model.MessageID]oldRow, anchor model.MessageID) {
 	source, ok := p.source.(model.ErasedMessages)
+	if p.queue != nil {
+		source, ok = &p.queue.history, true
+	}
 	if !ok || !p.animate || !wdk.AnimationEnabled(gtx, wdk.AnimationMessageDelete) || !p.restored || p.heights == nil || env != p.env || len(next) >= len(p.messages) {
 		return nil, nil, 0
 	}
@@ -176,10 +182,10 @@ func (p *chatPage) leavers(gtx layout.Context, next []model.Message, env model.R
 			dateTop, dated = top, true
 		}
 		r := p.rows[id]
-		if r == nil || r.bodySize.X <= 0 || r.bodySize.Y <= 0 || m.Local() || m.Deleted {
+		if r == nil || r.bodySize.X <= 0 || r.bodySize.Y <= 0 || m.Local() && p.queue == nil || m.Deleted {
 			continue
 		}
-		if (p.kind == model.KindGroup || p.kind == model.KindBot) && gtx.Now.Sub(m.Date) < leaveMinAge {
+		if p.queue == nil && (p.kind == model.KindGroup || p.kind == model.KindBot) && gtx.Now.Sub(m.Date) < leaveMinAge {
 			continue
 		}
 		erased := true
@@ -220,7 +226,7 @@ func (p *chatPage) startLeaving(gtx layout.Context, rows []goneRow, olds map[mod
 	if dissolves {
 		hold = leaveHold
 	}
-	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: olds, shifts: map[model.MessageID]int{}, parts: map[model.MessageID]rowParts{}}
+	p.moves = &rowMoves{started: gtx.Now.Add(hold), olds: olds, shifts: map[model.MessageID]int{}, parts: map[model.MessageID]rowParts{}, ordered: p.queue != nil}
 	p.placeMoves(false)
 	for _, lv := range p.leavings {
 		// The rows move to other places, not the history under those
@@ -324,6 +330,9 @@ func (p *chatPage) moveParts(gtx layout.Context, id model.MessageID) rowParts {
 func (m *rowMoves) near(id model.MessageID) int {
 	// Messages on their way, of negative IDs, are after the others.
 	order := func(id model.MessageID) int64 {
+		if m.ordered {
+			return int64(id) - scheduledRowBase
+		}
 		if id < 0 {
 			return math.MaxInt64/2 - int64(id)
 		}

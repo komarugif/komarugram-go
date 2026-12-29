@@ -90,9 +90,9 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 		case 1:
 			text, ents := captionOf(order[0])
 			req := &tg.MessagesSendMediaRequest{Peer: peer.input(), RandomID: ids[0], Message: text, Entities: ents, Media: ready[order[0]], ReplyTo: replyTo, ClearDraft: clearDraft}
-			date := s.laterDate(outgoing, sendLaterFileAfter)
-			if date != 0 {
-				req.SetScheduleDate(date)
+			date, err := s.scheduleRequest(outgoing, req, sendLaterFileAfter)
+			if err != nil {
+				return err
 			}
 			atOnce = atOnce || date == 0
 			res, err := api.MessagesSendMedia(ctx, req)
@@ -112,9 +112,9 @@ func (s *Store) sendFiles(ctx context.Context, api *tg.Client, chat int64, peer 
 			}
 			req := &tg.MessagesSendMultiMediaRequest{Peer: peer.input(), MultiMedia: items, ReplyTo: replyTo, ClearDraft: clearDraft}
 			// Telegram has the files of an album already.
-			date := s.laterDate(outgoing, sendLaterAfter)
-			if date != 0 {
-				req.SetScheduleDate(date)
+			date, err := s.scheduleRequest(outgoing, req, sendLaterAfter)
+			if err != nil {
+				return err
 			}
 			atOnce = atOnce || date == 0
 			if err := s.sendAlbum(ctx, api, outgoing, order, ids, req); err != nil {
@@ -389,7 +389,10 @@ func (p uploadProgress) Chunk(_ context.Context, state uploader.ProgressState) e
 	if state.Total > 0 {
 		percent = int(state.Uploaded * 100 / state.Total)
 	}
-	p.s.sendAction(p.chat, p.action, percent)
+	if p.chat != 0 {
+		// Nobody is told of what is scheduled.
+		p.s.sendAction(p.chat, p.action, percent)
+	}
 	p.file(state.Uploaded, state.Total)
 	return nil
 }

@@ -6,6 +6,8 @@ import (
 	"image"
 	"time"
 
+	"komarugram/internal/messenger/localization"
+
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -13,13 +15,13 @@ import (
 
 // The logical first row supplies the date; prefix sums locate the next date
 // without laying out the intervening history. The next pill pushes this one out.
-func (p *chatPage) stickyDate(gtx layout.Context) {
+func (p *chatPage) stickyDate(gtx layout.Context, l localization.Catalog) {
 	above := len(p.above)
 	first := p.list.Position.First - above
 	if first < 0 || first >= len(p.messages) || p.heights == nil {
 		return
 	}
-	day := p.dates[first]
+	day := messageDay(l, p.messages[first], p.dates[first], gtx.Now)
 	starts := p.dayStart[first]
 	// While the day's own pill, 14 dp into its first row and about 30 dp
 	// tall, is in view, it is the date: the sticky one would cover it

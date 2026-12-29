@@ -310,6 +310,9 @@ const (
 	galleryNews
 	galleryInline
 	galleryRounds
+	// galleryQueue is the media of the scheduled messages: all of it comes
+	// with it, under keys of the page's own, none of the chat's.
+	galleryQueue
 )
 
 // before reports whether the item of a goes before b's: by their ids, the
@@ -332,7 +335,7 @@ func (g viewerGallery) holds(m model.Message) bool {
 	if g == galleryRounds {
 		return m.Kind == model.MessageVideo // normalized by roundPreviews
 	}
-	if g == galleryBox || g == galleryNews || g == galleryInline {
+	if g == galleryBox || g == galleryNews || g == galleryInline || g == galleryQueue {
 		return m.Kind == model.MessagePhoto || m.Kind == model.MessageVideo || m.Kind == model.MessageGIF
 	}
 	if g == galleryShared {
@@ -363,7 +366,7 @@ func (v *mediaViewer) pages(g viewerGallery) bool {
 	case galleryRounds:
 		_, ok := v.source.(model.RoundGallery)
 		return ok || v.shared != nil
-	case galleryBox, galleryNews, galleryInline:
+	case galleryBox, galleryNews, galleryInline, galleryQueue:
 		return false
 	}
 	return v.photos != nil
@@ -507,6 +510,19 @@ func (v *mediaViewer) OpenVideo(chat int64, m model.Message, known []model.Messa
 	}
 	v.Open(chat, m, known)
 	v.autoplay, v.autoplayAt = m.Key.MessageID, at
+}
+
+// OpenQueue shows m, media of a scheduled message, among that of known, all
+// that are scheduled in the chat; a video plays from at, as in OpenVideo.
+func (v *mediaViewer) OpenQueue(chat int64, m model.Message, known []model.Message, at time.Duration) {
+	if m.Kind == model.MessageVideo && v.open && v.current == m.Key.MessageID && v.gallery == galleryQueue && v.video.state(m).active {
+		v.OpenVideo(chat, m, nil, at)
+		return
+	}
+	v.openList(chat, m, mediaList{items: known, ended: [2]bool{true, true}, gallery: galleryQueue})
+	if m.Kind == model.MessageVideo {
+		v.autoplay, v.autoplayAt = m.Key.MessageID, at
+	}
 }
 
 // OpenAlone shows m without a gallery, as a GIF is.
@@ -1825,8 +1841,8 @@ func (v *mediaViewer) title(m model.Message, items []model.Message, i int, l loc
 		return what
 	}
 	switch {
-	case v.gallery == galleryBox || v.gallery == galleryNews:
-		// Both lists can mix media kinds.
+	case v.gallery == galleryBox || v.gallery == galleryNews || v.gallery == galleryQueue:
+		// They lists can mix media kinds.
 		what = l.T("viewer.attachment")
 	case v.gallery == galleryPhotos && !v.alone && !v.isStory(m) && m.StoryOf == nil:
 		// The chat's photos and videos, one after the other.

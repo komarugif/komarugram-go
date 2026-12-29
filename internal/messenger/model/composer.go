@@ -76,6 +76,8 @@ type PickerRequest struct {
 	ChatID                  int64
 }
 type OutgoingMessage struct {
+	Schedule Schedule `json:",omitzero"`
+	Silent   bool     `json:",omitempty"`
 	RandomID int64
 	Text     string
 	Entities []Entity
@@ -173,6 +175,16 @@ func (m OutgoingMessage) Validate() error {
 	if m.Files != nil && len(m.Files.Paths) == 0 {
 		return errors.New("no files to send")
 	}
+	count := 1
+	if m.Files != nil {
+		count = len(m.Files.Paths)
+	}
+	if err := m.Schedule.Validate(count); err != nil {
+		return err
+	}
+	if m.Schedule.Repeat != 0 && m.InlineChoice() != nil {
+		return errors.New("an inline result cannot repeat")
+	}
 	if m.Inline != nil {
 		if m.Inline.ResultID == "" || m.Item != nil || m.Path != "" || m.Files != nil || m.Voice != nil || len(m.Tasks) > 0 {
 			return errors.New("an inline result goes alone")
@@ -247,6 +259,8 @@ type SendFailure struct {
 	// InlineExpired says it was ErrInlineExpired: a bot's result chosen
 	// too long ago.
 	InlineExpired bool
+	// TooSoon says it was ErrScheduleTooSoon.
+	TooSoon bool
 	// AsFile tells of no failure: a video went as a file, nothing being able to
 	// tell its size and length.
 	AsFile bool

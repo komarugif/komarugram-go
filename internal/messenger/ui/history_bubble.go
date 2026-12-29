@@ -255,7 +255,7 @@ func (p *chatPage) row(gtx layout.Context, m model.Message, date bool, join bubb
 				datePlaced := op.Record(gtx.Ops)
 				dims := layout.Inset{Top: 10, Bottom: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						return datePill(gtx, m.Date.Local().Format("02.01.2006"))
+						return datePill(gtx, messageDay(l, m, m.Date.Local().Format("02.01.2006"), gtx.Now))
 					})
 				})
 				dateHeight = dims.Size.Y
@@ -1015,6 +1015,19 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 	}
 	if m.Views > 0 {
 		counter(iconViews, m.Views)
+	}
+	if m.Scheduled != nil {
+		if m.Scheduled.Schedule.WhenOnline {
+			if state == model.SendNone {
+				return layout.Dimensions{}
+			}
+			return sendStateMark(gtx, state, sendStateMarkSize, col)
+		}
+		if m.Scheduled.Schedule.Repeat != 0 {
+			items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return exact(gtx, image.Pt(gtx.Dp(14), gtx.Dp(14)), func(gtx layout.Context) layout.Dimensions { return iconRepeat(gtx, col) })
+			}), layout.Rigid(layout.Spacer{Width: 3}.Layout))
+		}
 	}
 	text(footerText(gtx, m, l))
 	if state != model.SendNone {

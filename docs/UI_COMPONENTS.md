@@ -185,6 +185,8 @@ in it, and the widths on both sides of the limit.
 | Component | Use it for |
 |---|---|
 | `surface` + `surfaceStyle` | Anything clickable: background of the selected state, hover and press state layer, ripple, pointer cursor, its class, name and selection to accessibility (see "Semantics"). Rows, chips, tabs and text buttons all embed it. |
+| `calendar` (`calendar.go`) | A month grid with Monday first. Pass the selected day and inclusive limits in one time zone to `Update`, keep its returned day and pass it to `Layout`. Browsing months leaves the selection alone. |
+| `timePicker` (`calendar.go`) | Two numeric `textField`s for local hours and minutes. Call `Set` when opening a form, then `Update` before `Layout`. `On(day)` rejects invalid numbers and local times skipped by daylight saving. The caller checks its own date limits. |
 | `textButton(gtx, *surface, text)` | A text-only button in the primary color, as in dialogs and status lines. |
 | `tonalButton(gtx, *surface, text, count)` | A filled button in the secondary container color with an optional count, as the actions over selected messages. Where those do not fit the header, as in a phone's window, `selectionBar.layoutNarrow` draws them as Telegram for Android does: the cross and the count at the start, icons with tooltips at the end. |
 | `navigationButton` | Icon and title with a 48 dp target, for navigation controls. Header back buttons keep `backButtonGap` (8 dp) before the following title or avatar, as settings and comments do. |
@@ -527,7 +529,7 @@ size-stability fixes remain in place.
 
 `App.slide` slides what opens over a chat's page or a forum's list, in from the
 right and out to it: the comments to a post, a topic, the history of a
-message's edits, a chat's journal. `newsPage.slide` does it in the discussion
+message's edits, a chat's journal or scheduled messages. `newsPage.slide` does it in the discussion
 beside the feed. `pageSlide.layout` draws the page and is told what it drew, a
 `pagePath`: a page of a new kind joins it by a value of `pageOver`, and
 `opensOver` tells which pages slide over which; others change at once.
@@ -1908,6 +1910,113 @@ is gone (`komarugif/gio/LOCAL_CHANGES.md`). A new overlay needs nothing
 for this: take the keyboard when it opens, and the field gets it back. A `modal` takes it on its own; a dialog whose
 search or caption should have it names that as the modal's `field`.
 
+## Sending later
+
+Each Send button owns a `sendMenu`. It uses `menuPress` and `contextMenu`
+for a right click or a held finger. Run `update` before handling a click
+or the Enter key. Draw the menu above the parent card with `over`.
+`sendTarget` describes the recipient and available choices. A forward
+takes these from its destination. A recording stops before the menu opens
+and stays ready for review if the user dismisses the menu or calendar.
+
+`scheduleDialog` combines the shared calendar and time picker in a
+scrollable `modal`. It owns the ten-second minimum, one-year horizon,
+reminders in Saved Messages, silent delivery and Premium repeat choices.
+Only single messages can repeat, and inline results cannot. File conversion
+retains the chosen `delivery`. Picker and inline menus capture the item
+or query result before opening the calendar.
+
+Render the states with `COMPOSER_VIEW=send-menu`, `schedule`, `reminder`,
+`schedule-repeat`, `media-menu`, `media-schedule`, `forward-schedule` or
+`inline-schedule`. The `picker-menu` render covers stickers and GIFs.
+
+The calendar button in an empty composer opens `scheduledView` for the
+chat or topic. It uses `overlayView` for the list, message bubbles and
+selection bar. The list assigns negative row numbers in delivery order, and
+a message keeps its own while others come and go. What the user deletes
+(`scheduledView.erase`) leaves with the effect of a deleted message in a
+chat, and what is sent only goes.
+
+The page has the chat's own composer (`messageComposer.queue`), with its
+draft. Whatever it sends asks for the date: `submit` keeps a message without
+one for the calendar, and the box of files and a recording ask before they
+let go of what they hold (`sendTarget.asks`). A new way to send goes through
+`submit`. "Edit" edits in the field, an album by its caption, and the edit ends with
+the page. An album goes to another date whole, by one of its messages.
+Typing there tells the chat nothing.
+
+Use the `ScheduledID` from the attached queue entry for every operation.
+A negative queue ID identifies a local request Telegram has not taken. On
+its way it shows the sending mark and how far its file went, and can be
+cancelled. Failed, it can also be retried or rescheduled, which sends it
+again. Both use its original outbox key. Ghost delays stay
+in chat as pending messages until delivery, even with this overlay open.
+Capture those IDs before showing a confirmation, since updates from other
+devices can reorder the list. Rescheduling reuses `scheduleDialog` with
+the original time and repeat period. Render these states with
+`COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
+`queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
+`queue-send`.
+
+## Copying and pasting formatted text
+
+Text copied from a message (`copySelection`, Copy Text) or from the message field
+and the caption of files is pasted there with its formatting, links and custom
+emoji (`copied_text.go`). The clipboard takes the text alone: `copyRich` keeps the
+formatting of what was copied last in the process, for all windows and accounts,
+and `updatePaste` puts it back when the text pasted is the same. So it is not kept
+over a restart, nor exchanged with Telegram Desktop, which has a clipboard format
+of its own for it. A new place that copies a message's text calls `copyRich`; a
+new formatted field calls `updateCopy` before its editor's `Update`, as the editor
+copies plain text by itself.
+
+## Emoji in the caption of files
+
+The box of files has the composer's picker for its caption
+(`composer_send_emoji.go`): a composer of its own with `pick` and `emojiOnly`
+set, as stickers and GIFs are messages of their own. It stands beside the box,
+which moves aside for it (`modal.shift`), and over the files, above the caption,
+where both do not fit. Escape and a click beside the box close it first. The
+caption keeps its formatting and custom emoji (`filesBox.captionEntities`), those
+of the composer's text it starts with too. Render it with
+`COMPOSER_VIEW=files-emoji` and `files-emoji-narrow`.
+
+## A GIF with a caption
+
+The menu of a GIF in the picker has "Send GIF with caption"
+(`composer_send_gif.go`): the box of files opens with the GIF, playing, in place
+of files (`filesBox.gif`), and with all else of the box: the caption that begins
+as the field's text, its emoji, sending later or without sound. Sent, it empties
+the field (`submitWith`). A GIF the search's bot found goes as the bot has it and
+offers none, as in Telegram Desktop; its box also edits the GIF and hides it under
+a spoiler, which ours does not. Render it with `COMPOSER_VIEW=gif-caption` and
+`gif-caption-emoji`.
+
+## Changing the files of a message
+
+`composer_attach.go` has the box of files change those of a message there is
+(`filesBox.edit`, a `boxEdit`): give a text its first file, replace one, alone
+or a part of an album, or add to a scheduled message. It opens from the message's
+menu (`attachActions`, by the part of the album pressed), from the paper clip
+while a message is edited, and from files dropped or pasted then. The box keeps
+the caption with its formatting and closes at once: the message shows the new
+file and how far it went over it, as one being sent does (`fileEditsShown`,
+`chatPage.uploading`), and a click there stops it. One that failed opens the box
+again as it was. An album takes files of its own kind only
+(`model.AlbumTypeOf`).
+
+What Telegram cannot do is not offered: adding to an album that was sent, and
+taking the only file out of a message. A scheduled message is added to by
+scheduling it anew for the same time and deleting the old one
+(`tgstore.AddScheduledFiles`). A part taken out of an album is deleted, and its
+caption goes over to another part (`carriedCaption`), unless it is deleted for
+the account alone.
+
+The viewer opened from the scheduled messages goes through theirs alone
+(`galleryQueue`), and its editor replaces the file: it offers no reply and no
+forwarding. Render the box with `COMPOSER_VIEW=attach-menu`, `attach-replace`,
+`attach-progress`, `attach-add` or `attach-add-progress`.
+
 ## Navigation with the keyboard
 
 Tab and Shift+Tab leave the message field for the buttons and rows of the
@@ -1954,6 +2063,10 @@ desktop.
   ways to do it, the one that does less harm: a message is deleted for
   oneself. Tab and the arrows do not leave a dialog.
 
+A panel that stands beside a dialog, as the emoji beside the box of files, is
+laid out in a `keynav.Dialog` with the dialog's `modal` as its `Holder`: Tab
+goes over both.
+
 In the media viewer Enter sends the result of an inline bot shown
 (`viewerEnter`), unless Tab came to a button.
 
@@ -1966,7 +2079,8 @@ readers, which are told of the field.
 
 Not reached by the keyboard: the links in a message's text, its quick
 reaction, the sliders, and what only a right click opens, as the menus of a
-chat and of a message (opened by the mouse, they take the keys).
+chat, of a message, of Send and of the picker's items (opened by the mouse, they
+take the keys). The whole list is in `docs/TECH_DEBT.md`.
 
 ## Composer permissions
 

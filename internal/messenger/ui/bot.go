@@ -97,7 +97,7 @@ func (p *chatPage) updateBot(c model.Chat, history model.History) {
 			b.keyboard = nil
 		}
 	}
-	b.empty = c.Kind == model.KindBot && len(p.messages) == 0 && !history.LoadingOlder && !history.HasOlder && history.Err == nil
+	b.empty = p.queue == nil && c.Kind == model.KindBot && len(p.messages) == 0 && !history.LoadingOlder && !history.HasOlder && history.Err == nil
 	if b.keyboard != nil && b.keysDiffer() {
 		b.keys = nil
 		for _, row := range b.keyboard.Rows {

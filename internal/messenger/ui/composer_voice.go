@@ -73,15 +73,22 @@ type voicePick struct {
 	path string
 	note model.VoiceNote
 	err  error
+	// queued is set for one chosen on the page of scheduled messages.
+	queued bool
 }
 
 // voiceRecording holds one voice or video message, as Telegram Desktop's
 // locked recording: the composer shows its time and loudness, the cross
 // drops it and Send sends it.
 type voiceRecording struct {
-	round *roundSession
-	rec   voiceRecorder
-	chat  int64
+	// Stop capture before asking for a date. Dismissing the menu leaves
+	// the finished recording here for the ordinary Send and Cancel buttons.
+	menu    *sendMenu
+	waiting bool
+	ready   *voiceResult
+	round   *roundSession
+	rec     voiceRecorder
+	chat    int64
 	// levels are the loudness of the latest moments, oldest first, and
 	// sampled when the last was taken.
 	levels  []float32
@@ -90,10 +97,11 @@ type voiceRecording struct {
 
 // voiceResult is a recording encoded for sending, or why it was not.
 type voiceResult struct {
-	chat int64
-	path string
-	note model.VoiceNote
-	err  error
+	review *voiceRecording
+	chat   int64
+	path   string
+	note   model.VoiceNote
+	err    error
 }
 
 // canRecord reports whether the composer offers to record: its text is
@@ -146,7 +154,7 @@ func (c *messageComposer) chooseVoiceFile(l localization.Catalog) {
 		return
 	}
 	c.choosing = true
-	ctx, chat, choose := c.ctx, c.chat, c.voice.choose
+	ctx, chat, choose, queued := c.ctx, c.chat, c.voice.choose, c.queue != nil
 	name, noFFmpeg, badFile := l.T("record.audio_files"), l.T("record.no_ffmpeg"), l.T("record.bad_file")
 	go func() {
 		defer crash.Recover("choose voice file", func(e *crash.Panic) {
@@ -157,7 +165,7 @@ func (c *messageComposer) chooseVoiceFile(l localization.Catalog) {
 			}
 		})
 		f := choose(ctx, name)
-		pick := voicePick{chat: chat, path: f.path}
+		pick := voicePick{chat: chat, path: f.path, queued: queued}
 		switch {
 		case errors.Is(f.err, errNoChooser):
 			pick.err = errors.New(noFFmpeg)
@@ -191,20 +199,28 @@ func (c *messageComposer) cancelRecording() {
 				c.recorded[s.ready.Path] = true
 				c.removeRecording(s.ready.Path)
 			}
-		} else {
+		} else if r.ready != nil {
+			c.removeRecording(r.ready.path)
+		} else if !r.waiting {
 			recordingWorkers.Go(func() { defer crash.Recover("cancel microphone", nil); r.rec.Cancel() })
 		}
 	}
 }
 
-// finishRecording stops the recording and sends it once it is encoded.
+// finishRecording encodes the recording for immediate delivery or review.
 // Shorter than voice.MinDuration, it is dropped, as in Telegram Desktop.
 func (c *messageComposer) finishRecording() {
 	r := c.recording
 	if r == nil {
 		return
 	}
-	c.recording = nil
+	var review *voiceRecording
+	if r.waiting {
+		review = r
+		c.control.phase = recordFinalizing
+	} else {
+		c.recording = nil
+	}
 	ctx, ffmpeg := c.ctx, c.ffmpegPath()
 	encode := func(ctx context.Context, pcm []int16, path string) error {
 		return c.voice.encode(ctx, ffmpeg, pcm, path)
@@ -212,12 +228,12 @@ func (c *messageComposer) finishRecording() {
 	go func() {
 		defer crash.Recover("voice message", func(e *crash.Panic) {
 			select {
-			case c.voiceResults <- voiceResult{chat: r.chat, err: e}:
+			case c.voiceResults <- voiceResult{chat: r.chat, err: e, review: review}:
 				c.invalidate()
 			case <-ctx.Done():
 			}
 		})
-		res := voiceResult{chat: r.chat}
+		res := voiceResult{chat: r.chat, review: review}
 		pcm, err := r.rec.Stop()
 		switch {
 		case err != nil:
@@ -296,6 +312,15 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 		}
 		level = r.round.frame.Level
 	} else {
+		if r.waiting {
+			return
+		}
+		if r.ready != nil {
+			if send {
+				c.sendRecording(gtx, delivery{})
+			}
+			return
+		}
 		if err := r.rec.Failed(); err != nil {
 			log.Printf("record voice: %v", err)
 			c.cancelRecording()
@@ -304,6 +329,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			return
 		}
 		if send || r.rec.Full() {
+			r.waiting = c.queue != nil
 			c.finishRecording()
 			return
 		}
@@ -359,7 +385,11 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 	phase := float32(gtx.Now.UnixMilli()%1000) / 1000
 	alpha := 0.4 + 0.6*(1-2*min(phase, 1-phase))
 	offset(gtx, image.Pt(0, (size.Y-dot)/2), func(gtx layout.Context) layout.Dimensions {
-		fillRounded(gtx, sc.Error.Color.SetOpacity(token.OpacityLevel(alpha)), image.Pt(dot, dot), dot/2)
+		if c.control.phase == recordReview || c.control.phase == recordFinalizing {
+			fillRounded(gtx, sc.Primary.Color, image.Pt(dot, dot), gtx.Dp(2))
+		} else {
+			fillRounded(gtx, sc.Error.Color.SetOpacity(token.OpacityLevel(alpha)), image.Pt(dot, dot), dot/2)
+		}
 		return layout.Dimensions{Size: image.Pt(dot, dot)}
 	})
 	x := dot + gtx.Dp(10)
@@ -371,7 +401,9 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 			var duration time.Duration
 			if r.round != nil {
 				duration = r.round.frame.Duration
-			} else {
+			} else if r.ready != nil {
+				duration = r.ready.note.Duration
+			} else if !r.waiting {
 				duration = r.rec.Duration()
 			}
 			text := voiceTime(duration)
@@ -398,4 +430,75 @@ func (c *messageComposer) layoutRecording(gtx layout.Context) layout.Dimensions 
 		})
 	}
 	return layout.Dimensions{Size: size}
+}
+
+// takeVoiceReview discards a late result if the user closed the recording
+// or switched chats during encoding. It can never become an immediate send.
+func (c *messageComposer) takeVoiceReview(res voiceResult) {
+	r := res.review
+	if res.path != "" {
+		c.recorded[res.path] = true
+	}
+	if c.recording != r {
+		c.removeRecording(res.path)
+		return
+	}
+	if res.err != nil || res.path == "" {
+		c.cancelRecording()
+		c.draft(res.chat).err = res.err
+		return
+	}
+	res.review = nil
+	r.ready = &res
+	c.control.phase = recordReview
+}
+
+func (c *messageComposer) sendRecording(gtx layout.Context, choice delivery) {
+	r := c.recording
+	if r.round != nil {
+		c.sendRound(gtx, r.round, choice)
+		return
+	}
+	note := r.ready
+	c.recording = nil
+	c.control.phase = recordIdle
+	c.submit(r.chat, model.OutgoingMessage{Voice: &note.note, Path: note.path, Schedule: choice.when, Silent: choice.silent})
+}
+
+// recordDelivery finishes capture on the menu gesture. Only a recording
+// ready for review can open its menu, including a video at its time limit.
+func (c *messageComposer) recordDelivery(gtx layout.Context, p *chatPage, l localization.Catalog, r *voiceRecording) bool {
+	target := c.targetFor(p, true, true)
+	if !target.allowed {
+		return false
+	}
+	if r.menu == nil {
+		r.menu = new(sendMenu)
+	}
+	m := r.menu
+	switch c.control.phase {
+	case recordReview:
+		if r.waiting {
+			r.waiting = false
+			if target.asks {
+				m.want = true
+			} else {
+				m.show(gtx, target)
+			}
+		}
+		return m.update(gtx, target, l, &c.send, func(choice delivery) { c.sendRecording(gtx, choice) })
+	case recordActive:
+		m.hold.input = c.touch
+		if _, pressed := m.hold.Update(gtx, &m.hit); pressed || target.asks && c.send.Clicked(gtx) {
+			c.send.Clicked(gtx)
+			r.waiting = true
+			if r.round == nil {
+				c.finishRecording()
+			} else {
+				c.updateRound(gtx, l, true)
+			}
+			return true
+		}
+	}
+	return false
 }

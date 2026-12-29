@@ -26,6 +26,9 @@ type messageDeletion struct {
 	rights            model.MessageRights
 	cancel, self, all surface
 	loader            loadingIndicator
+	// carry is the caption another part of the album takes over, once what has
+	// it is deleted for all.
+	carry *carriedCaption
 }
 
 func (p *chatPage) openDelete(gtx layout.Context, rights model.MessageRights) {
@@ -52,7 +55,7 @@ func (p *chatPage) openDeleteParts(gtx layout.Context, parts []model.Message, ri
 	if len(ids) == 0 {
 		return
 	}
-	d.ids = ids
+	d.ids, d.carry = ids, nil
 	d.chat = p.chat
 	d.modal.Open()
 	gtx.Execute(op.InvalidateCmd{})
@@ -108,6 +111,12 @@ func (p *chatPage) deleteSelected(revoke bool) {
 	results := d.results
 	chat := d.chat
 	ids := append([]model.MessageID(nil), d.ids...)
+	carry := d.carry
+	editor, ok := p.source.(model.MessageEditor)
+	if !ok || !revoke && p.kind != model.KindSaved || carry != nil && !model.Editable(carry.to, p.kind, time.Now(), editor.EditTimeLimit()) {
+		// Deleted for the account alone, the others still have it whole.
+		carry = nil
+	}
 	ctx := context.Background()
 	if p.composer != nil {
 		ctx = p.composer.ctx
@@ -116,7 +125,9 @@ func (p *chatPage) deleteSelected(revoke bool) {
 		defer crash.Recover("delete messages", func(e *crash.Panic) { results <- e; p.invalidate() })
 		ctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
-		err := source.DeleteMessages(ctx, chat, ids, revoke)
+		err := carry.carry(ctx, func(ctx context.Context, m model.Message, text string, entities []model.Entity) error {
+			return editor.EditMessage(ctx, m.Key, text, entities)
+		}, func() error { return source.DeleteMessages(ctx, chat, ids, revoke) })
 		results <- err
 		p.invalidate()
 	}()

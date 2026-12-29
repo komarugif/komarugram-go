@@ -22,6 +22,8 @@ type sendConfirm struct {
 	tab          model.PickerTab
 	item         model.PickerItem
 	send, cancel surface
+	sendMenu     *sendMenu
+	choice       delivery
 }
 
 // asksConfirmation reports whether what tab sends waits for a
@@ -34,8 +36,10 @@ func (c *messageComposer) asksConfirmation(tab model.PickerTab) bool {
 	return tab == model.PickerStickers && sticker || tab == model.PickerGIF && gif
 }
 
-func (s *sendConfirm) ask(tab model.PickerTab, item model.PickerItem) {
+func (s *sendConfirm) ask(tab model.PickerTab, item model.PickerItem, choice delivery) {
+	s.choice = choice
 	s.tab, s.item = tab, item
+	s.sendMenu = new(sendMenu)
 	s.modal.Open()
 }
 
@@ -46,14 +50,21 @@ func (c *messageComposer) layoutConfirm(gtx layout.Context, p *chatPage, l local
 	if !s.modal.Shown() {
 		return
 	}
+	top := gtx
+	send := func(choice delivery) {
+		item := s.item
+		c.submit(c.chat, model.OutgoingMessage{Item: &item, Schedule: choice.when, Silent: choice.silent})
+		s.modal.Close()
+	}
 	if !s.modal.closing {
+		if s.sendMenu.update(gtx, c.targetFor(p, !c.draft(c.chat).sending, s.item.Inline == nil), l, &s.send, send) {
+			gtx = gtx.Disabled()
+		}
 		if s.cancel.Clicked(gtx) {
 			s.modal.Close()
 		}
 		if s.send.Clicked(gtx) {
-			item := s.item
-			c.submit(c.chat, model.OutgoingMessage{Item: &item})
-			s.modal.Close()
+			send(s.choice)
 		}
 	}
 	question := l.T("confirm.sticker")
@@ -81,13 +92,16 @@ func (c *messageComposer) layoutConfirm(gtx layout.Context, p *chatPage, l local
 					return layout.E.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return layout.Flex{}.Layout(gtx,
 							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &s.cancel, l.T("history.cancel")) }),
-							layout.Rigid(func(gtx layout.Context) layout.Dimensions { return textButton(gtx, &s.send, l.T("confirm.send")) }),
+							layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+								return s.sendMenu.button(gtx, &s.send, l.T("confirm.send"))
+							}),
 						)
 					})
 				}),
 			)
 		}, defaultCardPadding)
 	})
+	s.sendMenu.over(top, l, &s.modal)
 }
 
 // confirmPreview draws what is about to be sent, as its picker shows it.

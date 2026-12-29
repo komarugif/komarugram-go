@@ -114,6 +114,13 @@
 "archive.title" = "Сохранение сообщений";
 "archive.waiting" = "Telegram просит подождать {time}…";
 
+"attachment.add" = "Добавить файлы";
+"attachment.added" = "Файлы добавлены.";
+"attachment.album_kind" = "Этот файл нельзя сохранить как часть альбома.";
+"attachment.attach" = "Прикрепить файл";
+"attachment.attached" = "Файл прикреплён.";
+"attachment.detach" = "Убрать из альбома";
+
 "audio.close" = "Закрыть";
 "audio.date" = "{date} в {time}";
 "audio.next" = "Следующий трек";
@@ -424,6 +431,24 @@
 "card.copied" = "Номер карты скопирован.";
 "card.copy" = "Копировать номер карты";
 
+"calendar.hours" = "Часы";
+"calendar.minutes" = "Минуты";
+"calendar.month.1" = "Январь";
+"calendar.month.10" = "Октябрь";
+"calendar.month.11" = "Ноябрь";
+"calendar.month.12" = "Декабрь";
+"calendar.month.2" = "Февраль";
+"calendar.month.3" = "Март";
+"calendar.month.4" = "Апрель";
+"calendar.month.5" = "Май";
+"calendar.month.6" = "Июнь";
+"calendar.month.7" = "Июль";
+"calendar.month.8" = "Август";
+"calendar.month.9" = "Сентябрь";
+"calendar.month_year" = "{month} {year}";
+"calendar.next" = "Следующий месяц";
+"calendar.previous" = "Предыдущий месяц";
+
 "chat.clear" = "Очистить";
 "chat.deleted_account" = "Удалённый аккаунт";
 "chat.not_found" = "Ничего не найдено";
@@ -560,6 +585,7 @@
 "composer.featured" = "Популярные";
 "composer.file" = "Файл";
 "composer.gif" = "GIF";
+"composer.gif_caption" = "Отправить GIF с подписью";
 "composer.gif_limit" = "Достигнут лимит в {count} GIF";
 "composer.gif_limit_link" = "увеличить лимит";
 "composer.gif_limit_more" = "Самая старая GIF заменена новой.\nВы можете {link} до {count} GIF.";
@@ -2468,6 +2494,39 @@
 "rich.video" = "Видео";
 "rich.zoom_in" = "Увеличить";
 "rich.zoom_out" = "Уменьшить";
+
+"schedule.confirm" = "Отложить";
+"schedule.empty" = "Пока нет отложенных сообщений";
+"schedule.failed" = "Не удалось обновить отложенные сообщения";
+"schedule.invalid" = "Выберите время не раньше чем через 10 секунд и в пределах года.";
+"schedule.message" = "Отправить позже";
+"schedule.messages" = "Отложенные сообщения";
+"schedule.online" = "Отправить, когда будет в сети";
+"schedule.queued" = "Запланировано на {date}";
+"schedule.queued_online" = "Когда собеседник будет в сети";
+"schedule.remind" = "Напомнить";
+"schedule.remind_title" = "Напомнить мне";
+"schedule.reminder" = "Установить напоминание";
+"schedule.reminders" = "Напоминания";
+"schedule.repeat" = "Повтор";
+"schedule.repeat_biweekly" = "Каждые 2 недели";
+"schedule.repeat_daily" = "Каждый день";
+"schedule.repeat_monthly" = "Каждый месяц";
+"schedule.repeat_months#one" = "Каждый {count} месяц";
+"schedule.repeat_months#few" = "Каждые {count} месяца";
+"schedule.repeat_months#many" = "Каждые {count} месяцев";
+"schedule.repeat_months#other" = "Каждые {count} месяца";
+"schedule.repeat_never" = "Никогда";
+"schedule.repeat_weekly" = "Каждую неделю";
+"schedule.repeat_yearly" = "Каждый год";
+"schedule.reschedule" = "Изменить время отправки";
+"schedule.send_now" = "Отправить сейчас";
+"schedule.send_question#one" = "Отправить {count} сообщение сейчас?";
+"schedule.send_question#few" = "Отправить {count} сообщения сейчас?";
+"schedule.send_question#many" = "Отправить {count} сообщений сейчас?";
+"schedule.send_question#other" = "Отправить {count} сообщения сейчас?";
+"schedule.silent" = "Отправить без звука";
+"schedule.title" = "Отправить сообщение";
 
 "search.channels" = "Каналы";
 "search.chats" = "Чаты";
