@@ -344,7 +344,7 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	if p.secret != nil && p.secret.hasKey() {
 		draw(&p.secret.key, iconSecretKey, l.T("secret_chat.key_title"))
 	}
-	if p.canSearchChat() {
+	if p.canSearchChat() && p.secret == nil {
 		draw(&m.search, iconSearch, l.T("chat_menu.search"))
 	}
 	if !menu {
@@ -355,7 +355,7 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	width := min(gtx.Dp(menuWidth), header.X-gtx.Dp(16))
 	height := 2*gtx.Dp(menuPadding) + len(actions)*gtx.Dp(menuItemHeight)
 	right := x + 2*button - gtx.Dp(4)
-	if !p.canSearchChat() && p.secret == nil {
+	if !p.canSearchChat() {
 		right = x + button - gtx.Dp(4)
 	}
 	m.rect = image.Rect(right-width, header.Y-gtx.Dp(4), right, header.Y-gtx.Dp(4)+height)

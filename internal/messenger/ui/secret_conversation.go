@@ -177,6 +177,12 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 // side included.
 func (p *secretPage) inChat() bool { return p.screen == "chat" && p.state.Readable }
 
+// prompting is whether a question or a list of the page's fills the window,
+// and may give way to what the user asks for elsewhere.
+func (p *secretPage) prompting() bool {
+	return p.screen != "" && !p.inChat() && (p.setup == nil || !p.setup.running)
+}
+
 // Neither the phone book nor a map provider sees a private conversation.
 func privateCard(action int, first, second string) (secretchat.Upload, bool) {
 	first, second = strings.TrimSpace(first), strings.TrimSpace(second)
@@ -365,19 +371,12 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		h.images = &a.images
 		h.kind = model.KindSecret
 		h.setTouch(&a.touch)
-		if main := a.history; main != nil {
-			h.classic, h.blur, h.overlays = main.classic, main.blur, main.overlays
-			h.deleteEffect = main.deleteEffect
-			h.shortcuts, h.composer.shortcuts, h.composer.input = main.shortcuts, main.composer.shortcuts, main.composer.input
-			h.frozen = main.frozen
-			h.stickers.menus = main.stickers.menus
-			h.composer.clipboardAttachment = main.composer.clipboardAttachment
-			h.composer.ffmpeg, h.composer.silentAsVideo = main.composer.ffmpeg, main.composer.silentAsVideo
-			h.composer.control.window, h.composer.control.video = main.composer.control.window, main.composer.control.video
-			h.videoEngine, h.player, h.playerPaths = main.videoEngine, main.player, main.playerPaths
-			h.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
-				return a.openBoxFiles(h, media, chat, current, items, closed)
-			}
+		if a.window != nil {
+			a.dressPage(h, a.window)
+			// A player of its own: neither the music window nor the system's
+			// media controls are told what plays here.
+			a.tuneAudio(h.audio)
+			p.pauseMusic = a.music.player.pause
 		}
 		h.openPhoto = func(m model.Message) { p.showMedia(a, m, -1, false) }
 		h.openAlone = func(m model.Message) { p.showMedia(a, m, -1, true) }
@@ -558,7 +557,12 @@ func (p *secretPage) mediaViewer(a *App) *mediaViewer {
 		}
 		v.videoEngine = p.page.videoEngine
 		v.ffmpeg = p.page.composer.ffmpegPath
-		v.pauseAudio = p.page.audio.pause
+		v.pauseAudio = func() {
+			page.audio.pause()
+			if p.pauseMusic != nil {
+				p.pauseMusic()
+			}
+		}
 		v.overlays = p.page.overlays
 		p.viewer = v
 		page.tileViewer = v

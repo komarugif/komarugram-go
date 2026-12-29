@@ -138,6 +138,24 @@ func (s *Store) SecretMessages(ctx context.Context, dialog int64, op secretchat.
 	return messages, err
 }
 
+// SecretUnread counts the secret chats with unread messages. Chats, which
+// the other counts are made of, leaves them out.
+func (s *Store) SecretUnread() (n int) {
+	i := s.secretInbox.Load()
+	if ok, _, _ := s.SecretStatus(); !ok || i == nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	chats, _ := i.Handshake(nil).Chats(ctx)
+	for _, c := range chats {
+		if c.Unread > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Store) SecretDraft(ctx context.Context, dialog int64) (*model.Draft, error) {
 	i := s.secretInbox.Load()
 	if ok, _, _ := s.SecretStatus(); !ok || i == nil || model.SecretChatID(dialog) == 0 {

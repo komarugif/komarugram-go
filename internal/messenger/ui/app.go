@@ -1062,7 +1062,7 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 		// One player for the window: what plays goes on in another chat,
 		// and in the comments.
 		a.history.audio.plainBar.Store(global.MusicAppearance.PlainBar)
-		a.history.audio.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+		a.tuneAudio(a.history.audio)
 		a.history.audio.setOrder(repeatOf(global.MusicRepeat), global.MusicShuffle)
 		a.history.audio.saveOrder = func(repeat musicRepeat, shuffle bool) {
 			if err := services.Preferences.SetMusicOrder(repeatName(repeat), shuffle); err != nil {
@@ -1070,22 +1070,6 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 			}
 		}
 		a.history.audio.setTransitions(global.MusicAppearance.Transitions())
-		a.history.audio.saveMusicSpeed = func(speed float64) {
-			if err := services.Preferences.SetMusicSpeed(speed); err != nil {
-				log.Printf("save music speed: %v", err)
-			}
-		}
-		a.history.audio.saveSpeed = func(speed float64) {
-			if err := services.Preferences.SetVoiceSpeed(speed); err != nil {
-				log.Printf("save settings: %v", err)
-			}
-		}
-		a.history.audio.setVolume(float64(global.AudioVolume)/100, false)
-		a.history.audio.saveVolume = func(volume float64) {
-			if err := services.Preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
-				log.Printf("save settings: %v", err)
-			}
-		}
 		if a.comments != nil {
 			a.comments.audio = a.history.audio
 			// The avatars in the comments and in a forum's topics open
@@ -1160,10 +1144,78 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	return a
 }
 
+// dressPage gives p, a page of ordinary chats or of a secret one, what is of
+// the window and of the settings alone: how it looks, its players, its
+// message field. Nothing here is told whose messages it shows.
+func (a *App) dressPage(p *chatPage, w *appwindow.Window) {
+	p.shortcuts = a.shortcutPrefs
+	p.composer.shortcuts = a.shortcutPrefs
+	p.composer.clipboardAttachment = w.ClipboardAttachment
+	p.composer.menus = a.menuPrefs
+	p.stickers.menus = a.menuPrefs
+	p.frozen = a.frozen
+	p.images = &a.images
+	p.classic = func() bool { return a.composerStyle() == preferences.ComposerClassic }
+	p.deleteEffect = func() preferences.DeleteEffect { return a.preferences.Global().DeleteEffect }
+	p.blur = func() bool { return a.preferences.Global().ComposerBlur && w.Motion.AnimationsEnabled() }
+	p.overlays = a.overlayPrefs
+	p.player = a.settings.players.chosen
+	p.playerPaths = a.settings.players.paths
+	p.appearance = a.themes
+	p.videoEngine = a.videoEngine
+	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
+		return a.openBoxFiles(p, media, chat, current, items, closed)
+	}
+	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
+	if p.media != nil {
+		p.media.SetRelease(w.MemoryReleaser())
+	}
+	p.setTouch(&a.touch)
+	if p.composer != nil {
+		p.composer.confirmations = func() (bool, bool) {
+			g := a.preferences.Global()
+			return g.ConfirmSticker, g.ConfirmGIF
+		}
+		p.composer.input = func() (bool, bool) {
+			g := a.preferences.Global()
+			return g.ManualFocus, g.PickerOnClick
+		}
+		p.composer.control.window = &a.roundLayer
+		p.composer.control.video = a.preferences.Global().RoundVideo
+		p.composer.control.save = a.saveRecordMode
+		p.composer.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
+		p.composer.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
+	}
+}
+
+// tuneAudio has v play as the settings say, and keep there what is changed
+// while it plays.
+func (a *App) tuneAudio(v *audioPlayer) {
+	global := a.preferences.Global()
+	v.setSpeeds(global.VoiceSpeed, global.MusicSpeed)
+	v.saveSpeed = func(speed float64) {
+		if err := a.preferences.SetVoiceSpeed(speed); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+	v.saveMusicSpeed = func(speed float64) {
+		if err := a.preferences.SetMusicSpeed(speed); err != nil {
+			log.Printf("save music speed: %v", err)
+		}
+	}
+	v.setVolume(float64(global.AudioVolume)/100, false)
+	v.saveVolume = func(volume float64) {
+		if err := a.preferences.SetAudioVolume(int(math.Round(volume * 100))); err != nil {
+			log.Printf("save settings: %v", err)
+		}
+	}
+}
+
 // newChatPage is a page of a chat's history, set up as every one in this
 // window is.
 func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *appwindow.Window) *chatPage {
 	p := newChatPage(source, w.Invalidate)
+	a.dressPage(p, w)
 	// One player for the window: what plays goes on in another chat, and
 	// in the comments; the account's, which goes on once it closes.
 	p.audio, p.sharedAudio = a.music.player, true
@@ -1185,26 +1237,12 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	}
 	p.openGiftPeer, p.me = a.openGiftPeer, store.Me
 	p.menus = a.menuPrefs
-	p.shortcuts = a.shortcutPrefs
-	p.composer.shortcuts = a.shortcutPrefs
-	p.composer.clipboardAttachment = w.ClipboardAttachment
-	p.composer.menus = a.menuPrefs
-	p.stickers.menus = a.menuPrefs
 	p.removeChat, p.blockUser = a.removal.open, a.askBlock
 	p.newsMembershipChanged = a.news.lists[model.NewsAdded].reset
-	p.frozen = a.frozen
 	p.chats = a.folderDialogs
 	p.forwarding.folders = store.Folders
-	p.images = &a.images
-	p.classic = func() bool { return a.composerStyle() == preferences.ComposerClassic }
-	p.deleteEffect = func() preferences.DeleteEffect { return a.preferences.Global().DeleteEffect }
-	p.blur = func() bool { return a.preferences.Global().ComposerBlur && w.Motion.AnimationsEnabled() }
-	p.overlays = a.overlayPrefs
-	p.player = a.settings.players.chosen
 	p.setPlayer = a.settings.players.choose
-	p.playerPaths = a.settings.players.paths
 	p.audioExternal = func() bool { return !pagevideo.Supported && a.preferences.Global().AudioPlayer == "external" }
-	p.appearance = a.themes
 	p.avatar = a.layoutAvatar
 	p.forwarding.navigate = a.openForwarded
 	if a.avatars != nil {
@@ -1253,7 +1291,6 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenVideo(p.chat, m, p.viewerItems(), at)
 	}
-	p.videoEngine = a.videoEngine
 	p.openAlone = func(m model.Message) { a.viewer.OpenAlone(p.chat, m) }
 	p.openStory = func(m model.Message) { a.viewer.OpenChatStories(p.chat, m, p.viewerItems()) }
 	p.openStoryOf = func(story model.StoryRef) { a.viewer.OpenStory(story.Peer, story.ID) }
@@ -1273,14 +1310,7 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 		}
 		a.viewer.OpenRounds(m, known)
 	}
-	p.openBoxFiles = func(media *boxMedia, chat int64, current model.Message, items []model.Message, closed func()) *mediaViewer {
-		return a.openBoxFiles(p, media, chat, current, items, closed)
-	}
-	p.releaseMemory, p.keepMemory = w.ReleaseMemoryLater, w.KeepMemory
 	formula.SetRelease(w.MemoryReleaser())
-	if p.media != nil {
-		p.media.SetRelease(w.MemoryReleaser())
-	}
 	p.openWebApp = a.launchWebApp
 	p.startInline = a.startInline
 	p.switchInline = a.switchInline
@@ -1291,22 +1321,6 @@ func (a *App) newChatPage(source model.ConversationStore, store model.Store, w *
 	p.openSite = a.openTrustedSite
 	p.trustSite = a.trustSite
 	p.siteBrowser = a.siteBrowser
-	p.setTouch(&a.touch)
-	if p.composer != nil {
-		p.composer.confirmations = func() (bool, bool) {
-			g := a.preferences.Global()
-			return g.ConfirmSticker, g.ConfirmGIF
-		}
-		p.composer.input = func() (bool, bool) {
-			g := a.preferences.Global()
-			return g.ManualFocus, g.PickerOnClick
-		}
-		p.composer.control.window = &a.roundLayer
-		p.composer.control.video = a.preferences.Global().RoundVideo
-		p.composer.control.save = a.saveRecordMode
-		p.composer.ffmpeg = func() string { return a.preferences.Global().FFmpegPath }
-		p.composer.silentAsVideo = func() bool { return a.preferences.Global().SilentVideoAsVideo }
-	}
 	p.addFilter = func(pattern preferences.FilterPattern) {
 		a.changeVisibility(func(v *preferences.Visibility) {
 			v.Filters.Patterns = append(slices.Clone(v.Filters.Patterns), pattern)
@@ -1706,6 +1720,11 @@ func (a *App) Update(gtx layout.Context) {
 	if a.compacting() {
 		return
 	}
+	if a.secrets.prompting() && a.openChat.Load() != nil {
+		// What asks to be opened, a notification clicked say, comes before
+		// the prompt over the window.
+		a.secrets.leave()
+	}
 	if a.secrets.update(a, gtx) {
 		return
 	}
@@ -1951,7 +1970,7 @@ func (a *App) openWallet(gtx layout.Context) {
 // layoutDrawer is the content of the drawer overlay item.
 func (a *App) layoutDrawer(gtx layout.Context) layout.Dimensions {
 	slots := a.navigationSlots()
-	entries := navigationEntries(slots, a.store.Folders(), a.folderDialogs(), a.section.kind == sectionArchive, a.catalog())
+	entries := navigationEntries(slots, a.store.Folders(), a.secrets.counted(a.folderDialogs()), a.section.kind == sectionArchive, a.catalog())
 	entries = a.withWalletEntry(entries)
 	if key, ok := a.drawer.Update(gtx, entries); ok {
 		if key.theme {
@@ -2121,8 +2140,8 @@ func (a *App) selectedChat() (model.Chat, bool) {
 // open opens the chat picked in the chat list, at the message picked when a
 // search found one.
 func (a *App) cancelRecordings() {
-	for _, p := range []*chatPage{a.history, a.comments} {
-		if p != nil && p.composer != nil {
+	for _, p := range a.chatPages() {
+		if p.composer != nil {
 			p.composer.cancelRecording()
 		}
 	}
@@ -2539,7 +2558,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 	x := 0
 	if !a.compact {
 		slots := a.navigationSlots()
-		entries := navigationEntries(slots, folders, chats, a.section.kind == sectionArchive, a.catalog())
+		entries := navigationEntries(slots, folders, a.secrets.counted(chats), a.section.kind == sectionArchive, a.catalog())
 		shown, overflow := splitSidebarEntries(a.withWalletEntry(entries))
 		a.compact = toDp(size.Y) < sidebarNeededHeight(len(shown), len(overflow) > 0)
 		if !a.compact {
@@ -2966,7 +2985,7 @@ func (a *App) layoutCompactBar(gtx layout.Context, folders []model.Folder, chats
 	barGtx := gtx
 	barGtx.Constraints = layout.Exact(image.Pt(max(size.X-menuWidth, 0), size.Y))
 	offset(barGtx, image.Pt(menuWidth, 0), func(gtx layout.Context) layout.Dimensions {
-		return a.folderBar.Layout(gtx, a.section, folders, chats, a.catalog())
+		return a.folderBar.Layout(gtx, a.section, folders, a.secrets.counted(chats), a.catalog())
 	})
 	return layout.Dimensions{Size: size}
 }
@@ -3152,8 +3171,8 @@ func (a *App) Showing() (chat int64, focused bool) {
 // its animations play, if the settings pause them in an inactive window.
 func (a *App) SetFocused(focused bool) {
 	if !focused {
-		for _, p := range []*chatPage{a.history, a.comments} {
-			if p != nil && p.composer != nil {
+		for _, p := range a.chatPages() {
+			if p.composer != nil {
 				p.composer.control.cancelHold()
 			}
 		}

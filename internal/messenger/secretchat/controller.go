@@ -58,19 +58,29 @@ func NewController() *Controller {
 }
 
 func (c *Controller) Observe(chat tg.EncryptedChatClass, self int64) {
+	if c.observe(chat, self) && c.Notice != nil {
+		c.Notice(chat.GetID(), chat.(*tg.EncryptedChatRequested).Date, false)
+	}
+}
+
+// observe reports a new invitation.
+func (c *Controller) observe(chat tg.EncryptedChatClass, self int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch v := chat.(type) {
 	case *tg.EncryptedChatRequested:
 		if v.ID == 0 || v.ParticipantID != self || v.AdminID <= 0 || v.AdminID == self || len(v.GA) == 0 || len(v.GA) > 256 {
-			return
+			return false
 		}
+		known := c.invites[v.ID] != nil
 		cp := *v
 		cp.GA = slices.Clone(v.GA)
 		c.invites[v.ID] = &cp
+		return !known
 	case *tg.EncryptedChatDiscarded, *tg.EncryptedChat:
 		delete(c.invites, chat.GetID())
 	}
+	return false
 }
 
 func (c *Controller) invitations() []Chat {

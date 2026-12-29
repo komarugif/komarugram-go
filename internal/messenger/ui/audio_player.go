@@ -509,6 +509,10 @@ type audioStep struct {
 // start is toggleIn moving to seek, unless it is nil; externalAt is the
 // time the external player is to start at when no decoder here takes m.
 func (v *audioPlayer) start(p *chatPage, list int64, m model.Message, seek audioSeek, externalAt time.Duration, step audioStep) {
+	if p.secret != nil && p.secret.pauseMusic != nil {
+		// Its player is not the window's: the two would play at once.
+		p.secret.pauseMusic()
+	}
 	if p.secret != nil && timedSecretMedia(m) {
 		if step.from == (model.MessageKey{}) {
 			p.secret.requestOpen(m, func() {

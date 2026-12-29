@@ -30,6 +30,17 @@ func (p *secretPage) matching(query string) []*secretDialog {
 	return result
 }
 
+// counted adds the unread secret chats to those the folders' counters are
+// made of: the folder of all chats lists them.
+func (p *secretPage) counted(chats []model.Chat) []model.Chat {
+	for _, d := range p.dialogs {
+		if d.Unread > 0 {
+			chats = append(chats[:len(chats):len(chats)], d.Chat)
+		}
+	}
+	return chats
+}
+
 func (s *secretConversation) Activities(id int64) []model.Activity {
 	if src, ok := s.store.(model.ActivitySource); ok && id == s.id {
 		return src.Activities(id)

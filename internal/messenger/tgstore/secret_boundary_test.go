@@ -45,7 +45,7 @@ func TestSecretHistoryWithoutConnection(t *testing.T) {
 	if err != nil || len(history) != 1 || !history[0].Read {
 		t.Fatal("reading offline", err)
 	}
-	if chats, err := s.SecretAction(ctx, secretchat.List, 0, 0); err != nil || chats[0].Unread != 0 {
+	if chats, err := s.SecretAction(ctx, secretchat.List, 0, 0); err != nil || chats[0].Unread != 0 || s.SecretUnread() != 0 {
 		t.Fatal("still unread", err)
 	}
 	if err := s.UseSecretInbox(nil); err != nil {

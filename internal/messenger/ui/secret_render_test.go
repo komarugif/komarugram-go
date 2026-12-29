@@ -831,7 +831,7 @@ func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
 	rendering(t, func(t *testing.T) {
 		h := newColumnHarness(t, phoneSize)
 		h.now, h.animated = time.Now(), true
-		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		fadeDeleted(t, h.a)
 		p := &h.a.secrets
 		*p = *demoSecretPage("chat", secretchat.Established)
 		p.store.(*privateDemo).offline = true
@@ -894,11 +894,18 @@ func TestSecretTimerDoesNotScrollHistory(t *testing.T) {
 	})
 }
 
+func fadeDeleted(t *testing.T, a *App) {
+	t.Helper()
+	if err := a.preferences.SetDeleteEffect(preferences.DeleteFade); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSecretLastMessagesLeave(t *testing.T) {
 	skipFrames(t)
 	rendering(t, func(t *testing.T) {
 		h := newColumnHarness(t, phoneSize)
-		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		fadeDeleted(t, h.a)
 		p := &h.a.secrets
 		*p = *demoSecretPage("chat", secretchat.Established)
 		p.messages = p.messages[:2]
@@ -929,7 +936,7 @@ func TestSecretDeletionAndArrival(t *testing.T) {
 	rendering(t, func(t *testing.T) {
 		h := newColumnHarness(t, phoneSize)
 		h.now, h.animated = time.Now(), true
-		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		fadeDeleted(t, h.a)
 		p := &h.a.secrets
 		*p = *demoSecretPage("chat", secretchat.Established)
 		d := p.store.(*privateDemo)
@@ -1220,7 +1227,7 @@ func TestSecretPhotoExpiry(t *testing.T) {
 	rendering(t, func(t *testing.T) {
 		h := newColumnHarness(t, phoneSize)
 		h.animated = true
-		h.a.history.deleteEffect = func() preferences.DeleteEffect { return preferences.DeleteFade }
+		fadeDeleted(t, h.a)
 		v := openSecretPhoto(t, h)
 		h.frame()
 		p := &h.a.secrets
@@ -1321,7 +1328,7 @@ func TestSecretWindow(t *testing.T) {
 		clickLabel(t, &h.router, a.catalog().T("secret_chat.title")+", "+d.SecretPeerName(2), 0)
 		h.frame()
 		waitFor(t, "private history without a connection", h.frame, func() bool { return p.page != nil && len(p.page.messages) > 0 })
-		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^privateSendKinds) {
+		if a.selected != 0 || !a.chatOpen() || !h.shows(d.history[0].Text) || !p.page.canSearchChat() || p.page.composer.source != p.data || p.page.composer.permissions(p.chat.ID).Any(model.SendAll&^privateSendKinds) {
 			t.Fatal("private conversation did not use the isolated source")
 		}
 		if !h.shows(a.catalog().T("composer.attach")) || !h.shows(a.catalog().T("composer.emoji")) {

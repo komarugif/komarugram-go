@@ -43,6 +43,10 @@ func (h *Handshake) transition(ctx context.Context, x *exchange, c tg.EncryptedC
 		}
 		x.State, x.Peer, x.AccessHash, x.GA = Invited, v.AdminID, v.AccessHash, v.GA
 		x.Started = int64(v.Date)
+		// The user is asked first, and the other side waits for the answer.
+		if h.notice != nil {
+			defer h.notice(x.ID, v.Date, false)
+		}
 	case *tg.EncryptedChatWaiting:
 		if x.State != Requesting {
 			return h.save(ctx, nil, event)

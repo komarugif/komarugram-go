@@ -70,6 +70,7 @@ type secretPage struct {
 	data        *secretConversation
 	refresh     bool
 	skipMotion  bool
+	pauseMusic  func() // the window's own player
 	setup       *securityView
 	options     layout.List
 	readThrough int

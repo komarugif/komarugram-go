@@ -80,6 +80,9 @@ type chatSearchResult struct {
 // canSearchChat reports whether the store can search the open chat: a
 // topic and a post's comments too, as Telegram Desktop searches them.
 func (p *chatPage) canSearchChat() bool {
+	if p.secret != nil {
+		return true // its history is all here
+	}
 	_, ok := p.source.(model.ChatSearcher)
 	return ok
 }
