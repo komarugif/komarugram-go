@@ -2537,7 +2537,6 @@
 "secret_chat.screenshot" = "Your chat partner took a screenshot.";
 "secret_chat.format_unsupported" = "The other device does not support this formatting. The message was not sent.";
 "secret_chat.hidden" = "Mark as read to reveal this timed message";
-"secret_chat.pending" = "Pending";
 "secret_chat.not_sent" = "Not sent";
 "secret_chat.remove" = "Delete chat";
 "secret_chat.remove_hint" = "Delete this closed chat and its messages from this device?";

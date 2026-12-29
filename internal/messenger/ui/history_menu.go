@@ -149,7 +149,7 @@ func (p *chatPage) openMenu(gtx layout.Context, pos f32.Point, pressed time.Dura
 	m := &p.messageMenu
 	m.open = false
 	i := p.rowAt(pos.Y)
-	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
+	if i < 0 || i >= len(p.messages) || p.messages[i].Kind == model.MessageService || p.messages[i].Local() && p.secret == nil && p.messages[i].SendError == "" && !p.messages[i].LocalPremium && p.messages[i].VersionOf == 0 {
 		return
 	}
 	msg := p.messages[i]

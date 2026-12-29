@@ -557,8 +557,9 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		if v.Outgoing && v.Date == 0 {
 			m.Date = gtx.Now
 			m.Sending = true
-			m.SendError = l.T("secret_chat.pending")
-			if p.state.Kept {
+			// It waits, unless the chat is closed or its sending has stopped.
+			// Without a connection it goes on by itself.
+			if p.state.Kept || p.state.Stuck && p.online {
 				m.SendError = l.T("secret_chat.not_sent")
 			}
 		}

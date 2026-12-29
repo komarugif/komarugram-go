@@ -27,6 +27,9 @@ func (h *Handshake) runSenders(ctx context.Context, changed func()) {
 	// called meanwhile try once.
 	send := func(id int) {
 		var delay backoff
+		if _, stuck := h.inbox.stuck.LoadAndDelete(id); stuck {
+			changed() // tried again: it waits, and has not failed
+		}
 		for {
 			err := sender.sendWaiting(ctx, id)
 			changed()

@@ -240,6 +240,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 		}
 		found = true
 		changed := p.state.State != c.State || p.state.Unsupported != c.Unsupported
+		p.refresh = p.refresh || p.state.Stuck != c.Stuck || p.state.Kept != c.Kept
 		p.chat, p.state = d.Chat, c
 		// input runs before layout. A visible date from the previous
 		// transcript must not send another receipt for the new snapshot.
@@ -358,6 +359,7 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 		p.problem = ""
 		p.dirty = true
 	}
+	p.refresh = p.refresh || online != p.online
 	p.enabled, p.online, p.provisioned = true, online, p.store.SecretHasInbox()
 	select {
 	case r := <-p.results:

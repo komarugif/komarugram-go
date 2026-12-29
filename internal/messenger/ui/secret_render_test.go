@@ -475,6 +475,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"consent", "chat", secretchat.Established, "preview.fetch"},
 			{"send-menu", "chat", secretchat.Established, "schedule.silent"},
 			{"offline", "chat", secretchat.Established, ""},
+			{"pending", "chat", secretchat.Established, ""},
+			{"stopped", "chat", secretchat.Established, ""},
 			{"dark", "chat", secretchat.Established, "secret_chat.key_title"},
 			{"transparent", "chat", secretchat.Established, ""},
 			{"key", "key", secretchat.Established, "page.back"},
@@ -540,6 +542,11 @@ func TestRenderSecretChats(t *testing.T) {
 			if tc.name == "offline" {
 				p.online = false
 				p.store.(*privateDemo).offline = true
+			}
+			if tc.name == "pending" || tc.name == "stopped" {
+				p.state.Stuck = tc.name == "stopped"
+				p.messages = append(p.messages[:2], secretchat.Message{LocalID: 4, RandomID: 47, Outgoing: true, Attachment: demoPendingFile()},
+					secretchat.Message{LocalID: 5, RandomID: 48, Outgoing: true, Text: "И текст следом"})
 			}
 			if tc.name == "transparent" {
 				p.state.TTL = 0
