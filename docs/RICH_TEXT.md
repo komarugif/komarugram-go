@@ -1507,8 +1507,15 @@ activateRichPagePreparedLink`, `Iv::Instance::showRichMessage`):
   columns shrank under their words, which ran past their cells.
 - **Measured**: a frame of a history showing an article of 500 blocks,
   the most Telegram allows, takes 2.4–2.6 ms and 0.6 MB here
-  (`BenchmarkLongArticleFrame`); the whole article is laid out each
-  frame, which needs no more for now.
+  (`BenchmarkLongArticleFrame`); the history lays out the whole article
+  each frame. The article's window does not (2026-12-29,
+  `ui/article_flow.go`): the shaper keeps a thousand lines and spans, and a
+  file with more had every frame shape all of its text anew, 143 ms and
+  227 MB for a Markdown file of 30 KB. A leaf keeps where its text lies, and
+  one more than a view's height out of sight gives that place, for the
+  selection, the search and the anchors, without being laid out: 1.7 ms
+  and 0.8 MB (`BenchmarkArticleWindowFrame`). The history knows its rows'
+  places from the frame before, so it still draws all of an article.
 - **Tests**: the guess within a fifth of the height laid out, the photos
   asked for at the history's end and at its top, a wide table's columns,
   its scrolling by the wheel and its thumb, the window's steps by keys

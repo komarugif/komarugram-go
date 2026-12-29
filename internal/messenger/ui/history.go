@@ -193,6 +193,11 @@ type messageRow struct {
 	// it, when viewKnown: media out of sight are not loaded.
 	viewTop   int
 	viewKnown bool
+	// viewExact is set when viewTop is this frame's, not the last one's,
+	// so that text out of sight need not be drawn.
+	viewExact bool
+	// flows is what of the article's text is drawn, while it is laid out.
+	flows flowView
 	// alone is set for the row of an article's photo, which opens alone,
 	// not among the chat's photos.
 	alone bool
@@ -1849,7 +1854,10 @@ func (p *chatPage) articleGuess(m model.Message, env model.RenderEnvironment) in
 	return h
 }
 
-func (p *chatPage) textFlow(gtx layout.Context, r *messageRow, block *messageTextBlock, origin image.Point, animate bool) layout.Dimensions {
+// drawFlow lays out the text of block at origin and draws it, unless only
+// sizes are asked for; textFlow leaves out what an article's view does not
+// show.
+func (p *chatPage) drawFlow(gtx layout.Context, r *messageRow, block *messageTextBlock, origin image.Point, animate bool) layout.Dimensions {
 	runs := r.runs[block.first:block.end]
 	fragmentStart := len(r.text.fragments)
 	theme := wdk.GetMaterialTheme(gtx)
