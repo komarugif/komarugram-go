@@ -23,9 +23,14 @@ func (e *endpoint) clock(date int) {
 
 func conversation(t *testing.T) (*endpoint, *endpoint, int) {
 	t.Helper()
+	return conversationAt(t, epoch)
+}
+
+func conversationAt(t *testing.T, date int) (*endpoint, *endpoint, int) {
+	t.Helper()
 	a, b := pair(t)
-	a.clock(epoch)
-	b.clock(epoch)
+	a.clock(date)
+	b.clock(date)
 	c, err := a.h.Start(t.Context(), tg.InputUser{UserID: b.id, AccessHash: 77})
 	if err != nil {
 		t.Fatal(err)

@@ -139,6 +139,16 @@ func (v *audioPlayer) watch(ctx context.Context, m model.Message, playback audio
 			return
 		case <-tick.C:
 		}
+		if m.TimedMedia() {
+			v.mu.Lock()
+			if v.playback == playback && v.timed.expired(time.Now()) {
+				v.stopLocked()
+				v.notifyMusicWindowLocked()
+				v.mu.Unlock()
+				return
+			}
+			v.mu.Unlock()
+		}
 		// Asking whether it plays is what notices that it ended.
 		if !playback.Playing() && playback.Ended() {
 			v.advance(m, playback)
@@ -208,7 +218,7 @@ func neighborAudio(messages []model.Message, m model.Message, delta int) (model.
 				return *before, true
 			}
 			after = true
-		case audioKind(other.Kind) != audioKind(m.Kind) || other.Deleted || !internalAudio(other):
+		case audioKind(other.Kind) != audioKind(m.Kind) || other.Deleted || !internalAudio(other) || timedSecretMedia(other) || other.TimedMedia():
 		case after:
 			return other, true
 		default:

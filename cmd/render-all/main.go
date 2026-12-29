@@ -45,7 +45,7 @@ type render struct {
 // one state of each. What draws whole windows of a phone's size already, as
 // one-column, miniapp and viewer-phone, is not among them.
 var phoneRenders = regexp.MustCompile(`^(composer-(` +
-	`text|lines-two|lines-many|lines-many-classic|lines-limit|lines-limit-classic|lines-reply|lines-picker|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-many|files-convert|tasks|voice|round-menu|toast|` +
+	`text|lines-two|lines-many|lines-many-classic|lines-limit|lines-limit-classic|lines-reply|lines-picker|edit|edit-menu|emoji|stickers|gif|files|files-documents|files-timer|files-timer-menu|files-many|files-convert|tasks|voice|round-menu|toast|` +
 	`forward|forward-confirm|folder-invite|channel-readonly|channel-news-add|channel-news-remove|restricted-text|bot-keyboard)` +
 	`|settings-(` +
 	`main|data|data-auto|storage|network|network-reset|appearance|chats|wallpapers|menus|shortcuts|shortcut-record|` +
@@ -74,7 +74,7 @@ func renders() []render {
 
 func screens() []render {
 	var all []render
-	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
+	for _, view := range []string{"folder-invite", "folder-invite-already", "folder-invite-selecting", "folder-invite-deselecting", "forward", "forward-confirm", "forward-send", "forward-text", "channel-readonly", "channel-readonly-hover", "channel-news-add", "channel-news-remove", "restricted-text", "restricted-media", "emoji", "stickers", "gif", "featured-stickers", "featured-emoji", "emoji-search", "floating", "classic", "text", "text-classic", "lines-two", "lines-two-classic", "lines-many", "lines-many-classic", "lines-limit", "lines-limit-classic", "lines-reply", "lines-reply-classic", "lines-picker", "floating-translucent", "classic-translucent", "blur", "avatars", "voice", "round-mic", "round-camera", "round-hover", "round-press", "round-hold", "round-menu", "round-dark", "round-light", "round-switch", "round-send", "round-narrow", "files", "files-one", "files-documents", "files-timer", "files-timer-menu", "files-many", "files-convert", "files-caption", "files-music", "files-spoiler", "files-drag", "drop-photos", "drop-media", "drop-files", "tasks", "toast", "toast-classic", "bot-keyboard", "bot-keyboard-hidden", "edit", "edit-classic", "edit-menu"} {
 		all = append(all, render{"composer-" + view, "TestRenderComposer", []string{"COMPOSER_VIEW=" + view, "COMPOSER_PNG={out}/composer-" + view + ".png"}})
 	}
 	all = append(all, render{"composer-motion", "TestRenderComposerMotion", []string{"COMPOSER_MOTION_PNG={out}/composer-motion"}})
@@ -129,6 +129,7 @@ func screens() []render {
 		render{"picker-menu", "TestRenderPickerMenu", []string{"MENU_PNG={out}/menu.png"}},
 		render{"reacted", "TestRenderReacted", []string{"REACTED_PNG={out}/reacted.png"}},
 		render{"viewer", "TestRenderMediaViewer", []string{"VIEWER_PNG={out}/viewer.png"}},
+		render{"viewer-timed", "TestRenderMediaViewer", []string{"VIEWER_TIMED=1", "VIEWER_PNG={out}/viewer-timed.png"}},
 		render{"viewer-open", "TestRenderViewerOpening", []string{"VIEWER_OPEN_PNG_DIR={out}/viewer-open"}},
 		render{"viewer-open-avatar", "TestRenderViewerOpening", []string{"VIEWER_OPEN_AVATAR=header", "VIEWER_OPEN_PNG_DIR={out}/viewer-open-avatar"}},
 		render{"viewer-places", "TestRenderViewerPlaces", []string{"VIEWER_PLACES_PNG_DIR={out}"}},
@@ -244,6 +245,9 @@ func screens() []render {
 		render{"message-leaves", "TestRenderMessageLeaves", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"secret-expiry", "TestRenderSecretExpiry", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"secret-viewer", "TestRenderSecretViewer", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-timed-photo", "TestSecretTimedPhoto", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"secret-attachment-timer", "TestSecretAttachmentTimer", []string{"EFFECTS_PNG_DIR={out}"}},
+		render{"cloud-timed-media", "TestCloudMediaTile", []string{"EFFECTS_PNG_DIR={out}"}},
 		render{"message-resize", "TestMessageRevisionAnimatesHeight", []string{"MESSAGE_RESIZE_PNG_DIR={out}/message-resize"}},
 	)
 }

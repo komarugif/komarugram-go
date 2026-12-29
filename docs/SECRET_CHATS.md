@@ -342,9 +342,27 @@ sticker packs and saved GIFs can still contact Telegram.
 * Transfers are buffered in memory. The limit is 64 MiB per selection on
   send and per file on receive. Larger files and unknown constructors
   of recognized media types have a placeholder. No streaming, media
-  spoilers or single-view mode. Timers start on read, with a minimum
-  of the recording's rounded duration plus a second. Incoming screenshot
+  spoilers or single-view mode. Incoming screenshot
   notices are shown. Desktop capture detection and prevention are absent.
+* **Attachment timers.** In the file preview, the clock on each tile
+  or file row sets a timer for that attachment alone. **Use chat settings**
+  uses the chat timer at send time. Reordering the selection keeps each
+  timer with its file. The sender writes the override into that message's
+  TTL without changing the chat timer or sending a timer service action.
+  Voice messages and round videos recorded in the composer use the chat
+  timer directly.
+  A recording's effective timer lasts at least
+  its duration rounded up plus one second. For photos, videos, GIFs,
+  voice messages and round videos with an effective timer of 1–60 seconds,
+  reading the chat leaves the deadline unset. Other timers start on read.
+  The history shows only a blurred embedded preview of short-lived media.
+  Each item opens separately and never as a gallery neighbour or through
+  autoplay. Playback requires the built-in player.
+* On first opening an incoming item the client waits for the file, checks
+  that the chat is still visible and commits both the deadline and an
+  encrypted read-content receipt. Viewing can start before the network
+  acknowledges the receipt. The sender starts the countdown on receiving
+  it. Reopening does not extend the deadline.
 * Explicitly opening a document in another application may write a
   temporary plaintext file. The page requests cleanup on removal or close.
   External applications can retain copies. Check file handling, playback,
@@ -352,10 +370,21 @@ sticker packs and saved GIFs can still contact Telegram.
 
 `TestPrivateFiles` uses two local endpoints and a simulated upload API.
 It covers interruption, retry, offline reuse and history removal.
-`TestPrivateMediaExpiry`, `TestPrivateStickerDocument` and
-`TestSecretUpload` cover timers, public stickers and file preparation.
+`TestSecretAttachmentTimer` covers the picker, resetting the choice and
+reordering. `TestPrivateAttachmentTimers` checks both ends of a mixed album.
+`TestPrivateMediaExpiry`, `TestPrivateMediaReadAndOpen` and
+`TestControllerOpenReceipt` cover deadlines and receipts.
+`TestPrivateStickerDocument` and `TestSecretUpload` cover public stickers
+and file preparation.
 Repeat the manual checkpoint in both directions with Android and with
 two KomaruGram accounts. Send each media kind, a reply to a photo, an
 album with a caption and a file over 10 MiB. Check the original file
 bytes, preview, offline playback, an expired open photo and a failed
 upload followed by restart and retry.
+With the chat timer off, attach two photos. Set a 10-second timer on just
+one, send both, then send a text. Read the conversation. After 15 seconds
+both photos should remain. Open the timed one and close it early.
+Check that only that photo disappears on both devices at the deadline
+and that the text and the other photo have no timer.
+Then set the chat timer to 10 seconds and check that playing a short voice
+message and a round video starts each countdown independently.

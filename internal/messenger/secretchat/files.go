@@ -31,6 +31,7 @@ type Attachment struct {
 
 type Upload struct {
 	Attachment
+	TTL            int // override in seconds for this file, zero inherits the chat timer
 	ThumbW, ThumbH int
 	Data           []byte
 	Sticker        *StickerDocument

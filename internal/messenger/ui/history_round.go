@@ -160,7 +160,9 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 		im, hole = p.audio.roundPicture(m, gtx.Now, d)
 	}
 	var thumbErr error
-	if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
+	if (p.secret != nil && m.MediaSpoiler || m.TimedMedia()) && im == nil {
+		im = p.media.PreviewOnly(m)
+	} else if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
 		status := p.media.StatusFit(target, animate, size, true)
@@ -230,7 +232,7 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	plate := layout.Inset{Top: 2, Bottom: 2, Left: 7, Right: 7}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return label(gtx, playTime(shown), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
+				return label(gtx, p.recordingTime(gtx, m, playTime(shown), l), token.TypestyleLabelMedium, sc.InverseSurface.OnColor, 1)
 			}),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				if !m.MediaUnread {

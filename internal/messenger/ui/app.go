@@ -2715,6 +2715,9 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 			trackViewerRelease(overlayGtx, &v.openPointer, size)
 		}
 		v.Layout(viewerGtx, a.catalog(), animate)
+		if v == a.secrets.viewer && v.open {
+			a.secrets.viewerTimer(viewerGtx)
+		}
 	}
 	a.layoutBoxViewer(viewerGtx)
 	if asked != nil {

@@ -148,10 +148,11 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	if p.snapshotting {
 		revealed = p.snapshotRevealSpoilers
 	}
-	spoiler := m.MediaSpoiler && !revealed
+	timed := p.secret != nil && m.MediaSpoiler || m.TimedMedia()
+	spoiler := m.MediaSpoiler && (!revealed || timed)
 	reveal := &r.mediaReveal
 	revealAnimated := animate && wdk.AnimationEnabled(gtx, wdk.AnimationMessageContent)
-	if spoiler && clicked {
+	if spoiler && clicked && !timed {
 		r.mediaRevealed = true
 		spoiler, clicked = false, false
 		if revealAnimated {
@@ -208,7 +209,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			target, status = still, preview
 		}
 	}
-	if !useLocal && target.Media != nil {
+	if timed {
+		status = chatmedia.Status{Preview: p.media.PreviewOnly(m)}
+	} else if !useLocal && target.Media != nil {
 		// Nobody asked for a photo or a GIF that comes to the screen: the
 		// settings say whether it downloads. The poster of a video and a
 		// sticker are not theirs to say.
@@ -284,6 +287,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 			// The stories of the history go through the viewer apart.
 			p.openStory(m)
 			opened = true
+		} else if timed && inline && p.openGIF != nil {
+			p.openGIF(m)
+			opened = true
 		} else if video {
 			opened = p.playVideo(gtx, m, -1, l)
 		} else if m.Kind == model.MessagePhoto && r.alone && p.openAlone != nil {
@@ -328,7 +334,13 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 	}
 	// The feed's posts and a section's messages may be of other chats than the
 	// page's, and a story is shown by a number of its own.
-	if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
+	if timed && opened && p.secret != nil && p.secret.opening != nil && p.secret.opening.message.Key == m.Key {
+		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
+		at, known, bounds := r.viewerSource.at, r.viewerSource.known, p.viewerBounds
+		p.secret.opening.travel = func(gtx layout.Context, v *mediaViewer) {
+			v.travelFrom(gtx, &r.media, tile, at, known, bounds, animate)
+		}
+	} else if viewer != nil && opened && viewer.open && (viewer.chat == p.chat || viewer.chat == m.Key.ChatID) &&
 		(viewer.current == m.Key.MessageID || m.StoryShown() && viewer.current == m.AsStory().Key.MessageID) {
 		tile := viewerOpenTile{picture: im, shape: shape, fit: fit, position: layout.Center}
 		viewer.travelFrom(gtx, &r.media, tile, r.viewerSource.at, r.viewerSource.known, p.viewerBounds, animate)
@@ -373,6 +385,27 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 					picture(p.images.Blurred(im))
 				}
 				paintMediaSpoiler(gtx, size, int(m.Key.MessageID&3))
+				if timed {
+					d := min(gtx.Dp(44), size.X, size.Y)
+					offset(gtx, size.Sub(image.Pt(d, d)).Div(2), func(gtx layout.Context) layout.Dimensions {
+						if m.TimedMedia() {
+							return cloudMediaBadge(gtx, p.source, m, d)
+						}
+						if timer, ok := p.secret.data.timers[m.Key.MessageID]; ok {
+							return timer.badge(gtx, d)
+						}
+						fillRounded(gtx, token.NewMatColorFromHexRGBA(0x00000080), image.Pt(d, d), d/2)
+						if o := p.secret.opening; o != nil && o.message.Key == m.Key {
+							ring(gtx, d, 0, animate, wdk.AnimationMessageContent)
+						}
+						gtx.Constraints = layout.Exact(image.Pt(d, d))
+						return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+							return exact(gtx, image.Pt(d/2, d/2), func(gtx layout.Context) layout.Dimensions {
+								return iconHistory(gtx, token.NewMatColorFromHexRGB(0xffffff))
+							})
+						})
+					})
+				}
 			}()
 		}
 		marked := uploading || !downloading && !spoiler && (video || fetching || loading && (!inline || local == nil) || cancelled || err != nil)
@@ -516,7 +549,9 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// by the spoiler over it.
 		pointer.CursorPointer.Add(gtx.Ops)
 		name := mediaKindName(m, l)
-		if spoiler {
+		if timed {
+			name += ", " + l.T("secret_chat.timer")
+		} else if spoiler {
 			name = l.T("format.spoiler")
 		}
 		wdk.Semantic{Class: semantic.Button, Label: name}.Add(gtx.Ops)

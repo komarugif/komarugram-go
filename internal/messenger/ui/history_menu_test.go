@@ -107,6 +107,7 @@ func (s *menuStore) SetStickerSetInstalled(context.Context, model.StickerSetRef,
 
 type menuHarness struct {
 	t      *testing.T
+	kind   model.ChatKind
 	router input.Router
 	store  *menuStore
 	page   *chatPage
@@ -136,7 +137,7 @@ func newMenuHarness(t *testing.T, edit func(*menuStore, []model.Message)) *menuH
 func newMenuHarnessOn(t *testing.T, edit func(*menuStore, []model.Message), wrap func(*menuStore) model.ConversationStore) *menuHarness {
 	t.Helper()
 	skipFrames(t)
-	h := &menuHarness{t: t, now: time.Unix(1000, 0)}
+	h := &menuHarness{t: t, kind: model.KindGroup, now: time.Unix(1000, 0)}
 	var messages []model.Message
 	for i := 1; i <= 20; i++ {
 		messages = append(messages, model.Message{Key: model.MessageKey{ChatID: 1, MessageID: model.MessageID(i)}, Date: h.now, Text: fmt.Sprintf("Message %d", i), SenderName: "Ann", ContentRevision: 1})
@@ -184,7 +185,7 @@ func (h *menuHarness) frame() {
 	fillRect(gtx, scheme(gtx).Surface.Color, gtx.Constraints.Max)
 	h.page.images.BeginFrame()
 	h.page.media.BeginFrame()
-	h.page.Layout(gtx, model.Chat{ID: 1, Title: "Chat", Kind: model.KindGroup}, localization.For("en"), h.animate)
+	h.page.Layout(gtx, model.Chat{ID: 1, Title: "Chat", Kind: h.kind}, localization.For("en"), h.animate)
 	h.page.layoutDialogs(gtx, localization.For("en"))
 	h.page.media.EndFrame()
 	h.page.images.EndFrame()

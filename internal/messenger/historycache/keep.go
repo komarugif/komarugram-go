@@ -83,7 +83,7 @@ func (c *Cache) markDeletedOnce(ctx context.Context, chat int64, ids []int, skip
 
 // chatsOf are the chats, channels aside, that have a message of id.
 func chatsOf(ctx context.Context, tx *sql.Tx, id int) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT chat FROM messages WHERE id=? AND chat > -1000000000000 AND deleted=0`, id)
+	rows, err := tx.QueryContext(ctx, `SELECT chat FROM messages WHERE id=? AND chat > -1000000000000 AND deleted!=1`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func chatsOf(ctx context.Context, tx *sql.Tx, id int) ([]int64, error) {
 // markDeleted marks message id of chat deleted, if the cache has it.
 func markDeleted(ctx context.Context, tx *sql.Tx, chat int64, id int) (model.Message, bool, error) {
 	var b []byte
-	err := tx.QueryRowContext(ctx, `SELECT payload FROM messages WHERE chat=? AND id=? AND deleted=0 AND payload IS NOT NULL`, chat, id).Scan(&b)
+	err := tx.QueryRowContext(ctx, `SELECT payload FROM messages WHERE chat=? AND id=? AND deleted!=1 AND payload IS NOT NULL`, chat, id).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return model.Message{}, false, nil
 	}
@@ -112,6 +112,9 @@ func markDeleted(ctx context.Context, tx *sql.Tx, chat int64, id int) (model.Mes
 	var m model.Message
 	if err = json.Unmarshal(b, &m); err != nil {
 		return model.Message{}, false, err
+	}
+	if m.Deleted {
+		return m, true, nil
 	}
 	m.Deleted = true
 	m.ContentRevision = model.Revision(m)

@@ -25,6 +25,58 @@ func (p testMediaPool) Client(context.Context, int) *tg.Client  { return p.api }
 func (p testMediaPool) Default(context.Context) *tg.Client      { return p.api }
 func (p testMediaPool) Takeout(context.Context, int) *tg.Client { return p.api }
 func (p testMediaPool) Close() error                            { return nil }
+func TestCloudMediaRetainedVideo(t *testing.T) {
+	s := testStore(t)
+	s.SetKeep(model.Keep{Deleted: true})
+	s.history.histories[5] = &model.History{}
+	raw := &tg.Message{ID: 33, PeerID: &tg.PeerUser{UserID: 5}, Date: 10, Media: &tg.MessageMediaDocument{
+		TTLSeconds: model.ViewOnce, Document: &tg.Document{ID: 71, DCID: 2, Size: 3 * streamPartSize, MimeType: "video/mp4",
+			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeVideo{W: 32, H: 32, Duration: 2}}},
+	}}
+	if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateNewMessage{Message: raw}}); err != nil {
+		t.Fatal(err)
+	}
+	m := shown(t, s, 5, 33)
+	if !m.TimedMedia() || m.Kind != model.MessageVideo {
+		t.Fatalf("missing video: %+v", m)
+	}
+	s.history.pool = testMediaPool{tg.NewClient(telegram.InvokeFunc(func(ctx context.Context, in bin.Encoder, out bin.Decoder) error {
+		req, ok := in.(*tg.UploadGetFileRequest)
+		if !ok {
+			return fmt.Errorf("unexpected %T", in)
+		}
+		buf := new(bin.Buffer)
+		if err := (&tg.UploadFile{Type: &tg.StorageFileMp4{}, Bytes: bytes.Repeat([]byte{byte(req.Offset/streamPartSize + 1)}, streamPartSize)}).Encode(buf); err != nil {
+			return err
+		}
+		return out.Decode(buf)
+	}))}
+	_, _, release, err := s.MediaStream(t.Context(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if _, ok := s.OpenTimedMedia(m); !ok {
+		t.Fatal("video did not start")
+	}
+	s.CloseTimedMedia(m.Key)
+	awaitMediaExpiry(t, s, m)
+	s.history.pool = nil
+	kept := shown(t, s, 5, 33)
+	if !kept.Deleted || kept.TimedMedia() {
+		t.Fatal("video did not become a retained copy")
+	}
+	r, n, release, err := s.MediaStream(t.Context(), kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	last := []byte{0}
+	if _, err := r.ReadAt(last, n-1); err != nil || last[0] != 3 {
+		t.Fatalf("last part missing offline: %v %v", last, err)
+	}
+}
+
 func TestVideoRangesSeekCacheAndCancellation(t *testing.T) {
 	s := testStore(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -180,6 +180,9 @@ type Message struct {
 	// MediaSpoiler marks media its sender hid under a spoiler, or one that
 	// destructs itself once seen.
 	MediaSpoiler bool `json:",omitempty"`
+	// MediaTTL is the lifetime of a cloud attachment after opening, in
+	// seconds, or ViewOnce. A spoiler alone has no lifetime.
+	MediaTTL int `json:",omitempty"`
 	// Post is set for a message a channel posted.
 	Post bool `json:",omitempty"`
 	// ForwardName is who the forwarded message came from, as a name.
@@ -304,6 +307,20 @@ func Revision(m Message) uint64 {
 	h.Write(b)
 	// 0 is reserved for "not set".
 	return h.Sum64()>>1 | 1
+}
+
+// TimedMedia is incoming cloud media whose opening consumes a view.
+// A retained local copy of a deleted message has already expired.
+func (m Message) TimedMedia() bool {
+	return m.MediaTTL > 0 && !m.Outgoing && !m.Deleted && m.Media != nil && m.Key.ChatID > 0 && m.Key.MessageID > 0
+}
+
+// MediaTimers starts the clock at the first displayed frame or playback.
+// A zero deadline with an active timer means the view lasts until close.
+type MediaTimers interface {
+	OpenTimedMedia(Message) (time.Time, bool)
+	CloseTimedMedia(MessageKey)
+	MediaDeadline(MessageKey) (time.Time, bool)
 }
 
 // Reaction is one kind of reaction to a message and how many chose it.

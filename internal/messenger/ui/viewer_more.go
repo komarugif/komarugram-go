@@ -57,7 +57,7 @@ func (v *mediaViewer) barActions(m model.Message, l localization.Catalog) []view
 	if v.inline != nil {
 		add(true, viewerAction{&v.inlineButton, iconSend, l.T("composer.send"), true})
 	} else {
-		add(v.popout != nil, viewerAction{&v.detach, iconOpenInNew, l.T("viewer.tip_window"), false})
+		add(v.popout != nil && !m.TimedMedia(), viewerAction{&v.detach, iconOpenInNew, l.T("viewer.tip_window"), false})
 	}
 	return actions
 }

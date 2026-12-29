@@ -11,7 +11,60 @@ import (
 	"github.com/gotd/td/tg"
 
 	"komarugram/internal/crash"
+	"komarugram/internal/messenger/model"
 )
+
+type delayedReceiptAPI struct {
+	*endpoint
+	release chan struct{}
+}
+
+func (s *delayedReceiptAPI) MessagesSendEncryptedService(ctx context.Context, r *tg.MessagesSendEncryptedServiceRequest) (tg.MessagesSentEncryptedMessageClass, error) {
+	select {
+	case <-s.release:
+		return s.endpoint.MessagesSendEncryptedService(ctx, r)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestControllerOpenReceipt(t *testing.T) {
+	// Use the controller's clock from the handshake onward so resuming
+	// the chat does not first need an unrelated key renewal.
+	a, b, id := conversationAt(t, int(time.Now().Unix()))
+	a.h.api = &testFileAPI{endpoint: a, parts: map[int64][]byte{}, files: map[int64]*tg.EncryptedFile{}}
+	a.op(t, id, Operation{Kind: SetTTL, TTL: 60})
+	photo := Upload{Attachment: Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{
+		MIMEType: "image/jpeg", Width: 120, Height: 120, Size: 3,
+	}}, Data: []byte("abc")}
+	a.op(t, id, Operation{Kind: SendFiles, Files: []Upload{photo}})
+	b.sync(t, Established)
+	row := b.want(t, id, "")[0]
+	b.op(t, id, Operation{Kind: MarkRead, MaxDate: row.Date})
+	a.sync(t, Established)
+
+	api := &delayedReceiptAPI{endpoint: b, release: make(chan struct{})}
+	controller := NewController()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	done := make(chan error, 1)
+	go func() {
+		defer crash.Recover("test open receipt", func(p *crash.Panic) { done <- p })
+		done <- controller.Run(ctx, api, b.local, func() {})
+	}()
+	defer func() { cancel(); <-done }()
+	rows, err := controller.Messages(ctx, id, Operation{Kind: OpenContent, RandomID: row.RandomID})
+	if err != nil || len(rows) != 1 || !rows[0].Opened || rows[0].Expires == 0 {
+		t.Fatal("opening waited for the network or lacked a deadline", err)
+	}
+	close(api.release)
+	if _, err := controller.Do(ctx, Request{Action: List}); err != nil {
+		t.Fatal(err)
+	}
+	a.sync(t, Established)
+	if !a.want(t, id, "")[0].Opened {
+		t.Fatal("missing encrypted receipt")
+	}
+}
 
 func TestSwitchOnConsent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

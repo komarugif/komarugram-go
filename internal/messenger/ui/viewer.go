@@ -69,6 +69,7 @@ const (
 // its neighbours and a strip of thumbnails below. It pages the chat's photos and videos, its
 // GIFs, or the photos of its profile, as the strip comes near either end.
 type mediaViewer struct {
+	timed cloudView
 	// window is the one it is drawn in, and under what is of a video of the
 	// page there: see viewer_page.go.
 	window       *appwindow.Window
@@ -321,7 +322,7 @@ func (g viewerGallery) before(a, b model.MessageID) bool {
 
 // holds reports whether m is of the gallery's kind of media.
 func (g viewerGallery) holds(m model.Message) bool {
-	if m.Media == nil {
+	if m.Media == nil || m.TimedMedia() {
 		return false
 	}
 	if g == galleryGIFs {
@@ -410,6 +411,10 @@ func (v *mediaViewer) OpenGIF(chat int64, m model.Message, known []model.Message
 
 // openList shows m of chat among what list tells of the others.
 func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
+	v.timed.close()
+	if m.TimedMedia() {
+		list = mediaList{gallery: list.gallery, ended: [2]bool{true, true}}
+	}
 	var ctx context.Context
 	var session int
 	var first, last model.MessageID
@@ -467,6 +472,7 @@ func (v *mediaViewer) openList(chat int64, m model.Message, list mediaList) {
 		}
 	}()
 	v.showList(chat, m.Key.MessageID)
+	v.alone = m.TimedMedia()
 	v.fetch(ctx, session, -1, first)
 	v.fetch(ctx, session, 1, last)
 }
@@ -557,6 +563,7 @@ func (v *mediaViewer) Close() {
 }
 
 func (v *mediaViewer) closeViewer(interrupted bool) {
+	v.timed.close()
 	if !interrupted || v.gallery != galleryProfile {
 		v.mu.Lock()
 		if v.cancel != nil {
@@ -932,6 +939,10 @@ func (v *mediaViewer) show(items []model.Message, i int, center bool) {
 }
 
 func (v *mediaViewer) Layout(gtx layout.Context, l localization.Catalog, animate bool) {
+	if v.timed.expired(gtx.Now) {
+		v.Close()
+		return
+	}
 	if v.configureDecoders != nil {
 		v.configureDecoders()
 	}
@@ -949,6 +960,11 @@ func (v *mediaViewer) Layout(gtx layout.Context, l localization.Catalog, animate
 	// What its buttons do shows over all of it, the dialogs too.
 	tips := v.tips.begin(input)
 	v.layout(input, l, animate)
+	if v.timed.refused {
+		v.Close()
+	} else if v.open {
+		v.timed.badge(gtx)
+	}
 	v.publishCurrent()
 	if v.open {
 		v.tips.layout(input)
@@ -1018,6 +1034,9 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 	if rounds != nil {
 		rounds.align(items)
 		side, strip = 0, 0
+	} else if len(items) == 1 && (timedSecretMedia(items[0]) || items[0].TimedMedia()) {
+		// The one attachment was opened explicitly and has no neighbours.
+		strip = 0
 	}
 	stage := image.Rect(side, bar, max(side, size.X-side), max(bar, size.Y-strip))
 	if !viewerSides(gtx, size.X) {
@@ -1083,7 +1102,12 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		v.autoplay = 0
 		v.playVideo(gtx, cur, v.autoplayAt, l)
 	}
-	v.updateVideo(gtx, items[v.currentIndex(items)], l)
+	current := items[v.currentIndex(items)]
+	if current.Kind == model.MessageVideo && v.timed.timer.ttl == model.ViewOnce && v.video.state(current).ended {
+		v.Close()
+		return
+	}
+	v.updateVideo(gtx, current, l)
 	if cur := items[v.currentIndex(items)]; canKeep(cur) {
 		if v.save.Clicked(gtx) && v.canSave(cur) {
 			v.keepPhoto(cur, false, l)
@@ -1098,7 +1122,7 @@ func (v *mediaViewer) layout(gtx layout.Context, l localization.Catalog, animate
 		g.send(id)
 		return
 	}
-	if v.detach.Clicked(gtx) && v.popout != nil && v.inline == nil {
+	if v.detach.Clicked(gtx) && v.popout != nil && v.inline == nil && !current.TimedMedia() {
 		i := v.currentIndex(items)
 		v.mu.Lock()
 		list := mediaList{items: items, total: v.total, ended: v.ended, gallery: v.gallery, offset: v.offset, shared: v.sharedKind, rows: v.storyRows, loaded: v.storyLoaded, open: v.storyOpen}
@@ -1420,7 +1444,7 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 			*tile = viewerOpenTile{}
 		}
 	}
-	if im == nil && decodable {
+	if im == nil && decodable && !item.TimedMedia() {
 		im = v.standIn(gtx, m, stage)
 	}
 	if im == nil {
@@ -1460,11 +1484,14 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 	// A video that plays here shows its pictures over its thumbnail, and a
 	// ring while it opens.
 	vs := v.video.state(item)
+	ready := !video && status.Frame != nil
 	if video && vs.active {
 		v.under.picture = image.Rectangle{Min: origin, Max: origin.Add(shown)}
 		if picture := v.video.picture(item, gtx.Now, shown); picture != nil {
+			ready = true
 			im = picture
 		} else if page := v.video.onPage(item); page != nil && page.ready() {
+			ready = true
 			if v.under.covered {
 				if still := page.still(shown); still != nil {
 					im = still
@@ -1473,6 +1500,9 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 				v.under.hole = true
 			}
 		}
+	}
+	if item.TimedMedia() && ready && !v.timed.begin(v.source, item) {
+		return
 	}
 	v.touch.shown = viewerShown{item.Key, im, image.Rectangle{Max: shown}.Add(origin.Sub(v.touch.shift.Round()))}
 	showRing = (showRing || vs.loading) && !holding

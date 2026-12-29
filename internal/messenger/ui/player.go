@@ -127,6 +127,10 @@ func (p *chatPage) playFrom(gtx layout.Context, m model.Message, start time.Dura
 
 // playWith is playFrom of what media reads, a source other than the chat's.
 func (p *chatPage) playWith(gtx layout.Context, media *chatmedia.Manager, m model.Message, start time.Duration, report func(error), l localization.Catalog) {
+	if timedSecretMedia(m) || m.TimedMedia() {
+		p.toast.Show(l.T("secret_chat.internal_player"))
+		return
+	}
 	report(nil)
 	var chosen player.Kind
 	if p.player != nil {

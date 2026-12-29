@@ -2342,6 +2342,16 @@ func (m *Manager) trimAnimations() {
 // maxHeld bounds the previews kept of media held back.
 const maxHeld = 512
 
+// PreviewOnly returns the blurred embedded thumbnail without fetching or
+// decoding the original, even if a larger version is already in the cache.
+func (m *Manager) PreviewOnly(msg model.Message) image.Image {
+	if msg.Media == nil || len(msg.Media.Preview) == 0 {
+		return nil
+	}
+	m.holdPreview(msg)
+	return m.held[msg.Media.ID]
+}
+
 // holdPreview decodes the preview msg carries, once, for the media held
 // back to show it as a load that began would: from the message itself,
 // without a download.

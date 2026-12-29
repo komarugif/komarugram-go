@@ -33,6 +33,7 @@ import (
 
 type privateDemo struct {
 	photo      []byte
+	files      *model.OutgoingFiles
 	offline    bool
 	state      secretchat.Chat
 	other      []secretchat.Chat
@@ -69,6 +70,7 @@ func (d *privateDemo) SecretFiles(ctx context.Context, id int64, m model.Outgoin
 	if id != model.SecretDialogID(d.state.ID) || m.Path == "" && m.Files == nil {
 		return nil, secretchat.ErrOperation
 	}
+	d.files = m.Files
 	return d.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.SendFiles, Text: m.Text, ReplyTo: int(m.ReplyTo), Entities: m.Entities})
 }
 
@@ -101,6 +103,14 @@ func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.O
 		d.operations = append(d.operations, o)
 	}
 	switch o.Kind {
+	case secretchat.OpenContent:
+		d.history = slices.Clone(d.history)
+		for i, m := range d.history {
+			if m.RandomID == o.RandomID && !m.Outgoing && !m.Opened && m.TimedMedia() {
+				d.history[i].Opened = true
+				d.history[i].Expires = time.Now().Unix() + int64(m.TTL)
+			}
+		}
 	case secretchat.Delete:
 		d.history = slices.DeleteFunc(slices.Clone(d.history), func(m secretchat.Message) bool { return slices.Contains(o.RandomIDs, m.RandomID) })
 	case secretchat.SetTTL:
@@ -910,7 +920,7 @@ func TestSecretDeletionAndArrival(t *testing.T) {
 	})
 }
 
-func openSecretPhoto(t *testing.T, h *columnHarness) *mediaViewer {
+func prepareSecretPhoto(t *testing.T, h *columnHarness, incoming bool) {
 	t.Helper()
 	p := &h.a.secrets
 	*p = *demoSecretPage("chat", secretchat.Established)
@@ -920,23 +930,248 @@ func openSecretPhoto(t *testing.T, h *columnHarness) *mediaViewer {
 	}
 	p.store.(*privateDemo).photo = photo.Bytes()
 	p.messages[3].Attachment = &secretchat.Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "secret/expiry", Width: 640, Height: 480, Size: int64(photo.Len()), MIMEType: "image/png"}}
+	if incoming {
+		m := &p.messages[3]
+		m.LocalID, m.Outgoing, m.Read, m.TTL = -4, false, true, 5
+		var thumb bytes.Buffer
+		if err := png.Encode(&thumb, gradientImage(80, 60, 2)); err != nil {
+			t.Fatal(err)
+		}
+		m.Attachment.Media.Preview = thumb.Bytes()
+		h.frame()
+		return
+	}
+	p.messages[3].TTL = 0
 	h.frame()
 	waitFor(t, "private photo decoded", h.frame, func() bool {
 		_, size := p.page.media.Stats()
 		return size > 0
 	})
 	h.frame()
+}
+
+func clickSecretPhoto(h *columnHarness) image.Point {
+	p := &h.a.secrets
 	page := p.page
-	r := page.rows[3]
+	r := page.rows[model.MessageID(p.messages[3].LocalID)]
 	pos := page.list.Position
 	top := h.size.Y - page.viewHeight + int(page.heights.Prefix(3)-page.heights.Prefix(pos.First)) - pos.Offset
 	at := image.Pt(r.bodyLeft, top+r.bodyTop).Add(r.bodySize.Div(2))
 	h.mouse(layout.FPt(at), pointer.ButtonPrimary)
+	return at
+}
+
+func openSecretPhoto(t *testing.T, h *columnHarness) *mediaViewer {
+	t.Helper()
+	prepareSecretPhoto(t, h, false)
+	at := clickSecretPhoto(h)
+	p := &h.a.secrets
 	v := p.viewer
 	if v == nil || !v.open || v.current != 3 || h.a.viewer.open || v.opening.source == nil || v.opening.tile.picture == nil || !at.In(v.opening.tile.visible) {
 		t.Fatalf("first click at %v did not open the private viewer from its tile", at)
 	}
 	return v
+}
+
+func TestSecretAttachmentTimer(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		p.state.TTL, d.state.TTL = 0, 0
+		h.frame()
+		c, l := p.page.composer, h.a.catalog()
+		b := &c.files
+		paths := boxPaths(t, "photo", "photo", "file")
+		b.addPaths(c, paths, false)
+		waitFor(t, "private attachment previews", h.frame, b.ready)
+		f := filmstrip{h: h, dir: os.Getenv("EFFECTS_PNG_DIR"), scale: .9, cols: 3}
+		capture := func(label string) {
+			if f.dir != "" {
+				hoverLabel(t, &h.router, label)
+				h.frame()
+				h.idle(200 * time.Millisecond)
+				h.frame()
+				f.take()
+			}
+		}
+		if f.dir != "" {
+			if err := os.MkdirAll(f.dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		button := l.T("secret_chat.file_timer")
+		// The frame that dismisses the picker still draws the file box
+		// disabled. Wait until it has taken focus back before clicking.
+		boxReady := func() bool { return b.timer == nil && !b.modal.focus }
+		capture(button)
+		clickLabel(t, &h.router, button, 0)
+		h.frame()
+		if b.timer == nil || !h.shows(l.T("secret_chat.file_timer_open")) {
+			t.Fatal("no opening timer on the photo")
+		}
+		capture(l.T("secret_chat.t10"))
+		choose := func(text string) {
+			t.Helper()
+			h.mouse(center(semanticsOf(&h.router).node(t, text).Desc.Bounds), pointer.ButtonPrimary)
+		}
+		choose(l.T("secret_chat.t10"))
+		waitFor(t, "timer picker closed", h.frame, boxReady)
+		chosen := l.Format("secret_chat.timer_value", map[string]string{"time": secretDuration(l, 10)})
+		capture(chosen)
+		if f.dir != "" {
+			f.save("private-attachment-timer")
+		}
+		// Leave a mouse over the clock while resetting it on a touchscreen,
+		// then use that same mouse button without moving the pointer away.
+		hoverLabel(t, &h.router, chosen)
+		h.frame()
+		h.tap(chosen)
+		h.tap(l.Format("secret_chat.file_timer_default", map[string]string{"time": secretDuration(l, 0)}))
+		waitFor(t, "use chat timer", h.frame, boxReady)
+		if b.files[0].ttl != 0 {
+			t.Fatal("returning to the chat default retained the override")
+		}
+		choose(button)
+		if b.timer == nil || b.timer.file != b.files[0] {
+			t.Fatal("could not reopen the first photo's timer after resetting it")
+		}
+		choose(l.T("secret_chat.t10"))
+		waitFor(t, "photo timer restored", h.frame, boxReady)
+		clickLabel(t, &h.router, button, 1)
+		h.frame()
+		if b.timer == nil || !h.shows(l.T("secret_chat.file_timer_read")) {
+			t.Fatal("no read timer on the document")
+		}
+		h.tap(l.T("secret_chat.t5"))
+		waitFor(t, "document timer set", h.frame, boxReady)
+		b.files = reorderTiles(b.files, b.files[:2], 0, 1)
+		h.frame()
+		b.send.click.Click()
+		h.frame()
+		waitFor(t, "private upload", h.frame, func() bool { return !c.draft(p.chat.ID).sending && !b.Shown() })
+		if d.files == nil || !slices.Equal(d.files.Paths, []string{paths[1], paths[0], paths[2]}) ||
+			!slices.Equal(d.files.TTLs, []int{0, 10, 5}) || len(d.files.Spoilers) != 0 ||
+			len(d.operations) != 1 || d.operations[0].Kind != secretchat.SendFiles || p.state.TTL != 0 {
+			t.Fatalf("unexpected private files or chat timer: %+v, %v", d.files, d.operations)
+		}
+		b.addPaths(c, paths[:1], false)
+		waitFor(t, "fresh selection", h.frame, b.ready)
+		if b.files[0].ttl != 0 || !h.shows(button) {
+			t.Fatal("timer leaked into the next selection")
+		}
+	})
+}
+
+func TestSecretTimedPhoto(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now, h.animated = time.Now(), true
+		prepareSecretPhoto(t, h, true)
+		p := &h.a.secrets
+		d := p.store.(*privateDemo)
+		if n, _ := p.page.media.Stats(); n != 0 || !p.page.messages[3].MediaSpoiler || len(d.operations) != 0 || p.viewer.open {
+			t.Fatal("reading or decoding a timed photo revealed it")
+		}
+		f := filmstrip{h: h, dir: os.Getenv("EFFECTS_PNG_DIR"), scale: .9, cols: 3}
+		if f.dir != "" {
+			if err := os.MkdirAll(f.dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			f.take()
+		}
+		clickSecretPhoto(h)
+		waitFor(t, "opened timed photo", h.frame, func() bool { return p.viewer.open || p.problem != "" || p.opening == nil })
+		v := p.viewer
+		if !v.open || v.opening.source == nil || !p.messages[3].Opened || len(d.operations) != 1 || d.operations[0].Kind != secretchat.OpenContent || d.operations[0].RandomID != p.messages[3].RandomID {
+			t.Fatalf("opening failed: viewer=%v, error=%q, operations=%v", v.open, p.problem, d.operations)
+		}
+		if len(v.items) != 1 || v.isStory(v.items[0]) {
+			t.Fatal("expected a single private photo, without stories or gallery neighbours")
+		}
+		deadline := time.Unix(p.messages[3].Expires, 0)
+		for _, left := range []time.Duration{4, 1} {
+			h.now = deadline.Add(-left * time.Second)
+			h.frame()
+			if f.dir != "" {
+				f.take()
+			}
+		}
+		if f.dir != "" {
+			f.save("private-timed-photo")
+		}
+		v.Close()
+		h.frame()
+		clickSecretPhoto(h)
+		if !v.open || len(d.operations) != 1 {
+			t.Fatal("reopening must not reset the timer or send another receipt")
+		}
+		p.messages[2].Attachment = &secretchat.Attachment{Kind: model.MessagePhoto, Media: &model.MessageMedia{ID: "secret/other", Width: 80, Height: 60}}
+		p.refresh = true
+		h.frame()
+		p.messages[2].Expires = h.now.Unix()
+		h.frame()
+		if !v.open || p.page.hasMessage(-3) {
+			t.Fatal("expiring a neighbour interrupted the current photo")
+		}
+		h.now = deadline
+		h.frame()
+		if v.open || p.page.hasMessage(-4) || p.viewer != nil {
+			t.Fatal("photo stayed open past its deadline")
+		}
+	})
+}
+
+func TestSecretTimedDownloadFailure(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now = time.Now()
+		prepareSecretPhoto(t, h, true)
+		p := &h.a.secrets
+		d := p.store.(*privateDemo)
+		d.photo = nil
+		clickSecretPhoto(h)
+		waitFor(t, "private download failed", h.frame, func() bool { return p.problem != "" })
+		if p.opening != nil || len(d.operations) != 0 || p.viewer.open || p.messages[3].Expires != 0 {
+			t.Fatal("failed download started a timer")
+		}
+	})
+}
+
+func TestSecretTimedRecording(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		h := newColumnHarness(t, phoneSize)
+		h.now = time.Now()
+		p := &h.a.secrets
+		*p = *demoSecretPage("chat", secretchat.Established)
+		d := p.store.(*privateDemo)
+		d.photo = []byte("voice")
+		p.messages[2].Attachment = &secretchat.Attachment{Kind: model.MessageVoice, Media: &model.MessageMedia{
+			ID: "secret/voice", MIMEType: "audio/ogg", Duration: 5 * time.Second, Size: 5,
+		}}
+		h.frame()
+		m := p.page.messages[2]
+		previous := m
+		previous.Key.MessageID, previous.MediaSpoiler = -2, false
+		if _, ok := nextAudio([]model.Message{previous, m}, previous); ok {
+			t.Fatal("a timed recording was queued for autoplay")
+		}
+		p.page.audio.toggle(p.page, m, -1)
+		if p.opening == nil || p.page.audio.state(m).active {
+			t.Fatal("playback bypassed the opening receipt")
+		}
+		h.a.SetMinimized(true)
+		h.a.SetMinimized(false)
+		h.frame()
+		if p.opening != nil || len(d.operations) != 0 || p.page.audio.state(m).active {
+			t.Fatal("minimizing during loading must cancel opening")
+		}
+	})
 }
 
 func TestSecretPhotoExpiry(t *testing.T) {
@@ -1081,8 +1316,8 @@ func TestSecretWindow(t *testing.T) {
 		h.frame()
 		p.page.openPhoto(p.page.messages[1])
 		h.frame()
-		if p.viewer == nil || !p.viewer.open || a.viewer.open || len(p.viewer.items) != 3 || p.viewer.items[0].Key.MessageID != -2 || p.viewer.items[1].Key.MessageID != 2 || p.viewer.items[2].Key.MessageID != -3 {
-			t.Fatal("private viewer did not preserve the conversation order")
+		if p.viewer == nil || !p.viewer.open || a.viewer.open || len(p.viewer.items) != 2 || p.viewer.items[0].Key.MessageID != -2 || p.viewer.items[1].Key.MessageID != 2 {
+			t.Fatal("private viewer must preserve order and exclude the third, timed photo")
 		}
 		previous := p.viewer
 		p.messages[1].Expires = h.now.Unix()

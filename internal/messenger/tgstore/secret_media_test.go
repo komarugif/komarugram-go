@@ -26,10 +26,10 @@ func TestSecretUpload(t *testing.T) {
 	if err := os.WriteFile(path, source.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
-	files := &model.OutgoingFiles{Paths: []string{path}}
+	files := &model.OutgoingFiles{Paths: []string{path}, TTLs: []int{10}}
 	msg := model.OutgoingMessage{Files: files}
 	u, err := secretUpload(t.Context(), path, msg, files, 0, model.MaxMediaBytes)
-	if err != nil || u.Kind != model.MessagePhoto || u.Media.FileName != "photo.jpg" || u.Media.Size != int64(len(u.Data)) || u.ThumbW != 90 || u.ThumbH <= 0 || len(u.Media.Preview) == 0 {
+	if err != nil || u.TTL != 10 || u.Kind != model.MessagePhoto || u.Media.FileName != "photo.jpg" || u.Media.Size != int64(len(u.Data)) || u.ThumbW != 90 || u.ThumbH <= 0 || len(u.Media.Preview) == 0 {
 		t.Fatal("photo", err)
 	}
 	if img, err := jpeg.DecodeConfig(bytes.NewReader(u.Data)); err != nil || img.Width != 96 || img.Height != 64 {
@@ -37,12 +37,17 @@ func TestSecretUpload(t *testing.T) {
 	}
 	files.Documents = true
 	u, err = secretUpload(t.Context(), path, msg, files, 0, model.MaxMediaBytes)
-	if err != nil || u.Kind != model.MessageFile || u.Media.FileName != "source.png" || !bytes.Equal(u.Data, source.Bytes()) {
+	if err != nil || u.TTL != 10 || u.Kind != model.MessageFile || u.Media.FileName != "source.png" || !bytes.Equal(u.Data, source.Bytes()) {
 		t.Fatal("original document", err)
 	}
 	if _, err := secretUpload(t.Context(), path, msg, files, 0, 1); !errors.Is(err, model.ErrMediaTooLarge) {
 		t.Fatal("batch size", err)
 	}
+	files.TTLs = []int{10, 5}
+	if _, err := secretUpload(t.Context(), path, msg, files, 0, model.MaxMediaBytes); err == nil {
+		t.Fatal("mismatched attachment timers accepted")
+	}
+	files.TTLs = nil
 	path = filepath.Join(dir, "private-recording.ogg")
 	if err := os.WriteFile(path, []byte("sample"), 0600); err != nil {
 		t.Fatal(err)

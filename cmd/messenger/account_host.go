@@ -1256,6 +1256,8 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 	}
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
+	keep := h.preferences.VisibilityOf(a.ID).Keep
+	store.SetKeep(model.Keep{Deleted: keep.Deleted, Edits: keep.Edits})
 	store.SetAutoPolicy(storage.AutoPolicy(h.preferences.Global().AutoDownload))
 	unlock := h.storageLocks.Lock(a.ID)
 	configureErr := store.Configure(ctx, a.ID, a.HistoryPath(), h.security)

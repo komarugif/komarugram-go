@@ -28,6 +28,7 @@ type secretConversation struct {
 	language   string
 	readOutbox model.MessageID
 	unread     map[model.MessageID]int
+	timers     map[model.MessageID]secretCountdown
 	erased     map[model.MessageID]bool
 	forget     []string
 }
@@ -237,6 +238,7 @@ func (c *messageComposer) privateForm(gtx layout.Context, l localization.Catalog
 
 // A hidden history must not replay expired messages on return.
 func (p *secretPage) hideEffects() {
+	p.cancelOpening()
 	if p.page != nil {
 		p.page.dropLeaving()
 		p.skipMotion = true
@@ -252,6 +254,7 @@ func (p *secretPage) dropViewer() {
 }
 
 func (p *secretPage) closeHistory() {
+	p.cancelOpening()
 	p.dropViewer()
 	if page := p.page; page != nil {
 		p.page = nil
@@ -365,10 +368,10 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 				return a.openBoxFiles(h, media, chat, current, items, closed)
 			}
 		}
-		h.openPhoto = func(m model.Message) { p.mediaViewer(a).Open(h.chat, m, h.viewerItems()) }
-		h.openAlone = func(m model.Message) { p.mediaViewer(a).OpenAlone(h.chat, m) }
-		h.openGIF = func(m model.Message) { p.mediaViewer(a).OpenGIF(h.chat, m, h.viewerItems()) }
-		h.openVideo = func(m model.Message, at time.Duration) { p.mediaViewer(a).OpenVideo(h.chat, m, h.viewerItems(), at) }
+		h.openPhoto = func(m model.Message) { p.showMedia(a, m, -1, false) }
+		h.openAlone = func(m model.Message) { p.showMedia(a, m, -1, true) }
+		h.openGIF = h.openPhoto
+		h.openVideo = func(m model.Message, at time.Duration) { p.showMedia(a, m, at, false) }
 		p.page = h
 		p.refresh = true
 	}
@@ -385,8 +388,15 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 	// database reads, including while the account is offline.
 	visible := make(map[int]bool, len(messages))
 	s.unread = make(map[model.MessageID]int)
+	clear(s.timers)
 	for _, v := range p.messages {
 		visible[v.LocalID] = true
+		if v.Expires > 0 && v.TimedMedia() {
+			if s.timers == nil {
+				s.timers = make(map[model.MessageID]secretCountdown)
+			}
+			s.timers[model.MessageID(v.LocalID)] = secretCountdown{time.Unix(v.Expires, 0), v.TTL}
+		}
 		if !v.Outgoing && !v.Read {
 			s.unread[model.MessageID(v.LocalID)] = v.Date
 		}
@@ -416,8 +426,15 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			files.Close()
 			p.page.files = nil
 		}
-		// The viewer also owns the album strip and prefetched neighbours.
-		p.dropViewer()
+		// A timed item has no gallery neighbours. Keep it on screen when
+		// another attachment expires, dropping any older cached pictures.
+		if v := p.viewer; v != nil && v.open && visible[int(v.current)] && s.timers[v.current].ttl > 0 {
+			v.full.Forget(s.forget)
+			v.mid.Forget(s.forget)
+			v.thumbs.Forget(s.forget)
+		} else {
+			p.dropViewer()
+		}
 		if current, _, _, ok := p.page.audio.current(); ok && !visible[int(current.Key.MessageID)] {
 			p.page.audio.stop()
 		}
@@ -444,6 +461,8 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			m.Text = l.T("secret_chat.hidden")
 		} else if a := v.Attachment; a != nil {
 			m.Kind, m.Media, m.Contact, m.Place, m.GroupedID = a.Kind, a.Media, a.Contact, a.Place, a.Group
+			// Keep short-lived media covered in history, even after viewing.
+			m.MediaSpoiler = v.TimedMedia()
 			if a.Screenshot {
 				m.Kind, m.Text = model.MessageService, l.T("secret_chat.screenshot")
 			}

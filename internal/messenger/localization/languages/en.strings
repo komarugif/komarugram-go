@@ -1047,6 +1047,12 @@
 "files.remove" = "Remove from sending";
 "files.spoiler" = "Hide with Spoiler";
 "files.spoiler_off" = "Remove Spoiler";
+"files.timer_once" = "View Once";
+"files.timer_open" = "The countdown starts when the recipient opens the attachment. With View Once, it disappears when they close it.";
+"files.timer_separate" = "Attachments will be sent separately because a timer is set.";
+"files.timer_documents" = "Turn off attachment timers before sending as files.";
+"files.timer_invalid" = "Timers are available only for photos and videos in personal chats. Check the attachment format.";
+"files.timer_scheduled" = "Turn off delayed sending in Ghost Mode to send attachments with a timer.";
 "files.video" = "Send a video file";
 
 "filters.add" = "Add";
@@ -2431,6 +2437,11 @@
 "secret_chat.options" = "Secret chat settings";
 "secret_chat.key" = "Compare encryption key";
 "secret_chat.timer" = "Self-destruct timer";
+"secret_chat.file_timer" = "Attachment timer";
+"secret_chat.file_timer_default" = "Use chat settings · {time}";
+"secret_chat.t1" = "1 second";
+"secret_chat.file_timer_open" = "Only this attachment will use the timer. The countdown starts when the recipient opens it.";
+"secret_chat.file_timer_read" = "Only this file will use the timer. The countdown starts when the recipient reads the message.";
 "secret_chat.off" = "Timer off";
 "secret_chat.t5" = "5 seconds";
 "secret_chat.t10" = "10 seconds";
@@ -2444,6 +2455,7 @@
 "secret_chat.read" = "Mark as read";
 "secret_chat.message" = "Secret message";
 "secret_chat.media" = "Unsupported attachment or file larger than 64 MiB";
+"secret_chat.internal_player" = "Use the built-in player for self-destructing media.";
 "secret_chat.too_large" = "Send up to 64 MiB at a time in a secret chat.";
 "composer.contact" = "Contact";
 "composer.place" = "Location";

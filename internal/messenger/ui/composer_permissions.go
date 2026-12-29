@@ -42,6 +42,12 @@ func restrictionText(p model.SendPermissions, k model.SendKind, l localization.C
 	return l.T(key)
 }
 func composerErrorText(err error, l localization.Catalog) string {
+	if errors.Is(err, model.ErrTimerScheduled) {
+		return l.T("files.timer_scheduled")
+	}
+	if errors.Is(err, model.ErrAttachmentTimer) {
+		return l.T("files.timer_invalid")
+	}
 	if text := editErrorText(err, l); text != "" {
 		return text
 	}

@@ -192,6 +192,46 @@ func TestFilesBoxSendsWhatWasChosen(t *testing.T) {
 	}
 }
 
+func TestFilesBoxCloudTimer(t *testing.T) {
+	h := newMenuHarness(t, nil)
+	c, l := h.page.composer, english()
+	b := &c.files
+	b.addPaths(c, boxPaths(t, "photo", "photo", "file"), false)
+	settleBox(t, h)
+	button := l.T("secret_chat.file_timer")
+	for _, kind := range []model.ChatKind{model.KindGroup, model.KindBot, model.KindChannel, model.KindSaved} {
+		h.kind = kind
+		h.frame()
+		if len(semanticsOf(&h.router).labeled(button)) != 0 {
+			t.Fatalf("attachment timer offered in chat kind %d", kind)
+		}
+	}
+	h.kind = model.KindUser
+	h.frame()
+	if n := len(semanticsOf(&h.router).labeled(button)); n != 2 {
+		t.Fatalf("got %d clocks for two photos and a document", n)
+	}
+	clickLabel(t, &h.router, button, 0)
+	h.frame()
+	clickLabel(t, &h.router, l.T("files.timer_once"), 0)
+	waitFor(t, "single view selected", h.frame, func() bool { return b.timer == nil && !b.modal.focus })
+	if b.files[0].ttl != model.ViewOnce || len(semanticsOf(&h.router).labeled(l.T("files.group"))) != 0 {
+		t.Fatal("single view was not selected or grouping is still offered")
+	}
+	b.mode.tabs[filesDocumentTab].click.Click()
+	h.frame()
+	if b.way.Documents || b.files[0].ttl != model.ViewOnce {
+		t.Fatal("document mode silently removed the timer")
+	}
+	b.files[1].hide.click.Click()
+	h.frame()
+	b.send.click.Click()
+	files := waitSent(t, h, 1)[0].Files
+	if files == nil || files.Group || !slices.Equal(files.TTLs, []int{model.ViewOnce, 0, 0}) || !slices.Equal(files.Spoilers, []int{1}) {
+		t.Fatalf("sent %+v", files)
+	}
+}
+
 func TestFilesBoxTabsSwitchPreviewAndDelivery(t *testing.T) {
 	h := newMenuHarness(t, nil)
 	c := h.page.composer

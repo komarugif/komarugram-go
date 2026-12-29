@@ -264,6 +264,14 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 		if cmd.Action != List || cmd.op != nil && cmd.op.Kind != History {
 			changed()
 		}
+		if cmd.op != nil && cmd.op.Kind == OpenContent && err == nil {
+			// The receipt and deadline are durable. Let the client display
+			// the content without spending the viewing time on an RPC.
+			send, cancel := context.WithTimeout(ctx, time.Minute)
+			_, problem = h.Retry(send, cmd.ChatID)
+			cancel()
+			changed()
+		}
 	}
 }
 
@@ -283,7 +291,7 @@ func (c *Controller) execute(ctx context.Context, cmd *command, h *Handshake, ap
 			return nil, ErrNotReady
 		}
 		var err error
-		cmd.messages, err = h.Messages(run, cmd.ChatID, *cmd.op)
+		cmd.messages, err = h.messages(run, cmd.ChatID, *cmd.op, cmd.op.Kind != OpenContent)
 		return nil, err
 	}
 	if h == nil {

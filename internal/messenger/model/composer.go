@@ -137,6 +137,21 @@ type OutgoingFiles struct {
 	// Spoilers are the places in Paths of photos and videos hidden under a
 	// spoiler until they are tapped, as Telegram Desktop's box hides them.
 	Spoilers []int `json:",omitempty"`
+	// TTLs, when present, has one entry per path. Zero uses the default
+	// (the chat timer in secret chats). Cloud media also allow ViewOnce.
+	TTLs []int `json:",omitempty"`
+}
+
+const ViewOnce = 1<<31 - 1
+
+var ErrAttachmentTimer = errors.New("attachment timer requires a photo or video in a personal chat")
+var ErrTimerScheduled = errors.New("self-destructing media cannot be scheduled")
+
+func (f *OutgoingFiles) TTL(i int) int {
+	if f == nil || len(f.TTLs) == 0 {
+		return 0
+	}
+	return f.TTLs[i]
 }
 
 // IsAnimated reports whether the file at place i goes as a GIF.
@@ -164,6 +179,16 @@ type RoundNote struct {
 }
 
 func (m OutgoingMessage) Validate() error {
+	if f := m.Files; f != nil && len(f.TTLs) != 0 {
+		if len(f.TTLs) != len(f.Paths) {
+			return errors.New("missing attachment timer")
+		}
+		for _, ttl := range f.TTLs {
+			if ttl < 0 || ttl > 60 && ttl != ViewOnce {
+				return errors.New("invalid attachment timer")
+			}
+		}
+	}
 	if m.RandomID == 0 {
 		return errors.New("missing message identity")
 	}

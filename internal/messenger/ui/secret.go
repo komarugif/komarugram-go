@@ -63,6 +63,7 @@ type secretPage struct {
 	problem     string
 	page        *chatPage
 	viewer      *mediaViewer
+	opening     *secretOpening
 	data        *secretConversation
 	refresh     bool
 	skipMotion  bool
@@ -331,6 +332,7 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 		p.apply(r)
 	default:
 	}
+	p.updateOpening(a, gtx)
 	// A timer can close the viewer. Reconcile the snapshot before deciding
 	// whether this frame should disable the conversation behind it.
 	if p.inChat() && p.viewer != nil && p.viewer.open {

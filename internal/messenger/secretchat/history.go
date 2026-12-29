@@ -6,15 +6,42 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/gotd/td/tg/e2e"
+
 	"komarugram/internal/messenger/model"
 )
 
 const maxTTL = 365 * 24 * 60 * 60
 const maxDeleteIDs = 1024
+const maxOpenTTL = 60
+
+// Android's MessagesStorage.getMessageMediaType uses the effective TTL,
+// including any extension for playback. Keep the same rule for older rows
+// whose attachment kind is already in the protected metadata.
+var openTimerKinds = [...]model.MessageKind{
+	model.MessagePhoto, model.MessageVideo, model.MessageGIF, model.MessageVoice, model.MessageRound,
+}
+
+// TimedMedia reports whether the countdown starts on opening the attachment.
+func (v Message) TimedMedia() bool {
+	return v.TTL > 0 && v.TTL <= maxOpenTTL && v.Attachment != nil && v.Attachment.Media != nil &&
+		slices.Contains(openTimerKinds[:], v.Attachment.Kind)
+}
+
+var openTimerSQL = func() string {
+	var kinds []string
+	for _, k := range openTimerKinds {
+		kinds = append(kinds, fmt.Sprint(int(k)))
+	}
+	return fmt.Sprintf(`(ttl BETWEEN 1 AND %d AND media=1 AND EXISTS (
+ SELECT 1 FROM secret_media a WHERE a.chat=secret_messages.chat AND a.random=secret_messages.random
+ AND json_extract(CAST(a.metadata AS TEXT), '$.Kind') IN (%s)))`, maxOpenTTL, strings.Join(kinds, ","))
+}()
 
 // Message is private to this authorization. Date is zero while a send is
 // pending. Delivery, reading history and opening content are separate.
@@ -66,6 +93,10 @@ var ErrOperation = errors.New("secret chat: invalid operation")
 // works without a connection and does not issue receipts. A committed send
 // returns its original ID even on an ambiguous RPC result. Retry by chat.
 func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Message, error) {
+	return h.messages(ctx, id, op, true)
+}
+
+func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bool) ([]Message, error) {
 	h.inbox.exchanges.Lock()
 	defer h.inbox.exchanges.Unlock()
 	x, err := h.load(ctx, id)
@@ -95,6 +126,9 @@ func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Messa
 		return m.maybeRenew()
 	}); err != nil {
 		return nil, err
+	}
+	if !flush {
+		return h.history(ctx, &x)
 	}
 	sendErr := h.flush(ctx, &x)
 	if err := h.expire(ctx, &x); err != nil {
@@ -131,7 +165,14 @@ func (m *mutation) perform(op Operation) error {
 			return err
 		}
 		if len(op.Files) == 1 {
-			msg.TTL = mediaTTL(msg.TTL, op.Files[0].Media)
+			file := op.Files[0]
+			if file.TTL < 0 || file.TTL > maxTTL {
+				return ErrOperation
+			}
+			if file.TTL > 0 {
+				msg.TTL = file.TTL
+			}
+			msg.TTL = mediaTTL(msg.TTL, file.Media)
 		}
 		if op.ReplyTo != 0 {
 			seq := op.ReplyTo
@@ -172,7 +213,8 @@ func (m *mutation) perform(op Operation) error {
 	case OpenContent:
 		// Never send an open receipt for an unsupported attachment.
 		var allowed bool
-		if err := m.tx.QueryRowContext(m.ctx, "SELECT EXISTS(SELECT 1 FROM secret_messages WHERE chat=? AND random=? AND outgoing=0 AND media=0 AND opened=0)", m.ID, op.RandomID).Scan(&allowed); err != nil {
+		if err := m.tx.QueryRowContext(m.ctx, `SELECT EXISTS(SELECT 1 FROM secret_messages
+ WHERE chat=? AND random=? AND outgoing=0 AND opened=0 AND (media=0 OR `+openTimerSQL+`))`, m.ID, op.RandomID).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
@@ -300,7 +342,7 @@ func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error)
 func (m *mutation) markRead(out bool, date int, at int64) error {
 	m.deadlines = true
 	return m.exec(`UPDATE secret_messages SET seen=1,
- expires=CASE WHEN ttl>0 AND expires=0 THEN ?+ttl ELSE expires END
+ expires=CASE WHEN ttl>0 AND expires=0 AND NOT `+openTimerSQL+` THEN ?+ttl ELSE expires END
  WHERE chat=? AND outgoing=? AND date>0 AND date<=? AND seen=0`, at, m.ID, out, date)
 }
 

@@ -39,6 +39,8 @@ const pagePause = 300 * time.Millisecond
 
 // Store holds what Load last read. It is safe to use from any goroutine.
 type Store struct {
+	mediaTimers        mediaTimers
+	keepSettings       atomic.Pointer[model.Keep]
 	secretRevision     atomic.Uint64
 	secretConnected    atomic.Bool
 	secretInbox        atomic.Pointer[secretchat.Inbox]

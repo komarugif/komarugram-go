@@ -53,7 +53,7 @@ type viewerShare struct {
 // isStory reports whether m is a story: one of those a peer has now, or
 // one kept on a profile, whose ids are below zero.
 func (v *mediaViewer) isStory(m model.Message) bool {
-	return v.gallery == galleryStories || m.Key.MessageID < 0 && !model.IsProfilePhoto(m.Key.MessageID) && !m.Local()
+	return v.gallery == galleryStories || m.Key.MessageID < 0 && !model.IsSecretDialog(m.Key.ChatID) && !model.IsProfilePhoto(m.Key.MessageID) && !m.Local()
 }
 
 // canForward reports whether m may be forwarded from the viewer: a message

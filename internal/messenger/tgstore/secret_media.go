@@ -137,6 +137,10 @@ func (s *Store) SecretFiles(ctx context.Context, id int64, m model.OutgoingMessa
 
 func secretUpload(ctx context.Context, path string, m model.OutgoingMessage, files *model.OutgoingFiles, index int, left int64) (secretchat.Upload, error) {
 	var u secretchat.Upload
+	if len(files.TTLs) != 0 && len(files.TTLs) != len(files.Paths) {
+		return u, secretchat.ErrOperation
+	}
+	u.TTL = files.TTL(index)
 	if stat, err := os.Stat(path); err != nil {
 		return u, err
 	} else if stat.Size() > model.MaxMediaBytes {
