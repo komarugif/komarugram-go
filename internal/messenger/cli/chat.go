@@ -34,8 +34,9 @@ type chatView struct {
 	// selected is the message chosen, of an album one of its parts, 0 for
 	// none.
 	selected model.MessageID
-	// link is the link chosen in it, while it is of the message chosen.
-	link linkPlace
+	// stop is the link or the reaction chosen in it, while it is of the message
+	// chosen.
+	stop stopPlace
 	// revealed are the messages whose spoilers are uncovered, until another
 	// chat is opened.
 	revealed map[model.MessageID]bool
@@ -50,8 +51,12 @@ type chatView struct {
 	rows     map[int][]line
 	// media is where a message names and shows its media.
 	media map[int][]mediaArea
-	// links is where its links are.
-	links map[int][]linkArea
+	// areas is where its links and the reactions to it are.
+	areas map[int][]stopArea
+	// reacts tells whether the account may react to a message, and rank is the
+	// order of the reactions, nil for none.
+	reacts func(model.Message) bool
+	rank   func(model.Reaction) (int, bool)
 	// viewable tells whether the media of a message opens.
 	viewable func(model.Message) bool
 	// emoji is whether custom emoji are drawn.
@@ -95,8 +100,11 @@ func (v *chatView) load(a *App, l localization.Catalog, w, h int) {
 	v.w, v.h = w, h
 	clear(v.rows)
 	clear(v.media)
-	clear(v.links)
-	v.viewable, v.emoji = a.Viewable, a.drawsEmoji()
+	clear(v.areas)
+	v.viewable, v.emoji, v.reacts, v.rank = a.Viewable, a.drawsEmoji(), a.canReact, nil
+	if o, ok := store.(model.ReactionOrderer); ok {
+		v.rank = o.ReactionRank
+	}
 	filter := a.messageFilter()
 	v.messages = model.GroupAlbums(v.history.Messages)
 	if filter.Enabled() {
@@ -423,7 +431,7 @@ func (a *App) composerKey(field *tview.TextArea, k *tcell.EventKey) *tcell.Event
 			return k
 		}
 	case tcell.KeyLeft, tcell.KeyRight:
-		if _, stops, _ := a.chat.chosenStops(); len(stops) < 2 || k.Modifiers() != 0 {
+		if _, stops, stop := a.chat.chosenStops(); !manyStops(stops, stop) || k.Modifiers() != 0 {
 			return k
 		}
 	case tcell.KeyEnd:
@@ -462,6 +470,8 @@ func (a *App) chatKey(k *tcell.EventKey) {
 	case tcell.KeyEnter:
 		if k, ok := v.chosenLink(); ok {
 			a.openLink(k.url)
+		} else if m, r, ok := v.chosenReaction(); ok {
+			a.react(m, r)
 		} else if v.selected != 0 {
 			a.openViewer()
 		}

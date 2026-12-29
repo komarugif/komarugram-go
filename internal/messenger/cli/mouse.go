@@ -200,10 +200,14 @@ func (a *App) clickMessage(v *chatView, column, row int) {
 	s := seen[i]
 	m, rows, at := v.messages[s.index], v.block(s.index), row-s.start
 	id, onPart := m.Key.MessageID, false
-	for _, k := range v.links[s.index] {
+	for _, k := range v.areas[s.index] {
 		if image.Pt(column, at).In(k.at) {
 			v.pickStop(k.place)
-			a.openLink(k.url)
+			if m, r, ok := v.chosenReaction(); ok {
+				a.react(m, r)
+			} else {
+				a.openLink(k.url)
+			}
 			return
 		}
 	}

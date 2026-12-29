@@ -98,7 +98,7 @@ func TestCustomEmoji(t *testing.T) {
 	if before != "15:00 раз 😀 два ❤  три 👨‍👩‍👧 всё" {
 		t.Errorf("at first %q", before)
 	}
-	h.want(h.draw(), "👍 5  ◆  7")
+	h.want(h.draw(), "◆  7  👍 5")
 	for range 3 {
 		h.settle()
 	}
@@ -128,7 +128,7 @@ func TestCustomEmojiWithoutPixels(t *testing.T) {
 	if got := h.row("раз"); got != "15:00 раз 😀 два ❤ три 👨‍👩‍👧 всё" {
 		t.Errorf("%q", got)
 	}
-	h.want(h.draw(), "👍 5  ◆ 7")
+	h.want(h.draw(), "◆ 7  👍 5")
 	if len(store.asked) != 0 {
 		t.Errorf("asked for %v", store.asked)
 	}

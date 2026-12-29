@@ -44,24 +44,33 @@ const (
 	coverAll
 )
 
-// linkPlace names a link: the message, or the part of an album, whose words it
-// is in, and its number there from 1 on; 0 is none.
-type linkPlace struct {
-	part model.MessageID
-	n    int
+// stopPlace names what is chosen in a message, by the message or the part of an
+// album it is of: a link of its words, by its number there from 1 on, one of
+// its reactions, without its count, or with neither its media.
+type stopPlace struct {
+	part     model.MessageID
+	n        int
+	reaction model.Reaction
 }
+
+// media reports whether it is the media, or the message as a whole.
+func (s stopPlace) media() bool { return s.n == 0 && !s.reacts() }
+
+// reacts reports whether it is a reaction.
+func (s stopPlace) reacts() bool { return s.reaction != model.Reaction{} }
 
 // linkAt is a link in a text of markText's, from a byte of it to another.
 type linkAt struct {
 	from, to int
 	url      string
-	place    linkPlace
+	place    stopPlace
 	chosen   bool
 }
 
-// linkArea is where words of a link are in the rows of its message.
-type linkArea struct {
-	place linkPlace
+// stopArea is where a reaction, or words of a link, are in the rows of its
+// message.
+type stopArea struct {
+	place stopPlace
 	url   string
 	at    image.Rectangle
 }
@@ -201,8 +210,8 @@ func (v *chatView) words(m model.Message) (string, inText) {
 	text, in := markText(m.Text, m.Entities, mode, v.emoji)
 	for i := range in.links {
 		k := &in.links[i]
-		k.place = linkPlace{m.Key.MessageID, i + 1}
-		k.chosen = v.selected == k.place.part && v.link == k.place
+		k.place = stopPlace{part: m.Key.MessageID, n: i + 1}
+		k.chosen = v.selected == k.place.part && v.stop == k.place
 	}
 	return text, in
 }
@@ -374,7 +383,7 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 				if from, to := max(k.from, row[0]), min(k.to, row[1]); from < to {
 					x := margin + terminal.Width(words[row[0]:from])
 					at := image.Rect(x, len(out), x+terminal.Width(words[from:to]), len(out)+1)
-					v.links[i] = append(v.links[i], linkArea{k.place, k.url, at})
+					v.areas[i] = append(v.areas[i], stopArea{k.place, k.url, at})
 				}
 			}
 			out = append(out, append(line{{repeat(" ", margin), plain}}, a.dressed(words[row[0]:row[1]], row[0], in, style)...))
@@ -400,7 +409,7 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			from, style, label := len(out), link, a.mediaLine(part, l)
 			if isAlbum(m) {
 				label = a.partLine(wholeAlbum(m), part, l)
-				if part.Key.MessageID == v.selected {
+				if v.onMedia(part.Key.MessageID) {
 					style = style.Reverse(true)
 				}
 			}
@@ -417,7 +426,15 @@ func (a *App) messageLines(v *chatView, i int, l localization.Catalog) []line {
 			}
 		}
 	}
-	a.putContent(v, m, w-margin, put, media, l)
+	reactions := func() {
+		rows, areas := a.reactionRows(v, m, w-margin)
+		for _, area := range areas {
+			area.at = area.at.Add(image.Pt(margin, len(out)))
+			v.areas[i] = append(v.areas[i], area)
+		}
+		indented(rows)
+	}
+	a.putContent(v, m, w-margin, put, media, reactions, l)
 	if len(out) == first {
 		put(l.T("history.empty_message"), dim)
 	}
@@ -455,8 +472,8 @@ func (a *App) lookup(v *chatView, id model.MessageID) (m *model.Message, gone bo
 
 // putContent puts what m says, in the order Telegram's clients draw it:
 // media puts what names its media, and its picture if it is to show, and
-// with the files of an album what is said of each.
-func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media func(), l localization.Catalog) {
+// with the files of an album what is said of each; reactions puts those to it.
+func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media, reactions func(), l localization.Catalog) {
 	if m.ForwardName != "" {
 		put(l.Format("history.forwarded_from", map[string]string{"name": terminal.CleanLine(m.ForwardName)}), dim)
 	}
@@ -517,28 +534,7 @@ func (a *App) putContent(v *chatView, m model.Message, w int, put putter, media 
 			put(terminal.Cut("│ "+line, w), dim)
 		}
 	}
-	if len(m.Reactions) > 0 {
-		var parts strings.Builder
-		var in inText
-		for i, r := range m.Reactions {
-			if i > 0 {
-				parts.WriteString("  ")
-			}
-			emoji := terminal.CleanLine(r.Emoji)
-			switch {
-			case r.Paid:
-				emoji = "⭐"
-			case emoji == "":
-				emoji = "◆"
-			}
-			if r.DocumentID != 0 && v.emoji {
-				in.emoji = append(in.emoji, emojiAt{parts.Len(), parts.Len() + len(emojiToken), r.DocumentID, emoji})
-				emoji = emojiToken
-			}
-			fmt.Fprintf(&parts, "%s %d", emoji, r.Count)
-		}
-		put(parts.String(), dim, in)
-	}
+	reactions()
 	for _, row := range m.Buttons {
 		var parts []string
 		for _, b := range row {

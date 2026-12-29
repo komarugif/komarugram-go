@@ -236,6 +236,8 @@ func (v *view) Draw(screen tcell.Screen) {
 	a.refresh(w, h, l)
 	a.waving = false
 	v.Flex.Draw(screen)
+	// tview draws what has the keys last, and the line of the keys tells of it.
+	a.status.Draw(screen)
 	a.pictures.restReels()
 	a.drawDust(screen)
 	a.moveOn(motionStep)
@@ -419,7 +421,10 @@ func (a *App) statusLine() line {
 				}
 				return line{{" " + a.catalog().T(key) + " ", dim}, {terminal.CleanLine(k.url), link}}
 			}
-			if _, stops, _ := a.chat.chosenStops(); len(stops) > 1 {
+			if _, r, ok := a.chat.chosenReaction(); ok {
+				return a.reactionHint(r)
+			}
+			if _, stops, stop := a.chat.chosenStops(); manyStops(stops, stop) {
 				hint = "cli.hint_album"
 			}
 		}

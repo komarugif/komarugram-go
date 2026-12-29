@@ -129,7 +129,7 @@ func (a *App) albumTiles(v *chatView, album model.Message, w int, l localization
 	w = max(min(w, albumWidth), 1)
 	name := func(m model.Message, w int) span {
 		style := link
-		if m.Key.MessageID == v.selected {
+		if v.onMedia(m.Key.MessageID) {
 			style = style.Reverse(true)
 		}
 		return span{terminal.Cut(a.partLine(whole, m, l), w), style}
@@ -260,13 +260,13 @@ func (v *chatView) each() []model.Message {
 }
 
 // stops are what Left and Right go through in m, and Enter opens: its media, of
-// an album each, with n 0, and its links. A file and a voice message, which do
-// not open here, are none where there is a link.
-func (v *chatView) stops(m model.Message) (out []linkPlace) {
+// an album each, its links, and the reactions to it. A file and a voice message,
+// which do not open here, are none where there is a link.
+func (v *chatView) stops(m model.Message) (out []stopPlace) {
 	if m.Kind == model.MessageService {
 		return nil
 	}
-	linksOf := func(part model.Message) (out []linkPlace) {
+	linksOf := func(part model.Message) (out []stopPlace) {
 		_, in := v.words(part)
 		for _, k := range in.links {
 			out = append(out, k.place)
@@ -276,11 +276,11 @@ func (v *chatView) stops(m model.Message) (out []linkPlace) {
 	switch {
 	case isAlbum(m) && !tiled(m.Attachments):
 		for _, part := range m.Attachments {
-			out = append(append(out, linkPlace{part: part.Key.MessageID}), linksOf(part)...)
+			out = append(append(out, stopPlace{part: part.Key.MessageID}), linksOf(part)...)
 		}
 	case isAlbum(m):
 		for _, part := range m.Attachments {
-			out = append(out, linkPlace{part: part.Key.MessageID})
+			out = append(out, stopPlace{part: part.Key.MessageID})
 		}
 		for _, part := range captions(m) {
 			out = append(out, linksOf(part)...)
@@ -288,29 +288,36 @@ func (v *chatView) stops(m model.Message) (out []linkPlace) {
 	default:
 		links := linksOf(m)
 		if m.Media != nil && (len(links) == 0 || v.viewable != nil && v.viewable(m)) || m.StoryOf != nil {
-			out = append(out, linkPlace{part: m.Key.MessageID})
+			out = append(out, stopPlace{part: m.Key.MessageID})
 		}
 		out = append(out, links...)
 	}
-	return out
+	return append(out, v.reactionStops(m)...)
 }
 
-// pick chooses message id, and none of its links.
-func (v *chatView) pick(id model.MessageID) { v.selected, v.link = id, linkPlace{} }
+// pick chooses message id, and none of its links and reactions.
+func (v *chatView) pick(id model.MessageID) { v.selected, v.stop = id, stopPlace{} }
+
+// onMedia reports whether message id, a part of an album, is chosen, and not a
+// link or a reaction of it.
+func (v *chatView) onMedia(id model.MessageID) bool {
+	return v.selected == id && (v.stop.part != id || v.stop.media())
+}
 
 // pickStop chooses what a stop is.
-func (v *chatView) pickStop(s linkPlace) {
-	if v.pick(s.part); s.n > 0 {
-		v.link = s
+func (v *chatView) pickStop(s stopPlace) {
+	if v.pick(s.part); !s.media() {
+		v.stop = s
 	}
 }
 
 // enter chooses message i as it is come to from the one after it, with dir
-// below zero, or before: the stop next to there, of its media when it has some.
+// below zero, or before: the stop next to there, of its media when it has some,
+// and never a reaction, which an Enter would send for others to see.
 func (v *chatView) enter(i, dir int) {
 	m := v.messages[i]
-	stops := v.stops(m)
-	if media := slices.DeleteFunc(slices.Clone(stops), func(s linkPlace) bool { return s.n > 0 }); len(media) > 0 {
+	stops := slices.DeleteFunc(v.stops(m), stopPlace.reacts)
+	if media := slices.DeleteFunc(slices.Clone(stops), func(s stopPlace) bool { return !s.media() }); len(media) > 0 {
 		stops = media
 	}
 	at := 0
@@ -327,7 +334,7 @@ func (v *chatView) enter(i, dir int) {
 
 // chosenStops are the place of the message chosen, its stops and which of them
 // is chosen, -1 for none.
-func (v *chatView) chosenStops() (at int, stops []linkPlace, stop int) {
+func (v *chatView) chosenStops() (at int, stops []stopPlace, stop int) {
 	if v.selected == 0 {
 		return -1, nil, -1
 	}
@@ -335,25 +342,30 @@ func (v *chatView) chosenStops() (at int, stops []linkPlace, stop int) {
 	if at < 0 {
 		return at, nil, -1
 	}
-	now := linkPlace{part: v.selected}
-	if v.link.part == v.selected {
-		now = v.link
+	now := stopPlace{part: v.selected}
+	if v.stop.part == v.selected {
+		now = v.stop
 	}
 	stops = v.stops(v.messages[at])
 	return at, stops, slices.Index(stops, now)
 }
 
+// manyStops reports whether there is a stop to go to from the one chosen.
+func manyStops(stops []stopPlace, stop int) bool {
+	return len(stops) > 1 || len(stops) == 1 && stop < 0
+}
+
 // chosenLink is the link chosen, false for none.
 func (v *chatView) chosenLink() (linkAt, bool) {
-	if v.selected == 0 || v.link.n == 0 || v.link.part != v.selected {
+	if v.selected == 0 || v.stop.n == 0 || v.stop.part != v.selected {
 		return linkAt{}, false
 	}
 	m, ok := v.part(v.selected)
 	if !ok {
 		return linkAt{}, false
 	}
-	if _, in := v.words(m); v.link.n <= len(in.links) {
-		return in.links[v.link.n-1], true
+	if _, in := v.words(m); v.stop.n <= len(in.links) {
+		return in.links[v.stop.n-1], true
 	}
 	return linkAt{}, false
 }
@@ -374,9 +386,9 @@ func (v *chatView) stepStop(dir int) {
 func (v *chatView) showStop(at int) {
 	v.block(at)
 	var area image.Rectangle
-	if v.link.n > 0 && v.link.part == v.selected {
-		for _, k := range v.links[at] {
-			if k.place == v.link {
+	if !v.stop.media() && v.stop.part == v.selected {
+		for _, k := range v.areas[at] {
+			if k.place == v.stop {
 				area = area.Union(k.at)
 			}
 		}
