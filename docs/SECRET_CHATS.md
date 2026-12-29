@@ -306,6 +306,10 @@ guarantee memory erasure or screenshot prevention.
   conversations with one peer. These rows never enter recent cloud
   searches or the cloud dialog list. The normal
   Telegram search tab still sends its search query to Telegram.
+* A right click on a row of the list pins the conversation, clears its
+  history or deletes it without opening it (`secret_removal.go`), as its
+  state allows. Deleting closes the exchange for both sides, which takes a
+  connection, and removes the row left of it at once.
 * Draft text, formatting and the signed local reply slot live in
   `secret_local` in the protected database. The editor saves during
   composition and on leaving. It restores the reply only if the target

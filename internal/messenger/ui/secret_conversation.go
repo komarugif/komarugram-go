@@ -352,6 +352,10 @@ func (p *secretPage) selectPage(a *App) {
 }
 
 func (p *secretPage) busy(a *App) bool {
+	if a.chatDialogShown() || a.chats != nil && a.chats.menu.open {
+		// Over the list beside the chat: Escape is theirs.
+		return true
+	}
 	if a.info != nil && a.info.visible || a.viewer != nil && a.viewer.open || p.viewer != nil && p.viewer.open {
 		return true
 	}

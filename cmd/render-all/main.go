@@ -93,6 +93,7 @@ func screens() []render {
 		render{"window-surfaces", "TestWindowSurfacePixels", []string{"WINDOW_SURFACES_PNG_DIR={out}"}},
 		render{"accounts", "TestRenderAccountScreens", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"secret-chats", "TestRenderSecretChats", []string{"ACCOUNTS_PNG_DIR={out}"}},
+		render{"secret-row-menu", "TestRenderSecretRowMenu", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"login-leave", "TestRenderLoginLeave", []string{"ACCOUNTS_PNG_DIR={out}"}},
 		render{"phone", "TestRenderPhoneStep", []string{"PHONE_PNG_DIR={out}"}},
 		render{"session-ended", "TestRenderSessionEnded", []string{"SESSION_PNG_DIR={out}"}},

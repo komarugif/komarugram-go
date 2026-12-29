@@ -120,8 +120,20 @@ func (d *privateDemo) SecretAction(_ context.Context, a secretchat.Action, id, p
 		d.state.Peer = peer
 	case secretchat.Accept:
 		d.state.State, d.state.Ready, d.state.Readable = secretchat.Established, true, true
+	case secretchat.Pin, secretchat.Unpin:
+		d.state.Pinned = a == secretchat.Pin
 	case secretchat.Discard:
-		d.state = secretchat.Chat{}
+		if i := slices.IndexFunc(d.other, func(c secretchat.Chat) bool { return model.SecretDialogID(c.ID) == id }); i < 0 {
+			d.state = secretchat.Chat{}
+		} else if d.other = slices.Clone(d.other); d.other[i].State != secretchat.Closed {
+			// As the account does: closed for both, then removed.
+			d.other[i] = secretchat.Chat{ID: d.other[i].ID, Peer: d.other[i].Peer, State: secretchat.Closed}
+		} else {
+			d.other = slices.Delete(d.other, i, i+1)
+		}
+	}
+	if a == secretchat.List && d.state.ID == 0 && len(d.other) > 0 {
+		return slices.Clone(d.other), nil
 	}
 	if d.state.ID == 0 {
 		return nil, nil
@@ -144,6 +156,8 @@ func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.O
 				d.history[i].Expires = time.Now().Unix() + int64(m.TTL)
 			}
 		}
+	case secretchat.ClearHistory:
+		d.history = nil
 	case secretchat.Delete:
 		d.history = slices.DeleteFunc(slices.Clone(d.history), func(m secretchat.Message) bool { return slices.Contains(o.RandomIDs, m.RandomID) })
 	case secretchat.SetTTL:

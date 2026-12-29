@@ -284,8 +284,10 @@ type App struct {
 	autoRead autoRead
 	// removal clears, deletes and leaves chats; blocking blocks users, nil for a
 	// store that cannot.
-	removal  chatRemoval
-	blocking *userBlocking
+	removal chatRemoval
+	// secretRemoval is the same of the secret chats.
+	secretRemoval secretRemoval
+	blocking      *userBlocking
 
 	// signIn is the sign-in window shown instead of everything else until
 	// the account is signed in; nil when no sign-in is needed.
@@ -419,6 +421,8 @@ func New(w *appwindow.Window, store model.Store, services Services) *App {
 	}
 	a.chats.menu.marker, _ = store.(model.UnreadMarker)
 	a.chats.menu.remover, a.chats.menu.remove = a.removal.store, a.removal.open
+	a.secretRemoval = secretRemoval{page: &a.secrets, invalidate: w.Invalidate, avatar: a.layoutAvatar, toast: &a.chats.toast}
+	a.chats.menu.secrets, a.chats.menu.secret = &a.secrets, &a.secretRemoval
 	a.chats.badges = a.badges
 	a.chats.menu.store, _ = store.(model.ChatListActions)
 	a.chats.menu.folderStore, _ = store.(model.FolderManager)
@@ -2794,6 +2798,7 @@ func (a *App) layoutWindow(gtx layout.Context, transparent bool) {
 		a.news.layoutPreview(overlayGtx, a)
 	}
 	a.removal.layout(overlayGtx, a.catalog())
+	a.secretRemoval.layout(overlayGtx, a.catalog())
 	if a.blocking != nil {
 		a.blocking.layout(overlayGtx, a.catalog())
 	}

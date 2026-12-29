@@ -101,6 +101,7 @@ func (a *App) leaveToChats() {
 		a.info.Close()
 	}
 	a.removal.modal.Hide()
+	a.secretRemoval.modal.Hide()
 	if a.blocking != nil {
 		a.blocking.modal.Hide()
 	}

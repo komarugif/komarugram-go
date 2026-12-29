@@ -382,7 +382,7 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 	l.bd = nil
 	rows := func(gtx layout.Context) layout.Dimensions {
 		now := time.Now()
-		l.shown = l.shown[:0]
+		l.shown, l.menu.secretShown = l.shown[:0], l.menu.secretShown[:0]
 		// Stories keep their place above either list. Keep chat rows anchored
 		// when one of the leading rows comes or goes while scrolled.
 		peers := l.storyPeers(sec, narrow)
@@ -455,7 +455,13 @@ func (l *chatList) Layout(gtx layout.Context, sec section, folders []model.Folde
 			if len(private) > 0 {
 				before := sort.Search(len(private), func(j int) bool { return private[j].slot >= i })
 				if before < len(private) && private[before].slot == i {
-					return l.secrets.layoutRow(gtx, catalog, narrow, l, private[before])
+					d := private[before]
+					dims := l.secrets.layoutRow(gtx, catalog, narrow, l, d)
+					if d.ID != 0 && l.menu.secret != nil {
+						l.menu.secretShown = append(l.menu.secretShown, d.ID)
+						l.menu.rowOp(gtx, d.ID, dims.Size)
+					}
+					return dims
 				}
 				i -= before
 			}
