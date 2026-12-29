@@ -534,6 +534,7 @@
 "composer.featured" = "Trending";
 "composer.file" = "File";
 "composer.gif" = "GIF";
+"composer.gif_caption" = "Send GIF with caption";
 "composer.gif_limit#one" = "Limit of {count} GIF Reached";
 "composer.gif_limit#other" = "Limit of {count} GIFs Reached";
 "composer.gif_limit_link" = "increase the limit";

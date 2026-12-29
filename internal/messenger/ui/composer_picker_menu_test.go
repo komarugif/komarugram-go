@@ -147,11 +147,14 @@ func pickerIDs(items []model.PickerItem) []string {
 func TestPickerMenuSavesAndDeletesGIFs(t *testing.T) {
 	h := newPickerMenuHarness(t, model.PickerGIF)
 	c := h.p.composer
+	c.chat = 2
 	first := c.page.Items[0].ID
 	h.click(h.tile(first, false), pointer.ButtonSecondary)
-	if !c.itemMenu.open || !slices.Equal(c.itemMenu.shown, []pickerAction{pickerDeleteGIF}) {
+	if !c.itemMenu.open || !slices.Contains(c.itemMenu.shown, pickerCaption) || !slices.Contains(c.itemMenu.shown, pickerDeleteGIF) {
 		t.Fatalf("a saved GIF's menu: open %v, %v", c.itemMenu.open, c.itemMenu.shown)
 	}
+	// With no chat to send to, the menus have only what is done to the GIF.
+	c.chat = 0
 	// Its item is the message menu's Delete.
 	if got := pickerDeleteGIF.label(localization.For("en")); got != "Delete" {
 		t.Fatalf("delete reads %q", got)

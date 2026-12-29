@@ -585,6 +585,7 @@
 "composer.featured" = "Популярные";
 "composer.file" = "Файл";
 "composer.gif" = "GIF";
+"composer.gif_caption" = "Отправить GIF с подписью";
 "composer.gif_limit" = "Достигнут лимит в {count} GIF";
 "composer.gif_limit_link" = "увеличить лимит";
 "composer.gif_limit_more" = "Самая старая GIF заменена новой.\nВы можете {link} до {count} GIF.";

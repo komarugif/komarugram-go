@@ -1981,6 +1981,17 @@ caption keeps its formatting and custom emoji (`filesBox.captionEntities`), thos
 of the composer's text it starts with too. Render it with
 `COMPOSER_VIEW=files-emoji` and `files-emoji-narrow`.
 
+## A GIF with a caption
+
+The menu of a GIF in the picker has "Send GIF with caption"
+(`composer_send_gif.go`): the box of files opens with the GIF, playing, in place
+of files (`filesBox.gif`), and with all else of the box: the caption that begins
+as the field's text, its emoji, sending later or without sound. Sent, it empties
+the field (`submitWith`). A GIF the search's bot found goes as the bot has it and
+offers none, as in Telegram Desktop; its box also edits the GIF and hides it under
+a spoiler, which ours does not. Render it with `COMPOSER_VIEW=gif-caption` and
+`gif-caption-emoji`.
+
 ## Changing the files of a message
 
 `composer_attach.go` has the box of files change those of a message there is

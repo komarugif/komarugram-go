@@ -35,15 +35,16 @@ const (
 	pickerSchedule
 	pickerOnline
 	pickerSilent
+	pickerCaption
 	pickerActions
 )
 
-var pickerActionIDs = [pickerActions]string{"save_gif", "delete_gif", "remove_recent", "schedule", "when_online", "silent"}
+var pickerActionIDs = [pickerActions]string{"save_gif", "delete_gif", "remove_recent", "schedule", "when_online", "silent", "gif_caption"}
 
 func (a pickerAction) id() string { return pickerActionIDs[a] }
 
 func (a pickerAction) label(l localization.Catalog) string {
-	return l.T([pickerActions]string{"composer.save_gif", "composer.delete_gif", "composer.recent_remove", "schedule.message", "schedule.online", "schedule.silent"}[a])
+	return l.T([pickerActions]string{"composer.save_gif", "composer.delete_gif", "composer.recent_remove", "schedule.message", "schedule.online", "schedule.silent", "composer.gif_caption"}[a])
 }
 
 func (a pickerAction) icon() wdk.IconWidget {
@@ -54,6 +55,8 @@ func (a pickerAction) icon() wdk.IconWidget {
 		return iconPersonal
 	case pickerSilent:
 		return iconNotificationsOff
+	case pickerCaption:
+		return iconEdit
 	}
 	if a == pickerSaveGIF {
 		return iconGIF
@@ -95,6 +98,9 @@ func (c *messageComposer) itemActions(p *chatPage, item model.PickerItem, recent
 		if p.kind != model.KindSaved {
 			out = append(out, pickerSilent)
 		}
+	}
+	if c.canCaptionGIF(p, item) {
+		out = append(out, pickerCaption)
 	}
 	switch c.tab {
 	case model.PickerGIF:
@@ -162,6 +168,8 @@ func (c *messageComposer) itemMenuUpdate(gtx layout.Context, p *chatPage, l loca
 				if c.canScheduleMedia(p, model.OutgoingMessage{Item: &m.item}) && (a == pickerSilent || c.canSendOnline(p)) {
 					c.chooseWith(gtx, m.tab, m.item, delivery{when: model.Schedule{WhenOnline: a == pickerOnline}, silent: a == pickerSilent})
 				}
+			case pickerCaption:
+				c.captionGIF(p, m.item)
 			default:
 				c.itemDo(a, m.item)
 			}

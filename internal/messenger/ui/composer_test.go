@@ -532,6 +532,12 @@ func composerRender(t *testing.T) {
 			}
 		}
 		h.p.composer.files.convert.askConvert()
+	case "gif-caption", "gif-caption-emoji":
+		h.gifBox(t)
+		if os.Getenv("COMPOSER_VIEW") == "gif-caption-emoji" {
+			h.p.composer.files.emoji.toggle.click.Click()
+			waitFor(t, "the picker", h.draw, func() bool { return h.p.composer.files.emoji.drawn })
+		}
 	case "files-emoji", "files-emoji-narrow":
 		if os.Getenv("COMPOSER_VIEW") == "files-emoji" {
 			h.size.X = renderSize(image.Pt(1000, 720), 1).X

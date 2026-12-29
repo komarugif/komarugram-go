@@ -60,6 +60,8 @@ type composerResult struct {
 	chat    int64
 	request model.OutgoingMessage
 	err     error
+	// takesField is submitWith's.
+	takesField bool
 }
 type pickerResult struct {
 	generation uint64
@@ -430,6 +432,12 @@ func randomMessageID() int64 {
 	return v
 }
 func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
+	c.submitWith(chat, msg, false)
+}
+
+// submitWith sends msg to chat. takesField tells that its text began as the
+// message field's, though msg is not one of the field: sent, it empties it.
+func (c *messageComposer) submitWith(chat int64, msg model.OutgoingMessage, takesField bool) {
 	d := c.draft(chat)
 	if err := c.checkMessage(chat, msg); err != nil {
 		d.err = err
@@ -468,7 +476,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	}
 	d.text = d.editor.Text()
 	draft := msg.Text
-	if msg.Inline != nil {
+	if msg.Inline != nil || takesField {
 		draft = d.text
 	}
 	d.pending = &msg
@@ -496,7 +504,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 			err = c.source.Send(ctx, chat, msg)
 		}
 		select {
-		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft}:
+		case c.sends <- composerResult{chat: chat, request: msg, err: err, draft: draft, takesField: takesField}:
 			c.invalidate()
 		case <-c.ctx.Done():
 		}
@@ -685,7 +693,8 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 				p.toast.Show(scheduledNotice(when, l))
 			}
 			if r.err == nil {
-				if r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0 && d.editor.Text() == r.draft {
+				ofField := r.takesField || r.request.Item == nil && r.request.Path == "" && len(r.request.Tasks) == 0
+				if ofField && d.editor.Text() == r.draft {
 					d.editor.SetText("")
 					d.text = ""
 					d.entities = nil

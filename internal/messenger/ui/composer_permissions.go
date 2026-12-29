@@ -97,6 +97,11 @@ func (c *messageComposer) enforcePermissions(gtx layout.Context) {
 		}
 		c.attachOpen = false
 		c.form = 0
+		if c.files.gif == nil {
+			c.files.close()
+		}
+	}
+	if c.files.gif != nil && !c.pickerAllowed(model.PickerGIF) {
 		c.files.close()
 	}
 	if !c.pickerAllowed(c.tab) {

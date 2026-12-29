@@ -69,6 +69,9 @@ type filesBox struct {
 	// edit is the message there is the files are for, nil for one of their
 	// own, and opening the one the box opens for: see composer_attach.go.
 	edit, opening *boxEdit
+	// gif is a GIF of the picker the box gives a caption, in place of files:
+	// see composer_send_gif.go.
+	gif *model.PickerItem
 	// captionText and captionEntities are the caption with its formatting
 	// and custom emoji, and captionTop where its field is in the box: emoji
 	// has the picker beside it.
@@ -159,6 +162,29 @@ func newFilesBox() filesBox {
 // Shown reports whether the box is on screen.
 func (b *filesBox) Shown() bool { return b.modal.Shown() }
 
+// start opens the box anew, with nothing in it but the composer's text as the
+// caption.
+func (b *filesBox) start(c *messageComposer, documents bool) {
+	b.generation++
+	// A clipboard reply belongs to this opening of the box.
+	b.paste = new(byte)
+	b.files, b.gif = nil, nil
+	b.sendMenu = sendMenu{}
+	b.way = sendfiles.Way{Group: true, Documents: documents}
+	b.mode = tabRow{}
+	b.drag = boxDrag{}
+	b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
+	b.group.SetValues([]string{"group"})
+	b.quality.SetValues(nil)
+	// What is typed goes on after it.
+	b.setCaption(c.draft(c.chat).editor.Text(), slices.Clone(c.draft(c.chat).entities))
+	b.emoji.shown = false
+	// The caption takes the keyboard from the message field.
+	b.modal.field = &b.caption
+	b.modal.Open()
+	b.edit = nil
+}
+
 // addPaths puts the files at paths in the box, opening it if it is not
 // open. It starts with the composer's text as the caption; documents starts
 // it with the files to go as documents, as the "File" of the attachment menu
@@ -167,6 +193,10 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 	opening := b.opening
 	b.opening = nil
 	if b.sendMenu.open || b.sendMenu.dialog.modal.Shown() || b.convert.modal.Shown() {
+		return
+	}
+	if b.gif != nil && b.modal.Shown() && !b.modal.closing {
+		// A GIF of the picker goes alone.
 		return
 	}
 	room := boxMaxFiles
@@ -179,24 +209,7 @@ func (b *filesBox) addPaths(c *messageComposer, paths []string, documents bool) 
 		}
 	}
 	if !b.modal.Shown() || b.modal.closing {
-		b.generation++
-		// A clipboard reply belongs to this opening of the box.
-		b.paste = new(byte)
-		b.files = nil
-		b.sendMenu = sendMenu{}
-		b.way = sendfiles.Way{Group: true, Documents: documents}
-		b.mode = tabRow{}
-		b.drag = boxDrag{}
-		b.list = scroll.List{List: layout.List{Axis: layout.Vertical}}
-		b.group.SetValues([]string{"group"})
-		b.quality.SetValues(nil)
-		// What is typed goes on after it.
-		b.setCaption(c.draft(c.chat).editor.Text(), slices.Clone(c.draft(c.chat).entities))
-		b.emoji.shown = false
-		// The caption takes the keyboard from the message field.
-		b.modal.field = &b.caption
-		b.modal.Open()
-		b.edit = nil
+		b.start(c, documents)
 		if opening == nil {
 			// Pasted or dropped while a message is edited, a file is for it.
 			opening = c.editingFile(c.draft(c.chat))
@@ -332,7 +345,7 @@ func (b *filesBox) close() {
 		b.convert.job.stop()
 	}
 	b.convert.modal = modal{}
-	b.edit, b.emoji.shown = nil, false
+	b.edit, b.gif, b.emoji.shown = nil, nil, false
 }
 
 // take reads what looking at files found.
@@ -368,6 +381,9 @@ func problemOf(err error, name string, l localization.Catalog) string {
 
 // ready reports whether every file has been looked at.
 func (b *filesBox) ready() bool {
+	if b.gif != nil {
+		return true
+	}
 	for _, f := range b.files {
 		if !f.ready {
 			return false
@@ -407,6 +423,10 @@ func (c *messageComposer) sendFilesWith(l localization.Catalog, choice delivery)
 	caption := strings.TrimSpace(b.caption.Text())
 	if over := captionLength(caption) - c.captionLimit(); over > 0 {
 		b.modal.Toast(l.Count("files.caption_limit", over, nil))
+		return
+	}
+	if b.gif != nil {
+		c.submitGIF(l, choice)
 		return
 	}
 	way := b.way
@@ -509,7 +529,7 @@ func (c *messageComposer) layoutFilesBox(gtx layout.Context, p *chatPage, l loca
 		return
 	}
 	if b.edit == nil && !b.modal.closing && !b.viewing && !b.convert.modal.Shown() {
-		target := c.targetFor(p, b.ready() && !c.draft(c.chat).sending, len(b.files) == 1)
+		target := c.targetFor(p, b.ready() && !c.draft(c.chat).sending, len(b.files) == 1 || b.gif != nil)
 		if b.sendMenu.update(gtx, target, l, &b.send, func(choice delivery) { c.sendFilesWith(l, choice) }) {
 			gtx = gtx.Disabled()
 			if !b.sendMenu.open && !b.sendMenu.dialog.modal.Shown() {
@@ -775,7 +795,10 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 				return layout.Dimensions{}
 			}
 			title := b.title(l)
-			if b.edit != nil {
+			switch {
+			case b.gif != nil:
+				title = l.T("composer.gif_caption")
+			case b.edit != nil:
 				title = b.edit.title(l)
 			}
 			return label(gtx, title, token.TypestyleTitleMedium, sc.Surface.OnColor, 1)
@@ -784,6 +807,9 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 		layout.Rigid(measured(func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Max.Y = preview
 			gtx.Constraints.Min = image.Point{X: gtx.Constraints.Max.X}
+			if b.gif != nil {
+				return p.gifPreview(gtx, *b.gif)
+			}
 			return c.layoutFilesPreview(gtx, p, l)
 		})),
 		vspace(12),
@@ -835,7 +861,7 @@ func (c *messageComposer) layoutFilesContent(gtx layout.Context, p *chatPage, l 
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			return layout.Flex{Alignment: layout.Middle, Spacing: layout.SpaceBetween}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if e := b.edit; e != nil && (e.add == nil || len(b.files) >= e.room) {
+					if e := b.edit; b.gif != nil || e != nil && (e.add == nil || len(b.files) >= e.room) {
 						return layout.Dimensions{}
 					}
 					return textButton(gtx, &b.add, l.T("files.add"))

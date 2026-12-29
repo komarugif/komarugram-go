@@ -265,6 +265,7 @@
 "composer.emoji_category6" = "lng_emoji_category6";
 "composer.emoji_category7" = "lng_emoji_category7";
 "composer.featured" = "lng_stickers_featured_tab";
+"composer.gif_caption" = "lng_send_gif_with_caption";
 "composer.gif_limit" = "lng_saved_gif_limit_title";
 "composer.gif_limit_link" = "lng_saved_gif_limit_link";
 "composer.gif_limit_more" = "lng_saved_gif_limit_more";
