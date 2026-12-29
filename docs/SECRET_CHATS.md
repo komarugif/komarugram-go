@@ -1,12 +1,15 @@
 # Secret chats in KomaruGram
 
-**Feasibility study and implementation plan.** Native desktop clients can
+**Implementation and verification.** Native desktop clients can
 start and accept Telegram secret chats. The [public API](https://core.telegram.org/api/end-to-end)
 defines both roles and [TDLib](https://core.telegram.org/tdlib/docs/classtd_1_1td__api_1_1set_tdlib_parameters.html)
-exposes the feature through `use_secret_chats_`. Keep the existing gotd
-client per authorization. No additional client or dependency is proposed.
-The maintainer confirmed a connection to Telegram for Android with the
-first experimental UI. Repeat the live checks with the shared chat screen.
+exposes the feature through `use_secret_chats_`. Each authorization uses
+its existing gotd client.
+
+The maintainer confirmed connections with Telegram for Android and between
+two KomaruGram accounts, and verified the chat timer on devices. The latest
+attachment timers, everyday controls and resumable transfers still need the
+live checks below. The [map picker](#map-picker-decision) is deferred.
 
 ## What the user gets
 
@@ -459,3 +462,30 @@ Check that only that photo disappears on both devices at the deadline
 and that the text and the other photo have no timer.
 Then set the chat timer to 10 seconds and check that playing a short voice
 message and a round video starts each countdown independently.
+
+#### Map picker decision
+
+Use [Leaflet](https://leafletjs.com/) in a local page opened by the Mini
+Apps browser. One picker will serve ordinary and secret chats. Leaflet
+handles panning, zooming and touch gestures. The client already hosts a
+local page for its [video player](../pkg/player/chromium.go). The picker
+is planned. No Leaflet assets ship yet. Manual coordinate entry remains
+available in secret chats, including when the browser is unavailable.
+
+* Bundle the page, scripts, styles and images with `go:embed`. Pin the
+  Leaflet release and include its BSD-2-Clause license in the distribution
+  and [license inventory](THIRD_PARTY_LICENSES.md). Load scripts locally.
+* Use [`miniapp.OpenPage`](../pkg/miniapp/bridge.go) with its temporary
+  profile and Telegram transport disabled. Serve the page on loopback
+  under a random path on desktop. On Android adapt the [local asset
+  handler](../pkg/miniapp/demo_android.go) for a dedicated virtual HTTPS
+  origin. Keep account, chat and message data out of the page.
+* The tile provider is still undecided. Check its attribution and cache
+  terms. Before loading remote tiles in a secret chat, explain that the
+  provider can see the IP address and the area being viewed. Request
+  consent first. Declining leaves manual entry available.
+* Read only the chosen latitude and longitude through `Bridge.Eval`
+  from the expected local page. Validate both values in Go and confirm
+  sending in the original chat. Discard the result on cancellation,
+  account lock or a change of conversation. Close the page and its local
+  server when the picker exits.
