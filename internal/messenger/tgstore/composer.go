@@ -667,10 +667,6 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 	var date int
 	clearDraft := s.outgoingClearDraft(outgoing)
 	wireEntities := outgoing.wireEntities(msg.Entities)
-	// Telegram would otherwise choose a link from the message itself.
-	if media == nil && msg.WebPage != nil && s.SendPermissions(chat).Allows(model.SendLinkPreview) {
-		media = &tg.InputMediaWebPage{URL: msg.WebPage.URL, Optional: true}
-	}
 	if media != nil {
 		if msg.Path != "" && len(s.claimFiles(outgoing, []int{0})) == 0 {
 			return errOutgoingCancelled
@@ -690,7 +686,7 @@ func (s *Store) sendOnce(ctx context.Context, chat int64, msg model.OutgoingMess
 		}
 		res, err = api.MessagesSendMedia(ctx, req)
 	} else {
-		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: true, ClearDraft: clearDraft}
+		req := &tg.MessagesSendMessageRequest{Silent: msg.Silent, Peer: peer.input(), RandomID: msg.RandomID, Message: msg.Text, ReplyTo: replyTo, NoWebpage: !s.SendPermissions(chat).Allows(model.SendLinkPreview), ClearDraft: clearDraft}
 		req.Entities = inputEntities(wireEntities)
 		if date = s.laterDate(outgoing, sendLaterAfter); date != 0 {
 			req.SetScheduleDate(date)

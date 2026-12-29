@@ -93,7 +93,7 @@ func (p *chatPage) chatMenuActions() []chatMenuAction {
 		out = append(out, chatMenuSearch)
 	}
 	out = append(out, chatMenuInfo)
-	if p.composer != nil && p.composer.source != nil && p.kind != model.KindSaved {
+	if p.composer != nil && p.composer.source != nil && p.kind != model.KindSaved && p.composer.permissions(p.chat).Any(model.SendText|model.SendAttachments) {
 		out = append(out, chatMenuSilent)
 	}
 	if source, ok := p.source.(historyTimerStore); ok && p.threadRoot == 0 && source.CanSetHistoryTimer(p.chat) {

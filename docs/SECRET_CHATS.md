@@ -306,8 +306,8 @@ to Telegram via `messages.getWebPagePreview`. It omits the surrounding
 text and chat identity. Cancelling after this request cannot recall the URL.
 The sender can still send plain text. If sent with a preview, only the URL
 goes in the encrypted web page field. The sender keeps the text card locally.
-The recipient can request a preview separately. Cloud chats use the same
-prompt for new text messages and specify the approved URL explicitly.
+The recipient can request a preview separately. Cloud chats keep the
+automatic previews Telegram makes.
 
 **Manual Android checkpoint**
 

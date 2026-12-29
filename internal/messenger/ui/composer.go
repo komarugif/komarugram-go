@@ -443,7 +443,7 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 	if d.sending || c.source == nil {
 		return
 	}
-	msg.Silent = d.silent
+	msg.Silent = msg.Silent || d.silent
 	if d.reply != nil && msg.ReplyTo == 0 {
 		msg.ReplyTo = d.reply.Key.MessageID
 	}
@@ -516,7 +516,9 @@ func (c *messageComposer) submitText() {
 	if c.consent.modal.Shown() {
 		return
 	}
-	if c.previewSource() != nil && (model.IsSecretDialog(c.chat) || c.permissions(c.chat).Allows(model.SendLinkPreview)) {
+	// Telegram makes the preview of an ordinary message itself. Of a secret
+	// one it learns the link only if the user lets it.
+	if model.IsSecretDialog(c.chat) && c.previewSource() != nil {
 		if target := previewURL(msg.Text, msg.Entities); target != "" {
 			c.consent.open(c.chat, target, &msg)
 			c.invalidate()

@@ -99,31 +99,19 @@ func TestSecretLargeSource(t *testing.T) {
 	}
 }
 
-func TestCloudPreviewChoice(t *testing.T) {
+// An ordinary chat has the previews Telegram makes, without asking.
+func TestCloudPreview(t *testing.T) {
 	s := testStore(t)
 	s.history.peers[5] = peerRecord{Kind: "user", ID: 5, Hash: 55}
-	const chosen = "https://example.org/second"
-	msg := model.OutgoingMessage{RandomID: 1, Text: "https://example.org/first " + chosen}
-	var plain, preview bool
+	var sent *tg.MessagesSendMessageRequest
 	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
-		switch r := in.(type) {
-		case *tg.MessagesSendMessageRequest:
-			plain = r.NoWebpage && r.RandomID == 1
+		if r, ok := in.(*tg.MessagesSendMessageRequest); ok {
+			sent = r
 			return &tg.UpdateShortSentMessage{ID: 9, Date: 10}, nil
-		case *tg.MessagesSendMediaRequest:
-			page, ok := r.Media.(*tg.InputMediaWebPage)
-			preview = ok && page.URL == chosen && r.RandomID == 2 && r.Message == msg.Text
-			return &tg.UpdateShortSentMessage{ID: 10, Date: 11}, nil
-		default:
-			return nil, errNotConnected
 		}
+		return nil, errNotConnected
 	})
-	if err := s.Send(t.Context(), 5, msg); err != nil || !plain {
-		t.Fatal("automatic preview enabled", err)
-	}
-	msg.RandomID = 2
-	msg.WebPage = &model.WebPreview{URL: chosen}
-	if err := s.Send(t.Context(), 5, msg); err != nil || !preview {
-		t.Fatal("approved link missing", err)
+	if err := s.Send(t.Context(), 5, model.OutgoingMessage{RandomID: 1, Text: "https://example.org/first"}); err != nil || sent == nil || sent.NoWebpage {
+		t.Fatal("no preview in an ordinary chat", err)
 	}
 }
