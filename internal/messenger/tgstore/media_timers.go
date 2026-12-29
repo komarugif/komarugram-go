@@ -87,9 +87,60 @@ func (s *Store) OpenTimedMedia(m model.Message) (time.Time, bool) {
 	if first {
 		// Photos need a receipt even when the server omitted media_unread.
 		m.MediaUnread = true
-		s.ReadContents(m)
+		if cache := s.Cache(); cache == nil || !cache.KeepsDeleted() || !s.keepTimedPictures(m) {
+			s.ReadContents(m)
+		}
 	}
 	return until, ok
+}
+
+// timedPicturesTime is how long the receipt of an opened attachment waits for
+// its pictures.
+const timedPicturesTime = 15 * time.Second
+
+// keepTimedPictures reads the pictures that go with m, opened just now and to
+// be kept once its time is out: a video's poster and a photo's smaller sizes.
+// Until then the history shows none of them, only the blurred preview, and
+// after the receipt Telegram may give them no more. The receipt goes once
+// they have come. It reports false if the account is closing.
+func (s *Store) keepTimedPictures(m model.Message) bool {
+	c, q := s.history, &s.mediaTimers
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closing {
+		return false
+	}
+	q.mu.Lock()
+	stop := q.stop
+	q.mu.Unlock()
+	pictures := slices.Clone(m.Media.Variants)
+	if t := m.Media.Thumbnail; t != nil {
+		pictures = append(append(pictures, t.Variants...), *t)
+	}
+	c.wg.Go(func() {
+		defer s.ReadContents(m)
+		defer crash.Recover("pictures of a timed attachment", nil)
+		ctx, cancel := context.WithTimeout(context.Background(), timedPicturesTime)
+		defer cancel()
+		go func() {
+			select {
+			case <-stop:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		var group sync.WaitGroup
+		for _, picture := range pictures {
+			group.Go(func() {
+				defer crash.Recover("picture of a timed attachment", nil)
+				target := m.WithMedia(&picture)
+				target.Kind = model.MessagePhoto
+				_, _ = s.Media(ctx, target)
+			})
+		}
+		group.Wait()
+	})
+	return true
 }
 
 func (s *Store) startMediaTimer(m model.Message, now time.Time) (time.Time, bool, bool) {

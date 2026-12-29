@@ -1399,7 +1399,9 @@ func (v *mediaViewer) layoutCurrent(gtx layout.Context, item model.Message, stag
 	var status chatmedia.Status
 	if decodable {
 		// A GIF opened plays, with animations off too: it was asked for.
+		v.full.SetAutomatic(video && item.ExpiredMedia()) // its poster may be lost
 		status = v.full.StatusFit(m, animate || item.Kind == model.MessageGIF, box, false)
+		v.full.SetAutomatic(false)
 	}
 	// The video of a profile photo plays over the photo, and what fails of it leaves the
 	// photo: it is no failure to tell. As a GIF opened, it plays with animations off too:

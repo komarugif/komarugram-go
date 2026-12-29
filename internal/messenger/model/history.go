@@ -321,6 +321,12 @@ func (m Message) TimedMedia() bool {
 	return m.MediaTTL > 0 && !m.Outgoing && !m.Deleted && m.Media != nil && m.Key.ChatID > 0 && m.Key.MessageID > 0
 }
 
+// ExpiredMedia is a timed attachment kept after its time was out: Telegram has
+// none of it to give any more, and what the account lacks of it stays lacking.
+func (m Message) ExpiredMedia() bool {
+	return m.MediaTTL > 0 && m.Deleted && m.Media != nil
+}
+
 // MediaTimers starts the clock at the first displayed frame or playback.
 // A zero deadline with an active timer means the view lasts until close.
 type MediaTimers interface {

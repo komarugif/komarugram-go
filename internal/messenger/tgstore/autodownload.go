@@ -116,7 +116,7 @@ func (s *Store) autoRule(chat int64) (rule model.AutoRule, ok bool) {
 
 // autoAllows tells whether the media of m download on their own.
 func (s *Store) autoAllows(m model.Message) bool {
-	if m.TimedMedia() {
+	if m.TimedMedia() || m.ExpiredMedia() {
 		return false
 	}
 	rule, ok := s.autoRule(m.Key.ChatID)

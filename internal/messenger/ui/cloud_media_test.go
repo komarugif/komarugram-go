@@ -3,7 +3,13 @@
 package ui
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image/png"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +106,58 @@ func TestCloudMediaTile(t *testing.T) {
 		h.press(pointer.ButtonPrimary, f32.Pt(float32(box.Min.X+box.Dx()/3), float32(box.Min.Y+box.Dy()/3)))
 		if opened != 1 || h.page.rows[2].mediaRevealed {
 			t.Fatal("timed photo was revealed inline or failed to open directly")
+		}
+	})
+}
+
+// lostPictures has the photo opened before its time was out, and nothing else
+// of what the timers have ended.
+type lostPictures struct {
+	*menuStore
+	asked atomic.Int64
+}
+
+func (s *lostPictures) Media(ctx context.Context, m model.Message) ([]byte, error) {
+	if m.Media.ID == "photo/9/x" {
+		var b bytes.Buffer
+		err := png.Encode(&b, gradientImage(320, 180, 1))
+		return b.Bytes(), err
+	}
+	if model.IsAutomatic(ctx) {
+		return nil, model.ErrNotAutomatic
+	}
+	s.asked.Add(1)
+	return nil, errors.New("FILE_REFERENCE_EXPIRED")
+}
+
+// An attachment kept after its time is out shows what there is of it: the
+// photo opened, not a size of it that never came, and a video whose poster is
+// lost its preview. Nothing is asked for again, and no failure told.
+func TestExpiredMediaTile(t *testing.T) {
+	skipFrames(t)
+	rendering(t, func(t *testing.T) {
+		store := &lostPictures{}
+		h := newMenuHarnessOn(t, func(_ *menuStore, messages []model.Message) {
+			for i, kind := range []model.MessageKind{model.MessagePhoto, model.MessageVideo, model.MessageRound} {
+				m := &messages[len(messages)-1-i]
+				m.Text, m.Kind, m.MediaTTL, m.Deleted = "", kind, 10, true
+				m.Media = &model.MessageMedia{ID: "photo/9/x", MIMEType: "image/jpeg", Width: 320, Height: 180, Size: 10,
+					Variants: []model.MessageMedia{{ID: "photo/9/m", Width: 319, Height: 179}}}
+				if kind != model.MessagePhoto {
+					m.Media = &model.MessageMedia{ID: fmt.Sprintf("document/%d", kind), MIMEType: "video/mp4", Width: 320, Height: 180, Size: 10, Duration: time.Second,
+						Thumbnail: &model.MessageMedia{ID: fmt.Sprintf("document/%d/thumb", kind), Width: 320, Height: 180}}
+				}
+			}
+		}, func(s *menuStore) model.ConversationStore { store.menuStore = s; return store })
+		h.kind = model.KindUser
+		h.settle(t)
+		waitFor(t, "the photo", func() { h.settle(t) }, func() bool { n, _ := h.page.media.Stats(); return n > 0 })
+		for range 10 {
+			time.Sleep(20 * time.Millisecond)
+			h.settle(t)
+		}
+		if n := store.asked.Load(); n != 0 || h.page.toast.Text() != "" {
+			t.Fatalf("asked %d times, told %q", n, h.page.toast.Text())
 		}
 	})
 }

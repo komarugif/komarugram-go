@@ -165,7 +165,9 @@ func (p *chatPage) roundLayout(gtx layout.Context, r *messageRow, m model.Messag
 	} else if thumb := m.Media.Thumbnail; im == nil && thumb != nil {
 		target := m
 		target.Kind, target.Media = model.MessagePhoto, thumb
+		p.media.SetAutomatic(m.ExpiredMedia())
 		status := p.media.StatusFit(target, animate, size, true)
+		p.media.SetAutomatic(false)
 		im, thumbErr = status.Frame, status.Err
 		if im == nil {
 			im = status.Preview

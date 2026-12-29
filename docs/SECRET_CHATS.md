@@ -311,6 +311,9 @@ guarantee memory erasure or screenshot prevention.
   their tile and in the viewer. The ring gives off sparks as in Android's
   `TimerParticles` (`countdown_sparks.go`), beside a time in its last ten
   seconds only: a line may count for a week.
+* There is no spoiler for a photo or a video: the layer has one for text
+  alone, and Android hides the item in a secret chat too
+  (`ChatAttachAlertPhotoLayout`). A timer is what covers a picture here.
 * A timed file comes whole before it opens. How far it came shows on the
   file itself, in the ring an upload has, and a click there stops it before
   the timer starts (`chatPage.transferring`).

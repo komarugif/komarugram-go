@@ -5,11 +5,15 @@ package tgstore
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gotd/td/bin"
+	"github.com/gotd/td/telegram"
 	"github.com/gotd/td/tg"
 
 	"komarugram/internal/messenger/model"
@@ -47,6 +51,98 @@ func awaitMediaExpiry(t *testing.T, s *Store, m model.Message) {
 			t.Fatal("timer still running")
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+// Kept after its time is out, an attachment is shown with pictures the history
+// had no use for before: a video's poster, a photo's smaller sizes. They come
+// while Telegram still gives them, before it is told that it was opened.
+func TestCloudMediaPictures(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		s := testStore(t)
+		s.SetKeep(model.Keep{Deleted: keep})
+		s.SetGhost(model.Ghost{SendRead: true})
+		read := make(chan struct{})
+		var mu sync.Mutex
+		var files []string
+		s.history.pool = testMediaPool{tg.NewClient(telegram.InvokeFunc(func(_ context.Context, in bin.Encoder, out bin.Decoder) error {
+			mu.Lock()
+			defer mu.Unlock()
+			select {
+			case <-read:
+				return errors.New("asked for after the receipt")
+			default:
+			}
+			size := ""
+			switch l := in.(*tg.UploadGetFileRequest).Location.(type) {
+			case *tg.InputPhotoFileLocation:
+				size = "photo " + l.ThumbSize
+			case *tg.InputDocumentFileLocation:
+				size = "video " + l.ThumbSize
+			}
+			files = append(files, size)
+			var b bin.Buffer
+			if err := (&tg.UploadFile{Type: &tg.StorageFileJpeg{}, Bytes: []byte("abc")}).Encode(&b); err != nil {
+				return err
+			}
+			return out.Decode(&b)
+		}))}
+		s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+			if _, ok := in.(*tg.MessagesReadMessageContentsRequest); ok {
+				mu.Lock()
+				close(read)
+				mu.Unlock()
+			}
+			return &tg.MessagesAffectedMessages{}, nil
+		})
+		s.rememberPeers([]tg.UserClass{&tg.User{ID: 5, FirstName: "Ann"}}, nil)
+		s.history.histories[5] = &model.History{}
+		sizes := []tg.PhotoSizeClass{&tg.PhotoSize{Type: "m", W: 10, H: 10, Size: 3}, &tg.PhotoSize{Type: "x", W: 80, H: 80, Size: 3}}
+		message := func(id int, media tg.MessageMediaClass) model.Message {
+			raw := &tg.Message{ID: id, PeerID: &tg.PeerUser{UserID: 5}, Date: id, Media: media}
+			if err := s.Handle(t.Context(), &tg.UpdateShort{Update: &tg.UpdateNewMessage{Message: raw}}); err != nil {
+				t.Fatal(err)
+			}
+			return shown(t, s, 5, model.MessageID(id))
+		}
+		m := message(10, &tg.MessageMediaPhoto{TTLSeconds: 10, Photo: &tg.Photo{ID: 91, DCID: 2, Sizes: sizes}})
+		if keep {
+			m = message(11, &tg.MessageMediaDocument{TTLSeconds: 10, Document: &tg.Document{ID: 92, DCID: 2, Size: 3, MimeType: "video/mp4", Thumbs: sizes,
+				Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeVideo{W: 80, H: 80, Duration: 1}}}})
+		}
+		if _, ok := s.OpenTimedMedia(m); !ok {
+			t.Fatal("not opened")
+		}
+		select {
+		case <-read:
+		case <-time.After(10 * time.Second):
+			t.Fatal("no receipt")
+		}
+		mu.Lock()
+		got := slices.Clone(files)
+		mu.Unlock()
+		if !keep {
+			if len(got) != 0 {
+				t.Fatal("pictures of what is not kept", got)
+			}
+			continue
+		}
+		if m.Media.Thumbnail == nil || len(got) == 0 {
+			t.Fatal("no poster before the receipt", got)
+		}
+		s.mediaTimers.mu.Lock()
+		s.mediaTimers.items[0].Until = time.Now()
+		s.mediaTimers.signal()
+		s.mediaTimers.mu.Unlock()
+		awaitMediaExpiry(t, s, m)
+		kept := shown(t, s, 5, 11)
+		if !kept.Deleted || kept.Media.Thumbnail == nil {
+			t.Fatal("not kept")
+		}
+		poster := kept.WithMedia(kept.Media.Thumbnail)
+		if b, err := s.CachedMedia(t.Context(), poster); err != nil || string(b) != "abc" {
+			t.Fatalf("the poster is asked of Telegram again: %q %v", b, err)
+		}
 	}
 }
 

@@ -215,7 +215,8 @@ func (p *chatPage) mediaTile(gtx layout.Context, r *messageRow, m model.Message,
 		// Nobody asked for a photo or a GIF that comes to the screen: the
 		// settings say whether it downloads. The poster of a video and a
 		// sticker are not theirs to say.
-		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker)
+		// Nothing is asked of Telegram for what a timer has ended.
+		p.media.SetAutomatic(!video && m.Kind != model.MessageSticker || m.ExpiredMedia())
 		// An inline GIF may fetch frames for playback. Keep the local still
 		// visible while those frames start arriving.
 		if spoiler {
@@ -626,8 +627,12 @@ func mediaPlate(gtx layout.Context, text string) layout.Dimensions {
 // that covers a tile of size pixels. It is kept per row, so drawing a tile
 // does not allocate; the blurred preview is the original's.
 func (r *messageRow) tileMedia(m model.Message, size image.Point) model.Message {
-	if r.tile.Media == nil || r.tileSize != size || r.tile.Key != m.Key {
+	if r.tile.Media == nil || r.tileSize != size || r.tile.Key != m.Key || r.tile.Deleted != m.Deleted {
 		variant := *m.Media.Variant(size.X, size.Y)
+		if m.ExpiredMedia() {
+			// Kept after its time was out: the one opened is what there is.
+			variant = *m.Media
+		}
 		if variant.Preview == nil {
 			variant.Preview = m.Media.Preview
 		}
