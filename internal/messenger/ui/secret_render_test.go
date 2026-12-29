@@ -61,7 +61,9 @@ func (d *privateDemo) SecretMedia(_ context.Context, m model.Message) ([]byte, e
 	if m.Key.ChatID != model.SecretDialogID(d.state.ID) || m.Media == nil || len(d.photo) == 0 {
 		return nil, secretchat.ErrOperation
 	}
-	return d.photo, nil
+	// Each read owns its plaintext. Closing the prefetch stream clears
+	// that buffer before the viewer reads the same photo again.
+	return slices.Clone(d.photo), nil
 }
 func (d *privateDemo) SecretPicker(context.Context, model.PickerTab) (model.PickerPage, error) {
 	return model.PickerPage{}, nil
@@ -1114,6 +1116,13 @@ func TestSecretTimedPhoto(t *testing.T) {
 		if len(v.items) != 1 || v.isStory(v.items[0]) {
 			t.Fatal("expected a single private photo, without stories or gallery neighbours")
 		}
+		waitFor(t, "the viewer to decode the timed photo", h.frame, func() bool {
+			status := v.full.StatusFit(v.items[0], false, h.size, false)
+			if status.Err != nil {
+				t.Fatal(status.Err)
+			}
+			return status.Frame != nil
+		})
 		deadline := time.Unix(p.messages[3].Expires, 0)
 		for _, left := range []time.Duration{4, 1} {
 			h.now = deadline.Add(-left * time.Second)
