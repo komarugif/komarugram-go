@@ -496,7 +496,12 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 				p.overChat.menuDo(gtx, a, m, l)
 			}
 			return
-		case actionEdit, actionSendNow, actionReschedule, actionDelete:
+		case actionEdit:
+			if part, ok := p.editablePart(m); ok {
+				p.composer.startEdit(gtx, p.chat, part, p.kind)
+			}
+			return
+		case actionSendNow, actionReschedule, actionDelete:
 			if p.selection.selected[m.Key.MessageID] {
 				parts = p.selectedParts()
 			}

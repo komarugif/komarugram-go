@@ -4,7 +4,6 @@ package ui
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"gio-mw/token"
@@ -64,10 +63,6 @@ type scheduledAction struct {
 	modal           modal
 	cancel, confirm surface
 	schedule        scheduleDialog
-	field           *textField
-	original        model.Message
-	text            string
-	entities        []model.Entity
 	done            <-chan error
 }
 
@@ -103,17 +98,6 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 				d.schedule.repeat, d.schedule.originalRepeat = i, 0
 			}
 		}
-	case actionEdit:
-		if len(parts) != 1 || !model.EditableScheduled(parts[0], p.kind) {
-			return
-		}
-		d.original = parts[0]
-		d.text, d.entities = d.original.Text, d.original.Entities
-		d.field = newTextField(0, "")
-		d.field.editor.SingleLine, d.field.editor.Submit = false, false
-		fillField(&d.field.editor, d.text)
-		d.modal.field = &d.field.editor
-		d.modal.Open()
 	case actionSendNow, actionDelete:
 		d.modal.Open()
 	default:
@@ -121,7 +105,7 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 	}
 }
 
-func (v *scheduledView) submit(edit model.ScheduledEdit) {
+func (v *scheduledView) submit(when model.Schedule) {
 	p := v.page.overChat
 	store, ok := p.source.(model.ScheduledMessagesStore)
 	if !ok || p.frozen.Frozen() || v.action.done != nil {
@@ -143,8 +127,8 @@ func (v *scheduledView) submit(edit model.ScheduledEdit) {
 			done <- store.SendScheduledMessages(ctx, chat, ids)
 		case actionDelete:
 			done <- store.DeleteScheduledMessages(ctx, chat, ids)
-		case actionEdit, actionReschedule:
-			done <- store.EditScheduledMessage(ctx, chat, ids[0], edit)
+		case actionReschedule:
+			done <- store.EditScheduledMessage(ctx, chat, ids[0], model.ScheduledEdit{Schedule: when})
 		}
 	}()
 }
@@ -175,7 +159,7 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 	}
 	if d.schedule.modal.Shown() {
 		if when, ok := d.schedule.update(gtx, l); ok {
-			v.submit(model.ScheduledEdit{Schedule: when})
+			v.submit(when)
 		}
 		d.schedule.layout(gtx, l)
 		return
@@ -184,30 +168,10 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 		return
 	}
 	if !d.modal.closing && d.done == nil {
-		if d.field != nil {
-			d.field.Submitted(gtx)
-			if text := d.field.Text(); text != d.text {
-				caret, _ := d.field.editor.Selection()
-				d.entities = shiftEntities(d.text, text, d.entities, caret)
-				d.text = text
-			}
-		}
 		if d.cancel.Clicked(gtx) {
 			d.modal.Close()
 		} else if d.confirm.Clicked(gtx) {
-			switch {
-			case d.field == nil:
-				v.submit(model.ScheduledEdit{})
-			case d.text == d.original.Text:
-				d.modal.Close()
-			default:
-				if err := model.CheckEdit(d.original, d.text); err != nil {
-					d.modal.Toast(editErrorText(err, l))
-				} else {
-					text := d.text
-					v.submit(model.ScheduledEdit{Text: &text, Entities: slices.Clone(d.entities)})
-				}
-			}
+			v.submit(model.Schedule{})
 		}
 	}
 	d.modal.Layout(gtx, d.done != nil, func(gtx layout.Context) layout.Dimensions {
@@ -221,14 +185,8 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 			if d.kind == actionDelete {
 				title, action = l.Count("delete.sure", len(d.ids), nil), "menu.delete"
 			}
-			if d.field != nil {
-				title, action = l.T("menu.edit"), "composer.save"
-			}
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					if d.field != nil {
-						return d.field.Layout(gtx, title, false)
-					}
 					return label(gtx, title, token.TypestyleTitleMedium, scheme(gtx).Surface.OnColor, 0)
 				}), vspace(16),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {

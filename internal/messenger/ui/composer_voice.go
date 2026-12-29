@@ -73,6 +73,8 @@ type voicePick struct {
 	path string
 	note model.VoiceNote
 	err  error
+	// queued is set for one chosen on the page of scheduled messages.
+	queued bool
 }
 
 // voiceRecording holds one voice or video message, as Telegram Desktop's
@@ -152,7 +154,7 @@ func (c *messageComposer) chooseVoiceFile(l localization.Catalog) {
 		return
 	}
 	c.choosing = true
-	ctx, chat, choose := c.ctx, c.chat, c.voice.choose
+	ctx, chat, choose, queued := c.ctx, c.chat, c.voice.choose, c.queue != nil
 	name, noFFmpeg, badFile := l.T("record.audio_files"), l.T("record.no_ffmpeg"), l.T("record.bad_file")
 	go func() {
 		defer crash.Recover("choose voice file", func(e *crash.Panic) {
@@ -163,7 +165,7 @@ func (c *messageComposer) chooseVoiceFile(l localization.Catalog) {
 			}
 		})
 		f := choose(ctx, name)
-		pick := voicePick{chat: chat, path: f.path}
+		pick := voicePick{chat: chat, path: f.path, queued: queued}
 		switch {
 		case errors.Is(f.err, errNoChooser):
 			pick.err = errors.New(noFFmpeg)
@@ -327,6 +329,7 @@ func (c *messageComposer) updateRecording(gtx layout.Context, l localization.Cat
 			return
 		}
 		if send || r.rec.Full() {
+			r.waiting = c.queue != nil
 			c.finishRecording()
 			return
 		}
@@ -477,12 +480,16 @@ func (c *messageComposer) recordDelivery(gtx layout.Context, p *chatPage, l loca
 	case recordReview:
 		if r.waiting {
 			r.waiting = false
-			m.show(gtx, target)
+			if target.asks {
+				m.want = true
+			} else {
+				m.show(gtx, target)
+			}
 		}
 		return m.update(gtx, target, l, &c.send, func(choice delivery) { c.sendRecording(gtx, choice) })
 	case recordActive:
 		m.hold.input = c.touch
-		if _, pressed := m.hold.Update(gtx, &m.hit); pressed {
+		if _, pressed := m.hold.Update(gtx, &m.hit); pressed || target.asks && c.send.Clicked(gtx) {
 			c.send.Clicked(gtx)
 			r.waiting = true
 			if r.round == nil {

@@ -103,14 +103,29 @@ func (c *messageComposer) saveEdit(chat int64) {
 	if d.editing == nil || d.sending {
 		return
 	}
-	editor, ok := c.source.(model.MessageEditor)
-	if !ok {
-		return
-	}
 	m := *d.editing
 	text := d.editor.Text()
 	entities := model.SortEntities(d.entities)
-	if !model.Editable(m, d.editKind, time.Now(), editor.EditTimeLimit()) {
+	var save func(context.Context) error
+	editable := false
+	if m.Scheduled != nil {
+		store, ok := c.source.(model.ScheduledMessagesStore)
+		if !ok {
+			return
+		}
+		editable = model.EditableScheduled(m, d.editKind)
+		save = func(ctx context.Context) error {
+			return store.EditScheduledMessage(ctx, chat, m.Scheduled.ID, model.ScheduledEdit{Text: &text, Entities: entities})
+		}
+	} else {
+		editor, ok := c.source.(model.MessageEditor)
+		if !ok {
+			return
+		}
+		editable = model.Editable(m, d.editKind, time.Now(), editor.EditTimeLimit())
+		save = func(ctx context.Context) error { return editor.EditMessage(ctx, m.Key, text, entities) }
+	}
+	if !editable {
 		d.err = model.ErrEditForbidden
 		return
 	}
@@ -138,7 +153,7 @@ func (c *messageComposer) saveEdit(chat int64) {
 		})
 		ctx, cancel := context.WithTimeout(c.ctx, time.Minute)
 		defer cancel()
-		err := editor.EditMessage(ctx, m.Key, text, entities)
+		err := save(ctx)
 		select {
 		case c.edits <- editResult{chat: chat, msg: m, err: err}:
 			c.invalidate()
@@ -193,6 +208,10 @@ func (p *chatPage) lastEditable() (model.Message, bool) {
 // editablePart is the part of m that its edit edits: m, or the part of an
 // album that has the caption, when the account may edit it.
 func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
+	if p.queue != nil {
+		ok := p.composer != nil && !p.frozen.Frozen() && len(m.Attachments) == 0 && m.Scheduled != nil && m.Scheduled.ID > 0 && model.EditableScheduled(m, p.kind)
+		return m, ok
+	}
 	editor, ok := p.source.(model.MessageEditor)
 	if !ok || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
 		return model.Message{}, false
@@ -219,11 +238,18 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 	if d == nil || d.editing == nil || p == nil {
 		return
 	}
+	found := false
 	for _, m := range p.messages {
 		for _, part := range messageParts(m) {
-			if part.Key != d.editing.Key {
+			same := part.Key == d.editing.Key
+			if part.Scheduled != nil && d.editing.Scheduled != nil {
+				// The rows of the queue may change their keys.
+				same = part.Scheduled.ID == d.editing.Scheduled.ID
+			}
+			if !same {
 				continue
 			}
+			found = true
 			if part.Deleted {
 				c.endEdit(chat)
 				p.toast.Show(l.T("composer.edit_deleted"))
@@ -234,6 +260,11 @@ func (c *messageComposer) updateEdit(chat int64, p *chatPage, l localization.Cat
 				d.editing = &fresh
 			}
 		}
+	}
+	if d.editing.Scheduled != nil && !found && !d.sending {
+		// The queue is loaded whole: it was sent or deleted.
+		c.endEdit(chat)
+		p.toast.Show(l.T("composer.edit_deleted"))
 	}
 }
 

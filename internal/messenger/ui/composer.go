@@ -77,7 +77,10 @@ type featuredPackResult struct {
 	err        error
 }
 type messageComposer struct {
-	sendMenu    sendMenu
+	sendMenu sendMenu
+	// queue is set while the composer is on the page of scheduled messages:
+	// what it sends asks for a date, and tells the chat nothing.
+	queue       *scheduledView
 	audioReturn *inlineAudioReturn
 	inline      inlinePanel
 	// inlineDismissed is the track link whose implicit inline panel the
@@ -451,6 +454,11 @@ func (c *messageComposer) submit(chat int64, msg model.OutgoingMessage) {
 		d.err = err
 		return
 	}
+	if c.queue != nil && msg.Schedule.IsZero() {
+		c.sendMenu.asked = &msg
+		c.invalidate()
+		return
+	}
 	d.text = d.editor.Text()
 	draft := msg.Text
 	if msg.Inline != nil {
@@ -538,7 +546,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 	}
 	d.pending = nil
 	d.err = nil
-	if g, ok := c.source.(model.GhostStore); ok && strings.TrimSpace(next) != "" {
+	if g, ok := c.source.(model.GhostStore); ok && c.queue == nil && strings.TrimSpace(next) != "" {
 		g.SendAction(c.chat, model.ActionTyping)
 	}
 }
@@ -550,7 +558,7 @@ func (c *messageComposer) textChanged(d *messageDraft) {
 func (c *messageComposer) tellAction(chat int64) {
 	g, ok := c.source.(model.GhostStore)
 	switch {
-	case !ok:
+	case !ok || c.queue != nil:
 	case c.recording != nil && c.recording.round != nil:
 		if c.control.phase == recordActive {
 			g.SendAction(c.recording.chat, model.ActionRecordRound)
@@ -606,7 +614,7 @@ func (c *messageComposer) paidHidden(gtx layout.Context, chat int64) bool {
 }
 
 func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.Catalog, p *chatPage) {
-	c.walletInUserChat = p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
+	c.walletInUserChat = c.queue == nil && p.kind == model.KindUser && p.threadRoot == 0 && !p.frozen.Frozen()
 	if hide := c.paidHidden(gtx, chat); hide != c.hidingPaid {
 		c.hidingPaid = hide
 		c.page, c.pageLoaded = model.PickerPage{}, false
@@ -710,7 +718,9 @@ func (c *messageComposer) update(gtx layout.Context, chat int64, l localization.
 			c.choosing = false
 			if p.err != nil {
 				c.draft(p.chat).err = p.err
-			} else if p.path != "" {
+			} else if p.path != "" && (!p.queued || c.queue != nil) {
+				// Chosen on the page of scheduled messages, it does not go
+				// at once from the chat.
 				note := p.note
 				c.submit(p.chat, model.OutgoingMessage{Path: p.path, Voice: &note})
 			}
@@ -745,6 +755,9 @@ drained:
 	c.enforcePermissions(gtx)
 	permissions := c.permissions(chat)
 	d := c.draft(chat)
+	// Before the menu of Send, which may take the frame: a composer not seen
+	// drops its recording (App.Layout).
+	c.control.visible = true
 	if c.updateSendMenu(gtx, p, d, l) {
 		return
 	}
@@ -1198,7 +1211,11 @@ func (c *messageComposer) Layout(gtx layout.Context, chat int64, l localization.
 		// Telegram Desktop.
 		c.askDelete = nil
 		parts := []model.Message{*m}
-		p.openDeleteParts(gtx, parts, p.rightsFor(parts))
+		if p.queue != nil {
+			p.queue.ask(gtx, actionDelete, parts)
+		} else {
+			p.openDeleteParts(gtx, parts, p.rightsFor(parts))
+		}
 	}
 	if p.frozen.Frozen() {
 		// A frozen account cannot send: the bar tells why, as Telegram

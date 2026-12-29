@@ -132,11 +132,25 @@ func (p *chatPage) openScheduled() {
 	p.closeEdits()
 	v.start(p, &v.history, "schedule.empty", "schedule.failed")
 	v.page.queue = v
+	// The chat's own composer, with its draft: here it schedules what it
+	// sends (messageComposer.queue), and edits what is scheduled.
+	p.composer.queue, v.page.composer = v, p.composer
 	v.publish(p.threadRoot)
 	p.invalidate()
 }
 
 func (v *scheduledView) close() {
+	if v.open() && v.page.composer != nil {
+		c := v.page.composer
+		// What was edited or recorded here has no place in the chat.
+		if d := c.drafts[v.chat]; d != nil && d.editing != nil {
+			c.endEdit(v.chat)
+		}
+		c.cancelRecording()
+		c.files.close()
+		c.sendMenu, c.form = sendMenu{}, 0
+		c.queue, v.page.composer = nil, nil
+	}
 	v.overlayView.close()
 	v.action = scheduledAction{}
 }

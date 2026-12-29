@@ -1936,6 +1936,14 @@ selection bar. The list assigns negative row numbers in delivery order, and
 a message keeps its own while others come and go. What the user deletes
 (`scheduledView.erase`) leaves with the effect of a deleted message in a
 chat, and what is sent only goes.
+
+The page has the chat's own composer (`messageComposer.queue`), with its
+draft. Whatever it sends asks for the date: `submit` keeps a message without
+one for the calendar, and the box of files and a recording ask before they
+let go of what they hold (`sendTarget.asks`). A new way to send goes through
+`submit`. "Edit" edits in the field, and the edit ends with the page.
+Typing there tells the chat nothing.
+
 Use the `ScheduledID` from the attached queue entry for every operation.
 A negative queue ID identifies a local request Telegram has not taken. On
 its way it shows the sending mark and how far its file went, and can be
@@ -1946,7 +1954,8 @@ Capture those IDs before showing a confirmation, since updates from other
 devices can reorder the list. Rescheduling reuses `scheduleDialog` with
 the original time and repeat period. Render these states with
 `COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
-`queue-edit`, `queue-reschedule`, `queue-failed` or `queue-send`.
+`queue-edit`, `queue-new`, `queue-reschedule`, `queue-failed` or
+`queue-send`.
 
 ## Composer permissions
 

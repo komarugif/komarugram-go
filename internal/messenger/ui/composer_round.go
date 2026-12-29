@@ -180,7 +180,6 @@ func (b *recordControl) cancelHold() {
 
 func (c *messageComposer) updateButton(gtx layout.Context, l localization.Catalog) {
 	b := &c.control
-	b.visible = true
 	clicked := false
 	for c.micClick.Clicked(gtx) {
 		clicked = true

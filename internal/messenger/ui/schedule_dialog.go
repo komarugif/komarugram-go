@@ -68,6 +68,14 @@ func (d *scheduleDialog) open(now time.Time, reminder, premium bool) {
 	d.modal.Open()
 }
 
+// silence sets whether the message goes without a sound, where it is asked.
+func (d *scheduleDialog) silence(on bool) {
+	if d.notify != nil && on {
+		d.silent = true
+		d.notify.SetValues([]string{"silent"})
+	}
+}
+
 func (d *scheduleDialog) choose(on bool) {
 	d.choosing = on
 	d.list.Position = layout.Position{}

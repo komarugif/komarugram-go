@@ -367,7 +367,7 @@ func (c *messageComposer) chooseWith(gtx layout.Context, tab model.PickerTab, it
 			// The keyboard of the screen would cover the picker.
 			gtx.Execute(key.FocusCmd{Tag: &d.editor})
 		}
-	} else if choice.when.At.IsZero() && c.asksConfirmation(tab) {
+	} else if choice.when.At.IsZero() && c.queue == nil && c.asksConfirmation(tab) {
 		// Choosing an explicit date already requires confirmation in the calendar.
 		c.sendConfirm.ask(tab, item, choice)
 		c.pickerOpen = false

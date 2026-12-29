@@ -34,6 +34,12 @@ type sendMenu struct {
 	dialog                    scheduleDialog
 	media                     *model.OutgoingMessage
 	tab                       model.PickerTab
+	// asked is a message the page of scheduled messages has to ask the date
+	// of (submit), and media with ready set goes as it is once it has one.
+	// want asks the date of what this Send sends, as a click on it does
+	// there (sendTarget.asks).
+	asked       *model.OutgoingMessage
+	ready, want bool
 }
 
 func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
@@ -51,7 +57,11 @@ func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
 // repeats tells whether what Send sends may repeat: one message, and no
 // bot's result.
 func (d *messageDraft) repeats() bool {
-	return d.pending == nil || d.pending.InlineChoice() == nil && (d.pending.Files == nil || len(d.pending.Files.Paths) == 1)
+	return d.pending == nil || repeats(*d.pending)
+}
+
+func repeats(msg model.OutgoingMessage) bool {
+	return msg.InlineChoice() == nil && (msg.Files == nil || len(msg.Files.Paths) == 1)
 }
 
 // A forward's delivery options belong to the destination, which may be
@@ -63,11 +73,13 @@ type sendTarget struct {
 	thread          bool
 	touch           *touchInput
 	allowed, repeat bool
+	// asks is set where Send always asks for the date.
+	asks bool
 }
 
 func (c *messageComposer) targetFor(p *chatPage, allowed, repeat bool) sendTarget {
 	_, ok := c.source.(model.ScheduledMessagesStore)
-	return sendTarget{source: c.source, chat: c.chat, kind: p.kind, thread: p.threadRoot != 0, touch: c.touch, allowed: ok && allowed && !p.frozen.Frozen(), repeat: repeat}
+	return sendTarget{source: c.source, chat: c.chat, kind: p.kind, thread: p.threadRoot != 0, touch: c.touch, allowed: ok && allowed && !p.frozen.Frozen(), repeat: repeat, asks: c.queue != nil}
 }
 
 func (c *messageComposer) canSendOnline(p *chatPage) bool {
@@ -102,6 +114,12 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 		return c.recordDelivery(gtx, p, l, r)
 	}
 	m := &c.sendMenu
+	if msg := m.asked; msg != nil {
+		*m = sendMenu{}
+		c.scheduleMedia(gtx, p, l, *msg)
+		m.ready = true
+		return true
+	}
 	if m.media != nil {
 		if !m.dialog.modal.Shown() {
 			m.media = nil
@@ -112,7 +130,7 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 			return true
 		}
 		if when, ok := m.dialog.update(gtx, l); ok {
-			if item := m.media.Item; item != nil {
+			if item := m.media.Item; item != nil && !m.ready {
 				c.chooseWith(gtx, m.tab, *item, delivery{when: when, silent: m.dialog.silent})
 			} else {
 				msg := *m.media
@@ -122,10 +140,15 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 		}
 		return true
 	}
+	// What is not chosen above goes through submit, which asks.
 	if c.form == 3 {
-		return m.update(gtx, c.targetFor(p, !d.sending, true), l, &c.confirm, func(choice delivery) { c.sendTasks(l, choice) })
+		target := c.targetFor(p, !d.sending, true)
+		target.asks = false
+		return m.update(gtx, target, l, &c.confirm, func(choice delivery) { c.sendTasks(l, choice) })
 	}
-	handled := m.update(gtx, c.targetFor(p, c.canScheduleText(p, d), d.repeats()), l, &c.send, func(choice delivery) {
+	target := c.targetFor(p, c.canScheduleText(p, d), d.repeats())
+	target.asks = false
+	handled := m.update(gtx, target, l, &c.send, func(choice delivery) {
 		if d.pending != nil {
 			msg := *d.pending
 			msg.Schedule, msg.Silent = choice.when, choice.silent
@@ -156,8 +179,9 @@ func (c *messageComposer) scheduleMedia(gtx layout.Context, p *chatPage, l local
 		return
 	}
 	m := &c.sendMenu
-	m.media, m.tab = &msg, c.tab
-	m.dialog.open(gtx.Now, p.kind == model.KindSaved, canRepeat(c.source) && msg.InlineChoice() == nil)
+	m.media, m.tab, m.ready = &msg, c.tab, false
+	m.dialog.open(gtx.Now, p.kind == model.KindSaved, canRepeat(c.source) && repeats(msg))
+	m.dialog.silence(msg.Silent)
 	m.dialog.update(gtx, l)
 }
 
@@ -193,7 +217,14 @@ func (m *sendMenu) update(gtx layout.Context, t sendTarget, l localization.Catal
 	m.hold.input = t.touch
 	_, pressed := m.hold.Update(gtx, &m.hit)
 	if !pressed && !m.open && !m.dialog.modal.Shown() {
-		return false
+		want := m.want
+		m.want = false
+		if !t.asks || !t.allowed || !button.Clicked(gtx) && !want {
+			return false
+		}
+		m.saved = t.kind == model.KindSaved
+		m.date(gtx, t, l, false)
+		return true
 	}
 	button.Clicked(gtx)
 	if m.dialog.modal.closing {
@@ -226,19 +257,29 @@ func (m *sendMenu) update(gtx layout.Context, t sendTarget, l localization.Catal
 	}
 	switch {
 	case m.later.Clicked(gtx):
-		m.dialog.open(gtx.Now, m.saved, t.repeat && canRepeat(t.source))
-		m.dialog.update(gtx, l)
+		m.date(gtx, t, l, false)
 	case m.online && m.whenOnline.Clicked(gtx):
 		if t.canSendOnline() {
 			send(delivery{when: model.Schedule{WhenOnline: true}})
 		}
 	case !m.saved && m.silent.Clicked(gtx):
-		send(delivery{silent: true})
+		if t.asks {
+			m.date(gtx, t, l, true)
+		} else {
+			send(delivery{silent: true})
+		}
 	default:
 		return true
 	}
 	m.open = false
 	return true
+}
+
+// date opens the calendar.
+func (m *sendMenu) date(gtx layout.Context, t sendTarget, l localization.Catalog, silent bool) {
+	m.dialog.open(gtx.Now, m.saved, t.repeat && canRepeat(t.source))
+	m.dialog.silence(silent)
+	m.dialog.update(gtx, l)
 }
 
 // button adds the same target to a text button as the composer icon.

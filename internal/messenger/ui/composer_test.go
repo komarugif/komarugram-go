@@ -103,7 +103,9 @@ func (h *composerHarness) frame() *op.Ops {
 	} else {
 		body(gtx)
 	}
-	h.p.layoutDialogs(gtx, localization.For("ru"))
+	if h.p.top() == h.p {
+		h.p.layoutDialogs(gtx, localization.For("ru"))
+	}
 	if h.drop != nil {
 		h.drop.area, h.drop.metric = image.Rectangle{Max: h.size}, gtx.Metric
 		h.drop.layout(gtx, localization.For("ru"))
@@ -376,7 +378,7 @@ func composerRender(t *testing.T) {
 	case "emoji-search":
 		// The emoji of the picker found for a word, before Telegram answers.
 		h.p.composer.search.SetText("кот")
-	case "queue-button", "queue", "queue-menu", "queue-failed", "queue-reschedule", "queue-edit", "queue-send", "queue-reminders":
+	case "queue-button", "queue", "queue-menu", "queue-failed", "queue-reschedule", "queue-edit", "queue-new", "queue-send", "queue-reminders":
 		scheduledHarness(t, h, os.Getenv("COMPOSER_VIEW"))
 	case "send-menu", "schedule", "reminder", "schedule-repeat":
 		view := os.Getenv("COMPOSER_VIEW")

@@ -356,6 +356,11 @@ func captionLength(text string) int { return len(utf16.Encode([]rune(text))) }
 
 // sendFiles sends what the box holds, once it can.
 func (c *messageComposer) sendFiles(l localization.Catalog) {
+	if c.queue != nil {
+		c.files.sendMenu.want = true
+		c.invalidate()
+		return
+	}
 	c.sendFilesWith(l, delivery{})
 }
 

@@ -77,7 +77,13 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 	case "queue-reschedule":
 		v.ask(layout.Context{Now: h.now}, actionReschedule, p.messages[:1])
 	case "queue-edit":
-		v.ask(layout.Context{Now: h.now}, actionEdit, p.messages[:1])
+		p.composer.startEdit(layout.Context{Now: h.now}, h.chat, p.messages[0], h.kind)
+		h.frame()
+	case "queue-new":
+		d := p.composer.draft(h.chat)
+		fillField(&d.editor, "Не забудь зонт")
+		p.composer.textChanged(d)
+		p.composer.submitText()
 	case "queue-send":
 		for _, m := range p.messages[:2] {
 			p.selection.setRow(m.Key.MessageID, true)
@@ -101,9 +107,18 @@ func TestScheduledPage(t *testing.T) {
 	p.menuDo(layout.Context{Now: h.now}, actionEdit, m, localization.For("ru"))
 	h.frame()
 	d := &v.action
-	fillField(&d.field.editor, m.Text+"!")
-	d.confirm.click.Click()
-	waitFor(t, "text edit", func() { h.frame() }, func() bool { return d.done == nil && p.messages[0].Text == m.Text+"!" })
+	c := h.p.composer
+	draft := c.draft(h.chat)
+	if p.composer != c || draft.editing == nil || draft.editor.Text() != m.Text {
+		t.Fatal("the composer does not edit the message")
+	}
+	fillField(&draft.editor, m.Text+"!")
+	c.textChanged(draft)
+	c.submitText()
+	waitFor(t, "text edit", func() { h.frame() }, func() bool { return draft.editing == nil && p.messages[0].Text == m.Text+"!" })
+	if draft.editor.Text() != "" {
+		t.Fatal("the edit stayed in the field")
+	}
 	if !slices.Equal(p.messages[0].Entities, m.Entities) || !p.messages[0].Date.Equal(m.Date) {
 		t.Fatal("edit changed formatting or date")
 	}
