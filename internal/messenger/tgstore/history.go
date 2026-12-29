@@ -2012,6 +2012,7 @@ func (s *Store) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	default:
 		return nil
 	}
+	s.sentScheduledEmoji(ctx, all)
 	s.sentLater(ctx, all)
 	refreshFilters := false
 	for i := 0; i < len(all); i++ {

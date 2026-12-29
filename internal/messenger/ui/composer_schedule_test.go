@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"komarugram/internal/messenger/localization"
+	"komarugram/internal/messenger/mockstore"
 	"komarugram/internal/messenger/model"
 )
 
@@ -208,5 +210,57 @@ func TestTimePickerFirstClick(t *testing.T) {
 		if n := tc.field.editor.SelectionLen(); n != 2 {
 			t.Errorf("%s selected %d digits, want both", tc.label, n)
 		}
+	}
+}
+
+// lateStore refuses the first request, as one whose date passed meanwhile.
+type lateStore struct {
+	*mockstore.Store
+	asked chan model.OutgoingMessage
+	late  bool
+}
+
+func (s *lateStore) QueueMessage(_ context.Context, _ int64, m model.OutgoingMessage) error {
+	s.asked <- m
+	if s.late {
+		s.late = false
+		return model.ErrScheduleTooSoon
+	}
+	return nil
+}
+func (s *lateStore) RetryOutgoing(model.MessageKey)  {}
+func (s *lateStore) CancelOutgoing(model.MessageKey) {}
+
+// Files whose date passed as they were converted go with another date:
+// Send asks for it, and the menu opens too.
+func TestComposerScheduleTooLate(t *testing.T) {
+	h := newComposerHarness(t)
+	h.still = true
+	h.chat = 2
+	c := h.p.composer
+	c.pickerOpen = false
+	h.frame()
+	s := &lateStore{Store: h.p.source.(*mockstore.Store), asked: make(chan model.OutgoingMessage, 2), late: true}
+	c.source = s
+	d := c.draft(h.chat)
+	c.submit(h.chat, model.OutgoingMessage{Files: &model.OutgoingFiles{Paths: []string{"a.mp4", "b.mp4"}}, Schedule: model.Schedule{At: h.now.Add(time.Hour)}})
+	waitFor(t, "refusal", func() { h.frame() }, func() bool { return !d.sending && d.err != nil })
+	first := <-s.asked
+	if !c.canScheduleText(h.p, d) || d.repeats() {
+		t.Fatal("no menu for what was refused")
+	}
+	c.send.click.Click()
+	h.frame()
+	dialog := &c.sendMenu.dialog
+	if !dialog.modal.Shown() || len(s.asked) != 0 {
+		t.Fatal("asked again with the same date")
+	}
+	h.frame()
+	dialog.day = dialog.day.AddDate(0, 0, 2)
+	dialog.confirm.click.Click()
+	waitFor(t, "second request", func() { h.frame() }, func() bool { return !d.sending && d.pending == nil })
+	second := <-s.asked
+	if second.Files == nil || len(second.Files.Paths) != 2 || second.RandomID != first.RandomID || !second.Schedule.At.After(first.Schedule.At) {
+		t.Fatalf("wrong request %+v", second)
 	}
 }

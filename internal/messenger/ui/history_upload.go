@@ -18,17 +18,30 @@ import (
 // store tells nobody of a chunk, too many of them come.
 const uploadRedraw = 100 * time.Millisecond
 
+// uploadOf is what tells of m's upload, and m's key there. A row of the
+// scheduled messages has a key of its own, and the outbox's in its entry.
+func (p *chatPage) uploadOf(m model.Message) (model.UploadSource, model.MessageKey, bool) {
+	if p.queue == nil || m.Scheduled == nil {
+		source, ok := p.source.(model.UploadSource)
+		return source, m.Key, ok
+	}
+	key := m.Key
+	key.MessageID = model.MessageID(m.Scheduled.ID)
+	source, ok := p.overChat.source.(model.UploadSource)
+	return source, key, ok
+}
+
 // uploading tells how far m, a file on its way to Telegram, went. A message
 // that failed shows that instead: it waits for the user, moving nowhere.
 func (p *chatPage) uploading(gtx layout.Context, m model.Message) (model.UploadStatus, bool) {
 	if !m.Sending || m.SendError != "" {
 		return model.UploadStatus{}, false
 	}
-	source, ok := p.source.(model.UploadSource)
+	source, key, ok := p.uploadOf(m)
 	if !ok {
 		return model.UploadStatus{}, false
 	}
-	status, ok := source.UploadStatus(m.Key)
+	status, ok := source.UploadStatus(key)
 	if ok {
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(uploadRedraw)})
 	}
@@ -64,12 +77,12 @@ func transferPlateAt(tile, plate image.Point, diameter, gap int) image.Point {
 // cancelUpload takes m out of its message, or ends the message with the last
 // of its files; the database is no business of a frame.
 func (p *chatPage) cancelUpload(m model.Message) {
-	source, ok := p.source.(model.UploadSource)
+	source, key, ok := p.uploadOf(m)
 	if !ok {
 		return
 	}
 	go func() {
 		defer crash.Recover("cancel upload", nil)
-		source.CancelUpload(m.Key)
+		source.CancelUpload(key)
 	}()
 }

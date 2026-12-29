@@ -1934,8 +1934,10 @@ The calendar button in an empty composer opens `scheduledView` for the
 chat or topic. It uses `overlayView` for the list, message bubbles and
 selection bar. The list assigns negative row numbers in delivery order.
 Use the `ScheduledID` from the attached queue entry for every operation.
-A negative queue ID identifies a failed local schedule. Only retry and
-cancel are available and use its original outbox key. Ghost delays stay
+A negative queue ID identifies a local request Telegram has not taken. On
+its way it shows the sending mark and how far its file went, and can be
+cancelled. Failed, it can also be retried or rescheduled, which sends it
+again. Both use its original outbox key. Ghost delays stay
 in chat as pending messages until delivery, even with this overlay open.
 Capture those IDs before showing a confirmation, since updates from other
 devices can reorder the list. Rescheduling reuses `scheduleDialog` with

@@ -125,6 +125,9 @@ func (s *Store) queueForward(ctx context.Context, from int64, ids []model.Messag
 		c.touchPending(to)
 		c.mu.Unlock()
 		q.entries = append(q.entries, e)
+		if !options.Schedule.IsZero() {
+			s.scheduled.revision.Add(1)
+		}
 		return nil
 	}(); err != nil {
 		return err

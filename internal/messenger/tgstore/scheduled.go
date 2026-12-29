@@ -99,8 +99,12 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 			return !inThread(m.Message, top, topic)
 		})
 	}
-	// Local failures have no server queue ID. Keep their outbox key for
-	// retry/cancel and never write them to the server snapshot or its hash.
+	for i := range messages {
+		messages[i].Message = s.applyScheduledEmoji(ctx, peer, messages[i])
+	}
+	// Local requests, on their way or failed, have no server queue ID. Keep
+	// their outbox key for retry/cancel and never write them to the server
+	// snapshot or its hash.
 	s.outbox.mu.Lock()
 	defer s.outbox.mu.Unlock()
 	// An older cache may contain a push saved just before a restart.
@@ -109,7 +113,7 @@ func (s *Store) ScheduledMessages(ctx context.Context, chat int64) ([]model.Sche
 	})
 	n := len(messages)
 	for _, e := range s.outbox.entries {
-		if e.Chat != chat || e.Error == "" || e.Request.Schedule.IsZero() {
+		if e.Chat != chat || e.Request.Schedule.IsZero() {
 			continue
 		}
 		for i, m := range e.Messages {

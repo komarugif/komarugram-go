@@ -225,6 +225,8 @@ func (s *Store) openThread(ctx context.Context, id int64) error {
 	c.mu.Lock()
 	t.group, t.top, t.root = group, top, root
 	c.mu.Unlock()
+	// The thread's schedule was asked for before its group was known.
+	s.scheduled.revision.Add(1)
 	return s.threadPage(ctx, id, 0)
 }
 

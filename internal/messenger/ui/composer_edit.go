@@ -173,6 +173,8 @@ func editErrorText(err error, l localization.Catalog) string {
 		return l.Count("composer.edit_limit", long.Over, nil)
 	case errors.Is(err, model.ErrEditForbidden), errors.Is(err, model.ErrMessageEmpty), errors.Is(err, model.ErrMessageNotModified):
 		return l.T("composer.edit_error")
+	case errors.Is(err, model.ErrScheduleTooSoon):
+		return l.T("schedule.invalid")
 	}
 	return ""
 }

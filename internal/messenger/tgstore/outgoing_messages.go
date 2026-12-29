@@ -295,6 +295,7 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 			}
 		}
 		due, later := scheduled[id]
+		queued := 0
 		q.mu.Lock()
 		if later {
 			// Its id is one of the scheduled, not of the chat's messages.
@@ -305,12 +306,20 @@ func (s *Store) acceptOutgoing(ctx context.Context, e *outgoingEntry, res tg.Upd
 					e.Scheduled = map[int64]int{}
 				}
 				e.Scheduled[random], e.Due = id, max(e.Due, due)
+			} else {
+				queued = id
 			}
 			id = 0
 		}
 		e.Done[random] = id
 		q.mu.Unlock()
 		q.uploads.remove(e.pending[index].msg.Key)
+		if queued != 0 && e.LocalEmoji {
+			m := e.Messages[index]
+			if err := s.keepScheduledEmoji(ctx, e.Peer.key(), queued, m.Text, e.localEmojiEntities(m.Entities)); err != nil {
+				return err
+			}
+		}
 		if id > 0 {
 			if e.LocalEmoji {
 				q.mu.Lock()

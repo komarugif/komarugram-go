@@ -500,6 +500,18 @@ func (c *messageComposer) submitText() {
 	c.submitTextWith(model.Schedule{}, false)
 }
 
+// sendText sends what the field holds. What was refused for its date asks
+// for another: the same one would be refused again.
+func (c *messageComposer) sendText(gtx layout.Context, p *chatPage, d *messageDraft, l localization.Catalog) {
+	if d.pending == nil || !errors.Is(d.err, model.ErrScheduleTooSoon) || !c.canScheduleText(p, d) {
+		c.submitText()
+		return
+	}
+	c.sendMenu.dialog.open(gtx.Now, p.kind == model.KindSaved, d.repeats() && canRepeat(c.source))
+	c.sendMenu.dialog.update(gtx, l)
+	gtx.Execute(op.InvalidateCmd{})
+}
+
 func (c *messageComposer) submitTextWith(when model.Schedule, silent bool) {
 	d := c.draft(c.chat)
 	if strings.TrimSpace(d.editor.Text()) == "" {
@@ -834,7 +846,7 @@ drained:
 		if c.suggesting() && c.suggestions.selected >= 0 {
 			c.chooseSuggestion(gtx, d, c.suggestions.rows[c.suggestions.selected])
 		} else if !c.inline.active() {
-			c.submitText()
+			c.sendText(gtx, p, d, l)
 		} else if c.inlineVisible() && !c.inline.menu.open {
 			if c.inline.implicit && c.inline.selected < 0 {
 				// The field holds a link the user pasted, not a query
@@ -890,7 +902,7 @@ drained:
 		if c.inline.active() && !c.inline.implicit {
 			c.cancelInline(gtx, d)
 		} else {
-			c.submitText()
+			c.sendText(gtx, p, d, l)
 		}
 	}
 	if c.dismiss.Clicked(gtx) {

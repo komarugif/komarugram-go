@@ -38,7 +38,20 @@ type sendMenu struct {
 
 func (c *messageComposer) canScheduleText(p *chatPage, d *messageDraft) bool {
 	_, ok := c.source.(model.ScheduledMessagesStore)
-	return ok && c.form == 0 && c.recording == nil && !d.sending && d.pending == nil && c.permissions(c.chat).Allows(model.SendText) && c.farSlotOf(p, c.chat, d) == farWrite
+	if !ok || c.form != 0 || c.recording != nil || d.sending || c.farSlotOf(p, c.chat, d) != farWrite {
+		return false
+	}
+	if d.pending != nil {
+		// What was refused may go again, with another date.
+		return d.err != nil && c.checkMessage(c.chat, *d.pending) == nil
+	}
+	return c.permissions(c.chat).Allows(model.SendText)
+}
+
+// repeats tells whether what Send sends may repeat: one message, and no
+// bot's result.
+func (d *messageDraft) repeats() bool {
+	return d.pending == nil || d.pending.InlineChoice() == nil && (d.pending.Files == nil || len(d.pending.Files.Paths) == 1)
 }
 
 // A forward's delivery options belong to the destination, which may be
@@ -112,7 +125,13 @@ func (c *messageComposer) updateSendMenu(gtx layout.Context, p *chatPage, d *mes
 	if c.form == 3 {
 		return m.update(gtx, c.targetFor(p, !d.sending, true), l, &c.confirm, func(choice delivery) { c.sendTasks(l, choice) })
 	}
-	handled := m.update(gtx, c.targetFor(p, c.canScheduleText(p, d), true), l, &c.send, func(choice delivery) {
+	handled := m.update(gtx, c.targetFor(p, c.canScheduleText(p, d), d.repeats()), l, &c.send, func(choice delivery) {
+		if d.pending != nil {
+			msg := *d.pending
+			msg.Schedule, msg.Silent = choice.when, choice.silent
+			c.submit(c.chat, msg)
+			return
+		}
 		c.submitTextWith(choice.when, choice.silent)
 	})
 	if m.open {

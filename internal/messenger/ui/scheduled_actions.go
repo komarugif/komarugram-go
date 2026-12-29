@@ -18,13 +18,17 @@ import (
 func (v *scheduledView) actions(m model.Message) []menuAction {
 	p := v.page
 	if m.Scheduled != nil && m.Scheduled.ID < 0 {
-		if _, ok := p.overChat.source.(model.OutboxStore); !ok || m.SendError == "" {
+		if _, ok := p.overChat.source.(model.OutboxStore); !ok {
 			return nil
 		}
-		if p.overChat.frozen.Frozen() {
-			return []menuAction{actionCancelOutgoing}
+		var actions []menuAction
+		if m.SendError != "" && !p.overChat.frozen.Frozen() {
+			actions = append(actions, actionRetryOutgoing, actionReschedule)
 		}
-		return []menuAction{actionRetryOutgoing, actionCancelOutgoing}
+		if menuText(m) != "" {
+			actions = append(actions, actionCopyText)
+		}
+		return append(actions, actionCancelOutgoing)
 	}
 	selected := p.selection.selected[m.Key.MessageID]
 	var actions []menuAction
@@ -75,7 +79,7 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 	d := &v.action
 	*d = scheduledAction{kind: action}
 	for _, part := range parts {
-		if part.Scheduled == nil || part.Scheduled.ID <= 0 || part.Key.ChatID != v.chat {
+		if part.Scheduled == nil || part.Scheduled.ID <= 0 && action != actionReschedule || part.Key.ChatID != v.chat {
 			return
 		}
 		d.ids = append(d.ids, part.Scheduled.ID)

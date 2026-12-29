@@ -259,6 +259,8 @@ type SendFailure struct {
 	// InlineExpired says it was ErrInlineExpired: a bot's result chosen
 	// too long ago.
 	InlineExpired bool
+	// TooSoon says it was ErrScheduleTooSoon.
+	TooSoon bool
 	// AsFile tells of no failure: a video went as a file, nothing being able to
 	// tell its size and length.
 	AsFile bool

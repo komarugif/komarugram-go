@@ -14,6 +14,10 @@ import (
 // turns a scheduled request into an immediate send.
 const MinScheduleDelay = 10 * time.Second
 
+// ErrScheduleTooSoon is why a request is refused whose date has passed or is
+// closer than MinScheduleDelay: it needs another date, not another attempt.
+var ErrScheduleTooSoon = errors.New("the scheduled time is less than ten seconds away")
+
 // Schedule is the user's choice. Its zero value leaves delivery to the
 // normal send path, including the short delay of Ghost.SendLater.
 type Schedule struct {
@@ -49,7 +53,8 @@ func (s Schedule) Validate(count int) error {
 
 // ScheduledID belongs to one peer's schedule queue. A history message
 // with the same number is unrelated, even in the same peer. A negative
-// ID identifies a failed local request and may only be retried or cancelled.
+// ID identifies a local request Telegram has not taken: it may be cancelled,
+// and a failed one retried or given another schedule.
 type ScheduledID int
 
 // ScheduledMessage keeps the content for display and the queue identity
@@ -62,7 +67,8 @@ type ScheduledMessage struct {
 }
 
 // SortScheduled puts dated messages first, then those waiting for the
-// recipient to come online. Equal dates keep the order of the queue IDs.
+// recipient to come online. Equal dates keep the order of the queue IDs,
+// then that of the local requests, whose negative IDs go down.
 func SortScheduled(messages []ScheduledMessage) {
 	slices.SortFunc(messages, func(a, b ScheduledMessage) int {
 		if a.Schedule.WhenOnline != b.Schedule.WhenOnline {
@@ -73,6 +79,9 @@ func SortScheduled(messages []ScheduledMessage) {
 		}
 		if byDate := a.Schedule.At.Compare(b.Schedule.At); byDate != 0 {
 			return byDate
+		}
+		if a.ID < 0 || b.ID < 0 {
+			return cmp.Compare(b.ID, a.ID)
 		}
 		return cmp.Compare(a.ID, b.ID)
 	})
@@ -91,12 +100,15 @@ type ScheduledEdit struct {
 // offline. Refresh asks for the entire peer, or just the IDs given.
 // Actions take queue IDs even when the chat is a topic of a forum.
 type ScheduledMessagesStore interface {
-	// ScheduledRevision changes after a queue is updated in the cache.
+	// ScheduledRevision changes after a queue is updated in the cache, and
+	// as local requests come, fail and go.
 	ScheduledRevision() uint64
 	ScheduledMessages(ctx context.Context, chat int64) ([]ScheduledMessage, error)
 	RefreshScheduledMessages(ctx context.Context, chat int64, ids ...ScheduledID) error
 	SendScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
 	DeleteScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
+	// EditScheduledMessage takes the negative ID of a failed local request
+	// too, for a new schedule only: the request is then sent again.
 	EditScheduledMessage(ctx context.Context, chat int64, id ScheduledID, edit ScheduledEdit) error
 }
 

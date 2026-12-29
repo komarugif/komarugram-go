@@ -1018,7 +1018,10 @@ func messageFooterIn(gtx layout.Context, m model.Message, l localization.Catalog
 	}
 	if m.Scheduled != nil {
 		if m.Scheduled.Schedule.WhenOnline {
-			return layout.Dimensions{}
+			if state == model.SendNone {
+				return layout.Dimensions{}
+			}
+			return sendStateMark(gtx, state, sendStateMarkSize, col)
 		}
 		if m.Scheduled.Schedule.Repeat != 0 {
 			items = append(items, layout.Rigid(func(gtx layout.Context) layout.Dimensions {

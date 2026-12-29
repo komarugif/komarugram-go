@@ -356,6 +356,8 @@ func tellSendFailure(source any, toast func(string), l localization.Catalog) {
 		toast(l.T("composer.send_no_ffprobe"))
 	case f.InlineExpired:
 		toast(l.T("inline.expired"))
+	case f.TooSoon:
+		toast(l.T("schedule.invalid"))
 	case f.AsFile:
 		toast(l.T("composer.sent_as_file"))
 	default:

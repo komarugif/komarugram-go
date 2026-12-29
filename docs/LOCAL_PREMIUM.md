@@ -146,8 +146,12 @@ hidden from the scheduled list. A manual schedule can be due the same second.
 
 An explicit schedule takes precedence over Ghost Mode. Telegram's acceptance
 completes that outbox request. The scheduled list uses a separate peer cache
-until delivery. If submission fails permanently, retry and cancel are available
-in that list using the original local outbox key. The chat and its preview
+until delivery. A request still on its way is in that list too, and can be
+cancelled there. If submission fails permanently, the list offers retry, another
+date and cancel, using the original local outbox key. Requests for one date in a
+chat go in the order they were written. Local emoji are kept under the scheduled
+ID and pass to the message Telegram makes of it. A message that repeats keeps
+them the first time only. The chat and its preview
 show the message only after delivery.
 
 `outbox` and `outbox_files` belong to the account database and follow its local

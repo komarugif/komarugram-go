@@ -247,7 +247,7 @@ func (f *forwardPicker) result(l localization.Catalog) (told string, done bool) 
 	}
 	f.busy, f.results = false, nil
 	if len(r.failed) == len(f.chosen) {
-		f.modal.Toast(l.T("history.forward_failed") + ": " + mediaErrorText(r.err))
+		f.modal.Toast(l.T("history.forward_failed") + ": " + composerErrorText(r.err, l))
 		return "", true
 	}
 	f.modal.Close()
@@ -256,7 +256,7 @@ func (f *forwardPicker) result(l localization.Catalog) (told string, done bool) 
 		for _, c := range r.failed {
 			names = append(names, l.ChatTitle(c))
 		}
-		return l.Format("history.forward_failed_to", map[string]string{"chats": strings.Join(names, ", "), "error": mediaErrorText(r.err)}), true
+		return l.Format("history.forward_failed_to", map[string]string{"chats": strings.Join(names, ", "), "error": composerErrorText(r.err, l)}), true
 	}
 	if !f.options.Schedule.IsZero() {
 		return scheduledNotice(f.options.Schedule, l), true

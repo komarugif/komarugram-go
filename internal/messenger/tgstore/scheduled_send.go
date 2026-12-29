@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gotd/td/tg"
+	"github.com/gotd/td/tgerr"
 
 	"komarugram/internal/messenger/model"
 )
@@ -23,7 +24,7 @@ func (s *Store) checkSchedule(peer peerRecord, when model.Schedule) error {
 			return errors.New("send when online needs a private chat with another user")
 		}
 	} else if when.At.Unix() < s.serverNow().Add(model.MinScheduleDelay).Unix() {
-		return errors.New("the scheduled time is less than ten seconds away")
+		return model.ErrScheduleTooSoon
 	}
 	return nil
 }
@@ -65,6 +66,9 @@ func (s *Store) scheduleRequest(e *outgoingEntry, req sendRequest, after time.Du
 // EditScheduledMessage always sends schedule_date. Without it the same
 // numeric ID could address an unrelated message in ordinary history.
 func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.ScheduledID, edit model.ScheduledEdit) error {
+	if id < 0 && edit.Text == nil {
+		return s.rescheduleOutgoing(chat, id, edit.Schedule)
+	}
 	if id <= 0 {
 		return model.ErrEditForbidden
 	}
@@ -99,20 +103,73 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 		if when.Repeat != 0 || item.Schedule.Repeat != 0 {
 			req.SetScheduleRepeatPeriod(int(when.Repeat / time.Second))
 		}
+		// Local emoji stay on this device, as in an edit of the history.
+		projection := outgoingEntry{LocalEmoji: edit.Text != nil && s.local().Media && !s.Premium().Active && !s.savedChat(peer.key())}
 		if edit.Text != nil {
 			if err := model.CheckEdit(item.Message, *edit.Text); err != nil {
 				return err
 			}
+			if projection.LocalEmoji {
+				projection.EmojiLocal = s.localEmojiKinds(ctx, edit.Entities)
+			}
 			req.SetMessage(*edit.Text)
-			req.SetEntities(inputEntities(edit.Entities))
+			req.SetEntities(inputEntities(projection.wireEntities(edit.Entities)))
 		}
 		res, err := api.MessagesEditMessage(ctx, req)
-		if err != nil {
+		if err != nil && !(projection.LocalEmoji && tgerr.Is(err, "MESSAGE_NOT_MODIFIED")) {
 			return editError(err)
+		}
+		if projection.LocalEmoji {
+			if err := s.keepScheduledEmoji(ctx, peer.key(), int(id), *edit.Text, projection.localEmojiEntities(edit.Entities)); err != nil {
+				return err
+			}
+			s.scheduled.revision.Add(1)
+			s.changed()
+		}
+		if err != nil {
+			return nil
 		}
 		return s.Handle(ctx, res)
 	}
 	return model.ErrEditForbidden
+}
+
+// rescheduleOutgoing gives the failed request that has message id another
+// date, and sends it again. The date is that of all the request's messages.
+func (s *Store) rescheduleOutgoing(chat int64, id model.ScheduledID, when model.Schedule) error {
+	q := &s.outbox
+	key, err := func() (model.MessageKey, error) {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		for _, e := range q.entries {
+			if e.Chat != chat || e.Error == "" || e.Request.Schedule.IsZero() {
+				continue
+			}
+			for _, p := range e.pending {
+				if p.msg.Key.MessageID != model.MessageID(id) {
+					continue
+				}
+				if when.IsZero() || when.Repeat != 0 && e.Request.InlineChoice() != nil {
+					return model.MessageKey{}, model.ErrEditForbidden
+				}
+				if err := when.Validate(len(e.pending)); err != nil {
+					return model.MessageKey{}, err
+				}
+				if err := s.checkSchedule(e.Peer, when); err != nil {
+					return model.MessageKey{}, err
+				}
+				e.Request.Schedule = when
+				return p.msg.Key, nil
+			}
+		}
+		return model.MessageKey{}, model.ErrEditForbidden
+	}()
+	if err != nil {
+		return err
+	}
+	// It saves the request, with its new date.
+	s.RetryOutgoing(key)
+	return nil
 }
 
 func (s *Store) SendScheduledMessages(ctx context.Context, chat int64, ids []model.ScheduledID) error {

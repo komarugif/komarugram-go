@@ -482,7 +482,11 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		case actionRetryOutgoing, actionCancelOutgoing:
 			// The row ID is its position in the scheduled overlay. The
 			// outbox needs the original key, owned by the parent chat.
-			if m.Scheduled != nil && m.Scheduled.ID < 0 && m.SendError != "" {
+			if _, ok := p.uploading(gtx, m); ok && a == actionCancelOutgoing {
+				for _, part := range parts {
+					p.cancelUpload(part)
+				}
+			} else if m.Scheduled != nil && m.Scheduled.ID < 0 {
 				m.Key.MessageID = model.MessageID(m.Scheduled.ID)
 				p.overChat.menuDo(gtx, a, m, l)
 			}
@@ -490,6 +494,10 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 		case actionEdit, actionSendNow, actionReschedule, actionDelete:
 			if p.selection.selected[m.Key.MessageID] {
 				parts = p.selectedParts()
+			}
+			if m.Scheduled != nil && m.Scheduled.ID < 0 {
+				// The date is that of the whole request.
+				parts = parts[:1]
 			}
 			p.queue.ask(gtx, a, parts)
 			return

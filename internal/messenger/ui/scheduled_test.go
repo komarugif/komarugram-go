@@ -227,7 +227,7 @@ func (s *failedScheduleSource) RetryOutgoing(key model.MessageKey)  { s.retried 
 func (s *failedScheduleSource) CancelOutgoing(key model.MessageKey) { s.cancelled <- key }
 
 func TestScheduledFailedRequestActions(t *testing.T) {
-	source := &failedScheduleSource{retried: make(chan model.MessageKey, 1), cancelled: make(chan model.MessageKey, 1)}
+	source := &failedScheduleSource{fakeSender: &fakeSender{Store: mockstore.New(time.Now(), 0)}, retried: make(chan model.MessageKey, 1), cancelled: make(chan model.MessageKey, 1)}
 	parent := &chatPage{source: source}
 	v := &parent.scheduled
 	v.chat = 5
@@ -236,8 +236,17 @@ func TestScheduledFailedRequestActions(t *testing.T) {
 	m := model.Message{Key: key, Sending: true, SendError: "SCHEDULE_TOO_MUCH"}
 	m.Scheduled = &model.ScheduledMessage{ID: model.ScheduledID(key.MessageID)}
 	m.Key.MessageID = -1
-	if actions := v.page.menuActions(m); !slices.Equal(actions, []menuAction{actionRetryOutgoing, actionCancelOutgoing}) {
+	if actions := v.page.menuActions(m); !slices.Equal(actions, []menuAction{actionRetryOutgoing, actionReschedule, actionCancelOutgoing}) {
 		t.Fatal(actions)
+	}
+	waiting := m
+	waiting.SendError, waiting.Text = "", "later"
+	if actions := v.page.menuActions(waiting); !slices.Equal(actions, []menuAction{actionCopyText, actionCancelOutgoing}) {
+		t.Fatal(actions)
+	}
+	v.ask(layout.Context{Now: time.Now()}, actionReschedule, []model.Message{m})
+	if !v.action.schedule.modal.Shown() || !slices.Equal(v.action.ids, []model.ScheduledID{model.ScheduledID(key.MessageID)}) {
+		t.Fatal("cannot reschedule a failed request")
 	}
 	for a, ch := range map[menuAction]chan model.MessageKey{actionRetryOutgoing: source.retried, actionCancelOutgoing: source.cancelled} {
 		v.page.menuDo(layout.Context{}, a, m, localization.For("ru"))

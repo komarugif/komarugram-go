@@ -161,6 +161,9 @@ func (s *Store) dropPending(pending ...*pendingMessage) {
 	c.pending.list = slices.DeleteFunc(c.pending.list, func(p *pendingMessage) bool {
 		if slices.Contains(pending, p) {
 			c.touchPending(p.chat)
+			if p.scheduled {
+				s.scheduled.revision.Add(1)
+			}
 			return true
 		}
 		return false
