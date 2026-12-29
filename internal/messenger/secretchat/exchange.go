@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	mt "github.com/gotd/td/crypto"
@@ -68,10 +69,16 @@ type Chat struct {
 	Verification Verification
 	TTL          int
 	Unsupported  bool
-	Pinned       bool  `json:"-"`
-	Ready        bool  `json:"-"`
-	Unread       int   `json:"-"`
-	LastDate     int64 `json:"-"` // newest visible message, or the start of an empty chat
+	// Kept marks a chat closed by the other side, or by a fault: what was
+	// said in it stays, to read and to remove. Removed is what is left of
+	// one the user removed, so that nothing late brings it back.
+	Kept     bool  `json:",omitempty"`
+	Removed  bool  `json:",omitempty"`
+	Readable bool  `json:"-"` // its history can be shown
+	Pinned   bool  `json:"-"`
+	Ready    bool  `json:"-"`
+	Unread   int   `json:"-"`
+	LastDate int64 `json:"-"` // newest visible message, or the start of an empty chat
 }
 
 type exchange struct {
@@ -100,7 +107,21 @@ func (x *exchange) erase() {
 
 func (x *exchange) close(state State) {
 	x.erase()
-	*x = exchange{Chat: Chat{ID: x.ID, Peer: x.Peer, Initiator: x.Initiator, State: state}}
+	*x = exchange{Chat: Chat{ID: x.ID, Peer: x.Peer, Initiator: x.Initiator, State: state, Kept: x.Kept, Removed: x.Removed},
+		// How far the peer had received us, and when, still marks the
+		// messages of a kept history.
+		Stream: stream{Ack: x.Stream.Ack, Clock: x.Stream.Clock}}
+}
+
+// lose closes a chat the user did not ask to close: the keys go, and what
+// was said stays, as on Android.
+func (x *exchange) lose(state State) {
+	x.Kept = x.Kept || x.State == Established
+	x.close(state)
+}
+
+func (c *Chat) readable(notified bool) bool {
+	return c.Kept || c.State == Established && notified && c.PeerLayer >= minimumLayer
 }
 
 // A durable operation always precedes the corresponding RPC. The update
@@ -168,7 +189,14 @@ func (h *Handshake) edit(ctx context.Context, x *exchange, event int64, apply fu
 			}
 		}
 		if x.State == Closing || x.State == Closed {
-			for _, q := range []string{"DELETE FROM secret_messages WHERE chat=?", "DELETE FROM secret_outbox WHERE chat=?", "DELETE FROM secret_local WHERE chat=?"} {
+			queries := []string{"DELETE FROM secret_outbox WHERE chat=?", "DELETE FROM secret_local WHERE chat=?"}
+			if !x.Kept {
+				queries = append(queries, "DELETE FROM secret_messages WHERE chat=?")
+			}
+			// Packets that could not be read would still open with a key kept
+			// in a copy of the database.
+			queries = append(queries, "UPDATE secret_inbox SET payload=CAST('null' AS BLOB) WHERE chat=? AND quarantine=1")
+			for _, q := range queries {
 				if _, err := tx.ExecContext(ctx, q, x.ID); err != nil {
 					return err
 				}
@@ -211,7 +239,13 @@ func (h *Handshake) edit(ctx context.Context, x *exchange, event int64, apply fu
 	return nil
 }
 
+// Chats are the chats to show, without those the user removed.
 func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
+	chats, err := h.all(ctx)
+	return slices.DeleteFunc(chats, func(c Chat) bool { return c.Removed }), err
+}
+
+func (h *Handshake) all(ctx context.Context) ([]Chat, error) {
 	now := h.now().Unix()
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT payload,
  (SELECT count(*) FROM secret_messages m WHERE m.chat=x.chat AND outgoing=0 AND seen=0 AND (expires=0 OR expires>?)),
@@ -252,6 +286,7 @@ func (h *Handshake) Chats(ctx context.Context) ([]Chat, error) {
 			}
 		}
 		c.Ready = c.State == Established && c.ReceivedNotify && c.PeerLayer >= minimumLayer && !c.Unsupported
+		c.Readable = c.readable(c.ReceivedNotify)
 		chats = append(chats, c.Chat)
 	}
 	return chats, rows.Err()
@@ -338,7 +373,8 @@ func (h *Handshake) Accept(ctx context.Context, id int) (Chat, error) {
 }
 
 // Discard covers rejecting an invitation, cancelling a request and closing
-// an established chat. Local key material is retired before the RPC.
+// an established chat. Local key material is retired before the RPC. One
+// closed already is removed from the list, with what is left of it.
 func (h *Handshake) Discard(ctx context.Context, id int) error {
 	h.inbox.exchanges.Lock()
 	defer h.inbox.exchanges.Unlock()
@@ -346,8 +382,11 @@ func (h *Handshake) Discard(ctx context.Context, id int) error {
 	if err != nil {
 		return err
 	}
+	x.Kept = false
 	if x.State == Closed {
-		return nil
+		x.Removed = true
+		x.close(Closed)
+		return h.save(ctx, &x, 0)
 	}
 	x.close(Closing)
 	if err := h.save(ctx, &x, 0); err != nil {
@@ -401,7 +440,7 @@ func (h *Handshake) send(ctx context.Context, x *exchange, retry bool) (Chat, er
 	case Closing:
 		var ok bool
 		ok, err = h.api.MessagesDiscardEncryption(ctx, &tg.MessagesDiscardEncryptionRequest{ChatID: x.ID})
-		if err != nil && !tgerr.Is(err, "ENCRYPTION_ALREADY_DECLINED", "CHAT_ID_INVALID") {
+		if err != nil && !tgerr.Is(err, "ENCRYPTION_ALREADY_DECLINED", "ENCRYPTION_ID_INVALID", "CHAT_ID_INVALID") {
 			return x.Chat, err
 		}
 		if err == nil && !ok {
@@ -419,7 +458,7 @@ func (h *Handshake) send(ctx context.Context, x *exchange, retry bool) (Chat, er
 		// its state for updateEncryption. Never discard the winner's chat.
 		taken := !retry && (x.State == Accepting && tgerr.Is(err, "ENCRYPTION_ALREADY_ACCEPTED") ||
 			x.State == Requesting && tgerr.Is(err, "RANDOM_ID_DUPLICATE"))
-		if taken || tgerr.Is(err, "ENCRYPTION_ALREADY_DECLINED", "CHAT_ID_INVALID", "USER_IS_BLOCKED", "USER_ID_INVALID", "INPUT_USER_DEACTIVATED", "DH_G_A_INVALID") {
+		if taken || tgerr.Is(err, "ENCRYPTION_ALREADY_DECLINED", "ENCRYPTION_ID_INVALID", "CHAT_ID_INVALID", "USER_IS_BLOCKED", "USER_ID_INVALID", "INPUT_USER_DEACTIVATED", "DH_G_A_INVALID") {
 			x.close(Closed)
 			if saveErr := h.save(ctx, x, 0); saveErr != nil {
 				return Chat{}, saveErr
@@ -437,7 +476,7 @@ func (h *Handshake) send(ctx context.Context, x *exchange, retry bool) (Chat, er
 }
 
 func (h *Handshake) abort(ctx context.Context, x *exchange, event int64) error {
-	x.close(Closing)
+	x.lose(Closing)
 	if err := h.save(ctx, x, event); err != nil {
 		return err
 	}

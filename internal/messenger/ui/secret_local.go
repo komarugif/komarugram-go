@@ -22,7 +22,7 @@ func (p *secretPage) matching(query string) []*secretDialog {
 	}
 	var result []*secretDialog
 	for _, d := range p.dialogs {
-		if d.state.Ready && strings.Contains(strings.ToLower(d.Title), query) {
+		if d.state.Readable && strings.Contains(strings.ToLower(d.Title), query) {
 			result = append(result, d)
 		}
 	}
@@ -68,7 +68,7 @@ func (p *secretPage) restoreDraft(messages []model.Message) {
 // Persist just the local slot, never a copy of the quoted message.
 func (p *secretPage) saveDraft(gtx layout.Context, leaving bool) {
 	store, ok := p.store.(privateDraftStore)
-	if !ok || !p.draftLoaded || p.page.composer == nil {
+	if !ok || !p.draftLoaded || p.page.composer == nil || !p.state.Ready {
 		return
 	}
 	d := p.page.composer.drafts[p.chat.ID]

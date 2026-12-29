@@ -17,6 +17,7 @@ import (
 
 	"komarugram/internal/messenger/localization"
 	"komarugram/internal/messenger/model"
+	"komarugram/internal/messenger/secretchat"
 )
 
 // chatMenuAction is an item of the menu of a chat's header.
@@ -82,6 +83,9 @@ type chatMenu struct {
 
 // chatMenuActions are the items the menu of the open chat offers.
 func (p *chatPage) chatMenuActions() []chatMenuAction {
+	if p.secret != nil && !p.secret.state.Ready {
+		return []chatMenuAction{chatMenuSearch, chatMenuDelete}
+	}
 	if p.secret != nil {
 		return []chatMenuAction{chatMenuSearch, chatMenuKey, chatMenuTimer, chatMenuSilent, chatMenuPin, chatMenuClear, chatMenuDelete}
 	}
@@ -179,6 +183,9 @@ func (p *chatPage) chatMenuLabel(a chatMenuAction, l localization.Catalog) strin
 		case chatMenuClear:
 			return l.T("secret_chat.flush")
 		case chatMenuDelete:
+			if p.secret.state.State == secretchat.Closed {
+				return l.T("secret_chat.remove")
+			}
 			return l.T("secret_chat.discard")
 		}
 	}
@@ -282,6 +289,9 @@ func chatMenuIcon(a chatMenuAction) wdk.IconWidget {
 // headActionsWidth is how much of the header's end its buttons take.
 func (p *chatPage) headActionsWidth(gtx layout.Context) int {
 	if p.secret != nil {
+		if !p.secret.hasKey() {
+			return gtx.Dp(headButton)
+		}
 		return 2 * gtx.Dp(headButton)
 	}
 	n := 0
@@ -331,7 +341,7 @@ func (p *chatPage) layoutHeadActions(gtx layout.Context, header image.Point, x i
 	if menu {
 		draw(&m.more, iconMore, l.T("chat_menu.more"))
 	}
-	if p.secret != nil {
+	if p.secret != nil && p.secret.hasKey() {
 		draw(&p.secret.key, iconSecretKey, l.T("secret_chat.key_title"))
 	}
 	if p.canSearchChat() {
@@ -405,6 +415,9 @@ func (p *chatPage) chatMenuUpdate(gtx layout.Context) {
 				s.screen = "flush"
 			case chatMenuDelete:
 				s.screen = "discard"
+				if s.state.State == secretchat.Closed {
+					s.screen = "remove"
+				}
 			}
 			gtx.Execute(op.InvalidateCmd{})
 			return

@@ -146,6 +146,11 @@ to the native UI.
   replay. A separate `Retire` command, between connections, removes the
   database and marker only when all exchanges are closed and no unrelated
   queue entries remain. This also covers a cancelled first attempt.
+* A chat the other side closes, or one a protocol fault ends, loses its
+  keys, outbox and draft. Its messages stay readable on this device until
+  the user deletes the chat, as on Android, unless the discard carries
+  `history_deleted`. Closing a chat here deletes its messages at once. A
+  removed chat leaves a tombstone, so that a late event cannot revive it.
 * gotd checks the DH group and both public values. Both roles mix 256
   local random bytes with the server random. The initial service packet
   uses the layer 46 wrapper, advertises layer 151 and uses MTProto 2.0 in

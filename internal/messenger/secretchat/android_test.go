@@ -214,3 +214,61 @@ func TestLongGap(t *testing.T) {
 	b.sync(t, Established)
 	b.want(t, id, "latest")
 }
+
+// Android keeps what was said unless the other side asked to delete it.
+func TestHistoryAfterPeerCloses(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		a, b, id := conversation(t)
+		a.send(t, id, "kept")
+		b.sync(t, Established)
+		if err := b.push(t.Context(), &tg.EncryptedChatDiscarded{ID: id, HistoryDeleted: deleted}); err != nil {
+			t.Fatal(err)
+		}
+		c := b.sync(t, Closed)
+		x := b.snapshot(t, id)
+		if x.Key != nil || c.Kept == deleted {
+			t.Fatal("key or mark after the chat closed", c.Kept)
+		}
+		b.restart(t)
+		v, err := b.local.LocalHistory(t.Context(), id)
+		if deleted {
+			if len(v) != 0 {
+				t.Fatal("history outlived its deletion")
+			}
+			continue
+		}
+		if err != nil || len(v) != 1 || v[0].Text != "kept" {
+			t.Fatal("history went with the chat", err)
+		}
+		if _, err := b.h.Messages(t.Context(), id, Operation{Kind: SendText, Text: "late"}); err == nil {
+			t.Fatal("sent into a closed chat")
+		}
+		// Removing it is the user's, and does not reach the server.
+		if err := b.h.Discard(t.Context(), id); err != nil || b.discards != 0 {
+			t.Fatal(err, b.discards)
+		}
+		if v, err := b.local.LocalHistory(t.Context(), id); err == nil && len(v) != 0 {
+			t.Fatal("history outlived its removal")
+		}
+		chats, err := b.h.Chats(t.Context())
+		if err != nil || len(chats) != 0 {
+			t.Fatal("removed chat still listed", err)
+		}
+		if ok, err := b.local.CanRetire(t.Context()); err != nil || !ok {
+			t.Fatal("removed chat blocks the storage", err)
+		}
+	}
+}
+
+// The last words and the closing can come together, after a time offline.
+func TestLastWordsBeforeClosing(t *testing.T) {
+	a, b, id := conversation(t)
+	a.send(t, id, "goodbye")
+	if err := a.h.Discard(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	b.sync(t, Closed)
+	if v, err := b.local.LocalHistory(t.Context(), id); err != nil || len(v) != 1 || v[0].Text != "goodbye" {
+		t.Fatal("the last message went with the chat", len(v), err)
+	}
+}

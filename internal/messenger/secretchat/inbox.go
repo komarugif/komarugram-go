@@ -125,11 +125,8 @@ func (i *Inbox) LocalHistory(ctx context.Context, id int) ([]Message, error) {
 		return nil, err
 	}
 	defer x.erase()
-	if x.State != Established || !x.ReceivedNotify || x.PeerLayer < minimumLayer {
+	if !x.readable(x.ReceivedNotify) {
 		return nil, ErrNotReady
-	}
-	if x.Unsupported {
-		return nil, ErrUnsupported
 	}
 	return h.history(ctx, &x)
 }
@@ -137,7 +134,7 @@ func (i *Inbox) LocalHistory(ctx context.Context, id int) ([]Message, error) {
 // CanRetire is called only with delivery stopped. Keep unprocessed events
 // unless the corresponding exchange has already been closed.
 func (i *Inbox) CanRetire(ctx context.Context) (bool, error) {
-	chats, err := i.Handshake(nil).Chats(ctx)
+	chats, err := i.Handshake(nil).all(ctx)
 	if err != nil {
 		return false, err
 	}

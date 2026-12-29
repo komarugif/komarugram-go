@@ -12,12 +12,19 @@ import (
 )
 
 func (h *Handshake) transition(ctx context.Context, x *exchange, c tg.EncryptedChatClass, event int64) error {
+	if v, ok := c.(*tg.EncryptedChatDiscarded); ok {
+		if v.HistoryDeleted {
+			x.Kept = false
+			x.close(Closed)
+			return h.save(ctx, x, event)
+		}
+		if x.State != Closed {
+			x.lose(Closed)
+			return h.save(ctx, x, event)
+		}
+	}
 	if x.State == Closed {
 		return h.save(ctx, nil, event)
-	}
-	if _, ok := c.(*tg.EncryptedChatDiscarded); ok {
-		x.close(Closed)
-		return h.save(ctx, x, event)
 	}
 	if x.State == Closing {
 		return h.save(ctx, nil, event)
@@ -162,36 +169,25 @@ func (h *Handshake) syncChat(ctx context.Context, id int, dispatch bool) error {
 	defer x.erase()
 	// A pushed service message can arrive before the acceptance update.
 	// Apply lifecycle changes before interpreting ordered messages.
-	for pass := 0; pass < 2; pass++ {
-		var after int64
-		if pass == 1 && x.State != Established {
-			break
+	if err := h.each(ctx, id, func(e Event) error {
+		u, ok := e.Update.(*tg.UpdateEncryption)
+		if !ok {
+			return nil
 		}
-		for {
-			events, err := h.inbox.Pending(ctx, id, after, 64)
-			if err != nil {
+		if _, closed := u.Chat.(*tg.EncryptedChatDiscarded); closed && x.State == Established {
+			// What was said before it closed is still to be read with the
+			// key that goes now.
+			if err := h.receiveAll(ctx, &x); err != nil && !errors.Is(err, ErrUnsupported) {
 				return err
 			}
-			for _, e := range events {
-				after = e.ID
-				if pass == 0 {
-					if u, ok := e.Update.(*tg.UpdateEncryption); ok {
-						if err := h.transition(ctx, &x, u.Chat, e.ID); err != nil {
-							return err
-						}
-					}
-					continue
-				}
-				if x.Unsupported {
-					return ErrUnsupported
-				}
-				if err := h.receive(ctx, &x, e); err != nil {
-					return err
-				}
-			}
-			if len(events) < 64 {
-				break
-			}
+		}
+		return h.transition(ctx, &x, u.Chat, e.ID)
+	}); err != nil {
+		return err
+	}
+	if x.State == Established {
+		if err := h.receiveAll(ctx, &x); err != nil {
+			return err
 		}
 	}
 	if !dispatch {
@@ -202,6 +198,38 @@ func (h *Handshake) syncChat(ctx context.Context, id int, dispatch bool) error {
 		return err
 	}
 	return h.flush(ctx, &x)
+}
+
+func (h *Handshake) receiveAll(ctx context.Context, x *exchange) error {
+	return h.each(ctx, x.ID, func(e Event) error {
+		if x.Unsupported {
+			return ErrUnsupported
+		}
+		if x.State != Established {
+			return nil
+		}
+		return h.receive(ctx, x, e)
+	})
+}
+
+// each gives f the events of a chat not taken in yet, in the order they came.
+func (h *Handshake) each(ctx context.Context, id int, f func(Event) error) error {
+	const page = 64
+	for after := int64(0); ; {
+		events, err := h.inbox.Pending(ctx, id, after, page)
+		if err != nil {
+			return err
+		}
+		for _, e := range events {
+			after = e.ID
+			if err := f(e); err != nil {
+				return err
+			}
+		}
+		if len(events) < page {
+			return nil
+		}
+	}
 }
 
 // Only a previously consented operation may be resumed automatically.

@@ -149,7 +149,7 @@ func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
 				r.err = err
 			}
 			for _, c := range chats {
-				if model.SecretDialogID(c.ID) == r.dialog && c.Ready {
+				if model.SecretDialogID(c.ID) == r.dialog && c.Readable {
 					var readErr error
 					r.messages, readErr = store.SecretMessages(ctx, r.dialog, secretchat.Operation{})
 					if drafts, ok := store.(privateDraftStore); ok && loadDraft && readErr == nil {
@@ -236,7 +236,7 @@ func (p *secretPage) apply(r secretSnapshot) {
 		// input runs before layout. A visible date from the previous
 		// transcript must not send another receipt for the new snapshot.
 		p.readThrough = 0
-		if !c.Ready {
+		if !c.Readable {
 			p.closeHistory()
 			if changed {
 				p.screen = "chat"
@@ -328,7 +328,7 @@ func (p *secretPage) backToChat() {
 		} else {
 			p.screen = "chat"
 		}
-	case "key", "timer", "discard", "flush", "retire":
+	case "key", "timer", "discard", "flush", "retire", "remove":
 		p.screen = "chat"
 	default:
 		p.leave()
@@ -416,8 +416,11 @@ func (p *secretPage) update(a *App, gtx layout.Context) bool {
 	return true
 }
 
+// hasKey is whether there is a key to compare: that of a chat closed is gone.
+func (p *secretPage) hasKey() bool { return p.state.Verification != (secretchat.Verification{}) }
+
 func (p *secretPage) showKey() {
-	if p.state.Verification != (secretchat.Verification{}) {
+	if p.hasKey() {
 		p.screen = "key"
 	}
 }
@@ -432,7 +435,7 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 		}
 		return
 	}
-	if p.screen == "chat" && p.state.Ready {
+	if p.screen == "chat" && p.state.Readable {
 		if p.page != nil && (p.page.header.Clicked(gtx) || p.page.headAvatar.Clicked(gtx)) {
 			p.showProfile(a)
 			return
@@ -441,7 +444,7 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 			p.showKey()
 			return
 		}
-		if p.timer.Clicked(gtx) {
+		if p.timer.Clicked(gtx) && p.state.Ready {
 			p.screen = "timer"
 			return
 		}
@@ -497,7 +500,10 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 				p.begin(secretchat.Accept, secretchat.Operation{})
 			}
 		case secretchat.Closed:
-			p.screen = "retire"
+			p.screen = "remove"
+			if p.allClosed() {
+				p.screen = "retire"
+			}
 		case secretchat.Requesting, secretchat.Accepting, secretchat.Closing:
 			p.begin(secretchat.Retry, secretchat.Operation{})
 		default:
@@ -506,7 +512,7 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 	case "flush":
 		p.begin(secretchat.List, secretchat.Operation{Kind: secretchat.ClearHistory})
 		p.screen = "chat"
-	case "discard":
+	case "discard", "remove":
 		p.begin(secretchat.Discard, secretchat.Operation{})
 		p.screen = "chat"
 	case "retire":
@@ -534,6 +540,16 @@ func (p *secretPage) expire(gtx layout.Context) {
 	if next > 0 {
 		gtx.Execute(op.InvalidateCmd{At: time.Unix(next, 0)})
 	}
+}
+
+// allClosed is whether nothing needs the protected storage any more.
+func (p *secretPage) allClosed() bool {
+	for _, d := range p.dialogs {
+		if d.state.State != secretchat.Closed || d.state.Kept {
+			return false
+		}
+	}
+	return p.provisioned
 }
 
 func (p *secretPage) togglePin() {

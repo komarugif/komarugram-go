@@ -88,7 +88,7 @@ func (d *privateDemo) SecretAction(_ context.Context, a secretchat.Action, id, p
 		d.state.State = secretchat.Waiting
 		d.state.Peer = peer
 	case secretchat.Accept:
-		d.state.State, d.state.Ready = secretchat.Established, true
+		d.state.State, d.state.Ready, d.state.Readable = secretchat.Established, true, true
 	case secretchat.Discard:
 		d.state = secretchat.Chat{}
 	}
@@ -129,7 +129,7 @@ func (d *privateDemo) SecretMessages(_ context.Context, id int64, o secretchat.O
 }
 
 func demoSecretPage(screen string, state secretchat.State) *secretPage {
-	d := &privateDemo{state: secretchat.Chat{ID: 91, State: state, Peer: 2, PeerLayer: 151, Ready: state == secretchat.Established, TTL: 30}}
+	d := &privateDemo{state: secretchat.Chat{ID: 91, State: state, Peer: 2, PeerLayer: 151, Ready: state == secretchat.Established, Readable: state == secretchat.Established, TTL: 30}}
 	for i := range d.state.Verification {
 		d.state.Verification[i] = byte(i*i + 19*i + 47)
 	}
@@ -162,8 +162,8 @@ func demoSecretChoices() *secretPage {
 	d.state.LastDate = now - 3600
 	d.other = []secretchat.Chat{
 		{ID: 92, Peer: 2, State: secretchat.Waiting, LastDate: now - 90000},
-		{ID: 93, Peer: 2, State: secretchat.Established, Ready: true, Unread: 2, LastDate: now - 30},
-		{ID: 94, Peer: 3, State: secretchat.Established, Ready: true, LastDate: now},
+		{ID: 93, Peer: 2, State: secretchat.Established, Ready: true, Readable: true, Unread: 2, LastDate: now - 30},
+		{ID: 94, Peer: 3, State: secretchat.Established, Ready: true, Readable: true, LastDate: now},
 		{ID: 95, Peer: 2, State: secretchat.Closed},
 		{ID: 96, Peer: 2, State: secretchat.Closing},
 	}
@@ -247,7 +247,7 @@ func TestSecretPageInput(t *testing.T) {
 		frame()
 		draft := p.page.composer.draft(p.chat.ID)
 		msg := p.page.messages[0]
-		if actions := p.page.menuActions(msg); !slices.Equal(actions, []menuAction{actionReply, actionDelete, actionSelect}) || p.page.messages[1].ReplyToMessageID != msg.Key.MessageID {
+		if actions := p.page.menuActions(msg); !slices.Equal(actions, []menuAction{actionReply, actionCopyText, actionDelete, actionSelect}) || p.page.messages[1].ReplyToMessageID != msg.Key.MessageID {
 			t.Fatal("private message menu or reply target")
 		}
 		p.page.menuDo(layout.Context{Ops: new(op.Ops), Source: router.Source()}, actionReply, msg, l)
@@ -467,6 +467,8 @@ func TestRenderSecretChats(t *testing.T) {
 			{"decline", "discard", secretchat.Invited, "secret_chat.decline"},
 			{"waiting", "chat", secretchat.Waiting, ""},
 			{"closed", "chat", secretchat.Closed, ""},
+			{"closed-kept", "chat", secretchat.Established, ""},
+			{"remove", "remove", secretchat.Closed, "secret_chat.remove"},
 			{"row", "chat", secretchat.Invited, ""},
 			{"narrow", "chat", secretchat.Established, ""},
 		} {
@@ -477,6 +479,11 @@ func TestRenderSecretChats(t *testing.T) {
 			size := image.Pt(920, 740)
 			if tc.name == "consent" || tc.name == "phone" || tc.name == "choose-phone" || tc.name == "delete-phone" || tc.name == "invite" || tc.name == "timer" || tc.name == "location" || tc.name == "contact" || tc.name == "attachments" {
 				size = image.Pt(400, 730)
+			}
+			if tc.name == "closed-kept" {
+				size = image.Pt(400, 730)
+				p.state.State, p.state.Ready, p.state.Kept = secretchat.Closed, false, true
+				p.state.Verification = secretchat.Verification{}
 			}
 			if tc.name == "events" {
 				on, off := 13, 0

@@ -2449,7 +2449,6 @@
 "chat_menu.auto_delete_done" = "Auto-delete timer updated.";
 "secret_chat.offline" = "Offline. Reconnect to continue.";
 "secret_chat.failed" = "Could not complete the action. Check the connection and retry.";
-"secret_chat.options" = "Secret chat settings";
 "secret_chat.key" = "Compare encryption key";
 "secret_chat.timer" = "Self-destruct timer";
 "secret_chat.file_timer" = "Attachment timer";
@@ -2465,13 +2464,12 @@
 "secret_chat.hour" = "1 hour";
 "secret_chat.day" = "1 day";
 "secret_chat.week" = "1 week";
-"secret_chat.seconds" = "{n} sec";
 "secret_chat.unread" = "Unread";
 "secret_chat.read" = "Mark as read";
 "secret_chat.message" = "Secret message";
-"secret_chat.media" = "Unsupported attachment or file larger than 64 MiB";
+"secret_chat.media" = "Unsupported attachment";
 "secret_chat.internal_player" = "Use the built-in player for self-destructing media.";
-"secret_chat.too_large" = "Send up to 64 MiB at a time in a secret chat.";
+"secret_chat.too_large" = "A file in a secret chat can be up to 2000 MB.";
 "composer.contact" = "Contact";
 "composer.place" = "Location";
 "secret_chat.contact_name" = "Name";
@@ -2482,9 +2480,11 @@
 "secret_chat.format_unsupported" = "The other device does not support this formatting. The message was not sent.";
 "secret_chat.hidden" = "Mark as read to reveal this timed message";
 "secret_chat.pending" = "Pending";
-"secret_chat.sent" = "Sent";
+"secret_chat.not_sent" = "Not sent";
+"secret_chat.remove" = "Delete chat";
+"secret_chat.remove_hint" = "Delete this closed chat and its messages from this device?";
+"secret_chat.closed_hint" = "The chat is closed. Its messages stay on this device until you delete it.";
 "secret_chat.delivered" = "Delivered";
-"secret_chat.read_status" = "Read";
 "secret_chat.protect" = "To start or accept a secret chat, enable local encryption for all accounts. Secret chats stay on this device. Logging out removes them.";
 "secret_chat.key_hint" = "Meet or call your contact over a trusted channel to compare the image and code. If they differ, close the secret chat.";
 "security.strength_0" = "Strength: very low";

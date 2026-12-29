@@ -57,7 +57,7 @@ func messageRuns(m model.Message, l localization.Catalog, now time.Time, stamps 
 // newMessageRow is the row of m, with its text's runs; its timestamps are
 // linked once refreshStamps finds what they name times of.
 func newMessageRow(m model.Message, l localization.Catalog, now time.Time) *messageRow {
-	r := &messageRow{revision: m.ContentRevision, noCopy: m.NoForwards, sender: m.SenderID, source: m.Text, language: l.Language(), key: m.Key, streaming: m.Streaming}
+	r := &messageRow{revision: m.ContentRevision, noCopy: !mayKeep(m), sender: m.SenderID, source: m.Text, language: l.Language(), key: m.Key, streaming: m.Streaming}
 	r.stampable = m.Rich == nil && model.MayHaveTimestamps(m.Text)
 	r.runs, r.datesDue = messageRuns(m, l, now, 0)
 	r.prepareArticle(m, l, now)

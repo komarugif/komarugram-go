@@ -82,9 +82,11 @@ func TestIndependentChatRecovery(t *testing.T) {
 	}
 	a.want(t, c.ID, "independent")
 	a.want(t, id)
-	if _, err := b.h.Messages(ctx, id, Operation{}); !errors.Is(err, ErrUnsupported) {
+	if _, err := b.h.Messages(ctx, id, Operation{Kind: SendText, Text: "blocked"}); !errors.Is(err, ErrUnsupported) {
 		t.Fatal("blocked chat resumed", err)
 	}
+	// What was said before stays readable.
+	b.want(t, id)
 }
 
 func TestMissingResendSlot(t *testing.T) {

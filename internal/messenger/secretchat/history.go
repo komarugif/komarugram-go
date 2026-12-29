@@ -107,20 +107,14 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 		return nil, err
 	}
 	defer x.erase()
-	if x.State != Established {
-		return nil, ErrNotReady
+	if err := x.allows(op); err != nil {
+		return nil, err
 	}
 	if err := h.expire(ctx, &x); err != nil {
 		return nil, err
 	}
-	if x.Unsupported {
-		return nil, ErrUnsupported
-	}
 	if op.Kind == History {
 		return h.history(ctx, &x)
-	}
-	if x.PeerLayer < minimumLayer || !x.ReceivedNotify {
-		return nil, ErrNotReady
 	}
 	if err := h.edit(ctx, &x, 0, func(m *mutation) error {
 		if op.Kind == SendText || op.Kind == SendFiles {
@@ -153,6 +147,32 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 	}
 	messages, err := h.history(ctx, &x)
 	return messages, errors.Join(sendErr, err)
+}
+
+// allows tells whether the state of the chat lets op be done. What was
+// said in a chat closed by the other side can be read and removed: nothing
+// of it is sent.
+func (x *exchange) allows(op Operation) error {
+	if x.Kept {
+		switch op.Kind {
+		case History, MarkRead, OpenContent, Delete, ClearHistory:
+			return nil
+		}
+		return ErrNotReady
+	}
+	if op.Kind == History && x.readable(x.ReceivedNotify) {
+		return nil
+	}
+	if x.State != Established {
+		return ErrNotReady
+	}
+	if x.Unsupported {
+		return ErrUnsupported
+	}
+	if x.PeerLayer < minimumLayer || !x.ReceivedNotify {
+		return ErrNotReady
+	}
+	return nil
 }
 
 func (m *mutation) perform(op Operation) error {

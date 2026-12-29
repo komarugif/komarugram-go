@@ -22,7 +22,9 @@ import (
 
 // The UI owns the snapshot. Background operations only read store and id.
 type secretConversation struct {
-	restored   bool
+	restored bool
+	// ready is whether something can be sent: not in a chat closed.
+	ready      bool
 	store      secretStore
 	id         int64
 	history    model.History
@@ -132,7 +134,7 @@ func (s *secretConversation) Picker(ctx context.Context, req model.PickerRequest
 const privateSendKinds = model.SendText | model.SendAttachments | model.SendVoice | model.SendRoundVideo | model.SendSticker
 
 func (s *secretConversation) SendPermissions(id int64) model.SendPermissions {
-	return model.SendPermissions{Unavailable: id != s.id, Default: model.SendAll &^ privateSendKinds}
+	return model.SendPermissions{Unavailable: id != s.id || !s.ready, Default: model.SendAll &^ privateSendKinds}
 }
 func (s *secretConversation) Send(ctx context.Context, id int64, m model.OutgoingMessage) error {
 	if id != s.id || model.SecretChatID(id) == 0 || m.InlineChoice() != nil || m.Story != nil || len(m.Tasks) != 0 {
@@ -168,7 +170,9 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 	return nil
 }
 
-func (p *secretPage) inChat() bool { return p.screen == "chat" && p.state.Ready }
+// inChat is whether the page shows a conversation, one closed by the other
+// side included.
+func (p *secretPage) inChat() bool { return p.screen == "chat" && p.state.Readable }
 
 // Neither the phone book nor a map provider sees a private conversation.
 func privateCard(action int, first, second string) (secretchat.Upload, bool) {
@@ -352,7 +356,7 @@ func (p *secretPage) deleteMessages(d *messageDeletion) {
 func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog) {
 	p.expire(gtx)
 	if p.page == nil {
-		p.data = &secretConversation{store: p.store, id: p.chat.ID}
+		p.data = &secretConversation{store: p.store, id: p.chat.ID, ready: p.state.Ready}
 		h := newChatPage(p.data, p.invalidate)
 		h.secret = p
 		h.images = &a.images
@@ -380,6 +384,7 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 		p.refresh = true
 	}
 	s := p.data
+	s.ready = p.state.Ready
 	if !p.refresh && s.language == string(l.Language()) {
 		return
 	}
@@ -498,6 +503,9 @@ func (p *secretPage) prepare(a *App, gtx layout.Context, l localization.Catalog)
 			m.Date = gtx.Now
 			m.Sending = true
 			m.SendError = l.T("secret_chat.pending")
+			if p.state.Kept {
+				m.SendError = l.T("secret_chat.not_sent")
+			}
 		}
 		if v.Delivered && v.Outgoing && !v.Read {
 			m.LocalStatus = l.T("secret_chat.delivered")
@@ -596,9 +604,14 @@ func (p *secretPage) layoutConversation(a *App, gtx layout.Context, l localizati
 func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.Dimensions {
 	sc := scheme(gtx)
 	text, col := "device", sc.SurfaceVariant.OnColor
-	if !p.online {
-		text, col = "queued", sc.SurfaceVariant.OnColor
-	} else if p.problem != "" {
+	switch {
+	case p.state.Kept:
+		text = "closed_hint"
+	case p.state.Unsupported:
+		text, col = "unsupported", sc.Error.Color
+	case !p.online:
+		text = "queued"
+	case p.problem != "":
 		text, col = p.problem, sc.Error.Color
 	}
 	// The history paints only its own bounds. Extend its opaque surface
@@ -629,6 +642,9 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 				if p.chat.Unread > 0 {
 					return textButton(gtx, &p.read, l.T("secret_chat.read"))
 				}
+				if !p.state.Ready {
+					return layout.Dimensions{}
+				}
 				return textIconButton(gtx, &p.timer, secretDuration(l, p.state.TTL), sc.Primary.Color, iconHistory)
 			}))
 	})
@@ -653,4 +669,11 @@ func (p *secretPage) visible(gtx layout.Context) {
 	if p.readThrough > 0 && previous != p.readThrough {
 		gtx.Execute(op.InvalidateCmd{})
 	}
+}
+
+// mayKeep reports whether m may be copied and saved: a secret chat keeps
+// its messages from being forwarded, as Telegram for Android does, and a
+// timed attachment from being kept.
+func mayKeep(m model.Message) bool {
+	return !m.NoForwards || model.IsSecretDialog(m.Key.ChatID) && !m.MediaSpoiler
 }

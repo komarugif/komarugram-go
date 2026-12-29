@@ -185,14 +185,11 @@ func (p *secretPage) prompt(gtx layout.Context, l localization.Catalog) layout.D
 		case secretchat.Invited:
 			body, action, decline = "notice", "accept", true
 		case secretchat.Closed:
-			action = "retire"
-			if !p.provisioned {
+			action = "remove"
+			if p.allClosed() {
+				action = "retire"
+			} else if p.chat.ID == 0 {
 				action = ""
-			}
-			for _, d := range p.dialogs {
-				if d.state.State != secretchat.Closed {
-					action = ""
-				}
 			}
 		case secretchat.Requesting, secretchat.Accepting, secretchat.Closing:
 			action, decline = "retry", p.state.State != secretchat.Closing

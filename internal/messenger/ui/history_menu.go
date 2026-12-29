@@ -232,6 +232,32 @@ func (p *chatPage) menuLink(m model.Message) (link string, public, ok bool) {
 	return "", false, false
 }
 
+// secretMenuActions are those of a message of a secret chat: as in Telegram
+// for Android, it can be copied and saved, unless a timer covers it, and not
+// forwarded.
+func (p *chatPage) secretMenuActions(m model.Message) []menuAction {
+	var out []menuAction
+	if p.canReply(m) && p.secret.state.Ready {
+		out = append(out, actionReply)
+	}
+	if m.Sending && p.secret.state.Ready {
+		out = append(out, actionRetryOutgoing)
+	}
+	if p.menuSelectedText(m) != "" {
+		out = append(out, actionCopySelected)
+	} else if m.Kind != model.MessageService && mayKeep(m) && menuText(m) != "" {
+		out = append(out, actionCopyText)
+	}
+	if !m.Sending && p.canSave(m) {
+		out = append(out, actionSave)
+	}
+	out = append(out, actionDelete)
+	if p.canReply(m) {
+		out = append(out, actionSelect)
+	}
+	return out
+}
+
 // menuActions are the actions the menu of m shows, as Telegram Desktop's
 // shows them: those for the selection when m is selected.
 func (p *chatPage) menuActions(m model.Message) []menuAction {
@@ -242,13 +268,7 @@ func (p *chatPage) menuActions(m model.Message) []menuAction {
 			}
 			return []menuAction{actionClearSelection}
 		}
-		if m.Sending {
-			return []menuAction{actionRetryOutgoing, actionDelete}
-		}
-		if p.canReply(m) {
-			return []menuAction{actionReply, actionDelete, actionSelect}
-		}
-		return []menuAction{actionDelete}
+		return p.secretMenuActions(m)
 	}
 	if m.LocalPremium && m.Key.MessageID < 0 && !m.Sending {
 		return []menuAction{actionCancelOutgoing}
@@ -491,8 +511,8 @@ func (p *chatPage) menuUpdate(gtx layout.Context, l localization.Catalog) {
 func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l localization.Catalog) {
 	if p.secret != nil {
 		switch a {
-		case actionSelect, actionClearSelection, actionDeleteSelected:
-			// Use the same selection and album controls as cloud chats.
+		case actionSelect, actionClearSelection, actionDeleteSelected, actionCopySelected, actionCopyText, actionSave:
+			// The same as in cloud chats, and all of it on this device.
 		case actionReply:
 			if p.canReply(m) {
 				p.composer.replyTo(gtx, p.chat, m)

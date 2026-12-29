@@ -77,6 +77,9 @@ func (m *mutation) initialize() error {
 }
 
 func (m *mutation) service(action e2e.DecryptedMessageActionClass) error {
+	if m.State != Established {
+		return nil
+	}
 	return m.queue(&e2e.DecryptedMessageService{RandomID: randomID(), Action: action})
 }
 
