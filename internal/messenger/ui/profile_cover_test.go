@@ -337,9 +337,7 @@ func TestGiftsWaitForTheDialog(t *testing.T) {
 		gtx := sharedContext(ops, image.Pt(900, 800))
 		gtx.Now = now
 		images.BeginFrame()
-		p.renderer.media.BeginFrame()
 		p.Layout(gtx, localization.For("en"), false)
-		p.renderer.media.EndFrame()
 		images.EndFrame()
 	}
 	p.Open(model.Chat{ID: 2, Kind: model.KindUser})

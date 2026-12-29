@@ -109,6 +109,8 @@ type entry struct {
 	pendingAt time.Time
 	consumed  chan struct{}
 	worker    bool
+	// taken is the frame that took a picture last (takeWorkerFrame).
+	taken uint64
 	// every is every how many ticks the worker shows a picture.
 	every int64
 	// Frame numbers include completed cycles. The last image of a loop is
@@ -712,10 +714,12 @@ func (m *Manager) clipFrame(e *entry) image.Image {
 }
 
 // takeWorkerFrame shows the picture the worker left for this frame, if it
-// is due. The caller holds e.mu.
+// is due: one in a frame, however far the frame's clock is ahead of the
+// worker's. Views of the frame may still read the picture they were given,
+// and the worker draws over one that is shown no more. The caller holds e.mu.
 func (m *Manager) takeWorkerFrame(e *entry) {
-	if e.pending != nil && !m.now.Before(e.pendingAt) {
-		e.frame, e.pending = e.pending, nil
+	if e.pending != nil && e.taken != m.generation && !m.now.Before(e.pendingAt) {
+		e.frame, e.pending, e.taken = e.pending, nil, m.generation
 		e.frameNumber = e.pendingNumber
 		select {
 		case e.consumed <- struct{}{}:
