@@ -3915,7 +3915,9 @@
 "manage.private" = "Частный";
 "manage.restricted" = "Частный с защитой";
 "manage.publicHint" = "Любой сможет найти канал в поиске и подписаться.";
+"manage.publicTitle" = "Публичный канал";
 "manage.privateHint" = "Подписаться можно только по пригласительной ссылке.";
+"manage.privateTitle" = "Частный канал";
 "manage.protect" = "Запретить копирование";
 "manage.protectHint" = "Подписчики не смогут копировать, сохранять и пересылать записи.";
 "manage.approve" = "Одобрять новых подписчиков";
@@ -4098,12 +4100,14 @@
 "manage_group.pin" = "Закрепление сообщений";
 "manage_group.privacy" = "Настройки приватности пользователя запрещают добавлять его в группу.";
 "manage_group.private" = "Частная";
-"manage_group.privateHint" = "Вступить можно по приглашению или по ссылке.";
+"manage_group.privateHint" = "Вступить в группу можно только по приглашению или по пригласительной ссылке.";
+"manage_group.privateTitle" = "Частная группа";
 "manage_group.protectHint" = "Участники не смогут копировать, сохранять и пересылать сообщения из группы.";
 "manage_group.public" = "Публичная";
 "manage_group.publicDisabled" = "Создание публичных групп недоступно.";
-"manage_group.publicHint" = "Любой сможет найти группу в поиске и увидеть историю сообщений.";
+"manage_group.publicHint" = "Все могут найти группу через поиск и вступить в неё. История чата доступна всем.";
 "manage_group.publicLimit" = "Освободите имя одной из своих публичных групп или каналов.";
+"manage_group.publicTitle" = "Публичная группа";
 "manage_group.ranks" = "Изменение тегов участников";
 "manage_group.requestGone" = "Заявка на вступление уже недоступна.";
 "manage_group.requests" = "Заявки на вступление";

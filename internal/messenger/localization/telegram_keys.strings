@@ -1242,7 +1242,9 @@
 "manage.type" = "lng_manage_peer_channel_type";
 "manage.restricted" = "lng_manage_private_peer_noforwards_title";
 "manage.publicHint" = "lng_create_public_channel_about";
+"manage.publicTitle" = "lng_create_public_channel_title";
 "manage.privateHint" = "lng_create_private_channel_about";
+"manage.privateTitle" = "lng_create_private_channel_title";
 "manage.protect" = "lng_manage_peer_no_forwards";
 "manage.protectHint" = "lng_manage_peer_no_forwards_about_channel";
 "manage.available" = "lng_username_available";
@@ -1312,9 +1314,11 @@
 "manage_group.pin" = "lng_rights_group_pin";
 "manage_group.private" = "lng_manage_private_group_title";
 "manage_group.privateHint" = "lng_create_private_group_about";
+"manage_group.privateTitle" = "lng_create_private_group_title";
 "manage_group.protectHint" = "lng_manage_peer_no_forwards_about";
 "manage_group.public" = "lng_manage_public_group_title";
 "manage_group.publicHint" = "lng_create_public_group_about";
+"manage_group.publicTitle" = "lng_create_public_group_title";
 "manage_group.ranks" = "lng_rights_group_manage_ranks";
 "manage_group.requests" = "lng_manage_peer_requests";
 "manage_group.restricted" = "lng_manage_private_group_noforwards_title";

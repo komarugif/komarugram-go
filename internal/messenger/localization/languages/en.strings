@@ -3718,7 +3718,9 @@
 "manage.private" = "Private";
 "manage.restricted" = "Private, protected";
 "manage.publicHint" = "Anyone can find the channel in search and join.";
+"manage.publicTitle" = "Public Channel";
 "manage.privateHint" = "Only people with an invite link can join.";
+"manage.privateTitle" = "Private Channel";
 "manage.protect" = "Restrict saving content";
 "manage.protectHint" = "Subscribers cannot copy, save or forward posts.";
 "manage.approve" = "Approve new subscribers";
@@ -3901,12 +3903,14 @@
 "manage_group.pin" = "Pin messages";
 "manage_group.privacy" = "This user’s privacy settings prevent you from adding them to the group.";
 "manage_group.private" = "Private";
-"manage_group.privateHint" = "People can join by invitation or via an invite link.";
+"manage_group.privateHint" = "People can only join if they are added or have an invite link.";
+"manage_group.privateTitle" = "Private Group";
 "manage_group.protectHint" = "Members won’t be able to copy, save or forward messages from this group.";
 "manage_group.public" = "Public";
 "manage_group.publicDisabled" = "Public groups are unavailable.";
-"manage_group.publicHint" = "Anyone can find the group in search and see its message history.";
+"manage_group.publicHint" = "Anyone can find the group in search and join. Chat history is available to everyone.";
 "manage_group.publicLimit" = "Release a username from a public group or channel first.";
+"manage_group.publicTitle" = "Public Group";
 "manage_group.ranks" = "Edit member tags";
 "manage_group.requestGone" = "This join request is no longer available.";
 "manage_group.requests" = "Join requests";

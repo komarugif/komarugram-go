@@ -76,7 +76,8 @@ func TestGroupManageSave(t *testing.T) {
 	h := newColumnHarness(t, phoneSize)
 	m := h.manageGroup()
 	e := m.openType(nil)
-	e.choice.SetValue(true)
+	waitFor(t, "group type", h.frame, func() bool { return e.job == nil && h.shows("Публичная группа") })
+	h.tap("Публичная группа")
 	e.field.editor.SetText("team_group")
 	waitFor(t, "public group", h.frame, func() bool { return e.status == "available" && e.job == nil })
 	h.tap("Одобрять новых участников")
@@ -193,6 +194,7 @@ func TestRenderGroupManage(t *testing.T) {
 				e := m.openType(nil)
 				loaded()
 				shot("private")
+				hover("public", m.text(l, "publicTitle"))
 				e.choice.SetValue(true)
 				e.field.editor.SetText("team_group")
 				e.status, e.checked = "available", "team_group"

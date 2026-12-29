@@ -212,7 +212,10 @@ func (e *typeEditor) layout(gtx layout.Context, l localization.Catalog) layout.D
 	m := e.m
 	e.choice.Update(gtx)
 	choice := func(gtx layout.Context) layout.Dimensions {
-		return e.choice.Layout(gtx, radio.LeadingKind, map[bool]string{true: m.text(l, "public") + " · " + m.text(l, "publicHint"), false: m.text(l, "private") + " · " + m.text(l, "privateHint")})
+		return e.choice.LayoutWithDescriptions(gtx, radio.LeadingKind,
+			map[bool]string{true: m.text(l, "publicTitle"), false: m.text(l, "privateTitle")},
+			map[bool]string{true: m.text(l, "publicHint"), false: m.text(l, "privateHint")},
+		)
 	}
 	var rows []layout.Widget
 	if e.choice.GetValue() {
