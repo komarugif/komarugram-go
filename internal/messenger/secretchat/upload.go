@@ -38,6 +38,17 @@ func (i *Inbox) CancelUpload(key model.MessageKey) {
 	}
 }
 
+// stopUploads ends the uploads of a chat that closes.
+func (i *Inbox) stopUploads(chat int) {
+	dialog := model.SecretDialogID(chat)
+	i.uploads.Range(func(key, _ any) bool {
+		if k := key.(model.MessageKey); k.ChatID == dialog {
+			i.CancelUpload(k)
+		}
+		return true
+	})
+}
+
 var errUploadCancelled = errors.New("secret chat: upload cancelled")
 
 // Reuse the Telegram upload ID and confirmed prefix across restarts. The
@@ -45,7 +56,11 @@ var errUploadCancelled = errors.New("secret chat: upload cancelled")
 func (h *Handshake) upload(ctx context.Context, api fileAPI, chat, seq int, id int64, ref fileRef) (tg.InputEncryptedFileClass, error) {
 	db := h.inbox.db
 	var total int64
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(length(body),0),(SELECT sum(length(body)) FROM secret_parts WHERE chat=? AND random=?)) FROM secret_media WHERE chat=? AND random=?`, chat, id, chat, id).Scan(&total); err != nil {
+	err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(length(body),0),(SELECT sum(length(body)) FROM secret_parts WHERE chat=? AND random=?),0) FROM secret_media WHERE chat=? AND random=?`, chat, id, chat, id).Scan(&total)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errUploadCancelled // deleted meanwhile
+	}
+	if err != nil {
 		return nil, err
 	}
 	if total <= 0 || total > MaxFileSize || total%16 != 0 {
@@ -76,7 +91,9 @@ func (h *Handshake) upload(ctx context.Context, api fileAPI, chat, seq int, id i
 				continue
 			}
 			var data []byte
-			if err := db.QueryRowContext(work, `SELECT COALESCE((SELECT body FROM secret_parts WHERE chat=? AND random=? AND part=?),substr(body,?,?)) FROM secret_media WHERE chat=? AND random=?`, chat, id, j, j*PartSize+1, PartSize, chat, id).Scan(&data); err != nil {
+			if err := db.QueryRowContext(work, `SELECT COALESCE((SELECT body FROM secret_parts WHERE chat=? AND random=? AND part=?),substr(body,?,?)) FROM secret_media WHERE chat=? AND random=?`, chat, id, j, j*PartSize+1, PartSize, chat, id).Scan(&data); errors.Is(err, sql.ErrNoRows) {
+				return nil, errUploadCancelled
+			} else if err != nil {
 				return nil, err
 			}
 			if int64(len(data)) != min(PartSize, total-int64(j)*PartSize) {

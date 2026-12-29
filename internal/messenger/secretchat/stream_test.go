@@ -186,7 +186,7 @@ func checkStream(t *testing.T, n int64) {
 func TestCancelPrivateUpload(t *testing.T) {
 	a, b, id := conversationAt(t, int(time.Now().Unix()))
 	ctx := t.Context()
-	if err := a.local.Enqueue(ctx, id, Operation{Kind: SendFiles, Files: []Upload{streamUpload(PartSize + 17)}}); err != nil {
+	if _, err := a.local.Perform(ctx, id, Operation{Kind: SendFiles, Files: []Upload{streamUpload(PartSize + 17)}}); err != nil {
 		t.Fatal(err)
 	}
 	msg := a.want(t, id, "")[0]

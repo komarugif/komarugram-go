@@ -14,6 +14,34 @@ import (
 	"komarugram/internal/crash"
 )
 
+// runSenders sends what is queued until ctx ends.
+func (h *Handshake) runSenders(ctx context.Context, changed func()) {
+	sender := *h
+	sender.background = false
+	var group sync.WaitGroup
+	defer group.Wait()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.inbox.queued:
+		}
+		ids, err := h.waiting(ctx)
+		if err != nil {
+			continue
+		}
+		for _, id := range ids {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				defer changed()
+				defer crash.Recover("send secret messages", func(*crash.Panic) { h.inbox.stuck.Store(id, true) })
+				_ = sender.sendWaiting(ctx, id)
+			}()
+		}
+	}
+}
+
 // Controller belongs to one account across reconnects. Before protection
 // exists, invitations are volatile and never enter the ordinary cache.
 type Controller struct {
@@ -92,10 +120,8 @@ type Request struct {
 
 type command struct {
 	Request
-	ctx      context.Context
-	done     chan result
-	op       *Operation
-	messages []Message
+	ctx  context.Context
+	done chan result
 }
 type result struct {
 	chats []Chat
@@ -106,17 +132,6 @@ type result struct {
 // states. Start, Accept and Retry return the affected chat if known.
 func (c *Controller) Do(ctx context.Context, req Request) ([]Chat, error) {
 	return c.submit(ctx, &command{Request: req})
-}
-
-// Messages routes only to the account's private worker. It never uses an
-// InputPeer or the ordinary send path.
-func (c *Controller) Messages(ctx context.Context, id int, op Operation) ([]Message, error) {
-	cmd := &command{Request: Request{ChatID: id}, op: &op}
-	_, err := c.submit(ctx, cmd)
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
-	}
-	return cmd.messages, err
 }
 
 func (c *Controller) submit(ctx context.Context, cmd *command) ([]Chat, error) {
@@ -170,6 +185,16 @@ func (c *Controller) Stop(err error) {
 
 func (h *Handshake) watchExpiry(ctx context.Context, changed func()) error {
 	for {
+		if err := h.capDeadlines(ctx); err != nil {
+			return errors.Join(ctx.Err(), err)
+		}
+		expired, err := h.expireThrough(ctx, h.now().Unix())
+		if err != nil {
+			return errors.Join(ctx.Err(), err)
+		}
+		if expired {
+			changed()
+		}
 		delay, err := h.nextExpiry(ctx)
 		if err != nil {
 			return errors.Join(ctx.Err(), err)
@@ -181,25 +206,20 @@ func (h *Handshake) watchExpiry(ctx context.Context, changed func()) error {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-h.reschedule:
-			continue
+		case <-h.inbox.reschedule:
 		case <-expiry:
-			expired, err := h.expireThrough(ctx, h.now().Unix())
-			if err != nil {
-				return errors.Join(ctx.Err(), err)
-			}
-			if expired {
-				changed()
-			}
 		}
 	}
 }
 
-// Run starts from updates.AuthOptions.OnStart. All commands and queue
-// drains are serialized here, independently of gotd's dispatch goroutine.
+// Run starts from updates.AuthOptions.OnStart. All commands and what
+// arrives are taken in turn here, independently of gotd's dispatch
+// goroutine. What waits to be sent goes from goroutines of its own, one
+// for a chat: a file on its way must not keep back a message received,
+// another chat, or the user closing this one.
 func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, changed func()) (runErr error) {
 	var h *Handshake
-	var wake, queued <-chan struct{}
+	var wake <-chan struct{}
 	// A rejected exchange must not disconnect cloud dialogs. Report any
 	// failure to the secret view with the next snapshot, never to a log.
 	var problem error
@@ -209,7 +229,8 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 		}
 		h = inbox.Handshake(api)
 		h.notice = c.Notice
-		wake, queued = inbox.wake, inbox.queued
+		h.background = true
+		wake = inbox.wake
 		if _, err := h.expireThrough(ctx, h.now().Unix()); err != nil {
 			return errors.Join(ctx.Err(), err)
 		}
@@ -218,8 +239,9 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 		done := make(chan error, 1)
 		go func() {
 			defer cancel()
-			defer crash.Recover("expire secret messages", func(p *crash.Panic) { done <- p })
-			done <- h.watchExpiry(ctx, changed)
+			defer crash.Recover("send secret messages", func(p *crash.Panic) { done <- p })
+			h.runSenders(ctx, changed)
+			done <- nil
 		}()
 		defer func() {
 			cancel()
@@ -236,10 +258,6 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-queued:
-				problem = h.flushQueued(ctx)
-				changed()
-				continue
 			case <-wake:
 				problem = h.Sync(ctx)
 				changed()
@@ -264,20 +282,12 @@ func (c *Controller) Run(ctx context.Context, api ExchangeAPI, inbox *Inbox, cha
 			return ErrSwitch
 		}
 		chats, err := c.execute(ctx, cmd, h, api)
-		if cmd.op == nil && cmd.Action == List {
+		if cmd.Action == List {
 			err = errors.Join(err, problem)
 		}
 		c.pending = nil
 		cmd.done <- result{chats, err}
-		if cmd.Action != List || cmd.op != nil && cmd.op.Kind != History {
-			changed()
-		}
-		if cmd.op != nil && cmd.op.Kind == OpenContent && err == nil {
-			// The receipt and deadline are durable. Let the client display
-			// the content without spending the viewing time on an RPC.
-			send, cancel := context.WithTimeout(ctx, time.Minute)
-			_, problem = h.Retry(send, cmd.ChatID)
-			cancel()
+		if cmd.Action != List {
 			changed()
 		}
 	}
@@ -294,14 +304,6 @@ func (c *Controller) execute(ctx context.Context, cmd *command, h *Handshake, ap
 	defer cancel()
 	stop := context.AfterFunc(cmd.ctx, cancel)
 	defer stop()
-	if cmd.op != nil {
-		if h == nil {
-			return nil, ErrNotReady
-		}
-		var err error
-		cmd.messages, err = h.messages(run, cmd.ChatID, *cmd.op, cmd.op.Kind != OpenContent)
-		return nil, err
-	}
 	if h == nil {
 		if cmd.Action == List {
 			return c.invitations(), nil

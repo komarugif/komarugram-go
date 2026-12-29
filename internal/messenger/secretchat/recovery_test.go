@@ -117,16 +117,21 @@ func TestControllerPrivateMessages(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if _, err := c.Messages(ctx, id, Operation{Kind: SendText, Text: "private"}); err != nil {
+	if _, err := a.local.Perform(ctx, id, Operation{Kind: SendText, Text: "private"}); err != nil {
 		t.Fatal(err)
 	}
-	b.sync(t, Established)
+	history := func(n int) func() bool {
+		return func() bool {
+			b.sync(t, Established)
+			return len(b.op(t, id, Operation{})) == n
+		}
+	}
+	eventually(t, "the text", history(1))
 	b.want(t, id, "private")
-	if _, err := c.Messages(ctx, id, Operation{Kind: ClearHistory}); err != nil {
+	if _, err := a.local.Perform(ctx, id, Operation{Kind: ClearHistory}); err != nil {
 		t.Fatal(err)
 	}
-	b.sync(t, Established)
-	b.want(t, id)
+	eventually(t, "the text to go", history(0))
 }
 
 func TestExpiryDuringBlockedExchange(t *testing.T) {

@@ -211,7 +211,7 @@ func (p *secretPage) prompt(gtx layout.Context, l localization.Catalog) layout.D
 		gtx.Constraints.Max.X = min(gtx.Dp(430), gtx.Constraints.Max.X)
 		return layout.UniformInset(12).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			return card(gtx, func(gtx layout.Context) layout.Dimensions {
-				if p.results != nil || !p.online && len(chats) == 0 {
+				if p.results != nil || !p.online && len(chats) == 0 && action != "remove" {
 					gtx = gtx.Disabled()
 				}
 				description := func(gtx layout.Context) layout.Dimensions {
@@ -239,7 +239,7 @@ func (p *secretPage) prompt(gtx layout.Context, l localization.Catalog) layout.D
 						if action == "" {
 							return layout.Dimensions{}
 						}
-						if !p.online {
+						if !p.online && action != "remove" {
 							gtx = gtx.Disabled()
 						}
 						return filledButton(gtx, &p.confirm, l.T("secret_chat."+action))

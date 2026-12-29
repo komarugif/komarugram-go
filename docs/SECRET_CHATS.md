@@ -179,8 +179,14 @@ History reads never mark messages as read. The UI requests a separate receipt.
 
 * **Delivery.** The encrypted database holds JSON text in `secret_messages`
   and complete encrypted packets in `secret_outbox`. Creating a slot,
-  changing the counters and adding history share a transaction. The worker
-  submits one packet at a time. On ambiguous failure, retry the chat or
+  changing the counters and adding history share a transaction. Every local
+  action commits this way with or without a connection. One sender for each
+  chat submits its packets in turn. `Inbox.exchanges` guards the state and is
+  released for the length of each request, which reloads the state after it:
+  a large upload holds back neither other chats, nor what arrives, nor
+  closing the chat. One inbox serves an account across reconnects. Files are
+  encrypted into the database before the transaction that queues them.
+  On ambiguous failure, retry the chat or
   reconnect to reuse the same random ID, sequence numbers and ciphertext.
   A successful RPC gives the message a server date. The peer's acknowledgement
   determines which packets can be retired.
@@ -214,7 +220,9 @@ History reads never mark messages as read. The UI requests a separate receipt.
   Opening content is a separate encrypted action. A timer change applies
   to subsequent messages. Read or opened messages keep the first absolute
   deadline. Expiry runs independently of slow network requests, on startup,
-  before a history snapshot and before retries. Deletion or expiry replaces
+  before a history snapshot and before retries, and with no
+  connection too. A deadline is never further away than the whole timer, so
+  a clock that was ahead once cannot keep a message. Deletion or expiry replaces
   unacknowledged text with a pre-encrypted self-delete in its original slot.
   Manual deletion also sends a fresh delete action. Clearing the history
   replaces every unacknowledged text and sends a flush action.
@@ -294,7 +302,9 @@ prevention.
 * Text and prepared files enter the same durable outbox online and
   offline. Reconnection drains pending slots in order. A public sticker
   or saved GIF that needs a download may still require a connection.
-  Read receipts, timer changes and manual deletion need the worker.
+  Reading and deleting work offline too, and are sent on reconnecting.
+* Text can be copied and attachments saved, except those with a short
+  timer. Nothing can be forwarded.
 * **Send next silently** in the header applies to the next send. The file
   preview has its own **Send without sound** checkbox. The encrypted
   message and the text or file RPC carry the silent flag. The outbox
@@ -453,7 +463,9 @@ It covers interruption, retry, offline reuse and history removal.
 restarts each endpoint. `TestCancelPrivateUpload` checks the next delivery.
 `TestPrivatePreview` checks local retention and plain reception.
 `TestSecretPreviewConsent` and `TestPreviewRequest` cover consent and the
-contents of the request.
+contents of the request. `android_test.go` replays packets written as
+Android writes them, `lifecycle_test.go` a chat used during an upload,
+lost replies and a wrong clock.
 `TestSecretAttachmentTimer` covers the picker, resetting the choice and
 reordering. `TestPrivateAttachmentTimers` checks both ends of a mixed album.
 `TestPrivateMediaExpiry`, `TestPrivateMediaReadAndOpen` and

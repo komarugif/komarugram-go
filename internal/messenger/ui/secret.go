@@ -76,6 +76,7 @@ type secretPage struct {
 	draftLoaded bool
 	keptDraft   *model.Draft
 	saveAt      time.Time
+	saving      <-chan draftSaved
 
 	timerRows                   [len(secretTimers)]surface
 	back, confirm, cancelButton surface
@@ -111,13 +112,18 @@ func (p *secretPage) open(chat model.Chat, state secretchat.Chat, screen string)
 }
 
 func (p *secretPage) begin(action secretchat.Action, op secretchat.Operation) {
-	local := action == secretchat.Pin || action == secretchat.Unpin || action == secretchat.List && (op.Kind == secretchat.History || op.Kind == secretchat.SendFiles)
+	// Done on this device first, and sent once there is a connection.
+	local := action == secretchat.Pin || action == secretchat.Unpin || action == secretchat.List || action == secretchat.Discard && p.state.State == secretchat.Closed
 	if p.results != nil || !p.online && !(p.provisioned && local) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	results := make(chan secretSnapshot, 1)
 	p.results, p.cancel = results, cancel
+	if action != secretchat.List || op.Kind != secretchat.History {
+		// Asked for, it is done though the page is left meanwhile.
+		p.cancel = func() {}
+	}
 	p.dirty = false
 	loadDraft := !p.draftLoaded
 	store, invalidate, id, peer := p.store, p.invalidate, p.chat.ID, p.chat.SecretPeer
@@ -467,7 +473,7 @@ func (p *secretPage) input(a *App, gtx layout.Context) {
 			return
 		}
 	}
-	if !p.online {
+	if !p.online && p.screen != "remove" && !(p.screen == "chat" && p.state.State == secretchat.Closed) {
 		return
 	}
 	if p.screen == "timer" {

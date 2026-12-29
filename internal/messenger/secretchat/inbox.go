@@ -12,21 +12,36 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/gotd/td/bin"
 	"github.com/gotd/td/telegram/updates"
 	"github.com/gotd/td/tg"
+
+	"komarugram/internal/crash"
 )
 
 // Inbox belongs to one authorization. The account owns the database and
 // must keep it open until the updates manager stops.
 type Inbox struct {
-	db        *sql.DB
-	user      int64
+	db   *sql.DB
+	user int64
+	// exchanges is held to read a conversation's state and to write it
+	// back, never across the network: what is sent lets go of it for as
+	// long as the request lasts, and loads the state again after it.
 	exchanges sync.Mutex
-	wake      chan struct{}
-	queued    chan struct{}
-	uploads   sync.Map
+	// sending are the chats whose outbox is being sent, one at a time for
+	// each; exchanges guards it.
+	sending    map[int]bool
+	wake       chan struct{}
+	queued     chan struct{}
+	reschedule chan struct{}
+	uploads    sync.Map
+	stuck      sync.Map // chat: its outbox stopped at an error
+	// ctx ends with Close, and with it all that is under way.
+	ctx     context.Context
+	cancel  context.CancelFunc
+	watched sync.WaitGroup
 }
 
 func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
@@ -88,7 +103,9 @@ func newInbox(ctx context.Context, db *sql.DB, user int64) (*Inbox, error) {
 		CREATE INDEX IF NOT EXISTS secret_expiry ON secret_messages(expires) WHERE expires>0;`); err != nil {
 		return nil, err
 	}
-	return &Inbox{db: db, user: user, wake: make(chan struct{}, 1), queued: make(chan struct{}, 1)}, nil
+	i := &Inbox{db: db, user: user, sending: map[int]bool{}, wake: make(chan struct{}, 1), queued: make(chan struct{}, 1), reschedule: make(chan struct{}, 1)}
+	i.ctx, i.cancel = context.WithCancel(context.Background())
+	return i, nil
 }
 
 // Resume checks the original state before adding any newer tables.
@@ -109,11 +126,60 @@ func Resume(ctx context.Context, db *sql.DB, user int64, authorization string) (
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	return newInbox(ctx, db, user)
+	// Parts of a file prepared for a message that was never queued.
+	i, err := newInbox(ctx, db, user)
+	if err != nil {
+		return nil, err
+	}
+	_, err = db.ExecContext(ctx, `DELETE FROM secret_parts WHERE NOT EXISTS
+		(SELECT 1 FROM secret_media m WHERE m.chat=secret_parts.chat AND m.random=secret_parts.random)`)
+	return i, err
 }
 
-// Close releases the account's database after its manager has stopped.
-func (i *Inbox) Close() error { return i.db.Close() }
+// Close releases the account's database after its manager has stopped. It
+// ends what still runs, and waits for a write that has begun: another
+// inbox opened on the database must not load a state about to change.
+func (i *Inbox) Close() error {
+	i.cancel()
+	i.watched.Wait()
+	i.exchanges.Lock()
+	defer i.exchanges.Unlock()
+	return i.db.Close()
+}
+
+// bind ends ctx with the inbox too.
+func (i *Inbox) bind(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(i.ctx, cancel)
+	return ctx, func() { stop(); cancel() }
+}
+
+func signal(c chan struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
+}
+
+// WatchExpiry removes messages as their time comes for as long as the
+// inbox is open, with the account online or not: a message past its time
+// must not wait on the disk for a connection.
+func (i *Inbox) WatchExpiry(changed func()) {
+	i.watched.Add(1)
+	go func() {
+		defer i.watched.Done()
+		defer crash.Recover("expire secret messages", nil)
+		for i.ctx.Err() == nil {
+			if err := i.Handshake(nil).watchExpiry(i.ctx, changed); err != nil {
+				// A full disk, say: try again rather than never.
+				select {
+				case <-i.ctx.Done():
+				case <-time.After(time.Minute):
+				}
+			}
+		}
+	}()
+}
 
 // LocalHistory reads a snapshot without starting an exchange, sending a
 // receipt or advancing the outbox. The history query excludes expired rows
@@ -331,10 +397,14 @@ func (i *Inbox) keep(ctx context.Context, all []tg.UpdateClass) error {
 			return err
 		}
 		// Keep conflicting ciphertext out of the delivery stream without
-		// replacing the original or dropping the evidence. Exact replays do nothing.
+		// replacing the original. Exact replays do nothing. Of a second copy
+		// of a message taken in already only the digest stays: the message
+		// may be deleted, and its copy would still open with the key.
 		_, err = tx.ExecContext(ctx, `INSERT INTO secret_inbox(chat,identity,digest,payload,quarantine)
-			VALUES(?,?,?,?,? OR EXISTS(SELECT 1 FROM secret_inbox WHERE chat=? AND identity=? AND quarantine=0))
-			ON CONFLICT(chat,identity,digest) DO NOTHING`, chat, identity, digest[:], payload, invalid, chat, identity)
+			SELECT ?,?,?,CASE WHEN c.consumed THEN CAST('null' AS BLOB) ELSE ? END,? OR c.known FROM (SELECT
+				EXISTS(SELECT 1 FROM secret_inbox WHERE chat=? AND identity=? AND quarantine=0) known,
+				EXISTS(SELECT 1 FROM secret_inbox i JOIN secret_consumed e ON e.event=i.id WHERE i.chat=? AND i.identity=?) consumed) c
+			WHERE true ON CONFLICT(chat,identity,digest) DO NOTHING`, chat, identity, digest[:], payload, invalid, chat, identity, chat, identity)
 		if err != nil {
 			return err
 		}
@@ -345,9 +415,6 @@ func (i *Inbox) keep(ctx context.Context, all []tg.UpdateClass) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	select {
-	case i.wake <- struct{}{}:
-	default:
-	}
+	signal(i.wake)
 	return nil
 }

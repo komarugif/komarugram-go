@@ -228,6 +228,9 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 		return ErrExchange
 	}
 	if ack > s.Ack {
+		if err := m.arrived(ack, p.Date); err != nil {
+			return err
+		}
 		if err := m.exec("DELETE FROM secret_outbox WHERE chat=? AND seq<?", m.ID, ack); err != nil {
 			return err
 		}
@@ -248,6 +251,14 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 		return ErrExchange
 	}
 	m.PeerLayer = max(m.PeerLayer, l.Layer)
+	// The peer numbers its messages at random. One with a number in use,
+	// its own or ours, takes its slot and says nothing: it could not be
+	// told from the other, and must not stop those after it.
+	if known, err := m.known(p.ID); err != nil {
+		return err
+	} else if known && !removal(l.Message) {
+		return nil
+	}
 	switch msg := l.Message.(type) {
 	case *e2e.DecryptedMessage:
 		m.notices = append(m.notices, incomingNotice{p.Date, msg.Silent})
@@ -271,6 +282,22 @@ func (m *mutation) ordered(p buffered, l *e2e.DecryptedMessageLayer) error {
 		return nil
 	}
 	return ErrUnsupported
+}
+
+func (m *mutation) known(id int64) (found bool, err error) {
+	err = m.tx.QueryRowContext(m.ctx, "SELECT EXISTS(SELECT 1 FROM secret_messages WHERE chat=? AND random=?)", m.ID, id).Scan(&found)
+	return found, err
+}
+
+// removal is a deletion, which has the number of what it deletes when it
+// was sent in its place.
+func removal(m e2e.DecryptedMessageClass) bool {
+	s, ok := m.(*e2e.DecryptedMessageService)
+	if !ok {
+		return false
+	}
+	_, ok = s.Action.(*e2e.DecryptedMessageActionDeleteMessages)
+	return ok
 }
 
 func (m *mutation) text(p buffered, ttl int, text string, media e2e.DecryptedMessageMediaClass, reply, group int64, entities []e2e.MessageEntityClass) error {

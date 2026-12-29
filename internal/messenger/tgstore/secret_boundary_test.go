@@ -40,10 +40,13 @@ func TestSecretHistoryWithoutConnection(t *testing.T) {
 	if err != nil || len(history) != 1 || history[0].Text != "local text" || history[0].Read {
 		t.Fatal("private history", err)
 	}
-	for _, kind := range []secretchat.OperationKind{secretchat.MarkRead, secretchat.SendText, secretchat.Delete} {
-		if _, err := s.SecretMessages(ctx, id, secretchat.Operation{Kind: kind, Text: "text", RandomID: 123}); err == nil {
-			t.Fatal("mutated offline", kind)
-		}
+	// Read here, the message is read; the receipt waits for the connection.
+	history, err = s.SecretMessages(ctx, id, secretchat.Operation{Kind: secretchat.MarkRead, MaxDate: 100})
+	if err != nil || len(history) != 1 || !history[0].Read {
+		t.Fatal("reading offline", err)
+	}
+	if chats, err := s.SecretAction(ctx, secretchat.List, 0, 0); err != nil || chats[0].Unread != 0 {
+		t.Fatal("still unread", err)
 	}
 	if err := s.UseSecretInbox(nil); err != nil {
 		t.Fatal(err)

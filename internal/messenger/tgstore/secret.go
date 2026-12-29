@@ -32,10 +32,21 @@ func (s *Store) UseSecretInbox(inbox *secretchat.Inbox) error {
 	}
 	s.secretChanged()
 	if old != nil {
-		return old.Close()
+		if err := old.Close(); err != nil {
+			return err
+		}
+	}
+	s.ghost.mu.Lock()
+	readOnly := s.ghost.silent
+	s.ghost.mu.Unlock()
+	if inbox != nil && !readOnly {
+		inbox.WatchExpiry(s.secretChanged)
 	}
 	return nil
 }
+
+// SecretInbox is the inbox in use, which one connection leaves to the next.
+func (s *Store) SecretInbox() *secretchat.Inbox { return s.secretInbox.Load() }
 
 func (s *Store) SecretStatus() (available, online bool, revision uint64) {
 	s.ghost.mu.Lock()
@@ -71,6 +82,17 @@ func (s *Store) SecretAction(ctx context.Context, action secretchat.Action, dial
 			return i.Handshake(nil).Chats(ctx)
 		}
 	}
+	if action == secretchat.Discard {
+		if i := s.secretInbox.Load(); i != nil {
+			closed, err := i.Forget(ctx, model.SecretChatID(dialog))
+			if closed {
+				s.secretChanged()
+			}
+			if closed || err != nil {
+				return nil, err
+			}
+		}
+	}
 	if !online {
 		return nil, errNotConnected
 	}
@@ -96,35 +118,24 @@ func (s *Store) SecretMessages(ctx context.Context, dialog int64, op secretchat.
 	if id == 0 {
 		return nil, errUnknownPeer
 	}
-	enabled, online, _ := s.SecretStatus()
-	if !enabled {
+	i := s.secretInbox.Load()
+	if enabled, _, _ := s.SecretStatus(); !enabled || i == nil {
 		return nil, errNotConnected
-	}
-	if op.Kind == secretchat.SendText || op.Kind == secretchat.SendFiles {
-		i := s.secretInbox.Load()
-		if i == nil {
-			return nil, errNotConnected
-		}
-		err := i.Enqueue(ctx, id, op)
-		if err == nil {
-			s.secretChanged()
-		}
-		return nil, err
 	}
 	if op.Kind == secretchat.History {
-		if i := s.secretInbox.Load(); i != nil {
-			messages, err := i.LocalHistory(ctx, id)
-			if err == nil {
-				s.restoreStickerSets(ctx, messages)
-			}
-			return messages, err
+		messages, err := i.LocalHistory(ctx, id)
+		if err == nil {
+			s.restoreStickerSets(ctx, messages)
 		}
-		return nil, errNotConnected
+		return messages, err
 	}
-	if !online {
-		return nil, errNotConnected
+	// Committed here, sent once there is a connection: neither waits for
+	// what the account's worker is doing.
+	messages, err := i.Perform(ctx, id, op)
+	if err == nil {
+		s.secretChanged()
 	}
-	return s.Secrets.Messages(ctx, id, op)
+	return messages, err
 }
 
 func (s *Store) SecretDraft(ctx context.Context, dialog int64) (*model.Draft, error) {

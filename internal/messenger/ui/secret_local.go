@@ -10,6 +10,7 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"komarugram/internal/crash"
 	"komarugram/internal/messenger/model"
 )
 
@@ -71,6 +72,20 @@ func (p *secretPage) saveDraft(gtx layout.Context, leaving bool) {
 	if !ok || !p.draftLoaded || p.page.composer == nil || !p.state.Ready {
 		return
 	}
+	if p.saving != nil {
+		// The one before, on its way: this frame does not wait for a
+		// database busy with a large file, the last one does.
+		if leaving {
+			p.savedDraft(<-p.saving)
+		} else {
+			select {
+			case r := <-p.saving:
+				p.savedDraft(r)
+			default:
+				return
+			}
+		}
+	}
 	d := p.page.composer.drafts[p.chat.ID]
 	if d == nil || d.sending {
 		return
@@ -95,21 +110,41 @@ func (p *secretPage) saveDraft(gtx layout.Context, leaving bool) {
 			return
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := store.SaveSecretDraft(ctx, p.chat.ID, next); err != nil {
+	if next != nil {
+		next.Entities = slices.Clone(next.Entities)
+	}
+	save := func(chat int64, wait time.Duration) (r draftSaved) {
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		return draftSaved{next, store.SaveSecretDraft(ctx, chat, next)}
+	}
+	if leaving {
+		p.savedDraft(save(p.chat.ID, time.Second))
+		return
+	}
+	saving, chat, invalidate := make(chan draftSaved, 1), p.chat.ID, p.invalidate
+	p.saving = saving
+	p.saveAt = gtx.Now.Add(2 * time.Second)
+	go func() {
+		defer invalidate()
+		defer crash.Recover("save private draft", func(e *crash.Panic) { saving <- draftSaved{err: e} })
+		saving <- save(chat, time.Minute)
+	}()
+}
+
+type draftSaved struct {
+	draft *model.Draft
+	err   error
+}
+
+func (p *secretPage) savedDraft(r draftSaved) {
+	p.saving = nil
+	if r.err != nil {
 		p.problem = "draft_failed"
-		p.saveAt = gtx.Now.Add(2 * time.Second)
-		if !leaving {
-			gtx.Execute(op.InvalidateCmd{At: p.saveAt})
-		}
 		return
 	}
 	if p.problem == "draft_failed" {
 		p.problem = ""
 	}
-	if next != nil {
-		next.Entities = slices.Clone(next.Entities)
-	}
-	p.keptDraft, p.saveAt = next, time.Time{}
+	p.keptDraft, p.saveAt = r.draft, time.Time{}
 }

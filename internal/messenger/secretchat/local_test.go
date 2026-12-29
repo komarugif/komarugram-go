@@ -77,14 +77,14 @@ func TestOfflineQueueDraftAndPin(t *testing.T) {
 	if chats, err := a.h.Chats(ctx); err != nil || len(chats) != 1 || !chats[0].Pinned {
 		t.Fatal("missing pin", err)
 	}
-	if err := a.local.Enqueue(ctx, id, Operation{Kind: SendText, Silent: true, Text: d.Text, Entities: d.Entities, ReplyTo: target.LocalID}); err != nil {
+	if _, err := a.local.Perform(ctx, id, Operation{Kind: SendText, Silent: true, Text: d.Text, Entities: d.Entities, ReplyTo: target.LocalID}); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := a.local.Draft(ctx, id); err != nil || v != nil {
 		t.Fatal("draft survived enqueue", err)
 	}
 	file := Upload{Attachment: Attachment{Kind: model.MessageFile, Media: &model.MessageMedia{FileName: "file.txt", MIMEType: "text/plain", Size: 3}}, Data: []byte("abc")}
-	if err := a.local.Enqueue(ctx, id, Operation{Kind: SendFiles, Silent: true, Files: []Upload{file}}); err != nil {
+	if _, err := a.local.Perform(ctx, id, Operation{Kind: SendFiles, Silent: true, Files: []Upload{file}}); err != nil {
 		t.Fatal(err)
 	}
 	queued := a.want(t, id, "target", "answer", "")

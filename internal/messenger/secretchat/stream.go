@@ -3,6 +3,7 @@
 package secretchat
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/rand"
@@ -31,8 +32,60 @@ func continuation(ciphertext, plain []byte) []byte {
 	return v
 }
 
-func (m *mutation) sealParts(id int64, src io.Reader, size int64) (fileRef, error) {
-	ref := fileRef{Key: make([]byte, 32), IV: make([]byte, 32)}
+// stage encrypts the files of a message to be queued into the protected
+// database, each under the number its message will have. drop removes the
+// parts of those that were not queued after all; after a crash Resume does.
+func (i *Inbox) stage(ctx context.Context, chat int, files []Upload) (out []Upload, drop func(), err error) {
+	drop = func() {
+		for _, u := range out {
+			if u.sealed == nil {
+				continue
+			}
+			clear(u.sealed.Key)
+			clear(u.sealed.IV)
+			_, _ = i.db.ExecContext(context.WithoutCancel(ctx), `DELETE FROM secret_parts WHERE chat=? AND random=? AND NOT EXISTS
+ (SELECT 1 FROM secret_media WHERE chat=? AND random=?)`, chat, u.random, chat, u.random)
+		}
+	}
+	for _, u := range files {
+		prepared := u.Prepare != nil
+		if prepared {
+			if u, err = u.Prepare(); err != nil {
+				return out, drop, err
+			}
+		}
+		if u.Media == nil || u.Sticker != nil {
+			out = append(out, u)
+			continue
+		}
+		size := u.Media.Size
+		if size <= 0 || size > MaxFileSize || u.Open == nil && int64(len(u.Data)) != size {
+			return out, drop, ErrOperation
+		}
+		var src io.ReadCloser = io.NopCloser(bytes.NewReader(u.Data))
+		if u.Open != nil {
+			if src, err = u.Open(); err != nil {
+				return out, drop, err
+			}
+		}
+		ref := fileRef{Key: make([]byte, 32), IV: make([]byte, 32)}
+		u.random, u.sealed = randomID(), &ref
+		out = append(out, u)
+		err = i.sealParts(ctx, chat, u.random, ref, src, size)
+		src.Close()
+		if prepared {
+			// Made for this message alone, and encrypted now.
+			clear(u.Data)
+		}
+		out[len(out)-1].Data = nil
+		if err != nil {
+			return out, drop, err
+		}
+	}
+	return out, drop, nil
+}
+
+func (i *Inbox) sealParts(ctx context.Context, chat int, id int64, ref fileRef, src io.Reader, size int64) error {
 	rand.Read(ref.Key)
 	rand.Read(ref.IV)
 	block, _ := aes.NewCipher(ref.Key)
@@ -40,26 +93,26 @@ func (m *mutation) sealParts(id int64, src io.Reader, size int64) (fileRef, erro
 	defer clear(plain)
 	iv := ref.IV
 	for part := 0; size > 0; part++ {
-		if err := m.ctx.Err(); err != nil {
-			return ref, err
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		n := int(min(size, PartSize))
 		padded := (n + 15) &^ 15
 		if _, err := io.ReadFull(src, plain[:n]); err != nil {
-			return ref, err
+			return err
 		}
 		rand.Read(plain[n:padded])
 		ige.EncryptBlocks(block, iv, body[:padded], plain[:padded])
-		if err := m.exec("INSERT INTO secret_parts(chat,random,part,iv,body) VALUES(?,?,?,?,?)", m.ID, id, part, iv, body[:padded]); err != nil {
-			return ref, err
+		if _, err := i.db.ExecContext(ctx, "INSERT INTO secret_parts(chat,random,part,iv,body) VALUES(?,?,?,?,?)", chat, id, part, iv, body[:padded]); err != nil {
+			return err
 		}
 		iv = continuation(body[:padded], plain[:padded])
 		size -= int64(n)
 	}
 	if n, err := src.Read(plain[:1]); n != 0 || err != io.EOF {
-		return ref, ErrOperation
+		return ErrOperation
 	}
-	return ref, nil
+	return nil
 }
 
 // FetchPart receives ciphertext only. The reader never registers a cloud

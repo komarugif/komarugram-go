@@ -40,7 +40,7 @@ func TestControllerDrainsNewMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{"first", "second"} {
-		if err := a.local.Enqueue(ctx, id, Operation{Kind: SendText, Text: text}); err != nil {
+		if _, err := a.local.Perform(ctx, id, Operation{Kind: SendText, Text: text}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -95,17 +95,24 @@ func TestControllerOpenReceipt(t *testing.T) {
 		done <- controller.Run(ctx, api, b.local, func() {})
 	}()
 	defer func() { cancel(); <-done }()
-	rows, err := controller.Messages(ctx, id, Operation{Kind: OpenContent, RandomID: row.RandomID})
+	rows, err := b.local.Perform(ctx, id, Operation{Kind: OpenContent, RandomID: row.RandomID})
 	if err != nil || len(rows) != 2 || rows[0].Timer == nil || !rows[1].Opened || rows[1].Expires == 0 {
 		t.Fatal("opening waited for the network or lacked a deadline", err)
 	}
 	close(api.release)
-	if _, err := controller.Do(ctx, Request{Action: List}); err != nil {
-		t.Fatal(err)
-	}
-	a.sync(t, Established)
-	if !a.want(t, id, "")[0].Opened {
-		t.Fatal("missing encrypted receipt")
+	eventually(t, "the encrypted receipt", func() bool {
+		a.sync(t, Established)
+		return a.want(t, id, "")[0].Opened
+	})
+}
+
+// eventually waits for what the controller sends from its own goroutines.
+func eventually(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); !done(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still waiting for ", what)
+		}
 	}
 }
 

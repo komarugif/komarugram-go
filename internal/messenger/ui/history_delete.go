@@ -192,7 +192,7 @@ func (p *chatPage) deleteDialog(gtx layout.Context, l localization.Catalog) {
 					}
 					if all && p.secret != nil {
 						buttons = append(buttons, layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							if !p.secret.online || p.secret.results != nil {
+							if !p.secret.online && !p.secret.provisioned || p.secret.results != nil {
 								gtx = gtx.Disabled()
 							}
 							return textButtonColor(gtx, &d.all, l.T("delete.confirm"), sc.Error.Color)

@@ -1251,9 +1251,6 @@ func (h *accountWindows) runStore(ctx context.Context, a *account.Account, store
 }
 
 func (h *accountWindows) runClient(ctx context.Context, a *account.Account, store *tgstore.Store) error {
-	if err := store.UseSecretInbox(nil); err != nil {
-		return err
-	}
 	store.SetMediaDir(a.MediaPath())
 	store.SetMediaLimit(storage.Policy(h.preferences.Global().MediaRules).Limit)
 	keep := h.preferences.VisibilityOf(a.ID).Keep
@@ -1269,9 +1266,14 @@ func (h *accountWindows) runClient(ctx context.Context, a *account.Account, stor
 	store.SetLocalPremium(model.LocalPremium(h.preferences.LocalPremiumOf(a.ID)))
 	// A missing or locked provisioned inbox must stop the connection
 	// before an ordinary getDifference can acknowledge its queue.
-	inbox, err := h.manager.SecretInbox(ctx, a, false)
-	if err != nil {
-		return err
+	// One opened before stays: two on one database would each write the
+	// state of a chat over the other's.
+	inbox := store.SecretInbox()
+	if inbox == nil {
+		var err error
+		if inbox, err = h.manager.SecretInbox(ctx, a, false); err != nil {
+			return err
+		}
 	}
 	var manager interface {
 		telegram.UpdateHandler

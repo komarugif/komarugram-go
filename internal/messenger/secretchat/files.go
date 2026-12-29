@@ -39,6 +39,11 @@ type Upload struct {
 	Open           func() (io.ReadCloser, error)
 	Prepare        func() (Upload, error)
 	Sticker        *StickerDocument
+
+	// Set by stage: the message the encrypted parts are kept for, and what
+	// opens them.
+	random int64
+	sealed *fileRef
 }
 
 // Telegram sends public sticker documents by reference inside the layer.

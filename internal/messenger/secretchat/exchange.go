@@ -75,6 +75,7 @@ type Chat struct {
 	Kept     bool  `json:",omitempty"`
 	Removed  bool  `json:",omitempty"`
 	Readable bool  `json:"-"` // its history can be shown
+	Stuck    bool  `json:"-"` // sending stopped at an error, to retry
 	Pinned   bool  `json:"-"`
 	Ready    bool  `json:"-"`
 	Unread   int   `json:"-"`
@@ -95,6 +96,18 @@ type exchange struct {
 	G              int
 	Prime          []byte
 	Stream         stream
+}
+
+// maxClockBack is how far back the clock of the system may be set without
+// the time of a conversation following it: a deadline is not put off by
+// minutes. Past it the clock was wrong before, and is right now.
+const maxClockBack = 5 * 60
+
+func (x *exchange) clock(now int64) int64 {
+	if x.Stream.Clock-now > maxClockBack {
+		return now
+	}
+	return max(now, x.Stream.Clock)
 }
 
 func (x *exchange) erase() {
@@ -127,16 +140,17 @@ func (c *Chat) readable(notified bool) bool {
 // A durable operation always precedes the corresponding RPC. The update
 // handler independently commits incoming events while an RPC is in flight.
 type Handshake struct {
-	notice     func(int, int, bool)
-	inbox      *Inbox
-	api        ExchangeAPI
-	now        func() time.Time
-	reschedule chan struct{}
+	notice func(int, int, bool)
+	inbox  *Inbox
+	api    ExchangeAPI
+	now    func() time.Time
+	// background leaves the sending to the controller's senders.
+	background bool
 }
 
 func (i *Inbox) Handshake(api ExchangeAPI) *Handshake {
 	start := time.Now()
-	return &Handshake{inbox: i, api: api, reschedule: make(chan struct{}, 1), now: func() time.Time {
+	return &Handshake{inbox: i, api: api, now: func() time.Time {
 		// During this run moving the wall clock back must not extend a TTL.
 		t := time.Now()
 		if floor := start.Add(t.Sub(start)); floor.UnixNano() > t.UnixNano() {
@@ -172,7 +186,7 @@ func (h *Handshake) edit(ctx context.Context, x *exchange, event int64, apply fu
 	defer tx.Rollback()
 	var deadlines bool
 	if x != nil {
-		m := mutation{ctx: ctx, tx: tx, exchange: x, now: max(x.Stream.Clock, h.now().Unix())}
+		m := mutation{ctx: ctx, tx: tx, exchange: x, now: x.clock(h.now().Unix())}
 		if x.Started == 0 && x.State != Closing && x.State != Closed {
 			// Older stores only have the start of the current key.
 			x.Started = x.Stream.Created
@@ -223,18 +237,20 @@ func (h *Handshake) edit(ctx context.Context, x *exchange, event int64, apply fu
 			return err
 		}
 		// Keep the deduplication identity and digest, not a second copy of the event.
-		if _, err = tx.ExecContext(ctx, `UPDATE secret_inbox SET payload=? WHERE id=?`, []byte("null"), event); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE secret_inbox SET payload=? WHERE id=? OR quarantine=1
+ AND (chat,identity)=(SELECT chat,identity FROM secret_inbox WHERE id=?)`, []byte("null"), event, event); err != nil {
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if x != nil && (x.State == Closing || x.State == Closed) {
+		h.inbox.stopUploads(x.ID)
+		h.inbox.stuck.Delete(x.ID)
+	}
 	if deadlines {
-		select {
-		case h.reschedule <- struct{}{}:
-		default:
-		}
+		signal(h.inbox.reschedule)
 	}
 	return nil
 }
@@ -287,6 +303,7 @@ func (h *Handshake) all(ctx context.Context) ([]Chat, error) {
 		}
 		c.Ready = c.State == Established && c.ReceivedNotify && c.PeerLayer >= minimumLayer && !c.Unsupported
 		c.Readable = c.readable(c.ReceivedNotify)
+		_, c.Stuck = h.inbox.stuck.Load(c.ID)
 		chats = append(chats, c.Chat)
 	}
 	return chats, rows.Err()

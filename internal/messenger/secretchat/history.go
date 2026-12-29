@@ -100,6 +100,19 @@ func (h *Handshake) Messages(ctx context.Context, id int, op Operation) ([]Messa
 }
 
 func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bool) ([]Message, error) {
+	if op.Kind == SendFiles {
+		// Reading, converting and encrypting files takes as long as it does,
+		// with neither the conversations nor the database held for it.
+		if err := h.check(ctx, id, op); err != nil {
+			return nil, err
+		}
+		files, drop, err := h.inbox.stage(ctx, id, op.Files)
+		defer drop()
+		if err != nil {
+			return nil, err
+		}
+		op.Files = files
+	}
 	h.inbox.exchanges.Lock()
 	defer h.inbox.exchanges.Unlock()
 	x, err := h.load(ctx, id)
@@ -129,16 +142,13 @@ func (h *Handshake) messages(ctx context.Context, id int, op Operation, flush bo
 	}); err != nil {
 		return nil, err
 	}
-	if !flush && (op.Kind == SendText || op.Kind == SendFiles) {
-		// Commit is the handoff. A failed read or a disconnected UI must
-		// never cause a second send with a new random ID.
-		select {
-		case h.inbox.queued <- struct{}{}:
-		default:
-		}
-		return nil, nil
-	}
 	if !flush {
+		signal(h.inbox.queued)
+		if op.Kind == SendText || op.Kind == SendFiles {
+			// Commit is the handoff. A failed read or a disconnected UI must
+			// never cause a second send with a new random ID.
+			return nil, nil
+		}
 		return h.history(ctx, &x)
 	}
 	sendErr := h.flush(ctx, &x)
@@ -175,6 +185,20 @@ func (x *exchange) allows(op Operation) error {
 	return nil
 }
 
+func (h *Handshake) check(ctx context.Context, id int, op Operation) error {
+	h.inbox.exchanges.Lock()
+	defer h.inbox.exchanges.Unlock()
+	x, err := h.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer x.erase()
+	if len(op.Files) == 0 || len(op.Files) > 100 {
+		return ErrOperation
+	}
+	return x.allows(op)
+}
+
 func (m *mutation) perform(op Operation) error {
 	switch op.Kind {
 	case SendFiles:
@@ -184,13 +208,6 @@ func (m *mutation) perform(op Operation) error {
 		for i := range op.Files {
 			one := op
 			one.Kind, one.Files = SendText, op.Files[i:i+1]
-			if prepare := op.Files[i].Prepare; prepare != nil {
-				file, err := prepare()
-				if err != nil {
-					return err
-				}
-				one.Files = []Upload{file}
-			}
 			if i > 0 {
 				one.Text = ""
 				one.Entities = nil
@@ -208,6 +225,9 @@ func (m *mutation) perform(op Operation) error {
 			return ErrUnsupported
 		}
 		msg := &e2e.DecryptedMessage{Silent: op.Silent, RandomID: randomID(), Message: op.Text, TTL: m.TTL}
+		if len(op.Files) == 1 && op.Files[0].random != 0 {
+			msg.RandomID = op.Files[0].random
+		}
 		if err := m.formatMessage(msg, op.Entities); err != nil {
 			return err
 		}
@@ -357,7 +377,7 @@ func (m *mutation) insert(id int64, date, ttl int, text string, out, media bool,
 }
 
 func (h *Handshake) history(ctx context.Context, x *exchange) ([]Message, error) {
-	now := max(x.Stream.Clock, h.now().Unix())
+	now := x.clock(h.now().Unix())
 	rows, err := h.inbox.db.QueryContext(ctx, `SELECT m.random,m.outgoing,m.seq,m.date,m.ttl,m.payload,m.media,m.seen,m.opened,m.expires,
  COALESCE((t.seq+1)*(2*t.outgoing-1),0),a.metadata,f.entities,
  CASE WHEN length(a.location)>0 THEN COALESCE(json_extract(CAST(a.location AS TEXT),'$.Sticker.ID'),0) ELSE 0 END, e.seconds
@@ -448,7 +468,7 @@ func (m *mutation) clearHistory() error {
 }
 
 func (h *Handshake) expire(ctx context.Context, x *exchange) error {
-	_, err := h.expireThrough(ctx, max(h.now().Unix(), x.Stream.Clock))
+	_, err := h.expireThrough(ctx, x.clock(h.now().Unix()))
 	return err
 }
 

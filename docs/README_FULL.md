@@ -271,9 +271,10 @@ For the [experimental Android interoperability check](SECRET_CHATS.md#5-integrat
 open a user's profile and choose **Start secret chat**. Invitations and
 local conversations appear with a green lock in All Chats. The standard
 chat screen can search protected history and reopen cached media offline.
-Sending text, replies or [attachments](SECRET_CHATS.md#6-encrypted-media)
-requires a connection, as do timer changes and deletion. Leaving the chat
-discards unsent text. Use dedicated test accounts only.
+Text, replies and [attachments](SECRET_CHATS.md#6-encrypted-media) sent
+offline wait in the protected outbox, and an unsent draft is kept there too.
+A chat the other side closes stays readable until it is deleted here. Use
+dedicated test accounts only.
 
 The same card offers visual window locking after a selected period of
 inactivity, on minimize, and on closing an account window to the tray. The

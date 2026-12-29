@@ -11,6 +11,7 @@ import (
 	mt "github.com/gotd/td/crypto"
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tg/e2e"
+	"github.com/gotd/td/tgerr"
 )
 
 var (
@@ -22,6 +23,7 @@ var (
 // Attempted is advanced immediately before an RPC, whose reply can be lost.
 type stream struct {
 	In, Out, Ack, Attempted int
+	AttemptedAt             int64 `json:",omitempty"` // when the last slot was
 	InitialFingerprint      int64
 	Clock, Created          int64
 	Sent, Received          int
@@ -116,8 +118,8 @@ func (m *mutation) queue(msg e2e.DecryptedMessageClass) error {
 	return nil
 }
 
-// Send serially and stop on the first ambiguous reply. No SQL transaction
-// spans a network call. Keep the exact packet until the peer acknowledges it.
+// flush sends what waits in the chat, or leaves it to the senders. It is
+// called with exchanges held.
 func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 	if x.State != Established {
 		return nil
@@ -130,8 +132,48 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 			return err
 		}
 	}
+	i := h.inbox
+	if h.background {
+		signal(i.queued)
+		return nil
+	}
+	if i.sending[x.ID] {
+		// It sees what was added before it lets go of exchanges for good.
+		return nil
+	}
+	i.sending[x.ID] = true
+	defer delete(i.sending, x.ID)
+	i.stuck.Delete(x.ID)
+	err := h.transmit(ctx, x)
+	if err != nil && ctx.Err() == nil {
+		i.stuck.Store(x.ID, true)
+	}
+	return err
+}
+
+// request lets go of exchanges while f is on the network, and takes in
+// what changed meanwhile: a message queued or received, a chat closed.
+func (h *Handshake) request(ctx context.Context, x *exchange, f func() error) error {
+	err := func() error {
+		h.inbox.exchanges.Unlock()
+		defer h.inbox.exchanges.Lock()
+		return f()
+	}()
+	// A reply that came is kept even if the connection ends with it.
+	fresh, loadErr := h.load(context.WithoutCancel(ctx), x.ID)
+	if loadErr != nil {
+		return errors.Join(err, loadErr)
+	}
+	x.erase()
+	*x = fresh
+	return err
+}
+
+// Send serially and stop on the first ambiguous reply. No SQL transaction
+// spans a network call. Keep the exact packet until the peer acknowledges it.
+func (h *Handshake) transmit(ctx context.Context, x *exchange) error {
 	peer := tg.InputEncryptedChat{ChatID: x.ID, AccessHash: x.AccessHash}
-	for {
+	for x.State == Established {
 		if err := h.expire(ctx, x); err != nil {
 			return err
 		}
@@ -143,29 +185,56 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
  LEFT JOIN secret_media a ON a.chat=o.chat AND a.random=o.random
  WHERE o.chat=? AND o.pending=1 ORDER BY o.seq LIMIT 1`, x.ID).Scan(&seq, &id, &service, &data, &location, &silent)
 		if errors.Is(err, sql.ErrNoRows) {
-			break
+			through := x.Stream.ReadThrough
+			if through == 0 {
+				return nil
+			}
+			if err := h.request(ctx, x, func() error {
+				ok, err := h.api.MessagesReadEncryptedHistory(ctx, &tg.MessagesReadEncryptedHistoryRequest{Peer: peer, MaxDate: through})
+				if err == nil && !ok {
+					err = ErrExchange
+				}
+				return err
+			}); err != nil {
+				return err
+			}
+			if x.State == Established && x.Stream.ReadThrough == through {
+				x.Stream.ReadThrough = 0
+				if err := h.save(context.WithoutCancel(ctx), x, 0); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		if err != nil {
 			return err
 		}
 		if seq >= x.Stream.Attempted {
-			x.Stream.Attempted = seq + 1
+			x.Stream.Attempted, x.Stream.AttemptedAt = seq+1, h.now().Unix()
 			if err := h.save(ctx, x, 0); err != nil {
 				return err
 			}
 		}
 		var sent tg.MessagesSentEncryptedMessageClass
-		if service {
-			sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
-		} else if len(location) > 0 {
-			sent, err = h.sendFile(ctx, peer, seq, id, data, location, silent)
-			if errors.Is(err, errUploadCancelled) {
-				clear(location)
-				continue
+		err = h.request(ctx, x, func() (err error) {
+			defer clear(location)
+			if service {
+				sent, err = h.api.MessagesSendEncryptedService(ctx, &tg.MessagesSendEncryptedServiceRequest{Peer: peer, RandomID: id, Data: data})
+			} else if len(location) > 0 {
+				sent, err = h.sendFile(ctx, peer, seq, id, data, location, silent)
+			} else {
+				sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Silent: silent, Peer: peer, RandomID: id, Data: data})
 			}
-			clear(location)
-		} else {
-			sent, err = h.api.MessagesSendEncrypted(ctx, &tg.MessagesSendEncryptedRequest{Silent: silent, Peer: peer, RandomID: id, Data: data})
+			return err
+		})
+		if errors.Is(err, errUploadCancelled) {
+			continue
+		}
+		if tgerr.Is(err, "ENCRYPTION_DECLINED", "ENCRYPTION_ALREADY_DECLINED", "ENCRYPTION_ID_INVALID") {
+			// The other side closed the chat, and the update that says so is
+			// on its way, or lost.
+			x.lose(Closed)
+			return h.save(ctx, x, 0)
 		}
 		if err != nil {
 			return err
@@ -173,33 +242,70 @@ func (h *Handshake) flush(ctx context.Context, x *exchange) error {
 		if sent == nil {
 			return ErrExchange
 		}
-		if err := h.edit(ctx, x, 0, func(m *mutation) error {
+		if x.State != Established {
+			return nil
+		}
+		if err := h.edit(context.WithoutCancel(ctx), x, 0, func(m *mutation) error {
 			if err := m.exec("UPDATE secret_outbox SET pending=0 WHERE chat=? AND seq=?", x.ID, seq); err != nil {
 				return err
 			}
-			if err := m.exec("UPDATE secret_messages SET date=? WHERE chat=? AND random=? AND date=0", sent.GetDate(), x.ID, id); err != nil {
-				return err
-			}
-			// A receipt may race a lost RPC reply. A message first sent
-			// later in the same second is outside that receipt's boundary.
-			if !service && seq < x.Stream.PeerReadBefore && x.Stream.PeerRead >= sent.GetDate() {
-				return m.markRead(true, x.Stream.PeerRead, x.Stream.PeerReadAt)
-			}
-			return nil
+			return m.dated(id, seq, sent.GetDate(), service)
 		}); err != nil {
 			return err
 		}
 	}
-	if through := x.Stream.ReadThrough; through > 0 {
-		ok, err := h.api.MessagesReadEncryptedHistory(ctx, &tg.MessagesReadEncryptedHistoryRequest{Peer: peer, MaxDate: through})
-		if err != nil {
+	return nil
+}
+
+// dated gives a message sent the server's date.
+func (m *mutation) dated(id int64, seq, date int, service bool) error {
+	if err := m.exec("UPDATE secret_messages SET date=? WHERE chat=? AND random=? AND date=0", date, m.ID, id); err != nil {
+		return err
+	}
+	// A receipt may race a lost RPC reply. A message first sent
+	// later in the same second is outside that receipt's boundary.
+	if !service && seq < m.Stream.PeerReadBefore && m.Stream.PeerRead >= date {
+		return m.markRead(true, m.Stream.PeerRead, m.Stream.PeerReadAt)
+	}
+	return nil
+}
+
+// arrived dates the messages the peer has acknowledged whose reply from the
+// server was lost: without a date they would show as being sent for ever,
+// and a receipt would never start their timer. The last one attempted was
+// sent about when it was attempted, and no later than the packet that
+// acknowledges it.
+func (m *mutation) arrived(through, date int) error {
+	rows, err := m.tx.QueryContext(m.ctx, "SELECT random,seq FROM secret_messages WHERE chat=? AND outgoing=1 AND date=0 AND seq<?", m.ID, through)
+	if err != nil {
+		return err
+	}
+	type slot struct {
+		id  int64
+		seq int
+	}
+	var lost []slot
+	for rows.Next() {
+		var v slot
+		if err := rows.Scan(&v.id, &v.seq); err != nil {
+			rows.Close()
 			return err
 		}
-		if !ok {
-			return ErrExchange
+		lost = append(lost, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, v := range lost {
+		at := date
+		// Two seconds allow for this clock being ahead of the server's.
+		if s := m.Stream; s.AttemptedAt > 2 && v.seq == s.Attempted-1 {
+			at = min(at, int(s.AttemptedAt)-2)
 		}
-		x.Stream.ReadThrough = 0
-		return h.save(ctx, x, 0)
+		if err := m.dated(v.id, v.seq, max(at, 1), false); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -215,4 +321,12 @@ func (h *Handshake) nextExpiry(ctx context.Context) (time.Duration, error) {
 		return 0, nil
 	}
 	return max(time.Millisecond, min(time.Minute, time.Unix(deadline, 0).Sub(h.now()))), nil
+}
+
+// capDeadlines brings back the deadlines counted from a clock that was
+// ahead: none is further away than the whole timer.
+func (h *Handshake) capDeadlines(ctx context.Context) error {
+	now := h.now().Unix()
+	_, err := h.inbox.db.ExecContext(ctx, "UPDATE secret_messages SET expires=?+ttl WHERE expires>0 AND expires>?+ttl", now, now+maxClockBack)
+	return err
 }

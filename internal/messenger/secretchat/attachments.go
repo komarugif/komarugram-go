@@ -55,7 +55,7 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 		return m.queue(msg)
 	}
 	f := u.Media
-	if f == nil || f.Size <= 0 || f.Size > MaxFileSize || u.Open == nil && int64(len(u.Data)) != f.Size || len(f.Preview) > 20000 || len(f.Waveform) > 1024 || len(f.FileName)+len(f.MIMEType)+len(f.Title)+len(f.Performer)+len(f.Emoji) > 4096 {
+	if f == nil || f.Size <= 0 || f.Size > MaxFileSize || u.sealed == nil && int64(len(u.Data)) != f.Size || len(f.Preview) > 20000 || len(f.Waveform) > 1024 || len(f.FileName)+len(f.MIMEType)+len(f.Title)+len(f.Performer)+len(f.Emoji) > 4096 {
 		return ErrOperation
 	}
 	if s := u.Sticker; s != nil {
@@ -72,13 +72,8 @@ func (m *mutation) attach(msg *e2e.DecryptedMessage, u Upload) error {
 	var r fileRef
 	var body []byte
 	var err error
-	if u.Open != nil {
-		src, e := u.Open()
-		if e != nil {
-			return e
-		}
-		defer src.Close()
-		r, err = m.sealParts(msg.RandomID, src, f.Size)
+	if u.sealed != nil {
+		r = *u.sealed
 	} else {
 		r, body, err = sealFile(u.Data)
 	}

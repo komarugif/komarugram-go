@@ -143,6 +143,9 @@ func (s *secretConversation) Send(ctx context.Context, id int64, m model.Outgoin
 	if enabled, _, _ := s.store.SecretStatus(); !enabled || !s.store.SecretHasInbox() {
 		return secretchat.ErrOperation
 	}
+	// What was sent goes though the user leaves the chat, or the window
+	// locks: the page's composer ends with the page.
+	ctx = context.WithoutCancel(ctx)
 	var messages []secretchat.Message
 	var err error
 	if m.Path != "" || m.Files != nil || m.Item != nil {
@@ -336,7 +339,7 @@ func (p *secretPage) randomID(id model.MessageID) int64 {
 // Resolve the sorted selection against the live transcript. A timer or
 // the peer can remove messages while the dialog is open.
 func (p *secretPage) deleteMessages(d *messageDeletion) {
-	if !p.online || p.results != nil || d.chat != p.chat.ID || len(d.ids) == 0 {
+	if !p.online && !p.provisioned || p.results != nil || d.chat != p.chat.ID || len(d.ids) == 0 {
 		return
 	}
 	ids := make([]int64, 0, len(d.ids))
@@ -613,6 +616,8 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 		text = "queued"
 	case p.problem != "":
 		text, col = p.problem, sc.Error.Color
+	case p.state.Stuck:
+		text, col = "failed", sc.Error.Color
 	}
 	// The history paints only its own bounds. Extend its opaque surface
 	// under the whole notice, including wrapped text and button padding.
@@ -636,7 +641,7 @@ func (p *secretPage) notice(gtx layout.Context, l localization.Catalog) layout.D
 					}
 					return textButton(gtx, &o.stop, l.T("history.cancel"))
 				}
-				if p.problem == "failed" {
+				if text == "failed" {
 					return textButton(gtx, &p.again, l.T("composer.retry"))
 				}
 				if p.chat.Unread > 0 {
