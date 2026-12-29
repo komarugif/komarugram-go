@@ -143,3 +143,46 @@ func TestScheduledPageRecordingWaits(t *testing.T) {
 		t.Fatal("the recording went without a date")
 	}
 }
+
+// An album is edited by its caption, and goes to another date whole.
+func TestScheduledAlbumEdit(t *testing.T) {
+	h := newComposerHarness(t)
+	v := scheduledHarness(t, h, "queue-album")
+	p, c := v.page, h.p.composer
+	album := func() model.Message {
+		for _, m := range p.messages {
+			if len(m.Attachments) > 0 {
+				return m
+			}
+		}
+		t.Fatal("the album came apart")
+		return model.Message{}
+	}
+	d := c.draft(h.chat)
+	if d.editing == nil || d.editor.Text() != "Утро у озера" {
+		t.Fatal("not editing the caption")
+	}
+	fillField(&d.editor, "Вечер у озера")
+	c.textChanged(d)
+	c.submitText()
+	waitFor(t, "the caption edited", func() { h.frame() }, func() bool { return d.editing == nil && menuText(album()) == "Вечер у озера" })
+
+	when := album().Date
+	p.menuDo(layout.Context{Now: h.now}, actionReschedule, album(), localization.For("ru"))
+	h.frame()
+	dialog := &v.action.schedule
+	if !dialog.modal.Shown() || dialog.premium {
+		t.Fatal("no calendar, or one that offers to repeat an album")
+	}
+	dialog.day = dialog.day.AddDate(0, 0, 1)
+	dialog.confirm.click.Click()
+	waitFor(t, "the album moved", func() { h.frame() }, func() bool { return v.action.done == nil && album().Date.Equal(when.AddDate(0, 0, 1)) })
+	for _, part := range album().Attachments {
+		if !part.Date.Equal(album().Date) {
+			t.Fatal("a part stayed behind")
+		}
+	}
+	if len(album().Attachments) != 3 {
+		t.Fatal("the album lost a part")
+	}
+}

@@ -208,12 +208,8 @@ func (p *chatPage) lastEditable() (model.Message, bool) {
 // editablePart is the part of m that its edit edits: m, or the part of an
 // album that has the caption, when the account may edit it.
 func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
-	if p.queue != nil {
-		ok := p.composer != nil && !p.frozen.Frozen() && len(m.Attachments) == 0 && m.Scheduled != nil && m.Scheduled.ID > 0 && model.EditableScheduled(m, p.kind)
-		return m, ok
-	}
 	editor, ok := p.source.(model.MessageEditor)
-	if !ok || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
+	if !ok && p.queue == nil || p.composer == nil || p.composer.source == nil || p.frozen.Frozen() {
 		return model.Message{}, false
 	}
 	parts := messageParts(m)
@@ -223,6 +219,9 @@ func (p *chatPage) editablePart(m model.Message) (model.Message, bool) {
 			part = one
 			break
 		}
+	}
+	if p.queue != nil {
+		return part, part.Scheduled != nil && part.Scheduled.ID > 0 && model.EditableScheduled(part, p.kind)
 	}
 	if !model.Editable(part, p.kind, time.Now(), editor.EditTimeLimit()) {
 		return model.Message{}, false

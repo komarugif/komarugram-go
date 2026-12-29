@@ -198,3 +198,47 @@ func TestScheduledReminderKeepsSide(t *testing.T) {
 		t.Fatalf("taken by Telegram: %+v, %v", q, err)
 	}
 }
+
+// Telegram moves an album by one of its messages: one request is made, and
+// the queue read once, whatever the reply tells of.
+func TestScheduledAlbumMoves(t *testing.T) {
+	ctx := t.Context()
+	s := laterStore(t, filepath.Join(t.TempDir(), "history"), &laterServer{})
+	date := int(time.Now().Add(time.Hour).Unix())
+	album := func(date int) (rows []tg.MessageClass) {
+		for id := 1; id <= 3; id++ {
+			m := scheduledRow(id, date, "")
+			m.SetGroupedID(7)
+			rows = append(rows, m)
+		}
+		return rows
+	}
+	for _, m := range album(date) {
+		if err := s.Handle(ctx, &tg.UpdateShort{Update: &tg.UpdateNewScheduledMessage{Message: m}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edits, reads := 0, 0
+	s.history.api = composerAPI(func(in bin.Encoder) (bin.Encoder, error) {
+		switch r := in.(type) {
+		case *tg.MessagesEditMessageRequest:
+			edits++
+			return &tg.Updates{Updates: []tg.UpdateClass{&tg.UpdateNewScheduledMessage{Message: album(r.ScheduleDate)[r.ID-1]}}}, nil
+		case *tg.MessagesGetScheduledHistoryRequest:
+			reads++
+			return &tg.MessagesMessages{Messages: album(date + 60)}, nil
+		}
+		return nil, errors.New("unexpected request")
+	})
+	if err := s.EditScheduledMessage(ctx, 5, 1, model.ScheduledEdit{Schedule: model.Schedule{At: time.Unix(int64(date+60), 0)}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range requireSchedule(t, s, "", "", "") {
+		if m.Schedule.At.Unix() != int64(date+60) {
+			t.Fatal("a part stayed behind")
+		}
+	}
+	if edits != 1 || reads != 1 {
+		t.Fatal(edits, reads)
+	}
+}

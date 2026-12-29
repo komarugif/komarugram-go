@@ -129,6 +129,14 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 		if err != nil {
 			return nil
 		}
+		if item.Message.GroupedID != 0 && !edit.Schedule.IsZero() {
+			// Telegram moves the whole album by one of its messages, as
+			// Telegram Desktop asks it to. The queue is read whole, for the
+			// album not to come apart until the last of them is told.
+			if err := s.RefreshScheduledMessages(ctx, chat); err == nil {
+				return nil
+			}
+		}
 		return s.Handle(ctx, res)
 	}
 	return model.ErrEditForbidden

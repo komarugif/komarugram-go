@@ -505,8 +505,9 @@ func (p *chatPage) menuDo(gtx layout.Context, a menuAction, m model.Message, l l
 			if p.selection.selected[m.Key.MessageID] {
 				parts = p.selectedParts()
 			}
-			if m.Scheduled != nil && m.Scheduled.ID < 0 {
-				// The date is that of the whole request.
+			if a == actionReschedule {
+				// The date is that of the whole album, or of all a request
+				// on this device sends.
 				parts = parts[:1]
 			}
 			p.queue.ask(gtx, a, parts)

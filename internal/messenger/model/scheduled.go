@@ -107,7 +107,8 @@ type ScheduledMessagesStore interface {
 	RefreshScheduledMessages(ctx context.Context, chat int64, ids ...ScheduledID) error
 	SendScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
 	DeleteScheduledMessages(ctx context.Context, chat int64, ids []ScheduledID) error
-	// EditScheduledMessage takes the negative ID of a failed local request
+	// EditScheduledMessage moves the whole album of the message to another
+	// date, and changes the text of the message alone. It takes the negative ID of a failed local request
 	// too, for a new schedule only: the request is then sent again.
 	EditScheduledMessage(ctx context.Context, chat int64, id ScheduledID, edit ScheduledEdit) error
 }

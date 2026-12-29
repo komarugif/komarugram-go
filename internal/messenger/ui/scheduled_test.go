@@ -50,6 +50,14 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 	v := &h.p.scheduled
 	waitFor(t, "scheduled count", func() { h.frame() }, func() bool { return len(v.items) == len(outgoing) })
 	h.frame()
+	if view == "queue-album" {
+		if err := s.Send(t.Context(), h.chat, model.OutgoingMessage{RandomID: 5, Text: "Утро у озера", Schedule: model.Schedule{At: at.AddDate(0, 0, 2)},
+			Files: &model.OutgoingFiles{Paths: boxPaths(t, "photo", "photo", "photo"), Group: true}}); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the album", func() { h.frame() }, func() bool { return len(v.items) == len(outgoing)+3 })
+		outgoing = append(outgoing, model.OutgoingMessage{})
+	}
 	if view == "queue-button" {
 		return v
 	}
@@ -79,6 +87,9 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 	case "queue-edit":
 		p.composer.startEdit(layout.Context{Now: h.now}, h.chat, p.messages[0], h.kind)
 		h.frame()
+	case "queue-album":
+		p.composer.startEdit(layout.Context{Now: h.now}, h.chat, captionPart(t, p), h.kind)
+		h.frame()
 	case "queue-new":
 		d := p.composer.draft(h.chat)
 		fillField(&d.editor, "Не забудь зонт")
@@ -91,6 +102,20 @@ func scheduledHarness(t *testing.T, h *composerHarness, view string) *scheduledV
 		v.ask(layout.Context{Now: h.now}, actionSendNow, p.selectedParts())
 	}
 	return v
+}
+
+// captionPart is the part of the queue's album its edit edits.
+func captionPart(t *testing.T, p *chatPage) model.Message {
+	t.Helper()
+	for _, m := range p.messages {
+		if len(m.Attachments) > 0 {
+			if part, ok := p.editablePart(m); ok {
+				return part
+			}
+		}
+	}
+	t.Fatal("no album to edit")
+	return model.Message{}
 }
 
 func TestScheduledPage(t *testing.T) {

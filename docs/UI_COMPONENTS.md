@@ -1941,7 +1941,8 @@ The page has the chat's own composer (`messageComposer.queue`), with its
 draft. Whatever it sends asks for the date: `submit` keeps a message without
 one for the calendar, and the box of files and a recording ask before they
 let go of what they hold (`sendTarget.asks`). A new way to send goes through
-`submit`. "Edit" edits in the field, and the edit ends with the page.
+`submit`. "Edit" edits in the field, an album by its caption, and the edit ends with
+the page. An album goes to another date whole, by one of its messages.
 Typing there tells the chat nothing.
 
 Use the `ScheduledID` from the attached queue entry for every operation.
@@ -1954,7 +1955,7 @@ Capture those IDs before showing a confirmation, since updates from other
 devices can reorder the list. Rescheduling reuses `scheduleDialog` with
 the original time and repeat period. Render these states with
 `COMPOSER_VIEW=queue-button`, `queue`, `queue-menu`, `queue-reminders`,
-`queue-edit`, `queue-new`, `queue-reschedule`, `queue-failed` or
+`queue-edit`, `queue-album`, `queue-new`, `queue-reschedule`, `queue-failed` or
 `queue-send`.
 
 ## Composer permissions

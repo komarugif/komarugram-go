@@ -92,6 +92,13 @@ func (s *Store) EditScheduledMessage(ctx context.Context, chat int64, id model.S
 		item.Message.ContentRevision++
 		s.scheduledRevision++
 		s.scheduled[chat][i] = item
+		if group := item.Message.GroupedID; group != 0 && !edit.Schedule.IsZero() {
+			for j := range s.scheduled[chat] {
+				if part := &s.scheduled[chat][j]; part.Message.GroupedID == group {
+					part.Schedule, part.Message.Date = edit.Schedule, edit.Schedule.At
+				}
+			}
+		}
 		return nil
 	}
 	return model.ErrEditForbidden

@@ -34,9 +34,9 @@ func (v *scheduledView) actions(m model.Message) []menuAction {
 	writable := !p.overChat.frozen.Frozen() && v.action.done == nil
 	if writable {
 		actions = append(actions, actionSendNow)
-		if !selected && len(m.Attachments) == 0 {
+		if !selected {
 			actions = append(actions, actionReschedule)
-			if model.EditableScheduled(m, p.kind) {
+			if _, ok := p.editablePart(m); ok {
 				actions = append(actions, actionEdit)
 			}
 		}
@@ -86,7 +86,7 @@ func (v *scheduledView) ask(gtx layout.Context, action menuAction, parts []model
 		}
 		source, ok := p.source.(model.PremiumSource)
 		when := parts[0].Scheduled.Schedule
-		d.schedule.open(gtx.Now, p.kind == model.KindSaved, ok && source.Premium().Active)
+		d.schedule.open(gtx.Now, p.kind == model.KindSaved, ok && source.Premium().Active && parts[0].GroupedID == 0)
 		d.schedule.notify = nil
 		if when.At.After(gtx.Now) {
 			d.schedule.day = when.At.Local()
