@@ -328,7 +328,8 @@ func (m *sendMenu) layout(gtx layout.Context, backdrop *blurBackdrop, anchor ima
 	y := max(0, anchor.Y-2*pad-h*rows)
 	rect := image.Rect(x, y, x+w, y+2*pad+h*rows)
 	radius := gtx.Dp(12)
-	m.menu.Layout(gtx, m.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
+	m.menu.quiet = m.hold.input.byFinger()
+	m.menu.LayoutItems(gtx, m.open, rect, menuFromBottomRight, radius, func(gtx layout.Context) layout.Dimensions {
 		size := gtx.Constraints.Max
 		defer clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops).Pop()
 		overlayFill(gtx, backdrop, size, m.menu.bounds.Min, scheme(gtx).SurfaceContainerHigh, radius)

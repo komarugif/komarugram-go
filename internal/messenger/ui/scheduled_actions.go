@@ -183,6 +183,7 @@ func (v *scheduledView) dialogs(gtx layout.Context, l localization.Catalog) {
 			v.submit(model.Schedule{})
 		}
 	}
+	d.modal.confirms(&d.confirm.click)
 	d.modal.Layout(gtx, d.done != nil, func(gtx layout.Context) layout.Dimensions {
 		if d.done != nil {
 			gtx = gtx.Disabled()

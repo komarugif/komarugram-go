@@ -2063,6 +2063,10 @@ desktop.
   ways to do it, the one that does less harm: a message is deleted for
   oneself. Tab and the arrows do not leave a dialog.
 
+A panel that stands beside a dialog, as the emoji beside the box of files, is
+laid out in a `keynav.Dialog` with the dialog's `modal` as its `Holder`: Tab
+goes over both.
+
 In the media viewer Enter sends the result of an inline bot shown
 (`viewerEnter`), unless Tab came to a button.
 
@@ -2075,7 +2079,8 @@ readers, which are told of the field.
 
 Not reached by the keyboard: the links in a message's text, its quick
 reaction, the sliders, and what only a right click opens, as the menus of a
-chat and of a message (opened by the mouse, they take the keys).
+chat, of a message, of Send and of the picker's items (opened by the mouse, they
+take the keys). The whole list is in `docs/TECH_DEBT.md`.
 
 ## Composer permissions
 

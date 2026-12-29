@@ -9,6 +9,7 @@ import (
 
 	"gio-mw/token"
 	"gio-mw/wdk"
+	"gio-mw/wdk/keynav"
 
 	"gioui.org/io/key"
 	"gioui.org/layout"
@@ -29,6 +30,8 @@ type boxEmoji struct {
 	picker *messageComposer
 	menu   contextMenu
 	drawn  bool
+	// keyed gives the keyboard to the search once the picker is drawn.
+	keyed bool
 	// aside moves the box to make room beside it, from 0 to 1.
 	aside wdk.FloatTween
 }
@@ -129,6 +132,9 @@ func (c *messageComposer) updateBoxEmoji(gtx layout.Context, l localization.Cata
 			e.shown = false
 		} else {
 			c.openBoxEmoji(l)
+			// Opened by a key, it takes the keyboard; by the pointer, the
+			// caption keeps it, to go on typing.
+			e.keyed = gtx.Focused(&e.toggle.click)
 		}
 		gtx.Execute(op.InvalidateCmd{})
 	}
@@ -194,8 +200,16 @@ func (c *messageComposer) layoutBoxEmoji(gtx layout.Context, p *chatPage, l loca
 	drawn := false
 	e.menu.Layout(gtx, e.shown, rect, corner, gtx.Dp(16), func(gtx layout.Context) layout.Dimensions {
 		drawn = true
-		return e.picker.pickerLayout(gtx, l, p, p.animate, e.menu.bounds.Min)
+		// Beside the box, it is of the box for the keyboard: Tab goes over
+		// both.
+		return keynav.Dialog{Holder: &b.modal}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			return e.picker.pickerLayout(gtx, l, p, p.animate, e.menu.bounds.Min)
+		})
 	})
+	if e.keyed && drawn {
+		e.keyed = false
+		gtx.Execute(key.FocusCmd{Tag: &e.picker.search})
+	}
 	if e.drawn && !drawn {
 		p.dropStickerLoops()
 	}

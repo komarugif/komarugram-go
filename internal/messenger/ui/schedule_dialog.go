@@ -135,6 +135,7 @@ func (d *scheduleDialog) update(gtx layout.Context, l localization.Catalog) (mod
 }
 
 func (d *scheduleDialog) layout(gtx layout.Context, l localization.Catalog) {
+	d.modal.confirms(&d.confirm.click)
 	d.modal.Layout(gtx, false, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Max.X = min(gtx.Dp(376), gtx.Constraints.Max.X)
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
